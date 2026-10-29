@@ -14,6 +14,8 @@
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_pw/module_pwdft/vl_pw.h"
 
+#include <string>
+
 class pseudopot_cell_vnl;
 
 namespace vdw
@@ -51,7 +53,9 @@ class Forces
     Forces(const int nat_in) : nat(nat_in) {};
     ~Forces() {};
 
+    /** @brief Return PW forces in Ry/Bohr and print them in eV/Angstrom. */
     void cal_force(
+        const std::string &esolver_type,
         const int nspin,
         const bool domag,
         const bool domag_z,

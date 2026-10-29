@@ -421,7 +421,7 @@ void ESolver_KS_PW<T, Device>::cal_force(BaseCell &basecell, ModuleBase::matrix 
 
     // Calculate forces
     ff.cal_force(
-        this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
+        this->inp_->esolver_type, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         this->inp_->dft_plus_u || this->inp_->sc_mag_switch, ucell, force, this->get_vdw_result(), *this->pelec,
         this->pw_rhod, &ucell.symm, &this->sf, this->solvent, this->dftu_.get(), &this->locpp, &this->ppcell, &this->kv,
         this->pw_wfc, this->stp.template get_psi_d<T, Device>());

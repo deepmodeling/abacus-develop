@@ -29,6 +29,7 @@
 
 template <typename FPTYPE, typename Device>
 void Forces<FPTYPE, Device>::cal_force(
+    const std::string &esolver_type,
     const int nspin,
     const bool domag,
     const bool domag_z,
@@ -93,8 +94,12 @@ void Forces<FPTYPE, Device>::cal_force(
     // non-linear core correction
     Forces::cal_force_cc(forcecc, rho_basis, chr, locpp->numeric, ucell, nspin, domag, domag_z, gga_grad);
 
-    // force due to core charge
-    this->cal_force_scc(forcescc, rho_basis, elec.vnew, elec.vnew_exist, locpp->numeric, ucell);
+    // The self-consistency correction (SCC) reduces ground-state force errors caused by a finite SCF residual.
+    // The instantaneous RT force uses the accepted orbitals and density directly, so SCC is omitted.
+    if (esolver_type != "tddft")
+    {
+        this->cal_force_scc(forcescc, rho_basis, elec.vnew, elec.vnew_exist, locpp->numeric, ucell);
+    }
 
     ModuleBase::matrix force_vdw;
     force_vdw.create(nat, 3);
@@ -218,14 +223,12 @@ void Forces<FPTYPE, Device>::cal_force(
         ModuleSymmetry::symmetrize_force_cartesian(p_symm, this->nat, ucell.a1, ucell.a2, ucell.a3, force);
     }
 
-    // The net force should be evaluated after the symmetrization, before the
-    // uniform shift, so that the reported drift is the one actually present in
-    // the assembled forces (same convention as the LCAO force assembly).
     const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(this->nat, force);
 
-    if (input.gate_flag || input.efield_flag)
+    if (input.gate_flag || input.efield_flag || esolver_type == "tddft")
     {
-        GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
+        GlobalV::ofs_running << " Notice: Atomic forces are not shifted for gate fields, electric fields, or RT-TDDFT!"
+                             << std::endl;
     }
     else if (!has_periodic_dipole)
     {
