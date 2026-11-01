@@ -1,15 +1,11 @@
 #include "force_pw.h"
 
-#include "source_base/global_variable.h"
-#include "source_base/parallel_reduce.h"
-#include "source_io/module_output/output_log.h"
-#include "source_io/module_parameter/parameter.h"
-#include "source_pw/module_pwdft/kernels/force_op.h"
-// new
 #include "source_base/complexmatrix.h"
+#include "source_base/global_variable.h"
 #include "source_base/libm/libm.h"
 #include "source_base/math_integral.h"
 #include "source_base/mathzone.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_threading.h"
@@ -22,6 +18,9 @@
 #include "source_hamilt/module_ewald/h_ewald_pw.h"
 #include "source_hamilt/module_surchem/surchem.h"
 #include "source_hamilt/module_vdw/vdw.h"
+#include "source_io/module_output/output_log.h"
+#include "source_io/module_parameter/parameter.h"
+#include "source_pw/module_pwdft/kernels/force_op.h"
 
 #ifdef _OPENMP
 #include <omp.h>
