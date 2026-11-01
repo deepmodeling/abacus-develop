@@ -4,12 +4,14 @@
 #include "source_base/complexarray.h"
 #include "source_base/complexmatrix.h"
 #include "source_base/intarray.h"
+#include "source_base/module_container/ATen/core/tensor.h"
 #include "source_base/realarray.h"
 #include "source_cell/soc.h"
 #include "source_cell/stru_fac.h"
 #include "source_cell/unitcell.h"
 #include "source_psi/psi.h"
 
+#include <array>
 #include <vector>
 #ifdef __LCAO
 #include "source_basis/module_ao/orb_gaunt_table.h"
@@ -241,6 +243,15 @@ class pseudopot_cell_vnl
     void release_memory();
 
   private:
+    // Reuse storage across k points and fields, with separate float and double capacities.
+    mutable std::array<ct::Tensor, 2> vnl_ylm_;
+    mutable std::array<ct::Tensor, 2> vnl_radial_;
+    mutable std::array<ct::Tensor, 2> vnl_momentum_;
+    mutable std::array<ct::Tensor, 2> vnl_structure_;
+    mutable ct::Tensor vnl_atom_counts_;
+    mutable std::vector<int> vnl_host_atom_counts_;
+    mutable std::vector<ModuleBase::Vector3<double>> vnl_host_momentum_;
+
     bool memory_released = false;
     float *s_nhtol = nullptr;
     float *s_nhtolm = nullptr;

@@ -33,6 +33,16 @@ pseudopot_cell_vnl::~pseudopot_cell_vnl() {}
 
 void pseudopot_cell_vnl::release_memory()
 {
+    for (auto *buffers : {&vnl_ylm_, &vnl_radial_, &vnl_momentum_, &vnl_structure_})
+    {
+        for (ct::Tensor &buffer : *buffers)
+        {
+            buffer = ct::Tensor(ct::DataType::DT_FLOAT, {0});
+        }
+    }
+    vnl_atom_counts_ = ct::Tensor(ct::DataType::DT_INT, {0});
+    std::vector<int>().swap(vnl_host_atom_counts_);
+    std::vector<ModuleBase::Vector3<double>>().swap(vnl_host_momentum_);
     if (this->nhm <= 0 || memory_released)
     {
         return;
