@@ -24,7 +24,8 @@ void pseudopot_cell_vnl::getvnl(
     const UnitCell &ucell,
     const int &ik,
     const ModuleBase::Vector3<double> &vector_potential,
-    std::complex<FPTYPE> *vkb_in) const
+    std::complex<FPTYPE> *vkb_in,
+    const int lead_dim) const
 {
     ModuleBase::timer::start("pp_cell_vnl", "getvnl");
 
@@ -134,8 +135,8 @@ void pseudopot_cell_vnl::getvnl(
     this->psf->get_sk(ctx, ik, this->wfcpw, structure_factor);
 
     cal_vnl_op()(
-        ctx, ucell.ntype, npw, this->wfcpw->npwk_max, this->nhm, this->tab.getBound2(), this->tab.getBound3(), atom_na,
-        atom_nb, atom_nh, static_cast<FPTYPE>(this->table_dq_), static_cast<FPTYPE>(ucell.tpiba),
+        ctx, ucell.ntype, npw, lead_dim, this->nhm, this->tab.getBound2(), this->tab.getBound3(), atom_na, atom_nb,
+        atom_nh, static_cast<FPTYPE>(this->table_dq_), static_cast<FPTYPE>(ucell.tpiba),
         static_cast<std::complex<FPTYPE>>(ModuleBase::NEG_IMAG_UNIT), shifted_gk_data, ylm, indv_ptr, nhtol_ptr,
         nhtolm_ptr, tab_ptr, vkb_radial, structure_factor, vkb_in);
 
@@ -162,24 +163,28 @@ template void pseudopot_cell_vnl::getvnl<float, base_device::DEVICE_CPU>(
     const UnitCell &,
     const int &,
     const ModuleBase::Vector3<double> &,
-    std::complex<float> *) const;
+    std::complex<float> *,
+    int) const;
 template void pseudopot_cell_vnl::getvnl<double, base_device::DEVICE_CPU>(
     base_device::DEVICE_CPU *,
     const UnitCell &,
     const int &,
     const ModuleBase::Vector3<double> &,
-    std::complex<double> *) const;
+    std::complex<double> *,
+    int) const;
 #if defined(__CUDA) || defined(__ROCM)
 template void pseudopot_cell_vnl::getvnl<float, base_device::DEVICE_GPU>(
     base_device::DEVICE_GPU *,
     const UnitCell &,
     const int &,
     const ModuleBase::Vector3<double> &,
-    std::complex<float> *) const;
+    std::complex<float> *,
+    int) const;
 template void pseudopot_cell_vnl::getvnl<double, base_device::DEVICE_GPU>(
     base_device::DEVICE_GPU *,
     const UnitCell &,
     const int &,
     const ModuleBase::Vector3<double> &,
-    std::complex<double> *) const;
+    std::complex<double> *,
+    int) const;
 #endif

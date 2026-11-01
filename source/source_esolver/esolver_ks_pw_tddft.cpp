@@ -40,6 +40,12 @@ ESolver_KS_PW_TDDFT<T, Device>::ESolver_KS_PW_TDDFT() : log_(GlobalV::ofs_runnin
 }
 
 template <typename T, typename Device>
+double ESolver_KS_PW_TDDFT<T, Device>::cal_energy()
+{
+    return material_energy_;
+}
+
+template <typename T, typename Device>
 void ESolver_KS_PW_TDDFT<T, Device>::before_all_runners(BaseCell &basecell, const Input_para &inp)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
@@ -479,6 +485,8 @@ void ESolver_KS_PW_TDDFT<T, Device>::hamilt2rho_single(
 template <typename T, typename Device>
 void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int istep, const bool conv_esolver)
 {
+    const int rank = GlobalV::MY_RANK;
+    const std::string &output_dir = PARAM.globalv.global_out_dir;
     if (istep == 0 && this->inp_->td_orthonormal == "none")
     {
         const psi::Psi<T, Device> *current = this->stp.template get_psi_t<T, Device>();
@@ -511,6 +519,17 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int istep,
 
     ESolver_KS_PW<T, Device>::after_scf(ucell, istep, conv_esolver);
 
+    double electronic_field = 0.0;
+    double ionic_field = 0.0;
+    double hamilton_energy = 0.0;
+    material_energy_ = elecstate::cal_td_energy(*this->pelec, electronic_field, ionic_field, hamilton_energy);
+    if (this->inp_->td_out_stat && rank == 0)
+    {
+        const double dt_ha = this->td_field_manager_->dt_ha();
+        ModuleIO::write_td_energy(
+            output_dir, istep, dt_ha, material_energy_, hamilton_energy, electronic_field, ionic_field, log_);
+    }
+
     const std::streamsize original_precision = std::cout.precision();
     std::cout << " Potential (Ry): " << std::setprecision(15) << this->pelec->f_en.etot << std::endl;
     std::cout.precision(original_precision);
@@ -526,20 +545,25 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int istep,
 
         const psi::Psi<T, Device> &current = *this->stp.template get_psi_t<T, Device>();
         const ModuleBase::Vector3<double> &vecpot = this->td_field_manager_->A_right_ha();
-        const pw::TDVelResultPW currents = vel_.calculate(current, *this->pelec, vecpot, current_req_);
+        ModuleBase::Vector3<double> nonlocal_a{0.0, 0.0, 0.0};
+        if (this->inp_->td_vg_nl != 0)
+        {
+            nonlocal_a = vecpot;
+        }
+        const pw::TDVelResultPW currents = vel_.calculate(current, *this->pelec, vecpot, nonlocal_a, current_req_);
 
         pw::TDSpinResultPW moments;
         if (this->inp_->nspin == 4 && (this->inp_->td_out_mag != "none" || this->inp_->td_out_torque))
         {
-            moments = spin_.calculate(current, *this->pelec, vecpot);
+            moments = spin_.calculate(current, *this->pelec, vecpot, nonlocal_a);
         }
 
         const double dt_ha = this->td_field_manager_->dt_ha();
         const int nkstot = this->kv.get_nkstot();
         ModuleIO::ctrl_output_td_pw(
             currents, moments, current_req_, this->inp_->td_out_mag, this->inp_->orbital_dir, this->inp_->onsite_radius,
-            this->inp_->td_out_torque, ucell.orbital_fn, istep, dt_ha, this->inp_->nspin, nkstot, GlobalV::MY_RANK,
-            PARAM.globalv.global_out_dir, log_);
+            this->inp_->td_out_torque, ucell.orbital_fn, istep, dt_ha, this->inp_->nspin, nkstot, rank, output_dir,
+            log_);
     }
 
     if (this->inp_->td_out_stat)

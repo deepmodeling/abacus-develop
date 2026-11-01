@@ -90,7 +90,8 @@ void cal_external_field_forces(UnitCell& ucell,
         }
         else
         {
-            elecstate::H_TDDFT_pw::compute_force(ucell, *td_field, parts.fefield_tddft);
+            const ModuleBase::Vector3<double>& electric = td_field->efield_ha();
+            elecstate::H_TDDFT_pw::compute_force(ucell, electric, parts.fefield_tddft);
         }
     }
 

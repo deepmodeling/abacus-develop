@@ -26,6 +26,7 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>
 
     /** @brief Run the electronic steps belonging to the current MD step. */
     void runner(BaseCell &basecell, const int istep) override;
+    double cal_energy() override;
 
   protected:
     /** @brief Use independent iteration limits for initial-state SCF and propagation. */
@@ -68,6 +69,7 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>
     pw::TDHistoryPW<T, Device> history_;
     double initial_wave_electrons_ = 0.0;
     double initial_rho_electrons_ = 0.0;
+    double material_energy_ = 0.0;
 
     void run_prop(UnitCell &cell, int step);
     bool advance_interval(

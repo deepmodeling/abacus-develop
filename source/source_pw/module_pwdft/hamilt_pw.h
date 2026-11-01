@@ -27,6 +27,7 @@ class HamiltPW : public Hamilt<T, Device>
     using syncmem_complex_h2d_op = base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>;
 
   public:
+    // nonlocal_field controls nonlocal electromagnetic coupling only in RT-TDDFT velocity gauge.
     HamiltPW(
         elecstate::Potential *pot_in,
         ModulePW::PW_Basis_K *wfc_basis,
@@ -34,7 +35,8 @@ class HamiltPW : public Hamilt<T, Device>
         pseudopot_cell_vnl *nlpp,
         Plus_U_Base *p_dftu,
         const UnitCell *ucell,
-        const General_Exx_Info *exx_info);
+        const General_Exx_Info *exx_info,
+        bool nonlocal_field);
 
     ~HamiltPW();
 

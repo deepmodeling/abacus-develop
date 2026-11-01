@@ -123,6 +123,9 @@ class Potential : public PotBase
         this->td_field_manager_ = field_manager;
     }
 
+    // Electronic and ionic scalar-field energies in Ry for RT-TDDFT energy accounting.
+    void td_field_energy(const Charge& charge, double& electronic, double& ionic) const;
+
     // interfaces to get values
     ModuleBase::matrix& get_eff_v()
     {
