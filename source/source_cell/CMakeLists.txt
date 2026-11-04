@@ -21,6 +21,7 @@ add_library(
   mdcell_reader.cpp
   mdcell.cpp
   mdcell_cif_io.cpp
+  ionic_state.cpp
   unitcell.cpp
   unitcell_index.cpp
   unitcell_stats.cpp
