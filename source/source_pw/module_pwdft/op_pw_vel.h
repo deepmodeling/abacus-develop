@@ -34,8 +34,14 @@ class Velocity
      * @brief Bind RT-TDDFT momentum shifts independently, in Hartree atomic units.
      * @param kinetic_a Vector potential entering the kinetic velocity.
      * @param nonlocal_a Momentum shift of the projectors entering the nonlocal velocity commutator.
+     * @param ion_vel RT-TDDFT nuclear velocities in type-major order and Hartree atomic units; non-RT callers pass an
+     * empty vector.
      */
-    void init(int ik, const ModuleBase::Vector3<double> &kinetic_a, const ModuleBase::Vector3<double> &nonlocal_a);
+    void init(
+        int ik,
+        const ModuleBase::Vector3<double> &kinetic_a,
+        const ModuleBase::Vector3<double> &nonlocal_a,
+        const std::vector<ModuleBase::Vector3<double>> &ion_vel);
 
     /**
      * @brief calculate \hat{v}|\psi>

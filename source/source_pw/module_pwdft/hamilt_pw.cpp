@@ -150,8 +150,8 @@ HamiltPW<T, Device>::HamiltPW(
     {
         Operator<T, Device> *nonlocal = nullptr;
 
-        // RT-TDDFT uses nonlocal_field to select vector-potential-shifted projectors in velocity gauge.
-        if (velocity_gauge)
+        // Both gauges require atomic velocity phases in the RT nonlocal operator.
+        if (is_tddft)
         {
             nonlocal = new TDNonlocalPW<T, Device>(isk, this->ppcell, ucell, wfc_basis, nonlocal_field);
         }
@@ -208,7 +208,8 @@ HamiltPW<T, Device>::~HamiltPW()
 }
 
 template <typename T, typename Device>
-void HamiltPW<T, Device>::bind_td_state(const Real *veff, const ModuleBase::Vector3<double> &A_ha)
+void HamiltPW<T, Device>::bind_td_state(
+    const Real *veff, const ModuleBase::Vector3<double> &A_ha, const std::vector<ModuleBase::Vector3<double>> &ion_vel)
 {
     Operator<T, Device> *op = this->ops;
     while (op != nullptr)
@@ -226,7 +227,7 @@ void HamiltPW<T, Device>::bind_td_state(const Real *veff, const ModuleBase::Vect
             TDNonlocalPW<T, Device> *td_nonlocal = dynamic_cast<TDNonlocalPW<T, Device> *>(op);
             if (td_nonlocal != nullptr)
             {
-                td_nonlocal->set_A_ha(A_ha);
+                td_nonlocal->bind(A_ha, ion_vel);
             }
         }
         op = op->next_op;

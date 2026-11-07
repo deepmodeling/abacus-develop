@@ -4,6 +4,7 @@
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_pw/module_rt/td_obs_pw.h"
 
+#include <fstream>
 #include <ostream>
 #include <string>
 

@@ -28,6 +28,7 @@ void ProjectorGradient<Real, Device>::calculate(
     const ModulePW::PW_Basis_K &basis,
     const int ik,
     const ModuleBase::Vector3<double> &A,
+    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
     Complex *output)
 {
     ModuleBase::timer::start("ProjectorGradient", "calculate");
@@ -74,6 +75,21 @@ void ProjectorGradient<Real, Device>::calculate(
         return;
     }
     const std::int64_t momentum_elements = 3 * static_cast<std::int64_t>(npw);
+    double vmax = 0.0;
+    for (const ModuleBase::Vector3<double> &vel : ion_vel)
+    {
+        vmax = std::max(vmax, vel.norm());
+    }
+    // A null velocity pointer selects the ordinary momentum gradient used by ground-state velocity operators.
+    Real *vel = nullptr;
+    if (!ion_vel.empty())
+    {
+        const std::int64_t size = 3 * static_cast<std::int64_t>(ion_vel.size());
+        reserve<Real>(&vel_, size);
+        vel = vel_.template data<Real>();
+        base_device::memory::cast_memory_op<Real, double, Device, base_device::DEVICE_CPU>()(
+            vel, reinterpret_cast<const double *>(ion_vel.data()), size);
+    }
     host_q_.resize(momentum_elements);
     for (int ig = 0; ig < npw; ++ig)
     {
@@ -83,8 +99,8 @@ void ProjectorGradient<Real, Device>::calculate(
             host_q_[3 * static_cast<std::int64_t>(ig) + d] = static_cast<Real>(q[d]);
         }
         const Real *v = host_q_.data() + 3 * static_cast<std::int64_t>(ig);
-        const Real position =
-            std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * static_cast<Real>(cell.tpiba) / static_cast<Real>(dq);
+        const Real radius = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * static_cast<Real>(cell.tpiba);
+        const Real position = (radius + static_cast<Real>(vmax)) / static_cast<Real>(dq);
         pp->check_vnl_index(static_cast<double>(position) * (1.0 + 8.0 * std::numeric_limits<Real>::epsilon()), true);
     }
     const std::int64_t structure_elements = static_cast<std::int64_t>(cell.nat) * npw;
@@ -94,9 +110,9 @@ void ProjectorGradient<Real, Device>::calculate(
         momentum_.template data<Real>(), host_q_.data(), momentum_elements);
     Device *ctx = nullptr;
     pp->psf->get_sk(ctx, ik, &basis, structure_.template data<Complex>());
-    projector_gradient_op<Real, Device>()(
+    proj_eval_op<Real, Device>()(
         npw, basis.npwk_max, pp->nkb, pp->tab.getBound2(), pp->tab.getBound3(), static_cast<Real>(dq),
-        static_cast<Real>(cell.tpiba), metadata_.template data<int>(), momentum_.template data<Real>(),
+        static_cast<Real>(cell.tpiba), metadata_.template data<int>(), momentum_.template data<Real>(), vel,
         radial_.template data<Real>(), derivative_.template data<Real>(), structure_.template data<Complex>(), output);
     ModuleBase::timer::end("ProjectorGradient", "calculate");
 }

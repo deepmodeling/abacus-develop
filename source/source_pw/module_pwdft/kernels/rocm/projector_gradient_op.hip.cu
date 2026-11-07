@@ -15,6 +15,7 @@ __global__ void gradient_kernel(
     Real tpiba,
     const int *metadata,
     const Real *q,
+    const Real *vel,
     const Real *tab,
     const Real *derivative,
     const thrust::complex<Real> *sk,
@@ -23,13 +24,13 @@ __global__ void gradient_kernel(
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig < npw)
     {
-        gradient_element(
-            ig, static_cast<int>(blockIdx.y), npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, tab, derivative, sk,
+        projector_elem(
+            ig, static_cast<int>(blockIdx.y), npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, sk,
             out);
     }
 }
 template <typename Real>
-void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
+void proj_eval_op<Real, base_device::DEVICE_GPU>::operator()(
     int npw,
     int ld,
     int nkb,
@@ -39,6 +40,7 @@ void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
     Real tpiba,
     const int *metadata,
     const Real *q,
+    const Real *vel,
     const Real *tab,
     const Real *derivative,
     const std::complex<Real> *sk,
@@ -49,7 +51,7 @@ void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
         return;
     }
     gradient_kernel<<<dim3((npw + 255) / 256, nkb), 256>>>(
-        npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, tab, derivative,
+        npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative,
         reinterpret_cast<const thrust::complex<Real> *>(sk), reinterpret_cast<thrust::complex<Real> *>(out));
     const hipError_t error = hipGetLastError();
     if (error != hipSuccess)
@@ -57,6 +59,6 @@ void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
         throw std::runtime_error(hipGetErrorString(error));
     }
 }
-template class projector_gradient_op<float, base_device::DEVICE_GPU>;
-template class projector_gradient_op<double, base_device::DEVICE_GPU>;
+template class proj_eval_op<float, base_device::DEVICE_GPU>;
+template class proj_eval_op<double, base_device::DEVICE_GPU>;
 } // namespace hamilt

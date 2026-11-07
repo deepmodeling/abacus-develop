@@ -43,10 +43,14 @@ class HamiltPW : public Hamilt<T, Device>
     // for target K point, update consequence of hPsi() and matrix()
     void updateHk(const int ik) override;
 
-    /** @brief Bind local-potential buffers and Hartree vector potential for the same operation.
+    /** @brief Bind RT-TDDFT local-potential buffers, vector potential and nuclear velocities at the same operator time.
+     *  @param ion_vel Type-major velocities in Hartree atomic units; empty selects RT-TDDFT without the nuclear
+     * velocity phase.
      *  @note The caller must keep the buffers alive and restore endpoint state after propagation.
      */
-    void bind_td_state(const Real *veff, const ModuleBase::Vector3<double> &A_ha);
+    void bind_td_state(
+        const Real *veff, const ModuleBase::Vector3<double> &A_ha,
+        const std::vector<ModuleBase::Vector3<double>> &ion_vel);
 
     void sPsi(
         const T *psi_in, // psi

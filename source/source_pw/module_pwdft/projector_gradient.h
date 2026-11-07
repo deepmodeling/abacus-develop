@@ -16,6 +16,7 @@ class ProjectorGradient
     ct::Tensor metadata_;
     ct::Tensor momentum_;
     ct::Tensor structure_;
+    ct::Tensor vel_;
     size_t version_ = 0;
     std::vector<Real> host_q_;
     std::vector<int> host_metadata_;
@@ -24,13 +25,17 @@ class ProjectorGradient
     void reserve(ct::Tensor *tensor, const int64_t count);
 
   public:
-    /** @brief Refresh the shifted gradient in native precision and device storage. */
+    /** @brief Evaluate momentum derivatives at G+k+A-v_I for the current operator.
+     * @param ion_vel RT-TDDFT nuclear velocities in type-major order and Hartree atomic units; non-RT callers pass an
+     * empty vector.
+     */
     void calculate(
         pseudopot_cell_vnl *pp,
         const UnitCell &cell,
         const ModulePW::PW_Basis_K &basis,
         const int ik,
         const ModuleBase::Vector3<double> &A,
+        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
         Complex *output);
 };
 } // namespace hamilt

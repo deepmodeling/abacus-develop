@@ -2,7 +2,7 @@
 namespace hamilt
 {
 template <typename Real, typename Device>
-void projector_gradient_op<Real, Device>::operator()(
+void proj_eval_op<Real, Device>::operator()(
     int npw,
     int ld,
     int nkb,
@@ -12,6 +12,7 @@ void projector_gradient_op<Real, Device>::operator()(
     Real tpiba,
     const int *metadata,
     const Real *q,
+    const Real *vel,
     const Real *tab,
     const Real *derivative,
     const std::complex<Real> *sk,
@@ -24,10 +25,10 @@ void projector_gradient_op<Real, Device>::operator()(
     {
         for (int ig = 0; ig < npw; ++ig)
         {
-            gradient_element(ig, p, npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, tab, derivative, sk, out);
+            projector_elem(ig, p, npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, sk, out);
         }
     }
 }
-template class projector_gradient_op<float, base_device::DEVICE_CPU>;
-template class projector_gradient_op<double, base_device::DEVICE_CPU>;
+template class proj_eval_op<float, base_device::DEVICE_CPU>;
+template class proj_eval_op<double, base_device::DEVICE_CPU>;
 } // namespace hamilt

@@ -12,6 +12,7 @@
 #include "source_pw/module_pwdft/force_pw.h"
 #include "source_pw/module_pwdft/hamilt_pw.h"
 #include "source_pw/module_pwdft/stress_pw.h"
+#include "source_pw/module_rt/td_pw.h"
 
 #ifdef __DSP
 #include "source_base/kernels/dsp/dsp_connector.h"
@@ -436,11 +437,15 @@ void ESolver_KS_PW<T, Device>::cal_force(BaseCell &basecell, ModuleBase::matrix 
             nonlocal_a = field->A_right_ha();
         }
     }
+    // Enable traveling projectors only for the selected RT-TDDFT model, even when ground-state MD carries ionic
+    // velocities.
+    const bool motion = this->inp_->esolver_type == "tddft" && this->inp_->td_nl_motion;
+    const std::vector<ModuleBase::Vector3<double>> ion_vel = pw::td_ion_vel(ucell, motion);
     ff.cal_force(
-        this->inp_->esolver_type, nonlocal_a, electric, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z,
-        this->inp_->gga_grad, this->inp_->dft_plus_u || this->inp_->sc_mag_switch, ucell, force, this->get_vdw_result(),
-        *this->pelec, this->pw_rhod, &ucell.symm, &this->sf, this->solvent, this->dftu_.get(), &this->locpp,
-        &this->ppcell, &this->kv, this->pw_wfc, this->stp.template get_psi_d<T, Device>());
+        this->inp_->esolver_type, nonlocal_a, ion_vel, electric, this->inp_->nspin, PARAM.globalv.domag,
+        PARAM.globalv.domag_z, this->inp_->gga_grad, this->inp_->dft_plus_u || this->inp_->sc_mag_switch, ucell, force,
+        this->get_vdw_result(), *this->pelec, this->pw_rhod, &ucell.symm, &this->sf, this->solvent, this->dftu_.get(),
+        &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, this->stp.template get_psi_d<T, Device>());
 }
 
 template <typename T, typename Device>
