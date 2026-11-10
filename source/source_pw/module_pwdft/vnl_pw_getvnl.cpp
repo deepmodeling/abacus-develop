@@ -42,7 +42,7 @@ void pseudopot_cell_vnl::getvnl(
     Device *ctx,
     const UnitCell &ucell,
     const int &ik,
-    const ModuleBase::Vector3<double> &vector_potential,
+    const ModuleBase::Vector3<double> &vecpot,
     const std::vector<ModuleBase::Vector3<double>> &ion_vel,
     std::complex<FPTYPE> *vkb_in,
     const int lead_dim) const
@@ -66,9 +66,16 @@ void pseudopot_cell_vnl::getvnl(
 
     FPTYPE *shifted_gk_data = nullptr;
     FPTYPE *tab_ptr = this->get_tab_data<FPTYPE>();
+    if (this->mom_ver_[precision] != this->table_version_)
+    {
+        FPTYPE *mom = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_mom_[precision], this->rad_mom.getSize());
+        castmem_var_h2d_op()(mom, this->rad_mom.ptr, this->rad_mom.getSize());
+        this->mom_ver_[precision] = this->table_version_;
+    }
+    const FPTYPE *moments = this->vnl_mom_[precision].template data<FPTYPE>();
     const std::int64_t momentum_elements = static_cast<std::int64_t>(npw) * 3;
 
-    const ModuleBase::Vector3<double> reduced_vector_potential = vector_potential / ucell.tpiba;
+    const ModuleBase::Vector3<double> reduced_vecpot = vecpot / ucell.tpiba;
     this->vnl_host_momentum_.resize(npw);
     std::vector<ModuleBase::Vector3<double>> &shifted_gk = this->vnl_host_momentum_;
 #ifdef _OPENMP
@@ -76,7 +83,7 @@ void pseudopot_cell_vnl::getvnl(
 #endif
     for (int ig = 0; ig < npw; ++ig)
     {
-        shifted_gk[ig] = this->wfcpw->getgpluskcar(ik, ig) + reduced_vector_potential;
+        shifted_gk[ig] = this->wfcpw->getgpluskcar(ik, ig) + reduced_vecpot;
     }
 
     double vmax = 0.0;
@@ -149,10 +156,10 @@ void pseudopot_cell_vnl::getvnl(
         FPTYPE *vel = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_vel_[precision], size);
         base_device::memory::cast_memory_op<FPTYPE, double, Device, base_device::DEVICE_CPU>()(
             vel, reinterpret_cast<const double *>(ion_vel.data()), size);
-        hamilt::proj_eval_op<FPTYPE, Device>()(
+        hamilt::proj_eval_op<FPTYPE, Device, 0>()(
             npw, lead_dim, this->nkb, this->tab.getBound2(), this->tab.getBound3(),
             static_cast<FPTYPE>(this->table_dq_), static_cast<FPTYPE>(ucell.tpiba), this->vnl_meta_.data<int>(),
-            shifted_gk_data, vel, tab_ptr, nullptr, structure_factor, vkb_in);
+            shifted_gk_data, vel, tab_ptr, nullptr, nullptr, moments, structure_factor, vkb_in);
         // The atom-resolved evaluator has filled vkb_in, completing the moving-projector calculation.
         ModuleBase::timer::end("pp_cell_vnl", "getvnl");
         return;
@@ -196,7 +203,7 @@ void pseudopot_cell_vnl::getvnl(
         ctx, ucell.ntype, npw, lead_dim, this->nhm, this->tab.getBound2(), this->tab.getBound3(), atom_na, atom_nb,
         atom_nh, static_cast<FPTYPE>(this->table_dq_), static_cast<FPTYPE>(ucell.tpiba),
         static_cast<std::complex<FPTYPE>>(ModuleBase::NEG_IMAG_UNIT), shifted_gk_data, ylm, indv_ptr, nhtol_ptr,
-        nhtolm_ptr, tab_ptr, vkb_radial, structure_factor, vkb_in);
+        nhtolm_ptr, tab_ptr, moments, vkb_radial, structure_factor, vkb_in);
 
     ModuleBase::timer::end("pp_cell_vnl", "getvnl");
 }
