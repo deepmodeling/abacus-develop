@@ -398,6 +398,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
     }
 
+    // LibDDLA handle for the propagation, or nullptr for the default backend.
+    const module_rt::DdlaContext* ddla = nullptr;
+#ifdef __DDLA
+    if (this->inp_->td_la_backend == "ddla")
+    {
+        ddla_ctx_.bind(this->pv.para_2d());
+        ddla = &ddla_ctx_;
+    }
+#endif
+
     if (this->inp_->init_wfc == "file")
     {
         if (istep >= restart_step_ + 1)
@@ -407,7 +417,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
                 this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
                 this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor,
-                use_lapack, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
+                use_lapack, ddla, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
         }
         this->weight_dm_rho(ucell);
     }
@@ -418,7 +428,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
             this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
             this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor, use_lapack,
-            this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
+            ddla, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
         this->weight_dm_rho(ucell);
     }
     else

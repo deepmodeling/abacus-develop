@@ -110,6 +110,7 @@ TEST_F(EvolvePsiTest, CpuUsesEndpointOverlap)
                           false,
                           &energy,
                           0,
+                          nullptr,
                           log,
                           0,
                           output_info);
