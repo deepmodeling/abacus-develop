@@ -3,6 +3,7 @@
 #include "esolver_ks.h"
 #include "esolver_ks_lcao.h"
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
+#include "source_lcao/module_rt/ddla_context.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_op/velocity_op.h"
@@ -107,6 +108,11 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     //! Field manager shared by propagation, potentials, and restart output.
     std::shared_ptr<elecstate::TDFieldManager> td_field_manager_;
+
+#ifdef __DDLA
+    //! LibDDLA handle bound to the propagation grid when td_la_backend is ddla.
+    module_rt::DdlaContext ddla_ctx_;
+#endif
 
   private:
     //! Fixed electronic-step origin loaded at restart, independent of field advancement.
