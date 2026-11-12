@@ -5,14 +5,17 @@
 #include "source_base/global_function.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_lcao/module_rt/td_linalg.h"
 
 #include <iostream>
+#include <vector>
 
 namespace module_rt
 {
 #ifdef __MPI
 void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                         const Parallel_Blkcyclic& wfc_layout,
+                       const DdlaContext* ddla,
                         const int nband,
                         const int nlocal,
                         const double dt,
@@ -40,35 +43,58 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double> beta1 = {0.0, -0.25 * dt_au};
     std::complex<double> beta2 = {0.0, 0.25 * dt_au};
 
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, matrix_layout.desc(), beta2, operator_A, 1, 1, matrix_layout.desc());
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, matrix_layout.desc(), beta1, operator_B, 1, 1, matrix_layout.desc());
+    td_geadd(ddla,
+             'N',
+             nlocal,
+             nlocal,
+             alpha,
+             Stmp,
+             matrix_layout.desc(),
+             beta2,
+             operator_A,
+             matrix_layout.desc());
+    td_geadd(ddla,
+             'N',
+             nlocal,
+             nlocal,
+             alpha,
+             Stmp,
+             matrix_layout.desc(),
+             beta1,
+             operator_B,
+             matrix_layout.desc());
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
     std::complex<double>* tmp_b = new std::complex<double>[wfc_layout.size()];
-    ScalapackConnector::gemm('N',
+    td_gemm(ddla,
+            'N',
                         'N',
                         nlocal,
                         nband,
                         nlocal,
                         1.0,
                         operator_B,
-                        1,
-                        1,
-                        matrix_layout.desc(),
-                        psi_k_laststep,
-                        1,
-                        1,
-                        wfc_layout.desc(),
-                        0.0,
-                        tmp_b,
-                        1,
-                        1,
-                        wfc_layout.desc());
+            matrix_layout.desc(),
+            psi_k_laststep,
+            wfc_layout.desc(),
+            0.0,
+            tmp_b,
+            wfc_layout.desc());
     //get ipiv
     int* ipiv = new int[matrix_layout.size()];
     int info = 0;
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), ipiv, tmp_b, 1, 1, wfc_layout.desc(), &info);
+    if (ddla != nullptr)
+    {
+        const char left = 'L';
+        std::vector<int> ddla_ipiv;
+        td_ddla_getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
+        td_ddla_getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
+    }
+    else
+    {
+        ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), ipiv, tmp_b, 1, 1, wfc_layout.desc(), &info);
+    }
 
     // copy solution to psi_k
     BlasConnector::copy(wfc_layout.size(), tmp_b, 1, psi_k, 1);
@@ -81,6 +107,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
 
 void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                        const Parallel_Blkcyclic& wfc_layout,
+                       const DdlaContext* ddla,
                        const int nband,
                        const int nlocal,
                        const double dt,
@@ -113,38 +140,61 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double> beta1 = {0.0, -0.25 * dt_au};
     std::complex<double> beta2 = {0.0, 0.25 * dt_au};
 
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, matrix_layout.desc(), beta2, operator_A, 1, 1, matrix_layout.desc());
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, matrix_layout.desc(), beta1, operator_B, 1, 1, matrix_layout.desc());
+    td_geadd(ddla,
+             'N',
+             nlocal,
+             nlocal,
+             alpha,
+             Stmp,
+             matrix_layout.desc(),
+             beta2,
+             operator_A,
+             matrix_layout.desc());
+    td_geadd(ddla,
+             'N',
+             nlocal,
+             nlocal,
+             alpha,
+             Stmp,
+             matrix_layout.desc(),
+             beta1,
+             operator_B,
+             matrix_layout.desc());
 
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
     std::complex<double>* tmp_b = new std::complex<double>[wfc_layout.size()];
-    ScalapackConnector::gemm('N',
+    td_gemm(ddla,
+            'N',
                              'N',
                              nlocal,
                             nband,
                              nlocal,
                              1.0,
                              operator_B,
-                            1,
-                            1,
-                            matrix_layout.desc(),
-                             psi_k_laststep,
-                             1,
-                             1,
-                             wfc_layout.desc(),
-                             0.0,
-                            tmp_b,
-                            1,
-                            1,
-                             wfc_layout.desc());
+            matrix_layout.desc(),
+            psi_k_laststep,
+            wfc_layout.desc(),
+            0.0,
+            tmp_b,
+            wfc_layout.desc());
 
     // get ipiv
     int* ipiv = new int[matrix_layout.size()];
     int info = 0;
 
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), ipiv, tmp_b, 1, 1, wfc_layout.desc(), &info);
+    if (ddla != nullptr)
+    {
+        const char left = 'L';
+        std::vector<int> ddla_ipiv;
+        td_ddla_getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
+        td_ddla_getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
+    }
+    else
+    {
+        ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), ipiv, tmp_b, 1, 1, wfc_layout.desc(), &info);
+    }
 
     //copy solution to psi_k
     BlasConnector::copy(wfc_layout.size(), tmp_b, 1, psi_k, 1);

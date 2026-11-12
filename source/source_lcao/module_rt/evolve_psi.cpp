@@ -83,7 +83,7 @@ void evolve_psi(const int nband,
         Propagator prop(propagator, matrix_layout, PARAM.inp.td_dt);
         if (ddla != nullptr)
         {
-            prop.compute_propagator_ddla(nlocal, Stmp, Htmp, U_operator, *ddla, ofs_running, print_matrix);
+            prop.compute_propagator_ddla(nlocal, Stmp, Htmp, H_laststep, U_operator, *ddla, ofs_running, print_matrix);
         }
         else
         {
@@ -117,6 +117,7 @@ void evolve_psi(const int nband,
         {
             solve_propagation(matrix_layout,
                               wfc_layout,
+                              ddla,
                               nband,
                               nlocal,
                               PARAM.inp.td_dt,
@@ -130,6 +131,7 @@ void evolve_psi(const int nband,
         {
             solve_propagation(matrix_layout,
                               wfc_layout,
+                              ddla,
                               nband,
                               nlocal,
                               PARAM.inp.td_dt,
