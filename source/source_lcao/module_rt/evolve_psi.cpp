@@ -71,7 +71,7 @@ void evolve_psi(const int nband,
     /// @output Htmp
     if (propagator != 2)
     {
-        half_Hmatrix(matrix_layout, nband, nlocal, Htmp, Stmp, H_laststep, S_laststep, ofs_running, print_matrix);
+        half_Hmatrix(matrix_layout, ddla, nband, nlocal, Htmp, Stmp, H_laststep, S_laststep, ofs_running, print_matrix);
     }
 
     // (2)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -99,6 +99,7 @@ void evolve_psi(const int nband,
         /// @output psi_k
         upsi(matrix_layout,
              wfc_layout,
+             ddla,
              nband,
              nlocal,
              U_operator,
@@ -147,6 +148,7 @@ void evolve_psi(const int nband,
     norm_psi(matrix_layout,
              wfc_layout,
              mo_repr_layout,
+             ddla,
              nband,
              nlocal,
              s_mat.p,
@@ -162,6 +164,7 @@ void evolve_psi(const int nband,
     compute_ekb(matrix_layout,
                 wfc_layout,
                 mo_repr_layout,
+                ddla,
                 nband,
                 nlocal,
                 Hold,

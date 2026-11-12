@@ -65,6 +65,7 @@ TEST(UpsiTest, testUpsi3)
     // Call the function
     module_rt::upsi(pv->para_2d(),
                     pv->wfc_layout(),
+                    nullptr,
                     nband,
                     nlocal,
                     U_operator,

@@ -2,7 +2,7 @@
 
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/module_container/ATen/kernels/blas.h"
-#include "source_base/module_external/scalapack_connector.h"
+#include "source_lcao/module_rt/td_linalg.h"
 #include "source_base/timer.h"
 
 #ifdef __CUBLASMP
@@ -18,6 +18,7 @@ namespace module_rt
 #ifdef __MPI
 void upsi(const Parallel_Blkcyclic& matrix_layout,
           const Parallel_Blkcyclic& wfc_layout,
+          const DdlaContext* ddla,
           const int nband,
           const int nlocal,
           const std::complex<double>* U_operator,
@@ -26,25 +27,20 @@ void upsi(const Parallel_Blkcyclic& matrix_layout,
           std::ofstream& ofs_running,
           const int print_matrix)
 {
-    ScalapackConnector::gemm('N',
+    td_gemm(ddla,
+            'N',
                              'N',
                              nlocal,
                              nband,
                              nlocal,
                              1.0,
                              U_operator,
-                             1,
-                             1,
-                             matrix_layout.desc(),
-                             psi_k_laststep,
-                             1,
-                             1,
-                             wfc_layout.desc(),
-                             0.0,
-                             psi_k,
-                             1,
-                             1,
-                             wfc_layout.desc());
+            matrix_layout.desc(),
+            psi_k_laststep,
+            wfc_layout.desc(),
+            0.0,
+            psi_k,
+            wfc_layout.desc());
 
     if (print_matrix)
     {

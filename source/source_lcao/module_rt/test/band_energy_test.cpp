@@ -89,6 +89,7 @@ TEST_F(BandEnergyTest, ComplexEijScalapack)
     module_rt::compute_ekb(pv.para_2d(),
                            pv.wfc_layout(),
                            pv.mo_repr_layout(),
+                           nullptr,
                            nband,
                            nlocal,
                            h.data<Complex>(),

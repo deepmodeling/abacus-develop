@@ -17,6 +17,8 @@ class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
 namespace module_rt
 {
+class DdlaContext;
+
 #ifdef __MPI
 /**
  *  @brief apply U_operator to the wave function of the previous step for new wave function
@@ -32,6 +34,7 @@ namespace module_rt
  */
 void upsi(const Parallel_Blkcyclic& matrix_layout,
           const Parallel_Blkcyclic& wfc_layout,
+          const DdlaContext* ddla,
           const int nband,
           const int nlocal,
           const std::complex<double>* U_operator,

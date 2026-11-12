@@ -5,6 +5,7 @@
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/module_device/memory_op.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_lcao/module_rt/td_linalg.h"
 
 #ifdef __CUBLASMP
 #include <cuComplex.h>
@@ -54,6 +55,7 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
 void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
                  const Parallel_Blkcyclic& wfc_layout,
                  const Parallel_Blkcyclic& mo_repr_layout,
+                 const DdlaContext* ddla,
                  const int nband,
                  const int nlocal,
                  const std::complex<double>* Htmp,
@@ -70,11 +72,35 @@ void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double>* mo_hamilt = new std::complex<double>[mo_repr_layout.size()];
     ModuleBase::GlobalFunc::ZEROS(mo_hamilt, mo_repr_layout.size());
 
-    ScalapackConnector::
-        gemm('N', 'N', nlocal, nband, nlocal, 1.0, Htmp, 1, 1, matrix_layout.desc(), psi_k, 1, 1, wfc_layout.desc(), 0.0, tmp1, 1, 1, wfc_layout.desc());
+    td_gemm(ddla,
+            'N',
+            'N',
+            nlocal,
+            nband,
+            nlocal,
+            1.0,
+            Htmp,
+            matrix_layout.desc(),
+            psi_k,
+            wfc_layout.desc(),
+            0.0,
+            tmp1,
+            wfc_layout.desc());
 
-    ScalapackConnector::
-        gemm('C', 'N', nband, nband, nlocal, 1.0, psi_k, 1, 1, wfc_layout.desc(), tmp1, 1, 1, wfc_layout.desc(), 0.0, mo_hamilt, 1, 1, mo_repr_layout.desc());
+    td_gemm(ddla,
+            'C',
+            'N',
+            nband,
+            nband,
+            nlocal,
+            1.0,
+            psi_k,
+            wfc_layout.desc(),
+            tmp1,
+            wfc_layout.desc(),
+            0.0,
+            mo_hamilt,
+            mo_repr_layout.desc());
 
     if (output_info.threshold >= 0.0)
     {

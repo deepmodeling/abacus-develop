@@ -4,7 +4,7 @@
 #include "source_base/global_function.h" // ModuleBase::GlobalFunc::ZEROS
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/module_external/blas_connector.h"
-#include "source_base/module_external/scalapack_connector.h"
+#include "source_lcao/module_rt/td_linalg.h"
 #include "source_base/timer.h"
 
 #ifdef __CUBLASMP
@@ -32,6 +32,7 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
 void norm_psi(const Parallel_Blkcyclic& matrix_layout,
               const Parallel_Blkcyclic& wfc_layout,
               const Parallel_Blkcyclic& mo_repr_layout,
+              const DdlaContext* ddla,
               const int nband,
               const int nlocal,
               const std::complex<double>* Stmp,
@@ -47,45 +48,35 @@ void norm_psi(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double>* mo_ovlp = new std::complex<double>[mo_repr_layout.size()];
     ModuleBase::GlobalFunc::ZEROS(mo_ovlp, mo_repr_layout.size());
 
-    ScalapackConnector::gemm('N',
+    td_gemm(ddla,
+            'N',
                              'N',
                              nlocal,
                              nband,
                              nlocal,
                              1.0,
                              Stmp,
-                             1,
-                             1,
-                             matrix_layout.desc(),
-                             psi_k,
-                             1,
-                             1,
-                             wfc_layout.desc(),
-                             0.0,
-                             tmp1,
-                             1,
-                             1,
-                             wfc_layout.desc());
+            matrix_layout.desc(),
+            psi_k,
+            wfc_layout.desc(),
+            0.0,
+            tmp1,
+            wfc_layout.desc());
 
-    ScalapackConnector::gemm('C',
+    td_gemm(ddla,
+            'C',
                              'N',
                              nband,
                              nband,
                              nlocal,
                              1.0,
                              psi_k,
-                             1,
-                             1,
-                             wfc_layout.desc(),
-                             tmp1,
-                             1,
-                             1,
-                             wfc_layout.desc(),
-                             0.0,
-                             mo_ovlp,
-                             1,
-                             1,
-                             mo_repr_layout.desc());
+            wfc_layout.desc(),
+            tmp1,
+            wfc_layout.desc(),
+            0.0,
+            mo_ovlp,
+            mo_repr_layout.desc());
 
     if (print_matrix)
     {
@@ -153,25 +144,20 @@ void norm_psi(const Parallel_Blkcyclic& matrix_layout,
 
     BlasConnector::copy(wfc_layout.size(), psi_k, 1, tmp1, 1);
 
-    ScalapackConnector::gemm('N',
+    td_gemm(ddla,
+            'N',
                              'N',
                              nlocal,
                              nband,
                              nband,
                              1.0,
                              tmp1,
-                             1,
-                             1,
-                             wfc_layout.desc(),
-                             mo_ovlp,
-                             1,
-                             1,
-                             mo_repr_layout.desc(),
-                             0.0,
-                             psi_k,
-                             1,
-                             1,
-                             wfc_layout.desc());
+            wfc_layout.desc(),
+            mo_ovlp,
+            mo_repr_layout.desc(),
+            0.0,
+            psi_k,
+            wfc_layout.desc());
 
     if (print_matrix)
     {
