@@ -52,6 +52,62 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
     return gIndex;
 }
 
+void ekb_from_eij(const Parallel_Blkcyclic& mo_repr_layout,
+                  const int nband,
+                  std::complex<double>* mo_hamilt,
+                  double* ekb,
+                  std::ofstream& ofs_running,
+                  const EijOutputInfo& output_info)
+{
+    if (output_info.threshold >= 0.0)
+    {
+        gather_eij(mo_repr_layout, nband, mo_hamilt, output_info, ofs_running);
+    }
+
+    int info = 0;
+    int naroc[2] = {0, 0};
+
+    assert(nband > 0);
+    double* eii = new double[nband];
+    ModuleBase::GlobalFunc::ZEROS(eii, nband);
+
+    for (int iprow = 0; iprow < mo_repr_layout.nrproc(); ++iprow)
+    {
+        for (int ipcol = 0; ipcol < mo_repr_layout.ncproc(); ++ipcol)
+        {
+            if (mo_repr_layout.blacs_in_this_processor(iprow, ipcol))
+            {
+                naroc[0] = mo_repr_layout.nrloc();
+                naroc[1] = mo_repr_layout.ncloc();
+                const int lld = mo_repr_layout.desc()[8];
+                for (int j = 0; j < naroc[1]; ++j)
+                {
+                    int igcol = globalIndex(j, mo_repr_layout.nb(), mo_repr_layout.ncproc(), ipcol);
+                    if (igcol >= nband)
+                    {
+                        continue;
+                    }
+                    for (int i = 0; i < naroc[0]; ++i)
+                    {
+                        int igrow = globalIndex(i, mo_repr_layout.nb(), mo_repr_layout.nrproc(), iprow);
+                        if (igrow >= nband)
+                        {
+                            continue;
+                        }
+                        if (igcol == igrow)
+                        {
+                            eii[igcol] = mo_hamilt[j * lld + i].real();
+                        }
+                    }
+                }
+            }
+        } // loop ipcol
+    } // loop iprow
+    info = MPI_Allreduce(eii, ekb, nband, MPI_DOUBLE, MPI_SUM, mo_repr_layout.comm());
+
+    delete[] eii;
+}
+
 void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
                  const Parallel_Blkcyclic& wfc_layout,
                  const Parallel_Blkcyclic& mo_repr_layout,
@@ -102,55 +158,9 @@ void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
             mo_hamilt,
             mo_repr_layout.desc());
 
-    if (output_info.threshold >= 0.0)
-    {
-        gather_eij(mo_repr_layout, nband, mo_hamilt, output_info, ofs_running);
-    }
-
-    int info = 0;
-    int naroc[2] = {0, 0};
-
-    assert(nband > 0);
-    double* eii = new double[nband];
-    ModuleBase::GlobalFunc::ZEROS(eii, nband);
-
-    for (int iprow = 0; iprow < mo_repr_layout.nrproc(); ++iprow)
-    {
-        for (int ipcol = 0; ipcol < mo_repr_layout.ncproc(); ++ipcol)
-        {
-            if (mo_repr_layout.blacs_in_this_processor(iprow, ipcol))
-            {
-                naroc[0] = mo_repr_layout.nrloc();
-                naroc[1] = mo_repr_layout.ncloc();
-                const int lld = mo_repr_layout.desc()[8];
-                for (int j = 0; j < naroc[1]; ++j)
-                {
-                    int igcol = globalIndex(j, mo_repr_layout.nb(), mo_repr_layout.ncproc(), ipcol);
-                    if (igcol >= nband)
-                    {
-                        continue;
-                    }
-                    for (int i = 0; i < naroc[0]; ++i)
-                    {
-                        int igrow = globalIndex(i, mo_repr_layout.nb(), mo_repr_layout.nrproc(), iprow);
-                        if (igrow >= nband)
-                        {
-                            continue;
-                        }
-                        if (igcol == igrow)
-                        {
-                            eii[igcol] = mo_hamilt[j * lld + i].real();
-                        }
-                    }
-                }
-            }
-        } // loop ipcol
-    } // loop iprow
-    info = MPI_Allreduce(eii, ekb, nband, MPI_DOUBLE, MPI_SUM, mo_repr_layout.comm());
-
+    ekb_from_eij(mo_repr_layout, nband, mo_hamilt, ekb, ofs_running, output_info);
     delete[] tmp1;
     delete[] mo_hamilt;
-    delete[] eii;
 }
 
 void compute_ekb_tensor(const Parallel_Blkcyclic& matrix_layout,

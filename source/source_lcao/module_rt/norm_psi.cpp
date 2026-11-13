@@ -29,6 +29,48 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
     return gIndex;
 }
 
+void norm_psi_scaling(const Parallel_Blkcyclic& mo_repr_layout, const int nband, std::complex<double>* mo_ovlp)
+{
+    int naroc[2] = {0, 0}; // maximum number of row or column
+
+    for (int iprow = 0; iprow < mo_repr_layout.nrproc(); ++iprow)
+    {
+        for (int ipcol = 0; ipcol < mo_repr_layout.ncproc(); ++ipcol)
+        {
+            if (mo_repr_layout.blacs_in_this_processor(iprow, ipcol))
+            {
+                naroc[0] = mo_repr_layout.nrloc();
+                naroc[1] = mo_repr_layout.ncloc();
+                const int lld = mo_repr_layout.desc()[8];
+                for (int j = 0; j < naroc[1]; ++j)
+                {
+                    int igcol = globalIndex(j, mo_repr_layout.nb(), mo_repr_layout.ncproc(), ipcol);
+                    if (igcol >= nband)
+                    {
+                        continue;
+                    }
+                    for (int i = 0; i < naroc[0]; ++i)
+                    {
+                        int igrow = globalIndex(i, mo_repr_layout.nb(), mo_repr_layout.nrproc(), iprow);
+                        if (igrow >= nband)
+                        {
+                            continue;
+                        }
+                        if (igcol == igrow)
+                        {
+                            mo_ovlp[j * lld + i] = {1.0 / sqrt(mo_ovlp[j * lld + i].real()), 0.0};
+                        }
+                        else
+                        {
+                            mo_ovlp[j * lld + i] = {0.0, 0.0};
+                        }
+                    }
+                }
+            }
+        } // loop ipcol
+    } // loop iprow
+}
+
 void norm_psi(const Parallel_Blkcyclic& matrix_layout,
               const Parallel_Blkcyclic& wfc_layout,
               const Parallel_Blkcyclic& mo_repr_layout,
@@ -103,44 +145,7 @@ void norm_psi(const Parallel_Blkcyclic& matrix_layout,
         ofs_running << std::endl;
     }
 
-    int naroc[2] = {0, 0}; // maximum number of row or column
-
-    for (int iprow = 0; iprow < mo_repr_layout.nrproc(); ++iprow)
-    {
-        for (int ipcol = 0; ipcol < mo_repr_layout.ncproc(); ++ipcol)
-        {
-            if (mo_repr_layout.blacs_in_this_processor(iprow, ipcol))
-            {
-                naroc[0] = mo_repr_layout.nrloc();
-                naroc[1] = mo_repr_layout.ncloc();
-                const int lld = mo_repr_layout.desc()[8];
-                for (int j = 0; j < naroc[1]; ++j)
-                {
-                    int igcol = globalIndex(j, mo_repr_layout.nb(), mo_repr_layout.ncproc(), ipcol);
-                    if (igcol >= nband)
-                    {
-                        continue;
-                    }
-                    for (int i = 0; i < naroc[0]; ++i)
-                    {
-                        int igrow = globalIndex(i, mo_repr_layout.nb(), mo_repr_layout.nrproc(), iprow);
-                        if (igrow >= nband)
-                        {
-                            continue;
-                        }
-                        if (igcol == igrow)
-                        {
-                            mo_ovlp[j * lld + i] = {1.0 / sqrt(mo_ovlp[j * lld + i].real()), 0.0};
-                        }
-                        else
-                        {
-                            mo_ovlp[j * lld + i] = {0.0, 0.0};
-                        }
-                    }
-                }
-            }
-        } // loop ipcol
-    } // loop iprow
+    norm_psi_scaling(mo_repr_layout, nband, mo_ovlp);
 
     BlasConnector::copy(wfc_layout.size(), psi_k, 1, tmp1, 1);
 
