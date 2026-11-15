@@ -522,9 +522,14 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     // 3) run HSolver
     if (!skip_solve)
     {
+        // LibDDLA handle kept for the whole run, used by ks_solver ddla.
+        module_rt::DdlaContext* ddla_context = nullptr;
+#ifdef __DDLA
+        ddla_context = &this->ddla_ctx_;
+#endif
         hsolver::HSolverLCAO<TK> hsolver_lcao_obj(
             &(this->pv), this->inp_->ks_solver, PARAM.globalv.kpar_lcao, PARAM.globalv.nlocal, this->inp_->nbands,
-            this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK, this->inp_->lcao_sk_cut);
+            this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK, this->inp_->lcao_sk_cut, ddla_context);
         // the eigensolvers only ever ask the Hamiltonian for H(k) and S(k)
         hamilt::HamiltHSMatrix<TK> hs(static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
         hsolver_lcao_obj.solve(

@@ -1,6 +1,9 @@
 #include "diag_lcao.h"
 
 #include "diago_lapack.h"
+#ifdef __DDLA
+#include "diago_ddla.h"
+#endif
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/tool_quit.h"
 
@@ -59,6 +62,18 @@ void diag_lcao(ModuleBase::MatrixBlock<T>& h,
     {
         DiagoScalapack<T> solver(order, bands);
         run_diagonalizer(solver, h, s, psi, eigenvalues, options.pool);
+    }
+    else
+#endif
+#ifdef __DDLA
+    if (method == "ddla")
+    {
+        if (options.ddla_context == nullptr)
+        {
+            ModuleBase::WARNING_QUIT("diag_lcao", "LibDDLA requires a bound solver context.");
+        }
+        DiagoDdla<T> solver(*options.ddla_context, order, bands);
+        solver.diag(h, s, psi, eigenvalues);
     }
     else
 #endif

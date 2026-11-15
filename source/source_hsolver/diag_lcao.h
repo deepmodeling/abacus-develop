@@ -20,6 +20,8 @@ namespace base_device
 struct DEVICE_CPU;
 }
 
+namespace module_rt { class DdlaContext; }
+
 namespace hsolver
 {
 /** Global problem dimensions and the layout used by the selected backend. */
@@ -35,6 +37,7 @@ struct LcaoDiagOptions
     // False starts a fresh factorization of a scratch S and keeps its state
     // local to this solve, as needed by the Löwdin overlap cutoff.
     bool reuse_overlap_factor;
+    const module_rt::DdlaContext* ddla_context; // Borrowed when method is ddla.
 };
 
 /** Solve H C = S C e using the configured LCAO backend and its optional k-point pool. */

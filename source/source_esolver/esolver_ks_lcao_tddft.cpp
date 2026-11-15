@@ -113,8 +113,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     if (inp.td_la_backend == "ddla")
     {
         const bool ddla_gpu = ct_device_type == ct::DeviceType::GpuDevice;
-        ddla_ctx_.bind(this->pv.para_2d(), ddla_gpu);
-        ddla = &ddla_ctx_;
+        this->ddla_ctx_.bind(this->pv.para_2d(), ddla_gpu);
+        ddla = &this->ddla_ctx_;
     }
 #endif
 
@@ -409,8 +409,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
     if (this->inp_->td_la_backend == "ddla")
     {
         const bool ddla_gpu = ct::DeviceTypeToEnum<Device>::value == ct::DeviceType::GpuDevice;
-        ddla_ctx_.bind(this->pv.para_2d(), ddla_gpu);
-        ddla = &ddla_ctx_;
+        this->ddla_ctx_.bind(this->pv.para_2d(), ddla_gpu);
+        ddla = &this->ddla_ctx_;
     }
 #endif
 
@@ -444,10 +444,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
         this->pelec->f_en.demet = 0.0;
         if (this->psi != nullptr)
         {
+            // LibDDLA handle kept for the whole run, used by ks_solver ddla.
+            module_rt::DdlaContext* ddla_context = nullptr;
+#ifdef __DDLA
+            ddla_context = &this->ddla_ctx_;
+#endif
             hsolver::HSolverLCAO<std::complex<double>> hsolver_lcao_obj(
                 &this->pv, this->inp_->ks_solver, PARAM.globalv.kpar_lcao, PARAM.globalv.nlocal, this->inp_->nbands,
                 this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK,
-                this->inp_->lcao_sk_cut);
+                this->inp_->lcao_sk_cut, ddla_context);
             hamilt::HamiltHSMatrix<std::complex<double>> hs(
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt));
             hsolver_lcao_obj.solve(

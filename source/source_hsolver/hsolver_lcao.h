@@ -11,6 +11,11 @@
 
 #include <vector>
 
+namespace module_rt
+{
+class DdlaContext;
+}
+
 namespace hsolver
 {
 
@@ -29,9 +34,11 @@ class HSolverLCAO
                 const bool use_gpu_in,
                 const int world_nproc_in,
                 const int world_rank_in,
-                const double overlap_cutoff_in)
+                const double overlap_cutoff_in,
+                module_rt::DdlaContext* ddla_context_in)
         : ParaV(ParaV_in), method(method_in), kpar_lcao(kpar_lcao_in), nlocal(nlocal_in), nbands(nbands_in),
-          nelec(nelec_in), use_gpu(use_gpu_in), world_nproc(world_nproc_in), world_rank(world_rank_in), overlap_cutoff(overlap_cutoff_in){};
+          nelec(nelec_in), use_gpu(use_gpu_in), world_nproc(world_nproc_in), world_rank(world_rank_in), overlap_cutoff(overlap_cutoff_in,
+                module_rt::DdlaContext* ddla_context_in){};
 
     /// @param hs supplies H(k) and S(k) of the Hamiltonian for each k point
     /// Ordinary solvers update DMK/DMR and construct density unless skip_charge is set.
@@ -48,12 +55,14 @@ class HSolverLCAO
                DmToRho dm2rho);
 
   private:
+    /// @param ddla LibDDLA handle on the grid of hk and sk; used by ks_solver ddla, nullptr otherwise
     void hamiltSolvePsiK(ModuleBase::MatrixBlock<TK>& hk,
                          ModuleBase::MatrixBlock<TK>& sk,
                          psi::Psi<TK>& psi,
                          double* eigenvalue,
                          int kpoint,
-                         const Parallel_Blkcyclic* pool);
+                         const Parallel_Blkcyclic* pool,
+                         const module_rt::DdlaContext* ddla);
 
     void parakSolve(HSMatrix<TK>& hs,
                     psi::Psi<TK>& psi,
@@ -78,6 +87,10 @@ class HSolverLCAO
     const int world_nproc;
     const int world_rank;
     const double overlap_cutoff;
+
+    /// LibDDLA handle owned by the caller for ks_solver ddla, kept across solves
+    /// on the grid of ParaV; nullptr makes each solve bind a handle of its own.
+    module_rt::DdlaContext* const ddla_context;
 };
 
 } // namespace hsolver
