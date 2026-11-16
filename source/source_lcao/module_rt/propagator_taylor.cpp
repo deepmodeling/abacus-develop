@@ -24,7 +24,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
                                            std::ofstream& ofs_running,
                                            const int print_matrix,
                                            const int tag,
-                                           const DdlaContext* ddla) const
+                                           const ModuleBase::DdlaContext* ddla) const
 {
     assert(layout_.size() > 0);
 

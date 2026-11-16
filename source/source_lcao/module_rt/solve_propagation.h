@@ -5,10 +5,13 @@
 
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
-namespace module_rt
+namespace ModuleBase
 {
 class DdlaContext;
+}
 
+namespace module_rt
+{
 #ifdef __MPI
 /**
 *  @brief solve propagation equation A@c(t+dt) = B@c(t)
@@ -25,7 +28,7 @@ class DdlaContext;
 */
 void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                         const Parallel_Blkcyclic& wfc_layout,
-                       const DdlaContext* ddla,
+                       const ModuleBase::DdlaContext* ddla,
                         const int nband,
                         const int nlocal,
                         const double dt,
@@ -41,7 +44,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
  */
 void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                        const Parallel_Blkcyclic& wfc_layout,
-                       const DdlaContext* ddla,
+                       const ModuleBase::DdlaContext* ddla,
                        const int nband,
                        const int nlocal,
                        const double dt,

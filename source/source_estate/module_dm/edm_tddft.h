@@ -5,7 +5,7 @@
 #include "source_base/matrix_block.h"
 #include "source_base/parallel_blkcyc.h"
 
-namespace module_rt
+namespace ModuleBase
 {
 class DdlaContext;
 }
@@ -27,7 +27,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
               const ModuleBase::MatrixBlock<std::complex<double>>& s_mat,
               std::complex<double>* dmk,
               ModuleBase::ComplexMatrix& edmk,
-               const module_rt::DdlaContext* ddla);
+               const ModuleBase::DdlaContext* ddla);
 
 template <typename Device>
 void edm_tddft_lapack(const Parallel_Blkcyclic& layout,

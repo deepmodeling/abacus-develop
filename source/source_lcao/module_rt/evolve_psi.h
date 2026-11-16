@@ -13,10 +13,13 @@
 
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
-namespace module_rt
+namespace ModuleBase
 {
 class DdlaContext;
+}
 
+namespace module_rt
+{
 void evolve_psi(const int nband,
                 const int nlocal,
                 const Parallel_Blkcyclic& matrix_layout,
@@ -31,7 +34,7 @@ void evolve_psi(const int nband,
                 const bool use_td_moving_gauge,
                 double* ekb,
                 int propagator,
-                const DdlaContext* ddla,
+                const ModuleBase::DdlaContext* ddla,
                 std::ofstream& ofs_running,
                 const int print_matrix,
                 const EijOutputInfo& output_info);

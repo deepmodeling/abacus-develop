@@ -13,10 +13,13 @@
 
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
-namespace module_rt
+namespace ModuleBase
 {
 class DdlaContext;
+}
 
+namespace module_rt
+{
 #ifdef __MPI
 /**
  *  @brief turn the band overlap psi^H S psi into the normalization factors
@@ -47,7 +50,7 @@ void norm_psi_scaling(const Parallel_Blkcyclic& mo_repr_layout, const int nband,
 void norm_psi(const Parallel_Blkcyclic& matrix_layout,
               const Parallel_Blkcyclic& wfc_layout,
               const Parallel_Blkcyclic& mo_repr_layout,
-              const DdlaContext* ddla,
+              const ModuleBase::DdlaContext* ddla,
               const int nband,
               const int nlocal,
               const std::complex<double>* Stmp,

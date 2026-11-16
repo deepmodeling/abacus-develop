@@ -14,10 +14,13 @@
 
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
-namespace module_rt
+namespace ModuleBase
 {
 class DdlaContext;
+}
 
+namespace module_rt
+{
 using ModuleIO::EijOutputInfo;
 
 #ifdef __MPI
@@ -54,7 +57,7 @@ void ekb_from_eij(const Parallel_Blkcyclic& mo_repr_layout,
 void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
                  const Parallel_Blkcyclic& wfc_layout,
                  const Parallel_Blkcyclic& mo_repr_layout,
-                 const DdlaContext* ddla,
+                 const ModuleBase::DdlaContext* ddla,
                  const int nband,
                  const int nlocal,
                  const std::complex<double>* Htmp,

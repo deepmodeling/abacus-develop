@@ -12,7 +12,7 @@
 
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
-namespace module_rt
+namespace ModuleBase
 {
 class DdlaContext;
 }
@@ -26,7 +26,7 @@ class TD_info
             const Parallel_Blkcyclic& layout,
             const LCAO_Orbitals& orb,
             const elecstate::TDFieldManager& field_manager,
-            const module_rt::DdlaContext* ddla);
+            const ModuleBase::DdlaContext* ddla);
     ~TD_info();
 
     /// @brief switch to control the output of HR
@@ -50,7 +50,7 @@ class TD_info
     AtomBasisView row_basis(const int iat) const;
     AtomBasisView col_basis(const int iat) const;
     /** @brief LibDDLA context for TD linear algebra, or nullptr for the default backend. */
-    const module_rt::DdlaContext* ddla() const { return ddla_; }
+    const ModuleBase::DdlaContext* ddla() const { return ddla_; }
 
     /** @brief Read the current endpoint directly from the shared field manager. */
     const ModuleBase::Vector3<double>& endpoint_A() const;
@@ -102,7 +102,7 @@ class TD_info
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& layout_;
     const elecstate::TDFieldManager& field_manager_;
-    const module_rt::DdlaContext* ddla_ = nullptr;
+    const ModuleBase::DdlaContext* ddla_ = nullptr;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge
     ModuleBase::Vector3<double> a1, a2, a3;
     double lat0;

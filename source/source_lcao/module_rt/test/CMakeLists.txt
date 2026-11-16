@@ -7,7 +7,7 @@ endif()
 
 # Backend-selecting TDDFT linear algebra (module_rt::td_gemm/td_geadd);
 # LibDDLA is linked only when it is enabled.
-set(TDDFT_LINALG_SOURCES ../td_linalg.cpp ../ddla_context.cpp)
+set(TDDFT_LINALG_SOURCES ../td_linalg.cpp)
 set(TDDFT_LINALG_LIBS $<$<BOOL:${ENABLE_DDLA}>:ddla::ddla>)
 
 add_library(tddft_test_lib tddft_test.cpp)
@@ -152,10 +152,6 @@ abacus_add_rt_test_variants(MODULE_LCAO_tddft_boundary_fix
 
 if(ENABLE_DDLA)
   addtest(
-    TARGET MODULE_LCAO_tddft_ddla_context_test
-    LIBS parameter base device ddla::ddla
-    SOURCES test_ddla_context.cpp ../ddla_context.cpp)
-  addtest(
     TARGET MODULE_LCAO_tddft_propagator_ddla_test
     LIBS parameter base device ddla::ddla
     SOURCES test_propagator_ddla.cpp
@@ -165,12 +161,11 @@ if(ENABLE_DDLA)
             ../propagator_etrs.cpp
             ../propagator_ddla.cpp
             ../td_linalg.cpp
-            ../ddla_context.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp)
   addtest(
     TARGET MODULE_LCAO_tddft_td_linalg_test
     LIBS parameter base device ddla::ddla
-    SOURCES test_td_linalg.cpp ../td_linalg.cpp ../ddla_context.cpp
+    SOURCES test_td_linalg.cpp ../td_linalg.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp)
   addtest(
     TARGET MODULE_LCAO_tddft_evolve_psi_ddla_test
@@ -189,11 +184,9 @@ if(ENABLE_DDLA)
             ../propagator_etrs.cpp
             ../propagator_ddla.cpp
             ../td_linalg.cpp
-            ../ddla_context.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp
             ../../../source_io/module_energy/td_eij_io.cpp)
-  foreach(ddla_test IN ITEMS MODULE_LCAO_tddft_ddla_context_test
-                             MODULE_LCAO_tddft_propagator_ddla_test
+  foreach(ddla_test IN ITEMS MODULE_LCAO_tddft_propagator_ddla_test
                              MODULE_LCAO_tddft_td_linalg_test
                              MODULE_LCAO_tddft_evolve_psi_ddla_test)
   foreach(rank_count IN ITEMS 2 4 6)

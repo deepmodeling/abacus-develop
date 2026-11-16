@@ -34,7 +34,7 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                                     const int propagator,
                                     const bool use_tensor,
                                     const bool use_lapack,
-                                    const module_rt::DdlaContext* ddla,
+                                    const ModuleBase::DdlaContext* ddla,
                                     module_rt::TD_MovingGauge* td_mg,
                                     const UnitCell* ucell,
                                     const std::vector<ModuleBase::Vector3<double>>& kvec_d,

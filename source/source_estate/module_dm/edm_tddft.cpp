@@ -27,7 +27,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                const ModuleBase::MatrixBlock<std::complex<double>>& s_mat,
                std::complex<double>* dmk,
                ModuleBase::ComplexMatrix& edmk,
-               const module_rt::DdlaContext* ddla)
+               const ModuleBase::DdlaContext* ddla)
 {
     ModuleBase::TITLE("elecstate", "edm_tddft");
     ModuleBase::timer::start("TD_Efficiency", "edm_tddft");

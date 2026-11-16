@@ -11,7 +11,7 @@
 
 #include <vector>
 
-namespace module_rt
+namespace ModuleBase
 {
 class DdlaContext;
 }
@@ -35,7 +35,7 @@ class HSolverLCAO
                 const int world_nproc_in,
                 const int world_rank_in,
                 const double overlap_cutoff_in,
-                module_rt::DdlaContext* ddla_context_in)
+                ModuleBase::DdlaContext* ddla_context_in)
         : ParaV(ParaV_in), method(method_in), kpar_lcao(kpar_lcao_in), nlocal(nlocal_in), nbands(nbands_in),
           nelec(nelec_in), use_gpu(use_gpu_in), world_nproc(world_nproc_in), world_rank(world_rank_in), overlap_cutoff(overlap_cutoff_in,
                 module_rt::DdlaContext* ddla_context_in){};
@@ -62,7 +62,7 @@ class HSolverLCAO
                          double* eigenvalue,
                          int kpoint,
                          const Parallel_Blkcyclic* pool,
-                         const module_rt::DdlaContext* ddla);
+                         const ModuleBase::DdlaContext* ddla);
 
     void parakSolve(HSMatrix<TK>& hs,
                     psi::Psi<TK>& psi,
@@ -90,7 +90,7 @@ class HSolverLCAO
 
     /// LibDDLA handle owned by the caller for ks_solver ddla, kept across solves
     /// on the grid of ParaV; nullptr makes each solve bind a handle of its own.
-    module_rt::DdlaContext* const ddla_context;
+    ModuleBase::DdlaContext* const ddla_context;
 };
 
 } // namespace hsolver
