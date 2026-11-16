@@ -110,6 +110,8 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
         psi::Psi<std::complex<double>>* psi_t = static_cast<psi::Psi<std::complex<double>>*>(this->psi);
         hamilt::Hamilt<std::complex<double>>* hamilt_t = static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt);
         const auto& input = PARAM.inp;
+        // ks_solver ddla binds a LibDDLA handle of its own for each lambda step.
+        module_rt::DdlaContext* const ddla_context = nullptr;
         hsolver::HSolverLCAO<std::complex<double>> hsolver_t(this->ParaV,
                                                              input.ks_solver,
                                                              PARAM.globalv.kpar_lcao,
@@ -119,7 +121,7 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                                                              input.device == "gpu",
                                                              GlobalV::NPROC,
                                                              GlobalV::MY_RANK,
-                                                             input.lcao_sk_cut);
+                                                             input.lcao_sk_cut, ddla_context);
         if (this->state_.nspin_ == 2)
         {
             dynamic_cast<hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, double>>*>(this->p_operator)

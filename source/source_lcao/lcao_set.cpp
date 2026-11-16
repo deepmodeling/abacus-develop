@@ -331,6 +331,9 @@ void LCAO_domain::init_chg_hr(
 
     // Step 3: Diagonalize to get wavefunctions and charge density
     const Input_para& input = PARAM.inp;
+    // Step 3: Diagonalize to get wavefunctions and charge density.
+    // A single solve: ks_solver ddla binds a LibDDLA handle of its own.
+    module_rt::DdlaContext* const ddla_context = nullptr;
     hsolver::HSolverLCAO<TK> hsolver_lcao_obj(pv,
                                               ks_solver,
                                               PARAM.globalv.kpar_lcao,
@@ -340,7 +343,7 @@ void LCAO_domain::init_chg_hr(
                                               input.device == "gpu",
                                               GlobalV::NPROC,
                                               GlobalV::MY_RANK,
-                                              input.lcao_sk_cut);
+                                              input.lcao_sk_cut, ddla_context);
     hamilt::HamiltHSMatrix<TK> hs(p_hamilt);
     hsolver_lcao_obj.solve(hs, psi, pelec, dm, chr, nspin, ucell.omega, false, &LCAO_domain::dm2rho);
 }
