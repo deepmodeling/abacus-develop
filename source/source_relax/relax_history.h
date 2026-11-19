@@ -10,7 +10,7 @@
  * @file relax_history.h
  * @brief Shared formatting of per-step convergence history for the running log.
  *
- * Both relaxation paths (Relax in relax_sync.cpp and IonCellOptimizer in
+ * Both relaxation paths (Relax in relax_cg.cpp and IonCellOptimizer in
  * relax_nsync.cpp) record the largest force / stress of each step and print a
  * summary when relaxation finishes. This free function keeps that summary
  * layout identical across the two paths.

@@ -59,35 +59,22 @@ addtest(
           ../../source_base/tool_quit.cpp
           ../../source_base/tool_title.cpp)
 
-addtest(
-  TARGET MODULE_RELAX_relax_sync_test
-  SOURCES test_relax_sync.cpp
-          ../relax_sync.cpp
-          ../line_search.cpp
-          ../relax_data.cpp
-          ../../source_base/tool_quit.cpp
-          ../../source_base/global_variable.cpp
-          ../../source_base/global_file.cpp
-          ../../source_base/timer.cpp
-          ../../source_base/matrix3.cpp
-          ../../source_base/intarray.cpp
-          ../../source_base/tool_title.cpp
-          ../../source_base/global_function.cpp
-          ../../source_base/parallel_cell.cpp
-          ../../source_base/matrix.cpp
-          ../../source_base/complexarray.cpp
-          ../../source_base/realarray.cpp
-          ../../source_base/module_external/blas_connector_base.cpp
-          ../../source_base/module_external/blas_connector_vector.cpp
-          ../../source_base/module_external/blas_connector_matrix.cpp
-          ../../source_cell/update_cell.cpp
-          ../../source_cell/print_cell.cpp
-          ../../source_cell/bcast_cell.cpp
-          ../../source_base/output.cpp
-  LIBS parameter)
-
 list(APPEND cell_source_files ../../source_cell/update_cell.cpp
      ../../source_cell/bcast_cell.cpp ../../source_cell/print_cell.cpp)
+
+addtest(
+  TARGET MODULE_RELAX_relax_cg_test
+  LIBS parameter base device symmetry
+  SOURCES test_relax_cg.cpp ../relax_cg.cpp ../relax_geometry.cpp
+          ../line_search.cpp ${cell_source_files})
+
+addtest(
+  TARGET MODULE_RELAX_relax_geometry_test
+  LIBS MPI::MPI_CXX parameter base device symmetry
+  KEEP_FEATURE_DEFINITIONS __MPI
+  SOURCES test_relax_geometry.cpp ../../source_base/test/mpi_test_main.cpp
+          ../relax_geometry.cpp ${cell_source_files})
+
 addtest(
   TARGET MODULE_RELAX_lat_change_method_test
   LIBS parameter base device
@@ -214,7 +201,8 @@ addtest(
           ../../source_base/test/mpi_test_main.cpp
           ../relax_driver.cpp
           ../relax_nsync.cpp
-          ../relax_sync.cpp
+          ../relax_cg.cpp
+          ../relax_geometry.cpp
           ../relax_data.cpp
           ../line_search.cpp
           ../ions_move_methods.cpp
