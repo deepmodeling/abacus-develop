@@ -4,7 +4,7 @@
 #include "source_base/global_variable.h"
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/module_device/memory_op.h" // memory operations
-#include "source_lcao/module_rt/td_linalg.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/timer.h"
 
 #ifdef __CUBLASMP
@@ -61,7 +61,7 @@ void half_Hmatrix(const Parallel_Blkcyclic& layout,
 
     std::complex<double> alpha = {0.5, 0.0};
     std::complex<double> beta = {0.5, 0.0};
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
              nlocal,
              nlocal,
@@ -71,7 +71,7 @@ void half_Hmatrix(const Parallel_Blkcyclic& layout,
              beta,
              Htmp,
              layout.desc());
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
              nlocal,
              nlocal,

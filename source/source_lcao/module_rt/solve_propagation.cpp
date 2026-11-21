@@ -4,8 +4,8 @@
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/module_external/blas_connector.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "source_lcao/module_rt/td_linalg.h"
 
 #include <iostream>
 #include <vector>
@@ -43,7 +43,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double> beta1 = {0.0, -0.25 * dt_au};
     std::complex<double> beta2 = {0.0, 0.25 * dt_au};
 
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
              nlocal,
              nlocal,
@@ -53,7 +53,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
              beta2,
              operator_A,
              matrix_layout.desc());
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
              nlocal,
              nlocal,
@@ -66,7 +66,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
     std::complex<double>* tmp_b = new std::complex<double>[wfc_layout.size()];
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                         'N',
                         nlocal,
@@ -88,8 +88,8 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     {
         const char left = 'L';
         std::vector<int> ddla_ipiv;
-        td_ddla_getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
-        td_ddla_getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
+        ModuleBase::ddla_linalg::getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
+        ModuleBase::ddla_linalg::getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
     }
     else
     {
@@ -140,7 +140,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double> beta1 = {0.0, -0.25 * dt_au};
     std::complex<double> beta2 = {0.0, 0.25 * dt_au};
 
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
              nlocal,
              nlocal,
@@ -150,7 +150,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
              beta2,
              operator_A,
              matrix_layout.desc());
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
              nlocal,
              nlocal,
@@ -164,7 +164,7 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
     std::complex<double>* tmp_b = new std::complex<double>[wfc_layout.size()];
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                              'N',
                              nlocal,
@@ -188,8 +188,8 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     {
         const char left = 'L';
         std::vector<int> ddla_ipiv;
-        td_ddla_getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
-        td_ddla_getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
+        ModuleBase::ddla_linalg::getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
+        ModuleBase::ddla_linalg::getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
     }
     else
     {

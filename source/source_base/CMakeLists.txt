@@ -9,6 +9,7 @@ add_library(
   module_external/blas_connector_base.cpp
   module_external/blas_connector_vector.cpp
   module_external/blas_connector_matrix.cpp
+  module_external/ddla_linalg.cpp
   clebsch_gordan_coeff.cpp
   complexarray.cpp
   complexmatrix.cpp

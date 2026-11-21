@@ -4,7 +4,7 @@
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/timer.h"
-#include "source_lcao/module_rt/td_linalg.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/tool_title.h"
 
 #include <cassert>
@@ -82,11 +82,11 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
             const char right = 'R';
             const char left = 'L';
             std::vector<int> ddla_ipiv;
-            module_rt::td_ddla_getrf(*ddla, layout, Sinv, ddla_ipiv);
+            ModuleBase::ddla_linalg::getrf(*ddla, layout, Sinv, ddla_ipiv);
             BlasConnector::copy(nloc, Htmp, inc, tmp1, inc);
-            module_rt::td_ddla_getrs(*ddla, layout, right, nlocal, Sinv, ddla_ipiv, tmp1, layout.desc());
+            ModuleBase::ddla_linalg::getrs(*ddla, layout, right, nlocal, Sinv, ddla_ipiv, tmp1, layout.desc());
             BlasConnector::copy(nloc, Htmp, inc, tmp3, inc);
-            module_rt::td_ddla_getrs(*ddla, layout, left, nlocal, Sinv, ddla_ipiv, tmp3, layout.desc());
+            ModuleBase::ddla_linalg::getrs(*ddla, layout, left, nlocal, Sinv, ddla_ipiv, tmp3, layout.desc());
         }
         else
         {
@@ -131,7 +131,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                                       &info);
 
             // tmp1 = Htmp * Sinv
-            module_rt::td_gemm(ddla,
+            ModuleBase::ddla_linalg::gemm(ddla,
                                N_char,
                                N_char,
                                nlocal,
@@ -147,7 +147,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                                layout.desc());
 
             // tmp3 = Sinv * Htmp
-            module_rt::td_gemm(ddla,
+            ModuleBase::ddla_linalg::gemm(ddla,
                                N_char,
                                N_char,
                                nlocal,
@@ -164,7 +164,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
         }
 
         // tmp2 = tmp1^T * dmk
-        module_rt::td_gemm(ddla,
+        ModuleBase::ddla_linalg::gemm(ddla,
                            T_char,
                            N_char,
                            nlocal,
@@ -180,7 +180,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                            layout.desc());
 
         // tmp4 = dmk * tmp3^T
-        module_rt::td_gemm(ddla,
+        ModuleBase::ddla_linalg::gemm(ddla,
                            N_char,
                            T_char,
                            nlocal,
@@ -196,7 +196,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                            layout.desc());
 
         // tmp4 = 0.5 * (tmp2 + tmp4)
-        module_rt::td_geadd(ddla,
+        ModuleBase::ddla_linalg::geadd(ddla,
                             N_char,
                             nlocal,
                             nlocal,

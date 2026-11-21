@@ -155,6 +155,7 @@ OBJS_BASE=assoc_laguerre.o\
     blas_connector_vector.o\
     blas_connector_matrix.o\
     ddla_context.o\
+    ddla_linalg.o\
     complexarray.o\
     complexmatrix.o\
     clebsch_gordan_coeff.o\
@@ -899,7 +900,6 @@ OBJS_LCAO=evolve_elec.o\
       propagator.o\
       propagator_cn2.o\
       propagator_ddla.o\
-      td_linalg.o\
       propagator_taylor.o\
       propagator_etrs.o\
       td_folding.o\

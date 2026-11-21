@@ -2,7 +2,7 @@
 
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/module_container/ATen/kernels/blas.h"
-#include "source_lcao/module_rt/td_linalg.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/timer.h"
 
 #ifdef __CUBLASMP
@@ -27,7 +27,7 @@ void upsi(const Parallel_Blkcyclic& matrix_layout,
           std::ofstream& ofs_running,
           const int print_matrix)
 {
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                              'N',
                              nlocal,

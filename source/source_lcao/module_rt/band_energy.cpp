@@ -4,8 +4,8 @@
 #include "source_base/global_function.h"
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/module_device/memory_op.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "source_lcao/module_rt/td_linalg.h"
 
 #ifdef __CUBLASMP
 #include <cuComplex.h>
@@ -128,7 +128,7 @@ void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double>* mo_hamilt = new std::complex<double>[mo_repr_layout.size()];
     ModuleBase::GlobalFunc::ZEROS(mo_hamilt, mo_repr_layout.size());
 
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
             'N',
             nlocal,
@@ -143,7 +143,7 @@ void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
             tmp1,
             wfc_layout.desc());
 
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'C',
             'N',
             nband,

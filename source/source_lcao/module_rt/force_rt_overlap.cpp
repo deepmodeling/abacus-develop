@@ -2,12 +2,12 @@
 
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/parallel_blkcyc.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "td_folding.h"
 #include "td_info.h"
-#include "td_linalg.h"
 template <>
 void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                      const module_dm::Setup_DM<std::complex<double>>& dmat,
@@ -70,7 +70,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
         const char T_char = 'T';
         const char C_char = 'C';
 
-        module_rt::td_gemm(ddla,
+        ModuleBase::ddla_linalg::gemm(ddla,
                            T_char,
                            C_char,
                            nlocal,
@@ -91,8 +91,8 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
             const char right = 'R';
             std::vector<int> ddla_ipiv;
             BlasConnector::copy(nloc, tmp1.data(), inc, tmp2.data(), inc);
-            module_rt::td_ddla_getrf(*ddla, layout, Sinv.data(), ddla_ipiv);
-            module_rt::td_ddla_getrs(*ddla, layout, right, nlocal, Sinv.data(), ddla_ipiv, tmp2.data(),
+            ModuleBase::ddla_linalg::getrf(*ddla, layout, Sinv.data(), ddla_ipiv);
+            ModuleBase::ddla_linalg::getrs(*ddla, layout, right, nlocal, Sinv.data(), ddla_ipiv, tmp2.data(),
                                      layout.desc());
         }
         else
@@ -137,7 +137,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                   &liwork,
                                   &info);
 
-            module_rt::td_gemm(ddla,
+            ModuleBase::ddla_linalg::gemm(ddla,
                                N_char,
                                  N_char,
                                  nlocal,
@@ -169,7 +169,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                            td_info->get_phase_hybrid(),
                                            td_info->endpoint_A(),
                                            electric_field_ry);
-            module_rt::td_gemm(ddla,
+            ModuleBase::ddla_linalg::gemm(ddla,
                                N_char,
                                      N_char,
                                      nlocal,
@@ -184,7 +184,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                tmp_out[dir].data(),
                                layout.desc());
 
-            module_rt::td_gemm(ddla,
+            ModuleBase::ddla_linalg::gemm(ddla,
                                T_char,
                                      N_char,
                                      nlocal,
@@ -199,7 +199,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                tmp3.data(),
                                layout.desc());
 
-            module_rt::td_geadd(ddla,
+            ModuleBase::ddla_linalg::geadd(ddla,
                                 N_char,
                                       nlocal,
                                       nlocal,

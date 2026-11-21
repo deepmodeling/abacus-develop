@@ -4,7 +4,7 @@
 #include "source_base/global_function.h" // ModuleBase::GlobalFunc::ZEROS
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/module_external/blas_connector.h"
-#include "source_lcao/module_rt/td_linalg.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/timer.h"
 
 #ifdef __CUBLASMP
@@ -90,7 +90,7 @@ void norm_psi(const Parallel_Blkcyclic& matrix_layout,
     std::complex<double>* mo_ovlp = new std::complex<double>[mo_repr_layout.size()];
     ModuleBase::GlobalFunc::ZEROS(mo_ovlp, mo_repr_layout.size());
 
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                              'N',
                              nlocal,
@@ -105,7 +105,7 @@ void norm_psi(const Parallel_Blkcyclic& matrix_layout,
             tmp1,
             wfc_layout.desc());
 
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'C',
                              'N',
                              nband,
@@ -149,7 +149,7 @@ void norm_psi(const Parallel_Blkcyclic& matrix_layout,
 
     BlasConnector::copy(wfc_layout.size(), psi_k, 1, tmp1, 1);
 
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                              'N',
                              nlocal,

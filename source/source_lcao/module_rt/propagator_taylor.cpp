@@ -2,10 +2,10 @@
 #include "source_base/module_container/ATen/kernels/lapack.h"
 #include "source_base/module_container/ATen/kernels/memory.h" // memory operations (Tensor)
 #include "source_base/module_device/memory_op.h"              // memory operations
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_io/module_parameter/parameter.h"
 #include "propagator.h"
-#include "td_linalg.h"
 
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/global_function.h"
@@ -127,11 +127,11 @@ void Propagator::compute_propagator_taylor(const int nlocal,
         const std::complex<double> zero = {0.0, 0.0};
         const char no_trans = 'N';
         const char left = 'L';
-        td_geadd(ddla, no_trans, nlocal, nlocal, beta, Htmp, layout_.desc(), zero, U_operator,
+        ModuleBase::ddla_linalg::geadd(ddla, no_trans, nlocal, nlocal, beta, Htmp, layout_.desc(), zero, U_operator,
                  layout_.desc());
         std::vector<int> ddla_ipiv;
-        td_ddla_getrf(*ddla, layout_, Sinv, ddla_ipiv);
-        td_ddla_getrs(*ddla, layout_, left, nlocal, Sinv, ddla_ipiv, U_operator,
+        ModuleBase::ddla_linalg::getrf(*ddla, layout_, Sinv, ddla_ipiv);
+        ModuleBase::ddla_linalg::getrs(*ddla, layout_, left, nlocal, Sinv, ddla_ipiv, U_operator,
                       layout_.desc());
     }
     else
@@ -171,7 +171,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
                               &info);
     assert(0 == info);
 
-        td_gemm(ddla,
+        ModuleBase::ddla_linalg::gemm(ddla,
                 'N',
                              'N',
                              nlocal,
@@ -188,7 +188,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
     }
 
     //  rank2 = A^2 ;
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                              'N',
                              nlocal,
@@ -204,7 +204,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
             layout_.desc());
 
     //  rank3 = A^3 ;
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                              'N',
                              nlocal,
@@ -220,7 +220,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
             layout_.desc());
 
     //  rank4 = A^4 ;
-    td_gemm(ddla,
+    ModuleBase::ddla_linalg::gemm(ddla,
             'N',
                              'N',
                              nlocal,
@@ -240,7 +240,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
     std::complex<double> p3 = {1.0 / 6.0, 0.0};
     std::complex<double> p4 = {1.0 / 24.0, 0.0};
 
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
                               nlocal,
                               nlocal,
@@ -251,7 +251,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
              U_operator,
              layout_.desc());
 
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
                               nlocal,
                               nlocal,
@@ -262,7 +262,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
              U_operator,
              layout_.desc());
 
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
                               nlocal,
                               nlocal,
@@ -273,7 +273,7 @@ void Propagator::compute_propagator_taylor(const int nlocal,
              U_operator,
              layout_.desc());
 
-    td_geadd(ddla,
+    ModuleBase::ddla_linalg::geadd(ddla,
              'N',
                               nlocal,
                               nlocal,
