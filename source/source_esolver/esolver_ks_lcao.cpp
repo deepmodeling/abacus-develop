@@ -321,7 +321,7 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
         this->inp_->test_stress, this->gd, this->pv, *(this->basis_index_), this->pelec, this->dmat, this->psi,
         two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv, this->pw_rho, this->solvent,
         *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg, this->get_td_info(),
-        static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+        static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt), this->bound_ddla());
 
     // Release the adjacency records after the force/stress calculation.
     this->RA.delete_grid();
@@ -332,7 +332,19 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
 }
 
 template <typename TK, typename TR>
-void ESolver_KS_LCAO<TK, TR>::cal_stress(BaseCell &basecell, ModuleBase::matrix &stress)
+const ModuleBase::DdlaContext* ESolver_KS_LCAO<TK, TR>::bound_ddla() const
+{
+#ifdef __DDLA
+    if (this->ddla_ctx_.is_bound())
+    {
+        return &this->ddla_ctx_;
+    }
+#endif
+    return nullptr;
+}
+
+template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::cal_stress(BaseCell& basecell, ModuleBase::matrix& stress)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &ucell = static_cast<UnitCell &>(basecell);
