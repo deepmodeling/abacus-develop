@@ -54,13 +54,13 @@ namespace LR
 #ifdef __EXX
                 exx_lri, exx_alpha,
 #endif
-                pot, pot_hxc_gs, kv, px, pc, pmat, ks_solver, dft_functional, nk, nloc_per_band, global_dimension);
+                pot, pot_hxc_gs, kv, px, pc, pmat, inputs.ddla, ks_solver, dft_functional, nk, nloc_per_band, global_dimension);
             Z_vector_UL<T> ops_L(xc_kernel, nspin, naos, nocc, nvirt,
                 ucell, orb_cutoff, gd, psi_ks, eig_ks,
 #ifdef __EXX
                 exx_lri, exx_alpha,
 #endif
-                pot_hxc_gs, kv, px, pc, pmat, dft_functional, nk, nloc_per_band, global_dimension);
+                pot_hxc_gs, kv, px, pc, pmat, inputs.ddla, dft_functional, nk, nloc_per_band, global_dimension);
             build_and_solve_zeq(ops_R, ops_L, /*nspin_x=*/2, X, R, Z, nloc_per_band, nstates, zvec_solver, test_force, window_density);
         }
         else
@@ -70,13 +70,13 @@ namespace LR
 #ifdef __EXX
                 exx_lri, exx_alpha,
 #endif
-                pot, pot_hxc_gs, kv, px, pc, pmat, in_dir, out_dir, dft_functional, spin_type);
+                pot, pot_hxc_gs, kv, px, pc, pmat, inputs.ddla, in_dir, out_dir, dft_functional, spin_type);
             Z_vector_L<T> ops_L(xc_kernel, nspin, naos, nocc, nvirt,
                 ucell, orb_cutoff, gd, psi_ks, eig_ks,
 #ifdef __EXX
                 exx_lri, exx_alpha,
 #endif
-                pot_hxc_gs, kv, px, pc, pmat, spin_type, in_dir, out_dir, dft_functional);
+                pot_hxc_gs, kv, px, pc, pmat, inputs.ddla, spin_type, in_dir, out_dir, dft_functional);
             build_and_solve_zeq(ops_R, ops_L, /*nspin_x=*/1, X, R, Z, nloc_per_band, nstates, zvec_solver, test_force, window_density);
         }
     }

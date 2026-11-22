@@ -114,13 +114,25 @@ void RelaxTarget<T>::follow(const Input_para& inp, const UnitCell& ucell, const 
                             const std::vector<int>& nvirt, const T* amplitudes, int nloc, int nstates,
                             const std::vector<double>& energies, std::ostream& log)
 {
+    follow(inp, ucell, orb_cutoff, overlap, psi_ks, para_c, pmat, para_x, nocc,
+           nvirt, amplitudes, nloc, nstates, energies, log, nullptr);
+}
+
+template <typename T>
+void RelaxTarget<T>::follow(const Input_para& inp, const UnitCell& ucell, const std::vector<double>& orb_cutoff,
+                            const TwoCenterIntegrator& overlap, const psi::Psi<T>& psi_ks,
+                            const Parallel_Blkcyclic& para_c, const Parallel_Orbitals& pmat,
+                            const std::vector<Parallel_Blkcyclic>& para_x, const std::vector<int>& nocc,
+                            const std::vector<int>& nvirt, const T* amplitudes, int nloc, int nstates,
+                            const std::vector<double>& energies, std::ostream& log, const ModuleBase::DdlaContext* ddla)
+{
     if (!active_)
     {
         return;
     }
     // Compare roots in a common electron-hole basis using exact cross-geometry AO overlap.
     const bool reference_first = LR_Util::tolower(inp.lr_degen_mode) == "jt";
-    const RootInputs<T> inputs{ucell, orb_cutoff, overlap, psi_ks, para_c, pmat, para_x, nocc, nvirt, openshell_,
+    const RootInputs<T> inputs{ucell, orb_cutoff, overlap, psi_ks, para_c, pmat, para_x, ddla, nocc, nvirt, openshell_,
                                ispin_, reference_first};
     const bool single_state = LR_Util::tolower(inp.lr_degen_mode) == "state";
     const double group_threshold = single_state ? 0.0 : inp.lr_degen_thr;

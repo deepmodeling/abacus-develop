@@ -8,6 +8,11 @@
 #include "source_hamilt/hamilt.h"
 #include "source_io/module_parameter/input_parameter.h"
 
+#ifdef __DDLA
+#include "source_base/module_external/ddla_context.h"
+#endif
+namespace ModuleBase { class DdlaContext; }
+
 #include <memory>
 #include <string>
 #include <vector> //future tensor
@@ -121,6 +126,11 @@ class ESolver_LR : public ModuleESolver::ESolver_FP
 
     /// LR solver state that is not part of the esolver interface.
     LR::Core<T> lr_;
+#ifdef __DDLA
+    ModuleBase::DdlaContext lr_ddla_ctx_;
+#endif
+    const ModuleBase::DdlaContext* lr_ddla_ = nullptr;
+    void bind_lr_ddla_();
 
 
     // ---------------- the Z-vector (CPSCF) window ----------------

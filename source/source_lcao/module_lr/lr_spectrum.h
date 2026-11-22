@@ -20,13 +20,14 @@ namespace LR
             const UnitCell& ucell, const K_Vectors& kv_in, const std::vector<double>& spatial_weights_in, const Grid_Driver& gd, const std::vector<double>& orb_cutoff,
             const TwoCenterBundle& two_center_bundle_,
             const std::vector<Parallel_Blkcyclic>& pX_in, const Parallel_Blkcyclic& pc_in, const Parallel_Orbitals& pmat_in,
+            const ModuleBase::DdlaContext* ddla_in,
             const double* omega, const double* eig_ks, const T* X, const int& nstate, const bool& openshell,
             const std::string& gauge, const int my_rank, const std::string& out_dir) :
             my_rank(my_rank), nspin_x(openshell ? 2 : 1), naos(naos), nocc(nocc), nvirt(nvirt),
             nk(nspin_global == 2 ? kv_in.get_nks() / 2 : kv_in.get_nks()),
             rho_basis(rho_basis), ucell(ucell), kv(kv_in), spatial_weights(spatial_weights_in), gd_(gd),
             orb_cutoff_(orb_cutoff), two_center_bundle_(two_center_bundle_),
-            pX(pX_in), pc(pc_in), pmat(pmat_in),
+            pX(pX_in), pc(pc_in), pmat(pmat_in), ddla(ddla_in),
             omega(omega), eig_ks(eig_ks), X(X), nstate(nstate), gauge(gauge), out_dir(out_dir),
             ldim(nk* (nspin_x == 2 ? pX_in[0].size() + pX_in[1].size() : pX_in[0].size())),
             gdim(nk* std::inner_product(nocc.begin(), nocc.end(), nvirt.begin(), 0))
@@ -98,6 +99,8 @@ namespace LR
         const std::vector<Parallel_Blkcyclic>& pX;
         const Parallel_Blkcyclic& pc;
         const Parallel_Orbitals& pmat;
+        /// LibDDLA handle bound to the grid of pmat, or null for ScaLAPACK
+        const ModuleBase::DdlaContext* ddla;
         const ModulePW::PW_Basis& rho_basis;
         const Grid_Driver& gd_;
         const UnitCell& ucell;

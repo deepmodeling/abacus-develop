@@ -34,6 +34,11 @@ class RelaxTarget
                 const Parallel_Orbitals& pmat, const std::vector<Parallel_Blkcyclic>& para_x,
                 const std::vector<int>& nocc, const std::vector<int>& nvirt, const T* amplitudes, int nloc,
                 int nstates, const std::vector<double>& energies, std::ostream& log);
+    void follow(const Input_para& inp, const UnitCell& ucell, const std::vector<double>& orb_cutoff,
+                const TwoCenterIntegrator& overlap, const psi::Psi<T>& psi_ks, const Parallel_Blkcyclic& para_c,
+                const Parallel_Orbitals& pmat, const std::vector<Parallel_Blkcyclic>& para_x,
+                const std::vector<int>& nocc, const std::vector<int>& nvirt, const T* amplitudes, int nloc,
+                int nstates, const std::vector<double>& energies, std::ostream& log, const ModuleBase::DdlaContext* ddla);
 
     /// Fill the multiplet group from the current excitation energies (`ekb` starts at this spin).
     void resolve_group(const Input_para& inp, const double* ekb, int nstates, std::ostream& log);

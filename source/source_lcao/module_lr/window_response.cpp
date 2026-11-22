@@ -18,11 +18,11 @@ std::vector<container::Tensor> transform_window_matrix(const GradientInputs<doub
     const LR_Util::MO_TYPE type, const int spin)
 {
 #ifdef __MPI
-    auto result = cal_dm_trans_pblas(matrix, pm, c, inputs.pc, inputs.nbasis,
+    auto result = cal_dm_trans_pblas(inputs.ddla, matrix, pm, c, inputs.pc, inputs.nbasis,
         inputs.nocc[spin], inputs.nvirt[spin], inputs.pmat.para_2d(), 1.0, type);
     for (auto& tensor : result)
     {
-        LR_Util::matsym(tensor.data<double>(), inputs.nbasis, inputs.pmat.para_2d());
+        LR_Util::matsym(inputs.ddla, tensor.data<double>(), inputs.nbasis, inputs.pmat.para_2d());
     }
 #else
     auto result = cal_dm_trans_blas(matrix, c, inputs.nocc[spin], inputs.nvirt[spin], 1.0, type);
@@ -68,7 +68,7 @@ WindowResponse<double> build_window_response(const GradientInputs<double>& input
 #ifdef __EXX
         inputs.exx_lri, inputs.hybrid_alpha,
 #endif
-        pot_lr, inputs.kv, inputs.px, inputs.pc, inputs.pmat,
+        pot_lr, inputs.kv, inputs.px, inputs.pc, inputs.pmat, inputs.ddla,
         inputs.spin_types[ispin], in_dir, inputs.out_dir);
     const int batch_size = nstates * inputs.nloc;
     const int batch_storage = std::max(batch_size, 1);
@@ -170,7 +170,7 @@ WindowResponse<double> build_open_shell_window_response(const GradientInputs<dou
 #ifdef __EXX
         inputs.exx_lri, inputs.hybrid_alpha,
 #endif
-        inputs.pot, inputs.kv, inputs.px, inputs.pc, inputs.pmat);
+        inputs.pot, inputs.kv, inputs.px, inputs.pc, inputs.pmat, inputs.ddla);
     const int batch_size = nstates * inputs.nloc;
     const int batch_storage = std::max(batch_size, 1);
     std::vector<double> AX(batch_storage, 0.0);

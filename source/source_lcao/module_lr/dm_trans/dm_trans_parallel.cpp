@@ -1,6 +1,6 @@
 #ifdef __MPI
 #include "dm_trans.h"
-#include "source_base/module_external/scalapack_connector.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_base/tool_title.h"
 #include "source_lcao/module_lr/utils/lr_util.h"
 namespace LR
@@ -10,7 +10,8 @@ namespace LR
     // c: nao*nbands in para2d, nbands*nao in psi  (row-para and constructed: nao)
     // X: nvirt*nocc in para2d, nocc*nvirt in psi (row-para and constructed: nvirt)
 template <>
-std::vector<container::Tensor> cal_dm_trans_pblas(const double* const X_istate,
+std::vector<container::Tensor> cal_dm_trans_pblas(const ModuleBase::DdlaContext* ddla,
+    const double* const X_istate,
     const Parallel_Blkcyclic& px,
     const psi::Psi<double>& c,
     const Parallel_Blkcyclic& pc,
@@ -57,13 +58,13 @@ std::vector<container::Tensor> cal_dm_trans_pblas(const double* const X_istate,
                              DEV::CpuDevice,
                              {pXc.ncloc(), pXc.nrloc()}); // row is "inside"(memory contiguity) for pblas
         Xc.zero();
-        ScalapackConnector::gemm(transa, transb, naos, nmo2, nmo1,
+        ModuleBase::ddla_linalg::gemm(ddla, transa, transb, naos, nmo2, nmo1,
             alpha, c.get_pointer(), 1, imo1, pc.desc(),
             X_istate_data + x_start, 1, 1, px.desc(),
             beta, Xc.data<double>(), 1, 1, pXc.desc());
 
         // 2. C_virt*[X*C_occ^T]
-        ScalapackConnector::gemm(transa, transb, naos, naos, nmo2,
+        ModuleBase::ddla_linalg::gemm(ddla, transa, transb, naos, naos, nmo2,
             factor, c.get_pointer(), 1, imo2, pc.desc(),
             Xc.data<double>(), 1, 1, pXc.desc(),
             beta, dm_trans[isk].data<double>(), 1, 1, pmat.desc());
@@ -71,7 +72,8 @@ std::vector<container::Tensor> cal_dm_trans_pblas(const double* const X_istate,
     return dm_trans;
 }
 template <>
-std::vector<container::Tensor> cal_dm_trans_pblas(const std::complex<double>* const X_istate,
+std::vector<container::Tensor> cal_dm_trans_pblas(const ModuleBase::DdlaContext* ddla,
+    const std::complex<double>* const X_istate,
     const Parallel_Blkcyclic& px,
     const psi::Psi<std::complex<double>>& c,
     const Parallel_Blkcyclic& pc,
@@ -138,14 +140,14 @@ std::vector<container::Tensor> cal_dm_trans_pblas(const std::complex<double>* co
         Xc.zero();
         const std::complex<double> alpha(1.0, 0.0);
         const std::complex<double> beta(0.0, 0.0);
-        ScalapackConnector::gemm(transa, transb, nmo2, naos, nmo1, alpha,
+        ModuleBase::ddla_linalg::gemm(ddla, transa, transb, nmo2, naos, nmo1, alpha,
             X_istate_data + x_start, i1, i1, px.desc(),
             c.get_pointer(), i1, imo1, pc.desc(),
             beta, Xc.data<std::complex<double>>(), i1, i1, pXc.desc());
 
         // 2. [X*C_occ^\dagger]^TC_virt^T
         transa = transb = 'T';
-        ScalapackConnector::gemm(transa, transb, naos, naos, nmo2,
+        ModuleBase::ddla_linalg::gemm(ddla, transa, transb, naos, naos, nmo2,
             factor, Xc.data<std::complex<double>>(), i1, i1, pXc.desc(),
             c.get_pointer(), i1, imo2, pc.desc(),
             beta, dm_trans[isk].data<std::complex<double>>(), i1, i1, pmat.desc());

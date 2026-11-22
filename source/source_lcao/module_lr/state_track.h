@@ -7,6 +7,10 @@ class UnitCell;
 class Parallel_Orbitals;
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 class TwoCenterIntegrator;
+namespace ModuleBase
+{
+class DdlaContext;
+}
 namespace base_device
 {
 struct DEVICE_CPU;
@@ -49,6 +53,8 @@ struct RootInputs
     const Parallel_Blkcyclic& pc;
     const Parallel_Orbitals& pmat;
     const std::vector<Parallel_Blkcyclic>& px;
+    /// LibDDLA handle bound to the grid of pc/pmat/px, or null for ScaLAPACK
+    const ModuleBase::DdlaContext* ddla;
     const std::vector<int>& nocc;
     const std::vector<int>& nvirt;
     bool openshell;

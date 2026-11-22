@@ -287,7 +287,7 @@ void Core<T>::solve(double* ekb, const int istep)
 #ifdef __EXX
                 *this->refs.exx_lri, this->refs.hybrid_alpha,
 #endif
-                this->pot.pot, *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat);
+                this->pot.pot, *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat, this->refs.ddla);
             LR::HSolver::solve(hulr, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates,
                                this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, ekb, inp.lr_solver,
                                inp.lr_thr, precondition, true);
@@ -314,7 +314,7 @@ void Core<T>::solve(double* ekb, const int istep)
 #ifdef __EXX
                     *this->refs.exx_lri, this->refs.hybrid_alpha,
 #endif
-                    this->pot.pot[is], *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat,
+                    this->pot.pot[is], *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat, this->refs.ddla,
                     spin_types[is], *this->refs.in_dir, *this->refs.out_dir, inp.ri_hartree_benchmark,
                     (inp.ri_hartree_benchmark == "aims" ? inp.aims_nbasis : std::vector<int>({})));
                 LR::HSolver::solve(hlr, this->amp.x[is].template data<T>(), this->amp.nloc, this->dim.nstates,
@@ -422,7 +422,7 @@ void Core<T>::output(const ModuleBase::matrix& ekb)
     {
         LR_Density<T> lr_density(*this->refs.ucell, *this->refs.kv, *this->refs.gd, *this->gs.psi, *this->refs.orb_cutoff,
                                  *this->refs.pgrid, this->dim.nspin, this->dim.nocc, this->dim.nvirt, this->dim.nbasis,
-                                 this->amp.para_x, this->amp.para_c, this->gs.para_mat, this->dim.openshell,
+                                 this->amp.para_x, this->amp.para_c, this->gs.para_mat, this->refs.ddla, this->dim.openshell,
                                  inp.out_chg[1], *this->refs.out_dir);
 
         if (this->dim.openshell)
@@ -453,7 +453,7 @@ void Core<T>::output(const ModuleBase::matrix& ekb)
     {
         const int nspin_tmp = inp.nspin == 2 ? 2 : 1;
         velocity_mo = LR_Util::cal_velocity_mo(*this->refs.ucell, *this->refs.gd, *this->refs.tcb, this->gs.para_mat,
-                                               this->amp.para_c, *this->refs.kv, *this->gs.psi, this->dim.nk, nspin_tmp,
+                                               this->amp.para_c, this->refs.ddla, *this->refs.kv, *this->gs.psi, this->dim.nk, nspin_tmp,
                                                this->dim.nbasis, this->dim.nocc, this->dim.nvirt);
     }
     std::vector<double> freq;
@@ -485,7 +485,7 @@ void Core<T>::output(const ModuleBase::matrix& ekb)
             LR_Spectrum<T> spectrum(
                 this->dim.nspin, this->dim.nbasis, this->dim.nocc, this->dim.nvirt, *this->refs.rho, *this->gs.psi,
                 *this->refs.ucell, *this->refs.kv, spatial_weights, *this->refs.gd, *this->refs.orb_cutoff,
-                *this->refs.tcb, this->amp.para_x, this->amp.para_c, this->gs.para_mat, &ekb.c[is * this->dim.nstates],
+                *this->refs.tcb, this->amp.para_x, this->amp.para_c, this->gs.para_mat, this->refs.ddla, &ekb.c[is * this->dim.nstates],
                 this->gs.eig.c, this->amp.x[is].template data<T>(), this->dim.nstates, this->dim.openshell, gauge,
                 this->refs.my_rank, *this->refs.out_dir);
             if (gauge == "velocity")
@@ -511,7 +511,7 @@ template <typename T>
 GradientInputs<T> Core<T>::gradient_inputs() const
 {
     return {*this->refs.ucell, *this->refs.kv, *this->refs.gd, *this->refs.orb_cutoff, this->gs.para_mat,
-            this->zw.para_c, this->zw.para_x, *this->zw.psi, this->zw.eig, this->dim.nocc, this->zw.nvirt,
+            this->zw.para_c, this->zw.para_x, this->refs.ddla, *this->zw.psi, this->zw.eig, this->dim.nocc, this->zw.nvirt,
             this->dim.nspin, this->dim.nk, this->dim.nbasis, this->zw.nloc, *this->refs.xc_kernel,
             this->refs.inp->dft_functional, this->refs.inp->ks_solver, this->refs.inp->test_force,
             this->relax.target.active(), *this->refs.out_dir, this->refs.my_rank, this->amp.spin_types, this->pot.pot,
@@ -679,7 +679,7 @@ void Core<T>::follow_target(const ModuleBase::matrix& ekb, std::ofstream& ofs)
     std::copy_n(ekb.c + this->relax.target.ekb_off(this->dim.nstates), this->dim.nstates, energies.begin());
     this->relax.target.follow(*this->refs.inp, *this->refs.ucell, *this->refs.orb_cutoff, overlap_integrator,
                               *this->gs.psi, this->amp.para_c, this->gs.para_mat, this->amp.para_x, this->dim.nocc,
-                              this->dim.nvirt, amplitudes, this->amp.nloc, this->dim.nstates, energies, ofs);
+                              this->dim.nvirt, amplitudes, this->amp.nloc, this->dim.nstates, energies, ofs, this->refs.ddla);
     ModuleBase::timer::end("LR::Core", "follow_target");
 }
 

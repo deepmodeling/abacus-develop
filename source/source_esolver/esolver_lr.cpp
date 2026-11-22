@@ -79,6 +79,8 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         }
     }
 
+    this->bind_lr_ddla_();
+
     // allocate 2-particle state and setup 2d division
     this->lr_.setup_x();
     this->pelec->ekb.create(this->lr_.dim.nspin, this->lr_.dim.nstates);
@@ -355,6 +357,7 @@ LR::Refs<T> ModuleESolver::ESolver_LR<T, TR>::make_refs()
     refs.sfac = &this->sfac();
     refs.tcb = &this->tcb();
     refs.inp = this->inp_;
+    refs.ddla = this->lr_ddla_;
     refs.log = &this->ofs_running_;
     refs.pgrid = &this->pgrid();
     refs.in_dir = &this->in_dir;
@@ -600,6 +603,24 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
     // else
 #endif
     // ModuleBase::Ylm::set_coefficients() is deprecated
+}
+
+template <typename T, typename TR>
+void ModuleESolver::ESolver_LR<T, TR>::bind_lr_ddla_()
+{
+    this->lr_ddla_ = nullptr;
+    if (this->inp_->lr_la_backend != "ddla")
+    {
+        this->lr_.bind(this->make_refs());
+        return;
+    }
+#ifdef __DDLA
+    this->lr_ddla_ctx_.bind(this->lr_.gs.para_mat.para_2d(), this->inp_->device == "gpu");
+    this->lr_ddla_ = &this->lr_ddla_ctx_;
+#else
+    ModuleBase::WARNING_QUIT("ESolver_LR", "lr_la_backend ddla needs ABACUS built with LibDDLA support");
+#endif
+    this->lr_.bind(this->make_refs());
 }
 
 template class ModuleESolver::ESolver_LR<double, double>;

@@ -2,6 +2,10 @@
 #define ABACUS_LR_GRADIENT_INPUTS_H
 #include "lr_force.h"
 #include "source_lcao/module_lr/potentials/pot_hxc_lrtd.h"
+namespace ModuleBase
+{
+class DdlaContext;
+}
 namespace LR
 {
 template <typename T> struct WindowResponse;
@@ -16,6 +20,8 @@ struct GradientInputs
     const Parallel_Orbitals& pmat;
     const Parallel_Blkcyclic& pc;
     const std::vector<Parallel_Blkcyclic>& px;
+    /// LibDDLA handle bound to the grid of pmat/pc/px, or null for ScaLAPACK
+    const ModuleBase::DdlaContext* ddla;
     const psi::Psi<T>& psi_ks;
     const ModuleBase::matrix& eig_ks;
     const std::vector<int>& nocc;

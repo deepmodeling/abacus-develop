@@ -131,7 +131,9 @@ void ESolver_BSE<T, TR>::runner(BaseCell &basecell, const int istep)
 
     ModuleBase::TITLE("ESolver_BSE", "runner");
     ModuleBase::timer::start("ESolver_BSE", "runner");
-    // allocate 2-particle state and setup 2d division
+    // LibDDLA handle for lr_la_backend ddla, on the AO grid every BSE matrix shares
+    this->bind_lr_ddla_();
+    //allocate 2-particle state and setup 2d division
     this->allocate_eigen_infos();
 
     auto efile_out = [&](const std::string &label) -> std::string
@@ -157,7 +159,7 @@ void ESolver_BSE<T, TR>::runner(BaseCell &basecell, const int istep)
             BSE::HamiltBSE<T> bse_matrix(
                 this->lr_.dim.nspin, this->lr_.dim.nbasis, this->lr_.dim.nocc, this->lr_.dim.nvirt, *this->ucell_, this->orb_cutoff_, this->gd(),
                 *this->lr_.gs.psi, *this->psi_ks_global, this->eig_gw, *this->mo_lri, this->lr_.pot.pot[0], this->kv, this->lr_.amp.para_x,
-                this->lr_.amp.para_c, this->lr_.gs.para_mat, this->inp_->bse_spin_types, this->inp_->bse_tda,
+                this->lr_.amp.para_c, this->lr_.gs.para_mat, this->lr_ddla_, this->inp_->bse_spin_types, this->inp_->bse_tda,
                 this->inp_->bse_ri_hartree, this->inp_->bse_mem_save, this->inp_->bse_continue, this->inp_->out_bse_ab,
                 this->out_dir, this->in_dir, GlobalV::MY_RANK, GlobalV::NPROC, this->inp_->ri_hartree_benchmark);
 
@@ -434,7 +436,7 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
             {
                 const int nspin_tmp = this->inp_->nspin == 2 ? 2 : 1;
                 this->velocity_mo = LR_Util::cal_velocity_mo(
-                    *this->ucell_, this->gd(), this->tcb(), this->lr_.gs.para_mat, this->lr_.amp.para_c, this->kv, *this->lr_.gs.psi,
+                    *this->ucell_, this->gd(), this->tcb(), this->lr_.gs.para_mat, this->lr_.amp.para_c, this->lr_ddla_, this->kv, *this->lr_.gs.psi,
                     this->lr_.dim.nk, nspin_tmp, this->lr_.dim.nbasis, this->lr_.dim.nocc, this->lr_.dim.nvirt);
             }
             if (this->inp_->bse_tda == "both" || this->inp_->bse_tda == "tda")
@@ -444,7 +446,7 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                     LR::LR_Spectrum<T> spectrum(
                         this->lr_.dim.nspin, this->lr_.dim.nbasis, this->lr_.dim.nocc, this->lr_.dim.nvirt, *this->pw_rho, *this->lr_.gs.psi, *this->ucell_,
                         this->kv, this->kv.wk, this->gd(), this->orb_cutoff_, this->tcb(), this->lr_.amp.para_x, this->lr_.amp.para_c,
-                        this->lr_.gs.para_mat, &this->tda_ene[is * this->lr_.dim.nstates], this->lr_.gs.eig.c,
+                        this->lr_.gs.para_mat, this->lr_ddla_, &this->tda_ene[is * this->lr_.dim.nstates], this->lr_.gs.eig.c,
                         this->lr_.amp.x[is].template data<T>(), this->lr_.dim.nstates, false /*openshell*/,
                         LR_Util::tolower(this->inp_->abs_gauge), GlobalV::MY_RANK, output_dir);
                     if (LR_Util::tolower(this->inp_->abs_gauge) == "velocity")
@@ -476,7 +478,7 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                     LR::LR_Spectrum<T> spectrum(
                         this->lr_.dim.nspin, this->lr_.dim.nbasis, this->lr_.dim.nocc, this->lr_.dim.nvirt, *this->pw_rho, *this->lr_.gs.psi, *this->ucell_,
                         this->kv, this->kv.wk, this->gd(), this->orb_cutoff_, this->tcb(), this->lr_.amp.para_x, this->lr_.amp.para_c,
-                        this->lr_.gs.para_mat, &this->full_ene[is * this->lr_.dim.nstates], this->lr_.gs.eig.c,
+                        this->lr_.gs.para_mat, this->lr_ddla_, &this->full_ene[is * this->lr_.dim.nstates], this->lr_.gs.eig.c,
                         this->full_X[is].template data<T>(), this->lr_.dim.nstates, false /*openshell*/,
                         LR_Util::tolower(this->inp_->abs_gauge), GlobalV::MY_RANK, output_dir);
                     if (LR_Util::tolower(this->inp_->abs_gauge) == "velocity")

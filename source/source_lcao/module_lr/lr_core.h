@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+namespace ModuleBase { class DdlaContext; }
+
 class Grid_Driver;
 class Structure_Factor;
 class TwoCenterBundle;
@@ -122,6 +124,7 @@ struct Refs
     int my_rank = 0;
     /// The layout `gs.psi_all` is distributed by: the KS solver's `pv`, or `gs.para_mat_all`.
     const Parallel_Orbitals* pv_all = nullptr;
+    const ModuleBase::DdlaContext* ddla = nullptr;
 #ifdef __EXX
     /// Points at the solver's member so a rebuilt `Exx_LRI` is seen without rebinding.
     const std::shared_ptr<Exx_LRI<T>>* exx_lri = nullptr;

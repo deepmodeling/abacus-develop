@@ -152,10 +152,10 @@ std::vector<T> transform_for_test(const std::vector<T>& old, const std::vector<d
         }
     }
     const std::vector<T> typed_ao(ao.begin(), ao.end());
-    const std::vector<T> local_old = scatter(old_rows, pc);
-    const std::vector<T> local_current = scatter(current_rows, pc);
-    const std::vector<T> local_ao = scatter(typed_ao, ps);
-    const std::vector<T> actual = LR::mo_overlap_dist(local_old, local_ao, local_current, pc, ps, po, start);
+    const auto local_old = scatter(old_rows, pc);
+    const auto local_current = scatter(current_rows, pc);
+    const auto local_ao = scatter(typed_ao, ps);
+    const auto actual = LR::mo_overlap_dist(nullptr, local_old, local_ao, local_current, pc, ps, po, start);
     return gather(actual, po);
 }
 
@@ -184,12 +184,12 @@ std::vector<T> project(const std::vector<T>& previous, const std::vector<T>& ove
     Parallel_Blkcyclic pv;
     setup(pi, no, no, po);
     setup(pv, nv, nv, po);
-    const std::vector<T> occupied = overlap_block(overlap, bands, 0, no);
-    const std::vector<T> virtuals = overlap_block(overlap, bands, no, nv);
-    const std::vector<T> local_occupied = scatter(occupied, pi);
-    const std::vector<T> local_virtuals = scatter(virtuals, pv);
-    const std::vector<T> actual = LR::project_reference_dist(local_previous, local_occupied, local_virtuals, pi, pv, px);
-    const std::vector<T> rows = gather(actual, px);
+    const auto occupied = overlap_block(overlap, bands, 0, no);
+    const auto virtuals = overlap_block(overlap, bands, no, nv);
+    const auto local_occupied = scatter(occupied, pi);
+    const auto local_virtuals = scatter(virtuals, pv);
+    const auto actual = LR::project_reference_dist(nullptr, local_previous, local_occupied, local_virtuals, pi, pv, px);
+    const auto rows = gather(actual, px);
     std::vector<T> result(previous.size());
     for (int i = 0; i < no; ++i)
     {
@@ -267,12 +267,12 @@ void check_projection(int no, int nv, T phase, int block_size)
     Parallel_Blkcyclic pv;
     setup(pi, no, no, po);
     setup(pv, nv, nv, po);
-    const std::vector<T> occupied = overlap_block(overlap, bands, 0, no);
-    const std::vector<T> virtuals = overlap_block(overlap, bands, no, nv);
-    const std::vector<T> local_occupied = scatter(occupied, pi);
-    const std::vector<T> local_virtuals = scatter(virtuals, pv);
-    const std::vector<T> actual = LR::project_reference_dist(local_previous, local_occupied, local_virtuals, pi, pv, px);
-    const std::vector<T> expected = reference_projection(previous, overlap, no, nv);
+    const auto occupied = overlap_block(overlap, bands, 0, no);
+    const auto virtuals = overlap_block(overlap, bands, no, nv);
+    const auto local_occupied = scatter(occupied, pi);
+    const auto local_virtuals = scatter(virtuals, pv);
+    const auto actual = LR::project_reference_dist(nullptr, local_previous, local_occupied, local_virtuals, pi, pv, px);
+    const auto expected = reference_projection(previous, overlap, no, nv);
     std::vector<T> expected_rows(expected.size());
     for (int i = 0; i < no; ++i)
     {

@@ -89,15 +89,15 @@ void project_local_references(const RootInputs<T>& inputs, const RootBasis<T>& o
 #endif
         // Only oo/vv are needed; construct each once and reuse across references.
         const int occupied_start = 0;
-        const std::vector<T> occupied = mo_overlap_dist(old.coefficients[spin], typed_ao,
+        const auto occupied = mo_overlap_dist(inputs.ddla, old.coefficients[spin], typed_ao,
             current.coefficients[spin], inputs.pc, inputs.pmat.para_2d(), pi, occupied_start);
-        const std::vector<T> virtuals = mo_overlap_dist(old.coefficients[spin], typed_ao,
+        const auto virtuals = mo_overlap_dist(inputs.ddla, old.coefficients[spin], typed_ao,
             current.coefficients[spin], inputs.pc, inputs.pmat.para_2d(), pv, no);
         for (std::vector<T>* reference : references)
         {
             std::vector<T> local_reference(local_count);
             std::copy_n(reference->begin() + offset, local_count, local_reference.begin());
-            const std::vector<T> projected = project_reference_dist(local_reference, occupied, virtuals, pi, pv, px);
+            const auto projected = project_reference_dist(inputs.ddla, local_reference, occupied, virtuals, pi, pv, px);
             std::copy(projected.begin(), projected.end(), reference->begin() + offset);
         }
         offset += px.size();
