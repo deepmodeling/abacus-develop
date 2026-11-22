@@ -45,7 +45,7 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
     using syncmem_complex_d2h_op
         = base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_CPU, Device>;
 
-#if ((defined __CUDA) /* || (defined __ROCM) */)
+#if ((defined __CUDA) || (defined __ROCM))
     if (ct_device_type == ct::DeviceType::GpuDevice)
     {
         // Initialize cuBLAS & cuSOLVER handle
@@ -238,7 +238,7 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
     ModuleBase::WARNING_QUIT("elecstate::edm_tddft_lapack", "MPI is required for this function!");
 #endif // __MPI
 
-#if ((defined __CUDA) /* || (defined __ROCM) */)
+#if ((defined __CUDA) || (defined __ROCM))
     if (ct_device_type == ct::DeviceType::GpuDevice)
     {
         // Destroy cuBLAS & cuSOLVER handle
@@ -257,7 +257,7 @@ template void edm_tddft_lapack<base_device::DEVICE_CPU>(const Parallel_Blkcyclic
     const ModuleBase::MatrixBlock<std::complex<double>>& s_mat,
     std::complex<double>* dmk,
     ModuleBase::ComplexMatrix& edmk);
-#if ((defined __CUDA) /* || (defined __ROCM) */)
+#if ((defined __CUDA) || (defined __ROCM))
 template void edm_tddft_lapack<base_device::DEVICE_GPU>(const Parallel_Blkcyclic& layout,
     const ModuleBase::MatrixBlock<std::complex<double>>& h_mat,
     const ModuleBase::MatrixBlock<std::complex<double>>& s_mat,

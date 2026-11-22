@@ -261,7 +261,7 @@ template void upsi_tensor_lapack<base_device::DEVICE_CPU>(const int nband,
                                                           ct::Tensor& psi_k,
                                                           std::ofstream& ofs_running,
                                                           const int print_matrix);
-#if ((defined __CUDA) /* || (defined __ROCM) */)
+#if ((defined __CUDA) || (defined __ROCM))
 template void upsi_tensor_lapack<base_device::DEVICE_GPU>(const int nband,
                                                           const int nlocal,
                                                           const ct::Tensor& U_operator,
