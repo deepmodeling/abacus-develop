@@ -112,8 +112,10 @@ void ElecStatePW<T, Device>::init_rho_data()
             this->kin_r = reinterpret_cast<Real**>(this->charge->kin_r);
         }
     }
-    resmem_complex_op()(this->wfcr, this->basis->nmaxgr, "ElecSPW::wfcr");
-    resmem_complex_op()(this->wfcr_another_spin, this->basis->nrxx, "ElecSPW::wfcr_a");
+    int grid_size = this->basis->nmaxgr;
+    int spin_grid_size = this->basis->nrxx;
+    resmem_complex_op()(this->wfcr, grid_size, "ElecSPW::wfcr");
+    resmem_complex_op()(this->wfcr_another_spin, spin_grid_size, "ElecSPW::wfcr_a");
     this->init_rho = true;
 }
 
@@ -125,7 +127,7 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
 
     this->init_rho_data();
 
-    for (int is = 0; is < PARAM.inp.nspin; is++)
+    for (int is = 0; is < this->charge->nspin; is++)
     {
         // denghui replaced at 20221110
         // ModuleBase::GlobalFunc::ZEROS(this->rho[is], this->charge->nrxx);
@@ -172,7 +174,7 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
     if ((!sum_k_in_double || psi.get_nk() == 0)
         && (PARAM.inp.device == "gpu" || PARAM.inp.precision == "single"))
     {
-        for (int ii = 0; ii < PARAM.inp.nspin; ii++)
+        for (int ii = 0; ii < this->charge->nspin; ii++)
         {
             castmem_var_d2h_op()(this->charge->rho[ii], this->rho[ii], this->charge->nrxx);
             if (XC_Functional::get_func_type() == 3)
@@ -234,49 +236,44 @@ void ElecStatePW<T, Device>::rhoBandK(const psi::Psi<T, Device>& psi)
         int npwx = npw / 2;
         for (int ibnd = 0; ibnd < nbands; ibnd++)
         {
-            ///
-            /// only occupied band should be calculated.
-            /// be care of when smearing_sigma is large, wg would less than 0
-            ///
+            const auto w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
+            /// Negative smearing weights contribute; only exact zeros are omitted.
+            if (w1 == 0.0)
+            {
+                continue;
+            }
 
             this->basis->recip_to_real(this->ctx, &psi(ibnd, 0), this->wfcr, ik);
 
             this->basis->recip_to_real(this->ctx, &psi(ibnd, npwx), this->wfcr_another_spin, ik);
 
-            const auto w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
-
-            if (w1 != 0.0)
-            {
-                // replaced by denghui at 20221110
-                elecstate_pw_op()(this->ctx,
-                                  PARAM.globalv.domag,
-                                  PARAM.globalv.domag_z,
-                                  this->basis->nrxx,
-                                  this->charge->nrxx,
-                                  w1,
-                                  this->rho,
-                                  this->wfcr,
-                                  this->wfcr_another_spin);
-            }
+            // replaced by denghui at 20221110
+            elecstate_pw_op()(this->ctx,
+                              PARAM.globalv.domag,
+                              PARAM.globalv.domag_z,
+                              this->basis->nrxx,
+                              this->charge->nrxx,
+                              w1,
+                              this->rho,
+                              this->wfcr,
+                              this->wfcr_another_spin);
         }
     }
     else
     {
         for (int ibnd = 0; ibnd < nbands; ibnd++)
         {
-            ///
-            /// only occupied band should be calculated.
-            ///
+            const auto w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
+            if (w1 == 0.0)
+            {
+                continue;
+            }
 
             this->basis->recip_to_real(this->ctx, &psi(ibnd, 0), this->wfcr, ik);
 
-            const auto w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
-
-            if (w1 != 0.0)
-            {
-                // replaced by denghui at 20221110
-                elecstate_pw_op()(this->ctx, current_spin, this->basis->nrxx, this->charge->nrxx, w1, this->rho, this->wfcr);
-            }
+            // replaced by denghui at 20221110
+            elecstate_pw_op()(this->ctx, current_spin, this->basis->nrxx, this->charge->nrxx, w1, this->rho,
+                              this->wfcr);
 
             // kinetic energy density
             if (XC_Functional::get_func_type() == 3)
