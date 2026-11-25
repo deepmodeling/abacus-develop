@@ -21,6 +21,8 @@ template <typename TK, typename TR>
 class DensityMatrix;
 } // namespace module_dm
 
+namespace ModuleBase { class DdlaContext; }
+
 namespace hamilt
 {
 
@@ -84,10 +86,14 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     /// unsymmetrized DMR (previous behavior).
     void set_kv(const K_Vectors* kv_in) { this->kv_ = kv_in; }
 
+    /// Borrowed from the solver; numerical calls check its binding/grid.
+    void set_ddla_context(const ModuleBase::DdlaContext* ddla) { ddla_context_ = ddla; }
+
   private:
     // Immutable, explicit configuration; legacy constructor selects FLL.
     const std::string dc_;
     const double alpha_;
+    const ModuleBase::DdlaContext* ddla_context_ = nullptr;
 
     bool should_restore_symmetric_dmr() const;
 
