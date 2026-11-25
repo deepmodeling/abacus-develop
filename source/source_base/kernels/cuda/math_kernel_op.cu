@@ -9,6 +9,17 @@
 #include <thrust/execution_policy.h>
 #include <thrust/inner_product.h>
 namespace ModuleBase {
+namespace
+{
+// Shape thresholds for the cuBLAS ZGEMM3M dispatch. These are empirical
+// crossover points, not physical constants.
+constexpr int zgemm3m_min_m = 128;
+constexpr int zgemm3m_min_k = 64;
+constexpr int zgemm3m_min_n = 128;
+constexpr int zgemm3m_tall_n = 64;
+constexpr int zgemm3m_tall_k = 4096;
+constexpr int zgemm3m_large_dim = 4096;
+} // namespace
 template <typename T>
 struct GetTypeThrust {
     using type = T;
@@ -320,9 +331,46 @@ void gemm_op<std::complex<double>, base_device::DEVICE_GPU>::operator()(const ch
     }
     const cuDoubleComplex alpha_cu = make_cuDoubleComplex(alpha->real(), alpha->imag());
     const cuDoubleComplex beta_cu = make_cuDoubleComplex(beta->real(), beta->imag());
-    CHECK_CUBLAS(cublasZgemm(cublas_handle, cutransA, cutransB, m, n, k, &alpha_cu,
-                             reinterpret_cast<const cuDoubleComplex*>(a), lda, reinterpret_cast<const cuDoubleComplex*>(b), ldb,
-                             &beta_cu, reinterpret_cast<cuDoubleComplex*>(c), ldc));
+    const cuDoubleComplex* a_cu = reinterpret_cast<const cuDoubleComplex*>(a);
+    const cuDoubleComplex* b_cu = reinterpret_cast<const cuDoubleComplex*>(b);
+    cuDoubleComplex* c_cu = reinterpret_cast<cuDoubleComplex*>(c);
+    // Three real products reduce arithmetic for wide complex GEMMs. Narrow or
+    // small products retain the conventional complex accumulation order.
+    const bool use_zgemm3m = m >= zgemm3m_min_m && k >= zgemm3m_min_k
+                             && (n >= zgemm3m_min_n
+                                 || (transa == 'C' && transb == 'N' && n >= zgemm3m_tall_n
+                                     && k >= zgemm3m_tall_k))
+                             && (m >= zgemm3m_large_dim || n >= zgemm3m_large_dim || k >= zgemm3m_large_dim);
+    if (use_zgemm3m)
+    {
+        CHECK_CUBLAS(cublasZgemm3m(cublas_handle, cutransA, cutransB, m, n, k,
+                                   &alpha_cu, a_cu, lda, b_cu, ldb, &beta_cu, c_cu, ldc));
+        return;
+    }
+    CHECK_CUBLAS(cublasZgemm(cublas_handle, cutransA, cutransB, m, n, k,
+                             &alpha_cu, a_cu, lda, b_cu, ldb, &beta_cu, c_cu, ldc));
+}
+
+void gemm_strided_batched_gpu(char transa, char transb, int m, int n, int k,
+                              const std::complex<double>& alpha, const std::complex<double>* a,
+                              int lda, long long stride_a, const std::complex<double>* b,
+                              int ldb, long long stride_b, const std::complex<double>& beta,
+                              std::complex<double>* c, int ldc, long long stride_c, int batches)
+{
+    if (cublas_handle == nullptr)
+    {
+        CHECK_CUBLAS(cublasCreate(&cublas_handle));
+    }
+    const cuDoubleComplex alpha_cu = make_cuDoubleComplex(alpha.real(), alpha.imag());
+    const cuDoubleComplex beta_cu = make_cuDoubleComplex(beta.real(), beta.imag());
+    const cublasOperation_t cutransA = GetCublasOperation(transa, true);
+    const cublasOperation_t cutransB = GetCublasOperation(transb, true);
+    const cuDoubleComplex* a_cu = reinterpret_cast<const cuDoubleComplex*>(a);
+    const cuDoubleComplex* b_cu = reinterpret_cast<const cuDoubleComplex*>(b);
+    cuDoubleComplex* c_cu = reinterpret_cast<cuDoubleComplex*>(c);
+    CHECK_CUBLAS(cublasZgemmStridedBatched(cublas_handle, cutransA, cutransB, m, n, k,
+                                           &alpha_cu, a_cu, lda, stride_a, b_cu, ldb, stride_b,
+                                           &beta_cu, c_cu, ldc, stride_c, batches));
 }
 
 template <>
