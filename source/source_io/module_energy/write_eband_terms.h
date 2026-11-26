@@ -22,6 +22,8 @@ namespace ModulePW
 class PW_Basis;
 }
 
+namespace ModuleBase { class DdlaContext; }
+
 namespace ModuleIO
 {
 
@@ -58,7 +60,8 @@ void write_eband_terms(const int nspin,
                        const std::vector<double>& orb_cutoff,
                        const LCAO_Orbitals& orb,
                        const TwoCenterBundle& two_center_bundle,
-                       std::ofstream& ofs_running
+                       std::ofstream& ofs_running,
+                       const ModuleBase::DdlaContext* ddla
 );
 
 } // namespace ModuleIO

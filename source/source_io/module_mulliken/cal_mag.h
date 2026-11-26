@@ -33,7 +33,8 @@ void cal_mag(Parallel_Orbitals* pv,
              const Grid_Driver& gd,
              const int istep,
              const int out_app_flag,
-             const bool print)
+             const bool print,
+             const ModuleBase::DdlaContext* ddla)
 {
     if (PARAM.inp.out_mul)
     {
@@ -45,7 +46,7 @@ void cal_mag(Parallel_Orbitals* pv,
         ModuleIO::Output_DMK<TK> out_dm_k = ModuleIO::Output_DMK<TK>(dm, pv, PARAM.inp.nspin, kv.get_nks());
 
         ModuleIO::Output_Mulliken<TK> mulp = ModuleIO::Output_Mulliken<TK>(&(out_s_k),
-			&(out_dm_k), pv, &cell_index, kv.isk, PARAM.inp.nspin);
+			&(out_dm_k), pv, &cell_index, kv.isk, PARAM.inp.nspin, ddla);
         std::vector<std::vector<double>> atom_chg = mulp.get_atom_chg();
         ucell.atom_mulliken = mulp.get_atom_mulliken(atom_chg);
         if (print && GlobalV::MY_RANK == 0)

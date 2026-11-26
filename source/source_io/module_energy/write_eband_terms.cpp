@@ -49,7 +49,8 @@ void write_eband_terms(const int nspin,
                        const std::vector<double>& orb_cutoff,
                        const LCAO_Orbitals& orb,
                        const TwoCenterBundle& two_center_bundle,
-                       std::ofstream& ofs_running
+                       std::ofstream& ofs_running,
+                       const ModuleBase::DdlaContext* ddla
 )
     {
         // 0. prepare
@@ -135,7 +136,8 @@ void write_eband_terms(const int nspin,
                 kinetic_k_ao.set_zero_hk();
                 dynamic_cast<hamilt::OperatorLCAO<TK, TR>*>(&kinetic_op)->contributeHk(ik);
                 e_orb_kinetic.emplace_back(orbital_energy(ik, nbands,
-                    cVc(kinetic_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d), p2d));
+                    cVc(kinetic_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d,
+                        ddla), p2d));
             }
 
             write_term(e_orb_kinetic, "eband_kin", "T");
@@ -168,7 +170,8 @@ void write_eband_terms(const int nspin,
                 v_pp_local_k_ao.set_zero_hk();
                 dynamic_cast<hamilt::OperatorLCAO<TK, TR>*>(&v_pp_local_op)->contributeHk(ik);
                 e_orb_pp_local.emplace_back(orbital_energy(ik, nbands,
-                    cVc(v_pp_local_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d), p2d));
+                    cVc(v_pp_local_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d,
+                        ddla), p2d));
             }
             write_term(e_orb_pp_local, "eband_vl", "V_loc");
         }
@@ -188,7 +191,8 @@ void write_eband_terms(const int nspin,
                 v_pp_nonlocal_k_ao.set_zero_hk();
                 dynamic_cast<hamilt::OperatorLCAO<TK, TR>*>(&v_pp_nonlocal_op)->contributeHk(ik);
                 e_orb_pp_nonlocal.emplace_back(orbital_energy(ik, nbands,
-                    cVc(v_pp_nonlocal_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d), p2d));
+                    cVc(v_pp_nonlocal_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d,
+                        ddla), p2d));
             }
             write_term(e_orb_pp_nonlocal, "eband_vnl", "V_nonlocal");
         }
@@ -220,7 +224,8 @@ void write_eband_terms(const int nspin,
                 v_hartree_k_ao.set_zero_hk();
                 dynamic_cast<hamilt::OperatorLCAO<TK, TR>*>(v_hartree_op[is])->contributeHk(ik);
                 e_orb_hartree.emplace_back(orbital_energy(ik, nbands,
-                    cVc(v_hartree_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d), p2d));
+                    cVc(v_hartree_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d,
+                        ddla), p2d));
             }
             for (auto& op : v_hartree_op) { delete op; }
             write_term(e_orb_hartree, "eband_hart", "V_H");
@@ -235,21 +240,21 @@ template void write_eband_terms<double, double>(
     const int, const int, const int, const double, const int, const int, const Parallel_Orbitals*, const psi::Psi<double>&,
     const UnitCell&, Structure_Factor&, surchem&, const ModulePW::PW_Basis&, const ModulePW::PW_Basis&,
     const ModuleBase::matrix&, const Charge&, const K_Vectors&, const ModuleBase::matrix&, Grid_Driver&,
-    const std::vector<double>&, const LCAO_Orbitals&, const TwoCenterBundle&, std::ofstream&
+    const std::vector<double>&, const LCAO_Orbitals&, const TwoCenterBundle&, std::ofstream&, const ModuleBase::DdlaContext*
 );
 
 template void write_eband_terms<std::complex<double>, double>(
     const int, const int, const int, const double, const int, const int, const Parallel_Orbitals*, const psi::Psi<std::complex<double>>&,
     const UnitCell&, Structure_Factor&, surchem&, const ModulePW::PW_Basis&, const ModulePW::PW_Basis&,
     const ModuleBase::matrix&, const Charge&, const K_Vectors&, const ModuleBase::matrix&, Grid_Driver&,
-    const std::vector<double>&, const LCAO_Orbitals&, const TwoCenterBundle&, std::ofstream&
+    const std::vector<double>&, const LCAO_Orbitals&, const TwoCenterBundle&, std::ofstream&, const ModuleBase::DdlaContext*
 );
 
 template void write_eband_terms<std::complex<double>, std::complex<double>>(
     const int, const int, const int, const double, const int, const int, const Parallel_Orbitals*, const psi::Psi<std::complex<double>>&,
     const UnitCell&, Structure_Factor&, surchem&, const ModulePW::PW_Basis&, const ModulePW::PW_Basis&,
     const ModuleBase::matrix&, const Charge&, const K_Vectors&, const ModuleBase::matrix&, Grid_Driver&,
-    const std::vector<double>&, const LCAO_Orbitals&, const TwoCenterBundle&, std::ofstream&
+    const std::vector<double>&, const LCAO_Orbitals&, const TwoCenterBundle&, std::ofstream&, const ModuleBase::DdlaContext*
 );
 
 } // namespace ModuleIO

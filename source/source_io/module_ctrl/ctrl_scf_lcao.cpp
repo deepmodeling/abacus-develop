@@ -108,7 +108,8 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                              const bool scf_nmax_flag,
                              const bool last_ion_step,
                              const int istep,
-                             std::ofstream& ofs_running)
+                             std::ofstream& ofs_running,
+                             const ModuleBase::DdlaContext* ddla)
 {
     ModuleBase::TITLE("ModuleIO", "ctrl_scf_lcao");
     ModuleBase::timer::start("ModuleIO", "ctrl_scf_lcao");
@@ -730,6 +731,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                     inp.out_mat_xc[1],
                                     inp.ks_solver,
                                     cal_exx,
+                                    ddla,
                                     exx_info,
                                     ofs_running
 #ifdef __EXX
@@ -762,7 +764,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                                 orb.cutoffs(),
                                                 orb,
                                                 two_center_bundle,
-                                                ofs_running);
+                                                ofs_running, ddla);
         }
     }
 
@@ -821,7 +823,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                           gd,
                           istep,
                           out_app_flag,
-                          true);
+                          true, ddla);
     }
 
     //------------------------------------------------------------------
@@ -841,7 +843,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     if (inp.calculation == "nscf" && berryphase::berry_phase_flag && ModuleSymmetry::Symmetry::symm_flag != 1)
     {
         std::cout << FmtCore::format("\n * * * * * *\n << Start %s.\n", "Berry phase calculation");
-        berryphase bp(&pv);
+        berryphase bp(&pv, ddla);
         bp.lcao_init(ucell, gd, kv, orb);
         // additional step before calling macroscopic_polarization
         bp.Macroscopic_polarization(ucell, pw_wfc->npwk_max, psi, pw_rho, pw_wfc, kv);
@@ -886,7 +888,8 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                  PARAM.globalv.nqx,
                                  PARAM.globalv.dq,
                                  PARAM.globalv.npol,
-                                 orb);
+                                 orb,
+                                 ddla);
 
             wan.calculate(ucell, gd, pelec->ekb, kv, *psi, &pv);
             if (inp.out_wannier_spn)
@@ -1060,7 +1063,8 @@ template void ModuleIO::ctrl_scf_lcao<double, double>(
     const bool scf_nmax_flag,
     const bool last_ion_step,
     const int istep,
-    std::ofstream& ofs_running);
+    std::ofstream& ofs_running,
+    const ModuleBase::DdlaContext* ddla);
 
 // For multiple k-points
 template void ModuleIO::ctrl_scf_lcao<std::complex<double>, double>(
@@ -1091,7 +1095,8 @@ template void ModuleIO::ctrl_scf_lcao<std::complex<double>, double>(
     const bool scf_nmax_flag,
     const bool last_ion_step,
     const int istep,
-    std::ofstream& ofs_running);
+    std::ofstream& ofs_running,
+    const ModuleBase::DdlaContext* ddla);
 
 template void ModuleIO::ctrl_scf_lcao<std::complex<double>, std::complex<double>>(
     UnitCell& ucell,
@@ -1121,4 +1126,5 @@ template void ModuleIO::ctrl_scf_lcao<std::complex<double>, std::complex<double>
     const bool scf_nmax_flag,
     const bool last_ion_step,
     const int istep,
-    std::ofstream& ofs_running);
+    std::ofstream& ofs_running,
+    const ModuleBase::DdlaContext* ddla);

@@ -37,7 +37,8 @@ void ctrl_runner_lcao(UnitCell& ucell,      // unitcell
 		Exx_NAO<TK> &exx_nao,
         const Exx_Info& exx_info,
         surchem &solvent,             // solvent model
-        std::ofstream& ofs_running)
+        std::ofstream& ofs_running,
+        const ModuleBase::DdlaContext* ddla)
 {
     ModuleBase::TITLE("ModuleIO", "ctrl_runner_lcao");
     ModuleBase::timer::start("ModuleIO", "ctrl_runner_lcao");
@@ -130,7 +131,8 @@ template void ctrl_runner_lcao<double, double>(UnitCell& ucell,      // unitcell
         Exx_NAO<double> &exx_nao,
         const Exx_Info& exx_info,
         surchem &solvent,             // solvent model
-        std::ofstream& ofs_running);
+        std::ofstream& ofs_running,
+        const ModuleBase::DdlaContext* ddla);
 
 // TK: complex<double>  TR: double 
 template void ctrl_runner_lcao<std::complex<double>, double>(UnitCell& ucell,      // unitcell
@@ -154,7 +156,8 @@ template void ctrl_runner_lcao<std::complex<double>, double>(UnitCell& ucell,   
         Exx_NAO<std::complex<double>> &exx_nao,
         const Exx_Info& exx_info,
         surchem &solvent,             // solvent model
-        std::ofstream& ofs_running);
+        std::ofstream& ofs_running,
+        const ModuleBase::DdlaContext* ddla);
 
 // TK: complex<double>  TR: complex<double>
 template void ctrl_runner_lcao<std::complex<double>, std::complex<double>>(UnitCell& ucell,      // unitcell
@@ -178,6 +181,7 @@ template void ctrl_runner_lcao<std::complex<double>, std::complex<double>>(UnitC
         Exx_NAO<std::complex<double>> &exx_nao,
         const Exx_Info& exx_info,
         surchem &solvent,             // solvent model
-        std::ofstream& ofs_running);
+        std::ofstream& ofs_running,
+        const ModuleBase::DdlaContext* ddla);
 
 } // end namespace

@@ -9,6 +9,8 @@
 #include <map>
 #include <vector>
 
+namespace ModuleBase { class DdlaContext; }
+
 namespace ModuleIO
 {
 
@@ -51,6 +53,13 @@ class Output_Mulliken
                     CellIndex* cell_index,
                     const std::vector<int>& isk,
                     int nspin);
+    Output_Mulliken(Output_Sk<TK>* output_sk,
+                    Output_DMK<TK>* output_dmk,
+                    Parallel_Orbitals* ParaV,
+                    CellIndex* cell_index,
+                    const std::vector<int>& isk,
+                    int nspin,
+                    const ModuleBase::DdlaContext* ddla);
     /// the outer interface to write the Mulliken population charges
     /// @param istep zero-based ionic step index; printed one-based and used for
     ///        the g{step} filename suffix in out_app_flag mode 2
@@ -105,6 +114,7 @@ class Output_Mulliken
     /******************************************************************
      * private variables
      *******************************************************************/
+    const ModuleBase::DdlaContext* const ddla_;
     Output_Sk<TK>* output_sk_ = nullptr;
     Output_DMK<TK>* output_dmk_ = nullptr;
     Parallel_Orbitals* ParaV_ = nullptr;
