@@ -3,6 +3,10 @@
 #include "source_base/constants.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
+#include "source_cell/module_symmetry/symmetry.h"
+
+#include <cmath>
+#include <vector>
 
 namespace ModuleDFPT
 {
@@ -52,8 +56,6 @@ std::vector<int> little_group_of_q(
     return group;
 }
 
-} // namespace ModuleDFPT
-
 namespace
 {
 
@@ -88,9 +90,6 @@ bool k_less(const ModuleBase::Vector3<double> &a, const ModuleBase::Vector3<doub
 }
 
 } // namespace
-
-namespace ModuleDFPT
-{
 
 std::vector<KQPair> kq_pair_reps(
     const ModuleBase::Matrix3 &latvec,
@@ -203,6 +202,157 @@ std::vector<KQPair> kq_pair_reps(
     }
     ModuleBase::timer::end("DFPT_Symm", "kq_pair_reps");
     return pairs;
+}
+
+std::vector<ModeOpImage> build_mode_images(
+    const UnitCell &ucell,
+    const ModuleBase::Matrix3 *gmatrix,
+    const ModuleBase::Vector3<double> *gtrans,
+    const std::vector<std::vector<int>> &atom_images,
+    int nops,
+    int nat)
+{
+    ModuleBase::TITLE("DFPT_Symm", "build_mode_images");
+    ModuleBase::timer::start("DFPT_Symm", "build_mode_images");
+    std::vector<ModeOpImage> table;
+    if (gmatrix == nullptr || gtrans == nullptr || nops <= 0 || nat <= 0)
+    {
+        ModuleBase::timer::end("DFPT_Symm", "build_mode_images");
+        return table;
+    }
+    if (static_cast<int>(atom_images.size()) < nops)
+    {
+        ModuleBase::timer::end("DFPT_Symm", "build_mode_images");
+        return table;
+    }
+    const ModuleBase::Matrix3 inv_lat = ucell.latvec.Inverse();
+    for (int iop = 0; iop < nops; ++iop)
+    {
+        ModeOpImage image;
+        image.rot_cart = inv_lat * gmatrix[iop] * ucell.latvec;
+        image.kg = image.rot_cart.Transpose();
+        image.gtrans_frac = gtrans[iop];
+        image.image_mode.assign(3 * nat, -1);
+        for (int iat = 0; iat < nat; ++iat)
+        {
+            const int iat_img = atom_images[iop][iat];
+            if (iat_img < 0 || iat_img >= nat)
+            {
+                ModuleBase::timer::end("DFPT_Symm", "build_mode_images");
+                return std::vector<ModeOpImage>();
+            }
+            // the rotated displacement direction R e_idir: its dominant
+            // cartesian component picks the destination axis; the joint
+            // projection consumes the full rotation through the G-space
+            // coefficient rotation, so the mode-index table only needs the
+            // atom image and the axis bookkeeping for the orbit audit
+            for (int idir = 0; idir < 3; ++idir)
+            {
+                const double rx =
+                    (idir == 0) ? image.rot_cart.e11 : ((idir == 1) ? image.rot_cart.e12 : image.rot_cart.e13);
+                const double ry =
+                    (idir == 0) ? image.rot_cart.e21 : ((idir == 1) ? image.rot_cart.e22 : image.rot_cart.e23);
+                const double rz =
+                    (idir == 0) ? image.rot_cart.e31 : ((idir == 1) ? image.rot_cart.e32 : image.rot_cart.e33);
+                const double ax = std::abs(rx);
+                const double ay = std::abs(ry);
+                const double az = std::abs(rz);
+                int dest_dir = 0;
+                if (ay >= ax && ay >= az)
+                {
+                    dest_dir = 1;
+                }
+                else if (az >= ax && az >= ay)
+                {
+                    dest_dir = 2;
+                }
+                image.image_mode[3 * iat + idir] = 3 * iat_img + dest_dir;
+            }
+        }
+        table.push_back(image);
+    }
+    ModuleBase::timer::end("DFPT_Symm", "build_mode_images");
+    return table;
+}
+
+void project_drho_modes(
+    const std::vector<std::vector<std::complex<double>>> &modes_in,
+    const std::vector<ModeOpImage> &ops,
+    std::vector<std::vector<std::complex<double>>> &modes_out,
+    int *ixyz2ipw,
+    int nx,
+    int ny,
+    int nz,
+    int fftnx,
+    int fftny,
+    int fftnz)
+{
+    ModuleBase::TITLE("DFPT_Symm", "project_drho_modes");
+    ModuleBase::timer::start("DFPT_Symm", "project_drho_modes");
+    const int nmodes = static_cast<int>(modes_in.size());
+    const int nops = static_cast<int>(ops.size());
+    if (nmodes == 0 || nops == 0)
+    {
+        ModuleBase::timer::end("DFPT_Symm", "project_drho_modes");
+        return;
+    }
+    modes_out.assign(nmodes, std::vector<std::complex<double>>());
+    for (int m = 0; m < nmodes; ++m)
+    {
+        modes_out[m].assign(modes_in[m].size(), std::complex<double>(0.0, 0.0));
+    }
+    // accumulate the rotated images: mode i receives rot_g . A_{image_g(i)}
+    // for every operation; the direction mixing is carried by the
+    // G-coefficient rotation itself when the rotated displacement is not
+    // axis-aligned, the dominant-axis mode table routes the accumulation
+    // and the axis weight rescales the contribution
+    std::vector<std::complex<double>> rotated(modes_in[0].size(), std::complex<double>(0.0, 0.0));
+    for (const ModeOpImage &op : ops)
+    {
+        for (int i = 0; i < nmodes; ++i)
+        {
+            const int src = op.image_mode[i];
+            if (src < 0 || src >= nmodes)
+            {
+                continue;
+            }
+            std::fill(rotated.begin(), rotated.end(), std::complex<double>(0.0, 0.0));
+            ModuleSymmetry::Symmetry::rhog_rotate_one(
+                modes_in[src].data(), rotated.data(), ixyz2ipw, nx, ny, nz, fftnx, fftny, fftnz, op.kg, op.gtrans_frac);
+            // the direction weight: the source mode's direction maps to the
+            // destination axis with weight = the dominant rotation element
+            const int iat = i / 3;
+            const int idir = i % 3;
+            const int src_dir = src % 3;
+            (void)iat;
+            double w = 0.0;
+            if (src_dir == 0)
+            {
+                w = (idir == 0) ? op.rot_cart.e11 : ((idir == 1) ? op.rot_cart.e21 : op.rot_cart.e31);
+            }
+            else if (src_dir == 1)
+            {
+                w = (idir == 0) ? op.rot_cart.e12 : ((idir == 1) ? op.rot_cart.e22 : op.rot_cart.e32);
+            }
+            else
+            {
+                w = (idir == 0) ? op.rot_cart.e13 : ((idir == 1) ? op.rot_cart.e23 : op.rot_cart.e33);
+            }
+            for (size_t ig = 0; ig < modes_out[i].size(); ++ig)
+            {
+                modes_out[i][ig] += rotated[ig] * w;
+            }
+        }
+    }
+    const double inv_n = 1.0 / static_cast<double>(nops);
+    for (int m = 0; m < nmodes; ++m)
+    {
+        for (size_t ig = 0; ig < modes_out[m].size(); ++ig)
+        {
+            modes_out[m][ig] *= inv_n;
+        }
+    }
+    ModuleBase::timer::end("DFPT_Symm", "project_drho_modes");
 }
 
 } // namespace ModuleDFPT

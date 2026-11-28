@@ -3,6 +3,7 @@
 
 #include "source_base/matrix3.h"
 #include "source_base/vector3.h"
+#include "source_cell/unitcell.h"
 
 #include <vector>
 
@@ -76,6 +77,67 @@ std::vector<KQPair> kq_pair_reps(
     const ModuleBase::Vector3<double> &q_frac,
     const std::vector<ModuleBase::Vector3<double>> &mesh_frac);
 
-} // namespace ModuleDFPT
+/// One operation's action on the displacement-mode orbit: image_mode[i]
+/// is the mode index op maps mode i INTO (atom image + rotated
+/// direction), rot_cart is the cartesian rotation for the G-coefficient
+/// rotation, gtrans_frac the fractional translation for the phase. The
+/// rotation acting on the mode (a, d_hat) gives (image_atom(a),
+/// R d_hat) resolved into the 3N mode basis.
+struct ModeOpImage
+{
+    std::vector<int> image_mode;             ///< image_mode[i] = destination mode of mode i
+    ModuleBase::Matrix3 rot_cart;            ///< cartesian rotation image (latvec^-1 gmatrix latvec)
+    ModuleBase::Matrix3 kg;                  ///< reciprocal rep (R^T convention of the symmetry module)
+    ModuleBase::Vector3<double> gtrans_frac; ///< fractional translation
+};
 
+/**
+ * @brief Build the mode-action table of the displacement orbit (B2 / NS-1).
+ *
+ * For every space-group operation (gmatrix, gtrans, atom image from
+ * isym_rotiat), the displacement mode (iat, idir) maps to
+ * (image_atom, R . e_idir) whose direction components resolve through
+ * the cartesian rotation rows. The table is the upert equivalent of QE
+ * for the 3N displacement basis.
+ *
+ * Explicit inputs (governance rule 1): the ops and atom maps come from
+ * the symmetry module state; the lattice converts the fractional ops
+ * to cartesian rotations.
+ */
+std::vector<ModeOpImage> build_mode_images(
+    const UnitCell &ucell,
+    const ModuleBase::Matrix3 *gmatrix,
+    const ModuleBase::Vector3<double> *gtrans,
+    const std::vector<std::vector<int>> &atom_images,
+    int nops,
+    int nat);
+
+/**
+ * @brief Joint projection of the displacement-mode response densities (B2 / NS-1).
+ *
+ * P(A)_i = (1/nops) sum_g rot_g . A_{image_g(i)}: every mode's G-space
+ * response density receives the rotated copies of the modes the
+ * operations map into it, through the rhog_rotate_one machinery (the
+ * reciprocal-rep grid rotation with the gtrans gauge phase). The
+ * projection runs inside the self-consistent cycle (QE psymdvscf
+ * position): the mixed density each iteration sees the projected
+ * vector, which is the group-theoretic identity P(A) = F for the
+ * plain IBZ weighted sums (design doc section 3.1/3.5).
+ *
+ * modes_in / modes_out: per-mode G-space coefficient arrays sized like
+ * the rho G-list; the grid-mapping parameters mirror rhog_rotate_one.
+ */
+void project_drho_modes(
+    const std::vector<std::vector<std::complex<double>>> &modes_in,
+    const std::vector<ModeOpImage> &ops,
+    std::vector<std::vector<std::complex<double>>> &modes_out,
+    int *ixyz2ipw,
+    int nx,
+    int ny,
+    int nz,
+    int fftnx,
+    int fftny,
+    int fftnz);
+
+} // namespace ModuleDFPT
 #endif // DFPT_SYMM_H

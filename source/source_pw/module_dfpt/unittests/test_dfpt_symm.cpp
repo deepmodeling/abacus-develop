@@ -633,3 +633,131 @@ TEST(DFPTLittleGroup, HexagonalLittleGroups)
     const ModuleBase::Vector3<double> qk = recip * ModuleBase::Vector3<double>(1.0 / 3.0, 1.0 / 3.0, 0.0);
     EXPECT_EQ(ModuleDFPT::little_group_of_q(hex_latvec(), gm.data(), gm.size(), qk).size(), 12u);
 }
+
+TEST(DFPTModeProjection, IdentityOperationReproducesTheInput)
+{
+    // the identity op (identity gmatrix, zero gtrans, identity atom map)
+    // projects every mode to itself: the joint projection degenerates to
+    // the plain copy
+    RhoGrid rg = build_rho_grid();
+    const int nmodes = 6;
+    std::vector<std::vector<std::complex<double>>> modes_in(nmodes);
+    for (int m = 0; m < nmodes; ++m)
+    {
+        modes_in[m].assign(rg.pw.npw, std::complex<double>(0.1 * m + 0.3, 0.05 * m - 0.1));
+        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        {
+            modes_in[m][ig] += std::complex<double>(0.01 * ig, -0.02 * ig);
+        }
+    }
+    ModuleDFPT::ModeOpImage identity;
+    identity.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+    identity.kg = identity.rot_cart.Transpose();
+    identity.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+    identity.image_mode = {0, 1, 2, 3, 4, 5};
+    std::vector<std::vector<std::complex<double>>> modes_out;
+    ModuleDFPT::project_drho_modes(
+        modes_in, {identity}, modes_out, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
+        rg.pw.fftnz);
+    ASSERT_EQ(modes_out.size(), nmodes);
+    for (int m = 0; m < nmodes; ++m)
+    {
+        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        {
+            EXPECT_DOUBLE_EQ(modes_out[m][ig].real(), modes_in[m][ig].real());
+            EXPECT_DOUBLE_EQ(modes_out[m][ig].imag(), modes_in[m][ig].imag());
+        }
+    }
+}
+
+TEST(DFPTModeProjection, GroupCovariantVectorIsAFixedPoint)
+{
+    // the covariance condition f_{g(i)} = g . f_i links the mode orbit to
+    // the density rotation. Construct fx as a strictly C2z-odd G-space
+    // array (coefficient antisymmetric under G -> -G), fy as its C4z
+    // image through the same rhog_rotate_one machinery; the joint
+    // projection then has the pair as a fixed point: F_x = (fx + (-1)
+    // C4z fy)/2 = (fx + (-1) C2z fx)/2 = (fx + fx)/2.
+    RhoGrid rg = build_rho_grid();
+    // strictly C2z-odd coefficients: fx(G) = s(G) for G_x > 0 and
+    // -s(-G) for G_x < 0 (any radial shape s); zero on G_x = 0
+    std::vector<std::complex<double>> fx(rg.pw.npw, std::complex<double>(0.0, 0.0));
+    for (int ixyz = 0; ixyz < rg.pw.fftnxyz; ++ixyz)
+    {
+        const int ipw = rg.ixyz2ipw[ixyz];
+        if (ipw < 0)
+        {
+            continue;
+        }
+        const int k = ixyz % rg.pw.fftnz;
+        const int j = ((ixyz - k) / rg.pw.fftnz) % rg.pw.fftny;
+        const int i = ((ixyz - k) / rg.pw.fftnz - j) / rg.pw.fftny;
+        const int gx = (i > rg.pw.nx / 2 + 1) ? (i - rg.pw.nx) : i;
+        const int gy = (j > rg.pw.ny / 2 + 1) ? (j - rg.pw.ny) : j;
+        const int gz = (k > rg.pw.nz / 2 + 1) ? (k - rg.pw.nz) : k;
+        if (gx > 0)
+        {
+            const double r = std::sqrt(gx * gx + gy * gy + gz * gz);
+            fx[ipw] = std::complex<double>(0.3, 0.1) * std::exp(-0.1 * r);
+        }
+    }
+    // the G_x < 0 half: -s(-G) requires finding the -G slot for each
+    // G_x > 0 coefficient
+    for (int ixyz = 0; ixyz < rg.pw.fftnxyz; ++ixyz)
+    {
+        const int ipw = rg.ixyz2ipw[ixyz];
+        if (ipw < 0)
+        {
+            continue;
+        }
+        const int k = ixyz % rg.pw.fftnz;
+        const int j = ((ixyz - k) / rg.pw.fftnz) % rg.pw.fftny;
+        const int i = ((ixyz - k) / rg.pw.fftnz - j) / rg.pw.fftny;
+        const int gx = (i > rg.pw.nx / 2 + 1) ? (i - rg.pw.nx) : i;
+        if (gx <= 0)
+        {
+            continue;
+        }
+        const int gy = (j > rg.pw.ny / 2 + 1) ? (j - rg.pw.ny) : j;
+        const int gz = (k > rg.pw.nz / 2 + 1) ? (k - rg.pw.nz) : k;
+        // the -G grid point
+        const int im = ((7 - gx) % 7);
+        const int jm = ((7 - gy) % 7);
+        const int km = ((7 - gz) % 7);
+        const int ixyz_neg = (im * rg.pw.fftny + jm) * rg.pw.fftnz + km;
+        const int ipw_neg = rg.ixyz2ipw[ixyz_neg];
+        ASSERT_GE(ipw_neg, 0) << "the -G slot must be in the G-list";
+        fx[ipw_neg] = -fx[ipw];
+    }
+    // fy = the C4z image through the machinery
+    std::vector<std::complex<double>> fy(rg.pw.npw, std::complex<double>(0.0, 0.0));
+    {
+        ModuleBase::Matrix3 c4z(0, -1, 0, 1, 0, 0, 0, 0, 1);
+        ModuleSymmetry::Symmetry::rhog_rotate_one(
+            fx.data(), fy.data(), rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
+            rg.pw.fftnz, c4z.Transpose(), ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+    }
+    std::vector<std::vector<std::complex<double>>> modes_in = {fx, fy};
+    ModuleDFPT::ModeOpImage eye;
+    eye.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+    eye.kg = eye.rot_cart;
+    eye.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+    eye.image_mode = {0, 1};
+    ModuleDFPT::ModeOpImage c4z;
+    c4z.rot_cart = ModuleBase::Matrix3(0, -1, 0, 1, 0, 0, 0, 0, 1);
+    c4z.kg = c4z.rot_cart.Transpose();
+    c4z.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+    c4z.image_mode = {1, 0};
+    std::vector<std::vector<std::complex<double>>> modes_out;
+    ModuleDFPT::project_drho_modes(
+        modes_in, {eye, c4z}, modes_out, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
+        rg.pw.fftnz);
+    for (int m = 0; m < 2; ++m)
+    {
+        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        {
+            EXPECT_NEAR(modes_out[m][ig].real(), modes_in[m][ig].real(), 1.0e-9);
+            EXPECT_NEAR(modes_out[m][ig].imag(), modes_in[m][ig].imag(), 1.0e-9);
+        }
+    }
+}
