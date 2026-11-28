@@ -211,8 +211,9 @@ void read_velocity_matrix_R(hamilt::HContainer<double>& matrix, const std::strin
         std::ifstream file(path);
         if (!file)
         {
-            ModuleBase::WARNING_QUIT("read_velocity_matrix_R", "Cannot open " + path
-                + ". Generate the text matrices with out_hsr 1 in the ground-state calculation.");
+            const std::string message = "Cannot open " + path
+                + ". Generate the text matrices with out_hsr 1 in the ground-state calculation.";
+            ModuleBase::WARNING_QUIT("read_velocity_matrix_R", message);
         }
         std::cout << " Reading optical matrix from " << path << std::endl;
         log << " Reading optical matrix from " << path << std::endl;

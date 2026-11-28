@@ -12,6 +12,7 @@
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "td_current_io.h"
+#include <algorithm>
 #include <memory>
 #include <utility>
 #ifdef __EXX
@@ -296,7 +297,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
         const hamilt::HContainer<TH>& hR = *hr_spin[spin];
         // set H(k), S(k)
         // 1.1 set H(k)
-        ModuleBase::GlobalFunc::ZEROS(hk, layout.size());
+        std::fill(hk_storage.begin(), hk_storage.end(), zero_complex);
         const int nrow = layout.nrloc();
         if (hybrid_gauge)
         {
@@ -307,7 +308,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
             hamilt::folding_HR(hR, hk, kv.kvec_d[ik], nrow, 1);
         }
         // 1.2 set S(k)
-        ModuleBase::GlobalFunc::ZEROS(sk, layout.size());
+        std::fill(sk_storage.begin(), sk_storage.end(), zero_complex);
         if (hybrid_gauge)
         {
             module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), nrow, 1);
@@ -317,7 +318,8 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
             hamilt::folding_HR(sR, sk, kv.kvec_d[ik], nrow, 1);
         }
         // 2. set inverse S(k) -> sk will be changed to sk_inv
-        std::vector<int> ipiv(layout.nrloc() + layout.nb());
+        const int pivot_count = nrow + layout.nb();
+        std::vector<int> ipiv(pivot_count);
         int info = 0;
         // 2.1 compute ipiv
         ScalapackConnector::getrf(nlocal, nlocal, sk, 1, 1, layout.desc(), ipiv.data(), &info);
@@ -359,7 +361,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
         {
             // 3. set partial_H(k), partial_S(k) and r(k)
             // 3.1 set partial_H(k)
-            ModuleBase::GlobalFunc::ZEROS(partial_hk, layout.size());
+            std::fill(partial_hk_storage.begin(), partial_hk_storage.end(), zero_complex);
             if (hybrid_gauge)
             {
                 module_rt::folding_partial_HR_td(ucell,
@@ -377,7 +379,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                 module_rt::folding_partial_HR(ucell, hR, partial_hk, kv.kvec_d[ik], i_alpha, nrow, 1);
             }
             // 3.2 set partial S(k)
-            ModuleBase::GlobalFunc::ZEROS(partial_sk, layout.size());
+            std::fill(partial_sk_storage.begin(), partial_sk_storage.end(), zero_complex);
             if (hybrid_gauge)
             {
                 module_rt::folding_partial_HR_td(ucell,
@@ -395,7 +397,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                 module_rt::folding_partial_HR(ucell, sR, partial_sk, kv.kvec_d[ik], i_alpha, nrow, 1);
             }
             // 3.3 set r(k)
-            ModuleBase::GlobalFunc::ZEROS(rk, layout.size());
+            std::fill(rk_storage.begin(), rk_storage.end(), zero_complex);
             if (hybrid_gauge)
             {
                 module_rt::folding_HR_td(*rR[i_alpha], rk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), nrow, 1);
@@ -407,7 +409,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
             // 4. calculate <\vu,k|v_a|\mu,k> = partial_Hk + IMAG_UNIT * (Hk * Sk_inv * rk) - IMAG_UNIT * (rk * Sk_inv *
             // Hk) - Hk * Sk_inv * partial_Sk
             // 4.1.1 Hk * Sk_inv (note 2.)
-            ModuleBase::GlobalFunc::ZEROS(h_is, layout.size());
+            std::fill(h_is_storage.begin(), h_is_storage.end(), zero_complex);
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
@@ -428,7 +430,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                      1,
                                      layout.desc());
             // 4.1.2 (Hk * Sk_inv) * rk
-            ModuleBase::GlobalFunc::ZEROS(h_is_r, layout.size());
+            std::fill(h_is_r_storage.begin(), h_is_r_storage.end(), zero_complex);
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
@@ -449,7 +451,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                      1,
                                      layout.desc());
             // 4.2.1 rk * Sk_inv (note 2.)
-            ModuleBase::GlobalFunc::ZEROS(r_is, layout.size());
+            std::fill(r_is_storage.begin(), r_is_storage.end(), zero_complex);
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
@@ -470,7 +472,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                      1,
                                      layout.desc());
             // 4.2.2 (rk * Sk_inv) * Hk
-            ModuleBase::GlobalFunc::ZEROS(r_is_h, layout.size());
+            std::fill(r_is_h_storage.begin(), r_is_h_storage.end(), zero_complex);
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
@@ -491,7 +493,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                      1,
                                      layout.desc());
             // 4.3.1 (Hk * Sk_inv) * partial_Sk
-            ModuleBase::GlobalFunc::ZEROS(h_is_ps, layout.size());
+            std::fill(h_is_ps_storage.begin(), h_is_ps_storage.end(), zero_complex);
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,

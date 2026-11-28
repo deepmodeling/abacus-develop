@@ -1,0 +1,13 @@
+# Ionic_Step 1 (spin up)
+1 (index of k points)
+0 0 0
+2 (number of bands)
+2 (number of orbitals)
+1 (band)
+-6.30953041e-01 (Ry)
+5.00000000e-01 (Occupations)
+9.69719720e-01 0.00000000e+00 1.18111692e-01 0.00000000e+00
+2 (band)
+8.83215871e-02 (Ry)
+1.31637353e-252 (Occupations)
+-3.17933630e-01 0.00000000e+00 1.01365071e+00 0.00000000e+00

@@ -103,19 +103,15 @@ record_compare_result() {
     return $?
   fi
 
+  local -a compare_options=(-abs "$use_abs")
   if [ -n "$compare_type" ]; then
-    if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" \
-      -abs "$use_abs" -com_type "$compare_type"; then
-      compare_status=0
-    else
-      compare_status=$?
-    fi
+    compare_options+=(-com_type "$compare_type")
+  fi
+  if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" \
+    "${compare_options[@]}" "${@:8}"; then
+    compare_status=0
   else
-    if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" -abs "$use_abs"; then
-      compare_status=0
-    else
-      compare_status=$?
-    fi
+    compare_status=$?
   fi
   record_compare_status "$result_file" "$result_key" "$compare_status"
 }

@@ -105,7 +105,8 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
                 const std::string energy_file = efile_out(label);
                 if (!LR_Util::write_excitation_energy_file(energy_file, e, nst))
                 {
-                    ModuleBase::WARNING_QUIT("ESolver_LR", "Failed to write " + energy_file);
+                    const std::string message = "Failed to write " + energy_file;
+                    ModuleBase::WARNING_QUIT("ESolver_LR", message);
                 }
                 this->ofs_running_ << " Write LR excitation energies to " << energy_file << '\n';
             }
@@ -113,7 +114,8 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
             const int amplitude_digits = 8;
             if (LR_Util::write_value(amplitude_file, amplitude_digits, v, nst, dim) != nst * dim)
             {
-                ModuleBase::WARNING_QUIT("ESolver_LR", "Failed to write " + amplitude_file);
+                const std::string message = "Failed to write " + amplitude_file;
+                ModuleBase::WARNING_QUIT("ESolver_LR", message);
             }
             this->ofs_running_ << " Write LR excitation amplitudes to " << amplitude_file << '\n';
         };

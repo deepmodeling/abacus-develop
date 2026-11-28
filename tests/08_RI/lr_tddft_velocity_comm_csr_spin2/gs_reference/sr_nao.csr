@@ -1,0 +1,50 @@
+Ionic_Step 1
+ # print S matrix in real space S(R)
+ 1 # number of spin directions
+ 1 # spin index
+ 2 # number of localized basis
+ 3 # number of Bravais lattice vector R
+
+ user_defined_lattice
+ 6.35012
+ 1 0 0
+ 0 1 0
+ 0 0 1
+ H
+ 2
+ Direct
+ 0.5 0.5 0.350000000000364
+ 0.5 0.5 0.649999999999636
+
+ #----------------------------------------------------------------------#
+ #                               CSR Format                             #
+ # The outer loop corresponds to the number of Bravais lattice vectors. #
+ # The first line contains the index of the Bravais lattice vector      #
+ # (Rx, Ry, Rz), followed by the number of non-zero elements.           #
+ # The subsequent lines consist of three blocks of data, which are      #
+ # values, column indices, row pointers.                                #
+ #----------------------------------------------------------------------#
+
+ 0 0 -1 1
+ # CSR values
+ 2.0776087907125981e-03
+ # CSR column indices
+ 1
+ # CSR row pointers
+ 0 1 1
+
+ 0 0 0 4
+ # CSR values
+ 1.0000000000000282e+00 1.9739503029711258e-01 1.9739503029711258e-01 1.0000000000000282e+00
+ # CSR column indices
+ 0 1 0 1
+ # CSR row pointers
+ 0 2 4
+
+ 0 0 1 1
+ # CSR values
+ 2.0776087907125981e-03
+ # CSR column indices
+ 0
+ # CSR row pointers
+ 0 0 1
