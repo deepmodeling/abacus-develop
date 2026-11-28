@@ -3,10 +3,6 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 #include "read_inp_sccs.h"
-
-#include <algorithm>
-#include <cctype>
-
 namespace ModuleIO
 {
 void ReadInput::item_model()
@@ -328,36 +324,10 @@ Available options are:
         item.category = "vdW correction";
         item.type = "Real";
         item.description
-            = R"(Parameter b of rVV10, which sets the short-range damping and depends on dft_functional. If not set, ABACUS uses 15.7 for dft_functional scan or MGGA_X_SCAN+MGGA_C_SCAN, 11.95 for MGGA_X_R2SCAN+MGGA_C_R2SCAN and otherwise 6.3, the value of the original rVV10 (GGA_X_RPW86+GGA_C_PBE), with a warning for any other functional.)";
+            = R"(Parameter b of rVV10, which sets the short-range damping. Choose the value published for the intended functional: 6.3 of the original rVV10 (rPW86-PBE), 15.7 for SCAN, 11.95 for r2SCAN.)";
         item.default_value = "6.3";
         item.unit = "";
         item.set_availability("vdw_method==rvv10");
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            // the published pairings of b with the functional, unless the user chose b
-            if (item.is_read() || para.input.vdw_method != "rvv10")
-            {
-                return;
-            }
-            const double rvv10_b_scan = 15.7;
-            const double rvv10_b_r2scan = 11.95;
-            const std::string& dft_functional = para.input.dft_functional;
-            std::string dft_functional_lower = dft_functional;
-            std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), ::tolower);
-            if (dft_functional_lower == "scan" || dft_functional_lower == "mgga_x_scan+mgga_c_scan")
-            {
-                para.input.rvv10_b = rvv10_b_scan;
-            }
-            else if (dft_functional_lower == "mgga_x_r2scan+mgga_c_r2scan")
-            {
-                para.input.rvv10_b = rvv10_b_r2scan;
-            }
-            else if (dft_functional_lower != "gga_x_rpw86+gga_c_pbe")
-            {
-                const std::string message
-                    = "rvv10_b is not set: the rPW86-PBE value 6.3 is used with dft_functional " + dft_functional;
-                ModuleBase::WARNING("ReadInput", message);
-            }
-        };
         read_sync_double(input.rvv10_b);
         this->add_item(item);
     }
