@@ -34,6 +34,15 @@ const DdlaContext* gpu_backend(const DdlaContext* ddla);
 const DdlaContext* bound_backend(const DdlaContext* ddla, const BlockCyclicDistribution& dist);
 
 #ifdef __MPI
+//! The local block of a matrix that is already where the backend of a context
+//! works: device memory for a GPU handle, host memory for a CPU handle or for
+//! native ScaLAPACK (no context). Its owner keeps it alive.
+template <typename T>
+struct BackendView
+{
+    T* data;
+};
+
 //! Explicit lifetime of a local block in the selected backend. A CPU/native
 //! matrix borrows host storage; a GPU matrix uploads once. Intermediates have
 //! zero-initialized owned storage. Context and its grid must outlive every matrix.
@@ -46,6 +55,9 @@ class ResidentMatrix
     ResidentMatrix(const DdlaContext* context, const T* input, const int* desc);
     ResidentMatrix(const DdlaContext* context, T* output, const int* desc, bool copy_in);
     ResidentMatrix(const DdlaContext* context, const int* desc);
+    //! Borrow storage that is already in the backend's memory, without
+    //! allocating or copying; data() then returns view.data.
+    ResidentMatrix(const DdlaContext* context, BackendView<T> view, const int* desc);
     ~ResidentMatrix();
     ResidentMatrix(ResidentMatrix&&) noexcept;
     ResidentMatrix& operator=(ResidentMatrix&&) noexcept;
@@ -162,16 +174,18 @@ void tran(const DdlaContext* ddla,
           T* C,
           const int* descC);
 
-//! Solve A X = B with an LU factorization (PxGESV); A (n x n) is overwritten
-//! by its factors and B (n x nrhs) by X. Returns the factorization's info
+//! Solve A X = B with an LU factorization (PxGESV); B (n x nrhs) is
+//! overwritten by X and A (n x n) is destroyed: the host matrix holds the
+//! factors with ScaLAPACK or a CPU handle and is left as it was with a GPU
+//! handle, whose factors are not copied back. Returns the factorization's info
 //! (0 on success, > 0 when A is singular), the same on every rank.
 //! Runs on LibDDLA when ddla is not null, otherwise on ScaLAPACK.
 template <typename T>
 int gesv(const DdlaContext* ddla, const int n, const int nrhs, T* A, const int* descA, T* B, const int* descB);
 
 //! Solve A X = B for a Hermitian positive-definite A with a Cholesky
-//! factorization (PxPOTRF + PxPOTRS) that reads the uplo triangle of A; A is
-//! overwritten by the factor and B (n x nrhs) by X. Returns the factorization's
+//! factorization (PxPOTRF + PxPOTRS) that reads the uplo triangle of A; B
+//! (n x nrhs) is overwritten by X and A is destroyed as in gesv. Returns the factorization's
 //! info (0 on success, > 0 when A is not positive definite; B is then left
 //! unchanged), the same on every rank.
 //! Runs on LibDDLA when ddla is not null, otherwise on ScaLAPACK.

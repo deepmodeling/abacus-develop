@@ -128,6 +128,46 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
         EXPECT_EQ(moved.data(), initial_pointer);
     }
 
+    // A BackendView borrows storage that is already in the backend's memory:
+    // it shares the owner's pointer, computes from it and writes through it.
+    template <typename T> void borrow()
+    {
+        const BlockCyclicDistribution& dist = pv.para_2d();
+        const int* square = dist.desc();
+        const int* wave = pv.desc_wfc;
+        std::vector<T> a = local_matrix<T>(dist);
+        const std::vector<T> b = local_matrix<T>(dist);
+        const T one(1.0);
+        const T zero(0.0);
+        ResidentMatrix<T> owner(selected, square);
+        owner.refresh(a.data());
+        ResidentMatrix<T> view(selected, ModuleBase::ddla_linalg::BackendView<T>{owner.data()}, square);
+        EXPECT_EQ(view.data(), owner.data());
+
+        std::vector<T> reference(b.size(), T(0.0));
+        ModuleBase::ddla_linalg::gemm(nullptr, 'N', 'N', n, bands, n, one, a.data(), square, b.data(), wave, zero,
+                                      reference.data(), wave);
+        const ResidentMatrix<T> resident_b(selected, b.data(), wave);
+        std::vector<T> product_storage(b.size(), T(0.0));
+        ResidentMatrix<T> product_owner(selected, wave);
+        ResidentMatrix<T> product(selected, ModuleBase::ddla_linalg::BackendView<T>{product_owner.data()}, wave);
+        ModuleBase::ddla_linalg::gemm('N', 'N', n, bands, n, one, view, resident_b, zero, product);
+        product_owner.copy_to_host(product_storage.data());
+        EXPECT_LT(difference(product_storage, reference), 1.0e-12 * n);
+
+        for (T& value : a)
+        {
+            value *= 2.0;
+        }
+        view.refresh(a.data());
+        std::vector<T> through_owner(a.size(), T(0.0));
+        owner.copy_to_host(through_owner.data());
+        EXPECT_EQ(difference(through_owner, a), 0.0);
+        std::vector<T> through_view(a.size(), T(0.0));
+        view.copy_to_host(through_view.data());
+        EXPECT_EQ(difference(through_view, a), 0.0);
+    }
+
     template <typename T> void offset()
     {
         const BlockCyclicDistribution& dist = pv.para_2d();
@@ -284,6 +324,8 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
 
 TEST_P(DdlaResidentTest, ChainAndRefreshReal) { chain<double>(); }
 TEST_P(DdlaResidentTest, ChainAndRefreshComplex) { chain<Complex>(); }
+TEST_P(DdlaResidentTest, BorrowReal) { borrow<double>(); }
+TEST_P(DdlaResidentTest, BorrowComplex) { borrow<Complex>(); }
 TEST_P(DdlaResidentTest, OffsetReal) { offset<double>(); }
 TEST_P(DdlaResidentTest, OffsetComplex) { offset<Complex>(); }
 TEST_P(DdlaResidentTest, SolveReal) { solve<double>(); }

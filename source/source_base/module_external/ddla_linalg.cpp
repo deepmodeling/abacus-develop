@@ -160,6 +160,53 @@ struct ResidentMatrix<T>::Impl
     std::unique_ptr<ddla_device::DeviceMatrixOf<T>> device;
 #endif
 
+    // Borrow backend storage: no allocation and no copy. A rank without local
+    // data may pass nullptr; it then gets one element so that every backend
+    // call has a valid pointer.
+    Impl(const DdlaContext* ctx, T* backend, const int* desc) : context(ctx), count(0), can_write(true)
+    {
+        std::copy(desc, desc + 9, descriptor);
+        int nprow = 0;
+        int npcol = 0;
+        int myrow = 0;
+        int mycol = 0;
+        Cblacs_gridinfo(desc[1], &nprow, &npcol, &myrow, &mycol);
+        const int rows = numroc_(&desc[2], &desc[4], &myrow, &desc[6], &nprow);
+        const int cols = numroc_(&desc[3], &desc[5], &mycol, &desc[7], &npcol);
+        if (rows > 0 && cols > 0)
+        {
+            count = static_cast<std::size_t>(desc[8]) * static_cast<std::size_t>(cols);
+        }
+        if (count > 0 && backend == nullptr)
+        {
+            throw std::invalid_argument("Resident matrix requires backend storage for its nonempty local block");
+        }
+#ifdef __DDLA
+        if (ctx != nullptr && (!ctx->is_bound() || ctx->ictxt() != desc[1]))
+        {
+            throw std::invalid_argument("Resident matrix and LibDDLA context must use the same bound process grid");
+        }
+        gpu = ctx != nullptr && ctx->on_gpu();
+        if (gpu && backend == nullptr)
+        {
+            device.reset(new ddla_device::DeviceMatrixOf<T>(ddla_device::zeros<T>(ctx->handle(), descriptor)));
+            backend = device->data();
+        }
+#else
+        if (ctx != nullptr)
+        {
+            quit_without_ddla("ResidentMatrix");
+        }
+#endif
+        if (backend == nullptr)
+        {
+            host_storage.assign(1, T(0.0));
+            backend = host_storage.data();
+        }
+        readable = backend;
+        writable = backend;
+    }
+
     Impl(const DdlaContext* ctx, const T* input, T* output, const int* desc, bool copy_in, bool own, bool writeable)
         : context(ctx), count(0), can_write(writeable)
     {
@@ -252,6 +299,11 @@ ResidentMatrix<T>::ResidentMatrix(const DdlaContext* context, const int* desc)
 {
     impl_.reset(new Impl(context, nullptr, nullptr, desc, false, true, true));
 }
+template <typename T>
+ResidentMatrix<T>::ResidentMatrix(const DdlaContext* context, BackendView<T> view, const int* desc)
+{
+    impl_.reset(new Impl(context, view.data, desc));
+}
 template <typename T> ResidentMatrix<T>::~ResidentMatrix() = default;
 template <typename T> ResidentMatrix<T>::ResidentMatrix(ResidentMatrix&&) noexcept = default;
 template <typename T> ResidentMatrix<T>& ResidentMatrix<T>::operator=(ResidentMatrix&&) noexcept = default;
@@ -280,10 +332,10 @@ void ResidentMatrix<T>::refresh(const T* input)
 #ifdef __DDLA
     if (impl_->gpu)
     {
-        if (impl_->count > 0)
-        {
-            ddla_device::copy_to_device(impl_->context->handle(), *impl_->device, input, impl_->descriptor);
-        }
+        // GPU storage, owned or borrowed, is always writable by the context.
+        T* backend = const_cast<T*>(impl_->readable);
+        const std::size_t bytes = impl_->count * sizeof(T);
+        ddla::DDLA_CHECK(ddla::ddlaMemcpy(impl_->context->handle(), backend, input, bytes));
         return;
     }
 #endif
@@ -306,14 +358,13 @@ void ResidentMatrix<T>::copy_to_host(T* output) const
 #ifdef __DDLA
     if (impl_->gpu)
     {
+        const ddla::DdlaHandle_t& handle = impl_->context->handle();
         if (impl_->count > 0)
         {
-            ddla_device::to_host(impl_->context->handle(), output, *impl_->device, impl_->descriptor);
+            const std::size_t bytes = impl_->count * sizeof(T);
+            ddla::DDLA_CHECK(ddla::ddlaMemcpy(handle, output, impl_->readable, bytes));
         }
-        else
-        {
-            ddla::DDLA_CHECK(ddla::ddlaSynchronize(impl_->context->handle()));
-        }
+        ddla::DDLA_CHECK(ddla::ddlaSynchronize(handle));
         return;
     }
 #endif
@@ -551,7 +602,6 @@ int gesv_impl(const DdlaContext* ddla, const int n, const int nrhs, T* A, const 
             ddla::pgetrs(handle, left, no_trans, n, nrhs, a.data(), descA, pivots.data(), b.data(), descB);
             b.to_host();
         }
-        a.to_host();
     }
     catch (const std::exception& e)
     {
@@ -600,7 +650,6 @@ int posv(const DdlaContext* ddla,
             ddla::ppotrs(handle, left, uplo, no_trans, n, nrhs, factor, descA, b.data(), descB);
             b.to_host();
         }
-        a.to_host();
     }
     catch (const std::exception& e)
     {
