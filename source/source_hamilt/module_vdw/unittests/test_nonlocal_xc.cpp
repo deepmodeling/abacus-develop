@@ -226,7 +226,7 @@ VxcResult rvv10_result(
     double etxc = 0.0;
     double vtxc = 0.0;
     ModuleBase::matrix v(charge.nspin, pw.nrxx);
-    vdw::add_rvv10(parameters, charge, nullptr, etxc, vtxc, v);
+    vdw::add_rvv10(parameters, charge, etxc, vtxc, v);
     return VxcResult(etxc, vtxc, v);
 }
 
@@ -266,7 +266,7 @@ void expect_rvv10_added(const VxcResult &total, VxcResult semilocal, const Charg
     double &etxc = std::get<0>(semilocal);
     double &vtxc = std::get<1>(semilocal);
     ModuleBase::matrix &v = std::get<2>(semilocal);
-    vdw::add_rvv10(parameters, chr, nullptr, etxc, vtxc, v);
+    vdw::add_rvv10(parameters, chr, etxc, vtxc, v);
     expect_same_result(total, semilocal);
 }
 
@@ -424,7 +424,7 @@ TEST_F(NonlocalXCTest, MatchesDirectLibvdwxc)
     double other_etxc = 0.0;
     double other_vtxc = 0.0;
     ModuleBase::matrix other_v(1, serial.nrxx);
-    vdw::add_rvv10(other, charge, nullptr, other_etxc, other_vtxc, other_v);
+    vdw::add_rvv10(other, charge, other_etxc, other_vtxc, other_v);
     direct = vdwxc_new(VDWXC_RVV10);
     ASSERT_EQ(vdwxc_set_rvv10_parameters(direct, other_b, other_c), 0);
     vdwxc_set_unit_cell(direct, nx, ny, nz, a.e11, a.e12, a.e13, a.e21, a.e22, a.e23, a.e31, a.e32, a.e33);

@@ -1,15 +1,11 @@
 #ifndef NONLOCAL_XC_H
 #define NONLOCAL_XC_H
 
-#include <vector>
-
 class Charge;
 struct XCFunctionalParameters;
 namespace ModuleBase
 {
 class matrix;
-template <class T>
-class Vector3;
 } // namespace ModuleBase
 
 namespace vdw
@@ -25,9 +21,6 @@ namespace vdw
  * @brief Add the rVV10 energy and potential to the result of an XC evaluation.
  * @param parameters  rVV10 switch and the parameters b and C
  * @param chr         density; the valence density plus rho_core is used, distributed over chr.rhopw
- * @param total_gradient  plane-wave gradient of that total density on the nrxx points of this process, if the
- *                        caller holds it, which saves four FFTs; nullptr computes it here. The choice is
- *                        collective, so a process without grid points passes its empty vector, not nullptr.
  * @param[in,out] etxc  XC energy (Ry), already reduced over the pool
  * @param[in,out] vtxc  integral of v_xc n (Ry), already reduced over the pool
  * @param[in,out] v     XC potential (Ry) on the nrxx points of this process; for nspin = 4 only v(0) is changed
@@ -35,7 +28,6 @@ namespace vdw
 void add_rvv10(
     const XCFunctionalParameters &parameters,
     const Charge &chr,
-    const std::vector<ModuleBase::Vector3<double>> *total_gradient,
     double &etxc,
     double &vtxc,
     ModuleBase::matrix &v);
@@ -51,7 +43,6 @@ void add_rvv10_stress(const XCFunctionalParameters &parameters, const Charge &ch
 inline void add_rvv10(
     const XCFunctionalParameters &,
     const Charge &,
-    const std::vector<ModuleBase::Vector3<double>> *,
     double &,
     double &,
     ModuleBase::matrix &)

@@ -260,12 +260,11 @@ double evaluate_libvdwxc(
 }
 
 /// rVV10 energy (Ha) of the total density of chr (valence plus core), with the plane-wave gradient of that
-/// density (a copy of total_gradient when that is given), dE/dn (unless dedn is nullptr), dE/dsigma for
-/// sigma = |grad n|^2 and, with stress != nullptr, the explicit strain derivative.
+/// density, dE/dn (unless dedn is nullptr), dE/dsigma for sigma = |grad n|^2 and, with stress != nullptr,
+/// the explicit strain derivative.
 double evaluate_total_density(
     const XCFunctionalParameters &parameters,
     const Charge &chr,
-    const std::vector<ModuleBase::Vector3<double>> *total_gradient,
     std::vector<ModuleBase::Vector3<double>> &grad,
     std::vector<double> *dedn,
     std::vector<double> &dedsigma,
@@ -287,19 +286,10 @@ double evaluate_total_density(
             rho[ir] += chr.rho[is][ir];
         }
     }
-    // the branch is collective (the transforms are): the caller decides it for the whole pool
-    if (total_gradient != nullptr)
-    {
-        assert(total_gradient->size() == static_cast<std::size_t>(nrxx));
-        grad = *total_gradient;
-    }
-    else
-    {
-        std::vector<std::complex<double>> rhog(pw.npw);
-        pw.real2recip(rho.data(), rhog.data());
-        grad.resize(nrxx);
-        XC_Functional::grad_rho(rhog.data(), grad.data(), &pw, pw.tpiba);
-    }
+    std::vector<std::complex<double>> rhog(pw.npw);
+    pw.real2recip(rho.data(), rhog.data());
+    grad.resize(nrxx);
+    XC_Functional::grad_rho(rhog.data(), grad.data(), &pw, pw.tpiba);
     std::vector<double> sigma(nrxx);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1024)
@@ -320,7 +310,6 @@ double evaluate_total_density(
 void add_rvv10(
     const XCFunctionalParameters &parameters,
     const Charge &chr,
-    const std::vector<ModuleBase::Vector3<double>> *total_gradient,
     double &etxc,
     double &vtxc,
     ModuleBase::matrix &v)
@@ -336,7 +325,7 @@ void add_rvv10(
     std::vector<ModuleBase::Vector3<double>> grad;
     std::vector<double> dedn;
     std::vector<double> dedsigma;
-    const double energy = evaluate_total_density(parameters, chr, total_gradient, grad, &dedn, dedsigma, nullptr);
+    const double energy = evaluate_total_density(parameters, chr, grad, &dedn, dedsigma, nullptr);
     // v = dE/dn - div(2 dE/dsigma grad n), Hartree to Ry by e2
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1024)
@@ -382,7 +371,7 @@ void add_rvv10_stress(const XCFunctionalParameters &parameters, const Charge &ch
     std::vector<double> dedsigma;
     double explicit_stress[stress_components] = {0.0};
     // the stress needs dE/dsigma only
-    const double energy = evaluate_total_density(parameters, chr, nullptr, grad, nullptr, dedsigma, explicit_stress);
+    const double energy = evaluate_total_density(parameters, chr, grad, nullptr, dedsigma, explicit_stress);
     // integral of dE/dsigma d_a n d_b n, in units of the volume element
     double gradient_term[stress_components] = {0.0};
     for (int ir = 0; ir < nrxx; ++ir)
