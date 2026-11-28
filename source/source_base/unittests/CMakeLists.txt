@@ -21,6 +21,12 @@ addtest(
   LIBS parameter base device
   SOURCES test_mathzone.cpp)
 
+addtest(
+  TARGET MODULE_BASE_sph_bessel_workspace
+  LIBS parameter
+  SOURCES test_sph_bessel_rec_d2.cpp ../sph_bessel_rec_d2.cpp
+          ../memory_recorder.cpp ../global_variable.cpp)
+
 # alltoallv_data is an MPI wrapper, so this target keeps __MPI.
 addtest(
   TARGET MODULE_BASE_test_parallel_device
