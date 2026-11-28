@@ -218,6 +218,27 @@ class ChargeOnGrid : public Charge
 };
 
 /// rVV10 contribution for the given valence channels and core density on pw.
+/// libvdwxc called directly on the ABACUS axis order: rVV10 energy (Ha) of total with sigma = |grad n|^2.
+double direct_energy(
+    const ModulePW::PW_Basis &pw,
+    const double b,
+    const double c,
+    std::vector<double> &total,
+    std::vector<double> &sigma,
+    std::vector<double> &dedn,
+    std::vector<double> &dedsigma)
+{
+    vdwxc_data direct = vdwxc_new(VDWXC_RVV10);
+    EXPECT_NE(direct, nullptr);
+    EXPECT_EQ(vdwxc_set_rvv10_parameters(direct, b, c), 0);
+    const ModuleBase::Matrix3 a = pw.latvec * pw.lat0;
+    vdwxc_set_unit_cell(direct, pw.nx, pw.ny, pw.nz, a.e11, a.e12, a.e13, a.e21, a.e22, a.e23, a.e31, a.e32, a.e33);
+    vdwxc_init_serial(direct);
+    const double energy_ha = vdwxc_calculate(direct, total.data(), sigma.data(), dedn.data(), dedsigma.data());
+    vdwxc_finalize(&direct);
+    return energy_ha;
+}
+
 VxcResult rvv10_result(
     ModulePW::PW_Basis &pw, const std::vector<std::vector<double>> &channels, const std::vector<double> &core)
 {
@@ -381,17 +402,7 @@ TEST_F(NonlocalXCTest, MatchesDirectLibvdwxc)
     {
         sigma[ir] = grad[ir].norm2();
     }
-    vdwxc_data direct = vdwxc_new(VDWXC_RVV10);
-    ASSERT_NE(direct, nullptr);
-    ASSERT_EQ(vdwxc_set_rvv10_parameters(direct, rvv10_b_rpw86, rvv10_c_rpw86), 0);
-    const ModuleBase::Matrix3 a = serial.latvec * serial.lat0;
-    const int nx = serial.nx;
-    const int ny = serial.ny;
-    const int nz = serial.nz;
-    vdwxc_set_unit_cell(direct, nx, ny, nz, a.e11, a.e12, a.e13, a.e21, a.e22, a.e23, a.e31, a.e32, a.e33);
-    vdwxc_init_serial(direct);
-    const double energy_ha = vdwxc_calculate(direct, total.data(), sigma.data(), dedn.data(), dedsigma.data());
-    vdwxc_finalize(&direct);
+    const double energy_ha = direct_energy(serial, rvv10_b_rpw86, rvv10_c_rpw86, total, sigma, dedn, dedsigma);
     for (int ir = 0; ir < serial.nrxx; ++ir)
     {
         grad[ir] *= 2.0 * dedsigma[ir];
@@ -425,13 +436,8 @@ TEST_F(NonlocalXCTest, MatchesDirectLibvdwxc)
     double other_vtxc = 0.0;
     ModuleBase::matrix other_v(1, serial.nrxx);
     vdw::add_rvv10(other, charge, other_etxc, other_vtxc, other_v);
-    direct = vdwxc_new(VDWXC_RVV10);
-    ASSERT_EQ(vdwxc_set_rvv10_parameters(direct, other_b, other_c), 0);
-    vdwxc_set_unit_cell(direct, nx, ny, nz, a.e11, a.e12, a.e13, a.e21, a.e22, a.e23, a.e31, a.e32, a.e33);
-    vdwxc_init_serial(direct);
-    const double other_energy_ha = vdwxc_calculate(direct, total.data(), sigma.data(), dedn.data(), dedsigma.data());
-    vdwxc_finalize(&direct);
-    const double other_expected = ModuleBase::e2 * other_energy_ha;
+    const double other_expected =
+        ModuleBase::e2 * direct_energy(serial, other_b, other_c, total, sigma, dedn, dedsigma);
     EXPECT_NEAR(other_etxc, other_expected, rounding_tolerance);
     const double energy_change = std::abs(other_etxc - etxc);
     EXPECT_GT(energy_change, distinct_energy);
@@ -593,10 +599,6 @@ TEST_F(NonlocalXCTest, DistributedGridMatchesCompleteGrid)
 {
     // the exchange between the ABACUS planes and the libvdwxc slabs, uneven and with an empty slab on four processes
     expect_distributed_matches_complete(pw, serial);
-}
-
-TEST_F(NonlocalXCTest, BigGridDistributionMatchesCompleteGrid)
-{
     // The density grid of a run is a PW_Basis_Big, which hands out whole blocks of bz planes: on two
     // processes 8 + 4 against libvdwxc's 6 + 6, on four 4 + 4 + 4 + 0 against 3 + 3 + 3 + 3, so that a
     // process may own no plane at all and one ABACUS block may span two libvdwxc slabs.

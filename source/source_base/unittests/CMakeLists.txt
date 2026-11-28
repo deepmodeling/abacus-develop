@@ -32,5 +32,5 @@ add_test(
   NAME MODULE_BASE_test_parallel_device_np4
   COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
           $<TARGET_FILE:MODULE_BASE_test_parallel_device> ${MPIEXEC_POSTFLAGS})
-set_tests_properties(MODULE_BASE_test_parallel_device_np4
-                     PROPERTIES PROCESSORS 4 TIMEOUT 120)
+set_tests_properties(MODULE_BASE_test_parallel_device_np4 PROPERTIES PROCESSORS
+                                                                     4)

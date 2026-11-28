@@ -177,7 +177,7 @@ In the input file:
 ```text
 dft_functional GGA_X_RPW86+GGA_C_PBE
 vdw_method rvv10
-rvv10_b 6.3    # optional; the default follows dft_functional for rPW86-PBE, SCAN and r2SCAN
+rvv10_b 6.3    # optional; 6.3 rPW86-PBE (default), 15.7 SCAN, 11.95 r2SCAN
 ```
 
 ## Build with JSON support
