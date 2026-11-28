@@ -154,6 +154,8 @@ addtest(TARGET MODULE_LR_spectrum_weights SOURCES test_spectrum_weights.cpp)
 
 addtest(TARGET MODULE_LR_util_print SOURCES test_lr_util_print.cpp)
 
+addtest(TARGET MODULE_LR_initial_guess SOURCES test_lr_initial_guess.cpp)
+
 if(ENABLE_LIBXC)
   addtest(
     TARGET MODULE_LR_pot_hxc_lrtd

@@ -6,6 +6,7 @@
 #include "source_io/module_output/cube_io.h"
 #include "source_io/module_wf/read_wfc_nao.h"
 #include "source_lcao/module_lr/ri_benchmark/ri_benchmark.h"
+#include "source_lcao/module_lr/utils/lr_initial_guess.h"
 #include "source_lcao/module_lr/utils/lr_util.h"
 #include <algorithm>
 #include <type_traits>
@@ -63,13 +64,13 @@ void ModuleESolver::ESolver_LR<T, TR>::setup_eigenvectors_X()
     this->nloc_per_state = nk * (openshell ? paraX_[0].size() + paraX_[1].size() : paraX_[0].size());
 
     this->X.resize(openshell ? 1 : nspin, LR_Util::newTensor<T>({nstates, nloc_per_state}));
-    for (container::Tensor& x : X)
+    for (container::Tensor &x : X)
     {
         x.zero();
     }
 
-    // if spectrum-only, read the LR-eigenstates from file and return
-    if (this->inp_->lr_solver != "spectrum")
+    // LAPACK produces its own eigenvectors, and spectrum-only reads them from file.
+    if (this->inp_->lr_solver != "lapack" && this->inp_->lr_solver != "spectrum")
     {
         set_X_initial_guess();
     }
@@ -78,13 +79,22 @@ void ModuleESolver::ESolver_LR<T, TR>::setup_eigenvectors_X()
 template <typename T, typename TR>
 void ModuleESolver::ESolver_LR<T, TR>::set_X_initial_guess()
 {
-    // set the initial guess of X
+    const std::size_t spatial_kpoints = this->nk;
+    const std::size_t largest_spin_size = openshell ? spatial_kpoints * std::max(npairs[0], npairs[1]) : 0;
+    const std::size_t state_count = this->nstates;
+    const T amplitude = static_cast<T>(1.0) / static_cast<T>(nk);
+
     for (int is = 0; is < this->nspin; ++is)
     {
         const int &no = this->nocc[is];
         const int &nv = this->nvirt[is];
         const int &np = this->npairs[is];
         const Parallel_Blkcyclic &px = this->paraX_[is];
+        const bool spin_down = is == 1;
+        const std::size_t spin_size = spatial_kpoints * np;
+        const std::size_t spin_offset = openshell && spin_down ? spatial_kpoints * paraX_[0].size() : 0;
+        const int output_spin = openshell ? 0 : is;
+        T *const amplitudes = X[output_spin].data<T>();
 
         // if (E_{lumo}-E_{homo-1} < E_{lumo+1}-E{homo}), mode = 0, else 1(smaller first)
         bool ix_mode = false; // default
@@ -113,21 +123,25 @@ void ModuleESolver::ESolver_LR<T, TR>::set_X_initial_guess()
         ioiv2ix = std::move(std::get<0>(indexmap));
         ix2ioiv = std::move(std::get<1>(indexmap));
 
-        for (int ib = 0; ib < nstates; ++ib)
+        for (std::size_t ib = 0; ib < state_count; ++ib)
         {
-            const int ipair = ib % np;
+            const LR_Util::SpinTransitionGuess guess =
+                openshell ? LR_Util::open_shell_spin_guess(ib, spin_size, largest_spin_size, spin_down)
+                          : LR_Util::SpinTransitionGuess{ib, 1};
+            if (guess.sign == 0)
+            {
+                continue;
+            }
+            const std::size_t ipair = guess.transition % np;
             const int occ_global = std::get<0>(ix2ioiv[ipair]);  // occ
             const int virt_global = std::get<1>(ix2ioiv[ipair]); // virt
-            const int ik = ib / np;
-            const int xstart_b = ib * nloc_per_state; // start index of band ib
-            const int xstart_bs =
-                (openshell && is == 1) ? xstart_b + nk * paraX_[0].size() : xstart_b; // start index of band ib, spin is
-            const int is_in_x = openshell ? 0 : is; // if openshell, spin-up and spin-down are put together
             if (px.in_this_processor(virt_global, occ_global))
             {
-                const int xstart_pair = ik * px.size();
-                const int ipair_loc = px.icloc(occ_global) * px.nrloc() + px.irloc(virt_global);
-                X[is_in_x].data<T>()[xstart_bs + xstart_pair + ipair_loc] = (static_cast<T>(1.0) / static_cast<T>(nk));
+                const std::size_t ik = guess.transition / np;
+                const std::size_t local_pair =
+                    static_cast<std::size_t>(px.icloc(occ_global)) * px.nrloc() + px.irloc(virt_global);
+                const std::size_t offset = ib * nloc_per_state + spin_offset + ik * px.size() + local_pair;
+                amplitudes[offset] = guess.sign > 0 ? amplitude : -amplitude;
             }
         }
     }
@@ -262,7 +276,7 @@ void ModuleESolver::ESolver_LR<T, TR>::fill_z_window_(const int *desc_src)
 #else
         for (int ib = 0; ib < this->nbands_z_; ++ib)
         {
-            const T* start = &(*this->psi_ks_all_)(ik, start_band + ib, 0);
+            const T *start = &(*this->psi_ks_all_)(ik, start_band + ib, 0);
             std::copy(start, start + this->nbasis, &(*this->psi_ks_z_)(ik, ib, 0));
         }
 #endif
