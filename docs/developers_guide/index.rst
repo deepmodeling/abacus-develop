@@ -13,5 +13,4 @@ This section provides guidelines and resources for developers working on the ABA
    cmake_guidelines.md
    input_availability.md
    input_validation.md
-   node_shared_tables.md
    agent_governance.md
