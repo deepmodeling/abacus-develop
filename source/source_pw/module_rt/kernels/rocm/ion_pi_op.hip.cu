@@ -9,8 +9,6 @@
 
 namespace pw
 {
-namespace
-{
 template <typename Real>
 __global__ void ion_pi_kernel(
     int nkb,
@@ -73,7 +71,6 @@ __global__ void ion_pi_sum(int tiles, const double *partial, double *pi)
         pi[blockIdx.x] += total;
     }
 }
-} // namespace
 
 template <typename Real>
 void ion_pi_op<Real, base_device::DEVICE_GPU>::operator()(
@@ -99,7 +96,8 @@ void ion_pi_op<Real, base_device::DEVICE_GPU>::operator()(
     const thrust::complex<Real> *db_dev = reinterpret_cast<const thrust::complex<Real> *>(db);
     // Each RT-TDDFT atom component owns its output, avoiding floating-point atomics between tiles.
     hipLaunchKernelGGL(
-        HIP_KERNEL_NAME(ion_pi_kernel<Real>), grid, block, 0, 0, nkb, cols, npol, tiles, offsets, weight, grad_dev, db_dev, partial, pi);
+        HIP_KERNEL_NAME(ion_pi_kernel<Real>), grid, block, 0, 0, nkb, cols, npol, tiles, offsets, weight, grad_dev,
+        db_dev, partial, pi);
     if (tiles > 1)
     {
         const dim3 sum_grid(3 * nat);

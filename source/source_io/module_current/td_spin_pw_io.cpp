@@ -12,8 +12,6 @@
 
 namespace ModuleIO
 {
-namespace
-{
 std::ofstream open_series(
     const std::string &path,
     int step,
@@ -52,7 +50,8 @@ void finish_series(std::ofstream *output)
 void write_endpoint(std::ostream &output, int step, double time_fs)
 {
     // Internal step zero is the initial state at time zero, displayed as step one.
-    output << std::right << std::setw(6) << step + 1 << "  " << std::fixed << std::setprecision(6) << std::setw(10) << time_fs;
+    output << std::right << std::setw(6) << step + 1 << "  " << std::fixed << std::setprecision(6) << std::setw(10)
+           << time_fs;
     output << std::scientific << std::setprecision(12);
 }
 
@@ -74,7 +73,6 @@ void write_atoms(
     }
     finish_series(output);
 }
-} // namespace
 
 void write_td_spin_pw(
     const std::string &directory,
@@ -87,12 +85,13 @@ void write_td_spin_pw(
     bool calc_torque,
     bool spin_current,
     const pw::TDSpinResultPW &spin,
-    const pw::TDVelResultPW &current,
+    const pw::TDCurrentResult &current,
     std::ostream &log)
 {
     if (mag_partition != "none")
     {
-        std::string header = "# method=" + mag_partition + "; total=density_integral; M=ABACUS_Pauli_moment(mu_B); no_electron_minus_sign";
+        std::string header = "# method=" + mag_partition +
+                             "; total=density_integral; M=ABACUS_Pauli_moment(mu_B); no_electron_minus_sign";
         if (mag_partition == "onsite")
         {
             std::ostringstream radius;
@@ -129,8 +128,8 @@ void write_td_spin_pw(
             total << "  " << std::setw(19) << value;
             norm += value * value;
         }
-        total << "  " << std::setw(19) << std::sqrt(norm) << "  " << std::setw(19) << spin.mag_abs << "  " << std::setw(19)
-              << spin.electrons << '\n';
+        total << "  " << std::setw(19) << std::sqrt(norm) << "  " << std::setw(19) << spin.mag_abs << "  "
+              << std::setw(19) << spin.electrons << '\n';
         finish_series(&total);
         write_atoms(&atoms, step, time_fs, spin.atom_mag);
     }
@@ -178,7 +177,8 @@ void write_td_spin_pw(
         {
             columns << "  " << std::setw(19) << label;
         }
-        const std::string header = "# S=M/2; unit=hbar/(Bohr^2*Hartree_atomic_time); flow_index_first\n" + columns.str();
+        const std::string header =
+            "# S=M/2; unit=hbar/(Bohr^2*Hartree_atomic_time); flow_index_first\n" + columns.str();
         const std::string path = directory + "spincur_tot.txt";
         std::ofstream output = open_series(path, step, header, log);
         write_endpoint(output, step, time_fs);

@@ -2,6 +2,7 @@
 
 #include "source_base/constants.h"
 #include "source_base/formatter.h"
+#include "source_base/global_function.h"
 #include "source_io/module_current/td_current_pw.h"
 #include "source_io/module_current/td_spin_pw_io.h"
 #include "source_io/module_efield/td_efield_io.h"
@@ -15,38 +16,39 @@
 
 namespace ModuleIO
 {
-void out_ion_force(
-    const UnitCell &cell,
-    const pw::IonAccel &ions,
-    const ModuleBase::matrix &force,
-    bool out_stat,
-    int rank,
-    std::ofstream &log)
+//! Format an interval in fs for substep and retry messages.
+std::string td_interval_text(const double &left, const double &right)
 {
-    if (rank != 0)
+    std::ostringstream interval;
+    interval << std::setprecision(12) << "[" << left << ", " << right << "] fs";
+    return interval.str();
+}
+
+void out_ion_force(
+    std::ofstream *log,
+    const UnitCell &cell,
+    const pw::IonForce &force,
+    const bool &details,
+    const bool &out_stat)
+{
+    out_force_parts(log, cell, force.position, details);
+    if (details)
     {
-        return;
+        print_force(*log, cell, "POSITION+FIELD FORCE (eV/Angstrom)", force.position.total, false);
+        print_force(*log, cell, "NUCLEAR VELOCITY FORCE (eV/Angstrom)", force.vel_force, false);
+        print_force(*log, cell, "CONSTRAINT REACTION (eV/Angstrom)", force.reaction, false);
     }
-
-    // Report physical force components whenever RT-TDDFT forces are requested.
-    ModuleBase::matrix derivative(ions.dpi);
-    ModuleBase::matrix reaction(ions.reaction);
-    derivative *= 2.0;
-    reaction *= 2.0;
-    ModuleIO::print_force(log, cell, "NUCLEAR VELOCITY FORCE (eV/Angstrom)", derivative, false);
-    ModuleIO::print_force(log, cell, "CONSTRAINT REACTION (eV/Angstrom)", reaction, false);
-
+    print_force(*log, cell, "TOTAL-FORCE (eV/Angstrom)", force.total, false);
+    print_net_force(*log, force.net_force);
     if (out_stat)
     {
-        const std::ios::fmtflags flags = log.flags();
-        const std::streamsize precision = log.precision();
-        log << " RT ionic inertia: LAPACK info=" << ions.status << ", relative residual=" << std::scientific << std::setprecision(12)
-            << ions.residual << '\n';
-        log.flags(flags);
-        log.precision(precision);
+        const std::ios::fmtflags flags = log->flags();
+        const std::streamsize precision = log->precision();
+        *log << " RT ionic inertia: relative residual=" << std::scientific << std::setprecision(12) << force.residual
+             << '\n';
+        log->flags(flags);
+        log->precision(precision);
     }
-
-    ModuleIO::print_force(log, cell, "TOTAL-FORCE (eV/Angstrom)", force, false);
 }
 
 void prep_td_out(
@@ -117,14 +119,11 @@ void out_td_energy(
     std::ostream *log,
     std::ostream *out)
 {
-    if (rank != 0)
+    // Only the shared energy file needs a designated writer rank.
+    if (rank == 0 && out_stat)
     {
-        return;
-    }
-
-    if (out_stat)
-    {
-        write_td_energy(out_dir, step, dt, potential, total, total_field, kinetic, vel_corr, smearing, elec_field, ion_field, *log);
+        write_td_energy(
+            out_dir, step, dt, potential, total, total_field, kinetic, vel_corr, smearing, elec_field, ion_field, *log);
     }
 
     // Use the same accepted RT energy as cal_energy() so the standalone and MD potential outputs agree.
@@ -143,25 +142,22 @@ void out_td_energy(
         energy_ev[i] = energy_ry[i] * ModuleBase::Ry_to_eV;
     }
     FmtTable table(
-        {"RT energy", "Rydberg", "eV"},
-        labels.size(),
-        {"%-16s", "%20.10f", "%20.10f"},
-        1,
+        {"RT energy", "Rydberg", "eV"}, labels.size(), {"%-16s", "%20.10f", "%20.10f"}, 1,
         {FmtTable::Align::LEFT, FmtTable::Align::CENTER});
     table << labels << energy_ry << energy_ev;
     const std::ios::fmtflags log_flags = log->flags();
     const std::streamsize log_prec = log->precision();
-    *log << " RT endpoint energy: step " << step + 1 << ", time " << std::fixed << std::setprecision(6) << step * dt * ModuleBase::AU_to_FS
-         << " fs\n"
+    *log << " RT endpoint energy: step " << step + 1 << ", time " << std::fixed << std::setprecision(6)
+         << step * dt * ModuleBase::AU_to_FS << " fs\n"
          << table.str() << '\n';
     log->flags(log_flags);
     log->precision(log_prec);
 }
 
-std::string print_td_trial(
-    double left,
-    double right,
-    int depth,
+void print_td_trial(
+    const double &left,
+    const double &right,
+    const int &depth,
     std::ostream *log,
     std::ostream *out)
 {
@@ -169,40 +165,61 @@ std::string print_td_trial(
     *log << " TD trial: [" << std::setprecision(12) << left << ", " << right << "] fs, depth=" << depth << '\n';
     log->precision(precision);
 
-    std::ostringstream interval;
-    interval << std::setprecision(12) << "[" << left << ", " << right << "] fs";
-    const std::string text = interval.str();
     if (depth > 0)
     {
+        const std::string text = td_interval_text(left, right);
         *out << " TD substep: " << text << std::endl;
     }
-    return text;
 }
 
 void print_td_result(
-    int iter,
-    double residual,
-    bool converged,
-    bool accepted,
+    const int &iter,
+    const double &res,
+    const bool &conv,
+    const bool &accepted,
     std::ostream *log)
 {
     // Report convergence and acceptance separately because an iteration-limited endpoint can still advance propagation.
     const std::ios::fmtflags flags = log->flags();
     const std::streamsize precision = log->precision();
-    *log << " TD trial result: iterations=" << iter << ", residual=" << std::scientific << std::setprecision(12) << residual
-         << ", converged=" << converged << ", accepted=" << accepted << '\n';
+    *log << " TD trial result: iterations=" << iter << ", residual=" << std::scientific << std::setprecision(12) << res
+         << ", converged=" << conv << ", accepted=" << accepted << '\n';
     // Restore stream formatting so TD diagnostics leave subsequent shared-log output unchanged.
     log->flags(flags);
     log->precision(precision);
 }
 
-void print_td_retry(const std::string &interval, std::ostream *out)
+void print_td_retry(const double &left, const double &right, std::ostream *out)
 {
+    const std::string interval = td_interval_text(left, right);
     *out << " TD retry: SCF not converged; splitting " << interval << " into two half steps." << std::endl;
 }
 
-void ctrl_output_td_pw(
-    const pw::TDVelResultPW &currents,
+void print_td_step(
+    const int &step,
+    const int &iters,
+    const double &residual,
+    const bool &converged,
+    std::ostream *log)
+{
+    const std::ios::fmtflags flags = log->flags();
+    const std::streamsize precision = log->precision();
+    *log << std::scientific << std::setprecision(15) << " TD step result: step=" << step + 1
+         << " electronic_iterations=" << iters << " electronic_residual=" << residual << " converged=" << converged
+         << '\n';
+    log->flags(flags);
+    log->precision(precision);
+}
+
+void print_td_vecpot(const ModuleBase::Vector3<double> &vecpot, std::ofstream *log)
+{
+    ModuleBase::GlobalFunc::OUT(*log, "Cartesian vector potential Ax(t)", vecpot[0]);
+    ModuleBase::GlobalFunc::OUT(*log, "Cartesian vector potential Ay(t)", vecpot[1]);
+    ModuleBase::GlobalFunc::OUT(*log, "Cartesian vector potential Az(t)", vecpot[2]);
+}
+
+void out_curr_spin_pw(
+    const pw::TDCurrentResult &currents,
     const pw::TDSpinResultPW &moments,
     const pw::CurrentRequest &request,
     const std::string &mag_partition,
@@ -227,23 +244,17 @@ void ctrl_output_td_pw(
         const int spin_mult = nspin == 2 ? 2 : 1;
         const int nk = nkstot / spin_mult;
         write_current_pw(currents, step, nk, request.charge_per_k, directory);
+        if (request.charge_ions)
+        {
+            write_ion_current_pw(currents, step, directory, &log);
+        }
     }
     if (nspin == 4)
     {
         const double time = step * dt_ha * ModuleBase::AU_to_FS;
         write_td_spin_pw(
-            directory,
-            step,
-            time,
-            orbital_fn,
-            mag_partition,
-            orbital_dir,
-            onsite_radius,
-            calc_torque,
-            request.spin_current,
-            moments,
-            currents,
-            log);
+            directory, step, time, orbital_fn, mag_partition, orbital_dir, onsite_radius, calc_torque,
+            request.spin_current, moments, currents, log);
     }
 }
 } // namespace ModuleIO

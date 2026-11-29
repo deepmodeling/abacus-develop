@@ -1,4 +1,5 @@
 #include "source_pw/module_rt/prop_etrs_pw.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/parallel_device.h"
 #include "source_base/tool_quit.h"
@@ -47,10 +48,10 @@ void ETRSPropPW<T, Device>::report(
     bool log_detail) const
 {
     std::ostringstream text;
-    text << " PW ETRS exponential: step=" << elec_step << " scf_iter=" << scf_iter << " global_k=" << global_k_.at(ik) + 1
-         << " order_or_dimension=" << result.order_or_dim << " operator_calls=" << result.hpsi_calls
-         << " operator_columns=" << result.hpsi_cols << " subdivisions=" << result.bisect_count
-         << " reorthogonalizations=" << result.reorth_count;
+    text << " PW ETRS exponential: step=" << elec_step << " scf_iter=" << scf_iter
+         << " global_k=" << global_k_.at(ik) + 1 << " order_or_dimension=" << result.order_or_dim
+         << " operator_calls=" << result.hpsi_calls << " operator_columns=" << result.hpsi_cols
+         << " subdivisions=" << result.bisect_count << " reorthogonalizations=" << result.reorth_count;
     if (result.has_err_est)
     {
         text << " estimated_error=" << result.rel_err_est;
@@ -106,10 +107,10 @@ void ETRSPropPW<T, Device>::evolve(
             // Release obsolete storage before allocating a larger half-step buffer.
             half_psi_ = ct::Tensor();
         }
-        hsolver::linear_buffer<T, Device>(&half_psi_, size);
+        ct::reserve_buffer<T, Device>(&half_psi_, size);
         const Real *left_potential = history.left_potential();
         const ModuleBase::Vector3<double> &left_field = field.A_left_ha();
-        hamilt->bind(left_potential, left_field, sample);
+        hamilt->bind_sample(left_potential, left_field, sample);
     }
     else
     {
@@ -119,8 +120,9 @@ void ETRSPropPW<T, Device>::evolve(
         }
         const ModuleBase::Vector3<double> &right_field = field.A_right_ha();
         // Complete the cached left half-step using the current right-endpoint potential, field and ions.
-        hamilt->bind(veff, right_field, right);
+        hamilt->bind_sample(veff, right_field, right);
     }
+
     // A half-step in Hartree atomic time contributes dt/4 to the exponential of a Hamiltonian stored in Ry.
     const double alpha = field.interval_dt_ha() / 4.0;
     for (int ik = 0; ik < current->get_nk(); ++ik)
@@ -146,6 +148,7 @@ void ETRSPropPW<T, Device>::evolve(
     }
     half_ready_ = true;
 }
+
 template class ETRSPropPW<std::complex<float>, base_device::DEVICE_CPU>;
 template class ETRSPropPW<std::complex<double>, base_device::DEVICE_CPU>;
 #if defined(__CUDA) || defined(__ROCM)

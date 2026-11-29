@@ -1,4 +1,6 @@
 #include "source_pw/module_rt/td_spin_pw.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
+#include "source_cell/ionic_state.h"
 
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -13,9 +15,9 @@
 
 namespace pw
 {
-namespace
-{
-double image_dist(const ModuleBase::Vector3<double> &delta, const ModuleBase::Matrix3 &lattice, const std::array<double, 3> &inverse_norm)
+double image_dist(
+    const ModuleBase::Vector3<double> &delta, const ModuleBase::Matrix3 &lattice,
+    const std::array<double, 3> &inverse_norm)
 {
     ModuleBase::Vector3<double> nearest;
     for (int a = 0; a < 3; ++a)
@@ -47,14 +49,14 @@ double image_dist(const ModuleBase::Vector3<double> &delta, const ModuleBase::Ma
     }
     return best;
 }
-} // namespace
 
 std::vector<int> td_voronoi_pw(const UnitCell &cell, const ModulePW::PW_Basis &grid)
 {
     const ModuleBase::Matrix3 inverse = cell.latvec.Inverse();
-    const std::array<double, 3> inverse_norm{{std::sqrt(inverse.e11 * inverse.e11 + inverse.e21 * inverse.e21 + inverse.e31 * inverse.e31),
-        std::sqrt(inverse.e12 * inverse.e12 + inverse.e22 * inverse.e22 + inverse.e32 * inverse.e32),
-        std::sqrt(inverse.e13 * inverse.e13 + inverse.e23 * inverse.e23 + inverse.e33 * inverse.e33)}};
+    const std::array<double, 3> inverse_norm{
+        {std::sqrt(inverse.e11 * inverse.e11 + inverse.e21 * inverse.e21 + inverse.e31 * inverse.e31),
+            std::sqrt(inverse.e12 * inverse.e12 + inverse.e22 * inverse.e22 + inverse.e32 * inverse.e32),
+            std::sqrt(inverse.e13 * inverse.e13 + inverse.e23 * inverse.e23 + inverse.e33 * inverse.e33)}};
     std::vector<ModuleBase::Vector3<double>> atoms;
     for (int it = 0; it < cell.ntype; ++it)
     {
@@ -135,12 +137,14 @@ void TDSpinPW<Real, Device>::sync_positions()
     {
         return;
     }
+
     // Atomic phases and nearest-atom labels change even at fixed grid, k point and vector potential.
     labels_.clear();
     if (onsite_projector_)
     {
         onsite_projector_->invalidate_proj();
     }
+
     pos_cache_.clear();
     for (int it = 0; it < cell_->ntype; ++it)
     {
@@ -152,7 +156,7 @@ void TDSpinPW<Real, Device>::sync_positions()
 }
 
 template <typename Real, typename Device>
-void TDSpinPW<Real, Device>::density(const elecstate::ElecState &state, TDSpinResultPW *result)
+void TDSpinPW<Real, Device>::cal_rho_spin(const elecstate::ElecState &state, TDSpinResultPW *result)
 {
     const UnitCell &cell = *cell_;
     const ModulePW::PW_Basis &grid = *grid_;
@@ -186,7 +190,8 @@ void TDSpinPW<Real, Device>::density(const elecstate::ElecState &state, TDSpinRe
                 // The effective spin field is in Ry; the angular-momentum torque here uses Hartree time.
                 const int b = (a + 1) % 3;
                 const int c = (a + 2) % 3;
-                totals[5 + a] += 0.5 * volume * (potential(b + 1, ir) * rho[c + 1][ir] - potential(c + 1, ir) * rho[b + 1][ir]);
+                totals[5 + a] +=
+                    0.5 * volume * (potential(b + 1, ir) * rho[c + 1][ir] - potential(c + 1, ir) * rho[b + 1][ir]);
             }
         }
         totals[3] += std::sqrt(norm) * volume;
@@ -209,11 +214,12 @@ void TDSpinPW<Real, Device>::density(const elecstate::ElecState &state, TDSpinRe
 }
 
 template <typename Real, typename Device>
-void TDSpinPW<Real, Device>::soc(
+void TDSpinPW<Real, Device>::cal_soc_torque(
     const psi::Psi<Complex, Device> &psi,
     const ModuleBase::matrix &weights,
     const ModuleBase::Vector3<double> &a,
     const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+    const hamilt::NLOrbData<Real, Device> *nl_orbs,
     TDSpinResultPW *result)
 {
     const UnitCell &cell = *cell_;
@@ -224,41 +230,67 @@ void TDSpinPW<Real, Device>::soc(
     {
         return;
     }
-    using CtDevice = typename ct::PsiToContainer<Device>::type;
-    const ct::DeviceType device = ct::DeviceTypeToEnum<CtDevice>::value;
     const int nbands = psi.get_nbands();
     // Projection kernels count spin-component columns, not physical bands.
     const int ncols = 2 * nbands;
-    const int ld_psi = psi.get_nbasis();
-    const std::int64_t size = std::max<std::int64_t>(1, static_cast<std::int64_t>(pp.nkb) * basis.npwk_max);
-    // Empty local PW partitions still need a correctly typed buffer before projector reductions.
-    if (beta_.NumElements() < size || beta_.data_type() != ct::DataTypeToEnum<Complex>::value || beta_.device_type() != device)
+    const bool reuse =
+        nl_orbs != nullptr && nl_orbs->matches(cell, a, ion_vel, basis.nks, basis.npwk_max, ncols, pp.nkb, 0);
+    if (nl_orbs != nullptr && !reuse)
     {
-        beta_ = ct::Tensor(ct::DataTypeToEnum<Complex>::value, device, {size});
+        ModuleBase::WARNING_QUIT("RT observables", "Shared products belong to another endpoint.");
     }
-    Complex *beta = beta_.template data<Complex>();
+    const int ld_psi = psi.get_nbasis();
+    Complex *beta = nullptr;
+    if (!reuse)
+    {
+        const std::int64_t size = static_cast<std::int64_t>(pp.nkb) * basis.npwk_max;
+        ct::reserve_buffer<Complex, Device>(&beta_, size);
+        beta = beta_.template data<Complex>();
+    }
     const size_t count = static_cast<size_t>(pp.nkb) * ncols;
-    projections_.resize(count);
-    contracted_.resize(count);
+    // Only the pool root consumes the reduced overlaps in the SOC contraction.
+    if (basis.poolrank == 0)
+    {
+        projections_.resize(count);
+        contracted_.resize(count);
+    }
     Device *context = nullptr;
     for (int ik = 0; ik < basis.nks; ++ik)
     {
         psi.fix_k(ik);
         const int npw = basis.npwk[ik];
-        if (npw > 0)
+        if (!reuse && npw > 0)
         {
             pp.getvnl(context, cell, ik, a, ion_vel, beta, basis.npwk_max);
         }
-        nonlocal_.project_contract(cell, pp, basis, 0, ncols, ld_psi, 2, npw, beta, psi.get_pointer());
+        if (!reuse)
+        {
+            nonlocal_.project_contract(cell, pp, basis, 0, ncols, ld_psi, 2, npw, beta, psi.get_pointer());
+        }
         if (basis.poolrank != 0)
         {
             // B and DB already contain the full pool sum; count each k-point contribution only once.
             continue;
         }
+        const Complex *proj = nonlocal_.projections();
+        const Complex *db = nonlocal_.contracted();
+        if (reuse)
+        {
+            proj = nl_orbs->proj(ik);
+            db = nl_orbs->dproj(ik);
+        }
         base_device::memory::synchronize_memory_op<Complex, base_device::DEVICE_CPU, Device>()(
-            projections_.data(), nonlocal_.projections(), count);
+            projections_.data(), proj, count);
         base_device::memory::synchronize_memory_op<Complex, base_device::DEVICE_CPU, Device>()(
-            contracted_.data(), nonlocal_.contracted(), count);
+            contracted_.data(), db, count);
+        if (reuse)
+        {
+            // The shared derivative contractions use Hartree; the torque formula below consumes Ry.
+            for (Complex &value : contracted_)
+            {
+                value *= Real(2);
+            }
+        }
         int offset = 0;
         int atom = 0;
         const Complex imaginary(0, 1);
@@ -277,7 +309,8 @@ void TDSpinPW<Real, Device>::soc(
                         const Complex dd = contracted_[p * ncols + 2 * band + 1];
                         const double weight = 0.5 * weights(ik, band);
                         result->atom_soc[3 * atom] += weight * std::imag(up * dd + down * du);
-                        result->atom_soc[3 * atom + 1] += weight * std::imag(-imaginary * up * dd + imaginary * down * du);
+                        result->atom_soc[3 * atom + 1] +=
+                            weight * std::imag(-imaginary * up * dd + imaginary * down * du);
                         result->atom_soc[3 * atom + 2] += weight * std::imag(up * du - down * dd);
                     }
                 }
@@ -297,7 +330,7 @@ void TDSpinPW<Real, Device>::soc(
 }
 
 template <typename Real, typename Device>
-void TDSpinPW<Real, Device>::onsite(
+void TDSpinPW<Real, Device>::cal_onsite_mag(
     const psi::Psi<Complex, Device> &psi,
     const elecstate::ElecState &state,
     const ModuleBase::Vector3<double> &a,
@@ -320,7 +353,8 @@ void TDSpinPW<Real, Device>::onsite(
         onsite_projector_.reset(new projectors::OnsiteProjector<double, Device>());
         q_bound_ = td_momentum_bound(basis, cell.tpiba);
         const int nq = static_cast<int>(std::ceil(q_bound_ / dq)) + 4;
-        onsite_projector_->init(orbital_dir_, &cell, *onsite_psi_, kv, basis, sf, onsite_radius_, nq, dq, state.wg, state.ekb);
+        onsite_projector_->init(
+            orbital_dir_, &cell, *onsite_psi_, kv, basis, sf, onsite_radius_, nq, dq, state.wg, state.ekb);
     }
     projectors::OnsiteProjector<double, Device> *projector = onsite_projector_.get();
     if (onsite_psi_->get_nbands() != nbands || onsite_psi_->get_nbasis() != ld_psi)
@@ -339,7 +373,8 @@ void TDSpinPW<Real, Device>::onsite(
         if (size > 0)
         {
             // Onsite projections use double precision, so float spinors require a value conversion, not a pointer cast.
-            base_device::memory::cast_memory_op<OnsiteValue, Complex, Device, Device>()(converted, psi.get_pointer(), size);
+            base_device::memory::cast_memory_op<OnsiteValue, Complex, Device, Device>()(
+                converted, psi.get_pointer(), size);
         }
         const int columns = 2 * nbands;
         projector->overlap_td(ik, columns, converted, npwx, a);
@@ -374,14 +409,15 @@ void TDSpinPW<Real, Device>::onsite(
 }
 
 template <typename Real, typename Device>
-TDSpinResultPW TDSpinPW<Real, Device>::calculate(
+TDSpinResultPW TDSpinPW<Real, Device>::cal_mag_torque(
     const psi::Psi<Complex, Device> &psi,
     const elecstate::ElecState &state,
     const ModuleBase::Vector3<double> &a,
     const ModuleBase::Vector3<double> &nonlocal_a,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel)
+    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+    const hamilt::NLOrbData<Real, Device> *nl_orbs)
 {
-    ModuleBase::timer::start("TDSpinPW", "calculate");
+    ModuleBase::timer::start("TDSpinPW", "cal_mag_torque");
     if (cell_ == nullptr)
     {
         ModuleBase::WARNING_QUIT("TDSpinPW", "Initialize before sampling observables.");
@@ -393,18 +429,18 @@ TDSpinResultPW TDSpinPW<Real, Device>::calculate(
     sync_positions();
     const int old_k = psi.get_current_k();
     TDSpinResultPW result;
-    density(state, &result);
+    cal_rho_spin(state, &result);
     if (mag_partition_ == "onsite")
     {
-        onsite(psi, state, a, &result);
+        cal_onsite_mag(psi, state, a, &result);
     }
     if (calc_torque_)
     {
-        soc(psi, state.wg, nonlocal_a, ion_vel, &result);
+        cal_soc_torque(psi, state.wg, nonlocal_a, ion_vel, nl_orbs, &result);
     }
     // Observable evaluation must preserve the caller's k-point cursor.
     psi.fix_k(old_k);
-    ModuleBase::timer::end("TDSpinPW", "calculate");
+    ModuleBase::timer::end("TDSpinPW", "cal_mag_torque");
     return result;
 }
 

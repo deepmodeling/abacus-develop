@@ -1,6 +1,8 @@
 #ifndef TD_SPIN_PW_H
 #define TD_SPIN_PW_H
 
+#include "source_pw/module_pwdft/nl_orb_data.h"
+
 #include "source_base/module_container/ATen/core/tensor.h"
 #include "source_estate/elecstate.h"
 #include "source_pw/module_proj/onsite_proj.h"
@@ -45,14 +47,18 @@ class TDSpinPW
     double q_bound_ = 0.0;
 
     void sync_positions();
-    void density(const elecstate::ElecState &state, TDSpinResultPW *result);
-    void soc(
+
+    void cal_rho_spin(const elecstate::ElecState &state, TDSpinResultPW *result);
+
+    void cal_soc_torque(
         const psi::Psi<Complex, Device> &psi,
         const ModuleBase::matrix &weights,
         const ModuleBase::Vector3<double> &a,
         const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+        const hamilt::NLOrbData<Real, Device> *nl_orbs,
         TDSpinResultPW *result);
-    void onsite(
+
+    void cal_onsite_mag(
         const psi::Psi<Complex, Device> &psi,
         const elecstate::ElecState &state,
         const ModuleBase::Vector3<double> &a,
@@ -64,7 +70,7 @@ class TDSpinPW
      * @param mag_partition Atomic moment partition: none, voronoi, or onsite.
      * @param orbital_dir Directory containing the onsite projector orbitals.
      * @param onsite_radius Onsite projector cutoff in Bohr.
-     * @param calc_torque Whether to calculate XC and SOC spin torques.
+     * @param calc_torque Whether to compute XC and SOC spin torques.
      */
     void initialize(
         const UnitCell &cell,
@@ -77,16 +83,18 @@ class TDSpinPW
         const std::string &orbital_dir,
         double onsite_radius,
         bool calc_torque);
-    /** @brief Sample all ranks and restore the k cursor; coordinate changes invalidate geometric caches.
+
+    /** @brief Compute magnetic moments and requested spin torques on all ranks, restoring the k-point cursor.
      * @param a Vector potential for onsite magnetic projectors, in Hartree atomic units.
      * @param nonlocal_a Momentum shift for nonlocal SOC projectors, in Hartree atomic units.
      */
-    TDSpinResultPW calculate(
+    TDSpinResultPW cal_mag_torque(
         const psi::Psi<Complex, Device> &psi,
         const elecstate::ElecState &state,
         const ModuleBase::Vector3<double> &a,
         const ModuleBase::Vector3<double> &nonlocal_a,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel);
+        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+        const hamilt::NLOrbData<Real, Device> *nl_orbs);
 };
 } // namespace pw
 #endif

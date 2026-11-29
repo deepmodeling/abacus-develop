@@ -7,13 +7,13 @@ namespace td_test
 TEST_F(Observables, CurrentsMatchPauliAndHamiltonianDerivative)
 {
     const ModuleBase::Vector3<double> a(0.13, -0.07, 0.09);
-    pw::TDVelPW<double, Device> observer;
+    pw::TDCurrentPW<double, Device> observer;
     observer.initialize(cell_, basis_, kv_, pp_);
     pw::CurrentRequest request;
     request.charge_total = true;
     request.charge_per_k = true;
     request.spin_current = true;
-    const pw::TDVelResultPW actual = observer.calculate(*psi_, state_, a, a, {}, request);
+    const pw::TDCurrentResult actual = observer.cal_current(*psi_, state_, a, a, {}, request, nullptr);
     hamilt::Velocity<double, Device> velocity(&basis_, kv_.isk.data(), &pp_, &cell_, true, nullptr, 0, 0);
     velocity.init(0, a, a, {});
     const int n = psi_->get_nbasis();

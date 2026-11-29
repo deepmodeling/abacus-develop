@@ -6,9 +6,11 @@ list(
   pw_hybrid_source.cpp
   op_pw_ekin.cpp
   op_pw_veff.cpp
-  projector_gradient.cpp
+  proj_derivs_pw.cpp
   velocity_workspace.cpp
   nonlocal_workspace.cpp
+  nl_proj_pw.cpp
+  nl_orb_data.cpp
   op_pw_nl.cpp
   op_pw_meta.cpp
   op_pw_vel.cpp

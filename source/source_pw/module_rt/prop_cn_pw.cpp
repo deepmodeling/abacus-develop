@@ -1,4 +1,5 @@
 #include "source_pw/module_rt/prop_cn_pw.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_pw/module_rt/td_ion_pw.h"
@@ -36,7 +37,7 @@ void CNPropPW<T, Device>::evolve(
     {
         // Approximate the midpoint local potential by averaging the accepted left and corrected right potentials.
         const int size = nveff;
-        hsolver::linear_buffer<Real, Device>(&veff_mid_, size);
+        ct::reserve_buffer<Real, Device>(&veff_mid_, size);
         Real *buffer = veff_mid_.template data<Real>();
         const Real *previous = history.left_potential();
         ModuleBase::vector_add_vector_op<Real, Device, Real>()(size, buffer, previous, Real(0.5), veff, Real(0.5));
@@ -50,7 +51,7 @@ void CNPropPW<T, Device>::evolve(
     }
 
     // Use explicit midpoint ions for the nonlocal operator with the CN propagation field and local potential.
-    hamilt->bind(veff, vecpot_ha, sample);
+    hamilt->bind_sample(veff, vecpot_ha, sample);
     const psi::Psi<T, Device> &previous = history.previous();
     const double dt = field.interval_dt_ha();
     solver_.solve(*hamilt, previous, current, dt, vecpot_ha, elec_step, scf_iter, log_detail);

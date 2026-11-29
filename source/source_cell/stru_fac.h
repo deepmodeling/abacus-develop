@@ -14,6 +14,9 @@ class Structure_Factor
     ~Structure_Factor();
     void set(const ModulePW::PW_Basis *rho_basis_in, const int &nbspline_in);
 
+    //! Return the density grid used by PW RT-TDDFT to build independent sampled atomic phases.
+    const ModulePW::PW_Basis &phase_grid() const { return *rho_basis; }
+
     //===============================================
     // Part 4: G vectors in reciprocal FFT box
     //===============================================
@@ -34,7 +37,9 @@ class Structure_Factor
 
     /// @brief Update element structure factors on the density grid.
     void cal_sf(const UnitCell &cell, const Parallel_Grid &grid, const ModulePW::PW_Basis &basis);
+
     /// @brief Update atomic phases used by k-point projectors.
+    //! PW RT-TDDFT refreshes endpoint projector phases separately from the density-grid structure factors.
     void cal_phase(const UnitCell &cell, const ModulePW::PW_Basis &basis, bool has_float);
 
     /// calculate structure factors through Cardinal B-spline interpolation

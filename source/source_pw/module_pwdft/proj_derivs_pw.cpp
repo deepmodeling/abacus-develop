@@ -1,4 +1,5 @@
-#include "source_pw/module_pwdft/projector_gradient.h"
+#include "source_pw/module_pwdft/proj_derivs_pw.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/kernels/projector_gradient_op.h"
@@ -9,42 +10,31 @@
 namespace hamilt
 {
 template <typename Real, typename Device>
-template <typename Value>
-void ProjectorGradient<Real, Device>::reserve(ct::Tensor *tensor, const int64_t count)
-{
-    using CtDevice = typename ct::PsiToContainer<Device>::type;
-    const int64_t capacity = std::max<int64_t>(1, count);
-    if (tensor->NumElements() < capacity || tensor->data_type() != ct::DataTypeToEnum<Value>::value ||
-        tensor->device_type() != ct::DeviceTypeToEnum<CtDevice>::value)
-    {
-        *tensor = ct::Tensor(ct::DataTypeToEnum<Value>::value, ct::DeviceTypeToEnum<CtDevice>::value, {capacity});
-    }
-}
-
-template <typename Real, typename Device>
-void ProjectorGradient<Real, Device>::calculate(
+void ProjectorDerivs<Real, Device>::cal_deriv_phase(
     pseudopot_cell_vnl *pp,
     const UnitCell &cell,
     const ModulePW::PW_Basis_K &basis,
-    const int ik,
-    const ModuleBase::Vector3<double> &A,
+    const int &ik,
+    const ModuleBase::Vector3<double> &a,
     const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-    int order,
+    const int &order,
+    const Complex *sk,
     Complex *output)
 {
-    ModuleBase::timer::start("ProjectorGradient", "calculate");
+    ModuleBase::timer::start("ProjectorDerivs", "cal_deriv_phase");
     if (pp->nkb == 0)
     {
-        ModuleBase::timer::end("ProjectorGradient", "calculate");
+        ModuleBase::timer::end("ProjectorDerivs", "cal_deriv_phase");
         return;
     }
+
     pp->ensure_grad_table(cell);
     const double dq = pp->table_dq();
     if (version_ != pp->table_version())
     {
-        reserve<Real>(&radial_, pp->tab.getSize());
-        reserve<Real>(&derivative_, pp->tab_dq.getSize());
-        reserve<Real>(&moments_, pp->rad_mom.getSize());
+        ct::reserve_buffer<Real, Device>(&radial_, pp->tab.getSize());
+        ct::reserve_buffer<Real, Device>(&derivative_, pp->tab_dq.getSize());
+        ct::reserve_buffer<Real, Device>(&moments_, pp->rad_mom.getSize());
         base_device::memory::cast_memory_op<Real, double, Device, base_device::DEVICE_CPU>()(
             moments_.template data<Real>(), pp->rad_mom.ptr, pp->rad_mom.getSize());
         base_device::memory::cast_memory_op<Real, double, Device, base_device::DEVICE_CPU>()(
@@ -67,11 +57,12 @@ void ProjectorGradient<Real, Device>::calculate(
                 }
             }
         }
-        reserve<int>(&metadata_, host_metadata_.size());
+        ct::reserve_buffer<int, Device>(&metadata_, host_metadata_.size());
         base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>()(
             metadata_.template data<int>(), host_metadata_.data(), host_metadata_.size());
         version_ = pp->table_version();
     }
+
     // Second derivatives are needed only by RT-TDDFT nuclear inertia, so ordinary velocity calls keep first-order
     // storage.
     const Real *second = nullptr;
@@ -81,39 +72,43 @@ void ProjectorGradient<Real, Device>::calculate(
         pp->ensure_hess(cell);
         if (hess_ver_ != pp->table_version())
         {
-            reserve<Real>(&second_, pp->tab_d2.getSize());
+            ct::reserve_buffer<Real, Device>(&second_, pp->tab_d2.getSize());
             base_device::memory::cast_memory_op<Real, double, Device, base_device::DEVICE_CPU>()(
                 second_.template data<Real>(), pp->tab_d2.ptr, pp->tab_d2.getSize());
             hess_ver_ = pp->table_version();
         }
         second = second_.template data<Real>();
     }
+
     const int npw = basis.npwk[ik];
     if (npw == 0)
     {
-        ModuleBase::timer::end("ProjectorGradient", "calculate");
+        ModuleBase::timer::end("ProjectorDerivs", "cal_deriv_phase");
         return;
     }
+
     const std::int64_t momentum_elements = 3 * static_cast<std::int64_t>(npw);
     double vmax = 0.0;
     for (const ModuleBase::Vector3<double> &vel : ion_vel)
     {
         vmax = std::max(vmax, vel.norm());
     }
+
     // A null velocity pointer selects the ordinary momentum gradient used by ground-state velocity operators.
     Real *vel = nullptr;
     if (!ion_vel.empty())
     {
         const std::int64_t size = 3 * static_cast<std::int64_t>(ion_vel.size());
-        reserve<Real>(&vel_, size);
+        ct::reserve_buffer<Real, Device>(&vel_, size);
         vel = vel_.template data<Real>();
         base_device::memory::cast_memory_op<Real, double, Device, base_device::DEVICE_CPU>()(
             vel, reinterpret_cast<const double *>(ion_vel.data()), size);
     }
+
     host_q_.resize(momentum_elements);
     for (int ig = 0; ig < npw; ++ig)
     {
-        const ModuleBase::Vector3<double> q = basis.getgpluskcar(ik, ig) + A / cell.tpiba;
+        const ModuleBase::Vector3<double> q = basis.getgpluskcar(ik, ig) + a / cell.tpiba;
         for (int d = 0; d < 3; ++d)
         {
             host_q_[3 * static_cast<std::int64_t>(ig) + d] = static_cast<Real>(q[d]);
@@ -123,13 +118,10 @@ void ProjectorGradient<Real, Device>::calculate(
         const Real position = (radius + static_cast<Real>(vmax)) / static_cast<Real>(dq);
         pp->check_vnl_index(static_cast<double>(position) * (1.0 + 8.0 * std::numeric_limits<Real>::epsilon()), true);
     }
-    const std::int64_t structure_elements = static_cast<std::int64_t>(cell.nat) * npw;
-    reserve<Real>(&momentum_, momentum_elements);
-    reserve<Complex>(&structure_, structure_elements);
+    ct::reserve_buffer<Real, Device>(&momentum_, momentum_elements);
     base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>()(
         momentum_.template data<Real>(), host_q_.data(), momentum_elements);
-    Device *ctx = nullptr;
-    pp->psf->get_sk(ctx, ik, &basis, structure_.template data<Complex>());
+
     // Select a compiled derivative order before launching the shared CPU/GPU evaluator.
     const Real grid_dq = static_cast<Real>(dq);
     const Real tpiba = static_cast<Real>(cell.tpiba);
@@ -137,7 +129,6 @@ void ProjectorGradient<Real, Device>::calculate(
     const Real *q = momentum_.template data<Real>();
     const Real *radial = radial_.template data<Real>();
     const Real *first = derivative_.template data<Real>();
-    const Complex *sk = structure_.template data<Complex>();
     if (order == 1)
     {
         proj_eval_op<Real, Device, 1>()(
@@ -150,12 +141,34 @@ void ProjectorGradient<Real, Device>::calculate(
             npw, basis.npwk_max, pp->nkb, pp->tab.getBound2(), pp->tab.getBound3(), grid_dq, tpiba, meta, q, vel,
             radial, first, second, moments, sk, output);
     }
-    ModuleBase::timer::end("ProjectorGradient", "calculate");
+    ModuleBase::timer::end("ProjectorDerivs", "cal_deriv_phase");
 }
-template class ProjectorGradient<float, base_device::DEVICE_CPU>;
-template class ProjectorGradient<double, base_device::DEVICE_CPU>;
+
+template <typename Real, typename Device>
+void ProjectorDerivs<Real, Device>::cal_proj_derivs(
+    pseudopot_cell_vnl *pp,
+    const UnitCell &cell,
+    const ModulePW::PW_Basis_K &basis,
+    const int &ik,
+    const ModuleBase::Vector3<double> &a,
+    const std::vector<ModuleBase::Vector3<double>> &vel,
+    const int &order,
+    Complex *output)
+{
+    const int64_t size = static_cast<int64_t>(cell.nat) * basis.npwk[ik];
+    ct::reserve_buffer<Complex, Device>(&structure_, size);
+    Complex *sk = structure_.template data<Complex>();
+    if (basis.npwk[ik] > 0 && pp->nkb > 0)
+    {
+        pp->psf->get_sk(static_cast<Device *>(nullptr), ik, &basis, sk);
+    }
+    cal_deriv_phase(pp, cell, basis, ik, a, vel, order, sk, output);
+}
+
+template class ProjectorDerivs<float, base_device::DEVICE_CPU>;
+template class ProjectorDerivs<double, base_device::DEVICE_CPU>;
 #if defined(__CUDA) || defined(__ROCM)
-template class ProjectorGradient<float, base_device::DEVICE_GPU>;
-template class ProjectorGradient<double, base_device::DEVICE_GPU>;
+template class ProjectorDerivs<float, base_device::DEVICE_GPU>;
+template class ProjectorDerivs<double, base_device::DEVICE_GPU>;
 #endif
 } // namespace hamilt

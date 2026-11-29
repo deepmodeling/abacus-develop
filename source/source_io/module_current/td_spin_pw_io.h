@@ -22,7 +22,7 @@ void write_td_spin_pw(
     bool calc_torque,
     bool spin_current,
     const pw::TDSpinResultPW &spin,
-    const pw::TDVelResultPW &current,
+    const pw::TDCurrentResult &current,
     std::ostream &log);
 } // namespace ModuleIO
 #endif

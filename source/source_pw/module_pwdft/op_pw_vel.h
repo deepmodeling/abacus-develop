@@ -4,7 +4,7 @@
 #include "source_base/module_device/types.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/unitcell.h"
-#include "source_pw/module_pwdft/projector_gradient.h"
+#include "source_pw/module_pwdft/proj_derivs_pw.h"
 #include "source_pw/module_pwdft/velocity_workspace.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
 #include <cstdint>
@@ -74,16 +74,15 @@ class Velocity
     int ik = 0;
 
     double tpiba = 0.0;
-    const typename GetTypeReal<FPTYPE>::type *vtau_ =
-        nullptr;                                      ///< [CPU] meta-GGA vtau on real grid (nspin x nrxx_smooth)
-    int vtau_col_ = 0;                                ///< number of grid points per spin for vtau
-    int vtau_row_ = 0;                                ///< number of spin channels stored in vtau_
-    mutable std::complex<FPTYPE> *porter1_ = nullptr; ///< workspace on real grid / recip grid
-    mutable std::complex<FPTYPE> *porter2_ = nullptr; ///< workspace on real grid / recip grid
+    const typename GetTypeReal<FPTYPE>::type *vtau_ = nullptr; ///< [CPU] mGGA vtau on real grid (nspin x nrxx_smooth)
+    int vtau_col_ = 0;                                         ///< number of grid points per spin for vtau
+    int vtau_row_ = 0;                                         ///< number of spin channels stored in vtau_
+    mutable std::complex<FPTYPE> *porter1_ = nullptr;          ///< workspace on real grid / recip grid
+    mutable std::complex<FPTYPE> *porter2_ = nullptr;          ///< workspace on real grid / recip grid
     int momentum_capacity_ = 0;
     std::int64_t projector_capacity_ = 0;
     mutable int porter_capacity_ = 0;
-    ProjectorGradient<FPTYPE, Device> gradient_;
+    ProjectorDerivs<FPTYPE, Device> gradient_;
     mutable VelocityWorkspace<FPTYPE, Device> contraction_;
     Device *ctx = {};
 

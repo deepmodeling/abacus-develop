@@ -9,6 +9,7 @@
 #include "source_io/module_json/para_json.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_main/driver.h"
+#include "source_md/ion_endpoint.h"
 #include "source_md/run_md.h"
 #include "source_relax/relax_driver.h"
 
@@ -91,6 +92,9 @@ void Driver::driver_run()
 
     if (cal == "md")
     {
+        // PW RT-TDDFT supplies this optional MD capability to refresh velocity-dependent endpoint quantities.
+        ModuleMD::IonEndpoint* ion_end = dynamic_cast<ModuleMD::IonEndpoint*>(p_esolver);
+
         MDCell mdcell;
         DomainDecomposition decomp;
         if (direct_mdcell)
@@ -103,7 +107,7 @@ void Driver::driver_run()
                                                 input.mdp.md_neighbor_skin,
                                                 GlobalV::ofs_running);
             p_esolver->before_all_runners(mdcell, PARAM.inp);
-            Run_MD::md_line(mdcell, p_esolver, PARAM, decomp);
+            Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(mdcell);
         }
         else
@@ -111,7 +115,7 @@ void Driver::driver_run()
             initialize_ucell();
             MDCellAdapter::initialize_backed_from_unitcell(mdcell, decomp, ucell);
             p_esolver->before_all_runners(ucell, PARAM.inp);
-            Run_MD::md_line(mdcell, p_esolver, PARAM, decomp);
+            Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(ucell);
         }
     }

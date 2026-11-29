@@ -19,12 +19,12 @@ Verlet::Verlet(
 
 Verlet::~Verlet() {}
 
-void Verlet::setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp)
+void Verlet::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("Verlet", "setup");
     ModuleBase::timer::start("Verlet", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
 
     ModuleBase::timer::end("Verlet", "setup");
 }

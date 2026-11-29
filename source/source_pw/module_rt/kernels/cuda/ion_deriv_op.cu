@@ -6,8 +6,6 @@
 
 namespace pw
 {
-namespace
-{
 template <typename Real>
 __global__ void phase_kernel(
     int npw,
@@ -62,7 +60,8 @@ __global__ void deriv_kernel(
     double value = 0.0;
     if (col < cols)
     {
-        value = ion_deriv_col(component / 9, component % 9, col, nkb, cols, npol, offsets, weight, coeff, hpsi, phase, hess);
+        value = ion_deriv_col(
+            component / 9, component % 9, col, nkb, cols, npol, offsets, weight, coeff, hpsi, phase, hess);
     }
     using Reduce = cub::BlockReduce<double, pi_tile>;
     __shared__ typename Reduce::TempStorage storage;
@@ -96,7 +95,6 @@ __global__ void deriv_sum(int tiles, const double *partial, double *sum)
         sum[blockIdx.x] += total;
     }
 }
-} // namespace
 
 template <typename Real>
 void ion_phase_op<Real, base_device::DEVICE_GPU>::operator()(

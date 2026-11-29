@@ -48,8 +48,8 @@ void write_td_energy(
         log << " Write file: " << full_path << '\n';
         output << "# energy_unit=Rydberg\n";
         output << std::left << std::setw(6) << "#step" << "  " << std::right << std::setw(10) << "time_fs";
-        for (const char *label :
-            {"potential", "total", "total_field", "ionic_kinetic", "velocity_corr", "smearing", "electronic_field", "ionic_field"})
+        for (const char *label : {"potential", "total", "total_field", "ionic_kinetic", "velocity_corr", "smearing",
+                 "electronic_field", "ionic_field"})
         {
             output << "  " << std::setw(19) << label;
         }
@@ -81,11 +81,6 @@ void print_conserv(
     const std::string &orth,
     std::ofstream &log)
 {
-    if (!log.good())
-    {
-        return;
-    }
-
     const char *stage = step == 0 ? "initial state" : "propagation";
     const int evolve_step = step + 1;
     const double delta_wave = values.npsi - npsi0;

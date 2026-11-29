@@ -157,7 +157,7 @@ HamiltPW<T, Device>::HamiltPW(
         }
         else
         {
-            // Ground-state and length-gauge calculations use the standard operator.
+            // Ground-state calculations use the standard nonlocal operator.
             nonlocal = new Nonlocal<OperatorPW<T, Device>>(isk, this->ppcell, ucell, wfc_basis);
         }
 
@@ -204,33 +204,6 @@ HamiltPW<T, Device>::~HamiltPW()
     if (this->ops != nullptr)
     {
         delete this->ops;
-    }
-}
-
-template <typename T, typename Device>
-void HamiltPW<T, Device>::bind_td_state(
-    const Real *veff, const ModuleBase::Vector3<double> &A_ha, const std::vector<ModuleBase::Vector3<double>> &ion_vel)
-{
-    Operator<T, Device> *op = this->ops;
-    while (op != nullptr)
-    {
-        if (op->get_cal_type() == calculation_type::pw_veff)
-        {
-            static_cast<Veff<OperatorPW<T, Device>> *>(op)->set_veff(veff);
-        }
-        else if (op->get_cal_type() == calculation_type::pw_ekinetic_td)
-        {
-            static_cast<TDEkineticPW<T, Device> *>(op)->set_A_ha(A_ha);
-        }
-        else if (op->get_cal_type() == calculation_type::pw_nonlocal)
-        {
-            TDNonlocalPW<T, Device> *td_nonlocal = dynamic_cast<TDNonlocalPW<T, Device> *>(op);
-            if (td_nonlocal != nullptr)
-            {
-                td_nonlocal->bind(A_ha, ion_vel);
-            }
-        }
-        op = op->next_op;
     }
 }
 

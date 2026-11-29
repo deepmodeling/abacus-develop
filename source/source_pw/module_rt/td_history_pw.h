@@ -14,7 +14,7 @@
 
 namespace pw
 {
-/** @brief Accepted endpoint wavefunctions and potential snapshots. */
+/** @brief Accepted ionic state and electronic snapshots of orbitals, density, potential, energies and occupations. */
 template <typename T, typename Device>
 class TDHistoryPW
 {
@@ -24,6 +24,8 @@ class TDHistoryPW
 
     /** @brief Borrow the immutable accepted left-endpoint potential. */
     const typename GetTypeReal<T>::type *left_potential() const;
+
+    /** @brief Check whether an endpoint has been saved. */
     bool ready() const { return previous_ != nullptr; }
 
     /** @brief Save the accepted endpoint; the caller owns the convergence decision. */
@@ -31,12 +33,12 @@ class TDHistoryPW
         const psi::Psi<T, Device> &current,
         const elecstate::ElecState &estate,
         const Charge &charge,
-        const unitcell::IonicState &ions,
-        bool save_retry);
+        const unitcell::IonicState &ions);
 
     /** @brief Restore accepted endpoint data before rebuilding the trial potential. */
     void restore(psi::Psi<T, Device> *current, elecstate::ElecState *estate, Charge *charge) const;
 
+    /** @brief Borrow the ionic state at the saved electronic endpoint. */
     const unitcell::IonicState &ions() const { return ions_; }
 
     /** @brief Access the fixed origin of every corrector solve in the next step. */
@@ -49,6 +51,8 @@ class TDHistoryPW
     unitcell::IonicState ions_;
     elecstate::fenergy energy_;
     ModuleBase::matrix ekb_;
+    ModuleBase::matrix wg_;
+    elecstate::Efermi eferm_;
     std::vector<double> rho_;
 };
 

@@ -1,5 +1,6 @@
 #include "md_func.h"
 #include "source_cell/dom_decomp.h"
+#include "source_cell/update_cell.h"
 
 #include "source_base/global_variable.h"
 #include "source_base/parallel_cell.h"
@@ -212,7 +213,7 @@ void init_vel(
 {
     if (mdcell.has_backing_unitcell())
     {
-        const UnitCell &unit = mdcell.backing_unitcell();
+        UnitCell &unit = mdcell.backing_unitcell();
         std::vector<double> masses(static_cast<std::size_t>(unit.nat), 0.0);
         std::vector<ModuleBase::Vector3<int>> mobile(static_cast<std::size_t>(unit.nat));
         std::vector<ModuleBase::Vector3<double>> velocities(static_cast<std::size_t>(unit.nat));
@@ -265,14 +266,11 @@ void init_vel(
                 velocities.data());
         }
 
-        std::vector<int> offsets(static_cast<std::size_t>(unit.ntype + 1), 0);
-        for (int it = 0; it < unit.ntype; ++it)
-        {
-            offsets[it + 1] = offsets[it] + unit.atoms[it].na;
-        }
+        // PW RT-TDDFT reads UnitCell velocities during initialization, including MD's rescaling and constraints.
+        unitcell::update_vel(velocities.data(), unit.ntype, unit.nat, unit.atoms);
         for (LocalAtom &atom : mdcell.owned_atoms())
         {
-            atom.vel = velocities[offsets[atom.type] + atom.type_index];
+            atom.vel = unit.atoms[atom.type].vel[atom.type_index];
         }
         return;
     }
@@ -370,6 +368,31 @@ void init_vel(
     }
 }
 
+void finish_step(
+    ModuleMD::IonEndpoint *endpoint,
+    const int &step,
+    MDCell *cell,
+    double *potential)
+{
+    if (endpoint == nullptr)
+    {
+        return;
+    }
+
+    // Publish the completed MD velocities before the PW RT-TDDFT endpoint evaluator reads the cell.
+    const bool positions_updated = false;
+    cell->sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
+    UnitCell &ucell = cell->backing_unitcell();
+    ModuleBase::matrix force;
+    double energy = 0.0;
+    endpoint->finish_ions(&ucell, step, &force, &energy);
+
+    // Endpoint results use Ry units; MD stores Hartree units.
+    *potential = 0.5 * energy;
+    force *= 0.5;
+    cell->set_forces(force);
+}
+
 void force_virial(
     ModuleESolver::ESolver *p_esolver,
     const int &istep,
@@ -401,19 +424,12 @@ void force_virial(
     else
     {
         UnitCell &ucell = mdcell.backing_unitcell();
-        std::vector<std::vector<ModuleBase::Vector3<double>>> backing_velocities(static_cast<std::size_t>(ucell.ntype));
-        for (int it = 0; it < ucell.ntype; ++it)
-        {
-            backing_velocities[it] = ucell.atoms[it].vel;
-        }
         // The caller reports whether positions drifted in this run; the
         // initial force evaluation (also of a restarted run) passes false so
         // the charge-extrapolation history only advances after an MD drift.
-        mdcell.sync_backing_unitcell(positions_updated);
-        for (int it = 0; it < ucell.ntype; ++it)
-        {
-            std::copy(backing_velocities[it].begin(), backing_velocities[it].end(), ucell.atoms[it].vel.begin());
-        }
+        // PW RT-TDDFT needs accepted full-step velocities while MD holds an intermediate integration velocity.
+        mdcell.sync_backing_unitcell(positions_updated, MDCell::VelSync::preserve);
+
         p_esolver->runner(ucell, istep);
         potential = 0.5 * p_esolver->cal_energy();
         ModuleBase::matrix full_force(ucell.nat, 3);
@@ -424,16 +440,7 @@ void force_virial(
             p_esolver->cal_stress(ucell, virial);
             virial *= 0.5;
         }
-        std::vector<int> offsets(ucell.ntype + 1, 0);
-        for (int it = 0; it < ucell.ntype; ++it)
-        {
-            offsets[it + 1] = offsets[it] + ucell.atoms[it].na;
-        }
-        for (LocalAtom &atom : mdcell.owned_atoms())
-        {
-            const int iat = offsets[atom.type] + atom.type_index;
-            atom.force.set(full_force(iat, 0), full_force(iat, 1), full_force(iat, 2));
-        }
+        mdcell.set_forces(full_force);
     }
     ModuleBase::timer::end("MD_func", "force_virial");
 }
@@ -460,14 +467,14 @@ void print_stress(std::ofstream &ofs, const ModuleBase::matrix &virial, const Mo
     ofs << std::setprecision(12);
     for (int i = 0; i < 3; ++i)
     {
-        ofs << " " << virial(i, 0) * unit_transform << " " << virial(i, 1) * unit_transform
-            << " " << virial(i, 2) * unit_transform << std::endl;
+        ofs << " " << virial(i, 0) * unit_transform << " " << virial(i, 1) * unit_transform << " "
+            << virial(i, 2) * unit_transform << std::endl;
     }
     ofs << " MD TOTAL STRESS (kbar):" << std::endl;
     for (int i = 0; i < 3; ++i)
     {
-        ofs << " " << stress(i, 0) * unit_transform << " " << stress(i, 1) * unit_transform
-            << " " << stress(i, 2) * unit_transform << std::endl;
+        ofs << " " << stress(i, 0) * unit_transform << " " << stress(i, 1) * unit_transform << " "
+            << stress(i, 2) * unit_transform << std::endl;
     }
     ofs << std::setprecision(8);
 

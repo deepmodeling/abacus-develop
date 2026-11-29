@@ -12,8 +12,9 @@ add_library(
   td_history_pw.cpp
   td_conserv_pw.cpp
   td_endpoint_pw.cpp
+  td_pi_sample.cpp
   td_pw.cpp
-  td_vel_pw.cpp
+  td_currents_pw.cpp
   td_spin_pw.cpp
   op_pw_ekin_td.cpp
   op_pw_nl_td.cpp)

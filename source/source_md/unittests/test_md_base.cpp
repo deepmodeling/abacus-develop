@@ -217,7 +217,7 @@ TEST_F(MdBoundaryTest, MatchesLegacyWrappingThroughMigrationAndRepeatedSync)
         }
         // Before migration, rank zero and the other nonowners can be empty.
         backing.ionic_position_updated = false;
-        cell.sync_backing_unitcell(true);
+        cell.sync_backing_unitcell(true, MDCell::VelSync::update);
         expect_backing_state(true);
         decomposition.migrate_owned_atoms(cell);
         int migrated = 0;
@@ -248,7 +248,7 @@ TEST_F(MdBoundaryTest, MatchesLegacyWrappingThroughMigrationAndRepeatedSync)
             {
                 backing.ionic_position_updated = false;
             }
-            cell.sync_backing_unitcell(positions_updated);
+            cell.sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
             expect_backing_state(true);
         }
         const int crossing = step == 0 ? 1 : 0;
@@ -264,9 +264,8 @@ TEST_F(MdBoundaryTest, InitialForceEvaluationDoesNotAdvancePositionUpdateState)
     const int rank = domain.rank();
     MD_base integrator(parameters, false, true, rank, cell);
     PositionStateSolver solver;
-    const std::string readin_directory;
     backing.ionic_position_updated = false;
-    integrator.setup(&solver, readin_directory, decomposition);
+    integrator.setup(&solver, decomposition);
     ASSERT_EQ(solver.observed_position_updates.size(), 1u);
     EXPECT_FALSE(solver.observed_position_updates[0]);
     // The legacy setup marks the state only after the first force evaluation.
@@ -292,13 +291,12 @@ TEST_F(MdBoundaryTest, RestartedSetupDoesNotAdvancePositionUpdateState)
     const int rank = domain.rank();
     MD_base integrator(parameters, false, true, rank, cell);
     PositionStateSolver solver;
-    const std::string readin_directory;
     // Simulate a restarted run: the global step (step_ + step_rst_) is already
     // nonzero at the first force evaluation, but no drift happened in this
     // run, so the charge-extrapolation history must not advance.
     integrator.step_rst_ = 2;
     backing.ionic_position_updated = false;
-    integrator.setup(&solver, readin_directory, decomposition);
+    integrator.setup(&solver, decomposition);
     ASSERT_EQ(solver.observed_position_updates.size(), 1u);
     EXPECT_FALSE(solver.observed_position_updates[0]);
     // The solver still receives the local step so that its istep == 0
@@ -319,7 +317,7 @@ TEST_F(MdBoundaryTest, InitialSyncPreservesPositionUpdateState)
     for (const bool initial_state : {false, true})
     {
         backing.ionic_position_updated = initial_state;
-        cell.sync_backing_unitcell(positions_updated);
+        cell.sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
         expect_backing_state(initial_state);
     }
 }

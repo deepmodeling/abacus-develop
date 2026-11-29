@@ -1,30 +1,37 @@
 #ifndef PW_TD_ION_ACCEL_H
 #define PW_TD_ION_ACCEL_H
+
 #include "source_base/matrix.h"
 #include "source_cell/unitcell.h"
+#include "source_pw/module_pwdft/force_result.h"
 
 namespace pw
 {
-//! Instantaneous RT-TDDFT ionic quantities in Hartree atomic units after a force evaluation.
-struct IonAccel
+//! Endpoint force contributions in Ry/Bohr and effective-inertia residual.
+struct IonForce
 {
-    //! Ionic accelerations with constrained Cartesian components set to zero.
-    ModuleBase::matrix accel;
-    //! Full time derivative of the nuclear velocity derivative Pi, including the acceleration contribution.
-    ModuleBase::matrix dpi;
-    //! Reaction forces that maintain zero acceleration in constrained directions.
+    PWForceResult position;
+    //! Nuclear-velocity contribution dPi/dt.
+    ModuleBase::matrix vel_force;
+    //! Force maintaining zero acceleration in constrained directions, separate from total.
     ModuleBase::matrix reaction;
-    //! LAPACK status of the most recent effective-inertia solve, with zero indicating success.
-    int status = 0;
+    //! Position and nuclear-velocity forces, excluding constraint reactions.
+    ModuleBase::matrix total;
+    ModuleBase::Vector3<double> net_force{0.0, 0.0, 0.0};
     //! Maximum relative force-balance residual over all movable Cartesian components.
     double residual = 0.0;
 };
 
-//! Solve the RT-TDDFT effective-inertia equation in movable directions and recover the full Pi rate and constraint reactions.
-IonAccel cal_ion_acc(
+/** @brief Overwrite endpoint forces from the position force and Hartree-unit nuclear derivatives.
+ * @param velocity_dep Enable the effective-inertia equation; false leaves hess and rate unused.
+ */
+void finish_ion_force(
     const UnitCell &cell,
-    const ModuleBase::matrix &force,
     const ModuleBase::matrix &hess,
-    const ModuleBase::matrix &rate);
+    const ModuleBase::matrix &rate,
+    const bool &velocity_dep,
+    IonForce *force);
+
 } // namespace pw
+
 #endif

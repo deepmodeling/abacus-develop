@@ -1,6 +1,7 @@
 #ifndef CTRL_OUTPUT_TD_PW_H
 #define CTRL_OUTPUT_TD_PW_H
 
+#include "source_base/vector3.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_pw/module_rt/td_ion_accel.h"
 #include "source_pw/module_rt/td_obs_pw.h"
@@ -11,14 +12,13 @@
 
 namespace ModuleIO
 {
-//! Print RT ionic force components, the total force and optional inertia-solver diagnostics on rank zero.
+//! Print accepted endpoint forces and optionally their effective-inertia residual.
 void out_ion_force(
+    std::ofstream *log,
     const UnitCell &cell,
-    const pw::IonAccel &ions,
-    const ModuleBase::matrix &force,
-    bool out_stat,
-    int rank,
-    std::ofstream &log);
+    const pw::IonForce &force,
+    const bool &details,
+    const bool &out_stat);
 
 //! Prepare enabled field files on the designated writer rank.
 void prep_td_out(
@@ -57,28 +57,39 @@ void out_td_energy(
     std::ostream *log,
     std::ostream *out);
 
-//! Log the trial interval and subdivision depth, print substeps, and return the formatted interval for retry messages.
-std::string print_td_trial(
-    double left,
-    double right,
-    int depth,
+//! Log the trial interval in fs and its subdivision depth, and print substeps.
+void print_td_trial(
+    const double &left,
+    const double &right,
+    const int &depth,
     std::ostream *log,
     std::ostream *out);
 
 //! Log the trial iteration count, residual, convergence and acceptance status.
 void print_td_result(
-    int iter,
-    double residual,
-    bool converged,
-    bool accepted,
+    const int &iter,
+    const double &res,
+    const bool &conv,
+    const bool &accepted,
     std::ostream *log);
 
 //! Report that an unconverged trial interval will be split into two half steps.
-void print_td_retry(const std::string &interval, std::ostream *out);
+void print_td_retry(const double &left, const double &right, std::ostream *out);
 
-//! Write precomputed endpoint observables on the designated output rank.
-void ctrl_output_td_pw(
-    const pw::TDVelResultPW &currents,
+//! Report electronic statistics for the accepted subintervals of one original step.
+void print_td_step(
+    const int &step,
+    const int &iters,
+    const double &residual,
+    const bool &converged,
+    std::ostream *log);
+
+//! Print the prepared Cartesian vector potential in Hartree atomic units.
+void print_td_vecpot(const ModuleBase::Vector3<double> &vecpot, std::ofstream *log);
+
+//! Write precomputed PW endpoint currents and spin observables on the designated output rank.
+void out_curr_spin_pw(
+    const pw::TDCurrentResult &currents,
     const pw::TDSpinResultPW &moments,
     const pw::CurrentRequest &request,
     const std::string &mag_partition,

@@ -1,4 +1,5 @@
 #include "source_pw/module_rt/td_history_pw.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/module_device/memory_op.h"
 #include "source_base/timer.h"
@@ -7,8 +8,6 @@
 #include <algorithm>
 
 namespace pw
-{
-namespace
 {
 
 template <typename T, typename Device>
@@ -21,15 +20,17 @@ void copy_wave(const psi::Psi<T, Device> &source, psi::Psi<T, Device> *target)
     target->fix_kb(source.get_current_k(), source.get_current_b());
 }
 
-} // namespace
-
 template <typename T, typename Device>
 void TDHistoryPW<T, Device>::restore(psi::Psi<T, Device> *current, elecstate::ElecState *estate, Charge *charge) const
 {
     ModuleBase::timer::start("TDHistoryPW", "restore");
+
     copy_wave(*previous_, current);
     estate->f_en = energy_;
     estate->ekb = ekb_;
+    estate->wg = wg_;
+    estate->eferm = eferm_;
+
     // Discard the failed trial's potential correction before rebuilding a potential from the restored density.
     estate->vnew_exist = false;
     for (int spin = 0; spin < charge->nspin; ++spin)
@@ -39,6 +40,7 @@ void TDHistoryPW<T, Device>::restore(psi::Psi<T, Device> *current, elecstate::El
         std::copy(density, end, charge->rho[spin]);
     }
     charge->save_rho_before_sum_band();
+
     ModuleBase::timer::end("TDHistoryPW", "restore");
 }
 
@@ -46,15 +48,13 @@ template <typename T, typename Device>
 void TDHistoryPW<T, Device>::prepare(const elecstate::Potential &potential)
 {
     ModuleBase::timer::start("TDHistoryPW", "prepare");
-    using CtDevice = typename ct::PsiToContainer<Device>::type;
-    const ct::DeviceType device = ct::DeviceTypeToEnum<CtDevice>::value;
+
     const ModuleBase::matrix &shape = potential.get_veff_smooth();
-    const int64_t size = std::max<int64_t>(1, static_cast<int64_t>(shape.nr) * shape.nc);
+    const int64_t size = static_cast<int64_t>(shape.nr) * shape.nc;
+
     // Reuse the potential snapshot buffer while its capacity, precision and device remain suitable.
-    if (veff_prev_.NumElements() < size || veff_prev_.data_type() != ct::DataTypeToEnum<Real>::value || veff_prev_.device_type() != device)
-    {
-        veff_prev_ = ct::Tensor(ct::DataTypeToEnum<Real>::value, device, {size});
-    }
+    ct::reserve_buffer<Real, Device>(&veff_prev_, size);
+
     ModuleBase::timer::end("TDHistoryPW", "prepare");
 }
 
@@ -69,10 +69,10 @@ void TDHistoryPW<T, Device>::save(
     const psi::Psi<T, Device> &current,
     const elecstate::ElecState &estate,
     const Charge &charge,
-    const unitcell::IonicState &ions,
-    bool save_retry)
+    const unitcell::IonicState &ions)
 {
     ModuleBase::timer::start("TDHistoryPW", "save");
+
     if (!previous_)
     {
         previous_.reset(new psi::Psi<T, Device>(current));
@@ -81,29 +81,33 @@ void TDHistoryPW<T, Device>::save(
     {
         copy_wave(current, previous_.get());
     }
+
+    // Save endpoint metadata and density together so retries can restore the same electronic state.
     ions_ = ions;
-    // Every step needs orbitals and the left potential; density and energy snapshots are needed when retries are enabled.
-    if (save_retry)
+    energy_ = estate.f_en;
+    ekb_ = estate.ekb;
+    wg_ = estate.wg;
+    eferm_ = estate.eferm;
+
+    rho_.resize(charge.nspin * charge.nrxx);
+    for (int spin = 0; spin < charge.nspin; ++spin)
     {
-        energy_ = estate.f_en;
-        ekb_ = estate.ekb;
-        rho_.resize(charge.nspin * charge.nrxx);
-        for (int spin = 0; spin < charge.nspin; ++spin)
-        {
-            const double *density = charge.rho[spin];
-            const double *end = density + charge.nrxx;
-            double *saved = rho_.data() + spin * charge.nrxx;
-            std::copy(density, end, saved);
-        }
+        const double *density = charge.rho[spin];
+        const double *end = density + charge.nrxx;
+        double *saved = rho_.data() + spin * charge.nrxx;
+        std::copy(density, end, saved);
     }
+
+    // Copy the accepted potential on its device so the next corrector retains a fixed left endpoint.
     const ModuleBase::matrix &shape = estate.pot->get_veff_smooth();
     const Real *potential = estate.pot->template get_veff_smooth_data<Real>();
     const int size = shape.nr * shape.nc;
-    // Copy the accepted potential on its device so the next corrector retains a fixed left endpoint.
     if (size > 0)
     {
-        base_device::memory::synchronize_memory_op<Real, Device, Device>()(veff_prev_.template data<Real>(), potential, size);
+        base_device::memory::synchronize_memory_op<Real, Device, Device>()(
+            veff_prev_.template data<Real>(), potential, size);
     }
+
     ModuleBase::timer::end("TDHistoryPW", "save");
 }
 

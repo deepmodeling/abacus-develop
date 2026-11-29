@@ -9,23 +9,27 @@
 #include "source_estate/module_charge/charge.h"
 #include "source_estate/module_pot/potential_new.h"
 
+#include <fstream>
+#include <vector>
+
 namespace pw
 {
-/** @brief Explicit samples at the nodes required by the propagation method. */
+/** @brief Quadratic ionic samples determined by the accepted origin and the actual MD drift. */
 class TDIonPath
 {
   public:
-    explicit TDIonPath(const std::vector<unitcell::IonicState> &samples);
-    /** @brief A constant geometry over a time interval, including arbitrary retry nodes. */
-    TDIonPath(const unitcell::IonicState &stationary, double left, double right);
+    TDIonPath(
+        const unitcell::IonicState &origin,
+        const UnitCell &cell,
+        double left,
+        double right);
     unitcell::IonicState at(double time) const;
-    /// @brief Validate samples and their connection to the accepted propagation origin.
-    void check(const UnitCell &cell, const unitcell::IonicState &accepted, double time) const;
-    bool is_fixed() const { return stationary_; }
+    bool is_fixed() const { return fixed_; }
 
   private:
-    std::vector<unitcell::IonicState> samples_;
-    const bool stationary_;
+    unitcell::IonicState left_;
+    unitcell::IonicState right_;
+    bool fixed_ = true;
 };
 
 /** @brief Refresh ionic operators on the existing PW grids. */
@@ -43,6 +47,8 @@ class TDIonPW
     void bind(const unitcell::IonicState &state);
     void update_pot(const unitcell::IonicState &state, elecstate::Potential *pot);
     const unitcell::IonicState &state() const;
+    //! Compute the bound geometry\'s Ewald energy in Ry.
+    double cal_ewald(const int &test_energy, std::ofstream *log);
 
   private:
     UnitCell &cell_;
@@ -53,7 +59,6 @@ class TDIonPW
     const bool has_float_;
     unitcell::IonicState state_;
     ModuleBase::matrix core_rad_;
-    std::vector<ModuleBase::Vector3<double>> end_frac_;
 };
 } // namespace pw
 

@@ -14,8 +14,11 @@ class PWProp
 {
   public:
     virtual ~PWProp() = default;
+
     virtual void begin_trial() = 0;
+
     virtual double sample_time(double left, double right) const = 0;
+
     virtual void evolve(
         TDHamiltPW<T, Device> *hamilt,
         const TDHistoryPW<T, Device> &history,
@@ -36,32 +39,29 @@ class TDPropPW
 {
   public:
     /** @brief Take ownership of the initialized orbital service and propagator. */
-    TDPropPW(
-        const ModulePW::PW_Basis_K &basis,
-        std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops,
-        std::unique_ptr<PWProp<T, Device>> prop,
-        bool motion);
+    TDPropPW(std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops, std::unique_ptr<PWProp<T, Device>> prop);
+
     void begin_trial();
+
     double sample_time(double left, double right) const;
+
     hsolver::TDOrbOps<T, Device> &orbitals() { return *orb_ops_; }
-    /** @brief Restore the endpoint sample before returning to density construction. */
+
+    /** @brief Select endpoint operators before returning to density construction. */
     void evolve(
-        hamilt::HamiltPW<T, Device> *hamilt,
+        TDHamiltPW<T, Device> *hamilt,
         const typename GetTypeReal<T>::type *veff,
-        int nveff,
+        const int &nveff,
         const TDHistoryPW<T, Device> &history,
         const elecstate::TDFieldManager &field,
-        TDIonPW *ions,
         const unitcell::IonicState &sample,
         const unitcell::IonicState &right,
         psi::Psi<T, Device> *current,
-        int elec_step,
-        int scf_iter,
-        bool log_detail);
+        const int &elec_step,
+        const int &scf_iter,
+        const bool &log_detail);
 
   private:
-    const ModulePW::PW_Basis_K &basis_;
-    const bool motion_;
     std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops_;
     std::unique_ptr<PWProp<T, Device>> prop_;
 };

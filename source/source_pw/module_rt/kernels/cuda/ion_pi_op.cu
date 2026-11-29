@@ -9,8 +9,6 @@
 
 namespace pw
 {
-namespace
-{
 template <typename Real>
 __global__ void ion_pi_kernel(
     int nkb,
@@ -73,7 +71,6 @@ __global__ void ion_pi_sum(int tiles, const double *partial, double *pi)
         pi[blockIdx.x] += total;
     }
 }
-} // namespace
 
 template <typename Real>
 void ion_pi_op<Real, base_device::DEVICE_GPU>::operator()(

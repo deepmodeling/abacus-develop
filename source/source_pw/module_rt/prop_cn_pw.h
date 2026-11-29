@@ -16,11 +16,8 @@ class CNPropPW final : public PWProp<T, Device>
         const std::vector<int> &global_k,
         const hsolver::diag_comm_info &comm,
         std::ostream &log);
-    void begin_trial() override
-    {
-        // A new interval changes the CN system, so discard its reusable linear-solver basis.
-        solver_.invalidate_basis();
-    }
+    //! CNSolverPW manages history through the solve sequence and explicit basis invalidation.
+    void begin_trial() override {}
     double sample_time(double left, double right) const override { return left + 0.5 * (right - left); }
     void evolve(
         TDHamiltPW<T, Device> *hamilt,

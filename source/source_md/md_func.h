@@ -4,6 +4,7 @@
 #include "source_cell/mdcell.h"
 #include "source_esolver/esolver.h"
 #include "source_io/module_parameter/md_parameter.h"
+#include "source_md/ion_endpoint.h"
 
 #include <cstdint>
 
@@ -21,6 +22,15 @@ class DomainDecomposition;
  */
 namespace MD_func
 {
+/**
+ * @brief Obtain final observables after initialization or a complete MD step.
+ * @param endpoint Borrowed endpoint evaluator; nullptr leaves the MD state unchanged.
+ */
+void finish_step(
+    ModuleMD::IonEndpoint *endpoint,
+    const int &step,
+    MDCell *cell,
+    double *potential);
 
 /**
  * @brief generate a Gaussian random number

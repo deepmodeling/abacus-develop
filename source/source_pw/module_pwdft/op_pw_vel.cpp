@@ -109,7 +109,8 @@ void Velocity<FPTYPE, Device>::init(
         // RT-TDDFT supplies matching field and nuclear velocity shifts for beta and its gradient in the nonlocal
         // commutator.
         this->ppcell->getvnl(this->ctx, *this->ucell, ik_in, nonlocal_a, ion_vel, vkb_, npwk_max);
-        this->gradient_.calculate(this->ppcell, *this->ucell, *this->wfcpw, ik_in, nonlocal_a, ion_vel, 1, gradvkb_);
+        this->gradient_.cal_proj_derivs(
+            this->ppcell, *this->ucell, *this->wfcpw, ik_in, nonlocal_a, ion_vel, 1, gradvkb_);
     }
     ModuleBase::timer::end("Velocity", "init");
 }
@@ -238,7 +239,8 @@ void Velocity<FPTYPE, Device>::act(
 
     // 1. <\beta|\psi>
     const std::int64_t block = static_cast<std::int64_t>(this->ppcell->nkb) * n_npwx;
-    Complex *becp1_ = this->contraction_.project(vkb_, gradvkb_, psi0, npw, max_npw, this->ppcell->nkb, n_npwx, 3, 4);
+    Complex *becp1_ =
+        this->contraction_.project(vkb_, gradvkb_, psi0, npw, max_npw, this->ppcell->nkb, n_npwx, 3, 4, nullptr);
     Complex *ps1_ = becp1_ + 4 * block;
     Complex *ps2_ = ps1_ + block;
 
@@ -250,7 +252,7 @@ void Velocity<FPTYPE, Device>::act(
 
     // deeq stores energies in Ry; velocity uses Hartree atomic units like p.
     this->contraction_.contract(
-        *this->ucell, *this->ppcell, this->isk[this->ik], n_npwx, npol, 3, 4, FPTYPE(0.5), *this->wfcpw, becp1_);
+        *this->ucell, *this->ppcell, this->isk[this->ik], n_npwx, npol, 3, 4, FPTYPE(0.5), *this->wfcpw, becp1_, false);
 
     if (npw == 0)
     {

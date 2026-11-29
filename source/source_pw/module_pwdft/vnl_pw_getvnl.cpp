@@ -1,5 +1,6 @@
 #include "source_base/global_function.h"
 #include "source_base/math_ylmreal.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "source_base/module_device/device.h"
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/kernels/projector_gradient_op.h"
@@ -12,22 +13,6 @@
 #include <limits>
 #include <type_traits>
 #include <vector>
-
-namespace
-{
-template <typename Value, typename Device>
-Value *reserve_vnl_buffer(ct::Tensor &buffer, const std::int64_t count)
-{
-    using CtDevice = typename ct::PsiToContainer<Device>::type;
-    const ct::DataType data_type = ct::DataTypeToEnum<Value>::value;
-    const ct::DeviceType device_type = ct::DeviceTypeToEnum<CtDevice>::value;
-    if (buffer.NumElements() < count || buffer.data_type() != data_type || buffer.device_type() != device_type)
-    {
-        buffer = ct::Tensor(data_type, device_type, {count});
-    }
-    return buffer.data<Value>();
-}
-} // namespace
 
 /**
  * @brief Calculate nonlocal projectors at k+G+A(t)-v_I(t).
@@ -48,6 +33,30 @@ void pseudopot_cell_vnl::getvnl(
     const int lead_dim) const
 {
     ModuleBase::timer::start("pp_cell_vnl", "getvnl");
+    if (this->lmaxkb >= 0 && this->wfcpw->npwk[ik] > 0)
+    {
+        const int precision = std::is_same<FPTYPE, float>::value ? 0 : 1;
+        const int64_t size = static_cast<int64_t>(ucell.nat) * this->wfcpw->npwk[ik];
+        ct::reserve_buffer<std::complex<FPTYPE>, Device>(&this->vnl_structure_[precision], size);
+        std::complex<FPTYPE> *sk = this->vnl_structure_[precision].template data<std::complex<FPTYPE>>();
+        this->psf->get_sk(ctx, ik, this->wfcpw, sk);
+        build_vnl(ctx, ucell, ik, vecpot, ion_vel, sk, vkb_in, lead_dim);
+    }
+    ModuleBase::timer::end("pp_cell_vnl", "getvnl");
+}
+
+template <typename FPTYPE, typename Device>
+void pseudopot_cell_vnl::build_vnl(
+    Device *ctx,
+    const UnitCell &ucell,
+    const int &ik,
+    const ModuleBase::Vector3<double> &vecpot,
+    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+    const std::complex<FPTYPE> *structure_factor,
+    std::complex<FPTYPE> *vkb_in,
+    const int &lead_dim) const
+{
+    ModuleBase::timer::start("pp_cell_vnl", "build_vnl");
 
     using cal_vnl_op = hamilt::cal_vnl_op<FPTYPE, Device>;
     using syncmem_int_op = base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>;
@@ -57,7 +66,7 @@ void pseudopot_cell_vnl::getvnl(
 
     if (this->lmaxkb < 0 || this->wfcpw->npwk[ik] == 0)
     {
-        ModuleBase::timer::end("pp_cell_vnl", "getvnl");
+        ModuleBase::timer::end("pp_cell_vnl", "build_vnl");
         return;
     }
 
@@ -68,7 +77,8 @@ void pseudopot_cell_vnl::getvnl(
     FPTYPE *tab_ptr = this->get_tab_data<FPTYPE>();
     if (this->mom_ver_[precision] != this->table_version_)
     {
-        FPTYPE *mom = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_mom_[precision], this->rad_mom.getSize());
+        ct::reserve_buffer<FPTYPE, Device>(&this->vnl_mom_[precision], this->rad_mom.getSize());
+        FPTYPE *mom = this->vnl_mom_[precision].template data<FPTYPE>();
         castmem_var_h2d_op()(mom, this->rad_mom.ptr, this->rad_mom.getSize());
         this->mom_ver_[precision] = this->table_version_;
     }
@@ -106,14 +116,16 @@ void pseudopot_cell_vnl::getvnl(
 
     if (this->use_gpu_)
     {
-        shifted_gk_data = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_momentum_[precision], momentum_elements);
+        ct::reserve_buffer<FPTYPE, Device>(&this->vnl_momentum_[precision], momentum_elements);
+        shifted_gk_data = this->vnl_momentum_[precision].template data<FPTYPE>();
         castmem_var_h2d_op()(shifted_gk_data, reinterpret_cast<double *>(shifted_gk.data()), momentum_elements);
     }
     else
     {
         if (std::is_same<FPTYPE, float>::value)
         {
-            shifted_gk_data = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_momentum_[precision], momentum_elements);
+            ct::reserve_buffer<FPTYPE, Device>(&this->vnl_momentum_[precision], momentum_elements);
+            shifted_gk_data = this->vnl_momentum_[precision].template data<FPTYPE>();
             castmem_var_h2h_op()(shifted_gk_data, reinterpret_cast<double *>(shifted_gk.data()), momentum_elements);
         }
         else
@@ -121,11 +133,6 @@ void pseudopot_cell_vnl::getvnl(
             shifted_gk_data = reinterpret_cast<FPTYPE *>(shifted_gk.data());
         }
     }
-
-    const std::int64_t structure_elements = static_cast<std::int64_t>(ucell.nat) * npw;
-    std::complex<FPTYPE> *structure_factor =
-        reserve_vnl_buffer<std::complex<FPTYPE>, Device>(this->vnl_structure_[precision], structure_elements);
-    this->psf->get_sk(ctx, ik, this->wfcpw, structure_factor);
 
     if (vmax > 0.0)
     {
@@ -149,11 +156,13 @@ void pseudopot_cell_vnl::getvnl(
                     }
                 }
             }
-            int *meta = reserve_vnl_buffer<int, Device>(this->vnl_meta_, this->vnl_host_meta_.size());
+            ct::reserve_buffer<int, Device>(&this->vnl_meta_, this->vnl_host_meta_.size());
+            int *meta = this->vnl_meta_.template data<int>();
             syncmem_int_op()(meta, this->vnl_host_meta_.data(), this->vnl_host_meta_.size());
         }
         const std::int64_t size = 3 * static_cast<std::int64_t>(ion_vel.size());
-        FPTYPE *vel = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_vel_[precision], size);
+        ct::reserve_buffer<FPTYPE, Device>(&this->vnl_vel_[precision], size);
+        FPTYPE *vel = this->vnl_vel_[precision].template data<FPTYPE>();
         base_device::memory::cast_memory_op<FPTYPE, double, Device, base_device::DEVICE_CPU>()(
             vel, reinterpret_cast<const double *>(ion_vel.data()), size);
         hamilt::proj_eval_op<FPTYPE, Device, 0>()(
@@ -161,7 +170,7 @@ void pseudopot_cell_vnl::getvnl(
             static_cast<FPTYPE>(this->table_dq_), static_cast<FPTYPE>(ucell.tpiba), this->vnl_meta_.data<int>(),
             shifted_gk_data, vel, tab_ptr, nullptr, nullptr, moments, structure_factor, vkb_in);
         // The atom-resolved evaluator has filled vkb_in, completing the moving-projector calculation.
-        ModuleBase::timer::end("pp_cell_vnl", "getvnl");
+        ModuleBase::timer::end("pp_cell_vnl", "build_vnl");
         return;
     }
 
@@ -170,8 +179,10 @@ void pseudopot_cell_vnl::getvnl(
     const int ylm_count = (this->lmaxkb + 1) * (this->lmaxkb + 1);
     const std::int64_t ylm_elements = static_cast<std::int64_t>(ylm_count) * npw;
     const std::int64_t radial_elements = static_cast<std::int64_t>(this->nhm) * npw;
-    FPTYPE *ylm = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_ylm_[precision], ylm_elements);
-    FPTYPE *vkb_radial = reserve_vnl_buffer<FPTYPE, Device>(this->vnl_radial_[precision], radial_elements);
+    ct::reserve_buffer<FPTYPE, Device>(&this->vnl_ylm_[precision], ylm_elements);
+    ct::reserve_buffer<FPTYPE, Device>(&this->vnl_radial_[precision], radial_elements);
+    FPTYPE *ylm = this->vnl_ylm_[precision].template data<FPTYPE>();
+    FPTYPE *vkb_radial = this->vnl_radial_[precision].template data<FPTYPE>();
     FPTYPE *indv_ptr = this->get_indv_data<FPTYPE>();
     FPTYPE *nhtol_ptr = this->get_nhtol_data<FPTYPE>();
     FPTYPE *nhtolm_ptr = this->get_nhtolm_data<FPTYPE>();
@@ -192,7 +203,8 @@ void pseudopot_cell_vnl::getvnl(
     if (this->use_gpu_)
     {
         // These type-level counts belong to the zero-velocity kernel; traveling projectors use their own metadata.
-        atom_nh = reserve_vnl_buffer<int, Device>(this->vnl_atom_counts_, metadata_elements);
+        ct::reserve_buffer<int, Device>(&this->vnl_atom_counts_, metadata_elements);
+        atom_nh = this->vnl_atom_counts_.template data<int>();
         atom_nb = atom_nh + ucell.ntype;
         atom_na = atom_nb + ucell.ntype;
         syncmem_int_op()(atom_nh, host_atom_nh, metadata_elements);
@@ -205,7 +217,7 @@ void pseudopot_cell_vnl::getvnl(
         static_cast<std::complex<FPTYPE>>(ModuleBase::NEG_IMAG_UNIT), shifted_gk_data, ylm, indv_ptr, nhtol_ptr,
         nhtolm_ptr, tab_ptr, moments, vkb_radial, structure_factor, vkb_in);
 
-    ModuleBase::timer::end("pp_cell_vnl", "getvnl");
+    ModuleBase::timer::end("pp_cell_vnl", "build_vnl");
 }
 
 // Explicit instantiations for CPU/GPU and float/double precision.
@@ -242,4 +254,44 @@ template void pseudopot_cell_vnl::getvnl<double, base_device::DEVICE_GPU>(
     const std::vector<ModuleBase::Vector3<double>> &,
     std::complex<double> *,
     int) const;
+#endif
+
+// Explicit instantiations for CPU/GPU and float/double precision.
+template void pseudopot_cell_vnl::build_vnl<float, base_device::DEVICE_CPU>(
+    base_device::DEVICE_CPU *,
+    const UnitCell &,
+    const int &,
+    const ModuleBase::Vector3<double> &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const std::complex<float> *,
+    std::complex<float> *,
+    const int &) const;
+template void pseudopot_cell_vnl::build_vnl<double, base_device::DEVICE_CPU>(
+    base_device::DEVICE_CPU *,
+    const UnitCell &,
+    const int &,
+    const ModuleBase::Vector3<double> &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const std::complex<double> *,
+    std::complex<double> *,
+    const int &) const;
+#if defined(__CUDA) || defined(__ROCM)
+template void pseudopot_cell_vnl::build_vnl<float, base_device::DEVICE_GPU>(
+    base_device::DEVICE_GPU *,
+    const UnitCell &,
+    const int &,
+    const ModuleBase::Vector3<double> &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const std::complex<float> *,
+    std::complex<float> *,
+    const int &) const;
+template void pseudopot_cell_vnl::build_vnl<double, base_device::DEVICE_GPU>(
+    base_device::DEVICE_GPU *,
+    const UnitCell &,
+    const int &,
+    const ModuleBase::Vector3<double> &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const std::complex<double> *,
+    std::complex<double> *,
+    const int &) const;
 #endif
