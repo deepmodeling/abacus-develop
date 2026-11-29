@@ -3,6 +3,7 @@
  */
 #include "nacv_ao.h"
 #include "cal_edm.h"
+#include "dm_trans/dm_diff.h"
 #include "gradient_inputs.h"
 #include "pulay_hc.h"
 #include <algorithm>
