@@ -49,6 +49,7 @@ add_library(
     tool_title.cpp
     ylm.cpp
     parallel_common.cpp
+    parallel_shared_memory.cpp
     parallel_cell.cpp
     parallel_global.cpp
     parallel_comm.cpp

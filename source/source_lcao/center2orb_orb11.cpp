@@ -24,6 +24,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <tuple>
@@ -123,7 +126,74 @@ double radial_product(const Numerical_Orbital_Lm &left, const Numerical_Orbital_
 
 void Center2_Orb::Orb11::init_radial_table(const std::vector<Orb11 *> &orbitals, const bool use_gpu)
 {
+    const Parallel_Common::SharedMemoryContext private_storage;
+    init_radial_table(orbitals, use_gpu, private_storage);
+}
+
+void Center2_Orb::Orb11::init_radial_table(
+    const std::vector<Orb11*>& orbitals,
+    const bool use_gpu,
+    const Parallel_Common::SharedMemoryContext& sharing)
+{
     ModuleBase::timer::start("Center2_Orb", "init_radial_table");
+    std::size_t elements = 0;
+    std::uint64_t layout = 14695981039346656037ULL;
+    for (const Orb11* orbital : orbitals)
+    {
+        const double cutoff_a = orbital->nA.getRcut();
+        const double cutoff_b = orbital->nB.getRcut();
+        const int rmesh = Center2_Orb::get_rmesh(cutoff_a, cutoff_b, orbital->dr_);
+        const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
+        const int last_l = orbital->nA.getL() + orbital->nB.getL();
+        const std::size_t channels = (last_l - first_l) / 2 + 1;
+        const std::size_t count = 2 * channels * rmesh;
+        if (elements > std::numeric_limits<std::size_t>::max() - count)
+        {
+            throw std::overflow_error("radial table allocation size");
+        }
+        elements += count;
+        const int fields[] = {orbital->nA.getL(), orbital->nB.getL(), orbital->nA.getType(),
+                              orbital->nB.getType(), orbital->nA.getChi(), orbital->nB.getChi(),
+                              orbital->nA.getNk(), orbital->nB.getNk(), rmesh};
+        for (const int field : fields)
+        {
+            layout = (layout ^ static_cast<std::uint64_t>(field)) * 1099511628211ULL;
+        }
+        const double spacing = orbital->nA.getDk();
+        std::uint64_t spacing_bits = 0;
+        std::memcpy(&spacing_bits, &spacing, sizeof(spacing_bits));
+        layout = (layout ^ spacing_bits) * 1099511628211ULL;
+    }
+    const std::function<void(double*)> initialize = [&orbitals, use_gpu](double* values)
+    {
+        build_radial_tables(orbitals, use_gpu, values);
+    };
+    const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> storage =
+        sharing.build(elements, layout, initialize);
+    if (storage)
+    {
+        std::size_t offset = 0;
+        for (Orb11* orbital : orbitals)
+        {
+            const double cutoff_a = orbital->nA.getRcut();
+            const double cutoff_b = orbital->nB.getRcut();
+            const int rmesh = Center2_Orb::get_rmesh(cutoff_a, cutoff_b, orbital->dr_);
+            const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
+            const int last_l = orbital->nA.getL() + orbital->nB.getL();
+            const std::size_t channels = (last_l - first_l) / 2 + 1;
+            orbital->radial_storage_ = storage;
+            orbital->radial_offset_ = offset;
+            offset += 2 * channels * rmesh;
+        }
+    }
+    ModuleBase::timer::end("Center2_Orb", "init_radial_table");
+}
+
+void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals,
+                                           const bool use_gpu,
+                                           double* shared_values)
+{
+    ModuleBase::timer::start("Center2_Orb", "build_radial_tables");
 #ifndef __CUDA
     if (use_gpu)
     {
@@ -135,42 +205,64 @@ void Center2_Orb::Orb11::init_radial_table(const std::vector<Orb11 *> &orbitals,
         container::kernels::createGpuBlasHandle();
     }
 #endif
+    std::size_t offset = 0;
     // Group by quadrature grid and angular momentum. All orbitals in a batch
     // belong to one Matrix_Orbs object and share its immutable Bessel table.
+    struct RadialTask
+    {
+        Orb11* orbital;
+        double* values;
+        double* derivatives;
+    };
     using Grid = std::tuple<int, int, int, double>;
-    std::map<Grid, std::vector<Orb11 *>> groups;
+    std::map<Grid, std::vector<RadialTask>> groups;
     for (Orb11 *orbital : orbitals)
     {
         if (orbital->psb_ != orbitals.front()->psb_)
         {
             throw std::invalid_argument("A radial batch must share its Bessel table");
         }
-        const int rmesh = Center2_Orb::get_rmesh(orbital->nA.getRcut(), orbital->nB.getRcut(), orbital->dr_);
+        const double cutoff_a = orbital->nA.getRcut();
+        const double cutoff_b = orbital->nB.getRcut();
+        const int rmesh = Center2_Orb::get_rmesh(cutoff_a, cutoff_b, orbital->dr_);
         const int kmesh = orbital->nA.getNk();
         const double dk = orbital->nA.getDk();
         const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
         const int last_l = orbital->nA.getL() + orbital->nB.getL();
         for (int l = first_l; l <= last_l; l += 2)
         {
-            orbital->Table_r[l].resize(rmesh);
-            orbital->Table_dr[l].resize(rmesh);
+            RadialTask task{orbital, nullptr, nullptr};
+            if (shared_values)
+            {
+                task.values = shared_values + offset;
+                offset += rmesh;
+                task.derivatives = shared_values + offset;
+                offset += rmesh;
+            }
+            else
+            {
+                orbital->Table_r[l].resize(rmesh);
+                orbital->Table_dr[l].resize(rmesh);
+                task.values = orbital->Table_r[l].data();
+                task.derivatives = orbital->Table_dr[l].data();
+            }
             const Grid grid(
                 l,
                 kmesh,
                 rmesh,
                 dk);
-            groups[grid].push_back(orbital);
+            groups[grid].push_back(task);
         }
     }
-    for (const std::pair<const Grid, std::vector<Orb11 *>> &group : groups)
+    for (const std::pair<const Grid, std::vector<RadialTask>> &group : groups)
     {
         const int l = std::get<0>(group.first);
         const int kmesh = std::get<1>(group.first);
         const int rmesh = std::get<2>(group.first);
         const double dk = std::get<3>(group.first);
-        const std::vector<Orb11 *> &tasks = group.second;
-        const std::vector<std::vector<std::vector<double>>> &bessel = tasks.front()->psb_->get_jlx();
-        const double *kpoint = tasks.front()->nA.getKpoint();
+        const std::vector<RadialTask>& tasks = group.second;
+        const std::vector<std::vector<std::vector<double>>> &bessel = tasks.front().orbital->psb_->get_jlx();
+        const double *kpoint = tasks.front().orbital->nA.getKpoint();
         // Bound all three device buffers together: at most 160 MiB, released
         // before returning to the SCF/LibRI contraction stages.
         constexpr std::size_t input_limit = 16 * 1024 * 1024 / sizeof(double);
@@ -236,7 +328,7 @@ void Center2_Orb::Orb11::init_radial_table(const std::vector<Orb11 *> &orbitals,
                 const int count = std::min<std::size_t>(batch_size, tasks.size() - start);
                 for (int it = 0; it < count; ++it)
                 {
-                    const Orb11 &orbital = *tasks[start + it];
+                    const Orb11& orbital = *tasks[start + it].orbital;
                     for (int ik = 0; ik < kmesh; ++ik)
                     {
                         const int weight = (ik == 0 || ik == kmesh - 1) ? 1 : (ik % 2 == 1 ? 4 : 2);
@@ -301,8 +393,8 @@ void Center2_Orb::Orb11::init_radial_table(const std::vector<Orb11 *> &orbitals,
 #endif
                 for (int it = 0; it < count; ++it)
                 {
-                    std::vector<double> &values = tasks[start + it]->Table_r.at(l);
-                    std::vector<double> &derivatives = tasks[start + it]->Table_dr.at(l);
+                    double* values = tasks[start + it].values;
+                    double* derivatives = tasks[start + it].derivatives;
                     for (int ir = 0; ir < rows; ++ir)
                     {
                         values[radial_start + ir] = output[it * columns + 2 * ir];
@@ -315,8 +407,9 @@ void Center2_Orb::Orb11::init_radial_table(const std::vector<Orb11 *> &orbitals,
         if (l > 0)
         {
             std::vector<double> integrand(kmesh);
-            for (Orb11 *orbital : tasks)
+            for (const RadialTask& task : tasks)
             {
+                const Orb11* orbital = task.orbital;
                 for (int ik = 0; ik < kmesh; ++ik)
                 {
                     integrand[ik] = radial_product(orbital->nA, orbital->nB, ik) * std::pow(kpoint[ik], l);
@@ -327,12 +420,26 @@ void Center2_Orb::Orb11::init_radial_table(const std::vector<Orb11 *> &orbitals,
                     integrand.data(),
                     dk,
                     integral);
-                orbital->Table_r.at(l)[0] =
+                task.values[0] =
                     ModuleBase::FOUR_PI / ModuleBase::Mathzone_Add1::dualfac(2 * l + 1) * integral;
             }
         }
     }
-    ModuleBase::timer::end("Center2_Orb", "init_radial_table");
+    ModuleBase::timer::end("Center2_Orb", "build_radial_tables");
+}
+
+const double* Center2_Orb::Orb11::radial_values(const int l, const int rmesh, const bool derivative) const
+{
+    if (!this->radial_storage_)
+    {
+        const std::map<int, std::vector<double>>& tables = derivative ? this->Table_dr : this->Table_r;
+        return tables.at(l).data();
+    }
+    const int first_l = std::abs(this->nA.getL() - this->nB.getL());
+    const std::size_t channel = (l - first_l) / 2;
+    const std::size_t part = derivative ? 1 : 0;
+    const std::size_t offset = this->radial_offset_ + (2 * channel + part) * rmesh;
+    return this->radial_storage_->data() + offset;
 }
 
 double Center2_Orb::Orb11::cal_overlap(const ModuleBase::Vector3<double>& RA,
@@ -369,18 +476,20 @@ double Center2_Orb::Orb11::cal_overlap(const ModuleBase::Vector3<double>& RA,
     const double* Gaunt_Coefficients_ptr = &(this->MGT.Gaunt_Coefficients(idx1, idx2, 0));
 
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, dr_);
-    for (const std::pair<const int, std::vector<double>>& tb_r: this->Table_r)
+    const int first_l = std::abs(LA - LB);
+    const int last_l = LA + LB;
+    for (int LAB = first_l; LAB <= last_l; LAB += 2)
     {
-        const int LAB = tb_r.first;
+        const double* values = this->radial_values(LAB, rmesh, false);
         const double distance_power = std::pow(distance, LAB);
         const int phase = (LA - LB - LAB) / 2;
         const double i_exp = std::pow(-1.0, phase);
         const double Interp_Tlm = (distance > tiny2) ? ModuleBase::PolyInt::Polynomial_Interpolation(
-                                                           tb_r.second.data(),
+                                                           values,
                                                            rmesh,
                                                            dr_,
                                                            distance)
-                                                     : tb_r.second.at(0);
+                                                     : values[0];
 
         for (int mAB = 0; mAB != 2 * LAB + 1; ++mAB)
         // const int mAB = mA + mB;
@@ -447,20 +556,23 @@ ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap( // caoyu add 2
     ModuleBase::Vector3<double> grad_overlap(0.0, 0.0, 0.0);
 
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, dr_);
-    for (const std::pair<const int, std::vector<double>>& tb_r: this->Table_r)
+    const int first_l = std::abs(LA - LB);
+    const int last_l = LA + LB;
+    for (int LAB = first_l; LAB <= last_l; LAB += 2)
     {
-        const int LAB = tb_r.first;
+        const double* values = this->radial_values(LAB, rmesh, false);
         const double distance_power = std::pow(distance, LAB);
         const int phase = (LA - LB - LAB) / 2;
         const double i_exp = std::pow(-1.0, phase);
         const double Interp_Tlm = (distance > tiny2) ? ModuleBase::PolyInt::Polynomial_Interpolation(
-                                                           tb_r.second.data(),
+                                                           values,
                                                            rmesh,
                                                            dr_,
                                                            distance)
-                                                     : tb_r.second.at(0);
+                                                     : values[0];
+        const double* derivatives = this->radial_values(LAB, rmesh, true);
         const double grad_Interp_Tlm = (distance > tiny2) ? ModuleBase::PolyInt::Polynomial_Interpolation(
-                                                                this->Table_dr.at(LAB).data(),
+                                                                derivatives,
                                                                 rmesh,
                                                                 dr_,
                                                                 distance) -
@@ -508,9 +620,10 @@ template <typename T> std::vector<T> Center2_Orb::Orb11::contract_angular(const 
             const double *coefficients = &this->MGT.Gaunt_Coefficients(idx_A, idx_B, 0);
             T &value = result[ma * count_B + mb];
             // Keep the scalar path's angular-momentum accumulation order.
-            for (const std::pair<const int, std::vector<double>> &table : this->Table_r)
+            const int first_l = std::abs(LA - LB);
+            const int last_l = LA + LB;
+            for (int l = first_l; l <= last_l; l += 2)
             {
-                const int l = table.first;
                 for (int m = 0; m <= 2 * l; ++m)
                 {
                     const int idx = this->MGT.get_lm_index(l, m);
@@ -554,18 +667,20 @@ std::vector<double> Center2_Orb::Orb11::cal_overlap(
     const int angular_count = (lmax + 1) * (lmax + 1);
     std::vector<double> components(angular_count);
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, this->dr_);
-    for (const std::pair<const int, std::vector<double>> &table : this->Table_r)
+    const int first_l = std::abs(LA - LB);
+    const int last_l = LA + LB;
+    for (int l = first_l; l <= last_l; l += 2)
     {
-        const int l = table.first;
+        const double* values = this->radial_values(l, rmesh, false);
         const double distance_power = std::pow(distance, l);
         const int phase = (LA - LB - l) / 2;
         const double i_exp = std::pow(-1.0, phase);
         const double radial = distance > tiny2 ? ModuleBase::PolyInt::Polynomial_Interpolation(
-                                                     table.second.data(),
+                                                     values,
                                                      rmesh,
                                                      dr_,
                                                      distance)
-                                               : table.second.at(0);
+                                               : values[0];
         for (int m = 0; m <= 2 * l; ++m)
         {
             const int idx = this->MGT.get_lm_index(l, m);
@@ -608,20 +723,23 @@ std::vector<ModuleBase::Vector3<double>> Center2_Orb::Orb11::cal_grad_overlap(
         grly.data());
     std::vector<ModuleBase::Vector3<double>> components(angular_count);
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, this->dr_);
-    for (const std::pair<const int, std::vector<double>> &table : this->Table_r)
+    const int first_l = std::abs(LA - LB);
+    const int last_l = LA + LB;
+    for (int l = first_l; l <= last_l; l += 2)
     {
-        const int l = table.first;
+        const double* values = this->radial_values(l, rmesh, false);
         const double distance_power = std::pow(distance, l);
         const int phase = (LA - LB - l) / 2;
         const double i_exp = std::pow(-1.0, phase);
         const double radial = distance > tiny2 ? ModuleBase::PolyInt::Polynomial_Interpolation(
-                                                     table.second.data(),
+                                                     values,
                                                      rmesh,
                                                      dr_,
                                                      distance)
-                                               : table.second.at(0);
+                                               : values[0];
+        const double* derivatives = this->radial_values(l, rmesh, true);
         const double derivative = distance > tiny2 ? ModuleBase::PolyInt::Polynomial_Interpolation(
-                                                         this->Table_dr.at(l).data(),
+                                                         derivatives,
                                                          rmesh,
                                                          dr_,
                                                          distance) -

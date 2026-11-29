@@ -989,6 +989,7 @@ OBJS_BSE=esolver_lr_lcao_bse.o\
     utils/lr_io_krlist.o
 
 OBJS_PARALLEL=parallel_common.o\
+    parallel_shared_memory.o\
     parallel_cell.o\
     parallel_global.o\
     parallel_comm.o\
