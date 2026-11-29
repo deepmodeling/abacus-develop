@@ -1,16 +1,26 @@
 #ifndef ABACUS_DM_CUSOLVER_H
 #define ABACUS_DM_CUSOLVER_H
 
-#include "hs_matrix.h"
-#include "source_basis/module_ao/parallel_orbitals.h"
-#include "source_estate/elecstate.h"
-#include "source_estate/module_dm/density_matrix.h"
 #include "source_psi/psi.h"
 #include <complex>
 #include <string>
 
+class Parallel_Orbitals;
+
+namespace elecstate
+{
+class ElecState;
+}
+
+namespace module_dm
+{
+template <typename TK, typename TR> class DensityMatrix;
+}
+
 namespace hsolver
 {
+template <typename T> class HSMatrix;
+
 // Immutable inputs for the cuSOLVER density-matrix path.
 struct CusolverDmConfig
 {
