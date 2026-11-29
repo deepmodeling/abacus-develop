@@ -12,7 +12,7 @@ TEST_F(Observables, SOCTorqueMatchesCommutator)
     pw::TDSpinPW<double, Device> observer;
     observer.initialize(cell_, basis_, basis_, kv_, sf_, pp_, mag_partition, "", 0.0, true);
     const pw::TDSpinResultPW actual = observer.cal_mag_torque(*psi_, state_, a, a, {}, nullptr);
-    const Vector beta = projectors(a);
+    const Vector beta = projectors(a, {});
     const int n = psi_->get_nbasis();
     double signal = 0;
     for (int axis = 0; axis < 3; ++axis)

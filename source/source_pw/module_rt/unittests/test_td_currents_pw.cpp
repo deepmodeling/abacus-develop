@@ -33,8 +33,8 @@ TEST_F(Observables, CurrentsMatchPauliAndHamiltonianDerivative)
             ModuleBase::Vector3<double> minus = a;
             plus[direction] += epsilon;
             minus[direction] -= epsilon;
-            const Vector hp = hamiltonian(plus, x);
-            const Vector hm = hamiltonian(minus, x);
+            const Vector hp = hamiltonian(plus, {}, x);
+            const Vector hm = hamiltonian(minus, {}, x);
             double error = 0;
             double norm = 0;
             for (int i = 0; i < n; ++i)

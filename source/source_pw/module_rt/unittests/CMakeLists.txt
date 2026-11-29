@@ -35,6 +35,14 @@ if(ENABLE_MPI)
          nao_smoothgen
          symmetry
     SOURCES td_test_utils.cpp
+            test_td_ion_pw.cpp
+            test_td_ion_accel.cpp
+            test_td_ion_pi_pw.cpp
+            ../td_ion_pw.cpp
+            ../td_ion_accel.cpp
+            ../td_ion_pi_pw.cpp
+            ../../module_pwdft/nl_proj_pw.cpp
+            ../../../source_cell/atom_phase.cpp
             test_td_spin_pw.cpp
             test_td_currents_pw.cpp
             ../td_spin_pw.cpp

@@ -53,6 +53,36 @@ run_tddft_props() {
   fi
 
   #--------------------------------------------
+  # Check accepted Ehrenfest energies and
+  # ionic currents when references are provided.
+  #--------------------------------------------
+  local td_file td_key td_tol td_tol_key
+  for td_file in td_energy.txt current_ion.txt current_eion.txt; do
+    if [ -f "$td_file.ref" ]; then
+      td_tol=1e-10
+      td_tol_key=current_threshold
+      if [ "$td_file" == td_energy.txt ]; then
+        td_tol=1e-8
+        td_tol_key=td_energy_threshold
+      fi
+      if [ -f threshold ]; then
+        local td_configured_tol
+        td_configured_tol=$(get_input_key_value "$td_tol_key" threshold)
+        td_tol=${td_configured_tol:-$td_tol}
+      fi
+      td_key=$(sanitize_result_key "$td_file")
+      record_compare_result "$props_result_file" "Compare${td_key}_pass" "$td_file.ref" "OUT.autotest/$td_file" 8 0 1 "$td_tol"
+    fi
+  done
+  if [ -f result.ref ] && grep -q '^TDRetry_pass ' result.ref; then
+    local retry_status=1
+    if grep -q 'TD retry: SCF not converged; splitting' log.txt; then
+      retry_status=0
+    fi
+    record_compare_status "$props_result_file" TDRetry_pass "$retry_status"
+  fi
+
+  #--------------------------------------------
   # Check electric fields in rt-TDDFT
   #--------------------------------------------
   if ! test -z "$out_efield" && [ "$out_efield" == 1 ]; then

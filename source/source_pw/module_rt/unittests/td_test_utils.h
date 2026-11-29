@@ -47,9 +47,10 @@ class Observables : public testing::Test
     Observables();
     void SetUp() override;
     void TearDown() override;
-    Vector projectors(const ModuleBase::Vector3<double> &a);
+    Vector projectors(const ModuleBase::Vector3<double> &a, const std::vector<ModuleBase::Vector3<double>> &vel);
     Vector nonlocal(const Vector &beta, const Vector &x, int atom) const;
-    Vector hamiltonian(const ModuleBase::Vector3<double> &a, const Vector &x);
+    Vector hamiltonian(
+        const ModuleBase::Vector3<double> &a, const std::vector<ModuleBase::Vector3<double>> &vel, const Vector &x);
 };
 
 /** @brief Apply a Pauli matrix to a packed two-component vector. */

@@ -174,8 +174,7 @@ TEST_F(MD_func_test, print_stress)
     double vxz = 0.0;
     first_virial_row >> vxx >> vxy >> vxz;
     ASSERT_FALSE(first_virial_row.fail());
-    const double kbar_per_atomic_unit = ModuleBase::HARTREE_SI
-                                        / std::pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
+    const double kbar_per_atomic_unit = ModuleBase::HARTREE_SI / std::pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
     EXPECT_DOUBLE_EQ(vxx, 0.0);
     EXPECT_NEAR(vxy, kbar_per_atomic_unit, 1.0e-6);
     EXPECT_DOUBLE_EQ(vxz, 0.0);
@@ -234,10 +233,7 @@ TEST_F(MD_func_test, init_vel_rejects_zero_stru_velocities_with_backing_unitcell
     initialize_mdcell_from_ucell(mdcell, ucell, decomp);
     double temperature = 300.0 / ModuleBase::Hartree_to_K;
     std::int64_t frozen_freedom = 0;
-    EXPECT_EXIT(
-        MD_func::init_vel(mdcell, true, false, temperature, frozen_freedom),
-        ::testing::ExitedWithCode(1),
-        "");
+    EXPECT_EXIT(MD_func::init_vel(mdcell, true, false, temperature, frozen_freedom), ::testing::ExitedWithCode(1), "");
 }
 
 TEST_F(MD_func_test, init_vel_rejects_zero_stru_velocities_without_backing_unitcell)
@@ -249,10 +245,7 @@ TEST_F(MD_func_test, init_vel_rejects_zero_stru_velocities_without_backing_unitc
     }
     double temperature = 300.0 / ModuleBase::Hartree_to_K;
     std::int64_t frozen_freedom = 0;
-    EXPECT_EXIT(
-        MD_func::init_vel(mdcell, true, false, temperature, frozen_freedom),
-        ::testing::ExitedWithCode(1),
-        "");
+    EXPECT_EXIT(MD_func::init_vel(mdcell, true, false, temperature, frozen_freedom), ::testing::ExitedWithCode(1), "");
 }
 
 TEST_F(MD_func_test, init_vel_allows_zero_stru_velocities_at_zero_temperature_with_backing_unitcell)
@@ -335,6 +328,15 @@ TEST_F(MD_func_test, init_vel_scales_nonzero_stru_velocities_to_target_temperatu
     double kinetic = 0.0;
     const double current = MD_func::current_temp(kinetic, mdcell, frozen_freedom);
     EXPECT_NEAR(current, temperature, 1e-12);
+
+    for (const LocalAtom &atom : mdcell.owned_atoms())
+    {
+        const ModuleBase::Vector3<double> &velocity = ucell.atoms[atom.type].vel[atom.type_index];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            EXPECT_DOUBLE_EQ(velocity[axis], atom.vel[axis]);
+        }
+    }
 }
 
 TEST_F(MD_func_test, current_md_info_mdcell_accepts_step_only_restart)

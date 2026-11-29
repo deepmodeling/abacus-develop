@@ -119,10 +119,11 @@ void Observables::SetUp()
 
 void Observables::TearDown() { pp_.release_memory(); }
 
-Vector Observables::projectors(const ModuleBase::Vector3<double> &a)
+Vector Observables::projectors(
+    const ModuleBase::Vector3<double> &a, const std::vector<ModuleBase::Vector3<double>> &vel)
 {
     Vector beta(pp_.nkb * basis_.npwk_max);
-    pp_.getvnl<double, Device>(nullptr, cell_, 0, a, {}, beta.data(), basis_.npwk_max);
+    pp_.getvnl<double, Device>(nullptr, cell_, 0, a, vel, beta.data(), basis_.npwk_max);
     return beta;
 }
 
@@ -163,9 +164,10 @@ Vector Observables::nonlocal(const Vector &beta, const Vector &x, int atom) cons
     return y;
 }
 
-Vector Observables::hamiltonian(const ModuleBase::Vector3<double> &a, const Vector &x)
+Vector Observables::hamiltonian(
+    const ModuleBase::Vector3<double> &a, const std::vector<ModuleBase::Vector3<double>> &vel, const Vector &x)
 {
-    const Vector beta = projectors(a);
+    const Vector beta = projectors(a, vel);
     Vector y(x.size(), 0.0);
     for (int atom = 0; atom < cell_.nat; ++atom)
     {
@@ -189,7 +191,8 @@ Vector Observables::hamiltonian(const ModuleBase::Vector3<double> &a, const Vect
 
 Vector pauli(const Vector &x, int axis)
 {
-    const Complex matrices[3][4] = {{0.0, 1.0, 1.0, 0.0}, {0.0, Complex(0, -1), Complex(0, 1), 0.0}, {1.0, 0.0, 0.0, -1.0}};
+    const Complex matrices[3][4] = {
+        {0.0, 1.0, 1.0, 0.0}, {0.0, Complex(0, -1), Complex(0, 1), 0.0}, {1.0, 0.0, 0.0, -1.0}};
     const int npw = x.size() / 2;
     Vector y(x.size(), 0.0);
     for (int s = 0; s < 2; ++s)

@@ -321,6 +321,32 @@ TEST_F(MdBoundaryTest, InitialSyncPreservesPositionUpdateState)
         expect_backing_state(initial_state);
     }
 }
+
+TEST_F(MdBoundaryTest, VelocitySyncPreservesAcceptedOrPublishesCompletedVelocities)
+{
+    const ModuleBase::Vector3<double> accepted(0.1, -0.2, 0.3);
+    for (int index = 0; index < 4; ++index)
+    {
+        backing_types[0].vel[index] = accepted;
+    }
+    for (LocalAtom &atom : cell.owned_atoms())
+    {
+        atom.vel = velocity_for(atom.type_index, 1);
+    }
+    cell.sync_backing_unitcell(true, MDCell::VelSync::preserve);
+    EXPECT_TRUE(backing.ionic_position_updated);
+    for (int index = 0; index < 4; ++index)
+    {
+        EXPECT_DOUBLE_EQ((backing_types[0].vel[index] - accepted).norm2(), 0.0);
+    }
+
+    cell.sync_backing_unitcell(false, MDCell::VelSync::update);
+    for (int index = 0; index < 4; ++index)
+    {
+        const ModuleBase::Vector3<double> completed = velocity_for(index, 1);
+        EXPECT_DOUBLE_EQ((backing_types[0].vel[index] - completed).norm2(), 0.0);
+    }
+}
 } // namespace
 
 #ifdef __MPI
