@@ -152,6 +152,7 @@ props_init() {
   out_hr_npz=$(get_input_key_value "out_hr_npz" "INPUT")
   out_hsr_npz=$(get_input_key_value "out_hsr_npz" "INPUT")
   out_dm_npz=$(get_input_key_value "out_dm_npz" "INPUT")
+  out_dmr=$(get_input_key_value "out_dmr" "INPUT")
   if ! test -z "$out_hsk"; then
     has_hs=$out_hsk
   fi

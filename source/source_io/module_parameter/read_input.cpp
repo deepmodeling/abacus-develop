@@ -563,6 +563,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     this->normalize_occ_mat_options(param);
     this->normalize_out_eband_alias(param);
     this->normalize_td_output_frequency(param);
+    this->normalize_dm_output_options(param);
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
@@ -797,6 +798,41 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
     if (param.input.out_freq_td_compat > 0)
     {
         param.input.out_freq_ion = param.input.out_freq_td_compat;
+    }
+}
+
+void ReadInput::normalize_dm_output_options(Parameter& param)
+{
+    const auto item_is_read = [this](const std::string& label) {
+        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
+            this->input_lists.begin(),
+            this->input_lists.end(),
+            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
+        return item != this->input_lists.end() && item->second.is_read();
+    };
+
+    // out_dm_npz is the legacy spelling of out_dmr with format 2. It is mapped
+    // to the canonical parameter so that a single code path writes the npz
+    // matrices; the canonical out_dmr wins when both are present.
+    if (!item_is_read("out_dm_npz"))
+    {
+        return;
+    }
+    ModuleBase::WARNING("ReadInput", "out_dm_npz is deprecated; use out_dmr 2 instead");
+    if (item_is_read("out_dmr"))
+    {
+        ModuleBase::WARNING("ReadInput", "both out_dmr and out_dm_npz are set; out_dmr takes precedence");
+        return;
+    }
+    // Match the out_dmr reset rule: wavefunction/partial-charge runs do not
+    // write DM(R), so the alias must not turn it back on.
+    if (param.input.calculation == "get_wf" || param.input.calculation == "get_pchg")
+    {
+        return;
+    }
+    if (param.input.out_dm_npz_compat)
+    {
+        param.input.out_dmr[0] = 2;
     }
 }
 

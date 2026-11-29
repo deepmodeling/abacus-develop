@@ -1359,6 +1359,15 @@ TEST_F(InputTest, Item_test)
         it->second.read_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_dmr[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_dmr[1], 2);
+
+        it->second.str_values = {"2"};
+        it->second.read_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 2);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[1], 8);
+
+        it->second.str_values = {"0"};
+        it->second.read_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 0);
     }
     { // method_sto
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("method_sto", readinput.input_lists);
@@ -1560,7 +1569,7 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_dm_npz", readinput.input_lists);
         it->second.str_values = {"1"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_dm_npz, true);
+        EXPECT_EQ(TestParameters::input(param).out_dm_npz_compat, true);
     }
 }
 
@@ -1631,6 +1640,46 @@ TEST_F(InputTest, TdOutputFrequencyLegacyAlias)
 
         readinput.normalize_td_output_frequency(param);
         EXPECT_EQ(TestParameters::input(param).out_freq_ion, 0);
+    }
+}
+
+TEST_F(InputTest, DmNpzLegacyAlias)
+{
+    {
+        // The legacy out_dm_npz maps to out_dmr with the npz format (2).
+        ModuleIO::ReadInput readinput(0);
+        Parameter param;
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_dm_npz", readinput.input_lists);
+        legacy->second.str_values = {"1"};
+        legacy->second.read_value(legacy->second, param);
+
+        readinput.normalize_dm_output_options(param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 2);
+    }
+    {
+        // The canonical out_dmr wins when both are present.
+        ModuleIO::ReadInput readinput(0);
+        Parameter param;
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_dmr", readinput.input_lists);
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_dm_npz", readinput.input_lists);
+        primary->second.str_values = {"1", "8"};
+        legacy->second.str_values = {"1"};
+        primary->second.read_value(primary->second, param);
+        legacy->second.read_value(legacy->second, param);
+
+        readinput.normalize_dm_output_options(param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 1);
+    }
+    {
+        // An explicit false out_dm_npz leaves out_dmr off.
+        ModuleIO::ReadInput readinput(0);
+        Parameter param;
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_dm_npz", readinput.input_lists);
+        legacy->second.str_values = {"0"};
+        legacy->second.read_value(legacy->second, param);
+
+        readinput.normalize_dm_output_options(param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 0);
     }
 }
 

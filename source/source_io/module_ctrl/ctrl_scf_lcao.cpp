@@ -203,9 +203,9 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     }
 
     //------------------------------------------------------------------
-    //! 2) Output density matrix DM(R)
+    //! 2) Output density matrix DM(R) in csr text format
     //------------------------------------------------------------------
-    if (inp.out_dmr[0])
+    if (inp.out_dmr[0] == 1)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
@@ -357,7 +357,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         }
     }
 
-    if (inp.out_dm_npz)
+    if (inp.out_dmr[0] == 2)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);

@@ -311,7 +311,8 @@ run_mat_props() {
     run_and_record_status "$props_result_file" "OutputHRNPZ_pass" test -f OUT.autotest/hrs1_nao.npz
   fi
 
-  if ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; then
+  if { ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; } ||
+    { ! test -z "$out_dmr" && [ "$out_dmr" == 2 ]; }; then
     run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/output_DM0.npz
   fi
 

@@ -275,25 +275,66 @@ The optional second integer controls the output precision. If not provided, the 
     }
     {
         Input_Item item("out_dmr");
-        item.annotation = "output density matrix DM(R) with respect to lattice vector R (with precision 8)";
+        item.annotation = "output density matrix DM(R) in csr or npz format";
         item.category = "Output information";
-        item.type = R"(Boolean \[Integer\](optional))";
-        item.description = R"(Whether to output the density matrix with Bravias lattice vector R index into files in the folder OUT.${suffix}. The files are named as dmr{s}{spin index}{g}{geometry index}{_nao} + {".csr"}. Here, 's' refers to spin, where s1 means spin up channel while s2 means spin down channel, and the sparse matrix format 'csr' is mentioned in out_hsr. Finally, the file name is fixed for out_app_flag = 0 (truncated and overwritten at every write) and out_app_flag = 1 (the first written step truncates it and later steps append complete records); only out_app_flag = 2 inserts a one-based geometry-step index for each ionic step that may have different geometries:
+        item.type = R"(Integer \[Integer\](optional))";
+        item.description = R"(Controls whether the density matrix with Bravias lattice vector R index is written to files in the folder OUT.${suffix}. The first value selects the output format:
+* 0: do not write DM(R);
+* 1: write the sparse matrix in the csr text format; the optional second integer sets the text precision (default 8);
+* 2: write the dense matrix in the npz format (requires a build with -DENABLE_CNPY=1); no precision is applied.
+
+For format 1, the files are named as dmr{s}{spin index}{g}{geometry index}{_nao} + {".csr"}. Here, 's' refers to spin, where s1 means spin up channel while s2 means spin down channel, and the sparse matrix format 'csr' is mentioned in out_hsr. Finally, the file name is fixed for out_app_flag = 0 (truncated and overwritten at every write) and out_app_flag = 1 (the first written step truncates it and later steps append complete records); only out_app_flag = 2 inserts a one-based geometry-step index for each ionic step that may have different geometries:
 * nspin = 1: dmrs1_nao.csr;
 * nspin = 2: dmrs1_nao.csr and dmrs2_nao.csr for the two spin channels.
 
-[NOTE] In the 3.10-LTS version, the parameter is named out_dm1, and the file names are data-DMR-sparse_SPIN0.csr and data-DMR-sparse_SPIN1.csr, etc.)";
-        item.default_value = "False";
+For format 2, the files are named output_DM{spin index}.npz, where the spin index starts from 0.
+
+[NOTE] In the 3.10-LTS version, the parameter is named out_dm1, and the file names are data-DMR-sparse_SPIN0.csr and data-DMR-sparse_SPIN1.csr, etc. The legacy boolean spelling is still accepted: true maps to format 1 and false maps to format 0.)";
+        item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao and gamma_only==0");
         item.read_value = [](const Input_Item& item, Parameter& para) {
             const size_t count = item.get_size();
             if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dmr needs at least 1 value");
-            para.input.out_dmr[0] = assume_as_boolean(item.str_values[0]);
+            // The first token is the output format: 0 = off, 1 = csr text, 2 = npz.
+            // The historical boolean spelling is still accepted for on/off.
+            int format = 0;
+            bool parsed_as_int = false;
+            try
+            {
+                size_t consumed = 0;
+                const int value = std::stoi(item.str_values[0], &consumed);
+                if (consumed == item.str_values[0].size())
+                {
+                    format = value;
+                    parsed_as_int = true;
+                }
+            }
+            catch (const std::invalid_argument&)
+            {
+            }
+            catch (const std::out_of_range&)
+            {
+            }
+            if (!parsed_as_int)
+            {
+                format = assume_as_boolean(item.str_values[0]) ? 1 : 0;
+            }
+            para.input.out_dmr[0] = format;
             para.input.out_dmr[1] = 8;
-            if (count >= 2) try { para.input.out_dmr[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
+            if (count >= 2)
+            {
+                try
+                {
+                    para.input.out_dmr[1] = std::stoi(item.str_values[1]);
+                }
+                catch (const std::invalid_argument&)
+                {
+                }
+                catch (const std::out_of_range&)
+                {
+                }
+            }
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
@@ -302,7 +343,20 @@ The optional second integer controls the output precision. If not provided, the 
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.sys.gamma_only_local == true && para.input.out_dmr[0])
+            const int format = para.input.out_dmr[0];
+            if (format < 0 || format > 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_dmr format must be 0 (off), 1 (csr) or 2 (npz)");
+            }
+            if (format == 2)
+            {
+#ifndef __CNPY
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "to write in npz format, please "
+                                         "recompile with -DENABLE_CNPY=1");
+#endif
+            }
+            if (para.sys.gamma_only_local == true && format != 0)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "out_dmr is only valid for multi-k calculation");
             }
@@ -821,7 +875,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if ((para.inp.out_mat_r[0] || para.inp.out_mat_t[0]
-                 || para.inp.out_hr_npz || para.inp.out_dm_npz || para.inp.dm_to_rho)
+                 || para.inp.out_hr_npz || para.inp.dm_to_rho)
                 && para.sys.gamma_only_local)
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
@@ -1590,24 +1644,17 @@ The circle order of the charge density on real space grids is: x is the outer lo
     }
     {
         Input_Item item("out_dm_npz");
-        item.annotation = "output DM(R) matrix in npz format";
+        item.annotation = "deprecated alias for out_dmr 2 (DM(R) in npz format)";
         item.category = "Output information";
         item.type = "Boolean";
-        item.description = "Whether to print density matrices DM(R) in npz format. This feature does not work for gamma-only calculations.";
+        item.description = "Deprecated alias for writing DM(R) in npz format. Use out_dmr 2 instead. When out_dmr is not set explicitly, this flag is mapped to out_dmr with format 2; if both are present, out_dmr takes precedence. This feature does not work for gamma-only calculations.";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        read_sync_bool(input.out_dm_npz);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.out_dm_npz)
-            {
-#ifndef __CNPY
-                ModuleBase::WARNING_QUIT("ReadInput",
-                                         "to write in npz format, please "
-                                         "recompile with -DENABLE_CNPY=1");
-#endif
-            }
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.out_dm_npz_compat = assume_as_boolean(item.str_values[0]);
         };
+        add_bool_bcast(input.out_dm_npz_compat);
         this->add_item(item);
     }
     {
