@@ -67,7 +67,7 @@ get_wf0
 get_pchg
 get_pchg_k
 get_s
-scf_bisecuo_gpu
+scf_bisecuo
 scf_out_chg_tau
 scf_deltaspin2
 scf_deltaspin4

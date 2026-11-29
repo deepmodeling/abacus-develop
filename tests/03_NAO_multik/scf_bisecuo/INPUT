@@ -21,6 +21,4 @@ smearing_sigma    0.002
 #Parameters (5.Mixing)
 mixing_type       broyden
 mixing_beta       0.3
-ks_solver         cusolver
-device            gpu
 gamma_only        0

@@ -67,6 +67,7 @@ get_wf0
 get_pchg
 get_pchg_k
 get_s
+scf_bisecuo
 scf_deltaspin2
 scf_deltaspin4
 scf_nspin4_nsoc_hr
