@@ -361,11 +361,20 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
+        // Match the csr naming of out_dmr 1: dmrs{spin+1}[g{step+1}]_nao.npz.
+        // npz cannot append frames, so out_app_flag = 1 keeps a fixed name and
+        // overwrites it; out_app_flag = 2 embeds the one-based step.
+        const bool numbered = (out_app_flag == 2);
+        if (out_app_flag == 1)
+        {
+            ModuleBase::WARNING("ctrl_scf_lcao",
+                                "out_dmr format 2 (npz) does not support appending; the fixed file is overwritten");
+        }
         const std::vector<hamilt::HContainer<double>*>& dmr_vec = dm->get_dmr_vec();
         for (int ispin = 0; ispin < dmr_vec.size(); ++ispin)
         {
             std::string zipname
-                = global_mat_dir + "output_DM" + std::to_string(ispin) + ".npz";
+                = global_mat_dir + ModuleIO::dmr_gen_fname(2, ispin, numbered, istep);
             ModuleIO::output_mat_npz(ucell, zipname, *(dmr_vec[ispin]));
         }
     }

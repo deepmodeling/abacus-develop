@@ -313,7 +313,7 @@ run_mat_props() {
 
   if { ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; } ||
     { ! test -z "$out_dmr" && [ "$out_dmr" == 2 ]; }; then
-    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/output_DM0.npz
+    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/dmrs1_nao.npz
   fi
 
   #-----------------------------------

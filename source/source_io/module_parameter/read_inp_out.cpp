@@ -287,7 +287,7 @@ For format 1, the files are named as dmr{s}{spin index}{g}{geometry index}{_nao}
 * nspin = 1: dmrs1_nao.csr;
 * nspin = 2: dmrs1_nao.csr and dmrs2_nao.csr for the two spin channels.
 
-For format 2, the files are named output_DM{spin index}.npz, where the spin index starts from 0.
+For format 2, the files are named dmrs{spin index}_nao.npz, where the spin index starts from 1. With out_app_flag = 2 the one-based geometry step is inserted, e.g. dmrs1g3_nao.npz.
 
 [NOTE] In the 3.10-LTS version, the parameter is named out_dm1, and the file names are data-DMR-sparse_SPIN0.csr and data-DMR-sparse_SPIN1.csr, etc. The legacy boolean spelling is still accepted: true maps to format 1 and false maps to format 0.)";
         item.default_value = "0";
