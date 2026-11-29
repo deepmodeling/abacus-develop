@@ -18,5 +18,6 @@ if(ENABLE_LCAO)
     # These tests support both MPI and serial builds: MPI-only cases are
     # guarded by __MPI, while the remaining cases use the serial layout.
     add_subdirectory(test)
+    add_subdirectory(unittests)
   endif()
 endif()
