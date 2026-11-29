@@ -34,7 +34,7 @@ if(ENABLE_MPI)
          planewave
          nao_smoothgen
          symmetry
-    SOURCES td_test_utils.cpp
+    SOURCES test_td_main.cpp
             test_td_ion_pw.cpp
             test_td_ion_accel.cpp
             test_td_ion_pi_pw.cpp
