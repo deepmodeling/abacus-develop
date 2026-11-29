@@ -133,15 +133,16 @@ void md_line(
         log_written_file(filename);
     };
 
-    // Restore the global step offset before choosing titles, output cadence and the final-step marker.
-    if (mdp.md_restart)
-    {
-        mdrun->restart(param_in.globalv.global_readin_dir);
-    }
-
     int last_processed_step = -1;
-    while ((mdrun->step_ + mdrun->step_rst_) < mdp.md_nstep && !mdrun->stop)
+    // Process the initial node even when the restart offset has reached the propagation limit.
+    while (mdp.md_nstep > 0 && !mdrun->stop && (mdrun->step_ == 0 || mdrun->step_ + mdrun->step_rst_ < mdp.md_nstep))
     {
+        // Restore the offset and integrator state before initialization and global-step output.
+        if (mdrun->step_ == 0 && mdp.md_restart)
+        {
+            mdrun->restart(param_in.globalv.global_readin_dir);
+        }
+
         const int md_step = mdrun->step_ + mdrun->step_rst_;
 
         /// Mark the final ionic step on the cell passed to the solver. The
