@@ -11,6 +11,7 @@
 #include "lr_amp.h"
 #include "lr_force.h"
 #include "nacv_tools.h"
+#include "window_response.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include <algorithm>
@@ -133,6 +134,8 @@ NacvResult evaluate_aux_tda_nac(
         result.gap_resolved = std::abs(result.gap_rydberg) > gap_resolution_ry;
         return result;
     }
+    // NACV requires the complete orbital window, so there is no excluded-space correction.
+    const WindowResponse<double> full_window{};
     const bool emit_state_forces = false;
     ModuleBase::matrix pair_force(inputs.ucell.nat, 3);
     ct::Tensor density;
@@ -166,6 +169,7 @@ NacvResult evaluate_aux_tda_nac(
                 response,
                 energy,
                 0,
+                full_window,
                 emit_state_forces);
         }
         else
@@ -179,6 +183,7 @@ NacvResult evaluate_aux_tda_nac(
                 energy,
                 0,
                 spin_channel,
+                full_window,
                 emit_state_forces);
         }
         pair_force = linear_force[0];
@@ -228,6 +233,7 @@ NacvResult evaluate_aux_tda_nac(
                 response,
                 energies,
                 0,
+                full_window,
                 emit_state_forces);
         }
         else
@@ -241,6 +247,7 @@ NacvResult evaluate_aux_tda_nac(
                 energies,
                 0,
                 spin_channel,
+                full_window,
                 emit_state_forces);
         }
         pair_force = (forces[0] - forces[1]) * 0.5;

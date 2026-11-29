@@ -7,11 +7,33 @@
 # one-time INPUT switch parsing) and then runs each property block below.
 PROPS_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$PROPS_SCRIPT_DIR/props_common.sh"
-props_init "$1"
+props_result_file=$1
+props_reference_mode=0
+case "$props_result_file" in
+  result.ref | */result.ref | result.ref.new | */result.ref.new)
+    props_reference_mode=1
+    cleanup_failed_reference() {
+      reference_status=$?
+      trap - EXIT
+      if [ "$reference_status" -ne 0 ]; then
+        rm -f "$props_result_file"
+      fi
+      exit "$reference_status"
+    }
+    trap cleanup_failed_reference EXIT
+    set -e
+    ;;
+esac
+props_init "$props_result_file"
 
-# An optional case manifest selects plain file records for generic comparison.
-if [ -f records.compare ]; then
-  run_record_file_props
+if [ -f nacv_overlap_fd.ref ]; then
+  if [ ! -s nacv_overlap_fd.ref ]; then
+    echo "Empty nacv_overlap_fd.ref" >&2
+    exit 1
+  fi
+  run_and_record_status "$props_result_file" CompareOutputRecords_pass \
+    python3 "$COMPARE_SCRIPT" nacv_overlap_fd.ref \
+    <(awk '$1 == "NACV_COMPONENT" {print $1, $2, $3, $4, $5}' "$running_path") -tol 1e-5 -abs 1
   exit 0
 fi
 
@@ -33,6 +55,7 @@ source "$PROPS_SCRIPT_DIR/props_dfpt.sh"
 # trailing totaltimeref entry. Add a new category by dropping a
 # props_<cat>.sh next to the others and calling run_<cat>_props here.
 run_lr_force_props
+run_lr_density_props
 run_basic_props || exit 1
 
 #---------------------------------------
@@ -93,11 +116,17 @@ run_ml_rpa_props
 # Before the split this block ran as a separate `bash` process without -e,
 # so a failing helper (get_sum_*.py, a missing deepks_desc.dat) left an
 # empty value for the threshold check instead of aborting the collection.
-# Keep that behavior with a subshell that disables errexit.
-(
-  set +e
+# Keep that behavior for result.out. Reference generation instead inherits the
+# entry point's errexit mode, so an early failure cannot be hidden by a later
+# successful command in the collector.
+if [ "$props_reference_mode" -eq 1 ]; then
   run_deepks_props
-)
+else
+  (
+    set +e
+    run_deepks_props
+  ) || true
+fi
 
 #--------------------------------------------
 # basic collectors that run after deepks: symmetry

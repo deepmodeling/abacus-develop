@@ -25,6 +25,5 @@ screen 1e-5 + 0.001*abs(FD). It is not a new FD calculation on every CI run.
 Reproduce from tests/08_RI, with a LibRI-enabled CPU binary:
   OMP_NUM_THREADS=1 bash ../integrate/Autotest.sh -a /absolute/path/to/abacus -n 4 -r '^lr_nacv_hf_lih$'
 
-records.compare specifies only the input file, record marker, selected columns,
-reference file and numeric comparison settings. The validation-tools layer
-contains no NAC definitions or other physical calculations.
+Autotest compares the atom, axis, raw and ETF columns of each NACV_COMPONENT
+record with nacv_overlap_fd.ref using the shared CompareFile.py checker.

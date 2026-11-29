@@ -23,38 +23,6 @@
 PROPS_TOOLS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 COMPARE_SCRIPT="$PROPS_TOOLS_DIR/CompareFile.py"
-
-# Manifest fields: file, first-field marker, columns, reference, tolerance, abs flag.
-# No physical interpretation or reference generation belongs in this comparator.
-run_record_file_props() {
-  local actual marker columns reference tolerance absolute
-  local failed=0
-  while read -r actual marker columns reference tolerance absolute; do
-    [[ -z "$actual" || "$actual" == \#* ]] && continue
-    if [ ! -f "$actual" ] || [ ! -s "$reference" ]; then
-      echo "Missing record input or reference: $actual $reference" >&2
-      failed=1
-      continue
-    fi
-    local selected
-    selected=$(mktemp)
-    awk -v marker="$marker" -v columns="$columns" '
-      BEGIN {count=split(columns, fields, ",")}
-      $1==marker {for (i=1; i<=count; ++i) printf "%s%s", $(fields[i]), (i==count ? "\n" : " ")}
-    ' "$actual" >"$selected"
-    local actual_rows reference_rows
-    actual_rows=$(wc -l <"$selected")
-    reference_rows=$(wc -l <"$reference")
-    if [ "$actual_rows" -ne "$reference_rows" ] ||
-       grep -Eiwq 'nan|[+-]?inf(inity)?' "$selected" "$reference" ||
-       ! python3 "$COMPARE_SCRIPT" "$selected" "$reference" -tol "$tolerance" -abs "$absolute"; then
-      failed=1
-    fi
-    rm -f "$selected"
-  done <records.compare
-  echo "CompareOutputRecords_pass $failed" >>"$props_result_file"
-}
-
 COMPARE_AMN_SCRIPT="$PROPS_TOOLS_DIR/compare_amn.py"
 COMPARE_MMN_SCRIPT="$PROPS_TOOLS_DIR/compare_mmn.py"
 CUBE_TOOL="$PROPS_TOOLS_DIR/cube_tool.py"
@@ -89,6 +57,38 @@ sanitize_result_key() {
   echo "$1" | sed 's/[^A-Za-z0-9_]/_/g'
 }
 
+record_compare_status() {
+  result_file=$1
+  result_key=$2
+  compare_status=$3
+
+  if [ "$compare_status" -ne 0 ]; then
+    case "$result_file" in
+      result.ref | */result.ref | result.ref.new | */result.ref.new)
+        echo "Error: refusing to record failed comparison $result_key in $result_file" >&2
+        rm -f "$result_file"
+        exit "$compare_status"
+        ;;
+    esac
+  fi
+  echo "$result_key $compare_status" >> "$result_file"
+}
+
+run_and_record_status() {
+  result_file=$1
+  result_key=$2
+  shift 2
+
+  # A failed check remains useful data in result.out, but it must never be
+  # accepted as the expected value while generating result.ref.
+  if "$@"; then
+    command_status=0
+  else
+    command_status=$?
+  fi
+  record_compare_status "$result_file" "$result_key" "$command_status"
+}
+
 record_compare_result() {
   result_file=$1
   result_key=$2
@@ -96,14 +96,28 @@ record_compare_result() {
   cal_file=$4
   accuracy=${5:-8}
   use_abs=${6:-0}
+  compare_type=${7:-}
 
   if [ ! -f "$ref_file" ] || [ ! -f "$cal_file" ]; then
-    echo "$result_key 1" >> "$result_file"
-    return
+    record_compare_status "$result_file" "$result_key" 1
+    return $?
   fi
 
-  python3 $COMPARE_SCRIPT "$ref_file" "$cal_file" "$accuracy" -abs "$use_abs"
-  echo "$result_key $?" >> "$result_file"
+  if [ -n "$compare_type" ]; then
+    if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" \
+      -abs "$use_abs" -com_type "$compare_type"; then
+      compare_status=0
+    else
+      compare_status=$?
+    fi
+  else
+    if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" -abs "$use_abs"; then
+      compare_status=0
+    else
+      compare_status=$?
+    fi
+  fi
+  record_compare_status "$result_file" "$result_key" "$compare_status"
 }
 
 # props_init RESULT_FILE
