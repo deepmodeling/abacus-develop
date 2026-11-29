@@ -14,3 +14,9 @@ This section provides guidelines and resources for developers working on the ABA
    input_availability.md
    input_validation.md
    agent_governance.md
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Parallel Interfaces
+
+   parallel_shared_memory.md
