@@ -319,7 +319,7 @@ void assemble_print_stress(const UnitCell& ucell,
                            const LCAOStressParts& sparts,
                            ModuleBase::matrix& scs)
 {
-    const auto& input = PARAM.inp;
+    const Input_para &input = PARAM.inp;
     for (int i = 0; i < 3; i++)
     {
         for (int j = 0; j < 3; j++)

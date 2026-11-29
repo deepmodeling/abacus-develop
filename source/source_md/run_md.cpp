@@ -23,6 +23,7 @@
 #include "source_md/module_plumed/plumed_interface.h"
 #include "verlet.h"
 
+#include <functional>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -78,7 +79,7 @@ void md_line(
     std::vector<ModuleBase::Vector3<double>> plumed_forces;
     double plumed_cell[9];
 
-    auto run_plumed_step = [&](const int istep)
+    std::function<void(int)> run_plumed_step = [&](const int istep)
     {
         std::vector<LocalAtom> &atoms = mdcell.owned_atoms();
         const double lat0 = mdcell.lat0();
@@ -109,7 +110,7 @@ void md_line(
     const std::string stru_out_dir = param_in.globalv.global_stru_dir;
     const std::string restart_stru = param_in.globalv.global_out_dir + "STRU_restart";
 
-    auto log_written_file = [&](const std::string &filename)
+    std::function<void(const std::string &)> log_written_file = [&](const std::string &filename)
     {
         if (my_rank != 0)
         {
@@ -119,7 +120,7 @@ void md_line(
         GlobalV::ofs_running << "Write file: " << full_path << '\n';
     };
 
-    auto write_stru_frame =
+    std::function<void(int, const std::string &, bool, bool)> write_stru_frame =
         [&](const int current_step, const std::string &filename, const bool append, const bool include_force)
     {
         if (mdcell.has_backing_unitcell())

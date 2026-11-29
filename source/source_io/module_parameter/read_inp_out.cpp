@@ -191,7 +191,7 @@ The optional second integer controls the output precision. If not provided, the 
                 ModuleBase::WARNING_QUIT("ReadInput", "out_sol takes 1 or 2 integers");
             }
             // The whole token must be an integer: std::stoi alone accepts "6junk".
-            auto parse_int = [](const std::string& text) {
+            int (*parse_int)(const std::string&) = [](const std::string& text) {
                 size_t parsed = 0;
                 int value = 0;
                 try

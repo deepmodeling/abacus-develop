@@ -135,8 +135,11 @@ void output_vacuum_level(
     }
 
     // get the average along the direction in real space
-    auto average = [](const int &ny, const int &nxyz, const int &nrxx, const int &nplane, const int &startz_current,
-                       const int &direction, const int &length, const double *v, double *ave, bool abs)
+    void (*average)(
+        const int &, const int &, const int &, const int &, const int &, const int &, const int &, const double *,
+        double *, bool) = [](const int &ny, const int &nxyz, const int &nrxx, const int &nplane,
+                              const int &startz_current, const int &direction, const int &length, const double *v,
+                              double *ave, bool abs)
     {
         for (int ir = 0; ir < nrxx; ++ir)
         {
@@ -303,12 +306,8 @@ void out_force_parts(
 
         const ModuleBase::matrix *extra[] = {
             &result.vdw, &result.static_field, &result.gate, &result.solvent, &result.onsite, &result.pcc};
-        const char *labels[] = {
-            "VDW      FORCE (eV/Angstrom)",
-            "EFIELD   FORCE (eV/Angstrom)",
-            "GATEFIELD FORCE (eV/Angstrom)",
-            "IMP_SOL  FORCE (eV/Angstrom)",
-            "ONSITE_PROJ FORCE (eV/Angstrom)",
+        const char *labels[] = {"VDW      FORCE (eV/Angstrom)", "EFIELD   FORCE (eV/Angstrom)",
+            "GATEFIELD FORCE (eV/Angstrom)", "IMP_SOL  FORCE (eV/Angstrom)", "ONSITE_PROJ FORCE (eV/Angstrom)",
             "PCC      FORCE (eV/Angstrom)"};
         for (int i = 0; i < 6; ++i)
         {
