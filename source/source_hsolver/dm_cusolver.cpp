@@ -6,6 +6,7 @@
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
+#include "source_base/tool_title.h"
 #include "source_estate/elecstate_tools.h"
 #include <algorithm>
 #include <cstdlib>
@@ -38,6 +39,7 @@ void dm_from_cusolver(Diag_Cusolver_gvd* solver, const double* weights, const in
                      int* full_desc)
 {
     ModuleBase::timer::start("HSolverLCAO", "dm_from_cusolver");
+    ModuleBase::TITLE("HSolverLCAO", "dm_from_cusolver", false);
     const bool root = layout.irproc() == 0 && layout.icproc() == 0;
     const bool serial = layout.nrproc() == 1 && layout.ncproc() == 1;
     const int context = layout.ictxt();
@@ -72,7 +74,8 @@ void dm_from_cusolver(Diag_Cusolver_gvd* solver, const double* weights, const in
         const int block_size = layout.nb();
         for (int column = 0; column < n; column += block_size)
         {
-            const int columns = std::min(block_size, n - column);
+            const int remaining_columns = n - column;
+            const int columns = std::min(block_size, remaining_columns);
             const int first = column + 1;
             Cpdgemr2d(n, columns, host_dm, 1, first, full_desc,
                       distributed_dm, 1, first, distributed_desc, context);

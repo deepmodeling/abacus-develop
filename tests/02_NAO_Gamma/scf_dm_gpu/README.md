@@ -1,3 +1,6 @@
 Automatic Gamma GPU density matrix using the unchanged scf_out_dm energy reference.
-Run through Autotest.sh with -n 1 and -n 4 to cover both MPI layouts.
+Requires one node and one visible GPU per rank (`CUDA_VISIBLE_DEVICES=0`).
+CUDA CI runs Autotest.sh with -n 1 and -n 4 and requires the function-entry marker
+`==> HSolverLCAO::dm_from_cusolver` in OUT.autotest/running_scf.log, so CPU DM
+cannot satisfy the activation check.
 The block size of 3 exercises several DM transfers and a partial final block.
