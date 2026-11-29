@@ -1484,10 +1484,11 @@ For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degener
                     const std::string path = para.globalv.global_readin_dir + file;
                     if (!std::ifstream(path))
                     {
-                        ModuleBase::WARNING_QUIT("ReadInput",
-                            "abs_gauge velocity_comm requires " + path
-                            + ". Export matching text CSR matrices with out_hsr 1 "
-                              "in the SCF or NSCF calculation, or select abs_gauge velocity explicitly.");
+                        const std::string message =
+                            "abs_gauge velocity_comm requires " + path +
+                            ". Export matching text CSR matrices with out_hsr 1 "
+                            "in the SCF or NSCF calculation, or select abs_gauge velocity explicitly.";
+                        ModuleBase::WARNING_QUIT("ReadInput", message);
                     }
                 }
             }

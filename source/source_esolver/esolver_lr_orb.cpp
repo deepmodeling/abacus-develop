@@ -79,22 +79,11 @@ void ModuleESolver::ESolver_LR<T, TR>::setup_eigenvectors_X()
 template <typename T, typename TR>
 void ModuleESolver::ESolver_LR<T, TR>::set_X_initial_guess()
 {
-    const std::size_t spatial_kpoints = this->nk;
-    const std::size_t largest_spin_size = openshell ? spatial_kpoints * std::max(npairs[0], npairs[1]) : 0;
-    const std::size_t state_count = this->nstates;
-    const T amplitude = static_cast<T>(1.0) / static_cast<T>(nk);
-
+    std::vector<std::vector<std::pair<int, int>>> pair_orders;
     for (int is = 0; is < this->nspin; ++is)
     {
         const int &no = this->nocc[is];
         const int &nv = this->nvirt[is];
-        const int &np = this->npairs[is];
-        const Parallel_Blkcyclic &px = this->paraX_[is];
-        const bool spin_down = is == 1;
-        const std::size_t spin_size = spatial_kpoints * np;
-        const std::size_t spin_offset = openshell && spin_down ? spatial_kpoints * paraX_[0].size() : 0;
-        const int output_spin = openshell ? 0 : is;
-        T *const amplitudes = X[output_spin].data<T>();
 
         // if (E_{lumo}-E_{homo-1} < E_{lumo+1}-E{homo}), mode = 0, else 1(smaller first)
         bool ix_mode = false; // default
@@ -114,37 +103,16 @@ void ModuleESolver::ESolver_LR<T, TR>::set_X_initial_guess()
         }
         this->ofs_running_ << "mode of X-index: " << ix_mode << std::endl;
 
-        /// global index map between (i,c) and ix
-        ModuleBase::matrix ioiv2ix;
-        std::vector<std::pair<int, int>> ix2ioiv;
         std::pair<ModuleBase::matrix, std::vector<std::pair<int, int>>> indexmap =
             LR_Util::set_ix_map_diagonal(ix_mode, no, nv);
-
-        ioiv2ix = std::move(std::get<0>(indexmap));
-        ix2ioiv = std::move(std::get<1>(indexmap));
-
-        for (std::size_t ib = 0; ib < state_count; ++ib)
-        {
-            const LR_Util::SpinTransitionGuess guess =
-                openshell ? LR_Util::open_shell_spin_guess(ib, spin_size, largest_spin_size, spin_down)
-                          : LR_Util::SpinTransitionGuess{ib, 1};
-            if (guess.sign == 0)
-            {
-                continue;
-            }
-            const std::size_t ipair = guess.transition % np;
-            const int occ_global = std::get<0>(ix2ioiv[ipair]);  // occ
-            const int virt_global = std::get<1>(ix2ioiv[ipair]); // virt
-            if (px.in_this_processor(virt_global, occ_global))
-            {
-                const std::size_t ik = guess.transition / np;
-                const std::size_t local_pair =
-                    static_cast<std::size_t>(px.icloc(occ_global)) * px.nrloc() + px.irloc(virt_global);
-                const std::size_t offset = ib * nloc_per_state + spin_offset + ik * px.size() + local_pair;
-                amplitudes[offset] = guess.sign > 0 ? amplitude : -amplitude;
-            }
-        }
+        pair_orders.emplace_back(std::move(indexmap.second));
     }
+    std::vector<T *> amplitudes;
+    for (ct::Tensor &guess : X)
+    {
+        amplitudes.push_back(guess.data<T>());
+    }
+    LR_Util::assemble_initial_guesses(nk, nstates, openshell, paraX_, pair_orders, amplitudes);
 }
 
 template <typename T, typename TR>
