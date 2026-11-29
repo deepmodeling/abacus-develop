@@ -22,7 +22,7 @@ scf_smallg_spin2
 scf_in_dmr_GaAs
 scf_in_dmr_Si
 scf_in_restart
-#scf_in_dmr_Si_spin2_hasbug
+scf_in_dmr_Si_spin2
 #scf_in_hr_hasbug
 scf_out_dos_spin2
 scf_out_wf
