@@ -2,11 +2,12 @@ scf_pp_upf1
 scf_pp_upf201
 scf_pp_sg15
 scf_pp_gth
+scf_gga_grad2_spin4
 scf_angle_spin4
 scf_u_spin1
 scf_u_spin2
 scf_u_spin4
-#scf_u_ramp
+scf_u_ramp
 scf_vdw3abc
 scf_solvation
 scf_eadd
@@ -15,7 +16,7 @@ scf_eminus
 scf_eminus_spin2
 scf_bspline
 scf_0atoms
-#scf_symm_prec
+scf_symm_prec
 scf_smallg_spin1
 scf_smallg_spin2
 scf_in_dmr_GaAs
@@ -68,5 +69,7 @@ get_pchg_k
 get_s
 scf_bisecuo_gpu
 scf_out_chg_tau
+scf_deltaspin2
+scf_deltaspin4
 scf_nspin4_nsoc_hr
 scf_nspin4_soc_hr

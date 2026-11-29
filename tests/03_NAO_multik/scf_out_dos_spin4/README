@@ -1,1 +1,1 @@
-Func:LCAO/SOC(lspinorb=1); Sys:AsGa; Ref:energy
+LCAO/SOC (lspinorb=1) GaAs; checks energy, force, stress and total DOS
