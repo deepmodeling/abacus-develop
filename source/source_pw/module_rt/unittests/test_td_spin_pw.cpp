@@ -11,34 +11,48 @@ TEST_F(Observables, SOCTorqueMatchesCommutator)
     const std::string mag_partition = "none";
     pw::TDSpinPW<double, Device> observer;
     observer.initialize(cell_, basis_, basis_, kv_, sf_, pp_, mag_partition, "", 0.0, true);
-    const pw::TDSpinResultPW actual = observer.cal_mag_torque(*psi_, state_, a, a, {}, nullptr);
-    const Vector beta = projectors(a, {});
     const int n = psi_->get_nbasis();
-    double signal = 0;
-    for (int axis = 0; axis < 3; ++axis)
+    const size_t atom_values = 3 * cell_.nat;
+    const std::vector<ModuleBase::Vector3<double>> ion_vels[] = {
+        {{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}}, {{0.04, -0.02, 0.01}, {-0.03, 0.01, 0.02}}};
+    for (const std::vector<ModuleBase::Vector3<double>> &vel : ion_vels)
     {
-        double total = 0;
-        for (int atom = 0; atom < cell_.nat; ++atom)
+        SCOPED_TRACE(vel[0].x);
+        const Vector beta = projectors(a, vel);
+        const hamilt::NLOrbData<double, Device> orbs = project_orbs(a, vel, beta);
+        const pw::TDSpinResultPW shared = observer.cal_mag_torque(*psi_, state_, a, a, vel, &orbs);
+        const pw::TDSpinResultPW actual = observer.cal_mag_torque(*psi_, state_, a, a, vel, nullptr);
+        ASSERT_EQ(actual.atom_soc.size(), atom_values);
+        ASSERT_EQ(shared.atom_soc.size(), actual.atom_soc.size());
+
+        double signal = 0;
+        for (int axis = 0; axis < 3; ++axis)
         {
-            double expected = 0;
-            for (int band = 0; band < psi_->get_nbands(); ++band)
+            double total = 0;
+            for (int atom = 0; atom < cell_.nat; ++atom)
             {
-                const Complex *data = psi_->get_pointer() + band * n;
-                const Vector x(data, data + n);
-                const Vector sx = pauli(x, axis);
-                const Vector hx = nonlocal(beta, x, atom);
-                const Vector hsx = nonlocal(beta, sx, atom);
-                const Vector shx = pauli(hx, axis);
-                const Complex commutator = inner(x, hsx) - inner(x, shx);
-                expected += state_.wg(0, band) * std::real(Complex(0, 0.5) * commutator);
+                double expected = 0;
+                for (int band = 0; band < psi_->get_nbands(); ++band)
+                {
+                    const Complex *data = psi_->get_pointer() + band * n;
+                    const Vector x(data, data + n);
+                    const Vector sx = pauli(x, axis);
+                    const Vector hx = nonlocal(beta, x, atom);
+                    const Vector hsx = nonlocal(beta, sx, atom);
+                    const Vector shx = pauli(hx, axis);
+                    const Complex commutator = inner(x, hsx) - inner(x, shx);
+                    expected += state_.wg(0, band) * std::real(Complex(0, 0.5) * commutator);
+                }
+                EXPECT_NEAR(actual.atom_soc[3 * atom + axis], expected, 1e-10);
+                EXPECT_NEAR(shared.atom_soc[3 * atom + axis], actual.atom_soc[3 * atom + axis], 1e-10);
+                total += expected;
+                signal += std::abs(expected);
             }
-            EXPECT_NEAR(actual.atom_soc[3 * atom + axis], expected, 1e-10);
-            total += expected;
-            signal += std::abs(expected);
+            EXPECT_NEAR(actual.soc[axis], total, 1e-10);
+            EXPECT_NEAR(shared.soc[axis], actual.soc[axis], 1e-10);
         }
-        EXPECT_NEAR(actual.soc[axis], total, 1e-10);
+        EXPECT_GT(signal, 1e-8);
     }
-    EXPECT_GT(signal, 1e-8);
 }
 
 TEST_F(Observables, DensityMomentsAndPeriodicVoronoi)
