@@ -48,9 +48,9 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
         {
             real_number ?
               exx_nao.exd->exx_iter_finish(kv, ucell, *p_hamilt, *pelec, &dm,
-                pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver, ofs_running) :
+                pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver) :
               exx_nao.exc->exx_iter_finish(kv, ucell, *p_hamilt, *pelec, &dm,
-                pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver, ofs_running);
+                pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver);
         }
     }
 #endif
