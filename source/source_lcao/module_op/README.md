@@ -79,7 +79,7 @@ tables and projectors** — not from the Hamiltonian or the density matrix.
 ## Build and test
 
 ```bash
-cmake -S . -B build
+cmake -S . -B build -DBUILD_TESTING=ON
 cmake --build build -j --target abacus MODULE_LCAO_pos_op_csr_test MODULE_LCAO_angmom_op_mat_test
 ctest --test-dir build -R "MODULE_LCAO_pos_op_csr_test|MODULE_LCAO_angmom_op_mat_test" --output-on-failure
 ```

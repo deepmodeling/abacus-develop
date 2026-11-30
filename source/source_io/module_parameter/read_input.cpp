@@ -494,12 +494,12 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos and out_mat_xc take one or two tokens. Their vector domains skip the
-    // whole-token validation of the scalar readers, so check that every supplied
-    // token is a complete value before any read hook runs.
+    // out_dos, out_mat_xc and out_mat_p take one or two tokens. Their vector
+    // domains skip the whole-token validation of the scalar readers, so check
+    // that every supplied token is a complete value before any read hook runs.
     for (const ModuleIO::Input_Item* item : this->readvalue_items)
     {
-        const bool starts_with_boolean = item->label == "out_mat_xc";
+        const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p";
         if (!starts_with_boolean && item->label != "out_dos")
         {
             continue;

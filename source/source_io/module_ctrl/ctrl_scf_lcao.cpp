@@ -793,6 +793,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     if (inp.out_mat_p[0])
     {
         ModuleBase::ensure_directory(global_mat_dir);
+        const bool is_output_rank = (my_rank == 0);
         Momentum_op::calculate(istep,
                                ucell,
                                gd,
@@ -800,7 +801,9 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                pv,
                                orb,
                                global_mat_dir,
-                               inp);
+                               inp,
+                               is_output_rank,
+                               &ofs_running);
     }
 
     //------------------------------------------------------------------

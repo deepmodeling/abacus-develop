@@ -1,6 +1,7 @@
 #ifndef MOMENTUM_OP_MAT_H
 #define MOMENTUM_OP_MAT_H
 
+#include <fstream>
 #include <string>
 
 struct Input_para;
@@ -35,6 +36,8 @@ namespace Momentum_op
  * @param orb              local atomic orbital descriptor
  * @param output_dir       directory prefix for the output files (e.g. "MAT/")
  * @param inp              INPUT parameters, including out_mat_p and out_app_flag
+ * @param is_output_rank   whether this rank assembles and writes the serial matrices
+ * @param ofs_running      running log stream on the output rank; may be nullptr
  */
 void calculate(const int istep,
                const UnitCell& ucell,
@@ -43,7 +46,9 @@ void calculate(const int istep,
                const Parallel_Orbitals& pv,
                const LCAO_Orbitals& orb,
                const std::string& output_dir,
-               const Input_para& inp);
+               const Input_para& inp,
+               const bool is_output_rank,
+               std::ofstream* ofs_running);
 
 } // namespace Momentum_op
 
