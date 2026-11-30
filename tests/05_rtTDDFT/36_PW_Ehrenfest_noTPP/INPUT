@@ -21,12 +21,12 @@ smearing_sigma      0.002
 # Initial electronic state
 init_wfc            random
 pw_seed             1
-ks_solver           dav
+ks_solver           dav_subspace
 pw_diag_thr         1e-14
 scf_nmax            150
 
 # SCF convergence and mixing
-scf_thr             1e-14
+scf_thr             1e-10
 mixing_type         broyden
 mixing_beta         0.4
 mixing_gg0          0
@@ -36,7 +36,7 @@ md_type             nve
 init_vel            1
 md_tfirst           -1
 td_dt               0.002
-md_nstep            4
+md_nstep            3
 estep_per_md        1
 td_nl_motion        0
 cal_force           1

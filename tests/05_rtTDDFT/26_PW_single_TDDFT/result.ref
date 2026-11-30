@@ -1,8 +1,8 @@
-etotref -28.57945088639215
-etotperatomref -14.2897254432
-totalforceref 8.268632
+etotref -28.5794610082245
+etotperatomref -14.2897305041
+totalforceref 8.266490
 CompareCurrent_pass 0
 Comparetd_energy_txt_pass 0
 Comparecurrent_ion_txt_pass 0
 Comparecurrent_eion_txt_pass 0
-totaltimeref 4.01
+totaltimeref 7.72

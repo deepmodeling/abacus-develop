@@ -362,8 +362,8 @@ struct Input_para
 
     ///< space domain parameters
     ///< length gauge
-    double td_lcut1 = 0.05;
-    double td_lcut2 = 0.95;
+    double td_lcut1 = 0.0;
+    double td_lcut2 = 1.0;
 
     ///< time domain parameters
     ///< Gauss

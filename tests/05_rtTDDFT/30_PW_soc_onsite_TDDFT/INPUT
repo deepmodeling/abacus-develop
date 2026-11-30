@@ -27,7 +27,7 @@ smearing_sigma      0.01
 init_wfc            file binary
 init_chg            wfc
 read_file_dir       ./
-ks_solver           cg
+ks_solver           dav_subspace
 pw_diag_thr         1e-8
 # Accept the saved magnetic state after one initial SCF iteration.
 scf_nmax            1

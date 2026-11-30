@@ -27,7 +27,7 @@ smearing_sigma      0.002
 # Initial electronic state
 init_wfc            atomic+random
 pw_seed             1
-ks_solver           cg
+ks_solver           dav_subspace
 pw_diag_thr         1e-13
 scf_nmax            150
 
@@ -54,7 +54,7 @@ td_propagator       2
 td_exp_method       lanczos
 
 # External field
-td_stype            0
+td_stype            1
 td_vext             1
 td_vext_dire        1
 td_ttype            0

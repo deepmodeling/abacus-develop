@@ -787,8 +787,8 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.annotation = "cut1 of interval in length gauge";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
-        item.description = R"(Lower fractional-coordinate cutoff for the spatial modulation used in the length gauge. Let $c_1=\mathtt{td\_lcut1}$, $c_2=\mathtt{td\_lcut2}$, $D=c_2-c_1$, and $G=c_1+1-c_2$. For $G\gt 0$, the field factor is $\eta(x)=1$ when $c_1\leqslant x\lt c_2$ and $\eta(x)=-D/G$ elsewhere. The reversed outer interval makes the potential periodic and continuous and gives the field zero cell average.)";
-        item.default_value = "0.05";
+        item.description = R"(Lower fractional-coordinate cutoff for the spatial modulation used in the length gauge. The default pair `td_lcut1=0.0`, `td_lcut2=1.0` gives a linear potential throughout the cell, with a jump at the periodic boundary. Let $c_1=\mathtt{td\_lcut1}$, $c_2=\mathtt{td\_lcut2}$, $D=c_2-c_1$, and $G=c_1+1-c_2$. For $G\gt 0$, the field factor is $\eta(x)=1$ when $c_1\leqslant x\lt c_2$ and $\eta(x)=-D/G$ elsewhere.)";
+        item.default_value = "0.0";
         item.unit = "";
         read_sync_double(input.td_lcut1);
         this->add_item(item);
@@ -799,7 +799,7 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
         item.description = R"(Upper fractional-coordinate cutoff for the spatial modulation used in the length gauge. See `td_lcut1` for the field profile.)";
-        item.default_value = "0.95";
+        item.default_value = "1.0";
         item.unit = "";
         read_sync_double(input.td_lcut2);
         this->add_item(item);

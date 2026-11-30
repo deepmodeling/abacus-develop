@@ -11,10 +11,21 @@ run_tddft_props() {
   #--------------------------------------------
   # Check spin observables in rt-TDDFT
   #--------------------------------------------
+  local mag_tol=1e-8
+  if [ -f threshold ]; then
+    local mag_tol_input
+    mag_tol_input=$(get_input_key_value mag_threshold threshold)
+    mag_tol=${mag_tol_input:-$mag_tol}
+  fi
+
   for spin_file in mag_tot.txt mag_atom.txt torque_tot.txt torque_atom.txt spincur_tot.txt; do
     if [ -f "$spin_file.ref" ]; then
+      local spin_tol=1e-8
+      if [[ "$spin_file" == mag_* ]]; then
+        spin_tol=$mag_tol
+      fi
       spin_key=$(sanitize_result_key "$spin_file")
-      record_compare_result "$props_result_file" "Compare${spin_key}_pass" "$spin_file.ref" "OUT.autotest/$spin_file" 8
+      record_compare_result "$props_result_file" "Compare${spin_key}_pass" "$spin_file.ref" "OUT.autotest/$spin_file" 8 0 1 "$spin_tol"
     fi
   done
 
