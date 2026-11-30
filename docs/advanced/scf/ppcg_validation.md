@@ -4,6 +4,55 @@ The current accuracy comparison uses CG as the reference solver. Fe ground-state
 acceptance and the original strict precision stress are reported separately.
 Historical timing and CUDA results below do not certify strict eigenpair convergence.
 
+## Current unit-test coverage (2026-11-30, `1545457bd`)
+
+The CPU double-precision tests now use one 746-line source, comparable to the
+743-line neighboring LOBPCG test. Five former CPU sources and their 152-line
+matrix helper header were replaced by this file. PPCG test/support code totals
+1,875 lines, down from 4,024. Float, GPU and MPI tests retain their separate
+executables and existing checks.
+
+| Test source | Lines | Responsibility |
+|---|---:|---|
+| `test_diago_ppcg.cpp` | 746 | Analytical eigenpairs and selected numerical/status regressions |
+| `test_diago_ppcg_float.cpp` | 307 | Single precision |
+| `test_diago_ppcg_gpu.cpp` | 231 | Native CUDA operator and solver paths |
+| `test_diago_ppcg_parallel.cpp` | 414 | MPI distribution, empty ranks, pools and trace ownership |
+
+The CPU target now runs **16 tests**, including two kernel tests. A small
+parameter table checks complex standard/generalized matrices, repeated
+eigenvalues, padding and block sizes against an analytical spectrum,
+independent residuals and S-orthogonality. Retained regressions cover low-root
+recovery, Ritz interval behavior, iteration limits, invalid final residuals,
+workspace overflow, unequal band thresholds, trace opt-in/append behavior,
+direction-combination cancellation and refinement rollback. Numerical assertions
+in the retained failure reproductions keep their original thresholds.
+
+Repeated analytical matrix variants, exact operator-call counts and detailed
+internal rotation/projection/rank-export probes are archived locally. They are
+no longer mandatory CI tests. The original source suite and a SHA-256 manifest
+are at `/mnt/data/Cheerly/ppcg-tests-compact-20261130/original/` and
+`original-manifest.json`; the complete old suite can also be reconstructed at
+commit `bda7b032d`. Historical test counts below describe their original commits.
+
+Fresh builds and CTest passed: CPU/MPI **5/5**, non-MPI **2/2**, CUDA **1/1**
+(including all eight GPU cases). The checks use the build directories and thread
+settings in the commands below. The source consolidation changed no production
+solver, INPUT, application fixture or reference. Application accuracy and timing
+results retain their earlier commit attribution.
+
+```bash
+cmake --build build-review-20261124 -j4 --target MODULE_HSOLVER_ppcg \
+  MODULE_HSOLVER_ppcg_float MODULE_HSOLVER_pw MODULE_HSOLVER_ppcg_parallel
+cmake --build build-review-20261124-nompi -j4 --target MODULE_HSOLVER_ppcg MODULE_HSOLVER_ppcg_float
+cmake --build build-ppcg-ci-repro-20261125 -j4 --target MODULE_HSOLVER_ppcg_gpu
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+ctest --test-dir build-review-20261124 -V \
+  -R '^MODULE_HSOLVER_(ppcg|ppcg_float|pw|ppcg_parallel|ppcg_parallel_test)$'
+ctest --test-dir build-review-20261124-nompi -V -R '^MODULE_HSOLVER_ppcg(_float)?$'
+ctest --test-dir build-ppcg-ci-repro-20261125 -V -R '^MODULE_HSOLVER_ppcg_gpu$'
+```
+
 ## 20-band Fe cancellation fix (2026-11-28)
 
 The previously failing 20-band Fe input now converges on CPU and native CUDA
