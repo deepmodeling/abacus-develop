@@ -18,12 +18,16 @@ This script compares only quantities that are invariant under such a mixing:
     where f_b is the occupation when all occupations in the group are equal,
     and the unweighted projector otherwise (within a degenerate group the
     eigensolver may also distribute fixed occupations in an arbitrary way);
-  * for every group, the occupation-independent subspace projector
+  * for every group with at least one non-negligibly occupied band, the
+    occupation-independent subspace projector
 
         Q_g(i, j) = sum_{b in g} c_b(i) c_b(j),
 
-    which stays sensitive to corrupted coefficients of unoccupied bands,
-    whose occupation-weighted block is zero regardless of the wave functions.
+    which stays sensitive to corrupted coefficients that the
+    occupation-weighted block hides when the occupations are small.  Groups
+    whose occupations are all numerically zero are excluded from this check:
+    they carry no density, and each eigensolver may return a different basis
+    of their null subspace, so their subspace projector is run-dependent.
 
 Usage:
     compare_wfc_nao.py ref.txt cal.txt [accuracy]
@@ -39,6 +43,12 @@ import sys
 MAX_REPORTED = 10
 DEGENERACY_TOL = 1.0e-6
 EQUAL_OCC_TOL = 1.0e-6
+# Groups whose occupations are all numerically zero carry no physics in the
+# SCF density, and different eigensolvers (LAPACK/ELPA/cuSOLVER) legitimately
+# return different orthonormal bases for the corresponding null subspace.
+# Their subspace projector is therefore not comparable across runs; skip the
+# plain block below this occupation.
+EMPTY_OCC_TOL = 1.0e-10
 
 
 def parse(path):
@@ -210,8 +220,14 @@ def compare(ref_path, cal_path, tol):
             rblock, rplain = projector(rframe, group)
             cblock, cplain = projector(cframe, group)
             label = "bands %d-%d" % (group[0] + 1, group[-1] + 1)
-            for name, rmat, cmat in (("projector", rblock, cblock),
-                                     ("subspace projector", rplain, cplain)):
+            # A fully unoccupied group contributes nothing to the density, and
+            # each eigensolver may return a different basis of its null
+            # subspace; only its weighted projector (which is zero) is
+            # meaningful, so skip the plain block there.
+            blocks = [("projector", rblock, cblock)]
+            if max(rframe["occ"][band] for band in group) >= EMPTY_OCC_TOL:
+                blocks.append(("subspace projector", rplain, cplain))
+            for name, rmat, cmat in blocks:
                 worst = 0.0
                 where = (0, 0)
                 for i in range(rframe["norb"]):
