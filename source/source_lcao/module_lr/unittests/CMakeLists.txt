@@ -152,7 +152,10 @@ endif()
 
 addtest(TARGET MODULE_LR_spectrum_weights SOURCES test_spectrum_weights.cpp)
 
-addtest(TARGET MODULE_LR_util_print SOURCES test_lr_util_print.cpp)
+addtest(
+  TARGET MODULE_LR_util_print
+  LIBS base parameter device container psi
+  SOURCES test_lr_util_print.cpp)
 
 set(lr_initial_guess_sources test_lr_initial_guess.cpp)
 if(ENABLE_MPI)

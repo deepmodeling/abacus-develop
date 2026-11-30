@@ -1,5 +1,6 @@
 // LR execution flow and final spectrum/density output.
 #include "esolver_lr_lcao_tddft.h"
+#include "source_base/parallel_common.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/module_lr/hamilt_ulr.h"
@@ -195,16 +196,31 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         {
             if (this->my_rank_ == 0)
             {
-                assert(nst == LR_Util::read_value(efile_in(label), e, nst));
-                std::cout << "Rank " << this->my_rank_ << ": finish reading " << efile_in(label) << std::endl;
+                const std::string energy_file = efile_in(label);
+                const int energies_read = LR_Util::read_value(energy_file, e, nst);
+                if (energies_read != nst)
+                {
+                    const std::string message = "Failed to read excitation energies from " + energy_file;
+                    ModuleBase::WARNING_QUIT("ESolver_LR", message);
+                }
+                std::cout << "Rank " << this->my_rank_ << ": finish reading " << energy_file << std::endl;
+                this->ofs_running_ << " Read LR excitation energies from " << energy_file << '\n';
             }
-#ifdef __MPI
-            // in velocity gauge, the eigenvalues may be used to calculate the transition dipole, so we'd better
-            // broadcast them
-            MPI_Bcast(e, nst, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-#endif
-            assert(nst * dim == LR_Util::read_value(vfile_in(label), v, nst, dim));
-            std::cout << "Rank " << this->my_rank_ << ": finish reading " << vfile_in(label) << std::endl;
+            // The velocity gauge uses the excitation energies on every rank.
+            Parallel_Common::bcast_double(e, nst);
+            const std::string amplitude_file = vfile_in(label);
+            const int amplitudes_read = LR_Util::read_value(amplitude_file, v, nst, dim);
+            if (amplitudes_read != nst * dim)
+            {
+                const std::string message = "Failed to read excitation amplitudes from " + amplitude_file;
+                if (this->my_rank_ != 0)
+                {
+                    std::cerr << message << std::endl;
+                }
+                ModuleBase::WARNING_QUIT("ESolver_LR", message);
+            }
+            std::cout << "Rank " << this->my_rank_ << ": finish reading " << amplitude_file << std::endl;
+            this->ofs_running_ << " Read LR excitation amplitudes from " << amplitude_file << '\n';
         };
         std::cout << "reading the excitation states from file: \n";
         if (openshell)
