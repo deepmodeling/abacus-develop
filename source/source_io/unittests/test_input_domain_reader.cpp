@@ -1,9 +1,11 @@
+#include "source_base/module_device/device.h"
 #include "source_io/module_parameter/read_input.h"
 #include "source_io/input_help.h"
 
 #include <gtest/gtest.h>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 namespace
@@ -380,6 +382,146 @@ TEST_F(InputDomainReaderTest, RetainsExistingSpinDependencyCheck)
 {
     const std::string output = reject_input("nspin 2\nnoncolin 1\n");
     EXPECT_NE(output.find("Requires nspin==4"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, ResolvesGroupedKsSolverOptionsAndIndependentDefaults)
+{
+    struct SolverCase
+    {
+        std::string input;
+        std::string method;
+        int subspace;
+        std::string locking;
+    };
+    const SolverCase cases[] = {
+        {"ks_solver dav_subspace 2", "dav_subspace", 2, "hard"},
+        {"ks_solver dav_subspace subspace=1", "dav_subspace", 1, "hard"},
+        {"ks_solver lobpcg 2 soft", "lobpcg", 2, "soft"},
+        {"ks_solver lobpcg subspace=2 locking=soft", "lobpcg", 2, "soft"},
+        {"ks_solver lobpcg locking=soft subspace=2", "lobpcg", 2, "soft"},
+        {"ks_solver lobpcg 2 locking=soft", "lobpcg", 2, "soft"},
+        {"ks_solver lobpcg locking=soft", "lobpcg", 0, "soft"},
+        {"diag_subspace 2\nks_solver lobpcg locking=soft", "lobpcg", 2, "soft"},
+        {"ks_solver lobpcg 2\nlobpcg_locking soft", "lobpcg", 2, "soft"},
+        {"ks_solver lobpcg subspace=02 locking=soft\ndiag_subspace 2\nlobpcg_locking soft", "lobpcg", 2, "soft"},
+        {"lobpcg_locking soft\ndiag_subspace 2\nks_solver lobpcg 02 soft", "lobpcg", 2, "soft"},
+        {"ks_solver lobpcg", "lobpcg", 0, "hard"},
+        {"ks_solver cg", "cg", 0, "hard"},
+    };
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    for (const SolverCase& example : cases)
+    {
+        SCOPED_TRACE(example.input);
+        reader.clear();
+        write_input(example.input + "\n");
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.ks_solver, example.method);
+        EXPECT_EQ(input.inp.diag_subspace, example.subspace);
+        EXPECT_EQ(input.inp.lobpcg_locking, example.locking);
+    }
+}
+
+TEST_F(InputDomainReaderTest, RejectsMalformedGroupedKsSolverOptions)
+{
+    for (const std::string options : {"cg 0", "dav_subspace locking=soft", "dav_subspace 0 hard",
+                                      "lobpcg subspace=0 soft", "lobpcg 0 subspace=0", "lobpcg locking=soft locking=soft",
+                                      "lobpcg missing=0", "lobpcg subspace=", "lobpcg locking==soft",
+                                      "lobpcg subspace=2oops", "lobpcg locking=other", "lobpcg 1", "dav_subspace 3"})
+    {
+        SCOPED_TRACE(options);
+        const std::string output = reject_input("ks_solver " + options + "\n");
+        EXPECT_NE(output.find("Invalid INPUT parameter"), std::string::npos);
+    }
+    const std::string wrong_basis = reject_input("ks_solver lobpcg subspace=0\n", "lcao");
+    EXPECT_NE(wrong_basis.find("ks_solver"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, RejectsConflictingKsSolverAssignmentsInEitherOrder)
+{
+    const std::string grouped = "ks_solver lobpcg 2 soft\n";
+    for (const std::string independent : {"diag_subspace 0\n", "lobpcg_locking hard\n"})
+    {
+        const std::string key = independent.substr(0, independent.find(' '));
+        for (const std::string& values : {grouped + independent, independent + grouped})
+        {
+            SCOPED_TRACE(values);
+            const std::string output = reject_input(values);
+            EXPECT_NE(output.find("ks_solver"), std::string::npos);
+            EXPECT_NE(output.find(key), std::string::npos);
+        }
+    }
+}
+
+TEST_F(InputDomainReaderTest, KeepsIndependentLcaoSubspaceWithBareKsSolver)
+{
+    write_input("ks_solver lapack\nlr_solver dav_subspace\ndiag_subspace 2\n", "lcao");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.ks_solver, "lapack");
+    EXPECT_EQ(input.inp.lr_solver, "dav_subspace");
+    EXPECT_EQ(input.inp.diag_subspace, 2);
+}
+
+TEST_F(InputDomainReaderTest, GroupedKsSolverPreservesDeviceSelection)
+{
+    const std::string values = "device gpu\nks_solver dav_subspace subspace=2\n";
+    if (!base_device::information::probe_gpu_availability())
+    {
+        const std::string output = reject_input(values);
+        EXPECT_NE(output.find("no available GPU"), std::string::npos);
+        return;
+    }
+    write_input(values);
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.device, "gpu");
+    EXPECT_EQ(input.inp.ks_solver, "dav_subspace");
+    EXPECT_EQ(input.inp.diag_subspace, 2);
+}
+
+TEST_F(InputDomainReaderTest, WritesCanonicalGroupedKsSolverSettingsAndReadsThemBack)
+{
+    write_input("ks_solver lobpcg locking=soft subspace=2\npw_diag_ndim 6\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    const std::string written = filename + ".written";
+    reader.write_parameters(input, written);
+    std::ifstream emitted(written);
+    ASSERT_TRUE(emitted.good());
+    const std::map<std::string, std::string> expected = {
+        {"ks_solver", "lobpcg"}, {"diag_subspace", "2"}, {"lobpcg_locking", "soft"}, {"pw_diag_ndim", "6"}};
+    std::map<std::string, std::string> found;
+    std::string line;
+    while (std::getline(emitted, line))
+    {
+        std::istringstream fields(line.substr(0, line.find('#')));
+        std::string key;
+        if (fields >> key && expected.count(key))
+        {
+            std::string value;
+            std::string extra;
+            ASSERT_TRUE(fields >> value);
+            EXPECT_FALSE(fields >> extra) << line;
+            EXPECT_TRUE(found.emplace(key, value).second) << key;
+        }
+    }
+    EXPECT_EQ(found, expected);
+    ModuleIO::ReadInput rereader(0);
+    rereader.check_ntype_flag = false;
+    Parameter restored;
+    rereader.read_parameters(restored, written);
+    EXPECT_EQ(restored.inp.ks_solver, input.inp.ks_solver);
+    EXPECT_EQ(restored.inp.diag_subspace, input.inp.diag_subspace);
+    EXPECT_EQ(restored.inp.lobpcg_locking, input.inp.lobpcg_locking);
+    EXPECT_EQ(restored.inp.pw_diag_ndim, 6);
 }
 
 TEST_F(InputDomainReaderTest, RejectsPrivateSentinelsBeforeDefaultResolution)

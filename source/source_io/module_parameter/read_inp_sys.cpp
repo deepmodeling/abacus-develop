@@ -1473,11 +1473,13 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "subspace diagonalization backend for dav_subspace and lobpcg";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = R"(Subspace diagonalization backend for dav_subspace and lobpcg.
+        item.description = R"(Subspace diagonalization backend for dav_subspace and lobpcg. Both methods accept this setting as `subspace` on the `ks_solver` line.
 
 * 0: LAPACK (cuSOLVER for LOBPCG on CUDA).
-* 1: GenELPA (dav_subspace only).
-* 2: ScaLAPACK.)";
+* 1: GenELPA (CPU dav_subspace, requires MPI and ELPA).
+* 2: ScaLAPACK (requires MPI).
+
+GPU dav_subspace always uses its device eigensolver regardless of this setting.)";
         item.default_value = "0";
         item.set_availability("basis_type==pw and (ks_solver==dav_subspace or ks_solver==lobpcg)");
         read_sync_int(input.diag_subspace);

@@ -54,6 +54,19 @@ For plane-wave basis,
 * bpcg: The BPCG method, which is a block-parallel Conjugate Gradient (CG) method, typically exhibits higher acceleration in a GPU environment. The BPCG method is currently under testing and is not recommended for use.
 * lobpcg: The locally optimal block preconditioned conjugate gradient method for CPU and GPU.
 
+The plane-wave solvers `dav_subspace` and `lobpcg` accept options after the method name:
+
+* `ks_solver dav_subspace 2` and `ks_solver dav_subspace subspace=2` both set `diag_subspace` to 2.
+* `ks_solver lobpcg 2 soft` and `ks_solver lobpcg subspace=2 locking=soft` set `diag_subspace` and `lobpcg_locking`.
+
+Positional order is subspace, then locking (LOBPCG only). Named options can follow positional values,
+as in `ks_solver lobpcg 2 locking=soft`, or appear in any order on their own.
+Use lowercase keys and keep each `key=value` in one token. Each option can appear once in a group.
+An omitted option uses its independent INPUT setting or its default (subspace 0, locking hard).
+A grouped option and its independent setting must agree if both are supplied.
+`INPUT.info` writes the bare method and the resolved independent settings.
+See `diag_subspace` for backend support. The separate `pw_diag_ndim` controls Davidson workspace size.
+
 For numerical atomic orbitals basis,
 
 * lapack: Use LAPACK to diagonalize the Hamiltonian, only used for serial version
@@ -1111,7 +1124,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.annotation = "locking policy for LOBPCG";
         item.category = "Plane wave related variables";
         item.type = "String";
-        item.description = R"(The default hard keeps converged bands fixed to reduce computation. With soft, these bands continue to be refined, which can help when closely spaced bands converge slowly, with more work per iteration.)";
+        item.description = R"(The default hard keeps converged bands fixed to reduce computation. With soft, these bands continue to be refined, which can help when closely spaced bands converge slowly, with more work per iteration. You can also set this option with `ks_solver lobpcg locking=soft` or `locking=hard`.)";
         item.default_value = "hard";
         item.unit = "";
         item.set_availability("basis_type==pw and ks_solver==lobpcg");

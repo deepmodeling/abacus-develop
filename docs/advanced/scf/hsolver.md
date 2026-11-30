@@ -4,7 +4,7 @@
 
 Method of explicit solving KS-equation can be chosen by variable "ks_solver" in INPUT file.
 
-When "basis_type = pw", `ks_solver` can be `cg`, `bpcg` or `dav`. The default setting `cg` is recommended, which is band-by-band conjugate gradient diagonalization method. There is a large probability that the use of setting of `dav` , which is block Davidson diagonalization method, can be tried to improve performance.  
+With `basis_type pw`, the default solver is the band-by-band conjugate gradient method (`cg`). Other choices include `bpcg`, `dav`, `dav_subspace` and `lobpcg`. The last two also accept options on the solver line. For example, `ks_solver lobpcg 0 soft` is equivalent to setting `ks_solver lobpcg`, `diag_subspace 0` and `lobpcg_locking soft` on separate lines. The same options can be written as `ks_solver lobpcg subspace=0 locking=soft`. See the [parameter reference](../input_files/input-main.md#ks-solver) for backend availability.
 
 When "basis_type = lcao", `ks_solver` can be `genelpa` or `scalapack_gvx`. The default setting `genelpa` is recommended, which is based on ELPA (EIGENVALUE SOLVERS FOR PETAFLOP APPLICATIONS) (https://elpa.mpcdf.mpg.de/) and the kernel is auto choosed by GENELPA(https://github.com/pplab/GenELPA), usually faster than the setting of "scalapack_gvx", which is based on ScaLAPACK(Scalable Linear Algebra PACKage)  
 

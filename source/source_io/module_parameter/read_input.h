@@ -73,6 +73,8 @@ class ReadInput
     /// Validate explicit domains, read values, resolve defaults and validate
     /// resolved domains. Return diagnostics before entering the calculation.
     std::string prepare_input(Parameter& param);
+    /// Expand grouped ks_solver options into the existing scalar INPUT items before validation.
+    std::string normalize_ks_solver_options();
     /**
      * @brief Resolve the primary H/S output options and their legacy aliases.
      *

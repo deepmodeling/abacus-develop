@@ -16,6 +16,7 @@
 #include <cctype>
 #include <limits.h>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include "source_base/formatter.h"
 #include "source_base/fs_compat.h"
@@ -63,6 +64,52 @@ bool is_boolean_token(const std::string& token)
     const std::string lower = FmtCore::lower(token);
     return std::find(true_literals.begin(), true_literals.end(), lower) != true_literals.end()
            || std::find(false_literals.begin(), false_literals.end(), lower) != false_literals.end();
+}
+
+// Collect the grouped options before merging them with any independent INPUT lines.
+std::string parse_ks_solver_options(const std::vector<std::string>& tokens,
+                                    std::map<std::string, std::string>& options)
+{
+    const std::string& method = tokens.front();
+    if (method != "dav_subspace" && method != "lobpcg")
+    {
+        return "Grouped options are supported only for dav_subspace and lobpcg.";
+    }
+
+    std::vector<std::string> keys = {"subspace"};
+    if (method == "lobpcg") { keys.push_back("locking"); }
+    bool named = false;
+    for (size_t i = 1; i < tokens.size(); ++i)
+    {
+        const std::string& token = tokens[i];
+        const size_t equals = token.find('=');
+        std::string key;
+        std::string value;
+        if (equals == std::string::npos)
+        {
+            if (named) { return "Positional options must precede named options."; }
+            if (i > keys.size()) { return "Too many positional options for " + method + "."; }
+            key = keys[i - 1];
+            value = token;
+        }
+        else
+        {
+            named = true;
+            if (equals == 0 || equals + 1 == token.size() || token.find('=', equals + 1) != std::string::npos)
+            {
+                return "Expected a single key=value token, got '" + token + "'.";
+            }
+            key = token.substr(0, equals);
+            value = token.substr(equals + 1);
+            if (std::find(keys.begin(), keys.end(), key) == keys.end())
+            {
+                return "Unknown option '" + key + "' for " + method + ". Valid keys: " + longstring(keys) + ".";
+            }
+        }
+        const std::string label = key == "subspace" ? "diag_subspace" : "lobpcg_locking";
+        if (!options.emplace(label, value).second) { return "Duplicate grouped option '" + key + "'."; }
+    }
+    return "";
 }
 } // namespace
 
@@ -486,6 +533,9 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
 
 std::string ReadInput::prepare_input(Parameter& param)
 {
+    const std::string solver_error = this->normalize_ks_solver_options();
+    if (!solver_error.empty()) { return solver_error; }
+
     // Validate original tokens before any reader or default hook can discard
     // an invalid value. In particular, std::stoi alone accepts numeric prefixes.
     std::string errors;
@@ -628,6 +678,51 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += entry.second.domain.validate_requirements(entry.first, values);
     }
     return errors;
+}
+
+std::string ReadInput::normalize_ks_solver_options()
+{
+    const auto grouped = std::find_if(readvalue_items.begin(), readvalue_items.end(), [](const Input_Item* item) {
+        return item->label == "ks_solver" && item->str_values.size() > 1;
+    });
+    if (grouped == readvalue_items.end()) { return ""; }
+
+    Input_Item& solver = **grouped;
+    const std::string supplied = longstring(solver.str_values);
+    std::map<std::string, std::string> options;
+    const std::string syntax_error = parse_ks_solver_options(solver.str_values, options);
+    if (!syntax_error.empty()) { return input_diagnostic(solver.label, supplied, "supplied", syntax_error); }
+
+    for (auto& entry : input_lists)
+    {
+        const auto option = options.find(entry.first);
+        if (option == options.end()) { continue; }
+        Input_Item& item = entry.second;
+        const std::string& value = option->second;
+        const std::vector<std::string> tokens = {value};
+        const std::string error = item.domain.validate_explicit(item.label, tokens);
+        if (!error.empty()) { return "In grouped ks_solver options:\n" + error; }
+
+        // Presence in the explicit input list also distinguishes an empty line from an omitted one.
+        if (std::find(readvalue_items.begin(), readvalue_items.end(), &item) == readvalue_items.end())
+        {
+            item.str_values = tokens;
+            readvalue_items.push_back(&item);
+            continue;
+        }
+        const std::string independent_error = item.domain.validate_explicit(item.label, item.str_values);
+        if (!independent_error.empty()) { return independent_error; }
+        const std::string& independent = item.str_values.front();
+        const bool equal = item.label == "diag_subspace" ? std::stoi(independent) == std::stoi(value)
+                                                        : independent == value;
+        if (!equal)
+        {
+            const std::string conflict = "Grouped value '" + value + "' conflicts with " + item.label + " " + independent + ".";
+            return input_diagnostic(solver.label, supplied, "supplied", conflict);
+        }
+    }
+    solver.str_values.resize(1);
+    return "";
 }
 
 void ReadInput::normalize_occ_mat_options(Parameter& param)
