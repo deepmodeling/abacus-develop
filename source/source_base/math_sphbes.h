@@ -17,11 +17,11 @@ class Sphbes
     ~Sphbes();
 
     /**
-     * @brief spherical bessel jl(qr)
+     * @brief spherical bessel jl(qr); the zero limit is used only for qr == 0.
      * 
      * @param msh [in] number of grid points
-     * @param r [in] radial grid
-     * @param q [in] k_radial
+     * @param r [in] strictly increasing radial grid, r[i] >= 0
+     * @param q [in] nonnegative radial wave number, q >= 0
      * @param l [in] angular momentum
      * @param jl [out] jl spherical bessel function
      */
@@ -35,13 +35,14 @@ class Sphbes
     );
 
     /**
-     * @brief derivative of spherical bessel djl(qr)/d(qr)
+     * @brief derivative of spherical bessel djl(qr)/d(qr).
+     * Multiply by q for a radial derivative, or by r for a wave-number derivative.
      * 
      * @param msh [in] number of grid points
-     * @param r [in] radial grid
-     * @param q [in] k_radial
+     * @param r [in] strictly increasing radial grid, r[i] >= 0
+     * @param q [in] nonnegative radial wave number, q >= 0
      * @param l [in] angular momentum
-     * @param jl [out] jl spherical bessel function
+     * @param jl [out] derivative with respect to the dimensionless argument qr
      */
     static void dSpherical_Bessel_dx
     (
@@ -56,8 +57,8 @@ class Sphbes
      * @brief spherical bessel
      * 
      * @param msh [in] number of grid points
-     * @param r [in] radial grid
-     * @param q [in] k_radial
+     * @param r [in] strictly increasing radial grid, r[i] >= 0
+     * @param q [in] nonnegative radial wave number, q >= 0
      * @param l [in] angular momentum
      * @param jl [out] jl spherical bessel function
      * @param sjp [out] sjp[i] is assigned to be 1.0. i < msh.

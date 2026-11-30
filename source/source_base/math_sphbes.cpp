@@ -331,9 +331,7 @@ double Sphbes::Spherical_Bessel_7(const int n, const double &x)
     // call BESSSJY
     BESSJY(x, order, &rj, &ry, &rjp, &ryp);
 
-    const double RTPIO2=1.2533141;
-
-    const double factor = RTPIO2 / std::sqrt(x);
+    const double factor = std::sqrt(ModuleBase::PI / (2.0 * x));
 
     return factor*rj;
 }
@@ -457,7 +455,7 @@ void Sphbes::Spherical_Bessel
         return;
     }
 
-    if (std::fabs(q) < 1.0e-8)
+    if (q == 0.0)
     {
         if (l == -1)
         {
@@ -480,7 +478,7 @@ void Sphbes::Spherical_Bessel
     }
     else
     {
-        if (std::fabs(q * r [0]) > 1.0e-8)
+        if (q * r[0] != 0.0)
         {
             ir0 = 0;//mohan modify 2007-10-13
         }
@@ -500,6 +498,19 @@ void Sphbes::Spherical_Bessel
             }
             ir0 = 1;//mohan modify 2007-10-13
         }
+        // Explicit trigonometric formulas lose digits by cancellation near the origin.
+        if (l >= 1 && l <= 6)
+        {
+            for (; ir0 < msh; ++ir0)
+            {
+                x1 = q * r[ir0];
+                if (x1 >= l)
+                {
+                    break;
+                }
+                jl[ir0] = _sphbesj_series(l, x1);
+            }
+        }
         if (l == - 1)
         {
             for (ir = ir0;ir < msh; ir++)
@@ -513,7 +524,7 @@ void Sphbes::Spherical_Bessel
             for (ir = ir0;ir < msh;ir++)
             {
                 x1 = q * r[ir];
-                jl [ir] = std::sin(x1) / x1;
+                jl[ir] = std::sin(x1) / x1;
             }
         }
         else if (l == 1)
@@ -565,22 +576,14 @@ void Sphbes::Spherical_Bessel
             {
                 x1 = q * r[ir];
 
-                if (x1 < 0.14)
-                {
-                    jl[ir] = 0;//mohan add 2007-10-15
-                }
-                else
-                {
-                    double cx1 = std::cos(x1);
-                    double sx1 = std::sin(x1);
-                    jl [ir] = (-cx1 -
-                               (945.0 * cx1) / std::pow(x1, 4) +
-                               (105.0 * cx1) / (x1 * x1)  +
-                               (945.0 * sx1) / std::pow(x1, 5) -
-                               (420.0 * sx1) / std::pow(x1, 3) +
-                               (15.0 * sx1) / x1) / x1;
-
-                }
+                double cx1 = std::cos(x1);
+                double sx1 = std::sin(x1);
+                jl [ir] = (-cx1 -
+                           (945.0 * cx1) / std::pow(x1, 4) +
+                           (105.0 * cx1) / (x1 * x1)  +
+                           (945.0 * sx1) / std::pow(x1, 5) -
+                           (420.0 * sx1) / std::pow(x1, 3) +
+                           (15.0 * sx1) / x1) / x1;
             }
         }
         else if (l == 6)
@@ -589,21 +592,14 @@ void Sphbes::Spherical_Bessel
             {
                 x1 = q * r[ir];
 
-                if (x1 < 0.29)
-                {
-                    jl[ir] = 0;//mohan add 2007-10-15
-                }
-                else
-                {
-                    double cx1 = std::cos(x1);
-                    double sx1 = std::sin(x1);
-                    jl [ir] = ((-10395.0 * cx1) / std::pow(x1, 5) +
-                               (1260.0 * cx1) / std::pow(x1, 3) -
-                               (21.0 * cx1) / x1 - sx1 +
-                               (10395.0 * sx1) / std::pow(x1, 6) -
-                               (4725.0 * sx1) / std::pow(x1, 4) +
-                               (210.0 * sx1) / (x1 * x1)) / x1;
-                }
+                double cx1 = std::cos(x1);
+                double sx1 = std::sin(x1);
+                jl [ir] = ((-10395.0 * cx1) / std::pow(x1, 5) +
+                           (1260.0 * cx1) / std::pow(x1, 3) -
+                           (21.0 * cx1) / x1 - sx1 +
+                           (10395.0 * sx1) / std::pow(x1, 6) -
+                           (4725.0 * sx1) / std::pow(x1, 4) +
+                           (210.0 * sx1) / (x1 * x1)) / x1;
             }
         }//mohan modify 2007-11-20 reduce cos , sin , q*r[ir] times;
         else
@@ -653,46 +649,59 @@ void Sphbes::dSpherical_Bessel_dx
         exit(0);
     }
 
-    double djl0 = 0;
-    if(l == 1)
+    const double djl0 = l == 1 ? 1.0 / 3.0 : 0.0;
+    if (q == 0.0)
     {
-        djl0 = 1.0/3.0;
+        for (int ir = 0; ir < msh; ++ir)
+        {
+            djl[ir] = djl0;
+        }
+        return;
     }
 
-    if(l == 0 )
+    const int ir0 = q * r[0] == 0.0 ? 1 : 0;
+    if (l == 0)
     {
-        for (int ir = 0;ir < msh; ir++)
+        int ir = ir0;
+        // j0'(x) = -j1(x); use the series where the trigonometric formula cancels.
+        for (; ir < msh; ++ir)
         {
-            double x1 = q * r[ir];
-            if(x1 < 1e-8)
+            const double x = q * r[ir];
+            if (x >= 1.0)
             {
-                djl[ir] = djl0;
+                break;
             }
-            else
-            {
-                djl[ir] = (x1 * std::cos(x1) - std::sin(x1)) / (x1*x1);
-            }
-
+            djl[ir] = -_sphbesj_series(1, x);
+        }
+        for (; ir < msh; ++ir)
+        {
+            const double x = q * r[ir];
+            djl[ir] = (x * std::cos(x) - std::sin(x)) / (x * x);
+        }
+    }
+    else if (l >= 7)
+    {
+        for (int ir = ir0; ir < msh; ++ir)
+        {
+            const double x = q * r[ir];
+            djl[ir] = dsphbesj(l, x);
         }
     }
     else
     {
-        double *jl = new double [msh];
-        Spherical_Bessel (msh, r, q, l-1, jl);
-        Spherical_Bessel (msh, r, q, l, djl);
-        for (int ir = 0;ir < msh; ir++)
+        std::vector<double> jl(msh);
+        const int lower_order = l - 1;
+        Spherical_Bessel(msh, r, q, lower_order, jl.data());
+        Spherical_Bessel(msh, r, q, l, djl);
+        for (int ir = ir0; ir < msh; ++ir)
         {
-            double x1 = q * r[ir];
-            if(x1 < 1e-8)
-            {
-                djl[ir] = djl0;
-            }
-            else
-            {
-                djl[ir] = jl[ir] - double(l+1)/x1 * djl[ir];
-            }
+            const double x = q * r[ir];
+            djl[ir] = jl[ir] - (l + 1.0) / x * djl[ir];
         }
-        delete[] jl;
+    }
+    if (ir0 == 1)
+    {
+        djl[0] = djl0;
     }
     return;
 }

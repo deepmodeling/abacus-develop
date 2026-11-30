@@ -1,5 +1,5 @@
 abacus_disable_feature_definitions(__MPI)
-abacus_copy_test_files(support)
+abacus_copy_test_files(support data/bjo.bin data/bjxo.bin)
 
 addtest(
   TARGET MODULE_BASE_csr_reader
@@ -41,3 +41,8 @@ addtest(
   LIBS parameter
   SOURCES test_sph_bessel_rec_d2.cpp ../sph_bessel_rec_d2.cpp
           ../memory_recorder.cpp ../global_variable.cpp)
+
+addtest(
+  TARGET MODULE_BASE_math_sphbes
+  LIBS parameter
+  SOURCES test_math_sphbes.cpp ../math_sphbes.cpp)
