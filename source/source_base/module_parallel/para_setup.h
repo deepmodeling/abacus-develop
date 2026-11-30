@@ -53,12 +53,13 @@ namespace Parallel
  * @brief Divide nproc processes into num_groups groups.
  *
  * Replaces Parallel_Global::divide_mpi_groups. Works in both serial and
- * MPI builds.
+ * MPI builds. An invalid group count or an uneven split when even is true
+ * terminates the job.
  *
  * @param[in] nproc        total number of processes
  * @param[in] num_groups   desired number of groups
- * @param[in] rank         global rank
- * @param[in] even         if true, require an even split (assert on failure)
+ * @param[in] rank         rank in the parent domain
+ * @param[in] even         if true, require an even split
  * @param[out] procs_in_group  processes per group
  * @param[out] my_group        which group this rank belongs to
  * @param[out] rank_in_group   rank within the group
@@ -98,6 +99,8 @@ void split_images(int nproc, int my_rank, int nimage,
  * Replaces Parallel_Global::divide_pools. All splits are performed inside
  * @p parent_comm (normally the esolver domain), so the same code works
  * for both single-image and multi-image runs.
+ * Both group counts must be positive. When bndpar > 1, their product
+ * must divide parent_size.
  *
  * @param[in]  parent_size     number of processes in the parent domain
  * @param[in]  parent_rank     rank of this process in the parent domain

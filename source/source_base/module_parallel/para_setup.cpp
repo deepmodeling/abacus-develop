@@ -1,6 +1,6 @@
 #include "para_setup.h"
 
-#include <cassert>
+#include <cstdlib>
 #include <iostream>
 
 #ifdef __MPI
@@ -10,22 +10,46 @@
 namespace Parallel
 {
 
+namespace
+{
+void abort_group_setup()
+{
+#ifdef __MPI
+    int initialized = 0;
+    MPI_Initialized(&initialized);
+    if (initialized)
+    {
+        int finalized = 0;
+        MPI_Finalized(&finalized);
+        if (!finalized)
+        {
+            // A grouping error can affect only one image in the job.
+            MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+        }
+    }
+#endif
+    std::exit(EXIT_FAILURE);
+}
+} // namespace
+
 void divide_mpi_groups(int nproc, int num_groups, int rank, bool even,
                        int& procs_in_group, int& my_group, int& rank_in_group)
 {
-    assert(num_groups > 0);
-    assert(nproc >= num_groups);
+    if (num_groups <= 0 || num_groups > nproc)
+    {
+        std::cerr << "Error: Cannot divide " << nproc << " processes into " << num_groups << " groups." << std::endl;
+        abort_group_setup();
+    }
 
-    procs_in_group = nproc / num_groups;
-    int extra_procs = nproc % num_groups;
-
+    const int extra_procs = nproc % num_groups;
     if (even && extra_procs != 0)
     {
         std::cerr << "Error: " << nproc << " processes not evenly divisible by "
                   << num_groups << " groups." << std::endl;
-        assert(false);
+        abort_group_setup();
     }
 
+    procs_in_group = nproc / num_groups;
     if (rank < extra_procs * (procs_in_group + 1))
     {
         procs_in_group++;
@@ -93,9 +117,6 @@ void split_images(int nproc, int my_rank, int nimage,
                   int& image_id, int& rank_in_esolver, int& esolver_size,
                   ParaWorld& esolver_world, ParaWorld& images_world)
 {
-    assert(nimage > 0);
-    assert(nproc >= nimage);
-
     int procs_in_image = 0;
     divide_mpi_groups(nproc, nimage, my_rank, false,
                       procs_in_image, image_id, rank_in_esolver);
@@ -128,12 +149,19 @@ void split_pools(int parent_size, int parent_rank, int bndpar, int kpar,
                  ParaWorld& pw_world, ParaWorld& kmesh_world,
                  ParaWorld& bgroup_int, ParaWorld& bgroup_bp)
 {
-    if (bndpar > 1 && parent_size % (bndpar * kpar) != 0)
+    if (bndpar <= 0 || kpar <= 0)
     {
-        std::cerr << "Error: " << parent_size
-                  << " processes in the parent domain must be divisible by "
-                  << "BNDPAR*KPAR (" << bndpar * kpar << ")." << std::endl;
-        assert(false);
+        std::cerr << "Error: BNDPAR and KPAR must be positive (BNDPAR = " << bndpar << ", KPAR = " << kpar << ")."
+                  << std::endl;
+        abort_group_setup();
+    }
+
+    // Check divisibility in split order to avoid overflowing BNDPAR*KPAR.
+    if (bndpar > 1 && (parent_size % kpar != 0 || (parent_size / kpar) % bndpar != 0))
+    {
+        std::cerr << "Error: " << parent_size << " processes in the parent domain must be divisible by "
+                  << "BNDPAR*KPAR (" << bndpar << " * " << kpar << ")." << std::endl;
+        abort_group_setup();
     }
 
     // k-point parallelization: split the parent domain into kpar pools.
@@ -204,8 +232,6 @@ ParaWorld split_diag_world(int diag_np, int parent_size, int parent_rank,
                            const MPI_Comm& parent_comm,
                            int& drank, int& dsize, int& dcolor)
 {
-    assert(diag_np > 0);
-
     int procs_in_group = 0;
     int my_group = 0;
     int rank_in_group = 0;
@@ -226,8 +252,6 @@ ParaWorld split_grid_world(int diag_np, int parent_size, int parent_rank,
                            const MPI_Comm& parent_comm,
                            int& grank, int& gsize)
 {
-    assert(diag_np > 0);
-
     int procs_in_group = 0;
     int my_group = 0;
     int rank_in_group = 0;

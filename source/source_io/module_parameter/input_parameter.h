@@ -488,6 +488,7 @@ struct Input_para
     std::vector<int> out_mat_hs = {0, 8};     ///< legacy alias for text H(k) and S(k) output
     std::vector<int> out_mat_tk = {0, 8};     ///< output T(k) matrix in local basis.
     std::vector<int> out_mat_l = {0, 8};      ///< output L matrix in local basis.
+    std::vector<int> out_mat_p = {0, 8};      ///< output momentum matrix in local basis.
     std::vector<int> out_mat_hs2 = {0, 8};    ///< legacy alias for text H(R) and S(R) output
     std::vector<int> out_mat_h_t = {0, 8};    ///< legacy alias for out_mat_tk (kinetic T(k) matrix)
     std::vector<int> out_mat_vnlk = {0, 8};   ///< output nonlocal pseudopotential Vnl(k) matrix
@@ -717,6 +718,8 @@ struct Input_para
     //    DFT+U       Xin Qu added on 2020-10-29
     int dft_plus_u = 0;                    ///< 0: standard DFT calculation (default)
     bool dft_plus_dmft = false;            ///< true:DFT+DMFT; false: standard DFT calcullation(default)
+    std::string dftu_dc = "fll";          ///< Full DC: fll, amf or fixed-alpha mixed
+    double dftu_alpha = 1.0;              ///< used only by mixed; explicit INPUT required
     bool yukawa_potential = false;         ///< default: false
     double yukawa_lambda = -1.0;           ///< default: -1.0, which means we calculate lambda
     double uramping_eV = -1.0;             ///< U-Ramping method (eV)
