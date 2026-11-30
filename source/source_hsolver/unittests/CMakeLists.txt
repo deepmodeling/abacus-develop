@@ -213,13 +213,7 @@ endif()
 addtest(
   TARGET MODULE_HSOLVER_ppcg
   LIBS parameter base psi device container
-  SOURCES test_diago_ppcg.cpp
-          test_diago_ppcg_iteration.cpp
-          test_diago_ppcg_roots.cpp
-          test_diago_ppcg_subspace.cpp
-          test_diago_ppcg_refinement.cpp
-          test_ppcg_kernel_op.cpp
-          ../diago_ppcg.cpp
+  SOURCES test_diago_ppcg.cpp test_ppcg_kernel_op.cpp ../diago_ppcg.cpp
           ../../source_basis/module_pw/test/test_tool.cpp)
 
 if(USE_CUDA)
