@@ -429,12 +429,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             hamilt::HamiltHSMatrix<std::complex<double>> hs(
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt));
             hsolver_lcao_obj.solve(
-                hs, this->psi[0], this->pelec, *this->dmat.dm, this->inp_->nspin, ucell.omega);
-            if (this->inp_->ks_solver != "pexsi")
-            {
-                LCAO_domain::dm2rho(
-                    this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
-            }
+                hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega,
+                false, &LCAO_domain::dm2rho);
             if (this->inp_->td_stype == 2)
             {
                 // Taoni add 2026-10-11

@@ -528,12 +528,8 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
         // the eigensolvers only ever ask the Hamiltonian for H(k) and S(k)
         hamilt::HamiltHSMatrix<TK> hs(static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
         hsolver_lcao_obj.solve(
-            hs, this->psi[0], this->pelec, *this->dmat.dm, this->inp_->nspin, ucell.omega);
-        if (this->inp_->ks_solver != "pexsi" && !skip_charge)
-        {
-            LCAO_domain::dm2rho(
-                this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
-        }
+            hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega,
+            skip_charge, &LCAO_domain::dm2rho);
     }
     else
     {

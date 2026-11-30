@@ -30,8 +30,11 @@ void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
                           psi::Psi<TK>& psi,
                           elecstate::ElecState* pes,
                           module_dm::DensityMatrix<TK, double>& dm,
+                          Charge& chr,
                           const int nspin,
-                          const double omega)
+                          const double omega,
+                          const bool skip_charge,
+                          DmToRho dm2rho)
 {
     ModuleBase::TITLE("HSolverLCAO", "solve");
     ModuleBase::timer::start("HSolverLCAO", "solve");
@@ -86,6 +89,10 @@ void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
         elecstate::calEBand(pes->ekb, pes->wg, pes->f_en);
         module_dm::dm_from_psi(this->ParaV, pes->wg, psi, dm);
         dm.cal_dmr(-1);
+        if (!skip_charge)
+        {
+            dm2rho(dm.get_dmr_vec(), nspin, &chr, this->nelec, omega, false);
+        }
     }
     else if (this->method == "pexsi")
     {

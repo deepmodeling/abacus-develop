@@ -18,6 +18,7 @@
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/module_dm/dm_from_psi.h"
 #include "source_lcao/module_operator_lcao/dspin_lcao.h"
+#include "source_lcao/rho_tau_lcao.h"
 #endif
 
 /**
@@ -131,10 +132,11 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                 ->update_lambda();
         }
         // The inner lambda loop needs the density matrix, not the real-space charge.
-        // Only the PEXSI path uses omega; ordinary eigensolvers leave rho to the outer SCF.
+        // skip_charge leaves rho to the outer SCF; ordinary inner solves do not use omega.
         hamilt::HamiltHSMatrix<std::complex<double>> hs(hamilt_t);
         hsolver_t.solve(
-            hs, psi_t[0], this->pelec, *this->dm_, this->state_.nspin_, this->pelec->charge->rhopw->omega);
+            hs, psi_t[0], this->pelec, *this->dm_, *this->pelec->charge, this->state_.nspin_,
+            this->pelec->charge->rhopw->omega, true, &LCAO_domain::dm2rho);
         // Note: although update_lambda() modifies lambda in-place above,
         // solve() unconditionally recomputes DM and DMR (via dm_from_psi +
         // cal_dmr) from the psi obtained by diagonalizing with the new

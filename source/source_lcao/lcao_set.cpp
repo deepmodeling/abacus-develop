@@ -330,11 +330,7 @@ void LCAO_domain::init_chg_hr(
                                               GlobalV::MY_RANK,
                                               input.lcao_sk_cut);
     hamilt::HamiltHSMatrix<TK> hs(p_hamilt);
-    hsolver_lcao_obj.solve(hs, psi, pelec, dm, nspin, ucell.omega);
-    if (ks_solver != "pexsi")
-    {
-        LCAO_domain::dm2rho(dm.get_dmr_vec(), nspin, &chr, input.nelec, ucell.omega, false);
-    }
+    hsolver_lcao_obj.solve(hs, psi, pelec, dm, chr, nspin, ucell.omega, false, &LCAO_domain::dm2rho);
 }
 
 
