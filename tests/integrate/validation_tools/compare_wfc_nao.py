@@ -27,6 +27,7 @@ Exit code is 0 when the files agree, 1 when they differ, and 2 when an input
 file cannot be parsed.
 """
 
+import math
 import sys
 
 MAX_REPORTED = 10
@@ -94,6 +95,20 @@ def parse(path):
                     "%s: band %d holds %d coefficients for %d orbitals; "
                     "complex output must be compared on the multi-k path"
                     % (path, band + 1, len(vec), frame["norb"]))
+        # Reject non-finite values: NaN compares unequal to nothing, so an
+        # invalid energy or projector element would pass the tolerance checks.
+        values = []
+        for band in range(frame["nb"]):
+            values.append(("band %d energy" % (band + 1), frame["eig"][band]))
+            values.append(("band %d occupation" % (band + 1),
+                           frame["occ"][band]))
+        for band, vec in enumerate(frame["coeff"]):
+            for orb, value in enumerate(vec):
+                values.append(("band %d coefficient %d" % (band + 1, orb + 1),
+                               value))
+        for label, value in values:
+            if not math.isfinite(value):
+                raise ValueError("%s: non-finite %s" % (path, label))
     return frames
 
 
