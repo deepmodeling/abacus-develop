@@ -7,11 +7,13 @@
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_rhog_io.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
+#include "source_hamilt/module_vdw/vdw.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_ctrl/ctrl_output_pw.h"
 #include "source_io/module_ctrl/ctrl_output_td_pw.h"
 #include "source_io/module_energy/td_eij_pw.h"
 #include "source_io/module_output/td_conserv_io.h"
+#include "source_pw/module_pwdft/force_pw.h"
 #include "source_pw/module_pwdft/hamilt_pw.h"
 #include "source_pw/module_rt/td_pw.h"
 
@@ -278,7 +280,19 @@ void ESolver_KS_PW_TDDFT<T, Device>::cal_ion_force(UnitCell &cell, pw::IonForce 
     const hamilt::NLOrbData<double, Device> *orbs = force_proj(&shift);
     const std::vector<ModuleBase::Vector3<double>> vel = pw::td_ion_vel(cell, this->inp_->td_nl_motion);
     const ModuleBase::Vector3<double> &electric = this->field_->efield_ha();
-    this->cal_force_terms(cell, shift, vel, electric, orbs, &force->position);
+    Forces<double, Device> ff(cell.nat);
+
+    this->stp.update_psi_d();
+    const psi::Psi<std::complex<double>, Device> *wave = this->stp.template get_psi_d<T, Device>();
+    const vdw::VdwResult *vdw_result = this->get_vdw_result();
+    const Plus_U_Base *dftu = this->dftu_.get();
+    const bool use_onsite = this->inp_->dft_plus_u || this->inp_->sc_mag_switch;
+
+    ff.cal_force(
+        orbs, this->inp_->esolver_type, shift, vel, electric, this->inp_->nspin, PARAM.globalv.domag,
+        PARAM.globalv.domag_z, this->inp_->gga_grad, use_onsite, cell, &force->position, vdw_result, *this->pelec,
+        this->pw_rhod, &cell.symm, &this->sf, this->solvent, dftu, &this->locpp, &this->ppcell, &this->kv, this->pw_wfc,
+        wave);
 
     // 3) Complete the constrained acceleration and physical force from the same endpoint derivatives.
     pw::finish_ion_force(cell, derivs.hess, derivs.rate, motion, force);

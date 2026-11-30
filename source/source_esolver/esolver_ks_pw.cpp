@@ -6,6 +6,7 @@
 #include "source_estate/elecstate_pw.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
+#include "source_hamilt/module_vdw/vdw.h"
 #include "source_hsolver/diago_iter_assist.h"
 #include "source_hsolver/diago_params.h"
 #include "source_hsolver/hsolver_pw.h"
@@ -421,31 +422,23 @@ void ESolver_KS_PW<T, Device>::cal_force(BaseCell &basecell, ModuleBase::matrix 
     UnitCell &cell = static_cast<UnitCell &>(basecell);
 
     const ModuleBase::Vector3<double> zero{0.0, 0.0, 0.0};
+    const std::vector<ModuleBase::Vector3<double>> ion_vel{};
     PWForceResult result;
-    cal_force_terms(cell, zero, {}, zero, nullptr, &result);
+    Forces<double, Device> ff(cell.nat);
+
+    this->stp.update_psi_d();
+    const psi::Psi<std::complex<double>, Device> *wave = this->stp.template get_psi_d<T, Device>();
+    const vdw::VdwResult *vdw_result = this->get_vdw_result();
+    const Plus_U_Base *dftu = this->dftu_.get();
+    const bool use_onsite = this->inp_->dft_plus_u || this->inp_->sc_mag_switch;
+
+    ff.cal_force(
+        nullptr, this->inp_->esolver_type, zero, ion_vel, zero, this->inp_->nspin, PARAM.globalv.domag,
+        PARAM.globalv.domag_z, this->inp_->gga_grad, use_onsite, cell, &result, vdw_result, *this->pelec, this->pw_rhod,
+        &cell.symm, &this->sf, this->solvent, dftu, &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, wave);
     force = result.total;
 
     ModuleIO::out_force_pw(&GlobalV::ofs_running, cell, result, this->inp_->test_force);
-}
-
-template <typename T, typename Device>
-void ESolver_KS_PW<T, Device>::cal_force_terms(
-    UnitCell &ucell,
-    const ModuleBase::Vector3<double> &nonlocal_a,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-    const ModuleBase::Vector3<double> &electric,
-    const hamilt::NLOrbData<double, Device> *nl_orbs,
-    PWForceResult *result)
-{
-    Forces<double, Device> ff(ucell.nat);
-
-    this->stp.update_psi_d();
-
-    ff.cal_force(
-        nl_orbs, this->inp_->esolver_type, nonlocal_a, ion_vel, electric, this->inp_->nspin, PARAM.globalv.domag,
-        PARAM.globalv.domag_z, this->inp_->gga_grad, this->inp_->dft_plus_u || this->inp_->sc_mag_switch, ucell, result,
-        this->get_vdw_result(), *this->pelec, this->pw_rhod, &ucell.symm, &this->sf, this->solvent, this->dftu_.get(),
-        &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, this->stp.template get_psi_d<T, Device>());
 }
 
 template <typename T, typename Device>
