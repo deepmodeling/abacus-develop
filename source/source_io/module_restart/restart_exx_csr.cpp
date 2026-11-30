@@ -235,24 +235,21 @@ namespace ModuleIO
             options.precision = precision;
             options.istep = istep;
             options.out_app_flag = out_app_flag;
-            // Hexxs(R) is fully replicated on every rank, so its rows must NOT be
-            // summed across ranks; use reduce = false and let only rank 0 write.
-            options.reduce = false;
+            // Hexxs is distributed across ranks by RI_2D_Comm::comm_map2_first
+            // according to the 2D block-cyclic layout (get_2D_judge). Use
+            // reduce = true so save_sparse gathers all blocks before rank 0
+            // writes the complete matrix.
+            options.reduce = true;
             options.csr_format = true;
             options.ucell = &ucell;
             options.nspin = static_cast<int>(Hexxs.size());
             options.ispin = is;
             options.description_suffix = eexx_ss.str();
-            // Only one rank writes the replicated matrix to avoid concurrent
-            // writes and duplicated (reduced) data.
-            if (GlobalV::DRANK == 0)
-            {
-                ModuleIO::save_sparse(
-                    calculate_RI_Tensor_sparse(sparse_threshold, Hexxs[is], ucell),
-                    all_R_coor,
-                    pv,
-                    options);
-            }
+            ModuleIO::save_sparse(
+                calculate_RI_Tensor_sparse(sparse_threshold, Hexxs[is], ucell),
+                all_R_coor,
+                pv,
+                options);
         }
     }
 

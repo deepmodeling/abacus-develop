@@ -1365,6 +1365,10 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             const size_t count = item.get_size();
+            if (count < 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exx needs at least 1 value (0/1)");
+            }
             try {
                 para.input.out_mat_exx[0] = assume_as_boolean(item.str_values[0]);
             }
