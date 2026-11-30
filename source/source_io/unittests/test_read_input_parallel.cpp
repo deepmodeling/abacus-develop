@@ -455,7 +455,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.sc_scf_thr, 1e-3);
     EXPECT_EQ(param.inp.sc_drop_thr, 1e-3);
     EXPECT_EQ(param.inp.lr_nstates, 1);
-    // nocc is resolved from ground-state spin populations after SCF (see esolver_lr_lcao_tddft.cpp),
+    // nocc is resolved from ground-state spin populations after SCF (see esolver_lr.cpp),
     // not at INPUT-parse time, so a run with no explicit `nocc` keeps its raw unresolved default here.
     EXPECT_EQ(param.inp.nocc, -1);
     EXPECT_EQ(param.inp.nvirt, 1);
@@ -887,6 +887,43 @@ TEST_F(InputParaTest, OpticalGaugeDefaultsToCommutatorForGroundStateExactExchang
         EXPECT_EQ(parameter.inp.abs_gauge, gauge);
         item.check_value(item, parameter);
     }
+}
+
+TEST_F(InputParaTest, OpticalGaugeSkipsCsrChecksForRiHartreeBenchmark)
+{
+    ModuleIO::ReadInput reader(0);
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& list = reader.get_input_lists();
+    const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
+    const std::map<std::string, std::string> values{
+        {"basis_type", "lcao"},
+        {"esolver_type", "lr"},
+        {"gamma_only", "0"},
+        {"dft_functional", "hse"},
+        {"xc_kernel", "rpa"},
+        {"ri_hartree_benchmark", "abacus"},
+    };
+    Parameter parameter;
+    for (const std::pair<const std::string, std::string>& value : values)
+    {
+        ModuleIO::Input_Item option = items.at(value.first);
+        option.str_values = {value.second};
+        option.read_value(option, parameter);
+    }
+    const std::string overlap_file = parameter.globalv.global_readin_dir + "sr_nao.csr";
+    const std::string hamiltonian_file = parameter.globalv.global_readin_dir + "hrs1_nao.csr";
+    ASSERT_FALSE(std::ifstream(overlap_file).good());
+    ASSERT_FALSE(std::ifstream(hamiltonian_file).good());
+
+    ModuleIO::Input_Item gauge = items.at("abs_gauge");
+    gauge.reset_value(gauge, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+    gauge.check_value(gauge, parameter);
+
+    gauge.str_values = {"velocity_comm"};
+    gauge.read_value(gauge, parameter);
+    gauge.reset_value(gauge, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity_comm");
+    gauge.check_value(gauge, parameter);
 }
 
 TEST_F(InputParaTest, ScalarLrSpinSelection)

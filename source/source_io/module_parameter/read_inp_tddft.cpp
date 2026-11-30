@@ -1434,7 +1434,7 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
 * `length`: use position matrix elements.
 * `none`: skip transition dipoles, oscillator strengths, transition analysis and absorption spectra. Excitation energies, requested charge output, and LR forces or relaxation are still available.
 
-If this keyword is omitted, supported LR-TDDFT calculations whose ground-state [dft_functional](#dft_functional) includes exact exchange automatically select `velocity_comm`. BSE, gamma-only and non-MPI builds use the `velocity` default. Explicit selections take precedence over the automatic selection.
+If this keyword is omitted, supported LR-TDDFT calculations whose ground-state [dft_functional](#dft_functional) includes exact exchange automatically select `velocity_comm`. BSE, gamma-only and non-MPI builds use the `velocity` default. Explicit selections take precedence over the automatic selection. [RI Hartree benchmarks](#ri_hartree_benchmark) skip spectrum output, automatic optical gauge selection and optical CSR file checks.
 
 With `esolver_type ks-lr`, the commutator uses the ground-state matrices already in memory. For standalone `esolver_type lr`, enable text CSR with [out_hsr](#out_hsr) set to `1` in the SCF or NSCF calculation supplying the orbitals. For example, `out_hsr 1 12` uses 12-digit precision. Use [out_app_flag](#out_app_flag) set to `0` to write one frame with the standard filenames. Use `gamma_only 0` there as well. Place the text CSR files `hrs1_nao.csr` and `sr_nao.csr` in [read_file_dir](#read_file_dir) alongside the wavefunctions. Add `hrs2_nao.csr` for `nspin 2`. Use matrices from the same geometry, basis, spin setting and Hamiltonian as the wavefunctions. ABACUS computes the position integrals internally.
 
@@ -1453,7 +1453,7 @@ For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degener
 #endif
         };
         item.reset_value = [supports_commutator](const Input_Item& item, Parameter& para) {
-            if (!item.is_read() && supports_commutator(para.input))
+            if (!item.is_read() && para.inp.ri_hartree_benchmark == "none" && supports_commutator(para.inp))
             {
                 std::string functional = para.input.dft_functional;
                 std::transform(functional.begin(), functional.end(), functional.begin(),
@@ -1474,7 +1474,7 @@ For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degener
                 ModuleBase::WARNING_QUIT("ReadInput",
                     "abs_gauge velocity_comm requires MPI LCAO LR-TDDFT with gamma_only 0.");
             }
-            if (para.inp.esolver_type == "lr")
+            if (para.inp.esolver_type == "lr" && para.inp.ri_hartree_benchmark == "none")
             {
                 const std::vector<std::string> files = para.inp.nspin == 2
                     ? std::vector<std::string>{"hrs1_nao.csr", "sr_nao.csr", "hrs2_nao.csr"}

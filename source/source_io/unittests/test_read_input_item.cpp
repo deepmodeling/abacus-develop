@@ -147,9 +147,9 @@ TEST_F(InputTest, MdThermoFrequencyUsesOnlyOutName)
     std::remove(filename.c_str());
 }
 
-TEST_F(InputTest, OutDosAndOutMatXcRejectMalformedTokens)
+TEST_F(InputTest, MatrixOutputOptionsRejectMalformedTokens)
 {
-    // Both options are read as integer vectors, whose domain skips the
+    // These options are read as integer vectors, whose domain skips the
     // whole-token validation of the scalar readers, so prepare_input must
     // reject partial tokens and overflowing values before read_value runs.
     auto prepare = [&](const std::string& label, const std::vector<std::string>& tokens) {
@@ -190,12 +190,25 @@ TEST_F(InputTest, OutDosAndOutMatXcRejectMalformedTokens)
         const std::string error = prepare("out_dos", tokens);
         EXPECT_THAT(error, testing::Not(testing::HasSubstr("out_dos"))) << error;
     }
+    for (const std::vector<std::string>& tokens : {
+             std::vector<std::string>{"maybe"},
+             std::vector<std::string>{"1", "8junk"},
+             std::vector<std::string>{"1", "8", "9"},
+             std::vector<std::string>{},
+             std::vector<std::string>{"1", "999999999999999999999"}})
+    {
+        const std::string error = prepare("out_mat_p", tokens);
+        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'out_mat_p'")) << error;
+    }
+
     for (const std::vector<std::string>& tokens : {std::vector<std::string>{"true"},
                                                    std::vector<std::string>{"1"},
                                                    std::vector<std::string>{"1", "4"}})
     {
-        const std::string error = prepare("out_mat_xc", tokens);
-        EXPECT_THAT(error, testing::Not(testing::HasSubstr("out_mat_xc"))) << error;
+        const std::string xc_error = prepare("out_mat_xc", tokens);
+        EXPECT_THAT(xc_error, testing::Not(testing::HasSubstr("out_mat_xc"))) << xc_error;
+        const std::string p_error = prepare("out_mat_p", tokens);
+        EXPECT_THAT(p_error, testing::Not(testing::HasSubstr("out_mat_p"))) << p_error;
     }
 }
 
@@ -2847,7 +2860,7 @@ TEST_F(InputTest, Item_test2)
         EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
     }
     // nocc no longer has a reset_value here: it's resolved from ground-state spin populations
-    // after SCF (see esolver_lr_lcao_tddft.cpp), not at INPUT-parse time.
+    // after SCF (see esolver_lr.cpp), not at INPUT-parse time.
     { // lr_grad_solver
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("lr_grad_solver", readinput.input_lists);
         for (const std::string solver : { "cg", "lapack" })
@@ -2946,6 +2959,18 @@ TEST_F(InputTest, Item_test_out_mat_vec)
         it->second.read_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_mat_xc[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_mat_xc[1], 10);
+    }
+    { // out_mat_p
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_mat_p", readinput.input_lists);
+        it->second.str_values = {"1"};
+        it->second.read_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).out_mat_p[0], 1);
+        EXPECT_EQ(TestParameters::input(param).out_mat_p[1], 8);
+
+        it->second.str_values = {"1", "10"};
+        it->second.read_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).out_mat_p[0], 1);
+        EXPECT_EQ(TestParameters::input(param).out_mat_p[1], 10);
     }
     { // out_mat_xc2
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_mat_xc2", readinput.input_lists);
