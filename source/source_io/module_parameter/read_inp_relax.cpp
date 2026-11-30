@@ -91,7 +91,10 @@ void ReadInput::item_relax()
         item.annotation = "force threshold, unit: Ry/Bohr";
         item.category = "Geometry relaxation";
         item.type = "Real";
-        item.description = "Threshold of the force convergence. The threshold is compared with the largest force among all of the atoms. The recommended value for using atomic orbitals is 0.04 eV/Angstrom (0.0016 Ry/Bohr). The parameter is equivalent to force_thr_ev except for the unit, you can choose either you like.";
+        item.description = "The ionic force convergence check compares the largest absolute Cartesian force component "
+                           "over all movable atomic coordinates with this threshold in Ry/Bohr. "
+                           "Use force_thr_ev to specify the same threshold in eV/Angstrom. "
+                           "The recommended value for atomic orbitals is 0.0016 Ry/Bohr (about 0.04 eV/Angstrom).";
         item.default_value = "0.001";
         item.unit = "Ry/Bohr (25.7112 eV/Angstrom)";
         // read_sync_double(input.force_thr);
@@ -122,7 +125,10 @@ void ReadInput::item_relax()
         item.annotation = "force threshold, unit: eV/Angstrom";
         item.category = "Geometry relaxation";
         item.type = "Real";
-        item.description = "Threshold of the force convergence. The threshold is compared with the largest force among all of the atoms. The recommended value for using atomic orbitals is 0.04 eV/Angstrom (0.0016 Ry/Bohr). The parameter is equivalent to force_thr except for the unit. You may choose either you like.";
+        item.description = "The ionic force convergence check compares the largest absolute Cartesian force component "
+                           "over all movable atomic coordinates with this threshold in eV/Angstrom. "
+                           "Use force_thr to specify the same threshold in Ry/Bohr. "
+                           "The recommended value for atomic orbitals is 0.04 eV/Angstrom (about 0.0016 Ry/Bohr).";
         item.default_value = "0.0257112";
         item.unit = "eV/Angstrom (0.03889 Ry/Bohr)";
         item.read_value = [](const Input_Item& item, Parameter& para) { para.input.force_thr_ev = doublevalue; };
