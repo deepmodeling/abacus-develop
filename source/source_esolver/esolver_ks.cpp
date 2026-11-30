@@ -18,8 +18,7 @@
 #include "source_io/module_energy/write_bands.h"
 #include "source_io/module_energy/write_eig_occ.h"
 #include "source_io/module_output/output_log.h" // use write_head
-#include "source_io/module_output/write_notice.h"
-#include "source_pw/module_pwdft/dftu_base.h" // Plus_U_Base::u_converged in iter_finish
+#include "source_pw/module_pwdft/dftu_base.h"   // Plus_U_Base::u_converged in iter_finish
 #include "source_pw/module_pwdft/dftu_base_io.h"
 #include "source_pw/module_pwdft/setup_pwwfc.h" // mohan add 20251018
 
@@ -415,10 +414,18 @@ void ESolver_KS::iter_finish(
 
     // Iter finish
     const bool output_charge = iter % this->inp_->out_freq_elec == 0 || conv_esolver || iter == iter_limit;
-    if (!this->defer_iter_output(istep) && output_charge)
+    const bool write_restart = this->inp_->out_chg[0] != -1 && this->inp_->calculation != "nscf";
+    if (!this->defer_iter_output(istep) && output_charge && write_restart)
     {
-        const bool final_iter = conv_esolver || iter == iter_limit;
-        this->save_chg_restart(ucell, final_iter);
+        const System_para &system = PARAM.globalv;
+        const bool write_tau = XC_Functional::get_ked_flag();
+        const bool writer_pool = GlobalV::MY_POOL == 0;
+        const bool log_write = (conv_esolver || iter == iter_limit) && GlobalV::MY_RANK == 0;
+        const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
+        module_charge::write_density_restart(
+            &this->chr, this->pw_rhod, ucell.GT, system.global_out_dir, this->inp_->suffix, this->inp_->nspin,
+            system.gamma_only_pw, write_tau, writer_pool, pw_world, log_write, &GlobalV::ofs_warning,
+            &GlobalV::ofs_running);
     }
 
     // the end, print time
@@ -434,31 +441,6 @@ void ESolver_KS::iter_finish(
     if (!this->defer_iter_output(istep))
     {
         this->record_iteration(ucell, this->drho, duration);
-    }
-}
-
-void ESolver_KS::save_chg_restart(const UnitCell &cell, const bool log_write)
-{
-    // Shared by ordinary SCF iterations and PW RT-TDDFT after acceptance of a complete electronic step.
-    const System_para &system = PARAM.globalv;
-    const bool write_restart = this->inp_->out_chg[0] != -1 && this->inp_->calculation != "nscf";
-    const std::string prefix = system.global_out_dir + this->inp_->suffix;
-    const bool write_tau = XC_Functional::get_ked_flag();
-    const bool writer_pool = GlobalV::MY_POOL == 0;
-    const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
-
-    module_charge::write_density_restart(
-        this->chr, *this->pw_rhod, cell.GT, prefix, this->inp_->nspin, write_restart, system.gamma_only_pw, write_tau,
-        writer_pool, pw_world, &GlobalV::ofs_warning);
-
-    if (log_write && write_restart && writer_pool && GlobalV::MY_RANK == 0)
-    {
-        ModuleIO::write_notice(GlobalV::ofs_running, "Charge density restart file", prefix + "-CHARGE-DENSITY.restart");
-        if (write_tau)
-        {
-            ModuleIO::write_notice(
-                GlobalV::ofs_running, "Kinetic energy density restart file", prefix + "-TAU-DENSITY.restart");
-        }
     }
 }
 

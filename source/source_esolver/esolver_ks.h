@@ -44,9 +44,6 @@ class ESolver_KS : public ESolver_FP
     /** @brief Write current band expectations when iterative band output is requested. */
     void write_iter_bands();
 
-    //! Save the charge-density backup and optionally announce the completed write.
-    void save_chg_restart(const UnitCell &cell, const bool log_write);
-
     /** @brief Select whether the density is an endpoint predictor or an SCF iterate. */
     enum class DensityStage
     {

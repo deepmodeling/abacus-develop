@@ -1,10 +1,13 @@
 #include "source_esolver/esolver_ks_pw_tddft.h"
 
 #include "source_base/global_variable.h"
+#include "source_base/module_parallel/para_bridge.h"
 #include "source_base/timer.h"
 #include "source_cell/cell_tools.h"
 #include "source_estate/elecstate_tools.h"
+#include "source_estate/module_charge/chg_rhog_io.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_ctrl/ctrl_output_pw.h"
 #include "source_io/module_ctrl/ctrl_output_td_pw.h"
 #include "source_io/module_energy/td_eij_pw.h"
@@ -189,7 +192,19 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_prop(UnitCell *cell, const int &step)
     history_.save(current, *this->pelec, this->chr, right_ions_);
     this->chr.save_rho_before_sum_band();
 
-    this->save_chg_restart(*cell, true);
+    const bool write_restart = this->inp_->out_chg[0] != -1 && this->inp_->calculation != "nscf";
+    if (write_restart)
+    {
+        const System_para &system = PARAM.globalv;
+        const bool write_tau = XC_Functional::get_ked_flag();
+        const bool writer_pool = GlobalV::MY_POOL == 0;
+        const bool log_write = GlobalV::MY_RANK == 0;
+        const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
+        module_charge::write_density_restart(
+            &this->chr, this->pw_rhod, cell->GT, system.global_out_dir, this->inp_->suffix, this->inp_->nspin,
+            system.gamma_only_pw, write_tau, writer_pool, pw_world, log_write, &GlobalV::ofs_warning, &log_);
+    }
+
     this->write_iter_bands();
     ModuleIO::ctrl_iter_pw(
         step, this->niter, this->conv_esolver, this->stp, this->kv, this->pw_wfc, *this->inp_, true, log_);
