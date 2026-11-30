@@ -70,7 +70,7 @@ The output of $H(R)$ and $S(R)$ matrices is controlled by [out_hsr](../input_fil
 | `2` | Native binary CSR using `.dat` files |
 | `3` | NPZ: `hrs1_nao.npz`, `hrs2_nao.npz` when needed, and `sr_nao.npz` |
 
-The legacy keywords `out_mat_hs2 1 [precision]` and `out_hsr_npz 1` remain supported as aliases for text and NPZ output respectively. If `out_hsr` is present together with either legacy keyword, `out_hsr` takes precedence.
+The legacy keywords `out_mat_hs2 1 [precision]`, `out_hsr_npz 1`, and `out_hr_npz 1` remain supported as aliases: `out_mat_hs2` maps to text output, while `out_hsr_npz` and `out_hr_npz` both map to NPZ output (`out_hsr 3`). Note that `out_hr_npz` historically wrote only the H(R) matrices; as an alias it now writes S(R) together with H(R), like `out_hsr 3`. If `out_hsr` is present together with any legacy keyword, `out_hsr` takes precedence.
 
 For a multi-k calculation, the files contain the individual real-space blocks stored for the Bravais lattice vectors $R$. For a gamma-only calculation, ABACUS stores the real-space contributions in a folded representation. Text CSR, native binary, and NPZ output write this internal representation directly: all stored $R$-space contributions are summed into a single block labelled `R = (0, 0, 0)`.
 
