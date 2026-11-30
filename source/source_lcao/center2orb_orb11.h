@@ -55,6 +55,8 @@ class Center2_Orb::Orb11
         const ModuleBase::Vector3<double> &RA, const ModuleBase::Vector3<double> &RB) const;
 
   private:
+    friend class SharedRadialTablesTest;
+
     static void build_radial_tables(const std::vector<Orb11*>& orbitals,
                                     const bool use_gpu,
                                     double* shared_values);

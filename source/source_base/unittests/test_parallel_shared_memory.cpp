@@ -1,6 +1,7 @@
 #include "source_base/parallel_shared_memory.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_global.h"
+#include "source_base/parallel_reduce.h"
 #include <gtest/gtest.h>
 #include <type_traits>
 #include <utility>
@@ -23,7 +24,7 @@ TEST(SharedDoubleBuffer, PrivateContext)
 }
 
 #ifdef __MPI
-TEST(SharedDoubleBuffer, EmptySelfAndIncompatibleLayouts)
+TEST(SharedDoubleBuffer, EmptySelfAndSingleton)
 {
     const Parallel_Common::SharedMemoryContext self(MPI_COMM_SELF);
     const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
@@ -33,6 +34,16 @@ TEST(SharedDoubleBuffer, EmptySelfAndIncompatibleLayouts)
     };
     EXPECT_FALSE(self.build(8, 1, initialize));
     EXPECT_FALSE(world.build(0, 1, initialize));
+    EXPECT_FALSE(world.build(8, 1, initialize));
+}
+
+TEST(SharedDoubleBuffer, RequiredSharedIncompatibleLayouts)
+{
+    const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
+    const std::function<void(double*)> initialize = [](double* values)
+    {
+        EXPECT_EQ(values, nullptr);
+    };
     const std::function<void(double*)> initialize_probe = [](double* values)
     {
         if (values)
@@ -41,14 +52,17 @@ TEST(SharedDoubleBuffer, EmptySelfAndIncompatibleLayouts)
         }
     };
     const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> probe = world.build(1, 0, initialize_probe);
-    const int rank = probe ? probe->node_rank() : 0;
+    int shared = probe && probe->node_size() >= 2;
+    Parallel_Reduce::reduce_min(shared);
+    ASSERT_EQ(shared, 1) << "This test requires at least two ranks in one shared-memory group";
+    const int rank = probe->node_rank();
     const std::size_t count = 8 + rank % 2;
     EXPECT_FALSE(world.build(count, 1, initialize));
     const std::uint64_t signature = 1 + rank % 2;
     EXPECT_FALSE(world.build(8, signature, initialize));
 }
 
-TEST(SharedDoubleBuffer, OneWriterAndRepeatedCollectiveRelease)
+TEST(SharedDoubleBuffer, RequiredSharedOneWriterAndRepeatedCollectiveRelease)
 {
     const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
     for (int cycle = 0; cycle < 3; ++cycle)
@@ -67,18 +81,19 @@ TEST(SharedDoubleBuffer, OneWriterAndRepeatedCollectiveRelease)
                 }
             }
         };
-        const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> storage =
+        std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> storage =
             world.build(count, layout, initialize);
-        if (!storage)
-        {
-            EXPECT_EQ(calls, 1);
-            continue;
-        }
+        int shared = storage && storage->node_size() >= 2;
+        Parallel_Reduce::reduce_min(shared);
+        ASSERT_EQ(shared, 1) << "Shared storage is mandatory; private fallback is not a pass";
         const int expected_calls = storage->node_rank() == 0 ? 1 : 0;
         EXPECT_EQ(calls, expected_calls);
         EXPECT_GT(storage->node_size(), 1);
         EXPECT_DOUBLE_EQ(storage->data()[2], 2.0 + cycle);
         EXPECT_DOUBLE_EQ(storage->data()[count - 1], static_cast<double>(count - 1 + cycle));
+        const std::weak_ptr<const Parallel_Common::SharedDoubleBuffer> released = storage;
+        storage.reset();
+        EXPECT_TRUE(released.expired());
     }
 }
 #endif
@@ -98,7 +113,8 @@ int main(int argc, char** argv)
     DIAG_WORLD = MPI_COMM_NULL;
 #endif
     testing::InitGoogleTest(&argc, argv);
-    const int result = RUN_ALL_TESTS();
+    int result = RUN_ALL_TESTS();
+    Parallel_Reduce::reduce_max(result);
 #ifdef __MPI
     Parallel_Global::finalize_mpi();
 #endif

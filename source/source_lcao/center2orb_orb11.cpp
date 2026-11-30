@@ -143,7 +143,8 @@ void Center2_Orb::Orb11::init_radial_table(
         const double cutoff_a = orbital->nA.getRcut();
         const double cutoff_b = orbital->nB.getRcut();
         const int rmesh = Center2_Orb::get_rmesh(cutoff_a, cutoff_b, orbital->dr_);
-        const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
+        const int angular_difference = orbital->nA.getL() - orbital->nB.getL();
+        const int first_l = std::abs(angular_difference);
         const int last_l = orbital->nA.getL() + orbital->nB.getL();
         const std::size_t channels = (last_l - first_l) / 2 + 1;
         const std::size_t count = 2 * channels * rmesh;
@@ -178,7 +179,8 @@ void Center2_Orb::Orb11::init_radial_table(
             const double cutoff_a = orbital->nA.getRcut();
             const double cutoff_b = orbital->nB.getRcut();
             const int rmesh = Center2_Orb::get_rmesh(cutoff_a, cutoff_b, orbital->dr_);
-            const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
+            const int angular_difference = orbital->nA.getL() - orbital->nB.getL();
+            const int first_l = std::abs(angular_difference);
             const int last_l = orbital->nA.getL() + orbital->nB.getL();
             const std::size_t channels = (last_l - first_l) / 2 + 1;
             orbital->radial_storage_ = storage;
@@ -435,7 +437,8 @@ const double* Center2_Orb::Orb11::radial_values(const int l, const int rmesh, co
         const std::map<int, std::vector<double>>& tables = derivative ? this->Table_dr : this->Table_r;
         return tables.at(l).data();
     }
-    const int first_l = std::abs(this->nA.getL() - this->nB.getL());
+    const int angular_difference = this->nA.getL() - this->nB.getL();
+    const int first_l = std::abs(angular_difference);
     const std::size_t channel = (l - first_l) / 2;
     const std::size_t part = derivative ? 1 : 0;
     const std::size_t offset = this->radial_offset_ + (2 * channel + part) * rmesh;
@@ -476,7 +479,8 @@ double Center2_Orb::Orb11::cal_overlap(const ModuleBase::Vector3<double>& RA,
     const double* Gaunt_Coefficients_ptr = &(this->MGT.Gaunt_Coefficients(idx1, idx2, 0));
 
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, dr_);
-    const int first_l = std::abs(LA - LB);
+    const int angular_difference = LA - LB;
+    const int first_l = std::abs(angular_difference);
     const int last_l = LA + LB;
     for (int LAB = first_l; LAB <= last_l; LAB += 2)
     {
@@ -556,7 +560,8 @@ ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap( // caoyu add 2
     ModuleBase::Vector3<double> grad_overlap(0.0, 0.0, 0.0);
 
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, dr_);
-    const int first_l = std::abs(LA - LB);
+    const int angular_difference = LA - LB;
+    const int first_l = std::abs(angular_difference);
     const int last_l = LA + LB;
     for (int LAB = first_l; LAB <= last_l; LAB += 2)
     {
@@ -620,7 +625,8 @@ template <typename T> std::vector<T> Center2_Orb::Orb11::contract_angular(const 
             const double *coefficients = &this->MGT.Gaunt_Coefficients(idx_A, idx_B, 0);
             T &value = result[ma * count_B + mb];
             // Keep the scalar path's angular-momentum accumulation order.
-            const int first_l = std::abs(LA - LB);
+            const int angular_difference = LA - LB;
+            const int first_l = std::abs(angular_difference);
             const int last_l = LA + LB;
             for (int l = first_l; l <= last_l; l += 2)
             {
@@ -667,7 +673,8 @@ std::vector<double> Center2_Orb::Orb11::cal_overlap(
     const int angular_count = (lmax + 1) * (lmax + 1);
     std::vector<double> components(angular_count);
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, this->dr_);
-    const int first_l = std::abs(LA - LB);
+    const int angular_difference = LA - LB;
+    const int first_l = std::abs(angular_difference);
     const int last_l = LA + LB;
     for (int l = first_l; l <= last_l; l += 2)
     {
@@ -723,7 +730,8 @@ std::vector<ModuleBase::Vector3<double>> Center2_Orb::Orb11::cal_grad_overlap(
         grly.data());
     std::vector<ModuleBase::Vector3<double>> components(angular_count);
     const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, this->dr_);
-    const int first_l = std::abs(LA - LB);
+    const int angular_difference = LA - LB;
+    const int first_l = std::abs(angular_difference);
     const int last_l = LA + LB;
     for (int l = first_l; l <= last_l; l += 2)
     {

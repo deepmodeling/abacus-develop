@@ -56,6 +56,8 @@ class Center2_Orb::Orb21
         const ModuleBase::Vector3<double> &RA, const ModuleBase::Vector3<double> &RB) const;
 
   private:
+    friend class SharedRadialTablesTest;
+
     template <typename T>
     std::vector<T> cal_magnetic_components(
         const ModuleBase::Vector3<double> &RA, const ModuleBase::Vector3<double> &RB,
