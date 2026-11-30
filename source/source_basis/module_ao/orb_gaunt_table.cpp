@@ -21,8 +21,11 @@ void ORB_gaunt_table::init_Gaunt(const int &lmax)
     ModuleBase::timer::start("ORB_gaunt_table", "init_Gaunt");
     
     this->Lmax_Gaunt_Coefficients = lmax;
-    const int nlm = (lmax * 2 + 1) * (lmax * 2 + 1);
-    this->Gaunt_Coefficients.create(nlm, nlm, nlm);
+    // Only the coupled angular momentum reaches 2*lmax.
+    // The first two indices are populated through lmax below.
+    const int nlm = (lmax + 1) * (lmax + 1);
+    const int coupled_nlm = (lmax * 2 + 1) * (lmax * 2 + 1);
+    this->Gaunt_Coefficients.create(nlm, nlm, coupled_nlm);
 
     // Becaful! , L ends at 2*lmax+1
     for (int L = 0; L < 2*lmax + 1; L++)
