@@ -15,6 +15,7 @@
 #include "source_io/module_ctrl/ctrl_output_td_pw.h"
 #include "source_io/module_efield/td_vecpot_io.h"
 #include "source_io/module_output/output_log.h"
+#include "source_io/module_output/print_info.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_pw/module_pwdft/hamilt_pw.h"
 #include "source_pw/module_rt/td_endpoint_pw.h"
@@ -105,62 +106,64 @@ void ESolver_KS_PW_TDDFT<T, Device>::runner(BaseCell &basecell, const int istep)
         }
     }
 
-    // Each moving-ion MD step spans one electronic interval; fixed ions may schedule several.
+    // 2) Each moving-ion MD step spans one electronic interval; fixed ions may schedule several.
     const int md_interval = std::max(istep, 1);
-    const int first_step = (md_interval - 1) * steps_per_md + 1;
-    const int last_step = md_interval * steps_per_md;
-    for (int step = first_step; step <= last_step; ++step)
+    const int first_totstep = (md_interval - 1) * steps_per_md + 1;
+    for (int estep = 0; estep < steps_per_md; ++estep)
     {
-        const bool need_force = step == last_step;
-        this->prop_step(&cell, step, need_force);
+        const int totstep = first_totstep + estep;
+        const bool need_force = estep + 1 == steps_per_md;
+        this->prop_step(&cell, totstep, need_force);
     }
 }
 
 template <typename T, typename Device>
-void ESolver_KS_PW_TDDFT<T, Device>::prop_step(UnitCell *cell, const int &step, const bool &need_force)
+void ESolver_KS_PW_TDDFT<T, Device>::prop_step(UnitCell *cell, const int &totstep, const bool &need_force)
 {
     ModuleBase::timer::start("ESolver_KS_PW_TDDFT", "prop_step");
     const ModuleBase::TimePoint started = ModuleBase::get_time();
     prop_stats_ = IntervalStats();
 
-    // The MD integrator has supplied the endpoint displacement; all retry samples use this one path.
+    // 1) Prepare this electronic interval and the ionic path shared by all retries.
     const double dt = field_->dt_ha();
-    const double left_time = (step - 1) * dt;
-    const double right_time = step * dt;
+    const double left_time = (totstep - 1) * dt;
+    const double right_time = totstep * dt;
     const pw::TDIonPath path(history_.ions(), *cell, left_time, right_time);
     endpoint_force_.reset();
-    this->before_scf(*cell, step);
+    this->before_scf(*cell, totstep);
     ModuleBase::GlobalFunc::DONE(log_, "INIT SCF");
     const elecstate::TDFieldState full = field_->field_state();
 
-    // Solve the electronic interval, including any recursive retries, on the prescribed MD prediction.
+    // 2) Propagate the electrons, recursively halving unconverged intervals as needed.
     const bool need_derivs = need_force && this->inp_->td_nl_motion && this->inp_->vnl_in_h;
-    const bool converged = advance_interval(cell, step, 0, 0, full, path, need_derivs, nullptr, &prop_stats_);
+    const bool converged = advance_interval(cell, totstep, 0, 0, full, path, need_derivs, nullptr, &prop_stats_);
 
-    // Restore full-step field sampling and publish diagnostics accumulated over accepted subintervals.
+    // 3) Restore the full-step field and report statistics from accepted subintervals.
     field_->bind_field(full);
     this->conv_esolver = converged;
     hsolver::TDOrthStats orth;
     orth.before = prop_stats_.before;
     orth.after = prop_stats_.after;
     this->td_prop_->orbitals().set_orth_stats(orth);
-    ModuleIO::print_td_step(step, prop_stats_.iters, prop_stats_.residual, converged, &log_);
+    ModuleIO::print_td_step(totstep, prop_stats_.iters, prop_stats_.residual, converged, &log_);
 
+    // 4) For moving ions, evaluate the force and MD energy at the predicted endpoint velocity.
     if (!path.is_fixed())
     {
-        // This force completes the public Verlet second half at the predicted endpoint velocity.
         endpoint_force_.reset(new pw::IonForce);
         this->cal_ion_force(*cell, endpoint_force_.get());
         const pw::PiDerivs &derivs = this->prep_pi_derivs(*cell, false);
-        const pw::TDEnergy energy = this->cal_end_energy(*cell, derivs.pi);
+        const pw::TDEnergy energy = pw::cal_end_energy(*this->pelec, *cell, derivs.pi);
         md_energy_ = energy.potential;
     }
 
+    // 5) Record elapsed time and save fixed-ion results.
+    // Moving-ion results are saved by finish_ions after MD updates the velocity.
     const ModuleBase::TimePoint finished = ModuleBase::get_time();
     prop_stats_.duration = ModuleBase::get_duration(started, finished);
     if (path.is_fixed())
     {
-        this->after_prop(cell, step);
+        this->after_prop(cell, totstep);
     }
 
     ModuleBase::timer::end("ESolver_KS_PW_TDDFT", "prop_step");
@@ -169,9 +172,9 @@ void ESolver_KS_PW_TDDFT<T, Device>::prop_step(UnitCell *cell, const int &step, 
 template <typename T, typename Device>
 bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
     UnitCell *cell,
-    const int &step,
-    const int &index,
-    const int &depth,
+    const int &totstep,
+    const int &retry_index,
+    const int &retry_depth,
     const elecstate::TDFieldState &full,
     const pw::TDIonPath &ions,
     const bool &need_derivs,
@@ -182,17 +185,17 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
     hamilt::HamiltPW<T, Device> *sample_hamilt = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt);
     pw::TDHamiltPW<T, Device> op(sample_hamilt, *this->pw_wfc, this->inp_->td_nl_motion);
     pi_sample_.clear_sample(&op);
-    const int parts = 1 << depth;
+    const int retry_parts = 1 << retry_depth;
     psi::Psi<T, Device> &wave = *this->stp.template get_psi_t<T, Device>();
     this->history_.restore(&wave, this->pelec, &this->chr);
     this->td_prop_->orbitals().reset_orth_stats();
-    const elecstate::TDFieldState trial = this->field_->subinterval(full, index, parts);
+    const elecstate::TDFieldState trial = this->field_->subinterval(full, retry_index, retry_parts);
     this->field_->bind_field(trial);
 
     // 2) Locate the method's ionic sample and the right endpoint using times derived from the original step.
     // CN uses midpoint ions; ETRS uses left-endpoint ions for its cached first half-step.
-    const double left_ha = (step - 1 + static_cast<double>(index) / parts) * full.dt;
-    const double right_ha = (step - 1 + static_cast<double>(index + 1) / parts) * full.dt;
+    const double left_ha = (totstep - 1 + static_cast<double>(retry_index) / retry_parts) * full.dt;
+    const double right_ha = (totstep - 1 + static_cast<double>(retry_index + 1) / retry_parts) * full.dt;
     const double sample_time = this->td_prop_->sample_time(left_ha, right_ha);
     prop_ions_ = ions.at(sample_time);
     right_ions_ = ions.at(right_ha);
@@ -216,35 +219,35 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
 
     const double left_fs = left_ha * ModuleBase::AU_to_FS;
     const double right_fs = right_ha * ModuleBase::AU_to_FS;
-    ModuleIO::print_td_trial(left_fs, right_fs, depth, &log_, &std::cout);
+    ModuleIO::print_td_trial(left_fs, right_fs, retry_depth, &log_, &std::cout);
 
     // 4) Reset trial caches and iterate the endpoint density through the common SCF loop.
     // Each hamilt2rho_single call propagates from the accepted left state; iter_finish updates the endpoint potential.
-    const int iter_limit = this->scf_iter_limit(step);
+    const int iter_limit = this->scf_iter_limit(totstep);
     this->td_prop_->begin_trial();
-    const bool conv = this->scf_loop(*cell, step, iter_limit);
+    const bool conv = this->scf_loop(*cell, totstep, iter_limit);
 
     // 5) Accept a converged trial or one at the subdivision limit; otherwise solve the two halves in order.
-    const bool accept_trial = conv || depth == this->inp_->td_max_halvings;
+    const bool accept_trial = conv || retry_depth == this->inp_->td_max_halvings;
     ModuleIO::print_td_result(this->niter, this->drho, conv, accept_trial, &log_);
-    if (!conv && depth < this->inp_->td_max_halvings)
+    if (!conv && retry_depth < this->inp_->td_max_halvings)
     {
         ModuleIO::print_td_retry(left_fs, right_fs, &std::cout);
 
-        const int next_depth = depth + 1;
-        const int left_index = 2 * index;
+        const int next_depth = retry_depth + 1;
+        const int left_index = 2 * retry_index;
         const int right_index = left_index + 1;
 
         // Accept the left half first so the right half starts from its updated electronic and ionic history.
         const bool left_conv =
-            advance_interval(cell, step, left_index, next_depth, full, ions, need_derivs, nullptr, stats);
+            advance_interval(cell, totstep, left_index, next_depth, full, ions, need_derivs, nullptr, stats);
         const bool right_conv =
-            advance_interval(cell, step, right_index, next_depth, full, ions, need_derivs, &ewald, stats);
+            advance_interval(cell, totstep, right_index, next_depth, full, ions, need_derivs, &ewald, stats);
         return left_conv && right_conv;
     }
 
     // 6) Finalize each retained endpoint with its orbital density before saving it.
-    const bool final_sample = index + 1 == parts;
+    const bool final_sample = retry_index + 1 == retry_parts;
     elecstate::ElecStatePW<T, Device> *estate = static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
     pw::prep_td_rho(wave, estate, &this->chr, cell, *this->pw_rhod, conv, this->inp_->nspin, this->inp_->imp_sol);
     if (final_sample)
@@ -262,7 +265,8 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
 
     if (!final_sample)
     {
-        // The next right subinterval starts here; after_prop saves the final endpoint after MD completes its velocity.
+        // The next right subinterval starts here; after_prop saves the final endpoint,
+        // after MD completes its velocity for moving ions.
         const psi::Psi<T, Device> *current = this->stp.template get_psi_t<T, Device>();
         this->history_.save(*current, *this->pelec, this->chr, right_ions_);
     }
@@ -271,16 +275,16 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
 }
 
 template <typename T, typename Device>
-void ESolver_KS_PW_TDDFT<T, Device>::before_scf(UnitCell &ucell, const int istep)
+void ESolver_KS_PW_TDDFT<T, Device>::before_scf(UnitCell &ucell, const int totstep)
 {
     // 1) Select the field for this electronic step and reset its orthogonality diagnostics.
-    this->print_step(istep);
-    this->prep_td_step(istep);
+    ModuleIO::print_td_header(totstep, &std::cout);
+    this->prep_td_step(totstep);
     this->td_prop_->orbitals().reset_orth_stats();
 
     // 2) Initialize the common PW state and bind the initial ions at step zero.
     // During propagation, advance_interval applies the ionic samples required by each trial.
-    if (istep == 0)
+    if (totstep == 0)
     {
         // Clear endpoint forces before initializing a new trajectory.
         endpoint_force_.reset();
@@ -294,7 +298,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::before_scf(UnitCell &ucell, const int istep
         {
             pi_sample_.clear_sample(nullptr);
         }
-        ESolver_KS_PW<T, Device>::before_scf(ucell, istep);
+        ESolver_KS_PW<T, Device>::before_scf(ucell, totstep);
         const unitcell::IonicState initial = unitcell::capture_ions(ucell, 0.0);
         ion_ops_->bind(initial);
     }
@@ -304,45 +308,45 @@ void ESolver_KS_PW_TDDFT<T, Device>::before_scf(UnitCell &ucell, const int istep
 }
 
 template <typename T, typename Device>
-bool ESolver_KS_PW_TDDFT<T, Device>::defer_iter_output(const int istep) const
+bool ESolver_KS_PW_TDDFT<T, Device>::defer_iter_output(const int totstep) const
 {
-    return istep > 0;
+    return totstep > 0;
 }
 
 template <typename T, typename Device>
-int ESolver_KS_PW_TDDFT<T, Device>::scf_iter_limit(const int istep) const
+int ESolver_KS_PW_TDDFT<T, Device>::scf_iter_limit(const int totstep) const
 {
-    return istep > 0 ? this->inp_->td_scf_nmax : this->inp_->scf_nmax;
+    return totstep > 0 ? this->inp_->td_scf_nmax : this->inp_->scf_nmax;
 }
 
 template <typename T, typename Device>
-std::string ESolver_KS_PW_TDDFT<T, Device>::diag_policy(const int istep) const
+std::string ESolver_KS_PW_TDDFT<T, Device>::diag_policy(const int totstep) const
 {
-    if (istep == 0)
+    if (totstep == 0)
     {
         return "ksdft";
     }
-    return ESolver_KS::diag_policy(istep);
+    return ESolver_KS::diag_policy(totstep);
 }
 
 template <typename T, typename Device>
-void ESolver_KS_PW_TDDFT<T, Device>::iter_init(UnitCell &ucell, const int istep, const int iter)
+void ESolver_KS_PW_TDDFT<T, Device>::iter_init(UnitCell &ucell, const int totstep, const int iter)
 {
     int ionic_step = 0;
-    if (istep > 0 && (this->inp_->mdp.md_nstep > 1 || unitcell::if_atoms_can_move(ucell.atoms, ucell.ntype)))
+    if (totstep > 0 && (this->inp_->mdp.md_nstep > 1 || unitcell::if_atoms_can_move(ucell.atoms, ucell.ntype)))
     {
-        ionic_step = (istep - 1) / this->inp_->estep_per_md + 1;
+        ionic_step = (totstep - 1) / this->inp_->estep_per_md + 1;
     }
-    ModuleIO::write_head_td(log_, ionic_step, istep, iter, this->basisname);
-    ESolver_KS_PW<T, Device>::iter_init(ucell, istep, iter);
+    ModuleIO::write_head_td(log_, ionic_step, totstep, iter, this->basisname);
+    ESolver_KS_PW<T, Device>::iter_init(ucell, totstep, iter);
 }
 
 template <typename T, typename Device>
-ESolver_KS::DensityStage ESolver_KS_PW_TDDFT<T, Device>::density_stage(const int istep, const int iter) const
+ESolver_KS::DensityStage ESolver_KS_PW_TDDFT<T, Device>::density_stage(const int totstep, const int iter) const
 {
     // The first RT iteration supplies an unmixed density prediction to iter_finish for rebuilding the endpoint
     // potential. Subsequent iterations use the common mixing and convergence checks to correct that prediction.
-    if (istep > 0 && iter == 1)
+    if (totstep > 0 && iter == 1)
     {
         return ESolver_KS::DensityStage::predictor;
     }
@@ -352,16 +356,16 @@ ESolver_KS::DensityStage ESolver_KS_PW_TDDFT<T, Device>::density_stage(const int
 template <typename T, typename Device>
 void ESolver_KS_PW_TDDFT<T, Device>::hamilt2rho_single(
     UnitCell &ucell,
-    const int istep,
+    const int totstep,
     const int iter,
     const double ethr)
 {
     ModuleBase::timer::start("ESolver_KS_PW_TDDFT", "hamilt2rho_single");
 
     // 1) At step zero, diagonalize the KS Hamiltonian and apply the requested initial orbital orthogonality treatment.
-    if (istep == 0)
+    if (totstep == 0)
     {
-        ESolver_KS_PW<T, Device>::hamilt2rho_single(ucell, istep, iter, ethr);
+        ESolver_KS_PW<T, Device>::hamilt2rho_single(ucell, totstep, iter, ethr);
 
         psi::Psi<T, Device> &current = *this->stp.template get_psi_t<T, Device>();
         elecstate::ElecStatePW<T, Device> &estate = *static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
@@ -389,7 +393,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::hamilt2rho_single(
     const int nveff = shape.nr * shape.nc;
     const bool detailed = this->inp_->out_level == "ie";
     this->td_prop_->evolve(
-        &op, veff, nveff, this->history_, *this->field_, prop_ions_, right_ions_, current, istep, iter, detailed);
+        &op, veff, nveff, this->history_, *this->field_, prop_ions_, right_ions_, current, totstep, iter, detailed);
 
     // 3) Construct the trial endpoint density from the propagated orbitals with the initial occupations held fixed.
     elecstate::ElecStatePW<T, Device> *estate = static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
@@ -405,24 +409,24 @@ void ESolver_KS_PW_TDDFT<T, Device>::hamilt2rho_single(
 }
 
 template <typename T, typename Device>
-void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int istep, const bool conv_esolver)
+void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int totstep, const bool conv_esolver)
 {
     const int rank = GlobalV::MY_RANK;
     const std::string &out_dir = PARAM.globalv.global_out_dir;
 
     // 1) Write the accepted propagation field; prep_td_step already writes the initial field.
-    if (istep > 0)
+    if (totstep > 0)
     {
-        ModuleIO::out_td_field(*this->field_, out_dir, istep, this->inp_->out_vecpot, this->inp_->out_efield, rank);
+        ModuleIO::out_td_field(*this->field_, out_dir, totstep, this->inp_->out_vecpot, this->inp_->out_efield, rank);
     }
 
     // 2) Finalize the initial state's orthogonality check and rebuild its endpoint quantities if SCF is unconverged.
-    if (istep == 0 && this->inp_->td_orthonormal == "none")
+    if (totstep == 0 && this->inp_->td_orthonormal == "none")
     {
         const psi::Psi<T, Device> *current = this->stp.template get_psi_t<T, Device>();
         this->td_prop_->orbitals().check_initial(*current, this->niter);
     }
-    if (!conv_esolver && istep == 0)
+    if (!conv_esolver && totstep == 0)
     {
         const psi::Psi<T, Device> &wave = *this->stp.template get_psi_t<T, Device>();
         elecstate::ElecStatePW<T, Device> *estate = static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
@@ -441,12 +445,12 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int istep,
     const std::vector<ModuleBase::Vector3<double>> vel = pw::td_ion_vel(ucell, this->inp_->td_nl_motion);
     const std::vector<ModuleBase::Vector3<double>> tau = unitcell::cell_positions(ucell);
     op.bind(veff, vecpot, vel, tau);
-    this->out_eij(istep);
+    this->out_eij(totstep);
 
-    ESolver_KS_PW<T, Device>::after_scf(ucell, istep, conv_esolver);
+    ESolver_KS_PW<T, Device>::after_scf(ucell, totstep, conv_esolver);
 
     // 4) Evaluate initial ionic dynamics once, including Pi for the endpoint energy.
-    if (istep == 0 && unitcell::if_atoms_can_move(ucell.atoms, ucell.ntype))
+    if (totstep == 0 && unitcell::if_atoms_can_move(ucell.atoms, ucell.ntype))
     {
         endpoint_force_.reset(new pw::IonForce);
         this->cal_ion_force(ucell, endpoint_force_.get());
@@ -459,12 +463,15 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int istep,
     {
         nl_orbs = &pi_sample_.orb_data();
     }
-    const pw::TDEnergy energy = this->cal_end_energy(ucell, derivs.pi);
+    const pw::TDEnergy energy = pw::cal_end_energy(*this->pelec, ucell, derivs.pi);
     md_energy_ = energy.potential;
-    this->out_energy(energy, istep, rank, out_dir);
+    const double dt = this->field_->dt_ha();
+    ModuleIO::out_td_energy(
+        out_dir, totstep, dt, energy.total, energy.total_field, energy.elec_field, energy.ion_field, energy.kinetic,
+        energy.vel_corr, energy.potential, energy.smearing, this->inp_->td_out_stat, rank, &log_, &std::cout);
 
     // 6) Seed initial history; after_prop saves subsequent physical endpoints.
-    if (istep == 0)
+    if (totstep == 0)
     {
         psi::Psi<T, Device> *current = this->stp.template get_psi_t<T, Device>();
         const unitcell::IonicState &initial_ions = ion_ops_->state();
@@ -472,8 +479,8 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int istep,
     }
 
     // 7) Pass the prepared overlaps explicitly to current and spin sampling, then report conservation.
-    this->out_curr_spin(ucell, nl_orbs, istep, rank, out_dir);
-    this->out_conserv(ucell, istep);
+    this->out_curr_spin(ucell, nl_orbs, totstep, rank, out_dir);
+    this->out_conserv(ucell, totstep);
 }
 
 template class ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>;

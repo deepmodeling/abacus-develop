@@ -64,26 +64,26 @@ void ESolver_KS_PW_TDDFT<T, Device>::prepare_init_hamilt(const UnitCell &ucell)
 }
 
 template <typename T, typename Device>
-void ESolver_KS_PW_TDDFT<T, Device>::prep_td_step(const int istep)
+void ESolver_KS_PW_TDDFT<T, Device>::prep_td_step(const int totstep)
 {
     ModuleBase::timer::start("ESolver_KS_PW_TDDFT", "prep_td_step");
 
     // 1) Reuse an already prepared step so repeated setup preserves its field sampling state.
-    if (this->field_->current_step() == istep)
+    if (this->field_->current_step() == totstep)
     {
         ModuleBase::timer::end("ESolver_KS_PW_TDDFT", "prep_td_step");
         return;
     }
 
     // 2) Sample scalar fields at the endpoint; advance an interval for vector-potential propagation.
-    if (!this->field_->uses_vector_potential() || istep == 0)
+    if (!this->field_->uses_vector_potential() || totstep == 0)
     {
-        this->field_->prepare_sample(istep);
+        this->field_->prepare_sample(totstep);
     }
     else
     {
-        const int interval_left = istep - 1;
-        this->field_->prepare_interval(interval_left, istep);
+        const int interval_left = totstep - 1;
+        this->field_->prepare_interval(interval_left, totstep);
     }
 
     // 3) Report the prepared field; after_scf writes propagation field files after interval acceptance.
@@ -93,11 +93,11 @@ void ESolver_KS_PW_TDDFT<T, Device>::prep_td_step(const int istep)
         ModuleIO::print_td_vecpot(vecpot, &log_);
     }
 
-    if (!this->defer_iter_output(istep))
+    if (!this->defer_iter_output(totstep))
     {
         const int rank = GlobalV::MY_RANK;
         const std::string &out_dir = PARAM.globalv.global_out_dir;
-        ModuleIO::out_td_field(*this->field_, out_dir, istep, this->inp_->out_vecpot, this->inp_->out_efield, rank);
+        ModuleIO::out_td_field(*this->field_, out_dir, totstep, this->inp_->out_vecpot, this->inp_->out_efield, rank);
     }
 
     ModuleBase::timer::end("ESolver_KS_PW_TDDFT", "prep_td_step");
@@ -111,21 +111,12 @@ void ESolver_KS_PW_TDDFT<T, Device>::update_end_ks(UnitCell *cell, const bool &n
     elecstate::ElecStatePW<T, Device> &estate = *static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
     hamilt::HamiltPW<T, Device> *hamilt = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt);
     pw::TDHamiltPW<T, Device> op(hamilt, *this->pw_wfc, this->inp_->td_nl_motion);
-    const ModuleBase::Vector3<double> &vecpot = this->field_->A_right_ha();
-    const std::vector<ModuleBase::Vector3<double>> vel = pw::td_ion_vel(*cell, this->inp_->td_nl_motion);
-    ModuleBase::Vector3<double> nl_a{0.0, 0.0, 0.0};
-    ModuleBase::Vector3<double> adot{0.0, 0.0, 0.0};
-    if (this->field_->gauge() == 1 && this->inp_->td_vg_nl != 0)
-    {
-        nl_a = vecpot;
-        adot = this->field_->efield_ha() * -1.0;
-    }
 
     const bool need_grad = current_req_.charge_total || current_req_.charge_per_k || current_req_.spin_current;
     pw::cal_end_ks(
-        current, &estate, *cell, &op, &this->td_prop_->orbitals(), *this->pw_wfc, vecpot, vel, &pi_sample_,
-        need_products, need_inertia, need_grad, nl_a, adot, &this->ppcell, this->inp_->imp_sol,
-        this->inp_->sc_mag_switch, this->inp_->dft_plus_u, this->inp_->assume_isolated);
+        current, &estate, *cell, &op, &this->td_prop_->orbitals(), *this->pw_wfc, *this->field_, this->inp_->td_vg_nl,
+        this->inp_->td_nl_motion, &pi_sample_, need_products, need_inertia, need_grad, &this->ppcell,
+        this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u, this->inp_->assume_isolated);
 }
 
 template <typename T, typename Device>
@@ -171,7 +162,8 @@ void ESolver_KS_PW_TDDFT<T, Device>::finish_ions(
         }
 
         // Save the completed ionic velocity with the electronic state before starting the next propagation step.
-        this->after_prop(&cell, istep);
+        const int totstep = istep * this->inp_->estep_per_md;
+        this->after_prop(&cell, totstep);
     }
 
     // cal_force has prepared the integration force at initialization and at fixed-ion MD nodes.

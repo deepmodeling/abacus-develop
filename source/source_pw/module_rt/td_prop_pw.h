@@ -28,7 +28,7 @@ class PWProp
         const unitcell::IonicState &sample,
         const unitcell::IonicState &right,
         psi::Psi<T, Device> *current,
-        int elec_step,
+        int totstep,
         int scf_iter,
         bool log_detail) = 0;
 };
@@ -47,7 +47,9 @@ class TDPropPW
 
     hsolver::TDOrbOps<T, Device> &orbitals() { return *orb_ops_; }
 
-    /** @brief Select endpoint operators before returning to density construction. */
+    /** @brief Select endpoint operators before returning to density construction.
+     * totstep is the global electronic-step index; scf_iter counts corrector iterations within its trial interval.
+     */
     void evolve(
         TDHamiltPW<T, Device> *hamilt,
         const typename GetTypeReal<T>::type *veff,
@@ -57,7 +59,7 @@ class TDPropPW
         const unitcell::IonicState &sample,
         const unitcell::IonicState &right,
         psi::Psi<T, Device> *current,
-        const int &elec_step,
+        const int &totstep,
         const int &scf_iter,
         const bool &log_detail);
 

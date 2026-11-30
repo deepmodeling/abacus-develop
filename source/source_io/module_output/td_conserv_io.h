@@ -11,7 +11,7 @@ namespace ModuleIO
 /** @brief Write accepted endpoint energies and their included smearing contribution in Rydberg. */
 void write_td_energy(
     const std::string &directory,
-    int step,
+    int totstep,
     double dt_ha,
     double potential,
     double total,
@@ -28,7 +28,7 @@ void print_conserv(
     const pw::TDConserv &values,
     double npsi0,
     double nrho0,
-    int step,
+    int totstep,
     bool full_gram,
     const std::string &orth,
     std::ofstream &log);

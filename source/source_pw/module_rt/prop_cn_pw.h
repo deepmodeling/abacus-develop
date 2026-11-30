@@ -28,7 +28,7 @@ class CNPropPW final : public PWProp<T, Device>
         const unitcell::IonicState &sample,
         const unitcell::IonicState &right,
         psi::Psi<T, Device> *current,
-        int elec_step,
+        int totstep,
         int scf_iter,
         bool log_detail) override;
 

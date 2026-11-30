@@ -28,7 +28,7 @@ void CNPropPW<T, Device>::evolve(
     const unitcell::IonicState &sample,
     const unitcell::IonicState &right,
     psi::Psi<T, Device> *current,
-    int elec_step,
+    int totstep,
     int scf_iter,
     bool log_detail)
 {
@@ -54,7 +54,7 @@ void CNPropPW<T, Device>::evolve(
     hamilt->bind_sample(veff, vecpot_ha, sample);
     const psi::Psi<T, Device> &previous = history.previous();
     const double dt = field.interval_dt_ha();
-    solver_.solve(*hamilt, previous, current, dt, vecpot_ha, elec_step, scf_iter, log_detail);
+    solver_.solve(*hamilt, previous, current, dt, vecpot_ha, totstep, scf_iter, log_detail);
 }
 template class CNPropPW<std::complex<float>, base_device::DEVICE_CPU>;
 template class CNPropPW<std::complex<double>, base_device::DEVICE_CPU>;

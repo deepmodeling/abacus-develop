@@ -8,12 +8,12 @@ namespace ModuleIO
 {
 /**
  * @brief Write globally reduced endpoint data on the designated output rank only.
- * @param step Zero-based internal electronic step, written as step + 1.
+ * @param totstep Zero-based global electronic step, written as totstep + 1.
  * @param time_fs Physical time in fs, written with six decimal places; the initial state is at zero.
  */
 void write_td_spin_pw(
     const std::string &directory,
-    int step,
+    int totstep,
     double time_fs,
     const std::vector<std::string> &orbitals,
     const std::string &mag_partition,

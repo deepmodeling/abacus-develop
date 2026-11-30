@@ -25,14 +25,15 @@ void orth_init_pw(
 
 //! Prepare orbital density and its potential once for each retained electronic interval.
 template <typename T, typename Device>
-void prep_td_rho(const psi::Psi<T, Device> &current,
-                 elecstate::ElecStatePW<T, Device> *estate,
-                 Charge *charge,
-                 UnitCell *cell,
-                 const ModulePW::PW_Basis &rhod,
-                 const bool &rho_ready,
-                 const int &nspin,
-                 const int &imp_sol);
+void prep_td_rho(
+    const psi::Psi<T, Device> &current,
+    elecstate::ElecStatePW<T, Device> *estate,
+    Charge *charge,
+    UnitCell *cell,
+    const ModulePW::PW_Basis &rhod,
+    const bool &rho_ready,
+    const int &nspin,
+    const int &imp_sol);
 
 /** @brief Compute endpoint band and KS energies, sampling Pi derivatives when requested.
  * @param[in] current Retained endpoint orbitals, with fixed coefficients and occupations.
@@ -41,6 +42,8 @@ void prep_td_rho(const psi::Psi<T, Device> &current,
  * @param[in,out] hamilt Endpoint operator bindings and projector workspace.
  * @param[in,out] orbitals Band-energy workspace.
  * @param[in,out] pi_sample Shared nuclear Pi derivatives and orbital projections.
+ * The density and effective potential must describe the retained orbitals.
+ * This routine binds its endpoint operator before either energy or Pi evaluation.
  */
 template <typename T, typename Device>
 void cal_end_ks(
@@ -50,14 +53,13 @@ void cal_end_ks(
     TDHamiltPW<T, Device> *hamilt,
     hsolver::TDOrbOps<T, Device> *orbitals,
     const ModulePW::PW_Basis_K &basis,
-    const ModuleBase::Vector3<double> &vecpot,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+    const elecstate::TDFieldManager &field,
+    const int &vg_nl,
+    const bool &nl_motion,
     TDPiSamplePW<typename GetTypeReal<T>::type, Device> *pi_sample,
     const bool &need_products,
     const bool &need_inertia,
     const bool &need_grad,
-    const ModuleBase::Vector3<double> &nl_a,
-    const ModuleBase::Vector3<double> &adot,
     pseudopot_cell_vnl *pp,
     const int &imp_sol,
     const bool &sc_mag,

@@ -5,6 +5,7 @@
 #include "source_cell/ionic_state.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_symm.h"
+#include "source_pw/module_rt/td_pw.h"
 
 namespace pw
 {
@@ -34,7 +35,8 @@ void orth_init_pw(
         {
             orbitals.cal_band_energy(op, current, &estate.ekb);
             elecstate::calculate_weights(
-                estate.ekb, estate.wg, estate.klist, estate.eferm, estate.f_en, estate.nelec_spin, nbands, estate.skip_weights);
+                estate.ekb, estate.wg, estate.klist, estate.eferm, estate.f_en, estate.nelec_spin, nbands,
+                estate.skip_weights);
             elecstate::calEBand(estate.ekb, estate.wg, estate.f_en);
 
             estate.psiToRho(current);
@@ -45,14 +47,15 @@ void orth_init_pw(
 }
 
 template <typename T, typename Device>
-void prep_td_rho(const psi::Psi<T, Device> &current,
-                 elecstate::ElecStatePW<T, Device> *estate,
-                 Charge *charge,
-                 UnitCell *cell,
-                 const ModulePW::PW_Basis &rhod,
-                 const bool &rho_ready,
-                 const int &nspin,
-                 const int &imp_sol)
+void prep_td_rho(
+    const psi::Psi<T, Device> &current,
+    elecstate::ElecStatePW<T, Device> *estate,
+    Charge *charge,
+    UnitCell *cell,
+    const ModulePW::PW_Basis &rhod,
+    const bool &rho_ready,
+    const int &nspin,
+    const int &imp_sol)
 {
     ModuleBase::timer::start("pw", "prep_td_rho");
     // Unconverged accepted trials recover density from the retained orbitals.
@@ -79,14 +82,13 @@ void cal_end_ks(
     TDHamiltPW<T, Device> *hamilt,
     hsolver::TDOrbOps<T, Device> *orbitals,
     const ModulePW::PW_Basis_K &basis,
-    const ModuleBase::Vector3<double> &vecpot,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+    const elecstate::TDFieldManager &field,
+    const int &vg_nl,
+    const bool &nl_motion,
     TDPiSamplePW<typename GetTypeReal<T>::type, Device> *pi_sample,
     const bool &need_products,
     const bool &need_inertia,
     const bool &need_grad,
-    const ModuleBase::Vector3<double> &nl_a,
-    const ModuleBase::Vector3<double> &adot,
     pseudopot_cell_vnl *pp,
     const int &imp_sol,
     const bool &sc_mag,
@@ -96,17 +98,19 @@ void cal_end_ks(
     ModuleBase::timer::start("pw", "cal_end_ks");
     using Real = typename GetTypeReal<T>::type;
     const Real *veff = estate->pot->template get_veff_smooth_data<Real>();
-    // Rebind the accepted endpoint velocities together with its potential and field before recomputing band energies.
-    const std::vector<ModuleBase::Vector3<double>> tau = unitcell::cell_positions(cell);
-    hamilt->bind(veff, vecpot, ion_vel, tau);
 
     if (need_products)
     {
-        pi_sample->cal_pi(cell, basis, *estate->klist, pp, current, estate->wg, nl_a, adot, ion_vel,
-                           need_inertia, need_grad, hamilt, orbitals, &estate->ekb);
+        pi_sample->cal_pi(
+            cell, basis, *estate->klist, pp, current, estate->wg, field, vg_nl, nl_motion, veff, need_inertia,
+            need_grad, hamilt, orbitals, &estate->ekb);
     }
     else
     {
+        const ModuleBase::Vector3<double> &vecpot = field.A_right_ha();
+        const std::vector<ModuleBase::Vector3<double>> ion_vel = td_ion_vel(cell, nl_motion);
+        const std::vector<ModuleBase::Vector3<double>> tau = unitcell::cell_positions(cell);
+        hamilt->bind(veff, vecpot, ion_vel, tau);
         orbitals->cal_band_energy(*hamilt, current, &estate->ekb);
     }
 
@@ -133,9 +137,15 @@ template void orth_init_pw(
     int,
     int,
     bool);
-template void prep_td_rho(const psi::Psi<std::complex<float>, base_device::DEVICE_CPU> &,
-                          elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_CPU> *,
-                          Charge *, UnitCell *, const ModulePW::PW_Basis &, const bool &, const int &, const int &);
+template void prep_td_rho(
+    const psi::Psi<std::complex<float>, base_device::DEVICE_CPU> &,
+    elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_CPU> *,
+    Charge *,
+    UnitCell *,
+    const ModulePW::PW_Basis &,
+    const bool &,
+    const int &,
+    const int &);
 template void cal_end_ks(
     const psi::Psi<std::complex<float>, base_device::DEVICE_CPU> &,
     elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_CPU> *,
@@ -143,14 +153,13 @@ template void cal_end_ks(
     TDHamiltPW<std::complex<float>, base_device::DEVICE_CPU> *,
     hsolver::TDOrbOps<std::complex<float>, base_device::DEVICE_CPU> *,
     const ModulePW::PW_Basis_K &,
-    const ModuleBase::Vector3<double> &,
-    const std::vector<ModuleBase::Vector3<double>> &,
+    const elecstate::TDFieldManager &,
+    const int &,
+    const bool &,
     TDPiSamplePW<float, base_device::DEVICE_CPU> *,
     const bool &,
     const bool &,
     const bool &,
-    const ModuleBase::Vector3<double> &,
-    const ModuleBase::Vector3<double> &,
     pseudopot_cell_vnl *,
     const int &,
     const bool &,
@@ -168,9 +177,15 @@ template void orth_init_pw(
     int,
     int,
     bool);
-template void prep_td_rho(const psi::Psi<std::complex<double>, base_device::DEVICE_CPU> &,
-                          elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU> *,
-                          Charge *, UnitCell *, const ModulePW::PW_Basis &, const bool &, const int &, const int &);
+template void prep_td_rho(
+    const psi::Psi<std::complex<double>, base_device::DEVICE_CPU> &,
+    elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU> *,
+    Charge *,
+    UnitCell *,
+    const ModulePW::PW_Basis &,
+    const bool &,
+    const int &,
+    const int &);
 template void cal_end_ks(
     const psi::Psi<std::complex<double>, base_device::DEVICE_CPU> &,
     elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU> *,
@@ -178,14 +193,13 @@ template void cal_end_ks(
     TDHamiltPW<std::complex<double>, base_device::DEVICE_CPU> *,
     hsolver::TDOrbOps<std::complex<double>, base_device::DEVICE_CPU> *,
     const ModulePW::PW_Basis_K &,
-    const ModuleBase::Vector3<double> &,
-    const std::vector<ModuleBase::Vector3<double>> &,
+    const elecstate::TDFieldManager &,
+    const int &,
+    const bool &,
     TDPiSamplePW<double, base_device::DEVICE_CPU> *,
     const bool &,
     const bool &,
     const bool &,
-    const ModuleBase::Vector3<double> &,
-    const ModuleBase::Vector3<double> &,
     pseudopot_cell_vnl *,
     const int &,
     const bool &,
@@ -204,9 +218,15 @@ template void orth_init_pw(
     int,
     int,
     bool);
-template void prep_td_rho(const psi::Psi<std::complex<float>, base_device::DEVICE_GPU> &,
-                          elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_GPU> *,
-                          Charge *, UnitCell *, const ModulePW::PW_Basis &, const bool &, const int &, const int &);
+template void prep_td_rho(
+    const psi::Psi<std::complex<float>, base_device::DEVICE_GPU> &,
+    elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_GPU> *,
+    Charge *,
+    UnitCell *,
+    const ModulePW::PW_Basis &,
+    const bool &,
+    const int &,
+    const int &);
 template void cal_end_ks(
     const psi::Psi<std::complex<float>, base_device::DEVICE_GPU> &,
     elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_GPU> *,
@@ -214,14 +234,13 @@ template void cal_end_ks(
     TDHamiltPW<std::complex<float>, base_device::DEVICE_GPU> *,
     hsolver::TDOrbOps<std::complex<float>, base_device::DEVICE_GPU> *,
     const ModulePW::PW_Basis_K &,
-    const ModuleBase::Vector3<double> &,
-    const std::vector<ModuleBase::Vector3<double>> &,
+    const elecstate::TDFieldManager &,
+    const int &,
+    const bool &,
     TDPiSamplePW<float, base_device::DEVICE_GPU> *,
     const bool &,
     const bool &,
     const bool &,
-    const ModuleBase::Vector3<double> &,
-    const ModuleBase::Vector3<double> &,
     pseudopot_cell_vnl *,
     const int &,
     const bool &,
@@ -239,9 +258,15 @@ template void orth_init_pw(
     int,
     int,
     bool);
-template void prep_td_rho(const psi::Psi<std::complex<double>, base_device::DEVICE_GPU> &,
-                          elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_GPU> *,
-                          Charge *, UnitCell *, const ModulePW::PW_Basis &, const bool &, const int &, const int &);
+template void prep_td_rho(
+    const psi::Psi<std::complex<double>, base_device::DEVICE_GPU> &,
+    elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_GPU> *,
+    Charge *,
+    UnitCell *,
+    const ModulePW::PW_Basis &,
+    const bool &,
+    const int &,
+    const int &);
 template void cal_end_ks(
     const psi::Psi<std::complex<double>, base_device::DEVICE_GPU> &,
     elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_GPU> *,
@@ -249,14 +274,13 @@ template void cal_end_ks(
     TDHamiltPW<std::complex<double>, base_device::DEVICE_GPU> *,
     hsolver::TDOrbOps<std::complex<double>, base_device::DEVICE_GPU> *,
     const ModulePW::PW_Basis_K &,
-    const ModuleBase::Vector3<double> &,
-    const std::vector<ModuleBase::Vector3<double>> &,
+    const elecstate::TDFieldManager &,
+    const int &,
+    const bool &,
     TDPiSamplePW<double, base_device::DEVICE_GPU> *,
     const bool &,
     const bool &,
     const bool &,
-    const ModuleBase::Vector3<double> &,
-    const ModuleBase::Vector3<double> &,
     pseudopot_cell_vnl *,
     const int &,
     const bool &,

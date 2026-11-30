@@ -6,13 +6,13 @@
 #include "source_md/ion_endpoint.h"
 #include "source_pw/module_pwdft/nl_orb_data.h"
 #include "source_pw/module_rt/td_conserv_pw.h"
-#include "source_pw/module_rt/td_pi_sample.h"
+#include "source_pw/module_rt/td_currents_pw.h"
 #include "source_pw/module_rt/td_history_pw.h"
 #include "source_pw/module_rt/td_ion_accel.h"
 #include "source_pw/module_rt/td_ion_pw.h"
+#include "source_pw/module_rt/td_pi_sample.h"
 #include "source_pw/module_rt/td_prop_pw.h"
 #include "source_pw/module_rt/td_spin_pw.h"
-#include "source_pw/module_rt/td_currents_pw.h"
 
 #include <iosfwd>
 #include <memory>
@@ -30,11 +30,15 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     //! Initialize the field, propagation solver and accepted-state storage.
     void before_all_runners(BaseCell &basecell, const Input_para &inp) override;
 
-    //! Initialize once and propagate electrons along the ionic path supplied by the MD drift.
+    //! Initialize once and propagate electrons along the MD path; istep is the ionic-step index.
     void runner(BaseCell &basecell, const int istep) override;
 
-    //! Evaluate the complete endpoint after the MD integrator has updated its velocities.
-    void finish_ions(UnitCell *cell, const int istep, ModuleBase::matrix *force, double *energy) override;
+    //! Evaluate the complete endpoint after MD updates velocities; istep is the ionic-step index.
+    void finish_ions(
+        UnitCell *cell,
+        const int istep,
+        ModuleBase::matrix *force,
+        double *energy) override;
 
     //! Return the accepted endpoint potential in Ry for the MD energy calculation.
     double cal_energy() override;
@@ -44,36 +48,36 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
 
   protected:
     //! Prepare the step's field and diagnostics and initialize the common PW state at step zero.
-    void before_scf(UnitCell &ucell, const int istep) override;
+    void before_scf(UnitCell &ucell, const int totstep) override;
 
     //! Extend radial tables for shifted projectors and bind endpoint field and velocities before applying the
     //! Hamiltonian.
     void prepare_init_hamilt(const UnitCell &ucell) override;
 
     //! Select independent iteration limits for initial-state SCF and propagation.
-    int scf_iter_limit(const int istep) const override;
+    int scf_iter_limit(const int totstep) const override;
 
     //! Print the TDDFT iteration header and initialize the PW iteration.
-    void iter_init(UnitCell &ucell, const int istep, const int iter) override;
+    void iter_init(UnitCell &ucell, const int totstep, const int iter) override;
 
     //! Use the ground-state diagonalization policy for the initial electronic step.
-    std::string diag_policy(const int istep) const override;
+    std::string diag_policy(const int totstep) const override;
 
     //! Obtain the electronic density through initial-state diagonalization or real-time propagation.
     void hamilt2rho_single(
         UnitCell &ucell,
-        const int istep,
+        const int totstep,
         const int iter,
         const double ethr) override;
 
     //! Select an unmixed first-iteration predictor during propagation and standard density updates otherwise.
-    ESolver_KS::DensityStage density_stage(const int istep, const int iter) const override;
+    ESolver_KS::DensityStage density_stage(const int totstep, const int iter) const override;
 
     //! Defer propagation iteration output until the full electronic-step endpoint is accepted.
-    bool defer_iter_output(const int istep) const override;
+    bool defer_iter_output(const int totstep) const override;
 
     //! Finalize endpoint energy and observables and seed the accepted history after initial SCF.
-    void after_scf(UnitCell &ucell, const int istep, const bool conv_esolver) override;
+    void after_scf(UnitCell &ucell, const int totstep, const bool conv_esolver) override;
 
   private:
     using Real = typename GetTypeReal<T>::type; // Real scalar type matching the orbital precision.
@@ -91,8 +95,8 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     // Propagation and accepted history.
     std::shared_ptr<elecstate::TDFieldManager> field_; // External-field samples shared with the potential.
     std::unique_ptr<pw::TDPropPW<T, Device>> td_prop_; // Selected electronic propagator and orbital workspace.
-    pw::TDHistoryPW<T, Device> history_;    // Accepted electronic and ionic state used to start propagation trials.
-    IntervalStats prop_stats_; // Retained interval statistics, available through final endpoint output.
+    pw::TDHistoryPW<T, Device> history_; // Accepted electronic and ionic state used to start propagation trials.
+    IntervalStats prop_stats_;           // Retained interval statistics, available through final endpoint output.
 
     // Ionic samples and geometry-dependent operators.
     std::unique_ptr<pw::TDIonPW> ion_ops_; // Updates geometry-dependent PW operators from ionic samples.
@@ -103,9 +107,9 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     // Observable evaluators and endpoint results.
     pw::CurrentRequest
         current_req_; // Enabled total charge current, per-k-point charge current and spin-current outputs.
-    pw::TDCurrentPW<Real, Device> vel_;                      // Charge and spin-current evaluator for accepted endpoints.
-    pw::TDSpinPW<Real, Device> spin_;                    // Endpoint magnetization and spin-torque evaluator.
-    pw::TDPiSamplePW<Real, Device> pi_sample_;            // Endpoint products and derivative workspace.
+    pw::TDCurrentPW<Real, Device> vel_;            // Charge and spin-current evaluator for accepted endpoints.
+    pw::TDSpinPW<Real, Device> spin_;              // Endpoint magnetization and spin-torque evaluator.
+    pw::TDPiSamplePW<Real, Device> pi_sample_;     // Endpoint products and derivative workspace.
     std::unique_ptr<pw::IonForce> endpoint_force_; // Current endpoint force, updated after MD completes its velocity.
 
     // Energy, conservation references and output.
@@ -127,20 +131,17 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     const hamilt::NLOrbData<double, Device> *force_proj(ModuleBase::Vector3<double> *shift) const;
 
     //! Advance one electronic interval on the MD prediction, including internal retries.
-    void prop_step(
-        UnitCell *cell,
-        const int &step,
-        const bool &need_force);
+    void prop_step(UnitCell *cell, const int &totstep, const bool &need_force);
 
     //! Prepare the step's external-field samples and report the field according to the output schedule.
-    void prep_td_step(const int istep);
+    void prep_td_step(const int totstep);
 
     //! Advance a trial interval with recursive halving and report convergence of its accepted subintervals.
     bool advance_interval(
         UnitCell *cell,
-        const int &step,
-        const int &index,
-        const int &depth,
+        const int &totstep,
+        const int &retry_index,
+        const int &retry_depth,
         const elecstate::TDFieldState &full,
         const pw::TDIonPath &ions,
         const bool &need_derivs,
@@ -151,38 +152,25 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     void update_end_ks(UnitCell *cell, const bool &need_products, const bool &need_inertia);
 
     //! Save the accepted physical endpoint and report its electronic observables.
-    void after_prop(UnitCell *cell, const int &step);
+    void after_prop(UnitCell *cell, const int &totstep);
 
     //! Prepare and borrow the requested endpoint derivatives and shared projections.
     const pw::PiDerivs &prep_pi_derivs(const UnitCell &cell, const bool &need_inertia);
-
-    //! Evaluate accepted endpoint energy contributions from the supplied nuclear velocity derivative.
-    pw::TDEnergy cal_end_energy(const UnitCell &cell, const ModuleBase::matrix &pi) const;
-
-    //! Print precomputed endpoint energies without changing the accepted physical state.
-    void out_energy(
-        const pw::TDEnergy &energy,
-        const int &step,
-        const int &rank,
-        const std::string &out_dir) const;
 
     //! Evaluate and output currents and spin; nullptr selects independent nonlocal projection when no shared overlaps
     //! exist.
     void out_curr_spin(
         const UnitCell &cell,
         const hamilt::NLOrbData<typename GetTypeReal<T>::type, Device> *nl_orbs,
-        const int &step,
+        const int &totstep,
         const int &rank,
         const std::string &out_dir);
 
     //! Establish initial electron-count references and print accepted endpoint conservation diagnostics.
-    void out_conserv(const UnitCell &cell, const int &step);
+    void out_conserv(const UnitCell &cell, const int &totstep);
 
     //! Write requested Hamiltonian matrix elements in the propagated orbital basis.
-    void out_eij(int step);
-
-    //! Print the one-based electronic step header.
-    void print_step(const int istep) const;
+    void out_eij(int totstep);
 };
 
 } // namespace ModuleESolver

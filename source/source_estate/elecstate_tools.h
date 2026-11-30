@@ -8,18 +8,6 @@ namespace elecstate
 //! Sum eigenvalues weighted by occupations and k-point weights into the band energy across all partitions.
 void calEBand(const ModuleBase::matrix &ekb, const ModuleBase::matrix &wg, fenergy &f_en);
 
-//! Combine RT-TDDFT endpoint KS and scalar-field energies with ionic terms in Ry (retaining the smearing contribution).
-double cal_td_energy(
-    const double &etot,
-    const UnitCell &cell,
-    const ModuleBase::matrix &pi,
-    const double &elec_field,
-    const double &ion_field,
-    double *total,
-    double *total_field,
-    double *kinetic,
-    double *vel_corr);
-
 //! Update occupation weights, Fermi levels and the smearing energy contribution unless fixed weights are supplied.
 void calculate_weights(
     const ModuleBase::matrix &ekb,

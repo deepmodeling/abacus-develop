@@ -1,6 +1,9 @@
 #ifndef TD_CONSERV_PW_H
 #define TD_CONSERV_PW_H
 
+#include "source_base/matrix.h"
+#include "source_cell/unitcell.h"
+#include "source_estate/elecstate.h"
 #include "source_estate/module_charge/charge.h"
 
 namespace pw
@@ -17,6 +20,9 @@ struct TDEnergy
     double vel_corr = 0.0;
     double smearing = 0.0;
 };
+
+//! Assemble accepted endpoint energies from the current KS state, field, nuclear velocities and Pi.
+TDEnergy cal_end_energy(const elecstate::ElecState &estate, const UnitCell &cell, const ModuleBase::matrix &pi);
 
 /** @brief Globally reduced electron counts and orthogonality errors. */
 struct TDConserv

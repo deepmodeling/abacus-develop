@@ -2,6 +2,8 @@
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "source_base/timer.h"
+#include "source_cell/ionic_state.h"
+#include "source_pw/module_rt/td_pw.h"
 
 namespace pw
 {
@@ -25,9 +27,10 @@ const PiDerivs &TDPiSamplePW<Real, Device>::cal_pi(
     pseudopot_cell_vnl *pp,
     const psi::Psi<Complex, Device> &psi,
     const ModuleBase::matrix &wg,
-    const ModuleBase::Vector3<double> &a,
-    const ModuleBase::Vector3<double> &adot,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+    const elecstate::TDFieldManager &field,
+    const int &vg_nl,
+    const bool &nl_motion,
+    const Real *veff,
     const bool &need_inertia,
     const bool &need_grad,
     TDHamiltPW<Complex, Device> *hamilt,
@@ -35,6 +38,19 @@ const PiDerivs &TDPiSamplePW<Real, Device>::cal_pi(
     ModuleBase::matrix *energies)
 {
     ModuleBase::timer::start("TDPiSamplePW", "cal_pi");
+    const ModuleBase::Vector3<double> &vecpot = field.A_right_ha();
+    const std::vector<ModuleBase::Vector3<double>> ion_vel = td_ion_vel(cell, nl_motion);
+    const std::vector<ModuleBase::Vector3<double>> tau = unitcell::cell_positions(cell);
+    ModuleBase::Vector3<double> a{0.0, 0.0, 0.0};
+    ModuleBase::Vector3<double> adot{0.0, 0.0, 0.0};
+    if (field.gauge() == 1 && vg_nl != 0)
+    {
+        a = vecpot;
+        adot = field.efield_ha() * -1.0;
+    }
+
+    // Every evaluation binds its own endpoint before replacing borrowed products.
+    hamilt->bind(veff, vecpot, ion_vel, tau);
     clear_sample(hamilt);
 
     hamilt::NLProjPW<Real, Device> *projectors = hamilt->projectors();

@@ -1,5 +1,6 @@
 #ifndef TD_PI_SAMPLE_H
 #define TD_PI_SAMPLE_H
+#include "source_estate/module_pot/td_field_manager.h"
 #include "source_pw/module_pwdft/nl_orb_data.h"
 #include "source_pw/module_pwdft/proj_derivs_pw.h"
 #include "source_pw/module_rt/td_hamilt_pw.h"
@@ -28,7 +29,7 @@ class TDPiSamplePW
     const hamilt::NLOrbData<Real, Device> &orb_data() const { return orbs_; }
 
     /**
-     * @brief Compute Pi and requested inertia derivatives with the bound RT operator.
+     * @brief Bind the supplied endpoint and compute Pi and requested inertia derivatives.
      * The same k-point traversal prepares shared orbital projections and optional band energies.
      * @param[in] cell Atomic geometry and pseudopotentials.
      * @param[in] basis Wavefunction plane-wave basis.
@@ -36,9 +37,10 @@ class TDPiSamplePW
      * @param[in,out] pp Nonlocal projectors and radial-table caches.
      * @param[in] psi Electronic wavefunctions.
      * @param[in] wg Occupations including k-point weights, indexed by (k point, band).
-     * @param[in] a Nonlocal momentum shift in Hartree atomic units.
-     * @param[in] adot Time derivative of a in Hartree atomic units.
-     * @param[in] ion_vel Nuclear velocities in type-major order and Hartree atomic units.
+     * @param[in] field External field at the sampled endpoint, in Hartree atomic units.
+     * @param[in] vg_nl Nonlocal vector-potential coupling mode.
+     * @param[in] nl_motion Enable nuclear velocity phases.
+     * @param[in] veff Effective potential for the supplied orbitals and accepted density.
      * @param[in] need_inertia Request Q and g in dPi/dt = g + Q*a_ion, where a_ion is ionic acceleration.
      * @param[in] need_grad Request momentum-gradient overlaps for current observables.
      * @param[in,out] hamilt Endpoint Hamiltonian and sampled projectors.
@@ -53,9 +55,10 @@ class TDPiSamplePW
         pseudopot_cell_vnl *pp,
         const psi::Psi<Complex, Device> &psi,
         const ModuleBase::matrix &wg,
-        const ModuleBase::Vector3<double> &a,
-        const ModuleBase::Vector3<double> &adot,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+        const elecstate::TDFieldManager &field,
+        const int &vg_nl,
+        const bool &nl_motion,
+        const Real *veff,
         const bool &need_inertia,
         const bool &need_grad,
         TDHamiltPW<Complex, Device> *hamilt,

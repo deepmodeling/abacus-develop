@@ -43,15 +43,15 @@ template <typename T, typename Device>
 void ETRSPropPW<T, Device>::report(
     const hsolver::ExpResult &result,
     int ik,
-    int elec_step,
+    int totstep,
     int scf_iter,
     bool log_detail) const
 {
     std::ostringstream text;
-    text << " PW ETRS exponential: step=" << elec_step << " scf_iter=" << scf_iter
-         << " global_k=" << global_k_.at(ik) + 1 << " order_or_dimension=" << result.order_or_dim
-         << " operator_calls=" << result.hpsi_calls << " operator_columns=" << result.hpsi_cols
-         << " subdivisions=" << result.bisect_count << " reorthogonalizations=" << result.reorth_count;
+    text << " PW ETRS exponential: step=" << totstep << " scf_iter=" << scf_iter << " global_k=" << global_k_.at(ik) + 1
+         << " order_or_dimension=" << result.order_or_dim << " operator_calls=" << result.hpsi_calls
+         << " operator_columns=" << result.hpsi_cols << " subdivisions=" << result.bisect_count
+         << " reorthogonalizations=" << result.reorth_count;
     if (result.has_err_est)
     {
         text << " estimated_error=" << result.rel_err_est;
@@ -88,7 +88,7 @@ void ETRSPropPW<T, Device>::evolve(
     const unitcell::IonicState &sample,
     const unitcell::IonicState &right,
     psi::Psi<T, Device> *current,
-    int elec_step,
+    int totstep,
     int scf_iter,
     bool log_detail)
 {
@@ -144,7 +144,7 @@ void ETRSPropPW<T, Device>::evolve(
         {
             result = exponential_->apply(*hamilt, layout, alpha, half, output);
         }
-        report(result, ik, elec_step, scf_iter, log_detail);
+        report(result, ik, totstep, scf_iter, log_detail);
     }
     half_ready_ = true;
 }

@@ -27,7 +27,7 @@ class ETRSPropPW final : public PWProp<T, Device>
         const unitcell::IonicState &sample,
         const unitcell::IonicState &right,
         psi::Psi<T, Device> *current,
-        int elec_step,
+        int totstep,
         int scf_iter,
         bool log_detail) override;
 
@@ -42,7 +42,7 @@ class ETRSPropPW final : public PWProp<T, Device>
     void report(
         const hsolver::ExpResult &result,
         int ik,
-        int elec_step,
+        int totstep,
         int scf_iter,
         bool log_detail) const;
 };

@@ -34,7 +34,7 @@ void prep_td_out(
 void out_td_field(
     const elecstate::TDFieldManager &field,
     const std::string &out_dir,
-    int step,
+    int totstep,
     bool out_a,
     bool out_e,
     int rank);
@@ -42,7 +42,7 @@ void out_td_field(
 //! Print accepted RT endpoint energies and the MD potential, and write optional statistics.
 void out_td_energy(
     const std::string &out_dir,
-    int step,
+    int totstep,
     double dt,
     double total,
     double total_field,
@@ -78,7 +78,7 @@ void print_td_retry(const double &left, const double &right, std::ostream *out);
 
 //! Report electronic statistics for the accepted subintervals of one original step.
 void print_td_step(
-    const int &step,
+    const int &totstep,
     const int &iters,
     const double &residual,
     const bool &converged,
@@ -97,7 +97,7 @@ void out_curr_spin_pw(
     double onsite_radius,
     bool calc_torque,
     const std::vector<std::string> &orbital_fn,
-    int step,
+    int totstep,
     double dt_ha,
     int nspin,
     int nkstot,

@@ -78,12 +78,12 @@ void TDPropPW<T, Device>::evolve(
     const unitcell::IonicState &sample,
     const unitcell::IonicState &right,
     psi::Psi<T, Device> *current,
-    const int &elec_step,
+    const int &totstep,
     const int &scf_iter,
     const bool &log_detail)
 {
-    prop_->evolve(hamilt, history, veff, nveff, field, sample, right, current, elec_step, scf_iter, log_detail);
-    orb_ops_->correct(current, elec_step, scf_iter, log_detail);
+    prop_->evolve(hamilt, history, veff, nveff, field, sample, right, current, totstep, scf_iter, log_detail);
+    orb_ops_->correct(current, totstep, scf_iter, log_detail);
 
     // Select endpoint projectors, velocities and fields for band-energy evaluation.
     const ModuleBase::Vector3<double> &vecpot_ha = field.A_right_ha();

@@ -12,7 +12,7 @@ namespace ModuleIO
 {
 void write_td_energy(
     const std::string &directory,
-    int step,
+    int totstep,
     double dt_ha,
     double potential,
     double total,
@@ -25,7 +25,7 @@ void write_td_energy(
     std::ofstream *log)
 {
     const std::string filename = directory + "td_energy.txt";
-    const std::ios::openmode mode = step == 0 ? std::ios::out | std::ios::trunc : std::ios::app;
+    const std::ios::openmode mode = totstep == 0 ? std::ios::out | std::ios::trunc : std::ios::app;
     std::ofstream output(filename, mode);
 
     if (!output)
@@ -33,7 +33,7 @@ void write_td_energy(
         ModuleBase::WARNING_QUIT("write_td_energy", "Cannot open " + filename);
     }
 
-    if (step == 0)
+    if (totstep == 0)
     {
         output << "# energy_unit=Rydberg\n";
         output << std::left << std::setw(6) << "#step" << "  " << std::right << std::setw(10) << "time_fs";
@@ -45,8 +45,8 @@ void write_td_energy(
         output << '\n';
     }
 
-    output << std::right << std::setw(6) << step + 1 << "  " << std::fixed << std::setprecision(6) << std::setw(10)
-           << step * dt_ha * ModuleBase::AU_to_FS;
+    output << std::right << std::setw(6) << totstep + 1 << "  " << std::fixed << std::setprecision(6) << std::setw(10)
+           << totstep * dt_ha * ModuleBase::AU_to_FS;
     output << std::scientific << std::setprecision(12);
     for (double energy : {potential, total, total_field, kinetic, vel_corr, smearing, elec_field, ion_field})
     {
@@ -59,7 +59,7 @@ void write_td_energy(
     {
         ModuleBase::WARNING_QUIT("write_td_energy", "Failed to write " + filename);
     }
-    if (step == 0)
+    if (totstep == 0)
     {
         const std::string full_path = ModuleBase::absolute_path_for_log(filename);
         write_notice(*log, "RT energy", full_path);
@@ -70,13 +70,13 @@ void print_conserv(
     const pw::TDConserv &values,
     double npsi0,
     double nrho0,
-    int step,
+    int totstep,
     bool full_gram,
     const std::string &orth,
     std::ofstream &log)
 {
-    const char *stage = step == 0 ? "initial state" : "propagation";
-    const int evolve_step = step + 1;
+    const char *stage = totstep == 0 ? "initial state" : "propagation";
+    const int evolve_step = totstep + 1;
     const double delta_wave = values.npsi - npsi0;
     const double delta_rho = values.nrho - nrho0;
     const std::ios::fmtflags saved_flags = log.flags();
@@ -91,7 +91,7 @@ void print_conserv(
     ModuleBase::GlobalFunc::OUT(log, "dNrho", delta_rho);
     if (full_gram)
     {
-        if (step == 0)
+        if (totstep == 0)
         {
             ModuleBase::GlobalFunc::OUT(log, "initial_orth_error", values.orth_after);
         }

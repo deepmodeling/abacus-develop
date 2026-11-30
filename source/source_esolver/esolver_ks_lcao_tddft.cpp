@@ -9,6 +9,7 @@
 #include "source_io/module_efield/td_efield_io.h"
 #include "source_io/module_efield/td_vecpot_io.h"
 #include "source_io/module_output/output_log.h"
+#include "source_io/module_output/print_info.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_wf/read_wfc_nao.h"
 //------LCAO HSolver ElecState-------
@@ -216,7 +217,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     {
         // Advance the electronic-step index, including the initial state or restart replay.
         this->totstep++;
-        this->print_step();
+        ModuleIO::print_td_header(this->totstep, &std::cout);
         // update At
         if (td_field_manager_->uses_vector_potential())
         {
@@ -350,15 +351,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
 
     ModuleBase::timer::end(this->classname, "runner");
     return;
-}
-
-// Output electronic step information using a 1-based step number
-template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
-{
-    std::cout << " -------------------------------------------" << std::endl;
-    std::cout << " STEP OF ELECTRON EVOLVE : " << unsigned(totstep) + 1 << std::endl;
-    std::cout << " -------------------------------------------" << std::endl;
 }
 
 template <typename TR, typename Device>

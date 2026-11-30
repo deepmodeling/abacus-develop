@@ -82,7 +82,7 @@ void prep_td_out(
 void out_td_field(
     const elecstate::TDFieldManager &field,
     const std::string &out_dir,
-    int step,
+    int totstep,
     bool out_a,
     bool out_e,
     int rank)
@@ -94,7 +94,7 @@ void out_td_field(
     if (out_a)
     {
         const ModuleBase::Vector3<double> &vecpot = field.A_right_ha();
-        write_td_vecpot(out_dir, step, vecpot);
+        write_td_vecpot(out_dir, totstep, vecpot);
     }
     if (out_e)
     {
@@ -104,7 +104,7 @@ void out_td_field(
 
 void out_td_energy(
     const std::string &out_dir,
-    int step,
+    int totstep,
     double dt,
     double total,
     double total_field,
@@ -123,7 +123,8 @@ void out_td_energy(
     if (rank == 0 && out_stat)
     {
         write_td_energy(
-            out_dir, step, dt, potential, total, total_field, kinetic, vel_corr, smearing, elec_field, ion_field, log);
+            out_dir, totstep, dt, potential, total, total_field, kinetic, vel_corr, smearing, elec_field, ion_field,
+            log);
     }
 
     // Use the same accepted RT energy as cal_energy() so the standalone and MD potential outputs agree.
@@ -147,8 +148,8 @@ void out_td_energy(
     table << labels << energy_ry << energy_ev;
     const std::ios::fmtflags log_flags = log->flags();
     const std::streamsize log_prec = log->precision();
-    *log << " RT endpoint energy: step " << step + 1 << ", time " << std::fixed << std::setprecision(6)
-         << step * dt * ModuleBase::AU_to_FS << " fs\n"
+    *log << " RT endpoint energy: step " << totstep + 1 << ", time " << std::fixed << std::setprecision(6)
+         << totstep * dt * ModuleBase::AU_to_FS << " fs\n"
          << table.str() << '\n';
     log->flags(log_flags);
     log->precision(log_prec);
@@ -196,7 +197,7 @@ void print_td_retry(const double &left, const double &right, std::ostream *out)
 }
 
 void print_td_step(
-    const int &step,
+    const int &totstep,
     const int &iters,
     const double &residual,
     const bool &converged,
@@ -204,7 +205,7 @@ void print_td_step(
 {
     const std::ios::fmtflags flags = log->flags();
     const std::streamsize precision = log->precision();
-    *log << std::scientific << std::setprecision(15) << " TD step result: step=" << step + 1
+    *log << std::scientific << std::setprecision(15) << " TD step result: step=" << totstep + 1
          << " electronic_iterations=" << iters << " electronic_residual=" << residual << " converged=" << converged
          << '\n';
     log->flags(flags);
@@ -227,7 +228,7 @@ void out_curr_spin_pw(
     double onsite_radius,
     bool calc_torque,
     const std::vector<std::string> &orbital_fn,
-    int step,
+    int totstep,
     double dt_ha,
     int nspin,
     int nkstot,
@@ -243,17 +244,17 @@ void out_curr_spin_pw(
     {
         const int spin_mult = nspin == 2 ? 2 : 1;
         const int nk = nkstot / spin_mult;
-        write_current_pw(currents, step, nk, request.charge_per_k, directory, log);
+        write_current_pw(currents, totstep, nk, request.charge_per_k, directory, log);
         if (request.charge_ions)
         {
-            write_ion_current_pw(currents, step, directory, log);
+            write_ion_current_pw(currents, totstep, directory, log);
         }
     }
     if (nspin == 4)
     {
-        const double time = step * dt_ha * ModuleBase::AU_to_FS;
+        const double time = totstep * dt_ha * ModuleBase::AU_to_FS;
         write_td_spin_pw(
-            directory, step, time, orbital_fn, mag_partition, orbital_dir, onsite_radius, calc_torque,
+            directory, totstep, time, orbital_fn, mag_partition, orbital_dir, onsite_radius, calc_torque,
             request.spin_current, moments, currents, log);
     }
 }
