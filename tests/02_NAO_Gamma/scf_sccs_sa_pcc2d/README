@@ -1,1 +1,3 @@
-gamma-only LCAO neutral water with SCCS (epsilon 1.1), 2D PCC and the solvent-aware cavity (solvent radius 2 bohr, filling threshold 0.3); also checks the filled volume (sccs_debug 2).
+Test SCCS with solvent-aware cavity (radius=2 bohr, threshold=0.3) + 2D PCC on water, gamma-only.
+System H2/O1 (3 atoms); calc=scf, symmetry=0, force, ecutwfc=40, Gamma-only.
+Files - refs: result.ref.

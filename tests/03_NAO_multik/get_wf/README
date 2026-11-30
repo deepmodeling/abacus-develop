@@ -1,2 +1,3 @@
-Obtain the electronic wave functions via the 'calculation get_wf' 
-opiton in 'INPUT' file, for LCAO multi k-point algorithm
+Test calculation=get_wf: dump multi-k LCAO wavefunctions (out_wfc_norm/out_wfc_re_im).
+System H2 (2 atoms); calc=get_wf, nspin=2, symmetry=-1, ecutwfc=25.0, Gamma 3x1x1.
+Files - refs: result.ref, wfk1s1_nao.txt, wfk1s2_nao.txt, wfk2s1_nao.txt, wfk2s2_nao.txt, wfk3s1_nao.txt, wfk3s2_nao.txt.

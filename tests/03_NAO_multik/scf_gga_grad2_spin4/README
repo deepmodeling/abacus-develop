@@ -1,3 +1,3 @@
-PBE noncollinear LCAO gga_grad=2 regression (forces and stress), derived from scf_angle_spin4.
-Reference uses mapped-density gga_grad=2: energy +0.1075335933 eV and stress sum 3873.105155 kbar at 15 Ry.
-Generate with -n 1 -g; one- and four-rank CPU results agree without solver, SCF or threshold changes.
+Test non-collinear PBE with gga_grad=2 mapped-density (Fe, force/stress regression).
+System Fe2 (2 atoms); calc=scf, nspin=4, symmetry=0, force, stress, ecutwfc=15, Gamma 1x2x1.
+Files - refs: result.ref.

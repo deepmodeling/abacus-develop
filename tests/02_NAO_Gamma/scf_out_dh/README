@@ -1,1 +1,3 @@
-test out_mat_dh>0 for gamma only: dH(R) and its t/vnl/vl/vh/vxc components
+Test out_mat_dh and its components (t/vnl/vl/vh/vxc) for gamma-only.
+System H2 (2 atoms); calc=scf, symmetry=0, ecutwfc=20, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.
