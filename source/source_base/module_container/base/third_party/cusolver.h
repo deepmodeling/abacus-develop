@@ -34,41 +34,41 @@ static inline
 void potri (cusolverDnHandle_t& cusolver_handle, const char& uplo, const char& diag, const int& n, float * A, const int& lda)
 {
     int lwork;
-    CHECK_CUSOLVER(cusolverDnSpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, n, &lwork));
+    CHECK_CUSOLVER(cusolverDnSpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, &lwork));
     float* raw_work = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(float)));
     unique_cuda_ptr<float> work(raw_work);
-    CHECK_CUSOLVER(cusolverDnSpotri(cusolver_handle, cublas_fill_mode(uplo), n, A, n, work.get(), lwork, nullptr));
+    CHECK_CUSOLVER(cusolverDnSpotri(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, work.get(), lwork, nullptr));
 }
 static inline
 void potri (cusolverDnHandle_t& cusolver_handle, const char& uplo, const char& diag, const int& n, double * A, const int& lda)
 {
     int lwork;
-    CHECK_CUSOLVER(cusolverDnDpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, n, &lwork));
+    CHECK_CUSOLVER(cusolverDnDpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, &lwork));
     double* raw_work = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(double)));
     unique_cuda_ptr<double> work(raw_work);
-    CHECK_CUSOLVER(cusolverDnDpotri(cusolver_handle, cublas_fill_mode(uplo), n, A, n, work.get(), lwork, nullptr));
+    CHECK_CUSOLVER(cusolverDnDpotri(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, work.get(), lwork, nullptr));
 }
 static inline
 void potri (cusolverDnHandle_t& cusolver_handle, const char& uplo, const char& diag, const int& n, std::complex<float> * A, const int& lda)
 {
     int lwork;
-    CHECK_CUSOLVER(cusolverDnCpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuComplex *>(A), n, &lwork));
+    CHECK_CUSOLVER(cusolverDnCpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuComplex *>(A), lda, &lwork));
     cuComplex* raw_work = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(cuComplex)));
     unique_cuda_ptr<cuComplex> work(raw_work);
-    CHECK_CUSOLVER(cusolverDnCpotri(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuComplex *>(A), n, work.get(), lwork, nullptr));
+    CHECK_CUSOLVER(cusolverDnCpotri(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuComplex *>(A), lda, work.get(), lwork, nullptr));
 }
 static inline
 void potri (cusolverDnHandle_t& cusolver_handle, const char& uplo, const char& diag, const int& n, std::complex<double> * A, const int& lda)
 {
     int lwork;
-    CHECK_CUSOLVER(cusolverDnZpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex *>(A), n, &lwork));
+    CHECK_CUSOLVER(cusolverDnZpotri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex *>(A), lda, &lwork));
     cuDoubleComplex* raw_work = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(cuDoubleComplex)));
     unique_cuda_ptr<cuDoubleComplex> work(raw_work);
-    CHECK_CUSOLVER(cusolverDnZpotri(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex *>(A), n, work.get(), lwork, nullptr));
+    CHECK_CUSOLVER(cusolverDnZpotri(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex *>(A), lda, work.get(), lwork, nullptr));
 }
 
 
@@ -79,11 +79,11 @@ void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n,
     int* raw_info = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_info, 1 * sizeof(int)));
     unique_cuda_ptr<int> info(raw_info);
-    CHECK_CUSOLVER(cusolverDnSpotrf_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, n, &lwork));
+    CHECK_CUSOLVER(cusolverDnSpotrf_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, &lwork));
     float* raw_work = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(float)));
     unique_cuda_ptr<float> work(raw_work);
-    CHECK_CUSOLVER(cusolverDnSpotrf(cusolver_handle, cublas_fill_mode(uplo), n, A, n, work.get(), lwork, info.get()));
+    CHECK_CUSOLVER(cusolverDnSpotrf(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, work.get(), lwork, info.get()));
 }
 static inline
 void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n, double * A, const int& lda)
@@ -92,11 +92,11 @@ void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n,
     int* raw_info = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_info, 1 * sizeof(int)));
     unique_cuda_ptr<int> info(raw_info);
-    CHECK_CUSOLVER(cusolverDnDpotrf_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, n, &lwork));
+    CHECK_CUSOLVER(cusolverDnDpotrf_bufferSize(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, &lwork));
     double* raw_work = nullptr;
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(double)));
     unique_cuda_ptr<double> work(raw_work);
-    CHECK_CUSOLVER(cusolverDnDpotrf(cusolver_handle, cublas_fill_mode(uplo), n, A, n, work.get(), lwork, info.get()));
+    CHECK_CUSOLVER(cusolverDnDpotrf(cusolver_handle, cublas_fill_mode(uplo), n, A, lda, work.get(), lwork, info.get()));
 }
 static inline
 void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n, std::complex<float> * A, const int& lda)
@@ -1426,6 +1426,175 @@ static inline void orgqr(
     }
 }
 
+
+
+// ---- Caller-workspace forms (double, complex<double>), used by the LaConnector
+// gpu kind: work and info are device memory the caller owns and reuses; info is
+// not read back here, so these calls do not wait for the device.
+
+static inline int getrf_buffer_size(cusolverDnHandle_t& handle, const int m, const int n, double* A, const int lda)
+{
+    int lwork = 0;
+    CHECK_CUSOLVER(cusolverDnDgetrf_bufferSize(handle, m, n, A, lda, &lwork));
+    return lwork;
+}
+static inline int getrf_buffer_size(cusolverDnHandle_t& handle, const int m, const int n, std::complex<double>* A,
+                                    const int lda)
+{
+    int lwork = 0;
+    CHECK_CUSOLVER(cusolverDnZgetrf_bufferSize(handle, m, n, reinterpret_cast<cuDoubleComplex*>(A), lda, &lwork));
+    return lwork;
+}
+static inline void getrf(cusolverDnHandle_t& handle, const int m, const int n, double* A, const int lda, double* work,
+                         int* ipiv, int* info)
+{
+    CHECK_CUSOLVER(cusolverDnDgetrf(handle, m, n, A, lda, work, ipiv, info));
+}
+static inline void getrf(cusolverDnHandle_t& handle, const int m, const int n, std::complex<double>* A, const int lda,
+                         std::complex<double>* work, int* ipiv, int* info)
+{
+    CHECK_CUSOLVER(cusolverDnZgetrf(handle, m, n, reinterpret_cast<cuDoubleComplex*>(A), lda,
+                                    reinterpret_cast<cuDoubleComplex*>(work), ipiv, info));
+}
+
+static inline void getrs(cusolverDnHandle_t& handle, const char trans, const int n, const int nrhs, const double* A,
+                         const int lda, const int* ipiv, double* B, const int ldb, int* info)
+{
+    CHECK_CUSOLVER(cusolverDnDgetrs(handle, GetCublasOperation(trans), n, nrhs, A, lda, ipiv, B, ldb, info));
+}
+static inline void getrs(cusolverDnHandle_t& handle, const char trans, const int n, const int nrhs,
+                         const std::complex<double>* A, const int lda, const int* ipiv, std::complex<double>* B,
+                         const int ldb, int* info)
+{
+    CHECK_CUSOLVER(cusolverDnZgetrs(handle, GetCublasOperation(trans), n, nrhs,
+                                    reinterpret_cast<const cuDoubleComplex*>(A), lda, ipiv,
+                                    reinterpret_cast<cuDoubleComplex*>(B), ldb, info));
+}
+
+static inline int potrf_buffer_size(cusolverDnHandle_t& handle, const char uplo, const int n, double* A, const int lda)
+{
+    int lwork = 0;
+    CHECK_CUSOLVER(cusolverDnDpotrf_bufferSize(handle, cublas_fill_mode(uplo), n, A, lda, &lwork));
+    return lwork;
+}
+static inline int potrf_buffer_size(cusolverDnHandle_t& handle, const char uplo, const int n,
+                                    std::complex<double>* A, const int lda)
+{
+    int lwork = 0;
+    CHECK_CUSOLVER(cusolverDnZpotrf_bufferSize(handle, cublas_fill_mode(uplo), n,
+                                               reinterpret_cast<cuDoubleComplex*>(A), lda, &lwork));
+    return lwork;
+}
+static inline void potrf(cusolverDnHandle_t& handle, const char uplo, const int n, double* A, const int lda,
+                         double* work, const int lwork, int* info)
+{
+    CHECK_CUSOLVER(cusolverDnDpotrf(handle, cublas_fill_mode(uplo), n, A, lda, work, lwork, info));
+}
+static inline void potrf(cusolverDnHandle_t& handle, const char uplo, const int n, std::complex<double>* A,
+                         const int lda, std::complex<double>* work, const int lwork, int* info)
+{
+    CHECK_CUSOLVER(cusolverDnZpotrf(handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex*>(A), lda,
+                                    reinterpret_cast<cuDoubleComplex*>(work), lwork, info));
+}
+
+static inline void potrs(cusolverDnHandle_t& handle, const char uplo, const int n, const int nrhs, const double* A,
+                         const int lda, double* B, const int ldb, int* info)
+{
+    CHECK_CUSOLVER(cusolverDnDpotrs(handle, cublas_fill_mode(uplo), n, nrhs, A, lda, B, ldb, info));
+}
+static inline void potrs(cusolverDnHandle_t& handle, const char uplo, const int n, const int nrhs,
+                         const std::complex<double>* A, const int lda, std::complex<double>* B, const int ldb,
+                         int* info)
+{
+    CHECK_CUSOLVER(cusolverDnZpotrs(handle, cublas_fill_mode(uplo), n, nrhs,
+                                    reinterpret_cast<const cuDoubleComplex*>(A), lda,
+                                    reinterpret_cast<cuDoubleComplex*>(B), ldb, info));
+}
+
+//! Eigenpairs il..iu (one-based, ascending) of the uplo triangle of A; the
+//! eigenvectors overwrite the first iu - il + 1 columns of A, W gets n entries.
+//! il = 1, iu = n computes all of them.
+static inline int heevdx_buffer_size(cusolverDnHandle_t& handle, const char uplo, const int n, double* A,
+                                     const int lda, const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnDsyevdx_bufferSize(handle, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I,
+                                                cublas_fill_mode(uplo), n, A, lda, 0.0, 0.0, il, iu, &found, W,
+                                                &lwork));
+    return lwork;
+}
+static inline int heevdx_buffer_size(cusolverDnHandle_t& handle, const char uplo, const int n,
+                                     std::complex<double>* A, const int lda, const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnZheevdx_bufferSize(handle, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I,
+                                                cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex*>(A),
+                                                lda, 0.0, 0.0, il, iu, &found, W, &lwork));
+    return lwork;
+}
+static inline void heevdx(cusolverDnHandle_t& handle, const char uplo, const int n, double* A, const int lda,
+                          const int il, const int iu, double* W, double* work, const int lwork, int* info)
+{
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnDsyevdx(handle, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I, cublas_fill_mode(uplo), n,
+                                     A, lda, 0.0, 0.0, il, iu, &found, W, work, lwork, info));
+}
+static inline void heevdx(cusolverDnHandle_t& handle, const char uplo, const int n, std::complex<double>* A,
+                          const int lda, const int il, const int iu, double* W, std::complex<double>* work,
+                          const int lwork, int* info)
+{
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnZheevdx(handle, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I, cublas_fill_mode(uplo), n,
+                                     reinterpret_cast<cuDoubleComplex*>(A), lda, 0.0, 0.0, il, iu, &found, W,
+                                     reinterpret_cast<cuDoubleComplex*>(work), lwork, info));
+}
+
+//! A x = lambda B x (type 1) for eigenpairs il..iu; B becomes its Cholesky
+//! factor, the eigenvectors overwrite the first iu - il + 1 columns of A.
+static inline int hegvdx_buffer_size(cusolverDnHandle_t& handle, const char uplo, const int n, double* A,
+                                     const int lda, double* B, const int ldb, const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnDsygvdx_bufferSize(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR,
+                                                CUSOLVER_EIG_RANGE_I, cublas_fill_mode(uplo), n, A, lda, B, ldb,
+                                                0.0, 0.0, il, iu, &found, W, &lwork));
+    return lwork;
+}
+static inline int hegvdx_buffer_size(cusolverDnHandle_t& handle, const char uplo, const int n,
+                                     std::complex<double>* A, const int lda, std::complex<double>* B, const int ldb,
+                                     const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnZhegvdx_bufferSize(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR,
+                                                CUSOLVER_EIG_RANGE_I, cublas_fill_mode(uplo), n,
+                                                reinterpret_cast<cuDoubleComplex*>(A), lda,
+                                                reinterpret_cast<cuDoubleComplex*>(B), ldb, 0.0, 0.0, il, iu,
+                                                &found, W, &lwork));
+    return lwork;
+}
+static inline void hegvdx(cusolverDnHandle_t& handle, const char uplo, const int n, double* A, const int lda,
+                          double* B, const int ldb, const int il, const int iu, double* W, double* work,
+                          const int lwork, int* info)
+{
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnDsygvdx(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I,
+                                     cublas_fill_mode(uplo), n, A, lda, B, ldb, 0.0, 0.0, il, iu, &found, W, work,
+                                     lwork, info));
+}
+static inline void hegvdx(cusolverDnHandle_t& handle, const char uplo, const int n, std::complex<double>* A,
+                          const int lda, std::complex<double>* B, const int ldb, const int il, const int iu,
+                          double* W, std::complex<double>* work, const int lwork, int* info)
+{
+    int found = 0;
+    CHECK_CUSOLVER(cusolverDnZhegvdx(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I,
+                                     cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex*>(A), lda,
+                                     reinterpret_cast<cuDoubleComplex*>(B), ldb, 0.0, 0.0, il, iu, &found, W,
+                                     reinterpret_cast<cuDoubleComplex*>(work), lwork, info));
+}
 
 } // namespace cuSolverConnector
 } // namespace container

@@ -164,6 +164,42 @@ extern "C"
         std::complex<float>* work, int* lwork, float* rwork, int* lrwork, int*iwork, int*liwork, int* ifail, int*iclustr, float*gap, int* info);
 
 
+    void pdgetrf_(const int* m, const int* n, double* a, const int* ia, const int* ja, const int* desca,
+        int* ipiv, int* info);
+
+    void pdgetrs_(const char* trans, const int* n, const int* nrhs,
+        const double* a, const int* ia, const int* ja, const int* desca, const int* ipiv,
+        double* b, const int* ib, const int* jb, const int* descb, int* info);
+    void pzgetrs_(const char* trans, const int* n, const int* nrhs,
+        const std::complex<double>* a, const int* ia, const int* ja, const int* desca, const int* ipiv,
+        std::complex<double>* b, const int* ib, const int* jb, const int* descb, int* info);
+
+    void pdtrsm_(const char* side, const char* uplo, const char* transa, const char* diag,
+        const int* m, const int* n, const double* alpha,
+        const double* a, const int* ia, const int* ja, const int* desca,
+        double* b, const int* ib, const int* jb, const int* descb);
+    void pztrsm_(const char* side, const char* uplo, const char* transa, const char* diag,
+        const int* m, const int* n, const std::complex<double>* alpha,
+        const std::complex<double>* a, const int* ia, const int* ja, const int* desca,
+        std::complex<double>* b, const int* ib, const int* jb, const int* descb);
+
+    void pdsygst_(const int* ibtype, const char* uplo, const int* n,
+        double* a, const int* ia, const int* ja, const int* desca,
+        const double* b, const int* ib, const int* jb, const int* descb, double* scale, int* info);
+    void pzhegst_(const int* ibtype, const char* uplo, const int* n,
+        std::complex<double>* a, const int* ia, const int* ja, const int* desca,
+        const std::complex<double>* b, const int* ib, const int* jb, const int* descb, double* scale, int* info);
+
+    void pdsyevd_(const char* jobz, const char* uplo, const int* n,
+        double* a, const int* ia, const int* ja, const int* desca, double* w,
+        double* z, const int* iz, const int* jz, const int* descz,
+        double* work, const int* lwork, int* iwork, const int* liwork, int* info);
+    void pzheevd_(const char* jobz, const char* uplo, const int* n,
+        std::complex<double>* a, const int* ia, const int* ja, const int* desca, double* w,
+        std::complex<double>* z, const int* iz, const int* jz, const int* descz,
+        std::complex<double>* work, const int* lwork, double* rwork, const int* lrwork,
+        int* iwork, const int* liwork, int* info);
+
     void pzgetri_(
         const int *n, 
         const std::complex<double> *A, const int *ia, const int *ja, const int *desca,

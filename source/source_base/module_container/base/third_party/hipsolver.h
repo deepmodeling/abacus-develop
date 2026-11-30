@@ -42,44 +42,44 @@ static inline
 void potri (hipsolverHandle_t& hipsolver_handle, const char& uplo, const char& diag, const int& n, float * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnSpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, &lwork));
+    hipsolverErrcheck(hipsolverDnSpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, &lwork));
     float* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(float)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnSpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnSpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 static inline
 void potri (hipsolverHandle_t& hipsolver_handle, const char& uplo, const char& diag, const int& n, double * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnDpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, &lwork));
+    hipsolverErrcheck(hipsolverDnDpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, &lwork));
     double* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(double)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnDpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnDpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 static inline
 void potri (hipsolverHandle_t& hipsolver_handle, const char& uplo, const char& diag, const int& n, std::complex<float> * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnCpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex *>(A), n, &lwork));
+    hipsolverErrcheck(hipsolverDnCpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex *>(A), lda, &lwork));
     hipFloatComplex* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(hipFloatComplex)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnCpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex *>(A), n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnCpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex *>(A), lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 static inline
 void potri (hipsolverHandle_t& hipsolver_handle, const char& uplo, const char& diag, const int& n, std::complex<double> * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnZpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex *>(A), n, &lwork));
+    hipsolverErrcheck(hipsolverDnZpotri_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex *>(A), lda, &lwork));
     hipDoubleComplex* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(hipDoubleComplex)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnZpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex *>(A), n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnZpotri(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex *>(A), lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 
@@ -88,44 +88,44 @@ static inline
 void potrf (hipsolverHandle_t& hipsolver_handle, const char& uplo, const int& n, float * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnSpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, &lwork));
+    hipsolverErrcheck(hipsolverDnSpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, &lwork));
     float* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(float)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnSpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnSpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 static inline
 void potrf (hipsolverHandle_t& hipsolver_handle, const char& uplo, const int& n, double * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnDpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, &lwork));
+    hipsolverErrcheck(hipsolverDnDpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, &lwork));
     double* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(double)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnDpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnDpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, A, lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 static inline
 void potrf (hipsolverHandle_t& hipsolver_handle, const char& uplo, const int& n, std::complex<float> * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnCpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex*>(A), n, &lwork));
+    hipsolverErrcheck(hipsolverDnCpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex*>(A), lda, &lwork));
     hipFloatComplex* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(hipFloatComplex)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnCpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex*>(A), n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnCpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipFloatComplex*>(A), lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 static inline
 void potrf (hipsolverHandle_t& hipsolver_handle, const char& uplo, const int& n, std::complex<double> * A, const int& lda)
 {
     int lwork;
-    hipsolverErrcheck(hipsolverDnZpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex*>(A), n, &lwork));
+    hipsolverErrcheck(hipsolverDnZpotrf_bufferSize(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex*>(A), lda, &lwork));
     hipDoubleComplex* work = nullptr;
     hipErrcheck(hipMalloc((void**)&work, lwork * sizeof(hipDoubleComplex)));
     // Perform Cholesky decomposition
-    hipsolverErrcheck(hipsolverDnZpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex*>(A), n, work, lwork, nullptr));
+    hipsolverErrcheck(hipsolverDnZpotrf(hipsolver_handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex*>(A), lda, work, lwork, nullptr));
     hipErrcheck(hipFree(work));
 }
 
@@ -338,6 +338,188 @@ void hegvd (hipsolverHandle_t& hipsolver_handle, const int& itype, const char& j
     }
     hipErrcheck(hipFree(d_info));
     hipErrcheck(hipFree(d_work));
+}
+
+
+// ---- Caller-workspace forms (double, complex<double>), used by the LaConnector
+// gpu kind: work and info are device memory the caller owns and reuses; info is
+// not read back here, so these calls do not wait for the device.
+
+static inline hipsolverOperation_t hipsolver_operation(const char trans)
+{
+    if (trans == 'T' || trans == 't')
+    {
+        return HIPSOLVER_OP_T;
+    }
+    if (trans == 'C' || trans == 'c')
+    {
+        return HIPSOLVER_OP_C;
+    }
+    return HIPSOLVER_OP_N;
+}
+
+static inline int getrf_buffer_size(hipsolverHandle_t& handle, const int m, const int n, double* A, const int lda)
+{
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnDgetrf_bufferSize(handle, m, n, A, lda, &lwork));
+    return lwork;
+}
+static inline int getrf_buffer_size(hipsolverHandle_t& handle, const int m, const int n, std::complex<double>* A,
+                                    const int lda)
+{
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnZgetrf_bufferSize(handle, m, n, reinterpret_cast<hipDoubleComplex*>(A), lda, &lwork));
+    return lwork;
+}
+static inline void getrf(hipsolverHandle_t& handle, const int m, const int n, double* A, const int lda, double* work,
+                         int* ipiv, int* info)
+{
+    hipsolverErrcheck(hipsolverDnDgetrf(handle, m, n, A, lda, work, ipiv, info));
+}
+static inline void getrf(hipsolverHandle_t& handle, const int m, const int n, std::complex<double>* A, const int lda,
+                         std::complex<double>* work, int* ipiv, int* info)
+{
+    hipsolverErrcheck(hipsolverDnZgetrf(handle, m, n, reinterpret_cast<hipDoubleComplex*>(A), lda,
+                                    reinterpret_cast<hipDoubleComplex*>(work), ipiv, info));
+}
+
+static inline void getrs(hipsolverHandle_t& handle, const char trans, const int n, const int nrhs, const double* A,
+                         const int lda, const int* ipiv, double* B, const int ldb, int* info)
+{
+    hipsolverErrcheck(hipsolverDnDgetrs(handle, hipsolver_operation(trans), n, nrhs, A, lda, ipiv, B, ldb, info));
+}
+static inline void getrs(hipsolverHandle_t& handle, const char trans, const int n, const int nrhs,
+                         const std::complex<double>* A, const int lda, const int* ipiv, std::complex<double>* B,
+                         const int ldb, int* info)
+{
+    hipsolverErrcheck(hipsolverDnZgetrs(handle, hipsolver_operation(trans), n, nrhs,
+                                    reinterpret_cast<const hipDoubleComplex*>(A), lda, ipiv,
+                                    reinterpret_cast<hipDoubleComplex*>(B), ldb, info));
+}
+
+static inline int potrf_buffer_size(hipsolverHandle_t& handle, const char uplo, const int n, double* A, const int lda)
+{
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnDpotrf_bufferSize(handle, hipsolver_fill_mode(uplo), n, A, lda, &lwork));
+    return lwork;
+}
+static inline int potrf_buffer_size(hipsolverHandle_t& handle, const char uplo, const int n,
+                                    std::complex<double>* A, const int lda)
+{
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnZpotrf_bufferSize(handle, hipsolver_fill_mode(uplo), n,
+                                               reinterpret_cast<hipDoubleComplex*>(A), lda, &lwork));
+    return lwork;
+}
+static inline void potrf(hipsolverHandle_t& handle, const char uplo, const int n, double* A, const int lda,
+                         double* work, const int lwork, int* info)
+{
+    hipsolverErrcheck(hipsolverDnDpotrf(handle, hipsolver_fill_mode(uplo), n, A, lda, work, lwork, info));
+}
+static inline void potrf(hipsolverHandle_t& handle, const char uplo, const int n, std::complex<double>* A,
+                         const int lda, std::complex<double>* work, const int lwork, int* info)
+{
+    hipsolverErrcheck(hipsolverDnZpotrf(handle, hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex*>(A), lda,
+                                    reinterpret_cast<hipDoubleComplex*>(work), lwork, info));
+}
+
+static inline void potrs(hipsolverHandle_t& handle, const char uplo, const int n, const int nrhs, const double* A,
+                         const int lda, double* B, const int ldb, int* info)
+{
+    hipsolverErrcheck(hipsolverDnDpotrs(handle, hipsolver_fill_mode(uplo), n, nrhs, A, lda, B, ldb, info));
+}
+static inline void potrs(hipsolverHandle_t& handle, const char uplo, const int n, const int nrhs,
+                         const std::complex<double>* A, const int lda, std::complex<double>* B, const int ldb,
+                         int* info)
+{
+    hipsolverErrcheck(hipsolverDnZpotrs(handle, hipsolver_fill_mode(uplo), n, nrhs,
+                                    reinterpret_cast<const hipDoubleComplex*>(A), lda,
+                                    reinterpret_cast<hipDoubleComplex*>(B), ldb, info));
+}
+
+//! Eigenpairs il..iu (one-based, ascending) of the uplo triangle of A; the
+//! eigenvectors overwrite the first iu - il + 1 columns of A, W gets n entries.
+//! il = 1, iu = n computes all of them.
+static inline int heevdx_buffer_size(hipsolverHandle_t& handle, const char uplo, const int n, double* A,
+                                     const int lda, const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnDsyevdx_bufferSize(handle, HIPSOLVER_EIG_MODE_VECTOR, HIPSOLVER_EIG_RANGE_I,
+                                                hipsolver_fill_mode(uplo), n, A, lda, 0.0, 0.0, il, iu, &found, W,
+                                                &lwork));
+    return lwork;
+}
+static inline int heevdx_buffer_size(hipsolverHandle_t& handle, const char uplo, const int n,
+                                     std::complex<double>* A, const int lda, const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnZheevdx_bufferSize(handle, HIPSOLVER_EIG_MODE_VECTOR, HIPSOLVER_EIG_RANGE_I,
+                                                hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex*>(A),
+                                                lda, 0.0, 0.0, il, iu, &found, W, &lwork));
+    return lwork;
+}
+static inline void heevdx(hipsolverHandle_t& handle, const char uplo, const int n, double* A, const int lda,
+                          const int il, const int iu, double* W, double* work, const int lwork, int* info)
+{
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnDsyevdx(handle, HIPSOLVER_EIG_MODE_VECTOR, HIPSOLVER_EIG_RANGE_I, hipsolver_fill_mode(uplo), n,
+                                     A, lda, 0.0, 0.0, il, iu, &found, W, work, lwork, info));
+}
+static inline void heevdx(hipsolverHandle_t& handle, const char uplo, const int n, std::complex<double>* A,
+                          const int lda, const int il, const int iu, double* W, std::complex<double>* work,
+                          const int lwork, int* info)
+{
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnZheevdx(handle, HIPSOLVER_EIG_MODE_VECTOR, HIPSOLVER_EIG_RANGE_I, hipsolver_fill_mode(uplo), n,
+                                     reinterpret_cast<hipDoubleComplex*>(A), lda, 0.0, 0.0, il, iu, &found, W,
+                                     reinterpret_cast<hipDoubleComplex*>(work), lwork, info));
+}
+
+//! A x = lambda B x (type 1) for eigenpairs il..iu; B becomes its Cholesky
+//! factor, the eigenvectors overwrite the first iu - il + 1 columns of A.
+static inline int hegvdx_buffer_size(hipsolverHandle_t& handle, const char uplo, const int n, double* A,
+                                     const int lda, double* B, const int ldb, const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnDsygvdx_bufferSize(handle, HIPSOLVER_EIG_TYPE_1, HIPSOLVER_EIG_MODE_VECTOR,
+                                                HIPSOLVER_EIG_RANGE_I, hipsolver_fill_mode(uplo), n, A, lda, B, ldb,
+                                                0.0, 0.0, il, iu, &found, W, &lwork));
+    return lwork;
+}
+static inline int hegvdx_buffer_size(hipsolverHandle_t& handle, const char uplo, const int n,
+                                     std::complex<double>* A, const int lda, std::complex<double>* B, const int ldb,
+                                     const int il, const int iu, double* W)
+{
+    int lwork = 0;
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnZhegvdx_bufferSize(handle, HIPSOLVER_EIG_TYPE_1, HIPSOLVER_EIG_MODE_VECTOR,
+                                                HIPSOLVER_EIG_RANGE_I, hipsolver_fill_mode(uplo), n,
+                                                reinterpret_cast<hipDoubleComplex*>(A), lda,
+                                                reinterpret_cast<hipDoubleComplex*>(B), ldb, 0.0, 0.0, il, iu,
+                                                &found, W, &lwork));
+    return lwork;
+}
+static inline void hegvdx(hipsolverHandle_t& handle, const char uplo, const int n, double* A, const int lda,
+                          double* B, const int ldb, const int il, const int iu, double* W, double* work,
+                          const int lwork, int* info)
+{
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnDsygvdx(handle, HIPSOLVER_EIG_TYPE_1, HIPSOLVER_EIG_MODE_VECTOR, HIPSOLVER_EIG_RANGE_I,
+                                     hipsolver_fill_mode(uplo), n, A, lda, B, ldb, 0.0, 0.0, il, iu, &found, W, work,
+                                     lwork, info));
+}
+static inline void hegvdx(hipsolverHandle_t& handle, const char uplo, const int n, std::complex<double>* A,
+                          const int lda, std::complex<double>* B, const int ldb, const int il, const int iu,
+                          double* W, std::complex<double>* work, const int lwork, int* info)
+{
+    int found = 0;
+    hipsolverErrcheck(hipsolverDnZhegvdx(handle, HIPSOLVER_EIG_TYPE_1, HIPSOLVER_EIG_MODE_VECTOR, HIPSOLVER_EIG_RANGE_I,
+                                     hipsolver_fill_mode(uplo), n, reinterpret_cast<hipDoubleComplex*>(A), lda,
+                                     reinterpret_cast<hipDoubleComplex*>(B), ldb, 0.0, 0.0, il, iu, &found, W,
+                                     reinterpret_cast<hipDoubleComplex*>(work), lwork, info));
 }
 
 } // namespace hipSolverConnector

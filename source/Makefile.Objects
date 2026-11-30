@@ -23,6 +23,7 @@ VPATH=./src_global:\
 ./source_base:\
 ./source_base/kernels:\
 ./source_base/module_external:\
+./source_base/module_external/la:\
 ./source_base/module_parallel:\
 ./source_base/module_container/base/core:\
 ./source_base/module_container/ATen/core:\
@@ -156,6 +157,11 @@ OBJS_BASE=assoc_laguerre.o\
     blas_connector_matrix.o\
     ddla_context.o\
     ddla_linalg.o\
+    la_backend.o\
+    la_connector.o\
+    la_ddla.o\
+    la_matrix.o\
+    la_native.o\
     complexarray.o\
     complexmatrix.o\
     clebsch_gordan_coeff.o\

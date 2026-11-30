@@ -37,6 +37,18 @@
 // Peer access
 #define gpuDeviceCanAccessPeer          cudaDeviceCanAccessPeer
 
+// Memory and synchronization
+#define gpuMalloc                       cudaMalloc
+#define gpuFree                         cudaFree
+#define gpuMemset                       cudaMemset
+#define gpuMemcpy                       cudaMemcpy
+#define gpuMemcpy2D                     cudaMemcpy2D
+#define gpuMemcpyHostToDevice           cudaMemcpyHostToDevice
+#define gpuMemcpyDeviceToHost           cudaMemcpyDeviceToHost
+#define gpuMemcpyDeviceToDevice         cudaMemcpyDeviceToDevice
+#define gpuStreamSynchronize            cudaStreamSynchronize
+#define gpuGetLastError                 cudaGetLastError
+
 // Error check macro
 #define gpuErrcheck                     CHECK_CUDA
 
@@ -62,6 +74,18 @@
 
 // Peer access
 #define gpuDeviceCanAccessPeer          hipDeviceCanAccessPeer
+
+// Memory and synchronization
+#define gpuMalloc                       hipMalloc
+#define gpuFree                         hipFree
+#define gpuMemset                       hipMemset
+#define gpuMemcpy                       hipMemcpy
+#define gpuMemcpy2D                     hipMemcpy2D
+#define gpuMemcpyHostToDevice           hipMemcpyHostToDevice
+#define gpuMemcpyDeviceToHost           hipMemcpyDeviceToHost
+#define gpuMemcpyDeviceToDevice         hipMemcpyDeviceToDevice
+#define gpuStreamSynchronize            hipStreamSynchronize
+#define gpuGetLastError                 hipGetLastError
 
 // Error check macro (defined in base/macros/rocm.h)
 #define gpuErrcheck                     hipErrcheck

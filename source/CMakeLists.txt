@@ -691,6 +691,7 @@ if(USE_CUDA)
     source_hsolver/module_linalg/kernels/cuda/linear_op.cu
     source_estate/kernels/cuda/elecstate_op.cu
     source_base/module_device/cuda/memory_op.cu
+    source_base/module_external/la/la_gpu_kernels.cu
     source_pw/module_pwdft/kernels/cuda/force_op.cu
     source_pw/module_pwdft/kernels/cuda/stress_op.cu
     source_cell/kernels/cuda/wf_op.cu
@@ -741,7 +742,8 @@ if(USE_ROCM)
     source_base/kernels/rocm/math_kernel_op.hip.cu
     source_base/kernels/rocm/math_kernel_op_vec.hip.cu
     source_base/kernels/rocm/math_ylm_op.hip.cu
-    source_hamilt/module_xc/kernels/rocm/xc_functional_op.hip.cu)
+    source_hamilt/module_xc/kernels/rocm/xc_functional_op.hip.cu
+    source_base/module_external/la/la_gpu_kernels.hip.cu)
 endif()
 
 if(USE_DSP)

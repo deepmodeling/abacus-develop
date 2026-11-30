@@ -10,6 +10,10 @@ add_library(
   module_external/blas_connector_vector.cpp
   module_external/blas_connector_matrix.cpp
   module_external/ddla_linalg.cpp
+  module_external/la/la_backend.cpp
+  module_external/la/la_connector.cpp
+  module_external/la/la_matrix.cpp
+  module_external/la/la_native.cpp
   clebsch_gordan_coeff.cpp
   complexarray.cpp
   complexmatrix.cpp
@@ -88,9 +92,16 @@ add_library(
 
 target_link_libraries(base PUBLIC container)
 if(ENABLE_DDLA)
-  # LibDDLA handle on a BLACS grid, shared by ks_solver ddla and RT-TDDFT.
-  target_sources(base PRIVATE module_external/ddla_context.cpp)
+  # LibDDLA handle on a BLACS grid, shared by ks_solver ddla and RT-TDDFT,
+  # and the LaConnector kinds ddla_cpu / ddla_gpu.
+  target_sources(base PRIVATE module_external/ddla_context.cpp
+                              module_external/la/la_ddla.cpp)
   target_link_libraries(base PUBLIC ddla::ddla)
+endif()
+if(USE_CUDA OR USE_ROCM)
+  # LaConnector kind gpu (cuBLAS / cuSOLVER or hipBLAS / hipSOLVER); its
+  # kernels are in device (CUDA) or device_rocm (ROCm).
+  target_sources(base PRIVATE module_external/la/la_gpu.cpp)
 endif()
 add_subdirectory(module_container)
 

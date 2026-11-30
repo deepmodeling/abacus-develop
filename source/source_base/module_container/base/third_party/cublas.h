@@ -431,6 +431,103 @@ void gemm_batched_strided(cublasHandle_t& handle, const char& transa, const char
             batch_size));
 }
 
+
+// ---- General forms (double, complex<double>), used by the LaConnector gpu kind ----
+// The caller checks the option letters.
+
+static inline cublasSideMode_t cublas_side_mode(const char side)
+{
+    return (side == 'L' || side == 'l') ? CUBLAS_SIDE_LEFT : CUBLAS_SIDE_RIGHT;
+}
+
+//! C = alpha * op(A) + beta * C, in place.
+static inline
+void geam(cublasHandle_t& handle, const char transa, const int m, const int n, const double& alpha,
+          const double* A, const int lda, const double& beta, double* C, const int ldc)
+{
+    CHECK_CUBLAS(cublasDgeam(handle, GetCublasOperation(transa), CUBLAS_OP_N, m, n, &alpha, A, lda, &beta, C, ldc,
+                             C, ldc));
+}
+static inline
+void geam(cublasHandle_t& handle, const char transa, const int m, const int n, const std::complex<double>& alpha,
+          const std::complex<double>* A, const int lda, const std::complex<double>& beta, std::complex<double>* C,
+          const int ldc)
+{
+    CHECK_CUBLAS(cublasZgeam(handle, GetCublasOperation(transa), CUBLAS_OP_N, m, n,
+                             reinterpret_cast<const cuDoubleComplex*>(&alpha),
+                             reinterpret_cast<const cuDoubleComplex*>(A), lda,
+                             reinterpret_cast<const cuDoubleComplex*>(&beta),
+                             reinterpret_cast<cuDoubleComplex*>(C), ldc,
+                             reinterpret_cast<cuDoubleComplex*>(C), ldc));
+}
+
+//! B = alpha * op(A)^-1 * B (side 'L') or alpha * B * op(A)^-1 (side 'R').
+static inline
+void trsm(cublasHandle_t& handle, const char side, const char uplo, const char transa, const char diag, const int m,
+          const int n, const double& alpha, const double* A, const int lda, double* B, const int ldb)
+{
+    CHECK_CUBLAS(cublasDtrsm(handle, cublas_side_mode(side), cublas_fill_mode(uplo), GetCublasOperation(transa),
+                             cublas_diag_type(diag), m, n, &alpha, A, lda, B, ldb));
+}
+static inline
+void trsm(cublasHandle_t& handle, const char side, const char uplo, const char transa, const char diag, const int m,
+          const int n, const std::complex<double>& alpha, const std::complex<double>* A, const int lda,
+          std::complex<double>* B, const int ldb)
+{
+    CHECK_CUBLAS(cublasZtrsm(handle, cublas_side_mode(side), cublas_fill_mode(uplo), GetCublasOperation(transa),
+                             cublas_diag_type(diag), m, n, reinterpret_cast<const cuDoubleComplex*>(&alpha),
+                             reinterpret_cast<const cuDoubleComplex*>(A), lda,
+                             reinterpret_cast<cuDoubleComplex*>(B), ldb));
+}
+
+//! C = alpha * A * B + beta * C (side 'L') or alpha * B * A + beta * C (side
+//! 'R') with the uplo triangle of Hermitian (symmetric) A.
+static inline
+void hemm(cublasHandle_t& handle, const char side, const char uplo, const int m, const int n, const double& alpha,
+          const double* A, const int lda, const double* B, const int ldb, const double& beta, double* C,
+          const int ldc)
+{
+    CHECK_CUBLAS(cublasDsymm(handle, cublas_side_mode(side), cublas_fill_mode(uplo), m, n, &alpha, A, lda, B, ldb,
+                             &beta, C, ldc));
+}
+static inline
+void hemm(cublasHandle_t& handle, const char side, const char uplo, const int m, const int n,
+          const std::complex<double>& alpha, const std::complex<double>* A, const int lda,
+          const std::complex<double>* B, const int ldb, const std::complex<double>& beta,
+          std::complex<double>* C, const int ldc)
+{
+    CHECK_CUBLAS(cublasZhemm(handle, cublas_side_mode(side), cublas_fill_mode(uplo), m, n,
+                             reinterpret_cast<const cuDoubleComplex*>(&alpha),
+                             reinterpret_cast<const cuDoubleComplex*>(A), lda,
+                             reinterpret_cast<const cuDoubleComplex*>(B), ldb,
+                             reinterpret_cast<const cuDoubleComplex*>(&beta),
+                             reinterpret_cast<cuDoubleComplex*>(C), ldc));
+}
+
+//! The uplo triangle of C = alpha * op(A) op(B)^H + conj(alpha) * op(B) op(A)^H
+//! + beta * C, op = 'N' or 'C' ('T' for double).
+static inline
+void her2k(cublasHandle_t& handle, const char uplo, const char trans, const int n, const int k, const double& alpha,
+           const double* A, const int lda, const double* B, const int ldb, const double beta, double* C,
+           const int ldc)
+{
+    const char t = (trans == 'N' || trans == 'n') ? 'N' : 'T';
+    CHECK_CUBLAS(cublasDsyr2k(handle, cublas_fill_mode(uplo), GetCublasOperation(t), n, k, &alpha, A, lda, B, ldb,
+                              &beta, C, ldc));
+}
+static inline
+void her2k(cublasHandle_t& handle, const char uplo, const char trans, const int n, const int k,
+           const std::complex<double>& alpha, const std::complex<double>* A, const int lda,
+           const std::complex<double>* B, const int ldb, const double beta, std::complex<double>* C, const int ldc)
+{
+    const char t = (trans == 'N' || trans == 'n') ? 'N' : 'C';
+    CHECK_CUBLAS(cublasZher2k(handle, cublas_fill_mode(uplo), GetCublasOperation(t), n, k,
+                              reinterpret_cast<const cuDoubleComplex*>(&alpha),
+                              reinterpret_cast<const cuDoubleComplex*>(A), lda,
+                              reinterpret_cast<const cuDoubleComplex*>(B), ldb, &beta,
+                              reinterpret_cast<cuDoubleComplex*>(C), ldc));
+}
+
 } // namespace cuBlasConnector
 } // namespace container
 
