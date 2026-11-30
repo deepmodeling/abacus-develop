@@ -103,6 +103,13 @@ The occupied and virtual LR windows must include every occupied and virtual orbi
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "lr_nac_spin=triplet/updown requires nspin=2");
             }
+            if (input.nspin == 1 && input.lr_target_spin == "triplet")
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput",
+                    "lr_nac_pairs with nspin=1 requires lr_target_spin=singlet. "
+                    "For closed-shell triplet NACs, use nspin=2 and lr_nac_spin=triplet.");
+            }
         };
         sync_intvec(input.lr_nac_pairs, para.input.lr_nac_pairs.size(), 0);
         this->add_item(item);
@@ -120,6 +127,7 @@ The occupied and virtual LR windows must include every occupied and virtual orbi
         item.description =
             "Select singlet/triplet for a closed-shell reference or updown for a collinear unrestricted "
             "reference with two nonempty occupied spin spaces. Triplet and updown require nspin=2. "
+            "For nspin=1, NAC pairs require lr_target_spin=singlet so that the LR solver supplies singlet roots. "
             "S0-triplet spin-free couplings of a closed-shell reference are zero; updown keeps the "
             "reference M_S and does not enforce a pure total-spin eigenstate. This does not enable SOC or ISC. "
             "The default is singlet and an empty lr_nac_pairs list disables NAC output.";

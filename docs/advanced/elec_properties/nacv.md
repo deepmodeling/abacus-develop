@@ -41,7 +41,10 @@ this does not relax the requested accuracy.
 
 Use one real Gamma point, `kpar 1` and `vh_in_h 1`. Hartree-disabled debugging
 configurations are rejected because NAC orbital response includes the Hartree kernel. For a nonmagnetic closed-shell reference,
-select `lr_nac_spin singlet` or `triplet` (the latter requires `nspin 2`).
+a run with `nspin 1` can request NACs only when `lr_target_spin singlet` (the
+default). Setting `lr_target_spin triplet` solves only triplet roots, so the
+default singlet NAC request cannot be evaluated. To calculate closed-shell
+triplet NACs, use `nspin 2` and `lr_nac_spin triplet`.
 For an unrestricted reference, use `nspin 2` and `lr_nac_spin updown`. The latter
 uses both alpha and beta orbital spaces at fixed reference M_S; it does not
 project onto a pure total-spin eigenstate or enable spin-flip couplings.
@@ -125,11 +128,15 @@ orbital basis and excited-state representation is a separate accuracy question.
 Near small gaps, tighter LR and orbital-response residuals may be needed before
 reducing the finite-difference step size.
 
-## Review snapshot: independent HSE fixes excluded
+## HSE response and historical finite differences
 
-This review branch intentionally excludes the separate HSE fixes for the GS
-orbital-response sigma floor and the sigma-clipping chain rule in LR gradients.
-It retains the upstream HSE numerical model. Results obtained from a snapshot
-containing those fixes must not be attributed to this branch. Availability of
-an LR kernel does not certify its NAC accuracy; check the same-definition
-finite difference before quantitative use.
+The HSE response includes two changes from upstream
+[PR #8329](https://github.com/deepmodeling/abacus-develop/pull/8329).
+The ground-state orbital-response kernel first uses the original density-gradient
+invariant σ and retries with a floor if its coefficients are nonfinite.
+The LR gradient applies the chain rule to the clipped σ.
+
+The MgO/HSE finite-difference comparison reported for the earlier NACV snapshot
+predates the merge of these changes. Its 70/72 component checks and 36/36
+step-size checks describe that calculation. A comparison for the current
+implementation requires a new run with the same geometry, basis and displacements.

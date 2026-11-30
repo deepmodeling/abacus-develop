@@ -303,6 +303,34 @@ TEST(LrNacInput, ExplicitUnrestrictedChannelRequiresTwoSpins)
     EXPECT_NO_THROW(pairs.check_value(pairs, parameter));
 }
 
+TEST(LrNacInput, RejectsDefaultNacSpinWhenOnlyTripletRootsAreSolved)
+{
+    const ModuleIO::ReadInput reader(0);
+    Parameter parameter;
+    prepare_nac_input(reader, parameter);
+    const ModuleIO::Input_Item pairs = nac_input_item(reader, "lr_nac_pairs");
+    read_nac_item(reader, parameter, "lr_target_spin", {"triplet"});
+    ASSERT_EQ(parameter.inp.nspin, 1);
+    ASSERT_EQ(parameter.inp.lr_nac_spin, "singlet");
+    EXPECT_EXIT(pairs.check_value(pairs, parameter), ::testing::ExitedWithCode(1), "");
+
+    read_nac_item(reader, parameter, "lr_nac_pairs", {});
+    EXPECT_NO_THROW(pairs.check_value(pairs, parameter));
+}
+
+TEST(LrNacInput, TwoSpinClosedShellCanRequestEitherSolvedChannel)
+{
+    const ModuleIO::ReadInput reader(0);
+    Parameter parameter;
+    prepare_nac_input(reader, parameter);
+    const ModuleIO::Input_Item pairs = nac_input_item(reader, "lr_nac_pairs");
+    read_nac_item(reader, parameter, "nspin", {"2"});
+    read_nac_item(reader, parameter, "lr_target_spin", {"triplet"});
+    EXPECT_NO_THROW(pairs.check_value(pairs, parameter));
+    read_nac_item(reader, parameter, "lr_nac_spin", {"triplet"});
+    EXPECT_NO_THROW(pairs.check_value(pairs, parameter));
+}
+
 TEST(LrNacInput, RejectsHartreeDisabledOnlyWhenNacIsRequested)
 {
     const ModuleIO::ReadInput reader(0);
