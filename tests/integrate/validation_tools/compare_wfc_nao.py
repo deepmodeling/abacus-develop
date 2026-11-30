@@ -17,7 +17,13 @@ This script compares only quantities that are invariant under such a mixing:
 
     where f_b is the occupation when all occupations in the group are equal,
     and the unweighted projector otherwise (within a degenerate group the
-    eigensolver may also distribute fixed occupations in an arbitrary way).
+    eigensolver may also distribute fixed occupations in an arbitrary way);
+  * for every group, the occupation-independent subspace projector
+
+        Q_g(i, j) = sum_{b in g} c_b(i) c_b(j),
+
+    which stays sensitive to corrupted coefficients of unoccupied bands,
+    whose occupation-weighted block is zero regardless of the wave functions.
 
 Usage:
     compare_wfc_nao.py ref.txt cal.txt [accuracy]
@@ -64,6 +70,13 @@ def parse(path):
             if text.endswith("(number of orbitals)"):
                 frame["norb"] = int(text.split()[0])
             elif text.endswith("(band)"):
+                # read_wfc_nao.cpp requires the label to equal the 1-based
+                # band position; reject files its consumer refuses to read.
+                label = int(text.split()[0])
+                if label != len(frame["coeff"]) + 1:
+                    raise ValueError(
+                        "%s: band label %d out of sequence; expected %d"
+                        % (path, label, len(frame["coeff"]) + 1))
                 frame["eig"].append(None)
                 frame["occ"].append(None)
                 frame["coeff"].append([])
@@ -129,11 +142,20 @@ def degenerate_groups(eig):
 
 
 def projector(frame, group):
-    """Build the rotation-invariant projector of one degenerate group."""
+    """Build the rotation-invariant projectors of one degenerate group.
+
+    Return (weighted, unweighted): ``weighted`` carries the common
+    occupation factor when all occupations in the group are equal and is
+    unweighted otherwise, while ``unweighted`` is always the plain subspace
+    projector sum_b c_b c_b^T.  The unweighted block keeps the comparison
+    sensitive to corrupted coefficients of unoccupied bands, whose weighted
+    block is zero regardless of the stored wave functions.
+    """
     norb = frame["norb"]
     occs = [frame["occ"][band] for band in group]
     weighted = (max(occs) - min(occs)) <= EQUAL_OCC_TOL
     block = [[0.0] * norb for _ in range(norb)]
+    plain = [[0.0] * norb for _ in range(norb)]
     for band in group:
         weight = frame["occ"][band] if weighted else 1.0
         vec = frame["coeff"][band]
@@ -143,9 +165,12 @@ def projector(frame, group):
                 continue
             scaled = weight * ci
             row = block[i]
+            prow = plain[i]
             for j in range(norb):
-                row[j] += scaled * vec[j]
-    return block
+                cj = vec[j]
+                row[j] += scaled * cj
+                prow[j] += ci * cj
+    return block, plain
 
 
 def compare(ref_path, cal_path, tol):
@@ -182,23 +207,25 @@ def compare(ref_path, cal_path, tol):
                        % (tag, band + 1, rframe["occ"][band],
                           cframe["occ"][band]))
         for group in degenerate_groups(rframe["eig"]):
-            rblock = projector(rframe, group)
-            cblock = projector(cframe, group)
+            rblock, rplain = projector(rframe, group)
+            cblock, cplain = projector(cframe, group)
             label = "bands %d-%d" % (group[0] + 1, group[-1] + 1)
-            worst = 0.0
-            where = (0, 0)
-            for i in range(rframe["norb"]):
-                for j in range(rframe["norb"]):
-                    diff = abs(rblock[i][j] - cblock[i][j])
-                    if diff > worst:
-                        worst = diff
-                        where = (i, j)
-            if worst > tol:
-                report("%s: projector [%s] element (%d,%d): "
-                       "max deviation %.3e (ref %.12e, cal %.12e)"
-                       % (tag, label, where[0], where[1], worst,
-                          rblock[where[0]][where[1]],
-                          cblock[where[0]][where[1]]))
+            for name, rmat, cmat in (("projector", rblock, cblock),
+                                     ("subspace projector", rplain, cplain)):
+                worst = 0.0
+                where = (0, 0)
+                for i in range(rframe["norb"]):
+                    for j in range(rframe["norb"]):
+                        diff = abs(rmat[i][j] - cmat[i][j])
+                        if diff > worst:
+                            worst = diff
+                            where = (i, j)
+                if worst > tol:
+                    report("%s: %s [%s] element (%d,%d): "
+                           "max deviation %.3e (ref %.12e, cal %.12e)"
+                           % (tag, name, label, where[0], where[1], worst,
+                              rmat[where[0]][where[1]],
+                              cmat[where[0]][where[1]]))
     return problems
 
 
