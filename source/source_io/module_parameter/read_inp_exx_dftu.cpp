@@ -671,7 +671,14 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
     }
     {
         Input_Item item("out_unshrinked_v");
-        item.annotation = "whether to output the large Vq matrix in unshrinked auxiliary basis";
+        item.annotation = "output the truncated Coulomb matrix in the original auxiliary basis";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Boolean";
+        item.description = "When `shrink_abfs_pca_thr` enables compression for LibRPA, also write the truncated "
+                           "Coulomb matrix in the original auxiliary basis. Both LibRPA output protocols write "
+                           "this additional matrix as legacy text in `rpa_outdir`, with filenames "
+                           "`coulomb_unshrinked_cut_<rank+1>.txt`.";
+        item.default_value = "false";
         read_sync_bool(input.out_unshrinked_v);
         this->add_item(item);
     }
@@ -696,12 +703,24 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
     {
         Input_Item item("shrink_abfs_pca_thr");
         item.annotation = "threshold to shrink auxiliary basis for GW/RPA";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Real";
+        item.description = "PCA cutoff for compressing the auxiliary basis during LCAO export to LibRPA. "
+                           "A nonnegative value enables compression. A negative value skips compression "
+                           "and uses the auxiliary basis constructed with `exx_pca_threshold`.";
+        item.default_value = "-1";
         read_sync_double(input.shrink_abfs_pca_thr);
         this->add_item(item);
     }
     {
         Input_Item item("shrink_lu_inv_thr");
-        item.annotation = "threshold to get inverse of overlap matrix by LU decomposition in auxiliary basis representation";
+        item.annotation = "relative eigenvalue cutoff for the auxiliary-basis overlap inverse";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Real";
+        item.description = "When `shrink_abfs_pca_thr` enables compression for LibRPA, the inverse of the "
+                           "Hermitian auxiliary-basis overlap retains only eigenvalues strictly greater than "
+                           "the largest eigenvalue times `shrink_lu_inv_thr`.";
+        item.default_value = "1e-6";
         read_sync_double(input.shrink_LU_inv_thr);
         this->add_item(item);
     }

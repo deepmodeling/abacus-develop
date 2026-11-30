@@ -269,6 +269,12 @@ void ReadInput::item_postprocess()
     {
         Input_Item item("cond_mgga_vel");
         item.annotation = "Meta-GGA velocity correction for conductivities";
+        item.category = "Electronic conductivities";
+        item.type = "Boolean";
+        item.description = "Include the kinetic-energy-density contribution to the velocity operator for "
+                           "deterministic plane-wave Kubo-Greenwood conductivity (`cal_cond`). "
+                           "This contribution applies when the exchange-correlation functional uses kinetic energy density.";
+        item.default_value = "True";
         read_sync_bool(input.cond_mgga_vel);
         this->add_item(item);
     }

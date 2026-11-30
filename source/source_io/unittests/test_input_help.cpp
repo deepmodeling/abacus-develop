@@ -162,6 +162,38 @@ TEST_F(ParameterHelpTest, MetadataFieldsPopulated) {
     EXPECT_EQ(meta.unit, "Bohr");
 }
 
+TEST_F(ParameterHelpTest, ConductivityAndLibRpaParametersInHelpAndYaml)
+{
+    struct ExpectedParameter
+    {
+        const char* name;
+        const char* category;
+        const char* type;
+        const char* default_value;
+    };
+    const ExpectedParameter parameters[] = {
+        {"cond_mgga_vel", "Electronic conductivities", "Boolean", "True"},
+        {"shrink_abfs_pca_thr", "Exact Exchange (LCAO)", "Real", "-1"},
+        {"shrink_lu_inv_thr", "Exact Exchange (LCAO)", "Real", "1e-6"},
+        {"out_unshrinked_v", "Exact Exchange (LCAO)", "Boolean", "false"},
+    };
+
+    std::ostringstream yaml;
+    ModuleIO::ParameterHelp::generate_yaml(yaml);
+    const std::string output = yaml.str();
+    for (const ExpectedParameter& expected : parameters)
+    {
+        SCOPED_TRACE(expected.name);
+        const ModuleIO::ParameterMetadata meta = ModuleIO::ParameterHelp::get_metadata(expected.name);
+        EXPECT_EQ(meta.category, expected.category);
+        EXPECT_EQ(meta.type, expected.type);
+        EXPECT_EQ(meta.default_value, expected.default_value);
+        EXPECT_FALSE(meta.description.empty());
+        const std::string entry = std::string("  - name: ") + expected.name + "\n";
+        EXPECT_NE(output.find(entry), std::string::npos);
+    }
+}
+
 // Test: Case-insensitive parameter lookup
 TEST_F(ParameterHelpTest, CaseInsensitiveLookup) {
     // Test with different capitalizations
