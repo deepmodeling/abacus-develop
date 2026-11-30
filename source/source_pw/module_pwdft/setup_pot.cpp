@@ -6,6 +6,8 @@
 #include "source_pw/module_pwdft/vnl_pw.h"
 #include "source_pw/module_pwdft/vsep_pw.h"
 
+#include <vector>
+
 template <typename T, typename Device>
 void pw::setup_pot(
     const int istep,
@@ -74,9 +76,11 @@ void pw::setup_pot(
     {
         projectors::OnsiteProjector<double, Device> *onsite_p =
             projectors::OnsiteProjector<double, Device>::get_instance();
+        const std::vector<int> no_correlated_shells;
+        const std::vector<int> &correlated_l = inp.dft_plus_u > 0 ? inp.l_channel : no_correlated_shells;
         onsite_p->init(
-            inp.orbital_dir, &ucell, *onsite_psi, kv, *(pw_wfc), sf, inp.onsite_radius, PARAM.globalv.nqx,
-            PARAM.globalv.dq, pelec->wg, pelec->ekb);
+            inp.orbital_dir, &ucell, *onsite_psi, kv, *(pw_wfc), sf, inp.onsite_radius, correlated_l,
+            PARAM.globalv.nqx, PARAM.globalv.dq, pelec->wg, pelec->ekb);
     }
 
     //----------------------------------------------------------

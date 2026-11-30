@@ -65,6 +65,7 @@ class OnsiteProjector
         const ModulePW::PW_Basis_K &pw_basis, // level1: the plane wave basis, need ik
         Structure_Factor &sf,                 // level2: the structure factor calculator
         const double onsite_radius,
+        const std::vector<int> &correlated_l, // per-type DFT+U shell, empty for moment-only projections
         const int nq,
         const double dq,
         const ModuleBase::matrix &wg,

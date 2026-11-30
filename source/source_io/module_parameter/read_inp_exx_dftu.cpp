@@ -830,6 +830,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.type = "Vector of Integer (n values where n is the number of atomic types)";
         item.description = R"(Specifies which orbits need plus U correction for each atom type ( for atom type 1, 2, 3, respectively).
 * -1: The plus U correction will not be calculated for this atom.
+* 0: Apply the correction to s orbitals.
 * 1: For p-electron orbits, the plus U correction is needed.
 * 2: For d-electron orbits, the plus U correction is needed.
 * 3: For f-electron orbits, the plus U correction is needed.)";

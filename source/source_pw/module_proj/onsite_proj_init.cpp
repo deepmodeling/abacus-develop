@@ -12,6 +12,7 @@
 #include "source_base/tool_quit.h"
 #include "source_basis/module_nao/smoothgen.h"
 #include "source_pw/module_proj/onsite_proj.h"
+#include "source_pw/module_proj/onsite_proj_channels.h"
 #include "source_pw/module_proj/onsite_proj_print.h"
 #include "source_pw/module_proj/radial_proj.h"
 
@@ -92,6 +93,7 @@ void projectors::OnsiteProjector<T, Device>::init(
     const ModulePW::PW_Basis_K &pw_basis, // level1: the plane wave basis, need ik
     Structure_Factor &sf,                 // level2: the structure factor calculator
     const double onsite_radius,
+    const std::vector<int> &correlated_l,
     const int nq,
     const double dq,
     const ModuleBase::matrix &wg,
@@ -110,11 +112,16 @@ void projectors::OnsiteProjector<T, Device>::init(
 
         std::vector<std::string> orb_files(ntype);
         std::vector<int> nproj(ntype);
+        if (!correlated_l.empty() && correlated_l.size() != static_cast<size_t>(ntype))
+        {
+            ModuleBase::WARNING_QUIT("OnsiteProjector", "Expected one orbital_corr channel per atomic species.");
+        }
         int sum_nproj = 0;
         for (int it = 0; it < ntype; ++it)
         {
             orb_files[it] = ucell->orbital_fn[it];
-            nproj[it] = ucell->atoms[it].nwl;
+            const int target_l = correlated_l.empty() ? -1 : correlated_l[it];
+            nproj[it] = onsite_shell_count(ucell->atoms[it].l_nchi, target_l, orb_files[it]);
             sum_nproj += nproj[it];
         }
         this->lproj.resize(sum_nproj);
@@ -195,7 +202,7 @@ void projectors::OnsiteProjector<T, Device>::init_proj(
     this->projs.resize(nproj_tot);
 
     int idx = 0;
-    int nr = -1;
+    int nr = 0;
     double dr = -1.0;
     for (int it = 0; it < ntype; ++it)
     {
@@ -240,21 +247,22 @@ void projectors::OnsiteProjector<T, Device>::init_proj(
             {
                 ModuleBase::WARNING_QUIT("OnsiteProjector", "onsite_radius must lie inside the orbital radial grid.");
             }
-            int l = lproj[idx];
-            int izeta = iproj[idx];
-            int irad = 0;
-            irad = std::accumulate(nzeta.begin(), nzeta.begin() + l, irad);
-            irad += izeta;
+            const int l = lproj[idx];
+            const int izeta = iproj[idx];
+            if (l < 0 || l >= static_cast<int>(nzeta.size()) || izeta < 0 || izeta >= nzeta[l])
+            {
+                const std::string message = "Missing radial orbital for onsite projector l=" + std::to_string(l)
+                                            + ", zeta=" + std::to_string(izeta) + " in " + orb_files[it];
+                ModuleBase::WARNING_QUIT("OnsiteProjector", message);
+            }
+            const int irad = std::accumulate(nzeta.begin(), nzeta.begin() + l, izeta);
             smoothgen(nr_, rgrid.data(), radials[irad].data(), onsite_r[idx], projs[idx]);
             it2iproj[it][ip] = idx;
             ++idx;
         }
     }
     // do zero padding
-    if (nr != -1)
-    {
-        std::for_each(projs.begin(), projs.end(), [nr](std::vector<double> &proj) { proj.resize(nr, 0.0); });
-    }
+    std::for_each(projs.begin(), projs.end(), [nr](std::vector<double> &proj) { proj.resize(nr, 0.0); });
     // generate the rgrid
     this->rgrid.resize(nr);
     std::iota(rgrid.begin(), rgrid.end(), 0);
@@ -291,6 +299,7 @@ template void projectors::OnsiteProjector<double, base_device::DEVICE_CPU>::init
     const ModulePW::PW_Basis_K &,
     Structure_Factor &,
     const double,
+    const std::vector<int> &,
     const int,
     const double,
     const ModuleBase::matrix &,
@@ -314,6 +323,7 @@ template void projectors::OnsiteProjector<double, base_device::DEVICE_GPU>::init
     const ModulePW::PW_Basis_K &,
     Structure_Factor &,
     const double,
+    const std::vector<int> &,
     const int,
     const double,
     const ModuleBase::matrix &,
