@@ -54,7 +54,7 @@ void out_td_energy(
     double smearing,
     bool out_stat,
     int rank,
-    std::ostream *log,
+    std::ofstream *log,
     std::ostream *out);
 
 //! Log the trial interval in fs and its subdivision depth, and print substeps.
@@ -103,6 +103,6 @@ void out_curr_spin_pw(
     int nkstot,
     int rank,
     const std::string &directory,
-    std::ostream &log);
+    std::ofstream *log);
 } // namespace ModuleIO
 #endif

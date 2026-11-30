@@ -3,7 +3,7 @@
 
 #include "source_pw/module_rt/td_obs_pw.h"
 
-#include <iosfwd>
+#include <fstream>
 #include <string>
 
 namespace ModuleIO
@@ -14,13 +14,14 @@ void write_current_pw(
     int istep,
     int nk_per_spin,
     bool out_current_k,
-    const std::string &out_dir);
+    const std::string &out_dir,
+    std::ofstream *log);
 
 //! Write ionic and combined transport currents at the same accepted electronic endpoint.
 void write_ion_current_pw(
     const pw::TDCurrentResult &current,
     const int &step,
     const std::string &out_dir,
-    std::ostream *log);
+    std::ofstream *log);
 } // namespace ModuleIO
 #endif

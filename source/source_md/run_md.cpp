@@ -20,6 +20,7 @@
 #include "source_cell/update_cell.h"
 #include "source_io/module_output/frame_append.h"
 #include "source_io/module_output/print_info.h"
+#include "source_io/module_output/write_notice.h"
 #include "source_md/module_plumed/plumed_interface.h"
 #include "verlet.h"
 
@@ -110,14 +111,15 @@ void md_line(
     const std::string stru_out_dir = param_in.globalv.global_stru_dir;
     const std::string restart_stru = param_in.globalv.global_out_dir + "STRU_restart";
 
-    std::function<void(const std::string &)> log_written_file = [&](const std::string &filename)
+    std::function<void(const std::string &, const std::string &)> log_written_file =
+        [&](const std::string &property, const std::string &filename)
     {
         if (my_rank != 0)
         {
             return;
         }
         const std::string full_path = ModuleBase::absolute_path_for_log(filename);
-        GlobalV::ofs_running << "Write file: " << full_path << '\n';
+        ModuleIO::write_notice(GlobalV::ofs_running, property, full_path);
     };
 
     std::function<void(int, const std::string &, bool, bool)> write_stru_frame =
@@ -131,7 +133,10 @@ void md_line(
         const int stru_step = current_step + 1;
         const std::string frame_comment = "# MD step " + std::to_string(stru_step) + "\n\n";
         mdcell::print_stru_file(mdcell, mdcell.stru_meta(), filename, frame_comment, append, include_force);
-        log_written_file(filename);
+        if (!append)
+        {
+            log_written_file("Atomic structure", filename);
+        }
     };
 
     int last_processed_step = -1;
@@ -260,7 +265,7 @@ void md_line(
                 const std::string frame_comment = "# MD step " + std::to_string(cif_step);
                 const std::string cif_filename = filename + ".cif";
                 mdcell::print_cif_file(mdcell, cif_filename, frame_comment);
-                log_written_file(cif_filename);
+                log_written_file("CIF structure", cif_filename);
             }
             else
             {
@@ -278,7 +283,7 @@ void md_line(
             write_stru_frame(current_step, restart_stru, append, include_force);
             mdrun->write_restart(param_in.globalv.global_out_dir);
             const std::string restart_metadata = param_in.globalv.global_out_dir + "Restart_md.txt";
-            log_written_file(restart_metadata);
+            log_written_file("MD restart", restart_metadata);
         }
 
         mdrun->step_++;
@@ -296,7 +301,7 @@ void md_line(
             const std::string frame_comment = "# MD step " + std::to_string(cif_step);
             const std::string cif_filename = filename + ".cif";
             mdcell::print_cif_file(mdcell, cif_filename, frame_comment);
-            log_written_file(cif_filename);
+            log_written_file("CIF structure", cif_filename);
         }
         else
         {

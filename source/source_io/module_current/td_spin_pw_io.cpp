@@ -1,14 +1,14 @@
 #include "source_io/module_current/td_spin_pw_io.h"
 
+#include "source_base/fs_compat.h"
 #include "source_base/tool_quit.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <iomanip>
-#include <limits.h>
 #include <sstream>
-#include <unistd.h>
 
 namespace ModuleIO
 {
@@ -16,7 +16,8 @@ std::ofstream open_series(
     const std::string &path,
     int step,
     const std::string &header,
-    std::ostream &log)
+    const std::string &property,
+    std::ofstream *log)
 {
     const std::ios::openmode mode = step == 0 ? std::ios::out : std::ios::app;
     std::ofstream output(path.c_str(), mode);
@@ -27,13 +28,8 @@ std::ofstream open_series(
     if (step == 0)
     {
         output << header << '\n';
-        char cwd[PATH_MAX];
-        std::string full_path = path;
-        if (!path.empty() && path[0] != '/' && getcwd(cwd, sizeof(cwd)) != nullptr)
-        {
-            full_path = std::string(cwd) + "/" + path;
-        }
-        log << " Write file: " << full_path << '\n';
+        const std::string full_path = ModuleBase::absolute_path_for_log(path);
+        write_notice(*log, property, full_path);
     }
     return output;
 }
@@ -86,7 +82,7 @@ void write_td_spin_pw(
     bool spin_current,
     const pw::TDSpinResultPW &spin,
     const pw::TDCurrentResult &current,
-    std::ostream &log)
+    std::ofstream *log)
 {
     if (mag_partition != "none")
     {
@@ -119,8 +115,8 @@ void write_td_spin_pw(
         const std::string atom_header = header + '\n' + atom_columns.str();
         const std::string total_path = directory + "mag_tot.txt";
         const std::string atom_path = directory + "mag_atom.txt";
-        std::ofstream total = open_series(total_path, step, total_header, log);
-        std::ofstream atoms = open_series(atom_path, step, atom_header, log);
+        std::ofstream total = open_series(total_path, step, total_header, "Total magnetic moment", log);
+        std::ofstream atoms = open_series(atom_path, step, atom_header, "Atomic magnetic moments", log);
         write_endpoint(total, step, time_fs);
         double norm = 0.0;
         for (double value : spin.mag)
@@ -154,8 +150,8 @@ void write_td_spin_pw(
                                         atom_columns.str();
         const std::string total_path = directory + "torque_tot.txt";
         const std::string atom_path = directory + "torque_atom.txt";
-        std::ofstream total = open_series(total_path, step, total_header, log);
-        std::ofstream atoms = open_series(atom_path, step, atom_header, log);
+        std::ofstream total = open_series(total_path, step, total_header, "Total spin torque", log);
+        std::ofstream atoms = open_series(atom_path, step, atom_header, "Atomic SOC torques", log);
         write_endpoint(total, step, time_fs);
         for (double value : spin.xc)
         {
@@ -180,7 +176,7 @@ void write_td_spin_pw(
         const std::string header =
             "# S=M/2; unit=hbar/(Bohr^2*Hartree_atomic_time); flow_index_first\n" + columns.str();
         const std::string path = directory + "spincur_tot.txt";
-        std::ofstream output = open_series(path, step, header, log);
+        std::ofstream output = open_series(path, step, header, "Spin current", log);
         write_endpoint(output, step, time_fs);
         for (double value : current.spin)
         {

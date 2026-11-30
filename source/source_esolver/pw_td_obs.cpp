@@ -136,7 +136,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::out_curr_spin(
     const int nkstot = this->kv.get_nkstot();
     ModuleIO::out_curr_spin_pw(
         currents, moments, current_req_, this->inp_->td_out_mag, this->inp_->orbital_dir, this->inp_->onsite_radius,
-        this->inp_->td_out_torque, ucell.orbital_fn, istep, dt_ha, this->inp_->nspin, nkstot, rank, output_dir, log_);
+        this->inp_->td_out_torque, ucell.orbital_fn, istep, dt_ha, this->inp_->nspin, nkstot, rank, output_dir, &log_);
 }
 
 template <typename T, typename Device>

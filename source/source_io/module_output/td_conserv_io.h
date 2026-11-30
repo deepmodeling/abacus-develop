@@ -21,7 +21,7 @@ void write_td_energy(
     double smearing,
     double elec_field,
     double ion_field,
-    std::ostream &log);
+    std::ofstream *log);
 
 /** @brief Print endpoint conservation relative to the caller's initial counts. */
 void print_conserv(

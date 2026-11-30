@@ -1,12 +1,12 @@
 #include "source_io/module_output/td_conserv_io.h"
 
 #include "source_base/constants.h"
+#include "source_base/fs_compat.h"
 #include "source_base/global_function.h"
 #include "source_base/tool_quit.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <iomanip>
-#include <limits.h>
-#include <unistd.h>
 
 namespace ModuleIO
 {
@@ -22,7 +22,7 @@ void write_td_energy(
     double smearing,
     double elec_field,
     double ion_field,
-    std::ostream &log)
+    std::ofstream *log)
 {
     const std::string filename = directory + "td_energy.txt";
     const std::ios::openmode mode = step == 0 ? std::ios::out | std::ios::trunc : std::ios::app;
@@ -35,17 +35,6 @@ void write_td_energy(
 
     if (step == 0)
     {
-        std::string full_path = filename;
-        if (filename[0] != '/')
-        {
-            char cwd[PATH_MAX];
-            if (getcwd(cwd, sizeof(cwd)) == nullptr)
-            {
-                ModuleBase::WARNING_QUIT("write_td_energy", "Cannot resolve the output directory.");
-            }
-            full_path = std::string(cwd) + "/" + filename;
-        }
-        log << " Write file: " << full_path << '\n';
         output << "# energy_unit=Rydberg\n";
         output << std::left << std::setw(6) << "#step" << "  " << std::right << std::setw(10) << "time_fs";
         for (const char *label : {"potential", "total", "total_field", "ionic_kinetic", "velocity_corr", "smearing",
@@ -69,6 +58,11 @@ void write_td_energy(
     if (!output)
     {
         ModuleBase::WARNING_QUIT("write_td_energy", "Failed to write " + filename);
+    }
+    if (step == 0)
+    {
+        const std::string full_path = ModuleBase::absolute_path_for_log(filename);
+        write_notice(*log, "RT energy", full_path);
     }
 }
 

@@ -1,12 +1,12 @@
 #include "source_io/module_current/td_current_pw.h"
 
+#include "source_base/fs_compat.h"
 #include "source_base/tool_quit.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
-#include <limits.h>
-#include <unistd.h>
 
 namespace ModuleIO
 {
@@ -15,7 +15,8 @@ void write_current_pw(
     const int istep,
     const int nk_per_spin,
     const bool out_current_k,
-    const std::string &out_dir)
+    const std::string &out_dir,
+    std::ofstream *log)
 {
     // The initial endpoint starts a new series; later endpoints append.
     const std::ios::openmode mode = istep == 0 ? std::ios::out | std::ios::trunc : std::ios::app;
@@ -37,6 +38,11 @@ void write_current_pw(
     if (!fout_tot)
     {
         ModuleBase::WARNING_QUIT("write_current_pw", "Failed to write " + filename_tot);
+    }
+    if (istep == 0)
+    {
+        const std::string full_path = ModuleBase::absolute_path_for_log(filename_tot);
+        write_notice(*log, "Electronic current", full_path);
     }
 
     // Optionally write the contribution from each k point.
@@ -67,6 +73,11 @@ void write_current_pw(
             {
                 ModuleBase::WARNING_QUIT("write_current_pw", "Failed to write " + filename_k);
             }
+            if (istep == 0)
+            {
+                const std::string full_path = ModuleBase::absolute_path_for_log(filename_k);
+                write_notice(*log, "K-point electronic current", full_path);
+            }
         }
     }
 }
@@ -75,7 +86,7 @@ void write_ion_current_pw(
     const pw::TDCurrentResult &current,
     const int &step,
     const std::string &out_dir,
-    std::ostream *log)
+    std::ofstream *log)
 {
     // Start both current series at the initial endpoint and append subsequent samples.
     const std::ios::openmode mode = step == 0 ? std::ios::out | std::ios::trunc : std::ios::app;
@@ -87,22 +98,6 @@ void write_ion_current_pw(
         if (!file)
         {
             ModuleBase::WARNING_QUIT("write_ion_current_pw", "Cannot open " + path);
-        }
-
-        if (step == 0)
-        {
-            std::string full_path = path;
-            if (path[0] != '/')
-            {
-                char cwd[PATH_MAX];
-                const std::size_t capacity = sizeof(cwd);
-                if (getcwd(cwd, capacity) == nullptr)
-                {
-                    ModuleBase::WARNING_QUIT("write_ion_current_pw", "Cannot resolve the output directory.");
-                }
-                full_path = std::string(cwd) + "/" + path;
-            }
-            *log << " Write file: " << full_path << '\n';
         }
 
         // Both files use charge current per volume in Hartree atomic units.
@@ -118,6 +113,12 @@ void write_ion_current_pw(
         if (!file)
         {
             ModuleBase::WARNING_QUIT("write_ion_current_pw", "Failed to write " + path);
+        }
+        if (step == 0)
+        {
+            const std::string full_path = ModuleBase::absolute_path_for_log(path);
+            const std::string property = combined ? "Electronic and ionic current" : "Ionic current";
+            write_notice(*log, property, full_path);
         }
     }
 }

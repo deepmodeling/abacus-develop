@@ -66,7 +66,7 @@ void prep_td_out(
     }
     if (out_e)
     {
-        prep_td_field_out(out_dir, field, false, *log);
+        init_efield_out(out_dir, field, false, log);
     }
     if (out_a)
     {
@@ -75,7 +75,7 @@ void prep_td_out(
             // Check for input/output path overlap before preparing the vector-potential output file.
             check_td_vecpot_paths("", out_dir);
         }
-        prep_td_vecpot_out(out_dir, false);
+        prep_td_vecpot_out(out_dir, false, log);
     }
 }
 
@@ -98,7 +98,7 @@ void out_td_field(
     }
     if (out_e)
     {
-        write_td_field(field, out_dir);
+        append_efield(field, out_dir);
     }
 }
 
@@ -116,14 +116,14 @@ void out_td_energy(
     double smearing,
     bool out_stat,
     int rank,
-    std::ostream *log,
+    std::ofstream *log,
     std::ostream *out)
 {
     // Only the shared energy file needs a designated writer rank.
     if (rank == 0 && out_stat)
     {
         write_td_energy(
-            out_dir, step, dt, potential, total, total_field, kinetic, vel_corr, smearing, elec_field, ion_field, *log);
+            out_dir, step, dt, potential, total, total_field, kinetic, vel_corr, smearing, elec_field, ion_field, log);
     }
 
     // Use the same accepted RT energy as cal_energy() so the standalone and MD potential outputs agree.
@@ -233,7 +233,7 @@ void out_curr_spin_pw(
     int nkstot,
     int rank,
     const std::string &directory,
-    std::ostream &log)
+    std::ofstream *log)
 {
     if (rank != 0)
     {
@@ -243,10 +243,10 @@ void out_curr_spin_pw(
     {
         const int spin_mult = nspin == 2 ? 2 : 1;
         const int nk = nkstot / spin_mult;
-        write_current_pw(currents, step, nk, request.charge_per_k, directory);
+        write_current_pw(currents, step, nk, request.charge_per_k, directory, log);
         if (request.charge_ions)
         {
-            write_ion_current_pw(currents, step, directory, &log);
+            write_ion_current_pw(currents, step, directory, log);
         }
     }
     if (nspin == 4)

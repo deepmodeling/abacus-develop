@@ -2,7 +2,7 @@
 #define TD_SPIN_PW_IO_H
 #include "source_pw/module_rt/td_obs_pw.h"
 
-#include <iosfwd>
+#include <fstream>
 #include <string>
 namespace ModuleIO
 {
@@ -23,6 +23,6 @@ void write_td_spin_pw(
     bool spin_current,
     const pw::TDSpinResultPW &spin,
     const pw::TDCurrentResult &current,
-    std::ostream &log);
+    std::ofstream *log);
 } // namespace ModuleIO
 #endif
