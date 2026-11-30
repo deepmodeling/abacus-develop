@@ -68,6 +68,36 @@ class NHC_test : public testing::Test
         delete p_esolver;
     }
 
+    // Keep the volume fixed and impose only a shear stress on the first step.
+    std::string shear_step(const double frequency, const double shear_stress)
+    {
+        inp.mdp.md_pfreq = frequency;
+        inp.mdp.md_pfirst = 0.0;
+        inp.mdp.md_plast = 0.0;
+        Nose_Hoover nhc(inp.mdp, inp.cal_stress, inp.init_vel, 0, mdcell);
+        MD_base &runner = nhc;
+        runner.setup(p_esolver, readin_dir, decomp);
+        for (LocalAtom &atom : mdcell.owned_atoms())
+        {
+            atom.vel.set(0.0, 0.0, 0.0);
+        }
+        runner.virial.zero_out();
+        runner.virial(0, 1) = shear_stress;
+        runner.virial(1, 0) = shear_stress;
+        runner.step_ = 1;
+        runner.step_rst_ = 2;
+        const std::string test_name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        const std::string log_path = testing::TempDir() + test_name + ".log";
+        std::ofstream log(log_path);
+        EXPECT_TRUE(log.is_open());
+        runner.first_half(log);
+        log.close();
+        std::ifstream saved(log_path);
+        std::string message;
+        std::getline(saved, message);
+        return message;
+    }
+
     void run_barostat(const double thermostat_velocity, const double barostat_kinetic_energy)
     {
         Nose_Hoover *nhc = static_cast<Nose_Hoover *>(mdrun);
@@ -114,6 +144,29 @@ TEST_F(NHC_test, BarostatRejectsNonFiniteKineticEnergy)
     // The scale remains finite, but its square overflows the kinetic energy.
     const double energy = std::numeric_limits<double>::max() / 2.0;
     EXPECT_EXIT(run_barostat(-2.0, energy), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(NHC_test, warns_on_large_shear_with_strong_pressure_coupling)
+{
+    const std::string output = shear_step(1.0, 2.0e-5);
+    EXPECT_THAT(output, testing::HasSubstr("Large NPT cell deformation at MD step 4"));
+    EXPECT_THAT(output, testing::HasSubstr("V_new/V_old = 1. Check"));
+    EXPECT_THAT(output, testing::HasSubstr("md_pfreq = 1 fs^-1 (default 0.0025 fs^-1 for md_dt = 1 fs)"));
+}
+
+TEST_F(NHC_test, quiet_on_small_shear_with_strong_pressure_coupling)
+{
+    const std::string output = shear_step(1.0, 1.0e-7);
+    EXPECT_THAT(output, testing::Not(testing::HasSubstr("Large NPT cell deformation")));
+}
+
+TEST_F(NHC_test, quiet_on_large_shear_with_default_pressure_coupling)
+{
+    const double default_pfreq = inp.mdp.default_pfreq();
+    const double initial_length = mdcell.latvec().e11;
+    const std::string output = shear_step(default_pfreq, 3.2);
+    EXPECT_GT(mdcell.latvec().e21, 0.01 * initial_length);
+    EXPECT_THAT(output, testing::Not(testing::HasSubstr("Large NPT cell deformation")));
 }
 
 TEST_F(NHC_test, setup)
