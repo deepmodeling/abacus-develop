@@ -512,7 +512,7 @@ struct Input_para
     std::vector<int> out_mat_xc2 = {0, 8};    ///< output Vxc(R) matrix with precision
     bool out_eband = false;                   ///< output the band energy terms separately
     bool out_eband_terms_compat = false;      ///< legacy alias out_eband_terms for out_eband
-    bool out_hr_npz = false;                  ///< output H(R) matrix in npz format
+    bool out_hr_npz_compat = false;           ///< legacy alias out_hr_npz mapped to out_hsr format 3
     bool out_hsr_npz = false;                 ///< output H(R) and S(R) matrices in npz format
     bool out_dm_npz_compat = false;           ///< legacy alias out_dm_npz mapped to out_dmr format 2
     int out_app_flag = 0;                   ///< 0: fixed filename, truncated and overwritten at every write;

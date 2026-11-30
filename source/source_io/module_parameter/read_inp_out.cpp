@@ -875,12 +875,12 @@ For binary output, each file uses the same basename as text output with a .dat s
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if ((para.inp.out_mat_r[0] || para.inp.out_mat_t[0]
-                 || para.inp.out_hr_npz || para.inp.dm_to_rho)
+                 || para.inp.dm_to_rho)
                 && para.sys.gamma_only_local)
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
-                                         "output of r(R)/T(R), H(R)-only/DM(R) in NPZ format, "
-                                         "or conversion from DM(R) to rho is not "
+                                         "output of r(R)/T(R) or conversion "
+                                         "from DM(R) to rho is not "
                                          "available for gamma only calculations");
             }
         };
@@ -1598,24 +1598,17 @@ The circle order of the charge density on real space grids is: x is the outer lo
     }
     {
         Input_Item item("out_hr_npz");
-        item.annotation = "output H(R) matrix in npz format";
+        item.annotation = "deprecated alias for out_hsr 3 (H(R) and S(R) in npz format)";
         item.category = "Output information";
         item.type = "Boolean";
-        item.description = "Whether to print Hamiltonian matrices H(R) in NPZ format as hrs1_nao.npz and, for nspin = 2, hrs2_nao.npz. This feature does not work for gamma-only calculations.";
+        item.description = "Deprecated alias for out_hsr 3. Use out_hsr 3 instead. When out_hsr is not set explicitly, this flag is mapped to out_hsr with format 3, which writes hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz; if both are present, out_hsr takes precedence. Unlike the historical behavior of this flag, the overlap matrix S(R) is written as well. This feature does not work for gamma-only calculations.";
         item.default_value = "False";
         item.unit = "Ry";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        read_sync_bool(input.out_hr_npz);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.out_hr_npz)
-            {
-#ifndef __CNPY
-                ModuleBase::WARNING_QUIT("ReadInput",
-                                         "to write in npz format, please "
-                                         "recompile with -DENABLE_CNPY=1");
-#endif
-            }
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.out_hr_npz_compat = assume_as_boolean(item.str_values[0]);
         };
+        add_bool_bcast(input.out_hr_npz_compat);
         this->add_item(item);
     }
     {

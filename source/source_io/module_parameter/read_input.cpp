@@ -702,6 +702,24 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         param.input.out_hsr[1] = 8;
     }
 
+    // out_hr_npz is the legacy spelling of out_hsr with format 3. It is mapped
+    // to the canonical parameter so that a single code path writes the npz
+    // matrices; the canonical out_hsr wins when both are present. Note the
+    // mapped behavior also writes S(R), which the legacy flag did not.
+    if (item_is_read("out_hr_npz"))
+    {
+        ModuleBase::WARNING("ReadInput", "out_hr_npz is deprecated; use out_hsr 3 instead");
+        if (out_hsr_is_read)
+        {
+            ModuleBase::WARNING("ReadInput", "both out_hsr and out_hr_npz are set; out_hsr takes precedence");
+        }
+        else if (param.input.out_hr_npz_compat)
+        {
+            param.input.out_hsr[0] = 3;
+            param.input.out_hsr[1] = 8;
+        }
+    }
+
     if (param.input.qo_switch)
     {
         param.input.out_hsk[0] = 1;
