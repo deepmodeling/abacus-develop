@@ -30,7 +30,7 @@ set_tests_properties(
   MODULE_BASE_matrix2d
   MODULE_BASE_matrix2d_linalg
   PROPERTIES ENVIRONMENT
-             "OMP_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;HWLOC_COMPONENTS=-gl"
+             "OMP_NUM_THREADS=1"
 )
 
 if(ENABLE_MPI)
@@ -79,6 +79,6 @@ if(ENABLE_MPI)
     MODULE_BASE_matrix2d_linalg_2ranks
     MODULE_BASE_matrix2d_linalg_4ranks
     PROPERTIES ENVIRONMENT
-               "OMP_NUM_THREADS=1;OMPI_ALLOW_RUN_AS_ROOT=1;OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1;HWLOC_COMPONENTS=-gl"
+               "OMP_NUM_THREADS=1"
   )
 endif()
