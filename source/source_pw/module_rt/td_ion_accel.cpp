@@ -85,8 +85,9 @@ void finish_ion_force(
                 dsysv_(&uplo, &n, &nrhs, matrix, &n, pivot, rhs, &n, work, &lwork, &status);
                 if (status != 0)
                 {
-                    const std::string message = "Effective inertia solve failed for atom " + std::to_string(atom + 1) +
-                                                ", LAPACK info=" + std::to_string(status);
+                    const int atom_number = atom + 1;
+                    const std::string message = "Effective inertia solve failed for atom " +
+                                                std::to_string(atom_number) + ", LAPACK info=" + std::to_string(status);
                     ModuleBase::WARNING_QUIT("finish_ion_force", message);
                 }
 
@@ -100,13 +101,15 @@ void finish_ion_force(
             for (int i = 0; i < 3; ++i)
             {
                 const double pos_ha = 0.5 * position(atom, i);
+                const double rhs_force = pos_ha + rate(atom, i);
                 double dpi = rate(atom, i);
-                double scale = std::abs(pos_ha + rate(atom, i));
+                double scale = std::abs(rhs_force);
                 for (int j = 0; j < 3; ++j)
                 {
                     const double q = hess(atom, component[i][j]);
                     dpi += q * accel[j];
-                    scale += std::abs(((i == j ? mass : 0.0) - q) * accel[j]);
+                    const double inertia_force = ((i == j ? mass : 0.0) - q) * accel[j];
+                    scale += std::abs(inertia_force);
                 }
                 const double residual = mass * accel[i] - pos_ha - dpi;
                 if (!std::isfinite(residual) || !std::isfinite(scale))
@@ -127,7 +130,8 @@ void finish_ion_force(
                 else
                 {
                     const double denominator = std::max(scale, std::numeric_limits<double>::min());
-                    force->residual = std::max(force->residual, std::abs(residual) / denominator);
+                    const double rel_residual = std::abs(residual) / denominator;
+                    force->residual = std::max(force->residual, rel_residual);
                 }
             }
         }

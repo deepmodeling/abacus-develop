@@ -59,9 +59,12 @@ const PiDerivs &TDPiSamplePW<Real, Device>::cal_pi(
     PiDerivs &result = derivs_;
 
     // Reuse result storage; active nuclear derivatives are fully overwritten by reduce_pi().
+    const int inertia_rows = need_inertia ? cell.nat : 0;
+    const int hess_cols = need_inertia ? 6 : 0;
+    const int rate_cols = need_inertia ? 3 : 0;
     result.pi.create(cell.nat, 3, zero_derivs);
-    result.hess.create(need_inertia ? cell.nat : 0, need_inertia ? 6 : 0, zero_derivs);
-    result.rate.create(need_inertia ? cell.nat : 0, need_inertia ? 3 : 0, zero_derivs);
+    result.hess.create(inertia_rows, hess_cols, zero_derivs);
+    result.rate.create(inertia_rows, rate_cols, zero_derivs);
 
     if (projectors == nullptr || pp->nkb == 0)
     {
