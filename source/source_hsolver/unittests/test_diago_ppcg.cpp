@@ -73,9 +73,11 @@ class Problem : public hsolver::HSOperator<T, CPU>
     Problem(int dimension, int band_count, int padding) : n(dimension), bands(band_count)
     {
         ld = n + padding;
-        h.assign(n * n, T(0));
-        s.assign(n * n, T(0));
-        psi.assign(ld * bands, T(0));
+        const int matrix_size = n * n;
+        const int vector_size = ld * bands;
+        h.assign(matrix_size, T(0));
+        s.assign(matrix_size, T(0));
+        psi.assign(vector_size, T(0));
         values.resize(bands);
         exact.resize(n);
         thresholds.assign(bands, 1e-10);
@@ -86,7 +88,9 @@ class Problem : public hsolver::HSOperator<T, CPU>
         {
             for (int row = 0; row < n; ++row)
             {
-                psi[row + band * ld] = T(random(rng), random(rng));
+                const double real_sample = random(rng);
+                const double imaginary_sample = random(rng);
+                psi[row + band * ld] = T(real_sample, imaginary_sample);
             }
         }
         for (int row = 0; row < n; ++row)
@@ -164,8 +168,9 @@ class Problem : public hsolver::HSOperator<T, CPU>
     }
     void check(double residual_tolerance, double overlap_tolerance) const
     {
-        std::vector<T> hx(ld * bands, T(0));
-        std::vector<T> sx(ld * bands, T(0));
+        const int vector_size = ld * bands;
+        std::vector<T> hx(vector_size, T(0));
+        std::vector<T> sx(vector_size, T(0));
         ppcg_test::dense_h_multiply(h.data(), n, psi.data(), hx.data(), ld, bands);
         ppcg_test::dense_h_multiply(s.data(), n, psi.data(), sx.data(), ld, bands);
         for (int band = 0; band < bands; ++band)
@@ -581,14 +586,75 @@ class DiagoPPCGProjectionTest : public ::testing::Test
         double s_error_squared = 0.0;
         for (int row = 0; row < dimension; ++row)
         {
+            const T h_error = solver.hp_[row] - expected_h[row];
+            const T s_error = solver.sp_[row] - expected_s[row];
             norm_squared += std::norm(solver.p_[row]);
-            h_error_squared += std::norm(solver.hp_[row] - expected_h[row]);
-            s_error_squared += std::norm(solver.sp_[row] - expected_s[row]);
+            h_error_squared += std::norm(h_error);
+            s_error_squared += std::norm(s_error);
         }
         ASSERT_GT(norm_squared, 0.0);
-        EXPECT_LT(std::sqrt(h_error_squared / norm_squared), 1.0e-12);
-        EXPECT_LT(std::sqrt(s_error_squared / norm_squared), 1.0e-12);
+        const double relative_h_error_squared = h_error_squared / norm_squared;
+        const double relative_s_error_squared = s_error_squared / norm_squared;
+        const double relative_h_error = std::sqrt(relative_h_error_squared);
+        const double relative_s_error = std::sqrt(relative_s_error_squared);
+        EXPECT_LT(relative_h_error, 1.0e-12);
+        EXPECT_LT(relative_s_error, 1.0e-12);
         EXPECT_EQ(solver.p_[dimension], T(0));
+    }
+
+    void check_projection_cancellation(const bool generalized)
+    {
+        SCOPED_TRACE(generalized);
+        Problem p(2, 1, 1);
+        p.h[3] = 1000.0;
+        p.s[3] = generalized ? 3.1 : 1.0;
+        const double overlap_norm = 1.0 + p.s[3].real();
+        const double normalization = std::sqrt(overlap_norm);
+        p.psi = {1.0 / normalization, 1.0 / normalization, T(0)};
+        const std::vector<T> transverse = {p.s[3], T(-1), T(0)};
+        Solver solver(1e-12, 1, 1, 1);
+        solver.ld_psi_ = p.ld;
+        solver.n_dim_ = p.n;
+        solver.n_band_ = p.bands;
+        solver.p_.assign(p.ld, T(0));
+        solver.hp_.assign(p.ld, T(0));
+        solver.sp_.assign(p.ld, T(0));
+        solver.hpsi_.assign(p.ld, T(0));
+        solver.spsi_.assign(p.ld, T(0));
+        for (int row = 0; row < p.n; ++row)
+        {
+            solver.p_[row] = p.psi[row] + 1e-10 * transverse[row];
+        }
+        p.hpsi(p.psi.data(), solver.hpsi_.data(), p.ld, p.bands);
+        p.spsi(p.psi.data(), solver.spsi_.data(), p.ld, p.bands);
+        p.hpsi(solver.p_.data(), solver.hp_.data(), p.ld, p.bands);
+        p.spsi(solver.p_.data(), solver.sp_.data(), p.ld, p.bands);
+        const std::vector<int> columns(1, 0);
+        solver.project_search_directions(p, p.psi.data(), columns, columns);
+        std::vector<T> fresh_h(p.ld, T(0));
+        std::vector<T> fresh_s(p.ld, T(0));
+        p.hpsi(solver.p_.data(), fresh_h.data(), p.ld, p.bands);
+        p.spsi(solver.p_.data(), fresh_s.data(), p.ld, p.bands);
+        double direction_norm = 0.0;
+        double h_error = 0.0;
+        double s_error = 0.0;
+        for (int row = 0; row < p.n; ++row)
+        {
+            const T h_difference = solver.hp_[row] - fresh_h[row];
+            const T s_difference = solver.sp_[row] - fresh_s[row];
+            direction_norm += std::norm(solver.p_[row]);
+            h_error += std::norm(h_difference);
+            s_error += std::norm(s_difference);
+        }
+        ASSERT_GT(direction_norm, 0.0);
+        EXPECT_LT(direction_norm, 1e-18);
+        const double relative_h_error_squared = h_error / direction_norm;
+        const double relative_s_error_squared = s_error / direction_norm;
+        const double relative_h_error = std::sqrt(relative_h_error_squared);
+        const double relative_s_error = std::sqrt(relative_s_error_squared);
+        EXPECT_LT(relative_h_error, 1e-12);
+        EXPECT_LT(relative_s_error, 1e-12);
+        EXPECT_EQ(solver.p_[p.n], T(0));
     }
 };
 
@@ -596,6 +662,12 @@ TEST_F(DiagoPPCGProjectionTest, RefreshesImagesAfterDirectionCombinationCancella
 {
     check_update_cancellation(false);
     check_update_cancellation(true);
+}
+
+TEST_F(DiagoPPCGProjectionTest, RefreshesImagesAfterNearParallelProjection)
+{
+    check_projection_cancellation(false);
+    check_projection_cancellation(true);
 }
 
 class DiagoPPCGRefinementTest : public ::testing::Test
@@ -680,7 +752,8 @@ class DiagoPPCGRefinementTest : public ::testing::Test
                 const T residual = (spectrum[row] - values[band]) * overlap[row] * x;
                 residual_squared += std::norm(residual);
             }
-            maximum_residual = std::max(maximum_residual, std::sqrt(residual_squared));
+            const double residual_norm = std::sqrt(residual_squared);
+            maximum_residual = std::max(maximum_residual, residual_norm);
             for (int other = 0; other < bands; ++other)
             {
                 T inner_product(0);
@@ -705,7 +778,48 @@ class DiagoPPCGRefinementTest : public ::testing::Test
             EXPECT_GE(values[1], spectrum[1]);
         }
     }
+
+    void check_eigenvalue_only_refinement(const bool generalized)
+    {
+        SCOPED_TRACE(generalized);
+        Problem p(4, 2, 2);
+        std::fill(p.psi.begin(), p.psi.end(), T(0));
+        const double weight = generalized ? 4.0 : 1.0;
+        p.s[5] = weight;
+        p.h[5] = 2.0 * weight;
+        p.psi[0] = 1.0;
+        p.psi[p.ld + 1] = 1.0 / std::sqrt(weight);
+        p.thresholds.assign(p.bands, 1e-18);
+        Solver solver(1e-18, 0, 2, 1);
+        std::ostringstream log;
+        p.solve(solver, log);
+        const std::vector<T> original_vectors = p.psi;
+        const double neighboring_value = p.values[0];
+        p.values[1] = p.exact[1];
+        const double infinity = std::numeric_limits<double>::infinity();
+        for (int ulp = 0; ulp < 4; ++ulp)
+        {
+            p.values[1] = std::nextafter(p.values[1], infinity);
+        }
+        const double perturbed_value = p.values[1];
+        solver.compute_eigenpair_residual(p.values.data());
+        const std::vector<int> columns = {0, 1};
+        const bool accepted =
+            solver.refine_stalled_residual(p, p.psi.data(), p.values.data(), p.thresholds, columns, 1);
+        EXPECT_TRUE(accepted);
+        EXPECT_EQ(p.psi, original_vectors);
+        EXPECT_EQ(p.values[0], neighboring_value);
+        EXPECT_LT(p.values[1], perturbed_value);
+        EXPECT_EQ(p.values[1], p.exact[1]);
+        p.check(1e-16, 1e-14);
+    }
 };
+
+TEST_F(DiagoPPCGRefinementTest, CorrectsFourUlpEigenvalueErrorWithoutMovingExactState)
+{
+    check_eigenvalue_only_refinement(false);
+    check_eigenvalue_only_refinement(true);
+}
 
 TEST_F(DiagoPPCGRefinementTest, PreservesGeometryAndConvergedNeighbors)
 {

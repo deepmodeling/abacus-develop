@@ -1603,7 +1603,9 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     Workspace original;
     copy_cols(psi_in, selected_cols, original);
     const Real original_value = eigenvalue_in[selected];
-    const Real margin = Real(16) * std::numeric_limits<Real>::epsilon() * std::max(Real(1), std::abs(original_value));
+    const Real value_magnitude = std::abs(original_value);
+    const Real value_scale = std::max(Real(1), value_magnitude);
+    const Real margin = Real(16) * std::numeric_limits<Real>::epsilon() * value_scale;
     const auto refine_value = [&]()
     {
         // An exact state can retain a few ulps of eigenvalue error. Its residual

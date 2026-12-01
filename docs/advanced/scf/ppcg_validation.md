@@ -53,53 +53,62 @@ inputs, references and tolerances are unchanged. Raw logs and the isolated
 fixtures are retained in
 `/mnt/data/Cheerly/ppcg-cuda-workflow-cleanup-20261201/`.
 
-## Current unit-test coverage (2026-11-30, `1545457bd`)
+## Current unit-test coverage (2026-12-01)
 
-The CPU double-precision tests now use one 746-line source, comparable to the
-743-line neighboring LOBPCG test. Five former CPU sources and their 152-line
-matrix helper header were replaced by this file. PPCG test/support code totals
-1,875 lines, down from 4,024. Float, GPU and MPI tests retain their separate
-executables and existing checks.
+The CPU double-precision suite was consolidated at `1545457bd`. Review then
+identified two numerical safeguards worth retaining in CI: cancellation during
+projection and eigenvalue-only correction of exact states. Both now have short
+standard/generalized regressions in the same source. The main file is 860 lines;
+PPCG test/support code totals 1,989 lines, compared with 4,024 before consolidation.
+Float, GPU and MPI retain their separate executables.
 
 | Test source | Lines | Responsibility |
 |---|---:|---|
-| `test_diago_ppcg.cpp` | 746 | Analytical eigenpairs and selected numerical/status regressions |
+| `test_diago_ppcg.cpp` | 860 | Analytical eigenpairs and selected numerical/status regressions |
 | `test_diago_ppcg_float.cpp` | 307 | Single precision |
 | `test_diago_ppcg_gpu.cpp` | 231 | Native CUDA operator and solver paths |
-| `test_diago_ppcg_parallel.cpp` | 414 | MPI distribution, empty ranks, pools and trace ownership |
+| `test_diago_ppcg_parallel.cpp` | 414 | MPI distribution, ranks with zero initial vector support, pools and trace ownership |
 
-The CPU target now runs **16 tests**, including two kernel tests. A small
-parameter table checks complex standard/generalized matrices, repeated
-eigenvalues, padding and block sizes against an analytical spectrum,
-independent residuals and S-orthogonality. Retained regressions cover low-root
-recovery, Ritz interval behavior, iteration limits, invalid final residuals,
-workspace overflow, unequal band thresholds, trace opt-in/append behavior,
-direction-combination cancellation and refinement rollback. Numerical assertions
-in the retained failure reproductions keep their original thresholds.
+Each MPI rank owns a positive local row count. The competing-root test includes
+ranks whose initial vector block is zero; zero-row decompositions are not tested.
 
-Repeated analytical matrix variants, exact operator-call counts and detailed
-internal rotation/projection/rank-export probes are archived locally. They are
-no longer mandatory CI tests. The original source suite and a SHA-256 manifest
-are at `/mnt/data/Cheerly/ppcg-tests-compact-20261130/original/` and
-`original-manifest.json`; the complete old suite can also be reconstructed at
-commit `bda7b032d`. Historical test counts below describe their original commits.
+The CPU target runs **18 tests**, including two kernel tests. A small parameter
+table checks complex standard/generalized matrices, repeated eigenvalues,
+padding and block sizes against an analytical spectrum, independent residuals
+and S-orthogonality. Selected regressions cover low-root recovery, Ritz intervals,
+iteration limits, invalid final residuals, workspace overflow, unequal band
+thresholds, trace opt-in/append behavior, direction-combination cancellation,
+projection cancellation, eigenvalue-only correction and refinement rollback.
 
-Fresh builds and CTest passed: CPU/MPI **5/5**, non-MPI **2/2**, CUDA **1/1**
-(including all eight GPU cases). The checks use the build directories and thread
-settings in the commands below. The source consolidation changed no production
-solver, INPUT, application fixture or reference. Application accuracy and timing
-results retain their earlier commit attribution.
+The projection regression uses `P = X + 1e-10 Z` and checks cached `HP` and `SP`
+against fresh operator applications with relative error below `1e-12`. The
+second regression perturbs one eigenvalue by four ULPs while keeping its vector
+exact; it requires successful correction, unchanged vectors and neighboring
+eigenvalue, and an independently evaluated residual below `1e-16`. Disabling the
+projection refresh, disabling only the `SP` refresh, or disabling the eigenvalue
+fallback in external source copies makes the corresponding assertions fail.
+These mutation checks leave the production source unchanged.
+
+Repeated analytical variants, exact operator-call counts and detailed internal
+rotation/rank-export probes remain archived locally. They are no longer mandatory
+CI tests. The original suite and SHA-256 manifest are at
+`/mnt/data/Cheerly/ppcg-tests-compact-20261130/original/` and
+`original-manifest.json`; the old suite is also recoverable at `bda7b032d`.
+Historical test counts below describe their original commits.
+
+The updated CPU target passed all **18/18 tests** in fresh MPI-enabled and
+non-MPI builds. These runs cover the explicitly sequenced real/imaginary random
+samples in the shared matrix fixture. Runtime thresholds and application
+references are unchanged; the production edit only names the existing
+refinement margin's intermediate values. Logs, commands and mutation checks are
+retained in `/mnt/data/Cheerly/ppcg-review-20261201/`.
 
 ```bash
-cmake --build build-review-20261124 -j4 --target MODULE_HSOLVER_ppcg \
-  MODULE_HSOLVER_ppcg_float MODULE_HSOLVER_pw MODULE_HSOLVER_ppcg_parallel
-cmake --build build-review-20261124-nompi -j4 --target MODULE_HSOLVER_ppcg MODULE_HSOLVER_ppcg_float
-cmake --build build-ppcg-ci-repro-20261125 -j4 --target MODULE_HSOLVER_ppcg_gpu
+cmake --build build-review-20261124 -j4 --target MODULE_HSOLVER_ppcg
+cmake --build build-review-20261124-nompi -j4 --target MODULE_HSOLVER_ppcg
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-ctest --test-dir build-review-20261124 -V \
-  -R '^MODULE_HSOLVER_(ppcg|ppcg_float|pw|ppcg_parallel|ppcg_parallel_test)$'
-ctest --test-dir build-review-20261124-nompi -V -R '^MODULE_HSOLVER_ppcg(_float)?$'
-ctest --test-dir build-ppcg-ci-repro-20261125 -V -R '^MODULE_HSOLVER_ppcg_gpu$'
+ctest --test-dir build-review-20261124 -V -R '^MODULE_HSOLVER_ppcg$'
+ctest --test-dir build-review-20261124-nompi -V -R '^MODULE_HSOLVER_ppcg$'
 ```
 
 ## 20-band Fe cancellation fix (2026-11-28)
@@ -465,6 +474,16 @@ Runs were sequential: one warm-up followed by three measured runs for every case
 ¹ Davidson-subspace reported SCF convergence for Fe but its energy differed from the tightened CG result by about 0.881 eV. That result is excluded from valid efficiency/accuracy comparisons. Ordinary Davidson exited on Fe and NaCl with a linearly dependent initial-basis diagnostic (all three measured attempts for each case). The failed runs are not included in timings. No changes to those solvers are included here.
 
 PPCG wall-time ranges for GaAs, Si, Al, Fe, NaCl, and HCl were respectively 5.329–5.681, 2.572–2.672, 2.170–2.171, 1.718–1.770, 1.418–1.469, 1.868–1.920 seconds. PPCG is slower than CG on these small systems. No general speedup, large-system scaling, or GPU performance claim is made.
+
+### Refinement performance follow-up
+
+Near convergence, each refinement attempt changes one retained pair, while its
+correction and candidate H/S applications process all retained columns. The final
+refinement window can repeat this work for each band. A single-column version is
+an optimization opportunity identified in review; it has not been implemented or
+benchmarked. It must retain projection against the complete basis, consistent
+cached H/S images, ordered eigenvalues, rollback and final residual checks on
+CPU, CUDA and MPI. The timing results above do not measure that proposed change.
 
 ## Provenance of the strict USPP regression snapshots
 
