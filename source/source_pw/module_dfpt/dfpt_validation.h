@@ -2,6 +2,7 @@
 #define DFPT_VALIDATION_H
 
 #include "source_base/matrix.h"
+#include "source_base/vector3.h"
 
 namespace ModuleDFPT
 {
@@ -13,6 +14,10 @@ void validate_scf_convergence(bool converged);
 /// inversion. Eigenvalues use Ry. A fully occupied supplied band set is
 /// allowed: its conduction complement can contain uncomputed PW states.
 void validate_insulating_occupations(const ModuleBase::matrix &weights, const ModuleBase::matrix &eigenvalues);
+
+/// Non-Gamma response requires a full k mesh until per-q list reduction
+/// and small-group response phases are activated together.
+void validate_response_symmetry(const ModuleBase::Vector3<double> &q_fractional, bool ibz_requested);
 
 } // namespace ModuleDFPT
 #endif // DFPT_VALIDATION_H

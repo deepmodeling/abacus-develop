@@ -139,3 +139,27 @@ TEST(DFPTValidation, NonfiniteBandDataIsRejected)
     eigenvalues(0, 1) = std::numeric_limits<double>::quiet_NaN();
     expect_rejected(weights, eigenvalues, "invalid band occupation or eigenvalue");
 }
+
+TEST(DFPTValidation, GammaSymmetryReductionIsAllowed)
+{
+    const ModuleBase::Vector3<double> gamma;
+    EXPECT_NO_THROW(ModuleDFPT::validate_response_symmetry(gamma, true));
+}
+
+TEST(DFPTValidation, NonGammaFullMeshRemainsAllowed)
+{
+    const ModuleBase::Vector3<double> generic(0.173, 0.219, -0.321);
+    EXPECT_NO_THROW(ModuleDFPT::validate_response_symmetry(generic, false));
+}
+
+TEST(DFPTValidation, NonGammaReducedMeshIsRejected)
+{
+    const ModuleBase::Vector3<double> x_point(0.5, 0.0, 0.0);
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_EXIT(
+        {
+            std::cout.rdbuf(std::cerr.rdbuf());
+            ModuleDFPT::validate_response_symmetry(x_point, true);
+        },
+        ::testing::ExitedWithCode(1), "use symmetry -1");
+}

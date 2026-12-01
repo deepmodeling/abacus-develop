@@ -10,6 +10,17 @@
 namespace ModuleDFPT
 {
 
+void validate_response_symmetry(const ModuleBase::Vector3<double> &q_fractional, bool ibz_requested)
+{
+    const double gamma_norm2 = 1.0e-20; ///< match the joint Gamma solver's fractional-q criterion
+    if (ibz_requested && q_fractional.norm2() >= gamma_norm2)
+    {
+        ModuleBase::WARNING_QUIT(
+            "DFPT", "non-Gamma response with a symmetry-reduced k mesh is not implemented; use symmetry -1 "
+                    "until per-q k-pair lists and small-group response phases are activated together");
+    }
+}
+
 void validate_scf_convergence(bool converged)
 {
     if (!converged)

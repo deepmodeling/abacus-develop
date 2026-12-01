@@ -49,6 +49,16 @@ void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
     // first, or a duplicate Gamma later); arbitrary orderings stay legal
     // for plain phonon runs (compute_q0 off). See validate_q_ordering.
     validate_q_ordering(qlist_, data_.get_compute_q0());
+    // The unwired q-list skeleton does not consume a ground-state IBZ mesh.
+    if (pw_rho_ != nullptr && pw_wfc_ != nullptr && sf_ != nullptr)
+    {
+        const bool ibz_requested = ModuleSymmetry::Symmetry::symm_flag != -1;
+        for (int iq = 0; iq < qlist_.get_nq(); ++iq)
+        {
+            const ModuleBase::Vector3<double> q_fractional = qlist_.get_q(iq);
+            validate_response_symmetry(q_fractional, ibz_requested);
+        }
+    }
 }
 
 void DFPT_PW::Impl::init_submodules(

@@ -6,9 +6,14 @@ endpoint and an occupied/empty degeneracy or inversion, including a degenerate
 multiplet cut by fixed integer occupations. The gap floor is 1e-10 Ry when
 computed empty bands are available; a band set containing only occupied
 states remains supported. The symmetry-reduced response
-solver described here applies at Gamma. For non-Gamma calculations, use
+solver described here is activated at Gamma for `symmetry 1` with a
+nontrivial analyzed point group (`nrotk > 1`). Time-reversal-only and trivial
+space-group paths remain separate validation work; use `symmetry -1` as their
+full-mesh reference. For non-Gamma calculations, use
 `symmetry -1` until the per-q k-pair list and the small-group response phases
-are connected together.
+are connected together. Non-Gamma INPUTs with `symmetry 0` or `symmetry 1`
+are rejected explicitly; skipping the projection while retaining an IBZ
+list is not a full-mesh fallback.
 
 ## Gamma response
 
