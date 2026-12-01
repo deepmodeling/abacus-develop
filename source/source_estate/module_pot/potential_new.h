@@ -2,6 +2,7 @@
 #define POTENTIALNEW_H
 
 #include "pot_base.h"
+#include "pot_periodic_dipole.h"
 #include "source_base/complexmatrix.h"
 #include "source_cell/stru_fac.h"
 #include "source_hamilt/module_surchem/surchem.h"
@@ -20,7 +21,6 @@ class PotSccs;
 struct SolventGridField;
 struct SccsResume;
 class TDFieldManager;
-class PeriodicDipoleGrid;
 
 /**
  * Potential is the main class of potentials module, it contains:

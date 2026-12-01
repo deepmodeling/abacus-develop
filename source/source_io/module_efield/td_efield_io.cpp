@@ -22,7 +22,11 @@ std::string field_out_path(const std::string& output_dir, const std::size_t fiel
 
 void log_output_path(std::ostream& log, const std::string& path)
 {
+#ifdef _WIN32
+    char* resolved = ::_fullpath(nullptr, path.c_str(), 0);
+#else
     char* resolved = ::realpath(path.c_str(), nullptr);
+#endif
     if (!resolved)
     {
         ModuleBase::WARNING_QUIT("ModuleIO::prep_td_field_out", "Cannot resolve output path " + path);

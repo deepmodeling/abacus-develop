@@ -2,13 +2,12 @@
 #define POT_PERIODIC_DIPOLE_H
 
 #include "pot_base.h"
+#include "td_field_manager.h"
 #include <memory>
 #include <vector>
 
 namespace elecstate
 {
-class TDFieldManager;
-
 /// Unit-moment potentials on the rank-local density grid, in source order.
 class PeriodicDipoleGrid
 {

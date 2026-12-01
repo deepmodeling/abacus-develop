@@ -241,6 +241,7 @@ void assemble_print_force(const UnitCell& ucell,
                           ModuleSymmetry::Symmetry* symm,
                           const std::string& dpks_out_type,
                           const LCAOForceParts& parts,
+                          const bool dipole_gauge,
                           const double force_threshold,
                           ModuleBase::matrix& fcs)
 {
@@ -275,7 +276,9 @@ void assemble_print_force(const UnitCell& ucell,
     // uniform shift: the resulting fcs is identical to the previous ordering.
     // Net force is evaluated after symmetrization and before the uniform shift.
     const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(nat, fcs);
-    if (!(input.gate_flag || input.efield_flag))
+    // A spatially varying dipole field can exert a net force on the ions.
+    const bool preserve_net_force = input.gate_flag || input.efield_flag || (input.td_vext && dipole_gauge);
+    if (!preserve_net_force)
     {
         ModuleBase::remove_net_force(nat, fcs);
     }

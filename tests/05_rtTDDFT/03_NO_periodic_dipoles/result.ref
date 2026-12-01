@@ -1,8 +1,9 @@
-etotref -611.0147442145529
-etotperatomref -305.5073721073
-totalforceref 2.241344
+etotref -611.0296298757062
+etotperatomref -305.5148149379
+CompareAtomicForces_pass 0
+totalforceref 2.304255
 CompareCurrent_pass 0
 Comparedfield_1_txt_pass 0
 Comparedfield_2_txt_pass 0
 Compareefield_total_txt_pass 0
-totaltimeref 5.42
+totaltimeref 5.36
