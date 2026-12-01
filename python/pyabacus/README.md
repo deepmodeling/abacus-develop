@@ -14,6 +14,7 @@ Now, `pyabacus` provides the following modules:
 <!-- toc -->
 
 - [Installation](#installation)
+- [Two-center projector integrals](#two-center-projector-integrals)
 - [CI Examples](#ci-examples)
 - [License](#license)
 - [Test call](#test-call)
@@ -25,6 +26,30 @@ Now, `pyabacus` provides the following modules:
 - Create and activate a new conda env, e.g. `conda create -n myenv python=3.8 & conda activate myenv`.
 - Clone ABACUS main repository and `cd abacus-develop/python/pyabacus`.
 - Build pyabacus by `pip install -v .` or install test dependencies & build  pyabacus by `pip install .[test]`. (Use `pip install -v .[test] -i https://pypi.tuna.tsinghua.edu.cn/simple` to accelerate installation process.)
+
+## Two-center projector integrals
+
+Use `RadialCollection.build_projectors` to load the nonlocal projectors of scalar norm-conserving UPF 2 XML files. The file order sets the species indices. The following example uses files in the repository's `tests/PP_ORB` directory.
+
+```python
+from pyabacus.ModuleNAO import RadialCollection, TwoCenterIntegrator
+
+ao = RadialCollection()
+ao.build(1, ["Si_gga_6au_100Ry_2s2p1d.orb"], "o")
+beta = RadialCollection()
+si, = beta.build_projectors(["Si_ONCV_PBE-1.0.upf"])
+cutoff = 2 * max(ao.rcut_max(), beta.rcut_max())
+nr = int(cutoff / 0.02) + 1
+for basis in (ao, beta):
+    basis.set_uniform_grid(True, nr, cutoff, "i", True)
+
+table = TwoCenterIntegrator()
+table.tabulate(ao, beta, "S", nr, cutoff)
+# First Si s orbital, followed by ket species and R_beta - R_AO in Bohr.
+overlap, dx, dy, dz = table.snap(0, 0, 0, 0, 0, [0.4, 0.0, 0.0], True)
+```
+
+The three derivatives are with respect to the ket centre at fixed bra. For one projector centre, stacking the overlap rows gives a matrix `X`. Its contribution to the nonlocal potential is `X @ si.coupling @ X.T` in Ry. `si.dij` follows radial projector order in the UPF. `si.snap_channels` identifies the original zero-based projector index and magnetic quantum number of each column. For orbital overlap or kinetic energy, tabulate `(ao, ao, "S", ...)` or `(ao, ao, "T", ...)` using the same two-center interface.
 
 ## CI Examples
 

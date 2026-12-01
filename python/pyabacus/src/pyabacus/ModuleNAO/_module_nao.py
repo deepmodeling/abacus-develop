@@ -6,6 +6,7 @@ Module for Numerical Atomic Orbitals (NAO) in ABACUS
 
 import numpy as np
 from numpy.typing import NDArray
+from ._projectors import read_projectors, ProjectorInfo
 from pyabacus.ModuleBase import SphericalBesselTransformer
 from typing import overload, List, Tuple
 
@@ -32,6 +33,20 @@ class RadialCollection(_RadialCollection):
         Builds the collection from (orbital) files.
         """
         super().build(nfile, file_list, ftype)
+
+    def build_projectors(self, paths):
+        """Build beta radials from scalar norm-conserving UPF 2 XML files.
+
+        File order sets the species index. Returns one ProjectorInfo per
+        species. The radials keep ABACUS's r*beta convention (pr=1); use
+        this collection as the ket in tabulate(orbitals, projectors, 'S', ...).
+        """
+        decoded = [read_projectors(path) for path in paths]
+        if not decoded:
+            raise ValueError("at least one projector file is required")
+        radial_data, metadata = zip(*decoded)
+        self._build_projector_radials(radial_data)
+        return list(metadata)
     
     def set_transformer(
         self, 
