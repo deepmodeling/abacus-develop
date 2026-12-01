@@ -4,6 +4,55 @@ The current accuracy comparison uses CG as the reference solver. Fe ground-state
 acceptance and the original strict precision stress are reported separately.
 Historical timing and CUDA results below do not certify strict eigenpair convergence.
 
+## Current automated and manual coverage
+
+The CUDA workflow uses the common HSolver GPU test selection and the standard
+PW GPU integration runner. Its PPCG coverage is:
+
+| Check | Selection | Execution |
+|---|---|---|
+| HSolver GPU unit tests | `^MODULE_HSOLVER_.*_gpu$`, including the PPCG target | CUDA CI |
+| Seven ordinary PPCG GPU fixtures | `tests/11_PW_GPU/CASES_GPU.txt` | CUDA CI through the standard Autotest runner |
+| Original strict 23-band Fe fixture | `CASES_PPCG_STRESS.txt` in the CPU and CUDA test directories | Manual diagnostics |
+
+Application CI uses the standard Autotest exit status and reference comparisons.
+Residual tracing remains opt-in for manual analysis. The workflow does not enable
+PPCG trace collection, add a residual-warning gate, run the strict Fe diagnostic,
+or upload PPCG-specific diagnostic artifacts. This section describes the test
+configuration; the dated results below retain their original commits and commands.
+
+### Workflow cleanup verification (2026-12-01)
+
+The application and all three HSolver GPU test targets were rebuilt from the
+`7b799dd9e` code with the workflow/documentation cleanup applied. On an RTX 3090,
+the common CTest selection passed **3/3 targets**: 43 LOBPCG, 10
+Davidson-subspace and eight PPCG runtime tests. A fresh copy of the complete
+`CASES_GPU.txt` suite passed **15/15 application cases and 317 reference checks**,
+including all seven ordinary PPCG cases. This run used two MPI ranks per case,
+one OpenMP thread, four concurrent cases and no PPCG residual tracing. No PPCG
+nonconvergence warning was found in these local case logs.
+
+```bash
+cmake --build build-ppcg-ci-repro-20261125 --target \
+  MODULE_HSOLVER_lobpcg_gpu MODULE_HSOLVER_dav_subspace_gpu \
+  MODULE_HSOLVER_ppcg_gpu -j4
+cmake --build build-ppcg-ci-repro-20261125 --target abacus_pw_gpu -j4
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  ctest --test-dir build-ppcg-ci-repro-20261125 -V --timeout 1700 \
+  -R '^MODULE_HSOLVER_.*_gpu$'
+# From the isolated copy of tests/11_PW_GPU:
+env -u ABACUS_PPCG_RESIDUAL_TRACE OMP_NUM_THREADS=1 \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  ABACUS_EXE=/mnt/data/Cheerly/abacus-develop-v3/build-ppcg-ci-repro-20261125/abacus_pw_gpu \
+  bash ../integrate/Autotest.sh -n 2 -o 1 -j 4 -f CASES_GPU.txt
+```
+
+Workflow parsing, Bash syntax, the exact three-target selection, unchanged case
+lists, actionlint and whitespace checks passed. The production solver, fixture
+inputs, references and tolerances are unchanged. Raw logs and the isolated
+fixtures are retained in
+`/mnt/data/Cheerly/ppcg-cuda-workflow-cleanup-20261201/`.
+
 ## Current unit-test coverage (2026-11-30, `1545457bd`)
 
 The CPU double-precision tests now use one 746-line source, comparable to the
@@ -61,8 +110,8 @@ without PPCG residual warnings. Its `scf_thr=1e-12`, uniform band thresholds,
 are preserved. It is now covered by the normal Autotest lists as
 `825_PW_PPCG_USPP_Fe_20bands` and `scf_ppcg_uspp_fe_20bands`; it is not a skipped,
 expected-failure, or diagnostic-only test. Existing observable tolerances and
-references are unchanged. The separate original 23-band strict Fe diagnostic
-policy is also unchanged.
+references are unchanged. The original 23-band strict Fe input is retained
+separately for manual diagnostics.
 
 ### Failure mechanism and correction
 
@@ -123,14 +172,14 @@ reference generation and accuracy table. No reference comes from a failed run.
 
 ### Verification
 
-- CPU and CUDA applications built successfully. The CPU PPCG suite now contains
-  66 tests, including the new cancellation regression. Focused CPU CTest passed
-  5/5 entries (PPCG, float, PW dispatch, and MPI tests); CUDA PPCG passed its eight
+- CPU and CUDA applications built successfully. At this update, the CPU PPCG
+  suite contained 66 tests, including the new cancellation regression. Focused CPU
+  CTest passed 5/5 entries (PPCG, float, PW dispatch, and MPI tests); CUDA PPCG passed its eight
   cases; the non-MPI PPCG target passed too.
 - Eight CPU fixtures with four ranks and eight CUDA fixtures with two ranks
   passed **88/88 observable checks**, without residual warnings from any rank.
   This includes the new 20-band tests and the original strict 23-band Fe cases.
-  CUDA application validation used residual tracing, as CI does.
+  CUDA application validation used residual tracing, as the workflow did then.
 - Separate unchanged-input probes passed 20-band Fe with two ranks and strict
   23-band Fe with two/four ranks on both CPU and CUDA. The ordinary
   occupation-dependent 23-band case passed with four ranks on both backends.
@@ -163,12 +212,13 @@ are unchanged. These are ground-state SCF checks, not empty-band spectroscopy.
 
 The original `scf_thr=1e-16`, uniform-band-threshold inputs are preserved as
 `824_PW_PPCG_USPP_Fe_strict` and `scf_ppcg_uspp_fe_strict`, selected by
-`CASES_PPCG_STRESS.txt` in their respective test directories. CUDA CI runs this
-precision stress separately. A crash or failed observable comparison still fails
-the job. An eigenpair residual warning is shown as a workflow warning, quoted in
-the job summary, and retained in the convergence artifact. Such a warning means
-that the requested eigenpair convergence was **not achieved**. The ordinary CUDA
-suite continues to fail on any PPCG residual warning.
+`CASES_PPCG_STRESS.txt` in their respective test directories, for manual
+precision diagnostics. The CUDA workflow used for the November 27 validation ran
+this stress separately, treated crashes and observable mismatches as failures,
+and retained residual warnings in its summary and convergence artifact. The
+ordinary CUDA step then rejected residual warnings. Current automated coverage
+is listed above. A residual warning records that the requested eigenpair
+convergence was **not achieved**.
 
 ### Basis for the ordinary settings
 
@@ -238,9 +288,11 @@ Seven CPU fixtures with four ranks and seven CUDA fixtures with two ranks passed
 all **80 observable checks**, including both preserved strict Fe cases, with no
 PPCG residual warnings locally. The ordinary Fe case also passed the CPU/CG/CUDA
 comparison with four ranks. The GPU is an RTX 3090; these local results do not
-certify the L20 runner. The eight shell-policy probes confirmed that ordinary
-residual warnings fail CI, stress residual warnings are annotated, and application
-or observable failures remain fatal in both steps. YAML and shell syntax passed.
+certify the L20 runner. Eight shell-policy probes checked the workflow in use
+at that time: ordinary residual warnings failed its CI step, stress residual
+warnings were annotated, and application or observable failures were fatal in
+both steps. YAML and shell syntax passed. These probes describe the historical
+workflow, whose PPCG-specific diagnostics have since been removed.
 
 ```bash
 cmake --build build-review-20261124 -j8 --target abacus_pw_para \
@@ -428,9 +480,9 @@ The previous PPCG–BPCG comparison table has been removed in response to the
 Accuracy comparisons use the converged CG runs above. The failed strict CG probes
 cannot justify replacing the snapshots, so reference values and observable
 acceptance tolerances remain unchanged. The original Fe settings are preserved
-in the separate precision-stress fixtures described above. Passing observable
-regressions does not certify individual eigenpair residuals; CUDA CI treats
-ordinary residual warnings as failures and reports strict Fe warnings explicitly.
+in the separate manual precision-stress fixtures described above. Observable
+agreement and individual eigenpair residuals are reported separately in the
+numerical histories below.
 
 ## Reproduction and checks
 
@@ -528,8 +580,9 @@ cycle returns to the normal block iteration. Startup correction for the lowest
 roots remains mandatory. Short-budget regressions check prompt refinement and a fresh
 final residual; they fail with the previous triggers. Additional tests verify
 rollback after nonfinite candidate and normalized-candidate H applications.
-CUDA CI now rejects residual warnings in
-combined output from all MPI ranks and preserves that output as an artifact.
+The CUDA workflow at that stage rejected residual warnings in combined output
+from all MPI ranks and preserved that output as an artifact. Those diagnostics
+are now manual checks, as summarized under current coverage above.
 
 L20 runs through `7481a34d1` still reported one strict Fe failure (last residual
 `1.90363e-14` versus `1e-14`). A focused test subsequently reproduced a separate
@@ -603,7 +656,12 @@ ABACUS_MPIEXEC_PREFLAGS='--bind-to core --map-by core' \
   -n 2 -o 1 -j 1 -f /absolute/path/to/selected_gpu_cases.txt
 ```
 
-The CUDA CI workflow now explicitly runs the GPU unit target, and its existing `11_PW_GPU` run includes all six new application fixtures. Local logs, the transfer audit, executable hashes and the failed-probe diagnostics are archived in `/mnt/data/Cheerly/ppcg-review-20261124/gpu-port/`.
+When native CUDA support was introduced, the workflow explicitly ran the PPCG
+GPU unit target and included all six application fixtures then added to
+`11_PW_GPU`. Current coverage uses the common HSolver GPU selection and seven
+ordinary PPCG fixtures, as listed above. Local logs, the transfer audit,
+executable hashes and the failed-probe diagnostics are archived in
+`/mnt/data/Cheerly/ppcg-review-20261124/gpu-port/`.
 
 ## Formatting follow-up
 
