@@ -5,29 +5,22 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-from pyabacus.io._upf import numbers, read_upf_xml
+from pyabacus._geometry import cell_geometry, grid_mesh
+from pyabacus.io._upf import numbers, read_nc_upf
 from ._gint_pack import _local_form_factors
 
 
 def _species_shells(path, g2, volume, rcut):
     path = Path(path).resolve()
     try:
-        root = read_upf_xml(path)
-        header = root.find("PP_HEADER")
-        if (root.tag != "UPF" or root.get("version", "").split(".")[0] != "2"
-                or header is None or header.get("pseudo_type", "").strip().upper() != "NC"):
-            raise ValueError("expected a norm-conserving UPF version 2 pseudopotential")
+        root, header, r, rab = read_nc_upf(path)
         if header.get("is_coulomb", "F").strip().lower() not in ("f", "false", ".false.", "0"):
             raise ValueError("expected a numeric local pseudopotential")
-        mesh = int(header.attrib["mesh_size"])
+        mesh = len(r)
         charge = float(header.attrib["z_valence"])
         if not np.isfinite(charge) or charge <= 0:
             raise ValueError("expected a finite positive valence charge")
-        r = numbers(root.find("PP_MESH/PP_R"), mesh, "PP_R")
-        rab = numbers(root.find("PP_MESH/PP_RAB"), mesh, "PP_RAB")
         vloc = numbers(root.find("PP_LOCAL"), mesh, "PP_LOCAL")
-        if np.any(r < 0) or np.any(np.diff(r) <= 0) or np.any(rab <= 0):
-            raise ValueError("expected increasing radii and positive radial weights")
         # Match read_pseudo_upf201 and complete_default_atom, including their
         # first point above pseudo_rcut and the odd Simpson mesh.
         odd_mesh = mesh if mesh % 2 else mesh - 1
@@ -53,38 +46,24 @@ class LocalIonicPotential:
     """
 
     def __init__(self, lattice, positions, species, mesh, upf_files, ecutrho, *, pseudo_rcut=15.0):
-        a = np.asarray(lattice)
-        sites = np.asarray(positions)
-        it = np.asarray(species)
-        dims = np.asarray(mesh)
-        if a.shape != (3, 3) or a.dtype.kind not in "ifu" or not np.isfinite(a).all():
-            raise ValueError("lattice must be three finite real vectors")
-        self._volume = abs(np.linalg.det(a))
-        if not self._volume:
-            raise ValueError("lattice must be nonsingular")
-        if (sites.ndim != 2 or sites.shape[1] != 3 or not sites.size
-                or sites.dtype.kind not in "ifu" or not np.isfinite(sites).all()):
-            raise ValueError("expected finite Cartesian atom coordinates")
-        if dims.shape != (3,) or dims.dtype.kind not in "iu" or np.any(dims <= 0):
-            raise ValueError("mesh must contain three positive integers")
         paths = tuple(upf_files)
-        if it.shape != (len(sites),) or it.dtype.kind not in "iu" or np.any(it < 0) or np.any(it >= len(paths)):
-            raise ValueError("each atom needs a zero-based UPF species index")
+        a, sites, it, self._volume = cell_geometry(lattice, positions, species, len(paths))
+        self._mesh = grid_mesh(mesh)
         if not (np.isfinite(ecutrho) and np.isfinite(pseudo_rcut) and ecutrho > 0 and pseudo_rcut > 0):
             raise ValueError("density cutoff and radial cutoff must be finite and positive")
-        self._mesh = tuple(map(int, dims))
         self._species = it.copy()
         # Integer lattice shifts leave all structure factors invariant.
-        self._sites = (sites @ np.linalg.inv(a) % 1.0) @ a
+        inverse = np.linalg.inv(a)
+        self._sites = (sites @ inverse % 1.0) @ a
         freqs = [np.rint(np.fft.fftfreq(n)*n) for n in self._mesh]
         miller = np.stack(np.meshgrid(*freqs, indexing="ij"), axis=-1)
-        reciprocal = 2 * np.pi * np.linalg.inv(a).T
+        reciprocal = 2 * np.pi * inverse.T
         g = miller @ reciprocal
         g2 = np.einsum("...i,...i->...", g, g)
         self._keep = g2 <= ecutrho
         # Check the same outer Miller-index faces that bound an explicit ABACUS
         # charge mesh. Odd meshes have two distinct faces outside the FFT box.
-        half = (dims + 1) // 2
+        half = (np.asarray(self._mesh) + 1) // 2
         for axis in range(3):
             # Cauchy's bound |h_i| <= |G| |a_i|/(2*pi) certifies most SCF grids.
             if np.sqrt(ecutrho)*np.linalg.norm(a[axis]) < 2*np.pi*half[axis]:

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pyabacus._geometry import cell_geometry
 from ._ri import _generate
 
 
@@ -27,23 +28,13 @@ def generate_ri_integrals(lattice, positions, species, orbital_files, *, kernel,
     HF and short-range HSE both return unit-weight interactions; multiply the
     signed exchange action by the hybrid fraction once in the LR operator.
     """
-    if np.iscomplexobj(lattice) or np.iscomplexobj(positions):
-        raise ValueError("lattice and positions must be real")
-    a = np.asarray(lattice, dtype=float)
-    p = np.asarray(positions, dtype=float)
-    s = np.asarray(species)
-    if a.shape != (3, 3) or not np.isfinite(a).all() or not np.linalg.det(a):
-        raise ValueError("lattice must contain three finite independent vectors")
-    if p.ndim != 2 or p.shape[1] != 3 or not p.size or not np.isfinite(p).all():
-        raise ValueError("positions must contain a finite Cartesian triple per atom")
     files = [str(Path(f).resolve(strict=True)) for f in orbital_files]
     aux = [str(Path(f).resolve(strict=True)) for f in auxiliary_files]
     if not files or (aux and len(aux) != len(files)):
         raise ValueError("provide one orbital file and optionally one auxiliary file per species")
     if any(not Path(f).is_file() for f in files + aux):
         raise ValueError("orbital and auxiliary paths must be files")
-    if s.shape != (len(p),) or s.dtype.kind not in "iu" or np.any(s < 0) or np.any(s >= len(files)):
-        raise ValueError("species must supply an orbital file index for each atom")
+    a, p, s, _ = cell_geometry(lattice, positions, species, len(files))
     if kernel not in ("hf", "hse"):
         raise ValueError("kernel must be hf or hse")
     if singularity_correction is None:

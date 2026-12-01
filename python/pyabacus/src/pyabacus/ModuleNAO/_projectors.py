@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-from pyabacus.io._upf import numbers as _numbers, read_upf_xml
+from pyabacus.io._upf import numbers, read_nc_upf
 
 
 @dataclass(frozen=True)
@@ -35,28 +35,18 @@ class ProjectorInfo:
         return self.dij[np.ix_(p, p)] * matching
 
 
-def _decode(root):
-    if root.tag != "UPF" or root.get("version", "").split(".")[0] != "2":
-        raise ValueError("expected an XML UPF version 2 file")
-    header = root.find("PP_HEADER")
-    if header is None:
-        raise ValueError("missing PP_HEADER")
-    if header.get("pseudo_type", "").strip().upper() != "NC":
-        raise ValueError("expected a norm-conserving (NC) pseudopotential")
+def _decode(path):
+    root, header, r, rab = read_nc_upf(path)
     for key in ("is_ultrasoft", "is_paw", "has_so"):
         if header.get(key, "F").strip().lower() not in ("f", ".false.", "false", "0"):
             raise ValueError(f"only scalar norm-conserving projectors are supported ({key})")
     if header.get("relativistic", "").strip().lower() == "full" or root.find("PP_SPIN_ORB") is not None:
         raise ValueError("fully relativistic projectors require spinor coefficients")
     symbol = header.attrib["element"].strip()
-    mesh = int(header.attrib["mesh_size"])
+    mesh = len(r)
     nproj = int(header.attrib["number_of_proj"])
-    if not symbol or mesh < 3 or nproj < 0:
-        raise ValueError("invalid element, mesh size or number of projectors")
-    r = _numbers(root.find("PP_MESH/PP_R"), mesh, "PP_R")
-    rab = _numbers(root.find("PP_MESH/PP_RAB"), mesh, "PP_RAB")
-    if r[0] < 0 or np.any(np.diff(r) <= 0) or np.any(rab <= 0):
-        raise ValueError("expected an increasing radial grid and positive PP_RAB")
+    if not symbol or nproj < 0:
+        raise ValueError("invalid element or number of projectors")
     nonlocal_node = root.find("PP_NONLOCAL")
     nodes = [] if nonlocal_node is None else [
         node for node in nonlocal_node if node.tag.startswith("PP_BETA.")
@@ -76,7 +66,7 @@ def _decode(root):
         l = int(node.attrib["angular_momentum"])
         if not 0 <= l <= 20:
             raise ValueError(f"{node.tag} has unsupported angular momentum {l}")
-        beta = _numbers(node, mesh, node.tag)[:n]
+        beta = numbers(node, mesh, node.tag)[:n]
         # Match pseudo::check_betar and InfoNonlocal::build_beta_r. UPF stores r*beta.
         beta[np.abs(beta) < 2.0**-99] = 0
         nz = np.flatnonzero(np.abs(beta) > 1e-10)
@@ -91,7 +81,7 @@ def _decode(root):
         native_channels.append((l, beta[:cut]))
     dij_node = None if nonlocal_node is None else nonlocal_node.find("PP_DIJ")
     if nproj or dij_node is not None:
-        dij = _numbers(dij_node, nproj**2, "PP_DIJ").reshape(nproj, nproj)
+        dij = numbers(dij_node, nproj**2, "PP_DIJ").reshape(nproj, nproj)
     else:
         dij = np.empty((0, 0))
     if not np.allclose(dij, dij.T, rtol=1e-12, atol=1e-14):
@@ -110,7 +100,7 @@ def _decode(root):
 def read_projectors(path):
     path = Path(path).resolve()
     try:
-        result = _decode(read_upf_xml(path))
+        result = _decode(path)
     except (ElementTree.ParseError, ValueError, KeyError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
     print(f"Read UPF projectors from {path}")
