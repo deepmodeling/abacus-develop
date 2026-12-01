@@ -157,13 +157,27 @@ py::array_t<double> cal_gint_fvl(NativeGrid &grid, const RealArray &field, const
     return forces;
 }
 
+py::tuple sampling_images(const py::object &owner)
+{
+    const auto &grid = owner.cast<const NativeGrid &>();
+    const auto images = grid.sampling_images();
+    py::tuple result(images.size());
+    std::size_t pos = 0;
+    for (const auto &entry : images)
+    {
+        const auto &r = entry.first.second;
+        const auto translation = py::make_tuple(r.x, r.y, r.z);
+        const auto atom = py::cast(entry.second, py::return_value_policy::reference_internal, owner);
+        result[pos++] = py::make_tuple(entry.first.first, translation, atom);
+    }
+    return result;
+}
+
 py::tuple evaluate(
-    const NativeGrid &grid,
-    std::size_t iatom,
+    const ModuleGint::GintAtom &atom,
     const RealArray &offsets,
     bool gradients)
 {
-    const auto &atom = grid.evaluator(iatom);
     if (offsets.ndim() != 2 || offsets.shape(1) != 3)
     {
         throw py::value_error("offsets must have shape (npoints, 3)");
@@ -213,14 +227,16 @@ PYBIND11_MODULE(_gint_pack, m)
 {
     m.def("_local_form_factors", &local_form_factors);
     m.def("cuda_available", &pyabacus::gint_cuda_available);
+    py::class_<ModuleGint::GintAtom>(m, "_OrbitalImage")
+        .def_property_readonly("cutoff", &ModuleGint::GintAtom::get_rcut)
+        .def("evaluate", &evaluate);
     py::class_<NativeGrid>(m, "_NativeGrid")
         .def(py::init(&make_grid))
         .def_property_readonly("size", &NativeGrid::size)
         .def_property_readonly("layout", &layout)
         .def("sampled_blocks", &NativeGrid::sampled_blocks)
-        .def("atom_size", [](const NativeGrid &g, std::size_t i) { return g.evaluator(i).get_nw(); })
-        .def("atom_cutoff", [](const NativeGrid &g, std::size_t i) { return g.evaluator(i).get_rcut(); })
-        .def("evaluate", &evaluate)
+        .def_property_readonly("ao_offsets", &NativeGrid::ao_offsets)
+        .def("sampling_images", &sampling_images)
         .def("cal_gint_vl", &cal_gint_vl)
         .def("cal_gint_rho", &cal_gint_rho)
         .def("cal_gint_dvlocal", &cal_gint_dvlocal)

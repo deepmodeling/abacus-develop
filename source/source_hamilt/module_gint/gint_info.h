@@ -11,6 +11,7 @@
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "unitcell_info.h"
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -72,7 +73,8 @@ class GintInfo
     const std::vector<int> &get_trace_lo() const { return trace_lo_; }
     int get_lgd() const { return lgd_; }
     int get_nat() const { return ucell_->nat; } // return the number of atoms in the unitcell
-    const Numerical_Orbital &get_orbitals(int it) const { return orbs_.at(it); }
+    // Candidate periodic images for this atom, keyed by the grid cell relative to the atom.
+    const std::map<Vec3i, GintAtom> &get_atom_images(int iat) const { return atoms_.at(iat); }
     const UnitCell *get_ucell() const { return ucell_; }
     const std::vector<int> &get_ijr_info() const { return ijr_info_; }
     int get_local_mgrid_num() const { return localcell_info_->get_mgrids_num(); }

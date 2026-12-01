@@ -1,4 +1,6 @@
+from itertools import product
 from pathlib import Path
+import weakref
 
 import numpy as np
 import pytest
@@ -45,6 +47,46 @@ def test_grid_samples_use_gint_orbitals(orbitals):
     h = radius[1] - radius[0]
     deriv = (np.interp(1.0 + h, radius, psi) - np.interp(1.0 - h, radius, psi)) / (2 * h)
     np.testing.assert_allclose(slopes.reshape(mesh)[1, 0, 0], deriv / np.sqrt(4 * np.pi), rtol=1e-3)
+
+
+def test_tile_image_catalog_respects_unwrapped_centres(mixed_orbitals):
+    lattice = np.array([[12., 0., 0.], [2., 11., 0.], [-1., .7, 12.]])
+    sites = np.array([[2.1, -.15, .07], [-1.2, .23, .31]]) @ lattice
+    mesh = (7, 5, 6)
+    grid = GridIntegrator(lattice, sites, [1, 0], mixed_orbitals, mesh)
+    points = np.indices(mesh).reshape(3, -1).T / mesh @ lattice
+    # Enumerate translations independently of Gint's wrapped, species-grouped atom list.
+    expected = {}
+    for atom, species in enumerate((1, 0)):
+        for delta in product(range(-1, 2), repeat=3):
+            translation = np.asarray(delta) - np.floor(sites[atom] @ np.linalg.inv(lattice)).astype(int)
+            relative = points - (sites[atom] + translation @ lattice)
+            inside = np.linalg.norm(relative, axis=1) <= mixed_orbitals.rcut_max(species)
+            if inside.any():
+                expected[atom, tuple(translation)] = inside
+    for tile in grid.tiles(11, gradients=False):
+        reference = {key: mask[tile.points] for key, mask in expected.items() if mask[tile.points].any()}
+        assert [(image.atom, image.translation) for image in tile.images] == sorted(reference)
+        for image in tile.images:
+            np.testing.assert_array_equal(image.support, reference[image.atom, image.translation])
+            assert image.gradients is None
+            assert image.values.shape == (len(image.support), image.orbitals.stop-image.orbitals.start)
+
+
+def test_native_image_keeps_its_evaluator_alive(orbitals):
+    grid = GridIntegrator(16*np.eye(3), [[0, 0, 0]], [0], orbitals, (8, 8, 8))
+    # The binding returns references to GintAtoms owned by the native grid.
+    owner = weakref.ref(grid._native)
+    image = grid._native.sampling_images()[0][2]
+    delta = np.array([[1., 0., 0.]])
+    expected, _ = image.evaluate(delta, False)
+    del grid
+    assert owner() is not None
+    values, _ = image.evaluate(delta, False)
+    assert expected[0, 0] != 0.
+    np.testing.assert_array_equal(values, expected)
+    del image
+    assert owner() is None
 
 
 def test_density_projection_and_cell_images(orbitals):

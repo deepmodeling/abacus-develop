@@ -1,12 +1,12 @@
 """Real-space AO blocks and Gamma-point grid integrals using native ABACUS Gint."""
 
-from itertools import product
 from math import prod
 from typing import NamedTuple
 
 import numpy as np
 
 from pyabacus.ModuleNAO import RadialCollection
+from pyabacus._geometry import cell_geometry, grid_mesh, real_array
 from ._gint_pack import _NativeGrid, cuda_available
 from ._local_ionic import LocalIonicPotential
 
@@ -31,16 +31,6 @@ class GridTile(NamedTuple):
     images: tuple
 
 
-def _real_array(values, name):
-    raw = np.asarray(values)
-    if raw.dtype.kind not in "fiu":
-        raise ValueError(f"{name} must be a real numeric array")
-    values = np.asarray(raw, dtype=np.float64)
-    if not np.isfinite(values).all():
-        raise ValueError(f"{name} must be finite")
-    return values
-
-
 class GridIntegrator:
     """Integrate on an unshifted uniform periodic grid using real scalar NAOs.
 
@@ -53,55 +43,24 @@ class GridIntegrator:
     """
 
     def __init__(self, lattice, positions, species, orbitals, mesh, *, device="cpu"):
-        lattice = _real_array(lattice, "lattice")
-        positions = _real_array(positions, "positions")
-        species = np.asarray(species)
-        mesh = np.asarray(mesh)
-        if lattice.shape != (3, 3):
-            raise ValueError("lattice must have shape (3, 3)")
-        if positions.ndim != 2 or positions.shape[1] != 3 or len(positions) == 0:
-            raise ValueError("positions must have shape (natoms, 3) with at least one atom")
-        if species.shape != (len(positions),) or species.dtype.kind not in "iu":
-            raise ValueError("species must contain one integer orbital-file index per atom")
-        if mesh.shape != (3,) or mesh.dtype.kind not in "iu" or np.any(mesh < 1):
-            raise ValueError("mesh must contain three positive integers")
         if not isinstance(orbitals, RadialCollection):
             raise TypeError("orbitals must be a ModuleNAO.RadialCollection")
-        if np.any(species < 0) or np.any(species >= orbitals.ntype):
-            raise ValueError("species index outside the radial collection")
-
-        try:
-            inverse = np.linalg.inv(lattice)
-        except np.linalg.LinAlgError as exc:
-            raise ValueError("lattice must be nonsingular") from exc
-        self._lattice = lattice.copy()
-        self._mesh = tuple(int(n) for n in mesh)
-        self._size = prod(self._mesh)
-        self._weight = abs(np.linalg.det(lattice)) / self._size
-
-        self._species = tuple(int(it) for it in species)
         if device not in ("cpu", "cuda"):
             raise ValueError("device must be 'cpu' or 'cuda'")
-        self._native = _NativeGrid(
-            lattice.ravel(), positions @ inverse, self._species, orbitals, self._mesh, device == "cuda"
-        )
+        lattice, positions, species, volume = cell_geometry(lattice, positions, species, orbitals.ntype)
+        self._lattice = lattice.copy()
         self._positions = positions.copy()
-        self._inverse = inverse
-        self._offsets = [0]
-        for atom in range(len(species)):
-            self._offsets.append(self._offsets[-1] + self._native.atom_size(atom))
+        self._mesh = grid_mesh(mesh)
+        self._size = prod(self._mesh)
+        self._weight = volume / self._size
+        self._native = _NativeGrid(
+            lattice.ravel(), positions @ np.linalg.inv(lattice), species, orbitals, self._mesh, device == "cuda"
+        )
+        self._offsets = self._native.ao_offsets
         self._layout = None
         self._slices = None
         self._sampled = None
-
-    def _images(self):
-        for atom, position in enumerate(self._positions):
-            radius = self._native.atom_cutoff(atom) * np.linalg.norm(self._inverse, axis=0)
-            fraction = position @ self._inverse
-            first = np.ceil(-fraction - radius).astype(int)
-            last = np.floor(1 - 1 / np.asarray(self._mesh) - fraction + radius).astype(int)
-            for translation in product(*(range(lo, hi + 1) for lo, hi in zip(first, last))):
-                yield atom, translation, position + translation @ self._lattice
+        self._images = None
 
     @property
     def block_layout(self):
@@ -133,27 +92,28 @@ class GridIntegrator:
         periodic image of the atom, in lattice coordinates.
         """
         _check_block_size(block_size)
-        images_to_sample = tuple(self._images())
+        if self._images is None:
+            self._images = [(i, translation, self._positions[i] + translation @ self._lattice, image)
+                            for i, translation, image in self._native.sampling_images()]
         for begin in range(0, self._size, int(block_size)):
             end = min(begin + block_size, self._size)
             indices = np.arange(begin, end)
             frac = np.column_stack(np.unravel_index(indices, self._mesh)) / self._mesh
             points = frac @ self._lattice
             images = []
-            for atom, translation, center in images_to_sample:
-                cutoff = self._native.atom_cutoff(atom)
+            for atom, translation, center, image in self._images:
                 delta = points - center
-                support = np.einsum("ij,ij->i", delta, delta) <= cutoff ** 2
+                support = np.einsum("ij,ij->i", delta, delta) <= image.cutoff ** 2
                 if not np.any(support):
                     continue
-                values, grad = self._native.evaluate(atom, delta, gradients)
+                values, grad = image.evaluate(delta, gradients)
                 indices_ao = slice(self._offsets[atom], self._offsets[atom + 1])
                 images.append(OrbitalImage(atom, translation, indices_ao, values, grad, support))
             yield GridTile(slice(begin, end), tuple(images))
 
     def cal_gint_vl(self, potential):
         """Project a real periodic mesh to a flat float64 array in block_layout order."""
-        return self._native.cal_gint_vl(_real_array(potential, "potential"), False)
+        return self._native.cal_gint_vl(real_array(potential, "potential"), False)
 
     def cal_gint_rho(self, values, *, symmetric=False):
         """Contract packed real DM values in block_layout order (including occupations).
@@ -161,7 +121,7 @@ class GridIntegrator:
         Both orientations are consumed. Set symmetric=True only for a density
         matrix satisfying D(i,j,R) = D(j,i,-R).T.
         """
-        return self._native.cal_gint_rho(_real_array(values, "density matrix"), symmetric, False)
+        return self._native.cal_gint_rho(real_array(values, "density matrix"), symmetric, False)
 
     def cal_gint_dvlocal(self, potential):
         """Return <i,0|V|grad j,R> for x, y, z as a (3, packed_size) array.
@@ -170,7 +130,7 @@ class GridIntegrator:
         acts on the ket's spatial coordinate. A derivative with respect to that
         ket centre carries a minus sign. This native kernel runs on the CPU.
         """
-        return self._native.cal_gint_dvlocal(_real_array(potential, "potential"))
+        return self._native.cal_gint_dvlocal(real_array(potential, "potential"))
 
     def cal_gint_fvl(self, potential, packed_dm):
         """Return the local-potential AO force contribution, shape (natoms, 3).
@@ -184,8 +144,8 @@ class GridIntegrator:
         symmetric under (i,j,R) -> (j,i,-R) and block transpose. A general
         directed DM returns the doubled ket contribution without symmetrization.
         """
-        field = _real_array(potential, "potential")
-        values = _real_array(packed_dm, "density matrix")
+        field = real_array(potential, "potential")
+        values = real_array(packed_dm, "density matrix")
         if field.ndim == 3 and values.ndim == 1:
             field = field[None]
             values = values[None]
@@ -195,7 +155,7 @@ class GridIntegrator:
         """Return oriented <i,0|V|j,R> blocks whose cutoffs share a grid point.
 
         The native grid chooses its own big-grid sizes. block_size is accepted
-        for compatibility, and controls chunking only in the diagnostic tiles().
+        for compatibility. Only tiles() uses Python-visible chunk sizes.
         """
         _check_block_size(block_size)
         values = self.cal_gint_vl(potential)
@@ -217,12 +177,12 @@ class GridIntegrator:
                 for i, j, r, start, rows, cols in self.block_layout
             }
         for (i, j, r), block in dm_blocks.items():
-            if any(not isinstance(a, (int, np.integer)) or not 0 <= a < len(self._species) for a in (i, j)):
+            if any(not isinstance(a, (int, np.integer)) or not 0 <= a < len(self._positions) for a in (i, j)):
                 raise ValueError("density block atom index outside the cell")
             translation = np.asarray(r)
             if translation.shape != (3,) or translation.dtype.kind not in "iu":
                 raise ValueError("density block translation must contain three integers")
-            data = _real_array(block, "density block")
+            data = real_array(block, "density block")
             shape = (self._offsets[i+1] - self._offsets[i], self._offsets[j+1] - self._offsets[j])
             if data.shape != shape:
                 raise ValueError(f"density block must have shape {shape}")
@@ -234,12 +194,12 @@ class GridIntegrator:
     def local_matrix(self, potential, block_size=256):
         """Project the potential and fold real-space blocks to a dense Gamma AO matrix."""
         _check_block_size(block_size)
-        return self._native.cal_gint_vl(_real_array(potential, "potential"), True)
+        return self._native.cal_gint_vl(real_array(potential, "potential"), True)
 
     def density(self, dm, block_size=256):
         """Contract a dense real Gamma AO density matrix (including occupations)."""
         _check_block_size(block_size)
-        return self._native.cal_gint_rho(_real_array(dm, "dm"), False, True)
+        return self._native.cal_gint_rho(real_array(dm, "dm"), False, True)
 
 
 def _check_block_size(block_size):

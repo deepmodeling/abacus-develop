@@ -12,7 +12,9 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace pyabacus
@@ -60,7 +62,9 @@ class NativeGrid
     const std::array<int, 3> &mesh() const { return mesh_; }
     const std::vector<GridBlock> &blocks() const { return blocks_; }
     const ModuleGint::GintInfo &info() const { return *info_; }
-    const ModuleGint::GintAtom &evaluator(std::size_t atom) const;
+    using ImageMap = std::map<std::pair<int, ModuleGint::Vec3i>, const ModuleGint::GintAtom *>;
+    ImageMap sampling_images() const;
+    const std::vector<int> &ao_offsets() const { return ao_offsets_; }
     std::vector<bool> sampled_blocks() const;
 
   private:
@@ -69,19 +73,17 @@ class NativeGrid
         const RadialCollection &orbitals,
         const std::vector<int> &species,
         const std::vector<ModuleGint::Vec3d> &fractional_positions,
-        bool use_gpu,
-        std::vector<ModuleGint::Vec3i> &shifts);
+        bool use_gpu);
     void init_indices();
     void init_context(const std::vector<Numerical_Orbital> &tables, const std::array<int, 3> &nb, bool use_gpu);
-    void init_layout(const std::vector<ModuleGint::Vec3i> &shifts);
+    void init_layout();
 
     std::vector<Atom> atoms_;
     UnitCell cell_;
-    std::vector<int> atom_types_;
     std::vector<int> original_atoms_; // native (species-grouped) index to input index
     std::vector<int> ao_offsets_;
     std::unique_ptr<ModuleGint::GintInfo> info_;
-    std::vector<std::unique_ptr<ModuleGint::GintAtom>> evaluators_;
+    std::vector<ModuleGint::Vec3i> shifts_; // home-cell translations of the input atoms
     hamilt::HContainer<double> matrix_;
     hamilt::HContainer<double> spin_down_; // allocated on the first two-channel force call
     std::vector<GridBlock> blocks_;

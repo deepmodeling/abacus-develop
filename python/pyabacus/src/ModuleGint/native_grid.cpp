@@ -12,6 +12,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 #ifdef __CUDA
@@ -136,11 +137,11 @@ NativeGrid::NativeGrid(
         throw std::runtime_error("CUDA grid integration requires a CUDA-enabled pyabacus build and a CUDA device");
     }
     const auto nb = biggrid_counts(mesh);
-    std::vector<Vec3i> shifts(species.size());
-    const auto tables = init_species(lattice, orbitals, species, fractional_positions, use_gpu, shifts);
+    shifts_.resize(species.size());
+    const auto tables = init_species(lattice, orbitals, species, fractional_positions, use_gpu);
     init_indices();
     init_context(tables, nb, use_gpu);
-    init_layout(shifts);
+    init_layout();
 }
 
 std::vector<Numerical_Orbital> NativeGrid::init_species(
@@ -148,8 +149,7 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
     const RadialCollection &orbitals,
     const std::vector<int> &species,
     const std::vector<Vec3d> &fractional_positions,
-    bool use_gpu,
-    std::vector<Vec3i> &shifts)
+    bool use_gpu)
 {
     std::vector<std::vector<int>> grouped(orbitals.ntype());
     for (std::size_t i = 0; i < species.size(); ++i)
@@ -165,7 +165,7 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
     atoms_.resize(used);
     init_integral_cell(cell_, atoms_, species.size(), lattice);
     std::vector<Numerical_Orbital> tables(cell_.ntype);
-    atom_types_.resize(cell_.nat);
+    ao_offsets_.resize(species.size() + 1, 0);
     int it = 0;
     for (int file = 0; file < orbitals.ntype(); ++file)
     {
@@ -187,15 +187,16 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
         cell_.nwmax = std::max(cell_.nwmax, atom.nw);
         for (const int i : indices)
         {
-            atom_types_[i] = it;
+            ao_offsets_[i + 1] = atom.nw;
             original_atoms_.push_back(i);
-            const Vec3d wrapped = wrap_site(fractional_positions[i], shifts[i]);
+            const Vec3d wrapped = wrap_site(fractional_positions[i], shifts_[i]);
             atom.taud.push_back(wrapped);
             const auto cartesian = wrapped * cell_.latvec;
             atom.tau.push_back(cartesian);
         }
         ++it;
     }
+    std::partial_sum(ao_offsets_.begin(), ao_offsets_.end(), ao_offsets_.begin());
     return tables;
 }
 
@@ -203,12 +204,6 @@ void NativeGrid::init_indices()
 {
     cell_.set_iat2itia();
     cell_.set_iat2iwt(1);
-    ao_offsets_.push_back(0);
-    for (const int type : atom_types_)
-    {
-        const int end = ao_offsets_.back() + atoms_[type].nw;
-        ao_offsets_.push_back(end);
-    }
     cell_.itia2iat.create(cell_.ntype, cell_.namax);
     for (int i = 0; i < cell_.nat; ++i)
     {
@@ -232,17 +227,9 @@ void NativeGrid::init_context(const std::vector<Numerical_Orbital> &tables, cons
     info_.reset(new ModuleGint::GintInfo(
         nb[0], nb[1], nb[2], mesh_[0], mesh_[1], mesh_[2], 0, 0, 0, nb[0], nb[1], nb[2], tables.data(), cell_,
         neighbors, 1, false, false, use_gpu, 4));
-    const Vec3i zero_index;
-    const Vec3d origin;
-    for (int it = 0; it < cell_.ntype; ++it)
-    {
-        const auto &orbital = info_->get_orbitals(it);
-        evaluators_.emplace_back(
-            new ModuleGint::GintAtom(&atoms_[it], it, 0, 0, zero_index, zero_index, origin, &orbital, &cell_));
-    }
 }
 
-void NativeGrid::init_layout(const std::vector<Vec3i> &shifts)
+void NativeGrid::init_layout()
 {
     matrix_ = info_->get_hr<double>();
     size_ = matrix_.get_nnr();
@@ -254,7 +241,7 @@ void NativeGrid::init_layout(const std::vector<Vec3i> &shifts)
         for (std::size_t ir = 0; ir < pair.get_R_size(); ++ir)
         {
             const auto native_translation = pair.get_R_index(ir);
-            const auto translation = input_translation(native_translation, shifts[i], shifts[j]);
+            const auto translation = input_translation(native_translation, shifts_[i], shifts_[j]);
             const auto offset = pair.get_HR_values(ir).get_pointer() - matrix_.get_wrapper();
             blocks_.push_back(
                 {i, j, translation, static_cast<std::size_t>(offset), pair.get_row_size(), pair.get_col_size()});
@@ -262,7 +249,21 @@ void NativeGrid::init_layout(const std::vector<Vec3i> &shifts)
     }
 }
 
-const ModuleGint::GintAtom &NativeGrid::evaluator(std::size_t atom) const { return *evaluators_[atom_types_.at(atom)]; }
+NativeGrid::ImageMap NativeGrid::sampling_images() const
+{
+    ImageMap images;
+    for (int iat = 0; iat < cell_.nat; ++iat)
+    {
+        const int i = original_atoms_[iat];
+        for (const auto &entry : info_->get_atom_images(iat))
+        {
+            // Gint labels the cell of the grid relative to the wrapped atom.
+            const Vec3i translation = -entry.first - shifts_[i];
+            images.emplace(std::make_pair(i, translation), &entry.second);
+        }
+    }
+    return images;
+}
 
 std::vector<bool> NativeGrid::sampled_blocks() const
 {

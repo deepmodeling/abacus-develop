@@ -94,7 +94,7 @@ Each `packed[start:start + rows*cols].reshape(rows, cols)` uses row-major AO ord
 
 `vl`, `rho` and `fvl` use the native CPU big-grid loops by default. For the CUDA backend, build the wheel with `pip install . -Ccmake.define.PYABACUS_GINT_CUDA=ON` in the pyabacus directory with a CUDA toolkit available. Select the target architecture through `CMAKE_CUDA_ARCHITECTURES` if needed. Check `pyabacus.ModuleGint.cuda_available()` and pass `device="cuda"` to `GridIntegrator`. `dvlocal` uses the CPU gradient kernel on both kinds of integrator. The current Python interface accepts full, single-process, real scalar NumPy arrays on the host. ABACUS handles device transfers, batches, streams and contractions internally.
 
-`tiles(gradients=True)` provides CPU samples for inspecting AO values and spatial gradients. Each image carries its home-cell atom index, physical lattice translation and AO slice. Its Cartesian centre is `positions[atom] + translation @ lattice`.
+`tiles(gradients=True)` provides CPU samples for inspecting AO values and spatial gradients. It uses the same grid context's atom images and orbital interpolants as the native integration kernels. Its `block_size` controls how many consecutive points appear in a Python tile. Each image carries its input-order atom index, physical lattice translation and AO slice. Its Cartesian centre is `positions[atom] + translation @ lattice`.
 
 ## CI Examples
 
