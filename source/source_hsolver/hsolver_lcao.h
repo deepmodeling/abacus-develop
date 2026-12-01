@@ -5,8 +5,11 @@
 #include "source_hsolver/hs_matrix.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
-#include "source_estate/module_charge/charge.h" // mohan add 20251024
+#include "source_estate/module_charge/charge.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 20251103
+#include "source_hamilt/module_hcontainer/hcontainer.h"
+
+#include <vector>
 
 namespace hsolver
 {
@@ -15,6 +18,8 @@ template <typename TK>
 class HSolverLCAO
 {
   public:
+    using DmToRho = void (*)(std::vector<hamilt::HContainer<double>*>&, int, Charge*, double, double, bool);
+
     HSolverLCAO(const Parallel_Orbitals* ParaV_in,
                 const std::string method_in,
                 const int kpar_lcao_in,
@@ -29,14 +34,18 @@ class HSolverLCAO
           nelec(nelec_in), use_gpu(use_gpu_in), world_nproc(world_nproc_in), world_rank(world_rank_in), overlap_cutoff(overlap_cutoff_in){};
 
     /// @param hs supplies H(k) and S(k) of the Hamiltonian for each k point
+    /// Ordinary solvers update DMK/DMR and construct density unless skip_charge is set.
+    /// @param dm2rho required density builder supplied by the caller; never stored.
+    /// PEXSI constructs the density here while its DM/EDM buffers are alive.
     void solve(HSMatrix<TK>& hs,
                psi::Psi<TK>& psi,
                elecstate::ElecState* pes,
-			   module_dm::DensityMatrix<TK, double>& dm, // mohan add 2025-11-03
-			   Charge &chr, // charge density
-			   const int nspin,
-               const double omega, // current cell volume (ucell.omega), NOT rhopw->omega
-			   const bool skip_charge);
+               module_dm::DensityMatrix<TK, double>& dm,
+               Charge& chr,
+               const int nspin,
+               const double omega, // current cell volume (ucell.omega)
+               const bool skip_charge,
+               DmToRho dm2rho);
 
   private:
     void hamiltSolvePsiK(ModuleBase::MatrixBlock<TK>& hk,
@@ -64,7 +73,7 @@ class HSolverLCAO
     const int kpar_lcao; // number of pools for LCAO diagonalization
     const int nlocal;    // global dimension of the NAO Hamiltonian
     const int nbands;    // number of bands to be solved for
-    const double nelec;  // total number of electrons, only used by the pexsi branch
+    const double nelec;  // total number of electrons for density normalization and PEXSI
     const bool use_gpu;  // true if running on GPU, only used by the native-ELPA branch
     const int world_nproc;
     const int world_rank;
