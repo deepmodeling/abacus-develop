@@ -51,6 +51,17 @@ void cal_gint_drho(
 
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau);
 
+// Accumulate the local-potential force and/or the unnormalized upper stress triangle.
+void cal_gint_fvl(
+    const GintInfo &info,
+    const int nspin,
+    const std::vector<const double *> &vr_eff,
+    const std::vector<HContainer<double> *> &dm_vec,
+    const bool isforce,
+    const bool isstress,
+    ModuleBase::matrix *fvl,
+    ModuleBase::matrix *svl);
+
 void cal_gint_fvl(
     const int nspin,
     const std::vector<const double *> &vr_eff,

@@ -16,6 +16,7 @@ class Gint_fvl_gpu : public Gint
 {
   public:
     Gint_fvl_gpu(
+        const GintInfo &info,
         const int nspin,
         const std::vector<const double *> &vr_eff,
         const std::vector<HContainer<double> *> &dm_vec,
@@ -23,9 +24,10 @@ class Gint_fvl_gpu : public Gint
         const bool isstress,
         ModuleBase::matrix *fvl,
         ModuleBase::matrix *svl)
-        : nspin_(nspin), vr_eff_(vr_eff), dm_vec_(dm_vec), isforce_(isforce), isstress_(isstress), fvl_(fvl), svl_(svl),
-          dr3_(gint_info_->get_mgrid_volume())
+        : Gint(info), nspin_(nspin), vr_eff_(vr_eff), dm_vec_(dm_vec), isforce_(isforce), isstress_(isstress),
+          fvl_(fvl), svl_(svl)
     {
+        dr3_ = info.get_mgrid_volume();
     }
 
     void cal_gint();

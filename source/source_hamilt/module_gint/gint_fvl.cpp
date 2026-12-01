@@ -1,10 +1,41 @@
 #include "gint_fvl.h"
 #include "gint_common.h"
+#include "gint_interface.h"
+#ifdef __CUDA
+#include "gint_fvl_gpu.h"
+#include "kernel/gint_gpu_vars.h"
+#endif
 #include "phi_operator.h"
 #include "source_base/global_function.h"
 
 namespace ModuleGint
 {
+
+void cal_gint_fvl(
+    const GintInfo &info,
+    const int nspin,
+    const std::vector<const double *> &vr_eff,
+    const std::vector<HContainer<double> *> &dm_vec,
+    const bool isforce,
+    const bool isstress,
+    ModuleBase::matrix *fvl,
+    ModuleBase::matrix *svl)
+{
+#ifdef __CUDA
+    if (info.use_gpu())
+    {
+        const int device = info.get_dev_id();
+        const GintDeviceGuard guard(device);
+        Gint_fvl_gpu gint_fvl_gpu(info, nspin, vr_eff, dm_vec, isforce, isstress, fvl, svl);
+        gint_fvl_gpu.cal_gint();
+    }
+    else
+#endif
+    {
+        Gint_fvl gint_fvl(info, nspin, vr_eff, dm_vec, isforce, isstress, fvl, svl);
+        gint_fvl.cal_gint();
+    }
+}
 
 void Gint_fvl::cal_gint()
 {

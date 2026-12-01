@@ -1,6 +1,5 @@
 #include "gint_interface.h"
 #include "gint_drho.h"
-#include "gint_fvl.h"
 #include "gint_fvl_meta.h"
 #include "gint_tau.h"
 #include "gint_vl_metagga.h"
@@ -9,7 +8,6 @@
 #include "source_base/timer.h"
 
 #ifdef __CUDA
-#include "gint_fvl_gpu.h"
 #include "gint_fvl_meta_gpu.h"
 #include "gint_tau_gpu.h"
 #include "gint_vl_metagga_gpu.h"
@@ -124,18 +122,8 @@ void cal_gint_fvl(
     ModuleBase::matrix *fvl,
     ModuleBase::matrix *svl)
 {
-#ifdef __CUDA
-    if (Gint::get_gint_info().use_gpu())
-    {
-        Gint_fvl_gpu gint_fvl_gpu(nspin, vr_eff, dm_vec, isforce, isstress, fvl, svl);
-        gint_fvl_gpu.cal_gint();
-    }
-    else
-#endif
-    {
-        Gint_fvl gint_fvl(nspin, vr_eff, dm_vec, isforce, isstress, fvl, svl);
-        gint_fvl.cal_gint();
-    }
+    const GintInfo &info = Gint::get_gint_info();
+    cal_gint_fvl(info, nspin, vr_eff, dm_vec, isforce, isstress, fvl, svl);
 }
 
 void cal_gint_fvl_meta(
