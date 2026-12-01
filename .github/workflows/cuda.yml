@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   test:
-    name: Test on CUDA Build
+    name: abacus_basic_gpu [build+test, GNU, MPI, OpenMP, CUDA]
     runs-on: gpu
     if: github.repository_owner == 'deepmodeling'
     container:

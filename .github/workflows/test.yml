@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   test:
-    name: Test
+    name: abacus_max_para [build+test, GNU, MPI, OpenMP]
     runs-on:
       - self-hosted
       - cpu
