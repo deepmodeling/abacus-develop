@@ -1617,7 +1617,8 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.annotation = "legacy alias for H(R) and S(R) NPZ output";
         item.category = "Output information";
         item.type = "Boolean";
-        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, out_hsr takes precedence. Gamma-only calculations write the folded R = (0, 0, 0) representation.";
+        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, out_hsr takes precedence."
+                          "\n\nFor gamma-only calculations, the internal real-space contributions are folded into a single R = (0, 0, 0) block. This folded result cannot recover the original R-resolved contributions or interpolate arbitrary k points.";
         item.default_value = "False";
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
