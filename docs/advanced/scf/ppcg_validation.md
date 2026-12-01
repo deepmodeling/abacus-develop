@@ -53,6 +53,26 @@ inputs, references and tolerances are unchanged. Raw logs and the isolated
 fixtures are retained in
 `/mnt/data/Cheerly/ppcg-cuda-workflow-cleanup-20261201/`.
 
+### Davidson-subspace prerequisite (2026-12-01)
+
+The hosted cleanup run at `562edd352` passed PPCG's eight GPU tests and LOBPCG's
+43 tests, then reported a single-precision Davidson-subspace exception. Subsequent
+GPU integration steps were skipped. The independent fix is
+[PR #8454](https://github.com/deepmodeling/abacus-develop/pull/8454), commit
+`6cbad6bd6`; this branch carries the same two-file numerical/test patch so the
+complete shared GPU selection can be checked together. The standalone PR also
+owns the common HSolver GPU workflow entry point.
+
+The Davidson correction forms Hx and Sx before subtracting lambda*Sx, and uses
+their norms when estimating cancellation roundoff. It retains the requested band
+threshold as a cap. Its regression adds overlap scales 5 and 8 to the original
+scale-4 case. Local CUDA tests passed 30 repetitions (300 case executions), with
+CPU, non-MPI and two-rank MPI checks also passing. Those results used an RTX 3090
+and CUDA 13.5; the original CUDA 12.9 CI environment requires hosted verification.
+The separate PR records diagnostic scales where rank breakdown remains, the
+additional norm reductions, and exact verification commands. This dependency
+does not change PPCG's numerical algorithm or application acceptance thresholds.
+
 ## Current unit-test coverage (2026-12-01)
 
 The CPU double-precision suite was consolidated at `1545457bd`. Review then
@@ -99,7 +119,7 @@ Historical test counts below describe their original commits.
 The updated CPU target passed all **18/18 tests** in fresh MPI-enabled and
 non-MPI builds. These runs cover the explicitly sequenced real/imaginary random
 samples in the shared matrix fixture. Runtime thresholds and application
-references are unchanged; the production edit only names the existing
+references are unchanged; the PPCG production edit only names the existing
 refinement margin's intermediate values. Logs, commands and mutation checks are
 retained in `/mnt/data/Cheerly/ppcg-review-20261201/`.
 
