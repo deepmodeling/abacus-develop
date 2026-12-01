@@ -11,7 +11,7 @@ def generate_ri_integrals(lattice, positions, species, orbital_files, *, kernel,
                           lcao_ecut, omega=0.11, singularity_correction=None,
                           lcao_dk=0.01, lcao_dr=0.01, lcao_rmax=30.0,
                           kmesh_times=4.0, rmesh_times=None, pca_threshold=1e-4,
-                          cs_inv_thr=-1.0, auxiliary_files=(), derivatives=True):
+                          cs_inv_thr=-1.0, auxiliary_files=(), derivatives=True, partition=(0, 1)):
     """Compute real Gamma-point C, V, dC, dV on one process with ABACUS two-center RI.
 
     Lattice rows and Cartesian positions are in bohr. Species are zero-based
@@ -24,6 +24,7 @@ def generate_ri_integrals(lattice, positions, species, orbital_files, *, kernel,
     (aux_i, aux_j). Each derivative is a tuple of three dictionaries, ordered
     x, y, z, for the relative Cartesian displacement at fixed cell, per bohr.
     With derivatives=False the three derivative dictionaries are empty.
+    partition=(rank, size) returns disjoint blocks by first atom index, including empty partitions.
     Arrays are read-only views owning shared native tensor storage.
     HF and short-range HSE both return unit-weight interactions; multiply the
     signed exchange action by the hybrid fraction once in the LR operator.
@@ -54,4 +55,4 @@ def generate_ri_integrals(lattice, positions, species, orbital_files, *, kernel,
         raise ValueError("HSE requires positive omega in inverse bohr")
     frac = np.linalg.solve(a.T, p.T).T
     return _generate(a.ravel(), p, s, frac, files, aux, kernel == "hse",
-                     omega, singularity_correction, *meshes, pca_threshold, cs_inv_thr, derivatives)
+                     omega, singularity_correction, *meshes, pca_threshold, cs_inv_thr, derivatives, *partition)

@@ -127,8 +127,14 @@ py::tuple generate(
     double rmesh_times,
     double pca_threshold,
     double cs_inv_thr,
-    bool derivatives)
+    bool derivatives,
+    int rank,
+    int size)
 {
+    if (rank < 0 || rank >= size)
+    {
+        throw std::invalid_argument("RI partition requires 0 <= rank < size");
+    }
     using Ctor = Exx_Abfs::Construct_Orbs;
     std::vector<Atom> atoms(orbitals.size());
     UnitCell cell;
@@ -174,19 +180,19 @@ py::tuple generate(
     const double v_range = 1 + rmesh_times;
     const auto cutoffs = orb.cutoffs();
     const auto v_period = LRI_CV_Tools::cal_latvec_range<int>(v_range, cell, cutoffs);
-    // The in-memory fit visits every atom and image on a single process.
+    const auto local_centers = RI::Divide_Atoms::divide_atoms(rank, size, centers);
     const auto v_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, v_period);
-    auto vs = cv.cal_Vs(cell, centers, v_sites, {{"writable_Vws", true}});
+    auto vs = cv.cal_Vs(cell, local_centers, v_sites, {{"writable_Vws", true}});
     Blocks<std::array<Tensor, 3>> dvs;
     if (derivatives)
     {
-        dvs = cv.cal_dVs(cell, centers, v_sites, {{"writable_dVws", true}});
+        dvs = cv.cal_dVs(cell, local_centers, v_sites, {{"writable_dVws", true}});
     }
     const auto c_period = LRI_CV_Tools::cal_latvec_range<int>(2, cell, cutoffs);
     const auto c_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, c_period);
     const std::map<std::string, bool> flags = {{"cal_dC", derivatives}, {"writable_Cws", true}, {"writable_dCws", true},
         {"writable_Vws", false}, {"writable_dVws", false}};
-    auto cs = cv.cal_Cs_dCs(cell, centers, c_sites, flags);
+    auto cs = cv.cal_Cs_dCs(cell, local_centers, c_sites, flags);
     return py::make_tuple(
         views(cs.first, images), views(vs, images), gradients(cs.second, images), gradients(dvs, images));
 }

@@ -59,3 +59,22 @@ def test_tabulation_spacing_matches_native_interpolator():
     with pytest.raises(ValueError, match="lcao_dr=0.01"):
         generate_ri_integrals(np.eye(3), [[0., 0., 0.]], [0], [ORBITAL],
                               kernel="hf", lcao_ecut=10, lcao_dr=0.005)
+
+
+def test_disjoint_partitions():
+    args = (20*np.eye(3), [[0., 0., 0.], [2., .3, 0.]], [0, 0], [ORBITAL])
+    settings = dict(kernel="hse", lcao_ecut=10, lcao_dk=.03, kmesh_times=2, rmesh_times=1)
+
+    def blocks(partition):
+        cs, vs, dc, dv = generate_ri_integrals(*args, partition=partition, **settings)
+        return (cs, vs, *dc, *dv)
+
+    full = blocks((0, 1))
+    pieces = [blocks((rank, 3)) for rank in range(3)]
+    for ref, *shards in zip(full, *pieces):
+        assert not shards[2]
+        assert set(shards[0]).isdisjoint(shards[1])
+        assert ref.keys() == shards[0].keys() | shards[1].keys()
+        for shard in shards:
+            for key, value in shard.items():
+                np.testing.assert_allclose(value, ref[key], atol=1e-11)
