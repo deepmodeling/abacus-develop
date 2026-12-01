@@ -42,12 +42,14 @@ class OccMatMixer
      * @param flat_index    per-atom offset table, i.e. uterm_mat_index (borrowed)
      * @param nspin         spin channels (1, 2 or 4)
      * @param total_size    total flat-buffer size (== uterm_mat.size())
+     * @param beta          resolved mixing_beta for LCAO onsite block mixing
      */
     void init(const UnitCell* cell,
               const std::vector<int>* l_channel,
               const std::vector<int>* flat_index,
               int nspin,
-              int total_size);
+              int total_size,
+              double beta);
 
     /**
      * @brief Seed uom_save from the live occupation matrix loaded from file.
@@ -88,12 +90,9 @@ class OccMatMixer
     void mix_plain(OccupationMatrix& occmat, double beta);
 
     /// Mix one onsite atom/spin block; the first unseeded projection is unchanged.
-    void mix_onsite_block(int atom, int spin, std::vector<double>& occupation, double beta);
+    void mix_onsite_block(int atom, int spin, std::vector<double>& occupation);
     std::vector<double> raw_block(int atom, int spin, int size) const;
     std::vector<double> mixed_block(int atom, int spin, int size) const;
-
-    void set_beta(double beta) { beta_ = beta; }
-    double beta() const { return beta_; }
 
     /// Total flat-buffer size (== Charge_Mixing::allocate_mixing_uom argument).
     int flat_size() const { return static_cast<int>(uom_.size()); }

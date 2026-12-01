@@ -98,7 +98,8 @@ TEST_F(OccMatMixerTest, MixPlainNspin1)
     occmat.init(cell, l_channel, nspin, npol);
 
     OccMatMixer mixer;
-    mixer.init(&cell, &l_channel, &flat_index, nspin, total_size(nspin));
+    const int size = total_size(nspin);
+    mixer.init(&cell, &l_channel, &flat_index, nspin, size, 0.25);
 
     // fill occ and occ_save with known distinct values
     for (int iat = 0; iat < cell.nat; iat++)
@@ -131,7 +132,8 @@ TEST_F(OccMatMixerTest, MixPlainNspin2BothChannels)
     occmat.init(cell, l_channel, nspin, npol);
 
     OccMatMixer mixer;
-    mixer.init(&cell, &l_channel, &flat_index, nspin, total_size(nspin));
+    const int size = total_size(nspin);
+    mixer.init(&cell, &l_channel, &flat_index, nspin, size, 0.25);
 
     for (int iat = 0; iat < cell.nat; iat++)
     {
@@ -172,7 +174,8 @@ TEST_F(OccMatMixerTest, FlatRoundtripNspin2)
     occmat.init(cell, l_channel, nspin, npol);
 
     OccMatMixer mixer;
-    mixer.init(&cell, &l_channel, &flat_index, nspin, total_size(nspin));
+    const int size = total_size(nspin);
+    mixer.init(&cell, &l_channel, &flat_index, nspin, size, 0.25);
     EXPECT_EQ(mixer.flat_size(), total_size(nspin));
 
     // distinct value per (iat, spin, m) to detect layout mistakes
@@ -229,7 +232,7 @@ TEST_F(OccMatMixerTest, FlatRoundtripNspin4AllPauliBlocks)
     occmat.init(cell, l_channel, nspin, npol);
 
     OccMatMixer mixer;
-    mixer.init(&cell, &l_channel, &flat_index, nspin, flat_size);
+    mixer.init(&cell, &l_channel, &flat_index, nspin, flat_size, 0.25);
 
     for (int iat = 0; iat < cell.nat; iat++)
     {
@@ -272,7 +275,8 @@ TEST_F(OccMatMixerTest, BeginIterFlattensSave)
     occmat.init(cell, l_channel, nspin, npol);
 
     OccMatMixer mixer;
-    mixer.init(&cell, &l_channel, &flat_index, nspin, total_size(nspin));
+    const int size = total_size(nspin);
+    mixer.init(&cell, &l_channel, &flat_index, nspin, size, 0.25);
 
     for (int m = 0; m < block; m++)
     {
@@ -293,25 +297,25 @@ TEST_F(OccMatMixerTest, OnsiteFirstProjectionAndIndependentSpinHistory)
     occupation.init(cell, l_channel, 2, 1);
     OccMatMixer mixer;
     const int size = total_size(2);
-    mixer.init(&cell, &l_channel, &flat_index, 2, size);
+    mixer.init(&cell, &l_channel, &flat_index, 2, size, 0.25);
     std::vector<double> up(block, 0.2);
     std::vector<double> down(block, 0.6);
-    mixer.mix_onsite_block(0, 0, up, 0.25);
-    mixer.mix_onsite_block(0, 1, down, 0.25);
+    mixer.mix_onsite_block(0, 0, up);
+    mixer.mix_onsite_block(0, 1, down);
     EXPECT_DOUBLE_EQ(up[0], 0.2);
     EXPECT_DOUBLE_EQ(down[0], 0.6);
     EXPECT_TRUE(mixer.mixed_block(0, 0, block).empty());
     up.assign(block, 0.8);
     down.assign(block, 0.2);
-    mixer.mix_onsite_block(0, 0, up, 0.25);
-    mixer.mix_onsite_block(0, 1, down, 0.25);
+    mixer.mix_onsite_block(0, 0, up);
+    mixer.mix_onsite_block(0, 1, down);
     EXPECT_NEAR(up[0], 0.35, 1e-15);
     EXPECT_NEAR(down[0], 0.5, 1e-15);
     EXPECT_DOUBLE_EQ(mixer.raw_block(0, 0, block)[0], 0.8);
     EXPECT_EQ(mixer.mixed_block(0, 0, block), up);
     // Another atom has no previous matrix, and must not inherit atom 0's history.
     std::vector<double> other(block, 0.9);
-    mixer.mix_onsite_block(1, 0, other, 0.25);
+    mixer.mix_onsite_block(1, 0, other);
     EXPECT_DOUBLE_EQ(other[0], 0.9);
 }
 
@@ -324,10 +328,10 @@ TEST_F(OccMatMixerTest, SeededOnsiteMatrixAndPwRawSnapshot)
     occupation.set_flat(0, l_corr, 0, input);
     OccMatMixer mixer;
     const int size = total_size(2);
-    mixer.init(&cell, &l_channel, &flat_index, 2, size);
+    mixer.init(&cell, &l_channel, &flat_index, 2, size, 0.5);
     mixer.seed_save(occupation);
     std::vector<double> raw(block, 0.8);
-    mixer.mix_onsite_block(0, 0, raw, 0.5);
+    mixer.mix_onsite_block(0, 0, raw);
     EXPECT_NEAR(raw[0], 0.6, 1e-15);
     occupation.copy_to_save(cell, l_channel);
     mixer.begin_iter(occupation);

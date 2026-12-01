@@ -39,6 +39,7 @@ void Plus_U_Base::init_base(
     const double uramping,
     const int init_occ_mat,
     const int mixing_dftu,
+    const double mixing_beta,
     const DFTU_BASE::OccmatSocLayout &soc_layout)
 {
     ModuleBase::TITLE("Plus_U_Base", "init_base");
@@ -118,7 +119,7 @@ void Plus_U_Base::init_base(
     if (mixing_dftu != 0)
     {
         this->occ_mixer_.reset(new OccMatMixer());
-        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, nspin, pot_index);
+        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, nspin, pot_index, mixing_beta);
     }
 
     if (yukawa_potential)
@@ -229,6 +230,16 @@ bool Plus_U_Base::u_converged()
         }
     }
     return true;
+}
+
+void Plus_U_Base::update_occupation(const int atom, const int l, const int spin,
+                                   std::vector<double>& occupation)
+{
+    if (this->has_occ_mixer())
+    {
+        this->occ_mixer().mix_onsite_block(atom, spin, occupation);
+    }
+    this->occmat_.set_flat(atom, l, spin, occupation);
 }
 
 // cal_occ_pw() is implemented as free function DFTU_BASE::cal_occ_pw

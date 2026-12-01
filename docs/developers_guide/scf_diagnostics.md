@@ -179,6 +179,13 @@ where not observed; missing values are not replaced with zero.
 `mixing_dftu=true` now acts on LCAO onsite occupations before the Hubbard
 potential and its band-energy replacement correction are constructed. It uses
 `n_next = beta*n_projected + (1-beta)*n_previous_input`, with `mixing_beta`.
+The resolved `mixing_beta` is supplied at DFT+U initialization and owned by
+`OccMatMixer`; charge-mixing initialization does not configure it. Within the
+existing atom/spin loop, `compute_occ_from_dmr` only projects the DMR into a
+fresh buffer, `Plus_U_Base::update_occupation` mixes and commits that block,
+and `cal_pot_onsite` constructs the potential. The diagnostic observer uses
+only the pure projection and never advances occupation history. This preserves
+the existing SCF/Hamiltonian execution order and per-block mixing.
 The first unseeded projection passes through; file-loaded occupations seed the
 previous input. `init_occ_mat=2` remains fixed and is never mixed. PW retains
 its existing reuse of charge-history coefficients; this is not an independent

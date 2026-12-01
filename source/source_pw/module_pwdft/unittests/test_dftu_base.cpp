@@ -122,6 +122,7 @@ void DFTUBaseTest::init_dftu_for_spin(
         0.0, // uramping
         0,   // init_occ_mat
         0,   // mixing_dftu
+        0.4, // mixing_beta
         soc_layout);
 }
 
@@ -151,7 +152,7 @@ TEST_F(DFTUBaseTest, InitBaseSeedsURampingState)
     const std::vector<double> hubbard_u = {5.0};
 
     dftu.init_base(
-        ucell, 1, 2, l_channel, false, 0.5, "", "", "none", "cpu", hubbard_u, 0.5, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
+        ucell, 1, 2, l_channel, false, 0.5, "", "", "none", "cpu", hubbard_u, 0.5, 0, 0, 0.4, DFTU_BASE::SOC_LAYOUT_PAULI);
 
     EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
     dftu.uramping_update();
@@ -169,7 +170,7 @@ TEST_F(DFTUBaseTest, SmallPositiveRampClampsAndRequiresTarget)
     const std::vector<int> channels = {2};
     const std::vector<double> target = {0.005};
     dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
-                   target, 0.002, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
+                   target, 0.002, 0, 0, 0.4, DFTU_BASE::SOC_LAYOUT_PAULI);
     EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
     EXPECT_FALSE(dftu.u_converged());
     dftu.uramping_update();
@@ -219,7 +220,7 @@ TEST_F(DFTUBaseTest, InitBaseComputesMixedOrbitalOffsetsForSpinModes)
         multi_cell.set_iat2iwt(npol);
         Plus_U_Base dftu;
         dftu.init_base(
-            multi_cell, npol, nspin, l_channel, false, 0.5, "", "", "none", "cpu", hubbard_u, 0.0, 0, 0,
+            multi_cell, npol, nspin, l_channel, false, 0.5, "", "", "none", "cpu", hubbard_u, 0.0, 0, 0, 0.4,
             DFTU_BASE::SOC_LAYOUT_PAULI);
 
         const std::vector<int> &index = dftu.get_uterm_mat_index();
@@ -295,6 +296,7 @@ TEST_F(DFTUBaseTest, InitOccMat1BuildsPotentialFromFile)
         0.0, // uramping
         1,   // init_occ_mat
         0,   // mixing_dftu
+        0.4, // mixing_beta
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());
@@ -405,6 +407,7 @@ TEST_F(DFTUBaseTest, InitOccMat2BuildsPotentialFromFileAndIsStable)
         0.0, // uramping
         2,   // init_occ_mat — mode 2: fixed matrix
         0,   // mixing_dftu
+        0.4, // mixing_beta
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());
@@ -451,4 +454,55 @@ int main(int argc, char **argv)
     MPI_Finalize();
 #endif
     return result;
+}
+
+// The resolved beta belongs to DFT+U initialization, before any SCF charge setup.
+TEST_F(DFTUBaseTest, UpdateOccupationUsesInitializedBetaAndIndependentSpinHistory)
+{
+    const std::vector<int> channels = {2};
+    const std::vector<double> target = {1.0};
+    for (const double beta : {0.25, 0.6})
+    {
+        Plus_U_Base dftu;
+        dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
+                       target, 0.0, 0, 1, beta, DFTU_BASE::SOC_LAYOUT_PAULI);
+        std::vector<double> up(25, 0.2);
+        std::vector<double> down(25, 0.6);
+        dftu.update_occupation(0, 2, 0, up);
+        dftu.update_occupation(0, 2, 1, down);
+        EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 0, 0, 0), 0.2);
+        EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 1, 0, 0), 0.6);
+        EXPECT_TRUE(dftu.occ_mixer().raw_block(0, 0, 25).empty());
+
+        up.assign(25, 0.8);
+        down.assign(25, 0.2);
+        dftu.update_occupation(0, 2, 0, up);
+        dftu.update_occupation(0, 2, 1, down);
+        const std::vector<double> raw = dftu.occ_mixer().raw_block(0, 0, 25);
+        const std::vector<double> mixed = dftu.occ_mixer().mixed_block(0, 0, 25);
+        ASSERT_EQ(raw.size(), 25u);
+        ASSERT_EQ(mixed.size(), 25u);
+        for (int m = 0; m < 25; ++m)
+        {
+            EXPECT_NEAR(up[m], beta * 0.8 + (1.0 - beta) * 0.2, 1e-15);
+            EXPECT_NEAR(down[m], beta * 0.2 + (1.0 - beta) * 0.6, 1e-15);
+            EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 0, m / 5, m % 5), up[m]);
+            EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 1, m / 5, m % 5), down[m]);
+            EXPECT_DOUBLE_EQ(raw[m], 0.8);
+            EXPECT_DOUBLE_EQ(mixed[m], up[m]);
+        }
+    }
+}
+
+TEST_F(DFTUBaseTest, UpdateOccupationWithoutMixerCommitsRawBlock)
+{
+    Plus_U_Base dftu;
+    init_dftu(dftu, false);
+    ASSERT_FALSE(dftu.has_occ_mixer());
+    std::vector<double> occupation(25, 0.7);
+    dftu.update_occupation(0, 2, 0, occupation);
+    occupation.assign(25, 0.3);
+    dftu.update_occupation(0, 2, 0, occupation);
+    EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 0, 0, 0), 0.3);
+    EXPECT_DOUBLE_EQ(occupation[0], 0.3);
 }

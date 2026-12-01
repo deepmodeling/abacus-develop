@@ -167,20 +167,15 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_hubbard_atoms
         if (!this->dftu->is_occmat_ready())
         {
             assert(dmr != nullptr);
-            DFTU_LCAO::project_occ_from_dmr(*this->ucell,
-                                            iat0,
-                                            this->nspin,
-                                            adjs,
-                                            pv,
-                                            this->nlm_tot,
-                                            *dmr,
-                                            occ);
-            if (this->dftu->has_occ_mixer())
-            {
-                const double beta = this->dftu->occ_mixer().beta();
-                this->dftu->occ_mixer().mix_onsite_block(iat0, this->current_spin, occ, beta);
-            }
-            this->dftu->occmat().set_flat(iat0, target_L, this->current_spin, occ);
+            DFTU_LCAO::compute_occ_from_dmr(*this->ucell,
+                                             iat0,
+                                             this->nspin,
+                                             adjs,
+                                             pv,
+                                             this->nlm_tot,
+                                             *dmr,
+                                             occ);
+            this->dftu->update_occupation(iat0, target_L, this->current_spin, occ);
         }
         else
         {
@@ -372,7 +367,7 @@ hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::observe_scf_occupations() con
                 }
             }
             const hamilt::HContainer<double>* dmr = this->dm_->get_dmr_ptr(spin + 1);
-            DFTU_LCAO::project_occ_from_dmr(*this->ucell, iat, this->nspin, adjs, *pv,
+            DFTU_LCAO::compute_occ_from_dmr(*this->ucell, iat, this->nspin, adjs, *pv,
                                            this->nlm_tot, *dmr, block.raw_output);
             blocks.push_back(block);
         }

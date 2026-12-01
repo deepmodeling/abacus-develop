@@ -118,6 +118,7 @@ void LCAO_domain::set_pot(
                        PARAM.globalv.uramping,
                        inp.init_occ_mat,
                        inp.mixing_dftu,
+                       inp.mixing_beta,
                        occmat_soc_layout);
     }
 

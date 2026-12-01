@@ -250,10 +250,6 @@ void module_charge::chgmixing_ks_lcao(const int iter, // scf iteration number
     if (iter == 1)
     {
         p_chgmix->mix_reset(); // init mixing
-        if (dftu.has_occ_mixer())
-        {
-            dftu.occ_mixer().set_beta(p_chgmix->get_mixing_beta());
-        }
         p_chgmix->reset_scf_history(iter_limit);
         // this output will be removed once the feeature is stable
         if (dftu.get_uramping() > 0.0)

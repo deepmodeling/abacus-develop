@@ -7,8 +7,10 @@ void OccMatMixer::init(const UnitCell* cell,
                        const std::vector<int>* l_channel,
                        const std::vector<int>* flat_index,
                        const int nspin,
-                       const int total_size)
+                       const int total_size,
+                       const double beta)
 {
+    this->beta_ = beta;
     this->cell_ = cell;
     this->l_channel_ = l_channel;
     this->index_ = flat_index;
@@ -69,7 +71,7 @@ int OccMatMixer::block_offset(const int atom, const int spin) const
 }
 
 void OccMatMixer::mix_onsite_block(const int atom, const int spin,
-                                  std::vector<double>& occupation, const double beta)
+                                  std::vector<double>& occupation)
 {
     const int offset = this->block_offset(atom, spin);
     if (offset < 0 || offset + occupation.size() > this->uom_.size())
@@ -83,7 +85,7 @@ void OccMatMixer::mix_onsite_block(const int atom, const int spin,
         this->raw_[index] = occupation[i];
         if (initialized)
         {
-            occupation[i] = beta * occupation[i] + (1.0 - beta) * this->uom_save_[index];
+            occupation[i] = this->beta_ * occupation[i] + (1.0 - this->beta_) * this->uom_save_[index];
         }
         this->uom_[index] = occupation[i];
         this->uom_save_[index] = occupation[i];
