@@ -469,6 +469,7 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_pw_init.o\
     dfpt_pw_q0.o\
     dfpt_pw_run.o\
+    dfpt_pw_orbit.o\
     dfpt_pw_solve.o\
     dfpt_q0.o\
     dfpt_q0_pos.o\

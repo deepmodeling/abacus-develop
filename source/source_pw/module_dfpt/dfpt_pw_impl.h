@@ -113,6 +113,16 @@ class DFPT_PW::Impl
     /// to G-list map the joint projection consumes
     bool init_orbit_projection();
 
+    // Joint Gamma SCF with projected densities and one common history;
+    // the mode family is explicit and never changes max_iter_.
+    double solve_response_orbit(int q_idx, bool electric_field);
+    void prepare_orbit_mode(int q_idx, int mode, bool electric_field);
+    void solve_orbit_mode(
+        int q_idx,
+        int mode,
+        bool electric_field,
+        const std::vector<std::complex<double>> &potential);
+
     std::vector<ModeOpImage> orbit_ops_;
     std::vector<int> orbit_ixyz2ipw_;
     bool orbit_ready_ = false;

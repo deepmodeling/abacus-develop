@@ -4,6 +4,7 @@ set(SOURCES
     dfpt_pw.cpp
     dfpt_pw_init.cpp
     dfpt_pw_run.cpp
+    dfpt_pw_orbit.cpp
     dfpt_pw_solve.cpp
     dfpt_pw_q0.cpp
     dfpt_pw_data.cpp

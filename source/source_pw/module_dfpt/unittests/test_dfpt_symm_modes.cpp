@@ -144,3 +144,94 @@ TEST(DFPTRhogRotate, NegativeEdgeHarmonicUsesItsSignedMillerIndex)
     const double error = std::abs(output[target] - expected);
     EXPECT_NEAR(error, 0.0, 1.0e-12);
 }
+
+TEST(DFPTModeImages, IncompleteAtomMapIsRejected)
+{
+    const ModuleBase::Matrix3 identity;
+    const ModuleBase::Vector3<double> zero;
+    const std::vector<std::vector<int>> images = {{0}};
+    const std::vector<ModuleDFPT::ModeOpImage> ops =
+        ModuleDFPT::build_mode_images(identity, &identity, &zero, images, 1, 2);
+    EXPECT_TRUE(ops.empty());
+}
+
+TEST(DFPTModeImages, NonPermutationAtomMapIsRejected)
+{
+    const ModuleBase::Matrix3 identity;
+    const ModuleBase::Vector3<double> zero;
+    const std::vector<std::vector<int>> images = {{0, 0}};
+    const std::vector<ModuleDFPT::ModeOpImage> ops =
+        ModuleDFPT::build_mode_images(identity, &identity, &zero, images, 1, 2);
+    EXPECT_TRUE(ops.empty());
+}
+
+TEST(DFPTGammaMatrix, CompletesTheCyclicKStarAndTimeReversal)
+{
+    // A representative contributes the rank-one tensor v*v^dagger with
+    // v=(1,2i,3). Its three C3 star members have vectors (1,2i,3),
+    // (3,1,2i), (2i,3,1). Adding their TR conjugates gives diagonal
+    // (1+4+9)/3 and every off-diagonal equal to 1, independently of
+    // arbitrary phases of the representative v.
+    const ModuleBase::Matrix3 cyclic(0, 0, 1, 1, 0, 0, 0, 1, 0);
+    const std::complex<double> amplitudes[3] = {{1, 0}, {0, 2}, {3, 0}};
+    ModuleBase::ComplexMatrix matrix(3, 3, true);
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            matrix(i, j) = amplitudes[i] * std::conj(amplitudes[j]);
+        }
+    }
+    std::vector<ModuleDFPT::ModeOpImage> ops(3);
+    ops[0].rot_cart = ModuleBase::Matrix3();
+    ops[1].rot_cart = cyclic;
+    ops[2].rot_cart = cyclic * cyclic;
+    for (ModuleDFPT::ModeOpImage &op : ops)
+    {
+        op.image_atom = {0};
+    }
+    ModuleDFPT::reconstruct_gamma_matrix(ops, matrix);
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            const double expected = i == j ? 14.0 / 3.0 : 1.0;
+            EXPECT_NEAR(matrix(i, j).real(), expected, 1.0e-12);
+            EXPECT_EQ(matrix(i, j).imag(), 0.0);
+        }
+    }
+}
+
+TEST(DFPTGammaMatrix, AtomExchangeCreditsBothDisplacementIndices)
+{
+    ModuleBase::ComplexMatrix matrix(6, 6, true);
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        matrix(direction, direction) = 2.0;
+        matrix(direction + 3, direction + 3) = 6.0;
+        matrix(direction, direction + 3) = 1.0;
+        matrix(direction + 3, direction) = 1.0;
+    }
+    std::vector<ModuleDFPT::ModeOpImage> ops(2);
+    ops[0].rot_cart = ModuleBase::Matrix3();
+    ops[0].image_atom = {0, 1};
+    ops[1].rot_cart = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, -1);
+    ops[1].image_atom = {1, 0};
+    ModuleDFPT::reconstruct_gamma_matrix(ops, matrix);
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        EXPECT_EQ(matrix(direction, direction).real(), 4.0);
+        EXPECT_EQ(matrix(direction + 3, direction + 3).real(), 4.0);
+        EXPECT_EQ(matrix(direction, direction + 3).real(), 1.0);
+        EXPECT_EQ(matrix(direction + 3, direction).real(), 1.0);
+    }
+    const ModuleBase::ComplexMatrix reference = matrix;
+    ModuleDFPT::reconstruct_gamma_matrix(ops, matrix);
+    for (int i = 0; i < 6; ++i)
+    {
+        for (int j = 0; j < 6; ++j)
+        {
+            EXPECT_EQ(matrix(i, j), reference(i, j));
+        }
+    }
+}

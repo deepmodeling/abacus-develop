@@ -213,6 +213,7 @@ if(ENABLE_MPI)
             ../dfpt_pw.cpp
             ../dfpt_pw_init.cpp
             ../dfpt_pw_run.cpp
+            ../dfpt_pw_orbit.cpp
             ../dfpt_symm.cpp
             ../dfpt_pw_solve.cpp
             ../dfpt_pw_q0.cpp

@@ -1,6 +1,7 @@
 #ifndef DFPT_SYMM_H
 #define DFPT_SYMM_H
 
+#include "source_base/complexmatrix.h"
 #include "source_base/matrix3.h"
 #include "source_base/vector3.h"
 
@@ -138,6 +139,17 @@ void project_drho_modes(
     int fftnx,
     int fftny,
     int fftnz);
+
+/** Complete the Gamma k-star sum of a Cartesian bilinear response.
+ *
+ * For the IBZ weighted matrix M, return average_g U_g M U_g^T, with
+ * U_g the joint atom/Cartesian-direction action. Include the conjugate
+ * partners at Gamma for the nonmagnetic time-reversal completion. This reconstructs
+ * the missing star contributions after solving in the projected SCF
+ * potential. It does not fix an incorrect potential or an unconverged
+ * response. Wavefunctions are never averaged across band gauges.
+ */
+void reconstruct_gamma_matrix(const std::vector<ModeOpImage> &ops, ModuleBase::ComplexMatrix &matrix);
 
 } // namespace ModuleDFPT
 #endif // DFPT_SYMM_H
