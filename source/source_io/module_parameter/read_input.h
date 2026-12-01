@@ -5,7 +5,6 @@
 #include "source_io/module_parameter/parameter.h"
 
 #include <fstream>
-#include <map>
 #include <sstream>
 #include <string>
 
@@ -153,12 +152,8 @@ class ReadInput
     void item_deepks();
     // items for real time tddft
     void item_rt_tddft();
-    void item_td_amplitudes();
     void add_td_real_item(Input_Item& item, std::vector<double> Input_para::*field,
                           const char* default_value, const char* unit, const char* availability);
-    std::string normalize_td_amplitudes(Parameter& param);
-    // Parser-only compatibility data, keyed by td_ttype; never broadcast or written to INPUT.
-    std::map<int, std::vector<double>> legacy_td_amplitudes;
     // items for td-ofdft
     void item_tdofdft();
     // items for linear response tddft

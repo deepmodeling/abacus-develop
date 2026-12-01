@@ -120,54 +120,22 @@ void check_waveform_shapes(const Input_para& input, const std::array<std::size_t
     }
 }
 
-std::string td_amplitude_error(const Input_para& input)
+void check_td_amplitudes(const Input_para& input)
 {
     const bool periodic = input.td_stype == 3;
     const char* label = periodic ? "td_dipole_moment" : "td_efield_amp";
     const std::vector<double>& values = periodic ? input.td_dipole_moment : input.td_efield_amp;
     if (values.empty() || values.size() != input.td_ttype.size())
     {
-        return std::string(label) + " must contain one value per td_ttype entry.\n";
+        ModuleBase::WARNING_QUIT("ReadInput", std::string(label) + " must contain one value per td_ttype entry.");
     }
     for (double value: values)
     {
         if (!std::isfinite(value))
         {
-            return std::string(label) + " must contain finite values.\n";
+            ModuleBase::WARNING_QUIT("ReadInput", std::string(label) + " must contain finite values.");
         }
     }
-    return "";
-}
-
-bool supplied_td_item(const std::vector<Input_Item*>& items, const char* label)
-{
-    return std::any_of(items.begin(), items.end(), [label](const Input_Item* item) { return item->label == label; });
-}
-
-std::string resolve_legacy_fields(Input_para& input, const std::map<int, std::vector<double>>& legacy)
-{
-    const std::array<double, 5> defaults = {{0.25, 2.74, 2.74, 1.0, 0.27}};
-    for (const auto& entry: legacy)
-    {
-        const std::size_t count = std::count(input.td_ttype.begin(), input.td_ttype.end(), entry.first);
-        if (count != 0 && count != entry.second.size())
-        {
-            return "Legacy amplitude list length must match the occurrences of td_ttype " + std::to_string(entry.first) + ".\n";
-        }
-    }
-    std::array<std::size_t, 5> used = {};
-    for (const int type: input.td_ttype)
-    {
-        if (type < 0 || type >= static_cast<int>(defaults.size()))
-        {
-            return "td_ttype must contain values from 0 to 4.\n";
-        }
-        const auto it = legacy.find(type);
-        const double amplitude = it == legacy.end() ? defaults[type] : it->second[used[type]];
-        ++used[type];
-        input.td_efield_amp.push_back(amplitude);
-    }
-    return "";
 }
 
 } // namespace
@@ -185,11 +153,7 @@ void check_td_efield_parameters(const Input_para& input)
         ModuleBase::WARNING_QUIT("ReadInput",
                                  "td_ttype and td_vext_dire must contain the same number of fields.");
     }
-    const std::string amplitude_error = td_amplitude_error(input);
-    if (!amplitude_error.empty())
-    {
-        ModuleBase::WARNING_QUIT("ReadInput", amplitude_error);
-    }
+    check_td_amplitudes(input);
     for (const int direction: input.td_vext_dire)
     {
         if (direction < 1 || direction > 3)
@@ -256,81 +220,6 @@ void ReadInput::add_td_real_item(Input_Item& item, std::vector<double> Input_par
         parse_expression(item.str_values, para.input.*field);
     };
     add_item(item);
-}
-
-std::string ReadInput::normalize_td_amplitudes(Parameter& param)
-{
-    Input_para& input = param.input;
-    const bool has_field = supplied_td_item(readvalue_items, "td_efield_amp");
-    const bool has_moment = supplied_td_item(readvalue_items, "td_dipole_moment");
-    if (input.td_stype == 3)
-    {
-        if (has_field || !legacy_td_amplitudes.empty())
-        {
-            return "Use td_dipole_moment (e*Bohr) for td_stype=3; electric-field amplitudes are invalid.\n";
-        }
-        input.td_efield_amp.clear();
-        if (!has_moment)
-        {
-            return "td_stype=3 requires one explicit td_dipole_moment per td_ttype entry.\n";
-        }
-        return td_amplitude_error(input);
-    }
-    if (has_moment)
-    {
-        return "td_dipole_moment requires td_stype=3.\n";
-    }
-    if (has_field)
-    {
-        if (!legacy_td_amplitudes.empty())
-        {
-            return "Do not mix td_efield_amp with legacy waveform-specific amplitude keywords.\n";
-        }
-        if (input.init_vecpot)
-        {
-            return "td_efield_amp requires analytic fields (init_vecpot=false).\n";
-        }
-        return td_amplitude_error(input);
-    }
-    input.td_efield_amp.clear();
-    if (input.init_vecpot)
-    {
-        return "";
-    }
-    return resolve_legacy_fields(input, legacy_td_amplitudes);
-}
-
-void ReadInput::item_td_amplitudes()
-{
-    {
-        Input_Item item("td_efield_amp");
-        item.annotation = "electric-field scales in component order";
-        item.description = "For analytic fields (init_vecpot=false), supply one signed electric-field scale per td_ttype entry in list order. Omit for waveform defaults. Supersine uses the carrier scale. Legacy per-waveform amplitude keywords cannot be combined with this list.";
-        sync_doublevec(input.td_efield_amp, para.input.td_efield_amp.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_efield_amp, "by waveform: 0.25, 2.74, 2.74, 1.0, 0.27", "V/Angstrom", "esolver_type==tddft and td_stype in [0, 1, 2]");
-    }
-    {
-        Input_Item item("td_dipole_moment");
-        item.annotation = "periodic source moments in component order";
-        item.description = "One signed moment coefficient per td_ttype entry. Required for periodic Gaussian dipoles; the time profile multiplies this moment.";
-        sync_doublevec(input.td_dipole_moment, para.input.td_dipole_moment.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_dipole_moment, "empty", "e*Bohr", "esolver_type==tddft and td_stype==3");
-    }
-    const char* names[] = {"td_gauss_amp", "td_trape_amp", "td_trigo_amp", "td_heavi_amp", "td_supsine_amp"};
-    for (int type = 0; type < 5; ++type)
-    {
-        Input_Item item(names[type]);
-        item.annotation = "legacy waveform-specific electric-field amplitude";
-        item.category = "Real-Time TDDFT (Common)";
-        item.type = "Vector of Real";
-        item.description = "Compatibility input in occurrence order for this waveform. Prefer td_efield_amp.";
-        item.unit = "V/Angstrom";
-        item.set_availability("esolver_type==tddft and td_stype in [0, 1, 2] and td_ttype contains " + std::to_string(type));
-        item.read_value = [this, type](const Input_Item& item, Parameter&) {
-            parse_expression(item.str_values, legacy_td_amplitudes[type]);
-        };
-        this->add_item(item);
-    }
 }
 
 void ReadInput::item_rt_tddft()
@@ -761,22 +650,56 @@ For a nonorthogonal LCAO basis:
         sync_doublevec(input.td_dipole_width, para.input.td_dipole_width.size(), 0.0);
         add_td_real_item(item, &Input_para::td_dipole_width, "empty", "Bohr", "esolver_type==tddft and td_stype==3");
     }
-    this->item_td_amplitudes();
+    {
+        Input_Item item("td_efield_amp");
+        item.annotation = "electric-field amplitude of each component";
+        item.description = "For analytic fields (init_vecpot=false), supply one signed electric-field coefficient per td_ttype entry, in input order. "
+                           "If omitted, every component uses 0.25 V/Angstrom. For a supersine pulse this coefficient scales the carrier.";
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (para.inp.td_stype == 3 || para.inp.init_vecpot)
+            {
+                para.input.td_efield_amp.clear();
+            }
+            else if (!item.is_read())
+            {
+                para.input.td_efield_amp.assign(para.inp.td_ttype.size(), 0.25);
+            }
+        };
+        sync_doublevec(input.td_efield_amp, para.input.td_efield_amp.size(), 0.0);
+        add_td_real_item(item, &Input_para::td_efield_amp, "0.25", "V/Angstrom",
+                         "esolver_type==tddft and td_stype in [0, 1, 2]");
+    }
+    {
+        Input_Item item("td_dipole_moment");
+        item.annotation = "source dipole moment of each component";
+        item.description = "Mode 3 requires one signed source dipole moment per td_ttype entry, in input order. "
+                           "Multiply this coefficient by the dimensionless time waveform to obtain the instantaneous moment.";
+        item.reset_value = [](const Input_Item&, Parameter& para) {
+            if (para.inp.td_stype != 3)
+            {
+                para.input.td_dipole_moment.clear();
+            }
+        };
+        sync_doublevec(input.td_dipole_moment, para.input.td_dipole_moment.size(), 0.0);
+        add_td_real_item(item, &Input_para::td_dipole_moment, "empty", "e*Bohr", "esolver_type==tddft and td_stype==3");
+    }
     {
         Input_Item item("td_ttype");
-        item.annotation = "type of electric field in time domain";
+        item.annotation = "time waveform of each external source";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of Integer";
-        item.description = R"(Specifies one time-domain type for each external electric field. Its number of values must equal that of `td_vext_dire`. Parameters belonging to each type must provide exactly one value for every occurrence of that type, in occurrence order; fields with a repeated direction are added.
+        item.description = R"(Select one time waveform per component, in the same order as `td_vext_dire`. Waveform-specific parameters follow the occurrence order of that waveform type.
 
-The formulas below use Hartree atomic units. For every ordinary input frequency $f$, $\omega=2\pi f$; $\Delta t=\mathtt{td\_dt}$; and $E_0$ is the component scale from td_efield_amp (or td_dipole_moment for mode 3). A step-valued parameter $n_q$ represents the physical time $t_q=n_q\Delta t$.
-* `0`: Gaussian pulse, $E(t)=E_0\cos\left[\omega(t-t_0)+\varphi\right]\mathrm{e}^{-(t-t_0)^2/(2\sigma^2)}$, where $t_0=\mathtt{td\_gauss\_t0}\Delta t$.
-* `1`: Trapezoid pulse, $E(t)=E_0g(t)\cos(\omega t+\varphi)$. With $t_1=\mathtt{td\_trape\_t1}\Delta t$, $t_2=\mathtt{td\_trape\_t2}\Delta t$, and $t_3=\mathtt{td\_trape\_t3}\Delta t$, the envelope is $g(t)=t/t_1$ for $0\leqslant t\lt t_1$, $g(t)=1$ for $t_1\leqslant t\lt t_2$, $g(t)=(t_3-t)/(t_3-t_2)$ for $t_2\leqslant t\lt t_3$, and $g(t)=0$ otherwise.
-* `2`: Trigonometric pulse, $E(t)=E_0\cos(\omega_1t+\varphi_1)\sin^2(\omega_2t+\varphi_2)$.
-* `3`: Heaviside pulse defined on electronic steps. With $n_0=\mathtt{td\_heavi\_t0}$, $E(n)=E_0$ for $n\lt n_0$ and $E(n)=0$ for $n\geqslant n_0$.
-* `4`: Finite-support supersine pulse. For $t_{\mathrm{s}}\lt t\lt t_{\mathrm{e}}$, the envelope is $f(t)=\left\{\sin\left[\pi\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}\right]\right\}^{\frac{\pi}{\sigma}\left|\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}-\frac{1}{2}\right|}$ and the electric field is $E(t)=E_0\left\{f(t)\cos\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]+\frac{\dot{f}(t)}{\omega}\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\right\}$. The corresponding analytic vector potential is $\boldsymbol{A}(t)=-\frac{E_0}{\omega}f(t)\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\hat{\boldsymbol{e}}$, with $\boldsymbol{E}(t)=-\partial\boldsymbol{A}(t)/\partial t$. The envelope, electric field, and vector potential are zero at the pulse boundaries and outside the interval.
+For component $s$, let $w_s(t)$ be its dimensionless waveform. In modes 0, 1 and 2 the electric field is $E_s(t)=E_{s,0}w_s(t)$, where `td_efield_amp` supplies $E_{s,0}$ in V/Angstrom (default 0.25 per component). In mode 3 the source dipole moment is $p_s(t)=p_{s,0}w_s(t)$, where `td_dipole_moment` supplies $p_{s,0}$ in e*Bohr along `td_vext_dire`. The spatial potential of each dipole is scaled by this moment.
 
-In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine field, so a residual at the numerical-quadrature accuracy scale may remain.)";
+The formulas below omit the component index $s$. An ordinary frequency $f$ gives $\omega=2\pi f$; $\Delta t$ is the electronic time step, and a step index $n$ gives the time $n\Delta t$. Use consistent time and frequency units.
+* `0`: Gaussian. $w(t)=\cos[\omega(t-t_0)+\varphi]\exp[-(t-t_0)^2/(2\sigma^2)]$, with $t_0=\mathtt{td\_gauss\_t0}\Delta t$.
+* `1`: Trapezoid. $w(t)=g(t)\cos(\omega t+\varphi)$, with $t_1,t_2,t_3$ given by `td_trape_t1`, `td_trape_t2`, `td_trape_t3` times $\Delta t$. The envelope is $t/t_1$ for $0\leqslant t\lt t_1$, one for $t_1\leqslant t\lt t_2$, $(t_3-t)/(t_3-t_2)$ for $t_2\leqslant t\lt t_3$, and zero otherwise.
+* `2`: Trigonometric. $w(t)=\cos(\omega_1t+\varphi_1)\sin^2(\omega_2t+\varphi_2)$.
+* `3`: Heaviside. At electronic step $n$, $w=1$ for $n\lt \mathtt{td\_heavi\_t0}$ and $w=0$ otherwise.
+* `4`: Supersine. Let $t_{\rm start}$ and $t_{\rm end}$ be the pulse boundary times, $u=(t-t_{\rm start})/(t_{\rm end}-t_{\rm start})$ and $\theta=\omega[t-(t_{\rm start}+t_{\rm end})/2]+\varphi$. Inside the pulse, $g(t)=[\sin(\pi u)]^{(\pi/\sigma)|u-1/2|}$ and $w(t)=g(t)\cos\theta+\dot g(t)\sin\theta/\omega$, where $\dot g$ is the time derivative of $g$. The waveform is zero at both boundaries and outside the pulse.
+
+For an electric field with supersine shape, the analytic vector potential along the selected direction is $A(t)=-E_0g(t)\sin\theta/\omega$ in Hartree atomic units, with $E=-\partial A/\partial t$. In velocity and hybrid gauges, propagation uses Simpson integration of the sampled electric field, so the final vector potential can have a small quadrature residual.)";
         item.default_value = "0";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {

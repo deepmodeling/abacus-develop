@@ -37,7 +37,7 @@ td_tend           2
 td_lcut1          0.05
 td_lcut2          0.95
 td_gauss_freq     1.164656 0.029116
-td_gauss_amp      2.0 5.0
+td_efield_amp      2.0 5.0
 td_gauss_phase    2*0.0
 td_gauss_t0       2*70
 td_gauss_sigma    2*0.5

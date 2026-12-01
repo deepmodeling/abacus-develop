@@ -40,7 +40,7 @@ td_gauss_freq       2
 td_gauss_phase      0
 td_gauss_sigma      0.04
 td_gauss_t0         4
-td_gauss_amp        0.1
+td_efield_amp        0.1
 out_current         1
 out_level           ie
 td_propagator       2
