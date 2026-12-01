@@ -346,7 +346,7 @@ void ESolver_KS::iter_finish(
         }
     }
 
-    // 2.1) compute total and absolute spin magnetic moments for nspin=2 or nspin=4
+    // 2.1) compute magnetization for nspin=2 or nspin=4
     ucell.magnet.compute_mag(
         ucell.omega, this->chr.nrxx, this->chr.nxyz, this->chr.rho, this->inp_->nspin, two_fermi, this->inp_->nelec,
         this->pelec->nelec_spin.data());

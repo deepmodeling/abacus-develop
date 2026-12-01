@@ -19,18 +19,17 @@ public:
     /// @brief notice : bcast (MPI operation) is done in unitcell
     std::vector<double> start_mag;
 
-    /// @brief Signed total spin magnetic moment for nspin=2: N_up - N_down, in Bohr magnetons per cell.
+    /// @brief tot_mag : spin up - spin down (nelup - neldw)
     double tot_mag;
 
-    /// @brief Total spin magnetic moment vector for nspin=4, in Bohr magnetons per cell.
+    /// @brief non-collinear total magnetic moment
     double tot_mag_nc[3]={0.0};
 
-    /// @brief Integral of the local spin magnetic moment density magnitude, in Bohr magnetons per cell.
-    /// Uses |n_up - n_down| for nspin=2 and the local vector magnitude for nspin=4; not an average or |tot_mag|.
+    /// @brief absolute magnetic moment
     double abs_mag;
 
     /**
-     * @brief Integrate total and absolute spin magnetic moments over the simulation cell.
+     * @brief Compute the magnetic moment.
      *
      * @param omega unit cell volume
      * @param nrxx number of grid points in real space
