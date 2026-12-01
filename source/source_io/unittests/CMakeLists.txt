@@ -3,6 +3,20 @@ abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
+# Keep the existing serial INPUT target and its compile definitions.
+target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
+target_sources(MODULE_IO_read_item_serial PRIVATE test_read_inp_exx_dftu.cpp)
+
+if(ENABLE_LIBRI_GPU)
+  # Exercise the real device probe while keeping DeviceContext free of MPI.
+  set_property(
+    SOURCE ${PROJECT_SOURCE_DIR}/source/source_base/module_device/device.cpp
+           TARGET_DIRECTORY MODULE_IO_read_input_serial
+    APPEND
+    PROPERTY COMPILE_DEFINITIONS __CUDA)
+  target_link_libraries(MODULE_IO_read_input_serial PRIVATE CUDA::cudart)
+endif()
+
 addtest(
   TARGET MODULE_IO_write_bands
   LIBS parameter base device symmetry
@@ -13,17 +27,17 @@ addtest(
           ../../source_cell/parallel_kpoints.cpp
           ../../source_cell/reciprocal_grid.cpp)
 
-addTest(
-  TARGET MODULE_IO_parse_command_line_test
-  SOURCES test_parse_command_line.cpp ../parse_command_line.cpp
-)
+addtest(TARGET MODULE_IO_parse_command_line_test
+        SOURCES test_parse_command_line.cpp ../parse_command_line.cpp)
 
 addtest(TARGET MODULE_IO_spin_tag SOURCES test_spin_tag.cpp)
 
 addtest(
-  TARGET MODULE_IO_libxc_r_suffix
-  SOURCES test_libxc_r_suffix.cpp
-          ../module_chgpot/libxc_r_suffix.cpp)
+  TARGET MODULE_IO_dftu_dc_check
+  SOURCES test_dftu_dc_check.cpp ../../source_lcao/module_dftu/dftu_dc_check.cpp)
+
+addtest(TARGET MODULE_IO_libxc_r_suffix
+        SOURCES test_libxc_r_suffix.cpp ../module_chgpot/libxc_r_suffix.cpp)
 
 addtest(TARGET MODULE_IO_frame_append SOURCES test_frame_append.cpp)
 
@@ -34,7 +48,8 @@ if(NOT ENABLE_MPI)
 endif()
 
 add_executable(
-  MODULE_IO_input_error_mpi test_read_input.cpp
+  MODULE_IO_input_error_mpi
+  test_read_input.cpp
   # io_input references stru_frame_io::extract_last_frame without linking cell.
   ../../source_cell/stru_frame_io.cpp)
 target_link_libraries(
@@ -52,10 +67,27 @@ foreach(
         duplicate_string_eof
         invalid_value
         invalid_dependency
+        unsupported_libxc_cuda
+        dftu_default
+        dftu_fll
+        dftu_amf
+        dftu_mixed0
+        dftu_mixed05
+        dftu_mixed1
+        dftu_alpha_below_zero
+        dftu_alpha_above_one
+        dftu_alpha_nonfinite
+        dftu_alpha_trailing
         out_dmk_zero_precision
         out_hsk_zero_precision
         out_mat_tk_zero_precision
+        out_mat_p_invalid_boolean
+        out_mat_p_invalid_precision
+        out_mat_p_extra_token
         valid)
+  if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
+    continue()
+  endif()
   add_test(
     NAME MODULE_IO_input_error_mpi_${input_case}
     COMMAND
@@ -84,9 +116,10 @@ abacus_copy_test_files(support INPUTs)
 addtest(
   TARGET MODULE_IO_input_test_para
   LIBS parameter base device io_input
-  SOURCES test_read_input_parallel.cpp
-          # io_input references stru_frame_io::extract_last_frame without linking cell.
-          ../../source_cell/stru_frame_io.cpp)
+  SOURCES
+    test_read_input_parallel.cpp
+    # io_input references stru_frame_io::extract_last_frame without linking cell.
+    ../../source_cell/stru_frame_io.cpp)
 
 add_test(
   NAME MODULE_IO_input_test_para_4
@@ -311,11 +344,9 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_IO_write_dmr_test
     LIBS parameter base device hcontainer
-    SOURCES test_write_dmr.cpp
-            ../module_dm/write_dmr.cpp
+    SOURCES test_write_dmr.cpp ../module_dm/write_dmr.cpp
             ../../source_cell/ucell_io.cpp
-            ../../source_basis/module_ao/parallel_orbitals.cpp
-           )
+            ../../source_basis/module_ao/parallel_orbitals.cpp)
 endif()
 
 addtest(
@@ -334,8 +365,10 @@ if(ENABLE_LIBRI)
   addtest(
     TARGET MODULE_IO_restart_exx_csr_test
     LIBS parameter base device
-    SOURCES test_restart_exx_csr.cpp ../module_restart/restart_exx_csr.cpp
-            ../module_hs/hs_sparse_io.cpp ../module_hs/lat_r_csr.cpp
+    SOURCES test_restart_exx_csr.cpp
+            ../module_restart/restart_exx_csr.cpp
+            ../module_hs/hs_sparse_io.cpp
+            ../module_hs/lat_r_csr.cpp
             ../../source_cell/ucell_io.cpp
             ../../source_basis/module_ao/parallel_orbitals.cpp
             tmp_mocks.cpp)
