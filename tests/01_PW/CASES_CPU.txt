@@ -140,3 +140,6 @@ scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
 dfpt_si_g
 dfpt_si_g_symm
+
+dfpt_si_g_aniso
+dfpt_si_g_aniso_full
