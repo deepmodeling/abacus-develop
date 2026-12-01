@@ -9,12 +9,14 @@ Now, `pyabacus` provides the following modules:
 - `Cell`: a module for the cell structure to bridge `ModuleNAO` in python module with users' input.
 - `ModuleBase`: a module for basic math functions.
 - `ModuleNAO`: a module for numerical atomic orbitals (NAO).
+- `ModuleGint`: periodic real-space AO grid integrals on the CPU.
 - `hsolver`: a module for solving the Hamiltonian.
 
 <!-- toc -->
 
 - [Installation](#installation)
 - [Two-center projector integrals](#two-center-projector-integrals)
+- [Periodic grid integrals](#periodic-grid-integrals)
 - [CI Examples](#ci-examples)
 - [License](#license)
 - [Test call](#test-call)
@@ -50,6 +52,29 @@ overlap, dx, dy, dz = table.snap(0, 0, 0, 0, 0, [0.4, 0.0, 0.0], True)
 ```
 
 The three derivatives are with respect to the ket centre at fixed bra. For one projector centre, stacking the overlap rows gives a matrix `X`. Its contribution to the nonlocal potential is `X @ si.coupling @ X.T` in Ry. `si.dij` follows radial projector order in the UPF. `si.snap_channels` identifies the original zero-based projector index and magnetic quantum number of each column. For orbital overlap or kinetic energy, tabulate `(ao, ao, "S", ...)` or `(ao, ao, "T", ...)` using the same two-center interface.
+
+## Periodic grid integrals
+
+`GridIntegrator` accepts an orbital collection built from ABACUS `.orb` files, lattice vectors as rows in Bohr, Cartesian atomic positions in Bohr, and one zero-based species index per atom. The mesh is uniform and unshifted in fractional coordinates. Arrays use C order with the last grid index varying fastest.
+
+```python
+import numpy as np
+from pyabacus.ModuleGint import GridIntegrator
+from pyabacus.ModuleNAO import RadialCollection
+
+ao = RadialCollection()
+ao.build(1, ["Si_dojo_6au_sz.orb"], "o")
+lattice = 15.3 * np.array([[0, .5, .5], [.5, 0, .5], [.5, .5, 0]])
+positions = np.array([[0, 0, 0], [.25, .25, .25]]) @ lattice
+mesh = (48, 48, 48)
+grid = GridIntegrator(lattice, positions, [0, 0], ao, mesh)
+s_blocks = grid.local_blocks(np.ones(mesh))
+s_gamma = grid.local_matrix(np.ones(mesh))
+```
+
+`local_blocks(V)` projects a real periodic field onto oriented atom pairs. A dictionary key `(i, j, R)` selects the block $\langle i,0|V|j,\mathbf R\rangle$, with the translation of the ket relative to the bra in lattice coordinates. `density_from_blocks(dm_blocks)` contracts real density blocks in the same orientation onto the grid. Include the occupations and any k-point weights in the input density blocks. For a real Γ-point density matrix, use `density(dm)`; its adjoint under the grid volume weight is `local_matrix(V)`.
+
+`tiles(gradients=True)` streams the AO values and spatial gradients of each overlapping atom image. Each image carries its home-cell atom index, physical lattice translation and AO slice. The Cartesian centre is `positions[atom] + translation @ lattice`. The module uses the ABACUS CPU `GintAtom` evaluators for the values and gradients and NumPy for the block contractions. It can run directly from the wheel with its math libraries, independently of an ABACUS calculation.
 
 ## CI Examples
 

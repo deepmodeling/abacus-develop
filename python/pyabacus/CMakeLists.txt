@@ -103,6 +103,7 @@ option(BUILD_PYABACUS_DRIVER "Build PyABACUS driver module" OFF)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/hsolver)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleBase)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleNAO)
+add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleGint)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleESolver)
 
 # Conditionally add driver module

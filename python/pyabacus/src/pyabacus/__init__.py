@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-__submodules__ = ["ModuleBase", "ModuleNAO", "hsolver", "Cell", "IntegralCalculator", "io", "esolver", "driver"]
+__submodules__ = ["ModuleBase", "ModuleNAO", "ModuleGint", "hsolver", "Cell", "IntegralCalculator", "io", "esolver", "driver"]
 __all__ = list(__submodules__) + ["abacus", "CalculationResult"]
 
 # Import the main abacus() function for convenience
@@ -11,6 +11,9 @@ def __getattr__(attr):
     elif attr == "ModuleNAO":
         import pyabacus.ModuleNAO as ModuleNAO
         return ModuleNAO
+    elif attr == "ModuleGint":
+        import pyabacus.ModuleGint as ModuleGint
+        return ModuleGint
     elif attr == "hsolver":
         import pyabacus.hsolver as hsolver
         return hsolver
