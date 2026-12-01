@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 #include <iostream>
 #include <memory>
+#include <string>
 
 // #include <base/third_party/cusolver_utils.h> // traits, needed if generic API is used.
 // header provided by cusolver, including some data types and macros.
@@ -145,7 +146,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnSsyevd (float) failed with info = " + std::to_string(h_info)
+            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
     }
 }
 static inline
@@ -167,7 +169,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnDsyevd (double) failed with info = " + std::to_string(h_info)
+            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
     }
 }
 static inline
@@ -189,7 +192,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnCheevd (complex<float>) failed with info = " + std::to_string(h_info)
+            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
     }
 }
 static inline
@@ -211,7 +215,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnZheevd (complex<double>) failed with info = " + std::to_string(h_info)
+            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
     }
 }
 
@@ -463,7 +468,9 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnSsygvd (float) failed with info = " + std::to_string(h_info)
+            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
+               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
     }
 }
 static inline
@@ -485,7 +492,9 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnDsygvd (double) failed with info = " + std::to_string(h_info)
+            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
+               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
     }
 }
 static inline
@@ -507,7 +516,9 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnChegvd (complex<float>) failed with info = " + std::to_string(h_info)
+            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
+               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
     }
 }
 static inline
@@ -529,7 +540,9 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        throw std::runtime_error("cusolverDnZhegvd (complex<double>) failed with info = " + std::to_string(h_info)
+            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
+               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
     }
 }
 
