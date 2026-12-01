@@ -276,7 +276,11 @@ void gradcorr_xc_kernel(
                     {
                         if (igcc_is_lyp)
                         {
-                            ModuleBase::WARNING_QUIT("XC_Functional", "igcc_is_lyp is not available now.");
+                            ModuleBase::WARNING_QUIT(
+                                "XC_Functional",
+                                "The built-in LYP correlation does not support spin-polarized calculations.\n"
+                                " Use ABACUS built with ENABLE_LIBXC=ON and set dft_functional in INPUT to "
+                                "GGA_X_B88+GGA_C_LYP for BLYP or GGA_X_OPTX+GGA_C_LYP for OLYP.");
                         }
                         else
                         {
