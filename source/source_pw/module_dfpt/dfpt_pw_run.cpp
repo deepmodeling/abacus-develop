@@ -420,8 +420,8 @@ bool DFPT_PW::Impl::init_orbit_projection()
             atom_images[isym][iat] = ucell_->symm.get_rotated_atom(isym, iat);
         }
     }
-    orbit_ops_ =
-        build_mode_images(*ucell_, ucell_->symm.gmatrix, ucell_->symm.gtrans, atom_images, ucell_->symm.nrotk, nat);
+    orbit_ops_ = build_mode_images(
+        ucell_->latvec, ucell_->symm.gmatrix, ucell_->symm.gtrans, atom_images, ucell_->symm.nrotk, nat);
     if (orbit_ops_.empty())
     {
         ModuleBase::WARNING("DFPT_PW::init_orbit_projection", "mode-image table construction failed");

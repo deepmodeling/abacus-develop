@@ -3,8 +3,8 @@
 
 #include "source_base/matrix3.h"
 #include "source_base/vector3.h"
-#include "source_cell/unitcell.h"
 
+#include <complex>
 #include <vector>
 
 namespace ModuleDFPT
@@ -77,18 +77,17 @@ std::vector<KQPair> kq_pair_reps(
     const ModuleBase::Vector3<double> &q_frac,
     const std::vector<ModuleBase::Vector3<double>> &mesh_frac);
 
-/// One operation's action on the displacement-mode orbit: image_mode[i]
-/// is the mode index op maps mode i INTO (atom image + rotated
-/// direction), rot_cart is the cartesian rotation for the G-coefficient
-/// rotation, gtrans_frac the fractional translation for the phase. The
+/// One operation's forward action on the displacement-mode orbit:
+/// rot_cart rotates Cartesian COLUMN displacements, kg rotates Miller
+/// ROWS, and gtrans_frac is the direct-fractional translation. The
 /// rotation acting on the mode (a, d_hat) gives (image_atom(a),
 /// R d_hat) resolved into the 3N mode basis.
 struct ModeOpImage
 {
     std::vector<int> image_atom;             ///< image_atom[iat] = image atom of atom iat
-    ModuleBase::Matrix3 rot_cart;            ///< cartesian rotation image (latvec^-1 gmatrix latvec);
+    ModuleBase::Matrix3 rot_cart;            ///< Cartesian column rotation (latvec^-1 gmatrix latvec)^T;
                                              ///< the (i_dir, j_dir) element is the mode-mixing weight
-    ModuleBase::Matrix3 kg;                  ///< reciprocal rep (R^T convention of the symmetry module)
+    ModuleBase::Matrix3 kg;                  ///< Miller-row rotation gmatrix^-T, not rot_cart^T
     ModuleBase::Vector3<double> gtrans_frac; ///< fractional translation
 };
 
@@ -98,7 +97,7 @@ struct ModeOpImage
  * For every space-group operation (gmatrix, gtrans, atom image from
  * isym_rotiat), the displacement mode (iat, idir) maps to
  * (image_atom, R . e_idir) whose direction components resolve through
- * the cartesian rotation rows. The table is the upert equivalent of QE
+ * the Cartesian column rotation. The table is the upert equivalent of QE
  * for the 3N displacement basis.
  *
  * Explicit inputs (governance rule 1): the ops and atom maps come from
@@ -106,7 +105,7 @@ struct ModeOpImage
  * to cartesian rotations.
  */
 std::vector<ModeOpImage> build_mode_images(
-    const UnitCell &ucell,
+    const ModuleBase::Matrix3 &latvec,
     const ModuleBase::Matrix3 *gmatrix,
     const ModuleBase::Vector3<double> *gtrans,
     const std::vector<std::vector<int>> &atom_images,
@@ -116,9 +115,9 @@ std::vector<ModeOpImage> build_mode_images(
 /**
  * @brief Joint projection of the displacement-mode response densities (B2 / NS-1).
  *
- * P(A)_i = (1/nops) sum_g rot_g . A_{image_g(i)}: every mode's G-space
- * response density receives the rotated copies of the modes the
- * operations map into it, through the rhog_rotate_one machinery (the
+ * P(A)_{g(a),i} += R_g(i,j) T_g(A_{a,j}) / nops: every mode's G-space
+ * response receives forward-rotated copies with consistent atom images,
+ * Cartesian direction mixing and rhog_rotate_one phases (the
  * reciprocal-rep grid rotation with the gtrans gauge phase). The
  * projection runs inside the self-consistent cycle (QE psymdvscf
  * position): the mixed density each iteration sees the projected

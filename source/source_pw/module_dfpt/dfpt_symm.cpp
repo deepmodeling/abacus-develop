@@ -205,7 +205,7 @@ std::vector<KQPair> kq_pair_reps(
 }
 
 std::vector<ModeOpImage> build_mode_images(
-    const UnitCell &ucell,
+    const ModuleBase::Matrix3 &latvec,
     const ModuleBase::Matrix3 *gmatrix,
     const ModuleBase::Vector3<double> *gtrans,
     const std::vector<std::vector<int>> &atom_images,
@@ -225,12 +225,16 @@ std::vector<ModeOpImage> build_mode_images(
         ModuleBase::timer::end("DFPT_Symm", "build_mode_images");
         return table;
     }
-    const ModuleBase::Matrix3 inv_lat = ucell.latvec.Inverse();
+    const ModuleBase::Matrix3 inv_lat = latvec.Inverse();
     for (int iop = 0; iop < nops; ++iop)
     {
         ModeOpImage image;
-        image.rot_cart = inv_lat * gmatrix[iop] * ucell.latvec;
-        image.kg = image.rot_cart.Transpose();
+        // Positions are row vectors: x' = x*S+t. Cartesian column
+        // displacements therefore transform with (A^-1 S A)^T, whereas
+        // Fourier Miller ROWS transform with S^-T. These representations
+        // coincide only on an orthogonal unit lattice.
+        image.rot_cart = (inv_lat * gmatrix[iop] * latvec).Transpose();
+        image.kg = gmatrix[iop].Inverse().Transpose();
         image.gtrans_frac = gtrans[iop];
         image.image_atom.assign(nat, -1);
         for (int iat = 0; iat < nat; ++iat)
@@ -276,9 +280,10 @@ void project_drho_modes(
         modes_out[m].assign(modes_in[m].size(), std::complex<double>(0.0, 0.0));
     }
     // accumulate the rotated images with the FULL direction-mixing
-    // matrices: the destination mode (iat, i_dir) receives
-    // (R_g)_{i_dir, j_dir} . rot_g(A_{image_atom, j_dir}) summed over the
-    // three source directions. QE's upert carries the same structure; a
+    // matrices: source atom iat contributes to image_atom[iat], with
+    // (R_g)_{i_dir, j_dir} . T_g(A_{iat, j_dir}) summed over the three
+    // source directions. Spatial rotation, translation and atom mapping
+    // must all describe the SAME forward operation. A
     // dominant-axis truncation (picking one source per destination)
     // silently drops the off-axis contributions of the non-aligned
     // rotations (C3 about [111] splits e_x across all three axes) and was
@@ -300,7 +305,7 @@ void project_drho_modes(
             }
             for (int i_dir = 0; i_dir < 3; ++i_dir)
             {
-                const int dest = 3 * iat + i_dir;
+                const int dest = 3 * iat_img + i_dir;
                 for (int j_dir = 0; j_dir < 3; ++j_dir)
                 {
                     const double w =
@@ -314,7 +319,7 @@ void project_drho_modes(
                     {
                         continue;
                     }
-                    const int src_mode = 3 * iat_img + j_dir;
+                    const int src_mode = 3 * iat + j_dir;
                     std::fill(rotated.begin(), rotated.end(), std::complex<double>(0.0, 0.0));
                     ModuleSymmetry::Symmetry::rhog_rotate_one(
                         modes_in[src_mode].data(), rotated.data(), ixyz2ipw, nx, ny, nz, fftnx, fftny, fftnz, op.kg,

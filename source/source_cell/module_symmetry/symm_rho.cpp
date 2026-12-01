@@ -556,19 +556,14 @@ void Symmetry::rhog_rotate_one(
     const ModuleBase::Vector3<double> &gtrans)
 {
     ModuleBase::timer::start("Symmetry", "rhog_rotate_one");
-    // The rotation runs on the FULL FFT grid: the stick-truncated G-list
-    // is not closed under the cubic rotations (the (ix, iy) stick columns
-    // of the rho basis map outside the kept set), so an index-based image
-    // lookup silently drops up to 39% of the coefficients -- the grid
-    // boundary effect that masqueraded as a projection error. The scatter
-    // -> rotate -> gather below loses only the image points that fall
-    // outside the kept sticks (~1.7% of the physical signal weight,
-    // measured on the converged Si displacement response).
+    // Scatter onto the shared FFT cell, rotate Miller indices with the
+    // reciprocal FRACTIONAL representation, then gather the kept G list.
+    // A Cartesian rotation is not a Miller-index rotation on a skew cell.
     // out-of-place single-op rotation of the G-space coefficients: the
     // physical convention c'(m) = c(G) exp(-2 pi i m . t) with m the
     // rotated integer G (the rhog_symmetry invariant is a fixed point);
-    // the grid wrap changes m by a reciprocal-lattice vector, which
-    // leaves the phase invariant (b . t is 2 pi integral).
+    // Evaluate the phase at the signed, unwrapped image m: fractional
+    // translations need not have unit phase for a reciprocal vector.
     std::vector<std::complex<double>> full_in(fftnx * fftny * fftnz, std::complex<double>(0.0, 0.0));
     std::vector<std::complex<double>> full_out(fftnx * fftny * fftnz, std::complex<double>(0.0, 0.0));
     // scatter the G-list coefficients onto the FFT grid
@@ -585,39 +580,27 @@ void Symmetry::rhog_rotate_one(
     // multiplication), the PBC-wrapped image index and the phase
     for (int i = 0; i < fftnx; ++i)
     {
-        const int g0x = (i > int(nx / 2) + 1) ? (i - nx) : i;
+        const int g0x = (i > nx / 2) ? (i - nx) : i;
         for (int j = 0; j < fftny; ++j)
         {
-            const int g0y = (j > int(ny / 2) + 1) ? (j - ny) : j;
+            const int g0y = (j > ny / 2) ? (j - ny) : j;
             for (int k = 0; k < fftnz; ++k)
             {
-                const int g0z = (k > int(nz / 2) + 1) ? (k - nz) : k;
+                const int g0z = (k > nz / 2) ? (k - nz) : k;
                 const int ixyz = (i * fftny + j) * fftnz + k;
                 if (std::abs(full_in[ixyz]) == 0.0)
                 {
                     continue; // skip empty slots (the grid is sparse)
                 }
-                const int rgx = int(kg.e11 * g0x + kg.e21 * g0y + kg.e31 * g0z);
-                const int rgy = int(kg.e12 * g0x + kg.e22 * g0y + kg.e32 * g0z);
-                const int rgz = int(kg.e13 * g0x + kg.e23 * g0y + kg.e33 * g0z);
-                int ii = rgx;
-                if (ii < 0)
-                {
-                    ii += 10 * nx;
-                }
-                ii %= nx;
-                int jj = rgy;
-                if (jj < 0)
-                {
-                    jj += 10 * ny;
-                }
-                jj %= ny;
-                int kk = rgz;
-                if (kk < 0)
-                {
-                    kk += 10 * nz;
-                }
-                kk %= nz;
+                const double image_x = kg.e11 * g0x + kg.e21 * g0y + kg.e31 * g0z;
+                const double image_y = kg.e12 * g0x + kg.e22 * g0y + kg.e32 * g0z;
+                const double image_z = kg.e13 * g0x + kg.e23 * g0y + kg.e33 * g0z;
+                const int rgx = static_cast<int>(std::lround(image_x));
+                const int rgy = static_cast<int>(std::lround(image_y));
+                const int rgz = static_cast<int>(std::lround(image_z));
+                const int ii = (rgx % nx + nx) % nx;
+                const int jj = (rgy % ny + ny) % ny;
+                const int kk = (rgz % nz + nz) % nz;
                 const int ixyz_rot = (ii * fftny + jj) * fftnz + kk;
                 const double arg = -ModuleBase::TWO_PI * (rgx * gtrans.x + rgy * gtrans.y + rgz * gtrans.z);
                 const std::complex<double> phase(std::cos(arg), std::sin(arg));
