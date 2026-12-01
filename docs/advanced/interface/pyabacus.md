@@ -90,7 +90,9 @@ from numeric NC UPF2 radial potentials, lattice rows and Cartesian positions
 in bohr, the charge mesh and its cutoff in Ry. It uses the same radial
 Fourier transform as the ABACUS PW local potential. At fixed density,
 `ions.force(rho)` contracts the derivative of the ionic phases in reciprocal
-space. For a symmetric AO density matrix, add the AO-motion force from
+space. To keep the AO indices at Gamma, integrate
+`ions.derivative_field(atom, axis)` with `grid.local_matrix`.
+For a symmetric AO density matrix, add the AO-motion force from
 `grid.cal_gint_fvl(ions.field, packed_dm)`. Both terms are in Ry/bohr.
 [Python example](../../../python/pyabacus/README.md#local-ionic-pseudopotential)
 

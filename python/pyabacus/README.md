@@ -213,6 +213,8 @@ ions = LocalIonicPotential(lattice, positions, species, mesh, upf_files, ecutrho
                            pseudo_rcut=15.0)
 rho = grid.density(dm)  # symmetric Gamma AO matrix, with occupations
 f_local = ions.force(rho) + grid.cal_gint_fvl(ions.field, packed_dm)
+# For an AO derivative matrix at Gamma, first integrate the explicit ionic term.
+dv_ionic_ao = grid.local_matrix(ions.derivative_field(atom=0, axis=2))
 ```
 
 Use the unshifted SCF charge mesh, its effective cutoff in Ry, and the

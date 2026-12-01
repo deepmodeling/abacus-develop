@@ -25,6 +25,9 @@ def test_fixed_density_derivative_and_lattice_shift():
     direction = np.array([[.8, -.7, .3], [.1, .3, -.4]])
     h = 0.0001
     dfield = (ions(SITES + h*direction).field - ions(SITES - h*direction).field) / (2*h)
+    analytic = sum(direction[i, a]*field.derivative_field(i, a)
+                   for i in range(len(SITES)) for a in range(3))
+    np.testing.assert_allclose(analytic, dfield, rtol=2e-7, atol=2e-8)
     denergy = np.linalg.det(LATTICE)*np.mean(rho*dfield)
     assert abs(denergy) > 0.01
     np.testing.assert_allclose(-np.sum(direction*force), denergy, rtol=3e-8)

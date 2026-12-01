@@ -1,4 +1,5 @@
 """Periodic local ionic potential and its fixed-density Hellmann–Feynman force."""
+from operator import index
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -101,14 +102,30 @@ class LocalIonicPotential:
         vg = np.zeros(len(index), dtype=complex)
         for i in range(len(sites)):
             vg += self._atom_potential(i)
-        spectrum = np.zeros(self._mesh, dtype=complex)
-        spectrum[self._keep] = vg
-        self.field = np.ascontiguousarray(np.fft.ifftn(spectrum).real * self._size)
+        self.field = self._real_field(vg)
         self.field.setflags(write=False)
+
+    def _real_field(self, coefficients):
+        spectrum = np.zeros(self._mesh, dtype=complex)
+        spectrum[self._keep] = coefficients
+        return np.ascontiguousarray(np.fft.ifftn(spectrum).real * self._size)
 
     def _atom_potential(self, i):
         phase = np.einsum("gi,i->g", self._g, self._sites[i])
         return self._shells[self._species[i]][self._index] * np.exp(-1j * phase)
+
+    def derivative_field(self, atom, axis):
+        """Return the Gamma ionic field derivative dV/dR for one atom and axis.
+
+        Both indices start at zero. Values are in Ry/bohr with the AO basis
+        held fixed. grid.local_matrix(result) gives the explicit AO term.
+        """
+        atom = index(atom)
+        axis = index(axis)
+        if not 0 <= atom < len(self._sites) or not 0 <= axis < 3:
+            raise IndexError("atom or Cartesian axis out of range")
+        derivative = -1j*self._g[:, axis]*self._atom_potential(atom)
+        return self._real_field(derivative)
 
     def force(self, density):
         """Contract -dV_ion/dR with the real density (electrons/bohr^3).
