@@ -235,3 +235,37 @@ TEST(DFPTGammaMatrix, AtomExchangeCreditsBothDisplacementIndices)
         }
     }
 }
+
+TEST(DFPTGammaMatrix, ThreeAtomCycleKeepsTheForwardModeAction)
+{
+    // The invariant displacement vector has site values (1,2,3),
+    // (3,1,2), (2,3,1). Its outer product retains anisotropic site blocks.
+    // Rotating backwards while advancing the atom cycle would destroy it.
+    const double displacement[9] = {1, 2, 3, 3, 1, 2, 2, 3, 1};
+    ModuleBase::ComplexMatrix matrix(9, 9, true);
+    for (int row = 0; row < 9; ++row)
+    {
+        for (int column = 0; column < 9; ++column)
+        {
+            matrix(row, column) = displacement[row] * displacement[column];
+        }
+    }
+    const ModuleBase::ComplexMatrix reference = matrix;
+    const ModuleBase::Matrix3 forward(0, 0, 1, 1, 0, 0, 0, 1, 0);
+    std::vector<ModuleDFPT::ModeOpImage> ops(3);
+    ops[0].rot_cart = ModuleBase::Matrix3();
+    ops[1].rot_cart = forward;
+    ops[2].rot_cart = forward * forward;
+    ops[0].image_atom = {0, 1, 2};
+    ops[1].image_atom = {1, 2, 0};
+    ops[2].image_atom = {2, 0, 1};
+    ModuleDFPT::reconstruct_gamma_matrix(ops, matrix);
+    for (int row = 0; row < 9; ++row)
+    {
+        for (int column = 0; column < 9; ++column)
+        {
+            const double error = std::abs(matrix(row, column) - reference(row, column));
+            EXPECT_LT(error, 1.0e-12);
+        }
+    }
+}

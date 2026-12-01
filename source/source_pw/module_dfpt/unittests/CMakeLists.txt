@@ -76,6 +76,7 @@ addtest(
           test_dfpt_nscf.cpp
           test_dfpt_phon_elec.cpp
           test_dfpt_phon_asr.cpp
+          test_dfpt_phon_asr_tensor.cpp
           test_dfpt_phon.cpp
           ../dfpt_phon.cpp
           ../dfpt_phon_asr.cpp

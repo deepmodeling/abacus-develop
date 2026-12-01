@@ -209,10 +209,11 @@ void DFPT_PW::Impl::symmetrize_q0_tensors()
         ModuleBase::timer::end("DFPT_PW", "symmetrize_q0_tensors");
         return;
     }
-    // cartesian images of the fractional operations, following the
-    // symmetrize_mat3 construction (R = latvec^-1 G latvec); the group
-    // average is immune to the forward/backward convention because the
-    // cartesian images of a point group are orthogonal
+    // The Born helper gathers FROM the forward atom image below, so its
+    // Cartesian rotation must be the pullback A^-1 S A = R_forward^T.
+    // This is the inverse of the pushforward used by the density/matrix
+    // projector. Only inverting BOTH rotations and images preserves the
+    // same group average, including non-self-inverse atom permutations.
     std::vector<ModuleBase::Matrix3> rot_carts;
     rot_carts.reserve(ucell_->symm.nrotk);
     const ModuleBase::Matrix3 lat = ucell_->latvec;
