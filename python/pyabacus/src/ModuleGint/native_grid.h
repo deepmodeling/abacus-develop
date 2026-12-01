@@ -31,7 +31,7 @@ struct GridBlock
     int cols;
 };
 
-// Single-process, scalar, periodic ABACUS grid. Values follow the HContainer's
+// Rank-local, scalar, periodic ABACUS grid. Values follow the HContainer's
 // contiguous, row-major atom blocks. Atom indices and translations in the
 // public layout refer to the caller's original sites, including unwrapped ones.
 class NativeGrid
@@ -44,6 +44,16 @@ class NativeGrid
         const RadialCollection &orbitals,
         const std::array<int, 3> &mesh,
         bool use_gpu);
+
+    NativeGrid(
+        const std::array<double, 9> &lattice,
+        const std::vector<ModuleGint::Vec3d> &fractional_positions,
+        const std::vector<int> &species,
+        const RadialCollection &orbitals,
+        const std::array<int, 3> &mesh,
+        bool use_gpu,
+        const std::array<int, 3> &origin,
+        const std::array<int, 3> &extent);
 
     NativeGrid(const NativeGrid &) = delete;
     NativeGrid &operator=(const NativeGrid &) = delete;
@@ -59,7 +69,7 @@ class NativeGrid
     void gamma_rho(const double *dm, double *density);
     int nao() const { return ao_offsets_.back(); }
     std::size_t size() const { return size_; }
-    const std::array<int, 3> &mesh() const { return mesh_; }
+    const std::array<int, 3> &mesh() const { return extent_; }
     const std::vector<GridBlock> &blocks() const { return blocks_; }
     const ModuleGint::GintInfo &info() const { return *info_; }
     using ImageMap = std::map<std::pair<int, ModuleGint::Vec3i>, const ModuleGint::GintAtom *>;
@@ -90,6 +100,8 @@ class NativeGrid
     hamilt::HContainer<double> spin_down_; // allocated on the first two-channel force call
     std::vector<GridBlock> blocks_;
     std::array<int, 3> mesh_;
+    std::array<int, 3> origin_;
+    std::array<int, 3> extent_;
     std::size_t size_ = 0;
 };
 } // namespace pyabacus

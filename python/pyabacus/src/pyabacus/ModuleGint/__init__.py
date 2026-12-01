@@ -9,8 +9,9 @@ from pyabacus.ModuleNAO import RadialCollection
 from pyabacus._geometry import cell_geometry, grid_mesh, real_array
 from ._gint_pack import _NativeGrid, cuda_available
 from ._local_ionic import LocalIonicPotential
+from ._distributed import DistributedGridIntegrator
 
-__all__ = ["GridIntegrator", "GridTile", "OrbitalImage", "LocalIonicPotential", "cuda_available"]
+__all__ = ["GridIntegrator", "DistributedGridIntegrator", "GridTile", "OrbitalImage", "LocalIonicPotential", "cuda_available"]
 
 
 class OrbitalImage(NamedTuple):
@@ -39,10 +40,13 @@ class GridIntegrator:
     for each atom in a ModuleNAO.RadialCollection built from .orb files.
     mesh is (nx, ny, nz), with z varying fastest. The AO order follows the
     supplied atoms, then ABACUS's (l, zeta, real spherical harmonic) order.
+    grid_slice optionally selects a nonempty rectangular box of the global mesh.
+    Mesh fields and tile indices are local to this box. Matrix and force outputs
+    are partial integrals; sum matching AO blocks or atomic forces across boxes.
     Each instance owns its geometry and orbital interpolation tables.
     """
 
-    def __init__(self, lattice, positions, species, orbitals, mesh, *, device="cpu"):
+    def __init__(self, lattice, positions, species, orbitals, mesh, *, device="cpu", grid_slice=None):
         if not isinstance(orbitals, RadialCollection):
             raise TypeError("orbitals must be a ModuleNAO.RadialCollection")
         if device not in ("cpu", "cuda"):
@@ -51,10 +55,18 @@ class GridIntegrator:
         self._lattice = lattice.copy()
         self._positions = positions.copy()
         self._mesh = grid_mesh(mesh)
-        self._size = prod(self._mesh)
-        self._weight = volume / self._size
+        if grid_slice is None:
+            grid_slice = (slice(None),) * 3
+        if len(grid_slice) != 3 or any(not isinstance(s, slice) or s.step not in (None, 1) for s in grid_slice):
+            raise ValueError("grid_slice requires three contiguous slices")
+        bounds = [s.indices(n) for s, n in zip(grid_slice, self._mesh)]
+        self._origin = tuple(lo for lo, hi, step in bounds)
+        self._extent = tuple(hi-lo for lo, hi, step in bounds)
+        self._size = prod(self._extent)
+        self._weight = volume / prod(self._mesh)
         self._native = _NativeGrid(
-            lattice.ravel(), positions @ np.linalg.inv(lattice), species, orbitals, self._mesh, device == "cuda"
+            lattice.ravel(), positions @ np.linalg.inv(lattice), species, orbitals, self._mesh, device == "cuda",
+            self._origin, self._extent
         )
         self._offsets = self._native.ao_offsets
         self._layout = None
@@ -87,7 +99,7 @@ class GridIntegrator:
     def tiles(self, block_size=256, gradients=False):
         """Yield image-resolved Gint AO samples, optionally with Cartesian gradients.
 
-        Tile slices index an array of shape mesh flattened in C order. Values
+        Tile slices index the local mesh box flattened in C order. Values
         sum over images at Gamma. Positive translation denotes the physical
         periodic image of the atom, in lattice coordinates.
         """
@@ -98,7 +110,8 @@ class GridIntegrator:
         for begin in range(0, self._size, int(block_size)):
             end = min(begin + block_size, self._size)
             indices = np.arange(begin, end)
-            frac = np.column_stack(np.unravel_index(indices, self._mesh)) / self._mesh
+            local = np.column_stack(np.unravel_index(indices, self._extent))
+            frac = (local + self._origin) / self._mesh
             points = frac @ self._lattice
             images = []
             for atom, translation, center, image in self._images:

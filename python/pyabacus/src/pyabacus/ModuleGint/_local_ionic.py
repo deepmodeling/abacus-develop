@@ -43,9 +43,12 @@ class LocalIonicPotential:
     numeric NC UPF2 files, the charge mesh and density cutoff (Ry) of the SCF.
     Uses exact structure factors. field is in Ry. force(rho) returns only the
     movement of the ionic potentials at fixed density, in Ry/bohr.
+    An optional distributed FFT supplies mesh, real_slice, reciprocal_slice,
+    fftn, ifftn and sum. Its transforms use NumPy normalization and return
+    local arrays; sum combines reciprocal-space partial forces.
     """
 
-    def __init__(self, lattice, positions, species, mesh, upf_files, ecutrho, *, pseudo_rcut=15.0):
+    def __init__(self, lattice, positions, species, mesh, upf_files, ecutrho, *, pseudo_rcut=15.0, fft=None):
         paths = tuple(upf_files)
         a, sites, it, self._volume = cell_geometry(lattice, positions, species, len(paths))
         self._mesh = grid_mesh(mesh)
@@ -55,7 +58,13 @@ class LocalIonicPotential:
         # Integer lattice shifts leave all structure factors invariant.
         inverse = np.linalg.inv(a)
         self._sites = (sites @ inverse % 1.0) @ a
-        freqs = [np.rint(np.fft.fftfreq(n)*n) for n in self._mesh]
+        self._fft = fft
+        if fft is not None and tuple(fft.mesh) != self._mesh:
+            raise ValueError("FFT layout and global mesh differ")
+        spectral_slice = (slice(None),)*3 if fft is None else fft.reciprocal_slice
+        real_slice = (slice(None),)*3 if fft is None else fft.real_slice
+        self._real_shape = tuple(len(range(*s.indices(n))) for s, n in zip(real_slice, self._mesh))
+        freqs = [np.rint(np.fft.fftfreq(n)*n)[s] for n, s in zip(self._mesh, spectral_slice)]
         miller = np.stack(np.meshgrid(*freqs, indexing="ij"), axis=-1)
         reciprocal = 2 * np.pi * inverse.T
         g = miller @ reciprocal
@@ -76,7 +85,7 @@ class LocalIonicPotential:
         shells, index = np.unique(g2[self._keep], return_inverse=True)
         self._g = g[self._keep]
         self._index = index
-        self._shells = [_species_shells(p, shells, self._volume, pseudo_rcut) for p in paths]
+        self._shells = [_species_shells(p, shells, self._volume, pseudo_rcut) if len(shells) else np.empty(0) for p in paths]
         self._size = int(np.prod(self._mesh))
         vg = np.zeros(len(index), dtype=complex)
         for i in range(len(sites)):
@@ -85,9 +94,9 @@ class LocalIonicPotential:
         self.field.setflags(write=False)
 
     def _real_field(self, coefficients):
-        spectrum = np.zeros(self._mesh, dtype=complex)
+        spectrum = np.zeros(self._keep.shape, dtype=complex)
         spectrum[self._keep] = coefficients
-        return np.ascontiguousarray(np.fft.ifftn(spectrum).real * self._size)
+        return np.ascontiguousarray((np.fft if self._fft is None else self._fft).ifftn(spectrum).real * self._size)
 
     def _atom_potential(self, i):
         phase = np.einsum("gi,i->g", self._g, self._sites[i])
@@ -114,11 +123,11 @@ class LocalIonicPotential:
         for the complete ionic-potential contribution of a symmetric AO DM.
         """
         rho = np.asarray(density)
-        if rho.shape != self._mesh or rho.dtype.kind not in "ifu" or not np.isfinite(rho).all():
+        if rho.shape != self._real_shape or rho.dtype.kind not in "ifu" or not np.isfinite(rho).all():
             raise ValueError("density must be a finite real field of the charge mesh shape")
-        rho_star = np.fft.fftn(rho)[self._keep].conj() / self._size
+        rho_star = (np.fft if self._fft is None else self._fft).fftn(rho)[self._keep].conj() / self._size
         result = np.empty((len(self._sites), 3))
         for i in range(len(result)):
             weight = (rho_star * self._atom_potential(i)).imag
             result[i] = -self._volume * np.einsum("g,gi->i", weight, self._g)
-        return result
+        return result if self._fft is None else self._fft.sum(result)

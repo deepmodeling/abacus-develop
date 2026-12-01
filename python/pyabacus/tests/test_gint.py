@@ -326,3 +326,18 @@ def test_local_ao_force_and_ket_gradient_against_displacement(orbitals):
     dm[[offsets[forward], offsets[reverse]]] = weight
     projected_force = grid.cal_gint_fvl(field, dm)[1] @ direction
     np.testing.assert_allclose(projected_force, -weight * derivative.sum(), atol=1e-8)
+
+
+def test_rectangular_subgrid(orbitals):
+    mesh = (13, 12, 10)
+    args = (np.eye(3)*16, [[0, 0, 0]], [0], orbitals, mesh)
+    full = GridIntegrator(*args)
+    dm = np.eye(full.nao)
+    field = np.random.default_rng(9).random(mesh)
+    dense = np.zeros_like(dm)
+    for box in product((slice(0, 5), slice(5, 13)), (slice(0, 7), slice(7, 12)),
+                       (slice(0, 3), slice(3, 10))):
+        grid = GridIntegrator(*args, grid_slice=box)
+        np.testing.assert_allclose(grid.density(dm), full.density(dm)[box], atol=1e-13)
+        dense += grid.local_matrix(field[box])
+    np.testing.assert_allclose(dense, full.local_matrix(field), atol=1e-13)

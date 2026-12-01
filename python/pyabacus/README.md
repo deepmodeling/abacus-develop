@@ -96,6 +96,28 @@ Each `packed[start:start + rows*cols].reshape(rows, cols)` uses row-major AO ord
 
 `tiles(gradients=True)` provides CPU samples for inspecting AO values and spatial gradients. It uses the same grid context's atom images and orbital interpolants as the native integration kernels. Its `block_size` controls how many consecutive points appear in a Python tile. Each image carries its input-order atom index, physical lattice translation and AO slice. Its Cartesian centre is `positions[atom] + translation @ lattice`.
 
+### Distributed real-space and AO layouts
+
+`GridIntegrator(..., grid_slice=(sx, sy, sz))` integrates a rectangular part of the global mesh. Its fields have the shape of that box. Its packed matrix entries and forces are local contributions. For a block-cyclic AO solver, construct a `DistributedGridIntegrator` once. It caches the redistribution schedule, runs the native Gint kernels, and returns values in the requested AO layout. All members of the communicator call the methods in the same order.
+
+```python
+from mpi4py import MPI
+from pyabacus.ModuleGint import DistributedGridIntegrator
+
+comm = MPI.COMM_WORLD
+grid = DistributedGridIntegrator(lattice, positions, species, ao, mesh,
+                                 comm=comm, process_grid=MPI.Compute_dims(comm.size, 2),
+                                 block_size=32)
+rho_local = grid.density(dm_local)
+h_local = grid.local_matrix(v_local)
+hr_local = grid.local_blocks(v_local)
+rho_from_r = grid.density_from_blocks(dmr_local)
+```
+
+`dm_local` and `h_local` are real Γ matrices of shape `grid.shape`. The block-cyclic layout uses square blocks, rank-major process rows, and source process (0,0). `grid.rows` and `grid.cols` give global AO indices. `dmr_local` and `hr_local` map (atom i, atom j, R) to this rank's fragment of each real-space matrix block. `grid.block_shapes` gives the local shapes. The real-space arrays `rho_local` and `v_local` use `grid.grid_slice`; the default partitions x across the communicator. To couple an external FFT, pass its real-space slices at construction. Only the distributed interface requires mpi4py.
+
+For RI fitting pass `partition=(comm.rank, comm.size)` to `generate_ri_integrals`. Each first atom and its coefficient, metric and derivative blocks belong to one rank. Empty partitions return empty dictionaries. Each process still tabulates its radial basis.
+
 ## CI Examples
 
 There are examples for CI in `.github/workflows`. A simple way to produces

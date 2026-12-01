@@ -48,7 +48,9 @@ std::unique_ptr<NativeGrid> make_grid(
     const std::vector<int> &species,
     const RadialCollection &orbitals,
     const std::array<int, 3> &mesh,
-    bool use_gpu)
+    bool use_gpu,
+    const std::array<int, 3> &origin,
+    const std::array<int, 3> &extent)
 {
     if (fractional_positions.ndim() != 2 || fractional_positions.shape(1) != 3)
     {
@@ -61,7 +63,7 @@ std::unique_ptr<NativeGrid> make_grid(
     {
         sites.emplace_back(coords(i, 0), coords(i, 1), coords(i, 2));
     }
-    return std::unique_ptr<NativeGrid>(new NativeGrid(lattice, sites, species, orbitals, mesh, use_gpu));
+    return std::unique_ptr<NativeGrid>(new NativeGrid(lattice, sites, species, orbitals, mesh, use_gpu, origin, extent));
 }
 
 py::tuple layout(const NativeGrid &grid)

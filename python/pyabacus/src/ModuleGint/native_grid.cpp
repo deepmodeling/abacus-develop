@@ -126,7 +126,20 @@ NativeGrid::NativeGrid(
     const RadialCollection &orbitals,
     const std::array<int, 3> &mesh,
     bool use_gpu)
-    : mesh_(mesh)
+    : NativeGrid(lattice, fractional_positions, species, orbitals, mesh, use_gpu, {0, 0, 0}, mesh)
+{
+}
+
+NativeGrid::NativeGrid(
+    const std::array<double, 9> &lattice,
+    const std::vector<Vec3d> &fractional_positions,
+    const std::vector<int> &species,
+    const RadialCollection &orbitals,
+    const std::array<int, 3> &mesh,
+    bool use_gpu,
+    const std::array<int, 3> &origin,
+    const std::array<int, 3> &extent)
+    : mesh_(mesh), origin_(origin), extent_(extent)
 {
     if (species.empty() || species.size() != fractional_positions.size())
     {
@@ -136,7 +149,20 @@ NativeGrid::NativeGrid(
     {
         throw std::runtime_error("CUDA grid integration requires a CUDA-enabled pyabacus build and a CUDA device");
     }
-    const auto nb = biggrid_counts(mesh);
+    auto nb = biggrid_counts(mesh);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (origin[axis] < 0 || extent[axis] <= 0 || origin[axis] > mesh[axis] - extent[axis])
+        {
+            throw std::invalid_argument("local grid box outside the global mesh");
+        }
+        int width = mesh[axis] / nb[axis];
+        while (mesh[axis] % width || origin[axis] % width || extent[axis] % width)
+        {
+            --width;
+        }
+        nb[axis] = mesh[axis] / width;
+    }
     shifts_.resize(species.size());
     const auto tables = init_species(lattice, orbitals, species, fractional_positions, use_gpu);
     init_indices();
@@ -222,10 +248,16 @@ void NativeGrid::init_context(const std::vector<Numerical_Orbital> &tables, cons
     std::ofstream log;
     const double radius = 2 * max_cutoff;
     neighbors.init(log, cell_, radius, true);
-    // Single-process mesh, scalar density, retain all translations. ABACUS's
-    // full-cell local indexing coincides with a C-order (nx, ny, nz) array.
+    std::array<int, 3> start;
+    std::array<int, 3> count;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const int width = mesh_[axis] / nb[axis];
+        start[axis] = origin_[axis] / width;
+        count[axis] = extent_[axis] / width;
+    }
     info_.reset(new ModuleGint::GintInfo(
-        nb[0], nb[1], nb[2], mesh_[0], mesh_[1], mesh_[2], 0, 0, 0, nb[0], nb[1], nb[2], tables.data(), cell_,
+        nb[0], nb[1], nb[2], mesh_[0], mesh_[1], mesh_[2], start[0], start[1], start[2], count[0], count[1], count[2], tables.data(), cell_,
         neighbors, 1, false, false, use_gpu, 4));
 }
 
