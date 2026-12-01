@@ -8,6 +8,7 @@
 #include "source_lcao/module_ri/lri_cv_tools.h"
 #include "source_lcao/module_ri/ri_util.h"
 
+#include <RI/distribute/Divide_Atoms.h>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -49,36 +50,14 @@ std::vector<CellImage> init_ri_sites(
         }
         Atom &atom = cell.atoms[it];
         cell.iat2ia.push_back(atom.na++);
-        const Point &f = fractional[i];
-        const ModuleBase::Vector3<double> direct(f[0], f[1], f[2]);
+        const auto direct = RI_Util::array3_to_Vector3(fractional[i]);
         images[i] = pyabacus::lattice_image(direct);
-        const Point &p = positions[i];
-        const ModuleBase::Vector3<double> cartesian(p[0], p[1], p[2]);
+        const auto cartesian = RI_Util::array3_to_Vector3(positions[i]);
         // Subtract the actual lattice translation in Bohr to retain in-cell precision.
         const auto wrapped = cartesian - images[i] * cell.latvec;
         atom.tau.push_back(wrapped);
     }
     return images;
-}
-
-std::vector<Site> neighbor_sites(const UnitCell &cell, const LCAO_Orbitals &orb, double cutoff_factor)
-{
-    const auto period = LRI_CV_Tools::cal_latvec_range<int>(cutoff_factor, cell, orb.cutoffs());
-    std::vector<Site> sites;
-    for (int i = 0; i < cell.nat; ++i)
-    {
-        for (int x = -period[0] / 2; x <= period[0] / 2; ++x)
-        {
-            for (int y = -period[1] / 2; y <= period[1] / 2; ++y)
-            {
-                for (int z = -period[2] / 2; z <= period[2] / 2; ++z)
-                {
-                    sites.emplace_back(i, Image{x, y, z});
-                }
-            }
-        }
-    }
-    return sites;
 }
 
 py::array tensor_view(const Tensor &tensor)
@@ -95,8 +74,7 @@ py::array tensor_view(const Tensor &tensor)
 
 py::tuple block_key(int i, const Site &site, const std::vector<CellImage> &images)
 {
-    const Image &r = site.second;
-    const CellImage native_translation(r[0], r[1], r[2]);
+    const auto native_translation = RI_Util::array3_to_Vector3(site.second);
     const CellImage key = pyabacus::input_translation(native_translation, images.at(i), images.at(site.first));
     return py::make_tuple(i, site.first, py::make_tuple(key.x, key.y, key.z));
 }
@@ -194,14 +172,18 @@ py::tuple generate(
     std::vector<int> centers(cell.nat);
     std::iota(centers.begin(), centers.end(), 0);
     const double v_range = 1 + rmesh_times;
-    const auto v_sites = neighbor_sites(cell, orb, v_range);
+    const auto cutoffs = orb.cutoffs();
+    const auto v_period = LRI_CV_Tools::cal_latvec_range<int>(v_range, cell, cutoffs);
+    // The in-memory fit visits every atom and image on a single process.
+    const auto v_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, v_period);
     auto vs = cv.cal_Vs(cell, centers, v_sites, {{"writable_Vws", true}});
     Blocks<std::array<Tensor, 3>> dvs;
     if (derivatives)
     {
         dvs = cv.cal_dVs(cell, centers, v_sites, {{"writable_dVws", true}});
     }
-    const auto c_sites = neighbor_sites(cell, orb, 2);
+    const auto c_period = LRI_CV_Tools::cal_latvec_range<int>(2, cell, cutoffs);
+    const auto c_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, c_period);
     const std::map<std::string, bool> flags = {{"cal_dC", derivatives}, {"writable_Cws", true}, {"writable_dCws", true},
         {"writable_Vws", false}, {"writable_dVws", false}};
     auto cs = cv.cal_Cs_dCs(cell, centers, c_sites, flags);
