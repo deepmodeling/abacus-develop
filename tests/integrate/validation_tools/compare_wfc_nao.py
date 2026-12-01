@@ -24,10 +24,12 @@ This script compares only quantities that are invariant under such a mixing:
         Q_g(i, j) = sum_{b in g} c_b(i) c_b(j),
 
     which stays sensitive to corrupted coefficients that the
-    occupation-weighted block hides when the occupations are small.  Groups
-    whose occupations are all numerically zero are excluded from this check:
-    they carry no density, and each eigensolver may return a different basis
-    of their null subspace, so their subspace projector is run-dependent.
+    occupation-weighted block hides when the occupations are small.  Only
+    degenerate groups whose occupations are all numerically zero are excluded
+    from this check: they carry no density, and each eigensolver may return a
+    different basis of their null subspace, so their subspace projector is
+    run-dependent.  A lone unoccupied band has no such rotational freedom, so
+    its subspace projector is still compared.
 
 Usage:
     compare_wfc_nao.py ref.txt cal.txt [accuracy]
@@ -43,11 +45,12 @@ import sys
 MAX_REPORTED = 10
 DEGENERACY_TOL = 1.0e-6
 EQUAL_OCC_TOL = 1.0e-6
-# Groups whose occupations are all numerically zero carry no physics in the
-# SCF density, and different eigensolvers (LAPACK/ELPA/cuSOLVER) legitimately
-# return different orthonormal bases for the corresponding null subspace.
-# Their subspace projector is therefore not comparable across runs; skip the
-# plain block below this occupation.
+# A degenerate group whose occupations are all numerically zero carries no
+# density in the SCF result, and different eigensolvers (LAPACK/ELPA/cuSOLVER)
+# legitimately return different orthonormal bases for the corresponding null
+# subspace.  Its plain subspace projector is therefore not comparable across
+# runs and is skipped.  A single-band group has no such rotational freedom, so
+# the plain block is kept regardless of occupation.
 EMPTY_OCC_TOL = 1.0e-10
 
 
@@ -220,12 +223,15 @@ def compare(ref_path, cal_path, tol):
             rblock, rplain = projector(rframe, group)
             cblock, cplain = projector(cframe, group)
             label = "bands %d-%d" % (group[0] + 1, group[-1] + 1)
-            # A fully unoccupied group contributes nothing to the density, and
-            # each eigensolver may return a different basis of its null
-            # subspace; only its weighted projector (which is zero) is
-            # meaningful, so skip the plain block there.
+            # A fully unoccupied degenerate group contributes nothing to the
+            # density, and each eigensolver may return a different basis of
+            # its null subspace, so its plain projector is not comparable and
+            # is skipped.  A single unoccupied band has no such rotational
+            # freedom, so keep its subspace projector check even when its
+            # occupation is zero.
             blocks = [("projector", rblock, cblock)]
-            if max(rframe["occ"][band] for band in group) >= EMPTY_OCC_TOL:
+            if (max(rframe["occ"][band] for band in group) >= EMPTY_OCC_TOL
+                    or len(group) == 1):
                 blocks.append(("subspace projector", rplain, cplain))
             for name, rmat, cmat in blocks:
                 worst = 0.0
