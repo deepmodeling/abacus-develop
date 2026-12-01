@@ -58,6 +58,10 @@ void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
             ddla = (this->ddla_context != nullptr) ? this->ddla_context : &local_ddla;
         }
 #endif
+        // ks_solver ddla with kpar 1 on the caller's handle: the factors of S(k)
+        // and the eigenvectors stay in the handle's memory, and the density
+        // matrix is formed there from the eigenvectors.
+        DdlaResidency<TK>* resident = nullptr;
     #ifdef __MPI
     #ifdef __CUDA
         if (this->method == "cusolver" && this->world_nproc > 1)
@@ -78,6 +82,17 @@ void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
 #ifdef __DDLA
             if (ddla != nullptr)
             {
+                if (ddla == this->ddla_context && this->ddla_resident != nullptr && this->overlap_cutoff <= 0.0)
+                {
+                    resident = this->ddla_resident;
+                    // A bind to another grid or backend replaces the handle;
+                    // the matrices kept on the old one are freed first.
+                    const Parallel_Blkcyclic& dist = this->ParaV->para_2d();
+                    if (!ddla->is_bound() || ddla->ictxt() != dist.ictxt() || ddla->on_gpu() != this->use_gpu)
+                    {
+                        resident->release();
+                    }
+                }
                 ddla->bind(this->ParaV->para_2d(), this->use_gpu);
                 ddla_k = ddla;
             }
@@ -94,7 +109,7 @@ void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
 
                 /// solve eigenvector and eigenvalue for H(k)
                 double* eigenvalues = &pes->ekb(ik, 0);
-                this->hamiltSolvePsiK(hk, sk, psi, eigenvalues, ik, nullptr, ddla_k);
+                this->hamiltSolvePsiK(hk, sk, psi, eigenvalues, ik, nullptr, ddla_k, resident);
             }
         }
         else
@@ -123,7 +138,17 @@ void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
             ddla_dm = ddla;
         }
 #endif
+#ifdef __DDLA
+        if (resident != nullptr)
+        {
+            // Only the k-point blocks of the density matrix are copied to the host.
+            module_dm::dm_from_psi(this->ParaV, pes->wg, resident->eigenvectors(), dm);
+        }
+        else
+#endif
+        {
         module_dm::dm_from_psi(this->ParaV, pes->wg, psi, dm, ddla_dm);
+        }
         dm.cal_dmr(-1);
         if (!skip_charge)
         {
@@ -160,10 +185,28 @@ void HSolverLCAO<T>::hamiltSolvePsiK(ModuleBase::MatrixBlock<T>& hk,
                                     double* eigenvalue,
                                     const int kpoint,
                                     const Parallel_Blkcyclic* pool,
-                                    const ModuleBase::DdlaContext* ddla)
+                                    const ModuleBase::DdlaContext* ddla,
+                                    DdlaResidency<T>* resident)
 {
     ModuleBase::TITLE("HSolverLCAO", "hamiltSolvePsiK");
     ModuleBase::timer::start("HSolverLCAO", "hamiltSolvePsiK");
+
+#ifdef __DDLA
+    if (this->method == "ddla" && this->overlap_cutoff <= 0.0)
+    {
+        DiagoDdla<T> solver(*ddla, this->nlocal, this->nbands);
+        if (resident != nullptr)
+        {
+            solver.diag(hk, sk, kpoint, *resident, psi, eigenvalue);
+        }
+        else
+        {
+            solver.diag(hk, sk, psi, eigenvalue);
+        }
+        ModuleBase::timer::end("HSolverLCAO", "hamiltSolvePsiK");
+        return;
+    }
+#endif
 
     const LcaoDiagOptions options{this->method, this->nlocal, this->nbands, this->use_gpu, pool, true, ddla};
     if (this->overlap_cutoff > 0.0)
@@ -269,7 +312,7 @@ void HSolverLCAO<T>::parakSolve(HSMatrix<T>& hs,
 #endif
             double* eigenvalues = &pes->ekb(ik_global, 0);
             const auto* pool = k2d.get_p2D_pool();
-            this->hamiltSolvePsiK(hk_pool, sk_pool, psi_pool, eigenvalues, ik_global, pool, pool_context);
+            this->hamiltSolvePsiK(hk_pool, sk_pool, psi_pool, eigenvalues, ik_global, pool, pool_context, nullptr);
         }
         MPI_Barrier(MPI_COMM_WORLD);
         ModuleBase::timer::start("HSolverLCAO", "collect_psi");
@@ -434,7 +477,7 @@ void HSolverLCAO<T>::parakSolve_cusolver(HSMatrix<T>& hs,
                     sk_mat.data(), (size_t)nrow, (size_t)ncol,
                     mat_para_local.desc()};
             double* eigenvalues = &pes->ekb(kpt_assigned, 0);
-            this->hamiltSolvePsiK(hk_local, sk_local, psi_local, eigenvalues, kpt_assigned, nullptr, nullptr);
+            this->hamiltSolvePsiK(hk_local, sk_local, psi_local, eigenvalues, kpt_assigned, nullptr, nullptr, nullptr);
         }
 
         // transfer the eigenvectors and eigenvalues to all processes

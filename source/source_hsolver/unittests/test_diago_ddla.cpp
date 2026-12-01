@@ -16,6 +16,8 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -31,6 +33,12 @@
  *     - the lowest nbands eigenvalues match LAPACK hegv;
  *     - the eigenvectors satisfy H C = S C diag(e) and C^H S C = I;
  *     - the caller's H and S are left unchanged.
+ *   - DiagoDdla::diag with a DdlaResidency on the same matrices, two k points
+ *     with different H and S:
+ *     - repeated solves with new H reuse the kept factor of S: S is not read
+ *       again (its buffer then holds NaN) and every solve matches LAPACK;
+ *     - the kept eigenvectors equal those copied to psi;
+ *     - a new S is ignored until release(), and used after it.
  */
 
 namespace
@@ -88,33 +96,9 @@ std::vector<T> local_block(const BlockCyclicDistribution& dist, const std::vecto
     return local;
 }
 
-template <typename T>
-void run_case(const DiagCase& dc, const bool gpu)
+// Number of local columns of the leading nbands columns of the layout of dist.
+int local_bands(const BlockCyclicDistribution& dist, const int nbands)
 {
-    int rank = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    int n = 0;
-    std::vector<T> h = read_hermitian<T>(dc.hfile, n);
-    std::vector<T> s = read_hermitian<T>(dc.sfile, n);
-    ASSERT_GT(n, 0);
-    const int nbands = n / 2;
-
-    BlockCyclicDistribution dist;
-    dist.init(n, n, dc.nb, MPI_COMM_WORLD, false);
-    const int lld = dist.desc()[8];
-    const std::vector<T> h_local = local_block(dist, h, n);
-    const std::vector<T> s_local = local_block(dist, s, n);
-    std::vector<T> h_work = h_local;
-    std::vector<T> s_work = s_local;
-    ModuleBase::MatrixBlock<T> hk{h_work.data(),
-                                  static_cast<std::size_t>(dist.nrloc()),
-                                  static_cast<std::size_t>(dist.ncloc()),
-                                  dist.desc()};
-    ModuleBase::MatrixBlock<T> sk{s_work.data(),
-                                  static_cast<std::size_t>(dist.nrloc()),
-                                  static_cast<std::size_t>(dist.ncloc()),
-                                  dist.desc()};
-
     int ncol_bands = 0;
     for (int jl = 0; jl < dist.ncloc(); ++jl)
     {
@@ -123,18 +107,24 @@ void run_case(const DiagCase& dc, const bool gpu)
             ++ncol_bands;
         }
     }
-    psi::Psi<T> psi;
-    psi.resize(1, std::max(ncol_bands, 1), lld);
+    return ncol_bands;
+}
 
-    ModuleBase::DdlaContext ddla;
-    ddla.bind(dist, gpu);
-    std::vector<double> e(nbands, 0.0);
-    hsolver::DiagoDdla<T> solver(ddla, n, nbands);
-    solver.diag(hk, sk, psi, e.data());
-
-    EXPECT_EQ(h_work, h_local);
-    EXPECT_EQ(s_work, s_local);
-
+// Checks the nbands eigenpairs (e, psi of the current k point) of the global
+// H and S against LAPACK, and their residual and S-orthonormality.
+template <typename T>
+void check_eigenpairs(const std::vector<T>& h,
+                      const std::vector<T>& s,
+                      const int n,
+                      const int nbands,
+                      const BlockCyclicDistribution& dist,
+                      const psi::Psi<T>& psi,
+                      const std::vector<double>& e)
+{
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    const int lld = dist.desc()[8];
+    const int ncol_bands = local_bands(dist, nbands);
     // Global eigenvectors C(i, j) at i * nbands + j on every rank.
     std::vector<T> c(static_cast<std::size_t>(n) * nbands, T(0.0));
     for (int jl = 0; jl < ncol_bands; ++jl)
@@ -154,7 +144,8 @@ void run_case(const DiagCase& dc, const bool gpu)
     std::vector<double> e_ref(n, 0.0);
     std::vector<T> h_ref = h;
     std::vector<T> s_ref = s;
-    LCAO_DIAGO_TEST::lapack_diago(h_ref.data(), s_ref.data(), e_ref.data(), n);
+    int n_ref = n;
+    LCAO_DIAGO_TEST::lapack_diago(h_ref.data(), s_ref.data(), e_ref.data(), n_ref);
     double eig_err = 0.0;
     for (int i = 0; i < nbands; ++i)
     {
@@ -203,6 +194,200 @@ void run_case(const DiagCase& dc, const bool gpu)
     EXPECT_LT(overlap, 1e-9);
 }
 
+template <typename T>
+void run_case(const DiagCase& dc, const bool gpu)
+{
+    int n = 0;
+    std::vector<T> h = read_hermitian<T>(dc.hfile, n);
+    std::vector<T> s = read_hermitian<T>(dc.sfile, n);
+    ASSERT_GT(n, 0);
+    const int nbands = n / 2;
+
+    BlockCyclicDistribution dist;
+    dist.init(n, n, dc.nb, MPI_COMM_WORLD, false);
+    const int lld = dist.desc()[8];
+    const std::vector<T> h_local = local_block(dist, h, n);
+    const std::vector<T> s_local = local_block(dist, s, n);
+    std::vector<T> h_work = h_local;
+    std::vector<T> s_work = s_local;
+    ModuleBase::MatrixBlock<T> hk{h_work.data(),
+                                  static_cast<std::size_t>(dist.nrloc()),
+                                  static_cast<std::size_t>(dist.ncloc()),
+                                  dist.desc()};
+    ModuleBase::MatrixBlock<T> sk{s_work.data(),
+                                  static_cast<std::size_t>(dist.nrloc()),
+                                  static_cast<std::size_t>(dist.ncloc()),
+                                  dist.desc()};
+
+    psi::Psi<T> psi;
+    psi.resize(1, std::max(local_bands(dist, nbands), 1), lld);
+
+    ModuleBase::DdlaContext ddla;
+    ddla.bind(dist, gpu);
+    std::vector<double> e(nbands, 0.0);
+    hsolver::DiagoDdla<T> solver(ddla, n, nbands);
+    solver.diag(hk, sk, psi, e.data());
+
+    EXPECT_EQ(h_work, h_local);
+    EXPECT_EQ(s_work, s_local);
+    check_eigenpairs(h, s, n, nbands, dist, psi, e);
+}
+
+// Uniform value in [-1, 1) from a 64-bit key (splitmix64).
+double hashed_value(std::uint64_t key)
+{
+    key += 0x9e3779b97f4a7c15ULL;
+    key = (key ^ (key >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    key = (key ^ (key >> 27)) * 0x94d049bb133111ebULL;
+    key = key ^ (key >> 31);
+    return static_cast<double>(key >> 11) / static_cast<double>(1ULL << 52) - 1.0;
+}
+
+double hashed_entry(const double*, const std::uint64_t key)
+{
+    return hashed_value(key);
+}
+
+std::complex<double> hashed_entry(const std::complex<double>*, const std::uint64_t key)
+{
+    return {hashed_value(2 * key), hashed_value(2 * key + 1)};
+}
+
+// a + scale * R for a hashed Hermitian R with seed seed (element (i, j) at i * n + j).
+template <typename T>
+std::vector<T> perturbed(const std::vector<T>& a, const int n, const double scale, const std::uint64_t seed)
+{
+    std::vector<T> b = a;
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = i; j < n; ++j)
+        {
+            const std::uint64_t key = (seed * 1000003ULL + i) * 1000003ULL + j;
+            T r = hashed_entry(static_cast<const T*>(nullptr), key);
+            if (i == j)
+            {
+                r = T(std::real(r));
+            }
+            b[i * n + j] += scale * r;
+            if (i != j)
+            {
+                b[j * n + i] += scale * conj_value(r);
+            }
+        }
+    }
+    return b;
+}
+
+// a + shift * I
+template <typename T>
+std::vector<T> shifted(const std::vector<T>& a, const int n, const double shift)
+{
+    std::vector<T> b = a;
+    for (int i = 0; i < n; ++i)
+    {
+        b[i * n + i] += shift;
+    }
+    return b;
+}
+
+// Solves the k point ik of a kept DdlaResidency with the global H and S;
+// S_local is what the solver gets as S(k).
+template <typename T>
+void resident_solve(hsolver::DiagoDdla<T>& solver,
+                    hsolver::DdlaResidency<T>& resident,
+                    const BlockCyclicDistribution& dist,
+                    const std::vector<T>& h,
+                    const int n,
+                    std::vector<T>& s_local,
+                    const int ik,
+                    psi::Psi<T>& psi,
+                    std::vector<double>& e)
+{
+    std::vector<T> h_local = local_block(dist, h, n);
+    const std::vector<T> h_before = h_local;
+    ModuleBase::MatrixBlock<T> hk{h_local.data(),
+                                  static_cast<std::size_t>(dist.nrloc()),
+                                  static_cast<std::size_t>(dist.ncloc()),
+                                  dist.desc()};
+    ModuleBase::MatrixBlock<T> sk{s_local.data(),
+                                  static_cast<std::size_t>(dist.nrloc()),
+                                  static_cast<std::size_t>(dist.ncloc()),
+                                  dist.desc()};
+    psi.fix_k(ik);
+    solver.diag(hk, sk, ik, resident, psi, e.data());
+    EXPECT_EQ(h_local, h_before);
+}
+
+template <typename T>
+void run_resident_case(const DiagCase& dc, const bool gpu)
+{
+    int n = 0;
+    const std::vector<T> h0 = read_hermitian<T>(dc.hfile, n);
+    const std::vector<T> s0 = read_hermitian<T>(dc.sfile, n);
+    ASSERT_GT(n, 0);
+    const int nbands = n / 2;
+    const int nks = 2;
+    // Two k points with different H and S.
+    const std::vector<std::vector<T>> h = {h0, perturbed(h0, n, 0.05, 11)};
+    const std::vector<std::vector<T>> s = {s0, shifted(s0, n, 0.1)};
+
+    BlockCyclicDistribution dist;
+    dist.init(n, n, dc.nb, MPI_COMM_WORLD, false);
+    const int lld = dist.desc()[8];
+    const int ncol_bands = local_bands(dist, nbands);
+    psi::Psi<T> psi;
+    psi.resize(nks, std::max(ncol_bands, 1), lld);
+
+    ModuleBase::DdlaContext ddla;
+    ddla.bind(dist, gpu);
+    hsolver::DiagoDdla<T> solver(ddla, n, nbands);
+    std::vector<double> e(nbands, 0.0);
+    {
+        hsolver::DdlaResidency<T> resident;
+        EXPECT_TRUE(resident.empty());
+        const std::vector<T> nan_block(local_block(dist, s0, n).size(), T(std::numeric_limits<double>::quiet_NaN()));
+        for (int step = 0; step < 3; ++step)
+        {
+            for (int ik = 0; ik < nks; ++ik)
+            {
+                // After the first solve of a k point S is not read again.
+                std::vector<T> s_local = (step == 0) ? local_block(dist, s[ik], n) : nan_block;
+                const std::vector<T> h_step = perturbed(h[ik], n, 0.02 * step, 100 + step);
+                resident_solve(solver, resident, dist, h_step, n, s_local, ik, psi, e);
+                check_eigenpairs(h_step, s[ik], n, nbands, dist, psi, e);
+                // The kept eigenvectors are those copied to psi.
+                ASSERT_EQ(resident.eigenvectors().size(), static_cast<std::size_t>(step == 0 ? ik + 1 : nks));
+                std::vector<T> kept(static_cast<std::size_t>(lld) * std::max(ncol_bands, 1), T(0.0));
+                if (dist.nrloc() > 0 && ncol_bands > 0)
+                {
+                    resident.eigenvectors()[ik].copy_to_host(kept.data());
+                    const std::size_t count = static_cast<std::size_t>(lld) * ncol_bands;
+                    EXPECT_TRUE(std::equal(kept.begin(), kept.begin() + count, psi.get_pointer()));
+                }
+            }
+        }
+
+        // A new S of k point 0 is ignored while its factor is kept ...
+        const std::vector<T> s_new = shifted(s0, n, 0.05);
+        std::vector<T> s_local = local_block(dist, s_new, n);
+        resident_solve(solver, resident, dist, h[0], n, s_local, 0, psi, e);
+        check_eigenpairs(h[0], s[0], n, nbands, dist, psi, e);
+        // ... and used after release().
+        resident.release();
+        EXPECT_TRUE(resident.empty());
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            const std::vector<T>& s_k = (ik == 0) ? s_new : s[ik];
+            s_local = local_block(dist, s_k, n);
+            const std::vector<T> s_before = s_local;
+            resident_solve(solver, resident, dist, h[ik], n, s_local, ik, psi, e);
+            EXPECT_EQ(s_local, s_before);
+            check_eigenpairs(h[ik], s_k, n, nbands, dist, psi, e);
+        }
+        // The kept matrices are released before the handle.
+    }
+}
+
 std::vector<bool> ddla_backends()
 {
     std::vector<bool> backends;
@@ -234,6 +419,16 @@ TEST_P(DiagoDdlaTest, GammaOnly)
 TEST_P(DiagoDdlaTest, KPoints)
 {
     run_case<std::complex<double>>(kpoint_cases[std::get<0>(GetParam())], std::get<1>(GetParam()));
+}
+
+TEST_P(DiagoDdlaTest, GammaOnlyResident)
+{
+    run_resident_case<double>(gamma_cases[std::get<0>(GetParam())], std::get<1>(GetParam()));
+}
+
+TEST_P(DiagoDdlaTest, KPointsResident)
+{
+    run_resident_case<std::complex<double>>(kpoint_cases[std::get<0>(GetParam())], std::get<1>(GetParam()));
 }
 
 INSTANTIATE_TEST_SUITE_P(Cases,

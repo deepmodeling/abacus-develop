@@ -1,8 +1,11 @@
 #include "dm_from_psi.h"
 
+#include <algorithm>
 #include <cassert>
 #include <complex>
 #include <cstddef>
+#include <exception>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -10,7 +13,20 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/ddla_linalg.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_psi/psi.h"
+
+#ifdef __MPI
+#include "source_base/module_external/blacs_connector.h"
+#include "source_base/module_external/scalapack_connector.h"
+#endif
+
+#ifdef __DDLA
+#include "source_base/module_external/ddla_context.h"
+#include "source_base/module_external/ddla_device.h"
+
+#include <ddla/ddla.h>
+#endif
 
 namespace module_dm
 {
@@ -256,6 +272,181 @@ void dm_from_psi_impl(const Parallel_Orbitals* ParaV,
     }
     ModuleBase::timer::end("elecstate", "dm_from_psi");
 }
+
+#ifdef __MPI
+template <typename TK>
+using ResidentMatrix = ModuleBase::ddla_linalg::ResidentMatrix<TK>;
+
+/**
+ * @brief Band factors of every k-point, factor[ik * nbands + ib]
+ *
+ * wg(ik, ib), and the legacy factor 1.0 for a band beyond the columns of wg,
+ * as fill_weighted_wfc() resolves them.
+ */
+std::vector<double> band_factors(const ModuleBase::matrix& wg, const int nks, const int nbands)
+{
+    std::vector<double> factor(static_cast<std::size_t>(nks) * nbands, 1.0);
+    for (int ik = 0; ik < nks; ++ik)
+    {
+        for (int ib = 0; ib < nbands && ib < wg.nc; ++ib)
+        {
+            factor[static_cast<std::size_t>(ik) * nbands + ib] = wg(ik, ib);
+        }
+    }
+    return factor;
+}
+
+#ifdef __DDLA
+// Negate the imaginary parts of count complex numbers in the handle's memory:
+// the doubles at odd offsets. Real numbers are left as they are.
+void conjugate(const ddla::DdlaHandle_t& handle, double* data, const std::size_t count)
+{
+    (void)handle;
+    (void)data;
+    (void)count;
+}
+
+void conjugate(const ddla::DdlaHandle_t& handle, std::complex<double>* data, const std::size_t count)
+{
+    if (count == 0)
+    {
+        return;
+    }
+    const double minus_one = -1.0;
+    const int stride = 2;
+    ddla::scal(handle, static_cast<int>(count), minus_one, reinterpret_cast<double*>(data) + 1, stride);
+}
+#endif // __DDLA
+
+/**
+ * @brief weighted = conj(wfc) * diag(factor), in the backend of wfc
+ *
+ * The resident counterpart of fill_weighted_wfc(). factor holds the factors
+ * of all nbands global bands, factor_backend the same values in the memory of
+ * the context of wfc (equal to factor without a context).
+ */
+template <typename TK>
+void weight_resident_wfc(const ResidentMatrix<TK>& wfc,
+                         const double* factor,
+                         const double* factor_backend,
+                         ResidentMatrix<TK>& weighted)
+{
+    const int* desc = wfc.desc();
+    const int nlocal = desc[2];
+    const int nbands = desc[3];
+    const ModuleBase::DdlaContext* ddla = wfc.context();
+    if (ddla == nullptr)
+    {
+        int nprow = 0;
+        int npcol = 0;
+        int myrow = 0;
+        int mycol = 0;
+        Cblacs_gridinfo(desc[1], &nprow, &npcol, &myrow, &mycol);
+        const int nrow = numroc_(&desc[2], &desc[4], &myrow, &desc[6], &nprow);
+        const int ncol = numroc_(&desc[3], &desc[5], &mycol, &desc[7], &npcol);
+        const int lld = desc[8];
+        const int nb = desc[5];
+        const TK* source = wfc.data();
+        TK* target = weighted.data();
+        for (int jl = 0; jl < ncol; ++jl)
+        {
+            // Global band of local column jl.
+            const int ib = ((jl / nb) * npcol + (mycol - desc[7] + npcol) % npcol) * nb + jl % nb;
+            const double factor_ib = factor[ib];
+            const std::size_t offset = static_cast<std::size_t>(jl) * lld;
+            for (int il = 0; il < nrow; ++il)
+            {
+                target[offset + il] = factor_ib * conj_value(source[offset + il]);
+            }
+        }
+        return;
+    }
+#ifdef __DDLA
+    const ddla::DdlaHandle_t& handle = ddla->handle();
+    const char right = 'R';
+    const int unit_stride = 1;
+    ddla::pdgmm(handle, right, nlocal, nbands, wfc.data(), desc, factor_backend, unit_stride, weighted.data(), desc);
+    conjugate(handle, weighted.data(), ModuleBase::ddla_device::local_size(desc));
+#else
+    (void)nlocal;
+    (void)nbands;
+    (void)factor_backend;
+    ModuleBase::WARNING_QUIT("module_dm::dm_from_psi", "ABACUS is built without LibDDLA support!");
+#endif
+}
+
+/**
+ * @brief Every k-point block of DM from wavefunctions in the memory of their backend
+ *
+ * dmk = weighted * wfc^T with weighted = conj(wfc) diag(wg), see gemm_dm()
+ * for the 'T' convention; only dmk is copied to the host.
+ */
+template <typename TK, typename TR>
+void dm_from_resident_impl(const Parallel_Orbitals* ParaV,
+                           const ModuleBase::matrix& wg,
+                           const std::vector<ResidentMatrix<TK>>& wfc,
+                           DensityMatrix<TK, TR>& DM)
+{
+    assert(ParaV != nullptr);
+    ModuleBase::TITLE("elecstate", "dm_from_psi");
+    ModuleBase::timer::start("elecstate", "dm_from_psi");
+    if (wfc.empty())
+    {
+        ModuleBase::timer::end("elecstate", "dm_from_psi");
+        return;
+    }
+    const ModuleBase::DdlaContext* ddla = wfc[0].context();
+    const int* desc_wfc = wfc[0].desc();
+    const int* desc_dm = ParaV->para_2d().desc();
+    const int nlocal = desc_dm[2];
+    const int nbands = desc_wfc[3];
+    const int nks = static_cast<int>(wfc.size());
+    const std::vector<double> factor = band_factors(wg, nks, nbands);
+    const double* factor_backend = factor.data();
+    try
+    {
+#ifdef __DDLA
+        // The band factors are copied to the handle's memory once; the host
+        // copy stays alive until the last density-matrix block is copied back.
+        std::unique_ptr<ddla::vector<double>> factor_device;
+        if (ddla != nullptr)
+        {
+            factor_device.reset(new ddla::vector<double>(ddla->handle(), factor.size()));
+            const std::size_t bytes = factor.size() * sizeof(double);
+            ddla::DDLA_CHECK(ddla::ddlaMemcpy(ddla->handle(), factor_device->data(), factor.data(), bytes));
+            factor_backend = factor_device->data();
+        }
+#endif
+        ResidentMatrix<TK> weighted(ddla, desc_wfc);
+        const std::string timer_name = std::is_same<TK, double>::value ? "pdgemm" : "pzgemm";
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            if (wfc[ik].context() != ddla || !std::equal(desc_wfc, desc_wfc + 9, wfc[ik].desc()))
+            {
+                ModuleBase::WARNING_QUIT("module_dm::dm_from_psi",
+                                         "the wavefunctions of the k-points have different contexts or layouts");
+            }
+            const std::size_t offset = static_cast<std::size_t>(ik) * nbands;
+            weight_resident_wfc(wfc[ik], factor.data() + offset, factor_backend + offset, weighted);
+
+            TK* dmk_pointer = DM.get_dmk_ptr(ik);
+            ResidentMatrix<TK> dmk(ddla, dmk_pointer, desc_dm, false);
+            const char n_char = 'N';
+            const char t_char = 'T';
+            ModuleBase::timer::start("dmk_from_psi", timer_name);
+            ModuleBase::ddla_linalg::gemm(n_char, t_char, nlocal, nlocal, nbands, 1.0, weighted, wfc[ik], 0.0, dmk);
+            ModuleBase::timer::end("dmk_from_psi", timer_name);
+            dmk.copy_to_host(dmk_pointer);
+        }
+    }
+    catch (const std::exception& e)
+    {
+        const std::string message = std::string("density matrix from resident wavefunctions failed: ") + e.what();
+        ModuleBase::WARNING_QUIT("module_dm::dm_from_psi", message);
+    }
+    ModuleBase::timer::end("elecstate", "dm_from_psi");
+}
+#endif // __MPI
 } // namespace
 
 // for Gamma-Only case where DMK is double
@@ -346,4 +537,31 @@ template void dm_from_psi(const Parallel_Orbitals* ParaV,
                          const psi::Psi<std::complex<double>>& wfc,
                          module_dm::DensityMatrix<std::complex<double>, double>& DM,
                          const ModuleBase::DdlaContext* ddla);
+#ifdef __MPI
+void dm_from_psi(const Parallel_Orbitals* ParaV,
+                const ModuleBase::matrix& wg,
+                const std::vector<ModuleBase::ddla_linalg::ResidentMatrix<double>>& wfc,
+                module_dm::DensityMatrix<double, double>& DM)
+{
+    dm_from_resident_impl(ParaV, wg, wfc, DM);
+}
+
+template <typename TR>
+void dm_from_psi(const Parallel_Orbitals* ParaV,
+                const ModuleBase::matrix& wg,
+                const std::vector<ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>>& wfc,
+                module_dm::DensityMatrix<std::complex<double>, TR>& DM)
+{
+    dm_from_resident_impl(ParaV, wg, wfc, DM);
+}
+
+template void dm_from_psi(const Parallel_Orbitals* ParaV,
+                         const ModuleBase::matrix& wg,
+                         const std::vector<ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>>& wfc,
+                         module_dm::DensityMatrix<std::complex<double>, std::complex<double>>& DM);
+template void dm_from_psi(const Parallel_Orbitals* ParaV,
+                         const ModuleBase::matrix& wg,
+                         const std::vector<ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>>& wfc,
+                         module_dm::DensityMatrix<std::complex<double>, double>& DM);
+#endif // __MPI
 } // namespace module_dm

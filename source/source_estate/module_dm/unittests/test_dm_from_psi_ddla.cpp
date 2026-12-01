@@ -2,6 +2,8 @@
 
 #include "source_base/matrix.h"
 #include "source_base/module_external/ddla_context.h"
+#include "source_base/module_external/ddla_device.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_estate/module_dm/dm_from_psi.h"
@@ -31,6 +33,11 @@
  *     dm_from_psi() and the wavefunctions are left unchanged. One case has
  *     fewer band blocks than process columns on 4 and 6 processes, so the
  *     layout falls back to block size 1 as in an LCAO run.
+ *   - module_dm::dm_from_psi(ParaV, wg, resident wfc, DM) with the
+ *     wavefunctions of every k-point kept in the memory of the same backends
+ *     (uploaded matrices and borrowed BackendView storage) and with a null
+ *     context (ScaLAPACK on host matrices): every k-point block matches the
+ *     ScaLAPACK dm_from_psi() and the wavefunctions are left unchanged.
  */
 
 namespace
@@ -168,6 +175,38 @@ double relative_difference(const module_dm::DensityMatrix<TK, TR>& dm,
     return diff[0] / diff[1];
 }
 
+using ModuleBase::ddla_linalg::BackendView;
+using ModuleBase::ddla_linalg::ResidentMatrix;
+
+// The wavefunctions of every k-point kept on the backend of ddla (nullptr:
+// host matrices for ScaLAPACK). On a handle the even k-points are uploaded
+// matrices and the odd ones borrow storage already in the handle's memory,
+// which storage keeps.
+template <typename T>
+std::vector<ResidentMatrix<T>> resident_wfc(const ModuleBase::DdlaContext* ddla,
+                                            const Parallel_Orbitals& pv,
+                                            const psi::Psi<T>& wfc,
+                                            std::vector<ModuleBase::ddla_device::DeviceMatrixOf<T>>& storage)
+{
+    std::vector<ResidentMatrix<T>> kept;
+    for (int ik = 0; ik < wfc.get_nk(); ++ik)
+    {
+        wfc.fix_k(ik);
+        if (ddla != nullptr && ik % 2 == 1)
+        {
+            storage.push_back(ModuleBase::ddla_device::to_device(ddla->handle(), wfc.get_pointer(), pv.desc_wfc));
+            kept.emplace_back(ddla, BackendView<T>{storage.back().data()}, pv.desc_wfc);
+        }
+        else
+        {
+            const T* input = wfc.get_pointer();
+            kept.emplace_back(ddla, input, pv.desc_wfc);
+        }
+    }
+    wfc.fix_k(0);
+    return kept;
+}
+
 template <typename TK, typename TR>
 void check_case(const DmCase& dc,
                 const bool gpu,
@@ -188,6 +227,34 @@ void check_case(const DmCase& dc,
     module_dm::dm_from_psi(&pv, wg, wfc, dm, &ddla);
 
     EXPECT_LT(relative_difference(dm, ref, dc.nk, size), 1e-13);
+    EXPECT_EQ(all_values(wfc), wfc_before);
+
+    // The same from wavefunctions kept in the memory of the handle.
+    {
+        std::vector<ModuleBase::ddla_device::DeviceMatrixOf<TK>> storage;
+        const std::vector<ResidentMatrix<TK>> kept = resident_wfc(&ddla, pv, wfc, storage);
+        fill_dm(dm, dc.nk, size);
+        module_dm::dm_from_psi(&pv, wg, kept, dm);
+        EXPECT_LT(relative_difference(dm, ref, dc.nk, size), 1e-13);
+        // The kept wavefunctions are unchanged.
+        for (int ik = 0; ik < dc.nk; ++ik)
+        {
+            wfc.fix_k(ik);
+            std::vector<TK> back(wfc.get_nbands() * wfc.get_nbasis(), TK(0.0));
+            kept[ik].copy_to_host(back.data());
+            EXPECT_TRUE(std::equal(back.begin(), back.end(), wfc.get_pointer()));
+        }
+        wfc.fix_k(0);
+    }
+
+    // A null context: ScaLAPACK on host matrices, the same GEMM as ref.
+    {
+        std::vector<ModuleBase::ddla_device::DeviceMatrixOf<TK>> storage;
+        const std::vector<ResidentMatrix<TK>> kept = resident_wfc<TK>(nullptr, pv, wfc, storage);
+        fill_dm(dm, dc.nk, size);
+        module_dm::dm_from_psi(&pv, wg, kept, dm);
+        EXPECT_LT(relative_difference(dm, ref, dc.nk, size), 1e-15);
+    }
     EXPECT_EQ(all_values(wfc), wfc_before);
 }
 

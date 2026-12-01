@@ -3,6 +3,9 @@
 
 #include "esolver_ks.h"
 #include "source_base/module_external/ddla_context.h"
+#ifdef __DDLA
+#include "source_hsolver/diago_ddla.h"
+#endif
 #include "source_basis/module_nao/two_center_bundle.h" // nao basis
 #include "source_cell/record_adj.h"                    // adjacent atoms
 #include "source_hamilt/module_gint/gint_info.h"
@@ -123,6 +126,13 @@ class ESolver_KS_LCAO : public ESolver_KS
     //! or td_la_backend ddla and kept for the whole run. Declared after pv so
     //! that it is released before pv.
     ModuleBase::DdlaContext ddla_ctx_;
+
+    //! ks_solver ddla with kpar 1: the Cholesky factors of S(k) and the
+    //! eigenvectors kept in the memory of ddla_ctx_ between the SCF iterations
+    //! of one ionic step. Released when the Hamiltonian (and so S) is rebuilt
+    //! in before_scf() and after the SCF loop; declared after ddla_ctx_ so that
+    //! it is released before the handle.
+    hsolver::DdlaResidency<TK> ddla_resident_;
 #endif
 
     //! GintInfo: used to store basic grid-integration information for module_gint

@@ -19,6 +19,9 @@ class DdlaContext;
 namespace hsolver
 {
 
+template <typename T>
+class DdlaResidency;
+
 template <typename TK>
 class HSolverLCAO
 {
@@ -35,10 +38,11 @@ class HSolverLCAO
                 const int world_nproc_in,
                 const int world_rank_in,
                 const double overlap_cutoff_in,
-                ModuleBase::DdlaContext* ddla_context_in)
+                ModuleBase::DdlaContext* ddla_context_in,
+                DdlaResidency<TK>* ddla_resident_in = nullptr)
         : ParaV(ParaV_in), method(method_in), kpar_lcao(kpar_lcao_in), nlocal(nlocal_in), nbands(nbands_in),
-          nelec(nelec_in), use_gpu(use_gpu_in), world_nproc(world_nproc_in), world_rank(world_rank_in), overlap_cutoff(overlap_cutoff_in,
-                module_rt::DdlaContext* ddla_context_in){};
+          nelec(nelec_in), use_gpu(use_gpu_in), world_nproc(world_nproc_in), world_rank(world_rank_in),
+          overlap_cutoff(overlap_cutoff_in), ddla_context(ddla_context_in), ddla_resident(ddla_resident_in){};
 
     /// @param hs supplies H(k) and S(k) of the Hamiltonian for each k point
     /// Ordinary solvers update DMK/DMR and construct density unless skip_charge is set.
@@ -56,13 +60,16 @@ class HSolverLCAO
 
   private:
     /// @param ddla LibDDLA handle on the grid of hk and sk; used by ks_solver ddla, nullptr otherwise
+    /// @param ik k point of hk and sk
+    /// @param resident matrices of ks_solver ddla kept on the handle ddla, or nullptr
     void hamiltSolvePsiK(ModuleBase::MatrixBlock<TK>& hk,
                          ModuleBase::MatrixBlock<TK>& sk,
                          psi::Psi<TK>& psi,
                          double* eigenvalue,
                          int kpoint,
                          const Parallel_Blkcyclic* pool,
-                         const ModuleBase::DdlaContext* ddla);
+                         const ModuleBase::DdlaContext* ddla,
+                         DdlaResidency<TK>* resident);
 
     void parakSolve(HSMatrix<TK>& hs,
                     psi::Psi<TK>& psi,
@@ -91,6 +98,11 @@ class HSolverLCAO
     /// LibDDLA handle owned by the caller for ks_solver ddla, kept across solves
     /// on the grid of ParaV; nullptr makes each solve bind a handle of its own.
     ModuleBase::DdlaContext* const ddla_context;
+
+    /// Factors of S(k) and eigenvectors kept in the memory of ddla_context
+    /// between solves (ks_solver ddla with kpar 1), owned by the caller with
+    /// the handle; nullptr solves without keeping them.
+    DdlaResidency<TK>* const ddla_resident;
 };
 
 } // namespace hsolver
