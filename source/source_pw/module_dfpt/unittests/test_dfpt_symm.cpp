@@ -654,7 +654,7 @@ TEST(DFPTModeProjection, IdentityOperationReproducesTheInput)
     identity.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
     identity.kg = identity.rot_cart.Transpose();
     identity.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    identity.image_mode = {0, 1, 2, 3, 4, 5};
+    identity.image_atom = {0, 1};
     std::vector<std::vector<std::complex<double>>> modes_out;
     ModuleDFPT::project_drho_modes(
         modes_in, {identity}, modes_out, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
@@ -737,17 +737,21 @@ TEST(DFPTModeProjection, GroupCovariantVectorIsAFixedPoint)
             fx.data(), fy.data(), rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
             rg.pw.fftnz, c4z.Transpose(), ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
     }
-    std::vector<std::vector<std::complex<double>>> modes_in = {fx, fy};
+    // the z mode: R e_z = e_z under C4z, so the covariant partner is the
+    // projection of fx onto the z-invariant subspace; the C2z-odd base
+    // has zero z component, so fz = 0 completes the 3N basis
+    std::vector<std::complex<double>> fz(rg.pw.npw, std::complex<double>(0.0, 0.0));
+    std::vector<std::vector<std::complex<double>>> modes_in = {fx, fy, fz};
     ModuleDFPT::ModeOpImage eye;
     eye.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
     eye.kg = eye.rot_cart;
     eye.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    eye.image_mode = {0, 1};
+    eye.image_atom = {0};
     ModuleDFPT::ModeOpImage c4z;
     c4z.rot_cart = ModuleBase::Matrix3(0, -1, 0, 1, 0, 0, 0, 0, 1);
     c4z.kg = c4z.rot_cart.Transpose();
     c4z.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    c4z.image_mode = {1, 0};
+    c4z.image_atom = {0};
     std::vector<std::vector<std::complex<double>>> modes_out;
     ModuleDFPT::project_drho_modes(
         modes_in, {eye, c4z}, modes_out, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
@@ -758,6 +762,57 @@ TEST(DFPTModeProjection, GroupCovariantVectorIsAFixedPoint)
         {
             EXPECT_NEAR(modes_out[m][ig].real(), modes_in[m][ig].real(), 1.0e-9);
             EXPECT_NEAR(modes_out[m][ig].imag(), modes_in[m][ig].imag(), 1.0e-9);
+        }
+    }
+}
+
+TEST(DFPTModeProjection, ProjectionIsIdempotent)
+{
+    // the group projection is idempotent: P(P(A)) = P(A) for any input.
+    // A violation means the operator is not a projection (a wrong mode
+    // table or weight structure), which would make the outer fixed-point
+    // iteration diverge regardless of the mixing -- the diagnostic for
+    // the 83% |P(A)-A| with non-decaying residuals.
+    RhoGrid rg = build_rho_grid();
+    const int nmodes = 6; // two atoms, full 3N basis
+    // random-ish input
+    std::vector<std::vector<std::complex<double>>> modes_in(nmodes);
+    for (int m = 0; m < nmodes; ++m)
+    {
+        modes_in[m].assign(rg.pw.npw, std::complex<double>(0.0, 0.0));
+        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        {
+            modes_in[m][ig] =
+                std::complex<double>(0.3 * std::sin(0.7 * m + 0.11 * ig), 0.2 * std::cos(0.5 * m + 0.23 * ig));
+        }
+    }
+    // the cubic group: identity + C4z + C2z + C4z^3 + 2 face rotations,
+    // atom swap under the two-fold (diamond-like 2-atom table)
+    std::vector<ModuleDFPT::ModeOpImage> ops;
+    ModuleDFPT::ModeOpImage eye;
+    eye.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+    eye.kg = eye.rot_cart;
+    eye.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+    eye.image_atom = {0, 1};
+    ops.push_back(eye);
+    ModuleDFPT::ModeOpImage c2swap;
+    c2swap.rot_cart = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, 1);
+    c2swap.kg = c2swap.rot_cart.Transpose();
+    c2swap.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+    c2swap.image_atom = {1, 0};
+    ops.push_back(c2swap);
+    std::vector<std::vector<std::complex<double>>> p1;
+    ModuleDFPT::project_drho_modes(
+        modes_in, ops, p1, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny, rg.pw.fftnz);
+    std::vector<std::vector<std::complex<double>>> p2;
+    ModuleDFPT::project_drho_modes(
+        p1, ops, p2, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny, rg.pw.fftnz);
+    for (int m = 0; m < nmodes; ++m)
+    {
+        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        {
+            EXPECT_NEAR(p2[m][ig].real(), p1[m][ig].real(), 1.0e-9);
+            EXPECT_NEAR(p2[m][ig].imag(), p1[m][ig].imag(), 1.0e-9);
         }
     }
 }

@@ -85,8 +85,9 @@ std::vector<KQPair> kq_pair_reps(
 /// R d_hat) resolved into the 3N mode basis.
 struct ModeOpImage
 {
-    std::vector<int> image_mode;             ///< image_mode[i] = destination mode of mode i
-    ModuleBase::Matrix3 rot_cart;            ///< cartesian rotation image (latvec^-1 gmatrix latvec)
+    std::vector<int> image_atom;             ///< image_atom[iat] = image atom of atom iat
+    ModuleBase::Matrix3 rot_cart;            ///< cartesian rotation image (latvec^-1 gmatrix latvec);
+                                             ///< the (i_dir, j_dir) element is the mode-mixing weight
     ModuleBase::Matrix3 kg;                  ///< reciprocal rep (R^T convention of the symmetry module)
     ModuleBase::Vector3<double> gtrans_frac; ///< fractional translation
 };

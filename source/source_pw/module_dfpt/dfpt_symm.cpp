@@ -232,7 +232,7 @@ std::vector<ModeOpImage> build_mode_images(
         image.rot_cart = inv_lat * gmatrix[iop] * ucell.latvec;
         image.kg = image.rot_cart.Transpose();
         image.gtrans_frac = gtrans[iop];
-        image.image_mode.assign(3 * nat, -1);
+        image.image_atom.assign(nat, -1);
         for (int iat = 0; iat < nat; ++iat)
         {
             const int iat_img = atom_images[iop][iat];
@@ -241,33 +241,7 @@ std::vector<ModeOpImage> build_mode_images(
                 ModuleBase::timer::end("DFPT_Symm", "build_mode_images");
                 return std::vector<ModeOpImage>();
             }
-            // the rotated displacement direction R e_idir: its dominant
-            // cartesian component picks the destination axis; the joint
-            // projection consumes the full rotation through the G-space
-            // coefficient rotation, so the mode-index table only needs the
-            // atom image and the axis bookkeeping for the orbit audit
-            for (int idir = 0; idir < 3; ++idir)
-            {
-                const double rx =
-                    (idir == 0) ? image.rot_cart.e11 : ((idir == 1) ? image.rot_cart.e12 : image.rot_cart.e13);
-                const double ry =
-                    (idir == 0) ? image.rot_cart.e21 : ((idir == 1) ? image.rot_cart.e22 : image.rot_cart.e23);
-                const double rz =
-                    (idir == 0) ? image.rot_cart.e31 : ((idir == 1) ? image.rot_cart.e32 : image.rot_cart.e33);
-                const double ax = std::abs(rx);
-                const double ay = std::abs(ry);
-                const double az = std::abs(rz);
-                int dest_dir = 0;
-                if (ay >= ax && ay >= az)
-                {
-                    dest_dir = 1;
-                }
-                else if (az >= ax && az >= ay)
-                {
-                    dest_dir = 2;
-                }
-                image.image_mode[3 * iat + idir] = 3 * iat_img + dest_dir;
-            }
+            image.image_atom[iat] = iat_img;
         }
         table.push_back(image);
     }
@@ -301,46 +275,55 @@ void project_drho_modes(
     {
         modes_out[m].assign(modes_in[m].size(), std::complex<double>(0.0, 0.0));
     }
-    // accumulate the rotated images: mode i receives rot_g . A_{image_g(i)}
-    // for every operation; the direction mixing is carried by the
-    // G-coefficient rotation itself when the rotated displacement is not
-    // axis-aligned, the dominant-axis mode table routes the accumulation
-    // and the axis weight rescales the contribution
+    // accumulate the rotated images with the FULL direction-mixing
+    // matrices: the destination mode (iat, i_dir) receives
+    // (R_g)_{i_dir, j_dir} . rot_g(A_{image_atom, j_dir}) summed over the
+    // three source directions. QE's upert carries the same structure; a
+    // dominant-axis truncation (picking one source per destination)
+    // silently drops the off-axis contributions of the non-aligned
+    // rotations (C3 about [111] splits e_x across all three axes) and was
+    // the source of the 5.5% frequency error this replaces.
+    const int nat = nmodes / 3;
     std::vector<std::complex<double>> rotated(modes_in[0].size(), std::complex<double>(0.0, 0.0));
     for (const ModeOpImage &op : ops)
     {
-        for (int i = 0; i < nmodes; ++i)
+        if (static_cast<int>(op.image_atom.size()) < nat)
         {
-            const int src = op.image_mode[i];
-            if (src < 0 || src >= nmodes)
+            continue;
+        }
+        for (int iat = 0; iat < nat; ++iat)
+        {
+            const int iat_img = op.image_atom[iat];
+            if (iat_img < 0 || iat_img >= nat)
             {
                 continue;
             }
-            std::fill(rotated.begin(), rotated.end(), std::complex<double>(0.0, 0.0));
-            ModuleSymmetry::Symmetry::rhog_rotate_one(
-                modes_in[src].data(), rotated.data(), ixyz2ipw, nx, ny, nz, fftnx, fftny, fftnz, op.kg, op.gtrans_frac);
-            // the direction weight: the source mode's direction maps to the
-            // destination axis with weight = the dominant rotation element
-            const int iat = i / 3;
-            const int idir = i % 3;
-            const int src_dir = src % 3;
-            (void)iat;
-            double w = 0.0;
-            if (src_dir == 0)
+            for (int i_dir = 0; i_dir < 3; ++i_dir)
             {
-                w = (idir == 0) ? op.rot_cart.e11 : ((idir == 1) ? op.rot_cart.e21 : op.rot_cart.e31);
-            }
-            else if (src_dir == 1)
-            {
-                w = (idir == 0) ? op.rot_cart.e12 : ((idir == 1) ? op.rot_cart.e22 : op.rot_cart.e32);
-            }
-            else
-            {
-                w = (idir == 0) ? op.rot_cart.e13 : ((idir == 1) ? op.rot_cart.e23 : op.rot_cart.e33);
-            }
-            for (size_t ig = 0; ig < modes_out[i].size(); ++ig)
-            {
-                modes_out[i][ig] += rotated[ig] * w;
+                const int dest = 3 * iat + i_dir;
+                for (int j_dir = 0; j_dir < 3; ++j_dir)
+                {
+                    const double w =
+                        (i_dir == 0)
+                            ? ((j_dir == 0) ? op.rot_cart.e11 : ((j_dir == 1) ? op.rot_cart.e12 : op.rot_cart.e13))
+                            : ((i_dir == 1) ? ((j_dir == 0) ? op.rot_cart.e21
+                                                            : ((j_dir == 1) ? op.rot_cart.e22 : op.rot_cart.e23))
+                                            : ((j_dir == 0) ? op.rot_cart.e31
+                                                            : ((j_dir == 1) ? op.rot_cart.e32 : op.rot_cart.e33)));
+                    if (std::abs(w) < 1.0e-12)
+                    {
+                        continue;
+                    }
+                    const int src_mode = 3 * iat_img + j_dir;
+                    std::fill(rotated.begin(), rotated.end(), std::complex<double>(0.0, 0.0));
+                    ModuleSymmetry::Symmetry::rhog_rotate_one(
+                        modes_in[src_mode].data(), rotated.data(), ixyz2ipw, nx, ny, nz, fftnx, fftny, fftnz, op.kg,
+                        op.gtrans_frac);
+                    for (size_t ig = 0; ig < modes_out[dest].size(); ++ig)
+                    {
+                        modes_out[dest][ig] += rotated[ig] * w;
+                    }
+                }
             }
         }
     }

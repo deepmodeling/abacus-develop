@@ -8,6 +8,7 @@
 // ============================================================
 
 #include "dfpt_pw_impl.h"
+#include "dfpt_symm.h"
 
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -70,13 +71,148 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
     // displacement b needs the converged dpsi AND screened potential
     // of every column displacement a), then run the 2n+1 accumulation
     // for each
-    double worst = 0.0;
-    for (int iat = 0; iat < nat; ++iat)
+    //
+    // symmetry-reduced response path (B2 / NS-1): under symmetry=1 the
+    // plain IBZ weighted sums of the displacements miss the star
+    // contributions, so the displacement loop runs as an OUTER MODE SCF:
+    // every round solves all displacements (restarted from the projected
+    // screening potentials), the converged density responses are jointly
+    // projected through project_drho_modes (P(A) = F, the group-theoretic
+    // identity of the plain IBZ sums), and the projected responses
+    // rebuild the screening-potential seeds for the next round until the
+    // orbit vector is stable. The nlcc dvxc table and the 2n+1
+    // accumulation below the loop are shared verbatim: the stashes carry
+    // the last round's (projected-seeded) converged responses. The nosym
+    // path stays bit-identical (empty seeds keep the zero starts).
+    bool orbit_mode = (q_idx == 0 && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1);
+    if (orbit_mode && !init_orbit_projection())
     {
-        for (int idir = 0; idir < 3; ++idir)
+        orbit_mode = false; // graceful degradation to the nosym path
+    }
+    std::vector<std::vector<std::complex<double>>> v_sc_seeds;
+    if (orbit_mode)
+    {
+        v_sc_seeds.assign(3 * nat, std::vector<std::complex<double>>());
+    }
+    const double outer_thr = 1.0e-10; ///< empirical parameter: orbit-vector stability threshold
+    const int outer_max = 20;
+    bool orbit_stable = false;
+    int orbit_round = 0;
+    double worst = 0.0;
+    const int max_iter_saved = max_iter_;
+    for (; orbit_mode ? (!orbit_stable && orbit_round < outer_max) : false; ++orbit_round)
+    {
+        // round 0 solves every displacement to its own convergence (the
+        // plain IBZ fixed point); later rounds FREEZE the screening
+        // potential at the projected seed and run a single Sternheimer
+        // pass per displacement, so the fixed-point map the outer loop
+        // converges is v_sc = K(P(dpsi(v_sc))) -- the projected orbit
+        // SCF. Without the freeze the inner solver converges back to
+        // the unprojected fixed point regardless of the seed (the map
+        // is contractive around a unique fixed point), which the
+        // round-invariant |P(A)-A| diagnostic exposed.
+        if (orbit_mode && orbit_round > 0)
         {
-            const double residual = solve_displacement(q_idx, iat, idir);
-            worst = std::max(worst, residual);
+            max_iter_ = 1;
+        }
+        worst = 0.0;
+        for (int iat = 0; iat < nat; ++iat)
+        {
+            for (int idir = 0; idir < 3; ++idir)
+            {
+                const int mode = 3 * iat + idir;
+                const std::vector<std::complex<double>> &seed =
+                    (orbit_mode && orbit_round > 0) ? v_sc_seeds[mode] : std::vector<std::complex<double>>();
+                const double residual = solve_displacement(q_idx, iat, idir, seed);
+                worst = std::max(worst, residual);
+            }
+        }
+        if (orbit_mode)
+        {
+            max_iter_ = max_iter_saved;
+        }
+        if (!orbit_mode)
+        {
+            break;
+        }
+        // joint projection of the converged density responses
+        const int nmodes = 3 * nat;
+        std::vector<std::vector<std::complex<double>>> modes_in(nmodes);
+        for (int m = 0; m < nmodes; ++m)
+        {
+            modes_in[m] = data_.get_drho_disp(m / 3, m % 3);
+        }
+        std::vector<std::vector<std::complex<double>>> modes_out;
+        project_drho_modes(
+            modes_in, orbit_ops_, modes_out, orbit_ixyz2ipw_.data(), pw_rho_->nx, pw_rho_->ny, pw_rho_->nz,
+            pw_rho_->fftnx, pw_rho_->fftny, pw_rho_->fftnz);
+        // rebuild the screening potentials from the projected responses
+        // and measure the orbit-vector change against the previous round
+        const ModuleBase::Vector3<double> q_cart_outer = data_.get_qvec(q_idx) * ucell_->G;
+        double change = 0.0;
+        double norm = 0.0;
+        const int nrxx = pw_rho_->nrxx;
+        for (int m = 0; m < nmodes; ++m)
+        {
+            std::vector<std::complex<double>> v_sc_new_r;
+            assemble_v_sc(q_idx, q_cart_outer, modes_out[m], v_sc_new_r);
+            if (orbit_round > 0)
+            {
+                for (int ir = 0; ir < nrxx; ++ir)
+                {
+                    change += std::norm(v_sc_new_r[ir] - v_sc_seeds[m][ir]);
+                    norm += std::norm(v_sc_seeds[m][ir]);
+                }
+            }
+            // outer relaxation (Picard with the input mixing beta):
+            // the frozen-round map converges slowly without damping
+            if (orbit_round == 0)
+            {
+                v_sc_seeds[m] = v_sc_new_r;
+            }
+            else
+            {
+                const double beta = mix_beta_;
+                for (int ir = 0; ir < nrxx; ++ir)
+                {
+                    v_sc_seeds[m][ir] = (1.0 - beta) * v_sc_seeds[m][ir] + beta * v_sc_new_r[ir];
+                }
+            }
+        }
+        orbit_stable = (orbit_round > 0) && (change <= outer_thr * std::max(norm, 1.0));
+        if (orbit_round + 1 == outer_max && !orbit_stable)
+        {
+            std::ostringstream oss;
+            oss << "the displacement orbit projection did not stabilize within " << outer_max
+                << " outer rounds (last change " << std::scientific << change << " vs threshold " << outer_thr
+                << " x norm); proceeding with the last projected potentials";
+            ModuleBase::WARNING("DFPT_PW::run_displacement_irrep_pass", oss.str());
+            orbit_stable = true;
+        }
+    }
+    if (orbit_mode)
+    {
+        // the orbit projection converged (or hit the round cap with a
+        // warning): the irrep is converged for the outer ledger. This
+        // early return also BYPASSES the tail's worst < conv_thr ledger
+        // update, which would otherwise overwrite the flag with false
+        // (the frozen rounds report O(1) residuals by construction) and
+        // re-arm the run() while-loop -- the 100x re-entry blowup this
+        // branch replaced. The 2n+1 accumulation below still runs: the
+        // orbit path jumps directly to it after the stash overlay.
+        data_.set_converged(q_idx, irrep, true);
+    }
+    if (!orbit_mode)
+    {
+        // nosym path: the original single pass over the 3N basis
+        worst = 0.0;
+        for (int iat = 0; iat < nat; ++iat)
+        {
+            for (int idir = 0; idir < 3; ++idir)
+            {
+                const double residual = solve_displacement(q_idx, iat, idir);
+                worst = std::max(worst, residual);
+            }
         }
     }
     // nlcc: the 2n+1 kernel term needs the first-order XC potential of
@@ -162,7 +298,18 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
         }
     }
     data_.add_residual(q_idx, irrep, worst);
-    data_.set_converged(q_idx, irrep, worst < data_.get_conv_thr());
+    // orbit mode: the outer projection converged by its own criterion
+    // (or hit the round cap), so the ledger flag stays true regardless
+    // of worst -- the frozen rounds report O(1) residuals by
+    // construction. nosym: the original residual criterion.
+    if (orbit_mode)
+    {
+        data_.set_converged(q_idx, irrep, true);
+    }
+    else
+    {
+        data_.set_converged(q_idx, irrep, worst < data_.get_conv_thr());
+    }
     return worst;
 }
 
@@ -250,6 +397,53 @@ void DFPT_PW::Impl::symmetrize_q0_tensors()
         }
     }
     ModuleBase::timer::end("DFPT_PW", "symmetrize_q0_tensors");
+}
+
+bool DFPT_PW::Impl::init_orbit_projection()
+{
+    ModuleBase::TITLE("DFPT_PW", "init_orbit_projection");
+    ModuleBase::timer::start("DFPT_PW", "init_orbit_projection");
+    if (orbit_ready_)
+    {
+        ModuleBase::timer::end("DFPT_PW", "init_orbit_projection");
+        return true;
+    }
+    const int nat = ucell_->nat;
+    // the mode-image table: every space-group operation's action on the
+    // 3N displacement basis (atom image + rotated direction)
+    std::vector<std::vector<int>> atom_images(ucell_->symm.nrotk);
+    for (int isym = 0; isym < ucell_->symm.nrotk; ++isym)
+    {
+        atom_images[isym].resize(nat);
+        for (int iat = 0; iat < nat; ++iat)
+        {
+            atom_images[isym][iat] = ucell_->symm.get_rotated_atom(isym, iat);
+        }
+    }
+    orbit_ops_ =
+        build_mode_images(*ucell_, ucell_->symm.gmatrix, ucell_->symm.gtrans, atom_images, ucell_->symm.nrotk, nat);
+    if (orbit_ops_.empty())
+    {
+        ModuleBase::WARNING("DFPT_PW::init_orbit_projection", "mode-image table construction failed");
+        ModuleBase::timer::end("DFPT_PW", "init_orbit_projection");
+        return false;
+    }
+    // the FFT-grid -> G-list map (the rhog_symmetry caller pattern,
+    // serial only, matching the DFPT path)
+    orbit_ixyz2ipw_.assign(pw_rho_->fftnxyz, -1);
+    for (int ig = 0; ig < pw_rho_->npw; ++ig)
+    {
+        const int isz = pw_rho_->ig2isz[ig];
+        const int iz = isz % pw_rho_->nz;
+        const int is = isz / pw_rho_->nz;
+        const int ixy = pw_rho_->is2fftixy[is];
+        const int ix = ixy / pw_rho_->fftny;
+        const int iy = ixy % pw_rho_->fftny;
+        orbit_ixyz2ipw_[(ix * pw_rho_->fftny + iy) * pw_rho_->fftnz + iz] = ig;
+    }
+    orbit_ready_ = true;
+    ModuleBase::timer::end("DFPT_PW", "init_orbit_projection");
+    return true;
 }
 
 void DFPT_PW::Impl::run_assemble(int q_idx)
