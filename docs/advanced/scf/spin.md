@@ -16,8 +16,22 @@ When **"nspin 2"** is set, the screen output file will contain magnetic moment i
  ITER   TMAG      AMAG      ETOT(eV)       EDIFF(eV)      DRHO       TIME(s)    
  GE1    4.16e+00  4.36e+00  -6.440173e+03  0.000000e+00   6.516e-02  1.973e+01
 ```
-where "TMAG" refers to total magnetization and "AMAG" refers to average magnetization.
-For more detailed orbital magnetic moment information, please use [Mulliken charge analysis](../elec_properties/Mulliken.md).
+Here, "TMAG" refers to total magnetization and "AMAG" refers to absolute magnetization.
+Both report spin magnetic moments per simulation cell, in Bohr magnetons per cell ($\mu_B$/cell).
+For spin-up and spin-down electron number densities $n_\uparrow(\mathbf r)$ and $n_\downarrow(\mathbf r)$, the definitions are
+
+$$
+\mathrm{TMAG} = \mu_B \int_\Omega [n_\uparrow(\mathbf r)-n_\downarrow(\mathbf r)]\,d^3r,
+\qquad
+\mathrm{AMAG} = \mu_B \int_\Omega |n_\uparrow(\mathbf r)-n_\downarrow(\mathbf r)|\,d^3r,
+$$
+
+where $\Omega$ is the simulation-cell volume. TMAG is signed and may be negative.
+AMAG integrates the absolute value of the local spin-density difference; it is not an average over the cell volume or atoms, and it differs from the absolute value of TMAG.
+For example, opposite local spin polarizations can cancel in TMAG while still giving a nonzero AMAG.
+The real-space grid sum is multiplied by the volume element $\Omega/N_\mathrm{grid}$ to obtain these integrals, without further division by the cell volume or atom count.
+These quantities do not include orbital magnetic moments.
+For spin populations resolved by atom and atomic orbital, please use [Mulliken charge analysis](../elec_properties/Mulliken.md).
 
 ### Constraint DFT for collinear spin polarized calculations
 For some special need, there are two method to constrain electronic spin.
@@ -33,6 +47,17 @@ The spin non-collinear polarization calculation corresponds to setting **"noncol
 In this case, **"nspin 4"** must also be specified. ABACUS reports an input error instead of silently changing an incompatible or omitted nspin value.
 The weight of each band will not change, but the number of occupied states will be double.
 If the nbands parameter is set manually, it is generally set to twice what it would be when nspin<4.
+
+For **"nspin 4"**, the screen output reports the three components of the total spin magnetic moment as TMAGX, TMAGY, and TMAGZ, together with AMAG.
+If $\mathbf m(\mathbf r)$ is the local spin magnetic moment density, these quantities are
+
+$$
+\mathbf M_\mathrm{tot}=\int_\Omega\mathbf m(\mathbf r)\,d^3r,
+\qquad
+\mathrm{AMAG}=\int_\Omega|\mathbf m(\mathbf r)|\,d^3r.
+$$
+
+They use the same units of $\mu_B$/cell; AMAG is the integral of the local vector magnitude, rather than the magnitude of the integrated vector.
 
 In general, non-collinear magnetic moment settings are often used in calculations considering [SOC effects](#soc-effects). When **"lspinorb 1"** is set in INPUT, **"nspin 4"** is also required.
 
