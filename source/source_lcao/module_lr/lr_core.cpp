@@ -233,6 +233,7 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
 {
     const Input_para& inp = *this->refs.inp;
     const bool nac_requested = !inp.lr_nac_pairs.empty();
+    const int geometry_index = istep + 1;
     std::vector<std::vector<double>> residuals;
     if (nac_requested)
     {
@@ -304,19 +305,20 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
                 *this->refs.exx_lri, this->refs.hybrid_alpha,
 #endif
                 this->pot.pot, *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat);
+            double* const energies = ekb;
             LR::HSolver::solve(hulr, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates,
-                               this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, ekb, inp.lr_solver,
+                               this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, energies, inp.lr_solver,
                                inp.lr_thr, precondition, true);
             if (nac_requested)
             {
                 residuals[0] = LR::collect_nac_eigenpairs(
-                    hulr, this->amp.x[0].template data<T>(), ekb,
-                    this->amp.nloc, this->dim.nstates, true, istep + 1, this->amp.spin_types[0],
+                    hulr, this->amp.x[0].template data<T>(), energies,
+                    this->amp.nloc, this->dim.nstates, true, geometry_index, this->amp.spin_types[0],
                     this->refs.my_rank, *this->refs.log);
             }
             if (inp.out_wfc_lr)
             {
-                write_states("openshell", ekb, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates);
+                write_states("openshell", energies, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates);
             }
         }
         else
@@ -340,19 +342,20 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
                     this->pot.pot[is], *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat,
                     spin_types[is], *this->refs.in_dir, *this->refs.out_dir, inp.ri_hartree_benchmark,
                     (inp.ri_hartree_benchmark == "aims" ? inp.aims_nbasis : std::vector<int>({})));
+                double* const energies = ekb + is * this->dim.nstates;
                 LR::HSolver::solve(hlr, this->amp.x[is].template data<T>(), this->amp.nloc, this->dim.nstates,
                                    this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x,
-                                   ekb + is * this->dim.nstates, inp.lr_solver, inp.lr_thr, precondition, true);
+                                   energies, inp.lr_solver, inp.lr_thr, precondition, true);
                 if (nac_requested)
                 {
                     residuals[is] = LR::collect_nac_eigenpairs(
-                        hlr, this->amp.x[is].template data<T>(), ekb + is * this->dim.nstates,
-                        this->amp.nloc, this->dim.nstates, true, istep + 1, this->amp.spin_types[is],
+                        hlr, this->amp.x[is].template data<T>(), energies,
+                        this->amp.nloc, this->dim.nstates, true, geometry_index, this->amp.spin_types[is],
                         this->refs.my_rank, *this->refs.log);
                 }
                 if (inp.out_wfc_lr)
                 {
-                    write_states(spin_types[is], ekb + is * this->dim.nstates, this->amp.x[is].template data<T>(),
+                    write_states(spin_types[is], energies, this->amp.x[is].template data<T>(),
                                  this->amp.nloc, this->dim.nstates);
                 }
             }

@@ -130,7 +130,8 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
 
     if (nac_requested)
     {
-        this->lr_.run_nac(this->pelec->ekb, nac_residuals, istep + 1);
+        const int geometry_index = istep + 1;
+        this->lr_.run_nac(this->pelec->ekb, nac_residuals, geometry_index);
     }
 
     ModuleBase::timer::end("ESolver_LR", "runner");
