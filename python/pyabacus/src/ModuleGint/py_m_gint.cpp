@@ -1,5 +1,5 @@
 #include "native_grid.h"
-#include "source_pw/module_pwdft/vl_pw.h"
+#include "source_pw/module_pwdft/local_potential.h"
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -31,12 +31,13 @@ py::array_t<double> local_form_factors(
         throw py::value_error("expected an odd radial mesh and a nonempty list of squared shells");
     }
     const bool starts_at_zero = g2.data()[0] == 0.0;
-    py::array_t<double> output(g2.size());
+    const int nshell = static_cast<int>(g2.size());
+    const int msh = static_cast<int>(r.size());
+    const pw::ReciprocalShells shells{nshell, g2.data(), 1.0, starts_at_zero};
+    py::array_t<double> output(nshell);
     {
         py::gil_scoped_release release;
-        pseudopot_cell_vl::vloc_of_g(
-            r.size(), rab.data(), r.data(), vloc.data(), charge, g2.size(), g2.data(), 1.0, starts_at_zero, volume,
-            output.mutable_data());
+        pw::vloc_of_g(msh, rab.data(), r.data(), vloc.data(), charge, shells, volume, output.mutable_data());
     }
     return output;
 }

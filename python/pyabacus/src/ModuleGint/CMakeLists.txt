@@ -7,7 +7,7 @@ add_library(
   gintpack SHARED
   native_grid.cpp
   ../utils/integral_cell.cpp
-  ${ABACUS_SOURCE_DIR}/source_pw/module_pwdft/vl_pw.cpp
+  ${ABACUS_SOURCE_DIR}/source_pw/module_pwdft/local_potential.cpp
   ${gint_dir}/big_grid.cpp
   ${gint_dir}/biggrid_info.cpp
   ${gint_dir}/divide_info.cpp

@@ -7,7 +7,6 @@
 #include "source_cell/unitcell.h"
 
 #include <string>
-#include <vector>
 
 class pseudopot_cell_vl
 {
@@ -38,37 +37,11 @@ class pseudopot_cell_vl
         const bool &out_element_info,
         const std::string &global_out_dir) const;
 
-    /// Numeric UPF radial transform on sorted reciprocal shells. g2_scale converts
-    /// squared_shells to bohr^-2. The result includes 4*pi/volume, in Ry.
-    static void vloc_of_g(
-        int msh,
-        const double *rab,
-        const double *r,
-        const double *vloc_at,
-        double charge,
-        int nshell,
-        const double *squared_shells,
-        double g2_scale,
-        bool starts_at_zero,
-        double volume,
-        double *result);
-
     ModuleBase::matrix vloc; //(ntype,ngl),the local potential for each atom type(ntype,ngl)
     bool *numeric = nullptr; //[ntype], =true
 
   private:
-    std::vector<double> zp; // (npsx),the charge of the pseudopotential
-
     void allocate(const UnitCell &ucell, const int ngg);
-    /**
-     * @brief compute the coulomb potential in reciprocal space
-     *        v(g) = -\frac{4pi}{V} * zp*e^2 / G^2
-     */
-    void vloc_coulomb(
-        const UnitCell &ucell,
-        const double &zp,
-        double *vloc_1d,
-        const ModulePW::PW_Basis *rho_basis) const;
 };
 
 #endif // VL_IN_PW
