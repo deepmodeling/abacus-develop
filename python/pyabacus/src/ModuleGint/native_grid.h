@@ -77,6 +77,8 @@ class NativeGrid
     void init_indices();
     void init_context(const std::vector<Numerical_Orbital> &tables, const std::array<int, 3> &nb, bool use_gpu);
     void init_layout();
+    void integrate_vl(const double *potential);
+    void integrate_rho(double *density, bool symmetric);
 
     std::vector<Atom> atoms_;
     UnitCell cell_;

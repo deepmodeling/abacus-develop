@@ -310,19 +310,32 @@ void NativeGrid::vl(const double *potential, double *values)
     {
         return;
     }
-    matrix_.set_zero();
-    ModuleGint::cal_gint_vl(*info_, potential, &matrix_);
+    integrate_vl(potential);
     std::copy_n(matrix_.get_wrapper(), size_, values);
 }
 
+void NativeGrid::integrate_vl(const double *potential)
+{
+    matrix_.set_zero();
+    ModuleGint::cal_gint_vl(*info_, potential, &matrix_);
+}
+
 void NativeGrid::rho(const double *values, double *density, bool symmetric)
+{
+    if (size_ != 0)
+    {
+        std::copy_n(values, size_, matrix_.get_wrapper());
+    }
+    integrate_rho(density, symmetric);
+}
+
+void NativeGrid::integrate_rho(double *density, bool symmetric)
 {
     std::fill_n(density, info_->get_local_mgrid_num(), 0.0);
     if (size_ == 0)
     {
         return;
     }
-    std::copy_n(values, size_, matrix_.get_wrapper());
     const std::vector<hamilt::HContainer<double> *> dm{&matrix_};
     ModuleGint::cal_gint_rho(*info_, dm, 1, &density, symmetric);
 }
@@ -378,16 +391,20 @@ void NativeGrid::fvl(const double *potential, const double *values, int nspin, d
 
 void NativeGrid::gamma_vl(const double *potential, double *values)
 {
-    std::vector<double> packed(size_);
-    vl(potential, packed.data());
     const std::size_t n = nao();
     std::fill_n(values, n * n, 0.0);
+    if (size_ == 0)
+    {
+        return;
+    }
+    integrate_vl(potential);
+    const double *packed = matrix_.get_wrapper();
     for (const auto &block : blocks_)
     {
         for (int i = 0; i < block.rows; ++i)
         {
             double *row = values + n * (ao_offsets_[block.i] + i) + ao_offsets_[block.j];
-            const double *source = packed.data() + block.offset + i * block.cols;
+            const double *source = packed + block.offset + i * block.cols;
             for (int j = 0; j < block.cols; ++j)
             {
                 row[j] += source[j];
@@ -398,17 +415,17 @@ void NativeGrid::gamma_vl(const double *potential, double *values)
 
 void NativeGrid::gamma_rho(const double *dm, double *density)
 {
-    std::vector<double> packed(size_);
+    double *packed = matrix_.get_wrapper();
     const std::size_t n = nao();
     for (const auto &block : blocks_)
     {
         for (int i = 0; i < block.rows; ++i)
         {
             const double *row = dm + n * (ao_offsets_[block.i] + i) + ao_offsets_[block.j];
-            double *destination = packed.data() + block.offset + i * block.cols;
+            double *destination = packed + block.offset + i * block.cols;
             std::copy_n(row, block.cols, destination);
         }
     }
-    rho(packed.data(), density, false);
+    integrate_rho(density, false);
 }
 } // namespace pyabacus

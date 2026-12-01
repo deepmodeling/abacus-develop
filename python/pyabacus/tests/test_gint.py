@@ -124,6 +124,17 @@ def test_density_projection_and_cell_images(orbitals):
         GridIntegrator(lattice, sites, [0, -1], orbitals, mesh)
 
 
+def test_empty_grid_matrix(orbitals):
+    mesh = (2, 2, 2)
+    grid = GridIntegrator(100 * np.eye(3), [[24., 24., 24.]], [0], orbitals, mesh)
+    field = np.ones(mesh)
+    assert grid.block_layout == ()
+    np.testing.assert_array_equal(grid.cal_gint_vl(field), np.empty(0))
+    np.testing.assert_array_equal(grid.cal_gint_rho(np.empty(0)), np.zeros(mesh))
+    np.testing.assert_array_equal(grid.local_matrix(field), [[0.]])
+    np.testing.assert_array_equal(grid.density([[1.]]), np.zeros(mesh))
+
+
 def test_disjoint_supports_in_same_tile(orbitals):
     lattice = np.eye(3) * 50.0
     mesh = (25, 3, 3)
@@ -208,6 +219,19 @@ def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, 
     np.testing.assert_allclose(a.grid_weight * np.sum(rho * field), dm @ vl, atol=3e-12)
     rho_symmetric = a.cal_gint_rho(vl, symmetric=True)
     np.testing.assert_allclose(rho_symmetric, a.cal_gint_rho(vl), atol=3e-12)
+    # Compare dense Gamma and packed calls on the same workspace in input
+    # Si/H/Si order (4/1/4 AOs). Each directed DM block applies to all images.
+    starts = (0, 4, 5)
+    dense_dm = np.random.default_rng(8).standard_normal((a.nao, a.nao))
+    folded = np.zeros_like(dense_dm)
+    repeated = np.empty_like(vl)
+    for i, j, _, offset, rows, cols in a.block_layout:
+        dense = np.s_[starts[i]:starts[i]+rows, starts[j]:starts[j]+cols]
+        packed = slice(offset, offset + rows * cols)
+        folded[dense] += vl[packed].reshape(rows, cols)
+        repeated[packed] = dense_dm[dense].ravel()
+    np.testing.assert_allclose(a.local_matrix(field), folded, atol=2e-12)
+    np.testing.assert_allclose(a.density(dense_dm), a.cal_gint_rho(repeated), atol=3e-12)
     unit_potential = np.ones((10, 8, 6))
     vb = b.cal_gint_vl(unit_potential)
     assert b.grid_weight * b.cal_gint_rho(vb).sum() == pytest.approx(vb @ vb)
