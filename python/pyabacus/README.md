@@ -170,3 +170,35 @@ s.sphbesj(1, 0.0)
 ```
 
 [`cibuildwheel`]: https://cibuildwheel.readthedocs.io
+
+### Localized RI integrals for exact exchange
+
+The optional CPU module builds the ABACUS two-center tables, constructs the
+on-site auxiliary basis by PCA, and calls the native localized RI fitting
+routines. Enable it with `pip install . -Ccmake.define.PYABACUS_RI=ON`.
+For an existing LibRI and LibComm installation, pass their roots with
+`-Ccmake.define.LIBRI_DIR=...` and `-Ccmake.define.LIBCOMM_DIR=...`.
+Use one process for the complete set of real-space blocks.
+
+```python
+from pyabacus.ModuleRI import generate_ri_integrals
+
+C, V, dC, dV = generate_ri_integrals(
+    lattice, positions_bohr, species, orbital_files, kernel="hse",
+    omega=0.11, lcao_ecut=10, rmesh_times=1, derivatives=True,
+)
+key = (0, 1, (0, 0, 0))
+coefficient = C[key]        # (aux_i, orbital_i, orbital_j)
+metric = V[key]             # (aux_i, aux_j)
+dv_djx = dV[0][key]         # relative displacement of center j along x in bohr
+```
+
+Lattice vectors are rows in bohr. Files and zero-based species indices follow
+the SCF orbital ordering. Match the basis, radial meshes and thresholds to the
+SCF calculation. The native Center2_Orb interpolator uses a radial spacing of
+0.01 bohr. The default radial mesh extension is 5 for HF and 1.5 for HSE.
+HF uses Spencer truncation at Gamma by default, HSE uses the
+unit-weight erfc kernel. Apply the exchange fraction once in the consuming
+operator. The optional auxiliary files extend the on-site PCA basis. NumPy
+arrays share the native RI tensor storage and outlive the integral calculation.
+Pass `derivatives=False` for TDA energies to omit the gradient blocks.

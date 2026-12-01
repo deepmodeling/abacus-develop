@@ -83,6 +83,17 @@ result = pyabacus.abacus("./Si_scf/", verbosity=0)
 
 ## API Reference
 
+### Localized RI integrals
+
+Build the optional CPU interface with `pip install . -Ccmake.define.PYABACUS_RI=ON`
+from the pyabacus package directory. `pyabacus.ModuleRI.generate_ri_integrals`
+returns the ABACUS two-center fitting coefficients, Coulomb blocks and their
+Cartesian separation derivatives as in-memory NumPy arrays. Select `kernel="hf"`
+for full-range exchange or `kernel="hse"` for screened exchange. Both use
+unit exchange weight. Geometry, orbital files and the RI parameters should
+match the single-process Gamma reference. The package README gives the
+array layout and an example. [Localized RI integrals](../../../python/pyabacus/README.md#localized-ri-integrals-for-exact-exchange)
+
 ### Standalone LCAO grid integration
 
 `pyabacus.ModuleGint.GridIntegrator` accepts three lattice vectors as rows (Bohr), Cartesian site positions (Bohr), zero-based species indices, a `ModuleNAO.RadialCollection` of orbitals, and a uniform mesh `(nx, ny, nz)`. A single instance can serve successive potential and density updates on the same cell. Both operations call the ABACUS scalar grid integrals directly in the Python process.

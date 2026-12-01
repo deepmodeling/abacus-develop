@@ -1,0 +1,61 @@
+from importlib.util import find_spec
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+# The base wheel deliberately has no LibRI dependency. An enabled but broken
+# extension must fail to import during collection.
+if find_spec("pyabacus.ModuleRI") is None:
+    pytest.skip("RI module was not installed", allow_module_level=True)
+try:
+    from pyabacus.ModuleRI import generate_ri_integrals
+except ModuleNotFoundError as error:
+    if error.name != "pyabacus.ModuleRI._ri":
+        raise
+    pytest.skip("wheel built without PYABACUS_RI", allow_module_level=True)
+
+ORBITAL = Path(__file__).resolve().parents[3] / "tests/PP_ORB/H_gga_6au_60Ry_1s.orb"
+
+
+def hydrogen_pair(positions, kernel, derivatives):
+    return generate_ri_integrals(
+        20 * np.eye(3), positions, [0, 0], [ORBITAL], kernel=kernel, lcao_ecut=10,
+        lcao_dk=0.03, kmesh_times=2, rmesh_times=1, derivatives=derivatives,
+    )
+
+
+@pytest.mark.parametrize("kernel", ["hf", "hse"])
+def test_relative_cartesian_derivative(kernel):
+    positions = np.array([[0.0, 0.0, 0.0], [2.0, 0.3, 0.0]])
+    key = (0, 1, (0, 0, 0))
+    c, v, dc, dv = hydrogen_pair(positions, kernel, True)
+    assert c[key].shape == (1, 1, 1) and v[key].shape == (1, 1)
+    step = 0.0005
+    delta = np.array([[0., 0., 0.], [step, 0., 0.]])
+    plus = hydrogen_pair(positions + delta, kernel, False)
+    minus = hydrogen_pair(positions - delta, kernel, False)
+    assert plus[2] == plus[3] == ({}, {}, {})
+    for i, (value, derivative) in enumerate(((c, dc), (v, dv))):
+        assert not value[key].flags.writeable
+        assert np.max(np.abs(derivative[0][key])) > 0.01
+        diff = (plus[i][key] - minus[i][key]) / (2 * step)
+        np.testing.assert_allclose(derivative[0][key], diff, rtol=1e-5, atol=2e-7)
+
+    translated = positions.copy()
+    translated[1, 0] += 20.0
+    shifted = hydrogen_pair(translated, kernel, False)
+    for original, moved in zip((c, v), shifted[:2]):
+        np.testing.assert_allclose(original[key], moved[0, 1, (-1, 0, 0)], atol=1e-11)
+
+
+def test_missing_species_rejected_before_native_code():
+    with pytest.raises(ValueError, match="species"):
+        generate_ri_integrals(np.eye(3), [[0., 0., 0.]], [1], [ORBITAL],
+                              kernel="hf", lcao_ecut=10)
+
+
+def test_tabulation_spacing_matches_native_interpolator():
+    with pytest.raises(ValueError, match="lcao_dr=0.01"):
+        generate_ri_integrals(np.eye(3), [[0., 0., 0.]], [0], [ORBITAL],
+                              kernel="hf", lcao_ecut=10, lcao_dr=0.005)
