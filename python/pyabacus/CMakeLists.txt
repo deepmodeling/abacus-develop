@@ -73,14 +73,14 @@ include_directories(${BASE_PATH} ${ABACUS_SOURCE_DIR}
 # add basic libraries
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # add base
-set(BASE_BINARY_DIR "${PROJECT_SOURCE_DIR}/build/base")
+set(BASE_BINARY_DIR "${PROJECT_BINARY_DIR}/base")
 add_subdirectory(${ABACUS_SOURCE_DIR}/source_base ${BASE_BINARY_DIR})
 # add parameter
-set(PARAMETER_BINARY_DIR "${PROJECT_SOURCE_DIR}/build/parameter")
+set(PARAMETER_BINARY_DIR "${PROJECT_BINARY_DIR}/parameter")
 add_subdirectory(${ABACUS_SOURCE_DIR}/source_io/module_parameter
                  ${PARAMETER_BINARY_DIR})
 # add orb
-set(ORB_BINARY_DIR "${PROJECT_SOURCE_DIR}/build/orb")
+set(ORB_BINARY_DIR "${PROJECT_BINARY_DIR}/orb")
 add_subdirectory(${ABACUS_SOURCE_DIR}/source_basis/module_ao ${ORB_BINARY_DIR})
 # set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 

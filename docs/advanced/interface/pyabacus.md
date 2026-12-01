@@ -83,6 +83,16 @@ result = pyabacus.abacus("./Si_scf/", verbosity=0)
 
 ## API Reference
 
+### Standalone LCAO grid integration
+
+`pyabacus.ModuleGint.GridIntegrator` accepts three lattice vectors as rows (Bohr), Cartesian site positions (Bohr), zero-based species indices, a `ModuleNAO.RadialCollection` of orbitals, and a uniform mesh `(nx, ny, nz)`. A single instance can serve successive potential and density updates on the same cell. Both operations call the ABACUS scalar grid integrals directly in the Python process.
+
+- `grid.cal_gint_vl(potential)` takes a real array of mesh shape and returns the packed AO matrix elements $\langle i,0|V|j,\mathbf R\rangle$.
+- `grid.cal_gint_rho(packed_dm)` uses the same packed layout for its input and returns the real density on the mesh. Include occupations and k-point weights in the density matrix.
+- `grid.block_layout` identifies each oriented block by `(i, j, R, offset, rows, cols)`. Read each block as `packed[offset:offset + rows * cols].reshape(rows, cols)`.
+
+The default backend uses the native CPU kernels. To build CUDA support, pass `-Ccmake.define.PYABACUS_GINT_CUDA=ON` when installing pyabacus. On a CUDA device, construct the integrator with `device="cuda"`. Both backends take host NumPy arrays for a complete cell in one process.
+
 ### `pyabacus.abacus()`
 
 Main function for running ABACUS calculations.

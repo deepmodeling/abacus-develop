@@ -1,4 +1,4 @@
-"""Real-space AO blocks and Gamma-point grid integrals using ABACUS CPU Gint orbitals."""
+"""Real-space AO blocks and Gamma-point grid integrals using native ABACUS Gint."""
 
 from itertools import product
 from math import prod
@@ -7,9 +7,9 @@ from typing import NamedTuple
 import numpy as np
 
 from pyabacus.ModuleNAO import RadialCollection
-from ._gint_pack import _GridOrbitals
+from ._gint_pack import _NativeGrid, cuda_available
 
-__all__ = ["GridIntegrator", "GridTile", "OrbitalImage"]
+__all__ = ["GridIntegrator", "GridTile", "OrbitalImage", "cuda_available"]
 
 
 class OrbitalImage(NamedTuple):
@@ -51,7 +51,7 @@ class GridIntegrator:
     Each instance owns its geometry and orbital interpolation tables.
     """
 
-    def __init__(self, lattice, positions, species, orbitals, mesh):
+    def __init__(self, lattice, positions, species, orbitals, mesh, *, device="cpu"):
         lattice = _real_array(lattice, "lattice")
         positions = _real_array(positions, "positions")
         species = np.asarray(species)
@@ -79,23 +79,40 @@ class GridIntegrator:
         self._weight = abs(np.linalg.det(lattice)) / self._size
 
         self._species = tuple(int(it) for it in species)
-        self._basis = {it: _GridOrbitals(orbitals, it) for it in set(self._species)}
-        offsets = [0]
-        self._images = []
-        for atom, it in enumerate(self._species):
-            basis = self._basis[it]
-            offsets.append(offsets[-1] + basis.size)
-            # A sphere of radius rcut spans at most rcut * |b_i| in
-            # fractional component i, with b_i the dual vector without 2*pi.
-            radius = basis.cutoff * np.linalg.norm(inverse, axis=0)
-            fraction = positions[atom] @ inverse
+        if device not in ("cpu", "cuda"):
+            raise ValueError("device must be 'cpu' or 'cuda'")
+        self._native = _NativeGrid(
+            lattice.ravel(), positions @ inverse, self._species, orbitals, self._mesh, device == "cuda"
+        )
+        self._positions = positions.copy()
+        self._inverse = inverse
+        self._offsets = [0]
+        for atom in range(len(species)):
+            self._offsets.append(self._offsets[-1] + self._native.atom_size(atom))
+        self._layout = None
+        self._slices = None
+        self._sampled = None
+
+    def _images(self):
+        for atom, position in enumerate(self._positions):
+            radius = self._native.atom_cutoff(atom) * np.linalg.norm(self._inverse, axis=0)
+            fraction = position @ self._inverse
             first = np.ceil(-fraction - radius).astype(int)
-            last = np.floor(1 - 1 / mesh - fraction + radius).astype(int)
-            image_ranges = [range(lo, hi + 1) for lo, hi in zip(first, last)]
-            for translation in product(*image_ranges):
-                center = positions[atom] + translation @ lattice
-                self._images.append((atom, translation, center))
-        self._offsets = offsets
+            last = np.floor(1 - 1 / np.asarray(self._mesh) - fraction + radius).astype(int)
+            for translation in product(*(range(lo, hi + 1) for lo, hi in zip(first, last))):
+                yield atom, translation, position + translation @ self._lattice
+
+    @property
+    def block_layout(self):
+        """Native ordered (bra atom, ket atom, R, offset, rows, cols) block descriptors.
+
+        Use values[offset:offset+rows*cols].reshape(rows, cols) for a block.
+        R is the ket-minus-bra translation relative to the supplied atom positions.
+        The fixed layout includes geometric candidates even on very coarse grids.
+        """
+        if self._layout is None:
+            self._layout = self._native.layout
+        return self._layout
 
     @property
     def nao(self):
@@ -114,110 +131,88 @@ class GridIntegrator:
         sum over images at Gamma. Positive translation denotes the physical
         periodic image of the atom, in lattice coordinates.
         """
-        if isinstance(block_size, bool) or not isinstance(block_size, (int, np.integer)) or block_size < 1:
-            raise ValueError("block_size must be a positive integer")
+        _check_block_size(block_size)
+        images_to_sample = tuple(self._images())
         for begin in range(0, self._size, int(block_size)):
             end = min(begin + block_size, self._size)
             indices = np.arange(begin, end)
             frac = np.column_stack(np.unravel_index(indices, self._mesh)) / self._mesh
             points = frac @ self._lattice
             images = []
-            for atom, translation, center in self._images:
-                basis = self._basis[self._species[atom]]
+            for atom, translation, center in images_to_sample:
+                cutoff = self._native.atom_cutoff(atom)
                 delta = points - center
-                support = np.einsum("ij,ij->i", delta, delta) <= basis.cutoff ** 2
+                support = np.einsum("ij,ij->i", delta, delta) <= cutoff ** 2
                 if not np.any(support):
                     continue
-                values, grad = basis.evaluate(delta, gradients)
+                values, grad = self._native.evaluate(atom, delta, gradients)
                 indices_ao = slice(self._offsets[atom], self._offsets[atom + 1])
                 images.append(OrbitalImage(atom, translation, indices_ao, values, grad, support))
             yield GridTile(slice(begin, end), tuple(images))
 
-    def _gamma_orbitals(self, block_size):
-        for tile in self.tiles(block_size):
-            npoints = tile.points.stop - tile.points.start
-            phi = np.zeros((npoints, self.nao))
-            for image in tile.images:
-                phi[:, image.orbitals] += image.values
-            yield tile.points, phi
+    def cal_gint_vl(self, potential):
+        """Project a real periodic mesh to a flat float64 array in block_layout order."""
+        return self._native.cal_gint_vl(_real_array(potential, "potential"), False)
 
-    @staticmethod
-    def _pairs(tile):
-        for bra in tile.images:
-            for ket in tile.images:
-                if not np.any(bra.support & ket.support):
-                    continue
-                translation = tuple(b - a for a, b in zip(bra.translation, ket.translation))
-                yield (bra.atom, ket.atom, translation), bra, ket
+    def cal_gint_rho(self, values, *, symmetric=False):
+        """Contract packed real DM values in block_layout order (including occupations).
 
-    def _potential(self, potential):
-        potential = _real_array(potential, "potential")
-        if potential.shape != self._mesh:
-            raise ValueError(f"potential must have the mesh shape {self._mesh}")
-        return potential.ravel()
+        Both orientations are consumed. Set symmetric=True only for a density
+        matrix satisfying D(i,j,R) = D(j,i,-R).T.
+        """
+        return self._native.cal_gint_rho(_real_array(values, "density matrix"), symmetric, False)
 
     def local_blocks(self, potential, block_size=256):
-        """Return real <i,0|V|j,R> matrices keyed by (atom_i, atom_j, R).
+        """Return oriented <i,0|V|j,R> blocks whose cutoffs share a grid point.
 
-        Atom indices are zero-based, R is the ket-minus-bra lattice translation
-        tuple, and each block has (nw_i, nw_j) rows and columns. All oriented
-        blocks whose two cutoffs share at least one grid point are included.
-        This index set is independent of block_size and field values.
+        The native grid chooses its own big-grid sizes. block_size is accepted
+        for compatibility, and controls chunking only in the diagnostic tiles().
         """
-        values = self._potential(potential)
-        blocks = {}
-        for tile in self.tiles(block_size):
-            weighted = values[tile.points, None] * self.grid_weight
-            for key, bra, ket in self._pairs(tile):
-                product = bra.values.T @ (weighted * ket.values)
-                if key in blocks:
-                    blocks[key] += product
-                else:
-                    blocks[key] = product
-        return blocks
+        _check_block_size(block_size)
+        values = self.cal_gint_vl(potential)
+        if self._sampled is None:
+            sampled = self._native.sampled_blocks()
+            self._sampled = [block for block, used in zip(self.block_layout, sampled) if used]
+        return {
+            (i, j, r): values[start:start + rows * cols].reshape(rows, cols)
+            for i, j, r, start, rows, cols in self._sampled
+        }
 
     def density_from_blocks(self, dm_blocks, block_size=256):
-        """Contract real oriented DM(i,j,R) blocks, including occupations, onto the grid.
-
-        Keys match local_blocks(). Both orientations are consumed independently.
-        Supply both members of a Hermitian pair; omitted blocks contribute zero.
-        """
-        blocks = {}
-        for (i, j, translation), data in dm_blocks.items():
+        """Contract real oriented DM(i,j,R) blocks. Missing blocks contribute zero."""
+        _check_block_size(block_size)
+        values = np.zeros(self._native.size)
+        if self._slices is None:
+            self._slices = {
+                (i, j, r): slice(start, start + rows * cols)
+                for i, j, r, start, rows, cols in self.block_layout
+            }
+        for (i, j, r), block in dm_blocks.items():
             if any(not isinstance(a, (int, np.integer)) or not 0 <= a < len(self._species) for a in (i, j)):
                 raise ValueError("density block atom index outside the cell")
-            image = np.asarray(translation)
-            if image.shape != (3,) or image.dtype.kind not in "iu":
+            translation = np.asarray(r)
+            if translation.shape != (3,) or translation.dtype.kind not in "iu":
                 raise ValueError("density block translation must contain three integers")
-            matrix = _real_array(data, "density block")
-            ni = self._offsets[i + 1] - self._offsets[i]
-            nj = self._offsets[j + 1] - self._offsets[j]
-            if matrix.shape != (ni, nj):
-                raise ValueError(f"density block must have shape {(ni, nj)}")
-            blocks[i, j, tuple(image)] = matrix
-
-        rho = np.zeros(self._size)
-        for tile in self.tiles(block_size):
-            for key, bra, ket in self._pairs(tile):
-                matrix = blocks.get(key)
-                if matrix is not None:
-                    rho[tile.points] += np.einsum("ij,ij->i", bra.values @ matrix, ket.values)
-        return rho.reshape(self._mesh)
+            data = _real_array(block, "density block")
+            shape = (self._offsets[i+1] - self._offsets[i], self._offsets[j+1] - self._offsets[j])
+            if data.shape != shape:
+                raise ValueError(f"density block must have shape {shape}")
+            dest = self._slices.get((i, j, tuple(translation)))
+            if dest is not None:
+                values[dest] = data.ravel()
+        return self._native.cal_gint_rho(values, False, False)
 
     def local_matrix(self, potential, block_size=256):
-        """Project a real periodic potential of shape mesh onto Gamma orbitals."""
-        values = self._potential(potential)
-        matrix = np.zeros((self.nao, self.nao))
-        for indices, phi in self._gamma_orbitals(block_size):
-            matrix += phi.T @ (values[indices, None] * phi)
-        return matrix * self.grid_weight
+        """Project the potential and fold real-space blocks to a dense Gamma AO matrix."""
+        _check_block_size(block_size)
+        return self._native.cal_gint_vl(_real_array(potential, "potential"), True)
 
     def density(self, dm, block_size=256):
-        """Contract a real Gamma AO density matrix (including occupations) onto the mesh."""
-        dm = _real_array(dm, "dm")
-        if dm.shape != (self.nao, self.nao):
-            raise ValueError(f"dm must have shape ({self.nao}, {self.nao})")
-        rho = np.empty(self._size)
-        for indices, phi in self._gamma_orbitals(block_size):
-            rho[indices] = np.einsum("ij,ij->i", phi @ dm, phi)
-        return rho.reshape(self._mesh)
+        """Contract a dense real Gamma AO density matrix (including occupations)."""
+        _check_block_size(block_size)
+        return self._native.cal_gint_rho(_real_array(dm, "dm"), False, True)
+
+
+def _check_block_size(block_size):
+    if isinstance(block_size, bool) or not isinstance(block_size, (int, np.integer)) or block_size < 1:
+        raise ValueError("block_size must be a positive integer")

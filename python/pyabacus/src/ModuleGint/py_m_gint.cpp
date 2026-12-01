@@ -1,132 +1,166 @@
-#include "source_basis/module_nao/radial_collection.h"
-#include "source_hamilt/module_gint/gint_atom.h"
+#include "native_grid.h"
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
-#include <memory>
 #include <vector>
 
 namespace py = pybind11;
 
 namespace
 {
-// An owned, atom-local Gint evaluator. The full-grid routines also need geometry,
-// whereas set_phi and set_phi_dphi take coordinates relative to one centre.
-class GridOrbitals
+using pyabacus::NativeGrid;
+using RealArray = py::array_t<double, py::array::c_style | py::array::forcecast>;
+
+std::unique_ptr<NativeGrid> make_grid(
+    const std::array<double, 9> &lattice,
+    const RealArray &fractional_positions,
+    const std::vector<int> &species,
+    const RadialCollection &orbitals,
+    const std::array<int, 3> &mesh,
+    bool use_gpu)
 {
-  public:
-    GridOrbitals(const RadialCollection& collection, int species)
+    if (fractional_positions.ndim() != 2 || fractional_positions.shape(1) != 3)
     {
-        if (species < 0 || species >= collection.ntype())
-        {
-            throw py::value_error("species index outside the radial collection");
-        }
-        const RadialSet& radial = collection(species);
-        if (radial.nzeta(0) == 0 || radial.nchi() > 500)
-        {
-            throw py::value_error("grid orbitals require an s channel and at most 500 radial functions per species");
-        }
-        atom_.nwl = radial.lmax();
-        for (int l = 0; l <= atom_.nwl; ++l)
-        {
-            const int nzeta = radial.nzeta(l);
-            atom_.l_nchi.push_back(nzeta);
-            atom_.nw += (2 * l + 1) * nzeta;
-            for (int n = 0; n < nzeta; ++n)
-            {
-                const NumericalRadial& chi = radial.chi(l, n);
-                if (!chi.rgrid() || !chi.rvalue() || chi.nr() < 3 || chi.pr() != 0 || chi.rgrid()[0] != 0.0)
-                {
-                    throw py::value_error("grid orbitals require real-space radial values on a mesh starting at zero");
-                }
-                const double dr = chi.rgrid()[1];
-                const double* r = chi.rgrid();
-                if (!std::isfinite(dr) || dr <= 0.0 || chi.rcut() <= 0.0 || chi.rcut() != radial.rcut_max())
-                {
-                    throw py::value_error("ABACUS grid orbitals must have a common positive cutoff per species");
-                }
-                for (int ir = 1; ir < chi.nr(); ++ir)
-                {
-                    const double expected = ir * dr;
-                    if (!std::isfinite(r[ir]) || std::abs(r[ir] - expected) > 1e-12 * std::max(1.0, expected))
-                    {
-                        throw py::value_error("ABACUS grid orbitals require uniformly spaced radial samples");
-                    }
-                }
-            }
-        }
-        atom_.set_index();
-        // Only the real-space spline tables are used by GintAtom. The legacy
-        // conversion also builds a k table; three is its minimum legal odd mesh.
-        radial.to_numerical_orbital(orb_, 3, 0.01, false, false);
-        const ModuleGint::Vec3i zero_index;
-        const ModuleGint::Vec3d origin;
-        evaluator_.reset(new ModuleGint::GintAtom(&atom_, species, 0, 0, zero_index, zero_index, origin, &orb_, nullptr));
+        throw py::value_error("positions must have shape (natoms, 3)");
     }
-
-    int size() const { return atom_.nw; }
-    double cutoff() const { return orb_.getRcut(); }
-
-    py::tuple evaluate(py::array_t<double, py::array::c_style | py::array::forcecast> offsets, bool gradients) const
+    const auto coords = fractional_positions.unchecked<2>();
+    std::vector<ModuleGint::Vec3d> sites;
+    sites.reserve(coords.shape(0));
+    for (py::ssize_t i = 0; i < coords.shape(0); ++i)
     {
-        if (offsets.ndim() != 2 || offsets.shape(1) != 3)
-        {
-            throw py::value_error("offsets must have shape (npoints, 3)");
-        }
-        const py::ssize_t npoints = offsets.shape(0);
-        if (npoints > std::numeric_limits<int>::max() / atom_.nw)
-        {
-            throw py::value_error("grid block exceeds the Gint indexing range");
-        }
-        const double* data = offsets.data();
-        std::vector<ModuleGint::Vec3d> coords;
-        coords.reserve(npoints);
-        for (py::ssize_t i = 0; i < npoints; ++i)
-        {
-            const double x = data[3 * i];
-            const double y = data[3 * i + 1];
-            const double z = data[3 * i + 2];
-            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
-            {
-                throw py::value_error("offsets must be finite");
-            }
-            coords.emplace_back(x, y, z);
-        }
-        const std::vector<py::ssize_t> shape = {npoints, atom_.nw};
-        py::array_t<double> values(shape);
-        evaluator_->set_phi(coords, atom_.nw, values.mutable_data());
-        if (!gradients)
-        {
-            return py::make_tuple(values, py::none());
-        }
-        const std::vector<py::ssize_t> grad_shape = {3, npoints, atom_.nw};
-        py::array_t<double> grad(grad_shape);
-        const py::ssize_t plane = npoints * atom_.nw;
-        double* x = grad.mutable_data();
-        double* y = x + plane;
-        double* z = y + plane;
-        // Match production's potential/density values (set_phi) and derivative
-        // convention (set_phi_dphi). Their radial interpolation differs slightly.
-        evaluator_->set_phi_dphi<double>(coords, atom_.nw, nullptr, x, y, z);
-        return py::make_tuple(values, grad);
+        sites.emplace_back(coords(i, 0), coords(i, 1), coords(i, 2));
     }
+    return std::unique_ptr<NativeGrid>(new NativeGrid(lattice, sites, species, orbitals, mesh, use_gpu));
+}
 
-  private:
-    Atom atom_;
-    Numerical_Orbital orb_;
-    std::unique_ptr<ModuleGint::GintAtom> evaluator_;
-};
+py::tuple layout(const NativeGrid &grid)
+{
+    const auto &blocks = grid.blocks();
+    py::tuple result(blocks.size());
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+    {
+        const auto &block = blocks[i];
+        const auto &r = block.translation;
+        const auto translation = py::make_tuple(r.x, r.y, r.z);
+        result[i] = py::make_tuple(block.i, block.j, translation, block.offset, block.rows, block.cols);
+    }
+    return result;
+}
+
+py::array_t<double> cal_gint_vl(NativeGrid &grid, const RealArray &field, bool gamma)
+{
+    const auto &mesh = grid.mesh();
+    if (field.ndim() != 3 || field.shape(0) != mesh[0] || field.shape(1) != mesh[1] || field.shape(2) != mesh[2])
+    {
+        throw py::value_error("potential must have the grid mesh shape");
+    }
+    if (gamma)
+    {
+        const int n = grid.nao();
+        py::array_t<double> values({n, n});
+        grid.gamma_vl(field.data(), values.mutable_data());
+        return values;
+    }
+    py::array_t<double> values(grid.size());
+    grid.vl(field.data(), values.mutable_data());
+    return values;
+}
+
+py::array_t<double> cal_gint_rho(
+    NativeGrid &grid,
+    const RealArray &values,
+    bool symmetric,
+    bool gamma)
+{
+    const auto &mesh = grid.mesh();
+    py::array_t<double> result({mesh[0], mesh[1], mesh[2]});
+    if (gamma)
+    {
+        const int n = grid.nao();
+        if (values.ndim() != 2 || values.shape(0) != n || values.shape(1) != n)
+        {
+            throw py::value_error("Gamma density matrix must have shape (nao, nao)");
+        }
+        grid.gamma_rho(values.data(), result.mutable_data());
+    }
+    else
+    {
+        if (values.ndim() != 1 || static_cast<std::size_t>(values.size()) != grid.size())
+        {
+            throw py::value_error("density matrix must have the packed grid layout shape");
+        }
+        grid.rho(values.data(), result.mutable_data(), symmetric);
+    }
+    return result;
+}
+
+py::tuple evaluate(
+    const NativeGrid &grid,
+    std::size_t iatom,
+    const RealArray &offsets,
+    bool gradients)
+{
+    const auto &atom = grid.evaluator(iatom);
+    if (offsets.ndim() != 2 || offsets.shape(1) != 3)
+    {
+        throw py::value_error("offsets must have shape (npoints, 3)");
+    }
+    const py::ssize_t npoints = offsets.shape(0);
+    const int nw = atom.get_nw();
+    if (npoints > std::numeric_limits<int>::max() / nw)
+    {
+        throw py::value_error("grid block exceeds the Gint indexing range");
+    }
+    const double *data = offsets.data();
+    std::vector<ModuleGint::Vec3d> coords;
+    coords.reserve(npoints);
+    for (py::ssize_t i = 0; i < npoints; ++i)
+    {
+        const double x = data[3 * i];
+        const double y = data[3 * i + 1];
+        const double z = data[3 * i + 2];
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        {
+            throw py::value_error("offsets must be finite");
+        }
+        coords.emplace_back(x, y, z);
+    }
+    const std::vector<py::ssize_t> shape = {npoints, nw};
+    py::array_t<double> values(shape);
+    atom.set_phi(coords, nw, values.mutable_data());
+    if (!gradients)
+    {
+        return py::make_tuple(values, py::none());
+    }
+    const std::vector<py::ssize_t> grad_shape = {3, npoints, nw};
+    py::array_t<double> grad(grad_shape);
+    const py::ssize_t plane = npoints * nw;
+    double *x = grad.mutable_data();
+    double *y = x + plane;
+    double *z = y + plane;
+    // Match production's potential/density values (set_phi) and derivative
+    // convention (set_phi_dphi). Their radial interpolation differs slightly.
+    atom.set_phi_dphi<double>(coords, nw, nullptr, x, y, z);
+    return py::make_tuple(values, grad);
+}
+
 } // namespace
 
 PYBIND11_MODULE(_gint_pack, m)
 {
-    py::class_<GridOrbitals>(m, "_GridOrbitals")
-        .def(py::init<const RadialCollection&, int>())
-        .def_property_readonly("size", &GridOrbitals::size)
-        .def_property_readonly("cutoff", &GridOrbitals::cutoff)
-        .def("evaluate", &GridOrbitals::evaluate);
+    m.def("cuda_available", &pyabacus::gint_cuda_available);
+    py::class_<NativeGrid>(m, "_NativeGrid")
+        .def(py::init(&make_grid))
+        .def_property_readonly("size", &NativeGrid::size)
+        .def_property_readonly("layout", &layout)
+        .def("sampled_blocks", &NativeGrid::sampled_blocks)
+        .def("atom_size", [](const NativeGrid &g, std::size_t i) { return g.evaluator(i).get_nw(); })
+        .def("atom_cutoff", [](const NativeGrid &g, std::size_t i) { return g.evaluator(i).get_rcut(); })
+        .def("evaluate", &evaluate)
+        .def("cal_gint_vl", &cal_gint_vl)
+        .def("cal_gint_rho", &cal_gint_rho);
 }

@@ -82,3 +82,89 @@ def test_disjoint_supports_in_same_tile(orbitals):
     expected = {(0, 0, (0, 0, 0)), (1, 1, (0, 0, 0))}
     assert grid.local_blocks(field, block_size=7).keys() == expected
     assert grid.local_blocks(field, block_size=1000).keys() == expected
+
+
+def reference_blocks(grid, field):
+    """Independent sum over physical AO images, including the sign of the ket translation."""
+    values = field.ravel()
+    result = {}
+    for tile in grid.tiles(block_size=28):
+        weight = grid.grid_weight * values[tile.points, None]
+        for bra in tile.images:
+            for ket in tile.images:
+                if np.any(bra.support & ket.support):
+                    translation = tuple(b - a for a, b in zip(bra.translation, ket.translation))
+                    key = (bra.atom, ket.atom, translation)
+                    block = bra.values.T @ (weight * ket.values)
+                    result[key] = result.get(key, 0.0) + block
+    return result
+
+
+def test_distinct_ao_centres_at_same_position(orbitals):
+    mesh = (8, 8, 8)
+    grid = GridIntegrator(16 * np.eye(3), np.zeros((2, 3)), [0, 0], orbitals, mesh)
+    matrix = grid.local_matrix(np.ones(mesh))
+    assert matrix[0, 0] > 0.5
+    np.testing.assert_allclose(matrix, np.full((2, 2), matrix[0, 0]), atol=1e-13)
+
+
+def test_roundoff_at_periodic_boundary(orbitals):
+    lattice = np.diag([8., 9., 10.])
+    sites = np.array([[0., 0., 0.], [3.1, 2.7, 3.]])
+    mesh = (12, 12, 12)
+    exact = GridIntegrator(lattice, sites, [0, 0], orbitals, mesh)
+    # Reconstructing Cartesian sites in a nonorthogonal cell can give this
+    # tiny negative fraction, for which adding one rounds to exactly one.
+    sites[0, 0] = -1e-17
+    close = GridIntegrator(lattice, sites, [0, 0], orbitals, mesh)
+    field = np.cos(np.arange(np.prod(mesh)) * 0.13).reshape(mesh)
+    vl = exact.cal_gint_vl(field)
+    assert close.block_layout == exact.block_layout
+    np.testing.assert_allclose(close.cal_gint_vl(field), vl, atol=1e-13)
+    dm = np.random.default_rng(17).normal(size=vl.size)
+    np.testing.assert_allclose(close.cal_gint_rho(dm), exact.cal_gint_rho(dm), atol=1e-13)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_native_packed_integrals_and_context_lifetime(orbitals, device, monkeypatch):
+    from pyabacus.ModuleGint import cuda_available
+
+    if device == "cuda" and not cuda_available():
+        pytest.skip("requires the CUDA Gint backend and a CUDA device")
+    files = Path(__file__).resolve().parents[3] / "tests/PP_ORB"
+    mixed = RadialCollection()
+    mixed.build(2, [str(files / "H_gga_6au_60Ry_1s.orb"), str(files / "Si_dojo_6au_sz.orb")], "o")
+    lattice = np.array([[10., 0., 0.], [-1., 11., 0.], [1.3, -2., 12.]])
+    sites = np.array([[1.12, .19, .28], [.43, -.27, .37], [.76, .65, .63]]) @ lattice
+    mesh = (8, 9, 10)
+    a = GridIntegrator(lattice, sites, [1, 0, 1], mixed, mesh, device=device)
+    field = np.cos(0.31 * np.arange(np.prod(mesh))).reshape(mesh)
+    ref = reference_blocks(a, field)
+    # A different cell/mesh with a shorter AO basis must not replace A's geometry.
+    b = GridIntegrator(14 * np.eye(3), [[0., 0., 0.]], [0], orbitals, (10, 8, 6), device=device)
+    # The integral entry points must remain independent of Python tile iteration.
+    def no_python_tiles(*args, **kwargs):
+        pytest.fail("the native integral called the Python reference evaluator")
+
+    monkeypatch.setattr(GridIntegrator, "tiles", no_python_tiles)
+    vl = a.cal_gint_vl(field)
+    seen = set()
+    for i, j, translation, offset, rows, cols in a.block_layout:
+        key = (i, j, tuple(translation))
+        block = vl[offset:offset + rows * cols].reshape(rows, cols)
+        np.testing.assert_allclose(block, ref.get(key, 0.0), atol=2e-12)
+        seen.add(key)
+    assert ref.keys() <= seen
+    # A nonsymmetric DM detects a backend that silently takes the Hermitian shortcut.
+    dm = np.random.default_rng(7).standard_normal(vl.size)
+    rho = a.cal_gint_rho(dm)
+    np.testing.assert_allclose(a.grid_weight * np.sum(rho * field), dm @ vl, atol=3e-12)
+    rho_symmetric = a.cal_gint_rho(vl, symmetric=True)
+    np.testing.assert_allclose(rho_symmetric, a.cal_gint_rho(vl), atol=3e-12)
+    unit_potential = np.ones((10, 8, 6))
+    vb = b.cal_gint_vl(unit_potential)
+    assert b.grid_weight * b.cal_gint_rho(vb).sum() == pytest.approx(vb @ vb)
+    del b
+    np.testing.assert_allclose(a.cal_gint_vl(2 * field), 2 * vl, atol=2e-12)
+    np.testing.assert_allclose(a.cal_gint_rho(-dm), -rho, atol=3e-12)
+    np.testing.assert_equal(a.cal_gint_rho(np.zeros_like(dm)), np.zeros(mesh))

@@ -9,7 +9,7 @@ Now, `pyabacus` provides the following modules:
 - `Cell`: a module for the cell structure to bridge `ModuleNAO` in python module with users' input.
 - `ModuleBase`: a module for basic math functions.
 - `ModuleNAO`: a module for numerical atomic orbitals (NAO).
-- `ModuleGint`: periodic real-space AO grid integrals on the CPU.
+- `ModuleGint`: periodic real-space AO grid integrals on CPU or CUDA.
 - `hsolver`: a module for solving the Hamiltonian.
 
 <!-- toc -->
@@ -72,9 +72,25 @@ s_blocks = grid.local_blocks(np.ones(mesh))
 s_gamma = grid.local_matrix(np.ones(mesh))
 ```
 
+For repeated calculations on a fixed geometry, reuse the same `grid`. The packed interfaces call ABACUS's native `cal_gint_vl` and `cal_gint_rho` with its per-instance geometry, neighbors and real-space AO block layout. Each call returns a new NumPy array. The following projects a constant field and constructs a test density from one occupied AO.
+
+```python
+packed_overlap = grid.cal_gint_vl(np.ones(mesh))
+dm = np.zeros_like(packed_overlap)
+for i, j, r, start, rows, cols in grid.block_layout:
+    if i == j == 0 and r == (0, 0, 0):
+        dm[start] = 1.0
+rho = grid.cal_gint_rho(dm)
+assert np.isclose(grid.grid_weight * rho.sum(), dm @ packed_overlap)
+```
+
+Each `packed[start:start + rows*cols].reshape(rows, cols)` uses row-major AO order. Blocks are oriented and include geometrical neighbors even if a coarse mesh samples zero overlap. Supply both orientations of the density matrix. The default contraction accepts nonsymmetric real blocks. For a symmetric density satisfying $P_{ij}(\mathbf R)=P_{ji}(-\mathbf R)^\mathsf{T}$, `symmetric=True` selects the native symmetry optimization.
+
 `local_blocks(V)` projects a real periodic field onto oriented atom pairs. A dictionary key `(i, j, R)` selects the block $\langle i,0|V|j,\mathbf R\rangle$, with the translation of the ket relative to the bra in lattice coordinates. `density_from_blocks(dm_blocks)` contracts real density blocks in the same orientation onto the grid. Include the occupations and any k-point weights in the input density blocks. For a real Γ-point density matrix, use `density(dm)`; its adjoint under the grid volume weight is `local_matrix(V)`.
 
-`tiles(gradients=True)` streams the AO values and spatial gradients of each overlapping atom image. Each image carries its home-cell atom index, physical lattice translation and AO slice. The Cartesian centre is `positions[atom] + translation @ lattice`. The module uses the ABACUS CPU `GintAtom` evaluators for the values and gradients and NumPy for the block contractions. It can run directly from the wheel with its math libraries, independently of an ABACUS calculation.
+`vl` and `rho` use the native CPU big-grid loops by default. For the CUDA backend, build the wheel with `pip install . -Ccmake.define.PYABACUS_GINT_CUDA=ON` in the pyabacus directory with a CUDA toolkit available. Select the target architecture through `CMAKE_CUDA_ARCHITECTURES` if needed. Check `pyabacus.ModuleGint.cuda_available()` and pass `device="cuda"` to `GridIntegrator`. The current Python interface accepts full, single-process, real scalar NumPy arrays on the host. ABACUS handles device transfers, batches, streams and contractions internally.
+
+`tiles(gradients=True)` provides CPU samples for inspecting AO values and spatial gradients. Each image carries its home-cell atom index, physical lattice translation and AO slice. Its Cartesian centre is `positions[atom] + translation @ lattice`.
 
 ## CI Examples
 
