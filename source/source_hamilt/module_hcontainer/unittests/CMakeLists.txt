@@ -56,6 +56,18 @@ if(ENABLE_LCAO)
             ../base_matrix.cpp ../hcontainer.cpp ../atom_pair.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp)
 
+  if(ENABLE_MPI)
+    add_test(
+      NAME MODULE_LCAO_hcontainer_output_test_parallel
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_LCAO_hcontainer_output_test> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=OutputHContainerFlattenedTest.NonidentityBlockCyclicMaps)
+    set_tests_properties(
+      MODULE_LCAO_hcontainer_output_test_parallel
+      PROPERTIES PROCESSORS 4 TIMEOUT 45 ENVIRONMENT "OMP_NUM_THREADS=1")
+  endif()
+
   abacus_copy_test_files(support)
 
   addtest(

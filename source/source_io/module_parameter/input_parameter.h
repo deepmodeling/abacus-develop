@@ -81,12 +81,14 @@ struct Input_para
 
     // ==============   #Parameters (2.Electronic structure) ===========================
     std::string ks_solver = "default"; ///< xiaohui add 2013-09-01
+    double lcao_sk_cut = 0.0; ///< relative cutoff for AO overlap eigenvalues
     std::string basis_type = "pw";     ///< xiaohui add 2013-09-01, for structural adjustment
     int nbands = 0;                    ///< number of bands
     double nelec = 0.0;                ///< total number of electrons
     double nelec_delta = 0.0;          ///< change in the number of total electrons
     double nupdown = 0.0;
     std::string dft_functional = "default"; ///< input DFT functional.
+    std::string device_xc = "cpu"; ///< Device for Libxc LDA/GGA potential evaluation.
     int gga_grad = 0; ///< Noncollinear GGA: 0 original, 1 local axis, 2 regularized mapped-density LCA.
     double xc_temperature = 0.0;            ///< only relevant if finite temperature functional is used
     double pseudo_rcut = 15.0;              ///< cut-off radius for calculating msh
@@ -97,6 +99,7 @@ struct Input_para
     double pw_diag_thr = 0.01;      ///< used in cg method
     bool diago_smooth_ethr = false; ///< smooth ethr for iter methods
     int pw_diag_ndim = 4;           ///< dimension of workspace for Davidson diagonalization
+    std::string lobpcg_locking = "hard"; ///< hard freezes converged vectors; soft keeps them in RR
     int diago_cg_prec = 1;          ///< mohan add 2012-03-31
     int diag_subspace = 0;          // 0: Lapack, 1: elpa, 2: scalapack
     bool use_k_continuity = false;  ///< whether to use k-point continuity for initializing wave functions
@@ -402,7 +405,7 @@ struct Input_para
     // ==============   #Parameters (10.lr-tddft) ===========================
     int lr_nstates = 1;                              ///< the number of 2-particle states to be solved
     int lr_target_state = 0;                         ///< which excited state the geometry relaxation follows (0-based)
-    std::string lr_target_spin = "singlet";          ///< spin channel of that state: singlet / triplet / updown
+    std::string lr_target_spin = "singlet";          ///< nspin=1 LR channel, or relaxation target at nspin=2: singlet / triplet / updown
     double lr_degen_thr
         = 0.0; ///< max excitation-energy spread of a degenerate multiplet whose gradient matrix is computed (Ry); 0 disables
     std::string lr_degen_mode = "state";       ///< what a relaxation follows when the target state sits in a degenerate multiplet: state / average
@@ -457,7 +460,7 @@ struct Input_para
     int dfpt_broyden_ndim = 8;                ///< Broyden history depth (broyden variants)
 
     // ==============   #Parameters (11.Output) ===========================
-    int out_stru = 1;                         ///< output stru file each ion step
+    int out_stru = 1;                         ///< 0: none, 1: ABACUS STRU, 2: CIF geometry
                                               ///< 0: no output, 1: STRU format, 2: CIF format
     int out_freq_elec = 0;                    ///< the frequency of electronic iter to output charge and wavefunction
     int out_freq_ion = 0;                     ///< the frequency ( >= 0 ) of ionic step to output charge density;
@@ -485,6 +488,7 @@ struct Input_para
     std::vector<int> out_mat_hs = {0, 8};     ///< legacy alias for text H(k) and S(k) output
     std::vector<int> out_mat_tk = {0, 8};     ///< output T(k) matrix in local basis.
     std::vector<int> out_mat_l = {0, 8};      ///< output L matrix in local basis.
+    std::vector<int> out_mat_p = {0, 8};      ///< output momentum matrix in local basis.
     std::vector<int> out_mat_hs2 = {0, 8};    ///< legacy alias for text H(R) and S(R) output
     std::vector<int> out_mat_h_t = {0, 8};    ///< legacy alias for out_mat_tk (kinetic T(k) matrix)
     std::vector<int> out_mat_vnlk = {0, 8};   ///< output nonlocal pseudopotential Vnl(k) matrix
@@ -680,6 +684,7 @@ struct Input_para
                                                             ///< the evaluation of Fock exchange
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
     std::string exx_real_number = "default";                ///< exx calculated in real or complex
+    std::string device_exx = "cpu";                        ///< computing device for LCAO EXX tensor contractions
     double exx_pca_threshold = 0.0001;                      ///< threshold to screen on-site ABFs in exx
     double exx_c_threshold = 0.0001;                        ///< threshold to screen C matrix in exx
     double exx_v_threshold = 0.1;                           ///< threshold to screen C matrix in exx
@@ -713,6 +718,8 @@ struct Input_para
     //    DFT+U       Xin Qu added on 2020-10-29
     int dft_plus_u = 0;                    ///< 0: standard DFT calculation (default)
     bool dft_plus_dmft = false;            ///< true:DFT+DMFT; false: standard DFT calcullation(default)
+    std::string dftu_dc = "fll";          ///< Full DC: fll, amf or fixed-alpha mixed
+    double dftu_alpha = 1.0;              ///< used only by mixed; explicit INPUT required
     bool yukawa_potential = false;         ///< default: false
     double yukawa_lambda = -1.0;           ///< default: -1.0, which means we calculate lambda
     double uramping_eV = -1.0;             ///< U-Ramping method (eV)
