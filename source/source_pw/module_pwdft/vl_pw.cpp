@@ -37,11 +37,10 @@ void pseudopot_cell_vl::init_vloc(const UnitCell &ucell, const ModulePW::PW_Basi
         }
         else if (numeric[it] == true)
         {
-            this->vloc_of_g(
-                atom->ncpp.msh, // after cutoff
-                atom->ncpp.rab.data(), atom->ncpp.r.data(),
-                atom->ncpp.vloc_at.data(), // local potential in real space radial form.
-                this->zp[it], vloc1d.data(), ucell, rho_basis);
+            const bool starts_at_zero = rho_basis->gg_uniq[0] < 1.0e-8;
+            vloc_of_g(
+                atom->ncpp.msh, atom->ncpp.rab.data(), atom->ncpp.r.data(), atom->ncpp.vloc_at.data(), this->zp[it],
+                rho_basis->ngg, rho_basis->gg_uniq, ucell.tpiba2, starts_at_zero, ucell.omega, vloc1d.data());
         }
         else
         {
@@ -121,14 +120,17 @@ void pseudopot_cell_vl::vloc_coulomb(
 
 // Here we always have numeric form, i.e. numeric=ture
 void pseudopot_cell_vl::vloc_of_g(
-    const int &msh,
+    int msh,
     const double *rab,
     const double *r,
     const double *vloc_at,
-    const double &zp_in,
-    double *vloc_1d,
-    const UnitCell &ucell,
-    const ModulePW::PW_Basis *rho_basis) const
+    double zp_in,
+    int nshell,
+    const double *squared_shells,
+    double g2_scale,
+    bool starts_at_zero,
+    double volume,
+    double *vloc_1d)
 {
     //----------------------------------------------------------------
     //    This routine computes the Fourier transform of the local
@@ -154,7 +156,7 @@ void pseudopot_cell_vl::vloc_of_g(
     std::vector<double> aux1(msh);
 
     // (1)
-    if (rho_basis->gg_uniq[0] < 1.0e-8)
+    if (starts_at_zero)
     {
         std::vector<double> aux(msh);
         // first the g=0 term
@@ -193,9 +195,9 @@ void pseudopot_cell_vl::vloc_of_g(
 #ifdef _OPENMP
 #pragma omp for
 #endif
-        for (int ig = igl0; ig < rho_basis->ngg; ig++)
+        for (int ig = igl0; ig < nshell; ig++)
         {
-            double gx2 = rho_basis->gg_uniq[ig] * ucell.tpiba2;
+            double gx2 = squared_shells[ig] * g2_scale;
             double gx = std::sqrt(gx2);
             for (int ir = 0; ir < msh; ir++)
             {
@@ -205,12 +207,12 @@ void pseudopot_cell_vl::vloc_of_g(
             vloc_1d[ig] -= fac * ModuleBase::truncated_exp(-gx2 * 0.25) / gx2;
         } // enddo
 
-        const double d_fpi_omega = ModuleBase::FOUR_PI / ucell.omega; // mohan add 2008-06-04
+        const double d_fpi_omega = ModuleBase::FOUR_PI / volume; // mohan add 2008-06-04
 
 #ifdef _OPENMP
 #pragma omp for
 #endif
-        for (int ig = 0; ig < rho_basis->ngg; ig++)
+        for (int ig = 0; ig < nshell; ig++)
         {
             vloc_1d[ig] *= d_fpi_omega;
         }
@@ -220,7 +222,7 @@ void pseudopot_cell_vl::vloc_of_g(
 #endif
 
     return;
-} // end subroutine vloc_of_g
+}
 
 void pseudopot_cell_vl::print_vloc(
     const UnitCell &ucell,

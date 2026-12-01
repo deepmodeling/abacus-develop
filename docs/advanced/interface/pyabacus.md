@@ -83,6 +83,17 @@ result = pyabacus.abacus("./Si_scf/", verbosity=0)
 
 ## API Reference
 
+### Local ionic pseudopotential and forces
+
+`pyabacus.ModuleGint.LocalIonicPotential` builds the periodic ionic field
+from numeric NC UPF2 radial potentials, lattice rows and Cartesian positions
+in bohr, the charge mesh and its cutoff in Ry. It uses the same radial
+Fourier transform as the ABACUS PW local potential. At fixed density,
+`ions.force(rho)` contracts the derivative of the ionic phases in reciprocal
+space. For a symmetric AO density matrix, add the AO-motion force from
+`grid.cal_gint_fvl(ions.field, packed_dm)`. Both terms are in Ry/bohr.
+[Python example](../../../python/pyabacus/README.md#local-ionic-pseudopotential)
+
 ### Localized RI integrals
 
 Build the optional CPU interface with `pip install . -Ccmake.define.PYABACUS_RI=ON`

@@ -8,8 +8,9 @@ import numpy as np
 
 from pyabacus.ModuleNAO import RadialCollection
 from ._gint_pack import _NativeGrid, cuda_available
+from ._local_ionic import LocalIonicPotential
 
-__all__ = ["GridIntegrator", "GridTile", "OrbitalImage", "cuda_available"]
+__all__ = ["GridIntegrator", "GridTile", "OrbitalImage", "LocalIonicPotential", "cuda_available"]
 
 
 class OrbitalImage(NamedTuple):

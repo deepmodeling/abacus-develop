@@ -202,3 +202,25 @@ unit-weight erfc kernel. Apply the exchange fraction once in the consuming
 operator. The optional auxiliary files extend the on-site PCA basis. NumPy
 arrays share the native RI tensor storage and outlive the integral calculation.
 Pass `derivatives=False` for TDA energies to omit the gradient blocks.
+
+
+### Local ionic pseudopotential
+
+```python
+from pyabacus.ModuleGint import LocalIonicPotential
+
+ions = LocalIonicPotential(lattice, positions, species, mesh, upf_files, ecutrho,
+                           pseudo_rcut=15.0)
+rho = grid.density(dm)  # symmetric Gamma AO matrix, with occupations
+f_local = ions.force(rho) + grid.cal_gint_fvl(ions.field, packed_dm)
+```
+
+Use the unshifted SCF charge mesh, its effective cutoff in Ry, and the
+`pseudo_rcut` (bohr) used by ABACUS. The interface uses exact structure
+factors, numeric norm-conserving UPF2 local potentials in Ry, and periodic
+boundary conditions. The native radial transform treats the long-range
+Coulomb tail and the zero shell. NumPy FFTs assemble the total local field
+and contract the derivative of each atom's phase against the signed density.
+The zero shell contributes to the field and has zero phase derivative.
+The AO force uses Gint on the selected device. Both force terms are in
+Ry/bohr and can be evaluated without forming per-atom AO derivative matrices.

@@ -1,4 +1,5 @@
 #include "native_grid.h"
+#include "source_pw/module_pwdft/vl_pw.h"
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -14,6 +15,31 @@ namespace
 {
 using pyabacus::NativeGrid;
 using RealArray = py::array_t<double, py::array::c_style | py::array::forcecast>;
+
+py::array_t<double> local_form_factors(
+    const RealArray &r,
+    const RealArray &rab,
+    const RealArray &vloc,
+    double charge,
+    const RealArray &g2,
+    double volume)
+{
+    if (r.ndim() != 1 || r.size() < 3 || r.size() % 2 == 0 || r.size() > std::numeric_limits<int>::max() ||
+        rab.ndim() != 1 || vloc.ndim() != 1 || rab.size() != r.size() || vloc.size() != r.size() || g2.ndim() != 1 ||
+        g2.size() == 0 || g2.size() > std::numeric_limits<int>::max())
+    {
+        throw py::value_error("expected an odd radial mesh and a nonempty list of squared shells");
+    }
+    const bool starts_at_zero = g2.data()[0] == 0.0;
+    py::array_t<double> output(g2.size());
+    {
+        py::gil_scoped_release release;
+        pseudopot_cell_vl::vloc_of_g(
+            r.size(), rab.data(), r.data(), vloc.data(), charge, g2.size(), g2.data(), 1.0, starts_at_zero, volume,
+            output.mutable_data());
+    }
+    return output;
+}
 
 std::unique_ptr<NativeGrid> make_grid(
     const std::array<double, 9> &lattice,
@@ -185,6 +211,7 @@ py::tuple evaluate(
 
 PYBIND11_MODULE(_gint_pack, m)
 {
+    m.def("_local_form_factors", &local_form_factors);
     m.def("cuda_available", &pyabacus::gint_cuda_available);
     py::class_<NativeGrid>(m, "_NativeGrid")
         .def(py::init(&make_grid))

@@ -38,6 +38,21 @@ class pseudopot_cell_vl
         const bool &out_element_info,
         const std::string &global_out_dir) const;
 
+    /// Numeric UPF radial transform on sorted reciprocal shells. g2_scale converts
+    /// squared_shells to bohr^-2. The result includes 4*pi/volume, in Ry.
+    static void vloc_of_g(
+        int msh,
+        const double *rab,
+        const double *r,
+        const double *vloc_at,
+        double charge,
+        int nshell,
+        const double *squared_shells,
+        double g2_scale,
+        bool starts_at_zero,
+        double volume,
+        double *result);
+
     ModuleBase::matrix vloc; //(ntype,ngl),the local potential for each atom type(ntype,ngl)
     bool *numeric = nullptr; //[ntype], =true
 
@@ -53,16 +68,6 @@ class pseudopot_cell_vl
         const UnitCell &ucell,
         const double &zp,
         double *vloc_1d,
-        const ModulePW::PW_Basis *rho_basis) const;
-    // generate vloc for a particular atom type.
-    void vloc_of_g(
-        const int &msh,
-        const double *rab,
-        const double *r,
-        const double *vloc_at,
-        const double &zp,
-        double *vloc,
-        const UnitCell &ucell,
         const ModulePW::PW_Basis *rho_basis) const;
 };
 
