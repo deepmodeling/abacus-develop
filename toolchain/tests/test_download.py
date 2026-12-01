@@ -21,14 +21,23 @@ DIGEST = hashlib.sha256(PAYLOAD).hexdigest()
 
 
 @contextlib.contextmanager
-def serve(statuses, tls=None, delay_first=0):
+def serve(statuses, tls=None, delay_first=0, cached_redirect=False):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             index = self.server.requests
             self.server.requests += 1
+            if cached_redirect and self.path.startswith("/archive"):
+                fresh = self.headers.get("Cache-Control") == "no-cache"
+                self.send_response(302)
+                self.send_header("Location", "/fresh" if fresh else "/expired")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if index == 0:
                 time.sleep(delay_first)
             status = statuses[min(index, len(statuses) - 1)]
+            if cached_redirect and self.path == "/expired":
+                status = 618
             body = PAYLOAD if status == 200 else b"injected HTTP failure\n"
             try:
                 self.send_response(status)
@@ -80,7 +89,7 @@ class DownloadTests(unittest.TestCase):
         self.directory = Path(self.temp.name)
         self.archive = self.directory / "package with spaces.tar.xz"
         self.wgetrc = self.directory / "wgetrc"
-        self.wgetrc.write_text("use_proxy = off\n")
+        self.wgetrc.write_text("use_proxy = off\ncache = on\n")
 
     def download(self, url, policy="smart", digest=DIGEST, pack=False):
         env = os.environ.copy()
@@ -111,6 +120,25 @@ class DownloadTests(unittest.TestCase):
         with serve([200]) as (server, url):
             self.assert_success(self.download(url))
             self.assertEqual(server.requests, 1)
+
+    def test_cached_redirect_is_revalidated(self):
+        with serve([200], cached_redirect=True) as (server, url):
+            # The control gets the stale redirect and an expired-token error.
+            control = subprocess.run(
+                ["wget", "--no-verbose", "--server-response", "--no-proxy",
+                 "-O", os.devnull, url],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                env=dict(os.environ, LC_ALL="C", WGETRC=str(self.wgetrc)),
+                timeout=10,
+            )
+            self.assertEqual(control.returncode, 8, control.stdout)
+            self.assertIn("618", control.stdout)
+            self.assertEqual(server.requests, 2)
+            result = self.download(url)
+            self.assert_success(result)
+            self.assertEqual(server.requests, 4)
+            self.assertIn("302", result.stdout)
+            self.assertNotIn("618", result.stdout)
 
     def test_transient_http_errors_recover(self):
         for status in (429, 500, 502, 503, 504):

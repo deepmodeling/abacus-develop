@@ -926,7 +926,7 @@ download_pkg_from_url() {
   # Keep wget diagnostics without a progress bar. Bound retries and each
   # DNS/connect/read wait; --timeout is not a whole-download time limit.
   local downloader_flags=(
-    --no-verbose --server-response --tries=3 --timeout=30 --waitretry=2
+    --no-verbose --server-response --no-cache --tries=3 --timeout=30 --waitretry=2
     --retry-connrefused --retry-on-host-error
     --retry-on-http-error=429,500,502,503,504
   )

@@ -467,6 +467,9 @@ errors do not disable verification. Use `strict` to require verified TLS for all
 attempts; `skip` retains the explicit legacy opt-out.
 
 Downloads retain Wget's error output and report its final exit code. Each Wget
+request asks caches to revalidate responses (`Cache-Control: no-cache`), avoiding
+stale redirects to expired signed release-asset URLs when caches honor that
+directive. The local archive/checksum cache is unchanged. Each Wget
 invocation allows up to three attempts, including retries for connection refusal,
 host lookup errors, and HTTP 429/500/502/503/504 responses. Retry delays use Wget's
 linear backoff capped at two seconds. DNS, connection and idle-read timeouts are
