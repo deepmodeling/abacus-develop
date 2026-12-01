@@ -1605,6 +1605,8 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.unit = "Ry";
         item.set_availability("basis_type==lcao and gamma_only==0");
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_hr_npz needs at least 1 value");
             para.input.out_hr_npz = assume_as_boolean(item.str_values[0]);
         };
         add_bool_bcast(input.out_hr_npz);
@@ -1620,6 +1622,8 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_hsr_npz needs at least 1 value");
             para.input.out_hsr_npz = assume_as_boolean(item.str_values[0]);
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -1644,6 +1648,8 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.unit = "";
         item.set_availability("basis_type==lcao and gamma_only==0");
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dm_npz needs at least 1 value");
             para.input.out_dm_npz_compat = assume_as_boolean(item.str_values[0]);
         };
         add_bool_bcast(input.out_dm_npz_compat);
