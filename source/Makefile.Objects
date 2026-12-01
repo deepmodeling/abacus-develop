@@ -465,6 +465,7 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_nscf.o\
     dfpt_pw.o\
     dfpt_pw_data.o\
+    dfpt_validation.o\
     dfpt_pw_data_resp.o\
     dfpt_pw_init.o\
     dfpt_pw_q0.o\

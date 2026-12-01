@@ -1,7 +1,11 @@
 # PW DFPT symmetry
 
 The response implementation currently supports single-rank, nonmagnetic,
-insulating NC-pseudopotential calculations. The symmetry-reduced response
+insulating NC-pseudopotential calculations. It rejects an unconverged GS SCF
+endpoint and an occupied/empty degeneracy or inversion, including a degenerate
+multiplet cut by fixed integer occupations. The gap floor is 1e-10 Ry when
+computed empty bands are available; a band set containing only occupied
+states remains supported. The symmetry-reduced response
 solver described here applies at Gamma. For non-Gamma calculations, use
 `symmetry -1` until the per-q k-pair list and the small-group response phases
 are connected together.

@@ -90,7 +90,6 @@ class DFPT_PW::Impl
     friend class DFPT_PW;
 
     // ----- initialisation helpers (dfpt_pw_init.cpp) -----
-    void check_metallic_occ(const ModuleBase::matrix &wg) const;
     void setup_q_list(UnitCell &ucell);
     void init_submodules(
         const DFPT_PW_InitContext &ctx,

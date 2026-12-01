@@ -183,6 +183,8 @@ if(ENABLE_MPI)
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry
     SOURCES test_dfpt_pw_data.cpp
+            test_dfpt_validation.cpp
+            ../dfpt_validation.cpp
             ../dfpt_pw_data.cpp
             ../dfpt_pw_data_resp.cpp
             ../../../source_cell/qlist.cpp
@@ -212,6 +214,7 @@ if(ENABLE_MPI)
     SOURCES test_dfpt_pw_run.cpp
             ../dfpt_pw.cpp
             ../dfpt_pw_init.cpp
+            ../dfpt_validation.cpp
             ../dfpt_pw_run.cpp
             ../dfpt_pw_orbit.cpp
             ../dfpt_symm.cpp
