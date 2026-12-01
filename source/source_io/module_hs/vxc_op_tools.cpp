@@ -2,7 +2,7 @@
 #include "source_base/module_external/ddla_linalg.h"
 
 #include "source_base/formatter.h"
-#include "source_base/module_external/scalapack_connector.h"
+#include "source_base/module_external/la/la_connector.h"
 #include "source_base/module_out/filename.h"
 #include "source_io/module_output/provenance_header.h"
 
@@ -35,23 +35,19 @@ std::vector<T> cVc(const T* V,
     const T alpha = static_cast<T>(1.0);
     const T beta = static_cast<T>(0.0);
 #ifdef __MPI
-    const int i1 = 1;
-    ScalapackConnector::gemm(transa, transb,
-        nbasis, nbands, nbasis,
-        alpha, V, i1, i1, pv.para_2d().desc(),
-        c, i1, i1, pv.desc_wfc,
-        beta, Vc.data(), i1, i1, pv.desc_wfc);
+    const ModuleBase::LaDesc ao(pv.para_2d().desc(), nullptr);
+    const ModuleBase::LaDesc wfc(pv.desc_wfc, nullptr);
+    const ModuleBase::LaDesc mo(p2d.desc(), nullptr);
+    ModuleBase::LaConnector::pgemm(transa, transb, nbasis, nbands, nbasis,
+        alpha, V, ao, c, wfc, beta, Vc.data(), wfc);
 #else
     container::BlasConnector::gemm(transa, transb, nbasis, nbands, nbasis, alpha, V, nbasis, c, nbasis, beta, Vc.data(), nbasis);
 #endif
     std::vector<T> cVc_result(p2d.size(), 0.0);
     transa = (std::is_same<T, double>::value ? 'T' : 'C');
 #ifdef __MPI
-    ScalapackConnector::gemm(transa, transb,
-        nbands, nbands, nbasis,
-        alpha, c, i1, i1, pv.desc_wfc,
-        Vc.data(), i1, i1, pv.desc_wfc,
-        beta, cVc_result.data(), i1, i1, p2d.desc());
+    ModuleBase::LaConnector::pgemm(transa, transb, nbands, nbands, nbasis,
+        alpha, c, wfc, Vc.data(), wfc, beta, cVc_result.data(), mo);
 #else
     container::BlasConnector::gemm(transa, transb, nbands, nbands, nbasis, alpha, c, nbasis, Vc.data(), nbasis, beta, cVc_result.data(), nbasis);
 #endif
@@ -77,10 +73,14 @@ std::vector<T> cVc(const T* V, const T* c, const int nbasis, const int nbands,
     const T one = T(1.0);
     const T zero = T(0.0);
     const char adjoint = std::is_same<T, double>::value ? 'T' : 'C';
-    ModuleBase::ddla_linalg::gemm('N', 'N', nbasis, nbands, nbasis,
-                                  one, potential, coefficients, zero, vc);
-    ModuleBase::ddla_linalg::gemm(adjoint, 'N', nbands, nbands, nbasis,
-                                  one, coefficients, vc, zero, output);
+    const ModuleBase::LaBackend backend(ddla);
+    const ModuleBase::LaDesc ao(pv.para_2d().desc(), &backend);
+    const ModuleBase::LaDesc wfc(pv.desc_wfc, &backend);
+    const ModuleBase::LaDesc mo(p2d.desc(), &backend);
+    ModuleBase::LaConnector::pgemm('N', 'N', nbasis, nbands, nbasis,
+        one, potential.data(), ao, coefficients.data(), wfc, zero, vc.data(), wfc);
+    ModuleBase::LaConnector::pgemm(adjoint, 'N', nbands, nbands, nbasis,
+        one, coefficients.data(), wfc, vc.data(), wfc, zero, output.data(), mo);
     output.copy_to_host(result.data());
     return result;
 #else

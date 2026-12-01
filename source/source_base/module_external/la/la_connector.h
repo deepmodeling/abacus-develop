@@ -35,7 +35,8 @@ struct LaSame
 //! in ScaLAPACK. T is double or std::complex<double>. Option letters (trans,
 //! side, uplo, diag) are those of ScaLAPACK, upper or lower case. An output
 //! must not overlap an input unless the function says so; passing the same
-//! pointer for both is rejected.
+//! pointer for both is rejected. A process without a local block may pass
+//! null for its operands.
 //!
 //! Work may still run on the device when a call returns; LaMatrix::download
 //! and synchronize() wait for it, and so does every call that returns a host

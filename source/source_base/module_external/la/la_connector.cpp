@@ -87,10 +87,18 @@ char check_letter(const char* op, const char* name, const char value, const char
                                 + ", not '" + value + "'");
 }
 
+// True when two operands are the same local storage. A process without a
+// local block may pass null (an empty std::vector) for every operand, and
+// null pointers share no storage.
+bool same_storage(const void* a, const void* b)
+{
+    return a != nullptr && a == b;
+}
+
 // Throws when an output is the same pointer as an input.
 void check_distinct(const char* op, const void* out, const char* out_name, const void* in, const char* in_name)
 {
-    if (out == in)
+    if (same_storage(out, in))
     {
         throw std::invalid_argument(std::string("LaConnector::") + op + ": " + out_name + " must not overlap "
                                     + in_name);
@@ -208,7 +216,7 @@ void pgeadd(char trans,
 {
     const LaKind kind = common_kind("pgeadd", {&descA, &descC});
     trans = check_letter("pgeadd", "trans", trans, "NTC");
-    if (A == C && !(is_n(trans) && ia == ic && ja == jc))
+    if (same_storage(A, C) && !(is_n(trans) && ia == ic && ja == jc))
     {
         throw std::invalid_argument("LaConnector::pgeadd: C may be A only with trans 'N' and equal offsets");
     }

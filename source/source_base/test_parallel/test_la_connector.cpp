@@ -977,6 +977,23 @@ TEST_P(LaConnectorTest, Guards)
         v *= 2.0;
     }
     EXPECT_LT(max_diff(A.fetch(), doubled), tol) << "pgeadd in place";
+    // A process without a local block may pass null for every operand, as an
+    // empty std::vector does; null pointers are not the same storage.
+    {
+        const Global<Complex> s = general<Complex>(1, 1, 22);
+        Mat<Complex> S(*grid, kb(), s, nb);
+        Mat<Complex> P(*grid, kb(), s, nb);
+        Mat<Complex> Q(*grid, kb(), s, nb);
+        const bool owner = S.desc.local_size() > 0;
+        Complex* p = owner ? P.data() : nullptr;
+        Complex* q = owner ? Q.data() : nullptr;
+        LC::pgemm<Complex>('N', 'N', 1, 1, 1, one, owner ? S.data() : nullptr, S.desc, p, P.desc,
+                           Complex(0.0, 0.0), q, Q.desc);
+        LC::pgeadd<Complex>('T', 1, 1, one, p, P.desc, one, q, Q.desc);
+        Global<Complex> want = s;
+        want.a[0] = s.a[0] * s.a[0] + s.a[0];
+        EXPECT_LT(max_diff(Q.fetch(), want), tol) << "null local blocks";
+    }
     // Lower-case letters give the same result as upper case.
     Mat<Complex> C2(*grid, kb(), a, nb);
     LC::pgemm<Complex>('n', 'c', 8, 8, 8, one, A.data(), A.desc, B.data(), B.desc, one, C.data(), C.desc);

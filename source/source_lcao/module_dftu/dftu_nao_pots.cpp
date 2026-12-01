@@ -3,7 +3,7 @@
 #include "dftu_nao_pots.h"
 
 #include "source_base/global_function.h"
-#include "source_base/module_external/scalapack_connector.h"
+#include "source_base/module_external/la/la_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
@@ -175,6 +175,8 @@ void DFTU_LCAO::cal_pot_uterm(std::vector<T>& onsite, const T* overlap, T* outpu
     const T one = T(1.0);
     const T zero = T(0.0);
     const ModuleBase::DdlaContext* selected = ModuleBase::ddla_linalg::bound_backend(ddla, dist);
+    const ModuleBase::LaBackend backend(selected);
+    const ModuleBase::LaDesc desc(dist.desc(), &backend);
     if (selected != nullptr)
     {
         using ModuleBase::ddla_linalg::ResidentMatrix;
@@ -182,22 +184,18 @@ void DFTU_LCAO::cal_pot_uterm(std::vector<T>& onsite, const T* overlap, T* outpu
         const ResidentMatrix<T> s(selected, overlap, dist.desc());
         ResidentMatrix<T> product(selected, dist.desc());
         ResidentMatrix<T> result(selected, output, dist.desc(), false);
-        ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, half, v, s, zero, product);
-        ModuleBase::ddla_linalg::geadd('T', n, n, one, product, zero, result);
-        ModuleBase::ddla_linalg::geadd('N', n, n, one, product, one, result);
+        ModuleBase::LaConnector::pgemm('N', 'N', n, n, n, half,
+            v.data(), desc, s.data(), desc, zero, product.data(), desc);
+        ModuleBase::LaConnector::pgeadd('T', n, n, one, product.data(), desc, zero, result.data(), desc);
+        ModuleBase::LaConnector::pgeadd('N', n, n, one, product.data(), desc, one, result.data(), desc);
         result.copy_to_host(output);
     }
     else
     {
-        const int first = 1;
-        const char no_transpose = 'N';
-        ScalapackConnector::gemm(no_transpose, no_transpose, n, n, n, half,
-                                 onsite.data(), first, first, dist.desc(),
-                                 overlap, first, first, dist.desc(), zero,
-                                 output, first, first, dist.desc());
+        ModuleBase::LaConnector::pgemm('N', 'N', n, n, n, half,
+            onsite.data(), desc, overlap, desc, zero, output, desc);
         for (std::size_t i = 0; i < dist.size(); ++i) { onsite[i] = output[i]; }
-        ScalapackConnector::tranu(n, n, one, onsite.data(), first, first, dist.desc(),
-                                  one, output, first, first, dist.desc());
+        ModuleBase::LaConnector::pgeadd('T', n, n, one, onsite.data(), desc, one, output, desc);
     }
 #else
     (void)onsite;
