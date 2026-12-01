@@ -16,7 +16,7 @@
 #include "esolver_ks_lcao.h"
 #include "esolver_ks_lcao_tddft.h"
 #include "esolver_ks_lcaopw.h"
-#include "esolver_lr_lcao_tddft.h"
+#include "esolver_lr.h"
 #ifdef __EXX
 #include "esolver_lr_lcao_bse.h"
 #endif
@@ -129,7 +129,7 @@ std::string determine_type(const Input_para &inp)
     std::ostream &running_log = GlobalV::ofs_running;
     running_log << "\n #ENERGY SOLVER# " << esolver_type << std::endl;
 
-    auto device_info = inp.device;
+    std::string device_info = inp.device;
 
     for (char &c : device_info)
     {
