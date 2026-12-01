@@ -484,7 +484,6 @@ struct Input_para
     bool out_bandgap = false;                 ///< QO added for bandgap printing
     std::vector<int> out_hsk = {0, 8};        ///< output H(k) and S(k): format and text precision
     std::vector<int> out_hsr = {0, 8};        ///< output H(R) and S(R): format and text precision
-    bool out_hsr_npz_compat = false;          ///< additional NPZ output for the legacy text-plus-NPZ combination
     std::vector<int> out_mat_hs = {0, 8};     ///< legacy alias for text H(k) and S(k) output
     std::vector<int> out_mat_tk = {0, 8};     ///< output T(k) matrix in local basis.
     std::vector<int> out_mat_l = {0, 8};      ///< output L matrix in local basis.
@@ -512,7 +511,7 @@ struct Input_para
     std::vector<int> out_mat_xc2 = {0, 8};    ///< output Vxc(R) matrix with precision
     bool out_eband = false;                   ///< output the band energy terms separately
     bool out_eband_terms_compat = false;      ///< legacy alias out_eband_terms for out_eband
-    bool out_hr_npz_compat = false;           ///< legacy alias out_hr_npz mapped to out_hsr format 3
+    bool out_hr_npz = false;                  ///< legacy alias out_hr_npz mapped to out_hsr format 3
     bool out_hsr_npz = false;                 ///< output H(R) and S(R) matrices in npz format
     bool out_dm_npz_compat = false;           ///< legacy alias out_dm_npz mapped to out_dmr format 2
     int out_app_flag = 0;                   ///< 0: fixed filename, truncated and overwritten at every write;

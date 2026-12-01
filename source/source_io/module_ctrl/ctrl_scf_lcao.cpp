@@ -335,7 +335,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     //! 7a.1) Output H(R), S(R), and DM(R) matrices in NPZ format
     //------------------------------------------------------------------
-    const bool output_hsr_npz = inp.out_hsr[0] == 3 || inp.out_hsr_npz_compat;
+    const bool output_hsr_npz = inp.out_hsr[0] == 3;
     if (output_hsr_npz)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.

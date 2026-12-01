@@ -803,7 +803,6 @@ For binary output, each file uses the same basename as text output with a .dat s
             }
         };
         sync_intvec(input.out_hsr, 2, 0);
-        add_bool_bcast(input.out_hsr_npz_compat);
         this->add_item(item);
     }
     {
@@ -1606,9 +1605,9 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.unit = "Ry";
         item.set_availability("basis_type==lcao and gamma_only==0");
         item.read_value = [](const Input_Item& item, Parameter& para) {
-            para.input.out_hr_npz_compat = assume_as_boolean(item.str_values[0]);
+            para.input.out_hr_npz = assume_as_boolean(item.str_values[0]);
         };
-        add_bool_bcast(input.out_hr_npz_compat);
+        add_bool_bcast(input.out_hr_npz);
         this->add_item(item);
     }
     {

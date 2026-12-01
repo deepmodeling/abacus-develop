@@ -1557,8 +1557,8 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_hr_npz", readinput.input_lists);
         it->second.str_values = {"1"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_hr_npz_compat, true);
-        TestParameters::input(param).out_hr_npz_compat = false;
+        EXPECT_EQ(TestParameters::input(param).out_hr_npz, true);
+        TestParameters::input(param).out_hr_npz = false;
     }
     { // out_hsr_npz
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_hsr_npz", readinput.input_lists);
@@ -1728,7 +1728,6 @@ TEST_F(InputTest, HsOutputAliases)
         EXPECT_EQ(TestParameters::input(param).out_hsr[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_hsr[1], 5);
         EXPECT_TRUE(TestParameters::input(param).out_hsr_npz);
-        EXPECT_TRUE(TestParameters::input(param).out_hsr_npz_compat);
     }
     {
         ModuleIO::ReadInput readinput(0);
@@ -1747,7 +1746,6 @@ TEST_F(InputTest, HsOutputAliases)
         EXPECT_EQ(TestParameters::input(param).out_hsr[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_hsr[1], 12);
         EXPECT_FALSE(TestParameters::input(param).out_hsr_npz);
-        EXPECT_FALSE(TestParameters::input(param).out_hsr_npz_compat);
     }
     {
         ModuleIO::ReadInput readinput(0);
