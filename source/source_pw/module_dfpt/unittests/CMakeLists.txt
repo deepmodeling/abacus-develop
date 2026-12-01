@@ -258,4 +258,5 @@ endif()
 addtest(
   TARGET MODULE_DFPT_symm_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
-  SOURCES test_dfpt_symm.cpp test_dfpt_symm_modes.cpp ../dfpt_symm.cpp)
+  SOURCES test_dfpt_symm.cpp test_dfpt_symm_modes.cpp test_dfpt_symm_q.cpp
+          ../dfpt_symm.cpp ../dfpt_symm_q.cpp)

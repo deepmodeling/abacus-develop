@@ -452,6 +452,7 @@ OBJS_HAMILT_OF=kedf_tf.o\
     evolve_ofdft.o\
 
 OBJS_DFPT=dfpt_symm.o\
+    dfpt_symm_q.o\
     dfpt_hamilt_shift.o\
     dfpt_kq_basis.o\
     dfpt_metal.o\

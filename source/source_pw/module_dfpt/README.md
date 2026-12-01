@@ -70,6 +70,18 @@ the signed, unwrapped reciprocal image before FFT modulo indexing.
 
 ## Verification
 
+`dfpt_symm_q` supplies finite-q phase infrastructure, currently inert in
+the driver. It selects the unitary little group, maps signed Miller rows
+as `G' = G*S^-T + (q*S^-T-q)`, and combines the spatial carrier phase with
+the atom's cell-translation phase. Density columns transform as
+`T_g F U_g^dagger`; complex bilinears transform as `U_g M U_g^dagger`.
+The harmonic support must be closed under every selected operation;
+missing harmonics fail the map construction instead of being aliased or
+silently discarded. Time reversal is not implicit in this unitary table.
+Boundary-q Gaussian derivatives, projective half translations, a hexagonal
+K point and complex cross blocks are covered by analytic tests. This does
+not enable the non-Gamma reduced k list by itself.
+
 `MODULE_DFPT_symm_serial` covers fractional translations, negative-edge
 Fourier harmonics, skew-lattice coordinate conventions, an independent
 analytic diamond displacement density, atom exchange, and bilinear k-star

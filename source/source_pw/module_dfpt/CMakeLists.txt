@@ -15,6 +15,7 @@ set(SOURCES
     dfpt_pert_nl.cpp
     dfpt_stern.cpp
     dfpt_symm.cpp
+    dfpt_symm_q.cpp
     dfpt_validation.cpp
     dfpt_nscf.cpp
     dfpt_rho.cpp
@@ -36,6 +37,7 @@ set(HEADERS
     dfpt_pert.h
     dfpt_stern.h
     dfpt_nscf.h
+    dfpt_symm_q.h
     dfpt_rho.h
     dfpt_phon.h
     dfpt_q0.h
