@@ -47,7 +47,7 @@ class PhiOperatorGpu
 {
 
   public:
-    PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, cudaStream_t stream = 0);
+    PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, const GridBatchDimensions &dims, cudaStream_t stream);
     ~PhiOperatorGpu();
 
     void set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch);

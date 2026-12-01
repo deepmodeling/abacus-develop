@@ -12,23 +12,23 @@ namespace ModuleGint
 {
 
 template <typename Real>
-PhiOperatorGpu<Real>::PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, cudaStream_t stream)
-    : gint_gpu_vars_(gint_gpu_vars), stream_(stream), mgrids_num_(BatchBigGrid::get_bgrid_info()->get_mgrids_num()),
-      atoms_num_info_(BatchBigGrid::get_max_batch_size(), stream_, true),
-      bgrid_phi_len_(BatchBigGrid::get_max_batch_size(), stream_, true),
-      bgrid_phi_start_(BatchBigGrid::get_max_batch_size(), stream_, true),
-      atoms_iat_(BatchBigGrid::get_max_atoms_num(), stream_, true),
-      atoms_bgrids_rcoords_(BatchBigGrid::get_max_atoms_num(), stream_, true),
-      atom_phi_start_(BatchBigGrid::get_max_atoms_num(), stream_, true),
-      batch_mgrid_lidx_(
-          BatchBigGrid::get_max_batch_size() * BatchBigGrid::get_bgrid_info()->get_mgrids_num(), stream_, true),
-      gemm_lda_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_ldb_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_ldc_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_A_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_B_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_C_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_alpha_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true)
+PhiOperatorGpu<Real>::PhiOperatorGpu(
+    std::shared_ptr<const GintGpuVars> gint_gpu_vars, const GridBatchDimensions &dims, cudaStream_t stream)
+    : gint_gpu_vars_(gint_gpu_vars), stream_(stream), mgrids_num_(dims.mgrids_per_bgrid),
+      atoms_num_info_(dims.max_bgrids, stream_, true),
+      bgrid_phi_len_(dims.max_bgrids, stream_, true),
+      bgrid_phi_start_(dims.max_bgrids, stream_, true),
+      atoms_iat_(dims.max_atoms, stream_, true),
+      atoms_bgrids_rcoords_(dims.max_atoms, stream_, true),
+      atom_phi_start_(dims.max_atoms, stream_, true),
+      batch_mgrid_lidx_(dims.max_mgrids, stream_, true),
+      gemm_lda_(dims.max_atom_pairs, stream_, true),
+      gemm_ldb_(dims.max_atom_pairs, stream_, true),
+      gemm_ldc_(dims.max_atom_pairs, stream_, true),
+      gemm_A_(dims.max_atom_pairs, stream_, true),
+      gemm_B_(dims.max_atom_pairs, stream_, true),
+      gemm_C_(dims.max_atom_pairs, stream_, true),
+      gemm_alpha_(dims.max_atom_pairs, stream_, true)
 {
     CHECK_CUDA(cudaEventCreateWithFlags(&event_, cudaEventDisableTiming));
     // nwmax is the largest per-atom orbital count in the cell, so a stride of

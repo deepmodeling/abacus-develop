@@ -133,6 +133,13 @@ class PhiOperator
         const int grid_size,
         std::complex<double> *wfc_r) const;
 
+    // Whether the two atom images share any sampling point in the current big grid.
+    bool has_grid_overlap(int a, int b) const
+    {
+        const auto& range = get_atom_pair_start_end_idx_(a, b);
+        return range.first <= range.second;
+    }
+
   private:
     void init_atom_pair_idx_();
 

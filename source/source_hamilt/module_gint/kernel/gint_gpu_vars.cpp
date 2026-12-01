@@ -1,18 +1,31 @@
 #include "gint_gpu_vars.h"
-#include "source_base/module_device/device.h"
 #include "source_base/module_device/device_check.h"
 
 namespace ModuleGint
 {
 
+GintDeviceGuard::GintDeviceGuard(int device)
+{
+    CHECK_CUDA(cudaGetDevice(&previous_device_));
+    switched_ = previous_device_ != device;
+    if (switched_)
+    {
+        CHECK_CUDA(cudaSetDevice(device));
+    }
+}
+
+GintDeviceGuard::~GintDeviceGuard()
+{
+    if (switched_)
+    {
+        CHECK_CUDA(cudaSetDevice(previous_device_));
+    }
+}
+
 GintGpuVars::GintGpuVars(
     std::shared_ptr<const BigGridInfo> biggrid_info, const UnitCell &ucell, const Numerical_Orbital *Phi)
 {
-// GPU device is already bound by DeviceContext::init() in read_input.cpp
-// Just get the device_id from DeviceContext for use in destructor
-#ifdef __MPI
-    dev_id_ = base_device::DeviceContext::instance().get_device_id();
-#endif
+    CHECK_CUDA(cudaGetDevice(&dev_id_));
 
     const int ntype = ucell.ntype;
     std::vector<int> atom_nw_h(ntype);
@@ -101,9 +114,7 @@ GintGpuVars::GintGpuVars(
 
 GintGpuVars::~GintGpuVars()
 {
-#ifdef __MPI
-    CHECK_CUDA(cudaSetDevice(dev_id_));
-#endif
+    const GintDeviceGuard guard(dev_id_);
     CHECK_CUDA(cudaFree(rcut_d));
     CHECK_CUDA(cudaFree(atom_nw_d));
     CHECK_CUDA(cudaFree(ucell_atom_nwl_d));

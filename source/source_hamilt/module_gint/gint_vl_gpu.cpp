@@ -15,6 +15,8 @@ void Gint_vl_gpu::cal_gint()
 {
     ModuleBase::TITLE("Gint", "cal_gint_vl");
     ModuleBase::timer::start("Gint", "cal_gint_vl");
+    const int device = gint_info_->get_dev_id();
+    const GintDeviceGuard guard(device);
     switch (gint_info_->get_exec_precision())
     {
     case GintPrecision::fp32:
@@ -67,9 +69,11 @@ void Gint_vl_gpu::cal_gint_impl_()
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<Real> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<Real> phi(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<Real> phi_vldr3(BatchBigGrid::get_max_phi_len(), stream, false);
+        const auto &dims = gint_info_->get_batch_dimensions();
+        const auto gpu_vars = gint_info_->get_gpu_vars();
+        PhiOperatorGpu<Real> phi_op(gpu_vars, dims, stream);
+        CudaMemWrapper<Real> phi(dims.max_phi_len, stream, false);
+        CudaMemWrapper<Real> phi_vldr3(dims.max_phi_len, stream, false);
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < gint_info_->get_bgrid_batches_num(); ++i)
         {

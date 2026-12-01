@@ -3,8 +3,34 @@
 #include "phi_operator.h"
 #include "source_base/global_function.h"
 
+#include "gint_interface.h"
+#ifdef __CUDA
+#include "gint_rho_gpu.h"
+#endif
+
 namespace ModuleGint
 {
+
+void cal_gint_rho(
+    const GintInfo &info,
+    const std::vector<HContainer<double> *> &dm_vec,
+    const int nspin,
+    double **rho,
+    bool is_dm_symm)
+{
+#ifdef __CUDA
+    if (info.use_gpu())
+    {
+        Gint_rho_gpu gint_rho(info, dm_vec, nspin, rho, is_dm_symm);
+        gint_rho.cal_gint();
+    }
+    else
+#endif
+    {
+        Gint_rho gint_rho(info, dm_vec, nspin, rho, is_dm_symm);
+        gint_rho.cal_gint();
+    }
+}
 
 void Gint_rho::cal_gint()
 {

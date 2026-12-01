@@ -13,9 +13,10 @@ namespace ModuleGint
 class Gint_vl : public Gint
 {
   public:
-    Gint_vl(const double *vr_eff, HContainer<double> *hR)
-        : vr_eff_(vr_eff), hR_(hR), dr3_(gint_info_->get_mgrid_volume())
+    Gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR)
+        : Gint(info), vr_eff_(vr_eff), hR_(hR)
     {
+        dr3_ = info.get_mgrid_volume();
     }
 
     void cal_gint();

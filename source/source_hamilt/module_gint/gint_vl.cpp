@@ -5,8 +5,29 @@
 #include "gint_vl.h"
 #include "phi_operator.h"
 
+#include "gint_interface.h"
+#ifdef __CUDA
+#include "gint_vl_gpu.h"
+#endif
+
 namespace ModuleGint
 {
+
+void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR)
+{
+#ifdef __CUDA
+    if (info.use_gpu())
+    {
+        Gint_vl_gpu gint_vl(info, vr_eff, hR);
+        gint_vl.cal_gint();
+    }
+    else
+#endif
+    {
+        Gint_vl gint_vl(info, vr_eff, hR);
+        gint_vl.cal_gint();
+    }
+}
 
 void Gint_vl::cal_gint()
 {

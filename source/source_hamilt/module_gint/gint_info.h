@@ -67,11 +67,12 @@ class GintInfo
     }
 
     // getter functions
-    const std::vector<std::shared_ptr<BigGrid>> &get_biggrids() { return biggrids_; }
+    const std::vector<std::shared_ptr<BigGrid>> &get_biggrids() const { return biggrids_; }
     int get_bgrids_num() const { return static_cast<int>(biggrids_.size()); }
     const std::vector<int> &get_trace_lo() const { return trace_lo_; }
     int get_lgd() const { return lgd_; }
     int get_nat() const { return ucell_->nat; } // return the number of atoms in the unitcell
+    const Numerical_Orbital &get_orbitals(int it) const { return orbs_.at(it); }
     const UnitCell *get_ucell() const { return ucell_; }
     const std::vector<int> &get_ijr_info() const { return ijr_info_; }
     int get_local_mgrid_num() const { return localcell_info_->get_mgrids_num(); }
@@ -159,15 +160,17 @@ class GintInfo
 
 #ifdef __CUDA
   public:
-    std::vector<std::shared_ptr<BatchBigGrid>> &get_bgrid_batches() { return bgrid_batches_; };
+    const std::vector<std::shared_ptr<BatchBigGrid>> &get_bgrid_batches() const { return bgrid_batches_; }
     int get_bgrid_batches_num() const { return static_cast<int>(bgrid_batches_.size()); };
     std::shared_ptr<const GintGpuVars> get_gpu_vars() const { return gpu_vars_; };
     int get_dev_id() const { return gpu_vars_->dev_id_; };
+    const GridBatchDimensions &get_batch_dimensions() const { return batch_dimensions_; }
     int get_streams_num() const { return streams_num_; };
 
   private:
     void init_bgrid_batches_(int batch_size);
     std::vector<std::shared_ptr<BatchBigGrid>> bgrid_batches_;
+    GridBatchDimensions batch_dimensions_;
     std::shared_ptr<const GintGpuVars> gpu_vars_;
     // More streams can improve parallelism and may speed up grid integration, at the cost of higher GPU memory usage.
     int streams_num_;

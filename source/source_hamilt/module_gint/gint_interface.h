@@ -12,6 +12,10 @@ class Grid_Driver;
 namespace ModuleGint
 {
 
+class GintInfo;
+
+// Project a scalar potential onto the AO blocks and add to hR.
+void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR);
 void cal_gint_vl(const double *vr_eff, HContainer<double> *hR);
 
 void cal_gint_vl(std::vector<const double *> vr_eff, HContainer<std::complex<double>> *hR);
@@ -20,6 +24,14 @@ void cal_gint_vl_metagga(const double *vr_eff, const double *vfork, HContainer<d
 
 void cal_gint_vl_metagga(
     std::vector<const double *> vr_eff, std::vector<const double *> vofk, HContainer<std::complex<double>> *hR);
+
+// Contract the real AO density matrices onto the local grid (one output per spin).
+void cal_gint_rho(
+    const GintInfo &info,
+    const std::vector<HContainer<double> *> &dm_vec,
+    int nspin,
+    double **rho,
+    bool is_dm_symm);
 
 void cal_gint_rho(
     const std::vector<HContainer<double> *> &dm_vec,

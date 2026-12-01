@@ -12,6 +12,8 @@ void Gint_rho_gpu::cal_gint()
 {
     ModuleBase::TITLE("Gint", "cal_gint_rho");
     ModuleBase::timer::start("Gint", "cal_gint_rho");
+    const int device = gint_info_->get_dev_id();
+    const GintDeviceGuard guard(device);
     switch (gint_info_->get_exec_precision())
     {
     case GintPrecision::fp32:
@@ -59,11 +61,13 @@ void Gint_rho_gpu::cal_gint_impl_()
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<Real> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<Real> phi(BatchBigGrid::get_max_phi_len(), stream, false);
+        const auto &dims = gint_info_->get_batch_dimensions();
+        const auto gpu_vars = gint_info_->get_gpu_vars();
+        PhiOperatorGpu<Real> phi_op(gpu_vars, dims, stream);
+        CudaMemWrapper<Real> phi(dims.max_phi_len, stream, false);
         // phi_dm is always double: the gemm_nn_vbatch kernel accumulates fp32
         // multiplies into a fp64 register, then atomicAdd's into phi_dm.
-        CudaMemWrapper<double> phi_dm(BatchBigGrid::get_max_phi_len(), stream, false);
+        CudaMemWrapper<double> phi_dm(dims.max_phi_len, stream, false);
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < gint_info_->get_bgrid_batches_num(); ++i)
         {

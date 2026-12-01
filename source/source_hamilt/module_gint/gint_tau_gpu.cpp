@@ -61,13 +61,15 @@ void Gint_tau_gpu::cal_tau_()
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<double> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<double> dphi_x(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_y(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_z(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_x_dm(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_y_dm(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_z_dm(BatchBigGrid::get_max_phi_len(), stream, false);
+        const auto &dims = gint_info_->get_batch_dimensions();
+        const auto gpu_vars = gint_info_->get_gpu_vars();
+        PhiOperatorGpu<double> phi_op(gpu_vars, dims, stream);
+        CudaMemWrapper<double> dphi_x(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_y(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_z(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_x_dm(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_y_dm(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_z_dm(dims.max_phi_len, stream, false);
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < gint_info_->get_bgrid_batches_num(); ++i)
         {

@@ -2,9 +2,7 @@
 #include "gint_drho.h"
 #include "gint_fvl.h"
 #include "gint_fvl_meta.h"
-#include "gint_rho.h"
 #include "gint_tau.h"
-#include "gint_vl.h"
 #include "gint_vl_metagga.h"
 #include "gint_vl_mgga_n4.h"
 #include "gint_vl_nspin4.h"
@@ -13,9 +11,7 @@
 #ifdef __CUDA
 #include "gint_fvl_gpu.h"
 #include "gint_fvl_meta_gpu.h"
-#include "gint_rho_gpu.h"
 #include "gint_tau_gpu.h"
-#include "gint_vl_gpu.h"
 #include "gint_vl_metagga_gpu.h"
 #include "gint_vl_mgga_n4_gpu.h"
 #include "gint_vl_nspin4_gpu.h"
@@ -26,18 +22,8 @@ namespace ModuleGint
 
 void cal_gint_vl(const double *vr_eff, HContainer<double> *hR)
 {
-#ifdef __CUDA
-    if (Gint::get_gint_info().use_gpu())
-    {
-        Gint_vl_gpu gint_vl(vr_eff, hR);
-        gint_vl.cal_gint();
-    }
-    else
-#endif
-    {
-        Gint_vl gint_vl(vr_eff, hR);
-        gint_vl.cal_gint();
-    }
+    const GintInfo &info = Gint::get_gint_info();
+    cal_gint_vl(info, vr_eff, hR);
 }
 
 // nspin == 4 case
@@ -97,18 +83,8 @@ void cal_gint_rho(
     double **rho,
     bool is_dm_symm)
 {
-#ifdef __CUDA
-    if (Gint::get_gint_info().use_gpu())
-    {
-        Gint_rho_gpu gint_rho(dm_vec, nspin, rho, is_dm_symm);
-        gint_rho.cal_gint();
-    }
-    else
-#endif
-    {
-        Gint_rho gint_rho(dm_vec, nspin, rho, is_dm_symm);
-        gint_rho.cal_gint();
-    }
+    const GintInfo &info = Gint::get_gint_info();
+    cal_gint_rho(info, dm_vec, nspin, rho, is_dm_symm);
 }
 
 void cal_gint_drho(

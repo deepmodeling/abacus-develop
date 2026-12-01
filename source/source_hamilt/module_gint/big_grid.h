@@ -16,23 +16,9 @@ class BigGrid
 {
   public:
     // constructor
-    BigGrid(int idx);
+    BigGrid(int idx, std::shared_ptr<const LocalCellInfo> localcell);
 
-    static void init_localcell_info(std::shared_ptr<const LocalCellInfo> localcell_info)
-    {
-        localcell_info_ = localcell_info;
-    }
-    static void init_unitcell_info(std::shared_ptr<const UnitCellInfo> unitcell_info)
-    {
-        unitcell_info_ = unitcell_info;
-    }
-    static void init_bgrid_info(std::shared_ptr<const BigGridInfo> biggrid_info) { biggrid_info_ = biggrid_info; }
-
-    // getter functions
     int get_idx() const { return idx_; }
-    static std::shared_ptr<const LocalCellInfo> get_localcell_info() { return localcell_info_; }
-    static std::shared_ptr<const UnitCellInfo> get_unitcell_info() { return unitcell_info_; }
-    static std::shared_ptr<const BigGridInfo> get_bgrid_info() { return biggrid_info_; }
     const std::vector<const GintAtom *> &get_atoms() const { return atoms_; }
     const GintAtom *get_atom(int i) const { return atoms_[i]; }
 
@@ -90,14 +76,11 @@ class BigGrid
     // the 1D index of the big grid in the local cell
     const int idx_;
 
-    // local cell info
-    static std::shared_ptr<const LocalCellInfo> localcell_info_;
-
-    // unitcell info
-    static std::shared_ptr<const UnitCellInfo> unitcell_info_;
-
-    // the big grid info
-    static std::shared_ptr<const BigGridInfo> biggrid_info_;
+    // All three geometries belong to this grid. The local cell keeps the
+    // associated unit cell and big-grid geometry alive.
+    std::shared_ptr<const LocalCellInfo> localcell_info_;
+    const UnitCellInfo *unitcell_info_;
+    const BigGridInfo *biggrid_info_;
 };
 
 } // namespace ModuleGint
