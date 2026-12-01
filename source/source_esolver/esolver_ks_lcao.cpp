@@ -238,7 +238,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     this->exx_nao.before_scf(ucell, this->kv, orb_, this->pv, this->p_chgmix, istep, *this->inp_, this->exx_info_);
 
     // 10) initialize DM(R) with the sparsity pattern of H(R)
-    auto *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
     if (!hamilt_lcao)
     {
@@ -364,7 +364,7 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
 
     ESolver_KS::after_all_runners(ucell);
 
-    auto *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
     if (!hamilt_lcao)
     {
         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO::after_all_runners", "p_hamilt does not exist");
@@ -492,7 +492,7 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     // 1) reset band energy and smearing correction
     this->pelec->f_en.eband = 0.0;
     this->pelec->f_en.demet = 0.0;
-    bool skip_charge = this->inp_->calculation == "nscf" ? true : false;
+    const bool skip_charge = this->inp_->calculation == "nscf";
 
     // 2) run the inner lambda loop to constrain atomic moments with the DeltaSpin method
     bool skip_solve = false;
@@ -524,11 +524,12 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     {
         hsolver::HSolverLCAO<TK> hsolver_lcao_obj(
             &(this->pv), this->inp_->ks_solver, PARAM.globalv.kpar_lcao, PARAM.globalv.nlocal, this->inp_->nbands,
-            this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK);
+            this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK, this->inp_->lcao_sk_cut);
         // the eigensolvers only ever ask the Hamiltonian for H(k) and S(k)
         hamilt::HamiltHSMatrix<TK> hs(static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
         hsolver_lcao_obj.solve(
-            hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, skip_charge);
+            hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega,
+            skip_charge, &LCAO_domain::dm2rho);
     }
     else
     {
@@ -584,7 +585,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "iter_finish");
 
-    auto *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
     if (!hamilt_lcao)
     {
@@ -618,6 +619,12 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
 
     // 3) for DeltaSpin, calculate atomic magnetic moments
     cal_mi_lcao_wrapper<TK>(iter, *this->inp_);
+    if (this->inp_->sc_mag_switch)
+    {
+        spinconstrain::SpinConstrain<TK>& sc = spinconstrain::SpinConstrain<TK>::getScInstance();
+        const double escon = sc.cal_escon();
+        this->pelec->set_spin_constrain_energy(escon);
+    }
 
     // call iter_finish() of ESolver_KS, where the band gap is calculated,
     // eig and occ are printed, magnetization is calculated,
@@ -684,7 +691,7 @@ void ESolver_KS_LCAO<TK, TR>::after_scf(UnitCell &ucell, const int istep, const 
     ModuleBase::TITLE("ESolver_KS_LCAO", "after_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "after_scf");
 
-    auto *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
     if (!hamilt_lcao)
     {
