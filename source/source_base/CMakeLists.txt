@@ -33,6 +33,7 @@ add_library(
     mathzone_add1.cpp
     matrix.cpp
     matrix3.cpp
+    memory_budget.cpp
     memory_recorder.cpp
     mymath.cpp
     opt_cg.cpp
@@ -127,6 +128,7 @@ if(BUILD_TESTING)
     )
     add_subdirectory(unittests)
     add_subdirectory(test)
+    target_sources(MODULE_BASE_timer PRIVATE unittests/test_timer.cpp)
     add_subdirectory(test_parallel)
     add_subdirectory(kernels/test)
     add_subdirectory(module_mixing/test)
