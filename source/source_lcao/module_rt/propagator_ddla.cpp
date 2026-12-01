@@ -5,11 +5,18 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 
+#ifdef __DDLA
+#include "source_base/module_external/ddla_context.h"
+
+#include <ddla/ddla.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <fstream>
+#include <memory>
 #include <vector>
 
 namespace module_rt
@@ -21,92 +28,115 @@ using Complex = std::complex<double>;
 using ModuleBase::ddla_linalg::ResidentLU;
 using ModuleBase::ddla_linalg::ResidentMatrix;
 
-// All Taylor powers and the sum remain in the selected backend. ETRS reuses
-// the same overlap factorization for its two half-step exponentials.
+// matrix(i, i) += 1 in the memory of the matrix's LibDDLA handle.
+void add_identity(ResidentMatrix<Complex>& matrix)
+{
+#ifdef __DDLA
+    const Complex one(1.0, 0.0);
+    ddla::pdam(matrix.context()->handle(), one, matrix.data(), matrix.desc(), matrix.desc()[2]);
+#else
+    (void)matrix;
+    ModuleBase::WARNING_QUIT("Propagator::compute_propagator_resident", "ABACUS is built without LibDDLA support!");
+#endif
+}
+
+// result = 1 + X + X^2/2 + X^3/6 + X^4/24 with S X = coefficient * H. The
+// powers and the sum stay in the backend; x, power_a and power_b are work
+// matrices of the same layout. ETRS reuses the overlap factorization and the
+// work matrices for its two half-step exponentials.
 void resident_taylor(const ResidentLU<Complex>& overlap_lu,
                      const ResidentMatrix<Complex>& hamiltonian,
-                     const ResidentMatrix<Complex>& identity,
                      const Complex& coefficient,
+                     ResidentMatrix<Complex>& x,
+                     ResidentMatrix<Complex>& power_a,
+                     ResidentMatrix<Complex>& power_b,
                      ResidentMatrix<Complex>& result)
 {
-    const ModuleBase::DdlaContext* context = result.context();
-    const int* desc = result.desc();
-    const int n = desc[2];
+    const int n = result.desc()[2];
     const Complex one(1.0, 0.0);
     const Complex zero(0.0, 0.0);
     const Complex half(0.5, 0.0);
     const Complex sixth(1.0 / 6.0, 0.0);
     const Complex twenty_fourth(1.0 / 24.0, 0.0);
-    ResidentMatrix<Complex> x(context, desc);
-    ResidentMatrix<Complex> x2(context, desc);
-    ResidentMatrix<Complex> x3(context, desc);
-    ResidentMatrix<Complex> x4(context, desc);
     ModuleBase::ddla_linalg::geadd('N', n, n, coefficient, hamiltonian, zero, x);
     overlap_lu.solve('L', n, x);
-    ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, x, x, zero, x2);
-    ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, x, x2, zero, x3);
-    ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, x, x3, zero, x4);
-    ModuleBase::ddla_linalg::geadd('N', n, n, one, identity, zero, result);
-    ModuleBase::ddla_linalg::geadd('N', n, n, one, x, one, result);
-    ModuleBase::ddla_linalg::geadd('N', n, n, half, x2, one, result);
-    ModuleBase::ddla_linalg::geadd('N', n, n, sixth, x3, one, result);
-    ModuleBase::ddla_linalg::geadd('N', n, n, twenty_fourth, x4, one, result);
+    ModuleBase::ddla_linalg::geadd('N', n, n, one, x, zero, result);
+    add_identity(result);
+    ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, x, x, zero, power_a);
+    ModuleBase::ddla_linalg::geadd('N', n, n, half, power_a, one, result);
+    ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, x, power_a, zero, power_b);
+    ModuleBase::ddla_linalg::geadd('N', n, n, sixth, power_b, one, result);
+    ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, x, power_b, zero, power_a);
+    ModuleBase::ddla_linalg::geadd('N', n, n, twenty_fourth, power_a, one, result);
 }
+} // namespace
 
-void resident_exponential(const int method,
-                          const BlockCyclicDistribution& dist,
-                          const double dt,
-                          const Complex* overlap_host,
-                          const Complex* hamiltonian_host,
-                          const Complex* previous_hamiltonian,
-                          Complex* output,
-                          const ModuleBase::DdlaContext& context)
+void Propagator::compute_propagator_resident(const ResidentMatrix<Complex>& overlap,
+                                             const ResidentMatrix<Complex>& hamiltonian,
+                                             const ResidentMatrix<Complex>* previous_hamiltonian,
+                                             ResidentMatrix<Complex>& U_operator) const
 {
-    const int n = dist.nrglb();
-    const int* desc = dist.desc();
+    ModuleBase::timer::start("Propagator", "compute_propagator_resident");
+    const ModuleBase::DdlaContext* context = U_operator.context();
+    const int* desc = U_operator.desc();
+    const int n = desc[2];
     const Complex one(1.0, 0.0);
     const Complex zero(0.0, 0.0);
-    std::vector<Complex> identity_host(std::max<std::size_t>(dist.size(), 1), zero);
-    for (int col = 0; col < dist.ncloc(); ++col)
+    if (ptype == 0)
     {
-        for (int row = 0; row < dist.nrloc(); ++row)
+        // U = (S + i*dt/4*H)^{-1} (S - i*dt/4*H)
+        const Complex minus_coef(0.0, -0.25 * this->dt);
+        const Complex plus_coef(0.0, 0.25 * this->dt);
+        ResidentMatrix<Complex> denominator(context, desc);
+        ModuleBase::ddla_linalg::geadd('N', n, n, one, overlap, zero, U_operator);
+        ModuleBase::ddla_linalg::geadd('N', n, n, minus_coef, hamiltonian, one, U_operator);
+        ModuleBase::ddla_linalg::geadd('N', n, n, one, overlap, zero, denominator);
+        ModuleBase::ddla_linalg::geadd('N', n, n, plus_coef, hamiltonian, one, denominator);
+        const ResidentLU<Complex> denominator_lu(denominator);
+        if (denominator_lu.info() != 0)
         {
-            if (dist.irglb(row) == dist.icglb(col))
-            {
-                identity_host[col * dist.nrloc() + row] = one;
-            }
+            ModuleBase::WARNING_QUIT("Propagator::compute_propagator_resident", "Singular CN2 denominator");
         }
+        denominator_lu.solve('L', n, U_operator);
     }
-    const ResidentMatrix<Complex> overlap(&context, overlap_host, desc);
-    const ResidentMatrix<Complex> hamiltonian(&context, hamiltonian_host, desc);
-    const Complex* identity_ptr = identity_host.data();
-    const ResidentMatrix<Complex> identity(&context, identity_ptr, desc);
-    ResidentMatrix<Complex> factor(&context, desc);
-    ModuleBase::ddla_linalg::geadd('N', n, n, one, overlap, zero, factor);
-    const ResidentLU<Complex> overlap_lu(factor);
-    if (overlap_lu.info() != 0)
+    else if (ptype == 1 || ptype == 2)
     {
-        ModuleBase::WARNING_QUIT("Propagator::compute_propagator_ddla", "Singular overlap matrix");
-    }
-    ResidentMatrix<Complex> result(&context, output, desc, false);
-    if (method == 1)
-    {
-        const Complex coefficient(0.0, -0.5 * dt);
-        resident_taylor(overlap_lu, hamiltonian, identity, coefficient, result);
+        ResidentMatrix<Complex> factor(context, desc);
+        ModuleBase::ddla_linalg::geadd('N', n, n, one, overlap, zero, factor);
+        const ResidentLU<Complex> overlap_lu(factor);
+        if (overlap_lu.info() != 0)
+        {
+            ModuleBase::WARNING_QUIT("Propagator::compute_propagator_resident", "Singular overlap matrix");
+        }
+        ResidentMatrix<Complex> x(context, desc);
+        ResidentMatrix<Complex> power_a(context, desc);
+        ResidentMatrix<Complex> power_b(context, desc);
+        if (ptype == 1)
+        {
+            const Complex coefficient(0.0, -0.5 * this->dt);
+            resident_taylor(overlap_lu, hamiltonian, coefficient, x, power_a, power_b, U_operator);
+        }
+        else
+        {
+            if (previous_hamiltonian == nullptr)
+            {
+                ModuleBase::WARNING_QUIT("Propagator::compute_propagator_resident", "ETRS needs H(t)");
+            }
+            // U = exp(-i*dt/2*H(t+dt)) exp(-i*dt/2*H(t)), each to fourth order
+            const Complex coefficient(0.0, -0.25 * this->dt);
+            ResidentMatrix<Complex> first(context, desc);
+            ResidentMatrix<Complex> second(context, desc);
+            resident_taylor(overlap_lu, hamiltonian, coefficient, x, power_a, power_b, first);
+            resident_taylor(overlap_lu, *previous_hamiltonian, coefficient, x, power_a, power_b, second);
+            ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, first, second, zero, U_operator);
+        }
     }
     else
     {
-        const Complex coefficient(0.0, -0.25 * dt);
-        const ResidentMatrix<Complex> previous(&context, previous_hamiltonian, desc);
-        ResidentMatrix<Complex> first(&context, desc);
-        ResidentMatrix<Complex> second(&context, desc);
-        resident_taylor(overlap_lu, hamiltonian, identity, coefficient, first);
-        resident_taylor(overlap_lu, previous, identity, coefficient, second);
-        ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, one, first, second, zero, result);
+        ModuleBase::WARNING_QUIT("Propagator::compute_propagator_resident", "Method of RT-TDDFT propagator is wrong!");
     }
-    result.copy_to_host(output);
+    ModuleBase::timer::end("Propagator", "compute_propagator_resident");
 }
-} // namespace
 
 void Propagator::compute_propagator_ddla(const int nlocal,
                                          const std::complex<double>* Stmp,
@@ -118,10 +148,20 @@ void Propagator::compute_propagator_ddla(const int nlocal,
                                          const int print_matrix) const
 {
     // Diagnostic printing consumes the existing host intermediates explicitly.
-    // The normal numerical region performs one final readback of U.
-    if ((ptype == 1 || ptype == 2) && print_matrix == 0)
+    // The normal numerical region uploads S and H once and reads U back once.
+    if (print_matrix == 0)
     {
-        resident_exponential(ptype, this->ParaV->para_2d(), this->dt, Stmp, Htmp, H_laststep, U_operator, ddla);
+        const int* desc = this->ParaV->para_2d().desc();
+        const ResidentMatrix<Complex> overlap(&ddla, Stmp, desc);
+        const ResidentMatrix<Complex> hamiltonian(&ddla, Htmp, desc);
+        std::unique_ptr<ResidentMatrix<Complex>> previous;
+        if (ptype == 2)
+        {
+            previous.reset(new ResidentMatrix<Complex>(&ddla, H_laststep, desc));
+        }
+        ResidentMatrix<Complex> result(&ddla, desc);
+        compute_propagator_resident(overlap, hamiltonian, previous.get(), result);
+        result.copy_to_host(U_operator);
         return;
     }
     const int taylor_tag = 1;

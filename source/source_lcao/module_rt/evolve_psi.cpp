@@ -39,7 +39,9 @@ void evolve_psi(const int nband,
                 const ModuleBase::DdlaContext* ddla,
                 std::ofstream& ofs_running,
                 const int print_matrix,
-                const EijOutputInfo& output_info)
+                const EijOutputInfo& output_info,
+                ResidentPropagation* resident,
+                const int ik)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
@@ -51,11 +53,17 @@ void evolve_psi(const int nband,
     p_hamilt->matrix(h_mat, s_mat);
     const double td_dt = PARAM.inp.td_dt;
 
-    // With a GPU LibDDLA context, a Crank-Nicolson step keeps every matrix on the device.
-    const bool on_device = print_matrix == 0 && evolve_psi_ddla_device_available(ddla, propagator);
-    if (on_device)
+    // With a LibDDLA handle, every propagator runs one step in the handle's
+    // memory; the host path below remains for diagnostic matrix printing.
+    if (ddla != nullptr && print_matrix == 0)
     {
-        evolve_psi_ddla_device(nband,
+        const std::complex<double>* gauge = use_td_moving_gauge ? P_k : nullptr;
+        ResidentPropagation step_only;
+        ResidentPropagation* state = resident != nullptr ? resident : &step_only;
+        const int state_ik = resident != nullptr ? ik : 0;
+        state->evolve(state_ik,
+                      propagator,
+                      nband,
                                nlocal,
                                pv,
                                *ddla,
@@ -65,12 +73,13 @@ void evolve_psi(const int nband,
                                psi_k_laststep,
                                H_laststep,
                                S_laststep,
+                      gauge,
                                psi_k,
                                ekb,
                                ofs_running,
                                output_info);
-        time_t time_end_device = time(nullptr);
-        ModuleBase::GlobalFunc::OUT_TIME("evolve_psi", time_start, time_end_device);
+        time_t time_end_resident = time(nullptr);
+        ModuleBase::GlobalFunc::OUT_TIME("evolve_psi", time_start, time_end_resident);
         return;
     }
 

@@ -38,7 +38,8 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                                     module_rt::TD_MovingGauge* td_mg,
                                     const UnitCell* ucell,
                                     const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                    const bool use_td_moving_gauge)
+                                    const bool use_td_moving_gauge,
+                                    ResidentPropagation* resident)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -87,7 +88,9 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                        ddla,
                        ofs_running,
                        print_matrix,
-                       eij_output[ik]);
+                       eij_output[ik],
+                       resident,
+                       ik);
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }

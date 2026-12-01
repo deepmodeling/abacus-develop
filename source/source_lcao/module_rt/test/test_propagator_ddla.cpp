@@ -24,7 +24,8 @@
 
 /**
  * - Tested function
- *   - Propagator::compute_propagator_ddla (td_propagator 0, 1, 2)
+ *   - Propagator::compute_propagator_ddla (td_propagator 0, 1, 2), which
+ *     uploads S and H once and runs compute_propagator_resident
  *     - matches the ScaLAPACK Crank-Nicolson, 4th-order Taylor and ETRS
  *       propagators on ABACUS block-cyclic layouts with uneven blocks and
  *       swapped grids, on the CPU and (when available) the GPU backend.

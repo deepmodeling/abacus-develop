@@ -20,6 +20,16 @@ class DdlaContext;
 
 namespace module_rt
 {
+class ResidentPropagation;
+
+/**
+ * @brief evolve psi of one k-point by one electronic step
+ *
+ * Without a LibDDLA handle (ddla nullptr) the step runs on ScaLAPACK. With a
+ * handle and print_matrix 0 the whole step runs in the handle's memory
+ * (ResidentPropagation::evolve); resident keeps the matrices of k-point ik
+ * between steps, or nullptr keeps nothing.
+ */
 void evolve_psi(const int nband,
                 const int nlocal,
                 const Parallel_Blkcyclic& matrix_layout,
@@ -37,7 +47,9 @@ void evolve_psi(const int nband,
                 const ModuleBase::DdlaContext* ddla,
                 std::ofstream& ofs_running,
                 const int print_matrix,
-                const EijOutputInfo& output_info);
+                const EijOutputInfo& output_info,
+                ResidentPropagation* resident = nullptr,
+                const int ik = 0);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,

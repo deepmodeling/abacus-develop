@@ -16,6 +16,7 @@
 #include "source_estate/module_charge/chg_atomic.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/module_dm/dm_from_psi.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include "source_estate/module_dm/edm_tddft.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_estate/module_pot/td_field_manager.h"
@@ -41,6 +42,9 @@ ESolver_KS_LCAO_TDDFT<TR, Device>::ESolver_KS_LCAO_TDDFT()
 template <typename TR, typename Device>
 ESolver_KS_LCAO_TDDFT<TR, Device>::~ESolver_KS_LCAO_TDDFT()
 {
+    // Free the resident propagation matrices while their LibDDLA handle exists.
+    rt_resident_.release();
+
     if (psi_laststep != nullptr)
     {
         delete psi_laststep;
@@ -217,6 +221,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
 
     // Update the last-step matrices and wave functions if any atom crosses the boundary
     // Apply a phase correction to H, S, and psi to keep consistency when atoms cross periodic boundaries
+    // reset_matrix_boundary rewrites the host last-step H, S and psi for atoms
+    // with a boundary shift; their resident copies must then be uploaded again.
+    const ModuleBase::Vector3<int> no_shift = {0, 0, 0};
+    for (int iat = 0; iat < ucell.nat; ++iat)
+    {
+        const int it = ucell.iat2it[iat];
+        const int ia = ucell.iat2ia[iat];
+        if (ucell.atoms[it].boundary_shift[ia] != no_shift)
+        {
+            this->rt_resident_.invalidate_laststep();
+            break;
+        }
+    }
     module_rt::reset_matrix_boundary(
         ucell, this->kv.kvec_d, boundary_A, *(this->basis_index_), this->pv.para_2d(), this->Hk_laststep,
         this->Sk_laststep, this->psi_laststep);
@@ -409,6 +426,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
     if (this->inp_->td_la_backend == "ddla")
     {
         const bool ddla_gpu = ct::DeviceTypeToEnum<Device>::value == ct::DeviceType::GpuDevice;
+        // Binding to another grid or backend replaces the handle that owns the
+        // resident propagation matrices: free them first.
+        const bool rebind = this->ddla_ctx_.is_bound()
+                            && (this->ddla_ctx_.ictxt() != this->pv.para_2d().ictxt()
+                                || this->ddla_ctx_.on_gpu() != ddla_gpu);
+        if (rebind)
+        {
+            this->rt_resident_.release();
+        }
         this->ddla_ctx_.bind(this->pv.para_2d(), ddla_gpu);
         ddla = &this->ddla_ctx_;
     }
@@ -423,7 +449,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
                 this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
                 this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor,
-                use_lapack, ddla, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
+                use_lapack, ddla, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge, &this->rt_resident_);
         }
         this->weight_dm_rho(ucell);
     }
@@ -434,7 +460,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
             this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
             this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor, use_lapack,
-            ddla, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
+            ddla, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge, &this->rt_resident_);
         this->weight_dm_rho(ucell);
     }
     else
@@ -569,6 +595,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(
     // Store wave functions, Hamiltonian and overlap matrix when the caller requests a save
     if (conv_esolver)
     {
+        // Resident copies of the host last-step arrays are valid only while
+        // those arrays keep their storage and content.
+        bool new_storage = this->psi_laststep == nullptr;
         if (this->psi_laststep == nullptr)
         {
             this->psi_laststep = new psi::Psi<std::complex<double>>(
@@ -588,17 +617,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(
         // Allocate memory for Hk_laststep; use_tensor && use_lapack requires space for the full matrix
         if (this->Hk_laststep.NumElements() != len_HS_all)
         {
-            this->Hk_laststep = ct::Tensor(
-                ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
+            new_storage = true;
+            this->Hk_laststep
+                = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
             this->Hk_laststep.zero();
         }
 
         // Allocate memory for Sk_laststep; use_tensor && use_lapack requires space for the full matrix
         if (this->Sk_laststep.NumElements() != len_HS_all)
         {
-            this->Sk_laststep = ct::Tensor(
-                ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
+            new_storage = true;
+            this->Sk_laststep
+                = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
             this->Sk_laststep.zero();
+        }
+
+        if (new_storage)
+        {
+            this->rt_resident_.invalidate_laststep();
         }
 
         // Put information into psi_laststep, Hk_laststep and Sk_laststep
@@ -609,6 +645,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(
 
             // Copy data from psi to psi_laststep at k-point ik
             const int len_psi_ik = this->psi->get_nbands() * this->psi->get_nbasis();
+            this->rt_resident_.commit(ik,
+                                      module_rt::LaststepMatrix::wavefunction,
+                                      this->psi[0].get_pointer(),
+                                      this->psi_laststep[0].get_pointer());
             for (int index = 0; index < len_psi_ik; ++index)
             {
                 psi_laststep[0].get_pointer()[index] = this->psi[0].get_pointer()[index];
@@ -668,10 +708,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(
             }
             else
             {
-                BlasConnector::copy(
-                    len_HS_ik, h_mat.p, 1, this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
-                BlasConnector::copy(
-                    len_HS_ik, s_mat.p, 1, this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
+                std::complex<double>* h_last = this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
+                std::complex<double>* s_last = this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
+                this->rt_resident_.commit(ik, module_rt::LaststepMatrix::hamiltonian, h_mat.p, h_last);
+                this->rt_resident_.commit(ik, module_rt::LaststepMatrix::overlap, s_mat.p, s_last);
+                BlasConnector::copy(len_HS_ik, h_mat.p, 1, this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
+                BlasConnector::copy(len_HS_ik, s_mat.p, 1, this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
             } // end use_tensor && use_lapack branch
         } // end ik
     } // save requested by the caller
@@ -716,7 +758,47 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell)
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
     // td_la_backend ddla: the density matrix on the propagation's LibDDLA handle.
+    // With a GPU handle, psi(t+dt) of the last step is still in its memory:
+    // when it equals the host psi of every k-point on every rank, the density
+    // matrix is formed from it and only DM(k) comes back.
+    bool from_resident = false;
+#ifdef __MPI
+    std::vector<ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>> resident_psi;
+    const ModuleBase::DdlaContext* ddla = td_p->ddla();
+    const int nks = this->psi->get_nk();
+    if (ModuleBase::ddla_linalg::gpu_backend(ddla) != nullptr && nks > 0)
+    {
+        int all_resident = 1;
+        std::vector<const std::complex<double>*> pointers(nks, nullptr);
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            this->psi->fix_k(ik);
+            pointers[ik] = this->rt_resident_.wavefunction(ik, this->psi->get_pointer());
+            if (pointers[ik] == nullptr)
+            {
+                all_resident = 0;
+            }
+        }
+        this->psi->fix_k(0);
+        MPI_Allreduce(MPI_IN_PLACE, &all_resident, 1, MPI_INT, MPI_MIN, this->pv.para_2d().comm());
+        if (all_resident == 1)
+        {
+            resident_psi.reserve(nks);
+            for (int ik = 0; ik < nks; ++ik)
+            {
+                std::complex<double>* backend = const_cast<std::complex<double>*>(pointers[ik]);
+                ModuleBase::ddla_linalg::BackendView<std::complex<double>> view{backend};
+                resident_psi.emplace_back(ddla, view, this->pv.desc_wfc);
+            }
+            module_dm::dm_from_psi(&this->pv, this->pelec->wg, resident_psi, *this->dmat.dm);
+            from_resident = true;
+        }
+    }
+#endif
+    if (!from_resident)
+    {
     module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm, td_p->ddla());
+    }
     if (this->inp_->td_stype == 2)
     {
         this->dmat.dm->cal_dmr_td(td_p->get_phase_hybrid(), td_p->endpoint_A(), -1);

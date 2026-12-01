@@ -17,6 +17,13 @@ class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 namespace ModuleBase
 {
 class DdlaContext;
+#ifdef __MPI
+namespace ddla_linalg
+{
+template <typename T>
+class ResidentMatrix;
+}
+#endif
 }
 
 namespace module_rt
@@ -83,6 +90,24 @@ class Propagator
                                  const ModuleBase::DdlaContext& ddla,
                                  std::ofstream& ofs_running,
                                  const int print_matrix) const;
+
+    /**
+     *  @brief compute the propagator from matrices in the memory of a LibDDLA handle
+     *
+     * Same operations as compute_propagator_ddla without any host transfer:
+     * Crank-Nicolson (ptype 0) solves (S + i*dt/4*H) U = (S - i*dt/4*H) with
+     * one LU factorization, Taylor (1) and ETRS (2) solve S X = -i*dt*c*H with
+     * one LU factorization of S and sum the series in place.
+     *
+     * @param[in] overlap S, layout ParaV->para_2d()
+     * @param[in] hamiltonian H(t+dt/2) or H(t+dt)
+     * @param[in] previous_hamiltonian H(t), read by ETRS only
+     * @param[out] U_operator operator of propagator, same layout and context
+     */
+    void compute_propagator_resident(const ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>& overlap,
+                                     const ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>& hamiltonian,
+                                     const ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>* previous_hamiltonian,
+                                     ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>& U_operator) const;
     template <typename Device>
     void compute_propagator_tensor(const int nlocal,
                                    const ct::Tensor& Stmp,

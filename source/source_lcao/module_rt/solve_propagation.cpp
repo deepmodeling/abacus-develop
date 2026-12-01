@@ -6,6 +6,7 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/ddla_linalg.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/tool_quit.h"
 
 #include <iostream>
 #include <vector>
@@ -86,10 +87,12 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     // (4) solve Ac=b
     if (ddla != nullptr)
     {
-        const char left = 'L';
-        std::vector<int> ddla_ipiv;
-        ModuleBase::ddla_linalg::getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
-        ModuleBase::ddla_linalg::getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
+        // operator_A is a scratch matrix: gesv destroys it.
+        info = ModuleBase::ddla_linalg::gesv(ddla, nlocal, nband, operator_A, matrix_layout.desc(), tmp_b, wfc_layout.desc());
+        if (info != 0)
+        {
+            ModuleBase::WARNING_QUIT("module_rt::solve_propagation", "Singular propagation matrix");
+        }
     }
     else
     {
@@ -186,10 +189,12 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     // (4) solve Ac=b
     if (ddla != nullptr)
     {
-        const char left = 'L';
-        std::vector<int> ddla_ipiv;
-        ModuleBase::ddla_linalg::getrf(*ddla, matrix_layout, operator_A, ddla_ipiv);
-        ModuleBase::ddla_linalg::getrs(*ddla, matrix_layout, left, nband, operator_A, ddla_ipiv, tmp_b, wfc_layout.desc());
+        // operator_A is a scratch matrix: gesv destroys it.
+        info = ModuleBase::ddla_linalg::gesv(ddla, nlocal, nband, operator_A, matrix_layout.desc(), tmp_b, wfc_layout.desc());
+        if (info != 0)
+        {
+            ModuleBase::WARNING_QUIT("module_rt::solve_propagation", "Singular propagation matrix");
+        }
     }
     else
     {

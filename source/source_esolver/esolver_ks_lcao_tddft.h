@@ -4,6 +4,7 @@
 #include "esolver_ks_lcao.h"
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
 #include "source_base/module_external/ddla_context.h"
+#include "source_lcao/module_rt/evolve_psi_ddla.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_op/velocity_op.h"
@@ -108,6 +109,12 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     //! Field manager shared by propagation, potentials, and restart output.
     std::shared_ptr<elecstate::TDFieldManager> td_field_manager_;
+
+    //! td_la_backend ddla on a GPU: per-k GPU copies of H_laststep, S_laststep and
+    //! psi_laststep kept between electronic steps. Released before ddla_ctx_ is
+    //! rebound or destroyed; kept consistent with the host arrays by commit() in
+    //! store_h_s_psi() and invalidate_laststep() after reset_matrix_boundary().
+    module_rt::ResidentPropagation rt_resident_;
 
   private:
     //! Fixed electronic-step origin loaded at restart, independent of field advancement.

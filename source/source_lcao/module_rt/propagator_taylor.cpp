@@ -9,6 +9,7 @@
 
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/global_function.h"
+#include "source_base/tool_quit.h"
 
 #include <complex>
 #include <vector>
@@ -126,13 +127,15 @@ void Propagator::compute_propagator_taylor(const int nlocal,
         // One LU solve S X = beta * H replaces the explicit inverse of S.
         const std::complex<double> zero = {0.0, 0.0};
         const char no_trans = 'N';
-        const char left = 'L';
         ModuleBase::ddla_linalg::geadd(ddla, no_trans, nlocal, nlocal, beta, Htmp, layout_.desc(), zero, U_operator,
-                 layout_.desc());
-        std::vector<int> ddla_ipiv;
-        ModuleBase::ddla_linalg::getrf(*ddla, layout_, Sinv, ddla_ipiv);
-        ModuleBase::ddla_linalg::getrs(*ddla, layout_, left, nlocal, Sinv, ddla_ipiv, U_operator,
-                      layout_.desc());
+                                       layout_.desc());
+        // Sinv is a scratch copy of S: gesv destroys it.
+        info = ModuleBase::ddla_linalg::gesv(ddla, nlocal, nlocal, Sinv, layout_.desc(), U_operator,
+                                             layout_.desc());
+        if (info != 0)
+        {
+            ModuleBase::WARNING_QUIT("Propagator::compute_propagator_taylor", "Singular overlap matrix");
+        }
     }
     else
     {

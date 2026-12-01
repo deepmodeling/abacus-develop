@@ -8,6 +8,7 @@
 #include "source_base/module_device/memory_op.h"           // memory operations
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
+#include "source_lcao/module_rt/evolve_psi_ddla.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
@@ -178,7 +179,8 @@ class Evolve_elec
                           module_rt::TD_MovingGauge* td_mg,
                           const UnitCell* ucell,
                           const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                          const bool use_td_moving_gauge);
+                          const bool use_td_moving_gauge,
+                          ResidentPropagation* resident = nullptr);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;
