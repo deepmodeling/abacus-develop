@@ -401,6 +401,8 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
     // Estimate cancellation roundoff from the two actual residual terms. Their
     // norms track a rescaling of S, unlike an eigenvalue-only scale. The unused
     // H workspace holds S*x until the correction is formed below.
+    // Only bands in the incoming unconv list are populated and queried below;
+    // compaction retains a subset of that list, so all other entries stay unused.
     std::vector<double> residual_thresholds(this->n_band, 0.0);
     const bool reduce_norm = this->diag_comm.nproc > 1;
     for (int i = 0; i < notconv; ++i)
