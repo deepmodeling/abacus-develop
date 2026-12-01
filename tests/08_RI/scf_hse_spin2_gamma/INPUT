@@ -40,6 +40,3 @@ exx_hybrid_step   2
 #Parameters (output exx restart files)
 out_mat_exx       1
 out_chg           0
-
-#Parameters (15.restart)
-restart_save      1
