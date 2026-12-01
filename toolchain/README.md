@@ -469,7 +469,11 @@ attempts; `skip` retains the explicit legacy opt-out.
 Downloads retain Wget's error output and report its final exit code. Each Wget
 request asks caches to revalidate responses (`Cache-Control: no-cache`), avoiding
 stale redirects to expired signed release-asset URLs when caches honor that
-directive. The local archive/checksum cache is unchanged. Each Wget
+directive. GitHub release entry points also receive a fresh `abacus_download`
+query parameter, because some intermediaries still return expired redirects
+despite revalidation headers. Existing query parameters are preserved; the
+signed redirect URL itself is not modified. Package sources, versions and
+checksums are unchanged, as is the local archive/checksum cache. Each Wget
 invocation allows up to three attempts, including retries for connection refusal,
 host lookup errors, and HTTP 429/500/502/503/504 responses. Retry delays use Wget's
 linear backoff capped at two seconds. DNS, connection and idle-read timeouts are

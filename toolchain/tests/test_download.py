@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 
 TOOL_KIT = Path(__file__).resolve().parents[1] / "scripts" / "tool_kit.sh"
@@ -21,13 +22,17 @@ DIGEST = hashlib.sha256(PAYLOAD).hexdigest()
 
 
 @contextlib.contextmanager
-def serve(statuses, tls=None, delay_first=0, cached_redirect=False):
+def serve(statuses, tls=None, delay_first=0, cached_redirect=False, query_redirect=False):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             index = self.server.requests
             self.server.requests += 1
-            if cached_redirect and self.path.startswith("/archive"):
+            self.server.paths.append(self.path)
+            if (cached_redirect or query_redirect) and urlsplit(self.path).path.endswith("/archive"):
                 fresh = self.headers.get("Cache-Control") == "no-cache"
+                if query_redirect:
+                    # Model an intermediary that ignores revalidation headers.
+                    fresh = "abacus_download" in parse_qs(urlsplit(self.path).query)
                 self.send_response(302)
                 self.send_header("Location", "/fresh" if fresh else "/expired")
                 self.send_header("Content-Length", "0")
@@ -36,7 +41,7 @@ def serve(statuses, tls=None, delay_first=0, cached_redirect=False):
             if index == 0:
                 time.sleep(delay_first)
             status = statuses[min(index, len(statuses) - 1)]
-            if cached_redirect and self.path == "/expired":
+            if (cached_redirect or query_redirect) and self.path == "/expired":
                 status = 618
             body = PAYLOAD if status == 200 else b"injected HTTP failure\n"
             try:
@@ -52,6 +57,7 @@ def serve(statuses, tls=None, delay_first=0, cached_redirect=False):
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.requests = 0
+    server.paths = []
     if tls:
         server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -91,15 +97,32 @@ class DownloadTests(unittest.TestCase):
         self.wgetrc = self.directory / "wgetrc"
         self.wgetrc.write_text("use_proxy = off\ncache = on\n")
 
-    def download(self, url, policy="smart", digest=DIGEST, pack=False):
+    def download(self, url, policy="smart", digest=DIGEST, pack=False, github_origin=None):
         env = os.environ.copy()
         env.update(LC_ALL="C", WGETRC=str(self.wgetrc),
                    DOWNLOAD_CERT_POLICY=policy,
                    PACK_RUN="__TRUE__" if pack else "__FALSE__",
                    SCRIPT_NAME="download-test", BUILDDIR=str(self.directory))
+        # Route only the GitHub entry-point hostname to our local cache model.
+        # The production URL construction and all Wget HTTP handling still run.
+        setup = ""
+        if github_origin:
+            env["TEST_GITHUB_ORIGIN"] = github_origin
+            setup = '''wget() {
+              local args=()
+              local arg
+              for arg in "$@"; do
+                case "$arg" in
+                  https://github.com/*)
+                    arg="${TEST_GITHUB_ORIGIN}${arg#https://github.com}" ;;
+                esac
+                args+=("$arg")
+              done
+              command wget "${args[@]}"
+            }; '''
         return subprocess.run(
             ["bash", "-eu", "-c",
-             'source "$1"; download_pkg_from_url "$2" "$3" "$4"; '
+             setup + 'source "$1"; download_pkg_from_url "$2" "$3" "$4"; '
              'echo INSTALL_REACHED',
              "download-test", str(TOOL_KIT), digest, str(self.archive), url],
             env=env, text=True, stdout=subprocess.PIPE,
@@ -139,6 +162,27 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual(server.requests, 4)
             self.assertIn("302", result.stdout)
             self.assertNotIn("618", result.stdout)
+
+    def test_github_release_refreshes_cache_key_and_preserves_query(self):
+        with serve([200], query_redirect=True) as (server, url):
+            # Revalidation headers alone cannot fix this cache model.
+            result = self.download(url)
+            self.assert_failure(result, 8)
+            self.assertIn("618", result.stdout)
+            origin = f"http://127.0.0.1:{server.server_port}"
+            for query in ("", "?version=1&format=xz#fragment"):
+                with self.subTest(query=query):
+                    github_url = "https://github.com/owner/project/releases/download/v1/archive" + query
+                    self.assert_success(self.download(github_url, github_origin=origin))
+                    parameters = parse_qs(urlsplit(server.paths[-2]).query)
+                    self.assertTrue(parameters["abacus_download"][0])
+                    if query:
+                        self.assertEqual(parameters["version"], ["1"])
+                        self.assertEqual(parameters["format"], ["xz"])
+            self.assertEqual(server.requests, 6)
+            first = parse_qs(urlsplit(server.paths[2]).query)["abacus_download"]
+            second = parse_qs(urlsplit(server.paths[4]).query)["abacus_download"]
+            self.assertNotEqual(first, second)
 
     def test_transient_http_errors_recover(self):
         for status in (429, 500, 502, 503, 504):
