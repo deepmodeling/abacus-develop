@@ -932,6 +932,19 @@ download_pkg_from_url() {
   )
   local cert_policy="${DOWNLOAD_CERT_POLICY:-smart}"
   local download_status=0
+  local download_url="$__url"
+  # Some caches ignore no-cache on GitHub's signed release-asset redirects.
+  # Give the canonical release entry point a fresh cache key, not the signed URL.
+  case "$download_url" in
+    https://github.com/*/releases/download/*)
+      download_url="${download_url%%#*}"
+      local query_separator='?'
+      if [[ "$download_url" == *'?'* ]]; then
+        query_separator='&'
+      fi
+      download_url="${download_url}${query_separator}abacus_download=$(date +%s)-${RANDOM}-${RANDOM}"
+      ;;
+  esac
   case "$cert_policy" in
     strict) ;;
     skip) downloader_flags+=(--no-check-certificate) ;;
@@ -939,7 +952,7 @@ download_pkg_from_url() {
   esac
 
   echo "Downloading $__url (certificate policy: $cert_policy)"
-  if wget "${downloader_flags[@]}" "$__url" -O "$__filename"; then
+  if wget "${downloader_flags[@]}" "$download_url" -O "$__filename"; then
     download_status=0
   else
     download_status=$?
@@ -949,7 +962,7 @@ download_pkg_from_url() {
   # Network/HTTP failures must not be mislabeled or retried with weaker TLS.
   if [[ "$cert_policy" == smart && "$download_status" -eq 5 ]]; then
     report_warning "wget exit 5: certificate verification failed for $__url; retrying without certificate verification (smart policy)"
-    if wget "${downloader_flags[@]}" --no-check-certificate "$__url" -O "$__filename"; then
+    if wget "${downloader_flags[@]}" --no-check-certificate "$download_url" -O "$__filename"; then
       download_status=0
     else
       download_status=$?
