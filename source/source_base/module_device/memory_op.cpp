@@ -108,7 +108,7 @@ struct cast_memory_op<FPTYPE_out, FPTYPE_in, base_device::DEVICE_CPU, base_devic
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (int ii = 0; ii < size; ii++)
+        for (size_t ii = 0; ii < size; ii++)
         {
             arr_out[ii] = static_cast<FPTYPE_out>(arr_in[ii]);
         }
