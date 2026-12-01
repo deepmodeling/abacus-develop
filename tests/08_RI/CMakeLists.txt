@@ -29,7 +29,10 @@ else()
     list(APPEND MPI_LAUNCHER_FLAGS "--mpi-postflag=${flag}")
   endforeach()
   # The paired runs share rank-local excitation files produced by the solver.
-  if(ENABLE_MPI AND ENABLE_LCAO)
+  find_program(ABACUS_EXCITATION_IO_PYTHON python3)
+  if(ENABLE_MPI
+     AND ENABLE_LCAO
+     AND ABACUS_EXCITATION_IO_PYTHON)
     set(EXCITATION_IO_BSE)
     if(ENABLE_ELPA AND ENABLE_LIBRI)
       set(EXCITATION_IO_BSE --enable-bse)
@@ -37,7 +40,8 @@ else()
     add_test(
       NAME 08_RI_excitation_io
       COMMAND
-        python3 ${ABACUS_TEST_DIR}/08_RI/run_excitation_io.py --abacus
+        ${ABACUS_EXCITATION_IO_PYTHON}
+        ${ABACUS_TEST_DIR}/08_RI/run_excitation_io.py --abacus
         ${ABACUS_BIN_PATH} --mpirun ${MPIEXEC_EXECUTABLE}
         --mpi-np-flag=${MPIEXEC_NUMPROC_FLAG} ${MPI_LAUNCHER_FLAGS}
         ${EXCITATION_IO_BSE})

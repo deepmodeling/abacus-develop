@@ -2,6 +2,7 @@
 #define ABACUS_SOURCE_LCAO_MODULE_LR_LR_CORE_H
 
 #include "source_base/matrix.h"
+#include "source_basis/module_ao/orb_read.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_psi/psi.h"
@@ -18,7 +19,6 @@
 #include <vector>
 
 class Grid_Driver;
-class LCAO_Orbitals;
 class Structure_Factor;
 class TwoCenterBundle;
 class pseudopot_cell_vl;

@@ -132,8 +132,9 @@ def test_lr(command, root):
 def test_bse(command, root):
     source, case = stage_case(root, "bse_lr_multik")
     shutil.copytree(source / "librpa.d", case / "librpa.d")
-    template = (source / "INPUT").read_text()
-    write_input(case, template, bse_tda="both", out_wfc_lr=1)
+    templates = CASES / "bse_excitation_io"
+    writer = templates / "INPUT.write"
+    shutil.copyfile(writer, case / "INPUT")
     run_solver(command, case, "bse-write")
 
     spins = ("singlet", "triplet")
@@ -144,8 +145,7 @@ def test_bse(command, root):
     output = case / "OUT.autotest"
     check_excitation_files(output, energies, amplitudes)
 
-    write_input(case, template, bse_tda="both", lr_solver="spectrum",
-                suffix="readback", read_file_dir="OUT.autotest")
+    shutil.copyfile(templates / "INPUT.read", case / "INPUT")
     run_solver(command, case, "bse-read")
     check_round_trip(case, [f"{spin}_{kind}" for spin in spins for kind in ("tda", "full")], 8)
 
@@ -160,7 +160,7 @@ def test_bse(command, root):
 
     blocked_y = Path("OUT.blocked") / missing_y.name
     (case / blocked_y).mkdir(parents=True)
-    write_input(case, template, bse_tda="both", out_wfc_lr=1, suffix="blocked")
+    write_input(case, writer.read_text(), suffix="blocked")
     run_solver(
         command,
         case,

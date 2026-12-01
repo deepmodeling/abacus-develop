@@ -16,7 +16,7 @@ ecutwfc             8
 nx                  12
 ny                  12
 nz                  12
-xc_kernel           pbe
+xc_kernel           rpa
 lr_solver           spectrum
 lr_nstates          1
 nocc                1

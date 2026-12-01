@@ -1,4 +1,5 @@
-H2 at Gamma with one occupied and one virtual orbital. The Release LR I/O
+H2 at Gamma with one occupied and one virtual orbital. The RPA response
+kernel keeps this fixture usable in builds without LibXC. The Release LR I/O
 round-trip test writes one TDA root and its rank-local amplitudes in ks-lr,
 then reloads those files in standalone spectrum mode. Compare excitation energies and
 oscillator strengths from both stages. The one-pair layout also exercises empty amplitude

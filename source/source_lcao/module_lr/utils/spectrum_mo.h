@@ -4,6 +4,8 @@
 #include <iosfwd>
 #include <string>
 #include <vector>
+#include "source_basis/module_ao/orb_read.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_psi/psi.h"
 class UnitCell;
 class Grid_Driver;
@@ -11,11 +13,6 @@ class TwoCenterBundle;
 class Parallel_Orbitals;
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 class K_Vectors;
-class LCAO_Orbitals;
-namespace hamilt
-{
-template <typename T> class HContainer;
-}
 namespace LR_Util
 {
 /// Compute C^dagger v C for the selected KS window; return replicated spin/cartesian/k blocks.
