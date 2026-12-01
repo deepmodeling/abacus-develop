@@ -65,6 +65,7 @@ class NativeGrid
 
   private:
     std::vector<Numerical_Orbital> init_species(
+        const std::array<double, 9> &lattice,
         const RadialCollection &orbitals,
         const std::vector<int> &species,
         const std::vector<ModuleGint::Vec3d> &fractional_positions,

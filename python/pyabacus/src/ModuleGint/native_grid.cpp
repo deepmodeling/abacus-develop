@@ -1,5 +1,7 @@
 #include "native_grid.h"
 
+#include "../utils/integral_cell.h"
+
 #include "source_base/matrix.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_hamilt/module_gint/gint_interface.h"
@@ -97,33 +99,13 @@ std::array<int, 3> biggrid_counts(const std::array<int, 3> &mesh)
     }
     return counts;
 }
-void init_lattice(UnitCell &cell, const std::array<double, 9> &lattice)
-{
-    cell.lat0 = 1.0;
-    cell.latvec = ModuleBase::Matrix3(
-        lattice[0], lattice[1], lattice[2], lattice[3], lattice[4], lattice[5], lattice[6], lattice[7], lattice[8]);
-    cell.omega = std::abs(cell.latvec.Det());
-    if (!std::isfinite(cell.omega) || cell.omega == 0)
-    {
-        throw std::invalid_argument("lattice must be finite and nonsingular");
-    }
-    cell.a1 = Vec3d(lattice[0], lattice[1], lattice[2]);
-    cell.a2 = Vec3d(lattice[3], lattice[4], lattice[5]);
-    cell.a3 = Vec3d(lattice[6], lattice[7], lattice[8]);
-}
-
 Vec3d wrap_site(const Vec3d &fractional, Vec3i &image)
 {
+    image = lattice_image(fractional);
     Vec3d wrapped = fractional;
     for (int axis = 0; axis < 3; ++axis)
     {
-        const double shift = std::floor(wrapped[axis]);
-        if (!std::isfinite(shift) || std::abs(shift) > std::numeric_limits<int>::max() / 4)
-        {
-            throw std::invalid_argument("atom translation outside the native integer indexing range");
-        }
-        image[axis] = static_cast<int>(shift);
-        wrapped[axis] -= shift;
+        wrapped[axis] -= image[axis];
         // Adding one to a tiny negative fraction can round to exactly one.
         // Gint requires [0, 1), and the image must track the same representative.
         if (wrapped[axis] == 1.0)
@@ -154,15 +136,15 @@ NativeGrid::NativeGrid(
         throw std::runtime_error("CUDA grid integration requires a CUDA-enabled pyabacus build and a CUDA device");
     }
     const auto nb = biggrid_counts(mesh);
-    init_lattice(cell_, lattice);
     std::vector<Vec3i> shifts(species.size());
-    const auto tables = init_species(orbitals, species, fractional_positions, use_gpu, shifts);
+    const auto tables = init_species(lattice, orbitals, species, fractional_positions, use_gpu, shifts);
     init_indices();
     init_context(tables, nb, use_gpu);
     init_layout(shifts);
 }
 
 std::vector<Numerical_Orbital> NativeGrid::init_species(
+    const std::array<double, 9> &lattice,
     const RadialCollection &orbitals,
     const std::vector<int> &species,
     const std::vector<Vec3d> &fractional_positions,
@@ -180,10 +162,8 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
     }
     const auto used =
         std::count_if(grouped.begin(), grouped.end(), [](const std::vector<int> &a) { return !a.empty(); });
-    cell_.ntype = static_cast<int>(used);
-    cell_.nat = static_cast<int>(species.size());
-    atoms_.resize(cell_.ntype);
-    cell_.atoms = atoms_.data();
+    atoms_.resize(used);
+    init_integral_cell(cell_, atoms_, species.size(), lattice);
     std::vector<Numerical_Orbital> tables(cell_.ntype);
     atom_types_.resize(cell_.nat);
     int it = 0;
@@ -273,7 +253,8 @@ void NativeGrid::init_layout(const std::vector<Vec3i> &shifts)
         const int j = original_atoms_[pair.get_atom_j()];
         for (std::size_t ir = 0; ir < pair.get_R_size(); ++ir)
         {
-            const auto translation = pair.get_R_index(ir) + shifts[i] - shifts[j];
+            const auto native_translation = pair.get_R_index(ir);
+            const auto translation = input_translation(native_translation, shifts[i], shifts[j]);
             const auto offset = pair.get_HR_values(ir).get_pointer() - matrix_.get_wrapper();
             blocks_.push_back(
                 {i, j, translation, static_cast<std::size_t>(offset), pair.get_row_size(), pair.get_col_size()});

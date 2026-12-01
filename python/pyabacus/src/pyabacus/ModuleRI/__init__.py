@@ -53,10 +53,5 @@ def generate_ri_integrals(lattice, positions, species, orbital_files, *, kernel,
     if kernel == "hse" and omega <= 0:
         raise ValueError("HSE requires positive omega in inverse bohr")
     frac = np.linalg.solve(a.T, p.T).T
-    images = np.floor(frac)
-    if np.max(np.abs(images)) > np.iinfo(np.int32).max // 4:
-        raise ValueError("atomic image outside the native integer range")
-    # Subtract lattice translations directly to retain precision within a cell.
-    wrapped = p - images @ a
-    return _generate(a, wrapped, s, images.astype(np.int32), files, aux, kernel == "hse",
+    return _generate(a.ravel(), p, s, frac, files, aux, kernel == "hse",
                      omega, singularity_correction, *meshes, pca_threshold, cs_inv_thr, derivatives)

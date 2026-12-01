@@ -1,3 +1,5 @@
+#include "../utils/integral_cell.h"
+
 #include "source_base/sph_bessel_recursive.h"
 #include "source_basis/module_nao/two_center_bundle.h"
 #include "source_lcao/module_ri/exx_abfs_ctor_orbs.h"
@@ -11,6 +13,7 @@
 #include <pybind11/stl.h>
 
 #include <numeric>
+#include <stdexcept>
 
 namespace py = pybind11;
 
@@ -18,35 +21,44 @@ namespace
 {
 using Point = std::array<double, 3>;
 using Image = std::array<int, 3>;
+using CellImage = ModuleBase::Vector3<int>;
 using Site = std::pair<int, Image>;
 using Tensor = RI::Tensor<double>;
 template <class Block>
 using Blocks = std::map<int, std::map<Site, Block>>;
 
-void init_cell(
+// The fit indexes atoms in the input order and auxiliary bases in orbital-file order.
+std::vector<CellImage> init_ri_sites(
     UnitCell &cell,
-    std::vector<Atom> &atoms,
-    const std::array<Point, 3> &a,
     const std::vector<Point> &positions,
+    const std::vector<Point> &fractional,
     const std::vector<int> &species)
 {
-    cell.ntype = atoms.size();
-    cell.nat = positions.size();
-    cell.atoms = atoms.data();
-    cell.lat0 = 1;
-    cell.latvec = ModuleBase::Matrix3(a[0][0], a[0][1], a[0][2], a[1][0], a[1][1], a[1][2], a[2][0], a[2][1], a[2][2]);
-    cell.a1 = {a[0][0], a[0][1], a[0][2]};
-    cell.a2 = {a[1][0], a[1][1], a[1][2]};
-    cell.a3 = {a[2][0], a[2][1], a[2][2]};
-    cell.omega = std::abs(cell.latvec.Det());
+    if (positions.size() != species.size() || fractional.size() != positions.size())
+    {
+        throw std::invalid_argument("expected a species and a position for each RI site");
+    }
+    std::vector<CellImage> images(positions.size());
     cell.iat2it = species;
     for (std::size_t i = 0; i < positions.size(); ++i)
     {
-        Atom &atom = atoms.at(species.at(i));
+        const int it = species[i];
+        if (it < 0 || it >= cell.ntype)
+        {
+            throw std::invalid_argument("species index outside the orbital files");
+        }
+        Atom &atom = cell.atoms[it];
         cell.iat2ia.push_back(atom.na++);
+        const Point &f = fractional[i];
+        const ModuleBase::Vector3<double> direct(f[0], f[1], f[2]);
+        images[i] = pyabacus::lattice_image(direct);
         const Point &p = positions[i];
-        atom.tau.emplace_back(p[0], p[1], p[2]);
+        const ModuleBase::Vector3<double> cartesian(p[0], p[1], p[2]);
+        // Subtract the actual lattice translation in Bohr to retain in-cell precision.
+        const auto wrapped = cartesian - images[i] * cell.latvec;
+        atom.tau.push_back(wrapped);
     }
+    return images;
 }
 
 std::vector<Site> neighbor_sites(const UnitCell &cell, const LCAO_Orbitals &orb, double cutoff_factor)
@@ -81,17 +93,15 @@ py::array tensor_view(const Tensor &tensor)
     return view;
 }
 
-py::tuple block_key(int i, const Site &site, const std::vector<Image> &images)
+py::tuple block_key(int i, const Site &site, const std::vector<CellImage> &images)
 {
-    Image r = site.second;
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        r[axis] += images.at(i)[axis] - images.at(site.first)[axis];
-    }
-    return py::make_tuple(i, site.first, py::make_tuple(r[0], r[1], r[2]));
+    const Image &r = site.second;
+    const CellImage native_translation(r[0], r[1], r[2]);
+    const CellImage key = pyabacus::input_translation(native_translation, images.at(i), images.at(site.first));
+    return py::make_tuple(i, site.first, py::make_tuple(key.x, key.y, key.z));
 }
 
-py::dict views(const Blocks<Tensor> &blocks, const std::vector<Image> &images)
+py::dict views(const Blocks<Tensor> &blocks, const std::vector<CellImage> &images)
 {
     py::dict result;
     for (const auto &atom : blocks)
@@ -104,7 +114,7 @@ py::dict views(const Blocks<Tensor> &blocks, const std::vector<Image> &images)
     return result;
 }
 
-py::tuple gradients(const Blocks<std::array<Tensor, 3>> &blocks, const std::vector<Image> &images)
+py::tuple gradients(const Blocks<std::array<Tensor, 3>> &blocks, const std::vector<CellImage> &images)
 {
     std::array<py::dict, 3> result;
     for (const auto &atom : blocks)
@@ -122,10 +132,10 @@ py::tuple gradients(const Blocks<std::array<Tensor, 3>> &blocks, const std::vect
 }
 
 py::tuple generate(
-    const std::array<Point, 3> &lattice,
+    const std::array<double, 9> &lattice,
     const std::vector<Point> &positions,
     const std::vector<int> &species,
-    const std::vector<Image> &images,
+    const std::vector<Point> &fractional,
     const std::vector<std::string> &orbitals,
     const std::vector<std::string> &extra_aux,
     bool screened,
@@ -144,7 +154,8 @@ py::tuple generate(
     using Ctor = Exx_Abfs::Construct_Orbs;
     std::vector<Atom> atoms(orbitals.size());
     UnitCell cell;
-    init_cell(cell, atoms, lattice, positions, species);
+    pyabacus::init_integral_cell(cell, atoms, positions.size(), lattice);
+    const auto images = init_ri_sites(cell, positions, fractional, species);
 
     TwoCenterBundle bundle;
     bundle.build_orb(cell.ntype, orbitals.data(), "");
