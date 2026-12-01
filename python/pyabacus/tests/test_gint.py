@@ -15,6 +15,14 @@ def orbitals():
     return basis
 
 
+@pytest.fixture(scope="module")
+def mixed_orbitals():
+    files = Path(__file__).resolve().parents[3] / "tests/PP_ORB"
+    basis = RadialCollection()
+    basis.build(2, [str(files / "H_gga_6au_60Ry_1s.orb"), str(files / "Si_dojo_6au_sz.orb")], "o")
+    return basis
+
+
 def test_grid_samples_use_gint_orbitals(orbitals):
     lattice = np.eye(3) * 16
     mesh = (16, 2, 2)
@@ -126,18 +134,15 @@ def test_roundoff_at_periodic_boundary(orbitals):
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
-def test_native_packed_integrals_and_context_lifetime(orbitals, device, monkeypatch):
+def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, device, monkeypatch):
     from pyabacus.ModuleGint import cuda_available
 
     if device == "cuda" and not cuda_available():
         pytest.skip("requires the CUDA Gint backend and a CUDA device")
-    files = Path(__file__).resolve().parents[3] / "tests/PP_ORB"
-    mixed = RadialCollection()
-    mixed.build(2, [str(files / "H_gga_6au_60Ry_1s.orb"), str(files / "Si_dojo_6au_sz.orb")], "o")
     lattice = np.array([[10., 0., 0.], [-1., 11., 0.], [1.3, -2., 12.]])
     sites = np.array([[1.12, .19, .28], [.43, -.27, .37], [.76, .65, .63]]) @ lattice
     mesh = (8, 9, 10)
-    a = GridIntegrator(lattice, sites, [1, 0, 1], mixed, mesh, device=device)
+    a = GridIntegrator(lattice, sites, [1, 0, 1], mixed_orbitals, mesh, device=device)
     field = np.cos(0.31 * np.arange(np.prod(mesh))).reshape(mesh)
     ref = reference_blocks(a, field)
     # A different cell/mesh with a shorter AO basis must not replace A's geometry.
@@ -168,3 +173,90 @@ def test_native_packed_integrals_and_context_lifetime(orbitals, device, monkeypa
     np.testing.assert_allclose(a.cal_gint_vl(2 * field), 2 * vl, atol=2e-12)
     np.testing.assert_allclose(a.cal_gint_rho(-dm), -rho, atol=3e-12)
     np.testing.assert_equal(a.cal_gint_rho(np.zeros_like(dm)), np.zeros(mesh))
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_local_gradient_blocks_and_force(mixed_orbitals, device):
+    from pyabacus.ModuleGint import cuda_available
+
+    if device == "cuda" and not cuda_available():
+        pytest.skip("requires the CUDA Gint backend and a CUDA device")
+    lattice = np.array([[10., 0., 0.], [-1., 11., 0.], [1.3, -2., 12.]])
+    sites = np.array([[1.12, .19, .28], [.43, -.27, .37], [.76, .65, .63]]) @ lattice
+    mesh = (8, 9, 10)
+    grid = GridIntegrator(lattice, sites, [1, 0, 1], mixed_orbitals, mesh, device=device)
+    field = np.cos(0.17 * np.arange(np.prod(mesh))).reshape(mesh)
+    grad = grid.cal_gint_dvlocal(field)
+    # Build the one-sided reference on physical images before collecting translations.
+    blocks = {(i, j, r): (offset, rows, cols)
+              for i, j, r, offset, rows, cols in grid.block_layout}
+    assert grad.shape == (3, sum(rows * cols for _, rows, cols in blocks.values()))
+    reference = np.zeros_like(grad)
+    for tile in grid.tiles(64, gradients=True):
+        weight = grid.grid_weight * field.ravel()[tile.points]
+        for bra in tile.images:
+            for ket in tile.images:
+                if np.any(bra.support & ket.support):
+                    r = tuple(b - a for a, b in zip(bra.translation, ket.translation))
+                    offset, rows, cols = blocks[bra.atom, ket.atom, r]
+                    block = (bra.values.T * weight) @ ket.gradients
+                    reference[:, offset:offset + rows * cols] += block.reshape(3, -1)
+    # tiles() uses the VL radial-value interpolant. DVLOCAL uses the value
+    # interpolated by the derivative kernel, which agrees to interpolation accuracy.
+    np.testing.assert_allclose(grad, reference, atol=2e-8, rtol=2e-5)
+
+    # A signed, directed DM tests both the native doubling and the destination
+    # atom. Internal species order differs from the input order for this cell.
+    dm = np.random.default_rng(19).standard_normal(grad.shape[1])
+    expected = np.zeros((len(sites), 3))
+    for (_, ket, _), (offset, rows, cols) in blocks.items():
+        sl = slice(offset, offset + rows * cols)
+        expected[ket] += 2 * (grad[:, sl] @ dm[sl])
+    force = grid.cal_gint_fvl(field, dm)
+    np.testing.assert_allclose(force, expected, atol=3e-11)
+    field2 = np.sin(field)
+    dm2 = np.roll(dm, 7)
+    summed = grid.cal_gint_fvl(np.stack([field, field2]), np.stack([dm, dm2]))
+    np.testing.assert_allclose(summed, force + grid.cal_gint_fvl(field2, dm2), atol=3e-11)
+    np.testing.assert_equal(grid.cal_gint_fvl(field, np.zeros_like(dm)), np.zeros_like(force))
+    np.testing.assert_allclose(grid.cal_gint_dvlocal(-field), -grad, atol=2e-12)
+
+    with pytest.raises(ValueError, match="shape"):
+        grid.cal_gint_dvlocal(field.ravel())
+    with pytest.raises(ValueError, match="shape"):
+        grid.cal_gint_fvl(np.stack([field, field]), dm[None])
+    with pytest.raises(ValueError, match="spin"):
+        grid.cal_gint_fvl(np.stack([field] * 3), np.stack([dm] * 3))
+    with pytest.raises(ValueError, match="real"):
+        grid.cal_gint_fvl(field, dm.astype(complex))
+
+
+def test_local_ao_force_and_ket_gradient_against_displacement(orbitals):
+    # Move just the ket of an intercell pair, keeping the mesh potential fixed.
+    lattice = np.diag([10., 9., 11.])
+    sites = np.array([[1.2, 2.25, 2.55], [8.85, 2.68, 3.13]])
+    mesh = (12, 11, 10)
+    field = np.sin(0.19 * np.arange(np.prod(mesh))).reshape(mesh)
+    direction = np.array([-.64, .8, .37])
+    step = 1e-4  # Bohr
+    delta = np.zeros_like(sites)
+    delta[1] = step * direction
+    forward = (0, 1, (-1, 0, 0))
+    reverse = (1, 0, (1, 0, 0))
+
+    def matrix_pair(positions):
+        grid = GridIntegrator(lattice, positions, [0, 0], orbitals, mesh)
+        blocks = grid.local_blocks(field)
+        return np.array([blocks[forward][0, 0], blocks[reverse][0, 0]])
+
+    derivative = (matrix_pair(sites + delta) - matrix_pair(sites - delta)) / (2 * step)
+    grid = GridIntegrator(lattice, sites, [0, 0], orbitals, mesh)
+    offsets = {(i, j, r): offset for i, j, r, offset, _, _ in grid.block_layout}
+    grad = grid.cal_gint_dvlocal(field)
+    np.testing.assert_allclose(direction @ grad[:, offsets[forward]], -derivative[0], atol=1e-8)
+    # Symmetric signed DM gives minus the centre derivative of its V matrix contraction.
+    dm = np.zeros(grad.shape[1])
+    weight = -1.4
+    dm[[offsets[forward], offsets[reverse]]] = weight
+    projected_force = grid.cal_gint_fvl(field, dm)[1] @ direction
+    np.testing.assert_allclose(projected_force, -weight * derivative.sum(), atol=1e-8)

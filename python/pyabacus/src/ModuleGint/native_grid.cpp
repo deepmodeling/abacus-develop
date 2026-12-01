@@ -1,7 +1,9 @@
 #include "native_grid.h"
 
+#include "source_base/matrix.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_hamilt/module_gint/gint_interface.h"
+#include "source_hamilt/module_gint/gint_dvlocal.h"
 #include "source_hamilt/module_gint/phi_operator.h"
 
 #include <algorithm>
@@ -153,12 +155,11 @@ NativeGrid::NativeGrid(
     }
     const auto nb = biggrid_counts(mesh);
     init_lattice(cell_, lattice);
-    std::vector<int> original_atoms;
     std::vector<Vec3i> shifts(species.size());
-    const auto tables = init_species(orbitals, species, fractional_positions, use_gpu, original_atoms, shifts);
+    const auto tables = init_species(orbitals, species, fractional_positions, use_gpu, shifts);
     init_indices();
     init_context(tables, nb, use_gpu);
-    init_layout(original_atoms, shifts);
+    init_layout(shifts);
 }
 
 std::vector<Numerical_Orbital> NativeGrid::init_species(
@@ -166,7 +167,6 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
     const std::vector<int> &species,
     const std::vector<Vec3d> &fractional_positions,
     bool use_gpu,
-    std::vector<int> &original_atoms,
     std::vector<Vec3i> &shifts)
 {
     std::vector<std::vector<int>> grouped(orbitals.ntype());
@@ -208,7 +208,7 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
         for (const int i : indices)
         {
             atom_types_[i] = it;
-            original_atoms.push_back(i);
+            original_atoms_.push_back(i);
             const Vec3d wrapped = wrap_site(fractional_positions[i], shifts[i]);
             atom.taud.push_back(wrapped);
             const auto cartesian = wrapped * cell_.latvec;
@@ -262,15 +262,15 @@ void NativeGrid::init_context(const std::vector<Numerical_Orbital> &tables, cons
     }
 }
 
-void NativeGrid::init_layout(const std::vector<int> &original_atoms, const std::vector<Vec3i> &shifts)
+void NativeGrid::init_layout(const std::vector<Vec3i> &shifts)
 {
     matrix_ = info_->get_hr<double>();
     size_ = matrix_.get_nnr();
     for (std::size_t ip = 0; ip < matrix_.size_atom_pairs(); ++ip)
     {
         const auto &pair = matrix_.get_atom_pair(ip);
-        const int i = original_atoms[pair.get_atom_i()];
-        const int j = original_atoms[pair.get_atom_j()];
+        const int i = original_atoms_[pair.get_atom_i()];
+        const int j = original_atoms_[pair.get_atom_j()];
         for (std::size_t ir = 0; ir < pair.get_R_size(); ++ir)
         {
             const auto translation = pair.get_R_index(ir) + shifts[i] - shifts[j];
@@ -343,6 +343,55 @@ void NativeGrid::rho(const double *values, double *density, bool symmetric)
     std::copy_n(values, size_, matrix_.get_wrapper());
     const std::vector<hamilt::HContainer<double> *> dm{&matrix_};
     ModuleGint::cal_gint_rho(*info_, dm, 1, &density, symmetric);
+}
+
+void NativeGrid::dvlocal(const double *potential, double *values) const
+{
+    if (size_ == 0)
+    {
+        return;
+    }
+    ModuleGint::Gint_dvlocal op(*info_, potential, true);
+    op.cal_dvlocal();
+    std::copy_n(op.get_pvdpRx()->get_wrapper(), size_, values);
+    std::copy_n(op.get_pvdpRy()->get_wrapper(), size_, values + size_);
+    std::copy_n(op.get_pvdpRz()->get_wrapper(), size_, values + 2 * size_);
+}
+
+void NativeGrid::fvl(const double *potential, const double *values, int nspin, double *forces)
+{
+    if (nspin != 1 && nspin != 2)
+    {
+        throw std::invalid_argument("local forces require one or two spin channels");
+    }
+    if (size_ == 0)
+    {
+        std::fill_n(forces, original_atoms_.size() * 3, 0.0);
+        return;
+    }
+    std::vector<const double *> fields{potential};
+    std::vector<hamilt::HContainer<double> *> dm{&matrix_};
+    std::copy_n(values, size_, matrix_.get_wrapper());
+    if (nspin == 2)
+    {
+        if (spin_down_.get_wrapper() == nullptr)
+        {
+            spin_down_ = info_->get_hr<double>();
+        }
+        std::copy_n(values + size_, size_, spin_down_.get_wrapper());
+        fields.push_back(potential + info_->get_local_mgrid_num());
+        dm.push_back(&spin_down_);
+    }
+    ModuleBase::matrix native_forces(cell_.nat, 3);
+    ModuleGint::cal_gint_fvl(*info_, nspin, fields, dm, true, false, &native_forces, nullptr);
+    for (int i = 0; i < cell_.nat; ++i)
+    {
+        const int atom = original_atoms_[i];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            forces[3 * static_cast<std::size_t>(atom) + axis] = native_forces(i, axis);
+        }
+    }
 }
 
 void NativeGrid::gamma_vl(const double *potential, double *values)

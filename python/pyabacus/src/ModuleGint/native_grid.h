@@ -50,6 +50,9 @@ class NativeGrid
 
     void vl(const double *potential, double *values);
     void rho(const double *values, double *density, bool symmetric);
+    void dvlocal(const double *potential, double *values) const;
+    void fvl(const double *potential, const double *values, int nspin, double *forces);
+    int nat() const { return cell_.nat; }
     void gamma_vl(const double *potential, double *values);
     void gamma_rho(const double *dm, double *density);
     int nao() const { return ao_offsets_.back(); }
@@ -66,19 +69,20 @@ class NativeGrid
         const std::vector<int> &species,
         const std::vector<ModuleGint::Vec3d> &fractional_positions,
         bool use_gpu,
-        std::vector<int> &original_atoms,
         std::vector<ModuleGint::Vec3i> &shifts);
     void init_indices();
     void init_context(const std::vector<Numerical_Orbital> &tables, const std::array<int, 3> &nb, bool use_gpu);
-    void init_layout(const std::vector<int> &original_atoms, const std::vector<ModuleGint::Vec3i> &shifts);
+    void init_layout(const std::vector<ModuleGint::Vec3i> &shifts);
 
     std::vector<Atom> atoms_;
     UnitCell cell_;
     std::vector<int> atom_types_;
+    std::vector<int> original_atoms_; // native (species-grouped) index to input index
     std::vector<int> ao_offsets_;
     std::unique_ptr<ModuleGint::GintInfo> info_;
     std::vector<std::unique_ptr<ModuleGint::GintAtom>> evaluators_;
     hamilt::HContainer<double> matrix_;
+    hamilt::HContainer<double> spin_down_; // allocated on the first two-channel force call
     std::vector<GridBlock> blocks_;
     std::array<int, 3> mesh_;
     std::size_t size_ = 0;

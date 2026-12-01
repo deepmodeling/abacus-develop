@@ -12,6 +12,8 @@ add_library(
   ${gint_dir}/gint.cpp
   ${gint_dir}/gint_atom.cpp
   ${gint_dir}/gint_common.cpp
+  ${gint_dir}/gint_dvlocal.cpp
+  ${gint_dir}/gint_fvl.cpp
   ${gint_dir}/gint_info.cpp
   ${gint_dir}/gint_rho.cpp
   ${gint_dir}/gint_vl.cpp
@@ -42,7 +44,7 @@ if(TARGET OpenMP::OpenMP_CXX)
 endif()
 
 option(PYABACUS_GINT_CUDA
-       "Build the CUDA local potential and density integrals" OFF)
+       "Build the CUDA local potential, density, and force integrals" OFF)
 if(PYABACUS_GINT_CUDA)
   if(CMAKE_VERSION VERSION_LESS 3.17)
     message(FATAL_ERROR "The CUDA grid integrals require CMake 3.17 or newer")
@@ -52,6 +54,7 @@ if(PYABACUS_GINT_CUDA)
   target_sources(
     gintpack
     PRIVATE ${gint_dir}/batch_biggrid.cpp
+            ${gint_dir}/gint_fvl_gpu.cpp
             ${gint_dir}/gint_rho_gpu.cpp
             ${gint_dir}/gint_vl_gpu.cpp
             ${gint_dir}/kernel/dgemm_vbatch.cu

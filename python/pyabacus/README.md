@@ -82,13 +82,17 @@ for i, j, r, start, rows, cols in grid.block_layout:
         dm[start] = 1.0
 rho = grid.cal_gint_rho(dm)
 assert np.isclose(grid.grid_weight * rho.sum(), dm @ packed_overlap)
+grad = grid.cal_gint_dvlocal(np.ones(mesh))  # (3, packed_size), spatial gradient of ket
+force = grid.cal_gint_fvl(np.ones(mesh), dm)  # (natoms, 3), fixed-potential AO force
 ```
 
 Each `packed[start:start + rows*cols].reshape(rows, cols)` uses row-major AO order. Blocks are oriented and include geometrical neighbors even if a coarse mesh samples zero overlap. Supply both orientations of the density matrix. The default contraction accepts nonsymmetric real blocks. For a symmetric density satisfying $P_{ij}(\mathbf R)=P_{ji}(-\mathbf R)^\mathsf{T}$, `symmetric=True` selects the native symmetry optimization.
 
 `local_blocks(V)` projects a real periodic field onto oriented atom pairs. A dictionary key `(i, j, R)` selects the block $\langle i,0|V|j,\mathbf R\rangle$, with the translation of the ket relative to the bra in lattice coordinates. `density_from_blocks(dm_blocks)` contracts real density blocks in the same orientation onto the grid. Include the occupations and any k-point weights in the input density blocks. For a real Γ-point density matrix, use `density(dm)`; its adjoint under the grid volume weight is `local_matrix(V)`.
 
-`vl` and `rho` use the native CPU big-grid loops by default. For the CUDA backend, build the wheel with `pip install . -Ccmake.define.PYABACUS_GINT_CUDA=ON` in the pyabacus directory with a CUDA toolkit available. Select the target architecture through `CMAKE_CUDA_ARCHITECTURES` if needed. Check `pyabacus.ModuleGint.cuda_available()` and pass `device="cuda"` to `GridIntegrator`. The current Python interface accepts full, single-process, real scalar NumPy arrays on the host. ABACUS handles device transfers, batches, streams and contractions internally.
+`dvlocal` retains both orientations of every AO pair. Its three rows hold $\langle i,0|V|\nabla_\alpha j,\mathbf R\rangle$. The derivative with respect to the ket centre has the opposite sign. `fvl` consumes a real density matrix and assigns twice the ket-side contraction to each ket atom. A symmetric real DM gives the two-sided AO force. For collinear spin, pass arrays of shape `(2, nx, ny, nz)` and `(2, packed_size)` to sum the two spin-resolved contributions. Rows of the result follow the input atom order.
+
+`vl`, `rho` and `fvl` use the native CPU big-grid loops by default. For the CUDA backend, build the wheel with `pip install . -Ccmake.define.PYABACUS_GINT_CUDA=ON` in the pyabacus directory with a CUDA toolkit available. Select the target architecture through `CMAKE_CUDA_ARCHITECTURES` if needed. Check `pyabacus.ModuleGint.cuda_available()` and pass `device="cuda"` to `GridIntegrator`. `dvlocal` uses the CPU gradient kernel on both kinds of integrator. The current Python interface accepts full, single-process, real scalar NumPy arrays on the host. ABACUS handles device transfers, batches, streams and contractions internally.
 
 `tiles(gradients=True)` provides CPU samples for inspecting AO values and spatial gradients. Each image carries its home-cell atom index, physical lattice translation and AO slice. Its Cartesian centre is `positions[atom] + translation @ lattice`.
 

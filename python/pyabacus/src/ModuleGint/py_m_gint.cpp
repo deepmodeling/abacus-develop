@@ -51,13 +51,19 @@ py::tuple layout(const NativeGrid &grid)
     return result;
 }
 
-py::array_t<double> cal_gint_vl(NativeGrid &grid, const RealArray &field, bool gamma)
+void check_field(const NativeGrid &grid, const RealArray &field, int leading_axes)
 {
     const auto &mesh = grid.mesh();
-    if (field.ndim() != 3 || field.shape(0) != mesh[0] || field.shape(1) != mesh[1] || field.shape(2) != mesh[2])
+    if (field.ndim() != leading_axes + 3 || field.shape(leading_axes) != mesh[0]
+        || field.shape(leading_axes + 1) != mesh[1] || field.shape(leading_axes + 2) != mesh[2])
     {
         throw py::value_error("potential must have the grid mesh shape");
     }
+}
+
+py::array_t<double> cal_gint_vl(NativeGrid &grid, const RealArray &field, bool gamma)
+{
+    check_field(grid, field, 0);
     if (gamma)
     {
         const int n = grid.nao();
@@ -96,6 +102,33 @@ py::array_t<double> cal_gint_rho(
         grid.rho(values.data(), result.mutable_data(), symmetric);
     }
     return result;
+}
+
+py::array_t<double> cal_gint_dvlocal(const NativeGrid &grid, const RealArray &field)
+{
+    check_field(grid, field, 0);
+    const std::vector<py::ssize_t> shape = {3, static_cast<py::ssize_t>(grid.size())};
+    py::array_t<double> values(shape);
+    grid.dvlocal(field.data(), values.mutable_data());
+    return values;
+}
+
+py::array_t<double> cal_gint_fvl(NativeGrid &grid, const RealArray &field, const RealArray &values)
+{
+    check_field(grid, field, 1);
+    const py::ssize_t nspin = field.shape(0);
+    if (nspin != 1 && nspin != 2)
+    {
+        throw py::value_error("local forces require one or two spin channels");
+    }
+    if (values.ndim() != 2 || values.shape(0) != nspin || static_cast<std::size_t>(values.shape(1)) != grid.size())
+    {
+        throw py::value_error("density matrix must have matching (spin, packed size) shape");
+    }
+    const int nat = grid.nat();
+    py::array_t<double> forces({nat, 3});
+    grid.fvl(field.data(), values.data(), static_cast<int>(nspin), forces.mutable_data());
+    return forces;
 }
 
 py::tuple evaluate(
@@ -162,5 +195,7 @@ PYBIND11_MODULE(_gint_pack, m)
         .def("atom_cutoff", [](const NativeGrid &g, std::size_t i) { return g.evaluator(i).get_rcut(); })
         .def("evaluate", &evaluate)
         .def("cal_gint_vl", &cal_gint_vl)
-        .def("cal_gint_rho", &cal_gint_rho);
+        .def("cal_gint_rho", &cal_gint_rho)
+        .def("cal_gint_dvlocal", &cal_gint_dvlocal)
+        .def("cal_gint_fvl", &cal_gint_fvl);
 }

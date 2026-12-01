@@ -162,6 +162,34 @@ class GridIntegrator:
         """
         return self._native.cal_gint_rho(_real_array(values, "density matrix"), symmetric, False)
 
+    def cal_gint_dvlocal(self, potential):
+        """Return <i,0|V|grad j,R> for x, y, z as a (3, packed_size) array.
+
+        Each row follows block_layout, including both orientations. The gradient
+        acts on the ket's spatial coordinate. A derivative with respect to that
+        ket centre carries a minus sign. This native kernel runs on the CPU.
+        """
+        return self._native.cal_gint_dvlocal(_real_array(potential, "potential"))
+
+    def cal_gint_fvl(self, potential, packed_dm):
+        """Return the local-potential AO force contribution, shape (natoms, 3).
+
+        Supply a real mesh and a packed real DM, or give both a matching leading
+        spin axis (one or two channels). Include occupations and k weights in
+        the DM. Rows follow the supplied atom order. V in Ry gives Ry/Bohr.
+
+        ABACUS accumulates twice the contraction of P(i,j,R) with
+        <i,0|V|grad j,R> on atom j. For the two-sided AO force, use a DM
+        symmetric under (i,j,R) -> (j,i,-R) and block transpose. A general
+        directed DM returns the doubled ket contribution without symmetrization.
+        """
+        field = _real_array(potential, "potential")
+        values = _real_array(packed_dm, "density matrix")
+        if field.ndim == 3 and values.ndim == 1:
+            field = field[None]
+            values = values[None]
+        return self._native.cal_gint_fvl(field, values)
+
     def local_blocks(self, potential, block_size=256):
         """Return oriented <i,0|V|j,R> blocks whose cutoffs share a grid point.
 
