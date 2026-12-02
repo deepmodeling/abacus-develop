@@ -30,6 +30,26 @@ struct CudaDeleter {
 template <typename T>
 using unique_cuda_ptr = std::unique_ptr<T, CudaDeleter>;
 
+// Assemble a diagnostic for a failed legacy *evd/*gvd eigensolver call:
+// h_info < 0       -> argument #(-h_info) is illegal
+// 0 < h_info <= n  -> the divide-and-conquer iteration did not converge
+// h_info > n       -> the leading minor of order (h_info - n) of B is not
+//                     positive definite (generalized problems only; for the
+//                     standard *evd problems h_info never exceeds n)
+static inline
+std::string evd_errmsg(const char* routine, const int& h_info, const int& n)
+{
+    std::string msg = std::string(routine) + " failed with info = " + std::to_string(h_info);
+    if (h_info > n) {
+        msg += " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)";
+    } else if (h_info > 0) {
+        msg += " (D&C failed to converge)";
+    } else {
+        msg += " (illegal argument #" + std::to_string(-h_info) + ")";
+    }
+    return msg;
+}
+
 
 static inline
 void potri (cusolverDnHandle_t& cusolver_handle, const char& uplo, const char& diag, const int& n, float * A, const int& lda)
@@ -146,8 +166,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnSsyevd (float) failed with info = " + std::to_string(h_info)
-            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
+        const std::string msg = evd_errmsg("cusolverDnSsyevd (float)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -169,8 +189,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnDsyevd (double) failed with info = " + std::to_string(h_info)
-            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
+        const std::string msg = evd_errmsg("cusolverDnDsyevd (double)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -192,8 +212,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnCheevd (complex<float>) failed with info = " + std::to_string(h_info)
-            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
+        const std::string msg = evd_errmsg("cusolverDnCheevd (complex<float>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -215,8 +235,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnZheevd (complex<double>) failed with info = " + std::to_string(h_info)
-            + (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")"));
+        const std::string msg = evd_errmsg("cusolverDnZheevd (complex<double>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 
@@ -468,9 +488,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnSsygvd (float) failed with info = " + std::to_string(h_info)
-            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
-               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
+        const std::string msg = evd_errmsg("cusolverDnSsygvd (float)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -492,9 +511,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnDsygvd (double) failed with info = " + std::to_string(h_info)
-            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
-               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
+        const std::string msg = evd_errmsg("cusolverDnDsygvd (double)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -516,9 +534,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnChegvd (complex<float>) failed with info = " + std::to_string(h_info)
-            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
-               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
+        const std::string msg = evd_errmsg("cusolverDnChegvd (complex<float>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -540,9 +557,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("cusolverDnZhegvd (complex<double>) failed with info = " + std::to_string(h_info)
-            + (h_info > n ? " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)"
-               : (h_info > 0 ? " (D&C failed to converge)" : " (illegal argument #" + std::to_string(-h_info) + ")")));
+        const std::string msg = evd_errmsg("cusolverDnZhegvd (complex<double>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 
