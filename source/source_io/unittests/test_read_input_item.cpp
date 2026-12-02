@@ -1566,13 +1566,6 @@ TEST_F(InputTest, Item_test)
         check_item(it->second, param);
 #endif
     }
-    { // out_hr_npz
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_hr_npz", readinput.input_lists);
-        it->second.str_values = {"1"};
-        it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_hr_npz, true);
-        TestParameters::input(param).out_hr_npz = false;
-    }
     { // out_hsr_npz
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_hsr_npz", readinput.input_lists);
         it->second.str_values = {"1"};
@@ -1769,41 +1762,6 @@ TEST_F(InputTest, HsOutputAliases)
         readinput.normalize_hs_output_options(param);
         EXPECT_EQ(TestParameters::input(param).out_hsr[0], 3);
         EXPECT_EQ(TestParameters::input(param).out_hsr[1], 8);
-    }
-    {
-        // The legacy out_hr_npz maps to out_hsr with the npz format (3).
-        ModuleIO::ReadInput readinput(0);
-        Parameter param;
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_hr_npz", readinput.input_lists);
-        legacy->second.str_values = {"1"};
-        legacy->second.read_value(legacy->second, param);
-        readinput.normalize_hs_output_options(param);
-        EXPECT_EQ(TestParameters::input(param).out_hsr[0], 3);
-        EXPECT_EQ(TestParameters::input(param).out_hsr[1], 8);
-    }
-    {
-        // The canonical out_hsr wins when both are present.
-        ModuleIO::ReadInput readinput(0);
-        Parameter param;
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_hsr", readinput.input_lists);
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_hr_npz", readinput.input_lists);
-        primary->second.str_values = {"1", "12"};
-        legacy->second.str_values = {"1"};
-        primary->second.read_value(primary->second, param);
-        legacy->second.read_value(legacy->second, param);
-        readinput.normalize_hs_output_options(param);
-        EXPECT_EQ(TestParameters::input(param).out_hsr[0], 1);
-        EXPECT_EQ(TestParameters::input(param).out_hsr[1], 12);
-    }
-    {
-        // An explicit false out_hr_npz leaves out_hsr off.
-        ModuleIO::ReadInput readinput(0);
-        Parameter param;
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_hr_npz", readinput.input_lists);
-        legacy->second.str_values = {"0"};
-        legacy->second.read_value(legacy->second, param);
-        readinput.normalize_hs_output_options(param);
-        EXPECT_EQ(TestParameters::input(param).out_hsr[0], 0);
     }
     {
         ModuleIO::ReadInput readinput(0);

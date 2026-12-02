@@ -698,36 +698,11 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     else if (param.input.out_mat_hs2[0] != 0)
     {
         param.input.out_hsr = param.input.out_mat_hs2;
-        if (param.input.out_hr_npz)
-        {
-            ModuleBase::WARNING(
-                "ReadInput",
-                "out_mat_hs2 is set together with out_hr_npz; out_mat_hs2 takes precedence and no NPZ output is written");
-        }
     }
     else if (param.input.out_hsr_npz)
     {
         param.input.out_hsr[0] = 3;
         param.input.out_hsr[1] = 8;
-    }
-
-    // out_hr_npz is the legacy spelling of out_hsr with format 3. It is mapped
-    // to the canonical parameter so that a single code path writes the npz
-    // matrices; the canonical out_hsr wins when both are present. Note the
-    // mapped behavior also writes S(R), which the legacy flag did not.
-    // There is no combined CSR+NPZ output anymore.
-    if (item_is_read("out_hr_npz"))
-    {
-        ModuleBase::WARNING("ReadInput", "out_hr_npz is deprecated; use out_hsr 3 instead");
-        if (out_hsr_is_read)
-        {
-            ModuleBase::WARNING("ReadInput", "both out_hsr and out_hr_npz are set; out_hsr takes precedence");
-        }
-        else if (param.input.out_hr_npz)
-        {
-            param.input.out_hsr[0] = 3;
-            param.input.out_hsr[1] = 8;
-        }
     }
 
     if (param.input.qo_switch)

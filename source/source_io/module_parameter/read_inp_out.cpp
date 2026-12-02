@@ -1617,24 +1617,6 @@ The circle order of the charge density on real space grids is: x is the outer lo
         this->add_item(item);
     }
     {
-        Input_Item item("out_hr_npz");
-        item.annotation = "deprecated alias for out_hsr 3 (H(R) and S(R) in npz format)";
-        item.category = "Output information";
-        item.type = "Boolean";
-        item.description = "Deprecated alias for out_hsr 3. Use out_hsr 3 instead. When out_hsr is not set explicitly, this flag is mapped to out_hsr with format 3, which writes hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz; if both are present, out_hsr takes precedence. Unlike the historical behavior of this flag, the overlap matrix S(R) is written as well."
-                          "\n\nFor gamma-only calculations, the internal real-space contributions are folded into a single R = (0, 0, 0) block. This folded result cannot recover the original R-resolved contributions or interpolate arbitrary k points.";
-        item.default_value = "False";
-        item.unit = "Ry";
-        item.set_availability("basis_type==lcao");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_hr_npz needs at least 1 value");
-            para.input.out_hr_npz = assume_as_boolean(item.str_values[0]);
-        };
-        add_bool_bcast(input.out_hr_npz);
-        this->add_item(item);
-    }
-    {
         Input_Item item("out_hsr_npz");
         item.annotation = "legacy alias for H(R) and S(R) NPZ output";
         item.category = "Output information";
