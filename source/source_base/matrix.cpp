@@ -271,26 +271,38 @@ void matrix::operator+=(const matrix & m)
     assert( nc==m.nc );
     const std::size_t size = matrix_size(nr, nc);
     const double * const c_in = m.c;
-#ifdef _OPENMP
-    // Large fields amortize parallel-region overhead; nested calls and small
-    // matrices retain the serial path without creating an OpenMP region.
-    constexpr std::size_t min_parallel_size = 1 << 20;
-    if (size >= min_parallel_size && !omp_in_parallel())
-    {
-#pragma omp parallel for schedule(static)
-        for (std::size_t i = 0; i < size; ++i)
-        {
-            c[i] += c_in[i];
-        }
-        return;
-    }
-#endif
     for( std::size_t i = 0; i < size; ++i )
     {
         c[i] += c_in[i];
     }
 }
 
+// Hot-path accumulation for large potential matrices; operator+= stays serial
+// so its small-matrix callers never pay for an OpenMP region.
+void matrix_add_openmp(matrix& dst, const matrix& src)
+{
+    if(dst.nr == 0 || dst.nc == 0)
+    {
+        return;
+    }
+    assert( dst.nr==src.nr );
+    assert( dst.nc==src.nc );
+#ifdef _OPENMP
+    if (omp_get_max_threads() > 1 && !omp_in_parallel())
+    {
+        const std::size_t size = matrix_size(dst.nr, dst.nc);
+        double * const out = dst.c;
+        const double * const in = src.c;
+#pragma omp parallel for schedule(static)
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            out[i] += in[i];
+        }
+        return;
+    }
+#endif
+    dst += src;
+}
 
 /* decumulate to a matrix in place */
 void matrix::operator-=(const matrix & m)
