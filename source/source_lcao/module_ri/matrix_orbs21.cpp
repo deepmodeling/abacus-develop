@@ -120,6 +120,12 @@ void Matrix_Orbs21::init_radial_table() { this->init_radial_table(false); }
 
 void Matrix_Orbs21::init_radial_table(const bool use_gpu)
 {
+    const Parallel_Common::SharedMemoryContext private_storage;
+    this->init_radial_table(use_gpu, private_storage);
+}
+
+void Matrix_Orbs21::init_radial_table(const bool use_gpu, const Parallel_Common::SharedMemoryContext& sharing)
+{
     ModuleBase::TITLE("Matrix_Orbs21", "init_radial_table");
     ModuleBase::timer::start("Matrix_Orbs21", "init_radial_table");
     std::vector<Center2_Orb::Orb21 *> orbitals;
@@ -148,7 +154,7 @@ void Matrix_Orbs21::init_radial_table(const bool use_gpu)
             }
         }
     }
-    Center2_Orb::Orb21::init_radial_table(orbitals, use_gpu);
+    Center2_Orb::Orb21::init_radial_table(orbitals, use_gpu, sharing);
     ModuleBase::timer::end("Matrix_Orbs21", "init_radial_table");
 }
 
