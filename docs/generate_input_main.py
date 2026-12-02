@@ -195,7 +195,9 @@ def format_requirements(name: str, requirements: str,
     heading = 'Option / condition' if condition_rules else 'Option'
     lines = ['**Requirements**', '', f'| {heading} | Requirements |', '| --- | --- |']
     for condition, required in rows:
-        lines.append(f'| {cell(condition)} | ' + '<br>'.join(cell(item) for item in required) + ' |')
+        clauses = [f'({item})' if len(required) > 1 and ' or ' in item else item for item in required]
+        requirement = ' and '.join(clauses)
+        lines.append(f'| {cell(condition)} | {cell(requirement)} |')
     return '\n'.join(lines)
 
 

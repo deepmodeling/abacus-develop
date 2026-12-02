@@ -35,7 +35,7 @@ class InputDomainDocumentationTest(unittest.TestCase):
         rows = [line for line in rendered.splitlines() if line.startswith("|")][2:]
         self.assertEqual(rows, [
             "| `fast` | forces==true |",
-            "| `precise` | forces==true<br>stress==true |",
+            "| `precise` | forces==true and stress==true |",
             "| `extended` | stress==true |",
         ])
 
@@ -49,7 +49,7 @@ class InputDomainDocumentationTest(unittest.TestCase):
              "When mode==alpha: require forces==true"}, {},
         )
         rows = [line for line in rendered.splitlines() if line.startswith("|")][2:]
-        self.assertEqual(rows, ["| `alpha`, `beta` | forces==true<br>stress==true |"])
+        self.assertEqual(rows, ["| `alpha`, `beta` | forces==true and stress==true |"])
 
     def test_compound_conditions_keep_context_and_render_linked_table_cells(self):
         rendered = generate_parameter_markdown(
@@ -57,15 +57,16 @@ class InputDomainDocumentationTest(unittest.TestCase):
              "When calculation==md and (ensemble in [npt, msst] or solver==lj): "
              "require stress==true and (pressure<0 or automatic==true); "
              "When calculation==md: require forces==true; "
-             "When calculation==md: require limit<10"},
+             "When calculation==md: require limit<10 or unlimited==true"},
             {name: "#" + name for name in
              ("calculation", "ensemble", "solver", "stress", "pressure",
-              "automatic", "forces", "limit", "md")},
+              "automatic", "forces", "limit", "unlimited", "md")},
         )
         self.assertIn("**Requirements**\n\n| Option / condition | Requirements |", rendered)
         rows = [line for line in rendered.splitlines() if line.startswith("|")][2:]
         self.assertEqual(rows, [
-            "| `md` | [`forces`](#forces)==true<br>[`limit`](#limit)&lt;10 |",
+            "| `md` | [`forces`](#forces)==true and "
+            "([`limit`](#limit)&lt;10 or [`unlimited`](#unlimited)==true) |",
             "| [`calculation`](#calculation)==md and "
             "([`ensemble`](#ensemble) in [npt, msst] or [`solver`](#solver)==lj) | "
             "[`stress`](#stress)==true and "
