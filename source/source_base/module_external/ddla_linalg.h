@@ -213,22 +213,6 @@ void geadd(const DdlaContext* ddla,
            T* C,
            const int* descC);
 
-//! LU-factor the square matrix A of layout dist in place with LibDDLA.
-//! ipiv is resized and receives LibDDLA's row-distributed pivots.
-template <typename T>
-void getrf(const DdlaContext& ddla, const BlockCyclicDistribution& dist, T* A, std::vector<int>& ipiv);
-
-//! Solve A X = B (side 'L') or X A = B (side 'R') with the factors from
-//! getrf; B (n x nrhs or nrhs x n) is overwritten by X.
-template <typename T>
-void getrs(const DdlaContext& ddla,
-           const BlockCyclicDistribution& dist,
-           const char side,
-           const int nrhs,
-           T* A,
-           const std::vector<int>& ipiv,
-           T* B,
-           const int* descB);
 #endif // __MPI
 } // namespace ddla_linalg
 } // namespace ModuleBase

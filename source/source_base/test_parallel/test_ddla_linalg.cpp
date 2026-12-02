@@ -32,10 +32,6 @@
  *       available) the GPU backend.
  *   - gpu_backend
  *     - keeps a GPU handle, maps a CPU handle and a null context to nullptr.
- *   - getrf + getrs
- *     - side 'L' matches ScaLAPACK pzgesv for S X = B with B in the psi
- *       (nlocal x nband) layout;
- *     - side 'R' solves X S = H: the residual X S - H vanishes.
  *   - gemm on submatrices (ia/ja offsets): occupied/virtual column windows
  *     of psi as LR-TDDFT uses them, C with and without an offset and with
  *     beta zero and non-zero, real and complex.
@@ -240,43 +236,6 @@ std::vector<Complex> overlap_local(const BlockCyclicDistribution& dist, const in
 }
 
 } // namespace
-
-TEST_P(DdlaLinalgTest, GetrsMatchesScalapack)
-{
-    const BlockCyclicDistribution& dist = pv.para_2d();
-    const std::vector<Complex> s = overlap_local(dist, nlocal, 5);
-    const std::vector<Complex> h = fill_local(dist, nlocal, nlocal, 6);
-    const std::vector<Complex> b = fill_local(dist, nlocal, nband, 7);
-    const Complex one(1.0, 0.0);
-    const Complex minus_one(-1.0, 0.0);
-    const char left = 'L';
-    const char right = 'R';
-
-    // Left solve S X = B, as in td_propagator 3, against ScaLAPACK pzgesv.
-    std::vector<Complex> s_ref = s;
-    std::vector<Complex> x_ref = b;
-    std::vector<int> ipiv_ref(static_cast<std::size_t>(dist.nrloc()) + dist.nb(), 0);
-    int info = 0;
-    ScalapackConnector::gesv(nlocal, nband, s_ref.data(), 1, 1, dist.desc(), ipiv_ref.data(), x_ref.data(), 1, 1,
-                             pv.desc_wfc, &info);
-    ASSERT_EQ(info, 0);
-    std::vector<Complex> s_lu = s;
-    std::vector<Complex> x_ddla = b;
-    std::vector<int> ipiv;
-    ModuleBase::ddla_linalg::getrf(ddla, dist, s_lu.data(), ipiv);
-    ModuleBase::ddla_linalg::getrs(ddla, dist, left, nband, s_lu.data(), ipiv, x_ddla.data(), pv.desc_wfc);
-    EXPECT_LT(max_abs_diff_all_ranks(x_ref, x_ddla), tol) << "S X = B";
-
-    // Right solve X S = H with the same factors; check the residual X S - H.
-    std::vector<Complex> x_right = h;
-    ModuleBase::ddla_linalg::getrs(ddla, dist, right, nlocal, s_lu.data(), ipiv, x_right.data(), dist.desc());
-    std::vector<Complex> residual = h;
-    const ModuleBase::DdlaContext* scalapack = nullptr;
-    ModuleBase::ddla_linalg::gemm(scalapack, 'N', 'N', nlocal, nlocal, nlocal, one, x_right.data(), dist.desc(), s.data(),
-                                  dist.desc(), minus_one, residual.data(), dist.desc());
-    const std::vector<Complex> zeros(residual.size(), Complex(0.0, 0.0));
-    EXPECT_LT(max_abs_diff_all_ranks(residual, zeros), tol) << "X S = H";
-}
 
 TEST_P(DdlaLinalgTest, RealGemmAndGeaddMatchScalapack)
 {

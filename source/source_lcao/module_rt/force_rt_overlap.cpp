@@ -6,8 +6,12 @@
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
+#include "source_io/module_parameter/parameter.h"
 #include "td_folding.h"
 #include "td_info.h"
+
+#include <memory>
 template <>
 void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                      const module_dm::Setup_DM<std::complex<double>>& dmat,
@@ -38,6 +42,22 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
     std::vector<std::complex<double>> tmp2(nloc);
     std::vector<std::complex<double>> tmp3(nloc);
     std::vector<std::vector<std::complex<double>>> tmp_out(3, std::vector<std::complex<double>>(nloc, 0.0));
+    // LibDDLA: the three accumulated force matrices stay in the handle's memory
+    // over all k-points and are copied back once after the loop; per k-point,
+    // DM(k), H(k) and S(k) are uploaded once, S(k) is factored once and
+    // DM^T H^H S^{-1} stays resident for the three directions.
+    using ModuleBase::ddla_linalg::ResidentLU;
+    using ModuleBase::ddla_linalg::ResidentMatrix;
+    using Complex = std::complex<double>;
+    const int* desc = layout.desc();
+    std::vector<std::unique_ptr<ResidentMatrix<Complex>>> out_dev;
+    if (ddla != nullptr)
+    {
+        for (int dir = 0; dir < 3; dir++)
+        {
+            out_dev.emplace_back(new ResidentMatrix<Complex>(ddla, tmp_out[dir].data(), desc, true));
+        }
+    }
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
         p_hamilt->updateHk(ik);
@@ -70,6 +90,30 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
         const char T_char = 'T';
         const char C_char = 'C';
 
+        // tmp2 = tmp1 * S^{-1}, tmp1 = DM(k)^T * H(k)^H
+        std::unique_ptr<const ResidentMatrix<Complex>> dmk_dev;
+        std::unique_ptr<ResidentMatrix<Complex>> tmp2_dev;
+        if (ddla != nullptr)
+        {
+            const Complex* dmk_ptr = tmp_dmk;
+            const Complex* h_ptr = Htmp.data();
+            dmk_dev.reset(new ResidentMatrix<Complex>(ddla, dmk_ptr, desc));
+            tmp2_dev.reset(new ResidentMatrix<Complex>(ddla, tmp2.data(), desc, false));
+            {
+                const ResidentMatrix<Complex> h_dev(ddla, h_ptr, desc);
+                ModuleBase::ddla_linalg::gemm(T_char, C_char, nlocal, nlocal, nlocal, one_complex, *dmk_dev, h_dev,
+                                              zero_complex, *tmp2_dev);
+            }
+            ResidentMatrix<Complex> s_dev(ddla, Sinv.data(), desc, true);
+            const ResidentLU<Complex> s_lu(s_dev);
+            if (s_lu.info() != 0)
+            {
+                ModuleBase::WARNING_QUIT("cal_foverlap_rt", "LibDDLA pgetrf found a singular S(k)");
+            }
+            s_lu.solve('R', nlocal, *tmp2_dev);
+        }
+        else
+        {
         ModuleBase::ddla_linalg::gemm(ddla,
                            T_char,
                            C_char,
@@ -85,18 +129,6 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                            tmp1.data(),
                            layout.desc());
 
-        // tmp2 = tmp1 * S^{-1}
-        if (ddla != nullptr)
-        {
-            const char right = 'R';
-            std::vector<int> ddla_ipiv;
-            BlasConnector::copy(nloc, tmp1.data(), inc, tmp2.data(), inc);
-            ModuleBase::ddla_linalg::getrf(*ddla, layout, Sinv.data(), ddla_ipiv);
-            ModuleBase::ddla_linalg::getrs(*ddla, layout, right, nlocal, Sinv.data(), ddla_ipiv, tmp2.data(),
-                                     layout.desc());
-        }
-        else
-        {
             ScalapackConnector::getrf(nlocal, nlocal, Sinv.data(), one_int, one_int, layout.desc(), ipiv.data(), &info);
 
         int lwork = -1;
@@ -169,6 +201,21 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                            td_info->get_phase_hybrid(),
                                            td_info->endpoint_A(),
                                            electric_field_ry);
+            if (ddla != nullptr)
+            {
+                // tmp_out[dir] += 2 * tmp2 * dS_k - DM^T * partial dS_k
+                const Complex* dsxk_ptr = dsxk.data();
+                const Complex* pdsxk_ptr = pdsxk.data();
+                {
+                    const ResidentMatrix<Complex> dsxk_dev(ddla, dsxk_ptr, desc);
+                    ModuleBase::ddla_linalg::gemm(N_char, N_char, nlocal, nlocal, nlocal, two_complex, *tmp2_dev,
+                                                  dsxk_dev, one_complex, *out_dev[dir]);
+                }
+                const ResidentMatrix<Complex> pdsxk_dev(ddla, pdsxk_ptr, desc);
+                ModuleBase::ddla_linalg::gemm(T_char, N_char, nlocal, nlocal, nlocal, mone_complex, *dmk_dev, pdsxk_dev,
+                                              one_complex, *out_dev[dir]);
+                continue;
+            }
             ModuleBase::ddla_linalg::gemm(ddla,
                                N_char,
                                      N_char,
@@ -211,6 +258,11 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                 layout.desc());
         }
     }
+    for (std::size_t dir = 0; dir < out_dev.size(); dir++)
+    {
+        out_dev[dir]->copy_to_host(tmp_out[dir].data());
+    }
+    out_dev.clear();
 #pragma omp parallel for
     for (int iat = 0; iat < ucell.nat; iat++)
     {

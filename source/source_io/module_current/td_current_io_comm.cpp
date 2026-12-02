@@ -6,6 +6,7 @@
 #include "source_base/module_external/ddla_linalg.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_threading.h"
 #include "source_base/vector3.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
@@ -278,7 +279,28 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
     // otherwise (LibDDLA on the CPU was measured slower here, on the GPU faster).
     const ModuleBase::DdlaContext* td_ddla = td_p->ddla();
     const ModuleBase::DdlaContext* ddla = ModuleBase::ddla_linalg::gpu_backend(td_ddla);
-    std::vector<int> ddla_ipiv;
+    // LibDDLA keeps H(k), the LU factors of S(k) and H(k) S(k)^-1 in the
+    // handle's memory for the three directions of a k-point. Per direction only
+    // the folded partial_H, r and partial_S are uploaded and the velocity
+    // matrix is copied back. The five matrices are allocated once.
+    using ModuleBase::ddla_linalg::ResidentLU;
+    using ModuleBase::ddla_linalg::ResidentMatrix;
+    using Complex = std::complex<double>;
+    const int* desc = pv->para_2d().desc();
+    std::unique_ptr<ResidentMatrix<Complex>> h_dev;
+    std::unique_ptr<ResidentMatrix<Complex>> s_dev;
+    std::unique_ptr<ResidentMatrix<Complex>> h_is_dev;
+    std::unique_ptr<ResidentMatrix<Complex>> v_dev;
+    std::unique_ptr<ResidentMatrix<Complex>> r_dev;
+    std::unique_ptr<ResidentLU<Complex>> s_lu;
+    if (ddla != nullptr)
+    {
+        h_dev.reset(new ResidentMatrix<Complex>(ddla, desc));
+        s_dev.reset(new ResidentMatrix<Complex>(ddla, desc));
+        h_is_dev.reset(new ResidentMatrix<Complex>(ddla, desc));
+        v_dev.reset(new ResidentMatrix<Complex>(ddla, desc));
+        r_dev.reset(new ResidentMatrix<Complex>(ddla, desc));
+    }
 
     std::complex<double>* hk = new std::complex<double>[pv->para_2d().size()];
     std::complex<double>* sk = new std::complex<double>[pv->para_2d().size()];
@@ -316,11 +338,19 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
         {
             hamilt::folding_HR(sR, sk, kv.kvec_d[ik], nrow, 1);
         }
-        // 2. LibDDLA: LU-factor S(k) in place and solve with the factors below;
+        // 2. LibDDLA: LU-factor S(k) in place and set H(k) S(k)^-1, all resident;
         //    ScaLAPACK: set inverse S(k) -> sk will be changed to sk_inv
         if (ddla != nullptr)
         {
-            ModuleBase::ddla_linalg::getrf(*ddla, pv->para_2d(), sk, ddla_ipiv);
+            h_dev->refresh(hk);
+            s_dev->refresh(sk);
+            s_lu.reset(new ResidentLU<Complex>(*s_dev));
+            if (s_lu->info() != 0)
+            {
+                ModuleBase::WARNING_QUIT("ModuleIO::cal_velocity_basis_k", "LibDDLA pgetrf found a singular S(k)");
+            }
+            ModuleBase::ddla_linalg::geadd(N_char, nlocal, nlocal, one_real, *h_dev, zero_complex, *h_is_dev);
+            s_lu->solve(right, nlocal, *h_is_dev);
         }
         else
         {
@@ -405,16 +435,26 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
             }
             // 4. calculate <\vu,k|v_a|\mu,k> = partial_Hk + IMAG_UNIT * (Hk * Sk_inv * rk) - IMAG_UNIT * (rk * Sk_inv *
             // Hk) - Hk * Sk_inv * partial_Sk
-            // 4.1.1 Hk * Sk_inv (note 2.)
-            ModuleBase::GlobalFunc::ZEROS(h_is, pv->para_2d().size());
             if (ddla != nullptr)
             {
-                // solve X S(k) = H(k) with the LU factors of S(k)
-                BlasConnector::copy(pv->para_2d().size(), hk, 1, h_is, 1);
-                ModuleBase::ddla_linalg::getrs(*ddla, pv->para_2d(), right, nlocal, sk, ddla_ipiv, h_is, pv->para_2d().desc());
+                // v = partial_Hk + i (Hk Sk^-1) rk
+                v_dev->refresh(partial_hk);
+                r_dev->refresh(rk);
+                ModuleBase::ddla_linalg::gemm(N_char, N_char, nlocal, nlocal, nlocal, one_imag, *h_is_dev, *r_dev,
+                                              one_real, *v_dev);
+                // v -= i (rk Sk^-1) Hk, solving X S(k) = r(k) in place
+                s_lu->solve(right, nlocal, *r_dev);
+                ModuleBase::ddla_linalg::gemm(N_char, N_char, nlocal, nlocal, nlocal, neg_one_imag, *r_dev, *h_dev,
+                                              one_real, *v_dev);
+                // v -= (Hk Sk^-1) partial_Sk
+                r_dev->refresh(partial_sk);
+                ModuleBase::ddla_linalg::gemm(N_char, N_char, nlocal, nlocal, nlocal, neg_one_real, *h_is_dev, *r_dev,
+                                              one_real, *v_dev);
+                v_dev->copy_to_host(velocity_basis_k[ik][i_alpha]);
+                continue;
             }
-            else
-            {
+            // 4.1.1 Hk * Sk_inv (note 2.)
+            ModuleBase::GlobalFunc::ZEROS(h_is, pv->para_2d().size());
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
@@ -434,7 +474,6 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                      1,
                                      1,
                                      pv->para_2d().desc());
-            }
             // 4.1.2 (Hk * Sk_inv) * rk
             ModuleBase::GlobalFunc::ZEROS(h_is_r, pv->para_2d().size());
             ModuleBase::ddla_linalg::gemm(ddla,
@@ -453,14 +492,6 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                      pv->para_2d().desc());
             // 4.2.1 rk * Sk_inv (note 2.)
             ModuleBase::GlobalFunc::ZEROS(r_is, pv->para_2d().size());
-            if (ddla != nullptr)
-            {
-                // solve X S(k) = r(k) with the LU factors of S(k)
-                BlasConnector::copy(pv->para_2d().size(), rk, 1, r_is, 1);
-                ModuleBase::ddla_linalg::getrs(*ddla, pv->para_2d(), right, nlocal, sk, ddla_ipiv, r_is, pv->para_2d().desc());
-            }
-            else
-            {
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
@@ -480,7 +511,6 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                      1,
                                      1,
                                      pv->para_2d().desc());
-            }
             // 4.2.2 (rk * Sk_inv) * Hk
             ModuleBase::GlobalFunc::ZEROS(r_is_h, pv->para_2d().size());
             ModuleBase::ddla_linalg::gemm(ddla,
@@ -556,15 +586,46 @@ void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
     const int nbands = PARAM.inp.nbands;
     std::complex<double>* vk_c = new std::complex<double>[pv->mo_repr_layout().size()]; // local one
     std::complex<double>* v_c = new std::complex<double>[pv->nloc_wfc];
+    // LibDDLA: C(k) is uploaded once per k-point and v * C stays in the
+    // handle's memory; per direction only v is uploaded and C^H v C copied back.
+    using ModuleBase::ddla_linalg::ResidentMatrix;
+    using Complex = std::complex<double>;
+    std::unique_ptr<ResidentMatrix<Complex>> v_dev;
+    std::unique_ptr<ResidentMatrix<Complex>> vc_dev;
+    std::unique_ptr<ResidentMatrix<Complex>> vk_dev;
+    if (ddla != nullptr)
+    {
+        ModuleBase::GlobalFunc::ZEROS(vk_c, pv->mo_repr_layout().size());
+        v_dev.reset(new ResidentMatrix<Complex>(ddla, pv->para_2d().desc()));
+        vc_dev.reset(new ResidentMatrix<Complex>(ddla, pv->desc_wfc));
+        vk_dev.reset(new ResidentMatrix<Complex>(ddla, vk_c, pv->mo_repr_layout().desc(), false));
+    }
 
     for (int ik = 0; ik < kv.get_nks(); ik++)
     {
         // 1. set C
         psi->fix_k(ik);
+        std::unique_ptr<const ResidentMatrix<Complex>> c_dev;
+        if (ddla != nullptr)
+        {
+            const Complex* c_ptr = psi[0].get_pointer();
+            c_dev.reset(new ResidentMatrix<Complex>(ddla, c_ptr, pv->desc_wfc));
+        }
         // 2. set <\Psi_{n,\mu}|v_{\mu,\nu}|\Psi_{m,\nu}> = C^\dagger_{n,\mu} * v_{\mu,\nu} * C_{\nu,m}
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
-            ModuleBase::GlobalFunc::ZEROS(vk_c, pv->mo_repr_layout().size());
+            if (ddla != nullptr)
+            {
+                v_dev->refresh(velocity_basis_k[ik][i_alpha]);
+                ModuleBase::ddla_linalg::gemm(N_char, N_char, nlocal, nbands, nlocal, one_real, *v_dev, *c_dev,
+                                              zero_complex, *vc_dev);
+                ModuleBase::ddla_linalg::gemm(C_char, N_char, nbands, nbands, nlocal, one_real, *c_dev, *vc_dev,
+                                              zero_complex, *vk_dev);
+                vk_dev->copy_to_host(vk_c);
+            }
+            else
+            {
+                ModuleBase::GlobalFunc::ZEROS(vk_c, pv->mo_repr_layout().size());
             ModuleBase::GlobalFunc::ZEROS(v_c, pv->nloc_wfc);
             // v_c_{\mu,m} = v_{\mu,\nu} * C_{\nu,m}
             ModuleBase::ddla_linalg::gemm(ddla,
@@ -596,6 +657,7 @@ void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
                                      zero_complex,
                                      vk_c,
                                           pv->mo_repr_layout().desc());
+            }
 
             for (int ir = 0; ir < PARAM.inp.nbands; ++ir)
             {

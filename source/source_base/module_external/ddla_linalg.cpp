@@ -717,82 +717,6 @@ void geadd_impl(const DdlaContext* ddla,
 }
 
 template <typename T>
-void getrf(const DdlaContext& ddla, const BlockCyclicDistribution& dist, T* A, std::vector<int>& ipiv)
-{
-#ifdef __DDLA
-    const int n = dist.nrglb();
-    const std::size_t len_ipiv = static_cast<std::size_t>(dist.nrloc()) + static_cast<std::size_t>(dist.nb());
-    ipiv.assign(len_ipiv, 0);
-    int info = 0;
-    try
-    {
-        Block<T> a(ddla, A, dist.desc());
-        const ddla::DdlaHandle_t& handle = ddla.handle();
-        ddla::vector<int> pivots(handle, len_ipiv);
-        ddla::pgetrf(handle, n, n, a.data(), 1, 1, dist.desc(), pivots.data(), info);
-        ddla::DDLA_CHECK(ddla::ddlaMemcpy(handle, ipiv.data(), pivots.data(), len_ipiv * sizeof(int)));
-        ddla::DDLA_CHECK(ddla::ddlaSynchronize(handle));
-        a.to_host();
-    }
-    catch (const std::exception& e)
-    {
-        quit_on_ddla_error("ModuleBase::ddla_linalg::getrf", e);
-    }
-    if (info != 0)
-    {
-        const std::string message = "LibDDLA pgetrf found a singular matrix, info = " + std::to_string(info);
-        ModuleBase::WARNING_QUIT("ModuleBase::ddla_linalg::getrf", message);
-    }
-#else
-    (void)ddla;
-    (void)dist;
-    (void)A;
-    (void)ipiv;
-    quit_without_ddla("ModuleBase::ddla_linalg::getrf");
-#endif // __DDLA
-}
-
-template <typename T>
-void getrs(const DdlaContext& ddla,
-           const BlockCyclicDistribution& dist,
-           const char side,
-           const int nrhs,
-           T* A,
-           const std::vector<int>& ipiv,
-           T* B,
-           const int* descB)
-{
-#ifdef __DDLA
-    const int n = dist.nrglb();
-    const char no_trans = 'N';
-    try
-    {
-        Block<T> a(ddla, A, dist.desc());
-        Block<T> b(ddla, B, descB);
-        const ddla::DdlaHandle_t& handle = ddla.handle();
-        ddla::vector<int> pivots(handle, ipiv.size());
-        ddla::DDLA_CHECK(ddla::ddlaMemcpy(handle, pivots.data(), ipiv.data(), ipiv.size() * sizeof(int)));
-        ddla::pgetrs(ddla.handle(), side, no_trans, n, nrhs, a.data(), dist.desc(), pivots.data(), b.data(), descB);
-        b.to_host();
-    }
-    catch (const std::exception& e)
-    {
-        quit_on_ddla_error("ModuleBase::ddla_linalg::getrs", e);
-    }
-#else
-    (void)ddla;
-    (void)dist;
-    (void)side;
-    (void)nrhs;
-    (void)A;
-    (void)ipiv;
-    (void)B;
-    (void)descB;
-    quit_without_ddla("ModuleBase::ddla_linalg::getrs");
-#endif // __DDLA
-}
-
-template <typename T>
 void gemm(const DdlaContext* ddla,
           const char transa,
           const char transb,
@@ -996,14 +920,6 @@ template void geadd<double>(const DdlaContext*, char, int, int, const double&, c
 template void geadd<std::complex<double>>(const DdlaContext*, char, int, int, const std::complex<double>&,
                                           const std::complex<double>*, const int*, const std::complex<double>&,
                                           std::complex<double>*, const int*);
-template void getrf<double>(const DdlaContext&, const BlockCyclicDistribution&, double*, std::vector<int>&);
-template void getrf<std::complex<double>>(const DdlaContext&, const BlockCyclicDistribution&, std::complex<double>*,
-                                          std::vector<int>&);
-template void getrs<double>(const DdlaContext&, const BlockCyclicDistribution&, char, int, double*,
-                            const std::vector<int>&, double*, const int*);
-template void getrs<std::complex<double>>(const DdlaContext&, const BlockCyclicDistribution&, char, int,
-                                          std::complex<double>*, const std::vector<int>&, std::complex<double>*,
-                                          const int*);
 
 template class ResidentMatrix<double>;
 template class ResidentMatrix<std::complex<double>>;

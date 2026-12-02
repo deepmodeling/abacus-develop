@@ -9,6 +9,7 @@
 
 #include <cassert>
 #include <vector>
+#include "source_base/tool_quit.h"
 
 namespace module_dm
 {
@@ -82,22 +83,26 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
             using Complex = std::complex<double>;
             const int* desc = layout.desc();
             const Complex* density_ptr = dmk;
-            const Complex* hamiltonian_ptr = Htmp;
             const ResidentMatrix<Complex> density(ddla, density_ptr, desc);
-            const ResidentMatrix<Complex> hamiltonian(ddla, hamiltonian_ptr, desc);
+            // left: H(k), then S^{-1} H(k) in place (Htmp is a scratch copy)
+            ResidentMatrix<Complex> left(ddla, Htmp, desc, true);
+            ResidentMatrix<Complex> right(ddla, desc);
+            ResidentMatrix<Complex> result(ddla, edmk.c, desc, false);
+            {
             ResidentMatrix<Complex> overlap(ddla, Sinv, desc, true);
             const ResidentLU<Complex> factor(overlap);
-            ResidentMatrix<Complex> right(ddla, desc);
-            ResidentMatrix<Complex> left(ddla, desc);
-            ResidentMatrix<Complex> first(ddla, desc);
-            ResidentMatrix<Complex> result(ddla, edmk.c, desc, false);
-            ModuleBase::ddla_linalg::geadd('N', nlocal, nlocal, one_complex, hamiltonian, zero_complex, right);
-            ModuleBase::ddla_linalg::geadd('N', nlocal, nlocal, one_complex, hamiltonian, zero_complex, left);
+                if (factor.info() != 0)
+                {
+                    ModuleBase::WARNING_QUIT("module_dm::edm_tddft", "LibDDLA pgetrf found a singular S(k)");
+                }
+                // right = H(k) S^{-1}
+                ModuleBase::ddla_linalg::geadd('N', nlocal, nlocal, one_complex, left, zero_complex, right);
             factor.solve('R', nlocal, right);
             factor.solve('L', nlocal, left);
-            ModuleBase::ddla_linalg::gemm('T', 'N', nlocal, nlocal, nlocal, one_complex, right, density, zero_complex, first);
+            }
+            // result = 0.5 * (H S^{-1})^T * DM + 0.5 * DM * (S^{-1} H)^T
             ModuleBase::ddla_linalg::gemm('N', 'T', nlocal, nlocal, nlocal, one_complex, density, left, zero_complex, result);
-            ModuleBase::ddla_linalg::geadd('N', nlocal, nlocal, half_complex, first, half_complex, result);
+            ModuleBase::ddla_linalg::gemm('T', 'N', nlocal, nlocal, nlocal, half_complex, right, density, half_complex, result);
             result.copy_to_host(edmk.c);
             ModuleBase::timer::end("TD_Efficiency", "edm_tddft");
             return;
