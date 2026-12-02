@@ -63,6 +63,50 @@ class InputTest : public testing::Test
     }
 };
 
+TEST_F(InputTest, OnsiteDmrSymmetryWarning)
+{
+    ModuleIO::ReadInput readinput(0);
+    std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item
+        = find_label("mixing_dmr", readinput.input_lists);
+    ASSERT_NE(item, readinput.input_lists.end());
+
+    Parameter param;
+    Input_para& inp = TestParameters::input(param);
+    inp.basis_type = "lcao";
+    inp.scf_thr_type = 2;
+    inp.mixing_restart = 0.01;
+    inp.mixing_dftu = false;
+    inp.mixing_dmr = true;
+    inp.dft_plus_u = 1;
+    inp.symmetry = "1";
+
+    testing::internal::CaptureStdout();
+    check_item(item->second, param);
+    const std::string warning = testing::internal::GetCapturedStdout();
+    EXPECT_THAT(warning, testing::HasSubstr("may bypass the mixed DMR"));
+    EXPECT_THAT(warning, testing::HasSubstr("Use symmetry=0"));
+
+    inp.symmetry = "0";
+    testing::internal::CaptureStdout();
+    check_item(item->second, param);
+    EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+
+    inp.symmetry = "1";
+    inp.mixing_dmr = false;
+    testing::internal::CaptureStdout();
+    check_item(item->second, param);
+    EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+
+    inp.mixing_dmr = true;
+    for (const int method : {0, 2})
+    {
+        inp.dft_plus_u = method;
+        testing::internal::CaptureStdout();
+        check_item(item->second, param);
+        EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+    }
+}
+
 TEST_F(InputTest, PwOnsiteRequiresDoublePrecision)
 {
     ModuleIO::ReadInput readinput(0);

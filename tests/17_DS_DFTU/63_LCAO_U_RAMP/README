@@ -1,2 +1,0 @@
-Onsite DFT+U lcao: occupation mixing=False, DMR mixing=False, U-ramping=True.
-Diamond Si p-shell regression; tests update semantics rather than a material-specific U value.

@@ -703,6 +703,15 @@ For systems that are difficult to converge, one could try increasing the value o
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "Simultaneous mixing_dmr and mixing_dftu is not supported");
             }
+            if (para.input.mixing_dmr && para.input.dft_plus_u == 1
+                && para.input.basis_type == "lcao" && para.input.symmetry == "1")
+            {
+                const std::string message
+                    = "LCAO onsite DFT+U with mixing_dmr=true and symmetry=1 may bypass the mixed DMR "
+                      "when constructing the Hubbard potential. Use symmetry=0 until this is fixed "
+                      "(https://github.com/deepmodeling/abacus-develop/issues/8488).";
+                std::cout << "WARNING: " << message << std::endl;
+            }
         };
         this->add_item(item);
     }

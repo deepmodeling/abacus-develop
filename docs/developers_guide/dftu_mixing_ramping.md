@@ -35,6 +35,7 @@ charge-history coefficients are available.
 The existing `symmetry=1` onsite Hubbard path can reconstruct DMR from unmixed
 DMK and bypass the mixed DMR. This is tracked separately in
 [issue #8488](https://github.com/deepmodeling/abacus-develop/issues/8488).
+The program warns at startup on stdout for this combination.
 Use `symmetry=0` with onsite +U DMR mixing until that path is repaired.
 
 ## Shared U-ramping stages
@@ -63,18 +64,12 @@ together. The previous physical matrix remains an initial guess. LCAO linear
 occupation mixing retains its previous input. Reaching target U does not bypass
 the native SCF convergence checks, including in PW-only builds.
 
-## Regression cases
+## Verification
 
-`tests/17_DS_DFTU/CASES_DFTU_MIXING.txt` lists ten fixed-input Autotest cases:
-PW baseline, occupation mixing, ramping and their combination; LCAO baseline,
-occupation mixing, DMR mixing, ramping, and each mixer with ramping. Run from
-`tests/17_DS_DFTU` with `OMP_NUM_THREADS=1`:
+Focused unit tests cover independent occupation histories, file seeding,
+fresh-coefficient/reset behavior, pure occupation projection, and blocked/resumed
+U-stage advancement. Input tests verify the warning for onsite +U DMR mixing
+with `symmetry=1` and its absence for unaffected combinations.
 
-```sh
-bash ../integrate/Autotest.sh -a /path/to/abacus -n 2 -o 1 -j 2 -f CASES_DFTU_MIXING.txt
-```
-
-These small Si p-shell cases test functionality, not universal convergence
-improvement for correlated materials. Focused unit tests cover independent
-occupation histories, file seeding, fresh-coefficient/reset behavior, and
-blocked/resumed U-stage advancement.
+Energy-only integration comparisons are not included: equal converged energies
+do not establish that a mixing switch actually changes the iteration.

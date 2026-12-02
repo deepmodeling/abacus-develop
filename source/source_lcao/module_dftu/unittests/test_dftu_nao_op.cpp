@@ -472,7 +472,7 @@ TEST_F(DFTUTest, FullDcConjugateKDensityAndHamiltonian)
     dm.cal_dmr(-1);
     const auto& dmr = *dm.get_dmr_ptr(1);
     std::vector<double> occupation(shell_entries, 0.0);
-    DFTU_LCAO::compute_occ_from_dmr(ucell, dftu, 0, 2, 0, 1, adjs, *paraV, overlaps, dmr, occupation);
+    DFTU_LCAO::compute_occ_from_dmr(ucell, 0, 1, adjs, *paraV, overlaps, dmr, occupation);
 
     std::vector<double> expected_occ(shell_entries, 0.0);
     double phase_sensitivity = 0.0;
