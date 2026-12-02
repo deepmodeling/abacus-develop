@@ -8,6 +8,7 @@
 // ============================================================
 
 #include "dfpt_pw_impl.h"
+#include "dfpt_symm.h"
 
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -17,8 +18,13 @@
 namespace ModuleDFPT
 {
 
-void DFPT_PW::Impl::run_q0_pre(int q_idx)
+void DFPT_PW::Impl::run_q0_pre(int q_idx, const QResponsePlan *plan)
 {
+    if (plan != nullptr)
+    {
+        // Non-Gamma k AND k+q legs were built together on the per-q list.
+        return;
+    }
     // C7 note: the uniform E-field / position-operator responses of the
     // periodic crystal are ill-defined as bare matrix elements, so they
     // are obtained instead as the well-defined periodic commutator
@@ -49,7 +55,7 @@ void DFPT_PW::Impl::run_q0_pre(int q_idx)
     q0_.compute_eps(wg_, data_);
 }
 
-double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
+double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep, const QResponsePlan *plan)
 {
     // Per-irrep self-consistent outer pass. Ledger semantics (B4): one
     // outer pass solves every displacement to its own convergence
@@ -70,13 +76,29 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
     // displacement b needs the converged dpsi AND screened potential
     // of every column displacement a), then run the 2n+1 accumulation
     // for each
+    //
+    // Gamma: solve the entire displacement vector with the density
+    // projection INSIDE the SCF map. Wavefunctions keep their GS gauge;
+    // their bilinear observables are star-completed before ASR below.
+    const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
+    const bool orbit_mode = plan != nullptr || (q_frac.norm2() < 1.0e-20 && ModuleSymmetry::Symmetry::symm_flag == 1 &&
+                                                   ucell_->symm.nrotk > 1);
     double worst = 0.0;
-    for (int iat = 0; iat < nat; ++iat)
+    if (orbit_mode)
     {
-        for (int idir = 0; idir < 3; ++idir)
+        const bool electric_field = false;
+        worst = solve_response_orbit(q_idx, electric_field, plan);
+    }
+    else
+    {
+        // Preserve the original nosym/non-Gamma solver and summation order.
+        for (int iat = 0; iat < nat; ++iat)
         {
-            const double residual = solve_displacement(q_idx, iat, idir);
-            worst = std::max(worst, residual);
+            for (int idir = 0; idir < 3; ++idir)
+            {
+                const double residual = solve_displacement(q_idx, iat, idir);
+                worst = std::max(worst, residual);
+            }
         }
     }
     // nlcc: the 2n+1 kernel term needs the first-order XC potential of
@@ -139,7 +161,7 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
                     }
                 }
                 xc_->set_context(q_cart);
-                xc_->apply(a_r, dvxc_core[3 * iat + idir]);
+                xc_->apply_in_basis(a_r, dvxc_core[3 * iat + idir], pw_rho_);
             }
         }
         phon_.set_dvxc_core_table(&dvxc_core);
@@ -192,10 +214,11 @@ void DFPT_PW::Impl::symmetrize_q0_tensors()
         ModuleBase::timer::end("DFPT_PW", "symmetrize_q0_tensors");
         return;
     }
-    // cartesian images of the fractional operations, following the
-    // symmetrize_mat3 construction (R = latvec^-1 G latvec); the group
-    // average is immune to the forward/backward convention because the
-    // cartesian images of a point group are orthogonal
+    // The Born helper gathers FROM the forward atom image below, so its
+    // Cartesian rotation must be the pullback A^-1 S A = R_forward^T.
+    // This is the inverse of the pushforward used by the density/matrix
+    // projector. Only inverting BOTH rotations and images preserves the
+    // same group average, including non-self-inverse atom permutations.
     std::vector<ModuleBase::Matrix3> rot_carts;
     rot_carts.reserve(ucell_->symm.nrotk);
     const ModuleBase::Matrix3 lat = ucell_->latvec;
@@ -252,9 +275,91 @@ void DFPT_PW::Impl::symmetrize_q0_tensors()
     ModuleBase::timer::end("DFPT_PW", "symmetrize_q0_tensors");
 }
 
-void DFPT_PW::Impl::run_assemble(int q_idx)
+bool DFPT_PW::Impl::init_orbit_projection()
+{
+    ModuleBase::TITLE("DFPT_PW", "init_orbit_projection");
+    ModuleBase::timer::start("DFPT_PW", "init_orbit_projection");
+    if (orbit_ready_)
+    {
+        ModuleBase::timer::end("DFPT_PW", "init_orbit_projection");
+        return true;
+    }
+    const int nat = ucell_->nat;
+    // the mode-image table: every space-group operation's action on the
+    // 3N displacement basis (atom image + rotated direction)
+    std::vector<std::vector<int>> atom_images(ucell_->symm.nrotk);
+    for (int isym = 0; isym < ucell_->symm.nrotk; ++isym)
+    {
+        atom_images[isym].resize(nat);
+        for (int iat = 0; iat < nat; ++iat)
+        {
+            atom_images[isym][iat] = ucell_->symm.get_rotated_atom(isym, iat);
+        }
+    }
+    orbit_ops_ = build_mode_images(
+        ucell_->latvec, ucell_->symm.gmatrix, ucell_->symm.gtrans, atom_images, ucell_->symm.nrotk, nat);
+    if (orbit_ops_.empty())
+    {
+        ModuleBase::WARNING("DFPT_PW::init_orbit_projection", "mode-image table construction failed");
+        ModuleBase::timer::end("DFPT_PW", "init_orbit_projection");
+        return false;
+    }
+    // the FFT-grid -> G-list map (the rhog_symmetry caller pattern,
+    // serial only, matching the DFPT path)
+    orbit_ixyz2ipw_.assign(pw_rho_->fftnxyz, -1);
+    for (int ig = 0; ig < pw_rho_->npw; ++ig)
+    {
+        const int isz = pw_rho_->ig2isz[ig];
+        const int iz = isz % pw_rho_->nz;
+        const int is = isz / pw_rho_->nz;
+        const int ixy = pw_rho_->is2fftixy[is];
+        const int ix = ixy / pw_rho_->fftny;
+        const int iy = ixy % pw_rho_->fftny;
+        orbit_ixyz2ipw_[(ix * pw_rho_->fftny + iy) * pw_rho_->fftnz + iz] = ig;
+    }
+    orbit_ready_ = true;
+    ModuleBase::timer::end("DFPT_PW", "init_orbit_projection");
+    return true;
+}
+
+void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *plan)
 {
     phon_.assemble(q_idx, data_);
+    if (plan != nullptr && !plan->ops.empty())
+    {
+        ModuleBase::ComplexMatrix matrix = data_.get_dynmat(q_idx);
+        reconstruct_q_matrix(plan->ops, matrix);
+        data_.set_dynmat(q_idx, matrix);
+        data_.set_dynmat_raw(q_idx, matrix);
+    }
+    const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
+    const bool spatial_completion = ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1;
+    if (wired() && q_frac.norm2() < 1.0e-20 && (spatial_completion || gs_time_reversal_reduced_))
+    {
+        // Complete the IBZ bilinears with the same mode action used by
+        // the SCF projector, before ASR or LO-TO changes the physical
+        // matrix. No arbitrary phases or degenerate-band rotations of
+        // different k-point wavefunctions enter this contraction.
+        std::vector<ModeOpImage> completion_ops = orbit_ops_;
+        if (!spatial_completion)
+        {
+            // C1/TR-only sampling omits -k even though no spatial
+            // projection is needed. The Gamma density and E-field
+            // contractions already take their Hermitian/real partners;
+            // complete this remaining bilinear with (M(k)+M(k)*)/2.
+            // Its orbit weight already counts both k points.
+            ModeOpImage identity;
+            for (int atom = 0; atom < ucell_->nat; ++atom)
+            {
+                identity.image_atom.push_back(atom);
+            }
+            completion_ops.assign(1, identity);
+        }
+        ModuleBase::ComplexMatrix matrix = data_.get_dynmat(q_idx);
+        reconstruct_gamma_matrix(completion_ops, matrix);
+        data_.set_dynmat(q_idx, matrix);
+        data_.set_dynmat_raw(q_idx, matrix);
+    }
     // translational sum-rule audit of the raw Gamma matrix (acoustic-branch
     // diagnostics; the loto-corrected matrix is audited separately below).
     // The raw audit does not consume frequencies, so the ordinary
@@ -286,6 +391,25 @@ void DFPT_PW::Impl::run_assemble(int q_idx)
     phon_.audit_asr("loto", q_idx, data_);
 }
 
+void DFPT_PW::Impl::run_q(int q_idx, const QResponsePlan *plan)
+{
+    run_q0_pre(q_idx, plan);
+    const int nirr = data_.get_nirr(q_idx);
+    for (int irrep = 0; irrep < nirr; ++irrep)
+    {
+        data_.set_converged(q_idx, irrep, false);
+        data_.set_current_iter(q_idx, irrep, 0);
+        while (!data_.get_converged(q_idx, irrep) && data_.get_current_iter(q_idx, irrep) < max_iter_)
+        {
+            run_displacement_irrep_pass(q_idx, irrep, plan);
+            const int next_iteration = data_.get_current_iter(q_idx, irrep) + 1;
+            data_.set_current_iter(q_idx, irrep, next_iteration);
+        }
+    }
+    run_q0_post(q_idx);
+    run_assemble(q_idx, plan);
+}
+
 void DFPT_PW::run()
 {
     ModuleBase::TITLE("DFPT_PW", "run");
@@ -293,23 +417,16 @@ void DFPT_PW::run()
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        pimpl_->run_q0_pre(q_idx);
-
-        const int nirr = pimpl_->data_.get_nirr(q_idx);
-        for (int irrep = 0; irrep < nirr; ++irrep)
+        const ModuleBase::Vector3<double> q = pimpl_->data_.get_qvec(q_idx);
+        const bool rebuild = pimpl_->wired() && q.norm2() >= 1e-20;
+        if (rebuild)
         {
-            pimpl_->data_.set_converged(q_idx, irrep, false);
-            pimpl_->data_.set_current_iter(q_idx, irrep, 0);
-            while (!pimpl_->data_.get_converged(q_idx, irrep) &&
-                   pimpl_->data_.get_current_iter(q_idx, irrep) < pimpl_->max_iter_)
-            {
-                pimpl_->run_displacement_irrep_pass(q_idx, irrep);
-                pimpl_->data_.set_current_iter(q_idx, irrep, pimpl_->data_.get_current_iter(q_idx, irrep) + 1);
-            }
+            pimpl_->run_non_gamma(q_idx);
         }
-
-        pimpl_->run_q0_post(q_idx);
-        pimpl_->run_assemble(q_idx);
+        else
+        {
+            pimpl_->run_q(q_idx, nullptr);
+        }
     }
     ModuleBase::timer::end("DFPT_PW", "run");
 }

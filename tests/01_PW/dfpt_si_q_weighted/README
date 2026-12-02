@@ -1,0 +1,1 @@
+Single-rank NC Si finite-q regression with an explicit unequal-weight k list; checks complete response support while retaining the supplied quadrature weights and per-displacement solver. This is a numerical regression, not a converged material prediction.

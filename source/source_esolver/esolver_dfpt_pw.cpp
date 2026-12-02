@@ -21,6 +21,8 @@
 #include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
 #include "source_pw/module_dfpt/dfpt_rho.h"
+#include "source_pw/module_dfpt/dfpt_symm.h"
+#include "source_pw/module_dfpt/dfpt_validation.h"
 #include "source_pw/module_dfpt/dfpt_write_dyn.h"
 #ifdef __LIBXC
 #include "source_pw/module_dfpt/dfpt_xc_analytic.h"
@@ -286,6 +288,7 @@ void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
     ModuleBase::TITLE("ESolver_DFPT_PW", "run_gs");
 
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::runner(ucell, 0);
+    ModuleDFPT::validate_scf_convergence(this->conv_esolver);
 }
 
 void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
@@ -473,9 +476,19 @@ void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
     // merge both features: myrank from dyn output (guarded wrapper),
     // vxc_r from nlcc (context-based init)
     const int myrank = ModuleBase::world_comm_domain().rank();
+    const std::vector<ModuleBase::Vector3<double>> *full_kmesh = nullptr;
+    if (this->kv.is_uniform_mp())
+    {
+        full_kmesh = &this->kv.kvec_c_full;
+    }
+    const int gs_full_mesh_count = static_cast<int>(this->kv.kvec_c_full.size());
+    const int gs_representative_count = this->stp.psi_cpu->get_nk();
+    const bool gs_time_reversal_reduced = ModuleDFPT::has_gamma_tr_reduction(
+        ModuleSymmetry::Symmetry::symm_flag, ucell.symm.nrotk, gs_full_mesh_count, gs_representative_count,
+        this->kv.kstars);
     const ModuleDFPT::DFPT_PW_InitContext ctx{&ucell, this->stp.psi_cpu, this->pw_rho, this->pw_wfc, &this->sf, &veff_r,
         &this->pelec->wg, &this->pelec->ekb, xc_adapter_, nelec_, ecutwfc_, dft_plus_u_ ? this->dftu_.get() : nullptr,
-        myrank, &vxc_r};
+        myrank, &vxc_r, full_kmesh, gs_time_reversal_reduced};
     dfpt_->init(ctx);
 }
 

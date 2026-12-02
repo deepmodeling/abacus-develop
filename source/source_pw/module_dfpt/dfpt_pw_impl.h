@@ -9,8 +9,10 @@
 #include "dfpt_pw.h"
 #include "dfpt_pw_data.h"
 #include "dfpt_q0.h"
+#include "dfpt_response_mesh.h"
 #include "dfpt_rho.h"
 #include "dfpt_stern.h"
+#include "dfpt_symm.h"
 #include "source_base/matrix.h"
 #include "source_base/module_mixing/broyden_mixing.h"
 #include "source_base/module_mixing/mixing_data.h"
@@ -58,6 +60,17 @@ class DFPT_PW::Impl
     /// when unwired)
     double solve_displacement(int q_idx, int iat, int idir);
 
+    /// Same, with an optional seed for the screening potential (the
+    /// symmetry-reduced response path restarts each displacement from
+    /// the projected orbit-averaged potential of the previous outer
+    /// pass; the default empty seed keeps the zero start, so the nosym
+    /// path is bit-identical).
+    double solve_displacement(
+        int q_idx,
+        int iat,
+        int idir,
+        const std::vector<std::complex<double>> &v_sc_seed);
+
     /// position legs Y^a_{k,v} = P_c x_a|psi_{k,v}> of the q = 0 mesh
     void solve_pos_resp(int q_idx);
 
@@ -78,7 +91,6 @@ class DFPT_PW::Impl
     friend class DFPT_PW;
 
     // ----- initialisation helpers (dfpt_pw_init.cpp) -----
-    void check_metallic_occ(const ModuleBase::matrix &wg) const;
     void setup_q_list(UnitCell &ucell);
     void init_submodules(
         const DFPT_PW_InitContext &ctx,
@@ -93,8 +105,37 @@ class DFPT_PW::Impl
     int occupied_band_count(int ik) const;
 
     // ----- run() dispatch helpers (dfpt_pw_run.cpp) -----
-    void run_q0_pre(int q_idx);
-    double run_displacement_irrep_pass(int q_idx, int irrep);
+    void run_q(int q_idx, const QResponsePlan *plan);
+    void run_q0_pre(int q_idx, const QResponsePlan *plan);
+    double run_displacement_irrep_pass(int q_idx, int irrep, const QResponsePlan *plan);
+    QResponsePlan make_response_plan(int q_idx) const;
+    void run_non_gamma(int q_idx);
+    void bind_response_basis(ModulePW::PW_Basis_K *basis);
+    void build_response_states(
+        int q_idx,
+        const QResponsePlan &plan,
+        int nbands,
+        int nocc,
+        const std::vector<int> &plane_wave_counts);
+
+    /// lazily built on the first symmetry-reduced displacement pass:
+    /// the mode-image table of the crystal operations and the FFT-grid
+    /// to G-list map the joint projection consumes
+    bool init_orbit_projection();
+
+    // Joint SCF with projected densities and one common history. A null
+    // plan preserves Gamma; finite q receives its list/projector explicitly.
+    double solve_response_orbit(int q_idx, bool electric_field, const QResponsePlan *plan);
+    void prepare_orbit_mode(int q_idx, int mode, bool electric_field);
+    void solve_orbit_mode(
+        int q_idx,
+        int mode,
+        bool electric_field,
+        const std::vector<std::complex<double>> &potential);
+
+    std::vector<ModeOpImage> orbit_ops_;
+    std::vector<int> orbit_ixyz2ipw_;
+    bool orbit_ready_ = false;
     void run_q0_post(int q_idx);
 
     /// Project the q=0 response tensors (epsilon_inf, Born charges) onto
@@ -103,7 +144,7 @@ class DFPT_PW::Impl
     /// dielec/symmatrix parity). No-op under nosym: the raw tensors stay
     /// visible as the audit channel for cross-code comparisons.
     void symmetrize_q0_tensors();
-    void run_assemble(int q_idx);
+    void run_assemble(int q_idx, const QResponsePlan *plan);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
     double sternheimer_per_band(
@@ -169,9 +210,12 @@ class DFPT_PW::Impl
     std::unique_ptr<DFPT_HamiltShift> hamilt_;
 
     psi::Psi<std::complex<double>> gs_psi_;
+    /// Set once per init from GS sampling; only Gamma bilinear completion reads it.
+    bool gs_time_reversal_reduced_ = false;
     UnitCell *ucell_ = nullptr;
     ModulePW::PW_Basis *pw_rho_ = nullptr;
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;
+    std::vector<ModuleBase::Vector3<double>> full_kmesh_fractional_;
     Structure_Factor *sf_ = nullptr;
     std::vector<double> veff_r_;
     /// ground-state XC potential (valence + core input), copied from the

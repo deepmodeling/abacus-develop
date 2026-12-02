@@ -452,6 +452,8 @@ OBJS_HAMILT_OF=kedf_tf.o\
     evolve_ofdft.o\
 
 OBJS_DFPT=dfpt_symm.o\
+    dfpt_symm_q.o\
+    dfpt_response_mesh.o\
     dfpt_hamilt_shift.o\
     dfpt_kq_basis.o\
     dfpt_metal.o\
@@ -465,10 +467,13 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_nscf.o\
     dfpt_pw.o\
     dfpt_pw_data.o\
+    dfpt_validation.o\
     dfpt_pw_data_resp.o\
     dfpt_pw_init.o\
     dfpt_pw_q0.o\
     dfpt_pw_run.o\
+    dfpt_pw_orbit.o\
+    dfpt_pw_mesh.o\
     dfpt_pw_solve.o\
     dfpt_q0.o\
     dfpt_q0_pos.o\
