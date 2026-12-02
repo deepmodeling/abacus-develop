@@ -22,6 +22,7 @@ std::string field_out_path(const std::string& output_dir, const std::size_t fiel
 
 void log_output_path(std::ostream& log, const std::string& path)
 {
+    // The native Windows C runtime provides _fullpath as its equivalent of POSIX realpath.
 #ifdef _WIN32
     char* resolved = ::_fullpath(nullptr, path.c_str(), 0);
 #else
