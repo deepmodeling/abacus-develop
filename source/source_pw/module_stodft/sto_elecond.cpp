@@ -135,15 +135,26 @@ loop:
     // Only the master rank writes it to avoid concurrent writes to one file.
     if (rank == 0)
     {
-        ModuleBase::ensure_directory(out_dir);
+        if (!ModuleBase::ensure_directory(out_dir))
+        {
+            ModuleBase::WARNING("Sto_EleCond::decide_nche", "Cannot create output directory: " + out_dir);
+        }
         const std::string chebycoef_file = out_dir + "Chebycoef.txt";
         std::ofstream cheofs(chebycoef_file.c_str());
+        if (!cheofs.is_open())
+        {
+            ModuleBase::WARNING("Sto_EleCond::decide_nche", "Cannot open file: " + chebycoef_file);
+        }
         for (int i = 1; i < nche_guess; ++i)
         {
             double error = std::abs(chet.coef_complex[i] / chet.coef_complex[0]);
             cheofs << std::setw(5) << i << std::setw(20) << error << std::endl;
         }
         cheofs.close();
+        if (cheofs.fail())
+        {
+            ModuleBase::WARNING("Sto_EleCond::decide_nche", "Failed writing file: " + chebycoef_file);
+        }
     }
 
     if (nche_new >= 1000)

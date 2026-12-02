@@ -244,7 +244,10 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
     #endif
     if (GlobalV::MY_RANK == 0)
     {
-        ModuleBase::ensure_directory(out_dir);
+        if (!ModuleBase::ensure_directory(out_dir))
+        {
+            ModuleBase::WARNING("Sto_DOS::caldos", "Cannot create output directory: " + out_dir);
+        }
         // Modes 0 and 1 reuse the fixed name (this final-only output writes once),
         // while mode 2 embeds the ionic step like the other DOS files.
         std::string dosfile = out_dir + "dos_sdft";
@@ -254,6 +257,10 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
         }
         dosfile += ".txt";
         ofsdos.open(dosfile.c_str());
+        if (!ofsdos.is_open())
+        {
+            ModuleBase::WARNING("Sto_DOS::caldos", "Cannot open DOS file: " + dosfile);
+        }
         double maxerror = 0;
         double sum = 0;
 
@@ -273,10 +280,14 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
             ofsdos << std::setw(20) << emin + ie * de << std::setw(20) << dos << std::setw(20) << sum * de
                    << std::setw(20) << tmperror << std::endl;
         }
+        ofsdos.close();
+        if (ofsdos.fail())
+        {
+            ModuleBase::WARNING("Sto_DOS::caldos", "Failed writing DOS file: " + dosfile);
+        }
         std::cout << std::endl;
         std::cout << "Finish DOS" << std::endl;
         std::cout << std::scientific << "DOS max absolute Chebyshev Error: " << maxerror << std::endl;
-        ofsdos.close();
     }
     ModuleBase::timer::end("Sto_DOS", "DOS Loop");
     ModuleBase::timer::end("Sto_DOS", "caldos");
