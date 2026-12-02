@@ -1,0 +1,29 @@
+# Example 01: Si compact H(R)/S(R) -> DeepH HDF5
+
+Self-contained example of the DeepH converter. ABACUS is run with
+`out_hsr = 4`, which writes the Hamiltonian and overlap only for atom pairs
+with non-zero orbital overlap, so the two matrices share the same sparse
+pattern as DeepH requires.
+
+## Files
+
+| file | role |
+|------|------|
+| `INPUT`, `KPT`, `STRU` | ABACUS input (needed only to re-run the SCF) |
+| `Si_dojo_6au_sz.orb`   | numerical orbital file; gives the per-atom orbital count used to build the atom->orbital table |
+| `hrs1_comp_nao.csr`    | compact H(R) text CSR output |
+| `sr_nao.csr`           | overlap S(R) text CSR output |
+| `workflow.sh`          | end-to-end driver (run ABACUS, then convert) |
+
+## Usage
+
+Convert the provided CSR files to DeepH HDF5:
+
+    bash workflow.sh
+
+Or reproduce the CSR files with ABACUS first, then convert:
+
+    bash workflow.sh /path/to/abacus
+
+Both write `deeph/overlap.h5` and `deeph/hamiltonian.h5`. See
+https://docs.deeph-pack.com/deeph-dock/en/latest/key_concepts.html#file-types-and-their-purposes
