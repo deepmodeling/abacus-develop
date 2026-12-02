@@ -12,5 +12,6 @@ Electronic Properties and Outputs
    charge
    hs_matrix
    density_matrix
+   dfpt_response_symmetry
    position_matrix
    Berry_phase

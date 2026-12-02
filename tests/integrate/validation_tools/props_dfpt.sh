@@ -107,6 +107,46 @@ run_dfpt_props() {
     echo "ERROR: run_dfpt_props: no complete phonon frequency block found in $dfpt_log (truncated output or format drift); failing the collection" >&2
     return 1
   fi
+  # Cases with response metadata in their reference also verify that the
+  # production solver actually selected the expected reduction. Existing
+  # frequency-only references keep their current property set.
+  if [ -f result.ref ] && grep -q '^dfpt_response_q' result.ref; then
+    if ! awk '
+      function fail(msg) {
+        printf "ERROR: run_dfpt_props: %s\n", msg > "/dev/stderr"
+        bad = 1
+        exit 1
+      }
+      /^ *DFPT response q #/ {
+        if (NF != 13 || $4 !~ /^#[0-9]+:$/ || $5 !~ /^[0-9]+\/[0-9]+$/ ||
+            $6 != "k" || $7 != "pairs," || $8 !~ /^[0-9]+$/ ||
+            $9 != "unitary" || $10 != "operations," || $11 !~ /^[0-9]+$/ ||
+            $12 != "antiunitary" || $13 != "operations") fail("malformed response metadata")
+        qi = $4
+        sub(/^#/, "", qi)
+        sub(/:$/, "", qi)
+        if (seen[qi]++) fail("duplicate response q index")
+        split($5, pairs, "/")
+        if (pairs[1] < 1 || pairs[2] < pairs[1]) fail("invalid response pair counts")
+        printf "dfpt_response_q%s_pairs %s\n", qi, pairs[1]
+        printf "dfpt_response_q%s_full_pairs %s\n", qi, pairs[2]
+        printf "dfpt_response_q%s_unitary %s\n", qi, $8
+        printf "dfpt_response_q%s_antiunitary %s\n", qi, $11
+        count++
+      }
+      END { if (!bad && count == 0) fail("no response metadata found") }
+    ' "$dfpt_log" >> "$props_result_file"; then
+      return 1
+    fi
+    local missing_response
+    missing_response=$(comm -23 \
+      <(awk '/^dfpt_response_q/{print $1}' result.ref | sort -u) \
+      <(awk '/^dfpt_response_q/{print $1}' "$props_result_file" | sort -u))
+    if [ -n "$missing_response" ]; then
+      echo "ERROR: run_dfpt_props: missing response keys: $missing_response" >&2
+      return 1
+    fi
+  fi
   # cross-reference guard (comparison mode only; first-time generation
   # relies on the log-derived 3*natom check above)
   local ref_file="result.ref"

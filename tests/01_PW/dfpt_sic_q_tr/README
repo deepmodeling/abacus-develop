@@ -1,0 +1,15 @@
+Finite-q time-reversal response in a C1 SiC cell without NLCC.
+
+The unshifted 3x1x1 mesh and q=(1/2,0,0) admit identity and pure time
+reversal. symmetry=0 must use two representatives for three k points,
+with one fixed point and one two-point orbit. The reference checks the
+production pair counts and both operation counts in addition to all six
+signed frequencies. Frequencies and total energy come from the complete
+symmetry=-1 list computed with the independently verified prerequisite
+binary, rather than from the reduced calculation. The ASR/LO-TO steps are
+disabled. The raw complex matrices also passed a separate elementwise
+comparison at 2e-7 + 1e-7*abs(reference) before recording this reference.
+
+The larger P1 BN 3x3x3 boundary-q study covers NLCC and independently
+compares each symmetry mode with QE; its inputs, hashes and numerical
+criteria are recorded in the feature validation report.

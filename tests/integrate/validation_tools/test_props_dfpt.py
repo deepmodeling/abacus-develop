@@ -158,5 +158,48 @@ class DFPTFrequencyCollectorTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class DFPTResponseMetadataTest(unittest.TestCase):
+    def collect(self, metadata, reference):
+        with tempfile.TemporaryDirectory(prefix="abacus-dfpt-response-") as scratch:
+            case = Path(scratch)
+            (case / "log.txt").write_text(LOG_HEADER + GOOD_FREQ_BLOCK + metadata)
+            (case / "result.ref").write_text(reference)
+            command = (
+                'source "$1"; esolver_type=dfpt; props_result_file=result.out; '
+                '> "$props_result_file"; run_dfpt_props log.txt'
+            )
+            result = subprocess.run(
+                ["bash", "-c", command, "dfpt-response-test", str(TOOLS / "props_dfpt.sh")],
+                cwd=case, capture_output=True, text=True, check=False,
+            )
+            return result, (case / "result.out").read_text()
+
+    def test_reduction_and_missing_q_are_checked(self):
+        metadata = (
+            " DFPT response q #0: 14/27 k pairs, 1 unitary operations, "
+            "1 antiunitary operations\n"
+        )
+        reference = (
+            "dfpt_response_q0_pairs 14\n"
+            "dfpt_response_q0_full_pairs 27\n"
+            "dfpt_response_q0_unitary 1\n"
+            "dfpt_response_q0_antiunitary 1\n"
+        )
+        result, output = self.collect(metadata, reference)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(output.endswith(reference))
+        for broken in ("", metadata.replace("#0:", "#1:"), metadata + metadata,
+                       metadata.replace("14/27", "28/27"),
+                       metadata.replace("1 antiunitary operations", "antiunitary")):
+            with self.subTest(metadata=broken):
+                result, _ = self.collect(broken, reference)
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_existing_frequency_only_cases_do_not_require_metadata(self):
+        result, output = self.collect("", "dfpt_freq_q0_m3 100.000000\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(output.splitlines()), 6)
+
+
 if __name__ == "__main__":
     unittest.main()
