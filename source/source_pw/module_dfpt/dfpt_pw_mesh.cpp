@@ -82,11 +82,11 @@ QResponsePlan DFPT_PW::Impl::make_response_plan(int q_idx) const
         const int z = iz > pw_rho_->nz / 2 ? iz - pw_rho_->nz : iz;
         geometry.rho_millers.push_back(ModuleBase::Vector3<int>(x, y, z));
     }
-    QResponsePlan plan = make_q_response_plan(geometry);
+    QResponsePlan plan = make_q_response_plan(geometry, false);
     if (ModuleSymmetry::Symmetry::symm_flag != 1)
     {
         geometry.space_group.clear();
-        plan = make_q_response_plan(geometry);
+        plan = make_q_response_plan(geometry, false);
         plan.fallback_reason = "spatial response symmetry disabled; full response mesh";
     }
     return plan;

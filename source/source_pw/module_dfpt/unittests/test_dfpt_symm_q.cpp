@@ -129,7 +129,7 @@ TEST(DFPTQSymmetry, DiamondBoundaryGaussianOracleAndIdempotence)
     ASSERT_EQ(group.size(), 48u);
     for (const ModuleBase::Vector3<double> &q : qpoints)
     {
-        std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+        std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, false);
         const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
         ASSERT_FALSE(ops.empty());
         const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
@@ -173,7 +173,7 @@ TEST(DFPTQSymmetry, HalfTranslationCombinesCarrierAndAtomCellPhases)
     const ModuleBase::Vector3<double> q(0.5, 0, 0);
     const ModuleBase::Matrix3 lat;
     const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
-    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, false);
     ASSERT_EQ(ops.size(), 2u);
     const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
     ASSERT_TRUE(closed);
@@ -214,7 +214,7 @@ TEST(DFPTQSymmetry, HexagonalKUsesMillerRatherThanCartesianRotations)
     const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}};
     const ModuleBase::Vector3<double> q(1.0 / 3, 1.0 / 3, 0);
     const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
-    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, false);
     ASSERT_EQ(ops.size(), 3u);
     const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
     ASSERT_TRUE(closed);
@@ -261,14 +261,14 @@ TEST(DFPTQSymmetry, MissingHarmonicsAndInvalidAtomImagesAreRejected)
     const std::vector<ModuleDFPT::ModeOpImage> group = diamond_group(lat);
     const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {0.25, 0.25, 0.25}};
     const ModuleBase::Vector3<double> q(0.5, 0, 0);
-    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, false);
     const std::vector<ModuleBase::Vector3<int>> incomplete = {{0, 0, 0}};
     const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, incomplete);
     EXPECT_FALSE(closed);
     std::vector<ModuleDFPT::ModeOpImage> invalid(1, group[0]);
     invalid[0].image_atom = {0, 0};
     const ModuleBase::Vector3<double> gamma;
-    const std::vector<ModuleDFPT::QModeOp> bad = ModuleDFPT::build_q_mode_images(invalid, positions, gamma);
+    const std::vector<ModuleDFPT::QModeOp> bad = ModuleDFPT::build_q_mode_images(invalid, positions, gamma, false);
     EXPECT_TRUE(bad.empty());
 }
 
@@ -295,7 +295,7 @@ TEST(DFPTQSymmetry, HoneycombKIncludesComplexCellPhasesOnTheSecondAtom)
     const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {1.0 / 3, 2.0 / 3, 0}};
     const ModuleBase::Vector3<double> q(1.0 / 3, 1.0 / 3, 0);
     const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
-    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, false);
     ASSERT_EQ(ops.size(), 3u);
     EXPECT_GT(std::abs(ops[1].density_mode_phase[1].imag()), 0.5);
     const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
@@ -318,7 +318,7 @@ TEST(DFPTQSymmetry, BilinearConjugatesTheColumnCellPhase)
     }
     const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {1.0 / 3, 0, 0}, {2.0 / 3, 0, 0}};
     const ModuleBase::Vector3<double> q(1.0 / 3, 0, 0);
-    const std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    const std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, false);
     ASSERT_EQ(ops.size(), 3u);
     ModuleBase::ComplexMatrix matrix(9, 9, true);
     matrix(0, 3) = 1;
@@ -330,4 +330,138 @@ TEST(DFPTQSymmetry, BilinearConjugatesTheColumnCellPhase)
     EXPECT_NEAR(std::abs(matrix(3, 6) - 1.0 / 3), 0, 1e-12);
     EXPECT_NEAR(std::abs(matrix(6, 0) - wrapped), 0, 1e-12);
     EXPECT_NEAR(std::abs(matrix(0, 6) - std::conj(wrapped)), 0, 1e-12);
+}
+
+TEST(DFPTQAntiunitary, DiamondGaussianAndRealLinearProjection)
+{
+    const ModuleBase::Matrix3 lat(0, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 0);
+    const std::vector<ModuleDFPT::ModeOpImage> group = diamond_group(lat);
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {0.25, 0.25, 0.25}};
+    const std::vector<ModuleBase::Vector3<double>> qpoints = {{0.5, 0, 0}, {0, 0.5, 0.5}, {0.173, 0.117, 0.071}};
+    const int expected[3] = {12, 16, 1};
+    int point = 0;
+    for (const ModuleBase::Vector3<double> &q : qpoints)
+    {
+        std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, true);
+        int unitary = 0;
+        int antiunitary = 0;
+        for (const ModuleDFPT::QModeOp &op : ops)
+        {
+            unitary += !op.conjugate;
+            antiunitary += op.conjugate;
+        }
+        EXPECT_EQ(unitary, expected[point]);
+        EXPECT_EQ(antiunitary, expected[point]);
+        const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
+        const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
+        ASSERT_TRUE(closed);
+        const Modes exact = gaussian_derivatives(lat, q, positions, millers);
+        for (const ModuleDFPT::QModeOp &op : ops)
+        {
+            const std::vector<ModuleDFPT::QModeOp> single = {op};
+            Modes transformed;
+            ModuleDFPT::project_q_drho_modes(exact, single, transformed);
+            expect_same(exact, transformed);
+        }
+        ModuleBase::ComplexMatrix physical(6, 6, true);
+        for (int row = 0; row < 6; ++row)
+        {
+            for (int column = 0; column < 6; ++column)
+            {
+                for (size_t ig = 0; ig < millers.size(); ++ig)
+                {
+                    physical(row, column) += std::conj(exact[row][ig]) * exact[column][ig];
+                }
+            }
+        }
+        const ModuleBase::ComplexMatrix reference = physical;
+        ModuleDFPT::reconstruct_q_matrix(ops, physical);
+        for (int row = 0; row < 6; ++row)
+        {
+            for (int column = 0; column < 6; ++column)
+            {
+                const double difference = std::abs(physical(row, column) - reference(row, column));
+                EXPECT_LT(difference, 2e-12);
+            }
+        }
+        Modes arbitrary = exact;
+        for (size_t mode = 0; mode < arbitrary.size(); ++mode)
+        {
+            for (size_t ig = 0; ig < millers.size(); ++ig)
+            {
+                const double real_argument = 0.31 * mode + ig;
+                const double imaginary_argument = 0.27 * ig - mode;
+                const double real_part = std::sin(real_argument);
+                const double imaginary_part = std::cos(imaginary_argument);
+                arbitrary[mode][ig] += std::complex<double>(real_part, imaginary_part);
+            }
+        }
+        Modes once;
+        Modes twice;
+        ModuleDFPT::project_q_drho_modes(arbitrary, ops, once);
+        ModuleDFPT::project_q_drho_modes(once, ops, twice);
+        expect_same(once, twice);
+        ModuleBase::ComplexMatrix matrix(6, 6, true);
+        for (int row = 0; row < 6; ++row)
+        {
+            for (int column = 0; column < 6; ++column)
+            {
+                const double real_argument = 0.31 * row + 0.17 * column;
+                const double imaginary_argument = 0.53 * row - 0.27 * column;
+                const double real_part = std::sin(real_argument);
+                const double imaginary_part = std::cos(imaginary_argument);
+                matrix(row, column) = std::complex<double>(real_part, imaginary_part);
+            }
+        }
+        ModuleDFPT::reconstruct_q_matrix(ops, matrix);
+        const ModuleBase::ComplexMatrix projected = matrix;
+        ModuleDFPT::reconstruct_q_matrix(ops, matrix);
+        double imaginary_max = 0.0;
+        for (int row = 0; row < 6; ++row)
+        {
+            for (int column = 0; column < 6; ++column)
+            {
+                const double error = std::abs(matrix(row, column) - projected(row, column));
+                EXPECT_LT(error, 2e-12);
+                const double imaginary = std::abs(matrix(row, column).imag());
+                imaginary_max = std::max(imaginary_max, imaginary);
+            }
+        }
+        if (point == 2)
+        {
+            EXPECT_GT(imaginary_max, 0.01); // A legal antiunitary member does not make generic-q M real.
+        }
+        ++point;
+    }
+}
+
+TEST(DFPTQAntiunitary, HalfTranslationAndConjugationKeepTheSamePhysicalOracle)
+{
+    ModuleDFPT::ModeOpImage identity;
+    identity.rot_cart = ModuleBase::Matrix3();
+    identity.kg = ModuleBase::Matrix3();
+    identity.image_atom = {0, 1};
+    ModuleDFPT::ModeOpImage half = identity;
+    half.gtrans_frac = ModuleBase::Vector3<double>(0.5, 0, 0);
+    half.image_atom = {1, 0};
+    const std::vector<ModuleDFPT::ModeOpImage> group = {identity, half};
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {0.5, 0, 0}};
+    const ModuleBase::Vector3<double> q(0.5, 0, 0);
+    const ModuleBase::Matrix3 lat;
+    const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
+    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q, true);
+    ASSERT_EQ(ops.size(), 4u);
+    const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
+    ASSERT_TRUE(closed);
+    const Modes exact = gaussian_derivatives(lat, q, positions, millers);
+    Modes projected;
+    ModuleDFPT::project_q_drho_modes(exact, ops, projected);
+    expect_same(exact, projected);
+    Modes arbitrary = exact;
+    arbitrary[0][0] += std::complex<double>(1, 2);
+    Modes once;
+    Modes twice;
+    ModuleDFPT::project_q_drho_modes(arbitrary, ops, once);
+    ModuleDFPT::project_q_drho_modes(once, ops, twice);
+    expect_same(once, twice);
 }

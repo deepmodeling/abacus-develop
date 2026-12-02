@@ -55,7 +55,7 @@ ModuleDFPT::QResponseGeometry geometry()
 TEST(DFPTResponseMesh, UsesTheSameLittleGroupForListAndProjection)
 {
     const ModuleDFPT::QResponseGeometry input = geometry();
-    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input);
+    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input, false);
     EXPECT_TRUE(plan.fallback_reason.empty());
     EXPECT_EQ(plan.full_mesh_size, 27);
     EXPECT_EQ(plan.ops.size(), 4u);
@@ -91,7 +91,7 @@ TEST(DFPTResponseMesh, MissingRhoSupportChoosesActualFullList)
 {
     ModuleDFPT::QResponseGeometry input = geometry();
     input.rho_millers.clear();
-    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input);
+    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input, false);
     EXPECT_FALSE(plan.fallback_reason.empty());
     EXPECT_TRUE(plan.ops.empty());
     EXPECT_TRUE(plan.active_rho_indices.empty());
@@ -109,12 +109,12 @@ TEST(DFPTResponseMesh, IncompatibleFftOrKMeshChoosesFullList)
 {
     ModuleDFPT::QResponseGeometry input = geometry();
     input.fft_grid[0] = 10;
-    const ModuleDFPT::QResponsePlan fft = ModuleDFPT::make_q_response_plan(input);
+    const ModuleDFPT::QResponsePlan fft = ModuleDFPT::make_q_response_plan(input, false);
     EXPECT_TRUE(fft.ops.empty());
     EXPECT_EQ(fft.pairs.size(), 27u);
     input = geometry();
     input.full_mesh.pop_back();
-    const ModuleDFPT::QResponsePlan k = ModuleDFPT::make_q_response_plan(input);
+    const ModuleDFPT::QResponsePlan k = ModuleDFPT::make_q_response_plan(input, false);
     EXPECT_TRUE(k.ops.empty());
     EXPECT_EQ(k.pairs.size(), 26u);
 }
@@ -123,11 +123,78 @@ TEST(DFPTResponseMesh, GenericQDoesNotImplicitlyReduceWithTimeReversal)
 {
     ModuleDFPT::QResponseGeometry input = geometry();
     input.q = ModuleBase::Vector3<double>(0.173, 0.277, 0.311);
-    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input);
+    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input, false);
     EXPECT_EQ(plan.pairs.size(), 27u);
     EXPECT_TRUE(plan.ops.empty());
     const std::vector<std::vector<std::complex<double>>> values = {{{1, 2}}, {{3, 4}}, {{5, 6}}};
     std::vector<std::vector<std::complex<double>>> projected;
     ModuleDFPT::project_q_response(values, plan, projected);
     EXPECT_EQ(values, projected);
+}
+
+TEST(DFPTResponseMesh, PureTimeReversalUsesFourteenOfTwentySevenPairs)
+{
+    ModuleDFPT::QResponseGeometry input = geometry();
+    input.space_group.resize(1); // C1: no spatial reduction is available.
+    const ModuleDFPT::QResponsePlan disabled = ModuleDFPT::make_q_response_plan(input, false);
+    const ModuleDFPT::QResponsePlan enabled = ModuleDFPT::make_q_response_plan(input, true);
+    EXPECT_EQ(disabled.pairs.size(), 27u);
+    EXPECT_TRUE(disabled.ops.empty());
+    ASSERT_EQ(enabled.ops.size(), 2u);
+    EXPECT_FALSE(enabled.ops[0].conjugate);
+    EXPECT_TRUE(enabled.ops[1].conjugate);
+    EXPECT_EQ(enabled.pairs.size(), 14u);
+    int total = 0;
+    int self_pairs = 0;
+    for (const ModuleDFPT::KQPair &pair : enabled.pairs)
+    {
+        total += pair.orbit_size;
+        self_pairs += pair.orbit_size == 1;
+        EXPECT_LE(pair.orbit_size, 2);
+    }
+    EXPECT_EQ(total, 27);
+    EXPECT_EQ(self_pairs, 1);
+    input.q = ModuleBase::Vector3<double>(0.173, 0.117, 0.071);
+    const ModuleDFPT::QResponsePlan generic = ModuleDFPT::make_q_response_plan(input, true);
+    EXPECT_EQ(generic.pairs.size(), 27u);
+    EXPECT_TRUE(generic.ops.empty()); // Pure TR cannot keep this q fixed.
+}
+
+TEST(DFPTResponseMesh, TimeReversalSelfPairsAreNotDoubled)
+{
+    ModuleDFPT::QResponseGeometry input = geometry();
+    input.space_group.resize(1);
+    input.full_mesh.clear();
+    for (int x = 0; x < 2; ++x)
+    {
+        for (int y = 0; y < 2; ++y)
+        {
+            for (int z = 0; z < 2; ++z)
+            {
+                const double kx = 0.5 * x;
+                const double ky = 0.5 * y;
+                const double kz = 0.5 * z;
+                const ModuleBase::Vector3<double> point(kx, ky, kz);
+                input.full_mesh.push_back(point);
+            }
+        }
+    }
+    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input, true);
+    ASSERT_EQ(plan.ops.size(), 2u);
+    ASSERT_EQ(plan.pairs.size(), 8u);
+    for (const ModuleDFPT::KQPair &pair : plan.pairs)
+    {
+        EXPECT_EQ(pair.orbit_size, 1);
+    }
+}
+
+TEST(DFPTResponseMesh, MissingAntiunitaryKImageChoosesTheCompleteList)
+{
+    ModuleDFPT::QResponseGeometry input = geometry();
+    input.space_group.resize(1);
+    input.full_mesh[1].z += 0.01;
+    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input, true);
+    EXPECT_TRUE(plan.ops.empty());
+    EXPECT_EQ(plan.pairs.size(), input.full_mesh.size());
+    EXPECT_FALSE(plan.fallback_reason.empty());
 }

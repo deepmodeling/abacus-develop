@@ -34,7 +34,7 @@ struct QResponsePlan
     int full_mesh_size;
 };
 
-QResponsePlan make_q_response_plan(const QResponseGeometry &geometry);
+QResponsePlan make_q_response_plan(const QResponseGeometry &geometry, bool include_time_reversal);
 
 /// Embed/project the closed active support without discarding a physical
 /// coefficient outside it. Empty/trivial operation sets return the input.

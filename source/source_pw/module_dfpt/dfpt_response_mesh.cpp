@@ -47,7 +47,9 @@ bool mesh_closed(const QResponseGeometry &geometry, const std::vector<QModeOp> &
         }
         for (const ModuleBase::Vector3<double> &point : geometry.full_mesh)
         {
-            const ModuleBase::Vector3<double> rotated = point * op.spatial.kg;
+            const double sign = op.conjugate ? -1.0 : 1.0;
+            const ModuleBase::Vector3<double> spatial_image = point * op.spatial.kg;
+            const ModuleBase::Vector3<double> rotated = spatial_image * sign;
             bool found = false;
             for (const ModuleBase::Vector3<double> &candidate : geometry.full_mesh)
             {
@@ -68,7 +70,7 @@ bool mesh_closed(const QResponseGeometry &geometry, const std::vector<QModeOp> &
 }
 } // namespace
 
-QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
+QResponsePlan make_q_response_plan(const QResponseGeometry &geometry, bool include_time_reversal)
 {
     QResponsePlan plan;
     plan.full_mesh_size = static_cast<int>(geometry.full_mesh.size());
@@ -81,15 +83,16 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
         pair.orbit_size = 1;
         plan.pairs.push_back(pair);
     }
-    std::vector<QModeOp> ops = build_q_mode_images(geometry.space_group, geometry.positions, geometry.q);
+    std::vector<QModeOp> ops =
+        build_q_mode_images(geometry.space_group, geometry.positions, geometry.q, include_time_reversal);
     if (ops.empty())
     {
-        plan.fallback_reason = "no valid unitary mode-action table";
+        plan.fallback_reason = "no valid finite-q mode-action table";
         return plan;
     }
     if (ops.size() == 1)
     {
-        plan.fallback_reason = "trivial unitary little group";
+        plan.fallback_reason = "trivial finite-q little group";
         return plan;
     }
     if (!mesh_closed(geometry, ops))
@@ -150,11 +153,13 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
         return plan;
     }
     std::vector<ModuleBase::Matrix3> direct;
+    const ModuleBase::Matrix3 inversion(-1, 0, 0, 0, -1, 0, 0, 0, -1);
     for (const QModeOp &op : ops)
     {
         const ModuleBase::Matrix3 inverse = op.spatial.kg.Inverse();
         const ModuleBase::Matrix3 direct_rotation = inverse.Transpose();
-        direct.push_back(direct_rotation);
+        const ModuleBase::Matrix3 k_rotation = op.conjugate ? inversion * direct_rotation : direct_rotation;
+        direct.push_back(k_rotation);
     }
     const int nops = static_cast<int>(direct.size());
     plan.pairs = kq_pair_reps(geometry.lattice, direct.data(), nops, geometry.q, geometry.full_mesh);
