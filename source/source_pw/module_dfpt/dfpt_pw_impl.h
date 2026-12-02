@@ -9,6 +9,7 @@
 #include "dfpt_pw.h"
 #include "dfpt_pw_data.h"
 #include "dfpt_q0.h"
+#include "dfpt_qstar.h"
 #include "dfpt_response_mesh.h"
 #include "dfpt_rho.h"
 #include "dfpt_stern.h"
@@ -146,6 +147,7 @@ class DFPT_PW::Impl
     void symmetrize_q0_tensors();
     void run_assemble(int q_idx, const QResponsePlan *plan);
     void finalize_q_matrix(int q_idx);
+    void setup_q_star_plan(int symmetry_mode);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
     double sternheimer_per_band(
@@ -208,6 +210,7 @@ class DFPT_PW::Impl
     DFPT_Q0 q0_;
     DFPT_Metal metal_;
     ModuleCell::QList qlist_;
+    QStarPlan q_star_plan_;
     std::unique_ptr<DFPT_HamiltShift> hamilt_;
 
     psi::Psi<std::complex<double>> gs_psi_;

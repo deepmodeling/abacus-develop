@@ -74,6 +74,40 @@ void QList::generate_mesh(UnitCell& ucell, ModuleSymmetry::Symmetry& symm,
     }
 }
 
+void QList::generate_full_mesh(
+    UnitCell &ucell,
+    ModuleSymmetry::Symmetry &symm,
+    const std::vector<int> &mp_grid,
+    bool use_irreps)
+{
+    if (mp_grid.size() != 3 || mp_grid[0] <= 0 || mp_grid[1] <= 0 || mp_grid[2] <= 0)
+    {
+        ModuleBase::WARNING_QUIT("QList::generate_full_mesh", "mp_grid must contain three positive dimensions.");
+    }
+    this->is_mp = true;
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        this->nmp[direction] = mp_grid[direction];
+    }
+    const double offset[3] = {0.0, 0.0, 0.0};
+    this->Monkhorst_Pack(this->nmp, offset, 0);
+    this->nkstot_nospin = this->nkstot;
+    this->nks = this->nkstot;
+    this->normalize_wk(1);
+    this->kvec_d2c(ucell.G);
+    this->kvec_c_full = this->kvec_c;
+    this->kc_done = true;
+    if (use_irreps)
+    {
+        this->get_irreps(ucell, symm);
+    }
+    else
+    {
+        this->nirr_.clear();
+        this->irrep_modes_.clear();
+    }
+}
+
 void QList::read_from_file(const std::string& filename, UnitCell& ucell) {
     std::ifstream ifq(filename.c_str());
     if (!ifq)

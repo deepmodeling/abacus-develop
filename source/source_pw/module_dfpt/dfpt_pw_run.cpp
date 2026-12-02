@@ -420,8 +420,30 @@ void DFPT_PW::run()
     ModuleBase::TITLE("DFPT_PW", "run");
     ModuleBase::timer::start("DFPT_PW", "run");
     const int nq = pimpl_->qlist_.get_nq();
+    const bool planned = static_cast<int>(pimpl_->q_star_plan_.images.size()) == nq;
+    int independent = 0;
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
+        const int source = planned ? pimpl_->q_star_plan_.images[q_idx].source : q_idx;
+        if (source >= 0 && source < q_idx)
+        {
+            const QStarImage &image = pimpl_->q_star_plan_.images[q_idx];
+            ModuleBase::ComplexMatrix matrix = pimpl_->data_.get_dynmat_raw(source);
+            const int size = 3 * pimpl_->ucell_->nat;
+            if (matrix.nr != size || matrix.nc != size)
+            {
+                ModuleBase::WARNING_QUIT("DFPT_PW::run", "missing solved q-star source matrix");
+            }
+            reconstruct_q_star_matrix(image, matrix);
+            pimpl_->data_.set_dynmat(q_idx, matrix);
+            pimpl_->data_.set_dynmat_raw(q_idx, matrix);
+            pimpl_->finalize_q_matrix(q_idx);
+            const char *kind = image.operation.conjugate ? "antiunitary" : "unitary";
+            std::cout << " DFPT q-star q #" << q_idx << " reconstructed from #" << source << " using " << kind
+                      << " operation" << std::endl;
+            continue;
+        }
+        ++independent;
         const ModuleBase::Vector3<double> q = pimpl_->data_.get_qvec(q_idx);
         const bool rebuild = pimpl_->wired() && q.norm2() >= 1e-20;
         if (rebuild)
@@ -432,6 +454,10 @@ void DFPT_PW::run()
         {
             pimpl_->run_q(q_idx, nullptr);
         }
+    }
+    if (planned)
+    {
+        std::cout << " DFPT q-star: " << independent << "/" << nq << " q points solved" << std::endl;
     }
     ModuleBase::timer::end("DFPT_PW", "run");
 }

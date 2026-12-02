@@ -55,6 +55,15 @@ public:
     void generate_mesh(UnitCell& ucell, ModuleSymmetry::Symmetry& symm,
                        const std::vector<int>& mp_grid, bool use_irreps);
 
+    /// Generate the complete Gamma-centered mesh and optional irrep metadata.
+    /// No star folding: consumers retain every output q slot and select
+    /// their own symmetry-compatible independently solved representatives.
+    void generate_full_mesh(
+        UnitCell &ucell,
+        ModuleSymmetry::Symmetry &symm,
+        const std::vector<int> &mp_grid,
+        bool use_irreps);
+
     /**
      * @brief Read q-points from a q-points file.
      *

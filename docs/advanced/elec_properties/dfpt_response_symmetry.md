@@ -43,7 +43,20 @@ response support is not closed. Explicit nonuniform k weights in mode -1
 are retained. Symmetry does not relax ground-state, occupied-subspace or
 response convergence requirements.
 
-This response reduction does not reconstruct unsolved q-star members.
+For an automatic `dfpt_qmesh`, all Gamma-centered mesh points remain in
+the output. Equivalent q-star members are reconstructed from a converged
+representative's raw complex force-constant matrix. Each target then enters
+the same ASR and diagonalization steps. Direction-dependent LO-TO corrections
+are applied separately at Gamma. Explicit `dfpt_qfile` lists keep independent
+point-by-point solves, including arbitrary ordering when q0 tensors are off.
+
+The q-star planner requires closure of the full q/k meshes and FFT grid.
+It also conservatively requires the integer bounding boxes of the physical
+q+G response spheres to fit the signed FFT grid. If any check fails, every q
+is independently solved. The log identifies each reconstructed target and
+reports the actual number of independent solves. This reconstructs complete
+force constants and dyn files; it does not reconstruct dvscf fields.
+
 The supported scope remains nonmagnetic insulating PW NC LDA/GGA,
 including nonlinear core corrections. Magnetic, metallic, USPP, SOC and
 distributed response extensions require separate validation.

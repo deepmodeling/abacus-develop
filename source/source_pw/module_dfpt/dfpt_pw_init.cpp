@@ -19,6 +19,7 @@
 #include "source_base/tool_title.h"
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -29,6 +30,7 @@ namespace ModuleDFPT
 
 void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
 {
+    q_star_plan_ = QStarPlan();
     if (!qfile_.empty())
     {
         qlist_.read_from_file(qfile_, ucell);
@@ -40,7 +42,7 @@ void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
     else
     {
         std::vector<int> mp_grid = {nqx_, nqy_, nqz_};
-        qlist_.generate_mesh(ucell, ucell.symm, mp_grid, true);
+        qlist_.generate_full_mesh(ucell, ucell.symm, mp_grid, true);
     }
     // The uniform E-field response (q0) pipeline runs at q index 0 and is
     // only defined at Gamma, and the dyn-file polar tensors plus LO-TO
@@ -52,7 +54,8 @@ void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
     // The unwired q-list skeleton does not consume a ground-state IBZ mesh.
     if (pw_rho_ != nullptr && pw_wfc_ != nullptr && sf_ != nullptr)
     {
-        const bool ibz_requested = ModuleSymmetry::Symmetry::symm_flag != -1;
+        const int symmetry_mode = ModuleSymmetry::Symmetry::symm_flag;
+        const bool ibz_requested = symmetry_mode != -1;
         for (int iq = 0; iq < qlist_.get_nq(); ++iq)
         {
             const ModuleBase::Vector3<double> q_fractional = qlist_.get_q(iq);
@@ -61,6 +64,61 @@ void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
                 validate_response_symmetry(q_fractional, ibz_requested);
             }
         }
+        if (qfile_.empty())
+        {
+            setup_q_star_plan(symmetry_mode);
+        }
+    }
+}
+
+void DFPT_PW::Impl::setup_q_star_plan(int symmetry_mode)
+{
+    QStarGeometry geometry;
+    geometry.lattice = ucell_->latvec;
+    geometry.kpoints = full_kmesh_fractional_;
+    geometry.fft_grid[0] = pw_rho_->nx;
+    geometry.fft_grid[1] = pw_rho_->ny;
+    geometry.fft_grid[2] = pw_rho_->nz;
+    geometry.valence_response_cutoff = 4.0 * ecutwfc_ / ucell_->tpiba2;
+    for (int point = 0; point < qlist_.get_nq(); ++point)
+    {
+        const ModuleBase::Vector3<double> q = qlist_.get_q(point);
+        geometry.qpoints.push_back(q);
+    }
+    for (int atom = 0; atom < ucell_->nat; ++atom)
+    {
+        const int type = ucell_->iat2it[atom];
+        const int index = ucell_->iat2ia[atom];
+        geometry.positions.push_back(ucell_->atoms[type].taud[index]);
+    }
+    const int nops = symmetry_mode == 1 ? ucell_->symm.nrotk : 0;
+    if (symmetry_mode == 1)
+    {
+        std::vector<std::vector<int>> images(nops, std::vector<int>(ucell_->nat));
+        for (int op = 0; op < nops; ++op)
+        {
+            for (int atom = 0; atom < ucell_->nat; ++atom)
+            {
+                images[op][atom] = ucell_->symm.get_rotated_atom(op, atom);
+            }
+        }
+        geometry.space_group =
+            build_mode_images(ucell_->latvec, ucell_->symm.gmatrix, ucell_->symm.gtrans, images, nops, ucell_->nat);
+    }
+    else
+    {
+        ModeOpImage identity;
+        for (int atom = 0; atom < ucell_->nat; ++atom)
+        {
+            identity.image_atom.push_back(atom);
+        }
+        geometry.space_group.assign(1, identity);
+    }
+    const bool include_time_reversal = false;
+    q_star_plan_ = make_q_star_plan(geometry, include_time_reversal);
+    if (!q_star_plan_.fallback_reason.empty())
+    {
+        std::cout << " DFPT full q mesh: " << q_star_plan_.fallback_reason << std::endl;
     }
 }
 

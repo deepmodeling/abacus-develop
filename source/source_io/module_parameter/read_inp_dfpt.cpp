@@ -19,7 +19,10 @@ void ReadInput::item_dfpt()
                            "commensurate with the ground-state k mesh (the k+q occupied "
                            "states are obtained by an nscf diagonalization). For example, a "
                            "4x4x4 KPT mesh admits dfpt_qmesh values of 1, 2, 3, or 4 along "
-                           "each direction. This parameter is ignored when dfpt_qfile is set.";
+                           "each direction. All mesh points remain in the output; equivalent q "
+                           "matrices are reconstructed from converged representatives when the "
+                           "q/k/FFT discretization permits. Otherwise every q is solved. This "
+                           "parameter is ignored when dfpt_qfile is set.";
         item.default_value = "1 1 1";
         item.read_value = [](const Input_Item &item, Parameter &para)
         {

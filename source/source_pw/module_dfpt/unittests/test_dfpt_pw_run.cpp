@@ -66,7 +66,7 @@ class DFPT_PWRunTest : public ::testing::Test
 
 TEST_F(DFPT_PWRunTest, RunsPerIrrepLoopForAllQ)
 {
-    dfpt.set_qmesh(2, 2, 2); // reduced to 4 irreducible q in O_h
+    dfpt.set_qmesh(2, 2, 2); // All eight output slots remain visible.
     dfpt.set_max_iter(10);
     psi::Psi<std::complex<double>> psi;
     // skeleton mode: no bases wired (design-phase fallback of the irrep loop)
@@ -75,9 +75,10 @@ TEST_F(DFPT_PWRunTest, RunsPerIrrepLoopForAllQ)
         nullptr, 1.0, 15.0, nullptr, 0);
     dfpt.run();
 
-    // each of the 4 irreducible q points must expose 3*nat phonon modes
+    // The unwired path independently fills every full-mesh q slot.
+    ASSERT_EQ(dfpt.get_nq(), 8);
     const int expected_modes = 3 * ucell.nat;
-    for (int q_idx = 0; q_idx < 4; ++q_idx)
+    for (int q_idx = 0; q_idx < 8; ++q_idx)
     {
         EXPECT_EQ(dfpt.get_phonon_freq(q_idx).size(), expected_modes);
     }
