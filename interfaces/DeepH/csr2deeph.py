@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Convert ABACUS compact H(R)/S(R) text CSR output (out_hsr=4) into the
+HDF5 files required by the DeepH interface.
+
+DeepH expects one HDF5 file per quantity (overlap.h5, hamiltonian.h5, ...)
+sharing an identical ``atom_pairs`` array, where each atom-pair block of the
+real-space matrix is stored contiguously.  See
+https://docs.deeph-pack.com/deeph-dock/en/latest/key_concepts.html#file-types-and-their-purposes
+
+Usage:
+    python3 csr2deeph.py CASE_DIR [OUTPUT_DIR]
+
+CASE_DIR must contain the STRU and INPUT files plus the compact matrices
+``hrs1_comp_nao.csr`` and ``sr_nao.csr`` (either directly or under
+``CASE_DIR/OUT*``).  The atom -> orbital-offset table (``iat2iwt``) is
+reconstructed from STRU together with the numerical orbital files located
+through the ``orbital_dir`` keyword of INPUT.
+
+Outputs (written into OUTPUT_DIR, default ``CASE_DIR/deeph``):
+    overlap.h5, hamiltonian.h5
+Only nspin = 1 is currently handled (hrs1_comp_nao.csr).
+"""
+
+import os
+import re
+import sys
+
+import numpy as np
+
+try:
+    import h5py
+except ImportError:
+    sys.exit("error: h5py is required (pip install h5py)")
+
+RY_TO_EV = 13.605693122994
+HA_TO_EV = 2.0 * RY_TO_EV
+
+
+def _is_int(tok):
+    try:
+        int(tok)
+        return True
+    except ValueError:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Numerical orbital file: number of atomic orbitals per element
+# ---------------------------------------------------------------------------
+def count_orbitals_per_atom(orb_path):
+    """Return the number of AOs of one atom by summing (2*L+1) over the
+    L/N orbital-index rows of an ABACUS numerical orbital file."""
+    norb = 0
+    in_table = False
+    with open(orb_path) as fh:
+        for line in fh:
+            cols = line.split()
+            if len(cols) == 3 and cols[0] == "Type" and cols[1] == "L":
+                in_table = True
+                continue
+            if in_table:
+                # The first row after the header is the (Type, L, N) index
+                # row of this block; the radial-mesh floats that follow are
+                # not integers, so the flag is cleared right after.
+                if len(cols) == 3 and all(_is_int(c) for c in cols):
+                    norb += 2 * int(cols[1]) + 1
+                in_table = False
+    if norb == 0:
+        raise ValueError("no L/N orbital table parsed from %s" % orb_path)
+    return norb
+
+
+# ---------------------------------------------------------------------------
+# STRU / INPUT parsing
+# ---------------------------------------------------------------------------
+def _block(text, name):
+    m = re.search(r"^\s*%s\s*\n(.*?)(?=^\s*[A-Z_]+\s*$|\Z)" % name,
+                  text, re.M | re.S)
+    return m.group(1) if m else ""
+
+
+def read_input_value(input_path, key):
+    """Return the value token of ``key`` in an ABACUS INPUT file, or None."""
+    if not os.path.isfile(input_path):
+        return None
+    with open(input_path) as fh:
+        for line in fh:
+            line = line.split("#")[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            if parts and parts[0] == key and len(parts) > 1:
+                return parts[1]
+    return None
+
+
+def parse_stru(case_dir):
+    """Return (iat2iwt, norb_atom) for the atoms in STRU order.
+
+    iat2iwt[i]  : 0-based global orbital offset of atom i
+    norb_atom[i]: number of AOs of atom i
+    """
+    stru_path = os.path.join(case_dir, "STRU")
+    with open(stru_path) as fh:
+        text = fh.read()
+
+    def clean_lines(name):
+        out = []
+        for ln in _block(text, name).splitlines():
+            ln = ln.split("//")[0].strip()  # strip trailing // comments
+            if ln:
+                out.append(ln)
+        return out
+
+    species = [ln.split()[0] for ln in clean_lines("ATOMIC_SPECIES")]
+    orb_files = [ln.split()[0] for ln in clean_lines("NUMERICAL_ORBITAL")]
+    if len(orb_files) != len(species):
+        raise ValueError("NUMERICAL_ORBITAL / ATOMIC_SPECIES length mismatch")
+
+    # orbital_dir from INPUT, relative to the case directory
+    input_path = os.path.join(case_dir, "INPUT")
+    orb_dir = read_input_value(input_path, "orbital_dir") or "./"
+    orb_dir = os.path.normpath(os.path.join(case_dir, orb_dir))
+
+    norb_of_species = {}
+    for sym, orb in zip(species, orb_files):
+        norb_of_species[sym] = count_orbitals_per_atom(os.path.join(orb_dir, orb))
+
+    pos = clean_lines("ATOMIC_POSITIONS")
+    if pos and pos[0].split()[0].lower() in ("direct", "cartesian"):
+        pos = pos[1:]
+    norb_atom = []
+    i = 0
+    while i < len(pos):
+        sym = pos[i].split()[0]
+        natom = int(pos[i + 2].split()[0])
+        norb_atom.extend([norb_of_species[sym]] * natom)
+        i += 3 + natom
+
+    iat2iwt = np.zeros(len(norb_atom), dtype=np.int64)
+    off = 0
+    for a, n in enumerate(norb_atom):
+        iat2iwt[a] = off
+        off += n
+    return iat2iwt, np.array(norb_atom, dtype=np.int64)
+
+
+# ---------------------------------------------------------------------------
+# ABACUS text CSR parsing
+# ---------------------------------------------------------------------------
+def parse_csr(path):
+    """Parse an ABACUS H(R)/S(R) text CSR file.
+
+    Returns (nwfc, blocks, efermi_eV); blocks is a list of
+    ((Rx, Ry, Rz), dense (nwfc, nwfc) array) with the matrix of that R cell.
+    """
+    with open(path) as fh:
+        lines = fh.read().splitlines()
+
+    nwfc = nR = None
+    efermi_ev = None
+    data_start = None
+    for idx, ln in enumerate(lines):
+        if "E_Fermi" in ln:
+            m = re.search(r"E_Fermi\s*=\s*([-\d.eE+]+)", ln)
+            if m:
+                efermi_ev = float(m.group(1))
+        if "number of localized basis" in ln:
+            nwfc = int(ln.split("#")[0].split()[0])
+        if "number of Bravais lattice vector R" in ln:
+            nR = int(ln.split("#")[0].split()[0])
+            data_start = idx + 1
+            break
+    if nwfc is None or nR is None:
+        raise ValueError("header parse failed in %s" % path)
+
+    blocks = []
+    i = data_start
+    while i < len(lines) and len(blocks) < nR:
+        cols = lines[i].split()
+        if len(cols) == 4 and all(_is_int(c) for c in cols):
+            rx, ry, rz, nnz = map(int, cols)
+            i += 1
+            vals, col_idx, row_ptr = [], [], []
+            section = None
+            while i < len(lines):
+                tag = lines[i].strip()
+                if tag.startswith("# CSR values"):
+                    section = "v"
+                elif tag.startswith("# CSR column indices"):
+                    section = "c"
+                elif tag.startswith("# CSR row pointers"):
+                    section = "r"
+                elif tag and not tag.startswith("#"):
+                    nums = tag.split()
+                    if section == "v":
+                        vals.extend(float(x) for x in nums)
+                    elif section == "c":
+                        col_idx.extend(int(x) for x in nums)
+                    elif section == "r":
+                        row_ptr.extend(int(x) for x in nums)
+                        if len(row_ptr) == nwfc + 1:
+                            break
+                i += 1
+            dense = np.zeros((nwfc, nwfc))
+            for r in range(nwfc):
+                for p in range(row_ptr[r], row_ptr[r + 1]):
+                    dense[r, col_idx[p]] = vals[p]
+            blocks.append(((rx, ry, rz), dense))
+        i += 1
+    if len(blocks) != nR:
+        raise ValueError("expected %d R blocks, parsed %d in %s"
+                         % (nR, len(blocks), path))
+    return nwfc, blocks, efermi_ev
+
+
+# ---------------------------------------------------------------------------
+# Atom-pair block assembly + HDF5 writing
+# ---------------------------------------------------------------------------
+def assemble_atom_pairs(blocks, iat2iwt, norb_atom):
+    """Build the DeepH arrays from per-R dense blocks.
+
+    Returns (atom_pairs, chunk_shapes, entries) where
+      atom_pairs   : (N, 5) int64 [Rx, Ry, Rz, i_atom, j_atom] (0-based)
+      chunk_shapes : (N, 2) int64 (n_i, n_j)
+      entries      : (total,) float64, row-major concatenation of all blocks
+    Blocks are ordered by (i_atom, j_atom, R) for a deterministic layout.
+    """
+    natom = len(iat2iwt)
+    lo = iat2iwt
+    hi = iat2iwt + norb_atom
+
+    atom_pairs = []
+    chunk_shapes = []
+    chunks = []
+    for ia in range(natom):
+        for ja in range(natom):
+            ni, nj = norb_atom[ia], norb_atom[ja]
+            for (r, dense) in blocks:
+                sub = dense[lo[ia]:hi[ia], lo[ja]:hi[ja]]
+                if not np.any(sub):
+                    # keep the block anyway: H/S share the sparse pattern, and
+                    # a structurally-present but zero block must still appear
+                    # so atom_pairs stays identical across files.
+                    pass
+                atom_pairs.append([r[0], r[1], r[2], ia, ja])
+                chunk_shapes.append([ni, nj])
+                chunks.append(sub.reshape(-1))
+    atom_pairs = np.array(atom_pairs, dtype=np.int64)
+    chunk_shapes = np.array(chunk_shapes, dtype=np.int64)
+    entries = np.concatenate(chunks) if chunks else np.zeros(0)
+    return atom_pairs, chunk_shapes, entries
+
+
+def write_h5(path, atom_pairs, chunk_shapes, entries, fermi_ha=None):
+    boundaries = np.zeros(len(chunk_shapes) + 1, dtype=np.int64)
+    boundaries[1:] = np.cumsum(chunk_shapes[:, 0] * chunk_shapes[:, 1])
+    with h5py.File(path, "w") as f:
+        f.create_dataset("atom_pairs", data=atom_pairs)
+        f.create_dataset("chunk_shapes", data=chunk_shapes)
+        f.create_dataset("chunk_boundaries", data=boundaries)
+        f.create_dataset("entries", data=entries)
+        if fermi_ha is not None:
+            info = f.create_group("info")
+            info.attrs["fermi_level"] = fermi_ha
+
+
+def find_matrix(case_dir, name):
+    for cand in (os.path.join(case_dir, name),
+                 os.path.join(case_dir, "OUT.autotest", name)):
+        if os.path.isfile(cand):
+            return cand
+    # fall back to any OUT* directory
+    for d in sorted(os.listdir(case_dir)):
+        cand = os.path.join(case_dir, d, name)
+        if d.startswith("OUT") and os.path.isfile(cand):
+            return cand
+    raise FileNotFoundError("cannot find %s under %s" % (name, case_dir))
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    case_dir = os.path.abspath(sys.argv[1])
+    out_dir = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 \
+        else os.path.join(case_dir, "deeph")
+    os.makedirs(out_dir, exist_ok=True)
+
+    iat2iwt, norb_atom = parse_stru(case_dir)
+    print("atoms: %d, iat2iwt: %s" % (len(norb_atom), iat2iwt.tolist()))
+
+    h_path = find_matrix(case_dir, "hrs1_comp_nao.csr")
+    s_path = find_matrix(case_dir, "sr_nao.csr")
+    nwfc_h, h_blocks, efermi_ev = parse_csr(h_path)
+    nwfc_s, s_blocks, _ = parse_csr(s_path)
+    if nwfc_h != nwfc_s:
+        raise ValueError("H and S basis dimension mismatch")
+    nwfc = nwfc_h
+    if int(iat2iwt[-1] + norb_atom[-1]) != nwfc:
+        raise ValueError("sum of atomic orbitals %d != nwfc %d"
+                         % (int(iat2iwt[-1] + norb_atom[-1]), nwfc))
+    print("nwfc=%d, %d H blocks, %d S blocks" % (nwfc, len(h_blocks), len(s_blocks)))
+
+    fermi_ha = (efermi_ev / HA_TO_EV) if efermi_ev is not None else None
+
+    s_ap, s_cs, s_en = assemble_atom_pairs(s_blocks, iat2iwt, norb_atom)
+    h_ap, h_cs, h_en = assemble_atom_pairs(h_blocks, iat2iwt, norb_atom)
+    if not (np.array_equal(s_ap, h_ap) and np.array_equal(s_cs, h_cs)):
+        raise ValueError("H and S atom_pairs / chunk_shapes differ")
+
+    ovlp = os.path.join(out_dir, "overlap.h5")
+    ham = os.path.join(out_dir, "hamiltonian.h5")
+    write_h5(ovlp, s_ap, s_cs, s_en)
+    write_h5(ham, h_ap, h_cs, h_en, fermi_ha)
+    print("wrote %s (%d atom-pair blocks)" % (ovlp, len(s_ap)))
+    print("wrote %s" % ham)
+    if fermi_ha is not None:
+        print("fermi level: %.6f eV -> %.6f Ha" % (efermi_ev, fermi_ha))
+
+
+if __name__ == "__main__":
+    main()
