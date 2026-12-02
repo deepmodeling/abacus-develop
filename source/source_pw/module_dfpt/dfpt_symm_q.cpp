@@ -32,6 +32,51 @@ ModuleBase::Vector3<double> integer_image(const ModuleBase::Vector3<double> &val
 }
 } // namespace
 
+bool build_q_mode_image(
+    const ModeOpImage &spatial,
+    const std::vector<ModuleBase::Vector3<double>> &positions_fractional,
+    const ModuleBase::Vector3<double> &source_q,
+    const ModuleBase::Vector3<double> &target_q,
+    bool conjugate,
+    QModeOp &op)
+{
+    const int nat = static_cast<int>(positions_fractional.size());
+    const double sign = conjugate ? -1.0 : 1.0;
+    const ModuleBase::Vector3<double> rotated = source_q * spatial.kg;
+    const ModuleBase::Vector3<double> shift = rotated * sign - target_q;
+    if (nat == 0 || !integral(shift) || static_cast<int>(spatial.image_atom.size()) != nat)
+    {
+        return false;
+    }
+    QModeOp candidate;
+    candidate.spatial = spatial;
+    candidate.conjugate = conjugate;
+    candidate.q_shift = integer_image(shift);
+    candidate.density_mode_phase.resize(nat);
+    const ModuleBase::Matrix3 direct = spatial.kg.Inverse().Transpose();
+    std::vector<bool> seen(nat, false);
+    for (int atom = 0; atom < nat; ++atom)
+    {
+        const int image = spatial.image_atom[atom];
+        if (image < 0 || image >= nat || seen[image])
+        {
+            return false;
+        }
+        seen[image] = true;
+        const ModuleBase::Vector3<double> translation =
+            positions_fractional[atom] * direct + spatial.gtrans_frac - positions_fractional[image];
+        if (!integral(translation))
+        {
+            return false;
+        }
+        const ModuleBase::Vector3<double> cell = integer_image(translation);
+        const double argument = ModuleBase::TWO_PI * (target_q * cell);
+        candidate.density_mode_phase[atom] = std::polar(1.0, argument);
+    }
+    op = candidate;
+    return true;
+}
+
 std::vector<QModeOp> build_q_mode_images(
     const std::vector<ModeOpImage> &space_group,
     const std::vector<ModuleBase::Vector3<double>> &positions_fractional,
@@ -39,11 +84,6 @@ std::vector<QModeOp> build_q_mode_images(
     bool include_time_reversal)
 {
     std::vector<QModeOp> result;
-    const int nat = static_cast<int>(positions_fractional.size());
-    if (nat == 0)
-    {
-        return result;
-    }
     const int branches = include_time_reversal ? 2 : 1;
     for (const ModeOpImage &spatial : space_group)
     {
@@ -57,34 +97,12 @@ std::vector<QModeOp> build_q_mode_images(
             {
                 continue;
             }
-            if (static_cast<int>(spatial.image_atom.size()) != nat)
+            QModeOp op;
+            const bool valid =
+                build_q_mode_image(spatial, positions_fractional, q_fractional, q_fractional, conjugate, op);
+            if (!valid)
             {
                 return std::vector<QModeOp>();
-            }
-            QModeOp op;
-            op.spatial = spatial;
-            op.conjugate = conjugate;
-            op.q_shift = integer_image(shift);
-            op.density_mode_phase.resize(nat);
-            const ModuleBase::Matrix3 direct = spatial.kg.Inverse().Transpose();
-            std::vector<bool> seen(nat, false);
-            for (int atom = 0; atom < nat; ++atom)
-            {
-                const int image = spatial.image_atom[atom];
-                if (image < 0 || image >= nat || seen[image])
-                {
-                    return std::vector<QModeOp>();
-                }
-                seen[image] = true;
-                const ModuleBase::Vector3<double> translation =
-                    positions_fractional[atom] * direct + spatial.gtrans_frac - positions_fractional[image];
-                if (!integral(translation))
-                {
-                    return std::vector<QModeOp>();
-                }
-                const ModuleBase::Vector3<double> cell = integer_image(translation);
-                const double argument = ModuleBase::TWO_PI * (q_fractional * cell);
-                op.density_mode_phase[atom] = std::polar(1.0, argument);
             }
             result.push_back(op);
         }

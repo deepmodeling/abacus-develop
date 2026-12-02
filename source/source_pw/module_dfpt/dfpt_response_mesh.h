@@ -34,6 +34,12 @@ struct QResponsePlan
     int full_mesh_size;
 };
 
+/// Check the actual k mesh and FFT grid under the selected signed operations.
+/// Shared by per-q reduction and reconstruction between different q points.
+bool response_mesh_closed(
+    const std::vector<QModeOp> &ops, const std::vector<ModuleBase::Vector3<double>> &full_mesh,
+    const int (&fft_grid)[3]);
+
 QResponsePlan make_q_response_plan(const QResponseGeometry &geometry, bool include_time_reversal);
 
 /// Embed/project the closed active support without discarding a physical

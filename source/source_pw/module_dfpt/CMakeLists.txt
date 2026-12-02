@@ -17,6 +17,7 @@ set(SOURCES
     dfpt_stern.cpp
     dfpt_symm.cpp
     dfpt_symm_q.cpp
+    dfpt_qstar.cpp
     dfpt_response_mesh.cpp
     dfpt_validation.cpp
     dfpt_nscf.cpp
@@ -40,6 +41,7 @@ set(HEADERS
     dfpt_stern.h
     dfpt_nscf.h
     dfpt_symm_q.h
+    dfpt_qstar.h
     dfpt_response_mesh.h
     dfpt_rho.h
     dfpt_phon.h

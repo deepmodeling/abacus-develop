@@ -465,3 +465,63 @@ TEST(DFPTQAntiunitary, HalfTranslationAndConjugationKeepTheSamePhysicalOracle)
     ModuleDFPT::project_q_drho_modes(once, ops, twice);
     expect_same(once, twice);
 }
+
+TEST(DFPTQStarRepresentation, DiamondSourceToTargetGaussianGramMatrix)
+{
+    const ModuleBase::Matrix3 lattice(0, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 0);
+    const std::vector<ModuleDFPT::ModeOpImage> group = diamond_group(lattice);
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {0.25, 0.25, 0.25}};
+    const std::vector<ModuleBase::Vector3<double>> sources = {{0.173, 0.117, 0.071}, {0.5, 0, 0}};
+    for (const ModuleBase::Vector3<double> &source : sources)
+    {
+        const std::vector<ModuleBase::Vector3<int>> source_millers = harmonics(lattice, source);
+        const Modes source_values = gaussian_derivatives(lattice, source, positions, source_millers);
+        ModuleBase::ComplexMatrix source_matrix(6, 6, true);
+        for (int row = 0; row < 6; ++row)
+        {
+            for (int column = 0; column < 6; ++column)
+            {
+                for (size_t ig = 0; ig < source_millers.size(); ++ig)
+                {
+                    source_matrix(row, column) += std::conj(source_values[row][ig]) * source_values[column][ig];
+                }
+            }
+        }
+        for (const ModuleDFPT::ModeOpImage &spatial : group)
+        {
+            for (int branch = 0; branch < 2; ++branch)
+            {
+                const bool conjugate = branch == 1;
+                const double sign = conjugate ? -1.0 : 1.0;
+                const ModuleBase::Vector3<double> rotated = source * spatial.kg;
+                ModuleBase::Vector3<double> target = rotated * sign;
+                for (int direction = 0; direction < 3; ++direction)
+                {
+                    target[direction] -= std::floor(target[direction] + 0.5);
+                }
+                ModuleDFPT::QModeOp operation;
+                const bool valid =
+                    ModuleDFPT::build_q_mode_image(spatial, positions, source, target, conjugate, operation);
+                ASSERT_TRUE(valid);
+                const std::vector<ModuleBase::Vector3<int>> target_millers = harmonics(lattice, target);
+                const Modes target_values = gaussian_derivatives(lattice, target, positions, target_millers);
+                ModuleBase::ComplexMatrix transformed = source_matrix;
+                const std::vector<ModuleDFPT::QModeOp> single = {operation};
+                ModuleDFPT::reconstruct_q_matrix(single, transformed);
+                for (int row = 0; row < 6; ++row)
+                {
+                    for (int column = 0; column < 6; ++column)
+                    {
+                        std::complex<double> exact;
+                        for (size_t ig = 0; ig < target_millers.size(); ++ig)
+                        {
+                            exact += std::conj(target_values[row][ig]) * target_values[column][ig];
+                        }
+                        const double error = std::abs(transformed(row, column) - exact);
+                        EXPECT_LT(error, 2e-12);
+                    }
+                }
+            }
+        }
+    }
+}

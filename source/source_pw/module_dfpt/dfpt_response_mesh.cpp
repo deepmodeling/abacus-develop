@@ -22,7 +22,11 @@ ModuleBase::Vector3<double> wrap(const ModuleBase::Vector3<double> &value)
     return result;
 }
 
-bool mesh_closed(const QResponseGeometry &geometry, const std::vector<QModeOp> &ops)
+} // namespace
+
+bool response_mesh_closed(
+    const std::vector<QModeOp> &ops, const std::vector<ModuleBase::Vector3<double>> &full_mesh,
+    const int (&fft_grid)[3])
 {
     for (const QModeOp &op : ops)
     {
@@ -31,27 +35,27 @@ bool mesh_closed(const QResponseGeometry &geometry, const std::vector<QModeOp> &
             {direct.e31, direct.e32, direct.e33}};
         for (int j = 0; j < 3; ++j)
         {
-            const bool translation_fits = integer(geometry.fft_grid[j] * op.spatial.gtrans_frac[j]);
+            const bool translation_fits = integer(fft_grid[j] * op.spatial.gtrans_frac[j]);
             if (!translation_fits)
             {
                 return false;
             }
             for (int i = 0; i < 3; ++i)
             {
-                const double scale = rotation[i][j] * geometry.fft_grid[j] / geometry.fft_grid[i];
+                const double scale = rotation[i][j] * fft_grid[j] / fft_grid[i];
                 if (!integer(scale))
                 {
                     return false;
                 }
             }
         }
-        for (const ModuleBase::Vector3<double> &point : geometry.full_mesh)
+        for (const ModuleBase::Vector3<double> &point : full_mesh)
         {
             const double sign = op.conjugate ? -1.0 : 1.0;
             const ModuleBase::Vector3<double> spatial_image = point * op.spatial.kg;
             const ModuleBase::Vector3<double> rotated = spatial_image * sign;
             bool found = false;
-            for (const ModuleBase::Vector3<double> &candidate : geometry.full_mesh)
+            for (const ModuleBase::Vector3<double> &candidate : full_mesh)
             {
                 const ModuleBase::Vector3<double> difference = rotated - candidate;
                 if (integer(difference.x) && integer(difference.y) && integer(difference.z))
@@ -68,7 +72,6 @@ bool mesh_closed(const QResponseGeometry &geometry, const std::vector<QModeOp> &
     }
     return true;
 }
-} // namespace
 
 QResponsePlan make_q_response_plan(const QResponseGeometry &geometry, bool include_time_reversal)
 {
@@ -95,7 +98,7 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry, bool inclu
         plan.fallback_reason = "trivial finite-q little group";
         return plan;
     }
-    if (!mesh_closed(geometry, ops))
+    if (!response_mesh_closed(ops, geometry.full_mesh, geometry.fft_grid))
     {
         plan.fallback_reason = "k mesh or FFT grid is not closed under the little group";
         return plan;

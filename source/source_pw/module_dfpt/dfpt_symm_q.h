@@ -23,6 +23,17 @@ struct QModeOp
     std::vector<std::complex<double>> harmonic_phase; ///< exp(-i*2pi*(q+G_image).t)
 };
 
+/// Build a single source-q -> target-q action. The integer shift is
+/// sign*source_q*kg-target_q; atom cell phases use target_q. Return false
+/// on an invalid reciprocal or atom mapping, leaving op unchanged.
+bool build_q_mode_image(
+    const ModeOpImage &spatial,
+    const std::vector<ModuleBase::Vector3<double>> &positions_fractional,
+    const ModuleBase::Vector3<double> &source_q,
+    const ModuleBase::Vector3<double> &target_q,
+    bool conjugate,
+    QModeOp &op);
+
 /// Filter a complete mode-action table on sign*q*kg=q+integer and validate
 /// the forward atom images, including their cell translations. Empty on
 /// invalid input. Time-reversal members are included only when explicitly enabled.
