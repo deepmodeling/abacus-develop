@@ -250,8 +250,25 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                 if(!this->pw_cache_.allocated())
                 {
                     initial_hs = 1;
-                    this->pw_cache_.allocate_gpu(nbands, nk, size_becp);
+                    this->pw_cache_.allocate_gpu(nbands, nk, size_becp, nkb);
                     this->pw_cache_.lambda_in_sub() = this->state_.get_sc_lambda();
+
+                    // Finish all H/S projections before optional caches can consume their scratch space.
+                    for (int ik = 0; ik < nk; ++ik)
+                    {
+                        psi_t->fix_k(ik);
+                        auto* h_k = this->pw_cache_.h_k(ik, nbands);
+                        auto* s_k = this->pw_cache_.s_k(ik, nbands);
+                        auto* becp_k = this->pw_cache_.becp_k(ik, size_becp);
+                        op.update_k(ik);
+                        hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::cal_hs_subspace(
+                            op,
+                            psi_t[0],
+                            h_k,
+                            s_k,
+                            diag_comm);
+                        base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(becp_k, onsite_p->get_becp(), size_becp);
+                    }
                 }
 #if defined(__CUDA)
                 hsolver::FixedOverlapSubspace* fixed_overlap = nullptr;
@@ -270,11 +287,12 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                 }
                 bool batch_response = false;
                 if (fixed_overlap && nk > 1) { batch_response = fixed_overlap->prepare_batch(); }
+                std::complex<double>* becp_pointer = this->pw_cache_.response_projectors();
 #else
                 const bool batch_response = false;
-#endif
                 std::complex<double>* becp_pointer = nullptr;
                 base_device::memory::resize_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(becp_pointer, size_becp);
+#endif
                 for (int ik = 0; ik < nk; ++ik)
                 {
                     psi_t->fix_k(ik);
@@ -282,17 +300,6 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                     std::complex<double>* h_k = this->pw_cache_.h_k(ik, nbands);
                     std::complex<double>* s_k = this->pw_cache_.s_k(ik, nbands);
                     std::complex<double>* becp_k = this->pw_cache_.becp_k(ik, size_becp);
-                    if(initial_hs)
-                    {
-                        op.update_k(ik);
-                        hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::cal_hs_subspace(
-                            op,
-                            psi_t[0],
-                            h_k,
-                            s_k,
-                            diag_comm);
-                        base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(becp_k, onsite_p->get_becp(), size_becp);
-                    }
                     const std::complex<double>* response_h = h_k;
                     const std::complex<double>* response_projectors = becp_k;
 #if defined(__CUDA)
@@ -355,7 +362,9 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                     }
                 }
 #endif
+#if !defined(__CUDA)
                 base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(becp_pointer);
+#endif
                 base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(h_tmp);
                 base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(s_tmp);
             }

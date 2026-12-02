@@ -12,6 +12,7 @@
 #include <cassert>
 #include <complex>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -51,7 +52,7 @@ class FixedOverlapSubspace::Batch
     using Complex = std::complex<double>;
 
     Batch(int points, int bands, cusolverDnHandle_t handle)
-        : points_(points), bands_(bands), handle_(handle), status_(points)
+        : points_(points), bands_(bands), handle_(handle)
     {
         assert(points > 1 && bands > 0);
         const std::size_t matrix_count = std::size_t(points) * bands * bands;
@@ -70,7 +71,15 @@ class FixedOverlapSubspace::Batch
             release();
             return;
         }
-        host_work_.resize(host_bytes_);
+        try
+        {
+            status_.resize(points);
+            host_work_.resize(host_bytes_);
+        }
+        catch (const std::bad_alloc&)
+        {
+            release();
+        }
     }
 
     ~Batch() { release(); }
@@ -283,7 +292,8 @@ bool FixedOverlapSubspace::prepare_batch()
 #if CUSOLVER_VERSION >= 11703
     assert(available());
     if (points_ <= 1) { return false; }
-    if (!batch_) { batch_ = std::make_unique<Batch>(points_, bands_, solver.handle); }
+    if (!batch_) { batch_.reset(new (std::nothrow) Batch(points_, bands_, solver.handle)); }
+    if (!batch_) { return false; }
     return batch_->available();
 #else
     return false;

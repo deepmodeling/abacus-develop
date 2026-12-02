@@ -208,10 +208,8 @@ void calculate_delta_hcc(ScState& state,
             offset += nh_iat[iat];
         }
         const int sign = state.npol_ == 2 ? 1 : spin_sign_at(state, pelec, ik);
-        double* d_lambda = nullptr;
-        Complex* d_ps = nullptr;
-        base_device::memory::resize_memory_op<double, base_device::DEVICE_GPU>()(d_lambda, 3 * nkb);
-        base_device::memory::resize_memory_op<Complex, base_device::DEVICE_GPU>()(d_ps, rows * nbands);
+        double* d_lambda = cache.response_lambda();
+        Complex* d_ps = cache.response_projectors();
         base_device::memory::synchronize_memory_op<double, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
             d_lambda, coefficients.data(), coefficients.size());
         hamilt::spin_constraint_projectors_gpu(nbands, state.npol_, nkb, sign, d_lambda, becp_k, d_ps);
@@ -230,8 +228,6 @@ void calculate_delta_hcc(ScState& state,
                                                                &ModuleBase::ONE,
                                                                h_tmp,
                                                                nbands);
-        base_device::memory::delete_memory_op<double, base_device::DEVICE_GPU>()(d_lambda);
-        base_device::memory::delete_memory_op<Complex, base_device::DEVICE_GPU>()(d_ps);
         ModuleBase::timer::end("spinconstrain::SpinConstrain", "calculate_delta_hcc");
         return;
     }
@@ -540,6 +536,13 @@ void update_psi_charge_pw_gpu(ScState& state,
         lambda_for_hcc = state.get_sc_lambda().data();
     }
 
+#if defined(__CUDA)
+    // The response loop is complete; wavefunction updates use the original
+    // H/S/projector matrices and have no use for the orthonormal copies.
+    delete static_cast<hsolver::FixedOverlapSubspace*>(cache.fixed_overlap);
+    cache.fixed_overlap = nullptr;
+#endif
+
     // Davidson diagonalizes the complete initial subspace itself. An invertible
     // rotation before that solve leaves the span unchanged, so skip the explicit
     // subspace update. Density-only updates and other solvers still need it.
@@ -579,13 +582,6 @@ void update_psi_charge_pw_gpu(ScState& state,
         base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(h_tmp);
         base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(s_tmp);
     }
-
-#if defined(__CUDA)
-    // The response loop is complete; wavefunction updates use the original
-    // H/S/projector matrices and have no use for the orthonormal copies.
-    delete static_cast<hsolver::FixedOverlapSubspace*>(cache.fixed_overlap);
-    cache.fixed_overlap = nullptr;
-#endif
 
     // Free GPU memory for saved subspace data
     cache.release_gpu();

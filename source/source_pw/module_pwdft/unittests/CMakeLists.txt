@@ -1,3 +1,11 @@
+if(USE_CUDA)
+  addtest(
+    TARGET MODULE_PW_projector_fold
+    LIBS parameter base device container planewave CUDA::cudart CUDA::cublas CUDA::cufft
+    KEEP_FEATURE_DEFINITIONS __CUDA
+    SOURCES test_projector_fold.cpp ../kernels/cuda/projector_fold.cu)
+endif()
+
 abacus_disable_feature_definitions(__MLALGO)
 abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
