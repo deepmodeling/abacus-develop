@@ -216,15 +216,20 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
     }
 
     const int iter_limit = this->scf_iter_limit(istep);
-    int occupation_size = 0;
-    if (this->inp_->dft_plus_u && this->dftu_->has_occ_mixer())
-    {
-        occupation_size = this->dftu_->occ_mixer().flat_size();
-    }
     const bool mixing_restarted = module_charge::chgmixing_ks_pw(
-        iter, iter_limit, this->p_chgmix, occupation_size, *this->inp_);
+        iter, iter_limit, this->p_chgmix, *this->inp_);
     if (this->inp_->dft_plus_u)
     {
+        // Prepare occupation history after charge-mixer initialization and
+        // before the first DFT+U occupation update of this SCF pass.
+        if (iter == 1 && this->dftu_->has_occ_mixer())
+        {
+            const int occupation_size = this->dftu_->occ_mixer().flat_size();
+            if (occupation_size > 0)
+            {
+                this->p_chgmix->allocate_mixing_uom(occupation_size);
+            }
+        }
         const Plus_U_Base::URampingStatus ramp
             = this->dftu_->update_uramping_stage(mixing_restarted, mag_converged, std::cout);
         if (mixing_restarted && ramp.active && !ramp.at_target)

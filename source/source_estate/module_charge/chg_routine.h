@@ -57,7 +57,6 @@ void chgmixing_ks(const int iter,
 bool chgmixing_ks_pw(const int iter,
         const int iter_limit,
         Charge_Mixing* p_chgmix,
-        const int occupation_size, ///< flat auxiliary occupation buffer size; zero when unused
         const Input_para& inp); // input parameters
 
 /// Prepare LCAO mixing/DMR history and report the same restart event.

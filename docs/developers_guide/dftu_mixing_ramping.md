@@ -51,8 +51,10 @@ still blocks advancement. LCAO retains its existing advancement policy and
 initial-U notice. Output streams are explicit dependencies.
 
 The charge routines prepare mixing histories and report restart events; they
-do not access DFT+U objects. PW supplies its auxiliary occupation-buffer size
-explicitly. The SCF solver connects the restart event to DFT+U and re-arms
+do not access DFT+U objects or receive occupation-buffer dimensions. The PW
+solver allocates the auxiliary occupation history on the first electronic step
+after charge-mixer initialization and before the first occupation update.
+The SCF solver connects the restart event to DFT+U and re-arms
 threshold scheduling while U remains below target, including a blocked PW
 advance. U updates still precede the existing occupation/Hubbard construction.
 

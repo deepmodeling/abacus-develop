@@ -189,7 +189,6 @@ void module_charge::chgmixing_ks(const int iter,
 bool module_charge::chgmixing_ks_pw(const int iter,
         const int iter_limit,
         Charge_Mixing* p_chgmix,
-        const int occupation_size,
         const Input_para& inp)
 {
     ModuleBase::TITLE("module_charge", "chgmixing_ks_pw");
@@ -198,10 +197,6 @@ bool module_charge::chgmixing_ks_pw(const int iter,
     {
         p_chgmix->init_mixing();
         p_chgmix->reset_scf_history(iter_limit);
-        if (occupation_size > 0)
-        {
-            p_chgmix->allocate_mixing_uom(occupation_size);
-        }
     }
 
     const bool restarted = iter == p_chgmix->mixing_restart_step && inp.mixing_restart > 0.0;
