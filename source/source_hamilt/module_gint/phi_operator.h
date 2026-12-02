@@ -74,6 +74,11 @@ class PhiOperator
         const bool is_symm,
         double *const phi_dm) const; // phi_dm(ir,iwt)
 
+    // Read packed values using block offsets from the grid-local layout.
+    template <typename T>
+    void phi_mul_dm(const T *phi, const HContainer<double> &layout, const T *values,
+                    bool is_symm, double *phi_dm) const;
+
     // result(ir,iwt) = phi(ir,iwt) * vl(ir)
     template <typename T>
     void phi_mul_vldr3(
@@ -141,6 +146,9 @@ class PhiOperator
     }
 
   private:
+    template <typename T, typename Lookup>
+    void phi_mul_dm_impl(const T *phi, const Lookup &lookup, bool is_symm, double *phi_dm) const;
+
     void init_atom_pair_idx_();
 
     // get the index of the first and the last meshgrid that both atom a and atom b affect

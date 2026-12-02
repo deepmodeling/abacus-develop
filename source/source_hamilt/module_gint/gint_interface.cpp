@@ -1,5 +1,6 @@
 #include "gint_interface.h"
 #include "gint_drho.h"
+#include "gint_rho.h"
 #include "gint_fvl_meta.h"
 #include "gint_tau.h"
 #include "gint_vl_metagga.h"
@@ -97,20 +98,45 @@ void cal_gint_drho(
     gint_drho.cal_gint();
 }
 
-void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau)
+static void integrate_tau(const GintInfo &info, const std::vector<HContainer<double>> &local,
+                          double **tau, double **rho)
 {
 #ifdef __CUDA
-    if (Gint::get_gint_info().use_gpu())
+    if (info.use_gpu())
     {
-        Gint_tau_gpu gint_tau(dm_vec, nspin, tau);
-        gint_tau.cal_gint();
+        // Tau always uses fp64. Only fp32 rho needs its own converted device buffer.
+        if (rho && info.get_exec_precision() == GintPrecision::fp32)
+        {
+            cal_gint_rho_local(info, local, rho, true);
+            rho = nullptr;
+        }
+        cal_tau_gpu_local(info, local, tau, rho);
+        return;
     }
-    else
 #endif
+    if (rho)
     {
-        Gint_tau gint_tau(dm_vec, nspin, tau);
-        gint_tau.cal_gint();
+        cal_gint_rho_local(info, local, rho, true);
     }
+    cal_tau_local(info, local, tau);
+}
+
+void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin, double **rho, double **tau)
+{
+    ModuleBase::timer::start("Gint", "cal_gint_rho_tau");
+    const auto &info = Gint::get_gint_info();
+    const auto local = prepare_grid_dm(info, dm_vec, nspin);
+    integrate_tau(info, local, tau, rho);
+    ModuleBase::timer::end("Gint", "cal_gint_rho_tau");
+}
+
+void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau)
+{
+    ModuleBase::timer::start("Gint", "cal_gint_tau");
+    const auto &info = Gint::get_gint_info();
+    const auto local = prepare_grid_dm(info, dm_vec, nspin);
+    integrate_tau(info, local, tau, nullptr);
+    ModuleBase::timer::end("Gint", "cal_gint_tau");
 }
 
 void cal_gint_fvl(

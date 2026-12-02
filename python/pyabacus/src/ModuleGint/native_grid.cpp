@@ -352,24 +352,15 @@ void NativeGrid::integrate_vl(const double *potential)
     ModuleGint::cal_gint_vl(*info_, potential, &matrix_);
 }
 
-void NativeGrid::rho(const double *values, double *density, bool symmetric)
-{
-    if (size_ != 0)
-    {
-        std::copy_n(values, size_, matrix_.get_wrapper());
-    }
-    integrate_rho(density, symmetric);
-}
-
-void NativeGrid::integrate_rho(double *density, bool symmetric)
+void NativeGrid::rho(const double *values, double *density, bool symmetric) const
 {
     std::fill_n(density, info_->get_local_mgrid_num(), 0.0);
     if (size_ == 0)
     {
         return;
     }
-    const std::vector<hamilt::HContainer<double> *> dm{&matrix_};
-    ModuleGint::cal_gint_rho(*info_, dm, 1, &density, symmetric);
+    const std::vector<const double *> dm{values};
+    ModuleGint::cal_gint_rho_local(*info_, matrix_, dm, &density, symmetric);
 }
 
 void NativeGrid::dvlocal(const double *potential, double *values) const
@@ -458,6 +449,6 @@ void NativeGrid::gamma_rho(const double *dm, double *density)
             std::copy_n(row, block.cols, destination);
         }
     }
-    integrate_rho(density, false);
+    rho(packed, density, false);
 }
 } // namespace pyabacus

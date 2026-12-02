@@ -215,6 +215,8 @@ def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, 
     assert ref.keys() <= seen
     # A nonsymmetric DM detects a backend that silently takes the Hermitian shortcut.
     dm = np.random.default_rng(7).standard_normal(vl.size)
+    snapshot = dm.copy()
+    dm.setflags(write=False)
     rho = a.cal_gint_rho(dm)
     np.testing.assert_allclose(a.grid_weight * np.sum(rho * field), dm @ vl, atol=3e-12)
     rho_symmetric = a.cal_gint_rho(vl, symmetric=True)
@@ -239,6 +241,7 @@ def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, 
     np.testing.assert_allclose(a.cal_gint_vl(2 * field), 2 * vl, atol=2e-12)
     np.testing.assert_allclose(a.cal_gint_rho(-dm), -rho, atol=3e-12)
     np.testing.assert_equal(a.cal_gint_rho(np.zeros_like(dm)), np.zeros(mesh))
+    np.testing.assert_array_equal(dm, snapshot)
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])

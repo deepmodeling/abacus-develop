@@ -347,10 +347,11 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
 }
 
 template <typename Real>
+template <typename LayoutReal>
 void PhiOperatorGpu<Real>::phi_mul_dm(
     const Real *phi_d,
     const Real *dm_d,
-    const HContainer<Real> &dm,
+    const HContainer<LayoutReal> &dm,
     const bool is_symm,
     double *phi_dm_d)
 {
@@ -507,6 +508,10 @@ void PhiOperatorGpu<Real>::phi_dot_dphi_r(
         gint_gpu_vars_->atom_nw_d, svl_d);
     CHECK_LAST_CUDA_ERROR("kernel launch");
 }
+
+template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const HContainer<float> &, bool, double *);
+template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const HContainer<double> &, bool, double *);
+template void PhiOperatorGpu<double>::phi_mul_dm(const double *, const double *, const HContainer<double> &, bool, double *);
 
 // Explicit instantiations
 template class PhiOperatorGpu<double>;

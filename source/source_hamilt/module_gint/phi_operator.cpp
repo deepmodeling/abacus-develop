@@ -304,6 +304,27 @@ void PhiOperator::phi_mul_dm(
     const bool is_symm,
     double *const phi_dm) const
 {
+    const auto lookup = [&dm](int i, int j, const Vec3i &r) -> const Tin * {
+        const auto *block = dm.find_matrix(i, j, r);
+        return block ? block->get_pointer() : nullptr;
+    };
+    phi_mul_dm_impl(phi, lookup, is_symm, phi_dm);
+}
+
+template <typename T>
+void PhiOperator::phi_mul_dm(const T *phi, const HContainer<double> &layout, const T *values,
+                             bool is_symm, double *phi_dm) const
+{
+    const auto lookup = [&layout, values](int i, int j, const Vec3i &r) -> const T * {
+        const auto *block = layout.find_matrix(i, j, r);
+        return block ? values + (block->get_pointer() - layout.get_wrapper()) : nullptr;
+    };
+    phi_mul_dm_impl(phi, lookup, is_symm, phi_dm);
+}
+
+template <typename Tin, typename Lookup>
+void PhiOperator::phi_mul_dm_impl(const Tin *phi, const Lookup &lookup, bool is_symm, double *phi_dm) const
+{
     std::vector<Tin> scratch;
     Tin *target = phi_mul_dm_scratch_(phi_dm, scratch, rows_ * cols_);
     ModuleBase::GlobalFunc::ZEROS(target, rows_ * cols_);
@@ -315,11 +336,11 @@ void PhiOperator::phi_mul_dm(
 
         if (is_symm)
         {
-            const hamilt::BaseMatrix<Tin>* const dm_mat = dm.find_matrix(atom_i->get_iat(), atom_i->get_iat(), 0, 0, 0);
+            const Tin *dm_block = lookup(atom_i->get_iat(), atom_i->get_iat(), Vec3i(0, 0, 0));
             constexpr Tin alpha = 1.0;
             constexpr Tin beta = 1.0;
             BlasConnector::symm_cm(
-                'L', 'U', atoms_phi_len_[i], rows_, alpha, dm_mat->get_pointer(), atoms_phi_len_[i],
+                'L', 'U', atoms_phi_len_[i], rows_, alpha, dm_block, atoms_phi_len_[i],
                 &phi[0 * cols_ + atoms_startidx_[i]], cols_, beta, &target[0 * cols_ + atoms_startidx_[i]], cols_);
         }
 
@@ -329,9 +350,9 @@ void PhiOperator::phi_mul_dm(
         {
             const GintAtom* const atom_j = biggrid_->get_atom(j);
             const Vec3i r_j = atom_j->get_R();
-            const hamilt::BaseMatrix<Tin>* const dm_mat = dm.find_matrix(atom_i->get_iat(), atom_j->get_iat(), r_i - r_j);
+            const Tin *dm_block = lookup(atom_i->get_iat(), atom_j->get_iat(), r_i - r_j);
 
-            if (dm_mat == nullptr)
+            if (dm_block == nullptr)
             {
                 continue;
             }
@@ -349,7 +370,7 @@ void PhiOperator::phi_mul_dm(
             constexpr Tin beta = 1.0;
             BlasConnector::gemm(
                 'N', 'N', len, atoms_phi_len_[j], atoms_phi_len_[i], alpha,
-                &phi[start_idx * cols_ + atoms_startidx_[i]], cols_, dm_mat->get_pointer(), atoms_phi_len_[j], beta,
+                &phi[start_idx * cols_ + atoms_startidx_[i]], cols_, dm_block, atoms_phi_len_[j], beta,
                 &target[start_idx * cols_ + atoms_startidx_[j]], cols_);
         }
     }
@@ -483,6 +504,9 @@ void PhiOperator::phi_dot_phi(const Tin *const phi_i, const double *const phi_j,
 //============================================================
 // Explicit template instantiation
 //============================================================
+
+template void PhiOperator::phi_mul_dm(const double *, const HContainer<double> &, const double *, bool, double *) const;
+template void PhiOperator::phi_mul_dm(const float *, const HContainer<double> &, const float *, bool, double *) const;
 
 template void PhiOperator::set_phi<double>(double *phi) const;
 template void PhiOperator::set_phi<float>(float *phi) const;

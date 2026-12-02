@@ -61,7 +61,7 @@ class NativeGrid
     NativeGrid &operator=(NativeGrid &&) = delete;
 
     void vl(const double *potential, double *values);
-    void rho(const double *values, double *density, bool symmetric);
+    void rho(const double *values, double *density, bool symmetric) const;
     void dvlocal(const double *potential, double *values) const;
     void fvl(const double *potential, const double *values, int nspin, double *forces);
     int nat() const { return cell_.nat; }
@@ -88,7 +88,6 @@ class NativeGrid
     void init_context(const std::vector<Numerical_Orbital> &tables, const std::array<int, 3> &nb, bool use_gpu);
     void init_layout();
     void integrate_vl(const double *potential);
-    void integrate_rho(double *density, bool symmetric);
 
     std::vector<Atom> atoms_;
     UnitCell cell_;

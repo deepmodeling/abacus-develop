@@ -39,6 +39,11 @@ void cal_gint_rho(
     double **rho,
     bool is_dm_symm = true);
 
+// Each spin buffer uses the contiguous (atom pair, R) layout of info.get_hr<double>().
+// Input storage is borrowed for the duration of the call.
+void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &layout,
+                        const std::vector<const double *> &values, double **rho, bool is_dm_symm);
+
 // gradient density on the grid:
 //   [grad rho]_{x,y,z}[is](ir) += sum_{Kk,Ll} D[Kk,Ll] (grad phi_Kk) phi_Ll
 // outputs are accumulated, so zero-initialize drho_{x,y,z}[is] (length nrxx) first.
@@ -48,6 +53,9 @@ void cal_gint_drho(
     double **drho_x,
     double **drho_y,
     double **drho_z);
+
+// Ground-state rho and kinetic density from one redistribution of the symmetric DM.
+void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin, double **rho, double **tau);
 
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau);
 

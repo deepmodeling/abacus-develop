@@ -87,10 +87,11 @@ class PhiOperatorGpu
         HContainer<double> &hRGint,
         double *hr_d) const;
 
+    template <typename LayoutReal>
     void phi_mul_dm(
         const Real *phi_d,
         const Real *dm_d,
-        const HContainer<Real> &dm,
+        const HContainer<LayoutReal> &dm,
         const bool is_symm,
         double *phi_dm_d);
 
