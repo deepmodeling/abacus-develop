@@ -4,6 +4,8 @@
 #include "source_estate/elecstate_tools.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
 
+#include <vector>
+
 namespace elecstate
 {
 
@@ -93,17 +95,19 @@ void setup_estate_pw_impl(
         }
     }
 
+    const std::vector<double>* vsep_r = nullptr;
     if (PARAM.inp.dfthalf_type > 0)
     {
         vsep_cell = new VSep;
         vsep_cell->init_vsep(*pw_rhod, ucell.sep_cell);
+        vsep_r = &vsep_cell->vsep_r;
     }
 
     if (pelec->pot == nullptr)
     {
         pelec->pot = new elecstate::Potential(pw_rhod,
               pw_rho, &ucell, &locpp.vloc, &sf,
-              &solvent, &(pelec->f_en.etxc), &(pelec->f_en.vtxc), vsep_cell);
+              &solvent, &(pelec->f_en.etxc), &(pelec->f_en.vtxc), vsep_r);
     }
 
     locpp.init_vloc(ucell, pw_rhod);

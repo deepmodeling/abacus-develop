@@ -113,7 +113,7 @@ PotBase* Potential::get_pot_type(const std::string& pot_type, const Input_para& 
 #endif
     else if (pot_type == "dfthalf")
     {
-        return new PotSep(&(this->structure_factors_->strucFac), this->rho_basis_, this->vsep_cell);
+        return new PotSep(this->rho_basis_, *this->vsep_r_);
     }
     else
     {
