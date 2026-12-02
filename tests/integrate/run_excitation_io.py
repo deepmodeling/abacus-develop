@@ -11,7 +11,7 @@ import tempfile
 
 
 RANKS = 2
-CASES = Path(__file__).resolve().parent
+CASES = Path(__file__).resolve().parents[1] / "08_RI"
 
 
 def run_solver(command, case, label, expected_error=None):

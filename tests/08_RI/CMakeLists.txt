@@ -41,7 +41,7 @@ else()
       NAME 08_RI_excitation_io
       COMMAND
         ${ABACUS_EXCITATION_IO_PYTHON}
-        ${ABACUS_TEST_DIR}/08_RI/run_excitation_io.py --abacus
+        ${ABACUS_TEST_DIR}/integrate/run_excitation_io.py --abacus
         ${ABACUS_BIN_PATH} --mpirun ${MPIEXEC_EXECUTABLE}
         --mpi-np-flag=${MPIEXEC_NUMPROC_FLAG} ${MPI_LAUNCHER_FLAGS}
         ${EXCITATION_IO_BSE})

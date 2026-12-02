@@ -111,8 +111,7 @@ For local and semilocal functionals without exact exchange, use `abs_gauge veloc
 
 LR-TDDFT reports excitation energies with 17 significant digits. Use
 `abs_gauge none` to report energies without evaluating optical matrix
-elements. The absorption spectrum is a text table. It keeps the legacy
-filename `absorption.dat` for compatibility with existing readers.
+elements. The absorption spectrum is written as the text table `absorption.txt`.
 
 ### Native Binary CSR Format
 

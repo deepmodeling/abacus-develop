@@ -198,7 +198,7 @@ void LR::LR_Spectrum<T>::optical_absorption_method1(const std::vector<double>& f
     // = -8*pi*Omega_S/V * mean_squared_dipole * Im[1/[(w+i\eta)^2-\Omega_S^2]]
     // = -4*pi/V * oscilator_strength * Im[1/[(w+i\eta)^2-\Omega_S^2]]
     std::vector<double>& osc = this->oscillator_strength_;
-    const std::string filename = this->out_dir + "absorption.dat";
+    const std::string filename = this->out_dir + "absorption.txt";
     std::ofstream ofs(filename);
     if (!ofs)
     {

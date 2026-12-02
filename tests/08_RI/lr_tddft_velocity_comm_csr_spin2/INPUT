@@ -15,9 +15,9 @@ nupdown                       0
 nbands                        2
 ks_solver                     scalapack_gvx
 ecutwfc                       8
-nx                            12
-ny                            12
-nz                            12
+nx                            10
+ny                            10
+nz                            10
 dft_functional                hse
 exx_singularity_correction    limits
 xc_kernel                     rpa
