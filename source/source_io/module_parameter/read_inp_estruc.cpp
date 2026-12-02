@@ -687,10 +687,10 @@ For systems that are difficult to converge, one could try increasing the value o
         item.annotation = "whether to mix real-space density matrix";
         item.category = "Electronic structure";
         item.type = "Boolean";
-        item.description = "At n-th iteration which is calculated by drho<mixing_restart, SCF will start a mixing for real-space density matrix by using the same coefficiences as the mixing of charge density.";
+        item.description = "At n-th iteration which is calculated by drho<mixing_restart, SCF will start a mixing for real-space density matrix by using the same coefficiences as the mixing of charge density. Requires LCAO and scf_thr_type=2; cannot be combined with mixing_dftu.";
         item.default_value = "false";
         item.unit = "";
-        item.set_availability("mixing_restart>0");
+        item.set_availability("basis_type==lcao and scf_thr_type==2 and mixing_restart>0");
         read_sync_bool(input.mixing_dmr);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.mixing_dmr

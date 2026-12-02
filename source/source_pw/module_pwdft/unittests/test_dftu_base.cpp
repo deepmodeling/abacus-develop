@@ -544,24 +544,17 @@ TEST_F(DFTUBaseTest, UpdateOccupationUsesInitializedBetaAndIndependentSpinHistor
         dftu.update_occupation(0, 2, 1, down);
         EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 0, 0, 0), 0.2);
         EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 1, 0, 0), 0.6);
-        EXPECT_TRUE(dftu.occ_mixer().raw_block(0, 0, 25).empty());
 
         up.assign(25, 0.8);
         down.assign(25, 0.2);
         dftu.update_occupation(0, 2, 0, up);
         dftu.update_occupation(0, 2, 1, down);
-        const std::vector<double> raw = dftu.occ_mixer().raw_block(0, 0, 25);
-        const std::vector<double> mixed = dftu.occ_mixer().mixed_block(0, 0, 25);
-        ASSERT_EQ(raw.size(), 25u);
-        ASSERT_EQ(mixed.size(), 25u);
         for (int m = 0; m < 25; ++m)
         {
             EXPECT_NEAR(up[m], beta * 0.8 + (1.0 - beta) * 0.2, 1e-15);
             EXPECT_NEAR(down[m], beta * 0.2 + (1.0 - beta) * 0.6, 1e-15);
             EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 0, m / 5, m % 5), up[m]);
             EXPECT_DOUBLE_EQ(dftu.occmat().get(0, 2, 1, m / 5, m % 5), down[m]);
-            EXPECT_DOUBLE_EQ(raw[m], 0.8);
-            EXPECT_DOUBLE_EQ(mixed[m], up[m]);
         }
     }
 }

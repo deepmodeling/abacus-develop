@@ -311,7 +311,7 @@ void Charge_Mixing::mix_uom(std::vector<double>& uom_in, std::vector<double>& uo
 {
     ModuleBase::TITLE("Charge_Mixing", "mix_uom");
     ModuleBase::timer::start("Charge_Mixing", "mix_uom");
-    if (this->rho_mdata.ndim_history != this->uom_mdata.ndim_history + 1)
+    if (!this->has_uom_coefficients())
     {
         // No fresh charge coefficients (restart or a skipped charge step).
         ModuleBase::timer::end("Charge_Mixing", "mix_uom");

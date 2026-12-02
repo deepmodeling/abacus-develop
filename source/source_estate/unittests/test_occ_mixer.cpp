@@ -192,6 +192,8 @@ TEST_F(OccMatMixerTest, FlatRoundtripNspin2)
     }
 
     mixer.collect(occmat);   // occ -> uom_
+    // The first unseeded PW projection must not mix against an invented zero.
+    EXPECT_EQ(mixer.uom_save(), mixer.uom());
     const int half_size = cell.nat * block;
     for (int iat = 0; iat < cell.nat; ++iat)
     {
@@ -304,22 +306,19 @@ TEST_F(OccMatMixerTest, OnsiteFirstProjectionAndIndependentSpinHistory)
     mixer.mix_onsite_block(0, 1, down);
     EXPECT_DOUBLE_EQ(up[0], 0.2);
     EXPECT_DOUBLE_EQ(down[0], 0.6);
-    EXPECT_TRUE(mixer.mixed_block(0, 0, block).empty());
     up.assign(block, 0.8);
     down.assign(block, 0.2);
     mixer.mix_onsite_block(0, 0, up);
     mixer.mix_onsite_block(0, 1, down);
     EXPECT_NEAR(up[0], 0.35, 1e-15);
     EXPECT_NEAR(down[0], 0.5, 1e-15);
-    EXPECT_DOUBLE_EQ(mixer.raw_block(0, 0, block)[0], 0.8);
-    EXPECT_EQ(mixer.mixed_block(0, 0, block), up);
     // Another atom has no previous matrix, and must not inherit atom 0's history.
     std::vector<double> other(block, 0.9);
     mixer.mix_onsite_block(1, 0, other);
     EXPECT_DOUBLE_EQ(other[0], 0.9);
 }
 
-TEST_F(OccMatMixerTest, SeededOnsiteMatrixAndPwRawSnapshot)
+TEST_F(OccMatMixerTest, SeededOnsiteMatrixAndPwWriteBack)
 {
     OccupationMatrix occupation;
     occupation.init(cell, l_channel, 2, 1);
@@ -338,8 +337,6 @@ TEST_F(OccMatMixerTest, SeededOnsiteMatrixAndPwRawSnapshot)
     occupation.set_flat(0, l_corr, 0, raw);
     mixer.collect(occupation);
     mixer.uom()[0] = 0.1;
-    mixer.record_mixing(true);
     mixer.write_back(occupation);
-    EXPECT_NEAR(mixer.raw_block(0, 0, block)[0], 0.6, 1e-15);
-    EXPECT_DOUBLE_EQ(mixer.mixed_block(0, 0, block)[0], 0.1);
+    EXPECT_DOUBLE_EQ(occupation.get(0, l_corr, 0, 0, 0), 0.1);
 }

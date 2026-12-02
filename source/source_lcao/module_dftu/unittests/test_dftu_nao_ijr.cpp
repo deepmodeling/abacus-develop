@@ -142,8 +142,7 @@ class AccumulateHrIat0Test : public ::testing::Test
     std::unique_ptr<hamilt::HContainer<double>> HR;
 };
 
-// Pure projection can be called repeatedly by diagnostics without accumulating
-// into a previous result or modifying the source density matrix.
+// Pure projection overwrites an earlier result without modifying its source DMR.
 TEST_F(AccumulateHrIat0Test, ComputeOccupationOverwritesBufferAndPreservesDmr)
 {
     const AdjacentAtomInfo adjs = make_adjs();

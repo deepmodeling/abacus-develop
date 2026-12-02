@@ -1,0 +1,78 @@
+# Onsite DFT+U mixing and U-ramping
+
+This implementation concerns `dft_plus_u=1` in PW and LCAO. Legacy LCAO
+DFT+U and PW density-matrix mixing are outside its scope. Simultaneous
+`mixing_dftu` and `mixing_dmr` is rejected.
+
+## Occupation mixing
+
+LCAO uses `n_next = beta*n_projected + (1-beta)*n_previous_input`, with the
+resolved `mixing_beta` supplied at DFT+U initialization. Mixing is applied per
+atom/spin block before constructing the Hubbard potential. The first unseeded
+projection passes through; file-loaded occupations seed the previous input.
+`init_occ_mat=2` stays fixed and is never mixed.
+
+Within the existing Hamiltonian atom/spin loop, `compute_occ_from_dmr` only
+computes the occupation, `Plus_U_Base::update_occupation` mixes and commits it,
+and `cal_pot_onsite` constructs the potential. This preserves SCF execution
+order. The complete occupation array is not prepared in a new SCF stage.
+
+PW retains its existing reuse of charge-history coefficients. It does not
+introduce a separate occupation-residual Pulay solver. Its first unseeded
+projection is not damped against a zero matrix. An occupation update consumes
+only fresh charge-history coefficients; a skipped charge update or mixer reset
+does not reuse stale coefficients.
+
+## Density-matrix mixing
+
+`mixing_dmr=true` requires LCAO, `scf_thr_type=2`, and `mixing_restart>0`.
+It starts at the first threshold-triggered restart. It mixes the solved DMR
+after charge mixing and before the next Hamiltonian construction. Collinear
+charge and magnetic DMR channels use `mixing_beta` and `mixing_beta_mag`;
+DMR mixing omits Kerker screening. Its history advances only when fresh
+charge-history coefficients are available.
+
+The existing `symmetry=1` onsite Hubbard path can reconstruct DMR from unmixed
+DMK and bypass the mixed DMR. This is tracked separately in
+[issue #8488](https://github.com/deepmodeling/abacus-develop/issues/8488).
+Use `symmetry=0` with onsite +U DMR mixing until that path is repaired.
+
+## Shared U-ramping stages
+
+Any positive `uramping` increment (eV) enables ramping from zero to the target
+`hubbard_u`, clamping the final increment. Zero and negative values disable it.
+Ramping requires `mixing_restart>scf_thr` and is incompatible with Yukawa U.
+
+PW and LCAO share `Plus_U_Base::update_uramping_stage`. It receives a
+mixing-restart event and permission to advance U, updates U through the common
+kernel, writes the current U, and returns whether ramping is active, U actually
+advanced, and the target was reached. A restart can occur while PW DeltaSpin
+still blocks advancement. LCAO retains its existing advancement policy and
+initial-U notice. Output streams are explicit dependencies.
+
+The charge routines prepare mixing histories and report restart events; they
+do not access DFT+U objects. PW supplies its auxiliary occupation-buffer size
+explicitly. The SCF solver connects the restart event to DFT+U and re-arms
+threshold scheduling while U remains below target, including a blocked PW
+advance. U updates still precede the existing occupation/Hubbard construction.
+
+Reconstructing the charge mixer clears charge, DMR and PW occupation histories
+together. The previous physical matrix remains an initial guess. LCAO linear
+occupation mixing retains its previous input. Reaching target U does not bypass
+the native SCF convergence checks, including in PW-only builds.
+
+## Regression cases
+
+`tests/17_DS_DFTU/CASES_DFTU_MIXING.txt` lists ten fixed-input Autotest cases:
+PW baseline, occupation mixing, ramping and their combination; LCAO baseline,
+occupation mixing, DMR mixing, ramping, and each mixer with ramping. Run from
+`tests/17_DS_DFTU` with `OMP_NUM_THREADS=1`:
+
+```sh
+bash ../integrate/Autotest.sh -a /path/to/abacus -n 2 -o 1 -j 2 -f CASES_DFTU_MIXING.txt
+```
+
+These small Si p-shell cases test functionality, not universal convergence
+improvement for correlated materials. Focused unit tests cover independent
+occupation histories, file seeding, fresh-coefficient/reset behavior, and
+blocked/resumed U-stage advancement.

@@ -17,9 +17,7 @@ void OccMatMixer::init(const UnitCell* cell,
     this->nspin_ = nspin;
     this->uom_.resize(total_size, 0.0);
     this->uom_save_.resize(total_size, 0.0);
-    this->raw_.resize(total_size, 0.0);
     this->initialized_.assign(total_size, 0);
-    this->mixed_.assign(total_size, 0);
 }
 
 void OccMatMixer::seed_save(const OccupationMatrix& occmat)
@@ -39,7 +37,6 @@ void OccMatMixer::collect(const OccupationMatrix& occmat)
 {
     occmat.write_to_flat(*this->cell_, *this->l_channel_,
                          *this->index_, this->uom_);
-    this->raw_ = this->uom_;
     if (std::find(this->initialized_.begin(), this->initialized_.end(), 1) == this->initialized_.end())
     {
         this->uom_save_ = this->uom_;
@@ -82,7 +79,6 @@ void OccMatMixer::mix_onsite_block(const int atom, const int spin,
     for (std::size_t i = 0; i < occupation.size(); ++i)
     {
         const int index = offset + i;
-        this->raw_[index] = occupation[i];
         if (initialized)
         {
             occupation[i] = this->beta_ * occupation[i] + (1.0 - this->beta_) * this->uom_save_[index];
@@ -90,31 +86,5 @@ void OccMatMixer::mix_onsite_block(const int atom, const int spin,
         this->uom_[index] = occupation[i];
         this->uom_save_[index] = occupation[i];
         this->initialized_[index] = 1;
-        this->mixed_[index] = initialized;
     }
-}
-
-std::vector<double> OccMatMixer::raw_block(const int atom, const int spin, const int size) const
-{
-    const int offset = this->block_offset(atom, spin);
-    if (this->mixed_.at(offset) == 0)
-    {
-        return {};
-    }
-    return std::vector<double>(this->raw_.begin() + offset, this->raw_.begin() + offset + size);
-}
-
-std::vector<double> OccMatMixer::mixed_block(const int atom, const int spin, const int size) const
-{
-    const int offset = this->block_offset(atom, spin);
-    if (this->mixed_.at(offset) == 0)
-    {
-        return {};
-    }
-    return std::vector<double>(this->uom_.begin() + offset, this->uom_.begin() + offset + size);
-}
-
-void OccMatMixer::record_mixing(const bool applied)
-{
-    std::fill(this->mixed_.begin(), this->mixed_.end(), applied);
 }
