@@ -5,7 +5,6 @@
 #include "source_base/complexmatrix.h"
 #include "source_cell/stru_fac.h"
 #include "source_hamilt/module_surchem/surchem.h"
-#include "source_pw/module_pwdft/vsep_pw.h"
 
 #include <iosfwd>
 #include <memory>
@@ -64,6 +63,7 @@ class Potential : public PotBase
     // charge density and potential are defined on dense grids,
     // but eff potential needs to be interpolated on smooth grids in order to compute Veff|psi>
     // Note: rho_basis_in and rho_basis_smooth_in are the same in NCPP
+    // vsep_r_in borrows the PW-owned vector; it must remain alive during potential evaluation.
     Potential(const ModulePW::PW_Basis* rho_basis_in,
               const ModulePW::PW_Basis* rho_basis_smooth_in,
               const UnitCell* ucell_in,
@@ -72,7 +72,7 @@ class Potential : public PotBase
               surchem* solvent_in,
               double* etxc_in,
               double* vtxc_in,
-              VSep* vsep_cell_in = nullptr);
+              const std::vector<double>* vsep_r_in = nullptr);
     ~Potential();
 
     // initialize potential when SCF begin
@@ -292,7 +292,7 @@ class Potential : public PotBase
     const ModuleBase::matrix* vloc_ = nullptr;
     Structure_Factor* structure_factors_ = nullptr;
     surchem* solvent_ = nullptr;
-    VSep* vsep_cell = nullptr;
+    const std::vector<double>* vsep_r_ = nullptr;
     bool use_gpu_ = false;
     std::shared_ptr<TDFieldManager> td_field_manager_;
 };
