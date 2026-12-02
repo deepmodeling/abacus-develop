@@ -200,6 +200,20 @@ class DFPTResponseMetadataTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(output.splitlines()), 6)
 
+    def test_actual_q_solve_counts_are_required_when_referenced(self):
+        metadata = " DFPT q-star: 2/3 q points solved\n"
+        reference = "dfpt_qstar_solved 2\ndfpt_qstar_total 3\n"
+        result, output = self.collect(metadata, reference)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(output.endswith(reference))
+        for broken in ("", metadata + metadata, metadata.replace("2/3", "4/3"),
+                       metadata.replace("2/3", "two/three"), metadata.replace("solved", "planned")):
+            with self.subTest(metadata=broken):
+                result, _ = self.collect(broken, reference)
+                self.assertNotEqual(result.returncode, 0)
+        result, _ = self.collect(metadata, reference + "dfpt_qstar_unknown 1\n")
+        self.assertNotEqual(result.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

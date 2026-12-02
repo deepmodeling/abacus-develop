@@ -1,0 +1,11 @@
+Antiunitary q-star reconstruction in a C1 SiC cell without NLCC.
+
+An automatic 3x1x1 q mesh preserves the Gamma, (1/3,0,0) and (2/3,0,0)
+output slots. symmetry=0 must perform two independent solves and obtain
+the last raw complex force-constant matrix from the conjugated second
+one. All 18 signed frequencies and the actual 2/3 solve count are checked.
+ASR, q0 electric-field response and LO-TO are disabled. The energy and
+frequency references come from an independently solved explicit QFILE
+with symmetry=-1, using the verified prerequisite binary. No prior
+references or thresholds are changed. The raw complex matrices are also
+compared externally before recording this reference.

@@ -49,6 +49,9 @@ representative's raw complex force-constant matrix. Each target then enters
 the same ASR and diagonalization steps. Direction-dependent LO-TO corrections
 are applied separately at Gamma. Explicit `dfpt_qfile` lists keep independent
 point-by-point solves, including arbitrary ordering when q0 tensors are off.
+Mode -1 solves every q; mode 0 can reconstruct the -q partner by conjugation;
+mode 1 also uses spatial star members. A C1 3x1x1 q mesh therefore needs two
+independent solves in modes 0 and 1, while all three dyn files are written.
 
 The q-star planner requires closure of the full q/k meshes and FFT grid.
 It also conservatively requires the integer bounding boxes of the physical

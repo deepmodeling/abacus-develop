@@ -147,6 +147,35 @@ run_dfpt_props() {
       return 1
     fi
   fi
+  if [ -f result.ref ] && grep -q '^dfpt_qstar_' result.ref; then
+    if ! awk '
+      function fail(msg) {
+        printf "ERROR: run_dfpt_props: %s\n", msg > "/dev/stderr"
+        bad = 1
+        exit 1
+      }
+      /^ *DFPT q-star:/ {
+        if (NF != 6 || $3 !~ /^[0-9]+\/[0-9]+$/ || $4 != "q" ||
+            $5 != "points" || $6 != "solved") fail("malformed q-star counts")
+        if (count++) fail("duplicate q-star summary")
+        split($3, points, "/")
+        if (points[1] < 1 || points[2] < points[1]) fail("invalid q-star counts")
+        printf "dfpt_qstar_solved %s\n", points[1]
+        printf "dfpt_qstar_total %s\n", points[2]
+      }
+      END { if (!bad && count == 0) fail("missing q-star summary") }
+    ' "$dfpt_log" >> "$props_result_file"; then
+      return 1
+    fi
+    local missing_qstar
+    missing_qstar=$(comm -23 \
+      <(awk '/^dfpt_qstar_/{print $1}' result.ref | sort -u) \
+      <(awk '/^dfpt_qstar_/{print $1}' "$props_result_file" | sort -u))
+    if [ -n "$missing_qstar" ]; then
+      echo "ERROR: run_dfpt_props: missing q-star keys: $missing_qstar" >&2
+      return 1
+    fi
+  fi
   # cross-reference guard (comparison mode only; first-time generation
   # relies on the log-derived 3*natom check above)
   local ref_file="result.ref"

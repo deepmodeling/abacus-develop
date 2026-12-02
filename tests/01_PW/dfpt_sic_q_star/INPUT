@@ -1,0 +1,35 @@
+INPUT_PARAMETERS
+suffix            autotest
+calculation       scf
+esolver_type      dfpt
+basis_type        pw
+ntype             2
+nbands            8
+symmetry              0
+pseudo_dir            ../../PP_ORB
+ecutwfc           20
+ecutrho               80.0
+scf_thr               1e-18
+scf_nmax          100
+smearing_method   fixed
+dfpt_compute_q0       false
+dfpt_loto             false
+dfpt_conv_thr         1e-11
+dfpt_max_iter     100
+dfpt_mix_beta     0.4
+
+dfpt_asr              no
+dfpt_out_dyn true
+
+pw_diag_thr 1e-14
+dfpt_lin_conv_thr     1e-12
+
+nx 20
+ny 20
+nz 20
+
+ks_solver dav
+
+pseudo_rcut           10
+
+dfpt_qmesh 3 1 1

@@ -114,7 +114,7 @@ void DFPT_PW::Impl::setup_q_star_plan(int symmetry_mode)
         }
         geometry.space_group.assign(1, identity);
     }
-    const bool include_time_reversal = false;
+    const bool include_time_reversal = symmetry_mode != -1;
     q_star_plan_ = make_q_star_plan(geometry, include_time_reversal);
     if (!q_star_plan_.fallback_reason.empty())
     {
