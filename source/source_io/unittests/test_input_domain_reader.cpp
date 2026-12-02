@@ -678,6 +678,19 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
               std::string::npos);
     EXPECT_NE(calculation.requirements.find("When calculation in [get_wf, get_pchg, get_s]: require cal_force==false"),
               std::string::npos);
+    EXPECT_EQ(calculation.requirements.find("md_type"), std::string::npos);
+    EXPECT_EQ(calculation.requirements.find("md_tfirst"), std::string::npos);
+    EXPECT_EQ(calculation.requirements.find("md_restart"), std::string::npos);
+    for (const std::pair<std::string, std::string>& rule :
+         std::vector<std::pair<std::string, std::string>>{
+             {"esolver_type", "When esolver_type in [lj, dp] and calculation==md: require cal_stress==true"},
+             {"md_type", "When md_type in [msst, npt] and calculation==md: require cal_stress==true"},
+             {"md_tfirst", "When md_tfirst<0 and calculation==md: require init_vel==true"},
+             {"md_restart", "When md_restart==true and calculation==md: require init_vel==true"}})
+    {
+        const ModuleIO::ParameterMetadata owner = ModuleIO::ParameterHelp::get_metadata(rule.first);
+        EXPECT_NE(owner.requirements.find(rule.second), std::string::npos) << rule.first;
+    }
     const ModuleIO::ParameterMetadata bse = ModuleIO::ParameterHelp::get_metadata("bse_mem_save");
     EXPECT_NE(bse.requirements.find("When bse_mem_save==true: require bse_continue==0 and bse_ri_hartree==true"),
               std::string::npos);

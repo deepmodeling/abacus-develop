@@ -13,6 +13,7 @@ void ReadInput::item_md()
     {
         Input_Item item("md_type");
         item.domain.set_choices({"fire", "nve", "nvt", "npt", "langevin", "msst"});
+        item.add_requirement("md_type in [msst, npt] and calculation==md", "cal_stress==true");
         item.annotation = "choose ensemble";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -91,6 +92,7 @@ void ReadInput::item_md()
     }
     {
         Input_Item item("md_tfirst");
+        item.add_requirement("md_tfirst<0 and calculation==md", "init_vel==true");
         item.annotation = "temperature first";
         item.category = "Molecular dynamics";
         item.type = "Real";
@@ -155,6 +157,7 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
     }
     {
         Input_Item item("md_restart");
+        item.add_requirement("md_restart==true and calculation==md", "init_vel==true");
         item.annotation = "whether restart";
         item.category = "Molecular dynamics";
         item.type = "Boolean";

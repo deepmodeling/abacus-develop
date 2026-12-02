@@ -153,9 +153,6 @@ void ReadInput::item_system()
         item.add_choice_requirement({"get_wf", "get_pchg"},
                                     "init_chg==atomic and chg_extrap==atomic and out_proj_band==false");
         item.add_choice_requirement({"get_wf"}, "bx==1 and by==1 and bz==1");
-        item.add_requirement("calculation==md and (esolver_type in [lj, dp] or md_type in [msst, npt])",
-                             "cal_stress==true");
-        item.add_requirement("calculation==md and (md_tfirst<0 or md_restart==true)", "init_vel==true");
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
@@ -246,6 +243,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     {
         Input_Item item("esolver_type");
         item.add_choice_requirement({"tddft"}, "exx_separate_loop==false");
+        item.add_requirement("esolver_type in [lj, dp] and calculation==md", "cal_stress==true");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
         item.type = "String";
