@@ -303,6 +303,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        PARAM.globalv.nlocal,
                                        pelec->ekb,
                                        kv.kvec_d,
+                                       kv.isk,
                                        ucell,
                                        orb,
                                        gd,
@@ -311,6 +312,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        dm,
                                        p_ham_deepks,
                                        -1,   // -1 when called in after scf
+                                       istep,
                                        true, // no used when after scf
                                        GlobalV::MY_RANK,
                                        ofs_running);
