@@ -8,6 +8,9 @@
 #include <RI/global/Tensor.h>
 #include <map>
 
+class Parallel_Orbitals;
+class Parallel_Blkcyclic;
+
 namespace ModuleIO
 {
 using TC = std::array<int, 3>;
@@ -31,6 +34,10 @@ void read_Hexxs_cereal(const std::string& file_name,
                        std::vector<std::map<int, std::map<TAC, RI::Tensor<Tdata>>>>& Hexxs);
 
 /// write Hexxs in CSR format; embeds E_exx in the description line
+/// @param pv real 2D block-cyclic layout. Hexxs is replicated across ranks
+///        (each rank holds the atom blocks it needs), so every matrix element
+///        is written by the single rank that owns it; a rank-sum reduction then
+///        reproduces the complete matrix without double counting.
 template <typename Tdata>
 void write_Hexxs_csr(const std::string& out_dir,
                      const UnitCell& ucell,
@@ -38,15 +45,20 @@ void write_Hexxs_csr(const std::string& out_dir,
                      const double eexx,
                      const int precision,
                      const int istep,
-                     const int out_app_flag);
+                     const int out_app_flag,
+                     const Parallel_Orbitals& pv);
 
 /// calculate CSR sparse matrix from the global matrix stored with RI::Tensor
 /// the return type is same as SR_sparse,  HR_sparse, etc.
+/// @param layout 2D block-cyclic layout; elements not owned by this rank are
+///        dropped so that an MPI rank-sum over all ranks yields each element
+///        exactly once.
 template <typename Tdata>
 std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, Tdata>>> calculate_RI_Tensor_sparse(
     const double& sparse_threshold,
     const std::map<int, std::map<TAC, RI::Tensor<Tdata>>>& Hexxs,
-    const UnitCell& ucell);
+    const UnitCell& ucell,
+    const Parallel_Blkcyclic& layout);
 } // namespace ModuleIO
 
 #endif // ABACUS_SOURCE_IO_MODULE_RESTART_RESTART_EXX_CSR_H

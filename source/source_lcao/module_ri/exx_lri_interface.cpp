@@ -397,7 +397,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
     if (PARAM.inp.out_mat_exx[0] && this->info_global.cal_exx && hexx_timing && hexx_freq)
     {
         ModuleIO::write_Hexxs_csr(PARAM.globalv.global_out_dir, ucell, this->get_Hexxs(), elec.f_en.exx,
-                                  PARAM.inp.out_mat_exx[1], istep, PARAM.inp.out_app_flag);
+                                  PARAM.inp.out_mat_exx[1], istep, PARAM.inp.out_app_flag, pv);
     }
 
     if (this->info_global.cal_exx && conv_esolver)

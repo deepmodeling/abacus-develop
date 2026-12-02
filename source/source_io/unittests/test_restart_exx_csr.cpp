@@ -1,5 +1,6 @@
 #include "gtest/gtest.h"
 
+#include "source_base/parallel_blkcyc.h"
 #include "source_io/module_restart/restart_exx_csr.h"
 
 #include <map>
@@ -34,7 +35,10 @@ TEST(RestartExxCsr, CalculateRITensorSparseDropsBelowThresholdEntries)
     std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>> Hexxs;
     Hexxs[0][ModuleIO::TAC{0, ModuleIO::TC{0, 0, 0}}] = matrix;
 
-    const std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, double>>> sparse = ModuleIO::calculate_RI_Tensor_sparse(1e-10, Hexxs, ucell);
+    Parallel_Blkcyclic layout;
+    layout.set_serial(2, 2);
+
+    const std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, double>>> sparse = ModuleIO::calculate_RI_Tensor_sparse(1e-10, Hexxs, ucell, layout);
 
     const Abfs::Vector3_Order<int> r_vector(0, 0, 0);
     ASSERT_EQ(sparse.count(r_vector), 1);

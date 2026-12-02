@@ -3,6 +3,8 @@
 #include "source_base/global_function.h"
 #include "source_cell/unitcell.h"
 #include "source_base/module_out/csr_reader.h"
+#include "source_base/parallel_blkcyc.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_hs/hs_sparse_io.h"
 #include "source_lcao/module_ri/serialization_cereal.h"
 #include <cereal/types/utility.hpp>
@@ -153,7 +155,8 @@ namespace ModuleIO
     std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, Tdata>>>
         calculate_RI_Tensor_sparse(const double& sparse_threshold,
             const std::map<int, std::map<TAC, RI::Tensor<Tdata>>>& Hexxs,
-            const UnitCell& ucell)
+            const UnitCell& ucell,
+            const Parallel_Blkcyclic& layout)
     {
         ModuleBase::TITLE("ModuleIO", "calculate_HContainer_sparse_d");
         std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, Tdata>>> target;
@@ -173,9 +176,18 @@ namespace ModuleIO
                 Abfs::Vector3_Order<int> dR(R[0], R[1], R[2]);
                 for (int i = 0;i < nw1;++i) {
                     for (int j = 0;j < nw2;++j) {
+                        // Hexxs is replicated across ranks; keep each element only on
+                        // its unique 2D block-cyclic owner so that the MPI rank-sum
+                        // performed by save_sparse reproduces it exactly once.
+                        const int row = start1 + i;
+                        const int col = start2 + j;
+                        if (!layout.in_this_processor(row, col))
+                        {
+                            continue;
+                        }
                         if (std::abs(matrix(i, j)) > sparse_threshold)
                         {
-                            target[dR][start1 + i][start2 + j] = matrix(i, j);
+                            target[dR][row][col] = matrix(i, j);
                         }
                     }
                 }
@@ -190,23 +202,18 @@ namespace ModuleIO
         const double eexx,
         const int precision,
         const int istep,
-        const int out_app_flag)
+        const int out_app_flag,
+        const Parallel_Orbitals& pv)
     {
         ModuleBase::TITLE("ModuleIO", "write_Hexxs_csr");
         std::set<Abfs::Vector3_Order<int>> all_R_coor;
         double sparse_threshold = 1e-10;
-        int matrix_dimension = 0;
-        for (int it = 0; it < ucell.ntype; ++it)
-        {
-            matrix_dimension += ucell.atoms[it].na * ucell.atoms[it].nw * ucell.get_npol();
-        }
+        const int matrix_dimension = pv.para_2d().nrglb();
         if (matrix_dimension <= 0)
         {
             ModuleBase::WARNING_QUIT("ModuleIO::write_Hexxs_csr",
                                      "LCAO matrix dimension must be positive.");
         }
-        Parallel_Orbitals pv;
-        pv.para_2d().set_serial(matrix_dimension, matrix_dimension);
 
         // Format E_exx for embedding in the CSR description line
         std::ostringstream eexx_ss;
@@ -235,10 +242,10 @@ namespace ModuleIO
             options.precision = precision;
             options.istep = istep;
             options.out_app_flag = out_app_flag;
-            // Hexxs is distributed across ranks by RI_2D_Comm::comm_map2_first
-            // according to the 2D block-cyclic layout (get_2D_judge). Use
-            // reduce = true so save_sparse gathers all blocks before rank 0
-            // writes the complete matrix.
+            // Hexxs is replicated across ranks (each rank holds the atom blocks it
+            // needs), so calculate_RI_Tensor_sparse keeps each matrix element only
+            // on its unique 2D block-cyclic owner. A rank-sum then gathers the
+            // complete matrix on rank 0 without double counting the replicas.
             options.reduce = true;
             options.csr_format = true;
             options.ucell = &ucell;
@@ -246,7 +253,7 @@ namespace ModuleIO
             options.ispin = is;
             options.description_suffix = eexx_ss.str();
             ModuleIO::save_sparse(
-                calculate_RI_Tensor_sparse(sparse_threshold, Hexxs[is], ucell),
+                calculate_RI_Tensor_sparse(sparse_threshold, Hexxs[is], ucell, pv.para_2d()),
                 all_R_coor,
                 pv,
                 options);
@@ -272,23 +279,27 @@ template void read_Hexxs_cereal<std::complex<double>>(const std::string&,
 template std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, double>>>
     calculate_RI_Tensor_sparse<double>(const double&,
                                        const std::map<int, std::map<TAC, RI::Tensor<double>>>&,
-                                       const UnitCell&);
+                                       const UnitCell&,
+                                       const Parallel_Blkcyclic&);
 template std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, std::complex<double>>>>
     calculate_RI_Tensor_sparse<std::complex<double>>(const double&,
                                                      const std::map<int, std::map<TAC, RI::Tensor<std::complex<double>>>>&,
-                                                     const UnitCell&);
+                                                     const UnitCell&,
+                                                     const Parallel_Blkcyclic&);
 template void write_Hexxs_csr<double>(const std::string&,
                                       const UnitCell&,
                                       const std::vector<std::map<int, std::map<TAC, RI::Tensor<double>>>>&,
                                       const double,
                                       const int,
                                       const int,
-                                      const int);
+                                      const int,
+                                      const Parallel_Orbitals&);
 template void write_Hexxs_csr<std::complex<double>>(const std::string&,
                                                     const UnitCell&,
                                                     const std::vector<std::map<int, std::map<TAC, RI::Tensor<std::complex<double>>>>>&,
                                                     const double,
                                                     const int,
                                                     const int,
-                                                    const int);
+                                                    const int,
+                                                    const Parallel_Orbitals&);
 } // namespace ModuleIO
