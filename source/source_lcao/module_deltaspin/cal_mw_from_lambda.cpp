@@ -18,6 +18,7 @@
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/module_dm/dm_from_psi.h"
 #include "source_lcao/module_operator_lcao/dspin_lcao.h"
+#include "source_lcao/rho_tau_lcao.h"
 #endif
 
 /**
@@ -69,7 +70,7 @@
  *
  * @par LCAO path:
  *   1. Update lambda in DeltaSpin operator (dspin->update_lambda())
- *   2. Solve HSolverLCAO with charge update disabled (last param = true means no charge update)
+ *   2. Solve HSolverLCAO for the density matrix without rebuilding the real-space charge
  *   3. Calculate weights from new eigenvalues
  *   4. Call cal_mi_lcao() to compute moments from density matrix
  *
@@ -130,11 +131,12 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                 this->p_operator)
                 ->update_lambda();
         }
-        // Diagonalization without updating charge density (last param = true means skip charge update).
-        // omega is unused here because skip_charge=true; rhopw->omega is passed only to satisfy the
-        // signature and would be stale in NPT anyway (see Charge::renormalize_rho).
+        // The inner lambda loop needs the density matrix, not the real-space charge.
+        // skip_charge leaves rho to the outer SCF; ordinary inner solves do not use omega.
         hamilt::HamiltHSMatrix<std::complex<double>> hs(hamilt_t);
-        hsolver_t.solve(hs, psi_t[0], this->pelec, *this->dm_, *this->pelec->charge, this->state_.nspin_, this->pelec->charge->rhopw->omega, true);
+        hsolver_t.solve(
+            hs, psi_t[0], this->pelec, *this->dm_, *this->pelec->charge, this->state_.nspin_,
+            this->pelec->charge->rhopw->omega, true, &LCAO_domain::dm2rho);
         // Note: although update_lambda() modifies lambda in-place above,
         // solve() unconditionally recomputes DM and DMR (via dm_from_psi +
         // cal_dmr) from the psi obtained by diagonalizing with the new
@@ -324,16 +326,9 @@ void spinconstrain::SpinConstrain<std::complex<double>>::update_psi_charge(const
 #ifdef __LCAO
     if (PARAM.inp.basis_type == "lcao")
     {
-        // TODO: Known issue — the base-class psiToRho() is a no-op for
-        // LCAO, so the charge density rho is NOT recomputed here after the
-        // final lambda update. After the lambda loop converges, rho remains
-        // from the last solve() call with skip_charge=false, which was
-        // computed with a different lambda. To fix this, update_psi_charge
-        // should recalculate DM from the current psi/weights, then DMR,
-        // then rho via dm2rho (similar to the PW path which performs a
-        // subspace diagonalization + optional full solve). The DMR inside
-        // cal_mi_lcao() itself is fresh (see comment above), but the
-        // charge density fed back into the next SCF iteration is stale.
+        // The base-class psiToRho() is a no-op for LCAO. The outer
+        // ESolver_KS_LCAO::hamilt2rho_single rebuilds rho from the updated
+        // DMR after the lambda loop.
         psi::Psi<std::complex<double>>* psi_t = static_cast<psi::Psi<std::complex<double>>*>(this->psi);
         this->pelec->psiToRho(*psi_t);
     }

@@ -455,7 +455,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.sc_scf_thr, 1e-3);
     EXPECT_EQ(param.inp.sc_drop_thr, 1e-3);
     EXPECT_EQ(param.inp.lr_nstates, 1);
-    // nocc is resolved from ground-state spin populations after SCF (see esolver_lr_lcao_tddft.cpp),
+    // nocc is resolved from ground-state spin populations after SCF (see esolver_lr.cpp),
     // not at INPUT-parse time, so a run with no explicit `nocc` keeps its raw unresolved default here.
     EXPECT_EQ(param.inp.nocc, -1);
     EXPECT_EQ(param.inp.nvirt, 1);
@@ -832,4 +832,27 @@ TEST_F(InputParaTest, OpticalGaugeCanDisableSpectrum)
     item.str_values = {"invalid"};
     item.read_value(item, param);
     EXPECT_EXIT(item.check_value(item, param), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(InputParaTest, ScalarLrSpinSelection)
+{
+    ModuleIO::ReadInput reader(0);
+    const auto& list = reader.get_input_lists();
+    const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
+    Parameter parameter;
+    EXPECT_EQ(parameter.inp.lr_target_spin, "singlet");
+    auto item = items.at("lr_target_spin");
+    for (const std::string spin : {"singlet", "triplet"})
+    {
+        item.str_values = {spin};
+        item.read_value(item, parameter);
+        EXPECT_EQ(parameter.inp.lr_target_spin, spin);
+        EXPECT_NO_THROW(item.check_value(item, parameter));
+    }
+    for (const std::string spin : {"updown", "invalid"})
+    {
+        item.str_values = {spin};
+        item.read_value(item, parameter);
+        EXPECT_EXIT(item.check_value(item, parameter), testing::ExitedWithCode(1), "");
+    }
 }

@@ -494,12 +494,12 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos and out_mat_xc take one or two tokens. Their vector domains skip the
-    // whole-token validation of the scalar readers, so check that every supplied
-    // token is a complete value before any read hook runs.
+    // out_dos, out_mat_xc and out_mat_p take one or two tokens. Their vector
+    // domains skip the whole-token validation of the scalar readers, so check
+    // that every supplied token is a complete value before any read hook runs.
     for (const ModuleIO::Input_Item* item : this->readvalue_items)
     {
-        const bool starts_with_boolean = item->label == "out_mat_xc";
+        const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p";
         if (!starts_with_boolean && item->label != "out_dos")
         {
             continue;
@@ -572,6 +572,11 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         errors += "Invalid INPUT parameter 'out_mat_l': nspin = 4 is not supported because only the scalar "
                   "(npol = 1) angular-momentum block can be written; set out_mat_l to 0.\n";
+    }
+    if (param.input.nspin == 4 && param.input.out_mat_p[0] != 0)
+    {
+        errors += "Invalid INPUT parameter 'out_mat_p': nspin = 4 is not supported because the momentum matrix "
+                  "is written as a scalar (npol = 1) block; set out_mat_p to 0.\n";
     }
 
     // The dense text body writer asserts a positive precision. These checks run
@@ -811,6 +816,11 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
     for (std::pair<std::string, ModuleIO::Input_Item>& item: this->input_lists)
     {
         Input_Item* p_item = &(item.second);
+        // An inactive mixed-only weight must not become explicit INPUT on reread.
+        if (p_item->label == "dftu_alpha" && param.inp.dftu_dc != "mixed")
+        {
+            continue;
+        }
         // Do not serialize an inactive internal marker as a public INPUT value.
         if (!p_item->domain.can_write(param)) { continue; }
         if (p_item->get_final_value == nullptr) {
