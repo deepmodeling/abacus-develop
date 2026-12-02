@@ -38,6 +38,22 @@ norm-conserving pseudopotential `O_ONCV_PBE_FR-1.0.upf` and minimal 6-bohr
 `1s1p` orbitals. PBE/LCAO, 15 Ry, Gamma-only mesh; initial moments
 `mag 0 0 1` per atom.
 
+## Spin and SOC parameters
+
+| parameter | value here | meaning |
+|------|------|------|
+| `nspin` | `4` | Non-collinear spinor representation. The wave-function dimension is doubled (`npol = 2`), so H(R) is a complex `2N x 2N` matrix. `nspin` must be `4` whenever `noncolin` or `lspinorb` is enabled. |
+| `noncolin` | `1` | Allow the magnetization to point in an arbitrary direction (x, y, z). With `nspin = 4` this doubles the wave-function dimension and gives a four-component (Pauli) charge density. It cannot be combined with `gamma_only = 1`. |
+| `lspinorb` | `0` | Spin-orbit coupling is **off** in this example. |
+
+Additional points specific to this setup:
+
+- With `nspin = 4` ABACUS never auto-assigns a magnetic moment: the initial moments must be set explicitly with `mag x y z` on each atom line of `STRU`. Both O atoms here use `mag 0 0 1`, i.e. moments along **z**.
+- Because the moments are along z, the non-collinear exchange field is diagonal in the spinor basis. With SOC off the two spin channels decouple, so the off-diagonal spin blocks of H(R) vanish (`A_up-down = A_down-up = 0`).
+- `O_ONCV_PBE_FR-1.0.upf` is a fully relativistic pseudopotential (`has_so = true`). SOC is not active with `lspinorb = 0`, but the same potential is reused unchanged by `example04`, so the only difference between the two examples is `lspinorb`.
+
+Converter mapping: the adjacent `(up, down)` spinor pair of each orbital is reordered into DeepH's `[[A_up-up, A_up-down], [A_down-up, A_down-down]]` block, `info.json` carries `"spinful": true`, and the spin-independent overlap keeps scalar blocks.
+
 ## Usage
 
     bash workflow.sh                 # convert the provided CSR files
