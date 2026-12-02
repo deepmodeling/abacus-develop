@@ -1,1 +1,3 @@
-test diamond Si with one additional spin-up electron, nspin=2, symmetry=on
+Test scf of diamond Si with one extra spin-up electron (nspin=2, nupdown=1).
+System Si2 (2 atoms); calc=scf, nspin=2, symmetry=1, force, stress, ecutwfc=10, Gamma 2x1x1.
+Files - refs: result.ref.

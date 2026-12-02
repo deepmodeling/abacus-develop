@@ -1,0 +1,3 @@
+Test out_hsk=1 in append mode during BFGS relax, gamma-only.
+System Si2 (2 atoms); calc=relax, symmetry=1, force, ecutwfc=5, Gamma-only.
+Files - refs: h_nao.txt.ref, result.ref, s_nao.txt.ref.
