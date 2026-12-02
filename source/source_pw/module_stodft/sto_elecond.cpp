@@ -53,7 +53,9 @@ void Sto_EleCond<FPTYPE, Device>::decide_nche(const FPTYPE dt,
                                               const FPTYPE cond_thr,
                                               const int& fd_nche,
                                               FPTYPE try_emin,
-                                              FPTYPE try_emax)
+                                              FPTYPE try_emax,
+                                              const std::string& out_dir,
+                                              const int rank)
 {
     int nche_guess = 1000;
     ModuleBase::Chebyshev<FPTYPE> chet(nche_guess);
@@ -131,10 +133,10 @@ loop:
 
     // Keep the final-only Chebyshev coefficient report with the DOS outputs.
     // Only the master rank writes it to avoid concurrent writes to one file.
-    if (GlobalV::MY_RANK == 0)
+    if (rank == 0)
     {
-        ModuleBase::ensure_directory(PARAM.globalv.global_dos_dir);
-        const std::string chebycoef_file = PARAM.globalv.global_dos_dir + "Chebycoef.txt";
+        ModuleBase::ensure_directory(out_dir);
+        const std::string chebycoef_file = out_dir + "Chebycoef.txt";
         std::ofstream cheofs(chebycoef_file.c_str());
         for (int i = 1; i < nche_guess; ++i)
         {
