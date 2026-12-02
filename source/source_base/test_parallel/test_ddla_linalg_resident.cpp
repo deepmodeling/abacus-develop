@@ -211,12 +211,6 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
         std::vector<T> output = h;
         ResidentMatrix<T> factor(selected, s.data(), desc, true);
         ResidentMatrix<T> rhs(selected, output.data(), desc, true);
-        if (selected == nullptr)
-        {
-            const int resident_info = ModuleBase::ddla_linalg::gesv(n, n, factor, rhs);
-            ASSERT_EQ(resident_info, 0);
-        }
-        else
         {
             const ModuleBase::ddla_linalg::ResidentLU<T> lu(factor);
             ASSERT_EQ(lu.info(), 0);
@@ -257,7 +251,6 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
 
     template <typename T> void determinant_pivots()
     {
-        if (selected == nullptr) { GTEST_SKIP() << "LU pivot extraction selects an explicit DDLA backend"; }
         const BlockCyclicDistribution& dist = pv.para_2d();
         const std::size_t capacity = std::max<std::size_t>(dist.size(), 1);
         std::vector<T> factors(capacity, T(0.0));

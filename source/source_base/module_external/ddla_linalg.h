@@ -10,6 +10,8 @@ namespace ModuleBase
 {
 class DdlaContext;
 
+// Legacy compatibility API: all math and memory dispatch delegates to the
+// unified LaConnector/LaHostMatrix layer. New consumers should use that layer.
 // Distributed linear algebra on whole block-cyclic host matrices. A call runs
 // on LibDDLA when it gets a LibDDLA handle and on ScaLAPACK otherwise; with a
 // GPU handle it copies the rank's local blocks to its GPU, runs there and
@@ -76,9 +78,9 @@ class ResidentMatrix
     std::unique_ptr<Impl> impl_;
 };
 
-//! In-place LibDDLA factorization with reusable backend pivots. The matrix
+//! In-place factorization with reusable backend pivots, including native ScaLAPACK. The matrix
 //! and context must outlive this object. CPU and GPU handles are supported;
-//! the native null-context solve remains available through gesv().
+//! a null context selects the native backend through LaConnector.
 template <typename T>
 class ResidentLU
 {
