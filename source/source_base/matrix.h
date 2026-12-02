@@ -90,6 +90,12 @@ public:
     void operator+=(const matrix &m);
     void operator-=(const matrix &m);
 
+    // Accumulate src into dst with OpenMP when multiple threads are available
+    // outside a parallel region; otherwise serial operator+=. For hot paths
+    // such as real-space potential accumulation; other call sites should keep
+    // plain +=.
+    static void add_openmp(matrix& dst, const matrix& src);
+
     /* member function: */
     matrix Inverse(void);
 
@@ -129,11 +135,6 @@ matrix operator*(const matrix &m, const double &s);
 matrix transpose(const matrix &m);
 double trace_on(const matrix &A, const matrix &B);		// mohan add 2011-01-13
 double mdot(const matrix &A, const matrix &B);			// mohan add 2011-01-13
-
-// Accumulate src into dst with OpenMP when multiple threads are available
-// outside a parallel region; otherwise serial operator+=. For hot paths such
-// as real-space potential accumulation; other call sites should keep plain +=.
-void matrix_add_openmp(matrix& dst, const matrix& src);
 
 //std::ostream & operator<<( std::ostream & os, const matrix & m );		// Peize Lin add 2016-09-08
 

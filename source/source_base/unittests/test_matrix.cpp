@@ -122,7 +122,7 @@ TEST(MatrixAddOpenmp, LargeMatrixMatchesSerial)
     fill_pattern(reference, 0.25, 97);
 
     reference += src;
-    ModuleBase::matrix_add_openmp(dst, src);
+    ModuleBase::matrix::add_openmp(dst, src);
 
     const std::size_t size = ModuleBase::matrix_size(nr, nc);
     for (std::size_t i = 0; i < size; ++i)
@@ -141,7 +141,7 @@ TEST(MatrixAddOpenmp, SmallMatrixMatchesSerial)
     fill_pattern(reference, 0.25, 7);
 
     reference += src;
-    ModuleBase::matrix_add_openmp(dst, src);
+    ModuleBase::matrix::add_openmp(dst, src);
 
     const std::size_t size = ModuleBase::matrix_size(3, 4);
     for (std::size_t i = 0; i < size; ++i)
@@ -154,6 +154,6 @@ TEST(MatrixAddOpenmp, EmptyDestinationIsNoOp)
 {
     ModuleBase::matrix dst;
     ModuleBase::matrix src(2, 2, true);
-    ModuleBase::matrix_add_openmp(dst, src);
+    ModuleBase::matrix::add_openmp(dst, src);
     EXPECT_EQ(dst.c, nullptr);
 }

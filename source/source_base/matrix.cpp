@@ -279,7 +279,7 @@ void matrix::operator+=(const matrix & m)
 
 // Hot-path accumulation for large potential matrices; operator+= stays serial
 // so its small-matrix callers never pay for an OpenMP region.
-void matrix_add_openmp(matrix& dst, const matrix& src)
+void matrix::add_openmp(matrix& dst, const matrix& src)
 {
     if(dst.nr == 0 || dst.nc == 0)
     {

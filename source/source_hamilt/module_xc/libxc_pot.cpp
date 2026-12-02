@@ -493,7 +493,7 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional_Libxc::v_xc_libxc( 
                 func, nspin, nrxx, sgn.first, sgn.second, rho, gdr, vrho, vsigma, tpiba, chr);
             vtxc += std::get<0>(vtxc_v) * factor;
             const ModuleBase::matrix v_scaled = std::get<1>(vtxc_v) * factor;
-            ModuleBase::matrix_add_openmp(v, v_scaled);
+            ModuleBase::matrix::add_openmp(v, v_scaled);
         }
     } // end for( xc_func_type &func : funcs )
 

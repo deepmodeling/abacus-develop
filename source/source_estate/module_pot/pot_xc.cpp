@@ -37,7 +37,7 @@ void PotXC::cal_v_eff(const Charge*const chg, const UnitCell*const ucell, Module
         *(this->etxc_) = std::get<0>(etxc_vtxc_v);
         *(this->vtxc_) = std::get<1>(etxc_vtxc_v);
         const ModuleBase::matrix& v_xc = std::get<2>(etxc_vtxc_v);
-        ModuleBase::matrix_add_openmp(v_eff, v_xc);
+        ModuleBase::matrix::add_openmp(v_eff, v_xc);
         *(this->vofk) = std::get<3>(etxc_vtxc_v);
 #else
         ModuleBase::WARNING_QUIT("v_of_rho", "to use mGGA, compile with LIBXC");
@@ -63,7 +63,7 @@ void PotXC::cal_v_eff(const Charge*const chg, const UnitCell*const ucell, Module
         *(this->etxc_) = std::get<0>(etxc_vtxc_v);
         *(this->vtxc_) = std::get<1>(etxc_vtxc_v);
         const ModuleBase::matrix& v_xc = std::get<2>(etxc_vtxc_v);
-        ModuleBase::matrix_add_openmp(v_eff, v_xc);
+        ModuleBase::matrix::add_openmp(v_eff, v_xc);
     }
     ModuleBase::timer::end("PotXC", "cal_veff");
 }

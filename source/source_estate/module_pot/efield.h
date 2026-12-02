@@ -95,7 +95,7 @@ class PotEfield : public PotBase
     {
         const ModulePW::PW_Basis* rho_basis = const_cast<const ModulePW::PW_Basis*>(rho_basis_);
         const ModuleBase::matrix v_efield = Efield::add_efield(*ucell, rho_basis, v_eff.nr, chg->rho, *solvent_);
-        ModuleBase::matrix_add_openmp(v_eff, v_efield);
+        ModuleBase::matrix::add_openmp(v_eff, v_efield);
     }
 
   private:
