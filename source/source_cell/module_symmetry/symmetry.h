@@ -240,6 +240,7 @@ class Symmetry : public Symmetry_Basic
      * @param kgmatrix_in,gtrans_in,nop operation set; pass nullptr/nullptr/-1 for the nrotk
      *        unitary members, or the density_sym_ops() list for the full Shubnikov group.
      */
+
     /// Rotate the G-space coefficients by ONE operation {R|t} (kg = the
     /// reciprocal rep, gtrans = the fractional translation): the primitive
     /// the mode-mixing response projection composes (rhog_symmetry is the
@@ -262,7 +263,6 @@ class Symmetry : public Symmetry_Basic
         const int &fftnz,
         const ModuleBase::Matrix3 &kg,
         const ModuleBase::Vector3<double> &gtrans);
-
     void rhog_symmetry(
         std::complex<double> *rhogtot,
         int *ixyz2ipw,
