@@ -130,6 +130,7 @@ void DFPT_PW::init(const DFPT_PW_InitContext &ctx)
 
     pimpl_->ucell_ = ucell;
     pimpl_->gs_psi_ = *psi;
+    pimpl_->gs_time_reversal_reduced_ = ctx.gs_time_reversal_reduced;
     pimpl_->pw_rho_ = pw_rho;
     pimpl_->pw_wfc_ = pw_wfc;
     pimpl_->sf_ = sf;

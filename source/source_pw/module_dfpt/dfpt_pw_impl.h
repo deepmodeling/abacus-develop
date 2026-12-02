@@ -199,6 +199,8 @@ class DFPT_PW::Impl
     std::unique_ptr<DFPT_HamiltShift> hamilt_;
 
     psi::Psi<std::complex<double>> gs_psi_;
+    /// Set once per init from GS sampling; only Gamma bilinear completion reads it.
+    bool gs_time_reversal_reduced_ = false;
     UnitCell *ucell_ = nullptr;
     ModulePW::PW_Basis *pw_rho_ = nullptr;
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;

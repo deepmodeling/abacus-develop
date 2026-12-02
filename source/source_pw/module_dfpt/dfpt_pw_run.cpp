@@ -321,14 +321,30 @@ void DFPT_PW::Impl::run_assemble(int q_idx)
 {
     phon_.assemble(q_idx, data_);
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
-    if (wired() && q_frac.norm2() < 1.0e-20 && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1)
+    const bool spatial_completion = ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1;
+    if (wired() && q_frac.norm2() < 1.0e-20 && (spatial_completion || gs_time_reversal_reduced_))
     {
         // Complete the IBZ bilinears with the same mode action used by
         // the SCF projector, before ASR or LO-TO changes the physical
         // matrix. No arbitrary phases or degenerate-band rotations of
         // different k-point wavefunctions enter this contraction.
+        std::vector<ModeOpImage> completion_ops = orbit_ops_;
+        if (!spatial_completion)
+        {
+            // C1/TR-only sampling omits -k even though no spatial
+            // projection is needed. The Gamma density and E-field
+            // contractions already take their Hermitian/real partners;
+            // complete this remaining bilinear with (M(k)+M(k)*)/2.
+            // Its orbit weight already counts both k points.
+            ModeOpImage identity;
+            for (int atom = 0; atom < ucell_->nat; ++atom)
+            {
+                identity.image_atom.push_back(atom);
+            }
+            completion_ops.assign(1, identity);
+        }
         ModuleBase::ComplexMatrix matrix = data_.get_dynmat(q_idx);
-        reconstruct_gamma_matrix(orbit_ops_, matrix);
+        reconstruct_gamma_matrix(completion_ops, matrix);
         data_.set_dynmat(q_idx, matrix);
         data_.set_dynmat_raw(q_idx, matrix);
     }

@@ -58,6 +58,9 @@ struct DFPT_PW_InitContext
     /// the nlcc diagonal 2n+1 term (QE dynmatcc). Null disables that term.
     /// No default member initializer: C++11 aggregate rules require it.
     const std::vector<double> *vxc_r;
+    /// Sampling metadata from the actual GS reduction, not a response switch.
+    /// No default member initializer: retain C++11 aggregate initialization.
+    bool gs_time_reversal_reduced;
 };
 
 /**
@@ -109,7 +112,7 @@ class DFPT_PW
         int myrank)
     {
         const DFPT_PW_InitContext ctx{
-            &ucell, &psi, pw_rho, pw_wfc, sf, &veff_r, &wg, &eig, xc, nelec, ecutwfc, dftu, myrank, nullptr};
+            &ucell, &psi, pw_rho, pw_wfc, sf, &veff_r, &wg, &eig, xc, nelec, ecutwfc, dftu, myrank, nullptr, false};
         init(ctx);
     }
 

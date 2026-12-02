@@ -6,10 +6,21 @@
 #include "source_base/vector3.h"
 
 #include <complex>
+#include <map>
 #include <vector>
 
 namespace ModuleDFPT
 {
+
+/// Whether GS representatives omit time-reversal partners. Symmetry 0
+/// retains no k-star table, so compare its original MP and stored counts.
+/// For symmetry 1, KListIO records appended TR operations after nrotk.
+bool has_gamma_tr_reduction(
+    int symmetry_mode,
+    int spatial_operation_count,
+    int full_mesh_count,
+    int representative_count,
+    const std::vector<std::map<int, ModuleBase::Vector3<double>>> &k_stars);
 
 /**
  * @brief Little group of a wave vector including time reversal (B1).

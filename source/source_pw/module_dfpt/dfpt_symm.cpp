@@ -12,6 +12,35 @@
 namespace ModuleDFPT
 {
 
+bool has_gamma_tr_reduction(
+    int symmetry_mode,
+    int spatial_operation_count,
+    int full_mesh_count,
+    int representative_count,
+    const std::vector<std::map<int, ModuleBase::Vector3<double>>> &k_stars)
+{
+    if (symmetry_mode == 0)
+    {
+        return representative_count > 0 && full_mesh_count > representative_count;
+    }
+    if (symmetry_mode != 1 || spatial_operation_count <= 0)
+    {
+        return false;
+    }
+    typedef std::map<int, ModuleBase::Vector3<double>> KStar;
+    for (const KStar &star : k_stars)
+    {
+        for (const KStar::value_type &member : star)
+        {
+            if (member.first >= spatial_operation_count)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 std::vector<int> little_group_of_q(
     const ModuleBase::Matrix3 &latvec,
     const ModuleBase::Matrix3 *gmatrix,
