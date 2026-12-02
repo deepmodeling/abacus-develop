@@ -72,6 +72,7 @@ VPATH=./src_global:\
 ./source_hamilt/module_hcontainer:\
 ./source_lcao:\
 ./source_lcao/module_rt:\
+./source_lcao/module_op:\
 ./source_lcao/module_deepks:\
 ./source_lcao/module_dftu:\
 ./source_lcao/module_deltaspin:\
@@ -180,6 +181,7 @@ OBJS_BASE=assoc_laguerre.o\
     mathzone_add1.o\
     matrix.o\
     matrix3.o\
+    memory_budget.o\
     memory_recorder.o\
     mymath.o\
     para_gemm.o\
@@ -232,6 +234,7 @@ OBJS_CELL=atom_pseudo.o\
     read_atoms.o\
     read_atoms_helper.o\
     print_cell.o\
+    mdcell_cif_io.o\
     setup_nonlocal.o\
     klist.o\
     klist_io.o\
@@ -315,6 +318,7 @@ OBJS_ELECSTAT=elecstate.o\
     pot_local.o\
     h_hartree_pw.o\
     h_tddft_pw.o\
+    pot_periodic_dipole.o\
     pot_xc.o\
     pot_ml_exx.o\
     pot_ml_exx_label.o\
@@ -324,7 +328,6 @@ OBJS_ELECSTAT=elecstate.o\
     td_field_profiles.o\
     td_field_manager.o\
     read_orb.o\
-    setup_estate_pw.o\
     update_pot.o\
     occ_matrix.o\
     occ_mixer.o\
@@ -449,7 +452,8 @@ OBJS_HAMILT_OF=kedf_tf.o\
     kedf_manager.o\
     evolve_ofdft.o\
 
-OBJS_DFPT=dfpt_hamilt_shift.o\
+OBJS_DFPT=dfpt_symm.o\
+    dfpt_hamilt_shift.o\
     dfpt_kq_basis.o\
     dfpt_metal.o\
     dfpt_pert.o\
@@ -459,6 +463,7 @@ OBJS_DFPT=dfpt_hamilt_shift.o\
     dfpt_phon_asr.o\
     dfpt_phon_elec.o\
     dfpt_phon_ewald.o\
+    dfpt_nscf.o\
     dfpt_pw.o\
     dfpt_pw_data.o\
     dfpt_pw_data_resp.o\
@@ -515,6 +520,10 @@ OBJS_HSOLVER=diago_cg.o\
     diago_david.o\
     diago_dav_subspace.o\
     diago_bpcg.o\
+    diago_lobpcg.o\
+    lobpcg_subspace.o\
+    lobpcg_recovery.o\
+    dense_eigensolver.o\
     para_lin_tf.o\
     hsolver.o\
     hsolver_pw.o\
@@ -526,6 +535,8 @@ OBJS_HSOLVER=diago_cg.o\
     exp_lanczos.o\
     orthonormal.o\
     orthonormal_small.o\
+    matrix_block_ops.o\
+    overlap_spectrum.o\
     hsolver_lcaopw.o\
     diago_iter_assist.o\
     hegvd_op.o\
@@ -544,6 +555,8 @@ OBJS_HSOLVER=diago_cg.o\
     linear_op.o\
 
 OBJS_HSOLVER_LCAO=hsolver_lcao.o\
+      diag_lcao.o\
+      diag_sk_cut.o\
       diago_scalapack.o\
       diago_lapack.o\
       diago_elpa.o\
@@ -829,16 +842,17 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/sccs_inp_check.o\
     module_parameter/read_inp_postproc.o\
     module_parameter/read_inp_exx_dftu.o\
+    dftu_dc_check.o\
     module_parameter/read_inp_dfpt.o\
     module_parameter/read_inp_other.o\
     module_parameter/read_inp_out.o\
     module_parameter/read_set_globalv.o\
-    module_hs/angmom_op_mat.o\
+    module_op/angmom_op_mat.o\
 
-OBJS_IO_LCAO=module_hs/pos_op_mat.o\
-      module_hs/pos_op_basis.o\
-      module_hs/pos_op_calc.o\
-      module_hs/pos_op_writer.o\
+OBJS_IO_LCAO=module_op/pos_op_mat.o\
+      module_op/pos_op_basis.o\
+      module_op/pos_op_calc.o\
+      module_op/pos_op_writer.o\
       module_hs/vxc_op_mat.o\
       module_hs/vxc_op_tools.o\
       module_output/write_orb_info.o\
@@ -868,7 +882,8 @@ OBJS_IO_LCAO=module_hs/pos_op_mat.o\
       module_dhs/write_dh.o\
       module_dhs/write_dh_terms.o\
       module_hs/hterm_writer.o\
-      module_hs/pos_op_csr.o\
+      module_op/pos_op_csr.o\
+      module_op/mom_op_mat.o\
       module_hs/vxc_op_r.o\
       module_hs/vxc_op_lip.o\
 
@@ -911,6 +926,7 @@ OBJS_LCAO=evolve_elec.o\
       lcao_allocate.o\
       lcao_set_mat2d.o\
       lcao_init_basis.o\
+      lcao_memory_check.o\
       setup_exx.o\
       setup_deepks.o\
       allocate_dm.o\
@@ -978,6 +994,7 @@ OBJS_BSE=esolver_lr_lcao_bse.o\
     utils/lr_io_krlist.o
 
 OBJS_PARALLEL=parallel_common.o\
+    parallel_shared_memory.o\
     parallel_cell.o\
     parallel_global.o\
     parallel_comm.o\
@@ -1032,6 +1049,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     write_init.o\
     fp_energy.o\
     setup_pot.o\
+    setup_estate_pw.o\
     setup_pwrho.o\
     setup_pwwfc.o\
     uspp_support.o\
@@ -1126,6 +1144,7 @@ OBJS_DFTU=dftu_nao_fs_k.o\
       dftu_nao_str_r.o\
       dftu_nao_folding.o\
       dftu_nao_pots.o\
+      dftu_full_dc.o\
       dftu_nao_energy.o\
       dftu_nao_op_legacy.o\
       dftu_nao_adj.o\
@@ -1186,10 +1205,16 @@ OBJS_TENSOR=tensor.o\
     lr_spectrum.o\
     lr_spectrum_velocity.o\
     hamilt_casida.o\
-    esolver_lr_orb.o\
-    esolver_lr_init.o\
-    esolver_lr_cfg.o\
-    esolver_lr_lcao_tddft.o\
+    lr_dim.o\
+    lr_gs.o\
+    lr_dm.o\
+    lr_relax.o\
+    lr_mpl.o\
+    lr_zeq.o\
+    lr_sforce.o\
+    lr_core.o\
+    lr_gs_pot.o\
+    esolver_lr.o\
 
 OBJS_LR_GRAD=lr_force.o\
     xc_kxc.o\
@@ -1201,6 +1226,8 @@ OBJS_LR_GRAD=lr_force.o\
     grad_jt.o\
     gradient_output.o\
     lr_grad_cs.o\
+    window_response.o\
+    window_response_math.o\
     lr_grad_os.o\
     exx_proj.o\
     cvcx_serial.o\
@@ -1208,8 +1235,6 @@ OBJS_LR_GRAD=lr_force.o\
     cal_edm.o\
     zeqlin_solv.o\
     pot_grad_xc.o\
-    esolver_lr_grad.o\
-    esolver_lr_rlx.o\
 
 OBJS_RDMFT=rdmft.o\
         rdmft_tools.o\

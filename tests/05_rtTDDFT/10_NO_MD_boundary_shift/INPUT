@@ -24,7 +24,8 @@ td_dt             0.05
 init_vel          1
 # Keep the supplied sub-roundoff velocity rather than rescaling to zero.
 md_tfirst         -1
-md_dumpfreq       1
+out_freq_ion     1
+out_app_flag     2
 md_restartfreq    1
 
 # Keep the early-time fields weak to preserve the boundary regression.
@@ -37,7 +38,7 @@ td_tend           2
 td_lcut1          0.05
 td_lcut2          0.95
 td_gauss_freq     1.164656 0.029116
-td_gauss_amp      2.0 5.0
+td_efield_amp      2.0 5.0
 td_gauss_phase    2*0.0
 td_gauss_t0       2*70
 td_gauss_sigma    2*0.5

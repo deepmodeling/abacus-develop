@@ -1,1 +1,3 @@
-Mulliken analysis multi-k nscf
+Test Mulliken population analysis in multi-k nscf.
+System H2 (2 atoms); calc=nscf, ecutwfc=25.0, Gamma 2x1x1.
+Files - inputs: chg.cube; refs: mulliken.txt.ref, result.ref.

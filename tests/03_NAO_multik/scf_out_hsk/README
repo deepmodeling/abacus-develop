@@ -1,1 +1,3 @@
-test the output of H/S matrix; compare the sum of the absolute value of data-0-H/S
+Test out_hsk=1: H(k)/S(k) matrix text output.
+System Si2 (2 atoms); calc=scf, symmetry=0, ecutwfc=20, Gamma 2x2x2.
+Files - refs: hk2_nao.txt.ref, result.ref, sk2_nao.txt.ref.

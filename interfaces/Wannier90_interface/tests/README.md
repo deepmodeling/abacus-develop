@@ -18,7 +18,7 @@ PYTHONPATH=.. python -m pytest test_interface.py
 The driver runs a spinor LCAO SCF and NSCF calculation, Wannier90 and
 `postw90.x` in a temporary directory. It reads the oxygen inputs from the
 test case and the pseudopotential and orbitals from `tests/PP_ORB/`.
-[Test driver](check_wannier_spn.py) and [oxygen inputs](../../../tests/03_NAO_multik/wannier_spn/)
+[Test driver](check_wannier_spn.py) and [oxygen inputs](wannier_spn/)
 
 Use an MPI-enabled LCAO build with ScaLAPACK (`ks_solver=scalapack_gvx`).
 Configure with `BUILD_TESTING=ON` and make sure CMake can find an MPI launcher,

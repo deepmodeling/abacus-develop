@@ -8,6 +8,7 @@
 #include "source_hsolver/diago_iter_assist.h"
 #include "source_hsolver/diago_params.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_pw/module_stodft/sto_dos.h"
 #include "source_pw/module_stodft/sto_wfc_output.h"
 #include "source_pw/module_stodft/sto_elecond.h"
@@ -120,6 +121,13 @@ void ESolver_SDFT_PW<T, Device>::iter_finish(
     bool &conv_esolver)
 {
     // call iter_finish() of ESolver_KS
+    if (this->inp_->sc_mag_switch)
+    {
+        spinconstrain::SpinConstrain<std::complex<double>>& sc
+            = spinconstrain::SpinConstrain<std::complex<double>>::getScInstance();
+        const double escon = sc.cal_escon();
+        this->pelec->set_spin_constrain_energy(escon);
+    }
     ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
 }
 
@@ -167,7 +175,8 @@ void ESolver_SDFT_PW<T, Device>::hamilt2rho_single(
         this->inp_->basis_type, this->inp_->ks_solver, PARAM.globalv.use_uspp, this->inp_->nspin,
         hsolver::DiagoIterAssist<T, Device>::SCF_ITER, hsolver::DiagoIterAssist<T, Device>::PW_DIAG_NMAX,
         hsolver::DiagoIterAssist<T, Device>::PW_DIAG_THR, hsolver::DiagoIterAssist<T, Device>::need_subspace,
-        this->inp_->nbands, this->inp_->diago_smooth_ethr, this->inp_->pw_diag_ndim, this->inp_->diag_subspace,
+        this->inp_->nbands, this->inp_->diago_smooth_ethr, this->inp_->pw_diag_ndim,
+        this->inp_->lobpcg_locking, this->inp_->diag_subspace,
         this->inp_->nb2d, PARAM.globalv.ks_run, PARAM.globalv.all_ks_run, this->inp_->bndpar);
 
     sto_hsolver_pw_obj.solve(
@@ -247,7 +256,7 @@ void ESolver_SDFT_PW<T, Device>::after_all_runners(BaseCell &basecell)
     }
 
     // 3) write down DOS
-    if (this->inp_->out_dos)
+    if (this->inp_->out_dos[0] != 0)
     {
         if (!std::is_same<T, std::complex<double>>::value || !std::is_same<Device, base_device::DEVICE_CPU>::value)
         {
@@ -260,7 +269,8 @@ void ESolver_SDFT_PW<T, Device>::after_all_runners(BaseCell &basecell)
         sto_dos.decide_param(
             this->inp_->dos_nche, this->inp_->emin_sto, this->inp_->emax_sto, PARAM.globalv.dos_setemin,
             PARAM.globalv.dos_setemax, this->inp_->dos_emin_ev, this->inp_->dos_emax_ev, this->inp_->dos_scale);
-        sto_dos.caldos(this->inp_->dos_sigma, this->inp_->dos_edelta_ev, this->inp_->npart_sto);
+        sto_dos.caldos(this->inp_->dos_sigma, this->inp_->dos_edelta_ev, this->inp_->npart_sto,
+                       PARAM.globalv.global_dos_dir, this->istep_, this->inp_->out_app_flag);
     }
 
     // 4) sKG cost memory, and it should be placed at the end of the program
@@ -269,7 +279,8 @@ void ESolver_SDFT_PW<T, Device>::after_all_runners(BaseCell &basecell)
         Sto_EleCond<Real, Device> sto_elecond(
             &ucell, &this->kv, this->pelec, this->pw_wfc, this->stp.template get_psi_t<T, Device>(), &this->ppcell,
             static_cast<hamilt::Hamilt<std::complex<double>, Device> *>(this->p_hamilt), this->stoche, &stowf);
-        sto_elecond.decide_nche(this->inp_->cond_dt, 1e-8, this->nche_sto, this->inp_->emin_sto, this->inp_->emax_sto);
+        sto_elecond.decide_nche(this->inp_->cond_dt, 1e-8, this->nche_sto, this->inp_->emin_sto, this->inp_->emax_sto,
+                                PARAM.globalv.global_dos_dir, GlobalV::MY_RANK);
         sto_elecond.sKG(
             this->inp_->cond_smear, this->inp_->cond_fwhm, this->inp_->cond_wcut, this->inp_->cond_dw,
             this->inp_->cond_dt, this->inp_->cond_nonlocal, this->inp_->npart_sto);
