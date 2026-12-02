@@ -198,7 +198,9 @@ run_basic_props() {
   # DOS information
   #-------------------------------
   if ! test -z "$has_dos" && [ $has_dos == 1 ]; then
-    total_dos=$(cat OUT.autotest/dos*.txt | awk 'END {print}' | awk '{print $3}')
+    local dos_dir=OUT.autotest
+    if [ "$out_app_flag" = 2 ]; then dos_dir+=/DOS; fi
+    total_dos=$(awk 'END {print $3}' "$dos_dir"/dos*.txt) || return 1
     echo "totaldosref $total_dos" >> $props_result_file
   elif [ "$has_dos" = 2 ]; then
     local dos_dir=OUT.autotest
