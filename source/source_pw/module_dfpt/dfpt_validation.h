@@ -15,8 +15,8 @@ void validate_scf_convergence(bool converged);
 /// allowed: its conduction complement can contain uncomputed PW states.
 void validate_insulating_occupations(const ModuleBase::matrix &weights, const ModuleBase::matrix &eigenvalues);
 
-/// Non-Gamma response requires a full k mesh until per-q list reduction
-/// and small-group response phases are activated together.
+/// Guard for callers without the original full uniform mesh. Such an IBZ
+/// list cannot seed a per-q response list or a genuine full-mesh fallback.
 void validate_response_symmetry(const ModuleBase::Vector3<double> &q_fractional, bool ibz_requested);
 
 } // namespace ModuleDFPT

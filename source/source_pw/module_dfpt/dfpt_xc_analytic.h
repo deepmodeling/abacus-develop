@@ -62,6 +62,9 @@ class XC_First_Order_Analytic : public XC_First_Order
 
     void apply(
         const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const override;
+    void apply_in_basis(
+        const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r,
+        ModulePW::PW_Basis *basis) const override;
 
   private:
     /// grho_(ipol)[ir] = d rho0 / d r_ipol on the rho grid (real part)

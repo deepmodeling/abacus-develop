@@ -152,7 +152,7 @@ TEST(DFPTValidation, NonGammaFullMeshRemainsAllowed)
     EXPECT_NO_THROW(ModuleDFPT::validate_response_symmetry(generic, false));
 }
 
-TEST(DFPTValidation, NonGammaReducedMeshIsRejected)
+TEST(DFPTValidation, NonGammaReducedMeshWithoutTheOriginalFullListIsRejected)
 {
     const ModuleBase::Vector3<double> x_point(0.5, 0.0, 0.0);
     ::testing::FLAGS_gtest_death_test_style = "threadsafe";

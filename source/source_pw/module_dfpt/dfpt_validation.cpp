@@ -16,8 +16,8 @@ void validate_response_symmetry(const ModuleBase::Vector3<double> &q_fractional,
     if (ibz_requested && q_fractional.norm2() >= gamma_norm2)
     {
         ModuleBase::WARNING_QUIT(
-            "DFPT", "non-Gamma response with a symmetry-reduced k mesh is not implemented; use symmetry -1 "
-                    "until per-q k-pair lists and small-group response phases are activated together");
+            "DFPT", "non-Gamma response symmetry requires the original uniform Monkhorst-Pack mesh; "
+                    "this k list cannot supply a complete response mesh. Use a uniform mesh or use symmetry -1");
     }
 }
 

@@ -306,7 +306,7 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
     if (ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1)
     {
         const bool electric_field = true;
-        solve_response_orbit(q_idx, electric_field);
+        solve_response_orbit(q_idx, electric_field, nullptr);
         ModuleBase::timer::end("DFPT_PW", "solve_efield_resp");
         return;
     }

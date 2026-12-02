@@ -9,11 +9,21 @@ states remains supported. The symmetry-reduced response
 solver described here is activated at Gamma for `symmetry 1` with a
 nontrivial analyzed point group (`nrotk > 1`). Time-reversal-only and trivial
 space-group paths remain separate validation work; use `symmetry -1` as their
-full-mesh reference. For non-Gamma calculations, use
-`symmetry -1` until the per-q k-pair list and the small-group response phases
-are connected together. Non-Gamma INPUTs with `symmetry 0` or `symmetry 1`
-are rejected explicitly; skipping the projection while retaining an IBZ
-list is not a full-mesh fallback.
+full-mesh reference.
+
+Non-Gamma `symmetry 1` now uses a per-q unitary little-group response list
+on an original uniform Monkhorst-Pack mesh. `symmetry 0` uses the same new
+NSCF/FFT response pipeline on the full list and is its direct numerical
+reference. If the selected operations cannot act on the k mesh, FFT grid
+or harmonic support, the response list is rebuilt as the actual full mesh
+before NSCF. A supplied IBZ list without its original uniform mesh remains
+rejected. Antiunitary k reduction and q-star response rotation are follow-ups.
+
+`symmetry -1` retains the historical solver, state source and truncated
+rho basis. At low cutoff this need not match the new complete FFT response
+basis: a controlled Si L comparison isolates a 5.03e-5 Ry/bohr² difference
+from missing q-shifted harmonics. Its historical values are preserved;
+use `symmetry 0` for a like-for-like full-list check of the new solver.
 
 ## Gamma response
 
@@ -76,17 +86,27 @@ discard valid small residuals and prevent a tight solve from converging.
 The existing 1e-5 requests retain their previous arithmetic. A 200-dimensional
 analytic-spectrum test checks a 1e-12 target without a full-space Ritz solve.
 
-`dfpt_symm_q` supplies finite-q phase infrastructure, currently inert in
-the driver. It selects the unitary little group, maps signed Miller rows
-as `G' = G*S^-T + (q*S^-T-q)`, and combines the spatial carrier phase with
-the atom's cell-translation phase. Density columns transform as
-`T_g F U_g^dagger`; complex bilinears transform as `U_g M U_g^dagger`.
-The harmonic support must be closed under every selected operation;
-missing harmonics fail the map construction instead of being aliased or
-silently discarded. Time reversal is not implicit in this unitary table.
-Boundary-q Gaussian derivatives, projective half translations, a hexagonal
-K point and complex cross blocks are covered by analytic tests. This does
-not enable the non-Gamma reduced k list by itself.
+`dfpt_symm_q` selects the unitary little group and maps signed Miller
+rows as `G' = G*S^-T + (q*S^-T-q)`. The spatial carrier phase and atom
+cell-translation phases are paired: density columns transform as
+`T_g F U_g^dagger`, while complex bilinears transform as `U_g M U_g^dagger`.
+The active harmonic support must be closed under every selected operation;
+missing harmonics trigger a complete response list, with no modulo aliasing.
+Time reversal is not implicit in this table. Analytic tests cover boundary-q
+Gaussian derivatives, fractional translations modulo a lattice vector,
+hexagonal K with complex cell phases, and complex matrix cross blocks.
+
+`dfpt_pw_mesh` obtains both k and k+q states from the same per-q NSCF
+pipeline. It uses a complete FFT response basis on the existing real grid;
+the analytic GGA kernel accepts that basis explicitly while retaining its
+GS kernel fields. Gamma continues to use the original GS basis and band
+ordering. `dfpt_si_q_symm` checks Gamma/L/X/generic/Gamma in one invocation;
+the first and last raw Gamma matrices agree exactly. Same-input Si L/X and
+generic-q comparisons with the new full-list path differ by at most 1.1e-10
+Ry/bohr². P1/NLCC generic q reconstructs 27 response pairs from a 14-point
+TR-reduced GS list and agrees to 1e-10. These are small regression cases,
+not convergence studies of material properties. Analytic GGA requires libxc;
+the existing amplitude finite-difference fallback supports LDA.
 
 `MODULE_DFPT_symm_serial` covers fractional translations, negative-edge
 Fourier harmonics, skew-lattice coordinate conventions, an independent

@@ -207,8 +207,20 @@ void XC_First_Order_Analytic::init_kernel_fields_(const std::vector<double> &rho
 void XC_First_Order_Analytic::apply(
     const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const
 {
-    const int nrxx = pw_rho_->nrxx;
-    const int npw = pw_rho_->npw;
+    apply_in_basis(drho_r, dvxc_r, pw_rho_);
+}
+
+void XC_First_Order_Analytic::apply_in_basis(
+    const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r,
+    ModulePW::PW_Basis *basis) const
+{
+    if (basis == nullptr || basis->nx != pw_rho_->nx || basis->ny != pw_rho_->ny || basis->nz != pw_rho_->nz ||
+        basis->nrxx != pw_rho_->nrxx)
+    {
+        ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "response basis must share the GS real-space grid");
+    }
+    const int nrxx = basis->nrxx;
+    const int npw = basis->npw;
     if (static_cast<int>(drho_r.size()) != nrxx)
     {
         ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "drho_r is not on the rho grid");
@@ -229,7 +241,7 @@ void XC_First_Order_Analytic::apply(
     const double qy = q_set_ ? q_cart_.y : 0.0;
     const double qz = q_set_ ? q_cart_.z : 0.0;
     std::vector<std::complex<double>> a_g(npw);
-    pw_rho_->real2recip(drho_r.data(), a_g.data());
+    basis->real2recip(drho_r.data(), a_g.data());
 
     // gdrho(ipol, r) = F^-1[ i tpiba (G + q)_ipol A(G) ]: physical
     // gradient of the carrier-carrying field, 1/lat0 units
@@ -241,10 +253,10 @@ void XC_First_Order_Analytic::apply(
         const double q_ipol = ipol == 0 ? qx : (ipol == 1 ? qy : qz);
         for (int ig = 0; ig < npw; ++ig)
         {
-            const double w = pw_rho_->tpiba * (pw_rho_->gcar[ig][ipol] + q_ipol);
+            const double w = basis->tpiba * (basis->gcar[ig][ipol] + q_ipol);
             g_g[ig] = std::complex<double>(0.0, w) * a_g[ig];
         }
-        pw_rho_->recip2real(g_g.data(), gdrho[ipol].data());
+        basis->recip2real(g_g.data(), gdrho[ipol].data());
     }
 
     // s1 = grad rho0 . gdrho
@@ -276,15 +288,15 @@ void XC_First_Order_Analytic::apply(
     for (int ipol = 0; ipol < 3; ++ipol)
     {
         const double q_ipol = ipol == 0 ? qx : (ipol == 1 ? qy : qz);
-        pw_rho_->real2recip(h[ipol].data(), h_g.data());
+        basis->real2recip(h[ipol].data(), h_g.data());
         for (int ig = 0; ig < npw; ++ig)
         {
-            const double w = pw_rho_->tpiba * (pw_rho_->gcar[ig][ipol] + q_ipol);
+            const double w = basis->tpiba * (basis->gcar[ig][ipol] + q_ipol);
             dh_g[ig] += std::complex<double>(0.0, w) * h_g[ig];
         }
     }
     std::vector<std::complex<double>> dh_r(nrxx);
-    pw_rho_->recip2real(dh_g.data(), dh_r.data());
+    basis->recip2real(dh_g.data(), dh_r.data());
     for (int ir = 0; ir < nrxx; ++ir)
     {
         dvxc_r[ir] -= dh_r[ir];

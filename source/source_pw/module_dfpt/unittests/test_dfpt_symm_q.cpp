@@ -271,3 +271,63 @@ TEST(DFPTQSymmetry, MissingHarmonicsAndInvalidAtomImagesAreRejected)
     const std::vector<ModuleDFPT::QModeOp> bad = ModuleDFPT::build_q_mode_images(invalid, positions, gamma);
     EXPECT_TRUE(bad.empty());
 }
+
+TEST(DFPTQSymmetry, HoneycombKIncludesComplexCellPhasesOnTheSecondAtom)
+{
+    const double root_three = std::sqrt(3.0);
+    const ModuleBase::Matrix3 lat(1, 0, 0, -0.5, 0.5 * root_three, 0, 0, 0, 1.3);
+    const ModuleBase::Matrix3 inverse = lat.Inverse();
+    std::vector<ModuleBase::Matrix3> direct;
+    const std::vector<ModuleBase::Vector3<double>> translations(3);
+    const std::vector<std::vector<int>> images(3, std::vector<int>{0, 1});
+    for (int turn = 0; turn < 3; ++turn)
+    {
+        const double angle = ModuleBase::TWO_PI * turn / 3;
+        const double cosine = std::cos(angle);
+        const double sine = std::sin(angle);
+        const ModuleBase::Matrix3 cartesian(cosine, -sine, 0, sine, cosine, 0, 0, 0, 1);
+        direct.push_back(lat * cartesian.Transpose() * inverse);
+    }
+    const int nops = 3;
+    const int nat = 2;
+    const std::vector<ModuleDFPT::ModeOpImage> group =
+        ModuleDFPT::build_mode_images(lat, direct.data(), translations.data(), images, nops, nat);
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {1.0 / 3, 2.0 / 3, 0}};
+    const ModuleBase::Vector3<double> q(1.0 / 3, 1.0 / 3, 0);
+    const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
+    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    ASSERT_EQ(ops.size(), 3u);
+    EXPECT_GT(std::abs(ops[1].density_mode_phase[1].imag()), 0.5);
+    const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
+    ASSERT_TRUE(closed);
+    const Modes exact = gaussian_derivatives(lat, q, positions, millers);
+    Modes projected;
+    ModuleDFPT::project_q_drho_modes(exact, ops, projected);
+    expect_same(exact, projected);
+}
+
+TEST(DFPTQSymmetry, BilinearConjugatesTheColumnCellPhase)
+{
+    std::vector<ModuleDFPT::ModeOpImage> group(3);
+    for (int shift = 0; shift < 3; ++shift)
+    {
+        group[shift].rot_cart = ModuleBase::Matrix3();
+        group[shift].kg = ModuleBase::Matrix3();
+        group[shift].gtrans_frac = ModuleBase::Vector3<double>(shift / 3.0, 0, 0);
+        group[shift].image_atom = {shift, (shift + 1) % 3, (shift + 2) % 3};
+    }
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {1.0 / 3, 0, 0}, {2.0 / 3, 0, 0}};
+    const ModuleBase::Vector3<double> q(1.0 / 3, 0, 0);
+    const std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    ASSERT_EQ(ops.size(), 3u);
+    ModuleBase::ComplexMatrix matrix(9, 9, true);
+    matrix(0, 3) = 1;
+    matrix(3, 0) = 1;
+    ModuleDFPT::reconstruct_q_matrix(ops, matrix);
+    const double angle = ModuleBase::TWO_PI / 3;
+    const std::complex<double> wrapped = std::polar(1.0 / 3, angle);
+    EXPECT_NEAR(std::abs(matrix(0, 3) - 1.0 / 3), 0, 1e-12);
+    EXPECT_NEAR(std::abs(matrix(3, 6) - 1.0 / 3), 0, 1e-12);
+    EXPECT_NEAR(std::abs(matrix(6, 0) - wrapped), 0, 1e-12);
+    EXPECT_NEAR(std::abs(matrix(0, 6) - std::conj(wrapped)), 0, 1e-12);
+}

@@ -98,7 +98,7 @@ void DFPT_PW::Impl::assemble_v_sc(
         }
     }
     std::vector<std::complex<double>> b_r;
-    xc_->apply(a_r, b_r);
+    xc_->apply_in_basis(a_r, b_r, pw_rho_);
     if (static_cast<int>(b_r.size()) != nrxx)
     {
         return;

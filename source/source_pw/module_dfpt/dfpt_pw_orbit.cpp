@@ -1,6 +1,6 @@
-// Coupled Gamma response solve. The density vector of ALL Cartesian
+// Coupled Cartesian response solve. The density vector of ALL Cartesian
 // perturbations is projected before constructing the next screening
-// potential; the wavefunctions remain in their ground-state band gauge.
+// potential. Gamma keeps the GS gauge; finite q uses its per-q NSCF plan.
 #include "dfpt_pw_impl.h"
 
 #include "source_base/parallel_reduce.h"
@@ -171,11 +171,11 @@ void DFPT_PW::Impl::solve_orbit_mode(
     }
 }
 
-double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
+double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field, const QResponsePlan *plan)
 {
     ModuleBase::TITLE("DFPT_PW", "solve_response_orbit");
     ModuleBase::timer::start("DFPT_PW", "solve_response_orbit");
-    if (!init_orbit_projection())
+    if (plan == nullptr && !init_orbit_projection())
     {
         ModuleBase::WARNING_QUIT("DFPT_PW::solve_response_orbit", "cannot project the symmetry-reduced response");
     }
@@ -204,7 +204,8 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
         {
             for (int ig = 0; ig < npw; ++ig)
             {
-                const double g2 = pw_rho_->gcar[ig].norm2();
+                const ModuleBase::Vector3<double> wave = pw_rho_->gcar[ig] + q_cart;
+                const double g2 = plan == nullptr ? pw_rho_->gcar[ig].norm2() : wave.norm2();
                 weights[mode * stride + ig] = g2 == 0.0 ? 0.0 : g2 / (g2 + kerker_a2_);
             }
         }
@@ -238,9 +239,16 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
             densities[mode] = data_.get_drho_g(q_idx, 0);
         }
         std::vector<std::vector<Complex>> projected;
-        project_drho_modes(
-            densities, ops, projected, orbit_ixyz2ipw_.data(), pw_rho_->nx, pw_rho_->ny, pw_rho_->nz, pw_rho_->fftnx,
-            pw_rho_->fftny, pw_rho_->fftnz);
+        if (plan != nullptr)
+        {
+            project_q_response(densities, *plan, projected);
+        }
+        else
+        {
+            project_drho_modes(
+                densities, ops, projected, orbit_ixyz2ipw_.data(), pw_rho_->nx, pw_rho_->ny, pw_rho_->nz,
+                pw_rho_->fftnx, pw_rho_->fftny, pw_rho_->fftnz);
+        }
         for (int mode = 0; mode < nmodes; ++mode)
         {
             std::vector<Complex> next = projected[mode];

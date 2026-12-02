@@ -5,6 +5,7 @@ set(SOURCES
     dfpt_pw_init.cpp
     dfpt_pw_run.cpp
     dfpt_pw_orbit.cpp
+    dfpt_pw_mesh.cpp
     dfpt_pw_solve.cpp
     dfpt_pw_q0.cpp
     dfpt_pw_data.cpp
@@ -16,6 +17,7 @@ set(SOURCES
     dfpt_stern.cpp
     dfpt_symm.cpp
     dfpt_symm_q.cpp
+    dfpt_response_mesh.cpp
     dfpt_validation.cpp
     dfpt_nscf.cpp
     dfpt_rho.cpp
@@ -38,6 +40,7 @@ set(HEADERS
     dfpt_stern.h
     dfpt_nscf.h
     dfpt_symm_q.h
+    dfpt_response_mesh.h
     dfpt_rho.h
     dfpt_phon.h
     dfpt_q0.h

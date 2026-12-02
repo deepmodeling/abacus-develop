@@ -218,7 +218,10 @@ if(ENABLE_MPI)
             ../dfpt_validation.cpp
             ../dfpt_pw_run.cpp
             ../dfpt_pw_orbit.cpp
+            ../dfpt_pw_mesh.cpp
             ../dfpt_symm.cpp
+            ../dfpt_symm_q.cpp
+            ../dfpt_response_mesh.cpp
             ../dfpt_pw_solve.cpp
             ../dfpt_pw_q0.cpp
             ../dfpt_pw_data.cpp
@@ -258,5 +261,10 @@ endif()
 addtest(
   TARGET MODULE_DFPT_symm_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
-  SOURCES test_dfpt_symm.cpp test_dfpt_symm_modes.cpp test_dfpt_symm_q.cpp
-          ../dfpt_symm.cpp ../dfpt_symm_q.cpp)
+  SOURCES test_dfpt_symm.cpp
+          test_dfpt_symm_modes.cpp
+          test_dfpt_symm_q.cpp
+          test_dfpt_response_mesh.cpp
+          ../dfpt_symm.cpp
+          ../dfpt_symm_q.cpp
+          ../dfpt_response_mesh.cpp)

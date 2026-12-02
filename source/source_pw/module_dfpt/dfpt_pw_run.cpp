@@ -18,8 +18,13 @@
 namespace ModuleDFPT
 {
 
-void DFPT_PW::Impl::run_q0_pre(int q_idx)
+void DFPT_PW::Impl::run_q0_pre(int q_idx, const QResponsePlan *plan)
 {
+    if (plan != nullptr)
+    {
+        // Non-Gamma k AND k+q legs were built together on the per-q list.
+        return;
+    }
     // C7 note: the uniform E-field / position-operator responses of the
     // periodic crystal are ill-defined as bare matrix elements, so they
     // are obtained instead as the well-defined periodic commutator
@@ -50,7 +55,7 @@ void DFPT_PW::Impl::run_q0_pre(int q_idx)
     q0_.compute_eps(wg_, data_);
 }
 
-double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
+double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep, const QResponsePlan *plan)
 {
     // Per-irrep self-consistent outer pass. Ledger semantics (B4): one
     // outer pass solves every displacement to its own convergence
@@ -76,13 +81,13 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
     // projection INSIDE the SCF map. Wavefunctions keep their GS gauge;
     // their bilinear observables are star-completed before ASR below.
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
-    const bool orbit_mode =
-        q_frac.norm2() < 1.0e-20 && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1;
+    const bool orbit_mode = plan != nullptr || (q_frac.norm2() < 1.0e-20 && ModuleSymmetry::Symmetry::symm_flag == 1 &&
+                                                   ucell_->symm.nrotk > 1);
     double worst = 0.0;
     if (orbit_mode)
     {
         const bool electric_field = false;
-        worst = solve_response_orbit(q_idx, electric_field);
+        worst = solve_response_orbit(q_idx, electric_field, plan);
     }
     else
     {
@@ -156,7 +161,7 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
                     }
                 }
                 xc_->set_context(q_cart);
-                xc_->apply(a_r, dvxc_core[3 * iat + idir]);
+                xc_->apply_in_basis(a_r, dvxc_core[3 * iat + idir], pw_rho_);
             }
         }
         phon_.set_dvxc_core_table(&dvxc_core);
@@ -317,9 +322,16 @@ bool DFPT_PW::Impl::init_orbit_projection()
     return true;
 }
 
-void DFPT_PW::Impl::run_assemble(int q_idx)
+void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *plan)
 {
     phon_.assemble(q_idx, data_);
+    if (plan != nullptr && !plan->ops.empty())
+    {
+        ModuleBase::ComplexMatrix matrix = data_.get_dynmat(q_idx);
+        reconstruct_q_matrix(plan->ops, matrix);
+        data_.set_dynmat(q_idx, matrix);
+        data_.set_dynmat_raw(q_idx, matrix);
+    }
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
     if (wired() && q_frac.norm2() < 1.0e-20 && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1)
     {
@@ -363,6 +375,25 @@ void DFPT_PW::Impl::run_assemble(int q_idx)
     phon_.audit_asr("loto", q_idx, data_);
 }
 
+void DFPT_PW::Impl::run_q(int q_idx, const QResponsePlan *plan)
+{
+    run_q0_pre(q_idx, plan);
+    const int nirr = data_.get_nirr(q_idx);
+    for (int irrep = 0; irrep < nirr; ++irrep)
+    {
+        data_.set_converged(q_idx, irrep, false);
+        data_.set_current_iter(q_idx, irrep, 0);
+        while (!data_.get_converged(q_idx, irrep) && data_.get_current_iter(q_idx, irrep) < max_iter_)
+        {
+            run_displacement_irrep_pass(q_idx, irrep, plan);
+            const int next_iteration = data_.get_current_iter(q_idx, irrep) + 1;
+            data_.set_current_iter(q_idx, irrep, next_iteration);
+        }
+    }
+    run_q0_post(q_idx);
+    run_assemble(q_idx, plan);
+}
+
 void DFPT_PW::run()
 {
     ModuleBase::TITLE("DFPT_PW", "run");
@@ -370,23 +401,16 @@ void DFPT_PW::run()
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        pimpl_->run_q0_pre(q_idx);
-
-        const int nirr = pimpl_->data_.get_nirr(q_idx);
-        for (int irrep = 0; irrep < nirr; ++irrep)
+        const ModuleBase::Vector3<double> q = pimpl_->data_.get_qvec(q_idx);
+        const bool rebuild = pimpl_->wired() && q.norm2() >= 1e-20 && ModuleSymmetry::Symmetry::symm_flag != -1;
+        if (rebuild)
         {
-            pimpl_->data_.set_converged(q_idx, irrep, false);
-            pimpl_->data_.set_current_iter(q_idx, irrep, 0);
-            while (!pimpl_->data_.get_converged(q_idx, irrep) &&
-                   pimpl_->data_.get_current_iter(q_idx, irrep) < pimpl_->max_iter_)
-            {
-                pimpl_->run_displacement_irrep_pass(q_idx, irrep);
-                pimpl_->data_.set_current_iter(q_idx, irrep, pimpl_->data_.get_current_iter(q_idx, irrep) + 1);
-            }
+            pimpl_->run_non_gamma(q_idx);
         }
-
-        pimpl_->run_q0_post(q_idx);
-        pimpl_->run_assemble(q_idx);
+        else
+        {
+            pimpl_->run_q(q_idx, nullptr);
+        }
     }
     ModuleBase::timer::end("DFPT_PW", "run");
 }
