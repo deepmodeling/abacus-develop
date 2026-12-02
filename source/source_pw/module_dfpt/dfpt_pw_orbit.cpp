@@ -179,6 +179,11 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
     {
         ModuleBase::WARNING_QUIT("DFPT_PW::solve_response_orbit", "cannot project the symmetry-reduced response");
     }
+    bool nlcc_any = false;
+    for (int it = 0; it < ucell_->ntype; ++it)
+    {
+        nlcc_any = nlcc_any || ucell_->atoms[it].ncpp.nlcc;
+    }
     std::vector<ModeOpImage> ops = orbit_ops_;
     if (electric_field)
     {
@@ -224,7 +229,9 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
         {
             prepare_orbit_mode(q_idx, mode, electric_field);
             const int offset = mode * stride;
-            const std::vector<Complex> seed(input.begin() + offset, input.begin() + offset + stride);
+            const std::vector<Complex>::const_iterator seed_begin = input.cbegin() + offset;
+            const std::vector<Complex>::const_iterator seed_end = seed_begin + stride;
+            const std::vector<Complex> seed(seed_begin, seed_end);
             std::vector<Complex> potential;
             if (potential_mixing)
             {
@@ -244,7 +251,7 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
         for (int mode = 0; mode < nmodes; ++mode)
         {
             std::vector<Complex> next = projected[mode];
-            if (!electric_field)
+            if (!electric_field && nlcc_any)
             {
                 const int atom = mode / 3;
                 const int direction = mode % 3;
@@ -256,7 +263,8 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
                 assemble_v_sc(q_idx, q_cart, projected[mode], next);
             }
             const int offset = mode * stride;
-            std::copy(next.begin(), next.end(), output.begin() + offset);
+            const std::vector<Complex>::iterator destination = output.begin() + offset;
+            std::copy(next.begin(), next.end(), destination);
         }
         residual = orbit_defect(input, output);
         std::ostringstream trace;

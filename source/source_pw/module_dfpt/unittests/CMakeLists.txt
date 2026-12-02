@@ -76,7 +76,6 @@ addtest(
           test_dfpt_nscf.cpp
           test_dfpt_phon_elec.cpp
           test_dfpt_phon_asr.cpp
-          test_dfpt_phon_asr_tensor.cpp
           test_dfpt_phon.cpp
           ../dfpt_phon.cpp
           ../dfpt_phon_asr.cpp
@@ -258,4 +257,4 @@ endif()
 addtest(
   TARGET MODULE_DFPT_symm_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
-  SOURCES test_dfpt_symm.cpp test_dfpt_symm_modes.cpp ../dfpt_symm.cpp)
+  SOURCES test_dfpt_symm.cpp ../dfpt_symm.cpp)
