@@ -20,7 +20,11 @@ Outputs (written into OUTPUT_DIR, default ``CASE_DIR/deeph``):
     overlap.h5, hamiltonian.h5, info.json
 
 Spin support:
-  * nspin = 1 / 2 (scalar CSR):  scalar overlap and Hamiltonian blocks.
+  * nspin = 1 (scalar CSR):  a single scalar channel in OUTPUT_DIR.
+  * nspin = 2 (scalar CSR, collinear):  two independent spin channels in
+    OUTPUT_DIR/spin1 and OUTPUT_DIR/spin2, each with scalar blocks and
+    spinful=false (DeepH "option A").  The overlap is spin-independent and is
+    written into both channel directories.
   * nspin = 4 (SOC, spinor CSR):  ``hamiltonian.h5`` stores the full
     (2*nw_i, 2*nw_j) spinor blocks as ``[[up-up, up-dn], [dn-up, dn-dn]]``
     following the DeepH "spinful" convention, while ``overlap.h5`` stores
@@ -382,6 +386,57 @@ def find_matrix(case_dir, name):
     raise FileNotFoundError("cannot find %s under %s" % (name, case_dir))
 
 
+def _write_channel(out_dir, h_path, s_blocks, iat2iwt, norb_atom,
+                   spinful, nwfc_expect, extra_meta):
+    """Convert one spin channel into out_dir/{overlap,hamiltonian}.h5 + info.json."""
+    nwfc, h_blocks, efermi_ev, h_complex = parse_csr(h_path)
+    if nwfc != nwfc_expect:
+        raise ValueError("expected nwfc=%d in %s but CSR header says %d"
+                         % (nwfc_expect, h_path, nwfc))
+    if spinful and not h_complex:
+        raise ValueError("spinful run but H(R) CSR is real-valued: %s" % h_path)
+
+    s_ap, s_cs, s_en = assemble_atom_pairs(s_blocks, iat2iwt, norb_atom,
+                                           spinful=spinful,
+                                           scalar_overlap=spinful)
+    h_ap, h_cs, h_en = assemble_atom_pairs(h_blocks, iat2iwt, norb_atom,
+                                           spinful=spinful,
+                                           scalar_overlap=False)
+    if not np.array_equal(s_ap, h_ap):
+        raise ValueError("H and S atom_pairs differ: %s" % h_path)
+    # chunk_shapes differ by design in the spinful scalar-overlap scheme:
+    # overlap carries (n_i, n_j), hamiltonian carries (2 n_i, 2 n_j).
+    if not spinful and not np.array_equal(s_cs, h_cs):
+        raise ValueError("H and S chunk_shapes differ: %s" % h_path)
+
+    fermi_ha = (efermi_ev / HA_TO_EV) if efermi_ev is not None else None
+    ovlp = os.path.join(out_dir, "overlap.h5")
+    ham = os.path.join(out_dir, "hamiltonian.h5")
+    info = os.path.join(out_dir, "info.json")
+    write_h5(ovlp, s_ap, s_cs, s_en)
+    write_h5(ham, h_ap, h_cs, h_en, fermi_ha)
+
+    meta = {
+        "atoms_quantity": int(len(norb_atom)),
+        "orbits_quantity": int(iat2iwt[-1] + norb_atom[-1]),
+        "orthogonal_basis": False,
+        "spinful": bool(spinful),
+    }
+    if efermi_ev is not None:
+        meta["fermi_energy_eV"] = float(efermi_ev)
+    meta.update(extra_meta)
+    with open(info, "w") as fh:
+        json.dump(meta, fh, indent=2)
+
+    print("nwfc=%d, %d H blocks, %d S blocks -> %s"
+          % (nwfc, len(h_blocks), len(s_blocks), out_dir))
+    print("wrote %s (%d atom-pair blocks)" % (ovlp, len(s_ap)))
+    print("wrote %s" % ham)
+    print("wrote %s" % info)
+    if fermi_ha is not None:
+        print("fermi level: %.6f eV -> %.6f Ha" % (efermi_ev, fermi_ha))
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -397,59 +452,26 @@ def main():
     nspin = int(nspin_tok) if nspin_tok else 1
     spinful = (nspin == 4)
 
-    h_path = find_matrix(case_dir, "hrs1_comp_nao.csr")
     s_path = find_matrix(case_dir, "sr_nao.csr")
-    nwfc_h, h_blocks, efermi_ev, h_complex = parse_csr(h_path)
-    nwfc_s, s_blocks, _, s_complex = parse_csr(s_path)
-    if nwfc_h != nwfc_s:
-        raise ValueError("H and S basis dimension mismatch")
-    nwfc = nwfc_h
+    nwfc_s, s_blocks, _, _ = parse_csr(s_path)
     nwfc_expect = int(iat2iwt[-1] + norb_atom[-1]) * (2 if spinful else 1)
-    if nwfc_expect != nwfc:
-        raise ValueError("expected nwfc=%d (nspin=%d) but CSR header says %d"
-                         % (nwfc_expect, nspin, nwfc))
-    if spinful and not h_complex:
-        raise ValueError("spinful run but H(R) CSR is real-valued")
-    print("nwfc=%d (nspin=%d, spinful=%s), %d H blocks, %d S blocks"
-          % (nwfc, nspin, spinful, len(h_blocks), len(s_blocks)))
+    if nwfc_expect != nwfc_s:
+        raise ValueError("expected S(R) nwfc=%d (nspin=%d) but CSR header says %d"
+                         % (nwfc_expect, nspin, nwfc_s))
 
-    fermi_ha = (efermi_ev / HA_TO_EV) if efermi_ev is not None else None
+    # nspin = 1 and 4 write a single channel into OUTPUT_DIR. nspin = 2
+    # (collinear) is stored as two independent channels (DeepH "option A").
+    if nspin == 2:
+        channels = [(1, os.path.join(out_dir, "spin1"), {"spin_channel": 1, "nspin": 2}),
+                    (2, os.path.join(out_dir, "spin2"), {"spin_channel": 2, "nspin": 2})]
+    else:
+        channels = [(1, out_dir, ({"nspin": nspin} if nspin != 1 else {}))]
 
-    s_ap, s_cs, s_en = assemble_atom_pairs(s_blocks, iat2iwt, norb_atom,
-                                           spinful=spinful,
-                                           scalar_overlap=spinful)
-    h_ap, h_cs, h_en = assemble_atom_pairs(h_blocks, iat2iwt, norb_atom,
-                                           spinful=spinful,
-                                           scalar_overlap=False)
-    if not np.array_equal(s_ap, h_ap):
-        raise ValueError("H and S atom_pairs differ")
-    # chunk_shapes differ by design in the spinful scalar-overlap scheme:
-    # overlap carries (n_i, n_j), hamiltonian carries (2 n_i, 2 n_j).
-    if not spinful and not np.array_equal(s_cs, h_cs):
-        raise ValueError("H and S chunk_shapes differ (nspin=1/2)")
-
-    ovlp = os.path.join(out_dir, "overlap.h5")
-    ham = os.path.join(out_dir, "hamiltonian.h5")
-    info = os.path.join(out_dir, "info.json")
-    write_h5(ovlp, s_ap, s_cs, s_en)
-    write_h5(ham, h_ap, h_cs, h_en, fermi_ha)
-
-    meta = {
-        "atoms_quantity": int(len(norb_atom)),
-        "orbits_quantity": int(iat2iwt[-1] + norb_atom[-1]),
-        "orthogonal_basis": False,
-        "spinful": bool(spinful),
-    }
-    if efermi_ev is not None:
-        meta["fermi_energy_eV"] = float(efermi_ev)
-    with open(info, "w") as fh:
-        json.dump(meta, fh, indent=2)
-
-    print("wrote %s (%d atom-pair blocks)" % (ovlp, len(s_ap)))
-    print("wrote %s" % ham)
-    print("wrote %s (spinful=%s)" % (info, spinful))
-    if fermi_ha is not None:
-        print("fermi level: %.6f eV -> %.6f Ha" % (efermi_ev, fermi_ha))
+    for ispin, chan_dir, extra_meta in channels:
+        os.makedirs(chan_dir, exist_ok=True)
+        h_path = find_matrix(case_dir, "hrs%d_comp_nao.csr" % ispin)
+        _write_channel(chan_dir, h_path, s_blocks, iat2iwt, norb_atom,
+                       spinful, nwfc_expect, extra_meta)
 
 
 if __name__ == "__main__":
