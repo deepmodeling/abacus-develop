@@ -128,7 +128,7 @@ def validate_log(path, warning_path):
 
 
 def read_tensors(path):
-    """Read the raw epsilon and E-U Born blocks, before tensor symmetrization."""
+    """Read exported epsilon and E-U Born blocks; these may be spatially projected."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     nat = len(read_dyn(path)["atoms"])
     position = lines.index("     Dielectric Tensor:") + 1

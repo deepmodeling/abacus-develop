@@ -18,7 +18,7 @@ calculations, not converged material predictions.
 
 When both pair members are selected, Autotest automatically compares their raw complex force constants and polar tensors after all workers finish. It uses the per-case `dfpt_pair.json` manifest and fails on any component outside its fixed tolerance, regardless of the frequency check. Selecting just one case prints a skipped-pair result and never uses an unselected partner from an earlier run.
 
-The same post-pair check covers `dfpt_bn_g_nlcc` / `dfpt_bn_g_nlcc_full`: polar cubic BN with B NLCC, matching 2x2x2 sampling, 20/80 Ry and a 20^3 FFT grid. The matrix limits are 2e-7 Ry/bohr^2 absolute and 1e-7 relative; raw epsilon/Born limits are 2e-6 absolute and 1e-6 relative. The B pseudopotential is preserved verbatim in `tests/PP_ORB/B.PD04.PBE.UPF`, including its generator/provenance header. These regression fixtures do not change production solvers.
+The same post-pair check covers `dfpt_bn_g_nlcc` / `dfpt_bn_g_nlcc_full`: polar cubic BN with B NLCC, matching 2x2x2 sampling, 20/80 Ry and a 20^3 FFT grid. The matrix limits are 2e-7 Ry/bohr^2 absolute and 1e-7 relative; exported epsilon/Born limits are 2e-6 absolute and 1e-6 relative. The B pseudopotential is preserved verbatim in `tests/PP_ORB/B.PD04.PBE.UPF`, including its generator/provenance header. These regression fixtures do not change production solvers.
 
 For a manual matrix-only audit:
 
