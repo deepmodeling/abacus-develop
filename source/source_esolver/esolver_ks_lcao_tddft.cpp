@@ -89,11 +89,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     {
         td_field_manager_->read_restart(PARAM.globalv.global_readin_dir);
     }
-    if (inp.out_efield && GlobalV::MY_RANK == 0)
+    const bool is_root = GlobalV::MY_RANK == 0;
+    if (inp.out_efield && is_root)
     {
-        ModuleIO::prep_td_field_out(output_dir, *td_field_manager_, inp.mdp.md_restart);
+        ModuleIO::prep_td_field_out(output_dir, *td_field_manager_, inp.mdp.md_restart, GlobalV::ofs_running);
     }
-    if (inp.out_vecpot && GlobalV::MY_RANK == 0)
+    if (inp.out_vecpot && is_root)
     {
         if (inp.init_vecpot)
         {
@@ -150,7 +151,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     }
     // Prepare the endpoint field before before_scf initializes the potential and constructs TD operators.
     const int first_estep = this->totstep + 1;
-    if (this->inp_->td_stype == 0 || first_estep == 0)
+    if (!td_field_manager_->uses_vector_potential() || first_estep == 0)
     {
         td_field_manager_->prepare_sample(first_estep);
     }
@@ -170,7 +171,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     if (use_td_moving_gauge && this->td_mg_ == nullptr)
     {
         this->td_mg_.reset(new module_rt::TD_MovingGauge());
-        auto *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
+        hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
         const hamilt::HContainer<TR> *sR_template = hamilt_lcao->getSR();
         this->td_mg_->init_DR(
             sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
@@ -216,7 +217,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         this->totstep++;
         this->print_step();
         // update At
-        if (this->inp_->td_stype > 0)
+        if (td_field_manager_->uses_vector_potential())
         {
             if (this->totstep == 0)
             {
@@ -242,8 +243,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
             ModuleBase::GlobalFunc::OUT(
                 GlobalV::ofs_running, "Cartesian vector potential Az(t)", td_p->endpoint_A()[2]);
         }
-
-        if (this->inp_->td_stype == 0)
+        else
         {
             td_field_manager_->prepare_sample(this->totstep);
         }
@@ -386,7 +386,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
     {
-        auto *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
+        hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
         const hamilt::HContainer<TR> *sR_template = hamilt_lcao->getSR();
         this->td_mg_->update_DR(
             sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
@@ -422,14 +422,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
         this->pelec->f_en.demet = 0.0;
         if (this->psi != nullptr)
         {
-            const bool skip_charge = false;
             hsolver::HSolverLCAO<std::complex<double>> hsolver_lcao_obj(
                 &this->pv, this->inp_->ks_solver, PARAM.globalv.kpar_lcao, PARAM.globalv.nlocal, this->inp_->nbands,
-                this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK);
+                this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK,
+                this->inp_->lcao_sk_cut);
             hamilt::HamiltHSMatrix<std::complex<double>> hs(
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt));
             hsolver_lcao_obj.solve(
-                hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, skip_charge);
+                hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega,
+                false, &LCAO_domain::dm2rho);
             if (this->inp_->td_stype == 2)
             {
                 // Taoni add 2026-10-11
@@ -503,15 +504,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
     if (accept_state && last_endpoint && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0 &&
         this->inp_->td_stype != 2)
     {
-        if (use_tensor && use_lapack)
+        hamilt::Hamilt<std::complex<double>>* hamilt
+            = static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt);
+        const Parallel_Blkcyclic& layout = this->pv.para_2d();
+        this->dmat.dm->edmk.resize(this->kv.get_nks());
+        for (int ik = 0; ik < this->kv.get_nks(); ++ik)
         {
-            module_dm::edm_tddft_lapack<Device>(
-                this->pv, this->dmat, this->kv, static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt));
-        }
-        else
-        {
-            module_dm::edm_tddft(
-                this->pv, this->dmat, this->kv, static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt));
+            hamilt->updateHk(ik);
+            ModuleBase::MatrixBlock<std::complex<double>> h_mat;
+            ModuleBase::MatrixBlock<std::complex<double>> s_mat;
+            hamilt->matrix(h_mat, s_mat);
+            std::complex<double>* dmk = this->dmat.dm->get_dmk_ptr(ik);
+            ModuleBase::ComplexMatrix& edmk = this->dmat.dm->edmk[ik];
+            if (use_tensor && use_lapack)
+            {
+                module_dm::edm_tddft_lapack<Device>(layout, h_mat, s_mat, dmk, edmk);
+            }
+            else
+            {
+                module_dm::edm_tddft(layout, h_mat, s_mat, dmk, edmk);
+            }
         }
     }
 }
@@ -652,7 +664,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell &ucell, const int ist
     const bool replay_restart = this->inp_->mdp.md_restart && !restart_done;
     if (!replay_restart)
     {
-        auto *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
+        hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
         ModuleIO::ctrl_output_td<TR>(
             ucell, this->chr.rho_save, this->chr.rhopw, istep, this->psi, this->pelec, this->kv,
             this->two_center_bundle_.overlap_orb.get(), &this->pv, this->orb_, this->velocity_mat, this->gd,

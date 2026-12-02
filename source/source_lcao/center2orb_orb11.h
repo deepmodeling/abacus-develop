@@ -7,12 +7,15 @@
 #define W_ABACUS_DEVELOP_ABACUS_DEVELOP_SOURCE_MODULE_HAMILT_LCAO_HAMILT_LCAODFT_CENTER2_ORB_ORB11_H
 
 #include "center2orb.h"
+#include "source_base/parallel_shared_memory.h"
 #include "source_base/sph_bessel_recursive.h"
 #include "source_base/vector3.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include "source_basis/module_ao/orb_gaunt_table.h"
 
+#include <cstddef>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -29,6 +32,11 @@ class Center2_Orb::Orb11
 
     /// Build full tables in bounded batches, using the same Simpson quadrature.
     static void init_radial_table(const std::vector<Orb11 *> &orbitals, const bool use_gpu);
+    /// Build immutable shared tables for freshly constructed orbital objects.
+    static void init_radial_table(
+        const std::vector<Orb11*>& orbitals,
+        const bool use_gpu,
+        const Parallel_Common::SharedMemoryContext& sharing);
 
     double cal_overlap(const ModuleBase::Vector3<double>& RA,
                        const ModuleBase::Vector3<double>& RB, // unit: Bohr
@@ -47,6 +55,12 @@ class Center2_Orb::Orb11
         const ModuleBase::Vector3<double> &RA, const ModuleBase::Vector3<double> &RB) const;
 
   private:
+    friend class SharedRadialTablesTest;
+
+    static void build_radial_tables(const std::vector<Orb11*>& orbitals,
+                                    const bool use_gpu,
+                                    double* shared_values);
+    const double* radial_values(const int l, const int rmesh, const bool derivative) const;
     template <typename T> std::vector<T> contract_angular(const std::vector<T> &components) const;
 
     const Numerical_Orbital_Lm& nA;
@@ -57,6 +71,9 @@ class Center2_Orb::Orb11
 
     std::map<int, std::vector<double>> Table_r; // unit: Bohr/MOT.dr
     std::map<int, std::vector<double>> Table_dr;
+
+    std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> radial_storage_;
+    std::size_t radial_offset_ = 0;
 
     // NOTE: the following variable is introduced during refactoring in order
     // to decouple this class with ORB_table_phi. Before, MOT.dr is widely

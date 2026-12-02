@@ -55,6 +55,36 @@ class InputDomainReaderTest : public testing::Test
     }
 };
 
+TEST_F(InputDomainReaderTest, TDAmplitudeListsUseComponentOrder)
+{
+    const std::string fields = "td_ttype 3 0 3\ntd_vext_dire 1 2 3\ntd_heavi_t0 2 4\n";
+    for (const std::string amplitudes: {"td_efield_amp 2 -0.5 7\n", ""})
+    {
+        write_input(amplitudes + fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter param;
+        reader.read_parameters(param, filename);
+        const std::vector<double> expected = amplitudes.empty() ? std::vector<double>{0.25, 0.25, 0.25}
+                                                                : std::vector<double>{2, -0.5, 7};
+        EXPECT_EQ(param.inp.td_efield_amp, expected);
+        EXPECT_TRUE(param.inp.td_dipole_moment.empty());
+    }
+}
+
+TEST_F(InputDomainReaderTest, SelectsDipoleMomentForPeriodicSources)
+{
+    write_input("esolver_type tddft\ncalculation md\nmd_nstep 1\nsymmetry -1\n"
+                "td_stype 3\ntd_dipole_position 1 2 3\ntd_dipole_width 0.5\n"
+                "td_efield_amp 9\ntd_dipole_moment -0.5\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter param;
+    reader.read_parameters(param, filename);
+    EXPECT_TRUE(param.inp.td_efield_amp.empty());
+    EXPECT_EQ(param.inp.td_dipole_moment, std::vector<double>{-0.5});
+}
+
 TEST_F(InputDomainReaderTest, KeepsExplicitValuesAndContextualDefaults)
 {
     for (const int spin : {1, 2, 4})
@@ -97,6 +127,10 @@ TEST_F(InputDomainReaderTest, RejectsMalformedAndOutOfDomainExplicitValues)
     const std::string output = reject_input("gga_grad 3\n");
     EXPECT_NE(output.find("Expected one Integer from {0, 1, 2}"), std::string::npos);
     EXPECT_NE(output.find("input-main.html#gga-grad"), std::string::npos);
+
+    const std::string exx_output = reject_input("device_exx ddla\n", "lcao");
+    EXPECT_NE(exx_output.find("Invalid INPUT parameter 'device_exx': supplied 'ddla'."), std::string::npos);
+    EXPECT_NE(exx_output.find("Expected one String from {cpu, gpu}."), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, ReportsIndependentErrorsTogether)
@@ -261,6 +295,111 @@ TEST_F(InputDomainReaderTest, ReadsWriterOutputWithEmptyOptionalValues)
     EXPECT_EQ(roundtrip.inp.out_pchg, input.inp.out_pchg);
 }
 
+TEST_F(InputDomainReaderTest, RoundTripsDftuModesWithoutActivatingUnusedAlpha)
+{
+    const std::vector<std::string> modes = {
+        "dft_plus_u 0\n",
+        "dft_plus_u 1\n",
+        "dft_plus_u 1\ndftu_dc fll\n",
+        "dft_plus_u 2\ndftu_dc fll\n",
+        "dft_plus_u 1\ndftu_dc amf\n",
+        "dft_plus_u 1\ndftu_dc mixed\ndftu_alpha 0\n",
+        "dft_plus_u 1\ndftu_dc mixed\ndftu_alpha 0.25\n",
+        "dft_plus_u 1\ndftu_dc mixed\ndftu_alpha 1\n"};
+    for (const int spin : {1, 2})
+    {
+        for (const auto& mode : modes)
+        {
+            SCOPED_TRACE(mode);
+            SCOPED_TRACE(spin);
+            std::ofstream out(filename);
+            out << "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\necutwfc 100\n"
+                   "ks_solver lapack\ndft_functional PBE\nsymmetry 0\n"
+                   "orbital_corr 2\nhubbard_u 2\nonsite_radius 5\nnspin "
+                << spin << '\n' << mode;
+            ASSERT_TRUE(out.good());
+            out.close();
+            ModuleIO::ReadInput reader(0);
+            reader.check_ntype_flag = false;
+            Parameter input;
+            reader.read_parameters(input, filename);
+            const std::string written = filename + ".written";
+            reader.write_parameters(input, written);
+            std::ifstream emitted(written);
+            ASSERT_TRUE(emitted.good());
+            std::ostringstream contents;
+            contents << emitted.rdbuf();
+            const std::string text = contents.str();
+            const bool has_alpha = text.find("dftu_alpha") != std::string::npos;
+            EXPECT_EQ(has_alpha, input.inp.dftu_dc == "mixed");
+
+            ModuleIO::ReadInput rereader(0);
+            rereader.check_ntype_flag = false;
+            Parameter restored;
+            rereader.read_parameters(restored, written);
+            EXPECT_EQ(restored.inp.dft_plus_u, input.inp.dft_plus_u);
+            EXPECT_EQ(restored.inp.dftu_dc, input.inp.dftu_dc);
+            EXPECT_EQ(restored.inp.nspin, spin);
+            if (has_alpha)
+            {
+                EXPECT_DOUBLE_EQ(restored.inp.dftu_alpha, input.inp.dftu_alpha);
+            }
+        }
+    }
+}
+
+TEST_F(InputDomainReaderTest, RejectsMissingOrInactiveDftuAlpha)
+{
+    for (const std::string mode : {"fll", "amf"})
+    {
+        const std::string values = "dftu_dc " + mode + "\ndftu_alpha 0.5\n";
+        const std::string output = reject_input(values);
+        EXPECT_NE(output.find("dftu_alpha is only used with dftu_dc mixed"), std::string::npos);
+    }
+    const std::string output = reject_input("dftu_dc mixed\n");
+    EXPECT_NE(output.find("requires an explicit finite dftu_alpha"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, RoundTripsDftuAlphaAtFullDoublePrecision)
+{
+    const std::vector<std::string> values = {
+        "0", "1e-8", "0.12345678901234566", "0.5", "0.99999999", "0.9999999999999999", "1"};
+    for (const int spin : {1, 2})
+    {
+        for (const std::string& value : values)
+        {
+            SCOPED_TRACE(value);
+            SCOPED_TRACE(spin);
+            std::ofstream out(filename);
+            out << "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\necutwfc 100\n"
+                   "ks_solver lapack\ndft_functional PBE\nsymmetry 0\n"
+                   "orbital_corr 2\nhubbard_u 2\nonsite_radius 5\n"
+                   "dft_plus_u 1\ndftu_dc mixed\ndftu_alpha "
+                << value << "\nnspin " << spin << '\n';
+            ASSERT_TRUE(out.good());
+            out.close();
+            const double expected = std::stod(value);
+            const std::string written = filename + ".written";
+            for (int repeat = 0; repeat < 2; ++repeat)
+            {
+                ModuleIO::ReadInput reader(0);
+                reader.check_ntype_flag = false;
+                Parameter input;
+                reader.read_parameters(input, filename);
+                ASSERT_EQ(input.inp.dftu_alpha, expected);
+                reader.write_parameters(input, written);
+                ModuleIO::ReadInput rereader(0);
+                rereader.check_ntype_flag = false;
+                Parameter restored;
+                rereader.read_parameters(restored, written);
+                EXPECT_EQ(restored.inp.dftu_alpha, expected);
+                EXPECT_EQ(restored.inp.dftu_dc, "mixed");
+                EXPECT_EQ(restored.inp.nspin, spin);
+            }
+        }
+    }
+}
+
 TEST_F(InputDomainReaderTest, RejectsMissingStringChoiceAtEndOfFile)
 {
     const std::string output = reject_input("calculation");
@@ -313,7 +452,7 @@ TEST_F(InputDomainReaderTest, ChecksTypesRangesAndDependenciesThroughOnePath)
         {"symmetry 2", "symmetry"}, {"fft_mode 4", "fft-mode"},
         {"md_thermostat unknown", "md-thermostat"}, {"lin_maxiter 0", "lin-maxiter"},
         {"out_wfc_lcao 1", "out-wfc-lcao"}, {"dip_cor_flag true", "dip-cor-flag"}};
-    for (const auto& example : invalid)
+    for (const std::pair<std::string, std::string>& example : invalid)
     {
         const std::string output = reject_input(example.first + "\n");
         EXPECT_NE(output.find("Invalid INPUT parameter"), std::string::npos) << example.first;
@@ -353,7 +492,7 @@ TEST_F(InputDomainReaderTest, PreservesDisabledModesNegativePhysicsAndInactiveSw
 
 TEST(InputDomainHelp, ExportsTheRuntimeRules)
 {
-    const auto spin = ModuleIO::ParameterHelp::get_metadata("nspin");
+    const ModuleIO::ParameterMetadata spin = ModuleIO::ParameterHelp::get_metadata("nspin");
     EXPECT_EQ(spin.allowed_values, "1, 2, 4");
     std::ostringstream help;
     ASSERT_TRUE(ModuleIO::ParameterHelp::show_parameter_help("gga_grad", help));
@@ -366,7 +505,7 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
     EXPECT_NE(dump.find("allowed_values: [\"-1\", \"0\", \"1\"]"), std::string::npos);
     EXPECT_NE(dump.find("value_rule:"), std::string::npos);
     EXPECT_NE(dump.find("requirements:"), std::string::npos);
-    const auto criterion = ModuleIO::ParameterHelp::get_metadata("scf_thr_type");
+    const ModuleIO::ParameterMetadata criterion = ModuleIO::ParameterHelp::get_metadata("scf_thr_type");
     EXPECT_EQ(criterion.allowed_values, "1, 2");
     EXPECT_NE(spin.requirements.find("nspin==4"), std::string::npos);
 }

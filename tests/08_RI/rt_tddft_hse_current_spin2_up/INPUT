@@ -12,7 +12,7 @@ td_ttype          3 # Heaviside type potential
 td_tstart         1 # the step electric field starts
 td_tend           10 # the step electric field ends
 td_heavi_t0       3
-td_heavi_amp      0.05
+td_efield_amp      0.05
 pseudo_dir ../../PP_ORB
 orbital_dir ../../PP_ORB
 basis_type        lcao
@@ -28,7 +28,6 @@ symmetry -1
 suffix autotest
 fixed_atoms 1
 cal_force 0
-dump_force 0
 scf_thr                 1e-6
 scf_nmax                150
 md_restartfreq 1

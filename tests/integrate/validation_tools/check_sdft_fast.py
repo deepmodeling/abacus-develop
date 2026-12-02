@@ -60,7 +60,11 @@ def validate(case, reference):
         print(case.name+': SCF interval, energy and TS checks passed')
         return
     ks = reference.get('ks', False)
-    dosfile = case / ('OUT.autotest/doss1.txt' if ks else 'OUT.autotest/dos_sdft.txt')
+    layout = re.search(r'^\s*out_app_flag\s+(\d+)', (case/'INPUT').read_text(), re.MULTILINE)
+    per_step = layout is not None and int(layout.group(1)) == 2
+    directory = case / ('OUT.autotest/DOS' if per_step else 'OUT.autotest')
+    stem = 'doss1' if ks else 'dos_sdft'
+    dosfile = directory / (stem + ('g1' if per_step else '') + '.txt')
     data = numerical_rows(dosfile, 5 if ks else 4)
     # Independently reconstructed last-term differences, expressed in eV^-1.
     # These catch a missing Ry-to-eV conversion without assuming a total-error bound.

@@ -17,11 +17,11 @@ void KEDF_vW::set_para(double dV, double vw_weight)
  *
  * @param pphi pphi^2 = rho
  * @param pw_rho pw basis
+ * @param nspin number of spins
  * @return the energy of vW KEDF
  */
-double KEDF_vW::get_energy(double** pphi, ModulePW::PW_Basis* pw_rho)
+double KEDF_vW::get_energy(double** pphi, ModulePW::PW_Basis* pw_rho, const int nspin)
 {
-    const int nspin = PARAM.inp.nspin;
     // since pphi may contain minus element, we define tempPhi = std::abs(phi), which is true sqrt(rho)
     std::vector<std::vector<double>> tempPhi(nspin);
     for (int is = 0; is < nspin; ++is)

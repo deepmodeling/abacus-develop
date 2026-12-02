@@ -275,7 +275,7 @@ void ESolver_KS::iter_init(UnitCell &ucell, const int istep, const int iter)
     if (this->inp_->dft_plus_u > 0)
     {
         const DFTU_BASE::OccmatOutputCfg occmat_cfg{this->inp_->out_freq_ion, this->inp_->out_freq_elec,
-            this->scf_iter_limit(istep), this->inp_->out_occ_mat, this->inp_->dft_plus_u};
+            this->scf_iter_limit(istep), this->inp_->out_occ_mat, this->inp_->dft_plus_u, this->inp_->out_app_flag};
         DFTU_BASE::prepare_ion_step_output(PARAM.globalv.global_out_dir, istep, iter, occmat_cfg);
     }
 
@@ -346,7 +346,7 @@ void ESolver_KS::iter_finish(
         }
     }
 
-    // 2.1) compute magnetization, only for spin==2
+    // 2.1) compute magnetization for nspin=2 or nspin=4
     ucell.magnet.compute_mag(
         ucell.omega, this->chr.nrxx, this->chr.nxyz, this->chr.rho, this->inp_->nspin, two_fermi, this->inp_->nelec,
         this->pelec->nelec_spin.data());
@@ -421,7 +421,10 @@ void ESolver_KS::iter_finish(
     if (!this->defer_iter_output(istep) && output_charge)
     {
         const System_para &system = PARAM.globalv;
-        const bool write_restart = this->inp_->out_chg[0] != -1;
+        // A non-self-consistent run must not overwrite the density converged by
+        // the preceding SCF calculation, otherwise repeated nscf runs would
+        // silently consume a different input density each time.
+        const bool write_restart = this->inp_->out_chg[0] != -1 && this->inp_->calculation != "nscf";
         const std::string prefix = system.global_out_dir + this->inp_->suffix;
         const bool write_tau = XC_Functional::get_ked_flag();
         const bool writer_pool = GlobalV::MY_POOL == 0;
