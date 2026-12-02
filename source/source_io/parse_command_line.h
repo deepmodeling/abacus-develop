@@ -18,7 +18,7 @@ namespace ModuleIO
 struct CommandLineArgs
 {
     // -p / --parameter <name> <value>: stored variables (repeatable).
-    // PART I does not apply these values to INPUT; main emits a warning.
+    // Runs with variables are rejected until INPUT substitution is supported.
     std::map<std::string, std::string> vars;
 
     // -in / --input <file> : explicit INPUT path, default "INPUT"

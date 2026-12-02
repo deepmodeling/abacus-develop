@@ -16,12 +16,9 @@ files unless the selected INPUT specifies other paths. The selected INPUT path i
 recorded in the running log. Its parameter summary uses only the filename inside
 the output directory, for example `OUT.<suffix>/INPUT.alt.info`.
 
-The repeatable `-p/--parameter <name> <value>` option currently parses and stores
-variables but **does not apply them to INPUT** (PART I). A run using this option
-prints a warning. Duplicate names keep the last value; names must be nonempty
-and must not start with a digit. Negative values are accepted. Variable
-substitution is reserved for PART II; set calculation parameters in the selected
-INPUT file in the meantime.
+Set parameter values in the selected INPUT file. Until INPUT variable
+substitution is supported, using `-p/--parameter <name> <value>` for a run or
+with `--check-input` reports an error and exits with a nonzero status.
 
 Below is an example `INPUT` file with some of the most important parameters that need to be set:
 

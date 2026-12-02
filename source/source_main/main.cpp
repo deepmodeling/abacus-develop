@@ -65,6 +65,10 @@ int main(int argc, char** argv)
     {
         ModuleIO::parse_args(argc, argv);
         cli = ModuleIO::parse_command_line(argc, argv);
+        if (!cli.vars.empty())
+        {
+            throw std::runtime_error("-p/--parameter is not supported yet. Set parameter values in the INPUT file.");
+        }
     }
     catch (const std::exception& error)
     {
@@ -91,12 +95,6 @@ int main(int argc, char** argv)
     fftw_plan_with_nthreads(omp_get_max_threads());
 #endif
     PARAM.set_pal_param(my_rank, nproc, nthread_per_proc);
-
-    if (my_rank == 0 && !cli.vars.empty())
-    {
-        std::cerr << "Warning: -p/--parameter variables are parsed but are not applied to INPUT in PART I."
-                  << std::endl;
-    }
 
     /*
     main program for doing electronic structure calculations.

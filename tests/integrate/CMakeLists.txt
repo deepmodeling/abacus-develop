@@ -10,6 +10,15 @@ if(Python3_Interpreter_FOUND)
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/integrate)
 
   add_test(
+    NAME cli_parameter_error
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/check_cli_parameter_error.py
+      ${ABACUS_BIN_PATH})
+  set_tests_properties(cli_parameter_error PROPERTIES ENVIRONMENT
+                                                    "OMP_NUM_THREADS=1")
+
+  add_test(
     NAME catch_properties_test
     COMMAND ${BASH} validation_tools/test_catch_properties.sh
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/integrate)
