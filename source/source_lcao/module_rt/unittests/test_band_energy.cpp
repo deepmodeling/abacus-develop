@@ -1,6 +1,6 @@
 #include "source_lcao/module_rt/band_energy.h"
 
-#include "tddft_test.h"
+#include "../test/tddft_test.h"
 
 #include <cstdio>
 #include <fstream>

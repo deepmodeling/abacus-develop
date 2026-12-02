@@ -126,10 +126,14 @@ if(ENABLE_DDLA)
             ${ABACUS_SOURCE_DIR}/source_cell/parallel_kpoints.cpp
             ${ABACUS_SOURCE_DIR}/source_cell/reciprocal_grid.cpp)
   foreach(rank_count IN ITEMS 2 4 6)
-    add_test(NAME MODULE_ESTATE_edm_tddft_ddla_np${rank_count}
-      COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
-              ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_ESTATE_edm_tddft_ddla> ${MPIEXEC_POSTFLAGS})
-    set_tests_properties(MODULE_ESTATE_edm_tddft_ddla_np${rank_count}
+    add_test(
+      NAME MODULE_ESTATE_edm_tddft_ddla_np${rank_count}
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
+        ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_ESTATE_edm_tddft_ddla>
+        ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(
+      MODULE_ESTATE_edm_tddft_ddla_np${rank_count}
       PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1"
                  PROCESSORS "${rank_count}" TIMEOUT 120)
   endforeach()
@@ -153,7 +157,8 @@ if(ENABLE_DDLA)
       NAME MODULE_ESTATE_dm_from_psi_ddla_np${rank_count}
       COMMAND
         ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
-        ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_ESTATE_dm_from_psi_ddla> ${MPIEXEC_POSTFLAGS}
+        ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_ESTATE_dm_from_psi_ddla>
+        ${MPIEXEC_POSTFLAGS}
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(
       MODULE_ESTATE_dm_from_psi_ddla_np${rank_count}

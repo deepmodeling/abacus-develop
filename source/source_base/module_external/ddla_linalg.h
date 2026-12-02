@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-class BlockCyclicDistribution;
+class Parallel_Blkcyclic;
 
 namespace ModuleBase
 {
@@ -33,7 +33,7 @@ const DdlaContext* gpu_backend(const DdlaContext* ddla);
 
 //! A borrowed context can be supplied before its first bind. Operators use it
 //! only after it is bound to their exact BLACS grid; otherwise they stay native.
-const DdlaContext* bound_backend(const DdlaContext* ddla, const BlockCyclicDistribution& dist);
+const DdlaContext* bound_backend(const DdlaContext* ddla, const Parallel_Blkcyclic& dist);
 
 #ifdef __MPI
 //! The local block of a matrix that is already where the backend of a context

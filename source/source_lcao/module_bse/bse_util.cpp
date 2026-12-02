@@ -92,7 +92,7 @@ template <typename T>
 container::Tensor cal_dm_trans_onebase_pblas(
     const ModuleBase::DdlaContext* ddla,
     const psi::Psi<T>& c,
-    const BlockCyclicDistribution& pc,
+    const Parallel_Blkcyclic& pc,
     const int& ik,
     const int& naos,
     const int& imo1,
@@ -109,10 +109,10 @@ container::Tensor cal_dm_trans_onebase_pblas(
 }
 
 template container::Tensor cal_dm_trans_onebase_pblas(const ModuleBase::DdlaContext*, const psi::Psi<double>&,
-    const BlockCyclicDistribution&, const int&, const int&, const int&, const int&, const Parallel_Orbitals&,
+    const Parallel_Blkcyclic&, const int&, const int&, const int&, const int&, const Parallel_Orbitals&,
     const double&);
 template container::Tensor cal_dm_trans_onebase_pblas(const ModuleBase::DdlaContext*,
-    const psi::Psi<std::complex<double>>&, const BlockCyclicDistribution&, const int&, const int&, const int&,
+    const psi::Psi<std::complex<double>>&, const Parallel_Blkcyclic&, const int&, const int&, const int&,
     const int&, const Parallel_Orbitals&, const std::complex<double>&);
 #endif
 

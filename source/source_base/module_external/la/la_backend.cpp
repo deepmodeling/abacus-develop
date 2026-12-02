@@ -4,7 +4,7 @@
 #include "source_base/module_external/la/la_kinds.h"
 
 #ifdef __MPI
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #endif
@@ -117,7 +117,7 @@ LaBackend::Impl& LaBackend::impl() const
 }
 
 #ifdef __MPI
-void LaBackend::bind(const BlockCyclicDistribution& dist, const LaKind kind)
+void LaBackend::bind(const Parallel_Blkcyclic& dist, const LaKind kind)
 {
     const int ictxt = dist.ictxt();
     if (ictxt < 0)

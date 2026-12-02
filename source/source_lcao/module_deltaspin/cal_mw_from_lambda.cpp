@@ -121,7 +121,7 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                                                              input.device == "gpu",
                                                              GlobalV::NPROC,
                                                              GlobalV::MY_RANK,
-                                                             input.lcao_sk_cut, ddla_context);
+                                                             input.lcao_sk_cut, ddla_context, nullptr);
         if (this->state_.nspin_ == 2)
         {
             dynamic_cast<hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, double>>*>(this->p_operator)

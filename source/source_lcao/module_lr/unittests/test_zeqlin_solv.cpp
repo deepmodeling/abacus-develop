@@ -31,7 +31,7 @@ namespace
 
     /// Runs `solve` with the context of `backend` bound to the grid of `pa`.
     template <typename Solve>
-    void with_backend(const Backend backend, const BlockCyclicDistribution& pa, Solve solve)
+    void with_backend(const Backend backend, const Parallel_Blkcyclic& pa, Solve solve)
     {
 #ifdef __DDLA
         ModuleBase::DdlaContext context;

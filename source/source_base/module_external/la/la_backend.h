@@ -8,7 +8,7 @@
 #include <mpi.h>
 #endif
 
-class BlockCyclicDistribution;
+class Parallel_Blkcyclic;
 
 namespace ModuleBase
 {
@@ -69,7 +69,7 @@ class LaBackend
     //! fit the grid (gpu needs a 1 x 1 grid), std::logic_error when buffers
     //! of the backend still exist, and std::runtime_error when the library
     //! fails to set up.
-    void bind(const BlockCyclicDistribution& dist, LaKind kind);
+    void bind(const Parallel_Blkcyclic& dist, LaKind kind);
 #endif
 
     //! Destroy the owned handles and the workspace (collective over the

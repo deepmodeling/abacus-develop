@@ -251,7 +251,7 @@ void check_full_solver_on_ddla(const bool gpu, const int nA, const int nb)
     int my_rank, num_procs;
     Cblacs_pinfo(&my_rank, &num_procs);
     const int nM = 2 * nA;
-    BlockCyclicDistribution pM, pA, pA_glb;
+    Parallel_Blkcyclic pM, pA, pA_glb;
     pM.init(nM, nM, nb, MPI_COMM_WORLD, false);
     pA.set(nA, nA, nb, pM.ictxt());
     pA_glb.set(nA, nA, nA, pM.ictxt());

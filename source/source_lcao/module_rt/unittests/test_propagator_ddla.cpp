@@ -75,7 +75,7 @@ std::complex<double> hermitian_entry(const int seed,
 }
 
 // Local column-major block (leading dimension nrloc) of the test matrix.
-std::vector<std::complex<double>> fill_local(const BlockCyclicDistribution& dist,
+std::vector<std::complex<double>> fill_local(const Parallel_Blkcyclic& dist,
                                              const int seed,
                                              const double diag,
                                              const double scale)
@@ -137,7 +137,7 @@ TEST_P(PropagatorDdlaTest, MatchesScalapack)
     {
         pv.para_2d().set(nlocal, nlocal, 1, pv.para_2d().ictxt());
     }
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     ModuleBase::DdlaContext ddla;
     ddla.bind(dist, use_gpu);
 
@@ -152,7 +152,7 @@ TEST_P(PropagatorDdlaTest, MatchesScalapack)
     // Short step so that the Taylor series stays accurate for |H| ~ sqrt(n).
     const double md_dt = 0.2 * ModuleBase::AU_to_FS;
     const int print_matrix = 0;
-    module_rt::Propagator prop(propagator, &pv, md_dt);
+    module_rt::Propagator prop(propagator, pv.para_2d(), md_dt);
     prop.compute_propagator(nlocal,
                             s_local.data(),
                             h_local.data(),

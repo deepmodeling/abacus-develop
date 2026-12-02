@@ -1,7 +1,7 @@
 #ifdef __DDLA
 
 #include "source_base/module_external/ddla_context.h"
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
 
@@ -56,7 +56,7 @@ std::complex<double> test_entry(const int seed, const int irglb, const int icglb
 }
 
 // Local column-major block (leading dimension nrloc) of the test matrix.
-std::vector<std::complex<double>> fill_local(const BlockCyclicDistribution& dist, const int seed)
+std::vector<std::complex<double>> fill_local(const Parallel_Blkcyclic& dist, const int seed)
 {
     const std::size_t len = std::max<std::size_t>(dist.size(), 1);
     std::vector<std::complex<double>> local(len, std::complex<double>(0.0, 0.0));
@@ -91,7 +91,7 @@ class DdlaContextTest : public testing::Test
 
 TEST_F(DdlaContextTest, BindReusesHandleOnSameGrid)
 {
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     const int n = 20;
     const int nb = 4;
     const bool swap_grid = false;
@@ -119,7 +119,7 @@ TEST_F(DdlaContextTest, BindReusesHandleOnSameGrid)
 #if DDLA_HAS_GPU
 TEST_F(DdlaContextTest, BindsGpuHandle)
 {
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     const int n = 20;
     const int nb = 4;
     const bool swap_grid = false;
@@ -150,7 +150,7 @@ TEST_P(DdlaContextPgemmTest, PgemmMatchesScalapack)
     const bool conj_a = std::get<2>(GetParam());
     const bool swap_grid = std::get<3>(GetParam());
 
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     dist.init(n, n, nb, MPI_COMM_WORLD, swap_grid);
     ModuleBase::DdlaContext ctx;
     ctx.bind(dist, false);

@@ -200,7 +200,9 @@ void add(const ModuleBase::DdlaContext& ddla,
 // evolve_psi: half_Hmatrix, Propagator::compute_propagator_ddla and upsi for
 // propagators 0, 1 and 2, solve_propagation for propagator 3.
 void propagate(const int propagator,
-               const Parallel_Orbitals* pv,
+               const Parallel_Blkcyclic& matrix_layout,
+                                 const Parallel_Blkcyclic& wfc_layout,
+                                 const Parallel_Blkcyclic& mo_repr_layout,
                const ModuleBase::DdlaContext& ddla,
                const int nband,
                const int nlocal,
@@ -214,11 +216,11 @@ void propagate(const int propagator,
                Matrix& psi)
 {
     const ModuleBase::DdlaContext* context = &ddla;
-    const int* desc = pv->para_2d().desc();
+    const int* desc = matrix_layout.desc();
     const Complex one(1.0, 0.0);
     const Complex zero(0.0, 0.0);
     const Complex half(0.5, 0.0);
-    const Propagator prop(propagator, pv, td_dt);
+    const Propagator prop(propagator, matrix_layout, td_dt);
     if (propagator == 2)
     {
         // ETRS uses H(t+dt), H(t) and S(t+dt) directly.
@@ -277,7 +279,9 @@ void ResidentPropagation::evolve(const int ik,
                                  const int propagator,
                                  const int nband,
                                  const int nlocal,
-                                 const Parallel_Orbitals* pv,
+                                 const Parallel_Blkcyclic& matrix_layout,
+                                 const Parallel_Blkcyclic& wfc_layout,
+                                 const Parallel_Blkcyclic& mo_repr_layout,
                                  const ModuleBase::DdlaContext& ddla,
                                  const double td_dt,
                                  const std::complex<double>* h_mat,
@@ -294,15 +298,15 @@ void ResidentPropagation::evolve(const int ik,
 #if defined(__MPI) && defined(__DDLA)
     ModuleBase::timer::start("module_rt", "evolve_psi_resident");
 
-    const int* desc = pv->para_2d().desc();
-    const int* desc_wfc = pv->desc_wfc;
-    const int* desc_eij = pv->desc_Eij;
+    const int* desc = matrix_layout.desc();
+    const int* desc_wfc = wfc_layout.desc();
+    const int* desc_eij = mo_repr_layout.desc();
     const Complex one(1.0, 0.0);
     const Complex zero(0.0, 0.0);
     const ModuleBase::DdlaContext* context = &ddla;
 
     // Host copy of the nband x nband matrices (normalization factors, Eij).
-    const std::size_t len_eij = std::max<std::size_t>(pv->para_2d().size(), 1);
+    const std::size_t len_eij = std::max<std::size_t>(mo_repr_layout.size(), 1);
     std::vector<Complex> eij_host(len_eij, zero);
     const std::size_t count_eij = ModuleBase::ddla_device::local_size(desc_eij);
     const std::size_t count_psi = ModuleBase::ddla_device::local_size(desc_wfc);
@@ -363,7 +367,7 @@ void ResidentPropagation::evolve(const int ik,
         if (propagator == 3 && P_k != nullptr)
         {
             gauge.reset(new Matrix(context, P_k, desc));
-            if (ddla.on_gpu() && pv->para_2d().size() > 0)
+            if (ddla.on_gpu() && matrix_layout.size() > 0)
             {
                 ++impl_->uploads;
             }
@@ -371,7 +375,7 @@ void ResidentPropagation::evolve(const int ik,
 
         // (1)-(3) psi(t+dt) before normalization
         Matrix psi(context, desc_wfc);
-        propagate(propagator, pv, ddla, nband, nlocal, td_dt, *h_now, *s_now, *h_last, s_last, *psi_last, gauge.get(), psi);
+        propagate(propagator, matrix_layout, wfc_layout, mo_repr_layout, ddla, nband, nlocal, td_dt, *h_now, *s_now, *h_last, s_last, *psi_last, gauge.get(), psi);
 
         // (4) normalize in the endpoint metric: psi <- psi * diag(1 / sqrt(psi^H S(t+dt) psi))
         Matrix work(context, desc_wfc);
@@ -381,13 +385,13 @@ void ResidentPropagation::evolve(const int ik,
         if (ddla.on_gpu())
         {
             impl_->download(eij, eij_host.data(), count_eij);
-            norm_psi_scaling(pv, nband, eij_host.data());
+            norm_psi_scaling(mo_repr_layout, nband, eij_host.data());
             impl_->upload(eij, eij_host.data(), count_eij);
         }
         else
         {
             eij.copy_to_host(eij_host.data());
-            norm_psi_scaling(pv, nband, eij_host.data());
+            norm_psi_scaling(mo_repr_layout, nband, eij_host.data());
             eij.refresh(eij_host.data());
         }
         ModuleBase::ddla_linalg::gemm('N', 'N', nlocal, nband, nband, one, psi, eij, zero, *psi_out);
@@ -415,7 +419,7 @@ void ResidentPropagation::evolve(const int ik,
         ModuleBase::WARNING_QUIT("module_rt::ResidentPropagation::evolve", message);
     }
 
-    ekb_from_eij(pv, nband, eij_host.data(), ekb, ofs_running, output_info);
+    ekb_from_eij(mo_repr_layout, nband, eij_host.data(), ekb, ofs_running, output_info);
 
     ModuleBase::timer::end("module_rt", "evolve_psi_resident");
 #else
@@ -423,7 +427,9 @@ void ResidentPropagation::evolve(const int ik,
     (void)propagator;
     (void)nband;
     (void)nlocal;
-    (void)pv;
+    (void)matrix_layout;
+    (void)wfc_layout;
+    (void)mo_repr_layout;
     (void)ddla;
     (void)td_dt;
     (void)h_mat;

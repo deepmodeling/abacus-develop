@@ -68,7 +68,7 @@ Complex test_entry(const int seed, const int irglb, const int icglb)
 }
 
 // Local column-major block of the Hermitian matrix diag * I + scale * (R + R^H) / 2.
-std::vector<Complex> hermitian_local(const BlockCyclicDistribution& dist,
+std::vector<Complex> hermitian_local(const Parallel_Blkcyclic& dist,
                                      const int seed,
                                      const double diag,
                                      const double scale)
@@ -119,7 +119,7 @@ class BlockHamiltonian : public hamilt::Hamilt<Complex>
 void init_orbitals(Parallel_Orbitals& pv, const int nlocal, const int nband, const int nb, const bool swap_grid)
 {
     pv.para_2d().init(nlocal, nlocal, nb, MPI_COMM_WORLD, swap_grid);
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     int ncol_bands = 0;
     for (int jl = 0; jl < dist.ncloc(); ++jl)
     {
@@ -131,12 +131,12 @@ void init_orbitals(Parallel_Orbitals& pv, const int nlocal, const int nband, con
     pv.ncol_bands = ncol_bands;
     pv.nrow_bands = dist.nrloc();
     pv.nloc_wfc = static_cast<long>(ncol_bands) * dist.nrloc();
-    pv.set_desc_wfc_Eij(nlocal, nband, dist.nrloc());
+    pv.set_wfc_and_mo_layouts(nlocal, nband);
 }
 
 std::vector<Complex> psi_local(const Parallel_Orbitals& pv, const int seed)
 {
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     std::vector<Complex> psi(static_cast<std::size_t>(pv.nloc_wfc), Complex(0.0, 0.0));
     for (int jl = 0; jl < pv.ncol_bands; ++jl)
     {
@@ -205,7 +205,7 @@ TEST_P(EvolvePsiDdlaTest, StepMatchesScalapack)
 
     Parallel_Orbitals pv;
     init_orbitals(pv, nlocal, nband, std::get<2>(layout), std::get<3>(layout));
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     ASSERT_GT(pv.nloc_wfc, 0);
 
     BlockHamiltonian hamiltonian;
@@ -230,7 +230,7 @@ TEST_P(EvolvePsiDdlaTest, StepMatchesScalapack)
         std::vector<Complex> psi_ref(len_psi, Complex(0.0, 0.0));
         std::vector<double> ekb_ref(nband, 0.0);
         const ModuleBase::DdlaContext* scalapack = nullptr;
-        module_rt::evolve_psi(nband, nlocal, &pv, &hamiltonian, psi_ref.data(), const_cast<Complex*>(psi_last.data()),
+        module_rt::evolve_psi(nband, nlocal, pv.para_2d(), pv.wfc_layout(), pv.mo_repr_layout(), &hamiltonian, psi_ref.data(), const_cast<Complex*>(psi_last.data()),
                               h_last.data(), s_last.data(), const_cast<Complex*>(p_k.data()), use_td_moving_gauge,
                               ekb_ref.data(), propagator, scalapack, log, print_matrix, output_info);
 
@@ -238,7 +238,7 @@ TEST_P(EvolvePsiDdlaTest, StepMatchesScalapack)
         ddla.bind(dist, use_gpu);
         std::vector<Complex> psi_ddla(len_psi, Complex(0.0, 0.0));
         std::vector<double> ekb_ddla(nband, 0.0);
-        module_rt::evolve_psi(nband, nlocal, &pv, &hamiltonian, psi_ddla.data(), const_cast<Complex*>(psi_last.data()),
+        module_rt::evolve_psi(nband, nlocal, pv.para_2d(), pv.wfc_layout(), pv.mo_repr_layout(), &hamiltonian, psi_ddla.data(), const_cast<Complex*>(psi_last.data()),
                               h_last.data(), s_last.data(), const_cast<Complex*>(p_k.data()), use_td_moving_gauge,
                               ekb_ddla.data(), propagator, &ddla, log, print_matrix, output_info);
 
@@ -295,7 +295,7 @@ TEST_P(EvolvePsiDdlaPrintTest, HostPathMatchesScalapack)
 
     Parallel_Orbitals pv;
     init_orbitals(pv, nlocal, nband, 4, false);
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     ASSERT_GT(pv.nloc_wfc, 0);
 
     BlockHamiltonian hamiltonian;
@@ -312,14 +312,14 @@ TEST_P(EvolvePsiDdlaPrintTest, HostPathMatchesScalapack)
 
     std::vector<Complex> psi_ref(psi_last.size(), Complex(0.0, 0.0));
     std::vector<double> ekb_ref(nband, 0.0);
-    module_rt::evolve_psi(nband, nlocal, &pv, &hamiltonian, psi_ref.data(), psi_last.data(), h_last.data(),
+    module_rt::evolve_psi(nband, nlocal, pv.para_2d(), pv.wfc_layout(), pv.mo_repr_layout(), &hamiltonian, psi_ref.data(), psi_last.data(), h_last.data(),
                           s_last.data(), nullptr, use_td_moving_gauge, ekb_ref.data(), propagator, nullptr, log, 1,
                           output_info);
     ModuleBase::DdlaContext ddla;
     ddla.bind(dist, use_gpu);
     std::vector<Complex> psi_ddla(psi_last.size(), Complex(0.0, 0.0));
     std::vector<double> ekb_ddla(nband, 0.0);
-    module_rt::evolve_psi(nband, nlocal, &pv, &hamiltonian, psi_ddla.data(), psi_last.data(), h_last.data(),
+    module_rt::evolve_psi(nband, nlocal, pv.para_2d(), pv.wfc_layout(), pv.mo_repr_layout(), &hamiltonian, psi_ddla.data(), psi_last.data(), h_last.data(),
                           s_last.data(), nullptr, use_td_moving_gauge, ekb_ddla.data(), propagator, &ddla, log, 1,
                           output_info);
     ASSERT_GT(max_abs(psi_ref), 1.0e-3);
@@ -359,7 +359,7 @@ TEST_P(ResidentPropagationTest, StepsMatchScalapack)
 
     Parallel_Orbitals pv;
     init_orbitals(pv, nlocal, nband, 4, true);
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     ASSERT_GT(pv.nloc_wfc, 0);
     const double s_scale = 0.2 / std::sqrt(static_cast<double>(nlocal));
     const module_rt::EijOutputInfo output_info{-1.0, 0, 0, 0, 0, 0};
@@ -429,10 +429,10 @@ TEST_P(ResidentPropagationTest, StepsMatchScalapack)
                 hamiltonian.s = overlap(step, ik);
                 std::vector<double> ekb_ref(nband, 0.0);
                 std::vector<double> ekb_dd(nband, 0.0);
-                module_rt::evolve_psi(nband, nlocal, &pv, &hamiltonian, psi_ref[ik].data(), psi_last_ref[ik].data(),
+                module_rt::evolve_psi(nband, nlocal, pv.para_2d(), pv.wfc_layout(), pv.mo_repr_layout(), &hamiltonian, psi_ref[ik].data(), psi_last_ref[ik].data(),
                                       h_ref[ik].data(), s_ref[ik].data(), nullptr, use_td_moving_gauge, ekb_ref.data(),
                                       propagator, scalapack, log, print_matrix, output_info);
-                module_rt::evolve_psi(nband, nlocal, &pv, &hamiltonian, psi_dd[ik].data(), psi_last_dd[ik].data(),
+                module_rt::evolve_psi(nband, nlocal, pv.para_2d(), pv.wfc_layout(), pv.mo_repr_layout(), &hamiltonian, psi_dd[ik].data(), psi_last_dd[ik].data(),
                                       h_dd[ik].data(), s_dd[ik].data(), nullptr, use_td_moving_gauge, ekb_dd.data(),
                                       propagator, &ddla, log, print_matrix, output_info, &resident, ik);
                 const double psi_diff = max_abs_diff(psi_ref[ik], psi_dd[ik]);

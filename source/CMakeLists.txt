@@ -173,9 +173,10 @@ if(USE_DSP)
     endif()
     list(APPEND _abacus_linalg_libs ${_abacus_cpack_library})
   else()
-    message(STATUS
-      "USE_DSP without MT_CPACK_DIR: C_PACK disabled, the serial generalized "
-      "eigensolver falls back to the configured LAPACK provider (zhegvx).")
+    message(
+      STATUS
+        "USE_DSP without MT_CPACK_DIR: C_PACK disabled, the serial generalized "
+        "eigensolver falls back to the configured LAPACK provider (zhegvx).")
   endif()
 endif()
 
@@ -384,13 +385,8 @@ if(USE_ROCM)
   # hip::device carries clang-only usage requirements (-xhip, --offload-arch,
   # --hip-link) that break the GNU host compiler. The HIP kernels are built by
   # hip_add_library (hipcc), so host targets need only hip::host.
-  list(
-    APPEND
-    _abacus_feature_libs
-    hip::host
-    hip::hipfft
-    roc::hipblas
-    roc::hipsolver)
+  list(APPEND _abacus_feature_libs hip::host hip::hipfft roc::hipblas
+       roc::hipsolver)
   list(APPEND _abacus_feature_include_dirs ${ROCM_PATH}/include)
 endif()
 
@@ -755,8 +751,8 @@ add_library(device OBJECT ${device_srcs})
 if(USE_CUDA)
   target_link_libraries(device PRIVATE cusolver cublas cufft)
 elseif(USE_ROCM)
-  target_link_libraries(device PRIVATE device_rocm hip::host
-                                       hip::hipfft roc::hipblas roc::hipsolver)
+  target_link_libraries(device PRIVATE device_rocm hip::host hip::hipfft
+                                       roc::hipblas roc::hipsolver)
 endif()
 
 # base uses symbols from device (memory_op and math_ylm_op).
@@ -783,8 +779,9 @@ if((USE_ROCM OR (ENABLE_DDLA AND NOT USE_CUDA))
         OR USE_KML
         OR USE_SW
         OR USE_DSP))
-  target_link_libraries(${ABACUS_BIN_NAME} PRIVATE ${ScaLAPACK_LIBRARIES}
-                                                   ${LAPACK_LIBRARIES} ${BLAS_LIBRARIES})
+  target_link_libraries(
+    ${ABACUS_BIN_NAME} PRIVATE ${ScaLAPACK_LIBRARIES} ${LAPACK_LIBRARIES}
+                               ${BLAS_LIBRARIES})
 endif()
 
 target_link_libraries(

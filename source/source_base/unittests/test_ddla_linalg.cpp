@@ -67,7 +67,7 @@ Complex test_entry(const int seed, const int irglb, const int icglb)
 // Local column-major block (leading dimension nrloc of the nlocal x nlocal
 // layout) of an nrow x ncol matrix sharing that layout's blocks and grid,
 // as for ABACUS's desc_wfc and desc_Eij.
-std::vector<Complex> fill_local(const BlockCyclicDistribution& dist, const int nrow, const int ncol, const int seed)
+std::vector<Complex> fill_local(const Parallel_Blkcyclic& dist, const int nrow, const int ncol, const int seed)
 {
     const std::size_t len = std::max<std::size_t>(dist.size(), 1);
     std::vector<Complex> local(len, Complex(0.0, 0.0));
@@ -143,7 +143,7 @@ class DdlaLinalgTest : public testing::TestWithParam<std::tuple<std::tuple<int, 
         const int nb = std::get<2>(layout);
         const bool swap_grid = std::get<3>(layout);
         pv.para_2d().init(nlocal, nlocal, nb, MPI_COMM_WORLD, swap_grid);
-        pv.set_desc_wfc_Eij(nlocal, nband, pv.para_2d().nrloc());
+        pv.set_wfc_and_mo_layouts(nlocal, nband);
         ddla.bind(pv.para_2d(), use_gpu);
         tol = 1.0e-13 * nlocal;
     }
@@ -157,7 +157,7 @@ class DdlaLinalgTest : public testing::TestWithParam<std::tuple<std::tuple<int, 
 
 TEST_P(DdlaLinalgTest, GemmMatchesScalapack)
 {
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     const std::vector<Complex> h = fill_local(dist, nlocal, nlocal, 1);
     const std::vector<Complex> psi = fill_local(dist, nlocal, nband, 2);
     const Complex one(1.0, 0.0);
@@ -177,24 +177,24 @@ TEST_P(DdlaLinalgTest, GemmMatchesScalapack)
     std::vector<Complex> eij_ref(h.size(), zero);
     std::vector<Complex> eij_ddla(h.size(), zero);
     ModuleBase::ddla_linalg::gemm(scalapack, 'C', 'N', nband, nband, nlocal, one, psi.data(), pv.desc_wfc, tmp_ref.data(),
-                                  pv.desc_wfc, zero, eij_ref.data(), pv.desc_Eij);
+                                  pv.desc_wfc, zero, eij_ref.data(), pv.mo_repr_layout().desc());
     ModuleBase::ddla_linalg::gemm(&ddla, 'C', 'N', nband, nband, nlocal, one, psi.data(), pv.desc_wfc, tmp_ref.data(),
-                                  pv.desc_wfc, zero, eij_ddla.data(), pv.desc_Eij);
+                                  pv.desc_wfc, zero, eij_ddla.data(), pv.mo_repr_layout().desc());
     EXPECT_LT(max_abs_diff_all_ranks(eij_ref, eij_ddla), tol) << "psi^H*tmp";
 
     // psi_new = tmp * eij
     std::vector<Complex> out_ref(h.size(), zero);
     std::vector<Complex> out_ddla(h.size(), zero);
     ModuleBase::ddla_linalg::gemm(scalapack, 'N', 'N', nlocal, nband, nband, one, tmp_ref.data(), pv.desc_wfc,
-                                  eij_ref.data(), pv.desc_Eij, zero, out_ref.data(), pv.desc_wfc);
+                                  eij_ref.data(), pv.mo_repr_layout().desc(), zero, out_ref.data(), pv.desc_wfc);
     ModuleBase::ddla_linalg::gemm(&ddla, 'N', 'N', nlocal, nband, nband, one, tmp_ref.data(), pv.desc_wfc, eij_ref.data(),
-                                  pv.desc_Eij, zero, out_ddla.data(), pv.desc_wfc);
+                                  pv.mo_repr_layout().desc(), zero, out_ddla.data(), pv.desc_wfc);
     EXPECT_LT(max_abs_diff_all_ranks(out_ref, out_ddla), tol * nband) << "tmp*eij";
 }
 
 TEST_P(DdlaLinalgTest, GeaddMatchesScalapack)
 {
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     const std::vector<Complex> h_last = fill_local(dist, nlocal, nlocal, 3);
     std::vector<Complex> h_ref = fill_local(dist, nlocal, nlocal, 4);
     std::vector<Complex> h_ddla = h_ref;
@@ -213,7 +213,7 @@ namespace
 {
 
 // S = I + scale * (R + R^H) / 2 stays well conditioned for scale < 1.
-std::vector<Complex> overlap_local(const BlockCyclicDistribution& dist, const int nlocal, const int seed)
+std::vector<Complex> overlap_local(const Parallel_Blkcyclic& dist, const int nlocal, const int seed)
 {
     std::vector<Complex> local = fill_local(dist, nlocal, nlocal, seed);
     const double scale = 0.2 / std::sqrt(static_cast<double>(nlocal));
@@ -239,7 +239,7 @@ std::vector<Complex> overlap_local(const BlockCyclicDistribution& dist, const in
 
 TEST_P(DdlaLinalgTest, RealGemmAndGeaddMatchScalapack)
 {
-    const BlockCyclicDistribution& dist = pv.para_2d();
+    const Parallel_Blkcyclic& dist = pv.para_2d();
     const ModuleBase::DdlaContext* scalapack = nullptr;
     const std::vector<double> h = real_part(fill_local(dist, nlocal, nlocal, 1));
     const std::vector<double> psi = real_part(fill_local(dist, nlocal, nband, 2));
@@ -280,9 +280,9 @@ TEST_P(DdlaLinalgTest, GpuBackend)
 namespace
 {
 // psi-shaped (nlocal x nband) layout with the blocks and the grid of dist.
-BlockCyclicDistribution layout(const BlockCyclicDistribution& dist, const int nrow, const int ncol)
+Parallel_Blkcyclic layout(const Parallel_Blkcyclic& dist, const int nrow, const int ncol)
 {
-    BlockCyclicDistribution out;
+    Parallel_Blkcyclic out;
     out.set(nrow, ncol, dist.nb(), dist.ictxt());
     return out;
 }
@@ -306,9 +306,9 @@ template <typename T>
 void check_submatrix_gemm(const ModuleBase::DdlaContext& ddla, const Parallel_Orbitals& pv, const int nlocal,
                           const int nband, const double tol)
 {
-    const BlockCyclicDistribution& dist = pv.para_2d();
-    const BlockCyclicDistribution pw = layout(dist, nlocal, nband);
-    const BlockCyclicDistribution pb = layout(dist, nband, nband);
+    const Parallel_Blkcyclic& dist = pv.para_2d();
+    const Parallel_Blkcyclic pw = layout(dist, nlocal, nband);
+    const Parallel_Blkcyclic pb = layout(dist, nband, nband);
     const int nocc = std::max(1, nband / 3);
     const int nvirt = nband - nocc;
     const char adj = std::is_same<T, double>::value ? 'T' : 'C';
@@ -368,9 +368,9 @@ TEST_P(DdlaLinalgTest, SubmatrixGemmMatchesScalapack)
 
 TEST_P(DdlaLinalgTest, TranMatchesScalapack)
 {
-    const BlockCyclicDistribution& dist = pv.para_2d();
-    const BlockCyclicDistribution pw = layout(dist, nlocal, nband);
-    const BlockCyclicDistribution pt = layout(dist, nband, nlocal);
+    const Parallel_Blkcyclic& dist = pv.para_2d();
+    const Parallel_Blkcyclic pw = layout(dist, nlocal, nband);
+    const Parallel_Blkcyclic pt = layout(dist, nband, nlocal);
     const ModuleBase::DdlaContext* scalapack = nullptr;
     const std::vector<Complex> h = fill_local(dist, nlocal, nlocal, 21);
     const std::vector<Complex> psi = fill_local(pw, nlocal, nband, 22);
@@ -412,8 +412,8 @@ template <typename T>
 void check_solvers(const ModuleBase::DdlaContext& ddla, const Parallel_Orbitals& pv, const int nlocal, const int nband,
                    const std::vector<Complex>& s_complex, const double tol)
 {
-    const BlockCyclicDistribution& dist = pv.para_2d();
-    const BlockCyclicDistribution pw = layout(dist, nlocal, nband);
+    const Parallel_Blkcyclic& dist = pv.para_2d();
+    const Parallel_Blkcyclic pw = layout(dist, nlocal, nband);
     const ModuleBase::DdlaContext* scalapack = nullptr;
     const std::vector<T> s = as_type<T>(s_complex);
     const std::vector<T> b = as_type<T>(fill_local(pw, nlocal, nband, 31));

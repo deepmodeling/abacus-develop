@@ -1,6 +1,6 @@
 #ifdef __DDLA
 
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/matrix_block.h"
 #include "source_base/module_external/ddla_context.h"
 #include "source_base/parallel_reduce.h"
@@ -82,7 +82,7 @@ std::vector<T> read_hermitian(const std::string& fname, int& n)
 
 // Local column-major block (leading dimension lld) of a global matrix.
 template <typename T>
-std::vector<T> local_block(const BlockCyclicDistribution& dist, const std::vector<T>& global, const int n)
+std::vector<T> local_block(const Parallel_Blkcyclic& dist, const std::vector<T>& global, const int n)
 {
     const int lld = dist.desc()[8];
     std::vector<T> local(static_cast<std::size_t>(lld) * std::max(dist.ncloc(), 1), T(0.0));
@@ -97,7 +97,7 @@ std::vector<T> local_block(const BlockCyclicDistribution& dist, const std::vecto
 }
 
 // Number of local columns of the leading nbands columns of the layout of dist.
-int local_bands(const BlockCyclicDistribution& dist, const int nbands)
+int local_bands(const Parallel_Blkcyclic& dist, const int nbands)
 {
     int ncol_bands = 0;
     for (int jl = 0; jl < dist.ncloc(); ++jl)
@@ -117,7 +117,7 @@ void check_eigenpairs(const std::vector<T>& h,
                       const std::vector<T>& s,
                       const int n,
                       const int nbands,
-                      const BlockCyclicDistribution& dist,
+                      const Parallel_Blkcyclic& dist,
                       const psi::Psi<T>& psi,
                       const std::vector<double>& e)
 {
@@ -203,7 +203,7 @@ void run_case(const DiagCase& dc, const bool gpu)
     ASSERT_GT(n, 0);
     const int nbands = n / 2;
 
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     dist.init(n, n, dc.nb, MPI_COMM_WORLD, false);
     const int lld = dist.desc()[8];
     const std::vector<T> h_local = local_block(dist, h, n);
@@ -295,7 +295,7 @@ std::vector<T> shifted(const std::vector<T>& a, const int n, const double shift)
 template <typename T>
 void resident_solve(hsolver::DiagoDdla<T>& solver,
                     hsolver::DdlaResidency<T>& resident,
-                    const BlockCyclicDistribution& dist,
+                    const Parallel_Blkcyclic& dist,
                     const std::vector<T>& h,
                     const int n,
                     std::vector<T>& s_local,
@@ -331,7 +331,7 @@ void run_resident_case(const DiagCase& dc, const bool gpu)
     const std::vector<std::vector<T>> h = {h0, perturbed(h0, n, 0.05, 11)};
     const std::vector<std::vector<T>> s = {s0, shifted(s0, n, 0.1)};
 
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     dist.init(n, n, dc.nb, MPI_COMM_WORLD, false);
     const int lld = dist.desc()[8];
     const int ncol_bands = local_bands(dist, nbands);

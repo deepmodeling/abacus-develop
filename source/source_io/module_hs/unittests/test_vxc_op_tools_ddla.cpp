@@ -51,8 +51,8 @@ class VxcOpToolsDdlaTest : public testing::TestWithParam<std::tuple<int, bool, i
         const bool local_empty = pv.para_2d().nrloc() == 0 || pv.para_2d().ncloc() == 0;
         EXPECT_EQ(empty, static_cast<int>(local_empty));
         const int leading = std::max(1, pv.para_2d().nrloc());
-        pv.set_desc_wfc_Eij(n, bands, leading);
-        BlockCyclicDistribution wave;
+        pv.set_wfc_and_mo_layouts(n, bands);
+        Parallel_Blkcyclic wave;
         wave.set(n, bands, block, pv.para_2d().ictxt());
         pv.nloc_wfc = wave.size();
         mo.set(bands, bands, block, pv.para_2d().ictxt());
@@ -69,7 +69,7 @@ class VxcOpToolsDdlaTest : public testing::TestWithParam<std::tuple<int, bool, i
 
     template <typename T> void projection()
     {
-        const BlockCyclicDistribution& ao = pv.para_2d();
+        const Parallel_Blkcyclic& ao = pv.para_2d();
         const std::size_t ao_capacity = std::max<std::size_t>(ao.size(), 1);
         const std::size_t c_capacity = std::max<std::size_t>(pv.nloc_wfc, 1);
         std::vector<T> v(ao_capacity, T(0.0));
@@ -114,7 +114,7 @@ class VxcOpToolsDdlaTest : public testing::TestWithParam<std::tuple<int, bool, i
     }
 
     Parallel_Orbitals pv;
-    BlockCyclicDistribution mo;
+    Parallel_Blkcyclic mo;
     const ModuleBase::DdlaContext* selected = nullptr;
     int n = 0;
     int bands = 0;

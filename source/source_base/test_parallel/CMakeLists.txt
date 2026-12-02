@@ -86,7 +86,7 @@ add_test(
   COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_BASE_para_gemm>"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
-AddTest(
+addtest(
   TARGET MODULE_BASE_parallel_domain_grid
   SOURCES parallel_domain_grid_test.cpp ../test/mpi_test_main.cpp
   LIBS parameter MPI::MPI_CXX base device)
@@ -118,7 +118,7 @@ add_test(
 addtest(
   TARGET MODULE_BASE_ddla_resident
   LIBS parameter base device ${BLACS_LIB}
-  SOURCES test_ddla_linalg_resident.cpp ../test/mpi_test_main.cpp
+  SOURCES ../unittests/test_ddla_linalg_resident.cpp ../test/mpi_test_main.cpp
           ${ABACUS_SOURCE_DIR}/source_basis/module_ao/parallel_orbitals.cpp)
 if(ENABLE_DDLA)
   target_link_libraries(MODULE_BASE_ddla_resident PRIVATE ddla::ddla)
@@ -126,9 +126,12 @@ endif()
 foreach(rank_count IN ITEMS 2 4 6)
   add_test(
     NAME MODULE_BASE_ddla_resident_np${rank_count}
-    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
-            ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_BASE_ddla_resident> ${MPIEXEC_POSTFLAGS})
-  set_tests_properties(MODULE_BASE_ddla_resident_np${rank_count}
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
+      ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_BASE_ddla_resident>
+      ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(
+    MODULE_BASE_ddla_resident_np${rank_count}
     PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1"
                PROCESSORS "${rank_count}" TIMEOUT 120)
 endforeach()
@@ -140,22 +143,30 @@ endforeach()
 # vendor solver libraries whose own BLAS/LAPACK copies would interpose.
 set(LA_CONNECTOR_MATH_FIRST)
 if((USE_ROCM OR (ENABLE_DDLA AND NOT USE_CUDA))
-   AND NOT (MKL_FOUND OR USE_KML OR USE_SW OR USE_DSP))
-  set(LA_CONNECTOR_MATH_FIRST ${ScaLAPACK_LIBRARIES} ${LAPACK_LIBRARIES} ${BLAS_LIBRARIES})
+   AND NOT
+       (MKL_FOUND
+        OR USE_KML
+        OR USE_SW
+        OR USE_DSP))
+  set(LA_CONNECTOR_MATH_FIRST ${ScaLAPACK_LIBRARIES} ${LAPACK_LIBRARIES}
+                              ${BLAS_LIBRARIES})
 endif()
 addtest(
   TARGET MODULE_BASE_la_connector
   LIBS ${LA_CONNECTOR_MATH_FIRST} parameter base device ${BLACS_LIB}
-  SOURCES test_la_connector.cpp)
+  SOURCES ../unittests/test_la_connector.cpp)
 if(ENABLE_DDLA)
   target_link_libraries(MODULE_BASE_la_connector PRIVATE ddla::ddla)
 endif()
 foreach(rank_count IN ITEMS 1 4 6)
   add_test(
     NAME MODULE_BASE_la_connector_np${rank_count}
-    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
-            ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_BASE_la_connector> ${MPIEXEC_POSTFLAGS})
-  set_tests_properties(MODULE_BASE_la_connector_np${rank_count}
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
+      ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_BASE_la_connector>
+      ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(
+    MODULE_BASE_la_connector_np${rank_count}
     PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1"
                PROCESSORS "${rank_count}" TIMEOUT 300)
 endforeach()
@@ -164,24 +175,24 @@ if(ENABLE_DDLA)
   addtest(
     TARGET MODULE_BASE_ddla_context
     LIBS parameter base device ddla::ddla
-    SOURCES test_ddla_context.cpp)
+    SOURCES ../unittests/test_ddla_context.cpp)
   addtest(
     TARGET MODULE_BASE_ddla_linalg
     LIBS parameter base device ddla::ddla
-    SOURCES test_ddla_linalg.cpp
+    SOURCES ../unittests/test_ddla_linalg.cpp
             ${ABACUS_SOURCE_DIR}/source_basis/module_ao/parallel_orbitals.cpp)
   foreach(ddla_test IN ITEMS MODULE_BASE_ddla_context MODULE_BASE_ddla_linalg)
-  foreach(rank_count IN ITEMS 2 4 6)
-    add_test(
+    foreach(rank_count IN ITEMS 2 4 6)
+      add_test(
         NAME ${ddla_test}_np${rank_count}
-      COMMAND
-        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
+        COMMAND
+          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${rank_count}
           ${MPIEXEC_PREFLAGS} $<TARGET_FILE:${ddla_test}> ${MPIEXEC_POSTFLAGS}
-      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+      set_tests_properties(
         ${ddla_test}_np${rank_count}
-      PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1"
-                 PROCESSORS "${rank_count}" TIMEOUT 120)
-  endforeach()
+        PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1"
+                   PROCESSORS "${rank_count}" TIMEOUT 120)
+    endforeach()
   endforeach()
 endif()

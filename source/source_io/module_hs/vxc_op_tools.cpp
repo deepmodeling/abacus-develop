@@ -55,7 +55,7 @@ std::vector<T> cVc(const T* V,
 
 template <typename T>
 std::vector<T> cVc(const T* V, const T* c, const int nbasis, const int nbands,
-                   const Parallel_Orbitals& pv, const BlockCyclicDistribution& p2d,
+                   const Parallel_Orbitals& pv, const Parallel_Blkcyclic& p2d,
                    const ModuleBase::DdlaContext* ddla)
 {
     if (ddla == nullptr)

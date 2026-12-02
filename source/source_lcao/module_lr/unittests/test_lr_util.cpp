@@ -303,7 +303,7 @@ std::complex<double> transpose_test_entry<std::complex<double>>(int i, int j)
 
 // Local block of the n x n test matrix; at least one element so that data() is valid.
 template <typename T>
-std::vector<T> transpose_test_matrix(const BlockCyclicDistribution& pmat)
+std::vector<T> transpose_test_matrix(const Parallel_Blkcyclic& pmat)
 {
     std::vector<T> local(std::max<std::size_t>(pmat.size(), 1), T(0.0));
     for (int col = 0; col < pmat.ncloc(); ++col)
@@ -330,7 +330,7 @@ double max_difference_all_ranks(const std::vector<T>& a, const std::vector<T>& b
 
 // Every 2D matsym/mattrans/matantisym variant on `ddla` against the ScaLAPACK path.
 template <typename T>
-void check_transpose_family(const BlockCyclicDistribution& pmat, const ModuleBase::DdlaContext* ddla)
+void check_transpose_family(const Parallel_Blkcyclic& pmat, const ModuleBase::DdlaContext* ddla)
 {
     const ModuleBase::DdlaContext* scalapack = nullptr;
     const double tolerance = 1e-14;
@@ -375,7 +375,7 @@ TEST(LRUtilDdla, TransposeFamilyMatchesScalapack)
     {
         for (const bool gpu : on_gpu)
         {
-            BlockCyclicDistribution pmat;
+            Parallel_Blkcyclic pmat;
             pmat.init(n, n, nb, MPI_COMM_WORLD, false);
             ModuleBase::DdlaContext ddla;
             ddla.bind(pmat, gpu);

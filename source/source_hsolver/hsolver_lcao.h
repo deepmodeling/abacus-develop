@@ -39,7 +39,7 @@ class HSolverLCAO
                 const int world_rank_in,
                 const double overlap_cutoff_in,
                 ModuleBase::DdlaContext* ddla_context_in,
-                DdlaResidency<TK>* ddla_resident_in = nullptr)
+                DdlaResidency<TK>* ddla_resident_in)
         : ParaV(ParaV_in), method(method_in), kpar_lcao(kpar_lcao_in), nlocal(nlocal_in), nbands(nbands_in),
           nelec(nelec_in), use_gpu(use_gpu_in), world_nproc(world_nproc_in), world_rank(world_rank_in),
           overlap_cutoff(overlap_cutoff_in), ddla_context(ddla_context_in), ddla_resident(ddla_resident_in){};

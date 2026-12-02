@@ -7,7 +7,7 @@ addtest(
 addtest(
   TARGET MODULE_LR_lr_util_algo_test
   LIBS parameter base device psi container planewave #for FFT
-  SOURCES lr_util_algo_test.cpp ../lr_util.cpp)
+  SOURCES ../unittests/test_lr_util_algo.cpp ../lr_util.cpp)
 
 addtest(
   TARGET MODULE_LR_lr_util_pp

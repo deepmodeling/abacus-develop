@@ -580,7 +580,7 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     {
         using Complex = std::complex<double>;
         using ModuleBase::ddla_linalg::ResidentMatrix;
-        BlockCyclicDistribution occupied;
+        Parallel_Blkcyclic occupied;
         occupied.set(occBands, occBands, para_orb.para_2d().nb(), para_orb.para_2d().ictxt());
         const ResidentMatrix<Complex> overlap(ddla, midmatrix, para_orb.para_2d().desc());
         const ResidentMatrix<Complex> left(ddla, &psi_in[0](ik_L, 0, 0), para_orb.desc_wfc);

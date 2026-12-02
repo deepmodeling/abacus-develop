@@ -1,4 +1,7 @@
 #include "source_hsolver/diag_sk_cut.h"
+#ifdef __DDLA
+#include "source_base/module_external/ddla_context.h"
+#endif
 
 #include "source_base/matrix_block.h"
 #include "source_base/parallel_blkcyc.h"
@@ -39,7 +42,7 @@ TEST(OverlapSpectrum, ValidatesAndScalesRetainedModes)
 }
 
 template <typename T>
-void check_projection(const std::string& method, bool distributed, T phase, int retained_rank, int block)
+void check_projection(const std::string& method, bool distributed, T phase, int retained_rank, int block, bool use_gpu)
 {
     const int order = 4;
     const int bands = retained_rank;
@@ -111,7 +114,16 @@ void check_projection(const std::string& method, bool distributed, T phase, int 
     const int local_bands = output_layout.ncloc();
     psi::Psi<T> psi(vectors.data(), 1, local_bands, rows, rows, true);
     const Parallel_Blkcyclic* pool = distributed ? &input_layout : nullptr;
-    const hsolver::LcaoDiagOptions options{method, order, bands, false, pool, true};
+    const ModuleBase::DdlaContext* ddla = nullptr;
+#ifdef __DDLA
+    ModuleBase::DdlaContext context;
+    if (method == "ddla")
+    {
+        context.bind(input_layout, use_gpu);
+        ddla = &context;
+    }
+#endif
+    const hsolver::LcaoDiagOptions options{method, order, bands, use_gpu, pool, true, ddla};
     hsolver::diag_sk_cut(hk, sk, psi, values.data(), options, 0, cutoff, nullptr);
 
     if (retained_rank == 1)
@@ -173,10 +185,10 @@ void check_projection(const std::string& method, bool distributed, T phase, int 
 
 TEST(DiagSkCut, ReplicatedRealAndComplex)
 {
-    check_projection<double>("lapack", false, 1.0, 3, 1);
+    check_projection<double>("lapack", false, 1.0, 3, 1, false);
     using Complex = std::complex<double>;
     const Complex phase(0, 1);
-    check_projection<Complex>("lapack", false, phase, 3, 1);
+    check_projection<Complex>("lapack", false, phase, 3, 1, false);
 }
 
 TEST(DiagSkCut, DistributedRealAndComplex)
@@ -185,11 +197,29 @@ TEST(DiagSkCut, DistributedRealAndComplex)
     {
         GTEST_SKIP() << "Four-orbital test uses at most four ranks.";
     }
-    check_projection<double>("scalapack_gvx", true, 1.0, 3, 1);
+    check_projection<double>("scalapack_gvx", true, 1.0, 3, 1, false);
     using Complex = std::complex<double>;
     const Complex phase(0, 1);
-    check_projection<Complex>("scalapack_gvx", true, phase, 3, 1);
+    check_projection<Complex>("scalapack_gvx", true, phase, 3, 1, false);
 }
+#ifdef __DDLA
+TEST(DiagSkCut, DdlaReducedRealAndComplex)
+{
+    using Complex = std::complex<double>;
+    const Complex phase(0, 1);
+    const int backend_count = DDLA_HAS_GPU ? 2 : 1;
+    for (int backend = 0; backend < backend_count; ++backend)
+    {
+        const bool use_gpu = backend == 1;
+        for (int retained = 1; retained <= 3; ++retained)
+        {
+            check_projection<double>("ddla", true, 1.0, retained, 1, use_gpu);
+            check_projection<Complex>("ddla", true, phase, retained, 1, use_gpu);
+        }
+    }
+}
+#endif
+
 #ifdef __ELPA
 void check_full_rank_elpa_fallback(const std::string& method, bool compact)
 {
@@ -327,10 +357,10 @@ TEST(DiagSkCut, ElpaBackends)
     }
     using Complex = std::complex<double>;
     const Complex phase(0, 1);
-    check_projection<double>("genelpa", true, 1.0, 3, 1);
-    check_projection<Complex>("genelpa", true, phase, 3, 1);
-    check_projection<double>("elpa", true, 1.0, 3, 1);
-    check_projection<Complex>("elpa", true, phase, 3, 1);
+    check_projection<double>("genelpa", true, 1.0, 3, 1, false);
+    check_projection<Complex>("genelpa", true, phase, 3, 1, false);
+    check_projection<double>("elpa", true, 1.0, 3, 1, false);
+    check_projection<Complex>("elpa", true, phase, 3, 1, false);
 }
 
 TEST(DiagSkCut, ReducedRankSmallerThanProcessGrid)
@@ -341,9 +371,9 @@ TEST(DiagSkCut, ReducedRankSmallerThanProcessGrid)
     }
     using Complex = std::complex<double>;
     const Complex phase(0, 1);
-    check_projection<Complex>("elpa", true, phase, 1, 1);
-    check_projection<Complex>("elpa", true, phase, 2, 1);
-    check_projection<Complex>("elpa", true, phase, 2, 2);
+    check_projection<Complex>("elpa", true, phase, 1, 1, false);
+    check_projection<Complex>("elpa", true, phase, 2, 1, false);
+    check_projection<Complex>("elpa", true, phase, 2, 2, false);
 }
 #endif
 } // namespace

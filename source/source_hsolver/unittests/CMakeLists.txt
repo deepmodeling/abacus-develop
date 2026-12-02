@@ -173,6 +173,10 @@ if(ENABLE_MPI)
         ../diago_lapack.cpp
         ${_dsp_cpack_fallback_src})
     set(lcao_sk_cut_test_libs parameter base psi device)
+    if(ENABLE_DDLA)
+      list(APPEND lcao_sk_cut_test_sources ../diago_ddla.cpp)
+      list(APPEND lcao_sk_cut_test_libs ddla::ddla)
+    endif()
     if(TARGET ELPA::ELPA)
       list(APPEND lcao_sk_cut_test_sources ../diago_elpa.cpp
            ../diago_elpa_native.cpp)

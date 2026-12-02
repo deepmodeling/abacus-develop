@@ -74,7 +74,9 @@ class ResidentPropagation
                 const int propagator,
                 const int nband,
                 const int nlocal,
-                const Parallel_Orbitals* pv,
+                const Parallel_Blkcyclic& matrix_layout,
+                                 const Parallel_Blkcyclic& wfc_layout,
+                                 const Parallel_Blkcyclic& mo_repr_layout,
                 const ModuleBase::DdlaContext& ddla,
                 const double td_dt,
                 const std::complex<double>* h_mat,
@@ -116,7 +118,7 @@ class ResidentPropagation
      *
      * Returns the backend pointer of the psi that the last evolve() of ik
      * wrote, when it is still bitwise equal to host_psi (local block of
-     * pv->desc_wfc); nullptr otherwise (CPU handle, no step yet, or host psi
+     * wfc_layout.desc()); nullptr otherwise (CPU handle, no step yet, or host psi
      * changed since). The pointer stays valid until the next evolve() of ik,
      * commit() of its wavefunction, or release().
      */

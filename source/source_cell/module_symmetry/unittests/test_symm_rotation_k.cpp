@@ -120,7 +120,7 @@ class SymmetryDdlaTest : public testing::TestWithParam<std::tuple<int, bool, int
         EXPECT_LT(error, 1.0e-11);
     }
 
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     ModuleSymmetry::Symmetry_rotation_k symmetry;
     std::vector<Complex> density;
     std::vector<Complex> rotation;

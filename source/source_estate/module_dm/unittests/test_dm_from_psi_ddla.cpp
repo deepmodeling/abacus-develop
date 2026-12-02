@@ -85,13 +85,13 @@ void init_orbitals(Parallel_Orbitals& pv, const DmCase& dc)
 {
     std::ofstream ofs;
     int try_nb = pv.para_2d().init(dc.nlocal, dc.nlocal, dc.nb, MPI_COMM_WORLD, false);
-    try_nb += pv.set_nloc_wfc_Eij(dc.nbands, ofs, ofs);
+    try_nb += pv.set_wfc_and_mo_sizes(dc.nbands, ofs, ofs);
     if (try_nb != 0)
     {
         pv.para_2d().set(dc.nlocal, dc.nlocal, 1, pv.para_2d().ictxt());
-        ASSERT_EQ(pv.set_nloc_wfc_Eij(dc.nbands, ofs, ofs), 0);
+        ASSERT_EQ(pv.set_wfc_and_mo_sizes(dc.nbands, ofs, ofs), 0);
     }
-    pv.set_desc_wfc_Eij(dc.nlocal, dc.nbands, pv.para_2d().nrloc());
+    pv.set_wfc_and_mo_layouts(dc.nlocal, dc.nbands);
 }
 
 // Wavefunctions of nk k-points, element (ik, iband, iw) from its global indices.

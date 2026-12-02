@@ -274,8 +274,8 @@ namespace LR
             if (ddla != nullptr)
             {
                 using ModuleBase::ddla_linalg::ResidentMatrix;
-                BlockCyclicDistribution cvx_transposed;
-                BlockCyclicDistribution coxt_transposed;
+                Parallel_Blkcyclic cvx_transposed;
+                Parallel_Blkcyclic coxt_transposed;
                 LR_Util::setup_2d_division(cvx_transposed, px.nb(), nocc, naos, px.ictxt());
                 LR_Util::setup_2d_division(coxt_transposed, px.nb(), nvirt, naos, px.ictxt());
                 const int virtual_start = nocc + 1;

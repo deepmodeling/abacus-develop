@@ -239,7 +239,7 @@ namespace LR_Util
                                   const T beta,
                                   const T* in,
                                   const int n,
-                                  const BlockCyclicDistribution& pmat,
+                                  const Parallel_Blkcyclic& pmat,
                                   T* out)
         {
             const ModuleBase::DdlaContext* gpu

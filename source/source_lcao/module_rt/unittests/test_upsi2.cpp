@@ -1,7 +1,7 @@
 #include "source_base/global_variable.h" // GlobalV::ofs_running
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_lcao/module_rt/upsi.h"
-#include "tddft_test.h"
+#include "../test/tddft_test.h"
 
 #include <gtest/gtest.h>
 #include <source_base/module_external/scalapack_connector.h>
@@ -19,7 +19,7 @@
  *     - apply U_operator to the wave function of the previous step for new wave function.
  */
 
-TEST(UpsiTest, testUpsi3)
+TEST(UpsiTest, testUpsi2)
 {
     std::complex<double>* U_operator;
     std::complex<double>* psi_k_laststep;
@@ -38,28 +38,14 @@ TEST(UpsiTest, testUpsi3)
     psi_k_laststep = new std::complex<double>[nlocal * nband];
     psi_k = new std::complex<double>[nlocal * nband];
 
-    for (int i = 0; i < nlocal; ++i)
+    for (int i = 0; i < nlocal * nlocal; ++i)
     {
-        for (int j = 0; j < nlocal; ++j)
-        {
-            if (i == j)
-            {
-                U_operator[i * nlocal + j] = std::complex<double>(1.0, 0.0);
-            }
-            else
-            {
-                U_operator[i * nlocal + j] = std::complex<double>(0.0, 0.0);
-            }
-        }
+        U_operator[i] = std::complex<double>(1.0, 0.0);
     }
-
-    for (int i = 0; i < nlocal; ++i)
+    for (int i = 0; i < nlocal * nband; ++i)
     {
-        for (int j = 0; j < nband; ++j)
-        {
-            psi_k_laststep[i * nband + j] = std::complex<double>(i * nband + j, 0.0);
-            psi_k[i * nband + j] = std::complex<double>(0.0, 0.0);
-        }
+        psi_k_laststep[i] = std::complex<double>(2.0, 0.0);
+        psi_k[i] = std::complex<double>(0.0, 0.0);
     }
 
     // Call the function
@@ -75,13 +61,10 @@ TEST(UpsiTest, testUpsi3)
                     print_matrix);
 
     // Check the results
-    for (int i = 0; i < nlocal; ++i)
+    for (int i = 0; i < nlocal * nband; ++i)
     {
-        for (int j = 0; j < nband; ++j)
-        {
-            EXPECT_NEAR(psi_k[i * nband + j].real(), i * nband + j, doublethreshold);
-            EXPECT_NEAR(psi_k[i].imag(), 0.0, doublethreshold);
-        }
+        EXPECT_NEAR(psi_k[i].real(), 2.0 * nlocal, doublethreshold);
+        EXPECT_NEAR(psi_k[i].imag(), 0.0, doublethreshold);
     }
     delete[] U_operator;
     delete[] psi_k;

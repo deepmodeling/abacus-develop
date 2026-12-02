@@ -1,6 +1,6 @@
 #include "propagator.h"
 
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/module_external/ddla_linalg.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -151,7 +151,7 @@ void Propagator::compute_propagator_ddla(const int nlocal,
     // The normal numerical region uploads S and H once and reads U back once.
     if (print_matrix == 0)
     {
-        const int* desc = this->ParaV->para_2d().desc();
+        const int* desc = layout_.desc();
         const ResidentMatrix<Complex> overlap(&ddla, Stmp, desc);
         const ResidentMatrix<Complex> hamiltonian(&ddla, Htmp, desc);
         std::unique_ptr<ResidentMatrix<Complex>> previous;
@@ -192,7 +192,7 @@ void Propagator::compute_propagator_cn2_ddla(const int nlocal,
 {
     ModuleBase::timer::start("Propagator", "compute_propagator_cn2_ddla");
 
-    const BlockCyclicDistribution& dist = this->ParaV->para_2d();
+    const Parallel_Blkcyclic& dist = layout_;
     const int* desc = dist.desc();
     using ModuleBase::ddla_linalg::ResidentMatrix;
     const std::complex<double> one(1.0, 0.0);

@@ -141,7 +141,7 @@ void populate_minimal_unitcell(UnitCell& ucell)
 ///        Parallel_Orbitals is not copyable, so we receive it by reference.
 void init_serial_pv(const int dim, Parallel_Orbitals& pv)
 {
-    // Re-derive authoritative fields from the BlockCyclicDistribution, which
+    // Re-derive authoritative fields from the Parallel_Blkcyclic, which
     // is the single source of truth per the Parallel_Orbitals class contract.
     ASSERT_EQ(pv.para_2d().init(dim, dim, /*nb=*/1, DIAG_WORLD, false), 0);
     pv.para_2d().set_serial(dim, dim);

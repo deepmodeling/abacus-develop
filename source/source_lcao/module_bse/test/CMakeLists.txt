@@ -9,13 +9,13 @@ endif()
 addtest(
   TARGET MODULE_BSE_solver_test
   LIBS ${bse_solver_test_libs}
-  SOURCES hamilt_bse_solver_test.cpp ../hamilt_bse_solver.cpp)
+  SOURCES ../unittests/test_hamilt_bse_solver.cpp ../hamilt_bse_solver.cpp)
 
 if(ENABLE_MPI)
   addtest(
     TARGET MODULE_BSE_util_test
     LIBS parameter base device container psi
-    SOURCES bse_util_test.cpp ../bse_util.cpp
+    SOURCES ../unittests/test_bse_util.cpp ../bse_util.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp
             ../../../source_base/test/mpi_test_main.cpp)
 endif()

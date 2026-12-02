@@ -1,6 +1,6 @@
 #include "source_base/module_external/ddla_linalg.h"
 #include "source_base/module_external/la/la_connector.h"
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #ifdef __DDLA
 #include "source_base/module_external/ddla_context.h"
 #endif
@@ -27,7 +27,7 @@ const DdlaContext* gpu_backend(const DdlaContext* ddla)
     return nullptr;
 }
 
-const DdlaContext* bound_backend(const DdlaContext* ddla, const BlockCyclicDistribution& dist)
+const DdlaContext* bound_backend(const DdlaContext* ddla, const Parallel_Blkcyclic& dist)
 {
 #ifdef __DDLA
     if (ddla != nullptr && ddla->is_bound() && ddla->ictxt() == dist.ictxt())
@@ -298,7 +298,7 @@ template <typename T> void ResidentLU<T>::solve(char side, int nrhs, ResidentMat
     else if (side == 'R' || side == 'r')
     {
         // X*A=B is A^T*X^T=B^T, including complex nonconjugate transpose.
-        BlockCyclicDistribution transpose_grid;
+        Parallel_Blkcyclic transpose_grid;
         transpose_grid.set(n, nrhs, a_desc.mb(), a_desc.ictxt());
         const LaDesc temporary_desc(transpose_grid.desc(), impl_->backend.get());
         LaMatrix<T> temporary(temporary_desc);

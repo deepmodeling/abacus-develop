@@ -306,7 +306,7 @@ void HSolverLCAO<T>::parakSolve(HSMatrix<T>& hs,
                                                                             (size_t)k2d.get_p2D_pool()->nrloc(),
                                                                             (size_t)k2d.get_p2D_pool()->ncloc(),
                                                                             k2d.get_p2D_pool()->desc()};
-            const module_rt::DdlaContext* pool_context = nullptr;
+            const ModuleBase::DdlaContext* pool_context = nullptr;
 #ifdef __DDLA
             if (this->method == "ddla") { pool_context = &pool_ddla; }
 #endif

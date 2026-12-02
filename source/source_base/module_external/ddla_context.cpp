@@ -1,7 +1,7 @@
 #include "source_base/module_external/ddla_context.h"
 
 #ifdef __DDLA
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/module_device/device.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
@@ -73,7 +73,7 @@ DdlaContext::~DdlaContext()
     release();
 }
 
-void DdlaContext::bind(const BlockCyclicDistribution& dist, const bool use_gpu)
+void DdlaContext::bind(const Parallel_Blkcyclic& dist, const bool use_gpu)
 {
     ModuleBase::timer::start("DdlaContext", "bind");
     const int ictxt = dist.ictxt();
@@ -91,7 +91,7 @@ void DdlaContext::bind(const BlockCyclicDistribution& dist, const bool use_gpu)
     const MPI_Comm comm = dist.comm();
     const int nprows = dist.nrproc();
     const int npcols = dist.ncproc();
-    // BlockCyclicDistribution numbers its BLACS grid in row-major order.
+    // Parallel_Blkcyclic numbers its BLACS grid in row-major order.
     const char major = 'R';
     const ddla::DdlaBackend backend = use_gpu ? ddla::DdlaBackend::GPU : ddla::DdlaBackend::CPU;
     std::string sharing_error;

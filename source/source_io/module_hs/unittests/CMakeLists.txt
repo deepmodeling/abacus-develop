@@ -1,7 +1,9 @@
 addtest(
   TARGET MODULE_IO_hsk_writer_test
   LIBS parameter base device symmetry
-  SOURCES test_hsk_writer.cpp ../hsk_writer.cpp ../hs_dense_io.cpp
+  SOURCES test_hsk_writer.cpp
+          ../hsk_writer.cpp
+          ../hs_dense_io.cpp
           ../dense_text_body.cpp
           ../../../source_basis/module_ao/parallel_orbitals.cpp
           ../../../source_cell/klist.cpp
@@ -15,9 +17,8 @@ add_test(
   COMMAND mpirun -np 2 "$<TARGET_FILE:MODULE_IO_hsk_writer_test>"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
-addtest(
-  TARGET MODULE_IO_dense_text_body_test
-  SOURCES test_dense_text_body.cpp ../dense_text_body.cpp)
+addtest(TARGET MODULE_IO_dense_text_body_test SOURCES test_dense_text_body.cpp
+                                                      ../dense_text_body.cpp)
 
 addtest(
   TARGET MODULE_IO_lat_r_csr_test
@@ -39,9 +40,6 @@ addtest(
           ../../../source_base/timer.cpp)
 
 if(ENABLE_LCAO)
-  if(ENABLE_MPI)
-    include(../test_parallel/CMakeLists.txt)
-  endif()
 
   addtest(
     TARGET MODULE_IO_vxc_op_tools_test
@@ -49,28 +47,26 @@ if(ENABLE_LCAO)
     SOURCES test_vxc_op_tools.cpp ../vxc_op_tools.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp)
 
-AddTest(
-  TARGET MODULE_IO_hs_dense_io_test
-  LIBS parameter
-  SOURCES
-  test_hs_dense_io.cpp
-  ../hs_dense_io.cpp
-  ../../../source_basis/module_ao/parallel_orbitals.cpp
-  ../../../source_base/global_variable.cpp
-  ../../../source_base/parallel_blkcyc.cpp
-  ../../../source_base/parallel_reduce.cpp
-  ../../../source_base/parallel_common.cpp
-  ../../../source_base/parallel_global.cpp
-  ../../../source_base/parallel_comm.cpp
-  ../../../source_base/module_parallel/para_world.cpp
-  ../../../source_base/module_parallel/para_mpi_func.cpp
-  ../../../source_base/tool_quit.cpp
-  ../../../source_base/tool_title.cpp
-  ../../../source_base/global_file.cpp
-  ../../../source_base/global_function.cpp
-  ../../../source_base/memory_recorder.cpp
-  ../../../source_base/timer.cpp
-)
+  addtest(
+    TARGET MODULE_IO_hs_dense_io_test
+    LIBS parameter
+    SOURCES test_hs_dense_io.cpp
+            ../hs_dense_io.cpp
+            ../../../source_basis/module_ao/parallel_orbitals.cpp
+            ../../../source_base/global_variable.cpp
+            ../../../source_base/parallel_blkcyc.cpp
+            ../../../source_base/parallel_reduce.cpp
+            ../../../source_base/parallel_common.cpp
+            ../../../source_base/parallel_global.cpp
+            ../../../source_base/parallel_comm.cpp
+            ../../../source_base/module_parallel/para_world.cpp
+            ../../../source_base/module_parallel/para_mpi_func.cpp
+            ../../../source_base/tool_quit.cpp
+            ../../../source_base/tool_title.cpp
+            ../../../source_base/global_file.cpp
+            ../../../source_base/global_function.cpp
+            ../../../source_base/memory_recorder.cpp
+            ../../../source_base/timer.cpp)
 
   add_test(
     NAME MODULE_IO_hs_dense_io_test_parallel
@@ -86,8 +82,7 @@ AddTest(
             ../hsr_writer.cpp
             ../../../source_estate/fp_energy.cpp
             ../../../source_cell/ucell_io.cpp
-            ../../../source_basis/module_ao/parallel_orbitals.cpp
-           )
+            ../../../source_basis/module_ao/parallel_orbitals.cpp)
 
   add_test(
     NAME MODULE_IO_hsr_writer_test_parallel
@@ -101,8 +96,7 @@ AddTest(
     LIBS parameter base device hcontainer
     SOURCES test_hs_sparse_io.cpp ../hs_sparse_io.cpp ../lat_r_csr.cpp
             ../../../source_cell/ucell_io.cpp
-            ../../../source_basis/module_ao/parallel_orbitals.cpp
-           )
+            ../../../source_basis/module_ao/parallel_orbitals.cpp)
 
   addtest(
     TARGET MODULE_IO_dhs_sparse_writer_test
@@ -112,11 +106,33 @@ AddTest(
             ../hs_sparse_io.cpp
             ../lat_r_csr.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp
-            ../../../source_cell/ucell_io.cpp
-           )
+            ../../../source_cell/ucell_io.cpp)
 
   addtest(
     TARGET MODULE_IO_output_mat_sparse_test
     LIBS parameter base device
     SOURCES test_output_mat_sparse.cpp)
+endif()
+
+if(ENABLE_MPI)
+  # Distributed postprocessing tests share one MPI main and backend grid.
+  addtest(
+    TARGET MODULE_IO_ddla_postprocess
+    LIBS parameter base device ${BLACS_LIB}
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/test_vxc_op_tools_ddla.cpp
+            ${ABACUS_SOURCE_DIR}/source_io/module_hs/vxc_op_tools.cpp
+            ${ABACUS_SOURCE_DIR}/source_base/test/mpi_test_main.cpp
+            ${ABACUS_SOURCE_DIR}/source_basis/module_ao/parallel_orbitals.cpp)
+  include(
+    ${ABACUS_SOURCE_DIR}/source_cell/module_symmetry/unittests/ddla_tests.cmake)
+  include(
+    ${ABACUS_SOURCE_DIR}/source_lcao/module_dftu/unittests/ddla_tests.cmake)
+  # Isolate these production matrix routines from unused geometry/file paths.
+  target_compile_options(MODULE_IO_ddla_postprocess PRIVATE -ffunction-sections
+                                                            -fdata-sections)
+  target_link_options(MODULE_IO_ddla_postprocess PRIVATE -Wl,--gc-sections)
+  if(ENABLE_DDLA)
+    target_link_libraries(MODULE_IO_ddla_postprocess PRIVATE ddla::ddla)
+  endif()
+
 endif()

@@ -1,4 +1,4 @@
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/la/la_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
@@ -228,7 +228,7 @@ double triangle_diff(const Global<T>& x, const Global<T>& y, const char uplo, co
 
 struct Grid
 {
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     MPI_Comm comm = MPI_COMM_NULL;
     int nb = 1;
     int ictxt = -1;

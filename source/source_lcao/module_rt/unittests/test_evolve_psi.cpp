@@ -1,6 +1,8 @@
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "tddft_test.h"
+#include "source_base/parallel_common.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+#include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
@@ -42,7 +44,8 @@ class EvolvePsiTest : public testing::Test
     {
         const int nlocal = 2;
         const int nband = 1;
-        ASSERT_EQ(pv.para_2d().set(nlocal, nlocal, 1, ictxt), 0);
+        ASSERT_EQ(Parallel_Common::comm_size(MPI_COMM_WORLD), 1);
+        ASSERT_EQ(pv.para_2d().init(nlocal, nlocal, 1, MPI_COMM_WORLD, false), 0);
         pv.nloc_wfc = 2;
         pv.nrow_bands = pv.ncol_bands = 1;
         pv.set_wfc_and_mo_layouts(nlocal, nband);

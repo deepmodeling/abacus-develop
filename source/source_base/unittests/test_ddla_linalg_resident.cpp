@@ -28,7 +28,7 @@ template <> Complex entry<Complex>(int row, int col)
     return Complex(0.03 * (row + 1) - 0.02 * col, 0.01 * (row - col));
 }
 template <typename T>
-std::vector<T> local_matrix(const BlockCyclicDistribution& dist)
+std::vector<T> local_matrix(const Parallel_Blkcyclic& dist)
 {
     const std::size_t capacity = std::max<std::size_t>(dist.size(), 1);
     std::vector<T> data(capacity, T(0.0));
@@ -65,7 +65,7 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
         const int block = std::min(n, 2);
         pv.para_2d().init(n, n, block, MPI_COMM_WORLD, swapped);
         const int leading_dimension = std::max(1, pv.para_2d().nrloc());
-        pv.set_desc_wfc_Eij(n, bands, leading_dimension);
+        pv.set_wfc_and_mo_layouts(n, bands);
 #ifdef __DDLA
         const int backend = std::get<2>(GetParam());
         if (backend != 0)
@@ -80,10 +80,10 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
 
     template <typename T> void chain()
     {
-        const BlockCyclicDistribution& dist = pv.para_2d();
+        const Parallel_Blkcyclic& dist = pv.para_2d();
         const int* square = dist.desc();
         const int* wave = pv.desc_wfc;
-        const int* band = pv.desc_Eij;
+        const int* band = pv.mo_repr_layout().desc();
         std::vector<T> a = local_matrix<T>(dist);
         const std::vector<T> b = local_matrix<T>(dist);
         std::vector<T> reference(a.size(), T(7.0));
@@ -132,7 +132,7 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
     // it shares the owner's pointer, computes from it and writes through it.
     template <typename T> void borrow()
     {
-        const BlockCyclicDistribution& dist = pv.para_2d();
+        const Parallel_Blkcyclic& dist = pv.para_2d();
         const int* square = dist.desc();
         const int* wave = pv.desc_wfc;
         std::vector<T> a = local_matrix<T>(dist);
@@ -170,7 +170,7 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
 
     template <typename T> void offset()
     {
-        const BlockCyclicDistribution& dist = pv.para_2d();
+        const Parallel_Blkcyclic& dist = pv.para_2d();
         const int* desc = dist.desc();
         const std::vector<T> a = local_matrix<T>(dist);
         std::vector<T> output = a;
@@ -190,7 +190,7 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
 
     template <typename T> void solve()
     {
-        const BlockCyclicDistribution& dist = pv.para_2d();
+        const Parallel_Blkcyclic& dist = pv.para_2d();
         const int* desc = dist.desc();
         std::vector<T> s = local_matrix<T>(dist);
         for (int col = 0; col < dist.ncloc(); ++col)
@@ -233,7 +233,7 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
         EXPECT_LT(difference(output, reference), 1.0e-12 * n);
     }
 
-    template <typename T> std::vector<T> local_overlap(const BlockCyclicDistribution& dist)
+    template <typename T> std::vector<T> local_overlap(const Parallel_Blkcyclic& dist)
     {
         std::vector<T> s = local_matrix<T>(dist);
         for (int col = 0; col < dist.ncloc(); ++col)
@@ -251,7 +251,7 @@ class DdlaResidentTest : public testing::TestWithParam<std::tuple<int, bool, int
 
     template <typename T> void determinant_pivots()
     {
-        const BlockCyclicDistribution& dist = pv.para_2d();
+        const Parallel_Blkcyclic& dist = pv.para_2d();
         const std::size_t capacity = std::max<std::size_t>(dist.size(), 1);
         std::vector<T> factors(capacity, T(0.0));
         for (int col = 0; col < dist.ncloc(); ++col)

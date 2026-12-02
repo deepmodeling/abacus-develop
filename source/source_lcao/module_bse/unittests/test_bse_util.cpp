@@ -82,13 +82,13 @@ template <typename T>
 void check_onebase(const int naos, const int nbands, const int nb, const Backend backend)
 {
     const int nk = 2;
-    BlockCyclicDistribution pc;
+    Parallel_Blkcyclic pc;
     pc.init(naos, nbands, nb, MPI_COMM_WORLD, false);
     Parallel_Orbitals pmat;
     pmat.para_2d().set(naos, naos, nb, pc.ictxt());
     // cal_dm_trans_onebase_pblas requires every rank to own a block of the AO matrix; the
     // sizes below satisfy this up to six ranks.
-    const BlockCyclicDistribution& pm = pmat.para_2d();
+    const Parallel_Blkcyclic& pm = pmat.para_2d();
     ASSERT_GT(pm.size(), 0);
 
     std::vector<int> ngk(nk, pc.nrloc());

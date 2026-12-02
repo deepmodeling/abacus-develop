@@ -165,7 +165,7 @@ void DFTU_LCAO::cal_pot_uterm(Plus_U_Base& dftu,
 
 template <typename T>
 void DFTU_LCAO::cal_pot_uterm(std::vector<T>& onsite, const T* overlap, T* output,
-                              const BlockCyclicDistribution& dist,
+                              const Parallel_Blkcyclic& dist,
                               const ModuleBase::DdlaContext* ddla)
 {
 #ifdef __MPI
@@ -225,9 +225,9 @@ template void DFTU_LCAO::cal_pot_uterm<double>(Plus_U_Base&, const UnitCell&,
 template void DFTU_LCAO::cal_pot_uterm<std::complex<double>>(Plus_U_Base&, const UnitCell&,
     const Parallel_Orbitals*, const int, std::complex<double>*, const std::complex<double>*, const ModuleBase::DdlaContext*);
 template void DFTU_LCAO::cal_pot_uterm<double>(std::vector<double>&, const double*, double*,
-    const BlockCyclicDistribution&, const ModuleBase::DdlaContext*);
+    const Parallel_Blkcyclic&, const ModuleBase::DdlaContext*);
 template void DFTU_LCAO::cal_pot_uterm<std::complex<double>>(std::vector<std::complex<double>>&,
-    const std::complex<double>*, std::complex<double>*, const BlockCyclicDistribution&, const ModuleBase::DdlaContext*);
+    const std::complex<double>*, std::complex<double>*, const Parallel_Blkcyclic&, const ModuleBase::DdlaContext*);
 
 double DFTU_LCAO::get_onsite_pot(const Plus_U_Base& dftu,
                                  const int T,

@@ -8,7 +8,7 @@
 class Plus_U_Base;
 class UnitCell;
 class Parallel_Orbitals;
-class BlockCyclicDistribution;
+class Parallel_Blkcyclic;
 namespace ModuleBase { class DdlaContext; }
 
 namespace DFTU_LCAO {
@@ -169,7 +169,7 @@ void cal_pot_uterm(Plus_U_Base& dftu,
 /// output = 0.5 * (V*S + (V*S)^T). The native path reuses onsite as workspace.
 template <typename T>
 void cal_pot_uterm(std::vector<T>& onsite, const T* overlap, T* output,
-                   const BlockCyclicDistribution& dist,
+                   const Parallel_Blkcyclic& dist,
                    const ModuleBase::DdlaContext* ddla);
 
 // Explicit instantiations

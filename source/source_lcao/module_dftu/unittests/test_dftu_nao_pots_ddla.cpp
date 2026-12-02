@@ -1,5 +1,5 @@
 #include "source_lcao/module_dftu/dftu_nao_pots.h"
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/module_external/ddla_linalg.h"
 #include "source_base/parallel_reduce.h"
 #ifdef __DDLA
@@ -111,7 +111,7 @@ class DftuPotentialDdlaTest : public testing::TestWithParam<std::tuple<int, bool
 #endif
     }
 
-    BlockCyclicDistribution dist;
+    Parallel_Blkcyclic dist;
     const ModuleBase::DdlaContext* selected = nullptr;
     int n = 0;
 #ifdef __DDLA

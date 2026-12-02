@@ -2,7 +2,7 @@
 
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/global_variable.h" // GlobalV::ofs_running
-#include "tddft_test.h"
+#include "../test/tddft_test.h"
 
 #include <gtest/gtest.h>
 #include <source_base/module_external/scalapack_connector.h>

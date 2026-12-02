@@ -4,7 +4,7 @@
 #ifdef __DDLA
 #include <ddla/ddla_handle_t.h>
 
-class BlockCyclicDistribution;
+class Parallel_Blkcyclic;
 
 namespace ModuleBase
 {
@@ -27,7 +27,7 @@ class DdlaContext
     //! context and backend keeps the existing handle. A GPU handle uses the
     //! device ABACUS assigns to the rank (node-local rank modulo device count)
     //! when the grid spans MPI_COMM_WORLD.
-    void bind(const BlockCyclicDistribution& dist, const bool use_gpu);
+    void bind(const Parallel_Blkcyclic& dist, const bool use_gpu);
 
     //! Destroy the handle; collective over the bound grid. Safe when unbound.
     void release();

@@ -526,7 +526,7 @@ namespace ModuleSymmetry
         return out;
     }
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_dm(const K_Vectors& kv,
-        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz, const BlockCyclicDistribution& pv,
+        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz, const Parallel_Blkcyclic& pv,
         const ModuleBase::DdlaContext* ddla)const
     {
         ModuleBase::TITLE("Symmetry_rotation_k", "restore_dm");
@@ -629,7 +629,7 @@ namespace ModuleSymmetry
     }
 
     std::vector<std::vector<double>> Symmetry_rotation_k::restore_dm(const K_Vectors& kv,
-        const std::vector<std::vector<double>>& dm_k_ibz, const BlockCyclicDistribution& pv,
+        const std::vector<std::vector<double>>& dm_k_ibz, const Parallel_Blkcyclic& pv,
         const ModuleBase::DdlaContext* ddla)const
     {
         return dm_k_ibz;// do nothing for gamma_only
@@ -637,7 +637,7 @@ namespace ModuleSymmetry
 
     std::vector<std::complex<double>> Symmetry_rotation_k::rot_matrix_ao(
         const std::vector<std::complex<double>>& DMkibz, const int ik_ibz,
-        const int kstar_size, const int isym, const BlockCyclicDistribution& pv,
+        const int kstar_size, const int isym, const Parallel_Blkcyclic& pv,
         const bool TRS_conj, const ModuleBase::DdlaContext* ddla) const
     {
         if (ddla == nullptr)
@@ -682,7 +682,7 @@ namespace ModuleSymmetry
     std::vector<std::complex<double>> Symmetry_rotation_k::trs_spin_rotate(
         const std::vector<std::complex<double>>& X,
         const std::vector<std::complex<double>>& sigma_y,
-        const BlockCyclicDistribution& pv, const double scale,
+        const Parallel_Blkcyclic& pv, const double scale,
         const ModuleBase::DdlaContext* ddla) const
     {
         if (ddla == nullptr) { return this->trs_spin_rotate(X, sigma_y, pv, scale); }

@@ -28,7 +28,7 @@ enum class Backend
 
 // Runs `contract` with the context of `backend` bound to the grid of `grid`.
 template <typename Result, typename Contract>
-Result with_backend(const Backend backend, const BlockCyclicDistribution& grid, Contract contract)
+Result with_backend(const Backend backend, const Parallel_Blkcyclic& grid, Contract contract)
 {
 #if defined(__MPI) && defined(__DDLA)
     ModuleBase::DdlaContext context;

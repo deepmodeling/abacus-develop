@@ -58,7 +58,7 @@ std::vector<T> cVc(const T* V,
                    const int nbasis,
                    const int nbands,
                    const Parallel_Orbitals& pv,
-                   const BlockCyclicDistribution& p2d,
+                   const Parallel_Blkcyclic& p2d,
                    const ModuleBase::DdlaContext* ddla);
 
 /// @brief Extract diagonal elements (orbital energies) from MO matrix
