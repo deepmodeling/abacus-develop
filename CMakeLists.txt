@@ -522,6 +522,7 @@ if(ENABLE_MLALGO)
     FetchContent_Declare(
       libnpy
       GIT_REPOSITORY https://github.com/llohse/libnpy.git
+      GIT_TAG v1.1.0
       GIT_SHALLOW TRUE
       GIT_PROGRESS TRUE)
     FetchContent_MakeAvailable(libnpy)
