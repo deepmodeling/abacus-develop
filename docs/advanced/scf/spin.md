@@ -16,7 +16,7 @@ When **"nspin 2"** is set, the screen output file will contain magnetic moment i
  ITER   TMAG      AMAG      ETOT(eV)       EDIFF(eV)      DRHO       TIME(s)    
  GE1    4.16e+00  4.36e+00  -6.440173e+03  0.000000e+00   6.516e-02  1.973e+01
 ```
-where "TMAG" refers to total magnetization and "AMAG" refers to average magnetization.
+where "TMAG" refers to total magnetization and "AMAG" refers to absolute magnetization.
 For more detailed orbital magnetic moment information, please use [Mulliken charge analysis](../elec_properties/Mulliken.md).
 
 ### Constraint DFT for collinear spin polarized calculations
