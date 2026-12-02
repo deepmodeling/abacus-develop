@@ -10,7 +10,6 @@ out_pot           1  3
 #Parameters (2.Iteration)
 ecutwfc           5
 scf_thr           1e-9
-scf_nmax          100
 
 #Parameters (3.Basis)
 basis_type        pw

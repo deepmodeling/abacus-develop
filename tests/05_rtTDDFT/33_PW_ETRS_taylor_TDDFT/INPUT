@@ -28,7 +28,6 @@ init_vel            1
 td_dt               0.01
 md_nstep            1
 estep_per_md        2
-cal_force           0
 cal_stress          0
 td_stype            1
 td_vext             1
