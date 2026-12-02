@@ -72,7 +72,7 @@ s_blocks = grid.local_blocks(np.ones(mesh))
 s_gamma = grid.local_matrix(np.ones(mesh))
 ```
 
-For repeated calculations on a fixed geometry, reuse the same `grid`. The packed interfaces use the native Gint kernels and reuse the integrator’s geometry, neighbors and real-space AO block layout. A contiguous one-dimensional `float64` density matrix in `grid.block_layout` order can be read-only. The CPU double-precision kernel reads it directly during the call, and the CUDA kernel uploads it from that host buffer. Each call returns a new NumPy array. The following projects a constant field and constructs a test density from one occupied AO.
+For repeated calculations on a fixed geometry, reuse the same `grid`. The packed interfaces use the native Gint kernels and reuse the integrator’s geometry, neighbors and real-space AO block layout. A contiguous one-dimensional `float64` density matrix in `grid.block_layout` order can be read-only. The CPU double-precision kernel reads it directly during the call, and the CUDA kernel uploads it from that host buffer. The force kernel accepts the same read-only packed layout for each spin. Potential and gradient projections write directly into their returned NumPy arrays. Each call owns its result. The following projects a constant field and constructs a test density from one occupied AO.
 
 ```python
 packed_overlap = grid.cal_gint_vl(np.ones(mesh))

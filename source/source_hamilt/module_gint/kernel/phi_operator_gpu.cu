@@ -239,7 +239,7 @@ template <typename Real>
 void PhiOperatorGpu<Real>::phi_mul_phi(
     const Real *phi_d,
     const Real *phi_vldr3_d,
-    HContainer<double> &hRGint,
+    const HContainer<double> &hRGint,
     double *hr_d) const
 {
     // Shape-exact bucketing: group atom pairs by (nw1, nw2). K = mgrids_num_

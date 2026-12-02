@@ -404,6 +404,13 @@ void PhiOperator::phi_mul_phi(
     HContainer<double> &hr,
     const TriPart part) const
 {
+    phi_mul_phi(phi_i, phi_j, hr, nullptr, part);
+}
+
+template <typename Tin>
+void PhiOperator::phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContainer<double> &layout,
+                              double *values, TriPart part) const
+{
     std::vector<Tin> tmp_hr;
     for (int i = 0; i < biggrid_->get_atoms_num(); ++i)
     {
@@ -428,7 +435,7 @@ void PhiOperator::phi_mul_phi(
                 continue;
             }
 
-            hamilt::BaseMatrix<double>* const result = hr.find_matrix(iat_i, iat_j, r_i - r_j);
+            const auto *result = layout.find_matrix(iat_i, iat_j, r_i - r_j);
 
             if (result == nullptr)
             {
@@ -453,7 +460,12 @@ void PhiOperator::phi_mul_phi(
                 phi_j + start_idx * cols_ + atoms_startidx_[j], cols_, beta, tmp_hr.data(), n_j,
                 base_device::AbacusDevice_t::CpuDevice);
 
-            result->add_array_ts(tmp_hr.data());
+            double *destination = result->get_pointer();
+            if (values)
+            {
+                destination = values + (destination - layout.get_wrapper());
+            }
+            result->add_array_ts(tmp_hr.data(), destination);
         }
     }
 }
@@ -532,6 +544,9 @@ template void PhiOperator::phi_mul_vldr3<float>(
     const float dr3,
     const float *const phi,
     float *const result) const;
+
+template void PhiOperator::phi_mul_phi(const double *, const double *, const HContainer<double> &, double *, TriPart) const;
+template void PhiOperator::phi_mul_phi(const float *, const float *, const HContainer<double> &, double *, TriPart) const;
 
 template void PhiOperator::phi_mul_phi<double>(
     const double *const phi_i,

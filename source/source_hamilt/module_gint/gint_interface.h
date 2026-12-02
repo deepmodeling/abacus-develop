@@ -3,6 +3,7 @@
 
 #include "gint_type.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include <array>
 #include <vector>
 
 class Parallel_Orbitals;
@@ -13,6 +14,11 @@ namespace ModuleGint
 {
 
 class GintInfo;
+
+// Overwrite caller-owned local buffers in the contiguous grid block layout.
+void cal_gint_vl_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout, double *values);
+void cal_gint_dvlocal_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout,
+                            const std::array<double *, 3> &values, bool full_triangle);
 
 // Project a scalar potential onto the AO blocks and add to hR.
 void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR);

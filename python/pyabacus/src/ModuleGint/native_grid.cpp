@@ -5,7 +5,6 @@
 #include "source_base/matrix.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_hamilt/module_gint/gint_interface.h"
-#include "source_hamilt/module_gint/gint_dvlocal.h"
 #include "source_hamilt/module_gint/phi_operator.h"
 
 #include <algorithm>
@@ -338,18 +337,7 @@ std::vector<bool> NativeGrid::sampled_blocks() const
 
 void NativeGrid::vl(const double *potential, double *values)
 {
-    if (size_ == 0)
-    {
-        return;
-    }
-    integrate_vl(potential);
-    std::copy_n(matrix_.get_wrapper(), size_, values);
-}
-
-void NativeGrid::integrate_vl(const double *potential)
-{
-    matrix_.set_zero();
-    ModuleGint::cal_gint_vl(*info_, potential, &matrix_);
+    ModuleGint::cal_gint_vl_local(*info_, potential, matrix_, values);
 }
 
 void NativeGrid::rho(const double *values, double *density, bool symmetric) const
@@ -369,11 +357,8 @@ void NativeGrid::dvlocal(const double *potential, double *values) const
     {
         return;
     }
-    ModuleGint::Gint_dvlocal op(*info_, potential, true);
-    op.cal_dvlocal();
-    std::copy_n(op.get_pvdpRx()->get_wrapper(), size_, values);
-    std::copy_n(op.get_pvdpRy()->get_wrapper(), size_, values + size_);
-    std::copy_n(op.get_pvdpRz()->get_wrapper(), size_, values + 2 * size_);
+    const std::array<double *, 3> axes{values, values + size_, values + 2 * size_};
+    ModuleGint::cal_gint_dvlocal_local(*info_, potential, matrix_, axes, true);
 }
 
 void NativeGrid::fvl(const double *potential, const double *values, int nspin, double *forces) const
@@ -414,8 +399,8 @@ void NativeGrid::gamma_vl(const double *potential, double *values)
     {
         return;
     }
-    integrate_vl(potential);
-    const double *packed = matrix_.get_wrapper();
+    double *packed = matrix_.get_wrapper();
+    vl(potential, packed);
     for (const auto &block : blocks_)
     {
         for (int i = 0; i < block.rows; ++i)

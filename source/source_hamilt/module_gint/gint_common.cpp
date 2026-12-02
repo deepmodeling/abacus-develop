@@ -77,11 +77,17 @@ HContainer<Tout> make_cast_hcontainer(const HContainer<Tin> &src)
 template <typename T>
 void compose_hr_gint(HContainer<T> &hr_gint)
 {
+    compose_hr_gint(hr_gint, static_cast<T *>(nullptr));
+}
+
+template <typename T>
+void compose_hr_gint(const HContainer<T> &hr_gint, T *values)
+{
     ModuleBase::TITLE("Gint", "compose_hr_gint");
     ModuleBase::timer::start("Gint", "compose_hr_gint");
     for (int iap = 0; iap < hr_gint.size_atom_pairs(); iap++)
     {
-        hamilt::AtomPair<T>& ap = hr_gint.get_atom_pair(iap);
+        const auto &ap = hr_gint.get_atom_pair(iap);
         const int iat1 = ap.get_atom_i();
         const int iat2 = ap.get_atom_j();
         if (iat1 > iat2)
@@ -98,11 +104,18 @@ void compose_hr_gint(HContainer<T> &hr_gint)
                 ModuleBase::Vector3<int> R_index = ap.get_R_index(ir);
                 const hamilt::BaseMatrix<T>* upper_mat = upper_ap->find_matrix(-R_index);
                 const hamilt::BaseMatrix<T>* lower_mat = lower_ap->find_matrix(R_index);
+                const T *upper = upper_mat->get_pointer();
+                T *lower = lower_mat->get_pointer();
+                if (values)
+                {
+                    upper = values + (upper - hr_gint.get_wrapper());
+                    lower = values + (lower - hr_gint.get_wrapper());
+                }
                 for (int irow = 0; irow < upper_mat->get_row_size(); ++irow)
                 {
                     for (int icol = 0; icol < upper_mat->get_col_size(); ++icol)
                     {
-                        lower_mat->get_value(icol, irow) = upper_mat->get_value(irow, icol);
+                        lower[icol * lower_mat->get_col_size() + irow] = upper[irow * upper_mat->get_col_size() + icol];
                     }
                 }
             }
@@ -503,6 +516,7 @@ void wfc_2d_to_gint(
     ModuleBase::timer::end("Gint", "wfc_2d_to_gint");
 }
 
+template void compose_hr_gint(const HContainer<double> &, double *);
 template void compose_hr_gint(HContainer<double> &hr_gint);
 template void compose_hr_gint(HContainer<float> &hr_gint);
 template void hr_gint_to_hR(const HContainer<double> &hr_gint, HContainer<double> &hR);

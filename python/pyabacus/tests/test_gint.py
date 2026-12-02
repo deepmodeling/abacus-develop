@@ -284,6 +284,8 @@ def test_local_gradient_blocks_and_force(mixed_orbitals, device):
         expected[ket] += 2 * (grad[:, sl] @ dm[sl])
     force = grid.cal_gint_fvl(field, dm)
     np.testing.assert_allclose(force, expected, atol=3e-11)
+    np.testing.assert_allclose(grid.cal_gint_dvlocal(-field), -grad, atol=2e-12)
+    np.testing.assert_allclose(grad, reference, atol=2e-8, rtol=2e-5)
     field2 = np.sin(field)
     dm2 = np.roll(dm, 7)
     summed = grid.cal_gint_fvl(np.stack([field, field2]), np.stack([dm, dm2]))

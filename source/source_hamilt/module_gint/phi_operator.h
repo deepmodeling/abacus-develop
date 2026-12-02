@@ -98,6 +98,10 @@ class PhiOperator
         HContainer<double> &hr, // hr(iwt_i,iwt_j)
         const TriPart part) const;
 
+    template <typename Tin>
+    void phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContainer<double> &layout,
+                     double *values, TriPart part) const;
+
     // rho(ir) = \sum_{iwt} \phi_i(ir,iwt) * \phi_j(ir,iwt)
     // phi_j is always double-typed (it is the output of phi_mul_dm, which now
     // accumulates into a double buffer regardless of Tin). The inner dot

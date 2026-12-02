@@ -13,20 +13,41 @@
 namespace ModuleGint
 {
 
-void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR)
+static void project_vl(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout,
+                       double *values, bool clear_cpu_output)
 {
+    if (layout.get_nnr() == 0)
+    {
+        return;
+    }
 #ifdef __CUDA
     if (info.use_gpu())
     {
-        Gint_vl_gpu gint_vl(info, vr_eff, hR);
+        Gint_vl_gpu gint_vl(info, vr_eff, layout, values);
         gint_vl.cal_gint();
     }
     else
 #endif
     {
-        Gint_vl gint_vl(info, vr_eff, hR);
+        if (clear_cpu_output)
+        {
+            std::fill_n(values, layout.get_nnr(), 0.0);
+        }
+        Gint_vl gint_vl(info, vr_eff, layout, values);
         gint_vl.cal_gint();
     }
+}
+
+void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR)
+{
+    auto local = info.get_hr<double>();
+    project_vl(info, vr_eff, local, local.get_wrapper(), false);
+    hr_gint_to_hR(local, *hR);
+}
+
+void cal_gint_vl_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout, double *values)
+{
+    project_vl(info, vr_eff, layout, values, true);
 }
 
 void Gint_vl::cal_gint()
@@ -73,10 +94,7 @@ const Real *get_vr_eff_data_(const double *vr_eff, int local_mgrid_num, std::vec
 template <typename Real>
 void Gint_vl::cal_gint_impl_()
 {
-    // hr_gint is always allocated as HContainer<double>: when Real=float, the
-    // fp32 multiplies feed into a fp64 accumulator inside phi_mul_phi to avoid
-    // catastrophic precision loss in the global reduction.
-    HContainer<double> hr_gint = gint_info_->get_hr<double>();
+    // phi_mul_phi accumulates into double output for either input precision.
     std::vector<Real> vr_eff_buffer;
     const Real *vr_eff = get_vr_eff_data_(vr_eff_, gint_info_->get_local_mgrid_num(), vr_eff_buffer);
 
@@ -99,12 +117,11 @@ void Gint_vl::cal_gint_impl_()
             phi_vldr3.resize(phi_len);
             phi_op.set_phi(phi.data());
             phi_op.phi_mul_vldr3(vr_eff, static_cast<Real>(dr3_), phi.data(), phi_vldr3.data());
-            phi_op.phi_mul_phi(phi.data(), phi_vldr3.data(), hr_gint, PhiOperator::TriPart::Upper);
+            phi_op.phi_mul_phi(phi.data(), phi_vldr3.data(), layout_, values_, PhiOperator::TriPart::Upper);
         }
     }
 
-    compose_hr_gint(hr_gint);
-    hr_gint_to_hR(hr_gint, *hR_);
+    compose_hr_gint(layout_, values_);
 }
 
 } // namespace ModuleGint

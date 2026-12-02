@@ -84,7 +84,7 @@ class PhiOperatorGpu
     void phi_mul_phi(
         const Real *phi_d,
         const Real *phi_vldr3_d,
-        HContainer<double> &hRGint,
+        const HContainer<double> &hRGint,
         double *hr_d) const;
 
     template <typename LayoutReal>

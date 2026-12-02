@@ -16,7 +16,6 @@ class Gint_dvlocal : public Gint
     Gint_dvlocal(const GintInfo &info, const double *vr_eff, bool full_triangle)
         : Gint(info), vr_eff_(vr_eff), full_triangle_(full_triangle)
     {
-        dr3_ = info.get_mgrid_volume();
     }
 
     Gint_dvlocal(
@@ -26,7 +25,6 @@ class Gint_dvlocal : public Gint
         const bool full_triangle = false)
         : vr_eff_(vr_eff), full_triangle_(full_triangle)
     {
-        dr3_ = gint_info_->get_mgrid_volume();
         assert(nspin == 1 || nspin == 2); //   currently only nspin == 1 or 2 is supported
     }
 
@@ -39,15 +37,12 @@ class Gint_dvlocal : public Gint
   private:
     void init_hr_gint_();
 
-    void cal_hr_gint_();
-
     // input
     const double *vr_eff_ = nullptr;
     // if true, fill both triangles of pvdpR (all directed atom pairs); default upper-only
     bool full_triangle_ = false;
 
     // intermediate variables
-    double dr3_;
     HContainer<double> pvdpRx;
     HContainer<double> pvdpRy;
     HContainer<double> pvdpRz;
