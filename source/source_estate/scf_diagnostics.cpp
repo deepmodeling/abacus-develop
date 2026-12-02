@@ -54,7 +54,7 @@ void ScfDiagnostics::write_scf_diagnostics(const ScfDiagnosticStep& step,
         running_log << "Write SCF diagnostic records to file: " << path << '\n';
     }
     out << std::scientific << std::setprecision(17);
-    out << "{\"schema\":4,\"basis_type\":\"" << step.basis_type << "\",\"ionic_step\":" << step.ionic_step
+    out << "{\"schema\":5,\"basis_type\":\"" << step.basis_type << "\",\"ionic_step\":" << step.ionic_step
         << ",\"iteration\":" << step.iteration
         << ",\"threshold\":" << step.threshold << ",\"drho\":" << step.drho
         << ",\"charge_residual_L1_per_electron\":" << step.charge_residual
@@ -102,8 +102,6 @@ void ScfDiagnostics::write_scf_diagnostics(const ScfDiagnosticStep& step,
         write_matrix(out, b.raw_before_occupation_mixing);
         out << ",\"n_after_occupation_mixing\":";
         write_matrix(out, b.after_occupation_mixing);
-        out << ",\"n_after_dmr_mixing\":";
-        write_matrix(out, b.after_dmr_mixing);
         out << '}';
     }
     out << "]}\n";

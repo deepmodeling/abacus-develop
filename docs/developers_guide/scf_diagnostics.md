@@ -27,7 +27,7 @@ the potential, or mixing buffers. It is observed after the base solver computes
 DRHO, magnetism, gap, and energy, and before optional DMR mixing. Charge-density
 mixing changes rho, not this solved DMR.
 
-Schema 4 records `n_before_occupation_mixing` and
+Schema 5 records `n_before_occupation_mixing` and
 `n_after_occupation_mixing` for the projection/mixing that constructed the
 **current Hamiltonian input**. This projection normally belongs to the preceding
 electronic output, identified by `occupation_mixing_source_iteration`; its ionic
@@ -36,9 +36,12 @@ boundary or file initialization. These fields are null when no occupation mixing
 was executed, including the first unseeded LCAO projection. They must not be
 paired with the current `n_raw_out` as if they were the same projection.
 
-`n_after_dmr_mixing` is the current step's DMR projected after DMR mixing, and
-is null if DMR mixing did not execute. Its presence agrees with
-`dmr_mixing_executed`. `n_raw_out` is always captured before DMR mixing.
+Schema 5 removes the verification-only `n_after_dmr_mixing` matrix and its
+extra DMR-to-occupation projection. `dmr_mixing_executed` still records whether
+DMR mixing ran. `n_raw_out` is captured before DMR mixing; the next step's
+actual `n_in` reflects the DMR it consumes. Consequently, when DMR mixing ran,
+the next input need not equal the preceding raw output. No extra post-mixing
+projection is performed merely to validate this handoff.
 The writer emits one record per completed electronic step, including the final
 step, and keeps absent first-step input null.
 

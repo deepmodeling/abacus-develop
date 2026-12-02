@@ -20,8 +20,6 @@ struct ScfOccupationBlock
     // Hamiltonian, normally from the preceding electronic output.
     std::vector<double> raw_before_occupation_mixing;
     std::vector<double> after_occupation_mixing;
-    // Projection of this step's DMR after its actual density-matrix mixing.
-    std::vector<double> after_dmr_mixing;
 };
 
 struct ScfDiagnosticStep

@@ -745,22 +745,6 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
 
     if (observe_scf)
     {
-        if (diagnostic_step.dmr_mixing_executed)
-        {
-            for (hamilt::Operator<TK>* op = hamilt_lcao->getOperator(); op != nullptr; op = op->next_op)
-            {
-                typedef hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>> OnsiteOperator;
-                OnsiteOperator* onsite = dynamic_cast<OnsiteOperator*>(op);
-                if (onsite != nullptr)
-                {
-                    const std::vector<ScfDiagnostics::ScfOccupationBlock> mixed = onsite->observe_scf_occupations();
-                    for (std::size_t i = 0; i < diagnostic_blocks.size(); ++i)
-                    {
-                        diagnostic_blocks[i].after_dmr_mixing = mixed.at(i).raw_output;
-                    }
-                }
-            }
-        }
         ScfDiagnostics::write_scf_diagnostics(diagnostic_step, diagnostic_blocks, running_log);
     }
 

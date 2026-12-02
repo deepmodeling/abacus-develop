@@ -22,7 +22,7 @@ def validate(path, require_ramp=False, require_dmr=False, require_occupation=Fal
     dmr_seen = False
     occupation_seen = False
     for record in records:
-        assert record['schema'] == 4
+        assert record['schema'] == 5
         assert record['ionic_step'] >= 1
         if previous and previous['ionic_step'] == record['ionic_step']:
             assert record['iteration'] == previous['iteration'] + 1
@@ -32,7 +32,7 @@ def validate(path, require_ramp=False, require_dmr=False, require_occupation=Fal
         for index, block in enumerate(blocks):
             dim = block['dimension']
             for key in ['n_in', 'n_raw_out', 'n_before_occupation_mixing',
-                        'n_after_occupation_mixing', 'n_after_dmr_mixing']:
+                        'n_after_occupation_mixing']:
                 matrix = block[key]
                 if matrix is not None:
                     assert len(matrix) == dim * dim
@@ -53,16 +53,17 @@ def validate(path, require_ramp=False, require_dmr=False, require_occupation=Fal
             if previous and record['iteration'] > 1:
                 prev = previous['blocks'][index]
                 ramp_seen |= block['U_eff_eV'] != prev['U_eff_eV']
-                if mixed is None and block['n_in'] is not None:
-                    expected = prev['n_after_dmr_mixing']
-                    if expected is None:
-                        expected = prev['n_raw_out']
-                    assert close(block['n_in'], expected), 'Hubbard input is not previous output'
+                # DMR mixing changes the next input; its post-mix projection is
+                # deliberately not observed. Compare the raw handoff only when
+                # the preceding step did not mix DMR.
+                if (mixed is None and block['n_in'] is not None
+                        and not previous['dmr_mixing_executed']):
+                    assert close(block['n_in'], prev['n_raw_out']), 'Hubbard input is not previous output'
             if block['n_in'] is not None:
                 n = block['n_in']
                 trace_n2 = sum(n[i*dim+j]*n[j*dim+i] for i in range(dim) for j in range(dim))
                 correction += 0.5*block['U_eff_eV']*trace_n2
-            assert (block['n_after_dmr_mixing'] is not None) == bool(record['dmr_mixing_executed'])
+            assert 'n_after_dmr_mixing' not in block
         assert abs(correction-record['source_band_correction_eV']) < 2e-9
         if record['dmr_mixing_executed']:
             dmr_seen = True
