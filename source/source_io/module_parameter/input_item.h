@@ -53,13 +53,13 @@ class Input_Item
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
 
-    /// Require a configuration for this choice; fixed equalities fill omitted values.
-    void add_choice_requirement(const std::string& choice, const std::string& require)
+    /// Require a configuration for any listed choice; fixed equalities fill omitted values.
+    void add_choice_requirement(const std::vector<std::string>& choices, const std::string& require)
     {
         AvailabilityCondition selected;
         selected.param = label;
-        selected.op = "==";
-        selected.values = {choice};
+        selected.op = choices.size() == 1 ? "==" : "in";
+        selected.values = choices;
         const std::string when = selected.to_string();
         domain.add_requirement(when, require, true);
     }

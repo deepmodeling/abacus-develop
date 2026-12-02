@@ -577,7 +577,10 @@ TEST_F(InputDomainReaderTest, PreservesDisabledModesNegativePhysicsAndInactiveSw
 TEST(InputDomainHelp, ExportsTheRuntimeRules)
 {
     const ModuleIO::ParameterMetadata calculation = ModuleIO::ParameterHelp::get_metadata("calculation");
-    EXPECT_NE(calculation.requirements.find("When calculation==md: require cal_force==true"), std::string::npos);
+    EXPECT_NE(calculation.requirements.find("When calculation in [md, relax, cell-relax]: require cal_force==true"),
+              std::string::npos);
+    EXPECT_NE(calculation.requirements.find("When calculation in [get_wf, get_pchg, get_s]: require cal_force==false"),
+              std::string::npos);
     const ModuleIO::ParameterMetadata bse = ModuleIO::ParameterHelp::get_metadata("bse_mem_save");
     EXPECT_NE(bse.requirements.find("When bse_mem_save==true: require bse_continue==0 and bse_ri_hartree==true"),
               std::string::npos);

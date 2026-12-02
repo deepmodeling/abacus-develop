@@ -146,14 +146,8 @@ void ReadInput::item_system()
     {
         Input_Item item("calculation");
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
-        for (const std::string& choice : {"md", "relax", "cell-relax"})
-        {
-            item.add_choice_requirement(choice, "cal_force==true");
-        }
-        for (const std::string& choice : {"get_wf", "get_pchg", "get_s"})
-        {
-            item.add_choice_requirement(choice, "cal_force==false");
-        }
+        item.add_choice_requirement({"md", "relax", "cell-relax"}, "cal_force==true");
+        item.add_choice_requirement({"get_wf", "get_pchg", "get_s"}, "cal_force==false");
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";

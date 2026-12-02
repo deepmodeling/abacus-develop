@@ -42,7 +42,7 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_mem_save");
-        item.add_choice_requirement("true", "bse_continue==0 and bse_ri_hartree==true");
+        item.add_choice_requirement({"true"}, "bse_continue==0 and bse_ri_hartree==true");
         item.annotation = "whether to save memory by adding V and W to BSE matrix directly";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";

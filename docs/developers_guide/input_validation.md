@@ -9,7 +9,7 @@ with custom input syntax keep their own parsing rules.
 | A fixed set of choices | `item.domain.set_choices({"cpu", "gpu"});` |
 | A numerical range | `item.domain.set_rule("value>0");` |
 | A dependency on another parameter | `item.domain.add_requirement("device_xc==gpu", "device==gpu");` |
-| A requirement of an option | `item.add_choice_requirement("md", "cal_force==true");` (in `calculation`) |
+| A requirement shared by options | `item.add_choice_requirement({"md", "relax", "cell-relax"}, "cal_force==true");` (in `calculation`) |
 
 For choice requirements, the reader fills omitted values from fixed scalar
 equalities (including `and`); explicit conflicts use the existing requirement

@@ -147,8 +147,8 @@ TEST(InputDomain, RejectsNonfiniteRuleLiteralsAndVectorScalarComparisons)
 TEST(InputDomain, ChoiceRequirementsDeriveOnlyFixedEqualities)
 {
     ModuleIO::Input_Item item("mode");
-    item.add_choice_requirement("fixed", "count==2 and enabled==true");
-    item.add_choice_requirement("alternatives", "count in [2, 3] and (enabled==true or weight>0)");
+    item.add_choice_requirement({"fixed"}, "count==2 and enabled==true");
+    item.add_choice_requirement({"alternatives"}, "count in [2, 3] and (enabled==true or weight>0)");
     ModuleIO::InputValues values = {
         {"mode", ModuleIO::InputValue(std::string("fixed"))},
         {"count", ModuleIO::InputValue(0)}, {"enabled", ModuleIO::InputValue(false)},
