@@ -295,10 +295,9 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         // prevent B from being overwritten by Cholesky
         T *d_B_backup = nullptr;
         CHECK_CUDA(cudaMalloc(&d_B_backup, sizeof(T) * dim * lda));
-        CHECK_CUDA(cudaMemcpy(d_B_backup, Mat_B, sizeof(T) * dim * lda, cudaMemcpyDeviceToDevice));
-
         try
         {
+            CHECK_CUDA(cudaMemcpy(d_B_backup, Mat_B, sizeof(T) * dim * lda, cudaMemcpyDeviceToDevice));
             cuSolverConnector::hegvd(cusolver_handle, itype, jobz, uplo, dim,
                     eigen_vec, lda,
                     d_B_backup, lda,
@@ -306,7 +305,8 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         }
         catch (...)
         {
-            CHECK_CUDA(cudaFree(d_B_backup));
+            // Preserve the original exception if cleanup also fails.
+            (void)cudaFree(d_B_backup);
             throw;
         }
         CHECK_CUDA(cudaFree(d_B_backup));
