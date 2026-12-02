@@ -20,9 +20,9 @@ Direct
 C #label
 0 #magnetism
 1 #number of atoms
-0.5 0.5 0.5 m 1 1 1 v 0 0 0
+0.5 0.5 0.5 m 0 0 0 v 0 0 0
 
 O #label
 0 #magnetism
 1 #number of atoms
-0.5 0.5 0.645 m 1 1 1 v 0 0 0
+0.5 0.5 0.645 m 0 0 0 v 0 0 0
