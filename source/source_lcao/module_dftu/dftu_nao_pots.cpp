@@ -1,4 +1,3 @@
-#include "source_base/module_external/ddla_linalg.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "dftu_nao_pots.h"
 
@@ -174,16 +173,16 @@ void DFTU_LCAO::cal_pot_uterm(std::vector<T>& onsite, const T* overlap, T* outpu
     const T half = T(0.5);
     const T one = T(1.0);
     const T zero = T(0.0);
-    const ModuleBase::DdlaContext* selected = ModuleBase::ddla_linalg::bound_backend(ddla, dist);
-    const ModuleBase::LaBackend backend(selected);
+    ModuleBase::LaBackend backend(ddla);
+    if (backend.is_bound() && backend.ictxt() != dist.ictxt()) { backend.release(); }
     const ModuleBase::LaDesc desc(dist.desc(), &backend);
-    if (selected != nullptr)
+    if (backend.kind() != ModuleBase::LaKind::native)
     {
-        using ModuleBase::ddla_linalg::ResidentMatrix;
-        const ResidentMatrix<T> v(selected, onsite.data(), dist.desc());
-        const ResidentMatrix<T> s(selected, overlap, dist.desc());
-        ResidentMatrix<T> product(selected, dist.desc());
-        ResidentMatrix<T> result(selected, output, dist.desc(), false);
+        using ModuleBase::LaHostMatrix;
+        const LaHostMatrix<T> v(desc, onsite.data());
+        const LaHostMatrix<T> s(desc, overlap);
+        LaHostMatrix<T> product(desc);
+        LaHostMatrix<T> result(desc, output, false);
         ModuleBase::LaConnector::pgemm('N', 'N', n, n, n, half,
             v.data(), desc, s.data(), desc, zero, product.data(), desc);
         ModuleBase::LaConnector::pgeadd('T', n, n, one, product.data(), desc, zero, result.data(), desc);

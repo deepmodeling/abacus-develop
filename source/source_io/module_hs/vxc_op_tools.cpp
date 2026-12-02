@@ -1,5 +1,4 @@
 #include "vxc_op_tools.h"
-#include "source_base/module_external/ddla_linalg.h"
 
 #include "source_base/formatter.h"
 #include "source_base/module_external/la/la_connector.h"
@@ -64,19 +63,18 @@ std::vector<T> cVc(const T* V, const T* c, const int nbasis, const int nbands,
         return cVc(V, c, nbasis, nbands, pv, p2d);
     }
 #ifdef __MPI
-    using ModuleBase::ddla_linalg::ResidentMatrix;
-    const ResidentMatrix<T> potential(ddla, V, pv.para_2d().desc());
-    const ResidentMatrix<T> coefficients(ddla, c, pv.desc_wfc);
-    ResidentMatrix<T> vc(ddla, pv.desc_wfc);
-    std::vector<T> result(p2d.size(), T(0.0));
-    ResidentMatrix<T> output(ddla, result.data(), p2d.desc(), false);
-    const T one = T(1.0);
-    const T zero = T(0.0);
-    const char adjoint = std::is_same<T, double>::value ? 'T' : 'C';
     const ModuleBase::LaBackend backend(ddla);
     const ModuleBase::LaDesc ao(pv.para_2d().desc(), &backend);
     const ModuleBase::LaDesc wfc(pv.desc_wfc, &backend);
     const ModuleBase::LaDesc mo(p2d.desc(), &backend);
+    const ModuleBase::LaHostMatrix<T> potential(ao, V);
+    const ModuleBase::LaHostMatrix<T> coefficients(wfc, c);
+    ModuleBase::LaHostMatrix<T> vc(wfc);
+    std::vector<T> result(p2d.size(), T(0.0));
+    ModuleBase::LaHostMatrix<T> output(mo, result.data(), false);
+    const T one = T(1.0);
+    const T zero = T(0.0);
+    const char adjoint = std::is_same<T, double>::value ? 'T' : 'C';
     ModuleBase::LaConnector::pgemm('N', 'N', nbasis, nbands, nbasis,
         one, potential.data(), ao, coefficients.data(), wfc, zero, vc.data(), wfc);
     ModuleBase::LaConnector::pgemm(adjoint, 'N', nbands, nbands, nbasis,
