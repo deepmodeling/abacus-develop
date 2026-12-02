@@ -1,0 +1,3 @@
+Test out_hsk=1 in append mode during MD, gamma-only, nspin=2.
+System Si2 (2 atoms); calc=md, nspin=2, force, stress, ecutwfc=5, Gamma-only.
+Files - refs: hs1_nao.txt.ref, hs2_nao.txt.ref, result.ref, s_nao.txt.ref.

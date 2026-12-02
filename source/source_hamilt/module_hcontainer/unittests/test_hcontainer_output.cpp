@@ -1,4 +1,8 @@
 #include "source_cell/unitcell.h"
+#include "source_base/basis_flattened_indexing.h"
+#include "source_base/parallel_common.h"
+#include "source_base/parallel_global.h"
+#include "source_base/module_out/sparse_matrix.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_hamilt/module_hcontainer/output_hcontainer.h"
 #include "tmp_mocks.h"
@@ -234,4 +238,91 @@ TYPED_TEST(OutputHContainerPreservationTest, RepeatedWritesPreserveAllRBlocksAnd
     hamilt::Output_HContainer<TypeParam> gamma_writer(&matrix, gamma, 1e-10, 8);
     gamma_writer.write();
     EXPECT_THAT(gamma.str(), testing::HasSubstr(" 0 0 0 4\n"));
+}
+
+TEST(OutputHContainerFlattenedTest, NonidentityBlockCyclicMaps)
+{
+#ifndef __MPI
+    GTEST_SKIP() << "MPI support is required.";
+#else
+    if (Parallel_Common::comm_size(MPI_COMM_WORLD) != 4)
+    {
+        GTEST_SKIP() << "This test requires exactly four MPI ranks.";
+    }
+
+    // Four one-orbital atoms on a 2x2 process grid with unit blocks give each
+    // rank nonidentity local-to-global maps on both axes. Keeping one orbital
+    // per atom also keeps every atom-local window contiguous.
+    Parallel_Blkcyclic layout;
+    ASSERT_EQ(layout.init(4, 4, 1, MPI_COMM_WORLD, false), 0);
+    ASSERT_EQ(layout.nrproc(), 2);
+    ASSERT_EQ(layout.ncproc(), 2);
+
+    ModuleBase::Element_Basis_Index::Range range(1);
+    range[0].resize(1);
+    range[0][0].N = 1;
+    range[0][0].M = 1;
+    const ModuleBase::Element_Basis_Index::IndexLNM hierarchy =
+        ModuleBase::Element_Basis_Index::construct_index(range);
+    const std::vector<int> atom_types(4, 0);
+    const BasisFlattenedIndexing basis(hierarchy, atom_types, 1);
+    hamilt::HContainer<double> matrix(basis, layout);
+
+    for (int iap = 0; iap < matrix.size_atom_pairs(); ++iap)
+    {
+        hamilt::AtomPair<double>& pair = matrix.get_atom_pair(iap);
+        ASSERT_EQ(pair.get_row_size(), 1);
+        ASSERT_EQ(pair.get_col_size(), 1);
+        const double value = 10.0 * pair.get_atom_i() + pair.get_atom_j() + 1.0;
+        pair.get_pointer(0)[0] = value;
+    }
+
+    // Build the expectation directly in global coordinates rather than through
+    // the writer's local-index conversion.
+    ModuleIO::SparseMatrix<double> expected(4, 4);
+    expected.setSparseThreshold(1e-10);
+    for (int row = 0; row < 4; ++row)
+    {
+        for (int col = 0; col < 4; ++col)
+        {
+            const bool owned = row % layout.nrproc() == layout.irproc()
+                               && col % layout.ncproc() == layout.icproc();
+            if (owned)
+            {
+                const double value = 10.0 * row + col + 1.0;
+                expected.insert(row, col, value);
+            }
+        }
+    }
+    std::ostringstream expected_body;
+    expected.printToCSR(expected_body, 2);
+
+    std::ostringstream actual;
+    hamilt::Output_HContainer<double> writer(&matrix, actual, 1e-10, 2);
+    writer.write(0, 0, 0);
+    const std::string expected_block = " 0 0 0 4\n" + expected_body.str();
+    EXPECT_THAT(actual.str(), testing::HasSubstr(expected_block));
+#endif
+}
+
+int main(int argc, char** argv)
+{
+#ifdef __MPI
+    int process_count = 1;
+    int thread_count = 1;
+    int rank = 0;
+    Parallel_Global::read_pal_param(argc, argv, process_count, thread_count, rank);
+    POOL_WORLD = MPI_COMM_NULL;
+    KP_WORLD = MPI_COMM_NULL;
+    INT_BGROUP = MPI_COMM_NULL;
+    BP_WORLD = MPI_COMM_NULL;
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+#endif
+    testing::InitGoogleTest(&argc, argv);
+    const int result = RUN_ALL_TESTS();
+#ifdef __MPI
+    Parallel_Global::finalize_mpi();
+#endif
+    return result;
 }

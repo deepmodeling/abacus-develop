@@ -1,1 +1,3 @@
-Non-collinear Fe Anti-ferromagnetic (LCAO basis with SG15 pseudopotential)
+Test Mulliken analysis on non-collinear anti-ferromagnetic Fe2 (nspin=4, ONCV PBE).
+System Fe2 (2 atoms); calc=scf, nspin=4, symmetry=1, ecutwfc=26, Gamma 1x1x1.
+Files - refs: mulliken.txt.ref, result.ref.

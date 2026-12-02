@@ -24,6 +24,7 @@ PROPS_TOOLS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 COMPARE_SCRIPT="$PROPS_TOOLS_DIR/CompareFile.py"
 COMPARE_AMN_SCRIPT="$PROPS_TOOLS_DIR/compare_amn.py"
+COMPARE_WFC_NAO_SCRIPT="$PROPS_TOOLS_DIR/compare_wfc_nao.py"
 COMPARE_MMN_SCRIPT="$PROPS_TOOLS_DIR/compare_mmn.py"
 CUBE_TOOL="$PROPS_TOOLS_DIR/cube_tool.py"
 COLLECT_NPY_MEANS="$PROPS_TOOLS_DIR/collect_npy_means.py"
@@ -148,9 +149,9 @@ props_init() {
   out_hsr=$(get_input_key_value "out_hsr" "INPUT")
   has_hs=$(get_input_key_value "out_mat_hs" "INPUT")
   has_hs2=$(get_input_key_value "out_mat_hs2" "INPUT")
-  out_hr_npz=$(get_input_key_value "out_hr_npz" "INPUT")
   out_hsr_npz=$(get_input_key_value "out_hsr_npz" "INPUT")
   out_dm_npz=$(get_input_key_value "out_dm_npz" "INPUT")
+  out_dmr=$(get_input_key_value "out_dmr" "INPUT")
   if ! test -z "$out_hsk"; then
     has_hs=$out_hsk
   fi
@@ -183,6 +184,7 @@ props_init() {
   has_mat_syns=$(get_input_key_value "cal_syns" "INPUT")
   has_mat_dh=$(get_input_key_value "out_mat_dh" "INPUT")
   has_mat_l=$(get_input_key_value "out_mat_l" "INPUT")
+  has_mat_p=$(get_input_key_value "out_mat_p" "INPUT")
   has_scan=$(get_input_key_value "dft_functional" "INPUT")
   out_chg=$(get_input_key_value "out_chg" "INPUT")
   has_ldos=$(get_input_key_value "out_ldos" "INPUT")

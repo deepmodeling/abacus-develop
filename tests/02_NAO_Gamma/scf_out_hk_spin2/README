@@ -1,1 +1,3 @@
-test H(k)/S(k) and folded H(R)/S(R) output with gamma_only and nspin=2, SZ orbital
+Test out_hsk=1 and out_hsr=1 (folded H(R)/S(R)) with nspin=2, gamma-only.
+System Si2 (2 atoms); calc=scf, nspin=2, symmetry=1, ecutwfc=5, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: hrs1_nao.csr.ref, hrs2_nao.csr.ref, hs1_nao.txt.ref, hs2_nao.txt.ref, result.ref, s_nao.txt.ref, sr_nao.csr.ref.

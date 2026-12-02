@@ -116,6 +116,9 @@ run_basic_props() {
       return 1
     fi
     total_force=$(sum_file force.txt)
+    if [ -f atomic_forces.ref ]; then
+      record_compare_result "$props_result_file" "CompareAtomicForces_pass" atomic_forces.ref force.txt 4
+    fi
     rm force.txt
     echo "totalforceref $total_force" >> $props_result_file
   fi

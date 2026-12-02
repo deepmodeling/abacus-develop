@@ -1,1 +1,3 @@
-test out_wfc_lcao > 0 for gamma only and nspin==1
+Test out_wfc_lcao=1: LCAO wavefunction text output, gamma-only, nspin=1.
+System H2 (2 atoms); calc=scf, ecutwfc=25.0, Gamma-only.
+Files - refs: result.ref, wf_nao.txt.ref.

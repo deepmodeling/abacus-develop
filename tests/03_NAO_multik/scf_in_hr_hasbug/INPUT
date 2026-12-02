@@ -11,7 +11,6 @@ ecutwfc           20
 scf_thr           1e-6
 scf_nmax          100
 
-
 #Parameters (3.Basis)
 basis_type        lcao
 
@@ -25,6 +24,6 @@ mixing_beta       0.7
 pseudo_dir        ../../PP_ORB
 orbital_dir       ../../PP_ORB
 
-#out_mat_hs2     1
+#out_hsr           1 10
 init_chg          hr
 read_file_dir     ./
