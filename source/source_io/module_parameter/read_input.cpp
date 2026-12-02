@@ -823,6 +823,11 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
         }
         // Do not serialize an inactive internal marker as a public INPUT value.
         if (!p_item->domain.can_write(param)) { continue; }
+        if ((p_item->label == "td_efield_amp" && param.inp.td_efield_amp.empty())
+            || (p_item->label == "td_dipole_moment" && param.inp.td_dipole_moment.empty()))
+        {
+            continue;
+        }
         if (p_item->get_final_value == nullptr) {
             continue;
 }
