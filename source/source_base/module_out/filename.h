@@ -39,8 +39,22 @@ std::string filename_output(
             const int out_app_flag,
             const bool gamma_only,
             const int istep=-1,
-            const int iter=-1,
-            const std::string &tag="");
+            const int iter=-1);
+
+std::string filename_output(
+            const std::string &directory,
+            const std::string &property,
+            const std::string &basis,
+            const int ik_local,
+            const std::vector<int> &ik2iktot,
+            const int nspin,
+            const int nkstot,
+            const int out_type,
+            const int out_app_flag,
+            const bool gamma_only,
+            const int istep,
+            const int iter,
+            const std::string &tag);
 
 }
 #endif

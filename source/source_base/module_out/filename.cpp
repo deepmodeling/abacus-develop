@@ -4,6 +4,17 @@
 
 namespace ModuleIO
 {
+std::string filename_output(const std::string& directory, const std::string& property,
+                            const std::string& basis, const int ik_local,
+                            const std::vector<int>& ik2iktot, const int nspin, const int nkstot,
+                            const int out_type, const int out_app_flag, const bool gamma_only,
+                            const int istep, const int iter)
+{
+    const std::string tag;
+    return filename_output(directory, property, basis, ik_local, ik2iktot, nspin, nkstot,
+                           out_type, out_app_flag, gamma_only, istep, iter, tag);
+}
+
 
 std::string filename_output(
             const std::string &directory,
