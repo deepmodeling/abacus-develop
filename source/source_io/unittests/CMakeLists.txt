@@ -81,6 +81,9 @@ foreach(
         out_dmk_zero_precision
         out_hsk_zero_precision
         out_mat_tk_zero_precision
+        out_mat_p_invalid_boolean
+        out_mat_p_invalid_precision
+        out_mat_p_extra_token
         valid)
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
     continue()

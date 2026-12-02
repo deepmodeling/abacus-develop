@@ -420,7 +420,7 @@ class LobpcgProjectionTest
         c.data<Z>()[6] = -.5;
         c.data<Z>()[7] = std::sqrt(.5);
         const int active = 2 - locked;
-        ASSERT_EQ(solver.build_direction(basis, 4, 2, active, c, g), active);
+        ASSERT_EQ(solver.update_basis(basis, 4, 2, active, c, g), active);
         const Problem<Z>::Solver::VectorImages history = solver.basis_images(solver.n_max_);
         const Z* inputs[] = {x.data(), hx.data(), sx.data()};
         const Z* outputs[] = {history.x, history.hx, history.sx};
