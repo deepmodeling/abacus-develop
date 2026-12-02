@@ -704,7 +704,7 @@ When out_app_flag is 2, g followed by the one-based ionic-step index is inserted
 * 1: text CSR output; the optional second integer controls precision and defaults to 8;
 * 2: native binary CSR output using .dat files;
 * 3: NPZ output using hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz;
-* 4: compact text CSR output for DeepH: only (atom-pair, R) blocks that exist in S(R) (i.e. atom pairs with non-zero orbital overlap) are written, to hrs1_comp_nao.csr / hrs2_comp_nao.csr; the overlap matrix is written to sr_nao.csr; the optional second integer controls precision and defaults to 8. Supports nspin = 1 or 2 only (SOC is not implemented).
+* 4: compact text CSR output for DeepH: only (atom-pair, R) blocks that exist in S(R) (i.e. atom pairs with non-zero orbital overlap) are written, to hrs1_comp_nao.csr / hrs2_comp_nao.csr; the overlap matrix is written to sr_nao.csr; the optional second integer controls precision and defaults to 8. Supports nspin = 1, 2, and 4; for nspin = 4 the single spinor (2N x 2N) complex matrix is written to hrs1_comp_nao.csr.
 
 For multi-k calculations, the output contains the individual real-space blocks stored for the Bravais lattice vectors R. For gamma-only calculations, the internal real-space contributions are folded into a single R = (0, 0, 0) block. This folded result cannot recover the original R-resolved contributions or interpolate arbitrary k points. Terms added only while constructing H(k) are not guaranteed to be present.
 
