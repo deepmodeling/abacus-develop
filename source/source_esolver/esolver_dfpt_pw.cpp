@@ -21,6 +21,7 @@
 #include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
 #include "source_pw/module_dfpt/dfpt_rho.h"
+#include "source_pw/module_dfpt/dfpt_symm.h"
 #include "source_pw/module_dfpt/dfpt_validation.h"
 #include "source_pw/module_dfpt/dfpt_write_dyn.h"
 #ifdef __LIBXC
@@ -480,9 +481,14 @@ void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
     {
         full_kmesh = &this->kv.kvec_c_full;
     }
+    const int gs_full_mesh_count = static_cast<int>(this->kv.kvec_c_full.size());
+    const int gs_representative_count = this->stp.psi_cpu->get_nk();
+    const bool gs_time_reversal_reduced = ModuleDFPT::has_gamma_tr_reduction(
+        ModuleSymmetry::Symmetry::symm_flag, ucell.symm.nrotk, gs_full_mesh_count, gs_representative_count,
+        this->kv.kstars);
     const ModuleDFPT::DFPT_PW_InitContext ctx{&ucell, this->stp.psi_cpu, this->pw_rho, this->pw_wfc, &this->sf, &veff_r,
         &this->pelec->wg, &this->pelec->ekb, xc_adapter_, nelec_, ecutwfc_, dft_plus_u_ ? this->dftu_.get() : nullptr,
-        myrank, &vxc_r, full_kmesh};
+        myrank, &vxc_r, full_kmesh, gs_time_reversal_reduced};
     dfpt_->init(ctx);
 }
 

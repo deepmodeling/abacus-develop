@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <complex>
+#include <map>
 #include <numeric>
 #include <vector>
 
@@ -163,6 +164,70 @@ TEST(DFPTModeImages, NonPermutationAtomMapIsRejected)
     const std::vector<ModuleDFPT::ModeOpImage> ops =
         ModuleDFPT::build_mode_images(identity, &identity, &zero, images, 1, 2);
     EXPECT_TRUE(ops.empty());
+}
+
+TEST(DFPTGammaSampling, DistinguishesTimeReversalFromSpatialReduction)
+{
+    typedef std::map<int, ModuleBase::Vector3<double>> KStar;
+    std::vector<KStar> stars;
+    const bool tr_only = ModuleDFPT::has_gamma_tr_reduction(0, 0, 27, 14, stars);
+    const bool full_mesh = ModuleDFPT::has_gamma_tr_reduction(0, 0, 8, 8, stars);
+    const bool explicit_full = ModuleDFPT::has_gamma_tr_reduction(0, 0, 0, 27, stars);
+    EXPECT_TRUE(tr_only);
+    EXPECT_FALSE(full_mesh);
+    EXPECT_FALSE(explicit_full);
+
+    stars.resize(1);
+    stars[0][0] = ModuleBase::Vector3<double>(0.125, 0.25, 0.0);
+    stars[0][1] = ModuleBase::Vector3<double>(-0.125, -0.25, 0.0);
+    const bool c1_tr = ModuleDFPT::has_gamma_tr_reduction(1, 1, 27, 14, stars);
+    const bool spatial_only = ModuleDFPT::has_gamma_tr_reduction(1, 2, 27, 14, stars);
+    const bool disabled = ModuleDFPT::has_gamma_tr_reduction(-1, 1, 27, 14, stars);
+    EXPECT_TRUE(c1_tr);
+    EXPECT_FALSE(spatial_only);
+    EXPECT_FALSE(disabled);
+
+    stars[0].erase(1);
+    stars[0][0] = ModuleBase::Vector3<double>(0.5, 0.0, 0.0);
+    const bool self_inverse = ModuleDFPT::has_gamma_tr_reduction(1, 1, 1, 1, stars);
+    EXPECT_FALSE(self_inverse);
+}
+
+TEST(DFPTGammaMatrix, TimeReversalOnlyPreservesOrbitAndSelfPointWeights)
+{
+    const std::complex<double> representatives[3][3] = {
+        {{1, 0}, {-2, 0}, {3, 0}}, {{1, 2}, {-3, 1}, {2, -1}}, {{-2, 1}, {1, -1}, {4, 2}}};
+    const int orbit_sizes[3] = {1, 2, 4};
+    ModuleBase::ComplexMatrix reduced(3, 3, true);
+    ModuleBase::ComplexMatrix full(3, 3, true);
+    for (int orbit = 0; orbit < 3; ++orbit)
+    {
+        const double weight = orbit_sizes[orbit] / 7.0;
+        for (int row = 0; row < 3; ++row)
+        {
+            for (int col = 0; col < 3; ++col)
+            {
+                const std::complex<double> value = representatives[orbit][row] * std::conj(representatives[orbit][col]);
+                reduced(row, col) += weight * value;
+                for (int member = 0; member < orbit_sizes[orbit]; ++member)
+                {
+                    const std::complex<double> partner = member % 2 == 0 ? value : std::conj(value);
+                    full(row, col) += partner / 7.0;
+                }
+            }
+        }
+    }
+    std::vector<ModuleDFPT::ModeOpImage> identity(1);
+    identity[0].image_atom = {0};
+    ModuleDFPT::reconstruct_gamma_matrix(identity, reduced);
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int col = 0; col < 3; ++col)
+        {
+            EXPECT_NEAR(std::abs(reduced(row, col) - full(row, col)), 0.0, 1e-13);
+            EXPECT_DOUBLE_EQ(reduced(row, col).imag(), 0.0);
+        }
+    }
 }
 
 TEST(DFPTGammaMatrix, CompletesTheCyclicKStarAndTimeReversal)

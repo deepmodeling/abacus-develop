@@ -7,9 +7,14 @@ multiplet cut by fixed integer occupations. The gap floor is 1e-10 Ry when
 computed empty bands are available; a band set containing only occupied
 states remains supported. The symmetry-reduced response
 solver described here is activated at Gamma for `symmetry 1` with a
-nontrivial analyzed point group (`nrotk > 1`). Time-reversal-only and trivial
-space-group paths remain separate validation work; use `symmetry -1` as their
-full-mesh reference.
+nontrivial analyzed point group (`nrotk > 1`). Gamma matrix assembly also
+completes actual time-reversal partners for `symmetry 0` and C1 `symmetry 1`.
+The decision uses the GS reduction metadata: original/stored MP counts for
+symmetry 0, and appended TR members of the GS k stars for symmetry 1.
+The density and electric-field contractions already include their real
+partners; their solvers and the full-list path are retained. Orbit weights
+already count both k points, while self-inverse points are not doubled.
+Use `symmetry -1` as the full-mesh reference.
 
 Non-Gamma `symmetry 1` now uses a per-q unitary little-group response list
 on an original uniform Monkhorst-Pack mesh. `symmetry 0` uses the same new
