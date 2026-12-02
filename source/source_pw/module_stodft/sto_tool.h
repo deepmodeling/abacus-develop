@@ -1,6 +1,7 @@
 #ifndef STO_TOOL_H
 #define STO_TOOL_H
 
+#include <ostream>
 #include <vector>
 
 #include "source_cell/klist.h"
@@ -24,10 +25,10 @@ struct check_che_op
     void operator()(const int& nche_in,
                     const double& try_emin,
                     const double& try_emax,
-                    const int& nbands_sto,
                     K_Vectors* p_kv,
                     Stochastic_WF<std::complex<FPTYPE>, Device>* p_stowf,
-                    StoHamiltPW<std::complex<FPTYPE>, Device>* p_hamilt_sto);
+                    StoHamiltPW<std::complex<FPTYPE>, Device>* p_hamilt_sto,
+                    std::ostream& log);
 };
 
 /**

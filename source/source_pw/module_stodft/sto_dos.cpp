@@ -4,28 +4,24 @@
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
-#include "source_io/module_parameter/parameter.h"
+#include "source_io/module_output/write_notice.h"
 #include "sto_tool.h"
 
 #include <algorithm>
-#include <cmath>
-#include <limits>
 #include <sstream>
-
+#include <limits>
 namespace
 {
-/// Single entry point for the DOS diagnostics of this file.  Keeping the
-/// running-log reference here (instead of at every call site) keeps the global
-/// dependency of this module to one place; none of these messages aborts a run.
-void dos_log(const std::string& message, const bool also_stdout)
+bool dos_method2_dimensions_supported(const int order, const int basis, const int bands)
 {
-    GlobalV::ofs_running << message << std::endl;
-    if (also_stdout)
-    {
-        std::cout << message << std::endl;
-    }
-}
-} // namespace
+    const int limit = std::numeric_limits<int>::max();
+    if (order < 1 || basis < 0 || bands < 0 || order > limit / order) { return false; }
+    if (bands == 0 || basis == 0) { return true; }
+    // Avoid overflowing even the check itself, before any multiplication.
+    if (basis > limit / bands) { return false; }
+    const int vector_size = basis * bands;
+    return vector_size <= limit / 2 && vector_size <= limit / order;
+}}
 
 template <typename FPTYPE, typename Device>
 Sto_DOS<FPTYPE, Device>::~Sto_DOS()
@@ -39,7 +35,9 @@ Sto_DOS<FPTYPE, Device>::Sto_DOS(ModulePW::PW_Basis_K* p_wfcpw_in,
                                  psi::Psi<std::complex<double>>* p_psi_in,
                                  hamilt::Hamilt<std::complex<double>>* p_hamilt_in,
                                  StoChe<FPTYPE, Device>& stoche,
-                                 Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU>* p_stowf_in)
+                                 Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU>* p_stowf_in,
+                                 const ModuleIO::OutputContext& output_in)
+    : output(output_in)
 {
     this->p_wfcpw = p_wfcpw_in;
     this->p_kv = p_kv_in;
@@ -49,10 +47,7 @@ Sto_DOS<FPTYPE, Device>::Sto_DOS(ModulePW::PW_Basis_K* p_wfcpw_in,
     this->p_hamilt_sto = static_cast<StoHamiltPW<std::complex<double>>*>(p_hamilt_in);
     this->p_stowf = p_stowf_in;
     this->nbands_ks = p_psi_in->get_nbands();
-    // Stochastic_WF::nchi is now initialized by allocate_chi0() (MDFT) and
-    // init_com_orbitals() (complete basis).  Keep a safe fallback for old
-    // restart paths where only nchip is available.
-    this->nbands_sto = (p_stowf_in->nchi > 0) ? p_stowf_in->nchi : p_stowf_in->nchip_max;
+    this->nbands_sto = p_stowf_in->nchi;
     this->method_sto = stoche.method_sto;
     this->stofunc.set_E_range((double*)&stoche.emin_sto, (double*)&stoche.emax_sto);
 }
@@ -65,174 +60,119 @@ void Sto_DOS<FPTYPE, Device>::decide_param(const int& dos_nche,
                                            const bool& dos_setemax,
                                            const double& dos_emin_ev,
                                            const double& dos_emax_ev,
-                                           const double& dos_scale)
+                                           const double& dos_scale,
+                                           const double& dos_sigma)
 {
     this->dos_nche = dos_nche;
-    if (this->dos_nche < 2)
-    {
-        ModuleBase::WARNING_QUIT("Sto_DOS", "dos_nche should be at least 2.");
-    }
 
-    // If emin_sto/emax_sto are left at zero, keep the bounds already found by
-    // the SCF range check instead of resetting them to the bare input defaults.
-    // The repeated reset discarded a valid converged range and made the DOS
-    // range check depend on the random test vector alone.
-    double try_emin = emin_sto;
-    double try_emax = emax_sto;
-    if (try_emin == 0.0)
+    // 1) The interval is a property of the spectrum: inherit the one the SCF stage
+    //    decided (and refined while the density evolved).  When the input provides
+    //    emin_sto/emax_sto explicitly, those are kept and only widened if needed.
+    double try_emin = *p_hamilt_sto->emin;
+    if (emin_sto != 0.0) { try_emin = std::min(try_emin, emin_sto); }
+    double try_emax = std::max(*p_hamilt_sto->emax, emax_sto);
+    *p_hamilt_sto->emin = try_emin;
+    *p_hamilt_sto->emax = try_emax;
+    if (!(try_emax > try_emin))
     {
-        try_emin = *p_hamilt_sto->emin;
+        check_che_op<FPTYPE, Device>()(this->dos_nche, try_emin, try_emax,
+            this->p_kv, reinterpret_cast<Stochastic_WF<std::complex<FPTYPE>, Device>*>(this->p_stowf),
+            reinterpret_cast<StoHamiltPW<std::complex<FPTYPE>, Device>*>(this->p_hamilt_sto), this->output.log);
     }
-    if (try_emax == 0.0)
-    {
-        try_emax = *p_hamilt_sto->emax;
-    }
+    this->refresh_bounds();
+    this->fixed_emin = dos_setemin;
+    this->fixed_emax = dos_setemax;
+    this->window_scale = dos_scale;
+    this->emin = dos_emin_ev;
+    this->emax = dos_emax_ev;
+    this->update_window(dos_sigma);
+}
 
-    check_che_op<FPTYPE, Device>()(
-        this->dos_nche,
-        try_emin,
-        try_emax,
-        this->nbands_sto,
-        this->p_kv,
-        reinterpret_cast<Stochastic_WF<std::complex<FPTYPE>, Device>*>(this->p_stowf),
-        reinterpret_cast<StoHamiltPW<std::complex<FPTYPE>, Device>*>(this->p_hamilt_sto));
+template <typename FPTYPE, typename Device>
+void Sto_DOS<FPTYPE, Device>::refresh_bounds()
+{
+    ModuleBase::timer::start("Sto_DOS", "refresh_bounds");
+    // SCF updates the potential after its last spectral estimate. Track those
+    // endpoint shifts even when they are too small for a growth probe to resolve.
+    for (int ik = 0; ik < p_kv->get_nks(); ++ik)
+    {
+        p_hamilt_sto->updateHk(ik);
+        auto apply = [this](std::complex<double>* in, std::complex<double>* out, const int bands) {
+            p_hamilt_sto->hPsi(in, out, bands);
+        };
+        const unsigned probe_seed = static_cast<unsigned>(ik);
+        const auto bounds = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(
+            apply, p_wfcpw->npwk_max, 30, 1e-4, 0.0, p_wfcpw->poolrank, probe_seed, false, true, nullptr, p_kv->ngk[ik]);
+        *p_hamilt_sto->emin = std::min(*p_hamilt_sto->emin, bounds.emin);
+        *p_hamilt_sto->emax = std::max(*p_hamilt_sto->emax, bounds.emax);
+    }
+    Parallel_Reduce::reduce_min(*p_hamilt_sto->emin);
+    Parallel_Reduce::reduce_max(*p_hamilt_sto->emax);
+    ModuleBase::timer::end("Sto_DOS", "refresh_bounds");
+}
 
-    // The stochastic range check learns only the high-energy end reliably.
-    // The lowest deterministic KS eigenvalue is a much safer lower bound; if
-    // the automatic Emin lies above it, the Chebyshev interval would exclude
-    // occupied states and T_n(H) would grow exponentially outside [-1,1].
-    // Extending the interval below the lowest eigenvalue is always harmless.
-    double det_emin = std::numeric_limits<double>::max();
-    bool has_det_emin = false;
-    if (this->p_elec != nullptr)
+template <typename FPTYPE, typename Device>
+void Sto_DOS<FPTYPE, Device>::update_window(const double dos_sigma)
+{
+    if (!fixed_emin) { emin = *p_hamilt_sto->emin * ModuleBase::Ry_to_eV; }
+    if (!fixed_emax) { emax = *p_hamilt_sto->emax * ModuleBase::Ry_to_eV; }
+    if (!fixed_emin && !fixed_emax)
     {
-        const auto& ekb = this->p_elec->ekb;
-        for (int ik = 0; ik < ekb.nr; ++ik)
-        {
-            for (int ib = 0; ib < ekb.nc; ++ib)
-            {
-                const double e = ekb(ik, ib);
-                if (std::isfinite(e))
-                {
-                    det_emin = std::min(det_emin, e);
-                    has_det_emin = true;
-                }
-            }
-        }
-    }
-#ifdef __MPI
-    double global_det_emin = has_det_emin ? det_emin : std::numeric_limits<double>::max();
-    Parallel_Reduce::reduce_min(global_det_emin);
-    if (global_det_emin < std::numeric_limits<double>::max())
-    {
-        det_emin = global_det_emin;
-        has_det_emin = true;
-    }
-#endif
-    if (has_det_emin)
-    {
-        const double margin_ry = 1.0e-3;
-        const double safe_emin = det_emin - margin_ry;
-        if (safe_emin < *p_hamilt_sto->emin)
-        {
-            std::ostringstream reset_msg;
-            reset_msg << " DOS: reset Chebyshev Emin from " << *p_hamilt_sto->emin << " Ry to " << safe_emin
-                      << " Ry (lowest KS eigenvalue = " << det_emin << " Ry)";
-            dos_log(reset_msg.str(), false);
-            *p_hamilt_sto->emin = safe_emin;
-        }
-    }
-    if (!std::isfinite(*p_hamilt_sto->emax) || *p_hamilt_sto->emax <= *p_hamilt_sto->emin)
-    {
-        *p_hamilt_sto->emax = *p_hamilt_sto->emin + 1.0;
-    }
-
-    if (dos_setemax)
-    {
-        this->emax = dos_emax_ev;
-    }
-    else
-    {
-        this->emax = *p_hamilt_sto->emax * ModuleBase::Ry_to_eV;
-    }
-    if (dos_setemin)
-    {
-        this->emin = dos_emin_ev;
-    }
-    else
-    {
-        this->emin = *p_hamilt_sto->emin * ModuleBase::Ry_to_eV;
-    }
-
-    if (!dos_setemax && !dos_setemin)
-    {
-        double delta = (emax - emin) * dos_scale;
-        this->emax = emax + delta / 2.0;
-        this->emin = emin - delta / 2.0;
+        const double padding = 0.5 * (emax - emin) * window_scale + 3.0 * dos_sigma;
+        emin -= padding;
+        emax += padding;
     }
 
     if (!std::isfinite(this->emin) || !std::isfinite(this->emax) || this->emax <= this->emin)
     {
         ModuleBase::WARNING_QUIT("Sto_DOS", "Invalid DOS energy range: dos_emax_ev must be larger than dos_emin_ev.");
     }
+}
 
-    // The Chebyshev interval is a property of the spectrum and is kept as it is:
-    // widening it to fit the requested output window would reduce the resolution
-    // of a fixed-order expansion and could hide a peak that a narrower interval
-    // resolves.  A requested window that sticks out of the interval is therefore
-    // clipped to it (the `dos_scale` widening above makes that routine) and the
-    // change is reported, because energies outside the interval cannot be
-    // represented by the expansion at all.
-    const double interval_emin_ev = *p_hamilt_sto->emin * ModuleBase::Ry_to_eV;
-    const double interval_emax_ev = *p_hamilt_sto->emax * ModuleBase::Ry_to_eV;
-    const double requested_emin_ev = this->emin;
-    const double requested_emax_ev = this->emax;
-    const double clipped_emin_ev = std::max(requested_emin_ev, interval_emin_ev);
-    const double clipped_emax_ev = std::min(requested_emax_ev, interval_emax_ev);
-    // The `dos_scale` widening above intentionally makes the window a little wider
-    // than the spectrum, so a sub-percent clip is expected and is not reported;
-    // only a window that really asks for energies outside the interval is.
-    const double interval_span_ev = interval_emax_ev - interval_emin_ev;
-    const double dropped_ev
-        = std::max(requested_emin_ev - clipped_emin_ev, clipped_emax_ev - requested_emax_ev);
-    const bool report_clip = dropped_ev > 0.01 * interval_span_ev;
-    if (clipped_emax_ev > clipped_emin_ev)
+namespace
+{
+// Check the same first two local orbitals as the former standalone probe, using
+// the highest order actually needed by DOS. Padding is excluded from each norm.
+double dos_polynomial_growth(const std::complex<double>* initial,
+                             const std::complex<double>* last,
+                             const int npw,
+                             const int lda,
+                             const int probes)
+{
+    double norms[4] = {0.0, 0.0, 0.0, 0.0};
+    for (int ib = 0; ib < probes; ++ib)
     {
-        // Always clip, so that |t| <= 1 holds by construction for every output
-        // energy.  Only a clip that removes a visible part of the window is
-        // reported, because `dos_scale` intentionally widens the window by a
-        // fraction of a percent.
-        if (report_clip)
+        for (int ig = 0; ig < npw; ++ig)
         {
-            std::ostringstream clip_msg;
-            clip_msg << " DOS: output window clipped from [" << requested_emin_ev << ", " << requested_emax_ev << "] to ["
-                     << clipped_emin_ev << ", " << clipped_emax_ev << "] eV to stay inside the Chebyshev interval ["
-                     << interval_emin_ev << ", " << interval_emax_ev << "] eV";
-            dos_log(clip_msg.str(), false);
+            norms[2 * ib] += std::norm(initial[ib * lda + ig]);
+            norms[2 * ib + 1] += std::norm(last[ib * lda + ig]);
         }
-        this->emin = clipped_emin_ev;
-        this->emax = clipped_emax_ev;
     }
-
-    std::ostringstream range_msg;
-    range_msg << " DOS: Chebyshev range = [" << *p_hamilt_sto->emin << ", " << *p_hamilt_sto->emax
-              << "] Ry; output window = [" << this->emin << ", " << this->emax << "] eV";
-    dos_log(range_msg.str(), false);
+    Parallel_Reduce::reduce_pool(norms, 2 * probes);
+    double growth = 0.0;
+    for (int ib = 0; ib < probes; ++ib)
+    {
+        if (!std::isfinite(norms[2 * ib + 1])) { return std::numeric_limits<double>::infinity(); }
+        if (norms[2 * ib] > 0.0)
+        {
+            growth = std::max(growth, std::sqrt(norms[2 * ib + 1] / norms[2 * ib]));
+        }
+    }
+    return growth;
+}
 }
 
 template <typename FPTYPE, typename Device>
-void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, const int npart)
+double Sto_DOS<FPTYPE, Device>::trace_moments(ModuleBase::Chebyshev<double>& che,
+                                            std::vector<double>& spolyv,
+                                            const int npart)
 {
-    ModuleBase::TITLE("Sto_DOS", "caldos");
-    ModuleBase::timer::start("Sto_DOS", "caldos");
-    std::cout << "=========================" << std::endl;
-    std::cout << "###Calculating Dos....###" << std::endl;
-    std::cout << "=========================" << std::endl;
-    ModuleBase::Chebyshev<double> che(dos_nche);
+    ModuleBase::timer::start("Sto_DOS", "trace_moments");
     const int nk = p_kv->get_nks();
     const int npwx = p_wfcpw->npwk_max;
 
-    std::vector<double> spolyv;
+    std::fill(spolyv.begin(), spolyv.end(), 0.0);
+    double growth = 0.0;
     std::vector<std::complex<double>> allorderchi;
     if (this->method_sto == 1)
     {
@@ -240,24 +180,22 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
     }
     else
     {
-        spolyv.resize(dos_nche * dos_nche, 0);
+        spolyv.resize(static_cast<size_t>(dos_nche) * dos_nche, 0);
         int nchip_new = ceil((double)this->p_stowf->nchip_max / npart);
-        allorderchi.resize(nchip_new * npwx * dos_nche);
+        allorderchi.resize(static_cast<size_t>(nchip_new) * npwx * dos_nche);
     }
-    ModuleBase::timer::start("Sto_DOS", "Tracepoly");
     std::cout << "1. TracepolyA:" << std::endl;
     for (int ik = 0; ik < nk; ik++)
     {
         std::cout << "ik: " << ik + 1 << std::endl;
-        if (nk > 1)
-        {
-            this->p_hamilt->updateHk(ik);
-        }
+        this->p_hamilt->updateHk(ik);
         const int npw = p_kv->ngk[ik];
         const int nchipk = this->p_stowf->nchip[ik];
+        if (nchipk == 0) { continue; }
+
 
         std::complex<double>* pchi;
-        if (PARAM.inp.nbands > 0)
+        if (this->nbands_ks > 0)
         {
             p_stowf->chiortho->fix_k(ik);
             pchi = p_stowf->chiortho->get_pointer();
@@ -274,7 +212,12 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
                                    std::placeholders::_3);
         if (this->method_sto == 1)
         {
-            che.tracepolyA(hchi_norm, pchi, npw, npwx, nchipk);
+            const int probes = std::min(nchipk, 2);
+            const auto observe_final = [&](const std::complex<double>* last) {
+                const double measured = dos_polynomial_growth(pchi, last, npw, npwx, probes);
+                growth = std::max(growth, measured);
+            };
+            che.tracepolyA(hchi_norm, pchi, npw, npwx, nchipk, observe_final);
             for (int i = 0; i < dos_nche; ++i)
             {
                 spolyv[i] += che.polytrace[i] * p_kv->wk[ik] / 2;
@@ -285,7 +228,7 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
             int N = dos_nche;
             double kweight = p_kv->wk[ik] / 2;
             char trans = 'T';
-            char normal = 'N';
+            char upper = 'U';
             double one = 1;
             for (int ipart = 0; ipart < npart; ++ipart)
             {
@@ -296,155 +239,269 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
                     nchipk_new++;
                     start_nchipk = ipart * nchipk_new;
                 }
+                if (nchipk_new == 0) { continue; }
                 ModuleBase::GlobalFunc::ZEROS(allorderchi.data(), nchipk_new * npwx * dos_nche);
                 std::complex<double>* tmpchi = pchi + start_nchipk * npwx;
                 che.calpolyvec_complex(hchi_norm, tmpchi, allorderchi.data(), npw, npwx, nchipk_new);
+                const int probes = std::min(nchipk_new, std::max(0, 2 - start_nchipk));
+                if (probes > 0)
+                {
+                    const auto* last = allorderchi.data() + static_cast<size_t>(dos_nche - 1) * npwx * nchipk_new;
+                    const double measured = dos_polynomial_growth(tmpchi, last, npw, npwx, probes);
+                    growth = std::max(growth, measured);
+                }
                 double* vec_all = (double*)allorderchi.data();
                 int LDA = npwx * nchipk_new * 2;
                 int M = npwx * nchipk_new * 2;
-                BlasConnector::gemm(normal, trans, N, N, M, kweight, vec_all, LDA, vec_all, LDA, one, spolyv.data(), N);
+                // Polynomial vectors are columns of a real M-by-N matrix.
+                dsyrk_(&upper, &trans, &N, &M, &kweight, vec_all, &LDA, &one, spolyv.data(), &N);
             }
         }
     }
 
-    allorderchi.clear();
-    allorderchi.shrink_to_fit();
-
-    std::ofstream ofsdos;
-    if (de <= 0.0)
+    if (this->method_sto == 2)
     {
-        ModuleBase::WARNING_QUIT("Sto_DOS", "dos_edelta_ev must be positive.");
-    }
-    int ndos = int((emax - emin) / de) + 1;
-    if (ndos < 1)
-    {
-        ModuleBase::WARNING_QUIT("Sto_DOS", "The DOS output window is empty; check dos_emin_ev/dos_emax_ev.");
-    }
-    this->stofunc.sigma = sigmain / ModuleBase::Ry_to_eV;
-
-    // Estimate the Chebyshev order needed to resolve a Gaussian of width
-    // sigmain over the actual spectral range.  Reporting this explicitly
-    // prevents a silently under-resolved DOS: with a large ecut and the
-    // default dos_sigma (0.07 eV) the required order can be thousands or more,
-    // while method 2 stores an nche x nche matrix and becomes prohibitively
-    // expensive.
-    const double range_ev = (*this->stofunc.Emax - *this->stofunc.Emin) * ModuleBase::Ry_to_eV;
-    const double sigma_ev = std::abs(sigmain);
-    if (sigma_ev > 0.0 && range_ev > 0.0)
-    {
-        const double prefactor = std::sqrt(2.0 * std::log(1.0e6));
-        const double nche_needed = 0.5 * range_ev / sigma_ev * prefactor;
-        if (nche_needed > static_cast<double>(this->dos_nche))
+        // Complete the lower triangle once, after all partitions and k points.
+        for (int col = 0; col < dos_nche; ++col)
         {
-            std::ostringstream msg;
-            msg << "dos_sigma = " << sigma_ev << " eV is narrower than the Chebyshev expansion can resolve: "
-                << "range = " << range_ev << " eV, dos_nche = " << this->dos_nche
-                << ", estimated order needed ~ " << static_cast<long long>(std::ceil(nche_needed))
-                << ". Increase dos_nche (method 1 or method 2 with sufficient memory) or use a larger dos_sigma.";
-            dos_log(" WARNING: " + msg.str(), true);
+            for (int row = col + 1; row < dos_nche; ++row)
+            {
+                spolyv[row + static_cast<size_t>(col) * dos_nche] = spolyv[col + static_cast<size_t>(row) * dos_nche];
+            }
         }
     }
-    ModuleBase::timer::end("Sto_DOS", "Tracepoly");
+
+    // Every pool and stochastic group must retry together, with one common interval.
+    Parallel_Reduce::reduce_max(growth);
+    ModuleBase::timer::end("Sto_DOS", "trace_moments");
+    return growth;
+}
+
+template <typename FPTYPE, typename Device>
+void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, const int npart)
+{
+    ModuleBase::TITLE("Sto_DOS", "caldos");
+    ModuleBase::timer::start("Sto_DOS", "caldos");
+    std::cout << "=========================" << std::endl;
+    std::cout << "###Calculating Dos....###" << std::endl;
+    std::cout << "=========================" << std::endl;
+    const int partition_bands = p_stowf->nchip_max / npart + (p_stowf->nchip_max % npart != 0);
+    if (method_sto == 2 && !dos_method2_dimensions_supported(dos_nche, p_wfcpw->npwk_max, partition_bands))
+    {
+        ModuleBase::WARNING_QUIT("Sto_DOS", "DOS method 2 exceeds int indexing/BLAS limits. Reduce dos_nche, increase npart_sto for vector storage, or use method_sto=1.");
+    }
+    ModuleBase::Chebyshev<double> che(dos_nche);
+    const int nk = p_kv->get_nks();
+    std::vector<double> spolyv;
+    for (int attempt = 0; ; ++attempt)
+    {
+        const double growth = this->trace_moments(che, spolyv, npart);
+        this->output.log << " DOS: refreshed spectral interval [" << *p_hamilt_sto->emin
+                             << ", " << *p_hamilt_sto->emax << "] Ry\n"
+                             << " DOS: growth from computed moments " << growth << std::endl;
+        if (growth <= 1.5) { break; }
+        if (attempt == 2)
+        {
+            ModuleBase::WARNING_QUIT("Sto_DOS", "DOS polynomial growth persists after interval recovery");
+        }
+        const double previous_lo = *p_hamilt_sto->emin;
+        const double previous_hi = *p_hamilt_sto->emax;
+        // Only an observed failure pays for the existing interval recovery probes.
+        check_che_op<FPTYPE, Device>()(this->dos_nche, previous_lo, previous_hi,
+            this->p_kv, reinterpret_cast<Stochastic_WF<std::complex<FPTYPE>, Device>*>(this->p_stowf),
+            reinterpret_cast<StoHamiltPW<std::complex<FPTYPE>, Device>*>(this->p_hamilt_sto), this->output.log);
+        int needs_bracket = (*p_hamilt_sto->emin == previous_lo && *p_hamilt_sto->emax == previous_hi);
+        Parallel_Reduce::reduce_max(needs_bracket);
+        if (needs_bracket)
+        {
+            // The old probe uses order n, whereas DOS ends at n-1. If only the
+            // latter detects growth, use the existing operator bracket to recover.
+            for (int ik = 0; ik < nk; ++ik)
+            {
+                p_hamilt_sto->updateHk(ik);
+                const auto bracket = p_hamilt_sto->spectral_bounds(ik);
+                if (!bracket.ok) { ModuleBase::WARNING_QUIT("Sto_DOS", "Spectral bracket unavailable"); }
+                *p_hamilt_sto->emin = std::min(*p_hamilt_sto->emin, bracket.lo);
+                *p_hamilt_sto->emax = std::max(*p_hamilt_sto->emax, bracket.hi);
+            }
+            Parallel_Reduce::reduce_min(*p_hamilt_sto->emin);
+            Parallel_Reduce::reduce_max(*p_hamilt_sto->emax);
+        }
+        this->output.log << " DOS: rebuilding moments on [" << *p_hamilt_sto->emin
+                             << ", " << *p_hamilt_sto->emax << "] Ry" << std::endl;
+    }
+    this->update_window(sigmain);
+    this->under_resolved = false;
+    // Under-resolved parameters must be reported, not silently accepted: resolving a
+    //    Gaussian of width sigma over a range R needs about 0.5*R/sigma*sqrt(2 ln 1e6)
+    //    Chebyshev orders, i.e. ~2.63*R/sigma.
+    {
+        const double span_ev = (*p_hamilt_sto->emax - *p_hamilt_sto->emin) * ModuleBase::Ry_to_eV;
+        const double sigma_ev = std::fabs(sigmain);
+        if (sigma_ev > 0.0 && span_ev > 0.0)
+        {
+            this->nche_needed = 2.63 * span_ev / sigma_ev;
+            if (this->nche_needed > static_cast<double>(this->dos_nche))
+            {
+                this->under_resolved = true;
+                std::ostringstream msg;
+                msg << "dos_nche = " << this->dos_nche << " is too small: resolving dos_sigma = " << sigma_ev
+                    << " eV over a range of " << span_ev << " eV needs about "
+                    << static_cast<long long>(this->nche_needed) << " Chebyshev orders. Increase dos_nche, use a "
+                       "larger dos_sigma; narrowing the output window does not reduce the expansion order required. The DOS written for this run is "
+                       "marked as untrustworthy.";
+                this->output.log << " WARNING: DOS: " << msg.str() << std::endl;
+                std::cout << " WARNING: DOS: " << msg.str() << std::endl;
+            }
+        }
+    }
+
+
+    std::ofstream ofsdos;
+    int ndos = int((emax - emin) / de) + 1;
+    this->stofunc.sigma = sigmain / ModuleBase::Ry_to_eV;
 
     std::cout << "2. Dos:" << std::endl;
-    ModuleBase::timer::start("Sto_DOS", "DOS Loop");
-    // For very small output windows ndos/10 is zero; the old modulus then
-    // divided by zero and terminated the run with SIGFPE.
-    int n10 = std::max(1, ndos / 10);
+    int n10 = std::max(ndos / 10, 1);
     int percent = 10;
     std::vector<double> sto_dos(ndos);
     std::vector<double> ks_dos(ndos);
     std::vector<double> error(ndos);
-    for (int ie = 0; ie < ndos; ++ie)
+    // Reuse coefficient/product storage and read the Gram matrix once per batch.
+    const int batch_size = 32;
+    std::vector<double> coefficients(dos_nche * batch_size);
+    std::vector<double> products;
+    if (this->method_sto == 2) { products.resize(dos_nche * batch_size); }
+    for (int first = 0; first < ndos; first += batch_size)
     {
-        double tmpks = 0;
-        double tmpsto = 0;
-        this->stofunc.targ_e = (emin + ie * de) / ModuleBase::Ry_to_eV;
-        if (this->method_sto == 1)
+        const int count = std::min(batch_size, ndos - first);
+        for (int column = 0; column < count; ++column)
         {
-            auto ngauss = std::bind(&Sto_Func<double>::ngauss, &this->stofunc, std::placeholders::_1);
-            che.calcoef_real(ngauss);
-            tmpsto = BlasConnector::dot(dos_nche, che.coef_real, 1, spolyv.data(), 1);
-        }
-        else
-        {
-            auto nroot_gauss = std::bind(&Sto_Func<double>::nroot_gauss, &this->stofunc, std::placeholders::_1);
-            che.calcoef_real(nroot_gauss);
-            tmpsto = vTMv<double, base_device::DEVICE_CPU>(che.coef_real, spolyv.data(), dos_nche);
-        }
-        if (PARAM.inp.nbands > 0)
-        {
-            for (int ik = 0; ik < nk; ++ik)
+            this->stofunc.targ_e = (emin + (first + column) * de) / ModuleBase::Ry_to_eV;
+            if (this->method_sto == 1)
             {
-                double* en = &(this->p_elec->ekb(ik, 0));
-                for (int ib = 0; ib < PARAM.inp.nbands; ++ib)
+                auto ngauss = std::bind(&Sto_Func<double>::ngauss, &this->stofunc, std::placeholders::_1);
+                che.calcoef_real(ngauss);
+            }
+            else
+            {
+                auto nroot_gauss = std::bind(&Sto_Func<double>::nroot_gauss, &this->stofunc, std::placeholders::_1);
+                che.calcoef_real(nroot_gauss);
+            }
+            std::copy(che.coef_real, che.coef_real + dos_nche, coefficients.data() + column * dos_nche);
+        }
+        if (this->method_sto == 2)
+        {
+            BlasConnector::gemm_cm('N', 'N', dos_nche, count, dos_nche, 1.0,
+                                   spolyv.data(), dos_nche, coefficients.data(), dos_nche,
+                                   0.0, products.data(), dos_nche);
+        }
+        for (int column = 0; column < count; ++column)
+        {
+            const int ie = first + column;
+            const double* coef = coefficients.data() + column * dos_nche;
+            const double* moments = spolyv.data();
+            if (this->method_sto == 2) { moments = products.data() + column * dos_nche; }
+            const double tmpsto = BlasConnector::dot(dos_nche, coef, 1, moments, 1);
+            double tmpks = 0;
+            this->stofunc.targ_e = (emin + ie * de) / ModuleBase::Ry_to_eV;
+            if (this->nbands_ks > 0)
+            {
+                for (int ik = 0; ik < nk; ++ik)
                 {
-                    tmpks += this->stofunc.gauss(en[ib]) * p_kv->wk[ik] / 2;
+                    double* en = &(this->p_elec->ekb(ik, 0));
+                    for (int ib = 0; ib < this->nbands_ks; ++ib)
+                    {
+                        tmpks += this->stofunc.gauss(en[ib]) * p_kv->wk[ik] / 2;
+                    }
                 }
             }
-        }
-        tmpks /= GlobalV::NPROC_IN_POOL;
+            tmpks /= p_wfcpw->poolnproc;
 
-        double tmperror = 0;
-        if (this->method_sto == 1)
-        {
-            tmperror = che.coef_real[dos_nche - 1] * spolyv[dos_nche - 1];
-        }
-        else
-        {
-            const int norder = dos_nche;
-            double last_coef = che.coef_real[norder - 1];
-            double last_spolyv = spolyv[norder * norder - 1];
-            tmperror = last_coef
-                       * (BlasConnector::dot(norder, che.coef_real, 1, spolyv.data() + norder * (norder - 1), 1)
-                          + BlasConnector::dot(norder, che.coef_real, 1, spolyv.data() + norder - 1, norder)
-                          - last_coef * last_spolyv);
-        }
+            double tmperror = 0;
+            if (this->method_sto == 1)
+            {
+                tmperror = coef[dos_nche - 1] * spolyv[dos_nche - 1];
+            }
+            else
+            {
+                const int norder = dos_nche;
+                double last_coef = coef[norder - 1];
+                double last_spolyv = spolyv[static_cast<size_t>(norder) * norder - 1];
+                tmperror = last_coef
+                           * (BlasConnector::dot(norder, coef, 1, spolyv.data() + static_cast<size_t>(norder) * (norder - 1), 1)
+                              + BlasConnector::dot(norder, coef, 1, spolyv.data() + norder - 1, norder)
+                              - last_coef * last_spolyv);
+            }
 
-        if (ie % n10 == n10 - 1)
-        {
-            std::cout << percent << "%"
-                      << " ";
-            percent += 10;
+            if (ie % n10 == n10 - 1)
+            {
+                std::cout << percent << "%"
+                          << " ";
+                percent += 10;
+            }
+            sto_dos[ie] = tmpsto;
+            ks_dos[ie] = tmpks;
+            error[ie] = tmperror;
         }
-        sto_dos[ie] = tmpsto;
-        ks_dos[ie] = tmpks;
-        error[ie] = tmperror;
     }
 #ifdef __MPI
     MPI_Allreduce(MPI_IN_PLACE, ks_dos.data(), ndos, MPI_DOUBLE, MPI_SUM, INT_BGROUP);
     Parallel_Reduce::reduce_all(sto_dos.data(), ndos);
     Parallel_Reduce::reduce_all(error.data(), ndos);
     #endif
-    if (GlobalV::MY_RANK == 0)
+    if (this->output.rank == 0)
     {
-        std::string dosfile = PARAM.globalv.global_out_dir + "dos_sdft.txt";
+        std::string dosfile = this->output.directory + "dos_sdft.txt";
         ofsdos.open(dosfile.c_str());
+        if (!ofsdos) { ModuleBase::WARNING_QUIT("Sto_DOS", "Cannot open DOS output file"); }
+        ModuleIO::write_notice(this->output.log, "Stochastic DOS", dosfile);
         double maxerror = 0;
         double sum = 0;
+        bool non_finite = false;
 
-        ofsdos << ndos << " # number of points" << std::endl;
+        ofsdos << ndos << " # number of points";
+        if (this->under_resolved)
+        {
+            // The marker is part of the header line's comment so that existing readers,
+            // which take the first field as the number of points, keep working.
+            ofsdos << "  # WARNING: THIS DOS IS NOT TRUSTWORTHY: dos_nche = " << this->dos_nche
+                   << " is too small (about " << static_cast<long long>(this->nche_needed)
+                   << " orders are needed for this range/dos_sigma)";
+        }
+        ofsdos << std::endl;
         ofsdos << "#" << std::setw(19) << "energy(eV)"
             << std::setw(20) << "dos(eV^-1)" << std::setw(20) << "sum"
             << std::setw(20) << "error(eV^-1)" << std::endl;
         for (int ie = 0; ie < ndos; ++ie)
         {
-            double tmperror = 2.0 * std::abs(error[ie]);
+            double tmperror = 2.0 * std::abs(error[ie]) / ModuleBase::Ry_to_eV;
             if (maxerror < tmperror)
             {
                 maxerror = tmperror;
             }
             double dos = 2.0 * (ks_dos[ie] + sto_dos[ie]) / ModuleBase::Ry_to_eV;
+            if (!std::isfinite(dos))
+            {
+                non_finite = true;
+            }
             sum += dos;
             ofsdos << std::setw(20) << emin + ie * de << std::setw(20) << dos << std::setw(20) << sum * de
                    << std::setw(20) << tmperror << std::endl;
         }
         std::cout << std::endl;
         std::cout << "Finish DOS" << std::endl;
+        if (non_finite)
+        {
+            this->output.log << " WARNING: DOS: the curve contains non-finite values: "
+                                    "dos_nche = " << this->dos_nche
+                                 << "; check the spectral interval and expansion convergence"
+                                 << std::endl;
+        }
         std::cout << std::scientific << "DOS max absolute Chebyshev Error: " << maxerror << std::endl;
         ofsdos.close();
+        if (!ofsdos) { ModuleBase::WARNING_QUIT("Sto_DOS", "Cannot write DOS output file"); }
     }
-    ModuleBase::timer::end("Sto_DOS", "DOS Loop");
     ModuleBase::timer::end("Sto_DOS", "caldos");
     return;
 }

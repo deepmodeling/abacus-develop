@@ -7,6 +7,7 @@
 
 #include <complex>
 #include <functional>
+#include <vector>
 
 namespace ModuleBase
 {
@@ -140,6 +141,15 @@ class Chebyshev
                     const int LDA = 1,
                     const int m = 1);
 
+    // Observe T_{norder-1}(A) wavein before its workspace is released.
+    // The pointer uses this Chebyshev object's device and is valid only in the callback.
+    void tracepolyA(std::function<void(std::complex<REAL>*, std::complex<REAL>*, const int)> funA,
+                    std::complex<REAL>* wavein,
+                    const int N,
+                    const int LDA,
+                    const int m,
+                    const std::function<void(const std::complex<REAL>*)>& observe_final);
+
     // get T_n(x)
     void getpolyval(REAL x, REAL* polyval, const int N);
 
@@ -225,6 +235,12 @@ class Chebyshev
                    const int m = 1);
   
   private:
+    void prepare_nodes();
+    std::vector<REAL> midpoint_nodes;
+    std::vector<REAL> trapezoid_nodes;
+    std::vector<REAL> midpoint_cos;
+    std::vector<REAL> midpoint_sin;
+
     Device* ctx = {};
     base_device::DEVICE_CPU* cpu_ctx = {};
     using ct_Device = typename container::PsiToContainer<Device>::type;

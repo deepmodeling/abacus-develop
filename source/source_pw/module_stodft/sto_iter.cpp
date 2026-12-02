@@ -1,6 +1,7 @@
 #include "sto_iter.h"
+#include "sto_math.h"
 
-#include <sstream>
+#include "sto_spectral_bounds.h"
 
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/para_gemm.h"
@@ -14,9 +15,6 @@
 #include "source_estate/occupy.h"
 #include "source_hsolver/para_lin_tf.h"
 #include "source_io/module_parameter/parameter.h"
-
-#include <algorithm>
-#include <cmath>
 
 template <typename T, typename Device>
 Stochastic_Iter<T, Device>::Stochastic_Iter()
@@ -34,15 +32,7 @@ Stochastic_Iter<T, Device>::~Stochastic_Iter()
 template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::dot(const int& n, const Real* x, const int& incx, const Real* y, const int& incy, Real& result)
 {
-    // Use the arrays the caller passes: the previous implementation ignored x, incx, y and incy and
-    // always reduced p_che->coef_real against spolyv, so every caller that wanted a different
-    // contraction (for example the two staggered sums in checkemm) silently got the same number, and
-    // the reported Chebyshev "precision" of the stochastic trace was not the quantity it claimed.
-    Real* result_device = nullptr;
-    resmem_var_op()(result_device, 1);
-    container::kernels::blas_dot<Real, ct_Device>()(n, x, incx, y, incy, result_device);
-    syncmem_var_d2h_op()(&result, result_device, 1);
-    delmem_var_op()(result_device);
+    result = stochastic_dot<Real, Device>(n, x, incx, y, incy);
 }
 
 template <typename T, typename Device>
@@ -148,115 +138,282 @@ template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::checkemm(const int& ik,
                                           const int istep,
                                           const int iter,
-                                          Stochastic_WF<T, Device>& stowf)
+                                          Stochastic_WF<T, Device>& stowf,
+                                          const double smearing_sigma, std::ostream& log)
 {
     ModuleBase::TITLE("Stochastic_Iter", "checkemm");
     ModuleBase::timer::start("Stochastic_Iter", "checkemm");
     // iter = 1,2,...   istep = 0,1,2,...
-    //  if( istep%PARAM.inp.initsto_freq != 0 )    return;
     const int npw = stowf.ngk[ik];
     const int nks = stowf.nks;
-    if (istep == 0)
-    {
-        if (iter > 5)
-        {
-            ModuleBase::timer::end("Stochastic_Iter", "checkemm");
-            return;
-        }
-    }
-    else
-    {
-        if (iter > 1)
-        {
-            ModuleBase::timer::end("Stochastic_Iter", "checkemm");
-            return;
-        }
-    }
-
     const int norder = p_che->norder;
-    T* pchi = nullptr;
-    int ntest = 1;
-
-    if (nchip[ik] < ntest)
+    const unsigned probe_seed = 131u * static_cast<unsigned>(ik) + 7919u * static_cast<unsigned>(iter)
+                                + 104729u * static_cast<unsigned>(istep);
+    const int pool_rank = p_hamilt_sto->pool_rank();
+    const int pool_size = p_hamilt_sto->pool_size();
+    // Estimate once; subsequent density passes validate their already-computed
+    // moments at the full order. A probe is evidence of containment, not a proof.
+    const bool first_decision = (*p_hamilt_sto->emin == 0.0 || *p_hamilt_sto->emax == 0.0);
+    const bool range_check = first_decision;
+    if (!first_decision && std::is_same<T, std::complex<double>>::value)
     {
-        ntest = nchip[ik];
+        // Track slow spectral drift even when it is too small to cause measurable
+        // polynomial growth. A single short run replaces the old full-order probes.
+        auto apply = [this](std::complex<double>* in, std::complex<double>* out, const int bands) {
+            p_hamilt_sto->hPsi(reinterpret_cast<T*>(in), reinterpret_cast<T*>(out), bands);
+        };
+        const auto estimate = ModuleIO::lanczos_spectral_bounds<Device>(
+            apply, stowf.npwx, 30, 1e-4, 0.0, pool_rank, probe_seed, false, true, nullptr, npw);
+        *p_hamilt_sto->emin = std::min(*p_hamilt_sto->emin, estimate.emin);
+        *p_hamilt_sto->emax = std::max(*p_hamilt_sto->emax, estimate.emax);
+        change = true;
     }
-
-    for (int ichi = 0; ichi < ntest; ++ichi)
+    if (range_check && std::is_same<T, std::complex<double>>::value)
     {
-        if (PARAM.globalv.nbands_l > 0)
+        // npwx, not npw: hPsi uses npwk_max as the leading dimension of its vectors.
+        const int n_lanczos = stowf.npwx;
+        const int npw_k = stowf.ngk[ik];
+        double probe_dimension = npw_k;
+        Parallel_Reduce::reduce_pool(probe_dimension);
+        // The certificate must use the order that will actually be used, because its
+        // sensitivity grows like cosh(M acosh|t|).  A single-digit order is useless and
+        // a very large one only costs hPsi calls, so it is capped.
+        const int m_cert = std::min(std::max(norder, 2), 200);
+        const double cert_limit = 1.5; // |T_M| <= 1 inside the interval; 1.5 leaves room for round-off
+        const std::complex<double>* start_vec = nullptr;
+        if (nchip[ik] > 0)
         {
-            pchi = &stowf.chiortho->operator()(ik, ichi, 0);
-        }
-        else
-        {
-            pchi = &stowf.chi0->operator()(ik, ichi, 0);
-        }
-        while (true)
-        {
-            bool converge;
-            auto hchi_norm = std::bind(&StoHamiltPW<T, Device>::hPsi_norm,
-                                       p_hamilt_sto,
-                                       std::placeholders::_1,
-                                       std::placeholders::_2,
-                                       std::placeholders::_3);
-            converge
-                = p_che->checkconverge(hchi_norm, pchi, npw, stowf.npwx, *p_hamilt_sto->emax, *p_hamilt_sto->emin, 5.0);
-
-            if (!converge)
+            if (stowf.chiortho != nullptr)
             {
-                change = true;
+                stowf.chiortho->fix_k(ik);
+                start_vec = stowf.chiortho->get_pointer();
             }
             else
             {
-                break;
+                stowf.chi0->fix_k(ik);
+                start_vec = stowf.chi0->get_pointer();
             }
         }
+        auto apply_H = std::bind(&StoHamiltPW<T, Device>::hPsi, p_hamilt_sto, std::placeholders::_1,
+                                 std::placeholders::_2, std::placeholders::_3);
+        const std::function<void(std::complex<double>*, std::complex<double>*, const int)> fun
+            = [&apply_H](std::complex<double>* in, std::complex<double>* out, const int n) {
+                  apply_H(reinterpret_cast<T*>(in), reinterpret_cast<T*>(out), n);
+              };
+        int hpsi_calls = 0;
+        double seconds = 0.0;
+        double growth = 0.0;
+
+        // ||T_M(H~) chi|| on the orbitals that are about to be integrated
+        auto certificate = [&](const double emin, const double emax) -> double {
+            if (start_vec == nullptr || !(emax > emin))
+            {
+                return 0.0;
+            }
+            double g = 0.0;
+            // two orbitals at the first decision, one afterwards (the interval only
+            // grows, so a single probe is enough for the follow-up checks)
+            const int n_orbitals = std::min(nchip[ik], (iter == 1) ? 2 : 1);
+            for (int ichi = 0; ichi < n_orbitals; ++ichi)
+            {
+                const std::complex<double>* chi = nullptr;
+                if (stowf.chiortho != nullptr)
+                {
+                    stowf.chiortho->fix_k(ik);
+                    chi = &stowf.chiortho->operator()(ik, ichi, 0);
+                }
+                else
+                {
+                    stowf.chi0->fix_k(ik);
+                    chi = &stowf.chi0->operator()(ik, ichi, 0);
+                }
+                const double measured = ModuleIO::chebyshev_growth_check<Device>(
+                    fun, n_lanczos, m_cert, emin, emax, chi, npw_k);
+                g = std::isfinite(measured) ? std::max(g, measured) : std::numeric_limits<double>::infinity();
+            }
+            hpsi_calls += m_cert * n_orbitals;
+            return g;
+        };
+
+        // the stochastic orbitals are not available: nothing to validate against, the
+        // deterministic bands (if any) still pin the bottom
+        if (start_vec == nullptr)
+        {
+            if (first_decision && this->emax_analytic > 0.0)
+            {
+                *p_hamilt_sto->emax = this->emax_analytic;
+            }
+        }
+        else
+        {
+            bool need_estimate = first_decision;
+
+            if (need_estimate)
+            {
+                // ---- 1. candidate interval from the Lanczos estimate ---------------
+                // The start vector decides what the Krylov space can see.  A stochastic
+                // orbital has (numerically) no weight on some bound states - with the
+                // orbital as start the lowest state of the small-cell case was missed by
+                // 30 Ry - so a small *block* of random vectors is used instead: a random
+                // vector has weight ~1/npw on every state, and taking the min/max over the
+                // block makes missing a state exponentially unlikely.
+                double emin_try = 0.0;
+                double emax_try = 0.0;
+                int steps_used = 0;
+                bool have_estimate = false;
+                bool upper_converged = true;
+                // Block 0 starts from the stochastic orbital (it resolves the part of the
+                // spectrum the SCF actually populates), blocks 1-2 from random vectors
+                // (they typically have weight ~1/npw on every state, reducing the chance
+                // of missing a bound state).  The interval is the union over the block.
+                for (int blk = 0; blk < 3; ++blk)
+                {
+                    const std::complex<double>* blk_start = (blk == 0) ? start_vec : nullptr;
+                    const unsigned block_seed = probe_seed + static_cast<unsigned>(blk);
+                    const ModuleIO::RangeBounds b = ModuleIO::lanczos_spectral_bounds<Device>(
+                            fun, n_lanczos, 30, 1.0e-4, 0.0, pool_rank, block_seed, true, true, blk_start, npw_k);
+                    hpsi_calls += b.steps;
+                    if (b.steps >= 2) { hpsi_calls += 2; } // explicit endpoint residuals
+                    seconds += b.seconds;
+                    steps_used += b.steps;
+                    if (std::isfinite(b.emin) && std::isfinite(b.emax) && b.emax > b.emin)
+                    {
+                        // Keep the measured residual even when the Ritz value has not converged.
+                        const double candidate_lo = b.emin;
+                        const double candidate_hi = b.emax_change <= 1e-4 ? b.emax : b.ritz_max;
+                        upper_converged = upper_converged && b.emax_change <= 1e-4;
+                        emin_try = have_estimate ? std::min(emin_try, candidate_lo) : candidate_lo;
+                        emax_try = have_estimate ? std::max(emax_try, candidate_hi) : candidate_hi;
+                        have_estimate = true;
+                    }
+                }
+                if (!have_estimate)
+                {
+                    emin_try = *p_hamilt_sto->emin;
+                    emax_try = *p_hamilt_sto->emax;
+                }
+                // Use the local/kinetic estimate when the Ritz upper end has not converged.
+                // The actual growth check below also sees nonlocal contributions.
+                if (!upper_converged && this->emax_analytic > emax_try)
+                {
+                    emax_try = this->emax_analytic;
+                }
+                // exact eigenvalues of the deterministic bands pin the bottom
+                if (this->p_elec_ctx != nullptr && this->p_elec_ctx->ekb.nc > 0)
+                {
+                    double e_min_ks = std::numeric_limits<double>::max();
+                    const auto& ekb = this->p_elec_ctx->ekb;
+                    for (int ik2 = 0; ik2 < ekb.nr; ++ik2)
+                    {
+                        for (int ib = 0; ib < ekb.nc; ++ib)
+                        {
+                            if (std::isfinite(ekb(ik2, ib)))
+                            {
+                                e_min_ks = std::min(e_min_ks, ekb(ik2, ib));
+                            }
+                        }
+                    }
+#ifdef __MPI
+                    Parallel_Reduce::reduce_min_pool(pool_size, e_min_ks);
+#endif
+                    if (e_min_ks < std::numeric_limits<double>::max())
+                    {
+                        emin_try = std::min(emin_try, e_min_ks);
+                    }
+                }
+                // keep the interval monotone: it may only grow during a run
+                if (*p_hamilt_sto->emin != 0.0)
+                {
+                    emin_try = std::min(emin_try, *p_hamilt_sto->emin);
+                }
+                if (*p_hamilt_sto->emax != 0.0)
+                {
+                    emax_try = std::max(emax_try, *p_hamilt_sto->emax);
+                }
+
+                // ---- 2. validate, widen from the measured growth, validate again ---
+                growth = certificate(emin_try, emax_try);
+                // Random-state weight scale used to propose a widening. It is not
+                // a lower bound on overlaps, so every proposal is checked again.
+                const double w_min = 1.0 / std::max(1.0, probe_dimension * double(std::max(nchip[ik], 1)));
+                bool validated = (growth <= cert_limit);
+                int rounds = 0;
+                while (!validated && rounds < 2)
+                {
+                    ++rounds;
+                    // G >= sqrt(w_min) * cosh(M acosh|t|)  =>  solve for |t|
+                    const double amp = std::max(growth / std::sqrt(w_min), 1.0 + 1.0e-12);
+                    const double arg = std::acosh(amp) / double(m_cert);
+                    // a single round may not widen by more than 4x the half span
+                    const double t_abs = std::min(std::cosh(arg), 4.0);
+                    const double e_center = 0.5 * (emin_try + emax_try);
+                    const double e_half = 0.5 * (emax_try - emin_try);
+                    emin_try = std::min(emin_try, e_center - t_abs * e_half);
+                    emax_try = std::max(emax_try, e_center + t_abs * e_half);
+                    growth = certificate(emin_try, emax_try);
+                    validated = (growth <= cert_limit);
+                }
+                if (!validated)
+                {
+                    const auto bracket = p_hamilt_sto->spectral_bounds(ik);
+                    if (!bracket.ok)
+                    {
+                        ModuleBase::WARNING_QUIT("Stochastic_Iter", "Spectral bracket unavailable");
+                    }
+                    emin_try = bracket.lo;
+                    emax_try = bracket.hi;
+                    if (*p_hamilt_sto->emin != 0.0)
+                    {
+                        emin_try = std::min(emin_try, *p_hamilt_sto->emin);
+                    }
+                    if (*p_hamilt_sto->emax != 0.0)
+                    {
+                        emax_try = std::max(emax_try, *p_hamilt_sto->emax);
+                    }
+                }
+                *p_hamilt_sto->emin = emin_try;
+                *p_hamilt_sto->emax = emax_try;
+
+                // ---- 4. was the expansion numerically resolved? ------------------
+                const double span = *p_hamilt_sto->emax - *p_hamilt_sto->emin;
+                const double sigma = smearing_sigma;
+                if (sigma > 0.0 && norder > 0)
+                {
+                    const double nche_needed = 2.63 * span / sigma;
+                    if (nche_needed > double(norder))
+                    {
+                        log << " WARNING: SDFT: nche_sto = " << norder << " is below the "
+                                             << nche_needed << " orders the interval [" << *p_hamilt_sto->emin
+                                             << ", " << *p_hamilt_sto->emax << "] Ry and smearing_sigma " << sigma
+                                             << " Ry need; the interval itself is validated, but the expansion is "
+                                                "under-resolved"
+                                             << std::endl;
+                    }
+                }
+                if (ik == 0)
+                {
+                    log << " SDFT: spectral interval [" << *p_hamilt_sto->emin << ", "
+                                         << *p_hamilt_sto->emax << "] Ry (iter " << iter << ", " << steps_used
+                                         << " Lanczos + " << rounds + 1 << " x M=" << m_cert
+                                         << " certificates, growth " << growth << ", " << seconds << " s; "
+                                         << hpsi_calls << " hPsi)" << std::endl;
+                }
+            }
+        }
+        change = true;
     }
     if (ik == nks - 1)
     {
 #ifdef __MPI
         Parallel_Reduce::reduce_max(*p_hamilt_sto->emax);
         Parallel_Reduce::reduce_min(*p_hamilt_sto->emin);
-        MPI_Allreduce(MPI_IN_PLACE, &change, 1, MPI_CHAR, MPI_LOR, MPI_COMM_WORLD);
+        int changed = change;
+        Parallel_Reduce::reduce_max(changed);
+        change = changed != 0;
 #endif
-        // checkconverge() treats (0,0) as "unset" and can end with a
-        // positive Emin when the trial Rayleigh quotient is positive.  This
-        // removes all bound states from the Chebyshev interval and makes the
-        // Fermi-level search fail at high temperature.  Correct only that
-        // pathological final bound; negative bounds are left untouched so
-        // normal SDFT results do not change.
-        // A positive lower bound is only pathological when it came from the
-        // automatic search: a user-provided emin_sto (or a genuinely positive
-        // spectrum) is a valid interval, and moving it downwards would enlarge
-        // the interval and change the fixed-order occupation and entropy sums.
-        const bool emin_is_automatic = (PARAM.inp.emin_sto == 0.0);
-        if (emin_is_automatic && (!std::isfinite(*p_hamilt_sto->emin) || *p_hamilt_sto->emin > 0))
-        {
-            const double positive_emin = *p_hamilt_sto->emin;
-            const double emax_abs = std::abs(*p_hamilt_sto->emax);
-            const double fallback_span = std::max(5.0, 0.01 * emax_abs);
-            const double safe_emin = -fallback_span;
-            std::ostringstream range_msg;
-            range_msg << " WARNING: positive automatic Chebyshev Emin " << positive_emin << " Ry is reset to "
-                      << safe_emin << " Ry";
-            *p_hamilt_sto->emin = safe_emin;
-            // The same pathological Krylov path also underestimates the upper
-            // bound.  The highest plane-wave eigenvalue cannot exceed roughly
-            // ecutwfc, so use the cutoff as a safe floor.
-            const double ecutwfc = PARAM.inp.ecutwfc;
-            const double ecut_floor = 1.05 * ecutwfc;
-            if (ecutwfc > 0 && *p_hamilt_sto->emax < ecut_floor)
-            {
-                range_msg << "; Chebyshev Emax " << *p_hamilt_sto->emax << " Ry is raised to the ecutwfc-based floor "
-                          << ecut_floor << " Ry";
-                *p_hamilt_sto->emax = ecut_floor;
-            }
-            GlobalV::ofs_running << range_msg.str() << std::endl;
-        }
         if (change)
         {
-            GlobalV::ofs_running << "New Emax Ry" << *p_hamilt_sto->emax << " ; new Emin " << *p_hamilt_sto->emin
+            log << "New Emax Ry" << *p_hamilt_sto->emax << " ; new Emin " << *p_hamilt_sto->emin
                                  << " Ry" << std::endl;
         }
         change = false;
@@ -298,6 +455,11 @@ void Stochastic_Iter<T, Device>::check_precision(const double ref, const double 
     Parallel_Reduce::reduce_all(error);
 #endif
     double relative_error = std::abs(error / ref);
+    if (info.find("Ne") != std::string::npos)
+    {
+        // This last-term indicator diagnoses truncation; it does not establish spectral containment.
+        this->ne_rel_error = relative_error;
+    }
     GlobalV::ofs_running << info << "Relative Chebyshev Precision: " << relative_error * 1e9 << "E-09" << std::endl;
     if (relative_error > thr)
     {
@@ -313,6 +475,36 @@ void Stochastic_Iter<T, Device>::check_precision(const double ref, const double 
         ModuleBase::WARNING("Stochastic_Chebychev", warningtxt);
     }
     //===============================
+}
+
+// Reuse the moments already computed by calPn; no additional Hamiltonian applications.
+// For a contained spectrum, |<chi,T_n chi>| <= ||chi||^2 (method 1),
+// and ||T_n chi||^2 <= ||chi||^2 (method 2).
+template <typename T, typename Device>
+double Stochastic_Iter<T, Device>::polynomial_growth() const
+{
+    const int n = p_che->norder;
+    Real* diagonal = nullptr;
+    resmem_var_op()(diagonal, n);
+    const int stride = method == 1 ? 1 : n + 1;
+    container::kernels::blas_copy<Real, ct_Device>()(n, spolyv, stride, diagonal, 1);
+    std::vector<Real> moments(n);
+    syncmem_var_d2h_op()(moments.data(), diagonal, n);
+    delmem_var_op()(diagonal);
+    Parallel_Reduce::reduce_all(moments.data(), n);
+    double growth = 1.0;
+    for (int i = 0; i < n; ++i)
+    {
+        if (!std::isfinite(moments[i]))
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+        if (moments[0] > 0.0)
+        {
+            growth = std::max(growth, std::abs(double(moments[i] / moments[0])));
+        }
+    }
+    return method == 1 ? growth : std::sqrt(growth);
 }
 
 template <typename T, typename Device>
@@ -430,6 +622,17 @@ void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& 
         {
             setmem_var_op()(spolyv, 0, norder * norder);
         }
+    }
+    // Empty stochastic groups contribute zero moments. Do not send a zero
+    // leading dimension to BLAS; the later global reductions still include us.
+    if (nchip_ik == 0)
+    {
+        if (this->method == 1 && ik == this->pkv->get_nks() - 1)
+        {
+            syncmem_var_h2d_op()(spolyv, spolyv_cpu, norder);
+        }
+        ModuleBase::timer::end("Stochastic_Iter", "calPn");
+        return;
     }
     T* pchi = nullptr;
     if (PARAM.globalv.nbands_l > 0)
@@ -790,6 +993,9 @@ void Stochastic_Iter<T, Device>::cal_storho(const UnitCell& ucell,
 template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::calTnchi_ik(const int& ik, Stochastic_WF<T, Device>& stowf)
 {
+    // This is a local projection; no output rows or collectives exist here
+    // for an empty stochastic group.
+    if (nchip[ik] == 0) { return; }
     const int npw = stowf.ngk[ik];
     const int npwx = stowf.npwx;
     stowf.shchi->fix_k(ik);

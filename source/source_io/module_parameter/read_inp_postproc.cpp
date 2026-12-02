@@ -11,6 +11,7 @@ void ReadInput::item_postprocess()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("dos_edelta_ev");
+        item.domain.set_rule("value>0");
         item.annotation = "delta energy for dos";
         item.category = "Density of states";
         item.type = "Real";
@@ -22,6 +23,7 @@ void ReadInput::item_postprocess()
     }
     {
         Input_Item item("dos_sigma");
+        item.domain.set_rule("value>0");
         item.annotation = "gauss b coefficeinet(default=0.07)";
         item.category = "Density of states";
         item.type = "Real";
@@ -79,14 +81,12 @@ void ReadInput::item_postprocess()
     }
     {
         Input_Item item("dos_nche");
+        item.domain.add_requirement("method_sto==2", "dos_nche<=46340");
+        item.domain.set_rule("value>=1");
         item.annotation = "orders of Chebyshev expansions for dos";
         item.category = "Density of states";
         item.type = "Integer";
-        item.description = "The order of Chebyshev expansions when using Stochastic Density Functional Theory (SDFT) to calculate DOS."
-                          "\n\nIt must be at least 2. The order has to grow with the ratio between the spectral range and "
-                          "`dos_sigma`: resolving a Gaussian of width `dos_sigma` over a range of a few thousand eV can "
-                          "require an order of 1e5 or more, so a value that is too small gives an under-resolved curve. "
-                          "The code warns when the requested order cannot resolve `range/dos_sigma`.";
+        item.description = "The number of Chebyshev terms for stochastic DOS (at least 1). Method 2 supports dos_nche <= 46340 because its Gram matrix uses int indexing; vector/BLAS dimensions are checked before allocation. A narrower output window does not reduce the expansion order needed to resolve dos_sigma.";
         item.default_value = "100";
         item.unit = "";
         read_sync_int(input.dos_nche);

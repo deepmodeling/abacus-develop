@@ -1,10 +1,13 @@
 #ifndef STO_DOS
 #define STO_DOS
+#include "source_base/math_chebyshev.h"
 #include "source_estate/elecstate.h"
 #include "source_pw/module_stodft/sto_hamilt_pw.h"
 #include "source_pw/module_stodft/sto_che.h"
 #include "source_pw/module_stodft/sto_func.h"
 #include "source_pw/module_stodft/sto_wf.h"
+#include <vector>
+#include "source_io/module_output/output_context.h"
 
 template <typename FPTYPE, typename Device>
 class Sto_DOS
@@ -16,7 +19,8 @@ class Sto_DOS
             psi::Psi<std::complex<double>>* p_psi_in,
             hamilt::Hamilt<std::complex<double>>* p_hamilt_in,
             StoChe<FPTYPE, Device>& stoche,
-            Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU>* p_stowf_in);
+            Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU>* p_stowf_in,
+            const ModuleIO::OutputContext& output);
     ~Sto_DOS();
 
     /**
@@ -38,7 +42,8 @@ class Sto_DOS
                       const bool& dos_setemax,
                       const double& dos_emin_ev,
                       const double& dos_emax_ev,
-                      const double& dos_scale);
+                      const double& dos_scale,
+                      const double& dos_sigma);
     /**
      * @brief Calculate DOS using stochastic wavefunctions
      *
@@ -49,9 +54,19 @@ class Sto_DOS
     void caldos(const double sigmain, const double de, const int npart);
 
   protected:
+    const ModuleIO::OutputContext output;
+    double trace_moments(ModuleBase::Chebyshev<double>& che, std::vector<double>& spolyv, const int npart);
+    void refresh_bounds();
+    void update_window(const double dos_sigma);
+
+    bool fixed_emin = false;                         ///< user-specified DOS grid endpoint
+    bool fixed_emax = false;
+    double window_scale = 0.0;                       ///< padding for an automatic DOS grid
     int nbands_ks = 0;                               ///< number of KS bands
     int nbands_sto = 0;                              ///< number of stochastic bands
     int dos_nche = 0;                                ///< number of Chebyshev orders for DOS
+    bool under_resolved = false;                      ///< dos_nche is too small for range/dos_sigma
+    double nche_needed = 0.0;                         ///< estimated orders needed for range/dos_sigma
     int method_sto = 1;                              ///< method for sDFT
     double emax = 0.0;                               ///< maximum energy
     double emin = 0.0;                               ///< minimum energy

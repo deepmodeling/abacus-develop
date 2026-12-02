@@ -2,6 +2,7 @@
 #define ESOLVER_FACTORY_H
 
 #include <string>
+#include "source_io/module_output/output_context.h"
 
 struct Input_para;
 
@@ -32,7 +33,7 @@ std::string determine_type(const Input_para &inp);
  * @param [in] inp  Input parameters used to select and configure the ESolver.
  * @return [out]    A pointer to the newly created ESolver object.
  */
-ESolver *init_esolver(const Input_para &inp);
+ESolver *init_esolver(const Input_para &inp, const ModuleIO::OutputContext& output);
 
 } // namespace ModuleESolver
 

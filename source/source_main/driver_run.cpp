@@ -50,14 +50,17 @@ void Driver::driver_run()
     const std::string cal = PARAM.inp.calculation;
     const Input_para& input = PARAM.inp;
 
+    const ModuleIO::OutputContext output{PARAM.globalv.global_out_dir, PARAM.globalv.global_psi_dir,
+                                         GlobalV::ofs_running, GlobalV::MY_RANK,
+                                         GlobalV::MY_POOL, GlobalV::MY_BNDGROUP};
     this->init_hardware();
-    ModuleESolver::ESolver* p_esolver = ModuleESolver::init_esolver(PARAM.inp);
+    ModuleESolver::ESolver* p_esolver = ModuleESolver::init_esolver(input, output);
 
     const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" || input.esolver_type == "nep"
                                || input.esolver_type == "snap";
     UnitCell ucell;
     bool ucell_initialized = false;
-    const auto initialize_ucell = [&ucell, &ucell_initialized, &input]() {
+    const auto initialize_ucell = [&ucell, &ucell_initialized, &input, &output]() {
         if (ucell_initialized)
         {
             return;
@@ -65,7 +68,7 @@ void Driver::driver_run()
 
         ucell.setup_from_input(input.latname, input.ntype, input.lmaxmax, input.init_vel, input.fixed_axes);
         ucell.setup_cell(PARAM.globalv.global_in_stru,
-                         GlobalV::ofs_running,
+                         output.log,
                          input.symmetry_prec,
                          input.dfthalf_type,
                          input.pseudo_dir,
@@ -101,8 +104,8 @@ void Driver::driver_run()
                                                 input.cell_replica,
                                                 input.mdp.md_restart,
                                                 input.mdp.md_neighbor_skin,
-                                                GlobalV::ofs_running);
-            p_esolver->before_all_runners(mdcell, PARAM.inp);
+                                                output.log);
+            p_esolver->before_all_runners(mdcell, input);
             Run_MD::md_line(mdcell, p_esolver, PARAM, decomp);
             p_esolver->after_all_runners(mdcell);
         }
@@ -110,7 +113,7 @@ void Driver::driver_run()
         {
             initialize_ucell();
             MDCellAdapter::initialize_backed_from_unitcell(mdcell, decomp, ucell);
-            p_esolver->before_all_runners(ucell, PARAM.inp);
+            p_esolver->before_all_runners(ucell, input);
             Run_MD::md_line(mdcell, p_esolver, PARAM, decomp);
             p_esolver->after_all_runners(ucell);
         }
@@ -118,11 +121,11 @@ void Driver::driver_run()
     else
     {
         initialize_ucell();
-        p_esolver->before_all_runners(ucell, PARAM.inp);
+        p_esolver->before_all_runners(ucell, input);
         if (cal == "scf" || cal == "relax" || cal == "cell-relax" || cal == "nscf")
         {
             Relax_Driver rl_driver;
-            rl_driver.relax_driver(p_esolver, ucell, PARAM.inp, GlobalV::ofs_running);
+            rl_driver.relax_driver(p_esolver, ucell, input, output.log);
         }
         else if (cal == "get_s")
         {
