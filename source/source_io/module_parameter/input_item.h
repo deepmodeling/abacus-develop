@@ -53,7 +53,7 @@ class Input_Item
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
 
-    /// Declare the prerequisite for selecting one value of this parameter.
+    /// Require a configuration for this choice; fixed equalities fill omitted values.
     void add_choice_requirement(const std::string& choice, const std::string& require)
     {
         AvailabilityCondition selected;
@@ -61,7 +61,7 @@ class Input_Item
         selected.op = "==";
         selected.values = {choice};
         const std::string when = selected.to_string();
-        domain.add_requirement(when, require);
+        domain.add_requirement(when, require, true);
     }
 
     /// Set and validate the canonical availability expression. An empty value

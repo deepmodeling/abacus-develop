@@ -146,9 +146,16 @@ void ReadInput::item_system()
     {
         Input_Item item("calculation");
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
-        item.add_choice_requirement("get_pchg", "basis_type!=pw");
-        item.add_choice_requirement("get_wf", "basis_type!=pw");
-        item.add_choice_requirement("gen_bessel", "basis_type==pw");
+        for (const std::string& choice : {"md", "relax", "cell-relax"})
+        {
+            item.add_choice_requirement(choice, "cal_force==true");
+        }
+        for (const std::string& choice : {"get_wf", "get_pchg", "get_s"})
+        {
+            item.add_choice_requirement(choice, "cal_force==false");
+        }
+        item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
+        item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
         item.category = "System variables";
         item.type = "String";
@@ -425,28 +432,10 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
+See calculation requirements for the value required by each calculation type.
+If omitted, the required value is used; an explicit conflicting value is rejected.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            std::vector<std::string> use_force = {"cell-relax", "relax", "md"};
-            std::vector<std::string> not_use_force = {"get_wf", "get_pchg", "get_s"};
-            if (std::find(use_force.begin(), use_force.end(), para.input.calculation) != use_force.end())
-            {
-                if (!para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "true");
-                }
-                para.input.cal_force = true;
-            }
-            else if (std::find(not_use_force.begin(), not_use_force.end(), para.input.calculation) != not_use_force.end())
-            {
-                if (para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "false");
-                }
-                para.input.cal_force = false;
-            }
-        };
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
@@ -1054,7 +1043,7 @@ Available options are:
     {
         Input_Item item("precision");
         item.domain.set_choices({"single", "double"});
-        item.add_choice_requirement("single", "basis_type!=lcao");
+        item.domain.add_requirement("precision==single", "basis_type!=lcao");
         item.annotation = "the computing precision for ABACUS";
         item.category = "System variables";
         item.type = "String";

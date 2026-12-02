@@ -319,13 +319,13 @@ TEST_F(InputTest, ValidateNoncollinearSpin)
 
     expect_invalid_input("noncolin_missing_nspin_INPUT",
                          "noncolin 1\n",
-                         "the following is required:\n  nspin = 4");
+                         "Requires nspin==4");
     expect_invalid_input("noncolin_invalid_nspin_INPUT",
                          "noncolin 1\nnspin 2\n",
-                         "the following is required:\n  nspin = 4");
+                         "Requires nspin==4");
     expect_invalid_input("soc_missing_nspin_INPUT",
                          "lspinorb 1\n",
-                         "the following is required:\n  nspin = 4");
+                         "Requires nspin==4");
 }
 
 TEST_F(InputTest, ValidateSdftStochasticBands)
@@ -408,7 +408,7 @@ TEST_F(InputTest, RejectComplexLrForcesBeforeSCF)
     const std::string reason = "currently require gamma_only=1";
     const std::string cg = base + "cal_force 1\nlr_grad_solver cg\n";
     const std::string lapack = base + "cal_force 1\nlr_grad_solver lapack\n";
-    const std::string relax = base + "calculation relax\ncal_force 0\n";
+    const std::string relax = base + "calculation relax\n";
     expect_invalid_input("complex_force_cg_INPUT", cg, reason);
     expect_invalid_input("complex_force_lapack_INPUT", lapack, reason);
     expect_invalid_input("complex_relax_INPUT", relax, reason);
@@ -435,7 +435,7 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
                          "Invalid INPUT parameter 'deepks_out_freq_elec': supplied '-1'. Expected one Integer satisfying value>=0.");
     expect_invalid_input("deepks_freq_missing_base_INPUT",
                          "deepks_out_freq_elec 2\n",
-                         "the following is required:\n  deepks_out_base != none");
+                         "Requires deepks_out_base!=none");
 
     Parameter enabled_param;
     testing::internal::CaptureStdout();

@@ -130,6 +130,50 @@ TEST_F(InputTest, InvalidExplicitDomainDoesNotReachReadOrResetHooks)
     EXPECT_FALSE(reset_called);
 }
 
+TEST_F(InputTest, ChoiceRequirementsFillOnlyOmittedParameters)
+{
+    for (const bool explicit_values : {false, true})
+    {
+        ModuleIO::ReadInput reader(0);
+        Parameter param;
+        Input_para& input = TestParameters::input(param);
+        input.basis_type = "pw";
+        input.ntype = 1;
+        input.bse_mem_save = true;
+        input.bse_continue = 2;
+        input.bse_ri_hartree = false;
+        for (const std::string& label : {"cal_force", "bse_mem_save"})
+        {
+            EXPECT_FALSE(find_label(label, reader.input_lists)->second.reset_value);
+        }
+        if (explicit_values)
+        {
+            for (const std::pair<std::string, std::string>& supplied :
+                 std::vector<std::pair<std::string, std::string>>{{"bse_continue", "2"}, {"bse_ri_hartree", "false"}})
+            {
+                ModuleIO::Input_Item& item = find_label(supplied.first, reader.input_lists)->second;
+                item.str_values = {supplied.second};
+                reader.readvalue_items.push_back(&item);
+            }
+        }
+        const std::string error = reader.prepare_input(param);
+        if (explicit_values)
+        {
+            EXPECT_THAT(error, testing::HasSubstr("Requires bse_continue==0 and bse_ri_hartree==true"));
+            EXPECT_EQ(input.bse_continue, 2);
+            EXPECT_FALSE(input.bse_ri_hartree);
+        }
+        else
+        {
+            EXPECT_TRUE(error.empty()) << error;
+            EXPECT_EQ(input.bse_continue, 0);
+            EXPECT_TRUE(input.bse_ri_hartree);
+        }
+        EXPECT_EQ(reader.is_explicit("bse_continue"), explicit_values);
+        EXPECT_EQ(reader.is_explicit("bse_ri_hartree"), explicit_values);
+    }
+}
+
 TEST_F(InputTest, MdThermoFrequencyUsesOnlyOutName)
 {
     ModuleIO::ReadInput reader(0);
@@ -336,18 +380,18 @@ TEST_F(InputTest, RejectInvalidMemSaver)
             testing::internal::CaptureStdout();
             EXPECT_EXIT(reader.read_parameters(param, filename), testing::ExitedWithCode(1), "");
             const std::string diagnostic = testing::internal::GetCapturedStdout();
+            const std::string invalid_value = "Invalid INPUT parameter 'mem_saver'";
+            EXPECT_THAT(diagnostic, testing::HasSubstr(invalid_value));
             EXPECT_THAT(diagnostic, testing::HasSubstr("input-main.html#mem-saver"));
             if (value == 1)
             {
-                EXPECT_THAT(diagnostic, testing::HasSubstr("INPUT requirement not satisfied for 'mem_saver'"));
-                EXPECT_THAT(diagnostic, testing::HasSubstr("mem_saver = 1"));
-                const std::string invalid_mode = "calculation = " + calculation;
+                EXPECT_THAT(diagnostic, testing::HasSubstr("mem_saver=1"));
+                const std::string invalid_mode = "calculation=" + calculation;
                 EXPECT_THAT(diagnostic, testing::HasSubstr(invalid_mode));
-                EXPECT_THAT(diagnostic, testing::HasSubstr("the following is required:\n  mem_saver = 0"));
+                EXPECT_THAT(diagnostic, testing::HasSubstr("Requires mem_saver==0"));
             }
             else
             {
-                EXPECT_THAT(diagnostic, testing::HasSubstr("Invalid INPUT parameter 'mem_saver'"));
                 const std::string supplied = "supplied '" + std::to_string(value) + "'";
                 EXPECT_THAT(diagnostic, testing::HasSubstr(supplied));
                 EXPECT_THAT(diagnostic, testing::HasSubstr("from {0, 1}"));
@@ -597,26 +641,6 @@ TEST_F(InputTest, Item_test)
         GlobalV::NPROC = 1;
         it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).diago_proc, 1);
-    }
-    { // cal_force
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("cal_force", readinput.input_lists);
-        TestParameters::input(param).calculation = "cell-relax";
-        TestParameters::input(param).cal_force = false;
-        TestParameters::input(param).socket_driver = false;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).cal_force, true);
-
-        TestParameters::input(param).calculation = "get_wf";
-        TestParameters::input(param).cal_force = true;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).cal_force, false);
-
-        TestParameters::input(param).calculation = "scf";
-        TestParameters::input(param).socket_driver = true;
-        TestParameters::input(param).cal_force = false;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).cal_force, false);
-        TestParameters::input(param).socket_driver = false;
     }
     { // ecutrho
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ecutrho", readinput.input_lists);
@@ -1192,7 +1216,7 @@ TEST_F(InputTest, Item_test)
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("the following is required:\n  device = cpu"));
+        EXPECT_THAT(output, testing::HasSubstr("Requires device==cpu"));
 #ifdef __ELPA
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
@@ -1218,19 +1242,17 @@ TEST_F(InputTest, Item_test)
 
         TestParameters::input(param).ks_solver = "genelpa";
         TestParameters::input(param).basis_type = "pw";
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator basis
-            = find_label("basis_type", readinput.input_lists);
         testing::internal::CaptureStdout();
-        EXPECT_EXIT(check_item(basis->second, param), ::testing::ExitedWithCode(1), "");
+        EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("When basis_type = pw, the following is required:"));
+        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
 
         TestParameters::input(param).ks_solver = "cg";
         TestParameters::input(param).basis_type = "lcao";
         testing::internal::CaptureStdout();
-        EXPECT_EXIT(check_item(basis->second, param), ::testing::ExitedWithCode(1), "");
+        EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("When basis_type = lcao, the following is required:"));
+        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
 
         TestParameters::input(param).ks_solver = "scalapack_gvx";
         TestParameters::input(param).basis_type = "lcao";

@@ -38,6 +38,7 @@ struct InputRequirement
 {
     AvailabilityExpr when;
     AvailabilityExpr require;
+    bool resolve_defaults = false;
 };
 
 class InputDomain
@@ -52,6 +53,8 @@ class InputDomain
     // Only effective defaults may be inactive; explicit input is always checked.
     void set_active_when(const std::string& condition);
     void add_requirement(const std::string& when, const std::string& require);
+    void add_requirement(const std::string& when, const std::string& require, bool resolve_defaults);
+    std::vector<AvailabilityCondition> choice_defaults(const InputValues& values) const;
 
     bool empty() const;
     bool bound() const;

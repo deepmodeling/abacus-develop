@@ -13,8 +13,6 @@ void ReadInput::item_elec_stru()
     {
         Input_Item item("basis_type");
         item.domain.set_choices({"pw", "lcao", "lcao_in_pw"});
-        item.add_choice_requirement("pw", "ks_solver in [cg, dav, bpcg, dav_subspace, lobpcg]");
-        item.add_choice_requirement("lcao", "ks_solver in [genelpa, elpa, lapack, scalapack_gvx, cusolver, cusolvermp, pexsi]");
         item.annotation = "PW; LCAO in pw; LCAO";
         item.category = "Electronic structure";
         item.type = "String";
@@ -40,7 +38,9 @@ void ReadInput::item_elec_stru()
     {
         Input_Item item("ks_solver");
         item.domain.set_choices({"cg", "dav", "bpcg", "dav_subspace", "lobpcg", "genelpa", "elpa", "lapack", "scalapack_gvx", "cusolver", "cusolvermp", "pexsi"});
-        item.add_choice_requirement("genelpa", "device==cpu");
+        item.domain.add_requirement("basis_type==pw", "ks_solver in [cg, dav, bpcg, dav_subspace, lobpcg]");
+        item.domain.add_requirement("basis_type==lcao", "ks_solver in [genelpa, elpa, lapack, scalapack_gvx, cusolver, cusolvermp, pexsi]");
+        item.domain.add_requirement("ks_solver==genelpa", "device==cpu");
         item.annotation = "cg; dav; dav_subspace; bpcg; lobpcg; lapack; genelpa; elpa; scalapack_gvx; cusolver; cusolvermp; pexsi";
         item.category = "Electronic structure";
         item.type = "String";
@@ -319,7 +319,7 @@ The other way is only available when compiling with LIBXC, and it allows for sup
     {
         Input_Item item("device_xc");
         item.domain.set_choices({"cpu", "gpu"});
-        item.add_choice_requirement("gpu", "device==gpu");
+        item.domain.add_requirement("device_xc==gpu", "device==gpu");
         item.annotation = "device for Libxc LDA/GGA potential evaluation";
         item.category = "Electronic structure";
         item.type = "String";

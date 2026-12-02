@@ -1,6 +1,5 @@
 #include "source_io/module_parameter/input_domain.h"
 #include "source_io/module_parameter/input_item.h"
-#include "source_io/module_parameter/input_parameter.h"
 
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -110,10 +109,11 @@ TEST(InputDomain, SharedConditionsAndDependencyDiagnostics)
     }
     ModuleIO::InputDomain domain;
     domain.add_requirement("noncolin==true", "nspin==4");
+    EXPECT_TRUE(domain.choice_defaults(values).empty());
     const auto error = domain.validate_requirements("nspin", values);
-    EXPECT_NE(error.find("noncolin = true"), std::string::npos);
-    EXPECT_NE(error.find("nspin = 2"), std::string::npos);
-    EXPECT_NE(error.find("When noncolin = true, the following is required:\n  nspin = 4"), std::string::npos);
+    EXPECT_NE(error.find("noncolin=true"), std::string::npos);
+    EXPECT_NE(error.find("nspin=2"), std::string::npos);
+    EXPECT_NE(error.find("Requires nspin==4"), std::string::npos);
     EXPECT_NE(error.find("input-main.html#nspin"), std::string::npos);
     EXPECT_THROW(domain.validate_schema("nspin", {}), std::invalid_argument);
 }
@@ -144,60 +144,30 @@ TEST(InputDomain, RejectsNonfiniteRuleLiteralsAndVectorScalarComparisons)
     EXPECT_THROW(vector_domain.validate_schema("bad_vector", types), std::invalid_argument);
 }
 
-TEST(InputDomain, ChoiceRequirementsCheckRangesAndAlternatives)
+TEST(InputDomain, ChoiceRequirementsDeriveOnlyFixedEqualities)
 {
     ModuleIO::Input_Item item("mode");
-    item.add_choice_requirement("bounded", "weight>=0 and weight<1");
-    item.add_choice_requirement("optional", "weight==-1 or (weight>=0 and weight<1)");
-    const std::map<std::string, ModuleIO::AvailabilityValueKind> types = {
-        {"mode", ModuleIO::AvailabilityValueKind::String}, {"weight", ModuleIO::AvailabilityValueKind::Real}};
-    EXPECT_NO_THROW(item.domain.validate_schema(item.label, types));
-    for (const std::string mode : {"bounded", "optional", "unrestricted"})
-    {
-        for (const double weight : {-1.0, -0.1, 0.0, 0.5, 1.0})
-        {
-            const ModuleIO::InputValues values = {
-                {"mode", ModuleIO::InputValue(mode)}, {"weight", ModuleIO::InputValue(weight)}};
-            const bool accepted = mode == "unrestricted" || (weight >= 0 && weight < 1)
-                                  || (mode == "optional" && weight == -1);
-            const std::string error = item.domain.validate_requirements(item.label, values);
-            EXPECT_EQ(error.empty(), accepted) << mode << ": " << weight;
-            EXPECT_EQ(values.at("weight").numbers.front(), weight);
-        }
-    }
-    const ModuleIO::InputValues invalid = {
-        {"mode", ModuleIO::InputValue(std::string("optional"))}, {"weight", ModuleIO::InputValue(2.0)}};
-    const std::string error = item.domain.validate_requirements(item.label, invalid);
-    EXPECT_NE(error.find("weight = -1 or (weight >= 0 and weight < 1)"), std::string::npos);
-}
+    item.add_choice_requirement("fixed", "count==2 and enabled==true");
+    item.add_choice_requirement("alternatives", "count in [2, 3] and (enabled==true or weight>0)");
+    ModuleIO::InputValues values = {
+        {"mode", ModuleIO::InputValue(std::string("fixed"))},
+        {"count", ModuleIO::InputValue(0)}, {"enabled", ModuleIO::InputValue(false)},
+        {"weight", ModuleIO::InputValue(0.0)}};
+    const std::vector<ModuleIO::AvailabilityCondition> defaults = item.domain.choice_defaults(values);
+    ASSERT_EQ(defaults.size(), 2);
+    EXPECT_EQ(defaults[0].to_string(), "count==2");
+    EXPECT_EQ(defaults[1].to_string(), "enabled==true");
+    values["count"] = ModuleIO::InputValue(2);
+    values["enabled"] = ModuleIO::InputValue(true);
+    EXPECT_TRUE(item.domain.choice_defaults(values).empty());
+    EXPECT_TRUE(item.domain.validate_requirements(item.label, values).empty());
 
-TEST(InputDomain, ChoiceRequirementGeneratesContextValuesAndManualLinks)
-{
-    ModuleIO::Input_Item item("basis_type");
-    item.add_choice_requirement("pw", "ks_solver in [cg, dav]");
-    const ModuleIO::InputValues values = {
-        {"basis_type", ModuleIO::InputValue(std::string("pw"))},
-        {"ks_solver", ModuleIO::InputValue(std::string("lapack"))}, {"unrelated", ModuleIO::InputValue(42)}};
-    const std::string expected =
-        "ERROR: INPUT requirement not satisfied for 'basis_type'.\n\n"
-        "When basis_type = pw, the following is required:\n"
-        "  ks_solver in [cg, dav]\n\n"
-        "Current settings:\n"
-        "  basis_type = pw\n"
-        "  ks_solver = lapack\n\n"
-        "Documentation:\n"
-        "  https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#basis-type\n"
-        "  https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#ks-solver\n";
-    EXPECT_EQ(item.domain.validate_requirements(item.label, values), expected);
-    EXPECT_EQ(item.domain.format_requirements(), "When basis_type==pw: require ks_solver in [cg, dav]");
-}
-
-TEST(InputDomain, ChoiceRequirementQuotesTheSelectedValue)
-{
-    ModuleIO::Input_Item item("mode");
-    item.add_choice_requirement("x==y", "flag==true");
-    const ModuleIO::InputValues values = {
-        {"mode", ModuleIO::InputValue(std::string("x==y"))}, {"flag", ModuleIO::InputValue(false)}};
-    const std::string error = item.domain.validate_requirements(item.label, values);
-    EXPECT_NE(error.find("When mode = \"x==y\", the following is required:\n  flag = true"), std::string::npos);
+    values["mode"] = ModuleIO::InputValue(std::string("alternatives"));
+    values["count"] = ModuleIO::InputValue(0);
+    values["enabled"] = ModuleIO::InputValue(false);
+    EXPECT_TRUE(item.domain.choice_defaults(values).empty());
+    EXPECT_FALSE(item.domain.validate_requirements(item.label, values).empty());
+    values["mode"] = ModuleIO::InputValue(std::string("inactive"));
+    EXPECT_TRUE(item.domain.choice_defaults(values).empty());
+    EXPECT_TRUE(item.domain.validate_requirements(item.label, values).empty());
 }

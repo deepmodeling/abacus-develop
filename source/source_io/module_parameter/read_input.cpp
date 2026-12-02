@@ -484,6 +484,12 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     return this->prepare_input(param);
 }
 
+bool ReadInput::is_explicit(const std::string& label) const
+{
+    return std::any_of(readvalue_items.begin(), readvalue_items.end(),
+                       [&label](const Input_Item* item) { return item->label == label; });
+}
+
 std::string ReadInput::prepare_input(Parameter& param)
 {
     // Validate original tokens before any reader or default hook can discard
@@ -611,6 +617,31 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         requested_values[supplied.first] = supplied.second;
     }
+
+    // Select rules from one snapshot, then fill omitted scalar values through
+    // their existing readers. Do not record these generated values as explicit.
+    std::vector<AvailabilityCondition> defaults;
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    {
+        const std::vector<AvailabilityCondition> required = entry.second.domain.choice_defaults(requested_values);
+        defaults.insert(defaults.end(), required.begin(), required.end());
+    }
+    for (const AvailabilityCondition& required : defaults)
+    {
+        if (is_explicit(required.param)) { continue; }
+        const std::vector<std::pair<std::string, Input_Item>>::const_iterator target = std::find_if(
+            input_lists.begin(), input_lists.end(),
+            [&required](const std::pair<std::string, Input_Item>& entry) { return entry.first == required.param; });
+        Input_Item default_input(target->second);
+        default_input.str_values = required.values;
+        default_input.read_value(default_input, param);
+        const InputValue resolved = default_input.domain.value(param);
+        values[required.param] = resolved;
+        requested_values[required.param] = resolved;
+        const std::string rendered = resolved.format();
+        ModuleBase::GlobalFunc::AUTO_SET(required.param, rendered);
+    }
+
     for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
     {
         errors += entry.second.domain.validate_requirements(entry.first, requested_values);
