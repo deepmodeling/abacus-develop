@@ -99,7 +99,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::before_all_runners(BaseCell &basecell, cons
     {
         if (inp.out_efield)
         {
-            ModuleIO::prep_td_field_out(output_dir, *this->td_field_manager_, false);
+            ModuleIO::prep_td_field_out(output_dir, *this->td_field_manager_, false, log_);
         }
         if (inp.out_vecpot)
         {
@@ -179,7 +179,7 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
         const elecstate::TDFieldState trial = this->td_field_manager_->subinterval(full, index, parts);
         this->td_field_manager_->bind_field(trial);
 
-        // Length-gauge fields are fixed potential components and must be rebuilt
+        // Scalar fields are fixed potential components and must be rebuilt
         // at the trial endpoint, just as before_scf does for an original step.
         this->pelec->pot->init_pot(&this->chr);
         this->prepare_init_hamilt(cell);
@@ -336,7 +336,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::prepare_init_hamilt(const UnitCell &ucell)
 
         elecstate::Potential &potential = *this->pelec->pot;
         const Real *veff = potential.template get_veff_smooth_data<Real>();
-        auto *hamiltonian = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt);
+        hamilt::HamiltPW<T, Device>* hamiltonian = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt);
         // A file can supply nonzero A(0), which must enter H before the initial wavefunctions are prepared.
         hamiltonian->bind_td_state(veff, this->td_field_manager_->A_right_ha());
     }
@@ -353,7 +353,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::prep_td_step(const int istep)
         return;
     }
 
-    if (this->td_field_manager_->gauge() == 0 || istep == 0)
+    if (!this->td_field_manager_->uses_vector_potential() || istep == 0)
     {
         this->td_field_manager_->prepare_sample(istep);
     }

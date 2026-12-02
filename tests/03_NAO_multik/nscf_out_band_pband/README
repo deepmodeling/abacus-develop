@@ -1,1 +1,3 @@
-nscf calculations, output bands
+Test nscf band and projected-band output (out_band, out_proj_band).
+System Si2 (2 atoms); calc=nscf, symmetry=0, ecutwfc=20, Line 2 kpts.
+Files - inputs: chg.cube, refNaoTxt; refs: band.txt.ref, result.ref.

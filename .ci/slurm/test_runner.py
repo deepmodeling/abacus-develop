@@ -48,14 +48,14 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.resources["gpu4x2"].label, "2 nodes / 8 GPUs")
         resources = {(case.suite, case.name): case.resource for case in config.cases}
         self.assertEqual(resources[("11_PW_GPU", "scf_cg")], "gpu4")
-        self.assertEqual(resources[("03_NAO_multik", "scf_bisecuo_gpu")], "gpu4")
+        self.assertEqual(resources[("03_NAO_multik", "scf_bisecuo")], "gpu4")
         self.assertEqual(resources[("05_rtTDDFT", "12_NO_re_TDDFT")], "gpu4")
         self.assertEqual(resources[("05_rtTDDFT", "00_NO_Si48_CUSOLVERMP_TDDFT_GPU")], "gpu4x2")
         self.assertEqual(
             {identity for identity, resource in resources.items() if resource == "gpu4"},
             {
                 ("11_PW_GPU", "scf_cg"),
-                ("03_NAO_multik", "scf_bisecuo_gpu"),
+                ("03_NAO_multik", "scf_bisecuo"),
                 ("05_rtTDDFT", "12_NO_re_TDDFT"),
             },
         )

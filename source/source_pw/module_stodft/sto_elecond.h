@@ -49,9 +49,12 @@ class Sto_EleCond : protected EleCond<FPTYPE, Device>
      * @param fd_nche  N order of Chebyshev for Fermi-Dirac function
      * @param try_emin trial Emin
      * @param try_emax trial Emax
+     * @param out_dir output directory for the Chebycoef report
+     * @param log running log for spectral-interval diagnostics
+     * @param rank MPI rank; only rank 0 writes the Chebycoef report
      *
      */
-    void decide_nche(const FPTYPE dt, const FPTYPE cond_thr, const int& fd_nche, FPTYPE try_emin, FPTYPE try_emax, std::ostream& log);
+    void decide_nche(const FPTYPE dt, const FPTYPE cond_thr, const int& fd_nche, FPTYPE try_emin, FPTYPE try_emax, const std::string& out_dir, const int rank, std::ostream& log);
     /**
      * @brief calculate Stochastic Kubo-Greenwood
      *

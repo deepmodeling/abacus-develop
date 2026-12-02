@@ -11,6 +11,7 @@
 #include "source_base/kernels/dsp/dsp_connector.h"
 // #include "source_base/module_container/ATen/kernels/lapack.h"
 
+#include <ATen/core/tensor_map.h>
 #include <ATen/kernels/lapack.h>
 
 #include "source_hsolver/kernels/hegvd_op.h"
@@ -21,6 +22,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <type_traits>
 #include <vector>
 
 #ifdef __MPI
@@ -676,7 +678,28 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
         if (this->diag_comm.rank == 0)
         {
             syncmem_complex_op()(this->d_scc, scc, nbase * this->nbase_x);
-            ct::kernels::lapack_hegvd<T, ct_Device>()(nbase, this->nbase_x, this->hcc, this->d_scc, this->d_eigenvalue, this->vcc);
+            // plain if on a compile-time constant, for C++11 compatibility;
+            // the dead branch is folded away and both branches are valid for
+            // every instantiation of this class
+            if (std::is_same<T, std::complex<float>>::value
+                && std::is_same<Device, base_device::DEVICE_GPU>::value)
+            {
+                try
+                {
+                    ct::kernels::lapack_hegvd<T, ct_Device>()(nbase, this->nbase_x, this->hcc, this->d_scc, this->d_eigenvalue, this->vcc);
+                }
+                catch (const std::runtime_error&)
+                {
+                    ModuleBase::WARNING("Diago_DavSubspace",
+                                        "single-precision subspace diagonalization failed; "
+                                        "rebuilding the subspace matrices and retrying in double precision");
+                    this->diag_zhegvx_dp_fallback(nbase, nband, eigenvalue_iter);
+                }
+            }
+            else
+            {
+                ct::kernels::lapack_hegvd<T, ct_Device>()(nbase, this->nbase_x, this->hcc, this->d_scc, this->d_eigenvalue, this->vcc);
+            }
             syncmem_var_d2h_op()((*eigenvalue_iter).data(), this->d_eigenvalue, this->nbase_x);
         }
 #endif
@@ -785,6 +808,121 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
 #endif
 
     ModuleBase::timer::end("Diago_DavSubspace", "diag_zhegvx");
+    return;
+}
+
+// In single precision the Davidson subspace basis can become numerically
+// rank-deficient: newly added directions are almost linear combinations of
+// existing basis vectors at float32 resolution, so the generalized subspace
+// solve aborts inside cuSOLVER when the overlap loses positive definiteness.
+// Rebuild the subspace matrices from the current basis in double precision,
+// drop the directions below a relative overlap-eigenvalue threshold
+// (canonical orthogonalization), and solve the projected problem in the
+// remaining well-conditioned span.
+template <typename T, typename Device>
+void Diago_DavSubspace<T, Device>::diag_zhegvx_dp_fallback(const int& nbase,
+                                                           const int& nband,
+                                                           std::vector<Real>* eigenvalue_iter)
+{
+#if defined(__CUDA) || defined(__ROCM)
+    // plain if on a compile-time constant, for C++11 compatibility; the body
+    // below is valid for every instantiation and is only executed in the
+    // single-precision GPU case
+    if (std::is_same<T, std::complex<float>>::value
+        && std::is_same<Device, base_device::DEVICE_GPU>::value)
+    {
+    ModuleBase::timer::start("Diago_DavSubspace", "diag_zhegvx_dp_fallback");
+    using T64 = std::complex<double>;
+    const int nbx = this->nbase_x;
+
+    // lift the current subspace basis and its H/S images to double precision;
+    // the basis itself is kept, only the subspace matrices are rebuilt accurately
+    ct::Tensor psi64 = ct::TensorMap(this->psi_in_iter, ct::DataTypeToEnum<T>::value,
+                                     ct::DeviceType::GpuDevice, {nbase, this->dim}).cast<T64>();
+    ct::Tensor hpsi64 = ct::TensorMap(this->hpsi, ct::DataTypeToEnum<T>::value,
+                                      ct::DeviceType::GpuDevice, {nbase, this->dim}).cast<T64>();
+    ct::Tensor spsi64 = ct::TensorMap(this->spsi, ct::DataTypeToEnum<T>::value,
+                                      ct::DeviceType::GpuDevice, {nbase, this->dim}).cast<T64>();
+    ct::Tensor hcc64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor scc64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor vcc64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor hpp64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor dmat64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor emat64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor ev64(ct::DataType::DT_DOUBLE, ct::DeviceType::GpuDevice, {nbx});
+    ev64.zero();
+
+    const T64 one64 = 1.0;
+    const T64 zero64 = 0.0;
+    ModuleBase::gemm_op<T64, Device>()('C', 'N', nbase, nbase, this->dim,
+                                       &one64, psi64.data<T64>(), this->dim, hpsi64.data<T64>(), this->dim,
+                                       &zero64, hcc64.data<T64>(), nbx);
+    ModuleBase::gemm_op<T64, Device>()('C', 'N', nbase, nbase, this->dim,
+                                       &one64, psi64.data<T64>(), this->dim, spsi64.data<T64>(), this->dim,
+                                       &zero64, scc64.data<T64>(), nbx);
+
+    // scc64 -> eigenvectors Q; heevd returns the overlap eigenvalues in ascending order
+    ct::kernels::lapack_heevd<T64, ct_Device>()(nbase, scc64.data<T64>(), nbx, ev64.data<double>());
+    std::vector<double> lam(nbase, 0.0);
+    base_device::memory::synchronize_memory_op<double, base_device::DEVICE_CPU, Device>()(lam.data(), ev64.data<double>(), nbase);
+    // truncation threshold: directions whose overlap eigenvalue is below
+    // lambda_max * 1e-10 carry no numerically representable information and are
+    // dropped; the 1e-30 floor covers a pathological all-zero overlap
+    const double tau = std::max(std::abs(lam[nbase - 1]) * 1e-10, 1e-30);
+    // count the leading degenerate directions
+    int m0 = 0;
+    while (m0 < nbase && lam[m0] <= tau)
+    {
+        m0++;
+    }
+    // well-conditioned dimension of the retained span
+    const int m = nbase - m0;
+    if (m < nband)
+    {
+        // the retained span cannot cover the requested bands, so there is
+        // nothing meaningful left to solve
+        ModuleBase::timer::end("Diago_DavSubspace", "diag_zhegvx_dp_fallback");
+        ModuleBase::WARNING_QUIT("Diago_DavSubspace",
+                                 "single-precision Davidson subspace is severely rank-deficient "
+                                 "(well-conditioned dimension smaller than the number of bands)");
+    }
+
+    // H'' = Q_keep^H H Q_keep, with Q_keep the eigenvectors for lam > tau
+    const T64* qkeep = scc64.data<T64>() + static_cast<size_t>(m0) * nbx;
+    ModuleBase::gemm_op<T64, Device>()('N', 'N', nbase, m, nbase,
+                                       &one64, hcc64.data<T64>(), nbx, qkeep, nbx,
+                                       &zero64, vcc64.data<T64>(), nbx); // vcc64 holds H Q_keep for now
+    ModuleBase::gemm_op<T64, Device>()('C', 'N', m, m, nbase,
+                                       &one64, qkeep, nbx, vcc64.data<T64>(), nbx,
+                                       &zero64, hpp64.data<T64>(), m);
+
+    // the overlap in the Q_keep basis is diag(lam_keep), well conditioned by
+    // construction, so the Cholesky factorization inside hegvd cannot fail
+    std::vector<T64> dmat_h(static_cast<size_t>(m) * m, T64(0.0, 0.0));
+    for (int j = 0; j < m; j++)
+    {
+        dmat_h[static_cast<size_t>(j) + static_cast<size_t>(j) * m] = lam[m0 + j];
+    }
+    const size_t dmat_len = static_cast<size_t>(m) * m;
+    base_device::memory::synchronize_memory_op<T64, Device, base_device::DEVICE_CPU>()(dmat64.data<T64>(), dmat_h.data(),
+                                                                                       dmat_len);
+    ct::kernels::lapack_hegvd<T64, ct_Device>()(m, m, hpp64.data<T64>(), dmat64.data<T64>(), ev64.data<double>(),
+                                                emat64.data<T64>());
+
+    // Ritz coefficients in the original basis: C = Q_keep E[:, :nband]
+    vcc64.zero();
+    ModuleBase::gemm_op<T64, Device>()('N', 'N', nbase, nband, m,
+                                       &one64, qkeep, nbx, emat64.data<T64>(), m,
+                                       &zero64, vcc64.data<T64>(), nbx);
+
+    // bring the results back to single precision
+    const size_t nbase_nbx = static_cast<size_t>(nbase) * nbx;
+    base_device::memory::cast_memory_op<T, T64, Device, Device>()(this->vcc, vcc64.data<T64>(), nbase_nbx);
+    base_device::memory::cast_memory_op<Real, double, Device, Device>()(this->d_eigenvalue, ev64.data<double>(), nbx);
+
+    ModuleBase::timer::end("Diago_DavSubspace", "diag_zhegvx_dp_fallback");
+    }
+#endif
     return;
 }
 

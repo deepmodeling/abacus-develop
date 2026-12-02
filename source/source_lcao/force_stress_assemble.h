@@ -34,6 +34,7 @@ void assemble_print_force(const UnitCell& ucell,
                           ModuleSymmetry::Symmetry* symm,
                           const std::string& dpks_out_type,
                           const LCAOForceParts& parts,
+                          const bool dipole_gauge,
                           const double force_threshold,
                           ModuleBase::matrix& fcs);
 

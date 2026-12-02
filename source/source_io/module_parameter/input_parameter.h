@@ -81,12 +81,14 @@ struct Input_para
 
     // ==============   #Parameters (2.Electronic structure) ===========================
     std::string ks_solver = "default"; ///< xiaohui add 2013-09-01
+    double lcao_sk_cut = 0.0; ///< relative cutoff for AO overlap eigenvalues
     std::string basis_type = "pw";     ///< xiaohui add 2013-09-01, for structural adjustment
     int nbands = 0;                    ///< number of bands
     double nelec = 0.0;                ///< total number of electrons
     double nelec_delta = 0.0;          ///< change in the number of total electrons
     double nupdown = 0.0;
     std::string dft_functional = "default"; ///< input DFT functional.
+    std::string device_xc = "cpu"; ///< Device for Libxc LDA/GGA potential evaluation.
     int gga_grad = 0; ///< Noncollinear GGA: 0 original, 1 local axis, 2 regularized mapped-density LCA.
     double xc_temperature = 0.0;            ///< only relevant if finite temperature functional is used
     double pseudo_rcut = 15.0;              ///< cut-off radius for calculating msh
@@ -97,6 +99,7 @@ struct Input_para
     double pw_diag_thr = 0.01;      ///< used in cg method
     bool diago_smooth_ethr = false; ///< smooth ethr for iter methods
     int pw_diag_ndim = 4;           ///< dimension of workspace for Davidson diagonalization
+    std::string lobpcg_locking = "hard"; ///< hard freezes converged vectors; soft keeps them in RR
     int diago_cg_prec = 1;          ///< mohan add 2012-03-31
     int diag_subspace = 0;          // 0: Lapack, 1: elpa, 2: scalapack
     bool use_k_continuity = false;  ///< whether to use k-point continuity for initializing wave functions
@@ -344,7 +347,11 @@ struct Input_para
     int td_exp_order = 4; ///< Fixed Taylor polynomial order.
     double td_exp_thr = 0.0; ///< Zero selects the precision-dependent exponential tolerance.
     int td_exp_krylov_dim = 32; ///< Maximum Lanczos dimension before frozen-operator subdivision.
-    int td_stype = 0;                ///< type of space domain  0 : length gauge  1: velocity gauge
+    int td_stype = 0;                ///< 0 length, 1 velocity, 2 hybrid, 3 periodic Gaussian dipoles
+    std::vector<double> td_efield_amp = {0.25}; ///< Electric-field scales in td_ttype order (V/Angstrom).
+    std::vector<double> td_dipole_moment;       ///< Signed source moments in td_ttype order (e*Bohr).
+    std::vector<double> td_dipole_position;  ///< Cartesian triplets (Bohr), in dipole occurrence order.
+    std::vector<double> td_dipole_width;     ///< Gaussian standard deviation (Bohr) for each dipole.
     std::vector<int> td_ttype = {0}; ///< type of time domain
     ///<  0  Gauss type function.
     ///<  1  trapezoid type function.
@@ -365,7 +372,6 @@ struct Input_para
     std::vector<double> td_gauss_phase = {0.0};
     std::vector<double> td_gauss_sigma = {30.0}; ///< time(fs)
     std::vector<double> td_gauss_t0 = {100.0};
-    std::vector<double> td_gauss_amp = {0.25}; ///< V/A
 
     ///< trapezoid
     std::vector<double> td_trape_freq = {1.60}; ///< time(fs)^-1
@@ -374,21 +380,17 @@ struct Input_para
     std::vector<double> td_trape_t1 = {1875.0};
     std::vector<double> td_trape_t2 = {5625.0};
     std::vector<double> td_trape_t3 = {7500.0};
-    std::vector<double> td_trape_amp = {2.74}; // V/A
 
     // Trigonometric
     std::vector<double> td_trigo_freq1 = {1.164656}; // time(fs)^-1
     std::vector<double> td_trigo_freq2 = {0.029116}; // time(fs)^-1
     std::vector<double> td_trigo_phase1 = {0.0};
     std::vector<double> td_trigo_phase2 = {0.0};
-    std::vector<double> td_trigo_amp = {2.74}; // V/A
 
     // Heaviside
     std::vector<double> td_heavi_t0 = {100.0};
-    std::vector<double> td_heavi_amp = {1.0}; // V/A
 
     // Supersine
-    std::vector<double> td_supsine_amp = {0.27};           ///< V/A
     std::vector<double> td_supsine_freq = {0.18737028625}; ///< time(fs)^-1
     std::vector<double> td_supsine_phase = {0.0};          ///< rad
     std::vector<double> td_supsine_sigma = {0.75};
@@ -402,7 +404,7 @@ struct Input_para
     // ==============   #Parameters (10.lr-tddft) ===========================
     int lr_nstates = 1;                              ///< the number of 2-particle states to be solved
     int lr_target_state = 0;                         ///< which excited state the geometry relaxation follows (0-based)
-    std::string lr_target_spin = "singlet";          ///< spin channel of that state: singlet / triplet / updown
+    std::string lr_target_spin = "singlet";          ///< nspin=1 LR channel, or relaxation target at nspin=2: singlet / triplet / updown
     double lr_degen_thr
         = 0.0; ///< max excitation-energy spread of a degenerate multiplet whose gradient matrix is computed (Ry); 0 disables
     std::string lr_degen_mode = "state";       ///< what a relaxation follows when the target state sits in a degenerate multiplet: state / average
@@ -457,7 +459,7 @@ struct Input_para
     int dfpt_broyden_ndim = 8;                ///< Broyden history depth (broyden variants)
 
     // ==============   #Parameters (11.Output) ===========================
-    int out_stru = 1;                         ///< output stru file each ion step
+    int out_stru = 1;                         ///< 0: none, 1: ABACUS STRU, 2: CIF geometry
                                               ///< 0: no output, 1: STRU format, 2: CIF format
     int out_freq_elec = 0;                    ///< the frequency of electronic iter to output charge and wavefunction
     int out_freq_ion = 0;                     ///< the frequency ( >= 0 ) of ionic step to output charge density;
@@ -471,20 +473,20 @@ struct Input_para
     std::vector<int> out_sol = {0, 8};        ///< output the implicit-solvent dielectric function and cavity
     int out_wfc_pw = 0;                       ///< 0: no; 1: txt; 2: dat
     std::vector<int> out_band = {0, 8};       ///< band calculation pengfei 2014-10-13
-    int out_dos = 0;                          ///< dos calculation. mohan add 20090909
+    std::vector<int> out_dos = {0, 6};        ///< DOS/PDOS output: [enable, precision]
     std::vector<int> out_ldos = {0, 3};       ///< ldos calculation
     bool out_mul = false;                     ///< qifeng add 2019-9-10
     bool out_proj_band = false;               ///< projected band structure calculation jiyy add 2022-05-11
     std::string out_level = "ie";             ///< control the output information.
-    std::vector<int> out_dmr = {0, 8};        ///< output density matrix in real space DM(R)
+    std::vector<int> out_dmr = {0, 8};        ///< output DM(R): [format, precision]; 0 = off, 1 = csr, 2 = npz
     std::vector<int> out_dmk = {0, 8};        ///< output density matrix in reciprocal space DM(k)
     bool out_bandgap = false;                 ///< QO added for bandgap printing
     std::vector<int> out_hsk = {0, 8};        ///< output H(k) and S(k): format and text precision
     std::vector<int> out_hsr = {0, 8};        ///< output H(R) and S(R): format and text precision
-    bool out_hsr_npz_compat = false;          ///< additional NPZ output for the legacy text-plus-NPZ combination
     std::vector<int> out_mat_hs = {0, 8};     ///< legacy alias for text H(k) and S(k) output
     std::vector<int> out_mat_tk = {0, 8};     ///< output T(k) matrix in local basis.
     std::vector<int> out_mat_l = {0, 8};      ///< output L matrix in local basis.
+    std::vector<int> out_mat_p = {0, 8};      ///< output momentum matrix in local basis.
     std::vector<int> out_mat_hs2 = {0, 8};    ///< legacy alias for text H(R) and S(R) output
     std::vector<int> out_mat_h_t = {0, 8};    ///< legacy alias for out_mat_tk (kinetic T(k) matrix)
     std::vector<int> out_mat_vnlk = {0, 8};   ///< output nonlocal pseudopotential Vnl(k) matrix
@@ -504,19 +506,17 @@ struct Input_para
     std::vector<int> out_mat_dh_vh = {0, 8};  ///< output Hartree dH/dR (dV^H/dR) matrices
     std::vector<int> out_mat_dh_vxc = {0, 8}; ///< output XC dH/dR (dV^XC/dR) matrices
     std::vector<int> out_mat_ds = {0, 8};     ///< output dS/dR matrices with precision
-    bool out_mat_xc = false;                  ///< output exchange-correlation matrix in
-                                              ///< KS-orbital representation.
+    std::vector<int> out_mat_xc = {0, 8};     ///< output exchange-correlation matrix in
+                                              ///< KS-orbital representation: [enable, precision]
     std::vector<int> out_mat_xc2 = {0, 8};    ///< output Vxc(R) matrix with precision
     bool out_eband = false;                   ///< output the band energy terms separately
     bool out_eband_terms_compat = false;      ///< legacy alias out_eband_terms for out_eband
-    bool out_hr_npz = false;                  ///< output H(R) matrix in npz format
     bool out_hsr_npz = false;                 ///< output H(R) and S(R) matrices in npz format
-    bool out_dm_npz = false;                  ///< output DM(R) matrix in npz format
+    bool out_dm_npz_compat = false;           ///< legacy alias out_dm_npz mapped to out_dmr format 2
     int out_app_flag = 0;                   ///< 0: fixed filename, truncated and overwritten at every write;
                                             ///< 1: append to the same fixed file; 2: write to subdirectory
                                             ///< (PSI/, CHG/, POT/, ELF/, DOS/, DIP/, MAT/) with a g{step} suffix
                                             ///< liuyu 2023-03-20, modified 2025-10-16
-    int out_ndigits = 8;                     ///< Assuming 8 digits precision is needed for matrices output
     std::vector<int> out_mat_t = {0, 8};     ///< output T(R) matrix with precision
     bool out_element_info = false;           ///< output information of all elements
     std::vector<int> out_mat_r = {0, 8};     ///< output r(R) matrix with precision
@@ -681,6 +681,7 @@ struct Input_para
                                                             ///< the evaluation of Fock exchange
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
     std::string exx_real_number = "default";                ///< exx calculated in real or complex
+    std::string device_exx = "cpu";                        ///< computing device for LCAO EXX tensor contractions
     double exx_pca_threshold = 0.0001;                      ///< threshold to screen on-site ABFs in exx
     double exx_c_threshold = 0.0001;                        ///< threshold to screen C matrix in exx
     double exx_v_threshold = 0.1;                           ///< threshold to screen C matrix in exx
@@ -714,6 +715,8 @@ struct Input_para
     //    DFT+U       Xin Qu added on 2020-10-29
     int dft_plus_u = 0;                    ///< 0: standard DFT calculation (default)
     bool dft_plus_dmft = false;            ///< true:DFT+DMFT; false: standard DFT calcullation(default)
+    std::string dftu_dc = "fll";          ///< Full DC: fll, amf or fixed-alpha mixed
+    double dftu_alpha = 1.0;              ///< used only by mixed; explicit INPUT required
     bool yukawa_potential = false;         ///< default: false
     double yukawa_lambda = -1.0;           ///< default: -1.0, which means we calculate lambda
     double uramping_eV = -1.0;             ///< U-Ramping method (eV)

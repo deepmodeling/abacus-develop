@@ -44,3 +44,7 @@ DOS relative L1 error must stay below 5e-4. The intentionally low-order case
 must retain its warning and expected error; references were not rewritten to
 match this implementation. GPU cases exercise SCF/intervals only. Two MPI
 ranks on a single GPU establish shared-device coverage, not multiple devices.
+
+The method-1 two-rank fixture also uses `out_app_flag=2`: the helper checks
+`OUT.autotest/DOS/dos_sdftg1.txt` against the same dense-H DOS reference.
+Other CPU fixtures retain the fixed-name output layout.

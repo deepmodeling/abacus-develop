@@ -40,4 +40,4 @@ td_tend           2
 td_lcut1          0.05
 td_lcut2          0.95
 td_heavi_t0       100
-td_heavi_amp      1.0
+td_efield_amp      1.0

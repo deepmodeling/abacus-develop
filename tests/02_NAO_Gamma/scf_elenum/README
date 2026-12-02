@@ -1,1 +1,3 @@
-test fcc Al with one subtracted electron, symmetry=on in lcao base set
+Test scf of fcc Al with one electron removed (charged system), gamma-only.
+System Al1 (1 atom); calc=scf, symmetry=1, force, stress, ecutwfc=10, Gamma-only.
+Files - refs: result.ref.

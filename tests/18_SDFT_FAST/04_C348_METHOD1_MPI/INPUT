@@ -35,3 +35,5 @@ emin_sto               0
 emax_sto               0
 dos_nche               192
 npart_sto              8
+# Cover the per-geometry DOS output layout as well as method 1 / MPI.
+out_app_flag 2

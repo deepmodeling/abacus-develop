@@ -20,7 +20,7 @@ class ReadInput
      */
     void clear()
     {
-        for (auto& item: input_lists)
+        for (std::pair<std::string, ModuleIO::Input_Item>& item: input_lists)
         {
             item.second.final_value.str("");
             item.second.str_values.clear();
@@ -104,6 +104,16 @@ class ReadInput
      */
     void normalize_td_output_frequency(Parameter& param);
     /**
+     * @brief Resolve out_dm_npz, the legacy deprecated alias of out_dmr with format 2.
+     *
+     * This is called after all INPUT values have been read so that the result
+     * does not depend on the order of keywords in the INPUT file. The canonical
+     * out_dmr takes precedence when both parameters are present.
+     *
+     * @param param parameters of ABACUS
+     */
+    void normalize_dm_output_options(Parameter& param);
+    /**
      * @brief write INPUT file of txt format
      *
      * @param param parameters of ABACUS
@@ -152,6 +162,8 @@ class ReadInput
     void item_deepks();
     // items for real time tddft
     void item_rt_tddft();
+    void add_td_real_item(Input_Item& item, std::vector<double> Input_para::*field,
+                          const char* default_value, const char* unit, const char* availability);
     // items for td-ofdft
     void item_tdofdft();
     // items for linear response tddft
@@ -207,11 +219,12 @@ std::string nofound_str(std::vector<std::string> init_chgs, const std::string& s
 bool filter_nonascii_and_comment(std::ifstream& ifs, std::stringstream& out_ascii_stream);
 
 /**
- * @brief Validate the structure and waveform-defining constraints of RT-TDDFT fields.
+ * @brief Validate per-component amplitudes, periodic source geometry and RT-TDDFT waveform parameters.
  *
  * @param input Input parameters after all values and dynamic defaults are resolved.
  */
 void check_td_efield_parameters(const Input_para& input);
+
 
 } // namespace ModuleIO
 
