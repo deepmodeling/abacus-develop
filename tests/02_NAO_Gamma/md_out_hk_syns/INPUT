@@ -5,7 +5,7 @@ nbands            8
 calculation       md
 basis_type        lcao
 gamma_only        1
-out_mat_hs        1 5
+out_hsk           1 5
 out_app_flag      1
 
 #Parameters (Accuracy)

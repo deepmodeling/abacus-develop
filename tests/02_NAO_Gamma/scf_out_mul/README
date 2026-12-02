@@ -1,1 +1,3 @@
-Mulliken analysis gamma-only
+Test Mulliken population analysis (out_mul=1), gamma-only.
+System H2 (2 atoms); calc=scf, force, stress, ecutwfc=25.0, Gamma-only.
+Files - refs: mulliken.txt.ref, result.ref.

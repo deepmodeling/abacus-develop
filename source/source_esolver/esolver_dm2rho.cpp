@@ -4,6 +4,7 @@
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_cell/read_pp_ucell.h"
 #include "source_estate/elecstate_lcao.h"
+#include "source_io/module_dm/write_dmr.h"
 #include "source_io/module_ml/io_npz.h"
 #include "source_io/module_output/cube_io.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -51,8 +52,9 @@ void ESolver_DM2rho<TK, TR>::runner(BaseCell &basecell, const int istep)
 
     ESolver_KS_LCAO<TK, TR>::before_scf(ucell, istep);
 
-    // file name of DM
-    std::string zipname = "output_DM0.npz";
+    // File name of DM(R); out_dmr 2 writes one-based spin names that match the
+    // csr files produced by out_dmr 1.
+    std::string zipname = ModuleIO::dmr_gen_fname(2, 0);
 
     // read DM from file
     ModuleIO::read_mat_npz(&(this->pv), ucell, zipname, *(this->dmat.dm->get_dmr_ptr(1)));
@@ -60,7 +62,7 @@ void ESolver_DM2rho<TK, TR>::runner(BaseCell &basecell, const int istep)
     // if nspin=2, need extra reading
     if (this->inp_->nspin == 2)
     {
-        zipname = "output_DM1.npz";
+        zipname = ModuleIO::dmr_gen_fname(2, 1);
         ModuleIO::read_mat_npz(&(this->pv), ucell, zipname, *(this->dmat.dm->get_dmr_ptr(2)));
     }
 

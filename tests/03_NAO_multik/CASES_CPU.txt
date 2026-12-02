@@ -22,7 +22,7 @@ scf_smallg_spin2
 scf_in_dmr_GaAs
 scf_in_dmr_Si
 scf_in_restart
-#scf_in_dmr_Si_spin2_hasbug
+scf_in_dmr_Si_spin2
 #scf_in_hr_hasbug
 scf_out_dos_spin2
 scf_out_wf
@@ -44,6 +44,9 @@ scf_out_mul_nupdw
 scf_out_elf
 scf_out_qo
 scf_out_hsr_spin2
+# Cases requiring a binary built with ENABLE_CNPY=ON:
+#npz_scf_out_hrs  # DISABLED: requires ENABLE_CNPY=ON
+#npz_scf_out_dm  # DISABLED: requires ENABLE_CNPY=ON
 nscf_out_dos
 nscf_out_band_pband
 nscf_out_pot1
@@ -67,6 +70,7 @@ get_wf0
 get_pchg
 get_pchg_k
 get_s
+scf_bisecuo
 scf_deltaspin2
 scf_deltaspin4
 scf_nspin4_nsoc_hr

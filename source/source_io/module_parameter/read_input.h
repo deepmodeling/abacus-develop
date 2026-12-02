@@ -107,6 +107,16 @@ class ReadInput
      */
     void normalize_td_output_frequency(Parameter& param);
     /**
+     * @brief Resolve out_dm_npz, the legacy deprecated alias of out_dmr with format 2.
+     *
+     * This is called after all INPUT values have been read so that the result
+     * does not depend on the order of keywords in the INPUT file. The canonical
+     * out_dmr takes precedence when both parameters are present.
+     *
+     * @param param parameters of ABACUS
+     */
+    void normalize_dm_output_options(Parameter& param);
+    /**
      * @brief write INPUT file of txt format
      *
      * @param param parameters of ABACUS

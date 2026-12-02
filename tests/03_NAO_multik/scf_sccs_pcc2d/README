@@ -1,1 +1,3 @@
-LCAO neutral water with SCCS and 2D PCC, 2x1x2 k mesh and kpar 2
+Test SCCS implicit solvation with 2D PCC correction on neutral water.
+System H2/O1 (3 atoms); calc=scf, symmetry=0, force, ecutwfc=40, Gamma 2x1x2.
+Files - refs: result.ref.
