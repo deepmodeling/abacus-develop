@@ -101,6 +101,15 @@ void Center2_Orb::Orb21::init_radial_table(const std::vector<Orb21 *> &orbitals,
     Orb11::init_radial_table(pairs, use_gpu);
 }
 
+void Center2_Orb::Orb21::init_radial_table(
+    const std::vector<Orb21*>& orbitals,
+    const bool use_gpu,
+    const Parallel_Common::SharedMemoryContext& sharing)
+{
+    const std::vector<Orb11*> pairs = prepare_radial_tables(orbitals);
+    Orb11::init_radial_table(pairs, use_gpu, sharing);
+}
+
 void Center2_Orb::Orb21::init_radial_table(const std::vector<Orb21 *> &orbitals, const std::set<size_t> &radials)
 {
     std::vector<Orb21 *> uninitialized;
