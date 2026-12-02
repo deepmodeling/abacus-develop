@@ -52,6 +52,8 @@ class ORB_gaunt_table
      *
      * Directly Calculate integral of
      * \f$ S(l_1,m_1), S(l_2,m_2), S(L,M) \f$
+     * The first two indices cover angular momenta l1,l2 <= lmax;
+     * the third covers l3 <= 2*lmax, where lmax is passed to init_Gaunt.
      */
     ModuleBase::realArray Gaunt_Coefficients;
 
@@ -83,6 +85,7 @@ class ORB_gaunt_table
     */
 
     /// (3) Make the whole Gaunt Coefficients table
+    /// Covers l1,l2 <= lmax and l3 <= 2*lmax; lmax must cover both input angular momenta.
     /// ------------------------------------
     void init_Gaunt(const int &lmax);
 
