@@ -1035,6 +1035,22 @@ TEST_P(LaConnectorTest, MixedGridsThrow)
                                    0.0, A.data(), A.desc), std::invalid_argument);
 }
 
+TEST(LaBufferBorrow, PreservesOwnerAndPinsBackend)
+{
+    LaBackend backend;
+    int storage[2] = {1, 2};
+    const int replacement[2] = {3, 4};
+    {
+        ModuleBase::LaBuffer borrowed(&backend, storage, sizeof(storage));
+        EXPECT_EQ(borrowed.data(), storage);
+        EXPECT_THROW(backend.release(), std::logic_error);
+        borrowed.upload(replacement, sizeof(replacement));
+    }
+    EXPECT_EQ(storage[0], 3);
+    EXPECT_EQ(storage[1], 4);
+    EXPECT_NO_THROW(backend.release());
+}
+
 TEST(LaBackendBorrow, NullIsNative)
 {
     LaBackend backend(nullptr);

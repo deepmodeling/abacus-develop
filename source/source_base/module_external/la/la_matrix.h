@@ -4,6 +4,9 @@
 #include "source_base/module_external/la/la_backend.h"
 
 #include <cstddef>
+#include <algorithm>
+#include <stdexcept>
+#include <utility>
 
 namespace ModuleBase
 {
@@ -16,6 +19,9 @@ class LaBuffer
 {
   public:
     LaBuffer(const LaBackend* backend, std::size_t bytes);
+    //! Borrow backend storage without freeing it. The owner must outlive this
+    //! buffer. Backend lifetime/rebinding guards apply to borrowed buffers too.
+    LaBuffer(const LaBackend* backend, void* storage, std::size_t bytes);
     ~LaBuffer();
     LaBuffer(LaBuffer&& other) noexcept;
     LaBuffer& operator=(LaBuffer&& other) noexcept;
@@ -45,6 +51,8 @@ class LaBuffer
     void download(void* host, std::size_t bytes) const;
     //! Set every byte to zero.
     void zero();
+    //! Wait for queued operations, including on an empty local block.
+    void synchronize() const;
 
   private:
     void free_storage() noexcept;
@@ -52,6 +60,7 @@ class LaBuffer
     const LaBackend* backend_ = nullptr;
     void* data_ = nullptr;
     std::size_t bytes_ = 0;
+    bool owned_ = true;
 };
 
 //! Elements of type T in the memory of a backend, e.g. LU pivots (int) or a
@@ -143,6 +152,88 @@ class LaMatrix
     LaDesc desc_;
     LaBuffer buffer_;
     std::size_t size_;
+};
+
+//! Host-facing adapter for distributed operations. CPU input/output blocks are
+//! borrowed; GPU blocks upload once and require explicit readback. This keeps
+//! staging policy independent of ScaLAPACK, DDLA and the vendor GPU libraries.
+template <typename T>
+class LaHostMatrix
+{
+  public:
+    explicit LaHostMatrix(const LaDesc& desc) : desc_(desc), buffer_(desc.backend, 0)
+    {
+        initialize(nullptr, nullptr, false, true, true, false);
+    }
+    LaHostMatrix(const LaDesc& desc, const T* input) : desc_(desc), buffer_(desc.backend, 0)
+    {
+        initialize(input, nullptr, true, false, false, false);
+    }
+    LaHostMatrix(const LaDesc& desc, T* output, bool copy_in) : desc_(desc), buffer_(desc.backend, 0)
+    {
+        initialize(output, output, copy_in, false, true, false);
+    }
+    //! Borrow a block already in backend memory, with no upload or allocation.
+    static LaHostMatrix from_backend(const LaDesc& desc, T* storage)
+    {
+        LaHostMatrix result(desc, storage, BackendStorage{});
+        return result;
+    }
+    const LaDesc& desc() const { return desc_; }
+    const T* data() const { return static_cast<const T*>(buffer_.data()); }
+    T* data()
+    {
+        if (!writable_) { throw std::logic_error("Cannot write a read-only LaHostMatrix"); }
+        return static_cast<T*>(buffer_.data());
+    }
+    void refresh(const T* input)
+    {
+        if (count_ == 0) { return; }
+        if (input == nullptr) { throw std::invalid_argument("Null matrix refresh input"); }
+        if (!desc_.on_device() && !writable_)
+        {
+            buffer_ = LaBuffer(desc_.backend, const_cast<T*>(input), count_ * sizeof(T));
+        }
+        else { buffer_.upload(input, count_ * sizeof(T)); }
+    }
+    void copy_to_host(T* output) const
+    {
+        if (count_ > 0 && output == nullptr) { throw std::invalid_argument("Null matrix readback output"); }
+        if (output != buffer_.data()) { buffer_.download(output, count_ * sizeof(T)); }
+        buffer_.synchronize();
+    }
+
+  private:
+    struct BackendStorage {};
+    LaHostMatrix(const LaDesc& desc, T* storage, BackendStorage) : desc_(desc), buffer_(desc.backend, 0)
+    {
+        initialize(storage, storage, false, false, true, true);
+    }
+    void initialize(const T* input, T* output, bool copy_in, bool own, bool writable, bool backend_view)
+    {
+        if (desc_.backend != nullptr && desc_.backend->is_bound() && desc_.backend->ictxt() != desc_.ictxt())
+        { throw std::invalid_argument("Matrix and backend must share one BLACS grid"); }
+        count_ = desc_.local_size();
+        writable_ = writable;
+        const bool padding = output != nullptr && desc_.local_rows() < desc_.lld();
+        const bool read_input = copy_in || padding;
+        if (count_ > 0 && !own && ((read_input && input == nullptr) || (writable && output == nullptr)))
+        { throw std::invalid_argument("Null storage for a nonempty LaHostMatrix"); }
+        if ((count_ == 0 && (!backend_view || input == nullptr)) || own || (desc_.on_device() && !backend_view))
+        {
+            const std::size_t capacity = std::max<std::size_t>(count_, 1);
+            buffer_ = LaBuffer(desc_.backend, capacity * sizeof(T));
+            if (read_input && !backend_view && count_ > 0) { buffer_.upload(input, count_ * sizeof(T)); }
+        }
+        else
+        {
+            buffer_ = LaBuffer(desc_.backend, const_cast<T*>(input), count_ * sizeof(T));
+        }
+    }
+    LaDesc desc_;
+    LaBuffer buffer_;
+    std::size_t count_ = 0;
+    bool writable_ = false;
 };
 #endif
 

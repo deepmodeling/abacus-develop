@@ -288,13 +288,20 @@ LaBuffer::LaBuffer(const LaBackend* backend, const std::size_t bytes)
     }
 }
 
+LaBuffer::LaBuffer(const LaBackend* backend, void* storage, const std::size_t bytes)
+    : backend_(backend), data_(storage), bytes_(bytes), owned_(false)
+{
+    if (bytes > 0 && storage == nullptr) { throw std::invalid_argument("Null borrowed LaBuffer storage"); }
+    if (backend_ != nullptr) { ++backend_->buffers_; }
+}
+
 LaBuffer::~LaBuffer()
 {
     free_storage();
 }
 
 LaBuffer::LaBuffer(LaBuffer&& other) noexcept
-    : backend_(other.backend_), data_(other.data_), bytes_(other.bytes_)
+    : backend_(other.backend_), data_(other.data_), bytes_(other.bytes_), owned_(other.owned_)
 {
     other.backend_ = nullptr;
     other.data_ = nullptr;
@@ -309,6 +316,7 @@ LaBuffer& LaBuffer::operator=(LaBuffer&& other) noexcept
         backend_ = other.backend_;
         data_ = other.data_;
         bytes_ = other.bytes_;
+        owned_ = other.owned_;
         other.backend_ = nullptr;
         other.data_ = nullptr;
         other.bytes_ = 0;
@@ -318,7 +326,7 @@ LaBuffer& LaBuffer::operator=(LaBuffer&& other) noexcept
 
 void LaBuffer::free_storage() noexcept
 {
-    la_detail::deallocate(backend_, kind(), data_);
+    if (owned_) { la_detail::deallocate(backend_, kind(), data_); }
     if (backend_ != nullptr)
     {
         --backend_->buffers_;
@@ -352,3 +360,11 @@ void LaBuffer::zero()
 }
 
 } // namespace ModuleBase
+
+namespace ModuleBase
+{
+void LaBuffer::synchronize() const
+{
+    la_detail::synchronize(backend_, kind());
+}
+}
