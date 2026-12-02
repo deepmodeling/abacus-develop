@@ -59,24 +59,45 @@ def _is_int(tok):
 # ---------------------------------------------------------------------------
 # Numerical orbital file: number of atomic orbitals per element
 # ---------------------------------------------------------------------------
+_LETTER_TO_L = {"S": 0, "P": 1, "D": 2, "F": 3, "G": 4,
+                "H": 5, "I": 6, "K": 7, "L": 8, "M": 9}
+
+
 def count_orbitals_per_atom(orb_path):
-    """Return the number of AOs of one atom by summing (2*L+1) over the
-    L/N orbital-index rows of an ABACUS numerical orbital file."""
-    norb = 0
-    in_table = False
+    """Return the number of AOs of one atom the same way ABACUS does.
+
+    ``UnitCell::read_orb_file`` trusts the ``Number of <L>orbital-->`` lines
+    in the ORB file header and computes ``sum (2*L+1) * nzeta_L``; it does not
+    count the radial-function blocks that follow (an ORB file may carry extra
+    blocks beyond its declared basis).  Mirror that rule here so the
+    atom -> orbital table matches ABACUS.
+    """
     with open(orb_path) as fh:
-        for line in fh:
-            cols = line.split()
-            if len(cols) == 3 and cols[0] == "Type" and cols[1] == "L":
-                in_table = True
-                continue
-            if in_table:
-                # The first row after the header is the (Type, L, N) index
-                # row of this block; the radial-mesh floats that follow are
-                # not integers, so the flag is cleared right after.
-                if len(cols) == 3 and all(_is_int(c) for c in cols):
-                    norb += 2 * int(cols[1]) + 1
-                in_table = False
+        text = fh.read()
+
+    norb = 0
+    found = False
+    for m in re.finditer(r"Number of\s+([A-Za-z])orbitals?\s*-->\s*(\d+)", text):
+        letter = m.group(1).upper()
+        if letter not in _LETTER_TO_L:
+            continue
+        found = True
+        norb += (2 * _LETTER_TO_L[letter] + 1) * int(m.group(2))
+    if found:
+        return norb
+
+    # Fallback for files without the declaration lines: sum (2*L+1) over the
+    # (Type, L, N) index rows of the radial blocks.
+    in_table = False
+    for line in text.splitlines():
+        cols = line.split()
+        if len(cols) == 3 and cols[0] == "Type" and cols[1] == "L":
+            in_table = True
+            continue
+        if in_table:
+            if len(cols) == 3 and all(_is_int(c) for c in cols):
+                norb += 2 * int(cols[1]) + 1
+            in_table = False
     if norb == 0:
         raise ValueError("no L/N orbital table parsed from %s" % orb_path)
     return norb
@@ -86,7 +107,11 @@ def count_orbitals_per_atom(orb_path):
 # STRU / INPUT parsing
 # ---------------------------------------------------------------------------
 def _block(text, name):
-    m = re.search(r"^\s*%s\s*\n(.*?)(?=^\s*[A-Z_]+\s*$|\Z)" % name,
+    # The lookahead ends the block at the next section header (an all-caps
+    # word such as ``ATOMIC_SPECIES``).  It must require at least two
+    # characters: a single-letter element symbol alone on its line (e.g. the
+    # ``O`` line inside ATOMIC_POSITIONS) is not a section header.
+    m = re.search(r"^\s*%s\s*\n(.*?)(?=^\s*[A-Z_]{2,}\s*$|\Z)" % name,
                   text, re.M | re.S)
     return m.group(1) if m else ""
 

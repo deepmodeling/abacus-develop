@@ -1,0 +1,46 @@
+# Example 03: O dimer, nspin = 4 non-collinear without SOC
+
+Non-collinear example without spin-orbit coupling (`nspin = 4`,
+`lspinorb = 0`). ABACUS runs a spinor calculation, so the H(R) matrix is a
+complex `2N x 2N` matrix with the spinor pair `(up, down)` of each orbital
+adjacent. `out_hsr = 4` writes it to `hrs1_comp_nao.csr`; the overlap
+`sr_nao.csr` is written with the same `2N` dimension.
+
+The converter reorders every atom-pair block into DeepH's spinful layout
+
+```
+A_{i,j,R} = [[A_up-up,   A_up-down  ],
+             [A_down-up, A_down-down]]
+```
+
+Because the initial moments point along **z**, the non-collinear exchange
+field is diagonal in the spinor basis, and without SOC the off-diagonal
+spin blocks vanish: `A_up-down = A_down-up = 0`. Compare with `example04`,
+which adds SOC and develops non-zero off-diagonal spin blocks.
+
+`overlap.h5` stores scalar `(nw_i, nw_j)` blocks because `S = I_2 (x) S_0`;
+`info.json` carries `"spinful": true`.
+
+## Files
+
+| file | role |
+|------|------|
+| `INPUT`, `KPT`, `STRU` | ABACUS input (needed only to re-run the SCF) |
+| `O_gga_6au_60Ry_1s1p.orb` | numerical orbital file; gives the per-atom orbital count |
+| `hrs1_comp_nao.csr` | compact complex H(R) text CSR |
+| `sr_nao.csr` | overlap S(R) text CSR |
+| `workflow.sh` | end-to-end driver (run ABACUS, then convert) |
+
+## System
+
+O dimer (O-O distance 2.3 bohr) in an 18-bohr cubic cell, fully relativistic
+norm-conserving pseudopotential `O_ONCV_PBE_FR-1.0.upf` and minimal 6-bohr
+`1s1p` orbitals. PBE/LCAO, 15 Ry, Gamma-only mesh; initial moments
+`mag 0 0 1` per atom.
+
+## Usage
+
+    bash workflow.sh                 # convert the provided CSR files
+    bash workflow.sh /path/to/abacus # reproduce the CSR files first, then convert
+
+Outputs are written to `deeph/`.

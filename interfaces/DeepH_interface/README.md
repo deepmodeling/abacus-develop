@@ -14,12 +14,10 @@ into DeepH's `hamiltonian.h5`, `overlap.h5` and `info.json`.
 DeepH_interface/
 ├── csr2deeph.py        # the converter (CSR -> DeepH HDF5)
 ├── README.md           # this file
-└── example01/          # self-contained spin-unpolarized example
-    ├── INPUT, KPT, STRU
-    ├── Si_dojo_6au_sz.orb      # orbital file (gives per-atom orbital count)
-    ├── hrs1_comp_nao.csr       # compact H(R), produced by out_hsr = 4
-    ├── sr_nao.csr              # overlap S(R)
-    └── workflow.sh             # run ABACUS (optional) + convert
+├── example01/          # spin-unpolarized (nspin 1): diamond Si
+├── example02/          # collinear magnetic (nspin 2): bcc Fe
+├── example03/          # non-collinear without SOC (nspin 4): O dimer
+└── example04/          # non-collinear with SOC (nspin 4): O dimer
 ```
 
 ## Workflow
@@ -100,27 +98,29 @@ The examples are designed to cover every spin configuration above.
 | example | system | ABACUS switches | purpose | status |
 |---|---|---|---|---|
 | `example01` | diamond Si | `nspin 1` | spin-unpolarized baseline | available |
-| `example02` | magnetic system | `nspin 2` | collinear spin-polarized | planned |
-| `example03` | e.g. O dimer | `nspin 4`, `lspinorb 0` | non-collinear without SOC | planned |
-| `example04` | e.g. O dimer | `nspin 4`, `lspinorb 1` | non-collinear with SOC | planned |
+| `example02` | bcc Fe | `nspin 2` | collinear spin-polarized (magnetic) | available |
+| `example03` | O dimer | `nspin 4`, `lspinorb 0` | non-collinear without SOC | available |
+| `example04` | O dimer | `nspin 4`, `lspinorb 1` | non-collinear with SOC | available |
 
-`example03` and `example04` differ only by `lspinorb` and the fully
-relativistic pseudopotential (`*_FR.upf`). They illustrate that the spinor
-matrix is spin-diagonal without SOC and develops off-diagonal spin blocks with
-SOC.
+`example02` writes two independent spin channels under `deeph/spin1/` and
+`deeph/spin2/` (DeepH option A); the two Hamiltonians differ while the overlap
+is shared.
 
-`example02` requires `csr2deeph.py` to read `hrs2_comp_nao.csr` as well and to
-adopt a collinear-spin layout; the converter does not do this yet.
+`example03` and `example04` share the same `STRU` and differ only by
+`lspinorb` and the fully relativistic pseudopotential (`*_FR.upf`). The initial
+moments point along z, so without SOC the spinor matrix is spin-diagonal
+(`A_up-down = 0`) and with SOC it develops non-zero off-diagonal spin blocks.
 
 ### Running an example
 
 ```bash
-cd example01
+cd example03
 bash workflow.sh                 # convert the provided CSR files
 bash workflow.sh /path/to/abacus # run ABACUS first, then convert
 ```
 
-Outputs are written to `example01/deeph/`.
+Outputs are written to `example03/deeph/` (or `deeph/spin1/`, `deeph/spin2/`
+for `example02`).
 
 ## Converter internals
 
