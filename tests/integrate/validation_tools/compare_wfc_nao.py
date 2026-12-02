@@ -11,13 +11,14 @@ This script compares only quantities that are invariant under such a mixing:
 
   * the number of frames, bands and orbitals;
   * band energies and occupations;
-  * for every group of degenerate bands, the projector
+  * for every group of degenerate bands, the occupation-weighted projector
 
         P_g(i, j) = sum_{b in g} f_b c_b(i) c_b(j),
 
-    where f_b is the occupation when all occupations in the group are equal,
-    and the unweighted projector otherwise (within a degenerate group the
-    eigensolver may also distribute fixed occupations in an arbitrary way);
+    which is rotation-invariant only within groups of equal occupation.  For
+    groups with unequal occupations the projector is still compared: a swap
+    of two orthonormal coefficient vectors with occupations [1, 0] changes
+    the density matrix from diag(1, 0) to diag(0, 1) and must be rejected;
   * for every group with at least one non-negligibly occupied band, the
     occupation-independent subspace projector
 
@@ -44,7 +45,6 @@ import sys
 
 MAX_REPORTED = 10
 DEGENERACY_TOL = 1.0e-6
-EQUAL_OCC_TOL = 1.0e-6
 # A degenerate group whose occupations are all numerically zero carries no
 # density in the SCF result, and different eigensolvers (LAPACK/ELPA/cuSOLVER)
 # legitimately return different orthonormal bases for the corresponding null
@@ -157,20 +157,17 @@ def degenerate_groups(eig):
 def projector(frame, group):
     """Build the rotation-invariant projectors of one degenerate group.
 
-    Return (weighted, unweighted): ``weighted`` carries the common
-    occupation factor when all occupations in the group are equal and is
-    unweighted otherwise, while ``unweighted`` is always the plain subspace
-    projector sum_b c_b c_b^T.  The unweighted block keeps the comparison
-    sensitive to corrupted coefficients of unoccupied bands, whose weighted
-    block is zero regardless of the stored wave functions.
+    Return (weighted, unweighted): ``weighted`` carries the actual occupation
+    of every band, while ``unweighted`` is the plain subspace projector
+    sum_b c_b c_b^T.  The unweighted block keeps the comparison sensitive to
+    corrupted coefficients of unoccupied bands, whose weighted block is zero
+    regardless of the stored wave functions.
     """
     norb = frame["norb"]
-    occs = [frame["occ"][band] for band in group]
-    weighted = (max(occs) - min(occs)) <= EQUAL_OCC_TOL
     block = [[0.0] * norb for _ in range(norb)]
     plain = [[0.0] * norb for _ in range(norb)]
     for band in group:
-        weight = frame["occ"][band] if weighted else 1.0
+        weight = frame["occ"][band]
         vec = frame["coeff"][band]
         for i in range(norb):
             ci = vec[i]
