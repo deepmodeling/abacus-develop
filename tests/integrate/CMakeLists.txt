@@ -4,6 +4,15 @@ find_program(BASH bash)
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
   add_test(
+    NAME cli_input_summary
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/check_cli_input_summary.py
+      ${ABACUS_BIN_PATH} ${ABACUS_TEST_DIR}/04_FF/20_LJ_dry_run)
+  set_tests_properties(cli_input_summary PROPERTIES ENVIRONMENT
+                                                    "OMP_NUM_THREADS=1")
+
+  add_test(
     NAME compare_file_test
     COMMAND ${Python3_EXECUTABLE} -m unittest
             validation_tools/test_compare_file.py

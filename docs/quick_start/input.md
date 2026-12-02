@@ -13,8 +13,8 @@ an absolute path. This selects only the INPUT file: relative `stru_file`,
 resolve from the working directory. For example, when run from a directory
 containing `STRU` and `KPT`, `abacus -in cases/INPUT.alt` uses those working-directory
 files unless the selected INPUT specifies other paths. The selected INPUT path is
-recorded in the running log. Its parameter summary uses only the filename inside
-the output directory, for example `OUT.<suffix>/INPUT.alt.info`.
+recorded in the running log. The effective parameters are written to
+`OUT.<suffix>/INPUT.info`.
 
 The repeatable `-p/--parameter <name> <value>` option currently parses and stores
 variables but **does not apply them to INPUT** (PART I). A run using this option

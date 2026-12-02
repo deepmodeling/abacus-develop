@@ -144,13 +144,11 @@ void Driver::reading(const ModuleIO::CommandLineArgs& cli)
     this->print_start_info(cli.input_file);
 
     // (3) write the input file
-    std::stringstream ss1;
-    const std::string input_name = cli.input_file.substr(cli.input_file.find_last_of("/\\") + 1);
-    ss1 << PARAM.globalv.global_out_dir << input_name << ".info";
-    input.write_parameters(PARAM, ss1.str());
+    const std::string summary_path = PARAM.globalv.global_out_dir + "INPUT.info";
+    input.write_parameters(PARAM, summary_path);
     if (GlobalV::MY_RANK == 0)
     {
-        ModuleIO::write_notice(GlobalV::ofs_running, "Input parameters", ss1.str());
+        ModuleIO::write_notice(GlobalV::ofs_running, "Input parameters", summary_path);
     }
 
     // (*temp*) copy the variables from INPUT to each class
