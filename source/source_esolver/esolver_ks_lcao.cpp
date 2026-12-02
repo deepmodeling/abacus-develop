@@ -391,7 +391,22 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
 
     const int iter_limit = this->scf_iter_limit(istep);
     const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
-    module_charge::chgmixing_ks_lcao(iter, iter_limit, this->p_chgmix, *this->dftu_, nnr, *this->inp_);
+    const bool mixing_restarted = module_charge::chgmixing_ks_lcao(
+        iter, iter_limit, this->p_chgmix, nnr, *this->inp_);
+    if (this->inp_->dft_plus_u)
+    {
+        if (iter == 1)
+        {
+            this->dftu_->write_uramping(std::cout);
+        }
+        // Preserve LCAO's existing policy: no DeltaSpin gate on U advancement.
+        const Plus_U_Base::URampingStatus ramp
+            = this->dftu_->update_uramping_stage(mixing_restarted, true, std::cout);
+        if (mixing_restarted && ramp.active && !ramp.at_target)
+        {
+            this->p_chgmix->mixing_restart_step = iter_limit + 1;
+        }
+    }
 
     if (iter == 1)
     {

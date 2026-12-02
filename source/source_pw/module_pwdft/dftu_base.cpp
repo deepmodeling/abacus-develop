@@ -215,7 +215,7 @@ void Plus_U_Base::uramping_update()
     }
 }
 
-bool Plus_U_Base::u_converged()
+bool Plus_U_Base::u_converged() const
 {
     // Yukawa calculates U directly every iteration, always considered converged
     if (this->yukawa_ != nullptr)
@@ -230,6 +230,37 @@ bool Plus_U_Base::u_converged()
         }
     }
     return true;
+}
+
+Plus_U_Base::URampingStatus Plus_U_Base::update_uramping_stage(
+    const bool mixing_restarted, const bool allow_advance, std::ostream& notice)
+{
+    const bool active = this->uramping > 0.0 && !this->use_yukawa();
+    const bool at_target = this->u_converged();
+    URampingStatus status{active, false, at_target};
+    if (active && mixing_restarted && allow_advance)
+    {
+        const std::vector<double> previous_u = this->u_current;
+        this->uramping_update();
+        status.advanced = this->u_current != previous_u;
+        status.at_target = this->u_converged();
+        this->write_uramping(notice);
+    }
+    return status;
+}
+
+void Plus_U_Base::write_uramping(std::ostream& notice) const
+{
+    if (this->uramping <= 0.0 || this->use_yukawa())
+    {
+        return;
+    }
+    notice << " U-Ramping! Current U = ";
+    for (const double u : this->u_current)
+    {
+        notice << u * ModuleBase::Ry_to_eV << " ";
+    }
+    notice << " eV " << std::endl;
 }
 
 void Plus_U_Base::update_occupation(const int atom, const int l, const int spin,

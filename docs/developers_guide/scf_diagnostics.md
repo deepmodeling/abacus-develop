@@ -195,6 +195,21 @@ its existing reuse of charge-history coefficients; this is not an independent
 occupation-residual Pulay solver. Its first unseeded projection is not damped
 against an invented zero matrix.
 
+PW and LCAO share `Plus_U_Base::update_uramping_stage`: it consumes the
+mixing-restart event and an explicit permission to advance U, updates the U
+values through the common kernel, prints the U-stage notice, and returns
+whether ramping is active, U actually advanced, and the target was reached.
+`chgmixing_ks_pw` / `chgmixing_ks_lcao` only prepare mixing histories and return
+the restart event; they do not access DFT+U state. PW passes the flat occupation
+buffer size explicitly for its auxiliary-history allocation.
+
+The solver retains restart scheduling: after a restart, active ramping below
+target re-arms the next threshold-triggered restart. This applies even if PW's
+DeltaSpin gate temporarily blocks U advancement. PW preserves its magnetic
+convergence gate; LCAO retains its existing unconditional advancement policy.
+LCAO also retains its initial-U notice. U updates still precede the existing
+occupation/Hubbard construction; no SCF stage or convergence criterion moves.
+
 `mixing_dmr=true` requires LCAO, `scf_thr_type=2`, and `mixing_restart>0`.
 It starts at the first threshold-triggered restart, preserving the existing
 activation policy. It mixes the solved DMR after charge mixing and before the

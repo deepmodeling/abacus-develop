@@ -218,7 +218,24 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
     }
 
     const int iter_limit = this->scf_iter_limit(istep);
-    module_charge::chgmixing_ks_pw(iter, iter_limit, this->p_chgmix, *this->dftu_, mag_converged, *this->inp_);
+    int occupation_size = 0;
+    if (this->inp_->dft_plus_u && this->dftu_->has_occ_mixer())
+    {
+        occupation_size = this->dftu_->occ_mixer().flat_size();
+    }
+    const bool mixing_restarted = module_charge::chgmixing_ks_pw(
+        iter, iter_limit, this->p_chgmix, occupation_size, *this->inp_);
+    if (this->inp_->dft_plus_u)
+    {
+        const Plus_U_Base::URampingStatus ramp
+            = this->dftu_->update_uramping_stage(mixing_restarted, mag_converged, std::cout);
+        if (mixing_restarted && ramp.active && !ramp.at_target)
+        {
+            // Re-arm threshold scheduling for the next U stage, including a
+            // restart at which DeltaSpin has temporarily blocked U advancement.
+            this->p_chgmix->mixing_restart_step = iter_limit + 1;
+        }
+    }
 
     // mohan move harris functional here, 2012-06-05
     // use 'rho(in)' and 'v_h and v_xc'(in)

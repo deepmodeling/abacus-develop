@@ -9,6 +9,7 @@
 
 #include <complex>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -58,7 +59,20 @@ class Plus_U_Base
         const DFTU_BASE::OccmatSocLayout &soc_layout);
 
     void uramping_update();
-    bool u_converged();
+    bool u_converged() const;
+
+    /// Physical U-stage status, independent of charge-mixer storage/scheduling.
+    struct URampingStatus
+    {
+        bool active;
+        bool advanced;
+        bool at_target;
+    };
+
+    /// Shared PW/LCAO stage update. A restart may occur without permission to advance U.
+    URampingStatus update_uramping_stage(bool mixing_restarted, bool allow_advance, std::ostream& notice);
+    /// Print the current U only when ramping is active (also used for LCAO's initial notice).
+    void write_uramping(std::ostream& notice) const;
 
     // u_current
     double get_u_current(int it) const { return u_current[it]; }
