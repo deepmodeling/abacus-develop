@@ -512,10 +512,12 @@ void Symmetry::rhog_rotate_one(
     // rotated integer G (the rhog_symmetry invariant is a fixed point);
     // Evaluate the phase at the signed, unwrapped image m: fractional
     // translations need not have unit phase for a reciprocal vector.
-    std::vector<std::complex<double>> full_in(fftnx * fftny * fftnz, std::complex<double>(0.0, 0.0));
-    std::vector<std::complex<double>> full_out(fftnx * fftny * fftnz, std::complex<double>(0.0, 0.0));
+    const int fft_size = fftnx * fftny * fftnz;
+    const std::complex<double> zero(0.0, 0.0);
+    std::vector<std::complex<double>> full_in(fft_size, zero);
+    std::vector<std::complex<double>> full_out(fft_size, zero);
     // scatter the G-list coefficients onto the FFT grid
-    for (int ixyz = 0; ixyz < fftnx * fftny * fftnz; ++ixyz)
+    for (int ixyz = 0; ixyz < fft_size; ++ixyz)
     {
         const int ipw = ixyz2ipw[ixyz];
         if (ipw >= 0)
@@ -551,13 +553,15 @@ void Symmetry::rhog_rotate_one(
                 const int kk = (rgz % nz + nz) % nz;
                 const int ixyz_rot = (ii * fftny + jj) * fftnz + kk;
                 const double arg = -ModuleBase::TWO_PI * (rgx * gtrans.x + rgy * gtrans.y + rgz * gtrans.z);
-                const std::complex<double> phase(std::cos(arg), std::sin(arg));
+                const double phase_real = std::cos(arg);
+                const double phase_imag = std::sin(arg);
+                const std::complex<double> phase(phase_real, phase_imag);
                 full_out[ixyz_rot] = full_in[ixyz] * phase;
             }
         }
     }
     // gather back to the G-list
-    for (int ixyz = 0; ixyz < fftnx * fftny * fftnz; ++ixyz)
+    for (int ixyz = 0; ixyz < fft_size; ++ixyz)
     {
         const int ipw = ixyz2ipw[ixyz];
         if (ipw >= 0)
