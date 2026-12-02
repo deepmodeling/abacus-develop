@@ -54,12 +54,15 @@ def main():
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--fixture', type=Path, required=True)
     parser.add_argument('--ranks', type=int, required=True)
+    parser.add_argument('--expect-io-failure', action='store_true')
     args = parser.parse_args()
     fixture = args.fixture.resolve()
     with tempfile.TemporaryDirectory(prefix='abacus-sto-wfc-') as scratch:
         run = Path(scratch) / 'wfc_output' / fixture.name
         shutil.copytree(fixture, run)
         shutil.copytree(fixture.parent.parent / 'pseudo', Path(scratch) / 'pseudo')
+        if args.expect_io_failure:
+            (run / 'OUT.autotest/wf_bg0_ksk1_pw.txt').mkdir(parents=True)
         command = shlex.split(os.environ.get('ABACUS_MPIEXEC', 'mpirun'))
         command += [os.environ.get('ABACUS_MPIEXEC_NUMPROC_FLAG', '-np'), str(args.ranks)]
         command += shlex.split(os.environ.get('ABACUS_MPIEXEC_PREFLAGS', ''))
@@ -68,6 +71,11 @@ def main():
         result = subprocess.run(command, cwd=run, text=True, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=120,
                                 env=dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1'))
+        if args.expect_io_failure:
+            assert result.returncode != 0, result.stdout
+            assert 'Cannot open ' in result.stdout and 'wf_bg0_ksk1_pw.txt' in result.stdout, result.stdout
+            print('MPI text-write failure reported without deadlock: PASS')
+            return
         assert result.returncode == 0, result.stdout[-8000:]
         output = run / 'OUT.autotest'
         files = sorted(output.rglob('wf*_pw.*'))
