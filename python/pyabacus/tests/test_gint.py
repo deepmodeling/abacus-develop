@@ -277,6 +277,7 @@ def test_local_gradient_blocks_and_force(mixed_orbitals, device):
     # A signed, directed DM tests both the native doubling and the destination
     # atom. Internal species order differs from the input order for this cell.
     dm = np.random.default_rng(19).standard_normal(grad.shape[1])
+    dm.setflags(write=False)
     expected = np.zeros((len(sites), 3))
     for (_, ket, _), (offset, rows, cols) in blocks.items():
         sl = slice(offset, offset + rows * cols)

@@ -63,7 +63,7 @@ class NativeGrid
     void vl(const double *potential, double *values);
     void rho(const double *values, double *density, bool symmetric) const;
     void dvlocal(const double *potential, double *values) const;
-    void fvl(const double *potential, const double *values, int nspin, double *forces);
+    void fvl(const double *potential, const double *values, int nspin, double *forces) const;
     int nat() const { return cell_.nat; }
     void gamma_vl(const double *potential, double *values);
     void gamma_rho(const double *dm, double *density);
@@ -96,7 +96,6 @@ class NativeGrid
     std::unique_ptr<ModuleGint::GintInfo> info_;
     std::vector<ModuleGint::Vec3i> shifts_; // home-cell translations of the input atoms
     hamilt::HContainer<double> matrix_;
-    hamilt::HContainer<double> spin_down_; // allocated on the first two-channel force call
     std::vector<GridBlock> blocks_;
     std::array<int, 3> mesh_;
     std::array<int, 3> origin_;

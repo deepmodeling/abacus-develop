@@ -376,7 +376,7 @@ void NativeGrid::dvlocal(const double *potential, double *values) const
     std::copy_n(op.get_pvdpRz()->get_wrapper(), size_, values + 2 * size_);
 }
 
-void NativeGrid::fvl(const double *potential, const double *values, int nspin, double *forces)
+void NativeGrid::fvl(const double *potential, const double *values, int nspin, double *forces) const
 {
     if (nspin != 1 && nspin != 2)
     {
@@ -388,20 +388,14 @@ void NativeGrid::fvl(const double *potential, const double *values, int nspin, d
         return;
     }
     std::vector<const double *> fields{potential};
-    std::vector<hamilt::HContainer<double> *> dm{&matrix_};
-    std::copy_n(values, size_, matrix_.get_wrapper());
+    std::vector<const double *> dm{values};
     if (nspin == 2)
     {
-        if (spin_down_.get_wrapper() == nullptr)
-        {
-            spin_down_ = info_->get_hr<double>();
-        }
-        std::copy_n(values + size_, size_, spin_down_.get_wrapper());
         fields.push_back(potential + info_->get_local_mgrid_num());
-        dm.push_back(&spin_down_);
+        dm.push_back(values + size_);
     }
     ModuleBase::matrix native_forces(cell_.nat, 3);
-    ModuleGint::cal_gint_fvl(*info_, nspin, fields, dm, true, false, &native_forces, nullptr);
+    ModuleGint::cal_gint_fvl_local(*info_, matrix_, fields, dm, true, false, &native_forces, nullptr);
     for (int i = 0; i < cell_.nat; ++i)
     {
         const int atom = original_atoms_[i];

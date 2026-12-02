@@ -59,6 +59,11 @@ void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin
 
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau);
 
+// Borrow each spin buffer in the contiguous grid layout for this call.
+void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &layout,
+                        const std::vector<const double *> &vr_eff, const std::vector<const double *> &values,
+                        bool isforce, bool isstress, ModuleBase::matrix *fvl, ModuleBase::matrix *svl);
+
 // Accumulate the local-potential force and/or the unnormalized upper stress triangle.
 void cal_gint_fvl(
     const GintInfo &info,
