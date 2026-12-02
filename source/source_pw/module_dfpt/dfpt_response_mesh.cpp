@@ -152,7 +152,9 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
     std::vector<ModuleBase::Matrix3> direct;
     for (const QModeOp &op : ops)
     {
-        direct.push_back(op.spatial.kg.Inverse().Transpose());
+        const ModuleBase::Matrix3 inverse = op.spatial.kg.Inverse();
+        const ModuleBase::Matrix3 direct_rotation = inverse.Transpose();
+        direct.push_back(direct_rotation);
     }
     const int nops = static_cast<int>(direct.size());
     plan.pairs = kq_pair_reps(geometry.lattice, direct.data(), nops, geometry.q, geometry.full_mesh);

@@ -19,12 +19,14 @@ void diagonalize_response(
     DFPT_HamiltShift &hamiltonian,
     double tpiba2,
     int nbands,
+    int nocc,
     double threshold,
     std::vector<std::vector<std::complex<double>>> &states,
     std::vector<double> &energies)
 {
     const DFPT_KQ_Basis &basis = hamiltonian.basis();
     const int size = basis.get_npwk();
+    const int wanted = response_band_count(nbands, nocc, size);
     std::vector<double> preconditioner(size);
     for (int ig = 0; ig < size; ++ig)
     {
@@ -32,7 +34,7 @@ void diagonalize_response(
     }
     const int max_iter = 200;
     const int status =
-        DFPT_NSCF::lowest_eigpairs(hamiltonian, preconditioner, nbands, max_iter, threshold, states, energies);
+        DFPT_NSCF::lowest_eigpairs(hamiltonian, preconditioner, wanted, max_iter, threshold, states, energies);
     if (status != 0)
     {
         ModuleBase::WARNING_QUIT("DFPT_PW::build_response_states", "per-q response NSCF did not converge");
@@ -123,7 +125,7 @@ void DFPT_PW::Impl::build_response_states(
     states.zero_out();
     ModuleBase::matrix weights(nk, nbands, true);
     ModuleBase::matrix energies(nk, nbands, true);
-    ModuleBase::matrix shifted_energies(nk, nbands, true);
+    std::vector<std::vector<double>> response_spectra;
     occ_kq_.assign(nk, std::vector<std::vector<std::complex<double>>>());
     eig_kq_.assign(nk, std::vector<double>());
     const double response_threshold = data_.get_lin_conv_thr() * 0.1;
@@ -136,8 +138,10 @@ void DFPT_PW::Impl::build_response_states(
         hamilt_->set_shift(0.0);
         std::vector<std::vector<std::complex<double>>> occupied;
         std::vector<double> eigenvalues;
-        diagonalize_response(*hamilt_, ucell_->tpiba2, nbands, threshold, occupied, eigenvalues);
-        for (int band = 0; band < nbands; ++band)
+        diagonalize_response(*hamilt_, ucell_->tpiba2, nbands, nocc, threshold, occupied, eigenvalues);
+        response_spectra.push_back(eigenvalues);
+        const int computed_k = static_cast<int>(eigenvalues.size());
+        for (int band = 0; band < computed_k; ++band)
         {
             energies(ik, band) = eigenvalues[band];
             if (band < nocc)
@@ -151,19 +155,15 @@ void DFPT_PW::Impl::build_response_states(
         }
         hamilt_->set_context(q_cart, ik);
         hamilt_->set_shift(0.0);
-        diagonalize_response(*hamilt_, ucell_->tpiba2, nbands, threshold, occupied, eigenvalues);
-        for (int band = 0; band < nbands; ++band)
+        diagonalize_response(*hamilt_, ucell_->tpiba2, nbands, nocc, threshold, occupied, eigenvalues);
+        response_spectra.push_back(eigenvalues);
+        for (int band = 0; band < nocc; ++band)
         {
-            shifted_energies(ik, band) = eigenvalues[band];
-            if (band < nocc)
-            {
-                occ_kq_[ik].push_back(occupied[band]);
-                eig_kq_[ik].push_back(eigenvalues[band]);
-            }
+            occ_kq_[ik].push_back(occupied[band]);
+            eig_kq_[ik].push_back(eigenvalues[band]);
         }
     }
-    validate_insulating_occupations(weights, energies);
-    validate_insulating_occupations(weights, shifted_energies);
+    validate_response_spectra(response_spectra, nocc);
     gs_psi_ = states;
     wg_ = weights;
     eig_ = energies;

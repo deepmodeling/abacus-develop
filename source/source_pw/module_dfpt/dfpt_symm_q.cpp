@@ -25,7 +25,10 @@ bool integral(const ModuleBase::Vector3<double> &value)
 
 ModuleBase::Vector3<double> integer_image(const ModuleBase::Vector3<double> &value)
 {
-    return ModuleBase::Vector3<double>(std::round(value.x), std::round(value.y), std::round(value.z));
+    const double x = std::round(value.x);
+    const double y = std::round(value.y);
+    const double z = std::round(value.z);
+    return ModuleBase::Vector3<double>(x, y, z);
 }
 } // namespace
 
