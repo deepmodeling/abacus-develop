@@ -1,1 +1,3 @@
-test out_pot with LCAO basis, symmetry=on
+Test out_pot=3 (electrostatic potential per spin) with LCAO basis, symmetry=1.
+System Si2 (2 atoms); calc=scf, symmetry=1, ecutwfc=5, Gamma 1x1x1.
+Files - refs: pots1.cube.ref, result.ref.

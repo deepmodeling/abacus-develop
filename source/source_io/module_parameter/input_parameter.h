@@ -478,12 +478,11 @@ struct Input_para
     bool out_mul = false;                     ///< qifeng add 2019-9-10
     bool out_proj_band = false;               ///< projected band structure calculation jiyy add 2022-05-11
     std::string out_level = "ie";             ///< control the output information.
-    std::vector<int> out_dmr = {0, 8};        ///< output density matrix in real space DM(R)
+    std::vector<int> out_dmr = {0, 8};        ///< output DM(R): [format, precision]; 0 = off, 1 = csr, 2 = npz
     std::vector<int> out_dmk = {0, 8};        ///< output density matrix in reciprocal space DM(k)
     bool out_bandgap = false;                 ///< QO added for bandgap printing
     std::vector<int> out_hsk = {0, 8};        ///< output H(k) and S(k): format and text precision
     std::vector<int> out_hsr = {0, 8};        ///< output H(R) and S(R): format and text precision
-    bool out_hsr_npz_compat = false;          ///< additional NPZ output for the legacy text-plus-NPZ combination
     std::vector<int> out_mat_hs = {0, 8};     ///< legacy alias for text H(k) and S(k) output
     std::vector<int> out_mat_tk = {0, 8};     ///< output T(k) matrix in local basis.
     std::vector<int> out_mat_l = {0, 8};      ///< output L matrix in local basis.
@@ -512,9 +511,8 @@ struct Input_para
     std::vector<int> out_mat_xc2 = {0, 8};    ///< output Vxc(R) matrix with precision
     bool out_eband = false;                   ///< output the band energy terms separately
     bool out_eband_terms_compat = false;      ///< legacy alias out_eband_terms for out_eband
-    bool out_hr_npz = false;                  ///< output H(R) matrix in npz format
     bool out_hsr_npz = false;                 ///< output H(R) and S(R) matrices in npz format
-    bool out_dm_npz = false;                  ///< output DM(R) matrix in npz format
+    bool out_dm_npz_compat = false;           ///< legacy alias out_dm_npz mapped to out_dmr format 2
     int out_app_flag = 0;                   ///< 0: fixed filename, truncated and overwritten at every write;
                                             ///< 1: append to the same fixed file; 2: write to subdirectory
                                             ///< (PSI/, CHG/, POT/, ELF/, DOS/, DIP/, MAT/) with a g{step} suffix

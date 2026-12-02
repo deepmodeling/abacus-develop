@@ -1,0 +1,3 @@
+Test out_hsk=1 + syns_nao.csr output in append mode during MD, gamma-only.
+System Si2 (2 atoms); calc=md, force, stress, ecutwfc=5, Gamma-only.
+Files - refs: h_nao.txt.ref, result.ref, s_nao.txt.ref, syns_nao.csr.ref.

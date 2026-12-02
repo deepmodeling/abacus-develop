@@ -1,1 +1,3 @@
-test for initial magnetization from elements, anti-ferromagnetic Fe2, LCAO
+Test anti-ferromagnetic Fe2 with element-resolved initial magnetization, gamma-only, nspin=2.
+System Fe11/Fe21 (2 atoms); calc=scf, nspin=2, symmetry=0, ecutwfc=8, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.
