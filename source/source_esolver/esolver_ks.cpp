@@ -272,6 +272,10 @@ void ESolver_KS::before_scf(UnitCell &ucell, const int istep)
 
 void ESolver_KS::iter_init(UnitCell &ucell, const int istep, const int iter)
 {
+    if (this->inp_->dft_plus_u == 1)
+    {
+        this->dftu_->begin_occ_residual(ucell);
+    }
     if (this->inp_->dft_plus_u > 0)
     {
         const DFTU_BASE::OccmatOutputCfg occmat_cfg{this->inp_->out_freq_ion, this->inp_->out_freq_elec,
@@ -448,10 +452,18 @@ void ESolver_KS::iter_finish(
     // the end, print time
     double duration = ModuleBase::get_duration(iter_time, ModuleBase::get_time());
 
-    // print energies
+    // print energies and the raw occupation residual using the common log format.
+    double occ_residual = 0.0;
+    bool occ_residual_valid = false;
+    if (this->inp_->dft_plus_u == 1)
+    {
+        this->dftu_->finish_occ_residual();
+        occ_residual = this->dftu_->get_occ_residual();
+        occ_residual_valid = this->dftu_->occ_residual_valid();
+    }
     elecstate::print_etot(
-        ucell.magnet, *pelec, conv_esolver, iter, iter_limit, drho, dkin, duration, *this->inp_, two_fermi, diag_ethr,
-        0, true, this->ds_rms_);
+        ucell.magnet, *pelec, conv_esolver, iter, iter_limit, drho, dkin, duration, *this->inp_, two_fermi,
+        occ_residual, occ_residual_valid, diag_ethr, 0, true, this->ds_rms_);
 
     module_charge::print_corr_iter(this->kv, this->inp_->sccs_debug, this->drho, *this->pelec->pot);
 

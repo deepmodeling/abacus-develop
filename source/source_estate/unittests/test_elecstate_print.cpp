@@ -1,4 +1,5 @@
 #include <string>
+#include <cstdio>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -146,7 +147,7 @@ TEST_F(ElecStatePrintTest, PrintEtot)
     {
         inp.vdw_method = vdw_methods[i];
         elecstate::print_etot(ucell.magnet,elecstate, converged, iter, inp.scf_nmax, scf_thr,
-        scf_thr_kin, duration, inp, two_fermi, pw_diag_thr, avg_iter, false);
+        scf_thr_kin, duration, inp, two_fermi, 0.0, false, pw_diag_thr, avg_iter, false);
     }
 
     // iteration of different ks_solver
@@ -157,7 +158,7 @@ TEST_F(ElecStatePrintTest, PrintEtot)
         testing::internal::CaptureStdout();
 
         elecstate::print_etot(ucell.magnet,elecstate,converged, iter, inp.scf_nmax, scf_thr,
-        scf_thr_kin, duration, inp, two_fermi, pw_diag_thr, avg_iter, print);
+        scf_thr_kin, duration, inp, two_fermi, 0.0, false, pw_diag_thr, avg_iter, print);
 
         output = testing::internal::GetCapturedStdout();
         if (inp.ks_solver == "cg")
@@ -225,7 +226,7 @@ TEST_F(ElecStatePrintTest, PrintEtotColorS2)
     GlobalV::MY_RANK = 0;
 
     elecstate::print_etot(ucell.magnet,elecstate,converged, iter, inp.scf_nmax, scf_thr,
-    scf_thr_kin, duration, inp, two_fermi, pw_diag_thr, avg_iter, print);
+    scf_thr_kin, duration, inp, two_fermi, 0.0, false, pw_diag_thr, avg_iter, print);
 
     delete elecstate.charge;
 }
@@ -255,7 +256,7 @@ TEST_F(ElecStatePrintTest, PrintEtotColorS4)
     GlobalV::MY_RANK = 0;
 
     elecstate::print_etot(ucell.magnet,elecstate, converged, iter, inp.scf_nmax, scf_thr, scf_thr_kin,
-    duration, inp, two_fermi, pw_diag_thr, avg_iter, print);
+    duration, inp, two_fermi, 0.0, false, pw_diag_thr, avg_iter, print);
 
     delete elecstate.charge;
 }
@@ -284,7 +285,7 @@ TEST_F(ElecStatePrintTest, PrintEtotSDFTPure)
 
     testing::internal::CaptureStdout();
     elecstate::print_etot(ucell.magnet, elecstate, converged, iter, inp.scf_nmax, scf_thr,
-                          scf_thr_kin, duration, inp, two_fermi, pw_diag_thr, avg_iter, print);
+                          scf_thr_kin, duration, inp, two_fermi, 0.0, false, pw_diag_thr, avg_iter, print);
     output = testing::internal::GetCapturedStdout();
     EXPECT_THAT(output, testing::HasSubstr("CT"));
 
@@ -315,9 +316,52 @@ TEST_F(ElecStatePrintTest, PrintEtotSDFTMixed)
 
     testing::internal::CaptureStdout();
     elecstate::print_etot(ucell.magnet, elecstate, converged, iter, inp.scf_nmax, scf_thr,
-                          scf_thr_kin, duration, inp, two_fermi, pw_diag_thr, avg_iter, print);
+                          scf_thr_kin, duration, inp, two_fermi, 0.0, false, pw_diag_thr, avg_iter, print);
     output = testing::internal::GetCapturedStdout();
     EXPECT_THAT(output, testing::HasSubstr("DA"));
 
+    delete elecstate.charge;
+}
+
+TEST_F(ElecStatePrintTest, OccupationResidualLogOnlyForOnsiteDftu)
+{
+    const std::string path = testing::TempDir() + "abacus-occupation-residual-print.log";
+    elecstate.charge = new Charge;
+    elecstate.charge->nrxx = 100;
+    elecstate.charge->nxyz = 1000;
+    inp.out_freq_elec = 1;
+    inp.nspin = 1;
+    GlobalV::MY_RANK = 0;
+    std::ofstream& running = GlobalV::ofs_running;
+    running.open(path);
+    for (const int method : {0, 1, 2})
+    {
+        inp.dft_plus_u = method;
+        elecstate::print_etot(ucell.magnet, elecstate, false, 1, inp.scf_nmax, 0.1,
+                              0.0, 0.0, inp, two_fermi, 0.125, true, 0.0, 0.0, false, -1.0);
+    }
+    inp.dft_plus_u = 1;
+    elecstate::print_etot(ucell.magnet, elecstate, false, 1, inp.scf_nmax, 0.1,
+                          0.0, 0.0, inp, two_fermi, 0.0, false, 0.0, 0.0, false, -1.0);
+    running.close();
+    std::ifstream log(path);
+    std::string line;
+    int residual_lines = 0;
+    bool numeric = false;
+    bool unavailable = false;
+    while (std::getline(log, line))
+    {
+        if (line.find("DFT+U occupation residual") != std::string::npos)
+        {
+            ++residual_lines;
+            numeric = numeric || line.find("0.125") != std::string::npos;
+            unavailable = unavailable || line.find("N/A") != std::string::npos;
+        }
+    }
+    EXPECT_EQ(residual_lines, 2);
+    EXPECT_TRUE(numeric);
+    EXPECT_TRUE(unavailable);
+    log.close();
+    std::remove(path.c_str());
     delete elecstate.charge;
 }

@@ -144,6 +144,15 @@ class Plus_U_Base
     /// Called only when the Hamiltonian needs a new occupation (not a fixed/file input).
     void update_occupation(int atom, int l, int spin, std::vector<double>& occupation);
 
+    /// Snapshot the input occupation and clear this iteration's residual sample.
+    void begin_occ_residual(const UnitCell& cell);
+    /// Accumulate a raw, pre-mixing residual; unavailable until an input reference exists.
+    void record_occ_residual(double residual);
+    /// Promote a sampled occupation to the reference for the next iteration.
+    void finish_occ_residual();
+    double get_occ_residual() const { return occ_residual_; }
+    bool occ_residual_valid() const { return occ_residual_valid_; }
+
     // --- Accessors for free-function interfaces (e.g. DFTU_BASE::cal_occ_pw) ---
     const std::string &get_device() const { return device; }
     const std::vector<double> &get_u_current_vec() const { return u_current; }
@@ -156,6 +165,10 @@ class Plus_U_Base
     // --- State flags ---
     // dftu can be calculated only after occ_mat is ready
     bool occmat_ready_ = false;
+    double occ_residual_ = 0.0;
+    bool occ_residual_valid_ = false;
+    bool occ_residual_reference_valid_ = false;
+    bool occ_residual_sampled_ = false;
 
   protected:
     // --- U values and orbital configuration (set in init_base) ---

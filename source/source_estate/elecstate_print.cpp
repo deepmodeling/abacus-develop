@@ -179,6 +179,8 @@ void print_etot(const Magnetism& magnet,
                 const double& duration,
                 const Input_para& inp,
                 const bool two_fermi,
+                const double occ_residual,
+                const bool occ_residual_valid,
                 const double& pw_diag_thr,
                 const double& avg_iter,
                 const bool print,
@@ -189,14 +191,26 @@ void print_etot(const Magnetism& magnet,
     const int nrxx = elec.charge->nrxx;
     const int nxyz = elec.charge->nxyz;
 
-    GlobalV::ofs_running << std::setprecision(6);
-    GlobalV::ofs_running << std::setiosflags(std::ios::right);
+    std::ofstream& running = GlobalV::ofs_running;
+    running << std::setprecision(6);
+    running << std::setiosflags(std::ios::right);
 
-    ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Electron density deviation", scf_thr);
+    ModuleBase::GlobalFunc::OUT(running, "Electron density deviation", scf_thr);
+    if (inp.dft_plus_u == 1)
+    {
+        if (occ_residual_valid)
+        {
+            ModuleBase::GlobalFunc::OUT(running, "DFT+U occupation residual", occ_residual);
+        }
+        else
+        {
+            ModuleBase::GlobalFunc::OUT(running, "DFT+U occupation residual", "N/A");
+        }
+    }
 
     if (inp.basis_type == "pw")
     {
-        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Diago Threshold", pw_diag_thr);
+        ModuleBase::GlobalFunc::OUT(running, "Diago Threshold", pw_diag_thr);
     }
 
     std::vector<std::string> titles;

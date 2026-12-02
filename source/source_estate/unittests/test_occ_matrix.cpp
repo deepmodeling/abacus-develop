@@ -5,6 +5,7 @@
 #include "source_cell/unitcell.h"
 #include "gtest/gtest.h"
 
+#include <stdexcept>
 #include <vector>
 
 // UnitCell's constructor/destructor reference Magnetism; provide the
@@ -357,4 +358,48 @@ TEST_F(OccMatrixTest, FlatLiveMatrixNspin1MixedOrbitals)
     {
         EXPECT_DOUBLE_EQ(occmat.mat(1, 2, 0).c[element], 200.0 + element);
     }
+}
+
+TEST_F(OccMatrixTest, ResidualIsMaximumBlockNormAndIgnoresUncorrelatedAtoms)
+{
+    make_cell({1, -1, 1}, {1, 0, 1}, {{0, 1}, {1}, {0, 1}}, 1);
+    const std::vector<int> channels = {1, -1, 1};
+    OccupationMatrix occ;
+    occ.init(cell, channels, 2, 1);
+    occ.set(0, 1, 0, 0, 0, 2.0);
+    occ.copy_to_save(cell, channels);
+    occ.set(0, 1, 0, 0, 0, 5.0);
+    occ.set(0, 1, 0, 0, 1, 4.0);
+    occ.set(2, 1, 1, 2, 2, 6.0);
+    EXPECT_DOUBLE_EQ(occ.cal_residual(cell, channels), 6.0);
+    std::vector<double> block(9, 0.0);
+    block[0] = 5.0;
+    block[1] = 4.0;
+    EXPECT_DOUBLE_EQ(occ.cal_residual_block(0, 1, 0, block), 5.0);
+    occ.copy_to_save(cell, channels);
+    EXPECT_DOUBLE_EQ(occ.cal_residual(cell, channels), 0.0);
+    EXPECT_THROW(occ.cal_residual_block(0, 1, 0, std::vector<double>(8)), std::invalid_argument);
+}
+
+TEST_F(OccMatrixTest, ResidualNspin1UsesPhysicalChannel)
+{
+    make_cell({1}, {1}, {{0, 1}}, 1);
+    OccupationMatrix occ;
+    occ.init(cell, {1}, 1, 1);
+    occ.copy_to_save(cell, {1});
+    occ.set(0, 1, 0, 0, 0, 3.0);
+    occ.set(0, 1, 0, 2, 0, 4.0);
+    occ.set(0, 1, 1, 0, 0, 100.0);
+    EXPECT_DOUBLE_EQ(occ.cal_residual(cell, {1}), 5.0);
+}
+
+TEST_F(OccMatrixTest, ResidualNspin4IncludesAllStoredPauliComponents)
+{
+    make_cell({1}, {1}, {{0, 1}}, 2);
+    OccupationMatrix occ;
+    occ.init(cell, {1}, 4, 2);
+    occ.copy_to_save(cell, {1});
+    occ.mat(0, 1, 0).c[0] = 3.0;
+    occ.mat(0, 1, 0).c[35] = 4.0;
+    EXPECT_DOUBLE_EQ(occ.cal_residual(cell, {1}), 5.0);
 }

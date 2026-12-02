@@ -41,9 +41,10 @@ void accumulate_occ_one_k(
 ///   4. applies occupation-matrix mixing when enabled
 ///   5. computes the effective potential and DFT+U energy
 ///
+/// Returns the occupation residual sampled before mixing.
 /// All state is passed explicitly so this function can be unit-tested
 /// without constructing a Plus_U_Base object.
-void cal_occ_pw(
+double cal_occ_pw(
     const void *psi_in,
     const ModuleBase::matrix &wg_in,
     const UnitCell &cell,

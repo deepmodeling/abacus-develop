@@ -63,7 +63,7 @@ void accumulate_occ_one_k(
     }
 }
 
-void cal_occ_pw(
+double cal_occ_pw(
     const void *psi_in,
     const ModuleBase::matrix &wg_in,
     const UnitCell &cell,
@@ -102,6 +102,8 @@ void cal_occ_pw(
     // reduce occ_mat across k-pools
     pw::reduce_occ_mat(cell, nspin, kpar, l_channel, occmat);
 
+    const double residual = occmat.cal_residual(cell, l_channel);
+
     // mixing: flatten the fresh occ, mix against the saved one, write back
     if (occ_mixer != nullptr && p_chgmix != nullptr)
     {
@@ -113,6 +115,7 @@ void cal_occ_pw(
     pw::compute_pot_uterm_and_energy(cell, nspin, u_current, l_channel, uterm_mat_index, occmat, uterm_mat, energy_u);
 
     ModuleBase::timer::end("Plus_U_Base", "cal_occ_pw");
+    return residual;
 }
 
 } // namespace DFTU_BASE

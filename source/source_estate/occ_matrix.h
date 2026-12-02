@@ -85,6 +85,12 @@ class OccupationMatrix
     void zero(const UnitCell& cell, const std::vector<int>& l_channel);
     void copy_to_save(const UnitCell& cell, const std::vector<int>& l_channel);
 
+    /// Maximum Frobenius norm of current minus saved occupation over correlated atom/spin blocks.
+    /// nspin=1 uses its physical channel; nspin=4 uses the complete stored Pauli block.
+    double cal_residual(const UnitCell& cell, const std::vector<int>& l_channel) const;
+    /// The same norm for a raw output block before it is overwritten by onsite mixing.
+    double cal_residual_block(int atom, int l, int spin, const std::vector<double>& output) const;
+
     // --- flat mixing buffer (de)serialization over all atoms ---
     /// write occ into uom at offsets given by index (split spin layout)
     void write_to_flat(const UnitCell& cell,
