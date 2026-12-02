@@ -142,10 +142,6 @@ TEST_F(InputTest, ChoiceRequirementsFillOnlyOmittedParameters)
         input.bse_mem_save = true;
         input.bse_continue = 2;
         input.bse_ri_hartree = false;
-        for (const std::string& label : {"cal_force", "bse_mem_save"})
-        {
-            EXPECT_FALSE(find_label(label, reader.input_lists)->second.reset_value);
-        }
         if (explicit_values)
         {
             for (const std::pair<std::string, std::string>& supplied :

@@ -1,5 +1,6 @@
 #include "source_io/module_parameter/input_domain.h"
 #include "source_io/module_parameter/input_item.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <gtest/gtest.h>
 #include <stdexcept>
