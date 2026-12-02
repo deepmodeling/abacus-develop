@@ -146,12 +146,20 @@ TEST_F(DFPTPhonSerialTest, EqualOccupationSubspaceRotationPreservesTheBilinear)
     {
         for (int ig = 0; ig < npwk; ++ig)
         {
-            states(0, band, ig) = std::complex<double>(std::sin(0.31 * ig + band), std::cos(0.17 * ig - band));
+            const double real_argument = 0.31 * ig + band;
+            const double imaginary_argument = 0.17 * ig - band;
+            const double real_part = std::sin(real_argument);
+            const double imaginary_part = std::cos(imaginary_argument);
+            states(0, band, ig) = std::complex<double>(real_part, imaginary_part);
         }
         responses[band].resize(kq.get_npwk());
         for (int ig = 0; ig < kq.get_npwk(); ++ig)
         {
-            responses[band][ig] = std::complex<double>(std::cos(0.13 * ig + band), std::sin(0.37 * ig - band));
+            const double real_argument = 0.13 * ig + band;
+            const double imaginary_argument = 0.37 * ig - band;
+            const double real_part = std::cos(real_argument);
+            const double imaginary_part = std::sin(imaginary_argument);
+            responses[band][ig] = std::complex<double>(real_part, imaginary_part);
         }
         data_.set_dpsi(0, 0, band, responses[band]);
     }

@@ -1,7 +1,7 @@
 """Compare complete pre-ASR complex force constants from ABACUS dyn files.
 
 This audit is independent of frequencies, ASR, LO-TO and symmetry projection.
-Both calculation logs are required so an unconverged response cannot pass by
+Both stdout and warning logs are required so an unconverged response cannot pass by
 leaving behind a numerically plausible dyn file. No third-party Python modules.
 """
 
@@ -116,11 +116,61 @@ def compare(left, right, atol, rtol):
             "relative_frobenius": relative, "atol": atol, "rtol": rtol}
 
 
-def validate_log(path):
+def validate_log(path, warning_path):
     text = Path(path).read_text(encoding="utf-8")
-    if ("DFPT phonon frequencies at q #" not in text
-            or re.search(r"NOT\s+converged|did not converge|WARNING_QUIT|not insulating", text, re.I)):
-        raise ValueError(f"{path}: missing completed response or reported failure")
+    warnings = Path(warning_path).read_text(encoding="utf-8")
+    if "DFPT phonon frequencies at q #" not in text:
+        raise ValueError(f"{path}: missing completed response")
+    failure = r"NOT\s+converged|did not converge|WARNING_QUIT|not insulating|convergence has NOT been achieved"
+    for name, contents in ((path, text), (warning_path, warnings)):
+        if re.search(failure, contents, re.I):
+            raise ValueError(f"{name}: reported convergence failure")
+
+
+def read_tensors(path):
+    """Read the raw epsilon and E-U Born blocks, before tensor symmetrization."""
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    nat = len(read_dyn(path)["atoms"])
+    position = lines.index("     Dielectric Tensor:") + 1
+
+    def next_nonempty():
+        nonlocal position
+        while position < len(lines) and not lines[position].strip():
+            position += 1
+        if position == len(lines):
+            raise ValueError(f"{path}: truncated polar tensors")
+        line = lines[position].strip()
+        position += 1
+        return line
+
+    epsilon = [numbers(next_nonempty(), 3) for _ in range(3)]
+    if next_nonempty() != "Effective Charges E-U: Z_{alpha}{s,beta}":
+        raise ValueError(f"{path}: missing E-U Born charges")
+    born = []
+    for atom in range(1, nat + 1):
+        if re.fullmatch(r"atom #\s*" + str(atom), next_nonempty()) is None:
+            raise ValueError(f"{path}: invalid Born atom order")
+        born.append([numbers(next_nonempty(), 3) for _ in range(3)])
+    return {"epsilon": epsilon, "born": born}
+
+
+def compare_tensors(left, right, atol, rtol):
+    if not all(math.isfinite(v) and v >= 0 for v in (atol, rtol)):
+        raise ValueError("tensor tolerances must be finite and nonnegative")
+    result = {}
+    for label in ("epsilon", "born"):
+        if label == "epsilon":
+            a = [v for row in left[label] for v in row]
+            b = [v for row in right[label] for v in row]
+        else:
+            a = [v for atom in left[label] for row in atom for v in row]
+            b = [v for atom in right[label] for row in atom for v in row]
+        if len(a) != len(b) or not a:
+            raise ValueError(f"different {label} tensor shapes")
+        result[label] = {"passed": all(abs(x-y) <= atol + rtol*abs(y) for x, y in zip(a, b)),
+                         "max_abs": max(abs(x-y) for x, y in zip(a, b))}
+    result["passed"] = all(result[label]["passed"] for label in ("epsilon", "born"))
+    return result
 
 
 def main():
@@ -129,12 +179,16 @@ def main():
     parser.add_argument("right")
     parser.add_argument("--left-log", required=True)
     parser.add_argument("--right-log", required=True)
+    parser.add_argument("--left-warning-log", help="default: warning.log beside the left dyn file")
+    parser.add_argument("--right-warning-log", help="default: warning.log beside the right dyn file")
     parser.add_argument("--atol", type=float, required=True)
     parser.add_argument("--rtol", type=float, required=True)
     args = parser.parse_args()
     try:
-        validate_log(args.left_log)
-        validate_log(args.right_log)
+        left_warning = args.left_warning_log or Path(args.left).parent / "warning.log"
+        right_warning = args.right_warning_log or Path(args.right).parent / "warning.log"
+        validate_log(args.left_log, left_warning)
+        validate_log(args.right_log, right_warning)
         result = compare(read_dyn(args.left), read_dyn(args.right), args.atol, args.rtol)
     except (ValueError, IndexError, OSError) as error:
         parser.exit(2, f"DFPT matrix audit failed: {error}\n")

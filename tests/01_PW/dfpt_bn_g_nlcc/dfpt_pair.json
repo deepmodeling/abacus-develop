@@ -1,0 +1,9 @@
+{
+  "partner": "dfpt_bn_g_nlcc_full",
+  "dyn": "OUT.autotest/dyn.q0",
+  "atol": 2e-07,
+  "rtol": 1e-07,
+  "tensors": true,
+  "tensor_atol": 2e-06,
+  "tensor_rtol": 1e-06
+}

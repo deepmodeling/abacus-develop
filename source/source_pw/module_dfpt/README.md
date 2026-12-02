@@ -82,3 +82,5 @@ and linear-response thresholds. A finite real-space XC grid may break
 fractional-translation equivalence even in the full-mesh reference; retain
 that residual and test a compatible finer grid instead of hiding it behind
 ASR or relaxing an existing reference.
+
+Validation audits read both stdout and `OUT.<suffix>/warning.log`; a missing warning stream or an unconverged response is a failure. `compare_dfpt_dyn.py` locates warning.log next to each dyn file by default (`--left-warning-log`/`--right-warning-log` override it). Autotest runs opted-in `dfpt_pair.json` raw matrix, dielectric and E-U Born comparisons after all selected workers finish; select both pair members to enable the comparison. The anisotropic Si and polar B-NLCC BN pairs exercise this check.
