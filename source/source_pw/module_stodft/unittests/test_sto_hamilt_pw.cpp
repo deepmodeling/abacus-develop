@@ -33,6 +33,19 @@ template class hamilt::HamiltPW<std::complex<float>, base_device::DEVICE_CPU>;
 template class hamilt::HamiltPW<std::complex<double>, base_device::DEVICE_GPU>;
 template class hamilt::HamiltPW<std::complex<float>, base_device::DEVICE_GPU>;
 
+template <typename FPTYPE, typename Device>
+void pseudopot_cell_vnl::getvnl(Device*, const UnitCell&, const int&,
+                              const ModuleBase::Vector3<double>&, std::complex<FPTYPE>*) const
+{
+    ADD_FAILURE() << "Hamiltonian application test must not request nonlocal projectors";
+}
+template void pseudopot_cell_vnl::getvnl<double, base_device::DEVICE_CPU>(
+    base_device::DEVICE_CPU*, const UnitCell&, const int&,
+    const ModuleBase::Vector3<double>&, std::complex<double>*) const;
+template void pseudopot_cell_vnl::getvnl<float, base_device::DEVICE_CPU>(
+    base_device::DEVICE_CPU*, const UnitCell&, const int&,
+    const ModuleBase::Vector3<double>&, std::complex<float>*) const;
+
 /************************************************
  *  unit test of hamilt_sto_pw.cpp
  * - Tested Functions:

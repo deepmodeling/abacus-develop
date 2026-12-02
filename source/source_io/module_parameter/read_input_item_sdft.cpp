@@ -165,6 +165,7 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("npart_sto");
+        item.domain.set_rule("value>=1");
         item.annotation = "Reduce memory when calculating Stochastic DOS";
         item.category = "Electronic structure (SDFT)";
         item.type = "Integer";

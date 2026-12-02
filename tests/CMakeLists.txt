@@ -15,3 +15,5 @@ add_subdirectory(17_DS_DFTU)
 if(ENABLE_MLALGO)
   add_subdirectory(09_DeePKS)
 endif()
+
+add_subdirectory(18_SDFT_FAST)

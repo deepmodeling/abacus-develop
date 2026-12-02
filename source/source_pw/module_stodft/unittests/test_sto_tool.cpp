@@ -1,8 +1,14 @@
 #include "../sto_tool.h"
 #include "source_pw/module_pwdft/dftu_base.h"
-#include "mpi.h"
+#include <sstream>
+#include "source_base/parallel_reduce.h"
 
 #include <gtest/gtest.h>
+
+// This target tests the serial checker, even in an MPI-enabled build whose
+// shared base object library contains MPI reductions. A one-rank sum is a no-op.
+template <>
+void Parallel_Reduce::reduce_pool<double>(double&) {}
 
 /************************************************
  *  unit test of sto_tool.cpp
@@ -35,10 +41,38 @@ StoHamiltPW<T, Device>::StoHamiltPW(elecstate::Potential* pot_in,
                                     Real* emax_in)
     : hamilt::HamiltPW<T, Device>(pot_in, wfc_basis, p_kv, nlpp, nullptr, ucell, nullptr), ngk(p_kv->ngk)
 {
+    basis_context = wfc_basis;
+    emin = emin_in;
+    emax = emax_in;
 }
 
 template <typename T, typename Device>
 void StoHamiltPW<T, Device>::hPsi_norm(const T* psi_in, T* hpsi, const int& nbands){}
+
+template <typename T, typename Device>
+void StoHamiltPW<T, Device>::hPsi(const T* in, T* out, const int& bands)
+{
+    const int lda = basis_context->npwk_max;
+    for (int band = 0; band < bands; ++band)
+    {
+        for (int i = 0; i < lda; ++i) { out[band * lda + i] = static_cast<Real>(basis_context->gk2[i]) * in[band * lda + i]; }
+    }
+}
+
+template <typename T, typename Device>
+ModuleIO::NonlocalBounds StoHamiltPW<T, Device>::spectral_bounds(const int) const
+{
+    ModuleIO::NonlocalBounds result;
+    result.lo = basis_context->gk2[0];
+    result.hi = basis_context->gk2[2];
+    result.ok = true;
+    return result;
+}
+
+template <typename T, typename Device>
+Stochastic_WF<T, Device>::Stochastic_WF() {}
+template <typename T, typename Device>
+Stochastic_WF<T, Device>::~Stochastic_WF() { delete chi0; delete[] nchip; }
 
 template class hamilt::HamiltPW<std::complex<double>, base_device::DEVICE_CPU>;
 template class StoHamiltPW<std::complex<double>, base_device::DEVICE_CPU>;
@@ -113,4 +147,38 @@ TEST_F(TestStoTool, gatherchi)
     psi::Psi<std::complex<float>>* p_chi
         = gatherchi_op<float, base_device::DEVICE_CPU>()(chi, chi_all, npwx, nrecv_sto, displs_sto, perbands_sto);
     EXPECT_EQ(p_chi, &chi);
+}
+
+TEST_F(TestStoTool, PostprocessingCheckerSeesMissingDirectionAndPositiveShift)
+{
+    for (const double shift : {0.0, 10.0})
+    {
+        ModulePW::PW_Basis_K basis;
+        basis.npwk_max = 4;
+        basis.gk2 = new double[4]{0.5 + shift, 1.0 + shift, 4.0 + shift, 0.0};
+        K_Vectors kv;
+        kv.set_nks(1);
+        kv.ngk = {3};
+        Stochastic_WF<std::complex<double>> orbitals;
+        orbitals.npwx = 4;
+        orbitals.nchip = new int[1]{2};
+        orbitals.chi0 = new psi::Psi<std::complex<double>>(1, 2, 4, kv.ngk, true);
+        orbitals.chi0->zero_out();
+        (*orbitals.chi0)(0, 0, 0) = 1.0;
+        (*orbitals.chi0)(0, 1, 1) = 1.0;
+        double lo = shift;
+        double hi = shift + 2.0;
+        StoHamiltPW<std::complex<double>> h(nullptr, &basis, &kv, nullptr, nullptr, 1, &lo, &hi);
+        std::ostringstream log;
+        // The first two complete-basis orbitals cannot see the eigenvalue 4+shift.
+        check_che_op<double, base_device::DEVICE_CPU>()(40, lo, hi, &kv, &orbitals, &h, log);
+        EXPECT_LE(lo, 0.5 + shift);
+        EXPECT_GE(hi, 4.0 + shift);
+        lo = 0.0;
+        hi = 0.0;
+        check_che_op<double, base_device::DEVICE_CPU>()(40, 0.0, 0.0, &kv, &orbitals, &h, log);
+        EXPECT_GT(lo, shift);
+        EXPECT_LE(lo, 0.5 + shift);
+        EXPECT_GE(hi, 4.0 + shift);
+    }
 }

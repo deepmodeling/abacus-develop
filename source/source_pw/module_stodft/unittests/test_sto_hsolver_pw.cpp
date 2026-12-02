@@ -140,7 +140,7 @@ template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::checkemm(const int& ik,
                                           const int istep,
                                           const int iter,
-                                          Stochastic_WF<T, Device>& stowf)
+                                          Stochastic_WF<T, Device>& stowf, const double smearing_sigma, std::ostream& log)
 {
     // do something to verify this function has been called
     stowf.nchi++;
@@ -189,6 +189,20 @@ void Stochastic_Iter<T, Device>::cal_storho(const UnitCell& ucell,
                                              ModulePW::PW_Basis_K* wfc_basis)
 {
 }
+template <typename T, typename Device>
+double Stochastic_Iter<T, Device>::polynomial_growth() const { return 1.0; }
+
+template <typename T, typename Device>
+ModuleIO::NonlocalBounds StoHamiltPW<T, Device>::spectral_bounds(const int) const
+{
+    ModuleIO::NonlocalBounds result;
+    result.lo = -1.0;
+    result.hi = 1.0;
+    result.ok = true;
+    return result;
+}
+template ModuleIO::NonlocalBounds StoHamiltPW<std::complex<double>, base_device::DEVICE_CPU>::spectral_bounds(const int) const;
+
 template class Stochastic_Iter<std::complex<double>, base_device::DEVICE_CPU>;
 
 Charge::Charge(){};
@@ -406,18 +420,30 @@ class TestStoHSolverPW : public ::testing::Test
 #ifdef __MPI
 #include "source_base/parallel_comm.h"
 #include "source_base/timer.h"
-#include "mpi.h"
+#include "source_base/parallel_global.h"
 int main(int argc, char** argv)
 {
     ModuleBase::timer::disable();
-    MPI_Init(&argc, &argv);
+    int size = 1;
+    int rank = 0;
+    int threads = 1;
+    int band_size = 1;
+    int band_rank = 0;
+    int band_group = 0;
+    int pool_size = 1;
+    int pool_rank = 0;
+    int pool = 0;
+    Parallel_Global::read_pal_param(argc, argv, size, threads, rank);
+    Parallel_Global::init_pools(size, rank, 1, 1, band_size, band_rank, band_group,
+                               pool_size, pool_rank, pool);
+    int group_rank = 0;
+    int group_size = 1;
+    int group_color = 0;
+    Parallel_Global::split_grid_world(1, size, rank, group_rank, group_size);
+    Parallel_Global::split_diag_world(1, size, rank, group_rank, group_size, group_color);
     testing::InitGoogleTest(&argc, argv);
-
-    MPI_Comm_split(MPI_COMM_WORLD, 0, 1, &BP_WORLD);
     int result = RUN_ALL_TESTS();
-
-    MPI_Comm_free(&BP_WORLD);
-    MPI_Finalize();
+    Parallel_Global::finalize_mpi();
 
     return result;
 }
