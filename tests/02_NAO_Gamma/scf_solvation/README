@@ -1,2 +1,3 @@
-test inplicit solvation model correction for H2O, lcao
-
+Test implicit solvation model on H2O, gamma-only LCAO.
+System H2/O1 (3 atoms); calc=scf, force, stress, ecutwfc=5, Gamma-only.
+Files - refs: result.ref.

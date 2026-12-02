@@ -1,7 +1,6 @@
 INPUT_PARAMETERS 
 suffix            autotest
 calculation       scf
-ks_solver         genelpa
 gamma_only        1
 cal_stress        1
 cal_force         1

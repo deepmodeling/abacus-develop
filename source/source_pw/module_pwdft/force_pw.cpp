@@ -17,6 +17,8 @@
 #include "source_cell/module_symmetry/symmetry.h"
 #include "source_estate/module_pot/efield.h"
 #include "source_estate/module_pot/gatefield.h"
+#include "source_estate/module_pot/pot_periodic_dipole.h"
+#include "source_estate/module_pot/td_field_manager.h"
 #include "source_hamilt/module_ewald/h_ewald_pw.h"
 #include "source_hamilt/module_surchem/surchem.h"
 #include "source_hamilt/module_vdw/vdw.h"
@@ -200,6 +202,17 @@ void Forces<FPTYPE, Device>::cal_force(
         }
     }
 
+    const auto& input = PARAM.inp;
+    const auto* fields = elec.pot->td_field_manager();
+    const bool has_periodic_dipole = input.td_vext && fields && fields->gauge() == 3;
+    if (has_periodic_dipole)
+    {
+        // An external dipole can exert a net force on the ions.
+        ModuleBase::matrix dipole_force(nat, 3);
+        elecstate::PotPeriodicDipole::compute_force(ucell, *rho_basis, *fields, dipole_force);
+        force += dipole_force;
+    }
+
     if (ModuleSymmetry::Symmetry::symm_flag == 1)
     {
         ModuleSymmetry::symmetrize_force_cartesian(p_symm, this->nat, ucell.a1, ucell.a2, ucell.a3, force);
@@ -210,11 +223,11 @@ void Forces<FPTYPE, Device>::cal_force(
     // the assembled forces (same convention as the LCAO force assembly).
     const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(this->nat, force);
 
-    if (PARAM.inp.gate_flag || PARAM.inp.efield_flag)
+    if (input.gate_flag || input.efield_flag)
     {
         GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
     }
-    else
+    else if (!has_periodic_dipole)
     {
         ModuleBase::remove_net_force(this->nat, force);
     }

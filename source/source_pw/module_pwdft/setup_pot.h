@@ -7,6 +7,7 @@
 #include "source_estate/elecstate.h"
 #include "source_hamilt/hamilt.h"
 #include "source_pw/module_pwdft/vl_pw.h"
+#include "source_pw/module_pwdft/vsep_pw.h"
 
 class pseudopot_cell_vnl;
 

@@ -89,11 +89,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     {
         td_field_manager_->read_restart(PARAM.globalv.global_readin_dir);
     }
-    if (inp.out_efield && GlobalV::MY_RANK == 0)
+    const bool is_root = GlobalV::MY_RANK == 0;
+    if (inp.out_efield && is_root)
     {
-        ModuleIO::prep_td_field_out(output_dir, *td_field_manager_, inp.mdp.md_restart);
+        ModuleIO::prep_td_field_out(output_dir, *td_field_manager_, inp.mdp.md_restart, GlobalV::ofs_running);
     }
-    if (inp.out_vecpot && GlobalV::MY_RANK == 0)
+    if (inp.out_vecpot && is_root)
     {
         if (inp.init_vecpot)
         {
@@ -150,7 +151,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     }
     // Prepare the endpoint field before before_scf initializes the potential and constructs TD operators.
     const int first_estep = this->totstep + 1;
-    if (this->inp_->td_stype == 0 || first_estep == 0)
+    if (!td_field_manager_->uses_vector_potential() || first_estep == 0)
     {
         td_field_manager_->prepare_sample(first_estep);
     }
@@ -216,7 +217,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         this->totstep++;
         this->print_step();
         // update At
-        if (this->inp_->td_stype > 0)
+        if (td_field_manager_->uses_vector_potential())
         {
             if (this->totstep == 0)
             {
@@ -242,8 +243,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
             ModuleBase::GlobalFunc::OUT(
                 GlobalV::ofs_running, "Cartesian vector potential Az(t)", td_p->endpoint_A()[2]);
         }
-
-        if (this->inp_->td_stype == 0)
+        else
         {
             td_field_manager_->prepare_sample(this->totstep);
         }

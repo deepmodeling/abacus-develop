@@ -1,1 +1,3 @@
-DFTU + U-Ramping + NSPIN2 AFM, Fe2O2, multi-k case
+Test DFT+U with U-ramping, AFM FeO (nspin=2).
+System Fe1/O1 (2 atoms); calc=scf, nspin=2, DFT+U, symmetry=0, force, stress, ecutwfc=10, Gamma 2x1x1.
+Files - refs: result.ref.

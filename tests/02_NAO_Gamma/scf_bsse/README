@@ -1,1 +1,3 @@
-Testing BSSE for N2
+Test BSSE counterpoise correction on N2 dimer (one ghost atom), gamma-only.
+System N1/N_empty1 (2 atoms); calc=scf, nspin=2, ecutwfc=10, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.

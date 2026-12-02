@@ -1,0 +1,5 @@
+# time(fs) source_dipole_moment(e*Bohr); Cartesian direction=3; source(Bohr)=9.6999999999999993 7.5 8.5875000000000004; sigma(Bohr)=0.80000000000000004; periodic_3d zero_mean_field
+  0.000000   0.000000000000e+00
+  0.020000   3.000000000000e-02
+  0.040000   1.984543966948e-02
+  0.060000   5.744855850440e-03
