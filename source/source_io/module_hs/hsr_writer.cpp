@@ -384,6 +384,168 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
     }
 }
 
+namespace
+{
+/// Build a compact H(R) on the sparse pattern of S(R): for every (atom_i,
+/// atom_j, R) present in sr_serial, copy the corresponding block from
+/// hr_serial. Blocks of sr_serial missing in hr_serial are left as zeros
+/// (they correspond to atom pairs where the Hamiltonian has no contribution
+/// within the overlap cutoff) and a warning is issued.
+template <typename TR>
+void build_compact_hr(const hamilt::HContainer<TR>& sr_serial,
+                      const hamilt::HContainer<TR>& hr_serial,
+                      hamilt::HContainer<TR>& hr_compact)
+{
+    int n_missing = 0;
+    for (size_t iap = 0; iap < sr_serial.size_atom_pairs(); ++iap)
+    {
+        const hamilt::AtomPair<TR>& sr_pair = sr_serial.get_atom_pair(iap);
+        const int iat1 = sr_pair.get_atom_i();
+        const int iat2 = sr_pair.get_atom_j();
+        for (size_t iR = 0; iR < sr_pair.get_R_size(); ++iR)
+        {
+            const ModuleBase::Vector3<int> R_index = sr_pair.get_R_index(iR);
+            hr_compact.insert_pair(iat1, iat2, R_index);
+        }
+    }
+    hr_compact.allocate(nullptr, true);
+
+    for (size_t iap = 0; iap < hr_compact.size_atom_pairs(); ++iap)
+    {
+        hamilt::AtomPair<TR>& compact_pair = hr_compact.get_atom_pair(iap);
+        const int iat1 = compact_pair.get_atom_i();
+        const int iat2 = compact_pair.get_atom_j();
+        const hamilt::AtomPair<TR>* hr_pair = hr_serial.find_pair(iat1, iat2);
+        for (size_t iR = 0; iR < compact_pair.get_R_size(); ++iR)
+        {
+            const ModuleBase::Vector3<int> R_index = compact_pair.get_R_index(iR);
+            TR* dst = compact_pair.get_pointer(iR);
+            const TR* src = nullptr;
+            int block_size = 0;
+            if (hr_pair != nullptr)
+            {
+                const int hr_ir = hr_pair->find_R(R_index);
+                if (hr_ir >= 0)
+                {
+                    const std::tuple<std::vector<int>, TR*> info
+                        = hr_pair->get_matrix_values(hr_ir);
+                    const std::vector<int>& idx = std::get<0>(info);
+                    block_size = idx[1] * idx[3];
+                    src = std::get<1>(info);
+                }
+            }
+            if (src == nullptr)
+            {
+                // Block exists in S(R) but not in H(R): leave zeros.
+                ++n_missing;
+                continue;
+            }
+            for (int i = 0; i < block_size; ++i)
+            {
+                dst[i] = src[i];
+            }
+        }
+    }
+    if (n_missing > 0)
+    {
+        ModuleBase::WARNING("ModuleIO::write_hsr_compact",
+                            std::to_string(n_missing)
+                                + " (atom-pair, R) block(s) present in S(R) were not found in H(R); "
+                                  "they are written as zeros in the compact output.");
+    }
+}
+} // namespace
+
+template <typename TR>
+void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
+                                  const hamilt::HContainer<TR>* sr,
+                                  const UnitCell* ucell,
+                                  const int precision,
+                                  const Parallel_Blkcyclic& paraV,
+                                  const int out_app_flag,
+                                  const bool gamma_only,
+                                  const int* iat2iwt,
+                                  const int nat,
+                                  const int istep,
+                                  const std::string& global_out_dir,
+                                  const elecstate::Efermi& eferm,
+                                  std::ofstream& ofs_running)
+{
+    const int nspin = hr_vec.size();
+    assert(nspin > 0);
+    // For nspin = 4 (SOC), getHR_vector() returns a single HContainer<complex>
+    // whose basis is the 2N x 2N spinor super-matrix; each (atom_i, atom_j)
+    // block is (2*nw_i) x (2*nw_j) and already matches DeepH's spinful layout.
+    // We therefore fall through the same single-file path as nspin = 1.
+    // Mode 1 appends to the fixed file; only mode 2 embeds the step in the name.
+    const bool append = (out_app_flag == 1);
+    const bool numbered = (out_app_flag == 2);
+    const std::string representation_note
+        = gamma_only
+              ? "gamma-only folded matrix; stored R-space contributions are summed into R = (0, 0, 0)"
+              : "";
+
+    // Gather S(R) to rank 0 once; its sparse pattern defines the compact output.
+    const int nbasis = sr->get_nbasis();
+#ifdef __MPI
+    Parallel_Orbitals serialV;
+    serialV.para_2d().set_serial(nbasis, nbasis);
+    serialV.set_atomic_trace(iat2iwt, nat, nbasis);
+    hamilt::HContainer<TR> sr_serial(&serialV);
+    hamilt::gatherParallels(*sr, &sr_serial, 0);
+#else
+    hamilt::HContainer<TR> sr_serial(*sr);
+#endif
+
+    for (int ispin = 0; ispin < nspin; ispin++)
+    {
+#ifdef __MPI
+        hamilt::HContainer<TR> hr_serial(&serialV);
+        hamilt::gatherParallels(*hr_vec[ispin], &hr_serial, 0);
+#else
+        hamilt::HContainer<TR> hr_serial(*hr_vec[ispin]);
+#endif
+
+        if (GlobalV::MY_RANK == 0)
+        {
+            // Build the compact container on the serial layout so the sparse
+            // pattern matches sr_serial exactly. With MPI, reuse serialV;
+            // without MPI, copy-construct from sr_serial to inherit the layout.
+#ifdef __MPI
+            hamilt::HContainer<TR> hr_compact(&serialV);
+#else
+            hamilt::HContainer<TR> hr_compact(sr_serial);
+#endif
+            build_compact_hr(sr_serial, hr_serial, hr_compact);
+
+            // hrs{ispin+1}_comp_nao.csr, with an optional g{step} suffix in mode 2.
+            std::string fname = "hrs" + std::to_string(ispin + 1);
+            if (numbered && istep >= 0)
+            {
+                fname += "g" + std::to_string(istep + 1);
+            }
+            fname += "_comp_nao.csr";
+            fname = global_out_dir + fname;
+            const double efermi_eV = eferm.get_efval(ispin) * ModuleBase::Ry_to_eV;
+            write_hcontainer_csr(
+                fname, ucell, precision, &hr_compact, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true);
+            ModuleIO::write_matrix_notice(ofs_running, "H(R) compact", ispin, nspin, fname);
+        }
+    }
+
+    // Output the overlap matrix alongside H(R) compact; its sparse pattern is
+    // exactly the one H(R) was restricted to, so the DeepH converter can use
+    // the same atom_pairs array for both files. S(R) is complete overlap data,
+    // so it keeps the standard sr_nao.csr name.
+    if (GlobalV::MY_RANK == 0)
+    {
+        const std::string s_fname = global_out_dir + sr_gen_fname(numbered, istep, 1);
+        write_hcontainer_csr(
+            s_fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false);
+        ModuleIO::write_matrix_notice(ofs_running, "S(R)", s_fname);
+    }
+}
+
 // Explicit instantiations
 template bool ModuleIO::write_hcontainer_csr<double>(
     const std::string&, const UnitCell*, const int,
@@ -407,5 +569,18 @@ template void ModuleIO::write_hsr<std::complex<double>>(
     const std::vector<hamilt::HContainer<std::complex<double>>*>&,
     const hamilt::HContainer<std::complex<double>>*,
     const UnitCell*, const int, const int, const Parallel_Blkcyclic&,
+    const int, const bool, const int*, const int, const int,
+    const std::string&, const elecstate::Efermi&, std::ofstream&);
+
+template void ModuleIO::write_hsr_compact<double>(
+    const std::vector<hamilt::HContainer<double>*>&,
+    const hamilt::HContainer<double>*,
+    const UnitCell*, const int, const Parallel_Blkcyclic&,
+    const int, const bool, const int*, const int, const int,
+    const std::string&, const elecstate::Efermi&, std::ofstream&);
+template void ModuleIO::write_hsr_compact<std::complex<double>>(
+    const std::vector<hamilt::HContainer<std::complex<double>>*>&,
+    const hamilt::HContainer<std::complex<double>>*,
+    const UnitCell*, const int, const Parallel_Blkcyclic&,
     const int, const bool, const int*, const int, const int,
     const std::string&, const elecstate::Efermi&, std::ofstream&);
