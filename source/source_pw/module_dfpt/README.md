@@ -123,3 +123,5 @@ and linear-response thresholds. A finite real-space XC grid may break
 fractional-translation equivalence even in the full-mesh reference; retain
 that residual and test a compatible finer grid instead of hiding it behind
 ASR or relaxing an existing reference.
+
+Finite-q response NSCF solves retain up to the requested ground-state band count within each actual k/k+q basis capacity, and require all occupied states to fit. Extra computed empty states are retained for validation; missing empty bands are not represented by padded zero eigenvalues. The insulating gap is checked over the combined k and k+q spectra before the Sternheimer solve, so separately gapped meshes with cross-mesh occupied/empty overlap are rejected.
