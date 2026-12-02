@@ -86,7 +86,8 @@ TEST(WriteDmr, GenFnameKeepsCurrentContract)
     EXPECT_EQ(ModuleIO::dmr_gen_fname(1, 0, true, -1), "dmrs1_nao.csr");
     EXPECT_EQ(ModuleIO::dmr_gen_fname(1, 1, false, 2), "dmrs2_nao.csr");
     EXPECT_EQ(ModuleIO::dmr_gen_fname(1, 1, true, 2), "dmrs2g3_nao.csr");
-    EXPECT_EQ(ModuleIO::dmr_gen_fname(2, 0, true, 5), "dmrs1_nao.npz");
+    EXPECT_EQ(ModuleIO::dmr_gen_fname(2, 0, false, 5), "dmrs1_nao.npz");
+    EXPECT_EQ(ModuleIO::dmr_gen_fname(2, 0, true, 5), "dmrs1g6_nao.npz");
 }
 
 TEST(WriteDmr, CsrHeaderKeepsCurrentFormat)

@@ -320,14 +320,14 @@ run_mat_props() {
     run_and_record_status "$props_result_file" "OutputSRNPZ_pass" test -f OUT.autotest/sr_nao.npz
   fi
 
-  if { ! test -z "$out_hr_npz" && [ "$out_hr_npz" == 1 ]; } ||
-    { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } ||
+  if { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } ||
     { ! test -z "$out_hsr_npz" && [ "$out_hsr_npz" == 1 ]; }; then
     run_and_record_status "$props_result_file" "OutputHRNPZ_pass" test -f OUT.autotest/hrs1_nao.npz
   fi
 
-  if ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; then
-    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/output_DM0.npz
+  if { ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; } ||
+    { ! test -z "$out_dmr" && [ "$out_dmr" == 2 ]; }; then
+    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/dmrs1_nao.npz
   fi
 
   #-----------------------------------

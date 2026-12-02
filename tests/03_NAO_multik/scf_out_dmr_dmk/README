@@ -1,1 +1,3 @@
-test SG15 pseudopotential and orbital for structure containing f electron, symmetry=on
+Test out_dmr and out_dmk output for Ce (f electron, UPF201), symmetry=1.
+System Ce1 (1 atom); calc=scf, symmetry=1, ecutwfc=10, Gamma 1x3x1.
+Files - refs: dmrs1_nao.csr.ref, result.ref.
