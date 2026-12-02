@@ -319,13 +319,13 @@ TEST_F(InputTest, ValidateNoncollinearSpin)
 
     expect_invalid_input("noncolin_missing_nspin_INPUT",
                          "noncolin 1\n",
-                         "Requires nspin==4");
+                         "the following is required:\n  nspin = 4");
     expect_invalid_input("noncolin_invalid_nspin_INPUT",
                          "noncolin 1\nnspin 2\n",
-                         "Requires nspin==4");
+                         "the following is required:\n  nspin = 4");
     expect_invalid_input("soc_missing_nspin_INPUT",
                          "lspinorb 1\n",
-                         "Requires nspin==4");
+                         "the following is required:\n  nspin = 4");
 }
 
 TEST_F(InputTest, ValidateSdftStochasticBands)
@@ -435,7 +435,7 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
                          "Invalid INPUT parameter 'deepks_out_freq_elec': supplied '-1'. Expected one Integer satisfying value>=0.");
     expect_invalid_input("deepks_freq_missing_base_INPUT",
                          "deepks_out_freq_elec 2\n",
-                         "Requires deepks_out_base!=none");
+                         "the following is required:\n  deepks_out_base != none");
 
     Parameter enabled_param;
     testing::internal::CaptureStdout();

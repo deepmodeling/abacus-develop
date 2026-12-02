@@ -336,18 +336,18 @@ TEST_F(InputTest, RejectInvalidMemSaver)
             testing::internal::CaptureStdout();
             EXPECT_EXIT(reader.read_parameters(param, filename), testing::ExitedWithCode(1), "");
             const std::string diagnostic = testing::internal::GetCapturedStdout();
-            const std::string invalid_value = "Invalid INPUT parameter 'mem_saver'";
-            EXPECT_THAT(diagnostic, testing::HasSubstr(invalid_value));
             EXPECT_THAT(diagnostic, testing::HasSubstr("input-main.html#mem-saver"));
             if (value == 1)
             {
-                EXPECT_THAT(diagnostic, testing::HasSubstr("mem_saver=1"));
-                const std::string invalid_mode = "calculation=" + calculation;
+                EXPECT_THAT(diagnostic, testing::HasSubstr("INPUT requirement not satisfied for 'mem_saver'"));
+                EXPECT_THAT(diagnostic, testing::HasSubstr("mem_saver = 1"));
+                const std::string invalid_mode = "calculation = " + calculation;
                 EXPECT_THAT(diagnostic, testing::HasSubstr(invalid_mode));
-                EXPECT_THAT(diagnostic, testing::HasSubstr("Requires mem_saver==0"));
+                EXPECT_THAT(diagnostic, testing::HasSubstr("the following is required:\n  mem_saver = 0"));
             }
             else
             {
+                EXPECT_THAT(diagnostic, testing::HasSubstr("Invalid INPUT parameter 'mem_saver'"));
                 const std::string supplied = "supplied '" + std::to_string(value) + "'";
                 EXPECT_THAT(diagnostic, testing::HasSubstr(supplied));
                 EXPECT_THAT(diagnostic, testing::HasSubstr("from {0, 1}"));
@@ -1192,7 +1192,7 @@ TEST_F(InputTest, Item_test)
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("Requires device==cpu"));
+        EXPECT_THAT(output, testing::HasSubstr("the following is required:\n  device = cpu"));
 #ifdef __ELPA
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
@@ -1218,17 +1218,19 @@ TEST_F(InputTest, Item_test)
 
         TestParameters::input(param).ks_solver = "genelpa";
         TestParameters::input(param).basis_type = "pw";
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator basis
+            = find_label("basis_type", readinput.input_lists);
         testing::internal::CaptureStdout();
-        EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
+        EXPECT_EXIT(check_item(basis->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
+        EXPECT_THAT(output, testing::HasSubstr("When basis_type = pw, the following is required:"));
 
         TestParameters::input(param).ks_solver = "cg";
         TestParameters::input(param).basis_type = "lcao";
         testing::internal::CaptureStdout();
-        EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
+        EXPECT_EXIT(check_item(basis->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
+        EXPECT_THAT(output, testing::HasSubstr("When basis_type = lcao, the following is required:"));
 
         TestParameters::input(param).ks_solver = "scalapack_gvx";
         TestParameters::input(param).basis_type = "lcao";

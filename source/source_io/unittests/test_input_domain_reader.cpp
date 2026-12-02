@@ -409,7 +409,7 @@ TEST_F(InputDomainReaderTest, RejectsMissingStringChoiceAtEndOfFile)
 TEST_F(InputDomainReaderTest, RetainsExistingSpinDependencyCheck)
 {
     const std::string output = reject_input("nspin 2\nnoncolin 1\n");
-    EXPECT_NE(output.find("Requires nspin==4"), std::string::npos);
+    EXPECT_NE(output.find("the following is required:\n  nspin = 4"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, RejectsPrivateSentinelsBeforeDefaultResolution)
@@ -455,13 +455,15 @@ TEST_F(InputDomainReaderTest, ChecksTypesRangesAndDependenciesThroughOnePath)
     for (const std::pair<std::string, std::string>& example : invalid)
     {
         const std::string output = reject_input(example.first + "\n");
-        EXPECT_NE(output.find("Invalid INPUT parameter"), std::string::npos) << example.first;
+        const bool domain_error = output.find("Invalid INPUT parameter") != std::string::npos;
+        const bool requirement_error = output.find("ERROR: INPUT requirement not satisfied for") != std::string::npos;
+        EXPECT_TRUE(domain_error || requirement_error) << example.first;
         EXPECT_NE(output.find("input-main.html#" + example.second), std::string::npos) << example.first;
     }
     // The legacy nupdown reset used to erase this conflicting explicit value.
     const std::string output = reject_input("nupdown 1\nnspin 1\n");
-    EXPECT_NE(output.find("nupdown=1"), std::string::npos);
-    EXPECT_NE(output.find("Requires nupdown==0"), std::string::npos);
+    EXPECT_NE(output.find("nupdown = 1"), std::string::npos);
+    EXPECT_NE(output.find("the following is required:\n  nupdown = 0"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, PreservesDisabledModesNegativePhysicsAndInactiveSwitches)
@@ -490,6 +492,32 @@ TEST_F(InputDomainReaderTest, PreservesDisabledModesNegativePhysicsAndInactiveSw
     EXPECT_EQ(restored.mdp.md_plast, -1);
 }
 
+TEST_F(InputDomainReaderTest, ChoiceRequirementsReportTheSelectingParameter)
+{
+    const std::string solver = reject_input("ks_solver lapack\n");
+    EXPECT_NE(solver.find("INPUT requirement not satisfied for 'basis_type'"), std::string::npos);
+    EXPECT_NE(solver.find("When basis_type = pw, the following is required:\n  ks_solver in [cg, dav, bpcg, dav_subspace, lobpcg]"),
+              std::string::npos);
+    EXPECT_NE(solver.find("ks_solver = lapack"), std::string::npos);
+    EXPECT_NE(solver.find("input-main.html#basis-type"), std::string::npos);
+    EXPECT_NE(solver.find("input-main.html#ks-solver"), std::string::npos);
+
+    const std::string precision = reject_input("precision single\n", "lcao");
+    EXPECT_NE(precision.find("When precision = single, the following is required:\n  basis_type != lcao"),
+              std::string::npos);
+    const std::string calculation = reject_input("calculation get_wf\n");
+    EXPECT_NE(calculation.find("When calculation = get_wf, the following is required:\n  basis_type != pw"),
+              std::string::npos);
+
+    write_input("ks_solver dav\nprecision double\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.ks_solver, "dav");
+    EXPECT_EQ(input.inp.precision, "double");
+}
+
 TEST(InputDomainHelp, ExportsTheRuntimeRules)
 {
     const ModuleIO::ParameterMetadata spin = ModuleIO::ParameterHelp::get_metadata("nspin");
@@ -508,6 +536,12 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
     const ModuleIO::ParameterMetadata criterion = ModuleIO::ParameterHelp::get_metadata("scf_thr_type");
     EXPECT_EQ(criterion.allowed_values, "1, 2");
     EXPECT_NE(spin.requirements.find("nspin==4"), std::string::npos);
+    const ModuleIO::ParameterMetadata basis = ModuleIO::ParameterHelp::get_metadata("basis_type");
+    EXPECT_NE(basis.requirements.find("When basis_type==pw: require ks_solver in [cg, dav, bpcg, dav_subspace, lobpcg]"),
+              std::string::npos);
+    EXPECT_NE(dump.find(basis.requirements), std::string::npos);
+    const ModuleIO::ParameterMetadata solver = ModuleIO::ParameterHelp::get_metadata("ks_solver");
+    EXPECT_EQ(solver.requirements, "When ks_solver==genelpa: require device==cpu");
 }
 
 } // namespace

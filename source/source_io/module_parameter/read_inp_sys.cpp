@@ -146,8 +146,9 @@ void ReadInput::item_system()
     {
         Input_Item item("calculation");
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
-        item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
-        item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
+        item.add_choice_requirement("get_pchg", "basis_type!=pw");
+        item.add_choice_requirement("get_wf", "basis_type!=pw");
+        item.add_choice_requirement("gen_bessel", "basis_type==pw");
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
         item.category = "System variables";
         item.type = "String";
@@ -1053,7 +1054,7 @@ Available options are:
     {
         Input_Item item("precision");
         item.domain.set_choices({"single", "double"});
-        item.domain.add_requirement("precision==single", "basis_type!=lcao");
+        item.add_choice_requirement("single", "basis_type!=lcao");
         item.annotation = "the computing precision for ABACUS";
         item.category = "System variables";
         item.type = "String";

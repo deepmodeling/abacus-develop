@@ -116,14 +116,52 @@ void collect_references(const AvailabilityExpr& expression, std::set<std::string
     for (const AvailabilityExpr& child : expression.children) { collect_references(child, references); }
 }
 
-std::string describe_values(const InputValues& values, const InputRequirement& rule)
+std::string format_condition(const AvailabilityExpr& expression)
 {
+    if (expression.is_leaf())
+    {
+        AvailabilityCondition condition = expression.condition;
+        if (condition.op == "==") { condition.op = " = "; }
+        else if (condition.op != "in" && condition.op != "contains")
+        {
+            condition.op = " " + condition.op + " ";
+        }
+        return condition.to_string();
+    }
+    std::vector<std::string> clauses;
+    for (const AvailabilityExpr& child : expression.children)
+    {
+        std::string clause = format_condition(child);
+        if (!child.is_leaf()) { clause = "(" + clause + ")"; }
+        clauses.push_back(clause);
+    }
+    const std::string separator = " " + expression.op + " ";
+    return join(clauses, separator);
+}
+
+std::string requirement_diagnostic(const std::string& owner, const InputRequirement& rule,
+                                   const InputValues& values)
+{
+    std::ostringstream out;
+    out << "ERROR: INPUT requirement not satisfied for '" << owner << "'.\n\n";
+    const std::string when = format_condition(rule.when);
+    if (when.empty()) { out << "The following is required:\n"; }
+    else { out << "When " << when << ", the following is required:\n"; }
+    out << "  " << format_condition(rule.require) << "\n\nCurrent settings:\n";
     std::set<std::string> references;
     collect_references(rule.when, references);
     collect_references(rule.require, references);
-    std::vector<std::string> rendered;
-    for (const std::string& name : references) { rendered.push_back(name + "=" + values.at(name).format()); }
-    return join(rendered, ", ");
+    references.erase(owner);
+    std::vector<std::string> names = {owner};
+    names.insert(names.end(), references.begin(), references.end());
+    for (const std::string& name : names)
+    {
+        const InputValues::const_iterator value = values.find(name);
+        if (value != values.end()) { out << "  " << name << " = " << value->second.format() << '\n'; }
+    }
+    out << "\nDocumentation:\n";
+    for (const std::string& name : names) { out << "  " << input_manual_link(name) << '\n'; }
+    return out.str();
 }
 } // namespace
 
@@ -330,9 +368,7 @@ std::string InputDomain::validate_requirements(const std::string& label, const I
     {
         if (evaluate_input_condition(rule.when, values) && !evaluate_input_condition(rule.require, values))
         {
-            const std::string actual = describe_values(values, rule);
-            const std::string expected = "Requires " + rule.require.to_string() + ".";
-            errors += input_diagnostic(label, actual, "configuration", expected);
+            errors += requirement_diagnostic(label, rule, values);
         }
     }
     return errors;

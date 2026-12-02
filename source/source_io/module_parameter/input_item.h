@@ -52,6 +52,18 @@ class Input_Item
     std::string default_value; ///< default value as string
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
+
+    /// Declare the prerequisite for selecting one value of this parameter.
+    void add_choice_requirement(const std::string& choice, const std::string& require)
+    {
+        AvailabilityCondition selected;
+        selected.param = label;
+        selected.op = "==";
+        selected.values = {choice};
+        const std::string when = selected.to_string();
+        domain.add_requirement(when, require);
+    }
+
     /// Set and validate the canonical availability expression. An empty value
     /// means that the item is always available.
     void set_availability(const std::string& value)
