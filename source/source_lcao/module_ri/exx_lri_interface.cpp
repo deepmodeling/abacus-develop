@@ -9,7 +9,7 @@
 #include "source_io/module_hs/hs_sparse_io.h"
 #include "source_base/module_out/csr_reader.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_io/module_restart/restart_exx_csr.h"
+#include "source_io/module_hs/restart_exx_csr.h"
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_abfs_jle.h"
 

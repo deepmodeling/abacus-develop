@@ -62,17 +62,17 @@ namespace ModuleIO
             }
             if (frame_count > 1)
             {
-                ModuleBase::WARNING_QUIT("read_Hexxs_csr",
-                    "Found " + std::to_string(frame_count) + " ionic-step records in " + path
+                const std::string message = "Found " + std::to_string(frame_count) + " ionic-step records in " + path
                     + "; init_exx = file expects a single-frame file written with out_app_flag = 0"
-                      " (or, for out_app_flag = 2, the numbered hrs{is}g{step}_exx.csr file).");
+                      " (or, for out_app_flag = 2, the numbered hrs{is}g{step}_exx.csr file).";
+                ModuleBase::WARNING_QUIT("read_Hexxs_csr", message);
             }
             ModuleIO::csrFileReader<Tdata> csr(path);
             int nR = csr.getNumberOfR();
             if (csr.getMatrixDimension() != nbasis)
             {
-                ModuleBase::WARNING_QUIT("read_Hexxs_csr",
-                                         "EXX Hexx(R) matrix dimension does not match the LCAO basis: " + path);
+                const std::string message = "EXX Hexx(R) matrix dimension does not match the LCAO basis: " + path;
+                ModuleBase::WARNING_QUIT("read_Hexxs_csr", message);
             }
             // Parse E_exx from the description line of the first spin file.
             // It is mandatory: a CSR file written without out_mat_exx carries no
@@ -84,15 +84,15 @@ namespace ModuleIO
                 const size_t pos = desc.find(tag);
                 if (pos == std::string::npos)
                 {
-                    ModuleBase::WARNING_QUIT("read_Hexxs_csr",
-                        "E_exx is missing from the CSR description line of " + path
-                        + "; the file was probably written without out_mat_exx = 1.");
+                    const std::string message = "E_exx is missing from the CSR description line of " + path
+                        + "; the file was probably written without out_mat_exx = 1.";
+                    ModuleBase::WARNING_QUIT("read_Hexxs_csr", message);
                 }
                 std::istringstream iss(desc.substr(pos + tag.size()));
                 if (!(iss >> eexx))
                 {
-                    ModuleBase::WARNING_QUIT("read_Hexxs_csr",
-                        "Failed to parse E_exx from CSR description: " + desc);
+                    const std::string message = "Failed to parse E_exx from CSR description: " + desc;
+                    ModuleBase::WARNING_QUIT("read_Hexxs_csr", message);
                 }
             }
             const std::string confirmation = "Read HexxR from " + path;

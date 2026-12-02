@@ -1,7 +1,7 @@
 #include "gtest/gtest.h"
 
 #include "source_base/parallel_blkcyc.h"
-#include "source_io/module_restart/restart_exx_csr.h"
+#include "source_io/module_hs/restart_exx_csr.h"
 
 #include <map>
 
