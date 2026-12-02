@@ -614,14 +614,15 @@ int gesv_impl(const DdlaContext* ddla, const int n, const int nrhs, T* A, const 
 }
 
 template <typename T>
-int posv(const DdlaContext* ddla,
-         const char uplo,
-         const int n,
-         const int nrhs,
-         T* A,
-         const int* descA,
-         T* B,
-         const int* descB)
+int posv_impl(const DdlaContext* ddla,
+              const char uplo,
+              const int n,
+              const int nrhs,
+              T* A,
+              const int* descA,
+              T* B,
+              const int* descB,
+              const bool stage_host)
 {
     int info = 0;
     if (ddla == nullptr)
@@ -639,8 +640,8 @@ int posv(const DdlaContext* ddla,
     try
     {
         const ddla::DdlaHandle_t& handle = ddla->handle();
-        Block<T> a(*ddla, A, descA);
-        Block<T> b(*ddla, B, descB);
+        Block<T> a(*ddla, A, descA, true, stage_host);
+        Block<T> b(*ddla, B, descB, true, stage_host);
         ddla::ppotrf(handle, uplo, n, a.data(), 1, 1, descA, info);
         if (info == 0)
         {
@@ -764,6 +765,19 @@ template <typename T>
 int gesv(const DdlaContext* ddla, const int n, const int nrhs, T* A, const int* descA, T* B, const int* descB)
 {
     return gesv_impl(ddla, n, nrhs, A, descA, B, descB, true);
+}
+
+template <typename T>
+int posv(const DdlaContext* ddla,
+         const char uplo,
+         const int n,
+         const int nrhs,
+         T* A,
+         const int* descA,
+         T* B,
+         const int* descB)
+{
+    return posv_impl(ddla, uplo, n, nrhs, A, descA, B, descB, true);
 }
 
 template <typename T>
@@ -891,6 +905,12 @@ int gesv(int n, int nrhs, ResidentMatrix<T>& A, ResidentMatrix<T>& B)
     same_context(A, B);
     return gesv_impl(A.context(), n, nrhs, A.data(), A.desc(), B.data(), B.desc(), false);
 }
+template <typename T>
+int posv(char uplo, int n, int nrhs, ResidentMatrix<T>& A, ResidentMatrix<T>& B)
+{
+    same_context(A, B);
+    return posv_impl(A.context(), uplo, n, nrhs, A.data(), A.desc(), B.data(), B.desc(), false);
+}
 
 template void gemm<double>(const DdlaContext*, char, char, int, int, int, const double&, const double*, const int*,
                            const double*, const int*, const double&, double*, const int*);
@@ -929,10 +949,13 @@ template void gemm<double>(char, char, int, int, int, const double&, const Resid
 template void gemm<double>(char, char, int, int, int, const double&, const ResidentMatrix<double>&, int, int, const ResidentMatrix<double>&, int, int, const double&, ResidentMatrix<double>&, int, int);
 template void geadd<double>(char, int, int, const double&, const ResidentMatrix<double>&, const double&, ResidentMatrix<double>&);
 template int gesv<double>(int, int, ResidentMatrix<double>&, ResidentMatrix<double>&);
+template int posv<double>(char, int, int, ResidentMatrix<double>&, ResidentMatrix<double>&);
 template void gemm<std::complex<double>>(char, char, int, int, int, const std::complex<double>&, const ResidentMatrix<std::complex<double>>&, const ResidentMatrix<std::complex<double>>&, const std::complex<double>&, ResidentMatrix<std::complex<double>>&);
 template void gemm<std::complex<double>>(char, char, int, int, int, const std::complex<double>&, const ResidentMatrix<std::complex<double>>&, int, int, const ResidentMatrix<std::complex<double>>&, int, int, const std::complex<double>&, ResidentMatrix<std::complex<double>>&, int, int);
 template void geadd<std::complex<double>>(char, int, int, const std::complex<double>&, const ResidentMatrix<std::complex<double>>&, const std::complex<double>&, ResidentMatrix<std::complex<double>>&);
 template int gesv<std::complex<double>>(int, int, ResidentMatrix<std::complex<double>>&, ResidentMatrix<std::complex<double>>&);
+template int posv<std::complex<double>>(char, int, int, ResidentMatrix<std::complex<double>>&,
+                                         ResidentMatrix<std::complex<double>>&);
 #endif // __MPI
 } // namespace ddla_linalg
 } // namespace ModuleBase

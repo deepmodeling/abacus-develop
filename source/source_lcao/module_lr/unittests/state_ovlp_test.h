@@ -9,10 +9,41 @@
 #include <cmath>
 #include <complex>
 #include <vector>
+#if defined(__MPI) && defined(__DDLA)
+#include "source_base/module_external/ddla_context.h"
+
+#include <ddla/ddla_config.h>
+#endif
 
 // Independent contraction oracles and distribution helpers for the overlap tests.
 namespace
 {
+// Backend of the distributed contractions: ScaLAPACK (no handle) or a LibDDLA CPU/GPU handle.
+enum class Backend
+{
+    scalapack,
+    ddla_cpu,
+    ddla_gpu
+};
+
+// Runs `contract` with the context of `backend` bound to the grid of `grid`.
+template <typename Result, typename Contract>
+Result with_backend(const Backend backend, const BlockCyclicDistribution& grid, Contract contract)
+{
+#if defined(__MPI) && defined(__DDLA)
+    ModuleBase::DdlaContext context;
+    if (backend != Backend::scalapack)
+    {
+        context.bind(grid, backend == Backend::ddla_gpu);
+        return contract(&context);
+    }
+#else
+    (void)grid;
+    EXPECT_TRUE(backend == Backend::scalapack);
+#endif
+    return contract(static_cast<const ModuleBase::DdlaContext*>(nullptr));
+}
+
 template <typename T>
 std::vector<T> overlap_block(const std::vector<T>& full, int bands, int start, int count)
 {
@@ -129,7 +160,8 @@ std::vector<T> gather(const std::vector<T>& local, const Parallel_Blkcyclic& lay
 
 template <typename T>
 std::vector<T> transform_for_test(const std::vector<T>& old, const std::vector<double>& ao,
-    const std::vector<T>& current, int naos, int bands, int start, int count, int block_size)
+    const std::vector<T>& current, int naos, int bands, int start, int count, int block_size,
+    Backend backend = Backend::scalapack)
 {
     Parallel_Blkcyclic pc;
 #ifdef __MPI
@@ -155,7 +187,9 @@ std::vector<T> transform_for_test(const std::vector<T>& old, const std::vector<d
     const auto local_old = scatter(old_rows, pc);
     const auto local_current = scatter(current_rows, pc);
     const auto local_ao = scatter(typed_ao, ps);
-    const auto actual = LR::mo_overlap_dist(nullptr, local_old, local_ao, local_current, pc, ps, po, start);
+    const auto actual = with_backend<std::vector<T>>(backend, pc, [&](const ModuleBase::DdlaContext* ddla) {
+        return LR::mo_overlap_dist(ddla, local_old, local_ao, local_current, pc, ps, po, start);
+    });
     return gather(actual, po);
 }
 
@@ -202,7 +236,8 @@ std::vector<T> project(const std::vector<T>& previous, const std::vector<T>& ove
 }
 
 template <typename T>
-void check_mo(int naos, int bands, T phase, int start, int count, int block_size)
+void check_mo(int naos, int bands, T phase, int start, int count, int block_size,
+    Backend backend = Backend::scalapack)
 {
     std::vector<double> ao(naos * naos);
     std::vector<T> old(naos * bands);
@@ -219,9 +254,9 @@ void check_mo(int naos, int bands, T phase, int start, int count, int block_size
             current[band * naos + i] = T((i - 2 * band + 2) / 13.0);
         }
     }
-    const std::vector<T> actual = transform_for_test(old, ao, current, naos, bands, start, count, block_size);
-    const std::vector<T> full = reference_mo(old, ao, current, naos, bands);
-    const std::vector<T> expected = overlap_block(full, bands, start, count);
+    const auto actual = transform_for_test(old, ao, current, naos, bands, start, count, block_size, backend);
+    const auto full = reference_mo(old, ao, current, naos, bands);
+    const auto expected = overlap_block(full, bands, start, count);
     ASSERT_EQ(actual.size(), expected.size());
     for (std::size_t i = 0; i < actual.size(); ++i)
     {
@@ -229,7 +264,7 @@ void check_mo(int naos, int bands, T phase, int start, int count, int block_size
     }
 }
 template <typename T>
-void check_projection(int no, int nv, T phase, int block_size)
+void check_projection(int no, int nv, T phase, int block_size, Backend backend = Backend::scalapack)
 {
     const int bands = no + nv;
     Parallel_Blkcyclic po;
@@ -271,7 +306,9 @@ void check_projection(int no, int nv, T phase, int block_size)
     const auto virtuals = overlap_block(overlap, bands, no, nv);
     const auto local_occupied = scatter(occupied, pi);
     const auto local_virtuals = scatter(virtuals, pv);
-    const auto actual = LR::project_reference_dist(nullptr, local_previous, local_occupied, local_virtuals, pi, pv, px);
+    const auto actual = with_backend<std::vector<T>>(backend, po, [&](const ModuleBase::DdlaContext* ddla) {
+        return LR::project_reference_dist(ddla, local_previous, local_occupied, local_virtuals, pi, pv, px);
+    });
     const auto expected = reference_projection(previous, overlap, no, nv);
     std::vector<T> expected_rows(expected.size());
     for (int i = 0; i < no; ++i)

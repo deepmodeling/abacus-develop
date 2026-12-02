@@ -10,6 +10,7 @@
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_base/module_external/ddla_linalg.h"
 #include <RI/global/Tensor.h>
 
 namespace ModuleBase
@@ -86,6 +87,18 @@ container::Tensor cal_dm_trans_onebase_pblas(
     const int& ik,
     const int& naos,
     const int& imo1, // imo1 → imo2, for excitation imo1[1,nocc], imo2[nocc+1,nocc+nvirt]
+    const int& imo2,
+    const Parallel_Orbitals& pmat,
+    const T& factor = (T)1.0);
+
+/// @brief The same transition density matrix from the coefficients of one k-point that are
+/// already in the memory of their context (pc layout): a caller that loops over (imo1, imo2)
+/// at a fixed k-point uploads them once. Only the result comes back to the host.
+template<typename T>
+container::Tensor cal_dm_trans_onebase_pblas(
+    const ModuleBase::ddla_linalg::ResidentMatrix<T>& c_k,
+    const int& naos,
+    const int& imo1,
     const int& imo2,
     const Parallel_Orbitals& pmat,
     const T& factor = (T)1.0);

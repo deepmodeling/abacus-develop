@@ -114,6 +114,10 @@ void geadd(char trans, int m, int n, const typename Scalar<T>::type& alpha,
            const ResidentMatrix<T>& A, const typename Scalar<T>::type& beta, ResidentMatrix<T>& C);
 template <typename T>
 int gesv(int n, int nrhs, ResidentMatrix<T>& A, ResidentMatrix<T>& B);
+//! Cholesky solve of resident matrices (PxPOSV): B becomes X, A its factor.
+//! Returns the factorization's info; B is unchanged when it is not zero.
+template <typename T>
+int posv(char uplo, int n, int nrhs, ResidentMatrix<T>& A, ResidentMatrix<T>& B);
 //! C = alpha * op(A) * op(B) + beta * C (PxGEMM convention).
 //! Runs on LibDDLA when ddla is not null, otherwise on ScaLAPACK.
 template <typename T>

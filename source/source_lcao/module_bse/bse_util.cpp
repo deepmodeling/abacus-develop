@@ -7,10 +7,7 @@ namespace BSE_Util
 #ifdef __MPI
 template <>
 container::Tensor cal_dm_trans_onebase_pblas(
-    const ModuleBase::DdlaContext* ddla,
-    const psi::Psi<double>& c,
-    const Parallel_Blkcyclic& pc,
-    const int& ik,
+    const ModuleBase::ddla_linalg::ResidentMatrix<double>& c_k,
     const int& naos,
     const int& imo1, // imo1 → imo2, for excitation imo1[0,nocc), imo2[nocc,nocc+nvirt)
     const int& imo2,
@@ -18,12 +15,11 @@ container::Tensor cal_dm_trans_onebase_pblas(
     const double& factor)
 {
     ModuleBase::TITLE("BSE_Util", "cal_dm_trans_onebase_pblas(double)");
-    assert(pc.comm() == pmat.para_2d().comm());
-    assert(pc.ictxt() == pmat.para_2d().ictxt());
-    assert(pmat.para_2d().size() > 0);
-    assert(pmat.para_2d().nrglb() == naos);
-    assert(pmat.para_2d().ncglb() == naos);
-    c.fix_k(ik);
+    const Parallel_Blkcyclic& matrix_dist = pmat.para_2d();
+    assert(c_k.desc()[1] == matrix_dist.ictxt());
+    assert(matrix_dist.size() > 0);
+    assert(matrix_dist.nrglb() == naos);
+    assert(matrix_dist.ncglb() == naos);
     const int one = 1;
 
     container::Tensor dm_trans(DAT::DT_DOUBLE, DEV::CpuDevice,
@@ -36,20 +32,20 @@ container::Tensor cal_dm_trans_onebase_pblas(
     // for excitation => [C_virt * C_occ^T]^T = C_occ * C_virt^T  
     // (lhs for row-major Tensor, rhs for column-major pblas, occ_aos is contiguous)
 
-    ModuleBase::ddla_linalg::gemm(ddla, transa, transb, naos, naos, one,
-        factor, c.get_pointer(), one, imo1_, pc.desc(),
-        c.get_pointer(), one, imo2_, pc.desc(),
-        beta, dm_trans.data<double>(), one, one, pmat.para_2d().desc());
+    ModuleBase::ddla_linalg::ResidentMatrix<double> dm_backend(c_k.context(), dm_trans.data<double>(),
+        matrix_dist.desc(), false);
+    ModuleBase::ddla_linalg::gemm(transa, transb, naos, naos, one,
+        factor, c_k, one, imo1_,
+        c_k, one, imo2_,
+        beta, dm_backend, one, one);
+    dm_backend.copy_to_host(dm_trans.data<double>());
 
     return dm_trans;
 }
 
 template <>
 container::Tensor cal_dm_trans_onebase_pblas(
-    const ModuleBase::DdlaContext* ddla,
-    const psi::Psi<std::complex<double>>& c,
-    const Parallel_Blkcyclic& pc,
-    const int& ik,
+    const ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>>& c_k,
     const int& naos,
     const int& imo1, // imo1 → imo2, for excitation imo1[0,nocc), imo2[nocc,nocc+nvirt)
     const int& imo2,
@@ -57,17 +53,17 @@ container::Tensor cal_dm_trans_onebase_pblas(
     const std::complex<double>& factor)
 {
     ModuleBase::TITLE("BSE_Util", "cal_dm_trans_onebase_pblas(complex)");
-    assert(pc.comm() == pmat.para_2d().comm());
-    assert(pc.ictxt() == pmat.para_2d().ictxt());
-    assert(pmat.para_2d().size() > 0);
-    assert(pmat.para_2d().nrglb() == naos);
-    assert(pmat.para_2d().ncglb() == naos);
-    c.fix_k(ik);
+    const Parallel_Blkcyclic& matrix_dist = pmat.para_2d();
+    assert(c_k.desc()[1] == matrix_dist.ictxt());
+    assert(matrix_dist.size() > 0);
+    assert(matrix_dist.nrglb() == naos);
+    assert(matrix_dist.ncglb() == naos);
     const int one = 1;
+    const int ncol = matrix_dist.ncloc();
+    const int nrow = matrix_dist.nrloc();
 
     container::Tensor dm_trans(DAT::DT_COMPLEX_DOUBLE, DEV::CpuDevice,
-        { pmat.para_2d().ncloc(), pmat.para_2d().nrloc() }); // row is "inside"(memory contiguity) for pblas
-    std::vector<std::complex<double>> dm_trans_tmp(pmat.para_2d().size());
+        { ncol, nrow }); // row is "inside"(memory contiguity) for pblas
     char transa = 'N', transb = 'C';
     const std::complex<double> alpha(1.0, 0.0);
     const std::complex<double> beta(0.0, 0.0);
@@ -78,18 +74,46 @@ container::Tensor cal_dm_trans_onebase_pblas(
     
     // Since psi::get_pointer(ib) is only for global wfc, we implement the conj through pzgemm 
     // As a comparasion, see cal_dm_trans_onebase_blas(complex)
-    ModuleBase::ddla_linalg::gemm(ddla, transa, transb, naos, naos, one,
-            factor, c.get_pointer(), one, imo2_, pc.desc(),
-            c.get_pointer(), one, imo1_, pc.desc(),
-            beta, dm_trans_tmp.data(), one, one, pmat.para_2d().desc());
+    // The product and its transpose stay in the handle's memory; only the result comes back.
+    ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>> dm_trans_tmp(c_k.context(), matrix_dist.desc());
+    ModuleBase::ddla_linalg::gemm(transa, transb, naos, naos, one,
+            factor, c_k, one, imo2_,
+            c_k, one, imo1_,
+            beta, dm_trans_tmp, one, one);
 
-    ModuleBase::ddla_linalg::tran(ddla, 'T', naos, naos, alpha,
-            dm_trans_tmp.data(), pmat.para_2d().desc(),
-            beta,
-            dm_trans.data<std::complex<double>>(), pmat.para_2d().desc());
+    ModuleBase::ddla_linalg::ResidentMatrix<std::complex<double>> dm_backend(c_k.context(), matrix_dist.desc());
+    ModuleBase::ddla_linalg::geadd('T', naos, naos, alpha, dm_trans_tmp, beta, dm_backend);
+    dm_backend.copy_to_host(dm_trans.data<std::complex<double>>());
 
     return dm_trans;
 }
+
+template <typename T>
+container::Tensor cal_dm_trans_onebase_pblas(
+    const ModuleBase::DdlaContext* ddla,
+    const psi::Psi<T>& c,
+    const BlockCyclicDistribution& pc,
+    const int& ik,
+    const int& naos,
+    const int& imo1,
+    const int& imo2,
+    const Parallel_Orbitals& pmat,
+    const T& factor)
+{
+    assert(pc.comm() == pmat.para_2d().comm());
+    assert(pc.ictxt() == pmat.para_2d().ictxt());
+    c.fix_k(ik);
+    // One upload of the coefficients serves both columns of the product.
+    const ModuleBase::ddla_linalg::ResidentMatrix<T> c_k(ddla, c.get_pointer(), pc.desc());
+    return cal_dm_trans_onebase_pblas(c_k, naos, imo1, imo2, pmat, factor);
+}
+
+template container::Tensor cal_dm_trans_onebase_pblas(const ModuleBase::DdlaContext*, const psi::Psi<double>&,
+    const BlockCyclicDistribution&, const int&, const int&, const int&, const int&, const Parallel_Orbitals&,
+    const double&);
+template container::Tensor cal_dm_trans_onebase_pblas(const ModuleBase::DdlaContext*,
+    const psi::Psi<std::complex<double>>&, const BlockCyclicDistribution&, const int&, const int&, const int&,
+    const int&, const Parallel_Orbitals&, const std::complex<double>&);
 #endif
 
 template <>

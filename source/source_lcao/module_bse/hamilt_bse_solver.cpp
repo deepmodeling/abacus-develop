@@ -1,6 +1,8 @@
 #include "hamilt_bse_solver.h"
 #include "source_base/module_external/ddla_linalg.h"
 
+#include <memory>
+
 namespace BSE
 {
 template <typename T>
@@ -199,26 +201,17 @@ void solve_full(const ModuleBase::DdlaContext* ddla,
 
     // step4: compute anti-symmetric matrix UJL = U J U^T
     ModuleBase::TITLE("HamiltBSE", "elpa_solve_full4");
-    std::vector<double> UJ (pM.size(), 0.0);
-
-    ModuleBase::ddla_linalg::gemm(ddla, 'N', 'N', n, n, n, 1.0,
-        M.data(), 1, 1, pM.desc(),
-        J.data(), 1, 1, pM.desc(),
-        0.0,
-        UJ.data(), 1, 1, pM.desc());
-
-    // std::vector<double> global_UJ (n*n);
-    // Cpxgemr2d(n, n, UJ.data(), 1, 1, const_cast<int*>(pM.desc),
-    //             global_UJ.data(), 1, 1, pM_glb.desc,
-    //             pM.blacs_ctxt);    
-    //if (my_rank == 0) {std::cout<<"UJ:"<<std::endl; printM( global_UJ, n, n, "M", "M" );}
-
-    ModuleBase::ddla_linalg::gemm(ddla, 'N', 'T', n, n, n, 1.0,
-        UJ.data(), 1, 1, pM.desc(),
-        M.data(), 1, 1, pM.desc(),
-        0.0,
-        J.data(), 1, 1, pM.desc()); // J is UJL here
-    std::vector<double>().swap(UJ);
+    // U stays in the handle's memory for the products of step 6.2; U J stays
+    // there too and only UJL comes back for the host skew solver.
+    using ModuleBase::ddla_linalg::ResidentMatrix;
+    std::unique_ptr<ResidentMatrix<double>> U(new ResidentMatrix<double>(ddla, M.data(), pM.desc()));
+    {
+        ResidentMatrix<double> J_backend(ddla, J.data(), pM.desc(), true);
+        ResidentMatrix<double> UJ(ddla, pM.desc());
+        ModuleBase::ddla_linalg::gemm('N', 'N', n, n, n, 1.0, *U, J_backend, 0.0, UJ);
+        ModuleBase::ddla_linalg::gemm('N', 'T', n, n, n, 1.0, UJ, *U, 0.0, J_backend); // J is UJL here
+        J_backend.copy_to_host(J.data());
+    }
 
     // std::vector<double> global_UJL(n*n);
     // Cpxgemr2d(n, n, J.data(), 1, 1, const_cast<int*>(pM.desc),
@@ -269,16 +262,22 @@ void solve_full(const ModuleBase::DdlaContext* ddla,
 
     // 6.2: LzΩ^(-1/2), combine real and imaginary part
     ModuleBase::TITLE("HamiltBSE", "elpa_solve_full6.2");
-    ModuleBase::ddla_linalg::gemm(ddla, 'T', 'N', n, n, n, 1.0,
-        M.data(), 1, 1, pM.desc(),
-        z.data(), 1, 1, pM.desc(),
-        0.0,
-        Lz_real.data(), 1, 1, pM.desc());
-    ModuleBase::ddla_linalg::gemm(ddla, 'T', 'N', n, n, n, 1.0,
-        M.data(), 1, 1, pM.desc(),
-        z.data() + pM.size(), 1, 1, pM.desc(),
-        0.0,
-        Lz_imag.data(), 1, 1, pM.desc());
+    {
+        ResidentMatrix<double> z_backend(ddla, z.data(), pM.desc());
+        {
+            ResidentMatrix<double> Lz_backend(ddla, Lz_real.data(), pM.desc(), false);
+            ModuleBase::ddla_linalg::gemm('T', 'N', n, n, n, 1.0, *U, z_backend, 0.0, Lz_backend);
+            Lz_backend.copy_to_host(Lz_real.data());
+        }
+        // The imaginary part reuses the storage of z in the handle's memory.
+        z_backend.refresh(z.data() + pM.size());
+        {
+            ResidentMatrix<double> Lz_backend(ddla, Lz_imag.data(), pM.desc(), false);
+            ModuleBase::ddla_linalg::gemm('T', 'N', n, n, n, 1.0, *U, z_backend, 0.0, Lz_backend);
+            Lz_backend.copy_to_host(Lz_imag.data());
+        }
+    }
+    U.reset();
 
     std::vector<std::complex<double>> Lz(pM.size(), 0.0);
 #ifdef _OPENMP
@@ -318,7 +317,8 @@ void solve_full(const ModuleBase::DdlaContext* ddla,
         }
     }
     MPI_Barrier(MPI_COMM_WORLD);
-    // 6.3: v=SQLzΩ^{-1/2}
+    // 6.3: v=SQLzΩ^{-1/2}; SQ and Lz are built on the host, so this one
+    // product stages its operands.
     ModuleBase::TITLE("HamiltBSE", "elpa_solve_full6.3");
     ModuleBase::ddla_linalg::gemm(ddla, 'N', 'N', n, n, n, std::complex<double>(1.0, 0.0),
         SQ.data(), 1, 1, pM.desc(),

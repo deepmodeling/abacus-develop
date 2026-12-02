@@ -226,69 +226,139 @@ namespace LR_Util
     /// =================ALGORITHM====================
 
 #ifdef __MPI
+    namespace
+    {
+        /// out = beta * in + alpha * op(in) on the square layout `pmat`, op = trans ('T' or 'C');
+        /// `in` and `out` may be the same matrix. Runs only with a GPU handle bound to the grid
+        /// of `pmat` and returns false otherwise. `in` is uploaded once and the copy that beta
+        /// scales is made in device memory, so only the result is copied back.
+        template <typename T>
+        bool add_transpose_on_gpu(const ModuleBase::DdlaContext* ddla,
+                                  const char trans,
+                                  const T alpha,
+                                  const T beta,
+                                  const T* in,
+                                  const int n,
+                                  const BlockCyclicDistribution& pmat,
+                                  T* out)
+        {
+            const ModuleBase::DdlaContext* gpu
+                = ModuleBase::ddla_linalg::gpu_backend(ModuleBase::ddla_linalg::bound_backend(ddla, pmat));
+            if (gpu == nullptr)
+            {
+                return false;
+            }
+            const ModuleBase::ddla_linalg::ResidentMatrix<T> source(gpu, in, pmat.desc());
+            ModuleBase::ddla_linalg::ResidentMatrix<T> result(gpu, pmat.desc());
+            if (beta != T(0.0))
+            {
+                ModuleBase::ddla_linalg::geadd('N', n, n, T(1.0), source, T(0.0), result);
+            }
+            ModuleBase::ddla_linalg::geadd(trans, n, n, alpha, source, beta, result);
+            result.copy_to_host(out);
+            return true;
+        }
+    }
+
     template<>
     void matsym<double>(const ModuleBase::DdlaContext* ddla, const double* in, const int n, const Parallel_Blkcyclic& pmat, double* out)
     {
+        const double alpha = 0.5;
+        const double beta = 0.5;
+        if (add_transpose_on_gpu(ddla, 'T', alpha, beta, in, n, pmat, out))
+        {
+            return;
+        }
         std::copy(in, in + pmat.size(), out);
-        const double alpha = 0.5, beta = 0.5;
         ModuleBase::ddla_linalg::tran(ddla, 'T', n, n, alpha, in, pmat.desc(), beta, out, pmat.desc());
     }
     template<>
     void matsym<double>(const ModuleBase::DdlaContext* ddla, double* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
+        const double alpha = 0.5;
+        const double beta = 0.5;
+        if (add_transpose_on_gpu(ddla, 'T', alpha, beta, inout, n, pmat, inout))
+        {
+            return;
+        }
         std::vector<double> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
-        const double alpha = 0.5, beta = 0.5;
         ModuleBase::ddla_linalg::tran(ddla, 'T', n, n, alpha, tmp.data(), pmat.desc(), beta, inout, pmat.desc());
     }
     template<>
     void matsym<std::complex<double>>(const ModuleBase::DdlaContext* ddla, const std::complex<double>* in, const int n, const Parallel_Blkcyclic& pmat, std::complex<double>* out)
     {
+        const std::complex<double> alpha(0.5, 0.0);
+        const std::complex<double> beta(0.5, 0.0);
+        if (add_transpose_on_gpu(ddla, 'C', alpha, beta, in, n, pmat, out))
+        {
+            return;
+        }
         std::copy(in, in + pmat.size(), out);
-        const std::complex<double> alpha(0.5, 0.0), beta(0.5, 0.0);
         ModuleBase::ddla_linalg::tran(ddla, 'C', n, n, alpha, in, pmat.desc(), beta, out, pmat.desc());
     }
     template<>
     void matsym<std::complex<double>>(const ModuleBase::DdlaContext* ddla, std::complex<double>* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
+        const std::complex<double> alpha(0.5, 0.0);
+        const std::complex<double> beta(0.5, 0.0);
+        if (add_transpose_on_gpu(ddla, 'C', alpha, beta, inout, n, pmat, inout))
+        {
+            return;
+        }
         std::vector<std::complex<double>> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
-        const std::complex<double> alpha(0.5, 0.0), beta(0.5, 0.0);
         ModuleBase::ddla_linalg::tran(ddla, 'C', n, n, alpha, tmp.data(), pmat.desc(), beta, inout, pmat.desc());
     }
 
     template<>
     void mattrans<double>(const ModuleBase::DdlaContext* ddla, const double* in, const int n, const Parallel_Blkcyclic& pmat, double* out)
     {
-        std::copy(in, in + pmat.size(), out);
         const double alpha = 1.0;
         const double beta = 0.0;
+        if (add_transpose_on_gpu(ddla, 'T', alpha, beta, in, n, pmat, out))
+        {
+            return;
+        }
+        std::copy(in, in + pmat.size(), out);
         ModuleBase::ddla_linalg::tran(ddla, 'T', n, n, alpha, in, pmat.desc(), beta, out, pmat.desc());
     }
     template<>
     void mattrans<double>(const ModuleBase::DdlaContext* ddla, double* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
-        std::vector<double> tmp(pmat.size());
-        std::copy(inout, inout + pmat.size(), tmp.begin());
         const double alpha = 1.0;
         const double beta = 0.0;
+        if (add_transpose_on_gpu(ddla, 'T', alpha, beta, inout, n, pmat, inout))
+        {
+            return;
+        }
+        std::vector<double> tmp(pmat.size());
+        std::copy(inout, inout + pmat.size(), tmp.begin());
         ModuleBase::ddla_linalg::tran(ddla, 'T', n, n, alpha, tmp.data(), pmat.desc(), beta, inout, pmat.desc());
     }
     template<>
     void mattrans<std::complex<double>>(const ModuleBase::DdlaContext* ddla, const std::complex<double>* in, const int n, const Parallel_Blkcyclic& pmat, std::complex<double>* out)
     {
-        std::copy(in, in + pmat.size(), out);
         const std::complex<double> alpha(1.0, 0.0);
         const std::complex<double> beta(0.0, 0.0);
+        if (add_transpose_on_gpu(ddla, 'C', alpha, beta, in, n, pmat, out))
+        {
+            return;
+        }
+        std::copy(in, in + pmat.size(), out);
         ModuleBase::ddla_linalg::tran(ddla, 'C', n, n, alpha, in, pmat.desc(), beta, out, pmat.desc());
     }
     template<>
     void mattrans<std::complex<double>>(const ModuleBase::DdlaContext* ddla, std::complex<double>* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
-        std::vector<std::complex<double>> tmp(pmat.size());
-        std::copy(inout, inout + pmat.size(), tmp.begin());
         const std::complex<double> alpha(1.0, 0.0);
         const std::complex<double> beta(0.0, 0.0);
+        if (add_transpose_on_gpu(ddla, 'C', alpha, beta, inout, n, pmat, inout))
+        {
+            return;
+        }
+        std::vector<std::complex<double>> tmp(pmat.size());
+        std::copy(inout, inout + pmat.size(), tmp.begin());
         ModuleBase::ddla_linalg::tran(ddla, 'C', n, n, alpha, tmp.data(), pmat.desc(), beta, inout, pmat.desc());
     }
 
@@ -296,19 +366,27 @@ namespace LR_Util
     template<>
     void matantisym<double>(const ModuleBase::DdlaContext* ddla, double* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
-        std::vector<double> tmp(pmat.size());
-        std::copy(inout, inout + pmat.size(), tmp.begin());
         const double alpha = -0.5;
         const double beta = 0.5;
+        if (add_transpose_on_gpu(ddla, 'T', alpha, beta, inout, n, pmat, inout))
+        {
+            return;
+        }
+        std::vector<double> tmp(pmat.size());
+        std::copy(inout, inout + pmat.size(), tmp.begin());
         ModuleBase::ddla_linalg::tran(ddla, 'T', n, n, alpha, tmp.data(), pmat.desc(), beta, inout, pmat.desc());
     }
     template<>
     void matantisym<std::complex<double>>(const ModuleBase::DdlaContext* ddla, std::complex<double>* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
-        std::vector<std::complex<double>> tmp(pmat.size());
-        std::copy(inout, inout + pmat.size(), tmp.begin());
         const std::complex<double> alpha(-0.5, 0.0);
         const std::complex<double> beta(0.5, 0.0);
+        if (add_transpose_on_gpu(ddla, 'C', alpha, beta, inout, n, pmat, inout))
+        {
+            return;
+        }
+        std::vector<std::complex<double>> tmp(pmat.size());
+        std::copy(inout, inout + pmat.size(), tmp.begin());
         ModuleBase::ddla_linalg::tran(ddla, 'C', n, n, alpha, tmp.data(), pmat.desc(), beta, inout, pmat.desc());
     }
 #endif

@@ -277,3 +277,111 @@ TEST_F(LRDMTest, SparseWriterKeepsSpinFilesAndDisjointRankKeys)
         }
     }
 }
+
+#if defined(__MPI) && defined(__DDLA)
+#include "source_base/module_external/ddla_context.h"
+
+#include <ddla/ddla_config.h>
+#include <mpi.h>
+
+#include <cmath>
+
+namespace
+{
+template <typename T>
+T transpose_test_entry(int i, int j);
+template <>
+double transpose_test_entry<double>(int i, int j)
+{
+    return std::sin(0.7 * i + 1.3 * j + 0.1 * i * j);
+}
+template <>
+std::complex<double> transpose_test_entry<std::complex<double>>(int i, int j)
+{
+    return std::complex<double>(std::sin(0.7 * i + 1.3 * j + 0.1 * i * j), std::cos(0.5 * i - 0.9 * j));
+}
+
+// Local block of the n x n test matrix; at least one element so that data() is valid.
+template <typename T>
+std::vector<T> transpose_test_matrix(const BlockCyclicDistribution& pmat)
+{
+    std::vector<T> local(std::max<std::size_t>(pmat.size(), 1), T(0.0));
+    for (int col = 0; col < pmat.ncloc(); ++col)
+    {
+        for (int row = 0; row < pmat.nrloc(); ++row)
+        {
+            local[col * pmat.nrloc() + row] = transpose_test_entry<T>(pmat.irglb(row), pmat.icglb(col));
+        }
+    }
+    return local;
+}
+
+template <typename T>
+double max_difference_all_ranks(const std::vector<T>& a, const std::vector<T>& b)
+{
+    double difference = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        difference = std::max(difference, std::abs(a[i] - b[i]));
+    }
+    MPI_Allreduce(MPI_IN_PLACE, &difference, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    return difference;
+}
+
+// Every 2D matsym/mattrans/matantisym variant on `ddla` against the ScaLAPACK path.
+template <typename T>
+void check_transpose_family(const BlockCyclicDistribution& pmat, const ModuleBase::DdlaContext* ddla)
+{
+    const ModuleBase::DdlaContext* scalapack = nullptr;
+    const double tolerance = 1e-14;
+    const int n = pmat.nrglb();
+    const std::vector<T> a = transpose_test_matrix<T>(pmat);
+
+    std::vector<T> reference(a.size(), T(0.0));
+    std::vector<T> result(a.size(), T(0.0));
+    LR_Util::matsym(scalapack, a.data(), n, pmat, reference.data());
+    LR_Util::matsym(ddla, a.data(), n, pmat, result.data());
+    EXPECT_LT(max_difference_all_ranks(reference, result), tolerance) << "matsym(in, out)";
+    LR_Util::mattrans(scalapack, a.data(), n, pmat, reference.data());
+    LR_Util::mattrans(ddla, a.data(), n, pmat, result.data());
+    EXPECT_LT(max_difference_all_ranks(reference, result), tolerance) << "mattrans(in, out)";
+
+    reference = a;
+    result = a;
+    LR_Util::matsym(scalapack, reference.data(), n, pmat);
+    LR_Util::matsym(ddla, result.data(), n, pmat);
+    EXPECT_LT(max_difference_all_ranks(reference, result), tolerance) << "matsym(inout)";
+    reference = a;
+    result = a;
+    LR_Util::mattrans(scalapack, reference.data(), n, pmat);
+    LR_Util::mattrans(ddla, result.data(), n, pmat);
+    EXPECT_LT(max_difference_all_ranks(reference, result), tolerance) << "mattrans(inout)";
+    reference = a;
+    result = a;
+    LR_Util::matantisym(scalapack, reference.data(), n, pmat);
+    LR_Util::matantisym(ddla, result.data(), n, pmat);
+    EXPECT_LT(max_difference_all_ranks(reference, result), tolerance) << "matantisym(inout)";
+}
+} // namespace
+
+TEST(LRUtilDdla, TransposeFamilyMatchesScalapack)
+{
+    std::vector<bool> on_gpu{false};
+#if DDLA_HAS_GPU
+    on_gpu.push_back(true);
+#endif
+    const int n = 13;
+    for (const int nb : {1, 3, 4})
+    {
+        for (const bool gpu : on_gpu)
+        {
+            BlockCyclicDistribution pmat;
+            pmat.init(n, n, nb, MPI_COMM_WORLD, false);
+            ModuleBase::DdlaContext ddla;
+            ddla.bind(pmat, gpu);
+            check_transpose_family<double>(pmat, &ddla);
+            check_transpose_family<std::complex<double>>(pmat, &ddla);
+        }
+    }
+}
+#endif

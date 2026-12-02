@@ -491,6 +491,11 @@ void HamiltBSE<T>::cal_V_by_grid(bool is_A)
 
     int imo1, imo2;
     for (int ik2 = 0; ik2 < nk; ++ik2) {                    
+#ifdef __MPI
+        // The coefficients of k2 are uploaded once for all (j, b) pairs.
+        psi_is.fix_k(ik2);
+        const ModuleBase::ddla_linalg::ResidentMatrix<T> c_k2(this->ddla, psi_is.get_pointer(), pc.desc());
+#endif
         for (int j = 0; j < nocc[is]; ++j) {
             for (int b = 0; b < nvirt[is]; ++b) {//calculate row {aik1} for each column {bjk2}
                 int bjk = ik2 * nocc[is] * nvirt[is] + j * nvirt[is] + b; // column index in BSE matrix
@@ -501,7 +506,7 @@ void HamiltBSE<T>::cal_V_by_grid(bool is_A)
                     { imo1 = b + nocc[is]; imo2 = j; }
     #ifdef __MPI
                 ct::Tensor dm_trans_2d = 
-                    BSE_Util::cal_dm_trans_onebase_pblas(this->ddla, psi_is, pc, ik2, naos, imo1, imo2, pmat, (T)1.0 / (T)nk);
+                    BSE_Util::cal_dm_trans_onebase_pblas(c_k2, naos, imo1, imo2, pmat, (T)1.0 / (T)nk);
     #else
                 ct::Tensor dm_trans_2d = 
                     BSE_Util::cal_dm_trans_onebase_blas(psi_is, ik2, naos, imo1, imo2, (T)1.0 / (T)nk);

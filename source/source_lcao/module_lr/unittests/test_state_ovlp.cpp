@@ -196,6 +196,34 @@ TEST(RootDistributed, ComplexLargeBlocksWithEmptyRanks)
     check_projection(3, 5, phase, 32);
 }
 
+#if defined(__MPI) && defined(__DDLA)
+// Both contraction chains on LibDDLA handles, with the intermediate kept in the handle's memory.
+TEST(RootDistributedDdla, MatchesOraclesOnEveryBackend)
+{
+    std::vector<Backend> backends{Backend::ddla_cpu};
+#if DDLA_HAS_GPU
+    backends.push_back(Backend::ddla_gpu);
+#endif
+    const std::complex<double> mo_phase(0.6, 0.8);
+    const std::complex<double> projection_phase(0.3, 0.4);
+    for (const Backend backend : backends)
+    {
+        check_mo(5, 3, 1.0, 0, 3, 1, backend);
+        check_mo(5, 3, mo_phase, 0, 3, 1, backend);
+        check_mo(2, 1, 1.0, 0, 1, 1, backend);
+        check_mo(9, 8, 1.0, 0, 3, 2, backend);
+        check_mo(9, 8, mo_phase, 3, 5, 32, backend);
+        check_projection(2, 3, 0.4, 1, backend);
+        check_projection(2, 3, projection_phase, 1, backend);
+        check_projection(1, 1, 0.4, 1, backend);
+        check_projection(3, 5, 0.4, 2, backend);
+        check_projection(5, 6, projection_phase, 4, backend);
+        check_projection(35, 37, 0.4, 32, backend);
+        check_projection(3, 5, projection_phase, 32, backend);
+    }
+}
+#endif
+
 TEST(RootOverlap, CrossGeometryAOOverlapIsOrderedAndNonsymmetric)
 {
     UnitCell cell;

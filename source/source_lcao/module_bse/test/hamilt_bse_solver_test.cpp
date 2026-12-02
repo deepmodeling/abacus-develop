@@ -3,6 +3,14 @@
 #include <chrono>
 #include <mpi.h>
 #include "source_base/module_container/base/third_party/blas.h"
+#ifdef __DDLA
+#include "source_base/module_external/ddla_context.h"
+
+#include <ddla/ddla_config.h>
+
+#include <algorithm>
+#include <cmath>
+#endif
 
 #ifdef __ELPA
 #define rand01 (static_cast<double>(rand()) / static_cast<double>(RAND_MAX) - 0.5 ) // [-0.5, 0.5]
@@ -234,6 +242,79 @@ TEST(BSETest, skewSolver2) {
         std::cout << "left_v.v execution time: " << elapsed.count() << " seconds" << std::endl;
     check_eq(Ωv.data(), identity.data(), pM.size(), 1e-6);
 }
+
+#ifdef __DDLA
+// solve_full with a LibDDLA handle (U, U J and z kept in the handle's memory) against the
+// ScaLAPACK path on the same matrices: the same spectrum and H v = v Omega.
+void check_full_solver_on_ddla(const bool gpu, const int nA, const int nb)
+{
+    int my_rank, num_procs;
+    Cblacs_pinfo(&my_rank, &num_procs);
+    const int nM = 2 * nA;
+    BlockCyclicDistribution pM, pA, pA_glb;
+    pM.init(nM, nM, nb, MPI_COMM_WORLD, false);
+    pA.set(nA, nA, nb, pM.ictxt());
+    pA_glb.set(nA, nA, nA, pM.ictxt());
+
+    std::vector<std::complex<double>> A_glb, B_glb;
+    if (my_rank == 0)
+    {
+        A_glb = generate_conjugate_matrix(nA);
+        B_glb = generate_symmetry_matrix(nA);
+    }
+    std::vector<std::complex<double>> A_part(pA.size(), 0.0);
+    std::vector<std::complex<double>> B_part(pA.size(), 0.0);
+    Cpxgemr2d(nA, nA, A_glb.data(), 1, 1, pA_glb.desc(), A_part.data(), 1, 1, pA.desc(), pA_glb.ictxt());
+    Cpxgemr2d(nA, nA, B_glb.data(), 1, 1, pA_glb.desc(), B_part.data(), 1, 1, pA.desc(), pA_glb.ictxt());
+
+    std::vector<double> ev_ref(nM, 0.0);
+    std::vector<std::complex<double>> v_ref(pM.size(), 0.0);
+    auto A_copy = A_part;
+    auto B_copy = B_part;
+    BSE::solve_full(nullptr, my_rank, A_copy, B_copy, pA, pM, ev_ref, v_ref);
+
+    ModuleBase::DdlaContext ddla;
+    ddla.bind(pM, gpu);
+    std::vector<double> ev(nM, 0.0);
+    std::vector<std::complex<double>> v(pM.size(), 0.0);
+    A_copy = A_part;
+    B_copy = B_part;
+    BSE::solve_full(&ddla, my_rank, A_copy, B_copy, pA, pM, ev, v);
+    for (int i = 0; i < nM; ++i)
+    {
+        EXPECT_NEAR(ev[i], ev_ref[i], 1e-10 * std::max(1.0, std::abs(ev_ref[i]))) << "eigenvalue " << i;
+    }
+
+    std::vector<std::complex<double>> full_H(pM.size(), 0.0);
+    BSE::arrayFlatten1(A_part, B_part, full_H, pA, pM);
+    std::vector<std::complex<double>> Hv(pM.size(), 0.0);
+    std::vector<std::complex<double>> vOmega(pM.size(), 0.0);
+    for (int i = 0; i < pM.ncloc(); ++i)
+    {
+        const int col_glb = pM.icglb(i);
+        for (int j = 0; j < pM.nrloc(); ++j)
+        {
+            vOmega[i * pM.nrloc() + j] = ev[col_glb] * v[i * pM.nrloc() + j];
+        }
+    }
+    ScalapackConnector::gemm('N', 'N', nM, nM, nM, 1.0, full_H.data(), 1, 1, pM.desc(), v.data(), 1, 1, pM.desc(),
+                             0.0, Hv.data(), 1, 1, pM.desc());
+    check_eq(Hv.data(), vOmega.data(), pM.size(), 1e-6);
+}
+
+TEST(BSETest, FullSolverOnDdla)
+{
+    std::vector<bool> on_gpu{false};
+#if DDLA_HAS_GPU
+    on_gpu.push_back(true);
+#endif
+    for (const bool gpu : on_gpu)
+    {
+        check_full_solver_on_ddla(gpu, 5, 1);
+        check_full_solver_on_ddla(gpu, 12, 2);
+    }
+}
+#endif
 #else
 TEST(BSETest, MissingDiagonalizationBackend)
 {
