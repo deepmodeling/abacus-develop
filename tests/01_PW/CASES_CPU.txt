@@ -142,3 +142,5 @@ dfpt_si_g
 dfpt_si_g_symm
 
 dfpt_si_q_symm
+dfpt_si_q_full
+dfpt_si_q_weighted

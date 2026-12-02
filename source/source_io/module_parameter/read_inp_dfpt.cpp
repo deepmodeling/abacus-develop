@@ -147,10 +147,10 @@ void ReadInput::item_dfpt()
         item.type = "Real";
         item.description = "Set the convergence threshold of the self-consistent DFPT "
                            "cycle: the iteration stops when the relative residual of the "
-                           "mixed variable drops below this value. With the ordinary "
-                           "symmetry -1 solver the residual is checked per displacement. "
-                           "With the joint symmetry-1 Gamma solver or the symmetry 0/1 "
-                           "non-Gamma solver the 3N displacements share one residual "
+                           "mixed variable drops below this value. With a per-displacement "
+                           "solver the residual is checked separately for each displacement. "
+                           "With the joint symmetry-1 Gamma solver or a uniform-MP "
+                           "non-Gamma solver (symmetry -1/0/1), the 3N displacements share one residual "
                            "and one history; Gamma field directions likewise share one "
                            "residual. With dfpt_mix_type = v_sc_plain or v_sc_broyden "
                            "(the default) the residual is the screening-potential residual "
@@ -178,9 +178,9 @@ void ReadInput::item_dfpt()
         item.category = category;
         item.type = "Integer";
         item.description = "Set the maximum number of self-consistent DFPT iterations. "
-                           "With the ordinary symmetry -1 solver the limit applies per "
+                           "With a per-displacement solver the limit applies per "
                            "displacement. With the joint symmetry-1 Gamma solver or the "
-                           "symmetry 0/1 non-Gamma solver, all 3N displacements share "
+                           "uniform-MP non-Gamma solver (symmetry -1/0/1), all 3N displacements share "
                            "one joint history and one limit; the three Gamma field "
                            "directions likewise share one limit.";
         item.default_value = "100";

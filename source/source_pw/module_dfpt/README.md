@@ -13,17 +13,20 @@ full-mesh reference.
 
 Non-Gamma `symmetry 1` now uses a per-q unitary little-group response list
 on an original uniform Monkhorst-Pack mesh. `symmetry 0` uses the same new
-NSCF/FFT response pipeline on the full list and is its direct numerical
-reference. If the selected operations cannot act on the k mesh, FFT grid
+NSCF/FFT response pipeline on the full list. `symmetry -1` now uses this
+same complete-list pipeline on uniform MP grids, without response symmetry
+projection. If the selected operations cannot act on the k mesh, FFT grid
 or harmonic support, the response list is rebuilt as the actual full mesh
 before NSCF. A supplied IBZ list without its original uniform mesh remains
 rejected. Antiunitary k reduction and q-star response rotation are follow-ups.
 
-`symmetry -1` retains the historical solver, state source and truncated
-rho basis. At low cutoff this need not match the new complete FFT response
-basis: a controlled Si L comparison isolates a 5.03e-5 Ry/bohr² difference
-from missing q-shifted harmonics. Its historical values are preserved;
-use `symmetry 0` for a like-for-like full-list check of the new solver.
+Every non-Gamma path uses the complete FFT response basis on the existing
+real grid, including explicit weighted `symmetry -1` k lists. Such explicit
+lists retain their supplied weights, GS states and per-displacement solver.
+This fixes missing q-shifted harmonics in the historical smooth-rho sphere;
+a controlled low-cutoff Si L case previously differed by 5.03e-5 Ry/bohr².
+Non-Gamma `symmetry -1` values can therefore change. Gamma retains its GS
+basis, state ordering and existing full-list arithmetic.
 
 ## Gamma response
 

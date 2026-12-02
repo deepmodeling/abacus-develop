@@ -402,7 +402,7 @@ void DFPT_PW::run()
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
         const ModuleBase::Vector3<double> q = pimpl_->data_.get_qvec(q_idx);
-        const bool rebuild = pimpl_->wired() && q.norm2() >= 1e-20 && ModuleSymmetry::Symmetry::symm_flag != -1;
+        const bool rebuild = pimpl_->wired() && q.norm2() >= 1e-20;
         if (rebuild)
         {
             pimpl_->run_non_gamma(q_idx);

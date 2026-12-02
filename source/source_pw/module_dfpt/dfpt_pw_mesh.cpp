@@ -175,14 +175,10 @@ void DFPT_PW::Impl::run_non_gamma(int q_idx)
 {
     ModulePW::PW_Basis_K *const original_basis = pw_wfc_;
     ModulePW::PW_Basis *const original_rho = pw_rho_;
-    const psi::Psi<std::complex<double>> original_states = gs_psi_;
-    const ModuleBase::matrix original_weights = wg_;
-    const ModuleBase::matrix original_energies = eig_;
-    const int nbands = gs_psi_.get_nbands();
-    const int nocc = occupied_band_count(0);
     // The GS smooth rho sphere is fixed at 4*ecutwfc even if ecutrho is
     // larger. A q-shifted density sphere is not closed in it. Use the
-    // complete shared FFT grid only for the new non-Gamma response path.
+    // complete shared FFT grid for every non-Gamma response, including
+    // the symmetry -1 baseline.
     ModulePW::PW_Basis response_rho;
 #ifdef __MPI
     response_rho.initmpi(original_rho->poolnproc, original_rho->poolrank, original_rho->pool_world);
@@ -195,6 +191,22 @@ void DFPT_PW::Impl::run_non_gamma(int q_idx)
     response_rho.setuptransform();
     response_rho.collect_local_pw();
     pw_rho_ = &response_rho;
+    if (full_kmesh_fractional_.empty())
+    {
+        // An explicit symmetry -1 list may carry unequal quadrature
+        // weights. Keep its states, weights and displacement solver;
+        // only replace the truncated response basis on the same grid.
+        bind_response_basis(original_basis);
+        run_q(q_idx, nullptr);
+        pw_rho_ = original_rho;
+        bind_response_basis(original_basis);
+        return;
+    }
+    const psi::Psi<std::complex<double>> original_states = gs_psi_;
+    const ModuleBase::matrix original_weights = wg_;
+    const ModuleBase::matrix original_energies = eig_;
+    const int nbands = gs_psi_.get_nbands();
+    const int nocc = occupied_band_count(0);
     const QResponsePlan plan = make_response_plan(q_idx);
     ModulePW::PW_Basis_K response_basis;
 #ifdef __MPI
