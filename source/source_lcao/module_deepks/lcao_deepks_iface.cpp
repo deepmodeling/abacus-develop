@@ -1,5 +1,6 @@
 #ifdef __MLALGO
 #include "lcao_deepks_iface.h"
+#include "source_base/omp_thread_guard.h"
 
 #include "lcao_deepks_io.h" // mohan add 2024-07-22
 #include "source_base/global_variable.h"
@@ -80,6 +81,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
 {
     ModuleBase::TITLE("LCAO_Deepks_Interface", "out_deepks_labels");
     ModuleBase::timer::start("LCAO_Deepks_Interface", "out_deepks_labels");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     // Note: out_deepks_labels does not support equivariant version now!
 
