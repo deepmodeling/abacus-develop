@@ -19,7 +19,7 @@ public:
     /// @brief notice : bcast (MPI operation) is done in unitcell
     std::vector<double> start_mag;
 
-    /// @brief tot_mag : majority spin - minority spin (nelup - neldw)
+    /// @brief tot_mag : spin up - spin down (nelup - neldw)
     double tot_mag;
 
     /// @brief non-collinear total magnetic moment
