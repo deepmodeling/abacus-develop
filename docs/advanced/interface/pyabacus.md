@@ -94,7 +94,7 @@ space. To keep the AO indices at Gamma, integrate
 `ions.derivative_field(atom, axis)` with `grid.local_matrix`.
 For a symmetric AO density matrix, add the AO-motion force from
 `grid.cal_gint_fvl(ions.field, packed_dm)`. Both terms are in Ry/bohr.
-[Python example](../../../python/pyabacus/README.md#local-ionic-pseudopotential)
+[Python example](https://github.com/deepmodeling/abacus-develop/blob/develop/python/pyabacus/README.md#local-ionic-pseudopotential)
 
 ### Localized RI integrals
 
@@ -105,7 +105,7 @@ Cartesian separation derivatives as in-memory NumPy arrays. Select `kernel="hf"`
 for full-range exchange or `kernel="hse"` for screened exchange. Both use
 unit exchange weight. Geometry, orbital files and the RI parameters should
 match the single-process Gamma reference. The package README gives the
-array layout and an example. [Localized RI integrals](../../../python/pyabacus/README.md#localized-ri-integrals-for-exact-exchange)
+array layout and an example. [Localized RI integrals](https://github.com/deepmodeling/abacus-develop/blob/develop/python/pyabacus/README.md#localized-ri-integrals-for-exact-exchange)
 
 ### Standalone LCAO grid integration
 
