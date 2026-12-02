@@ -13,7 +13,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <memory>
 #include <numeric>
+#include <valarray>
 #include <stdexcept>
 
 namespace py = pybind11;
@@ -62,9 +64,12 @@ std::vector<CellImage> init_ri_sites(
 
 py::array tensor_view(const Tensor &tensor)
 {
-    // LibRI Tensor copies share storage. Keep it alive after the native fit object is gone.
-    auto owner = std::unique_ptr<Tensor>(new Tensor(tensor));
-    py::capsule base(owner.get(), [](void *p) { delete static_cast<Tensor *>(p); });
+    // The capsule's payload is the storage owner only, independent of LibRI's tensor shape ABI.
+    // pylri recognizes this versioned name only for a compatible pybind11/C++ runtime.
+    using Storage = std::shared_ptr<std::valarray<double>>;
+    static const char name[] = "pyabacus.ri.valarray.f64.v1." PYBIND11_INTERNALS_ID;
+    auto owner = std::unique_ptr<Storage>(new Storage(tensor.data));
+    py::capsule base(owner.get(), name, [](void *p) { delete static_cast<Storage *>(p); });
     owner.release();
     std::vector<py::ssize_t> shape(tensor.shape.begin(), tensor.shape.end());
     auto view = py::array_t<double>(shape, tensor.ptr(), base);

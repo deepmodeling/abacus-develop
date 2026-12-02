@@ -49,6 +49,25 @@ def test_relative_cartesian_derivative(kernel):
         np.testing.assert_allclose(original[key], moved[0, 1, (-1, 0, 0)], atol=1e-11)
 
 
+def test_shared_storage_capsule_survives_fit():
+    import ctypes
+
+    # A downstream extension identifies this payload with PyCapsule_IsValid.
+    # The suffix is specific to the producer's C++/pybind11 ABI.
+    get_name = ctypes.pythonapi.PyCapsule_GetName
+    get_name.argtypes = [ctypes.py_object]
+    get_name.restype = ctypes.c_char_p
+    positions = np.array([[0., 0., 0.], [2., .3, 0.]])
+    c, v, dc, dv = hydrogen_pair(positions, "hf", True)
+    key = (0, 1, (0, 0, 0))
+    arrays = [groups[key] for groups in (c, v, *dc, *dv)]
+    del c, v, dc, dv
+    for array in arrays:
+        assert get_name(array.base).startswith(b"pyabacus.ri.valarray.f64.v1.")
+        assert not array.flags.writeable
+        assert np.isfinite(array).all()
+
+
 def test_missing_species_rejected_before_native_code():
     with pytest.raises(ValueError, match="species"):
         generate_ri_integrals(np.eye(3), [[0., 0., 0.]], [1], [ORBITAL],
