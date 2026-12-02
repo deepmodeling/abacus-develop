@@ -360,6 +360,11 @@ void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *plan)
         data_.set_dynmat(q_idx, matrix);
         data_.set_dynmat_raw(q_idx, matrix);
     }
+    finalize_q_matrix(q_idx);
+}
+
+void DFPT_PW::Impl::finalize_q_matrix(int q_idx)
+{
     // translational sum-rule audit of the raw Gamma matrix (acoustic-branch
     // diagnostics; the loto-corrected matrix is audited separately below).
     // The raw audit does not consume frequencies, so the ordinary

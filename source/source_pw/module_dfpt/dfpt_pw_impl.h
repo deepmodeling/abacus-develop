@@ -145,6 +145,7 @@ class DFPT_PW::Impl
     /// visible as the audit channel for cross-code comparisons.
     void symmetrize_q0_tensors();
     void run_assemble(int q_idx, const QResponsePlan *plan);
+    void finalize_q_matrix(int q_idx);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
     double sternheimer_per_band(
