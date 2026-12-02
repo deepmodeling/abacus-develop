@@ -482,17 +482,6 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
         const double amplitude = source_amplitude(amplitudes.at(field_index), periodic);
         const int field_type = input.td_ttype[field_index];
         const std::size_t occurrence = occurrences[field_type]++;
-        std::unique_ptr<PeriodicDipole> dipole;
-        if (periodic)
-        {
-            dipole.reset(new PeriodicDipole);
-            const std::size_t offset = 3 * field_index;
-            for (int axis = 0; axis < 3; ++axis)
-            {
-                dipole->position[axis] = input.td_dipole_position.at(offset + axis);
-            }
-            dipole->width = input.td_dipole_width.at(field_index);
-        }
         std::unique_ptr<TDFieldProfile> profile;
         int subdivisions = 1;
         if (field_type == 0)
@@ -546,7 +535,21 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
         }
 
         const int direction = input.td_vext_dire.at(field_index) - 1;
-        fields.emplace_back(direction, std::move(profile), subdivisions, std::move(dipole));
+        if (periodic)
+        {
+            PeriodicDipole dipole{};
+            const std::size_t offset = 3 * field_index;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                dipole.position[axis] = input.td_dipole_position.at(offset + axis);
+            }
+            dipole.width = input.td_dipole_width.at(field_index);
+            fields.emplace_back(direction, std::move(profile), subdivisions, dipole);
+        }
+        else
+        {
+            fields.emplace_back(direction, std::move(profile), subdivisions);
+        }
     }
 
     return std::shared_ptr<TDFieldManager>(new TDFieldManager(input.td_vext,

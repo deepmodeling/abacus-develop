@@ -88,7 +88,7 @@ class TDField
      */
     TDField(int direction, std::unique_ptr<TDFieldProfile> profile, int subdivisions);
 
-    TDField(int direction, std::unique_ptr<TDFieldProfile> profile, int subdivisions, std::unique_ptr<PeriodicDipole> dipole);
+    TDField(int direction, std::unique_ptr<TDFieldProfile> profile, int subdivisions, const PeriodicDipole& dipole);
 
     /** @brief Geometry of the periodic source, or nullptr for a uniform field. */
     const PeriodicDipole* periodic_dipole() const;
@@ -114,7 +114,8 @@ class TDField
     int direction_;
     std::unique_ptr<TDFieldProfile> profile_;
     int subdivisions_;
-    std::unique_ptr<const PeriodicDipole> dipole_;
+    PeriodicDipole dipole_{};
+    bool has_dipole_ = false;
 };
 
 } // namespace elecstate

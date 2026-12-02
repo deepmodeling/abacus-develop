@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -40,6 +42,20 @@ TEST(TDFieldProfileTest, RepresentativeSamples)
     }
 }
 
+TEST(TDFieldTest, CopiesPeriodicDipoleGeometry)
+{
+    elecstate::PeriodicDipole geometry{{1.0, 2.0, 3.0}, 0.5};
+    std::unique_ptr<elecstate::TDFieldProfile> profile(new elecstate::TDHeavisideProfile(3.0, 5.0));
+    const elecstate::TDField field(2, std::move(profile), 1, geometry);
+    geometry.position.z = 7.0;
+    geometry.width = 1.0;
+
+    const elecstate::PeriodicDipole* stored = field.periodic_dipole();
+    ASSERT_NE(stored, nullptr);
+    EXPECT_DOUBLE_EQ(stored->position.z, 3.0);
+    EXPECT_DOUBLE_EQ(stored->width, 0.5);
+}
+
 TEST(TDFieldManagerTest, MixedFieldsSumAndAccumulate)
 {
     Input_para input;
@@ -62,6 +78,8 @@ TEST(TDFieldManagerTest, MixedFieldsSumAndAccumulate)
     std::shared_ptr<elecstate::TDFieldManager> manager = elecstate::create_td_field_manager(input);
 
     ASSERT_EQ(manager->fields().size(), 2U);
+    EXPECT_EQ(manager->fields()[0].periodic_dipole(), nullptr);
+    EXPECT_EQ(manager->fields()[1].periodic_dipole(), nullptr);
     EXPECT_EQ(manager->fields()[0].direction(), 0);
     EXPECT_EQ(manager->fields()[1].direction(), 0);
     EXPECT_EQ(manager->fields()[0].subdivisions(), 2);
