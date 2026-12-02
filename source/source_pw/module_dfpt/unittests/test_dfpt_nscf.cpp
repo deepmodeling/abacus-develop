@@ -104,6 +104,40 @@ TEST(DFPTNscfTest, DiagonalOperatorRecoversLowestEigenpairs)
     }
 }
 
+TEST(DFPTNscfTest, TightResidualsDoNotBecomeFalseDependentDirections)
+{
+    // The search window is much smaller than this space. Absolute
+    // dependence tests discard valid residuals as they approach 1e-8;
+    // a full-space Ritz solve cannot conceal that failure in this test.
+    const int size = 200;
+    std::vector<double> diagonal(size);
+    for (int i = 0; i < size; ++i)
+    {
+        diagonal[i] = 0.3 + i * 0.17;
+    }
+    const DiagonalOperator op(diagonal);
+    const std::vector<double> preconditioner = approx_precond(diagonal);
+    std::vector<std::vector<std::complex<double>>> states;
+    std::vector<double> energies;
+    const int wanted = 2;
+    const int max_iter = 200;
+    const double threshold = 1e-12;
+    const int status =
+        ModuleDFPT::DFPT_NSCF::lowest_eigpairs(op, preconditioner, wanted, max_iter, threshold, states, energies);
+    ASSERT_EQ(status, 0);
+    ASSERT_EQ(energies.size(), 2u);
+    for (int band = 0; band < wanted; ++band)
+    {
+        EXPECT_NEAR(energies[band], diagonal[band], 1e-12);
+        double residual = 0.0;
+        for (int i = 0; i < size; ++i)
+        {
+            residual += std::norm((diagonal[i] - energies[band]) * states[band][i]);
+        }
+        EXPECT_LT(std::sqrt(residual), 2e-12);
+    }
+}
+
 TEST(DFPTNscfTest, DegeneratePairConvergesWithOrthogonalOutput)
 {
     // rank-two degenerate block: eigenvalues 1.0 (x2) share a plane; the

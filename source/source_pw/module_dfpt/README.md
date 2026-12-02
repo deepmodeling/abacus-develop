@@ -70,6 +70,12 @@ the signed, unwrapped reciprocal image before FFT modulo indexing.
 
 ## Verification
 
+For NSCF residual targets below 1e-8, candidate directions are normalized
+before the linear-dependence test. An absolute cutoff would otherwise
+discard valid small residuals and prevent a tight solve from converging.
+The existing 1e-5 requests retain their previous arithmetic. A 200-dimensional
+analytic-spectrum test checks a 1e-12 target without a full-space Ritz solve.
+
 `dfpt_symm_q` supplies finite-q phase infrastructure, currently inert in
 the driver. It selects the unitary little group, maps signed Miller rows
 as `G' = G*S^-T + (q*S^-T-q)`, and combines the spatial carrier phase with
