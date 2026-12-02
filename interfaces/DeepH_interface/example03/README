@@ -26,7 +26,7 @@ which adds SOC and develops non-zero off-diagonal spin blocks.
 | file | role |
 |------|------|
 | `INPUT`, `KPT`, `STRU` | ABACUS input (needed only to re-run the SCF) |
-| `O_gga_6au_60Ry_1s1p.orb` | numerical orbital file; gives the per-atom orbital count |
+| `O_gga_6au_60Ry_1s1p.orb` | numerical orbital file, read from `../../../tests/PP_ORB` via `orbital_dir`; gives the per-atom orbital count |
 | `hrs1_comp_nao.csr` | compact complex H(R) text CSR |
 | `sr_nao.csr` | overlap S(R) text CSR |
 | `workflow.sh` | end-to-end driver (run ABACUS, then convert) |

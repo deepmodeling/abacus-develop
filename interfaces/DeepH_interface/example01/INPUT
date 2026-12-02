@@ -6,7 +6,7 @@ calculation       scf
 nbands            6
 symmetry          0
 pseudo_dir        ../../../tests/PP_ORB
-orbital_dir       ./
+orbital_dir       ../../../tests/PP_ORB
 gamma_only        0
 
 #Parameters (2.Iteration)

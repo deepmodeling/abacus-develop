@@ -3,7 +3,7 @@ suffix            autotest
 calculation       scf
 symmetry          0
 pseudo_dir        ../../../tests/PP_ORB
-orbital_dir       ./
+orbital_dir       ../../../tests/PP_ORB
 gamma_only        0
 ecutwfc           15
 scf_thr           1e-7
