@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Test toolchain download error handling
+        run: python3 toolchain/tests/test_download.py
       - uses: pre-commit/action@v3.0.1
         # TODO: Drop "continue-on-error"
         continue-on-error: true
