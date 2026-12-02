@@ -173,23 +173,22 @@ void DFPT_PW::Impl::stash_converged_disp_response(
     // drho slots have moved on; only needed when some species carries
     // a nonlinear core correction (skip the 3*nat*npw complex copies
     // for coreless runs)
-    bool nlcc_any_solve = false;
-    for (int it = 0; it < ucell_->ntype; ++it)
     {
-        if (ucell_->atoms[it].ncpp.nlcc)
+        bool nlcc_any_solve = false;
+        for (int it = 0; it < ucell_->ntype; ++it)
         {
-            nlcc_any_solve = true;
-            break;
+            if (ucell_->atoms[it].ncpp.nlcc)
+            {
+                nlcc_any_solve = true;
+                break;
+            }
+        }
+        if (nlcc_any_solve)
+        {
+            const std::vector<std::complex<double>> drho_conv = data_.get_drho_g(q_idx, 0);
+            data_.set_drho_disp(iat, idir, drho_conv);
         }
     }
-    // the converged density response is stashed unconditionally: the
-    // symmetry-reduced orbit projection of the outer pass consumes it
-    // (the nlcc 2n+1 kernel needs it too, which was the original user)
-    {
-        const std::vector<std::complex<double>> drho_conv = data_.get_drho_g(q_idx, 0);
-        data_.set_drho_disp(iat, idir, drho_conv);
-    }
-    (void)nlcc_any_solve;
     std::vector<std::vector<std::vector<std::complex<double>>>> disp(
         nk, std::vector<std::vector<std::complex<double>>>(nbands));
     for (int ik = 0; ik < nk; ++ik)
