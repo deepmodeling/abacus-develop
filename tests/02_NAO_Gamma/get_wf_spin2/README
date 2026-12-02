@@ -1,2 +1,3 @@
-Obtain the electronic wave functions via the 'calculation get_wf' 
-opiton in 'INPUT' file, for LCAO gamma_only
+Test calculation=get_wf: dump LCAO wavefunctions, gamma-only, nspin=2.
+System H2 (2 atoms); calc=get_wf, nspin=2, ecutwfc=25.0, Gamma-only.
+Files - inputs: wfs1_nao.txt, wfs2_nao.txt; refs: result.ref.

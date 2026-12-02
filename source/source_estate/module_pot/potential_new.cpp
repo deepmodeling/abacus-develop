@@ -25,8 +25,8 @@ Potential::Potential(const ModulePW::PW_Basis* rho_basis_in,
                      surchem* solvent_in,
                      double* etxc_in,
                      double* vtxc_in,
-                     VSep* vsep_cell_in)
-    : ucell_(ucell_in), vloc_(vloc_in), structure_factors_(structure_factors_in), solvent_(solvent_in), vsep_cell(vsep_cell_in),
+                     const std::vector<double>* vsep_r_in)
+    : ucell_(ucell_in), vloc_(vloc_in), structure_factors_(structure_factors_in), solvent_(solvent_in), vsep_r_(vsep_r_in),
       etxc_(etxc_in), vtxc_(vtxc_in)
 {
     this->rho_basis_ = rho_basis_in;

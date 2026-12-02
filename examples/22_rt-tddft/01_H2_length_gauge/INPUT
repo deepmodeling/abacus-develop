@@ -37,7 +37,7 @@ td_gauss_freq        3.66 1.22
 td_gauss_phase       0.0 0.0
 td_gauss_sigma       0.2 0.2
 td_gauss_t0          300 300
-td_gauss_amp         0.01 0.01
+td_efield_amp         0.01 0.01
 
 #Parameters (7.Output)
 out_chg              1

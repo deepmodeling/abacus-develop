@@ -862,6 +862,8 @@ abacus_apply_build_options(${ABACUS_BIN_NAME})
 # available. Unit tests are added by source subdirectories through AddTest().
 if(BUILD_TESTING)
   add_subdirectory("${ABACUS_TEST_DIR}" "${PROJECT_BINARY_DIR}/tests")
+  add_subdirectory("${PROJECT_SOURCE_DIR}/interfaces/Wannier90_interface"
+                   "${PROJECT_BINARY_DIR}/interfaces/Wannier90_interface")
 endif()
 
 install(PROGRAMS ${ABACUS_BIN_PATH} TYPE BIN)

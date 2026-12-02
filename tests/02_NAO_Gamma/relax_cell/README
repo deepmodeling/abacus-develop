@@ -1,1 +1,3 @@
-cell relax calculation of diamond Si in LCAO basis with gamma-only code
+Test cell-relax (cg) of diamond Si, gamma-only LCAO.
+System Si2 (2 atoms); calc=cell-relax, force, stress, ecutwfc=20, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.

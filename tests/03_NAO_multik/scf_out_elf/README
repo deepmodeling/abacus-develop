@@ -1,1 +1,3 @@
-test out_elf for nspin=4
+Test out_elf=1: electron localization function for nspin=4.
+System C1 (1 atom); calc=scf, nspin=4, symmetry=1, ecutwfc=5, Gamma 2x1x1.
+Files - refs: elftot.cube.ref, result.ref.
