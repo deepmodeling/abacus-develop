@@ -17,10 +17,18 @@ reconstructed from STRU together with the numerical orbital files located
 through the ``orbital_dir`` keyword of INPUT.
 
 Outputs (written into OUTPUT_DIR, default ``CASE_DIR/deeph``):
-    overlap.h5, hamiltonian.h5
-Only nspin = 1 is currently handled (hrs1_comp_nao.csr).
+    overlap.h5, hamiltonian.h5, info.json
+
+Spin support:
+  * nspin = 1 / 2 (scalar CSR):  scalar overlap and Hamiltonian blocks.
+  * nspin = 4 (SOC, spinor CSR):  ``hamiltonian.h5`` stores the full
+    (2*nw_i, 2*nw_j) spinor blocks as ``[[up-up, up-dn], [dn-up, dn-dn]]``
+    following the DeepH "spinful" convention, while ``overlap.h5`` stores
+    scalar (nw_i, nw_j) blocks because S(R) is diagonal in spin space
+    (``S = I_2 ⊗ S_0``).  ``info.json`` carries ``"spinful": true``.
 """
 
+import json
 import os
 import re
 import sys
@@ -148,11 +156,55 @@ def parse_stru(case_dir):
 # ---------------------------------------------------------------------------
 # ABACUS text CSR parsing
 # ---------------------------------------------------------------------------
+_COMPLEX_TOKEN = re.compile(r"^\(\s*([-\d.eE+]+)\s*,\s*([-\d.eE+]+)\s*\)$")
+
+
+def _parse_value(tok):
+    """Parse a scalar CSR value token.  Accepts both real ``1.0e-3`` and
+    C++ ``std::ostream`` complex ``(re,im)`` forms (with or without spaces).
+    Returns float or complex; raises ValueError on garbage."""
+    if tok.startswith("("):
+        # C++ streams may emit `(re,im)` with no internal whitespace, but a
+        # line split on whitespace will then have glued tokens.  We rebuild
+        # candidate complex tokens at the line level below; if we still see
+        # a lone `(`-token here it is malformed.
+        m = _COMPLEX_TOKEN.match(tok)
+        if not m:
+            raise ValueError("bad complex token: %r" % tok)
+        return complex(float(m.group(1)), float(m.group(2)))
+    return float(tok)
+
+
+def _split_value_tokens(line):
+    """Split a CSR value line into per-value tokens, reassembling C++ complex
+    ``(re,im)`` pairs that whitespace-split may have broken into two tokens
+    (e.g. ``(1.0,`` ``-2.0)`` when spaces appear inside the parenthesis)."""
+    raw = line.split()
+    tokens = []
+    i = 0
+    while i < len(raw):
+        t = raw[i]
+        if t.startswith("(") and not t.endswith(")"):
+            # merge until the closing parenthesis
+            j = i + 1
+            while j < len(raw) and not raw[j].endswith(")"):
+                j += 1
+            if j >= len(raw):
+                raise ValueError("unterminated complex token in line: %r" % line)
+            t = "".join(raw[i:j + 1])
+            i = j
+        tokens.append(t)
+        i += 1
+    return tokens
+
+
 def parse_csr(path):
     """Parse an ABACUS H(R)/S(R) text CSR file.
 
-    Returns (nwfc, blocks, efermi_eV); blocks is a list of
+    Returns (nwfc, blocks, efermi_eV, is_complex); blocks is a list of
     ((Rx, Ry, Rz), dense (nwfc, nwfc) array) with the matrix of that R cell.
+    The dtype of ``dense`` is float64 for real files and complex128 for
+    files written from a ``HContainer<std::complex<double>>``.
     """
     with open(path) as fh:
         lines = fh.read().splitlines()
@@ -175,6 +227,7 @@ def parse_csr(path):
         raise ValueError("header parse failed in %s" % path)
 
     blocks = []
+    is_complex = False
     i = data_start
     while i < len(lines) and len(blocks) < nR:
         cols = lines[i].split()
@@ -192,17 +245,21 @@ def parse_csr(path):
                 elif tag.startswith("# CSR row pointers"):
                     section = "r"
                 elif tag and not tag.startswith("#"):
-                    nums = tag.split()
                     if section == "v":
-                        vals.extend(float(x) for x in nums)
+                        for tok in _split_value_tokens(tag):
+                            v = _parse_value(tok)
+                            if isinstance(v, complex):
+                                is_complex = True
+                            vals.append(v)
                     elif section == "c":
-                        col_idx.extend(int(x) for x in nums)
+                        col_idx.extend(int(x) for x in tag.split())
                     elif section == "r":
-                        row_ptr.extend(int(x) for x in nums)
+                        row_ptr.extend(int(x) for x in tag.split())
                         if len(row_ptr) == nwfc + 1:
                             break
                 i += 1
-            dense = np.zeros((nwfc, nwfc))
+            dtype = np.complex128 if is_complex else np.float64
+            dense = np.zeros((nwfc, nwfc), dtype=dtype)
             for r in range(nwfc):
                 for p in range(row_ptr[r], row_ptr[r + 1]):
                     dense[r, col_idx[p]] = vals[p]
@@ -211,24 +268,68 @@ def parse_csr(path):
     if len(blocks) != nR:
         raise ValueError("expected %d R blocks, parsed %d in %s"
                          % (nR, len(blocks), path))
-    return nwfc, blocks, efermi_ev
+    return nwfc, blocks, efermi_ev, is_complex
 
 
 # ---------------------------------------------------------------------------
 # Atom-pair block assembly + HDF5 writing
 # ---------------------------------------------------------------------------
-def assemble_atom_pairs(blocks, iat2iwt, norb_atom):
+def _atom_pair_block(dense, ia, ja, iat2iwt, norb_atom, spinful):
+    """Extract one (i_atom, j_atom) block from a dense H(R) / S(R) matrix.
+
+    Layout of the ABACUS spinor basis (npol = 2, nspin = 4):
+      orbital index = iat2iwt[i] * 2 + 2 * local_orb + spin
+    i.e. each atomic orbital carries an adjacent (up, down) spinor pair, so
+    a (atom_i, atom_j) spinor block is ``(2*nw_i, 2*nw_j)`` with rows/cols
+    ordered ``[(orb0,up), (orb0,dn), (orb1,up), (orb1,dn), ...]``.
+
+    DeepH's spinful layout (see docs.deeph-pack.com) groups the same data as
+      [[A_{up,up}, A_{up,dn}],
+       [A_{dn,up}, A_{dn,dn}]]
+    with each sub-block of shape (nw_i, nw_j).  We reorder the ABACUS block
+    accordingly for the Hamiltonian; for the overlap we collapse to the
+    scalar (nw_i, nw_j) up-up sub-block because S is diagonal in spin space.
+    """
+    if not spinful:
+        lo_i = iat2iwt[ia]
+        hi_i = lo_i + norb_atom[ia]
+        lo_j = iat2iwt[ja]
+        hi_j = lo_j + norb_atom[ja]
+        return dense[lo_i:hi_i, lo_j:hi_j]
+
+    nw_i = norb_atom[ia]
+    nw_j = norb_atom[ja]
+    lo_i = 2 * iat2iwt[ia]
+    lo_j = 2 * iat2iwt[ja]
+    sub = dense[lo_i:lo_i + 2 * nw_i, lo_j:lo_j + 2 * nw_j]
+    # spin-strided views
+    uu = sub[0::2, 0::2]
+    ud = sub[0::2, 1::2]
+    du = sub[1::2, 0::2]
+    dd = sub[1::2, 1::2]
+    # Reassemble as [[uu, ud], [du, dd]] — shape (2*nw_i, 2*nw_j).
+    return np.block([[uu, ud], [du, dd]])
+
+
+def assemble_atom_pairs(blocks, iat2iwt, norb_atom, spinful=False,
+                        scalar_overlap=False):
     """Build the DeepH arrays from per-R dense blocks.
+
+    Arguments
+      spinful         : True when blocks come from a SOC (nspin=4) spinor
+                        super-matrix.  Each (i, j) block becomes 2n_i x 2n_j.
+      scalar_overlap  : Only meaningful with spinful=True.  When set, the
+                        block is collapsed to its scalar up-up sub-block
+                        (n_i x n_j); use this for S(R) since it is diagonal
+                        in spin space.
 
     Returns (atom_pairs, chunk_shapes, entries) where
       atom_pairs   : (N, 5) int64 [Rx, Ry, Rz, i_atom, j_atom] (0-based)
-      chunk_shapes : (N, 2) int64 (n_i, n_j)
-      entries      : (total,) float64, row-major concatenation of all blocks
+      chunk_shapes : (N, 2) int64 (n_i, n_j) or (2 n_i, 2 n_j)
+      entries      : (total,) float64 / complex128 row-major concatenation.
     Blocks are ordered by (i_atom, j_atom, R) for a deterministic layout.
     """
     natom = len(iat2iwt)
-    lo = iat2iwt
-    hi = iat2iwt + norb_atom
 
     atom_pairs = []
     chunk_shapes = []
@@ -237,18 +338,21 @@ def assemble_atom_pairs(blocks, iat2iwt, norb_atom):
         for ja in range(natom):
             ni, nj = norb_atom[ia], norb_atom[ja]
             for (r, dense) in blocks:
-                sub = dense[lo[ia]:hi[ia], lo[ja]:hi[ja]]
-                if not np.any(sub):
-                    # keep the block anyway: H/S share the sparse pattern, and
-                    # a structurally-present but zero block must still appear
-                    # so atom_pairs stays identical across files.
-                    pass
+                sub = _atom_pair_block(dense, ia, ja, iat2iwt, norb_atom, spinful)
+                if spinful and scalar_overlap:
+                    # The block built above is [[S, 0], [0, S]]; pick the
+                    # upper-left (nw_i, nw_j) piece.  Imaginary parts are
+                    # identically zero for the overlap; strip them.
+                    sub = sub[:ni, :nj].real
                 atom_pairs.append([r[0], r[1], r[2], ia, ja])
-                chunk_shapes.append([ni, nj])
+                chunk_shapes.append(list(sub.shape))
                 chunks.append(sub.reshape(-1))
     atom_pairs = np.array(atom_pairs, dtype=np.int64)
     chunk_shapes = np.array(chunk_shapes, dtype=np.int64)
-    entries = np.concatenate(chunks) if chunks else np.zeros(0)
+    if chunks:
+        entries = np.concatenate(chunks)
+    else:
+        entries = np.zeros(0)
     return atom_pairs, chunk_shapes, entries
 
 
@@ -289,31 +393,61 @@ def main():
     iat2iwt, norb_atom = parse_stru(case_dir)
     print("atoms: %d, iat2iwt: %s" % (len(norb_atom), iat2iwt.tolist()))
 
+    nspin_tok = read_input_value(os.path.join(case_dir, "INPUT"), "nspin")
+    nspin = int(nspin_tok) if nspin_tok else 1
+    spinful = (nspin == 4)
+
     h_path = find_matrix(case_dir, "hrs1_comp_nao.csr")
     s_path = find_matrix(case_dir, "sr_nao.csr")
-    nwfc_h, h_blocks, efermi_ev = parse_csr(h_path)
-    nwfc_s, s_blocks, _ = parse_csr(s_path)
+    nwfc_h, h_blocks, efermi_ev, h_complex = parse_csr(h_path)
+    nwfc_s, s_blocks, _, s_complex = parse_csr(s_path)
     if nwfc_h != nwfc_s:
         raise ValueError("H and S basis dimension mismatch")
     nwfc = nwfc_h
-    if int(iat2iwt[-1] + norb_atom[-1]) != nwfc:
-        raise ValueError("sum of atomic orbitals %d != nwfc %d"
-                         % (int(iat2iwt[-1] + norb_atom[-1]), nwfc))
-    print("nwfc=%d, %d H blocks, %d S blocks" % (nwfc, len(h_blocks), len(s_blocks)))
+    nwfc_expect = int(iat2iwt[-1] + norb_atom[-1]) * (2 if spinful else 1)
+    if nwfc_expect != nwfc:
+        raise ValueError("expected nwfc=%d (nspin=%d) but CSR header says %d"
+                         % (nwfc_expect, nspin, nwfc))
+    if spinful and not h_complex:
+        raise ValueError("spinful run but H(R) CSR is real-valued")
+    print("nwfc=%d (nspin=%d, spinful=%s), %d H blocks, %d S blocks"
+          % (nwfc, nspin, spinful, len(h_blocks), len(s_blocks)))
 
     fermi_ha = (efermi_ev / HA_TO_EV) if efermi_ev is not None else None
 
-    s_ap, s_cs, s_en = assemble_atom_pairs(s_blocks, iat2iwt, norb_atom)
-    h_ap, h_cs, h_en = assemble_atom_pairs(h_blocks, iat2iwt, norb_atom)
-    if not (np.array_equal(s_ap, h_ap) and np.array_equal(s_cs, h_cs)):
-        raise ValueError("H and S atom_pairs / chunk_shapes differ")
+    s_ap, s_cs, s_en = assemble_atom_pairs(s_blocks, iat2iwt, norb_atom,
+                                           spinful=spinful,
+                                           scalar_overlap=spinful)
+    h_ap, h_cs, h_en = assemble_atom_pairs(h_blocks, iat2iwt, norb_atom,
+                                           spinful=spinful,
+                                           scalar_overlap=False)
+    if not np.array_equal(s_ap, h_ap):
+        raise ValueError("H and S atom_pairs differ")
+    # chunk_shapes differ by design in the spinful scalar-overlap scheme:
+    # overlap carries (n_i, n_j), hamiltonian carries (2 n_i, 2 n_j).
+    if not spinful and not np.array_equal(s_cs, h_cs):
+        raise ValueError("H and S chunk_shapes differ (nspin=1/2)")
 
     ovlp = os.path.join(out_dir, "overlap.h5")
     ham = os.path.join(out_dir, "hamiltonian.h5")
+    info = os.path.join(out_dir, "info.json")
     write_h5(ovlp, s_ap, s_cs, s_en)
     write_h5(ham, h_ap, h_cs, h_en, fermi_ha)
+
+    meta = {
+        "atoms_quantity": int(len(norb_atom)),
+        "orbits_quantity": int(iat2iwt[-1] + norb_atom[-1]),
+        "orthogonal_basis": False,
+        "spinful": bool(spinful),
+    }
+    if efermi_ev is not None:
+        meta["fermi_energy_eV"] = float(efermi_ev)
+    with open(info, "w") as fh:
+        json.dump(meta, fh, indent=2)
+
     print("wrote %s (%d atom-pair blocks)" % (ovlp, len(s_ap)))
     print("wrote %s" % ham)
+    print("wrote %s (spinful=%s)" % (info, spinful))
     if fermi_ha is not None:
         print("fermi level: %.6f eV -> %.6f Ha" % (efermi_ev, fermi_ha))
 

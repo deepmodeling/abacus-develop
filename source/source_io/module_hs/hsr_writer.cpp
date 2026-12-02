@@ -473,12 +473,10 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
 {
     const int nspin = hr_vec.size();
     assert(nspin > 0);
-    if (nspin != 1 && nspin != 2)
-    {
-        ModuleBase::WARNING_QUIT("ModuleIO::write_hsr_compact",
-                                 "compact H(R) output (out_hsr = 4) supports only nspin = 1 or 2; "
-                                 "SOC (nspin = 4) is not implemented");
-    }
+    // For nspin = 4 (SOC), getHR_vector() returns a single HContainer<complex>
+    // whose basis is the 2N x 2N spinor super-matrix; each (atom_i, atom_j)
+    // block is (2*nw_i) x (2*nw_j) and already matches DeepH's spinful layout.
+    // We therefore fall through the same single-file path as nspin = 1.
     // Mode 1 appends to the fixed file; only mode 2 embeds the step in the name.
     const bool append = (out_app_flag == 1);
     const bool numbered = (out_app_flag == 2);
