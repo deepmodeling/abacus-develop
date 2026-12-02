@@ -13,6 +13,7 @@ void ReadInput::item_elec_stru()
     {
         Input_Item item("basis_type");
         item.domain.set_choices({"pw", "lcao", "lcao_in_pw"});
+        item.add_choice_requirement({"pw", "lcao_in_pw"}, "bx==1 and by==1 and bz==1");
         item.annotation = "PW; LCAO in pw; LCAO";
         item.category = "Electronic structure";
         item.type = "String";
@@ -294,6 +295,8 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("dft_functional");
+        item.add_choice_requirement({"hf", "pbe0"}, "rdmft_power_alpha==1");
+        item.add_choice_requirement({"muller"}, "rdmft_power_alpha==0.5");
         item.annotation = "exchange correlation functional";
         item.category = "Electronic structure";
         item.type = "String";
@@ -830,12 +833,6 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.default_value = "100";
         item.unit = "";
         read_sync_int(input.scf_nmax);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "nscf")
-            {
-                para.input.scf_nmax = 1;
-            }
-        };
         this->add_item(item);
     }
     {
@@ -1226,15 +1223,6 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.bx);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.basis_type == "pw" || para.input.basis_type == "lcao_in_pw"
-                || para.input.calculation == "get_wf")
-            {
-                para.input.bx = 1;
-                para.input.by = 1;
-                para.input.bz = 1;
-            }
-        };
         this->add_item(item);
     }
     {

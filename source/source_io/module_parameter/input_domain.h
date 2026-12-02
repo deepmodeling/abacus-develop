@@ -70,6 +70,8 @@ class InputDomain
     std::string validate_explicit(const std::string& label, const std::vector<std::string>& tokens) const;
     std::string validate_resolved(const std::string& label, const InputValues& values) const;
     std::string validate_requirements(const std::string& label, const InputValues& values) const;
+    std::string validate_requirements(const std::string& label, const InputValues& values,
+                                     bool include_default_rules) const;
 
   private:
     AvailabilityValueKind kind_ = AvailabilityValueKind::Unknown;

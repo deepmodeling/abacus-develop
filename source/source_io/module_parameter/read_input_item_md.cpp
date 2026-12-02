@@ -252,6 +252,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
     }
     {
         Input_Item item("md_pmode");
+        item.add_choice_requirement({"iso"}, "md_pcouple==xyz");
         item.annotation = "NPT ensemble mode: iso, aniso, tri";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -312,12 +313,6 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
 * yz: Lattice vectors y and z scale proportionally.)";
         item.default_value = "none";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.mdp.md_pmode == "iso")
-            {
-                para.input.mdp.md_pcouple = "xyz";
-            }
-        };
         read_sync_string(input.mdp.md_pcouple);
         this->add_item(item);
     }

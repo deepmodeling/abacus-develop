@@ -357,9 +357,16 @@ std::string InputDomain::validate_resolved(const std::string& label, const Input
 
 std::string InputDomain::validate_requirements(const std::string& label, const InputValues& values) const
 {
+    return validate_requirements(label, values, true);
+}
+
+std::string InputDomain::validate_requirements(const std::string& label, const InputValues& values,
+                                             const bool include_default_rules) const
+{
     std::string errors;
     for (const InputRequirement& rule : requirements_)
     {
+        if (rule.resolve_defaults && !include_default_rules) { continue; }
         if (evaluate_input_condition(rule.when, values) && !evaluate_input_condition(rule.require, values))
         {
             const std::string actual = describe_values(values, rule);

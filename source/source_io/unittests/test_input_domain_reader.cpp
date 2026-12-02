@@ -217,6 +217,103 @@ TEST_F(InputDomainReaderTest, InactiveRequirementsPreserveValuesAndExplicitPrese
     EXPECT_NE(error.find("Invalid INPUT parameter 'cal_force': supplied ''. Expected one Boolean"), std::string::npos);
 }
 
+TEST_F(InputDomainReaderTest, NscfRequirementPrecedesOutputFrequencyDefault)
+{
+    for (const bool explicit_frequency : {false, true})
+    {
+        const std::string fields = explicit_frequency ? "out_freq_elec 7\ncalculation nscf\n"
+                                                     : "calculation nscf\n";
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.scf_nmax, 1);
+        const int expected_frequency = explicit_frequency ? 7 : 1;
+        EXPECT_EQ(input.inp.out_freq_elec, expected_frequency);
+        EXPECT_FALSE(reader.is_explicit("scf_nmax"));
+        EXPECT_EQ(reader.is_explicit("out_freq_elec"), explicit_frequency);
+    }
+}
+
+TEST_F(InputDomainReaderTest, RequirementsUseNormalizedBasisAndAutomaticChargeExtrapolation)
+{
+    write_input("calculation nscf\ntowannier90 true\nbx 2\nby 3\nbz 4\n", "lcao_in_pw");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.basis_type, "lcao");
+    EXPECT_EQ(input.inp.bx, 2);
+    EXPECT_EQ(input.inp.by, 3);
+    EXPECT_EQ(input.inp.bz, 4);
+
+    write_input("calculation get_wf\nchg_extrap default\n", "lcao");
+    ModuleIO::ReadInput next_reader(0);
+    next_reader.check_ntype_flag = false;
+    Parameter next;
+    next_reader.read_parameters(next, filename);
+    EXPECT_EQ(next.inp.chg_extrap, "atomic");
+    EXPECT_TRUE(next_reader.is_explicit("chg_extrap"));
+}
+
+TEST_F(InputDomainReaderTest, SymmetryRequirementUsesResolvedValue)
+{
+    for (const bool md : {false, true})
+    {
+        const std::string fields = md ? "calculation md\nmd_tfirst 300\nsymmetry 1\n" : "";
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        const std::string expected_symmetry = md ? "0" : "1";
+        EXPECT_EQ(input.inp.symmetry, expected_symmetry);
+        EXPECT_EQ(input.inp.exx_symmetry_realspace, !md);
+    }
+    const std::string error = reject_input("symmetry default\n");
+    EXPECT_NE(error.find("Expected one String from {-1, 0, 1}"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, ExxRequirementFollowsAutomaticCorrectionSelection)
+{
+    for (const std::string& correction : {"", "exx_singularity_correction default\n",
+                                          "exx_singularity_correction limits\n"})
+    {
+        const std::string fields = "dft_functional hse\n" + correction;
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.exx_singularity_correction, "limits");
+        EXPECT_FALSE(input.inp.exx_gamma_extra);
+        EXPECT_FALSE(reader.is_explicit("exx_gamma_extra"));
+        const std::string conflict = fields + "exx_gamma_extra true\n";
+        const std::string error = reject_input(conflict);
+        EXPECT_NE(error.find("exx_singularity_correction=limits"), std::string::npos);
+        EXPECT_NE(error.find("Requires exx_gamma_extra==false"), std::string::npos);
+    }
+}
+
+TEST_F(InputDomainReaderTest, InactiveFixedRequirementsPreserveExplicitValues)
+{
+    write_input("md_pmode aniso\nmd_pcouple xy\ncal_stress false\ninit_vel false\n"
+                "of_wt_rho0 0\nof_hold_rho0 false\nof_kinetic wt\nof_read_kernel true\n"
+                "of_full_pw true\nof_full_pw_dim 1\nrdmft_power_alpha 0.75\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.mdp.md_pcouple, "xy");
+    EXPECT_FALSE(input.inp.cal_stress);
+    EXPECT_FALSE(input.inp.init_vel);
+    EXPECT_FALSE(input.inp.of_hold_rho0);
+    EXPECT_TRUE(input.inp.of_read_kernel);
+    EXPECT_EQ(input.inp.of_full_pw_dim, 1);
+    EXPECT_DOUBLE_EQ(input.inp.rdmft_power_alpha, 0.75);
+}
+
 TEST_F(InputDomainReaderTest, ReportsIndependentErrorsTogether)
 {
     const std::string output = reject_input("nspin 3\ngga_grad -1\n");

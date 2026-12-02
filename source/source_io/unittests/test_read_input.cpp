@@ -45,7 +45,8 @@ int main(int argc, char** argv)
     reader.read_parameters(input, filename);
     if (input.inp.suffix == "force_bcast")
     {
-        std::printf("Force received: %d\n", input.inp.cal_force);
+        std::printf("Required defaults received: %d %d %s %d\n", input.inp.cal_force, input.inp.cal_stress,
+                    input.mdp.md_pcouple.c_str(), input.inp.of_hold_rho0);
     }
     if (input.inp.suffix == "dftu_dc_bcast")
     {

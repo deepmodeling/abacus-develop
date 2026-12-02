@@ -275,6 +275,7 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_out_unittest");
+        item.add_choice_requirement({"true"}, "deepks_out_labels==1 and deepks_scf==true");
         item.annotation = "if set 1, prints intermediate quantities that shall "
                           "be used for making unit test";
         item.category = "DeePKS";
@@ -285,13 +286,6 @@ void ReadInput::item_deepks()
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.deepks_out_unittest);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.deepks_out_unittest)
-            {
-                para.input.deepks_out_labels = 1;
-                para.input.deepks_scf = true;
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.deepks_out_unittest)
             {

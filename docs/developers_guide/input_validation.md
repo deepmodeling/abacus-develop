@@ -10,13 +10,20 @@ with custom input syntax keep their own parsing rules.
 | A numerical range | `item.domain.set_rule("value>0");` |
 | A dependency on another parameter | `item.domain.add_requirement("device_xc==gpu", "device==gpu");` |
 | A requirement shared by options | `item.add_choice_requirement({"md", "relax", "cell-relax"}, "cal_force==true");` (in `calculation`) |
+| A conditional fixed requirement | `item.add_requirement("of_wt_rho0!=0", "of_hold_rho0==true");` (in `of_wt_rho0`) |
 
-For choice requirements, the reader fills omitted values from fixed scalar
+For these two `Input_Item` requirement methods, the reader fills omitted values from fixed scalar
 equalities (including `and`); explicit conflicts use the existing requirement
 diagnostic. `in`, ranges and `or` only validate, without choosing a default.
-Rules are selected once after legacy defaults, before final validation; this
-does not resolve chains of dependent defaults. Existing `add_requirement`
-declarations remain validation-only. `ReadInput::is_explicit(label)` queries
+Register each rule on its controlling parameter. In registration order, the
+reader runs that parameter's remaining reset callback, selects its rules from
+one effective-value snapshot, then supplies omitted values. Keep the controller
+before callbacks that consume those values (for example, `calculation` before
+`out_freq_elec`); there is no dependency sorting or repeated resolution.
+Final validation checks these rules after automatic values and aliases have
+been resolved. Existing `domain.add_requirement` declarations remain
+validation-only and also check original explicit values.
+`ReadInput::is_explicit(label)` queries
 keyword presence on the parsing rank, including explicit `0` and `false`.
 
 Use `item.set_availability(...)` to describe when a parameter applies. Use

@@ -173,13 +173,6 @@ void ReadInput::item_exx()
 * True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
         item.default_value = "True";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.esolver_type == "tddft" && para.input.exx_separate_loop)
-            {
-                GlobalV::ofs_running << "For RT-TDDFT with hybrid functionals, only exx_separate_loop = 0 is supported" << std::endl;
-                para.input.exx_separate_loop = false;
-            }
-        };
         read_sync_bool(input.exx_separate_loop);
         this->add_item(item);
     }
@@ -500,6 +493,7 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_singularity_correction");
+        item.add_requirement("exx_singularity_correction==limits and basis_type==pw", "exx_gamma_extra==false");
         item.annotation = "set the scheme of Coulomb singularity correction";
         item.category = "Exact Exchange (Common)";
         item.type = "String";
@@ -513,7 +507,7 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
         item.default_value = "default";
         item.unit = "";
         read_sync_string(input.exx_singularity_correction);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.exx_singularity_correction == "default")
             {  
                 std::string& dft_functional = para.input.dft_functional;
@@ -544,17 +538,6 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
                     para.input.exx_singularity_correction = "limits";
                 }
             }
-            if (para.input.basis_type == "pw" && para.input.exx_singularity_correction == "limits")
-            {
-                const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator gamma_item = std::find_if(this->input_lists.begin(), this->input_lists.end(),
-                    [](const std::pair<std::string, Input_Item>& entry) {
-                        return entry.first == "exx_gamma_extra";
-                    });
-                if (gamma_item != this->input_lists.end() && !gamma_item->second.is_read())
-                {
-                    para.input.exx_gamma_extra = false;
-                }
-            }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::string& scheme = para.input.exx_singularity_correction;
@@ -571,10 +554,10 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
                     {
                         has_fock = has_fock || std::stod(alpha) != 0.0;
                     }
-                    if (has_fock || para.input.exx_gamma_extra)
+                    if (has_fock)
                     {
                         ModuleBase::WARNING_QUIT("ReadInput",
-                            "PW limits requires screened exchange and exx_gamma_extra=false");
+                            "PW limits requires screened exchange");
                     }
                 }
             }
@@ -653,9 +636,6 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         item.unit = "";
         item.set_availability("symmetry==1 and (dft_functional in [hse, hf, pbe0, scan0] or (basis_type==lcao and rpa==true))");
         read_sync_bool(input.exx_symmetry_realspace);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry != "1") { para.input.exx_symmetry_realspace = false; }
-            };
         this->add_item(item);
     }
     {

@@ -40,7 +40,8 @@ elseif(INPUT_CASE STREQUAL "bse_requirement_conflict")
   set(expected "Requires bse_continue==0 and bse_ri_hartree==true")
   set(expected_manual "input-main.html#bse-mem-save")
 elseif(INPUT_CASE STREQUAL "md_force_default")
-  string(APPEND contents "suffix force_bcast\ncalculation md\nmd_tfirst 300\n")
+  string(APPEND contents "suffix force_bcast\ncalculation md\nmd_tfirst 300\n"
+         "md_type npt\nmd_pmode iso\nof_wt_rho0 1\n")
   set(expected_exit 0)
 elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   string(APPEND contents "device gpu\ndevice_xc gpu\n")
@@ -154,11 +155,13 @@ if(DEFINED expected_dc)
   endif()
 endif()
 if(INPUT_CASE STREQUAL "md_force_default")
-  string(REGEX MATCHALL "Force received: 1[\r\n]" received "${output}")
+  string(REGEX MATCHALL "Required defaults received: 1 1 xyz 1[\r\n]" received
+               "${output}")
   list(LENGTH received received_count)
   if(NOT received_count EQUAL 4)
     message(
       FATAL_ERROR
-        "Only ${received_count} of 4 ranks received cal_force=true:\n${output}")
+        "Only ${received_count} of 4 ranks received the required defaults:\n${output}"
+    )
   endif()
 endif()
