@@ -26,6 +26,7 @@ struct Exx_Helper : public Exx_HelperBase
         const ModuleBase::matrix &wg,
         const General_Exx_Info &exx_info) override;
 
+    void begin_electronic_step(bool active) override;
     void before_scf(
         void *p_hamilt,
         void *psi,
@@ -49,11 +50,12 @@ struct Exx_Helper : public Exx_HelperBase
     void set_op() override
     {
         op_exx->first_iter = first_iter;
-        set_psi(psi);
+        // A warm start constructs ACE in set_psi and reads the current occupations.
         op_exx->set_wg(wg);
+        set_psi(psi);
     }
 
-    bool exx_after_converge(int iter, bool ene_conv) override;
+    bool exx_after_converge(int iter, bool ene_conv, const Input_para &inp) override;
 
     double cal_exx_energy(void *psi_) override;
 
@@ -72,5 +74,6 @@ struct Exx_Helper : public Exx_HelperBase
     psi::Psi<T, Device> *psi = nullptr;
     const ModuleBase::matrix *wg = nullptr;
     int exx_iter = 0;
+    bool strict_electronic_step = false;
 };
 #endif // EXX_HELPER_H
