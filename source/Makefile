@@ -216,6 +216,12 @@ ifdef TensorFlow_DIR
     INCLUDES += -I${TensorFlow_INCLUDE_DIR}
 endif
 
+ifdef DDLA_DIR
+    INCLUDES += -I${DDLA_DIR}/include
+    LIBS += -L${DDLA_DIR}/lib64 -L${DDLA_DIR}/lib -lddla
+    HONG += -D__DDLA
+endif
+
 ifdef PEXSI_DIR
     OBJS_ABACUS += ${OBJS_HSOLVER_PEXSI}
     INCLUDES += -I${PEXSI_DIR}/include -I${PARMETIS_DIR}/include -I${DSUPERLU_DIR}/include

@@ -346,6 +346,15 @@ TEST(DiagSkCut, ReducedRankSmallerThanProcessGrid)
     check_projection<Complex>("elpa", true, phase, 2, 2);
 }
 #endif
+#ifdef __DDLA
+TEST(DiagSkCut, DdlaProjectedSolve)
+{
+    const std::complex<double> phase(0.0, 1.0);
+    check_projection<double>("ddla", true, 1.0, 2, 1);
+    check_projection<std::complex<double>>("ddla", true, phase, 2, 1);
+    check_projection<std::complex<double>>("ddla", true, phase, 1, 2);
+}
+#endif
 } // namespace
 
 int main(int argc, char** argv)

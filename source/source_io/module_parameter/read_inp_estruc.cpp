@@ -37,11 +37,12 @@ void ReadInput::item_elec_stru()
     // Electronic Structure
     {
         Input_Item item("ks_solver");
-        item.domain.set_choices({"cg", "dav", "bpcg", "dav_subspace", "lobpcg", "genelpa", "elpa", "lapack", "scalapack_gvx", "cusolver", "cusolvermp", "pexsi"});
+        item.domain.set_choices({"cg", "dav", "bpcg", "dav_subspace", "lobpcg", "genelpa", "elpa", "lapack", "scalapack_gvx", "cusolver", "cusolvermp", "pexsi", "ddla"});
         item.domain.add_requirement("basis_type==pw", "ks_solver in [cg, dav, bpcg, dav_subspace, lobpcg]");
-        item.domain.add_requirement("basis_type==lcao", "ks_solver in [genelpa, elpa, lapack, scalapack_gvx, cusolver, cusolvermp, pexsi]");
+        item.domain.add_requirement("basis_type==lcao", "ks_solver in [genelpa, elpa, lapack, scalapack_gvx, cusolver, cusolvermp, pexsi, ddla]");
         item.domain.add_requirement("ks_solver==genelpa", "device==cpu");
-        item.annotation = "cg; dav; dav_subspace; bpcg; lobpcg; lapack; genelpa; elpa; scalapack_gvx; cusolver; cusolvermp; pexsi";
+        item.domain.add_requirement("ks_solver==ddla", "kpar==1");
+        item.annotation = "cg; dav; dav_subspace; bpcg; lobpcg; lapack; genelpa; elpa; scalapack_gvx; cusolver; cusolvermp; pexsi; ddla";
         item.category = "Electronic structure";
         item.type = "String";
         item.description = R"(Choose the diagonalization methods for the Hamiltonian matrix expanded in a certain basis set.
@@ -59,6 +60,7 @@ For numerical atomic orbitals basis,
 * lapack: Use LAPACK to diagonalize the Hamiltonian, only used for serial version
 * genelpa: Use the CPU-only GEN-ELPA interface to diagonalize the Hamiltonian.
 * scalapack_gvx: Use Scalapack to diagonalize the Hamiltonian.
+* ddla: Use the optional LibDDLA distributed generalized eigensolver (ENABLE_DDLA=ON, LibDDLA >= 0.0.7, MPI and LCAO). Supports real and complex matrices. Select device=cpu or device=gpu with a matching CPU/GPU-enabled LibDDLA installation. GPU execution requires a GPU-enabled ABACUS build and one MPI rank per visible GPU. This initial implementation requires kpar=1 and returns wavefunctions to the existing host density workflow. Native defaults are unchanged.
 * cusolver: Use CUSOLVER to diagonalize the Hamiltonian, at least one GPU is needed.
 * cusolvermp: Use CUSOLVER to diagonalize the Hamiltonian, supporting multi-GPU devices. Note that you should set the number of MPI processes equal to the number of GPUs.
 * elpa: The ELPA solver supports both CPU and GPU. By setting the `device` to GPU, you can launch the ELPA solver with GPU acceleration (provided that you have installed a GPU-supported version of ELPA, which requires you to manually compile and install ELPA, and the ABACUS should be compiled with -DENABLE_ELPA=ON and -DUSE_CUDA=ON). The ELPA solver also supports multi-GPU acceleration.
@@ -175,6 +177,14 @@ Then the user has to correct the input file and restart the calculation.)";
                     ModuleBase::WARNING_QUIT("ReadInput", warningstr);
 #endif
                     }
+                }
+                else if (ks_solver == "ddla")
+                {
+#if !defined(__DDLA) || !defined(__MPI)
+                    ModuleBase::WARNING_QUIT("ReadInput",
+                                            "ks_solver ddla requires a build with ENABLE_DDLA=ON. "
+                                            "Choose a native eigensolver or rebuild with LibDDLA >= 0.0.7.");
+#endif
                 }
                 else if (ks_solver == "pexsi")
                 {

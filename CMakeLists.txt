@@ -78,6 +78,8 @@ cmake_dependent_option(ENABLE_LIBRI "Enable LibRI for hybrid functional" OFF
 cmake_dependent_option(
   ENABLE_LIBRI_GPU "Enable experimental LibRI CUDA contractions through DDLA"
   OFF "ENABLE_LIBRI;USE_CUDA" OFF)
+cmake_dependent_option(ENABLE_DDLA "Enable the LibDDLA LCAO eigensolver" OFF
+                       "ENABLE_LCAO;ENABLE_MPI" OFF)
 cmake_dependent_option(ENABLE_PEXSI "Enable PEXSI for LCAO" OFF
                        "ENABLE_LCAO;ENABLE_MPI" OFF)
 cmake_dependent_option(ENABLE_MLALGO "Enable the machine learning algorithms"
@@ -291,6 +293,10 @@ if(ENABLE_PEXSI)
       FATAL_ERROR "PEXSI >= 2.0.0 is required; found version ${PEXSI_VERSION}")
   endif()
   set(CMAKE_CXX_STANDARD 14)
+endif()
+
+if(ENABLE_DDLA)
+  find_package(LibDDLA 0.0.7 REQUIRED CONFIG)
 endif()
 
 if(ENABLE_MPI)
@@ -546,7 +552,9 @@ endif()
 
 if(ENABLE_CNPY)
   # Allow user to specify a local CNPY installation root (containing include/ and lib/).
-  set(CNPY_DIR "" CACHE PATH "Path to local CNPY installation root")
+  set(CNPY_DIR
+      ""
+      CACHE PATH "Path to local CNPY installation root")
   find_path(cnpy_SOURCE_DIR cnpy.h HINTS ${CNPY_DIR}/include)
   if(NOT cnpy_SOURCE_DIR)
     include(FetchContent)
@@ -561,14 +569,20 @@ if(ENABLE_CNPY)
   # (i.e. the find_path branch above found a pre-built library), create an
   # imported target so that downstream linking works without FetchContent.
   if(CNPY_DIR AND NOT TARGET cnpy)
-    find_library(cnpy_LIBRARY NAMES cnpy HINTS ${CNPY_DIR}/lib)
+    find_library(
+      cnpy_LIBRARY
+      NAMES cnpy
+      HINTS ${CNPY_DIR}/lib)
     if(NOT cnpy_LIBRARY)
-      message(FATAL_ERROR "CNPY_DIR is set to '${CNPY_DIR}' but no libcnpy was found under its lib directory.")
+      message(
+        FATAL_ERROR
+          "CNPY_DIR is set to '${CNPY_DIR}' but no libcnpy was found under its lib directory."
+      )
     endif()
     add_library(cnpy UNKNOWN IMPORTED)
-    set_target_properties(cnpy PROPERTIES
-      IMPORTED_LOCATION "${cnpy_LIBRARY}"
-      INTERFACE_INCLUDE_DIRECTORIES "${cnpy_SOURCE_DIR}")
+    set_target_properties(
+      cnpy PROPERTIES IMPORTED_LOCATION "${cnpy_LIBRARY}"
+                      INTERFACE_INCLUDE_DIRECTORIES "${cnpy_SOURCE_DIR}")
   endif()
 
   # find ZLIB and link

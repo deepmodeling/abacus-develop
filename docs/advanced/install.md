@@ -216,6 +216,28 @@ Currently supported math functions:
 cmake -B build -DENABLE_ABACUS_LIBM=1
 ```
 
+## Build with the optional LibDDLA eigensolver
+
+LibDDLA >= 0.0.7 can provide the distributed LCAO generalized eigensolver.
+It is disabled by default. To enable it, configure ABACUS with
+`-DENABLE_DDLA=ON -DENABLE_MPI=ON -DENABLE_LCAO=ON` and add the installed
+LibDDLA prefix to `CMAKE_PREFIX_PATH` (or set `LibDDLA_DIR` to its CMake package directory).
+The existing native solvers do not require LibDDLA.
+
+Select `ks_solver ddla` and `kpar 1` in INPUT. Both real Gamma-only and complex
+k-point matrices are supported. Use `device cpu` for CPU execution. For
+`device gpu`, build ABACUS with CUDA or ROCm and link a GPU-enabled LibDDLA
+installation; use one MPI rank per visible GPU on each node. An unavailable
+backend is rejected rather than falling back silently. GPU solves currently
+use the full MPI process grid, with a common visible-device list for all ranks
+on each node.
+
+This initial integration is confined to diagonalization: H/S are copied into
+the selected backend for each solve, and eigenvectors return to the existing
+host density workflow. It adds no DDLA state to density, RT, LR/BSE or
+postprocessing. K-point pooling (`kpar>1`) and persistent device storage across
+solves are outside this contribution.
+
 ## Build with PEXSI support
 
 ABACUS supports the PEXSI library for gamma only LCAO calculations. PEXSI version >=2.0.0 is required.
