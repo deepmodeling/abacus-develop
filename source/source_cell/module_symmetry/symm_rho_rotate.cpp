@@ -49,6 +49,9 @@ void Symmetry::rhog_rotate_one(
     // rotate on the grid: for every grid point, the integer G triple in
     // the (-n/2, n/2] wrapping, the rotated triple (row-vector kg
     // multiplication), the PBC-wrapped image index and the phase
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
     for (int i = 0; i < fftnx; ++i)
     {
         const int g0x = (i > nx / 2) ? (i - nx) : i;
