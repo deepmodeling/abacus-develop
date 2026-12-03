@@ -20,7 +20,6 @@ mixing_restart    5e-3
 mixing_dmr        1
 mixing_ndim       15
 
-ks_solver         genelpa
 basis_type        lcao
 gamma_only        0
 symmetry          0

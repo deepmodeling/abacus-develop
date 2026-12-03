@@ -50,4 +50,4 @@ td_gauss_freq     22.13
 td_gauss_phase    0.0
 td_gauss_sigma    30.0
 td_gauss_t0       0.0
-td_gauss_amp      0.25
+td_efield_amp      0.25

@@ -1,6 +1,8 @@
 #ifndef TD_FIELD_H
 #define TD_FIELD_H
 
+#include "source_base/vector3.h"
+
 #include <memory>
 
 namespace elecstate
@@ -40,11 +42,11 @@ struct TDFieldSample
 };
 
 /**
- * @brief Scalar time profile of one configured electric field.
+ * @brief Describe how one external source varies with time.
  *
- * Implementations return the field in Hartree atomic units. A
- * profile contains no Cartesian direction; direction handling is owned by
- * TDField and TDFieldManager.
+ * The same waveform can drive a uniform electric field or a periodic dipole.
+ * It gives the field strength or dipole moment at the requested time.
+ * TDField and TDFieldManager handle the Cartesian direction.
  */
 class TDFieldProfile
 {
@@ -53,12 +55,19 @@ class TDFieldProfile
     virtual ~TDFieldProfile() = default;
 
     /**
-     * @brief Evaluate the electric field at one sampling point.
+     * @brief Sample the waveform at the given time.
      *
      * @param sample Electronic-step and Simpson-node sampling information.
-     * @return Scalar field value in Hartree atomic units.
+     * @return The signed electric field (atomic units) for modes 0-2, or the signed dipole moment (e*Bohr) for mode 3.
      */
     virtual double electric_field(const TDFieldSample& sample) const = 0;
+};
+
+/** @brief One Gaussian dipole repeated in all three lattice directions. */
+struct PeriodicDipole
+{
+    ModuleBase::Vector3<double> position; ///< Cartesian coordinates in Bohr.
+    double width;                         ///< Gaussian standard deviation in Bohr.
 };
 
 /**
@@ -78,6 +87,11 @@ class TDField
      * @param subdivisions Simpson subinterval count for one electronic step.
      */
     TDField(int direction, std::unique_ptr<TDFieldProfile> profile, int subdivisions);
+
+    TDField(int direction, std::unique_ptr<TDFieldProfile> profile, int subdivisions, const PeriodicDipole& dipole);
+
+    /** @brief Geometry of the periodic source, or nullptr for a uniform field. */
+    const PeriodicDipole* periodic_dipole() const;
 
     /** @brief Move-construct a field while transferring profile ownership. */
     TDField(TDField&& other) = default;
@@ -100,6 +114,8 @@ class TDField
     int direction_;
     std::unique_ptr<TDFieldProfile> profile_;
     int subdivisions_;
+    PeriodicDipole dipole_{};
+    bool has_dipole_ = false;
 };
 
 } // namespace elecstate

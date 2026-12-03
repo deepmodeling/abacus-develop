@@ -1,1 +1,3 @@
-DFTU + Yukawa potential + NSPIN2, Fe2O2, gamma-only case
+Test DFT+U with Yukawa-screened potential on Fe2O2, gamma-only.
+System Fe2/O2 (4 atoms); calc=scf, nspin=2, DFT+U=1, symmetry=0, force, stress, ecutwfc=6, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.

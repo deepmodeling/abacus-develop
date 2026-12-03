@@ -1,0 +1,4 @@
+LCAO RT-TDDFT for fixed CO at Gamma, with two z-directed Gaussian dipoles on opposite sides of the bond axis.
+Both dipoles are active at the final force evaluation. Check all three signed force components on each atom.
+Check the two signed source moments, zero macroscopic field and the induced current. The off-axis sources give a
+transverse (x) current. A z-directed uniform field matched at the bond midpoint gives negligible x current.

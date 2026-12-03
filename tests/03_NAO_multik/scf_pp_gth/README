@@ -1,1 +1,3 @@
-GTH pseudopotential for Si, energy, force, stress have been tested with NAO base
+Test GTH pseudopotential for Si; energy/force/stress regression.
+System Si2 (2 atoms); calc=scf, nspin=2, force, stress, ecutwfc=20, Gamma 2x2x2.
+Files - refs: result.ref.

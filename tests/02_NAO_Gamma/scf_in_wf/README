@@ -1,1 +1,3 @@
-init_wfc=file for lcao gamma_only
+Test init_wfc=file: restart scf from wavefunction file (wf_nao.txt), gamma-only.
+System H2 (2 atoms); calc=scf, ecutwfc=25.0, Gamma-only.
+Files - inputs: wf_nao.txt; refs: result.ref.

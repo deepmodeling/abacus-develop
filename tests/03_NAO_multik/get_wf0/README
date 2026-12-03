@@ -1,3 +1,3 @@
-Test the 'calculation get_wf' option with zero-weight k-points.
-This test verifies that ABACUS can handle k-points with zero weights
-by automatically assigning equal weights and issuing a warning.
+Test calculation=get_wf with zero-weight k-points (auto reweight + warning).
+System H2 (2 atoms); calc=get_wf, nspin=2, symmetry=-1, ecutwfc=25.0, Direct 3 kpts.
+Files - refs: result.ref.

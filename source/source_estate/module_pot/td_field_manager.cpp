@@ -48,7 +48,7 @@ int integration_subdivisions(const double omega, const double dt, const int gaug
 {
     // Length gauge samples only the beginning of each electronic step and does
     // not integrate the field in time.
-    if (gauge == 0)
+    if (gauge == 0 || gauge == 3)
     {
         return 1;
     }
@@ -66,10 +66,10 @@ double angular_frequency(const double frequency)
     return frequency * 2.0 * ModuleBase::PI * ModuleBase::AU_to_FS;
 }
 
-double field_amplitude(const double amplitude)
+double source_amplitude(const double amplitude, const bool periodic)
 {
-    // Convert the user-visible V/Angstrom scale to the propagation field unit.
-    return amplitude * ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+    // Convert electric-field amplitudes from V/Angstrom to atomic units. Dipole moments are already in e*Bohr.
+    return periodic ? amplitude : amplitude * ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
 }
 
 } // namespace
@@ -133,13 +133,16 @@ void TDFieldManager::sample_field(const int step)
         const double time_ha = step * dt_ha_;
         const TDFieldSample sample(step, 0, field.subdivisions(), time_ha);
         field_vals_ha_[index] = field.electric_field(sample);
-        efield_ha_[field.direction()] += field_vals_ha_[index];
+        if (gauge_ != 3)
+        {
+            efield_ha_[field.direction()] += field_vals_ha_[index];
+        }
     }
 }
 
 void TDFieldManager::prepare_sample(const int step)
 {
-    if (step < 0 || (gauge_ != 0 && step != 0))
+    if (step < 0 || (uses_vector_potential() && step != 0))
     {
         ModuleBase::WARNING_QUIT("TDFieldManager::prepare_sample", "Use interval preparation after the initial vector-potential endpoint.");
     }
@@ -167,7 +170,7 @@ void TDFieldManager::prepare_sample(const int step)
 
 void TDFieldManager::prepare_interval(const int left_step, const int sample_step)
 {
-    if (left_step < 0 || sample_step != left_step + 1)
+    if (!uses_vector_potential() || left_step < 0 || sample_step != left_step + 1)
     {
         ModuleBase::WARNING_QUIT("TDFieldManager::prepare_interval", "Expected consecutive interval endpoints.");
     }
@@ -226,7 +229,7 @@ void TDFieldManager::read_restart(const std::string& file_dir)
     double dt = 0.0;
     if (!(state >> current_step_ >> interval_left_ >> gauge >> dt >> file_source) || !(left >> A_left_ha_.x >> A_left_ha_.y >> A_left_ha_.z)
         || !(right >> A_right_ha_.x >> A_right_ha_.y >> A_right_ha_.z) || current_step_ < 0 || interval_left_ < -1
-        || (gauge_ == 0 && interval_left_ != -1) || (gauge_ != 0 && interval_left_ != current_step_ - 1)
+        || (!uses_vector_potential() && interval_left_ != -1) || (uses_vector_potential() && interval_left_ != current_step_ - 1)
         || file_source != !A_samples_ha_.empty() || gauge != gauge_ || !std::isfinite(dt) || std::abs(dt - dt_ha_) > 1.0e-12 * dt_ha_)
     {
         ModuleBase::WARNING_QUIT("TDFieldManager::read_restart", "Invalid or incompatible field restart state.");
@@ -290,7 +293,7 @@ ModuleBase::Vector3<double> TDFieldManager::substep_a(const TDFieldState& full, 
     }
     ModuleBase::Vector3<double> result = full.left;
     const int left_step = current_step_ - 1;
-    if (gauge_ != 0 && enabled_ && left_step >= start_step_ && left_step <= end_step_)
+    if (uses_vector_potential() && enabled_ && left_step >= start_step_ && left_step <= end_step_)
     {
         // Anchor each prefix integral to the original left endpoint. A failed trial
         // never contributes to the field integral or changes the original right endpoint.
@@ -344,7 +347,10 @@ TDFieldState TDFieldManager::subinterval(const TDFieldState& full, int index, in
         for (std::size_t i = 0; i < fields_.size(); ++i)
         {
             state.values[i] = fields_[i].electric_field(sample);
-            state.electric[fields_[i].direction()] += state.values[i];
+            if (gauge_ != 3)
+            {
+                state.electric[fields_[i].direction()] += state.values[i];
+            }
         }
     }
     return state;
@@ -359,7 +365,7 @@ void TDFieldManager::write_restart(const std::string& file_dir) const
 {
     std::ofstream file((file_dir + "Restart_td.txt").c_str());
     file << std::setprecision(17) << "# Hartree atomic units; step indices start at 0.\n"
-         << "# gauge: 0=length, 1=velocity, 2=hybrid; source: 0=field, 1=file\n"
+         << "# gauge: 0=length, 1=velocity, 2=hybrid, 3=periodic dipoles; source: 0=field, 1=file\n"
          << "# step  left_step(-1=none)  gauge  dt  source\n"
          << current_step_ << " " << interval_left_ << " " << gauge_ << " " << dt_ha_ << " " << !A_samples_ha_.empty() << "\n"
          << A_left_ha_.x << " " << A_left_ha_.y << " " << A_left_ha_.z << "  # A_left: x y z\n"
@@ -398,6 +404,11 @@ void TDFieldManager::select_A_prop()
 bool TDFieldManager::file_source() const
 {
     return !A_samples_ha_.empty();
+}
+
+bool TDFieldManager::uses_vector_potential() const
+{
+    return gauge_ == 1 || gauge_ == 2;
 }
 
 int TDFieldManager::gauge() const
@@ -460,11 +471,15 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
     std::vector<std::size_t> occurrences(5, 0);
     std::vector<TDField> fields;
     fields.reserve(input.td_ttype.size());
+    const bool periodic = input.td_stype == 3;
+
+    const auto& amplitudes = periodic ? input.td_dipole_moment : input.td_efield_amp;
 
     // File input supplies A and its derived E, so unused analytic waveform parameters need not be populated.
     const std::size_t field_count = input.init_vecpot ? 0 : input.td_ttype.size();
     for (std::size_t field_index = 0; field_index < field_count; ++field_index)
     {
+        const double amplitude = source_amplitude(amplitudes.at(field_index), periodic);
         const int field_type = input.td_ttype[field_index];
         const std::size_t occurrence = occurrences[field_type]++;
         std::unique_ptr<TDFieldProfile> profile;
@@ -477,7 +492,7 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
                                                 input.td_gauss_phase.at(occurrence),
                                                 input.td_gauss_sigma.at(occurrence) / ModuleBase::AU_to_FS,
                                                 input.td_gauss_t0.at(occurrence),
-                                                field_amplitude(input.td_gauss_amp.at(occurrence)),
+                                                amplitude,
                                                 dt));
         }
         else if (field_type == 1)
@@ -489,7 +504,7 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
                                                  input.td_trape_t1.at(occurrence),
                                                  input.td_trape_t2.at(occurrence),
                                                  input.td_trape_t3.at(occurrence),
-                                                 field_amplitude(input.td_trape_amp.at(occurrence))));
+                                                 amplitude));
         }
         else if (field_type == 2)
         {
@@ -499,12 +514,12 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
                                                      angular_frequency(input.td_trigo_freq2.at(occurrence)),
                                                      input.td_trigo_phase1.at(occurrence),
                                                      input.td_trigo_phase2.at(occurrence),
-                                                     field_amplitude(input.td_trigo_amp.at(occurrence))));
+                                                     amplitude));
         }
         else if (field_type == 3)
         {
-            subdivisions = input.td_stype == 0 ? 1 : 2;
-            profile.reset(new TDHeavisideProfile(input.td_heavi_t0.at(occurrence), field_amplitude(input.td_heavi_amp.at(occurrence))));
+            subdivisions = (input.td_stype == 0 || periodic) ? 1 : 2;
+            profile.reset(new TDHeavisideProfile(input.td_heavi_t0.at(occurrence), amplitude));
         }
         else if (field_type == 4)
         {
@@ -515,11 +530,26 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
                                                  input.td_supsine_sigma.at(occurrence),
                                                  input.td_supsine_tstart.at(occurrence),
                                                  input.td_supsine_tend.at(occurrence),
-                                                 field_amplitude(input.td_supsine_amp.at(occurrence)),
+                                                 amplitude,
                                                  dt));
         }
 
-        fields.push_back(TDField(input.td_vext_dire.at(field_index) - 1, std::move(profile), subdivisions));
+        const int direction = input.td_vext_dire.at(field_index) - 1;
+        if (periodic)
+        {
+            PeriodicDipole dipole{};
+            const std::size_t offset = 3 * field_index;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                dipole.position[axis] = input.td_dipole_position.at(offset + axis);
+            }
+            dipole.width = input.td_dipole_width.at(field_index);
+            fields.emplace_back(direction, std::move(profile), subdivisions, dipole);
+        }
+        else
+        {
+            fields.emplace_back(direction, std::move(profile), subdivisions);
+        }
     }
 
     return std::shared_ptr<TDFieldManager>(new TDFieldManager(input.td_vext,
