@@ -1,5 +1,4 @@
 #include "dm_cusolver.h"
-#include "hs_matrix.h"
 #include "kernels/cuda/diag_cusolver.cuh"
 #include "source_base/module_device/device.h"
 #include "source_base/module_external/blacs_connector.h"
@@ -8,10 +7,7 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
-#include "source_basis/module_ao/parallel_orbitals.h"
-#include "source_estate/elecstate.h"
 #include "source_estate/elecstate_tools.h"
-#include "source_estate/module_dm/density_matrix.h"
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
