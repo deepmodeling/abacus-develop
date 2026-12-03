@@ -1,8 +1,8 @@
-etotref -1674.1107176399896161
+etotref -1674.1107176398904812
 etotperatomref -104.6319198525
-totalforceref 0.000114
-totalstressref 290.508312
+totalforceref 0.000324
+totalstressref 290.508273
 pointgroupref T_d
 spacegroupref O_h
 nksibzref 2
-totaltimeref 1.03
+totaltimeref 1.05
