@@ -1,9 +1,19 @@
 #include "gtest/gtest.h"
 
+#include "source_base/global_variable.h"
+#include "source_base/module_out/csr_reader.h"
 #include "source_base/parallel_blkcyc.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_hs/restart_exx_csr.h"
 
+#ifdef __MPI
+#include <mpi.h>
+#endif
+
+#include <cstdio>
 #include <map>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -19,7 +29,76 @@ void init_unitcell_for_ri(UnitCell& ucell)
     ucell.iat2it = {0};
     ucell.iat2ia = {0};
 }
+
+/// Two atoms with one spatial orbital each, non-collinear (npol = 2).
+void init_noncollinear_unitcell(UnitCell& ucell)
+{
+    ucell.ntype = 1;
+    ucell.nat = 2;
+    ucell.atoms = new Atom[1];
+    ucell.set_atom_flag = true;
+    ucell.atoms[0].na = 2;
+    ucell.atoms[0].nw = 1;
+    ucell.atoms[0].stapos_wf = 0;
+    ucell.atoms[0].taud.resize(2);
+    ucell.iat2it = {0, 0};
+    ucell.iat2ia = {0, 1};
+    // Spinor start indices; also sets npol = 2.
+    ucell.set_iat2iwt_for_test({0, 2}, 2);
+}
+
+/// One atom with two spatial orbitals, collinear (npol = 1).
+void init_single_atom_unitcell(UnitCell& ucell)
+{
+    ucell.ntype = 1;
+    ucell.nat = 1;
+    ucell.atoms = new Atom[1];
+    ucell.set_atom_flag = true;
+    ucell.atoms[0].na = 1;
+    ucell.atoms[0].nw = 2;
+    ucell.atoms[0].stapos_wf = 0;
+    ucell.atoms[0].taud.resize(1);
+    ucell.iat2it = {0};
+    ucell.iat2ia = {0};
+    ucell.set_iat2iwt_for_test({0}, 1);
+}
+
+/// One 1x1 tensor per atom pair at R = (0, 0, 0), with spin-dependent values.
+std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>> make_hexxs_spin(const int ispin)
+{
+    std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>> Hexxs;
+    for (int iat1 = 0; iat1 < 2; ++iat1)
+    {
+        for (int iat2 = 0; iat2 < 2; ++iat2)
+        {
+            RI::Tensor<double> tensor({1, 1});
+            tensor(0, 0) = 1.0 + 10.0 * ispin + 2.0 * iat1 + iat2;
+            Hexxs[iat1][{iat2, ModuleIO::TC{0, 0, 0}}] = tensor;
+        }
+    }
+    return Hexxs;
+}
 } // namespace
+
+/// Shared fixture for the MPI regressions. MPI initialization and cleanup come
+/// from the common test entry point (source_base/test/mpi_test_main.cpp); the
+/// fixture only records the rank and keeps the sparse-output rank consistent
+/// with the distributed layout.
+class RestartExxCsrMpi : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+#ifdef __MPI
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank_);
+        MPI_Comm_size(MPI_COMM_WORLD, &size_);
+#endif
+        GlobalV::DRANK = rank_;
+    }
+
+    int rank_ = 0;
+    int size_ = 1;
+};
 
 TEST(RestartExxCsr, CalculateRITensorSparseDropsBelowThresholdEntries)
 {
@@ -51,4 +130,119 @@ TEST(RestartExxCsr, CalculateRITensorSparseDropsBelowThresholdEntries)
     EXPECT_EQ(block.at(1).count(0), 0);
     EXPECT_EQ(block.at(1).count(1), 1);
     EXPECT_EQ(block.at(1).at(1), -2.0);
+}
+
+/// Non-collinear Hexxs carries four spin components. Ownership must be decided
+/// on the full spinor indices, otherwise the spin-down blocks are handed to a
+/// rank that does not own those rows and the restart matrix loses elements.
+TEST_F(RestartExxCsrMpi, NonCollinearOwnershipUsesFullSpinorIndices)
+{
+#ifndef __MPI
+    GTEST_SKIP() << "MPI support is required.";
+#else
+    if (size_ != 2)
+    {
+        GTEST_SKIP() << "This test requires exactly two MPI ranks.";
+    }
+
+    UnitCell ucell;
+    init_noncollinear_unitcell(ucell);
+    ASSERT_EQ(ucell.get_npol(), 2);
+
+    Parallel_Orbitals pv;
+    // A 2x1 process grid splits the four spinor rows across the ranks, so
+    // selecting the owner with the spatial row would give a spin-down element
+    // to the rank that owns the wrong spinor row.
+    ASSERT_EQ(pv.para_2d().init(4, 4, 1, MPI_COMM_WORLD, true), 0);
+    pv.set_atomic_trace(ucell.get_iat2iwt(), ucell.nat, 4);
+    const Parallel_Blkcyclic& layout = pv.para_2d();
+
+    const Abfs::Vector3_Order<int> r_vector(0, 0, 0);
+    for (int is = 0; is < 4; ++is)
+    {
+        const std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>> Hexxs = make_hexxs_spin(is);
+        const auto local = ModuleIO::calculate_RI_Tensor_sparse(1e-10, Hexxs, ucell, layout, is);
+
+        for (int iat1 = 0; iat1 < 2; ++iat1)
+        {
+            for (int iat2 = 0; iat2 < 2; ++iat2)
+            {
+                const int owner_row = 2 * iat1 + is / 2;
+                const int owner_col = 2 * iat2 + is % 2;
+                const bool kept = local.count(r_vector) != 0
+                    && local.at(r_vector).count(iat1) != 0
+                    && local.at(r_vector).at(iat1).count(iat2) != 0;
+                EXPECT_EQ(kept, layout.owner_processor(owner_row, owner_col) == rank_)
+                    << "spin " << is << " spatial (" << iat1 << "," << iat2 << ")";
+                if (kept)
+                {
+                    EXPECT_DOUBLE_EQ(local.at(r_vector).at(iat1).at(iat2),
+                                     1.0 + 10.0 * is + 2.0 * iat1 + iat2);
+                }
+            }
+        }
+    }
+#endif
+}
+
+/// R sets differ across ranks when the atom blocks are distributed. The writer
+/// must synchronize them before the per-R collectives, otherwise the reduced
+/// counts and values are misaligned or the collectives abort.
+TEST_F(RestartExxCsrMpi, DisjointRCoordinateSetsAreSynchronized)
+{
+#ifndef __MPI
+    GTEST_SKIP() << "MPI support is required.";
+#else
+    if (size_ != 2)
+    {
+        GTEST_SKIP() << "This test requires exactly two MPI ranks.";
+    }
+
+    UnitCell ucell;
+    init_single_atom_unitcell(ucell);
+
+    Parallel_Orbitals pv;
+    // Serial matrix layout: this regression isolates the R-set synchronization,
+    // while the non-collinear ownership case above covers the distributed grid.
+    pv.para_2d().set_serial(2, 2);
+    pv.set_atomic_trace(ucell.get_iat2iwt(), ucell.nat, 2);
+
+    // Each rank contributes a different R block, so all_R_coor differs before
+    // the synchronization inside write_Hexxs_csr.
+    const int r_shift = rank_;
+    RI::Tensor<double> matrix({2, 2});
+    matrix(0, 0) = 1.0 + 10.0 * rank_;
+    matrix(1, 1) = 2.0 + 10.0 * rank_;
+    std::vector<std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>>> Hexxs(1);
+    Hexxs[0][0][{0, ModuleIO::TC{r_shift, 0, 0}}] = matrix;
+
+    const std::string path = testing::TempDir() + "hrs1_exx.csr";
+    if (rank_ == 0)
+    {
+        std::remove(path.c_str());
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    ModuleIO::write_Hexxs_csr(testing::TempDir(), ucell, Hexxs, -0.5, 8, -1, 0, pv);
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    if (rank_ == 0)
+    {
+        ModuleIO::csrFileReader<double> csr(path);
+        EXPECT_EQ(csr.getMatrixDimension(), 2);
+        ASSERT_EQ(csr.getNumberOfR(), 2);
+        EXPECT_NE(csr.getDescription().find("E_exx = -0.5"), std::string::npos);
+
+        const ModuleIO::SparseMatrix<double> r0 = csr.getMatrix(0, 0, 0);
+        EXPECT_NEAR(r0(0, 0), 1.0, 1e-12);
+        EXPECT_NEAR(r0(1, 1), 2.0, 1e-12);
+
+        const ModuleIO::SparseMatrix<double> r1 = csr.getMatrix(1, 0, 0);
+        EXPECT_NEAR(r1(0, 0), 11.0, 1e-12);
+        EXPECT_NEAR(r1(1, 1), 12.0, 1e-12);
+
+        std::remove(path.c_str());
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+#endif
 }

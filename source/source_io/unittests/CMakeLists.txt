@@ -381,6 +381,13 @@ if(ENABLE_LIBRI)
             ../../source_cell/ucell_io.cpp
             ../../source_basis/module_ao/parallel_orbitals.cpp
             tmp_mocks.cpp)
+
+  add_test(
+    NAME MODULE_IO_restart_exx_csr_test_parallel
+    COMMAND
+      mpirun -np 2 "$<TARGET_FILE:MODULE_IO_restart_exx_csr_test>"
+      --gtest_filter=RestartExxCsrMpi.*
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
 addtest(TARGET MODULE_IO_write_elf_logic_test SOURCES test_write_elf_logic.cpp)
