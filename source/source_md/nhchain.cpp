@@ -623,7 +623,7 @@ void Nose_Hoover::baro_thermo()
                 factor = exp(-v_peta[m + 1] * delta / 8.0);
                 v_peta[m] *= factor;
                 g_peta[m] = (mass_peta[m - 1] * v_peta[m - 1] * v_peta[m - 1] - t_target) / mass_peta[m];
-                v_peta[m] += g_eta[m] * delta / 4.0;
+                v_peta[m] += g_peta[m] * delta / 4.0;
                 v_peta[m] *= factor;
             }
         }

@@ -43,6 +43,10 @@ MD_base::MD_base(
     step_rst_ = 0;
 
     MD_func::init_vel(mdcell, init_vel, mdp.md_restart, md_tfirst, frozen_freedom_);
+    if (mdp.md_tlast < 0.0)
+    {
+        md_tlast = md_tfirst;
+    }
     t_current = MD_func::current_temp(kinetic, mdcell, frozen_freedom_);
 }
 
@@ -54,6 +58,10 @@ void MD_base::setup(
     if (mdp.md_restart)
     {
         restart(global_readin_dir);
+        if (mdp.md_tlast < 0.0)
+        {
+            md_tlast = md_tfirst;
+        }
     }
 
     const int md_step = step_ + step_rst_;
