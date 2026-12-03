@@ -105,7 +105,9 @@ PotHartree::PotHartree(const ModulePW::PW_Basis* rho_basis_in)
 
 void PotHartree::cal_v_eff(const Charge*const chg, const UnitCell*const ucell, ModuleBase::matrix& v_eff)
 {
-    v_eff += H_Hartree_pw::v_hartree(*ucell, const_cast<ModulePW::PW_Basis*>(this->rho_basis_), v_eff.nr, chg->rho);
+    ModulePW::PW_Basis* rho_basis = const_cast<ModulePW::PW_Basis*>(this->rho_basis_);
+    const ModuleBase::matrix v_hartree = H_Hartree_pw::v_hartree(*ucell, rho_basis, v_eff.nr, chg->rho);
+    ModuleBase::matrix::add_openmp(v_eff, v_hartree);
     return;
 }
 

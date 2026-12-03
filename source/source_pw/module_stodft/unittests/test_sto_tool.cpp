@@ -22,7 +22,8 @@ hamilt::HamiltPW<T, Device>::HamiltPW(
     pseudopot_cell_vnl *,
     Plus_U_Base *p_dftu,
     const UnitCell *,
-    const General_Exx_Info *)
+    const General_Exx_Info *,
+    bool)
 {
 }
 
@@ -55,7 +56,8 @@ StoHamiltPW<T, Device>::StoHamiltPW(
           nlpp,
           nullptr,
           ucell,
-          nullptr),
+          nullptr,
+          true),
       ngk(p_kv->ngk)
 {
     basis_context = wfc_basis;
@@ -232,3 +234,24 @@ TEST_F(TestStoTool, PostprocessingCheckerSeesMissingDirectionAndPositiveShift)
         EXPECT_GE(hi, 4.0 + shift);
     }
 }
+
+#ifdef __FLOAT_FFTW
+TEST_F(TestStoTool, FloatCheckerUsesOperatorBracket)
+{
+    ModulePW::PW_Basis_K basis;
+    basis.npwk_max = 4;
+    basis.gk2 = new double[4]{-2.5, 1.0, 4.5, 0.0};
+    K_Vectors kv;
+    kv.set_nks(1);
+    kv.ngk = {3};
+    Stochastic_WF<std::complex<float>> orbitals;
+    orbitals.npwx = 4;
+    float lo = 0.0f;
+    float hi = 0.0f;
+    StoHamiltPW<std::complex<float>> h(nullptr, &basis, &kv, nullptr, nullptr, 1, &lo, &hi);
+    std::ostringstream log;
+    check_che_op<float, base_device::DEVICE_CPU>()(40, 0.0, 0.0, &kv, &orbitals, &h, log);
+    EXPECT_FLOAT_EQ(lo, -2.5f);
+    EXPECT_FLOAT_EQ(hi, 4.5f);
+}
+#endif

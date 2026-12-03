@@ -1,9 +1,11 @@
 #ifdef __MLALGO
 #include "lcao_deepks_iface.h"
+#include "source_base/omp_thread_guard.h"
 
 #include "lcao_deepks_io.h" // mohan add 2024-07-22
 #include "source_base/global_variable.h"
 #include "source_base/tool_title.h"
+#include "source_base/tool_quit.h"
 #include "source_estate/cal_dm.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_io/module_parameter/parameter.h"
@@ -18,7 +20,7 @@
 #include "source_lcao/module_deepks/deepks_vdrpre.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
-#include "source_hamilt/module_hcontainer/output_hcontainer.h"
+#include "source_io/module_hs/hsr_writer.h"
 
 #include <unordered_map>
 
@@ -66,6 +68,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                                                       const int& nlocal,
                                                       const ModuleBase::matrix& ekb,
                                                       const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                                                      const std::vector<int>& isk,
                                                       const UnitCell& ucell,
                                                       const LCAO_Orbitals& orb,
                                                       const Grid_Driver& GridD,
@@ -74,12 +77,14 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                                                       const module_dm::DensityMatrix<TK, double>* dm,
                                                       hamilt::HamiltLCAO<TK, TR>* p_ham,
                                                       const int& iter,
+                                                      const int istep,
                                                       const bool& conv_esolver,
                                                       const int rank,
                                                       std::ostream& ofs_running)
 {
     ModuleBase::TITLE("LCAO_Deepks_Interface", "out_deepks_labels");
     ModuleBase::timer::start("LCAO_Deepks_Interface", "out_deepks_labels");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     // Note: out_deepks_labels does not support equivariant version now!
 
@@ -520,10 +525,14 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                 // set the output
                 const double sparse_threshold = 1e-10;
                 const int precision = 8;
+                const int spin_count = nspin == 2 ? 2 : 1;
+                const int ik = psi.get_current_k();
+                const int spin_index = nspin == 2 ? isk[ik] : 0;
                 const std::string file_hrtot
                     = PARAM.globalv.global_out_dir
                       + (PARAM.inp.deepks_out_labels == 1 ? "deepks_hrtot.csr" : "deepks_hamiltonian_r.csr");
-                hamilt::HContainer<TR>* hR_tot = (p_ham->getHR());
+                const std::vector<hamilt::HContainer<TR>*> hR_spin = p_ham->getHR_vector();
+                hamilt::HContainer<TR>* hR_tot = hR_spin[spin_index];
 
                 const int nbasis = hR_tot->get_nbasis();
 #ifdef __MPI
@@ -534,15 +543,20 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                 hamilt::gatherParallels(*hR_tot, &hR_serial, 0);
 #else
                 hamilt::HContainer<TR> hR_serial(*hR_tot);
+                const TR unit_factor = 1.0;
+                hR_serial.add_value_intersection(*hR_tot, unit_factor);
 #endif
                 if (rank == 0)
                 {
-                    std::ofstream ofs_hr(file_hrtot, std::ios::out);
-                    ofs_hr << "Matrix Dimension of H(R): " << nbasis << std::endl;
-                    ofs_hr << "Matrix number of H(R): " << hR_tot->size_R_loop() << std::endl;
-                    hamilt::Output_HContainer<TR> out_hr(&hR_serial, ofs_hr, sparse_threshold, precision);
-                    out_hr.write(true); // write all the matrices, including empty ones
-                    ofs_hr.close();
+                    const std::string representation = "DeePKS label; energy unit: Hartree";
+                    const bool written = ModuleIO::write_hcontainer_csr(
+                        file_hrtot, &ucell, precision, &hR_serial, istep, false, spin_index, spin_count, "H",
+                        representation, 0.0, false, true, LCAO_deepks_io::Ry2Hartree, sparse_threshold);
+                    if (!written)
+                    {
+                        const std::string message = "Failed to write " + file_hrtot;
+                        ModuleBase::WARNING_QUIT("LCAO_Deepks_Interface::out_deepks_labels", message);
+                    }
                 }
 
                 if (PARAM.inp.deepks_scf)
@@ -557,15 +571,20 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                         hamilt::gatherParallels(*h_deltaR, &h_deltaR_serial, 0);
 #else
                         hamilt::HContainer<TR> h_deltaR_serial(*h_deltaR);
+                        const TR unit_factor = 1.0;
+                        h_deltaR_serial.add_value_intersection(*h_deltaR, unit_factor);
 #endif
                         if (rank == 0)
                         {
-                            std::ofstream ofs_hr(file_vdeltar, std::ios::out);
-                            ofs_hr << "Matrix Dimension of H_delta(R): " << h_deltaR->get_nbasis() << std::endl;
-                            ofs_hr << "Matrix number of H_delta(R): " << h_deltaR->size_R_loop() << std::endl;
-                            hamilt::Output_HContainer<TR> out_hr(&h_deltaR_serial, ofs_hr, sparse_threshold, precision);
-                            out_hr.write(true); // write all the matrices, including empty ones
-                            ofs_hr.close();
+                            const std::string representation = "DeePKS label; energy unit: Hartree";
+                            const bool written = ModuleIO::write_hcontainer_csr(
+                                file_vdeltar, &ucell, precision, &h_deltaR_serial, istep, false, spin_index, spin_count, "H_delta",
+                                representation, 0.0, false, true, LCAO_deepks_io::Ry2Hartree, sparse_threshold);
+                            if (!written)
+                            {
+                                const std::string message = "Failed to write " + file_vdeltar;
+                                ModuleBase::WARNING_QUIT("LCAO_Deepks_Interface::out_deepks_labels", message);
+                            }
                         }
 
                         if (PARAM.inp.deepks_v_delta == -1)

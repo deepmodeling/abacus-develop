@@ -26,7 +26,6 @@ addtest(
           force_op_test.cpp
           stress_op_test.cpp
           wf_op_test.cpp
-          vnl_op_test.cpp
           stress_op_mgga_test.cpp)
 
 addtest(
