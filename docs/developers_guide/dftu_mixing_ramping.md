@@ -13,19 +13,23 @@ projection passes through; file-loaded occupations seed the previous input.
 `init_occ_mat=2` stays fixed and is never mixed.
 
 Within the existing Hamiltonian atom/spin loop, `compute_occ_from_dmr` only
-computes the occupation, the LCAO `OnsiteOccupationLinearMixer` mixes and commits it,
-and `cal_pot_onsite` constructs the potential. This preserves SCF execution
-order. The complete occupation array is not prepared in a new SCF stage.
+fills a local projected buffer. The temporary stateless
+`DFTU_LCAO::mix_onsite_occ_linear()` reads the previous block directly from the
+existing `OccupationMatrix`, mixes the local buffer, and leaves the stored
+matrix untouched. The operator then commits via `set_flat()`, marks that
+atom/spin block initialized, and constructs the potential with `cal_pot_onsite`.
+The complete occupation array is not prepared in a new SCF stage.
 
-This linear mixer is temporary: remove it once LCAO and PW occupation mixing
-are unified using the charge mixing framework.
-
-The block history lives in `DFTU_LCAO::OnsiteOccupationLinearMixer`, declared
-in `dftu_nao_linear_mixer.h` and implemented in `dftu_nao_linear_mixer.cpp`.
-The LCAO solver owns it for the run and lends it to each rebuilt onsite
-Hamiltonian. It is seeded after file input and survives ionic/Hamiltonian
-rebuilds. No block-mixing API or beta is kept in `OccMatMixer` or `Plus_U_Base`.
-Its focused unit tests link only the mixer and common occupation code.
+`dftu_nao_linear_mixer.h/.cpp` contain only this onsite-specific function.
+There is no mixer object or independent occupation-history storage. The LCAO
+solver retains one byte per atom/spin block across ionic/Hamiltonian rebuilds;
+file-loaded occupations initialize these flags without copying matrix data.
+Fixed `init_occ_mat=2` occupations bypass projection, mixing and write-back.
+The flags are bound to each rebuilt Hamiltonian together with the resolved
+linear mixing beta. The first unseeded projection passes through unchanged.
+This temporary implementation will be replaced when LCAO and PW occupation
+mixing are unified using the charge mixing framework. PW and legacy kernels
+are not changed or unified by this simplification.
 
 `dftu_nao_occ_legacy.h/.cpp` contain only **legacy `dft_plus_u=2`** occupation
 projection and mixing. The only exported occupation entry is

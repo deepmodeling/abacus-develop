@@ -207,9 +207,16 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_hubbard_atoms
                                              this->nlm_tot,
                                              *dmr,
                                              occ);
-            if (this->occ_linear_mixer_ != nullptr)
+            if (this->occ_linear_initialized_ != nullptr)
             {
-                this->occ_linear_mixer_->update_occupation(this->dftu->occmat(), iat0, target_L, this->current_spin, occ);
+                const int occupation_spins = this->nspin == 2 ? 2 : 1;
+                const int block = iat0 * occupation_spins + this->current_spin;
+                unsigned char& initialized = this->occ_linear_initialized_->at(block);
+                const bool has_previous = initialized != 0;
+                DFTU_LCAO::mix_onsite_occ_linear(this->dftu->occmat(), iat0, target_L,
+                                                this->current_spin, this->occ_linear_beta_, has_previous, occ);
+                this->dftu->occmat().set_flat(iat0, target_L, this->current_spin, occ);
+                initialized = 1;
             }
             else
             {

@@ -577,3 +577,53 @@ int main(int argc, char** argv)
 #endif
     return result;
 }
+
+TEST_F(DFTUTest, LinearOccupationFlagsSurviveOperatorReconstruction)
+{
+    ucell.atoms[0].nwl = 2;
+    const double beta = 0.25;
+    const double density_terms = test_nw * test_nw * test_size * test_size;
+    const std::vector<double> cutoffs(1, 1.0);
+    Grid_Driver grid(0, 0);
+    for (const int nspin : {1, 2})
+    {
+        SCOPED_TRACE(nspin);
+        dftu.occmat().init(ucell, {2}, nspin, 1);
+        std::vector<unsigned char> initialized(test_size * nspin, 0);
+        std::vector<ModuleBase::Vector3<double>> kvec(nspin, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+        hamilt::HS_Matrix_K<double> hsk(paraV, true);
+        module_dm::DensityMatrix<double, double> dm(paraV, nspin, nspin);
+        dm.init_dmr(*HR);
+        for (int round = 0; round < 2; ++round)
+        {
+            SCOPED_TRACE(round);
+            // Only occupation and flags outlive this production operator.
+            hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
+                &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, nspin,
+                onsite_radius_test, &dm);
+            op.set_occupation_linear_mixing(beta, initialized);
+            for (int spin = 0; spin < nspin; ++spin)
+            {
+                const double projected = round == 0 ? 0.08 : 0.04;
+                const double degeneracy = nspin == 1 ? 2.0 : 1.0;
+                const double density = degeneracy * projected / density_terms;
+                std::vector<double>& matrix = dm.get_dmk_vec()[spin];
+                std::fill(matrix.begin(), matrix.end(), density);
+            }
+            dm.cal_dmr(-1);
+            dftu.set_occmat_stale();
+            for (int spin = 0; spin < nspin; ++spin)
+            {
+                HR->set_zero();
+                op.contributeHR();
+                const double expected = round == 0 ? 0.08 : 0.07;
+                for (int atom = 0; atom < test_size; ++atom)
+                {
+                    EXPECT_EQ(initialized[atom * nspin + spin], 1);
+                    EXPECT_NEAR(occ_mat_c(atom, spin, 0), expected, 1e-11);
+                }
+            }
+        }
+    }
+    dftu.set_occmat_stale();
+}

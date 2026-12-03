@@ -12,8 +12,6 @@
 #include <memory>
 #include <vector>
 
-namespace DFTU_LCAO { class OnsiteOccupationLinearMixer; }
-
 // elecstate::Potential forward declaration, full definition in potential_new.h (moved to .cpp)
 namespace elecstate { class Potential; }
 
@@ -93,8 +91,8 @@ class HamiltLCAO : public Hamilt<TK>
         delete this->ops;
     }
 
-    /// Bind run-lifetime LCAO linear mixing history to this Hamiltonian's onsite +U operator.
-    void set_onsite_occupation_linear_mixer(DFTU_LCAO::OnsiteOccupationLinearMixer* mixer);
+    /// Bind linear mixing beta and run-lifetime atom/spin initialization flags.
+    void set_onsite_occupation_linear_mixing(double beta, std::vector<unsigned char>& initialized);
 
     /// get pointer of Operator<TK> ops
     Operator<TK>*& getOperator();

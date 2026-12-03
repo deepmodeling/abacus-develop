@@ -15,8 +15,7 @@
 
 #include <complex>
 #include <memory>
-
-namespace DFTU_LCAO { class OnsiteOccupationLinearMixer; }
+#include <vector>
 
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 
@@ -101,8 +100,9 @@ class ESolver_KS_LCAO : public ESolver_KS
     //! Run specialized LCAO calculations outside the standard SCF workflow.
     virtual void others(BaseCell &basecell, const int istep) override;
 
-    // Run-lifetime LCAO onsite block histories; borrowed by each rebuilt Hamiltonian.
-    std::unique_ptr<DFTU_LCAO::OnsiteOccupationLinearMixer> onsite_occ_linear_mixer_;
+    // One initialization flag per atom/spin block, retained across Hamiltonian rebuilds.
+    // Previous occupation values live only in the existing OccupationMatrix.
+    std::vector<unsigned char> onsite_occ_linear_initialized_;
 
     //! Electronic wave functions (moved from base class)
     psi::Psi<TK> *psi = nullptr;

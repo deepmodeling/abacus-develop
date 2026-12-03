@@ -21,7 +21,6 @@
 #include "source_lcao/module_deltaspin/deltaspin_lcao.h"
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_lcao/setup_dftu_lcao.h"
-#include "source_lcao/module_dftu/dftu_nao_linear_mixer.h"
 #include "source_pw/module_pwdft/dftu_base.h"    // Plus_U_Base (PW and LCAO share it)
 #include "source_pw/module_pwdft/dftu_base_io.h" // append_ion_step_snapshot
 #ifdef __EXX
@@ -147,11 +146,9 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell &basecell, const Input
 
     if (inp.dft_plus_u == 1 && inp.mixing_dftu)
     {
-        this->onsite_occ_linear_mixer_.reset(new DFTU_LCAO::OnsiteOccupationLinearMixer(inp.mixing_beta));
-        if (this->dftu_->is_occmat_ready())
-        {
-            this->onsite_occ_linear_mixer_->seed_save(ucell, this->dftu_->get_l_channel_vec(), this->dftu_->occmat());
-        }
+        const int occupation_spins = inp.nspin == 2 ? 2 : 1;
+        const unsigned char initialized = this->dftu_->is_occmat_ready();
+        this->onsite_occ_linear_initialized_.assign(ucell.nat * occupation_spins, initialized);
     }
 
     //! if nks is not divisible by kpar, print a warning
@@ -228,7 +225,11 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
             ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec->pot, this->kv,
             two_center_bundle_, orb_, this->dmat.dm, this->dftu_.get(), this->deepks, istep, exx_nao, this->exx_info_,
             *this->inp_, load_exx_flag, this->get_td_info());
-        hamilt_lcao->set_onsite_occupation_linear_mixer(this->onsite_occ_linear_mixer_.get());
+        if (!this->onsite_occ_linear_initialized_.empty())
+        {
+            hamilt_lcao->set_onsite_occupation_linear_mixing(this->inp_->mixing_beta,
+                                                           this->onsite_occ_linear_initialized_);
+        }
         this->p_hamilt = hamilt_lcao;
     }
 
