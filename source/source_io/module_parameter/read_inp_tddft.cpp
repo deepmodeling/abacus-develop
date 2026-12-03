@@ -228,7 +228,7 @@ void ReadInput::item_rt_tddft()
 [NOTE] Orthonormalization is applied after each wavefunction propagation. With orthonormalization enabled, the propagated Gram matrix must differ from the identity by at most `1e-6` (single precision) or `1e-12` (double precision) per element; unsuccessful corrections stop the calculation. Wavefunctions within this tolerance are left unchanged. Nonfinite or nonpositive orbital norms are rejected even with `none`.)";
         item.default_value = "cholesky";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_string(input.td_orthonormal);
         this->add_item(item);
     }
@@ -257,7 +257,7 @@ For Fermi-Dirac smearing, $E_{\mathrm{sm}}=-T_{\mathrm{e}}S$ is the electronic e
 Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, ionic valence charge, and ionic position. The electron's external scalar potential energy is $V_{\mathrm{ext}}(\boldsymbol{r},t)=e\boldsymbol{E}(t)\cdot\boldsymbol{r}$ for a uniform field in the length gauge, where $e$ is the positive elementary charge. In the velocity gauge, $V_{\mathrm{ext}}=0$.)";
         item.default_value = "false";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_bool(input.td_out_stat);
         this->add_item(item);
     }
@@ -271,7 +271,7 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
         item.description = R"(Maximum number of recursive halvings of an electronic propagation interval when self-consistency fails. Zero disables retries. The smallest internal time step is `td_dt / 2^td_max_halvings`.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_int(input.td_max_halvings);
         this->add_item(item);
     }
@@ -284,7 +284,7 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
         item.description = "Maximum number of electronic self-consistency iterations per real-time propagation interval in PW and LCAO calculations. This parameter is independent of `scf_nmax`.";
         item.default_value = "100";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type in [pw, lcao]");
+        item.set_availability("esolver_type==tddft");
         read_sync_int(input.td_scf_nmax);
         this->add_item(item);
     }
@@ -302,7 +302,7 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
 Total moments always come from the magnetization density. Atomic onsite moments need not sum to the total. Moments follow the ABACUS Pauli convention in Bohr magnetons.)";
         item.default_value = "voronoi";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and nspin==4");
+        item.set_availability("esolver_type==tddft and basis_type==pw and nspin==4");
         read_sync_string(input.td_out_mag);
         this->add_item(item);
     }
@@ -322,7 +322,7 @@ Here $\hat{\boldsymbol{S}}=\boldsymbol{\sigma}/2$, with $\boldsymbol{\sigma}$ th
 The torques describe changes in spin angular momentum $\boldsymbol{S}=\boldsymbol{M}/2$, where $\boldsymbol{M}$ follows the ABACUS Pauli convention. Atomic SOC contributions use the corresponding atomic pseudopotential terms.)";
         item.default_value = "false";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and nspin==4");
+        item.set_availability("esolver_type==tddft and basis_type==pw and nspin==4");
         read_sync_bool(input.td_out_torque);
         this->add_item(item);
     }
@@ -340,7 +340,7 @@ Here $\Omega$ is the cell volume, $f_{n\boldsymbol{k}}$ includes occupations and
 Components are ordered $xx,xy,xz,yx,yy,yz,zx,zy,zz$, with flow direction first and spin polarization second.)";
         item.default_value = "false";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and nspin==4");
+        item.set_availability("esolver_type==tddft and basis_type==pw and nspin==4");
         read_sync_bool(input.td_out_spincur);
         this->add_item(item);
     }
@@ -358,7 +358,7 @@ Components are ordered $xx,xy,xz,yx,yy,yz,zx,zy,zz$, with flow direction first a
 The initial ground-state diagonalization is controlled by `ks_solver`.)";
         item.default_value = "gmres";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_string(input.lin_solver);
         this->add_item(item);
     }
@@ -377,7 +377,7 @@ The initial ground-state diagonalization is controlled by `ks_solver`.)";
 Preconditioning changes the convergence rate, while `lin_thr` still controls the residual of the original equation.)";
         item.default_value = "kinetic_recycle";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_string(input.lin_precond);
         this->add_item(item);
     }
@@ -394,7 +394,7 @@ Preconditioning changes the convergence rate, while `lin_thr` still controls the
 All methods check the residual at the end of the linear solve, before orthonormalization. GMRES can use explicit residual reconstruction with periodic independent checks when `lin_reconstruct` is enabled. Subsequent orthonormalization uses a separate orthogonality tolerance and does not guarantee that the corrected wavefunctions satisfy the same linear residual tolerance.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_double(input.lin_thr);
         this->add_item(item);
     }
@@ -407,7 +407,7 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.description = "Positive maximum number of iterations for each PW real-time linear solve. Failure to converge stops the calculation. Initial-state self-consistency uses `scf_nmax`; real-time self-consistency uses `td_scf_nmax`.";
         item.default_value = "500";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_int(input.lin_maxiter);
         this->add_item(item);
     }
@@ -420,7 +420,7 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.description = "Positive maximum Arnoldi dimension per GMRES cycle. `lin_maxiter` limits the total iterations across all cycles.";
         item.default_value = "20";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==0 and lin_solver==gmres");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
         read_sync_int(input.lin_gmres_restart);
         this->add_item(item);
     }
@@ -432,7 +432,7 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.description = R"(Project the Crank-Nicolson equation $\boldsymbol{L}\boldsymbol{x}=\boldsymbol{b}$ onto the previous-time wavefunction subspace to initialize the first propagation solve of each time step. With those wavefunctions as the columns of $\boldsymbol{U}$, the projected initial guess is $\boldsymbol{x}_0=\boldsymbol{U}(\boldsymbol{U}^{\dagger}\boldsymbol{L}\boldsymbol{U})^{-1}\boldsymbol{U}^{\dagger}\boldsymbol{b}$. Evaluate and reuse the initial residual $\boldsymbol{r}_0=\boldsymbol{b}-\boldsymbol{L}\boldsymbol{x}_0$ using the stored subspace operator images $\boldsymbol{L}\boldsymbol{U}$, without an additional Hamiltonian application. Available with all linear solvers and preconditioners; later self-consistency iterations retain their current wavefunction guess.)";
         item.default_value = "true";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_bool(input.td_cn_init);
         this->add_item(item);
     }
@@ -448,7 +448,7 @@ Use an internal tolerance of 0.8 times the effective `lin_thr` and independently
 Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.default_value = "true";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==0 and lin_solver==gmres");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
         read_sync_bool(input.lin_reconstruct);
         this->add_item(item);
     }
@@ -461,6 +461,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.description = "The number of electronic propagation steps between two ionic steps.";
         item.default_value = "1";
         item.unit = "";
+        item.set_availability("esolver_type==tddft");
         read_sync_int(input.estep_per_md);
         this->add_item(item);
     }
@@ -468,14 +469,16 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     {
         Input_Item item("td_dt");
         item.domain.set_rule("value>0");
+        item.domain.set_active_when("esolver_type==tddft");
         item.annotation = "time step for evolving wavefunction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
         item.description = R"(The time step used for electronic propagation. If `td_dt` is not specified, it is set to `md_dt / estep_per_md`. If `td_dt` is specified explicitly, `md_dt` is reset to `td_dt * estep_per_md`.)";
         item.default_value = "md_dt / estep_per_md";
         item.unit = "fs";
+        item.set_availability("esolver_type==tddft");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.td_dt == -1.0)
+            if (para.input.esolver_type == "tddft" && para.input.td_dt == -1.0)
             {
                 GlobalV::ofs_running << "td_dt don't exist, set td_dt with md_dt" << std::endl;
                 para.input.td_dt = para.input.mdp.md_dt / para.input.estep_per_md;
@@ -486,6 +489,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     }
     {
         Input_Item item("td_edm");
+        item.domain.set_choices({"0", "1"});
         item.annotation = "the method to calculate the energy density matrix";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Integer";
@@ -494,7 +498,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
 * `1`: Use the ground-state eigenvalue-weighted expression $\mathrm{EDM}_{\mu\nu,\boldsymbol{k}}=\sum_i w_{i\boldsymbol{k}}\epsilon_{i\boldsymbol{k}}C_{\mu i,\boldsymbol{k}}C_{\nu i,\boldsymbol{k}}^*$. This expression is deprecated for RT-TDDFT and is generally not valid when the propagated wave functions are not Hamiltonian eigenstates.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft and basis_type==lcao");
         read_sync_int(input.td_edm);
         this->add_item(item);
     }
@@ -508,13 +512,15 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
 * $\geqslant 0$: Print an element when either $\left|\operatorname{Re}E_{ij}\right|$ or $\left|\operatorname{Im}E_{ij}\right|$ is greater than or equal to `td_print_eij`.)";
         item.default_value = "-1";
         item.unit = "Ry";
-        item.set_availability("basis_type in [pw, lcao] and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft");
         read_sync_double(input.td_print_eij);
         this->add_item(item);
     }
     {
         Input_Item item("td_propagator");
-        item.domain.add_requirement("basis_type==pw and esolver_type==tddft", "td_propagator in [0, 2]");
+        item.domain.set_choices({"0", "1", "2", "3"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "td_propagator in [0, 2]");
+        item.domain.add_requirement("esolver_type==tddft and basis_type==lcao and device==gpu", "td_propagator==0");
         item.annotation = "method of propagator";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -533,7 +539,7 @@ For a nonorthogonal LCAO basis:
 [NOTE] PW supports methods `0` and `2` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("(basis_type==pw or basis_type==lcao) and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft");
         read_sync_int(input.propagator);
         this->add_item(item);
     }
@@ -548,7 +554,7 @@ For a nonorthogonal LCAO basis:
 * `taylor`: Fixed-order Taylor approximation, $\exp(-\mathrm{i}\tau\boldsymbol{H})\boldsymbol{\psi}\approx\sum_{k=0}^{p}(-\mathrm{i}\tau\boldsymbol{H})^k\boldsymbol{\psi}/k!$, where the order $p$ is specified by `td_exp_order`.)";
         item.default_value = "lanczos";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==2");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2");
         read_sync_string(input.td_exp_method);
         this->add_item(item);
     }
@@ -561,7 +567,7 @@ For a nonorthogonal LCAO basis:
         item.description = "Taylor polynomial order $p$ used by `td_exp_method=taylor`. Must be an integer of at least 2.";
         item.default_value = "4";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==2 and td_exp_method==taylor");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==taylor");
         read_sync_int(input.td_exp_order);
         this->add_item(item);
     }
@@ -574,7 +580,7 @@ For a nonorthogonal LCAO basis:
         item.description = R"(Target for the estimated error in each Lanczos exponential calculation, relative to the input wavefunction norm. Must be nonnegative and finite. Zero selects $\max(10^{-10},100\epsilon)$, where $\epsilon$ is machine epsilon for the wavefunction precision, giving `1e-10` in double precision and approximately `1.19209e-5` in single precision. A positive value specifies the target directly.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==2 and td_exp_method==lanczos");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==lanczos");
         read_sync_double(input.td_exp_thr);
         this->add_item(item);
     }
@@ -587,7 +593,7 @@ For a nonorthogonal LCAO basis:
         item.description = "Maximum number of Krylov basis vectors used in each Lanczos exponential calculation. Must be an integer of at least 2. Larger values increase wavefunction storage and orthogonalization work.";
         item.default_value = "32";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_propagator==2 and td_exp_method==lanczos");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==lanczos");
         read_sync_int(input.td_exp_krylov_dim);
         this->add_item(item);
     }
@@ -606,7 +612,7 @@ This setting applies in both length and velocity gauges, as well as without an e
 See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), for more information.)";
         item.default_value = "True";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_bool(input.td_nl_motion);
         this->add_item(item);
     }
@@ -623,12 +629,13 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `2`: Include the shift in both, giving the complete electromagnetic coupling.)";
         item.default_value = "2";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==tddft and td_stype==1");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_stype==1");
         read_sync_int(input.td_vg_nl);
         this->add_item(item);
     }
     {
         Input_Item item("td_vext");
+        item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "add extern potential or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
@@ -642,6 +649,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_vext_dire");
+        item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "extern potential direction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of Integer";
@@ -659,17 +667,17 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_stype");
-        item.domain.add_requirement("init_vecpot==false", "td_stype in [0, 1, 2, 3]");
-        item.domain.add_requirement("td_stype==3", "basis_type in [pw, lcao] and esolver_type==tddft and init_vecpot==false");
-        item.domain.add_requirement("td_stype==3", "calculation==md and md_nstep==1 and md_restart==false and cal_stress==false and symmetry==-1");
+        item.domain.set_choices({"0", "1", "2", "3"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "td_stype in [0, 1, 3]");
+        item.set_availability("esolver_type==tddft");
         item.annotation = "type of electric field in space domain";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
-        item.description = R"(Spatial coupling of the analytic external field.
+        item.description = R"(Spatial coupling of the external field, including the gauge used with a vector-potential file.
 * `0`: Length gauge, available for PW and LCAO.
 * `1`: Velocity gauge, available for PW and LCAO.
 * `2`: Hybrid gauge, available only for LCAO. See J. Chem. Theory Comput. 2025, 21, 3335-3341 for more information.
-* `3`: Three-dimensionally periodic Gaussian dipoles, available for PW and LCAO (fixed geometry). Supply one Cartesian position triplet and one width per `td_ttype` entry. `td_dipole_moment` supplies the signed moment in e*Bohr for each component along `td_vext_dire`.)";
+* `3`: Three-dimensionally periodic Gaussian dipoles, available for PW and LCAO. Supply one Cartesian position triplet and one width per `td_ttype` entry. `td_dipole_moment` supplies the signed moment in e*Bohr for each component along `td_vext_dire`.)";
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.td_stype);
@@ -706,7 +714,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
         };
         sync_doublevec(input.td_efield_amp, para.input.td_efield_amp.size(), 0.0);
         add_td_real_item(item, &Input_para::td_efield_amp, "0.25", "V/Angstrom",
-                         "esolver_type==tddft and td_stype in [0, 1, 2]");
+                         "esolver_type==tddft and init_vecpot==false and td_stype in [0, 1, 2]");
     }
     {
         Input_Item item("td_dipole_moment");
@@ -724,6 +732,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_ttype");
+        item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "time waveform of each external source";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of Integer";
@@ -750,6 +759,7 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_tstart");
+        item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = " number of steps where electric field starts";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -761,6 +771,7 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_tend");
+        item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "number of steps where electric field ends";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -797,119 +808,136 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.annotation = "frequency (freq) of Gauss type electric field";
         item.description = R"(Ordinary frequency $f$ in the Gaussian-pulse formula, with $\omega=2\pi f$. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_freq, para.input.td_gauss_freq.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_gauss_freq, "22.13", "1/fs", "td_ttype contains 0");
+        add_td_real_item(item, &Input_para::td_gauss_freq, "22.13", "1/fs",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 0");
     }
     {
         Input_Item item("td_gauss_phase");
         item.annotation = "phase of Gauss type electric field";
         item.description = R"(Carrier phase $\varphi$ in the Gaussian-pulse formula. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_phase, para.input.td_gauss_phase.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_gauss_phase, "0.0", "rad", "td_ttype contains 0");
+        add_td_real_item(item, &Input_para::td_gauss_phase, "0.0", "rad",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 0");
     }
     {
         Input_Item item("td_gauss_sigma");
         item.annotation = "sigma of Gauss type electric field";
         item.description = R"(Nonzero standard deviation $\sigma$ of the Gaussian envelope. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_sigma, para.input.td_gauss_sigma.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_gauss_sigma, "30.0", "fs", "td_ttype contains 0");
+        add_td_real_item(item, &Input_para::td_gauss_sigma, "30.0", "fs",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 0");
     }
     {
         Input_Item item("td_gauss_t0");
         item.annotation = "step number of time center (t0) of Gauss type electric field";
         item.description = R"(Electronic-step position of the Gaussian center, which defines $t_0=\mathtt{td\_gauss\_t0}\Delta t$. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_t0, para.input.td_gauss_t0.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_gauss_t0, "100", "", "td_ttype contains 0");
+        add_td_real_item(item, &Input_para::td_gauss_t0, "100", "",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 0");
     }
     {
         Input_Item item("td_trape_freq");
         item.annotation = "frequency of Trapezoid type electric field";
         item.description = R"(Ordinary carrier frequency $f$ in the trapezoid-pulse formula, with $\omega=2\pi f$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_freq, para.input.td_trape_freq.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trape_freq, "1.60", "1/fs", "td_ttype contains 1");
+        add_td_real_item(item, &Input_para::td_trape_freq, "1.60", "1/fs",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 1");
     }
     {
         Input_Item item("td_trape_phase");
         item.annotation = "phase of Trapezoid type electric field";
         item.description = R"(Carrier phase $\varphi$ in the trapezoid-pulse formula. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_phase, para.input.td_trape_phase.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trape_phase, "0.0", "rad", "td_ttype contains 1");
+        add_td_real_item(item, &Input_para::td_trape_phase, "0.0", "rad",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 1");
     }
     {
         Input_Item item("td_trape_t1");
         item.annotation = "t1 of Trapezoid type electric field";
         item.description = R"(Electronic step defining the end of the linear rise, $t_1=\mathtt{td\_trape\_t1}\Delta t$. The value must be a nonnegative integer; integer-valued real inputs such as `2.0` are accepted. Each field must satisfy $\mathtt{td\_trape\_t1}\leqslant\mathtt{td\_trape\_t2}\leqslant\mathtt{td\_trape\_t3}$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_t1, para.input.td_trape_t1.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trape_t1, "1875", "", "td_ttype contains 1");
+        add_td_real_item(item, &Input_para::td_trape_t1, "1875", "",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 1");
     }
     {
         Input_Item item("td_trape_t2");
         item.annotation = "t2 of Trapezoid type electric field";
         item.description = R"(Electronic step defining the end of the plateau, $t_2=\mathtt{td\_trape\_t2}\Delta t$. The value must be a nonnegative integer; integer-valued real inputs such as `2.0` are accepted. Each field must satisfy $\mathtt{td\_trape\_t1}\leqslant\mathtt{td\_trape\_t2}\leqslant\mathtt{td\_trape\_t3}$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_t2, para.input.td_trape_t2.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trape_t2, "5625", "", "td_ttype contains 1");
+        add_td_real_item(item, &Input_para::td_trape_t2, "5625", "",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 1");
     }
     {
         Input_Item item("td_trape_t3");
         item.annotation = "t3 of Trapezoid type electric field";
         item.description = R"(Electronic step defining the end of the linear fall, $t_3=\mathtt{td\_trape\_t3}\Delta t$. The value must be a nonnegative integer; integer-valued real inputs such as `2.0` are accepted. Each field must satisfy $\mathtt{td\_trape\_t1}\leqslant\mathtt{td\_trape\_t2}\leqslant\mathtt{td\_trape\_t3}$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_t3, para.input.td_trape_t3.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trape_t3, "7500", "", "td_ttype contains 1");
+        add_td_real_item(item, &Input_para::td_trape_t3, "7500", "",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 1");
     }
     {
         Input_Item item("td_trigo_freq1");
         item.annotation = "frequency 1 of Trigonometric type electric field";
         item.description = R"(First ordinary frequency $f_1$ in the trigonometric-pulse formula, with $\omega_1=2\pi f_1$. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_freq1, para.input.td_trigo_freq1.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trigo_freq1, "1.164656", "1/fs", "td_ttype contains 2");
+        add_td_real_item(item, &Input_para::td_trigo_freq1, "1.164656", "1/fs",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 2");
     }
     {
         Input_Item item("td_trigo_freq2");
         item.annotation = "frequency 2 of Trigonometric type electric field";
         item.description = R"(Second ordinary frequency $f_2$ in the trigonometric-pulse formula, with $\omega_2=2\pi f_2$. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_freq2, para.input.td_trigo_freq2.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trigo_freq2, "0.029116", "1/fs", "td_ttype contains 2");
+        add_td_real_item(item, &Input_para::td_trigo_freq2, "0.029116", "1/fs",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 2");
     }
     {
         Input_Item item("td_trigo_phase1");
         item.annotation = "phase 1 of Trigonometric type electric field";
         item.description = R"(Carrier phase $\varphi_1$ in the cosine factor of the trigonometric-pulse formula. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_phase1, para.input.td_trigo_phase1.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trigo_phase1, "0.0", "rad", "td_ttype contains 2");
+        add_td_real_item(item, &Input_para::td_trigo_phase1, "0.0", "rad",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 2");
     }
     {
         Input_Item item("td_trigo_phase2");
         item.annotation = "phase 2 of Trigonometric type electric field";
         item.description = R"(Envelope phase $\varphi_2$ in the sine-squared factor of the trigonometric-pulse formula. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_phase2, para.input.td_trigo_phase2.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_trigo_phase2, "0.0", "rad", "td_ttype contains 2");
+        add_td_real_item(item, &Input_para::td_trigo_phase2, "0.0", "rad",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 2");
     }
     {
         Input_Item item("td_heavi_t0");
         item.annotation = "t0 of Heaviside type electric field";
         item.description = R"(Electronic switch step $n_0$ in the Heaviside-pulse definition. The dimensionless waveform is $w=1$ for $n\lt n_0$ and $w=0$ for $n\geqslant n_0$. The active interval is bounded by `td_tstart` and `td_tend`. Supply exactly one value for each `td_ttype 3` occurrence, in occurrence order.)";
         sync_doublevec(input.td_heavi_t0, para.input.td_heavi_t0.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_heavi_t0, "100", "", "td_ttype contains 3");
+        add_td_real_item(item, &Input_para::td_heavi_t0, "100", "",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 3");
     }
     {
         Input_Item item("td_supsine_freq");
         item.annotation = "carrier frequency of the supersine pulse";
         item.description = R"(Nonzero ordinary carrier frequency $f$ of each supersine pulse, with $\omega=2\pi f$. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_freq, para.input.td_supsine_freq.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_supsine_freq, "0.18737028625", "1/fs", "td_ttype contains 4");
+        add_td_real_item(item, &Input_para::td_supsine_freq, "0.18737028625", "1/fs",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 4");
     }
     {
         Input_Item item("td_supsine_phase");
         item.annotation = "carrier phase at the center of the supersine pulse";
         item.description = R"(Waveform carrier phase $\varphi$ at the center of each supersine envelope. A value of `0` places a cosine carrier maximum at the envelope center. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_phase, para.input.td_supsine_phase.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_supsine_phase, "0.0", "rad", "td_ttype contains 4");
+        add_td_real_item(item, &Input_para::td_supsine_phase, "0.0", "rad",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 4");
     }
     {
         Input_Item item("td_supsine_sigma");
         item.annotation = "shape parameter of the supersine envelope";
         item.description = R"(Dimensionless shape parameter $\sigma$ of each supersine envelope. It must satisfy $0\lt\sigma\lt\pi/2$ so that the waveform approaches zero at the pulse boundaries. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_sigma, para.input.td_supsine_sigma.size(), 0.0);
-        add_td_real_item(item, &Input_para::td_supsine_sigma, "0.75", "", "td_ttype contains 4");
+        add_td_real_item(item, &Input_para::td_supsine_sigma, "0.75", "",
+                         "esolver_type==tddft and init_vecpot==false and td_ttype contains 4");
     }
     {
         Input_Item item("td_supsine_tstart");
@@ -919,7 +947,7 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.description = R"(Integer electronic step at the left, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{s}}=\mathtt{td\_supsine\_tstart}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tstart`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval.)";
         item.default_value = "default";
         item.unit = "";
-        item.set_availability("td_ttype contains 4");
+        item.set_availability("esolver_type==tddft and init_vecpot==false and td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             const std::string default_token = "default";
@@ -941,7 +969,7 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.description = R"(Integer electronic step at the right, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{e}}=\mathtt{td\_supsine\_tend}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tend`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval.)";
         item.default_value = "default";
         item.unit = "";
-        item.set_availability("td_ttype contains 4");
+        item.set_availability("esolver_type==tddft and init_vecpot==false and td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             const std::string default_token = "default";
@@ -958,7 +986,7 @@ For an electric field with supersine shape, the analytic vector potential along 
     {
         Input_Item item("init_vecpot");
         item.domain.add_requirement("init_vecpot==true",
-                                    "esolver_type==tddft and ((basis_type==pw and td_stype==1) or (basis_type==lcao and td_stype in [1, 2]))");
+                                    "esolver_type==tddft and td_stype in [1, 2]");
         item.annotation = "read endpoint vector potentials from file";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
@@ -969,7 +997,7 @@ The file takes precedence over analytic waveforms, independently of `td_vext`, `
 * `False`: Obtain the vector potential from the configured analytic electric field.)";
         item.default_value = "False";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and ((basis_type==pw and td_stype==1) or (basis_type==lcao and td_stype in [1, 2]))");
+        item.set_availability("esolver_type==tddft");
         read_sync_bool(input.init_vecpot);
         this->add_item(item);
     }
@@ -988,6 +1016,7 @@ The file takes precedence over analytic waveforms, independently of `td_vext`, `
     }
     {
         Input_Item item("ocp_set");
+        item.set_availability("ocp==true");
         item.annotation = "set occupation";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "String";

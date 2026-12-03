@@ -33,6 +33,7 @@ void ReadInput::item_output()
     }
     {
         Input_Item item("out_freq_td");
+        item.set_availability("esolver_type==tddft");
         item.annotation = "deprecated alias for out_freq_ion in RT-TDDFT";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -2004,6 +2005,8 @@ In RT-TDDFT, this is a time series: one record is appended per completed electro
     }
     {
         Input_Item item("out_current");
+        item.domain.set_choices({"0", "1", "2"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "out_current in [0, 1]");
         item.annotation = "output current or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -2020,7 +2023,7 @@ where $\Omega$ is the cell volume, $f_{n\boldsymbol{k}}$ includes occupations an
 Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These files are RT-TDDFT time series: one record is appended per completed electronic step to a fixed filename in `OUT.{suffix}/`.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type in [pw, lcao] and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft");
         read_sync_int(input.out_current);
         this->add_item(item);
     }
@@ -2036,7 +2039,7 @@ Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These file
 These per-spin/k-point files are part of the same RT-TDDFT time series: fixed names, one record appended per completed electronic step.)";
         item.default_value = "False";
         item.unit = "";
-        item.set_availability("basis_type in [pw, lcao] and esolver_type==tddft and out_current>0");
+        item.set_availability("esolver_type==tddft and out_current>0");
         read_sync_bool(input.out_current_k);
         this->add_item(item);
     }
@@ -2056,6 +2059,8 @@ These per-spin/k-point files are part of the same RT-TDDFT time series: fixed na
     }
     {
         Input_Item item("out_vecpot");
+        item.domain.add_requirement("out_vecpot==true",
+                                    "esolver_type==tddft and td_stype in [1, 2]");
         item.annotation = "output endpoint vector potentials";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
@@ -2064,18 +2069,8 @@ These per-spin/k-point files are part of the same RT-TDDFT time series: fixed na
 * `False`: Do not output the vector potential.)";
         item.default_value = "False";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and ((basis_type==pw and td_stype==1) or (basis_type==lcao and td_stype in [1, 2]))");
+        item.set_availability("esolver_type==tddft and td_stype in [1, 2]");
         read_sync_bool(input.out_vecpot);
-        item.check_value = [](const Input_Item&, const Parameter& para) {
-            const Input_para& inp = para.inp;
-            const bool supported = inp.esolver_type == "tddft"
-                && ((inp.basis_type == "pw" && inp.td_stype == 1)
-                    || (inp.basis_type == "lcao" && (inp.td_stype == 1 || inp.td_stype == 2)));
-            if (inp.out_vecpot && !supported)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_vecpot requires PW velocity gauge or LCAO velocity/hybrid gauge RT-TDDFT.");
-            }
-        };
         this->add_item(item);
     }
     {

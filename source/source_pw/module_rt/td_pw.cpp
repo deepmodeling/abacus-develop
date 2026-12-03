@@ -10,10 +10,6 @@ namespace pw
 {
 void check_td_input(const Input_para &input, int xc_type, bool cal_exx)
 {
-    if (input.out_current != 0 && input.out_current != 1)
-    {
-        ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT requires out_current=0 or 1.");
-    }
     if (input.mdp.md_type != "nve")
     {
         ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT requires md_type=nve.");
@@ -34,10 +30,9 @@ void check_td_input(const Input_para &input, int xc_type, bool cal_exx)
     {
         ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT does not support hybrid functional.");
     }
-    const bool supported_field = input.td_stype == 0 || input.td_stype == 1 || input.td_stype == 3;
-    if ((input.nspin != 1 && input.nspin != 2 && input.nspin != 4) || input.bndpar != 1 || !supported_field)
+    if ((input.nspin != 1 && input.nspin != 2 && input.nspin != 4) || input.bndpar != 1)
     {
-        ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT requires nspin=1, 2 or 4, bndpar=1 and td_stype=0, 1 or 3.");
+        ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT requires nspin=1, 2 or 4 and bndpar=1.");
     }
     if (input.nspin == 4 && !input.noncolin)
     {
@@ -67,9 +62,9 @@ void check_td_ions(const Input_para &input)
     {
         ModuleBase::WARNING_QUIT("check_td_ions", "Moving-ion PW Ehrenfest dynamics requires estep_per_md=1.");
     }
-    if (input.cal_stress || input.mdp.plumed)
+    if (input.mdp.plumed)
     {
-        ModuleBase::WARNING_QUIT("check_td_ions", "PW Ehrenfest dynamics requires cal_stress=false and plumed=false.");
+        ModuleBase::WARNING_QUIT("check_td_ions", "PW Ehrenfest dynamics requires plumed=false.");
     }
 }
 
