@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import math
+import re
 import sys
 
 usage = '''
@@ -60,12 +61,65 @@ def ReadParam():
     return file1,file2,epsilon,useAbsoluteVal,compareAbsoluteDiff
 
 def is_two_data_diff(data1,data2,epsilon,compareAbsoluteDiff):
+    if not math.isfinite(data1) or not math.isfinite(data2):
+        return True
     if compareAbsoluteDiff:
         if abs(data1-data2) > epsilon: return True
     else:
         if abs(data1) < 1e-8 and abs(data2) < 1e-8: return False
         if abs(data1-data2)/max(abs(data1),abs(data2)) > epsilon: return True
     return False
+
+# Per-frame provenance comments carry a runtime-dependent timestamp, so they
+# cannot live in reference files. They are dropped before comparison.
+PROVENANCE_PREFIXES = (
+    "# ABACUS version:",
+    "# Written at",
+)
+INLINE_PROVENANCE_MARKERS = ("# ABACUS version:", "# Written at")
+
+# Older releases wrote bare "Ionic_Step N", compact "STEP: N" or the reversed
+# "N     # Ionic_Step"; the unified spelling is "# Ionic_Step N". All of them
+# are mapped to one canonical form so old and new reference files compare.
+STEP_PATTERNS = (
+    re.compile(r"^\s*(?:#\s*)?Ionic_Step\s+(\d+)\s*$"),
+    re.compile(r"^\s*STEP:\s*(\d+)\s*$"),
+    re.compile(r"^\s*(\d+)\s*#\s*Ionic_Step\s*$"),
+)
+
+
+def strip_provenance(line):
+    """Return the comparable content of one line, or None to drop it."""
+    if line.strip().startswith(PROVENANCE_PREFIXES):
+        return None
+    result = line
+    for marker in INLINE_PROVENANCE_MARKERS:
+        index = result.find(marker)
+        if index >= 0:
+            result = result[:index]
+    return result.rstrip()
+
+
+def canonical_step(line):
+    for pattern in STEP_PATTERNS:
+        match = pattern.match(line)
+        if match:
+            return "Ionic_Step " + match.group(1)
+    return line
+
+
+def normalize_lines(lines):
+    normalized = []
+    for line in lines:
+        stripped = strip_provenance(line)
+        if stripped is None:
+            continue
+        normalized.append(canonical_step(stripped))
+    # Remove trailing blanks after provenance comments have been discarded.
+    # Interior blank lines still identify missing or shifted data rows.
+    while normalized and not normalized[-1].strip():
+        normalized.pop()
+    return normalized
 
 def ReadFile(file1,lines):
     # Open the path directly instead of pre-checking with os.path.isfile,
@@ -100,6 +154,16 @@ def IsComplex(x):
         return False
     return [realp,imagp]
 
+def HasNonFiniteNumber(line):
+    for token in line.split():
+        complex_value = IsComplex(token)
+        if complex_value:
+            if not math.isfinite(complex_value[0]) or not math.isfinite(complex_value[1]):
+                return True
+        elif IsFloat(token) and not math.isfinite(float(token)):
+            return True
+    return False
+
 def ExitError(iline,line1,line2,jnumber=-1):
     if jnumber < 0:
         print('Compare Error: line %d\n %s:%s %s:%s'%(iline+1,file1,line1,file2,line2))
@@ -114,9 +178,13 @@ if __name__ == "__main__":
     lines2 = []
     ReadFile(file1,lines1)
     ReadFile(file2,lines2)
+    lines1 = normalize_lines(lines1)
+    lines2 = normalize_lines(lines2)
    
     for i in range(min(len(lines1),len(lines2))):
-        if lines1[i].strip() == lines2[i].strip():continue
+        if lines1[i].strip() == lines2[i].strip():
+            if HasNonFiniteNumber(lines1[i]): ExitError(i,lines1[i],lines2[i])
+            continue
         elif '' in [lines1[i].strip(),lines2[i].strip()]: ExitError(i,lines1[i],lines2[i])
         elif len(lines1[i].split()) != len(lines2[i].split()): ExitError(i,lines1[i],lines2[i])
         else:
@@ -142,3 +210,9 @@ if __name__ == "__main__":
                         if is_two_data_diff(float(sline1[j]), float(sline2[j]), epsilon, compareAbsoluteDiff):
                             ExitError(i,sline1[j],sline2[j],j)
                 elif sline1[j] != sline2[j]: ExitError(i,sline1[j],sline2[j],j)
+
+    if len(lines1) != len(lines2):
+        i = min(len(lines1),len(lines2))
+        line1 = lines1[i] if i < len(lines1) else '<missing>'
+        line2 = lines2[i] if i < len(lines2) else '<missing>'
+        ExitError(i,line1,line2)

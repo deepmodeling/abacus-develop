@@ -12,20 +12,22 @@
 void validate_electronic_step_exx(int functional_type, bool cal_exx)
 {
     // Separate-loop SCAN0 starts as SCAN, before switching to hybrid meta-GGA.
-    // The upstream PW density path updates tau only for non-hybrid meta-GGA.
+    // Hybrid meta-GGA is outside the validated constant-potential socket scope.
     if (functional_type == 5 || (functional_type == 3 && cal_exx))
     {
-        throw std::runtime_error(
-            "constant-potential PW hybrid meta-GGA is unsupported: "
-            "upstream kinetic-energy-density updates do not handle hybrid functionals");
+        throw std::runtime_error("constant-potential PW hybrid meta-GGA is unsupported");
     }
 }
 
 template <typename T, typename Device>
-void Exx_Helper<T, Device>::init(const UnitCell& ucell, const Input_para& inp, const ModuleBase::matrix& wg, const General_Exx_Info& exx_info)
+void Exx_Helper<T, Device>::init(
+    const UnitCell &ucell,
+    const Input_para &inp,
+    const ModuleBase::matrix &wg,
+    const General_Exx_Info &exx_info)
 {
-    if (inp.calculation != "scf" && inp.calculation != "relax"
-        && inp.calculation != "cell-relax" && inp.calculation != "md" && inp.calculation != "nscf")
+    if (inp.calculation != "scf" && inp.calculation != "relax" && inp.calculation != "cell-relax" &&
+        inp.calculation != "md" && inp.calculation != "nscf")
     {
         return;
     }
@@ -62,8 +64,8 @@ void Exx_Helper<T, Device>::before_scf(
     const General_Exx_Info &exx_info)
 {
     /// Return if not a valid calculation type
-    if (inp.calculation != "scf" && inp.calculation != "relax"
-        && inp.calculation != "cell-relax" && inp.calculation != "md" && inp.calculation != "nscf")
+    if (inp.calculation != "scf" && inp.calculation != "relax" && inp.calculation != "cell-relax" &&
+        inp.calculation != "md" && inp.calculation != "nscf")
     {
         return;
     }
@@ -75,7 +77,7 @@ void Exx_Helper<T, Device>::before_scf(
     }
 
     /// Set EXX helper to Hamiltonian
-    auto hamilt_pw = reinterpret_cast<hamilt::HamiltPW<T, Device>*>(p_hamilt);
+    hamilt::HamiltPW<T, Device> *hamilt_pw = reinterpret_cast<hamilt::HamiltPW<T, Device> *>(p_hamilt);
     hamilt_pw->set_exx_helper(*this);
 
     /// Set psi for EXX calculation
@@ -83,9 +85,14 @@ void Exx_Helper<T, Device>::before_scf(
 }
 
 template <typename T, typename Device>
-bool Exx_Helper<T, Device>::iter_finish(void* p_elec, Charge* p_charge, void* psi,
-                                        UnitCell& ucell, const Input_para& inp,
-                                        bool& conv_esolver, int iter)
+bool Exx_Helper<T, Device>::iter_finish(
+    void *p_elec,
+    Charge *p_charge,
+    void *psi,
+    UnitCell &ucell,
+    const Input_para &inp,
+    bool &conv_esolver,
+    int iter)
 {
     if (inp.calculation == "nscf")
     {
@@ -103,7 +110,7 @@ bool Exx_Helper<T, Device>::iter_finish(void* p_elec, Charge* p_charge, void* ps
     {
         if (conv_esolver)
         {
-            auto start = std::chrono::high_resolution_clock::now();
+            std::chrono::high_resolution_clock::time_point start = std::chrono::high_resolution_clock::now();
 
             this->set_firstiter(false);
             this->op_exx->first_iter = false;
@@ -126,7 +133,8 @@ bool Exx_Helper<T, Device>::iter_finish(void* p_elec, Charge* p_charge, void* ps
                     this->set_psi(psi);
                 }
 
-                auto duration = std::chrono::high_resolution_clock::now() - start;
+                std::chrono::high_resolution_clock::duration duration =
+                    std::chrono::high_resolution_clock::now() - start;
                 std::cout << " Setting Psi for EXX PW Inner Loop took "
                           << std::chrono::duration_cast<std::chrono::milliseconds>(duration).count() / 1000.0 << "s"
                           << std::endl;
@@ -134,7 +142,7 @@ bool Exx_Helper<T, Device>::iter_finish(void* p_elec, Charge* p_charge, void* ps
                 this->op_exx->first_iter = false;
                 XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
 
-                elecstate::ElecState* pelec = reinterpret_cast<elecstate::ElecStatePW<T, Device>*>(p_elec);
+                elecstate::ElecState *pelec = reinterpret_cast<elecstate::ElecStatePW<T, Device> *>(p_elec);
                 elecstate::update_pot(ucell, pelec, *p_charge, conv_esolver);
 
                 this->iter_inc();
@@ -150,10 +158,9 @@ bool Exx_Helper<T, Device>::iter_finish(void* p_elec, Charge* p_charge, void* ps
 }
 
 template <typename T, typename Device>
-double Exx_Helper<T, Device>::cal_exx_energy(void* psi_)
+double Exx_Helper<T, Device>::cal_exx_energy(void *psi_)
 {
-    return op_exx->cal_exx_energy(static_cast<psi::Psi<T, Device>*>(psi_));
-
+    return op_exx->cal_exx_energy(static_cast<psi::Psi<T, Device> *>(psi_));
 }
 
 template <typename T, typename Device>
@@ -205,18 +212,21 @@ bool Exx_Helper<T, Device>::exx_after_converge(int iter, bool ene_conv, const In
     // writers (append_ion_step_snapshot validates iter>=1) and broke the
     // 1-based iteration invariant for every downstream reader of iter.
     return false;
-
 }
 
 template <typename T, typename Device>
-void Exx_Helper<T, Device>::set_psi(void* psi_)
+void Exx_Helper<T, Device>::set_psi(void *psi_)
 {
-    auto* psi = static_cast<psi::Psi<T, Device>*>(psi_);
+    psi::Psi<T, Device> *psi = static_cast<psi::Psi<T, Device> *>(psi_);
     if (psi == nullptr)
+    {
         return;
+    }
     this->psi = psi;
     if (op_exx == nullptr)
+    {
         return;
+    }
     op_exx->set_psi(*psi);
     if (PARAM.inp.exxace && op_exx->separate_loop)
     {

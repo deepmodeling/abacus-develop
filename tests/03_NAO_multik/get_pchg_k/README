@@ -1,1 +1,3 @@
-Obtain partial charge for each k-point via 'calculation get_pchg'
+Test calculation=get_pchg with per-k partial charge output, multi-k.
+System H2 (2 atoms); calc=get_pchg, nspin=2, symmetry=-1, ecutwfc=25.0, Gamma 3x1x1.
+Files - refs: result.ref.

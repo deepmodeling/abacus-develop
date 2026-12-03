@@ -1,54 +1,56 @@
 # Note: Help data is embedded in Input_Item registrations under module_parameter.
 # The old input_help_data.h generation has been removed.
 
-list(APPEND objects
-    module_parameter/input_conv.cpp
-    module_ctrl/ctrl_output_fp.cpp
-    module_ctrl/ctrl_output_pw.cpp
-    module_ctrl/ctrl_output_td.cpp
-    module_ctrl/ctrl_output_td_pw.cpp
-    module_bessel/bessel_basis.cpp
-    module_output/cal_test.cpp
-    module_dos/cal_dos.cpp
-    module_dos/cal_ldos.cpp
-    module_ml/cal_mlkedf_desc.cpp
-    module_dos/write_dos_pw.cpp
-    module_energy/write_bands.cpp
-    module_energy/write_eig_occ.cpp
-    module_energy/td_eij_io.cpp
-    module_energy/td_eij_pw.cpp
-    module_bessel/numerical_basis.cpp
-    module_bessel/numerical_basis_overlap.cpp
-    module_bessel/numerical_basis_output.cpp
-    module_bessel/numerical_basis_jyjy.cpp
-    module_bessel/numerical_descriptor.cpp
-    module_output/print_info.cpp
-    module_output/read_cube.cpp
-    module_wf/read_wfc_pw.cpp
-    module_wf/read_wf2rho_pw.cpp
-    module_restart/restart.cpp
-    module_wf/write_wfc_pw.cpp
-    module_output/write_pao.cpp
-    module_output/write_cube.cpp
-    module_elf/write_elf.cpp
-    module_dipole/write_dipole.cpp
-    module_ml/write_mlkedf_desc.cpp
-    module_current/td_current_io.cpp
-    module_current/td_current_io_comm.cpp
-    module_current/td_current_pw.cpp
-    module_current/td_spin_pw_io.cpp
-    module_efield/td_efield_io.cpp
-    module_efield/td_vecpot_io.cpp
-    module_chgpot/write_libxc_r.cpp
-    module_output/output_log.cpp
-    module_output/td_conserv_io.cpp
-    module_json/para_json.cpp
-    parse_args.cpp
-    input_help.cpp
-    parse_command_line.cpp
-    module_chgpot/get_pchg_pw.cpp
-    module_wf/get_wf_pw.cpp
-)
+list(
+  APPEND
+  objects
+  module_parameter/input_conv.cpp
+  module_ctrl/ctrl_output_fp.cpp
+  module_ctrl/ctrl_output_pw.cpp
+  module_ctrl/ctrl_output_td.cpp
+  module_ctrl/ctrl_output_td_pw.cpp
+  module_bessel/bessel_basis.cpp
+  module_output/cal_test.cpp
+  module_dos/cal_dos.cpp
+  module_dos/cal_ldos.cpp
+  module_ml/cal_mlkedf_desc.cpp
+  module_dos/write_dos_pw.cpp
+  module_energy/write_bands.cpp
+  module_energy/write_eig_occ.cpp
+  module_energy/td_eij_io.cpp
+  module_energy/td_eij_pw.cpp
+  module_bessel/numerical_basis.cpp
+  module_bessel/numerical_basis_overlap.cpp
+  module_bessel/numerical_basis_output.cpp
+  module_bessel/numerical_basis_jyjy.cpp
+  module_bessel/numerical_descriptor.cpp
+  module_output/print_info.cpp
+  module_output/read_cube.cpp
+  module_wf/read_wfc_pw.cpp
+  module_wf/read_wf2rho_pw.cpp
+  module_restart/restart.cpp
+  module_wf/write_wfc_pw.cpp
+  module_output/write_pao.cpp
+  module_output/write_cube.cpp
+  module_elf/write_elf.cpp
+  module_dipole/write_dipole.cpp
+  module_ml/write_mlkedf_desc.cpp
+  module_current/td_current_io.cpp
+  module_current/td_current_io_comm.cpp
+  module_current/td_current_pw.cpp
+  module_current/td_spin_pw_io.cpp
+  module_efield/td_efield_io.cpp
+  module_efield/td_vecpot_io.cpp
+  module_chgpot/write_libxc_r.cpp
+  module_chgpot/libxc_r_suffix.cpp
+  module_output/output_log.cpp
+  module_output/td_conserv_io.cpp
+  module_json/para_json.cpp
+  parse_args.cpp
+  input_help.cpp
+  parse_command_line.cpp
+  module_chgpot/get_pchg_pw.cpp
+  module_wf/get_wf_pw.cpp)
 
 list(
   APPEND
@@ -90,7 +92,6 @@ if(ENABLE_LCAO)
     module_mulliken/output_dmk.cpp
     module_mulliken/output_mulliken.cpp
     module_ml/io_npz.cpp
-    module_hs/angmom_op_mat.cpp
     module_dhs/write_dh.cpp
     module_dhs/write_dh_terms.cpp)
   list(
@@ -101,15 +102,11 @@ if(ENABLE_LCAO)
     module_hs/hs_sparse_io.cpp
     module_hs/dhs_sparse_writer.cpp
     module_hs/hsk_writer.cpp
+    module_hs/dense_text_body.cpp
     module_hs/hsr_writer.cpp
     module_hs/hsr_legacy.cpp
     module_hs/hterm_writer.cpp
     module_hs/lat_r_csr.cpp
-    module_hs/pos_op_csr.cpp
-    module_hs/pos_op_basis.cpp
-    module_hs/pos_op_calc.cpp
-    module_hs/pos_op_writer.cpp
-    module_hs/pos_op_mat.cpp
     module_hs/vxc_op_tools.cpp
     module_hs/vxc_op_mat.cpp
     module_hs/vxc_op_r.cpp
@@ -141,6 +138,8 @@ add_library(
   module_parameter/sccs_inp_check.cpp
   module_parameter/read_inp_postproc.cpp
   module_parameter/read_inp_exx_dftu.cpp
+  # DFT+U owns these checks; INPUT and documentation need them even without LCAO.
+  ../source_lcao/module_dftu/dftu_dc_check.cpp
   module_parameter/read_inp_other.cpp
   module_parameter/read_inp_out.cpp
   module_parameter/availability.cpp

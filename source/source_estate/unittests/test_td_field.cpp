@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -40,6 +42,20 @@ TEST(TDFieldProfileTest, RepresentativeSamples)
     }
 }
 
+TEST(TDFieldTest, CopiesPeriodicDipoleGeometry)
+{
+    elecstate::PeriodicDipole geometry{{1.0, 2.0, 3.0}, 0.5};
+    std::unique_ptr<elecstate::TDFieldProfile> profile(new elecstate::TDHeavisideProfile(3.0, 5.0));
+    const elecstate::TDField field(2, std::move(profile), 1, geometry);
+    geometry.position.z = 7.0;
+    geometry.width = 1.0;
+
+    const elecstate::PeriodicDipole* stored = field.periodic_dipole();
+    ASSERT_NE(stored, nullptr);
+    EXPECT_DOUBLE_EQ(stored->position.z, 3.0);
+    EXPECT_DOUBLE_EQ(stored->width, 0.5);
+}
+
 TEST(TDFieldManagerTest, MixedFieldsSumAndAccumulate)
 {
     Input_para input;
@@ -54,15 +70,16 @@ TEST(TDFieldManagerTest, MixedFieldsSumAndAccumulate)
     input.td_trigo_freq2 = {0.0};
     input.td_trigo_phase1 = {0.0};
     input.td_trigo_phase2 = {ModuleBase::PI / 2.0};
-    input.td_trigo_amp = {2.0};
     input.td_heavi_t0 = {10.0};
-    input.td_heavi_amp = {3.0};
+    input.td_efield_amp = {2.0, 3.0};
 
     const double amplitude_conversion = ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
     const double total_field = 5.0 * amplitude_conversion;
     std::shared_ptr<elecstate::TDFieldManager> manager = elecstate::create_td_field_manager(input);
 
     ASSERT_EQ(manager->fields().size(), 2U);
+    EXPECT_EQ(manager->fields()[0].periodic_dipole(), nullptr);
+    EXPECT_EQ(manager->fields()[1].periodic_dipole(), nullptr);
     EXPECT_EQ(manager->fields()[0].direction(), 0);
     EXPECT_EQ(manager->fields()[1].direction(), 0);
     EXPECT_EQ(manager->fields()[0].subdivisions(), 2);
@@ -91,7 +108,7 @@ TEST(TDFieldManagerTest, MixedFieldsSumAndAccumulate)
     oscillatory_input.td_gauss_phase = {0.0, 0.0};
     oscillatory_input.td_gauss_sigma = {1.0, 1.0};
     oscillatory_input.td_gauss_t0 = {0.0, 0.0};
-    oscillatory_input.td_gauss_amp = {1.0, 1.0};
+    oscillatory_input.td_efield_amp = {1.0, 1.0};
 
     std::shared_ptr<elecstate::TDFieldManager> oscillatory_manager = elecstate::create_td_field_manager(oscillatory_input);
     ASSERT_EQ(oscillatory_manager->fields().size(), 2U);
@@ -114,7 +131,7 @@ TEST(TDFieldManagerTest, SubintervalsPreserveFieldAndOriginalGrid)
     input.td_trigo_freq2 = {0.0};
     input.td_trigo_phase1 = {0.0};
     input.td_trigo_phase2 = {ModuleBase::PI / 2};
-    input.td_trigo_amp = {1.0};
+    input.td_efield_amp = {1.0};
     const double amp = ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
 
     for (bool from_file: {false, true})

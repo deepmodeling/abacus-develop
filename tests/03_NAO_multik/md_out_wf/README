@@ -1,0 +1,3 @@
+Test MD (NVE, 3 steps) with out_wfc_lcao=1, multi-frame wavefunction output.
+System Si2 (2 atoms); calc=md, force, stress, ecutwfc=10, Gamma 1x1x1.
+Files - refs: result.ref, wfk1g3_nao_mod.txt.ref.

@@ -1,10 +1,14 @@
 #include "source_lcao/lcao_set.h"
+#include "source_base/global_function.h"
+#include "source_base/parallel_common.h"
+#include "source_io/module_dm/write_dmk.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_psi/setup_psi.h" // use Setup_Psi
 #include "source_io/module_wf/read_wfc_nao.h" // use read_wfc_nao
 #include "source_estate/elecstate_tools.h" // use fixed_weights
 #include "source_hamilt/module_hcontainer/read_hcontainer.h"
 #include "source_lcao/rho_tau_lcao.h" // use dm2rho
+#include "source_lcao/lcao_memory_check.h" // use check_lcao_dense_memory
 #include "source_lcao/hamilt_lcao.h" // use HamiltLCAO for init_chg_hr
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hsolver/hsolver_lcao.h" // use HSolverLCAO for init_chg_hr
@@ -20,6 +24,17 @@ void LCAO_domain::set_psi_occ_dm_chg(
         Charge &chr, // charge density 
         const Input_para &inp) // input parameters
 {
+    // Estimate the total dense LCAO matrix memory and print it on rank 0
+    // before the first big allocation (Psi).  See issue #8342.  Cross-layer
+    // values are read here and passed explicitly so check_lcao_dense_memory
+    // itself touches no process-global state.
+    const bool gamma_only = PARAM.globalv.gamma_only_local;
+    const int my_rank = GlobalV::MY_RANK;
+    // ofstream& (not ostream&): ModuleBase::GlobalFunc::DONE takes std::ofstream&,
+    // and ofstream& still binds to check_lcao_dense_memory's std::ostream& parameter.
+    std::ofstream& log = GlobalV::ofs_running;
+    LCAO_domain::check_lcao_dense_memory<TK>(
+        pv, kv, inp, gamma_only, my_rank, log);
 
     //! 1) init electronic wave function psi
     Setup_Psi<TK>::allocate_psi(psi, kv, pv, inp);
@@ -45,7 +60,7 @@ void LCAO_domain::set_psi_occ_dm_chg(
     //! 4) init DMK, but DMR is constructed in before_scf()
     LCAO_domain::allocate_dm(dmat, &kv, &pv, inp.nspin);
 
-    ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "CHARGE");
+    ModuleBase::GlobalFunc::DONE(log, "CHARGE");
 
     return;
 }
@@ -72,6 +87,12 @@ void LCAO_domain::set_pot(
     //! 1) init local pseudopotentials
     locpp.init_vloc(ucell, &pw_rho);
     locpp.print_vloc(ucell, &pw_rho, inp.out_element_info, PARAM.globalv.global_out_dir);
+    if (inp.out_element_info && GlobalV::MY_RANK == 0)
+    {
+        GlobalV::ofs_running << " Write element information to directory: "
+                             << PARAM.globalv.global_out_dir
+                             << " (" << ucell.ntype << " element type(s))" << std::endl;
+    }
 
     //! 2) init potentials
     if (pelec->pot == nullptr)
@@ -163,15 +184,69 @@ void LCAO_domain::init_chg_dm(
     module_dm::Setup_DM<TK>& dmat,
     const UnitCell& ucell,
     const Parallel_Orbitals* pv,
-    Charge* chr)
+    Charge* chr,
+    const K_Vectors& kv,
+    const int istep,
+    const int out_app_flag,
+    const std::string& ks_solver)
 {
     ModuleBase::TITLE("LCAO_domain", "init_chg_dm");
 
-    // Step 1: Read density matrix from file
-    LCAO_domain::init_dm_from_file<TK>(readin_dir, nspin, dmat, ucell, pv);
+    const int nspin_dm = (nspin == 2) ? 2 : 1;
+    bool dmr_found = false;
+    // Rank 0 probes the DMR files and broadcasts the decision so every rank
+    // takes the same communication path (DMR distribution vs DM(k) broadcast);
+    // a rank-local decision could deadlock the two mismatched collectives.
+    if (GlobalV::MY_RANK == 0)
+    {
+        for (int is = 0; is < nspin_dm; ++is)
+        {
+            const std::string dmfile = readin_dir + "dmrs" + std::to_string(is + 1) + "_nao.csr";
+            std::ifstream ifs(dmfile.c_str());
+            if (ifs.good())
+            {
+                dmr_found = true;
+                break;
+            }
+        }
+    }
+    Parallel_Common::bcast_bool(dmr_found);
 
-    // Step 2: Convert density matrix to charge density
-    // skip_normalize=true here (loaded DM is already normalized), so omega is unused.
+    // Preserve the established DMR restart path. Only when no DMR file exists
+    // do we interpret init_chg=dm as a request to restart from dense DM(k).
+    // An incomplete DMR set is not silently replaced by a different format.
+    if (dmr_found)
+    {
+        LCAO_domain::init_dm_from_file<TK>(readin_dir, nspin, dmat, ucell, pv);
+    }
+    else
+    {
+        const int nk = kv.get_nks() / nspin_dm;
+        const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(ks_solver);
+        const std::string dmk_dir = (out_app_flag == 2) ? readin_dir + "MAT/" : readin_dir;
+        std::vector<std::vector<TK>>& dmk = dmat.dm->get_dmk_vec();
+        const bool read_success = ModuleIO::read_dmk(nspin_dm,
+                                                     nk,
+                                                     kv,
+                                                     pv->para_2d(),
+                                                     column_major,
+                                                     dmk_dir,
+                                                     istep,
+                                                     out_app_flag,
+                                                     dmk,
+                                                     GlobalV::ofs_running);
+        if (!read_success)
+        {
+            ModuleBase::WARNING_QUIT(
+                "LCAO_domain::init_chg_dm",
+                "Failed to initialize the density: no usable DMR CSR or DM(k) files were found in "
+                    + readin_dir);
+        }
+        dmat.dm->cal_dmr(-1);
+    }
+
+    // Convert density matrix to charge density. The loaded DM is already
+    // normalized, so omega is unused when skip_normalize is true.
     LCAO_domain::dm2rho(dmat.dm->get_dmr_vec(), nspin, chr, PARAM.inp.nelec, ucell.omega, true);
 
     return;
@@ -223,7 +298,7 @@ void LCAO_domain::init_chg_hr(
 {
     ModuleBase::TITLE("LCAO_domain", "init_chg_hr");
 
-    auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR>*>(p_hamilt);
+    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR>*>(p_hamilt);
     if (!hamilt_lcao)
     {
         ModuleBase::WARNING_QUIT("LCAO_domain::init_chg_hr", "p_hamilt is not HamiltLCAO");
@@ -237,7 +312,7 @@ void LCAO_domain::init_chg_hr(
         LCAO_domain::init_hr_from_file<TR>(hrfile_up, hamilt_lcao->getHR(), ucell, pv);
 
         // switch hR data pointer to spin-down half, then read hrs2
-        auto& hRS2 = hamilt_lcao->getHRS2();
+        std::vector<TR>& hRS2 = hamilt_lcao->getHRS2();
         hamilt_lcao->getHR()->allocate(hRS2.data() + hRS2.size() / 2, 0);
         const std::string hrfile_down = readin_dir + "/hrs2_nao.csr";
         LCAO_domain::init_hr_from_file<TR>(hrfile_down, hamilt_lcao->getHR(), ucell, pv);
@@ -255,17 +330,19 @@ void LCAO_domain::init_chg_hr(
     p_hamilt->refresh(false);
 
     // Step 3: Diagonalize to get wavefunctions and charge density
+    const Input_para& input = PARAM.inp;
     hsolver::HSolverLCAO<TK> hsolver_lcao_obj(pv,
                                               ks_solver,
                                               PARAM.globalv.kpar_lcao,
                                               PARAM.globalv.nlocal,
-                                              PARAM.inp.nbands,
-                                              PARAM.inp.nelec,
-                                              PARAM.inp.device == "gpu",
+                                              input.nbands,
+                                              input.nelec,
+                                              input.device == "gpu",
                                               GlobalV::NPROC,
-                                              GlobalV::MY_RANK);
+                                              GlobalV::MY_RANK,
+                                              input.lcao_sk_cut);
     hamilt::HamiltHSMatrix<TK> hs(p_hamilt);
-    hsolver_lcao_obj.solve(hs, psi, pelec, dm, chr, nspin, ucell.omega, 0);
+    hsolver_lcao_obj.solve(hs, psi, pelec, dm, chr, nspin, ucell.omega, false, &LCAO_domain::dm2rho);
 }
 
 
@@ -341,14 +418,22 @@ template void LCAO_domain::init_chg_dm<double>(
     module_dm::Setup_DM<double>& dmat,
     const UnitCell& ucell,
     const Parallel_Orbitals* pv,
-    Charge* chr);
+    Charge* chr,
+    const K_Vectors& kv,
+    const int istep,
+    const int out_app_flag,
+    const std::string& ks_solver);
 template void LCAO_domain::init_chg_dm<std::complex<double>>(
     const std::string& readin_dir,
     const int nspin,
     module_dm::Setup_DM<std::complex<double>>& dmat,
     const UnitCell& ucell,
     const Parallel_Orbitals* pv,
-    Charge* chr);
+    Charge* chr,
+    const K_Vectors& kv,
+    const int istep,
+    const int out_app_flag,
+    const std::string& ks_solver);
 
 template void LCAO_domain::init_hr_from_file<double>(
     const std::string hrfile,

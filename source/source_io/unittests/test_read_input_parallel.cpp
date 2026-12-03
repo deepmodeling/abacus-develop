@@ -8,6 +8,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <limits>
 
 // #ifdef __MPI
 #include "mpi.h"
@@ -187,7 +188,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.chg_extrap, "atomic");
     EXPECT_EQ(param.inp.out_freq_elec, 50);
     EXPECT_EQ(param.inp.out_freq_ion, 0);
-    EXPECT_EQ(param.inp.out_freq_td, 0);
+    EXPECT_EQ(param.inp.out_freq_td_compat, 0);
     EXPECT_EQ(param.inp.out_chg[0], 0);
     EXPECT_EQ(param.inp.out_chg[1], 3);
     EXPECT_EQ(param.inp.out_elf[0], 0);
@@ -203,7 +204,8 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.out_sol[0], 0);
     EXPECT_EQ(param.inp.out_sol[1], 6);
     EXPECT_EQ(param.inp.out_wfc_pw, 0);
-    EXPECT_EQ(param.inp.out_dos, 0);
+    EXPECT_EQ(param.inp.out_dos[0], 0);
+    EXPECT_EQ(param.inp.out_dos[1], 6);
     EXPECT_EQ(param.inp.out_ldos[0], 1);
     EXPECT_EQ(param.inp.out_ldos[1], 3);
     EXPECT_EQ(param.inp.out_band[0], 0);
@@ -217,7 +219,8 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.out_hsk[1], 8);
     EXPECT_EQ(param.inp.out_hsr[0], 0);
     EXPECT_EQ(param.inp.out_hsr[1], 8);
-    EXPECT_FALSE(param.inp.out_mat_xc);
+    EXPECT_EQ(param.inp.out_mat_xc[0], 0);
+    EXPECT_EQ(param.inp.out_mat_xc[1], 8);
     EXPECT_EQ(param.inp.out_mat_xc2[0], 0);
     EXPECT_EQ(param.inp.out_mat_xc2[1], 8);
     EXPECT_FALSE(param.inp.out_eband);
@@ -330,12 +333,11 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.td_tend, 1000);
     EXPECT_EQ(param.inp.td_lcut1, 0.05);
     EXPECT_EQ(param.inp.td_lcut2, 0.95);
-    EXPECT_THAT(param.inp.td_gauss_amp, testing::ElementsAre(0.25));
+    EXPECT_THAT(param.inp.td_efield_amp, testing::ElementsAre(0.25));
     EXPECT_THAT(param.inp.td_gauss_freq, testing::ElementsAre(22.13));
     EXPECT_THAT(param.inp.td_gauss_phase, testing::ElementsAre(0.0));
     EXPECT_THAT(param.inp.td_gauss_t0, testing::ElementsAre(100.0));
     EXPECT_THAT(param.inp.td_gauss_sigma, testing::ElementsAre(30.0));
-    EXPECT_THAT(param.inp.td_trape_amp, testing::ElementsAre(2.74));
     EXPECT_THAT(param.inp.td_trape_freq, testing::ElementsAre(1.60));
     EXPECT_THAT(param.inp.td_trape_phase, testing::ElementsAre(0.0));
     EXPECT_THAT(param.inp.td_trape_t1, testing::ElementsAre(1875.0));
@@ -345,9 +347,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_THAT(param.inp.td_trigo_freq2, testing::ElementsAre(0.029116));
     EXPECT_THAT(param.inp.td_trigo_phase1, testing::ElementsAre(0.0));
     EXPECT_THAT(param.inp.td_trigo_phase2, testing::ElementsAre(0.0));
-    EXPECT_THAT(param.inp.td_trigo_amp, testing::ElementsAre(2.74));
     EXPECT_THAT(param.inp.td_heavi_t0, testing::ElementsAre(100.0));
-    EXPECT_THAT(param.inp.td_heavi_amp, testing::ElementsAre(1.0));
     EXPECT_THAT(param.inp.td_supsine_tstart, testing::ElementsAre(1));
     EXPECT_THAT(param.inp.td_supsine_tend, testing::ElementsAre(1000));
 
@@ -404,8 +404,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_NEAR(param.inp.mdp.lj_sigma[0], 3.405, 1e-7);
     EXPECT_EQ(param.inp.mdp.md_damp, 1);
     EXPECT_EQ(param.inp.mdp.md_dt, 1);
-    EXPECT_EQ(param.inp.mdp.md_dumpfreq, 1);
-    EXPECT_EQ(param.inp.mdp.md_thermo_freq, 1);
+    EXPECT_EQ(param.inp.mdp.out_thermo_freq, 1);
     EXPECT_EQ(param.inp.mdp.md_nraise, 1);
     EXPECT_EQ(param.inp.cal_syns[0], 0);
     EXPECT_EQ(param.inp.cal_syns[1], 8);
@@ -444,9 +443,6 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_DOUBLE_EQ(param.inp.mdp.dp_fparam[1], 1.1);
     EXPECT_DOUBLE_EQ(param.inp.mdp.dp_aparam[0], 1.0);
     EXPECT_DOUBLE_EQ(param.inp.mdp.dp_aparam[1], 1.2);
-    EXPECT_FALSE(param.inp.mdp.dump_force);
-    EXPECT_FALSE(param.inp.mdp.dump_vel);
-    EXPECT_FALSE(param.inp.mdp.dump_virial);
     EXPECT_EQ(param.inp.sc_mag_switch, 0);
     EXPECT_TRUE(param.inp.decay_grad_switch);
     EXPECT_DOUBLE_EQ(param.inp.sc_thr, 1e-4);
@@ -457,7 +453,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.sc_scf_thr, 1e-3);
     EXPECT_EQ(param.inp.sc_drop_thr, 1e-3);
     EXPECT_EQ(param.inp.lr_nstates, 1);
-    // nocc is resolved from ground-state spin populations after SCF (see esolver_lr_lcao_tddft.cpp),
+    // nocc is resolved from ground-state spin populations after SCF (see esolver_lr.cpp),
     // not at INPUT-parse time, so a run with no explicit `nocc` keeps its raw unresolved default here.
     EXPECT_EQ(param.inp.nocc, -1);
     EXPECT_EQ(param.inp.nvirt, 1);
@@ -585,19 +581,75 @@ TEST_F(InputParaTest, TypedTDFieldLists)
 
     EXPECT_THAT(param.inp.td_ttype, testing::ElementsAre(4, 0, 1, 2, 3, 0, 4, 1, 2, 3));
     EXPECT_THAT(param.inp.td_vext_dire, testing::ElementsAre(1, 2, 3, 1, 2, 3, 1, 2, 3, 1));
+    EXPECT_THAT(param.inp.td_efield_amp, testing::ElementsAre(0.05, 0.04, 0.025, 0.015, 0.01, -0.03, -0.04, -0.02, -0.018, -0.012));
     EXPECT_THAT(param.inp.td_gauss_freq, testing::ElementsAre(0.7, -1.1));
-    EXPECT_THAT(param.inp.td_gauss_amp, testing::ElementsAre(0.04, -0.03));
     EXPECT_THAT(param.inp.td_trape_t1, testing::ElementsAre(1.0, 2.0));
-    EXPECT_THAT(param.inp.td_trape_amp, testing::ElementsAre(0.025, -0.02));
     EXPECT_THAT(param.inp.td_trigo_freq1, testing::ElementsAre(0.9, -1.4));
-    EXPECT_THAT(param.inp.td_trigo_amp, testing::ElementsAre(0.015, -0.018));
     EXPECT_THAT(param.inp.td_heavi_t0, testing::ElementsAre(3.0, 5.0));
-    EXPECT_THAT(param.inp.td_heavi_amp, testing::ElementsAre(0.01, -0.012));
     EXPECT_THAT(param.inp.td_supsine_freq, testing::ElementsAre(0.7, -1.0));
-    EXPECT_THAT(param.inp.td_supsine_amp, testing::ElementsAre(0.05, -0.04));
     EXPECT_THAT(param.inp.td_supsine_tstart, testing::ElementsAre(0, 2));
     EXPECT_THAT(param.inp.td_supsine_tend, testing::ElementsAre(5, 6));
 }
+
+namespace
+{
+
+Input_para dipole_input()
+{
+    Input_para input;
+    input.esolver_type = "tddft";
+    input.basis_type = "lcao";
+    input.calculation = "md";
+    input.mdp.md_nstep = 1;
+    input.symmetry = "-1";
+    input.td_stype = 3;
+    input.td_dipole_moment = {-0.25};
+    input.td_dipole_position = {10.0, 11.0, 12.0};
+    input.td_dipole_width = {0.5};
+    return input;
+}
+
+TEST(PeriodicDipoleInput, ValidAndLegacy)
+{
+    Input_para dipole = dipole_input();
+    dipole.basis_type = "pw";
+    EXPECT_NO_FATAL_FAILURE(ModuleIO::check_td_efield_parameters(dipole));
+    dipole.basis_type = "lcao";
+    EXPECT_NO_FATAL_FAILURE(ModuleIO::check_td_efield_parameters(dipole));
+    const Input_para legacy;
+    EXPECT_NO_FATAL_FAILURE(ModuleIO::check_td_efield_parameters(legacy));
+}
+
+TEST(PeriodicDipoleInput, RejectUnsupportedAndMalformedInputs)
+{
+    const std::vector<std::function<void(Input_para&)>> changes = {
+        [](Input_para& input) { input.td_ttype = {0, 0}; },
+        [](Input_para& input) { input.td_dipole_moment.clear(); },
+        [](Input_para& input) { input.td_stype = 0; },
+        [](Input_para& input) { input.td_dipole_position.pop_back(); },
+        [](Input_para& input) { input.td_dipole_width.clear(); },
+        [](Input_para& input) { input.td_dipole_width[0] = 0.0; },
+        [](Input_para& input) { input.td_dipole_width[0] = -1.0; },
+        [](Input_para& input) { input.td_dipole_position[0] = std::numeric_limits<double>::infinity(); },
+        [](Input_para& input) { input.td_stype = 1; },
+        [](Input_para& input) { input.td_stype = 2; },
+        [](Input_para& input) { input.init_vecpot = true; },
+        [](Input_para& input) { input.basis_type = "unsupported"; },
+        [](Input_para& input) { input.mdp.md_nstep = 2; },
+        [](Input_para& input) { input.mdp.md_restart = true; },
+        [](Input_para& input) { input.cal_stress = true; },
+        [](Input_para& input) { input.symmetry = "0"; },
+        [](Input_para& input) { input.symmetry = "1"; }
+    };
+    for (std::size_t i = 0; i < changes.size(); ++i)
+    {
+        Input_para input = dipole_input();
+        changes[i](input);
+        EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "") << "case " << i;
+    }
+}
+
+} // namespace
 
 TEST_F(InputParaTest, TDFieldStructureErrors)
 {
@@ -607,7 +659,7 @@ TEST_F(InputParaTest, TDFieldStructureErrors)
         std::function<void(Input_para&)> mutate;
     };
 
-    const std::vector<InvalidCase> cases = {{"missing", [](Input_para& input) { input.td_gauss_amp.clear(); }},
+    const std::vector<InvalidCase> cases = {{"missing", [](Input_para& input) { input.td_efield_amp.clear(); }},
                                             {"extra", [](Input_para& input) { input.td_gauss_freq.push_back(1.0); }},
                                             {"field count", [](Input_para& input) { input.td_ttype.push_back(0); }}};
 
@@ -720,7 +772,7 @@ TEST_F(InputParaTest, ExternalLRKernelRejectsForces)
 {
     ModuleIO::ReadInput readinput(0);
     std::map<std::string, ModuleIO::Input_Item> lists;
-    for (const auto& entry: readinput.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry: readinput.get_input_lists())
     {
         lists.emplace(entry.first, entry.second);
     }
@@ -753,20 +805,20 @@ TEST_F(InputParaTest, RemovedElpaZSolverIsRejected)
 {
     ModuleIO::ReadInput readinput(0);
     std::map<std::string, ModuleIO::Input_Item> lists;
-    for (const auto& entry: readinput.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry: readinput.get_input_lists())
     {
         lists.emplace(entry.first, entry.second);
     }
     ModuleIO::Input_Item item = lists.at("lr_grad_solver");
     Parameter param;
-    for (const auto& solver : {"cg", "lapack"})
+    for (const char* const& solver : {"cg", "lapack"})
     {
         item.str_values = {solver};
         item.read_value(item, param);
         item.check_value(item, param);
     }
 #ifdef __MPI
-    for (const auto& solver : {"scalapack", "scalapack_chol"})
+    for (const char* const& solver : {"scalapack", "scalapack_chol"})
     {
         item.str_values = {solver};
         item.read_value(item, param);
@@ -778,18 +830,53 @@ TEST_F(InputParaTest, RemovedElpaZSolverIsRejected)
     EXPECT_EXIT(item.check_value(item, param), testing::ExitedWithCode(1), "");
 }
 
+TEST_F(InputParaTest, OutDosNpy)
+{
+    ModuleIO::ReadInput reader(0);
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& entries = reader.get_input_lists();
+    std::map<std::string, ModuleIO::Input_Item> items(entries.begin(), entries.end());
+    Parameter param;
+    std::function<void(const std::string&, const std::string&)> set = [&](const std::string& key,
+                                                                         const std::string& value) {
+        ModuleIO::Input_Item& item = items.at(key);
+        item.str_values = {value};
+        item.read_value(item, param);
+    };
+    const ModuleIO::Input_Item& output = items.at("out_dos");
+    EXPECT_EQ(param.inp.out_dos[0], 0);
+
+    set("basis_type", "lcao");
+    set("out_dos", "2");
+    ASSERT_EQ(param.inp.out_dos[0], 2);
+    for (const char* calculation : {"scf", "nscf"})
+    {
+        set("calculation", calculation);
+        output.check_value(output, param);
+    }
+    set("calculation", "md");
+    EXPECT_EXIT(output.check_value(output, param), testing::ExitedWithCode(1), "");
+    set("calculation", "scf");
+    set("esolver_type", "lr");
+    EXPECT_EXIT(output.check_value(output, param), testing::ExitedWithCode(1), "");
+    set("esolver_type", "ksdft");
+    set("basis_type", "pw");
+    EXPECT_EXIT(output.check_value(output, param), testing::ExitedWithCode(1), "");
+    set("out_dos", "1");
+    output.check_value(output, param);
+}
+
 
 TEST_F(InputParaTest, OpticalGaugeCanDisableSpectrum)
 {
     ModuleIO::ReadInput readinput(0);
     std::map<std::string, ModuleIO::Input_Item> lists;
-    for (const auto& entry : readinput.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : readinput.get_input_lists())
     {
         lists.emplace(entry.first, entry.second);
     }
     ModuleIO::Input_Item item = lists.at("abs_gauge");
     Parameter param;
-    for (const auto& gauge : {"velocity", "length", "none"})
+    for (const char* const& gauge : {"velocity", "length", "none"})
     {
         item.str_values = {gauge};
         item.read_value(item, param);
@@ -799,4 +886,27 @@ TEST_F(InputParaTest, OpticalGaugeCanDisableSpectrum)
     item.str_values = {"invalid"};
     item.read_value(item, param);
     EXPECT_EXIT(item.check_value(item, param), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(InputParaTest, ScalarLrSpinSelection)
+{
+    ModuleIO::ReadInput reader(0);
+    const auto& list = reader.get_input_lists();
+    const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
+    Parameter parameter;
+    EXPECT_EQ(parameter.inp.lr_target_spin, "singlet");
+    auto item = items.at("lr_target_spin");
+    for (const std::string spin : {"singlet", "triplet"})
+    {
+        item.str_values = {spin};
+        item.read_value(item, parameter);
+        EXPECT_EQ(parameter.inp.lr_target_spin, spin);
+        EXPECT_NO_THROW(item.check_value(item, parameter));
+    }
+    for (const std::string spin : {"updown", "invalid"})
+    {
+        item.str_values = {spin};
+        item.read_value(item, parameter);
+        EXPECT_EXIT(item.check_value(item, parameter), testing::ExitedWithCode(1), "");
+    }
 }

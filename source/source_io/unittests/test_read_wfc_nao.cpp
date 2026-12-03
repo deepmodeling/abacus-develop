@@ -242,7 +242,7 @@ TEST_F(ReadWfcNaoTest, ReadTextWithCommentHeader)
     {
         const std::string header = "# ABACUS version: test\n"
                                    "# Written at 2026-01-01 00:00:00\n"
-                                   "# IONIC STEP 1 (spin up)\n";
+                                   "# Ionic_Step 1 (spin up)\n";
         ModuleIO::wfc_nao_write2file(binary_test_dir + "wf_nao.txt",
                                      coefficients.data(),
                                      nlocal,
@@ -665,7 +665,7 @@ TEST_F(ReadWfcNaoTest, CompleteSpinPopulations)
             EXPECT_DOUBLE_EQ(populations[1], 1.0);
             if (my_rank == 0)
             {
-                for (const auto& file: files)
+                for (const std::string& file: files)
                 {
                     std::remove(file.c_str());
                 }
@@ -710,7 +710,7 @@ TEST_F(ReadWfcNaoTest, CompleteGlobalKPointPopulations)
         2, false, false, my_rank, populations));
     if (my_rank == 0)
     {
-        for (const auto& file: files)
+        for (const std::string& file: files)
         {
             std::remove(file.c_str());
         }

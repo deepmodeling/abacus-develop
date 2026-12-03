@@ -1,6 +1,6 @@
 #include "output_mat_sparse.h"
 
-#include "pos_op_mat.h"
+#include "source_lcao/module_op/pos_op_mat.h"
 #include "source_base/fs_compat.h"
 #include "source_io/module_hs/hsr_legacy.h"
 #include "source_io/module_parameter/parameter.h"
@@ -83,7 +83,7 @@ void output_mat_sparse(const MatSparseOutputOptions& options,
                    nlocal,
                    ofs_running);
     }
-    //! generate a file containing the derivatives of the overlap matrix (in Ry/Bohr)
+    //! generate a file containing the derivatives of the overlap matrix (in 1/Bohr)
     if (options.out_mat_ds)
     {
         mat_R_options.precision = options.ds_precision;

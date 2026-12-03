@@ -9,7 +9,9 @@
 #include "source_base/module_out/read_exit_file.h"
 #include "source_io/module_json/output_info.h"
 #include "source_io/module_output/output_log.h"
+#include "source_io/module_output/frame_append.h"
 #include "source_io/module_output/print_info.h"
+#include "source_io/module_output/write_notice.h"
 #include "source_io/module_parameter/parameter.h"
 
 void Relax_Driver::relax_driver(
@@ -70,7 +72,7 @@ void Relax_Driver::relax_driver(
         this->iter_info(steps, inp);
         this->esolve(steps[0], p_esolver, ucell, inp, force, stress, etot);
         geometry_evaluated = true;
-        this->stru_out(steps[0], ucell, inp, etot, stress, force);
+        this->stru_out(steps[0], ucell, inp, etot, stress, force, ofs_running);
         this->json_out(p_esolver, ucell, inp, force, stress);
 
         if (ModuleIO::read_exit_file(my_rank_, "EXIT", ofs_running))
@@ -231,7 +233,8 @@ void Relax_Driver::stru_out(
     const Input_para &inp,
     const double etot,
     const ModuleBase::matrix &stress,
-    const ModuleBase::matrix &force)
+    const ModuleBase::matrix &force,
+    std::ofstream &ofs_running)
 {
     // out_stru is effective for scf/nscf/relax/cell-relax; md handles STRU output in run_md.cpp
     if (inp.calculation != "relax" && inp.calculation != "cell-relax" && inp.calculation != "scf" &&
@@ -266,6 +269,10 @@ void Relax_Driver::stru_out(
         const std::string now_file = out_dir_ + (inp.out_stru == 1 ? "STRU_NOW" : "STRU_NOW.cif");
         relax_stru_io::write_stru(
             ucell, inp, now_file, header, force, need_orb, deepks_setorb_, my_rank_, inp.cal_force, false);
+        if (my_rank_ == 0)
+        {
+            ModuleIO::write_notice(ofs_running, "Structure at current step", now_file);
+        }
     }
 
     // Numbered files per out_freq_ion: only meaningful for relaxation calculations
@@ -276,11 +283,14 @@ void Relax_Driver::stru_out(
         // numbered STRU{istep+1} files. Mode 0 only writes STRU_NOW, which is
         // already overwritten each step above.
         const bool append_stru = (inp.out_app_flag == 1) && (inp.out_stru == 1) && (istep > 0);
-        const std::string step_file =
-            (inp.out_app_flag == 1) ? out_dir_ + (inp.out_stru == 1 ? "STRU" : "STRU.cif")
-                                    : out_dir_ + "STRU" + std::to_string(istep + 1) + (inp.out_stru == 1 ? "" : ".cif");
+        const std::string stru_filename = ModuleIO::stru_frame_filename(out_dir_, inp.out_app_flag, istep);
+        const std::string step_file = stru_filename + (inp.out_stru == 1 ? "" : ".cif");
         relax_stru_io::write_stru(
             ucell, inp, step_file, header, force, need_orb, deepks_setorb_, my_rank_, inp.cal_force, append_stru);
+        if (my_rank_ == 0)
+        {
+            ModuleIO::write_notice(ofs_running, "Structure at current step", step_file);
+        }
     }
 }
 
@@ -336,6 +346,10 @@ void Relax_Driver::final_out(
         const bool write_force = inp.cal_force && geometry_evaluated;
         relax_stru_io::write_stru(
             ucell, inp, final_file, header, force, need_orb, deepks_setorb_, my_rank_, write_force, false);
+        if (my_rank_ == 0)
+        {
+            ModuleIO::write_notice(ofs_running, "Final structure", final_file);
+        }
     }
 
     if (stop_reason == RelaxStopReason::MaxSteps)

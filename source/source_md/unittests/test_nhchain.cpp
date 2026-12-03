@@ -1,9 +1,12 @@
+#include "lj_test_solver.h"
 #include "source_cell/dom_decomp.h"
+#include "source_md/nhchain.h"
+#include "source_md/unittests/setcell.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "source_md/unittests/setcell.h"
-#include "lj_test_solver.h"
-#include "source_md/nhchain.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #define doublethreshold 1e-12
 /************************************************
  *  unit test of functions in nhchain.h
@@ -32,12 +35,12 @@
 class NHC_test : public testing::Test
 {
   protected:
-    MD_base* mdrun;
+    MD_base *mdrun;
     UnitCell ucell;
     MDCell mdcell;
     DomainDecomposition decomp;
     Input_para inp;
-    ModuleESolver::ESolver* p_esolver;
+    ModuleESolver::ESolver *p_esolver;
     /// the md writers take the directory explicitly, so the test owns it
     const std::string out_dir = "./";
     const std::string readin_dir = "./";
@@ -64,7 +67,107 @@ class NHC_test : public testing::Test
         delete mdrun;
         delete p_esolver;
     }
+
+    // Keep the volume fixed and impose only a shear stress on the first step.
+    std::string shear_step(const double frequency, const double shear_stress)
+    {
+        inp.mdp.md_pfreq = frequency;
+        inp.mdp.md_pfirst = 0.0;
+        inp.mdp.md_plast = 0.0;
+        Nose_Hoover nhc(inp.mdp, inp.cal_stress, inp.init_vel, 0, mdcell);
+        MD_base &runner = nhc;
+        runner.setup(p_esolver, readin_dir, decomp);
+        for (LocalAtom &atom : mdcell.owned_atoms())
+        {
+            atom.vel.set(0.0, 0.0, 0.0);
+        }
+        runner.virial.zero_out();
+        runner.virial(0, 1) = shear_stress;
+        runner.virial(1, 0) = shear_stress;
+        runner.step_ = 1;
+        runner.step_rst_ = 2;
+        const std::string test_name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        const std::string log_path = testing::TempDir() + test_name + ".log";
+        std::ofstream log(log_path);
+        EXPECT_TRUE(log.is_open());
+        runner.first_half(log);
+        log.close();
+        std::ifstream saved(log_path);
+        std::string message;
+        std::getline(saved, message);
+        return message;
+    }
+
+    void run_barostat(const double thermostat_velocity, const double barostat_kinetic_energy)
+    {
+        Nose_Hoover *nhc = static_cast<Nose_Hoover *>(mdrun);
+        inp.mdp.md_pchain = 1;
+        inp.mdp.md_pmode = "iso";
+        nhc->md_dt = 1.0;
+        nhc->t_target = 1.0;
+        nhc->mass_peta[0] = std::numeric_limits<double>::max();
+        nhc->v_peta[0] = thermostat_velocity;
+        nhc->v_peta[1] = 0.0;
+        nhc->g_peta[0] = 0.0;
+
+        // Isolate the first integration substep and one lattice component.
+        std::fill(nhc->w, nhc->w + nhc->nys, 0.0);
+        nhc->w[0] = 1.0;
+        std::fill(nhc->pflag, nhc->pflag + 6, 0);
+        nhc->pflag[0] = 1;
+        nhc->mass_omega[0] = 1.0;
+        nhc->v_omega[0] = std::sqrt(barostat_kinetic_energy);
+        nhc->baro_thermo();
+    }
 };
+
+TEST_F(NHC_test, BarostatRejectsZeroScale)
+{
+    // exp(-2000 / 2) underflows to zero.
+    EXPECT_EXIT(run_barostat(2000.0, 1.0), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(NHC_test, BarostatRejectsInfiniteScale)
+{
+    // exp(2000 / 2) overflows to infinity.
+    EXPECT_EXIT(run_barostat(-2000.0, 1.0), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(NHC_test, BarostatRejectsNaNScale)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EXIT(run_barostat(nan, 1.0), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(NHC_test, BarostatRejectsNonFiniteKineticEnergy)
+{
+    // The scale remains finite, but its square overflows the kinetic energy.
+    const double energy = std::numeric_limits<double>::max() / 2.0;
+    EXPECT_EXIT(run_barostat(-2.0, energy), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(NHC_test, warns_on_large_shear_with_strong_pressure_coupling)
+{
+    const std::string output = shear_step(1.0, 2.0e-5);
+    EXPECT_THAT(output, testing::HasSubstr("Large NPT cell deformation at MD step 4"));
+    EXPECT_THAT(output, testing::HasSubstr("V_new/V_old = 1. Check"));
+    EXPECT_THAT(output, testing::HasSubstr("md_pfreq = 1 fs^-1 (default 0.0025 fs^-1 for md_dt = 1 fs)"));
+}
+
+TEST_F(NHC_test, quiet_on_small_shear_with_strong_pressure_coupling)
+{
+    const std::string output = shear_step(1.0, 1.0e-7);
+    EXPECT_THAT(output, testing::Not(testing::HasSubstr("Large NPT cell deformation")));
+}
+
+TEST_F(NHC_test, quiet_on_large_shear_with_default_pressure_coupling)
+{
+    const double default_pfreq = inp.mdp.default_pfreq();
+    const double initial_length = mdcell.latvec().e11;
+    const std::string output = shear_step(default_pfreq, 3.2);
+    EXPECT_GT(mdcell.latvec().e21, 0.01 * initial_length);
+    EXPECT_THAT(output, testing::Not(testing::HasSubstr("Large NPT cell deformation")));
+}
 
 TEST_F(NHC_test, setup)
 {
@@ -165,8 +268,8 @@ TEST_F(NHC_test, write_restart)
     getline(ifs, output_str);
     EXPECT_THAT(output_str, testing::HasSubstr("-0.00658882   -0.0304055   -0.0188618   -0.0175663   "));
     getline(ifs, output_str);
-    EXPECT_THAT(output_str,
-                testing::HasSubstr("0.583152   -0.106519   -0.895936   -0.634424   0.627532   -0.473422   "));
+    EXPECT_THAT(
+        output_str, testing::HasSubstr("0.583152   -0.106519   -0.895936   -0.634424   0.627532   -0.473422   "));
     getline(ifs, output_str);
     EXPECT_THAT(output_str, testing::HasSubstr("4"));
     getline(ifs, output_str);
@@ -181,7 +284,7 @@ TEST_F(NHC_test, restart)
     mdrun->restart(readin_dir);
     remove("Restart_md.txt");
 
-    Nose_Hoover* nhc = dynamic_cast<Nose_Hoover*>(mdrun);
+    Nose_Hoover *nhc = dynamic_cast<Nose_Hoover *>(mdrun);
     EXPECT_EQ(mdrun->step_rst_, 3);
     EXPECT_EQ(inp.mdp.md_tchain, 4);
     EXPECT_EQ(inp.mdp.md_pchain, 4);
@@ -218,13 +321,20 @@ TEST_F(NHC_test, print_md)
     std::ifstream ifs("running_nhchain.log");
     std::string output_str;
     getline(ifs, output_str);
+    EXPECT_THAT(output_str, testing::HasSubstr(" MD STEP: 1"));
+    getline(ifs, output_str);
     EXPECT_THAT(output_str, testing::HasSubstr(" ELECTRONIC      PART OF STRESS: 0.24609992 kbar"));
     getline(ifs, output_str);
     EXPECT_THAT(output_str, testing::HasSubstr(" IONIC (KINETIC) PART OF STRESS: 0.83853919 kbar"));
     getline(ifs, output_str);
     EXPECT_THAT(output_str, testing::HasSubstr(" MD PRESSURE (ELECTRONS+IONS)  : 1.0846391 kbar"));
-    getline(ifs, output_str);
-    getline(ifs, output_str);
+    std::string stress_block;
+    while (getline(ifs, output_str) && output_str.find(" ---") == std::string::npos)
+    {
+        stress_block += output_str + "\n";
+    }
+    EXPECT_THAT(stress_block, testing::HasSubstr(" VIRIAL (kbar):"));
+    EXPECT_THAT(stress_block, testing::HasSubstr(" MD TOTAL STRESS (kbar):"));
     EXPECT_THAT(
         output_str,
         testing::HasSubstr(

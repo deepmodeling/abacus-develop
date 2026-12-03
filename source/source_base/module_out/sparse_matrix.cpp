@@ -39,7 +39,7 @@ void SparseMatrix<T>::printToCSR(std::ostream& ofs, int precision)
     // print the CSR values
     ofs << " # CSR values";
     size_t count1 = 0;
-    for (const auto &element : elements)
+    for (const std::pair<const std::pair<int, int>, T>& element : elements)
     {
     if(count1%6==0) ofs << '\n';
     count1++;
@@ -49,7 +49,7 @@ void SparseMatrix<T>::printToCSR(std::ostream& ofs, int precision)
     // print the CSR column indices
     ofs << " # CSR column indices";
     size_t count2 = 0;
-    for (const auto &element : elements)
+    for (const std::pair<const std::pair<int, int>, T>& element : elements)
     {
     if(count2%16==0) ofs << '\n';
     count2++;
@@ -74,6 +74,24 @@ void SparseMatrix<T>::printToCSR(std::ostream& ofs, int precision)
     }
     // Keep the completed CSR payload visible to callers without flushing each line.
     ofs << '\n' << std::endl;
+}
+
+/**
+ * @brief Write the CSR-format description banner used by every text CSR
+ *        output (H(R)/S(R), DM(R), dH/dR, r(R), T(R), Vxc(R), L(R)).
+ * @param ofs Output stream.
+ */
+void write_csr_banner(std::ostream& ofs)
+{
+    ofs << " #----------------------------------------------------------------------#" << std::endl;
+    ofs << " #                               CSR Format                             #" << std::endl;
+    ofs << " # The outer loop corresponds to the number of Bravais lattice vectors. #" << std::endl;
+    ofs << " # The first line contains the index of the Bravais lattice vector      #" << std::endl;
+    ofs << " # (Rx, Ry, Rz), followed by the number of non-zero elements.           #" << std::endl;
+    ofs << " # The subsequent lines consist of three blocks of data, which are      #" << std::endl;
+    ofs << " # values, column indices, row pointers.                                #" << std::endl;
+    ofs << " #----------------------------------------------------------------------#" << std::endl;
+    ofs << std::endl;
 }
 
 /**
@@ -111,7 +129,7 @@ T SparseMatrix<T>::operator()(int row, int col) const
     {
         ModuleBase::WARNING_QUIT("SparseMatrix::operator()", "row or col index out of range");
     }
-    auto it = elements.find(std::make_pair(row, col));
+    typename std::map<std::pair<int, int>, T>::const_iterator it = elements.find(std::make_pair(row, col));
     if (it != elements.end())
     {
         return it->second;
