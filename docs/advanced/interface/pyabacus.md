@@ -83,6 +83,15 @@ result = pyabacus.abacus("./Si_scf/", verbosity=0)
 
 ## API Reference
 
+### Batch two-center integrals
+
+After tabulating `ModuleNAO.TwoCenterIntegrator`, use
+`values, gradients = table.calculate_batch(bra, ket, displacements, cal_grad=True)`.
+Each displacement in bohr produces a block with the selected bra and ket
+orbitals. `collection.orbital_indices(itype)` returns their native order for
+an AO or projector species. With `pairwise=True`, corresponding rows of the
+three inputs specify individual integrals.
+
 ### Local ionic pseudopotential and forces
 
 `pyabacus.ModuleGint.LocalIonicPotential` builds the periodic ionic field
@@ -113,6 +122,7 @@ array layout and an example. [Localized RI integrals](https://github.com/deepmod
 
 - `grid.cal_gint_vl(potential)` takes a real array of mesh shape and returns the packed AO matrix elements $\langle i,0|V|j,\mathbf R\rangle$.
 - `grid.cal_gint_rho(packed_dm)` uses the same packed layout for its input and returns the real density on the mesh. Include occupations and k-point weights in the density matrix.
+- `grid.density(dm, symmetric=True)` and `grid.density_from_blocks(blocks, symmetric=True)` use the symmetric contraction when the global blocks satisfy $D_{ij}(\mathbf R)=D_{ji}(-\mathbf R)^\mathsf{T}$. The option also works with distributed AO matrices. Keep the default for a directed density.
 - `grid.block_layout` identifies each oriented block by `(i, j, R, offset, rows, cols)`. Read each block as `packed[offset:offset + rows * cols].reshape(rows, cols)`.
 - `grid.cal_gint_dvlocal(potential)` returns a real array of shape `(3, packed_size)`. Row $\alpha$ contains $\langle i,0|V|\nabla_\alpha j,\mathbf R\rangle$ in the same layout. The derivative acts on the ket's spatial coordinate. A displacement of its centre contributes the negative of this integral, and the bra contribution uses the reversed, transposed block.
 - `grid.cal_gint_fvl(potential, packed_dm)` returns the local-potential AO force in input atom order, with shape `(natoms, 3)` and units of Ry/Bohr for a potential in Ry. Pass a single mesh and packed DM, or give both a matching leading spin axis of length one or two. The native force accumulates twice the ket-side gradient on the ket atom. For a two-sided force from a directed transition DM, use the symmetric combination $[P_{ij}(\mathbf R)+P_{ji}(-\mathbf R)^\mathsf{T}]/2$ when required by the response expression. The caller supplies any state, occupation or spin factors.

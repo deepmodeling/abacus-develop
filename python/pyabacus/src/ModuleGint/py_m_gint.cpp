@@ -120,7 +120,7 @@ py::array_t<double> cal_gint_rho(
         {
             throw py::value_error("Gamma density matrix must have shape (nao, nao)");
         }
-        grid.gamma_rho(values.data(), result.mutable_data());
+        grid.gamma_rho(values.data(), result.mutable_data(), symmetric);
     }
     else
     {

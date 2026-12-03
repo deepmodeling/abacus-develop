@@ -53,3 +53,14 @@ def _compare_layouts(comm, process_grid):
             local_dm[key] = dm[span].reshape(nr,nc)[ix]
     np.testing.assert_allclose(grid.density_from_blocks(local_dm),
                                full.cal_gint_rho(dm)[grid.grid_slice], atol=2e-12)
+
+    # A global symmetric DM generally gives rectangular, nonsymmetric rank-local pieces.
+    symmetric = density + density.T
+    reference = full.density(symmetric)
+    np.testing.assert_allclose(full.density(symmetric, symmetric=True), reference, atol=2e-12)
+    np.testing.assert_allclose(grid.density(symmetric[local_ix], symmetric=True), reference[grid.grid_slice], atol=2e-12)
+
+    # Blocks of a real potential obey H(i,j,R) = H(j,i,-R).T with image-dependent entries.
+    reference = full.cal_gint_rho(v)
+    np.testing.assert_allclose(full.density_from_blocks(full.local_blocks(field), symmetric=True), reference, atol=2e-12)
+    np.testing.assert_allclose(grid.density_from_blocks(local_h, symmetric=True), reference[grid.grid_slice], atol=2e-12)

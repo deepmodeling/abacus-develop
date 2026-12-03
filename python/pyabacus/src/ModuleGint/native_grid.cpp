@@ -415,7 +415,7 @@ void NativeGrid::gamma_vl(const double *potential, double *values)
     }
 }
 
-void NativeGrid::gamma_rho(const double *dm, double *density)
+void NativeGrid::gamma_rho(const double *dm, double *density, bool symmetric)
 {
     double *packed = matrix_.get_wrapper();
     const std::size_t n = nao();
@@ -428,6 +428,6 @@ void NativeGrid::gamma_rho(const double *dm, double *density)
             std::copy_n(row, block.cols, destination);
         }
     }
-    rho(packed, density, false);
+    rho(packed, density, symmetric);
 }
 } // namespace pyabacus

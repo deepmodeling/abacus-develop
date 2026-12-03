@@ -66,7 +66,7 @@ class NativeGrid
     void fvl(const double *potential, const double *values, int nspin, double *forces) const;
     int nat() const { return cell_.nat; }
     void gamma_vl(const double *potential, double *values);
-    void gamma_rho(const double *dm, double *density);
+    void gamma_rho(const double *dm, double *density, bool symmetric);
     int nao() const { return ao_offsets_.back(); }
     std::size_t size() const { return size_; }
     const std::array<int, 3> &mesh() const { return extent_; }

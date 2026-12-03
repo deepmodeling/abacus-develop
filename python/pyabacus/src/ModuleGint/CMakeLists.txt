@@ -37,9 +37,6 @@ add_library(
   ${cell_dir}/sep_cell.cpp
   ${cell_dir}/unitcell.cpp
   ${cell_dir}/unitcell_index.cpp)
-if(NOT TARGET OpenMP::OpenMP_CXX)
-  find_package(OpenMP COMPONENTS CXX)
-endif()
 target_link_libraries(gintpack PUBLIC naopack)
 if(TARGET OpenMP::OpenMP_CXX)
   target_link_libraries(gintpack PRIVATE OpenMP::OpenMP_CXX)

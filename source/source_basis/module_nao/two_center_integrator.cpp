@@ -21,6 +21,17 @@ void TwoCenterIntegrator::tabulate(const RadialCollection& bra,
     is_tabulated_ = true;
 }
 
+bool TwoCenterIntegrator::has_pair(const int bra[4], const int ket[4]) const
+{
+    if (!is_tabulated_ || bra[1] < 0 || ket[1] < 0
+        || bra[3] < -bra[1] || bra[3] > bra[1] || ket[3] < -ket[1] || ket[3] > ket[1])
+    {
+        return false;
+    }
+    const int l = std::abs(bra[1] - ket[1]);
+    return table_.is_present(bra[0], bra[1], bra[2], ket[0], ket[1], ket[2], l);
+}
+
 void TwoCenterIntegrator::calculate(const int itype1,
                                     const int l1,
                                     const int izeta1,

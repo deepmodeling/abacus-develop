@@ -116,6 +116,24 @@ rho_from_r = grid.density_from_blocks(dmr_local)
 
 `dm_local` and `h_local` are real Γ matrices of shape `grid.shape`. The block-cyclic layout uses square blocks, rank-major process rows, and source process (0,0). `grid.rows` and `grid.cols` give global AO indices. `dmr_local` and `hr_local` map (atom i, atom j, R) to this rank's fragment of each real-space matrix block. `grid.block_shapes` gives the local shapes. The real-space arrays `rho_local` and `v_local` use `grid.grid_slice`; the default partitions x across the communicator. To couple an external FFT, pass its real-space slices at construction. Only the distributed interface requires mpi4py.
 
+For a real symmetric Gamma DM, pass `symmetric=True` to `density`. For
+`density_from_blocks`, supply both orientations and set this option only
+when the global blocks satisfy `D(i,j,R) = D(j,i,-R).T`. A rank-local AO
+fragment can be rectangular. The default evaluates directed response matrices.
+
+A tabulated `TwoCenterIntegrator` evaluates a rank's AO pairs or entire
+AO–projector blocks in a native OpenMP loop. Labels follow ABACUS orbital
+order, and Cartesian displacements in bohr point from the bra to the ket.
+
+```python
+bra = orbitals.orbital_indices(i_species)
+ket = projectors.orbital_indices(j_species)
+values, gradients = integrator.calculate_batch(bra, ket, displacements, cal_grad=True)
+# shapes (nR, nbra, nket) and (nR, nbra, nket, 3)
+values, _ = integrator.calculate_batch(local_bras, local_kets, local_vectors, pairwise=True)
+# one value per row, for an arbitrary rank-local selection
+```
+
 For RI fitting pass `partition=(comm.rank, comm.size)` to `generate_ri_integrals`. Each first atom and its coefficient, metric and derivative blocks belong to one rank. Empty partitions return empty dictionaries. Each process still tabulates its radial basis.
 
 ## CI Examples
@@ -233,7 +251,7 @@ from pyabacus.ModuleGint import LocalIonicPotential
 
 ions = LocalIonicPotential(lattice, positions, species, mesh, upf_files, ecutrho,
                            pseudo_rcut=15.0)
-rho = grid.density(dm)  # symmetric Gamma AO matrix, with occupations
+rho = grid.density(dm, symmetric=True)  # symmetric Gamma AO matrix, with occupations
 f_local = ions.force(rho) + grid.cal_gint_fvl(ions.field, packed_dm)
 # For an AO derivative matrix at Gamma, first integrate the explicit ionic term.
 dv_ionic_ao = grid.local_matrix(ions.derivative_field(atom=0, axis=2))

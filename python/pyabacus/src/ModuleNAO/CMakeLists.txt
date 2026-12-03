@@ -36,6 +36,9 @@ list(APPEND pymodule_nao ${PROJECT_SOURCE_DIR}/src/ModuleNAO/py_m_nao.cpp)
 
 pybind11_add_module(_nao_pack MODULE ${pymodule_nao})
 target_link_libraries(_nao_pack PRIVATE pybind11::headers naopack)
+if(TARGET OpenMP::OpenMP_CXX)
+  target_link_libraries(_nao_pack PRIVATE OpenMP::OpenMP_CXX)
+endif()
 target_compile_definitions(_nao_pack PRIVATE VERSION_INFO=${PROJECT_VERSION})
 
 set_target_properties(naopack PROPERTIES INSTALL_RPATH "$ORIGIN")

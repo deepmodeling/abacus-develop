@@ -180,8 +180,11 @@ class GridIntegrator:
             for i, j, r, start, rows, cols in self._sampled
         }
 
-    def density_from_blocks(self, dm_blocks, block_size=256):
-        """Contract real oriented DM(i,j,R) blocks. Missing blocks contribute zero."""
+    def density_from_blocks(self, dm_blocks, block_size=256, *, symmetric=False):
+        """Contract oriented DM(i,j,R) blocks. Set symmetric for D(i,j,R) = D(j,i,-R).T.
+
+        Missing blocks contribute zero. Supply both orientations for a symmetric DM.
+        """
         _check_block_size(block_size)
         values = np.zeros(self._native.size)
         if self._slices is None:
@@ -202,17 +205,17 @@ class GridIntegrator:
             dest = self._slices.get((i, j, tuple(translation)))
             if dest is not None:
                 values[dest] = data.ravel()
-        return self._native.cal_gint_rho(values, False, False)
+        return self._native.cal_gint_rho(values, symmetric, False)
 
     def local_matrix(self, potential, block_size=256):
         """Project the potential and fold real-space blocks to a dense Gamma AO matrix."""
         _check_block_size(block_size)
         return self._native.cal_gint_vl(real_array(potential, "potential"), True)
 
-    def density(self, dm, block_size=256):
-        """Contract a dense real Gamma AO density matrix (including occupations)."""
+    def density(self, dm, block_size=256, *, symmetric=False):
+        """Contract a real Gamma AO density matrix. Set symmetric when dm equals dm.T."""
         _check_block_size(block_size)
-        return self._native.cal_gint_rho(real_array(dm, "dm"), False, True)
+        return self._native.cal_gint_rho(real_array(dm, "dm"), symmetric, True)
 
 
 def _check_block_size(block_size):

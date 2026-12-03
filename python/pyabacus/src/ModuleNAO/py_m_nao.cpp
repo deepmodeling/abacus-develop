@@ -8,6 +8,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <tuple>
@@ -23,6 +24,111 @@ using overload_cast_ = pybind11::detail::overload_cast_impl<Args...>;
 
 namespace
 {
+using Labels = py::array_t<int, py::array::c_style>;
+using Positions = py::array_t<double, py::array::c_style>;
+
+py::tuple calculate_batch(const TwoCenterIntegrator& table, const Labels& bra, const Labels& ket,
+                          const Positions& displacements, bool cal_grad, bool pairwise)
+{
+    if (bra.ndim() != 2 || bra.shape(1) != 4 || ket.ndim() != 2 || ket.shape(1) != 4
+        || displacements.ndim() != 2 || displacements.shape(1) != 3)
+    {
+        throw py::value_error("expected (n, 4) orbital labels and (nR, 3) displacements");
+    }
+    const py::ssize_t nr = displacements.shape(0);
+    const py::ssize_t nbra = bra.shape(0);
+    const py::ssize_t nket = ket.shape(0);
+    if (pairwise && (nbra != nr || nket != nr))
+    {
+        throw py::value_error("pairwise batches require the same number of bra, ket and displacement rows");
+    }
+    const double* xyz = displacements.data();
+    for (py::ssize_t i = 0; i < displacements.size(); ++i)
+    {
+        if (!std::isfinite(xyz[i]))
+        {
+            throw py::value_error("displacements must be finite");
+        }
+    }
+    std::vector<py::ssize_t> shape{nr};
+    if (!pairwise)
+    {
+        shape.push_back(nbra);
+        shape.push_back(nket);
+    }
+    py::array_t<double> values(shape);
+    py::array_t<double> gradients;
+    double* grad = nullptr;
+    if (cal_grad)
+    {
+        shape.push_back(3);
+        gradients = py::array_t<double>(shape);
+        grad = gradients.mutable_data();
+    }
+
+    const int* left = bra.data();
+    const int* right = ket.data();
+    double* out = values.mutable_data();
+    const py::ssize_t count = values.size();
+    auto validate = [&](const int* a, const int* b) {
+        if (!table.has_pair(a, b))
+        {
+            throw py::value_error("orbital label outside the tabulated bra or ket basis");
+        }
+    };
+    auto evaluate = [&](const int* a, const int* b, const ModuleBase::Vector3<double>& r, py::ssize_t i) {
+        double* derivative = cal_grad ? grad + 3*i : nullptr;
+        double* value = out + i;
+        table.calculate(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], r, value, derivative);
+    };
+    // Keep Python table mutations serialized while the native workers read the radial and Gaunt tables.
+    if (pairwise)
+    {
+        for (py::ssize_t i = 0; i < count; ++i)
+        {
+            validate(left + 4*i, right + 4*i);
+        }
+#pragma omp parallel for schedule(static) if(count > 1)
+        for (py::ssize_t i = 0; i < count; ++i)
+        {
+            const double* xyz_i = xyz + 3*i;
+            const ModuleBase::Vector3<double> r(xyz_i[0], xyz_i[1], xyz_i[2]);
+            evaluate(left + 4*i, right + 4*i, r, i);
+        }
+    }
+    else if (count > 0)
+    {
+        // Tabulation includes the Cartesian product of both orbital collections.
+        for (py::ssize_t a = 0; a < nbra; ++a)
+        {
+            validate(left + 4*a, right);
+        }
+        for (py::ssize_t b = 0; b < nket; ++b)
+        {
+            validate(left, right + 4*b);
+        }
+#pragma omp parallel for collapse(3) schedule(static) if(count > 1)
+        for (py::ssize_t ir = 0; ir < nr; ++ir)
+        {
+            for (py::ssize_t a = 0; a < nbra; ++a)
+            {
+                for (py::ssize_t b = 0; b < nket; ++b)
+                {
+                    const double* xyz_i = xyz + 3*ir;
+                    const ModuleBase::Vector3<double> r(xyz_i[0], xyz_i[1], xyz_i[2]);
+                    const py::ssize_t i = (ir*nbra + a)*nket + b;
+                    evaluate(left + 4*a, right + 4*b, r, i);
+                }
+            }
+        }
+    }
+    if (cal_grad)
+    {
+        return py::make_tuple(values, gradients);
+    }
+    return py::make_tuple(values, py::none());
+}
+
 // UPF decoding supplies ABACUS radial data sorted by (l, izeta).
 using BetaChannel = std::pair<int, std::vector<double>>;
 using BetaSpecies = std::tuple<std::string, std::vector<double>, std::vector<double>, std::vector<BetaChannel>>;
@@ -181,6 +287,8 @@ void bind_m_nao(py::module& m)
              "op"_a,
              "nr"_a,
              "cutoff"_a)
+        .def("_calculate_batch", &calculate_batch, "bra"_a.noconvert(), "ket"_a.noconvert(),
+             "displacements"_a, "cal_grad"_a, "pairwise"_a)
         .def(
             "calculate",
             [](TwoCenterIntegrator& self,

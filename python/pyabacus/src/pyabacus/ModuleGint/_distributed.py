@@ -145,9 +145,9 @@ class DistributedGridIntegrator:
         packed[self._grid_indices] = received
         return packed
 
-    def density(self, dm):
-        """Evaluate local rho from this rank's 2D Gamma density matrix."""
-        return self._grid.cal_gint_rho(self._pack_dm(dm))
+    def density(self, dm, *, symmetric=False):
+        """Evaluate local rho from a 2D Gamma DM. Set symmetric if the global DM equals its transpose."""
+        return self._grid.cal_gint_rho(self._pack_dm(dm), symmetric=symmetric)
 
     def basis_force(self, field, dm):
         """Return the total scalar AO basis force from a local field and local Gamma DM."""
@@ -157,8 +157,11 @@ class DistributedGridIntegrator:
         self._comm.Allreduce(partial, total)
         return total
 
-    def density_from_blocks(self, dm):
-        """Use local fragments keyed by (bra atom, ket atom, R). Missing blocks are zero."""
+    def density_from_blocks(self, dm, *, symmetric=False):
+        """Use local (bra, ket, R) fragments. Missing blocks are zero.
+
+        Set symmetric for a global D(i,j,R) = D(j,i,-R).T with both orientations supplied.
+        """
         def pack():
             values = np.zeros(self._ndata)
             for key, block in dm.items():
@@ -168,7 +171,7 @@ class DistributedGridIntegrator:
                     raise ValueError(f"expected local block {key} of shape {shape}")
                 values[span] = a.ravel()
             return values
-        return self._grid.cal_gint_rho(self._to_grid(self._collect(pack), self._sparse))
+        return self._grid.cal_gint_rho(self._to_grid(self._collect(pack), self._sparse), symmetric=symmetric)
 
     def _project(self, field, indices, size):
         packed = self._collect(lambda: self._grid.cal_gint_vl(field))

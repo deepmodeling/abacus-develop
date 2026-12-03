@@ -99,6 +99,11 @@ set(CMAKE_INSTALL_RPATH "${PYTHON_SITE_PACKAGES}/${TARGET_PACK}")
 # Option to build the driver module (requires full ABACUS library)
 option(BUILD_PYABACUS_DRIVER "Build PyABACUS driver module" OFF)
 
+# The CPU integral bindings can also use OpenMP with FFTW/LAPACK.
+if(NOT TARGET OpenMP::OpenMP_CXX)
+  find_package(OpenMP COMPONENTS CXX)
+endif()
+
 # add subdirectories for submodules
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/hsolver)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleBase)
