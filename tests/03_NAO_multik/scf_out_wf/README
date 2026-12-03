@@ -1,1 +1,3 @@
-test out_wfc_lcao > 0
+Test out_wfc_lcao=1: LCAO wavefunction text output.
+System H2 (2 atoms); calc=scf, symmetry=0, ecutwfc=25.0, Gamma 2x2x2.
+Files - refs: result.ref, wfk2_nao_mod.txt.ref.

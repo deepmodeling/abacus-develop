@@ -1,0 +1,3 @@
+Test Si2 with TZDP basis on distorted low-symmetry cell, nspin=2, gamma-only; runs on CPU and GPU.
+System Si2 (2 atoms); calc=scf, nspin=2, symmetry=1, force, stress, ecutwfc=50, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.

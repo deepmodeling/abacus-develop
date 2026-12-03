@@ -1,1 +1,3 @@
-test for output XC matrix with gamma_only
+Test out_mat_xc/out_mat_xc2 and out_eband: XC matrix and band-decomposed energy, gamma-only.
+System Si2 (2 atoms); calc=scf, symmetry=1, ecutwfc=20, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: eband_hart.ref, eband_kin.ref, eband_vl.ref, eband_vnl.ref, eband_vxc.ref, result.ref, vxcmo_nao.txt.ref, vxcrs1_nao.csr.ref.

@@ -45,4 +45,4 @@ td_trape_phase    0.0
 td_trape_t1       1875
 td_trape_t2       5625
 td_trape_t3       7500
-td_trape_amp      2.74
+td_efield_amp      2.74

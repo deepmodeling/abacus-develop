@@ -1,0 +1,3 @@
+Test MD (NVT-NHC, 2 steps) with out_wfc_lcao=1 in append mode, gamma-only.
+System Si2 (2 atoms); calc=md, force, stress, ecutwfc=10, Gamma-only.
+Files - refs: result.ref, wf_nao.txt.ref.

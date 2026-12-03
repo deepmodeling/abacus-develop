@@ -1,1 +1,3 @@
-test for output H matrix with gamma_only
+Test out_hsk=1: H(k)/S(k) matrix text output, gamma-only.
+System Si2 (2 atoms); calc=scf, symmetry=1, ecutwfc=20, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: h_nao.txt.ref, result.ref, s_nao.txt.ref.
