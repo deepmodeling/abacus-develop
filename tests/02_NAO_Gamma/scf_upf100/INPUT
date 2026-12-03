@@ -9,5 +9,3 @@ gamma_only            1
 ecutwfc               8
 
 scf_thr               1e-7
-
-device                cpu

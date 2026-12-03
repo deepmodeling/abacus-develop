@@ -17,7 +17,7 @@ td_ttype          3 # Heaviside type potential
 td_tstart         1 # the step electric field starts
 td_tend           10 # the step electric field ends
 td_heavi_t0       3
-td_heavi_amp      0.05
+td_efield_amp      0.05
 
 
 # print out current information

@@ -2,6 +2,7 @@ add_subdirectory(module_rt)
 add_subdirectory(module_deepks)
 add_subdirectory(module_dftu)
 add_subdirectory(module_deltaspin)
+add_subdirectory(module_op)
 
 if(ENABLE_LCAO AND ENABLE_LIBRI)
   add_subdirectory(module_bse)
@@ -74,6 +75,7 @@ if(ENABLE_LCAO)
 
   if(BUILD_TESTING)
     add_subdirectory(test)
+    add_subdirectory(unittests)
   endif()
 
 endif()

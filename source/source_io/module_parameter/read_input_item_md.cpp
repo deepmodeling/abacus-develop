@@ -356,13 +356,15 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.type = "Real";
         item.description = R"(The frequency of pressure oscillations during the NPT ensemble simulation. If it is too large, the pressure will fluctuate violently; if it is too small, the pressure will take a very long time to equilibrate with the atomic system.
 
+Above the default frequency, a cell deformation component exceeding 1% in one MD step triggers a warning.
+
 Note: It is a system-dependent empirical parameter. An improper choice might lead to the failure of jobs.)";
         item.default_value = "1/400/md_dt";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.mdp.md_pfreq == 0 && para.input.calculation == "md")
             {
-                para.input.mdp.md_pfreq = 1.0 / 400 / para.input.mdp.md_dt;
+                para.input.mdp.md_pfreq = para.input.mdp.default_pfreq();
             }
         };
         read_sync_double(input.mdp.md_pfreq);

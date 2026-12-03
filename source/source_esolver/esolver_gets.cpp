@@ -8,9 +8,10 @@
 #include "source_cell/read_pp_ucell.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/param_update.h"
-#include "source_io/module_hs/angmom_op_mat.h"
+#include "source_lcao/module_op/angmom_op_mat.h"
 #include "source_io/module_hs/hsr_legacy.h"
-#include "source_io/module_hs/pos_op_mat.h"
+#include "source_lcao/module_op/mom_op_mat.h"
+#include "source_lcao/module_op/pos_op_mat.h"
 #include "source_io/module_output/print_info.h"
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/lcao_domain.h"
@@ -147,6 +148,7 @@ void ESolver_GetS::runner(BaseCell &basecell, const int istep)
     }
 
     const std::string global_matrix_dir = PARAM.globalv.global_matrix_dir;
+    const int my_rank = GlobalV::MY_RANK;
 
     // Mode-2 MAT/ subdirectory is created lazily at write time.
     ModuleBase::ensure_directory(global_matrix_dir);
@@ -197,7 +199,6 @@ void ESolver_GetS::runner(BaseCell &basecell, const int istep)
     //! also honored in the get_s workflow.
     if (this->inp_->out_mat_l[0])
     {
-        const int my_rank = GlobalV::MY_RANK;
         const double l_search_radius = orb_.get_rcutmax_Phi();
         const int l_precision = this->inp_->out_mat_l[1];
         const int l_out_app_flag = this->inp_->out_app_flag;
@@ -220,6 +221,25 @@ void ESolver_GetS::runner(BaseCell &basecell, const int istep)
                                     my_rank,
                                     istep,
                                     l_out_app_flag);
+    }
+
+    //! The momentum matrix p = -i nabla + i [V_nl, r] is built from the orbital
+    //! tables and the pseudopotential projectors only, so out_mat_p is also
+    //! honored in the get_s workflow.
+    if (this->inp_->out_mat_p[0])
+    {
+        const int get_s_istep = -1; // get_s has no ionic step; use -1 for no step suffix
+        const bool is_output_rank = (my_rank == 0);
+        Momentum_op::calculate(get_s_istep,
+                               ucell,
+                               gd,
+                               two_center_bundle_,
+                               this->pv,
+                               orb_,
+                               global_matrix_dir,
+                               *this->inp_,
+                               is_output_rank,
+                               &GlobalV::ofs_running);
     }
 
     ModuleBase::timer::end("ESolver_GetS", "runner");
