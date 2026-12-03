@@ -24,7 +24,7 @@ class Langevin : public MD_base
         MDCell &mdcell_in);
 
   private:
-    void setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp);
+    void setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp) override;
 
     void first_half(std::ofstream &ofs);
 

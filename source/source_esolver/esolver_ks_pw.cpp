@@ -1,9 +1,12 @@
 #include "esolver_ks_pw.h"
+#include "source_io/module_output/output_log.h"
+#include "source_pw/module_pwdft/force_result.h"
 #include "source_pw/module_pwdft/pw_hybrid_nscf.h"
 
 #include "source_estate/elecstate_pw.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
+#include "source_hamilt/module_vdw/vdw.h"
 #include "source_hsolver/diago_iter_assist.h"
 #include "source_hsolver/diago_params.h"
 #include "source_hsolver/hsolver_pw.h"
@@ -17,14 +20,14 @@
 #endif
 
 #include "source_estate/module_charge/chg_routine.h"  // use charge mixing, mohan add 20251006
-#include "source_pw/module_pwdft/setup_estate_pw.h"
 #include "source_hamilt/module_xc/general_exx_info.h" // for General_Exx_Info type used via general_exx_info_
 #include "source_io/module_ctrl/ctrl_output_pw.h"     // mohan add 20250927
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_pw/module_pwdft/deltaspin_pw.h" // mohan add 20250309
 #include "source_pw/module_pwdft/dftu_base.h"
-#include "source_pw/module_pwdft/dftu_base_io.h"   // append_ion_step_snapshot
-#include "source_pw/module_pwdft/setup_dftu_pw.h"  // mohan add 20250309
+#include "source_pw/module_pwdft/dftu_base_io.h"  // append_ion_step_snapshot
+#include "source_pw/module_pwdft/setup_dftu_pw.h" // mohan add 20250309
+#include "source_pw/module_pwdft/setup_estate_pw.h"
 #include "source_pw/module_pwdft/setup_pot.h"      // mohan add 20250929
 #include "source_pw/module_pwdft/update_cell_pw.h" // mohan add 20250309
 
@@ -67,8 +70,11 @@ ESolver_KS_PW<T, Device>::~ESolver_KS_PW()
 template <typename T, typename Device>
 void ESolver_KS_PW<T, Device>::allocate_hamilt(const UnitCell &ucell)
 {
+    // nonlocal_field controls the nonlocal electromagnetic coupling in RT-TDDFT velocity gauge.
+    const bool nonlocal_field = this->inp_->td_vg_nl != 0;
     this->p_hamilt = new hamilt::HamiltPW<T, Device>(
-        this->pelec->pot, this->pw_wfc, &this->kv, &this->ppcell, this->dftu_.get(), &ucell, &this->general_exx_info_);
+        this->pelec->pot, this->pw_wfc, &this->kv, &this->ppcell, this->dftu_.get(), &ucell, &this->general_exx_info_,
+        nonlocal_field);
 }
 
 template <typename T, typename Device>
@@ -138,8 +144,6 @@ void ESolver_KS_PW<T, Device>::before_scf(UnitCell &ucell, const int istep)
     ModuleBase::TITLE("ESolver_KS_PW", "before_scf");
     ModuleBase::timer::start("ESolver_KS_PW", "before_scf");
 
-    this->istep_ = istep;
-
     ESolver_KS::before_scf(ucell, istep);
 
     //! Init variables (once the cell has changed)
@@ -178,6 +182,7 @@ void ESolver_KS_PW<T, Device>::before_scf(UnitCell &ucell, const int istep)
     // RT-TDDFT must bind the endpoint field before wavefunction initialization uses H.
     // This hook is a no-op for ordinary DFT.
     this->prepare_init_hamilt(ucell);
+
     // setup psi (electronic wave functions)
     this->stp.init(this->p_hamilt);
 
@@ -189,7 +194,7 @@ void ESolver_KS_PW<T, Device>::before_scf(UnitCell &ucell, const int istep)
     {
         const Input_para &inp = *this->inp_;
         const std::string &readin_dir = PARAM.globalv.global_readin_dir;
-        Exx_Helper<T, Device>* helper = static_cast<Exx_Helper<T, Device> *>(this->exx_helper);
+        Exx_Helper<T, Device> *helper = static_cast<Exx_Helper<T, Device> *>(this->exx_helper);
         pw::prepare_exx_nscf<T, Device>(inp, ucell, this->pw_wfc, *helper->op_exx, readin_dir);
     }
 
@@ -199,6 +204,7 @@ void ESolver_KS_PW<T, Device>::before_scf(UnitCell &ucell, const int istep)
 template <typename T, typename Device>
 void ESolver_KS_PW<T, Device>::prepare_init_hamilt(const UnitCell &ucell)
 {
+    // PW RT-TDDFT overrides this hook to bind sampled fields and ions before H is used to initialize orbitals.
 }
 
 template <typename T, typename Device>
@@ -271,8 +277,8 @@ void ESolver_KS_PW<T, Device>::hamilt2rho_single(
             PARAM.globalv.use_uspp, this->inp_->nspin, hsolver::DiagoIterAssist<T, Device>::SCF_ITER,
             hsolver::DiagoIterAssist<T, Device>::PW_DIAG_NMAX, hsolver::DiagoIterAssist<T, Device>::PW_DIAG_THR,
             hsolver::DiagoIterAssist<T, Device>::need_subspace, this->inp_->nbands, this->inp_->diago_smooth_ethr,
-            this->inp_->pw_diag_ndim, this->inp_->lobpcg_locking,
-            this->inp_->diag_subspace, this->inp_->nb2d, this->inp_->use_k_continuity);
+            this->inp_->pw_diag_ndim, this->inp_->lobpcg_locking, this->inp_->diag_subspace, this->inp_->nb2d,
+            this->inp_->use_k_continuity);
 
         // the iterative eigensolvers see the Hamiltonian only through this operator
         hamilt::HamiltHSOperator<T, Device> op(static_cast<hamilt::Hamilt<T, Device> *>(this->p_hamilt), this->pw_wfc);
@@ -309,8 +315,8 @@ void ESolver_KS_PW<T, Device>::iter_finish(
     // Call iter_finish() of ESolver_KS
     if (this->inp_->sc_mag_switch)
     {
-        spinconstrain::SpinConstrain<std::complex<double>>& sc
-            = spinconstrain::SpinConstrain<std::complex<double>>::getScInstance();
+        spinconstrain::SpinConstrain<std::complex<double>> &sc =
+            spinconstrain::SpinConstrain<std::complex<double>>::getScInstance();
         const double escon = sc.cal_escon();
         this->pelec->set_spin_constrain_energy(escon);
     }
@@ -370,7 +376,7 @@ void ESolver_KS_PW<T, Device>::iter_finish(
         *this->dftu_, ucell, global_out_dir, occmat_step, conv_esolver, occmat_ready, occmat_cfg,
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
-    // the output quantities
+    // PW RT-TDDFT writes accepted endpoint orbitals in after_prop after any electronic retries.
     if (!this->defer_iter_output(istep))
     {
         ModuleIO::ctrl_iter_pw(
@@ -383,12 +389,13 @@ void ESolver_KS_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, const
 {
     ModuleBase::TITLE("ESolver_KS_PW", "after_scf");
     ModuleBase::timer::start("ESolver_KS_PW", "after_scf");
+    this->istep_ = istep;
 
     // Calculate kinetic energy density tau for ELF if needed
     if (this->inp_->out_elf[0] > 0)
     {
-        elecstate::ElecStatePW<T, Device>* elec_pw = static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
-        psi::Psi<T, Device>& psi = *this->stp.template get_psi_t<T, Device>();
+        elecstate::ElecStatePW<T, Device> *elec_pw = static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
+        psi::Psi<T, Device> &psi = *this->stp.template get_psi_t<T, Device>();
         elec_pw->cal_tau(psi);
     }
 
@@ -412,19 +419,26 @@ template <typename T, typename Device>
 void ESolver_KS_PW<T, Device>::cal_force(BaseCell &basecell, ModuleBase::matrix &force)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
-    UnitCell &ucell = static_cast<UnitCell &>(basecell);
+    UnitCell &cell = static_cast<UnitCell &>(basecell);
 
-    Forces<double, Device> ff(ucell.nat);
+    const ModuleBase::Vector3<double> zero{0.0, 0.0, 0.0};
+    const std::vector<ModuleBase::Vector3<double>> ion_vel{};
+    PWForceResult result;
+    Forces<double, Device> ff(cell.nat);
 
-    // mohan add 2025-10-12
     this->stp.update_psi_d();
+    const psi::Psi<std::complex<double>, Device> *wave = this->stp.template get_psi_d<T, Device>();
+    const vdw::VdwResult *vdw_result = this->get_vdw_result();
+    const Plus_U_Base *dftu = this->dftu_.get();
+    const bool use_onsite = this->inp_->dft_plus_u || this->inp_->sc_mag_switch;
 
-    // Calculate forces
     ff.cal_force(
-        this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
-        this->inp_->dft_plus_u || this->inp_->sc_mag_switch, ucell, force, this->get_vdw_result(), *this->pelec,
-        this->pw_rhod, &ucell.symm, &this->sf, this->solvent, this->dftu_.get(), &this->locpp, &this->ppcell, &this->kv,
-        this->pw_wfc, this->stp.template get_psi_d<T, Device>());
+        nullptr, this->inp_->esolver_type, zero, ion_vel, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z,
+        this->inp_->gga_grad, use_onsite, cell, &result, vdw_result, *this->pelec, this->pw_rhod, &cell.symm, &this->sf,
+        this->solvent, dftu, &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, wave);
+    force = result.total;
+
+    ModuleIO::out_force_pw(&GlobalV::ofs_running, cell, result, this->inp_->test_force);
 }
 
 template <typename T, typename Device>
