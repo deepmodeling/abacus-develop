@@ -75,9 +75,9 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
             LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
             deepks_interface.out_deepks_labels(pelec->f_en.etot, kv.get_nks(),
-              ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d,
+              ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk,
               ucell, orb, gd, &pv, *psi, &dm,
-              p_hamilt, iter, conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
+              p_hamilt, iter, istep, conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
         }
     }
 #endif

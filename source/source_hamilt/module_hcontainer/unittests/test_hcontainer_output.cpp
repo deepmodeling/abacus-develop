@@ -135,7 +135,8 @@ TEST_F(OutputHContainerTest, Write)
         HR.unfix_R();
     }
     double sparse_threshold = 0.1;
-    hamilt::Output_HContainer<double> output_HR(&HR, std::cout, sparse_threshold, 2);
+    const double unit_conversion = 1.0;
+    hamilt::Output_HContainer<double> output_HR(&HR, std::cout, unit_conversion, sparse_threshold, 2);
     // the first R
     testing::internal::CaptureStdout();
     output_HR.write(0, 1, 1);
@@ -164,6 +165,15 @@ TEST_F(OutputHContainerTest, Write)
     EXPECT_THAT(output, testing::HasSubstr(" 5.00e+00 6.00e+00 1.00e+01"));
     EXPECT_THAT(output, testing::HasSubstr(" 2 3 3"));
     EXPECT_THAT(output, testing::HasSubstr(" 0 0 0 2 3"));
+
+    // Output-only scaling converts units without modifying the HContainer.
+    const double ry_to_hartree = 0.5;
+    hamilt::Output_HContainer<double> scaled_output_HR(&HR, std::cout, ry_to_hartree, sparse_threshold, 2);
+    testing::internal::CaptureStdout();
+    scaled_output_HR.write(0, 0, 0);
+    output = testing::internal::GetCapturedStdout();
+    EXPECT_THAT(output, testing::HasSubstr(" 2.50e+00 3.00e+00 5.00e+00"));
+    EXPECT_DOUBLE_EQ(HR.find_matrix(1, 1, 0, 0, 0)->get_pointer()[0], 5.0);
 }
 
 template <typename T>
@@ -198,7 +208,10 @@ TYPED_TEST(OutputHContainerPreservationTest, RepeatedWritesPreserveAllRBlocksAnd
     const TypeParam* second_pointer = pair->get_pointer(1);
 
     std::ostringstream once;
-    hamilt::Output_HContainer<TypeParam> writer(&matrix, once, 1e-10, 8);
+    const double unit_conversion = 1.0;
+    hamilt::Output_HContainer<TypeParam> writer(&matrix, once, unit_conversion, 1e-10, 8);
+    EXPECT_EQ(writer.get_written_R_count(false), 3);
+    EXPECT_EQ(writer.get_written_R_count(true), 27);
     writer.write();
     EXPECT_THAT(once.str(), testing::HasSubstr(" -1 0 0 4\n"));
     EXPECT_THAT(once.str(), testing::HasSubstr(" 0 0 0 0\n # CSR values\n\n # CSR column indices\n\n"));
@@ -207,8 +220,30 @@ TYPED_TEST(OutputHContainerPreservationTest, RepeatedWritesPreserveAllRBlocksAnd
     writer.write();
     EXPECT_EQ(once.str(), first_output + first_output);
 
+    std::ostringstream complete_cube;
+    hamilt::Output_HContainer<TypeParam> cube_writer(&matrix, complete_cube, unit_conversion, 1e-10, 8);
+    cube_writer.write(true);
+    EXPECT_THAT(complete_cube.str(), testing::HasSubstr(
+        " -1 -1 -1 0\n # CSR values\n\n # CSR column indices\n\n # CSR row pointers\n 0 0 0 0 0\n"));
+    std::istringstream lines(complete_cube.str());
+    std::string line;
+    int printed_headers = 0;
+    while (std::getline(lines, line))
+    {
+        std::istringstream fields(line);
+        int rx = 0, ry = 0, rz = 0, nnz = 0;
+        std::string extra;
+        if ((fields >> rx >> ry >> rz >> nnz) && !(fields >> extra)
+            && rx >= -1 && rx <= 1 && ry >= -1 && ry <= 1 && rz >= -1 && rz <= 1
+            && (nnz == 0 || nnz == 4))
+        {
+            ++printed_headers;
+        }
+    }
+    EXPECT_EQ(printed_headers, cube_writer.get_written_R_count(true));
+
     std::ostringstream block;
-    hamilt::Output_HContainer<TypeParam> single(&matrix, block, 1e-10, 8);
+    hamilt::Output_HContainer<TypeParam> single(&matrix, block, unit_conversion, 1e-10, 8);
     single.write(1, 0, 0);
     single.write(-1, 0, 0);
     EXPECT_EQ(matrix.size_atom_pairs(), 2); // No R remains fixed after writing.
@@ -235,7 +270,7 @@ TYPED_TEST(OutputHContainerPreservationTest, RepeatedWritesPreserveAllRBlocksAnd
         EXPECT_EQ(matrix.find_pair(0, 0)->get_pointer(0)[element], first_before[element] + second_before[element]);
     }
     std::ostringstream gamma;
-    hamilt::Output_HContainer<TypeParam> gamma_writer(&matrix, gamma, 1e-10, 8);
+    hamilt::Output_HContainer<TypeParam> gamma_writer(&matrix, gamma, unit_conversion, 1e-10, 8);
     gamma_writer.write();
     EXPECT_THAT(gamma.str(), testing::HasSubstr(" 0 0 0 4\n"));
 }
@@ -298,7 +333,8 @@ TEST(OutputHContainerFlattenedTest, NonidentityBlockCyclicMaps)
     expected.printToCSR(expected_body, 2);
 
     std::ostringstream actual;
-    hamilt::Output_HContainer<double> writer(&matrix, actual, 1e-10, 2);
+    const double unit_conversion = 1.0;
+    hamilt::Output_HContainer<double> writer(&matrix, actual, unit_conversion, 1e-10, 2);
     writer.write(0, 0, 0);
     const std::string expected_block = " 0 0 0 4\n" + expected_body.str();
     EXPECT_THAT(actual.str(), testing::HasSubstr(expected_block));

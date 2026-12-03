@@ -1,6 +1,8 @@
 #ifndef RUN_MD_H
 #define RUN_MD_H
 
+#include "source_md/ion_endpoint.h"
+
 class MDCell;
 class DomainDecomposition;
 struct Parameter;
@@ -40,13 +42,16 @@ inline bool is_last_step(const int current_step, const int md_nstep)
 /**
  * @brief the md loop line
  *
- * @param cell cell information
+ * @param mdcell cell information
  * @param p_esolver energy solver
- * @param md_para input parameters used in md
+ * @param ion_end Borrowed endpoint evaluator; nullptr skips endpoint evaluation.
+ * @param param_in input parameters used in md
+ * @param decomp domain decomposition
  */
 void md_line(
     MDCell &mdcell,
     ModuleESolver::ESolver *p_esolver,
+    ModuleMD::IonEndpoint *ion_end,
     const Parameter &param_in,
     DomainDecomposition &decomp);
 } // namespace Run_MD

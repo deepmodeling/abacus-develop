@@ -105,10 +105,16 @@ static void gather_and_write(const std::string& prefix,
         // H(R) component terms (T, V^NL, V^L, V^H, V^XC, V^EXX) are parts of
         // the Hamiltonian, not the full H(R): they do not carry the Fermi annotation
         const double no_efermi = 0.0;
+        const double unit_conversion = 1.0;
+        const double sparse_threshold = 1e-10;
 #ifdef __MPI
-        const bool written = write_hcontainer_csr(fname, &ucell, 8, &hr_serial, istep, append, ispin, nspin, label, "", no_efermi, false);
+        const bool written = write_hcontainer_csr(
+            fname, &ucell, 8, &hr_serial, istep, append, ispin, nspin, label, "", no_efermi, false,
+            false, unit_conversion, sparse_threshold);
 #else
-        const bool written = write_hcontainer_csr(fname, &ucell, 8, &hR, istep, append, ispin, nspin, label, "", no_efermi, false);
+        const bool written = write_hcontainer_csr(
+            fname, &ucell, 8, &hR, istep, append, ispin, nspin, label, "", no_efermi, false,
+            false, unit_conversion, sparse_threshold);
 #endif
         if (written && ofs_running != nullptr)
         {

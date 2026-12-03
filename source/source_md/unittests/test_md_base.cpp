@@ -240,7 +240,7 @@ TEST_F(MdBoundaryTest, MatchesLegacyWrappingThroughMigrationAndRepeatedSync)
         {
             expect_local_state(ghost);
         }
-        // Restart output may synchronize the same MD step a second time.
+        // Repeated publication of the same MD state preserves the boundary displacement.
         for (int repeat = 0; repeat < 2; ++repeat)
         {
             const bool positions_updated = repeat == 0;
@@ -264,9 +264,8 @@ TEST_F(MdBoundaryTest, InitialForceEvaluationDoesNotAdvancePositionUpdateState)
     const int rank = domain.rank();
     MD_base integrator(parameters, false, true, rank, cell);
     PositionStateSolver solver;
-    const std::string readin_directory;
     backing.ionic_position_updated = false;
-    integrator.setup(&solver, readin_directory, decomposition);
+    integrator.setup(&solver, decomposition);
     ASSERT_EQ(solver.observed_position_updates.size(), 1u);
     EXPECT_FALSE(solver.observed_position_updates[0]);
     // The legacy setup marks the state only after the first force evaluation.
@@ -292,13 +291,12 @@ TEST_F(MdBoundaryTest, RestartedSetupDoesNotAdvancePositionUpdateState)
     const int rank = domain.rank();
     MD_base integrator(parameters, false, true, rank, cell);
     PositionStateSolver solver;
-    const std::string readin_directory;
     // Simulate a restarted run: the global step (step_ + step_rst_) is already
     // nonzero at the first force evaluation, but no drift happened in this
     // run, so the charge-extrapolation history must not advance.
     integrator.step_rst_ = 2;
     backing.ionic_position_updated = false;
-    integrator.setup(&solver, readin_directory, decomposition);
+    integrator.setup(&solver, decomposition);
     ASSERT_EQ(solver.observed_position_updates.size(), 1u);
     EXPECT_FALSE(solver.observed_position_updates[0]);
     // The solver still receives the local step so that its istep == 0
@@ -321,6 +319,31 @@ TEST_F(MdBoundaryTest, InitialSyncPreservesPositionUpdateState)
         backing.ionic_position_updated = initial_state;
         cell.sync_backing_unitcell(positions_updated);
         expect_backing_state(initial_state);
+    }
+}
+
+TEST_F(MdBoundaryTest, VelocitySyncPublishesCurrentMdState)
+{
+    const ModuleBase::Vector3<double> accepted(0.1, -0.2, 0.3);
+    for (int index = 0; index < 4; ++index)
+    {
+        backing_types[0].vel[index] = accepted;
+    }
+    backing.ionic_position_updated = false;
+    for (int step = 0; step < 2; ++step)
+    {
+        for (LocalAtom &atom : cell.owned_atoms())
+        {
+            atom.vel = velocity_for(atom.type_index, step);
+        }
+        const bool positions_updated = step == 0;
+        cell.sync_backing_unitcell(positions_updated);
+        EXPECT_TRUE(backing.ionic_position_updated);
+        for (int index = 0; index < 4; ++index)
+        {
+            const ModuleBase::Vector3<double> current = velocity_for(index, step);
+            EXPECT_DOUBLE_EQ((backing_types[0].vel[index] - current).norm2(), 0.0);
+        }
     }
 }
 } // namespace
