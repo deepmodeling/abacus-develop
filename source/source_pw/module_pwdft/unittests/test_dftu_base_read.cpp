@@ -111,7 +111,6 @@ TEST_F(DFTUBaseTest, InitBaseReadsFixedOccMat)
         0.0, // uramping
         2,   // init_occ_mat
         0,   // mixing_dftu
-        0.4, // mixing_beta
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());
@@ -210,7 +209,6 @@ TEST_F(DFTUBaseTest, InitBaseReadsOccMatSocPauliRoundtrip)
         0.0, // uramping
         2,   // init_occ_mat
         0,   // mixing_dftu
-        0.4, // mixing_beta
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());

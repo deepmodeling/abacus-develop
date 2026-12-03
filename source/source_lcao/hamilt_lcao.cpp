@@ -1,5 +1,6 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/hamilt_lcao_factory.h"
+#include "source_lcao/module_dftu/dftu_nao_op.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/dftu_base.h"
@@ -24,6 +25,18 @@
 
 namespace hamilt
 {
+
+template <typename TK, typename TR>
+void HamiltLCAO<TK, TR>::set_onsite_occupation_mixer(DFTU_LCAO::OnsiteOccupationMixer* mixer)
+{
+    for (Operator<TK>* node = this->ops; node != nullptr; node = node->next_op)
+    {
+        // The factory appends one onsite +U node with its own calculation type.
+        DFTU_onsite<OperatorLCAO<TK, TR>>* onsite
+            = dynamic_cast<DFTU_onsite<OperatorLCAO<TK, TR>>*>(node);
+        if (onsite != nullptr) { onsite->set_occupation_mixer(mixer); }
+    }
+}
 
 template <typename TK, typename TR>
 HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,

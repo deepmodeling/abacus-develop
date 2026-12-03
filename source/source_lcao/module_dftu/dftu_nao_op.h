@@ -15,6 +15,8 @@ class TwoCenterIntegrator;
 class UnitCell;
 class K_Vectors;
 
+namespace DFTU_LCAO { class OnsiteOccupationMixer; }
+
 namespace module_dm
 {
 template <typename TK, typename TR>
@@ -82,6 +84,8 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     /// under crystal symmetry (kv.kstars); set once after construction from
     /// HamiltLCAO. When left null, contributeHR() falls back to the
     /// unsymmetrized DMR (previous behavior).
+    void set_occupation_mixer(DFTU_LCAO::OnsiteOccupationMixer* mixer) { occ_mixer_ = mixer; }
+
     void set_kv(const K_Vectors* kv_in) { this->kv_ = kv_in; }
 
   private:
@@ -105,6 +109,8 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     const UnitCell* ucell = nullptr;
 
     Plus_U_Base* dftu = nullptr;
+
+    DFTU_LCAO::OnsiteOccupationMixer* occ_mixer_ = nullptr; ///< borrowed solver-owned history
 
     /// @brief solver-owned density matrix providing DMR; lifetime covers each ionic step
     const module_dm::DensityMatrix<TK, double>* dm_ = nullptr;

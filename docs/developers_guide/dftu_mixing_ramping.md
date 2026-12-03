@@ -7,15 +7,28 @@ DFT+U and PW density-matrix mixing are outside its scope. Simultaneous
 ## Occupation mixing
 
 LCAO uses `n_next = beta*n_projected + (1-beta)*n_previous_input`, with the
-resolved `mixing_beta` supplied at DFT+U initialization. Mixing is applied per
-atom/spin block before constructing the Hubbard potential. The first unseeded
+resolved `mixing_beta` supplied to the LCAO-owned mixer during solver
+initialization. Mixing is applied per atom/spin block before constructing the Hubbard potential. The first unseeded
 projection passes through; file-loaded occupations seed the previous input.
 `init_occ_mat=2` stays fixed and is never mixed.
 
 Within the existing Hamiltonian atom/spin loop, `compute_occ_from_dmr` only
-computes the occupation, `Plus_U_Base::update_occupation` mixes and commits it,
+computes the occupation, the LCAO `OnsiteOccupationMixer` mixes and commits it,
 and `cal_pot_onsite` constructs the potential. This preserves SCF execution
 order. The complete occupation array is not prepared in a new SCF stage.
+
+The block history lives in `DFTU_LCAO::OnsiteOccupationMixer` in the existing
+`dftu_nao_occ.h`, owned for the run by the LCAO solver and borrowed by each
+rebuilt onsite Hamiltonian operator. It is seeded after file input is loaded
+and survives ionic/Hamiltonian rebuilds. No block-mixing API or beta is kept in
+`OccMatMixer` or `Plus_U_Base`. The small state is inline so the onsite operator
+and its tests do not need to link the legacy projection kernels.
+
+`OccMatMixer::mix_plain()` and its two k/gamma production calls are retained
+unchanged for **legacy `dft_plus_u=2` only**; their purpose is explicitly marked.
+The legacy path still uses the original nested-matrix kernel. PW retains the
+existing `collect()` -> `Charge_Mixing::mix_uom()` -> `write_back()` path and its
+first-unseeded-projection protection.
 
 PW retains its existing reuse of charge-history coefficients. It does not
 introduce a separate occupation-residual Pulay solver. Its first unseeded

@@ -12,6 +12,8 @@
 #include <memory>
 #include <vector>
 
+namespace DFTU_LCAO { class OnsiteOccupationMixer; }
+
 // elecstate::Potential forward declaration, full definition in potential_new.h (moved to .cpp)
 namespace elecstate { class Potential; }
 
@@ -90,6 +92,9 @@ class HamiltLCAO : public Hamilt<TK>
     {
         delete this->ops;
     }
+
+    /// Bind run-lifetime LCAO mixing history to this Hamiltonian's onsite +U operator.
+    void set_onsite_occupation_mixer(DFTU_LCAO::OnsiteOccupationMixer* mixer);
 
     /// get pointer of Operator<TK> ops
     Operator<TK>*& getOperator();

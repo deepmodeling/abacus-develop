@@ -432,6 +432,7 @@ void cal_occ_mat_k(const Parallel_Orbitals* pv,
 
     if(dftu.has_occ_mixer() && dftu.is_occmat_ready())
     {
+        // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
         dftu.occ_mixer().mix_plain(dftu.occmat(), mixing_beta);
     }
 
@@ -499,6 +500,7 @@ void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
 
     if(dftu.has_occ_mixer() && dftu.is_occmat_ready())
     {
+        // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
         dftu.occ_mixer().mix_plain(dftu.occmat(), mixing_beta);
     }
 

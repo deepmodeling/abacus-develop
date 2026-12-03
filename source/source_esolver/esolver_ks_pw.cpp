@@ -92,7 +92,7 @@ void ESolver_KS_PW<T, Device>::before_all_runners(BaseCell &basecell, const Inpu
         this->dftu_->init_base(
             ucell, sys.npol, inp.nspin, inp.l_channel, inp.yukawa_potential, inp.yukawa_lambda, sys.global_readin_dir,
             sys.global_out_dir, inp.init_chg, inp.device, sys.hubbard_u, sys.uramping, inp.init_occ_mat,
-            inp.mixing_dftu, inp.mixing_beta, DFTU_BASE::SOC_LAYOUT_PAULI);
+            inp.mixing_dftu, DFTU_BASE::SOC_LAYOUT_PAULI);
     }
 
     this->stp.before_runner(ucell, this->kv, this->sf, *this->pw_wfc, this->ppcell.lmaxkb, *this->inp_);

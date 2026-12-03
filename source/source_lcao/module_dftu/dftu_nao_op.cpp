@@ -16,6 +16,7 @@
 #include <cassert>
 
 #include "dftu_nao_adj.h"
+#include "dftu_nao_occ.h"
 #include "dftu_nao_fs_r.h"
 #include "dftu_nao_ijr.h"
 #include "dftu_nao_pots.h"
@@ -206,7 +207,14 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_hubbard_atoms
                                              this->nlm_tot,
                                              *dmr,
                                              occ);
-            this->dftu->update_occupation(iat0, target_L, this->current_spin, occ);
+            if (this->occ_mixer_ != nullptr)
+            {
+                this->occ_mixer_->update_occupation(this->dftu->occmat(), iat0, target_L, this->current_spin, occ);
+            }
+            else
+            {
+                this->dftu->occmat().set_flat(iat0, target_L, this->current_spin, occ);
+            }
         }
         else
         {

@@ -55,7 +55,6 @@ class Plus_U_Base
         const double uramping,
         const int init_occ_mat,
         const int mixing_dftu,
-        const double mixing_beta,
         const DFTU_BASE::OccmatSocLayout &soc_layout);
 
     void uramping_update();
@@ -135,14 +134,11 @@ class Plus_U_Base
     OccupationMatrix &occmat() { return occmat_; }
     const OccupationMatrix &occmat() const { return occmat_; }
 
-    /// access the occupation-matrix mixer (non-null only when mixing enabled)
+    /// PW flat occupation mixer; also retained by legacy LCAO dft_plus_u=2 for mix_plain.
+    /// Onsite LCAO dft_plus_u=1 holds its block history in the LCAO solver.
     OccMatMixer &occ_mixer() { return *occ_mixer_; }
     const OccMatMixer &occ_mixer() const { return *occ_mixer_; }
     bool has_occ_mixer() const { return occ_mixer_ != nullptr; }
-
-    /// Mix one freshly projected LCAO onsite block and commit it to the live matrix.
-    /// Called only when the Hamiltonian needs a new occupation (not a fixed/file input).
-    void update_occupation(int atom, int l, int spin, std::vector<double>& occupation);
 
     // --- Accessors for free-function interfaces (e.g. DFTU_BASE::cal_occ_pw) ---
     const std::string &get_device() const { return device; }

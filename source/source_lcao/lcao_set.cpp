@@ -116,6 +116,8 @@ void LCAO_domain::set_pot(
         }
         const DFTU_BASE::OccmatSocLayout occmat_soc_layout
             = DFTU_BASE::lcao_soc_layout(inp.dft_plus_u);
+        // Legacy dft_plus_u=2 still uses OccMatMixer::mix_plain; onsite mixing is LCAO-owned.
+        const int base_mixing_dftu = inp.dft_plus_u == 2 ? inp.mixing_dftu : 0;
         dftu.init_base(ucell,
                        PARAM.globalv.npol,
                        inp.nspin,
@@ -129,8 +131,7 @@ void LCAO_domain::set_pot(
                        PARAM.globalv.hubbard_u,
                        PARAM.globalv.uramping,
                        inp.init_occ_mat,
-                       inp.mixing_dftu,
-                       inp.mixing_beta,
+                       base_mixing_dftu,
                        occmat_soc_layout);
     }
 

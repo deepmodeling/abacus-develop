@@ -21,6 +21,7 @@
 #include "source_lcao/module_deltaspin/deltaspin_lcao.h"
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_lcao/setup_dftu_lcao.h"
+#include "source_lcao/module_dftu/dftu_nao_occ.h"
 #include "source_pw/module_pwdft/dftu_base.h"    // Plus_U_Base (PW and LCAO share it)
 #include "source_pw/module_pwdft/dftu_base_io.h" // append_ion_step_snapshot
 #ifdef __EXX
@@ -144,6 +145,15 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell &basecell, const Input
         ucell, this->kv, this->sf, *this->pw_rho, *this->pw_rhod, this->pelec, this->orb_, this->pv, this->locpp,
         *this->dftu_, this->solvent, this->exx_nao, this->deepks, inp, this->exx_info_);
 
+    if (inp.dft_plus_u == 1 && inp.mixing_dftu)
+    {
+        this->onsite_occ_mixer_.reset(new DFTU_LCAO::OnsiteOccupationMixer(inp.mixing_beta));
+        if (this->dftu_->is_occmat_ready())
+        {
+            this->onsite_occ_mixer_->seed_save(ucell, this->dftu_->get_l_channel_vec(), this->dftu_->occmat());
+        }
+    }
+
     //! if nks is not divisible by kpar, print a warning
     ModuleIO::print_kpar(this->kv.get_nks(), PARAM.globalv.kpar_lcao);
 
@@ -214,10 +224,12 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     if (this->p_hamilt == nullptr)
     {
         const bool load_exx_flag = !GlobalC::restart.info_load.restart_exx && GlobalC::restart.info_load.load_H;
-        this->p_hamilt = new hamilt::HamiltLCAO<TK, TR>(
+        hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = new hamilt::HamiltLCAO<TK, TR>(
             ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec->pot, this->kv,
             two_center_bundle_, orb_, this->dmat.dm, this->dftu_.get(), this->deepks, istep, exx_nao, this->exx_info_,
             *this->inp_, load_exx_flag, this->get_td_info());
+        hamilt_lcao->set_onsite_occupation_mixer(this->onsite_occ_mixer_.get());
+        this->p_hamilt = hamilt_lcao;
     }
 
     // 7) for each ionic step, the overlap <phi|alpha> must be rebuilt

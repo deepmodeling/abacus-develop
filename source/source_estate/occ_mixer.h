@@ -11,7 +11,8 @@ class UnitCell;
  * @brief Mixing of the DFT+U on-site occupation matrix.
  *
  * Owns the flattened occupation-matrix buffers used by the charge-mixing
- * machinery (PW path) and the plain linear mixing kernel (LCAO path).
+ * machinery (PW path). The legacy dft_plus_u=2 path also uses mix_plain();
+ * onsite LCAO dft_plus_u=1 keeps its block histories in the LCAO module.
  *
  * The flat layout reuses the uterm_mat_index offset table: for nspin=2
  * the buffer is split into [all_up | all_dn] halves; for nspin=1/4 a single
@@ -42,14 +43,12 @@ class OccMatMixer
      * @param flat_index    per-atom offset table, i.e. uterm_mat_index (borrowed)
      * @param nspin         spin channels (1, 2 or 4)
      * @param total_size    total flat-buffer size (== uterm_mat.size())
-     * @param beta          resolved mixing_beta for LCAO onsite block mixing
      */
     void init(const UnitCell* cell,
               const std::vector<int>* l_channel,
               const std::vector<int>* flat_index,
               int nspin,
-              int total_size,
-              double beta);
+              int total_size);
 
     /**
      * @brief Seed uom_save from the live occupation matrix loaded from file.
@@ -80,16 +79,14 @@ class OccMatMixer
     void write_back(OccupationMatrix& occmat);
 
     /**
-     * @brief Plain linear mixing for the nested-matrix (LCAO) path:
+     * @brief Legacy LCAO dft_plus_u=2 only: plain mixing of the nested matrix.
+     *        Not used by onsite dft_plus_u=1 or by PW.
      *        occ = beta * occ + (1 - beta) * occ_save.
      *
      * Operates directly on the nested OccupationMatrix blocks; the flat
      * buffers are not used. Replaces the duplicated LCAO k/gamma call sites.
      */
     void mix_plain(OccupationMatrix& occmat, double beta);
-
-    /// Mix one onsite atom/spin block; the first unseeded projection is unchanged.
-    void mix_onsite_block(int atom, int spin, std::vector<double>& occupation);
 
     /// Total flat-buffer size (== Charge_Mixing::allocate_mixing_uom argument).
     int flat_size() const { return static_cast<int>(uom_.size()); }
@@ -100,7 +97,6 @@ class OccMatMixer
     std::vector<double>& uom_save() { return uom_save_; }
 
   private:
-    int block_offset(int atom, int spin) const;
     std::vector<unsigned char> initialized_;
     std::vector<double> uom_;      ///< new / mixed flat occupation matrix
     std::vector<double> uom_save_; ///< previous flat occupation matrix
@@ -108,7 +104,6 @@ class OccMatMixer
     const UnitCell* cell_ = nullptr;                 ///< borrowed unit cell
     const std::vector<int>* l_channel_ = nullptr; ///< borrowed l_channel table
     int nspin_ = 0;
-    double beta_ = 0.0;
 };
 
 #endif
