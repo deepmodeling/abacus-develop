@@ -169,12 +169,129 @@ class DFTUTest : public ::testing::Test
         dftu.set_occmat_stale();
     }
 
+    template <typename TR>
+    void check_onsite_linear_mixing(const int nspin)
+    {
+        using Complex = std::complex<double>;
+        const int npol = nspin == 4 ? 2 : 1;
+        const int spins = nspin == 2 ? 2 : 1;
+        const int components = npol * npol;
+        const double beta = 0.25;
+        ucell.atoms[0].nwl = 2;
+        // Isolate atoms so each occupation and Hamiltonian block is distinguishable.
+        for (int atom = 0; atom < test_size; ++atom) { ucell.atoms[0].tau[atom].x = 10.0 * atom; }
+        delete HR;
+        HR = nullptr;
+        delete paraV;
+        ucell.set_iat2iwt(npol);
+        init_parav();
+        hamilt::HContainer<TR> hr(ucell, paraV);
+        hamilt::HS_Matrix_K<Complex> hsk(paraV, true);
+        std::vector<ModuleBase::Vector3<double>> kvec(spins, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+        module_dm::DensityMatrix<Complex, double> dm(paraV, spins, kvec, 1, nspin);
+        dm.init_dmr(hr);
+        Grid_Driver grid(0, 0);
+        const std::vector<double> cutoffs(1, 1.0);
+        const auto raw = [](int round, int atom, int spin, int component) {
+            return (round == 0 ? 0.08 : 0.04) + 0.01 * atom + 0.02 * spin + 0.005 * component;
+        };
+        const auto seed = [](int atom, int spin, int component) {
+            return 0.12 + 0.01 * atom + 0.02 * spin + 0.005 * component;
+        };
+        for (const int mode : {0, 1, 2}) // unseeded, file-seeded, fixed occupation
+        {
+            SCOPED_TRACE(mode);
+            dftu.init_occ_mat = mode;
+            dftu.occmat().init(ucell, {2}, nspin, npol);
+            std::vector<unsigned char>& initialized = dftu.onsite_occ_initialized();
+            initialized.assign(test_size * spins, mode != 0);
+            for (int atom = 0; atom < test_size; ++atom)
+            for (int spin = 0; spin < spins; ++spin)
+            {
+                std::vector<double> values(25 * components);
+                for (int entry = 0; entry < values.size(); ++entry) { values[entry] = seed(atom, spin, entry / 25); }
+                dftu.occmat().set_flat(atom, 2, spin, values);
+            }
+            if (mode == 0) { dftu.set_occmat_stale(); }
+            else { dftu.set_occmat_ready(); }
+            for (int round = 0; round < 2; ++round)
+            {
+                SCOPED_TRACE(round);
+                // Rebuild operators while keeping the same DFT+U occupation and flags.
+                hamilt::DFTU_onsite<hamilt::OperatorLCAO<Complex, TR>> op(
+                    &hsk, kvec, &hr, ucell, &grid, &intor_, cutoffs, &dftu, nspin, onsite_radius_test, &dm);
+                op.set_occupation_linear_mixing(beta, initialized);
+                dm.cal_dmr(-1);
+                for (int spin = 0; spin < spins; ++spin)
+                for (int atom = 0; atom < test_size; ++atom)
+                {
+                    hamilt::BaseMatrix<double>* block = dm.get_dmr_ptr(spin + 1)->find_matrix(atom, atom, 0, 0, 0);
+                    if (block == nullptr) { continue; }
+                    const std::vector<int> rows = paraV->get_indexes_row(atom);
+                    const std::vector<int> cols = paraV->get_indexes_col(atom);
+                    const double degeneracy = nspin == 1 ? 2.0 : 1.0;
+                    for (int i = 0; i < rows.size(); ++i)
+                    for (int j = 0; j < cols.size(); ++j)
+                    {
+                        // DMR already stores Pauli components for SOC.
+                        const int component = (rows[i] % npol) * npol + cols[j] % npol;
+                        block->get_pointer()[i * cols.size() + j] = degeneracy * raw(round, atom, spin, component) / 25.0;
+                    }
+                }
+                for (int spin = 0; spin < spins; ++spin)
+                {
+                    hr.set_zero();
+                    op.contributeHR();
+                    for (int atom = 0; atom < test_size; ++atom)
+                    {
+                        std::vector<double> expected(components);
+                        for (int component = 0; component < components; ++component)
+                        {
+                            const double previous = mode == 0 ? raw(0, atom, spin, component) : seed(atom, spin, component);
+                            expected[component] = raw(round, atom, spin, component);
+                            if (mode == 2 || (mode == 1 && round == 0)) { expected[component] = seed(atom, spin, component); }
+                            else if (round == 1) { expected[component] = beta * expected[component] + (1.0 - beta) * previous; }
+                            for (int entry = 0; entry < 25; ++entry)
+                            {
+                                EXPECT_NEAR(occ_mat_c(atom, spin, component * 25 + entry), expected[component], 1e-11);
+                            }
+                        }
+                        EXPECT_EQ(initialized[atom * spins + spin], 1);
+                        const hamilt::BaseMatrix<TR>* block = hr.find_matrix(atom, atom, 0, 0, 0);
+                        if (block == nullptr) { continue; } // no local rows/columns on this rank
+                        const std::vector<int> rows = paraV->get_indexes_row(atom);
+                        const std::vector<int> cols = paraV->get_indexes_col(atom);
+                        ASSERT_FALSE(rows.empty());
+                        ASSERT_FALSE(cols.empty());
+                        for (int i = 0; i < rows.size(); ++i)
+                        for (int j = 0; j < cols.size(); ++j)
+                        {
+                            Complex potential = 2.5 - 25.0 * expected[0];
+                            if (npol == 2)
+                            {
+                                const int is = rows[i] % 2;
+                                const int js = cols[j] % 2;
+                                if (is == js) { potential = 2.5 - 12.5 * (expected[0] + (is == 0 ? expected[3] : -expected[3])); }
+                                else { potential = -12.5 * Complex(expected[1], is == 0 ? -expected[2] : expected[2]); }
+                            }
+                            // All mock overlaps are one: sum the Hubbard potential over m,m'.
+                            EXPECT_NEAR(std::abs(block->get_pointer()[i * cols.size() + j] - U_test * potential), 0.0, 1e-10);
+                        }
+                    }
+                }
+                EXPECT_EQ(dftu.is_occmat_ready(), mode == 2);
+            }
+        }
+        dftu.init_occ_mat = 0;
+        dftu.set_occmat_stale();
+    }
+
 #ifdef __MPI
     void init_parav()
     {
         int nb = 10;
-        int global_row = test_size * test_nw;
-        int global_col = test_size * test_nw;
+        int global_row = test_size * test_nw * ucell.get_npol();
+        int global_col = global_row;
         std::ofstream ofs_running;
         paraV = new Parallel_Orbitals();
         paraV->para_2d().init(global_row, global_col, nb, MPI_COMM_WORLD, false);
@@ -579,80 +696,11 @@ int main(int argc, char** argv)
     return result;
 }
 
-TEST_F(DFTUTest, LinearOccupationFlagsSurviveOperatorReconstruction)
+TEST_F(DFTUTest, LinearOccupationFeedsHamiltonianAcrossReconstruction)
 {
-    ucell.atoms[0].nwl = 2;
-    const double beta = 0.25;
-    const double density_terms = test_nw * test_nw * test_size * test_size;
-    const std::vector<double> cutoffs(1, 1.0);
-    Grid_Driver grid(0, 0);
-    for (const int nspin : {1, 2})
-    for (const bool seeded : {false, true})
-    {
-        SCOPED_TRACE(nspin);
-        SCOPED_TRACE(seeded);
-        dftu.occmat().init(ucell, {2}, nspin, 1);
-        std::vector<unsigned char>& initialized = dftu.onsite_occ_initialized();
-        initialized.assign(test_size * nspin, seeded);
-        if (seeded)
-        {
-            // Match file initialization: seed the live matrix and flags only.
-            for (int atom = 0; atom < test_size; ++atom)
-            for (int spin = 0; spin < nspin; ++spin)
-            {
-                dftu.occmat().set_flat(atom, 2, spin, std::vector<double>(25, 0.12));
-            }
-        }
-        std::vector<ModuleBase::Vector3<double>> kvec(nspin, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
-        hamilt::HS_Matrix_K<double> hsk(paraV, true);
-        module_dm::DensityMatrix<double, double> dm(paraV, nspin, nspin);
-        dm.init_dmr(*HR);
-        for (int round = 0; round < 3; ++round)
-        {
-            SCOPED_TRACE(round);
-            if (round == 2)
-            {
-                // An external change must be read from OccupationMatrix, not hidden history.
-                for (int atom = 0; atom < test_size; ++atom)
-                for (int spin = 0; spin < nspin; ++spin)
-                {
-                    dftu.occmat().set_flat(atom, 2, spin, std::vector<double>(25, 0.02));
-                }
-            }
-            // The same DFT+U object owns occupation and flags across operator rebuilds.
-            hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
-                &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, nspin,
-                onsite_radius_test, &dm);
-            op.set_occupation_linear_mixing(beta, initialized);
-            for (int spin = 0; spin < nspin; ++spin)
-            {
-                const double projected = round == 0 ? 0.08 : 0.04;
-                const double degeneracy = nspin == 1 ? 2.0 : 1.0;
-                const double density = degeneracy * projected / density_terms;
-                std::vector<double>& matrix = dm.get_dmk_vec()[spin];
-                std::fill(matrix.begin(), matrix.end(), density);
-            }
-            dm.cal_dmr(-1);
-            dftu.set_occmat_stale();
-            for (int spin = 0; spin < nspin; ++spin)
-            {
-                HR->set_zero();
-                op.contributeHR();
-                const double first = seeded ? 0.11 : 0.08;
-                const double second = seeded ? 0.0925 : 0.07;
-                const double expected = round == 0 ? first : (round == 1 ? second : 0.025);
-                for (int atom = 0; atom < test_size; ++atom)
-                {
-                    EXPECT_EQ(initialized[atom * nspin + spin], 1);
-                    for (int entry = 0; entry < 25; ++entry)
-                    {
-                        EXPECT_NEAR(occ_mat_c(atom, spin, entry), expected, 1e-11);
-                    }
-                }
-            }
-        }
-    }
-    dftu.set_occmat_stale();
+    check_onsite_linear_mixing<double>(1);
+    check_onsite_linear_mixing<double>(2);
+    check_onsite_linear_mixing<std::complex<double>>(4);
 }
 
 TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
@@ -674,23 +722,19 @@ TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
     dftu.occmat().data()[0][2][0].create(4, 4);
     dftu.occmat().set_flat(0, 2, 0, std::vector<double>(16, 0.12));
     dftu.set_occmat_stale();
-    for (const bool seeded : {false, true})
-    {
-        SCOPED_TRACE(seeded);
-        std::vector<unsigned char>& initialized = dftu.onsite_occ_initialized();
-        initialized.assign(test_size, seeded);
-        hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
-            &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, 1,
-            onsite_radius_test, &dm);
-        op.set_occupation_linear_mixing(0.25, initialized);
-        EXPECT_EXIT(
-            {
-                // WARNING_QUIT writes stdout; death-test diagnostics match stderr.
-                std::cout.clear();
-                std::cout.rdbuf(std::cerr.rdbuf());
-                op.contributeHR();
-            },
-            ::testing::ExitedWithCode(1),
-            "LCAO occupation mixing block size changed");
-    }
+    std::vector<unsigned char>& initialized = dftu.onsite_occ_initialized();
+    initialized.assign(test_size, 0);
+    hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
+        &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, 1,
+        onsite_radius_test, &dm);
+    op.set_occupation_linear_mixing(0.25, initialized);
+    EXPECT_EXIT(
+        {
+            // WARNING_QUIT writes stdout; death-test diagnostics match stderr.
+            std::cout.clear();
+            std::cout.rdbuf(std::cerr.rdbuf());
+            op.contributeHR();
+        },
+        ::testing::ExitedWithCode(1),
+        "LCAO occupation mixing block size changed");
 }

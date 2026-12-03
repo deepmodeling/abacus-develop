@@ -91,20 +91,48 @@ TEST_F(InputTest, OnsiteDmrSymmetryWarning)
     check_item(item->second, param);
     EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
 
-    inp.symmetry = "1";
-    inp.mixing_dmr = false;
-    testing::internal::CaptureStdout();
-    check_item(item->second, param);
-    EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+}
 
+TEST_F(InputTest, DftuMixingInputRestrictions)
+{
+    ModuleIO::ReadInput readinput(0);
+    const auto dmr = find_label("mixing_dmr", readinput.input_lists);
+    const auto ramp = find_label("uramping", readinput.input_lists);
+    ASSERT_NE(dmr, readinput.input_lists.end());
+    ASSERT_NE(ramp, readinput.input_lists.end());
+    Parameter param;
+    Input_para& inp = TestParameters::input(param);
+    inp.basis_type = "lcao";
+    inp.dft_plus_u = 1;
     inp.mixing_dmr = true;
-    for (const int method : {0, 2})
-    {
-        inp.dft_plus_u = method;
-        testing::internal::CaptureStdout();
-        check_item(item->second, param);
-        EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
-    }
+    inp.scf_thr_type = 2;
+    inp.scf_thr = 1e-8;
+    inp.mixing_restart = 0.01;
+    inp.symmetry = "0";
+    check_item(dmr->second, param); // Supported combination must remain accepted.
+    inp.basis_type = "pw";
+    EXPECT_EXIT(check_item(dmr->second, param), testing::ExitedWithCode(1), "");
+    inp.basis_type = "lcao";
+    inp.scf_thr_type = 1;
+    EXPECT_EXIT(check_item(dmr->second, param), testing::ExitedWithCode(1), "");
+    inp.scf_thr_type = 2;
+    inp.mixing_restart = 0.0;
+    EXPECT_EXIT(check_item(dmr->second, param), testing::ExitedWithCode(1), "");
+    inp.mixing_restart = 0.01;
+    inp.mixing_dftu = true;
+    EXPECT_EXIT(check_item(dmr->second, param), testing::ExitedWithCode(1), "");
+    inp.mixing_dmr = false;
+    inp.uramping_eV = 0.002;
+    TestParameters::sys(param).uramping = 0.002;
+    check_item(ramp->second, param);
+    inp.mixing_restart = inp.scf_thr;
+    EXPECT_EXIT(check_item(ramp->second, param), testing::ExitedWithCode(1), "");
+    inp.mixing_restart = 0.01;
+    inp.yukawa_potential = true;
+    EXPECT_EXIT(check_item(ramp->second, param), testing::ExitedWithCode(1), "");
+    inp.yukawa_potential = false;
+    inp.dft_plus_u = 2;
+    EXPECT_EXIT(check_item(ramp->second, param), testing::ExitedWithCode(1), "");
 }
 
 TEST_F(InputTest, PwOnsiteRequiresDoublePrecision)

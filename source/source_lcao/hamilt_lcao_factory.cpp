@@ -59,8 +59,14 @@ void add_dftu_op(Operator<TK>*& ops,
                                                 inp.nspin, inp.onsite_radius, DM_in,
                                                 inp.dftu_dc, inp.dftu_alpha);
         onsite->set_kv(kv);
-        if (inp.mixing_dftu && !p_dftu->onsite_occ_initialized().empty())
+        if (inp.mixing_dftu)
         {
+            const int occupation_spins = inp.nspin == 2 ? 2 : 1;
+            const std::size_t blocks = ucell.nat * occupation_spins;
+            if (p_dftu->onsite_occ_initialized().size() != blocks)
+            {
+                ModuleBase::WARNING_QUIT("add_dftu_op", "Onsite occupation mixing flags are not initialized");
+            }
             onsite->set_occupation_linear_mixing(inp.mixing_beta,
                                                 p_dftu->onsite_occ_initialized());
         }

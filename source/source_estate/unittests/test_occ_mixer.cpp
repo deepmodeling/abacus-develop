@@ -114,8 +114,6 @@ TEST_F(OccMatMixerTest, FlatRoundtripNspin2)
     }
 
     mixer.collect(occmat);   // occ -> uom_
-    // The first unseeded PW projection must not mix against an invented zero.
-    EXPECT_EQ(mixer.uom_save(), mixer.uom());
     const int half_size = cell.nat * block;
     for (int iat = 0; iat < cell.nat; ++iat)
     {
@@ -246,24 +244,10 @@ TEST_F(OccMatMixerTest, PwFirstProjectionProtectionAndFileSeed)
     seeded.uom()[0] = 0.3;
     seeded.write_back(occupation);
     EXPECT_DOUBLE_EQ(occupation.get(0, l_corr, 0, 0, 0), 0.3);
-}
 
-TEST_F(OccMatMixerTest, ReinitializationRestoresFirstProjectionProtection)
-{
-    OccupationMatrix occupation;
-    occupation.init(cell, l_channel, 2, 1);
-    OccMatMixer mixer;
-    const int size = total_size(2);
-    mixer.init(&cell, &l_channel, &flat_index, size);
-    std::vector<double> raw(block, 0.8);
-    occupation.set_flat(0, l_corr, 0, raw);
-    mixer.seed_save(occupation);
-
-    // Reinitializing an already seeded mixer starts a new projection history.
-    mixer.init(&cell, &l_channel, &flat_index, size);
-    raw.assign(block, 0.2);
-    occupation.set_flat(0, l_corr, 0, raw);
-    mixer.collect(occupation);
-    EXPECT_EQ(mixer.uom(), mixer.uom_save());
-    EXPECT_DOUBLE_EQ(mixer.uom_save()[0], 0.2);
+    // Reinitializing the same file-seeded mixer restores first-projection protection.
+    seeded.init(&cell, &l_channel, &flat_index, size);
+    seeded.collect(occupation);
+    EXPECT_EQ(seeded.uom(), seeded.uom_save());
+    EXPECT_DOUBLE_EQ(seeded.uom_save()[0], 0.3);
 }

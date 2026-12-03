@@ -162,28 +162,6 @@ TEST_F(DFTUBaseTest, InitBaseSeedsURampingState)
     EXPECT_FALSE(dftu.u_converged());
 }
 
-
-TEST_F(DFTUBaseTest, SmallPositiveRampClampsAndRequiresTarget)
-{
-    Plus_U_Base dftu;
-    const std::vector<int> channels = {2};
-    const std::vector<double> target = {0.005};
-    dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
-                   target, 0.002, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
-    EXPECT_FALSE(dftu.u_converged());
-    dftu.uramping_update();
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.002);
-    dftu.uramping_update();
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.004);
-    EXPECT_FALSE(dftu.u_converged());
-    dftu.uramping_update();
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
-    EXPECT_TRUE(dftu.u_converged());
-    dftu.uramping_update();
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
-}
-
 // PW can restart charge mixing while DeltaSpin still blocks U advancement.
 // LCAO and unconstrained PW use the same stage interface with permission true.
 TEST_F(DFTUBaseTest, URampingStageSeparatesRestartPermissionAndActualAdvance)
@@ -194,6 +172,7 @@ TEST_F(DFTUBaseTest, URampingStageSeparatesRestartPermissionAndActualAdvance)
     dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
                    target, 0.002, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
     std::ostringstream notice;
+    EXPECT_FALSE(dftu.u_converged());
 
     const Plus_U_Base::URampingStatus blocked = dftu.update_uramping_stage(true, false, notice);
     EXPECT_TRUE(blocked.active);
@@ -226,10 +205,12 @@ TEST_F(DFTUBaseTest, URampingStageSeparatesRestartPermissionAndActualAdvance)
     EXPECT_TRUE(second.advanced);
     EXPECT_FALSE(second.at_target);
     EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.004);
+    EXPECT_FALSE(dftu.u_converged());
     const Plus_U_Base::URampingStatus final = dftu.update_uramping_stage(true, true, notice);
     EXPECT_TRUE(final.advanced);
     EXPECT_TRUE(final.at_target);
     EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
+    EXPECT_TRUE(dftu.u_converged());
     const Plus_U_Base::URampingStatus unchanged = dftu.update_uramping_stage(true, true, notice);
     EXPECT_FALSE(unchanged.advanced);
     EXPECT_TRUE(unchanged.at_target);
