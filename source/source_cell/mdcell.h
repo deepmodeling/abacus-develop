@@ -29,16 +29,6 @@ class CommunicationDomain;
 class MDCell : public BaseCell
 {
 public:
-    /**
-     * @brief Select whether synchronization preserves UnitCell velocities or updates them from MD.
-     * PW RT-TDDFT retains accepted velocities during the MD drift and receives full velocities at step completion.
-     */
-    enum class VelSync
-    {
-        preserve,
-        update
-    };
-
     MDCell();
     ~MDCell();
     MDCell(MDCell&&);
@@ -64,8 +54,8 @@ public:
     const NeighborSearch& neighbor_search() const;
     void set_lattice_geometry(const ModuleBase::Matrix3& latvec, double lat0);
     void refresh_cart_from_frac();
-    //! Synchronize atomic state with explicit velocity handling; mark position updates only when requested.
-    void sync_backing_unitcell(const bool positions_updated, const VelSync vel_sync);
+    //! Synchronize the complete MD state; mark position updates only when requested.
+    void sync_backing_unitcell(const bool positions_updated);
 
     //! Assign type-major forces in Hartree/Bohr to the atoms owned by this rank.
     void set_forces(const ModuleBase::matrix &forces);
@@ -107,15 +97,14 @@ private:
     void clear_ghost_exchange_plan_();
     void set_ghost_exchange_plan_(const GhostExchangePlan& plan);
     void sync_backing_unitcell_geometry_();
-    //! Collect selected atom fields in type-major order; preserve leaves the velocity buffer empty.
+    //! Collect positions, velocities, displacements and constraints in type-major order.
     void collect_md(
         std::vector<double> *cart,
         std::vector<double> *frac,
         std::vector<double> *vel,
         std::vector<double> *disp,
         std::vector<int> *shift,
-        std::vector<int> *mbl,
-        const VelSync vel_sync) const;
+        std::vector<int> *mbl) const;
     void clear_forces_(std::vector<LocalAtom>& atoms);
     static double wrap_fractional_(double value);
 

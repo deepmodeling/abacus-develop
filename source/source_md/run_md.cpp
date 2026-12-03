@@ -125,11 +125,6 @@ void md_line(
     std::function<void(int, const std::string &, bool, bool)> write_stru_frame =
         [&](const int current_step, const std::string &filename, const bool append, const bool include_force)
     {
-        if (mdcell.has_backing_unitcell())
-        {
-            const bool positions_updated = false;
-            mdcell.sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
-        }
         const int stru_step = current_step + 1;
         const std::string frame_comment = "# MD step " + std::to_string(stru_step) + "\n\n";
         mdcell::print_stru_file(mdcell, mdcell.stru_meta(), filename, frame_comment, append, include_force);
@@ -226,7 +221,12 @@ void md_line(
             MD_func::compute_stress(mdcell, param_in.inp.cal_stress, mdrun->virial, mdrun->stress);
         }
 
-        // PW RT-TDDFT refreshes velocity-dependent endpoint results after both Verlet halves, before output.
+        // Publish the completed MD state before optional endpoint evaluation and output.
+        if (mdcell.has_backing_unitcell())
+        {
+            const bool positions_updated = false;
+            mdcell.sync_backing_unitcell(positions_updated);
+        }
         MD_func::finish_step(ion_end, mdrun->step_, &mdcell, &mdrun->potential);
 
         // Keep thermodynamic state current even on steps that do not print a table.

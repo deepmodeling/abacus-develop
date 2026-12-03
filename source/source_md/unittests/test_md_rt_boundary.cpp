@@ -156,7 +156,7 @@ TEST_P(MdRtBoundaryTest, SavedStateSurvivesWrappingMigrationAndRepeatedSync)
             atom.vel = drift * cell.latvec * cell.lat0;
         }
         integrator.first_half(log);
-        mdcell.sync_backing_unitcell(true, MDCell::VelSync::update);
+        mdcell.sync_backing_unitcell(true);
         if (step == 0)
         {
             ASSERT_NO_FATAL_FAILURE(expect_hybrid_fold_correction(saved_field));
@@ -165,7 +165,7 @@ TEST_P(MdRtBoundaryTest, SavedStateSurvivesWrappingMigrationAndRepeatedSync)
         for (int repeat = 0; repeat < 2; ++repeat)
         {
             const bool positions_updated = repeat == 0;
-            mdcell.sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
+            mdcell.sync_backing_unitcell(positions_updated);
             const int crossing = step == 0 ? 1 : 0;
             EXPECT_EQ(type.boundary_shift[0].x, -crossing);
             EXPECT_EQ(type.boundary_shift[1].x, crossing);

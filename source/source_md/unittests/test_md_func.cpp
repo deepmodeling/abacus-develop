@@ -319,6 +319,11 @@ TEST_F(MD_func_test, init_vel_restart_allows_zero_stru_velocities)
 
 TEST_F(MD_func_test, init_vel_scales_nonzero_stru_velocities_to_target_temperature)
 {
+    std::vector<std::vector<ModuleBase::Vector3<double>>> initial_vel(ucell.ntype);
+    for (int it = 0; it < ucell.ntype; ++it)
+    {
+        initial_vel[it] = ucell.atoms[it].vel;
+    }
     MDCell mdcell;
     DomainDecomposition decomp;
     initialize_mdcell_from_ucell(mdcell, ucell, decomp);
@@ -329,6 +334,12 @@ TEST_F(MD_func_test, init_vel_scales_nonzero_stru_velocities_to_target_temperatu
     const double current = MD_func::current_temp(kinetic, mdcell, frozen_freedom);
     EXPECT_NEAR(current, temperature, 1e-12);
 
+    for (int it = 0; it < ucell.ntype; ++it)
+    {
+        EXPECT_EQ(ucell.atoms[it].vel, initial_vel[it]);
+    }
+    const bool positions_updated = false;
+    mdcell.sync_backing_unitcell(positions_updated);
     for (const LocalAtom &atom : mdcell.owned_atoms())
     {
         const ModuleBase::Vector3<double> &velocity = ucell.atoms[atom.type].vel[atom.type_index];

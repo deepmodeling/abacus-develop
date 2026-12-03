@@ -1,6 +1,5 @@
 #include "md_func.h"
 #include "source_cell/dom_decomp.h"
-#include "source_cell/update_cell.h"
 
 #include "source_base/global_variable.h"
 #include "source_base/parallel_cell.h"
@@ -213,7 +212,7 @@ void init_vel(
 {
     if (mdcell.has_backing_unitcell())
     {
-        UnitCell &unit = mdcell.backing_unitcell();
+        const UnitCell &unit = mdcell.backing_unitcell();
         std::vector<double> masses(static_cast<std::size_t>(unit.nat), 0.0);
         std::vector<ModuleBase::Vector3<int>> mobile(static_cast<std::size_t>(unit.nat));
         std::vector<ModuleBase::Vector3<double>> velocities(static_cast<std::size_t>(unit.nat));
@@ -266,11 +265,17 @@ void init_vel(
                 velocities.data());
         }
 
-        // PW RT-TDDFT reads UnitCell velocities during initialization, including MD's rescaling and constraints.
-        unitcell::update_vel(velocities.data(), unit.ntype, unit.nat, unit.atoms);
+        // Assign the type-major initial velocities to the atoms owned by this rank.
+        const int noff = unit.ntype + 1;
+        std::vector<int> offsets(noff, 0);
+        for (int it = 0; it < unit.ntype; ++it)
+        {
+            offsets[it + 1] = offsets[it] + unit.atoms[it].na;
+        }
         for (LocalAtom &atom : mdcell.owned_atoms())
         {
-            atom.vel = unit.atoms[atom.type].vel[atom.type_index];
+            const int iat = offsets[atom.type] + atom.type_index;
+            atom.vel = velocities[iat];
         }
         return;
     }
@@ -379,9 +384,6 @@ void finish_step(
         return;
     }
 
-    // Publish the completed MD velocities before the PW RT-TDDFT endpoint evaluator reads the cell.
-    const bool positions_updated = false;
-    cell->sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
     UnitCell &ucell = cell->backing_unitcell();
     ModuleBase::matrix force;
     double energy = 0.0;
@@ -427,11 +429,7 @@ void force_virial(
         // The caller reports whether positions drifted in this run; the
         // initial force evaluation (also of a restarted run) passes false so
         // the charge-extrapolation history only advances after an MD drift.
-        // Endpoint solvers retain accepted full-step velocities until finish_step.
-        // Other solvers use the current MD velocities for electronic propagation.
-        const ModuleMD::IonEndpoint *ion_end = dynamic_cast<ModuleMD::IonEndpoint *>(p_esolver);
-        const MDCell::VelSync vel_sync = ion_end == nullptr ? MDCell::VelSync::update : MDCell::VelSync::preserve;
-        mdcell.sync_backing_unitcell(positions_updated, vel_sync);
+        mdcell.sync_backing_unitcell(positions_updated);
 
         p_esolver->runner(ucell, istep);
         potential = 0.5 * p_esolver->cal_energy();

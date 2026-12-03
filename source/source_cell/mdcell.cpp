@@ -196,7 +196,7 @@ void MDCell::set_forces(const ModuleBase::matrix &forces)
     }
 }
 
-void MDCell::sync_backing_unitcell(const bool positions_updated, const VelSync vel_sync)
+void MDCell::sync_backing_unitcell(const bool positions_updated)
 {
     if (backing_unitcell_ == nullptr)
     {
@@ -218,7 +218,7 @@ void MDCell::sync_backing_unitcell(const bool positions_updated, const VelSync v
         std::vector<double> disp;
         std::vector<int> shift;
         std::vector<int> mbl;
-        collect_md(&cart, &frac, &vel, &disp, &shift, &mbl, vel_sync);
+        collect_md(&cart, &frac, &vel, &disp, &shift, &mbl);
         int id = 0;
         for (int it = 0; it < backing_unitcell_->ntype; ++it)
         {
@@ -230,10 +230,7 @@ void MDCell::sync_backing_unitcell(const bool positions_updated, const VelSync v
                     const int pos = 3 * id + axis;
                     atoms.tau[ia][axis] = cart[pos];
                     atoms.taud[ia][axis] = frac[pos];
-                    if (vel_sync == VelSync::update)
-                    {
-                        atoms.vel[ia][axis] = vel[pos];
-                    }
+                    atoms.vel[ia][axis] = vel[pos];
                     atoms.dis[ia][axis] = disp[pos];
                     atoms.boundary_shift[ia][axis] = shift[pos];
                     atoms.mbl[ia][axis] = mbl[pos];
@@ -255,10 +252,7 @@ void MDCell::sync_backing_unitcell(const bool positions_updated, const VelSync v
         backing_unitcell_->atoms[atom.type].taud[atom.type_index] = atom.frac;
         backing_unitcell_->atoms[atom.type].dis[atom.type_index] = atom.displacement;
         backing_unitcell_->atoms[atom.type].boundary_shift[atom.type_index] = atom.boundary_shift;
-        if (vel_sync == VelSync::update)
-        {
-            backing_unitcell_->atoms[atom.type].vel[atom.type_index] = atom.vel;
-        }
+        backing_unitcell_->atoms[atom.type].vel[atom.type_index] = atom.vel;
         backing_unitcell_->atoms[atom.type].mbl[atom.type_index] = atom.mbl;
     }
     if (positions_updated)
@@ -324,8 +318,7 @@ void MDCell::collect_md(std::vector<double>* cart,
                         std::vector<double>* vel,
                         std::vector<double>* disp,
                         std::vector<int>* shift,
-                        std::vector<int>* mbl,
-                        const VelSync vel_sync) const
+                        std::vector<int>* mbl) const
 {
     // Use type-major indices shared by UnitCell synchronization and read-only ionic sampling.
     const std::vector<std::int64_t>& counts = type_atom_counts_;
@@ -341,8 +334,7 @@ void MDCell::collect_md(std::vector<double>* cart,
 
     cart->assign(nxyz, 0.0);
     frac->assign(nxyz, 0.0);
-    const int nvel = vel_sync == VelSync::update ? nxyz : 0;
-    vel->assign(nvel, 0.0);
+    vel->assign(nxyz, 0.0);
     disp->assign(nxyz, 0.0);
     shift->assign(nxyz, 0);
     mbl->assign(nxyz, 0);
@@ -357,10 +349,7 @@ void MDCell::collect_md(std::vector<double>* cart,
             const int pos = 3 * id + axis;
             (*cart)[pos] = atom.cart[axis];
             (*frac)[pos] = atom.frac[axis];
-            if (vel_sync == VelSync::update)
-            {
-                (*vel)[pos] = atom.vel[axis];
-            }
+            (*vel)[pos] = atom.vel[axis];
             (*disp)[pos] = atom.displacement[axis];
             (*shift)[pos] = atom.boundary_shift[axis];
             (*mbl)[pos] = atom.mbl[axis];
@@ -379,10 +368,7 @@ void MDCell::collect_md(std::vector<double>* cart,
     int* owner_data = owners.data();
     domain.sum(cart_data, nxyz);
     domain.sum(frac_data, nxyz);
-    if (vel_sync == VelSync::update)
-    {
-        domain.sum(vel_data, nxyz);
-    }
+    domain.sum(vel_data, nxyz);
     domain.sum(disp_data, nxyz);
     domain.sum(shift_data, nxyz);
     domain.sum(mbl_data, nxyz);

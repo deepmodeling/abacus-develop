@@ -217,7 +217,7 @@ TEST_F(MdBoundaryTest, MatchesLegacyWrappingThroughMigrationAndRepeatedSync)
         }
         // Before migration, rank zero and the other nonowners can be empty.
         backing.ionic_position_updated = false;
-        cell.sync_backing_unitcell(true, MDCell::VelSync::update);
+        cell.sync_backing_unitcell(true);
         expect_backing_state(true);
         decomposition.migrate_owned_atoms(cell);
         int migrated = 0;
@@ -240,7 +240,7 @@ TEST_F(MdBoundaryTest, MatchesLegacyWrappingThroughMigrationAndRepeatedSync)
         {
             expect_local_state(ghost);
         }
-        // Restart output may synchronize the same MD step a second time.
+        // Repeated publication of the same MD state preserves the boundary displacement.
         for (int repeat = 0; repeat < 2; ++repeat)
         {
             const bool positions_updated = repeat == 0;
@@ -248,7 +248,7 @@ TEST_F(MdBoundaryTest, MatchesLegacyWrappingThroughMigrationAndRepeatedSync)
             {
                 backing.ionic_position_updated = false;
             }
-            cell.sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
+            cell.sync_backing_unitcell(positions_updated);
             expect_backing_state(true);
         }
         const int crossing = step == 0 ? 1 : 0;
@@ -317,34 +317,33 @@ TEST_F(MdBoundaryTest, InitialSyncPreservesPositionUpdateState)
     for (const bool initial_state : {false, true})
     {
         backing.ionic_position_updated = initial_state;
-        cell.sync_backing_unitcell(positions_updated, MDCell::VelSync::update);
+        cell.sync_backing_unitcell(positions_updated);
         expect_backing_state(initial_state);
     }
 }
 
-TEST_F(MdBoundaryTest, VelocitySyncPreservesAcceptedOrPublishesCompletedVelocities)
+TEST_F(MdBoundaryTest, VelocitySyncPublishesCurrentMdState)
 {
     const ModuleBase::Vector3<double> accepted(0.1, -0.2, 0.3);
     for (int index = 0; index < 4; ++index)
     {
         backing_types[0].vel[index] = accepted;
     }
-    for (LocalAtom &atom : cell.owned_atoms())
+    backing.ionic_position_updated = false;
+    for (int step = 0; step < 2; ++step)
     {
-        atom.vel = velocity_for(atom.type_index, 1);
-    }
-    cell.sync_backing_unitcell(true, MDCell::VelSync::preserve);
-    EXPECT_TRUE(backing.ionic_position_updated);
-    for (int index = 0; index < 4; ++index)
-    {
-        EXPECT_DOUBLE_EQ((backing_types[0].vel[index] - accepted).norm2(), 0.0);
-    }
-
-    cell.sync_backing_unitcell(false, MDCell::VelSync::update);
-    for (int index = 0; index < 4; ++index)
-    {
-        const ModuleBase::Vector3<double> completed = velocity_for(index, 1);
-        EXPECT_DOUBLE_EQ((backing_types[0].vel[index] - completed).norm2(), 0.0);
+        for (LocalAtom &atom : cell.owned_atoms())
+        {
+            atom.vel = velocity_for(atom.type_index, step);
+        }
+        const bool positions_updated = step == 0;
+        cell.sync_backing_unitcell(positions_updated);
+        EXPECT_TRUE(backing.ionic_position_updated);
+        for (int index = 0; index < 4; ++index)
+        {
+            const ModuleBase::Vector3<double> current = velocity_for(index, step);
+            EXPECT_DOUBLE_EQ((backing_types[0].vel[index] - current).norm2(), 0.0);
+        }
     }
 }
 } // namespace
