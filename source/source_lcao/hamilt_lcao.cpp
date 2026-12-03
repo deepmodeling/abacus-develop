@@ -1,6 +1,5 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/hamilt_lcao_factory.h"
-#include "source_lcao/module_dftu/dftu_nao_op.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/dftu_base.h"
@@ -25,19 +24,6 @@
 
 namespace hamilt
 {
-
-template <typename TK, typename TR>
-void HamiltLCAO<TK, TR>::set_onsite_occupation_linear_mixing(const double beta,
-                                                         std::vector<unsigned char>& initialized)
-{
-    for (Operator<TK>* node = this->ops; node != nullptr; node = node->next_op)
-    {
-        // The factory appends one onsite +U node with its own calculation type.
-        DFTU_onsite<OperatorLCAO<TK, TR>>* onsite
-            = dynamic_cast<DFTU_onsite<OperatorLCAO<TK, TR>>*>(node);
-        if (onsite != nullptr) { onsite->set_occupation_linear_mixing(beta, initialized); }
-    }
-}
 
 template <typename TK, typename TR>
 HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
@@ -85,7 +71,8 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
                                const Exx_Info& exx_info,
                                const Input_para& inp,
                                const bool load_exx_flag,
-                               TD_info* td_info)
+                               TD_info* td_info,
+                               std::vector<unsigned char>* onsite_occ_linear_initialized)
     : basis_(basis), layout_(layout)
 {
     this->classname = "HamiltLCAO";
@@ -130,14 +117,16 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
     {
         bundle = build_gamma_ops<TK, TR>(ucell, grid_d, paraV, basis, layout, pot_in, two_center_bundle,
                                          orb, DM_in, p_dftu, deepks, inp, pot_register_in,
-                                         this->kv, this->hsk.get(), this->hR.get(), this->sR.get());
+                                         this->kv, this->hsk.get(), this->hR.get(), this->sR.get(),
+                                         onsite_occ_linear_initialized);
     }
     // multi-k-points case to initialize HamiltLCAO, ops will be used
     else if (std::is_same<TK, std::complex<double>>::value)
     {
         bundle = build_multik_ops<TK, TR>(ucell, grid_d, paraV, basis, layout, pot_in, two_center_bundle,
                                           orb, DM_in, p_dftu, deepks, inp, pot_register_in,
-                                          this->kv, this->hsk.get(), this->hR.get(), this->sR.get(), td_info);
+                                          this->kv, this->hsk.get(), this->hR.get(), this->sR.get(), td_info,
+                                          onsite_occ_linear_initialized);
     }
     this->getOperator() = bundle.ops;
 #ifdef __MLALGO

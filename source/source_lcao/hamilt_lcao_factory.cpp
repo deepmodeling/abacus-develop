@@ -45,20 +45,27 @@ void add_dftu_op(Operator<TK>*& ops,
                  const Input_para& inp,
                  const K_Vectors* kv,
                  HS_Matrix_K<TK>* hsk,
-                 HContainer<TR>* hR)
+                 HContainer<TR>* hR,
+                 std::vector<unsigned char>* onsite_occ_linear_initialized)
 {
     Operator<TK>* plus_u = nullptr;
     if (inp.dft_plus_u == 1)
     {
         // radius-adjustable localized projections (with onsite_radius)
-        plus_u = new DFTU_onsite<OperatorLCAO<TK, TR>>(hsk,
+        DFTU_onsite<OperatorLCAO<TK, TR>>* onsite = new DFTU_onsite<OperatorLCAO<TK, TR>>(hsk,
                                                 kv->kvec_d, hR,
                                                 ucell, &grid_d,
                                                 two_center_bundle.overlap_orb_onsite.get(),
                                                 orb.cutoffs(), p_dftu,
                                                 inp.nspin, inp.onsite_radius, DM_in,
                                                 inp.dftu_dc, inp.dftu_alpha);
-        static_cast<DFTU_onsite<OperatorLCAO<TK, TR>>*>(plus_u)->set_kv(kv);
+        onsite->set_kv(kv);
+        if (inp.mixing_dftu && onsite_occ_linear_initialized != nullptr
+            && !onsite_occ_linear_initialized->empty())
+        {
+            onsite->set_occupation_linear_mixing(inp.mixing_beta, *onsite_occ_linear_initialized);
+        }
+        plus_u = onsite;
     }
     else if (inp.dft_plus_u == 2)
     {
@@ -128,7 +135,8 @@ LcaoOpsBundle<TK, TR> build_gamma_ops(const UnitCell& ucell,
                                       const K_Vectors* kv,
                                       HS_Matrix_K<TK>* hsk,
                                       HContainer<TR>* hR,
-                                      HContainer<TR>* sR)
+                                      HContainer<TR>* sR,
+                                      std::vector<unsigned char>* onsite_occ_linear_initialized)
 {
     LcaoOpsBundle<TK, TR> bundle;
 
@@ -196,7 +204,7 @@ LcaoOpsBundle<TK, TR> build_gamma_ops(const UnitCell& ucell,
     if (inp.dft_plus_u)
     {
         add_dftu_op<TK, TR>(ops, ucell, grid_d, two_center_bundle, orb, DM_in,
-                            p_dftu, inp, kv, hsk, hR);
+                            p_dftu, inp, kv, hsk, hR, onsite_occ_linear_initialized);
     }
 
     bundle.ops = dynamic_cast<OperatorLCAO<TK, TR>*>(ops);
@@ -222,7 +230,8 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
                                        HS_Matrix_K<TK>* hsk,
                                        HContainer<TR>* hR,
                                        HContainer<TR>* sR,
-                                       TD_info* td_info)
+                                       TD_info* td_info,
+                                       std::vector<unsigned char>* onsite_occ_linear_initialized)
 {
     LcaoOpsBundle<TK, TR> bundle;
 
@@ -340,7 +349,7 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
     if (inp.dft_plus_u)
     {
         add_dftu_op<TK, TR>(ops, ucell, grid_d, two_center_bundle, orb, DM_in,
-                            p_dftu, inp, kv, hsk, hR);
+                            p_dftu, inp, kv, hsk, hR, onsite_occ_linear_initialized);
     }
     if (inp.sc_mag_switch)
     {
@@ -369,7 +378,7 @@ template LcaoOpsBundle<double, double> build_gamma_ops<double, double>(
     elecstate::Potential*, const TwoCenterBundle&, const LCAO_Orbitals&,
     module_dm::DensityMatrix<double, double>*, Plus_U_Base*, Setup_DeePKS<double>&,
     const Input_para&, const std::vector<std::string>&, const K_Vectors*,
-    HS_Matrix_K<double>*, HContainer<double>*, HContainer<double>*);
+    HS_Matrix_K<double>*, HContainer<double>*, HContainer<double>*, std::vector<unsigned char>*);
 
 template LcaoOpsBundle<double, double> build_multik_ops<double, double>(
     const UnitCell&, const Grid_Driver&, const Parallel_Orbitals*,
@@ -377,7 +386,7 @@ template LcaoOpsBundle<double, double> build_multik_ops<double, double>(
     elecstate::Potential*, const TwoCenterBundle&, const LCAO_Orbitals&,
     module_dm::DensityMatrix<double, double>*, Plus_U_Base*, Setup_DeePKS<double>&,
     const Input_para&, const std::vector<std::string>&, const K_Vectors*,
-    HS_Matrix_K<double>*, HContainer<double>*, HContainer<double>*, TD_info*);
+    HS_Matrix_K<double>*, HContainer<double>*, HContainer<double>*, TD_info*, std::vector<unsigned char>*);
 
 template LcaoOpsBundle<std::complex<double>, double> build_gamma_ops<std::complex<double>, double>(
     const UnitCell&, const Grid_Driver&, const Parallel_Orbitals*,
@@ -386,7 +395,7 @@ template LcaoOpsBundle<std::complex<double>, double> build_gamma_ops<std::comple
     module_dm::DensityMatrix<std::complex<double>, double>*, Plus_U_Base*,
     Setup_DeePKS<std::complex<double>>&, const Input_para&,
     const std::vector<std::string>&, const K_Vectors*,
-    HS_Matrix_K<std::complex<double>>*, HContainer<double>*, HContainer<double>*);
+    HS_Matrix_K<std::complex<double>>*, HContainer<double>*, HContainer<double>*, std::vector<unsigned char>*);
 
 template LcaoOpsBundle<std::complex<double>, double> build_multik_ops<std::complex<double>, double>(
     const UnitCell&, const Grid_Driver&, const Parallel_Orbitals*,
@@ -395,7 +404,7 @@ template LcaoOpsBundle<std::complex<double>, double> build_multik_ops<std::compl
     module_dm::DensityMatrix<std::complex<double>, double>*, Plus_U_Base*,
     Setup_DeePKS<std::complex<double>>&, const Input_para&,
     const std::vector<std::string>&, const K_Vectors*,
-    HS_Matrix_K<std::complex<double>>*, HContainer<double>*, HContainer<double>*, TD_info*);
+    HS_Matrix_K<std::complex<double>>*, HContainer<double>*, HContainer<double>*, TD_info*, std::vector<unsigned char>*);
 
 template LcaoOpsBundle<std::complex<double>, std::complex<double>>
 build_gamma_ops<std::complex<double>, std::complex<double>>(
@@ -406,7 +415,7 @@ build_gamma_ops<std::complex<double>, std::complex<double>>(
     Setup_DeePKS<std::complex<double>>&, const Input_para&,
     const std::vector<std::string>&, const K_Vectors*,
     HS_Matrix_K<std::complex<double>>*, HContainer<std::complex<double>>*,
-    HContainer<std::complex<double>>*);
+    HContainer<std::complex<double>>*, std::vector<unsigned char>*);
 
 template LcaoOpsBundle<std::complex<double>, std::complex<double>>
 build_multik_ops<std::complex<double>, std::complex<double>>(
@@ -417,6 +426,6 @@ build_multik_ops<std::complex<double>, std::complex<double>>(
     Setup_DeePKS<std::complex<double>>&, const Input_para&,
     const std::vector<std::string>&, const K_Vectors*,
     HS_Matrix_K<std::complex<double>>*, HContainer<std::complex<double>>*,
-    HContainer<std::complex<double>>*, TD_info*);
+    HContainer<std::complex<double>>*, TD_info*, std::vector<unsigned char>*);
 
 } // namespace hamilt

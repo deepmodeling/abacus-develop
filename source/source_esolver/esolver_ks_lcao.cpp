@@ -220,16 +220,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     if (this->p_hamilt == nullptr)
     {
         const bool load_exx_flag = !GlobalC::restart.info_load.restart_exx && GlobalC::restart.info_load.load_H;
-        hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = new hamilt::HamiltLCAO<TK, TR>(
+        this->p_hamilt = new hamilt::HamiltLCAO<TK, TR>(
             ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec->pot, this->kv,
             two_center_bundle_, orb_, this->dmat.dm, this->dftu_.get(), this->deepks, istep, exx_nao, this->exx_info_,
-            *this->inp_, load_exx_flag, this->get_td_info());
-        if (!this->onsite_occ_linear_initialized_.empty())
-        {
-            hamilt_lcao->set_onsite_occupation_linear_mixing(this->inp_->mixing_beta,
-                                                           this->onsite_occ_linear_initialized_);
-        }
-        this->p_hamilt = hamilt_lcao;
+            *this->inp_, load_exx_flag, this->get_td_info(), &this->onsite_occ_linear_initialized_);
     }
 
     // 7) for each ionic step, the overlap <phi|alpha> must be rebuilt

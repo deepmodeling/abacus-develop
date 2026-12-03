@@ -27,8 +27,13 @@ There is no mixer object or independent occupation-history storage. The LCAO
 solver retains one byte per atom/spin block across ionic/Hamiltonian rebuilds;
 file-loaded occupations initialize these flags without copying matrix data.
 Fixed `init_occ_mat=2` occupations bypass projection, mixing and write-back.
-The flags are bound to each rebuilt Hamiltonian together with the resolved
-linear mixing beta. The first unseeded projection passes through unchanged.
+The solver passes a non-owning flag pointer through Hamiltonian construction
+and both operator factories. `add_dftu_op()` binds the flags and the resolved
+`Input_para::mixing_beta` directly to the typed onsite operator alongside
+`set_kv()`, only for `dft_plus_u=1` with `mixing_dftu` and nonempty flags.
+Construction never copies or resets the flags; other construction paths may
+leave the pointer null. No post-construction operator-chain traversal is needed.
+The first unseeded projection passes through unchanged.
 This temporary implementation will be replaced when LCAO and PW occupation
 mixing are unified using the charge mixing framework. PW and legacy kernels
 are not changed or unified by this simplification.
