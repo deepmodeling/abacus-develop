@@ -632,7 +632,26 @@ TEST(PeriodicDipoleInput, RejectUnsupportedAndMalformedInputs)
         [](Input_para& input) { input.td_dipole_width[0] = -1.0; },
         [](Input_para& input) { input.td_dipole_position[0] = std::numeric_limits<double>::infinity(); },
         [](Input_para& input) { input.td_stype = 1; },
-        [](Input_para& input) { input.td_stype = 2; },
+        [](Input_para& input) { input.td_stype = 2; }
+    };
+    for (std::size_t i = 0; i < changes.size(); ++i)
+    {
+        Input_para input = dipole_input();
+        changes[i](input);
+        EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "") << "case " << i;
+    }
+
+    const ModuleIO::ReadInput reader(0);
+    const ModuleIO::InputDomain* domain = nullptr;
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        if (entry.first == "td_stype")
+        {
+            domain = &entry.second.domain;
+        }
+    }
+    ASSERT_NE(domain, nullptr);
+    const std::vector<std::function<void(Input_para&)>> setup_changes = {
         [](Input_para& input) { input.init_vecpot = true; },
         [](Input_para& input) { input.basis_type = "unsupported"; },
         [](Input_para& input) { input.mdp.md_nstep = 2; },
@@ -641,11 +660,21 @@ TEST(PeriodicDipoleInput, RejectUnsupportedAndMalformedInputs)
         [](Input_para& input) { input.symmetry = "0"; },
         [](Input_para& input) { input.symmetry = "1"; }
     };
-    for (std::size_t i = 0; i < changes.size(); ++i)
+    for (std::size_t i = 0; i < setup_changes.size(); ++i)
     {
         Input_para input = dipole_input();
-        changes[i](input);
-        EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "") << "case " << i;
+        setup_changes[i](input);
+        const ModuleIO::InputValues values = {
+            {"td_stype", ModuleIO::InputValue(input.td_stype)},
+            {"basis_type", ModuleIO::InputValue(input.basis_type)},
+            {"esolver_type", ModuleIO::InputValue(input.esolver_type)},
+            {"init_vecpot", ModuleIO::InputValue(input.init_vecpot)},
+            {"calculation", ModuleIO::InputValue(input.calculation)},
+            {"md_nstep", ModuleIO::InputValue(input.mdp.md_nstep)},
+            {"md_restart", ModuleIO::InputValue(input.mdp.md_restart)},
+            {"cal_stress", ModuleIO::InputValue(input.cal_stress)},
+            {"symmetry", ModuleIO::InputValue(input.symmetry)}};
+        EXPECT_FALSE(domain->validate_requirements("td_stype", values).empty()) << "case " << i;
     }
 }
 

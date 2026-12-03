@@ -21,19 +21,6 @@ struct FieldParameterRule
     std::size_t size;
 };
 
-void check_dipole_setup(const Input_para& input)
-{
-    const bool supported_basis = input.basis_type == "pw" || input.basis_type == "lcao";
-    if (!supported_basis || input.esolver_type != "tddft" || input.init_vecpot)
-    {
-        ModuleBase::WARNING_QUIT("ReadInput", "Periodic dipoles require analytic PW or LCAO RT-TDDFT fields (td_stype=3).");
-    }
-    if (input.calculation != "md" || input.mdp.md_nstep != 1 || input.mdp.md_restart || input.cal_stress || input.symmetry != "-1")
-    {
-        ModuleBase::WARNING_QUIT("ReadInput", "Periodic dipoles require a single MD step, no restart or stress, and symmetry=-1.");
-    }
-}
-
 void check_periodic_dipoles(const Input_para& input)
 {
     if (input.td_stype != 3)
@@ -44,7 +31,6 @@ void check_periodic_dipoles(const Input_para& input)
         }
         return;
     }
-    check_dipole_setup(input);
     const std::size_t count = input.td_ttype.size();
     if (input.td_dipole_position.size() != 3 * count || input.td_dipole_width.size() != count)
     {
@@ -674,6 +660,8 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     {
         Input_Item item("td_stype");
         item.domain.add_requirement("init_vecpot==false", "td_stype in [0, 1, 2, 3]");
+        item.domain.add_requirement("td_stype==3", "basis_type in [pw, lcao] and esolver_type==tddft and init_vecpot==false");
+        item.domain.add_requirement("td_stype==3", "calculation==md and md_nstep==1 and md_restart==false and cal_stress==false and symmetry==-1");
         item.annotation = "type of electric field in space domain";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -934,13 +922,9 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.set_availability("td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
-            for (std::string& token: tokens)
-            {
-                if (token == "default")
-                {
-                    token = std::to_string(para.input.td_tstart);
-                }
-            }
+            const std::string default_token = "default";
+            const std::string start_step = std::to_string(para.input.td_tstart);
+            std::replace(tokens.begin(), tokens.end(), default_token, start_step);
             parse_expression(tokens, para.input.td_supsine_tstart);
         };
         item.get_final_value = [](Input_Item& item, const Parameter&) {
@@ -960,13 +944,9 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.set_availability("td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
-            for (std::string& token: tokens)
-            {
-                if (token == "default")
-                {
-                    token = std::to_string(para.input.td_tend);
-                }
-            }
+            const std::string default_token = "default";
+            const std::string end_step = std::to_string(para.input.td_tend);
+            std::replace(tokens.begin(), tokens.end(), default_token, end_step);
             parse_expression(tokens, para.input.td_supsine_tend);
         };
         item.get_final_value = [](Input_Item& item, const Parameter&) {
