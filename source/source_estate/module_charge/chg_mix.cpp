@@ -1,4 +1,5 @@
 #include "chg_mix.h"
+#include "chg_dmr.h"
 #include "chg_drho.h"
 #include "chg_precond.h"
 #include "chg_rho_detail.h"
@@ -332,6 +333,18 @@ void Charge_Mixing::warn_if_dmr_history_out_of_sync() const
             "Charge and DMR mixing histories are out of sync. "
             "DMR mixing is skipped until the next mixing reset.");
     }
+}
+
+void Charge_Mixing::mix_dmr(const std::vector<double*>& dmr_out,
+                            const std::vector<const double*>& dmr_in,
+                            const int nnr)
+{
+    if (!this->has_dmr_coefficients())
+    {
+        this->warn_if_dmr_history_out_of_sync();
+        return;
+    }
+    module_charge::mix_dmr(dmr_out, dmr_in, nnr, this->mixing.get(), this->dmr_mdata, this->cfg_);
 }
 
 void Charge_Mixing::mix_uom(std::vector<double>& uom_in, std::vector<double>& uom_save_in)

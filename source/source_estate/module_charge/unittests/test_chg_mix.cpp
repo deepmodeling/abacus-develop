@@ -1,5 +1,6 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <algorithm>
 #include "../chg_mix.h"
 #include "../chg_dmr.h"
 #include "../chg_drho.h"
@@ -326,6 +327,13 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
     module_charge::init_mixing_dmr(charge_mixing.get_mixing(), charge_mixing.get_dmr_mdata(), 4,
                                   charge_mixing.get_mixing_config());
     EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+    std::vector<double> dmr_out(4, 2.0);
+    std::vector<double> dmr_in(4, 1.0);
+    std::vector<double*> outputs(1, dmr_out.data());
+    std::vector<const double*> inputs(1, dmr_in.data());
+    charge_mixing.mix_dmr(outputs, inputs, 4); // Initial equal histories: silent skip.
+    EXPECT_EQ(dmr_out, std::vector<double>(4, 2.0));
+    EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 0);
 
     Base_Mixing::Mixing_Data& rho = charge_mixing.get_rho_mdata();
     std::vector<double> rho_in(rho.length, 0.0);
@@ -342,22 +350,29 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
         charge_mixing.get_mixing()->push_data(rho, rho_in.data(), rho_out.data(), nullptr, true);
         charge_mixing.get_mixing()->cal_coef(rho, inner_product);
         ASSERT_TRUE(charge_mixing.has_dmr_coefficients());
-        std::vector<double> dmr_out(4, 2.0);
-        std::vector<double> dmr_in(4, 1.0);
-        std::vector<double*> outputs(1, dmr_out.data());
-        std::vector<const double*> inputs(1, dmr_in.data());
-        module_charge::mix_dmr(outputs, inputs, 4, charge_mixing.get_mixing(),
-                               charge_mixing.get_dmr_mdata(), charge_mixing.get_mixing_config());
+        std::fill(dmr_out.begin(), dmr_out.end(), 2.0);
+        charge_mixing.mix_dmr(outputs, inputs, 4);
         EXPECT_NEAR(dmr_out[0], 1.0 + cfg.mixing_beta, 1e-12);
         EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+        const std::vector<double> mixed = dmr_out;
+        const int history = charge_mixing.get_dmr_mdata().ndim_history;
+        charge_mixing.mix_dmr(outputs, inputs, 4); // Consumed coefficients cannot mix twice.
+        EXPECT_EQ(dmr_out, mixed);
+        EXPECT_EQ(dmr_in, std::vector<double>(4, 1.0));
+        EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, history);
+        EXPECT_EQ(rho.ndim_history, history);
         if (cycle == 0) { charge_mixing.mix_reset(); }
         else { charge_mixing.init_mixing(); }
         EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+        charge_mixing.mix_dmr(outputs, inputs, 4); // Equal histories after either reset.
+        EXPECT_EQ(dmr_out, mixed);
+        EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 0);
     }
 }
 
 TEST_F(ChargeMixingTest, OutOfSyncAuxiliaryHistoriesSkipMixingAndRecoverAfterReset)
 {
+    cfg.mixing_mode = "plain";
     cfg.mixing_dmr = true;
     cfg.scf_thr_type = 2;
     Charge_Mixing charge_mixing;
@@ -371,14 +386,21 @@ TEST_F(ChargeMixingTest, OutOfSyncAuxiliaryHistoriesSkipMixingAndRecoverAfterRes
     std::vector<double> saved(4, 1.0);
     Base_Mixing::Mixing_Data& rho = charge_mixing.get_rho_mdata();
     std::vector<double> charge(rho.length, 1.0);
-    charge_mixing.warn_if_dmr_history_out_of_sync(); // Equal histories are normal.
+    std::vector<double> dmr_out(4, 2.0);
+    std::vector<double> dmr_in(4, 1.0);
+    std::vector<double*> outputs(1, dmr_out.data());
+    std::vector<const double*> inputs(1, dmr_in.data());
+    charge_mixing.mix_dmr(outputs, inputs, 4); // Equal histories are normal.
+    EXPECT_EQ(dmr_out, std::vector<double>(4, 2.0));
     // Two charge updates without an auxiliary update cannot reuse the latest coefficients.
     rho.push(charge.data());
     rho.push(charge.data());
     EXPECT_FALSE(charge_mixing.has_uom_coefficients());
     EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
     charge_mixing.mix_uom(occupation, saved);
-    charge_mixing.warn_if_dmr_history_out_of_sync();
+    charge_mixing.mix_dmr(outputs, inputs, 4); // Invalid gap: warn and keep unmixed DMR.
+    EXPECT_EQ(dmr_out, std::vector<double>(4, 2.0));
+    EXPECT_EQ(dmr_in, std::vector<double>(4, 1.0));
     EXPECT_EQ(occupation, std::vector<double>(4, 2.0));
     EXPECT_EQ(saved, std::vector<double>(4, 1.0));
     EXPECT_EQ(rho.ndim_history, 2);
@@ -388,10 +410,19 @@ TEST_F(ChargeMixingTest, OutOfSyncAuxiliaryHistoriesSkipMixingAndRecoverAfterRes
     EXPECT_FALSE(charge_mixing.has_uom_coefficients());
     EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
     charge_mixing.mix_uom(occupation, saved); // Equal histories skip without warning.
-    rho.push(charge.data());
-    charge_mixing.warn_if_dmr_history_out_of_sync(); // Fresh coefficients are normal.
+    charge_mixing.mix_dmr(outputs, inputs, 4); // Reset equal histories: silent skip.
+    EXPECT_EQ(dmr_out, std::vector<double>(4, 2.0));
+    const std::vector<double> rho_in(rho.length, 0.0);
+    charge_mixing.get_mixing()->push_data(rho, rho_in.data(), charge.data(), nullptr, true);
+    std::function<double(double*, double*)> inner_product = [](double*, double*) { return 0.0; };
+    charge_mixing.get_mixing()->cal_coef(rho, inner_product);
     EXPECT_TRUE(charge_mixing.has_uom_coefficients());
     EXPECT_TRUE(charge_mixing.has_dmr_coefficients());
+    charge_mixing.mix_dmr(outputs, inputs, 4); // A fresh charge update resumes DMR mixing.
+    EXPECT_NEAR(dmr_out[0], 1.0 + cfg.mixing_beta, 1e-12);
+    EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+    EXPECT_EQ(rho.ndim_history, 1);
+    EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 1);
 }
 
 TEST_F(ChargeMixingTest, MixResetClearsDmrHistory)

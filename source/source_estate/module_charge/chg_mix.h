@@ -6,6 +6,7 @@
 #include "source_base/module_mixing/plain_mixing.h"
 #include <functional>
 #include <memory>
+#include <vector>
 
 class Charge_Mixing
 {
@@ -15,9 +16,9 @@ class Charge_Mixing
   /// 1. set_mixing() to set all private mixing parameters
   /// 2. init_mixing() to initialize mixing, including allocating memory for mixing data and reset mixing
   /// 3. mix_rho() to mix charge density
-  /// Real-space density matrix mixing is implemented by the stateless
-  /// module_charge::init_mixing_dmr/mix_dmr functions in chg_dmr.h; this class
-  /// only owns the mixing history buffer, exposed through get_dmr_mdata().
+  /// 4. mix_dmr() to check coefficient availability and mix real-space density matrices
+  /// This class supplies its owned algorithm, history and configuration to the
+  /// stateless numerical kernel in chg_dmr.h; DMR initialization remains explicit.
   /// how to use it:
   /// you can (re)start a mixing by calling set_mixing() and init_mixing() before calling mix_rho()
 
@@ -69,6 +70,12 @@ class Charge_Mixing
      * @param uom_save_in input occupation matrix
      */
     void mix_uom(std::vector<double>& uom_in, std::vector<double>& uom_save_in);
+
+    /// Mix contiguous per-spin DMR buffers using fresh charge coefficients.
+    /// Equal histories skip silently; invalid gaps warn and preserve unmixed DMR.
+    void mix_dmr(const std::vector<double*>& dmr_out,
+                 const std::vector<const double*>& dmr_in,
+                 const int nnr);
 
     /// Check whether fresh charge-mixing coefficients
     /// are available for occupation-matrix mixing.

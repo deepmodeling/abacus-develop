@@ -9,7 +9,6 @@
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/elecstate_tools.h"
-#include "source_estate/module_charge/chg_dmr.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
@@ -690,32 +689,19 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0
             && this->inp_->mixing_dmr)
         {
-            if (!this->p_chgmix->has_dmr_coefficients())
+            // DMR containers are allocated before SCF; iter_init saves their
+            // input buffers under the same enable conditions, even if mixing skips.
+            const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
+            const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
+            std::vector<double *> dmr_out;
+            std::vector<const double *> dmr_in;
+            for (std::size_t is = 0; is < dmr_containers.size(); ++is)
             {
-                this->p_chgmix->warn_if_dmr_history_out_of_sync();
+                dmr_out.push_back(dmr_containers[is]->get_wrapper());
+                dmr_in.push_back(dmr_save[is].data());
             }
-            else
-            {
-                // Extract the contiguous per-spin DMR buffers expected by the
-                // stateless mixing kernel.
-                const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
-                const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
-                std::vector<double *> dmr_out;
-                std::vector<const double *> dmr_in;
-                for (std::size_t is = 0; is < dmr_containers.size(); ++is)
-                {
-                    dmr_out.push_back(dmr_containers[is]->get_wrapper());
-                    dmr_in.push_back(dmr_save[is].data());
-                }
-                // TODO: Add Charge_Mixing::mix_dmr(dmr_out, dmr_in, nnr) to own the
-                // fresh-coefficient check and access its mixing object, DMR history
-                // and configuration internally, as mix_uom() does. Keep
-                // module_charge::mix_dmr as the stateless numerical kernel.
-                // Defer this wrapper refactor beyond the current DFT+U changes.
-                module_charge::mix_dmr(
-                    dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
-                    this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
-            }
+            const int nnr = dmr_containers[0]->get_nnr();
+            this->p_chgmix->mix_dmr(dmr_out, dmr_in, nnr);
         }
     }
 

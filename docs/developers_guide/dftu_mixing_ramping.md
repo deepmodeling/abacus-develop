@@ -59,9 +59,13 @@ It starts at the first threshold-triggered restart. It mixes the solved DMR
 after charge mixing and before the next Hamiltonian construction. Collinear
 charge and magnetic DMR channels use `mixing_beta` and `mixing_beta_mag`;
 DMR mixing omits Kerker screening. Its history advances only when fresh
-charge-history coefficients are available. The solver queries
-`Charge_Mixing::has_dmr_coefficients()` rather than inspecting history counters;
-`has_uom_coefficients()` provides the corresponding query for PW occupations.
+charge-history coefficients are available. The solver extracts contiguous
+input/output buffers and calls `Charge_Mixing::mix_dmr()`. This wrapper checks
+`has_dmr_coefficients()`, handles skipped updates and warnings, and supplies its
+owned algorithm, history and configuration to the unchanged stateless
+`module_charge::mix_dmr()` kernel. It depends only on raw buffers, not LCAO
+containers. DMR initialization and the solver's outer enable conditions stay
+unchanged; `has_uom_coefficients()` remains the query for PW occupations.
 Both paths skip silently when histories are equal. Other gaps without fresh
 coefficients emit a warning through `ModuleBase::WARNING` while skipping the
 auxiliary update; mixing histories are not changed by the warning.
