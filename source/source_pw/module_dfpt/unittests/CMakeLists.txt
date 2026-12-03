@@ -253,8 +253,11 @@ if(ENABLE_MPI)
 endif()
 
 # The little-group enumeration is self-contained (no cell fixture), so its
-# test links only the module itself plus base.
+# test links only the module itself plus base. The three source files are the
+# suites of the former single test_dfpt_symm.cpp, split to keep every file
+# under 500 lines; one target keeps the CTest name and CI matrix unchanged.
 addtest(
   TARGET MODULE_DFPT_symm_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
-  SOURCES test_dfpt_symm.cpp ../dfpt_symm.cpp)
+  SOURCES test_dfpt_symm.cpp test_dfpt_symm_rotate.cpp test_dfpt_symm_modes.cpp
+          ../dfpt_symm.cpp)
