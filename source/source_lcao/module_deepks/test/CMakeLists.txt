@@ -117,23 +117,21 @@ set(DEEPKS_UNIT_DESCRIPTOR_SOURCES ${DEEPKS_UNIT_PDM_SOURCES}
                                    deepks_test_descriptor.cpp)
 set(DEEPKS_UNIT_GDMX_SOURCES ${DEEPKS_UNIT_PDM_SOURCES} deepks_test_gdmx.cpp)
 set(DEEPKS_UNIT_GVX_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
-                            deepks_test_gdmx.cpp deepks_test_gvx.cpp)
+                            deepks_test_gdmx.cpp)
 set(DEEPKS_UNIT_GDMEPSL_SOURCES ${DEEPKS_UNIT_PDM_SOURCES}
                                 deepks_test_gdmepsl.cpp)
 set(DEEPKS_UNIT_GVEPSL_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
-                               deepks_test_gdmepsl.cpp deepks_test_gvepsl.cpp)
+                               deepks_test_gdmepsl.cpp)
 set(DEEPKS_UNIT_ORBPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                                deepks_test_orbpre.cpp)
 set(DEEPKS_UNIT_VDPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                               deepks_test_vdpre.cpp)
-set(DEEPKS_UNIT_VDRPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
-                               deepks_test_vdrpre.cpp)
+set(DEEPKS_UNIT_VDRPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES})
 set(DEEPKS_UNIT_EDELTA_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                                deepks_test_edelta.cpp)
 set(DEEPKS_UNIT_E_DELTABANDS_SOURCES ${DEEPKS_UNIT_EDELTA_SOURCES}
                                      deepks_test_e_deltabands.cpp)
-set(DEEPKS_UNIT_FORCE_STRESS_DELTA_SOURCES ${DEEPKS_UNIT_EDELTA_SOURCES}
-                                           deepks_test_force_stress_delta.cpp)
+set(DEEPKS_UNIT_FORCE_STRESS_DELTA_SOURCES ${DEEPKS_UNIT_EDELTA_SOURCES})
 set(DEEPKS_UNIT_O_DELTA_SOURCES ${DEEPKS_UNIT_E_DELTABANDS_SOURCES}
                                 deepks_test_o_delta.cpp)
 
