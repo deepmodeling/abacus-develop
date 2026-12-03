@@ -2,6 +2,7 @@
 
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
+#include "source_base/tool_quit.h"
 #include "source_basis/module_nao/two_center_integrator.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_cell/unitcell.h"
@@ -16,12 +17,47 @@
 #include <cassert>
 
 #include "dftu_nao_adj.h"
-#include "dftu_nao_linear_mixer.h"
 #include "dftu_nao_fs_r.h"
 #include "dftu_nao_ijr.h"
 #include "dftu_nao_pots.h"
 #include "dftu_full_dc.h"
 #include <stdexcept>
+
+namespace
+{
+/// Temporary stateless linear occupation mixing for LCAO onsite DFT+U only.
+/// TODO: Replace this implementation once LCAO and PW occupation mixing are
+/// unified using the charge mixing framework.
+/// Mix the projected local buffer with the existing occupation block when
+/// initialized is true; otherwise preserve the first unseeded projection.
+/// Does not write occupation or own history. The caller commits the result
+/// and then marks its atom/spin block initialized. File input seeds flags only.
+void mix_onsite_occ_linear(const OccupationMatrix& occupation,
+                           const int atom,
+                           const int l,
+                           const int spin,
+                           const double beta,
+                           const bool initialized,
+                           std::vector<double>& output)
+{
+    const ModuleBase::matrix& previous = occupation.mat(atom, l, spin);
+    const std::size_t size = previous.nr * previous.nc;
+    if (output.size() != size)
+    {
+        ModuleBase::WARNING_QUIT("mix_onsite_occ_linear",
+                                 "LCAO occupation mixing block size changed");
+    }
+    if (!initialized)
+    {
+        return;
+    }
+    for (std::size_t i = 0; i < output.size(); ++i)
+    {
+        output[i] = beta * output[i] + (1.0 - beta) * previous.c[i];
+    }
+}
+
+} // namespace
 
 template <typename TK, typename TR>
 hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::DFTU_onsite(HS_Matrix_K<TK>* hsk_in,
@@ -213,7 +249,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_hubbard_atoms
                 const int block = iat0 * occupation_spins + this->current_spin;
                 unsigned char& initialized = this->occ_linear_initialized_->at(block);
                 const bool has_previous = initialized != 0;
-                DFTU_LCAO::mix_onsite_occ_linear(this->dftu->occmat(), iat0, target_L,
+                mix_onsite_occ_linear(this->dftu->occmat(), iat0, target_L,
                                                 this->current_spin, this->occ_linear_beta_, has_previous, occ);
                 this->dftu->occmat().set_flat(iat0, target_L, this->current_spin, occ);
                 initialized = 1;

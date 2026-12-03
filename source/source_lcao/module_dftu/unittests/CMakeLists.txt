@@ -10,12 +10,6 @@ abacus_disable_feature_definitions(_OPENMP)
 addtest(TARGET MODULE_DFTU_full_dc SOURCES test_dftu_full_dc.cpp
                                            ../dftu_full_dc.cpp)
 
-addtest(
-  TARGET MODULE_DFTU_linear_mixer
-  LIBS parameter base device cell_info
-  SOURCES test_dftu_nao_linear_mixer.cpp ../dftu_nao_linear_mixer.cpp
-          ../../../source_estate/occ_matrix.cpp)
-
 if(ENABLE_MPI)
 
   addtest(
@@ -91,7 +85,6 @@ if(ENABLE_MPI)
       SOURCES
         test_dftu_nao_op.cpp
         ../dftu_nao_op.cpp
-        ../dftu_nao_linear_mixer.cpp
         ../dftu_nao_adj.cpp
         ../dftu_nao_pots.cpp
         ../dftu_full_dc.cpp
@@ -158,7 +151,6 @@ if(ENABLE_MPI)
       SOURCES
         test_dftu_base_io.cpp
         ../dftu_nao_op.cpp
-        ../dftu_nao_linear_mixer.cpp
         ../dftu_nao_adj.cpp
         ../dftu_nao_pots.cpp
         ../dftu_full_dc.cpp

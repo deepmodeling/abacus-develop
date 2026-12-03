@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <complex>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -586,17 +587,37 @@ TEST_F(DFTUTest, LinearOccupationFlagsSurviveOperatorReconstruction)
     const std::vector<double> cutoffs(1, 1.0);
     Grid_Driver grid(0, 0);
     for (const int nspin : {1, 2})
+    for (const bool seeded : {false, true})
     {
         SCOPED_TRACE(nspin);
+        SCOPED_TRACE(seeded);
         dftu.occmat().init(ucell, {2}, nspin, 1);
-        std::vector<unsigned char> initialized(test_size * nspin, 0);
+        std::vector<unsigned char> initialized(test_size * nspin, seeded);
+        if (seeded)
+        {
+            // Match file initialization: seed the live matrix and flags only.
+            for (int atom = 0; atom < test_size; ++atom)
+            for (int spin = 0; spin < nspin; ++spin)
+            {
+                dftu.occmat().set_flat(atom, 2, spin, std::vector<double>(25, 0.12));
+            }
+        }
         std::vector<ModuleBase::Vector3<double>> kvec(nspin, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
         hamilt::HS_Matrix_K<double> hsk(paraV, true);
         module_dm::DensityMatrix<double, double> dm(paraV, nspin, nspin);
         dm.init_dmr(*HR);
-        for (int round = 0; round < 2; ++round)
+        for (int round = 0; round < 3; ++round)
         {
             SCOPED_TRACE(round);
+            if (round == 2)
+            {
+                // An external change must be read from OccupationMatrix, not hidden history.
+                for (int atom = 0; atom < test_size; ++atom)
+                for (int spin = 0; spin < nspin; ++spin)
+                {
+                    dftu.occmat().set_flat(atom, 2, spin, std::vector<double>(25, 0.02));
+                }
+            }
             // Only occupation and flags outlive this production operator.
             hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
                 &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, nspin,
@@ -616,14 +637,58 @@ TEST_F(DFTUTest, LinearOccupationFlagsSurviveOperatorReconstruction)
             {
                 HR->set_zero();
                 op.contributeHR();
-                const double expected = round == 0 ? 0.08 : 0.07;
+                const double first = seeded ? 0.11 : 0.08;
+                const double second = seeded ? 0.0925 : 0.07;
+                const double expected = round == 0 ? first : (round == 1 ? second : 0.025);
                 for (int atom = 0; atom < test_size; ++atom)
                 {
                     EXPECT_EQ(initialized[atom * nspin + spin], 1);
-                    EXPECT_NEAR(occ_mat_c(atom, spin, 0), expected, 1e-11);
+                    for (int entry = 0; entry < 25; ++entry)
+                    {
+                        EXPECT_NEAR(occ_mat_c(atom, spin, entry), expected, 1e-11);
+                    }
                 }
             }
         }
     }
     dftu.set_occmat_stale();
+}
+
+TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
+{
+    // Death-test children cannot participate in a multi-rank collective.
+    if (dsize != 1)
+    {
+        GTEST_SKIP() << "Occupation size error is tested with one MPI rank";
+    }
+    std::vector<ModuleBase::Vector3<double>> kvec(1, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+    hamilt::HS_Matrix_K<double> hsk(paraV, true);
+    module_dm::DensityMatrix<double, double> dm(paraV, 1);
+    dm.init_dmr(*HR);
+    dm.cal_dmr(-1);
+    ASSERT_TRUE(dm.is_dmr_ready());
+    const std::vector<double> cutoffs(1, 1.0);
+    Grid_Driver grid(0, 0);
+    // The projected d shell has 25 elements; corrupt only the stored block.
+    dftu.occmat().data()[0][2][0].create(4, 4);
+    dftu.occmat().set_flat(0, 2, 0, std::vector<double>(16, 0.12));
+    dftu.set_occmat_stale();
+    for (const bool seeded : {false, true})
+    {
+        SCOPED_TRACE(seeded);
+        std::vector<unsigned char> initialized(test_size, seeded);
+        hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
+            &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, 1,
+            onsite_radius_test, &dm);
+        op.set_occupation_linear_mixing(0.25, initialized);
+        EXPECT_EXIT(
+            {
+                // WARNING_QUIT writes stdout; death-test diagnostics match stderr.
+                std::cout.clear();
+                std::cout.rdbuf(std::cerr.rdbuf());
+                op.contributeHR();
+            },
+            ::testing::ExitedWithCode(1),
+            "LCAO occupation mixing block size changed");
+    }
 }

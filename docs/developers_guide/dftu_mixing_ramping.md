@@ -7,20 +7,22 @@ DFT+U and PW density-matrix mixing are outside its scope. Simultaneous
 ## Occupation mixing
 
 LCAO uses `n_next = beta*n_projected + (1-beta)*n_previous_input`, with the
-resolved `mixing_beta` supplied to the LCAO-owned mixer during solver
+resolved `mixing_beta` supplied to the LCAO onsite operator during solver
 initialization. Mixing is applied per atom/spin block before constructing the Hubbard potential. The first unseeded
 projection passes through; file-loaded occupations seed the previous input.
 `init_occ_mat=2` stays fixed and is never mixed.
 
 Within the existing Hamiltonian atom/spin loop, `compute_occ_from_dmr` only
 fills a local projected buffer. The temporary stateless
-`DFTU_LCAO::mix_onsite_occ_linear()` reads the previous block directly from the
+`mix_onsite_occ_linear()` reads the previous block directly from the
 existing `OccupationMatrix`, mixes the local buffer, and leaves the stored
 matrix untouched. The operator then commits via `set_flat()`, marks that
 atom/spin block initialized, and constructs the potential with `cal_pot_onsite`.
 The complete occupation array is not prepared in a new SCF stage.
 
-`dftu_nao_linear_mixer.h/.cpp` contain only this onsite-specific function.
+The onsite-specific helper is private to `dftu_nao_op.cpp` in an anonymous
+namespace. A block-size mismatch terminates through `ModuleBase::WARNING_QUIT`
+before accessing matrix elements.
 There is no mixer object or independent occupation-history storage. The LCAO
 solver retains one byte per atom/spin block across ionic/Hamiltonian rebuilds;
 file-loaded occupations initialize these flags without copying matrix data.
