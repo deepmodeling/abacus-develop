@@ -27,14 +27,14 @@ namespace hamilt
 {
 
 template <typename TK, typename TR>
-void HamiltLCAO<TK, TR>::set_onsite_occupation_mixer(DFTU_LCAO::OnsiteOccupationMixer* mixer)
+void HamiltLCAO<TK, TR>::set_onsite_occupation_linear_mixer(DFTU_LCAO::OnsiteOccupationLinearMixer* mixer)
 {
     for (Operator<TK>* node = this->ops; node != nullptr; node = node->next_op)
     {
         // The factory appends one onsite +U node with its own calculation type.
         DFTU_onsite<OperatorLCAO<TK, TR>>* onsite
             = dynamic_cast<DFTU_onsite<OperatorLCAO<TK, TR>>*>(node);
-        if (onsite != nullptr) { onsite->set_occupation_mixer(mixer); }
+        if (onsite != nullptr) { onsite->set_occupation_linear_mixer(mixer); }
     }
 }
 

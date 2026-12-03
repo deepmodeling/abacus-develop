@@ -207,9 +207,9 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_hubbard_atoms
                                              this->nlm_tot,
                                              *dmr,
                                              occ);
-            if (this->occ_mixer_ != nullptr)
+            if (this->occ_linear_mixer_ != nullptr)
             {
-                this->occ_mixer_->update_occupation(this->dftu->occmat(), iat0, target_L, this->current_spin, occ);
+                this->occ_linear_mixer_->update_occupation(this->dftu->occmat(), iat0, target_L, this->current_spin, occ);
             }
             else
             {

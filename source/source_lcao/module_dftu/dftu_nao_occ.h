@@ -20,13 +20,16 @@ class OccupationMatrix;
 
 namespace DFTU_LCAO {
 
-/// Linear mixing state for onsite LCAO dft_plus_u=1, owned by the LCAO solver.
+/// Temporary linear occupation mixing for LCAO onsite DFT+U (dft_plus_u=1).
+/// TODO: Remove this implementation once LCAO and PW
+/// occupation mixing are unified using the charge mixing framework.
+/// Owned by the LCAO solver.
 /// Kept separate from PW flat buffers and alive across Hamiltonian/ionic rebuilds.
 /// Inline because this small state needs no legacy projector kernels from dftu_nao_occ.cpp.
-class OnsiteOccupationMixer
+class OnsiteOccupationLinearMixer
 {
   public:
-    explicit OnsiteOccupationMixer(const double beta) : beta_(beta) {}
+    explicit OnsiteOccupationLinearMixer(const double beta) : beta_(beta) {}
 
     void seed_save(const UnitCell& cell, const std::vector<int>& channels,
                    const OccupationMatrix& occupation)

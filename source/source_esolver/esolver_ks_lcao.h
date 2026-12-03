@@ -16,7 +16,7 @@
 #include <complex>
 #include <memory>
 
-namespace DFTU_LCAO { class OnsiteOccupationMixer; }
+namespace DFTU_LCAO { class OnsiteOccupationLinearMixer; }
 
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 
@@ -102,7 +102,7 @@ class ESolver_KS_LCAO : public ESolver_KS
     virtual void others(BaseCell &basecell, const int istep) override;
 
     // Run-lifetime LCAO onsite block histories; borrowed by each rebuilt Hamiltonian.
-    std::unique_ptr<DFTU_LCAO::OnsiteOccupationMixer> onsite_occ_mixer_;
+    std::unique_ptr<DFTU_LCAO::OnsiteOccupationLinearMixer> onsite_occ_linear_mixer_;
 
     //! Electronic wave functions (moved from base class)
     psi::Psi<TK> *psi = nullptr;

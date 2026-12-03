@@ -147,10 +147,10 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell &basecell, const Input
 
     if (inp.dft_plus_u == 1 && inp.mixing_dftu)
     {
-        this->onsite_occ_mixer_.reset(new DFTU_LCAO::OnsiteOccupationMixer(inp.mixing_beta));
+        this->onsite_occ_linear_mixer_.reset(new DFTU_LCAO::OnsiteOccupationLinearMixer(inp.mixing_beta));
         if (this->dftu_->is_occmat_ready())
         {
-            this->onsite_occ_mixer_->seed_save(ucell, this->dftu_->get_l_channel_vec(), this->dftu_->occmat());
+            this->onsite_occ_linear_mixer_->seed_save(ucell, this->dftu_->get_l_channel_vec(), this->dftu_->occmat());
         }
     }
 
@@ -228,7 +228,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
             ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec->pot, this->kv,
             two_center_bundle_, orb_, this->dmat.dm, this->dftu_.get(), this->deepks, istep, exx_nao, this->exx_info_,
             *this->inp_, load_exx_flag, this->get_td_info());
-        hamilt_lcao->set_onsite_occupation_mixer(this->onsite_occ_mixer_.get());
+        hamilt_lcao->set_onsite_occupation_linear_mixer(this->onsite_occ_linear_mixer_.get());
         this->p_hamilt = hamilt_lcao;
     }
 

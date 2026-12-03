@@ -587,7 +587,7 @@ TEST_F(DFTUTest, OnsiteOccupationHistoryIsLcaoOwnedAndIndependent)
     {
         OccupationMatrix occupation;
         occupation.init(ucell, {2}, 2, 1);
-        DFTU_LCAO::OnsiteOccupationMixer mixer(beta);
+        DFTU_LCAO::OnsiteOccupationLinearMixer mixer(beta);
         std::vector<double> up(25, 0.2);
         std::vector<double> down(25, 0.6);
         mixer.update_occupation(occupation, 0, 2, 0, up);
@@ -623,7 +623,7 @@ TEST_F(DFTUTest, OnsiteOccupationFileSeedCoversCollinearAndSpinorBlocks)
         occupation.init(ucell, {2}, spin_mode, npol);
         std::vector<double> input(size, 0.4);
         for (int spin = 0; spin < spins; ++spin) { occupation.set_flat(0, 2, spin, input); }
-        DFTU_LCAO::OnsiteOccupationMixer mixer(0.5);
+        DFTU_LCAO::OnsiteOccupationLinearMixer mixer(0.5);
         mixer.seed_save(ucell, {2}, occupation);
         for (int spin = 0; spin < spins; ++spin)
         {

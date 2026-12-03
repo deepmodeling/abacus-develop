@@ -13,11 +13,14 @@ projection passes through; file-loaded occupations seed the previous input.
 `init_occ_mat=2` stays fixed and is never mixed.
 
 Within the existing Hamiltonian atom/spin loop, `compute_occ_from_dmr` only
-computes the occupation, the LCAO `OnsiteOccupationMixer` mixes and commits it,
+computes the occupation, the LCAO `OnsiteOccupationLinearMixer` mixes and commits it,
 and `cal_pot_onsite` constructs the potential. This preserves SCF execution
 order. The complete occupation array is not prepared in a new SCF stage.
 
-The block history lives in `DFTU_LCAO::OnsiteOccupationMixer` in the existing
+This linear mixer is temporary: remove it once LCAO and PW occupation mixing
+are unified using the charge mixing framework.
+
+The block history lives in `DFTU_LCAO::OnsiteOccupationLinearMixer` in the existing
 `dftu_nao_occ.h`, owned for the run by the LCAO solver and borrowed by each
 rebuilt onsite Hamiltonian operator. It is seeded after file input is loaded
 and survives ionic/Hamiltonian rebuilds. No block-mixing API or beta is kept in
