@@ -19,6 +19,14 @@ limit, final residual and threshold. It is available in stdout and
 `OUT.<suffix>/warning.log`. q indices retain the existing zero-based output
 convention; the diagnostic atom index is one-based.
 
+Every required inner solve must also satisfy its effective linear threshold.
+The returned projected solution is checked against the true residual
+`||P_c(b - A*dpsi)|| / ||P_c b||`. An iteration limit, invalid dimensions or
+effective parameters, non-finite numerical data, or operator breakdown stops
+the response before consumption. A valid homogeneous projected system may
+converge in zero steps. Position responses use the same checks before the
+related dielectric tensor and Born charges are computed.
+
 The checks described here concern outer response self-consistency. They do
 not establish convergence with respect to basis cutoffs or sampling. A
 converged imaginary phonon frequency can describe structural instability and

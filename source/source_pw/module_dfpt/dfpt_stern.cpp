@@ -1,8 +1,12 @@
 #include "dfpt_stern.h"
 
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include <cmath>
+#include <iomanip>
+#include <limits>
+#include <sstream>
 
 namespace ModuleDFPT
 {
@@ -27,6 +31,18 @@ double real_vdot(const std::vector<std::complex<double>> &a, const std::vector<s
     }
     ModuleBase::timer::end("DFPT_Stern", "real_vdot");
     return s;
+}
+
+bool finite_vector(const std::vector<std::complex<double>> &values)
+{
+    for (const std::complex<double> &value : values)
+    {
+        if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -61,6 +77,61 @@ void DFPT_Stern::apply_pv(
     ModuleBase::timer::end("DFPT_Stern", "apply_pv");
 }
 
+const char *DFPT_Stern::status_name(Status status)
+{
+    switch (status)
+    {
+    case Status::Converged:
+        return "Converged";
+    case Status::IterationLimit:
+        return "IterationLimit";
+    case Status::InvalidInput:
+        return "InvalidInput";
+    case Status::NonFinite:
+        return "NonFinite";
+    case Status::Breakdown:
+        return "Breakdown";
+    }
+    return "InvalidInput";
+}
+
+void DFPT_Stern::require_converged(const Result &result, const std::string &context)
+{
+    if (result.status == Status::Converged && result.residual_available && std::isfinite(result.residual) &&
+        result.residual >= 0.0 && std::isfinite(result.threshold) && result.threshold > 0.0 &&
+        result.residual < result.threshold)
+    {
+        return;
+    }
+    Status reason = result.status;
+    if (reason == Status::Converged)
+    {
+        reason = Status::InvalidInput;
+    }
+    std::ostringstream message;
+    message << "DFPT response failure: " << context << " reason=" << status_name(reason)
+            << " iterations=" << result.iterations << " limit=" << result.limit << " residual=";
+    if (result.residual_available && std::isfinite(result.residual))
+    {
+        message << std::scientific << std::setprecision(6) << result.residual;
+    }
+    else
+    {
+        message << "unavailable";
+    }
+    message << " threshold=";
+    if (std::isfinite(result.threshold))
+    {
+        message << result.threshold;
+    }
+    else
+    {
+        message << "unavailable";
+    }
+    message << ". Stopping before response consumption.";
+    ModuleBase::WARNING_QUIT("DFPT_Stern", message.str());
+}
+
 int DFPT_Stern::solve(
     const LinearOperator &aop,
     const std::vector<std::vector<std::complex<double>>> &occ_kq,
@@ -70,92 +141,179 @@ int DFPT_Stern::solve(
     std::vector<std::complex<double>> &dpsi,
     double &residual) const
 {
-    ModuleBase::TITLE("DFPT_Stern", "solve");
-    ModuleBase::timer::start("DFPT_Stern", "solve");
+    const Result result = solve_report(aop, occ_kq, b, max_iter, conv_thr, dpsi);
+    require_converged(result, "stage=linear");
+    residual = result.residual;
+    return result.iterations;
+}
+
+DFPT_Stern::Result DFPT_Stern::solve_report(
+    const LinearOperator &aop,
+    const std::vector<std::vector<std::complex<double>>> &occ_kq,
+    const std::vector<std::complex<double>> &b,
+    int max_iter,
+    double conv_thr,
+    std::vector<std::complex<double>> &dpsi) const
+{
+    ModuleBase::TITLE("DFPT_Stern", "solve_report");
+    ModuleBase::timer::start("DFPT_Stern", "solve_report");
+    const Result result = solve_impl(aop, occ_kq, b, max_iter, conv_thr, dpsi);
+    ModuleBase::timer::end("DFPT_Stern", "solve_report");
+    return result;
+}
+
+DFPT_Stern::Result DFPT_Stern::solve_impl(
+    const LinearOperator &aop,
+    const std::vector<std::vector<std::complex<double>>> &occ_kq,
+    const std::vector<std::complex<double>> &b,
+    int max_iter,
+    double conv_thr,
+    std::vector<std::complex<double>> &dpsi) const
+{
+    Result result{Status::InvalidInput, 0, max_iter, conv_thr, false, std::numeric_limits<double>::infinity()};
+    dpsi.clear();
     const int n = aop.dimension();
-    dpsi.assign(n, std::complex<double>(0.0, 0.0));
-    if (n == 0 || static_cast<int>(b.size()) != n || max_iter <= 0)
+    if (n <= 0 || b.size() != static_cast<size_t>(n) || max_iter <= 0 || !std::isfinite(conv_thr) || conv_thr <= 0.0)
     {
-        residual = 0.0;
-        ModuleBase::timer::end("DFPT_Stern", "solve");
-        return 0;
+        return result;
     }
-    for (size_t m = 0; m < occ_kq.size(); ++m)
+    for (const std::vector<std::complex<double>> &u : occ_kq)
     {
-        if (static_cast<int>(occ_kq[m].size()) != n)
+        if (u.size() != b.size())
         {
-            residual = 0.0;
-            ModuleBase::timer::end("DFPT_Stern", "solve");
-            return 0;
+            return result;
+        }
+        if (!finite_vector(u))
+        {
+            result.status = Status::NonFinite;
+            return result;
         }
     }
-
+    result.status = Status::NonFinite;
+    if (!finite_vector(b))
+    {
+        return result;
+    }
+    dpsi.assign(n, std::complex<double>(0.0, 0.0));
     std::vector<std::complex<double>> pb(n);
     apply_pv(occ_kq, b, pb);
     const double bnorm = std::sqrt(real_vdot(pb, pb));
-    const double homog_bnorm_floor = 1.0e-300; ///< empirical parameter: rhs norm floor for the homogeneous case
+    if (!std::isfinite(bnorm))
+    {
+        return result;
+    }
+    const double homog_bnorm_floor = 1.0e-300;
     if (bnorm < homog_bnorm_floor)
     {
-        // the right-hand side lies inside the occupied subspace: the
-        // projected system is homogeneous and dpsi = 0 solves it exactly
-        residual = 0.0;
-        ModuleBase::timer::end("DFPT_Stern", "solve");
-        return 0;
+        double scaled_norm = 0.0;
+        for (const std::complex<double> &value : pb)
+        {
+            scaled_norm = std::hypot(scaled_norm, value.real());
+            scaled_norm = std::hypot(scaled_norm, value.imag());
+        }
+        if (scaled_norm >= homog_bnorm_floor)
+        {
+            // Squaring underflowed: a nonzero projected RHS is not a zero
+            // solution. Refuse unsupported precision instead of false success.
+            result.status = Status::Breakdown;
+            result.residual_available = true;
+            result.residual = 1.0;
+            return result;
+        }
+        result.status = Status::Converged;
+        result.residual_available = true;
+        result.residual = 0.0;
+        return result;
     }
-
     std::vector<std::complex<double>> r = pb;
     std::vector<std::complex<double>> p = pb;
     std::vector<std::complex<double>> ap(n);
     std::vector<std::complex<double>> pap(n);
     std::vector<std::complex<double>> tmp(n);
     double rnorm2 = real_vdot(r, r);
-    int used = 0;
+    bool breakdown = false;
     for (int iter = 0; iter < max_iter; ++iter)
     {
-        used = iter + 1;
+        result.iterations = iter + 1;
         aop.apply(p.data(), ap.data());
         apply_pv(occ_kq, ap, pap);
         double pAp = real_vdot(p, pap);
+        if (!std::isfinite(pAp))
+        {
+            return result;
+        }
         if (pAp <= 0.0)
         {
-            // loss of positive definiteness along p (roundoff drift out of
-            // the complement): restart the direction from the residual
             p = r;
             aop.apply(p.data(), ap.data());
             apply_pv(occ_kq, ap, pap);
             pAp = real_vdot(p, pap);
+            if (!std::isfinite(pAp))
+            {
+                return result;
+            }
             if (pAp <= 0.0)
             {
-                rnorm2 = real_vdot(r, r);
+                breakdown = true;
                 break;
             }
         }
         const double alpha = rnorm2 / pAp;
+        if (!std::isfinite(alpha))
+        {
+            return result;
+        }
         for (int i = 0; i < n; ++i)
         {
             dpsi[i] += alpha * p[i];
             r[i] -= alpha * pap[i];
         }
         const double rnew2 = real_vdot(r, r);
+        if (!std::isfinite(rnew2) || !finite_vector(dpsi))
+        {
+            return result;
+        }
         if (std::sqrt(rnew2) / bnorm < conv_thr)
         {
-            rnorm2 = rnew2;
             break;
         }
         const double beta = rnew2 / rnorm2;
+        if (!std::isfinite(beta))
+        {
+            return result;
+        }
         for (int i = 0; i < n; ++i)
         {
             p[i] = r[i] + beta * p[i];
         }
-        apply_pv(occ_kq, p, p); // in-place re-projection of the search direction
+        apply_pv(occ_kq, p, p);
         rnorm2 = rnew2;
     }
-    // final hygiene: remove any occupied-subspace leakage of the solution
     apply_pv(occ_kq, dpsi, tmp);
     dpsi.swap(tmp);
-    residual = std::sqrt(rnorm2) / bnorm;
-    ModuleBase::timer::end("DFPT_Stern", "solve");
-    return used;
+    // Verify the actual returned projected solution, not only CG recurrence.
+    aop.apply(dpsi.data(), ap.data());
+    apply_pv(occ_kq, ap, pap);
+    for (int i = 0; i < n; ++i)
+    {
+        r[i] = pb[i] - pap[i];
+    }
+    result.residual = std::sqrt(real_vdot(r, r)) / bnorm;
+    result.residual_available = std::isfinite(result.residual);
+    if (!result.residual_available || !finite_vector(dpsi))
+    {
+        return result;
+    }
+    result.status = Status::IterationLimit;
+    if (breakdown)
+    {
+        result.status = Status::Breakdown;
+    }
+    if (result.residual < conv_thr)
+    {
+        result.status = Status::Converged;
+    }
+    return result;
 }
 
 } // namespace ModuleDFPT

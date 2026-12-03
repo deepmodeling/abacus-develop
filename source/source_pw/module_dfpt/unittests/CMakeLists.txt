@@ -52,7 +52,8 @@ addtest(
 addtest(
   TARGET MODULE_DFPT_rho_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
-  SOURCES test_dfpt_rho.cpp
+  SOURCES test_dfpt_convergence.cpp
+          test_dfpt_rho.cpp
           test_dfpt_rho_mix.cpp
           ../dfpt_rho.cpp
           ../dfpt_rho_mix.cpp
@@ -203,7 +204,8 @@ if(ENABLE_MPI)
     TARGET MODULE_DFPT_stern_test
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry
-    SOURCES test_dfpt_stern.cpp ../dfpt_stern.cpp test_dfpt_mocks.cpp)
+    SOURCES test_dfpt_stern.cpp test_dfpt_stern_status.cpp ../dfpt_stern.cpp
+            test_dfpt_mocks.cpp)
 
   addtest(
     TARGET MODULE_DFPT_pw_run_test

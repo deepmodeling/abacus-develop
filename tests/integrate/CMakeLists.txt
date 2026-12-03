@@ -44,7 +44,15 @@ if(LR_FORCE_TEST_PYTHON)
       ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p
       test_check_dfpt_failure.py)
   set_tests_properties(dfpt_failure_validator PROPERTIES TIMEOUT 30)
-  foreach(failure_case displacement efield finite_q displacement_budget)
+  foreach(
+    failure_case
+    displacement
+    efield
+    finite_q
+    displacement_budget
+    inner_displacement
+    inner_position
+    inner_finite_q)
     add_test(
       NAME dfpt_failure_${failure_case}
       COMMAND

@@ -176,9 +176,7 @@ void DFPT_PW::Impl::pos_per_band_solve(
         {
             rhs[ig] = fac * vel[ib][ig];
         }
-        hamilt_->set_shift(eig_(ik, ib));
-        double res = 0.0;
-        stern_.solve(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, yvec[ik][ib], res);
+        const double res = solve_linear_response("position", ik, ib, a, lin_max, lin_thr, rhs, yvec[ik][ib]);
         if (dbg)
         {
             std::cout << "DBG posresp a=" << a << " ik=" << ik << " ib=" << ib << " eps=" << eig_(ik, ib)
@@ -196,7 +194,6 @@ void DFPT_PW::Impl::efield_per_band_solve(
     const std::vector<std::vector<std::vector<std::complex<double>>>> &yr,
     const std::vector<std::vector<std::complex<double>>> &dv_sc)
 {
-    (void)a; // used only by caller-index semantics, kept future-proof
     for (int ib = 0; ib < nbands; ++ib)
     {
         if (!dfpt_band_occupied(wg_, ik, ib))
@@ -205,19 +202,18 @@ void DFPT_PW::Impl::efield_per_band_solve(
         }
         if (yr[ik][ib].empty() || static_cast<int>(dv_sc.size()) != nbands || yr[ik][ib].size() != dv_sc[ib].size())
         {
-            continue;
+            const std::string context = response_context("efield_inner", ik, ib, a);
+            ModuleBase::WARNING_QUIT(
+                "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg");
         }
         std::vector<std::complex<double>> rhs(yr[ik][ib].size());
         for (size_t i = 0; i < rhs.size(); ++i)
         {
             rhs[i] = -(yr[ik][ib][i] + dv_sc[ib][i]);
         }
-        hamilt_->set_shift(eig_(ik, ib));
         std::vector<std::complex<double>> dpsi_out;
-        double res = 0.0;
-        stern_.solve(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, dpsi_out, res);
+        solve_linear_response("efield_inner", ik, ib, a, lin_max, lin_thr, rhs, dpsi_out);
         data_.set_dpsi(last_q_, ik, ib, dpsi_out);
-        (void)res; // convergence is aggregated via drho residual, not per-band stern_
     }
 }
 
@@ -271,7 +267,8 @@ void DFPT_PW::Impl::solve_pos_resp(int q_idx)
             nk, std::vector<std::vector<std::complex<double>>>(nbands));
         for (int ik = 0; ik < nk; ++ik)
         {
-            if (occ_kq_[ik].empty())
+            require_projector(q_idx, ik);
+            if (ik >= static_cast<int>(occ_kq_.size()) || occ_kq_[ik].empty())
             {
                 continue; // matches the displacement solve guard
             }
@@ -331,6 +328,7 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
             assemble_v_sc(q_idx, q_cart, drho_in_g, v_sc_r);
             for (int ik = 0; ik < nk; ++ik)
             {
+                require_projector(q_idx, ik);
                 if (static_cast<int>(occ_kq_.size()) <= ik || occ_kq_[ik].empty())
                 {
                     continue;

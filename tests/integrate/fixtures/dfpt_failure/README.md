@@ -2,7 +2,8 @@
 
 These fixed fixtures use the same small insulating Si cell and pseudopotential
 as the existing Gamma regression. Their GS converges before response failure.
-The explicit linear budget (120 steps, threshold 1e-10) is independent of the
+The outer-failure fixtures use an explicit linear budget (120 steps, threshold
+1e-10), independent of the
 one- or three-step outer budget. The three-step case detects redundant passes.
 
 `displacement` and `displacement_budget` fail the first Gamma displacement;
@@ -21,3 +22,8 @@ output. A crash, timeout or unrelated error is a test failure.
 These cases are registered separately because Autotest treats a nonzero exit
 as failure. Normal numerical regressions remain Autotest cases. They do not
 test reuse of old outputs; output-generation validation is separate work.
+
+The `inner_*` fixtures instead set one linear step and 60 outer steps. They
+require an IterationLimit diagnostic from the first occupied band before any
+outer iteration finishes. `inner_position` checks the position-response gate
+before dielectric or Born consumers; finite q retains the explicit k list.

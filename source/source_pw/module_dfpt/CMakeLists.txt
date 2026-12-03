@@ -32,6 +32,7 @@ set(HEADERS
     dfpt_pw_data.h
     dfpt_kq_basis.h
     dfpt_pert.h
+    dfpt_convergence.h
     dfpt_stern.h
     dfpt_nscf.h
     dfpt_rho.h

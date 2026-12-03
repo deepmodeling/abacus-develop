@@ -13,6 +13,7 @@
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_cell/qlist.h"
 #include "source_cell/stru_fac.h"
@@ -35,6 +36,52 @@ DFPT_PW::Impl::Impl() {}
 DFPT_PW::Impl::~Impl() {}
 
 bool DFPT_PW::Impl::wired() const { return pw_rho_ != nullptr && pw_wfc_ != nullptr; }
+
+std::string DFPT_PW::Impl::response_context(
+    const char *stage,
+    int ik,
+    int ib,
+    int direction) const
+{
+    const ModuleBase::Vector3<double> q = data_.get_qvec(last_q_);
+    std::ostringstream context;
+    context << "stage=" << stage << " q_index=" << last_q_ << " q_direct=(" << q.x << "," << q.y << "," << q.z
+            << ") direction=" << static_cast<char>('x' + direction) << " k_index=" << ik << " band_index=" << ib;
+    if (std::string(stage) == "displacement_inner")
+    {
+        context << " atom=" << data_.get_pert_atom() + 1;
+    }
+    return context.str();
+}
+
+void DFPT_PW::Impl::require_projector(int q_idx, int ik) const
+{
+    const int required = occupied_band_count(ik);
+    if (required > 0 && (ik >= static_cast<int>(occ_kq_.size()) || static_cast<int>(occ_kq_[ik].size()) != required))
+    {
+        std::ostringstream message;
+        message << "DFPT response failure: stage=projector q_index=" << q_idx << " k_index=" << ik
+                << " reason=InvalidInput missing occupied states";
+        ModuleBase::WARNING_QUIT("DFPT_PW", message.str());
+    }
+}
+
+double DFPT_PW::Impl::solve_linear_response(
+    const char *stage,
+    int ik,
+    int ib,
+    int direction,
+    int lin_max,
+    double lin_thr,
+    const std::vector<std::complex<double>> &rhs,
+    std::vector<std::complex<double>> &solution)
+{
+    hamilt_->set_shift(eig_(ik, ib));
+    const DFPT_Stern::Result result = stern_.solve_report(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, solution);
+    const std::string context = response_context(stage, ik, ib, direction);
+    DFPT_Stern::require_converged(result, context);
+    return result.residual;
+}
 
 DFPT_PW::DFPT_PW() : pimpl_(std::unique_ptr<Impl>(new Impl())) {}
 

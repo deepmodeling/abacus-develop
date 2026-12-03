@@ -57,5 +57,35 @@ class FailureAuditTest(unittest.TestCase):
                 self.check(warning=self.message.replace("1.000000e+00", residual))
 
 
+class InnerFailureAuditTest(unittest.TestCase):
+    def setUp(self):
+        self.expected = dict(kind="linear", stage="displacement_inner", q_index=0, q_direct=[0, 0, 0])
+        self.message = ("DFPT response failure: stage=displacement_inner q_index=0 q_direct=(0,0,0) "
+                        "direction=x k_index=0 band_index=0 atom=1 reason=IterationLimit "
+                        "iterations=1 limit=1 residual=6.000000e-01 threshold=1.000000e-10. Stopping")
+
+    def check(self, **changes):
+        args = dict(returncode=1, stdout=self.message, warning=self.message,
+                    running="#SCF IS CONVERGED#", products=[], expected=self.expected)
+        args.update(changes)
+        validate_failure(**args)
+
+    def test_expected_inner_failure(self):
+        self.check()
+
+    def test_unrelated_failure_cannot_pass(self):
+        for old, new in (("reason=IterationLimit", "reason=Breakdown"),
+                         ("stage=displacement_inner", "stage=position"),
+                         ("k_index=0", "k_index=1"),
+                         ("q_direct=(0,0,0)", "q_direct=(0.5,0,0)"),
+                         ("6.000000e-01", "nan")):
+            with self.subTest(new=new), self.assertRaises(AssertionError):
+                self.check(warning=self.message.replace(old, new))
+
+    def test_outer_continuation_cannot_pass(self):
+        with self.assertRaises(AssertionError):
+            self.check(stdout=self.message + "\nDFPT mix iter=1")
+
+
 if __name__ == "__main__":
     unittest.main()

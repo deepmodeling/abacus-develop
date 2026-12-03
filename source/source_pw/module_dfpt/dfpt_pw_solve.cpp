@@ -10,6 +10,7 @@
 
 #include "dfpt_pw_impl.h"
 
+#include "dfpt_convergence.h"
 #include "dfpt_pw_data.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -27,26 +28,6 @@
 
 namespace ModuleDFPT
 {
-
-namespace
-{
-/// relative defect ||out - in|| / ||out|| with convergence-safe guards
-/// (shared definition with dfpt_rho_mix.cpp; see the note there): a zero
-/// output norm only reports convergence when the defect itself is zero,
-/// and non-finite norms never report convergence
-double safe_relative_defect(double dn2, double o2)
-{
-    if (!std::isfinite(dn2) || !std::isfinite(o2))
-    {
-        return std::numeric_limits<double>::max();
-    }
-    if (o2 <= 0.0)
-    {
-        return (dn2 <= 0.0) ? 0.0 : std::numeric_limits<double>::max();
-    }
-    return std::sqrt(dn2 / o2);
-}
-} // namespace
 
 void DFPT_PW::Impl::assemble_v_sc(
     int q_idx,
@@ -125,23 +106,17 @@ double DFPT_PW::Impl::sternheimer_per_band(
     const bool dbg = (getenv("DFPT_DEBUG") != nullptr);
     if (rhs.empty() || static_cast<int>(dv_sc.size()) != nbands || rhs.size() != dv_sc[ib].size())
     {
-        if (dbg)
-        {
-            std::cout << "DBG skip solve ik=" << ik << " ib=" << ib << " rhs.size=" << rhs.size()
-                      << " dv_sc.size=" << dv_sc.size()
-                      << " dv_sc[ib].size=" << (dv_sc.size() > static_cast<size_t>(ib) ? dv_sc[ib].size() : 999999)
-                      << std::endl;
-        }
-        return 0.0;
+        const std::string context = response_context("displacement_inner", ik, ib, data_.get_pert_dir());
+        ModuleBase::WARNING_QUIT(
+            "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg");
     }
     for (size_t i = 0; i < rhs.size(); ++i)
     {
         rhs[i] = -(rhs[i] + dv_sc[ib][i]);
     }
-    hamilt_->set_shift(eig_(ik, ib));
     std::vector<std::complex<double>> dpsi_out;
-    double res = 0.0;
-    stern_.solve(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, dpsi_out, res);
+    const int direction = data_.get_pert_dir();
+    const double res = solve_linear_response("displacement_inner", ik, ib, direction, lin_max, lin_thr, rhs, dpsi_out);
     if (dbg)
     {
         double nr = 0.0;
@@ -323,6 +298,7 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
 
         for (int ik = 0; ik < nk; ++ik)
         {
+            require_projector(q_idx, ik);
             if (static_cast<int>(occ_kq_.size()) <= ik || occ_kq_[ik].empty())
             {
                 if (dbg)
@@ -406,7 +382,7 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
                 Parallel_Reduce::reduce_pool(dn2);
                 Parallel_Reduce::reduce_pool(o2);
 #endif
-                residual = safe_relative_defect(dn2, o2);
+                residual = response_relative_residual(dn2, o2);
                 vsc_broyden_->mix_data(*vsc_broyden_mdata_, v_sc_in_r.data());
             }
             else
@@ -426,7 +402,7 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
                 Parallel_Reduce::reduce_pool(dn2);
                 Parallel_Reduce::reduce_pool(o2);
 #endif
-                residual = safe_relative_defect(dn2, o2);
+                residual = response_relative_residual(dn2, o2);
             }
             // the 2n+1 accumulation path reads the density from data_:
             // unlike the density-mixing branch, the v_sc loop never calls

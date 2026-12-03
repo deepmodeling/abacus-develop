@@ -22,33 +22,64 @@ FAILURE = re.compile(
 )
 
 
+INNER_FAILURE = re.compile(
+    r"DFPT response failure: stage=(\w+) q_index=(\d+) q_direct=\(([^)]+)\)"
+    r" direction=([xyz]) k_index=(\d+) band_index=(\d+)(?: atom=(\d+))?"
+    r" reason=(\w+) iterations=(\d+) limit=(\d+) residual=(\S+) threshold=(\S+)\. Stopping"
+)
+
+
+def validate_inner_text(stdout, warning, expected):
+    for label, text in (("stdout", stdout), ("warning.log", warning)):
+        matches = INNER_FAILURE.findall(text)
+        if len(matches) != 1:
+            raise AssertionError("Expected exactly one inner failure in " + label)
+        stage, qi, q, direction, ik, ib, atom, reason, iterations, limit, residual, threshold = matches[0]
+        if stage != expected["stage"] or int(qi) != expected["q_index"]:
+            raise AssertionError("Wrong inner response task")
+        if [float(component) for component in q.split(",")] != expected["q_direct"]:
+            raise AssertionError("Wrong physical q in inner failure")
+        if direction != "x" or ik != "0" or ib != "0":
+            raise AssertionError("Did not stop at the first failed inner task")
+        if reason != "IterationLimit" or int(iterations) != 1 or int(limit) != 1:
+            raise AssertionError("Wrong inner failure reason or budget")
+        value, tolerance = float(residual), float(threshold)
+        if not math.isfinite(value) or not math.isfinite(tolerance) or tolerance <= 0 or value < tolerance:
+            raise AssertionError("Invalid inner residual evidence")
+    if "DFPT mix iter=" in stdout:
+        raise AssertionError("Outer iteration continued after inner failure")
+
+
 def validate_failure(returncode, stdout, warning, running, products, expected):
     """Reject unrelated exits, successful results and ambiguous diagnostics."""
     if returncode != 1:
         raise AssertionError("Expected exit 1, got {}".format(returncode))
     if "#SCF IS CONVERGED#" not in running:
         raise AssertionError("Ground-state SCF did not converge")
-    for label, text in (("stdout", stdout), ("warning.log", warning)):
-        matches = FAILURE.findall(text)
-        if len(matches) != 1:
-            raise AssertionError("Expected exactly one response failure in " + label)
-        stage, qi, atom, direction, iterations, limit, residual, threshold, q = matches[0]
-        if stage != expected["stage"] or int(qi) != expected["q_index"]:
-            raise AssertionError("Failure occurred in the wrong response task")
-        if direction != "x" or (stage == "displacement" and atom != "1"):
-            raise AssertionError("The first failed response was not stopped")
-        if int(iterations) != expected["iterations"] or int(limit) != expected["limit"]:
-            raise AssertionError("Unexpected iteration budget")
-        value, tolerance = float(residual), float(threshold)
-        if not math.isfinite(value) or not math.isfinite(tolerance):
-            raise AssertionError("Expected a finite iteration-limit residual")
-        if tolerance <= 0 or value < tolerance:
-            raise AssertionError("The reported response already met its threshold")
-        if [float(component) for component in q.split(",")] != expected["q_direct"]:
-            raise AssertionError("Wrong physical q in failure diagnostic")
-    trace = r"DFPT mix iter=" if expected["stage"] == "displacement" else None
-    if trace and len(re.findall(trace, stdout)) != expected["iterations"]:
-        raise AssertionError("Response solves were repeated after exhausting the budget")
+    if expected.get("kind") == "linear":
+        validate_inner_text(stdout, warning, expected)
+    else:
+        for label, text in (("stdout", stdout), ("warning.log", warning)):
+            matches = FAILURE.findall(text)
+            if len(matches) != 1:
+                raise AssertionError("Expected exactly one response failure in " + label)
+            stage, qi, atom, direction, iterations, limit, residual, threshold, q = matches[0]
+            if stage != expected["stage"] or int(qi) != expected["q_index"]:
+                raise AssertionError("Failure occurred in the wrong response task")
+            if direction != "x" or (stage == "displacement" and atom != "1"):
+                raise AssertionError("The first failed response was not stopped")
+            if int(iterations) != expected["iterations"] or int(limit) != expected["limit"]:
+                raise AssertionError("Unexpected iteration budget")
+            value, tolerance = float(residual), float(threshold)
+            if not math.isfinite(value) or not math.isfinite(tolerance):
+                raise AssertionError("Expected a finite iteration-limit residual")
+            if tolerance <= 0 or value < tolerance:
+                raise AssertionError("The reported response already met its threshold")
+            if [float(component) for component in q.split(",")] != expected["q_direct"]:
+                raise AssertionError("Wrong physical q in failure diagnostic")
+        trace = r"DFPT mix iter=" if expected["stage"] == "displacement" else None
+        if trace and len(re.findall(trace, stdout)) != expected["iterations"]:
+            raise AssertionError("Response solves were repeated after exhausting the budget")
     for marker in ("DFPT phonon frequencies at q #", "DFPT dielectric tensor (epsilon_inf):",
                    "DFPT Born effective charge atom", "DFPT LO-TO corrected frequencies"):
         if marker in stdout:
