@@ -78,6 +78,9 @@ class Charge_Mixing
     /// are available for DMR mixing.
     bool has_dmr_coefficients() const;
 
+    /// Warn if DMR and charge histories are neither synchronized nor ready to mix.
+    void warn_if_dmr_history_out_of_sync() const;
+
     /**
      * @brief reset mixing, actually we only call init_mixing() to reset mixing instead of this function
      */

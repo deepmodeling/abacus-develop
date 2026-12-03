@@ -322,13 +322,32 @@ bool Charge_Mixing::has_dmr_coefficients() const
     return this->rho_mdata.ndim_history == this->dmr_mdata.ndim_history + 1;
 }
 
+void Charge_Mixing::warn_if_dmr_history_out_of_sync() const
+{
+    if (!this->has_dmr_coefficients()
+        && this->rho_mdata.ndim_history != this->dmr_mdata.ndim_history)
+    {
+        ModuleBase::WARNING(
+            "Charge_Mixing::warn_if_dmr_history_out_of_sync",
+            "Charge and DMR mixing histories are out of sync. "
+            "DMR mixing is skipped until the next mixing reset.");
+    }
+}
+
 void Charge_Mixing::mix_uom(std::vector<double>& uom_in, std::vector<double>& uom_save_in)
 {
     ModuleBase::TITLE("Charge_Mixing", "mix_uom");
     ModuleBase::timer::start("Charge_Mixing", "mix_uom");
     if (!this->has_uom_coefficients())
     {
-        // No fresh charge coefficients (restart or a skipped charge step).
+        // Equal histories are normal after a restart or a skipped charge step.
+        if (this->rho_mdata.ndim_history != this->uom_mdata.ndim_history)
+        {
+            ModuleBase::WARNING(
+                "Charge_Mixing::mix_uom",
+                "Charge and occupation mixing histories are out of sync. "
+                "Occupation mixing is skipped until the next mixing reset.");
+        }
         ModuleBase::timer::end("Charge_Mixing", "mix_uom");
         return;
     }

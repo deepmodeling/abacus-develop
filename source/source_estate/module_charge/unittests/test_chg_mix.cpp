@@ -356,6 +356,44 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
     }
 }
 
+TEST_F(ChargeMixingTest, OutOfSyncAuxiliaryHistoriesSkipMixingAndRecoverAfterReset)
+{
+    cfg.mixing_dmr = true;
+    cfg.scf_thr_type = 2;
+    Charge_Mixing charge_mixing;
+    charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
+    charge_mixing.init_mixing();
+    charge_mixing.allocate_mixing_uom(4);
+    module_charge::init_mixing_dmr(charge_mixing.get_mixing(), charge_mixing.get_dmr_mdata(), 4,
+                                  charge_mixing.get_mixing_config());
+
+    std::vector<double> occupation(4, 2.0);
+    std::vector<double> saved(4, 1.0);
+    Base_Mixing::Mixing_Data& rho = charge_mixing.get_rho_mdata();
+    std::vector<double> charge(rho.length, 1.0);
+    charge_mixing.warn_if_dmr_history_out_of_sync(); // Equal histories are normal.
+    // Two charge updates without an auxiliary update cannot reuse the latest coefficients.
+    rho.push(charge.data());
+    rho.push(charge.data());
+    EXPECT_FALSE(charge_mixing.has_uom_coefficients());
+    EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+    charge_mixing.mix_uom(occupation, saved);
+    charge_mixing.warn_if_dmr_history_out_of_sync();
+    EXPECT_EQ(occupation, std::vector<double>(4, 2.0));
+    EXPECT_EQ(saved, std::vector<double>(4, 1.0));
+    EXPECT_EQ(rho.ndim_history, 2);
+    EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 0);
+
+    charge_mixing.mix_reset();
+    EXPECT_FALSE(charge_mixing.has_uom_coefficients());
+    EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+    charge_mixing.mix_uom(occupation, saved); // Equal histories skip without warning.
+    rho.push(charge.data());
+    charge_mixing.warn_if_dmr_history_out_of_sync(); // Fresh coefficients are normal.
+    EXPECT_TRUE(charge_mixing.has_uom_coefficients());
+    EXPECT_TRUE(charge_mixing.has_dmr_coefficients());
+}
+
 TEST_F(ChargeMixingTest, MixResetClearsDmrHistory)
 {
     cfg.mixing_dmr = true;

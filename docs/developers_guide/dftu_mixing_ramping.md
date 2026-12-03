@@ -55,6 +55,11 @@ DMR mixing omits Kerker screening. Its history advances only when fresh
 charge-history coefficients are available. The solver queries
 `Charge_Mixing::has_dmr_coefficients()` rather than inspecting history counters;
 `has_uom_coefficients()` provides the corresponding query for PW occupations.
+Both paths skip silently when histories are equal. Other gaps without fresh
+coefficients emit a warning through `ModuleBase::WARNING` while skipping the
+auxiliary update; mixing histories are not changed by the warning.
+The DMR warning check stays inside `Charge_Mixing` so the solver does not
+inspect history counters. The coefficient queries remain side-effect-free.
 
 The existing `symmetry=1` onsite Hubbard path can reconstruct DMR from unmixed
 DMK and bypass the mixed DMR. This is tracked separately in
