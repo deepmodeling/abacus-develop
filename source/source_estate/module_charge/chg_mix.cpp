@@ -323,25 +323,20 @@ bool Charge_Mixing::has_dmr_coefficients() const
     return this->rho_mdata.ndim_history == this->dmr_mdata.ndim_history + 1;
 }
 
-void Charge_Mixing::warn_if_dmr_history_out_of_sync() const
-{
-    if (!this->has_dmr_coefficients()
-        && this->rho_mdata.ndim_history != this->dmr_mdata.ndim_history)
-    {
-        ModuleBase::WARNING(
-            "Charge_Mixing::warn_if_dmr_history_out_of_sync",
-            "Charge and DMR mixing histories are out of sync. "
-            "DMR mixing is skipped until the next mixing reset.");
-    }
-}
-
 void Charge_Mixing::mix_dmr(const std::vector<double*>& dmr_out,
                             const std::vector<const double*>& dmr_in,
                             const int nnr)
 {
     if (!this->has_dmr_coefficients())
     {
-        this->warn_if_dmr_history_out_of_sync();
+        if (this->rho_mdata.ndim_history != this->dmr_mdata.ndim_history)
+        {
+            ModuleBase::WARNING(
+                "Charge_Mixing::mix_dmr",
+                "Charge and DMR mixing histories are out of sync. "
+                "DMR mixing is skipped until the next mixing reset.");
+        }
+
         return;
     }
     module_charge::mix_dmr(dmr_out, dmr_in, nnr, this->mixing.get(), this->dmr_mdata, this->cfg_);

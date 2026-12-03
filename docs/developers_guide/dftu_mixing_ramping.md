@@ -78,8 +78,9 @@ unchanged; `has_uom_coefficients()` remains the query for PW occupations.
 Both paths skip silently when histories are equal. Other gaps without fresh
 coefficients emit a warning through `ModuleBase::WARNING` while skipping the
 auxiliary update; mixing histories are not changed by the warning.
-The DMR warning check stays inside `Charge_Mixing` so the solver does not
-inspect history counters. The coefficient queries remain side-effect-free.
+The DMR warning check stays directly inside `Charge_Mixing::mix_dmr()`,
+matching the guard structure of PW `mix_uom()`. The solver does not inspect
+history counters. The coefficient queries remain side-effect-free.
 
 The existing `symmetry=1` onsite Hubbard path can reconstruct DMR from unmixed
 DMK and bypass the mixed DMR. This is tracked separately in
