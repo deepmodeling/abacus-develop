@@ -7,6 +7,7 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_hs/hs_sparse_io.h"
 #include "source_lcao/module_ri/serialization_cereal.h"
+#include "source_lcao/spar_hsr.h"
 #include <cereal/types/utility.hpp>
 #include <cereal/types/complex.hpp>
 #include <cereal/types/array.hpp>
@@ -156,10 +157,13 @@ namespace ModuleIO
         calculate_RI_Tensor_sparse(const double& sparse_threshold,
             const std::map<int, std::map<TAC, RI::Tensor<Tdata>>>& Hexxs,
             const UnitCell& ucell,
-            const Parallel_Blkcyclic& layout)
+            const Parallel_Blkcyclic& layout,
+            const int ispin)
     {
         ModuleBase::TITLE("ModuleIO", "calculate_HContainer_sparse_d");
         std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, Tdata>>> target;
+        const int npol = ucell.get_npol();
+        const int spin_block = npol == 2 ? ispin : 0;
         for (auto& a1_a2R_data : Hexxs)
         {
             int iat1 = a1_a2R_data.first;
@@ -181,7 +185,11 @@ namespace ModuleIO
                         // performed by save_sparse reproduces it exactly once.
                         const int row = start1 + i;
                         const int col = start2 + j;
-                        if (!layout.in_this_processor(row, col))
+                        // File indices are spatial; ownership uses the full spinor
+                        // indices of this component in the Hamiltonian layout.
+                        const int owner_row = npol * row + spin_block / 2;
+                        const int owner_col = npol * col + spin_block % 2;
+                        if (!layout.in_this_processor(owner_row, owner_col))
                         {
                             continue;
                         }
@@ -219,6 +227,11 @@ namespace ModuleIO
         std::ostringstream eexx_ss;
         eexx_ss << ", E_exx = " << std::setprecision(precision) << eexx << " Ry";
 
+        // Ownership is filtered with the full (spinor) layout, but the CSR rows
+        // are spatial, so the output is written through a serial spatial layout.
+        Parallel_Orbitals output_layout;
+        output_layout.para_2d().set_serial(matrix_dimension, matrix_dimension);
+
         // out_app_flag = 2 embeds the one-based ionic step in the file name;
         // modes 0 and 1 keep the fixed name (mode 1 appends later steps).
         const bool numbered = (istep >= 0) && (out_app_flag == 2);
@@ -234,6 +247,12 @@ namespace ModuleIO
                     all_R_coor.insert(R);
                 }
             }
+#ifdef __MPI
+            // R sets differ across ranks when the atom blocks are distributed;
+            // the per-R collectives below reduce by list position, so every rank
+            // must use the same ordered R set.
+            sparse_format::sync_all_R_coor(all_R_coor, MPI_COMM_WORLD);
+#endif
             ModuleIO::SparseWriteOptions options;
             options.filename = out_dir + exx_csr_filename(is, numbered, istep);
             options.label = "Hexxs_" + std::to_string(is);
@@ -252,11 +271,10 @@ namespace ModuleIO
             options.nspin = static_cast<int>(Hexxs.size());
             options.ispin = is;
             options.description_suffix = eexx_ss.str();
-            ModuleIO::save_sparse(
-                calculate_RI_Tensor_sparse(sparse_threshold, Hexxs[is], ucell, pv.para_2d()),
-                all_R_coor,
-                pv,
-                options);
+            const Parallel_Blkcyclic& owner_layout = pv.para_2d();
+            const SparseRMatrix<Tdata> sparse
+                = calculate_RI_Tensor_sparse(sparse_threshold, Hexxs[is], ucell, owner_layout, is);
+            ModuleIO::save_sparse(sparse, all_R_coor, output_layout, options);
         }
     }
 
@@ -280,12 +298,14 @@ template std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, do
     calculate_RI_Tensor_sparse<double>(const double&,
                                        const std::map<int, std::map<TAC, RI::Tensor<double>>>&,
                                        const UnitCell&,
-                                       const Parallel_Blkcyclic&);
+                                       const Parallel_Blkcyclic&,
+                                       const int);
 template std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, std::complex<double>>>>
     calculate_RI_Tensor_sparse<std::complex<double>>(const double&,
                                                      const std::map<int, std::map<TAC, RI::Tensor<std::complex<double>>>>&,
                                                      const UnitCell&,
-                                                     const Parallel_Blkcyclic&);
+                                                     const Parallel_Blkcyclic&,
+                                                     const int);
 template void write_Hexxs_csr<double>(const std::string&,
                                       const UnitCell&,
                                       const std::vector<std::map<int, std::map<TAC, RI::Tensor<double>>>>&,

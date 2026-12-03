@@ -53,12 +53,15 @@ void write_Hexxs_csr(const std::string& out_dir,
 /// @param layout 2D block-cyclic layout; elements not owned by this rank are
 ///        dropped so that an MPI rank-sum over all ranks yields each element
 ///        exactly once.
+/// @param ispin spin component of Hexxs; used to map the spatial file
+///        indices onto the full spinor indices of a non-collinear layout.
 template <typename Tdata>
 std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, Tdata>>> calculate_RI_Tensor_sparse(
     const double& sparse_threshold,
     const std::map<int, std::map<TAC, RI::Tensor<Tdata>>>& Hexxs,
     const UnitCell& ucell,
-    const Parallel_Blkcyclic& layout);
+    const Parallel_Blkcyclic& layout,
+    const int ispin);
 } // namespace ModuleIO
 
 #endif // RESTART_EXX_CSR_H

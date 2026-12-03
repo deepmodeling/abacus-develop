@@ -32,8 +32,7 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
         int &iter,
         const int istep,
         bool &conv_esolver,
-		const double &scf_ene_thr,
-		std::ofstream &ofs_running)
+		const double &scf_ene_thr)
 {
     ModuleBase::TITLE("ModuleIO", "ctrl_iter_lcao");
     ModuleBase::timer::start("ModuleIO", "ctrl_iter_lcao");
@@ -94,8 +93,7 @@ template void ctrl_iter_lcao<double, double>(UnitCell& ucell, // unit cell *
         int &iter,
         const int istep,
         bool &conv_esolver,
-		const double &scf_ene_thr,
-		std::ofstream &ofs_running);
+		const double &scf_ene_thr);
 
 // TK: complex<double>  TR: double 
 template void ctrl_iter_lcao<std::complex<double>, double>(UnitCell& ucell, // unit cell *
@@ -116,8 +114,7 @@ template void ctrl_iter_lcao<std::complex<double>, double>(UnitCell& ucell, // u
         int &iter,
         const int istep,
         bool &conv_esolver,
-		const double &scf_ene_thr,
-		std::ofstream &ofs_running);
+		const double &scf_ene_thr);
 
 // TK: complex<double>  TR: complex<double> 
 template void ctrl_iter_lcao<std::complex<double>, std::complex<double>>(UnitCell& ucell, // unit cell *
@@ -138,7 +135,6 @@ template void ctrl_iter_lcao<std::complex<double>, std::complex<double>>(UnitCel
         int &iter,
         const int istep,
         bool &conv_esolver,
-		const double &scf_ene_thr,
-		std::ofstream &ofs_running);
+		const double &scf_ene_thr);
 
 } // end ModuleIO

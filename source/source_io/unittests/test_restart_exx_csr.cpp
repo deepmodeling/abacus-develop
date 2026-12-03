@@ -38,7 +38,7 @@ TEST(RestartExxCsr, CalculateRITensorSparseDropsBelowThresholdEntries)
     Parallel_Blkcyclic layout;
     layout.set_serial(2, 2);
 
-    const std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, double>>> sparse = ModuleIO::calculate_RI_Tensor_sparse(1e-10, Hexxs, ucell, layout);
+    const std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, double>>> sparse = ModuleIO::calculate_RI_Tensor_sparse(1e-10, Hexxs, ucell, layout, 0);
 
     const Abfs::Vector3_Order<int> r_vector(0, 0, 0);
     ASSERT_EQ(sparse.count(r_vector), 1);
