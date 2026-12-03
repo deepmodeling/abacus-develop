@@ -592,7 +592,7 @@ TEST_F(DFTUTest, LinearOccupationFlagsSurviveOperatorReconstruction)
         SCOPED_TRACE(nspin);
         SCOPED_TRACE(seeded);
         dftu.occmat().init(ucell, {2}, nspin, 1);
-        std::vector<unsigned char>& initialized = dftu.temporary_onsite_occ_initialized();
+        std::vector<unsigned char>& initialized = dftu.onsite_occ_initialized();
         initialized.assign(test_size * nspin, seeded);
         if (seeded)
         {
@@ -677,7 +677,7 @@ TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
     for (const bool seeded : {false, true})
     {
         SCOPED_TRACE(seeded);
-        std::vector<unsigned char>& initialized = dftu.temporary_onsite_occ_initialized();
+        std::vector<unsigned char>& initialized = dftu.onsite_occ_initialized();
         initialized.assign(test_size, seeded);
         hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
             &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, 1,

@@ -24,7 +24,7 @@ The onsite-specific helper is private to `dftu_nao_op.cpp` in an anonymous
 namespace. A block-size mismatch terminates through `ModuleBase::WARNING_QUIT`
 before accessing matrix elements.
 There is no mixer object or independent occupation-history storage.
-`Plus_U_Base::temporary_onsite_occ_initialized_` retains one byte per atom/spin
+`Plus_U_Base::onsite_occ_initialized_` retains one byte per atom/spin
 block across ionic/Hamiltonian rebuilds, alongside the existing occupation
 matrix. LCAO `set_pot()` initializes these flags immediately after `init_base()`,
 only for onsite DFT+U with `mixing_dftu`; file-loaded occupations seed the flags

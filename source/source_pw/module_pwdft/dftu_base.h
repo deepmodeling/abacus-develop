@@ -136,9 +136,9 @@ class Plus_U_Base
 
     /// Temporary LCAO onsite atom/spin flags, sharing the occupation lifetime.
     /// Initialized only by the LCAO setup path; operator construction never resets them.
-    std::vector<unsigned char>& temporary_onsite_occ_initialized()
+    std::vector<unsigned char>& onsite_occ_initialized()
     {
-        return temporary_onsite_occ_initialized_;
+        return onsite_occ_initialized_;
     }
 
     /// PW flat occupation mixer; LCAO mixing is handled in the LCAO module.
@@ -161,7 +161,7 @@ class Plus_U_Base
 
     // Temporary initialization state for LCAO onsite linear occupation mixing only.
     // TODO: Remove when PW and LCAO onsite occupation mixing are unified.
-    std::vector<unsigned char> temporary_onsite_occ_initialized_;
+    std::vector<unsigned char> onsite_occ_initialized_;
 
   protected:
     // --- U values and orbital configuration (set in init_base) ---

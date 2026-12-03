@@ -59,10 +59,10 @@ void add_dftu_op(Operator<TK>*& ops,
                                                 inp.nspin, inp.onsite_radius, DM_in,
                                                 inp.dftu_dc, inp.dftu_alpha);
         onsite->set_kv(kv);
-        if (inp.mixing_dftu && !p_dftu->temporary_onsite_occ_initialized().empty())
+        if (inp.mixing_dftu && !p_dftu->onsite_occ_initialized().empty())
         {
             onsite->set_occupation_linear_mixing(inp.mixing_beta,
-                                                p_dftu->temporary_onsite_occ_initialized());
+                                                p_dftu->onsite_occ_initialized());
         }
         plus_u = onsite;
     }
