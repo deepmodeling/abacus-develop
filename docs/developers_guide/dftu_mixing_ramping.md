@@ -24,9 +24,11 @@ and survives ionic/Hamiltonian rebuilds. No block-mixing API or beta is kept in
 `OccMatMixer` or `Plus_U_Base`. The small state is inline so the onsite operator
 and its tests do not need to link the legacy projection kernels.
 
-`OccMatMixer::mix_plain()` and its two k/gamma production calls are retained
-unchanged for **legacy `dft_plus_u=2` only**; their purpose is explicitly marked.
-The legacy path still uses the original nested-matrix kernel. PW retains the
+The file-local `mix_plain()` in `dftu_nao_occ.cpp` is for **legacy
+`dft_plus_u=2` only**; both k/gamma paths use the original nested-matrix kernel.
+The enable flag is passed explicitly from the LCAO solver; legacy LCAO no longer
+allocates or calls the PW `OccMatMixer`. No legacy mixing interface or kernel
+is exposed by the common occupation classes. PW retains the
 existing `collect()` -> `Charge_Mixing::mix_uom()` -> `write_back()` path and its
 first-unseeded-projection protection.
 

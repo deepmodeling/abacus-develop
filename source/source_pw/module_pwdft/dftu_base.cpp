@@ -118,7 +118,7 @@ void Plus_U_Base::init_base(
     if (mixing_dftu != 0)
     {
         this->occ_mixer_.reset(new OccMatMixer());
-        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, nspin, pot_index);
+        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, pot_index);
     }
 
     if (yukawa_potential)

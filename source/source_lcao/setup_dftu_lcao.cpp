@@ -45,6 +45,7 @@ void finish_dftu_lcao(const bool conv_esolver,
                        const std::vector<std::vector<TK>>& dm_vec,
                        const K_Vectors& kv,
                        const double mixing_beta,
+                       const bool mixing_dftu,
                        void* hamilt_lcao,
                        int nspin,
                        const bool gamma_only_local)
@@ -66,7 +67,7 @@ void finish_dftu_lcao(const bool conv_esolver,
             const Parallel_Orbitals* pv = hamilt_lcao_ptr->getHR()->get_paraV();
             if (pv != nullptr && hamilt_lcao_ptr != nullptr)
             {
-                DFTU_LCAO::cal_occ_mat(pv, ucell, dm_vec, kv, mixing_beta,
+                DFTU_LCAO::cal_occ_mat(pv, ucell, dm_vec, kv, mixing_beta, mixing_dftu,
                                        static_cast<hamilt::Hamilt<TK>*>(hamilt_lcao_ptr), *dftu_ptr,
                                        gamma_only_local, nspin, PARAM.inp.ks_solver);
             }
@@ -91,6 +92,7 @@ template void finish_dftu_lcao<double>(const bool conv_esolver,
                                         const std::vector<std::vector<double>>& dm_vec,
                                         const K_Vectors& kv,
                                         const double mixing_beta,
+                                        const bool mixing_dftu,
                                         void* hamilt_lcao,
                                         int nspin,
                                         const bool gamma_only_local);
@@ -102,6 +104,7 @@ template void finish_dftu_lcao<std::complex<double>>(const bool conv_esolver,
                                                       const std::vector<std::vector<std::complex<double>>>& dm_vec,
                                                       const K_Vectors& kv,
                                                       const double mixing_beta,
+                                                      const bool mixing_dftu,
                                                       void* hamilt_lcao,
                                                       int nspin,
                                                       const bool gamma_only_local);

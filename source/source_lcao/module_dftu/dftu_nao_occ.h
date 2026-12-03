@@ -78,6 +78,7 @@ class OnsiteOccupationMixer
 /// @param pv parallel-orbitals descriptor that owns BLACS context and
 ///        global<->local index maps; sourced by the caller from the same
 ///        Parallel_Orbitals used to build the Hamiltonian and density matrix.
+/// @param mixing_dftu Enable legacy linear mixing after the first occupation is ready.
 /// @param ks_solver KS solver name (e.g. "scalapack"); forwarded to the
 ///        multi-k path for folding-matrix selection.
 template <typename T>
@@ -86,6 +87,7 @@ void cal_occ_mat(const Parallel_Orbitals* pv,
                  const std::vector<std::vector<T>>& dm,
                  const K_Vectors& kv,
                  const double& mixing_beta,
+                 const bool mixing_dftu,
                  hamilt::Hamilt<T>* p_ham,
                  Plus_U_Base& dftu,
                  const bool gamma_only_local,
@@ -103,6 +105,7 @@ void cal_occ_mat_k(const Parallel_Orbitals* pv,
                    const std::vector<std::vector<std::complex<double>>>& dm_k,
                    const K_Vectors& kv,
                    const double& mixing_beta,
+                   const bool mixing_dftu,
                    hamilt::Hamilt<std::complex<double>>* p_ham,
                    const bool gamma_only_local,
                    Plus_U_Base& dftu,
@@ -117,6 +120,7 @@ void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
                        const UnitCell& ucell,
                        const std::vector<std::vector<double>>& dm_gamma,
                        const double& mixing_beta,
+                       const bool mixing_dftu,
                        hamilt::Hamilt<double>* p_ham,
                        Plus_U_Base& dftu);
 

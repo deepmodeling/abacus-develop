@@ -134,8 +134,7 @@ class Plus_U_Base
     OccupationMatrix &occmat() { return occmat_; }
     const OccupationMatrix &occmat() const { return occmat_; }
 
-    /// PW flat occupation mixer; also retained by legacy LCAO dft_plus_u=2 for mix_plain.
-    /// Onsite LCAO dft_plus_u=1 holds its block history in the LCAO solver.
+    /// PW flat occupation mixer; LCAO mixing is handled in the LCAO module.
     OccMatMixer &occ_mixer() { return *occ_mixer_; }
     const OccMatMixer &occ_mixer() const { return *occ_mixer_; }
     bool has_occ_mixer() const { return occ_mixer_ != nullptr; }

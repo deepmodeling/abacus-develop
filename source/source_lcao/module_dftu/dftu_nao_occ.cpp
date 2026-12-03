@@ -15,6 +15,42 @@
 
 namespace
 {
+// Legacy LCAO dft_plus_u=2 only: keep the original k/gamma linear-mixing kernel.
+// Mix the newly projected nested matrix with its saved previous input. For
+// nspin=1/2 retain both stored spin channels; nspin=4 retains one spinor block.
+// Onsite dft_plus_u=1 and PW do not call this file-local helper.
+void mix_plain(std::vector<std::vector<std::vector<ModuleBase::matrix>>>& occ_mat,
+               const std::vector<std::vector<std::vector<ModuleBase::matrix>>>& occ_mat_save,
+               const UnitCell& cell,
+               const std::vector<int>& l_channel,
+               const int nspin,
+               const double beta)
+{
+    for (int T = 0; T < cell.ntype; T++)
+    {
+        const int target_l = l_channel[T];
+        if (target_l == -1)
+        {
+            continue;
+        }
+        for (int I = 0; I < cell.atoms[T].na; I++)
+        {
+            const int iat = cell.itia2iat(T, I);
+            const int nchan = (nspin == 4) ? 1 : 2;
+            for (int is = 0; is < nchan; is++)
+            {
+                ModuleBase::matrix& occ = occ_mat[iat][target_l][is];
+                const ModuleBase::matrix& occ_save = occ_mat_save[iat][target_l][is];
+                const int size = occ.nr * occ.nc;
+                for (int mm = 0; mm < size; mm++)
+                {
+                    occ.c[mm] = occ.c[mm] * beta + occ_save.c[mm] * (1.0 - beta);
+                }
+            }
+        }
+    }
+}
+
 // (symmetry) lazily-built rotation machinery, shared across SCF iterations
 // of one run: process-lifetime static since cal_occ_mat_k has no natural
 // per-ion-step owning object to hang this off (unlike the dft_plus_u=1
@@ -327,6 +363,7 @@ void cal_occ_mat_k(const Parallel_Orbitals* pv,
                    const std::vector<std::vector<std::complex<double>>>& dm_k,
                    const K_Vectors& kv,
                    const double& mixing_beta,
+                   const bool mixing_dftu,
                    hamilt::Hamilt<std::complex<double>>* p_ham,
                    const bool gamma_only_local,
                    Plus_U_Base& dftu,
@@ -430,10 +467,11 @@ void cal_occ_mat_k(const Parallel_Orbitals* pv,
     // MPI Allreduce + symmetrize per (iat, l, n=0) channel across all ranks
     reduce_symm(dftu.occmat(), ucell, l_channel);
 
-    if(dftu.has_occ_mixer() && dftu.is_occmat_ready())
+    if (mixing_dftu && dftu.is_occmat_ready())
     {
         // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
-        dftu.occ_mixer().mix_plain(dftu.occmat(), mixing_beta);
+        mix_plain(dftu.occmat().data(), dftu.occmat().data_save(),
+                  ucell, l_channel, nspin, mixing_beta);
     }
 
     dftu.set_occmat_ready();
@@ -445,6 +483,7 @@ void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
                        const UnitCell &ucell,
                        const std::vector<std::vector<double>> &dm_gamma,
                        const double& mixing_beta,
+                       const bool mixing_dftu,
                        hamilt::Hamilt<double>* p_ham,
                        Plus_U_Base& dftu)
 {
@@ -498,10 +537,11 @@ void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
         acc_channel_gamma(dftu.occmat(), ucell, *pv, srho.data(), is, l_channel);
     } // is
 
-    if(dftu.has_occ_mixer() && dftu.is_occmat_ready())
+    if (mixing_dftu && dftu.is_occmat_ready())
     {
         // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
-        dftu.occ_mixer().mix_plain(dftu.occmat(), mixing_beta);
+        mix_plain(dftu.occmat().data(), dftu.occmat().data_save(),
+                  ucell, l_channel, nspin, mixing_beta);
     }
 
     dftu.set_occmat_ready();
@@ -518,13 +558,14 @@ void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals* pv,
                             const std::vector<std::vector<std::complex<double>>>& dm,
                             const K_Vectors& kv,
                             const double& mixing_beta,
+                            const bool mixing_dftu,
                             hamilt::Hamilt<std::complex<double>>* p_ham,
                             Plus_U_Base& dftu,
                             const bool gamma_only_local,
                             const int nspin,
                             const std::string& ks_solver)
 {
-    cal_occ_mat_k(pv, ucell, dm, kv, mixing_beta, p_ham, gamma_only_local, dftu, ks_solver);
+    cal_occ_mat_k(pv, ucell, dm, kv, mixing_beta, mixing_dftu, p_ham, gamma_only_local, dftu, ks_solver);
 }
 
 //! dftu occupation matrix for gamma only using dm(double)
@@ -534,13 +575,14 @@ void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals* pv,
                             const std::vector<std::vector<double>>& dm,
                             const K_Vectors& kv,
                             const double& mixing_beta,
+                            const bool mixing_dftu,
                             hamilt::Hamilt<double>* p_ham,
                             Plus_U_Base& dftu,
                             const bool gamma_only_local,
                             const int nspin,
                             const std::string& ks_solver)
 {
-    cal_occ_mat_gamma(pv, ucell, dm, mixing_beta, p_ham, dftu);
+    cal_occ_mat_gamma(pv, ucell, dm, mixing_beta, mixing_dftu, p_ham, dftu);
 }
 
 template void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals*,
@@ -548,6 +590,7 @@ template void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals*,
                                      const std::vector<std::vector<double>>&,
                                      const K_Vectors&,
                                      const double&,
+                                     const bool,
                                      hamilt::Hamilt<double>*,
                                      Plus_U_Base&,
                                      const bool,
@@ -559,6 +602,7 @@ template void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals*,
                                      const std::vector<std::vector<std::complex<double>>>&,
                                      const K_Vectors&,
                                      const double&,
+                                     const bool,
                                      hamilt::Hamilt<std::complex<double>>*,
                                      Plus_U_Base&,
                                      const bool,
