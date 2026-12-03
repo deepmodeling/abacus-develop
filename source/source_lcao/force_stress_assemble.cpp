@@ -241,11 +241,12 @@ void assemble_print_force(const UnitCell& ucell,
                           ModuleSymmetry::Symmetry* symm,
                           const std::string& dpks_out_type,
                           const LCAOForceParts& parts,
+                          const bool dipole_gauge,
                           const double force_threshold,
                           ModuleBase::matrix& fcs)
 {
     const int nat = ucell.nat;
-    const auto& input = PARAM.inp;
+    const Input_para& input = PARAM.inp;
     //---------------------------------
     // sum all parts of force!
     //---------------------------------
@@ -275,7 +276,9 @@ void assemble_print_force(const UnitCell& ucell,
     // uniform shift: the resulting fcs is identical to the previous ordering.
     // Net force is evaluated after symmetrization and before the uniform shift.
     const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(nat, fcs);
-    if (!(input.gate_flag || input.efield_flag))
+    // A spatially varying dipole field can exert a net force on the ions.
+    const bool preserve_net_force = input.gate_flag || input.efield_flag || (input.td_vext && dipole_gauge);
+    if (!preserve_net_force)
     {
         ModuleBase::remove_net_force(nat, fcs);
     }
@@ -293,8 +296,11 @@ void assemble_print_force(const UnitCell& ucell,
     }
     GlobalV::ofs_running << std::setiosflags(std::ios::left);
 
-    // this->printforce_total(ry, istestf, fcs);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "TOTAL-FORCE (eV/Angstrom)", fcs, false);
+    // The coupled LR solver reports the ground-state force with the LR forces.
+    if (input.esolver_type != "ks-lr")
+    {
+        ModuleIO::print_force(GlobalV::ofs_running, ucell, "TOTAL-FORCE (eV/Angstrom)", fcs, false);
+    }
     ModuleIO::print_net_force(GlobalV::ofs_running, net_force);
     if (istestf)
     {

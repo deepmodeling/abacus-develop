@@ -494,12 +494,12 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos and out_mat_xc take one or two tokens. Their vector domains skip the
-    // whole-token validation of the scalar readers, so check that every supplied
-    // token is a complete value before any read hook runs.
+    // out_dos, out_mat_xc and out_mat_p take one or two tokens. Their vector
+    // domains skip the whole-token validation of the scalar readers, so check
+    // that every supplied token is a complete value before any read hook runs.
     for (const ModuleIO::Input_Item* item : this->readvalue_items)
     {
-        const bool starts_with_boolean = item->label == "out_mat_xc";
+        const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p";
         if (!starts_with_boolean && item->label != "out_dos")
         {
             continue;
@@ -563,6 +563,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     this->normalize_occ_mat_options(param);
     this->normalize_out_eband_alias(param);
     this->normalize_td_output_frequency(param);
+    this->normalize_dm_output_options(param);
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
@@ -572,6 +573,11 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         errors += "Invalid INPUT parameter 'out_mat_l': nspin = 4 is not supported because only the scalar "
                   "(npol = 1) angular-momentum block can be written; set out_mat_l to 0.\n";
+    }
+    if (param.input.nspin == 4 && param.input.out_mat_p[0] != 0)
+    {
+        errors += "Invalid INPUT parameter 'out_mat_p': nspin = 4 is not supported because the momentum matrix "
+                  "is written as a scalar (npol = 1) block; set out_mat_p to 0.\n";
     }
 
     // The dense text body writer asserts a positive precision. These checks run
@@ -679,7 +685,6 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     const bool out_hsr_is_read = item_is_read("out_hsr");
     const bool out_mat_hs2_is_read = item_is_read("out_mat_hs2");
     const bool out_hsr_npz_is_read = item_is_read("out_hsr_npz");
-    param.input.out_hsr_npz_compat = false;
     if (out_hsr_is_read)
     {
         if (out_mat_hs2_is_read || out_hsr_npz_is_read)
@@ -693,7 +698,6 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     else if (param.input.out_mat_hs2[0] != 0)
     {
         param.input.out_hsr = param.input.out_mat_hs2;
-        param.input.out_hsr_npz_compat = param.input.out_hsr_npz;
     }
     else if (param.input.out_hsr_npz)
     {
@@ -800,6 +804,41 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
     }
 }
 
+void ReadInput::normalize_dm_output_options(Parameter& param)
+{
+    const auto item_is_read = [this](const std::string& label) {
+        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
+            this->input_lists.begin(),
+            this->input_lists.end(),
+            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
+        return item != this->input_lists.end() && item->second.is_read();
+    };
+
+    // out_dm_npz is the legacy spelling of out_dmr with format 2. It is mapped
+    // to the canonical parameter so that a single code path writes the npz
+    // matrices; the canonical out_dmr wins when both are present.
+    if (!item_is_read("out_dm_npz"))
+    {
+        return;
+    }
+    ModuleBase::WARNING("ReadInput", "out_dm_npz is deprecated; use out_dmr 2 instead");
+    if (item_is_read("out_dmr"))
+    {
+        ModuleBase::WARNING("ReadInput", "both out_dmr and out_dm_npz are set; out_dmr takes precedence");
+        return;
+    }
+    // Match the out_dmr reset rule: wavefunction/partial-charge runs do not
+    // write DM(R), so the alias must not turn it back on.
+    if (param.input.calculation == "get_wf" || param.input.calculation == "get_pchg")
+    {
+        return;
+    }
+    if (param.input.out_dm_npz_compat)
+    {
+        param.input.out_dmr[0] = 2;
+    }
+}
+
 void ReadInput::write_txt_input(const Parameter& param, const std::string& filename)
 {
     ModuleBase::TITLE("ReadInput", "write_txt_input");
@@ -811,8 +850,18 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
     for (std::pair<std::string, ModuleIO::Input_Item>& item: this->input_lists)
     {
         Input_Item* p_item = &(item.second);
+        // An inactive mixed-only weight must not become explicit INPUT on reread.
+        if (p_item->label == "dftu_alpha" && param.inp.dftu_dc != "mixed")
+        {
+            continue;
+        }
         // Do not serialize an inactive internal marker as a public INPUT value.
         if (!p_item->domain.can_write(param)) { continue; }
+        if ((p_item->label == "td_efield_amp" && param.inp.td_efield_amp.empty())
+            || (p_item->label == "td_dipole_moment" && param.inp.td_dipole_moment.empty()))
+        {
+            continue;
+        }
         if (p_item->get_final_value == nullptr) {
             continue;
 }

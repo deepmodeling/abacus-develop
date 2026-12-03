@@ -2,6 +2,7 @@ add_subdirectory(module_rt)
 add_subdirectory(module_deepks)
 add_subdirectory(module_dftu)
 add_subdirectory(module_deltaspin)
+add_subdirectory(module_op)
 
 if(ENABLE_LCAO AND ENABLE_LIBRI)
   add_subdirectory(module_bse)
@@ -55,6 +56,7 @@ if(ENABLE_LCAO)
     lcao_allocate.cpp
     lcao_set_mat2d.cpp
     lcao_init_basis.cpp
+    lcao_memory_check.cpp
     setup_nonlocal.cpp
     setup_exx.cpp
     setup_deepks.cpp
@@ -73,6 +75,7 @@ if(ENABLE_LCAO)
 
   if(BUILD_TESTING)
     add_subdirectory(test)
+    add_subdirectory(unittests)
   endif()
 
 endif()

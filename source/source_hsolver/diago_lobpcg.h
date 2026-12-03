@@ -108,6 +108,8 @@ class DiagoLOBPCG
     int n_dim_ = 0; ///< Local column leading dimension, including spinor padding.
     int n_max_ = 0; ///< Internal block width: requested bands plus dimension-limited buffer bands.
     int iterations_ = 0; ///< Main-loop RR iterations in the last diag call; excludes initial RR.
+    /// True selects a band for P/W generation; every retained X still participates in RR.
+    std::vector<bool> needs_search_;
     std::string error_message_; ///< Failure reason supplied by RR or recovery.
 
     const LobpcgBasisLayout layout_; ///< Physical rows and spinor count within each stored column.
@@ -128,21 +130,18 @@ class DiagoLOBPCG
     // and lock state reside on CPU on both backends.
     ct::Tensor eig_; ///< Host Ritz values for all n_max_ columns, including locked columns.
     ct::Tensor eig_device_; ///< Active Ritz values on Device for preconditioning.
-    ct::Tensor evec_; ///< Device rotation scratch, n_dim_ by n_max_.
+    ct::Tensor evec_; ///< Shared Device scratch for the joint X/P transform, n_dim_ by 2*n_max_.
     ct::Tensor space_; ///< Device basis [X,P,W], capacity n_dim_ by 3*n_max_.
     ct::Tensor hspace_; ///< H images matching the columns of space_.
     ct::Tensor sspace_; ///< Explicit S images matching space_; unused for S = I.
     ct::Tensor ritz_coefficients_; ///< Host T coefficients C, capacity 3*n_max_ by n_max_.
     ct::Tensor e_red_; ///< Host eigenvalue output of the current reduced problem.
-    ct::Tensor x_new_; ///< Device updated Ritz vectors; hard-locked prefix stays unchanged.
-    ct::Tensor hx_new_; ///< Updated H images needed by residuals and the next trial basis.
-    ct::Tensor sx_new_; ///< Updated S images; unused for S = I.
-    ct::Tensor residual_; ///< Device residuals HX - SX*Lambda, active columns at their band offsets.
     ct::Tensor u_p_; ///< Host T history coefficients C_P, compacted/scaled together with P.
 
     const T zero_ = static_cast<T>(0.0);
 
     using syncmem_complex_2d_op = base_device::memory::synchronize_memory_2d_op<T, Device, Device>;
+    using syncmem_complex_op = base_device::memory::synchronize_memory_op<T, Device, Device>;
     using syncmem_var_h2d_op = ct::kernels::synchronize_memory<Real, CtDevice, ct::DEVICE_CPU>;
     using setmem_complex_op = ct::kernels::set_memory<T, CtDevice>;
     using syncmem_complex_h2d_op = ct::kernels::synchronize_memory<T, CtDevice, ct::DEVICE_CPU>;
@@ -159,14 +158,16 @@ class DiagoLOBPCG
 
     // Main algorithm operations.
     void initialize(T* psi_in, const int ld_psi);
-    void form_residual(const VectorImages& vectors, const int count, const Real* eigenvalues, T* residual);
+    // Write selected residuals consecutively, in increasing global band order from first_band.
+    void form_residual(const VectorImages& vectors, const int count, const int first_band,
+        const Real* eigenvalues, T* residual);
     int build_search(const HSOperator<T, Device>& op, const int locked, const int count, const int first_w);
     bool lock_converged(ct::Tensor& eig_prev, const ct::Tensor& tol_band, int& locked);
-    // The caller supplies a nonempty active suffix; rank compaction follows rotation.
-    int build_direction(const VectorImages& basis,
+    // Update X/P and their H/S images in place; normalize P and return its nonzero column count.
+    int update_basis(const VectorImages& basis,
         const int dimension,
-        const int q,
-        const int active,
+        const int x_columns,
+        const int suffix_columns,
         const ct::Tensor& x_coefficients,
         const ct::Tensor& g);
     void write_results(T* psi_in, const int ld_psi, Real* eigenvalue_in);
@@ -205,7 +206,7 @@ class DiagoLOBPCG
         const int zero_prefix,
         ProjectionCache& cache);
 
-    // Exception-only physical-metric and rank recovery.
+    // Physical-metric and rank recovery after a failed projected solve.
     bool recover_projected(const HSOperator<T, Device>& op,
         const VectorImages& basis,
         int& working_columns,

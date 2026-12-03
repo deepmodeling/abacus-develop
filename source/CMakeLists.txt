@@ -172,9 +172,10 @@ if(USE_DSP)
     endif()
     list(APPEND _abacus_linalg_libs ${_abacus_cpack_library})
   else()
-    message(STATUS
-      "USE_DSP without MT_CPACK_DIR: C_PACK disabled, the serial generalized "
-      "eigensolver falls back to the configured LAPACK provider (zhegvx).")
+    message(
+      STATUS
+        "USE_DSP without MT_CPACK_DIR: C_PACK disabled, the serial generalized "
+        "eigensolver falls back to the configured LAPACK provider (zhegvx).")
   endif()
 endif()
 
@@ -816,6 +817,7 @@ if(ENABLE_LCAO)
             gint
             hcontainer
             numerical_atomic_orbitals
+            op
             lr
             rdmft)
   if(ENABLE_LIBRI)
@@ -847,6 +849,14 @@ target_link_libraries(${ABACUS_BIN_NAME} PRIVATE abacus::link_libs)
 
 # Torch includes some LAPACK routines, but with floating-point exceptions.
 if(ENABLE_MLALGO OR DEFINED Torch_DIR)
+  # Direct Torch entries precede transitive interface dependencies in the final
+  # link line. Keep MKL explicit here so BLAS does not bind to Torch's bundled
+  # implementation while also using the external MKL threading runtime.
+  if(MKL_FOUND)
+    get_target_property(_deepks_mkl_link abacus::mkl INTERFACE_LINK_LIBRARIES)
+    target_link_libraries(${ABACUS_BIN_NAME} PRIVATE ${_deepks_mkl_link})
+    unset(_deepks_mkl_link)
+  endif()
   target_link_libraries(${ABACUS_BIN_NAME} PRIVATE ${TORCH_LIBRARIES})
 endif()
 
@@ -859,6 +869,8 @@ abacus_apply_build_options(${ABACUS_BIN_NAME})
 # available. Unit tests are added by source subdirectories through AddTest().
 if(BUILD_TESTING)
   add_subdirectory("${ABACUS_TEST_DIR}" "${PROJECT_BINARY_DIR}/tests")
+  add_subdirectory("${PROJECT_SOURCE_DIR}/interfaces/Wannier90_interface"
+                   "${PROJECT_BINARY_DIR}/interfaces/Wannier90_interface")
 endif()
 
 install(PROGRAMS ${ABACUS_BIN_PATH} TYPE BIN)

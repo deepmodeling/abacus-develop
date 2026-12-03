@@ -492,7 +492,7 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     // 1) reset band energy and smearing correction
     this->pelec->f_en.eband = 0.0;
     this->pelec->f_en.demet = 0.0;
-    bool skip_charge = this->inp_->calculation == "nscf" ? true : false;
+    const bool skip_charge = this->inp_->calculation == "nscf";
 
     // 2) run the inner lambda loop to constrain atomic moments with the DeltaSpin method
     bool skip_solve = false;
@@ -528,7 +528,8 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
         // the eigensolvers only ever ask the Hamiltonian for H(k) and S(k)
         hamilt::HamiltHSMatrix<TK> hs(static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
         hsolver_lcao_obj.solve(
-            hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, skip_charge);
+            hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega,
+            skip_charge, &LCAO_domain::dm2rho);
     }
     else
     {
@@ -596,7 +597,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     // 1) calculate the local occupation number matrix and energy correction in DFT+U
     const int iter_limit = this->scf_iter_limit(istep);
     const DFTU_BASE::OccmatOutputCfg occmat_cfg{this->inp_->out_freq_ion, this->inp_->out_freq_elec, iter_limit,
-        this->inp_->out_occ_mat, this->inp_->dft_plus_u};
+        this->inp_->out_occ_mat, this->inp_->dft_plus_u, this->inp_->out_app_flag};
     // Read globalv values once into locals so the repeated DFT+U call sites
     // below do not each re-enter the global dependency surface.
     const std::string &global_out_dir = PARAM.globalv.global_out_dir;

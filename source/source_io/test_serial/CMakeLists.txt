@@ -20,6 +20,7 @@ add_library(
   ../module_parameter/sccs_inp_check.cpp
   ../module_parameter/read_inp_postproc.cpp
   ../module_parameter/read_inp_exx_dftu.cpp
+  ../../source_lcao/module_dftu/dftu_dc_check.cpp
   ../module_parameter/read_inp_other.cpp
   ../module_parameter/read_inp_out.cpp
   ../module_parameter/read_input.cpp
@@ -48,10 +49,6 @@ addtest(
   LIBS parameter base device io_input_serial
   SOURCES ../unittests/test_read_input_item.cpp test_read_inp_sccs.cpp
           ../module_parameter/unittests/test_read_inp_estruc.cpp)
-
-addtest(
-  TARGET MODULE_IO_lobpcg_input
-  LIBS parameter base device io_input_serial)
 
 addtest(
   TARGET MODULE_IO_input_domain_reader

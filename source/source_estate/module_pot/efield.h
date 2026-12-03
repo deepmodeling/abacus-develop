@@ -1,6 +1,7 @@
 #ifndef EFIELD_H
 #define EFIELD_H
 
+#include "source_base/matrix.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_surchem/surchem.h"
@@ -92,11 +93,9 @@ class PotEfield : public PotBase
 
     void cal_v_eff(const Charge *chg, const UnitCell *ucell, ModuleBase::matrix &v_eff) override
     {
-        v_eff += Efield::add_efield(*ucell,
-                                    const_cast<const ModulePW::PW_Basis*>(rho_basis_),
-                                    v_eff.nr,
-                                    chg->rho,
-                                    *solvent_);
+        const ModulePW::PW_Basis* rho_basis = const_cast<const ModulePW::PW_Basis*>(rho_basis_);
+        const ModuleBase::matrix v_efield = Efield::add_efield(*ucell, rho_basis, v_eff.nr, chg->rho, *solvent_);
+        ModuleBase::matrix::add_openmp(v_eff, v_efield);
     }
 
   private:

@@ -15,7 +15,8 @@
 
 // functions
 #include "../module_unk/berryphase.h"                          // use berryphase
-#include "../module_hs/angmom_op_mat.h"                       // use Angmom_op()
+#include "source_lcao/module_op/angmom_op_mat.h"              // use Angmom_op()
+#include "source_lcao/module_op/mom_op_mat.h"                 // use Momentum_op::calculate()
 #include "source_io/module_hs/output_mat_sparse.h"                   // use ModuleIO::output_mat_sparse()
 #include "source_io/module_ml/io_npz.h"                       // use ModuleIO::output_mat_npz()
 #include "source_io/module_dhs/write_dh.h"                    // use ModuleIO::write_dH_components()
@@ -203,9 +204,9 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     }
 
     //------------------------------------------------------------------
-    //! 2) Output density matrix DM(R)
+    //! 2) Output density matrix DM(R) in csr text format
     //------------------------------------------------------------------
-    if (inp.out_dmr[0])
+    if (inp.out_dmr[0] == 1)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
@@ -302,6 +303,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        PARAM.globalv.nlocal,
                                        pelec->ekb,
                                        kv.kvec_d,
+                                       kv.isk,
                                        ucell,
                                        orb,
                                        gd,
@@ -310,6 +312,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        dm,
                                        p_ham_deepks,
                                        -1,   // -1 when called in after scf
+                                       istep,
                                        true, // no used when after scf
                                        GlobalV::MY_RANK,
                                        ofs_running);
@@ -335,7 +338,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     //! 7a.1) Output H(R), S(R), and DM(R) matrices in NPZ format
     //------------------------------------------------------------------
-    const bool output_hsr_npz = inp.out_hsr[0] == 3 || inp.out_hsr_npz_compat;
+    const bool output_hsr_npz = inp.out_hsr[0] == 3;
     if (output_hsr_npz)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
@@ -344,7 +347,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         ModuleIO::output_mat_npz(ucell, zipname, *(p_hamilt->getSR()));
     }
 
-    if (inp.out_hr_npz || output_hsr_npz)
+    if (output_hsr_npz)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
@@ -357,15 +360,24 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         }
     }
 
-    if (inp.out_dm_npz)
+    if (inp.out_dmr[0] == 2)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
+        // Match the csr naming of out_dmr 1: dmrs{spin+1}[g{step+1}]_nao.npz.
+        // npz cannot append frames, so out_app_flag = 1 keeps a fixed name and
+        // overwrites it; out_app_flag = 2 embeds the one-based step.
+        const bool numbered = (out_app_flag == 2);
+        if (out_app_flag == 1)
+        {
+            ModuleBase::WARNING("ctrl_scf_lcao",
+                                "out_dmr format 2 (npz) does not support appending; the fixed file is overwritten");
+        }
         const std::vector<hamilt::HContainer<double>*>& dmr_vec = dm->get_dmr_vec();
         for (int ispin = 0; ispin < dmr_vec.size(); ++ispin)
         {
             std::string zipname
-                = global_mat_dir + "output_DM" + std::to_string(ispin) + ".npz";
+                = global_mat_dir + ModuleIO::dmr_gen_fname(2, ispin, numbered, istep);
             ModuleIO::output_mat_npz(ucell, zipname, *(dmr_vec[ispin]));
         }
     }
@@ -784,6 +796,25 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                                           &ofs_running,
                                                           my_rank);
         mylcalculator.calculate(inp.suffix, global_mat_dir, ucell, pv, inp.out_mat_l[1], my_rank, istep_in, out_app_flag);
+    }
+
+    //------------------------------------------------------------------
+    //! 9b) Output momentum operator matrix p = -i nabla + i [V_nl, r]
+    //------------------------------------------------------------------
+    if (inp.out_mat_p[0])
+    {
+        ModuleBase::ensure_directory(global_mat_dir);
+        const bool is_output_rank = (my_rank == 0);
+        Momentum_op::calculate(istep,
+                               ucell,
+                               gd,
+                               two_center_bundle,
+                               pv,
+                               orb,
+                               global_mat_dir,
+                               inp,
+                               is_output_rank,
+                               &ofs_running);
     }
 
     //------------------------------------------------------------------

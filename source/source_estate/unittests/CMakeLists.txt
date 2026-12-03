@@ -146,8 +146,13 @@ if(ENABLE_MPI)
     TARGET MODULE_ESTATE_potentials_new
     LIBS parameter base device planewave_serial
     SOURCES test_potential_new.cpp
+            test_pot_sep.cpp
             test_td_field.cpp
+            test_td_field_manager.cpp
+            test_pot_periodic_dipole.cpp
+            ../module_pot/pot_periodic_dipole.cpp
             ../module_pot/potential_new.cpp
+            ../module_pot/pot_sep.cpp
             ../module_pot/td_field.cpp
             ../module_pot/td_field_profiles.cpp
             ../module_pot/td_field_manager.cpp

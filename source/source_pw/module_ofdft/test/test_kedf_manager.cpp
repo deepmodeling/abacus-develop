@@ -66,7 +66,7 @@ protected:
                     inp.of_tf_weight, inp.of_vw_weight, inp.of_wt_rho0,
                     inp.of_hold_rho0, inp.of_read_kernel, inp.of_kernel_file, &basis);
         const double tf_energy = tf.get_energy(density);
-        const double vw_energy = vw.get_energy(mutable_wave, &basis);
+        const double vw_energy = vw.get_energy(mutable_wave, &basis, 1);
         const double wt_energy = wt.get_energy(density, &basis);
         ASSERT_GT(std::abs(wt_energy), 1e-8);
 

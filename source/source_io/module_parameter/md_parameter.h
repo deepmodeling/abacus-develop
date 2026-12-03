@@ -55,6 +55,7 @@ struct MD_para
     double md_plast = -1.0;          ///< Final pressure
     double md_pfreq = 0.0;           ///< Oscillation frequency, used to determine qmass
                                      ///< of thermostats coupled with barostat
+    double default_pfreq() const { return 1.0 / 400 / md_dt; }
     int md_tchain = 1;               ///< num of thermostats coupled with particles
     int md_pchain = 1;               ///< num of thermostats coupled with barostat
 

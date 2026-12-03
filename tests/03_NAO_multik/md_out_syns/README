@@ -1,1 +1,3 @@
-test first-order charge extrapolation in MD, 2 STEPs, LCAO basis 
+Test 1st-order charge extrapolation in MD with init_chg=hr and syns_nao.csr output.
+System H2/O1 (3 atoms); calc=md, symmetry=0, force, stress, ecutwfc=10, Gamma 2x1x1.
+Files - inputs: hrs1_nao.csr; refs: result.ref, syns_nao.csr.ref.

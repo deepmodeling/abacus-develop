@@ -16,6 +16,48 @@
 #include <type_traits>
 #include <vector>
 
+#if defined(ABACUS_DAV_GPU_TEST) && defined(__CUDA)
+namespace hsolver
+{
+// Direct driver for Diago_DavSubspace::diag_zhegvx, used only by the
+// single-precision GPU fallback tests below: uploads a crafted subspace state
+// into the solver's device buffers, runs the subspace eigensolve entry, and
+// downloads the Ritz coefficients. Friended by Diago_DavSubspace; production
+// callers go through diag().
+class DavSubspaceFallbackTestAccess
+{
+  public:
+    template <typename T, typename Device>
+    static void diag_zhegvx(Diago_DavSubspace<T, Device>& solver,
+                            const int nbase,
+                            const int nband,
+                            const std::vector<T>& psi,
+                            const std::vector<T>& hpsi,
+                            const std::vector<T>& spsi,
+                            const std::vector<T>& hcc,
+                            const std::vector<T>& scc,
+                            std::vector<typename GetTypeReal<T>::type>& eigenvalues,
+                            std::vector<T>& vcc)
+    {
+        using Real = typename GetTypeReal<T>::type;
+        const int nbx = solver.nbase_x;
+        using upload_op = base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>;
+        using download_op = base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>;
+        upload_op()(solver.psi_in_iter, psi.data(), psi.size());
+        upload_op()(solver.hpsi, hpsi.data(), hpsi.size());
+        upload_op()(solver.spsi, spsi.data(), spsi.size());
+        upload_op()(solver.hcc, hcc.data(), hcc.size());
+        upload_op()(solver.scc, scc.data(), scc.size());
+        std::vector<Real> eig(nbx, Real(0));
+        solver.diag_zhegvx(nbase, nband, solver.hcc, solver.scc, nbx, &eig, solver.vcc);
+        eigenvalues = eig;
+        vcc.resize(static_cast<size_t>(nbase) * nbx);
+        download_op()(vcc.data(), solver.vcc, vcc.size());
+    }
+};
+} // namespace hsolver
+#endif
+
 namespace
 {
 int test_rank = 0;
@@ -162,15 +204,23 @@ TYPED_TEST(DavSubspaceTest, MixedConvergedBandsAndOverlap)
 {
     if (test_nproc > 1 && !std::is_same<TypeParam, std::complex<double>>::value) { GTEST_SKIP(); }
     const int dim = 10;
-    std::vector<TypeParam> psi(3 * dim, 0);
-    if (test_rank == 0)
+    const int psi_size = 3 * dim;
+    // Scaling H and S together preserves eigenvalues and the condition number of S.
+    // Exact-band residuals must not become duplicate correction directions.
+    const double overlap_scales[] = {4, 5, 8};
+    for (const double overlap : overlap_scales)
     {
-        psi[0] = 0.5;
-        psi[dim + 1] = 0.4;
-        psi[dim + 3] = 0.3;
-        psi[2 * dim + 2] = 0.5;
+        SCOPED_TRACE(overlap);
+        std::vector<TypeParam> psi(psi_size, 0);
+        if (test_rank == 0)
+        {
+            psi[0] = 0.5;
+            psi[dim + 1] = 0.4;
+            psi[dim + 3] = 0.3;
+            psi[2 * dim + 2] = 0.5;
+        }
+        solve_and_check(3, dim, dim, psi, overlap, 1, 1e-6, 2e-5);
     }
-    solve_and_check(3, dim, dim, psi, 4, 1, 1e-6, 2e-5);
 }
 
 TEST(DavSubspace, TinyPositiveResidual)
@@ -254,6 +304,121 @@ TEST(DavSubspace, NoncontiguousActiveBandsWithSpinorComponents)
     // Active bands 1 and 3 have weight in both halves of spinor-shaped storage.
     solve_and_check(4, dim, dim, psi, 1, 1, 1e-12, 1e-11);
 }
+
+#if defined(ABACUS_DAV_GPU_TEST) && defined(__CUDA)
+// The single-precision GPU fallback rebuilds the subspace matrices in double
+// precision and drops directions that are linearly dependent at float32
+// resolution. Craft such a state directly: basis column nbase-1 duplicates
+// column dup except for a perturbation below float32 resolution, so the
+// overlap handed to the single-precision solver is exactly singular while the
+// double-precision rebuild still resolves (and truncates) the degenerate
+// direction. If the fallback did not run, the singular overlap would throw
+// out of diag_zhegvx and fail this test.
+TEST(DavSubspaceFallbackGpu, RecoversFromSubResolutionDuplicateDirection)
+{
+    if (test_nproc > 1) { GTEST_SKIP(); }
+    using T = std::complex<float>;
+    const int dim = 64;
+    const int nbase = 6;
+    const int nband = 3;
+    const int david_ndim = 6;
+    const int dup = 0;
+    const int extra = 5;
+    const float eps = 1e-8f; // perturbation below the float32 resolution of 1
+
+    // basis columns 0..nbase-2 are coordinate vectors; column nbase-1 is
+    // e_dup + eps * e_extra
+    std::vector<T> psi(static_cast<size_t>(nbase) * dim, T(0));
+    std::vector<T> hpsi(static_cast<size_t>(nbase) * dim, T(0));
+    for (int j = 0; j + 1 < nbase; ++j)
+    {
+        psi[j * dim + j] = T(1);
+        hpsi[j * dim + j] = T(0.25f * j); // diagonal H with h_d = 0.25 * d
+    }
+    psi[(nbase - 1) * dim + dup] = T(1);
+    psi[(nbase - 1) * dim + extra] = T(eps);
+    hpsi[(nbase - 1) * dim + extra] = T(0.25f * extra * eps); // h_dup = 0
+    const std::vector<T> spsi = psi;                          // S = I
+
+    const int nbx = nband * david_ndim;
+    std::vector<T> hcc(static_cast<size_t>(nbase) * nbx, T(0));
+    std::vector<T> scc(static_cast<size_t>(nbase) * nbx, T(0));
+    for (int i = 0; i < nbase; ++i)
+    {
+        for (int j = 0; j < nbase; ++j)
+        {
+            std::complex<double> hij = 0;
+            std::complex<double> sij = 0;
+            for (int d = 0; d < dim; ++d)
+            {
+                const std::complex<double> pi = psi[i * dim + d];
+                hij += std::conj(pi) * std::complex<double>(hpsi[j * dim + d]);
+                sij += std::conj(pi) * std::complex<double>(spsi[j * dim + d]);
+            }
+            hcc[i + j * nbx] = T(hij);
+            scc[i + j * nbx] = T(sij); // rounds the duplicate block to exactly singular
+        }
+    }
+
+    std::vector<typename GetTypeReal<T>::type> precondition(dim, 1.0f);
+#ifdef __MPI
+    const hsolver::diag_comm_info comm(POOL_WORLD, test_rank, test_nproc);
+#else
+    const hsolver::diag_comm_info comm(test_rank, test_nproc);
+#endif
+    hsolver::Diago_DavSubspace<T, TestDevice> solver(precondition, nband, dim, david_ndim, 1e-6, 30, comm, 0, 0);
+
+    std::vector<typename GetTypeReal<T>::type> eigenvalues;
+    std::vector<T> vcc;
+    hsolver::DavSubspaceFallbackTestAccess::diag_zhegvx(solver, nbase, nband, psi, hpsi, spsi, hcc, scc,
+                                                        eigenvalues, vcc);
+
+    // lowest eigenvalues of the diagonal H restricted to the retained span
+    const double expected[3] = {0.0, 0.25, 0.5};
+    for (int b = 0; b < nband; ++b)
+    {
+        EXPECT_NEAR(eigenvalues[b], expected[b], 1e-5);
+    }
+
+    // reconstruct the Ritz vectors and check residuals and orthonormality
+    // (S = I) at single-precision level: the fallback casts its results back
+    // to float32
+    std::vector<std::complex<double>> ritz(static_cast<size_t>(nband) * dim, 0);
+    for (int b = 0; b < nband; ++b)
+    {
+        for (int j = 0; j < nbase; ++j)
+        {
+            const std::complex<double> c = vcc[j + b * nbx];
+            for (int d = 0; d < dim; ++d)
+            {
+                ritz[b * dim + d] += c * std::complex<double>(psi[j * dim + d]);
+            }
+        }
+    }
+    for (int a = 0; a < nband; ++a)
+    {
+        double norm = 0;
+        double residual = 0;
+        for (int d = 0; d < dim; ++d)
+        {
+            norm += std::norm(ritz[a * dim + d]);
+            const std::complex<double> r = (0.25 * d - eigenvalues[a]) * ritz[a * dim + d];
+            residual += std::norm(r);
+        }
+        EXPECT_NEAR(norm, 1.0, 1e-4);
+        EXPECT_LE(std::sqrt(residual), 1e-4);
+        for (int b = a + 1; b < nband; ++b)
+        {
+            std::complex<double> cross = 0;
+            for (int d = 0; d < dim; ++d)
+            {
+                cross += std::conj(ritz[a * dim + d]) * ritz[b * dim + d];
+            }
+            EXPECT_NEAR(std::abs(cross), 0.0, 1e-4);
+        }
+    }
+}
+#endif
 
 #ifndef ABACUS_DAV_GPU_TEST
 void check_breakdown(const double precondition)

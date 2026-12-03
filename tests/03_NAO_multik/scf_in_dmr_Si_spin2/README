@@ -1,0 +1,3 @@
+Test init_chg=dm: restart scf from real-space DM, nspin=2 (dojo-soc, Si).
+System Si2 (2 atoms); calc=scf, nspin=2, symmetry=0, force, stress, ecutwfc=5, Gamma 1x2x3.
+Files - inputs: dmrs1_nao.csr, dmrs2_nao.csr; refs: result.ref.

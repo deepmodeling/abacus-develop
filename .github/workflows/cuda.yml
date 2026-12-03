@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   test:
-    name: Test on CUDA Build
+    name: abacus_basic_gpu [build+test, GNU, MPI, OpenMP, CUDA]
     runs-on: gpu
     if: github.repository_owner == 'deepmodeling'
     container:
@@ -113,6 +113,13 @@ jobs:
           OMP_NUM_THREADS: '2'
         run: |
           ctest --test-dir build -V --timeout 1700 -R '^(MODULE_LCAO_tddft_radial_interpolation_cuda_test|MODULE_LCAO_tddft_snap_psibeta_half_test|MODULE_LCAO_radial_tables_gpu)$'
+
+      - name: Module_HSolver CUDA Unittests
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          ctest --test-dir build -V --timeout 1700 -R '^MODULE_HSOLVER_.*_gpu$'
 
       - name: Test 11_PW_GPU
         run: |
