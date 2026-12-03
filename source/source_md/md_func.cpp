@@ -427,8 +427,11 @@ void force_virial(
         // The caller reports whether positions drifted in this run; the
         // initial force evaluation (also of a restarted run) passes false so
         // the charge-extrapolation history only advances after an MD drift.
-        // PW RT-TDDFT needs accepted full-step velocities while MD holds an intermediate integration velocity.
-        mdcell.sync_backing_unitcell(positions_updated, MDCell::VelSync::preserve);
+        // Endpoint solvers retain accepted full-step velocities until finish_step.
+        // Other solvers use the current MD velocities for electronic propagation.
+        const ModuleMD::IonEndpoint *ion_end = dynamic_cast<ModuleMD::IonEndpoint *>(p_esolver);
+        const MDCell::VelSync vel_sync = ion_end == nullptr ? MDCell::VelSync::update : MDCell::VelSync::preserve;
+        mdcell.sync_backing_unitcell(positions_updated, vel_sync);
 
         p_esolver->runner(ucell, istep);
         potential = 0.5 * p_esolver->cal_energy();

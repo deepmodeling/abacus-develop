@@ -10,7 +10,7 @@ namespace ModuleIO
 {
 
 /**
- * @brief Initialize total and analytic-component electric-field output files.
+ * @brief Initialize total electric-field and analytic electric-field or dipole-moment output files.
  * Fresh calculations truncate the files; restarts preserve existing samples.
  *
  * @param output_dir Output directory including its trailing path separator.
@@ -25,7 +25,7 @@ void init_efield_out(
     std::ofstream *log);
 
 /**
- * @brief Append the current electric-field samples to their output files.
+ * @brief Append the current electric-field or dipole-moment samples to their output files.
  * Times are written in fs with six decimal places, starting at physical time zero.
  * Field components use scientific notation with twelve decimal places; columns are right-aligned.
  *

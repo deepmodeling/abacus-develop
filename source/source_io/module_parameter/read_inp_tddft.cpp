@@ -646,9 +646,9 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
         item.annotation = "add extern potential or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
-        item.description = R"(Controls the analytic time-dependent electric field. With `init_vecpot=True`, the external field is supplied through the vector-potential file instead, independently of `td_vext`.
-* `True`: Enable the analytic electric field.
-* `False`: Disable the analytic electric field.)";
+        item.description = R"(Controls the analytic time-dependent electric field or periodic dipole sources. With `init_vecpot=True`, the external field is supplied through the vector-potential file, independently of `td_vext`.
+* `True`: Enable the analytic electric field or dipole sources.
+* `False`: Disable the analytic electric field or dipole sources.)";
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.td_vext);
@@ -659,10 +659,10 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
         item.annotation = "extern potential direction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of Integer";
-        item.description = R"(Specifies one absolute Cartesian direction for each external electric field when `td_vext` is enabled. Unlike the ground-state `efield_dir` parameter, these directions are not defined by lattice or reciprocal-lattice vectors. The number of values must equal that of `td_ttype`, and repeated directions are allowed; fields assigned to the same direction are added. For example, `td_vext_dire 1 2` applies one field along Cartesian x and one along Cartesian y.
-* `1`: The external field direction is along the x-axis.
-* `2`: The external field direction is along the y-axis.
-* `3`: The external field direction is along the z-axis.)";
+        item.description = R"(Specifies the Cartesian electric-field direction for `td_stype=0`, `1`, or `2`, and the source dipole-moment direction for `td_stype=3`, when `td_vext` is enabled. Supply one direction per `td_ttype` entry, in input order. Repeated directions are allowed, and source contributions are added. For example, `td_vext_dire 1 2` assigns the first electric field or dipole moment to Cartesian x and the second to Cartesian y.
+* `1`: Cartesian x.
+* `2`: Cartesian y.
+* `3`: Cartesian z.)";
         item.default_value = "1";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -681,7 +681,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `0`: Length gauge, available for PW and LCAO.
 * `1`: Velocity gauge, available for PW and LCAO.
 * `2`: Hybrid gauge, available only for LCAO. See J. Chem. Theory Comput. 2025, 21, 3335-3341 for more information.
-* `3`: Three-dimensionally periodic Gaussian dipoles (fixed geometry, PW or LCAO). Supply one Cartesian position triplet and one width per td_ttype entry. td_dipole_moment supplies the signed moment in e*Bohr for each component along td_vext_dire.)";
+* `3`: Three-dimensionally periodic Gaussian dipoles, available for PW and LCAO (fixed geometry). Supply one Cartesian position triplet and one width per `td_ttype` entry. `td_dipole_moment` supplies the signed moment in e*Bohr for each component along `td_vext_dire`.)";
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.td_stype);
@@ -690,22 +690,22 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     {
         Input_Item item("td_dipole_position");
         item.annotation = "periodic dipole positions";
-        item.description = R"(Cartesian x y z coordinates in Bohr for each periodic dipole, in occurrence order of td_ttype. Translating a source by a lattice vector gives the same potential.)";
+        item.description = R"(One Cartesian x y z position triplet in Bohr per entry in the full `td_ttype` list, in input order. Translating a source by a lattice vector gives the same potential.)";
         sync_doublevec(input.td_dipole_position, para.input.td_dipole_position.size(), 0.0);
         add_td_real_item(item, &Input_para::td_dipole_position, "empty", "Bohr", "esolver_type==tddft and td_stype==3");
     }
     {
         Input_Item item("td_dipole_width");
         item.annotation = "periodic dipole widths";
-        item.description = R"(One finite, strictly positive Gaussian standard deviation in Bohr per periodic dipole, in occurrence order. The density plane-wave basis must resolve this length.)";
+        item.description = R"(One finite, strictly positive Gaussian standard deviation in Bohr per entry in the full `td_ttype` list, in input order.)";
         sync_doublevec(input.td_dipole_width, para.input.td_dipole_width.size(), 0.0);
         add_td_real_item(item, &Input_para::td_dipole_width, "empty", "Bohr", "esolver_type==tddft and td_stype==3");
     }
     {
         Input_Item item("td_efield_amp");
         item.annotation = "electric-field amplitude of each component";
-        item.description = "For analytic fields (init_vecpot=false), supply one signed electric-field coefficient per td_ttype entry, in input order. "
-                           "If omitted, every component uses 0.25 V/Angstrom. For a supersine pulse this coefficient scales the carrier.";
+        item.description = "For analytic fields (`init_vecpot=false`), supply one signed electric-field coefficient per entry in the full `td_ttype` list, in input order. "
+                           "If omitted, every component uses `0.25` V/Angstrom.";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.inp.td_stype == 3 || para.inp.init_vecpot)
             {
@@ -723,7 +723,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     {
         Input_Item item("td_dipole_moment");
         item.annotation = "source dipole moment of each component";
-        item.description = "Mode 3 requires one signed source dipole moment per td_ttype entry, in input order. "
+        item.description = "For `td_stype=3`, supply one signed source dipole-moment coefficient per entry in the full `td_ttype` list, in input order. "
                            "Multiply this coefficient by the dimensionless time waveform to obtain the instantaneous moment.";
         item.reset_value = [](const Input_Item&, Parameter& para) {
             if (para.inp.td_stype != 3)
@@ -739,18 +739,18 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
         item.annotation = "time waveform of each external source";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of Integer";
-        item.description = R"(Select one time waveform per component, in the same order as `td_vext_dire`. Waveform-specific parameters follow the occurrence order of that waveform type.
+        item.description = R"(Select one time waveform per component, in the same order as `td_vext_dire`. Waveform-specific parameters follow the occurrence order of that waveform type. For example, `td_ttype 0 4 0` uses three amplitude coefficients, two Gaussian frequencies, and one supersine frequency.
 
-For component $s$, let $w_s(t)$ be its dimensionless waveform. In modes 0, 1 and 2 the electric field is $E_s(t)=E_{s,0}w_s(t)$, where `td_efield_amp` supplies $E_{s,0}$ in V/Angstrom (default 0.25 per component). In mode 3 the source dipole moment is $p_s(t)=p_{s,0}w_s(t)$, where `td_dipole_moment` supplies $p_{s,0}$ in e*Bohr along `td_vext_dire`. The spatial potential of each dipole is scaled by this moment.
+For component $s$, let $w_s(t)$ be its dimensionless waveform. For `td_stype=0`, `1`, or `2`, the electric field is $E_s(t)=E_{s,0}w_s(t)$, where `td_efield_amp` supplies $E_{s,0}$ in V/Angstrom. For `td_stype=3`, the source dipole moment is $p_s(t)=p_{s,0}w_s(t)$, where `td_dipole_moment` supplies $p_{s,0}$ in e*Bohr along `td_vext_dire`.
 
-The formulas below omit the component index $s$. An ordinary frequency $f$ gives $\omega=2\pi f$; $\Delta t$ is the electronic time step, and a step index $n$ gives the time $n\Delta t$. Use consistent time and frequency units.
+The formulas below omit the component index $s$. An ordinary frequency $f$ gives $\omega=2\pi f$; $\Delta t$ is the electronic time step, and a step index $n$ gives the time $n\Delta t$.
 * `0`: Gaussian. $w(t)=\cos[\omega(t-t_0)+\varphi]\exp[-(t-t_0)^2/(2\sigma^2)]$, with $t_0=\mathtt{td\_gauss\_t0}\Delta t$.
 * `1`: Trapezoid. $w(t)=g(t)\cos(\omega t+\varphi)$, with $t_1,t_2,t_3$ given by `td_trape_t1`, `td_trape_t2`, `td_trape_t3` times $\Delta t$. The envelope is $t/t_1$ for $0\leqslant t\lt t_1$, one for $t_1\leqslant t\lt t_2$, $(t_3-t)/(t_3-t_2)$ for $t_2\leqslant t\lt t_3$, and zero otherwise.
 * `2`: Trigonometric. $w(t)=\cos(\omega_1t+\varphi_1)\sin^2(\omega_2t+\varphi_2)$.
 * `3`: Heaviside. At electronic step $n$, $w=1$ for $n\lt \mathtt{td\_heavi\_t0}$ and $w=0$ otherwise.
-* `4`: Supersine. Let $t_{\rm start}$ and $t_{\rm end}$ be the pulse boundary times, $u=(t-t_{\rm start})/(t_{\rm end}-t_{\rm start})$ and $\theta=\omega[t-(t_{\rm start}+t_{\rm end})/2]+\varphi$. Inside the pulse, $g(t)=[\sin(\pi u)]^{(\pi/\sigma)|u-1/2|}$ and $w(t)=g(t)\cos\theta+\dot g(t)\sin\theta/\omega$, where $\dot g$ is the time derivative of $g$. The waveform is zero at both boundaries and outside the pulse.
+* `4`: Supersine. The pulse boundaries are $t_{\mathrm{s}}=\mathtt{td\_supsine\_tstart}\Delta t$ and $t_{\mathrm{e}}=\mathtt{td\_supsine\_tend}\Delta t$; `default` inherits `td_tstart` and `td_tend`, respectively. Define $u=(t-t_{\mathrm{s}})/(t_{\mathrm{e}}-t_{\mathrm{s}})$ and $\theta=\omega[t-(t_{\mathrm{s}}+t_{\mathrm{e}})/2]+\varphi$. Inside the pulse, $g(t)=[\sin(\pi u)]^{(\pi/\sigma)|u-1/2|}$ and $w(t)=g(t)\cos\theta+\dot g(t)\sin\theta/\omega$, where $\dot g$ is the time derivative of $g$. The waveform is zero at both boundaries and outside the pulse.
 
-For an electric field with supersine shape, the analytic vector potential along the selected direction is $A(t)=-E_0g(t)\sin\theta/\omega$ in Hartree atomic units, with $E=-\partial A/\partial t$. In velocity and hybrid gauges, propagation uses Simpson integration of the sampled electric field, so the final vector potential can have a small quadrature residual.)";
+For an electric field with supersine shape, the analytic vector potential along the selected direction is $A(t)=-E_0g(t)\sin\theta/\omega$ in Hartree atomic units, with $E=-\partial A/\partial t$.)";
         item.default_value = "0";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -765,7 +765,7 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.annotation = " number of steps where electric field starts";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
-        item.description = R"(First active electronic-step index of the analytic electric field. Index $n$ corresponds to time $n\Delta t$, where $\Delta t=\mathtt{td\_dt}$. The interval from `td_tstart` through `td_tend` includes both endpoints. In velocity and hybrid gauges, each active index $n$ selects the integration interval $[n\Delta t,(n+1)\Delta t]$; its result is used at the next endpoint. The initial state at time zero does not integrate a future interval. Ignored when `init_vecpot=True`.)";
+        item.description = R"(First active electronic-step index of the analytic electric-field or dipole-source waveforms. Index $n$ corresponds to time $n\Delta t$, where $\Delta t=\mathtt{td\_dt}$. The interval from `td_tstart` through `td_tend` includes both endpoints. In velocity and hybrid gauges, each active index $n$ selects the integration interval $[n\Delta t,(n+1)\Delta t]$; its result is used at the next endpoint. Applies when `init_vecpot=False`.)";
         item.default_value = "1";
         item.unit = "";
         read_sync_int(input.td_tstart);
@@ -776,7 +776,7 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.annotation = "number of steps where electric field ends";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
-        item.description = R"(Last active electronic-step index of the analytic electric field, using the time convention defined by `td_tstart`. The interval includes both endpoints. In velocity and hybrid gauges, the last selected integration interval is $[\mathtt{td\_tend}\Delta t,(\mathtt{td\_tend}+1)\Delta t]$. Ignored when `init_vecpot=True`.)";
+        item.description = R"(Last active electronic-step index of the analytic electric-field or dipole-source waveforms, using the time convention defined by `td_tstart`. The interval includes both endpoints. In velocity and hybrid gauges, the last selected integration interval is $[\mathtt{td\_tend}\Delta t,(\mathtt{td\_tend}+1)\Delta t]$. Applies when `init_vecpot=False`.)";
         item.default_value = "1000";
         item.unit = "";
         read_sync_int(input.td_tend);
@@ -898,7 +898,7 @@ For an electric field with supersine shape, the analytic vector potential along 
     {
         Input_Item item("td_heavi_t0");
         item.annotation = "t0 of Heaviside type electric field";
-        item.description = R"(Electronic switch step $n_0$ in the Heaviside-pulse definition. The field is $E_0$ for $n\lt n_0$ and zero for $n\geqslant n_0$. Supply exactly one value for each `td_ttype 3` occurrence, in occurrence order.)";
+        item.description = R"(Electronic switch step $n_0$ in the Heaviside-pulse definition. The dimensionless waveform is $w=1$ for $n\lt n_0$ and $w=0$ for $n\geqslant n_0$. The active interval is bounded by `td_tstart` and `td_tend`. Supply exactly one value for each `td_ttype 3` occurrence, in occurrence order.)";
         sync_doublevec(input.td_heavi_t0, para.input.td_heavi_t0.size(), 0.0);
         add_td_real_item(item, &Input_para::td_heavi_t0, "100", "", "td_ttype contains 3");
     }
@@ -912,14 +912,14 @@ For an electric field with supersine shape, the analytic vector potential along 
     {
         Input_Item item("td_supsine_phase");
         item.annotation = "carrier phase at the center of the supersine pulse";
-        item.description = R"(Electric-field carrier phase $\varphi$ at the center of each supersine envelope. A value of `0` places a cosine carrier maximum at the envelope center. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
+        item.description = R"(Waveform carrier phase $\varphi$ at the center of each supersine envelope. A value of `0` places a cosine carrier maximum at the envelope center. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_phase, para.input.td_supsine_phase.size(), 0.0);
         add_td_real_item(item, &Input_para::td_supsine_phase, "0.0", "rad", "td_ttype contains 4");
     }
     {
         Input_Item item("td_supsine_sigma");
         item.annotation = "shape parameter of the supersine envelope";
-        item.description = R"(Dimensionless shape parameter $\sigma$ of each supersine envelope. It must satisfy $0\lt\sigma\lt\pi/2$ so that the electric field approaches zero at the pulse boundaries. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
+        item.description = R"(Dimensionless shape parameter $\sigma$ of each supersine envelope. It must satisfy $0\lt\sigma\lt\pi/2$ so that the waveform approaches zero at the pulse boundaries. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_sigma, para.input.td_supsine_sigma.size(), 0.0);
         add_td_real_item(item, &Input_para::td_supsine_sigma, "0.75", "", "td_ttype contains 4");
     }
@@ -928,7 +928,7 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.annotation = "start boundary step of the supersine pulse";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of String";
-        item.description = R"(Integer electronic step at the left, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{s}}=\mathtt{td\_supsine\_tstart}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tstart`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval; hard truncation of a supersine pulse is rejected.)";
+        item.description = R"(Integer electronic step at the left, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{s}}=\mathtt{td\_supsine\_tstart}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tstart`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval.)";
         item.default_value = "default";
         item.unit = "";
         item.set_availability("td_ttype contains 4");
@@ -954,7 +954,7 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.annotation = "end boundary step of the supersine pulse";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of String";
-        item.description = R"(Integer electronic step at the right, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{e}}=\mathtt{td\_supsine\_tend}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tend`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval; hard truncation of a supersine pulse is rejected.)";
+        item.description = R"(Integer electronic step at the right, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{e}}=\mathtt{td\_supsine\_tend}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tend`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval.)";
         item.default_value = "default";
         item.unit = "";
         item.set_availability("td_ttype contains 4");

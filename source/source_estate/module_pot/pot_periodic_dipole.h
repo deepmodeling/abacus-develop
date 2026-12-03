@@ -12,8 +12,8 @@ namespace elecstate
 class PeriodicDipoleGrid
 {
   public:
-    PeriodicDipoleGrid(const ModulePW::PW_Basis& basis, const UnitCell& cell, const TDFieldManager& fields);
-    void add_to(double* potential, const std::vector<double>& moments) const;
+    PeriodicDipoleGrid(const ModulePW::PW_Basis &basis, const UnitCell &cell, const TDFieldManager &fields);
+    void add_to(double *potential, const std::vector<double> &moments) const;
 
   private:
     std::vector<std::vector<double>> dipole_space_;
@@ -23,10 +23,14 @@ class PeriodicDipoleGrid
 class PotPeriodicDipole : public PotBase
 {
   public:
-    PotPeriodicDipole(const std::shared_ptr<const PeriodicDipoleGrid>& grid, const std::shared_ptr<TDFieldManager>& fields);
-    void cal_fixed_v(double* potential) override;
-    static void compute_force(const UnitCell& cell, const ModulePW::PW_Basis& basis,
-                              const TDFieldManager& fields, ModuleBase::matrix& force);
+    PotPeriodicDipole(
+        const std::shared_ptr<const PeriodicDipoleGrid> &grid, const std::shared_ptr<TDFieldManager> &fields);
+    void cal_fixed_v(double *potential) override;
+    static void compute_force(
+        const UnitCell &cell,
+        const ModulePW::PW_Basis &basis,
+        const TDFieldManager &fields,
+        ModuleBase::matrix &force);
 
   private:
     std::shared_ptr<TDFieldManager> fields_;

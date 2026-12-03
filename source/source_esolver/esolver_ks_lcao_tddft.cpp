@@ -168,15 +168,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     // Refresh existing entries too: phase initialization updates geometry but only creates missing keys.
     td_p->update_field();
     td_p->calculate_grad_overlap(ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
-    // Initialize the moving spatial gauge
+    // Create the moving spatial gauge; hamilt2rho_single rebuilds its derivatives before use.
     if (use_td_moving_gauge && this->td_mg_ == nullptr)
     {
         this->td_mg_.reset(new module_rt::TD_MovingGauge());
-        hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
-            dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
-        const hamilt::HContainer<TR> *sR_template = hamilt_lcao->getSR();
-        this->td_mg_->init_DR(
-            sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
     }
 
     if (this->inp_->td_stype == 2)
@@ -376,13 +371,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
         }
     }
 
-    // Update the moving spatial gauge
+    // Rebuild the moving spatial gauge derivatives for the current overlap topology.
     if (use_td_moving_gauge)
     {
         hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
             dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
         const hamilt::HContainer<TR> *sR_template = hamilt_lcao->getSR();
-        this->td_mg_->update_DR(
+        this->td_mg_->init_DR(
             sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
     }
 
@@ -423,8 +418,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             hamilt::HamiltHSMatrix<std::complex<double>> hs(
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt));
             hsolver_lcao_obj.solve(
-                hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega,
-                false, &LCAO_domain::dm2rho);
+                hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, false,
+                &LCAO_domain::dm2rho);
             if (this->inp_->td_stype == 2)
             {
                 // Taoni add 2026-10-11

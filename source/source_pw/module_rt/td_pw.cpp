@@ -55,10 +55,6 @@ void check_td_input(const Input_para &input, int xc_type, bool cal_exx)
 
 void check_td_ions(const Input_para &input)
 {
-    if (input.td_stype == 3)
-    {
-        ModuleBase::WARNING_QUIT("check_td_ions", "Periodic dipoles require all PW atoms to have movement flags 0 0 0.");
-    }
     // Restrict moving paths to energy terms whose geometry-dependent data are refreshed by the PW RT workflow.
     if (input.vdw_method != "none" || input.efield_flag || input.gate_flag || input.imp_sol == 1 ||
         input.dfthalf_type != 0 || input.assume_isolated == "makov-payne")

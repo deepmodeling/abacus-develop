@@ -57,7 +57,7 @@ td_gauss_freq       2
 td_gauss_phase      0
 td_gauss_sigma      0.04
 td_gauss_t0         4
-td_efield_amp        0.001
+td_efield_amp       0.001
 
 # Observables and output
 out_level           ie
