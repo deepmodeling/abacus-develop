@@ -19,7 +19,7 @@ namespace
 // Mix the newly projected nested matrix with its saved previous input. For
 // nspin=1/2 retain both stored spin channels; nspin=4 retains one spinor block.
 // Onsite dft_plus_u=1 and PW do not call this file-local helper.
-void mix_plain(std::vector<std::vector<std::vector<ModuleBase::matrix>>>& occ_mat,
+void mix_legacy(std::vector<std::vector<std::vector<ModuleBase::matrix>>>& occ_mat,
                const std::vector<std::vector<std::vector<ModuleBase::matrix>>>& occ_mat_save,
                const UnitCell& cell,
                const std::vector<int>& l_channel,
@@ -467,7 +467,7 @@ void cal_occ_mat_k_legacy(const Parallel_Orbitals* pv,
     if (mixing_dftu && dftu.is_occmat_ready())
     {
         // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
-        mix_plain(dftu.occmat().data(), dftu.occmat().data_save(),
+        mix_legacy(dftu.occmat().data(), dftu.occmat().data_save(),
                   ucell, l_channel, nspin, mixing_beta);
     }
 
@@ -537,7 +537,7 @@ void cal_occ_mat_gamma_legacy(const Parallel_Orbitals* pv,
     if (mixing_dftu && dftu.is_occmat_ready())
     {
         // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
-        mix_plain(dftu.occmat().data(), dftu.occmat().data_save(),
+        mix_legacy(dftu.occmat().data(), dftu.occmat().data_save(),
                   ucell, l_channel, nspin, mixing_beta);
     }
 

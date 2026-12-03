@@ -27,7 +27,7 @@ and survives ionic/Hamiltonian rebuilds. No block-mixing API or beta is kept in
 `OccMatMixer` or `Plus_U_Base`. The small state is inline so the onsite operator
 and its tests do not need to link the legacy projection kernels.
 
-The file-local `mix_plain()` in `dftu_nao_occ.cpp` is for **legacy
+The file-local `mix_legacy()` in `dftu_nao_occ.cpp` is for **legacy
 `dft_plus_u=2` only**; both k/gamma paths use the original nested-matrix kernel.
 The only exported legacy occupation entry is `cal_occ_mat_legacy()`; its
 k/gamma projectors are file-local and carry the `_legacy` suffix.
