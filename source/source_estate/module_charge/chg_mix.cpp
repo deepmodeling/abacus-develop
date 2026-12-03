@@ -216,6 +216,11 @@ void Charge_Mixing::reset_scf_history(int iter_limit)
     this->mixing_restart_count = 0;
 }
 
+void Charge_Mixing::rearm_mixing_restart(const int iter_limit)
+{
+    this->mixing_restart_step = iter_limit + 1;
+}
+
 void Charge_Mixing::restart_for_new_model(const int iter)
 {
     this->mix_reset();

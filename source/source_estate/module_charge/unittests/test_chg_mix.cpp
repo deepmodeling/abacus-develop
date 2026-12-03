@@ -229,6 +229,29 @@ TEST_F(ChargeMixingTest, ModelChangeRestartsTheOscillationWindow)
     EXPECT_EQ(restarted.mixing_restart_last, model_change);
 }
 
+TEST_F(ChargeMixingTest, RearmingRestartPreservesCountersAndResidualHistory)
+{
+    const int iter_limit = 12;
+    cfg.scf_nmax = iter_limit;
+    Charge_Mixing charge_mixing;
+    charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
+    charge_mixing.mixing_restart_count = 2;
+    charge_mixing.mixing_restart_last = 1;
+    charge_mixing.mixing_restart_step = 4;
+
+    // Store a flat residual history. It must still detect stagnation after rearming.
+    const int window = 3;
+    const double threshold = -0.05;
+    charge_mixing.if_scf_oscillate(2, 0.1, window, threshold);
+    charge_mixing.if_scf_oscillate(3, 0.1, window, threshold);
+    charge_mixing.rearm_mixing_restart(iter_limit);
+
+    EXPECT_EQ(charge_mixing.mixing_restart_step, iter_limit + 1);
+    EXPECT_EQ(charge_mixing.mixing_restart_count, 2);
+    EXPECT_EQ(charge_mixing.mixing_restart_last, 1);
+    EXPECT_TRUE(charge_mixing.if_scf_oscillate(4, 0.1, window, threshold));
+}
+
 // mix_uom reuses the coefficients of the rho history, so after a model change
 // (SCCS delayed start) the first occupation update must be a single simple
 // mixing step, not a combination of the old occupations.

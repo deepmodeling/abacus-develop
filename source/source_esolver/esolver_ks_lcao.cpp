@@ -413,7 +413,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
             = this->dftu_->update_uramping_stage(mixing_restarted, true, std::cout);
         if (mixing_restarted && ramp.active && !ramp.at_target)
         {
-            this->p_chgmix->mixing_restart_step = iter_limit + 1;
+            this->p_chgmix->rearm_mixing_restart(iter_limit);
         }
     }
 

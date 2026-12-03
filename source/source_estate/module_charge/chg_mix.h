@@ -82,6 +82,10 @@ class Charge_Mixing
     /** @brief Reset restart counters and residual history for an independently limited SCF trial. */
     void reset_scf_history(int iter_limit);
 
+    /// Allow the next density-threshold crossing
+    /// to schedule another mixing restart.
+    void rearm_mixing_restart(int iter_limit);
+
     /**
      * @brief restart mixing after the potential model changed during the SCF (SCCS delayed start)
      *

@@ -77,6 +77,10 @@ The charge routines prepare mixing histories and report restart events; they
 do not access DFT+U objects or receive occupation-buffer dimensions. The PW
 solver allocates the auxiliary occupation history on the first electronic step
 after charge-mixer initialization and before the first occupation update.
+`Charge_Mixing::rearm_mixing_restart(iter_limit)` only re-arms restart
+scheduling; it preserves restart counters and residual/mixing histories.
+`reset_scf_history()` is reserved for a new SCF trial and is not used here.
+
 The SCF solver connects the restart event to DFT+U and re-arms
 threshold scheduling while U remains below target, including a blocked PW
 advance. U updates still precede the existing occupation/Hubbard construction.

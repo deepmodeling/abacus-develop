@@ -236,7 +236,7 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
         {
             // Re-arm threshold scheduling for the next U stage, including a
             // restart at which DeltaSpin has temporarily blocked U advancement.
-            this->p_chgmix->mixing_restart_step = iter_limit + 1;
+            this->p_chgmix->rearm_mixing_restart(iter_limit);
         }
     }
 
