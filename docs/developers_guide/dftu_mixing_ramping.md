@@ -23,17 +23,19 @@ The complete occupation array is not prepared in a new SCF stage.
 The onsite-specific helper is private to `dftu_nao_op.cpp` in an anonymous
 namespace. A block-size mismatch terminates through `ModuleBase::WARNING_QUIT`
 before accessing matrix elements.
-There is no mixer object or independent occupation-history storage. The LCAO
-solver retains one byte per atom/spin block across ionic/Hamiltonian rebuilds;
-file-loaded occupations initialize these flags without copying matrix data.
-Fixed `init_occ_mat=2` occupations bypass projection, mixing and write-back.
-The solver passes a non-owning flag pointer through Hamiltonian construction
-and both operator factories. `add_dftu_op()` binds the flags and the resolved
-`Input_para::mixing_beta` directly to the typed onsite operator alongside
-`set_kv()`, only for `dft_plus_u=1` with `mixing_dftu` and nonempty flags.
-Construction never copies or resets the flags; other construction paths may
-leave the pointer null. No post-construction operator-chain traversal is needed.
-The first unseeded projection passes through unchanged.
+There is no mixer object or independent occupation-history storage.
+`Plus_U_Base::temporary_onsite_occ_initialized_` retains one byte per atom/spin
+block across ionic/Hamiltonian rebuilds, alongside the existing occupation
+matrix. LCAO `set_pot()` initializes these flags immediately after `init_base()`,
+only for onsite DFT+U with `mixing_dftu`; file-loaded occupations seed the flags
+without copying matrix data. Fixed `init_occ_mat=2` occupations bypass
+projection, mixing and write-back.
+`add_dftu_op()` uses the existing DFT+U object to bind the flags and takes the
+resolved beta from `Input_para`, directly configuring the typed onsite operator
+alongside `set_kv()`. Hamiltonian/factory interfaces need no extra flag
+parameter, and no post-construction operator-chain traversal is needed.
+Construction never copies or resets the flags. The first unseeded projection
+passes through unchanged.
 This temporary implementation will be replaced when LCAO and PW occupation
 mixing are unified using the charge mixing framework. PW and legacy kernels
 are not changed or unified by this simplification.

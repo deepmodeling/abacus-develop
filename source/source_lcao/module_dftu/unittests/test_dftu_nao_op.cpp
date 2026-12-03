@@ -592,7 +592,8 @@ TEST_F(DFTUTest, LinearOccupationFlagsSurviveOperatorReconstruction)
         SCOPED_TRACE(nspin);
         SCOPED_TRACE(seeded);
         dftu.occmat().init(ucell, {2}, nspin, 1);
-        std::vector<unsigned char> initialized(test_size * nspin, seeded);
+        std::vector<unsigned char>& initialized = dftu.temporary_onsite_occ_initialized();
+        initialized.assign(test_size * nspin, seeded);
         if (seeded)
         {
             // Match file initialization: seed the live matrix and flags only.
@@ -618,7 +619,7 @@ TEST_F(DFTUTest, LinearOccupationFlagsSurviveOperatorReconstruction)
                     dftu.occmat().set_flat(atom, 2, spin, std::vector<double>(25, 0.02));
                 }
             }
-            // Only occupation and flags outlive this production operator.
+            // The same DFT+U object owns occupation and flags across operator rebuilds.
             hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
                 &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, nspin,
                 onsite_radius_test, &dm);
@@ -676,7 +677,8 @@ TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
     for (const bool seeded : {false, true})
     {
         SCOPED_TRACE(seeded);
-        std::vector<unsigned char> initialized(test_size, seeded);
+        std::vector<unsigned char>& initialized = dftu.temporary_onsite_occ_initialized();
+        initialized.assign(test_size, seeded);
         hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
             &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, 1,
             onsite_radius_test, &dm);

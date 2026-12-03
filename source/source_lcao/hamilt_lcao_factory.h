@@ -46,8 +46,6 @@ struct LcaoOpsBundle
  * @param hsk target H(k)/S(k) matrix buffer, already allocated by caller
  * @param hR target H(R) container, already allocated by caller
  * @param sR target S(R) container, already allocated by caller
- * @param onsite_occ_linear_initialized Optional non-owning solver flags for
- *        temporary onsite linear mixing; construction does not modify them.
  * @return LcaoOpsBundle with the chain head and DeePKS V_delta(R) handle
  */
 template <typename TK, typename TR>
@@ -67,8 +65,7 @@ LcaoOpsBundle<TK, TR> build_gamma_ops(const UnitCell& ucell,
                                       const K_Vectors* kv,
                                       HS_Matrix_K<TK>* hsk,
                                       HContainer<TR>* hR,
-                                      HContainer<TR>* sR,
-                                      std::vector<unsigned char>* onsite_occ_linear_initialized = nullptr);
+                                      HContainer<TR>* sR);
 
 /**
  * @brief build the operator chain for the multi-k case (TK == complex<double>).
@@ -80,8 +77,6 @@ LcaoOpsBundle<TK, TR> build_gamma_ops(const UnitCell& ucell,
  * @param hsk target H(k)/S(k) matrix buffer, already allocated by caller
  * @param hR target H(R) container, already allocated by caller
  * @param sR target S(R) container, already allocated by caller
- * @param onsite_occ_linear_initialized Optional non-owning solver flags for
- *        temporary onsite linear mixing; construction does not modify them.
  * @return LcaoOpsBundle with the chain head and DeePKS V_delta(R) handle
  */
 template <typename TK, typename TR>
@@ -102,8 +97,7 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
                                        HS_Matrix_K<TK>* hsk,
                                        HContainer<TR>* hR,
                                        HContainer<TR>* sR,
-                                       TD_info* td_info,
-                                       std::vector<unsigned char>* onsite_occ_linear_initialized = nullptr);
+                                       TD_info* td_info);
 
 } // namespace hamilt
 

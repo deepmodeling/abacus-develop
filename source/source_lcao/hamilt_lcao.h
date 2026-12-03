@@ -54,8 +54,6 @@ class HamiltLCAO : public Hamilt<TK>
     /**
      * @brief Constructor of Hamiltonian for LCAO base
      * HR and SR will be allocated with Operators
-     * @param onsite_occ_linear_initialized Optional non-owning solver flags;
-     *        must outlive the Hamiltonian and are never reset during construction.
      */
     HamiltLCAO(const UnitCell& ucell,
                const Grid_Driver& grid_d,
@@ -74,8 +72,7 @@ class HamiltLCAO : public Hamilt<TK>
                const Exx_Info& exx_info,
                const Input_para& inp,
                const bool load_exx_flag,
-               TD_info* td_info,
-               std::vector<unsigned char>* onsite_occ_linear_initialized = nullptr);
+               TD_info* td_info);
 
     /**
      * @brief Constructor of vacuum Operators, only HR and SR will be initialed as empty HContainer

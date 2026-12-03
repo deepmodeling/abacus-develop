@@ -134,6 +134,13 @@ class Plus_U_Base
     OccupationMatrix &occmat() { return occmat_; }
     const OccupationMatrix &occmat() const { return occmat_; }
 
+    /// Temporary LCAO onsite atom/spin flags, sharing the occupation lifetime.
+    /// Initialized only by the LCAO setup path; operator construction never resets them.
+    std::vector<unsigned char>& temporary_onsite_occ_initialized()
+    {
+        return temporary_onsite_occ_initialized_;
+    }
+
     /// PW flat occupation mixer; LCAO mixing is handled in the LCAO module.
     OccMatMixer &occ_mixer() { return *occ_mixer_; }
     const OccMatMixer &occ_mixer() const { return *occ_mixer_; }
@@ -151,6 +158,10 @@ class Plus_U_Base
     // --- State flags ---
     // dftu can be calculated only after occ_mat is ready
     bool occmat_ready_ = false;
+
+    // Temporary initialization state for LCAO onsite linear occupation mixing only.
+    // TODO: Remove when PW and LCAO onsite occupation mixing are unified.
+    std::vector<unsigned char> temporary_onsite_occ_initialized_;
 
   protected:
     // --- U values and orbital configuration (set in init_base) ---

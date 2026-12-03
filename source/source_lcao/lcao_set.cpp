@@ -133,6 +133,12 @@ void LCAO_domain::set_pot(
                        inp.init_occ_mat,
                        base_mixing_dftu,
                        occmat_soc_layout);
+        if (inp.dft_plus_u == 1 && inp.mixing_dftu)
+        {
+            const int occupation_spins = inp.nspin == 2 ? 2 : 1;
+            const unsigned char initialized = dftu.is_occmat_ready();
+            dftu.temporary_onsite_occ_initialized().assign(ucell.nat * occupation_spins, initialized);
+        }
     }
 
     //! 4) init exact exchange calculations

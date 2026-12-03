@@ -143,13 +143,6 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell &basecell, const Input
         ucell, this->kv, this->sf, *this->pw_rho, *this->pw_rhod, this->pelec, this->orb_, this->pv, this->locpp,
         *this->dftu_, this->solvent, this->exx_nao, this->deepks, inp, this->exx_info_);
 
-    if (inp.dft_plus_u == 1 && inp.mixing_dftu)
-    {
-        const int occupation_spins = inp.nspin == 2 ? 2 : 1;
-        const unsigned char initialized = this->dftu_->is_occmat_ready();
-        this->onsite_occ_linear_initialized_.assign(ucell.nat * occupation_spins, initialized);
-    }
-
     //! if nks is not divisible by kpar, print a warning
     ModuleIO::print_kpar(this->kv.get_nks(), PARAM.globalv.kpar_lcao);
 
@@ -223,7 +216,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
         this->p_hamilt = new hamilt::HamiltLCAO<TK, TR>(
             ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec->pot, this->kv,
             two_center_bundle_, orb_, this->dmat.dm, this->dftu_.get(), this->deepks, istep, exx_nao, this->exx_info_,
-            *this->inp_, load_exx_flag, this->get_td_info(), &this->onsite_occ_linear_initialized_);
+            *this->inp_, load_exx_flag, this->get_td_info());
     }
 
     // 7) for each ionic step, the overlap <phi|alpha> must be rebuilt

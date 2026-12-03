@@ -71,8 +71,7 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
                                const Exx_Info& exx_info,
                                const Input_para& inp,
                                const bool load_exx_flag,
-                               TD_info* td_info,
-                               std::vector<unsigned char>* onsite_occ_linear_initialized)
+                               TD_info* td_info)
     : basis_(basis), layout_(layout)
 {
     this->classname = "HamiltLCAO";
@@ -117,16 +116,14 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
     {
         bundle = build_gamma_ops<TK, TR>(ucell, grid_d, paraV, basis, layout, pot_in, two_center_bundle,
                                          orb, DM_in, p_dftu, deepks, inp, pot_register_in,
-                                         this->kv, this->hsk.get(), this->hR.get(), this->sR.get(),
-                                         onsite_occ_linear_initialized);
+                                         this->kv, this->hsk.get(), this->hR.get(), this->sR.get());
     }
     // multi-k-points case to initialize HamiltLCAO, ops will be used
     else if (std::is_same<TK, std::complex<double>>::value)
     {
         bundle = build_multik_ops<TK, TR>(ucell, grid_d, paraV, basis, layout, pot_in, two_center_bundle,
                                           orb, DM_in, p_dftu, deepks, inp, pot_register_in,
-                                          this->kv, this->hsk.get(), this->hR.get(), this->sR.get(), td_info,
-                                          onsite_occ_linear_initialized);
+                                          this->kv, this->hsk.get(), this->hR.get(), this->sR.get(), td_info);
     }
     this->getOperator() = bundle.ops;
 #ifdef __MLALGO
