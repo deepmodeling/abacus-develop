@@ -229,10 +229,13 @@ public:
     /// (rotate_recip's row-vector kg multiplication and the gtrans phase),
     /// so an rhog_symmetry output is a fixed point of every rotation.
     /// Serial only (the DFPT response path); the MPI callers of
-    /// rhog_symmetry gather first.
+    /// rhog_symmetry gather first. The npw argument is validated against
+    /// ixyz2ipw at entry, so a rank-local distributed G slice aborts with
+    /// a diagnostic instead of reading or writing out of bounds.
     static void rhog_rotate_one(
         const std::complex<double> *rhog_in,
         std::complex<double> *rhog_out,
+        const int &npw,
         int *ixyz2ipw,
         const int &nx,
         const int &ny,

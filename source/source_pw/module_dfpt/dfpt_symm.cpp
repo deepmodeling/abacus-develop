@@ -301,6 +301,7 @@ void project_drho_modes(
     // would discard off-axis contributions for general rotations.
     const int nat = nmodes / 3;
     std::vector<std::complex<double>> rotated(modes_in[0].size(), std::complex<double>(0.0, 0.0));
+    const int npw_rotate = static_cast<int>(rotated.size());
     for (const ModeOpImage &op : ops)
     {
         if (static_cast<int>(op.image_atom.size()) < nat)
@@ -333,8 +334,8 @@ void project_drho_modes(
                     const int src_mode = 3 * iat + j_dir;
                     std::fill(rotated.begin(), rotated.end(), std::complex<double>(0.0, 0.0));
                     ModuleSymmetry::Symmetry::rhog_rotate_one(
-                        modes_in[src_mode].data(), rotated.data(), ixyz2ipw, nx, ny, nz, fftnx, fftny, fftnz, op.kg,
-                        op.gtrans_frac);
+                        modes_in[src_mode].data(), rotated.data(), npw_rotate, ixyz2ipw, nx, ny, nz, fftnx, fftny,
+                        fftnz, op.kg, op.gtrans_frac);
                     for (size_t ig = 0; ig < modes_out[dest].size(); ++ig)
                     {
                         modes_out[dest][ig] += rotated[ig] * w;

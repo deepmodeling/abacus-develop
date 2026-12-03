@@ -3,6 +3,7 @@ using namespace ModuleSymmetry;
 
 #include "source_base/constants.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 
 #include <cmath>
 #include <complex>
@@ -14,6 +15,7 @@ using namespace ModuleSymmetry;
 void Symmetry::rhog_rotate_one(
     const std::complex<double> *rhog_in,
     std::complex<double> *rhog_out,
+    const int &npw,
     int *ixyz2ipw,
     const int &nx,
     const int &ny,
@@ -25,6 +27,24 @@ void Symmetry::rhog_rotate_one(
     const ModuleBase::Vector3<double> &gtrans)
 {
     ModuleBase::timer::start("Symmetry", "rhog_rotate_one");
+    const int fft_size = fftnx * fftny * fftnz;
+    // guard: the grid map must index into the caller's G-list buffers. A
+    // rank-local distributed slice (the MPI PW distribution) violates this
+    // contract and would read or write out of bounds below; abort with a
+    // diagnostic instead (the caller must pass globally replicated data,
+    // gathering first as module_charge/chg_symm_detail.cpp does for
+    // rhog_symmetry)
+    for (int ixyz = 0; ixyz < fft_size; ++ixyz)
+    {
+        const int ipw_guard = ixyz2ipw[ixyz];
+        if (ipw_guard >= npw || ipw_guard < -1)
+        {
+            ModuleBase::WARNING_QUIT(
+                "Symmetry::rhog_rotate_one", "ixyz2ipw indexes beyond the rhog_in/rhog_out arrays: the G-list "
+                                             "data must be globally replicated (gather first; see the "
+                                             "reduce_to_fullrhog pattern in module_charge/chg_symm_detail.cpp)");
+        }
+    }
     // Scatter onto the shared FFT cell, rotate Miller indices with the
     // reciprocal FRACTIONAL representation, then gather the kept G list.
     // A Cartesian rotation is not a Miller-index rotation on a skew cell.
@@ -33,7 +53,6 @@ void Symmetry::rhog_rotate_one(
     // rotated integer G (the rhog_symmetry invariant is a fixed point);
     // Evaluate the phase at the signed, unwrapped image m: fractional
     // translations need not have unit phase for a reciprocal vector.
-    const int fft_size = fftnx * fftny * fftnz;
     const std::complex<double> zero(0.0, 0.0);
     std::vector<std::complex<double>> full_in(fft_size, zero);
     std::vector<std::complex<double>> full_out(fft_size, zero);

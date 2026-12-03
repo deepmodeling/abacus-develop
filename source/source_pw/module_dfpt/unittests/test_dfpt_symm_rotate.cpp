@@ -178,8 +178,8 @@ TEST(DFPTRhogRotate, GaussianDensityMapsToTheRotatedCenter)
             // convention; for the orthogonal cubic ops R^T = R^-1
             const ModuleBase::Matrix3 kg = ops[iop].Transpose();
             ModuleSymmetry::Symmetry::rhog_rotate_one(
-                c_in.data(), c_out.data(), rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
-                rg.pw.fftnz, kg, t);
+                c_in.data(), c_out.data(), rg.pw.npw, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx,
+                rg.pw.fftny, rg.pw.fftnz, kg, t);
             (void)edge;
             // verify: c_out(m) = exp(-2 pi i m . expect_center) radial(|m|),
             // scanning the grid points that carry coefficients
@@ -310,7 +310,7 @@ TEST(DFPTModeProjection, GroupCovariantVectorIsAFixedPoint)
     {
         ModuleBase::Matrix3 c4z(0, -1, 0, 1, 0, 0, 0, 0, 1);
         ModuleSymmetry::Symmetry::rhog_rotate_one(
-            fx.data(), fy.data(), rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
+            fx.data(), fy.data(), rg.pw.npw, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
             rg.pw.fftnz, c4z.Transpose(), ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
     }
     // the z mode: R e_z = e_z under C4z, so the covariant partner is the
@@ -416,7 +416,7 @@ TEST(DFPTRhogRotate, NegativeEdgeHarmonicUsesItsSignedMillerIndex)
     const ModuleBase::Matrix3 inversion(-1, 0, 0, 0, -1, 0, 0, 0, -1);
     const ModuleBase::Vector3<double> translation(0.25, 0.0, 0.0);
     ModuleSymmetry::Symmetry::rhog_rotate_one(
-        input.data(), output.data(), mapping.data(), n, n, n, n, n, n, inversion, translation);
+        input.data(), output.data(), ngrid, mapping.data(), n, n, n, n, n, n, inversion, translation);
     const double argument = -ModuleBase::TWO_PI * 3.0 * translation.x;
     const std::complex<double> expected = input[source] * std::polar(1.0, argument);
     const double error = std::abs(output[target] - expected);
