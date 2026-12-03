@@ -95,3 +95,65 @@ TEST(MatrixNorm, MixedMagnitudesKeepTheLargerOne)
 
     EXPECT_DOUBLE_EQ(m.norm(), 1.0e200);
 }
+
+namespace
+{
+void fill_pattern(ModuleBase::matrix& m, const double scale, const int modulus)
+{
+    const std::size_t size = ModuleBase::matrix_size(m.nr, m.nc);
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        m.c[i] = static_cast<double>(i % modulus) * scale;
+    }
+}
+} // namespace
+
+// Elementwise accumulation is bit-identical regardless of thread count, so
+// the parallel path must match the serial operator+= exactly.
+TEST(MatrixAddOpenmp, LargeMatrixMatchesSerial)
+{
+    const int nr = 1024;
+    const int nc = 2048; // 2^21 elements, typical potential-matrix scale
+    ModuleBase::matrix dst(nr, nc, false);
+    ModuleBase::matrix src(nr, nc, false);
+    ModuleBase::matrix reference(nr, nc, false);
+    fill_pattern(dst, 0.25, 97);
+    fill_pattern(src, 0.125, 89);
+    fill_pattern(reference, 0.25, 97);
+
+    reference += src;
+    ModuleBase::matrix::add_openmp(dst, src);
+
+    const std::size_t size = ModuleBase::matrix_size(nr, nc);
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        EXPECT_DOUBLE_EQ(dst.c[i], reference.c[i]);
+    }
+}
+
+TEST(MatrixAddOpenmp, SmallMatrixMatchesSerial)
+{
+    ModuleBase::matrix dst(3, 4, false);
+    ModuleBase::matrix src(3, 4, false);
+    ModuleBase::matrix reference(3, 4, false);
+    fill_pattern(dst, 0.25, 7);
+    fill_pattern(src, 0.125, 5);
+    fill_pattern(reference, 0.25, 7);
+
+    reference += src;
+    ModuleBase::matrix::add_openmp(dst, src);
+
+    const std::size_t size = ModuleBase::matrix_size(3, 4);
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        EXPECT_DOUBLE_EQ(dst.c[i], reference.c[i]);
+    }
+}
+
+TEST(MatrixAddOpenmp, EmptyDestinationIsNoOp)
+{
+    ModuleBase::matrix dst;
+    ModuleBase::matrix src(2, 2, true);
+    ModuleBase::matrix::add_openmp(dst, src);
+    EXPECT_EQ(dst.c, nullptr);
+}

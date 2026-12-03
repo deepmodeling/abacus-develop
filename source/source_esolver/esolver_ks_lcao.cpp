@@ -171,9 +171,6 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ModuleBase::TITLE("ESolver_KS_LCAO", "before_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "before_scf");
 
-    // Record the ionic step (not output_step) for provenance headers written in after_all_runners.
-    this->istep_ = istep;
-
     //! 1) call before_scf() of ESolver_KS.
     // The base preparation uses this index only for initial charge output.
     ESolver_KS::before_scf(ucell, output_step);
@@ -597,7 +594,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     // 1) calculate the local occupation number matrix and energy correction in DFT+U
     const int iter_limit = this->scf_iter_limit(istep);
     const DFTU_BASE::OccmatOutputCfg occmat_cfg{this->inp_->out_freq_ion, this->inp_->out_freq_elec, iter_limit,
-        this->inp_->out_occ_mat, this->inp_->dft_plus_u};
+        this->inp_->out_occ_mat, this->inp_->dft_plus_u, this->inp_->out_app_flag};
     // Read globalv values once into locals so the repeated DFT+U call sites
     // below do not each re-enter the global dependency surface.
     const std::string &global_out_dir = PARAM.globalv.global_out_dir;
@@ -690,6 +687,7 @@ void ESolver_KS_LCAO<TK, TR>::after_scf(UnitCell &ucell, const int istep, const 
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "after_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "after_scf");
+    this->istep_ = istep;
 
     hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 

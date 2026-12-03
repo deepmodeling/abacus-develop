@@ -185,8 +185,9 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     LCAO_domain::cal_deepks_fs(ucell, gd, pv, orb, kv, isforce, isstress, deepks, parts, sparts);
 
     // vdW force/stress and external-field forces
+    const elecstate::TDFieldManager* td_field = td_info != nullptr ? &td_info->field() : nullptr;
     LCAO_domain::cal_vdw_fields_fs(vdw_result, ucell, solvent, rhopw, locpp,
-                                   isforce, isstress, parts, sparts, td_info != nullptr ? &td_info->field() : nullptr);
+                                   isforce, isstress, parts, sparts, *pelec->pot);
     if (isforce)
     {
         parts.fpcc.create(ucell.nat, 3);
@@ -217,8 +218,9 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     //--------------------------------
     if (isforce)
     {
+        const bool dipole_gauge = td_field != nullptr && td_field->gauge() == 3;
         LCAO_domain::assemble_print_force(ucell, istestf, vdw_result, exx_info, symm, deepks.dpks_out_type, parts,
-                                          force_invalid_threshold_ev, fcs);
+                                          dipole_gauge, force_invalid_threshold_ev, fcs);
     } // end of force calculation
     //---------------------------------
     // begin calculate and output stress

@@ -121,7 +121,7 @@ void Input_Conv::Convert()
     TD_info::out_current = PARAM.inp.out_current;
     TD_info::out_current_k = PARAM.inp.out_current_k;
     const int out_hsr_format = PARAM.inp.out_hsr[0];
-    TD_info::out_mat_R = (out_hsr_format >= 1 && out_hsr_format <= 3) || PARAM.inp.out_hsr_npz_compat;
+    TD_info::out_mat_R = out_hsr_format >= 1 && out_hsr_format <= 3;
 #endif // __LCAO
 
 

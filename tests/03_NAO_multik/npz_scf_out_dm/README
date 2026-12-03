@@ -1,0 +1,3 @@
+Test out_dmr=2: density matrix D(R) output in NPZ format.
+System Si2 (2 atoms); calc=scf, symmetry=0, ecutwfc=20, Gamma 2x1x1.
+Files - refs: result.ref.

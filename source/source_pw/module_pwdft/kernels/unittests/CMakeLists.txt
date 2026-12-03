@@ -1,0 +1,1 @@
+target_sources(MODULE_PW_Hamilt_Kernels_UTs PRIVATE test_vnl_op.cpp)

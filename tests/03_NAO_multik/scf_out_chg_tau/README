@@ -1,1 +1,3 @@
-Output kinectic energy density using SCAN functional
+Test out_chg=1 and kinetic-energy-density (tau.cube) output, SCAN functional.
+System Si2 (2 atoms); calc=scf, symmetry=0, force, stress, ecutwfc=10, Gamma 1x1x1.
+Files - refs: chg.cube.ref, result.ref, tau.cube.ref.

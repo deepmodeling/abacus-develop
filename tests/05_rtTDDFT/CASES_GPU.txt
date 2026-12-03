@@ -1,6 +1,6 @@
 01_NO_KP_ocp_TDDFT
 02_NO_CH_OW_TDDFT
-03_NO_CO_TDDFT
+03_NO_periodic_dipoles
 04_NO_CO_ocp_TDDFT
 05_NO_cur_TDDFT
 06_NO_dir_TDDFT
@@ -32,3 +32,5 @@
 32_PW_ETRS_lanczos_TDDFT
 33_PW_ETRS_taylor_TDDFT
 34_PW_ETRS_retry_TDDFT
+35_PW_Ehrenfest
+36_PW_Ehrenfest_noTPP

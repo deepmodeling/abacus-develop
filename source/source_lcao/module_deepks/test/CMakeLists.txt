@@ -90,12 +90,15 @@ if(ENABLE_COVERAGE)
   add_coverage(deepks_unit_support)
 endif()
 
+# Link only the DeePKS objects used by these numerical tests.
+add_library(deepks_unit_numerics STATIC $<TARGET_OBJECTS:deepks>)
+
 set(DEEPKS_UNIT_LIBS
     deepks_unit_support
     base
     device
     parameter
-    deepks
+    deepks_unit_numerics
     psi
     planewave
     neighbor
