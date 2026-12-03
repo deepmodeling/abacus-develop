@@ -16,7 +16,7 @@
 #include <cassert>
 
 #include "dftu_nao_adj.h"
-#include "dftu_nao_occ.h"
+#include "dftu_nao_linear_mixer.h"
 #include "dftu_nao_fs_r.h"
 #include "dftu_nao_ijr.h"
 #include "dftu_nao_pots.h"

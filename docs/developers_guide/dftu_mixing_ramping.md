@@ -20,17 +20,20 @@ order. The complete occupation array is not prepared in a new SCF stage.
 This linear mixer is temporary: remove it once LCAO and PW occupation mixing
 are unified using the charge mixing framework.
 
-The block history lives in `DFTU_LCAO::OnsiteOccupationLinearMixer` in the existing
-`dftu_nao_occ.h`, owned for the run by the LCAO solver and borrowed by each
-rebuilt onsite Hamiltonian operator. It is seeded after file input is loaded
-and survives ionic/Hamiltonian rebuilds. No block-mixing API or beta is kept in
-`OccMatMixer` or `Plus_U_Base`. The small state is inline so the onsite operator
-and its tests do not need to link the legacy projection kernels.
+The block history lives in `DFTU_LCAO::OnsiteOccupationLinearMixer`, declared
+in `dftu_nao_linear_mixer.h` and implemented in `dftu_nao_linear_mixer.cpp`.
+The LCAO solver owns it for the run and lends it to each rebuilt onsite
+Hamiltonian. It is seeded after file input and survives ionic/Hamiltonian
+rebuilds. No block-mixing API or beta is kept in `OccMatMixer` or `Plus_U_Base`.
+Its focused unit tests link only the mixer and common occupation code.
 
-The file-local `mix_legacy()` in `dftu_nao_occ.cpp` is for **legacy
-`dft_plus_u=2` only**; both k/gamma paths use the original nested-matrix kernel.
-The only exported legacy occupation entry is `cal_occ_mat_legacy()`; its
-k/gamma projectors are file-local and carry the `_legacy` suffix.
+`dftu_nao_occ_legacy.h/.cpp` contain only **legacy `dft_plus_u=2`** occupation
+projection and mixing. The only exported occupation entry is
+`cal_occ_mat_legacy()`; `cal_occ_mat_k()`, `cal_occ_mat_gamma()` and
+`mix_plain()` are file-local helpers in an anonymous namespace. The filenames
+already identify their legacy scope, so internal helpers need no suffix.
+Onsite projection remains in `dftu_nao_ijr.h`, and onsite Hubbard Hamiltonian
+construction remains in `dftu_nao_op.h/.cpp`.
 The enable flag is passed explicitly from the LCAO solver; legacy LCAO no longer
 allocates or calls the PW `OccMatMixer`. No legacy mixing interface or kernel
 is exposed by the common occupation classes. PW retains the

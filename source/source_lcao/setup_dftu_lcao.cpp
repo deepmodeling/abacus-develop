@@ -1,6 +1,6 @@
 #include "setup_dftu_lcao.h"
 #include "source_pw/module_pwdft/dftu_base.h"
-#include "source_lcao/module_dftu/dftu_nao_occ.h"
+#include "source_lcao/module_dftu/dftu_nao_occ_legacy.h"
 #include "source_lcao/module_dftu/dftu_nao_energy.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/hamilt_lcao.h"

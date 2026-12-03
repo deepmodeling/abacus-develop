@@ -21,7 +21,7 @@
 #include "source_lcao/module_deltaspin/deltaspin_lcao.h"
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_lcao/setup_dftu_lcao.h"
-#include "source_lcao/module_dftu/dftu_nao_occ.h"
+#include "source_lcao/module_dftu/dftu_nao_linear_mixer.h"
 #include "source_pw/module_pwdft/dftu_base.h"    // Plus_U_Base (PW and LCAO share it)
 #include "source_pw/module_pwdft/dftu_base_io.h" // append_ion_step_snapshot
 #ifdef __EXX
