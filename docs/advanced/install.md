@@ -7,7 +7,7 @@ This guide helps you install ABACUS with advanced features. Please make sure to 
 The [ELPA](https://elpa.mpcdf.mpg.de/) library provides highly efficient and highly scalable direct eigensolvers for symmetric (hermitian) matrices. ABACUS uses ELPA in the following cases:
 
 - LCAO calculations with `ks_solver` set to `elpa` or `genelpa`, which is generally faster than `scalapack_gvx`;
-- PW calculations with `ks_solver` set to `dav_subspace` and `diag_subspace` set to `1`.
+- PW calculations with `ks_solver` set to `dav_subspace` (the default) and `diag_subspace` set to `1`.
 
 To build ABACUS with ELPA support, pass `-DENABLE_ELPA=ON` to CMake.
 

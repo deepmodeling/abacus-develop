@@ -8,7 +8,7 @@ In ABACUS, we offer k-point parallelization for calculations with PW basis, whic
 
 To use k-point parallelization, users may set keyword [kpar](../input_files/input-main.md#kpar) to be larger than 1.
 
-> Note: It has been observed that k-point parallelization cannot work in conjunction with Davidson diagonalization.
+> Note: K-point parallelization is not covered by tests in conjunction with the legacy `dav` diagonalization method. When `kpar` is larger than 1, use the default `dav_subspace` method (or `cg`), which are covered by k-point-parallel tests.
 
 ## K-point Symmetry
 

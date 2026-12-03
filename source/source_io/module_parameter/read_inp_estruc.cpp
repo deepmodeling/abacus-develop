@@ -48,9 +48,9 @@ void ReadInput::item_elec_stru()
 
 For plane-wave basis,
 
-* cg: The conjugate-gradient (CG) method.
+* cg: The conjugate-gradient (CG) method. As a robust band-by-band solver, it remains a fallback option when dav_subspace encounters convergence problems.
 * dav: The Davidson algorithm.
-* dav_subspace: The Davidson algorithm without orthogonalization operation, this method is the most recommended for efficiency. `pw_diag_ndim` can be set to 2 for this method.
+* dav_subspace: The Davidson algorithm without orthogonalization operation. This method is the default for plane-wave basis and is the most recommended for efficiency. `pw_diag_ndim` can be set to 2 for this method to reduce memory usage.
 * bpcg: The BPCG method, which is a block-parallel Conjugate Gradient (CG) method, typically exhibits higher acceleration in a GPU environment. The BPCG method is currently under testing and is not recommended for use.
 * lobpcg: The locally optimal block preconditioned conjugate gradient method for CPU and GPU.
 
@@ -69,7 +69,7 @@ If you set ks_solver=`genelpa` for basis_type=`pw`, the program will stop with a
 
 Then the user has to correct the input file and restart the calculation.)";
         item.default_value = R"(
-    - PW basis: cg.
+    - PW basis: dav_subspace.
     - LCAO basis:
         - genelpa (if compiling option `ENABLE_ELPA` has been set)
         - lapack (if compiling option `ENABLE_MPI` has not been set)
@@ -82,8 +82,8 @@ Then the user has to correct the input file and restart the calculation.)";
             {
                 if (para.input.basis_type == "pw")
                 {
-                    para.input.ks_solver = "cg";
-                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cg");
+                    para.input.ks_solver = "dav_subspace";
+                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "dav_subspace");
                 }
                 else if (para.input.basis_type == "lcao")
                 {
