@@ -8,6 +8,7 @@ Electronic Properties and Outputs
    dos
    Mulliken
    potential
+   dfpt_convergence
    wfc
    charge
    hs_matrix

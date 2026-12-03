@@ -158,6 +158,8 @@ void ReadInput::item_dfpt()
                            "is always the density residual.";
         item.default_value = "1.0e-8";
         read_sync_double(input.dfpt_conv_thr);
+        item.description += " An unconverged displacement or electric-field response stops "
+                            "the calculation before its results are cached or assembled.";
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
             if (para.input.dfpt_conv_thr <= 0.0)
@@ -177,6 +179,9 @@ void ReadInput::item_dfpt()
                            "each atomic displacement.";
         item.default_value = "100";
         read_sync_int(input.dfpt_max_iter);
+        item.description += " The same cap applies to each ordinary electric-field direction. "
+                            "An unconverged response stops with a nonzero exit status; "
+                            "convergence on the final allowed iteration is successful.";
         this->add_item(item);
     }
     {

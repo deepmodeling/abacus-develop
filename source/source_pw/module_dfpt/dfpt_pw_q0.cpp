@@ -359,14 +359,16 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
         }
         if (!converged)
         {
-            // same explicit non-convergence report as solve_displacement:
-            // a silently truncated E-field solve corrupts Z* / LO-TO
+            // Stop before this incomplete response can enter the E-field
+            // cache and subsequent dielectric/LO-TO calculations.
+            const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
             std::ostringstream oss;
-            oss << "the E-field response (dir " << static_cast<char>('x' + a)
-                << ") did not converge within dfpt_max_iter=" << max_iter_ << ": final residual " << std::scientific
-                << std::setprecision(3) << residual_last << " vs threshold " << std::setprecision(1) << conv_thr_
-                << std::defaultfloat << ". Z* / LO-TO splitting from this solve is unreliable";
-            ModuleBase::WARNING("DFPT_PW::solve_efield_resp", oss.str());
+            oss << "DFPT response failure: stage=efield q_index=" << q_idx
+                << " direction=" << static_cast<char>('x' + a) << " iterations=" << n_iter_done
+                << " limit=" << max_iter_ << " residual=" << std::scientific << std::setprecision(6) << residual_last
+                << " threshold=" << conv_thr_ << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
+                << "). The response did not converge; stopping before caching or assembly.";
+            ModuleBase::WARNING_QUIT("DFPT_PW::solve_efield_resp", oss.str());
         }
         stash_dpsi_efield(q_idx, a, nk, nbands);
     }

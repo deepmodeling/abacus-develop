@@ -36,6 +36,26 @@ endif()
 # Cheap collector regressions; no ABACUS calculation or finite differences.
 find_program(LR_FORCE_TEST_PYTHON python3)
 if(LR_FORCE_TEST_PYTHON)
+  # Expected nonzero exits cannot pass the ordinary Autotest contract.
+  add_test(
+    NAME dfpt_failure_validator
+    COMMAND
+      ${LR_FORCE_TEST_PYTHON} -m unittest discover -s
+      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p
+      test_check_dfpt_failure.py)
+  set_tests_properties(dfpt_failure_validator PROPERTIES TIMEOUT 30)
+  foreach(failure_case displacement efield finite_q displacement_budget)
+    add_test(
+      NAME dfpt_failure_${failure_case}
+      COMMAND
+        ${LR_FORCE_TEST_PYTHON}
+        ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/check_dfpt_failure.py
+        --abacus ${ABACUS_BIN_PATH} --fixture
+        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/dfpt_failure/${failure_case}
+        --pseudo-dir ${ABACUS_TEST_DIR}/PP_ORB)
+    set_tests_properties(dfpt_failure_${failure_case} PROPERTIES TIMEOUT 150
+                                                                 PROCESSORS 1)
+  endforeach()
   add_test(
     NAME lr_force_collector
     COMMAND
