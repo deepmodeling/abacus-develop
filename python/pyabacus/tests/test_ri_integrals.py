@@ -9,7 +9,7 @@ import pytest
 if find_spec("pyabacus.ModuleRI") is None:
     pytest.skip("RI module was not installed", allow_module_level=True)
 try:
-    from pyabacus.ModuleRI import generate_ri_integrals
+    from pyabacus.ModuleRI import RIIntegrator, generate_ri_integrals
 except ModuleNotFoundError as error:
     if error.name != "pyabacus.ModuleRI._ri":
         raise
@@ -81,11 +81,13 @@ def test_tabulation_spacing_matches_native_interpolator():
 
 
 def test_disjoint_partitions():
-    args = (20*np.eye(3), [[0., 0., 0.], [2., .3, 0.]], [0, 0], [ORBITAL])
+    positions = [[0., 0., 0.], [2., .3, 0.]]
     settings = dict(kernel="hse", lcao_ecut=10, lcao_dk=.03, kmesh_times=2, rmesh_times=1)
 
+    fit = RIIntegrator(20*np.eye(3), [0, 0], [ORBITAL], **settings)
+
     def blocks(partition):
-        cs, vs, dc, dv = generate_ri_integrals(*args, partition=partition, **settings)
+        cs, vs, dc, dv = fit.compute(positions, partition=partition)
         return (cs, vs, *dc, *dv)
 
     full = blocks((0, 1))
@@ -97,3 +99,44 @@ def test_disjoint_partitions():
         for shard in shards:
             for key, value in shard.items():
                 np.testing.assert_allclose(value, ref[key], atol=1e-11)
+
+
+def test_reuse_across_ionic_steps():
+    lattice = 20*np.eye(3)
+    sites = np.array([[0., 0., 0.], [2., .3, 0.]])
+    moved = sites.copy()
+    moved[1] += [10., .5, -.7]  # Changes both block membership and the input image.
+    fit = RIIntegrator(lattice, [0, 0], [ORBITAL], kernel="hf", lcao_ecut=10,
+                       lcao_dk=.03, kmesh_times=2, rmesh_times=1)
+    lattice[:] = 0.  # The integrator owns its fixed lattice.
+
+    def blocks(result):
+        c, v, dc, dv = result
+        return (c, v, *dc, *dv)
+
+    def compare(result, reference):
+        for actual, expected in zip(result, reference):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                np.testing.assert_allclose(actual[key], expected[key], atol=1e-11, rtol=1e-11)
+
+    original = blocks(fit.compute(sites))
+    snapshot = [{k: v.copy() for k, v in group.items()} for group in original]
+    # Other instances may rebuild the shared Bessel workspace with different meshes.
+    other = RIIntegrator(20*np.eye(3), [0, 0], [ORBITAL], kernel="hse", lcao_ecut=12,
+                         lcao_dk=.04, kmesh_times=2, rmesh_times=1)
+    alternate = other.compute(sites)
+    assert not np.allclose(alternate[1][0, 1, (0, 0, 0)], original[1][0, 1, (0, 0, 0)])
+    for derivatives in (False, True):
+        expected = blocks(hydrogen_pair(moved, "hf", derivatives))
+        assert expected[0].keys() != original[0].keys()
+        compare(blocks(fit.compute(moved, derivatives=derivatives)), expected)
+    with pytest.raises(ValueError, match="positions"):
+        fit.compute(sites[:1])
+    with pytest.raises(ValueError, match="partition"):
+        fit.compute(moved, partition=(2, 2))
+    with pytest.raises(ValueError, match="translation"):
+        fit.compute([[1., 2., 3.], [1e14, 0., 0.]])
+    compare(blocks(fit.compute(sites)), snapshot)
+    del fit
+    compare(original, snapshot)

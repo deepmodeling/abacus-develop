@@ -134,7 +134,7 @@ values, _ = integrator.calculate_batch(local_bras, local_kets, local_vectors, pa
 # one value per row, for an arbitrary rank-local selection
 ```
 
-For RI fitting pass `partition=(comm.rank, comm.size)` to `generate_ri_integrals`. Each first atom and its coefficient, metric and derivative blocks belong to one rank. Empty partitions return empty dictionaries. Each process still tabulates its radial basis.
+For RI fitting pass `partition=(comm.rank, comm.size)` to `RIIntegrator.compute` or `generate_ri_integrals`. Each first atom and its coefficient, metric and derivative blocks belong to one rank. Empty partitions return empty dictionaries. Each process still tabulates its radial basis.
 
 ## CI Examples
 
@@ -242,6 +242,20 @@ unit-weight erfc kernel. Apply the exchange fraction once in the consuming
 operator. The optional auxiliary files extend the on-site PCA basis. NumPy
 arrays share the native RI tensor storage and outlive the integral calculation.
 Pass `derivatives=False` for TDA energies to omit the gradient blocks.
+
+For successive ionic steps at fixed lattice, tabulate the radial integrals once
+per process. Each call fits the current geometry and returns independent tensor
+views. Construct a new integrator when the lattice, atom species or ordering,
+basis files, kernel or tabulation settings change. The lattice volume also
+enters the Spencer cutoff for HF.
+
+```python
+from pyabacus.ModuleRI import RIIntegrator
+
+fit = RIIntegrator(lattice, species, orbital_files, kernel="hse", lcao_ecut=10)
+for positions in trajectory_bohr:
+    C, V, dC, dV = fit.compute(positions, partition=(comm.rank, comm.size))
+```
 
 
 ### Local ionic pseudopotential

@@ -113,8 +113,11 @@ returns the ABACUS two-center fitting coefficients, Coulomb blocks and their
 Cartesian separation derivatives as in-memory NumPy arrays. Select `kernel="hf"`
 for full-range exchange or `kernel="hse"` for screened exchange. Both use
 unit exchange weight. Geometry, orbital files and the RI parameters should
-match the single-process Gamma reference. The package README gives the
-array layout and an example. [Localized RI integrals](https://github.com/deepmodeling/abacus-develop/blob/develop/python/pyabacus/README.md#localized-ri-integrals-for-exact-exchange)
+match the Gamma reference. For successive ionic steps at fixed lattice,
+construct one `pyabacus.ModuleRI.RIIntegrator(lattice, species, orbital_files, ...)`
+per process. Call `fit.compute(positions, derivatives=True, partition=(rank, size))`
+to reuse its radial tables and fit the blocks owned by that rank. Earlier arrays
+remain valid across calls. The package README gives the array layout and examples. [Localized RI integrals](https://github.com/deepmodeling/abacus-develop/blob/develop/python/pyabacus/README.md#localized-ri-integrals-for-exact-exchange)
 
 ### Standalone LCAO grid integration
 

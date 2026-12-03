@@ -40,20 +40,16 @@ def test_grid_blocks_use_input_atom_order_and_images():
 
 def test_ri_blocks_use_input_atom_order_and_images():
     try:
-        from pyabacus.ModuleRI import generate_ri_integrals
+        from pyabacus.ModuleRI import RIIntegrator
     except ModuleNotFoundError as error:
         if error.name not in ("pyabacus.ModuleRI", "pyabacus.ModuleRI._ri"):
             raise
         pytest.skip("wheel built without PYABACUS_RI")
 
-    def integrals(sites):
-        return generate_ri_integrals(
-            LATTICE, sites, SPECIES, ORBITALS, kernel="hse", lcao_ecut=10.,
-            lcao_dk=.03, kmesh_times=2., rmesh_times=1., derivatives=True,
-        )
-
-    cs, vs, dc, dv = integrals(POSITIONS)
-    moved_cs, moved_vs, moved_dc, moved_dv = integrals(POSITIONS + SHIFTS @ LATTICE)
+    fit = RIIntegrator(LATTICE, SPECIES, ORBITALS, kernel="hse", lcao_ecut=10.,
+                       lcao_dk=.03, kmesh_times=2., rmesh_times=1.)
+    cs, vs, dc, dv = fit.compute(POSITIONS)
+    moved_cs, moved_vs, moved_dc, moved_dv = fit.compute(POSITIONS + SHIFTS @ LATTICE)
     assert cs[0, 1, (0, 0, 0)].shape[1:] == (5, 1)
     for first, second in zip((cs, vs, *dc, *dv), (moved_cs, moved_vs, *moved_dc, *moved_dv)):
         check_translated_blocks(first, second)
