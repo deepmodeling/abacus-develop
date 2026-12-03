@@ -26,11 +26,15 @@ and its tests do not need to link the legacy projection kernels.
 
 The file-local `mix_plain()` in `dftu_nao_occ.cpp` is for **legacy
 `dft_plus_u=2` only**; both k/gamma paths use the original nested-matrix kernel.
+The only exported legacy occupation entry is `cal_occ_mat_legacy()`; its
+k/gamma projectors are file-local and carry the `_legacy` suffix.
 The enable flag is passed explicitly from the LCAO solver; legacy LCAO no longer
 allocates or calls the PW `OccMatMixer`. No legacy mixing interface or kernel
 is exposed by the common occupation classes. PW retains the
 existing `collect()` -> `Charge_Mixing::mix_uom()` -> `write_back()` path and its
-first-unseeded-projection protection.
+first-unseeded-projection protection. A single boolean tracks whether the
+complete PW occupation history has been initialized, since there is no
+per-block initialization in this helper.
 
 PW retains its existing reuse of charge-history coefficients. It does not
 introduce a separate occupation-residual Pulay solver. Its first unseeded

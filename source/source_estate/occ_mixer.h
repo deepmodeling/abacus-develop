@@ -84,7 +84,7 @@ class OccMatMixer
     std::vector<double>& uom_save() { return uom_save_; }
 
   private:
-    std::vector<unsigned char> initialized_;
+    bool initialized_ = false; ///< A complete projection or file seed is available.
     std::vector<double> uom_;      ///< new / mixed flat occupation matrix
     std::vector<double> uom_save_; ///< previous flat occupation matrix
     const std::vector<int>* index_ = nullptr;        ///< borrowed uterm_mat_index

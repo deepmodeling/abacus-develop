@@ -67,7 +67,7 @@ void finish_dftu_lcao(const bool conv_esolver,
             const Parallel_Orbitals* pv = hamilt_lcao_ptr->getHR()->get_paraV();
             if (pv != nullptr && hamilt_lcao_ptr != nullptr)
             {
-                DFTU_LCAO::cal_occ_mat(pv, ucell, dm_vec, kv, mixing_beta, mixing_dftu,
+                DFTU_LCAO::cal_occ_mat_legacy(pv, ucell, dm_vec, kv, mixing_beta, mixing_dftu,
                                        static_cast<hamilt::Hamilt<TK>*>(hamilt_lcao_ptr), *dftu_ptr,
                                        gamma_only_local, nspin, PARAM.inp.ks_solver);
             }

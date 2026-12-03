@@ -82,7 +82,7 @@ class OnsiteOccupationMixer
 /// @param ks_solver KS solver name (e.g. "scalapack"); forwarded to the
 ///        multi-k path for folding-matrix selection.
 template <typename T>
-void cal_occ_mat(const Parallel_Orbitals* pv,
+void cal_occ_mat_legacy(const Parallel_Orbitals* pv,
                  const UnitCell& ucell,
                  const std::vector<std::vector<T>>& dm,
                  const K_Vectors& kv,
@@ -93,36 +93,6 @@ void cal_occ_mat(const Parallel_Orbitals* pv,
                  const bool gamma_only_local,
                  const int nspin,
                  const std::string& ks_solver);
-
-// calculate the local occupation number matrix (k-point version)
-//
-// @note Hard to unit-test: requires a full wavefunction (Psi), two-center
-// integrator, and PSI-to-2D distribution (p2s_dist) to build srho.
-// Consider extracting the srho computation into an injectable interface
-// if unit-test coverage is needed.
-void cal_occ_mat_k(const Parallel_Orbitals* pv,
-                   const UnitCell& ucell,
-                   const std::vector<std::vector<std::complex<double>>>& dm_k,
-                   const K_Vectors& kv,
-                   const double& mixing_beta,
-                   const bool mixing_dftu,
-                   hamilt::Hamilt<std::complex<double>>* p_ham,
-                   const bool gamma_only_local,
-                   Plus_U_Base& dftu,
-                   const std::string& ks_solver);
-
-// calculate the local occupation number matrix (gamma-point version)
-//
-// @note Hard to unit-test: requires a full wavefunction (Psi) and
-// two-center integrator to build srho. Consider extracting the srho
-// computation into an injectable interface if unit-test coverage is needed.
-void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
-                       const UnitCell& ucell,
-                       const std::vector<std::vector<double>>& dm_gamma,
-                       const double& mixing_beta,
-                       const bool mixing_dftu,
-                       hamilt::Hamilt<double>* p_ham,
-                       Plus_U_Base& dftu);
 
 } // namespace DFTU_LCAO
 
