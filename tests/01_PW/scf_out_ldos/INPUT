@@ -16,6 +16,8 @@ scf_nmax          100
 
 #Parameters (3.Basis)
 basis_type        pw
+# keep cg: LDOS cube file regression is sensitive to the solver path
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   gauss

@@ -9,6 +9,8 @@ orbital_dir       ../../PP_ORB
 #Parameters (PW)
 ecutwfc           12
 basis_type        pw
+# keep cg: too few plane waves (npw < nbands*pw_diag_ndim) for block solvers
+ks_solver         cg
 
 #Parameters (SCF)
 scf_thr           1.0e-7

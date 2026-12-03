@@ -19,6 +19,8 @@ scf_nmax          100
 
 #Parameters (3.Basis)
 basis_type        pw
+# keep cg: charged cell has multiple SCF minima; keep testing the historical state
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   gauss

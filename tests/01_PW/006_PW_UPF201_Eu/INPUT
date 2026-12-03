@@ -11,6 +11,8 @@ ecutwfc           20
 scf_thr           1.0e-7 // about iteration
 
 basis_type        pw
+# keep cg: Eu f-states have multiple SCF minima; keep testing the historical state
+ks_solver         cg
 smearing_method   gauss
 smearing_sigma    0.002
 

@@ -12,6 +12,8 @@ latname           bco
 ecutwfc           10.0 # Rydberg
 #Parameters (electronic)
 basis_type        pw
+# keep cg: too few plane waves (npw < nbands*pw_diag_ndim) for block solvers
+ks_solver         cg
 scf_thr           1e-10
 
 cal_force         1

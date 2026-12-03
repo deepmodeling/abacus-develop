@@ -11,6 +11,8 @@ scf_thr           1e-4
 smearing_method   fixed
 scf_nmax          50
 basis_type        pw
+# keep cg: phonon-frequency reference is sensitive to the ground-state solver path
+ks_solver         cg
 dfpt_qfile        QFILE
 dfpt_conv_thr     1e-3
 dfpt_max_iter     30

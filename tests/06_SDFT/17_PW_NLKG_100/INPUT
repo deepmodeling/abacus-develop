@@ -16,6 +16,8 @@ scf_nmax          50
 
 #Parameters (3.Basis)
 basis_type        pw
+# keep cg: nbands (100) is a large fraction of npw (257); the highest bands of block solvers are not converged in this regime
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   fd

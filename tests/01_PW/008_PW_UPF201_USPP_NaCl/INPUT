@@ -16,6 +16,8 @@ scf_nmax          100
 
 #Parameters (3.Basis)
 basis_type        pw
+# keep cg: too few plane waves (npw < nbands*pw_diag_ndim) for block solvers
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   gaussian
