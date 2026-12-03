@@ -73,8 +73,10 @@ TEST(MDCellAdapterTest, StruRestartDoesNotReplicateCheckpointAgain)
 
 TEST(MDCellAdapterTest, ReadsLegacyMoveFlagsAndAppliesFixedAtoms)
 {
-    const std::string stru_file = testing::TempDir() + "mdcell_legacy_flags.STRU";
-    const std::string log_file = testing::TempDir() + "mdcell_legacy_flags.log";
+    const int rank = ModuleBase::world_comm_domain().rank();
+    const std::string file_prefix = testing::TempDir() + "mdcell_legacy_flags_" + std::to_string(rank);
+    const std::string stru_file = file_prefix + ".STRU";
+    const std::string log_file = file_prefix + ".log";
     {
         std::ofstream out(stru_file.c_str());
         ASSERT_TRUE(out.good());
@@ -92,19 +94,30 @@ TEST(MDCellAdapterTest, ReadsLegacyMoveFlagsAndAppliesFixedAtoms)
     DomainDecomposition mobile_decomp;
     MDCellAdapter::initialize_from_stru(mobile, mobile_decomp, stru_file, replica, false, 0.0, false,
                                         "user_defined_lattice", running_log);
-    ASSERT_EQ(mobile.owned_atoms().size(), 1U);
-    EXPECT_EQ(mobile.owned_atoms()[0].mbl.x, 1);
-    EXPECT_EQ(mobile.owned_atoms()[0].mbl.y, 0);
-    EXPECT_EQ(mobile.owned_atoms()[0].mbl.z, 1);
+    const ModuleBase::Vector3<double> atom_frac(0.25, 0.25, 0.25);
+    const int owner = mobile_decomp.owner_rank_from_frac(atom_frac);
+    const std::size_t expected_local_count = rank == owner ? 1U : 0U;
+    EXPECT_EQ(mobile.nat(), 1);
+    EXPECT_EQ(mobile.owned_atoms().size(), expected_local_count);
+    for (const LocalAtom& atom : mobile.owned_atoms())
+    {
+        EXPECT_EQ(atom.mbl.x, 1);
+        EXPECT_EQ(atom.mbl.y, 0);
+        EXPECT_EQ(atom.mbl.z, 1);
+    }
 
     MDCell fixed;
     DomainDecomposition fixed_decomp;
     MDCellAdapter::initialize_from_stru(fixed, fixed_decomp, stru_file, replica, false, 0.0, true,
                                         "user_defined_lattice", running_log);
-    ASSERT_EQ(fixed.owned_atoms().size(), 1U);
-    EXPECT_EQ(fixed.owned_atoms()[0].mbl.x, 0);
-    EXPECT_EQ(fixed.owned_atoms()[0].mbl.y, 0);
-    EXPECT_EQ(fixed.owned_atoms()[0].mbl.z, 0);
+    EXPECT_EQ(fixed.nat(), 1);
+    EXPECT_EQ(fixed.owned_atoms().size(), expected_local_count);
+    for (const LocalAtom& atom : fixed.owned_atoms())
+    {
+        EXPECT_EQ(atom.mbl.x, 0);
+        EXPECT_EQ(atom.mbl.y, 0);
+        EXPECT_EQ(atom.mbl.z, 0);
+    }
     running_log.close();
     std::remove(stru_file.c_str());
     std::remove(log_file.c_str());
@@ -112,6 +125,7 @@ TEST(MDCellAdapterTest, ReadsLegacyMoveFlagsAndAppliesFixedAtoms)
 
 TEST(MDCellAdapterTest, ReadsNamedLatticeAndCenteredAngstromCoordinates)
 {
+    const int rank = ModuleBase::world_comm_domain().rank();
     const std::vector<std::string> coordinate_types = {
         "Cartesian_angstrom_center_xy", "Cartesian_angstrom_center_xz",
         "Cartesian_angstrom_center_yz", "Cartesian_angstrom_center_xyz"};
@@ -121,8 +135,10 @@ TEST(MDCellAdapterTest, ReadsNamedLatticeAndCenteredAngstromCoordinates)
     const std::vector<int> replica = {1, 1, 1};
     for (std::size_t i = 0; i < coordinate_types.size(); ++i)
     {
-        const std::string stru_file = testing::TempDir() + "mdcell_named_center_" + std::to_string(i) + ".STRU";
-        const std::string log_file = testing::TempDir() + "mdcell_named_center_" + std::to_string(i) + ".log";
+        const std::string file_prefix = testing::TempDir() + "mdcell_named_center_" + std::to_string(rank)
+                                        + "_" + std::to_string(i);
+        const std::string stru_file = file_prefix + ".STRU";
+        const std::string log_file = file_prefix + ".log";
         {
             std::ofstream out(stru_file.c_str());
             ASSERT_TRUE(out.good());
@@ -138,14 +154,22 @@ TEST(MDCellAdapterTest, ReadsNamedLatticeAndCenteredAngstromCoordinates)
         DomainDecomposition decomp;
         MDCellAdapter::initialize_from_stru(mdcell, decomp, stru_file, replica, false, 0.0, false,
                                             "sc", running_log);
-        ASSERT_EQ(mdcell.owned_atoms().size(), 1U);
+        const ModuleBase::Vector3<double> expected_frac(expected_fractional[i][0],
+                                                        expected_fractional[i][1], expected_fractional[i][2]);
+        const int owner = decomp.owner_rank_from_frac(expected_frac);
+        const std::size_t expected_local_count = rank == owner ? 1U : 0U;
+        EXPECT_EQ(mdcell.nat(), 1);
+        EXPECT_EQ(mdcell.owned_atoms().size(), expected_local_count);
         EXPECT_DOUBLE_EQ(mdcell.lat0(), 8.0);
         EXPECT_DOUBLE_EQ(mdcell.latvec().e11, 1.0);
         EXPECT_DOUBLE_EQ(mdcell.latvec().e22, 1.0);
         EXPECT_DOUBLE_EQ(mdcell.latvec().e33, 1.0);
-        EXPECT_NEAR(mdcell.owned_atoms()[0].frac.x, expected_fractional[i][0], 1.0e-12);
-        EXPECT_NEAR(mdcell.owned_atoms()[0].frac.y, expected_fractional[i][1], 1.0e-12);
-        EXPECT_NEAR(mdcell.owned_atoms()[0].frac.z, expected_fractional[i][2], 1.0e-12);
+        for (const LocalAtom& atom : mdcell.owned_atoms())
+        {
+            EXPECT_NEAR(atom.frac.x, expected_fractional[i][0], 1.0e-12);
+            EXPECT_NEAR(atom.frac.y, expected_fractional[i][1], 1.0e-12);
+            EXPECT_NEAR(atom.frac.z, expected_fractional[i][2], 1.0e-12);
+        }
         running_log.close();
         EXPECT_EQ(std::remove(stru_file.c_str()), 0);
         EXPECT_EQ(std::remove(log_file.c_str()), 0);
@@ -154,9 +178,11 @@ TEST(MDCellAdapterTest, ReadsNamedLatticeAndCenteredAngstromCoordinates)
 
 TEST(MDCellAdapterTest, ReadsLatticeParametersAndRestartVectors)
 {
-    const std::string named_file = testing::TempDir() + "mdcell_hexagonal.STRU";
-    const std::string restart_file = testing::TempDir() + "mdcell_hexagonal_restart.STRU";
-    const std::string log_file = testing::TempDir() + "mdcell_hexagonal.log";
+    const int rank = ModuleBase::world_comm_domain().rank();
+    const std::string file_prefix = testing::TempDir() + "mdcell_hexagonal_" + std::to_string(rank);
+    const std::string named_file = file_prefix + ".STRU";
+    const std::string restart_file = file_prefix + "_restart.STRU";
+    const std::string log_file = file_prefix + ".log";
     {
         std::ofstream out(named_file.c_str());
         ASSERT_TRUE(out.good());
