@@ -384,9 +384,8 @@ if(ENABLE_LIBRI)
 
   add_test(
     NAME MODULE_IO_restart_exx_csr_test_parallel
-    COMMAND
-      mpirun -np 2 "$<TARGET_FILE:MODULE_IO_restart_exx_csr_test>"
-      --gtest_filter=RestartExxCsrMpi.*
+    COMMAND mpirun -np 2 "$<TARGET_FILE:MODULE_IO_restart_exx_csr_test>"
+            --gtest_filter=RestartExxCsrMpi.*
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
