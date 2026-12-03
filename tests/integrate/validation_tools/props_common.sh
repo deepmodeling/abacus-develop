@@ -24,6 +24,7 @@ PROPS_TOOLS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 COMPARE_SCRIPT="$PROPS_TOOLS_DIR/CompareFile.py"
 COMPARE_AMN_SCRIPT="$PROPS_TOOLS_DIR/compare_amn.py"
+COMPARE_WFC_NAO_SCRIPT="$PROPS_TOOLS_DIR/compare_wfc_nao.py"
 COMPARE_MMN_SCRIPT="$PROPS_TOOLS_DIR/compare_mmn.py"
 CUBE_TOOL="$PROPS_TOOLS_DIR/cube_tool.py"
 COLLECT_NPY_MEANS="$PROPS_TOOLS_DIR/collect_npy_means.py"
@@ -149,9 +150,9 @@ props_init() {
   has_hs=$(get_input_key_value "out_mat_hs" "INPUT")
   has_hs2=$(get_input_key_value "out_mat_hs2" "INPUT")
   has_exx_csr=$(get_input_key_value "out_mat_exx" "INPUT")
-  out_hr_npz=$(get_input_key_value "out_hr_npz" "INPUT")
   out_hsr_npz=$(get_input_key_value "out_hsr_npz" "INPUT")
   out_dm_npz=$(get_input_key_value "out_dm_npz" "INPUT")
+  out_dmr=$(get_input_key_value "out_dmr" "INPUT")
   if ! test -z "$out_hsk"; then
     has_hs=$out_hsk
   fi

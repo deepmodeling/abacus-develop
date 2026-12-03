@@ -11,6 +11,7 @@
 #include "source_base/kernels/dsp/dsp_connector.h"
 // #include "source_base/module_container/ATen/kernels/lapack.h"
 
+#include <ATen/core/tensor_map.h>
 #include <ATen/kernels/lapack.h>
 
 #include "source_hsolver/kernels/hegvd_op.h"
@@ -21,6 +22,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <type_traits>
 #include <vector>
 
 #ifdef __MPI
@@ -363,72 +365,72 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
                         );
     }
 
-
-    // Eigenvalues operation section
-    Real* e_temp_hd = active_eigenvalues.data();
-    if (this->device == base_device::GpuDevice)
-    {
-        syncmem_var_h2d_op()(this->d_eigenvalue, active_eigenvalues.data(), this->nbase_x);
-        e_temp_hd = this->d_eigenvalue;
-    }
-
-    // active_vcc = - active_vcc * eigenvalue
-    ModuleBase::matrix_mul_vector_op<T, Device>()(
-        nbase, notconv, active_vcc, this->nbase_x, e_temp_hd, -1.0, active_vcc, this->nbase_x);
-
+    // Form S*x before multiplying by lambda, so the coefficient matrix is not
+    // rounded a second time before the matrix product.
+    T *const ritz_spsi = hpsi + nbase * dim;
     if (notconv > 1){
 
 #ifdef __DSP
-    ModuleBase::gemm_op_mt<T, Device>()
+        ModuleBase::gemm_op_mt<T, Device>()
 #else
-    ModuleBase::gemm_op<T, Device>()
+        ModuleBase::gemm_op<T, Device>()
 #endif
-        ('N',
-         'N',
-         this->dim,
-         notconv,
-         nbase,
-         this->one,
-         spsi,
-         matrix_ld,
-         active_vcc,
-         this->nbase_x,
-         this->one,
-         psi_iter + nbase * this->dim,
-         matrix_ld);
+            ('N', 'N', this->dim, notconv, nbase, this->one, spsi, matrix_ld, active_vcc, this->nbase_x, this->zero,
+                ritz_spsi, matrix_ld);
     } else
     {
 #ifdef __DSP
-    ModuleBase::gemv_op_mt<T, Device>()
+        ModuleBase::gemv_op_mt<T, Device>()
 #else
-    ModuleBase::gemv_op<T, Device>()
+        ModuleBase::gemv_op<T, Device>()
 #endif
-        ('N',
-         this->dim,     // m: row of A
-         nbase,         // n: col of A
-         this->one,     // alpha
-         spsi,          // A dim * nbase
-         matrix_ld,     // LDA: if(N) max(1,m)
-         active_vcc,           // X nbase
-         1,             // incx
-         this->one,    // beta
-         psi_iter + nbase * this->dim,  // Y dim
-         1              // incy
-        );
+            ('N',
+                this->dim,  // m: row of A
+                nbase,      // n: col of A
+                this->one,  // alpha
+                spsi,       // A dim * nbase
+                matrix_ld,  // LDA: if(N) max(1,m)
+                active_vcc, // X nbase
+                1,          // incx
+                this->zero, // beta
+                ritz_spsi,  // Y dim
+                1           // incy
+            );
     }
 
     delmem_complex_op()(active_vcc);
 
-    // Deflation is only a safeguard for numerically tiny residuals. A loose
-    // energy-change tolerance (e.g. for unoccupied bands) must not skip an
-    // ordinary Davidson expansion. Account for the arithmetic precision while
-    // never increasing the requested band tolerance.
-    const auto residual_threshold = [&](const int band)
+    // Estimate cancellation roundoff from the two actual residual terms. Their
+    // norms track a rescaling of S, unlike an eigenvalue-only scale. The unused
+    // H workspace holds S*x until the correction is formed below.
+    // Only bands in the incoming unconv list are populated and queried below;
+    // compaction retains a subset of that list, so all other entries stay unused.
+    std::vector<double> residual_thresholds(this->n_band, 0.0);
+    const bool reduce_norm = this->diag_comm.nproc > 1;
+    for (int i = 0; i < notconv; ++i)
     {
-        const Real energy_scale = std::max(Real(1), std::abs((*eigenvalue_iter)[band]));
-        const double tiny_norm = std::max(1.0e-12, double(std::numeric_limits<Real>::epsilon() * energy_scale));
-        return std::min(ethr_band[band], tiny_norm);
-    };
+        const int offset = i * dim;
+        T *const hx = psi_iter + (nbase + i) * dim;
+        T *const sx = ritz_spsi + offset;
+        const Real h_squared = ModuleBase::dot_real_op<T, Device>()(dim, hx, hx, reduce_norm);
+        const Real s_squared = ModuleBase::dot_real_op<T, Device>()(dim, sx, sx, reduce_norm);
+        const double h_norm = std::sqrt(h_squared);
+        const Real eigenvalue = active_eigenvalues[i];
+        const double s_norm = std::abs(eigenvalue) * std::sqrt(s_squared);
+        if (!std::isfinite(h_norm) || !std::isfinite(s_norm))
+        {
+            ModuleBase::WARNING_QUIT("Diago_DavSubspace::cal_grad", "Nonfinite Ritz residual term norm.");
+        }
+        const double roundoff = std::numeric_limits<Real>::epsilon() * (h_norm + s_norm);
+        const double tiny_norm = std::max(1.0e-12, roundoff);
+        const int band = unconv[i];
+        residual_thresholds[band] = std::min(ethr_band[band], tiny_norm);
+        const Real minus_eigenvalue = -eigenvalue;
+        const Real unit = 1;
+        ModuleBase::vector_add_vector_op<T, Device, Real>()(dim, hx, hx, unit, sx, minus_eigenvalue);
+    }
+
+    const auto residual_threshold = [&](const int band) { return residual_thresholds[band]; };
 
     const auto breakdown = [&](const int band, const Real residual, const Real direction,
                                const char* reason)
@@ -676,7 +678,28 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
         if (this->diag_comm.rank == 0)
         {
             syncmem_complex_op()(this->d_scc, scc, nbase * this->nbase_x);
-            ct::kernels::lapack_hegvd<T, ct_Device>()(nbase, this->nbase_x, this->hcc, this->d_scc, this->d_eigenvalue, this->vcc);
+            // plain if on a compile-time constant, for C++11 compatibility;
+            // the dead branch is folded away and both branches are valid for
+            // every instantiation of this class
+            if (std::is_same<T, std::complex<float>>::value
+                && std::is_same<Device, base_device::DEVICE_GPU>::value)
+            {
+                try
+                {
+                    ct::kernels::lapack_hegvd<T, ct_Device>()(nbase, this->nbase_x, this->hcc, this->d_scc, this->d_eigenvalue, this->vcc);
+                }
+                catch (const std::runtime_error&)
+                {
+                    ModuleBase::WARNING("Diago_DavSubspace",
+                                        "single-precision subspace diagonalization failed; "
+                                        "rebuilding the subspace matrices and retrying in double precision");
+                    this->diag_zhegvx_dp_fallback(nbase, nband, eigenvalue_iter);
+                }
+            }
+            else
+            {
+                ct::kernels::lapack_hegvd<T, ct_Device>()(nbase, this->nbase_x, this->hcc, this->d_scc, this->d_eigenvalue, this->vcc);
+            }
             syncmem_var_d2h_op()((*eigenvalue_iter).data(), this->d_eigenvalue, this->nbase_x);
         }
 #endif
@@ -785,6 +808,121 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
 #endif
 
     ModuleBase::timer::end("Diago_DavSubspace", "diag_zhegvx");
+    return;
+}
+
+// In single precision the Davidson subspace basis can become numerically
+// rank-deficient: newly added directions are almost linear combinations of
+// existing basis vectors at float32 resolution, so the generalized subspace
+// solve aborts inside cuSOLVER when the overlap loses positive definiteness.
+// Rebuild the subspace matrices from the current basis in double precision,
+// drop the directions below a relative overlap-eigenvalue threshold
+// (canonical orthogonalization), and solve the projected problem in the
+// remaining well-conditioned span.
+template <typename T, typename Device>
+void Diago_DavSubspace<T, Device>::diag_zhegvx_dp_fallback(const int& nbase,
+                                                           const int& nband,
+                                                           std::vector<Real>* eigenvalue_iter)
+{
+#if defined(__CUDA) || defined(__ROCM)
+    // plain if on a compile-time constant, for C++11 compatibility; the body
+    // below is valid for every instantiation and is only executed in the
+    // single-precision GPU case
+    if (std::is_same<T, std::complex<float>>::value
+        && std::is_same<Device, base_device::DEVICE_GPU>::value)
+    {
+    ModuleBase::timer::start("Diago_DavSubspace", "diag_zhegvx_dp_fallback");
+    using T64 = std::complex<double>;
+    const int nbx = this->nbase_x;
+
+    // lift the current subspace basis and its H/S images to double precision;
+    // the basis itself is kept, only the subspace matrices are rebuilt accurately
+    ct::Tensor psi64 = ct::TensorMap(this->psi_in_iter, ct::DataTypeToEnum<T>::value,
+                                     ct::DeviceType::GpuDevice, {nbase, this->dim}).cast<T64>();
+    ct::Tensor hpsi64 = ct::TensorMap(this->hpsi, ct::DataTypeToEnum<T>::value,
+                                      ct::DeviceType::GpuDevice, {nbase, this->dim}).cast<T64>();
+    ct::Tensor spsi64 = ct::TensorMap(this->spsi, ct::DataTypeToEnum<T>::value,
+                                      ct::DeviceType::GpuDevice, {nbase, this->dim}).cast<T64>();
+    ct::Tensor hcc64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor scc64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor vcc64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor hpp64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor dmat64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor emat64(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {nbx, nbx});
+    ct::Tensor ev64(ct::DataType::DT_DOUBLE, ct::DeviceType::GpuDevice, {nbx});
+    ev64.zero();
+
+    const T64 one64 = 1.0;
+    const T64 zero64 = 0.0;
+    ModuleBase::gemm_op<T64, Device>()('C', 'N', nbase, nbase, this->dim,
+                                       &one64, psi64.data<T64>(), this->dim, hpsi64.data<T64>(), this->dim,
+                                       &zero64, hcc64.data<T64>(), nbx);
+    ModuleBase::gemm_op<T64, Device>()('C', 'N', nbase, nbase, this->dim,
+                                       &one64, psi64.data<T64>(), this->dim, spsi64.data<T64>(), this->dim,
+                                       &zero64, scc64.data<T64>(), nbx);
+
+    // scc64 -> eigenvectors Q; heevd returns the overlap eigenvalues in ascending order
+    ct::kernels::lapack_heevd<T64, ct_Device>()(nbase, scc64.data<T64>(), nbx, ev64.data<double>());
+    std::vector<double> lam(nbase, 0.0);
+    base_device::memory::synchronize_memory_op<double, base_device::DEVICE_CPU, Device>()(lam.data(), ev64.data<double>(), nbase);
+    // truncation threshold: directions whose overlap eigenvalue is below
+    // lambda_max * 1e-10 carry no numerically representable information and are
+    // dropped; the 1e-30 floor covers a pathological all-zero overlap
+    const double tau = std::max(std::abs(lam[nbase - 1]) * 1e-10, 1e-30);
+    // count the leading degenerate directions
+    int m0 = 0;
+    while (m0 < nbase && lam[m0] <= tau)
+    {
+        m0++;
+    }
+    // well-conditioned dimension of the retained span
+    const int m = nbase - m0;
+    if (m < nband)
+    {
+        // the retained span cannot cover the requested bands, so there is
+        // nothing meaningful left to solve
+        ModuleBase::timer::end("Diago_DavSubspace", "diag_zhegvx_dp_fallback");
+        ModuleBase::WARNING_QUIT("Diago_DavSubspace",
+                                 "single-precision Davidson subspace is severely rank-deficient "
+                                 "(well-conditioned dimension smaller than the number of bands)");
+    }
+
+    // H'' = Q_keep^H H Q_keep, with Q_keep the eigenvectors for lam > tau
+    const T64* qkeep = scc64.data<T64>() + static_cast<size_t>(m0) * nbx;
+    ModuleBase::gemm_op<T64, Device>()('N', 'N', nbase, m, nbase,
+                                       &one64, hcc64.data<T64>(), nbx, qkeep, nbx,
+                                       &zero64, vcc64.data<T64>(), nbx); // vcc64 holds H Q_keep for now
+    ModuleBase::gemm_op<T64, Device>()('C', 'N', m, m, nbase,
+                                       &one64, qkeep, nbx, vcc64.data<T64>(), nbx,
+                                       &zero64, hpp64.data<T64>(), m);
+
+    // the overlap in the Q_keep basis is diag(lam_keep), well conditioned by
+    // construction, so the Cholesky factorization inside hegvd cannot fail
+    std::vector<T64> dmat_h(static_cast<size_t>(m) * m, T64(0.0, 0.0));
+    for (int j = 0; j < m; j++)
+    {
+        dmat_h[static_cast<size_t>(j) + static_cast<size_t>(j) * m] = lam[m0 + j];
+    }
+    const size_t dmat_len = static_cast<size_t>(m) * m;
+    base_device::memory::synchronize_memory_op<T64, Device, base_device::DEVICE_CPU>()(dmat64.data<T64>(), dmat_h.data(),
+                                                                                       dmat_len);
+    ct::kernels::lapack_hegvd<T64, ct_Device>()(m, m, hpp64.data<T64>(), dmat64.data<T64>(), ev64.data<double>(),
+                                                emat64.data<T64>());
+
+    // Ritz coefficients in the original basis: C = Q_keep E[:, :nband]
+    vcc64.zero();
+    ModuleBase::gemm_op<T64, Device>()('N', 'N', nbase, nband, m,
+                                       &one64, qkeep, nbx, emat64.data<T64>(), m,
+                                       &zero64, vcc64.data<T64>(), nbx);
+
+    // bring the results back to single precision
+    const size_t nbase_nbx = static_cast<size_t>(nbase) * nbx;
+    base_device::memory::cast_memory_op<T, T64, Device, Device>()(this->vcc, vcc64.data<T64>(), nbase_nbx);
+    base_device::memory::cast_memory_op<Real, double, Device, Device>()(this->d_eigenvalue, ev64.data<double>(), nbx);
+
+    ModuleBase::timer::end("Diago_DavSubspace", "diag_zhegvx_dp_fallback");
+    }
+#endif
     return;
 }
 

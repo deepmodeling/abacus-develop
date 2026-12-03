@@ -1,0 +1,3 @@
+Test BiSeCuO quaternary system scf, energy/force/stress with symmetry.
+System Bi2/Se2/Cu2/O2 (8 atoms); calc=scf, symmetry=1, force, stress, ecutwfc=30, Gamma 1x1x1.
+Files - refs: result.ref.

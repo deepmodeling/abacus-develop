@@ -28,7 +28,7 @@ td_stype          1
 td_ttype          4 4
 td_tstart         0
 td_tend           6
-td_supsine_amp  0.27 0.18
+td_efield_amp  0.27 0.18
 td_supsine_freq 0.18737028625 0.35
 td_supsine_phase 0.0 1.5707963267948966
 td_supsine_sigma 0.75 0.60

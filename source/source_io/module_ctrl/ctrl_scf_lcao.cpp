@@ -203,9 +203,9 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     }
 
     //------------------------------------------------------------------
-    //! 2) Output density matrix DM(R)
+    //! 2) Output density matrix DM(R) in csr text format
     //------------------------------------------------------------------
-    if (inp.out_dmr[0])
+    if (inp.out_dmr[0] == 1)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
@@ -335,7 +335,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     //! 7a.1) Output H(R), S(R), and DM(R) matrices in NPZ format
     //------------------------------------------------------------------
-    const bool output_hsr_npz = inp.out_hsr[0] == 3 || inp.out_hsr_npz_compat;
+    const bool output_hsr_npz = inp.out_hsr[0] == 3;
     if (output_hsr_npz)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
@@ -344,7 +344,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         ModuleIO::output_mat_npz(ucell, zipname, *(p_hamilt->getSR()));
     }
 
-    if (inp.out_hr_npz || output_hsr_npz)
+    if (output_hsr_npz)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
@@ -357,15 +357,24 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         }
     }
 
-    if (inp.out_dm_npz)
+    if (inp.out_dmr[0] == 2)
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
+        // Match the csr naming of out_dmr 1: dmrs{spin+1}[g{step+1}]_nao.npz.
+        // npz cannot append frames, so out_app_flag = 1 keeps a fixed name and
+        // overwrites it; out_app_flag = 2 embeds the one-based step.
+        const bool numbered = (out_app_flag == 2);
+        if (out_app_flag == 1)
+        {
+            ModuleBase::WARNING("ctrl_scf_lcao",
+                                "out_dmr format 2 (npz) does not support appending; the fixed file is overwritten");
+        }
         const std::vector<hamilt::HContainer<double>*>& dmr_vec = dm->get_dmr_vec();
         for (int ispin = 0; ispin < dmr_vec.size(); ++ispin)
         {
             std::string zipname
-                = global_mat_dir + "output_DM" + std::to_string(ispin) + ".npz";
+                = global_mat_dir + ModuleIO::dmr_gen_fname(2, ispin, numbered, istep);
             ModuleIO::output_mat_npz(ucell, zipname, *(dmr_vec[ispin]));
         }
     }

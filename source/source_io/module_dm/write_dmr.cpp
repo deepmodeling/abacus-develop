@@ -19,7 +19,7 @@ std::string dmr_gen_fname(const int out_type, const int ispin, const bool number
     }
     else if (out_type == 2)
     {
-        return detail::make_sparse_R_filename("dmr", spin_suffix, false, istep, ".npz");
+        return detail::make_sparse_R_filename("dmr", spin_suffix, numbered, istep, ".npz");
     }
     ModuleBase::WARNING("write_dmr", "the output type of density matrix DM(R) should be csr or npz.");
     return "dmr.csr";

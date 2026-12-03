@@ -180,28 +180,45 @@ run_cube_props() {
     # pass also forwards those comment lines into the *_mod.txt file.
     # Strip comment lines from both sides so the (run-dependent) header and
     # its timestamp never affect the comparison.
-    local wfc_cal_nohdr
-    local wfc_ref_nohdr
-    wfc_cal_nohdr=$(mktemp)
-    wfc_ref_nohdr=$(mktemp)
     # A missing source file makes sed leave a truncated temporary file, and
     # CompareFile.py would then compare a nonempty reference against nothing.
     # Detect that preprocessing failure here instead of trusting the
     # downstream comparison.
     if [ "$wfc_prep_ok" -ne 1 ]; then
       wfc_pass=1
-    elif ! sed '/^[[:space:]]*#/d' "$wfc_cal" > "$wfc_cal_nohdr" ||
-      ! sed '/^[[:space:]]*#/d' "$wfc_ref" > "$wfc_ref_nohdr"; then
-      echo "Error: failed to strip comment lines from $wfc_cal or $wfc_ref"
-      wfc_pass=1
-    else
-      if python3 "$COMPARE_SCRIPT" "$wfc_cal_nohdr" "$wfc_ref_nohdr" 8 -abs 1; then
+    elif ! test -z "$gamma_only" && [ "$gamma_only" == 1 ]; then
+      # Gamma-only output keeps the raw band coefficients. Their phase and,
+      # for degenerate bands, the mixing inside a degenerate group depend on
+      # the eigensolver and on the MPI process grid, so the same physical
+      # state yields different coefficients on CPU/GPU and for different rank
+      # counts. Compare rotation-invariant quantities instead: band energies,
+      # occupations and the projector of every degenerate group.
+      if python3 "$COMPARE_WFC_NAO_SCRIPT" "$wfc_ref" "$wfc_cal" 8; then
         wfc_pass=0
       else
         wfc_pass=$?
       fi
+    else
+      # Multi-k output is reduced to magnitudes above (the phase is dropped on
+      # purpose) and the *_mod.txt.ref references use that layout, so the
+      # element-wise comparison is kept for this branch.
+      local wfc_cal_nohdr
+      local wfc_ref_nohdr
+      wfc_cal_nohdr=$(mktemp)
+      wfc_ref_nohdr=$(mktemp)
+      if ! sed '/^[[:space:]]*#/d' "$wfc_cal" > "$wfc_cal_nohdr" ||
+        ! sed '/^[[:space:]]*#/d' "$wfc_ref" > "$wfc_ref_nohdr"; then
+        echo "Error: failed to strip comment lines from $wfc_cal or $wfc_ref"
+        wfc_pass=1
+      else
+        if python3 "$COMPARE_SCRIPT" "$wfc_cal_nohdr" "$wfc_ref_nohdr" 8 -abs 1; then
+          wfc_pass=0
+        else
+          wfc_pass=$?
+        fi
+      fi
+      rm -f "$wfc_cal_nohdr" "$wfc_ref_nohdr"
     fi
-    rm -f "$wfc_cal_nohdr" "$wfc_ref_nohdr"
     record_compare_status "$props_result_file" "Compare_wfc_lcao_pass" "$wfc_pass"
   fi
 

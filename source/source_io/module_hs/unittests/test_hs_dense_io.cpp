@@ -70,8 +70,12 @@ int read_binary_dim(const std::string& filename)
         return -1;
     }
     int dim = 0;
-    std::fread(&dim, sizeof(int), 1, fp);
+    const size_t read_count = std::fread(&dim, sizeof(int), 1, fp);
     std::fclose(fp);
+    if (read_count != 1)
+    {
+        return -1;
+    }
     return dim;
 }
 
