@@ -1,4 +1,5 @@
 #include "diago_lobpcg.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "lobpcg_internal.h"
 #include "dense_eigensolver.h"
 #include "source_base/kernels/math_kernel_op.h"
@@ -301,7 +302,7 @@ void DiagoLOBPCG<T, Device>::retain_pair(const ct::Tensor& k,
         }
         if (!std::is_same<Device, base_device::DEVICE_CPU>::value && p_columns > 0)
         {
-            linear_buffer<Wide, Device>(&cache.device_coefficients, packed_size);
+            ct::reserve_buffer<Wide, Device>(&cache.device_coefficients, packed_size);
             using Upload = base_device::memory::synchronize_memory_op<Wide, Device, base_device::DEVICE_CPU>;
             Upload()(cache.device_coefficients.template data<Wide>(), packed, packed_size);
         }
@@ -342,9 +343,9 @@ void DiagoLOBPCG<T, Device>::retain_pair(const ct::Tensor& k,
             {
                 // Host projections stay authoritative; only the GEMMs use Device.
                 const int64_t matrix_size = matrix.NumElements();
-                linear_buffer<Wide, Device>(&cache.device_matrix, matrix_size);
-                linear_buffer<Wide, Device>(&cache.device_product, product_size);
-                linear_buffer<Wide, Device>(&cache.device_result, result_size);
+                ct::reserve_buffer<Wide, Device>(&cache.device_matrix, matrix_size);
+                ct::reserve_buffer<Wide, Device>(&cache.device_product, product_size);
+                ct::reserve_buffer<Wide, Device>(&cache.device_result, result_size);
                 using Upload = base_device::memory::synchronize_memory_op<Wide, Device, base_device::DEVICE_CPU>;
                 Wide* device_data = cache.device_matrix.template data<Wide>();
                 Upload()(device_data, matrix_data, matrix_size);

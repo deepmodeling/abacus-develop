@@ -31,7 +31,7 @@ TEST(PotPeriodicDipoleTest, PeriodicSingleMode)
     const double g = ModuleBase::TWO_PI / 20.0;
     const double exponent = -0.125 * g * g;
     const double scale = -16.0 * ModuleBase::PI * std::exp(exponent) / (cell.omega * g);
-    for (const bool gamma: {false, true})
+    for (const bool gamma : {false, true})
     {
         ModulePW::PW_Basis grid("cpu", "double");
         grid.initgrids(cell.lat0, cell.latvec, 16, 8, 8);
@@ -53,7 +53,7 @@ TEST(PotPeriodicDipoleTest, PeriodicSingleMode)
         auto manager = elecstate::create_td_field_manager(input);
         manager->prepare_sample(0);
         const auto unit_moment_grid = std::make_shared<elecstate::PeriodicDipoleGrid>(grid, cell, *manager);
-        elecstate::PotPeriodicDipole potential(unit_moment_grid, manager);
+        elecstate::PotPeriodicDipole potential(cell, unit_moment_grid, manager);
         std::vector<double> v(grid.nrxx, 0.0);
         potential.cal_fixed_v(v.data());
         for (int ix = 0; ix < grid.nx; ++ix)
@@ -64,7 +64,7 @@ TEST(PotPeriodicDipoleTest, PeriodicSingleMode)
             EXPECT_NEAR(v[ir], expected, 1e-12);
         }
         ModuleBase::matrix force(1, 3);
-        elecstate::PotPeriodicDipole::compute_force(cell, grid, *manager, force);
+        potential.add_field_force(cell, &force);
         const double ion_phase = g * (6.2 - 2.3);
         const double expected_force = scale * g * std::cos(ion_phase);
         EXPECT_NEAR(force(0, 0), expected_force, 1e-12);
@@ -72,10 +72,10 @@ TEST(PotPeriodicDipoleTest, PeriodicSingleMode)
         EXPECT_NEAR(force(0, 2), 0.0, 1e-12);
 
         manager->prepare_sample(1);
-        elecstate::PotPeriodicDipole next_step(unit_moment_grid, manager);
+        elecstate::PotPeriodicDipole next_step(cell, unit_moment_grid, manager);
         std::vector<double> inactive(grid.nrxx, 0.0);
         next_step.cal_fixed_v(inactive.data());
-        for (const double value: inactive)
+        for (const double value : inactive)
         {
             EXPECT_DOUBLE_EQ(value, 0.0);
         }

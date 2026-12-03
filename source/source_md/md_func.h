@@ -4,6 +4,7 @@
 #include "source_cell/mdcell.h"
 #include "source_esolver/esolver.h"
 #include "source_io/module_parameter/md_parameter.h"
+#include "source_md/ion_endpoint.h"
 
 #include <cstdint>
 
@@ -21,6 +22,16 @@ class DomainDecomposition;
  */
 namespace MD_func
 {
+/**
+ * @brief Obtain final observables after initialization or a complete MD step.
+ * @pre For an active endpoint, the MD driver has synchronized the backing UnitCell.
+ * @param endpoint Borrowed endpoint evaluator; nullptr leaves the MD state unchanged.
+ */
+void finish_step(
+    ModuleMD::IonEndpoint *endpoint,
+    const int &step,
+    MDCell *cell,
+    double *potential);
 
 /**
  * @brief generate a Gaussian random number
@@ -29,6 +40,7 @@ namespace MD_func
  */
 double gaussrand();
 
+//! Initialize the velocities of owned MD atoms; force_virial publishes them to UnitCell before solving.
 void init_vel(
     MDCell &mdcell,
     const bool &init_vel,

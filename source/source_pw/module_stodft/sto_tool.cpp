@@ -117,8 +117,8 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
             p_hamilt_sto->updateHk(ik);
             const auto bracket = p_hamilt_sto->spectral_bounds(ik);
             if (!bracket.ok) { ModuleBase::WARNING_QUIT("check_che_op", "Spectral bracket unavailable"); }
-            *p_hamilt_sto->emin = first ? bracket.lo : std::min(*p_hamilt_sto->emin, bracket.lo);
-            *p_hamilt_sto->emax = first ? bracket.hi : std::max(*p_hamilt_sto->emax, bracket.hi);
+            *p_hamilt_sto->emin = first ? bracket.lo : std::min<double>(*p_hamilt_sto->emin, bracket.lo);
+            *p_hamilt_sto->emax = first ? bracket.hi : std::max<double>(*p_hamilt_sto->emax, bracket.hi);
             first = false;
         }
     }
@@ -161,8 +161,8 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
                 {
                     ModuleBase::WARNING_QUIT("check_che_op", "Spectral bracket unavailable");
                 }
-                *p_hamilt_sto->emin = std::min(*p_hamilt_sto->emin, bracket.lo);
-                *p_hamilt_sto->emax = std::max(*p_hamilt_sto->emax, bracket.hi);
+                *p_hamilt_sto->emin = std::min<double>(*p_hamilt_sto->emin, bracket.lo);
+                *p_hamilt_sto->emax = std::max<double>(*p_hamilt_sto->emax, bracket.hi);
                 break;
             }
             double dimension = npw;

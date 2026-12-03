@@ -1,19 +1,23 @@
 #include "sto_hamilt_pw.h"
-#include "source_base/timer.h"
 #include "source_base/parallel_reduce.h"
 #include <limits>
 #include "kernels/hpsi_norm_op.h"
+#include "source_base/timer.h"
+
+#include <functional>
 
 template <typename T, typename Device>
-StoHamiltPW<T, Device>::StoHamiltPW(elecstate::Potential* pot_in,
-                                    ModulePW::PW_Basis_K* wfc_basis,
-                                    K_Vectors* p_kv,
-                                    pseudopot_cell_vnl* nlpp,
-                                    const UnitCell* ucell,
-                                    const int& npol,
-                                    Real* emin_in,
-                                    Real* emax_in)
-    : hamilt::HamiltPW<T, Device>(pot_in, wfc_basis, p_kv, nlpp, nullptr, ucell, nullptr), ngk(p_kv->ngk)
+StoHamiltPW<T, Device>::StoHamiltPW(
+    elecstate::Potential *pot_in,
+    ModulePW::PW_Basis_K *wfc_basis,
+    K_Vectors *p_kv,
+    pseudopot_cell_vnl *nlpp,
+    const UnitCell *ucell,
+    const int &npol,
+    Real *emin_in,
+    Real *emax_in)
+    // nonlocal_field is only used by RT-TDDFT velocity gauge.
+    : hamilt::HamiltPW<T, Device>(pot_in, wfc_basis, p_kv, nlpp, nullptr, ucell, nullptr, true), ngk(p_kv->ngk)
 {
     potential_context = pot_in;
     basis_context = wfc_basis;
@@ -25,19 +29,19 @@ StoHamiltPW<T, Device>::StoHamiltPW(elecstate::Potential* pot_in,
 }
 
 template <typename T, typename Device>
-void StoHamiltPW<T, Device>::hPsi(const T* psi_in, T* hpsi, const int& nbands)
+void StoHamiltPW<T, Device>::hPsi(const T *psi_in, T *hpsi, const int &nbands)
 {
-    auto call_act = [&, this](const hamilt::Operator<T, Device>* op, const bool& is_first_node) -> void {
-        op->act(nbands, this->npwk_max, this->npol, psi_in, hpsi, this->ngk[op->get_ik()],  is_first_node);
-    };
+    std::function<void(const hamilt::Operator<T, Device> *, const bool &)> call_act =
+        [&, this](const hamilt::Operator<T, Device> *op, const bool &is_first_node) -> void
+    { op->act(nbands, this->npwk_max, this->npol, psi_in, hpsi, this->ngk[op->get_ik()], is_first_node); };
 
     ModuleBase::timer::start("StoHamiltPW", "hPsi");
     call_act(this->ops, true); // first node
-    hamilt::Operator<T, Device>* node((hamilt::Operator<T, Device>*)this->ops->next_op);
+    hamilt::Operator<T, Device> *node((hamilt::Operator<T, Device> *)this->ops->next_op);
     while (node != nullptr)
     {
         call_act(node, false); // other nodes
-        node = (hamilt::Operator<T, Device>*)(node->next_op);
+        node = (hamilt::Operator<T, Device> *)(node->next_op);
     }
     ModuleBase::timer::end("StoHamiltPW", "hPsi");
 
@@ -45,7 +49,7 @@ void StoHamiltPW<T, Device>::hPsi(const T* psi_in, T* hpsi, const int& nbands)
 }
 
 template <typename T, typename Device>
-void StoHamiltPW<T, Device>::hPsi_norm(const T* psi_in, T* hpsi_norm, const int& nbands)
+void StoHamiltPW<T, Device>::hPsi_norm(const T *psi_in, T *hpsi_norm, const int &nbands)
 {
     ModuleBase::timer::start("StoHamiltPW", "hPsi_norm");
 
@@ -63,12 +67,6 @@ void StoHamiltPW<T, Device>::hPsi_norm(const T* psi_in, T* hpsi_norm, const int&
     ModuleBase::timer::end("StoHamiltPW", "hPsi_norm");
 }
 
-template class StoHamiltPW<std::complex<float>, base_device::DEVICE_CPU>;
-template class StoHamiltPW<std::complex<double>, base_device::DEVICE_CPU>;
-#if ((defined __CUDA) || (defined __ROCM))
-template class StoHamiltPW<std::complex<float>, base_device::DEVICE_GPU>;
-template class StoHamiltPW<std::complex<double>, base_device::DEVICE_GPU>;
-#endif
 
 template <typename T, typename Device>
 ModuleIO::NonlocalBounds StoHamiltPW<T, Device>::nonlocal_bounds(const int ik) const
@@ -99,7 +97,8 @@ ModuleIO::NonlocalBounds StoHamiltPW<T, Device>::nonlocal_bounds(const int ik) c
     const size_t vkb_size = static_cast<size_t>(nkb) * lda;
     resmem_op()(vkb_dev, vkb_size);
     const ModuleBase::Vector3<double> vec_pot(0.0, 0.0, 0.0);
-    pp->template getvnl<Real, Device>(this->ctx, *this->ucell, ik, vec_pot, vkb_dev);
+    const std::vector<ModuleBase::Vector3<double>> ion_vel;
+    pp->template getvnl<Real, Device>(this->ctx, *this->ucell, ik, vec_pot, ion_vel, vkb_dev, lda);
     std::vector<cplx> vkb_native(vkb_size, cplx(0.0, 0.0));
     syncmem_d2h_op()(vkb_native.data(), vkb_dev, vkb_size);
     delmem_op()(vkb_dev);
@@ -160,3 +159,11 @@ ModuleIO::NonlocalBounds StoHamiltPW<T, Device>::spectral_bounds(const int ik) c
     bounds.hi += hi + kinetic_max;
     return bounds;
 }
+
+// Instantiate only after all member definitions, including the spectral bracket.
+template class StoHamiltPW<std::complex<float>, base_device::DEVICE_CPU>;
+template class StoHamiltPW<std::complex<double>, base_device::DEVICE_CPU>;
+#if ((defined __CUDA) || (defined __ROCM))
+template class StoHamiltPW<std::complex<float>, base_device::DEVICE_GPU>;
+template class StoHamiltPW<std::complex<double>, base_device::DEVICE_GPU>;
+#endif

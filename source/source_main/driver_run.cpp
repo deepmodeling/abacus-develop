@@ -9,11 +9,13 @@
 #include "source_io/module_json/para_json.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_main/driver.h"
+#include "source_md/ion_endpoint.h"
 #include "source_md/run_md.h"
 #include "source_relax/relax_driver.h"
 
 #include <ATen/kernels/blas.h>
 #include <ATen/kernels/lapack.h>
+#include <functional>
 
 #ifdef __DSP
 #include "source_base/kernels/dsp/dsp_connector.h"
@@ -48,7 +50,7 @@ void Driver::driver_run()
 #endif
 
     const std::string cal = PARAM.inp.calculation;
-    const Input_para& input = PARAM.inp;
+    const Input_para &input = PARAM.inp;
 
     const ModuleIO::OutputContext output{PARAM.globalv.global_out_dir, PARAM.globalv.global_psi_dir,
                                          GlobalV::ofs_running, GlobalV::MY_RANK,
@@ -56,11 +58,11 @@ void Driver::driver_run()
     this->init_hardware();
     ModuleESolver::ESolver* p_esolver = ModuleESolver::init_esolver(input, output);
 
-    const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" || input.esolver_type == "nep"
-                               || input.esolver_type == "snap";
+    const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" ||
+                               input.esolver_type == "nep" || input.esolver_type == "snap";
     UnitCell ucell;
     bool ucell_initialized = false;
-    const auto initialize_ucell = [&ucell, &ucell_initialized, &input, &output]() {
+    const std::function<void()> initialize_ucell = [&ucell, &ucell_initialized, &input, &output]() {
         if (ucell_initialized)
         {
             return;
@@ -94,6 +96,9 @@ void Driver::driver_run()
 
     if (cal == "md")
     {
+        // PW RT-TDDFT supplies this optional MD capability to refresh velocity-dependent endpoint quantities.
+        ModuleMD::IonEndpoint *ion_end = dynamic_cast<ModuleMD::IonEndpoint *>(p_esolver);
+
         MDCell mdcell;
         DomainDecomposition decomp;
         if (direct_mdcell)
@@ -106,7 +111,7 @@ void Driver::driver_run()
                                                 input.mdp.md_neighbor_skin,
                                                 output.log);
             p_esolver->before_all_runners(mdcell, input);
-            Run_MD::md_line(mdcell, p_esolver, PARAM, decomp);
+            Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(mdcell);
         }
         else
@@ -114,7 +119,7 @@ void Driver::driver_run()
             initialize_ucell();
             MDCellAdapter::initialize_backed_from_unitcell(mdcell, decomp, ucell);
             p_esolver->before_all_runners(ucell, input);
-            Run_MD::md_line(mdcell, p_esolver, PARAM, decomp);
+            Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(ucell);
         }
     }
@@ -131,8 +136,8 @@ void Driver::driver_run()
         {
             p_esolver->runner(ucell, 0);
         }
-        else if (cal == "get_pchg" || cal == "get_wf" || cal == "gen_bessel" || cal == "gen_opt_abfs"
-                 || cal == "test_memory" || cal == "test_neighbour")
+        else if (cal == "get_pchg" || cal == "get_wf" || cal == "gen_bessel" || cal == "gen_opt_abfs" ||
+                 cal == "test_memory" || cal == "test_neighbour")
         {
             p_esolver->others(ucell, 0);
         }

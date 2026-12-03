@@ -33,6 +33,7 @@ struct cal_vnl_op
     /// @param nhtol - pseudopot_cell_vnl::nhtol
     /// @param nhtolm - pseudopot_cell_vnl::nhtolm
     /// @param tab - pseudopot_cell_vnl::tab
+    /// @param moments - origin expansion coefficients, or nullptr for table-only evaluation
     /// @param vkb1 - intermedia matrix with size nkb * GlobalC::wf.npwx
     /// @param sk - results of cal_sk
     ///
@@ -58,6 +59,7 @@ struct cal_vnl_op
         const FPTYPE *nhtol,
         const FPTYPE *nhtolm,
         const FPTYPE *tab,
+        const FPTYPE *moments,
         FPTYPE *vkb1,
         const std::complex<FPTYPE> *sk,
         std::complex<FPTYPE> *vkb_in);
@@ -87,6 +89,7 @@ struct cal_vnl_op<FPTYPE, base_device::DEVICE_GPU>
         const FPTYPE *nhtol,
         const FPTYPE *nhtolm,
         const FPTYPE *tab,
+        const FPTYPE *moments,
         FPTYPE *vkb1,
         const std::complex<FPTYPE> *sk,
         std::complex<FPTYPE> *vkb_in);
