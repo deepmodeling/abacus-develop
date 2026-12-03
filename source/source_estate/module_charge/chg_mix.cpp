@@ -317,6 +317,11 @@ bool Charge_Mixing::has_uom_coefficients() const
     return this->rho_mdata.ndim_history == this->uom_mdata.ndim_history + 1;
 }
 
+bool Charge_Mixing::has_dmr_coefficients() const
+{
+    return this->rho_mdata.ndim_history == this->dmr_mdata.ndim_history + 1;
+}
+
 void Charge_Mixing::mix_uom(std::vector<double>& uom_in, std::vector<double>& uom_save_in)
 {
     ModuleBase::TITLE("Charge_Mixing", "mix_uom");

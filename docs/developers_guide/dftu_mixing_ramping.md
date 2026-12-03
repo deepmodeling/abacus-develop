@@ -52,7 +52,9 @@ It starts at the first threshold-triggered restart. It mixes the solved DMR
 after charge mixing and before the next Hamiltonian construction. Collinear
 charge and magnetic DMR channels use `mixing_beta` and `mixing_beta_mag`;
 DMR mixing omits Kerker screening. Its history advances only when fresh
-charge-history coefficients are available.
+charge-history coefficients are available. The solver queries
+`Charge_Mixing::has_dmr_coefficients()` rather than inspecting history counters;
+`has_uom_coefficients()` provides the corresponding query for PW occupations.
 
 The existing `symmetry=1` onsite Hubbard path can reconstruct DMR from unmixed
 DMK and bypass the mixed DMR. This is tracked separately in

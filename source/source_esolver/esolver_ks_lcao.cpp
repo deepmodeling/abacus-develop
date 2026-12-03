@@ -686,10 +686,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     // except at convergence or the maximum iteration count.
     if (iter != iter_limit && !conv_esolver)
     {
-        const int rho_history = this->p_chgmix->get_rho_mdata().ndim_history;
-        const int dmr_history = this->p_chgmix->get_dmr_mdata().ndim_history;
         if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0
-            && this->inp_->mixing_dmr && rho_history == dmr_history + 1)
+            && this->inp_->mixing_dmr && this->p_chgmix->has_dmr_coefficients())
         {
             // Extract the contiguous per-spin DMR buffers expected by the
             // stateless mixing kernel.
@@ -702,6 +700,11 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
                 dmr_out.push_back(dmr_containers[is]->get_wrapper());
                 dmr_in.push_back(dmr_save[is].data());
             }
+            // TODO: Add Charge_Mixing::mix_dmr(dmr_out, dmr_in, nnr) to own the
+            // fresh-coefficient check and access its mixing object, DMR history
+            // and configuration internally, as mix_uom() does. Keep
+            // module_charge::mix_dmr as the stateless numerical kernel.
+            // Defer this wrapper refactor beyond the current DFT+U changes.
             module_charge::mix_dmr(
                 dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
                 this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());

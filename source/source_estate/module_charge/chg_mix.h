@@ -74,6 +74,10 @@ class Charge_Mixing
     /// are available for occupation-matrix mixing.
     bool has_uom_coefficients() const;
 
+    /// Check whether fresh charge-mixing coefficients
+    /// are available for DMR mixing.
+    bool has_dmr_coefficients() const;
+
     /**
      * @brief reset mixing, actually we only call init_mixing() to reset mixing instead of this function
      */

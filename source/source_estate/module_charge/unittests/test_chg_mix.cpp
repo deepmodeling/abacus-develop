@@ -315,6 +315,47 @@ TEST_F(ChargeMixingTest, ModelChangeRestartsUomHistory)
     EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 0);
 }
 
+TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
+{
+    cfg.mixing_mode = "plain";
+    cfg.mixing_dmr = true;
+    cfg.scf_thr_type = 2;
+    Charge_Mixing charge_mixing;
+    charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
+    charge_mixing.init_mixing();
+    module_charge::init_mixing_dmr(charge_mixing.get_mixing(), charge_mixing.get_dmr_mdata(), 4,
+                                  charge_mixing.get_mixing_config());
+    EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+
+    Base_Mixing::Mixing_Data& rho = charge_mixing.get_rho_mdata();
+    std::vector<double> rho_in(rho.length, 0.0);
+    std::vector<double> rho_out(rho.length, 1.0);
+    const std::size_t length = rho.length;
+    std::function<double(double*, double*)> inner_product = [length](double* lhs, double* rhs) {
+        double result = 0.0;
+        for (std::size_t i = 0; i < length; ++i) { result += lhs[i] * rhs[i]; }
+        return result;
+    };
+    // Each fresh charge update permits one DMR update; resets clear that permission.
+    for (int cycle = 0; cycle < 3; ++cycle)
+    {
+        charge_mixing.get_mixing()->push_data(rho, rho_in.data(), rho_out.data(), nullptr, true);
+        charge_mixing.get_mixing()->cal_coef(rho, inner_product);
+        ASSERT_TRUE(charge_mixing.has_dmr_coefficients());
+        std::vector<double> dmr_out(4, 2.0);
+        std::vector<double> dmr_in(4, 1.0);
+        std::vector<double*> outputs(1, dmr_out.data());
+        std::vector<const double*> inputs(1, dmr_in.data());
+        module_charge::mix_dmr(outputs, inputs, 4, charge_mixing.get_mixing(),
+                               charge_mixing.get_dmr_mdata(), charge_mixing.get_mixing_config());
+        EXPECT_NEAR(dmr_out[0], 1.0 + cfg.mixing_beta, 1e-12);
+        EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+        if (cycle == 0) { charge_mixing.mix_reset(); }
+        else { charge_mixing.init_mixing(); }
+        EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+    }
+}
+
 TEST_F(ChargeMixingTest, MixResetClearsDmrHistory)
 {
     cfg.mixing_dmr = true;
