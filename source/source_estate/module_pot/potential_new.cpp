@@ -450,4 +450,27 @@ std::vector<SolventGridField> Potential::sol_out_fields() const
     return fields;
 }
 
+void Potential::td_field_energy(const Charge &charge, double *electronic, double *ionic) const
+{
+    *electronic = 0.0;
+    *ionic = 0.0;
+    for (const PotBase *component : components)
+    {
+        double component_elec = 0.0;
+        double component_ion = 0.0;
+        component->field_energy(charge, &component_elec, &component_ion);
+        *electronic += component_elec;
+        *ionic += component_ion;
+    }
+}
+
+void Potential::td_field_force(const UnitCell &cell, ModuleBase::matrix *force) const
+{
+    force->zero_out();
+    for (const PotBase *component : components)
+    {
+        component->add_field_force(cell, force);
+    }
+}
+
 } // namespace elecstate

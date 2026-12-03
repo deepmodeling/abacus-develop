@@ -1,8 +1,8 @@
-#include "pot_periodic_dipole.h"
+#include "source_estate/module_pot/pot_periodic_dipole.h"
 
 #include "source_base/constants.h"
 #include "source_base/parallel_reduce.h"
-#include "td_field_manager.h"
+#include "source_base/timer.h"
 
 #include <cmath>
 #include <complex>
@@ -35,64 +35,31 @@ std::complex<double> dipole_coefficient(
     return {scale * std::sin(phase), scale * std::cos(phase)};
 }
 
-void add_dipole_force(
-    const PeriodicDipole &source,
-    int axis,
-    double moment,
-    const UnitCell &cell,
-    const ModulePW::PW_Basis &basis,
-    ModuleBase::matrix &force)
-{
-    const int count = 3 * cell.nat;
-    std::vector<double> gradients(count, 0.0);
-    const int half_axis = basis.xprime ? 0 : 1;
-    for (int ig = 0; ig < basis.npw; ++ig)
-    {
-        const std::complex<double> v = dipole_coefficient(source, axis, cell, basis, ig);
-        const ModuleBase::Vector3<double> &n = basis.gdirect[ig];
-        const ModuleBase::Vector3<double> g = basis.gcar[ig] * cell.tpiba;
-        const double weight = basis.gamma_only && n[half_axis] != 0.0 ? 2.0 : 1.0;
-        int iat = 0;
-        for (int it = 0; it < cell.ntype; ++it)
-        {
-            const Atom &atoms = cell.atoms[it];
-            for (int ia = 0; ia < atoms.na; ++ia, ++iat)
-            {
-                const double phase = ModuleBase::TWO_PI * (n * atoms.taud[ia]);
-                // The positive ion feels +Z grad(V_e), in Ry/Bohr.
-                const double derivative = -weight * (v.real() * std::sin(phase) + v.imag() * std::cos(phase));
-                for (int d = 0; d < 3; ++d)
-                {
-                    gradients[3 * iat + d] += atoms.ncpp.zv * moment * derivative * g[d];
-                }
-            }
-        }
-    }
-    if (basis.poolnproc > 1)
-    {
-        Parallel_Reduce::reduce_pool(gradients.data(), count);
-    }
-    for (int ia = 0; ia < cell.nat; ++ia)
-    {
-        for (int d = 0; d < 3; ++d)
-        {
-            force(ia, d) += gradients[3 * ia + d];
-        }
-    }
-}
-
 } // namespace
 
 PeriodicDipoleGrid::PeriodicDipoleGrid(
     const ModulePW::PW_Basis &basis, const UnitCell &cell, const TDFieldManager &fields)
 {
+    dv_ = cell.omega / basis.nxyz;
+    gdirect_.resize(basis.npw);
+    gcart_.resize(basis.npw);
+    weights_.resize(basis.npw);
+    const int half_axis = basis.xprime ? 0 : 1;
+    for (int ig = 0; ig < basis.npw; ++ig)
+    {
+        gdirect_[ig] = basis.gdirect[ig];
+        gcart_[ig] = basis.gcar[ig] * cell.tpiba;
+        weights_[ig] = basis.gamma_only && basis.gdirect[ig][half_axis] != 0.0 ? 2.0 : 1.0;
+    }
     const std::vector<TDField> &sources = fields.fields();
     dipole_space_.resize(sources.size());
+    dipole_g_.resize(sources.size());
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
         const PeriodicDipole &source = *sources[i].periodic_dipole();
         const int axis = sources[i].direction();
-        std::vector<std::complex<double>> coefficients(basis.npw);
+        std::vector<std::complex<double>> &coefficients = dipole_g_[i];
+        coefficients.resize(basis.npw);
         for (int ig = 0; ig < basis.npw; ++ig)
         {
             coefficients[ig] = dipole_coefficient(source, axis, cell, basis, ig);
@@ -113,9 +80,88 @@ void PeriodicDipoleGrid::add_to(double *potential, const std::vector<double> &mo
     }
 }
 
+double PeriodicDipoleGrid::elec_energy(const Charge &charge, const std::vector<double> &moments) const
+{
+    double energy = 0.0;
+    const int density_spins = charge.nspin == 2 ? 2 : 1;
+    for (std::size_t i = 0; i < moments.size(); ++i)
+    {
+        double integral = 0.0;
+        for (int spin = 0; spin < density_spins; ++spin)
+        {
+            for (std::size_t ir = 0; ir < dipole_space_[i].size(); ++ir)
+            {
+                integral += charge.rho[spin][ir] * dipole_space_[i][ir];
+            }
+        }
+        energy += moments[i] * integral;
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_pool(energy);
+#endif
+    return energy * dv_;
+}
+
+double PeriodicDipoleGrid::ion_coupling(
+    const UnitCell &cell, const std::vector<double> &moments, ModuleBase::matrix *force) const
+{
+    double energy = 0.0;
+    const int count = force != nullptr ? 3 * cell.nat : 0;
+    std::vector<double> gradients(count, 0.0);
+    for (std::size_t ig = 0; ig < gdirect_.size(); ++ig)
+    {
+        std::complex<double> coefficient{0.0, 0.0};
+        for (std::size_t i = 0; i < moments.size(); ++i)
+        {
+            coefficient += moments[i] * dipole_g_[i][ig];
+        }
+        coefficient *= weights_[ig];
+        int iat = 0;
+        for (int it = 0; it < cell.ntype; ++it)
+        {
+            const Atom &atoms = cell.atoms[it];
+            for (int ia = 0; ia < atoms.na; ++ia, ++iat)
+            {
+                const double phase = ModuleBase::TWO_PI * (gdirect_[ig] * atoms.taud[ia]);
+                const double cosine = std::cos(phase);
+                const double sine = std::sin(phase);
+                energy -= atoms.ncpp.zv * (coefficient.real() * cosine - coefficient.imag() * sine);
+                if (force != nullptr)
+                {
+                    // The positive ion feels +Z grad(V_e), in Ry/Bohr.
+                    const double derivative =
+                        -atoms.ncpp.zv * (coefficient.real() * sine + coefficient.imag() * cosine);
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        gradients[3 * iat + d] += derivative * gcart_[ig][d];
+                    }
+                }
+            }
+        }
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_pool(energy);
+#endif
+    if (force != nullptr)
+    {
+#ifdef __MPI
+        Parallel_Reduce::reduce_pool(gradients.data(), count);
+#endif
+        for (int ia = 0; ia < cell.nat; ++ia)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                (*force)(ia, d) += gradients[3 * ia + d];
+            }
+        }
+    }
+    return energy;
+}
+
 PotPeriodicDipole::PotPeriodicDipole(
-    const std::shared_ptr<const PeriodicDipoleGrid> &grid, const std::shared_ptr<TDFieldManager> &fields)
-    : fields_(fields), grid_(grid)
+    const UnitCell &cell, const std::shared_ptr<const PeriodicDipoleGrid> &grid,
+    const std::shared_ptr<TDFieldManager> &fields)
+    : cell_(cell), fields_(fields), grid_(grid)
 {
     fixed_mode = true;
 }
@@ -129,24 +175,29 @@ void PotPeriodicDipole::cal_fixed_v(double *potential)
     }
 }
 
-void PotPeriodicDipole::compute_force(
-    const UnitCell &cell,
-    const ModulePW::PW_Basis &basis,
-    const TDFieldManager &fields,
-    ModuleBase::matrix &force)
+void PotPeriodicDipole::field_energy(const Charge &charge, double *electronic, double *ionic) const
 {
-    force.zero_out();
-    const std::vector<TDField> &sources = fields.fields();
-    const std::vector<double> &moments = fields.field_vals_ha();
-    for (std::size_t i = 0; i < sources.size(); ++i)
+    ModuleBase::timer::start("PotPeriodicDipole", "field_energy");
+    *electronic = 0.0;
+    *ionic = 0.0;
+    if (fields_->active())
     {
-        if (moments[i] != 0.0)
-        {
-            const PeriodicDipole &source = *sources[i].periodic_dipole();
-            const int axis = sources[i].direction();
-            add_dipole_force(source, axis, moments[i], cell, basis, force);
-        }
+        const std::vector<double> &moments = fields_->field_vals_ha();
+        *electronic = grid_->elec_energy(charge, moments);
+        *ionic = grid_->ion_coupling(cell_, moments, nullptr);
     }
+    ModuleBase::timer::end("PotPeriodicDipole", "field_energy");
+}
+
+void PotPeriodicDipole::add_field_force(const UnitCell &cell, ModuleBase::matrix *force) const
+{
+    ModuleBase::timer::start("PotPeriodicDipole", "add_field_force");
+    if (fields_->active())
+    {
+        const std::vector<double> &moments = fields_->field_vals_ha();
+        grid_->ion_coupling(cell, moments, force);
+    }
+    ModuleBase::timer::end("PotPeriodicDipole", "add_field_force");
 }
 
 } // namespace elecstate

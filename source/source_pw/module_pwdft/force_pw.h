@@ -63,7 +63,6 @@ class Forces
      * @param nonlocal_a RT-TDDFT nonlocal momentum shift in Hartree atomic units; zero for ground-state calls.
      * @param ion_vel RT-TDDFT nuclear velocities in type-major order and Hartree atomic units; non-RT callers pass an
      * empty vector.
-     * @param electric RT-TDDFT electric field in Hartree atomic units; zero for ground-state calls.
      * @param[out] result Force contributions and total force; must point to writable storage.
      */
     void cal_force(
@@ -71,7 +70,6 @@ class Forces
         const std::string &esolver_type,
         const ModuleBase::Vector3<double> &nonlocal_a,
         const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-        const ModuleBase::Vector3<double> &electric,
         const int &nspin,
         const bool &domag,
         const bool &domag_z,

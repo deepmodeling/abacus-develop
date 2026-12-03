@@ -14,9 +14,7 @@
 #include "source_cell/module_symmetry/symmetry.h"
 #include "source_estate/module_pot/efield.h"
 #include "source_estate/module_pot/gatefield.h"
-#include "source_estate/module_pot/h_tddft_pw.h"
-#include "source_estate/module_pot/pot_periodic_dipole.h"
-#include "source_estate/module_pot/td_field_manager.h"
+#include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/module_ewald/h_ewald_pw.h"
 #include "source_hamilt/module_surchem/surchem.h"
 #include "source_hamilt/module_vdw/vdw.h"
@@ -33,7 +31,6 @@ void Forces<FPTYPE, Device>::cal_force(
     const std::string &esolver_type,
     const ModuleBase::Vector3<double> &nonlocal_a,
     const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-    const ModuleBase::Vector3<double> &electric,
     const int &nspin,
     const bool &domag,
     const bool &domag_z,
@@ -136,15 +133,7 @@ void Forces<FPTYPE, Device>::cal_force(
     if (esolver_type == "tddft")
     {
         force_td.create(nat, 3);
-        const elecstate::TDFieldManager* fields = elec.pot->td_field_manager();
-        if (fields->gauge() == 3)
-        {
-            elecstate::PotPeriodicDipole::compute_force(ucell, *rho_basis, *fields, force_td);
-        }
-        else
-        {
-            elecstate::H_TDDFT_pw::compute_force(ucell, electric, force_td);
-        }
+        elec.pot->td_field_force(ucell, &force_td);
     }
 
     ModuleBase::matrix &force_e = result->static_field;

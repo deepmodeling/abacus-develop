@@ -20,14 +20,14 @@
 #endif
 
 #include "source_estate/module_charge/chg_routine.h"  // use charge mixing, mohan add 20251006
-#include "source_pw/module_pwdft/setup_estate_pw.h"
 #include "source_hamilt/module_xc/general_exx_info.h" // for General_Exx_Info type used via general_exx_info_
 #include "source_io/module_ctrl/ctrl_output_pw.h"     // mohan add 20250927
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_pw/module_pwdft/deltaspin_pw.h" // mohan add 20250309
 #include "source_pw/module_pwdft/dftu_base.h"
-#include "source_pw/module_pwdft/dftu_base_io.h"   // append_ion_step_snapshot
-#include "source_pw/module_pwdft/setup_dftu_pw.h"  // mohan add 20250309
+#include "source_pw/module_pwdft/dftu_base_io.h"  // append_ion_step_snapshot
+#include "source_pw/module_pwdft/setup_dftu_pw.h" // mohan add 20250309
+#include "source_pw/module_pwdft/setup_estate_pw.h"
 #include "source_pw/module_pwdft/setup_pot.h"      // mohan add 20250929
 #include "source_pw/module_pwdft/update_cell_pw.h" // mohan add 20250309
 
@@ -433,9 +433,9 @@ void ESolver_KS_PW<T, Device>::cal_force(BaseCell &basecell, ModuleBase::matrix 
     const bool use_onsite = this->inp_->dft_plus_u || this->inp_->sc_mag_switch;
 
     ff.cal_force(
-        nullptr, this->inp_->esolver_type, zero, ion_vel, zero, this->inp_->nspin, PARAM.globalv.domag,
-        PARAM.globalv.domag_z, this->inp_->gga_grad, use_onsite, cell, &result, vdw_result, *this->pelec, this->pw_rhod,
-        &cell.symm, &this->sf, this->solvent, dftu, &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, wave);
+        nullptr, this->inp_->esolver_type, zero, ion_vel, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z,
+        this->inp_->gga_grad, use_onsite, cell, &result, vdw_result, *this->pelec, this->pw_rhod, &cell.symm, &this->sf,
+        this->solvent, dftu, &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, wave);
     force = result.total;
 
     ModuleIO::out_force_pw(&GlobalV::ofs_running, cell, result, this->inp_->test_force);

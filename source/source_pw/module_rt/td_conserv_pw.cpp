@@ -3,7 +3,6 @@
 #include "source_base/constants.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
-#include "source_estate/module_pot/potential_new.h"
 
 namespace pw
 {
@@ -11,7 +10,8 @@ TDEnergy cal_end_energy(const elecstate::ElecState &estate, const UnitCell &cell
 {
     ModuleBase::timer::start("pw", "cal_end_energy");
     TDEnergy energy;
-    estate.pot->td_field_energy(*estate.charge, energy.elec_field, energy.ion_field);
+    energy.elec_field = estate.f_en.td_elec;
+    energy.ion_field = estate.f_en.td_ion;
     energy.smearing = estate.f_en.demet;
 
     int atom = 0;
@@ -31,7 +31,7 @@ TDEnergy cal_end_energy(const elecstate::ElecState &estate, const UnitCell &cell
     }
 
     // Keep the KS smearing term and let MD add ionic kinetic energy to the returned potential.
-    energy.potential = estate.f_en.etot - energy.elec_field + energy.vel_corr;
+    energy.potential = estate.f_en.etot - energy.elec_field - energy.ion_field + energy.vel_corr;
     energy.total = energy.potential + energy.kinetic;
     energy.total_field = energy.total + energy.elec_field + energy.ion_field;
     ModuleBase::timer::end("pw", "cal_end_energy");

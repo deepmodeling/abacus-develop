@@ -535,7 +535,7 @@ void ESolver_OF::cal_force(BaseCell &basecell, ModuleBase::matrix &force)
     // RT-TDDFT.
     const ModuleBase::Vector3<double> zero_field{0.0, 0.0, 0.0};
     ff.cal_force(
-        nullptr, this->inp_->esolver_type, zero_field, {}, zero_field, this->inp_->nspin, PARAM.globalv.domag,
+        nullptr, this->inp_->esolver_type, zero_field, {}, this->inp_->nspin, PARAM.globalv.domag,
         PARAM.globalv.domag_z, this->inp_->gga_grad, this->inp_->dft_plus_u || this->inp_->sc_mag_switch, ucell,
         &result, this->get_vdw_result(), *pelec, this->pw_rho, &ucell.symm, &sf, this->solvent, nullptr, &this->locpp);
     force = result.total;
