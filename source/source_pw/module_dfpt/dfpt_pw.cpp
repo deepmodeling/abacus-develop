@@ -62,7 +62,7 @@ void DFPT_PW::Impl::require_projector(int q_idx, int ik) const
         std::ostringstream message;
         message << "DFPT response failure: stage=projector q_index=" << q_idx << " k_index=" << ik
                 << " reason=InvalidInput missing occupied states";
-        ModuleBase::WARNING_QUIT("DFPT_PW", message.str());
+        fail_response("DFPT_PW", message.str());
     }
 }
 
@@ -79,8 +79,121 @@ double DFPT_PW::Impl::solve_linear_response(
     hamilt_->set_shift(eig_(ik, ib));
     const DFPT_Stern::Result result = stern_.solve_report(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, solution);
     const std::string context = response_context(stage, ik, ib, direction);
-    DFPT_Stern::require_converged(result, context);
+    if (!DFPT_Stern::is_converged(result))
+    {
+        const std::string message = DFPT_Stern::failure_message(result, context);
+        fail_response("DFPT_PW", message);
+    }
     return result.residual;
+}
+
+void DFPT_PW::Impl::fail_response(const std::string &scope, const std::string &message) const
+{
+    if (run_session_ != nullptr)
+    {
+        run_session_->fail(message);
+    }
+    ModuleBase::WARNING_QUIT(scope, message);
+}
+
+void DFPT_PW::Impl::require_q_converged(int q_idx) const
+{
+    const int count = data_.get_nirr(q_idx);
+    if (count <= 0)
+    {
+        fail_response("DFPT_PW", "Missing required response blocks before consumption");
+    }
+    for (int irrep = 0; irrep < count; ++irrep)
+    {
+        if (!data_.get_converged(q_idx, irrep))
+        {
+            const std::string message = "Unverified DFPT response source at q_index=" + std::to_string(q_idx);
+            fail_response("DFPT_PW", message);
+        }
+    }
+}
+
+void DFPT_PW::set_run_session(DFPT_RunSession &session) { pimpl_->run_session_ = &session; }
+
+void DFPT_PW::require_results() const
+{
+    if (!pimpl_->wired())
+    {
+        pimpl_->fail_response("DFPT_PW", "Unwired DFPT skeleton has no publishable response results");
+    }
+    const int modes = 3 * pimpl_->ucell_->nat;
+    for (int q = 0; q < get_nq(); ++q)
+    {
+        pimpl_->require_q_converged(q);
+        const std::vector<double> frequencies = pimpl_->data_.get_phon_freq(q);
+        if (frequencies.size() != static_cast<size_t>(modes))
+        {
+            pimpl_->fail_response("DFPT_PW", "Missing complete phonon spectrum before publication");
+        }
+        for (const double frequency : frequencies)
+        {
+            if (!std::isfinite(frequency))
+            {
+                pimpl_->fail_response("DFPT_PW", "Nonfinite phonon spectrum before publication");
+            }
+        }
+        const ModuleBase::ComplexMatrix matrix = pimpl_->data_.get_dynmat_raw(q);
+        if (matrix.nr != modes || matrix.nc != modes)
+        {
+            pimpl_->fail_response("DFPT_PW", "Missing complete raw DFPT matrix before publication");
+        }
+        for (int i = 0; i < modes; ++i)
+        {
+            for (int j = 0; j < modes; ++j)
+            {
+                if (!std::isfinite(matrix(i, j).real()) || !std::isfinite(matrix(i, j).imag()))
+                {
+                    pimpl_->fail_response("DFPT_PW", "Nonfinite raw DFPT matrix before publication");
+                }
+            }
+        }
+    }
+    if (pimpl_->data_.get_compute_q0())
+    {
+        const ModuleBase::matrix eps = pimpl_->data_.get_dielectric();
+        if (eps.nr != 3 || eps.nc != 3)
+        {
+            pimpl_->fail_response("DFPT_PW", "Missing verified dielectric response before publication");
+        }
+        for (int atom = 0; atom < pimpl_->ucell_->nat; ++atom)
+        {
+            const ModuleBase::matrix born = pimpl_->data_.get_born(atom);
+            if (born.nr != 3 || born.nc != 3)
+            {
+                pimpl_->fail_response("DFPT_PW", "Missing verified Born response before publication");
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                for (int j = 0; j < 3; ++j)
+                {
+                    if (!std::isfinite(eps(i, j)) || !std::isfinite(born(i, j)))
+                    {
+                        pimpl_->fail_response("DFPT_PW", "Nonfinite polar response before publication");
+                    }
+                }
+            }
+        }
+    }
+    if (pimpl_->data_.get_loto())
+    {
+        const std::vector<double> frequencies = pimpl_->data_.get_phon_freq_loto();
+        if (!pimpl_->data_.get_compute_q0() || frequencies.size() != static_cast<size_t>(modes))
+        {
+            pimpl_->fail_response("DFPT_PW", "LO-TO publication requires verified polar responses");
+        }
+        for (const double frequency : frequencies)
+        {
+            if (!std::isfinite(frequency))
+            {
+                pimpl_->fail_response("DFPT_PW", "Nonfinite LO-TO spectrum before publication");
+            }
+        }
+    }
 }
 
 DFPT_PW::DFPT_PW() : pimpl_(std::unique_ptr<Impl>(new Impl())) {}

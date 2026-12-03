@@ -208,6 +208,10 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
 
     ModuleBase::TITLE("ESolver_DFPT_PW", "before_all_runners");
 
+    const std::string output_directory = "OUT." + inp.suffix;
+    const int output_rank = ModuleBase::world_comm_domain().rank();
+    dfpt_session_.begin(output_directory, output_rank, &GlobalV::ofs_running);
+
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::before_all_runners(ucell, inp);
 
     // capture the (possibly autoset) ground-state scalars once; inp aliases
@@ -230,6 +234,7 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
     // static DFPT configuration from INPUT (explicit passing, rule 1); the
     // ground-state data wiring happens in init_dfpt after the SCF converges
     dfpt_ = new ModuleDFPT::DFPT_PW();
+    dfpt_->set_run_session(dfpt_session_);
     dfpt_->set_qmesh(inp.dfpt_qmesh[0], inp.dfpt_qmesh[1], inp.dfpt_qmesh[2]);
     dfpt_->set_qfile(inp.dfpt_qfile);
     dfpt_->set_conv_thr(inp.dfpt_conv_thr);
@@ -255,6 +260,10 @@ void ESolver_DFPT_PW::runner(BaseCell &basecell, const int istep)
     if (!gs_done_)
     {
         run_gs(ucell);
+        if (!this->conv_esolver)
+        {
+            dfpt_session_.fail("DFPT response requires a converged ground state");
+        }
         gs_done_ = true;
     }
 
@@ -487,6 +496,9 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
     {
         return;
     }
+    dfpt_->require_results();
+    dfpt_session_.verify();
+
     // multi-q frequency report (one block per q of the list, plus the LO-TO
     // corrected Gamma block along the data-layer direction when enabled);
     // the tensor blocks below stay design-phase std::cout until the io
@@ -540,9 +552,15 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
     // is offset by the two global-record domag reads removed above).
     if (this->inp_->dfpt_out_dyn)
     {
-        const std::string out_dir = "OUT." + this->inp_->suffix + "/";
-        ModuleDFPT::DFPT_Write_Dyn(ucell, dfpt_->get_data(), nq, out_dir, dfpt_->get_myrank(), &GlobalV::ofs_running);
+        const std::string out_dir = dfpt_session_.staging_directory();
+        const bool written = ModuleDFPT::DFPT_Write_Dyn(
+            ucell, dfpt_->get_data(), nq, out_dir, dfpt_->get_myrank(), dfpt_session_.running_log());
+        if (!written)
+        {
+            dfpt_session_.fail("DFPT dynamical-matrix staging failed");
+        }
     }
+    dfpt_session_.commit(nq, this->inp_->dfpt_out_dyn);
 }
 
 } // namespace ModuleESolver

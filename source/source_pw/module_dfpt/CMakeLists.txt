@@ -12,6 +12,7 @@ set(SOURCES
     dfpt_pert.cpp
     dfpt_pert_vkb.cpp
     dfpt_pert_nl.cpp
+    dfpt_run_session.cpp
     dfpt_stern.cpp
     dfpt_symm.cpp
     dfpt_nscf.cpp
@@ -33,6 +34,7 @@ set(HEADERS
     dfpt_kq_basis.h
     dfpt_pert.h
     dfpt_convergence.h
+    dfpt_run_session.h
     dfpt_stern.h
     dfpt_nscf.h
     dfpt_rho.h

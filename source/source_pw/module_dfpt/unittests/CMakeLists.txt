@@ -31,6 +31,11 @@ add_library(
   ../../../source_basis/module_pw/pw_transform_k.cpp)
 
 addtest(
+  TARGET MODULE_DFPT_session_serial
+  LIBS parameter base device
+  SOURCES test_dfpt_run_session.cpp ../dfpt_run_session.cpp)
+
+addtest(
   TARGET MODULE_DFPT_pert_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
   SOURCES test_dfpt_pert.cpp
@@ -212,6 +217,7 @@ if(ENABLE_MPI)
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry planewave
     SOURCES test_dfpt_pw_run.cpp
+            ../dfpt_run_session.cpp
             ../dfpt_pw.cpp
             ../dfpt_pw_init.cpp
             ../dfpt_pw_run.cpp

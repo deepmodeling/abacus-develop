@@ -70,6 +70,8 @@ class DFPT_Stern
         std::vector<std::complex<double>> &dpsi) const;
 
     /// The caller supplies task identity; failure never reaches a consumer.
+    static bool is_converged(const Result &result);
+    static std::string failure_message(const Result &result, const std::string &context);
     static void require_converged(const Result &result, const std::string &context);
     static const char *status_name(Status status);
 

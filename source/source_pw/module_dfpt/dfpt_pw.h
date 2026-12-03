@@ -21,8 +21,9 @@ class PW_Basis_K;
 
 namespace ModuleDFPT
 {
+class DFPT_RunSession;
 class DFPT_PW_Data;
-}
+} // namespace ModuleDFPT
 
 namespace ModuleDFPT
 {
@@ -119,6 +120,8 @@ class DFPT_PW
     void init(const DFPT_PW_InitContext &ctx);
 
     void run();
+    void set_run_session(DFPT_RunSession &session);
+    void require_results() const;
 
     /// DFT+U reservation accessors (U0): with_u() reports whether a DFT+U
     /// provider is wired (dft_plus_u enabled upstream); u_active() further

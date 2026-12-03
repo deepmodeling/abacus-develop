@@ -203,8 +203,7 @@ void DFPT_PW::Impl::efield_per_band_solve(
         if (yr[ik][ib].empty() || static_cast<int>(dv_sc.size()) != nbands || yr[ik][ib].size() != dv_sc[ib].size())
         {
             const std::string context = response_context("efield_inner", ik, ib, a);
-            ModuleBase::WARNING_QUIT(
-                "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg");
+            fail_response("DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg");
         }
         std::vector<std::complex<double>> rhs(yr[ik][ib].size());
         for (size_t i = 0; i < rhs.size(); ++i)
@@ -347,6 +346,13 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
             rho_.mix_drho(q_idx, data_);
             const double residual = rho_.get_residual(q_idx, data_);
             residual_last = residual;
+            if (!std::isfinite(residual))
+            {
+                std::ostringstream message;
+                message << "DFPT response failure: stage=efield q_index=" << q_idx
+                        << " reason=NonFinite residual=unavailable";
+                fail_response("DFPT_PW", message.str());
+            }
             converged = (residual < conv_thr_);
             ++n_iter_done;
             if (converged)
@@ -366,7 +372,7 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
                 << " limit=" << max_iter_ << " residual=" << std::scientific << std::setprecision(6) << residual_last
                 << " threshold=" << conv_thr_ << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
                 << "). The response did not converge; stopping before caching or assembly.";
-            ModuleBase::WARNING_QUIT("DFPT_PW::solve_efield_resp", oss.str());
+            fail_response("DFPT_PW::solve_efield_resp", oss.str());
         }
         stash_dpsi_efield(q_idx, a, nk, nbands);
     }

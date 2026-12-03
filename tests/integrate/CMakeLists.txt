@@ -36,6 +36,24 @@ endif()
 # Cheap collector regressions; no ABACUS calculation or finite differences.
 find_program(LR_FORCE_TEST_PYTHON python3)
 if(LR_FORCE_TEST_PYTHON)
+  add_test(
+    NAME dfpt_session_validator
+    COMMAND
+      ${LR_FORCE_TEST_PYTHON} -m unittest discover -s
+      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p
+      test_check_dfpt_session.py)
+  foreach(session_case outer inner ground_state foreign)
+    add_test(
+      NAME dfpt_session_${session_case}
+      COMMAND
+        ${LR_FORCE_TEST_PYTHON}
+        ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/check_dfpt_session.py
+        --abacus ${ABACUS_BIN_PATH} --fixtures
+        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/dfpt_failure --pseudo-dir
+        ${ABACUS_TEST_DIR}/PP_ORB --mode ${session_case})
+    set_tests_properties(dfpt_session_${session_case} PROPERTIES TIMEOUT 180
+                                                                 PROCESSORS 1)
+  endforeach()
   # Expected nonzero exits cannot pass the ordinary Autotest contract.
   add_test(
     NAME dfpt_failure_validator

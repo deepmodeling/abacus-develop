@@ -95,14 +95,15 @@ const char *DFPT_Stern::status_name(Status status)
     return "InvalidInput";
 }
 
-void DFPT_Stern::require_converged(const Result &result, const std::string &context)
+bool DFPT_Stern::is_converged(const Result &result)
 {
-    if (result.status == Status::Converged && result.residual_available && std::isfinite(result.residual) &&
-        result.residual >= 0.0 && std::isfinite(result.threshold) && result.threshold > 0.0 &&
-        result.residual < result.threshold)
-    {
-        return;
-    }
+    return result.status == Status::Converged && result.residual_available && std::isfinite(result.residual) &&
+           result.residual >= 0.0 && std::isfinite(result.threshold) && result.threshold > 0.0 &&
+           result.residual < result.threshold;
+}
+
+std::string DFPT_Stern::failure_message(const Result &result, const std::string &context)
+{
     Status reason = result.status;
     if (reason == Status::Converged)
     {
@@ -129,7 +130,16 @@ void DFPT_Stern::require_converged(const Result &result, const std::string &cont
         message << "unavailable";
     }
     message << ". Stopping before response consumption.";
-    ModuleBase::WARNING_QUIT("DFPT_Stern", message.str());
+    return message.str();
+}
+
+void DFPT_Stern::require_converged(const Result &result, const std::string &context)
+{
+    if (!is_converged(result))
+    {
+        const std::string message = failure_message(result, context);
+        ModuleBase::WARNING_QUIT("DFPT_Stern", message);
+    }
 }
 
 int DFPT_Stern::solve(
@@ -304,10 +314,10 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
     {
         return result;
     }
-    result.status = Status::IterationLimit;
-    if (breakdown)
+    result.status = Status::Breakdown;
+    if (!breakdown && result.iterations == max_iter)
     {
-        result.status = Status::Breakdown;
+        result.status = Status::IterationLimit;
     }
     if (result.residual < conv_thr)
     {

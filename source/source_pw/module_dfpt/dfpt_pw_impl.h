@@ -10,6 +10,7 @@
 #include "dfpt_pw_data.h"
 #include "dfpt_q0.h"
 #include "dfpt_rho.h"
+#include "dfpt_run_session.h"
 #include "dfpt_stern.h"
 #include "source_base/matrix.h"
 #include "source_base/module_mixing/broyden_mixing.h"
@@ -106,6 +107,8 @@ class DFPT_PW::Impl
     void run_assemble(int q_idx);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
+    void fail_response(const std::string &scope, const std::string &message) const;
+    void require_q_converged(int q_idx) const;
     void require_projector(int q_idx, int ik) const;
     std::string response_context(
         const char *stage,
@@ -173,6 +176,7 @@ class DFPT_PW::Impl
 
     bool wired() const;
 
+    DFPT_RunSession *run_session_ = nullptr;
     DFPT_PW_Data data_;
     DFPT_Pert pert_;
     DFPT_Stern stern_;

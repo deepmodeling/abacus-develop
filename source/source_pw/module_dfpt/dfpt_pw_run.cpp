@@ -254,6 +254,10 @@ void DFPT_PW::Impl::symmetrize_q0_tensors()
 
 void DFPT_PW::Impl::run_assemble(int q_idx)
 {
+    if (wired())
+    {
+        require_q_converged(q_idx);
+    }
     phon_.assemble(q_idx, data_);
     // translational sum-rule audit of the raw Gamma matrix (acoustic-branch
     // diagnostics; the loto-corrected matrix is audited separately below).

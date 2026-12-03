@@ -32,6 +32,24 @@ not establish convergence with respect to basis cutoffs or sampling. A
 converged imaginary phonon frequency can describe structural instability and
 is not itself a response-convergence failure.
 
-Use a fresh output directory when checking failure products. Earlier files
-can remain after reusing a suffix; their presence is not evidence that the
-latest calculation succeeded. Inspect the current exit status and logs.
+Each production invocation establishes a new `run_id` and
+`OUT.<suffix>/dfpt.status` before ground-state setup. Only `Complete` for
+that invocation qualifies its product list. `Running`, `Verified` and
+`Failed` do not establish completed output. The ordinary response failures
+record `Failed`; an abrupt exit can leave an incomplete marker.
+
+New dyn files are written inside a private `.dfpt-run-*` generation directory
+and published to their existing `dyn.q<N>` names only after results have been
+verified. The completion marker is committed last. Per-file publication is
+not an atomic commit of the entire product set: an interrupted publication
+may leave partial files, which must be rejected without a matching `Complete`.
+
+When reusing a suffix, numbered dyn files with the ABACUS DFPT ownership
+header are preserved in the new generation's `previous/` directory, together
+with the previous status. Other files remain untouched. Unknown or symlinked
+numbered dyn paths, and an earlier active/incomplete generation, are rejected;
+use a fresh output suffix in those cases. Do not run concurrent calculations
+in the same output directory. These records provide output validity, not
+checkpoint/restart support. Input or process failures before the DFPT solver
+entry still require checking the invocation's exit status; an older run_id
+must never be treated as a new invocation.
