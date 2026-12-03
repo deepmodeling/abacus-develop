@@ -59,7 +59,7 @@ class NHC_test : public testing::Test
         decomp.init(ModuleBase::world_comm_domain(), mdcell.latvec(), mdcell.lat0(), 0.0, 0.0);
         p_esolver->before_all_runners(mdcell, inp);
         mdrun = new Nose_Hoover(inp.mdp, inp.cal_stress, inp.init_vel, /*my_rank=*/0, mdcell);
-        mdrun->setup(p_esolver, readin_dir, decomp);
+        mdrun->setup(p_esolver, decomp);
     }
 
     void TearDown()
@@ -76,7 +76,7 @@ class NHC_test : public testing::Test
         inp.mdp.md_plast = 0.0;
         Nose_Hoover nhc(inp.mdp, inp.cal_stress, inp.init_vel, 0, mdcell);
         MD_base &runner = nhc;
-        runner.setup(p_esolver, readin_dir, decomp);
+        runner.setup(p_esolver, decomp);
         for (LocalAtom &atom : mdcell.owned_atoms())
         {
             atom.vel.set(0.0, 0.0, 0.0);
@@ -195,7 +195,7 @@ TEST_F(NHC_test, BarostatChainDoesNotDependOnParticleThermostatFrequency)
     alternate_parameters.md_tfreq *= 2.0;
     Nose_Hoover alternate(alternate_parameters, inp.cal_stress, inp.init_vel, 0, alternate_cell);
     MD_base& alternate_run = alternate;
-    alternate_run.setup(p_esolver, readin_dir, alternate_decomp);
+    alternate_run.setup(p_esolver, alternate_decomp);
 
     const std::string log_file = testing::TempDir() + "nhc_barostat_chain.log";
     std::ofstream running_log(log_file.c_str());

@@ -34,7 +34,7 @@ class FIRE : public MD_base
     int get_negative_count() const { return negative_count; }
 
   private:
-    void setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp);
+    void setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp) override;
 
     void first_half(std::ofstream &ofs);
 
