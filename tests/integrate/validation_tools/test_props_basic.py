@@ -105,7 +105,7 @@ class ForceCollectionTest(unittest.TestCase):
         result, output = self.run_collector("md", 2, good, mode2=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("totalforceref 21.000000", output)
-        announcement = "Write file: OUT.autotest/STRUC/STRU_FINAL\n"
+        announcement = " Write Atomic structure to file: OUT.autotest/STRUC/STRU_FINAL\n"
         stale = good.replace("f 1 2 3", "f 9 9 9")
         result, output = self.run_collector("md", 2, good, log_force=announcement,
                                             mode2=True, stale_stru=stale)
