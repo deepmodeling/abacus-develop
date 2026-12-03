@@ -15,10 +15,16 @@ template <typename T>
 Output_HContainer<T>::Output_HContainer(
     hamilt::HContainer<T> *hcontainer,
     std::ostream &ofs,
+    double value_scale,
     double sparse_threshold,
     int precision)
-    : _hcontainer(hcontainer), _ofs(ofs), _sparse_threshold(sparse_threshold), _precision(precision)
+    : _hcontainer(hcontainer), _ofs(ofs), _sparse_threshold(sparse_threshold), _precision(precision),
+      _value_scale(value_scale)
 {
+    if (this->_value_scale == -1)
+    {
+        this->_value_scale = 1.0;
+    }
     if (this->_sparse_threshold == -1)
     {
         this->_sparse_threshold = 1e-10;
@@ -30,36 +36,62 @@ Output_HContainer<T>::Output_HContainer(
 }
 
 template <typename T>
+std::pair<int, int> Output_HContainer<T>::get_R_range() const
+{
+    int min_r = 0;
+    int max_r = 0;
+    for (int ir = 0; ir < this->_hcontainer->size_R_loop(); ++ir)
+    {
+        int rx = 0;
+        int ry = 0;
+        int rz = 0;
+        this->_hcontainer->loop_R(ir, rx, ry, rz);
+        min_r = std::min({min_r, rx, ry, rz});
+        max_r = std::max({max_r, rx, ry, rz});
+    }
+    return {min_r, max_r};
+}
+
+template <typename T>
+std::size_t Output_HContainer<T>::get_written_R_count(bool write_empty) const
+{
+    if (!write_empty)
+    {
+        return this->_hcontainer->size_R_loop();
+    }
+    const std::pair<int, int> range = this->get_R_range();
+    const std::size_t width = static_cast<std::size_t>(range.second - range.first + 1);
+    return width * width * width;
+}
+
+template <typename T>
+void Output_HContainer<T>::write_empty_R(int rx, int ry, int rz)
+{
+    _ofs << " " << rx << " " << ry << " " << rz << " 0" << std::endl;
+    _ofs << " # CSR values" << std::endl;
+    _ofs << std::endl;
+    _ofs << " # CSR column indices" << std::endl;
+    _ofs << std::endl;
+    _ofs << " # CSR row pointers" << std::endl;
+    for (int i = 0; i < _hcontainer->get_nbasis() + 1; ++i)
+    {
+        _ofs << " 0";
+    }
+    _ofs << std::endl;
+}
+
+template <typename T>
 void Output_HContainer<T>::write(bool write_empty)
 {
     ModuleIO::write_csr_banner(_ofs);
 
-    int size_for_loop_R = this->_hcontainer->size_R_loop();
-    int rx = 0;
-    int ry = 0;
-    int rz = 0;
-    int R_range[2] = {0, 0};
-    // find the range of R
-    for (int iR = 0; iR < size_for_loop_R; iR++)
-    {
-        this->_hcontainer->loop_R(iR, rx, ry, rz);
-        int max_R = std::max({rx, ry, rz});
-        int min_R = std::min({rx, ry, rz});
-        if (max_R > R_range[1])
-        {
-            R_range[1] = max_R;
-        }
-        if (min_R < R_range[0])
-        {
-            R_range[0] = min_R;
-        }
-    }
+    const std::pair<int, int> range = this->get_R_range();
     // write in order of R
-    for (int ix = R_range[0]; ix <= R_range[1]; ix++)
+    for (int ix = range.first; ix <= range.second; ix++)
     {
-        for (int iy = R_range[0]; iy <= R_range[1]; iy++)
+        for (int iy = range.first; iy <= range.second; iy++)
         {
-            for (int iz = R_range[0]; iz <= R_range[1]; iz++)
+            for (int iz = range.first; iz <= range.second; iz++)
             {
                 if (this->_hcontainer->find_R(ix, iy, iz) != -1)
                 {
@@ -67,7 +99,7 @@ void Output_HContainer<T>::write(bool write_empty)
                 }
                 else if (write_empty)
                 {
-                    _ofs << " " << ix << " " << iy << " " << iz << " 0" << std::endl;
+                    this->write_empty_R(ix, iy, iz);
                 }
             }
         }
@@ -146,7 +178,7 @@ void Output_HContainer<T>::write_single_R(int rx, int ry, int rz)
             for (int icol = 0; icol < col_size; ++icol)
             {
                 const int g_col = flattened ? dist->icglb(col_begin + icol) : (col_begin + icol);
-                sparse_matrix.insert(g_row, g_col, *tmp_data);
+                sparse_matrix.insert(g_row, g_col, *tmp_data * this->_value_scale);
                 tmp_data++;
             }
         }
@@ -159,20 +191,7 @@ void Output_HContainer<T>::write_single_R(int rx, int ry, int rz)
     }
     else
     {
-        // Write R-block header with 0 nonzero elements and empty CSR data
-        // to keep nR in file header consistent with actual R-block count
-        _ofs << " " << rx << " " << ry << " " << rz << " 0" << std::endl;
-        _ofs << " # CSR values" << std::endl;
-        _ofs << std::endl;
-        _ofs << " # CSR column indices" << std::endl;
-        _ofs << std::endl;
-        _ofs << " # CSR row pointers" << std::endl;
-        int nbasis = _hcontainer->get_nbasis();
-        for (int i = 0; i < nbasis + 1; i++)
-        {
-            _ofs << " 0";
-        }
-        _ofs << std::endl;
+        this->write_empty_R(rx, ry, rz);
     }
     this->_hcontainer->unfix_R();
 }
