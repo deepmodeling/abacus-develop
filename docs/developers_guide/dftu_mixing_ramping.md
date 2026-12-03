@@ -73,29 +73,3 @@ with `symmetry=1` and its absence for unaffected combinations.
 
 Energy-only integration comparisons are not included: equal converged energies
 do not establish that a mixing switch actually changes the iteration.
-
-## Occupation residual in the running log
-
-For `dft_plus_u=1`, the shared energy printer writes `DFT+U occupation residual`
-under `Electron density deviation`, using the existing `GlobalFunc::OUT` format.
-The value is `max_(atom,spin) ||n_out - n_in||_F` over the correlated shells,
-without dividing by matrix dimension. `nspin=1` uses its physical channel;
-`nspin=2` considers each spin separately; `nspin=4` uses the complete stored
-Pauli block as one channel.
-
-`OccupationMatrix` implements the norm. `Plus_U_Base` snapshots the input,
-accumulates raw output samples before occupation mixing, and tracks validity.
-PW samples its reduced projection before `mix_uom`; LCAO samples each projected
-atom/spin block before linear mixing and keeps the maximum. The existing
-occupation updates and mixing call sites are unchanged. In particular, PW
-continues projecting at `iter_init`, so its printed residual belongs to that
-projection, rather than a new projection of this iteration's solved wavefunctions.
-
-`N/A` means no valid input/output comparison exists: for example, before the
-first unseeded projection has established a reference, or when a file/fixed
-occupation is reused without projection. It must not be interpreted as zero.
-A file-loaded occupation can seed a valid reference for the next projection.
-The residual is observational and does not alter convergence checks, mixing,
-U-stage scheduling, or the density-matrix symmetry path. No extra occupation
-matrix storage or DMR projection is introduced. Legacy `dft_plus_u=2` does not
-print this line.

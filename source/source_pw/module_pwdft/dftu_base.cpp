@@ -1,7 +1,5 @@
 #include "source_pw/module_pwdft/dftu_base.h"
 
-#include <algorithm>
-
 #include "source_base/global_function.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/parallel_global.h"
@@ -269,12 +267,6 @@ void Plus_U_Base::write_uramping(std::ostream& notice) const
 void Plus_U_Base::update_occupation(const int atom, const int l, const int spin,
                                    std::vector<double>& occupation)
 {
-    double residual = 0.0;
-    if (this->occ_residual_reference_valid_)
-    {
-        residual = this->occmat_.cal_residual_block(atom, l, spin, occupation);
-    }
-    this->record_occ_residual(residual);
     if (this->has_occ_mixer())
     {
         this->occ_mixer().mix_onsite_block(atom, spin, occupation);
@@ -286,27 +278,3 @@ void Plus_U_Base::update_occupation(const int atom, const int l, const int spin,
 // in source_pw/module_pwdft/dftu_pw.cpp.
 // All pure per-atom kernels also live in dftu_pw.{h,cpp}
 // as free functions in namespace DFTU_BASE.
-
-void Plus_U_Base::begin_occ_residual(const UnitCell& cell)
-{
-    this->occ_residual_ = 0.0;
-    this->occ_residual_valid_ = false;
-    this->occ_residual_sampled_ = false;
-    this->occ_residual_reference_valid_ = this->occ_residual_reference_valid_ || this->is_occmat_ready();
-    this->occmat_.copy_to_save(cell, this->l_channel);
-}
-
-void Plus_U_Base::record_occ_residual(const double residual)
-{
-    this->occ_residual_sampled_ = true;
-    if (this->occ_residual_reference_valid_)
-    {
-        this->occ_residual_ = std::max(this->occ_residual_, residual);
-        this->occ_residual_valid_ = true;
-    }
-}
-
-void Plus_U_Base::finish_occ_residual()
-{
-    this->occ_residual_reference_valid_ = this->occ_residual_reference_valid_ || this->occ_residual_sampled_;
-}

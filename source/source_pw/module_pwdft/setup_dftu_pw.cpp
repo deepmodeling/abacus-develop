@@ -47,11 +47,10 @@ void iter_init_dftu_pw(
     {
         // No occupation matrix exists before the first projection, so the
         // matrix can only be accumulated from psi on later electronic steps.
-        const double residual = DFTU_BASE::cal_occ_pw(
+        DFTU_BASE::cal_occ_pw(
             psi, wg, ucell, p_chgmix, isk, kpar, nspin, dftu.get_device(), dftu.get_l_channel_vec(),
             dftu.get_u_current_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
             dftu.has_occ_mixer() ? &dftu.occ_mixer() : nullptr, dftu.get_uterm_mat(), dftu.energy_ref());
-        dftu.record_occ_residual(residual);
     }
 }
 

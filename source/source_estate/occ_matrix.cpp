@@ -4,8 +4,6 @@
 #include "source_cell/unitcell.h"
 
 #include <algorithm>
-#include <cmath>
-#include <stdexcept>
 
 void OccupationMatrix::init(const UnitCell& cell,
                             const std::vector<int>& l_channel,
@@ -335,50 +333,3 @@ void mix_occ_with_save(std::vector<std::vector<std::vector<ModuleBase::matrix>>>
 }
 
 } // namespace elecstate
-
-namespace
-{
-double occupation_difference_norm(const double* output, const double* input, const int size)
-{
-    double norm = 0.0;
-    for (int i = 0; i < size; ++i)
-    {
-        norm = std::hypot(norm, output[i] - input[i]);
-    }
-    return norm;
-}
-} // namespace
-
-double OccupationMatrix::cal_residual(const UnitCell& cell, const std::vector<int>& l_channel) const
-{
-    double residual = 0.0;
-    const int spins = (nspin_ == 2) ? 2 : 1;
-    for (int atom = 0; atom < cell.nat; ++atom)
-    {
-        const int l = l_channel[cell.iat2it[atom]];
-        if (l < 0)
-        {
-            continue;
-        }
-        for (int spin = 0; spin < spins; ++spin)
-        {
-            const ModuleBase::matrix& output = mat(atom, l, spin);
-            const ModuleBase::matrix& input = mat_save(atom, l, spin);
-            const double norm = occupation_difference_norm(output.c, input.c, output.nr * output.nc);
-            residual = std::max(residual, norm);
-        }
-    }
-    return residual;
-}
-
-double OccupationMatrix::cal_residual_block(const int atom, const int l, const int spin,
-                                           const std::vector<double>& output) const
-{
-    const ModuleBase::matrix& input = mat_save(atom, l, spin);
-    const int size = input.nr * input.nc;
-    if (output.size() != static_cast<std::size_t>(size))
-    {
-        throw std::invalid_argument("Occupation residual block size does not match the saved matrix");
-    }
-    return occupation_difference_norm(output.data(), input.c, size);
-}
