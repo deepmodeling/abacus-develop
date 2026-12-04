@@ -25,6 +25,8 @@ void initialize_from_stru(MDCell& mdcell,
                           const std::vector<int>& cell_replica,
                           bool md_restart,
                           double neighbor_skin_angstrom,
+                          bool fixed_atoms,
+                          const std::string& latname,
                           std::ofstream& running_log);
 
 /// Initialize MD for a solver that continues to use a long-lived UnitCell.

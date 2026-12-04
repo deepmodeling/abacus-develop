@@ -109,6 +109,8 @@ void Driver::driver_run()
                                                 input.cell_replica,
                                                 input.mdp.md_restart,
                                                 input.mdp.md_neighbor_skin,
+                                                input.fixed_atoms,
+                                                input.latname,
                                                 output.log);
             p_esolver->before_all_runners(mdcell, input);
             Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
