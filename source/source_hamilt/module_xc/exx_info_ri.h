@@ -16,7 +16,6 @@ struct Exx_Info_RI
     bool unfold_hybrid_images = false;
     bool coul_moment = false;
     bool rotate_abfs = false;
-    bool node_shared_dc = false;
 
     double pca_threshold = 0;
     std::vector<std::string> files_abfs;

@@ -694,7 +694,6 @@ struct Input_para
     double exx_v_grad_threshold = 0.1;                      ///< threshold to screen nabla V matrix in exx
     double exx_c_grad_r_threshold = 0.0001;                 ///< threshold to screen nabla C * R matrix in exx
     double exx_v_grad_r_threshold = 0.1;                    ///< threshold to screen nabla V * R matrix in exx
-    bool exx_node_shared_dc = false;                        ///< share screened C derivatives among local MPI ranks
     std::string exx_ccp_rmesh_times = "default";            ///< how many times larger the radial mesh required for
                                                             ///< calculating Columb potential is to that of atomic orbitals
     int exx_opt_orb_lmax = 0;                               ///< the maximum l of the spherical Bessel functions for opt ABFs

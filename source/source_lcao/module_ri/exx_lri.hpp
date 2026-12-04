@@ -409,27 +409,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     {
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dCs_order = LRI_CV_Tools::change_order(std::move(dCs));
-        if (this->info.node_shared_dc)
-        {
-#ifdef RI_LRI_NODE_SHARED_H
-            if (this->dc_context_) this->exx_lri.free_dCs();
-            this->dc_context_ = std::make_shared<RI::MPI_Wrapper::Shared_Context>(this->mpi_comm);
-            for (std::size_t axis = 0; axis < Ndim; ++axis)
-            {
-                const std::string name = "dCs_" + std::to_string(axis) + "_";
-                RI::set_tensors_map2_node_shared(this->exx_lri.lri, *this->dc_context_, dCs_order[axis],
-                    {RI::Label::ab::a, RI::Label::ab::b}, this->info.C_grad_threshold, name);
-                if (!calculate_stress) dCs_order[axis].clear();
-            }
-            this->exx_lri.flag_finish.dCs = true;
-#else
-            throw std::invalid_argument("exx_node_shared_dc requires MPI and LibRI node-shared tensor support");
-#endif
-        }
-        else
-        {
-            this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
-        }
+        this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
         if(calculate_stress)
         {
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);

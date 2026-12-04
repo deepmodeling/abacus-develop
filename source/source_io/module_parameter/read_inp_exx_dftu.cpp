@@ -386,19 +386,6 @@ Use default to leave allocation policy to CUDA or an external pool manager.)";
         this->add_item(item);
     }
     {
-        Input_Item item("exx_node_shared_dc");
-        item.annotation = "share EXX C-derivative tensors among MPI ranks on each node";
-        item.category = "Exact Exchange (LCAO)";
-        item.type = "Boolean";
-        item.default_value = "false";
-        item.description = "Use LibRI's node-shared tensor transport for C derivatives in EXX force and stress "
-                           "calculations. Requires MPI and LibRI with node-shared tensor support. A layout with "
-                           "one rank per node uses ordinary rank-local storage.";
-        item.set_availability("basis_type==lcao");
-        read_sync_bool(input.exx_node_shared_dc);
-        this->add_item(item);
-    }
-    {
         Input_Item item("exx_ccp_rmesh_times");
         item.annotation = "how many times larger the radial mesh required for "
                           "calculating Columb potential is to that "

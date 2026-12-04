@@ -13,11 +13,6 @@
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include "source_base/matrix.h"
 #include <RI/physics/Exx.h>
-#if defined(__MPI) && defined(__has_include)
-#if __has_include(<RI/ri/LRI_Node_Shared.h>)
-#include <RI/ri/LRI_Node_Shared.h>
-#endif
-#endif
 
 #include <vector>
 #include <array>
@@ -167,10 +162,6 @@ private:
     std::array<int, 3> hybrid_images_period_{{1, 1, 1}};
     int abfs_Lmax_ = 0;
     MPI_Comm mpi_comm;
-    // Declare before exx_lri so all of its shared tensor views are destroyed first.
-#ifdef RI_LRI_NODE_SHARED_H
-    std::shared_ptr<RI::MPI_Wrapper::Shared_Context> dc_context_;
-#endif
     const K_Vectors *p_kv = nullptr;
     std::shared_ptr<ORB_gaunt_table> MGT;
     std::vector<double> orb_cutoff_;
