@@ -21,6 +21,7 @@ of_full_pw_dim    1
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 md_restart        0
 md_type           nvt

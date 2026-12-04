@@ -299,6 +299,11 @@ void MSST::propagate_vel()
 
         for (int k = 0; k < 3; ++k)
         {
+            if (!atom.mbl[k])
+            {
+                atom.vel[k] = 0.0;
+                continue;
+            }
             if (fabs(dthalf * const_D[k]) > 1e-6)
             {
                 double expd = exp(dthalf * const_D[k]);
