@@ -10,6 +10,7 @@
 #include <mpi.h>
 #endif
 
+#include <complex>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -73,6 +74,38 @@ std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>> make_hexxs_spin(const
         {
             RI::Tensor<double> tensor({1, 1});
             tensor(0, 0) = 1.0 + 10.0 * ispin + 2.0 * iat1 + iat2;
+            Hexxs[iat1][{iat2, ModuleIO::TC{0, 0, 0}}] = tensor;
+        }
+    }
+    return Hexxs;
+}
+
+std::complex<double> expected_spin_value(const int ispin, const int iat1, const int iat2)
+{
+    const double real = 1.0 + 10.0 * ispin + 2.0 * iat1 + iat2;
+    const double imag = 0.5 + ispin + 0.25 * iat1 - 0.5 * iat2;
+    return std::complex<double>(real, imag);
+}
+
+/// Distributed input: each rank only holds the atom-pair tensors owned by its
+/// spinor rows/columns, as in the production EXX restart path. A writer that
+/// selects owners with spatial indices then drops the entries entirely.
+std::map<int, std::map<ModuleIO::TAC, RI::Tensor<std::complex<double>>>> make_hexxs_spin_complex_local(
+    const int ispin, const Parallel_Blkcyclic& layout, const int rank)
+{
+    std::map<int, std::map<ModuleIO::TAC, RI::Tensor<std::complex<double>>>> Hexxs;
+    for (int iat1 = 0; iat1 < 2; ++iat1)
+    {
+        for (int iat2 = 0; iat2 < 2; ++iat2)
+        {
+            const int owner_row = 2 * iat1 + ispin / 2;
+            const int owner_col = 2 * iat2 + ispin % 2;
+            if (layout.owner_processor(owner_row, owner_col) != rank)
+            {
+                continue;
+            }
+            RI::Tensor<std::complex<double>> tensor({1, 1});
+            tensor(0, 0) = expected_spin_value(ispin, iat1, iat2);
             Hexxs[iat1][{iat2, ModuleIO::TC{0, 0, 0}}] = tensor;
         }
     }
@@ -242,6 +275,83 @@ TEST_F(RestartExxCsrMpi, DisjointRCoordinateSetsAreSynchronized)
         EXPECT_NEAR(r1(1, 1), 12.0, 1e-12);
 
         std::remove(path.c_str());
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+#endif
+}
+
+/// Full nspin = 4 write/read round trip on a distributed grid. The four spin
+/// components (including the off-diagonal ones) are written to hrs1..hrs4 and
+/// read back; every spatial entry must survive exactly once with its original
+/// value, which is what the reported 26-to-17 nnz loss violated.
+TEST_F(RestartExxCsrMpi, NonCollinearCsrRoundTrip)
+{
+#ifndef __MPI
+    GTEST_SKIP() << "MPI support is required.";
+#else
+    if (size_ != 4)
+    {
+        GTEST_SKIP() << "This test requires exactly four MPI ranks.";
+    }
+
+    UnitCell ucell;
+    init_noncollinear_unitcell(ucell);
+    ASSERT_EQ(ucell.get_npol(), 2);
+
+    Parallel_Orbitals pv;
+    // 2x2 process grid over the four spinor rows/columns.
+    ASSERT_EQ(pv.para_2d().init(4, 4, 1, MPI_COMM_WORLD, true), 0);
+    pv.set_atomic_trace(ucell.get_iat2iwt(), ucell.nat, 4);
+
+    std::vector<std::map<int, std::map<ModuleIO::TAC, RI::Tensor<std::complex<double>>>>> Hexxs(4);
+    for (int is = 0; is < 4; ++is)
+    {
+        Hexxs[is] = make_hexxs_spin_complex_local(is, pv.para_2d(), rank_);
+    }
+
+    if (rank_ == 0)
+    {
+        for (int is = 0; is < 4; ++is)
+        {
+            const std::string path = testing::TempDir() + "hrs" + std::to_string(is + 1) + "_exx.csr";
+            std::remove(path.c_str());
+        }
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    ModuleIO::write_Hexxs_csr(testing::TempDir(), ucell, Hexxs, -0.25, 8, -1, 0, pv);
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    if (rank_ == 0)
+    {
+        for (int is = 0; is < 4; ++is)
+        {
+            const std::string path = testing::TempDir() + "hrs" + std::to_string(is + 1) + "_exx.csr";
+            ModuleIO::csrFileReader<std::complex<double>> csr(path);
+            EXPECT_EQ(csr.getMatrixDimension(), 4) << "component " << is;
+            ASSERT_EQ(csr.getNumberOfR(), 1) << "component " << is;
+
+            const ModuleIO::SparseMatrix<std::complex<double>> block = csr.getMatrix(0, 0, 0);
+            int nnz = 0;
+            for (int iat1 = 0; iat1 < 2; ++iat1)
+            {
+                for (int iat2 = 0; iat2 < 2; ++iat2)
+                {
+                    const std::complex<double> value = block(iat1, iat2);
+                    const std::complex<double> expected = expected_spin_value(is, iat1, iat2);
+                    EXPECT_NEAR(value.real(), expected.real(), 1e-12)
+                        << "component " << is << " spatial (" << iat1 << "," << iat2 << ")";
+                    EXPECT_NEAR(value.imag(), expected.imag(), 1e-12)
+                        << "component " << is << " spatial (" << iat1 << "," << iat2 << ")";
+                    if (std::abs(value) > 1e-12)
+                    {
+                        ++nnz;
+                    }
+                }
+            }
+            EXPECT_EQ(nnz, 4) << "component " << is;
+            std::remove(path.c_str());
+        }
     }
     MPI_Barrier(MPI_COMM_WORLD);
 #endif

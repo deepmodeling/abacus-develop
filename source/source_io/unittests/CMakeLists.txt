@@ -387,6 +387,12 @@ if(ENABLE_LIBRI)
     COMMAND mpirun -np 2 "$<TARGET_FILE:MODULE_IO_restart_exx_csr_test>"
             --gtest_filter=RestartExxCsrMpi.*
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+  add_test(
+    NAME MODULE_IO_restart_exx_csr_test_parallel4
+    COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_IO_restart_exx_csr_test>"
+            --gtest_filter=RestartExxCsrMpi.NonCollinearCsrRoundTrip
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
 addtest(TARGET MODULE_IO_write_elf_logic_test SOURCES test_write_elf_logic.cpp)
