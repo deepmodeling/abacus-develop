@@ -118,10 +118,8 @@ set(DEEPKS_UNIT_DESCRIPTOR_SOURCES ${DEEPKS_UNIT_PDM_SOURCES}
 set(DEEPKS_UNIT_GDMX_SOURCES ${DEEPKS_UNIT_PDM_SOURCES} deepks_test_gdmx.cpp)
 set(DEEPKS_UNIT_GVX_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                             deepks_test_gdmx.cpp)
-set(DEEPKS_UNIT_GDMEPSL_SOURCES ${DEEPKS_UNIT_PDM_SOURCES}
-                                deepks_test_gdmepsl.cpp)
-set(DEEPKS_UNIT_GVEPSL_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
-                               deepks_test_gdmepsl.cpp)
+set(DEEPKS_UNIT_GDMEPSL_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES})
+set(DEEPKS_UNIT_GVEPSL_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES})
 set(DEEPKS_UNIT_ORBPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                                deepks_test_orbpre.cpp)
 set(DEEPKS_UNIT_VDPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
@@ -141,6 +139,14 @@ function(configure_deepks_unit_target TARGET_NAME CHECK_NAME CASE_DIR)
     PRIVATE DEEPKS_UT_CHECK_NAME="${CHECK_NAME}"
             DEEPKS_UT_CASE_DIR="${CASE_DIR}"
             DEEPKS_UT_RUNNER=run_deepks_unit_${CHECK_NAME})
+  if(CHECK_NAME MATCHES "^(gdmepsl|gvepsl|gvx|vdrpre|force_stress_delta)$")
+    set_tests_properties(
+      ${TARGET_NAME}
+      PROPERTIES
+        ENVIRONMENT
+        "ABACUS_DEEPKS_TEST_REFERENCES=${CMAKE_CURRENT_BINARY_DIR}/../unittests/support"
+    )
+  endif()
   if("${CHECK_NAME}" STREQUAL "phialpha_grid_zero_field")
     target_compile_definitions(${TARGET_NAME}
                                PRIVATE DEEPKS_UT_MODERN_ORBITAL_READER=1)

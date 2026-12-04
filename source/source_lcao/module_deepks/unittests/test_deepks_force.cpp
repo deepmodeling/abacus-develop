@@ -1,4 +1,5 @@
 #include "../test/deepks_test_runner.h"
+#include "deepks_test_reference.h"
 
 #include "source_lcao/module_deepks/deepks_basic.h"
 #include "source_lcao/module_deepks/deepks_descriptor.h"
@@ -14,7 +15,7 @@
 template <typename T>
 void test_deepks<T>::check_f_delta_and_stress_delta()
 {
-    const std::string suffix = this->gamma_only_local ? "_gamma.dat" : "_multik.dat";
+    const std::string suffix = this->gamma_only_local ? "_gamma.txt" : "_multik.txt";
     const std::string file_force = testing::TempDir() + "F_delta" + suffix;
     const std::string file_stress = testing::TempDir() + "stress_delta" + suffix;
 
@@ -37,8 +38,11 @@ void test_deepks<T>::check_f_delta_and_stress_delta()
     svnl_dalpha.print(ofs_s);
     ofs_s.close();
 
-    this->assert_file_matches_reference(file_force, "F_delta_ref.dat");
-    this->assert_file_matches_reference(file_stress, "stress_delta_ref.dat");
+    const std::string ref_F_delta = DeepksTestRunner::reference_file(this->gamma_only_local, "F_delta_ref.txt");
+    this->assert_file_matches_reference(file_force, ref_F_delta);
+    const std::string ref_stress_delta =
+        DeepksTestRunner::reference_file(this->gamma_only_local, "stress_delta_ref.txt");
+    this->assert_file_matches_reference(file_stress, ref_stress_delta);
     std::remove(file_force.c_str());
     std::remove(file_stress.c_str());
 

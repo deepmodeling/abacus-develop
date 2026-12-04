@@ -1,3 +1,5 @@
+abacus_copy_test_files(support)
+
 addtest(
   TARGET MODULE_LCAO_DEEPKS_threading
   LIBS base device parameter ${TORCH_LIBRARIES}
@@ -10,6 +12,8 @@ set_tests_properties(
 
 foreach(mode gamma multik)
   target_sources(MODULE_LCAO_DEEPKS_gvx_${mode} PRIVATE test_deepks_fpre.cpp)
+  target_sources(MODULE_LCAO_DEEPKS_gdmepsl_${mode}
+                 PRIVATE test_deepks_spre.cpp)
   target_sources(MODULE_LCAO_DEEPKS_gvepsl_${mode} PRIVATE test_deepks_spre.cpp)
   target_sources(MODULE_LCAO_DEEPKS_vdrpre_${mode}
                  PRIVATE test_deepks_vdrpre.cpp)

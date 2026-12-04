@@ -1,4 +1,5 @@
 #include "../test/deepks_test_runner.h"
+#include "deepks_test_reference.h"
 
 #include "source_lcao/module_deepks/deepks_basic.h"
 #include "source_lcao/module_deepks/deepks_check.h"
@@ -10,7 +11,7 @@
 template <typename T>
 void test_deepks<T>::check_gvx(torch::Tensor &gdmx)
 {
-    const std::string suffix = this->gamma_only_local ? "_gamma.dat" : "_multik.dat";
+    const std::string suffix = this->gamma_only_local ? "_gamma.txt" : "_multik.txt";
     const std::string file_gvx = testing::TempDir() + "gvx" + suffix;
 
     std::vector<torch::Tensor> gevdm;
@@ -18,7 +19,8 @@ void test_deepks<T>::check_gvx(torch::Tensor &gdmx)
     torch::Tensor gvx;
     DeePKS_domain::cal_gvx(ucell.nat, this->ld.deepks_param, gevdm, gdmx, gvx, 0);
     DeePKS_domain::check_tensor<double>(gvx, file_gvx, 0);
-    this->assert_file_matches_reference(file_gvx, "gvx_ref.dat");
+    const std::string ref_gvx = DeepksTestRunner::reference_file(this->gamma_only_local, "gvx_ref.txt");
+    this->assert_file_matches_reference(file_gvx, ref_gvx);
     std::remove(file_gvx.c_str());
     torch::Tensor metric;
     DeePKS_domain::cal_gvx_square(gvx, metric);
