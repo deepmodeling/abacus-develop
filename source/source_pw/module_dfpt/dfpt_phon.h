@@ -245,8 +245,10 @@ void symmetrize_tensor3(const std::vector<ModuleBase::Matrix3> &rot_carts, Modul
 
 /// Project the Born effective charges with the per-operation atom images
 /// (QE symtensor parity): Z'_iat = (1/n) sum_g R_g Z_{image_g(iat)} R_g^T.
-/// Summing over the whole group makes the forward/backward image
-/// conventions equivalent.
+/// This is a gather: R_g must rotate the source tensor into the destination
+/// frame. With forward atom images, pass the inverse Cartesian rotations.
+/// Inverting BOTH the images and rotations gives the equivalent full-group
+/// average; changing just one breaks non-self-inverse atom cycles.
 void symmetrize_born(
     const std::vector<ModuleBase::Matrix3> &rot_carts, const std::vector<std::vector<int>> &atom_images,
     std::vector<ModuleBase::matrix> &born);

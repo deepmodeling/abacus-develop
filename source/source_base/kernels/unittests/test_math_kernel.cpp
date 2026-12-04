@@ -1019,6 +1019,194 @@ TEST_F(TestModuleHsolverMathKernel, gemm_op_cgemm_blocked_gpu)
     }
     ModuleBase::destoryBLAShandle();
 }
+
+TEST_F(TestModuleHsolverMathKernel, gemm_op_host_scalar_alignment_gpu)
+{
+    using T = std::complex<double>;
+    struct alignas(16) HostScalar
+    {
+        double padding;
+        T value;
+    };
+
+    // std::complex<double> is only 8-byte aligned inside this 16-byte struct,
+    // while cuDoubleComplex requires 16-byte alignment. A single-column
+    // product exercises the cuBLAS scalar-read path used by the production
+    // DeltaSpin solver.
+    HostScalar alpha{0.0, T(1.0, 0.0)};
+    HostScalar beta{0.0, T(0.0, 0.0)};
+
+    const int m = 257;
+    const int n = 1;
+    const int k = 64;
+    const int lda = 264;
+    const int ldb = 72;
+    const int ldc = 264;
+
+    std::vector<T> A(static_cast<size_t>(lda) * m, T(0.0, 0.0));
+    std::vector<T> B(static_cast<size_t>(ldb) * n, T(0.0, 0.0));
+    std::vector<T> C0(static_cast<size_t>(ldc) * n, T(0.0, 0.0));
+    std::vector<T> C(static_cast<size_t>(ldc) * n, T(0.0, 0.0));
+    A[0] = T(2.0, 1.0);
+    A[1] = T(-0.5, 0.75);
+    B[0] = T(3.0, -1.0);
+    for (int row = 0; row < m; ++row)
+    {
+        C0[row] = T(0.1 * row - 0.2, 0.05);
+    }
+
+    T* dA = nullptr;
+    T* dB = nullptr;
+    T* dC = nullptr;
+    base_device::memory::resize_memory_op<T, base_device::DEVICE_GPU>()(dA, A.size());
+    base_device::memory::resize_memory_op<T, base_device::DEVICE_GPU>()(dB, B.size());
+    base_device::memory::resize_memory_op<T, base_device::DEVICE_GPU>()(dC, C.size());
+    base_device::memory::synchronize_memory_op<T, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+        dA, A.data(), A.size());
+    base_device::memory::synchronize_memory_op<T, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+        dB, B.data(), B.size());
+
+    ModuleBase::createGpuBlasHandle();
+    for (int repetition = 0; repetition < 2; ++repetition)
+    {
+        if (repetition == 1)
+        {
+            alpha.value = T(2.0, -0.5);
+            beta.value = T(0.25, 0.75);
+        }
+        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+            dC, C0.data(), C0.size());
+        ModuleBase::gemm_op<T, base_device::DEVICE_GPU>()(
+            'N', 'N', m, n, k, &alpha.value, dA, lda, dB, ldb, &beta.value, dC, ldc);
+        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, base_device::DEVICE_GPU>()(
+            C.data(), dC, C.size());
+        for (int row = 0; row < m; ++row)
+        {
+            const T product = (row == 0 ? A[0] : (row == 1 ? A[1] : T(0.0, 0.0))) * B[0];
+            const T expected = alpha.value * product + beta.value * C0[row];
+            SCOPED_TRACE(::testing::Message() << "repetition=" << repetition << " row=" << row);
+            EXPECT_LT(std::abs(C[row] - expected), 1e-12);
+        }
+    }
+    ModuleBase::destoryBLAShandle();
+
+    base_device::memory::delete_memory_op<T, base_device::DEVICE_GPU>()(dA);
+    base_device::memory::delete_memory_op<T, base_device::DEVICE_GPU>()(dB);
+    base_device::memory::delete_memory_op<T, base_device::DEVICE_GPU>()(dC);
+}
+
+TEST_F(TestModuleHsolverMathKernel, gemm_op_zgemm3m_dispatch_gpu)
+{
+    using T = std::complex<double>;
+    struct Zgemm3mCase
+    {
+        char transa;
+        char transb;
+        int m;
+        int n;
+        int k;
+        int lda;
+        int ldb;
+        int ldc;
+        T alpha;
+        T beta;
+    };
+
+    // Exercises both the wide (m >= 4096, n >= 128, k >= 64) and tall 'C'/'N'
+    // (m >= 128, n >= 64, k >= 4096) ZGEMM3M dispatch branches in math_kernel_op.cu.
+    const std::vector<Zgemm3mCase> cases = {
+        {'N', 'N', 4096, 128, 64, 4104, 72, 4104, T(0.85, -0.35), T(-0.4, 0.25)},
+        {'C', 'N', 128, 64, 4096, 4104, 4112, 136, T(1.15, 0.2), T(0.3, -0.5)},
+    };
+
+    ModuleBase::createGpuBlasHandle();
+    for (const Zgemm3mCase& c : cases)
+    {
+        const int a_rows = (c.transa == 'N') ? c.m : c.k;
+        const int a_cols = (c.transa == 'N') ? c.k : c.m;
+        const size_t a_size = static_cast<size_t>(c.lda) * a_cols;
+        const size_t b_size = static_cast<size_t>(c.ldb) * c.n;
+        const size_t c_size = static_cast<size_t>(c.ldc) * c.n;
+
+        std::vector<T> A(a_size, T(0.0, 0.0));
+        std::vector<T> B(b_size, T(0.0, 0.0));
+        std::vector<T> C_gpu(c_size, T(0.0, 0.0));
+        std::vector<T> C_ref(c_size, T(0.0, 0.0));
+
+        for (int col = 0; col < a_cols; ++col)
+        {
+            for (int row = 0; row < a_rows; ++row)
+            {
+                const double re = 0.01 * ((row + 3 * col) % 29) - 0.14;
+                const double im = 0.007 * ((2 * row + col) % 23) - 0.08;
+                A[row + static_cast<size_t>(col) * c.lda] = T(re, im);
+            }
+        }
+        for (int col = 0; col < c.n; ++col)
+        {
+            for (int row = 0; row < c.k; ++row)
+            {
+                const double re = 0.008 * ((row + 5 * col) % 31) - 0.12;
+                const double im = 0.009 * ((3 * row + col) % 19) - 0.09;
+                B[row + static_cast<size_t>(col) * c.ldb] = T(re, im);
+            }
+        }
+        for (int col = 0; col < c.n; ++col)
+        {
+            for (int row = 0; row < c.m; ++row)
+            {
+                const double re = 0.02 * ((row + col) % 17) - 0.15;
+                const double im = 0.015 * ((row + 2 * col) % 13) - 0.1;
+                const T init_val(re, im);
+                C_gpu[row + static_cast<size_t>(col) * c.ldc] = init_val;
+                C_ref[row + static_cast<size_t>(col) * c.ldc] = init_val;
+            }
+        }
+
+        ModuleBase::gemm_op<T, base_device::DEVICE_CPU>()(
+            c.transa, c.transb, c.m, c.n, c.k, &c.alpha, A.data(), c.lda, B.data(), c.ldb, &c.beta, C_ref.data(), c.ldc);
+
+        T* dA = nullptr;
+        T* dB = nullptr;
+        T* dC = nullptr;
+        base_device::memory::resize_memory_op<T, base_device::DEVICE_GPU>()(dA, a_size);
+        base_device::memory::resize_memory_op<T, base_device::DEVICE_GPU>()(dB, b_size);
+        base_device::memory::resize_memory_op<T, base_device::DEVICE_GPU>()(dC, c_size);
+        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+            dA, A.data(), a_size);
+        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+            dB, B.data(), b_size);
+        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+            dC, C_gpu.data(), c_size);
+
+        ModuleBase::gemm_op<T, base_device::DEVICE_GPU>()(
+            c.transa, c.transb, c.m, c.n, c.k, &c.alpha, dA, c.lda, dB, c.ldb, &c.beta, dC, c.ldc);
+
+        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, base_device::DEVICE_GPU>()(
+            C_gpu.data(), dC, c_size);
+
+        double max_abs_diff = 0.0;
+        for (int col = 0; col < c.n; ++col)
+        {
+            for (int row = 0; row < c.m; ++row)
+            {
+                const size_t idx = row + static_cast<size_t>(col) * c.ldc;
+                const double abs_diff = std::abs(C_gpu[idx] - C_ref[idx]);
+                if (abs_diff > max_abs_diff)
+                {
+                    max_abs_diff = abs_diff;
+                }
+            }
+        }
+        EXPECT_LT(max_abs_diff, 1e-10)
+            << "transa=" << c.transa << " m=" << c.m << " n=" << c.n << " k=" << c.k;
+
+        base_device::memory::delete_memory_op<T, base_device::DEVICE_GPU>()(dA);
+        base_device::memory::delete_memory_op<T, base_device::DEVICE_GPU>()(dB);
+        base_device::memory::delete_memory_op<T, base_device::DEVICE_GPU>()(dC);
+    }
+    ModuleBase::destoryBLAShandle();
+}
 #endif // __UT_USE_CUDA
 
 #endif // __UT_USE_CUDA || __UT_USE_ROCM

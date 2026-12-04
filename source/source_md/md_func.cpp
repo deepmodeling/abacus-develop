@@ -313,6 +313,16 @@ void init_vel(
     }
     if (init_vel)
     {
+        for (LocalAtom &atom : atoms)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                if (!atom.mbl[k])
+                {
+                    atom.vel[k] = 0.0;
+                }
+            }
+        }
         double kinetic = 0.0;
         const double current = current_temp(kinetic, mdcell, frozen_freedom);
         if (!restart && temperature > 0.0 && current <= 0.0)
@@ -329,6 +339,17 @@ void init_vel(
             {
                 atom.vel *= factor;
             }
+        }
+        else if (!restart && temperature == 0.0)
+        {
+            for (LocalAtom &atom : atoms)
+            {
+                atom.vel.set(0.0, 0.0, 0.0);
+            }
+        }
+        else if (!restart && temperature < 0.0)
+        {
+            temperature = current;
         }
         return;
     }
