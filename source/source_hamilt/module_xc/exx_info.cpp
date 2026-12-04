@@ -240,6 +240,7 @@ bool init_exx_info(Exx_Info &exx_info, const Input_para &inp)
         exx_info.info_ri.V_threshold = inp.exx_v_threshold;
         exx_info.info_ri.dm_threshold = inp.exx_dm_threshold;
         exx_info.info_ri.C_grad_threshold = inp.exx_c_grad_threshold;
+        exx_info.info_ri.node_shared_dc = inp.exx_node_shared_dc;
         exx_info.info_ri.V_grad_threshold = inp.exx_v_grad_threshold;
         exx_info.info_ri.C_grad_R_threshold = inp.exx_c_grad_r_threshold;
         exx_info.info_ri.V_grad_R_threshold = inp.exx_v_grad_r_threshold;
