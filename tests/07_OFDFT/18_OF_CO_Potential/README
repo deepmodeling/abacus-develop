@@ -1,1 +1,3 @@
-Test the energy, force, and stress of Wang-Teter (WT) kinetic energy functional (of_method = wt) in OFDFT with very strict convergence criterion (of_tolp = 1e-7 a.u.), symmetry=on
+Test WT with strict potential convergence (of_conv=potential, of_tolp=1e-7); checks energy only.
+System Al1 (1 atom); calc=scf, symmetry=1, of_method=tn, ecutwfc=30, Gamma 1x1x1.
+Files - refs: result.ref.

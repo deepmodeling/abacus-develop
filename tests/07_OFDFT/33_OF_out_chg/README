@@ -1,1 +1,3 @@
-Test out_chg in OFDFT, symmetry=on
+Test out_chg=1 (charge density cube) in OFDFT; checks the charge-density cube and energy.
+System Al1 (1 atom); calc=scf, symmetry=1, of_kinetic=wt, of_method=tn, ecutwfc=20, Gamma 1x1x1.
+Files - refs: result.ref, chg.cube.ref.

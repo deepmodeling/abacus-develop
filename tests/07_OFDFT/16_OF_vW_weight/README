@@ -1,1 +1,3 @@
-Test the energy, force, and stress of `WT + TF + 1.1*vW`, with of_vw_weight=1.1, symmetry=on
+Test WT with of_vw_weight=1.1; checks energy, force and stress.
+System Al1 (1 atom); calc=scf, symmetry=1, of_method=tn, ecutwfc=20, Gamma 1x1x1.
+Files - refs: result.ref.

@@ -1,11 +1,3 @@
-Test case with current dependent potential in TDOFDFT
-
-The stress reference uses the same order-10 B-spline structure factors as the
-Ewald energy. Replacing the former per-atom reciprocal stress changes the final
-totalstressref fingerprint from 185999.439893 to 185999.424055 kbar; this
-fingerprint sums the absolute values of all nine stress components.
-At the final MD configuration, the largest Ewald component change is
-0.00263860 kbar. All six components agree with central energy-strain differences
-at steps 3e-5 and 1e-5 to within 4.5e-6 kbar. Restoring only the former Ewald
-stress in a comparison executable passes the original reference. The energy,
-force, MD input, and stress tolerance (0.01 kbar) are unchanged.
+Test TDOFDFT with a current-dependent potential (of_cd=1, of_mcd_alpha=1.0); checks final energy, force and stress.
+System Al2 (2 atoms); calc=md (NVE), md_nstep=3, md_dt=0.25 fs, of_kinetic=tf+, ecutwfc=17, Gamma 1x1x1.
+Files - refs: result.ref, threshold; stress fingerprint 185999.424055 kbar.
