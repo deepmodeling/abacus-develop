@@ -39,7 +39,7 @@ class FFT_CUDA : public FFT_BASE<FPTYPE>
                      int nplane_in,
                      int nproc_in,
                      bool gamma_only_in,
-                     bool xprime_in = true) override;
+                     bool xprime_in) override;
         
         /**
          * @brief Get the real space data

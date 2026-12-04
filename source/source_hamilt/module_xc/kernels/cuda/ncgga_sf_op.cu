@@ -211,14 +211,14 @@ __global__ void ncgga_local_kernel(int nrxx,
 
 bool allocate(void** pointer, size_t bytes)
 {
-    const auto status = cudaMalloc(pointer, bytes);
-    if (status == cudaErrorMemoryAllocation)
+    const cudaError_t alloc_status = cudaMalloc(pointer, bytes);
+    if (alloc_status == cudaErrorMemoryAllocation)
     {
         cudaGetLastError();
         *pointer = nullptr;
         return false;
     }
-    CHECK_CUDA(status);
+    CHECK_CUDA(alloc_status);
     return true;
 }
 } // namespace
