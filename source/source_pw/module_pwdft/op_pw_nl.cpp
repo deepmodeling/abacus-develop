@@ -61,8 +61,8 @@ void Nonlocal<OperatorPW<T, Device>>::act(
     const bool is_first_node) const
 {
     this->workspace_.apply(
-        *this->ucell, *this->ppcell, *this->wfcpw, this->ik, this->isk[this->ik], nbands, nbasis, npol, ngk_ik,
-        is_first_node, this->vkb, tmpsi_in, tmhpsi);
+        *this->ucell, *this->ppcell, *this->wfcpw, this->isk[this->ik], nbands, nbasis, npol, ngk_ik, is_first_node,
+        this->vkb, tmpsi_in, tmhpsi);
 }
 
 template <typename T, typename Device>

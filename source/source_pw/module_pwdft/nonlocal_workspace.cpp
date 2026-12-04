@@ -7,10 +7,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <type_traits>
-#if defined(__CUDA)
-#include "source_pw/module_pwdft/kernels/projector_fold.h"
-#endif
 
 namespace hamilt
 {
@@ -42,18 +38,6 @@ NonlocalWorkspace<T, Device>::~NonlocalWorkspace()
 {
     Delete<T, Device>()(becp_);
     Delete<T, Device>()(ps_);
-#if defined(__CUDA)
-    delete projector_fold_;
-    projector_fold_ = nullptr;
-#endif
-}
-
-template <typename T, typename Device>
-void NonlocalWorkspace<T, Device>::invalidate_fold()
-{
-#if defined(__CUDA)
-    fold_ik_ = -1;
-#endif
 }
 
 template <typename T, typename Device>
@@ -141,7 +125,6 @@ void NonlocalWorkspace<T, Device>::apply(
     const UnitCell &cell,
     const pseudopot_cell_vnl &pp,
     const ModulePW::PW_Basis_K &basis,
-    const int ik,
     const int spin,
     const int bands,
     const int nbasis,
@@ -159,22 +142,10 @@ void NonlocalWorkspace<T, Device>::apply(
         Zero<T, Device>()(hpsi, 0, count);
     }
     // Here bands counts spin-component columns, while nbasis includes all components of one orbital.
-    project_contract(cell, pp, basis, ik, spin, bands, nbasis, npol, npw, vkb, psi);
+    project_contract(cell, pp, basis, spin, bands, nbasis, npol, npw, vkb, psi);
     if (pp.nkb > 0 && bands > 0 && npw > 0)
     {
-        bool folded = false;
-#if defined(__CUDA)
-        if (projector_fold_)
-        {
-            folded = projector_fold_->add(bands, nbasis / npol,
-                                          reinterpret_cast<const std::complex<double>*>(ps_),
-                                          reinterpret_cast<std::complex<double>*>(hpsi));
-        }
-#endif
-        if (!folded)
-        {
-            this->back_project(vkb, hpsi, npw, pp.vkbnc, nbasis / npol, pp.nkb, bands);
-        }
+        this->back_project(vkb, hpsi, npw, pp.vkbnc, nbasis / npol, pp.nkb, bands);
     }
     ModuleBase::timer::end("NonlocalWorkspace", "apply");
 }
@@ -184,7 +155,6 @@ void NonlocalWorkspace<T, Device>::project_contract(
     const UnitCell &cell,
     const pseudopot_cell_vnl &pp,
     const ModulePW::PW_Basis_K &basis,
-    int ik,
     int spin,
     int bands,
     int nbasis,
@@ -206,39 +176,7 @@ void NonlocalWorkspace<T, Device>::project_contract(
             Resize<T, Device>()(ps_, count, "Nonlocal::ps");
             ps_capacity_ = count;
         }
-        bool folded = false;
-#if defined(__CUDA)
-        if (!fold_attempted_)
-        {
-            fold_attempted_ = true;
-            if (std::is_same<T, std::complex<double>>::value
-                && std::is_same<Device, base_device::DEVICE_GPU>::value
-                && basis.poolnproc == 1 && cell.ntype == 1 && vkb != nullptr)
-            {
-                const auto& atoms = cell.atoms[0];
-                if (pp.nkb == atoms.na * atoms.ncpp.nh)
-                {
-                    projector_fold_ = ProjectorFold::create(atoms.na, atoms.ncpp.nh,
-                                                            atoms.taud.data(), atoms.tau.data(), basis).release();
-                }
-            }
-        }
-        if (projector_fold_ && fold_ik_ != ik)
-        {
-            projector_fold_->prepare(ik, reinterpret_cast<const std::complex<double>*>(vkb), pp.vkbnc);
-            fold_ik_ = ik;
-        }
-        if (projector_fold_)
-        {
-            folded = projector_fold_->project(bands, nbasis / npol,
-                                              reinterpret_cast<const std::complex<double>*>(psi),
-                                              reinterpret_cast<std::complex<double>*>(becp_));
-        }
-#endif
-        if (!folded)
-        {
-            this->project(vkb, psi, npw, pp.vkbnc, nbasis / npol, pp.nkb, bands);
-        }
+        this->project(vkb, psi, npw, pp.vkbnc, nbasis / npol, pp.nkb, bands);
 #ifdef __MPI
         if (basis.poolnproc > 1)
         {
