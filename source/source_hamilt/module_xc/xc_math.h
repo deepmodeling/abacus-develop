@@ -214,11 +214,9 @@ AT_HOST_DEVICE inline void pbec_spin(double rho,
     // USE kinds
     // implicit none
     // real(kind=DP) :: rho, zeta, grho, sc, v1cup, v1cdw, v2c
-    double ga, be[3]; // mohan add
-    // parameter :
-    ga = 0.0310910;
-    be[1] = 0.06672455060314922; // zhengdy add 2019-09-12, ensure same parameter with another dft code.
-    be[2] = 0.0460000;           // mohan add 2012-05-28
+    const double ga = 0.0310910;
+    const double be[3] = {0.0, 0.06672455060314922, 0.0460000}; // mohan add
+    // zhengdy add 2019-09-12, ensure same parameter with another dft code.
     double third, pi34, xkf, xks;
     // parameter :
     third = 1.0 / 3.0;
