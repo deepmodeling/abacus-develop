@@ -3,11 +3,11 @@ INPUT_PARAMETERS
 suffix            autotest
 calculation       cell-relax
 esolver_type      ofdft
-pseudo_dir        ../../PP_ORB
+nspin             1
+pseudo_dir        ../../PP_ORB/
 pseudo_rcut       16
 cal_force         1
 cal_stress        1
-#out_stru        1
 
 #Parameters (2.Iteration)
 ecutwfc           20
