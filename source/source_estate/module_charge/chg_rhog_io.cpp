@@ -143,17 +143,15 @@ bool read_rhog_impl(
         return false;
     }
 
+    // whether the gamma_only setting of the file differs from the current run;
+    // in that case the missing half sphere is filled by the Hermitian relation
+    // rho(-G) = conj(rho(G)) instead of aborting the read
+    bool gamma_mismatch = false;
     if (pw_world.rank() == 0)
     {
         ifs >> size >> gamma_only_in >> npwtot_in >> nspin_in >> size;
         ifs >> size >> b1[0] >> b1[1] >> b1[2] >> b2[0] >> b2[1] >> b2[2] >> b3[0] >> b3[1] >> b3[2] >> size;
-        if (gamma_only_in != pw_rhod->gamma_only)
-        {
-            // there is a treatment that can transform between gamma_only and non-gamma_only
-            // however, it is not implemented here
-            error = true;
-            ifs.close();
-        }
+        gamma_mismatch = (gamma_only_in != 0) != pw_rhod->gamma_only;
         if (npwtot_in > pw_rhod->npwtot)
         {
             warn(os_warning, pw_world, "module_charge::read_rhog", "some planewaves in file are not used");
@@ -178,13 +176,18 @@ bool read_rhog_impl(
 
     if (error)
     {
-        if (gamma_only_in != pw_rhod->gamma_only)
-        {
-            warn(
-                os_warning, pw_world, "module_charge::read_rhog",
-                "gamma_only read from file is inconsistent with INPUT");
-        }
         return false;
+    }
+
+    Parallel::bcast_bool(gamma_mismatch, pw_world);
+    if (gamma_mismatch)
+    {
+        // the restart file stores only one half sphere (gamma_only) while the
+        // current run uses the other convention; the density is reconstructed
+        // through rho(-G) = conj(rho(G))
+        warn(
+            os_warning, pw_world, "module_charge::read_rhog",
+            "gamma_only read from file is inconsistent with INPUT, the missing half sphere is filled by conjugation");
     }
 
     Parallel::bcast_int(gamma_only_in, pw_world);
@@ -226,6 +229,46 @@ bool read_rhog_impl(
         int ixyz = iz + nz * ixy;
         fftixyz2ig[ixyz] = ig;
     }
+    // assign value to the planewave with Miller indices (ix, iy, iz); returns
+    // false when the mode lies outside the FFT grid or the current PW cutoff
+    auto assign_mode = [&](const int is, const int ix_in, const int iy_in, const int iz_in,
+                           const std::complex<double> value) {
+        if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
+            iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
+        {
+            // these planewaves are not used
+            return false;
+        }
+        int ix = ix_in;
+        int iy = iy_in;
+        int iz = iz_in;
+        if (ix < 0)
+        {
+            ix += nx;
+        }
+        if (iy < 0)
+        {
+            iy += ny;
+        }
+        if (iz < 0)
+        {
+            iz += nz;
+        }
+        int fftixy = iy + pw_rhod->fftny * ix;
+        if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
+        {
+            int fftixyz = iz + nz * fftixy;
+            int ig = fftixyz2ig[fftixyz];
+            // An owned FFT stick can contain modes outside the current PW cutoff.
+            if (ig >= 0 && ig < pw_rhod->npw)
+            {
+                rhog[is][ig] = value;
+                return true;
+            }
+        }
+        return false;
+    };
+
     std::vector<std::complex<double>> rhog_in(npwtot_in);
     for (int is = 0; is < nspin_in; ++is)
     {
@@ -242,39 +285,17 @@ bool read_rhog_impl(
 
         for (int i = 0; i < npwtot_in; ++i)
         {
-            int ix = miller[i * 3];
-            int iy = miller[i * 3 + 1];
-            int iz = miller[i * 3 + 2];
+            const int ix = miller[i * 3];
+            const int iy = miller[i * 3 + 1];
+            const int iz = miller[i * 3 + 2];
 
-            if (ix <= -int((nx + 1) / 2) || ix >= int(nx / 2) + 1 || iy <= -int((ny + 1) / 2) ||
-                iy >= int(ny / 2) + 1 || iz <= -int((nz + 1) / 2) || iz >= int(nz / 2) + 1)
+            const bool assigned = assign_mode(is, ix, iy, iz, rhog_in[i]);
+            if (gamma_mismatch && assigned && (ix != 0 || iy != 0 || iz != 0))
             {
-                // these planewaves are not used
-                continue;
-            }
-
-            if (ix < 0)
-            {
-                ix += nx;
-            }
-            if (iy < 0)
-            {
-                iy += ny;
-            }
-            if (iz < 0)
-            {
-                iz += nz;
-            }
-            int fftixy = iy + pw_rhod->fftny * ix;
-            if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
-            {
-                int fftixyz = iz + nz * fftixy;
-                int ig = fftixyz2ig[fftixyz];
-                // An owned FFT stick can contain modes outside the current PW cutoff.
-                if (ig >= 0 && ig < pw_rhod->npw)
-                {
-                    rhog[is][ig] = rhog_in[i];
-                }
+                // the file stores only one half sphere: fill the conjugate
+                // partner rho(-G) = conj(rho(G)) so the other half sphere of
+                // the current basis is reconstructed as well
+                assign_mode(is, -ix, -iy, -iz, std::conj(rhog_in[i]));
             }
         }
 
