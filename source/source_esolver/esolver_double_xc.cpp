@@ -237,7 +237,7 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
 
         deepks_interface.out_deepks_labels(
             this->pelec->f_en.etot, this->kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, this->pelec->ekb,
-            this->kv.kvec_d, ucell, this->orb_, this->gd, &(this->pv), *(this->psi), this->dmat.dm, p_ham_deepks, iter,
+            this->kv.kvec_d, this->kv.isk, ucell, this->orb_, this->gd, &(this->pv), *(this->psi), this->dmat.dm, p_ham_deepks, iter, istep,
             conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
 #endif
 

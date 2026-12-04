@@ -20,13 +20,12 @@ Langevin::Langevin(
     total_force.resize(static_cast<std::size_t>(mdcell.owned_atoms().size()));
 }
 
-void Langevin::setup(
-    ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp)
+void Langevin::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("Langevin", "setup");
     ModuleBase::timer::start("Langevin", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
 
     post_force();
 

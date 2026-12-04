@@ -1,6 +1,6 @@
-#include "boundary_test.h"
 #include "source_cell/dom_decomp.h"
 #include "source_lcao/module_rt/td_folding.h"
+#include "source_lcao/module_rt/test/boundary_test.h"
 #include "source_md/md_base.h"
 
 namespace
@@ -37,11 +37,7 @@ class MdRtBoundaryTest : public rt_test::BoundaryTest
                 {
                     translation += types[0].boundary_shift[row] - types[0].boundary_shift[column];
                 }
-                hamilt::AtomPair<Complex> pair(
-                    row,
-                    column,
-                    translation,
-                    &orbitals);
+                hamilt::AtomPair<Complex> pair(row, column, translation, &orbitals);
                 real_space.insert_pair(pair);
             }
         }
@@ -62,39 +58,20 @@ class MdRtBoundaryTest : public rt_test::BoundaryTest
         }
         std::vector<Complex> folded(orbitals.para_2d().size(), Complex(0.0, 0.0));
         const int rows = orbitals.para_2d().nrloc();
-        module_rt::folding_HR_td(
-            real_space,
-            folded.data(),
-            kpoint,
-            vector_potential,
-            phases,
-            rows,
-            1);
+        module_rt::folding_HR_td(real_space, folded.data(), kpoint, vector_potential, phases, rows, 1);
         return folded;
     }
 
     void expect_hybrid_fold_correction(const Vector &saved_A)
     {
-        const auto &layout = matrix_layout();
+        const Parallel_Orbitals &layout = matrix_layout();
         const int matrix_size = layout.para_2d().size();
         const Vector next_A(-0.13, 0.17, 0.09);
         for (int k = 0; k < 4; ++k)
         {
-            const auto before = fold_hybrid(
-                layout,
-                points[k],
-                saved_A,
-                false);
-            const auto after = fold_hybrid(
-                layout,
-                points[k],
-                saved_A,
-                true);
-            const auto wrong_time = fold_hybrid(
-                layout,
-                points[k],
-                next_A,
-                true);
+            const std::vector<Complex> before = fold_hybrid(layout, points[k], saved_A, false);
+            const std::vector<Complex> after = fold_hybrid(layout, points[k], saved_A, true);
+            const std::vector<Complex> wrong_time = fold_hybrid(layout, points[k], next_A, true);
             double field_time_difference = 0.0;
             for (int element = 0; element < matrix_size; ++element)
             {
@@ -138,43 +115,23 @@ TEST_P(MdRtBoundaryTest, SavedStateSurvivesWrappingMigrationAndRepeatedSync)
         }
     }
     MDCell mdcell;
-    const auto inverse = cell.latvec.Inverse();
+    const ModuleBase::Matrix3 inverse = cell.latvec.Inverse();
     const std::vector<std::string> labels(1, "X");
     const std::vector<double> masses(1, 1.0);
     const std::vector<std::int64_t> counts(1, 4);
     const double omega = cell.lat0 * cell.lat0 * cell.lat0;
     mdcell.initialize_from_owned_atoms(
-        cell.latvec,
-        inverse,
-        cell.lat0,
-        omega,
-        4,
-        owned,
-        labels,
-        masses,
-        counts,
-        0.0,
-        domain);
+        cell.latvec, inverse, cell.lat0, omega, 4, owned, labels, masses, counts, 0.0, domain);
     mdcell.set_backing_unitcell(cell);
     mdcell.set_neighbor_cutoff(0.05);
     DomainDecomposition decomposition;
-    decomposition.init(
-        domain,
-        cell.latvec,
-        cell.lat0,
-        0.0,
-        0.0);
+    decomposition.init(domain, cell.latvec, cell.lat0, 0.0, 0.0);
     MD_para parameters;
     parameters.md_dt = ModuleBase::AU_to_FS;
     parameters.md_tfirst = -1.0;
     parameters.md_tlast = -1.0;
     const int rank = domain.rank();
-    MD_base integrator(
-        parameters,
-        false,
-        true,
-        rank,
-        mdcell);
+    MD_base integrator(parameters, false, true, rank, mdcell);
     std::ofstream log;
     const Vector no_field;
     const Vector saved_field(0.07, -0.11, 0.05);
@@ -230,11 +187,7 @@ TEST(TdFoldingTest, BlochAndHybridPhases)
     orbitals.set_atomic_trace(&atom_start, 1, 1);
     const ModuleBase::Vector3<int> r(1, -1, 2);
     hamilt::HContainer<Complex> hr(&orbitals);
-    hamilt::AtomPair<Complex> pair(
-        0,
-        0,
-        r,
-        &orbitals);
+    hamilt::AtomPair<Complex> pair(0, 0, r, &orbitals);
     hr.insert_pair(pair);
     hr.allocate(nullptr, true);
     const Complex value(1.0, 0.2);
@@ -242,20 +195,13 @@ TEST(TdFoldingTest, BlochAndHybridPhases)
     const Vector k(0.25, -0.125, 0.375);
     const Vector direct(r.x, r.y, r.z);
     const std::vector<Vector> fields = {{0.0, 0.0, 0.0}, {0.07, -0.11, 0.05}};
-    for (const auto &field : fields)
+    for (const Vector &field : fields)
     {
         const double field_angle = field * direct;
         const Complex field_exponent(0.0, field_angle);
         const std::map<ModuleBase::Vector3<int>, Complex> phases = {{r, std::exp(field_exponent)}};
         Complex folded(0.0, 0.0);
-        module_rt::folding_HR_td(
-            hr,
-            &folded,
-            k,
-            field,
-            phases,
-            1,
-            1);
+        module_rt::folding_HR_td(hr, &folded, k, field, phases, 1, 1);
         const double angle = ModuleBase::TWO_PI * (k * direct) + field_angle;
         const Complex exponent(0.0, angle);
         const Complex expected = value * std::exp(exponent);
