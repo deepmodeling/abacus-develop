@@ -4,8 +4,7 @@ opt_cpn5
 opt_extwt
 opt_lkt
 opt_mpn_libxc_pbe
-opt_out_chg
-opt_out_elf
+opt_out_elf_chg
 opt_tf
 opt_tf_plus
 opt_vw
