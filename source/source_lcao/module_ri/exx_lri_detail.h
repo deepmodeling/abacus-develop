@@ -61,13 +61,13 @@ class CudaPool
     void release(bool trim)
     {
         if (!pool_) return;
-        const auto owned = pool_;
+        const cudaMemPool_t owned = pool_;
         pool_ = nullptr; // Only attempt cleanup once, including during exception unwinding.
         std::uint64_t value = 0;
-        const auto query = cudaMemPoolGetAttribute(owned, cudaMemPoolAttrReleaseThreshold, &value);
+        const cudaError_t query = cudaMemPoolGetAttribute(owned, cudaMemPoolAttrReleaseThreshold, &value);
         if (!cleanup_ok(query, "cannot confirm release threshold", trim) || value != UINT64_MAX) return;
         value = 0;
-        const auto restore = cudaMemPoolSetAttribute(owned, cudaMemPoolAttrReleaseThreshold, &value);
+        const cudaError_t restore = cudaMemPoolSetAttribute(owned, cudaMemPoolAttrReleaseThreshold, &value);
         if (!cleanup_ok(restore, "cannot confirm threshold restoration", trim)) return;
         if (trim) cleanup_ok(cudaMemPoolTrimTo(owned, 0), "optional pool trim failed", false);
     }
