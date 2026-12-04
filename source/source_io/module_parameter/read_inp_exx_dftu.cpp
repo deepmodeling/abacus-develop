@@ -272,21 +272,6 @@ masking is unsupported.)";
         this->add_item(item);
     }
     {
-        Input_Item item("exx_cuda_pool");
-        item.annotation = "CUDA memory pool retention for EXX contractions";
-        item.category = "Exact Exchange (LCAO)";
-        item.type = "String";
-        item.description = R"(whole_job lets CUDA reuse freed blocks from the first electronic EXX
-contraction until the LCAO solver finishes, then restores the threshold and requests a trim.
-Requires a pool-capable CUDA device and its default pool with a zero release threshold.
-Use default to leave allocation policy to CUDA or an external pool manager.)";
-        item.default_value = "default";
-        item.set_availability("basis_type==lcao");
-        read_sync_string(input.exx_cuda_pool);
-        item.domain.set_choices({"default", "whole_job"});
-        this->add_item(item);
-    }
-    {
         Input_Item item("exx_pca_threshold");
         item.annotation = "threshold to screen on-site ABFs in exx";
         item.category = "Exact Exchange (LCAO)";

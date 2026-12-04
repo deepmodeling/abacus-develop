@@ -235,7 +235,6 @@ bool init_exx_info(Exx_Info &exx_info, const Input_para &inp)
             throw std::invalid_argument("td_stype=2 EXX requires exx_real_number=0");
         }
         exx_info.info_ri.pca_threshold = inp.exx_pca_threshold;
-        exx_info.info_ri.cuda_pool = inp.exx_cuda_pool;
         exx_info.info_ri.C_threshold = inp.exx_c_threshold;
         exx_info.info_ri.V_threshold = inp.exx_v_threshold;
         exx_info.info_ri.dm_threshold = inp.exx_dm_threshold;

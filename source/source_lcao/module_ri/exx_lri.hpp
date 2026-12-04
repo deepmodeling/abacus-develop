@@ -908,7 +908,10 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
     ModuleBase::TITLE("Exx_LRI","cal_exx_elec");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_elec");
 #ifdef __GPU_RI
-    if (info.cuda_pool == "whole_job" && exx_lri.lri.cal_mode == RI::LRI_Cal_Mode::GPU) cuda_pool_.retain();
+    if (exx_lri.lri.cal_mode == RI::LRI_Cal_Mode::GPU)
+    {
+        cuda_pool_.retain();
+    }
 #endif
 
     const std::vector<std::tuple<std::set<TA>, std::set<TA>>> judge
