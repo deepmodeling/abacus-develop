@@ -16,7 +16,8 @@ hamilt::HamiltPW<T, Device>::HamiltPW(
     pseudopot_cell_vnl *,
     Plus_U_Base *p_dftu,
     const UnitCell *,
-    const General_Exx_Info *)
+    const General_Exx_Info *,
+    bool)
 {
 }
 
@@ -49,7 +50,8 @@ StoHamiltPW<T, Device>::StoHamiltPW(
           nlpp,
           nullptr,
           ucell,
-          nullptr),
+          nullptr,
+          true),
       ngk(p_kv->ngk)
 {
 }

@@ -8,12 +8,21 @@
 namespace ModuleIO
 {
 
-void print_parameters(const UnitCell& ucell, K_Vectors& kv, const Input_para& inp)
+void print_td_header(const int &totstep, std::ostream *out)
+{
+    const int display_step = totstep + 1;
+    *out << " -------------------------------------------" << std::endl;
+    *out << " STEP OF ELECTRON EVOLVE : " << display_step << std::endl;
+    *out << " -------------------------------------------" << std::endl;
+}
+
+void print_parameters(const UnitCell &ucell, K_Vectors &kv, const Input_para &inp)
 {
     ModuleBase::TITLE("ModuleIO", "print_parameters");
 
-    if (inp.calculation == "scf" || inp.calculation == "relax" || inp.calculation == "cell-relax" || inp.calculation == "nscf"
-        || inp.calculation == "get_pchg" || inp.calculation == "get_wf" || inp.calculation == "md")
+    if (inp.calculation == "scf" || inp.calculation == "relax" || inp.calculation == "cell-relax" ||
+        inp.calculation == "nscf" || inp.calculation == "get_pchg" || inp.calculation == "get_wf" ||
+        inp.calculation == "md")
     {
         std::cout << " ----------------------------------------------------------------" << std::endl;
         if (inp.calculation == "scf")
@@ -71,22 +80,26 @@ void print_parameters(const UnitCell& ucell, K_Vectors& kv, const Input_para& in
             if (inp.esolver_type == "tddft")
             {
                 std::cout << " " << std::setw(label_width) << "MD time step (fs)" << ": " << inp.mdp.md_dt << std::endl;
-                std::cout << " " << std::setw(label_width) << "Electronic time step (fs)" << ": " << inp.td_dt << std::endl;
-                std::cout << " " << std::setw(label_width) << "Electronic steps per MD" << ": " << inp.estep_per_md << std::endl;
+                std::cout << " " << std::setw(label_width) << "Electronic time step (fs)" << ": " << inp.td_dt
+                          << std::endl;
+                std::cout << " " << std::setw(label_width) << "Electronic steps per MD" << ": " << inp.estep_per_md
+                          << std::endl;
             }
             else
             {
-                std::cout << " " << std::setw(label_width) << "Time interval (fs)" << ": " << PARAM.mdp.md_dt << std::endl;
+                std::cout << " " << std::setw(label_width) << "Time interval (fs)" << ": " << PARAM.mdp.md_dt
+                          << std::endl;
             }
             std::cout.flags(saved_flags);
         }
         std::cout << " ----------------------------------------------------------------" << std::endl;
 
-        std::cout << " " << std::setw(8) << "SPIN" << std::setw(16) << "KPOINTS" << std::setw(12) << "PROCESSES" << std::setw(14)
-                  << "THREADS/PROC" << std::setw(14) << "THREADS/TOTAL";
+        std::cout << " " << std::setw(8) << "SPIN" << std::setw(16) << "KPOINTS" << std::setw(12) << "PROCESSES"
+                  << std::setw(14) << "THREADS/PROC" << std::setw(14) << "THREADS/TOTAL";
 
-        const bool orbinfo = (inp.basis_type == "lcao" || inp.basis_type == "lcao_in_pw"
-                              || (inp.basis_type == "pw" && inp.init_wfc.substr(0, 3) == "nao"));
+        const bool orbinfo =
+            (inp.basis_type == "lcao" || inp.basis_type == "lcao_in_pw" ||
+                (inp.basis_type == "pw" && inp.init_wfc.substr(0, 3) == "nao"));
 
         std::cout << std::endl;
         std::cout << " " << std::setw(8) << inp.nspin;
@@ -175,7 +188,7 @@ void print_parameters(const UnitCell& ucell, K_Vectors& kv, const Input_para& in
     return;
 }
 
-void print_time(time_t& time_start, time_t& time_finish)
+void print_time(time_t &time_start, time_t &time_finish)
 {
     // print out information before ABACUS ends
     std::cout << "\n START  Time  : " << ctime(&time_start);
@@ -190,23 +203,27 @@ void print_time(time_t& time_start, time_t& time_finish)
     int hour = total_time / 3600;
     int mins = (total_time - 3600 * hour) / 60;
     int secs = total_time - 3600 * hour - 60 * mins;
-    GlobalV::ofs_running << " Total  Time  : " << unsigned(hour) << " h " << unsigned(mins) << " mins " << unsigned(secs) << " secs "
-                         << std::endl;
+    GlobalV::ofs_running << " Total  Time  : " << unsigned(hour) << " h " << unsigned(mins) << " mins "
+                         << unsigned(secs) << " secs " << std::endl;
 }
 
-void print_rhofft(ModulePW::PW_Basis* pw_rhod, ModulePW::PW_Basis* pw_rho, ModulePW::PW_Basis_Big* pw_big, std::ofstream& ofs)
+void print_rhofft(
+    ModulePW::PW_Basis *pw_rhod,
+    ModulePW::PW_Basis *pw_rho,
+    ModulePW::PW_Basis_Big *pw_big,
+    std::ofstream &ofs)
 {
     constexpr int label_width = 26;
     const std::ios::fmtflags saved_flags = std::cout.flags();
     std::cout << std::left;
-    std::cout << " " << std::setw(label_width) << "UNIFORM GRID DIM" << ": " << pw_rho->nx << " * " << pw_rho->ny << " * " << pw_rho->nz
-              << std::endl;
-    std::cout << " " << std::setw(label_width) << "UNIFORM GRID DIM (BIG)" << ": " << pw_big->nbx << " * " << pw_big->nby << " * "
-              << pw_big->nbz << std::endl;
+    std::cout << " " << std::setw(label_width) << "UNIFORM GRID DIM" << ": " << pw_rho->nx << " * " << pw_rho->ny
+              << " * " << pw_rho->nz << std::endl;
+    std::cout << " " << std::setw(label_width) << "UNIFORM GRID DIM (BIG)" << ": " << pw_big->nbx << " * "
+              << pw_big->nby << " * " << pw_big->nbz << std::endl;
     if (PARAM.globalv.double_grid)
     {
-        std::cout << " " << std::setw(label_width) << "UNIFORM GRID (DENSE)" << ": " << pw_rhod->nx << " * " << pw_rhod->ny << " * "
-                  << pw_rhod->nz << std::endl;
+        std::cout << " " << std::setw(label_width) << "UNIFORM GRID (DENSE)" << ": " << pw_rhod->nx << " * "
+                  << pw_rhod->ny << " * " << pw_rhod->nz << std::endl;
     }
     std::cout.flags(saved_flags);
 
@@ -247,10 +264,12 @@ void print_rhofft(ModulePW::PW_Basis* pw_rhod, ModulePW::PW_Basis* pw_rho, Modul
 
     for (int i = 0; i < GlobalV::NPROC_IN_POOL; ++i)
     {
-        ofs << " " << std::setw(8) << i + 1 << std::setw(15) << pw_rho->nst_per[i] << std::setw(15) << pw_rho->npw_per[i] << std::endl;
+        ofs << " " << std::setw(8) << i + 1 << std::setw(15) << pw_rho->nst_per[i] << std::setw(15)
+            << pw_rho->npw_per[i] << std::endl;
     }
     ofs << " --------------- SUM -------------------" << std::endl;
-    ofs << " " << std::setw(8) << GlobalV::NPROC_IN_POOL << std::setw(15) << pw_rho->nstot << std::setw(15) << pw_rho->npwtot << std::endl;
+    ofs << " " << std::setw(8) << GlobalV::NPROC_IN_POOL << std::setw(15) << pw_rho->nstot << std::setw(15)
+        << pw_rho->npwtot << std::endl;
 
     ofs << std::endl;
     ModuleBase::GlobalFunc::OUT(ofs, "Number of |g|", pw_rho->ngg);
@@ -286,12 +305,12 @@ void print_rhofft(ModulePW::PW_Basis* pw_rhod, ModulePW::PW_Basis* pw_rho, Modul
 
         for (int i = 0; i < GlobalV::NPROC_IN_POOL; ++i)
         {
-            ofs << " " << std::setw(8) << i + 1 << std::setw(15) << pw_rhod->nst_per[i] << std::setw(15) << pw_rhod->npw_per[i]
-                << std::endl;
+            ofs << " " << std::setw(8) << i + 1 << std::setw(15) << pw_rhod->nst_per[i] << std::setw(15)
+                << pw_rhod->npw_per[i] << std::endl;
         }
         ofs << " --------------- sum -------------------" << std::endl;
-        ofs << " " << std::setw(8) << GlobalV::NPROC_IN_POOL << std::setw(15) << pw_rhod->nstot << std::setw(15) << pw_rhod->npwtot
-            << std::endl;
+        ofs << " " << std::setw(8) << GlobalV::NPROC_IN_POOL << std::setw(15) << pw_rhod->nstot << std::setw(15)
+            << pw_rhod->npwtot << std::endl;
 
         ModuleBase::GlobalFunc::OUT(ofs, "number of |g|", pw_rhod->ngg);
         ModuleBase::GlobalFunc::OUT(ofs, "max |g|", pw_rhod->gg_uniq[pw_rhod->ngg - 1]);
@@ -299,7 +318,7 @@ void print_rhofft(ModulePW::PW_Basis* pw_rhod, ModulePW::PW_Basis* pw_rho, Modul
     }
 }
 
-void print_wfcfft(const Input_para& inp, ModulePW::PW_Basis_K& pw_wfc, std::ofstream& ofs)
+void print_wfcfft(const Input_para &inp, ModulePW::PW_Basis_K &pw_wfc, std::ofstream &ofs)
 {
     ofs << "\n\n";
     ofs << " >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
@@ -331,15 +350,17 @@ void print_wfcfft(const Input_para& inp, ModulePW::PW_Basis_K& pw_wfc, std::ofst
 
     for (int i = 0; i < GlobalV::NPROC_IN_POOL; ++i)
     {
-        ofs << " " << std::setw(8) << i + 1 << std::setw(15) << pw_wfc.nst_per[i] << std::setw(15) << pw_wfc.npw_per[i] << std::endl;
+        ofs << " " << std::setw(8) << i + 1 << std::setw(15) << pw_wfc.nst_per[i] << std::setw(15) << pw_wfc.npw_per[i]
+            << std::endl;
     }
 
     ofs << " --------------- sum -------------------" << std::endl;
-    ofs << " " << std::setw(8) << GlobalV::NPROC_IN_POOL << std::setw(15) << pw_wfc.nstot << std::setw(15) << pw_wfc.npwtot << std::endl;
+    ofs << " " << std::setw(8) << GlobalV::NPROC_IN_POOL << std::setw(15) << pw_wfc.nstot << std::setw(15)
+        << pw_wfc.npwtot << std::endl;
     ModuleBase::GlobalFunc::DONE(ofs, "INIT PLANEWAVE");
 }
 
-void print_screen(const int& stress_step, const int& force_step, const int& istep)
+void print_screen(const int &stress_step, const int &force_step, const int &istep)
 {
     std::cout << "\n ================================================================" << std::endl;
     GlobalV::ofs_running << " ================================================================" << std::endl;
@@ -381,7 +402,7 @@ void print_screen(const int& stress_step, const int& force_step, const int& iste
     GlobalV::ofs_running << " ================================================================" << std::endl;
 }
 
-void print_kpar(const int& nks, const int& kpar_lcao)
+void print_kpar(const int &nks, const int &kpar_lcao)
 {
     assert(nks > 0);
     assert(kpar_lcao > 0);

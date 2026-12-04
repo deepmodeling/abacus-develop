@@ -1,3 +1,5 @@
+#include "source_basis/module_pw/pw_basis.h"
+#include "source_cell/module_symmetry/symmetry.h"
 #include "source_pw/module_dfpt/dfpt_symm.h"
 
 #include "source_base/constants.h"
@@ -8,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <numeric>
 #include <sstream>
 #include <vector>
 
@@ -61,7 +64,6 @@ std::vector<ModuleBase::Matrix3> fcc_gmatrices()
 }
 
 } // namespace
-
 TEST(DFPTLittleGroup, GammaKeepsAllOperations)
 {
     const std::vector<ModuleBase::Matrix3> gm = fcc_gmatrices();
@@ -125,7 +127,6 @@ TEST(DFPTLittleGroup, EmptyInputIsEmptyOutput)
 
 namespace
 {
-
 /// the 2x2x2 Gamma-centered mesh in fractional coordinates (the Si cases)
 std::vector<ModuleBase::Vector3<double>> mesh_2x2x2()
 {
@@ -260,7 +261,6 @@ TEST(DFPTKqPairs, EmptyInputsAreEmptyOutputs)
     EXPECT_TRUE(ModuleDFPT::kq_pair_reps(fcc_latvec(), nullptr, 0, q, mesh_2x2x2()).empty());
     EXPECT_TRUE(ModuleDFPT::kq_pair_reps(fcc_latvec(), gm.data(), gm.size(), q, {}).empty());
 }
-
 namespace
 {
 
