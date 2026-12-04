@@ -1,9 +1,10 @@
 #include "source_hsolver/module_linalg/linear_algebra.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/kernels/math_kernel_op.h"
+#include "source_base/memory_recorder.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
-#include "source_base/memory_recorder.h"
 #include "source_hsolver/module_linalg/kernels/linear_op.h"
 
 #include <cmath>
@@ -12,7 +13,7 @@
 
 namespace hsolver
 {
-void linear_complete_hermitian_upper(int n, std::complex<double>* matrix)
+void linear_complete_hermitian_upper(int n, std::complex<double> *matrix)
 {
     for (int j = 0; j < n; ++j)
     {
@@ -24,7 +25,11 @@ void linear_complete_hermitian_upper(int n, std::complex<double>* matrix)
     }
 }
 
-std::vector<std::complex<double>> linear_gram_basis(const std::vector<std::complex<double>>& gram, int n, double cutoff, int* rank)
+std::vector<std::complex<double>> linear_gram_basis(
+    const std::vector<std::complex<double>> &gram,
+    int n,
+    double cutoff,
+    int *rank)
 {
     using Wide = std::complex<double>;
     *rank = 0;
@@ -102,7 +107,7 @@ std::vector<std::complex<double>> linear_gram_basis(const std::vector<std::compl
     return coefficients;
 }
 
-bool LinearSmallLU::factor(const std::vector<std::complex<double>>& matrix, int n)
+bool LinearSmallLU::factor(const std::vector<std::complex<double>> &matrix, int n)
 {
     size_ = 0;
     if (n <= 0 || matrix.size() != static_cast<size_t>(n) * n)
@@ -112,7 +117,7 @@ bool LinearSmallLU::factor(const std::vector<std::complex<double>>& matrix, int 
     lu_ = matrix;
     pivots_.resize(n);
     double scale = 0.0;
-    for (const std::complex<double>& value: matrix)
+    for (const std::complex<double> &value : matrix)
     {
         const double magnitude = std::abs(value);
         if (!std::isfinite(magnitude))
@@ -154,7 +159,7 @@ bool LinearSmallLU::factor(const std::vector<std::complex<double>>& matrix, int 
     return true;
 }
 
-bool LinearSmallLU::solve(std::vector<std::complex<double>>* rhs, int columns) const
+bool LinearSmallLU::solve(std::vector<std::complex<double>> *rhs, int columns) const
 {
     if (size_ == 0 || rhs->size() != static_cast<size_t>(size_) * columns)
     {
@@ -162,7 +167,7 @@ bool LinearSmallLU::solve(std::vector<std::complex<double>>* rhs, int columns) c
     }
     for (int j = 0; j < columns; ++j)
     {
-        std::complex<double>* b = rhs->data() + j * size_;
+        std::complex<double> *b = rhs->data() + j * size_;
         for (int k = 0; k < size_; ++k)
         {
             std::swap(b[k], b[pivots_[k]]);
@@ -190,7 +195,7 @@ bool LinearSmallLU::solve(std::vector<std::complex<double>>* rhs, int columns) c
     return true;
 }
 template <typename T, typename Device>
-void LinearAlgebra<T, Device>::reduce(std::vector<Wide>* values) const
+void LinearAlgebra<T, Device>::reduce(std::vector<Wide> *values) const
 {
 #ifdef __MPI
     if (comm_.nproc > 1)
@@ -201,7 +206,7 @@ void LinearAlgebra<T, Device>::reduce(std::vector<Wide>* values) const
 }
 
 template <typename T, typename Device>
-void LinearAlgebra<T, Device>::reduce(Wide* values, const int64_t count) const
+void LinearAlgebra<T, Device>::reduce(Wide *values, const int64_t count) const
 {
 #ifdef __MPI
     if (comm_.nproc > 1)
@@ -212,7 +217,13 @@ void LinearAlgebra<T, Device>::reduce(Wide* values, const int64_t count) const
 }
 
 template <typename T, typename Device>
-std::vector<std::complex<double>> LinearAlgebra<T, Device>::projection_cross(int ld, int dim, int nx, int ny, const T* x, const T* y)
+std::vector<std::complex<double>> LinearAlgebra<T, Device>::projection_cross(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const T *y)
 {
     if (std::is_same<T, Wide>::value)
     {
@@ -222,12 +233,13 @@ std::vector<std::complex<double>> LinearAlgebra<T, Device>::projection_cross(int
     std::vector<T> native(elements, T(0));
     if (dim > 0)
     {
-        linear_buffer<T, Device>(&native_products_, elements);
+        ct::reserve_buffer<T, Device>(&native_products_, elements);
         const T one(1);
         const T zero(0);
-        T* products = native_products_.template data<T>();
+        T *products = native_products_.template data<T>();
         ModuleBase::gemm_op<T, Device>()('C', 'N', nx, ny, dim, &one, x, ld, y, ld, &zero, products, nx);
-        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(native.data(), products, native.size());
+        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(
+            native.data(), products, native.size());
     }
 #ifdef __MPI
     if (comm_.nproc > 1)
@@ -239,21 +251,22 @@ std::vector<std::complex<double>> LinearAlgebra<T, Device>::projection_cross(int
 }
 
 template <typename T, typename Device>
-std::vector<std::complex<double>> LinearAlgebra<T, Device>::arnoldi_dots(int ld,
-                                                                         int dim,
-                                                                         int bands,
-                                                                         int count,
-                                                                         int stride,
-                                                                         const T* basis,
-                                                                         const T* x)
+std::vector<std::complex<double>> LinearAlgebra<T, Device>::arnoldi_dots(
+    int ld,
+    int dim,
+    int bands,
+    int count,
+    int stride,
+    const T *basis,
+    const T *x)
 {
     if (std::is_same<T, Wide>::value)
     {
         return dots(ld, dim, bands, count, stride, basis, x);
     }
     const int size = bands * count;
-    linear_buffer<T, Device>(&native_products_, size);
-    T* products = native_products_.template data<T>();
+    ct::reserve_buffer<T, Device>(&native_products_, size);
+    T *products = native_products_.template data<T>();
     linear_op<T, Device>().native_dots(ld, dim, bands, count, stride, basis, x, products);
     std::vector<T> native(size);
     base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(native.data(), products, size);
@@ -267,33 +280,39 @@ std::vector<std::complex<double>> LinearAlgebra<T, Device>::arnoldi_dots(int ld,
 }
 
 template <typename T, typename Device>
-std::vector<std::complex<double>> LinearAlgebra<T, Device>::dots(int ld,
-                                                                 int dim,
-                                                                 int bands,
-                                                                 int count,
-                                                                 int stride,
-                                                                 const T* basis,
-                                                                 const T* x)
+std::vector<std::complex<double>> LinearAlgebra<T, Device>::dots(
+    int ld,
+    int dim,
+    int bands,
+    int count,
+    int stride,
+    const T *basis,
+    const T *x)
 {
     const int size = bands * count;
-    linear_buffer<Wide, Device>(&products_, size);
+    ct::reserve_buffer<Wide, Device>(&products_, size);
     linear_op<T, Device>().wide_dots(ld, dim, bands, count, stride, basis, x, products_.template data<Wide>());
     std::vector<Wide> result(size);
-    base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(result.data(),
-                                                                                        products_.template data<Wide>(),
-                                                                                        size);
+    base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(
+        result.data(), products_.template data<Wide>(), size);
     reduce(&result);
     return result;
 }
 
 template <typename T, typename Device>
-ct::Tensor LinearAlgebra<T, Device>::dots_tensor(int ld, int dim, int bands, int count,
-                                               int stride, const T* basis, const T* x)
+ct::Tensor LinearAlgebra<T, Device>::dots_tensor(
+    int ld,
+    int dim,
+    int bands,
+    int count,
+    int stride,
+    const T *basis,
+    const T *x)
 {
     ModuleBase::timer::Scope function_timer("LinearAlgebra", "dots_tensor");
     const int size = bands * count;
     ct::Tensor result(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::CpuDevice, {size});
-    linear_buffer<Wide, Device>(&products_, size);
+    ct::reserve_buffer<Wide, Device>(&products_, size);
     linear_op<T, Device>().wide_dots(ld, dim, bands, count, stride, basis, x, products_.template data<Wide>());
     base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(
         result.data<Wide>(), products_.template data<Wide>(), size);
@@ -302,52 +321,64 @@ ct::Tensor LinearAlgebra<T, Device>::dots_tensor(int ld, int dim, int bands, int
 }
 
 template <typename T, typename Device>
-std::vector<std::complex<double>> LinearAlgebra<T, Device>::cross(int ld, int dim, int nx, int ny, const T* x, const T* y)
+std::vector<std::complex<double>> LinearAlgebra<T, Device>::cross(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const T *y)
 {
     const int64_t elements = static_cast<int64_t>(nx) * ny;
     std::vector<Wide> result(elements, Wide(0));
     if (dim > 0)
     {
-        const Wide* a = reinterpret_cast<const Wide*>(x);
-        const Wide* b = reinterpret_cast<const Wide*>(y);
+        const Wide *a = reinterpret_cast<const Wide *>(x);
+        const Wide *b = reinterpret_cast<const Wide *>(y);
         if (!std::is_same<T, Wide>::value)
         {
             const int64_t left_elements = static_cast<int64_t>(ld) * nx;
             const int64_t right_elements = static_cast<int64_t>(ld) * ny;
-            linear_buffer<Wide, Device>(&left_, left_elements);
-            linear_buffer<Wide, Device>(&right_, right_elements);
+            ct::reserve_buffer<Wide, Device>(&left_, left_elements);
+            ct::reserve_buffer<Wide, Device>(&right_, right_elements);
             // Copy valid rows only: padding may be uninitialized.
             for (int j = 0; j < nx; ++j)
             {
                 const int64_t offset = static_cast<int64_t>(j) * ld;
-                Wide* destination = left_.template data<Wide>() + offset;
-                const T* source = x + offset;
+                Wide *destination = left_.template data<Wide>() + offset;
+                const T *source = x + offset;
                 base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
             }
             for (int j = 0; j < ny; ++j)
             {
                 const int64_t offset = static_cast<int64_t>(j) * ld;
-                Wide* destination = right_.template data<Wide>() + offset;
-                const T* source = y + offset;
+                Wide *destination = right_.template data<Wide>() + offset;
+                const T *source = y + offset;
                 base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
             }
             a = left_.template data<Wide>();
             b = right_.template data<Wide>();
         }
-        linear_buffer<Wide, Device>(&products_, elements);
+        ct::reserve_buffer<Wide, Device>(&products_, elements);
         const Wide one(1);
         const Wide zero(0);
-        ModuleBase::gemm_op<Wide, Device>()('C', 'N', nx, ny, dim, &one, a, ld, b, ld, &zero, products_.template data<Wide>(), nx);
-        base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(result.data(),
-                                                                                            products_.template data<Wide>(),
-                                                                                            result.size());
+        ModuleBase::gemm_op<Wide, Device>()(
+            'C', 'N', nx, ny, dim, &one, a, ld, b, ld, &zero, products_.template data<Wide>(), nx);
+        base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(
+            result.data(), products_.template data<Wide>(), result.size());
     }
     reduce(&result);
     return result;
 }
 
 template <typename T, typename Device>
-ct::Tensor LinearAlgebra<T, Device>::cross_tensor(int ld, int dim, int nx, int ny, const T* x, const T* y)
+ct::Tensor LinearAlgebra<T, Device>::cross_tensor(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const T *y)
 {
     ModuleBase::timer::Scope function_timer("LinearAlgebra", "cross_tensor");
     const int64_t count = static_cast<int64_t>(nx) * ny;
@@ -358,7 +389,13 @@ ct::Tensor LinearAlgebra<T, Device>::cross_tensor(int ld, int dim, int nx, int n
 }
 
 template <typename T, typename Device>
-ct::Tensor LinearAlgebra<T, Device>::cross_root_tensor(int ld, int dim, int nx, int ny, const T* x, const T* y)
+ct::Tensor LinearAlgebra<T, Device>::cross_root_tensor(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const T *y)
 {
     ModuleBase::timer::Scope function_timer("LinearAlgebra", "cross_root_tensor");
     const int64_t elements = static_cast<int64_t>(nx) * ny;
@@ -387,7 +424,14 @@ ct::Tensor LinearAlgebra<T, Device>::cross_root_tensor(int ld, int dim, int nx, 
 }
 
 template <typename T, typename Device>
-void LinearAlgebra<T, Device>::cross_local_into(int ld, int dim, int nx, int ny, const T* x, const T* y, Wide* result)
+void LinearAlgebra<T, Device>::cross_local_into(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const T *y,
+    Wide *result)
 {
     const int64_t elements = static_cast<int64_t>(nx) * ny;
     if (dim == 0)
@@ -396,36 +440,36 @@ void LinearAlgebra<T, Device>::cross_local_into(int ld, int dim, int nx, int ny,
     }
     if (dim > 0)
     {
-        const Wide* a = reinterpret_cast<const Wide*>(x);
-        const Wide* b = reinterpret_cast<const Wide*>(y);
+        const Wide *a = reinterpret_cast<const Wide *>(x);
+        const Wide *b = reinterpret_cast<const Wide *>(y);
         if (!std::is_same<T, Wide>::value)
         {
             const int64_t left_elements = static_cast<int64_t>(ld) * nx;
             const int64_t right_elements = static_cast<int64_t>(ld) * ny;
-            linear_buffer<Wide, Device>(&left_, left_elements);
-            linear_buffer<Wide, Device>(&right_, right_elements);
+            ct::reserve_buffer<Wide, Device>(&left_, left_elements);
+            ct::reserve_buffer<Wide, Device>(&right_, right_elements);
             // Copy valid rows only: padding may be uninitialized.
             for (int j = 0; j < nx; ++j)
             {
                 const int64_t offset = static_cast<int64_t>(j) * ld;
-                Wide* destination = left_.template data<Wide>() + offset;
-                const T* source = x + offset;
+                Wide *destination = left_.template data<Wide>() + offset;
+                const T *source = x + offset;
                 base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
             }
             for (int j = 0; j < ny; ++j)
             {
                 const int64_t offset = static_cast<int64_t>(j) * ld;
-                Wide* destination = right_.template data<Wide>() + offset;
-                const T* source = y + offset;
+                Wide *destination = right_.template data<Wide>() + offset;
+                const T *source = y + offset;
                 base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
             }
             a = left_.template data<Wide>();
             b = right_.template data<Wide>();
         }
-        Wide* products = result;
+        Wide *products = result;
         if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
         {
-            linear_buffer<Wide, Device>(&products_, elements);
+            ct::reserve_buffer<Wide, Device>(&products_, elements);
             products = products_.template data<Wide>();
         }
         const Wide one(1);
@@ -440,19 +484,23 @@ void LinearAlgebra<T, Device>::cross_local_into(int ld, int dim, int nx, int ny,
 }
 
 template <typename T, typename Device>
-std::vector<std::complex<double>> LinearAlgebra<T, Device>::gram(int ld, int dim, int bands, const T* input)
+std::vector<std::complex<double>> LinearAlgebra<T, Device>::gram(
+    int ld,
+    int dim,
+    int bands,
+    const T *input)
 {
     ModuleBase::timer::start("LinearAlgebra", "gram");
     const int64_t elements = static_cast<int64_t>(bands) * bands;
     std::vector<Wide> result(elements, Wide(0));
     if (dim > 0 && bands > 0)
     {
-        const Wide* wide = reinterpret_cast<const Wide*>(input);
+        const Wide *wide = reinterpret_cast<const Wide *>(input);
         if (!std::is_same<T, Wide>::value)
         {
             const int64_t input_elements = static_cast<int64_t>(ld) * bands;
-            linear_buffer<Wide, Device>(&left_, input_elements);
-            Wide* converted = left_.template data<Wide>();
+            ct::reserve_buffer<Wide, Device>(&left_, input_elements);
+            Wide *converted = left_.template data<Wide>();
             // The existing conversion kernels use int indices, even though their wrappers accept size_t.
             if (ld == dim && input_elements <= std::numeric_limits<int>::max())
             {
@@ -464,19 +512,21 @@ std::vector<std::complex<double>> LinearAlgebra<T, Device>::gram(int ld, int dim
                 for (int band = 0; band < bands; ++band)
                 {
                     const int64_t offset = static_cast<int64_t>(band) * ld;
-                    Wide* destination = converted + offset;
-                    const T* source = input + offset;
+                    Wide *destination = converted + offset;
+                    const T *source = input + offset;
                     base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
                 }
             }
             wide = converted;
         }
-        linear_buffer<Wide, Device>(&products_, elements);
+        ct::reserve_buffer<Wide, Device>(&products_, elements);
         const Wide one(1);
         const Wide zero(0);
-        Wide* products = products_.template data<Wide>();
-        ModuleBase::gemm_op<Wide, Device>()('C', 'N', bands, bands, dim, &one, wide, ld, wide, ld, &zero, products, bands);
-        base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(result.data(), products, elements);
+        Wide *products = products_.template data<Wide>();
+        ModuleBase::gemm_op<Wide, Device>()(
+            'C', 'N', bands, bands, dim, &one, wide, ld, wide, ld, &zero, products, bands);
+        base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(
+            result.data(), products, elements);
     }
     reduce(&result);
     ModuleBase::timer::end("LinearAlgebra", "gram");
@@ -484,7 +534,11 @@ std::vector<std::complex<double>> LinearAlgebra<T, Device>::gram(int ld, int dim
 }
 
 template <typename T, typename Device>
-ct::Tensor LinearAlgebra<T, Device>::gram_tensor(int ld, int dim, int bands, const T* input)
+ct::Tensor LinearAlgebra<T, Device>::gram_tensor(
+    int ld,
+    int dim,
+    int bands,
+    const T *input)
 {
     ModuleBase::timer::Scope function_timer("LinearAlgebra", "gram_tensor");
     const int64_t count = static_cast<int64_t>(bands) * bands;
@@ -495,7 +549,11 @@ ct::Tensor LinearAlgebra<T, Device>::gram_tensor(int ld, int dim, int bands, con
 }
 
 template <typename T, typename Device>
-ct::Tensor LinearAlgebra<T, Device>::gram_root_tensor(int ld, int dim, int bands, const T* input)
+ct::Tensor LinearAlgebra<T, Device>::gram_root_tensor(
+    int ld,
+    int dim,
+    int bands,
+    const T *input)
 {
     ModuleBase::timer::Scope function_timer("LinearAlgebra", "gram_root_tensor");
     const int64_t elements = static_cast<int64_t>(bands) * bands;
@@ -522,7 +580,12 @@ ct::Tensor LinearAlgebra<T, Device>::gram_root_tensor(int ld, int dim, int bands
 }
 
 template <typename T, typename Device>
-void LinearAlgebra<T, Device>::gram_local_into(int ld, int dim, int bands, const T* input, Wide* result)
+void LinearAlgebra<T, Device>::gram_local_into(
+    int ld,
+    int dim,
+    int bands,
+    const T *input,
+    Wide *result)
 {
     const bool use_herk = std::is_same<Device, base_device::DEVICE_CPU>::value;
     const int64_t elements = static_cast<int64_t>(bands) * bands;
@@ -532,12 +595,12 @@ void LinearAlgebra<T, Device>::gram_local_into(int ld, int dim, int bands, const
     }
     if (dim > 0 && bands > 0)
     {
-        const Wide* wide = reinterpret_cast<const Wide*>(input);
+        const Wide *wide = reinterpret_cast<const Wide *>(input);
         if (!std::is_same<T, Wide>::value)
         {
             const int64_t input_elements = static_cast<int64_t>(ld) * bands;
-            linear_buffer<Wide, Device>(&left_, input_elements);
-            Wide* converted = left_.template data<Wide>();
+            ct::reserve_buffer<Wide, Device>(&left_, input_elements);
+            Wide *converted = left_.template data<Wide>();
             // Conversion kernels use int indices, although their wrappers accept size_t.
             if (ld == dim && input_elements <= std::numeric_limits<int>::max())
             {
@@ -549,17 +612,17 @@ void LinearAlgebra<T, Device>::gram_local_into(int ld, int dim, int bands, const
                 for (int band = 0; band < bands; ++band)
                 {
                     const int64_t offset = static_cast<int64_t>(band) * ld;
-                    Wide* destination = converted + offset;
-                    const T* source = input + offset;
+                    Wide *destination = converted + offset;
+                    const T *source = input + offset;
                     base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
                 }
             }
             wide = converted;
         }
-        Wide* products = result;
+        Wide *products = result;
         if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
         {
-            linear_buffer<Wide, Device>(&products_, elements);
+            ct::reserve_buffer<Wide, Device>(&products_, elements);
             products = products_.template data<Wide>();
         }
         if (use_herk)
@@ -570,8 +633,8 @@ void LinearAlgebra<T, Device>::gram_local_into(int ld, int dim, int bands, const
         {
             const Wide one(1);
             const Wide zero(0);
-            ModuleBase::gemm_op<Wide, Device>()('C', 'N', bands, bands, dim, &one,
-                                               wide, ld, wide, ld, &zero, products, bands);
+            ModuleBase::gemm_op<Wide, Device>()(
+                'C', 'N', bands, bands, dim, &one, wide, ld, wide, ld, &zero, products, bands);
         }
         if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
         {
@@ -588,33 +651,42 @@ void LinearAlgebra<T, Device>::gram_local_into(int ld, int dim, int bands, const
 }
 
 template <typename T, typename Device>
-void LinearAlgebra<T, Device>::expand(int ld, int dim, int nx, int ny, const T* x, const std::vector<Wide>& c, T* y, T beta)
+void LinearAlgebra<T, Device>::expand(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const std::vector<Wide> &c,
+    T *y,
+    T beta)
 {
     if (dim == 0 || nx == 0 || ny == 0)
     {
         return;
     }
     std::vector<T> narrow(c.begin(), c.end());
-    linear_buffer<T, Device>(&coefficients_, narrow.size());
-    T* coeff = coefficients_.template data<T>();
-    base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(coeff, narrow.data(), narrow.size());
+    ct::reserve_buffer<T, Device>(&coefficients_, narrow.size());
+    T *coeff = coefficients_.template data<T>();
+    base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(
+        coeff, narrow.data(), narrow.size());
     const T one(1);
     ModuleBase::gemm_op<T, Device>()('N', 'N', dim, ny, nx, &one, x, ld, coeff, nx, &beta, y, ld);
 }
 
 template <typename T, typename Device>
-const T* LinearAlgebra<T, Device>::prepare_coefficients(const Wide* coefficients, const int64_t count)
+const T *LinearAlgebra<T, Device>::prepare_coefficients(const Wide *coefficients, const int64_t count)
 {
     ModuleBase::timer::Scope function_timer("LinearAlgebra", "prepare_coefficients");
     if (count == 0)
     {
         return nullptr;
     }
-    linear_buffer<T, Device>(&coefficients_, count);
-    T* coeff = coefficients_.template data<T>();
+    ct::reserve_buffer<T, Device>(&coefficients_, count);
+    T *coeff = coefficients_.template data<T>();
     if (std::is_same<T, Wide>::value)
     {
-        const T* input = reinterpret_cast<const T*>(coefficients);
+        const T *input = reinterpret_cast<const T *>(coefficients);
         base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(coeff, input, count);
     }
     else
@@ -629,7 +701,15 @@ const T* LinearAlgebra<T, Device>::prepare_coefficients(const Wide* coefficients
 }
 
 template <typename T, typename Device>
-void LinearAlgebra<T, Device>::expand_prepared(int ld, int dim, int nx, int ny, const T* x, const T* c, T* y, T beta)
+void LinearAlgebra<T, Device>::expand_prepared(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const T *c,
+    T *y,
+    T beta)
 {
     ModuleBase::timer::Scope function_timer("LinearAlgebra", "expand_prepared");
     if (dim == 0 || nx == 0 || ny == 0)
@@ -643,9 +723,9 @@ void LinearAlgebra<T, Device>::expand_prepared(int ld, int dim, int nx, int ny, 
 template <typename T, typename Device>
 std::size_t LinearAlgebra<T, Device>::storage_bytes(const ct::DeviceType device) const
 {
-    const ct::Tensor* buffers[] = {&products_, &coefficients_, &left_, &right_, &native_products_};
+    const ct::Tensor *buffers[] = {&products_, &coefficients_, &left_, &right_, &native_products_};
     std::size_t bytes = 0;
-    for (const ct::Tensor* buffer : buffers)
+    for (const ct::Tensor *buffer : buffers)
     {
         if (buffer->device_type() == device)
         {

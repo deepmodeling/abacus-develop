@@ -39,12 +39,25 @@ class FS_Nonlocal_tools
         const ModuleBase::matrix &wg,
         const ModuleBase::matrix *p_ekb);
     ~FS_Nonlocal_tools();
+    /** @brief Load immutable endpoint projectors into the writable force workspace and reuse reduced overlaps. */
+    void load_orbs(
+        const int &ik,
+        const int &cols,
+        const int &ld,
+        const std::complex<FPTYPE> *beta,
+        const std::complex<FPTYPE> *proj);
 
     /**
-     * @brief calculate the projectors |beta>
-     *
+     * @brief Build projectors with a Hartree-unit momentum shift and a compact npw stride.
+     * @param a RT-TDDFT nonlocal momentum shift; zero for ground-state force and stress calculations.
+     * @param ion_vel RT-TDDFT nuclear velocities in type-major order and Hartree atomic units; non-RT callers pass an
+     * empty vector.
      */
-    void cal_vkb(const int &ik, const int &nbdall);
+    void cal_vkb(
+        const int &ik,
+        const int &nbdall,
+        const ModuleBase::Vector3<double> &a,
+        const std::vector<ModuleBase::Vector3<double>> &ion_vel);
 
     /**
      * @brief calculate the becp = <psi|beta> for all beta functions
@@ -163,6 +176,8 @@ class FS_Nonlocal_tools
      * @brief allocate the memory for the variables
      */
     void allocate_memory(const ModuleBase::matrix &wg, const ModuleBase::matrix *p_ekb);
+    /// Allocate the buffers used only by nonlocal stress derivatives.
+    void allocate_stress_memory();
     /**
      * @brief delete the memory for the variables
      */
@@ -183,7 +198,6 @@ class FS_Nonlocal_tools
     int nkb = 0;
     int nbands = 0;
 
-    int max_nh = 0;
     int max_npw = 0;
     int ntype = 0;
     bool nondiagonal = false;
@@ -212,7 +226,6 @@ class FS_Nonlocal_tools
     FPTYPE *d_ekb = nullptr;
     FPTYPE *gcar = nullptr;
     FPTYPE *deeq = nullptr;
-    FPTYPE *kvec_c = nullptr;
     FPTYPE *qq_nt = nullptr;
     /// --------------------- Key variable ---------------------
     /// borrow the memory from the vkb in VNL_in_pw to calculate vkb and dvkb
@@ -229,8 +242,6 @@ class FS_Nonlocal_tools
     std::complex<FPTYPE> *hd_sk = nullptr; // this->ucell->nat * npw
     /// allocate global memory on GPU device only
     FPTYPE *d_g_plus_k = nullptr;              // npw * 5
-    FPTYPE *d_pref = nullptr;                  // this->ucell->atoms[it].ncpp.nh
-    FPTYPE *d_gk = nullptr;                    // this->ucell->atoms[it].ncpp.nh * npw
     FPTYPE *d_vq_tab = nullptr;                // this->ucell->atoms[it].ncpp.nbeta * npw
     std::vector<int> dvkb_indexes;             // this->ucell->atoms[it].ncpp.nh * 4
     int *d_dvkb_indexes = nullptr;             // this->ucell->atoms[it].ncpp.nh * 4
@@ -270,7 +281,6 @@ class FS_Nonlocal_tools
     using cal_vq_op = hamilt::cal_vq_op<FPTYPE, Device>;
     using cal_vq_deri_op = hamilt::cal_vq_deri_op<FPTYPE, Device>;
 
-    using cal_vkb_op = hamilt::cal_vkb_op<FPTYPE, Device>;
     using cal_vkb_deri_op = hamilt::cal_vkb_deri_op<FPTYPE, Device>;
 };
 

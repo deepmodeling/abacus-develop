@@ -71,3 +71,5 @@ if(ENABLE_MPI)
     PROPERTIES PROCESSORS 2 TIMEOUT 120 ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 endif()
+
+addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)
