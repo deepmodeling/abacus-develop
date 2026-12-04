@@ -3,7 +3,9 @@
 #include <algorithm>
 #include "../chg_mix.h"
 #include "source_pw/module_pwdft/occ_mixer.h"
-#include "../chg_dmr.h"
+#ifdef __LCAO
+#include "source_estate/module_dm/dmr_mixing.h"
+#endif
 #include "../chg_drho.h"
 #include "../chg_drho_detail.h"
 #include "../chg_precond.h"
@@ -338,6 +340,7 @@ TEST_F(ChargeMixingTest, ModelChangeRestartsUomHistory)
     EXPECT_EQ(charge_mixing.get_rho_mdata().ndim_history, 0);
 }
 
+#ifdef __LCAO
 TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
 {
     cfg.mixing_mode = "plain";
@@ -346,7 +349,7 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
     Charge_Mixing charge_mixing;
     charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
     charge_mixing.init_mixing();
-    module_charge::init_mixing_dmr(charge_mixing.get_mixing(), charge_mixing.get_dmr_mdata(), 4,
+    module_dm::init_mixing_dmr(charge_mixing.get_mixing(), charge_mixing.get_dmr_mdata(), 4,
                                   charge_mixing.get_mixing_config());
     EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
     OccMatMixer occupation_mixer;
@@ -359,20 +362,30 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
     std::vector<double> dmr_in(4, 1.0);
     std::vector<double*> outputs(1, dmr_out.data());
     std::vector<const double*> inputs(1, dmr_in.data());
-    charge_mixing.mix_dmr(outputs, inputs, 4); // Initial equal histories: silent skip.
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata())) // Initial equal histories: silent skip.
+    {
+        module_dm::mix_dmr(outputs, inputs, 4, charge_mixing.get_mixing(),
+                           charge_mixing.get_dmr_mdata(), charge_mixing.get_mixing_config());
+    }
     EXPECT_EQ(dmr_out, std::vector<double>(4, 2.0));
     EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 0);
 
     Base_Mixing::Mixing_Data& rho = charge_mixing.get_rho_mdata();
     const std::vector<double> rho_out(rho.length, 1.0);
-    // Invalid gaps must warn without changing either auxiliary buffer or history.
+    // Invalid gaps must preserve both auxiliary buffers and histories.
     rho.push(rho_out.data());
     rho.push(rho_out.data());
+    EXPECT_FALSE(charge_mixing.has_equal_history(charge_mixing.get_dmr_mdata()));
+    EXPECT_FALSE(charge_mixing.has_equal_history(charge_mixing.get_uom_mdata()));
     if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
     {
         occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
     }
-    charge_mixing.mix_dmr(outputs, inputs, 4);
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()))
+    {
+        module_dm::mix_dmr(outputs, inputs, 4, charge_mixing.get_mixing(),
+                           charge_mixing.get_dmr_mdata(), charge_mixing.get_mixing_config());
+    }
     EXPECT_EQ(occupation, std::vector<double>(4, 2.0));
     EXPECT_EQ(dmr_out, occupation);
     EXPECT_EQ(saved, std::vector<double>(4, 1.0));
@@ -387,7 +400,11 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
         ASSERT_TRUE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
         std::fill(dmr_out.begin(), dmr_out.end(), 2.0);
         occupation.assign(4, 2.0);
-        charge_mixing.mix_dmr(outputs, inputs, 4);
+        if (charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()))
+        {
+            module_dm::mix_dmr(outputs, inputs, 4, charge_mixing.get_mixing(),
+                               charge_mixing.get_dmr_mdata(), charge_mixing.get_mixing_config());
+        }
         if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
         {
             occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
@@ -397,7 +414,11 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
         EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
         const std::vector<double> mixed = dmr_out;
         const int history = charge_mixing.get_dmr_mdata().ndim_history;
-        charge_mixing.mix_dmr(outputs, inputs, 4); // Consumed coefficients cannot mix twice.
+        if (charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata())) // Consumed coefficients cannot mix twice.
+        {
+            module_dm::mix_dmr(outputs, inputs, 4, charge_mixing.get_mixing(),
+                               charge_mixing.get_dmr_mdata(), charge_mixing.get_mixing_config());
+        }
         if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
         {
             occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
@@ -411,11 +432,17 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
         if (cycle == 0) { charge_mixing.mix_reset(); }
         else { charge_mixing.init_mixing(); }
         EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
-        charge_mixing.mix_dmr(outputs, inputs, 4); // Equal histories after either reset.
+        if (charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata())) // Equal histories after either reset.
+        {
+            module_dm::mix_dmr(outputs, inputs, 4, charge_mixing.get_mixing(),
+                               charge_mixing.get_dmr_mdata(), charge_mixing.get_mixing_config());
+        }
         EXPECT_EQ(dmr_out, mixed);
         EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 0);
     }
 }
+
+#endif
 
 TEST_F(ChargeMixingTest, MixResetClearsDmrHistory)
 {
@@ -426,8 +453,7 @@ TEST_F(ChargeMixingTest, MixResetClearsDmrHistory)
     charge_mixing.init_mixing();
 
     Base_Mixing::Mixing_Data& dmr_mdata = charge_mixing.get_dmr_mdata();
-    module_charge::init_mixing_dmr(charge_mixing.get_mixing(), dmr_mdata, 4,
-                                   charge_mixing.get_mixing_config());
+    charge_mixing.get_mixing()->init_mixing_data(dmr_mdata, 4, sizeof(double));
     const double dmr[4] = {1.0, 2.0, 3.0, 4.0};
     dmr_mdata.push(dmr);
     ASSERT_EQ(dmr_mdata.ndim_history, 1);

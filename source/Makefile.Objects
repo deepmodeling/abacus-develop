@@ -335,6 +335,7 @@ OBJS_ELECSTAT=elecstate.o\
 OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
       dm_routine.o\
       density_matrix.o\
+      dmr_mixing.o\
       dmr_init.o\
       dm_setter.o\
       dm_getter.o\
@@ -1035,7 +1036,6 @@ OBJS_SRCPW=h_ewald_pw.o\
     chg_extra.o\
     chg_mix.o\
     chg_mix_rho.o\
-    chg_dmr.o\
     chg_drho.o\
     chg_drho_inner.o\
     chg_precond.o\

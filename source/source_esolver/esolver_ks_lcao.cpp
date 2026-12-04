@@ -10,6 +10,7 @@
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_symm.h"
+#include "source_estate/module_dm/dmr_mixing.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
@@ -386,9 +387,16 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     ESolver_KS::iter_init(ucell, istep, iter);
 
     const int iter_limit = this->scf_iter_limit(istep);
-    const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
     const bool mixing_restarted = module_charge::chgmixing_ks_lcao(
-        iter, iter_limit, this->p_chgmix, nnr, *this->inp_);
+        iter, iter_limit, this->p_chgmix, *this->inp_);
+    if (mixing_restarted && this->inp_->mixing_dmr)
+    {
+        const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
+        module_dm::init_mixing_dmr(this->p_chgmix->get_mixing(),
+                                  this->p_chgmix->get_dmr_mdata(),
+                                  nnr,
+                                  this->p_chgmix->get_mixing_config());
+    }
     if (this->inp_->dft_plus_u)
     {
         if (iter == 1)
@@ -688,7 +696,19 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
                 dmr_in.push_back(dmr_save[is].data());
             }
             const int nnr = dmr_containers[0]->get_nnr();
-            this->p_chgmix->mix_dmr(dmr_out, dmr_in, nnr);
+            Base_Mixing::Mixing_Data& history = this->p_chgmix->get_dmr_mdata();
+            if (this->p_chgmix->has_fresh_coefficients(history))
+            {
+                module_dm::mix_dmr(dmr_out, dmr_in, nnr, this->p_chgmix->get_mixing(),
+                                   history, this->p_chgmix->get_mixing_config());
+            }
+            else if (!this->p_chgmix->has_equal_history(history))
+            {
+                ModuleBase::WARNING(
+                    "ESolver_KS_LCAO::iter_finish",
+                    "Charge and DMR mixing histories are out of sync. "
+                    "DMR mixing is skipped until the next mixing reset.");
+            }
         }
     }
 

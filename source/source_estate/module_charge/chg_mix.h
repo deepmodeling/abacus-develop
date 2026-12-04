@@ -17,9 +17,6 @@ class Charge_Mixing
   /// 1. set_mixing() to set all private mixing parameters
   /// 2. init_mixing() to initialize mixing, including allocating memory for mixing data and reset mixing
   /// 3. mix_rho() to mix charge density
-  /// 4. mix_dmr() to check coefficient availability and mix real-space density matrices
-  /// This class supplies its owned algorithm, history and configuration to the
-  /// stateless numerical kernel in chg_dmr.h; DMR initialization remains explicit.
   /// how to use it:
   /// you can (re)start a mixing by calling set_mixing() and init_mixing() before calling mix_rho()
 
@@ -58,12 +55,6 @@ class Charge_Mixing
      * @param chr pointer of Charge object
      */
     void mix_rho(Charge* chr);
-
-    /// Mix contiguous per-spin DMR buffers using fresh charge coefficients.
-    /// Equal histories skip silently; invalid gaps warn and preserve unmixed DMR.
-    void mix_dmr(const std::vector<double*>& dmr_out,
-                 const std::vector<const double*>& dmr_in,
-                 const int nnr);
 
     /// Auxiliary histories consume each fresh charge coefficient set once.
     /// These trivial queries are inline so lightweight auxiliary mixers need
@@ -110,7 +101,7 @@ class Charge_Mixing
      * @brief mutable access to the real-space density-matrix mixing history
      *
      * The history buffer is owned by Charge_Mixing and driven by the
-     * stateless module_charge::init_mixing_dmr/mix_dmr functions in chg_dmr.h.
+     * stateless module_dm::init_mixing_dmr/mix_dmr functions in module_dm.
      */
     Base_Mixing::Mixing_Data& get_dmr_mdata() {return dmr_mdata;}
 

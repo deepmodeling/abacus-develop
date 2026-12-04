@@ -1,5 +1,4 @@
 #include "chg_mix.h"
-#include "chg_dmr.h"
 #include "chg_drho.h"
 #include "chg_precond.h"
 #include "chg_rho_detail.h"
@@ -12,7 +11,6 @@
 
 #include "source_base/module_mixing/broyden_mixing.h"
 #include "source_base/module_mixing/pulay_mixing.h"
-#include "source_base/parallel_common.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 
@@ -298,23 +296,4 @@ bool Charge_Mixing::if_scf_oscillate(const int iteration, const double drho,
     }
 
     return false;
-}
-
-void Charge_Mixing::mix_dmr(const std::vector<double*>& dmr_out,
-                            const std::vector<const double*>& dmr_in,
-                            const int nnr)
-{
-    if (!this->has_fresh_coefficients(this->dmr_mdata))
-    {
-        if (!this->has_equal_history(this->dmr_mdata))
-        {
-            ModuleBase::WARNING(
-                "Charge_Mixing::mix_dmr",
-                "Charge and DMR mixing histories are out of sync. "
-                "DMR mixing is skipped until the next mixing reset.");
-        }
-
-        return;
-    }
-    module_charge::mix_dmr(dmr_out, dmr_in, nnr, this->mixing.get(), this->dmr_mdata, this->cfg_);
 }

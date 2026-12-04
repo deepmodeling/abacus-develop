@@ -59,11 +59,10 @@ bool chgmixing_ks_pw(const int iter,
         Charge_Mixing* p_chgmix,
         const Input_para& inp); // input parameters
 
-/// Prepare LCAO mixing/DMR history and report the same restart event.
+/// Prepare LCAO charge mixing and report the same restart event.
 bool chgmixing_ks_lcao(const int iter, // scf iteration number
         const int iter_limit,
         Charge_Mixing* p_chgmix, // charge mixing class
-        const int nnr, // dimension of density matrix
         const Input_para& inp); // input parameters
 
 }

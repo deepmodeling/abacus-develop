@@ -87,7 +87,7 @@ TEST_F(ChgRoutineTest, ChgmixingKsLcaoIter1SetsRestartStep)
     inp.mixing_restart = 0.0;
     inp.dft_plus_u = false;
 
-    EXPECT_FALSE(module_charge::chgmixing_ks_lcao(1, inp.scf_nmax, &cm, 0, inp));
+    EXPECT_FALSE(module_charge::chgmixing_ks_lcao(1, inp.scf_nmax, &cm, inp));
 
     EXPECT_EQ(cm.mixing_restart_step, inp.scf_nmax + 1);
 }
