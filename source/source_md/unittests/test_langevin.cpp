@@ -54,7 +54,7 @@ class Langevin_test : public testing::Test
         decomp.init(ModuleBase::world_comm_domain(), mdcell.latvec(), mdcell.lat0(), 0.0, 0.0);
         p_esolver->before_all_runners(mdcell, inp);
         mdrun = new Langevin(inp.mdp, inp.cal_stress, inp.init_vel, /*my_rank=*/0, mdcell);
-        mdrun->setup(p_esolver, readin_dir, decomp);
+        mdrun->setup(p_esolver, decomp);
     }
 
     void TearDown()

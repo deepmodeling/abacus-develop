@@ -19,13 +19,20 @@ namespace
 class TDEFieldIOTest : public testing::Test
 {
   protected:
+    const std::string log_path_ = testing::TempDir() + "td_efield_io.log";
+    std::ofstream log_;
+
     void SetUp() override
     {
         clean_output_files();
+        log_.open(log_path_);
+        ASSERT_TRUE(log_.is_open());
     }
 
     void TearDown() override
     {
+        log_.close();
+        std::remove(log_path_.c_str());
         clean_output_files();
     }
 
@@ -44,7 +51,7 @@ class TDEFieldIOTest : public testing::Test
         std::remove((output_prefix_ + "efield_total.txt").c_str());
     }
 
-    std::shared_ptr<elecstate::TDFieldManager> create_manager(const std::vector<double>& amplitudes) const
+    std::shared_ptr<elecstate::TDFieldManager> create_manager(const std::vector<double> &amplitudes) const
     {
         Input_para input;
         input.td_vext = true;
@@ -93,14 +100,14 @@ TEST_F(TDEFieldIOTest, FreshCalculationTruncatesAndUsesOneBasedFiles)
     }
 
     std::shared_ptr<elecstate::TDFieldManager> manager = create_manager({2.0, 3.0});
-    ModuleIO::prep_td_field_out(output_prefix_, manager->fields().size(), false);
+    ModuleIO::init_efield_out(output_prefix_, *manager, false, &log_);
     EXPECT_TRUE(read_samples(1).empty());
     EXPECT_TRUE(read_samples(2).empty());
 
     manager->prepare_sample(0);
-    ModuleIO::write_td_field(*manager, output_prefix_);
+    ModuleIO::append_efield(*manager, output_prefix_);
     manager->prepare_sample(1);
-    ModuleIO::write_td_field(*manager, output_prefix_);
+    ModuleIO::append_efield(*manager, output_prefix_);
 
     const std::vector<std::pair<double, double>> samples_1 = read_samples(1);
     const std::vector<std::pair<double, double>> samples_2 = read_samples(2);
@@ -126,10 +133,10 @@ TEST_F(TDEFieldIOTest, RestartPreservesExistingSamples)
     }
 
     std::shared_ptr<elecstate::TDFieldManager> manager = create_manager({4.0});
-    ModuleIO::prep_td_field_out(output_prefix_, manager->fields().size(), true);
+    ModuleIO::init_efield_out(output_prefix_, *manager, true, &log_);
     const int next_step = manager->current_step() + 1;
     manager->prepare_sample(next_step);
-    ModuleIO::write_td_field(*manager, output_prefix_);
+    ModuleIO::append_efield(*manager, output_prefix_);
 
     const std::vector<std::pair<double, double>> samples = read_samples(1);
     ASSERT_EQ(samples.size(), 2U);
@@ -148,14 +155,14 @@ TEST_F(TDEFieldIOTest, ReportsOutputOpenFailures)
     const std::string invalid_directory = blocking_path_ + "/";
     std::shared_ptr<elecstate::TDFieldManager> manager = create_manager({4.0});
 
-    EXPECT_EXIT(ModuleIO::prep_td_field_out(invalid_directory, manager->fields().size(), false), testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(ModuleIO::init_efield_out(invalid_directory, *manager, false, &log_), testing::ExitedWithCode(1), "");
 
     const int next_step = manager->current_step() + 1;
     manager->prepare_sample(next_step);
-    EXPECT_EXIT(ModuleIO::write_td_field(*manager, invalid_directory), testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(ModuleIO::append_efield(*manager, invalid_directory), testing::ExitedWithCode(1), "");
 }
 
-TEST(TDEFieldIO, TwoPeriodicDipoles)
+TEST_F(TDEFieldIOTest, TwoPeriodicDipoles)
 {
     Input_para input;
     input.td_vext = true;
@@ -169,20 +176,19 @@ TEST(TDEFieldIO, TwoPeriodicDipoles)
     input.td_dipole_width = {0.5, 0.75};
     input.td_heavi_t0 = {2.0, 2.0};
     input.td_dipole_moment = {-0.25, 3.0};
-    const auto manager = elecstate::create_td_field_manager(input);
+    const std::shared_ptr<elecstate::TDFieldManager> manager = elecstate::create_td_field_manager(input);
     const std::string prefix = testing::TempDir() + "mixed_periodic_td_";
-    std::ostringstream log;
-    ModuleIO::prep_td_field_out(prefix, *manager, false, log);
+    ModuleIO::init_efield_out(prefix, *manager, false, &log_);
     manager->prepare_sample(0);
     manager->prepare_sample(1);
-    const auto full = manager->field_state();
-    const auto half = manager->subinterval(full, 0, 2);
+    const elecstate::TDFieldState full = manager->field_state();
+    const elecstate::TDFieldState half = manager->subinterval(full, 0, 2);
     manager->bind_field(half);
     EXPECT_DOUBLE_EQ(manager->field_vals_ha()[0], -0.25);
     EXPECT_DOUBLE_EQ(manager->field_vals_ha()[1], 3.0);
     EXPECT_DOUBLE_EQ(manager->efield_ha()[0], 0.0);
     manager->bind_field(full);
-    ModuleIO::write_td_field(*manager, prefix);
+    ModuleIO::append_efield(*manager, prefix);
 
     const std::string dipole_path = prefix + "dfield_1.txt";
     const std::string field_path = prefix + "dfield_2.txt";
@@ -206,7 +212,11 @@ TEST(TDEFieldIO, TwoPeriodicDipoles)
     EXPECT_DOUBLE_EQ(value, 3.0);
     ASSERT_TRUE(total >> time >> value);
     EXPECT_DOUBLE_EQ(value, 0.0);
-    EXPECT_NE(log.str().find(dipole_path), std::string::npos);
+    log_.flush();
+    std::ifstream log_input(log_path_.c_str());
+    std::ostringstream log_text;
+    log_text << log_input.rdbuf();
+    EXPECT_NE(log_text.str().find(dipole_path), std::string::npos);
     std::remove(dipole_path.c_str());
     std::remove(field_path.c_str());
     std::remove(total_path.c_str());
