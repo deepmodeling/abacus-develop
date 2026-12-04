@@ -39,7 +39,9 @@ void ReadInput::item_deepks()
             "A positive value additionally saves the first electronic "
             "state and every deepks_out_freq_elec steps. Applies to both direct and gradient labels. "
             "Intermediate states contain electronic quantities and their "
-            "precalculation operators. Converged SCF states produce final labels; an unconverged final state is saved "
+            "precalculation operators. If convergence occurs on a scheduled output step, that state is written "
+            "only as final labels, without an additional intermediate-state output. "
+            "Converged SCF states produce final labels; an unconverged final state is saved "
             "with the _efinal suffix. Force and stress labels follow the corresponding postprocessing calculations "
             "when enabled, including unconverged SCF runs.";
         item.default_value = "0";
