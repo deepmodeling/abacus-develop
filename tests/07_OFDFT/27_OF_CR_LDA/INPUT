@@ -5,6 +5,8 @@ calculation       cell-relax
 esolver_type      ofdft
 pseudo_dir        ../../PP_ORB
 pseudo_rcut       16
+cal_force         1
+cal_stress        1
 #out_stru        1
 
 #Parameters (2.Iteration)
