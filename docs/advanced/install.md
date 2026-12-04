@@ -11,6 +11,13 @@ The [ELPA](https://elpa.mpcdf.mpg.de/) library provides highly efficient and hig
 
 To build ABACUS with ELPA support, pass `-DENABLE_ELPA=ON` to CMake.
 
+For AMD GPUs and DCUs, build ELPA 2024.03.001 or later with `--enable-amd-gpu`
+and make its pkg-config directory available through `PKG_CONFIG_PATH`. Configure ABACUS
+with `-DENABLE_MPI=ON -DENABLE_LCAO=ON -DENABLE_ELPA=ON -DUSE_ROCM=ON`.
+Select `basis_type lcao`, `ks_solver elpa`, and `device gpu` in INPUT.
+For a distributed single-k-point solve, set `kpar 1` and launch one MPI rank
+per GPU.
+
 ## Build with Libxc
 
 ABACUS use exchange-correlation functionals by default. However, for some functionals (such as HSE hybrid functional), Libxc is required.
