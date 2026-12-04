@@ -98,6 +98,10 @@ record_compare_result() {
   accuracy=${5:-8}
   use_abs=${6:-0}
   compare_type=${7:-}
+  local tolerance_args=()
+  if [ -n "${8:-}" ]; then
+    tolerance_args=(-tol "$8")
+  fi
 
   if [ ! -f "$ref_file" ] || [ ! -f "$cal_file" ]; then
     record_compare_status "$result_file" "$result_key" 1
@@ -106,13 +110,13 @@ record_compare_result() {
 
   if [ -n "$compare_type" ]; then
     if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" \
-      -abs "$use_abs" -com_type "$compare_type"; then
+      -abs "$use_abs" -com_type "$compare_type" "${tolerance_args[@]}"; then
       compare_status=0
     else
       compare_status=$?
     fi
   else
-    if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" -abs "$use_abs"; then
+    if python3 "$COMPARE_SCRIPT" "$ref_file" "$cal_file" "$accuracy" -abs "$use_abs" "${tolerance_args[@]}"; then
       compare_status=0
     else
       compare_status=$?

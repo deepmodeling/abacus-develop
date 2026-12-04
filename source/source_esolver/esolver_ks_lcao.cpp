@@ -170,9 +170,6 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ModuleBase::TITLE("ESolver_KS_LCAO", "before_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "before_scf");
 
-    // Record the ionic step (not output_step) for provenance headers written in after_all_runners.
-    this->istep_ = istep;
-
     //! 1) call before_scf() of ESolver_KS.
     // The base preparation uses this index only for initial charge output.
     ESolver_KS::before_scf(ucell, output_step);
@@ -689,6 +686,7 @@ void ESolver_KS_LCAO<TK, TR>::after_scf(UnitCell &ucell, const int istep, const 
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "after_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "after_scf");
+    this->istep_ = istep;
 
     hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 

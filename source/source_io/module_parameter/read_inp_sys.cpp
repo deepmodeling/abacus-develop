@@ -235,6 +235,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("esolver_type");
+        item.domain.add_requirement("esolver_type==tddft", "calculation==md and basis_type in [pw, lcao]");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
         item.type = "String";
@@ -261,10 +262,6 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
             {
                 const std::string warningstr = nofound_str(esolver_types, "esolver_type");
                 ModuleBase::WARNING_QUIT("ReadInput", warningstr);
-            }
-            if (para.input.esolver_type == "tddft" && para.input.calculation != "md")
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "esolver_type=tddft requires calculation=md.");
             }
             if (para.input.esolver_type == "dp" || para.input.esolver_type == "nep"
                 || para.input.esolver_type == "snap")

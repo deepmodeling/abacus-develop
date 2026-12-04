@@ -492,8 +492,8 @@ TEST_F(TestSrcPWVnlMultiDevice, cal_vnl_op_cpu)
 
     hamilt::cal_vnl_op<double, base_device::DEVICE_CPU>()(
         cpu_ctx, ntype, npw, npwx, nhm, tab_2, tab_3, atom_na.data(), atom_nb.data(), atom_nh.data(), DQ, tpiba,
-        NEG_IMAG_UNIT, gk.data(), ylm.data(), indv.data(), nhtol.data(), nhtolm.data(), tab.data(), vkb1.data(),
-        sk.data(), vkb.data());
+        NEG_IMAG_UNIT, gk.data(), ylm.data(), indv.data(), nhtol.data(), nhtolm.data(), tab.data(), nullptr,
+        vkb1.data(), sk.data(), vkb.data());
 
     for (int ii = 0; ii < vkb.size(); ii++)
     {
@@ -541,7 +541,7 @@ TEST_F(TestSrcPWVnlMultiDevice, cal_vnl_op_gpu)
 
     hamilt::cal_vnl_op<double, base_device::DEVICE_GPU>()(
         gpu_ctx, ntype, npw, npwx, nhm, tab_2, tab_3, d_atom_na, d_atom_nb, d_atom_nh, DQ, tpiba, NEG_IMAG_UNIT, d_gk,
-        d_ylm, d_indv, d_nhtol, d_nhtolm, d_tab, d_vkb1, d_sk, d_vkb);
+        d_ylm, d_indv, d_nhtol, d_nhtolm, d_tab, nullptr, d_vkb1, d_sk, d_vkb);
 
     syncmem_complex_d2h_op()(vkb.data(), d_vkb, vkb.size());
 

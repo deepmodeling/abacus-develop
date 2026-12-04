@@ -1,9 +1,13 @@
-etotref -218.4046782984434
-etotperatomref -109.2023391492
+etotref -218.3113352204177
+etotperatomref -109.1556676102
+totalforceref 5.368846
 Comparemag_tot_txt_pass 0
 Comparemag_atom_txt_pass 0
 Comparetorque_tot_txt_pass 0
 Comparetorque_atom_txt_pass 0
 Comparespincur_tot_txt_pass 0
 CompareCurrent_pass 0
-totaltimeref 1.29
+Comparetd_energy_txt_pass 0
+Comparecurrent_ion_txt_pass 0
+Comparecurrent_eion_txt_pass 0
+totaltimeref 2.42
