@@ -1,3 +1,0 @@
-Test truncated Newton (of_method=tn) in OFDFT.
-System Al1 (1 atom); calc=scf, symmetry=1, of_kinetic=wt, ecutwfc=20, Gamma 1x1x1.
-Files - refs: result.ref.

@@ -23,7 +23,6 @@ opt_wt_lps_bspline
 opt_wt_read_kernel
 opt_wt_rho0
 opt_wt_tf_weight
-opt_wt_tn
 opt_wt_vw_weight
 opt_xwm
 opt_xwm_para
