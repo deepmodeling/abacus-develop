@@ -1,3 +1,0 @@
-Test WT with strict energy convergence (of_conv=energy, of_tole=2e-8 Ry); checks energy only.
-System Al1 (1 atom); calc=scf, symmetry=1, of_method=tn, ecutwfc=20, Gamma 1x1x1.
-Files - refs: result.ref.
