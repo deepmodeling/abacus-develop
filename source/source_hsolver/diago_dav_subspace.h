@@ -154,6 +154,18 @@ class Diago_DavSubspace
                      std::vector<Real>* eigenvalue_iter,
                      T* vcc);
 
+    // Retry path for a failed single-precision GPU generalized subspace solve:
+    // rebuilds the subspace matrices in double precision and applies canonical
+    // orthogonalization to the rank-deficient overlap.
+    void diag_zhegvx_dp_fallback(const int& nbase,
+                                 const int& nband,
+                                 std::vector<Real>* eigenvalue_iter);
+
+    // Direct buffer-level access to the subspace eigensolver entry for
+    // unittests/test_diago_dav_subspace.cpp; production callers go through
+    // diag().
+    friend class DavSubspaceFallbackTestAccess;
+
     int diag_once(const HSOperator<T, Device>& op,
                   T* psi_in,
                   const int psi_in_dmax,

@@ -53,14 +53,14 @@ TEST_F(TestKEDFVW, PeriodicEnergyMatchesAnalyticIntegral)
     //          = weight * volume * amplitude^2 / 2 for wave number one.
     double* input[] = {phi.data()};
     const double expected = weight * volume * amplitude * amplitude / 2.0;
-    EXPECT_NEAR(kedf.get_energy(input, &basis), expected, 1e-10);
+    EXPECT_NEAR(kedf.get_energy(input, &basis, 1), expected, 1e-10);
     EXPECT_NEAR(kedf.vw_energy, expected, 1e-10);
 
     for (double& value : phi)
     {
         value = -value;
     }
-    EXPECT_NEAR(kedf.get_energy(input, &basis), expected, 1e-10);
+    EXPECT_NEAR(kedf.get_energy(input, &basis, 1), expected, 1e-10);
 }
 
 TEST_F(TestKEDFVW, PeriodicEnergyDensityMatchesNegativeLaplacian)

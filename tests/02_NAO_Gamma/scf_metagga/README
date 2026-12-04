@@ -1,1 +1,3 @@
-scan functional test in LCAO base : system Si2, force and stress are tested
+Test SCAN meta-GGA functional on Si2; checks energy/force/stress, gamma-only.
+System Si2 (2 atoms); calc=scf, force, stress, ecutwfc=10, Gamma-only.
+Files - refs: result.ref.

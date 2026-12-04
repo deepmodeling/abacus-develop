@@ -173,19 +173,21 @@ void DFPT_PW::Impl::stash_converged_disp_response(
     // drho slots have moved on; only needed when some species carries
     // a nonlinear core correction (skip the 3*nat*npw complex copies
     // for coreless runs)
-    bool nlcc_any_solve = false;
-    for (int it = 0; it < ucell_->ntype; ++it)
     {
-        if (ucell_->atoms[it].ncpp.nlcc)
+        bool nlcc_any_solve = false;
+        for (int it = 0; it < ucell_->ntype; ++it)
         {
-            nlcc_any_solve = true;
-            break;
+            if (ucell_->atoms[it].ncpp.nlcc)
+            {
+                nlcc_any_solve = true;
+                break;
+            }
         }
-    }
-    if (nlcc_any_solve)
-    {
-        const std::vector<std::complex<double>> drho_conv = data_.get_drho_g(q_idx, 0);
-        data_.set_drho_disp(iat, idir, drho_conv);
+        if (nlcc_any_solve)
+        {
+            const std::vector<std::complex<double>> drho_conv = data_.get_drho_g(q_idx, 0);
+            data_.set_drho_disp(iat, idir, drho_conv);
+        }
     }
     std::vector<std::vector<std::vector<std::complex<double>>>> disp(
         nk, std::vector<std::vector<std::complex<double>>>(nbands));
@@ -223,10 +225,7 @@ void debug_iter_snapshot(
 }
 
 void debug_h_consistency(
-    DFPT_HamiltShift &h,
-    const std::vector<std::vector<std::complex<double>>> &occ_k,
-    const ModuleBase::matrix &eig,
-    int ikq)
+    DFPT_HamiltShift &h, const std::vector<std::vector<std::complex<double>>> &occ_k, const std::vector<double> &eig)
 {
     std::cout << "DBG occ_kq nstates=" << occ_k.size() << std::endl;
     for (size_t m = 0; m < occ_k.size(); ++m)
@@ -240,7 +239,7 @@ void debug_h_consistency(
             dot += std::conj(occ_k[m][i]) * hp[i];
         }
         std::cout << "DBG   <psi_" << m << "|H|psi_" << m << "> = " << dot.real() << " + i " << dot.imag()
-                  << "  (GS eig " << eig(ikq, static_cast<int>(m)) << ")" << std::endl;
+                  << "  (nscf eig " << (m < eig.size() ? eig[m] : 0.0) << ")" << std::endl;
         std::cout << "DBG   <psi_" << m << "|T+Vnl|psi_" << m << "> = " << h.debug_t_vnl(occ_k[m]) << std::endl;
         std::cout << "DBG   <psi_" << m << "|V(wfc-path)|psi_" << m << "> = " << h.debug_v_wfc(occ_k[m]) << std::endl;
     }
@@ -249,6 +248,15 @@ void debug_h_consistency(
 } // namespace
 
 double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
+{
+    return solve_displacement(q_idx, iat, idir, std::vector<std::complex<double>>());
+}
+
+double DFPT_PW::Impl::solve_displacement(
+    int q_idx,
+    int iat,
+    int idir,
+    const std::vector<std::complex<double>> &v_sc_seed)
 {
     ModuleBase::TITLE("DFPT_PW", "solve_displacement");
     ModuleBase::timer::start("DFPT_PW", "solve_displacement");
@@ -290,6 +298,20 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
     // the plain density mixing
     const bool vsc_mode = (mix_type_ == "v_sc_plain" || mix_type_ == "v_sc_broyden");
     std::vector<std::complex<double>> v_sc_in_r(nrxx, std::complex<double>(0.0, 0.0));
+    if (!v_sc_seed.empty())
+    {
+        // symmetry-reduced restart: the screening potential starts from
+        // the projected orbit average of the previous outer pass instead
+        // of zero (the nosym path passes the empty seed and is unchanged)
+        if (static_cast<int>(v_sc_seed.size()) == nrxx)
+        {
+            v_sc_in_r = v_sc_seed;
+        }
+        else
+        {
+            ModuleBase::WARNING("DFPT_PW::solve_displacement", "v_sc seed size mismatch; ignoring");
+        }
+    }
     // v_sc Broyden: a separate instance from the density Broyden because
     // the array length differs (nrxx real-space potential vs npw G-space
     // density); init and bind the Mixing_Data once per displacement cycle
@@ -344,7 +366,7 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
                 last_q_ = q_idx;
                 if (dbg)
                 {
-                    debug_h_consistency(*hamilt_, occ_kq_[ik], eig_, ikq_of_k_[ik]);
+                    debug_h_consistency(*hamilt_, occ_kq_[ik], eig_kq_[ik]);
                 }
             }
             for (int ib = 0; ib < nbands; ++ib)

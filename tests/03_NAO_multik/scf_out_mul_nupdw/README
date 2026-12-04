@@ -1,1 +1,3 @@
-test diamond Si with one additional electron, nspin=2, symmetry=on, nupdown = 0
+Test Mulliken analysis on charged Si (one extra electron, nspin=2, nupdown=0).
+System Si2 (2 atoms); calc=scf, nspin=2, symmetry=1, ecutwfc=10, Gamma 1x1x2.
+Files - refs: mulliken.txt.ref, result.ref.

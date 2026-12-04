@@ -156,9 +156,7 @@ void print_force_parts(const UnitCell& ucell,
         }
     }
 
-    GlobalV::ofs_running << "\n PARTS OF FORCE: " << std::endl;
-    GlobalV::ofs_running << std::setiosflags(std::ios::showpos);
-    GlobalV::ofs_running << std::setiosflags(std::ios::fixed) << std::setprecision(8) << std::endl;
+    GlobalV::ofs_running << "\n PARTS OF FORCE: \n\n";
     ModuleIO::print_force(GlobalV::ofs_running, ucell, "OVERLAP    FORCE", parts.foverlap, false);
     ModuleIO::print_force(GlobalV::ofs_running, ucell, "TVNL_DPHI  force", parts.ftvnl_dphi, false);
     ModuleIO::print_force(GlobalV::ofs_running, ucell, "VNL_DBETA  force", parts.fvnl_dbeta, false);
@@ -241,11 +239,12 @@ void assemble_print_force(const UnitCell& ucell,
                           ModuleSymmetry::Symmetry* symm,
                           const std::string& dpks_out_type,
                           const LCAOForceParts& parts,
+                          const bool dipole_gauge,
                           const double force_threshold,
                           ModuleBase::matrix& fcs)
 {
     const int nat = ucell.nat;
-    const auto& input = PARAM.inp;
+    const Input_para& input = PARAM.inp;
     //---------------------------------
     // sum all parts of force!
     //---------------------------------
@@ -275,7 +274,9 @@ void assemble_print_force(const UnitCell& ucell,
     // uniform shift: the resulting fcs is identical to the previous ordering.
     // Net force is evaluated after symmetrization and before the uniform shift.
     const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(nat, fcs);
-    if (!(input.gate_flag || input.efield_flag))
+    // A spatially varying dipole field can exert a net force on the ions.
+    const bool preserve_net_force = input.gate_flag || input.efield_flag || (input.td_vext && dipole_gauge);
+    if (!preserve_net_force)
     {
         ModuleBase::remove_net_force(nat, fcs);
     }
@@ -283,18 +284,25 @@ void assemble_print_force(const UnitCell& ucell,
     // compute forces using the DeePKS model
     DeePKS_domain::write_forces(fcs, parts.fvnl_dalpha, dpks_out_type, input);
 
-    if (input.calculation == "md")
-    {
-        return;
-    }
     if (istestf)
     {
         print_force_parts(ucell, vdw_result, parts);
     }
-    GlobalV::ofs_running << std::setiosflags(std::ios::left);
+    // The coupled LR solver reports the ground-state force with the LR forces.
+    if (input.esolver_type != "ks-lr")
+    {
+        ModuleIO::print_force(GlobalV::ofs_running, ucell, "TOTAL-FORCE (eV/Angstrom)", fcs, false);
+    }
+    if (input.calculation == "md")
+    {
+        return;
+    }
 
-    // this->printforce_total(ry, istestf, fcs);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "TOTAL-FORCE (eV/Angstrom)", fcs, false);
+    GlobalV::ofs_running << std::setiosflags(std::ios::left);
+    if (istestf)
+    {
+        GlobalV::ofs_running << std::showpos << std::fixed << std::setprecision(8);
+    }
     ModuleIO::print_net_force(GlobalV::ofs_running, net_force);
     if (istestf)
     {
@@ -311,7 +319,7 @@ void assemble_print_stress(const UnitCell& ucell,
                            const LCAOStressParts& sparts,
                            ModuleBase::matrix& scs)
 {
-    const auto& input = PARAM.inp;
+    const Input_para &input = PARAM.inp;
     for (int i = 0; i < 3; i++)
     {
         for (int j = 0; j < 3; j++)

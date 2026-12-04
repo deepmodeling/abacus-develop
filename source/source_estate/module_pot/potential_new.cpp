@@ -25,8 +25,8 @@ Potential::Potential(const ModulePW::PW_Basis* rho_basis_in,
                      surchem* solvent_in,
                      double* etxc_in,
                      double* vtxc_in,
-                     VSep* vsep_cell_in)
-    : ucell_(ucell_in), vloc_(vloc_in), structure_factors_(structure_factors_in), solvent_(solvent_in), vsep_cell(vsep_cell_in),
+                     const std::vector<double>* vsep_r_in)
+    : ucell_(ucell_in), vloc_(vloc_in), structure_factors_(structure_factors_in), solvent_(solvent_in), vsep_r_(vsep_r_in),
       etxc_(etxc_in), vtxc_(vtxc_in)
 {
     this->rho_basis_ = rho_basis_in;
@@ -448,6 +448,29 @@ std::vector<SolventGridField> Potential::sol_out_fields() const
         component->add_sol_fields(fields);
     }
     return fields;
+}
+
+void Potential::td_field_energy(const Charge &charge, double *electronic, double *ionic) const
+{
+    *electronic = 0.0;
+    *ionic = 0.0;
+    for (const PotBase *component : components)
+    {
+        double component_elec = 0.0;
+        double component_ion = 0.0;
+        component->field_energy(charge, &component_elec, &component_ion);
+        *electronic += component_elec;
+        *ionic += component_ion;
+    }
+}
+
+void Potential::td_field_force(const UnitCell &cell, ModuleBase::matrix *force) const
+{
+    force->zero_out();
+    for (const PotBase *component : components)
+    {
+        component->add_field_force(cell, force);
+    }
 }
 
 } // namespace elecstate

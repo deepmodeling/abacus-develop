@@ -2,6 +2,9 @@
 #include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+#include "source_lcao/module_dftu/dftu_dc_check.h"
+#include <iomanip>
+#include <limits>
 namespace ModuleIO
 {
 void ReadInput::item_exx()
@@ -56,6 +59,23 @@ void ReadInput::item_exx()
             }
         };
         sync_stringvec(input.exx_fock_alpha, para.input.exx_fock_alpha.size(), "");
+        this->add_item(item);
+    }
+    {
+        Input_Item item("init_exx");
+        item.annotation = "read the EXX Hamiltonian Hexx(R) and E_exx from a CSR file";
+        item.category = "Exact Exchange (Common)";
+        item.type = "String";
+        item.description = R"(This variable controls whether the exact-exchange Hamiltonian matrix Hexx(R) and the corresponding EXX energy are read back from a previously written CSR file, so that a new SCF run can skip rebuilding Hexx(R) in the first outer loop.
+
+* none: do not read Hexx(R) from file.
+* file: read hrs{is}_exx.csr (one file per spin channel, is = 1, 2, ...) from the directory specified by read_file_dir, together with the E_exx value embedded in the CSR header. The calculation stops with an error if the file or the E_exx field is missing. Only available for LCAO calculations with exact exchange, and it is the read counterpart of out_mat_exx = 1.
+  * out_app_flag = 0: the fixed file name is written and holds a single frame, so it can be read directly.
+  * out_app_flag = 1: the fixed file name is kept, but later ionic steps are appended to it, so init_exx = file rejects a multi-frame file; provide a single-frame copy instead.
+  * out_app_flag = 2: a numbered hrs{is}g{step}_exx.csr is written and the fixed file name is absent; copy or rename the desired frame to hrs{is}_exx.csr.)";
+        item.default_value = "none";
+        read_sync_string(input.init_exx);
+        item.domain.set_choices({"none", "file"});
         this->add_item(item);
     }
     {
@@ -748,6 +768,55 @@ void ReadInput::item_dftu()
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "WRONG ARGUMENTS, DFT+U with PW base only supports nspin=1/2/4");
                 }
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("dftu_dc");
+        item.domain.set_choices({"fll", "amf", "mixed"});
+        item.annotation = "double counting for radius-adjustable Full Ueff DFT+U";
+        item.category = "DFT+U correction";
+        item.type = "String";
+        item.default_value = "fll";
+        item.unit = "";
+        item.description = R"(Double counting: `fll` preserves the legacy path; `amf` and `mixed` opt into a Full-only extension (`dft_plus_u=1`).
+Full denotes the existing radius-adjustable localized projection implemented by DFTU_onsite, not an anisotropic U/J functional. hubbard_u is Ueff=U-J.
+AMF subtracts Tr(n_sigma)/(2l+1) separately in each spin channel, using the existing projected occupation without additional normalization.
+`mixed` uses fixed dftu_alpha: 0 is AMF, 1 is FLL. Both local interaction energy and potential are mixed, not two SCF results.
+For nspin=1 the spin-summed occupation is halved and the shell energy doubled, but the potential is not doubled. The band correction is E_corr-ReTr(V*n).
+New modes require explicit PBE, CPU double-precision LCAO KS SCF, nspin=1/2, symmetry=0/-1, a single k pool and atomic cold start. Supported solvers are genelpa, elpa, lapack and scalapack_gvx.
+SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupation/DMR mixing and matrix/Wannier/QO exports are not supported. These restrictions also apply to mixed endpoints, but not to fll.)";
+        read_sync_string(input.dftu_dc);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("dftu_alpha");
+        item.set_availability("dftu_dc==mixed");
+        item.annotation = "fixed FLL weight for mixed Full DFT+U";
+        item.category = "DFT+U correction";
+        item.type = "Real";
+        item.default_value = "explicitly required for mixed; otherwise unused";
+        item.unit = "";
+        item.description = "Explicit finite weight in [0,1] for dftu_dc=mixed. Zero gives AMF and one gives FLL. Not accepted for other DC modes. This weight is fixed, not determined self-consistently.";
+        item.domain.scalar();
+        item.domain.set_rule("value>=0 and value<=1");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const std::string& token = item.str_values.at(0);
+            para.input.dftu_alpha = DFTU_LCAO::parse_dftu_alpha(token);
+        };
+        sync_double(input.dftu_alpha);
+        item.get_final_value = [](Input_Item& item, const Parameter& para) {
+            // Preserve near-endpoint weights when the emitted INPUT is read again.
+            item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                             << para.inp.dftu_alpha;
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const bool was_read = item.is_read();
+            const std::string error = DFTU_LCAO::dftu_dc_error(para.inp, was_read, para.sys.kpar_lcao);
+            if (!error.empty())
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", error);
             }
         };
         this->add_item(item);

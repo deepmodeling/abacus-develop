@@ -5,7 +5,7 @@
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
-#include "source_lcao/module_rt/velocity_op.h"
+#include "source_lcao/module_op/velocity_op.h"
 
 #include <memory>
 
@@ -67,9 +67,6 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     //! Write the electronic-step energy and TD observables after the SCF loop.
     virtual void after_scf(UnitCell &ucell, const int istep, const bool conv_esolver) override;
-
-    //! Print the electronic-step header using a 1-based step number.
-    void print_step();
 
     //! Wave functions for all local k-points of the last electronic step.
     psi::Psi<std::complex<double>> *psi_laststep = nullptr;

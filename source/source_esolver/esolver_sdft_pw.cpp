@@ -259,7 +259,8 @@ void ESolver_SDFT_PW<T, Device>::after_all_runners(BaseCell &basecell)
         sto_dos.decide_param(
             this->inp_->dos_nche, this->inp_->emin_sto, this->inp_->emax_sto, PARAM.globalv.dos_setemin,
             PARAM.globalv.dos_setemax, this->inp_->dos_emin_ev, this->inp_->dos_emax_ev, this->inp_->dos_scale);
-        sto_dos.caldos(this->inp_->dos_sigma, this->inp_->dos_edelta_ev, this->inp_->npart_sto);
+        sto_dos.caldos(this->inp_->dos_sigma, this->inp_->dos_edelta_ev, this->inp_->npart_sto,
+                       PARAM.globalv.global_dos_dir, this->istep_, this->inp_->out_app_flag);
     }
 
     // 4) sKG cost memory, and it should be placed at the end of the program
@@ -268,7 +269,8 @@ void ESolver_SDFT_PW<T, Device>::after_all_runners(BaseCell &basecell)
         Sto_EleCond<Real, Device> sto_elecond(
             &ucell, &this->kv, this->pelec, this->pw_wfc, this->stp.template get_psi_t<T, Device>(), &this->ppcell,
             static_cast<hamilt::Hamilt<std::complex<double>, Device> *>(this->p_hamilt), this->stoche, &stowf);
-        sto_elecond.decide_nche(this->inp_->cond_dt, 1e-8, this->nche_sto, this->inp_->emin_sto, this->inp_->emax_sto);
+        sto_elecond.decide_nche(this->inp_->cond_dt, 1e-8, this->nche_sto, this->inp_->emin_sto, this->inp_->emax_sto,
+                                PARAM.globalv.global_dos_dir, GlobalV::MY_RANK);
         sto_elecond.sKG(
             this->inp_->cond_smear, this->inp_->cond_fwhm, this->inp_->cond_wcut, this->inp_->cond_dw,
             this->inp_->cond_dt, this->inp_->cond_nonlocal, this->inp_->npart_sto);

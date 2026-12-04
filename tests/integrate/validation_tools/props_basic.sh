@@ -54,7 +54,7 @@ run_basic_props() {
     fi
     # The final MD structure contains the evaluated force on every atom.
     if [ "$calculation" = "md" ]; then
-      force_source=$(awk '/Write file: .*STRU_FINAL$/ {sub(/^.*Write file: /, ""); path=$0} END {print path}' "$running_path")
+      force_source=$(awk '/Write Atomic structure to file: .*STRU_FINAL$/ {sub(/^.*Write Atomic structure to file: /, ""); path=$0} END {print path}' "$running_path")
       if [ -z "$force_source" ] || [ ! -f "$force_source" ]; then
         force_source=OUT.autotest/STRU_FINAL
         if [ ! -f "$force_source" ] && [ -f OUT.autotest/STRUC/STRU_FINAL ]; then
@@ -116,6 +116,9 @@ run_basic_props() {
       return 1
     fi
     total_force=$(sum_file force.txt)
+    if [ -f atomic_forces.ref ]; then
+      record_compare_result "$props_result_file" "CompareAtomicForces_pass" atomic_forces.ref force.txt 4
+    fi
     rm force.txt
     echo "totalforceref $total_force" >> $props_result_file
   fi
@@ -209,8 +212,7 @@ run_basic_props() {
   if ! test -z "$has_cond" && [ $has_cond == 1 ]; then
     onref=refOnsager.txt
     oncal=OUT.autotest/Onsager.txt
-    python3 $COMPARE_SCRIPT $onref $oncal 3 -com_type 0
-    echo "CompareH_Failed $?" >> $props_result_file
+    record_compare_result "$props_result_file" "CompareH_Failed" "$onref" "$oncal" 3 0 0
     rm -f je-je.txt Chebycoef
   fi
 

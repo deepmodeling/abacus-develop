@@ -23,8 +23,17 @@ if(ENABLE_LCAO)
     operator_casida/operator_lr_hxc.cpp
     operator_casida/operator_lr_exx.cpp
     potentials/pot_hxc_lrtd.cpp
+    potentials/lr_gs_pot.cpp
     potentials/pot_grad_xc.cpp
     kernel_pots.cpp
+    lr_dim.cpp
+    lr_gs.cpp
+    lr_dm.cpp
+    lr_relax.cpp
+    lr_mpl.cpp
+    lr_zeq.cpp
+    lr_sforce.cpp
+    lr_core.cpp
     init_helpers.cpp
     hsolver_lrtd.cpp
     zeq_solver.cpp
@@ -41,6 +50,8 @@ if(ENABLE_LCAO)
     potentials/xc_kernel.cpp
     potentials/xc_kxc.cpp
     gradient_output.cpp
+    window_response.cpp
+    window_response_math.cpp
     lr_grad_cs.cpp
     lr_grad_os.cpp
     lr_force.cpp
