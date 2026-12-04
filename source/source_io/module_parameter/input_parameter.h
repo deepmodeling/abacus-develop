@@ -685,6 +685,7 @@ struct Input_para
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
     std::string exx_real_number = "default";                ///< exx calculated in real or complex
     std::string device_exx = "cpu";                        ///< computing device for LCAO EXX tensor contractions
+    std::string exx_cuda_pool = "default";                 ///< lifetime of CUDA pool retention for EXX
     double exx_pca_threshold = 0.0001;                      ///< threshold to screen on-site ABFs in exx
     double exx_c_threshold = 0.0001;                        ///< threshold to screen C matrix in exx
     double exx_v_threshold = 0.1;                           ///< threshold to screen C matrix in exx
