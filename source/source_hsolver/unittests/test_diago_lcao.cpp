@@ -6,11 +6,17 @@
 #include "string.h"
 
 #include "gtest/gtest.h"
+#include <cmath>
 #include <vector>
 #ifdef __ELPA
 #include "source_hsolver/diago_elpa.h"
 #include "source_hsolver/diago_elpa_native.h"
 #include "source_hsolver/module_genelpa/elpa_solver.h"
+#ifdef __ROCM
+#include "source_base/module_device/device.h"
+
+#include <cstdlib>
+#endif
 #endif
 #include "source_base/module_external/scalapack_connector.h"
 
@@ -158,7 +164,7 @@ template <class T> class DiagoPrepare
     }
 
 #ifdef __ELPA
-    void diago_native_with_poisoned_lower()
+    void diago_native_with_poisoned_lower(const bool use_gpu)
     {
         this->pb2d();
         this->distribute_data();
@@ -191,7 +197,7 @@ template <class T> class DiagoPrepare
         ModuleBase::MatrixBlock<T> h_mat;
         ModuleBase::MatrixBlock<T> s_mat;
         hmtest.matrix(h_mat, s_mat);
-        hsolver::DiagoElpaNative<T> solver(nlocal, nbands, false);
+        hsolver::DiagoElpaNative<T> solver(nlocal, nbands, use_gpu);
         solver.diag(
             h_mat,
             s_mat,
@@ -382,6 +388,11 @@ template <class T> class DiagoPrepare
         {
             // EXPECT_NEAR(e_lapack[i], e_solver[i], PASSTHRESHOLD);
             double error = std::abs(e_lapack[i] - e_solver[i]);
+            if (!std::isfinite(error))
+            {
+                out_info << "Non-finite eigenvalue difference at index " << i;
+                return false;
+            }
             if (error > maxerror)
             {
                 maxerror = error;
@@ -511,7 +522,7 @@ TEST_P(DiagoElpaNativeUpperTest, PreservesInputsAndIgnoresLowerTriangle)
         "H-KPoints-Si2.dat",
         "S-KPoints-Si2.dat");
     ASSERT_TRUE(dp.produce_HS());
-    dp.diago_native_with_poisoned_lower();
+    dp.diago_native_with_poisoned_lower(false);
     if (dp.myrank == 0)
     {
         dp.diago_lapack();
@@ -521,6 +532,56 @@ TEST_P(DiagoElpaNativeUpperTest, PreservesInputsAndIgnoresLowerTriangle)
 }
 
 INSTANTIATE_TEST_SUITE_P(BlockSizes, DiagoElpaNativeUpperTest, ::testing::Values(1, 2, 3));
+
+#ifdef __ROCM
+class DiagoElpaNativeAmdGpuTest : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        if (std::getenv("ABACUS_TEST_ELPA_AMD_GPU") == nullptr)
+        {
+            GTEST_SKIP() << "Set ABACUS_TEST_ELPA_AMD_GPU on a node with AMD GPUs and an AMD GPU ELPA build.";
+        }
+        base_device::DeviceContext::instance().init();
+    }
+};
+
+TEST_F(DiagoElpaNativeAmdGpuTest, MatchesLapack)
+{
+    DiagoPrepare<std::complex<double>> dp(0, 0, 2, 0, "genelpa", "H-KPoints-Si2.dat", "S-KPoints-Si2.dat");
+    ASSERT_TRUE(dp.produce_HS());
+    dp.diago_native_with_poisoned_lower(true);
+    if (dp.myrank == 0)
+    {
+        dp.diago_lapack();
+        std::stringstream out_info;
+        EXPECT_TRUE(dp.compare_eigen(out_info)) << out_info.str();
+    }
+}
+
+TEST_F(DiagoElpaNativeAmdGpuTest, RealMatchesLapack)
+{
+    DiagoPrepare<double> dp(0, 0, 2, 0, "genelpa", "H-GammaOnly-Si2.dat", "S-GammaOnly-Si2.dat");
+    ASSERT_TRUE(dp.produce_HS());
+    dp.pb2d();
+    dp.distribute_data();
+    dp.hmtest.h_local = dp.h_local;
+    dp.hmtest.s_local = dp.s_local;
+    ModuleBase::MatrixBlock<double> h_mat;
+    ModuleBase::MatrixBlock<double> s_mat;
+    dp.hmtest.matrix(h_mat, s_mat);
+    int overlap_factor = 0;
+    hsolver::DiagoElpaNative<double> solver(dp.nlocal, dp.nbands, true, overlap_factor);
+    solver.diag(h_mat, s_mat, dp.psi, dp.e_solver.data());
+    if (dp.myrank == 0)
+    {
+        dp.diago_lapack();
+        std::stringstream out_info;
+        EXPECT_TRUE(dp.compare_eigen(out_info)) << out_info.str();
+    }
+}
+#endif
 
 TEST(DiagoElpaComplexTest, UsesAuthoritativeUpperTriangle)
 {

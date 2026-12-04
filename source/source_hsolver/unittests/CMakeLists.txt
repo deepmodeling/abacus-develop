@@ -172,6 +172,7 @@ if(ENABLE_MPI)
     if(TARGET ELPA::ELPA)
       addtest(
         TARGET MODULE_HSOLVER_LCAO
+        KEEP_FEATURE_DEFINITIONS __ROCM
         LIBS parameter ELPA::ELPA base genelpa psi device
         SOURCES test_diago_lcao.cpp
                 ../diago_elpa.cpp
