@@ -12,6 +12,7 @@ relax_out_hk
 relax_out_hk_spin2
 scf_afm
 scf_bsse
+scf_dm
 scf_elenum
 scf_elenum_spin2
 scf_FeBiTe
