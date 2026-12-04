@@ -8,8 +8,8 @@ symmetry          0
 pseudo_dir        ../../PP_ORB
 
 #Parameters (2.Iteration)
-ecutwfc           20
-ecutrho           160
+ecutwfc           16
+ecutrho           80
 scf_thr_type      2
 scf_thr           1e-8
 scf_nmax          100
