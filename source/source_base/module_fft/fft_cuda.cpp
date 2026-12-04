@@ -125,7 +125,7 @@ void FFT_CUDA<double>::cleanFFT()
         cufftDestroy(z_handle);
         z_handle = {};
     }
-    for (auto* handle : {&z_x_handle, &z_yz_left_handle, &z_yz_right_handle})
+    for (cufftHandle* handle : {&z_x_handle, &z_yz_left_handle, &z_yz_right_handle})
     {
         if (*handle)
         {
@@ -171,13 +171,13 @@ void FFT_CUDA<double>::fft3D_forward(std::complex<double>* in, std::complex<doub
 {
     if (this->z_x_handle)
     {
-        auto* input = reinterpret_cast<cufftDoubleComplex*>(in);
-        auto* output = reinterpret_cast<cufftDoubleComplex*>(out);
+        cufftDoubleComplex* input = reinterpret_cast<cufftDoubleComplex*>(in);
+        cufftDoubleComplex* output = reinterpret_cast<cufftDoubleComplex*>(out);
         CHECK_CUFFT(cufftExecZ2Z(this->z_x_handle, input, output, CUFFT_FORWARD));
         CHECK_CUFFT(cufftExecZ2Z(this->z_yz_left_handle, output, output, CUFFT_FORWARD));
         if (this->z_yz_right_handle)
         {
-            auto* right = output + this->rixy_index * this->ny * this->nz;
+            cufftDoubleComplex* right = output + this->rixy_index * this->ny * this->nz;
             CHECK_CUFFT(cufftExecZ2Z(this->z_yz_right_handle, right, right, CUFFT_FORWARD));
         }
         return;
@@ -202,12 +202,12 @@ void FFT_CUDA<double>::fft3D_backward(std::complex<double>* in, std::complex<dou
 {
     if (this->z_x_handle)
     {
-        auto* input = reinterpret_cast<cufftDoubleComplex*>(in);
-        auto* output = reinterpret_cast<cufftDoubleComplex*>(out);
+        cufftDoubleComplex* input = reinterpret_cast<cufftDoubleComplex*>(in);
+        cufftDoubleComplex* output = reinterpret_cast<cufftDoubleComplex*>(out);
         CHECK_CUFFT(cufftExecZ2Z(this->z_yz_left_handle, input, input, CUFFT_INVERSE));
         if (this->z_yz_right_handle)
         {
-            auto* right = input + this->rixy_index * this->ny * this->nz;
+            cufftDoubleComplex* right = input + this->rixy_index * this->ny * this->nz;
             CHECK_CUFFT(cufftExecZ2Z(this->z_yz_right_handle, right, right, CUFFT_INVERSE));
         }
         CHECK_CUFFT(cufftExecZ2Z(this->z_x_handle, input, output, CUFFT_INVERSE));

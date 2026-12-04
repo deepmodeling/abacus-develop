@@ -56,7 +56,7 @@ __global__ void gather_fft_coefficients(int size, bool add, Real scale, const in
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig < size)
     {
-        const auto value = scale * grid[index[ig]];
+        const thrust::complex<Real> value = scale * grid[index[ig]];
         output[ig] = add ? output[ig] + value : value;
     }
 }

@@ -332,7 +332,7 @@ void set_rho_core(const UnitCell& ucell,
     else
     {
         // The charge diagnostics require both components of the inverse transform.
-        auto* core_grid = rhopw.fft_bundle.template get_auxr_data<double>();
+        std::complex<double>* core_grid = rhopw.fft_bundle.template get_auxr_data<double>();
         rhopw.recip2real(vg.data(), core_grid);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1024)

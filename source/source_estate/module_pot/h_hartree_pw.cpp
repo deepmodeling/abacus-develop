@@ -54,7 +54,7 @@ ModuleBase::matrix hartree_gpu(const UnitCell& cell, const ModulePW::PW_Basis& b
     base_device::memory::synchronize_memory_op<double, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
         d_gg, host_gg.data(), basis.npw);
 
-    auto* grid = basis.fft3d_bundle.template get_auxr_3d_data<double>();
+    std::complex<double>* grid = basis.fft3d_bundle.template get_auxr_3d_data<double>();
     hartree_pack_density_gpu(basis.nrxx, channels, d_density, grid);
     basis.fft3d_bundle.fft3D_forward(grid, grid);
     hartree_coefficients_gpu(basis.npw, basis.ig2ixyz_gpu, d_gg, 1.0 / basis.nxyz,
@@ -109,7 +109,7 @@ ModuleBase::matrix H_Hartree_pw::v_hartree(const UnitCell &cell,
 #if defined(__CUDA)
     if (hartree_gpu_eligible(*rho_basis))
     {
-        auto potential = hartree_gpu(cell, *rho_basis, nspin, rho, H_Hartree_pw::hartree_energy);
+        ModuleBase::matrix potential = hartree_gpu(cell, *rho_basis, nspin, rho, H_Hartree_pw::hartree_energy);
         ModuleBase::timer::end("H_Hartree_pw", "v_hartree");
         return potential;
     }

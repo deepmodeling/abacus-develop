@@ -410,7 +410,7 @@ void PW_Basis_K::recip_to_real(const base_device::DEVICE_GPU* ctx,
                                                         this->fft_bundle.get_auxr_3d_data<float>());
     if (add)
     {
-        auto* grid = this->fft_bundle.get_auxr_3d_data<float>();
+        std::complex<float>* grid = this->fft_bundle.get_auxr_3d_data<float>();
         this->fft_bundle.fft3D_backward(grid, grid);
         set_recip_to_real_output_op<float, base_device::DEVICE_GPU>()(
             this->nrxx, true, factor, grid, out);
@@ -448,7 +448,7 @@ void PW_Basis_K::recip_to_real(const base_device::DEVICE_GPU* ctx,
                                                          this->fft_bundle.get_auxr_3d_data<double>());
     if (add)
     {
-        auto* grid = this->fft_bundle.get_auxr_3d_data<double>();
+        std::complex<double>* grid = this->fft_bundle.get_auxr_3d_data<double>();
         this->fft_bundle.fft3D_backward(grid, grid);
         set_recip_to_real_output_op<double, base_device::DEVICE_GPU>()(
             this->nrxx, true, factor, grid, out);
@@ -512,7 +512,7 @@ void PW_Basis_K::recip2real_gpu(const std::complex<FPTYPE>* in,
                                                          this->fft_bundle.get_auxr_3d_data<FPTYPE>());
     if (add)
     {
-        auto* grid = this->fft_bundle.get_auxr_3d_data<FPTYPE>();
+        std::complex<FPTYPE>* grid = this->fft_bundle.get_auxr_3d_data<FPTYPE>();
         this->fft_bundle.fft3D_backward(grid, grid);
         set_recip_to_real_output_op<FPTYPE, base_device::DEVICE_GPU>()(
             this->nrxx, true, factor, grid, out);

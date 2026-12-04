@@ -48,8 +48,8 @@ __global__ void accumulate_density_divergence_kernel(int npw, int nxyz, int comp
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig < npw)
     {
-        const auto coefficient = grid[index[ig]] / double(nxyz);
-        const auto term = thrust::complex<double>(0.0, 1.0) * coefficient * gcar[3 * ig + component];
+        const thrust::complex<double> coefficient = grid[index[ig]] / double(nxyz);
+        const thrust::complex<double> term = thrust::complex<double>(0.0, 1.0) * coefficient * gcar[3 * ig + component];
         if (component == 0)
         {
             reciprocal[ig] = term;

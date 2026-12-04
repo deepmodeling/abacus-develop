@@ -38,7 +38,7 @@ __global__ void poisson_coefficients(int npw, const int* index, const double* gg
         potential[ig] = thrust::complex<double>(0, 0);
         if (gg[ig] >= reciprocal_g_threshold)
         {
-            const auto density = scale * grid[index[ig]];
+            const thrust::complex<double> density = scale * grid[index[ig]];
             const double factor = numerator / (tpiba2 * gg[ig]);
             potential[ig] = factor * density;
             contribution = (thrust::conj(density) * density).real() * factor;

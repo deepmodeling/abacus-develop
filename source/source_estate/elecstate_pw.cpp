@@ -17,6 +17,29 @@
 namespace elecstate
 {
 
+namespace
+{
+template <typename Real, typename Device>
+void accumulate_k_density(Real** source,
+                          double** target,
+                          const int nspin,
+                          const int nrxx,
+                          const bool first,
+                          std::vector<double>& buffer)
+{
+    for (int is = 0; is < nspin; ++is)
+    {
+        base_device::memory::cast_memory_op<double, Real, base_device::DEVICE_CPU, Device>()(
+            buffer.data(), source[is], nrxx);
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            target[is][ir] = first ? buffer[ir] : target[is][ir] + buffer[ir];
+        }
+        base_device::memory::set_memory_op<Real, Device>()(source[is], 0, nrxx);
+    }
+}
+} // namespace
+
 template <typename T, typename Device>
 ElecStatePW<T, Device>::ElecStatePW(ModulePW::PW_Basis_K* wfc_basis_in,
                                     Charge* chr_in,
@@ -140,16 +163,6 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
     const bool sum_k_in_double = std::is_same<Real, float>::value
                                  && std::is_same<Device, base_device::DEVICE_GPU>::value;
     std::vector<double> buffer(sum_k_in_double ? this->charge->nrxx : 0);
-    const auto accumulate_k = [&](Real** source, double** target, const bool first)
-    {
-        for (int is = 0; is < this->charge->nspin; ++is)
-        {
-            castmem_var_d2h_op()(buffer.data(), source[is], this->charge->nrxx);
-            for (int ir = 0; ir < this->charge->nrxx; ++ir)
-                target[is][ir] = first ? buffer[ir] : target[is][ir] + buffer[ir];
-            setmem_var_op()(source[is], 0, this->charge->nrxx);
-        }
-    };
 
     for (int ik = 0; ik < psi.get_nk(); ++ik)
     {
@@ -157,9 +170,13 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
         this->updateRhoK(psi);
         if (sum_k_in_double)
         {
-            accumulate_k(this->rho, this->charge->rho, ik == 0);
+            accumulate_k_density<Real, Device>(
+                this->rho, this->charge->rho, this->charge->nspin, this->charge->nrxx, ik == 0, buffer);
             if (XC_Functional::get_ked_flag())
-                accumulate_k(this->kin_r, this->charge->kin_r, ik == 0);
+            {
+                accumulate_k_density<Real, Device>(
+                    this->kin_r, this->charge->kin_r, this->charge->nspin, this->charge->nrxx, ik == 0, buffer);
+            }
         }
     }
 

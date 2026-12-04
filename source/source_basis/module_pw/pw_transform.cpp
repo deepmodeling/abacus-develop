@@ -40,7 +40,7 @@ void upload_fft_input(const int size,
                       std::complex<Real>* scratch)
 {
     // A complex allocation also stores the contiguous real input before its FFT coefficients are gathered.
-    auto* real_input = reinterpret_cast<Real*>(scratch);
+    Real* real_input = reinterpret_cast<Real*>(scratch);
     base_device::memory::synchronize_memory_op<Real, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
         real_input, input, size);
     pack_real_grid_gpu(size, real_input, grid);
@@ -87,7 +87,7 @@ void real2recip_host_to_device(const PW_Basis& basis,
     }
     Complex* scratch = nullptr;
     base_device::memory::resize_memory_op<Complex, base_device::DEVICE_GPU>()(scratch, scratch_size);
-    auto* grid = basis.fft3d_bundle.template get_auxr_3d_data<Real>();
+    std::complex<Real>* grid = basis.fft3d_bundle.template get_auxr_3d_data<Real>();
     upload_fft_input(basis.nrxx, in, grid, scratch);
     basis.fft3d_bundle.fft3D_forward(grid, grid);
     if (add)
@@ -124,11 +124,11 @@ void recip2real_device_to_host(const PW_Basis& basis,
     base_device::memory::resize_memory_op<Complex, base_device::DEVICE_GPU>()(scratch, scratch_size);
     base_device::memory::synchronize_memory_op<Complex, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
         scratch, in, basis.npw);
-    auto* grid = basis.fft3d_bundle.template get_auxr_3d_data<Real>();
+    std::complex<Real>* grid = basis.fft3d_bundle.template get_auxr_3d_data<Real>();
     base_device::memory::set_memory_op<Complex, base_device::DEVICE_GPU>()(grid, 0, basis.nxyz);
     set_3d_fft_box_op<Real, base_device::DEVICE_GPU>()(basis.npw, basis.ig2ixyz_gpu, scratch, grid);
     basis.fft3d_bundle.fft3D_backward(grid, grid);
-    auto* result = reinterpret_cast<Output*>(scratch);
+    Output* result = reinterpret_cast<Output*>(scratch);
     if (add)
     {
         base_device::memory::synchronize_memory_op<Output, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(

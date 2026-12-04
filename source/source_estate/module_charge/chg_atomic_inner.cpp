@@ -355,7 +355,7 @@ void normalize_and_check(double** rho_in,
         else
         {
             // The starting-charge diagnostics retain the full complex transform.
-            auto* density_grid = rhopw->fft_bundle.template get_auxr_data<double>();
+            std::complex<double>* density_grid = rhopw->fft_bundle.template get_auxr_data<double>();
             rhopw->recip2real(&rho_g3d(is, 0), density_grid);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1024)

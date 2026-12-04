@@ -40,7 +40,7 @@ ct::Tensor xc_copy_to_gpu(const T* source, int size)
 ct::Tensor xc_density_grid_indices(const ModulePW::PW_Basis& basis)
 {
     ct::Tensor indices(ct::DataType::DT_INT, ct::DeviceType::CpuDevice, {basis.npw});
-    auto* index = indices.data<int>();
+    int* index = indices.data<int>();
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1024)
 #endif
@@ -58,11 +58,11 @@ void xc_density_gradient_gpu(const std::complex<double>* rhog, ModuleBase::Vecto
 {
     ModuleBase::timer::start("XC_Functional", "xc_density_gradient_gpu");
     static_assert(sizeof(ModuleBase::Vector3<double>) == 3 * sizeof(double), "Vector3 must be contiguous");
-    auto indices = xc_density_grid_indices(basis);
-    auto reciprocal = xc_copy_to_gpu(rhog, basis.npw);
-    auto gcar = xc_copy_to_gpu(reinterpret_cast<const double*>(basis.gcar), 3 * basis.npw);
+    ct::Tensor indices = xc_density_grid_indices(basis);
+    ct::Tensor reciprocal = xc_copy_to_gpu(rhog, basis.npw);
+    ct::Tensor gcar = xc_copy_to_gpu(reinterpret_cast<const double*>(basis.gcar), 3 * basis.npw);
     ct::Tensor result(ct::DataType::DT_DOUBLE, ct::DeviceType::GpuDevice, {basis.nrxx, 3});
-    auto* grid = basis.fft3d_bundle.template get_auxr_3d_data<double>();
+    std::complex<double>* grid = basis.fft3d_bundle.template get_auxr_3d_data<double>();
     for (int component = 0; component < 3; ++component)
     {
         base_device::memory::set_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(grid, 0, basis.nxyz);
@@ -81,12 +81,12 @@ void xc_density_divergence_gpu(const ModuleBase::Vector3<double>* vectors, doubl
 {
     ModuleBase::timer::start("XC_Functional", "xc_density_divergence_gpu");
     static_assert(sizeof(ModuleBase::Vector3<double>) == 3 * sizeof(double), "Vector3 must be contiguous");
-    auto indices = xc_density_grid_indices(basis);
-    auto input = xc_copy_to_gpu(reinterpret_cast<const double*>(vectors), 3 * basis.nrxx);
-    auto gcar = xc_copy_to_gpu(reinterpret_cast<const double*>(basis.gcar), 3 * basis.npw);
+    ct::Tensor indices = xc_density_grid_indices(basis);
+    ct::Tensor input = xc_copy_to_gpu(reinterpret_cast<const double*>(vectors), 3 * basis.nrxx);
+    ct::Tensor gcar = xc_copy_to_gpu(reinterpret_cast<const double*>(basis.gcar), 3 * basis.npw);
     ct::Tensor reciprocal(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::GpuDevice, {basis.npw});
     ct::Tensor result(ct::DataType::DT_DOUBLE, ct::DeviceType::GpuDevice, {basis.nrxx});
-    auto* grid = basis.fft3d_bundle.template get_auxr_3d_data<double>();
+    std::complex<double>* grid = basis.fft3d_bundle.template get_auxr_3d_data<double>();
     for (int component = 0; component < 3; ++component)
     {
         hamilt::xc_pack_component_gpu(basis.nrxx, component, input.data<double>(), grid);
