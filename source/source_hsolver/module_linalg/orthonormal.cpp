@@ -1,4 +1,5 @@
 #include "source_hsolver/module_linalg/orthonormal.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
@@ -9,7 +10,7 @@ namespace hsolver
 {
 namespace
 {
-bool positive_norms(const std::vector<std::complex<double>>& gram, int bands)
+bool positive_norms(const std::vector<std::complex<double>> &gram, int bands)
 {
     for (int band = 0; band < bands; ++band)
     {
@@ -23,12 +24,17 @@ bool positive_norms(const std::vector<std::complex<double>>& gram, int bands)
 } // namespace
 
 template <typename T, typename Device>
-Orthonormal<T, Device>::Orthonormal(const diag_comm_info& comm, LinearAlgebra<T, Device>& algebra) : comm_(comm), algebra_(algebra)
+Orthonormal<T, Device>::Orthonormal(const diag_comm_info &comm, LinearAlgebra<T, Device> &algebra)
+    : comm_(comm), algebra_(algebra)
 {
 }
 
 template <typename T, typename Device>
-std::vector<std::complex<double>> Orthonormal<T, Device>::gram(const T* input, int ld, int dim, int bands)
+std::vector<std::complex<double>> Orthonormal<T, Device>::gram(
+    const T *input,
+    int ld,
+    int dim,
+    int bands)
 {
     ModuleBase::timer::start("Orthonormal", "gram");
     std::vector<std::complex<double>> result = algebra_.gram(ld, dim, bands, input);
@@ -37,10 +43,11 @@ std::vector<std::complex<double>> Orthonormal<T, Device>::gram(const T* input, i
 }
 
 template <typename T, typename Device>
-bool Orthonormal<T, Device>::factor(const std::vector<std::complex<double>>& g,
-                                    int bands,
-                                    OrthMethod method,
-                                    std::vector<std::complex<double>>* transform)
+bool Orthonormal<T, Device>::factor(
+    const std::vector<std::complex<double>> &g,
+    int bands,
+    OrthMethod method,
+    std::vector<std::complex<double>> *transform)
 {
     ModuleBase::timer::start("Orthonormal", "factor");
     bool valid = false;
@@ -73,12 +80,13 @@ bool Orthonormal<T, Device>::factor(const std::vector<std::complex<double>>& g,
 }
 
 template <typename T, typename Device>
-void Orthonormal<T, Device>::rotate(const T* input,
-                                    T* output,
-                                    int ld,
-                                    int dim,
-                                    int bands,
-                                    const std::vector<std::complex<double>>& transform)
+void Orthonormal<T, Device>::rotate(
+    const T *input,
+    T *output,
+    int ld,
+    int dim,
+    int bands,
+    const std::vector<std::complex<double>> &transform)
 {
     ModuleBase::timer::start("Orthonormal", "rotate");
     std::vector<std::complex<double>> delta(transform);
@@ -95,16 +103,17 @@ void Orthonormal<T, Device>::rotate(const T* input,
 }
 
 template <typename T, typename Device>
-bool Orthonormal<T, Device>::try_candidate(T* input,
-                                           int ld,
-                                           int dim,
-                                           int bands,
-                                           const std::vector<std::complex<double>>& transform,
-                                           std::vector<std::complex<double>>* g,
-                                           OrthResult* result)
+bool Orthonormal<T, Device>::try_candidate(
+    T *input,
+    int ld,
+    int dim,
+    int bands,
+    const std::vector<std::complex<double>> &transform,
+    std::vector<std::complex<double>> *g,
+    OrthResult *result)
 {
     ModuleBase::timer::start("Orthonormal", "try_candidate");
-    T* candidate = candidate_.template data<T>();
+    T *candidate = candidate_.template data<T>();
     rotate(input, candidate, ld, dim, bands, transform);
     ++result->passes;
     const std::vector<std::complex<double>> check = gram(candidate, ld, dim, bands);
@@ -124,7 +133,8 @@ bool Orthonormal<T, Device>::try_candidate(T* input,
     else if (!valid || result->after > orth_tolerance<T>())
     {
         result->failure = valid ? OrthFailure::no_improvement : OrthFailure::invalid_candidate;
-        result->reason += std::string(orth_method_name(result->actual)) + ": " + orth_failure_name(result->failure) + "; ";
+        result->reason +=
+            std::string(orth_method_name(result->actual)) + ": " + orth_failure_name(result->failure) + "; ";
         ++result->rejected;
     }
     ModuleBase::timer::end("Orthonormal", "try_candidate");
@@ -132,13 +142,14 @@ bool Orthonormal<T, Device>::try_candidate(T* input,
 }
 
 template <typename T, typename Device>
-void Orthonormal<T, Device>::correct(T* input,
-                                     int ld,
-                                     int dim,
-                                     int bands,
-                                     OrthMethod method,
-                                     std::vector<std::complex<double>>* g,
-                                     OrthResult* result)
+void Orthonormal<T, Device>::correct(
+    T *input,
+    int ld,
+    int dim,
+    int bands,
+    OrthMethod method,
+    std::vector<std::complex<double>> *g,
+    OrthResult *result)
 {
     ModuleBase::timer::start("Orthonormal", "correct");
     std::vector<OrthMethod> methods{method};
@@ -151,7 +162,7 @@ void Orthonormal<T, Device>::correct(T* input,
         methods.push_back(OrthMethod::lowdin);
     }
     const int64_t elements = static_cast<int64_t>(ld) * bands;
-    linear_buffer<T, Device>(&candidate_, elements);
+    ct::reserve_buffer<T, Device>(&candidate_, elements);
     bool changed = false;
     std::vector<std::complex<double>> transform;
     for (int pass = 0; pass < 2; ++pass)
@@ -172,7 +183,8 @@ void Orthonormal<T, Device>::correct(T* input,
             else
             {
                 result->failure = OrthFailure::factorization_failed;
-                result->reason += std::string(orth_method_name(result->actual)) + ": " + orth_failure_name(result->failure) + "; ";
+                result->reason +=
+                    std::string(orth_method_name(result->actual)) + ": " + orth_failure_name(result->failure) + "; ";
             }
             if (improved || result->after <= orth_tolerance<T>())
             {
@@ -196,7 +208,13 @@ void Orthonormal<T, Device>::correct(T* input,
 }
 
 template <typename T, typename Device>
-OrthResult Orthonormal<T, Device>::inspect(const T* input, int ld, int dim, int bands, bool full_gram, bool collect_norms)
+OrthResult Orthonormal<T, Device>::inspect(
+    const T *input,
+    int ld,
+    int dim,
+    int bands,
+    bool full_gram,
+    bool collect_norms)
 {
     ModuleBase::timer::start("Orthonormal", "inspect");
     OrthResult result;
@@ -263,7 +281,13 @@ OrthResult Orthonormal<T, Device>::inspect(const T* input, int ld, int dim, int 
 }
 
 template <typename T, typename Device>
-OrthResult Orthonormal<T, Device>::apply(T* input, int ld, int dim, int bands, OrthMethod method, bool collect_norms)
+OrthResult Orthonormal<T, Device>::apply(
+    T *input,
+    int ld,
+    int dim,
+    int bands,
+    OrthMethod method,
+    bool collect_norms)
 {
     ModuleBase::timer::start("Orthonormal", "apply");
     if (method == OrthMethod::none)
