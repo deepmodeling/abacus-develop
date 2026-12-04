@@ -21,6 +21,7 @@
 #include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
 #include "source_pw/module_dfpt/dfpt_rho.h"
+#include "source_pw/module_dfpt/dfpt_validation.h"
 #include "source_pw/module_dfpt/dfpt_write_dyn.h"
 #ifdef __LIBXC
 #include "source_pw/module_dfpt/dfpt_xc_analytic.h"
@@ -286,6 +287,7 @@ void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
     ModuleBase::TITLE("ESolver_DFPT_PW", "run_gs");
 
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::runner(ucell, 0);
+    ModuleDFPT::validate_scf_convergence(this->conv_esolver);
 }
 
 void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)

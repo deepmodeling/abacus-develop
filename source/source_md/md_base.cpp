@@ -41,6 +41,10 @@ MD_base::MD_base(
     step_rst_ = 0;
 
     MD_func::init_vel(mdcell, init_vel, mdp.md_restart, md_tfirst, frozen_freedom_);
+    if (mdp.md_tlast < 0.0)
+    {
+        md_tlast = md_tfirst;
+    }
     t_current = MD_func::current_temp(kinetic, mdcell, frozen_freedom_);
 }
 
@@ -48,6 +52,11 @@ MD_base::~MD_base() {}
 
 void MD_base::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
+    // restart() runs before setup() and may replace the initial temperature.
+    if (mdp.md_tlast < 0.0)
+    {
+        md_tlast = md_tfirst;
+    }
     // The electronic solver interprets the step index as the local step of
     // this run: istep == 0 enables its initialization branches (init_chg
     // dm/hr, init_wfc file, PW need_subspace), so pass the local step here.

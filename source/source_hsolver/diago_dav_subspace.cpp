@@ -60,7 +60,14 @@ Diago_DavSubspace<T, Device>::Diago_DavSubspace(const std::vector<Real>& precond
     domain.initialize(this->diag_comm.comm);
 #endif
     const int global_dimension = domain.sum(this->dim);
-    assert(this->nbase_x < global_dimension);
+    if (this->nbase_x >= global_dimension)
+    {
+        const std::string msg = "dav_subspace requires pw_diag_ndim x nbands = " + std::to_string(this->nbase_x)
+                                + " plane-wave basis functions, but only " + std::to_string(global_dimension)
+                                + " are available at this k-point. Increase ecutwfc, reduce nbands or "
+                                + "pw_diag_ndim, or use another ks_solver (e.g. cg).";
+        ModuleBase::WARNING_QUIT("Diago_DavSubspace", msg);
+    }
     assert(diag_subspace >= 0 && diag_subspace < 3);
 
     // TODO: Added memory usage statistics
