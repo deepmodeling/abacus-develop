@@ -280,6 +280,133 @@ TEST_F(RestartExxCsrMpi, DisjointRCoordinateSetsAreSynchronized)
 #endif
 }
 
+/// Local R-set sizes differ: rank 0 contributes R = (0,0,0) and (1,0,0),
+/// rank 1 contributes only R = (0,0,0). The shared block combines the two
+/// ranks' complementary elements, while the block missing on rank 1 must still
+/// be written with rank 0's values.
+TEST_F(RestartExxCsrMpi, UnequalLocalRSetSizesAreSynchronized)
+{
+#ifndef __MPI
+    GTEST_SKIP() << "MPI support is required.";
+#else
+    if (size_ != 2)
+    {
+        GTEST_SKIP() << "This test requires exactly two MPI ranks.";
+    }
+
+    UnitCell ucell;
+    init_single_atom_unitcell(ucell);
+
+    Parallel_Orbitals pv;
+    pv.para_2d().set_serial(2, 2);
+    pv.set_atomic_trace(ucell.get_iat2iwt(), ucell.nat, 2);
+
+    std::vector<std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>>> Hexxs(1);
+    // Each matrix element has a unique contributing rank, as guaranteed by the
+    // production ownership filter; duplicated contributions would be summed.
+    RI::Tensor<double> shared({2, 2});
+    if (rank_ == 0)
+    {
+        shared(0, 0) = 1.0;
+    }
+    else
+    {
+        shared(1, 1) = 20.0;
+    }
+    Hexxs[0][0][{0, ModuleIO::TC{0, 0, 0}}] = shared;
+    if (rank_ == 0)
+    {
+        RI::Tensor<double> extra({2, 2});
+        extra(0, 0) = 3.0;
+        extra(1, 1) = 4.0;
+        Hexxs[0][0][{0, ModuleIO::TC{1, 0, 0}}] = extra;
+    }
+
+    const std::string path = testing::TempDir() + "hrs1_exx.csr";
+    if (rank_ == 0)
+    {
+        std::remove(path.c_str());
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    ModuleIO::write_Hexxs_csr(testing::TempDir(), ucell, Hexxs, -0.5, 8, -1, 0, pv);
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    if (rank_ == 0)
+    {
+        ModuleIO::csrFileReader<double> csr(path);
+        EXPECT_EQ(csr.getMatrixDimension(), 2);
+        ASSERT_EQ(csr.getNumberOfR(), 2);
+
+        const ModuleIO::SparseMatrix<double> r0 = csr.getMatrix(0, 0, 0);
+        EXPECT_NEAR(r0(0, 0), 1.0, 1e-12);
+        EXPECT_NEAR(r0(1, 1), 20.0, 1e-12);
+
+        const ModuleIO::SparseMatrix<double> r1 = csr.getMatrix(1, 0, 0);
+        EXPECT_NEAR(r1(0, 0), 3.0, 1e-12);
+        EXPECT_NEAR(r1(1, 1), 4.0, 1e-12);
+
+        std::remove(path.c_str());
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+#endif
+}
+
+/// The writing rank has an empty local R set while rank 1 owns the only block.
+/// The global union must still contain R = (2,0,0), and the empty rank must
+/// contribute zeros rather than shifting the reduction positions.
+TEST_F(RestartExxCsrMpi, EmptyLocalRSetIsSynchronized)
+{
+#ifndef __MPI
+    GTEST_SKIP() << "MPI support is required.";
+#else
+    if (size_ != 2)
+    {
+        GTEST_SKIP() << "This test requires exactly two MPI ranks.";
+    }
+
+    UnitCell ucell;
+    init_single_atom_unitcell(ucell);
+
+    Parallel_Orbitals pv;
+    pv.para_2d().set_serial(2, 2);
+    pv.set_atomic_trace(ucell.get_iat2iwt(), ucell.nat, 2);
+
+    std::vector<std::map<int, std::map<ModuleIO::TAC, RI::Tensor<double>>>> Hexxs(1);
+    if (rank_ == 1)
+    {
+        RI::Tensor<double> matrix({2, 2});
+        matrix(0, 0) = 7.0;
+        matrix(1, 1) = 8.0;
+        Hexxs[0][0][{0, ModuleIO::TC{2, 0, 0}}] = matrix;
+    }
+
+    const std::string path = testing::TempDir() + "hrs1_exx.csr";
+    if (rank_ == 0)
+    {
+        std::remove(path.c_str());
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    ModuleIO::write_Hexxs_csr(testing::TempDir(), ucell, Hexxs, -0.5, 8, -1, 0, pv);
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    if (rank_ == 0)
+    {
+        ModuleIO::csrFileReader<double> csr(path);
+        EXPECT_EQ(csr.getMatrixDimension(), 2);
+        ASSERT_EQ(csr.getNumberOfR(), 1);
+
+        const ModuleIO::SparseMatrix<double> block = csr.getMatrix(2, 0, 0);
+        EXPECT_NEAR(block(0, 0), 7.0, 1e-12);
+        EXPECT_NEAR(block(1, 1), 8.0, 1e-12);
+
+        std::remove(path.c_str());
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+#endif
+}
+
 /// Full nspin = 4 write/read round trip on a distributed grid. The four spin
 /// components (including the off-diagonal ones) are written to hrs1..hrs4 and
 /// read back; every spatial entry must survive exactly once with its original
