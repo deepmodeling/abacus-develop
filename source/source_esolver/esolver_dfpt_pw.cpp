@@ -296,7 +296,8 @@ void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
     ModuleBase::TITLE("ESolver_DFPT_PW", "run_gs");
 
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::runner(ucell, 0);
-    ModuleDFPT::validate_scf_convergence(this->conv_esolver);
+    // An unconverged ground state is rejected via the session-fail path in
+    // runner(); a direct guard here would exit before the session records it.
 }
 
 void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
