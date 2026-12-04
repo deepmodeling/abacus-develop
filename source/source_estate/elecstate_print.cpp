@@ -307,6 +307,13 @@ void print_etot(const Magnetism& magnet,
             energies_Ry.push_back(elecstate::Efield::etotefield);
         }
 
+        //! Ionic energy of the time-dependent scalar field
+        if (inp.esolver_type == "tddft" && (inp.td_stype == 0 || inp.td_stype == 3))
+        {
+            titles.push_back("E_td_ion");
+            energies_Ry.push_back(elec.f_en.td_ion);
+        }
+
         //! gate energy
         if (inp.gate_flag)
         {

@@ -65,7 +65,7 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
             std::vector<std::complex<double>> P_k_local(matrix_layout.size(), {0.0, 0.0});
             if (use_td_moving_gauge && td_mg != nullptr)
             {
-                td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), matrix_layout.size(), matrix_layout.ncloc());
+                td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), matrix_layout.size(), matrix_layout.nrloc());
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : matrix_layout.size();

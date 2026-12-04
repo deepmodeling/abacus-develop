@@ -39,13 +39,11 @@ class MD_base
     virtual ~MD_base();
 
     /**
-     * @brief init before running md, calculate energy, force, and stress of the
-     * initial configuration.
+     * @brief Calculate initial energy, force and stress after the driver restores any restart state.
      * @param p_esolver the energy solver used in md
-     * @param global_readin_dir directory of files for reading
+     * @param decomp MD domain decomposition
      */
-    virtual void setup(
-        ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp);
+    virtual void setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp);
 
     /**
      * @brief the first half of equation of motion, update velocities and
@@ -75,9 +73,7 @@ class MD_base
     /**
      * @brief restart MD when md_restart is true
      *
-     * Public counterpart of write_restart(): setup() calls it internally when
-     * md_restart is set, and a caller that has just written a restart file may
-     * read it back through here.
+     * The driver calls this before setup() when md_restart is set.
      *
      * @param global_readin_dir directory of files for reading
      */

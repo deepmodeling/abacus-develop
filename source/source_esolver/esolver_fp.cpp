@@ -256,14 +256,13 @@ void ESolver_FP::iter_finish(
         if (iter % this->inp_->out_freq_elec == 0 || iter == this->inp_->scf_nmax || conv_esolver)
         {
             const System_para &system = PARAM.globalv;
-            const bool write_restart = this->inp_->out_chg[0] != -1;
-            const std::string prefix = system.global_out_dir + this->inp_->suffix;
             const bool write_tau = XC_Functional::get_ked_flag();
             const bool writer_pool = GlobalV::MY_POOL == 0;
             const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
             module_charge::write_density_restart(
-                this->chr, *this->pw_rhod, ucell.GT, prefix, this->inp_->nspin, write_restart, system.gamma_only_pw,
-                write_tau, writer_pool, pw_world, &GlobalV::ofs_warning);
+                &this->chr, this->pw_rhod, ucell.GT, system.global_out_dir, this->inp_->suffix, this->inp_->nspin,
+                system.gamma_only_pw, write_tau, writer_pool, pw_world, false, &GlobalV::ofs_warning,
+                &GlobalV::ofs_running);
         }
     }
 }

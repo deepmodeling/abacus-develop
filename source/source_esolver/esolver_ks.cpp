@@ -18,8 +18,7 @@
 #include "source_io/module_energy/write_bands.h"
 #include "source_io/module_energy/write_eig_occ.h"
 #include "source_io/module_output/output_log.h" // use write_head
-#include "source_io/module_output/write_notice.h"
-#include "source_pw/module_pwdft/dftu_base.h" // Plus_U_Base::u_converged in iter_finish
+#include "source_pw/module_pwdft/dftu_base.h"   // Plus_U_Base::u_converged in iter_finish
 #include "source_pw/module_pwdft/dftu_base_io.h"
 #include "source_pw/module_pwdft/setup_pwwfc.h" // mohan add 20251018
 
@@ -63,9 +62,6 @@ void ESolver_KS::before_all_runners(BaseCell &basecell, const Input_para &inp)
     this->maxniter = inp.scf_nmax;
     this->niter = maxniter;
     this->drho = 0.0;
-
-    // cell_factor
-    this->ppcell.cell_factor = inp.cell_factor;
 
     //! 3) setup charge mixing
     p_chgmix = new Charge_Mixing();
@@ -418,33 +414,18 @@ void ESolver_KS::iter_finish(
 
     // Iter finish
     const bool output_charge = iter % this->inp_->out_freq_elec == 0 || conv_esolver || iter == iter_limit;
-    if (!this->defer_iter_output(istep) && output_charge)
+    const bool write_restart = this->inp_->out_chg[0] != -1 && this->inp_->calculation != "nscf";
+    if (!this->defer_iter_output(istep) && output_charge && write_restart)
     {
         const System_para &system = PARAM.globalv;
-        // A non-self-consistent run must not overwrite the density converged by
-        // the preceding SCF calculation, otherwise repeated nscf runs would
-        // silently consume a different input density each time.
-        const bool write_restart = this->inp_->out_chg[0] != -1 && this->inp_->calculation != "nscf";
-        const std::string prefix = system.global_out_dir + this->inp_->suffix;
         const bool write_tau = XC_Functional::get_ked_flag();
         const bool writer_pool = GlobalV::MY_POOL == 0;
+        const bool log_write = (conv_esolver || iter == iter_limit) && GlobalV::MY_RANK == 0;
         const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
         module_charge::write_density_restart(
-            this->chr, *this->pw_rhod, ucell.GT, prefix, this->inp_->nspin, write_restart, system.gamma_only_pw,
-            write_tau, writer_pool, pw_world, &GlobalV::ofs_warning);
-        // Announce the auto-backup on the final electronic iteration, which is
-        // either convergence or the scf_nmax limit.
-        const bool final_iter = conv_esolver || iter == iter_limit;
-        if (final_iter && write_restart && writer_pool && GlobalV::MY_RANK == 0)
-        {
-            ModuleIO::write_notice(
-                GlobalV::ofs_running, "Charge density restart file", prefix + "-CHARGE-DENSITY.restart");
-            if (write_tau)
-            {
-                ModuleIO::write_notice(
-                    GlobalV::ofs_running, "Kinetic energy density restart file", prefix + "-TAU-DENSITY.restart");
-            }
-        }
+            &this->chr, this->pw_rhod, ucell.GT, system.global_out_dir, this->inp_->suffix, this->inp_->nspin,
+            system.gamma_only_pw, write_tau, writer_pool, pw_world, log_write, &GlobalV::ofs_warning,
+            &GlobalV::ofs_running);
     }
 
     // the end, print time
@@ -459,7 +440,7 @@ void ESolver_KS::iter_finish(
 
     if (!this->defer_iter_output(istep))
     {
-        this->record_iteration(ucell, duration);
+        this->record_iteration(ucell, this->drho, duration);
     }
 }
 
@@ -472,12 +453,13 @@ void ESolver_KS::write_iter_bands()
     }
 }
 
-void ESolver_KS::record_iteration(const UnitCell &ucell, double duration)
+void ESolver_KS::record_iteration(const UnitCell &ucell, double residual, double duration)
 {
+    // PW RT-TDDFT passes statistics accumulated over accepted retry subintervals; SCF passes its current residual.
 #ifdef __JSON
     Json::add_output_scf_mag(
         ucell.magnet.tot_mag, ucell.magnet.abs_mag, this->pelec->f_en.etot * ModuleBase::Ry_to_eV,
-        this->pelec->f_en.etot_delta * ModuleBase::Ry_to_eV, drho, duration);
+        this->pelec->f_en.etot_delta * ModuleBase::Ry_to_eV, residual, duration);
 #endif //__JSON
 }
 
@@ -497,6 +479,8 @@ void ESolver_KS::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 
     // 2) call after_scf() of ESolver_FP
     ESolver_FP::after_scf(ucell, istep, conv_esolver);
+
+    ModuleIO::check_eigenvalues(this->pelec->ekb);
 
     // 3) write eigenvalues and occupations to eig_occ.txt
     // In RT-TDDFT istep is the cumulative electronic evolution step, so
