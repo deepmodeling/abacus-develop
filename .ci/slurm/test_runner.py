@@ -66,7 +66,7 @@ class ConfigTests(unittest.TestCase):
         ofdft_cases = [case for case in config.cases if case.suite == "07_OFDFT"]
         self.assertEqual(
             ofdft_cases,
-            [runner.Case("07_OFDFT", "31_OF_KE_WT_GPU", "pw_gpu1", "autotest")],
+            [runner.Case("07_OFDFT", "09_OF_KE_WT", "pw_gpu1", "autotest_gpu")],
         )
         self.assertEqual(config.site.name, "Open Source Supercomputing Center of SAI")
         self.assertEqual(config.site.url, "https://www.open-sai.com/")
