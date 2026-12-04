@@ -64,7 +64,7 @@
 #define gpuDeviceCanAccessPeer          hipDeviceCanAccessPeer
 
 // Error check macro
-#define gpuErrcheck                     CHECK_CUDA
+#define gpuErrcheck                     hipErrcheck
 
 #endif // __CUDA / __ROCM
 
