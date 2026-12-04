@@ -10,6 +10,7 @@ pseudo_rcut       16
 nspin             1
 cal_force         1
 test_force        1
+#cal_stress        1 # XWM stress is not implemented yet.
 
 #Parameters (2.Iteration)
 ecutwfc           20

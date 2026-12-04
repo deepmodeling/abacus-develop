@@ -22,3 +22,4 @@ basis_type        pw
 of_kinetic        mpn
 of_ml_device      cpu
 # mpn uses the default of_ml_* parameters (see read_inp_ofdft.cpp).
+#cal_stress        1 # ML stress is not implemented yet.

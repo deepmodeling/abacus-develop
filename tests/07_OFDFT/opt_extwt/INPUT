@@ -8,6 +8,7 @@ symmetry          1
 pseudo_dir        ../../PP_ORB/
 pseudo_rcut       16
 nspin             1
+#cal_stress        1 # ext-WT stress is not implemented yet.
 
 #Parameters (2.Iteration)
 ecutwfc           20

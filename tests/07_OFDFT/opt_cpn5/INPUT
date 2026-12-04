@@ -25,3 +25,4 @@ of_full_pw_dim    0
 basis_type        pw
 of_ml_device      cpu
 # cpn5 uses the default of_ml_* parameters (see read_inp_ofdft.cpp).
+#cal_stress        1 # ML stress is not implemented yet.
