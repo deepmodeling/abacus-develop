@@ -85,13 +85,7 @@ if(ENABLE_MPI)
             ../chg_drho_inner.cpp
             ../chg_precond.cpp
             ../chg_tau.cpp
-            ../chg_uspp.cpp
-            ../../../source_pw/module_pwdft/occ_mixer.cpp
-            ../../../source_pw/module_pwdft/occ_matrix.cpp)
-
-  if(ENABLE_LCAO)
-    target_sources(MODULE_CHARGE_mix PRIVATE ../../module_dm/dmr_mixing.cpp)
-  endif()
+            ../chg_uspp.cpp)
 
   addtest(
     TARGET MODULE_CHARGE_symm

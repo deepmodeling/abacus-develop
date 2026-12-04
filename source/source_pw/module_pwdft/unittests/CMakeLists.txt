@@ -133,7 +133,8 @@ target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
 addtest(
   TARGET MODULE_ESTATE_occ_mixer
   LIBS parameter base device cell_info
-  SOURCES test_occ_mixer.cpp ../occ_mixer.cpp ../occ_matrix.cpp)
+  SOURCES test_occ_mixer.cpp ../occ_mixer.cpp ../occ_matrix.cpp
+          ../../../source_base/test/mpi_test_main.cpp)
 
 addtest(
   TARGET MODULE_ESTATE_occ_matrix

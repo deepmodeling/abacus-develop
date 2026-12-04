@@ -1,4 +1,5 @@
 #include "source_pw/module_pwdft/occ_mixer.h"
+#include "source_base/module_mixing/pulay_mixing.h"
 
 #include "source_cell/atom_spec.h"
 #include "source_cell/magnetism.h"
@@ -220,18 +221,29 @@ TEST_F(OccMatMixerTest, PwFirstProjectionProtectionAndFileSeed)
     OccMatMixer mixer;
     const int size = total_size(2);
     mixer.init(&cell, &l_channel, &flat_index, size);
+    Base_Mixing::Pulay_Mixing mixing(2, 0.5);
+    mixing.coef = {0.25, 0.75}; // Borrowed charge coefficients are inputs to this unit test.
+    Base_Mixing::Mixing_Data history;
+    mixer.allocate_mixing_history(&mixing, history);
+    EXPECT_EQ(history.length, size);
     std::vector<double> raw(block, 0.8);
     occupation.set_flat(0, l_corr, 0, raw);
     mixer.collect(occupation);
+    mixer.mix(&mixing, history);
     EXPECT_EQ(mixer.uom(), mixer.uom_save()); // First projection is not damped against zeros.
     mixer.write_back(occupation);
     occupation.copy_to_save(cell, l_channel);
     mixer.begin_iter(occupation);
-    raw.assign(block, 0.2);
+    for (int m = 0; m < block; ++m) { raw[m] = 0.2 + m; }
     occupation.set_flat(0, l_corr, 0, raw);
     mixer.collect(occupation);
     EXPECT_DOUBLE_EQ(mixer.uom()[0], 0.2);
     EXPECT_DOUBLE_EQ(mixer.uom_save()[0], 0.8); // Later projections retain the true previous input.
+    mixer.mix(&mixing, history);
+    for (int m = 0; m < block; ++m)
+    {
+        EXPECT_NEAR(mixer.uom()[m], 0.575 + 0.375 * m, 1e-12);
+    }
 
     OccMatMixer seeded;
     seeded.init(&cell, &l_channel, &flat_index, size);
@@ -241,13 +253,20 @@ TEST_F(OccMatMixerTest, PwFirstProjectionProtectionAndFileSeed)
     seeded.collect(occupation);
     EXPECT_DOUBLE_EQ(seeded.uom()[0], 0.9);
     EXPECT_DOUBLE_EQ(seeded.uom_save()[0], 0.2);
-    seeded.uom()[0] = 0.3;
+    seeded.allocate_mixing_history(&mixing, history);
+    EXPECT_EQ(history.ndim_history, 0);
+    seeded.mix(&mixing, history);
     seeded.write_back(occupation);
-    EXPECT_DOUBLE_EQ(occupation.get(0, l_corr, 0, 0, 0), 0.3);
+    for (int m = 0; m < block; ++m)
+    {
+        EXPECT_NEAR(occupation.mat(0, l_corr, 0).c[m], 0.55 + 0.5 * m, 1e-12);
+    }
 
     // Reinitializing the same file-seeded mixer restores first-projection protection.
     seeded.init(&cell, &l_channel, &flat_index, size);
     seeded.collect(occupation);
+    seeded.allocate_mixing_history(&mixing, history);
+    seeded.mix(&mixing, history);
     EXPECT_EQ(seeded.uom(), seeded.uom_save());
-    EXPECT_DOUBLE_EQ(seeded.uom_save()[0], 0.3);
+    EXPECT_NEAR(seeded.uom_save()[0], 0.55, 1e-12);
 }
