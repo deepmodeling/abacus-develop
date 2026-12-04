@@ -350,6 +350,51 @@ TEST_F(MD_func_test, init_vel_scales_nonzero_stru_velocities_to_target_temperatu
     }
 }
 
+TEST_F(MD_func_test, init_vel_uses_stru_temperature_without_backing_unitcell)
+{
+    MDCell mdcell = Setcell::setup_mdcell(ucell);
+    double temperature = -1.0;
+    std::int64_t frozen_freedom = 0;
+    MD_func::init_vel(mdcell, true, false, temperature, frozen_freedom);
+    double kinetic = 0.0;
+    const double current = MD_func::current_temp(kinetic, mdcell, frozen_freedom);
+    EXPECT_GT(temperature, 0.0);
+    EXPECT_NEAR(temperature, current, 1e-12);
+}
+
+TEST_F(MD_func_test, init_vel_zero_temperature_clears_direct_mdcell_velocities)
+{
+    MDCell mdcell = Setcell::setup_mdcell(ucell);
+    for (LocalAtom &atom : mdcell.owned_atoms())
+    {
+        atom.vel.set(0.1, -0.2, 0.3);
+    }
+    double temperature = 0.0;
+    std::int64_t frozen_freedom = 0;
+    MD_func::init_vel(mdcell, true, false, temperature, frozen_freedom);
+    for (const LocalAtom &atom : mdcell.owned_atoms())
+    {
+        EXPECT_DOUBLE_EQ(atom.vel.norm2(), 0.0);
+    }
+}
+
+TEST_F(MD_func_test, init_vel_clears_frozen_direct_mdcell_velocities)
+{
+    MDCell mdcell = Setcell::setup_mdcell(ucell);
+    for (LocalAtom &atom : mdcell.owned_atoms())
+    {
+        atom.mbl.x = 0;
+        atom.vel.x = 1.0;
+    }
+    double temperature = -1.0;
+    std::int64_t frozen_freedom = 0;
+    MD_func::init_vel(mdcell, true, false, temperature, frozen_freedom);
+    for (const LocalAtom &atom : mdcell.owned_atoms())
+    {
+        EXPECT_DOUBLE_EQ(atom.vel.x, 0.0);
+    }
+}
+
 TEST_F(MD_func_test, current_md_info_mdcell_accepts_step_only_restart)
 {
     const std::string restart_file = testing::TempDir() + "Restart_md.txt";
