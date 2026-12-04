@@ -74,7 +74,8 @@ void PW_Basis::setuptransform()
 
     this->fft3d_bundle.clear();
 #if defined(__CUDA)
-    if (this->device == "gpu" && this->poolnproc == 1 && !this->gamma_only)
+    if (this->device == "gpu" && this->fft_bundle.get_device() != "gpu" && this->poolnproc == 1
+        && !this->gamma_only)
     {
         this->fft3d_bundle.setfft("gpu", this->precision);
         if (this->xprime)
