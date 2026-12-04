@@ -127,6 +127,7 @@ void ElecStatePW<T, Device>::init_rho_data()
             this->kin_r = reinterpret_cast<Real**>(this->charge->kin_r);
         }
     }
+    // FFT work buffers follow the wavefunction grid, including when the density grid is denser.
     int grid_size = this->basis->nmaxgr;
     int spin_grid_size = this->basis->nrxx;
     resmem_complex_op()(this->wfcr, grid_size, "ElecSPW::wfcr");
@@ -193,6 +194,10 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
         }
     }
 
+    if (this->charge->meta_gga)
+    {
+        this->tau_to_dense();
+    }
     this->add_usrho(psi);
     this->parallelK();
     ModuleBase::timer::end("ElecStatePW", "psiToRho");
@@ -288,7 +293,7 @@ void ElecStatePW<T, Device>::rhoBandK(const psi::Psi<T, Device>& psi)
             {
                 for (int j = 0; j < 3; j++)
                 {
-                    setmem_complex_op()(this->wfcr, 0, this->charge->nrxx);
+                    setmem_complex_op()(this->wfcr, 0, this->basis->nmaxgr);
 
                     meta_op()(this->ctx,
                               ik,
@@ -303,7 +308,8 @@ void ElecStatePW<T, Device>::rhoBandK(const psi::Psi<T, Device>& psi)
 
                     this->basis->recip_to_real(this->ctx, this->wfcr, this->wfcr, ik);
 
-                    elecstate_pw_op()(this->ctx, current_spin, this->charge->nrxx, this->charge->nrxx, w1, this->kin_r, this->wfcr);
+                    // Taoni fix 20261204: Derivatives use the smooth grid; kin_r retains the dense-grid spin stride.
+                    elecstate_pw_op()(this->ctx, current_spin, this->basis->nrxx, this->charge->nrxx, w1, this->kin_r, this->wfcr);
                 }
             }
         }

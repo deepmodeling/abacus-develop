@@ -145,15 +145,16 @@ TEST_F(ChargeMixRhoTest, MixRhoUnsetRhopwAborts)
     EXPECT_DEATH(cm.mix_rho(&charge), "");
 }
 
-TEST_F(ChargeMixRhoTest, MixRhoDoubleGridWithoutRhodpwAborts)
+TEST_F(ChargeMixRhoTest, InitMixingDoubleGridWithoutRhodpwAborts)
 {
     Charge_Mixing cm;
     MixingConfig cfg = make_cfg(1, 2, true, false);
     // set_mixing with rhodpw == nullptr while double_grid is on
     cm.set_mixing(cfg, &pw_basis, nullptr, omega, tpiba);
-    cm.init_mixing();
-    setup_charge(1);
-    EXPECT_DEATH(cm.mix_rho(&charge), "");
+    testing::internal::CaptureStdout();
+    EXPECT_EXIT(cm.init_mixing(), ::testing::ExitedWithCode(1), "");
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_THAT(output, ::testing::HasSubstr("dense grid must be set before real-space mixing"));
 }
 
 // ---------------------------------------------------------------------------
