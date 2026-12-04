@@ -91,7 +91,7 @@ void Driver::driver_run()
         {
             MDCellAdapter::initialize_from_stru(
                 mdcell, decomp, PARAM.globalv.global_in_stru, input.cell_replica, input.mdp.md_restart,
-                input.mdp.md_neighbor_skin, GlobalV::ofs_running);
+                input.mdp.md_neighbor_skin, input.fixed_atoms, input.latname, GlobalV::ofs_running);
             p_esolver->before_all_runners(mdcell, PARAM.inp);
             Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(mdcell);
