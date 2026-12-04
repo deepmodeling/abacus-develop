@@ -64,7 +64,6 @@ list(
   write_init.cpp
   fp_energy.cpp
   occupy.cpp
-  occ_matrix.cpp
   occ_comput.cpp
   param_update.cpp
   update_pot.cpp)

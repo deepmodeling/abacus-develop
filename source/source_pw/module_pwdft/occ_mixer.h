@@ -1,7 +1,7 @@
 #ifndef OCC_MIXER_H
 #define OCC_MIXER_H
 
-#include "source_estate/occ_matrix.h"
+#include "source_pw/module_pwdft/occ_matrix.h"
 #include "source_base/module_mixing/mixing.h"
 
 #include <vector>

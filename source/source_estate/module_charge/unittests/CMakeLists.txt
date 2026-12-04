@@ -87,7 +87,7 @@ if(ENABLE_MPI)
             ../chg_tau.cpp
             ../chg_uspp.cpp
             ../../../source_pw/module_pwdft/occ_mixer.cpp
-            ../../occ_matrix.cpp)
+            ../../../source_pw/module_pwdft/occ_matrix.cpp)
 
   if(ENABLE_LCAO)
     target_sources(MODULE_CHARGE_mix PRIVATE ../../module_dm/dmr_mixing.cpp)

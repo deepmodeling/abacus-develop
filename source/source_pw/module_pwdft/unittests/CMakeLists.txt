@@ -58,7 +58,7 @@ addtest(
           ../dftu_base_write.cpp
           ../dftu_pw_tools.cpp
           ../yukawa_screening.cpp
-          ../../../source_estate/occ_matrix.cpp
+          ../occ_matrix.cpp
           ../occ_mixer.cpp
           ../../../source_cell/unitcell.cpp
           ../../../source_cell/unitcell_index.cpp
@@ -133,5 +133,9 @@ target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
 addtest(
   TARGET MODULE_ESTATE_occ_mixer
   LIBS parameter base device cell_info
-  SOURCES test_occ_mixer.cpp ../occ_mixer.cpp
-          ../../../source_estate/occ_matrix.cpp)
+  SOURCES test_occ_mixer.cpp ../occ_mixer.cpp ../occ_matrix.cpp)
+
+addtest(
+  TARGET MODULE_ESTATE_occ_matrix
+  LIBS parameter base device cell_info
+  SOURCES test_occ_matrix.cpp ../occ_matrix.cpp)

@@ -128,11 +128,6 @@ if(ENABLE_MPI)
   addtest(TARGET MODULE_ESTATE_potentials_base SOURCES test_pot_base.cpp)
 
   addtest(
-    TARGET MODULE_ESTATE_occ_matrix
-    LIBS parameter base device cell_info
-    SOURCES test_occ_matrix.cpp ../occ_matrix.cpp)
-
-  addtest(
     TARGET MODULE_ESTATE_occ_comput
     LIBS parameter base device
     SOURCES test_occ_comput.cpp ../occ_comput.cpp)

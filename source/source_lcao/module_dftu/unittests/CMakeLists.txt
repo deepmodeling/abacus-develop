@@ -106,7 +106,7 @@ if(ENABLE_MPI)
         ../../../source_pw/module_pwdft/dftu_base_read.cpp
         ../../../source_pw/module_pwdft/dftu_base_write.cpp
         ../../../source_pw/module_pwdft/yukawa_screening.cpp
-        ../../../source_estate/occ_matrix.cpp
+        ../../../source_pw/module_pwdft/occ_matrix.cpp
         ../../../source_pw/module_pwdft/occ_mixer.cpp
         ../../../source_hamilt/module_hcontainer/func_folding.cpp
         ../../../source_hamilt/module_hcontainer/base_matrix.cpp
@@ -172,7 +172,7 @@ if(ENABLE_MPI)
         ../../../source_pw/module_pwdft/dftu_base_read.cpp
         ../../../source_pw/module_pwdft/dftu_base_write.cpp
         ../../../source_pw/module_pwdft/yukawa_screening.cpp
-        ../../../source_estate/occ_matrix.cpp
+        ../../../source_pw/module_pwdft/occ_matrix.cpp
         ../../../source_pw/module_pwdft/occ_mixer.cpp
         ../../../source_hamilt/module_hcontainer/func_folding.cpp
         ../../../source_hamilt/module_hcontainer/base_matrix.cpp
