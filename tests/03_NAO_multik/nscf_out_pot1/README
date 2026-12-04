@@ -1,1 +1,3 @@
-test out_pot with LCAO basis, symmetry=on in nscf
+Test out_pot=1 in nscf with LCAO basis, symmetry=1.
+System Si2 (2 atoms); calc=nscf, symmetry=1, ecutwfc=5, Gamma 1x1x1.
+Files - inputs: chg.cube; refs: pot.cube.ref, result.ref.

@@ -24,6 +24,8 @@ void initialize_from_stru(MDCell& mdcell,
                           const std::vector<int>& cell_replica,
                           bool md_restart,
                           double neighbor_skin_angstrom,
+                          bool fixed_atoms,
+                          const std::string& latname,
                           std::ofstream& running_log)
 {
     std::vector<int> effective_replicate = cell_replica;
@@ -31,9 +33,11 @@ void initialize_from_stru(MDCell& mdcell,
     {
         effective_replicate = {1, 1, 1};
     }
+    const std::string effective_latname = md_restart ? "user_defined_lattice" : latname;
     const double skin = neighbor_skin_angstrom / ModuleBase::BOHR_TO_A;
     const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
-    mdcell = MDCellReader::read_stru(stru_file, effective_replicate, skin, domain, decomp);
+    mdcell = MDCellReader::read_stru(stru_file, effective_replicate, skin, fixed_atoms,
+                                    effective_latname, running_log, domain, decomp);
     running_log << std::endl;
     ModuleBase::GlobalFunc::OUT(running_log, "TOTAL ATOM NUMBER", mdcell.nat());
     running_log << std::endl;

@@ -39,7 +39,7 @@ class MSST : public MD_base
     double get_lag_pos() const { return lag_pos; }
 
   private:
-    void setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp);
+    void setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp) override;
     void first_half(std::ofstream &ofs);
     void second_half();
     void print_md(std::ofstream &ofs, const bool &cal_stress);

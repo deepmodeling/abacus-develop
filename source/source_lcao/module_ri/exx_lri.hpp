@@ -121,6 +121,11 @@ void Exx_LRI<Tdata>::refresh_coulomb(
 {
     ModuleBase::TITLE("Exx_LRI", "refresh_coulomb");
     ModuleBase::timer::start("Exx_LRI", "refresh_coulomb");
+#ifdef __MPI
+    const Parallel_Common::SharedMemoryContext sharing(this->mpi_comm);
+#else
+    const Parallel_Common::SharedMemoryContext sharing;
+#endif
 
     for (auto object = this->exx_objs.begin(); object != this->exx_objs.end();)
     {
@@ -158,7 +163,8 @@ void Exx_LRI<Tdata>::refresh_coulomb(
             this->info.kmesh_times,
             this->MGT,
             settings_list.second.first,
-            use_gpu);
+            use_gpu,
+            sharing);
         object.cv.set_info_ri(&this->info);
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {

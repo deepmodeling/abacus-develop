@@ -97,7 +97,7 @@ bool DiagoLOBPCG<T, Device>::diag(const HSOperator<T, Device>& op,
     }
 
     // Register optional labels in a common order across pools with different iteration paths.
-    const char* optional_work[] = {"LOBPCG::Cp",
+    const char* optional_work[] = {"LOBPCG::rotation_coefficients",
         "LOBPCG::retained",
         "LOBPCG::cache_work",
         "LOBPCG::p_work",
@@ -114,10 +114,12 @@ bool DiagoLOBPCG<T, Device>::diag(const HSOperator<T, Device>& op,
 #endif
 
     // 1. Prepare X, then obtain its initial Ritz pairs and residual.
+    std::fill(needs_search_.begin(), needs_search_.end(), true);
     initialize(psi_in, ld_psi);
     SerialGvWorkspace serial_workspace;
+    ProjectionCache cache;
     bool initially_exact = true;
-    { // Initial RR: release temporary K/G, coefficient views and norms before the main loop.
+    { // Initial RR: retain its XX projection and release the temporary coefficients and norms.
         const VectorImages initial = basis_images(0);
         if (use_overlap_)
         {
@@ -141,13 +143,33 @@ bool DiagoLOBPCG<T, Device>::diag(const HSOperator<T, Device>& op,
         ModuleBase::Memory::record("LOBPCG::Cx", coefficients.buffer().GetAllocatedBytes(), false);
         const T* prepared = prepare_rotation_coefficients(coefficients);
         rotate_images(initial, n_max_, n_max_, prepared, initial, evec_.data<T>());
+        // In the Ritz basis, X^H H X = diag(eig) and X^H S X = I.
+        // Float rotations use the stored vectors for the first expanded projection.
+        if (std::is_same<T, Wide>::value)
+        {
+            cache.columns = n_max_;
+            cache.k = std::move(k);
+            cache.g = std::move(g);
+            if (comm_.rank == 0)
+            {
+                cache.k.zero();
+                cache.g.zero();
+                for (int i = 0; i < n_max_; ++i)
+                {
+                    cache.k.template data<Wide>()[i + i * n_max_] = eig_.data<Real>()[i];
+                    cache.g.template data<Wide>()[i + i * n_max_] = Wide(1);
+                }
+            }
+        }
         // R = HX - SX*Lambda. Exclude roundoff-only directions before normalizing W;
         // if every requested residual vanishes, these Ritz pairs already solve H/S.
-        form_residual(initial, n_max_, eig_.data<Real>(), residual_.data<T>());
+        // With no initial P, store the residual directly in the first W block.
+        T* residual = basis_images(n_max_).x;
+        form_residual(initial, n_max_, 0, eig_.data<Real>(), residual);
         ct::Tensor residual_norm_squared = host_tensor<Real>(n_max_, Real(0));
         for (int i = 0; i < n_max_; ++i)
         {
-            const T* column = residual_.data<T>() + i * n_dim_;
+            const T* column = residual + i * n_dim_;
             const Real norm = nrm2_op_(n_dim_, column, 1);
             residual_norm_squared.data<Real>()[i] = norm * norm;
         }
@@ -168,7 +190,7 @@ bool DiagoLOBPCG<T, Device>::diag(const HSOperator<T, Device>& op,
             }
             if (norm <= roundoff)
             {
-                T* column = residual_.data<T>() + i * n_dim_;
+                T* column = residual + i * n_dim_;
                 setmem_complex_op()(column, zero_, n_dim_);
             }
         }
@@ -176,7 +198,6 @@ bool DiagoLOBPCG<T, Device>::diag(const HSOperator<T, Device>& op,
     // All requested residuals are roundoff-sized: return these Ritz pairs without constructing W.
     if (initially_exact)
     {
-        copy_op_(n_dim_ * n_max_, space_.data<T>(), 1, x_new_.data<T>(), 1);
         write_results(psi_in, ld_psi, eigenvalue_in);
         return true;
     }
@@ -197,10 +218,6 @@ bool DiagoLOBPCG<T, Device>::diag(const HSOperator<T, Device>& op,
     {
         tol_band.data<Real>()[i] = static_cast<Real>(ethr_band[i]);
     }
-
-    // H is fixed only within this call. Start with a full projection;
-    // normal updates reuse the retained X/P blocks of K and G.
-    ProjectionCache cache;
 
     for (int iter = 0; iter < max_iter; ++iter)
     {
@@ -234,81 +251,53 @@ bool DiagoLOBPCG<T, Device>::diag(const HSOperator<T, Device>& op,
             }
             rr_dim = working_columns - rr_off;
         }
-        // 4. Rotate X/SX and decide convergence before any next-step work.
+        // 4. Decide convergence from Ritz values before updating the physical basis.
         Real* active_eigenvalues = eig_.data<Real>() + rr_off;
         std::copy_n(e_red_.data<Real>(), x_columns, active_eigenvalues);
-
-        const int active_offset = rr_off * n_dim_;
-        T* active_sx = use_overlap_ ? sx_new_.data<T>() + active_offset : nullptr;
-        const VectorImages active = {x_new_.data<T>() + active_offset, hx_new_.data<T>() + active_offset, active_sx};
         const int coefficient_count = rr_dim * x_columns;
         const ct::Tensor coefficients = host_tensor_cast_or_view<Wide>(ritz_coefficients_.data<T>(), coefficient_count);
         ModuleBase::Memory::record("LOBPCG::Cx", coefficients.buffer().GetAllocatedBytes(), false);
-        // Rotate X/SX now; only the needed HX columns are rotated below.
-        const VectorImages ritz_source = {rr.x, nullptr, rr.sx};
-        // Share the prepared coefficients across X/SX and HX rotations.
-        const T* prepared = prepare_rotation_coefficients(coefficients);
-        rotate_images(ritz_source, rr_dim, x_columns, prepared, active, nullptr);
-
-        if (lock_converged(eig_prev, tol_band, first_active))
+        const bool converged = lock_converged(eig_prev, tol_band, first_active);
+        if (converged || iter + 1 == max_iter)
         {
-            write_results(psi_in, ld_psi, eigenvalue_in);
-            return true;
-        }
-
-        const int active_columns = n_max_ - first_active;
-        if (iter + 1 == max_iter)
-        {
-            // Return the current Ritz pairs when the iteration budget is exhausted.
+            // The last RR needs only X for the caller, with no next-step H/S images.
+            const VectorImages vectors = {rr.x, nullptr, nullptr};
+            const T* prepared = prepare_rotation_coefficients(coefficients);
+            rotate_images(vectors, rr_dim, x_columns, prepared, vectors, evec_.data<T>());
+            if (converged)
+            {
+                write_results(psi_in, ld_psi, eigenvalue_in);
+                return true;
+            }
             break;
         }
-        // 5. Form the active residual, rotating only the required HX.
-        // Newly locked columns never enter the next residual/search block.
-        const int search_offset = first_active * n_dim_;
-        T* search_sx = use_overlap_ ? sx_new_.data<T>() + search_offset : nullptr;
-        const VectorImages search_ritz = {
-            x_new_.data<T>() + search_offset, hx_new_.data<T>() + search_offset, search_sx};
-        const int hx_columns = soft ? x_columns : active_columns;
-        const int first_hx_column = soft ? 0 : x_columns - active_columns;
-        const VectorImages hx_target = soft ? active : search_ritz;
-        const T* hx_coefficients = prepared + first_hx_column * rr_dim;
-        algebra_.expand_prepared(n_dim_, n_dim_, rr_dim, hx_columns, rr.hx, hx_coefficients, hx_target.hx, zero_);
-        const Real* search_eigenvalues = eig_.data<Real>() + first_active;
-        T* active_residual = residual_.data<T>() + first_active * n_dim_;
-        form_residual(search_ritz, active_columns, search_eigenvalues, active_residual);
 
-        // 6. Build P/HP/SP and their consistently scaled coefficients.
-        const int n_p = build_direction(rr, rr_dim, x_columns, active_columns, coefficients, gram);
-        // 7. Retain the new X/P projections before overwriting the old basis.
-        const Real* retained_values = active_eigenvalues + first_hx_column;
-        // Expansion zeroes these rows exactly; normalization preserves them.
-        // New locks remove this structure.
+        // 5. Update X and the selected P together, applying one transform to each H/S image.
+        const int active_columns = n_max_ - first_active;
+        const int n_p = update_basis(rr, rr_dim, x_columns, active_columns, coefficients, gram);
+        // 6. Retain X/P projections from K/G and coefficients in the preceding basis.
+        const int first_retained = soft ? 0 : x_columns - active_columns;
+        const int retained_columns = x_columns - first_retained;
+        const Real* retained_values = active_eigenvalues + first_retained;
+        // Prefix projection can fill the old-X rows of C_P.
         const int p_zero_prefix = x_columns == active_columns ? x_columns : 0;
         retain_pair(projected,
             gram,
             rr_dim,
             coefficients,
-            first_hx_column,
-            hx_columns,
+            first_retained,
+            retained_columns,
             n_p,
             retained_values,
             p_zero_prefix,
             cache);
         first_w = n_max_ + n_p;
 
-        const int x_elements = n_dim_ * x_columns;
-        copy_op_(x_elements, active.x, 1, rr.x, 1);
-        // Soft locking retains every X in RR; their complete H images must
-        // remain valid even while only the active suffix generates residuals.
-        const int hx_elements = n_dim_ * hx_columns;
-        const int next_hx_first = soft ? 0 : first_active;
-        const VectorImages next_active = basis_images(next_hx_first);
-        copy_op_(hx_elements, hx_target.hx, 1, next_active.hx, 1);
-        if (use_overlap_)
-        {
-            copy_op_(x_elements, active.sx, 1, rr.sx, 1);
-        }
-        // 8. Prepare W for the next iteration. Its H image is deferred.
+        // 7. Form compact U residuals directly in the next W block, then precondition them.
+        const VectorImages search_ritz = basis_images(first_active);
+        const Real* search_values = eig_.data<Real>() + first_active;
+        T* residual = basis_images(first_w).x;
+        form_residual(search_ritz, active_columns, first_active, search_values, residual);
         n_w = build_search(op, first_active, active_columns, first_w);
         if (n_w == 0 && n_p == 0)
         {
@@ -359,25 +348,38 @@ void DiagoLOBPCG<T, Device>::initialize(T* psi_in, const int ld_psi)
     project_padding(x, n_band_);
 }
 
-/// Form R = HX - SX*Lambda for the supplied block; a null SX means S = I.
+/// Form R_U = HX_U - SX_U*Lambda_U directly in consecutive search columns.
 template <typename T, typename Device>
 void DiagoLOBPCG<T, Device>::form_residual(
-    const VectorImages& vectors, const int count, const Real* eigenvalues, T* residual)
+    const VectorImages& vectors, const int count, const int first_band, const Real* eigenvalues, T* residual)
 {
     ModuleBase::timer::Scope function_timer("DiagoLOBPCG", "form_residual");
-    const int elements = n_dim_ * count;
-    copy_op_(elements, vectors.hx, 1, residual, 1);
     const T* metric_x = vectors.sx == nullptr ? vectors.x : vectors.sx;
-    for (int i = 0; i < count; ++i)
+    int selected = 0;
+    for (int j = 0; j < count; ++j)
     {
-        const T alpha = static_cast<T>(-eigenvalues[i]);
-        const T* column = metric_x + i * n_dim_;
-        T* r = residual + i * n_dim_;
-        axpy_op_(n_dim_, &alpha, column, 1, r, 1);
+        if (!needs_search_[first_band + j]) { continue; }
+        const T* hx = vectors.hx + j * n_dim_;
+        const T* sx = metric_x + j * n_dim_;
+        T* target = residual + selected * n_dim_;
+        if (std::is_same<Device, base_device::DEVICE_CPU>::value)
+        {
+            for (int i = 0; i < n_dim_; ++i)
+            {
+                target[i] = hx[i] - sx[i] * eigenvalues[j];
+            }
+        }
+        else
+        {
+            syncmem_complex_op()(target, hx, n_dim_);
+            const T alpha = static_cast<T>(-eigenvalues[j]);
+            axpy_op_(n_dim_, &alpha, sx, 1, target, 1);
+        }
+        ++selected;
     }
 }
 
-/// Precondition the active residual, project out the locked prefix, then normalize and compact W.
+/// Precondition compact U residuals, project out the converged prefix, and normalize W.
 template <typename T, typename Device>
 int DiagoLOBPCG<T, Device>::build_search(
     const HSOperator<T, Device>& op, const int locked, const int count, const int first_w)
@@ -385,36 +387,41 @@ int DiagoLOBPCG<T, Device>::build_search(
     ModuleBase::timer::Scope function_timer("DiagoLOBPCG", "build_search");
     const int n = n_dim_;
     const VectorImages block = basis_images(first_w);
-    const T* residual = residual_.data<T>() + locked * n;
-    const Real* values = eig_.data<Real>() + locked;
-    const int elements = n * count;
-    copy_op_(elements, residual, 1, block.x, 1);
-    syncmem_var_h2d_op()(eig_device_.data<Real>(), values, count);
+    // W already holds compact residuals in increasing band order; pack matching Ritz values.
+    std::vector<Real> values;
+    values.reserve(count);
+    for (int i = locked; i < locked + count; ++i)
+    {
+        if (needs_search_[i]) { values.push_back(eig_.data<Real>()[i]); }
+    }
+    const int selected = values.size();
+    syncmem_var_h2d_op()(eig_device_.data<Real>(), values.data(), selected);
     // Residual padding is zero; division by the positive preconditioner preserves it.
-    precondition_op_(n_dim_, space_.data<T>(), first_w, count, prec_.data<Real>(), eig_device_.data<Real>());
+    precondition_op_(n_dim_, space_.data<T>(), first_w, selected, prec_.data<Real>(), eig_device_.data<Real>());
     if (use_overlap_)
     {
-        op.spsi(block.x, block.sx, n_dim_, count);
-        project_padding(block.sx, count);
+        op.spsi(block.x, block.sx, n_dim_, selected);
+        project_padding(block.sx, selected);
     }
     if (locked > 0)
     {
         const VectorImages reference = basis_images(0);
         const T* metric = block.sx == nullptr ? block.x : block.sx;
-        const ct::Tensor cross = algebra_.cross_tensor(n, n, locked, count, reference.x, metric);
+        const ct::Tensor cross = algebra_.cross_tensor(n, n, locked, selected, reference.x, metric);
         const T* prepared = prepare_rotation_coefficients(cross);
+        // W = X_F (X_F^H S W) - W; the overall sign preserves the search space.
         const T minus_one(-1);
-        algebra_.expand_prepared(n, n, locked, count, reference.x, prepared, block.x, minus_one);
+        algebra_.expand_prepared(n, n, locked, selected, reference.x, prepared, block.x, minus_one);
         if (block.sx != nullptr)
         {
-            algebra_.expand_prepared(n, n, locked, count, reference.sx, prepared, block.sx, minus_one);
+            algebra_.expand_prepared(n, n, locked, selected, reference.sx, prepared, block.sx, minus_one);
         }
     }
     const VectorImages search = {block.x, nullptr, block.sx};
-    return normalize_columns(search, count, nullptr, 0);
+    return normalize_columns(search, selected, nullptr, 0);
 }
 
-/// Lock the leading bands satisfying the eigenvalue-change tolerance; soft locking can reactivate them.
+/// Select unconverged P/W bands and lock the converged prefix; soft locking can reactivate any band.
 template <typename T, typename Device>
 bool DiagoLOBPCG<T, Device>::lock_converged(ct::Tensor& eig_prev, const ct::Tensor& tol_band, int& locked)
 {
@@ -430,6 +437,7 @@ bool DiagoLOBPCG<T, Device>::lock_converged(ct::Tensor& eig_prev, const ct::Tens
         const bool band_ok = delta < band_tolerance;
         // Hard retains locked vectors; soft lets their prefix reactivate.
         const bool previous = !soft && i < previous_locked;
+        needs_search_[i] = !previous && !band_ok;
         prefix = prefix && (previous || band_ok);
         locked += prefix;
         eig_prev.data<Real>()[i] = eig_.data<Real>()[i];
@@ -437,43 +445,53 @@ bool DiagoLOBPCG<T, Device>::lock_converged(ct::Tensor& eig_prev, const ct::Tens
     return locked >= n_band_;
 }
 
-/// Form P from the non-X Ritz coefficients, removing new locked components before normalization.
+/// Form C_P for U and update X/P and their H/S images in place, returning the retained P width.
 template <typename T, typename Device>
-int DiagoLOBPCG<T, Device>::build_direction(const VectorImages& basis,
+int DiagoLOBPCG<T, Device>::update_basis(const VectorImages& basis,
     const int dimension,
-    const int q,
-    const int active,
+    const int x_columns,
+    const int suffix_columns,
     const ct::Tensor& x_coefficients,
     const ct::Tensor& g)
 {
-    ModuleBase::timer::Scope function_timer("DiagoLOBPCG", "build_direction");
+    ModuleBase::timer::Scope function_timer("DiagoLOBPCG", "update_basis");
+    // x_columns is the RR X width; suffix_columns counts bands after the current prefix.
+    // selected stores RR coefficient-column indices for U, rather than global band indices.
+    std::vector<int> selected;
+    for (int j = 0; j < suffix_columns; ++j)
+    {
+        if (needs_search_[n_max_ - suffix_columns + j]) { selected.push_back(x_columns - suffix_columns + j); }
+    }
+    const int search_columns = selected.size();
     T* direction = u_p_.data<T>();
-    const int coefficient_count = dimension * active;
+    const int coefficient_count = dimension * search_columns;
     std::size_t p_bytes = 0;
     {
-        const int locked_columns = q - active;
+        // Hard: newly locked columns in this RR. Soft: the entire current converged prefix.
+        const int prefix_columns = x_columns - suffix_columns;
         const Wide* coefficients = x_coefficients.data<Wide>();
         Wide* projected_direction = reinterpret_cast<Wide*>(direction);
         ct::Tensor direction_wide = host_tensor<Wide>(0, Wide(0));
         if (!std::is_same<T, Wide>::value && comm_.rank == 0)
         {
-            const int64_t direction_size = static_cast<int64_t>(dimension) * active;
+            const int64_t direction_size = static_cast<int64_t>(dimension) * search_columns;
             direction_wide.resize({direction_size});
             projected_direction = direction_wide.data<Wide>();
             p_bytes = direction_wide.buffer().GetAllocatedBytes();
         }
         if (comm_.rank == 0)
         {
-            const Wide* active_coefficients = coefficients + locked_columns * dimension;
-            std::copy_n(active_coefficients, dimension * active, projected_direction);
-            for (int j = 0; j < active; ++j)
+            // Native P: select C_U, then zero its old-X rows to obtain D.
+            for (int j = 0; j < search_columns; ++j)
             {
-                std::fill_n(projected_direction + j * dimension, q, Wide(0));
+                std::copy_n(coefficients + selected[j] * dimension, dimension, projected_direction + j * dimension);
+                std::fill_n(projected_direction + j * dimension, x_columns, Wide(0));
             }
-            if (locked_columns > 0)
+            // C_P = D - C_F * (C_F^H * G * D), with C_F the prefix Ritz coefficients.
+            if (prefix_columns > 0)
             {
-                ct::Tensor left = host_tensor<Wide>(static_cast<std::size_t>(locked_columns) * dimension, Wide(0));
-                ct::Tensor cross = host_tensor<Wide>(static_cast<std::size_t>(locked_columns) * active, Wide(0));
+                ct::Tensor left = host_tensor<Wide>(static_cast<std::size_t>(prefix_columns) * dimension, Wide(0));
+                ct::Tensor cross = host_tensor<Wide>(static_cast<std::size_t>(prefix_columns) * search_columns, Wide(0));
                 p_bytes = left.buffer().GetAllocatedBytes() + cross.buffer().GetAllocatedBytes() +
                           direction_wide.buffer().GetAllocatedBytes();
                 const Wide one(1);
@@ -481,7 +499,7 @@ int DiagoLOBPCG<T, Device>::build_direction(const VectorImages& basis,
                 const Wide minus_one(-1);
                 ModuleBase::gemm_op<Wide, base_device::DEVICE_CPU>()('C',
                     'N',
-                    locked_columns,
+                    prefix_columns,
                     dimension,
                     dimension,
                     &one,
@@ -491,30 +509,30 @@ int DiagoLOBPCG<T, Device>::build_direction(const VectorImages& basis,
                     dimension,
                     &zero,
                     left.data<Wide>(),
-                    locked_columns);
+                    prefix_columns);
                 ModuleBase::gemm_op<Wide, base_device::DEVICE_CPU>()('N',
                     'N',
-                    locked_columns,
-                    active,
+                    prefix_columns,
+                    search_columns,
                     dimension,
                     &one,
                     left.data<Wide>(),
-                    locked_columns,
+                    prefix_columns,
                     projected_direction,
                     dimension,
                     &zero,
                     cross.template data<Wide>(),
-                    locked_columns);
+                    prefix_columns);
                 ModuleBase::gemm_op<Wide, base_device::DEVICE_CPU>()('N',
                     'N',
                     dimension,
-                    active,
-                    locked_columns,
+                    search_columns,
+                    prefix_columns,
                     &minus_one,
                     coefficients,
                     dimension,
                     cross.template data<Wide>(),
-                    locked_columns,
+                    prefix_columns,
                     &one,
                     projected_direction,
                     dimension);
@@ -522,7 +540,7 @@ int DiagoLOBPCG<T, Device>::build_direction(const VectorImages& basis,
         }
         if (!std::is_same<T, Wide>::value && comm_.rank == 0)
         {
-            for (int i = 0; i < dimension * active; ++i)
+            for (int i = 0; i < dimension * search_columns; ++i)
             {
                 direction[i] = static_cast<T>(projected_direction[i]);
             }
@@ -530,19 +548,46 @@ int DiagoLOBPCG<T, Device>::build_direction(const VectorImages& basis,
         ModuleBase::Memory::record("LOBPCG::p_work", p_bytes, false);
         broadcast(direction, coefficient_count);
     }
-    const ct::Tensor p_coefficients = host_tensor_cast_or_view<Wide>(direction, coefficient_count);
-    ModuleBase::Memory::record("LOBPCG::Cp", p_coefficients.buffer().GetAllocatedBytes(), false);
+    // Pack [C_X,C_P] so each large basis image is read by one GEMM.
+    const int kept_columns = x_columns + search_columns;
+    const int x_coefficient_count = dimension * x_columns;
+    const int64_t packed_size = static_cast<int64_t>(dimension) * kept_columns;
+    ct::Tensor packed = host_tensor<Wide>(packed_size, Wide(0));
+    std::copy_n(x_coefficients.data<Wide>(), x_coefficient_count, packed.data<Wide>());
+    for (int i = 0; i < coefficient_count; ++i)
+    {
+        packed.data<Wide>()[dimension * x_columns + i] = static_cast<Wide>(direction[i]);
+    }
+    ModuleBase::Memory::record("LOBPCG::rotation_coefficients", packed.buffer().GetAllocatedBytes(), false);
     const VectorImages history = basis_images(n_max_);
-    const T* prepared = prepare_rotation_coefficients(p_coefficients);
-    rotate_images(basis, dimension, active, prepared, history, evec_.data<T>());
-    return normalize_columns(history, active, direction, dimension);
+    const T* prepared = prepare_rotation_coefficients(packed);
+    T* basis_blocks[] = {basis.x, basis.hx, basis.sx};
+    T* history_blocks[] = {history.x, history.hx, history.sx};
+    const int p_elements = n_dim_ * search_columns;
+    // Finish each image in scratch before overwriting its X and P blocks.
+    for (int image = 0; image < 3; ++image)
+    {
+        if (basis_blocks[image] == nullptr) { continue; }
+        // Hard-locked X needs its S image for projection, but no longer needs HX.
+        const int first = image == 1 && locking_ == LobpcgLocking::Hard ? x_columns - suffix_columns : 0;
+        const int columns = kept_columns - first;
+        const T* image_coefficients = prepared + first * dimension;
+        algebra_.expand_prepared(n_dim_, n_dim_, dimension, columns, basis_blocks[image],
+            image_coefficients, evec_.data<T>(), zero_);
+        const int x_elements = n_dim_ * (x_columns - first);
+        T* rotated_x = basis_blocks[image] + first * n_dim_;
+        const T* rotated_p = evec_.data<T>() + x_elements;
+        syncmem_complex_op()(rotated_x, evec_.data<T>(), x_elements);
+        syncmem_complex_op()(history_blocks[image], rotated_p, p_elements);
+    }
+    return normalize_columns(history, search_columns, direction, dimension);
 }
 
 /// Copy only the requested Ritz pairs back to the caller, preserving its leading dimension.
 template <typename T, typename Device>
 void DiagoLOBPCG<T, Device>::write_results(T* psi_in, const int ld_psi, Real* eigenvalue_in)
 {
-    syncmem_complex_2d_op()(psi_in, ld_psi, x_new_.data<T>(), n_dim_, n_dim_, n_band_);
+    syncmem_complex_2d_op()(psi_in, ld_psi, space_.data<T>(), n_dim_, n_dim_, n_band_);
     std::copy_n(eig_.data<Real>(), n_band_, eigenvalue_in);
 }
 
@@ -571,7 +616,7 @@ void DiagoLOBPCG<T, Device>::rotate_images(const VectorImages& source,
             n_dim_, n_dim_, source_columns, target_columns, inputs[image], coefficients, destination, zero_);
         if (scratch != nullptr)
         {
-            copy_op_(elements, scratch, 1, outputs[image], 1);
+            syncmem_complex_op()(outputs[image], scratch, elements);
         }
     }
 }
@@ -702,33 +747,23 @@ template <typename T, typename Device>
 void DiagoLOBPCG<T, Device>::allocate_workspace()
 {
     ModuleBase::timer::Scope function_timer("DiagoLOBPCG", "allocate_workspace");
+    needs_search_.assign(n_max_, true);
+    // Active columns are filled by initialization, operator application or rotation before use.
     const int len_space = 3 * n_max_;
     const ct::DeviceType host = ct::DeviceType::CpuDevice;
     eig_ = ct::Tensor(r_type_, host, {n_max_});
     eig_device_ = ct::Tensor(r_type_, device_type_, {n_max_});
-    evec_ = ct::Tensor(t_type_, device_type_, {n_dim_, n_max_});
+    evec_ = ct::Tensor(t_type_, device_type_, {n_dim_, 2 * n_max_});
     space_ = ct::Tensor(t_type_, device_type_, {n_dim_, len_space});
     hspace_ = ct::Tensor(t_type_, device_type_, {n_dim_, len_space});
     // C has at most (3*b) rows and b requested Ritz columns.
     ritz_coefficients_ = ct::Tensor(t_type_, host, {len_space, n_max_});
     e_red_ = ct::Tensor(r_type_, host, {len_space});
-    x_new_ = ct::Tensor(t_type_, device_type_, {n_dim_, n_max_});
-    hx_new_ = ct::Tensor(t_type_, device_type_, {n_dim_, n_max_});
     if (use_overlap_)
     {
         sspace_ = ct::Tensor(t_type_, device_type_, {n_dim_, len_space});
-        sx_new_ = ct::Tensor(t_type_, device_type_, {n_dim_, n_max_});
-        sspace_.zero();
-        sx_new_.zero();
     }
-    residual_ = ct::Tensor(t_type_, device_type_, {n_dim_, n_max_});
     u_p_ = ct::Tensor(t_type_, host, {len_space, n_max_});
-
-    for (ct::Tensor* buffer :
-        {&eig_, &space_, &hspace_, &ritz_coefficients_, &e_red_, &x_new_, &hx_new_, &residual_, &u_p_})
-    {
-        buffer->zero();
-    }
 
     const std::pair<const char*, const ct::Tensor*> allocations[] = {{"LOBPCG::prec", &prec_},
         {"LOBPCG::eig", &eig_},
@@ -739,10 +774,6 @@ void DiagoLOBPCG<T, Device>::allocate_workspace()
         {"LOBPCG::sspace", &sspace_},
         {"LOBPCG::ritz_coefficients", &ritz_coefficients_},
         {"LOBPCG::e_red", &e_red_},
-        {"LOBPCG::x_new", &x_new_},
-        {"LOBPCG::hx_new", &hx_new_},
-        {"LOBPCG::sx_new", &sx_new_},
-        {"LOBPCG::residual", &residual_},
         {"LOBPCG::u_p", &u_p_}};
     for (const std::pair<const char*, const ct::Tensor*>& allocation : allocations)
     {

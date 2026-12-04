@@ -70,7 +70,7 @@ run_ml_lr_props() {
     fi
     if [ -f absorption.txt.ref ]; then
       record_compare_result "$props_result_file" CompareLRAbsorption_pass \
-        absorption.txt.ref OUT.autotest/absorption.txt 6 0 1 -col-tol 3 1e-8 1e-4
+        absorption.txt.ref OUT.autotest/absorption.txt 6 0 1 "" -col-tol 3 1e-8 1e-4
     fi
     shopt -u nullglob
   fi

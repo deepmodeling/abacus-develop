@@ -8,7 +8,6 @@
 #include "source_basis/module_nao/two_center_bundle.h"
 #include "source_estate/module_pot/efield.h"
 #include "source_estate/module_pot/gatefield.h"
-#include "source_estate/module_pot/h_tddft_pw.h"
 #include "source_hamilt/module_surchem/surchem.h"
 #include "source_hamilt/module_vdw/vdw.h"
 #include "source_io/module_parameter/parameter.h"
@@ -69,7 +68,7 @@ void cal_external_field_forces(UnitCell& ucell,
                                ModulePW::PW_Basis* rhopw,
                                const pseudopot_cell_vl& locpp,
                                LCAOForceParts& parts,
-                               const elecstate::TDFieldManager* td_field)
+                               const elecstate::Potential& potential)
 {
     //! forces from E-field
     if (PARAM.inp.efield_flag)
@@ -79,10 +78,10 @@ void cal_external_field_forces(UnitCell& ucell,
     }
 
     //! atomic forces from E-field of rt-TDDFT
-    if (td_field != nullptr)
+    if (potential.td_field_manager() != nullptr)
     {
         parts.fefield_tddft.create(ucell.nat, 3);
-        elecstate::H_TDDFT_pw::compute_force(ucell, *td_field, parts.fefield_tddft);
+        potential.td_field_force(ucell, &parts.fefield_tddft);
     }
 
     //! atomic forces from gate field
@@ -110,7 +109,7 @@ void cal_vdw_fields_fs(const vdw::VdwResult* vdw_result,
                        const bool isstress,
                        LCAOForceParts& parts,
                        LCAOStressParts& sparts,
-                       const elecstate::TDFieldManager* td_field)
+                       const elecstate::Potential& potential)
 {
     //! forces and stress from vdw
     //  Peize Lin add 2014-04-04, update 2021-03-09
@@ -120,7 +119,7 @@ void cal_vdw_fields_fs(const vdw::VdwResult* vdw_result,
     //! external-field forces
     if (isforce)
     {
-        cal_external_field_forces(ucell, solvent, rhopw, locpp, parts, td_field);
+        cal_external_field_forces(ucell, solvent, rhopw, locpp, parts, potential);
     }
 }
 

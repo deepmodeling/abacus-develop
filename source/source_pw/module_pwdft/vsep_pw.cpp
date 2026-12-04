@@ -128,6 +128,7 @@ void VSep::generate_vsep_r(
     ModuleBase::TITLE("VSep", "generate_vsep_r");
     ModuleBase::timer::start("VSep", "generate_vsep_r");
 
+    assert(this->vsep_form.nr == sf_in.nr);
     this->nrxx = rho_basis.nrxx;
     this->vsep_r.assign(rho_basis.nrxx, 0.0);
 

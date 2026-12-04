@@ -1,1 +1,3 @@
-calculate forces and stresses with LCAO (Gamma only)
+Test scf force and stress on diamond Si, gamma-only LCAO.
+System Si2 (2 atoms); calc=scf, symmetry=1, force, stress, ecutwfc=20, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.

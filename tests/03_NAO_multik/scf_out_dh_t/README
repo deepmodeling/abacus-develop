@@ -1,1 +1,3 @@
-test out_mat_dh and out_mat_t for nspin=1
+Test out_mat_dh and out_mat_t: dH/dR and T(R) matrices.
+System C1 (1 atom); calc=scf, ecutwfc=20, Gamma 2x1x1.
+Files - refs: dhrxs1_nao.csr.ref, dhrys1_nao.csr.ref, dhrzs1_nao.csr.ref, result.ref, tr_nao.csr.ref.
