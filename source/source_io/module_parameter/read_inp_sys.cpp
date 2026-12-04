@@ -244,6 +244,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         Input_Item item("esolver_type");
         item.add_choice_requirement({"tddft"}, "exx_separate_loop==false");
         item.add_requirement("esolver_type in [lj, dp] and calculation==md", "cal_stress==true");
+        item.domain.add_requirement("esolver_type==tddft", "calculation==md and basis_type in [pw, lcao]");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
         item.type = "String";
@@ -270,10 +271,6 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
             {
                 const std::string warningstr = nofound_str(esolver_types, "esolver_type");
                 ModuleBase::WARNING_QUIT("ReadInput", warningstr);
-            }
-            if (para.input.esolver_type == "tddft" && para.input.calculation != "md")
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "esolver_type=tddft requires calculation=md.");
             }
             if (para.input.esolver_type == "dp" || para.input.esolver_type == "nep"
                 || para.input.esolver_type == "snap")
@@ -1583,18 +1580,6 @@ updates structures smoothly enough for second-order extrapolation.)";
             }
             para.input.read_file_dir = to_dir(para.input.read_file_dir);
         };
-        this->add_item(item);
-    }
-    {
-        Input_Item item("restart_load");
-        item.annotation = "restart from disk";
-        item.category = "Input files";
-        item.type = "Boolean";
-        item.description = "If restart_save is set to true and an electronic iteration is finished, calculations can be "
-                          "restarted from the charge density file, which are saved in the former calculation.";
-        item.default_value = "False";
-        item.set_availability("basis_type==lcao");
-        read_sync_bool(input.restart_load);
         this->add_item(item);
     }
 }

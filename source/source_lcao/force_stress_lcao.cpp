@@ -185,9 +185,9 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     LCAO_domain::cal_deepks_fs(ucell, gd, pv, orb, kv, isforce, isstress, deepks, parts, sparts);
 
     // vdW force/stress and external-field forces
-    const auto* td_field = td_info != nullptr ? &td_info->field() : nullptr;
+    const elecstate::TDFieldManager* td_field = td_info != nullptr ? &td_info->field() : nullptr;
     LCAO_domain::cal_vdw_fields_fs(vdw_result, ucell, solvent, rhopw, locpp,
-                                   isforce, isstress, parts, sparts, td_field);
+                                   isforce, isstress, parts, sparts, *pelec->pot);
     if (isforce)
     {
         parts.fpcc.create(ucell.nat, 3);

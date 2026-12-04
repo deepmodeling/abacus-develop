@@ -211,7 +211,7 @@ TEST_F(InputTest, FixedRequirementsPreserveExplicitValuesInEitherOrder)
         {"dft_functional hf\n", "rdmft_power_alpha", "1", "0.5", "lcao"},
         {"dft_functional pbe0\n", "rdmft_power_alpha", "1", "0.5", "lcao"},
         {"dft_functional muller\n", "rdmft_power_alpha", "0.5", "1", "lcao"},
-        {"esolver_type tddft\n", "exx_separate_loop", "false", "true", "pw"},
+        {"esolver_type tddft\ncalculation md\n", "exx_separate_loop", "false", "true", "pw"},
         {"symmetry 0\n", "exx_symmetry_realspace", "false", "true", "lcao"},
         {"symmetry -1\n", "exx_symmetry_realspace", "false", "true", "lcao"},
         {"dft_functional hse\nexx_singularity_correction limits\n", "exx_gamma_extra", "false", "true", "pw"},

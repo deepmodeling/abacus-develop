@@ -62,7 +62,7 @@ void ReadInput::item_md()
 }
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.td_dt != -1.0)
+            if (para.input.esolver_type == "tddft" && para.input.td_dt != -1.0)
             {
                 GlobalV::ofs_running << "td_dt exist, set md_dt with td_dt" << std::endl;
                 para.input.mdp.md_dt = para.input.td_dt * para.input.estep_per_md;

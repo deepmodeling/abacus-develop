@@ -33,6 +33,7 @@ void ReadInput::item_output()
     }
     {
         Input_Item item("out_freq_td");
+        item.set_availability("esolver_type==tddft");
         item.annotation = "deprecated alias for out_freq_ion in RT-TDDFT";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -191,7 +192,7 @@ The optional second integer controls the output precision. If not provided, the 
                 ModuleBase::WARNING_QUIT("ReadInput", "out_sol takes 1 or 2 integers");
             }
             // The whole token must be an integer: std::stoi alone accepts "6junk".
-            auto parse_int = [](const std::string& text) {
+            int (*parse_int)(const std::string&) = [](const std::string& text) {
                 size_t parsed = 0;
                 int value = 0;
                 try
@@ -1397,6 +1398,38 @@ For binary output, each file uses the same basename as text output with a .dat s
         this->add_item(item);
     }
     {
+        Input_Item item("out_mat_exx");
+        item.annotation = "output Hexx(R) CSR matrix for EXX restart";
+        item.category = "Output information";
+        item.type = R"(Boolean \[Integer\](optional))";
+        item.description = "Whether to write the exact-exchange Hamiltonian matrix Hexx(R) in CSR text format, together with the EXX energy embedded in the file header, into OUT.${suffix}/hrs{is}_exx.csr (one file per spin channel, is = 1, 2, ...). The optional second integer controls the text precision (default 16). This output is the counterpart read back by init_exx = file. Like the other out_mat_* outputs it follows out_freq_ion and out_app_flag: out_app_flag = 2 inserts a g{step} index before _exx.csr, and out_app_flag = 1 appends later ionic steps to the same file. It only takes effect for LCAO calculations with exact exchange (dft_functional / xc_functional selects a hybrid functional)."
+                          "\n\n[NOTE] With positive out_freq_ion, an off-cadence final geometry is not written to the EXX file, while the automatic charge checkpoint can advance to that geometry. To obtain matching geometry, charge and EXX snapshots for NSCF, set out_freq_ion = 0 so the final geometry is written.";
+        item.default_value = "0 16";
+        item.unit = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exx needs at least 1 value (0/1)");
+            }
+            try {
+                para.input.out_mat_exx[0] = assume_as_boolean(item.str_values[0]);
+            }
+            catch (const std::invalid_argument& e) {
+                ModuleBase::WARNING("Input", "out_mat_exx enable flag must be 0/1, using default 0");
+            }
+            if (count >= 2) try { para.input.out_mat_exx[1] = std::stoi(item.str_values[1]); }
+            catch (const std::invalid_argument&) { /* do nothing */ }
+            catch (const std::out_of_range&) { /* do nothing */ }
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_mat_exx[0] && para.input.out_mat_exx[1] <= 0)
+                ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exx precision must be positive");
+        };
+        sync_intvec(input.out_mat_exx, 2, 0);
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_mat_ds");
         item.annotation = "output of derivative of S(R) matrix";
         item.category = "Output information";
@@ -1727,21 +1760,6 @@ For more information, refer to the documentation of out_mat_r, out_hsr, out_mat_
         this->add_item(item);
     }
     {
-        Input_Item item("restart_save");
-        item.annotation = "print to disk every step for restart";
-        item.category = "Output information";
-        item.type = "Boolean";
-        item.description = R"(Whether to save charge density files per ionic step, which are used to restart calculations. According to the value of read_file_dir:
-* auto: These files are saved in folder OUT.{read_file_dir}/restart/.
-
-If EXX(exact exchange) is calculated (i.e. dft_fuctional==hse/hf/pbe0/scan0 or rpa==True), the Hexx(R) files for each processor will also be saved in the above folder, which can be read in EXX calculation with restart_load==True.)";
-        item.default_value = "False";
-        item.unit = "";
-        item.set_availability("basis_type==lcao");
-        read_sync_bool(input.restart_save);
-        this->add_item(item);
-    }
-    {
         Input_Item item("rpa");
         item.annotation = "true:generate output files used in rpa calculation; "
                           "false:(default)";
@@ -1992,6 +2010,8 @@ In RT-TDDFT, this is a time series: one record is appended per completed electro
     }
     {
         Input_Item item("out_current");
+        item.domain.set_choices({"0", "1", "2"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "out_current in [0, 1]");
         item.annotation = "output current or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -2002,13 +2022,13 @@ $$\boldsymbol{J}(t)=-\frac{1}{\Omega}\sum_{n\boldsymbol{k}}f_{n\boldsymbol{k}}\o
 where $\Omega$ is the cell volume, $f_{n\boldsymbol{k}}$ includes occupations and k-point weights, and $\hat{\boldsymbol{v}}$ is the velocity operator.
 
 * `0`: Disable current output.
-* `1`: Available for PW and LCAO. Evaluate the velocity from momentum and nonlocal pseudopotential contributions, including coupling to the vector potential in the velocity gauge. Other nonlocal terms, such as exact exchange, are not included. Write the total current to `OUT.{suffix}/current_tot.txt`.
+* `1`: Available for PW and LCAO. Evaluate the transport velocity from momentum and the nonlocal pseudopotential position commutator, including coupling to the vector potential in the velocity gauge. Other nonlocal terms, such as exact exchange, are not included. Write the total current to `OUT.{suffix}/current_tot.txt`.
 * `2`: Available only for LCAO. Construct the velocity matrix from the full Hamiltonian in the nonorthogonal atomic-orbital basis: $\widetilde{v}_{\alpha}=\partial_{k_{\alpha}}H+\mathrm{i}HS^{-1}\mathcal{R}_{\alpha}-\mathrm{i}\mathcal{R}_{\alpha}S^{-1}H-HS^{-1}\partial_{k_{\alpha}}S$, where $H$, $S$, and $\mathcal{R}_{\alpha}$ are the Hamiltonian, overlap, and position matrices in k space. This automatically includes nonlocal contributions present in the Hamiltonian, including exact exchange. Write the total current to `OUT.{suffix}/current_tot_comm.txt`.
 
-Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These files are RT-TDDFT time series: one record is appended per completed electronic step to a fixed filename in `OUT.{suffix}/`, independently of `out_freq_ion`. They are not affected by `out_app_flag` (no per-step `g` suffix and no subdirectory is created).)";
+Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These files are RT-TDDFT time series: one record is appended per completed electronic step to a fixed filename in `OUT.{suffix}/`.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type in [pw, lcao] and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft");
         read_sync_int(input.out_current);
         this->add_item(item);
     }
@@ -2021,10 +2041,10 @@ Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These file
 * `True`: In addition to the total, `out_current=1` writes `OUT.{suffix}/current_s[spin]k[kpoint].txt`; `out_current=2` writes `OUT.{suffix}/current_s[spin]k[kpoint]_comm.txt`. These weighted contributions sum to the total current.
 * `False`: Output only `current_tot.txt` for `out_current=1` or `current_tot_comm.txt` for `out_current=2`.
 
-These per-spin/k-point files are part of the same RT-TDDFT time series: fixed names, one record appended per completed electronic step, independent of `out_freq_ion` and `out_app_flag`.)";
+These per-spin/k-point files are part of the same RT-TDDFT time series: fixed names, one record appended per completed electronic step.)";
         item.default_value = "False";
         item.unit = "";
-        item.set_availability("basis_type in [pw, lcao] and esolver_type==tddft and out_current>0");
+        item.set_availability("esolver_type==tddft and out_current>0");
         read_sync_bool(input.out_current_k);
         this->add_item(item);
     }
@@ -2033,7 +2053,7 @@ These per-spin/k-point files are part of the same RT-TDDFT time series: fixed na
         item.annotation = "output electric fields";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
-        item.description = R"(Controls time-dependent electric-field output in `OUT.{suffix}/`. `efield_total.txt` contains time in fs followed by the total-field components $E_x$, $E_y$, and $E_z$ in V/Angstrom. Each uniform analytic field is additionally written to `efield_[index].txt`, containing time in fs and the field value in V/Angstrom. The index follows the occurrence order in `td_ttype` and `td_vext_dire`; fields assigned to the same direction remain in separate files. For td_stype=3, the signed external source moments are written to `dfield_[index].txt` in e*Bohr and contribute zero to the macroscopic field. Samples include zeros outside the analytic time window. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. These files are a fixed-name time series and are not affected by `out_freq_ion` or `out_app_flag` (no `g` suffix and no subdirectory).
+        item.description = R"(Controls time-dependent electric-field output in `OUT.{suffix}/`. `efield_total.txt` contains time in fs followed by the total-field components $E_x$, $E_y$, and $E_z$ in V/Angstrom. Each uniform analytic field is additionally written to `efield_[index].txt`, containing time in fs and the field value in V/Angstrom. The index follows the occurrence order in `td_ttype` and `td_vext_dire`; fields assigned to the same direction remain in separate files. For `td_stype=3`, the signed external source moments are written to `dfield_[index].txt` in e*Bohr and contribute zero to the macroscopic field. Samples include zeros outside the analytic time window. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. These files are time series with fixed names; one record is appended per completed electronic step.
 * `True`: Output electric-field values.
 * `False`: Do not output electric-field values.)";
         item.default_value = "False";
@@ -2044,26 +2064,18 @@ These per-spin/k-point files are part of the same RT-TDDFT time series: fixed na
     }
     {
         Input_Item item("out_vecpot");
+        item.domain.add_requirement("out_vecpot==true",
+                                    "esolver_type==tddft and td_stype in [1, 2]");
         item.annotation = "output endpoint vector potentials";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
-        item.description = R"(Controls vector-potential output to `OUT.{suffix}/vector_pot.txt`. Each row contains the step index followed by $A_x$, $A_y$, and $A_z$ in Hartree atomic units. The file can be used as input for `init_vecpot` with the same `td_dt`. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. This file is a fixed-name time series and is not affected by `out_freq_ion` or `out_app_flag` (no `g` suffix and no subdirectory).
+        item.description = R"(Controls vector-potential output to `OUT.{suffix}/vector_pot.txt`. Each row contains the step index followed by $A_x$, $A_y$, and $A_z$ in Hartree atomic units. The file can be used as input for `init_vecpot` with the same `td_dt`. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. This file is a time series with a fixed name; one record is appended per completed electronic step.
 * `True`: Output the vector potential.
 * `False`: Do not output the vector potential.)";
         item.default_value = "False";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and ((basis_type==pw and td_stype==1) or (basis_type==lcao and td_stype in [1, 2]))");
+        item.set_availability("esolver_type==tddft and td_stype in [1, 2]");
         read_sync_bool(input.out_vecpot);
-        item.check_value = [](const Input_Item&, const Parameter& para) {
-            const Input_para& inp = para.inp;
-            const bool supported = inp.esolver_type == "tddft"
-                && ((inp.basis_type == "pw" && inp.td_stype == 1)
-                    || (inp.basis_type == "lcao" && (inp.td_stype == 1 || inp.td_stype == 2)));
-            if (inp.out_vecpot && !supported)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_vecpot requires PW velocity gauge or LCAO velocity/hybrid gauge RT-TDDFT.");
-            }
-        };
         this->add_item(item);
     }
     {

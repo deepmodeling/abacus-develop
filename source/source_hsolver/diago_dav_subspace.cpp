@@ -60,7 +60,14 @@ Diago_DavSubspace<T, Device>::Diago_DavSubspace(const std::vector<Real>& precond
     domain.initialize(this->diag_comm.comm);
 #endif
     const int global_dimension = domain.sum(this->dim);
-    assert(this->nbase_x < global_dimension);
+    if (this->nbase_x >= global_dimension)
+    {
+        const std::string msg = "dav_subspace requires pw_diag_ndim x nbands = " + std::to_string(this->nbase_x)
+                                + " plane-wave basis functions, but only " + std::to_string(global_dimension)
+                                + " are available at this k-point. Increase ecutwfc, reduce nbands or "
+                                + "pw_diag_ndim, or use another ks_solver (e.g. cg).";
+        ModuleBase::WARNING_QUIT("Diago_DavSubspace", msg);
+    }
     assert(diag_subspace >= 0 && diag_subspace < 3);
 
     // TODO: Added memory usage statistics
@@ -365,72 +372,72 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
                         );
     }
 
-
-    // Eigenvalues operation section
-    Real* e_temp_hd = active_eigenvalues.data();
-    if (this->device == base_device::GpuDevice)
-    {
-        syncmem_var_h2d_op()(this->d_eigenvalue, active_eigenvalues.data(), this->nbase_x);
-        e_temp_hd = this->d_eigenvalue;
-    }
-
-    // active_vcc = - active_vcc * eigenvalue
-    ModuleBase::matrix_mul_vector_op<T, Device>()(
-        nbase, notconv, active_vcc, this->nbase_x, e_temp_hd, -1.0, active_vcc, this->nbase_x);
-
+    // Form S*x before multiplying by lambda, so the coefficient matrix is not
+    // rounded a second time before the matrix product.
+    T *const ritz_spsi = hpsi + nbase * dim;
     if (notconv > 1){
 
 #ifdef __DSP
-    ModuleBase::gemm_op_mt<T, Device>()
+        ModuleBase::gemm_op_mt<T, Device>()
 #else
-    ModuleBase::gemm_op<T, Device>()
+        ModuleBase::gemm_op<T, Device>()
 #endif
-        ('N',
-         'N',
-         this->dim,
-         notconv,
-         nbase,
-         this->one,
-         spsi,
-         matrix_ld,
-         active_vcc,
-         this->nbase_x,
-         this->one,
-         psi_iter + nbase * this->dim,
-         matrix_ld);
+            ('N', 'N', this->dim, notconv, nbase, this->one, spsi, matrix_ld, active_vcc, this->nbase_x, this->zero,
+                ritz_spsi, matrix_ld);
     } else
     {
 #ifdef __DSP
-    ModuleBase::gemv_op_mt<T, Device>()
+        ModuleBase::gemv_op_mt<T, Device>()
 #else
-    ModuleBase::gemv_op<T, Device>()
+        ModuleBase::gemv_op<T, Device>()
 #endif
-        ('N',
-         this->dim,     // m: row of A
-         nbase,         // n: col of A
-         this->one,     // alpha
-         spsi,          // A dim * nbase
-         matrix_ld,     // LDA: if(N) max(1,m)
-         active_vcc,           // X nbase
-         1,             // incx
-         this->one,    // beta
-         psi_iter + nbase * this->dim,  // Y dim
-         1              // incy
-        );
+            ('N',
+                this->dim,  // m: row of A
+                nbase,      // n: col of A
+                this->one,  // alpha
+                spsi,       // A dim * nbase
+                matrix_ld,  // LDA: if(N) max(1,m)
+                active_vcc, // X nbase
+                1,          // incx
+                this->zero, // beta
+                ritz_spsi,  // Y dim
+                1           // incy
+            );
     }
 
     delmem_complex_op()(active_vcc);
 
-    // Deflation is only a safeguard for numerically tiny residuals. A loose
-    // energy-change tolerance (e.g. for unoccupied bands) must not skip an
-    // ordinary Davidson expansion. Account for the arithmetic precision while
-    // never increasing the requested band tolerance.
-    const auto residual_threshold = [&](const int band)
+    // Estimate cancellation roundoff from the two actual residual terms. Their
+    // norms track a rescaling of S, unlike an eigenvalue-only scale. The unused
+    // H workspace holds S*x until the correction is formed below.
+    // Only bands in the incoming unconv list are populated and queried below;
+    // compaction retains a subset of that list, so all other entries stay unused.
+    std::vector<double> residual_thresholds(this->n_band, 0.0);
+    const bool reduce_norm = this->diag_comm.nproc > 1;
+    for (int i = 0; i < notconv; ++i)
     {
-        const Real energy_scale = std::max(Real(1), std::abs((*eigenvalue_iter)[band]));
-        const double tiny_norm = std::max(1.0e-12, double(std::numeric_limits<Real>::epsilon() * energy_scale));
-        return std::min(ethr_band[band], tiny_norm);
-    };
+        const int offset = i * dim;
+        T *const hx = psi_iter + (nbase + i) * dim;
+        T *const sx = ritz_spsi + offset;
+        const Real h_squared = ModuleBase::dot_real_op<T, Device>()(dim, hx, hx, reduce_norm);
+        const Real s_squared = ModuleBase::dot_real_op<T, Device>()(dim, sx, sx, reduce_norm);
+        const double h_norm = std::sqrt(h_squared);
+        const Real eigenvalue = active_eigenvalues[i];
+        const double s_norm = std::abs(eigenvalue) * std::sqrt(s_squared);
+        if (!std::isfinite(h_norm) || !std::isfinite(s_norm))
+        {
+            ModuleBase::WARNING_QUIT("Diago_DavSubspace::cal_grad", "Nonfinite Ritz residual term norm.");
+        }
+        const double roundoff = std::numeric_limits<Real>::epsilon() * (h_norm + s_norm);
+        const double tiny_norm = std::max(1.0e-12, roundoff);
+        const int band = unconv[i];
+        residual_thresholds[band] = std::min(ethr_band[band], tiny_norm);
+        const Real minus_eigenvalue = -eigenvalue;
+        const Real unit = 1;
+        ModuleBase::vector_add_vector_op<T, Device, Real>()(dim, hx, hx, unit, sx, minus_eigenvalue);
+    }
+
+    const auto residual_threshold = [&](const int band) { return residual_thresholds[band]; };
 
     const auto breakdown = [&](const int band, const Real residual, const Real direction,
                                const char* reason)
