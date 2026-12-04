@@ -1,6 +1,7 @@
 #include "diago_elpa_native.h"
 
 #include "source_base/global_function.h"
+#include "source_base/module_device/device.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/timer.h"
@@ -8,10 +9,6 @@
 #include "source_hsolver/module_genelpa/elpa_new.h"
 #include "source_hsolver/module_linalg/matrix_block_ops.h"
 #include "omp.h"
-
-#if defined(__MPI) && defined(__ROCM)
-#include "source_base/module_device/device.h"
-#endif
 
 namespace hsolver
 {
@@ -147,9 +144,9 @@ void DiagoElpaNative<T>::diag_pool(ModuleBase::MatrixBlock<T>& h_mat,
         elpa_set(handle, "real_kernel", ELPA_2STAGE_REAL_NVIDIA_GPU, &success);
 #else
         elpa_set(handle, "amd-gpu", 1, &success);
+#endif
         const int device_id = base_device::DeviceContext::instance().get_device_id();
         elpa_set(handle, "use_gpu_id", device_id, &success);
-#endif
         elpa_setup_gpu(handle);
     }
 #endif

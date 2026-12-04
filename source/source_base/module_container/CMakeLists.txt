@@ -15,7 +15,8 @@ add_subdirectory(ATen/core)
 add_subdirectory(ATen/kernels)
 
 if(USE_ROCM)
-  hip_add_library(container_rocm STATIC ${ATen_ROCM_SRCS})
+  hip_add_library(container_rocm STATIC ${ATen_ROCM_SRCS} HIPCC_OPTIONS
+                  -fno-gpu-rdc --std=c++${CMAKE_CXX_STANDARD})
   set(ATen_ROCM_DEPENDENCY_LIBS container_rocm)
 endif()
 
