@@ -1,4 +1,7 @@
-#include "source_estate/occ_mixer.h"
+#include "source_pw/module_pwdft/occ_mixer.h"
+#include "source_base/parallel_common.h"
+#include "source_base/timer.h"
+#include "source_base/tool_title.h"
 
 void OccMatMixer::init(const UnitCell* cell,
                        const std::vector<int>* l_channel,
@@ -35,6 +38,32 @@ void OccMatMixer::collect(const OccupationMatrix& occmat)
         this->uom_save_ = this->uom_;
     }
     this->initialized_ = true;
+}
+
+void OccMatMixer::allocate_mixing_history(Base_Mixing::Mixing* mixing, Base_Mixing::Mixing_Data& history)
+{
+    ModuleBase::TITLE("OccMatMixer", "allocate_mixing_history");
+    ModuleBase::timer::start("OccMatMixer", "allocate_mixing_history");
+    if (!this->uom_.empty())
+    {
+        // The flat buffer already includes every spin channel (including nspin=2).
+        mixing->init_mixing_data(history, this->flat_size(), sizeof(double));
+        history.reset();
+    }
+    ModuleBase::timer::end("OccMatMixer", "allocate_mixing_history");
+}
+
+void OccMatMixer::mix(Base_Mixing::Mixing* mixing, Base_Mixing::Mixing_Data& history)
+{
+    ModuleBase::TITLE("OccMatMixer", "mix");
+    ModuleBase::timer::start("OccMatMixer", "mix");
+    mixing->push_data(history, this->uom_save_.data(), this->uom_.data(), nullptr, false);
+    mixing->mix_data(history, this->uom_.data());
+    ModuleBase::timer::end("OccMatMixer", "mix");
+#ifdef __MPI
+    // Synchronize mixed occupations across ranks, as in the DMR mixing kernel.
+    Parallel_Common::bcast_double(this->uom_.data(), this->flat_size());
+#endif
 }
 
 void OccMatMixer::write_back(OccupationMatrix& occmat)

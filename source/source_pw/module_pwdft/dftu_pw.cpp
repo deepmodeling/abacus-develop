@@ -106,7 +106,18 @@ void cal_occ_pw(
     if (occ_mixer != nullptr && p_chgmix != nullptr)
     {
         occ_mixer->collect(occmat);
-        p_chgmix->mix_uom(occ_mixer->uom(), occ_mixer->uom_save());
+        Base_Mixing::Mixing_Data& history = p_chgmix->get_uom_mdata();
+        if (p_chgmix->has_fresh_coefficients(history))
+        {
+            occ_mixer->mix(p_chgmix->get_mixing(), history);
+        }
+        else if (!p_chgmix->has_equal_history(history))
+        {
+            ModuleBase::WARNING(
+                "OccMatMixer::mix",
+                "Charge and occupation mixing histories are out of sync. "
+                "Occupation mixing is skipped until the next mixing reset.");
+        }
         occ_mixer->write_back(occmat);
     }
 

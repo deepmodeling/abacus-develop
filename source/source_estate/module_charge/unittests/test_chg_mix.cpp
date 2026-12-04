@@ -2,6 +2,7 @@
 #include "gtest/gtest.h"
 #include <algorithm>
 #include "../chg_mix.h"
+#include "source_pw/module_pwdft/occ_mixer.h"
 #include "../chg_dmr.h"
 #include "../chg_drho.h"
 #include "../chg_drho_detail.h"
@@ -267,7 +268,7 @@ TEST_F(ChargeMixingTest, RearmingRestartPreservesCountersAndResidualHistory)
     EXPECT_TRUE(charge_mixing.if_scf_oscillate(4, 0.1, window, threshold));
 }
 
-// mix_uom reuses the coefficients of the rho history, so after a model change
+// Occupation mixing reuses the coefficients of the rho history, so after a model change
 // (SCCS delayed start) the first occupation update must be a single simple
 // mixing step, not a combination of the old occupations.
 TEST_F(ChargeMixingTest, ModelChangeRestartsUomHistory)
@@ -277,23 +278,34 @@ TEST_F(ChargeMixingTest, ModelChangeRestartsUomHistory)
     Charge_Mixing charge_mixing;
     charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
     charge_mixing.init_mixing();
-    charge_mixing.allocate_mixing_uom(4);
-    std::vector<double> uom(4, 2.0);
-    std::vector<double> saved(4, 1.0);
+    OccMatMixer occupation_mixer;
+    occupation_mixer.uom().assign(4, 2.0);
+    occupation_mixer.uom_save().assign(4, 1.0);
+    occupation_mixer.allocate_mixing_history(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    std::vector<double>& uom = occupation_mixer.uom();
     // A restart has no rho coefficients. The auxiliary matrix must pass through.
-    EXPECT_FALSE(charge_mixing.has_uom_coefficients());
-    charge_mixing.mix_uom(uom, saved);
+    EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()));
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+    {
+        occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    }
     EXPECT_DOUBLE_EQ(uom[0], 2.0);
     Base_Mixing::Mixing_Data& rho = charge_mixing.get_rho_mdata();
     std::vector<double> rho_out(rho.length, 1.0);
     push_charge_update(charge_mixing, rho_out);
-    EXPECT_TRUE(charge_mixing.has_uom_coefficients());
-    charge_mixing.mix_uom(uom, saved);
+    EXPECT_TRUE(charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()));
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+    {
+        occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    }
     EXPECT_NEAR(uom[0], 1.0 + cfg.mixing_beta, 1e-12);
     // Skipping charge mixing must not apply the same coefficients a second time.
-    EXPECT_FALSE(charge_mixing.has_uom_coefficients());
+    EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()));
     const std::vector<double> mixed = uom;
-    charge_mixing.mix_uom(uom, saved);
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+    {
+        occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    }
     EXPECT_EQ(uom, mixed);
     // Populate a genuine multi-vector Pulay history before restarting.
     for (std::size_t i = 0; i < rho.length; ++i)
@@ -301,14 +313,20 @@ TEST_F(ChargeMixingTest, ModelChangeRestartsUomHistory)
         rho_out[i] = 0.5 + (i % 2);
     }
     push_charge_update(charge_mixing, rho_out);
-    charge_mixing.mix_uom(uom, saved);
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+    {
+        occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    }
     EXPECT_GT(rho.ndim_use, 1);
     charge_mixing.restart_for_new_model(3);
-    EXPECT_FALSE(charge_mixing.has_uom_coefficients());
+    EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()));
     push_charge_update(charge_mixing, rho_out);
-    EXPECT_TRUE(charge_mixing.has_uom_coefficients());
+    EXPECT_TRUE(charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()));
     uom = {2.0, 3.0, 4.0, 5.0};
-    charge_mixing.mix_uom(uom, saved);
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+    {
+        occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    }
     for (int i = 0; i < uom.size(); ++i)
     {
         EXPECT_NEAR(uom[i], 1.0 + cfg.mixing_beta * (1.0 + i), 1e-12);
@@ -316,7 +334,7 @@ TEST_F(ChargeMixingTest, ModelChangeRestartsUomHistory)
     // U-ramping reconstructs the mixer through init_mixing, which must clear
     // both auxiliary histories as well as rho.
     charge_mixing.init_mixing();
-    EXPECT_FALSE(charge_mixing.has_uom_coefficients());
+    EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()));
     EXPECT_EQ(charge_mixing.get_rho_mdata().ndim_history, 0);
 }
 
@@ -328,12 +346,15 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
     Charge_Mixing charge_mixing;
     charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
     charge_mixing.init_mixing();
-    charge_mixing.allocate_mixing_uom(4);
     module_charge::init_mixing_dmr(charge_mixing.get_mixing(), charge_mixing.get_dmr_mdata(), 4,
                                   charge_mixing.get_mixing_config());
-    EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
-    std::vector<double> occupation(4, 2.0);
-    std::vector<double> saved(4, 1.0);
+    EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
+    OccMatMixer occupation_mixer;
+    occupation_mixer.uom().assign(4, 2.0);
+    occupation_mixer.uom_save().assign(4, 1.0);
+    occupation_mixer.allocate_mixing_history(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    std::vector<double>& occupation = occupation_mixer.uom();
+    std::vector<double>& saved = occupation_mixer.uom_save();
     std::vector<double> dmr_out(4, 2.0);
     std::vector<double> dmr_in(4, 1.0);
     std::vector<double*> outputs(1, dmr_out.data());
@@ -347,7 +368,10 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
     // Invalid gaps must warn without changing either auxiliary buffer or history.
     rho.push(rho_out.data());
     rho.push(rho_out.data());
-    charge_mixing.mix_uom(occupation, saved);
+    if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+    {
+        occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+    }
     charge_mixing.mix_dmr(outputs, inputs, 4);
     EXPECT_EQ(occupation, std::vector<double>(4, 2.0));
     EXPECT_EQ(dmr_out, occupation);
@@ -360,18 +384,24 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
     for (int cycle = 0; cycle < 3; ++cycle)
     {
         push_charge_update(charge_mixing, rho_out);
-        ASSERT_TRUE(charge_mixing.has_dmr_coefficients());
+        ASSERT_TRUE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
         std::fill(dmr_out.begin(), dmr_out.end(), 2.0);
         occupation.assign(4, 2.0);
         charge_mixing.mix_dmr(outputs, inputs, 4);
-        charge_mixing.mix_uom(occupation, saved);
+        if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+        {
+            occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+        }
         EXPECT_EQ(occupation, dmr_out);
         EXPECT_NEAR(dmr_out[0], 1.0 + cfg.mixing_beta, 1e-12);
-        EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+        EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
         const std::vector<double> mixed = dmr_out;
         const int history = charge_mixing.get_dmr_mdata().ndim_history;
         charge_mixing.mix_dmr(outputs, inputs, 4); // Consumed coefficients cannot mix twice.
-        charge_mixing.mix_uom(occupation, saved);
+        if (charge_mixing.has_fresh_coefficients(charge_mixing.get_uom_mdata()))
+        {
+            occupation_mixer.mix(charge_mixing.get_mixing(), charge_mixing.get_uom_mdata());
+        }
         EXPECT_EQ(occupation, mixed);
         EXPECT_EQ(dmr_out, mixed);
         EXPECT_EQ(dmr_in, std::vector<double>(4, 1.0));
@@ -380,7 +410,7 @@ TEST_F(ChargeMixingTest, DmrCoefficientsFollowChargeUpdatesAndResets)
         if (cycle == 2) { break; }
         if (cycle == 0) { charge_mixing.mix_reset(); }
         else { charge_mixing.init_mixing(); }
-        EXPECT_FALSE(charge_mixing.has_dmr_coefficients());
+        EXPECT_FALSE(charge_mixing.has_fresh_coefficients(charge_mixing.get_dmr_mdata()));
         charge_mixing.mix_dmr(outputs, inputs, 4); // Equal histories after either reset.
         EXPECT_EQ(dmr_out, mixed);
         EXPECT_EQ(charge_mixing.get_dmr_mdata().ndim_history, 0);

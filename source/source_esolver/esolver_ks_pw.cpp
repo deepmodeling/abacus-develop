@@ -224,11 +224,8 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
         // before the first DFT+U occupation update of this SCF pass.
         if (iter == 1 && this->dftu_->has_occ_mixer())
         {
-            const int occupation_size = this->dftu_->occ_mixer().flat_size();
-            if (occupation_size > 0)
-            {
-                this->p_chgmix->allocate_mixing_uom(occupation_size);
-            }
+            this->dftu_->occ_mixer().allocate_mixing_history(
+                this->p_chgmix->get_mixing(), this->p_chgmix->get_uom_mdata());
         }
         const Plus_U_Base::URampingStatus ramp
             = this->dftu_->update_uramping_stage(mixing_restarted, mag_converged, std::cout);

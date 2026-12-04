@@ -67,7 +67,6 @@ list(
   occupy.cpp
   occ_matrix.cpp
   occ_comput.cpp
-  occ_mixer.cpp
   param_update.cpp
   update_pot.cpp)
 

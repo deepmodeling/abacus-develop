@@ -11,7 +11,8 @@
 class Charge_Mixing
 {
   /// Charge_Mixing class
-  /// This class is used to mix charge density, kinetic energy density and real-space density matrix
+  /// Mix charge/kinetic density and manage shared auxiliary history lifetimes.
+  /// Occupation-matrix allocation and numerical mixing belong to OccMatMixer.
   /// This Charge_Mixing class offers the following interfaces:
   /// 1. set_mixing() to set all private mixing parameters
   /// 2. init_mixing() to initialize mixing, including allocating memory for mixing data and reset mixing
@@ -58,32 +59,25 @@ class Charge_Mixing
      */
     void mix_rho(Charge* chr);
 
-    /**
-     * @brief allocate memory of uom_mdata
-     * @param uom_size size of DFT+U occupation matrix
-     */
-    void allocate_mixing_uom(int size_uom);
-
-    /**
-     * @brief DFT+U occupation matrix mixing
-     * @param uom_in output occupation matrix
-     * @param uom_save_in input occupation matrix
-     */
-    void mix_uom(std::vector<double>& uom_in, std::vector<double>& uom_save_in);
-
     /// Mix contiguous per-spin DMR buffers using fresh charge coefficients.
     /// Equal histories skip silently; invalid gaps warn and preserve unmixed DMR.
     void mix_dmr(const std::vector<double*>& dmr_out,
                  const std::vector<const double*>& dmr_in,
                  const int nnr);
 
-    /// Check whether fresh charge-mixing coefficients
-    /// are available for occupation-matrix mixing.
-    bool has_uom_coefficients() const;
+    /// Auxiliary histories consume each fresh charge coefficient set once.
+    /// These trivial queries are inline so lightweight auxiliary mixers need
+    /// no link dependency on the charge-density implementation.
+    bool has_fresh_coefficients(const Base_Mixing::Mixing_Data& history) const
+    {
+        return this->rho_mdata.ndim_history == history.ndim_history + 1;
+    }
 
-    /// Check whether fresh charge-mixing coefficients
-    /// are available for DMR mixing.
-    bool has_dmr_coefficients() const;
+    /// Equal histories are normal after a reset or a skipped charge step.
+    bool has_equal_history(const Base_Mixing::Mixing_Data& history) const
+    {
+        return this->rho_mdata.ndim_history == history.ndim_history;
+    }
 
     /**
      * @brief reset mixing, actually we only call init_mixing() to reset mixing instead of this function
@@ -119,6 +113,9 @@ class Charge_Mixing
      * stateless module_charge::init_mixing_dmr/mix_dmr functions in chg_dmr.h.
      */
     Base_Mixing::Mixing_Data& get_dmr_mdata() {return dmr_mdata;}
+
+    /// Occupation history stays owned/reset here; OccMatMixer drives its mixing.
+    Base_Mixing::Mixing_Data& get_uom_mdata() {return uom_mdata;}
 
     /**
      * @brief mutable access to the charge-density mixing history

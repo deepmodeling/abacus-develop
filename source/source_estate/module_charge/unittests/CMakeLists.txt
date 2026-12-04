@@ -92,7 +92,9 @@ if(ENABLE_MPI)
             ../chg_drho_inner.cpp
             ../chg_precond.cpp
             ../chg_tau.cpp
-            ../chg_uspp.cpp)
+            ../chg_uspp.cpp
+            ../../../source_pw/module_pwdft/occ_mixer.cpp
+            ../../occ_matrix.cpp)
 
   addtest(
     TARGET MODULE_CHARGE_symm

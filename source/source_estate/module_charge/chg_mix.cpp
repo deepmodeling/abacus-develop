@@ -198,7 +198,7 @@ void Charge_Mixing::mix_reset()
 {
     this->mixing->reset();
     this->rho_mdata.reset();
-    // mix_dmr and mix_uom reuse the Pulay coefficients of the rho history, so
+    // DMR and occupation mixing reuse the coefficients of the rho history, so
     // the density-matrix and DFT+U occupation histories must restart with it.
     this->dmr_mdata.reset();
     this->uom_mdata.reset();
@@ -300,36 +300,13 @@ bool Charge_Mixing::if_scf_oscillate(const int iteration, const double drho,
     return false;
 }
 
-void Charge_Mixing::allocate_mixing_uom(int uom_size)
-{
-    ModuleBase::TITLE("Charge_Mixing", "allocate_mixing_uom");
-    ModuleBase::timer::start("Charge_Mixing", "allocate_mixing_uom");
-    // For nspin=2, uom_size already includes both spin channels
-    // (uterm_mat.size() = pot_index * 2 for nspin=2)
-    // So uom_fold should always be 1
-    this->mixing->init_mixing_data(this->uom_mdata, uom_size, sizeof(double));
-    this->uom_mdata.reset();
-    ModuleBase::timer::end("Charge_Mixing", "allocate_mixing_uom");
-    return;
-}
-
-bool Charge_Mixing::has_uom_coefficients() const
-{
-    return this->rho_mdata.ndim_history == this->uom_mdata.ndim_history + 1;
-}
-
-bool Charge_Mixing::has_dmr_coefficients() const
-{
-    return this->rho_mdata.ndim_history == this->dmr_mdata.ndim_history + 1;
-}
-
 void Charge_Mixing::mix_dmr(const std::vector<double*>& dmr_out,
                             const std::vector<const double*>& dmr_in,
                             const int nnr)
 {
-    if (!this->has_dmr_coefficients())
+    if (!this->has_fresh_coefficients(this->dmr_mdata))
     {
-        if (this->rho_mdata.ndim_history != this->dmr_mdata.ndim_history)
+        if (!this->has_equal_history(this->dmr_mdata))
         {
             ModuleBase::WARNING(
                 "Charge_Mixing::mix_dmr",
@@ -340,36 +317,4 @@ void Charge_Mixing::mix_dmr(const std::vector<double*>& dmr_out,
         return;
     }
     module_charge::mix_dmr(dmr_out, dmr_in, nnr, this->mixing.get(), this->dmr_mdata, this->cfg_);
-}
-
-void Charge_Mixing::mix_uom(std::vector<double>& uom_in, std::vector<double>& uom_save_in)
-{
-    ModuleBase::TITLE("Charge_Mixing", "mix_uom");
-    ModuleBase::timer::start("Charge_Mixing", "mix_uom");
-    if (!this->has_uom_coefficients())
-    {
-        // Equal histories are normal after a restart or a skipped charge step.
-        if (this->rho_mdata.ndim_history != this->uom_mdata.ndim_history)
-        {
-            ModuleBase::WARNING(
-                "Charge_Mixing::mix_uom",
-                "Charge and occupation mixing histories are out of sync. "
-                "Occupation mixing is skipped until the next mixing reset.");
-        }
-        ModuleBase::timer::end("Charge_Mixing", "mix_uom");
-        return;
-    }
-    double* uom_value_out = uom_in.data();
-    double* uom_value_in = uom_save_in.data();
-    // For all nspin cases, uom_array layout is already fully sized
-    // and mixing operates on the entire array
-    this->mixing->push_data(this->uom_mdata, uom_value_in, uom_value_out, nullptr, false);
-    this->mixing->mix_data(this->uom_mdata, uom_value_out);
-    ModuleBase::timer::end("Charge_Mixing", "mix_uom");
-#ifdef __MPI
-    // Synchronize mixed uom across all ranks to prevent divergence
-    // after multiple Pulay steps (same pattern as mix_dmr)
-    Parallel_Common::bcast_double(uom_in.data(), uom_in.size());
-#endif
-    return;
 }

@@ -330,7 +330,6 @@ OBJS_ELECSTAT=elecstate.o\
     read_orb.o\
     update_pot.o\
     occ_matrix.o\
-    occ_mixer.o\
     occ_comput.o
 
 OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
@@ -1055,6 +1054,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     uspp_support.o\
     update_cell_pw.o\
     dftu_base.o\
+    occ_mixer.o\
     dftu_base_io.o\
     dftu_base_read.o\
     dftu_base_write.o\
