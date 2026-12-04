@@ -479,10 +479,12 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_nscf.o\
     dfpt_pw.o\
     dfpt_pw_data.o\
+    dfpt_validation.o\
     dfpt_pw_data_resp.o\
     dfpt_pw_init.o\
     dfpt_pw_q0.o\
     dfpt_pw_run.o\
+    dfpt_pw_orbit.o\
     dfpt_pw_solve.o\
     dfpt_q0.o\
     dfpt_q0_pos.o\
@@ -580,6 +582,12 @@ OBJS_HSOLVER_LCAO=hsolver_lcao.o\
       elpa_new_complex.o\
       utils.o\
       parallel_k2d.o\
+
+ifeq ($(GPU), CUDA)
+ifeq ($(MPI), ON)
+OBJS_HSOLVER_LCAO += dm_cusolver.o
+endif
+endif
 
 OBJS_HSOLVER_PEXSI=diago_pexsi.o\
       pexsi_solver.o\
@@ -731,6 +739,7 @@ OBJS_SYMMETRY=symm_other.o\
     symm_magnetic.o\
     symm_pricell.o\
     symm_rho.o\
+    symm_rho_rotate.o\
     little_group.o\
     symmetry.o\
     irred_sec.o\
