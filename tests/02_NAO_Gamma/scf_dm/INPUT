@@ -2,8 +2,6 @@ INPUT_PARAMETERS
 basis_type lcao
 calculation scf
 gamma_only 1
-device gpu
-ks_solver cusolver
 nbands 4
 nb2d 3
 latname sc

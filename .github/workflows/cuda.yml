@@ -145,9 +145,9 @@ jobs:
         run: |
           cd tests/02_NAO_Gamma
           for ranks in 1 4; do
-            rm -f scf_dm_gpu/OUT.autotest/running_scf.log
-            bash ../integrate/Autotest.sh -n "$ranks" -o 1 -j 1 -f CASES_GPU.txt -r '^scf_dm_gpu$'
-            grep -q '==> HSolverLCAO::dm_from_cusolver[[:space:]]' scf_dm_gpu/OUT.autotest/running_scf.log
+            rm -f scf_dm/OUT.autotest/running_scf.log
+            bash ../integrate/Autotest.sh -n "$ranks" -o 1 -j 1 -f CASES_GPU.txt -r '^scf_dm$'
+            grep -q '==> HSolverLCAO::dm_from_cusolver[[:space:]]' scf_dm/OUT.autotest/running_scf.log
           done
 
       - name: Test 03_NAO_multik on GPU
