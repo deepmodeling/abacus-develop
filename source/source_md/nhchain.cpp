@@ -162,13 +162,12 @@ Nose_Hoover::~Nose_Hoover()
     }
 }
 
-void Nose_Hoover::setup(
-    ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp)
+void Nose_Hoover::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("Nose_Hoover", "setup");
     ModuleBase::timer::start("Nose_Hoover", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
 
     /// determine target temperature
     t_target = MD_func::target_temp(step_ + step_rst_, mdp.md_nstep, md_tfirst, md_tlast);
@@ -659,7 +658,7 @@ void Nose_Hoover::baro_thermo()
                 factor = exp(-v_peta[m + 1] * delta / 8.0);
                 v_peta[m] *= factor;
                 g_peta[m] = (mass_peta[m - 1] * v_peta[m - 1] * v_peta[m - 1] - t_target) / mass_peta[m];
-                v_peta[m] += g_eta[m] * delta / 4.0;
+                v_peta[m] += g_peta[m] * delta / 4.0;
                 v_peta[m] *= factor;
             }
         }

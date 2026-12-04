@@ -37,8 +37,10 @@ class ESolver_KS : public ESolver_FP
 
     /** @brief Run SCF iterations without preparing or committing a physical endpoint. */
     bool scf_loop(UnitCell &ucell, int istep, int iter_limit);
-    /** @brief Record an accepted iteration in JSON without changing its convergence status. */
-    void record_iteration(const UnitCell &ucell, double duration);
+
+    /** @brief Record electronic output in JSON with an explicit residual and elapsed time. */
+    void record_iteration(const UnitCell &ucell, double residual, double duration);
+
     /** @brief Write current band expectations when iterative band output is requested. */
     void write_iter_bands();
 
@@ -49,7 +51,10 @@ class ESolver_KS : public ESolver_FP
         predictor
     };
 
-    /** @brief Identify mandatory predictor stages before mixing and convergence checks. */
+    /**
+     * @brief Identify mandatory predictor stages before mixing and convergence checks.
+     * PW RT-TDDFT uses the first propagated density to predict its endpoint potential before correction.
+     */
     virtual DensityStage density_stage(const int istep, const int iter) const;
 
     //! Something to do before SCF iterations.
@@ -58,7 +63,10 @@ class ESolver_KS : public ESolver_FP
     //! Something to do before hamilt2rho function in each iter loop.
     virtual void iter_init(UnitCell &ucell, const int istep, const int iter);
 
-    //! Whether KS iterations defer output until the final state is accepted.
+    /**
+     * @brief Whether KS iterations defer output until the final state is accepted.
+     * PW RT-TDDFT delays persistent output so rejected electronic trials leave no restart or trajectory records.
+     */
     virtual bool defer_iter_output(const int istep) const;
 
     //! Something to do after hamilt2rho function in each iter loop.

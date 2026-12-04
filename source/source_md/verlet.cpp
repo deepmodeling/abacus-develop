@@ -19,12 +19,12 @@ Verlet::Verlet(
 
 Verlet::~Verlet() {}
 
-void Verlet::setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp)
+void Verlet::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("Verlet", "setup");
     ModuleBase::timer::start("Verlet", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
 
     ModuleBase::timer::end("Verlet", "setup");
 }
@@ -77,11 +77,13 @@ void Verlet::apply_thermostat(void)
     }
     else if (mdp.md_thermostat == "anderson")
     {
+        const int current_step = step_ + step_rst_;
+        t_target = MD_func::target_temp(current_step, mdp.md_nstep, md_tfirst, md_tlast);
         for (LocalAtom &atom : mdcell.owned_atoms())
         {
             if (static_cast<double>(std::rand()) / RAND_MAX <= 1.0 / mdp.md_nraise)
             {
-                const double deviation = sqrt(md_tlast / atom.mass);
+                const double deviation = sqrt(t_target / atom.mass);
                 for (int k = 0; k < 3; ++k)
                 {
                     if (atom.mbl[k])

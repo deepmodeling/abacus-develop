@@ -3,15 +3,20 @@
 #include "source_base/module_out/binstream.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/vector3.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <algorithm>
-#include <numeric>
 #include <fstream>
+#include <numeric>
 #include <unistd.h>
 
 namespace
 {
-inline void warn(std::ostream* os, const Parallel::ParaWorld& pw_world, const std::string& file, const std::string& desc)
+inline void warn(
+    std::ostream *os,
+    const Parallel::ParaWorld &pw_world,
+    const std::string &file,
+    const std::string &desc)
 {
     if (pw_world.rank() == 0 && os != nullptr)
     {
@@ -20,59 +25,73 @@ inline void warn(std::ostream* os, const Parallel::ParaWorld& pw_world, const st
 }
 } // namespace
 
-void module_charge::write_density_restart(Charge& charge,
-                                          ModulePW::PW_Basis& pw_rhod,
-                                          const ModuleBase::Matrix3& reciprocal_lattice,
-                                          const std::string& prefix,
-                                          const int nspin,
-                                          const bool enabled,
-                                          const bool gamma_only,
-                                          const bool write_tau,
-                                          const bool writer_pool,
-                                          const Parallel::ParaWorld& pw_world,
-                                          std::ostream* warning)
+void module_charge::write_density_restart(
+    Charge *charge,
+    ModulePW::PW_Basis *pw_rhod,
+    const ModuleBase::Matrix3 &reciprocal_lattice,
+    const std::string &out_dir,
+    const std::string &suffix,
+    const int nspin,
+    const bool gamma_only,
+    const bool write_tau,
+    const bool writer_pool,
+    const Parallel::ParaWorld &pw_world,
+    const bool log_write,
+    std::ostream *warning,
+    std::ofstream *running)
 {
-    if (!enabled)
-    {
-        return;
-    }
+    const std::string prefix = out_dir + suffix;
 
     for (int is = 0; is < nspin; ++is)
     {
-        pw_rhod.real2recip(charge.rho_save[is], charge.rhog_save[is]);
+        pw_rhod->real2recip(charge->rho_save[is], charge->rhog_save[is]);
     }
+
     if (writer_pool)
     {
         const std::string filename = prefix + "-CHARGE-DENSITY.restart";
-        write_rhog(filename, gamma_only, &pw_rhod, nspin, reciprocal_lattice, charge.rhog_save, pw_world, warning);
+        const bool written =
+            write_rhog(filename, gamma_only, pw_rhod, nspin, reciprocal_lattice, charge->rhog_save, pw_world, warning);
+        if (written && log_write)
+        {
+            ModuleIO::write_notice(*running, "Charge density restart file", filename);
+        }
     }
 
     if (write_tau)
     {
-        std::vector<std::complex<double>> kin_g_space(nspin * charge.ngmc, {0.0, 0.0});
-        std::vector<std::complex<double>*> kin_g;
+        std::vector<std::complex<double>> kin_g_space(nspin * charge->ngmc, {0.0, 0.0});
+        std::vector<std::complex<double> *> kin_g;
         for (int is = 0; is < nspin; ++is)
         {
-            kin_g.push_back(kin_g_space.data() + is * charge.ngmc);
-            pw_rhod.real2recip(charge.kin_r_save[is], kin_g[is]);
+            std::complex<double> *spin_kin_g = kin_g_space.data() + is * charge->ngmc;
+            kin_g.push_back(spin_kin_g);
+            pw_rhod->real2recip(charge->kin_r_save[is], kin_g[is]);
         }
+
         if (writer_pool)
         {
             const std::string filename = prefix + "-TAU-DENSITY.restart";
-            write_rhog(filename, gamma_only, &pw_rhod, nspin, reciprocal_lattice, kin_g.data(), pw_world, warning);
+            const bool written =
+                write_rhog(filename, gamma_only, pw_rhod, nspin, reciprocal_lattice, kin_g.data(), pw_world, warning);
+            if (written && log_write)
+            {
+                ModuleIO::write_notice(*running, "Kinetic energy density restart file", filename);
+            }
         }
     }
 }
 
 namespace
 {
-bool read_rhog_impl(const std::string& filename,
-                    const ModulePW::PW_Basis* pw_rhod,
-                    const int nspin,
-                    std::complex<double>** rhog,
-                    const Parallel::ParaWorld& pw_world,
-                    std::ostream* os_warning,
-                    const bool require_same_spin)
+bool read_rhog_impl(
+    const std::string &filename,
+    const ModulePW::PW_Basis *pw_rhod,
+    const int nspin,
+    std::complex<double> **rhog,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream *os_warning,
+    const bool require_same_spin)
 {
     if (pw_rhod == nullptr)
     {
@@ -143,8 +162,8 @@ bool read_rhog_impl(const std::string& filename,
         {
             warn(os_warning, pw_world, "module_charge::read_rhog", "some planewaves in file are missing");
         }
-        if ((nspin_in != 1 && nspin_in != 2 && nspin_in != 4) || nspin_in > nspin
-            || (require_same_spin && nspin_in != nspin))
+        if ((nspin_in != 1 && nspin_in != 2 && nspin_in != 4) || nspin_in > nspin ||
+            (require_same_spin && nspin_in != nspin))
         {
             warn(os_warning, pw_world, "module_charge::read_rhog", "unsupported spin channel count in restart");
             error = true;
@@ -161,7 +180,9 @@ bool read_rhog_impl(const std::string& filename,
     {
         if (gamma_only_in != pw_rhod->gamma_only)
         {
-            warn(os_warning, pw_world, "module_charge::read_rhog", "gamma_only read from file is inconsistent with INPUT");
+            warn(
+                os_warning, pw_world, "module_charge::read_rhog",
+                "gamma_only read from file is inconsistent with INPUT");
         }
         return false;
     }
@@ -225,26 +246,35 @@ bool read_rhog_impl(const std::string& filename,
             int iy = miller[i * 3 + 1];
             int iz = miller[i * 3 + 2];
 
-            if (ix <= -int((nx + 1) / 2) || ix >= int(nx / 2) + 1 || iy <= -int((ny + 1) / 2) || iy >= int(ny / 2) + 1
-                || iz <= -int((nz + 1) / 2) || iz >= int(nz / 2) + 1)
+            if (ix <= -int((nx + 1) / 2) || ix >= int(nx / 2) + 1 || iy <= -int((ny + 1) / 2) ||
+                iy >= int(ny / 2) + 1 || iz <= -int((nz + 1) / 2) || iz >= int(nz / 2) + 1)
             {
                 // these planewaves are not used
                 continue;
             }
 
             if (ix < 0)
+            {
                 ix += nx;
+            }
             if (iy < 0)
+            {
                 iy += ny;
+            }
             if (iz < 0)
+            {
                 iz += nz;
+            }
             int fftixy = iy + pw_rhod->fftny * ix;
             if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
             {
                 int fftixyz = iz + nz * fftixy;
                 int ig = fftixyz2ig[fftixyz];
                 // An owned FFT stick can contain modes outside the current PW cutoff.
-                if (ig >= 0 && ig < pw_rhod->npw) { rhog[is][ig] = rhog_in[i]; }
+                if (ig >= 0 && ig < pw_rhod->npw)
+                {
+                    rhog[is][ig] = rhog_in[i];
+                }
             }
         }
 
@@ -268,18 +298,19 @@ bool read_rhog_impl(const std::string& filename,
 
 } // namespace
 
-bool module_charge::read_rhog(const std::string& filename,
-                              const ModulePW::PW_Basis* pw_rhod,
-                              const int nspin,
-                              std::complex<double>** rhog,
-                              const Parallel::ParaWorld& pw_world,
-                              std::ostream* os_warning)
+bool module_charge::read_rhog(
+    const std::string &filename,
+    const ModulePW::PW_Basis *pw_rhod,
+    const int nspin,
+    std::complex<double> **rhog,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream *os_warning)
 {
     return read_rhog_impl(filename, pw_rhod, nspin, rhog, pw_world, os_warning, false);
 }
 
-bool module_charge::has_complete_charge_cubes(const std::string& directory, const int nspin,
-                                             const Parallel::ParaWorld& world)
+bool module_charge::has_complete_charge_cubes(
+    const std::string &directory, const int nspin, const Parallel::ParaWorld &world)
 {
     bool complete = nspin == 1 || nspin == 2 || nspin == 4;
     if (world.rank() == 0)
@@ -295,17 +326,24 @@ bool module_charge::has_complete_charge_cubes(const std::string& directory, cons
     return complete;
 }
 
-bool module_charge::read_rho_from_binary(const std::string& filename,
-                                      const ModulePW::PW_Basis& rhopw,
-                                      const int nspin,
-                                      std::complex<double>** rhog,
-                                      double** rho,
-                                      const Parallel::ParaWorld& pw_world,
-                                      std::ostream& log)
+bool module_charge::read_rho_from_binary(
+    const std::string &filename,
+    const ModulePW::PW_Basis &rhopw,
+    const int nspin,
+    std::complex<double> **rhog,
+    double **rho,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream &log)
 {
-    if (rho == nullptr) { return false; }
+    if (rho == nullptr)
+    {
+        return false;
+    }
     const bool loaded = read_rhog_impl(filename, &rhopw, nspin, rhog, pw_world, &log, true);
-    if (!loaded) { return false; }
+    if (!loaded)
+    {
+        return false;
+    }
     for (int is = 0; is < nspin; ++is)
     {
         rhopw.recip2real(rhog[is], rho[is]);
@@ -319,14 +357,15 @@ bool module_charge::read_rho_from_binary(const std::string& filename,
     return true;
 }
 
-bool module_charge::write_rhog(const std::string& fchg,
-                               const bool gamma_only,
-                               const ModulePW::PW_Basis* pw_rho,
-                               const int nspin,
-                               const ModuleBase::Matrix3& GT,
-                               std::complex<double>** rhog,
-                               const Parallel::ParaWorld& pw_world,
-                               std::ostream* os_warning)
+bool module_charge::write_rhog(
+    const std::string &fchg,
+    const bool gamma_only,
+    const ModulePW::PW_Basis *pw_rho,
+    const int nspin,
+    const ModuleBase::Matrix3 &GT,
+    std::complex<double> **rhog,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream *os_warning)
 {
     if (pw_rho == nullptr)
     {
@@ -366,20 +405,20 @@ bool module_charge::write_rhog(const std::string& fchg,
             warn(os_warning, pw_world, "module_charge::write_rhog", "File I/O failure: cannot open file " + fchg);
             return false;
         }
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.write(reinterpret_cast<char*>(&gam), sizeof(gam));
-        ofs.write(reinterpret_cast<char*>(&ngm_g), sizeof(ngm_g));
-        ofs.write(reinterpret_cast<char*>(&nsp), sizeof(nsp));
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&gam), sizeof(gam));
+        ofs.write(reinterpret_cast<char *>(&ngm_g), sizeof(ngm_g));
+        ofs.write(reinterpret_cast<char *>(&nsp), sizeof(nsp));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         // write the lattice vectors
         std::vector<double> b = {GT.e11, GT.e12, GT.e13, GT.e21, GT.e22, GT.e23, GT.e31, GT.e32, GT.e33};
         size = 9;
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         for (int i = 0; i < 9; ++i)
         {
-            ofs.write(reinterpret_cast<char*>(&b[i]), sizeof(b[i]));
+            ofs.write(reinterpret_cast<char *>(&b[i]), sizeof(b[i]));
         }
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         ofs.close();
     }
     Parallel::barrier(pw_world);
@@ -390,7 +429,7 @@ bool module_charge::write_rhog(const std::string& fchg,
     if (irank == 0)
     {
         ofs.open(fchg, std::ios::binary | std::ios::app);
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         ofs.close();
     }
     Parallel::barrier(pw_world);
@@ -404,9 +443,9 @@ bool module_charge::write_rhog(const std::string& fchg,
             {
                 const ModuleBase::Vector3<double> g = pw_rho->gdirect[ig];
                 std::vector<int> miller = {int(g.x), int(g.y), int(g.z)};
-                ofs.write(reinterpret_cast<char*>(&miller[0]), sizeof(miller[0]));
-                ofs.write(reinterpret_cast<char*>(&miller[1]), sizeof(miller[1]));
-                ofs.write(reinterpret_cast<char*>(&miller[2]), sizeof(miller[2]));
+                ofs.write(reinterpret_cast<char *>(&miller[0]), sizeof(miller[0]));
+                ofs.write(reinterpret_cast<char *>(&miller[1]), sizeof(miller[1]));
+                ofs.write(reinterpret_cast<char *>(&miller[2]), sizeof(miller[2]));
             }
             ofs.close();
         }
@@ -416,7 +455,7 @@ bool module_charge::write_rhog(const std::string& fchg,
     if (irank == 0)
     {
         ofs.open(fchg, std::ios::binary | std::ios::app);
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         ofs.close();
     }
     Parallel::barrier(pw_world);
@@ -429,7 +468,7 @@ bool module_charge::write_rhog(const std::string& fchg,
         if (irank == 0)
         {
             ofs.open(fchg, std::ios::binary | std::ios::app);
-            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+            ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
             ofs.close();
         }
         Parallel::barrier(pw_world);
@@ -443,7 +482,7 @@ bool module_charge::write_rhog(const std::string& fchg,
                 for (int ig = 0; ig < pw_rho->npw; ++ig)
                 {
                     sum_check += rhog[ispin][ig];
-                    ofs.write(reinterpret_cast<char*>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
+                    ofs.write(reinterpret_cast<char *>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
                 }
                 ofs.close();
             }
@@ -453,7 +492,7 @@ bool module_charge::write_rhog(const std::string& fchg,
         if (irank == 0)
         {
             ofs.open(fchg, std::ios::binary | std::ios::app);
-            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+            ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
             ofs.close();
         }
         Parallel::barrier(pw_world);

@@ -26,7 +26,8 @@ HamiltPW<T, Device>::HamiltPW(
     pseudopot_cell_vnl *nlpp,
     Plus_U_Base *p_dftu,
     const UnitCell *ucell,
-    const General_Exx_Info *exx_info)
+    const General_Exx_Info *exx_info,
+    const bool nonlocal_field)
     : ucell(ucell)
 {
     this->classname = "HamiltPW";
@@ -149,14 +150,14 @@ HamiltPW<T, Device>::HamiltPW(
     {
         Operator<T, Device> *nonlocal = nullptr;
 
-        // Use vector-potential-shifted projectors in the velocity gauge.
-        if (velocity_gauge)
+        // Both gauges require atomic velocity phases in the RT nonlocal operator.
+        if (is_tddft)
         {
-            nonlocal = new TDNonlocalPW<T, Device>(isk, this->ppcell, ucell, wfc_basis);
+            nonlocal = new TDNonlocalPW<T, Device>(isk, this->ppcell, ucell, wfc_basis, nonlocal_field);
         }
         else
         {
-            // Ground-state and length-gauge calculations use the standard operator.
+            // Ground-state calculations use the standard nonlocal operator.
             nonlocal = new Nonlocal<OperatorPW<T, Device>>(isk, this->ppcell, ucell, wfc_basis);
         }
 
@@ -203,32 +204,6 @@ HamiltPW<T, Device>::~HamiltPW()
     if (this->ops != nullptr)
     {
         delete this->ops;
-    }
-}
-
-template <typename T, typename Device>
-void HamiltPW<T, Device>::bind_td_state(const Real *veff, const ModuleBase::Vector3<double> &A_ha)
-{
-    Operator<T, Device> *op = this->ops;
-    while (op != nullptr)
-    {
-        if (op->get_cal_type() == calculation_type::pw_veff)
-        {
-            static_cast<Veff<OperatorPW<T, Device>> *>(op)->set_veff(veff);
-        }
-        else if (op->get_cal_type() == calculation_type::pw_ekinetic_td)
-        {
-            static_cast<TDEkineticPW<T, Device> *>(op)->set_A_ha(A_ha);
-        }
-        else if (op->get_cal_type() == calculation_type::pw_nonlocal)
-        {
-            TDNonlocalPW<T, Device> *td_nonlocal = dynamic_cast<TDNonlocalPW<T, Device> *>(op);
-            if (td_nonlocal != nullptr)
-            {
-                td_nonlocal->set_A_ha(A_ha);
-            }
-        }
-        op = op->next_op;
     }
 }
 

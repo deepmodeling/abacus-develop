@@ -86,9 +86,15 @@ TEST(MDCellReaderTest, ReadOwnedAtomsFromSTRUWithoutUnitCell)
     comm_domain.initialize(md_comm);
 
     DomainDecomposition reader_decomp;
+    const std::string log_file = testing::TempDir() + "mdcell_reader_owned_" + std::to_string(world_rank) + ".log";
+    std::ofstream reader_log(log_file.c_str());
+    ASSERT_TRUE(reader_log.good());
     MDCell mdcell = MDCellReader::read_stru(stru_file,
                                              std::vector<int>{1, 1, 1},
                                              0.0,
+                                             false,
+                                             "user_defined_lattice",
+                                             reader_log,
                                              comm_domain, reader_decomp);
 
     EXPECT_EQ(mdcell.type_labels().size(), 1U);
@@ -154,6 +160,8 @@ TEST(MDCellReaderTest, ReadOwnedAtomsFromSTRUWithoutUnitCell)
     EXPECT_EQ(reduced_flags[1], 1);
 
     MPI_Comm_free(&md_comm);
+    reader_log.close();
+    EXPECT_EQ(std::remove(log_file.c_str()), 0);
 }
 
 // All inputs describe the same unwrapped fractional positions in a skew cell.
@@ -206,12 +214,16 @@ TEST_P(MDCellReaderUnitsTest, ConvertsWrapsAndReplicates)
     }
 
     const std::vector<std::vector<int> > replicas = {{1, 1, 1}, {2, 3, 2}};
+    const std::string log_file = stru_file + ".log";
+    std::ofstream reader_log(log_file.c_str());
+    ASSERT_TRUE(reader_log.good());
     for (const std::vector<int>& replica : replicas)
     {
         SCOPED_TRACE(units);
         SCOPED_TRACE(replica[0]);
         DomainDecomposition decomp;
-        MDCell cell = MDCellReader::read_stru(stru_file, replica, 0.0, comm, decomp);
+        MDCell cell = MDCellReader::read_stru(stru_file, replica, 0.0, false,
+                                             "user_defined_lattice", reader_log, comm, decomp);
         const int expected_count = 4 * replica[0] * replica[1] * replica[2];
         EXPECT_EQ(cell.nat(), expected_count);
         EXPECT_EQ(cell.type_atom_counts().size(), 1U);
@@ -269,6 +281,8 @@ TEST_P(MDCellReaderUnitsTest, ConvertsWrapsAndReplicates)
         for (int count : owners) EXPECT_EQ(count, 1);
     }
     EXPECT_EQ(std::remove(stru_file.c_str()), 0);
+    reader_log.close();
+    EXPECT_EQ(std::remove(log_file.c_str()), 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(CartesianCoordinates,
@@ -354,9 +368,15 @@ TEST(MDCellReaderTest, RestartStruPreservesAtomRecordsAcrossRanks)
     mdcell::print_stru_file(mdcell, metadata, output_file, "", false, false);
 
     DomainDecomposition reader_decomp;
+    const std::string log_file = testing::TempDir() + "mdcell_reader_restart_" + std::to_string(rank) + ".log";
+    std::ofstream reader_log(log_file.c_str());
+    ASSERT_TRUE(reader_log.good());
     MDCell round_trip = MDCellReader::read_stru(output_file,
                                                  std::vector<int>{1, 1, 1},
                                                  0.0,
+                                                 false,
+                                                 "user_defined_lattice",
+                                                 reader_log,
                                                  ModuleBase::world_comm_domain(), reader_decomp);
     EXPECT_NEAR(round_trip.lat0() * round_trip.latvec().e11, 20.0, 1.0e-8);
     double local_positions[4] = {0.0, 0.0, 0.0, 0.0};
@@ -446,6 +466,8 @@ TEST(MDCellReaderTest, RestartStruPreservesAtomRecordsAcrossRanks)
     }
     MPI_Barrier(MPI_COMM_WORLD);
     if (rank == 0) std::remove(output_file.c_str());
+    reader_log.close();
+    EXPECT_EQ(std::remove(log_file.c_str()), 0);
 }
 
 // ---------------------------------------------------------------------------
