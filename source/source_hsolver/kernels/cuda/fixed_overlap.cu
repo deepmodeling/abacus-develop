@@ -91,8 +91,9 @@ class FixedOverlapSubspace::Batch
     void capture(int point, const Complex* h)
     {
         assert(available() && point >= 0 && point < points_);
-        cudaErrcheck(cudaMemcpy(matrices_ + std::size_t(point) * bands_ * bands_, h,
-                               std::size_t(bands_) * bands_ * sizeof(Complex), cudaMemcpyDeviceToDevice));
+        Complex* target = matrices_ + std::size_t(point) * bands_ * bands_;
+        const std::size_t matrix_bytes = std::size_t(bands_) * bands_ * sizeof(Complex);
+        cudaErrcheck(cudaMemcpy(target, h, matrix_bytes, cudaMemcpyDeviceToDevice));
     }
 
     void diagonalize(double* eigenvalues, int leading)
@@ -101,7 +102,8 @@ class FixedOverlapSubspace::Batch
         cusolverErrcheck(cusolverDnXsyevBatched(handle_, parameters_, CUSOLVER_EIG_MODE_VECTOR,
             CUBLAS_FILL_MODE_UPPER, bands_, CUDA_C_64F, matrices_, bands_, CUDA_R_64F, values_,
             CUDA_C_64F, device_work_, device_bytes_, host_work_.data(), host_bytes_, info_, points_));
-        cudaErrcheck(cudaMemcpy(status_.data(), info_, std::size_t(points_) * sizeof(int), cudaMemcpyDeviceToHost));
+        const std::size_t status_bytes = std::size_t(points_) * sizeof(int);
+        cudaErrcheck(cudaMemcpy(status_.data(), info_, status_bytes, cudaMemcpyDeviceToHost));
         for (int point = 0; point < points_; ++point)
         {
             if (status_[point] != 0)
@@ -110,8 +112,9 @@ class FixedOverlapSubspace::Batch
                     + ", dimension " + std::to_string(bands_) + ", cuSolver info=" + std::to_string(status_[point]));
             }
         }
-        cudaErrcheck(cudaMemcpy2D(eigenvalues, std::size_t(leading) * sizeof(double),
-            values_, std::size_t(bands_) * sizeof(double), std::size_t(bands_) * sizeof(double),
+        const std::size_t dst_pitch = std::size_t(leading) * sizeof(double);
+        const std::size_t row_bytes = std::size_t(bands_) * sizeof(double);
+        cudaErrcheck(cudaMemcpy2D(eigenvalues, dst_pitch, values_, row_bytes, row_bytes,
             points_, cudaMemcpyDeviceToHost));
     }
 
@@ -122,20 +125,22 @@ class FixedOverlapSubspace::Batch
     }
 
   private:
-    const int points_, bands_;
+    const int points_;
+    const int bands_;
     cusolverDnHandle_t handle_;
     cusolverDnParams_t parameters_ = nullptr;
     Complex* matrices_ = nullptr;
     double* values_ = nullptr;
     int* info_ = nullptr;
     void* device_work_ = nullptr;
-    std::size_t device_bytes_ = 0, host_bytes_ = 0;
+    std::size_t device_bytes_ = 0;
+    std::size_t host_bytes_ = 0;
     std::vector<char> host_work_;
     std::vector<int> status_;
 
     static bool allocate(void** pointer, std::size_t bytes)
     {
-        const auto status = cudaMalloc(pointer, bytes);
+        const cudaError_t status = cudaMalloc(pointer, bytes);
         if (status == cudaErrorMemoryAllocation)
         {
             cudaGetLastError();
@@ -170,8 +175,9 @@ __global__ void expand_hermitian_upper(const double2* input, double2* output, in
 {
     const size_t index = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
     if (index >= size_t(size) * size) { return; }
-    const int row = index % size, column = index / size;
-    const auto value = row <= column ? input[index] : input[size_t(row) * size + column];
+    const int row = index % size;
+    const int column = index / size;
+    const double2 value = row <= column ? input[index] : input[size_t(row) * size + column];
     const double imaginary = row == column ? 0.0 : (row < column ? value.y : -value.y);
     output[index] = make_double2(value.x, imaginary);
 }
@@ -187,7 +193,8 @@ FixedOverlapSubspace::FixedOverlapSubspace(int points, int bands, int projector_
     const size_t scalar_storage = (size_t(bands) * sizeof(double) + sizeof(int) + sizeof(Complex) - 1)
                                   / sizeof(Complex);
     const size_t elements = size_t(points) * (matrix + projections) + 2 * matrix + scalar_storage;
-    auto status = cudaMalloc(&storage_, elements * sizeof(Complex));
+    const size_t storage_bytes = elements * sizeof(Complex);
+    cudaError_t status = cudaMalloc(&storage_, storage_bytes);
     if (status == cudaErrorMemoryAllocation)
     {
         cudaGetLastError();
@@ -212,7 +219,8 @@ FixedOverlapSubspace::FixedOverlapSubspace(int points, int bands, int projector_
     // The optional cache cannot displace the established solver workspace.
     // Reserve its larger workspace before releasing the existing allocation.
     double2* replacement = nullptr;
-    status = cudaMalloc(&replacement, size_t(work) * sizeof(double2));
+    const size_t work_bytes = size_t(work) * sizeof(double2);
+    status = cudaMalloc(&replacement, work_bytes);
     if (status == cudaErrorMemoryAllocation)
     {
         cudaGetLastError();
@@ -258,16 +266,20 @@ void FixedOverlapSubspace::prepare(int point, const Complex* h, const Complex* s
 {
     assert(available() && point >= 0 && point < points_);
     const size_t matrix = size_t(bands_) * bands_;
-    auto* transformed_h = h_ + size_t(point) * matrix;
-    auto* transformed_r = r_ + size_t(point) * bands_ * rows_;
-    cudaErrcheck(cudaMemcpy(cholesky_, s, matrix * sizeof(Complex), cudaMemcpyDeviceToDevice));
+    const size_t matrix_bytes = matrix * sizeof(Complex);
+    Complex* transformed_h = h_ + size_t(point) * matrix;
+    Complex* transformed_r = r_ + size_t(point) * bands_ * rows_;
+    cudaErrcheck(cudaMemcpy(cholesky_, s, matrix_bytes, cudaMemcpyDeviceToDevice));
     cusolverErrcheck(cusolverDnZpotrf(solver.handle, CUBLAS_FILL_MODE_UPPER, bands_,
         reinterpret_cast<double2*>(cholesky_), bands_, solver.zhegvd_work, factor_work_, info_));
     require_success("Cholesky factorization");
-    expand_hermitian_upper<<<(matrix + 255) / 256, 256>>>(
+    const size_t threads_per_block = 256;
+    const size_t expand_blocks = (matrix + threads_per_block - 1) / threads_per_block;
+    expand_hermitian_upper<<<expand_blocks, threads_per_block>>>(
         reinterpret_cast<const double2*>(h), reinterpret_cast<double2*>(transformed_h), bands_);
     cudaErrcheck(cudaGetLastError());
-    cudaErrcheck(cudaMemcpy(transformed_r, projectors, size_t(rows_) * bands_ * sizeof(Complex),
+    const size_t projector_bytes = size_t(rows_) * bands_ * sizeof(Complex);
+    cudaErrcheck(cudaMemcpy(transformed_r, projectors, projector_bytes,
                            cudaMemcpyDeviceToDevice));
     whiten(transformed_h, transformed_r);
 }
@@ -276,13 +288,16 @@ void FixedOverlapSubspace::diagonalize(const Complex* h, const Complex* projecto
                                       Complex* rotated, double* eigenvalues)
 {
     assert(available());
-    cudaErrcheck(cudaMemcpy(vectors_, h, size_t(bands_) * bands_ * sizeof(Complex), cudaMemcpyDeviceToDevice));
+    const size_t matrix_bytes = size_t(bands_) * bands_ * sizeof(Complex);
+    cudaErrcheck(cudaMemcpy(vectors_, h, matrix_bytes, cudaMemcpyDeviceToDevice));
     cusolverErrcheck(cusolverDnZheevd(solver.handle, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_UPPER,
         bands_, reinterpret_cast<double2*>(vectors_), bands_, eigenvalues_,
         solver.zhegvd_work, eigen_work_, info_));
     require_success("Hermitian diagonalization");
-    cudaErrcheck(cudaMemcpy(eigenvalues, eigenvalues_, bands_ * sizeof(double), cudaMemcpyDeviceToHost));
-    const Complex one(1, 0), zero(0, 0);
+    const size_t eigenvalue_bytes = size_t(bands_) * sizeof(double);
+    cudaErrcheck(cudaMemcpy(eigenvalues, eigenvalues_, eigenvalue_bytes, cudaMemcpyDeviceToHost));
+    const Complex one(1, 0);
+    const Complex zero(0, 0);
     ModuleBase::gemm_op<Complex, base_device::DEVICE_GPU>()('N', 'N', rows_, bands_, bands_,
         &one, projectors, rows_, vectors_, bands_, &zero, rotated, rows_);
 }
@@ -324,9 +339,12 @@ void FixedOverlapSubspace::rotate_batch(int point, Complex* rotated)
 {
 #if CUSOLVER_VERSION >= 11703
     assert(batch_ && batch_->available());
-    const Complex one(1, 0), zero(0, 0);
+    const Complex one(1, 0);
+    const Complex zero(0, 0);
+    const Complex* point_projectors = projectors(point);
+    const Complex* eigenvectors = batch_->vectors(point);
     ModuleBase::gemm_op<Complex, base_device::DEVICE_GPU>()('N', 'N', rows_, bands_, bands_,
-        &one, projectors(point), rows_, batch_->vectors(point), bands_, &zero, rotated, rows_);
+        &one, point_projectors, rows_, eigenvectors, bands_, &zero, rotated, rows_);
 #else
     throw std::logic_error("Batched response requires cuSolver 11.7.3 or newer");
 #endif
@@ -336,8 +354,8 @@ void FixedOverlapSubspace::whiten(Complex* h, Complex* projectors) const
 {
     static cublasHandle_t blas = nullptr;
     if (blas == nullptr) { cublasErrcheck(cublasCreate(&blas)); }
-    const auto one = make_cuDoubleComplex(1.0, 0.0);
-    const auto* factor = reinterpret_cast<const double2*>(cholesky_);
+    const cuDoubleComplex one = make_cuDoubleComplex(1.0, 0.0);
+    const double2* factor = reinterpret_cast<const double2*>(cholesky_);
     cublasErrcheck(cublasZtrsm(blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_UPPER,
         CUBLAS_OP_C, CUBLAS_DIAG_NON_UNIT, bands_, bands_, &one, factor, bands_,
         reinterpret_cast<double2*>(h), bands_));

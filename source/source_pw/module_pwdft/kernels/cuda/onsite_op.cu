@@ -29,7 +29,8 @@ __global__ void apply_spin_constraint(int bands, int nkb, int sign, const double
             const thrust::complex<double> diagonal(z, 0.0);
             const thrust::complex<double> plus(lambda[3 * ip], lambda[3 * ip + 1]);
             const thrust::complex<double> minus(lambda[3 * ip], -lambda[3 * ip + 1]);
-            const auto up = becp[row], down = becp[row + nkb];
+            const thrust::complex<double> up = becp[row];
+            const thrust::complex<double> down = becp[row + nkb];
             ps[row] = diagonal * up + minus * down;
             ps[row + nkb] = plus * up - diagonal * down;
         }
@@ -61,15 +62,18 @@ __global__ void accumulate_moments(int bands, int nkb, int sign, const int* offs
     {
         return;
     }
-    double up_norm = 0.0, down_norm = 0.0, cross_real = 0.0, cross_imag = 0.0;
+    double up_norm = 0.0;
+    double down_norm = 0.0;
+    double cross_real = 0.0;
+    double cross_imag = 0.0;
     for (int projector = offsets[atom]; projector < offsets[atom + 1]; ++projector)
     {
         const int row = band * (Spinor ? 2 : 1) * nkb + projector;
-        const auto up = becp[row];
+        const thrust::complex<double> up = becp[row];
         up_norm += up.real() * up.real() + up.imag() * up.imag();
         if (Spinor)
         {
-            const auto down = becp[row + nkb];
+            const thrust::complex<double> down = becp[row + nkb];
             down_norm += down.real() * down.real() + down.imag() * down.imag();
             cross_real += up.real() * down.real() + up.imag() * down.imag();
             cross_imag += up.real() * down.imag() - up.imag() * down.real();
@@ -98,8 +102,9 @@ void accumulate_projector_moments_gpu(int bands, int npol, int atoms, int nkb, i
         return;
     }
     const int threads = 128;
-    const dim3 grid((bands + threads - 1) / threads, atoms);
-    const auto* input = reinterpret_cast<const thrust::complex<double>*>(projections);
+    const int blocks = (bands + threads - 1) / threads;
+    const dim3 grid(blocks, atoms);
+    const thrust::complex<double>* input = reinterpret_cast<const thrust::complex<double>*>(projections);
     if (npol == 2)
     {
         accumulate_moments<true><<<grid, threads>>>(bands, nkb, sign, offsets, weights, input, mi_xyz);
@@ -116,8 +121,8 @@ void spin_constraint_projectors_gpu(int bands, int npol, int nkb, int sign,
                                     std::complex<double>* ps)
 {
     const int blocks = (bands * nkb + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK;
-    const auto* input = reinterpret_cast<const thrust::complex<double>*>(becp);
-    auto* output = reinterpret_cast<thrust::complex<double>*>(ps);
+    const thrust::complex<double>* input = reinterpret_cast<const thrust::complex<double>*>(becp);
+    thrust::complex<double>* output = reinterpret_cast<thrust::complex<double>*>(ps);
     if (npol == 2)
     {
         apply_spin_constraint<true><<<blocks, THREADS_PER_BLOCK>>>(bands, nkb, sign, lambda, input, output);

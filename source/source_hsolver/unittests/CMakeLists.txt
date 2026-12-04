@@ -54,6 +54,13 @@ if(USE_CUDA OR USE_ROCM)
     KEEP_FEATURE_DEFINITIONS __CUDA __ROCM)
   target_compile_definitions(MODULE_HSOLVER_dav_subspace_gpu
                              PRIVATE ABACUS_DAV_GPU_TEST)
+  if(USE_CUDA)
+    addtest(
+      TARGET MODULE_HSOLVER_fixed_overlap_gpu
+      LIBS parameter base device cusolver cublas
+      KEEP_FEATURE_DEFINITIONS __CUDA
+      SOURCES test_fixed_overlap.cpp)
+  endif()
 endif()
 
 if(ENABLE_MPI)
