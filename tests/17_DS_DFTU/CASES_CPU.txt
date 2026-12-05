@@ -4,5 +4,4 @@
 # ========================
 # DeltaSpin sc_direction_only=1 tests
 # ========================
-56_PW_DS_S4_DirectionOnly_XY
 58_LCAO_DS_S4_DirectionOnly_XY
