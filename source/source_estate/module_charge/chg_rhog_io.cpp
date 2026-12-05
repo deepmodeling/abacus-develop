@@ -231,7 +231,7 @@ bool read_rhog_impl(
     }
     // assign value to the planewave with Miller indices (ix, iy, iz); returns
     // false when the mode lies outside the FFT grid or the current PW cutoff
-    auto assign_mode = [&](const int is, const int ix_in, const int iy_in, const int iz_in,
+    auto assign_mode = [&](std::complex<double> *target, const int ix_in, const int iy_in, const int iz_in,
                            const std::complex<double> value) {
         if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
             iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
@@ -254,6 +254,13 @@ bool read_rhog_impl(
         {
             iz += nz;
         }
+        // guard against out-of-bounds access: for gamma_only grids the FFT
+        // index arrays (fftixy2ip, etc.) are sized by the reduced fftnx/fftny,
+        // so a wrapped index may fall outside the valid range
+        if (ix >= pw_rhod->fftnx || iy >= pw_rhod->fftny)
+        {
+            return false;
+        }
         int fftixy = iy + pw_rhod->fftny * ix;
         if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
         {
@@ -262,7 +269,7 @@ bool read_rhog_impl(
             // An owned FFT stick can contain modes outside the current PW cutoff.
             if (ig >= 0 && ig < pw_rhod->npw)
             {
-                rhog[is][ig] = value;
+                target[ig] = value;
                 return true;
             }
         }
@@ -283,20 +290,46 @@ bool read_rhog_impl(
         }
         Parallel::bcast_complex(rhog_in.data(), rhog_in.size(), pw_world);
 
-        for (int i = 0; i < npwtot_in; ++i)
+        if (!gamma_mismatch)
         {
-            const int ix = miller[i * 3];
-            const int iy = miller[i * 3 + 1];
-            const int iz = miller[i * 3 + 2];
-
-            const bool assigned = assign_mode(is, ix, iy, iz, rhog_in[i]);
-            if (gamma_mismatch && assigned && (ix != 0 || iy != 0 || iz != 0))
+            for (int i = 0; i < npwtot_in; ++i)
             {
-                // the file stores only one half sphere: fill the conjugate
-                // partner rho(-G) = conj(rho(G)) so the other half sphere of
-                // the current basis is reconstructed as well
-                assign_mode(is, -ix, -iy, -iz, std::conj(rhog_in[i]));
+                const int ix = miller[i * 3];
+                const int iy = miller[i * 3 + 1];
+                const int iz = miller[i * 3 + 2];
+                assign_mode(rhog[is], ix, iy, iz, rhog_in[i]);
             }
+        }
+        else
+        {
+            // The file stores only one half sphere; the missing half is
+            // reconstructed via rho(-G) = conj(rho(G)).  G and -G may be
+            // owned by different MPI ranks, so each rank first writes into a
+            // private buffer and the results are merged with an all-reduce.
+            std::vector<std::complex<double>> local_rhog(pw_rhod->npw, std::complex<double>(0.0, 0.0));
+            for (int i = 0; i < npwtot_in; ++i)
+            {
+                const int ix = miller[i * 3];
+                const int iy = miller[i * 3 + 1];
+                const int iz = miller[i * 3 + 2];
+                const std::complex<double> value = rhog_in[i];
+                assign_mode(local_rhog.data(), ix, iy, iz, value);
+                if (ix != 0 || iy != 0 || iz != 0)
+                {
+                    assign_mode(local_rhog.data(), -ix, -iy, -iz, std::conj(value));
+                }
+            }
+#ifdef __MPI
+            if (pw_world.size() > 1)
+            {
+                // The non-zero entries of local_rhog are disjoint across ranks
+                // (each PW belongs to exactly one stick owner), so a SUM
+                // all-reduce correctly merges them without double-counting.
+                MPI_Allreduce(MPI_IN_PLACE, local_rhog.data(), pw_rhod->npw * 2,
+                              MPI_DOUBLE, MPI_SUM, pw_world.comm());
+            }
+#endif
+            std::copy(local_rhog.begin(), local_rhog.end(), rhog[is]);
         }
 
         if (nspin_in == 2 && nspin == 4 && is == 1)
