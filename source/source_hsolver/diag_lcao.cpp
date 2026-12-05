@@ -1,6 +1,9 @@
 #include "diag_lcao.h"
 
 #include "diago_lapack.h"
+#if defined(__DDLA) && defined(__MPI)
+#include "diago_ddla.h"
+#endif
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/tool_quit.h"
 
@@ -98,6 +101,14 @@ void diag_lcao(ModuleBase::MatrixBlock<T>& h,
     else
 #endif
 #endif
+    #if defined(__DDLA) && defined(__MPI)
+    if (method == "ddla")
+    {
+        DiagoDdla<T> solver(order, bands, options.use_gpu);
+        solver.diag(h, s, psi, eigenvalues);
+    }
+    else
+    #endif
     if (method == "lapack")
     {
         DiagoLapack<T> solver(order, bands);
