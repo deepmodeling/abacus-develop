@@ -152,7 +152,8 @@ bool parse_atom_properties(std::ifstream& ifpos,
                           ModuleBase::Vector3<int>& mv,
                           bool& input_vec_mag,
                           bool& input_angle_mag,
-                          bool& set_element_mag_zero);
+                          bool& set_element_mag_zero,
+                          bool& input_lambda);
 
 /**
  * @brief Read atom type metadata (label, magnetization, orbital info, atom count)

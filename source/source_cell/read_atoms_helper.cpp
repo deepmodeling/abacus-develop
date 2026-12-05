@@ -419,7 +419,8 @@ bool parse_atom_properties(std::ifstream& ifpos,
                           ModuleBase::Vector3<int>& mv,
                           bool& input_vec_mag,
                           bool& input_angle_mag,
-                          bool& set_element_mag_zero)
+                          bool& set_element_mag_zero,
+                          bool& input_lambda)
 {
     std::string tmpid;
     if (ifpos.fail())
@@ -512,6 +513,10 @@ bool parse_atom_properties(std::ifstream& ifpos,
         }
         else if ( tmpid == "lambda")
         {
+            if (input_lambda)
+            {
+                ModuleBase::WARNING("read_atom_positions", "lambda is repeated for the same atom; using the last value.");
+            }
             double tmplam=0;
             ifpos >> tmplam;
             tmp=ifpos.get();
@@ -528,11 +533,14 @@ bool parse_atom_properties(std::ifstream& ifpos,
             else
             {
                 ifpos.putback(tmp);
+                atom.lambda[ia].x = 0.0;
+                atom.lambda[ia].y = 0.0;
                 atom.lambda[ia].z=tmplam;
             }
             atom.lambda[ia].x /= ModuleBase::Ry_to_eV;
             atom.lambda[ia].y /= ModuleBase::Ry_to_eV;
             atom.lambda[ia].z /= ModuleBase::Ry_to_eV;
+            input_lambda = true;
         }
         else if ( tmpid == "f" || tmpid == "force" || tmpid == "forces" )
         {
