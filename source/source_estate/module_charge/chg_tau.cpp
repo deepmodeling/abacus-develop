@@ -14,7 +14,8 @@ void mix_tau_recip(Charge* chr,
                    ModulePW::PW_Basis* rhodpw,
                    Base_Mixing::Mixing* mixing,
                    Base_Mixing::Mixing_Data& tau_mdata,
-                   Base_Mixing::Plain_Mixing* mixing_highf)
+                   Base_Mixing::Plain_Mixing* mixing_highf,
+                   double beta, double beta_mag)
 {
     ModuleBase::TITLE("module_charge", "mix_tau_recip");
     ModuleBase::timer::start("module_charge", "mix_tau_recip");
@@ -87,14 +88,30 @@ void mix_tau_recip(Charge* chr,
 
     // Note: there is no kerker modification for tau because I'm not sure
     // if we should have it. If necessary we can try it in the future.
-    mixing->push_data(tau_mdata, taugs_in, taugs_out, nullptr, false);
+    const bool spin_tb09 = !chr->tb09_core_tau.empty() && nspin > 1;
+    if (spin_tb09)
+    {
+        const auto step = tau_spin_step<std::complex<double>>(nspin, rhopw->npw, beta, beta_mag);
+        mixing->push_data(tau_mdata, taugs_in, taugs_out, nullptr, step, false);
+    }
+    else
+        mixing->push_data(tau_mdata, taugs_in, taugs_out, nullptr, false);
     mixing->mix_data(tau_mdata, taugs_out);
 
     if (double_grid)
     {
         // simple mixing for high_frequencies
         const int ndimhf = (rhodpw->npw - rhopw->npw) * nspin;
-        mixing_highf->plain_mix(taughf_out, taughf_in, taughf_out, ndimhf, nullptr);
+        if (spin_tb09)
+        {
+            std::vector<std::complex<double>> residual(ndimhf);
+            for (int i=0; i<ndimhf; ++i) residual[i] = taughf_out[i] - taughf_in[i];
+            const int plane = ndimhf / nspin;
+            const auto step = tau_spin_step<std::complex<double>>(nspin, plane, beta, beta_mag);
+            step(taughf_out, taughf_in, residual.data());
+        }
+        else
+            mixing_highf->plain_mix(taughf_out, taughf_in, taughf_out, ndimhf, nullptr);
 
         // combine smooth part and high_frequency part
         module_charge::merge_dgrid(kin_g.data(), tau_sg_out, tau_hf_out,

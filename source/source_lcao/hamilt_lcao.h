@@ -10,6 +10,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <memory>
+#include <iosfwd>
 #include <vector>
 
 // elecstate::Potential forward declaration, full definition in potential_new.h (moved to .cpp)
@@ -34,13 +35,16 @@ struct Input_para;
 
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
+class Charge;
 
 namespace hamilt
 {
+class TB09Augmentation;
 
 // OperatorLCAO forward declaration, full definition in
 // module_operator_lcao/operator_lcao.h (moved to .cpp)
 template <typename TK, typename TR> class OperatorLCAO;
+template <typename T> class Nonlocal;
 
 // template first for type of k space H matrix elements
 // template second for type of temporary matrix, 
@@ -172,12 +176,16 @@ class HamiltLCAO : public Hamilt<TK>
     // not used in PW base
     void matrix(MatrixBlock<TK>& hk_in, MatrixBlock<TK>& sk_in) override;
 
+    void setup_tb09_augmentation(const Input_para& inp, Charge& charge, std::ostream& log);
+    TB09Augmentation* update_tb09_density(const HContainer<double>& density, const HContainer<double>* down, double mixing, double magnetic_mixing, bool use_history);
+
   private:
 
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& layout_;
 
     const K_Vectors* kv = nullptr;
+    Nonlocal<OperatorLCAO<TK, TR>>* nonlocal_ = nullptr;
 
     //! Real space Hamiltonian H(R), where R is the Bravis lattice vector
     std::unique_ptr<HContainer<TR>> hR;

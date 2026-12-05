@@ -1,4 +1,5 @@
 #include "esolver_ks.h"
+#include "source_io/module_parameter/tb09_augmentation_mode.h"
 #include "source_base/module_parallel/para_bridge.h"
 #include "source_base/timer_wrapper.h"
 
@@ -110,6 +111,7 @@ void ESolver_KS::before_all_runners(BaseCell &basecell, const Input_para &inp)
     init_rho_cfg.domag_z = PARAM.globalv.domag_z;
     init_rho_cfg.npol = PARAM.globalv.npol;
     init_rho_cfg.meta_gga = XC_Functional::get_ked_flag();
+    init_rho_cfg.strict_density_restart = XC_Functional::is_tb09();
     this->chr.init_rho(ucell, this->Pgrid, this->sf.strucFac, ucell.symm, &this->kv, this->pw_wfc, init_rho_cfg);
     module_charge::check_rho(
         this->chr.rho, this->chr.nspin, this->chr.rhopw->nrxx, ucell.omega, this->chr.rhopw->nxyz,
@@ -318,6 +320,13 @@ void ESolver_KS::iter_finish(
     int &iter,
     bool &conv_esolver)
 {
+    finish_density_iteration(ucell, istep, iter, conv_esolver, {});
+}
+
+void ESolver_KS::finish_density_iteration(UnitCell& ucell, int istep, int& iter, bool& conv_esolver,
+                                          const std::function<void()>& after_charge_mixing)
+{
+    const bool tb09 = XC_Functional::is_tb09();
     const int iter_limit = this->scf_iter_limit(istep);
     const bool two_fermi = PARAM.globalv.two_fermi;
     const bool model_changed =
@@ -369,6 +378,14 @@ void ESolver_KS::iter_finish(
     ctx.drho = this->drho;
     ctx.oscillate_esolver = this->oscillate_esolver;
     ctx.conv_esolver = conv_esolver;
+    double dkin = 0.0;
+    if (tb09)
+    {
+        // Use the unmixed output and the input to the same Hamiltonian.
+        dkin = module_charge::cal_dkin(&this->chr, this->inp_->nelec, *this->pw_rho,
+                                      p_chgmix->get_mixing_config(), ucell.omega);
+        ctx.kinetic_converged = dkin < this->scf_thr && this->chr.tb09_projector_residual < this->scf_thr;
+    }
     const DensityStage stage = this->density_stage(istep, iter);
     if (stage == DensityStage::predictor)
     {
@@ -386,30 +403,43 @@ void ESolver_KS::iter_finish(
     this->oscillate_esolver = ctx.oscillate_esolver;
     conv_esolver = ctx.conv_esolver;
 
-    // 2.3) Update potentials (should be done every SF iter)
-    elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);
-
-    // 3.1) calculate energies
-    this->pelec->cal_energies(
-        1, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u,
-        this->inp_->assume_isolated); // Harris-Foulkes functional
-    this->pelec->cal_energies(
-        2, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u,
-        this->inp_->assume_isolated); // Kohn-Sham functional
-
-    if (iter == 1)
+    if (after_charge_mixing)
     {
-        this->pelec->f_en.etot_old = this->pelec->f_en.etot;
+        after_charge_mixing();
     }
-    this->pelec->f_en.etot_delta = this->pelec->f_en.etot - this->pelec->f_en.etot_old;
-    this->pelec->f_en.etot_old = this->pelec->f_en.etot;
-
-    // 4) get meta-GGA related parameters
-    double dkin = 0.0; // for meta-GGA
-    if (XC_Functional::get_ked_flag())
+    if (tb09)
     {
-        dkin = module_charge::cal_dkin(
-            &this->chr, this->inp_->nelec, *this->pw_rho, p_chgmix->get_mixing_config(), ucell.omega);
+        if (!conv_esolver && !this->oscillate_esolver && iter < iter_limit)
+        {
+            this->pelec->pot->update_from_charge(&this->chr, &ucell);
+        }
+    }
+    else
+    {
+        elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);
+        this->pelec->cal_energies(1,
+                                 this->inp_->imp_sol,
+                                 this->inp_->sc_mag_switch,
+                                 this->inp_->dft_plus_u,
+                                 this->inp_->assume_isolated); // Harris-Foulkes functional
+        this->pelec->cal_energies(2,
+                                 this->inp_->imp_sol,
+                                 this->inp_->sc_mag_switch,
+                                 this->inp_->dft_plus_u,
+                                 this->inp_->assume_isolated); // Kohn-Sham functional
+
+        if (iter == 1)
+        {
+            this->pelec->f_en.etot_old = this->pelec->f_en.etot;
+        }
+        this->pelec->f_en.etot_delta = this->pelec->f_en.etot - this->pelec->f_en.etot_old;
+        this->pelec->f_en.etot_old = this->pelec->f_en.etot;
+
+        if (XC_Functional::get_ked_flag())
+        {
+            dkin = module_charge::cal_dkin(&this->chr, this->inp_->nelec, *this->pw_rho,
+                                          p_chgmix->get_mixing_config(), ucell.omega);
+        }
     }
 
     // Iter finish
@@ -430,6 +460,17 @@ void ESolver_KS::iter_finish(
 
     // the end, print time
     double duration = ModuleBase::get_duration(iter_time, ModuleBase::get_time());
+
+    if (tb09)
+    {
+        std::cout << " TB09 ITER " << iter << "  DRHO " << this->drho << "  DKIN " << dkin;
+        if (TB09::has_one_center(this->inp_->tb09_augmentation))
+        {
+            std::cout << "  DPROJ " << this->chr.tb09_projector_residual;
+        }
+        std::cout << "  TIME(s) " << duration << '\n';
+        return;
+    }
 
     // print energies
     elecstate::print_etot(

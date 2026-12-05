@@ -120,8 +120,8 @@ if(ENABLE_MPI)
   addtest(
     TARGET MODULE_CHARGE_tau
     LIBS parameter base psi device planewave_serial cell_info
-    SOURCES test_chg_tau.cpp ../chg_tau.cpp ../chg_uspp.cpp ../charge.cpp
-            ../chg_tools.cpp)
+    SOURCES test_chg_tau.cpp test_chg_tau_spin.cpp ../chg_tau.cpp
+            ../chg_uspp.cpp ../charge.cpp ../chg_tools.cpp)
 
   # MODULE_CHARGE_routine is temporarily disabled: chg_routine.cpp couples to
   # heavy external symbols (Plus_U_Base from source_pw/module_pwdft, elecstate

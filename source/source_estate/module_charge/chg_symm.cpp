@@ -24,6 +24,15 @@ void symmetrize_rho(const int nspin,
         // must be symmetrized TOGETHER with the per-operation spin rotation W(g).
         cal_rhog_symm(0, chr, pw, symm);
         cal_rhog_symm_soc(chr.rho, chr.rhog, pw, symm);
+        if (chr.kin_r != nullptr && ModuleSymmetry::Symmetry::symm_flag == 1)
+        {
+            // The spin kinetic-energy density transforms like the spin density.
+            std::vector<std::complex<double>> kin_gx(pw->npw);
+            std::vector<std::complex<double>> kin_gy(pw->npw);
+            std::vector<std::complex<double>> kin_gz(pw->npw);
+            std::complex<double>* kin_g[4] = {nullptr, kin_gx.data(), kin_gy.data(), kin_gz.data()};
+            cal_rhog_symm_soc(chr.kin_r, kin_g, pw, symm);
+        }
         return;
     }
     for (int is = 0; is < nspin; is++)

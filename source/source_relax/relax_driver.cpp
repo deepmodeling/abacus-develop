@@ -14,6 +14,8 @@
 #include "source_io/module_output/write_notice.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <cmath>
+
 void Relax_Driver::relax_driver(
     ModuleESolver::ESolver *p_esolver,
     UnitCell &ucell,
@@ -299,7 +301,11 @@ void Relax_Driver::json_out(
     const ModuleBase::matrix &stress)
 {
 #ifdef __JSON
-    Json::add_output_energy(p_esolver->cal_energy() * ModuleBase::Ry_to_eV);
+    const double energy_ev = p_esolver->cal_energy() * ModuleBase::Ry_to_eV;
+    if (std::isfinite(energy_ev))
+    {
+        Json::add_output_energy(energy_ev);
+    }
 
     double unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
     double fac = ModuleBase::Ry_to_eV / 0.529177;

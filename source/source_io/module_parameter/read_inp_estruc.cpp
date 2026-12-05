@@ -1,7 +1,11 @@
+#include "source_base/formatter.h"
+#include "source_io/module_parameter/tb09_augmentation_mode.h"
 #include "source_base/global_function.h"
 #include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+
+#include <cmath>
 
 namespace ModuleIO
 {
@@ -307,6 +311,9 @@ Then the user has to correct the input file and restart the calculation.)";
   * PBE (equivalent with SLAPWPBXPBC), PBESOL, REVPBE, WC, BLYP, BP(referred to BP86), PW91, HCTH, OLYP, BLYP_LR
 * meta-GGA functionals
   * SCAN (require LIBXC)
+* Model exchange-correlation potentials
+  * mBJ (case-insensitive) selects the same Tran-Blaha model potential as TB09.
+  * TB09: Tran-Blaha exchange with PW92 LDA correlation (requires LIBXC). Use LCAO SCF or NSCF with `init_chg dm` or with `init_chg file` and matching binary charge and kinetic-energy density restarts. Use restart data from the same structure, basis and spin representation. Supported spin settings are `nspin 1`, `nspin 2`, and spinors (`nspin 4`, `gamma_only 0`) with or without SOC. For spinors, TB09 uses a local spin projection along the magnetization. The default is a global c obtained from the cell average of the relative total-density gradient. Use `xc_exch_ext 208 <c> 0` to fix c. In SCF both charge and kinetic-energy density are converged. The output includes eigenvalues and supports Hamiltonian and overlap matrix export.
 * Hybrid functionals
   * PBE0, HF
   * If LIBXC is available, additional short-hand names of hybrid functionals are supported: HSE(referred to HSE06), B3LYP, LC_PBE, LC_WPBE, LRC_WPBE, LRC_WPBEH, CAM_PBEH, WP22, CWP22, MULLER (equivalent with POWER)
@@ -316,7 +323,110 @@ Then the user has to correct the input file and restart the calculation.)";
 The other way is only available when compiling with LIBXC, and it allows for supplying exchange-correlation functionals as combinations of LIBXC keywords for functional components, joined by a plus sign, for example, dft_functional='LDA_X_1D_EXPONENTIAL+LDA_C_1D_CSC'.)";
         item.default_value = "Used the same as DFT functional as specified in the pseudopotential files.";
         item.unit = "";
-        read_sync_string(input.dft_functional);
+        item.domain.scalar();
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const std::string value = strvalue;
+            para.input.dft_functional = FmtCore::upper(value) == "MBJ" ? "TB09" : value;
+        };
+        sync_string(input.dft_functional);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.input;
+            const std::string functional = FmtCore::upper(inp.dft_functional);
+            if (functional.find("MGGA_X_TB09") != std::string::npos)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "Use dft_functional TB09 for the Tran-Blaha model potential.");
+            }
+            if (functional != "TB09")
+            {
+                return;
+            }
+#ifndef __LIBXC
+            ModuleBase::WARNING_QUIT("ReadInput", "TB09 requires ABACUS built with Libxc.");
+#else
+            const bool static_electronic_run = inp.calculation == "scf" || inp.calculation == "nscf";
+            if (inp.basis_type != "lcao" || inp.esolver_type != "ksdft" || !static_electronic_run
+                || inp.cal_force || inp.cal_stress || inp.dft_plus_u != 0
+                || inp.deepks_scf || inp.deepks_out_labels > 0 || inp.rdmft || inp.rpa || inp.socket_driver
+                || !inp.vl_in_h)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "TB09 requires LCAO SCF or NSCF with the local potential "
+                                 "enabled, without forces, stress, DFT+U, DeePKS, RDMFT, RPA, or a socket driver.");
+            }
+            if (inp.nspin != 1 && inp.nspin != 2 && inp.nspin != 4)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "TB09 supports nspin 1, 2, or 4.");
+            }
+            if (inp.nspin == 4 && inp.gamma_only)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "Spinor TB09 requires gamma_only 0.");
+            }
+            const bool restart_density = inp.init_chg == "dm" || inp.init_chg == "file";
+            if (!restart_density || inp.init_wfc == "file")
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "TB09 requires init_chg dm with a compatible LCAO density matrix, or init_chg file "
+                                 "with matching charge and kinetic-energy density restarts. Omit init_wfc file.");
+            }
+            if (inp.scf_ene_thr > 0.0)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "TB09 SCF uses density convergence only. Set scf_ene_thr to a non-positive value.");
+            }
+            if (inp.out_xc_r[0] >= 0)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "The energy-derivative output out_xc_r is unavailable for TB09. Use out_pot for the local potential.");
+            }
+            const auto& exchange = inp.xc_exch_ext;
+            const bool fixed_c = !exchange.empty();
+            if (fixed_c && (exchange.size() != 3 || exchange[0] != 208.0 || !std::isfinite(exchange[1])
+                            || exchange[2] != 0.0))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "Use xc_exch_ext 208 <c> 0 for fixed-c TB09, or omit xc_exch_ext for automatic c.");
+            }
+            if (!inp.xc_corr_ext.empty())
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "TB09 uses PW92 correlation with its standard parameters.");
+            }
+#endif
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("tb09_augmentation");
+        item.annotation = "norm-conserving TB09 core and one-center XC corrections";
+        item.category = "Electronic structure";
+        item.type = "String";
+        item.default_value = "off";
+        item.description = R"(Use off for standard mBJ or core for the smooth core correction. Full, atom and fit also add the nonspherical one-center XC potential. On dual-map data, atom uses the original atomic projectors and fit uses a weighted fit of the crystal orbitals inside each atom. Full uses the original projector map on dual-map data and the declared map on legacy data. Each augmented mode requires a matched UPF and .tb09 file. All three one-center modes require LCAO, the full k-point mesh, the nonlocal potential and init_chg dm. Use symmetry -1 or, for nspin 2 or 4, symmetry 1 to impose the initial magnetic group's real-space symmetry. Automatic c uses the total smooth density. In all one-center modes it includes the AE minus pseudo integral of the relative total-density gradient in each sphere.)";
+        read_sync_string(input.tb09_augmentation);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.input;
+            const auto& mode = inp.tb09_augmentation;
+            if (mode == "off")
+            {
+                return;
+            }
+            if (mode != "core" && !TB09::has_one_center(mode))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "tb09_augmentation accepts off, core, full, atom or fit.");
+            }
+            if (FmtCore::upper(inp.dft_functional) != "TB09" || (inp.nspin != 1 && inp.nspin != 2 && inp.nspin != 4) || !inp.vnl_in_h)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "TB09 NC augmentation requires TB09, nspin 1, 2, or 4, and vnl_in_h.");
+            }
+            if (inp.lspinorb && std::abs(inp.soc_lambda - 1.0) > 1.e-8)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "Use the SOC scale of the paired UPF with TB09 augmentation.");
+            }
+            const bool valid_symmetry = inp.symmetry == "-1" || (inp.nspin > 1 && inp.symmetry == "1");
+            if (TB09::has_one_center(mode) && (!valid_symmetry || inp.init_chg != "dm" || inp.basis_type != "lcao"))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "One-center TB09 needs basis_type lcao, init_chg dm and symmetry -1, or symmetry 1 with nspin 2 or 4 on the full k mesh.");
+            }
+        };
         this->add_item(item);
     }
     {
@@ -764,10 +874,16 @@ In the current implementation, the automatic bypass thresholds are fixed indepen
 * True: The kinetic energy density will also be mixed. It seems for general cases, SCF converges fine even without this mixing. However, if there is difficulty in converging SCF for meta-GGA, it might be helpful to turn this on.
 * False: The kinetic energy density will not be mixed.
 
-This setting takes effect only when the selected exchange-correlation functional uses the kinetic energy density, such as a meta-GGA or hybrid meta-GGA functional.)";
-        item.default_value = "False";
+This setting takes effect only when the selected exchange-correlation functional uses the kinetic energy density, such as TB09 or a meta-GGA functional.)";
+        item.default_value = "True for TB09 SCF, False otherwise.";
         item.unit = "";
         read_sync_bool(input.mixing_tau);
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (!item.is_read() && para.input.calculation == "scf" && FmtCore::upper(para.input.dft_functional) == "TB09")
+            {
+                para.input.mixing_tau = true;
+            }
+        };
         this->add_item(item);
     }
     {
@@ -842,7 +958,7 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.annotation = "charge density error";
         item.category = "Electronic structure";
         item.type = "Real";
-        item.description = "It's the density threshold for electronic iteration. It represents the charge density error between two sequential densities from electronic iterations. Usually for local orbitals, usually 1e-6 may be accurate enough.";
+        item.description = "The charge-density threshold for electronic iteration. For TB09, the integrated absolute kinetic-energy density residual per electron, in Ry, must also be smaller than this numerical threshold.";
         item.default_value = "1.0e-9 (plane-wave basis), or 1.0e-7 (localized atomic orbital basis).";
         item.unit = "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2";
         read_sync_double(input.scf_thr);

@@ -12,3 +12,14 @@ else()
     COMMAND ${BASH} ../integrate/Autotest.sh -a ${ABACUS_BIN_PATH} -n 4 -j auto
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/03_NAO_multik)
 endif()
+
+if(ENABLE_LIBXC
+   AND ENABLE_LCAO
+   AND ENABLE_MPI)
+  add_test(
+    NAME 03_NAO_multik_tb09
+    COMMAND ${BASH} ../integrate/Autotest.sh -a ${ABACUS_BIN_PATH} -n 2 -o 1 -f
+            CASES_TB09.txt
+    WORKING_DIRECTORY ${ABACUS_TEST_DIR}/03_NAO_multik)
+  set_tests_properties(03_NAO_multik_tb09 PROPERTIES PROCESSORS 2 TIMEOUT 120)
+endif()
