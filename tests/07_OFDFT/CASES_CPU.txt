@@ -1,8 +1,8 @@
 # opt_cpn5 and opt_mpn_libxc_pbe require ENABLE_MLALGO=ON.
-# opt_mpn_libxc_pbe, opt_wt_libxc_pbe_al4 and md_nvt_wt_libxc_pbe_al4
+# opt_mpn_libxc_pbe, opt_wt_libxc_pbe and md_nvt_wt_libxc_pbe
 # require ENABLE_LIBXC=ON.
-md_nvt_wt_al4
-md_nvt_wt_libxc_pbe_al4
+md_nvt_wt
+md_nvt_wt_libxc_pbe
 opt_cpn5
 opt_extwt
 opt_lkt
@@ -20,7 +20,7 @@ opt_wt_fullpwdim1
 opt_wt_fullpwdim2
 opt_wt_fullpw_off
 opt_wt_hold_rho0
-opt_wt_libxc_pbe_al4
+opt_wt_libxc_pbe
 opt_wt_lps
 opt_wt_lps_bspline
 opt_wt_read_kernel
