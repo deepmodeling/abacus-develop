@@ -484,6 +484,12 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     return this->prepare_input(param);
 }
 
+bool ReadInput::is_explicit(const std::string& label) const
+{
+    return std::any_of(readvalue_items.begin(), readvalue_items.end(),
+                       [&label](const Input_Item* item) { return item->label == label; });
+}
+
 std::string ReadInput::prepare_input(Parameter& param)
 {
     // Validate original tokens before any reader or default hook can discard
@@ -550,14 +556,40 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
     }
 
-    // 2) reset this value when some conditions are met
-    //    e.g. if (calulation_type == "nscf") then set "init_chg" to "file".
+    InputValues values;
+    const auto snapshot_values = [&]() {
+        for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+        {
+            if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+        }
+    };
+    snapshot_values();
+
+    // Resolve each selector before applying its requirements, in registration order.
+    // For example, calculation supplies scf_nmax before out_freq_elec reads it;
+    // symmetry and EXX correction expand their automatic values before selecting rules.
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
         if (resetvalue_item->reset_value != nullptr) 
         {
             resetvalue_item->reset_value(*resetvalue_item, param);
+            snapshot_values();
+        }
+        const std::vector<AvailabilityCondition> defaults = resetvalue_item->domain.choice_defaults(values);
+        for (const AvailabilityCondition& required : defaults)
+        {
+            if (is_explicit(required.param)) { continue; }
+            const std::vector<std::pair<std::string, Input_Item>>::const_iterator target = std::find_if(
+                input_lists.begin(), input_lists.end(),
+                [&required](const std::pair<std::string, Input_Item>& entry) { return entry.first == required.param; });
+            Input_Item default_input(target->second);
+            default_input.str_values = required.values;
+            default_input.read_value(default_input, param);
+            const InputValue resolved = default_input.domain.value(param);
+            values[required.param] = resolved;
+            const std::string rendered = resolved.format();
+            ModuleBase::GlobalFunc::AUTO_SET(required.param, rendered);
         }
     }
 
@@ -600,12 +632,7 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.\n";
     }
 
-    // Snapshot typed effective values once for shared domain and dependency checks.
-    InputValues values;
-    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
-    {
-        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
-    }
+    snapshot_values();
 
     // Evaluate requirements with explicit values taking precedence over defaults,
     // so a reset cannot hide a conflicting user request.
@@ -614,9 +641,13 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         requested_values[supplied.first] = supplied.second;
     }
+
+    // Legacy validation-only rules still inspect the original request. New rules
+    // preserve explicit targets above and validate the effective configuration below,
+    // allowing documented automatic values and aliases to finish normalizing.
     for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
     {
-        errors += entry.second.domain.validate_requirements(entry.first, requested_values);
+        errors += entry.second.domain.validate_requirements(entry.first, requested_values, false);
     }
     if (!errors.empty()) { return errors; }
 

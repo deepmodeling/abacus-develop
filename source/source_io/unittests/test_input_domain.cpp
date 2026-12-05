@@ -1,5 +1,6 @@
-#include "../input_domain.h"
-#include "../input_parameter.h"
+#include "source_io/module_parameter/input_domain.h"
+#include "source_io/module_parameter/input_item.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -109,6 +110,7 @@ TEST(InputDomain, SharedConditionsAndDependencyDiagnostics)
     }
     ModuleIO::InputDomain domain;
     domain.add_requirement("noncolin==true", "nspin==4");
+    EXPECT_TRUE(domain.choice_defaults(values).empty());
     const auto error = domain.validate_requirements("nspin", values);
     EXPECT_NE(error.find("noncolin=true"), std::string::npos);
     EXPECT_NE(error.find("nspin=2"), std::string::npos);
@@ -141,4 +143,32 @@ TEST(InputDomain, RejectsNonfiniteRuleLiteralsAndVectorScalarComparisons)
     ModuleIO::InputDomain vector_domain;
     vector_domain.add_requirement("axes==1", "flag==true");
     EXPECT_THROW(vector_domain.validate_schema("bad_vector", types), std::invalid_argument);
+}
+
+TEST(InputDomain, ChoiceRequirementsDeriveOnlyFixedEqualities)
+{
+    ModuleIO::Input_Item item("mode");
+    item.add_choice_requirement({"fixed"}, "count==2 and enabled==true");
+    item.add_choice_requirement({"alternatives"}, "count in [2, 3] and (enabled==true or weight>0)");
+    ModuleIO::InputValues values = {
+        {"mode", ModuleIO::InputValue(std::string("fixed"))},
+        {"count", ModuleIO::InputValue(0)}, {"enabled", ModuleIO::InputValue(false)},
+        {"weight", ModuleIO::InputValue(0.0)}};
+    const std::vector<ModuleIO::AvailabilityCondition> defaults = item.domain.choice_defaults(values);
+    ASSERT_EQ(defaults.size(), 2);
+    EXPECT_EQ(defaults[0].to_string(), "count==2");
+    EXPECT_EQ(defaults[1].to_string(), "enabled==true");
+    values["count"] = ModuleIO::InputValue(2);
+    values["enabled"] = ModuleIO::InputValue(true);
+    EXPECT_TRUE(item.domain.choice_defaults(values).empty());
+    EXPECT_TRUE(item.domain.validate_requirements(item.label, values).empty());
+
+    values["mode"] = ModuleIO::InputValue(std::string("alternatives"));
+    values["count"] = ModuleIO::InputValue(0);
+    values["enabled"] = ModuleIO::InputValue(false);
+    EXPECT_TRUE(item.domain.choice_defaults(values).empty());
+    EXPECT_FALSE(item.domain.validate_requirements(item.label, values).empty());
+    values["mode"] = ModuleIO::InputValue(std::string("inactive"));
+    EXPECT_TRUE(item.domain.choice_defaults(values).empty());
+    EXPECT_TRUE(item.domain.validate_requirements(item.label, values).empty());
 }

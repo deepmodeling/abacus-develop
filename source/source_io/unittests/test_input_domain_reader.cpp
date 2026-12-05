@@ -133,6 +133,187 @@ TEST_F(InputDomainReaderTest, RejectsMalformedAndOutOfDomainExplicitValues)
     EXPECT_NE(exx_output.find("Expected one String from {cpu, gpu}."), std::string::npos);
 }
 
+TEST_F(InputDomainReaderTest, CalculationRequirementsSupplyForcesAndRejectExplicitConflicts)
+{
+    for (const std::pair<std::string, bool>& mode : std::vector<std::pair<std::string, bool>>{
+             {"md", true}, {"relax", true}, {"cell-relax", true},
+             {"get_wf", false}, {"get_pchg", false}, {"get_s", false}})
+    {
+        SCOPED_TRACE(mode.first);
+        const std::string context = "calculation " + mode.first + "\nmd_tfirst 300\n";
+        const std::string basis = mode.second ? "pw" : "lcao";
+        const std::string required = mode.second ? "true" : "false";
+        const std::string conflict = mode.second ? "false" : "true";
+        for (const bool explicit_value : {false, true})
+        {
+            const std::string force = explicit_value ? "cal_force " + required + "\n" : "";
+            const std::string fields = force + context;
+            write_input(fields, basis);
+            ModuleIO::ReadInput reader(0);
+            reader.check_ntype_flag = false;
+            Parameter input;
+            reader.read_parameters(input, filename);
+            EXPECT_EQ(input.inp.cal_force, mode.second);
+            EXPECT_EQ(reader.is_explicit("cal_force"), explicit_value);
+        }
+        const std::string fields = context + "cal_force " + conflict + "\n";
+        const std::string error = reject_input(fields, basis);
+        EXPECT_NE(error.find("calculation=" + mode.first), std::string::npos);
+        EXPECT_NE(error.find("cal_force=" + conflict), std::string::npos);
+        EXPECT_NE(error.find("Requires cal_force==" + required), std::string::npos);
+        EXPECT_NE(error.find("https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation"),
+                  std::string::npos);
+    }
+}
+
+TEST_F(InputDomainReaderTest, BseRequirementsAcceptDefaultsAndRejectExplicitConflicts)
+{
+    for (const std::string& fields : {"bse_mem_save true\n",
+                                     "bse_continue 0\nbse_ri_hartree true\nbse_mem_save true\n"})
+    {
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.bse_continue, 0);
+        EXPECT_TRUE(input.inp.bse_ri_hartree);
+    }
+    for (const std::string& conflict : {"bse_continue 2\n", "bse_ri_hartree false\n"})
+    {
+        const std::string fields = conflict + "bse_mem_save true\n";
+        const std::string error = reject_input(fields);
+        EXPECT_NE(error.find("bse_mem_save=true"), std::string::npos);
+        EXPECT_NE(error.find("Requires bse_continue==0 and bse_ri_hartree==true"), std::string::npos);
+        EXPECT_NE(error.find("input-main.html#bse-mem-save"), std::string::npos);
+    }
+}
+
+TEST_F(InputDomainReaderTest, InactiveRequirementsPreserveValuesAndExplicitPresence)
+{
+    for (const std::string& force : {"0", "1"})
+    {
+        const std::string fields = "socket_driver true\ncal_force " + force
+                                  + "\nbse_mem_save false\nbse_continue 2\nbse_ri_hartree false\n";
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.cal_force, force == "1");
+        EXPECT_EQ(input.inp.bse_continue, 2);
+        EXPECT_FALSE(input.inp.bse_ri_hartree);
+        EXPECT_TRUE(reader.is_explicit("cal_force"));
+        EXPECT_TRUE(reader.is_explicit("bse_mem_save"));
+        reader.clear();
+        EXPECT_FALSE(reader.is_explicit("cal_force"));
+        write_input("calculation md\nmd_tfirst 300\n");
+        Parameter next;
+        reader.read_parameters(next, filename);
+        EXPECT_TRUE(next.inp.cal_force);
+        EXPECT_FALSE(reader.is_explicit("cal_force"));
+    }
+    const std::string error = reject_input("calculation md\ncal_force\n");
+    EXPECT_NE(error.find("Invalid INPUT parameter 'cal_force': supplied ''. Expected one Boolean"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, NscfRequirementPrecedesOutputFrequencyDefault)
+{
+    for (const bool explicit_frequency : {false, true})
+    {
+        const std::string fields = explicit_frequency ? "out_freq_elec 7\ncalculation nscf\n"
+                                                     : "calculation nscf\n";
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.scf_nmax, 1);
+        const int expected_frequency = explicit_frequency ? 7 : 1;
+        EXPECT_EQ(input.inp.out_freq_elec, expected_frequency);
+        EXPECT_FALSE(reader.is_explicit("scf_nmax"));
+        EXPECT_EQ(reader.is_explicit("out_freq_elec"), explicit_frequency);
+    }
+}
+
+TEST_F(InputDomainReaderTest, RequirementsUseNormalizedBasisAndAutomaticChargeExtrapolation)
+{
+    write_input("calculation nscf\ntowannier90 true\nbx 2\nby 3\nbz 4\n", "lcao_in_pw");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.basis_type, "lcao");
+    EXPECT_EQ(input.inp.bx, 2);
+    EXPECT_EQ(input.inp.by, 3);
+    EXPECT_EQ(input.inp.bz, 4);
+
+    write_input("calculation get_wf\nchg_extrap default\n", "lcao");
+    ModuleIO::ReadInput next_reader(0);
+    next_reader.check_ntype_flag = false;
+    Parameter next;
+    next_reader.read_parameters(next, filename);
+    EXPECT_EQ(next.inp.chg_extrap, "atomic");
+    EXPECT_TRUE(next_reader.is_explicit("chg_extrap"));
+}
+
+TEST_F(InputDomainReaderTest, SymmetryRequirementUsesResolvedValue)
+{
+    for (const bool md : {false, true})
+    {
+        const std::string fields = md ? "calculation md\nmd_tfirst 300\nsymmetry 1\n" : "";
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        const std::string expected_symmetry = md ? "0" : "1";
+        EXPECT_EQ(input.inp.symmetry, expected_symmetry);
+        EXPECT_EQ(input.inp.exx_symmetry_realspace, !md);
+    }
+    const std::string error = reject_input("symmetry default\n");
+    EXPECT_NE(error.find("Expected one String from {-1, 0, 1}"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, ExxRequirementFollowsAutomaticCorrectionSelection)
+{
+    for (const std::string& correction : {"", "exx_singularity_correction default\n",
+                                          "exx_singularity_correction limits\n"})
+    {
+        const std::string fields = "dft_functional hse\n" + correction;
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.exx_singularity_correction, "limits");
+        EXPECT_FALSE(input.inp.exx_gamma_extra);
+        EXPECT_FALSE(reader.is_explicit("exx_gamma_extra"));
+        const std::string conflict = fields + "exx_gamma_extra true\n";
+        const std::string error = reject_input(conflict);
+        EXPECT_NE(error.find("exx_singularity_correction=limits"), std::string::npos);
+        EXPECT_NE(error.find("Requires exx_gamma_extra==false"), std::string::npos);
+    }
+}
+
+TEST_F(InputDomainReaderTest, InactiveFixedRequirementsPreserveExplicitValues)
+{
+    write_input("md_pmode aniso\nmd_pcouple xy\ncal_stress false\ninit_vel false\n"
+                "of_wt_rho0 0\nof_hold_rho0 false\nof_kinetic wt\nof_read_kernel true\n"
+                "of_full_pw true\nof_full_pw_dim 1\nrdmft_power_alpha 0.75\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.mdp.md_pcouple, "xy");
+    EXPECT_FALSE(input.inp.cal_stress);
+    EXPECT_FALSE(input.inp.init_vel);
+    EXPECT_FALSE(input.inp.of_hold_rho0);
+    EXPECT_TRUE(input.inp.of_read_kernel);
+    EXPECT_EQ(input.inp.of_full_pw_dim, 1);
+    EXPECT_DOUBLE_EQ(input.inp.rdmft_power_alpha, 0.75);
+}
+
 TEST_F(InputDomainReaderTest, ReportsIndependentErrorsTogether)
 {
     const std::string output = reject_input("nspin 3\ngga_grad -1\n");
@@ -492,6 +673,27 @@ TEST_F(InputDomainReaderTest, PreservesDisabledModesNegativePhysicsAndInactiveSw
 
 TEST(InputDomainHelp, ExportsTheRuntimeRules)
 {
+    const ModuleIO::ParameterMetadata calculation = ModuleIO::ParameterHelp::get_metadata("calculation");
+    EXPECT_NE(calculation.requirements.find("When calculation in [md, relax, cell-relax]: require cal_force==true"),
+              std::string::npos);
+    EXPECT_NE(calculation.requirements.find("When calculation in [get_wf, get_pchg, get_s]: require cal_force==false"),
+              std::string::npos);
+    EXPECT_EQ(calculation.requirements.find("md_type"), std::string::npos);
+    EXPECT_EQ(calculation.requirements.find("md_tfirst"), std::string::npos);
+    EXPECT_EQ(calculation.requirements.find("md_restart"), std::string::npos);
+    for (const std::pair<std::string, std::string>& rule :
+         std::vector<std::pair<std::string, std::string>>{
+             {"esolver_type", "When esolver_type in [lj, dp] and calculation==md: require cal_stress==true"},
+             {"md_type", "When md_type in [msst, npt] and calculation==md: require cal_stress==true"},
+             {"md_tfirst", "When md_tfirst<0 and calculation==md: require init_vel==true"},
+             {"md_restart", "When md_restart==true and calculation==md: require init_vel==true"}})
+    {
+        const ModuleIO::ParameterMetadata owner = ModuleIO::ParameterHelp::get_metadata(rule.first);
+        EXPECT_NE(owner.requirements.find(rule.second), std::string::npos) << rule.first;
+    }
+    const ModuleIO::ParameterMetadata bse = ModuleIO::ParameterHelp::get_metadata("bse_mem_save");
+    EXPECT_NE(bse.requirements.find("When bse_mem_save==true: require bse_continue==0 and bse_ri_hartree==true"),
+              std::string::npos);
     const ModuleIO::ParameterMetadata spin = ModuleIO::ParameterHelp::get_metadata("nspin");
     EXPECT_EQ(spin.allowed_values, "1, 2, 4");
     std::ostringstream help;
