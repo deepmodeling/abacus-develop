@@ -36,6 +36,20 @@ void solve_nac_cg(
     const double tolerance,
     const int max_iterations);
 
+/// Solve each RHS with orbital-gap preconditioning and certify its true residual.
+/// The per-state tolerance is tolerance / sqrt(nstates), bounding the combined norm.
+/// The collective operator applies to one local vector of length ld per call.
+void solve_nac_cg(
+    double *const Z,
+    double *R,
+    const double *diagonal,
+    const int &ld,
+    const int &nstates,
+    std::function<void(const double *const, double *const)> f_LZ,
+    const bool test_force,
+    const double tolerance,
+    const int max_iterations);
+
 /**
  * @brief Reject the unavailable complex CG response solver explicitly.
  * @param[out] Z Reserved local solution storage; not modified.

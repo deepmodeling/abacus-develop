@@ -158,6 +158,7 @@ NacvResult evaluate_aux_tda_nac(
         ct::Tensor zero_amplitudes = LR_Util::newTensor<double>({1, inputs.nloc});
         zero_amplitudes.zero();
         const std::vector<double> energy{ket_energy_ry};
+        const bool include_transition_terms = inputs.test_force;
         std::vector<ModuleBase::matrix> linear_force;
         if (open_shell)
         {
@@ -170,7 +171,8 @@ NacvResult evaluate_aux_tda_nac(
                 energy,
                 0,
                 full_window,
-                emit_state_forces);
+                emit_state_forces,
+                include_transition_terms);
         }
         else
         {
@@ -184,7 +186,8 @@ NacvResult evaluate_aux_tda_nac(
                 0,
                 spin_channel,
                 full_window,
-                emit_state_forces);
+                emit_state_forces,
+                include_transition_terms);
         }
         pair_force = linear_force[0];
         ct::Tensor correction =
@@ -214,8 +217,7 @@ NacvResult evaluate_aux_tda_nac(
             combinations.data<double>()[inputs.nloc + index] = (bra[index] - ket[index]) * inverse_sqrt_two;
         }
         ct::Tensor response = LR_Util::newTensor<double>({2, inputs.nloc});
-        const int pair_count = 2;
-        response_context.solve_polarized(combinations.data<double>(), response.data<double>(), pair_count);
+        response_context.solve_polarized(combinations.data<double>(), response.data<double>());
         force_terms.prepare_force_batch(ground_density);
         // Both polarized amplitudes have the same Rayleigh quotient. Using it in
         // both forces gives the symmetric metric term at the mean energy.
@@ -425,6 +427,8 @@ std::vector<double> nac_eigenpair_residuals(
         local_size,
         state_count);
     std::vector<double> residuals(state_count);
+    const int reduction_count = 2 * state_count;
+    std::vector<double> norm_sums(static_cast<std::size_t>(std::max(1, reduction_count)), 0.0);
     for (int state = 0; state < state_count; ++state)
     {
         double residual_square = 0.0;
@@ -438,8 +442,17 @@ std::vector<double> nac_eigenpair_residuals(
             residual_square += residual * residual;
             norm_square += magnitude * magnitude;
         }
-        Parallel_Reduce::reduce_all(residual_square);
-        Parallel_Reduce::reduce_all(norm_square);
+        norm_sums[2 * state] = residual_square;
+        norm_sums[2 * state + 1] = norm_square;
+    }
+    if (reduction_count > 0)
+    {
+        Parallel_Reduce::reduce_all(norm_sums.data(), reduction_count);
+    }
+    for (int state = 0; state < state_count; ++state)
+    {
+        const double residual_square = norm_sums[2 * state];
+        const double norm_square = norm_sums[2 * state + 1];
         if (!std::isfinite(residual_square) || !std::isfinite(norm_square) || norm_square <= 0.0)
         {
             ModuleBase::timer::end("LR", "nac_eigenpair_residuals");

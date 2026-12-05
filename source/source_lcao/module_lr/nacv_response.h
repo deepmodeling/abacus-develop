@@ -44,10 +44,10 @@ class NacvResponse
     void solve(double *rhs, double *solution, int count);
     /**
      * @param[in] amplitudes Local state-major polarized TDA vectors.
-     * @param[out] solution Corresponding Z rows in the same layout.
-     * @param[in] count Number of polarized vectors.
+     * @param[out] solution Opposite half-difference Z rows. Force diagnostics retain
+     * each individual Z row so the printed polarized forces keep their meaning.
      */
-    void solve_polarized(const double *amplitudes, double *solution, int count);
+    void solve_polarized(const double *amplitudes, double *solution);
 
   private:
     struct Impl;

@@ -555,3 +555,108 @@ TEST(NacvFactorization, DistributedFailuresAreReportedOnAllRanks)
     EXPECT_THROW(LR::NacvFactorization factors(local, layout, true), std::runtime_error);
 }
 #endif
+
+TEST(ZeqCgPrecision, DiagonalPreconditionedPcgMatchesUnpreconditionedInFewerIterations)
+{
+    const int global_size = 16;
+    const bool active = owns_rhs();
+    const int local_size = active ? global_size : 0;
+    const int states = 2;
+    std::vector<double> diagonal(local_size, 1.0);
+    const int storage = std::max(1, local_size * states);
+    std::vector<double> rhs(storage, 0.0);
+    if (active)
+    {
+        for (int i = 0; i < local_size; ++i)
+        {
+            diagonal[i] = 0.25 * std::pow(1.8, static_cast<double>(i));
+            rhs[i] = std::sin(static_cast<double>(i + 1));
+            rhs[local_size + i] = std::cos(0.7 * static_cast<double>(i + 1));
+        }
+    }
+    const std::function<void(const double *, double *)> apply_single = [&diagonal, local_size](const double *in, double *out)
+    {
+        double sum = 0.0;
+        for (int i = 0; i < local_size; ++i)
+        {
+            sum += in[i];
+        }
+        Parallel_Reduce::reduce_all(sum);
+        for (int i = 0; i < local_size; ++i)
+        {
+            out[i] = diagonal[i] * in[i] + 0.05 * sum;
+        }
+    };
+    int unprecond_calls = 0;
+    const std::function<void(const double *, double *)> apply_unprecond = [&apply_single, &unprecond_calls, local_size, states](const double *in, double *out)
+    {
+        ++unprecond_calls;
+        for (int s = 0; s < states; ++s)
+        {
+            apply_single(in + s * local_size, out + s * local_size);
+        }
+    };
+    int precond_calls = 0;
+    const std::function<void(const double *, double *)> apply_precond = [&apply_single, &precond_calls](const double *in, double *out)
+    {
+        ++precond_calls;
+        apply_single(in, out);
+    };
+    std::vector<double> z_unprecond(storage, 0.0);
+    std::vector<double> z_precond(storage, 0.0);
+    const double tol = 1e-11;
+    const int max_iter = 200;
+    const bool test_force = false;
+    LR::solve_nac_cg(z_unprecond.data(), rhs.data(), local_size, states, apply_unprecond, test_force, tol, max_iter);
+    LR::solve_nac_cg(
+        z_precond.data(),
+        rhs.data(),
+        diagonal.data(),
+        local_size,
+        states,
+        apply_precond,
+        test_force,
+        tol,
+        max_iter);
+    EXPECT_LT(precond_calls, unprecond_calls * states);
+    double max_diff = 0.0;
+    for (int i = 0; i < local_size * states; ++i)
+    {
+        const double diff = std::abs(z_precond[i] - z_unprecond[i]);
+        if (diff > max_diff)
+        {
+            max_diff = diff;
+        }
+    }
+    Parallel_Reduce::reduce_all(max_diff);
+    EXPECT_LT(max_diff, 1e-10);
+}
+
+TEST(ZeqCgPrecision, DiagonalPreconditionedPcgHandlesSymmetricIndefiniteHessian)
+{
+    const bool active = owns_rhs();
+    const int local_size = active ? 4 : 0;
+    std::vector<double> eigenvalues = {-0.05, 0.25, 2.5, 40.0};
+    std::vector<double> diag = {0.05, 0.25, 2.5, 40.0};
+    std::vector<double> rhs(local_size, 0.0);
+    if (active)
+    {
+        rhs = {0.1, -0.3, 0.7, -1.2};
+    }
+    const std::function<void(const double *, double *)> apply = [&eigenvalues, local_size](const double *in, double *out)
+    {
+        for (int i = 0; i < local_size; ++i)
+        {
+            out[i] = eigenvalues[i] * in[i];
+        }
+    };
+    std::vector<double> solution(local_size, 0.0);
+    const double tol = 1e-12;
+    const int max_iter = 20;
+    const bool test_force = false;
+    LR::solve_nac_cg(solution.data(), rhs.data(), diag.data(), local_size, 1, apply, test_force, tol, max_iter);
+    for (int i = 0; i < local_size; ++i)
+    {
+        EXPECT_NEAR(solution[i], rhs[i] / eigenvalues[i], 1e-11);
+    }
+}

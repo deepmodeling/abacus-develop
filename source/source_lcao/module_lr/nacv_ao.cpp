@@ -68,7 +68,6 @@ ct::Tensor pair_density_ao(
     std::vector<double> particle_ket(particle_size);
     std::vector<double> hole_bra(hole_size);
     std::vector<double> hole_ket(hole_size);
-    std::vector<double> ao(ao_size);
     std::vector<double> hole(ao_size);
     double empty = 0.0;
     const double *bra_data = bra;
@@ -150,11 +149,13 @@ ct::Tensor pair_density_ao(
         hole_ket.data());
 #endif
     // D(p,q)=<bra|a_q^dagger a_p|ket>: particle=ket*bra^T, hole=-bra*ket^T.
+    ct::Tensor density = LR_Util::newTensor<double>({inputs.pmat.para_2d().ncloc(), inputs.pmat.para_2d().nrloc()});
+    double *density_data = inputs.pmat.para_2d().size() > 0 ? density.data<double>() : &empty;
     LR::matdot(
         particle_ket.data(),
         particle_bra.data(),
         particle_layout,
-        ao.data(),
+        density_data,
         inputs.pmat.para_2d());
     LR::matdot(
         hole_bra.data(),
@@ -162,10 +163,9 @@ ct::Tensor pair_density_ao(
         hole_layout,
         hole.data(),
         inputs.pmat.para_2d());
-    ct::Tensor density = LR_Util::newTensor<double>({inputs.pmat.para_2d().ncloc(), inputs.pmat.para_2d().nrloc()});
     for (std::int64_t index = 0; index < inputs.pmat.para_2d().size(); ++index)
     {
-        density.data<double>()[index] = ao[index] - hole[index];
+        density.data<double>()[index] -= hole[index];
     }
     return density;
 }

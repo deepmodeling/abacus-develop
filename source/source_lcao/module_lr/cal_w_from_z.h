@@ -72,7 +72,7 @@ namespace LR
         const double* const eig_ks,
         const psi::Psi<T>& psi_ks, // the closed-shell caller supplies a single-spin view
         const std::vector<Parallel_Blkcyclic>& p_occ_occ,
-        const std::string& spin_type = "singlet")
+        const std::string& spin_type = "singlet", bool include_transition_terms = true)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;
@@ -99,8 +99,6 @@ namespace LR
 #endif
         const int nk = kv.get_nks() / nspin;
         // allocate memory for DMs
-        module_dm::DensityMatrix<T, T> DM_trans(&pmat, 1, kv.kvec_d, nk);   //DX
-        LR_Util::initialize_DMR(DM_trans, pmat, ucell, gd, orb_cutoff);
         module_dm::DensityMatrix<T, T> DM_diff_relaxed(&pmat, 1, kv.kvec_d, nk);    //T+DZ+Dwin
         LR_Util::initialize_DMR(DM_diff_relaxed, pmat, ucell, gd, orb_cutoff);
         /// operators
@@ -115,45 +113,6 @@ namespace LR
             DM_diff_relaxed, exx_lri, kv, p_occ_occ[0], pc, pmat,
             /*cal_force=*/true, exx_alpha, ATYPE_EXX::CC_oo, {}, hamilt::calculation_type::lr_dmtrans_exx);
 #endif
-        // 2. $2\sum_{jb,kc} g^{xc}_{ia, jb, kc}X_{jb}X_{kc}$
-        // use pointer here for polymorphism
-        // but `weak_ptr = make_shared()` will cause a segment fault because the shared_ptr is a temporary object
-        // correct way is to use `shared_ptr = make_shared()` and then assign it to weak_ptr
-        // `weak_ptr=shared_ptr` is automatically called in the constructor of OperatorLRHxc, so we don't need to do it manually
-        // if `pot_grad` is passed into a function rather than a class, we need to write `weak_ptr=shared_ptr` explicitly
-        // This quadratic term differentiates the LR kernel K, unlike H[T+DZ+Dwin] above.
-        const bool triplet = spin_type == "triplet";
-        const int ispin = triplet && nspin == 2 ? 1 : 0;
-        const std::shared_ptr<PotHxcLR>& pot_lr = inputs.pot[ispin];
-        const int kernel_nspin = pot_lr->xc_kernel_components().nspin();
-        std::shared_ptr<PotGradXCLR> pot_grad =
-            std::make_shared<PotGradXCLR>(pot_lr->xc_kernel_components(), pot_lr->get_rho_basis(),
-                ucell, pot_lr->nrxx, kernel_nspin, triplet);
-        OperatorLRHxc<T> op_gxc(nspin, naos, nocc, nvirt, psi_ks,
-            DM_trans, pot_grad, ucell, orb_cutoff, gd, kv, p_occ_occ, pc, pmat,
-            // Factor 1.0 according to the $W^c$ formula (`pot_grad` carries $2*g^{xc}$: uu+ud or uu-ud).
-            // NOTE this factor is NOT shared with the Z-vector RHS `op_gxc` in `hamilt_zeq_right.h`:
-            // that one is a different object and its original -2.0 is correct, as the formula and H2-DZP scan confirms.
-            { 0 }, T(1.0), ATYPE::CC_oo, hamilt::calculation_type::lr_dmtrans_hxc);
-
-        std::vector<ct::Tensor> dm_trans_2d;
-        auto cal_dm_trans = [&psi_ks, nk, &dm_trans_2d, &px, &pc, naos, &nocc, &nvirt, &pmat, &DM_trans](const int is, const T* const x_ptr)->void //DX
-            {
-                const psi::Psi<T> psi_ks_is = LR_Util::get_psi_spin(psi_ks, is, nk);
-#ifdef __MPI
-                dm_trans_2d = cal_dm_trans_pblas(x_ptr, px[is], psi_ks_is, pc, naos, nocc[is], nvirt[is], pmat.para_2d());
-                for (container::Tensor& t: dm_trans_2d)
-                    LR_Util::matsym(t.data<T>(), naos, pmat.para_2d());
-#else
-                dm_trans_2d = cal_dm_trans_blas(x_ptr, psi_ks_is, nocc[is], nvirt[is]);
-                for (auto& t: dm_trans_2d)
-                    LR_Util::matsym(t.data<T>(), naos);
-#endif
-                for (int ik = 0; ik < nk; ++ik)
-                {
-                    DM_trans.set_dmk_ptr(ik, dm_trans_2d[ik].data<T>());
-                }
-            };
         // The caller owns T + DZ + Dwin for this state, shared with the force contraction.
         for (int ik = 0; ik < nk; ++ik)
         {
@@ -161,9 +120,7 @@ namespace LR
         }
 
         // act the operators onto current state
-        const int ld_vo = nk * px[0].size();
         const int ld_oo = nk * p_occ_occ[0].size();
-        cal_dm_trans(0, X);  // transition density matrix DX
         // the 3 terms
         op_ht.act(/*nband=*/1, ld_oo, /*npol=*/1, X, W);    //comment out this line to test H[T+Z]=0
         // std::cout << "W (H[T+Z])) local terms: " << std::endl;
@@ -174,11 +131,56 @@ namespace LR
 #endif
         // std::cout << "W (H[T+Z])) local +exx terms: " << std::endl;
         // LR_Util::print_value(W, nk, p_occ_occ[0].ncloc(), p_occ_occ[0].nrloc());
-        // Not singlet-only: $K^T_{xc}=f_{uu}-f_{ud}\ne0$ for a local functional, so $W^{c,T}$ has a
-        // $g^{xc}$ term as well, built from the "-" spin combination (the `triplet` flag above).
+        if (!include_transition_terms)
+        {
+            return;
+        }
         if (LR_Util::has_local_xc(xc_kernel))
-            op_gxc.act(/*nband=*/1, ld_oo, /*npol=*/1, X, W);
+        {
+            module_dm::DensityMatrix<T, T> DM_trans(&pmat, 1, kv.kvec_d, nk);   //DX
+            LR_Util::initialize_DMR(DM_trans, pmat, ucell, gd, orb_cutoff);
+            // 2. $2\sum_{jb,kc} g^{xc}_{ia, jb, kc}X_{jb}X_{kc}$
+            // use pointer here for polymorphism
+            // but `weak_ptr = make_shared()` will cause a segment fault because the shared_ptr is a temporary object
+            // correct way is to use `shared_ptr = make_shared()` and then assign it to weak_ptr
+            // `weak_ptr=shared_ptr` is automatically called in the constructor of OperatorLRHxc, so we don't need to do it manually
+            // if `pot_grad` is passed into a function rather than a class, we need to write `weak_ptr=shared_ptr` explicitly
+            // This quadratic term differentiates the LR kernel K, unlike H[T+DZ+Dwin] above.
+            const bool triplet = spin_type == "triplet";
+            const int ispin = triplet && nspin == 2 ? 1 : 0;
+            const std::shared_ptr<PotHxcLR>& pot_lr = inputs.pot[ispin];
+            const int kernel_nspin = pot_lr->xc_kernel_components().nspin();
+            std::shared_ptr<PotGradXCLR> pot_grad =
+                std::make_shared<PotGradXCLR>(pot_lr->xc_kernel_components(), pot_lr->get_rho_basis(),
+                    ucell, pot_lr->nrxx, kernel_nspin, triplet);
+            OperatorLRHxc<T> op_gxc(nspin, naos, nocc, nvirt, psi_ks,
+                DM_trans, pot_grad, ucell, orb_cutoff, gd, kv, p_occ_occ, pc, pmat,
+                // Factor 1.0 according to the $W^c$ formula (`pot_grad` carries $2*g^{xc}$: uu+ud or uu-ud).
+                // NOTE this factor is NOT shared with the Z-vector RHS `op_gxc` in `hamilt_zeq_right.h`:
+                // that one is a different object and its original -2.0 is correct, as the formula and H2-DZP scan confirms.
+                { 0 }, T(1.0), ATYPE::CC_oo, hamilt::calculation_type::lr_dmtrans_hxc);
 
+            const psi::Psi<T> psi_ks_is = LR_Util::get_psi_spin(psi_ks, 0, nk);
+#ifdef __MPI
+            std::vector<ct::Tensor> dm_trans_2d = cal_dm_trans_pblas(
+                X, px[0], psi_ks_is, pc, naos, nocc[0], nvirt[0], pmat.para_2d());
+            for (ct::Tensor& block : dm_trans_2d)
+            {
+                LR_Util::matsym(block.data<T>(), naos, pmat.para_2d());
+            }
+#else
+            std::vector<ct::Tensor> dm_trans_2d = cal_dm_trans_blas(X, psi_ks_is, nocc[0], nvirt[0]);
+            for (ct::Tensor& block : dm_trans_2d)
+            {
+                LR_Util::matsym(block.data<T>(), naos);
+            }
+#endif
+            for (int ik = 0; ik < nk; ++ik)
+            {
+                DM_trans.set_dmk_ptr(ik, dm_trans_2d[ik].data<T>());
+            }
+            op_gxc.act(/*nband=*/1, ld_oo, /*npol=*/1, X, W);
+        }
         add_ediff_term(W, X, eig, eig_ks, nk, nocc[0], nvirt[0], px[0], p_occ_occ[0]);
     }
 
@@ -201,7 +203,7 @@ namespace LR
         const T* const X,
         const double eig,
         const double* const eig_ks,
-        const std::vector<Parallel_Blkcyclic>& p_occ_occ)
+        const std::vector<Parallel_Blkcyclic>& p_occ_occ, bool include_transition_terms = true)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;
@@ -291,6 +293,11 @@ namespace LR
                     X + off_x[is_in], W[is_in].data());
             }
 #endif
+        }
+
+        if (!include_transition_terms)
+        {
+            return;
         }
 
         // $\sum_{\sigma'\sigma''}D^X_{\sigma'}D^X_{\sigma''}g^{xc}_{\dots,ij\tau}$, coefficient 1
