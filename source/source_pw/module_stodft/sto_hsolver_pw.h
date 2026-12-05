@@ -52,6 +52,8 @@ class StoHSolverPW : public hsolver::HSolverPW<T, Device>
           ks_run(ks_run_in), all_ks_run(all_ks_run_in), bndpar(bndpar_in)
     {
         stoiter.init(pkv, wfc_basis_in, stowf, stoche, p_hamilt_sto);
+        stoiter.emin_analytic = stoche.emin_analytic; // analytic bracket of the spectrum
+        stoiter.emax_analytic = stoche.emax_analytic;
     }
 
     void solve(const UnitCell& ucell,
@@ -64,7 +66,7 @@ class StoHSolverPW : public hsolver::HSolverPW<T, Device>
                const int istep,
                const int iter,
                std::ostream& log,
-               const bool skip_charge);
+               const bool skip_charge, const double smearing_sigma);
 
     Stochastic_Iter<T, Device> stoiter;
 

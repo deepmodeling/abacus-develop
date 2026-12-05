@@ -1,6 +1,11 @@
 abacus_disable_feature_definitions(__MPI)
 abacus_copy_test_files(support)
 
+addtest(
+  TARGET MODULE_BASE_chebyshev_final_vector
+  LIBS parameter base device container
+  SOURCES test_math_chebyshev.cpp)
+
 # Retain the existing MPI-build scope of unrelated unit-test targets.
 if(ENABLE_MPI)
   addtest(

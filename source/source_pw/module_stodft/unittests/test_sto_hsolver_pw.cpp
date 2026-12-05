@@ -2,20 +2,24 @@
 #include <iostream>
 #include <vector>
 
+#include "source_hsolver/unittests/hsolver_pw_sup.h"
+#include "source_hsolver/unittests/hsolver_supplementary_mock.h"
 #include "source_base/parallel_comm.h"
 #include "source_estate/elecstate_pw.h"
 #include "source_hsolver/hsolver_pw.h"
-#include "source_hsolver/unittests/hsolver_pw_sup.h"
-#include "source_hsolver/unittests/hsolver_supplementary_mock.h"
 #include "source_pw/module_stodft/sto_hsolver_pw.h"
 #include "source_pw/module_stodft/sto_wf.h"
 
 // mock for module_sdft
-template <typename REAL> Sto_Func<REAL>::Sto_Func() {}
+template <typename REAL>
+Sto_Func<REAL>::Sto_Func()
+{
+}
 template class Sto_Func<double>;
 
 // mock of Stochastic_WF
-template <typename T, typename Device> Stochastic_WF<T, Device>::Stochastic_WF()
+template <typename T, typename Device>
+Stochastic_WF<T, Device>::Stochastic_WF()
 {
     chiortho = nullptr;
     chi0 = nullptr;
@@ -23,7 +27,8 @@ template <typename T, typename Device> Stochastic_WF<T, Device>::Stochastic_WF()
     nchip = nullptr;
 }
 
-template <typename T, typename Device> Stochastic_WF<T, Device>::~Stochastic_WF()
+template <typename T, typename Device>
+Stochastic_WF<T, Device>::~Stochastic_WF()
 {
     delete[] chi0;
     delete[] shchi;
@@ -31,87 +36,88 @@ template <typename T, typename Device> Stochastic_WF<T, Device>::~Stochastic_WF(
     delete[] nchip;
 }
 
-template <typename T, typename Device> void Stochastic_WF<T, Device>::init(K_Vectors *p_kv, const int npwx_in) {}
-
-// mock diago_hs_para
-namespace hsolver
-{
-template <typename T>
-void diago_hs_para(
-    T *h,
-    T *s,
-    const int lda,
-    const int nband,
-    typename GetTypeReal<T>::type *const ekb,
-    T *const wfc,
-    const MPI_Comm &comm,
-    const int diag_subspace,
-    const int block_size = 0)
+template <typename T, typename Device>
+void Stochastic_WF<T, Device>::init(K_Vectors* p_kv, const int npwx_in)
 {
 }
-template void diago_hs_para<double>(
-    double *h,
-    double *s,
-    const int lda,
-    const int nband,
-    typename GetTypeReal<double>::type *const ekb,
-    double *const wfc,
-    const MPI_Comm &comm,
-    const int diag_subspace,
-    const int block_size);
-template void diago_hs_para<std::complex<double>>(
-    std::complex<double> *h,
-    std::complex<double> *s,
-    const int lda,
-    const int nband,
-    typename GetTypeReal<std::complex<double>>::type *const ekb,
-    std::complex<double> *const wfc,
-    const MPI_Comm &comm,
-    const int diag_subspace,
-    const int block_size);
-template void diago_hs_para<float>(
-    float *h,
-    float *s,
-    const int lda,
-    const int nband,
-    typename GetTypeReal<float>::type *const ekb,
-    float *const wfc,
-    const MPI_Comm &comm,
-    const int diag_subspace,
-    const int block_size);
-template void diago_hs_para<std::complex<float>>(
-    std::complex<float> *h,
-    std::complex<float> *s,
-    const int lda,
-    const int nband,
-    typename GetTypeReal<std::complex<float>>::type *const ekb,
-    std::complex<float> *const wfc,
-    const MPI_Comm &comm,
-    const int diag_subspace,
-    const int block_size);
 
-} // namespace hsolver
+// mock diago_hs_para
+namespace hsolver {
+template <typename T>
+void diago_hs_para(T* h,
+                   T* s,
+                   const int lda,
+                   const int nband,
+                   typename GetTypeReal<T>::type* const ekb,
+                   T* const wfc,
+                   const MPI_Comm& comm,
+                   const int diag_subspace,
+                   const int block_size = 0)
+{}
+template void diago_hs_para<double>(double* h,
+                                    double* s,
+                                    const int lda,
+                                    const int nband,
+                                    typename GetTypeReal<double>::type* const ekb,
+                                    double* const wfc,
+                                    const MPI_Comm& comm,
+                                    const int diag_subspace,
+                                    const int block_size);
+template void diago_hs_para<std::complex<double>>(std::complex<double>* h,
+                                                  std::complex<double>* s,
+                                                  const int lda,
+                                                  const int nband,
+                                                  typename GetTypeReal<std::complex<double>>::type* const ekb,
+                                                  std::complex<double>* const wfc,
+                                                  const MPI_Comm& comm,
+                                                  const int diag_subspace,
+                                                  const int block_size);
+template void diago_hs_para<float>(float* h,
+                                   float* s,
+                                   const int lda,
+                                   const int nband,
+                                   typename GetTypeReal<float>::type* const ekb,
+                                   float* const wfc,
+                                   const MPI_Comm& comm,
+                                   const int diag_subspace,
+                                   const int block_size);
+template void diago_hs_para<std::complex<float>>(std::complex<float>* h,
+                                                 std::complex<float>* s,
+                                                 const int lda,
+                                                 const int nband,
+                                                 typename GetTypeReal<std::complex<float>>::type* const ekb,
+                                                 std::complex<float>* const wfc,
+                                                 const MPI_Comm& comm,
+                                                 const int diag_subspace,
+                                                 const int block_size);
 
-template <> void elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU>::init_rho_data() {}
+}
+
+
+template<>
+void elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU>::init_rho_data()
+{
+}
 
 template class StoChe<double>;
 
-template <typename T, typename Device> Stochastic_Iter<T, Device>::Stochastic_Iter()
+template <typename T, typename Device>
+Stochastic_Iter<T, Device>::Stochastic_Iter()
 {
     change = false;
     mu0 = 0;
     method = 2;
 }
 
-template <typename T, typename Device> Stochastic_Iter<T, Device>::~Stochastic_Iter() {};
+template <typename T, typename Device>
+Stochastic_Iter<T, Device>::~Stochastic_Iter(){};
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::init(
-    K_Vectors *pkv_in,
-    ModulePW::PW_Basis_K *wfc_basis,
-    Stochastic_WF<T, Device> &stowf,
-    StoChe<Real, Device> &stoche,
-    StoHamiltPW<T, Device> *p_hamilt_sto)
+void Stochastic_Iter<T, Device>::init(K_Vectors* pkv_in,
+                                      ModulePW::PW_Basis_K* wfc_basis,
+                                      Stochastic_WF<T, Device>& stowf,
+                                      StoChe<Real, Device>& stoche,
+                                      StoHamiltPW<T, Device>* p_hamilt_sto)
 {
     this->nchip = stowf.nchip;
     ;
@@ -120,7 +126,7 @@ void Stochastic_Iter<T, Device>::init(
 }
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::orthog(const int &ik, psi::Psi<T, Device> &psi, Stochastic_WF<T, Device> &stowf)
+void Stochastic_Iter<T, Device>::orthog(const int& ik, psi::Psi<T, Device>& psi, Stochastic_WF<T, Device>& stowf)
 {
     // do something to verify this function has been called
     for (int i = 0; i < psi.size(); i++)
@@ -131,11 +137,10 @@ void Stochastic_Iter<T, Device>::orthog(const int &ik, psi::Psi<T, Device> &psi,
 }
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::checkemm(
-    const int &ik,
-    const int istep,
-    const int iter,
-    Stochastic_WF<T, Device> &stowf)
+void Stochastic_Iter<T, Device>::checkemm(const int& ik,
+                                          const int istep,
+                                          const int iter,
+                                          Stochastic_WF<T, Device>& stowf, const double smearing_sigma, std::ostream& log)
 {
     // do something to verify this function has been called
     stowf.nchi++;
@@ -143,21 +148,23 @@ void Stochastic_Iter<T, Device>::checkemm(
 }
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::calPn(const int &ik, Stochastic_WF<T, Device> &stowf)
+void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& stowf)
 {
     // do something to verify this function has been called
     stowf.nbands_diag++;
     return;
 }
 
-template <typename T, typename Device> void Stochastic_Iter<T, Device>::itermu(int iter, elecstate::ElecState *pes)
+template <typename T, typename Device>
+void Stochastic_Iter<T, Device>::itermu(int iter, elecstate::ElecState* pes)
 {
     // do something to verify this function has been called
     pes->f_en.eband += 1.2;
     return;
 }
 
-template <typename T, typename Device> void Stochastic_Iter<T, Device>::calHsqrtchi(Stochastic_WF<T, Device> &stowf)
+template <typename T, typename Device>
+void Stochastic_Iter<T, Device>::calHsqrtchi(Stochastic_WF<T, Device>& stowf)
 {
     // do something to verify this function has been called
     stowf.nchip_max++;
@@ -165,11 +172,10 @@ template <typename T, typename Device> void Stochastic_Iter<T, Device>::calHsqrt
 }
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::sum_stoeband(
-    Stochastic_WF<T, Device> &stowf,
-    elecstate::ElecStatePW<T, Device> *pes,
-    hamilt::Hamilt<T, Device> *pHamilt,
-    ModulePW::PW_Basis_K *wfc_basis)
+void Stochastic_Iter<T, Device>::sum_stoeband(Stochastic_WF<T, Device>& stowf,
+                                             elecstate::ElecStatePW<T, Device>* pes,
+                                             hamilt::Hamilt<T, Device>* pHamilt,
+                                             ModulePW::PW_Basis_K* wfc_basis)
 {
     // do something to verify this function has been called
     stowf.nbands_total++;
@@ -177,81 +183,91 @@ void Stochastic_Iter<T, Device>::sum_stoeband(
 }
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::cal_storho(
-    const UnitCell &ucell,
-    Stochastic_WF<T, Device> &stowf,
-    elecstate::ElecStatePW<T, Device> *pes,
-    ModulePW::PW_Basis_K *wfc_basis)
+void Stochastic_Iter<T, Device>::cal_storho(const UnitCell& ucell,
+                                             Stochastic_WF<T, Device>& stowf,
+                                             elecstate::ElecStatePW<T, Device>* pes,
+                                             ModulePW::PW_Basis_K* wfc_basis)
 {
 }
+template <typename T, typename Device>
+double Stochastic_Iter<T, Device>::polynomial_growth() const { return 1.0; }
+
+template <typename T, typename Device>
+ModuleIO::NonlocalBounds StoHamiltPW<T, Device>::spectral_bounds(const int) const
+{
+    ModuleIO::NonlocalBounds result;
+    result.lo = -1.0;
+    result.hi = 1.0;
+    result.ok = true;
+    return result;
+}
+template ModuleIO::NonlocalBounds StoHamiltPW<std::complex<double>, base_device::DEVICE_CPU>::spectral_bounds(const int) const;
+
 template class Stochastic_Iter<std::complex<double>, base_device::DEVICE_CPU>;
 
-Charge::Charge() {};
-Charge::~Charge() {};
+Charge::Charge(){};
+Charge::~Charge(){};
 
 // Mock implementations for the template functions causing linking errors
-namespace ModulePW
-{
-// Mock implementation for recip_to_real
-template <typename FPTYPE, typename Device>
-void PW_Basis_K::recip_to_real(
-    const Device *ctx,
-    const std::complex<FPTYPE> *in,
-    std::complex<FPTYPE> *out,
-    const int ik,
-    const bool add,
-    const FPTYPE factor) const
-{
-    // Simple mock implementation that does nothing
-    // In a real test, you might want to implement behavior that simulates the actual function
+namespace ModulePW {
+    // Mock implementation for recip_to_real
+    template<typename FPTYPE, typename Device>
+    void PW_Basis_K::recip_to_real(const Device* ctx,
+                                  const std::complex<FPTYPE>* in,
+                                  std::complex<FPTYPE>* out,
+                                  const int ik,
+                                  const bool add,
+                                  const FPTYPE factor) const
+    {
+        // Simple mock implementation that does nothing
+        // In a real test, you might want to implement behavior that simulates the actual function
+    }
+
+    // Mock implementation for real_to_recip
+    template<typename FPTYPE, typename Device>
+    void PW_Basis_K::real_to_recip(const Device* ctx,
+                                  const std::complex<FPTYPE>* in,
+                                  std::complex<FPTYPE>* out,
+                                  const int ik,
+                                  const bool add,
+                                  const FPTYPE factor) const
+    {
+        // Simple mock implementation that does nothing
+    }
+
+    // Explicit template instantiations
+    template void PW_Basis_K::recip_to_real<float, base_device::DEVICE_CPU>(
+        const base_device::DEVICE_CPU* ctx,
+        const std::complex<float>* in,
+        std::complex<float>* out,
+        const int ik,
+        const bool add,
+        const float factor) const;
+
+    template void PW_Basis_K::recip_to_real<double, base_device::DEVICE_CPU>(
+        const base_device::DEVICE_CPU* ctx,
+        const std::complex<double>* in,
+        std::complex<double>* out,
+        const int ik,
+        const bool add,
+        const double factor) const;
+
+    template void PW_Basis_K::real_to_recip<float, base_device::DEVICE_CPU>(
+        const base_device::DEVICE_CPU* ctx,
+        const std::complex<float>* in,
+        std::complex<float>* out,
+        const int ik,
+        const bool add,
+        const float factor) const;
+
+    template void PW_Basis_K::real_to_recip<double, base_device::DEVICE_CPU>(
+        const base_device::DEVICE_CPU* ctx,
+        const std::complex<double>* in,
+        std::complex<double>* out,
+        const int ik,
+        const bool add,
+        const double factor) const;
 }
-
-// Mock implementation for real_to_recip
-template <typename FPTYPE, typename Device>
-void PW_Basis_K::real_to_recip(
-    const Device *ctx,
-    const std::complex<FPTYPE> *in,
-    std::complex<FPTYPE> *out,
-    const int ik,
-    const bool add,
-    const FPTYPE factor) const
-{
-    // Simple mock implementation that does nothing
-}
-
-// Explicit template instantiations
-template void PW_Basis_K::recip_to_real<float, base_device::DEVICE_CPU>(
-    const base_device::DEVICE_CPU *ctx,
-    const std::complex<float> *in,
-    std::complex<float> *out,
-    const int ik,
-    const bool add,
-    const float factor) const;
-
-template void PW_Basis_K::recip_to_real<double, base_device::DEVICE_CPU>(
-    const base_device::DEVICE_CPU *ctx,
-    const std::complex<double> *in,
-    std::complex<double> *out,
-    const int ik,
-    const bool add,
-    const double factor) const;
-
-template void PW_Basis_K::real_to_recip<float, base_device::DEVICE_CPU>(
-    const base_device::DEVICE_CPU *ctx,
-    const std::complex<float> *in,
-    std::complex<float> *out,
-    const int ik,
-    const bool add,
-    const float factor) const;
-
-template void PW_Basis_K::real_to_recip<double, base_device::DEVICE_CPU>(
-    const base_device::DEVICE_CPU *ctx,
-    const std::complex<double> *in,
-    std::complex<double> *out,
-    const int ik,
-    const bool add,
-    const double factor) const;
-} // namespace ModulePW
 /************************************************
  *  unit test of StoHSolverPW class
  ***********************************************/
@@ -268,15 +284,7 @@ template void PW_Basis_K::real_to_recip<double, base_device::DEVICE_CPU>(
 class TestStoHSolverPW : public ::testing::Test
 {
   public:
-    TestStoHSolverPW()
-        : elecstate_test(
-              nullptr,
-              nullptr,
-              nullptr,
-              nullptr,
-              nullptr,
-              nullptr,
-              nullptr)
+    TestStoHSolverPW() : elecstate_test(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr)
     {
         stoche.nche = 8;
         stoche.method_sto = 1;
@@ -285,7 +293,7 @@ class TestStoHSolverPW : public ::testing::Test
     Stochastic_WF<std::complex<double>> stowf;
     K_Vectors kv;
     StoChe<double> stoche;
-    StoHamiltPW<std::complex<double>> *p_hamilt_sto = nullptr;
+    StoHamiltPW<std::complex<double>>* p_hamilt_sto = nullptr;
     StoHSolverPW<std::complex<double>, base_device::DEVICE_CPU> hs_d{
         &kv,
         &pwbk,
@@ -410,24 +418,32 @@ class TestStoHSolverPW : public ::testing::Test
 // }
 
 #ifdef __MPI
-#include "mpi.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/timer.h"
-int main(int argc, char **argv)
+#include "source_base/parallel_global.h"
+int main(int argc, char** argv)
 {
     ModuleBase::timer::disable();
-    MPI_Init(&argc, &argv);
+    int size = 1;
+    int rank = 0;
+    int threads = 1;
+    int band_size = 1;
+    int band_rank = 0;
+    int band_group = 0;
+    int pool_size = 1;
+    int pool_rank = 0;
+    int pool = 0;
+    Parallel_Global::read_pal_param(argc, argv, size, threads, rank);
+    Parallel_Global::init_pools(size, rank, 1, 1, band_size, band_rank, band_group,
+                               pool_size, pool_rank, pool);
+    int group_rank = 0;
+    int group_size = 1;
+    int group_color = 0;
+    Parallel_Global::split_grid_world(1, size, rank, group_rank, group_size);
+    Parallel_Global::split_diag_world(1, size, rank, group_rank, group_size, group_color);
     testing::InitGoogleTest(&argc, argv);
-
-    MPI_Comm_split(
-        MPI_COMM_WORLD,
-        0,
-        1,
-        &BP_WORLD);
     int result = RUN_ALL_TESTS();
-
-    MPI_Comm_free(&BP_WORLD);
-    MPI_Finalize();
+    Parallel_Global::finalize_mpi();
 
     return result;
 }
