@@ -245,15 +245,16 @@ TEST_F(ReadRhogTest, NotFoundFile)
     std::remove("test_read_rhog.txt");
 }
 
-// Test the read_rhog function when gamma_only is inconsistent
+// Test the read_rhog function when gamma_only is inconsistent: the read now
+// succeeds and reconstructs the missing half sphere by conjugation
 TEST_F(ReadRhogTest, InconsistentGammaOnly)
 {
     setup_pw_basis();
-    fill_rhog(1);
+    fill_rhog(2);
 
-    // Self-generate a file with gamma_only=0, nspin=1.
+    // Self-generate a file with gamma_only=0, nspin=2.
     const std::string tmpfile = "test_rhog_gamma.dat";
-    bool write_result = module_charge::write_rhog(tmpfile, rhopw.gamma_only, &rhopw, 1, latvec(), rhog.data(), pw_world, nullptr);
+    bool write_result = module_charge::write_rhog(tmpfile, rhopw.gamma_only, &rhopw, 2, latvec(), rhog.data(), pw_world, nullptr);
     ASSERT_TRUE(write_result);
 
     // Flip gamma_only and shrink npwtot to trigger the warning branches.
@@ -265,14 +266,135 @@ TEST_F(ReadRhogTest, InconsistentGammaOnly)
     close_warning();
 
     std::string expected_content
-        = " module_charge::read_rhog  warning : some planewaves in file are not used\n module_charge::read_rhog  warning : some "
-          "spin channels in file are missing\n module_charge::read_rhog  warning : gamma_only read from file is "
-          "inconsistent with INPUT\n";
+        = " module_charge::read_rhog  warning : some planewaves in file are not used\n module_charge::read_rhog  warning : "
+          "gamma_only read from file is inconsistent with INPUT, the missing half sphere is filled by conjugation\n";
 
-    EXPECT_FALSE(result);
+    EXPECT_TRUE(result);
     EXPECT_EQ(read_warning_file("test_read_rhog.txt"), expected_content);
     std::remove(tmpfile.c_str());
     std::remove("test_read_rhog.txt");
+}
+
+// File stores the full G-sphere (gamma_only=0) while the current basis is
+// gamma_only: modes in the stored half sphere must be mapped onto the current
+// basis, either directly or through their conjugate partner.
+TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
+{
+    setup_pw_basis();
+    ASSERT_FALSE(rhopw.gamma_only);
+
+    // Hand-craft a full-sphere file with the Gamma point plus one pair of
+    // conjugate modes located in opposite half spheres.
+    int mx = 0;
+    int my = 0;
+    int mz = 0;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        if (gx != 0)
+        {
+            mx = gx;
+            my = static_cast<int>(rhopw.gdirect[ig].y);
+            mz = static_cast<int>(rhopw.gdirect[ig].z);
+            break;
+        }
+    }
+    ASSERT_NE(mx, 0); // this mode must sit on one side of the x=0 plane
+    std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}, {-mx, -my, -mz}};
+    std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(3));
+    values[0][0] = std::complex<double>(1.5, 0.0);
+    values[0][1] = std::complex<double>(2.0, 0.5);
+    values[0][2] = std::complex<double>(2.0, -0.5);
+
+    const std::string tmpfile = "test_rhog_full_to_gamma.dat";
+    write_binary_by_hand(tmpfile, 0, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    // Flip the basis flag only: gdirect and the FFT mapping stay unchanged, so
+    // modes can be located by their Miller indices either way.
+    rhopw.gamma_only = true;
+    fill_rhog(1);
+
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+
+    const std::complex<double> gamma_value = rhog_data[0][rhopw.ig_gge0];
+    EXPECT_DOUBLE_EQ(gamma_value.real(), 1.5);
+    EXPECT_DOUBLE_EQ(gamma_value.imag(), 0.0);
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        if (static_cast<int>(rhopw.gdirect[ig].x) == mx &&
+            static_cast<int>(rhopw.gdirect[ig].y) == my &&
+            static_cast<int>(rhopw.gdirect[ig].z) == mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+        }
+    }
+    std::remove(tmpfile.c_str());
+}
+
+// File stores only one half sphere (gamma_only=1) while the current basis
+// holds the full sphere: the missing half must be reconstructed through
+// rho(-G) = conj(rho(G)).
+TEST_F(ReadRhogTest, ReadHalfSphereIntoFullBasis)
+{
+    setup_pw_basis();
+    ASSERT_FALSE(rhopw.gamma_only);
+
+    // Half-sphere file: the Gamma point and one off-plane mode. Its conjugate
+    // partner is absent from the file and must be filled by the reader.
+    int mx = 0;
+    int my = 0;
+    int mz = 0;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        if (gx != 0)
+        {
+            mx = gx;
+            my = static_cast<int>(rhopw.gdirect[ig].y);
+            mz = static_cast<int>(rhopw.gdirect[ig].z);
+            break;
+        }
+    }
+    ASSERT_NE(mx, 0);
+    std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}};
+    std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(2));
+    values[0][0] = std::complex<double>(1.5, 0.0);
+    values[0][1] = std::complex<double>(2.0, 0.5);
+
+    const std::string tmpfile = "test_rhog_half_to_full.dat";
+    write_binary_by_hand(tmpfile, 1, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    fill_rhog(1);
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+
+    bool found_direct = false;
+    bool found_conjugate = false;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        if (gx == mx && gy == my && gz == mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+            found_direct = true;
+        }
+        if (gx == -mx && gy == -my && gz == -mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), -0.5);
+            found_conjugate = true;
+        }
+    }
+    EXPECT_TRUE(found_direct);
+    EXPECT_TRUE(found_conjugate);
+    std::remove(tmpfile.c_str());
 }
 
 // Test the read_rhog function when some planewaves in file are missing
