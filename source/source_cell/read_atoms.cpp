@@ -107,11 +107,20 @@ bool unitcell::read_atom_positions(UnitCell& ucell,
 
                     bool input_vec_mag=false;
                     bool input_angle_mag=false;
+                    bool input_lambda=false;
+                    bool input_sc=false;
+                    bool input_mag=false;
+                    bool input_angle1=false;
+                    bool input_angle2=false;
+                    bool input_m=false;
+                    bool input_v=false;
 
                     // Parse optional properties
                     if (!unitcell::parse_atom_properties(ifpos, ucell.atoms[it], ia, mv,
                                               input_vec_mag, input_angle_mag,
-                                              set_element_mag_zero))
+                                              set_element_mag_zero, input_lambda, input_sc,
+                                              input_mag, input_angle1, input_angle2,
+                                              input_m, input_v))
                     {
                         return false;
                     }

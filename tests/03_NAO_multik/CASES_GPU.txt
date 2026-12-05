@@ -52,6 +52,7 @@ nscf_out_band_pband
 nscf_out_pot1
 nscf_out_mul
 nscf_out_hsr_tr_rr
+nscf_deltaspin4_u
 relax_bfgs2
 relax_old_cg
 relax_cell
