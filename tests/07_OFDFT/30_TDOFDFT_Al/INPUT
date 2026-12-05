@@ -22,6 +22,7 @@ of_cd             0
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 init_vel          1
 

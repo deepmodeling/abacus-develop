@@ -13,6 +13,7 @@ latname           trigonal
 ecutwfc           25.0 # Rydberg
 #Parameters (electronic)
 basis_type        pw
+ks_solver         cg
 scf_thr           1e-10
 
 smearing_method   fixed
