@@ -13,9 +13,10 @@ namespace ModuleGint
 class Gint_vl_gpu : public Gint
 {
   public:
-    Gint_vl_gpu(const double *vr_eff, HContainer<double> *hR)
-        : vr_eff_(vr_eff), hR_(hR), dr3_(gint_info_->get_mgrid_volume())
+    Gint_vl_gpu(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout, double *values)
+        : Gint(info), vr_eff_(vr_eff), layout_(layout), values_(values)
     {
+        dr3_ = info.get_mgrid_volume();
     }
 
     void cal_gint();
@@ -28,7 +29,8 @@ class Gint_vl_gpu : public Gint
     const double *vr_eff_ = nullptr;
 
     // output
-    HContainer<double> *hR_;
+    const HContainer<double> &layout_;
+    double *values_;
 
     // Intermediate variables
     double dr3_;

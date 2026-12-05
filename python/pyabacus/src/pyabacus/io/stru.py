@@ -107,6 +107,7 @@ def read_stru(fpath: str) -> Dict[str, Any]:
     """Read an ABACUS STRU file and return its content as a dictionary."""
     block_title = ['ATOMIC_SPECIES',
                    'NUMERICAL_ORBITAL',
+                   'ABFS_ORBITAL',
                    'NUMERICAL_DESCRIPTOR',
                    'LATTICE_CONSTANT',
                    'LATTICE_PARAMETER',
@@ -145,6 +146,13 @@ def read_stru(fpath: str) -> Dict[str, Any]:
         for i, s in enumerate(stru['species']):
             s['orb_file'] = blocks['NUMERICAL_ORBITAL'][i].strip()
 
+    if 'ABFS_ORBITAL' in blocks:
+        filenames = ' '.join(blocks['ABFS_ORBITAL']).split()
+        if len(filenames) != len(stru['species']):
+            raise ValueError('ABFS_ORBITAL requires one filename per species')
+        for species, filename in zip(stru['species'], filenames):
+            species['abfs_file'] = filename
+
     #============ NUMERICAL_DESCRIPTOR ============
     if 'NUMERICAL_DESCRIPTOR' in blocks:
         stru['desc'] = blocks['NUMERICAL_DESCRIPTOR'][0].strip()
@@ -167,7 +175,7 @@ def _atomic_species_from_file(line):
     """
     fields = line.split()
     # Remove './' prefix if present and extract just the filename
-    pp_file = fields[2].replace('./', '', 1) if fields[2] else ''
+    pp_file = fields[2][2:] if fields[2].startswith('./') else fields[2]
     return {
         'symbol': fields[0],
         'mass': float(fields[1]),
@@ -221,6 +229,13 @@ def write_stru(job_dir: str, stru: Dict[str, Any], fname: str = 'STRU') -> None:
             for s in stru['species']:
                 f.write(f"{s['orb_file']}\n")
         
+        if any('abfs_file' in species for species in stru['species']):
+            if not all(species.get('abfs_file') for species in stru['species']):
+                raise ValueError('ABFS_ORBITAL requires one filename per species')
+            f.write('\nABFS_ORBITAL\n')
+            for species in stru['species']:
+                f.write(f"{species['abfs_file']}\n")
+
         #============ LATTICE_CONSTANT/PARAMETER/VECTORS ============
         f.write('\nLATTICE_CONSTANT\n')
         f.write(f"{stru['lat']['const']}\n")

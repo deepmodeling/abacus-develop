@@ -1,5 +1,6 @@
 #include "../utils/pybind_utils.h"
 #include "source_base/vector3.h"
+#include "source_basis/module_ao/orb_nonlocal.h"
 #include "source_basis/module_nao/radial_collection.h"
 #include "source_basis/module_nao/two_center_integrator.h"
 
@@ -7,12 +8,167 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <cmath>
+#include <cstddef>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
 namespace py = pybind11;
 using namespace pybind11::literals;
 using namespace pyabacus::utils;
 
 template <typename... Args>
 using overload_cast_ = pybind11::detail::overload_cast_impl<Args...>;
+
+namespace
+{
+using Labels = py::array_t<int, py::array::c_style>;
+using Positions = py::array_t<double, py::array::c_style>;
+
+py::tuple calculate_batch(const TwoCenterIntegrator& table, const Labels& bra, const Labels& ket,
+                          const Positions& displacements, bool cal_grad, bool pairwise)
+{
+    if (bra.ndim() != 2 || bra.shape(1) != 4 || ket.ndim() != 2 || ket.shape(1) != 4
+        || displacements.ndim() != 2 || displacements.shape(1) != 3)
+    {
+        throw py::value_error("expected (n, 4) orbital labels and (nR, 3) displacements");
+    }
+    const py::ssize_t nr = displacements.shape(0);
+    const py::ssize_t nbra = bra.shape(0);
+    const py::ssize_t nket = ket.shape(0);
+    if (pairwise && (nbra != nr || nket != nr))
+    {
+        throw py::value_error("pairwise batches require the same number of bra, ket and displacement rows");
+    }
+    const double* xyz = displacements.data();
+    for (py::ssize_t i = 0; i < displacements.size(); ++i)
+    {
+        if (!std::isfinite(xyz[i]))
+        {
+            throw py::value_error("displacements must be finite");
+        }
+    }
+    std::vector<py::ssize_t> shape{nr};
+    if (!pairwise)
+    {
+        shape.push_back(nbra);
+        shape.push_back(nket);
+    }
+    py::array_t<double> values(shape);
+    py::array_t<double> gradients;
+    double* grad = nullptr;
+    if (cal_grad)
+    {
+        shape.push_back(3);
+        gradients = py::array_t<double>(shape);
+        grad = gradients.mutable_data();
+    }
+
+    const int* left = bra.data();
+    const int* right = ket.data();
+    double* out = values.mutable_data();
+    const py::ssize_t count = values.size();
+    auto validate = [&](const int* a, const int* b) {
+        if (!table.has_pair(a, b))
+        {
+            throw py::value_error("orbital label outside the tabulated bra or ket basis");
+        }
+    };
+    auto evaluate = [&](const int* a, const int* b, const ModuleBase::Vector3<double>& r, py::ssize_t i) {
+        double* derivative = cal_grad ? grad + 3*i : nullptr;
+        double* value = out + i;
+        table.calculate(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], r, value, derivative);
+    };
+    // Keep Python table mutations serialized while the native workers read the radial and Gaunt tables.
+    if (pairwise)
+    {
+        for (py::ssize_t i = 0; i < count; ++i)
+        {
+            validate(left + 4*i, right + 4*i);
+        }
+#pragma omp parallel for schedule(static) if(count > 1)
+        for (py::ssize_t i = 0; i < count; ++i)
+        {
+            const double* xyz_i = xyz + 3*i;
+            const ModuleBase::Vector3<double> r(xyz_i[0], xyz_i[1], xyz_i[2]);
+            evaluate(left + 4*i, right + 4*i, r, i);
+        }
+    }
+    else if (count > 0)
+    {
+        // Tabulation includes the Cartesian product of both orbital collections.
+        for (py::ssize_t a = 0; a < nbra; ++a)
+        {
+            validate(left + 4*a, right);
+        }
+        for (py::ssize_t b = 0; b < nket; ++b)
+        {
+            validate(left, right + 4*b);
+        }
+#pragma omp parallel for collapse(3) schedule(static) if(count > 1)
+        for (py::ssize_t ir = 0; ir < nr; ++ir)
+        {
+            for (py::ssize_t a = 0; a < nbra; ++a)
+            {
+                for (py::ssize_t b = 0; b < nket; ++b)
+                {
+                    const double* xyz_i = xyz + 3*ir;
+                    const ModuleBase::Vector3<double> r(xyz_i[0], xyz_i[1], xyz_i[2]);
+                    const py::ssize_t i = (ir*nbra + a)*nket + b;
+                    evaluate(left + 4*a, right + 4*b, r, i);
+                }
+            }
+        }
+    }
+    if (cal_grad)
+    {
+        return py::make_tuple(values, gradients);
+    }
+    return py::make_tuple(values, py::none());
+}
+
+// UPF decoding supplies ABACUS radial data sorted by (l, izeta).
+using BetaChannel = std::pair<int, std::vector<double>>;
+using BetaSpecies = std::tuple<std::string, std::vector<double>, std::vector<double>, std::vector<BetaChannel>>;
+
+void build_projector_radials(RadialCollection& collection, const std::vector<BetaSpecies>& species)
+{
+    if (species.empty())
+    {
+        throw py::value_error("at least one projector species is required");
+    }
+    const int ntype = species.size();
+    std::vector<Numerical_Nonlocal> nonlocal(ntype);
+    for (int it = 0; it < ntype; ++it)
+    {
+        const std::string& symbol = std::get<0>(species[it]);
+        const std::vector<double>& r = std::get<1>(species[it]);
+        const std::vector<double>& rab = std::get<2>(species[it]);
+        const std::vector<BetaChannel>& channels = std::get<3>(species[it]);
+        const int nproj = channels.size();
+        std::vector<Numerical_Nonlocal_Lm> projectors(nproj);
+        int lmax = 0;
+        for (int p = 0; p < nproj; ++p)
+        {
+            const int l = channels[p].first;
+            const std::vector<double>& beta = channels[p].second;
+            const std::size_t nr = beta.size();
+            if (l < lmax || l > 20 || nr < 3 || nr >= 10000 || nr % 2 == 0 || nr > r.size() || nr > rab.size())
+            {
+                throw py::value_error("invalid scalar projector channel or radial dimensions");
+            }
+            lmax = l;
+            // BetaRadials consumes only the real-space grid. A single reciprocal
+            // origin suffices for the auxiliary legacy Numerical_Nonlocal_Lm.
+            projectors[p].set_NL_proj(symbol, it, l, nr, rab.data(), r.data(), beta.data(), 1, 1.0, 1.0);
+        }
+        nonlocal[it].set_type_info(it, symbol, "NC", lmax, nproj, projectors.data());
+    }
+    collection.build(ntype, nonlocal.data());
+}
+} // namespace
 
 void bind_m_nao(py::module& m)
 {
@@ -40,6 +196,7 @@ void bind_m_nao(py::module& m)
             "nfile"_a,
             "file_list"_a,
             "ftype"_a = '\0')
+        .def("_build_projector_radials", &build_projector_radials, "species"_a)
         .def("set_transformer",
              &RadialCollection::set_transformer,
              "Sets a spherical Bessel transformers for all RadialSet objects.",
@@ -130,6 +287,8 @@ void bind_m_nao(py::module& m)
              "op"_a,
              "nr"_a,
              "cutoff"_a)
+        .def("_calculate_batch", &calculate_batch, "bra"_a.noconvert(), "ket"_a.noconvert(),
+             "displacements"_a, "cal_grad"_a, "pairwise"_a)
         .def(
             "calculate",
             [](TwoCenterIntegrator& self,
@@ -141,10 +300,10 @@ void bind_m_nao(py::module& m)
                const int l2,
                const int izeta2,
                const int m2,
-               py::array_t<double> pvR,
+               py::array_t<double, py::array::c_style | py::array::forcecast> pvR,
                bool cal_grad = false) {
-                check_array_size(pvR, 3, "pvR");
-                double* cvR = get_array_ptr(pvR);
+                check_array_size<double>(pvR, 3, "pvR");
+                const double* cvR = pvR.data();
                 ModuleBase::Vector3<double> vR(cvR[0], cvR[1], cvR[2]);
                 double out[1] = {0.0};
                 double grad_out[3] = {0.0, 0.0, 0.0};
@@ -221,10 +380,10 @@ void bind_m_nao(py::module& m)
                const int izeta1,
                const int m1,
                const int itype2,
-               py::array_t<double> pvR,
+               py::array_t<double, py::array::c_style | py::array::forcecast> pvR,
                const bool deriv) {
-                check_array_size(pvR, 3, "pvR");
-                double* cvR = get_array_ptr(pvR);
+                check_array_size<double>(pvR, 3, "pvR");
+                const double* cvR = pvR.data();
                 ModuleBase::Vector3<double> vR(cvR[0], cvR[1], cvR[2]);
                 // TODO: check deriv & out memory allocation
                 std::vector<std::vector<double>> out;

@@ -73,14 +73,14 @@ include_directories(${BASE_PATH} ${ABACUS_SOURCE_DIR}
 # add basic libraries
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # add base
-set(BASE_BINARY_DIR "${PROJECT_SOURCE_DIR}/build/base")
+set(BASE_BINARY_DIR "${PROJECT_BINARY_DIR}/base")
 add_subdirectory(${ABACUS_SOURCE_DIR}/source_base ${BASE_BINARY_DIR})
 # add parameter
-set(PARAMETER_BINARY_DIR "${PROJECT_SOURCE_DIR}/build/parameter")
+set(PARAMETER_BINARY_DIR "${PROJECT_BINARY_DIR}/parameter")
 add_subdirectory(${ABACUS_SOURCE_DIR}/source_io/module_parameter
                  ${PARAMETER_BINARY_DIR})
 # add orb
-set(ORB_BINARY_DIR "${PROJECT_SOURCE_DIR}/build/orb")
+set(ORB_BINARY_DIR "${PROJECT_BINARY_DIR}/orb")
 add_subdirectory(${ABACUS_SOURCE_DIR}/source_basis/module_ao ${ORB_BINARY_DIR})
 # set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
@@ -99,14 +99,27 @@ set(CMAKE_INSTALL_RPATH "${PYTHON_SITE_PACKAGES}/${TARGET_PACK}")
 # Option to build the driver module (requires full ABACUS library)
 option(BUILD_PYABACUS_DRIVER "Build PyABACUS driver module" OFF)
 
+# The CPU integral bindings can also use OpenMP with FFTW/LAPACK.
+if(NOT TARGET OpenMP::OpenMP_CXX)
+  find_package(OpenMP COMPONENTS CXX)
+endif()
+
 # add subdirectories for submodules
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/hsolver)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleBase)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleNAO)
+add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleGint)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleESolver)
 
 # Conditionally add driver module
 if(BUILD_PYABACUS_DRIVER)
   message(STATUS "Building PyABACUS driver module")
   add_subdirectory(${PROJECT_SOURCE_DIR}/src/ModuleDriver)
+endif()
+
+option(PYABACUS_RI "Build native localized RI integral generation" OFF)
+if(PYABACUS_RI)
+  find_package(MPI REQUIRED COMPONENTS CXX)
+  find_package(LibRI REQUIRED)
+  add_subdirectory(src/ModuleRI)
 endif()

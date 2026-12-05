@@ -4,8 +4,11 @@ pyabacus.ModuleNAO
 Module for Numerical Atomic Orbitals (NAO) in ABACUS
 """
 
+from operator import index
+
 import numpy as np
 from numpy.typing import NDArray
+from ._projectors import read_projectors, ProjectorInfo
 from pyabacus.ModuleBase import SphericalBesselTransformer
 from typing import overload, List, Tuple
 
@@ -32,6 +35,31 @@ class RadialCollection(_RadialCollection):
         Builds the collection from (orbital) files.
         """
         super().build(nfile, file_list, ftype)
+
+    def orbital_indices(self, itype):
+        """Return (type, l, zeta, m) rows in native AO or projector snap order."""
+        itype = index(itype)
+        if not 0 <= itype < self.ntype:
+            raise ValueError("species index outside the radial collection")
+        labels = [(itype, l, zeta, (mm+1)//2 if mm % 2 else -(mm//2))
+                  for l in range(self.lmax(itype)+1)
+                  for zeta in range(self.nzeta(itype, l))
+                  for mm in range(2*l+1)]
+        return np.asarray(labels, dtype=np.intc).reshape(-1, 4)
+
+    def build_projectors(self, paths):
+        """Build beta radials from scalar norm-conserving UPF 2 XML files.
+
+        File order sets the species index. Returns one ProjectorInfo per
+        species. The radials keep ABACUS's r*beta convention (pr=1); use
+        this collection as the ket in tabulate(orbitals, projectors, 'S', ...).
+        """
+        decoded = [read_projectors(path) for path in paths]
+        if not decoded:
+            raise ValueError("at least one projector file is required")
+        radial_data, metadata = zip(*decoded)
+        self._build_projector_radials(radial_data)
+        return list(metadata)
     
     def set_transformer(
         self, 
@@ -164,6 +192,29 @@ class TwoCenterIntegrator(_TwoCenterIntegrator):
         """
         super().tabulate(bra, ket, op, nr, cutoff)
     
+    def calculate_batch(self, bra, ket, displacements, *, cal_grad=False, pairwise=False):
+        """Evaluate tabulated integrals for a rank-local batch in native OpenMP.
+
+        bra and ket hold integer (type, l, zeta, m) rows. Displacements are
+        R_ket - R_bra in bohr, shape (nR, 3). By default the returned values
+        have shape (nR, nbra, nket). With pairwise=True, row i in each input
+        describes one integral and values have shape (nR,). The second return
+        value is None or the Cartesian gradients with a trailing axis of 3.
+        Pass ket_collection.orbital_indices(type) to compute all projectors
+        in their native snap order. Empty local selections are supported.
+        """
+        def labels(rows):
+            rows = np.asarray(rows)
+            if rows.dtype.kind not in "iu":
+                raise ValueError("orbital labels must be integers")
+            if not np.can_cast(rows.dtype, np.intc, casting="safe") and rows.size:
+                limits = np.iinfo(np.intc)
+                if rows.min() < limits.min or rows.max() > limits.max:
+                    raise ValueError("orbital label outside native integer range")
+            return np.ascontiguousarray(rows, dtype=np.intc)
+
+        return self._calculate_batch(labels(bra), labels(ket), displacements, cal_grad, pairwise)
+
     def calculate(
         self, 
         itype1: int, 

@@ -103,11 +103,11 @@ double DFPT_Pert::vloc_at_g(int it, double g2) const
     const double zv = atom->ncpp.zv;
     if (atom->coulomb_potential)
     {
-        // analytic Coulomb local potential (vl_pw.cpp::vloc_coulomb)
+        // analytic Coulomb local potential (pw::vloc_coulomb)
         ModuleBase::timer::end("DFPT_Pert", "vloc_at_g");
         return -zv * ModuleBase::e2 * ModuleBase::FOUR_PI / ucell_->omega / g2;
     }
-    // numeric pseudopotential: mirror vl_pw.cpp::vloc_of_g at the requested
+    // numeric pseudopotential: mirror pw::vloc_of_g at the requested
     // magnitude instead of interpolating the precomputed shell table. This
     // keeps the rho-grid kernel consistent with the ground-state local
     // potential for every magnitude |Delta+q|.
@@ -182,7 +182,7 @@ void DFPT_Pert::dVloc_dtau(
         // GS structure-factor convention (stru_fac.cpp: ci_tpi =
         // NEG_IMAG_UNIT * 2pi): exp(-i 2pi (g.tau)), with g in 1/lat0 units
         // and tau in lat0 units; 2pi/lat0 = tpiba only multiplies the
-        // magnitude (vl_pw.cpp: qnorm = |g| * tpiba).
+        // magnitude in inverse bohr (qnorm = |g| * tpiba).
         const double arg = -ModuleBase::TWO_PI * (w * tau);
         const std::complex<double> phase(std::cos(arg), std::sin(arg));
         // dV_loc / d tau_direction = -i g_dir * Vloc * exp(-i (Delta+q).tau)

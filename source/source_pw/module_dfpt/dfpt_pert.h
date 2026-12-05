@@ -167,7 +167,7 @@ class DFPT_Pert
     /// C1: first-order LOCAL potential dVloc_dtau (per displaced atom).
     /// The local pseudopotential Vloc(g^2) at an arbitrary magnitude:
     ///  Coulomb atoms use the analytic form, numeric pseudopotentials reuse the
-    ///  radial-mesh Fourier transform of vl_pw.cpp::vloc_of_g at |g| themselves.
+    ///  radial-mesh Fourier transform of pw::vloc_of_g at |g| themselves.
     double vloc_at_g(int it, double g2) const;
     /// linear atom index -> (type, picture) of ucell_.
     void atom_index(int atom_idx, int &it, int &ia) const;

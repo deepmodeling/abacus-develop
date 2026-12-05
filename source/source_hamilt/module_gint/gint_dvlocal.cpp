@@ -1,27 +1,15 @@
 #include "gint_dvlocal.h"
 #include "phi_operator.h"
+#include "gint_interface.h"
+#include <algorithm>
 
 namespace ModuleGint
 {
 
-void Gint_dvlocal::cal_dvlocal()
+static void project_dvlocal(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout,
+                            const std::array<double *, 3> &values, bool full_triangle)
 {
-    ModuleBase::TITLE("Gint", "cal_gint_dvlocal");
-    ModuleBase::timer::start("Gint", "cal_gint_dvlocal");
-    init_hr_gint_();
-    cal_hr_gint_();
-    ModuleBase::timer::end("Gint", "cal_gint_dvlocal");
-}
-
-void Gint_dvlocal::init_hr_gint_()
-{
-    pvdpRx = gint_info_->get_hr<double>();
-    pvdpRy = gint_info_->get_hr<double>();
-    pvdpRz = gint_info_->get_hr<double>();
-}
-
-void Gint_dvlocal::cal_hr_gint_()
-{
+    const double dr3 = info.get_mgrid_volume();
 #pragma omp parallel
     {
         PhiOperator phi_op;
@@ -31,9 +19,9 @@ void Gint_dvlocal::cal_hr_gint_()
         std::vector<double> dphi_y;
         std::vector<double> dphi_z;
 #pragma omp for schedule(dynamic)
-        for (int i = 0; i < gint_info_->get_bgrids_num(); i++)
+        for (int i = 0; i < info.get_bgrids_num(); i++)
         {
-            const std::shared_ptr<BigGrid>& biggrid = gint_info_->get_biggrids()[i];
+            const std::shared_ptr<BigGrid>& biggrid = info.get_biggrids()[i];
             if (biggrid->get_atoms().size() == 0)
             {
                 continue;
@@ -46,13 +34,44 @@ void Gint_dvlocal::cal_hr_gint_()
             dphi_y.resize(phi_len);
             dphi_z.resize(phi_len);
             phi_op.set_phi_dphi(phi.data(), dphi_x.data(), dphi_y.data(), dphi_z.data());
-            phi_op.phi_mul_vldr3(vr_eff_, dr3_, phi.data(), phi_vldr3.data());
-            const PhiOperator::TriPart tri = full_triangle_ ? PhiOperator::TriPart::Full : PhiOperator::TriPart::Upper;
-            phi_op.phi_mul_phi(phi_vldr3.data(), dphi_x.data(), pvdpRx, tri);
-            phi_op.phi_mul_phi(phi_vldr3.data(), dphi_y.data(), pvdpRy, tri);
-            phi_op.phi_mul_phi(phi_vldr3.data(), dphi_z.data(), pvdpRz, tri);
+            phi_op.phi_mul_vldr3(vr_eff, dr3, phi.data(), phi_vldr3.data());
+            const PhiOperator::TriPart tri = full_triangle ? PhiOperator::TriPart::Full : PhiOperator::TriPart::Upper;
+            phi_op.phi_mul_phi(phi_vldr3.data(), dphi_x.data(), layout, values[0], tri);
+            phi_op.phi_mul_phi(phi_vldr3.data(), dphi_y.data(), layout, values[1], tri);
+            phi_op.phi_mul_phi(phi_vldr3.data(), dphi_z.data(), layout, values[2], tri);
         }
     }
+}
+
+void Gint_dvlocal::cal_dvlocal()
+{
+    ModuleBase::TITLE("Gint", "cal_gint_dvlocal");
+    ModuleBase::timer::start("Gint", "cal_gint_dvlocal");
+    init_hr_gint_();
+    const std::array<double *, 3> values{pvdpRx.get_wrapper(), pvdpRy.get_wrapper(), pvdpRz.get_wrapper()};
+    project_dvlocal(*gint_info_, vr_eff_, pvdpRx, values, full_triangle_);
+    ModuleBase::timer::end("Gint", "cal_gint_dvlocal");
+}
+
+void Gint_dvlocal::init_hr_gint_()
+{
+    pvdpRx = gint_info_->get_hr<double>();
+    pvdpRy = gint_info_->get_hr<double>();
+    pvdpRz = gint_info_->get_hr<double>();
+}
+
+void cal_gint_dvlocal_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout,
+                            const std::array<double *, 3> &values, bool full_triangle)
+{
+    if (layout.get_nnr() == 0)
+    {
+        return;
+    }
+    for (auto *axis : values)
+    {
+        std::fill_n(axis, layout.get_nnr(), 0.0);
+    }
+    project_dvlocal(info, vr_eff, layout, values, full_triangle);
 }
 
 } // namespace ModuleGint

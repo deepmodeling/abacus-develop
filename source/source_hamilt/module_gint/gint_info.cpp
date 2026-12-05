@@ -3,6 +3,7 @@
 #include "source_base/memory_recorder.h"
 #include "source_base/timer.h"
 #include "source_cell/cal_nelec_nband.h"
+#include <algorithm>
 #include <cmath>
 #include <map>
 
@@ -47,13 +48,9 @@ GintInfo::GintInfo(
     localcell_info_ = divide_info_->get_localcell_info();
 
     // initialize the biggrids
-    BigGrid::init_localcell_info(localcell_info_);
-    BigGrid::init_unitcell_info(unitcell_info_);
-    BigGrid::init_bgrid_info(biggrid_info_);
-
     for (int i = 0; i < localcell_info_->get_bgrids_num(); i++)
     {
-        biggrids_.push_back(std::make_shared<BigGrid>(i));
+        biggrids_.push_back(std::make_shared<BigGrid>(i, localcell_info_));
     }
 
     // initialize the atoms and the numerical orbital
@@ -288,6 +285,7 @@ void GintInfo::init_ijr_info_(const UnitCell &ucell, Grid_Driver &gd)
 #ifdef __CUDA
 void GintInfo::init_bgrid_batches_(int batch_size)
 {
+    batch_dimensions_.mgrids_per_bgrid = biggrid_info_->get_mgrids_num();
     for (int i = 0; i < biggrids_.size(); i += batch_size)
     {
         std::vector<std::shared_ptr<BigGrid>> bgrid_vec;
@@ -297,7 +295,12 @@ void GintInfo::init_bgrid_batches_(int batch_size)
         }
         std::shared_ptr<BatchBigGrid> bgrid_batch = std::make_shared<BatchBigGrid>(bgrid_vec);
         bgrid_batches_.push_back(bgrid_batch);
+        batch_dimensions_.max_bgrids = std::max(batch_dimensions_.max_bgrids, bgrid_batch->get_batch_size());
+        batch_dimensions_.max_atoms = std::max(batch_dimensions_.max_atoms, bgrid_batch->get_atoms_num());
+        batch_dimensions_.max_phi_len = std::max(batch_dimensions_.max_phi_len, bgrid_batch->get_phi_len());
+        batch_dimensions_.max_atom_pairs = std::max(batch_dimensions_.max_atom_pairs, bgrid_batch->get_atom_pairs_num());
     }
+    batch_dimensions_.max_mgrids = batch_dimensions_.mgrids_per_bgrid * batch_dimensions_.max_bgrids;
 }
 #endif
 

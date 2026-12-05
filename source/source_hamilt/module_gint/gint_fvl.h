@@ -15,38 +15,34 @@ class Gint_fvl : public Gint
 {
   public:
     Gint_fvl(
-        const int nspin,
+        const GintInfo &info,
+        const HContainer<double> &layout,
         const std::vector<const double *> &vr_eff,
-        const std::vector<HContainer<double> *> &dm_vec,
+        const std::vector<const double *> &values,
         const bool isforce,
         const bool isstress,
         ModuleBase::matrix *fvl,
         ModuleBase::matrix *svl)
-        : nspin_(nspin), vr_eff_(vr_eff), dm_vec_(dm_vec), isforce_(isforce), isstress_(isstress), fvl_(fvl), svl_(svl),
-          dr3_(gint_info_->get_mgrid_volume())
+        : Gint(info), layout_(layout), vr_eff_(vr_eff), values_(values), isforce_(isforce), isstress_(isstress),
+          fvl_(fvl), svl_(svl)
     {
+        dr3_ = info.get_mgrid_volume();
     }
 
     void cal_gint();
 
   private:
-    void init_dm_gint_();
-
-    void cal_fvl_svl_();
 
     // input
-    const int nspin_;
-    std::vector<const double *> vr_eff_;
-    std::vector<HContainer<double> *> dm_vec_;
+    const HContainer<double> &layout_;
+    const std::vector<const double *> &vr_eff_;
+    const std::vector<const double *> &values_;
     const bool isforce_;
     const bool isstress_;
 
     // output
     ModuleBase::matrix *fvl_;
     ModuleBase::matrix *svl_;
-
-    // intermediate variables
-    std::vector<HContainer<double>> dm_gint_vec_;
 
     double dr3_;
 };

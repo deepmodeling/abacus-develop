@@ -8,35 +8,16 @@
 namespace ModuleGint
 {
 
-void Gint_fvl_gpu::cal_gint()
-{
-    ModuleBase::TITLE("Gint", "cal_gint_fvl");
-    ModuleBase::timer::start("Gint", "cal_gint_fvl");
-    init_dm_gint_();
-    dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec_);
-    cal_fvl_svl_();
-    ModuleBase::timer::end("Gint", "cal_gint_fvl");
-}
-
-void Gint_fvl_gpu::init_dm_gint_()
-{
-    dm_gint_vec_.resize(nspin_);
-    for (int is = 0; is < nspin_; is++)
-    {
-        dm_gint_vec_[is] = gint_info_->get_hr<double>();
-    }
-}
-
 void Gint_fvl_gpu::transfer_cpu_to_gpu_()
 {
-    dm_gint_d_vec_.resize(nspin_);
-    vr_eff_d_vec_.resize(nspin_);
-    for (int is = 0; is < nspin_; is++)
+    dm_gint_d_vec_.resize(values_.size());
+    vr_eff_d_vec_.resize(values_.size());
+    for (std::size_t is = 0; is < values_.size(); is++)
     {
-        dm_gint_d_vec_[is] = CudaMemWrapper<double>(dm_gint_vec_[is].get_nnr(), 0, false);
+        dm_gint_d_vec_[is] = CudaMemWrapper<double>(layout_.get_nnr(), 0, false);
         CHECK_CUDA(cudaMemcpy(
-            dm_gint_d_vec_[is].get_device_ptr(), dm_gint_vec_[is].get_wrapper(),
-            dm_gint_vec_[is].get_nnr() * sizeof(double), cudaMemcpyHostToDevice));
+            dm_gint_d_vec_[is].get_device_ptr(), values_[is],
+            layout_.get_nnr() * sizeof(double), cudaMemcpyHostToDevice));
         vr_eff_d_vec_[is] = CudaMemWrapper<double>(gint_info_->get_local_mgrid_num(), 0, false);
         CHECK_CUDA(cudaMemcpy(
             vr_eff_d_vec_[is].get_device_ptr(), vr_eff_[is], gint_info_->get_local_mgrid_num() * sizeof(double),
@@ -77,7 +58,7 @@ void Gint_fvl_gpu::transfer_gpu_to_cpu_()
     }
 }
 
-void Gint_fvl_gpu::cal_fvl_svl_()
+void Gint_fvl_gpu::cal_gint()
 {
     transfer_cpu_to_gpu_();
 #pragma omp parallel num_threads(gint_info_->get_streams_num())
@@ -87,13 +68,15 @@ void Gint_fvl_gpu::cal_fvl_svl_()
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<double> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<double> phi(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> phi_vldr3(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> phi_vldr3_dm(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_x(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_y(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> dphi_z(BatchBigGrid::get_max_phi_len(), stream, false);
+        const auto &dims = gint_info_->get_batch_dimensions();
+        const auto gpu_vars = gint_info_->get_gpu_vars();
+        PhiOperatorGpu<double> phi_op(gpu_vars, dims, stream);
+        CudaMemWrapper<double> phi(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> phi_vldr3(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> phi_vldr3_dm(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_x(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_y(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> dphi_z(dims.max_phi_len, stream, false);
 
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < gint_info_->get_bgrid_batches_num(); ++i)
@@ -106,13 +89,13 @@ void Gint_fvl_gpu::cal_fvl_svl_()
             phi_op.set_bgrid_batch(bgrid_batch);
             phi_op.set_phi_dphi(
                 phi.get_device_ptr(), dphi_x.get_device_ptr(), dphi_y.get_device_ptr(), dphi_z.get_device_ptr());
-            for (int is = 0; is < nspin_; is++)
+            for (std::size_t is = 0; is < values_.size(); is++)
             {
                 const bool is_symm = false;
                 phi_op.phi_mul_vldr3(
                     vr_eff_d_vec_[is].get_device_ptr(), dr3_, phi.get_device_ptr(), phi_vldr3.get_device_ptr());
                 phi_op.phi_mul_dm(
-                    phi_vldr3.get_device_ptr(), dm_gint_d_vec_[is].get_device_ptr(), dm_gint_vec_[is], is_symm,
+                    phi_vldr3.get_device_ptr(), dm_gint_d_vec_[is].get_device_ptr(), layout_, is_symm,
                     phi_vldr3_dm.get_device_ptr());
                 if (isforce_)
                 {

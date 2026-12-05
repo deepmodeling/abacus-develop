@@ -47,7 +47,7 @@ class PhiOperatorGpu
 {
 
   public:
-    PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, cudaStream_t stream = 0);
+    PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, const GridBatchDimensions &dims, cudaStream_t stream);
     ~PhiOperatorGpu();
 
     void set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch);
@@ -84,13 +84,14 @@ class PhiOperatorGpu
     void phi_mul_phi(
         const Real *phi_d,
         const Real *phi_vldr3_d,
-        HContainer<double> &hRGint,
+        const HContainer<double> &hRGint,
         double *hr_d) const;
 
+    template <typename LayoutReal>
     void phi_mul_dm(
         const Real *phi_d,
         const Real *dm_d,
-        const HContainer<Real> &dm,
+        const HContainer<LayoutReal> &dm,
         const bool is_symm,
         double *phi_dm_d);
 

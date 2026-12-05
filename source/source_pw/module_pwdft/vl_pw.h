@@ -7,7 +7,6 @@
 #include "source_cell/unitcell.h"
 
 #include <string>
-#include <vector>
 
 class pseudopot_cell_vl
 {
@@ -42,28 +41,7 @@ class pseudopot_cell_vl
     bool *numeric = nullptr; //[ntype], =true
 
   private:
-    std::vector<double> zp; // (npsx),the charge of the pseudopotential
-
     void allocate(const UnitCell &ucell, const int ngg);
-    /**
-     * @brief compute the coulomb potential in reciprocal space
-     *        v(g) = -\frac{4pi}{V} * zp*e^2 / G^2
-     */
-    void vloc_coulomb(
-        const UnitCell &ucell,
-        const double &zp,
-        double *vloc_1d,
-        const ModulePW::PW_Basis *rho_basis) const;
-    // generate vloc for a particular atom type.
-    void vloc_of_g(
-        const int &msh,
-        const double *rab,
-        const double *r,
-        const double *vloc_at,
-        const double &zp,
-        double *vloc,
-        const UnitCell &ucell,
-        const ModulePW::PW_Basis *rho_basis) const;
 };
 
 #endif // VL_IN_PW

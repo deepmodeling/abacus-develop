@@ -111,25 +111,24 @@ class BaseMatrix
 
     void add_array_ts(T *array)
     {
-        std::lock_guard<std::mutex> lock(mtx);
-        const int size = nrow_local * ncol_local;
-        for (int i = 0; i < size; ++i)
-        {
-            value_begin[i] += array[i];
-        }
+        add_array_ts(array, value_begin);
     }
 
-    // Cross-type variant: cast each element of `array` to T before accumulating.
-    // Selected by overload resolution only when TSrc != T (the non-template
-    // overload is preferred when types match).
     template <typename TSrc>
     void add_array_ts(const TSrc *array)
+    {
+        add_array_ts(array, value_begin);
+    }
+
+    // Use this block's lock and dimensions when the accumulator is caller-owned.
+    template <typename TSrc>
+    void add_array_ts(const TSrc *array, T *destination) const
     {
         std::lock_guard<std::mutex> lock(mtx);
         const int size = nrow_local * ncol_local;
         for (int i = 0; i < size; ++i)
         {
-            value_begin[i] += static_cast<T>(array[i]);
+            destination[i] += static_cast<T>(array[i]);
         }
     }
 

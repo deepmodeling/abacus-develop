@@ -107,9 +107,29 @@ def test_twocenterintegrator():
     overlap = integrator.snap(1, 0, 0, 0, 0, np.array([3.0, 3.0, 3.0]), False)
     assert abs(overlap[0][0] - 0.031136758774787342) < 1e-10
 
-
-
-
-    
-
-
+    bra = orb.orbital_indices(1)[::3]
+    ket = alpha.orbital_indices(0)
+    distances = np.array([[0., 0., 0.], [.6, -.2, .1], [2*cutoff, 0., 0.]])
+    block, grad = integrator.calculate_batch(bra, ket, distances, cal_grad=True)
+    for i, displacement in enumerate(distances):
+        for j, label in enumerate(bra):
+            snap = np.asarray(integrator.snap(*label, 0, displacement, True))
+            np.testing.assert_array_equal(block[i, j], snap[0])
+            np.testing.assert_array_equal(grad[i, j], snap[1:].T)
+    picks = [2, 0, 1]
+    values, grads = integrator.calculate_batch(bra[picks].astype(np.int64), ket[picks], distances,
+                                              cal_grad=True, pairwise=True)
+    np.testing.assert_array_equal(values, block[np.arange(3), picks, picks])
+    np.testing.assert_array_equal(grads, grad[np.arange(3), picks, picks])
+    empty, off = integrator.calculate_batch(bra, ket[:0], distances)
+    assert empty.shape == (3, len(bra), 0) and off is None
+    empty, grads = integrator.calculate_batch(bra[:0], ket[:0], distances[:0], cal_grad=True, pairwise=True)
+    assert empty.shape == (0,) and grads.shape == (0, 3)
+    with pytest.raises(ValueError, match="same number"):
+        integrator.calculate_batch(bra[:1], ket[:1], distances, pairwise=True)
+    for invalid in ([[1, 0, 999, 0]], [[0, -1, 0, 0]], [[0, 0, 0, -1]], [[42, 0, 0, 0]],
+                    [[2**34, 0, 0, 0]], [[0.1, 0, 0, 0]]):
+        with pytest.raises(ValueError, match="orbital label"):
+            integrator.calculate_batch(invalid, ket, distances)
+    with pytest.raises(ValueError, match="finite"):
+        integrator.calculate_batch(bra, ket, [[np.nan, 0, 0]])

@@ -16,6 +16,11 @@
 
 namespace RI_Util
 {
+    double spencer_cutoff(double cell_volume, int nk)
+    {
+        return std::pow(0.75 * nk * cell_volume / ModuleBase::PI, 1.0 / 3.0);
+    }
+
     std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string,std::string>>>
     update_coulomb_param(
         const std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string,std::string>>> &coulomb_param,
@@ -30,7 +35,7 @@ namespace RI_Util
                 if(param.at("singularity_correction") == "spencer")
                 {
                     // 4/3 * pi * Rcut^3 = V_{supercell} = V_{unitcell} * Nk
-                    const double Rcut = std::pow(0.75 * p_kv->get_nkstot_nospin() * ucell.omega / (ModuleBase::PI), 1.0/3.0);
+                    const double Rcut = spencer_cutoff(ucell.omega, p_kv->get_nkstot_nospin());
                     param["Rcut"] = ModuleBase::GlobalFunc::TO_STRING(Rcut);
                 }
                 else if(param.at("singularity_correction") == "revised_spencer")

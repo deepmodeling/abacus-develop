@@ -119,6 +119,9 @@ class TwoCenterIntegrator
               std::vector<std::vector<double>>& out
     ) const;
 
+    /// Whether both (type, l, zeta, m) labels identify a tabulated orbital pair.
+    bool has_pair(const int bra[4], const int ket[4]) const;
+
     /// Returns the amount of heap memory used by table_ (in bytes).
     size_t table_memory() const { return table_.memory(); }
 

@@ -3,6 +3,7 @@
 
 #include "gint_type.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include <array>
 #include <vector>
 
 class Parallel_Orbitals;
@@ -12,6 +13,15 @@ class Grid_Driver;
 namespace ModuleGint
 {
 
+class GintInfo;
+
+// Overwrite caller-owned local buffers in the contiguous grid block layout.
+void cal_gint_vl_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout, double *values);
+void cal_gint_dvlocal_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout,
+                            const std::array<double *, 3> &values, bool full_triangle);
+
+// Project a scalar potential onto the AO blocks and add to hR.
+void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR);
 void cal_gint_vl(const double *vr_eff, HContainer<double> *hR);
 
 void cal_gint_vl(std::vector<const double *> vr_eff, HContainer<std::complex<double>> *hR);
@@ -21,11 +31,24 @@ void cal_gint_vl_metagga(const double *vr_eff, const double *vfork, HContainer<d
 void cal_gint_vl_metagga(
     std::vector<const double *> vr_eff, std::vector<const double *> vofk, HContainer<std::complex<double>> *hR);
 
+// Contract the real AO density matrices onto the local grid (one output per spin).
+void cal_gint_rho(
+    const GintInfo &info,
+    const std::vector<HContainer<double> *> &dm_vec,
+    int nspin,
+    double **rho,
+    bool is_dm_symm);
+
 void cal_gint_rho(
     const std::vector<HContainer<double> *> &dm_vec,
     const int nspin,
     double **rho,
     bool is_dm_symm = true);
+
+// Each spin buffer uses the contiguous (atom pair, R) layout of info.get_hr<double>().
+// Input storage is borrowed for the duration of the call.
+void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &layout,
+                        const std::vector<const double *> &values, double **rho, bool is_dm_symm);
 
 // gradient density on the grid:
 //   [grad rho]_{x,y,z}[is](ir) += sum_{Kk,Ll} D[Kk,Ll] (grad phi_Kk) phi_Ll
@@ -37,7 +60,26 @@ void cal_gint_drho(
     double **drho_y,
     double **drho_z);
 
+// Ground-state rho and kinetic density from one redistribution of the symmetric DM.
+void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin, double **rho, double **tau);
+
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau);
+
+// Borrow each spin buffer in the contiguous grid layout for this call.
+void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &layout,
+                        const std::vector<const double *> &vr_eff, const std::vector<const double *> &values,
+                        bool isforce, bool isstress, ModuleBase::matrix *fvl, ModuleBase::matrix *svl);
+
+// Accumulate the local-potential force and/or the unnormalized upper stress triangle.
+void cal_gint_fvl(
+    const GintInfo &info,
+    const int nspin,
+    const std::vector<const double *> &vr_eff,
+    const std::vector<HContainer<double> *> &dm_vec,
+    const bool isforce,
+    const bool isstress,
+    ModuleBase::matrix *fvl,
+    ModuleBase::matrix *svl);
 
 void cal_gint_fvl(
     const int nspin,

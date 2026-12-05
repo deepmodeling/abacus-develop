@@ -13,6 +13,7 @@ authors = [
   { name = "Chenxu Bai", email = "chenxu.bai@stu.pku.edu.cn" },
 ]
 requires-python = ">=3.8"
+dependencies = ["numpy>=1.20"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "License :: OSI Approved :: MIT License",
