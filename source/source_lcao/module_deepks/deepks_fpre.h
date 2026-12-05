@@ -59,6 +59,8 @@ void cal_gvx(const int nat,
              torch::Tensor& gvx,
              const int rank);
 
+// For deepks_grad: generate the force metric A^T A with A = -flat(gvx).
+void cal_gvx_square(const torch::Tensor &gvx, torch::Tensor &gvx_square);
 } // namespace DeePKS_domain
 #endif
 #endif

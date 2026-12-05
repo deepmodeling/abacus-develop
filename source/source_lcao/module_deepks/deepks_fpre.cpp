@@ -216,4 +216,21 @@ template void DeePKS_domain::cal_gdmx<std::complex<double>>(const int nks,
                                                             const Grid_Driver& GridD,
                                                             torch::Tensor& gdmx);
 
+// For deepks_grad: generate the force metric A^T A with A = -flat(gvx).
+void DeePKS_domain::cal_gvx_square(const torch::Tensor &gvx, torch::Tensor &gvx_square)
+{
+    ModuleBase::TITLE("DeePKS_domain", "cal_gvx_square");
+    ModuleBase::timer::start("DeePKS_domain", "cal_gvx_square");
+
+    if (gvx.defined())
+    {
+        const int64_t nrows = gvx.size(0) * gvx.size(1);
+        const torch::Tensor values = gvx.to(torch::kFloat64);
+        const torch::Tensor flat = values.reshape({nrows, values.numel() / nrows});
+        gvx_square = flat.t().mm(flat);
+    }
+
+    ModuleBase::timer::end("DeePKS_domain", "cal_gvx_square");
+}
+
 #endif

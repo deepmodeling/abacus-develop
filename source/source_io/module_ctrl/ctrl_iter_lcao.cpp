@@ -59,8 +59,9 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
 #ifdef __MLALGO
     if (inp.deepks_out_labels >0 && inp.deepks_out_freq_elec)
     {
-        if (iter % inp.deepks_out_freq_elec == 0 )
+        if (iter == 1 || iter % inp.deepks_out_freq_elec == 0)
         {
+            // Always include the first electronic step; converged labels are written separately after SCF.
             LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
             deepks_interface.out_deepks_labels(pelec->f_en.etot, kv.get_nks(),
