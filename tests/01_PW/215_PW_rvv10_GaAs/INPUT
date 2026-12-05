@@ -3,6 +3,7 @@ suffix            autotest
 calculation       scf
 pseudo_dir        ../../PP_ORB
 basis_type        pw
+ks_solver         cg
 nspin             2
 ecutwfc           30
 scf_thr           1e-8
