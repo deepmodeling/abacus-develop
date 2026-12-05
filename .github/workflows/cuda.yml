@@ -123,7 +123,7 @@ jobs:
           OMP_NUM_THREADS: '1'
           OPENBLAS_NUM_THREADS: '1'
         run: |
-          ctest --test-dir build -V --timeout 1700 -R '^MODULE_HSOLVER_.*_gpu$'
+          ctest --test-dir build -V --timeout 1700 -R '^MODULE_HSOLVER_(.*_gpu|direct_dm(_failures)?)$'
 
       - name: Test 11_PW_GPU
         run: |
@@ -141,6 +141,18 @@ jobs:
               fi
           done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
+
+      - name: Check Gamma GPU DM activation
+        env:
+          CUDA_VISIBLE_DEVICES: "0"
+          OMP_NUM_THREADS: "1"
+        run: |
+          cd tests/02_NAO_Gamma
+          for ranks in 1 4; do
+            rm -f scf_dm/OUT.autotest/running_scf.log
+            bash ../integrate/Autotest.sh -n "$ranks" -o 1 -j 1 -f CASES_GPU.txt -r '^scf_dm$'
+            grep -q '==> HSolverLCAO::dm_from_cusolver[[:space:]]' scf_dm/OUT.autotest/running_scf.log
+          done
 
       - name: Test 03_NAO_multik on GPU
         run: |

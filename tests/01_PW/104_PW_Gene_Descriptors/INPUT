@@ -15,6 +15,7 @@ dft_functional          XC_GGA_X_PBE+XC_GGA_C_PBE
 
 #Parameters (3.Basis)
 basis_type              pw
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method         gauss

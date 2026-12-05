@@ -10,6 +10,7 @@ ecutwfc           50
 scf_nmax          20
 
 basis_type        pw
+ks_solver         cg
 gamma_only        1
 
 init_wfc          nao

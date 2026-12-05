@@ -136,6 +136,7 @@ class ESolver_LR : public ModuleESolver::ESolver_FP
     /// zero-filling the virtual rows X does not have.
     /// @brief variables for parallel distribution of matrix in AO representation
     LCAO_Orbitals orb_;                            ///< numerical atomic orbital data for single-point evaluation
+    int last_ionic_step_ = 1;                      ///< one-based step recorded in the final spectrum
     std::vector<std::complex<double>> velocity_mo; ///< store the velocity matrix elements in MO basis
 
     /// @brief read in the ground state wave function, band energy and occupation
