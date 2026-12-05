@@ -1,5 +1,7 @@
 #include "rvv10_kernel.h"
 
+#ifdef __RVV10
+
 #include "source_base/constants.h"
 #include "source_base/cubic_spline.h"
 #include "source_base/math_integral.h"
@@ -640,3 +642,4 @@ double rvv10_energy(
     return energy;
 }
 } // namespace vdw
+#endif // __RVV10

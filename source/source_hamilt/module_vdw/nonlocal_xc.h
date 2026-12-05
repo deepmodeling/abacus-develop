@@ -13,7 +13,10 @@ namespace vdw
 
 // rVV10 nonlocal correlation of vdw_method rvv10. Both functions do nothing unless parameters.rvv10 is set.
 // They use the total density of chr (valence plus core) and are collective over the pool communicator of
-// chr.rhopw.
+// chr.rhopw. Without __RVV10 they are empty, so that an XC evaluator can be unit-tested without the
+// plane-wave basis; the production build always defines it.
+
+#ifdef __RVV10
 
 /**
  * @brief Add the rVV10 energy and potential to the result of an XC evaluation.
@@ -37,6 +40,17 @@ void add_rvv10(
  * @param[in,out] sigma  3 x 3 stress tensor
  */
 void add_rvv10_stress(const XCFunctionalParameters &parameters, const Charge &chr, ModuleBase::matrix &sigma);
+#else
+inline void add_rvv10(
+    const XCFunctionalParameters &,
+    const Charge &,
+    double &,
+    double &,
+    ModuleBase::matrix &)
+{
+}
+inline void add_rvv10_stress(const XCFunctionalParameters &, const Charge &, ModuleBase::matrix &) {}
+#endif
 
 } // namespace vdw
 
