@@ -115,6 +115,7 @@ scf_brav_bco_smear_mv
 #relax_dftu_spin4
 scf_deltaspin2
 scf_deltaspin4
+nscf_deltaspin4_dftu
 # Disabled until the CUDA CI build provides libxc.
 #nscf_hse_same
 #nscf_hse_path
