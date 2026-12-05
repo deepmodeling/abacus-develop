@@ -28,20 +28,20 @@
  *   2. ReduceDoubleAll:
  *       Tests two variations of reduce_all()
  *   3. ReduceComplexAll:
- *       Tests two variations of reduce_all()
- *   4. ReduceAdditionalTypesAll:
- *       Tests reduce_all() for float, complex<float> and long long
- *   5. ReduceMinAll:
+ *       Tests two variations of reduce_complex_all()
+ *   4. ReduceMinAll:
  *       Tests reduce_min()
- *   6. GatherDoubleAll:
- *       Tests reduce_min() and reduce_max()
- *   7. ReduceDoublePool:
+ *   5. GatherDoubleAll:
+ *       Tests reduce_min_double() and reduce_max_double()
+ *   10.ReduceDoublePool:
  *       Tests two variations of reduce_pool()
  *       and two variations of reduce_double_allpool()
- *   8. ReduceComplexPool:
+ *   11.ReduceComplexPool:
  *       Tests two variations of reduce_pool()
- *   9. GatherDoublePool:
+ *   12.GatherDoublePool:
  *       Tests reduce_min_pool() and reduce_max_pool()
+ *
+ *
  */
 
 class MPIContext
@@ -61,6 +61,13 @@ class MPIContext
     {
         return _size;
     }
+
+    int drank;
+    int dsize;
+    int dcolor;
+
+    int grank;
+    int gsize;
 
     int kpar;
     int nproc_in_pool;
@@ -128,6 +135,8 @@ TEST_F(ParaReduce, ReduceIntAll)
         global_sum_second += rand_array[i];
     }
     // compare two sums
+    /// printf("rank %d sum1 = %d, sum2 = %d\n",my_rank,
+    ///	global_sum_first, global_sum_second);
     EXPECT_EQ(global_sum_first, global_sum_second);
     delete[] rand_array;
 }
@@ -156,6 +165,8 @@ TEST_F(ParaReduce, ReduceDoubleAll)
         global_sum_second += rand_array[i];
     }
     // compare two sums
+    /// printf("rank %d sum1 = %f, sum2 = %f\n",my_rank,
+    ///	global_sum_first, global_sum_second);
     EXPECT_NEAR(global_sum_first, global_sum_second, 1e-14);
     delete[] rand_array;
 }
@@ -176,6 +187,8 @@ TEST_F(ParaReduce, ReduceComplexAll)
         double imagpart = pow(-1.0, u(e) % 2) * static_cast<double>(u(e)) / MAX_FOR_RAND;
         rand_array[i] = std::complex<double>{realpart, imagpart};
         local_sum += rand_array[i];
+        /// printf("pre rank %d rand_array[%d] = (%f,%f) \n",my_rank,i,
+        /// rand_array[i].real(), rand_array[i].imag());
     }
     // first way of calculating global sum
     std::complex<double> global_sum_first = local_sum;
@@ -187,8 +200,13 @@ TEST_F(ParaReduce, ReduceComplexAll)
     for (int i = 0; i < num_per_process; i++)
     {
         global_sum_second += rand_array[i];
+        /// printf("pos rank %d rand_array[%d] = (%f,%f) \n",my_rank,i,
+        /// rand_array[i].real(), rand_array[i].imag());
     }
     // compare two sums
+    /// printf("rank %d sum1 = (%f,%f) sum2 = (%f,%f)\n",my_rank,
+    /// global_sum_first.real(), global_sum_first.imag(),
+    /// global_sum_second.real(), global_sum_second.imag());
     EXPECT_NEAR(global_sum_first.real(), global_sum_second.real(), 1e-13);
     EXPECT_NEAR(global_sum_first.imag(), global_sum_second.imag(), 1e-13);
 
@@ -233,16 +251,19 @@ TEST_F(ParaReduce, ReduceMinAll)
     std::default_random_engine e(time(NULL) * (my_rank + 1));
     std::uniform_int_distribution<unsigned> u(MIN_FOR_RAND, MAX_FOR_RAND);
     int local_number = static_cast<int>(u(e)) % 100;
-    // gather every rank's number with the collective, then check that
-    // reduce_min() returns a value not larger than any of them
+    // printf("pre rank %d local_number = %d \n ",my_rank,local_number);
     int* array = new int[nproc]();
+    // use MPI_Allgather to gather together numbers
     MPI_Allgather(&local_number, 1, MPI_INT, array, 1, MPI_INT, MPI_COMM_WORLD);
     EXPECT_EQ(local_number, array[my_rank]);
+    // get minimum integer among all processes
     int min_number = local_number;
     Parallel_Reduce::reduce_min(min_number);
     for (int i = 0; i < nproc; i++)
     {
         EXPECT_LE(min_number, array[i]);
+        /// printf("post rank %d array[%d] = %d, min = %d \n",
+        ///	my_rank,i,array[i],min_number);
     }
     delete[] array;
 }
@@ -252,6 +273,7 @@ TEST_F(ParaReduce, GatherDoubleAll)
     std::default_random_engine e(time(NULL) * (my_rank + 1));
     std::uniform_int_distribution<unsigned> u(MIN_FOR_RAND, MAX_FOR_RAND);
     double local_number = static_cast<int>(u(e)) % 100;
+    // printf("pre rank %d local_number = %d \n ",my_rank,local_number);
     double* array = new double[nproc]();
     // use MPI_Allgather to gather together numbers
     MPI_Allgather(&local_number, 1, MPI_DOUBLE, array, 1, MPI_DOUBLE, MPI_COMM_WORLD);
@@ -267,6 +289,8 @@ TEST_F(ParaReduce, GatherDoubleAll)
     {
         EXPECT_LE(min_number, array[i]);
         EXPECT_GE(max_number, array[i]);
+        /// printf("post rank %d array[%d] = %f, min = %f, max = %f \n",
+        ///	my_rank,i,array[i],min_number,max_number);
     }
     delete[] array;
 
@@ -280,7 +304,8 @@ TEST_F(ParaReduce, GatherDoubleAll)
 
 TEST_F(ParaReduce, ReduceDoublePool)
 {
-    // NPROC must be at least 4 to exercise two pools of two ranks
+    /// num_per_process = 1;
+    // NPROC is set to 4 in unittests/CMakeLists.txt
     if (nproc == 4)
     {
         mpiContext.kpar = 2;
@@ -291,6 +316,9 @@ TEST_F(ParaReduce, ReduceDoublePool)
                                            mpiContext.my_pool,
                                            mpiContext.rank_in_pool);
         MPI_Comm_split(MPI_COMM_WORLD, mpiContext.my_pool, mpiContext.rank_in_pool, &POOL_WORLD);
+        /// printf("word_rank/world_size = %d/%d, pool_rank/pool_size = %d/%d \n",
+        ///		my_rank,nproc,
+        ///		mpiContext.rank_in_pool,mpiContext.nproc_in_pool);
 
         // generate a random array
         double* rand_array = NULL;
@@ -314,6 +342,8 @@ TEST_F(ParaReduce, ReduceDoublePool)
             pool_sum_second += rand_array[i];
         }
         // compare two pool sums
+        /// printf("pool rank %d sum1 = %f, sum2 = %f\n",my_rank,
+        ///	pool_sum_first, pool_sum_second);
         EXPECT_NEAR(pool_sum_first, pool_sum_second, 1e-14);
 
         // first way of calculating global sum
@@ -327,6 +357,8 @@ TEST_F(ParaReduce, ReduceDoublePool)
             global_sum_second += rand_array[i];
         }
         // compare two global sums
+        /// printf("global rank %d sum1 = %f, sum2 = %f\n",my_rank,
+        ///	global_sum_first, global_sum_second);
         EXPECT_NEAR(global_sum_first, global_sum_second, 1e-14);
 
         const float float_local = static_cast<float>(mpiContext.rank_in_pool + 1);
@@ -353,7 +385,8 @@ TEST_F(ParaReduce, ReduceDoublePool)
 
 TEST_F(ParaReduce, ReduceComplexPool)
 {
-    // NPROC must be at least 4 to exercise two pools of two ranks
+    /// num_per_process = 1;
+    // NPROC is set to 4 in unittests/CMakeLists.txt
     if (nproc == 4)
     {
         mpiContext.kpar = 2;
@@ -364,6 +397,9 @@ TEST_F(ParaReduce, ReduceComplexPool)
                                            mpiContext.my_pool,
                                            mpiContext.rank_in_pool);
         MPI_Comm_split(MPI_COMM_WORLD, mpiContext.my_pool, mpiContext.rank_in_pool, &POOL_WORLD);
+        /// printf("word_rank/world_size = %d/%d, pool_rank/pool_size = %d/%d \n",
+        ///		my_rank,nproc,
+        ///		mpiContext.rank_in_pool,mpiContext.nproc_in_pool);
         // allocate local complex vector
         std::complex<double>* rand_array = nullptr;
         rand_array = new std::complex<double>[num_per_process];
@@ -378,6 +414,8 @@ TEST_F(ParaReduce, ReduceComplexPool)
             double imagpart = pow(-1.0, u(e) % 2) * static_cast<double>(u(e)) / MAX_FOR_RAND;
             rand_array[i] = std::complex<double>{realpart, imagpart};
             local_sum += rand_array[i];
+            /// printf("pre rank %d rand_array[%d] = (%f,%f) \n",my_rank,i,
+            /// rand_array[i].real(), rand_array[i].imag());
         }
         // first way of calculating pool sum
         std::complex<double> pool_sum_first = local_sum;
@@ -389,8 +427,13 @@ TEST_F(ParaReduce, ReduceComplexPool)
         for (int i = 0; i < num_per_process; i++)
         {
             pool_sum_second += rand_array[i];
+            /// printf("pos rank %d rand_array[%d] = (%f,%f) \n",my_rank,i,
+            /// rand_array[i].real(), rand_array[i].imag());
         }
         // compare two sums
+        /// printf("rank %d sum1 = (%f,%f) sum2 = (%f,%f)\n",my_rank,
+        /// pool_sum_first.real(), pool_sum_first.imag(),
+        /// pool_sum_second.real(), pool_sum_second.imag());
         EXPECT_NEAR(pool_sum_first.real(), pool_sum_second.real(), 1e-13);
         EXPECT_NEAR(pool_sum_first.imag(), pool_sum_second.imag(), 1e-13);
 
@@ -401,7 +444,8 @@ TEST_F(ParaReduce, ReduceComplexPool)
 
 TEST_F(ParaReduce, GatherDoublePool)
 {
-    // NPROC must be at least 4 to exercise two pools of two ranks
+    /// num_per_process = 1;
+    // NPROC is set to 4 in unittests/CMakeLists.txt
     if (nproc == 4)
     {
         mpiContext.kpar = 2;
@@ -415,6 +459,7 @@ TEST_F(ParaReduce, GatherDoublePool)
         std::default_random_engine e(time(NULL) * (my_rank + 1));
         std::uniform_int_distribution<unsigned> u(MIN_FOR_RAND, MAX_FOR_RAND);
         double local_number = static_cast<int>(u(e)) % 100;
+        // printf("pre rank %d local_number = %d \n ",my_rank,local_number);
         double* array = new double[mpiContext.nproc_in_pool]();
         // use MPI_Allgather to gather together numbers
         MPI_Allgather(&local_number, 1, MPI_DOUBLE, array, 1, MPI_DOUBLE, POOL_WORLD);
@@ -430,6 +475,8 @@ TEST_F(ParaReduce, GatherDoublePool)
         {
             EXPECT_LE(min_number, array[i]);
             EXPECT_GE(max_number, array[i]);
+            /// printf("post rank %d, pool rank %d, array[%d] = %f, min = %f, max = %f \n",
+            ///  my_rank,mpiContext.rank_in_pool,i,array[i],min_number,max_number);
         }
         delete[] array;
         MPI_Comm_free(&POOL_WORLD);
