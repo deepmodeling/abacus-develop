@@ -6,6 +6,16 @@
 
 namespace ModuleDFPT
 {
+
+/// Shared convergence metric for the DFPT response self-consistent cycle.
+///
+/// response_relative_residual computes the relative fixed-point defect
+/// ||output - input|| / ||output|| from squared norms, treating absent
+/// (zero) or invalid (non-finite / negative) norms as failure rather
+/// than success. All inner linear solves and outer response gates use
+/// this function so a zero or NaN residual can never be mistaken for
+/// convergence.
+
 /// Relative fixed-point defect; absent or invalid norms never mean success.
 inline double response_relative_residual(double defect_squared, double output_squared)
 {

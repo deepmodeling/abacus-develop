@@ -8,10 +8,14 @@ Electronic Properties and Outputs
    dos
    Mulliken
    potential
-   dfpt_convergence
    wfc
    charge
    hs_matrix
    density_matrix
    position_matrix
    Berry_phase
+
+.. toctree::
+   :caption: DFPT
+
+   dfpt_convergence

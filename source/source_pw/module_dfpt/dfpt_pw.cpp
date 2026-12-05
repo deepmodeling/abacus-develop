@@ -115,7 +115,7 @@ void DFPT_PW::Impl::require_q_converged(int q_idx) const
 
 void DFPT_PW::set_run_session(DFPT_RunSession &session) { pimpl_->run_session_ = &session; }
 
-void DFPT_PW::require_results() const
+void DFPT_PW::verify_response_qualification() const
 {
     if (!pimpl_->wired())
     {

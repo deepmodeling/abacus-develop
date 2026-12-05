@@ -7,8 +7,23 @@
 
 namespace ModuleDFPT
 {
-/// One production invocation owns its output generation. An incomplete or
-/// failed generation never inherits a previous Complete marker.
+
+/// Output-generation state machine for one DFPT production invocation.
+///
+/// A run goes through the lifecycle begin() -> [verify()/fail()] ->
+/// commit() or fail():
+/// - begin() starts a unique generation (run identity + staging
+///   directory + running log) before any ground-state work;
+/// - verify() checks that every expected product (dyn files) was
+///   actually published and complete;
+/// - fail() records the reason and preserves the previous owned
+///   generation intact (old dyn bytes are never overwritten);
+/// - commit() publishes the staged files and installs the new
+///   Complete marker last (a partial publication never commits).
+///
+/// An incomplete or failed generation never inherits a previous
+/// Complete marker: reusing an output suffix cannot leave old dyn
+/// files looking like results of the latest run.
 class DFPT_RunSession
 {
   public:

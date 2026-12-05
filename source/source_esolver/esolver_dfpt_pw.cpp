@@ -499,7 +499,7 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
     {
         return;
     }
-    dfpt_->require_results();
+    dfpt_->verify_response_qualification();
     dfpt_session_.verify();
 
     // multi-q frequency report (one block per q of the list, plus the LO-TO

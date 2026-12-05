@@ -34,6 +34,9 @@ class ESolver_DFPT_PW : public ESolver_KS_PW<std::complex<double>, base_device::
   protected:
     ModuleDFPT::DFPT_PW *dfpt_ = nullptr;
 
+    ///< Output-generation state machine: owns the unique run identity,
+    ///< the staging directory and the Complete/Failed markers so an
+    ///< interrupted or failed run never leaves a stale Complete marker
     ModuleDFPT::DFPT_RunSession dfpt_session_;
 
     ///< first-order XC kernel adapter over elecstate::PotXC_FDM (C7),
