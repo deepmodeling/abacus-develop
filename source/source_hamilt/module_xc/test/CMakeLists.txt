@@ -1,3 +1,6 @@
+# These targets compile an XC evaluator without the plane-wave basis, so they take the empty rVV10 hooks.
+abacus_disable_feature_definitions(__RVV10)
+
 addtest(
   TARGET MODULE_HAMILT_RpaCutoffConfig
   LIBS parameter base device
