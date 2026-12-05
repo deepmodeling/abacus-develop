@@ -28,7 +28,8 @@ smearing_sigma    0.01
 
 #Parameters (5.Initial charge)
 init_chg          file    # scf: change to atomic (no need to read charge file)
-read_file_dir     ./    # scf: comment out (used with init_chg)
+init_occ_mat      1    # scf: comment out (only for nscf to read occupation matrix)
+read_file_dir     ./    # scf: comment out (used with init_chg/init_occ_mat)
 
 #Parameters (6.Output)
 out_chg           0    # scf: change to 1 (output charge density for subsequent nscf)
