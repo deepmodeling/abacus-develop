@@ -14,8 +14,3 @@ Electronic Properties and Outputs
    density_matrix
    position_matrix
    Berry_phase
-
-.. toctree::
-   :caption: DFPT
-
-   dfpt_convergence

@@ -1,4 +1,4 @@
-# DFPT response convergence
+# Converging DFPT
 
 A converged ground state is followed by separate response calculations.
 `dfpt_conv_thr` controls the outer density or screening-potential fixed-point
