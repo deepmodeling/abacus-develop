@@ -644,6 +644,9 @@ list(
   device_srcs
   source_pw/module_pwdft/kernels/projector_gradient_op.cpp
   source_pw/module_pwdft/kernels/nonlocal_op.cpp
+  source_pw/module_rt/kernels/ion_pi_op.cpp
+  source_pw/module_rt/kernels/nl_current_op.cpp
+  source_pw/module_rt/kernels/ion_deriv_op.cpp
   source_pw/module_pwdft/kernels/veff_op.cpp
   source_pw/module_pwdft/kernels/ekinetic_op.cpp
   source_pw/module_pwdft/kernels/meta_op.cpp
@@ -678,6 +681,9 @@ if(USE_CUDA)
     device_srcs
     source_pw/module_pwdft/kernels/cuda/projector_gradient_op.cu
     source_pw/module_pwdft/kernels/cuda/nonlocal_op.cu
+    source_pw/module_rt/kernels/cuda/ion_pi_op.cu
+    source_pw/module_rt/kernels/cuda/nl_current_op.cu
+    source_pw/module_rt/kernels/cuda/ion_deriv_op.cu
     source_pw/module_pwdft/kernels/cuda/veff_op.cu
     source_pw/module_pwdft/kernels/cuda/ekinetic_op.cu
     source_pw/module_pwdft/kernels/cuda/meta_op.cu
@@ -685,10 +691,12 @@ if(USE_CUDA)
     source_pw/module_pwdft/kernels/cuda/onsite_op.cu
     source_basis/module_pw/kernels/cuda/pw_op.cu
     source_hsolver/kernels/cuda/hegvd_op.cu
+    source_hsolver/kernels/cuda/fixed_overlap.cu
     source_hsolver/kernels/cuda/bpcg_kernel_op.cu
     source_hsolver/kernels/cuda/ppcg_kernel_op.cu
     source_hsolver/module_linalg/kernels/cuda/linear_op.cu
     source_estate/kernels/cuda/elecstate_op.cu
+    source_estate/kernels/cuda/hartree_op.cu
     source_base/module_device/cuda/memory_op.cu
     source_pw/module_pwdft/kernels/cuda/force_op.cu
     source_pw/module_pwdft/kernels/cuda/stress_op.cu
@@ -699,6 +707,7 @@ if(USE_CUDA)
     source_base/kernels/cuda/math_kernel_op.cu
     source_base/kernels/cuda/math_kernel_op_vec.cu
     source_hamilt/module_xc/kernels/cuda/xc_functional_op.cu
+    source_hamilt/module_xc/kernels/cuda/ncgga_sf_op.cu
     source_pw/module_ofdft/kernels/cuda/kedf_wt_gpu.cu
     source_pw/module_pwdft/kernels/cuda/cal_density_real_op.cu
     source_pw/module_pwdft/kernels/cuda/mul_potential_op.cu
@@ -718,6 +727,9 @@ if(USE_ROCM)
     STATIC
     source_pw/module_pwdft/kernels/rocm/projector_gradient_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/nonlocal_op.hip.cu
+    source_pw/module_rt/kernels/rocm/ion_pi_op.hip.cu
+    source_pw/module_rt/kernels/rocm/nl_current_op.hip.cu
+    source_pw/module_rt/kernels/rocm/ion_deriv_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/veff_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/ekinetic_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/meta_op.hip.cu
@@ -819,6 +831,7 @@ if(ENABLE_LCAO)
             gint
             hcontainer
             numerical_atomic_orbitals
+            op
             lr
             rdmft)
   if(ENABLE_LIBRI)
@@ -850,6 +863,14 @@ target_link_libraries(${ABACUS_BIN_NAME} PRIVATE abacus::link_libs)
 
 # Torch includes some LAPACK routines, but with floating-point exceptions.
 if(ENABLE_MLALGO OR DEFINED Torch_DIR)
+  # Direct Torch entries precede transitive interface dependencies in the final
+  # link line. Keep MKL explicit here so BLAS does not bind to Torch's bundled
+  # implementation while also using the external MKL threading runtime.
+  if(MKL_FOUND)
+    get_target_property(_deepks_mkl_link abacus::mkl INTERFACE_LINK_LIBRARIES)
+    target_link_libraries(${ABACUS_BIN_NAME} PRIVATE ${_deepks_mkl_link})
+    unset(_deepks_mkl_link)
+  endif()
   target_link_libraries(${ABACUS_BIN_NAME} PRIVATE ${TORCH_LIBRARIES})
 endif()
 
@@ -862,6 +883,8 @@ abacus_apply_build_options(${ABACUS_BIN_NAME})
 # available. Unit tests are added by source subdirectories through AddTest().
 if(BUILD_TESTING)
   add_subdirectory("${ABACUS_TEST_DIR}" "${PROJECT_BINARY_DIR}/tests")
+  add_subdirectory("${PROJECT_SOURCE_DIR}/interfaces/Wannier90_interface"
+                   "${PROJECT_BINARY_DIR}/interfaces/Wannier90_interface")
 endif()
 
 install(PROGRAMS ${ABACUS_BIN_PATH} TYPE BIN)

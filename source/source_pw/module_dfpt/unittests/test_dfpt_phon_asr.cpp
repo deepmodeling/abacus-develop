@@ -6,6 +6,7 @@
 
 #include "dfpt_test_tool.h"
 #include "source_base/complexmatrix.h"
+#include "source_base/matrix3.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/qlist.h"

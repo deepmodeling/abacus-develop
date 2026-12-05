@@ -13,6 +13,7 @@ void ReadInput::item_elec_stru()
     {
         Input_Item item("basis_type");
         item.domain.set_choices({"pw", "lcao", "lcao_in_pw"});
+        item.add_choice_requirement({"pw", "lcao_in_pw"}, "bx==1 and by==1 and bz==1");
         item.annotation = "PW; LCAO in pw; LCAO";
         item.category = "Electronic structure";
         item.type = "String";
@@ -79,7 +80,7 @@ If you set ks_solver=`genelpa` for basis_type=`pw`, the program will stop with a
 
 Then the user has to correct the input file and restart the calculation.)";
         item.default_value = R"(
-    - PW basis: cg.
+    - PW basis: dav_subspace.
     - LCAO basis:
         - genelpa (if compiling option `ENABLE_ELPA` has been set)
         - lapack (if compiling option `ENABLE_MPI` has not been set)
@@ -92,8 +93,8 @@ Then the user has to correct the input file and restart the calculation.)";
             {
                 if (para.input.basis_type == "pw")
                 {
-                    para.input.ks_solver = "cg";
-                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cg");
+                    para.input.ks_solver = "dav_subspace";
+                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "dav_subspace");
                 }
                 else if (para.input.basis_type == "lcao")
                 {
@@ -304,6 +305,8 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("dft_functional");
+        item.add_choice_requirement({"hf", "pbe0"}, "rdmft_power_alpha==1");
+        item.add_choice_requirement({"muller"}, "rdmft_power_alpha==0.5");
         item.annotation = "exchange correlation functional";
         item.category = "Electronic structure";
         item.type = "String";
@@ -335,8 +338,9 @@ The other way is only available when compiling with LIBXC, and it allows for sup
         item.type = "String";
         item.description = "Selects CPU or CUDA evaluation of the Libxc LDA/GGA potential, including the "
                            "semilocal part of HSE. GPU evaluation requires ABACUS built with ENABLE_LIBXC_CUDA=ON "
-                           "and CUDA-enabled Libxc >= 7.1.0. Built-in functionals, meta-GGA, response kernels and "
-                           "separate force/stress evaluations retain their CPU implementation.";
+                           "and CUDA-enabled Libxc >= 7.1.0. Built-in functionals (except noncollinear PBE "
+                           "potential evaluation when the density PW basis runs on CUDA), meta-GGA, response "
+                           "kernels and separate force/stress evaluations retain their CPU implementation.";
         item.default_value = "cpu";
         read_sync_string(input.device_xc);
         this->add_item(item);
@@ -840,12 +844,6 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.default_value = "100";
         item.unit = "";
         read_sync_int(input.scf_nmax);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "nscf")
-            {
-                para.input.scf_nmax = 1;
-            }
-        };
         this->add_item(item);
     }
     {
@@ -1271,15 +1269,6 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.bx);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.basis_type == "pw" || para.input.basis_type == "lcao_in_pw"
-                || para.input.calculation == "get_wf")
-            {
-                para.input.bx = 1;
-                para.input.by = 1;
-                para.input.bz = 1;
-            }
-        };
         this->add_item(item);
     }
     {

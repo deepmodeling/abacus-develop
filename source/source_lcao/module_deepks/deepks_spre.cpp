@@ -120,15 +120,15 @@ void DeePKS_domain::cal_gdmepsl(const int nks,
                                     {
                                         for (int jpol = ipol; jpol < 3; jpol++)
                                         {
-                                            accessor[mm][inl][m2][m1]
-                                                += ucell.lat0 * *dm_current
-                                                   * (grad_overlap_2[jpol]->get_value(col_indexes[iw2], ib + m2)
-                                                      * overlap_1->get_value(row_indexes[iw1], ib + m1) * r2[ipol]);
-                                            accessor[mm][inl][m2][m1]
-                                                += ucell.lat0 * *dm_current
-                                                   * (overlap_2->get_value(col_indexes[iw2], ib + m1)
-                                                      * grad_overlap_1[jpol]->get_value(row_indexes[iw1], ib + m2)
-                                                      * r1[ipol]);
+                                            accessor[mm][inl][m2][m1] +=
+                                                ucell.lat0 * *dm_current *
+                                                (grad_overlap_2[ipol]->get_value(col_indexes[iw2], ib + m2) *
+                                                    overlap_1->get_value(row_indexes[iw1], ib + m1) * r2[jpol]);
+                                            accessor[mm][inl][m2][m1] +=
+                                                ucell.lat0 * *dm_current *
+                                                (overlap_2->get_value(col_indexes[iw2], ib + m1) *
+                                                    grad_overlap_1[ipol]->get_value(row_indexes[iw1], ib + m2) *
+                                                    r1[jpol]);
                                             mm++;
                                         }
                                     }
@@ -222,5 +222,22 @@ template void DeePKS_domain::cal_gdmepsl<std::complex<double>>(const int nks,
                                                                const Parallel_Orbitals& pv,
                                                                const Grid_Driver& GridD,
                                                                torch::Tensor& gdmepsl);
+
+// For deepks_grad: generate the virial metric A^T A with A = flat(gvepsl).
+void DeePKS_domain::cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor &gvepsl_square)
+{
+    ModuleBase::TITLE("DeePKS_domain", "cal_gvepsl_square");
+    ModuleBase::timer::start("DeePKS_domain", "cal_gvepsl_square");
+
+    if (gvepsl.defined())
+    {
+        const int64_t nrows = gvepsl.size(0);
+        const torch::Tensor values = gvepsl.to(torch::kFloat64);
+        const torch::Tensor flat = values.reshape({nrows, values.numel() / nrows});
+        gvepsl_square = flat.t().mm(flat);
+    }
+
+    ModuleBase::timer::end("DeePKS_domain", "cal_gvepsl_square");
+}
 
 #endif

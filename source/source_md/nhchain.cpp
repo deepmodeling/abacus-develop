@@ -6,6 +6,8 @@
 #endif
 #include "source_base/timer.h"
 
+#include <sstream>
+
 Nose_Hoover::Nose_Hoover(
     const MD_para &mdp_in,
     const bool cal_stress_in,
@@ -160,13 +162,12 @@ Nose_Hoover::~Nose_Hoover()
     }
 }
 
-void Nose_Hoover::setup(
-    ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp)
+void Nose_Hoover::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("Nose_Hoover", "setup");
     ModuleBase::timer::start("Nose_Hoover", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
 
     /// determine target temperature
     t_target = MD_func::target_temp(step_ + step_rst_, mdp.md_nstep, md_tfirst, md_tlast);
@@ -255,6 +256,7 @@ void Nose_Hoover::first_half(std::ofstream &ofs)
     /// perform half-step update of vel due to atomic force
     MD_base::update_vel();
 
+    const ModuleBase::Matrix3 initial_inverse = mdcell.GT();
     if (npt_flag)
     {
         /// perform half-step update of volume
@@ -268,6 +270,29 @@ void Nose_Hoover::first_half(std::ofstream &ofs)
     {
         /// perform half-step update of volume
         update_volume(ofs);
+
+        const double default_pfreq = mdp.default_pfreq();
+        if (my_rank == 0 && mdp.md_pfreq > default_pfreq)
+        {
+            // With lattice vectors in rows, a Cartesian row vector transforms as r_new = r_old * deformation.
+            const ModuleBase::Matrix3 deformation = initial_inverse * mdcell.latvec();
+            const ModuleBase::Matrix3 identity;
+            const ModuleBase::Matrix3 change = deformation - identity;
+            const double max_change = change.to_matrix().absmax();
+            const double volume_ratio = std::abs(deformation.Det());
+            if (max_change > 0.01 && std::isfinite(max_change) && std::isfinite(volume_ratio))
+            {
+                std::ostringstream warning;
+                warning << "WARNING: Large NPT cell deformation at MD step " << step_ + step_rst_ + 1
+                        << ": max component change = " << 100 * max_change << "%, V_new/V_old = " << volume_ratio
+                        << ". Check md_pfreq = " << mdp.md_pfreq << " fs^-1 (default " << default_pfreq
+                        << " fs^-1 for md_dt = " << mdp.md_dt
+                        << " fs). Check the initial lattice and atomic positions. Consider relaxation before NPT.";
+                const std::string message = warning.str();
+                ofs << message << std::endl;
+                std::cout << message << std::endl;
+            }
+        }
     }
 
     ModuleBase::timer::end("Nose_Hoover", "first_half");
@@ -608,7 +633,17 @@ void Nose_Hoover::baro_thermo()
 
             /// update rescale factor of lattice velocity
             scale *= exp(-v_peta[0] * delta / 2.0);
+            if (!std::isfinite(scale) || scale <= 0.0)
+            {
+                 ModuleBase::WARNING_QUIT("Nose_Hoover::baro_thermo",
+                                          "Invalid NPT barostat velocity scale. Check md_pfreq and md_dt.");
+            }
             kecurrent = ke_omega * scale * scale;
+            if (!std::isfinite(kecurrent))
+            {
+                 ModuleBase::WARNING_QUIT("Nose_Hoover::baro_thermo",
+                                          "Non-finite NPT barostat kinetic energy. Check md_pfreq and md_dt.");
+            }
 
             /// propogate g_peta
             g_peta[0] = (kecurrent - lkt_press) / mass_peta[0];
@@ -623,7 +658,7 @@ void Nose_Hoover::baro_thermo()
                 factor = exp(-v_peta[m + 1] * delta / 8.0);
                 v_peta[m] *= factor;
                 g_peta[m] = (mass_peta[m - 1] * v_peta[m - 1] * v_peta[m - 1] - t_target) / mass_peta[m];
-                v_peta[m] += g_eta[m] * delta / 4.0;
+                v_peta[m] += g_peta[m] * delta / 4.0;
                 v_peta[m] *= factor;
             }
         }

@@ -429,8 +429,9 @@ void Overlap<OperatorLCAO<TK, TR>>::output_SR_async_csr(const int istep,
         ofs << "Matrix number of S_async(R): " << SR_async_serial.size_R_loop() << std::endl;
 
         // Write matrix data in CSR format
+        const double unit_conversion = 1.0;
         const double sparse_threshold = 1e-10;
-        Output_HContainer<TR> output_handler(&SR_async_serial, ofs, sparse_threshold, precision);
+        Output_HContainer<TR> output_handler(&SR_async_serial, ofs, unit_conversion, sparse_threshold, precision);
         output_handler.write();
 
         ofs.close();

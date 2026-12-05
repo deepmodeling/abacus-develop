@@ -1,6 +1,7 @@
 #include "elecstate_tools.h"
 
 #include "occupy.h"
+#include "source_base/global_function.h"
 #include "source_base/module_parallel/para_band_output.h"
 #include "source_base/module_parallel/para_bridge.h"
 #include "source_base/parallel_reduce.h"
@@ -9,7 +10,7 @@
 
 namespace elecstate
 {
-void calEBand(const ModuleBase::matrix& ekb, const ModuleBase::matrix& wg, fenergy& f_en)
+void calEBand(const ModuleBase::matrix &ekb, const ModuleBase::matrix &wg, fenergy &f_en)
 {
     ModuleBase::TITLE("ElecState", "calEBand");
     // Each rank accumulates the contribution from its local k-points and bands.
@@ -34,19 +35,22 @@ void calEBand(const ModuleBase::matrix& ekb, const ModuleBase::matrix& wg, fener
     return;
 }
 
-void calculate_weights(const ModuleBase::matrix& ekb,
-                       ModuleBase::matrix& wg,
-                       const K_Vectors* klist,
-                       Efermi& eferm,
-                       fenergy& f_en,
-                       std::vector<double>& nelec_spin,
-                       const int global_nbands,
-                       const bool skip_weights)
+void calculate_weights(
+    const ModuleBase::matrix &ekb,
+    ModuleBase::matrix &wg,
+    const K_Vectors *klist,
+    Efermi &eferm,
+    fenergy &f_en,
+    std::vector<double> &nelec_spin,
+    const int global_nbands,
+    const bool skip_weights)
 {
     ModuleBase::TITLE("ElecState", "calculate_weights");
     // Preserve occupations supplied through ocp_set instead of recomputing them.
     if (skip_weights == true)
+    {
         return;
+    }
 
     const int nbands = ekb.nc;
     const int nks = ekb.nr;
@@ -59,18 +63,21 @@ void calculate_weights(const ModuleBase::matrix& ekb,
         const int band_offset = band_output.local_offset();
         if (PARAM.globalv.two_fermi)
         {
-            Occupy::iweights(nks, klist->wk, nbands, band_offset, nelec_spin[0], ekb, eferm.ef_up, wg, 0, klist->isk,
-                             PARAM.inp.nspin);
-            Occupy::iweights(nks, klist->wk, nbands, band_offset, nelec_spin[1], ekb, eferm.ef_dw, wg, 1, klist->isk,
-                             PARAM.inp.nspin);
+            Occupy::iweights(
+                nks, klist->wk, nbands, band_offset, nelec_spin[0], ekb, eferm.ef_up, wg, 0, klist->isk,
+                PARAM.inp.nspin);
+            Occupy::iweights(
+                nks, klist->wk, nbands, band_offset, nelec_spin[1], ekb, eferm.ef_dw, wg, 1, klist->isk,
+                PARAM.inp.nspin);
             // ef = ( ef_up + ef_dw ) / 2.0_dp need??? mohan add 2012-04-16
             // Keep independent Fermi levels for the two spin channels.
         }
         else
         {
             // A spin selector of -1 requests the combined-spin occupation path.
-            Occupy::iweights(nks, klist->wk, nbands, band_offset, PARAM.inp.nelec, ekb, eferm.ef, wg, -1, klist->isk,
-                             PARAM.inp.nspin);
+            Occupy::iweights(
+                nks, klist->wk, nbands, band_offset, PARAM.inp.nelec, ekb, eferm.ef, wg, -1, klist->isk,
+                PARAM.inp.nspin);
         }
     }
     else if (Occupy::use_gaussian_broadening)
@@ -79,47 +86,20 @@ void calculate_weights(const ModuleBase::matrix& ekb,
         {
             double demet_up = 0.0;
             double demet_dw = 0.0;
-            Occupy::gweights(nks,
-                             klist->wk,
-                             nbands,
-                             nelec_spin[0],
-                             Occupy::gaussian_parameter,
-                             Occupy::gaussian_type,
-                             ekb,
-                             eferm.ef_up,
-                             demet_up,
-                             wg,
-                             0,
-                             klist->isk);
-            Occupy::gweights(nks,
-                             klist->wk,
-                             nbands,
-                             nelec_spin[1],
-                             Occupy::gaussian_parameter,
-                             Occupy::gaussian_type,
-                             ekb,
-                             eferm.ef_dw,
-                             demet_dw,
-                             wg,
-                             1,
-                             klist->isk);
+            Occupy::gweights(
+                nks, klist->wk, nbands, nelec_spin[0], Occupy::gaussian_parameter, Occupy::gaussian_type, ekb,
+                eferm.ef_up, demet_up, wg, 0, klist->isk);
+            Occupy::gweights(
+                nks, klist->wk, nbands, nelec_spin[1], Occupy::gaussian_parameter, Occupy::gaussian_type, ekb,
+                eferm.ef_dw, demet_dw, wg, 1, klist->isk);
             f_en.demet = demet_up + demet_dw;
         }
         else
         {
             // A spin selector of -1 requests the combined-spin occupation path.
-            Occupy::gweights(nks,
-                             klist->wk,
-                             nbands,
-                             PARAM.inp.nelec,
-                             Occupy::gaussian_parameter,
-                             Occupy::gaussian_type,
-                             ekb,
-                             eferm.ef,
-                             f_en.demet,
-                             wg,
-                             -1,
-                             klist->isk);
+            Occupy::gweights(
+                nks, klist->wk, nbands, PARAM.inp.nelec, Occupy::gaussian_parameter, Occupy::gaussian_type, ekb,
+                eferm.ef, f_en.demet, wg, -1, klist->isk);
         }
 #ifdef __MPI
         // demet is accumulated independently on every k-point and band partition.
@@ -135,12 +115,13 @@ void calculate_weights(const ModuleBase::matrix& ekb,
     return;
 }
 
-void fixed_weights(const std::vector<double>& ocp_kb,
-                   const int& nbands,
-                   const double& nelec,
-                   const K_Vectors* klist,
-                   ModuleBase::matrix& wg,
-                   bool& skip_weights)
+void fixed_weights(
+    const std::vector<double> &ocp_kb,
+    const int &nbands,
+    const double &nelec,
+    const K_Vectors *klist,
+    ModuleBase::matrix &wg,
+    bool &skip_weights)
 {
     assert(nbands > 0);
     assert(nelec > 0.0);
@@ -151,7 +132,8 @@ void fixed_weights(const std::vector<double>& ocp_kb,
     const std::size_t expected_size = static_cast<std::size_t>(klist->get_nkstot()) * static_cast<std::size_t>(nbands);
     if (expected_size != ocp_kb.size())
     {
-        ModuleBase::WARNING_QUIT("ElecState::fixed_weights", "size of occupation array is wrong , please check ocp_set");
+        ModuleBase::WARNING_QUIT(
+            "ElecState::fixed_weights", "size of occupation array is wrong , please check ocp_set");
     }
 
     double num_elec = 0.0;
@@ -162,7 +144,8 @@ void fixed_weights(const std::vector<double>& ocp_kb,
 
     if (std::abs(num_elec - nelec) > ne_thr)
     {
-        ModuleBase::WARNING_QUIT("ElecState::fixed_weights", "total number of occupations is wrong , please check ocp_set");
+        ModuleBase::WARNING_QUIT(
+            "ElecState::fixed_weights", "total number of occupations is wrong , please check ocp_set");
     }
 
     // Translate this rank's local k-point and band indices into ocp_kb indices.
@@ -184,8 +167,8 @@ void fixed_weights(const std::vector<double>& ocp_kb,
         {
             // Taoni fix ocp_set under kpar and bndpar on 2026-08-21
             const int global_band = band_offset + ib;
-            const std::size_t occupation_index
-                = static_cast<std::size_t>(global_k) * static_cast<std::size_t>(nbands) + static_cast<std::size_t>(global_band);
+            const std::size_t occupation_index = static_cast<std::size_t>(global_k) * static_cast<std::size_t>(nbands) +
+                                                 static_cast<std::size_t>(global_band);
             wg(ik, ib) = ocp_kb[occupation_index];
         }
     }

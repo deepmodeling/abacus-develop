@@ -292,16 +292,17 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         const char uplo = 'U';
         CHECK_CUDA(cudaMemcpy(eigen_vec, Mat_A, sizeof(T) * dim * lda, cudaMemcpyDeviceToDevice));
 
-        // prevent B from being overwritten by Cholesky
-        T *d_B_backup = nullptr;
-        CHECK_CUDA(cudaMalloc(&d_B_backup, sizeof(T) * dim * lda));
-        CHECK_CUDA(cudaMemcpy(d_B_backup, Mat_B, sizeof(T) * dim * lda, cudaMemcpyDeviceToDevice));
+        // prevent B from being overwritten by Cholesky; held by RAII so the
+        // backup is also released when hegvd throws and the caller recovers
+        T *raw_d_B_backup = nullptr;
+        CHECK_CUDA(cudaMalloc(&raw_d_B_backup, sizeof(T) * dim * lda));
+        const cuSolverConnector::unique_cuda_ptr<T> d_B_backup(raw_d_B_backup);
+        CHECK_CUDA(cudaMemcpy(d_B_backup.get(), Mat_B, sizeof(T) * dim * lda, cudaMemcpyDeviceToDevice));
 
         cuSolverConnector::hegvd(cusolver_handle, itype, jobz, uplo, dim,
                 eigen_vec, lda,
-                d_B_backup, lda,
+                d_B_backup.get(), lda,
                 eigen_val);
-        CHECK_CUDA(cudaFree(d_B_backup));
     }
 };
 

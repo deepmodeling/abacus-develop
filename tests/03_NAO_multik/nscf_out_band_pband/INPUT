@@ -13,7 +13,6 @@ gamma_only        0
 #Parameters (2.Iteration)
 ecutwfc           20
 scf_thr           1e-8
-scf_nmax          100
 
 #out_chg       1
 init_chg          file

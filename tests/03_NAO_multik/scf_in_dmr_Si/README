@@ -1,1 +1,3 @@
-test dojo-soc pseudopotential for Si and read density matrix (real space) to restart scf calculations 
+Test init_chg=dm: restart scf from real-space DM (dojo-soc pseudopotential, Si).
+System Si2 (2 atoms); calc=scf, symmetry=0, force, stress, ecutwfc=5, Gamma 1x2x3.
+Files - inputs: dmrs1_nao.csr; refs: result.ref.

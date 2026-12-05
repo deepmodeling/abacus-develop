@@ -79,15 +79,30 @@ run_mat_props() {
     # orbital tables, so a case that enables out_mat_l must write all three
     # components next to the overlap matrix.
     if ! test -z "$has_mat_l" && [ "${has_mat_l%% *}" == "1" ]; then
-      lxref=lx_nao.csr.ref
-      lxcal=OUT.autotest/lx_nao.csr
-      lyref=ly_nao.csr.ref
-      lycal=OUT.autotest/ly_nao.csr
-      lzref=lz_nao.csr.ref
-      lzcal=OUT.autotest/lz_nao.csr
+      lxref=lrx_nao.csr.ref
+      lxcal=OUT.autotest/lrx_nao.csr
+      lyref=lry_nao.csr.ref
+      lycal=OUT.autotest/lry_nao.csr
+      lzref=lrz_nao.csr.ref
+      lzcal=OUT.autotest/lrz_nao.csr
       record_compare_result "$props_result_file" "CompareLx_pass" "$lxref" "$lxcal" 8
       record_compare_result "$props_result_file" "CompareLy_pass" "$lyref" "$lycal" 8
       record_compare_result "$props_result_file" "CompareLz_pass" "$lzref" "$lzcal" 8
+    fi
+
+    # Momentum operator matrices are optional in get_s. They are built from the
+    # orbital tables and pseudopotential projectors, so a case that enables
+    # out_mat_p must write all three components next to the overlap matrix.
+    if ! test -z "$has_mat_p" && [ "${has_mat_p%% *}" == "1" ]; then
+      pxref=prx_nao.csr.ref
+      pxcal=OUT.autotest/prx_nao.csr
+      pyref=pry_nao.csr.ref
+      pycal=OUT.autotest/pry_nao.csr
+      pzref=prz_nao.csr.ref
+      pzcal=OUT.autotest/prz_nao.csr
+      record_compare_result "$props_result_file" "ComparePx_pass" "$pxref" "$pxcal" 8
+      record_compare_result "$props_result_file" "ComparePy_pass" "$pyref" "$pycal" 8
+      record_compare_result "$props_result_file" "ComparePz_pass" "$pzref" "$pzcal" 8
     fi
   fi
 
@@ -299,20 +314,34 @@ run_mat_props() {
   fi
 
   #-----------------------------------
+  # EXX restart Hexx(R) CSR files
+  #-----------------------------------
+  # Written by out_mat_exx. The checked-in references carry the same E_exx
+  # annotation as the output, so a numeric file comparison at 1e-8 suffices.
+  if ! test -z "$has_exx_csr" && [ "$has_exx_csr" == 1 ]; then
+    python3 $COMPARE_SCRIPT hrs1_exx.csr.ref OUT.autotest/hrs1_exx.csr 8
+    echo "CompareEXX1_pass $?" >> $props_result_file
+    if ! test -z "$nspin" && [ "$nspin" -eq 2 ]; then
+      python3 $COMPARE_SCRIPT hrs2_exx.csr.ref OUT.autotest/hrs2_exx.csr 8
+      echo "CompareEXX2_pass $?" >> $props_result_file
+    fi
+  fi
+
+  #-----------------------------------
   # H(R), S(R), and DM(R) matrices in NPZ format
   #-----------------------------------
   if { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } || { ! test -z "$out_hsr_npz" && [ "$out_hsr_npz" == 1 ]; }; then
     run_and_record_status "$props_result_file" "OutputSRNPZ_pass" test -f OUT.autotest/sr_nao.npz
   fi
 
-  if { ! test -z "$out_hr_npz" && [ "$out_hr_npz" == 1 ]; } ||
-    { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } ||
+  if { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } ||
     { ! test -z "$out_hsr_npz" && [ "$out_hsr_npz" == 1 ]; }; then
     run_and_record_status "$props_result_file" "OutputHRNPZ_pass" test -f OUT.autotest/hrs1_nao.npz
   fi
 
-  if ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; then
-    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/output_DM0.npz
+  if { ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; } ||
+    { ! test -z "$out_dmr" && [ "$out_dmr" == 2 ]; }; then
+    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/dmrs1_nao.npz
   fi
 
   #-----------------------------------

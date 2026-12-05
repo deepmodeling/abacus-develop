@@ -484,6 +484,12 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     return this->prepare_input(param);
 }
 
+bool ReadInput::is_explicit(const std::string& label) const
+{
+    return std::any_of(readvalue_items.begin(), readvalue_items.end(),
+                       [&label](const Input_Item* item) { return item->label == label; });
+}
+
 std::string ReadInput::prepare_input(Parameter& param)
 {
     // Validate original tokens before any reader or default hook can discard
@@ -494,12 +500,14 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos and out_mat_xc take one or two tokens. Their vector domains skip the
-    // whole-token validation of the scalar readers, so check that every supplied
-    // token is a complete value before any read hook runs.
+    // out_dos, out_mat_xc, out_mat_p and out_mat_exx take one or two tokens.
+    // Their vector domains skip the whole-token validation of the scalar
+    // readers, so check that every supplied token is a complete value before
+    // any read hook runs.
     for (const ModuleIO::Input_Item* item : this->readvalue_items)
     {
-        const bool starts_with_boolean = item->label == "out_mat_xc";
+        const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p"
+            || item->label == "out_mat_exx";
         if (!starts_with_boolean && item->label != "out_dos")
         {
             continue;
@@ -548,14 +556,40 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
     }
 
-    // 2) reset this value when some conditions are met
-    //    e.g. if (calulation_type == "nscf") then set "init_chg" to "file".
+    InputValues values;
+    const auto snapshot_values = [&]() {
+        for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+        {
+            if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+        }
+    };
+    snapshot_values();
+
+    // Resolve each selector before applying its requirements, in registration order.
+    // For example, calculation supplies scf_nmax before out_freq_elec reads it;
+    // symmetry and EXX correction expand their automatic values before selecting rules.
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
         if (resetvalue_item->reset_value != nullptr) 
         {
             resetvalue_item->reset_value(*resetvalue_item, param);
+            snapshot_values();
+        }
+        const std::vector<AvailabilityCondition> defaults = resetvalue_item->domain.choice_defaults(values);
+        for (const AvailabilityCondition& required : defaults)
+        {
+            if (is_explicit(required.param)) { continue; }
+            const std::vector<std::pair<std::string, Input_Item>>::const_iterator target = std::find_if(
+                input_lists.begin(), input_lists.end(),
+                [&required](const std::pair<std::string, Input_Item>& entry) { return entry.first == required.param; });
+            Input_Item default_input(target->second);
+            default_input.str_values = required.values;
+            default_input.read_value(default_input, param);
+            const InputValue resolved = default_input.domain.value(param);
+            values[required.param] = resolved;
+            const std::string rendered = resolved.format();
+            ModuleBase::GlobalFunc::AUTO_SET(required.param, rendered);
         }
     }
 
@@ -563,6 +597,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     this->normalize_occ_mat_options(param);
     this->normalize_out_eband_alias(param);
     this->normalize_td_output_frequency(param);
+    this->normalize_dm_output_options(param);
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
@@ -572,6 +607,11 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         errors += "Invalid INPUT parameter 'out_mat_l': nspin = 4 is not supported because only the scalar "
                   "(npol = 1) angular-momentum block can be written; set out_mat_l to 0.\n";
+    }
+    if (param.input.nspin == 4 && param.input.out_mat_p[0] != 0)
+    {
+        errors += "Invalid INPUT parameter 'out_mat_p': nspin = 4 is not supported because the momentum matrix "
+                  "is written as a scalar (npol = 1) block; set out_mat_p to 0.\n";
     }
 
     // The dense text body writer asserts a positive precision. These checks run
@@ -592,12 +632,7 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.\n";
     }
 
-    // Snapshot typed effective values once for shared domain and dependency checks.
-    InputValues values;
-    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
-    {
-        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
-    }
+    snapshot_values();
 
     // Evaluate requirements with explicit values taking precedence over defaults,
     // so a reset cannot hide a conflicting user request.
@@ -606,9 +641,13 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         requested_values[supplied.first] = supplied.second;
     }
+
+    // Legacy validation-only rules still inspect the original request. New rules
+    // preserve explicit targets above and validate the effective configuration below,
+    // allowing documented automatic values and aliases to finish normalizing.
     for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
     {
-        errors += entry.second.domain.validate_requirements(entry.first, requested_values);
+        errors += entry.second.domain.validate_requirements(entry.first, requested_values, false);
     }
     if (!errors.empty()) { return errors; }
 
@@ -679,7 +718,6 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     const bool out_hsr_is_read = item_is_read("out_hsr");
     const bool out_mat_hs2_is_read = item_is_read("out_mat_hs2");
     const bool out_hsr_npz_is_read = item_is_read("out_hsr_npz");
-    param.input.out_hsr_npz_compat = false;
     if (out_hsr_is_read)
     {
         if (out_mat_hs2_is_read || out_hsr_npz_is_read)
@@ -693,7 +731,6 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     else if (param.input.out_mat_hs2[0] != 0)
     {
         param.input.out_hsr = param.input.out_mat_hs2;
-        param.input.out_hsr_npz_compat = param.input.out_hsr_npz;
     }
     else if (param.input.out_hsr_npz)
     {
@@ -800,6 +837,41 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
     }
 }
 
+void ReadInput::normalize_dm_output_options(Parameter& param)
+{
+    const auto item_is_read = [this](const std::string& label) {
+        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
+            this->input_lists.begin(),
+            this->input_lists.end(),
+            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
+        return item != this->input_lists.end() && item->second.is_read();
+    };
+
+    // out_dm_npz is the legacy spelling of out_dmr with format 2. It is mapped
+    // to the canonical parameter so that a single code path writes the npz
+    // matrices; the canonical out_dmr wins when both are present.
+    if (!item_is_read("out_dm_npz"))
+    {
+        return;
+    }
+    ModuleBase::WARNING("ReadInput", "out_dm_npz is deprecated; use out_dmr 2 instead");
+    if (item_is_read("out_dmr"))
+    {
+        ModuleBase::WARNING("ReadInput", "both out_dmr and out_dm_npz are set; out_dmr takes precedence");
+        return;
+    }
+    // Match the out_dmr reset rule: wavefunction/partial-charge runs do not
+    // write DM(R), so the alias must not turn it back on.
+    if (param.input.calculation == "get_wf" || param.input.calculation == "get_pchg")
+    {
+        return;
+    }
+    if (param.input.out_dm_npz_compat)
+    {
+        param.input.out_dmr[0] = 2;
+    }
+}
+
 void ReadInput::write_txt_input(const Parameter& param, const std::string& filename)
 {
     ModuleBase::TITLE("ReadInput", "write_txt_input");
@@ -811,8 +883,18 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
     for (std::pair<std::string, ModuleIO::Input_Item>& item: this->input_lists)
     {
         Input_Item* p_item = &(item.second);
+        // An inactive mixed-only weight must not become explicit INPUT on reread.
+        if (p_item->label == "dftu_alpha" && param.inp.dftu_dc != "mixed")
+        {
+            continue;
+        }
         // Do not serialize an inactive internal marker as a public INPUT value.
         if (!p_item->domain.can_write(param)) { continue; }
+        if ((p_item->label == "td_efield_amp" && param.inp.td_efield_amp.empty())
+            || (p_item->label == "td_dipole_moment" && param.inp.td_dipole_moment.empty()))
+        {
+            continue;
+        }
         if (p_item->get_final_value == nullptr) {
             continue;
 }

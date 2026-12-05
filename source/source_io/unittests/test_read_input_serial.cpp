@@ -408,7 +408,7 @@ TEST_F(InputTest, RejectComplexLrForcesBeforeSCF)
     const std::string reason = "currently require gamma_only=1";
     const std::string cg = base + "cal_force 1\nlr_grad_solver cg\n";
     const std::string lapack = base + "cal_force 1\nlr_grad_solver lapack\n";
-    const std::string relax = base + "calculation relax\ncal_force 0\n";
+    const std::string relax = base + "calculation relax\n";
     expect_invalid_input("complex_force_cg_INPUT", cg, reason);
     expect_invalid_input("complex_force_lapack_INPUT", lapack, reason);
     expect_invalid_input("complex_relax_INPUT", relax, reason);
@@ -430,24 +430,79 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
     EXPECT_NO_THROW(read_parameters("deepks_freq_disabled_INPUT", "deepks_out_freq_elec 0\n", disabled_param));
     EXPECT_EQ(disabled_param.inp.deepks_out_freq_elec, 0);
 
-    expect_invalid_input("deepks_freq_negative_INPUT",
-                         "deepks_out_freq_elec -1\n",
-                         "Invalid INPUT parameter 'deepks_out_freq_elec': supplied '-1'. Expected one Integer satisfying value>=0.");
-    expect_invalid_input("deepks_freq_missing_base_INPUT",
-                         "deepks_out_freq_elec 2\n",
-                         "Requires deepks_out_base!=none");
+    expect_invalid_input(
+        "deepks_freq_negative_INPUT", "deepks_out_freq_elec -1\n",
+        "Invalid INPUT parameter 'deepks_out_freq_elec': supplied '-1'. Expected one Integer satisfying value>=0.");
+    expect_invalid_input(
+        "deepks_freq_without_labels_INPUT", "deepks_out_freq_elec 2\ndeepks_out_labels 0\n",
+        "Requires deepks_out_labels>0");
 
     Parameter enabled_param;
     testing::internal::CaptureStdout();
-    EXPECT_THROW(read_parameters("deepks_freq_enabled_INPUT",
-                                 "deepks_out_freq_elec 2\n"
-                                 "deepks_out_base pbe\n"
-                                 "deepks_out_labels 1\n",
-                                 enabled_param),
-                 std::runtime_error);
+    EXPECT_THROW(
+        read_parameters(
+            "deepks_freq_enabled_INPUT",
+            "deepks_out_freq_elec 2\n"
+            "deepks_out_labels 1\n",
+            enabled_param),
+        std::runtime_error);
     const std::string output = testing::internal::GetCapturedStdout();
     EXPECT_THAT(output, testing::HasSubstr("please compile with DeePKS"));
     EXPECT_EQ(enabled_param.inp.deepks_out_freq_elec, 2);
+}
+
+TEST_F(InputTest, ValidateGradientLabelSelection)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter param;
+    EXPECT_FALSE(param.inp.deepks_grad);
+    const auto find_item = [&](const std::string &key) -> const ModuleIO::Input_Item &
+    {
+        for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
+        {
+            if (entry.first == key)
+            {
+                return entry.second;
+            }
+        }
+        throw std::runtime_error("Unregistered parameter: " + key);
+    };
+    const auto assign = [&](const std::string &key, const std::string &value)
+    {
+        ModuleIO::Input_Item supplied(key);
+        supplied.str_values = {value};
+        const ModuleIO::Input_Item &item = find_item(key);
+        item.read_value(supplied, param);
+    };
+    const ModuleIO::Input_Item &grad = find_item("deepks_grad");
+    const ModuleIO::Input_Item &v_delta = find_item("deepks_v_delta");
+    assign("deepks_grad", "1");
+    assign("deepks_out_labels", "1");
+    EXPECT_NO_THROW(grad.check_value(grad, param));
+    assign("deepks_v_delta", "-1");
+    EXPECT_THROW(v_delta.check_value(v_delta, param), std::runtime_error);
+    assign("deepks_v_delta", "0");
+    const struct InvalidInput
+    {
+        const char *key;
+        const char *value;
+        const char *reset_value;
+    } invalid_inputs[] = {
+        {"deepks_bandgap", "1", "0"}, {"deepks_equiv", "1", "0"}, {"deepks_out_labels", "2", "1"}, {"nspin", "2", "1"}};
+    for (const InvalidInput &invalid : invalid_inputs)
+    {
+        assign(invalid.key, invalid.value);
+        EXPECT_THROW(grad.check_value(grad, param), std::runtime_error) << invalid.key;
+        assign(invalid.key, invalid.reset_value);
+    }
+    assign("deepks_grad", "0");
+    assign("deepks_v_delta", "-1");
+    EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
+    assign("deepks_grad", "1");
+    assign("deepks_out_labels", "0");
+    assign("nspin", "2");
+    EXPECT_NO_THROW(grad.check_value(grad, param));
+    EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
 }
 
 TEST_F(InputTest, ValidateDiagoProc)

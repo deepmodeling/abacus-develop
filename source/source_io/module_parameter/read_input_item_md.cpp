@@ -13,6 +13,7 @@ void ReadInput::item_md()
     {
         Input_Item item("md_type");
         item.domain.set_choices({"fire", "nve", "nvt", "npt", "langevin", "msst"});
+        item.add_requirement("md_type in [msst, npt] and calculation==md", "cal_stress==true");
         item.annotation = "choose ensemble";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -61,7 +62,7 @@ void ReadInput::item_md()
 }
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.td_dt != -1.0)
+            if (para.input.esolver_type == "tddft" && para.input.td_dt != -1.0)
             {
                 GlobalV::ofs_running << "td_dt exist, set md_dt with td_dt" << std::endl;
                 para.input.mdp.md_dt = para.input.td_dt * para.input.estep_per_md;
@@ -91,6 +92,7 @@ void ReadInput::item_md()
     }
     {
         Input_Item item("md_tfirst");
+        item.add_requirement("md_tfirst<0 and calculation==md", "init_vel==true");
         item.annotation = "temperature first";
         item.category = "Molecular dynamics";
         item.type = "Real";
@@ -155,6 +157,7 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
     }
     {
         Input_Item item("md_restart");
+        item.add_requirement("md_restart==true and calculation==md", "init_vel==true");
         item.annotation = "whether restart";
         item.category = "Molecular dynamics";
         item.type = "Boolean";
@@ -252,6 +255,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
     }
     {
         Input_Item item("md_pmode");
+        item.add_choice_requirement({"iso"}, "md_pcouple==xyz");
         item.annotation = "NPT ensemble mode: iso, aniso, tri";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -312,12 +316,6 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
 * yz: Lattice vectors y and z scale proportionally.)";
         item.default_value = "none";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.mdp.md_pmode == "iso")
-            {
-                para.input.mdp.md_pcouple = "xyz";
-            }
-        };
         read_sync_string(input.mdp.md_pcouple);
         this->add_item(item);
     }
@@ -356,13 +354,15 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.type = "Real";
         item.description = R"(The frequency of pressure oscillations during the NPT ensemble simulation. If it is too large, the pressure will fluctuate violently; if it is too small, the pressure will take a very long time to equilibrate with the atomic system.
 
+Above the default frequency, a cell deformation component exceeding 1% in one MD step triggers a warning.
+
 Note: It is a system-dependent empirical parameter. An improper choice might lead to the failure of jobs.)";
         item.default_value = "1/400/md_dt";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.mdp.md_pfreq == 0 && para.input.calculation == "md")
             {
-                para.input.mdp.md_pfreq = 1.0 / 400 / para.input.mdp.md_dt;
+                para.input.mdp.md_pfreq = para.input.mdp.default_pfreq();
             }
         };
         read_sync_double(input.mdp.md_pfreq);
