@@ -424,7 +424,9 @@ bool parse_atom_properties(std::ifstream& ifpos,
                           bool& input_sc,
                           bool& input_mag,
                           bool& input_angle1,
-                          bool& input_angle2)
+                          bool& input_angle2,
+                          bool& input_m,
+                          bool& input_v)
 {
     std::string tmpid;
     if (ifpos.fail())
@@ -467,11 +469,21 @@ bool parse_atom_properties(std::ifstream& ifpos,
         }
         if ( tmpid == "m" )
         {
+            if (input_m)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "m is repeated for the same atom.");
+            }
             ifpos >> mv.x >> mv.y >> mv.z;
+            input_m = true;
         }
         else if ( tmpid == "v" ||tmpid == "vel" || tmpid == "velocity" )
         {
+            if (input_v)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "v/vel/velocity is repeated for the same atom.");
+            }
             ifpos >> atom.vel[ia].x >> atom.vel[ia].y >> atom.vel[ia].z;
+            input_v = true;
         }
         else if ( tmpid == "mag" || tmpid == "magmom")
         {
@@ -534,7 +546,7 @@ bool parse_atom_properties(std::ifstream& ifpos,
         {
             if (input_lambda)
             {
-                ModuleBase::WARNING("read_atom_positions", "lambda is repeated for the same atom; using the last value.");
+                ModuleBase::WARNING_QUIT("read_atom_positions", "lambda is repeated for the same atom.");
             }
             double tmplam=0;
             ifpos >> tmplam;

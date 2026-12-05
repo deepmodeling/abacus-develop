@@ -260,3 +260,37 @@ TEST_F(ReadAtomsMalformedTest, Angle2RepeatedQuits)
     EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 angle2 30.0 angle2 60.0\n"),
                  "");
 }
+
+TEST_F(ReadAtomsMalformedTest, LambdaRepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 lambda 0.5 lambda 1.0\n"),
+                 "");
+}
+
+TEST_F(ReadAtomsMalformedTest, ScVectorParsed)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    const bool result =
+        read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 sc 1 0 1\n");
+    ASSERT_TRUE(result);
+    const ModuleBase::Vector3<int>& con = ucell.atoms[0].constrain[0];
+    EXPECT_EQ(con.x, 1);
+    EXPECT_EQ(con.y, 0);
+    EXPECT_EQ(con.z, 1);
+}
+
+TEST_F(ReadAtomsMalformedTest, ScScalarParsedAsZ)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    const bool result =
+        read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 sc 1\n");
+    ASSERT_TRUE(result);
+    const ModuleBase::Vector3<int>& con = ucell.atoms[0].constrain[0];
+    EXPECT_EQ(con.x, 0);
+    EXPECT_EQ(con.y, 0);
+    EXPECT_EQ(con.z, 1);
+}
