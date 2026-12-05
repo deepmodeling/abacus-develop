@@ -2,8 +2,8 @@
 #define DFTU_BASE_H
 
 #include "source_base/matrix.h"
-#include "source_pw/module_pwdft/occ_matrix.h"
-#include "source_pw/module_pwdft/occ_mixer.h"
+#include "source_estate/occ_matrix.h"
+#include "source_estate/occ_mixer.h"
 #include "source_pw/module_pwdft/dftu_types.h"
 #include "source_pw/module_pwdft/yukawa_screening.h"
 

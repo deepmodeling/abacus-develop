@@ -1,4 +1,4 @@
-#include "source_pw/module_pwdft/occ_matrix.h"
+#include "source_estate/occ_matrix.h"
 
 #include "source_cell/atom_spec.h"
 #include "source_cell/magnetism.h"

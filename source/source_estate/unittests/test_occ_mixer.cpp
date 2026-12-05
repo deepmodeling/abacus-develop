@@ -1,4 +1,4 @@
-#include "source_pw/module_pwdft/occ_mixer.h"
+#include "source_estate/occ_mixer.h"
 #include "source_base/module_mixing/pulay_mixing.h"
 
 #include "source_cell/atom_spec.h"

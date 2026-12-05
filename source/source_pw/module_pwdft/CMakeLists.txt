@@ -29,8 +29,6 @@ list(
   APPEND
   objects
   dftu_base.cpp
-  occ_mixer.cpp
-  occ_matrix.cpp
   dftu_base_io.cpp
   dftu_base_read.cpp
   dftu_base_write.cpp
