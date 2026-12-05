@@ -11,7 +11,7 @@
  * non-template: none of this data depends on the wavefunction type TK.
  *
  * @par Unit conversion
- * - lambda_: Ry/uB internally, but meV/uB in input file (STRU)
+ * - lambda_: Ry/uB internally, but eV/uB in input file (STRU)
  * - target_mag_, Mi_: uB (Bohr magnetons)
  * - alpha_trial_: Ry/uB^2 internally, but input is eV/uB^2
  * - restrict_current_: Ry/uB internally, but input is eV/uB
