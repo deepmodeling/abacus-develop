@@ -500,15 +500,16 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos, out_mat_xc, out_mat_p and out_mat_exx take one or two tokens.
-    // Their vector domains skip the whole-token validation of the scalar
-    // readers, so check that every supplied token is a complete value before
-    // any read hook runs.
+    // out_dos, out_mat_xc, out_mat_p, out_mat_exx, and out_stru take one or two
+    // tokens. Their vector domains skip the whole-token validation of the scalar
+    // readers, so check that every supplied token is a complete value before any
+    // read hook runs.
     for (const ModuleIO::Input_Item* item : this->readvalue_items)
     {
         const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p"
             || item->label == "out_mat_exx";
-        if (!starts_with_boolean && item->label != "out_dos")
+        const bool is_out_stru = item->label == "out_stru";
+        if (!starts_with_boolean && item->label != "out_dos" && !is_out_stru)
         {
             continue;
         }
@@ -516,7 +517,9 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (valid)
         {
             valid = starts_with_boolean ? is_boolean_token(item->str_values[0])
-                                        : is_integer_token(item->str_values[0]);
+                                        : (is_out_stru
+                                               ? is_boolean_token(item->str_values[0]) || is_integer_token(item->str_values[0])
+                                               : is_integer_token(item->str_values[0]));
         }
         if (valid && item->str_values.size() == 2)
         {
@@ -524,9 +527,23 @@ std::string ReadInput::prepare_input(Parameter& param)
         }
         if (!valid)
         {
-            errors += input_diagnostic(item->label, longstring(item->str_values), "supplied",
-                                       starts_with_boolean ? "Expected a Boolean and an optional Integer."
-                                                           : "Expected one Integer and an optional precision Integer.");
+            std::string expected_format_text;
+            if (starts_with_boolean)
+            {
+                expected_format_text = "Expected a Boolean and an optional Integer.";
+            }
+            else if (is_out_stru)
+            {
+                expected_format_text = "Expected 0, 1, 2 (or a Boolean) and an optional nonnegative Integer.";
+            }
+            else
+            {
+                expected_format_text = "Expected one Integer and an optional precision Integer.";
+            }
+            const std::string expected_format = expected_format_text;
+            const std::string diagnostic
+                = input_diagnostic(item->label, longstring(item->str_values), "supplied", expected_format);
+            errors += diagnostic;
         }
     }
 
@@ -630,6 +647,10 @@ std::string ReadInput::prepare_input(Parameter& param)
     if (param.input.out_mat_tk[1] <= 0)
     {
         errors += "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.\n";
+    }
+    if (param.input.out_freq_stru < 0)
+    {
+        errors += "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0.\n";
     }
 
     snapshot_values();
