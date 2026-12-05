@@ -28,6 +28,7 @@ if(ENABLE_LCAO)
     module_operator_lcao/ekinetic_fs.cpp
     module_operator_lcao/ekinetic_dh.cpp
     module_operator_lcao/nonlocal.cpp
+    module_operator_lcao/tb09_augmentation.cpp
     module_operator_lcao/nonlocal_dh.cpp
     module_operator_lcao/nonlocal_fs.cpp
     module_operator_lcao/td_ekinetic_lcao.cpp

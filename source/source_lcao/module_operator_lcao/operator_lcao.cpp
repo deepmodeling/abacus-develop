@@ -133,10 +133,10 @@ void OperatorLCAO<TK, TR>::init(const int ik_in) {
 
             // update HR first
             if (!this->hr_done) {
-                // in cal_type=lcao_fixed, HR should be updated by each sub-chain
-                // nodes
+                // A density-dependent augmentation on the nonlocal subnode is spin resolved.
                 OperatorLCAO<TK, TR>* last = this;
                 while (last != nullptr) {
+                    last->current_spin = this->current_spin;
                     last->contributeHR();
                     last = dynamic_cast<OperatorLCAO<TK, TR>*>(last->next_sub_op);
                 }
@@ -221,10 +221,10 @@ void OperatorLCAO<TK, TR>::init(const int ik_in) {
         }
         case calculation_type::lcao_tddft_periodic: {
             if (!this->hr_done) {
-                // in cal_type=lcao_fixed, HR should be updated by each sub-chain
-                // nodes
+                // A density-dependent augmentation on the nonlocal subnode is spin resolved.
                 OperatorLCAO<TK, TR>* last = this;
                 while (last != nullptr) {
+                    last->current_spin = this->current_spin;
                     last->contributeHR();
                     last = dynamic_cast<OperatorLCAO<TK, TR>*>(last->next_sub_op);
                 }

@@ -23,7 +23,21 @@ run_basic_props() {
   #----------------------------
   # total energy information
   #----------------------------
-  if [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ]; then
+  if [[ ${has_scan^^} == TB09 || ${has_scan^^} == MBJ ]]; then
+    if grep -q '!FINAL_ETOT_IS' "$running_path"; then
+      echo "TB09 emitted a total energy"
+      return 1
+    fi
+    if [[ $calculation == scf ]] && ! grep -q 'TB09 SCF converged' "$running_path"; then
+      echo "TB09 SCF did not converge"
+      return 1
+    fi
+    local tb09_c
+    tb09_c=$(awk '/TB09 c \(auto\) =/ {c = $5} END {print c}' log.txt)
+    if [[ -n $tb09_c ]]; then
+      printf 'tb09cref %s\n' "$tb09_c" >>"$props_result_file"
+    fi
+  elif [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ]; then
     etot=$(grep "ETOT_" "$running_path" | tail -1 | awk '{print $2}')
     etotperatom=$(awk 'BEGIN {x='$etot';y='$natom';printf "%.10f\n",x/y}')
     echo "etotref $etot" >> $props_result_file

@@ -1,0 +1,107 @@
+diff --git a/src/oncvpsp.f90 b/src/oncvpsp.f90
+index cceb5ab..7936d03 100644
+--- a/src/oncvpsp.f90
++++ b/src/oncvpsp.f90
+@@ -41,6 +41,7 @@
+  integer :: mch,mchf,mmax,n1,n2,nc,nlim,nlloc,nlmax,irpsh,nrl
+  integer :: nv,irct,ncnf,nvt
+  integer :: iprj,mxprj
++ integer :: core_state,core_end,core_join,core_unit,core_l,core_error,core_match
+  integer,allocatable :: npa(:,:)
+ !
+  integer :: dtime(8),na(30),la(30),np(6)
+@@ -67,6 +68,8 @@
+  real(dp) :: epx(6),fpx(6)
+  real(dp) :: epstot
+  real(dp), parameter :: eps=1.0d-8
++ real(dp), parameter :: fourpi_core=4.0d0*acos(-1.0d0)
++ real(dp) :: core_energy
+
+  real(dp), allocatable :: evkb(:,:),cvgplt(:,:,:,:),qq(:,:)
+  real(dp), allocatable :: rr(:)
+@@ -77,6 +80,8 @@
+  real(dp), allocatable :: vpuns(:,:)
+  real(dp), allocatable :: vo(:),vxc(:)
+  real(dp), allocatable :: rhomod(:,:),rhoae(:,:),rhops(:,:),rhotae(:)
++ real(dp), allocatable :: core_tau_ae(:)
++ real(dp), allocatable :: partial_ae(:,:,:)
+  real(dp), allocatable :: uupsa(:,:) !pseudo-atomic orbitals array
+  real(dp), allocatable :: epa(:,:),fpa(:,:)
+  real(dp), allocatable :: uua(:,:),upa(:,:)
+@@ -242,6 +247,7 @@
+  allocate(npa(mxprj,6))
+  allocate(epa(mxprj,6),fpa(mxprj,6))
+  allocate(uua(mmax,mxprj),upa(mmax,mxprj))
++ if(icmod==1) allocate(partial_ae(mmax,mxprj,4))
+  allocate(vr(mmax,mxprj,6))
+
+  vr(:,:,:)=0.0d0
+@@ -444,6 +450,8 @@
+ &                    irc(l1),qcut(l1),qmsbf(l1),ncon(l1),nbas(l1),nproj(l1), &
+ &                    pswf(1,1,l1),vp(1,l1),vkb(1,1,l1),vfull,cvgplt(1,1,1,l1))
+
++   if(allocated(partial_ae)) partial_ae(:,1:nproj(l1),l1)=uua(:,1:nproj(l1))
++
+  end do !l1
+
+ ! construct Vanderbilt / Kleinman-Bylander projectors
+@@ -539,6 +547,59 @@
+
+  call vout(1,rho,rhomod(1,1),vo,vxc,zval,eeel,eexc,rr,mmax,iexc)
+
++! Export the radial core fields for the polynomial NLCC model.
++! In lschfb, up is du/d(log-grid index) and uu = r*R(r).
++ if(icmod==1 .and. nc>0) then
++   allocate(core_tau_ae(mmax))
++   core_tau_ae(:)=0.0d0
++   do core_state=1,nc
++     core_energy=ea(core_state)
++     core_l=la(core_state)
++     call lschfb(na(core_state),core_l,core_error,core_energy, &
++                  rr,vfull,uu,up,zz,mmax,core_match,srel)
++     if(core_error/=0) error stop 'Failed to resolve a frozen-core orbital'
++     do core_end=mmax,1,-1
++       if(uu(core_end)/=0.0d0) exit
++     end do
++     core_tau_ae(1:core_end)=core_tau_ae(1:core_end) &
++       +0.5d0*fa(core_state)*((up(1:core_end)/al-uu(1:core_end))**2 &
++       +core_l*(core_l+1)*uu(1:core_end)**2)/rr(1:core_end)**4
++   end do
++   do core_join=mmax,1,-1
++     if(rhoc(core_join)>fcfact*rho(core_join)) exit
++   end do
++   if(core_join<1) error stop 'Could not find core-valence crossover'
++   open(newunit=core_unit,file='core_radial.dat',status='replace',action='write')
++   write(core_unit,'(a,es24.16e3)') '# crossover_bohr ',rr(core_join)
++   write(core_unit,'(a)') '# r(bohr), rho_core_ae, rho_core_model, tau_core_ae (Hartree/bohr^3)'
++   do ii=1,mmax
++     write(core_unit,'(4es25.16e3)') rr(ii),rhoc(ii)/fourpi_core, &
++                                      rhomod(ii,1)/fourpi_core,core_tau_ae(ii)/fourpi_core
++   end do
++   close(core_unit)
++   deallocate(core_tau_ae)
++ end if
++
++! Store partial waves in the radial convention u(r)=r R(r). The UPF stores
++! the final Kleinman-Bylander projectors, so the consumer must form the
++! duals against those projectors after the rotations in run_vkb.
++ if(allocated(partial_ae)) then
++   open(newunit=core_unit,file='partial_waves.dat',status='replace',action='write')
++   core_end=min(mmax,maxval(irc(1:lmax+1))+32)
++   write(core_unit,*) core_end,sum(nproj(1:lmax+1))
++   do l1=1,lmax+1
++     do iprj=1,nproj(l1)
++       write(core_unit,*) l1-1,rr(irc(l1))
++     end do
++   end do
++   do ii=1,core_end
++     write(core_unit,'(*(es25.16e3))') rr(ii), &
++          ((partial_ae(ii,iprj,l1),pswf(ii,iprj,l1),iprj=1,nproj(l1)),l1=1,lmax+1)
++   end do
++   close(core_unit)
++   deallocate(partial_ae)
++ end if
++
+ ! total energy output
+
+  epstot= eeig + eexc - 0.5d0*eeel

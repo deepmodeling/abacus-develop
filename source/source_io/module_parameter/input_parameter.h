@@ -856,6 +856,7 @@ struct Input_para
      */
     std::vector<double> xc_exch_ext = {};
     std::vector<double> xc_corr_ext = {};
+    std::string tb09_augmentation = "off";
 
     // ==============   #Parameters (24.td-ofdft) ===========================
     bool of_cd = false;        ///< add CD potential or not

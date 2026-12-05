@@ -1,5 +1,6 @@
 #include "nonlocal.h"
 #include "operator_fs_utils.h"
+#include "tb09_augmentation.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -293,6 +294,25 @@ void Nonlocal<OperatorLCAO<TK, TR>>::set_HR_fixed(void* HR_fixed_in)
     this->allocated = false;
 }
 
+template <typename TK, typename TR>
+void Nonlocal<OperatorLCAO<TK, TR>>::setup_tb09_augmentation(const std::string& pseudo_dir,
+                                                           const std::string& mode, bool transverse, Charge& charge, std::ostream& log)
+{
+    const auto* orbitals = this->hR->get_paraV();
+    this->tb09_augmentation.reset(new TB09Augmentation(*this->ucell, pseudo_dir, mode, transverse, this->adjs_all,
+                                                        *this->intor_, *orbitals, charge, log));
+}
+
+template <typename TK, typename TR>
+TB09Augmentation* Nonlocal<OperatorLCAO<TK, TR>>::update_tb09_density(const HContainer<double>& density, const HContainer<double>* down, double mixing, double magnetic_mixing, bool use_history)
+{
+    if (this->tb09_augmentation)
+    {
+        this->tb09_augmentation->update_density(density, down, mixing, magnetic_mixing, use_history);
+    }
+    return this->tb09_augmentation.get();
+}
+
 // contributeHR()
 template <typename TK, typename TR>
 void Nonlocal<OperatorLCAO<TK, TR>>::contributeHR()
@@ -321,6 +341,10 @@ void Nonlocal<OperatorLCAO<TK, TR>>::contributeHR()
     if (this->next_sub_op == nullptr)
     {
         this->hR->add(*(this->HR_fixed));
+    }
+    if (this->tb09_augmentation)
+    {
+        this->tb09_augmentation->contribute(*this->hR, this->current_spin);
     }
     ModuleBase::timer::end("Nonlocal", "contributeHR");
     return;
