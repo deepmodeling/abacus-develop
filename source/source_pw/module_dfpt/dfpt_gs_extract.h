@@ -26,10 +26,11 @@ void validate_xc_functional(const UnitCell &ucell);
 
 /// Build the first-order XC kernel around the converged ground-state
 /// density. With libxc this is the analytic kernel (second derivatives
-/// in the dgradcorr form); without libxc it falls back to the
-/// finite-difference amplitude path. The linearization point is valence
-/// plus the nonlinear core correction density (the same density PotXC_FDM
-/// adds the core to). The caller owns the returned pointer.
+/// in the dgradcorr form); the linearization point is valence plus the
+/// nonlinear core correction density (the same density PotXC_FDM adds
+/// the core to). Returns null without libxc: the ESolver layer then
+/// constructs its finite-difference kernel directly. The caller owns
+/// the returned pointer.
 XC_First_Order *build_xc_first_order(
     const UnitCell &ucell,
     const Charge &charge,

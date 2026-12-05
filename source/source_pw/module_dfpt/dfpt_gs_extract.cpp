@@ -86,7 +86,7 @@ XC_First_Order *build_xc_first_order(
         "built without libxc: the DFPT XC kernel falls back to the finite-difference "
         "amplitude path (LDA-only support; the GGA response at q != 0 lacks the "
         "i(q.f_grad)A carrier term)");
-    return new XC_First_Order_FDM(nspin, domag, domag_z, gga_grad, out_elf, test_charge, &rho_basis, &charge, &ucell);
+    return nullptr;
 #endif
 }
 
