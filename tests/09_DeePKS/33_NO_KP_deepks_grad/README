@@ -1,0 +1,2 @@
+Multi-k gradient labels with a model and electronic sampling every two steps, including step one.
+Collects base/tot labels and absolute sums of descriptor derivatives, Hamiltonian projections, and force/virial Gram matrices using the existing Autotest helpers.

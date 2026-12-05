@@ -70,7 +70,7 @@ If you set ks_solver=`genelpa` for basis_type=`pw`, the program will stop with a
 
 Then the user has to correct the input file and restart the calculation.)";
         item.default_value = R"(
-    - PW basis: cg.
+    - PW basis: dav_subspace.
     - LCAO basis:
         - genelpa (if compiling option `ENABLE_ELPA` has been set)
         - lapack (if compiling option `ENABLE_MPI` has not been set)
@@ -83,8 +83,8 @@ Then the user has to correct the input file and restart the calculation.)";
             {
                 if (para.input.basis_type == "pw")
                 {
-                    para.input.ks_solver = "cg";
-                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cg");
+                    para.input.ks_solver = "dav_subspace";
+                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "dav_subspace");
                 }
                 else if (para.input.basis_type == "lcao")
                 {

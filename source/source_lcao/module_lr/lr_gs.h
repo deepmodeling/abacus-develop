@@ -35,11 +35,11 @@ void set_band_layout(Parallel_Orbitals& pmat, int nbasis, int nbands, const Unit
 AmpLayout make_amp_layout(const Parallel_Blkcyclic& para_c, const std::vector<int>& nocc,
                           const std::vector<int>& nvirt, int nk, bool openshell);
 
-/// Fill the initial guess of X: one diagonal occupied-virtual pair per state.
+/// Seed excitation amplitudes in diagonal pair order, including both spin blocks for open shells.
 template <typename T>
 void set_x_init(std::vector<ct::Tensor>& X, const ModuleBase::matrix& eig_ks, const std::vector<int>& nocc,
-                const std::vector<int>& nvirt, const std::vector<int>& npairs,
-                const std::vector<Parallel_Blkcyclic>& para_x, int nstates, int nloc, int nk, bool openshell,
+                const std::vector<int>& nvirt, const std::vector<Parallel_Blkcyclic>& para_x,
+                int nstates, int nk, bool openshell,
                 std::ostream& log);
 
 /// The excitation amplitudes and their distribution, as allocated by `setup_x`.
@@ -51,11 +51,11 @@ struct XAmp
     int nloc = 0;
 };
 
-/// Allocate the amplitude distribution and fill the initial guess (skipped for `spectrum_only`).
+/// Allocate the amplitude distribution and seed iterative solvers when requested.
 template <typename T>
 XAmp<T> setup_x(const Parallel_Blkcyclic& para_c, const std::vector<int>& nocc, const std::vector<int>& nvirt,
-                const std::vector<int>& npairs, const ModuleBase::matrix& eig_ks, int states, int nk, int nspin,
-                bool openshell, bool spectrum_only, std::ostream& log);
+                const ModuleBase::matrix& eig_ks, int states, int nk, int nspin, bool openshell, bool skip_guess,
+                std::ostream& log);
 
 /// Ground-state wavefunctions read for the LR run.
 template <typename T>

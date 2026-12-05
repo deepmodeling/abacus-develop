@@ -14,6 +14,7 @@ scf_nmax          50
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 gamma_only        1
 
 #Parameters (4.Smearing)

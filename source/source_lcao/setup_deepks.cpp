@@ -33,14 +33,15 @@ void Setup_DeePKS<TK>::build_overlap(const UnitCell& ucell,
     if (PARAM.globalv.deepks_setorb)
     {
         // allocate <phi(0)|alpha(R)>, phialpha is different every ion step, so it is allocated here
-        DeePKS_domain::allocate_phialpha(inp.cal_force, ucell, orb, gd, &pv, this->ld.phialpha);
+        const bool need_derivatives = inp.cal_force || inp.cal_stress;
+        DeePKS_domain::allocate_phialpha(need_derivatives, ucell, orb, gd, &pv, this->ld.phialpha);
 
         // build and save <phi(0)|alpha(R)> at beginning
-        DeePKS_domain::build_phialpha(inp.cal_force, ucell, orb, gd, &pv, overlap_orb_alpha, this->ld.phialpha);
+        DeePKS_domain::build_phialpha(need_derivatives, ucell, orb, gd, &pv, overlap_orb_alpha, this->ld.phialpha);
 
         if (inp.deepks_out_unittest)
         {
-            DeePKS_domain::check_phialpha(inp.cal_force, ucell, orb, gd, &pv, this->ld.phialpha, GlobalV::MY_RANK);
+            DeePKS_domain::check_phialpha(need_derivatives, ucell, orb, gd, &pv, this->ld.phialpha, GlobalV::MY_RANK);
         }
     }
 #endif
