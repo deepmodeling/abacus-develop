@@ -10,13 +10,13 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_basis/module_pw/pw_basis.h"
+#include "source_basis/module_pw/pw_basis_big.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
-#include <memory>
 #include <numeric>
 #include <vector>
 
@@ -457,7 +457,8 @@ ShellSum apply_shell(
     const bool radial = stress && k > 0.0;
     std::vector<double> kernel(nq * nq);
     std::vector<double> slope(radial ? nq * nq : 0);
-    table.matrix(k, kernel.data(), radial ? slope.data() : nullptr);
+    double *const slope_out = radial ? slope.data() : nullptr;
+    table.matrix(k, kernel.data(), slope_out);
     double *block = reinterpret_cast<double *>(channels.spectrum.data()) + 2 * first;
     std::vector<double> product(static_cast<std::size_t>(rows) * nq);
     ShellSum result;
@@ -567,46 +568,54 @@ void inverse_channels(
 }
 
 // Every channel is the transform of a real field, so half of the G sphere carries all of
-// it. This gamma-only basis has the FFT grid, the cutoff and the real-space planes of pw
-// and keeps x >= 0 (y >= 0 without xprime), with both G and -G on the plane x = 0; its
-// transforms are real-to-complex. It is rebuilt when the cell, the grid or the pool
-// changes. The result is nullptr, on every process alike, where the half sphere would
-// leave a process without plane waves; the full sphere of pw is used then.
-const ModulePW::PW_Basis *half_sphere(const ModulePW::PW_Basis &pw)
+// it. The half-sphere basis below is gamma-only with the FFT grid, the cutoff and the
+// real-space planes of pw and keeps x >= 0 (y >= 0 without xprime), with both G and -G on
+// the plane x = 0; its transforms are real-to-complex.
+struct HalfSphereKey
 {
-    struct Key
+    std::array<double, 11> real;
+    std::array<int, 11> count;
+    bool operator==(const HalfSphereKey &other) const { return real == other.real && count == other.count; }
+};
+
+// The density grid of a run hands out whole blocks of bz planes; a plain PW_Basis hands out
+// single planes, which is PW_Basis_Big with blocks of one.
+std::array<int, 3> plane_blocks(const ModulePW::PW_Basis &pw)
+{
+    const ModulePW::PW_Basis_Big *big = dynamic_cast<const ModulePW::PW_Basis_Big *>(&pw);
+    if (big == nullptr)
     {
-        std::array<double, 11> real;
-        std::array<int, 6> count;
-        bool operator==(const Key &other) const { return real == other.real && count == other.count; }
-    };
+        return {{1, 1, 1}};
+    }
+    return {{big->bx, big->by, big->bz}};
+}
+
+HalfSphereKey half_sphere_key(const ModulePW::PW_Basis &pw, const std::array<int, 3> &block)
+{
     const ModuleBase::Matrix3 &v = pw.latvec;
-    const Key key{{pw.lat0, pw.ggecut, v.e11, v.e12, v.e13, v.e21, v.e22, v.e23, v.e31, v.e32, v.e33},
-        {pw.nx, pw.ny, pw.nz, pw.poolnproc, pw.poolrank, pw.xprime ? 1 : 0}};
-    static bool cached = false;
-    static Key built;
-    static std::unique_ptr<ModulePW::PW_Basis> half;
+    return {{{pw.lat0, pw.ggecut, v.e11, v.e12, v.e13, v.e21, v.e22, v.e23, v.e31, v.e32, v.e33}},
+        {{pw.nx, pw.ny, pw.nz, pw.poolnproc, pw.poolrank, pw.xprime ? 1 : 0, pw.distribution_type, pw.full_pw ? 1 : 0,
+            block[0], block[1], block[2]}}};
+}
+
+double pool_sum(double value, const ModulePW::PW_Basis &pw)
+{
 #ifdef __MPI
-    static MPI_Comm built_comm = MPI_COMM_NULL;
-    if (cached && key == built && pw.pool_world == built_comm)
-    {
-        return half.get();
-    }
-    built_comm = pw.pool_world;
-#else
-    if (cached && key == built)
-    {
-        return half.get();
-    }
+    Parallel_Common::reduce_data(&value, 1, pw.pool_world);
 #endif
-    cached = true;
-    built = key;
-    half.reset();
+    return value;
+}
+
+// Whether the half sphere leaves every process of the pool with plane waves: pw must
+// distribute sticks (not whole planes), and the pool must hold at least two kept sticks
+// per process.
+bool half_sphere_fits(const ModulePW::PW_Basis &pw)
+{
     if (pw.full_pw || pw.distribution_type != 1)
     {
-        return nullptr;
+        return false;
     }
-    double kept = 0.0; // sticks of pw on the kept side, over the pool
+    double kept = 0.0;
     for (int is = 0; is < pw.nst; ++is)
     {
         int ix = pw.is2fftixy[is] / pw.fftny;
@@ -615,31 +624,52 @@ const ModulePW::PW_Basis *half_sphere(const ModulePW::PW_Basis &pw)
         iy -= (iy >= pw.ny / 2 + 1) ? pw.ny : 0;
         kept += ((pw.xprime ? ix : iy) >= 0) ? 1.0 : 0.0;
     }
+    return pool_sum(kept, pw) >= 2.0 * pw.poolnproc;
+}
+
+// Sets up half for pw; true if its real-space planes are those of pw on every process.
+bool build_half_sphere(const ModulePW::PW_Basis &pw, const std::array<int, 3> &block, ModulePW::PW_Basis_Big &half)
+{
+    half.setbxyz(block[0], block[1], block[2]);
 #ifdef __MPI
-    Parallel_Common::reduce_data(&kept, 1, pw.pool_world);
+    half.initmpi(pw.poolnproc, pw.poolrank, pw.pool_world);
 #endif
-    if (kept < 2.0 * pw.poolnproc)
+    half.initgrids(pw.lat0, pw.latvec, pw.nx, pw.ny, pw.nz);
+    half.initparameters(true, pw.ggecut * pw.tpiba2, 1, pw.xprime);
+    // PW_Basis_Sup hides the plain setuptransform() of PW_Basis; the plain one is meant here.
+    ModulePW::PW_Basis &plain = half;
+    plain.setuptransform();
+    half.collect_local_pw();
+    const bool same_planes =
+        half.nrxx == pw.nrxx && half.nplane == pw.nplane && half.startz_current == pw.startz_current;
+    const double differs = same_planes ? 0.0 : 1.0;
+    return pool_sum(differs, pw) == 0.0;
+}
+
+// The half-sphere basis of pw, rebuilt when the cell, the grid or the pool changes; nullptr,
+// on every process alike, where it does not fit and the full sphere of pw is used instead.
+const ModulePW::PW_Basis *half_sphere(const ModulePW::PW_Basis &pw)
+{
+    const std::array<int, 3> block = plane_blocks(pw);
+    const HalfSphereKey key = half_sphere_key(pw, block);
+    static ModulePW::PW_Basis_Big half("cpu", "double");
+    static bool cached = false;
+    static bool usable = false;
+    static HalfSphereKey built;
+#ifdef __MPI
+    static MPI_Comm built_comm = MPI_COMM_NULL;
+    const bool same_comm = pw.pool_world == built_comm;
+    built_comm = pw.pool_world;
+#else
+    const bool same_comm = true;
+#endif
+    if (!(cached && same_comm && key == built))
     {
-        return nullptr;
+        cached = true;
+        built = key;
+        usable = half_sphere_fits(pw) && build_half_sphere(pw, block, half);
     }
-    std::unique_ptr<ModulePW::PW_Basis> basis(new ModulePW::PW_Basis("cpu", "double"));
-#ifdef __MPI
-    basis->initmpi(pw.poolnproc, pw.poolrank, pw.pool_world);
-#endif
-    basis->initgrids(pw.lat0, pw.latvec, pw.nx, pw.ny, pw.nz);
-    basis->initparameters(true, pw.ggecut * pw.tpiba2, 1, pw.xprime);
-    basis->setuptransform();
-    basis->collect_local_pw();
-    double differs = (basis->nrxx != pw.nrxx || basis->nplane != pw.nplane) ? 1.0 : 0.0;
-#ifdef __MPI
-    Parallel_Common::reduce_data(&differs, 1, pw.pool_world);
-#endif
-    if (differs > 0.0)
-    {
-        return nullptr;
-    }
-    half = std::move(basis);
-    return half.get();
+    return usable ? &half : nullptr;
 }
 } // namespace
 

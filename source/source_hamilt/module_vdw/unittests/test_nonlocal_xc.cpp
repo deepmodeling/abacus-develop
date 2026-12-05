@@ -660,6 +660,43 @@ TEST_F(NonlocalXCTest, DistributedGridMatchesCompleteGrid)
 #endif
 }
 
+TEST_F(NonlocalXCTest, FullSphereMatchesHalfSphere)
+{
+    // The channels are transformed on a gamma-only half sphere built from the density basis. With the second
+    // plane-wave distribution the kernel keeps them on the full sphere of the density basis instead; both
+    // evaluate the same sums, so the results differ by rounding only.
+    ModulePW::PW_Basis full{"cpu", "double"};
+    full.initmpi(1, 0, MPI_COMM_SELF);
+    full.initgrids(10.0, oblique_lattice(1.0), 5, 7, 9);
+    full.initparameters(false, basis_cutoff, 2, true);
+    full.setuptransform();
+    full.collect_local_pw();
+    ASSERT_EQ(full.nrxx, serial.nrxx);
+    const std::vector<double> density = local_grid(serial, valence_density);
+    const std::vector<double> bump = local_grid(serial, perturbation);
+    std::vector<double> sigma(serial.nrxx);
+    for (int ir = 0; ir < serial.nrxx; ++ir)
+    {
+        sigma[ir] = 1.0e-4 * (1.5 + bump[ir]); // any positive field is a valid kernel input
+    }
+    std::vector<double> a_half(serial.nrxx), b_half(serial.nrxx), a_full(serial.nrxx), b_full(serial.nrxx);
+    double t_half[9] = {}, t_full[9] = {};
+    const double b = rvv10_b_rpw86;
+    const double c = rvv10_c_rpw86;
+    const double e_half = vdw::rvv10_energy(serial, b, c, density, sigma, &a_half, b_half, t_half);
+    const double e_full = vdw::rvv10_energy(full, b, c, density, sigma, &a_full, b_full, t_full);
+    EXPECT_NEAR(e_full, e_half, rounding_tolerance);
+    for (int ir = 0; ir < serial.nrxx; ++ir)
+    {
+        EXPECT_NEAR(a_full[ir], a_half[ir], rounding_tolerance);
+        EXPECT_NEAR(b_full[ir], b_half[ir], rounding_tolerance);
+    }
+    for (int ab = 0; ab < 9; ++ab)
+    {
+        EXPECT_NEAR(t_full[ab], t_half[ab], rounding_tolerance);
+    }
+}
+
 TEST_F(NonlocalXCTest, LeftHandedCellGivesTheMirrorImageResult)
 {
     // A mirror image has the same result; a signed cell volume would flip the sign of the energy.
