@@ -18,6 +18,7 @@ scf_nmax          50
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   fd

@@ -312,7 +312,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        p_ham_deepks,
                                        -1,   // -1 when called in after scf
                                        istep,
-                                       true, // no used when after scf
+                                       conv_esolver,
                                        GlobalV::MY_RANK,
                                        ofs_running);
 #endif

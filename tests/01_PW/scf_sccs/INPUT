@@ -3,6 +3,7 @@ suffix            autotest
 pseudo_dir        ../../PP_ORB
 calculation       scf
 basis_type        pw
+ks_solver         cg
 init_wfc          random
 pw_seed           1
 nbands            8

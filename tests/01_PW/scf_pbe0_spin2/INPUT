@@ -9,6 +9,7 @@ orbital_dir       ../../PP_ORB
 #Parameters (PW)
 ecutwfc           12
 basis_type        pw
+ks_solver         cg
 
 #Parameters (SCF)
 scf_thr           1.0e-7

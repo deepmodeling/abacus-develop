@@ -12,6 +12,7 @@ scf_nmax          50
 scf_thr           1.0e-8
 
 basis_type        pw
+ks_solver         cg
 md_nstep          4
 
 cal_stress        1

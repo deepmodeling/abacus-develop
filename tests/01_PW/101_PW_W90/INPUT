@@ -7,6 +7,7 @@ ecutwfc           50
 smearing_method   fixed
 nbands            4
 calculation       nscf
+ks_solver         cg
 scf_nmax          50
 pw_diag_thr       1.0e-12
 pw_diag_nmax      30

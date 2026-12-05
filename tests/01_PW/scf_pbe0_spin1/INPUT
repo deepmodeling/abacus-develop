@@ -13,6 +13,7 @@ calculation       scf
 ecutwfc           10.0 # Rydberg
 #Parameters (electronic)
 basis_type        pw
+ks_solver         cg
 scf_thr           1e-7
 smearing_method   fixed
 
