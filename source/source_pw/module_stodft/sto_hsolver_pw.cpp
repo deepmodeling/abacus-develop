@@ -2,6 +2,8 @@
 
 #include "source_base/global_function.h"
 #include "source_base/parallel_comm.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -22,7 +24,7 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
                                     const int istep,
                                     const int iter,
                                     std::ostream& log,
-                                    const bool skip_charge)
+                                    const bool skip_charge, const double smearing_sigma)
 {
     ModuleBase::TITLE("StoHSolverPW", "solve");
     ModuleBase::timer::start("StoHSolverPW", "solve");
@@ -54,6 +56,33 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
     // the iterative eigensolvers see the Hamiltonian only through this operator
     hamilt::HamiltHSOperator<T, Device> op(pHamilt, wfc_basis);
 
+    // Use the current SCF potential, not the atomic-density potential cached before SCF.
+    const auto& potential = pes->pot->get_eff_v();
+    double vmin = std::numeric_limits<double>::max();
+    double vmax = -std::numeric_limits<double>::max();
+    for (int i = 0; i < potential.nr * potential.nc; ++i)
+    {
+        vmin = std::min(vmin, potential.c[i]);
+        vmax = std::max(vmax, potential.c[i]);
+    }
+    Parallel_Reduce::reduce_min(vmin);
+    Parallel_Reduce::reduce_max(vmax);
+    stoiter.emin_analytic = vmin;
+    double kinetic_max = 0.0;
+    for (int ik = 0; ik < nks; ++ik)
+    {
+        for (int ig = 0; ig < wfc_basis->npwk[ik]; ++ig)
+        {
+            const double kinetic = wfc_basis->getgk2(ik, ig) * wfc_basis->tpiba2;
+            kinetic_max = std::max(kinetic_max, kinetic);
+        }
+    }
+    Parallel_Reduce::reduce_max(kinetic_max);
+    stoiter.emax_analytic = kinetic_max + vmax;
+
+    // expose the deterministic eigenvalues to the range estimator
+    stoiter.p_elec_ctx = pes;
+
     // part of KSDFT to get KS orbitals
     for (int ik = 0; ik < nks; ++ik)
     {
@@ -79,22 +108,81 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
 #endif
         ModuleBase::timer::end("StoHSolverPW", "solve_KS");
         stoiter.orthog(ik, psi, stowf);
-        stoiter.checkemm(ik, istep, iter, stowf); // check and reset emax & emin
+        stoiter.checkemm(ik, istep, iter, stowf, smearing_sigma, log); // check and reset emax & emin
     }
+
+    for (int ik = 0; ik < pes->ekb.nr; ++ik)
+    {
+        for (int ib = 0; ib < pes->ekb.nc; ++ib)
+        {
+            *stoiter.p_hamilt_sto->emin = std::min(*stoiter.p_hamilt_sto->emin, pes->ekb(ik, ib));
+            *stoiter.p_hamilt_sto->emax = std::max(*stoiter.p_hamilt_sto->emax, pes->ekb(ik, ib));
+        }
+    }
+    Parallel_Reduce::reduce_min(*stoiter.p_hamilt_sto->emin);
+    Parallel_Reduce::reduce_max(*stoiter.p_hamilt_sto->emax);
 
     this->output_iterInfo(log);
 
-    for (int ik = 0; ik < nks; ik++)
+    // Check the moments at the actual expansion order before fitting the chemical
+    // potential. Truncation error alone is not a reason to widen the interval.
+    double dimension = 0.0;
+    for (int ik = 0; ik < nks; ++ik)
     {
-        // init k
-        if (nks > 1)
-        {
-            pHamilt->updateHk(ik); // necessary , because emax and emin should be decided first
-        }
-        stoiter.calPn(ik, stowf);
+        dimension += wfc_basis->npwk[ik];
     }
-
-    // iterate to get mu
+    Parallel_Reduce::reduce_all(dimension);
+    for (int attempt = 0; ; ++attempt)
+    {
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            pHamilt->updateHk(ik);
+            stoiter.calPn(ik, stowf);
+        }
+        const double growth = stoiter.polynomial_growth();
+        if (growth <= 1.5)
+        {
+            break;
+        }
+        if (attempt >= 3)
+        {
+            ModuleBase::WARNING_QUIT("StoHSolverPW", "Polynomial growth persists inside the spectral bracket");
+        }
+        double lo = *stoiter.p_hamilt_sto->emin;
+        double hi = *stoiter.p_hamilt_sto->emax;
+        if (attempt == 2 || !std::isfinite(growth))
+        {
+            for (int ik = 0; ik < nks; ++ik)
+            {
+                const auto nb = stoiter.p_hamilt_sto->spectral_bounds(ik);
+                if (!nb.ok)
+                {
+                    ModuleBase::WARNING_QUIT("StoHSolverPW", "Nonlocal spectral bracket unavailable");
+                }
+                lo = std::min(lo, nb.lo);
+                hi = std::max(hi, nb.hi);
+            }
+            Parallel_Reduce::reduce_min(lo);
+            Parallel_Reduce::reduce_max(hi);
+        }
+        else
+        {
+            const int order = std::max(stoiter.p_che->norder - 1, 1);
+            const double weight_scale = stoiter.method == 1 ? std::max(dimension, 1.0)
+                                                          : std::sqrt(std::max(dimension, 1.0));
+            const double amplitude = growth * weight_scale;
+            const double factor = std::cosh(std::acosh(amplitude) / order);
+            const double center = 0.5 * (lo + hi);
+            const double half = 0.5 * (hi - lo);
+            lo = center - factor * half;
+            hi = center + factor * half;
+        }
+        *stoiter.p_hamilt_sto->emin = lo;
+        *stoiter.p_hamilt_sto->emax = hi;
+        log << " SDFT: polynomial growth " << growth << "; rebuilding moments on ["
+            << lo << ", " << hi << "] Ry" << std::endl;
+        // Every interval change is followed by calPn, including the final bracket.
+    }
     stoiter.itermu(iter, pes);
 
     // prepare sqrt{f(\hat{H})}|\chi> to calculate density, force and stress

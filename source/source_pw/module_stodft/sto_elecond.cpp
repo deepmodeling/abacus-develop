@@ -39,6 +39,7 @@ Sto_EleCond<FPTYPE, Device>::Sto_EleCond(UnitCell* p_ucell_in,
     this->nbands_ks = p_psi_in->get_nbands();
     this->nbands_sto = p_stowf_in->nchi;
     this->stofunc.set_E_range(&stoche.emin_sto, &stoche.emax_sto);
+    this->emax_analytic = stoche.emax_analytic;
     this->cond_dtbatch = PARAM.inp.cond_dtbatch;
 #ifdef __FLOAT_FFTW
     if(!std::is_same<FPTYPE, lowTYPE>::value)
@@ -53,9 +54,7 @@ void Sto_EleCond<FPTYPE, Device>::decide_nche(const FPTYPE dt,
                                               const FPTYPE cond_thr,
                                               const int& fd_nche,
                                               FPTYPE try_emin,
-                                              FPTYPE try_emax,
-                                              const std::string& out_dir,
-                                              const int rank)
+                                              FPTYPE try_emax, const std::string& out_dir, const int rank, std::ostream& log)
 {
     int nche_guess = 1000;
     ModuleBase::Chebyshev<FPTYPE> chet(nche_guess);
@@ -110,13 +109,14 @@ void Sto_EleCond<FPTYPE, Device>::decide_nche(const FPTYPE dt,
     int nche_new = 0;
 loop:
     // re-set Emin & Emax both in p_hamilt_sto & stofunc
-    check_che_op<FPTYPE, Device>()(std::max(nche_old * 2, fd_nche),
+    const int check_order = std::max(nche_old * 2, fd_nche);
+    check_che_op<FPTYPE, Device>()(check_order,
                                    try_emin,
                                    try_emax,
-                                   this->nbands_sto,
                                    this->p_kv,
                                    this->p_stowf,
-                                   this->p_hamilt_sto);
+                                   this->p_hamilt_sto,
+                                   log);
 
     // second try to find nche with new Emin & Emax
     getnche(nche_new);
@@ -141,6 +141,7 @@ loop:
         }
         const std::string chebycoef_file = out_dir + "Chebycoef.txt";
         std::ofstream cheofs(chebycoef_file.c_str());
+        log << " Write Chebyshev coefficients to file: " << chebycoef_file << std::endl;
         if (!cheofs.is_open())
         {
             ModuleBase::WARNING("Sto_EleCond::decide_nche", "Cannot open file: " + chebycoef_file);

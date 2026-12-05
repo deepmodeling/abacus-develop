@@ -54,6 +54,13 @@ class StoChe
 
     REAL emax_sto = 0.0; ///< maximum energy for normalization
     REAL emin_sto = 0.0; ///< minimum energy for normalization
+    // NOTE: min V_eff alone omits the signed nonlocal contribution, and
+    // ecutwfc + max V_eff is only an
+    // upper bound once lambda_max(V_NL) is added.  The rigorous bracket is therefore
+    // [min V_eff + lambda_min(V_NL), ecutwfc + max V_eff + lambda_max(V_NL)], built in
+    // StoHamiltPW::nonlocal_bounds(); these two values only provide the local part.
+    REAL emin_analytic = 0.0; ///< min of V_eff (local part of the bracket, not a bound of H alone)
+    REAL emax_analytic = 0.0; ///< ecutwfc + max of V_eff (local part of the upper bound)
 
   private:
     Device* ctx = {};
