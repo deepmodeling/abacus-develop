@@ -418,12 +418,6 @@ Also controled by out_freq_ion and out_app_flag.
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.out_wfc_lcao);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.qo_switch)
-            {
-                para.input.out_wfc_lcao = 1;
-            }
-        };
         this->add_item(item);
     }
     {
@@ -561,12 +555,6 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.out_proj_band);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
-            {
-                para.input.out_proj_band = false;
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.basis_type == "pw" && para.input.out_proj_band)
             {
@@ -772,6 +760,8 @@ When out_app_flag is 2, g followed by the one-based ionic-step index is inserted
 * 3: NPZ output using hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz.
 
 For multi-k calculations, the output contains the individual real-space blocks stored for the Bravais lattice vectors R. For gamma-only calculations, the internal real-space contributions are folded into a single R = (0, 0, 0) block. This folded result cannot recover the original R-resolved contributions or interpolate arbitrary k points. Terms added only while constructing H(k) are not guaranteed to be present.
+
+Standalone LCAO LR-TDDFT with [abs_gauge](#abs_gauge) set to `velocity_comm` reads the text CSR matrices from this output. For example, use `out_hsr 1 12`, `out_app_flag 0`, and `gamma_only 0` in the SCF or NSCF run supplying the wavefunctions. Copy `hrs1_nao.csr` and `sr_nao.csr` to `read_file_dir` for LR, with `hrs2_nao.csr` for `nspin 2`. With `nspin 1`, `hrs1_nao.csr` stores the common one-electron Hamiltonian block at its original scale.
 
 For binary output, each file uses the same basename as text output with a .dat suffix. Every native record starts with a five-int versioned header: the magic 0x48535242, the format version (currently 2), the one-based ionic step, the matrix dimension, and the number of R blocks. Files written before this versioned header was introduced (v3.11.0-beta9/beta10 stored a zero-based step, and development builds after that stored a one-based step without any version marker) cannot be interpreted from their content alone, so readers must not assume the current layout for old .dat files. Each R block contains three int coordinates, an int nonzero count, native double values (real/imaginary double pairs for complex matrices), int column indices, and long long row pointers. Native integer representation and byte order are used. When out_app_flag is 0, the fixed file is truncated and overwritten at every write; when out_app_flag is 1, the first ionic step truncates the file and later steps append complete records.
 

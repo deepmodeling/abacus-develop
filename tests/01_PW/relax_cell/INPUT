@@ -5,6 +5,7 @@ init_wfc          random
 pseudo_dir        ../../PP_ORB
 calculation       cell-relax
 basis_type        pw
+ks_solver         cg
 nspin             2
 nbands            8
 

@@ -376,7 +376,7 @@ touch "${deepks_missing_case_dir}/OUT.autotest/sr_nao.csr"
   bash -e ../../integrate/validation_tools/catch_properties.sh result.out
 )
 
-grep -qx 'deepks_desc 0.0' "${deepks_missing_case_dir}/result.out"
+grep -qx 'deepks_dm_eig ' "${deepks_missing_case_dir}/result.out"
 
 if (
   cd "${deepks_missing_case_dir}"

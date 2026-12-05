@@ -67,6 +67,9 @@ foreach(
         duplicate_string_eof
         invalid_value
         invalid_dependency
+        md_force_conflict
+        bse_requirement_conflict
+        md_force_default
         unsupported_libxc_cuda
         dftu_default
         dftu_fll
