@@ -29,14 +29,10 @@
  *       Tests two variations of reduce_all()
  *   3. ReduceComplexAll:
  *       Tests two variations of reduce_complex_all()
- *   4. GatherIntAll:
- *       Tests gather_int_all() and reduce_min()
+ *   4. ReduceMinAll:
+ *       Tests reduce_min()
  *   5. GatherDoubleAll:
  *       Tests reduce_min_double() and reduce_max_double()
- *   6. ReduceDoubleDiag:
- *       Tests reduce_double_diag()
- *   8. ReduceDoubleGrid:
- *       Tests reduce_double_grid()
  *   10.ReduceDoublePool:
  *       Tests two variations of reduce_pool()
  *       and two variations of reduce_double_allpool()
@@ -250,7 +246,7 @@ TEST_F(ParaReduce, ReduceAdditionalTypesAll)
     EXPECT_EQ(long_array[1], 2 * long_expected);
 }
 
-TEST_F(ParaReduce, GatherIntAll)
+TEST_F(ParaReduce, ReduceMinAll)
 {
     std::default_random_engine e(time(NULL) * (my_rank + 1));
     std::uniform_int_distribution<unsigned> u(MIN_FOR_RAND, MAX_FOR_RAND);
@@ -258,7 +254,7 @@ TEST_F(ParaReduce, GatherIntAll)
     // printf("pre rank %d local_number = %d \n ",my_rank,local_number);
     int* array = new int[nproc]();
     // use MPI_Allgather to gather together numbers
-    Parallel_Reduce::gather_int_all(local_number, array);
+    MPI_Allgather(&local_number, 1, MPI_INT, array, 1, MPI_INT, MPI_COMM_WORLD);
     EXPECT_EQ(local_number, array[my_rank]);
     // get minimum integer among all processes
     int min_number = local_number;
@@ -306,94 +302,10 @@ TEST_F(ParaReduce, GatherDoubleAll)
     EXPECT_FLOAT_EQ(max_float, static_cast<float>(nproc - 1));
 }
 
-TEST_F(ParaReduce, ReduceDoubleDiag)
-{
-    /// num_per_process = 1;
-    // NPROC is set to 4 in parallel_global_test.sh
-    if (nproc == 4)
-    {
-        Parallel_Global::split_diag_world(2, nproc, my_rank, mpiContext.drank, mpiContext.dsize, mpiContext.dcolor);
-        // generate a random array
-        double* rand_array = NULL;
-        rand_array = get_rand_array<double>(num_per_process, my_rank);
-
-        // calculate local sum
-        double local_sum = 0.0;
-        for (int i = 0; i < num_per_process; i++)
-        {
-            local_sum += rand_array[i];
-            /// printf(" pre world_rank %d, drank %d rand_array[%d] = %f\n",
-            ///	my_rank,mpiContext.dsize,i, rand_array[i]);
-        }
-
-        // first way of calculating diag sum
-        double diag_sum_first = 0.0;
-        MPI_Allreduce(&local_sum, &diag_sum_first, 1, MPI_DOUBLE, MPI_SUM, DIAG_WORLD);
-
-        // second way of calculating global sum
-        Parallel_Reduce::reduce_double_diag(rand_array, num_per_process);
-        double diag_sum_second = 0.0;
-        for (int i = 0; i < num_per_process; i++)
-        {
-            diag_sum_second += rand_array[i];
-            /// printf(" post world_rank %d, drank %d rand_array[%d] = %f\n",
-            ///	my_rank,mpiContext.dsize,i, rand_array[i]);
-        }
-        // compare two sums
-        /// printf("world_rank %d, drank %d sum1 = %f, sum2 = %f\n",
-        ///	my_rank,mpiContext.dsize,diag_sum_first, diag_sum_second);
-        EXPECT_NEAR(diag_sum_first, diag_sum_second, 1e-13);
-        delete[] rand_array;
-        MPI_Comm_free(&DIAG_WORLD);
-    }
-}
-
-TEST_F(ParaReduce, ReduceDoubleGrid)
-{
-    /// num_per_process = 1;
-    // NPROC is set to 4 in parallel_global_test.sh
-    if (nproc == 4)
-    {
-        Parallel_Global::split_grid_world(2, nproc, my_rank, mpiContext.grank, mpiContext.gsize);
-        // generate a random array
-        double* rand_array = NULL;
-        rand_array = get_rand_array<double>(num_per_process, my_rank);
-
-        // calculate local sum
-        double local_sum = 0.0;
-        for (int i = 0; i < num_per_process; i++)
-        {
-            local_sum += rand_array[i];
-            /// printf(" pre world_rank %d, drank %d rand_array[%d] = %f\n",
-            ///	my_rank,mpiContext.dsize,i, rand_array[i]);
-        }
-
-        // first way of calculating diag sum
-        double grid_sum_first = 0.0;
-        MPI_Allreduce(&local_sum, &grid_sum_first, 1, MPI_DOUBLE, MPI_SUM, GRID_WORLD);
-
-        // second way of calculating global sum
-        Parallel_Reduce::reduce_double_grid(rand_array, num_per_process);
-        double grid_sum_second = 0.0;
-        for (int i = 0; i < num_per_process; i++)
-        {
-            grid_sum_second += rand_array[i];
-            /// printf(" post world_rank %d, drank %d rand_array[%d] = %f\n",
-            ///	my_rank,mpiContext.dsize,i, rand_array[i]);
-        }
-        // compare two sums
-        /// printf("world_rank %d, drank %d sum1 = %f, sum2 = %f\n",
-        ///	my_rank,mpiContext.dsize,grid_sum_first, grid_sum_second);
-        EXPECT_NEAR(grid_sum_first, grid_sum_second, 1e-13);
-        delete[] rand_array;
-        MPI_Comm_free(&GRID_WORLD);
-    }
-}
-
 TEST_F(ParaReduce, ReduceDoublePool)
 {
     /// num_per_process = 1;
-    // NPROC is set to 4 in parallel_global_test.sh
+    // NPROC is set to 4 in unittests/CMakeLists.txt
     if (nproc == 4)
     {
         mpiContext.kpar = 2;
@@ -474,7 +386,7 @@ TEST_F(ParaReduce, ReduceDoublePool)
 TEST_F(ParaReduce, ReduceComplexPool)
 {
     /// num_per_process = 1;
-    // NPROC is set to 4 in parallel_global_test.sh
+    // NPROC is set to 4 in unittests/CMakeLists.txt
     if (nproc == 4)
     {
         mpiContext.kpar = 2;
@@ -533,7 +445,7 @@ TEST_F(ParaReduce, ReduceComplexPool)
 TEST_F(ParaReduce, GatherDoublePool)
 {
     /// num_per_process = 1;
-    // NPROC is set to 4 in parallel_global_test.sh
+    // NPROC is set to 4 in unittests/CMakeLists.txt
     if (nproc == 4)
     {
         mpiContext.kpar = 2;
