@@ -152,6 +152,33 @@ endif()
 
 addtest(TARGET MODULE_LR_spectrum_weights SOURCES test_spectrum_weights.cpp)
 
+addtest(
+  TARGET MODULE_LR_util_print
+  LIBS base parameter device container psi
+  SOURCES test_lr_util_print.cpp)
+
+set(lr_initial_guess_sources test_lr_initial_guess.cpp)
+if(ENABLE_MPI)
+  list(APPEND lr_initial_guess_sources
+       ../../../source_base/test/mpi_test_main.cpp)
+endif()
+addtest(
+  TARGET MODULE_LR_initial_guess
+  LIBS base parameter device container
+  SOURCES ${lr_initial_guess_sources})
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_LR_initial_guess_mpi
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_LR_initial_guess> ${MPIEXEC_POSTFLAGS}
+      --gtest_filter=LRInitialGuess.AssemblesUnequalSpinBlocksAcrossKPoints)
+  set_tests_properties(
+    MODULE_LR_initial_guess_mpi
+    PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT
+               "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+endif()
+
 if(ENABLE_LIBXC)
   addtest(
     TARGET MODULE_LR_pot_hxc_lrtd

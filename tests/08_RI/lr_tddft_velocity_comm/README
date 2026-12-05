@@ -1,0 +1,2 @@
+H2 with two k points, HSE orbitals, nspin=1, and an RPA response kernel.
+Autotest compares the default full commutator spectrum in absorption.txt.
