@@ -1,7 +1,6 @@
-// nonlocal_xc.cpp, the rVV10 adapter to libvdwxc: libvdwxc called directly as the reference, the potential and the
-// stress as derivatives of the energy, every XC evaluator that adds the term, and the exchange between the ABACUS
-// planes and the libvdwxc slabs on the processes of the test.
+// Native rVV10 kernel, total-density adapter, variational derivatives and parallel layouts.
 #include "source_hamilt/module_vdw/nonlocal_xc.h"
+#include "source_hamilt/module_vdw/rvv10_kernel.h"
 
 #include "source_base/constants.h"
 #include "source_base/matrix.h"
@@ -23,11 +22,6 @@
 #include <complex>
 #include <tuple>
 #include <vector>
-
-// The reference calls libvdwxc directly. Include its C header after the C++ headers.
-#include <complex.h>
-#include <vdwxc.h>
-#undef I
 
 // The target links PW/XC objects only; the tests own the charge storage.
 Charge::Charge() {}
@@ -140,9 +134,8 @@ ModuleBase::Matrix3 strained_lattice(
 }
 
 /// Basis on the 5 x 7 x nz FFT grid of the given cell. With nz = 9 the z planes split 5 + 4 on two processes and
-/// 3 + 2 + 2 + 2 on four, against libvdwxc's 3 + 3 + 3 + 0, which exercises the redistribution and an empty slab.
-/// Odd ny and nz leave no Nyquist plane on libvdwxc's halved axis (ABACUS y in the adapter's (z, x, y) order,
-/// ABACUS z in the direct call's (x, y, z) order), so libvdwxc's result does not depend on the axis order.
+/// 3 + 2 + 2 + 2 on four, so that the plane distribution of the channels and their collective transforms are
+/// exercised. Odd ny and nz leave no Nyquist plane on either axis.
 void setup_grid(
     ModulePW::PW_Basis &basis,
     const ModuleBase::Matrix3 &lattice,
@@ -218,27 +211,6 @@ class ChargeOnGrid : public Charge
 };
 
 /// rVV10 contribution for the given valence channels and core density on pw.
-/// libvdwxc called directly on the ABACUS axis order: rVV10 energy (Ha) of total with sigma = |grad n|^2.
-double direct_energy(
-    const ModulePW::PW_Basis &pw,
-    const double b,
-    const double c,
-    std::vector<double> &total,
-    std::vector<double> &sigma,
-    std::vector<double> &dedn,
-    std::vector<double> &dedsigma)
-{
-    vdwxc_data direct = vdwxc_new(VDWXC_RVV10);
-    EXPECT_NE(direct, nullptr);
-    EXPECT_EQ(vdwxc_set_rvv10_parameters(direct, b, c), 0);
-    const ModuleBase::Matrix3 a = pw.latvec * pw.lat0;
-    vdwxc_set_unit_cell(direct, pw.nx, pw.ny, pw.nz, a.e11, a.e12, a.e13, a.e21, a.e22, a.e23, a.e31, a.e32, a.e33);
-    vdwxc_init_serial(direct);
-    const double energy_ha = vdwxc_calculate(direct, total.data(), sigma.data(), dedn.data(), dedsigma.data());
-    vdwxc_finalize(&direct);
-    return energy_ha;
-}
-
 VxcResult rvv10_result(
     ModulePW::PW_Basis &pw, const std::vector<std::vector<double>> &channels, const std::vector<double> &core)
 {
@@ -364,7 +336,7 @@ class NonlocalXCTest : public testing::Test
         const int nproc = world.size();
         const int rank = world.rank();
         POOL_WORLD = world.communicator();
-        // The oblique cell catches row/column mistakes in the cell handed to libvdwxc.
+        // The oblique cell catches row/column mistakes in the reciprocal metric of the kernel.
         const ModuleBase::Matrix3 lattice = oblique_lattice(1.0);
         pw.initmpi(nproc, rank, POOL_WORLD);
         serial.initmpi(1, 0, MPI_COMM_SELF);
@@ -378,14 +350,72 @@ class NonlocalXCTest : public testing::Test
     ModulePW::PW_Basis serial{"cpu", "double"};
 };
 
-TEST_F(NonlocalXCTest, MatchesDirectLibvdwxc)
+TEST_F(NonlocalXCTest, NativeKernelMatchesSingleModeTransform)
 {
-    // unpolarized and spin-polarized layouts against libvdwxc called directly in the ABACUS axis order
+    // Kernel inputs n and sigma are independent. Choose them so q stays constant and w=w0*(1+t*cos(Gz*z)).
+    // For equal q the reduced kernel is -3/[4(1+q R^2)^3]. Its radial transform is
+    // F(k) = F(0)*(1+x)*exp(-x), x=k/sqrt(q). Each endpoint supplies half of dF/dq by symmetry.
+    const double b = rvv10_b_rpw86;
+    const double c = rvv10_c_rpw86;
+    const double n0 = 0.012;
+    const double q = 0.045;
+    const double t = 0.45;
+    const double pi = ModuleBase::PI;
+    const double kappa0 = 1.5 * pi * b * std::pow(n0 / (9.0 * pi), 1.0 / 6.0);
+    const double w0 = n0 / std::pow(kappa0, 1.5);
+    const double beta = std::pow(3.0 / (b * b), 0.75) / 32.0;
+    const double gz = 0.5 * serial.tpiba; // the third oblique_lattice vector is (0,0,2)*lat0
+    const double x = gz / std::sqrt(q);
+    const double f0 = -3.0 * pi * pi / (16.0 * std::pow(q, 1.5));
+    const double f1 = f0 * (1.0 + x) * std::exp(-x);
+    const double df0 = -1.5 * f0 / q;
+    const double df1 = f0 * std::exp(-x) * (x * x - 3.0 * (1.0 + x)) / (2.0 * q);
+    const double pair = 0.5 * serial.omega * w0 * w0 * (f0 + 0.5 * t * t * f1);
+    std::vector<double> density(serial.nrxx), sigma(serial.nrxx), a_ref(serial.nrxx), b_ref(serial.nrxx);
+    std::vector<double> a(serial.nrxx), d_sigma(serial.nrxx);
+    double nsum = 0.0;
+    for (int ir = 0; ir < serial.nrxx; ++ir)
+    {
+        const int iz = ir % serial.nz;
+        const double phase = ModuleBase::TWO_PI * iz / serial.nz;
+        const double harmonic = t * std::cos(phase);
+        const double n = n0 * std::pow(1.0 + harmonic, 4.0 / 3.0);
+        const double w = w0 * (1.0 + harmonic);
+        const double kappa = kappa0 * std::pow(n / n0, 1.0 / 6.0);
+        const double frequency2 = q * q * kappa * kappa;
+        const double gap2 = frequency2 - 4.0 * pi * n / 3.0;
+        ASSERT_GT(gap2, 0.0);
+        sigma[ir] = n * n * std::sqrt(gap2 / c);
+        density[ir] = n;
+        nsum += n;
+        const double gamma = gap2 / frequency2;
+        const double convolution = w0 * (f0 + harmonic * f1);
+        const double dq_convolution = 0.5 * w0 * (df0 + harmonic * df1);
+        a_ref[ir] = beta + w * (0.75 * convolution + q * (1.0 / 3.0 - 2.5 * gamma) * dq_convolution) / n;
+        b_ref[ir] = w * q * gamma * dq_convolution / sigma[ir];
+    }
+    const double expected_energy = pair + beta * nsum * serial.omega / serial.nxyz;
+    const double energy = vdw::rvv10_energy(serial, b, c, density, sigma, &a, d_sigma, nullptr);
+    // The continuum reference has no q interpolation, saturation or radial truncation.
+    const double energy_tolerance = 1.0e-3 * std::abs(pair);
+    EXPECT_NEAR(energy, expected_energy, energy_tolerance);
+    for (int ir = 0; ir < serial.nrxx; ++ir)
+    {
+        const double a_tolerance = 3.0e-3 * beta;
+        const double b_tolerance = 3.0e-3 * std::abs(b_ref[ir]);
+        EXPECT_NEAR(a[ir], a_ref[ir], a_tolerance);
+        EXPECT_NEAR(d_sigma[ir], b_ref[ir], b_tolerance);
+    }
+}
+
+TEST_F(NonlocalXCTest, PassesTotalDensityAndParametersToNativeKernel)
+{
+    // Exercise the adapter independently of the analytic kernel benchmark above.
     const std::vector<double> valence = local_grid(serial, valence_density);
     const std::vector<double> core = local_grid(serial, core_density);
     const VxcResult result = rvv10_result(serial, {valence}, core);
 
-    // reference: libvdwxc on the total density in the ABACUS axis order, Hartree units
+    // Form the analytic valence plus core density explicitly, then construct the expected host potential.
     std::vector<double> total(serial.nrxx);
     for (int ir = 0; ir < serial.nrxx; ++ir)
     {
@@ -402,7 +432,8 @@ TEST_F(NonlocalXCTest, MatchesDirectLibvdwxc)
     {
         sigma[ir] = grad[ir].norm2();
     }
-    const double energy_ha = direct_energy(serial, rvv10_b_rpw86, rvv10_c_rpw86, total, sigma, dedn, dedsigma);
+    const double energy_ha =
+        vdw::rvv10_energy(serial, rvv10_b_rpw86, rvv10_c_rpw86, total, sigma, &dedn, dedsigma, nullptr);
     for (int ir = 0; ir < serial.nrxx; ++ir)
     {
         grad[ir] *= 2.0 * dedsigma[ir];
@@ -423,7 +454,7 @@ TEST_F(NonlocalXCTest, MatchesDirectLibvdwxc)
     const VxcResult expected(etxc, vtxc, v);
     expect_same_result(result, expected);
 
-    // b and C reach libvdwxc: other values give the energy that libvdwxc gives for them
+    // Changing the host parameters must be equivalent to passing those values to the kernel.
     const double other_b = 15.7;
     const double other_c = 0.02;
     // a lower bound that shows the energy depends on the parameters
@@ -437,7 +468,7 @@ TEST_F(NonlocalXCTest, MatchesDirectLibvdwxc)
     ModuleBase::matrix other_v(1, serial.nrxx);
     vdw::add_rvv10(other, charge, other_etxc, other_vtxc, other_v);
     const double other_expected =
-        ModuleBase::e2 * direct_energy(serial, other_b, other_c, total, sigma, dedn, dedsigma);
+        ModuleBase::e2 * vdw::rvv10_energy(serial, other_b, other_c, total, sigma, &dedn, dedsigma, nullptr);
     EXPECT_NEAR(other_etxc, other_expected, rounding_tolerance);
     const double energy_change = std::abs(other_etxc - etxc);
     EXPECT_GT(energy_change, distinct_energy);
@@ -597,11 +628,11 @@ TEST_F(NonlocalXCTest, VxcAddsRvv10ToEveryFunctionalPath)
 
 TEST_F(NonlocalXCTest, DistributedGridMatchesCompleteGrid)
 {
-    // the exchange between the ABACUS planes and the libvdwxc slabs, uneven and with an empty slab on four processes
+    // the plane and stick distributions of the channels, uneven and with an empty share on four processes
     expect_distributed_matches_complete(pw, serial);
     // The density grid of a run is a PW_Basis_Big, which hands out whole blocks of bz planes: on two
-    // processes 8 + 4 against libvdwxc's 6 + 6, on four 4 + 4 + 4 + 0 against 3 + 3 + 3 + 3, so that a
-    // process may own no plane at all and one ABACUS block may span two libvdwxc slabs.
+    // processes 8 + 4 and on four 4 + 4 + 4 + 0, so that a process may own no plane at all while it still
+    // takes part in every collective transform and reduction.
     ModulePW::PW_Basis_Big big{"cpu", "double"};
     big.setbxyz(1, 1, 4);
     big.initmpi(pw.poolnproc, pw.poolrank, pw.pool_world);
@@ -631,7 +662,7 @@ TEST_F(NonlocalXCTest, DistributedGridMatchesCompleteGrid)
 
 TEST_F(NonlocalXCTest, LeftHandedCellGivesTheMirrorImageResult)
 {
-    // A mirror image has the same result; libvdwxc's signed cell volume would flip the sign of the energy.
+    // A mirror image has the same result; a signed cell volume would flip the sign of the energy.
     ModulePW::PW_Basis mirror{"cpu", "double"};
     mirror.initmpi(1, 0, MPI_COMM_SELF);
     const ModuleBase::Matrix3 mirrored = oblique_lattice(-1.0);

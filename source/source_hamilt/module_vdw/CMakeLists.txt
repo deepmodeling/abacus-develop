@@ -12,6 +12,8 @@ if(ENABLE_DFTD4)
   list(APPEND vdw_sources vdwd4.cpp)
 endif()
 
+# nonlocal_xc.cpp and rvv10_kernel.cpp are not listed above: they call XC_Functional and the plane-wave
+# basis, so module_xc/CMakeLists.txt compiles them into the xc_ target instead of this object library.
 add_library(vdw OBJECT ${vdw_sources})
 
 if(ENABLE_DFTD4)
