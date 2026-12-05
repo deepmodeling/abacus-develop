@@ -9,7 +9,7 @@ opt_vw
 opt_wt_alpha_beta
 opt_wt_cg1
 opt_wt_cg2
-opt_wt_conv_potential
+opt_wt_tolp
 opt_wt_force_stress
 opt_wt_fullpwdim1
 opt_wt_fullpwdim2
