@@ -56,6 +56,7 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
     ModuleBase::timer::start("ESolver_LR", "runner");
     this->last_ionic_step_ = istep + 1;
 
+    const bool nac_requested = !this->inp_->lr_nac_pairs.empty();
     if (this->ks_)
     {
         // `init_pot_groundstate` leaves the global XC type on the LR kernel, so put it back before
@@ -64,10 +65,10 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
         this->ks_->runner(ucell, istep);
         this->conv_esolver = this->ks_->conv_esolver;
-        if (this->inp_->calculation == "relax" && !this->conv_esolver)
+        if ((this->inp_->calculation == "relax" || nac_requested) && !this->conv_esolver)
         {
             ModuleBase::WARNING_QUIT(
-                "ESolver_LR", "Excited-state relaxation requires a converged ground-state SCF; ionic step rejected");
+                "ESolver_LR", "LR forces and derivative couplings require a converged ground-state SCF; ionic step rejected");
         }
         this->lr_.relax.etot_gs = this->ks_->cal_energy();
         if (!this->ks_initialized_)
@@ -86,7 +87,7 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
     this->pelec->ekb.create(this->lr_.dim.nspin, this->lr_.dim.nstates);
 
     // solve the TDA eigenproblem (or read its states back under `lr_solver = spectrum`)
-    this->lr_.solve(this->pelec->ekb.c, istep);
+    const std::vector<std::vector<double>> nac_residuals = this->lr_.solve(this->pelec->ekb.c, istep);
 
     if (this->ks_ && this->inp_->cal_force && !this->lr_.relax.target.active())
     {
@@ -127,6 +128,12 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
                            << ", |F_Omega|max = "
                            << max_abs(this->lr_.relax.lr_force) * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A << " eV/Angstrom"
                            << std::defaultfloat << std::endl;
+    }
+
+    if (nac_requested)
+    {
+        const int geometry_index = istep + 1;
+        this->lr_.run_nac(this->pelec->ekb, nac_residuals, geometry_index);
     }
 
     ModuleBase::timer::end("ESolver_LR", "runner");

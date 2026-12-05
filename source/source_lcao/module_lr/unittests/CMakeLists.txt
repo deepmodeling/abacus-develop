@@ -1,5 +1,5 @@
 if(ENABLE_MPI)
-  set(test_zeqlin_solv_main ../../../source_base/test/mpi_test_main.cpp)
+  set(lr_mpi_test_main ../../../source_base/test/mpi_test_main.cpp)
 endif()
 if(ENABLE_LIBXC)
   addtest(
@@ -28,7 +28,7 @@ if(ENABLE_MPI)
          device
          psi
          MPI::MPI_CXX
-    SOURCES test_zeqlin_solv.cpp ${test_zeqlin_solv_main} ../zeq_cg.cpp
+    SOURCES test_zeqlin_solv.cpp ${lr_mpi_test_main} ../zeq_cg.cpp
             ../zeqlin_solv.cpp ../utils/lr_util.cpp)
   add_test(
     NAME MODULE_LR_zeqlin_failure_mpi
@@ -233,3 +233,35 @@ endif()
 
 addtest(TARGET MODULE_LR_window_response SOURCES test_window_response_math.cpp
                                                  ../window_response_math.cpp)
+
+addtest(
+  TARGET MODULE_LR_nacv_tools
+  LIBS base parameter device container psi
+  SOURCES test_nacv_tools.cpp test_nacv_solver.cpp ../nacv_tools.cpp
+          ../nacv_solver.cpp ../utils/lr_util.cpp ${lr_mpi_test_main})
+# Exercise the state writer with assertions disabled even in Debug test builds.
+set_property(
+  SOURCE ../nacv_tools.cpp
+  APPEND
+  PROPERTY COMPILE_DEFINITIONS NDEBUG)
+
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_LR_nacv_tools_mpi2
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_LR_nacv_tools> ${MPIEXEC_POSTFLAGS}
+      --gtest_filter=ZeqCgPrecision.*:NacvFactorization.*:NacvIoMpi.*)
+  set_tests_properties(MODULE_LR_nacv_tools_mpi2 PROPERTIES PROCESSORS 2)
+  add_test(
+    NAME MODULE_LR_nacv_factorization_mpi4
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_LR_nacv_tools> ${MPIEXEC_POSTFLAGS}
+      --gtest_filter=NacvFactorization.*)
+  set_tests_properties(MODULE_LR_nacv_factorization_mpi4 PROPERTIES PROCESSORS
+                                                                    4)
+  # Both invocations of NacvIoMpi use the same scratch filenames.
+  set_tests_properties(MODULE_LR_nacv_tools MODULE_LR_nacv_tools_mpi2
+                       PROPERTIES RESOURCE_LOCK nacv_tools_scratch)
+endif()

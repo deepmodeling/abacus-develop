@@ -26,6 +26,17 @@ case "$props_result_file" in
 esac
 props_init "$props_result_file"
 
+if [ -f nacv_overlap_fd.ref ]; then
+  if [ ! -s nacv_overlap_fd.ref ]; then
+    echo "Empty nacv_overlap_fd.ref" >&2
+    exit 1
+  fi
+  run_and_record_status "$props_result_file" CompareOutputRecords_pass \
+    python3 "$COMPARE_SCRIPT" nacv_overlap_fd.ref \
+    <(awk '$1 == "NACV_COMPONENT" {print $1, $2, $3, $4, $5}' "$running_path") -tol 1e-5 -abs 1
+  exit 0
+fi
+
 source "$PROPS_SCRIPT_DIR/props_lr.sh"
 if run_lr_tracking_props; then
   exit 0
