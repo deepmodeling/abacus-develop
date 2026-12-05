@@ -9,29 +9,6 @@
 #include <fstream>
 #include <limits>
 
-// Mock implementations for missing functions that are not in the linked sources
-namespace elecstate {
-    bool read_orb_file(int it, std::string& orbital_file, std::ofstream& ofs_running, Atom* atom) {
-        // Mock implementation - just return true
-        return true;
-    }
-}
-
-
-
-// Mock Magnetism class
-Magnetism::Magnetism() {}
-Magnetism::~Magnetism() {}
-
-// Mock read_atom_positions function (we're testing the helpers, not the main function)
-namespace unitcell {
-    bool read_atom_positions(UnitCell& ucell, std::ifstream& ifpos,
-                           std::ofstream& ofs_running, std::ofstream& ofs_warning) {
-        // Mock implementation
-        return true;
-    }
-}
-
 // Test fixture for read_atoms_helper tests
 class ReadAtomsHelperTest : public ::testing::Test
 {
@@ -1137,10 +1114,4 @@ TEST_F(ReadAtomsHelperTest, AutosetMagnetizationNspin2SkippedWhenMagSet)
     EXPECT_DOUBLE_EQ(ucell.atoms[0].m_loc_[0].z, 1.5);
 
     delete[] ucell.atoms;
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }
