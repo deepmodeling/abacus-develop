@@ -597,6 +597,7 @@ Input_para dipole_input()
 {
     Input_para input;
     input.esolver_type = "tddft";
+    input.exx_separate_loop = false;
     input.basis_type = "lcao";
     input.calculation = "md";
     input.mdp.md_nstep = 1;
@@ -655,9 +656,14 @@ TEST(PeriodicDipoleInput, RejectUnsupportedAndMalformedInputs)
         const ModuleIO::InputValues values = {{"td_stype", ModuleIO::InputValue(input.td_stype)},
             {"basis_type", ModuleIO::InputValue(input.basis_type)},
             {"esolver_type", ModuleIO::InputValue(input.esolver_type)},
+            {"exx_separate_loop", ModuleIO::InputValue(input.exx_separate_loop)},
             {"init_vecpot", ModuleIO::InputValue(input.init_vecpot)},
             {"calculation", ModuleIO::InputValue(input.calculation)}};
-        EXPECT_FALSE(domain->validate_requirements(setup_labels[i], values).empty()) << "case " << i;
+        const std::string expected = setup_labels[i] == "esolver_type"
+                                         ? "Requires calculation==md and basis_type in [pw, lcao]."
+                                         : "Requires esolver_type==tddft and td_stype in [1, 2].";
+        const std::string diagnostic = domain->validate_requirements(setup_labels[i], values);
+        EXPECT_THAT(diagnostic, testing::HasSubstr(expected)) << "case " << i;
     }
 }
 

@@ -24,7 +24,7 @@ namespace module_charge
  *
  * @param chr charge object supplying rho/rho_save (and rhog buffers for the reciprocal case)
  * @param nelec number of electrons, used to normalize the real-space residual
- * @param rhopw plane-wave basis supplying the real/reciprocal grid sizes
+ * @param rhopw smooth basis for the reciprocal metric, or chr->rhopw for the real-space metric
  * @param cfg mixing config (nspin, scf_thr_type and magnetization flags select the loops)
  * @param omega cell volume, used to normalize the real-space residual
  * @param tpiba 2*pi/lattice constant, used by the reciprocal metric
@@ -42,7 +42,7 @@ double cal_drho(Charge* chr,
  *
  * @param chr charge object supplying kin_r/kin_r_save
  * @param nelec number of electrons, used to normalize the residual
- * @param rhopw plane-wave basis supplying the real-space grid size
+ * @param rhopw chr->rhopw, supplying the kinetic-energy-density grid sizes
  * @param cfg mixing config (nspin and magnetization flags select the loops)
  * @param omega cell volume, used to normalize the residual
  * @return pooled residual value
