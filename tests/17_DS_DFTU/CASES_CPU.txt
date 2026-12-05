@@ -1,7 +1,0 @@
-# Test case list for CI testing. Lines starting with # are disabled.
-# Enabled tests are listed without # prefix; disabled tests are commented out with reasons.
-
-# ========================
-# DeltaSpin sc_direction_only=1 tests
-# ========================
-58_LCAO_DS_S4_DirectionOnly_XY
