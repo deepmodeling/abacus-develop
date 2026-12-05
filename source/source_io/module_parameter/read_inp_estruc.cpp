@@ -69,7 +69,7 @@ If you set ks_solver=`genelpa` for basis_type=`pw`, the program will stop with a
 
 Then the user has to correct the input file and restart the calculation.)";
         item.default_value = R"(
-    - PW basis: cg.
+    - PW basis: dav_subspace.
     - LCAO basis:
         - genelpa (if compiling option `ENABLE_ELPA` has been set)
         - lapack (if compiling option `ENABLE_MPI` has not been set)
@@ -82,8 +82,8 @@ Then the user has to correct the input file and restart the calculation.)";
             {
                 if (para.input.basis_type == "pw")
                 {
-                    para.input.ks_solver = "cg";
-                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cg");
+                    para.input.ks_solver = "dav_subspace";
+                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "dav_subspace");
                 }
                 else if (para.input.basis_type == "lcao")
                 {
@@ -325,8 +325,9 @@ The other way is only available when compiling with LIBXC, and it allows for sup
         item.type = "String";
         item.description = "Selects CPU or CUDA evaluation of the Libxc LDA/GGA potential, including the "
                            "semilocal part of HSE. GPU evaluation requires ABACUS built with ENABLE_LIBXC_CUDA=ON "
-                           "and CUDA-enabled Libxc >= 7.1.0. Built-in functionals, meta-GGA, response kernels and "
-                           "separate force/stress evaluations retain their CPU implementation.";
+                           "and CUDA-enabled Libxc >= 7.1.0. Built-in functionals (except noncollinear PBE "
+                           "potential evaluation when the density PW basis runs on CUDA), meta-GGA, response "
+                           "kernels and separate force/stress evaluations retain their CPU implementation.";
         item.default_value = "cpu";
         read_sync_string(input.device_xc);
         this->add_item(item);

@@ -21,6 +21,7 @@ relax_method      bfgs_trad
 
 #Parameters (4.Basis)
 basis_type        pw
+ks_solver         cg
 
 #Parameters (5.Smearing)
 smearing_method   gauss

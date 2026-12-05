@@ -28,7 +28,7 @@ if(ENABLE_MLALGO)
 
   # I will rewrite the test later, the current test rely on too many modules
   if(BUILD_TESTING)
-    add_subdirectory(unittests)
     add_subdirectory(test)
+    add_subdirectory(unittests)
   endif()
 endif()

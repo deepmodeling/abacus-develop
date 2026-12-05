@@ -13,6 +13,7 @@
 #include "dfpt_pw_data.h"
 #include "dfpt_q0.h"
 #include "dfpt_rho.h"
+#include "dfpt_validation.h"
 #include "source_base/constants.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -25,39 +26,6 @@
 
 namespace ModuleDFPT
 {
-
-void DFPT_PW::Impl::check_metallic_occ(const ModuleBase::matrix &wg) const
-{
-    // Metallic-sampling guard: the Sternheimer/projector flow treats every
-    // band as either fully occupied or empty and carries no d(mu)/dtau
-    // response, so a sampling whose smearing Fermi level cuts a band (wg
-    // strictly between 0 and the full reference) yields force constants
-    // wrong at the 100% level while still converging cleanly. Reject it
-    // explicitly (C4 defers metallic DFPT); negligible gauss tails
-    // (relative weight < 1e-3) are tolerated as the insulator limit.
-    const double frac_weight_tol = 1.0e-3; ///< empirical parameter: relative band weight treated as metallic
-    for (int ik = 0; ik < wg.nr; ++ik)
-    {
-        const double wref = wg(ik, 0);
-        if (wref <= 0.0)
-        {
-            continue;
-        }
-        for (int ib = 0; ib < wg.nc; ++ib)
-        {
-            const double rel = wg(ik, ib) / wref;
-            if (rel > frac_weight_tol && rel < 1.0 - frac_weight_tol)
-            {
-                std::stringstream msg;
-                msg << "fractional band occupation at (ik=" << ik << ", ib=" << ib << ", wg=" << wg(ik, ib)
-                    << "): metallic DFPT (smearing occupations crossing the"
-                       " Fermi level) is not supported; reduce smearing sigma"
-                       " or use an insulating k sampling.";
-                ModuleBase::WARNING_QUIT("DFPT_PW::init", msg.str());
-            }
-        }
-    }
-}
 
 void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
 {
@@ -81,6 +49,16 @@ void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
     // first, or a duplicate Gamma later); arbitrary orderings stay legal
     // for plain phonon runs (compute_q0 off). See validate_q_ordering.
     validate_q_ordering(qlist_, data_.get_compute_q0());
+    // The unwired q-list skeleton does not consume a ground-state IBZ mesh.
+    if (pw_rho_ != nullptr && pw_wfc_ != nullptr && sf_ != nullptr)
+    {
+        const bool ibz_requested = ModuleSymmetry::Symmetry::symm_flag != -1;
+        for (int iq = 0; iq < qlist_.get_nq(); ++iq)
+        {
+            const ModuleBase::Vector3<double> q_fractional = qlist_.get_q(iq);
+            validate_response_symmetry(q_fractional, ibz_requested);
+        }
+    }
 }
 
 void DFPT_PW::Impl::init_submodules(
@@ -169,7 +147,7 @@ void DFPT_PW::init(const DFPT_PW_InitContext &ctx)
     pimpl_->dftu_ = ctx.dftu;
     pimpl_->myrank_ = ctx.myrank;
 
-    pimpl_->check_metallic_occ(*ctx.wg);
+    validate_insulating_occupations(*ctx.wg, *ctx.eig);
 
     // DFT+U guard: the ground state now supports PW-basis DFT+U and wires a
     // provider when dft_plus_u is enabled, but every DFPT U hook

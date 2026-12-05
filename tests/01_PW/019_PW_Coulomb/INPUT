@@ -16,6 +16,7 @@ scf_thr           1e-9
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   fd

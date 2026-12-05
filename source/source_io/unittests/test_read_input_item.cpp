@@ -1178,7 +1178,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "pw";
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).ks_solver, "cg");
+        EXPECT_EQ(TestParameters::input(param).ks_solver, "dav_subspace");
 
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "lcao";

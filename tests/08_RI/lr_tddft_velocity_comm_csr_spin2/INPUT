@@ -1,0 +1,29 @@
+INPUT_PARAMETERS
+suffix                        autotest
+pseudo_dir                    ../../PP_ORB
+orbital_dir                   ../../PP_ORB
+calculation                   nscf
+esolver_type                  lr
+basis_type                    lcao
+read_file_dir                 gs_reference
+init_chg                      file
+init_wfc                      file
+gamma_only                    0
+symmetry                      -1
+nspin                         2
+nupdown                       0
+nbands                        2
+ks_solver                     scalapack_gvx
+ecutwfc                       8
+nx                            10
+ny                            10
+nz                            10
+dft_functional                hse
+exx_singularity_correction    limits
+xc_kernel                     rpa
+lr_unrestricted               1
+nocc                          1
+nvirt                         1
+lr_nstates                    4
+lr_solver                     lapack
+abs_wavelen_range             40 300

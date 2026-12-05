@@ -10,6 +10,7 @@ calculation       scf
 latname           sc
 ecutwfc           25.0 # Rydberg
 basis_type        pw
+ks_solver         cg
 scf_thr           1e-10
 
 cal_force         1

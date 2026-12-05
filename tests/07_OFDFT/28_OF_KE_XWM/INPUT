@@ -23,3 +23,4 @@ of_tole           2e-6
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
