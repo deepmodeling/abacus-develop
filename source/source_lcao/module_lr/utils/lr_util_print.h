@@ -1,26 +1,37 @@
 #ifndef ABACUS_SOURCE_LCAO_MODULE_LR_UTILS_LR_UTIL_PRINT_H
 #define ABACUS_SOURCE_LCAO_MODULE_LR_UTILS_LR_UTIL_PRINT_H
 
-#include <ATen/tensor.h>
 #include "source_base/constants.h"
-#include <iomanip>
-#include <ostream>
+#include "source_base/parallel_blkcyc.h"
+#include "source_base/tool_quit.h"
 #include "source_psi/psi.h"
+
+#include <ATen/tensor.h>
+#include <array>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <vector>
 #ifdef __EXX
 #include <RI/global/Tensor.h>
 #endif
 namespace LR_Util
 {
+    constexpr int lr_excitation_energy_digits = std::numeric_limits<double>::max_digits10;
+
     /// Report selected excitation energies without evaluating optical matrix elements.
-    /// Match transition_analysis's energy precision so existing energy regressions apply.
     inline void print_excitation_energies(std::ostream& log, const double* energies,
-                                         const int nstates, const std::string& channel)
+                                         const int nstates, const std::string& channel,
+                                         const int energy_precision)
     {
         const std::ios_base::fmtflags flags = log.flags();
         const std::streamsize precision = log.precision();
         log << " LR excitation energies: " << channel << '\n';
         log << " State   Excitation Energy (Ry, eV)\n";
-        log << std::defaultfloat << std::setprecision(6);
+        const int digits = energy_precision > 0 ? energy_precision : 6;
+        log << std::defaultfloat << std::setprecision(digits);
         for (int state = 0; state < nstates; ++state)
         {
             log << state << ' ' << energies[state] << ' '
@@ -37,14 +48,32 @@ namespace LR_Util
         return (std::abs(v) > threshold ? v : 0);
     }
 
-    template<typename T>
-    int read_value(std::ifstream& ifs, T* ptr, const int& size) { for (int i = 0;i < size;++i) { ifs >> ptr[i]; } return size; }
+    template <typename T>
+    int read_value(std::ifstream &ifs, T *ptr, const int &size)
+    {
+        for (int i = 0; i < size; ++i)
+        {
+            if (!(ifs >> ptr[i]))
+            {
+                return -1;
+            }
+        }
+        return ifs ? size : -1;
+    }
     template<typename T, typename... Args>
     int read_value(std::ifstream& ifs, T* ptr, const int& size, Args&&... args)
     {
         int size_now = 0;
-        for (int i = 0;i < size;++i) { size_now += read_value(ifs, ptr + size_now, args...); }
-        return size_now;
+        for (int i = 0; i < size; ++i)
+        {
+            const int count = read_value(ifs, ptr + size_now, args...);
+            if (count < 0)
+            {
+                return count;
+            }
+            size_now += count;
+        }
+        return ifs ? size_now : -1;
     }
     template<typename T, typename... Args>
     int read_value(const std::string& file, T* ptr, const int& size, Args&&... args)
@@ -56,7 +85,7 @@ namespace LR_Util
         }
         const int res = read_value(ifs, ptr, size, args...);
         ifs.close();
-        return res;
+        return ifs ? res : -1;
     }
 
     template<typename T>
@@ -64,15 +93,23 @@ namespace LR_Util
     {
         for (int i = 0;i < size;++i) { ofs << filter(ptr[i]) << " "; }
         ofs << std::endl;
-        return size;
+        return ofs ? size : -1;
     }
     template<typename T, typename... Args>
     int write_value(std::ofstream& ofs, const T* ptr, const int& size, Args&&... args)
     {
         int size_now = 0;
-        for (int i = 0;i < size;++i) { size_now += write_value(ofs, ptr + size_now, args...); }
+        for (int i = 0; i < size; ++i)
+        {
+            const int count = write_value(ofs, ptr + size_now, args...);
+            if (count < 0)
+            {
+                return count;
+            }
+            size_now += count;
+        }
         ofs << std::endl;
-        return size_now;
+        return ofs ? size_now : -1;
     }
     template<typename T, typename... Args>
     int write_value(const std::string& file, const int& prec, const T* ptr, const int& size, Args&&... args)
@@ -85,8 +122,23 @@ namespace LR_Util
         ofs << std::setprecision(prec) << std::scientific;
         const int res = write_value(ofs, ptr, size, args...);
         ofs.close();
-        return res;
+        return ofs ? res : -1;
     }
+    inline bool write_excitation_energy_file(const std::string& file, const double* energies,
+                                             const int nstates)
+    {
+        std::ofstream ofs(file);
+        const int decimals = lr_excitation_energy_digits - 1;
+        ofs << std::scientific << std::setprecision(decimals);
+        for (int state = 0; state < nstates; ++state)
+        {
+            ofs << energies[state] << ' ';
+        }
+        ofs << '\n';
+        ofs.close();
+        return static_cast<bool>(ofs);
+    }
+
     template<typename T>
     int print_value(const T* ptr, const int& size)
     {
@@ -119,34 +171,61 @@ namespace LR_Util
         }
     }
     template<typename T>
-    void write_psi_bandfirst(const psi::Psi<T>& psi, const std::string& filename, const int& rank, const double& threshold = 1e-10, const int& precision = 8)
-    {
-        assert(psi.get_k_first() == 0);
-        std::ofstream ofs(filename + "_" + std::to_string(rank) + ".dat");
-        ofs << std::setprecision(precision) << std::scientific;
-        ofs << psi.get_nbands() << " " << psi.get_nk() << " " << psi.get_nbasis() << "\n";
-        assert(psi.size() == write_value(ofs, &psi(0, 0, 0), psi.get_nbands(), psi.get_nk(), psi.get_nbasis()));
-        ofs.close();
-    }
-    template<typename T>
     void write_psi_bandfirst(const T* psi, const int& nband, const int& nk, const int& nbasis,
         const std::string& filename, const int& rank, const double& threshold = 1e-10, const int& precision = 8)
     {
-        std::ofstream ofs(filename + "_" + std::to_string(rank) + ".dat");
+        const std::string path = filename + "_" + std::to_string(rank) + ".dat";
+        std::ofstream ofs(path);
         ofs << std::setprecision(precision) << std::scientific;
         ofs << nband << " " << nk << " " << nbasis << "\n";
-        assert(nband * nk * nbasis == write_value(ofs, psi, nband, nk, nbasis));
+        const int count = write_value(ofs, psi, nband, nk, nbasis);
         ofs.close();
+        if (!ofs || count != nband * nk * nbasis)
+        {
+            const std::string message = "Failed to write band-first wavefunctions to " + path;
+            ModuleBase::WARNING_QUIT("write_psi_bandfirst", message);
+        }
+    }
+    template <typename T>
+    void write_psi_bandfirst(
+        const psi::Psi<T> &psi,
+        const std::string &filename,
+        const int &rank,
+        const double &threshold = 1e-10,
+        const int &precision = 8)
+    {
+        if (psi.get_k_first())
+        {
+            ModuleBase::WARNING_QUIT("write_psi_bandfirst", "Expected band-first wavefunctions.");
+        }
+        const T *coefficients = psi.size() == 0 ? nullptr : &psi(0, 0, 0);
+        const int nbands = psi.get_nbands();
+        const int nk = psi.get_nk();
+        const int nbasis = psi.get_nbasis();
+        write_psi_bandfirst(coefficients, nbands, nk, nbasis, filename, rank, threshold, precision);
     }
     template<typename T>
     psi::Psi<T> read_psi_bandfirst(const std::string& filename, const int& rank)
     {
-        std::ifstream ifs(filename + "_" + std::to_string(rank) + ".dat");
-        int nbands, nks, nbasis;
-        ifs >> nbands >> nks >> nbasis;
-        psi::Psi<T> psi(nks, nbands, nbasis, nullptr, false);
-        assert(psi.size() == read_value(ifs, psi.get_pointer(), nbands, nks, nbasis));
-        ifs.close();
+        const std::string path = filename + "_" + std::to_string(rank) + ".dat";
+        std::ifstream ifs(path);
+        int nbands = 0;
+        int nks = 0;
+        int nbasis = 0;
+        if (!(ifs >> nbands >> nks >> nbasis) || nbands < 0 || nks < 0 || nbasis < 0)
+        {
+            const std::string message = "Failed to read band-first wavefunction dimensions from " + path;
+            ModuleBase::WARNING_QUIT("read_psi_bandfirst", message);
+        }
+        const std::vector<int> ngk;
+        psi::Psi<T> psi(nks, nbands, nbasis, ngk, false);
+        T *coefficients = psi.get_pointer();
+        const int count = read_value(ifs, coefficients, nbands, nks, nbasis);
+        if (count < 0 || static_cast<std::size_t>(count) != psi.size())
+        {
+            const std::string message = "Failed to read band-first wavefunctions from " + path;
+            ModuleBase::WARNING_QUIT("read_psi_bandfirst", message);
+        }
         return psi;
     }
     template<typename T >

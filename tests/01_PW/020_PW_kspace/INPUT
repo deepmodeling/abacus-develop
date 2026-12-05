@@ -8,6 +8,7 @@ ecutwfc           20
 scf_thr           1e-07
 scf_nmax          100
 basis_type        pw
+ks_solver         cg
 latname           bco
 
 mixing_type       broyden

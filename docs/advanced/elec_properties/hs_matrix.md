@@ -70,7 +70,7 @@ The output of $H(R)$ and $S(R)$ matrices is controlled by [out_hsr](../input_fil
 | `2` | Native binary CSR using `.dat` files |
 | `3` | NPZ: `hrs1_nao.npz`, `hrs2_nao.npz` when needed, and `sr_nao.npz` |
 
-The legacy keywords `out_mat_hs2 1 [precision]` and `out_hsr_npz 1` remain supported as aliases for text and NPZ output respectively. If `out_hsr` is present together with either legacy keyword, `out_hsr` takes precedence.
+The legacy keywords `out_mat_hs2 1 [precision]` and `out_hsr_npz 1` remain supported as aliases: `out_mat_hs2` maps to text output, while `out_hsr_npz` maps to NPZ output (`out_hsr 3`). If `out_hsr` is present together with either legacy keyword, `out_hsr` takes precedence.
 
 For a multi-k calculation, the files contain the individual real-space blocks stored for the Bravais lattice vectors $R$. For a gamma-only calculation, ABACUS stores the real-space contributions in a folded representation. Text CSR, native binary, and NPZ output write this internal representation directly: all stored $R$-space contributions are summed into a single block labelled `R = (0, 0, 0)`.
 
@@ -92,6 +92,26 @@ In gamma-only mode, every generated file reports one Bravais lattice vector and 
 ```text
 # representation: gamma-only folded matrix; stored R-space contributions are summed into R = (0, 0, 0)
 ```
+
+### Using the matrices for LR-TDDFT absorption
+
+The full-Hamiltonian [velocity commutator](../input_files/input-main.md#abs_gauge) is available for MPI LCAO LR-TDDFT with `gamma_only 0`. If the ground-state functional uses exact exchange, LR-TDDFT selects it when `abs_gauge` is omitted. To select it explicitly, use `abs_gauge velocity_comm`. With `ks-lr`, the ground-state solver supplies the matrices in memory.
+
+For standalone `lr`, add the following to the SCF or NSCF input that supplies the orbitals:
+
+```text
+gamma_only 0
+out_hsr 1 12
+out_app_flag 0
+```
+
+Place `hrs1_nao.csr` and `sr_nao.csr` in the LR `read_file_dir` alongside the matching wavefunctions. For `nspin 2`, also place `hrs2_nao.csr` there. ABACUS calculates the position integrals internally. The single `nspin 1` Hamiltonian block is used at its original scale, with spin degeneracy included in the singlet transition amplitude.
+
+For local and semilocal functionals without exact exchange, use `abs_gauge velocity`. Its direct momentum and nonlocal pseudopotential integrals avoid the additional finite-AO projection used to form the full commutator.
+
+LR-TDDFT reports excitation energies with 17 significant digits. Use
+`abs_gauge none` to report energies without evaluating optical matrix
+elements. The absorption spectrum is written as the text table `absorption.txt`.
 
 ### Native Binary CSR Format
 

@@ -4,6 +4,7 @@
 
 #ifdef __MLALGO
 #include "deepks_basic.h"
+#include "source_base/omp_thread_guard.h"
 
 #include "source_base/atom_in.h"
 #include "source_base/timer.h"
@@ -24,6 +25,7 @@ void DeePKS_domain::cal_gevdm(const int nat,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_gevdm");
     ModuleBase::timer::start("DeePKS_domain", "cal_gevdm");
+    const ModuleBase::OmpThreadGuard thread_guard;
     // cal gevdm(d(EigenValue(D))/dD)
     int nlmax = deepks_param.inlmax / nat;
     for (int nl = 0; nl < nlmax; ++nl)
@@ -65,6 +67,7 @@ void DeePKS_domain::load_model(const std::string& model_file, torch::jit::script
 {
     ModuleBase::TITLE("DeePKS_domain", "load_model");
     ModuleBase::timer::start("DeePKS_domain", "load_model");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     // check whether file exists
     std::ifstream ifs(model_file.c_str());
@@ -99,6 +102,7 @@ void DeePKS_domain::cal_edelta_gedm_equiv(const int nat,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_edelta_gedm_equiv");
     ModuleBase::timer::start("DeePKS_domain", "cal_edelta_gedm_equiv");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     if (rank == 0)
     {
@@ -228,6 +232,7 @@ void DeePKS_domain::cal_edelta_gedm(const int nat,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_edelta_gedm");
     ModuleBase::timer::start("DeePKS_domain", "cal_edelta_gedm");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     const bool two_channel = !descriptor_mag.empty();
 

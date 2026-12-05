@@ -59,10 +59,22 @@ out_dmr    1
 ```
 This feature is only valid for multi-k calculations (`gamma_only = 0`).
 
+`out_dmr` takes a format value and an optional text-CSR precision:
+
+| Value | Format |
+| --- | --- |
+| `0` | Disabled |
+| `1` | Text CSR; an optional second value controls precision (default 8) |
+| `2` | NPZ format, for example `dmrs1_nao.npz`; requires a binary built with `ENABLE_CNPY=ON` |
+
+The legacy boolean keyword `out_dm_npz 1` remains supported as an alias for `out_dmr 2`. If `out_dmr` is present as well, `out_dmr` takes precedence.
+
 After the calculation, the density matrix files are written to `OUT.${suffix}/`:
 - develop naming pattern: `dmr{s}{spin index}{g}{geometry index}{_nao}.csr`
 - `nspin=1`: `dmrs1_nao.csr`
 - `nspin=2` (spin-polarized): `dmrs1_nao.csr` (spin-up) and `dmrs2_nao.csr` (spin-down)
+
+For NPZ output the same naming pattern applies with the `.npz` suffix, for example `dmrs1_nao.npz`, and when `out_app_flag` is 2 the one-based ionic step is inserted, for example `dmrs1g3_nao.npz`.
 
 For 3.10-LTS, the corresponding keyword is `out_dm1`, and the file names are `data-DMR-sparse_SPIN0.csr` and `data-DMR-sparse_SPIN1.csr`, etc.
 

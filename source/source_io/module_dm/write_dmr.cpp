@@ -19,7 +19,7 @@ std::string dmr_gen_fname(const int out_type, const int ispin, const bool number
     }
     else if (out_type == 2)
     {
-        return detail::make_sparse_R_filename("dmr", spin_suffix, false, istep, ".npz");
+        return detail::make_sparse_R_filename("dmr", spin_suffix, numbered, istep, ".npz");
     }
     ModuleBase::WARNING("write_dmr", "the output type of density matrix DM(R) should be csr or npz.");
     return "dmr.csr";
@@ -64,12 +64,14 @@ void write_dmr_csr(std::string& fname,
         std::string(),
         false,
         0.0,
-        false};
+        false,
+        ""};
     ModuleIO::detail::write_csr_text_header(ofs, header);
 
     // write HR_serial to ofs
+    const double unit_conversion = 1.0;
     const double sparse_threshold = 1e-10;
-    hamilt::Output_HContainer<double> dmr(dm_serial, ofs, sparse_threshold, precision);
+    hamilt::Output_HContainer<double> dmr(dm_serial, ofs, unit_conversion, sparse_threshold, precision);
     dmr.write();
     ofs.close();
 }

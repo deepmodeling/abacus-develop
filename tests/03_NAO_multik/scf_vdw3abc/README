@@ -1,1 +1,3 @@
-VDWd3 three body effect on, LCAO base
+Test DFT-D3 three-body (ATM/ABC) correction (vdw_abc=1) on C3.
+System C3 (3 atoms); calc=scf, vdw=d3_0, force, stress, ecutwfc=10, Monkhorst-Pack 1x1x1.
+Files - refs: result.ref.

@@ -314,20 +314,34 @@ run_mat_props() {
   fi
 
   #-----------------------------------
+  # EXX restart Hexx(R) CSR files
+  #-----------------------------------
+  # Written by out_mat_exx. The checked-in references carry the same E_exx
+  # annotation as the output, so a numeric file comparison at 1e-8 suffices.
+  if ! test -z "$has_exx_csr" && [ "$has_exx_csr" == 1 ]; then
+    python3 $COMPARE_SCRIPT hrs1_exx.csr.ref OUT.autotest/hrs1_exx.csr 8
+    echo "CompareEXX1_pass $?" >> $props_result_file
+    if ! test -z "$nspin" && [ "$nspin" -eq 2 ]; then
+      python3 $COMPARE_SCRIPT hrs2_exx.csr.ref OUT.autotest/hrs2_exx.csr 8
+      echo "CompareEXX2_pass $?" >> $props_result_file
+    fi
+  fi
+
+  #-----------------------------------
   # H(R), S(R), and DM(R) matrices in NPZ format
   #-----------------------------------
   if { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } || { ! test -z "$out_hsr_npz" && [ "$out_hsr_npz" == 1 ]; }; then
     run_and_record_status "$props_result_file" "OutputSRNPZ_pass" test -f OUT.autotest/sr_nao.npz
   fi
 
-  if { ! test -z "$out_hr_npz" && [ "$out_hr_npz" == 1 ]; } ||
-    { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } ||
+  if { ! test -z "$out_hsr" && [ "$out_hsr" == 3 ]; } ||
     { ! test -z "$out_hsr_npz" && [ "$out_hsr_npz" == 1 ]; }; then
     run_and_record_status "$props_result_file" "OutputHRNPZ_pass" test -f OUT.autotest/hrs1_nao.npz
   fi
 
-  if ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; then
-    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/output_DM0.npz
+  if { ! test -z "$out_dm_npz" && [ "$out_dm_npz" == 1 ]; } ||
+    { ! test -z "$out_dmr" && [ "$out_dmr" == 2 ]; }; then
+    run_and_record_status "$props_result_file" "OutputDMNPZ_pass" test -f OUT.autotest/dmrs1_nao.npz
   fi
 
   #-----------------------------------

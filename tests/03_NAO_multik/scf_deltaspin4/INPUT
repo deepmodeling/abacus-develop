@@ -36,7 +36,6 @@ gamma_only        0
 out_mul           0
 sc_drop_thr       0
 test_force        1
-device            cpu
 ks_solver         scalapack_gvx
 pseudo_dir        ../../PP_ORB
 orbital_dir       ../../PP_ORB

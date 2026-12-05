@@ -75,7 +75,7 @@ std::string dftu_dc_error(const Input_para& input, const bool alpha_was_read, co
         return "AMF/mixed requires genelpa, elpa, lapack or scalapack_gvx";
     }
     if (input.init_chg != "atomic" || input.init_wfc != "atomic" || input.init_occ_mat != 0
-        || input.omc != 0 || input.restart_load || input.restart_save || input.dm_to_rho)
+        || input.omc != 0 || input.dm_to_rho)
     {
         return "AMF/mixed requires atomic cold start without occupation/restart files";
     }
@@ -106,7 +106,7 @@ std::string dftu_dc_error(const Input_para& input, const bool alpha_was_read, co
             return "AMF/mixed Hamiltonian, derivative and density matrix exports are not supported yet";
         }
     }
-    if (input.out_hr_npz || input.out_hsr_npz || input.out_hsr_npz_compat || input.out_dm_npz
+    if (input.out_hsr_npz
         || input.out_eband || input.out_eband_terms_compat || input.towannier90 || input.qo_switch)
     {
         return "AMF/mixed matrix export, Wannier and QO combinations are not supported yet";
