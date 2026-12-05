@@ -18,6 +18,7 @@
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_hamilt/module_gint/gint.h"
 #include "source_io/module_output/print_info.h"
+#include "source_lcao/hamilt_lcao.h"
 #ifdef __JSON
 #include "source_io/module_json/output_info.h"
 #endif
@@ -53,6 +54,7 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
 
     ModuleBase::TITLE("ESolver_LR", "runner");
     ModuleBase::timer::start("ESolver_LR", "runner");
+    this->last_ionic_step_ = istep + 1;
 
     if (this->ks_)
     {
@@ -136,7 +138,16 @@ void ModuleESolver::ESolver_LR<T, TR>::after_all_runners(BaseCell &basecell)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     ModuleBase::TITLE("ESolver_LR", "after_all_runners");
-    this->lr_.output(this->pelec->ekb);
+    LR::OpticalMatricesR optical_matrices;
+    const Input_para& inp = *this->inp_;
+    if (this->ks_ && inp.ri_hartree_benchmark == "none" && LR_Util::tolower(inp.abs_gauge) == "velocity_comm")
+    {
+        hamilt::HamiltLCAO<T, TR>* ks_hamilt = static_cast<hamilt::HamiltLCAO<T, TR>*>(this->ks_->p_hamilt);
+        optical_matrices.overlap = ks_hamilt->getSR();
+        const std::vector<hamilt::HContainer<TR>*> spin_blocks = ks_hamilt->getHR_vector();
+        optical_matrices.hamiltonians.assign(spin_blocks.begin(), spin_blocks.end());
+    }
+    this->lr_.output(this->pelec->ekb, optical_matrices, this->last_ionic_step_);
 }
 
 // Resolve LR dimensions and initialize kernel potentials.
@@ -349,6 +360,7 @@ LR::Refs<T> ModuleESolver::ESolver_LR<T, TR>::make_refs()
     refs.kv = &this->kv;
     refs.gd = &this->gd();
     refs.orb_cutoff = &this->orb_cutoff_;
+    refs.orbitals = this->ks_ ? &this->ks_->orb_ : &this->orb_;
     refs.rho = this->pw_rho;
     refs.rhod = this->pw_rhod;
     refs.vloc = &this->vloc();
@@ -513,7 +525,7 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
     /// read orbitals and build the interpolation table
     two_center_bundle_own_.build_orb(ucell.ntype, ucell.orbital_fn.data(), inp.orbital_dir);
 
-    LCAO_Orbitals orb;
+    LCAO_Orbitals& orb = this->orb_;
     two_center_bundle_own_.to_LCAO_Orbitals(
         orb, inp.lcao_ecut, inp.lcao_dk, inp.lcao_dr, inp.lcao_rmax, inp.out_element_info, inp.cal_force);
     orb_cutoff_ = orb.cutoffs();
