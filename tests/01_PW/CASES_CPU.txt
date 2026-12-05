@@ -138,5 +138,9 @@ scf_sccs_full
 relax_sccs
 scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
+dfpt_si_g_aniso
+dfpt_si_g_aniso_full
+dfpt_bn_g_nlcc
+dfpt_bn_g_nlcc_full
 dfpt_si_g
 dfpt_si_g_symm

@@ -132,6 +132,75 @@ class DFPTPhonSerialTest : public ::testing::Test
 #include <complex>
 #include <vector>
 
+TEST_F(DFPTPhonSerialTest, EqualOccupationSubspaceRotationPreservesTheBilinear)
+{
+    const int npwk = pw_wfc_.npwk[0];
+    psi::Psi<std::complex<double>> states(1, 2, npwk, npwk, true);
+    ModuleBase::matrix weights(1, 2);
+    weights(0, 0) = 1.0;
+    weights(0, 1) = 1.0;
+    ModuleDFPT::DFPT_KQ_Basis kq;
+    kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
+    std::vector<std::vector<std::complex<double>>> responses(2);
+    for (int band = 0; band < 2; ++band)
+    {
+        for (int ig = 0; ig < npwk; ++ig)
+        {
+            const double real_argument = 0.31 * ig + band;
+            const double imaginary_argument = 0.17 * ig - band;
+            const double real_part = std::sin(real_argument);
+            const double imaginary_part = std::cos(imaginary_argument);
+            states(0, band, ig) = std::complex<double>(real_part, imaginary_part);
+        }
+        responses[band].resize(kq.get_npwk());
+        for (int ig = 0; ig < kq.get_npwk(); ++ig)
+        {
+            const double real_argument = 0.13 * ig + band;
+            const double imaginary_argument = 0.37 * ig - band;
+            const double real_part = std::cos(real_argument);
+            const double imaginary_part = std::sin(imaginary_argument);
+            responses[band][ig] = std::complex<double>(real_part, imaginary_part);
+        }
+        data_.set_dpsi(0, 0, band, responses[band]);
+    }
+    const std::vector<std::complex<double>> no_core;
+    phon_.accumulate_electron(0, 0, 1, states, weights, data_, no_core);
+    const ModuleBase::ComplexMatrix reference = phon_.dynmat_accum();
+    const psi::Psi<std::complex<double>> original = states;
+    const double inverse_root_two = 1.0 / std::sqrt(2.0);
+    const std::complex<double> imaginary(0.0, 1.0);
+    for (int ig = 0; ig < npwk; ++ig)
+    {
+        states(0, 0, ig) = inverse_root_two * (original(0, 0, ig) + imaginary * original(0, 1, ig));
+        states(0, 1, ig) = inverse_root_two * (imaginary * original(0, 0, ig) + original(0, 1, ig));
+    }
+    for (int band = 0; band < 2; ++band)
+    {
+        std::vector<std::complex<double>> rotated(responses[band].size());
+        for (size_t ig = 0; ig < rotated.size(); ++ig)
+        {
+            rotated[ig] = band == 0 ? inverse_root_two * (responses[0][ig] + imaginary * responses[1][ig])
+                                    : inverse_root_two * (imaginary * responses[0][ig] + responses[1][ig]);
+        }
+        data_.set_dpsi(0, 0, band, rotated);
+    }
+    ModuleDFPT::DFPT_Phon rotated_phon;
+    rotated_phon.init(ucell_, &pw_rho_, &pert_);
+    rotated_phon.accumulate_electron(0, 0, 1, states, weights, data_, no_core);
+    double scale = 0.0;
+    double error = 0.0;
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int column = 0; column < 3; ++column)
+        {
+            scale += std::norm(reference(row, column));
+            error += std::norm(rotated_phon.dynmat_accum()(row, column) - reference(row, column));
+        }
+    }
+    ASSERT_GT(scale, 1.0e-12);
+    EXPECT_LT(error / scale, 1.0e-24);
+}
+
 TEST_F(DFPTPhonSerialTest, AccumulateElectronAnalyticContraction)
 {
     // psi: band 0 = single plane wave at G'=0 (c=1, occupied, wg=2),
