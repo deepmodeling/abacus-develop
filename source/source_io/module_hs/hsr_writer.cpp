@@ -117,7 +117,7 @@ bool ModuleIO::write_hcontainer_csr(const std::string& fname,
     const int number_of_R = static_cast<int>(count);
     const ModuleIO::detail::CsrTextHeader header = {
         istep + 1, description, nspin, ispin + 1, nbasis, number_of_R, ucell,
-        representation_note, has_efermi, efermi_eV, false};
+        representation_note, has_efermi, efermi_eV, false, ""};
     ModuleIO::detail::write_csr_text_header(ofs, header);
     writer.write(write_empty);
     // close() flushes the buffer; checking good() afterwards lets the caller

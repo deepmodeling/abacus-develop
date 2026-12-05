@@ -8,6 +8,7 @@ pw_seed           1
 nbands            2
 calculation       scf
 basis_type        pw
+ks_solver         cg
 
 #Parameters (Accuracy)
 ecutwfc           20

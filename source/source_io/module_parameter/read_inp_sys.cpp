@@ -146,6 +146,13 @@ void ReadInput::item_system()
     {
         Input_Item item("calculation");
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
+        item.add_choice_requirement({"md", "relax", "cell-relax"}, "cal_force==true");
+        item.add_choice_requirement({"get_wf", "get_pchg", "get_s"}, "cal_force==false");
+        item.add_choice_requirement({"cell-relax"}, "cal_stress==true");
+        item.add_choice_requirement({"nscf"}, "scf_nmax==1");
+        item.add_choice_requirement({"get_wf", "get_pchg"},
+                                    "init_chg==atomic and chg_extrap==atomic and out_proj_band==false");
+        item.add_choice_requirement({"get_wf"}, "bx==1 and by==1 and bz==1");
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
@@ -235,6 +242,8 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("esolver_type");
+        item.add_choice_requirement({"tddft"}, "exx_separate_loop==false");
+        item.add_requirement("esolver_type in [lj, dp] and calculation==md", "cal_stress==true");
         item.domain.add_requirement("esolver_type==tddft", "calculation==md and basis_type in [pw, lcao]");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
@@ -325,6 +334,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     {
         Input_Item item("symmetry");
         item.domain.set_choices({"-1", "0", "1"});
+        item.add_choice_requirement({"-1", "0"}, "exx_symmetry_realspace==false");
         item.annotation = "the control of symmetry";
         item.category = "System variables";
         item.type = "String";
@@ -421,28 +431,10 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
+See calculation requirements for the value required by each calculation type.
+If omitted, the required value is used; an explicit conflicting value is rejected.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            std::vector<std::string> use_force = {"cell-relax", "relax", "md"};
-            std::vector<std::string> not_use_force = {"get_wf", "get_pchg", "get_s"};
-            if (std::find(use_force.begin(), use_force.end(), para.input.calculation) != use_force.end())
-            {
-                if (!para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "true");
-                }
-                para.input.cal_force = true;
-            }
-            else if (std::find(not_use_force.begin(), not_use_force.end(), para.input.calculation) != not_use_force.end())
-            {
-                if (para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "false");
-                }
-                para.input.cal_force = false;
-            }
-        };
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
@@ -784,10 +776,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
         item.default_value = "atomic";
         read_sync_string(input.init_chg);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-            {
-                para.input.init_chg = "atomic";
-            }
             if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
             {
                 // dm and hr are valid options for nscf calculation (e.g., band structure, wannier90)
@@ -819,15 +807,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
         item.description = R"(* True: read the atom velocity (atomic unit : 1 a.u. = 21.877 Angstrom/fs) from the atom file (STRU) and determine the initial temperature md_tfirst. If md_tfirst is unset or less than zero, init_vel is autoset to be true.
 * False: assign value to atom velocity using Gaussian distributed random numbers.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "md")
-            {
-                if (para.input.mdp.md_tfirst < 0 || para.input.mdp.md_restart)
-                {
-                    para.input.init_vel = true;
-                }
-            }
-        };
         read_sync_bool(input.init_vel);
         this->add_item(item);
     }
@@ -858,20 +837,6 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "md")
-            {
-                if (para.input.esolver_type == "lj" || para.input.esolver_type == "dp"
-                    || para.input.mdp.md_type == "msst" || para.input.mdp.md_type == "npt")
-                {
-                    para.input.cal_stress = true;
-                }
-            }
-            else if (para.input.calculation == "cell-relax")
-            {
-                para.input.cal_stress = true;
-            }
-        };
         read_sync_bool(input.cal_stress);
         this->add_item(item);
     }
@@ -1207,10 +1172,6 @@ updates structures smoothly enough for second-order extrapolation.)";
                 para.input.chg_extrap = "first-order";
             }
             else if (para.input.chg_extrap == "default")
-            {
-                para.input.chg_extrap = "atomic";
-            }
-            if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
                 para.input.chg_extrap = "atomic";
             }
@@ -1619,18 +1580,6 @@ updates structures smoothly enough for second-order extrapolation.)";
             }
             para.input.read_file_dir = to_dir(para.input.read_file_dir);
         };
-        this->add_item(item);
-    }
-    {
-        Input_Item item("restart_load");
-        item.annotation = "restart from disk";
-        item.category = "Input files";
-        item.type = "Boolean";
-        item.description = "If restart_save is set to true and an electronic iteration is finished, calculations can be "
-                          "restarted from the charge density file, which are saved in the former calculation.";
-        item.default_value = "False";
-        item.set_availability("basis_type==lcao");
-        read_sync_bool(input.restart_load);
         this->add_item(item);
     }
 }

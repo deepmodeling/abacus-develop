@@ -479,10 +479,12 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_nscf.o\
     dfpt_pw.o\
     dfpt_pw_data.o\
+    dfpt_validation.o\
     dfpt_pw_data_resp.o\
     dfpt_pw_init.o\
     dfpt_pw_q0.o\
     dfpt_pw_run.o\
+    dfpt_pw_orbit.o\
     dfpt_pw_solve.o\
     dfpt_q0.o\
     dfpt_q0_pos.o\
@@ -580,6 +582,12 @@ OBJS_HSOLVER_LCAO=hsolver_lcao.o\
       elpa_new_complex.o\
       utils.o\
       parallel_k2d.o\
+
+ifeq ($(GPU), CUDA)
+ifeq ($(MPI), ON)
+OBJS_HSOLVER_LCAO += dm_cusolver.o
+endif
+endif
 
 OBJS_HSOLVER_PEXSI=diago_pexsi.o\
       pexsi_solver.o\
@@ -731,6 +739,7 @@ OBJS_SYMMETRY=symm_other.o\
     symm_magnetic.o\
     symm_pricell.o\
     symm_rho.o\
+    symm_rho_rotate.o\
     little_group.o\
     symmetry.o\
     irred_sec.o\
@@ -792,7 +801,6 @@ OBJS_IO=module_parameter/input_conv.o\
     module_wf/read_wfc_pw.o\
     module_wf/get_wf_pw.o\
     module_wf/read_wf2rho_pw.o\
-    module_restart/restart.o\
     module_wannier/to_w90.o\
     module_qo/to_qo_kernel.o\
     module_qo/to_qo_mpi.o\
@@ -956,7 +964,7 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       lri_cv.o\
       lri_cv_tools.o\
       exx_abfs_jle.o\
-      module_restart/restart_exx_csr.o\
+      module_hs/restart_exx_csr.o\
       exx_abfs_io.o\
       exx_abfs_ctor_orbs.o\
       abfs_construct_pca.o\
