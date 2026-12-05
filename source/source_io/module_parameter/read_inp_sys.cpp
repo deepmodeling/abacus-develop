@@ -1457,7 +1457,11 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "random seed for initializing wave functions";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "Specify the random seed to initialize wave functions. Only positive integers are available.";
+        item.description = "Specify the random seed to initialize wave functions. The random coefficients are a "
+                           "deterministic function of (pw_seed, global k-point index, band index, and G-vector "
+                           "coordinates), so the initialization is bitwise independent of the MPI process layout "
+                           "(kpar and processor count) for any seed value and requires no extra communication. "
+                           "Different seed values give different random initializations.";
         item.default_value = "0";
         item.set_availability("basis_type==pw");
         read_sync_int(input.pw_seed);

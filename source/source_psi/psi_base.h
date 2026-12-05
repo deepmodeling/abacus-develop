@@ -116,12 +116,11 @@ class psi_base
     }
 
   protected:
-#ifdef __MPI // MPI additional implementation
-    /// @brief mapping from (ix, iy) to is
-    void stick_to_pool(Real* stick,      //< stick
-                       const int& ir,    //< ir
-                       Real* out) const; //< out
-#endif
+    /// @brief fill bands [iw_start, iw_end) with random coefficients.
+    /// Counter-based generation: each coefficient is a pure function of
+    /// (random_seed_, global k-point index, band, polarization, G-vector
+    /// integer coordinates), so the result is bitwise identical for any
+    /// kpar / processor count and needs no communication.
     void random_t(T* psi,              ///< [out] psi
                   const int iw_start,  ///< iw_start, starting band index
                   const int iw_end,    ///< iw_end, ending band index
@@ -137,8 +136,6 @@ class psi_base
     std::vector<int> ik2iktot_; ///< local->global k-point mapping
 
     int random_seed_ = 1; ///< random seed, shared by random, atomic+random, nao+random
-
-    std::vector<int> ixy2is_; ///< used by stick_to_pool function
 
     std::string method_ = "none"; ///< method name
 
