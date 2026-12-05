@@ -420,7 +420,8 @@ bool parse_atom_properties(std::ifstream& ifpos,
                           bool& input_vec_mag,
                           bool& input_angle_mag,
                           bool& set_element_mag_zero,
-                          bool& input_lambda)
+                          bool& input_lambda,
+                          bool& input_sc)
 {
     std::string tmpid;
     if (ifpos.fail())
@@ -555,6 +556,10 @@ bool parse_atom_properties(std::ifstream& ifpos,
         }
         else if ( tmpid == "sc")
         {
+            if (input_sc)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "sc is repeated for the same atom.");
+            }
             double tmplam=0;
             ifpos >> tmplam;
             tmp=ifpos.get();
@@ -571,8 +576,11 @@ bool parse_atom_properties(std::ifstream& ifpos,
             else
             {
                 ifpos.putback(tmp);
+                atom.constrain[ia].x = 0;
+                atom.constrain[ia].y = 0;
                 atom.constrain[ia].z=tmplam;
             }
+            input_sc = true;
         }
     }
     // move to next line
