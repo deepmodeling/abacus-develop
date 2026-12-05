@@ -1,0 +1,14 @@
+{
+  "stage": "displacement",
+  "q_index": 0,
+  "iterations": 3,
+  "limit": 3,
+  "pseudopotentials": [
+    "Si_ONCV_PBE-1.0.upf"
+  ],
+  "q_direct": [
+    0.0,
+    0.0,
+    0.0
+  ]
+}

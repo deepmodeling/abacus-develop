@@ -1,0 +1,6 @@
+{
+  "kind": "ground_state",
+  "pseudopotentials": [
+    "Si_ONCV_PBE-1.0.upf"
+  ]
+}

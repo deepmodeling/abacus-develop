@@ -299,7 +299,7 @@ void DFPT_PW::Impl::build_occ_kq(int q_idx)
             oss << "the nscf diagonalization at k index " << ik << " did not reach the eigenvalue "
                 << "residual target within " << lin_max << " outer iterations (last pass " << it
                 << "); raise dfpt_conv_thr precision handling or inspect the spectrum";
-            ModuleBase::WARNING_QUIT("DFPT_PW::build_occ_kq", oss.str());
+            abort_response("DFPT_PW::build_occ_kq", oss.str());
         }
         occ_kq_[ik] = std::move(occ_ik);
         eig_kq_[ik] = std::move(eig_ik);

@@ -161,6 +161,8 @@ void ReadInput::item_dfpt()
                            "(potential mixing is permitted).";
         item.default_value = "1.0e-8";
         read_sync_double(input.dfpt_conv_thr);
+        item.description += " An unconverged displacement or electric-field response stops "
+                            "the calculation before its results are cached or assembled.";
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
             if (para.input.dfpt_conv_thr <= 0.0)
@@ -183,6 +185,9 @@ void ReadInput::item_dfpt()
                            "joint history and one limit.";
         item.default_value = "100";
         read_sync_int(input.dfpt_max_iter);
+        item.description += " The same cap applies to each ordinary electric-field direction. "
+                            "An unconverged response stops with a nonzero exit status; "
+                            "convergence on the final allowed iteration is successful.";
         this->add_item(item);
     }
     {
@@ -190,25 +195,16 @@ void ReadInput::item_dfpt()
         item.annotation = "convergence threshold of the inner Sternheimer linear solve";
         item.category = category;
         item.type = "Real";
-        item.description = "Dedicated convergence threshold of the projected CG solve of the "
-                           "Sternheimer equation inside every DFPT response iteration, as the "
-                           "relative residual ||P_c r|| / ||P_c b|| of the projected system "
-                           "(r: CG residual, b: projected right-hand side, P_c: complement of "
-                           "the occupied subspace at k+q). Non-positive values (the default) "
-                           "inherit dfpt_conv_thr, which reproduces the historical "
-                           "single-knob behavior. Accuracy tradeoff of truncating the inner "
-                           "solve: the outer mixing residual does NOT check the achieved "
-                           "Sternheimer residual, so a loose inner threshold or a small "
-                           "dfpt_lin_max_iter can shift converged observables; the same "
-                           "controls also affect the one-shot Gamma position response (the "
-                           "bare q = 0 operator legs inherit them as well). When the knobs "
-                           "are tightened for a hard response, validate the phonons, "
-                           "dielectric tensor and Born charges against tighter inner "
-                           "settings to quantify the truncation error. Decouple them when a "
-                           "flat semicore band system needs a loose inner solve to keep the "
-                           "outer mixing stable: the shifted operator is then near-singular "
-                           "and a very deep inner solve amplifies the response beyond what "
-                           "the outer mixing can damp.";
+        item.description = "Required relative residual threshold of the projected Sternheimer "
+                           "linear solve, ||P_c(b-A*dpsi)|| / ||P_c b||, checked on the final "
+                           "projected solution. Finite non-positive values (the default) "
+                           "inherit dfpt_conv_thr. Every required displacement, electric-field "
+                           "and Gamma position response must satisfy its effective threshold; "
+                           "an unsuccessful inner solve terminates before its response is "
+                           "consumed, even if the outer density or potential changes little. "
+                           "Convergence of observables with respect to this threshold remains "
+                           "a separate accuracy check. No automatic threshold relaxation or "
+                           "retry is performed.";
         item.default_value = "-1.0 (inherit dfpt_conv_thr)";
         read_sync_double(input.dfpt_lin_conv_thr);
         this->add_item(item);
@@ -218,18 +214,14 @@ void ReadInput::item_dfpt()
         item.annotation = "iteration cap of the inner Sternheimer linear solve";
         item.category = category;
         item.type = "Integer";
-        item.description = "Dedicated iteration cap of the projected CG solve of the "
-                           "Sternheimer equation inside every DFPT response iteration. "
-                           "Non-positive values (the default) inherit dfpt_max_iter, which "
-                           "reproduces the historical single-knob behavior. Lower it to "
-                           "truncate the CG before it drives into near-singular directions of "
-                           "a flat-band system; raise it for otherwise unconverged inner "
-                           "solves without enlarging the outer mixing budget. The cap has the "
-                           "same accuracy tradeoff as dfpt_lin_conv_thr: the outer mixing "
-                           "residual does not check the achieved Sternheimer residual, the "
-                           "one-shot Gamma position response shares the cap, and truncated "
-                           "inner solves should be validated against tighter settings on the "
-                           "phonons, dielectric tensor and Born charges.";
+        item.description = "Iteration budget of each projected Sternheimer linear solve, "
+                           "including the Gamma position response. Non-positive values (the "
+                           "default) inherit dfpt_max_iter. A required inner solve that does "
+                           "not satisfy dfpt_lin_conv_thr within this budget terminates with "
+                           "a nonzero exit status before response consumption. Success on "
+                           "the final allowed iteration is valid; the iteration count alone "
+                           "does not determine failure. This budget is distinct from outer "
+                           "response iterations and is not multiplied by implicit retries.";
         item.default_value = "0 (inherit dfpt_max_iter)";
         read_sync_int(input.dfpt_lin_max_iter);
         this->add_item(item);

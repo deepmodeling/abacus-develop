@@ -7,6 +7,7 @@
 #include "source_cell/qlist.h"
 #include "source_psi/psi.h"
 
+#include <cmath>
 #include <complex>
 #include <map>
 #include <utility>
@@ -161,7 +162,14 @@ class DFPT_PW_Data
     void set_lin_max_iter(int iter) { lin_max_iter_ = iter; }
     int get_lin_max_iter() const { return lin_max_iter_ > 0 ? lin_max_iter_ : max_iter_; }
     void set_lin_conv_thr(double thr) { lin_conv_thr_ = thr; }
-    double get_lin_conv_thr() const { return lin_conv_thr_ > 0.0 ? lin_conv_thr_ : conv_thr_; }
+    double get_lin_conv_thr() const
+    {
+        if (std::isfinite(lin_conv_thr_) && lin_conv_thr_ <= 0.0)
+        {
+            return conv_thr_;
+        }
+        return lin_conv_thr_;
+    }
 
     /// Per-(q, irrep) SCF convergence ledger (B4: sunk from the retired
     /// DFPT_IrrepData adapter). The irrep dimension is a stage-A slot:

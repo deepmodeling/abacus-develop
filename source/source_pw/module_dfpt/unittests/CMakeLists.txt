@@ -31,6 +31,11 @@ add_library(
   ../../../source_basis/module_pw/pw_transform_k.cpp)
 
 addtest(
+  TARGET MODULE_DFPT_session_serial
+  LIBS parameter base device
+  SOURCES test_dfpt_run_session.cpp ../dfpt_run_session.cpp)
+
+addtest(
   TARGET MODULE_DFPT_pert_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
   SOURCES test_dfpt_pert.cpp
@@ -52,7 +57,8 @@ addtest(
 addtest(
   TARGET MODULE_DFPT_rho_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
-  SOURCES test_dfpt_rho.cpp
+  SOURCES test_dfpt_convergence.cpp
+          test_dfpt_rho.cpp
           test_dfpt_rho_mix.cpp
           ../dfpt_rho.cpp
           ../dfpt_rho_mix.cpp
@@ -206,13 +212,15 @@ if(ENABLE_MPI)
     TARGET MODULE_DFPT_stern_test
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry
-    SOURCES test_dfpt_stern.cpp ../dfpt_stern.cpp test_dfpt_mocks.cpp)
+    SOURCES test_dfpt_stern.cpp test_dfpt_stern_status.cpp ../dfpt_stern.cpp
+            test_dfpt_mocks.cpp)
 
   addtest(
     TARGET MODULE_DFPT_pw_run_test
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry planewave
     SOURCES test_dfpt_pw_run.cpp
+            ../dfpt_run_session.cpp
             ../dfpt_pw.cpp
             ../dfpt_pw_init.cpp
             ../dfpt_validation.cpp

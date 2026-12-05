@@ -36,6 +36,7 @@ the developments and applications of novel machine-learning-assisted DFT methods
 
    advanced/install
    advanced/scf/index
+   advanced/dfpt/index
    advanced/pp_orb
    advanced/opt
    advanced/md

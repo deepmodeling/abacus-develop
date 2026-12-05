@@ -319,6 +319,10 @@ bool DFPT_PW::Impl::init_orbit_projection()
 
 void DFPT_PW::Impl::run_assemble(int q_idx)
 {
+    if (wired())
+    {
+        require_q_converged(q_idx);
+    }
     phon_.assemble(q_idx, data_);
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
     if (wired() && q_frac.norm2() < 1.0e-20 && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1)
