@@ -54,6 +54,7 @@ add_library(${MODULE_NAME} ${SOURCES} ${HEADERS})
 # every consumer linkable either way
 if(ENABLE_LIBXC)
   target_sources(${MODULE_NAME} PRIVATE dfpt_xc_analytic.cpp)
+  target_sources(${MODULE_NAME} PRIVATE dfpt_gs_extract.cpp)
   target_link_libraries(${MODULE_NAME} PUBLIC Libxc::xc)
 endif()
 

@@ -18,6 +18,7 @@
 #include "source_hamilt/module_xc/libxc_abacus.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_pw/module_dfpt/dfpt_gs_extract.h"
 #include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
 #include "source_pw/module_dfpt/dfpt_rho.h"
@@ -320,170 +321,22 @@ void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
 
     // converged effective potential on the shared rho grid (row 0: nspin = 1)
     const ModuleBase::matrix &veff_smooth = this->pelec->pot->get_veff_smooth();
-    if (veff_smooth.nc != this->pw_rho->nrxx)
-    {
-        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW::init_dfpt", "veff_smooth is not on the rho grid");
-    }
-    std::vector<double> veff_r(veff_smooth.nc, 0.0);
-    for (int ir = 0; ir < veff_smooth.nc; ++ir)
-    {
-        veff_r[ir] = veff_smooth(0, ir);
-    }
+    const std::vector<double> veff_r = ModuleDFPT::extract_veff_smooth(veff_smooth, this->pw_rho->nrxx);
 
-    // input guard: the first-order XC kernel supports LDA (1) and GGA (2)
-    // only. Meta-GGA needs the tau channel (absent in both kernel paths),
-    // and hybrid functionals need the exact-exchange response -- neither
-    // exists yet, so reject them explicitly instead of producing silently
-    // wrong frequencies.
-    const int xc_func_type = XC_Functional::get_func_type();
-    if (xc_func_type != 1 && xc_func_type != 2)
-    {
-        std::stringstream msg;
-        msg << "DFPT supports LDA/GGA functionals only; the ground-state functional '" << ucell.atoms[0].ncpp.xc_func
-            << "' (func_type " << xc_func_type << ") needs response channels that are not implemented";
-        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW::init_dfpt", msg.str());
-    }
+    // functional guard: the first-order XC kernel supports LDA/GGA only
+    ModuleDFPT::validate_xc_functional(ucell);
 
-    // first-order XC kernel around the converged ground-state density:
-    // with libxc use the analytic kernel (libxc second derivatives in the
-    // dgradcorr form; the gradient operator acts as i(G + q) on the
-    // physical carrier, so the GGA response is exact at any q); without
-    // libxc fall back to the amplitude-grid finite differences (exact for
-    // LDA; at q != 0 the GGA response lacks the i(q . f_grad) A carrier
-    // term).
-#ifdef __LIBXC
-    // kernel linearization point: the ground-state XC density, i.e. valence
-    // plus the nonlinear core correction density when the pseudopotentials
-    // carry one (PotXC_FDM adds chg->rho_core the same way); the first-order
-    // density itself stays valence-only (a frozen core does not respond)
-    const Charge *chg0 = this->pelec->charge;
-    const bool has_core = chg0->rho_core != nullptr;
-    std::vector<double> rho0_r(this->pw_rho->nrxx, 0.0);
-    for (int ir = 0; ir < this->pw_rho->nrxx; ++ir)
-    {
-        rho0_r[ir] = chg0->rho[0][ir] + (has_core ? chg0->rho_core[ir] : 0.0);
-    }
-    // the kernel must differentiate the SAME effective functional the
-    // ground state used: external/in-built libxc parameters (finite-T
-    // LDA, tuned fractions) and the signed per-component combination
-    // factors (e.g. BLYP_LR subtracts its short-range components)
-    const std::vector<int> xc_func_id = XC_Functional::get_func_id();
-    const std::vector<std::vector<double>> xc_ext_params = XC_Functional_Libxc::ext_params_for(
-        xc_func_id, XC_Functional::get_hybrid_alpha(), XC_Functional::get_hse_omega());
-    std::vector<double> xc_weights(xc_func_id.size(), 1.0);
-    for (size_t i = 0; i < xc_func_id.size(); ++i)
-    {
-        xc_weights[i] = XC_Functional::get_weight(xc_func_id[i]);
-    }
-    xc_adapter_ = new ModuleDFPT::XC_First_Order_Analytic(
-        xc_func_id, XC_Functional::get_func_type(), rho0_r, this->pw_rho, xc_ext_params, xc_weights);
-#else
-    ModuleBase::WARNING(
-        "ESolver_DFPT_PW::init_dfpt", "built without libxc: the DFPT XC kernel falls back to the finite-difference "
-                                      "amplitude path (LDA-only support; the GGA response at q != 0 lacks the "
-                                      "i(q.f_grad)A carrier term)");
-    xc_adapter_ = new XC_First_Order_FDM(
-        this->inp_->nspin, this->domag_, this->domag_z_, this->inp_->gga_grad, this->inp_->out_elf[0] > 0,
-        this->inp_->test_charge, this->pw_rho, this->pelec->charge, &ucell);
-#endif
+    // first-order XC kernel around the converged ground-state density
+    xc_adapter_ = ModuleDFPT::build_xc_first_order(
+        ucell, *this->pelec->charge, *this->pw_rho, this->inp_->nspin, this->domag_, this->domag_z_,
+        this->inp_->gga_grad, this->inp_->out_elf[0] > 0, this->inp_->test_charge);
 
-    if (getenv("DFPT_VKB") != nullptr)
-    {
-        // design-phase validation: elementwise comparison of the module's
-        // NC projectors against the ground-state ppcell vkb at the last k
-        const int ik = 0;
-        const int npw = this->pw_wfc->npwk[ik];
-        std::vector<ModuleBase::Vector3<double>> gk(npw);
-        for (int ig = 0; ig < npw; ++ig)
-        {
-            gk[ig] = this->pw_wfc->getgpluskcar(ik, ig);
-        }
-        ModuleDFPT::DFPT_Pert pert;
-        pert.init(ucell, this->pw_rho, this->pw_wfc, this->sf);
-        std::vector<std::vector<std::complex<double>>> vkb;
-        pert.build_vkb(0, 0, gk, vkb);
-        std::vector<std::vector<std::complex<double>>> vkb1;
-        pert.build_vkb(0, 1, gk, vkb1);
-        const int nh = ucell.atoms[0].ncpp.nh;
-        const std::complex<double> *gsvkb = this->ppcell.get_vkb_data<double>();
-        std::cout << "VKBCHK npw=" << npw << " nh=" << nh << " nkb=" << this->ppcell.nkb << std::endl;
-        for (int mu = 0; mu < nh; ++mu)
-        {
-            std::complex<double> dot(0.0, 0.0);
-            double nrm_mine = 0.0;
-            double nrm_gs = 0.0;
-            for (int ig = 0; ig < npw; ++ig)
-            {
-                const std::complex<double> gs = gsvkb[mu * this->pw_wfc->npwk_max + ig];
-                dot += std::conj(vkb[mu][ig]) * gs;
-                nrm_mine += std::norm(vkb[mu][ig]);
-                nrm_gs += std::norm(gs);
-            }
-            std::cout << "VKBCHK mu=" << mu << " <mine|gs>=" << dot << " |mine|^2=" << nrm_mine << " |gs|^2=" << nrm_gs
-                      << std::endl;
-        }
-        for (int mu = 0; mu < nh; ++mu)
-        {
-            std::complex<double> dot(0.0, 0.0);
-            double nrm_mine = 0.0;
-            double nrm_gs = 0.0;
-            for (int ig = 0; ig < npw; ++ig)
-            {
-                const std::complex<double> gs = gsvkb[(nh + mu) * this->pw_wfc->npwk_max + ig];
-                dot += std::conj(vkb1[mu][ig]) * gs;
-                nrm_mine += std::norm(vkb1[mu][ig]);
-                nrm_gs += std::norm(gs);
-            }
-            std::cout << "VKBCHK a1 mu=" << mu << " <mine|gs>=" << dot << " |mine|^2=" << nrm_mine
-                      << " |gs|^2=" << nrm_gs << std::endl;
-        }
-        for (int ig = 0; ig < 6; ++ig)
-        {
-            std::cout << "VKBEL a1 mu=0 ig=" << ig << " mine=" << vkb1[0][ig]
-                      << " gs=" << gsvkb[4 * this->pw_wfc->npwk_max + ig] << " gcar=" << gk[ig].x << "," << gk[ig].y
-                      << "," << gk[ig].z << std::endl;
-        }
-    }
-
-    // ground-state XC potential on the rho grid, evaluated on the SAME
-    // density the first-order kernel linearizes around (valence + core
-    // charge): consumed by the nlcc diagonal 2n+1 term (QE dynmatcc).
-    // Only needed when some species carries a nonlinear core correction.
-    bool nlcc_any = false;
-    for (int it = 0; it < ucell.ntype; ++it)
-    {
-        if (ucell.atoms[it].ncpp.nlcc)
-        {
-            nlcc_any = true;
-            break;
-        }
-    }
-    std::vector<double> vxc_r;
-    if (nlcc_any)
-    {
-        const std::tuple<double, double, ModuleBase::matrix> etxc_vtxc_v = XC_Functional::v_xc(
-            this->pw_rho->nrxx, this->pelec->charge, &ucell, 1, false, false, this->inp_->gga_grad,
-            XC_Functional::get_hybrid_alpha(), XC_Functional::get_hse_omega());
-        const ModuleBase::matrix &v_xc_mat = std::get<2>(etxc_vtxc_v);
-        if (v_xc_mat.nr > 0 && v_xc_mat.nc == this->pw_rho->nrxx)
-        {
-            vxc_r.resize(this->pw_rho->nrxx);
-            for (int ir = 0; ir < this->pw_rho->nrxx; ++ir)
-            {
-                vxc_r[ir] = v_xc_mat(0, ir);
-            }
-        }
-        else
-        {
-            ModuleBase::WARNING(
-                "ESolver_DFPT_PW::init_dfpt", "failed to evaluate the ground-state XC potential; "
-                                              "the nlcc diagonal dynamical-matrix term is skipped");
-        }
-    }
+    // ground-state XC potential on the rho grid, consumed by the nlcc
+    // diagonal 2n+1 term when some species carries a core correction
+    const std::vector<double> vxc_r =
+        ModuleDFPT::build_nlcc_vxc(ucell, *this->pelec->charge, *this->pw_rho, this->inp_->gga_grad);
 
     this->stp.sync_cpu();
-    // merge both features: myrank from dyn output (guarded wrapper),
-    // vxc_r from nlcc (context-based init)
     const int myrank = ModuleBase::world_comm_domain().rank();
     const ModuleDFPT::DFPT_PW_InitContext ctx{&ucell, this->stp.psi_cpu, this->pw_rho, this->pw_wfc, &this->sf, &veff_r,
         &this->pelec->wg, &this->pelec->ekb, xc_adapter_, nelec_, ecutwfc_, dft_plus_u_ ? this->dftu_.get() : nullptr,
