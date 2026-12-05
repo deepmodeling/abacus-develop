@@ -325,6 +325,13 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesMovementFlags)
     bool input_vec_mag = false;
     bool input_angle_mag = false;
     bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
     // Skip the position coordinates
     double x, y, z;
@@ -332,7 +339,10 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesMovementFlags)
 
     bool result = unitcell::parse_atom_properties(ifpos, atom, 0, mv,
                                                   input_vec_mag, input_angle_mag,
-                                                  set_element_mag_zero);
+                                                  set_element_mag_zero,
+                                                  input_lambda, input_sc, input_mag,
+                                                  input_angle1, input_angle2, input_m,
+                                                  input_v);
 
     EXPECT_TRUE(result);
     EXPECT_EQ(mv.x, 1);
@@ -368,6 +378,13 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesVelocity)
     bool input_vec_mag = false;
     bool input_angle_mag = false;
     bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
     // Skip the position coordinates
     double x, y, z;
@@ -375,7 +392,10 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesVelocity)
 
     bool result = unitcell::parse_atom_properties(ifpos, atom, 0, mv,
                                                   input_vec_mag, input_angle_mag,
-                                                  set_element_mag_zero);
+                                                  set_element_mag_zero,
+                                                  input_lambda, input_sc, input_mag,
+                                                  input_angle1, input_angle2, input_m,
+                                                  input_v);
 
     EXPECT_TRUE(result);
     EXPECT_DOUBLE_EQ(atom.vel[0].x, 0.1);
@@ -411,6 +431,13 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesScalarMag)
     bool input_vec_mag = false;
     bool input_angle_mag = false;
     bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
     // Skip the position coordinates
     double x, y, z;
@@ -418,7 +445,10 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesScalarMag)
 
     bool result = unitcell::parse_atom_properties(ifpos, atom, 0, mv,
                                                   input_vec_mag, input_angle_mag,
-                                                  set_element_mag_zero);
+                                                  set_element_mag_zero,
+                                                  input_lambda, input_sc, input_mag,
+                                                  input_angle1, input_angle2, input_m,
+                                                  input_v);
 
     EXPECT_TRUE(result);
     EXPECT_DOUBLE_EQ(atom.mag[0], 2.5);
@@ -454,6 +484,13 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesVectorMag)
     bool input_vec_mag = false;
     bool input_angle_mag = false;
     bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
     // Skip the position coordinates
     double x, y, z;
@@ -461,7 +498,10 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesVectorMag)
 
     bool result = unitcell::parse_atom_properties(ifpos, atom, 0, mv,
                                                   input_vec_mag, input_angle_mag,
-                                                  set_element_mag_zero);
+                                                  set_element_mag_zero,
+                                                  input_lambda, input_sc, input_mag,
+                                                  input_angle1, input_angle2, input_m,
+                                                  input_v);
 
     EXPECT_TRUE(result);
     EXPECT_DOUBLE_EQ(atom.m_loc_[0].x, 1.0);
@@ -500,6 +540,13 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesForce)
     bool input_vec_mag = false;
     bool input_angle_mag = false;
     bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
     // Skip the position coordinates
     double x, y, z;
@@ -507,7 +554,10 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesForce)
 
     bool result = unitcell::parse_atom_properties(ifpos, atom, 0, mv,
                                                   input_vec_mag, input_angle_mag,
-                                                  set_element_mag_zero);
+                                                  set_element_mag_zero,
+                                                  input_lambda, input_sc, input_mag,
+                                                  input_angle1, input_angle2, input_m,
+                                                  input_v);
 
     EXPECT_TRUE(result);
     EXPECT_EQ(mv.x, 1);
@@ -546,6 +596,13 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesNegativeForce)
     bool input_vec_mag = false;
     bool input_angle_mag = false;
     bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
     // Skip the position coordinates
     double x, y, z;
@@ -553,7 +610,10 @@ TEST_F(ReadAtomsHelperTest, ParseAtomPropertiesNegativeForce)
 
     bool result = unitcell::parse_atom_properties(ifpos, atom, 0, mv,
                                                   input_vec_mag, input_angle_mag,
-                                                  set_element_mag_zero);
+                                                  set_element_mag_zero,
+                                                  input_lambda, input_sc, input_mag,
+                                                  input_angle1, input_angle2, input_m,
+                                                  input_v);
 
     EXPECT_TRUE(result);
     EXPECT_EQ(mv.x, 1);
@@ -594,13 +654,23 @@ TEST_F(ReadAtomsHelperTest, RoundTripWriterReaderForce)
     bool input_vec_mag = false;
     bool input_angle_mag = false;
     bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
     double x, y, z;
     ifpos >> x >> y >> z;
 
     bool result = unitcell::parse_atom_properties(ifpos, atom, 0, mv,
                                                   input_vec_mag, input_angle_mag,
-                                                  set_element_mag_zero);
+                                                  set_element_mag_zero,
+                                                  input_lambda, input_sc, input_mag,
+                                                  input_angle1, input_angle2, input_m,
+                                                  input_v);
 
     EXPECT_TRUE(result);
     EXPECT_EQ(mv.x, 1);
@@ -741,10 +811,20 @@ TEST_F(ReadAtomsHelperTest, RoundTripMultiAtomMixedFields)
         bool input_vec_mag = false;
         bool input_angle_mag = false;
         bool set_element_mag_zero = false;
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
         const bool ok = unitcell::parse_atom_properties(ifpos, parse_atom, ia, mv,
                                                         input_vec_mag, input_angle_mag,
-                                                        set_element_mag_zero);
+                                                        set_element_mag_zero,
+                                                        input_lambda, input_sc, input_mag,
+                                                        input_angle1, input_angle2, input_m,
+                                                        input_v);
         EXPECT_TRUE(ok);
 
         const double expected_x = pos_bohr[ia][0] * pos_conv;
