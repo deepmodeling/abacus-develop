@@ -496,15 +496,15 @@ TEST_F(InputParaTest, OccMatLegacyAlias)
     // alone must still drive the occupation-matrix initialization, and
     // when both keywords are present the new name takes precedence.
     const char *input_cases[3] = {"INPUT_PARAMETERS\n"
-                                  "stru_file    ./support/STRU\n"
-                                  "omc          2\n",
-        "INPUT_PARAMETERS\n"
-        "stru_file    ./support/STRU\n"
-        "init_occ_mat 1\n",
-        "INPUT_PARAMETERS\n"
-        "stru_file    ./support/STRU\n"
-        "omc          2\n"
-        "init_occ_mat 1\n"};
+           "stru_file    ./support/STRU\n"
+           "omc          2\n",
+           "INPUT_PARAMETERS\n"
+           "stru_file    ./support/STRU\n"
+           "init_occ_mat 1\n",
+           "INPUT_PARAMETERS\n"
+           "stru_file    ./support/STRU\n"
+           "omc          2\n"
+           "init_occ_mat 1\n"};
     const int expected[3] = {2, 1, 1};
 
     for (int icase = 0; icase < 3; ++icase)
@@ -896,9 +896,101 @@ TEST_F(InputParaTest, OpticalGaugeCanDisableSpectrum)
         item.check_value(item, param);
         EXPECT_EQ(param.inp.abs_gauge, gauge);
     }
-    item.str_values = {"invalid"};
-    item.read_value(item, param);
-    EXPECT_EXIT(item.check_value(item, param), testing::ExitedWithCode(1), "");
+    const auto error = item.domain.validate_explicit(item.label, {"invalid"});
+    EXPECT_FALSE(error.empty());
+}
+
+TEST_F(InputParaTest, OpticalGaugeDefaultsToCommutatorForGroundStateExactExchange)
+{
+    ModuleIO::ReadInput reader(0);
+    const auto& list = reader.get_input_lists();
+    const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
+    auto item = items.at("abs_gauge");
+    const auto set = [&items](Parameter& parameter, const std::string& label, const std::string& value) {
+        auto option = items.at(label);
+        option.str_values = {value};
+        option.read_value(option, parameter);
+    };
+    for (const std::string functional : {"HSE", "cam_pbeh", "hf", "pbe0", "wp22"})
+    {
+        Parameter parameter;
+        set(parameter, "basis_type", "lcao");
+        set(parameter, "esolver_type", "ks-lr");
+        set(parameter, "dft_functional", functional);
+        set(parameter, "xc_kernel", "rpa");
+        item.reset_value(item, parameter);
+        EXPECT_EQ(parameter.inp.abs_gauge, "velocity_comm") << functional;
+        item.check_value(item, parameter);
+    }
+
+    Parameter parameter;
+    set(parameter, "basis_type", "lcao");
+    set(parameter, "esolver_type", "ks-lr");
+    set(parameter, "dft_functional", "pbe");
+    set(parameter, "xc_kernel", "hse");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+
+    set(parameter, "dft_functional", "hse");
+    set(parameter, "xc_kernel", "hse");
+    set(parameter, "gamma_only", "1");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+
+    set(parameter, "gamma_only", "0");
+    set(parameter, "esolver_type", "lr");
+    set(parameter, "xc_kernel", "bse");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+
+    set(parameter, "esolver_type", "ks-lr");
+    set(parameter, "dft_functional", "hse");
+    set(parameter, "xc_kernel", "hse");
+    for (const std::string gauge : {"velocity", "velocity_comm", "length", "none"})
+    {
+        item.str_values = {gauge};
+        item.read_value(item, parameter);
+        item.reset_value(item, parameter);
+        EXPECT_EQ(parameter.inp.abs_gauge, gauge);
+        item.check_value(item, parameter);
+    }
+}
+
+TEST_F(InputParaTest, OpticalGaugeSkipsCsrChecksForRiHartreeBenchmark)
+{
+    ModuleIO::ReadInput reader(0);
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& list = reader.get_input_lists();
+    const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
+    const std::map<std::string, std::string> values{
+        {"basis_type", "lcao"},
+        {"esolver_type", "lr"},
+        {"gamma_only", "0"},
+        {"dft_functional", "hse"},
+        {"xc_kernel", "rpa"},
+        {"ri_hartree_benchmark", "abacus"},
+    };
+    Parameter parameter;
+    for (const std::pair<const std::string, std::string>& value : values)
+    {
+        ModuleIO::Input_Item option = items.at(value.first);
+        option.str_values = {value.second};
+        option.read_value(option, parameter);
+    }
+    const std::string overlap_file = parameter.globalv.global_readin_dir + "sr_nao.csr";
+    const std::string hamiltonian_file = parameter.globalv.global_readin_dir + "hrs1_nao.csr";
+    ASSERT_FALSE(std::ifstream(overlap_file).good());
+    ASSERT_FALSE(std::ifstream(hamiltonian_file).good());
+
+    ModuleIO::Input_Item gauge = items.at("abs_gauge");
+    gauge.reset_value(gauge, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+    gauge.check_value(gauge, parameter);
+
+    gauge.str_values = {"velocity_comm"};
+    gauge.read_value(gauge, parameter);
+    gauge.reset_value(gauge, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity_comm");
+    gauge.check_value(gauge, parameter);
 }
 
 TEST_F(InputParaTest, ScalarLrSpinSelection)
