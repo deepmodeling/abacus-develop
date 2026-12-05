@@ -9,8 +9,8 @@
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/elecstate_tools.h"
-#include "source_estate/module_charge/chg_dmr.h"
 #include "source_estate/module_charge/chg_symm.h"
+#include "source_estate/module_dm/dmr_mixing.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
@@ -387,8 +387,30 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     ESolver_KS::iter_init(ucell, istep, iter);
 
     const int iter_limit = this->scf_iter_limit(istep);
-    const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
-    module_charge::chgmixing_ks_lcao(iter, iter_limit, this->p_chgmix, *this->dftu_, nnr, *this->inp_);
+    const bool mixing_restarted = module_charge::chgmixing_ks_lcao(
+        iter, iter_limit, this->p_chgmix, *this->inp_);
+    if (mixing_restarted && this->inp_->mixing_dmr)
+    {
+        const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
+        module_dm::init_mixing_dmr(this->p_chgmix->get_mixing(),
+                                  this->p_chgmix->get_dmr_mdata(),
+                                  nnr,
+                                  this->p_chgmix->get_mixing_config());
+    }
+    if (this->inp_->dft_plus_u)
+    {
+        if (iter == 1)
+        {
+            this->dftu_->write_uramping(std::cout);
+        }
+        // Preserve LCAO's existing policy: no DeltaSpin gate on U advancement.
+        const Plus_U_Base::URampingStatus ramp
+            = this->dftu_->update_uramping_stage(mixing_restarted, true, std::cout);
+        if (mixing_restarted && ramp.active && !ramp.at_target)
+        {
+            this->p_chgmix->rearm_mixing_restart(iter_limit);
+        }
+    }
 
     if (iter == 1)
     {
@@ -604,7 +626,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     finish_dftu_lcao<TK>(
         conv_esolver, this->inp_->dft_plus_u, this->dftu_.get(), ucell, dm_vec, this->kv,
-        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, gamma_only_local);
+        this->p_chgmix->get_mixing_beta(), this->inp_->mixing_dftu, hamilt_lcao, this->inp_->nspin, gamma_only_local);
 
     // mohan add 2025-11: push DFT+U energy from Plus_U_Base to ElecState.
     // Covers both dft_plus_u==1 (new method, energy accumulated by DFTU_onsite::contributeHR
@@ -659,10 +681,11 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     // except at convergence or the maximum iteration count.
     if (iter != iter_limit && !conv_esolver)
     {
-        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
+        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0
+            && this->inp_->mixing_dmr)
         {
-            // Extract the contiguous per-spin DMR buffers expected by the
-            // stateless mixing kernel.
+            // DMR containers are allocated before SCF; iter_init saves their
+            // input buffers under the same enable conditions, even if mixing skips.
             const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
             const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
             std::vector<double *> dmr_out;
@@ -672,9 +695,20 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
                 dmr_out.push_back(dmr_containers[is]->get_wrapper());
                 dmr_in.push_back(dmr_save[is].data());
             }
-            module_charge::mix_dmr(
-                dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
-                this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
+            const int nnr = dmr_containers[0]->get_nnr();
+            Base_Mixing::Mixing_Data& history = this->p_chgmix->get_dmr_mdata();
+            if (this->p_chgmix->has_fresh_coefficients(history))
+            {
+                module_dm::mix_dmr(dmr_out, dmr_in, nnr, this->p_chgmix->get_mixing(),
+                                   history, this->p_chgmix->get_mixing_config());
+            }
+            else if (!this->p_chgmix->has_equal_history(history))
+            {
+                ModuleBase::WARNING(
+                    "ESolver_KS_LCAO::iter_finish",
+                    "Charge and DMR mixing histories are out of sync. "
+                    "DMR mixing is skipped until the next mixing reset.");
+            }
         }
     }
 

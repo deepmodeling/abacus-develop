@@ -1,7 +1,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <algorithm>
 #include "../chg_mix.h"
-#include "../chg_dmr.h"
 #include "../chg_drho.h"
 #include "../chg_drho_detail.h"
 #include "../chg_precond.h"
@@ -177,6 +177,20 @@ class ChargeMixingTest : public ::testing::Test
         return out;
     }
 
+    void push_charge_update(Charge_Mixing& cm, const std::vector<double>& output)
+    {
+        Base_Mixing::Mixing_Data& rho = cm.get_rho_mdata();
+        const std::vector<double> input(rho.length, 0.0);
+        cm.get_mixing()->push_data(rho, input.data(), output.data(), nullptr, true);
+        const std::size_t length = rho.length;
+        const std::function<double(double*, double*)> inner_product = [length](double* lhs, double* rhs) {
+            double result = 0.0;
+            for (std::size_t i = 0; i < length; ++i) { result += lhs[i] * rhs[i]; }
+            return result;
+        };
+        cm.get_mixing()->cal_coef(rho, inner_product);
+    }
+
     // Re-sync the runtime globals (nspin/scf_thr_type/gamma_only_pw/domag/domag_z)
     // into an already-configured Charge_Mixing. Cases mutate them after
     // set_mixing to steer the residual/inner-product branches, and the object
@@ -229,60 +243,101 @@ TEST_F(ChargeMixingTest, ModelChangeRestartsTheOscillationWindow)
     EXPECT_EQ(restarted.mixing_restart_last, model_change);
 }
 
-// mix_uom reuses the coefficients of the rho history, so after a model change
-// (SCCS delayed start) the first occupation update must be a single simple
-// mixing step, not a combination of the old occupations.
-TEST_F(ChargeMixingTest, ModelChangeRestartsUomHistory)
+TEST_F(ChargeMixingTest, RearmingRestartPreservesCountersAndResidualHistory)
 {
-    cfg.mixing_mode = "pulay";
+    const int iter_limit = 12;
+    cfg.scf_nmax = iter_limit;
     Charge_Mixing charge_mixing;
     charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
-    charge_mixing.init_mixing();
-    const int uom_size = 4;
-    charge_mixing.allocate_mixing_uom(uom_size);
-    for (int step = 0; step < 2; ++step)
-    {
-        const double uom_value = 1.0 + step;
-        const double uom_save_value = 0.5 + step;
-        std::vector<double> uom(uom_size, uom_value);
-        std::vector<double> uom_save(uom_size, uom_save_value);
-        charge_mixing.mix_uom(uom, uom_save);
-    }
+    charge_mixing.mixing_restart_count = 2;
+    charge_mixing.mixing_restart_last = 1;
+    charge_mixing.mixing_restart_step = 4;
 
-    const int model_change = 3;
-    charge_mixing.restart_for_new_model(model_change);
-    std::vector<double> uom = {2.0, 3.0, 4.0, 5.0};
-    std::vector<double> uom_save = {1.0, 1.0, 1.0, 1.0};
-    charge_mixing.mix_uom(uom, uom_save);
+    // Store a flat residual history. It must still detect stagnation after rearming.
+    const int window = 3;
+    const double threshold = -0.05;
+    charge_mixing.if_scf_oscillate(2, 0.1, window, threshold);
+    charge_mixing.if_scf_oscillate(3, 0.1, window, threshold);
+    charge_mixing.rearm_mixing_restart(iter_limit);
 
-    const double beta = cfg.mixing_beta;
-    for (int i = 0; i < uom_size; ++i)
-    {
-        const double expected = 1.0 + beta * (2.0 + i - 1.0);
-        EXPECT_NEAR(uom[i], expected, 1e-12) << "element " << i;
-    }
+    EXPECT_EQ(charge_mixing.mixing_restart_step, iter_limit + 1);
+    EXPECT_EQ(charge_mixing.mixing_restart_count, 2);
+    EXPECT_EQ(charge_mixing.mixing_restart_last, 1);
+    EXPECT_TRUE(charge_mixing.if_scf_oscillate(4, 0.1, window, threshold));
 }
 
-TEST_F(ChargeMixingTest, MixResetClearsDmrHistory)
+TEST_F(ChargeMixingTest, SharedHistoriesFollowCoefficientsAndRestarts)
 {
-    cfg.mixing_dmr = true;
+    cfg.mixing_mode = "pulay";
     cfg.scf_thr_type = 2;
-    Charge_Mixing charge_mixing;
-    charge_mixing.set_mixing(make_cfg(), &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
-    charge_mixing.init_mixing();
+    cfg.mixing_tau = true;
+    Charge_Mixing cm;
+    cm.set_mixing(cfg, &pw_basis, &pw_basis, ucell.omega, ucell.tpiba);
+    cm.init_mixing();
+    Base_Mixing::Mixing_Data& rho = cm.get_rho_mdata();
+    Base_Mixing::Mixing_Data* auxiliary[] = {&cm.get_tau_mdata(), &cm.get_dmr_mdata(), &cm.get_uom_mdata()};
+    cm.get_mixing()->init_mixing_data(cm.get_dmr_mdata(), 4, sizeof(double));
+    cm.get_mixing()->init_mixing_data(cm.get_uom_mdata(), 4, sizeof(double));
+    std::vector<double> rho_out(rho.length, 0.0);
+    ASSERT_GE(rho_out.size(), 2);
 
-    Base_Mixing::Mixing_Data& dmr_mdata = charge_mixing.get_dmr_mdata();
-    module_charge::init_mixing_dmr(charge_mixing.get_mixing(), dmr_mdata, 4,
-                                   charge_mixing.get_mixing_config());
-    const double dmr[4] = {1.0, 2.0, 3.0, 4.0};
-    dmr_mdata.push(dmr);
-    ASSERT_EQ(dmr_mdata.ndim_history, 1);
+    for (int cycle = 0; cycle < 4; ++cycle)
+    {
+        if (cycle == 1) { cm.mix_reset(); }
+        if (cycle == 2) { cm.init_mixing(); }
+        if (cycle == 3) { cm.restart_for_new_model(3); }
+        ASSERT_EQ(rho.ndim_history, 0);
+        ASSERT_EQ(rho.ndim_use, 0);
+        EXPECT_EQ(rho.start, -1);
+        for (Base_Mixing::Mixing_Data* history : auxiliary)
+        {
+            EXPECT_EQ(history->ndim_history, 0);
+            EXPECT_EQ(history->ndim_use, 0);
+            EXPECT_EQ(history->start, -1);
+            EXPECT_TRUE(cm.has_equal_history(*history));
+            EXPECT_FALSE(cm.has_fresh_coefficients(*history));
+        }
 
-    charge_mixing.mix_reset();
+        // Orthogonal, equal-norm charge residuals give Pulay weights 1/2, 1/2.
+        // Each reset must first recover a single-vector step, then this blend.
+        for (int step = 0; step < 2; ++step)
+        {
+            rho_out[0] = 1.0;
+            rho_out[1] = 1.0 - 2.0 * step;
+            push_charge_update(cm, rho_out);
+            EXPECT_EQ(rho.ndim_use, step + 1);
+            for (Base_Mixing::Mixing_Data* history : auxiliary)
+            {
+                ASSERT_TRUE(cm.has_fresh_coefficients(*history));
+                EXPECT_FALSE(cm.has_equal_history(*history));
+                const std::vector<double> input(history->length, 1.0);
+                std::vector<double> output(history->length);
+                for (std::size_t i = 0; i < output.size(); ++i)
+                {
+                    output[i] = 2.0 + 2.0 * step + i;
+                }
+                cm.get_mixing()->push_data(*history, input.data(), output.data(), nullptr, false);
+                cm.get_mixing()->mix_data(*history, output.data());
+                for (std::size_t i = 0; i < output.size(); ++i)
+                {
+                    EXPECT_NEAR(output[i], 1.0 + cfg.mixing_beta * (1.0 + step + i), 1e-12);
+                }
+                EXPECT_EQ(history->ndim_use, step + 1);
+                EXPECT_FALSE(cm.has_fresh_coefficients(*history)); // Already consumed.
+                EXPECT_TRUE(cm.has_equal_history(*history));
+            }
+        }
 
-    EXPECT_EQ(dmr_mdata.ndim_use, 0);
-    EXPECT_EQ(dmr_mdata.ndim_history, 0);
-    EXPECT_EQ(dmr_mdata.start, -1);
+        // An invalid gap grants no permission; the next cycle resets it.
+        rho.push(rho_out.data());
+        rho.push(rho_out.data());
+        for (Base_Mixing::Mixing_Data* history : auxiliary)
+        {
+            EXPECT_FALSE(cm.has_fresh_coefficients(*history));
+            EXPECT_FALSE(cm.has_equal_history(*history));
+        }
+    }
+    EXPECT_EQ(cm.mixing_restart_last, 3);
 }
 
 TEST_F(ChargeMixingTest, SetMixingTest)

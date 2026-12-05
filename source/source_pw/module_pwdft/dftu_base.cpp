@@ -52,7 +52,7 @@ void Plus_U_Base::init_base(
     this->init_occ_mat = init_occ_mat;
     this->u_target = hubbard_u;
     this->u_current = hubbard_u;
-    if (uramping > 0.01)
+    if (uramping > 0.0)
     {
         std::fill(this->u_current.begin(), this->u_current.end(), 0.0);
     }
@@ -118,7 +118,7 @@ void Plus_U_Base::init_base(
     if (mixing_dftu != 0)
     {
         this->occ_mixer_.reset(new OccMatMixer());
-        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, nspin, pot_index);
+        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, pot_index);
     }
 
     if (yukawa_potential)
@@ -174,6 +174,11 @@ void Plus_U_Base::init_base(
             DFTU_BASE::local_occup_bcast(cell, this->occmat_, this->l_channel);
 #endif
             this->set_occmat_ready();
+            this->occmat_.copy_to_save(cell, this->l_channel);
+            if (this->has_occ_mixer())
+            {
+                this->occ_mixer().seed_save(this->occmat_);
+            }
         }
         else
         {
@@ -191,8 +196,8 @@ void Plus_U_Base::uramping_update()
     {
         return;
     }
-    // if uramping < 0.1, use the original U
-    if (this->uramping < 0.01)
+    // A nonpositive increment disables U ramping.
+    if (this->uramping <= 0.0)
     {
         return;
     }
@@ -210,7 +215,7 @@ void Plus_U_Base::uramping_update()
     }
 }
 
-bool Plus_U_Base::u_converged()
+bool Plus_U_Base::u_converged() const
 {
     // Yukawa calculates U directly every iteration, always considered converged
     if (this->yukawa_ != nullptr)
@@ -225,6 +230,37 @@ bool Plus_U_Base::u_converged()
         }
     }
     return true;
+}
+
+Plus_U_Base::URampingStatus Plus_U_Base::update_uramping_stage(
+    const bool mixing_restarted, const bool allow_advance, std::ostream& notice)
+{
+    const bool active = this->uramping > 0.0 && !this->use_yukawa();
+    const bool at_target = this->u_converged();
+    URampingStatus status{active, false, at_target};
+    if (active && mixing_restarted && allow_advance)
+    {
+        const std::vector<double> previous_u = this->u_current;
+        this->uramping_update();
+        status.advanced = this->u_current != previous_u;
+        status.at_target = this->u_converged();
+        this->write_uramping(notice);
+    }
+    return status;
+}
+
+void Plus_U_Base::write_uramping(std::ostream& notice) const
+{
+    if (this->uramping <= 0.0 || this->use_yukawa())
+    {
+        return;
+    }
+    notice << " U-Ramping! Current U = ";
+    for (const double u : this->u_current)
+    {
+        notice << u * ModuleBase::Ry_to_eV << " ";
+    }
+    notice << " eV " << std::endl;
 }
 
 // cal_occ_pw() is implemented as free function DFTU_BASE::cal_occ_pw

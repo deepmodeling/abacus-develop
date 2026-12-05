@@ -52,7 +52,6 @@ list(
   module_charge/chg_extra.cpp
   module_charge/chg_mix.cpp
   module_charge/chg_mix_rho.cpp
-  module_charge/chg_dmr.cpp
   module_charge/chg_drho.cpp
   module_charge/chg_drho_inner.cpp
   module_charge/chg_precond.cpp
@@ -66,8 +65,8 @@ list(
   fp_energy.cpp
   occupy.cpp
   occ_matrix.cpp
-  occ_comput.cpp
   occ_mixer.cpp
+  occ_comput.cpp
   param_update.cpp
   update_pot.cpp)
 
@@ -78,6 +77,7 @@ if(ENABLE_LCAO)
     elecstate_lcao.cpp
     module_dm/dm_routine.cpp
     module_dm/density_matrix.cpp
+    module_dm/dmr_mixing.cpp
     module_dm/dmr_gamma.cpp
     module_dm/dm_tools.cpp
     module_dm/dmr_k.cpp
