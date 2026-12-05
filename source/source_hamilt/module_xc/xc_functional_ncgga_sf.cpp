@@ -13,6 +13,10 @@
 #include <cmath>
 #include <vector>
 
+#if defined(__CUDA) && defined(__LIBXC)
+#include <xc_funcs.h>
+#endif
+
 namespace ModuleXC
 {
 namespace NCGGA_SF_Builtin

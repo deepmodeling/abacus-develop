@@ -164,7 +164,7 @@ class Charge_Mixing
     std::vector<double> _drho_history; ///< Residual history for oscillation detection, sized to the active SCF limit.
 
     ModulePW::PW_Basis* rhopw = nullptr;  ///< smooth grid
-    ModulePW::PW_Basis* rhodpw = nullptr; ///< dense grid, same as rhopw for ncpp.
+    ModulePW::PW_Basis* rhodpw = nullptr; ///< dense grid, same as rhopw when double grids are disabled.
 
     /// Runtime override set by close_kerker_gg0(): short-circuits the
     /// Kerker screening lambdas in mix_rho_recip/mix_rho_real so the

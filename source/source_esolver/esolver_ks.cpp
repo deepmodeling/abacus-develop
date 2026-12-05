@@ -147,8 +147,10 @@ void ESolver_KS::hamilt2rho(
     // example wavefunctions uses 20 processors while density uses 10.
     if (PARAM.globalv.ks_run)
     {
-        drho = module_charge::cal_drho(
-            &this->chr, this->inp_->nelec, *this->pw_rho, p_chgmix->get_mixing_config(), ucell.omega, ucell.tpiba);
+        const MixingConfig &mix_cfg = p_chgmix->get_mixing_config();
+        // Taoni fix 20261204: Real-space residuals use the density grid; reciprocal residuals use the smooth basis.
+        const ModulePW::PW_Basis &residual_pw = mix_cfg.scf_thr_type == 2 ? *this->chr.rhopw : *this->pw_rho;
+        drho = module_charge::cal_drho(&this->chr, this->inp_->nelec, residual_pw, mix_cfg, ucell.omega, ucell.tpiba);
         hsolver_error = 0.0;
         if (iter == 1 && this->inp_->calculation != "nscf")
         {
@@ -165,8 +167,7 @@ void ESolver_KS::hamilt2rho(
                 this->hamilt2rho_single(ucell, istep, iter, diag_ethr);
 
                 drho = module_charge::cal_drho(
-                    &this->chr, this->inp_->nelec, *this->pw_rho, p_chgmix->get_mixing_config(), ucell.omega,
-                    ucell.tpiba);
+                    &this->chr, this->inp_->nelec, residual_pw, mix_cfg, ucell.omega, ucell.tpiba);
 
                 hsolver_error = hsolver::cal_hsolve_error(this->inp_->basis_type, policy, diag_ethr, this->inp_->nelec);
             }
@@ -382,7 +383,7 @@ void ESolver_KS::finish_density_iteration(UnitCell& ucell, int istep, int& iter,
     if (tb09)
     {
         // Use the unmixed output and the input to the same Hamiltonian.
-        dkin = module_charge::cal_dkin(&this->chr, this->inp_->nelec, *this->pw_rho,
+        dkin = module_charge::cal_dkin(&this->chr, this->inp_->nelec, *this->chr.rhopw,
                                       p_chgmix->get_mixing_config(), ucell.omega);
         ctx.kinetic_converged = dkin < this->scf_thr && this->chr.tb09_projector_residual < this->scf_thr;
     }
@@ -437,7 +438,8 @@ void ESolver_KS::finish_density_iteration(UnitCell& ucell, int istep, int& iter,
 
         if (XC_Functional::get_ked_flag())
         {
-            dkin = module_charge::cal_dkin(&this->chr, this->inp_->nelec, *this->pw_rho,
+            // Kinetic-energy-density residuals use the grid storing kin_r and kin_r_save.
+            dkin = module_charge::cal_dkin(&this->chr, this->inp_->nelec, *this->chr.rhopw,
                                           p_chgmix->get_mixing_config(), ucell.omega);
         }
     }
