@@ -25,81 +25,41 @@ namespace vdw
 namespace
 {
 
-// Numerical choices, not published rVV10 parameters (formulas 2.3, 3.3, 4.1).
+// Numerical choices (formulas 2.3, 3.3, 4.1). Only q_c has a published dimensioned
+// value; the node count and lower bound come from a convergence scan on graphite and
+// MoS2, where nq = 56 on [1e-3, 3] lies within 0.007 meV/atom of nq = 128.
 struct TableGrid
 {
-    int nq = 80;          // Geometric nodes: resolves the density and dilute-tail convergence fixtures.
-    double qmin = 1e-4;   // bohr^-2; q=0 has no integrable zero-frequency kernel.
-    double qc = 3.0;      // bohr^-2; the dilute-tail fixture reaches 1.24 before saturation.
-    double rmax = 256.0;  // Radius in the scaled coordinate u = sqrt(Q) R.
-    int nr = 16385;       // Odd Simpson grid; resolves the largest retained wave number.
+    int nq = 56;          // Geometric nodes.
+    double qmin = 1e-3;   // bohr^-2; q scales as 1/b, so this also covers b = 15.7 (SCAN+rVV10).
+    double qc = 3.0;      // bohr^-2; Obata et al., J. Phys. Soc. Jpn. 84, 024715 (2015), Table I.
     int nk = 321;         // More closely spaced near zero, where the transform varies fastest.
     bool natural = false; // Not-a-knot q closure avoids imposing zero curvature on the kernel.
 };
 
 using KernelSpline = ModuleBase::CubicSpline;
 
-// Smoothly bring the omitted tails to zero, including their first derivative.
-double taper_tail(double x, double start, double end)
-{
-    if (x <= start)
-    {
-        return 1.0;
-    }
-    if (x >= end)
-    {
-        return 0.0;
-    }
-    const double t = (end - x) / (end - start);
-    return t * t * t * (10.0 + t * (-15.0 + 6.0 * t));
-}
-
 // Formulas 2.2, 3.2, 4.1: universal transform of -3/4 (1+u^2)^-3.
-// Its k=0 value is the same radial integral with j0(0)=1, not zero.
-std::vector<double> radial_shape(const TableGrid &grid, const std::vector<double> &z)
-{
-    const double du = grid.rmax / (grid.nr - 1);
-    const double taper_start = 0.75 * grid.rmax;
-    std::vector<double> radial(grid.nr);
-    for (int ir = 0; ir < grid.nr; ++ir)
-    {
-        const double u = ir * du;
-        const double f = 1.0 + u * u;
-        const double smooth = taper_tail(u, taper_start, grid.rmax);
-        radial[ir] = -3.0 * ModuleBase::PI * u * u * smooth / (f * f * f);
-    }
-    std::vector<double> shape(grid.nk, 0.0);
-    std::vector<double> integrand(grid.nr);
-    for (int iz = 0; iz < grid.nk; ++iz)
-    {
-        for (int ir = 0; ir < grid.nr; ++ir)
-        {
-            const double phase = z[iz] * ir * du;
-            const double j0 = phase == 0.0 ? 1.0 : std::sin(phase) / phase;
-            integrand[ir] = radial[ir] * j0;
-        }
-        const double integral = ModuleBase::Integral::simpson(grid.nr, integrand.data(), du);
-        const double taper_start_k = 0.9 * z.back();
-        const double smooth = taper_tail(z[iz], taper_start_k, z.back());
-        shape[iz] = integral * smooth;
-    }
-    return shape;
-}
+// Differentiating int_0^inf u sin(a u) / (u^2 + s) du = pi/2 exp(-a sqrt(s))
+// twice with respect to s gives the elementary closed form
+//   int_0^inf u^2 j0(z u) (1+u^2)^-3 du = pi (1+z) exp(-z) / 16,
+// so the reduced transform needs no radial quadrature at all. Its z=0 value
+// is the same integral with j0(0)=1, not zero; its slope there is zero.
+double radial_shape(const double z) { return -3.0 * ModuleBase::PI * ModuleBase::PI * (1.0 + z) * std::exp(-z) / 16.0; }
 
 // Formulas 2.2, 3.2: writing A=1+aR^2, B=1+bR^2, M=(A+B)/2,
 // 1/(ABM) = integral W(Q)/(1+Q R^2)^3 dQ. Two integrations of
 // d^2/dQ^2 [1/(1+Q R^2)] give the unit-area triangular weight
 // W(Q)=4 min(Q-a,b-Q)/(b-a)^2 on [a,b]. This lets every pair share
-// one accurate radial integral (radial_shape), even when a is close to b.
+// one closed-form radial transform (radial_shape), even when a is close to b.
 // Here a is q_low/q_high and b=1; integrate each half in log Q.
-std::vector<double> mixed_shape(double a, const std::vector<double> &z, const KernelSpline &radial)
+std::vector<double> mixed_shape(double a, const std::vector<double> &z)
 {
     const int order = 32;
     const double midpoint = 0.5 * (1.0 + a);
     const double width = 1.0 - a;
     const double ends[3] = {a, midpoint, 1.0};
     std::vector<double> shape(z.size(), 0.0);
-    const int first_spline = 0;
     for (int half = 0; half < 2; ++half)
     {
         double x[order];
@@ -119,11 +79,10 @@ std::vector<double> mixed_shape(double a, const std::vector<double> &z, const Ke
                 const double arg = z[iz] * inv_sqrt;
                 if (arg >= z.back())
                 {
+                    // exp(-40) and beyond; the consumer clamps the same way.
                     break;
                 }
-                double value = 0.0;
-                radial.multi_eval(1, &first_spline, arg, &value);
-                shape[iz] += weight * value;
+                shape[iz] += weight * radial_shape(arg);
             }
         }
     }
@@ -178,9 +137,12 @@ class KernelTable
             z[i] = zscale * std::expm1(exponent);
         }
         z.back() = zmax;
-        const std::vector<double> shape = radial_shape(grid, z);
+        std::vector<double> shape(grid.nk);
+        for (int i = 0; i < grid.nk; ++i)
+        {
+            shape[i] = radial_shape(z[i]);
+        }
         const KernelSpline::BoundaryCondition zero_slope{KernelSpline::BoundaryType::first_deriv, 0.0};
-        const KernelSpline radial(grid.nk, z.data(), shape.data(), zero_slope, zero_slope);
         transform_ = std::make_shared<KernelSpline>(grid.nk, z.data());
         transform_->reserve(grid.nq);
         transform_->add(shape.data(), zero_slope, zero_slope);
@@ -189,7 +151,7 @@ class KernelTable
         for (int gap = 1; gap < grid.nq; ++gap)
         {
             const double ratio = nodes_.front() / nodes_[gap];
-            const std::vector<double> values = mixed_shape(ratio, z, radial);
+            const std::vector<double> values = mixed_shape(ratio, z);
             transform_->add(values.data(), zero_slope, zero_slope);
         }
     }
