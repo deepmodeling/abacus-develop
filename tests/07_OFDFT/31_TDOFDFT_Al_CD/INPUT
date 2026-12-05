@@ -23,6 +23,7 @@ of_mcd_alpha      1.0
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 init_vel          1
 

@@ -24,6 +24,7 @@ pw_diag_thr       1e-12
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   gauss

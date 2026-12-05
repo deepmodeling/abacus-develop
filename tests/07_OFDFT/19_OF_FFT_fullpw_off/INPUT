@@ -20,3 +20,4 @@ of_full_pw        0
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
