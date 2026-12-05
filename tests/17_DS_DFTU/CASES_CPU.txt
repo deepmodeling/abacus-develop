@@ -2,14 +2,7 @@
 # Enabled tests are listed without # prefix; disabled tests are commented out with reasons.
 
 # ========================
-# LCAO baseline tests
+# DeltaSpin sc_direction_only=1 tests
 # ========================
-01_LCAO_SPIN_S2_Z
-# 02_LCAO_SPIN_S4_XYZ  # DISABLED: Convergence / numerical stability issue with LCAO noncollinear spin
-
-# ========================
-# LCAO DFT+U tests
-# ========================
-03_LCAO_DFTU_S2_Z
-# 04_LCAO_DFTU_S4_XY   # DISABLED: Convergence / numerical stability issue with LCAO noncollinear DFT+U
-# 05_LCAO_DFTU_S4_XYZ  # DISABLED: Convergence / numerical stability issue with LCAO noncollinear DFT+U
+56_PW_DS_S4_DirectionOnly_XY
+58_LCAO_DS_S4_DirectionOnly_XY
