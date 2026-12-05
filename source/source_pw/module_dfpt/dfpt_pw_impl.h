@@ -137,11 +137,12 @@ class DFPT_PW::Impl
     void run_assemble(int q_idx);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
-    /// Report a fatal response failure: route the reason through the
-    /// run session (state recording + exit 1) when one is wired, then
-    /// abort. All response guards funnel through this bridge so the
-    /// session state and the process exit are always consistent.
-    void fail_response(const std::string &scope, const std::string &message) const;
+    /// Abort the response calculation with a fatal failure: route the
+    /// reason through the run session (state recording + exit 1) when
+    /// one is wired, then terminate via WARNING_QUIT. All response
+    /// guards funnel through this bridge so the session state and the
+    /// process exit are always consistent.
+    [[noreturn]] void abort_response(const std::string &scope, const std::string &message) const;
     void require_q_converged(int q_idx) const;
     void require_projector(int q_idx, int ik) const;
     std::string response_context(
