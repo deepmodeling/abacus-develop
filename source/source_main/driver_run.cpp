@@ -52,26 +52,40 @@ void Driver::driver_run()
     const std::string cal = PARAM.inp.calculation;
     const Input_para &input = PARAM.inp;
 
+    const ModuleIO::OutputContext output{PARAM.globalv.global_out_dir, PARAM.globalv.global_psi_dir,
+                                         GlobalV::ofs_running, GlobalV::MY_RANK,
+                                         GlobalV::MY_POOL, GlobalV::MY_BNDGROUP};
     this->init_hardware();
-    ModuleESolver::ESolver *p_esolver = ModuleESolver::init_esolver(PARAM.inp);
+    ModuleESolver::ESolver* p_esolver = ModuleESolver::init_esolver(input, output);
 
     const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" ||
                                input.esolver_type == "nep" || input.esolver_type == "snap";
     UnitCell ucell;
     bool ucell_initialized = false;
-    const std::function<void()> initialize_ucell = [&ucell, &ucell_initialized, &input]()
-    {
+    const std::function<void()> initialize_ucell = [&ucell, &ucell_initialized, &input, &output]() {
         if (ucell_initialized)
         {
             return;
         }
 
         ucell.setup_from_input(input.latname, input.ntype, input.lmaxmax, input.init_vel, input.fixed_axes);
-        ucell.setup_cell(
-            PARAM.globalv.global_in_stru, GlobalV::ofs_running, input.symmetry_prec, input.dfthalf_type,
-            input.pseudo_dir, input.nspin, input.basis_type, input.orbital_dir, input.init_wfc, input.onsite_radius,
-            PARAM.globalv.deepks_setorb, input.rpa, input.fixed_atoms, input.noncolin, input.calculation,
-            input.esolver_type, std::stoi(input.symmetry));
+        ucell.setup_cell(PARAM.globalv.global_in_stru,
+                         output.log,
+                         input.symmetry_prec,
+                         input.dfthalf_type,
+                         input.pseudo_dir,
+                         input.nspin,
+                         input.basis_type,
+                         input.orbital_dir,
+                         input.init_wfc,
+                         input.onsite_radius,
+                         PARAM.globalv.deepks_setorb,
+                         input.rpa,
+                         input.fixed_atoms,
+                         input.noncolin,
+                         input.calculation,
+                         input.esolver_type,
+                         std::stoi(input.symmetry));
         unitcell::check_atomic_stru(ucell, input.min_dist_coef);
         ucell_initialized = true;
 
@@ -89,10 +103,16 @@ void Driver::driver_run()
         DomainDecomposition decomp;
         if (direct_mdcell)
         {
-            MDCellAdapter::initialize_from_stru(
-                mdcell, decomp, PARAM.globalv.global_in_stru, input.cell_replica, input.mdp.md_restart,
-                input.mdp.md_neighbor_skin, input.fixed_atoms, input.latname, GlobalV::ofs_running);
-            p_esolver->before_all_runners(mdcell, PARAM.inp);
+            MDCellAdapter::initialize_from_stru(mdcell,
+                                                decomp,
+                                                PARAM.globalv.global_in_stru,
+                                                input.cell_replica,
+                                                input.mdp.md_restart,
+                                                input.mdp.md_neighbor_skin,
+                                                input.fixed_atoms,
+                                                input.latname,
+                                                output.log);
+            p_esolver->before_all_runners(mdcell, input);
             Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(mdcell);
         }
@@ -100,7 +120,7 @@ void Driver::driver_run()
         {
             initialize_ucell();
             MDCellAdapter::initialize_backed_from_unitcell(mdcell, decomp, ucell);
-            p_esolver->before_all_runners(ucell, PARAM.inp);
+            p_esolver->before_all_runners(ucell, input);
             Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(ucell);
         }
@@ -108,11 +128,11 @@ void Driver::driver_run()
     else
     {
         initialize_ucell();
-        p_esolver->before_all_runners(ucell, PARAM.inp);
+        p_esolver->before_all_runners(ucell, input);
         if (cal == "scf" || cal == "relax" || cal == "cell-relax" || cal == "nscf")
         {
             Relax_Driver rl_driver;
-            rl_driver.relax_driver(p_esolver, ucell, PARAM.inp, GlobalV::ofs_running);
+            rl_driver.relax_driver(p_esolver, ucell, input, output.log);
         }
         else if (cal == "get_s")
         {

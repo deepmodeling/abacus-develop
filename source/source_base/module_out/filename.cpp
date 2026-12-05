@@ -4,6 +4,17 @@
 
 namespace ModuleIO
 {
+std::string filename_output(const std::string& directory, const std::string& property,
+                            const std::string& basis, const int ik_local,
+                            const std::vector<int>& ik2iktot, const int nspin, const int nkstot,
+                            const int out_type, const int out_app_flag, const bool gamma_only,
+                            const int istep, const int iter)
+{
+    const std::string tag;
+    return filename_output(directory, property, basis, ik_local, ik2iktot, nspin, nkstot,
+                           out_type, out_app_flag, gamma_only, istep, iter, tag);
+}
+
 
 std::string filename_output(
             const std::string &directory,
@@ -17,7 +28,8 @@ std::string filename_output(
             const int out_app_flag,
             const bool gamma_only,
             const int istep,
-            const int iter)
+            const int iter,
+            const std::string &tag)
 {
     // output filename = "{global_out_dir}/property{s}{spin index}
     // {k(optional)}{k-point index}{g(optional)}{geometry index1}{_basis(nao|pw)} 
@@ -126,7 +138,7 @@ std::string filename_output(
     }
 
     std::string fn_out
-        = directory + property + kpoint_block + spin_block
+        = directory + property + tag + kpoint_block + spin_block
           + istep_block + iter_block + "_" + basis + suffix_block;
 
     return fn_out;
