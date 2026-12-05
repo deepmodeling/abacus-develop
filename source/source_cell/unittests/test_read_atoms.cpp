@@ -236,3 +236,27 @@ TEST_F(ReadAtomsMalformedTest, LambdaAbsentDefaultsToZero)
     EXPECT_DOUBLE_EQ(lam.y, 0.0);
     EXPECT_DOUBLE_EQ(lam.z, 0.0);
 }
+
+TEST_F(ReadAtomsMalformedTest, MagRepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 mag 1.0 mag 2.0\n"),
+                 "");
+}
+
+TEST_F(ReadAtomsMalformedTest, Angle1RepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 angle1 30.0 angle1 60.0\n"),
+                 "");
+}
+
+TEST_F(ReadAtomsMalformedTest, Angle2RepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 angle2 30.0 angle2 60.0\n"),
+                 "");
+}

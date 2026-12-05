@@ -421,7 +421,10 @@ bool parse_atom_properties(std::ifstream& ifpos,
                           bool& input_angle_mag,
                           bool& set_element_mag_zero,
                           bool& input_lambda,
-                          bool& input_sc)
+                          bool& input_sc,
+                          bool& input_mag,
+                          bool& input_angle1,
+                          bool& input_angle2)
 {
     std::string tmpid;
     if (ifpos.fail())
@@ -472,6 +475,10 @@ bool parse_atom_properties(std::ifstream& ifpos,
         }
         else if ( tmpid == "mag" || tmpid == "magmom")
         {
+            if (input_mag)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "mag is repeated for the same atom.");
+            }
             set_element_mag_zero = true;
             double tmpamg=0;
             ifpos >> tmpamg;
@@ -497,20 +504,31 @@ bool parse_atom_properties(std::ifstream& ifpos,
                 ifpos.putback(tmp);
                 atom.mag[ia]=tmpamg;
             }
+            input_mag = true;
         }
         else if ( tmpid == "angle1")
         {
+            if (input_angle1)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "angle1 is repeated for the same atom.");
+            }
             ifpos >> atom.angle1[ia];
             atom.angle1[ia]=atom.angle1[ia]/180 *ModuleBase::PI;
             input_angle_mag=true;
             set_element_mag_zero = true;
+            input_angle1 = true;
         }
         else if ( tmpid == "angle2")
         {
+            if (input_angle2)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "angle2 is repeated for the same atom.");
+            }
             ifpos >> atom.angle2[ia];
             atom.angle2[ia]=atom.angle2[ia]/180 *ModuleBase::PI;
             input_angle_mag=true;
             set_element_mag_zero = true;
+            input_angle2 = true;
         }
         else if ( tmpid == "lambda")
         {
