@@ -262,6 +262,7 @@ class PsiIntializerUnitTest : public ::testing::Test
         this->p_pw_wfc->fftnz = 1;
         this->p_pw_wfc->nst = 1;
         this->p_pw_wfc->nz = 1;
+        this->p_pw_wfc->fftny = 1;
         if (this->p_pw_wfc->is2fftixy != nullptr)
         {
             delete[] this->p_pw_wfc->is2fftixy;
@@ -403,7 +404,9 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandom)
     const int nbasis = this->p_pw_wfc->npwk_max * this->npol_;
     psi::Psi<std::complex<double>>* psi = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
     this->psi_init->init_psig(psi->get_pointer(), 0);
-    EXPECT_NEAR(-0.66187696761064307, psi->operator()(0, 0, 0).real(), 1e-4);
+    // reference value produced by the counter-based (hash) random generator:
+    // coefficient of (pw_seed=1, iktot=0, band=0, ipol=0, G=(0,0,0)), gk2=0
+    EXPECT_NEAR(-0.46979692598837153, psi->operator()(0, 0, 0).real(), 1e-12);
     delete psi;
 }
 
