@@ -32,6 +32,8 @@ void ElecStatePW<T, Device>::cal_tau(const psi::Psi<T, Device>& psi)
             // kinetic energy density
             for (int j = 0; j < 3; j++)
             {
+                // Taoni fix 20261205: Clear wfcr using its allocated size.
+                // charge->nrxx can exceed this size on a double grid.
                 setmem_complex_op()(this->wfcr, 0, this->basis->nmaxgr);
 
                 meta_op()(this->ctx,

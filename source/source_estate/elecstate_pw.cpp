@@ -128,6 +128,7 @@ void ElecStatePW<T, Device>::init_rho_data()
         }
     }
     // FFT work buffers follow the wavefunction grid, including when the density grid is denser.
+    // nmaxgr is max(npw, nrxx) for this complex buffer, which holds both reciprocal and real-space wavefunction data.
     int grid_size = this->basis->nmaxgr;
     int spin_grid_size = this->basis->nrxx;
     resmem_complex_op()(this->wfcr, grid_size, "ElecSPW::wfcr");
@@ -293,6 +294,8 @@ void ElecStatePW<T, Device>::rhoBandK(const psi::Psi<T, Device>& psi)
             {
                 for (int j = 0; j < 3; j++)
                 {
+                    // Taoni fix 20261205: Clear wfcr using its allocated size.
+                    // charge->nrxx can exceed this size on a double grid.
                     setmem_complex_op()(this->wfcr, 0, this->basis->nmaxgr);
 
                     meta_op()(this->ctx,
