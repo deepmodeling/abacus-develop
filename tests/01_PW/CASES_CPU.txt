@@ -122,7 +122,5 @@ relax_sccs
 scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
 BUG_PW_AF_wfcinit
-BUG_PW_BPCG
-BUG_PW_BPCG_BP
 dfpt_si_g
 dfpt_si_g_symm

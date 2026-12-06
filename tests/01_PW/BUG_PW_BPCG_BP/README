@@ -1,3 +1,0 @@
-pw basis with 'bndpar 2', 'ks_solver bpcg', multi k
-System As+Ga; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=40, ks_solver=bpcg, smearing_method=gaussian, mixing_type=broyden.
-Files - refs: result.ref.
