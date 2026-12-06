@@ -1,0 +1,11 @@
+{
+  "exit_code": 0,
+  "scf_converged": true,
+  "status_state": "Complete",
+  "products": [
+    "dyn.q0"
+  ],
+  "pseudopotentials": [
+    "Si_ONCV_PBE-1.0.upf"
+  ]
+}

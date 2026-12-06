@@ -53,3 +53,22 @@ in the same output directory. These records provide output validity, not
 checkpoint/restart support. Input or process failures before the DFPT solver
 entry still require checking the invocation's exit status; an older run_id
 must never be treated as a new invocation.
+
+## Exit codes
+
+A DFPT run that fails a response guard terminates through the project's
+standard fatal exit (`WARNING_QUIT`) with a classified process exit code
+that also appears in the quit banner and the log files:
+
+| Exit code | Failure class |
+|---|---|
+| 2 | The ground state did not converge before the response phase |
+| 3 | An inner linear solve hit its budget, broke down, or produced non-finite data |
+| 4 | An outer response mixing loop did not converge |
+| 5 | A required response input is missing, unverified or invalid |
+| 6 | A publication guard rejected the results |
+| 1 | Any other fatal error (default) |
+
+Message text is diagnostics; the exit code and the `dfpt.status` state
+(`Failed`, with the reason in the generation's `failure.txt`) are the
+machine-readable contract.

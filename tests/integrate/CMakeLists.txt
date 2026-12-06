@@ -36,51 +36,28 @@ endif()
 # Cheap collector regressions; no ABACUS calculation or finite differences.
 find_program(LR_FORCE_TEST_PYTHON python3)
 if(LR_FORCE_TEST_PYTHON)
+  # One generic expected-failure driver: a case directory plus the
+  # exit/status contract. Feature-specific diagnostics stay readable
+  # output and are never asserted here.
   add_test(
-    NAME dfpt_session_validator
+    NAME expected_failure_validator
     COMMAND
       ${LR_FORCE_TEST_PYTHON} -m unittest discover -s
-      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p
-      test_check_dfpt_session.py)
-  foreach(session_case outer inner ground_state foreign)
+      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p test_expected_failure.py)
+  set_tests_properties(expected_failure_validator PROPERTIES TIMEOUT 30)
+  foreach(expected_case displacement efield finite_q displacement_budget
+                           inner_displacement inner_position inner_finite_q
+                           ground_state session_success)
     add_test(
-      NAME dfpt_session_${session_case}
+      NAME expected_failure_${expected_case}
       COMMAND
         ${LR_FORCE_TEST_PYTHON}
-        ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/check_dfpt_session.py
-        --abacus ${ABACUS_BIN_PATH} --fixtures
-        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/dfpt_failure --pseudo-dir
-        ${ABACUS_TEST_DIR}/PP_ORB --mode ${session_case})
-    set_tests_properties(dfpt_session_${session_case} PROPERTIES TIMEOUT 180
-                                                                 PROCESSORS 1)
-  endforeach()
-  # Expected nonzero exits cannot pass the ordinary Autotest contract.
-  add_test(
-    NAME dfpt_failure_validator
-    COMMAND
-      ${LR_FORCE_TEST_PYTHON} -m unittest discover -s
-      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p
-      test_check_dfpt_failure.py)
-  set_tests_properties(dfpt_failure_validator PROPERTIES TIMEOUT 30)
-  foreach(
-    failure_case
-    displacement
-    efield
-    finite_q
-    displacement_budget
-    inner_displacement
-    inner_position
-    inner_finite_q)
-    add_test(
-      NAME dfpt_failure_${failure_case}
-      COMMAND
-        ${LR_FORCE_TEST_PYTHON}
-        ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/check_dfpt_failure.py
-        --abacus ${ABACUS_BIN_PATH} --fixture
-        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/dfpt_failure/${failure_case}
+        ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/expected_failure.py
+        --abacus ${ABACUS_BIN_PATH} --case-dir
+        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/expected_failure/${expected_case}
         --pseudo-dir ${ABACUS_TEST_DIR}/PP_ORB)
-    set_tests_properties(dfpt_failure_${failure_case} PROPERTIES TIMEOUT 150
-                                                                 PROCESSORS 1)
+    set_tests_properties(expected_failure_${expected_case} PROPERTIES TIMEOUT 150
+                                                                       PROCESSORS 1)
   endforeach()
   add_test(
     NAME lr_force_collector

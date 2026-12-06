@@ -1,0 +1,8 @@
+{
+  "exit_code": 4,
+  "scf_converged": true,
+  "status_state": "Failed",
+  "pseudopotentials": [
+    "Si_ONCV_PBE-1.0.upf"
+  ]
+}
