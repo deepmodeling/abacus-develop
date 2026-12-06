@@ -8,17 +8,6 @@
 namespace ModuleGint
 {
 
-// Capacities of one stream's workspace, determined once from this cell's batches.
-struct GridBatchDimensions
-{
-    int mgrids_per_bgrid = 0;
-    int max_bgrids = 0;
-    int max_mgrids = 0;
-    int max_atoms = 0;
-    int max_phi_len = 0;
-    int max_atom_pairs = 0;
-};
-
 class BatchBigGrid
 {
   public:
@@ -44,6 +33,19 @@ class BatchBigGrid
     int max_atoms_per_bgrid_ = 0;
 
     int atom_pairs_num_ = 0;
+};
+
+// Capacities of one stream's workspace, determined once from this cell's batches.
+struct GridBatchDimensions
+{
+    int mgrids_per_bgrid = 0;
+    int max_bgrids = 0;
+    int max_mgrids = 0;
+    int max_atoms = 0;
+    int max_phi_len = 0;
+    int max_atom_pairs = 0;
+
+    void include_batch(const BatchBigGrid &batch);
 };
 
 } // namespace ModuleGint

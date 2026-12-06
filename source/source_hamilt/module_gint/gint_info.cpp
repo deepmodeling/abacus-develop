@@ -295,12 +295,8 @@ void GintInfo::init_bgrid_batches_(int batch_size)
         }
         std::shared_ptr<BatchBigGrid> bgrid_batch = std::make_shared<BatchBigGrid>(bgrid_vec);
         bgrid_batches_.push_back(bgrid_batch);
-        batch_dimensions_.max_bgrids = std::max(batch_dimensions_.max_bgrids, bgrid_batch->get_batch_size());
-        batch_dimensions_.max_atoms = std::max(batch_dimensions_.max_atoms, bgrid_batch->get_atoms_num());
-        batch_dimensions_.max_phi_len = std::max(batch_dimensions_.max_phi_len, bgrid_batch->get_phi_len());
-        batch_dimensions_.max_atom_pairs = std::max(batch_dimensions_.max_atom_pairs, bgrid_batch->get_atom_pairs_num());
+        batch_dimensions_.include_batch(*bgrid_batch);
     }
-    batch_dimensions_.max_mgrids = batch_dimensions_.mgrids_per_bgrid * batch_dimensions_.max_bgrids;
 }
 #endif
 
