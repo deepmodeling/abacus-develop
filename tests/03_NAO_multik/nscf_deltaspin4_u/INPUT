@@ -18,7 +18,7 @@ symmetry          0
 #Parameters (3.Iteration)
 scf_thr           1.0e-6
 scf_nmax          1    # scf: change to 50 (nscf runs 1 step only, scf needs enough steps to converge)
-ks_solver         genelpa
+# ks_solver left unset: defaults to genelpa on CPU and cusolver on GPU
 mixing_type       broyden
 mixing_beta       0.4
 
