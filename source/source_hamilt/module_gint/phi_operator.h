@@ -2,6 +2,7 @@
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_PHI_OPERATOR_H
 
 #include "big_grid.h"
+#include "gint_dm_layout.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include <memory>
 #include <utility>
@@ -76,7 +77,7 @@ class PhiOperator
 
     // Read packed values using block offsets from the grid-local layout.
     template <typename T>
-    void phi_mul_dm(const T *phi, const HContainer<double> &dm_layout, const T *dm_values,
+    void phi_mul_dm(const T *phi, const GridDmLayout &dm_layout, const T *dm_values,
                     bool is_symm, double *phi_dm) const;
 
     // result(ir,iwt) = phi(ir,iwt) * vl(ir)

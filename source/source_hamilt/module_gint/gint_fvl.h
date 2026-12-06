@@ -2,9 +2,9 @@
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_FVL_H
 
 #include "gint.h"
+#include "gint_dm_layout.h"
 #include "gint_info.h"
 #include "source_base/matrix.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
 #include <memory>
 #include <vector>
 
@@ -16,7 +16,7 @@ class Gint_fvl : public Gint
   public:
     Gint_fvl(
         const GintInfo &info,
-        const HContainer<double> &dm_layout,
+        const GridDmLayout &dm_layout,
         const std::vector<const double *> &vr_eff,
         const std::vector<const double *> &dm_values,
         const bool isforce,
@@ -34,7 +34,7 @@ class Gint_fvl : public Gint
   private:
 
     // input
-    const HContainer<double> &dm_layout_;
+    const GridDmLayout dm_layout_;
     const std::vector<const double *> &vr_eff_;
     const std::vector<const double *> &dm_values_;
     const bool isforce_;

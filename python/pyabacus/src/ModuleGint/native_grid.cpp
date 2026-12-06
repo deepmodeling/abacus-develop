@@ -4,6 +4,7 @@
 
 #include "source_base/matrix.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
+#include "source_hamilt/module_gint/gint_dm_layout.h"
 #include "source_hamilt/module_gint/gint_interface.h"
 #include "source_hamilt/module_gint/phi_operator.h"
 
@@ -263,22 +264,38 @@ void NativeGrid::init_context(const std::vector<Numerical_Orbital> &tables, cons
 
 void NativeGrid::init_layout()
 {
-    matrix_ = info_->get_hr<double>();
-    size_ = matrix_.get_nnr();
+    matrix_ = info_->get_hr_shape<double>(1);
+    pair_offsets_.reserve(matrix_.size_atom_pairs() + 1);
+    std::size_t offset = 0;
     for (std::size_t ip = 0; ip < matrix_.size_atom_pairs(); ++ip)
     {
         const hamilt::AtomPair<double> &pair = matrix_.get_atom_pair(ip);
         const int i = original_atoms_[pair.get_atom_i()];
         const int j = original_atoms_[pair.get_atom_j()];
+        pair_offsets_.push_back(offset);
+        const int rows = pair.get_row_size();
+        const int cols = pair.get_col_size();
+        const std::size_t block_size = static_cast<std::size_t>(rows) * cols;
         for (std::size_t ir = 0; ir < pair.get_R_size(); ++ir)
         {
             const Vec3i native_translation = pair.get_R_index(ir);
             const Vec3i translation = input_translation(native_translation, shifts_[i], shifts_[j]);
-            const std::ptrdiff_t offset = pair.get_HR_values(ir).get_pointer() - matrix_.get_wrapper();
-            blocks_.push_back(
-                {i, j, translation, static_cast<std::size_t>(offset), pair.get_row_size(), pair.get_col_size()});
+            blocks_.push_back({i, j, translation, offset, rows, cols});
+            offset += block_size;
         }
     }
+    pair_offsets_.push_back(offset);
+}
+
+hamilt::HContainer<double> &NativeGrid::matrix_workspace()
+{
+    std::call_once(workspace_once_, [this] {
+        if (size() != 0)
+        {
+            matrix_.allocate(nullptr, true);
+        }
+    });
+    return matrix_;
 }
 
 NativeGrid::ImageMap NativeGrid::sampling_images() const
@@ -299,12 +316,8 @@ NativeGrid::ImageMap NativeGrid::sampling_images() const
 
 std::vector<bool> NativeGrid::sampled_blocks() const
 {
-    std::vector<std::size_t> offsets;
-    for (const GridBlock &block : blocks_)
-    {
-        offsets.push_back(block.offset);
-    }
     std::vector<bool> sampled(blocks_.size(), false);
+    const ModuleGint::GridDmLayout dm_layout(matrix_, pair_offsets_);
     ModuleGint::PhiOperator op;
     for (const std::shared_ptr<ModuleGint::BigGrid> &grid : info_->get_biggrids())
     {
@@ -325,13 +338,13 @@ std::vector<bool> NativeGrid::sampled_blocks() const
                 const Vec3i r = atoms[i]->get_R() - atoms[j]->get_R();
                 const int iat = atoms[i]->get_iat();
                 const int jat = atoms[j]->get_iat();
-                const hamilt::BaseMatrix<double> *block = matrix_.find_matrix(iat, jat, r);
-                if (block)
+                const std::ptrdiff_t offset = dm_layout.find_matrix_offset(iat, jat, r);
+                if (offset >= 0)
                 {
-                    const std::ptrdiff_t offset = block->get_pointer() - matrix_.get_wrapper();
-                    const std::vector<std::size_t>::const_iterator iter =
-                        std::lower_bound(offsets.cbegin(), offsets.cend(), offset);
-                    sampled[iter - offsets.cbegin()] = true;
+                    const std::vector<GridBlock>::const_iterator iter = std::lower_bound(
+                        blocks_.cbegin(), blocks_.cend(), offset,
+                        [](const GridBlock &block, std::size_t start) { return block.offset < start; });
+                    sampled[iter - blocks_.cbegin()] = true;
                 }
             }
         }
@@ -341,28 +354,31 @@ std::vector<bool> NativeGrid::sampled_blocks() const
 
 void NativeGrid::vl(const double *potential, double *values)
 {
-    ModuleGint::cal_gint_vl_local(*info_, potential, matrix_, values);
+    hamilt::HContainer<double> &workspace = matrix_workspace();
+    ModuleGint::cal_gint_vl_local(*info_, potential, workspace, values);
 }
 
 void NativeGrid::rho(const double *values, double *density, bool symmetric) const
 {
     std::fill_n(density, info_->get_local_mgrid_num(), 0.0);
-    if (size_ == 0)
+    if (size() == 0)
     {
         return;
     }
     const std::vector<const double *> dm{values};
-    ModuleGint::cal_gint_rho_local(*info_, matrix_, dm, &density, symmetric);
+    const ModuleGint::GridDmLayout dm_layout(matrix_, pair_offsets_);
+    ModuleGint::cal_gint_rho_local(*info_, dm_layout, dm, &density, symmetric);
 }
 
-void NativeGrid::dvlocal(const double *potential, double *values) const
+void NativeGrid::dvlocal(const double *potential, double *values)
 {
-    if (size_ == 0)
+    if (size() == 0)
     {
         return;
     }
-    const std::array<double *, 3> axes{values, values + size_, values + 2 * size_};
-    ModuleGint::cal_gint_dvlocal_local(*info_, potential, matrix_, axes, true);
+    const std::array<double *, 3> axes{values, values + size(), values + 2 * size()};
+    hamilt::HContainer<double> &workspace = matrix_workspace();
+    ModuleGint::cal_gint_dvlocal_local(*info_, potential, workspace, axes, true);
 }
 
 void NativeGrid::fvl(const double *potential, const double *values, int nspin, double *forces) const
@@ -371,7 +387,7 @@ void NativeGrid::fvl(const double *potential, const double *values, int nspin, d
     {
         throw std::invalid_argument("local forces require one or two spin channels");
     }
-    if (size_ == 0)
+    if (size() == 0)
     {
         std::fill_n(forces, original_atoms_.size() * 3, 0.0);
         return;
@@ -381,10 +397,11 @@ void NativeGrid::fvl(const double *potential, const double *values, int nspin, d
     if (nspin == 2)
     {
         fields.push_back(potential + info_->get_local_mgrid_num());
-        dm.push_back(values + size_);
+        dm.push_back(values + size());
     }
     ModuleBase::matrix native_forces(cell_.nat, 3);
-    ModuleGint::cal_gint_fvl_local(*info_, matrix_, fields, dm, true, false, &native_forces, nullptr);
+    const ModuleGint::GridDmLayout dm_layout(matrix_, pair_offsets_);
+    ModuleGint::cal_gint_fvl_local(*info_, dm_layout, fields, dm, true, false, &native_forces, nullptr);
     for (int i = 0; i < cell_.nat; ++i)
     {
         const int atom = original_atoms_[i];
@@ -399,11 +416,11 @@ void NativeGrid::gamma_vl(const double *potential, double *values)
 {
     const std::size_t n = nao();
     std::fill_n(values, n * n, 0.0);
-    if (size_ == 0)
+    if (size() == 0)
     {
         return;
     }
-    double *packed = matrix_.get_wrapper();
+    double *packed = matrix_workspace().get_wrapper();
     vl(potential, packed);
     for (const GridBlock &block : blocks_)
     {
@@ -421,7 +438,7 @@ void NativeGrid::gamma_vl(const double *potential, double *values)
 
 void NativeGrid::gamma_rho(const double *dm, double *density, bool symmetric)
 {
-    double *packed = matrix_.get_wrapper();
+    double *packed = matrix_workspace().get_wrapper();
     const std::size_t n = nao();
     for (const GridBlock &block : blocks_)
     {

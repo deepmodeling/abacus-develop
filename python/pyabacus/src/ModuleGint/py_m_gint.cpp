@@ -135,7 +135,7 @@ py::array_t<double> cal_gint_rho(
     return result;
 }
 
-py::array_t<double> cal_gint_dvlocal(const NativeGrid &grid, const RealArray &field)
+py::array_t<double> cal_gint_dvlocal(NativeGrid &grid, const RealArray &field)
 {
     check_field(grid, field, 0);
     const std::vector<py::ssize_t> shape = {3, static_cast<py::ssize_t>(grid.size())};

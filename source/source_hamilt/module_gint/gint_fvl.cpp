@@ -32,7 +32,7 @@ void cal_gint_fvl(
     ModuleBase::timer::end("Gint", "cal_gint_fvl");
 }
 
-void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &dm_layout,
+void cal_gint_fvl_local(const GintInfo &info, const GridDmLayout &dm_layout,
                         const std::vector<const double *> &vr_eff, const std::vector<const double *> &dm_values,
                         bool isforce, bool isstress, ModuleBase::matrix *fvl, ModuleBase::matrix *svl)
 {

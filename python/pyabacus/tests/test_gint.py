@@ -205,6 +205,12 @@ def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, 
         pytest.fail("the native integral called the Python reference evaluator")
 
     monkeypatch.setattr(GridIntegrator, "tiles", no_python_tiles)
+    # A nonsymmetric DM detects a backend that silently takes the Hermitian shortcut.
+    dm = np.random.default_rng(7).standard_normal(sum(rows * cols for *_, rows, cols in a.block_layout))
+    snapshot = dm.copy()
+    dm.setflags(write=False)
+    rho = a.cal_gint_rho(dm)
+    force = a.cal_gint_fvl(field, dm)
     vl = a.cal_gint_vl(field)
     seen = set()
     for i, j, translation, offset, rows, cols in a.block_layout:
@@ -213,11 +219,7 @@ def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, 
         np.testing.assert_allclose(block, ref.get(key, 0.0), atol=2e-12)
         seen.add(key)
     assert ref.keys() <= seen
-    # A nonsymmetric DM detects a backend that silently takes the Hermitian shortcut.
-    dm = np.random.default_rng(7).standard_normal(vl.size)
-    snapshot = dm.copy()
-    dm.setflags(write=False)
-    rho = a.cal_gint_rho(dm)
+    np.testing.assert_allclose(a.cal_gint_fvl(field, dm), force, atol=3e-12)
     np.testing.assert_allclose(a.grid_weight * np.sum(rho * field), dm @ vl, atol=3e-12)
     rho_symmetric = a.cal_gint_rho(vl, symmetric=True)
     np.testing.assert_allclose(rho_symmetric, a.cal_gint_rho(vl), atol=3e-12)

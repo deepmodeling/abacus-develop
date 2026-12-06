@@ -11,7 +11,7 @@ namespace ModuleGint
 {
 
 template <typename Real>
-static void contract_rho(const GintInfo &info, const HContainer<double> &dm_layout,
+static void contract_rho(const GintInfo &info, const GridDmLayout &dm_layout,
                          const std::vector<const Real *> &dm_values, double **rho, bool is_dm_symm)
 {
 #ifdef __CUDA
@@ -51,7 +51,7 @@ static void contract_rho(const GintInfo &info, const HContainer<double> &dm_layo
     }
 }
 
-void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &dm_layout,
+void cal_gint_rho_local(const GintInfo &info, const GridDmLayout &dm_layout,
                         const std::vector<const double *> &dm_values, double **rho, bool is_dm_symm)
 {
     ModuleBase::timer::start("Gint", "cal_gint_rho_local");

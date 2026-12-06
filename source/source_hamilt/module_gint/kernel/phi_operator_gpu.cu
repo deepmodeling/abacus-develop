@@ -2,6 +2,7 @@
 #include "phi_operator_gpu.h"
 #include "phi_operator_kernel.cuh"
 #include "source_base/module_device/device_check.h"
+#include "source_hamilt/module_gint/gint_dm_layout.h"
 #include <algorithm>
 #include <cassert>
 #include <cuda_runtime.h>
@@ -311,7 +312,7 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
     std::fill(cursor.begin(), cursor.end(), 0);
     for (size_t i = 0; i < pair_cache_.size(); ++i)
     {
-        const int hr = pair_scratch_offset_[i];
+        const std::ptrdiff_t hr = pair_scratch_offset_[i];
         if (hr == -1)
         {
             continue;
@@ -347,11 +348,11 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
 }
 
 template <typename Real>
-template <typename LayoutReal>
+template <typename Layout>
 void PhiOperatorGpu<Real>::phi_mul_dm(
     const Real *phi_d,
     const Real *dm_d,
-    const HContainer<LayoutReal> &dm,
+    const Layout &dm,
     const bool is_symm,
     double *phi_dm_d)
 {
@@ -375,7 +376,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
             pair_scratch_offset_[i] = -1;
             continue;
         }
-        const int dm_offset = dm.find_matrix_offset(p.iat_1, p.iat_2, p.r_diff);
+        const std::ptrdiff_t dm_offset = dm.find_matrix_offset(p.iat_1, p.iat_2, p.r_diff);
         pair_scratch_offset_[i] = dm_offset;
         if (dm_offset == -1)
         {
@@ -416,7 +417,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
     std::fill(cursor.begin(), cursor.end(), 0);
     for (size_t i = 0; i < pair_cache_.size(); ++i)
     {
-        const int dm_offset = pair_scratch_offset_[i];
+        const std::ptrdiff_t dm_offset = pair_scratch_offset_[i];
         if (dm_offset == -1)
         {
             continue;
@@ -512,6 +513,8 @@ void PhiOperatorGpu<Real>::phi_dot_dphi_r(
 template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const HContainer<float> &, bool, double *);
 template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const HContainer<double> &, bool, double *);
 template void PhiOperatorGpu<double>::phi_mul_dm(const double *, const double *, const HContainer<double> &, bool, double *);
+template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const GridDmLayout &, bool, double *);
+template void PhiOperatorGpu<double>::phi_mul_dm(const double *, const double *, const GridDmLayout &, bool, double *);
 
 // Explicit instantiations
 template class PhiOperatorGpu<double>;

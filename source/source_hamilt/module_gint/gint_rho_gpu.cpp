@@ -8,7 +8,7 @@ namespace ModuleGint
 {
 
 template <typename Real>
-void cal_rho_gpu(const GintInfo &info, const HContainer<double> &dm_layout,
+void cal_rho_gpu(const GintInfo &info, const GridDmLayout &dm_layout,
                  const std::vector<const Real *> &dm_values, double **rho, bool is_dm_symm)
 {
     const int device = info.get_dev_id();
@@ -27,7 +27,7 @@ void cal_rho_gpu(const GintInfo &info, const HContainer<double> &dm_layout,
 }
 
 template <typename Real>
-void cal_rho_gpu_device(const GintInfo &info, const HContainer<double> &dm_layout,
+void cal_rho_gpu_device(const GintInfo &info, const GridDmLayout &dm_layout,
                         const std::vector<const Real *> &dm_values_device, double **rho, bool is_dm_symm)
 {
     const int nspin = dm_values_device.size();
@@ -84,7 +84,7 @@ void cal_rho_gpu_device(const GintInfo &info, const HContainer<double> &dm_layou
     }
 }
 
-template void cal_rho_gpu(const GintInfo &, const HContainer<double> &, const std::vector<const double *> &, double **, bool);
-template void cal_rho_gpu(const GintInfo &, const HContainer<double> &, const std::vector<const float *> &, double **, bool);
-template void cal_rho_gpu_device(const GintInfo &, const HContainer<double> &, const std::vector<const double *> &, double **, bool);
+template void cal_rho_gpu(const GintInfo &, const GridDmLayout &, const std::vector<const double *> &, double **, bool);
+template void cal_rho_gpu(const GintInfo &, const GridDmLayout &, const std::vector<const float *> &, double **, bool);
+template void cal_rho_gpu_device(const GintInfo &, const GridDmLayout &, const std::vector<const double *> &, double **, bool);
 } // namespace ModuleGint

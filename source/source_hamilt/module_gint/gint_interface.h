@@ -1,6 +1,7 @@
 #ifndef ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_INTERFACE_H
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_INTERFACE_H
 
+#include "gint_dm_layout.h"
 #include "gint_type.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include <array>
@@ -48,7 +49,7 @@ void cal_gint_rho(
 
 // Each spin buffer uses the contiguous (atom pair, R) layout of info.get_hr<double>().
 // Input storage is borrowed for the duration of the call.
-void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &dm_layout,
+void cal_gint_rho_local(const GintInfo &info, const GridDmLayout &dm_layout,
                         const std::vector<const double *> &dm_values, double **rho, bool is_dm_symm);
 
 // gradient density on the grid:
@@ -67,7 +68,7 @@ void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau);
 
 // Borrow each spin buffer in the contiguous grid layout for this call.
-void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &dm_layout,
+void cal_gint_fvl_local(const GintInfo &info, const GridDmLayout &dm_layout,
                         const std::vector<const double *> &vr_eff, const std::vector<const double *> &dm_values,
                         bool isforce, bool isstress, ModuleBase::matrix *fvl, ModuleBase::matrix *svl);
 

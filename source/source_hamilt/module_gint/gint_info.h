@@ -91,13 +91,20 @@ class GintInfo
     template <typename T>
     HContainer<T> get_hr(int npol = 1) const
     {
-        auto hr = HContainer<T>(ucell_->nat);
+        HContainer<T> hr = get_hr_shape<T>(npol);
+        hr.allocate(nullptr, true);
+        return hr;
+    }
+
+    template <typename T>
+    HContainer<T> get_hr_shape(int npol) const
+    {
+        HContainer<T> hr(ucell_->nat);
         if (gamma_only_)
         {
             hr.fix_gamma();
         }
         hr.insert_ijrs(&ijr_info_, *ucell_, npol);
-        hr.allocate(nullptr, true);
         return hr;
     }
 

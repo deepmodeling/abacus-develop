@@ -1,6 +1,5 @@
 #include "gint_test_cell.h"
 #include "source_hamilt/module_gint/gint_interface.h"
-#include <algorithm>
 #include <cmath>
 
 namespace
@@ -9,7 +8,12 @@ using GintFvl = gint_test::DensityMatrixTest;
 
 TEST_F(GintFvl, BorrowedGridBlocksMatchSolverForceAndStress)
 {
-    const std::unique_ptr<ModuleGint::GintInfo> grid = make_grid(8, false);
+#ifdef __CUDA
+    const bool use_gpu = gint_test::gpu_available();
+#else
+    const bool use_gpu = false;
+#endif
+    const std::unique_ptr<ModuleGint::GintInfo> grid = make_grid(8, use_gpu);
     ModuleGint::Gint::set_gint_info(grid.get());
     const int ngrid = grid->get_local_mgrid_num();
     std::vector<double> potential(ngrid);
@@ -28,21 +32,39 @@ TEST_F(GintFvl, BorrowedGridBlocksMatchSolverForceAndStress)
     ModuleGint::cal_gint_fvl(2, fields, dm, true, true, &solver_force, &solver_stress);
     ASSERT_GT(std::abs(solver_force(0, 0)), 1e-5);
     ASSERT_GT(std::abs(solver_stress(0, 0)), 1e-5);
+    std::vector<double> solver_rho(ngrid);
+    double *solver_density = solver_rho.data();
+    const std::vector<hamilt::HContainer<double> *> dm_up{&up};
+    ModuleGint::cal_gint_rho(dm_up, 1, &solver_density, true);
 
     // The explicit call must keep using the fine grid after a different
     // solver grid is registered. Only the caller's buffers contain the DM.
     const std::unique_ptr<ModuleGint::GintInfo> coarse = make_grid(4, false);
     ModuleGint::Gint::set_gint_info(coarse.get());
-    hamilt::HContainer<double> dm_layout = grid->get_hr<double>();
-    const int nnr = dm_layout.get_nnr();
-    ASSERT_EQ(nnr, 4);
-    double *workspace = dm_layout.get_wrapper();
-    fill_dm(dm_layout, 0);
-    const std::vector<double> up_values(workspace, workspace + nnr);
-    fill_dm(dm_layout, 1);
-    const std::vector<double> down_values(workspace, workspace + nnr);
-    std::fill_n(workspace, nnr, 0.0);
+    const hamilt::HContainer<double> shape = grid->get_hr_shape<double>(1);
+    // Four single-orbital pairs, each with a single R=0 block.
+    const std::vector<std::size_t> offsets{0, 1, 2, 3, 4};
+    ASSERT_EQ(shape.size_atom_pairs(), 4);
+    ASSERT_EQ(shape.get_nnr(), offsets.back());
+    const ModuleGint::GridDmLayout dm_layout(shape, offsets);
+    std::vector<double> up_values;
+    std::vector<double> down_values;
+    for (int ip = 0; ip < shape.size_atom_pairs(); ++ip)
+    {
+        const hamilt::AtomPair<double> &pair = shape.get_atom_pair(ip);
+        ASSERT_EQ(pair.get_pointer(0), nullptr);
+        up_values.push_back(coefficients[0][pair.get_atom_i()][pair.get_atom_j()]);
+        down_values.push_back(coefficients[1][pair.get_atom_i()][pair.get_atom_j()]);
+    }
     const std::vector<const double *> dm_values = {up_values.data(), down_values.data()};
+    std::vector<double> rho(ngrid);
+    double *density = rho.data();
+    const std::vector<const double *> packed_up{up_values.data()};
+    ModuleGint::cal_gint_rho_local(*grid, dm_layout, packed_up, &density, true);
+    for (int i = 0; i < ngrid; ++i)
+    {
+        EXPECT_NEAR(rho[i], solver_rho[i], 1e-12) << i;
+    }
     ModuleBase::matrix force(2, 3);
     ModuleBase::matrix stress(3, 3);
     force(0, 0) = 1.0;
@@ -59,9 +81,6 @@ TEST_F(GintFvl, BorrowedGridBlocksMatchSolverForceAndStress)
     {
         EXPECT_NEAR(stress.c[i], solver_stress.c[i], 1e-12) << i;
     }
-    for (int i = 0; i < nnr; ++i)
-    {
-        EXPECT_DOUBLE_EQ(workspace[i], 0.0);
-    }
+    EXPECT_EQ(shape.get_wrapper(), nullptr);
 }
 } // namespace

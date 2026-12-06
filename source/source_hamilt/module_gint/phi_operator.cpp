@@ -311,12 +311,12 @@ void PhiOperator::phi_mul_dm(
 }
 
 template <typename T>
-void PhiOperator::phi_mul_dm(const T *phi, const HContainer<double> &dm_layout, const T *dm_values,
+void PhiOperator::phi_mul_dm(const T *phi, const GridDmLayout &dm_layout, const T *dm_values,
                              bool is_symm, double *phi_dm) const
 {
     phi_mul_dm_impl(phi, [&dm_layout, dm_values](int i, int j, const Vec3i &r) -> const T * {
-        const hamilt::BaseMatrix<double> *block = dm_layout.find_matrix(i, j, r);
-        return block ? dm_values + (block->get_pointer() - dm_layout.get_wrapper()) : nullptr;
+        const std::ptrdiff_t offset = dm_layout.find_matrix_offset(i, j, r);
+        return offset < 0 ? nullptr : dm_values + offset;
     }, is_symm, phi_dm);
 }
 
@@ -515,8 +515,8 @@ void PhiOperator::phi_dot_phi(const Tin *const phi_i, const double *const phi_j,
 // Explicit template instantiation
 //============================================================
 
-template void PhiOperator::phi_mul_dm(const double *, const HContainer<double> &, const double *, bool, double *) const;
-template void PhiOperator::phi_mul_dm(const float *, const HContainer<double> &, const float *, bool, double *) const;
+template void PhiOperator::phi_mul_dm(const double *, const GridDmLayout &, const double *, bool, double *) const;
+template void PhiOperator::phi_mul_dm(const float *, const GridDmLayout &, const float *, bool, double *) const;
 
 template void PhiOperator::set_phi<double>(double *phi) const;
 template void PhiOperator::set_phi<float>(float *phi) const;
