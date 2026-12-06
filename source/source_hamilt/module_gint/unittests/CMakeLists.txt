@@ -16,7 +16,8 @@ endif()
 addtest(
   TARGET MODULE_LCAO_gint_integrals
   LIBS gint_test_kernels parameter psi base device
-  SOURCES test_gint_interface.cpp test_gint_fvl.cpp test_batch_biggrid.cpp)
+  SOURCES test_gint_interface.cpp test_gint_fvl.cpp test_gint_dvlocal.cpp
+          test_batch_biggrid.cpp)
 if(ENABLE_MPI)
   target_sources(MODULE_LCAO_gint_integrals
                  PRIVATE ../../../source_base/test/mpi_test_main.cpp)

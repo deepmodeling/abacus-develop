@@ -13,11 +13,6 @@ namespace ModuleGint
 class Gint_dvlocal : public Gint
 {
   public:
-    Gint_dvlocal(const GintInfo &info, const double *vr_eff, bool full_triangle)
-        : Gint(info), vr_eff_(vr_eff), full_triangle_(full_triangle)
-    {
-    }
-
     Gint_dvlocal(
         const double *vr_eff,
         const int nspin,
@@ -25,7 +20,8 @@ class Gint_dvlocal : public Gint
         const bool full_triangle = false)
         : vr_eff_(vr_eff), full_triangle_(full_triangle)
     {
-        assert(nspin == 1 || nspin == 2); //   currently only nspin == 1 or 2 is supported
+        // The solver passes one scalar spin channel's potential per call.
+        assert(nspin == 1 || nspin == 2);
     }
 
     void cal_dvlocal();

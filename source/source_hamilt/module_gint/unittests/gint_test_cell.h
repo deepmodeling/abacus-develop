@@ -75,6 +75,8 @@ class GridTest : public ::testing::Test
         neighbors.init(log, cell, search_radius, true);
     }
 
+    void TearDown() override { ModuleGint::Gint::set_gint_info(nullptr); }
+
     std::unique_ptr<ModuleGint::GintInfo> make_grid(int side, bool use_gpu)
     {
         return std::unique_ptr<ModuleGint::GintInfo>(new ModuleGint::GintInfo(
@@ -99,8 +101,6 @@ class DensityMatrixTest : public GridTest
         layout = &distribution;
 #endif
     }
-
-    void TearDown() override { ModuleGint::Gint::set_gint_info(nullptr); }
 
     // Each atom has one orbital and only the R=0 blocks overlap.
     void fill_dm(hamilt::HContainer<double> &dm, int spin) const
