@@ -377,7 +377,7 @@ OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
 OBJS_GINT=batch_biggrid.o\
       big_grid.o\
       biggrid_info.o\
-      divide_info.o\
+      gint_slab_layout.o\
       gint_atom.o\
       gint_common.o\
       gint_dvlocal.o\

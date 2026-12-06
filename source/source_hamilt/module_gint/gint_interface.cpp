@@ -22,38 +22,15 @@
 
 namespace ModuleGint
 {
-#ifndef __CUDA
-// CPU-only builds name the GPU kernels in run_gint but never instantiate them.
-class Gint_vl_gpu;
-class Gint_vl_nspin4_gpu;
-class Gint_vl_metagga_gpu;
-class Gint_vl_metagga_nspin4_gpu;
-class Gint_fvl_gpu;
-class Gint_fvl_meta_gpu;
-#endif
-
 namespace
 {
-template <typename CpuKernel, typename GpuKernel, typename... Args>
-void run_gint(const Args &...args)
-{
-#ifdef __CUDA
-    if (Gint::get_gint_info().use_gpu())
-    {
-        GpuKernel(args...).cal_gint();
-        return;
-    }
-#endif
-    CpuKernel(args...).cal_gint();
-}
-
 // Both CPU and GPU kernels take host buffers in Gint order.
 class InputFields
 {
   public:
     InputFields(const std::vector<const double *> &fft, size_t count) : fft_(fft)
     {
-        const auto &layout = Gint::get_gint_info().layout();
+        const GintSlabLayout &layout = Gint::get_gint_info().layout();
         if (layout.needs_transfer())
         {
             buffers_.resize(count);
@@ -81,7 +58,7 @@ class OutputFields
         {
             const int points = info_.get_local_mgrid_num();
             buffers_.resize(count);
-            for (auto &buffer : buffers_)
+            for (std::vector<double> &buffer : buffers_)
             {
                 buffer.resize(points);
                 local_.push_back(buffer.data());
@@ -120,7 +97,14 @@ void cal_gint_vl(const double *vr_eff, HContainer<double> *hR)
     std::vector<double> vr_eff_storage;
     vr_eff = Gint::get_gint_info().layout().from_fft(vr_eff, vr_eff_storage);
 
-    run_gint<Gint_vl, Gint_vl_gpu>(vr_eff, hR);
+#ifdef __CUDA
+    if (Gint::get_gint_info().use_gpu())
+    {
+        Gint_vl_gpu(vr_eff, hR).cal_gint();
+        return;
+    }
+#endif
+    Gint_vl(vr_eff, hR).cal_gint();
 }
 
 // nspin == 4 case
@@ -128,18 +112,32 @@ void cal_gint_vl(std::vector<const double *> vr_eff, HContainer<std::complex<dou
 {
     InputFields local_vr_eff(vr_eff, vr_eff.size());
 
-    run_gint<Gint_vl_nspin4, Gint_vl_nspin4_gpu>(local_vr_eff.data(), hR);
+#ifdef __CUDA
+    if (Gint::get_gint_info().use_gpu())
+    {
+        Gint_vl_nspin4_gpu(local_vr_eff.data(), hR).cal_gint();
+        return;
+    }
+#endif
+    Gint_vl_nspin4(local_vr_eff.data(), hR).cal_gint();
 }
 
 void cal_gint_vl_metagga(const double *vr_eff, const double *vfork, HContainer<double> *hR)
 {
-    const auto &layout = Gint::get_gint_info().layout();
+    const GintSlabLayout &layout = Gint::get_gint_info().layout();
     std::vector<double> vr_eff_storage;
     std::vector<double> vfork_storage;
     vr_eff = layout.from_fft(vr_eff, vr_eff_storage);
     vfork = layout.from_fft(vfork, vfork_storage);
 
-    run_gint<Gint_vl_metagga, Gint_vl_metagga_gpu>(vr_eff, vfork, hR);
+#ifdef __CUDA
+    if (Gint::get_gint_info().use_gpu())
+    {
+        Gint_vl_metagga_gpu(vr_eff, vfork, hR).cal_gint();
+        return;
+    }
+#endif
+    Gint_vl_metagga(vr_eff, vfork, hR).cal_gint();
 }
 
 // nspin == 4 case
@@ -149,7 +147,14 @@ void cal_gint_vl_metagga(
     InputFields local_vr_eff(vr_eff, vr_eff.size());
     InputFields local_vofk(vofk, vofk.size());
 
-    run_gint<Gint_vl_metagga_nspin4, Gint_vl_metagga_nspin4_gpu>(local_vr_eff.data(), local_vofk.data(), hR);
+#ifdef __CUDA
+    if (Gint::get_gint_info().use_gpu())
+    {
+        Gint_vl_metagga_nspin4_gpu(local_vr_eff.data(), local_vofk.data(), hR).cal_gint();
+        return;
+    }
+#endif
+    Gint_vl_metagga_nspin4(local_vr_eff.data(), local_vofk.data(), hR).cal_gint();
 }
 
 void cal_gint_rho(
@@ -158,7 +163,7 @@ void cal_gint_rho(
     double **rho,
     bool is_dm_symm)
 {
-    const auto &info = Gint::get_gint_info();
+    const GintInfo &info = Gint::get_gint_info();
     OutputFields local_rho(rho, nspin, info);
 
 #ifdef __CUDA
@@ -182,7 +187,7 @@ void cal_gint_drho(
     double **drho_y,
     double **drho_z)
 {
-    const auto &info = Gint::get_gint_info();
+    const GintInfo &info = Gint::get_gint_info();
     OutputFields local_drho_x(drho_x, nspin, info);
     OutputFields local_drho_y(drho_y, nspin, info);
     OutputFields local_drho_z(drho_z, nspin, info);
@@ -197,7 +202,7 @@ void cal_gint_drho(
 
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau)
 {
-    const auto &info = Gint::get_gint_info();
+    const GintInfo &info = Gint::get_gint_info();
     OutputFields local_tau(tau, nspin, info);
 
 #ifdef __CUDA
@@ -225,7 +230,14 @@ void cal_gint_fvl(
 {
     InputFields local_vr_eff(vr_eff, nspin);
 
-    run_gint<Gint_fvl, Gint_fvl_gpu>(nspin, local_vr_eff.data(), dm_vec, isforce, isstress, fvl, svl);
+#ifdef __CUDA
+    if (Gint::get_gint_info().use_gpu())
+    {
+        Gint_fvl_gpu(nspin, local_vr_eff.data(), dm_vec, isforce, isstress, fvl, svl).cal_gint();
+        return;
+    }
+#endif
+    Gint_fvl(nspin, local_vr_eff.data(), dm_vec, isforce, isstress, fvl, svl).cal_gint();
 }
 
 void cal_gint_fvl_meta(
@@ -241,8 +253,15 @@ void cal_gint_fvl_meta(
     InputFields local_vr_eff(vr_eff, nspin);
     InputFields local_vofk(vofk, nspin);
 
-    run_gint<Gint_fvl_meta, Gint_fvl_meta_gpu>(
-        nspin, local_vr_eff.data(), local_vofk.data(), dm_vec, isforce, isstress, fvl, svl);
+#ifdef __CUDA
+    if (Gint::get_gint_info().use_gpu())
+    {
+        Gint_fvl_meta_gpu(nspin, local_vr_eff.data(), local_vofk.data(), dm_vec, isforce, isstress, fvl, svl)
+            .cal_gint();
+        return;
+    }
+#endif
+    Gint_fvl_meta(nspin, local_vr_eff.data(), local_vofk.data(), dm_vec, isforce, isstress, fvl, svl).cal_gint();
 }
 
 } // namespace ModuleGint

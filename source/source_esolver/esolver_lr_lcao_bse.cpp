@@ -1,4 +1,5 @@
 #include "esolver_lr_lcao_bse.h"
+#include "gint_grid.h"
 #include "source_base/parallel_common.h"
 #include "source_basis/module_pw/pw_basis_big.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
@@ -99,8 +100,8 @@ void ESolver_BSE<T, TR>::before_all_runners(BaseCell &basecell, const Input_para
         PARAM.globalv.search_pbc, GlobalV::ofs_running, this->gd(), *this->ucell_, search_radius, inp.test_atom_input);
 
     this->gint_info_.reset(new ModuleGint::GintInfo(
-        *this->pw_big, this->ofs_running_, this->orb_.Phi, ucell, this->gd(), inp.nspin, PARAM.globalv.gamma_only_local,
-        PARAM.globalv.domag, inp.device == "gpu", inp.nstream));
+        make_gint_grid(*this->pw_big), this->ofs_running_, this->orb_.Phi, ucell, this->gd(), inp.nspin,
+        PARAM.globalv.gamma_only_local, PARAM.globalv.domag, inp.device == "gpu", inp.nstream));
     ModuleGint::Gint::set_gint_info(this->gint_info_.get());
 
     this->lr_.pot.pot.resize(this->lr_.dim.nspin, nullptr);

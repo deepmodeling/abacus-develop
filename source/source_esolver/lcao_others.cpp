@@ -1,6 +1,6 @@
+#include "gint_grid.h"
 #include "source_base/formatter.h"
 #include "source_base/timer.h"
-#include "source_basis/module_pw/pw_basis_big.h" // use PW_Basis_Big
 #include "source_cell/cal_ux.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -67,7 +67,7 @@ void ESolver_KS_LCAO<TK, TR>::others(BaseCell &basecell, const int istep)
         return;
     }
 
-    auto &log = GlobalV::ofs_running;
+    std::ofstream &log = GlobalV::ofs_running;
     // 1. prepare HS matrices, prepare grid integral
     // (1) Find adjacent atoms for each atom.
     double search_radius = atom_arrange::set_sr_NL(
@@ -77,8 +77,8 @@ void ESolver_KS_LCAO<TK, TR>::others(BaseCell &basecell, const int istep)
 
     // (3) Periodic condition search for each grid.
     gint_info_.reset(new ModuleGint::GintInfo(
-        *this->pw_big, log, orb_.Phi, ucell, this->gd, this->inp_->nspin, gamma_only_local, PARAM.globalv.domag,
-        this->inp_->device == "gpu", this->inp_->nstream));
+        make_gint_grid(*this->pw_big), log, orb_.Phi, ucell, this->gd, this->inp_->nspin, gamma_only_local,
+        PARAM.globalv.domag, this->inp_->device == "gpu", this->inp_->nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 
     // (2)For each atom, calculate the adjacent atoms in different cells

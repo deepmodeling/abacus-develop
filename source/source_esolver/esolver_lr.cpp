@@ -1,24 +1,25 @@
 #include "esolver_lr.h"
-#include "source_hamilt/module_xc/xc_functional.h"
-#include "source_lcao/module_lr/utils/lr_util.h"
-#include <algorithm>
-#include <iomanip>
-#include "source_io/module_parameter/parameter.h"
-#include "source_lcao/module_lr/lr_dim.h"
-#include <type_traits>
-#include <vector>
+#include "gint_grid.h"
+#include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
-#include <complex>
-#include <memory>
-#include "source_io/module_output/output_log.h"
-#include "source_base/timer.h"
-#include "source_lcao/module_lr/init_helpers.h"
 #include "source_basis/module_pw/pw_basis_big.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_io/module_output/output_log.h"
 #include "source_io/module_output/print_info.h"
+#include "source_io/module_parameter/parameter.h"
 #include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/module_lr/init_helpers.h"
+#include "source_lcao/module_lr/lr_dim.h"
+#include "source_lcao/module_lr/utils/lr_util.h"
+#include <algorithm>
+#include <complex>
+#include <iomanip>
+#include <memory>
+#include <type_traits>
+#include <vector>
 #ifdef __JSON
 #include "source_io/module_json/output_info.h"
 #endif
@@ -585,7 +586,7 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
         PARAM.globalv.search_pbc, this->ofs_running_, this->gd(), *this->ucell_, search_radius,
         this->inp_->test_atom_input);
     gint_info_.reset(new ModuleGint::GintInfo(
-        *this->pw_big, this->ofs_running_, orb.Phi, ucell, this->gd(), this->inp_->nspin,
+        make_gint_grid(*this->pw_big), this->ofs_running_, orb.Phi, ucell, this->gd(), this->inp_->nspin,
         PARAM.globalv.gamma_only_local, PARAM.globalv.domag, this->inp_->device == "gpu", this->inp_->nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
     // if EXX from scratch, init 2-center integral and calculate Cs, Vs

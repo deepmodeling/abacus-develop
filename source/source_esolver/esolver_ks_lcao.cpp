@@ -1,4 +1,5 @@
 #include "esolver_ks_lcao.h"
+#include "gint_grid.h"
 
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/module_external/blacs_connector.h"
@@ -175,8 +176,8 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ESolver_KS::before_scf(ucell, output_step);
 
     //! 2) find search radius
-    const auto &inp = *this->inp_;
-    auto &log = GlobalV::ofs_running;
+    const Input_para &inp = *this->inp_;
+    std::ofstream &log = GlobalV::ofs_running;
     const bool gamma_only = PARAM.globalv.gamma_only_local;
     double search_radius = atom_arrange::set_sr_NL(
         log, inp.out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(), gamma_only);
@@ -186,8 +187,8 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
 
     //! 4) initialize grid-integration information
     gint_info_.reset(new ModuleGint::GintInfo(
-        *this->pw_big, log, orb_.Phi, ucell, this->gd, inp.nspin, gamma_only, PARAM.globalv.domag, inp.device == "gpu",
-        inp.nstream));
+        make_gint_grid(*this->pw_big), log, orb_.Phi, ucell, this->gd, inp.nspin, gamma_only, PARAM.globalv.domag,
+        inp.device == "gpu", inp.nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 
     // 5) For each atom, record the adjacent atoms in different cells

@@ -14,7 +14,7 @@ template <typename T>
 void alltoallv(const T* src, const int* send_counts, const int* send_offsets,
                T* dst, const int* recv_counts, const int* recv_offsets, MPI_Comm comm)
 {
-    const auto type = Parallel_Reduce::MPI_Type<T>::value;
+    const MPI_Datatype type = Parallel_Reduce::MPI_Type<T>::value;
     MPI_Alltoallv(src, send_counts, send_offsets, type, dst, recv_counts, recv_offsets, type, comm);
 }
 
