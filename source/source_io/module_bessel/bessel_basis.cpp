@@ -250,7 +250,7 @@ void Bessel_Basis::init_TableOne(const bool smooth_in,   // mohan add 2009-08-28
         for (int ie = 0; ie < ecut_number; ie++)
         {
             // calculate J_{l}( en[ir]*r)
-            ModuleBase::Sphbes::Spherical_Bessel(rmesh, r.data(), en[ie], l, jle.data());
+            ModuleBase::Sphbes::sphbesj(rmesh, r.data(), en[ie], l, jle.data());
 
             // caoyu add 2021-3-10
             //=========output .orb format=============
@@ -287,7 +287,8 @@ void Bessel_Basis::init_TableOne(const bool smooth_in,   // mohan add 2009-08-28
             for (int ik = 0; ik < kmesh; ik++)
             {
                 // calculate J_{l}( ik*dk*r )
-                ModuleBase::Sphbes::Spherical_Bessel(rmesh, r.data(), ik * dk, l, jlk.data());
+                const double q = ik * dk;
+                ModuleBase::Sphbes::sphbesj(rmesh, r.data(), q, l, jlk.data());
 
                 // calculate the function will be integrated
                 for (int ir = 0; ir < rmesh; ir++)

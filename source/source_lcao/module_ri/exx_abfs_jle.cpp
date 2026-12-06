@@ -36,12 +36,8 @@ Exx_Abfs::Jle::init_jle(
             for(size_t E=0; E<ecut_number; ++E)
             {
                 std::vector<double> jle_r( orb.Phi[T].PhiLN(0,0).getNr() );
-                ModuleBase::Sphbes::Spherical_Bessel(
-                    orb.Phi[T].PhiLN(0,0).getNr(), 
-                    orb.Phi[T].PhiLN(0,0).getRadial(), 
-                    en[E], 
-                    L, 
-                    jle_r.data());
+                ModuleBase::Sphbes::sphbesj(
+                    orb.Phi[T].PhiLN(0, 0).getNr(), orb.Phi[T].PhiLN(0, 0).getRadial(), en[E], L, jle_r.data());
                 jle[T][L][E].set_orbital_info(
                     orb.Phi[T].PhiLN(0,0).getLabel(),
                     orb.Phi[T].PhiLN(0,0).getType(),

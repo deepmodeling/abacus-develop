@@ -1,5 +1,5 @@
 abacus_disable_feature_definitions(__MPI)
-abacus_copy_test_files(support)
+abacus_copy_test_files(support data)
 
 # Retain the existing MPI-build scope of unrelated unit-test targets.
 if(ENABLE_MPI)
@@ -73,3 +73,15 @@ if(ENABLE_MPI)
 endif()
 
 addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)
+
+addtest(
+  TARGET MODULE_BASE_math_sphbes
+  LIBS parameter
+  SOURCES test_math_sphbes.cpp ../math_sphbes.cpp)
+
+if(ENABLE_GOOGLEBENCH)
+  addtest(
+    TARGET MODULE_BASE_perf_sphbes
+    LIBS parameter
+    SOURCES test_perf_sphbes.cpp ../math_sphbes.cpp)
+endif()
