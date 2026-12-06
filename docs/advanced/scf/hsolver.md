@@ -20,7 +20,6 @@ PPCG is unavailable for `calculation = nscf`; INPUT validation rejects this comb
 
 For diagnostics, `ABACUS_PPCG_RESIDUAL_TRACE` selects an optional CSV trace. Only the MPI world root writes this file, and its resolved full path is recorded in the running log. Successive solves append records, preserving earlier k-points and SCF steps. Each record includes the SCF iteration, the one-based pool-local k-point index, and a unique `solve_id` within that file (the append offset), which also distinguishes ionic steps and repeated launches. Standalone solver tests use zero for the SCF/k-point context. Use a fresh trace path when changing the number of bands. Other MPI pools do not write this diagnostic trace.
 
-CPU correctness and efficiency measurements, native CUDA checks, NCPP/USPP comparisons, and the regression protocol are recorded in [PPCG validation](ppcg_validation.md).
 
 When "basis_type = lcao", `ks_solver` can be `genelpa`, `elpa`, `scalapack_gvx`, `cusolver`, `cusolvermp`, `pexsi` or `lapack`. The default is chosen automatically according to the compilation options and the `device` setting: `cusolver` on GPU builds, `genelpa` when compiled with ELPA, `scalapack_gvx` for MPI builds without ELPA, and `lapack` for serial builds. The setting of `genelpa` is based on ELPA (EIGENVALUE SOLVERS FOR PETAFLOP APPLICATIONS) (https://elpa.mpcdf.mpg.de/) and the kernel is auto choosed by GENELPA(https://github.com/pplab/GenELPA), usually faster than the setting of "scalapack_gvx", which is based on ScaLAPACK(Scalable Linear Algebra PACKage)
 

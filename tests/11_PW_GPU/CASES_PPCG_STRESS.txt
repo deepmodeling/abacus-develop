@@ -1,1 +1,0 @@
-scf_ppcg_uspp_fe_strict

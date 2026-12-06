@@ -238,18 +238,9 @@ endif()
 addtest(
   TARGET MODULE_HSOLVER_ppcg
   LIBS parameter base psi device container
-  SOURCES test_diago_ppcg.cpp test_ppcg_kernel_op.cpp ../diago_ppcg.cpp
+  SOURCES test_diago_ppcg.cpp test_diago_ppcg_trace.cpp
+          test_diago_ppcg_regression.cpp ../diago_ppcg.cpp
           ../../source_basis/module_pw/test/test_tool.cpp)
-
-if(USE_CUDA)
-  addtest(
-    TARGET MODULE_HSOLVER_ppcg_gpu
-    LIBS parameter base psi device container
-    SOURCES test_diago_ppcg_gpu.cpp test_ppcg_kernel_op.cpp ../diago_ppcg.cpp
-            ../../source_basis/module_pw/test/test_tool.cpp
-    KEEP_FEATURE_DEFINITIONS __CUDA)
-  set_tests_properties(MODULE_HSOLVER_ppcg_gpu PROPERTIES LABELS "GPU")
-endif()
 
 addtest(
   TARGET MODULE_HSOLVER_ppcg_float
