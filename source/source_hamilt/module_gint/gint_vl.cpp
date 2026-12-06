@@ -13,17 +13,17 @@
 namespace ModuleGint
 {
 
-static void project_vl(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout,
-                       double *values, bool clear_cpu_output)
+static void project_vl(const GintInfo &info, const double *vr_eff, const HContainer<double> &hr_layout,
+                       double *hr_values, bool clear_cpu_output)
 {
-    if (layout.get_nnr() == 0)
+    if (hr_layout.get_nnr() == 0)
     {
         return;
     }
 #ifdef __CUDA
     if (info.use_gpu())
     {
-        Gint_vl_gpu gint_vl(info, vr_eff, layout, values);
+        Gint_vl_gpu gint_vl(info, vr_eff, hr_layout, hr_values);
         gint_vl.cal_gint();
     }
     else
@@ -31,23 +31,24 @@ static void project_vl(const GintInfo &info, const double *vr_eff, const HContai
     {
         if (clear_cpu_output)
         {
-            std::fill_n(values, layout.get_nnr(), 0.0);
+            std::fill_n(hr_values, hr_layout.get_nnr(), 0.0);
         }
-        Gint_vl gint_vl(info, vr_eff, layout, values);
+        Gint_vl gint_vl(info, vr_eff, hr_layout, hr_values);
         gint_vl.cal_gint();
     }
 }
 
 void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR)
 {
-    HContainer<double> local = info.get_hr<double>();
-    project_vl(info, vr_eff, local, local.get_wrapper(), false);
-    hr_gint_to_hR(local, *hR);
+    HContainer<double> hr_gint = info.get_hr<double>();
+    project_vl(info, vr_eff, hr_gint, hr_gint.get_wrapper(), false);
+    hr_gint_to_hR(hr_gint, *hR);
 }
 
-void cal_gint_vl_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout, double *values)
+void cal_gint_vl_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &hr_layout,
+                       double *hr_values)
 {
-    project_vl(info, vr_eff, layout, values, true);
+    project_vl(info, vr_eff, hr_layout, hr_values, true);
 }
 
 void Gint_vl::cal_gint()
@@ -117,11 +118,11 @@ void Gint_vl::cal_gint_impl_()
             phi_vldr3.resize(phi_len);
             phi_op.set_phi(phi.data());
             phi_op.phi_mul_vldr3(vr_eff, static_cast<Real>(dr3_), phi.data(), phi_vldr3.data());
-            phi_op.phi_mul_phi(phi.data(), phi_vldr3.data(), layout_, values_, PhiOperator::TriPart::Upper);
+            phi_op.phi_mul_phi(phi.data(), phi_vldr3.data(), hr_layout_, hr_values_, PhiOperator::TriPart::Upper);
         }
     }
 
-    compose_hr_gint(layout_, values_);
+    compose_hr_gint(hr_layout_, hr_values_);
 }
 
 } // namespace ModuleGint

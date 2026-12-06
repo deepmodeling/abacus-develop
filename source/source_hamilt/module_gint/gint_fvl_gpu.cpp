@@ -10,14 +10,14 @@ namespace ModuleGint
 
 void Gint_fvl_gpu::transfer_cpu_to_gpu_()
 {
-    dm_gint_d_vec_.resize(values_.size());
-    vr_eff_d_vec_.resize(values_.size());
-    for (std::size_t is = 0; is < values_.size(); is++)
+    dm_gint_d_vec_.resize(dm_values_.size());
+    vr_eff_d_vec_.resize(dm_values_.size());
+    for (std::size_t is = 0; is < dm_values_.size(); is++)
     {
-        dm_gint_d_vec_[is] = CudaMemWrapper<double>(layout_.get_nnr(), 0, false);
+        dm_gint_d_vec_[is] = CudaMemWrapper<double>(dm_layout_.get_nnr(), 0, false);
         CHECK_CUDA(cudaMemcpy(
-            dm_gint_d_vec_[is].get_device_ptr(), values_[is],
-            layout_.get_nnr() * sizeof(double), cudaMemcpyHostToDevice));
+            dm_gint_d_vec_[is].get_device_ptr(), dm_values_[is],
+            dm_layout_.get_nnr() * sizeof(double), cudaMemcpyHostToDevice));
         vr_eff_d_vec_[is] = CudaMemWrapper<double>(gint_info_->get_local_mgrid_num(), 0, false);
         CHECK_CUDA(cudaMemcpy(
             vr_eff_d_vec_[is].get_device_ptr(), vr_eff_[is], gint_info_->get_local_mgrid_num() * sizeof(double),
@@ -89,13 +89,13 @@ void Gint_fvl_gpu::cal_gint()
             phi_op.set_bgrid_batch(bgrid_batch);
             phi_op.set_phi_dphi(
                 phi.get_device_ptr(), dphi_x.get_device_ptr(), dphi_y.get_device_ptr(), dphi_z.get_device_ptr());
-            for (std::size_t is = 0; is < values_.size(); is++)
+            for (std::size_t is = 0; is < dm_values_.size(); is++)
             {
                 const bool is_symm = false;
                 phi_op.phi_mul_vldr3(
                     vr_eff_d_vec_[is].get_device_ptr(), dr3_, phi.get_device_ptr(), phi_vldr3.get_device_ptr());
                 phi_op.phi_mul_dm(
-                    phi_vldr3.get_device_ptr(), dm_gint_d_vec_[is].get_device_ptr(), layout_, is_symm,
+                    phi_vldr3.get_device_ptr(), dm_gint_d_vec_[is].get_device_ptr(), dm_layout_, is_symm,
                     phi_vldr3_dm.get_device_ptr());
                 if (isforce_)
                 {

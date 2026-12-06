@@ -81,21 +81,21 @@ void compose_hr_gint(HContainer<T> &hr_gint)
 }
 
 template <typename T>
-void compose_hr_gint(const HContainer<T> &hr_gint, T *values)
+void compose_hr_gint(const HContainer<T> &hr_layout, T *hr_values)
 {
     ModuleBase::TITLE("Gint", "compose_hr_gint");
     ModuleBase::timer::start("Gint", "compose_hr_gint");
-    for (int iap = 0; iap < hr_gint.size_atom_pairs(); iap++)
+    for (int iap = 0; iap < hr_layout.size_atom_pairs(); iap++)
     {
-        const hamilt::AtomPair<T> &ap = hr_gint.get_atom_pair(iap);
+        const hamilt::AtomPair<T> &ap = hr_layout.get_atom_pair(iap);
         const int iat1 = ap.get_atom_i();
         const int iat2 = ap.get_atom_j();
         if (iat1 > iat2)
         {
             // fill lower triangle matrix with upper triangle matrix
             // the upper <IJR> is <iat2, iat1>
-            const hamilt::AtomPair<T> *upper_ap = hr_gint.find_pair(iat2, iat1);
-            const hamilt::AtomPair<T> *lower_ap = hr_gint.find_pair(iat1, iat2);
+            const hamilt::AtomPair<T> *upper_ap = hr_layout.find_pair(iat2, iat1);
+            const hamilt::AtomPair<T> *lower_ap = hr_layout.find_pair(iat1, iat2);
 #ifdef __DEBUG
             assert(upper_ap != nullptr);
 #endif
@@ -106,10 +106,10 @@ void compose_hr_gint(const HContainer<T> &hr_gint, T *values)
                 const hamilt::BaseMatrix<T>* lower_mat = lower_ap->find_matrix(R_index);
                 const T *upper = upper_mat->get_pointer();
                 T *lower = lower_mat->get_pointer();
-                if (values)
+                if (hr_values)
                 {
-                    upper = values + (upper - hr_gint.get_wrapper());
-                    lower = values + (lower - hr_gint.get_wrapper());
+                    upper = hr_values + (upper - hr_layout.get_wrapper());
+                    lower = hr_values + (lower - hr_layout.get_wrapper());
                 }
                 for (int irow = 0; irow < upper_mat->get_row_size(); ++irow)
                 {

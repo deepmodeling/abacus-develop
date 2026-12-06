@@ -16,9 +16,10 @@ namespace ModuleGint
 class GintInfo;
 
 // Overwrite caller-owned local buffers in the contiguous grid block layout.
-void cal_gint_vl_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout, double *values);
-void cal_gint_dvlocal_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &layout,
-                            const std::array<double *, 3> &values, bool full_triangle);
+void cal_gint_vl_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &hr_layout,
+                       double *hr_values);
+void cal_gint_dvlocal_local(const GintInfo &info, const double *vr_eff, const HContainer<double> &hr_layout,
+                            const std::array<double *, 3> &dhr_values, bool full_triangle);
 
 // Project a scalar potential onto the AO blocks and add to hR.
 void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR);
@@ -47,8 +48,8 @@ void cal_gint_rho(
 
 // Each spin buffer uses the contiguous (atom pair, R) layout of info.get_hr<double>().
 // Input storage is borrowed for the duration of the call.
-void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &layout,
-                        const std::vector<const double *> &values, double **rho, bool is_dm_symm);
+void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &dm_layout,
+                        const std::vector<const double *> &dm_values, double **rho, bool is_dm_symm);
 
 // gradient density on the grid:
 //   [grad rho]_{x,y,z}[is](ir) += sum_{Kk,Ll} D[Kk,Ll] (grad phi_Kk) phi_Ll
@@ -66,8 +67,8 @@ void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau);
 
 // Borrow each spin buffer in the contiguous grid layout for this call.
-void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &layout,
-                        const std::vector<const double *> &vr_eff, const std::vector<const double *> &values,
+void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &dm_layout,
+                        const std::vector<const double *> &vr_eff, const std::vector<const double *> &dm_values,
                         bool isforce, bool isstress, ModuleBase::matrix *fvl, ModuleBase::matrix *svl);
 
 // Accumulate the local-potential force and/or the unnormalized upper stress triangle.

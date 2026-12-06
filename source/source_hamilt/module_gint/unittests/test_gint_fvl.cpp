@@ -33,22 +33,22 @@ TEST_F(GintFvl, BorrowedGridBlocksMatchSolverForceAndStress)
     // solver grid is registered. Only the caller's buffers contain the DM.
     const std::unique_ptr<ModuleGint::GintInfo> coarse = make_grid(4, false);
     ModuleGint::Gint::set_gint_info(coarse.get());
-    hamilt::HContainer<double> grid_layout = grid->get_hr<double>();
-    const int nnr = grid_layout.get_nnr();
+    hamilt::HContainer<double> dm_layout = grid->get_hr<double>();
+    const int nnr = dm_layout.get_nnr();
     ASSERT_EQ(nnr, 4);
-    double *workspace = grid_layout.get_wrapper();
-    fill_dm(grid_layout, 0);
+    double *workspace = dm_layout.get_wrapper();
+    fill_dm(dm_layout, 0);
     const std::vector<double> up_values(workspace, workspace + nnr);
-    fill_dm(grid_layout, 1);
+    fill_dm(dm_layout, 1);
     const std::vector<double> down_values(workspace, workspace + nnr);
     std::fill_n(workspace, nnr, 0.0);
-    const std::vector<const double *> values = {up_values.data(), down_values.data()};
+    const std::vector<const double *> dm_values = {up_values.data(), down_values.data()};
     ModuleBase::matrix force(2, 3);
     ModuleBase::matrix stress(3, 3);
     force(0, 0) = 1.0;
     stress(0, 0) = 2.0;
-    ModuleGint::cal_gint_fvl_local(*grid, grid_layout, fields, values, true, false, &force, nullptr);
-    ModuleGint::cal_gint_fvl_local(*grid, grid_layout, fields, values, false, true, nullptr, &stress);
+    ModuleGint::cal_gint_fvl_local(*grid, dm_layout, fields, dm_values, true, false, &force, nullptr);
+    ModuleGint::cal_gint_fvl_local(*grid, dm_layout, fields, dm_values, false, true, nullptr, &stress);
     solver_force(0, 0) += 1.0;
     solver_stress(0, 0) += 2.0;
     for (int i = 0; i < force.nr * force.nc; ++i)

@@ -40,7 +40,7 @@ void Gint_vl_gpu::cal_gint_impl_()
     // 1. Convert vr_eff to Real and transfer to GPU
     const int local_mgrid_num = gint_info_->get_local_mgrid_num();
     CudaMemWrapper<Real> vr_eff_d(local_mgrid_num, 0, false);
-    CudaMemWrapper<double> hr_gint_d(layout_.get_nnr(), 0, false);
+    CudaMemWrapper<double> hr_gint_d(hr_layout_.get_nnr(), 0, false);
 
     if (std::is_same<Real, double>::value)
     {
@@ -85,7 +85,8 @@ void Gint_vl_gpu::cal_gint_impl_()
             phi_op.set_phi(phi.get_device_ptr());
             phi_op.phi_mul_vldr3(
                 vr_eff_d.get_device_ptr(), static_cast<Real>(dr3_), phi.get_device_ptr(), phi_vldr3.get_device_ptr());
-            phi_op.phi_mul_phi(phi.get_device_ptr(), phi_vldr3.get_device_ptr(), layout_, hr_gint_d.get_device_ptr());
+            phi_op.phi_mul_phi(
+                phi.get_device_ptr(), phi_vldr3.get_device_ptr(), hr_layout_, hr_gint_d.get_device_ptr());
         }
         CHECK_CUDA(cudaStreamSynchronize(stream));
         CHECK_CUDA(cudaStreamDestroy(stream));
@@ -93,9 +94,9 @@ void Gint_vl_gpu::cal_gint_impl_()
 
     // 3. Transfer hr_gint back to CPU
     CHECK_CUDA(cudaMemcpy(
-        values_, hr_gint_d.get_device_ptr(), layout_.get_nnr() * sizeof(double), cudaMemcpyDeviceToHost));
+        hr_values_, hr_gint_d.get_device_ptr(), hr_layout_.get_nnr() * sizeof(double), cudaMemcpyDeviceToHost));
 
-    compose_hr_gint(layout_, values_);
+    compose_hr_gint(hr_layout_, hr_values_);
 }
 
 } // namespace ModuleGint

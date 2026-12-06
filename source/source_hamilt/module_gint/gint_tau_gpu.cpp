@@ -8,12 +8,12 @@
 namespace ModuleGint
 {
 
-void cal_tau_gpu_local(const GintInfo &info, const std::vector<HContainer<double>> &dm,
+void cal_tau_gpu_local(const GintInfo &info, const std::vector<HContainer<double>> &dm_gint,
                        double **kin, double **rho)
 {
     const int device = info.get_dev_id();
     const GintDeviceGuard guard(device);
-    const int nspin = dm.size();
+    const int nspin = dm_gint.size();
     const int nrxx = info.get_local_mgrid_num();
     if (nrxx == 0)
     {
@@ -21,22 +21,22 @@ void cal_tau_gpu_local(const GintInfo &info, const std::vector<HContainer<double
     }
     std::vector<CudaMemWrapper<double>> dm_device(nspin);
     std::vector<CudaMemWrapper<double>> kin_device(nspin);
-    std::vector<const double *> values(nspin);
+    std::vector<const double *> dm_values_device(nspin);
     for (int is = 0; is < nspin; ++is)
     {
         kin_device[is] = CudaMemWrapper<double>(nrxx, 0, false);
-        const std::size_t nnr = dm[is].get_nnr();
+        const std::size_t nnr = dm_gint[is].get_nnr();
         if (nnr != 0)
         {
             dm_device[is] = CudaMemWrapper<double>(nnr, 0, false);
-            values[is] = dm_device[is].get_device_ptr();
-            CHECK_CUDA(cudaMemcpy(dm_device[is].get_device_ptr(), dm[is].get_wrapper(),
+            dm_values_device[is] = dm_device[is].get_device_ptr();
+            CHECK_CUDA(cudaMemcpy(dm_device[is].get_device_ptr(), dm_gint[is].get_wrapper(),
                                   nnr * sizeof(double), cudaMemcpyHostToDevice));
         }
     }
     if (rho)
     {
-        cal_rho_gpu_device(info, dm.front(), values, rho, true);
+        cal_rho_gpu_device(info, dm_gint.front(), dm_values_device, rho, true);
     }
 #pragma omp parallel num_threads(info.get_streams_num())
     {
@@ -68,13 +68,13 @@ void cal_tau_gpu_local(const GintInfo &info, const std::vector<HContainer<double
             {
                 const bool is_symm = true;
                 phi_op.phi_mul_dm(
-                    dphi_x.get_device_ptr(), values[is], dm[is], is_symm,
+                    dphi_x.get_device_ptr(), dm_values_device[is], dm_gint[is], is_symm,
                     dphi_x_dm.get_device_ptr());
                 phi_op.phi_mul_dm(
-                    dphi_y.get_device_ptr(), values[is], dm[is], is_symm,
+                    dphi_y.get_device_ptr(), dm_values_device[is], dm_gint[is], is_symm,
                     dphi_y_dm.get_device_ptr());
                 phi_op.phi_mul_dm(
-                    dphi_z.get_device_ptr(), values[is], dm[is], is_symm,
+                    dphi_z.get_device_ptr(), dm_values_device[is], dm_gint[is], is_symm,
                     dphi_z_dm.get_device_ptr());
                 phi_op.phi_dot_phi(
                     dphi_x.get_device_ptr(), dphi_x_dm.get_device_ptr(), kin_device[is].get_device_ptr());

@@ -16,15 +16,15 @@ class Gint_fvl : public Gint
   public:
     Gint_fvl(
         const GintInfo &info,
-        const HContainer<double> &layout,
+        const HContainer<double> &dm_layout,
         const std::vector<const double *> &vr_eff,
-        const std::vector<const double *> &values,
+        const std::vector<const double *> &dm_values,
         const bool isforce,
         const bool isstress,
         ModuleBase::matrix *fvl,
         ModuleBase::matrix *svl)
-        : Gint(info), layout_(layout), vr_eff_(vr_eff), values_(values), isforce_(isforce), isstress_(isstress),
-          fvl_(fvl), svl_(svl)
+        : Gint(info), dm_layout_(dm_layout), vr_eff_(vr_eff), dm_values_(dm_values),
+          isforce_(isforce), isstress_(isstress), fvl_(fvl), svl_(svl)
     {
         dr3_ = info.get_mgrid_volume();
     }
@@ -34,9 +34,9 @@ class Gint_fvl : public Gint
   private:
 
     // input
-    const HContainer<double> &layout_;
+    const HContainer<double> &dm_layout_;
     const std::vector<const double *> &vr_eff_;
-    const std::vector<const double *> &values_;
+    const std::vector<const double *> &dm_values_;
     const bool isforce_;
     const bool isstress_;
 

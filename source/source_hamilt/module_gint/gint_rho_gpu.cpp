@@ -8,38 +8,38 @@ namespace ModuleGint
 {
 
 template <typename Real>
-void cal_rho_gpu(const GintInfo &info, const HContainer<double> &layout,
-                 const std::vector<const Real *> &values, double **rho, bool is_dm_symm)
+void cal_rho_gpu(const GintInfo &info, const HContainer<double> &dm_layout,
+                 const std::vector<const Real *> &dm_values, double **rho, bool is_dm_symm)
 {
     const int device = info.get_dev_id();
     const GintDeviceGuard guard(device);
-    const int nspin = values.size();
-    const std::size_t nnr = layout.get_nnr();
+    const int nspin = dm_values.size();
+    const std::size_t nnr = dm_layout.get_nnr();
     std::vector<CudaMemWrapper<Real>> buffers(nspin);
-    std::vector<const Real *> device_values(nspin);
+    std::vector<const Real *> dm_values_device(nspin);
     for (int is = 0; is < nspin && nnr != 0; ++is)
     {
         buffers[is] = CudaMemWrapper<Real>(nnr, 0, false);
-        device_values[is] = buffers[is].get_device_ptr();
-        CHECK_CUDA(cudaMemcpy(buffers[is].get_device_ptr(), values[is], nnr * sizeof(Real), cudaMemcpyHostToDevice));
+        dm_values_device[is] = buffers[is].get_device_ptr();
+        CHECK_CUDA(cudaMemcpy(buffers[is].get_device_ptr(), dm_values[is], nnr * sizeof(Real), cudaMemcpyHostToDevice));
     }
-    cal_rho_gpu_device(info, layout, device_values, rho, is_dm_symm);
+    cal_rho_gpu_device(info, dm_layout, dm_values_device, rho, is_dm_symm);
 }
 
 template <typename Real>
-void cal_rho_gpu_device(const GintInfo &info, const HContainer<double> &layout,
-                        const std::vector<const Real *> &device_values, double **rho, bool is_dm_symm)
+void cal_rho_gpu_device(const GintInfo &info, const HContainer<double> &dm_layout,
+                        const std::vector<const Real *> &dm_values_device, double **rho, bool is_dm_symm)
 {
-    const int nspin = device_values.size();
+    const int nspin = dm_values_device.size();
     const int local_mgrid_num = info.get_local_mgrid_num();
     if (local_mgrid_num == 0)
     {
         return;
     }
     std::vector<CudaMemWrapper<double>> rho_d_vec(nspin);
-    for (CudaMemWrapper<double> &spin : rho_d_vec)
+    for (CudaMemWrapper<double> &rho_spin : rho_d_vec)
     {
-        spin = CudaMemWrapper<double>(local_mgrid_num, 0, false);
+        rho_spin = CudaMemWrapper<double>(local_mgrid_num, 0, false);
     }
 #pragma omp parallel num_threads(info.get_streams_num())
     {
@@ -68,7 +68,7 @@ void cal_rho_gpu_device(const GintInfo &info, const HContainer<double> &layout,
             for (int is = 0; is < nspin; is++)
             {
                 phi_op.phi_mul_dm(
-                    phi.get_device_ptr(), device_values[is], layout, is_dm_symm,
+                    phi.get_device_ptr(), dm_values_device[is], dm_layout, is_dm_symm,
                     phi_dm.get_device_ptr());
                 phi_op.phi_dot_phi(phi.get_device_ptr(), phi_dm.get_device_ptr(), rho_d_vec[is].get_device_ptr());
             }

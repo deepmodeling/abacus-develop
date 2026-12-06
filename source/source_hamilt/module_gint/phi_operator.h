@@ -76,7 +76,7 @@ class PhiOperator
 
     // Read packed values using block offsets from the grid-local layout.
     template <typename T>
-    void phi_mul_dm(const T *phi, const HContainer<double> &layout, const T *values,
+    void phi_mul_dm(const T *phi, const HContainer<double> &dm_layout, const T *dm_values,
                     bool is_symm, double *phi_dm) const;
 
     // result(ir,iwt) = phi(ir,iwt) * vl(ir)
@@ -99,8 +99,8 @@ class PhiOperator
         const TriPart part) const;
 
     template <typename Tin>
-    void phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContainer<double> &layout,
-                     double *values, TriPart part) const;
+    void phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContainer<double> &hr_layout,
+                     double *hr_values, TriPart part) const;
 
     // rho(ir) = \sum_{iwt} \phi_i(ir,iwt) * \phi_j(ir,iwt)
     // phi_j is always double-typed (it is the output of phi_mul_dm, which now

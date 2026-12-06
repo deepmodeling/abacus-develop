@@ -11,13 +11,13 @@ namespace ModuleGint
 {
 
 template <typename Real>
-static void contract_rho(const GintInfo &info, const HContainer<double> &layout,
-                         const std::vector<const Real *> &values, double **rho, bool is_dm_symm)
+static void contract_rho(const GintInfo &info, const HContainer<double> &dm_layout,
+                         const std::vector<const Real *> &dm_values, double **rho, bool is_dm_symm)
 {
 #ifdef __CUDA
     if (info.use_gpu())
     {
-        cal_rho_gpu(info, layout, values, rho, is_dm_symm);
+        cal_rho_gpu(info, dm_layout, dm_values, rho, is_dm_symm);
         return;
     }
 #endif
@@ -42,70 +42,70 @@ static void contract_rho(const GintInfo &info, const HContainer<double> &layout,
             phi.resize(phi_len);
             phi_dm.resize(phi_len);
             phi_op.set_phi(phi.data());
-            for (std::size_t is = 0; is < values.size(); ++is)
+            for (std::size_t is = 0; is < dm_values.size(); ++is)
             {
-                phi_op.phi_mul_dm(phi.data(), layout, values[is], is_dm_symm, phi_dm.data());
+                phi_op.phi_mul_dm(phi.data(), dm_layout, dm_values[is], is_dm_symm, phi_dm.data());
                 phi_op.phi_dot_phi(phi.data(), phi_dm.data(), rho[is]);
             }
         }
     }
 }
 
-void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &layout,
-                        const std::vector<const double *> &values, double **rho, bool is_dm_symm)
+void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &dm_layout,
+                        const std::vector<const double *> &dm_values, double **rho, bool is_dm_symm)
 {
     ModuleBase::timer::start("Gint", "cal_gint_rho_local");
     if (info.get_exec_precision() == GintPrecision::fp32)
     {
-        const std::size_t nnr = layout.get_nnr();
-        std::vector<std::vector<float>> converted(values.size());
-        std::vector<const float *> data(values.size());
-        for (std::size_t is = 0; is < values.size(); ++is)
+        const std::size_t nnr = dm_layout.get_nnr();
+        std::vector<std::vector<float>> converted(dm_values.size());
+        std::vector<const float *> data(dm_values.size());
+        for (std::size_t is = 0; is < dm_values.size(); ++is)
         {
             if (nnr != 0)
             {
-                converted[is].assign(values[is], values[is] + nnr);
+                converted[is].assign(dm_values[is], dm_values[is] + nnr);
             }
             data[is] = converted[is].data();
         }
-        contract_rho(info, layout, data, rho, is_dm_symm);
+        contract_rho(info, dm_layout, data, rho, is_dm_symm);
     }
     else
     {
-        contract_rho(info, layout, values, rho, is_dm_symm);
+        contract_rho(info, dm_layout, dm_values, rho, is_dm_symm);
     }
     ModuleBase::timer::end("Gint", "cal_gint_rho_local");
 }
 
 std::vector<HContainer<double>> prepare_grid_dm(const GintInfo &info,
-                                                const std::vector<HContainer<double> *> &dm, int nspin)
+                                                const std::vector<HContainer<double> *> &dm_2d, int nspin)
 {
-    std::vector<HContainer<double>> local(nspin);
-    for (HContainer<double> &spin : local)
+    std::vector<HContainer<double>> dm_gint(nspin);
+    for (HContainer<double> &dm_spin : dm_gint)
     {
-        spin = info.get_hr<double>();
+        dm_spin = info.get_hr<double>();
     }
-    dm_2d_to_gint(info, dm, local);
-    return local;
+    dm_2d_to_gint(info, dm_2d, dm_gint);
+    return dm_gint;
 }
 
-void cal_gint_rho_local(const GintInfo &info, const std::vector<HContainer<double>> &dm,
+void cal_gint_rho_local(const GintInfo &info, const std::vector<HContainer<double>> &dm_gint,
                         double **rho, bool is_dm_symm)
 {
-    std::vector<const double *> values;
-    for (const HContainer<double> &spin : dm)
+    std::vector<const double *> dm_values;
+    for (const HContainer<double> &dm_spin : dm_gint)
     {
-        values.push_back(spin.get_wrapper());
+        dm_values.push_back(dm_spin.get_wrapper());
     }
-    cal_gint_rho_local(info, dm.front(), values, rho, is_dm_symm);
+    cal_gint_rho_local(info, dm_gint.front(), dm_values, rho, is_dm_symm);
 }
 
-void cal_gint_rho(const GintInfo &info, const std::vector<HContainer<double> *> &dm,
+void cal_gint_rho(const GintInfo &info, const std::vector<HContainer<double> *> &dm_vec,
                   const int nspin, double **rho, bool is_dm_symm)
 {
     ModuleBase::timer::start("Gint", "cal_gint_rho");
-    const std::vector<HContainer<double>> local = prepare_grid_dm(info, dm, nspin);
-    cal_gint_rho_local(info, local, rho, is_dm_symm);
+    const std::vector<HContainer<double>> dm_gint = prepare_grid_dm(info, dm_vec, nspin);
+    cal_gint_rho_local(info, dm_gint, rho, is_dm_symm);
     ModuleBase::timer::end("Gint", "cal_gint_rho");
 }
 } // namespace ModuleGint

@@ -4,7 +4,7 @@
 namespace ModuleGint
 {
 
-void cal_tau_local(const GintInfo &info, const std::vector<HContainer<double>> &dm, double **kin)
+void cal_tau_local(const GintInfo &info, const std::vector<HContainer<double>> &dm_gint, double **kin)
 {
 #pragma omp parallel
     {
@@ -32,11 +32,11 @@ void cal_tau_local(const GintInfo &info, const std::vector<HContainer<double>> &
             dphi_y_dm.resize(phi_len);
             dphi_z_dm.resize(phi_len);
             phi_op.set_phi_dphi(nullptr, dphi_x.data(), dphi_y.data(), dphi_z.data());
-            for (size_t is = 0; is < dm.size(); is++)
+            for (size_t is = 0; is < dm_gint.size(); is++)
             {
-                phi_op.phi_mul_dm(dphi_x.data(), dm[is], true, dphi_x_dm.data());
-                phi_op.phi_mul_dm(dphi_y.data(), dm[is], true, dphi_y_dm.data());
-                phi_op.phi_mul_dm(dphi_z.data(), dm[is], true, dphi_z_dm.data());
+                phi_op.phi_mul_dm(dphi_x.data(), dm_gint[is], true, dphi_x_dm.data());
+                phi_op.phi_mul_dm(dphi_y.data(), dm_gint[is], true, dphi_y_dm.data());
+                phi_op.phi_mul_dm(dphi_z.data(), dm_gint[is], true, dphi_z_dm.data());
                 phi_op.phi_dot_phi(dphi_x.data(), dphi_x_dm.data(), kin[is]);
                 phi_op.phi_dot_phi(dphi_y.data(), dphi_y_dm.data(), kin[is]);
                 phi_op.phi_dot_phi(dphi_z.data(), dphi_z_dm.data(), kin[is]);

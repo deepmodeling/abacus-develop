@@ -9,19 +9,19 @@ namespace
 using GintDvlocal = gint_test::GridTest;
 
 void expect_gradient(
-    const hamilt::HContainer<double> &layout,
+    const hamilt::HContainer<double> &hr_layout,
     const double *dx,
     const double *dy,
     const double *dz,
     double element,
     bool full)
 {
-    ASSERT_EQ(layout.get_nnr(), 4u);
+    ASSERT_EQ(hr_layout.get_nnr(), 4u);
     for (int bra = 0; bra < 2; ++bra)
     {
         for (int ket = 0; ket < 2; ++ket)
         {
-            const int index = layout.find_matrix_offset(bra, ket, 0, 0, 0);
+            const int index = hr_layout.find_matrix_offset(bra, ket, 0, 0, 0);
             ASSERT_GE(index, 0);
             ASSERT_LT(index, 4);
             const double signed_element = ket == 0 ? -element : element;
@@ -48,20 +48,20 @@ TEST_F(GintDvlocal, ScalarSpinChannelsAndDirectOutputsUseTheGridVolume)
         // Only the midpoint contributes. Both AOs have R(1)=9/16,
         // and the ket x derivatives are -3/4 and +3/4 times Y00.
         const double element = (cell.omega / ngrid) * (9.0 / 16.0) * (3.0 / 4.0) / ModuleBase::FOUR_PI;
-        const hamilt::HContainer<double> layout = grid->get_hr<double>();
-        ASSERT_EQ(layout.get_nnr(), 4u);
+        const hamilt::HContainer<double> hr_layout = grid->get_hr<double>();
+        ASSERT_EQ(hr_layout.get_nnr(), 4u);
         for (const bool full : {false, true})
         {
             SCOPED_TRACE(full);
             std::array<std::array<double, 4>, 3> packed;
-            std::array<double *, 3> axes;
+            std::array<double *, 3> dhr_values;
             for (int axis = 0; axis < 3; ++axis)
             {
                 packed[axis].fill(19.0);
-                axes[axis] = packed[axis].data();
+                dhr_values[axis] = packed[axis].data();
             }
-            ModuleGint::cal_gint_dvlocal_local(*grid, potential.data(), layout, axes, full);
-            expect_gradient(layout, axes[0], axes[1], axes[2], element, full);
+            ModuleGint::cal_gint_dvlocal_local(*grid, potential.data(), hr_layout, dhr_values, full);
+            expect_gradient(hr_layout, dhr_values[0], dhr_values[1], dhr_values[2], element, full);
             for (const int nspin : {1, 2})
             {
                 SCOPED_TRACE(nspin);

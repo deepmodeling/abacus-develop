@@ -6,7 +6,7 @@
 
 namespace ModuleGint
 {
-void cal_tau_local(const GintInfo &info, const std::vector<HContainer<double>> &dm, double **kin);
+void cal_tau_local(const GintInfo &info, const std::vector<HContainer<double>> &dm_gint, double **kin);
 } // namespace ModuleGint
 
 #endif

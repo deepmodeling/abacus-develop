@@ -11,7 +11,7 @@ template <typename T>
 void compose_hr_gint(HContainer<T> &hr_gint);
 
 template <typename T>
-void compose_hr_gint(const HContainer<T> &layout, T *values);
+void compose_hr_gint(const HContainer<T> &hr_layout, T *hr_values);
 
 template <typename Tout, typename Tin>
 void cast_hcontainer_values(const HContainer<Tin> &src, HContainer<Tout> &dst);

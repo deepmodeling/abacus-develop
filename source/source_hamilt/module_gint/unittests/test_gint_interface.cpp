@@ -7,7 +7,7 @@ namespace
 struct SpinFields
 {
     double values[2][8 * 8 * 8]{};
-    double *spin[2] = {values[0], values[1]};
+    double *spin_ptrs[2] = {values[0], values[1]};
 };
 
 class GintRhoTau : public gint_test::DensityMatrixTest
@@ -28,9 +28,9 @@ class GintRhoTau : public gint_test::DensityMatrixTest
         SpinFields tau;
         SpinFields separate_rho;
         SpinFields separate_tau;
-        ModuleGint::cal_gint_rho(dm, 2, separate_rho.spin, true);
-        ModuleGint::cal_gint_tau(dm, 2, separate_tau.spin);
-        ModuleGint::cal_gint_rho_tau(dm, 2, rho.spin, tau.spin);
+        ModuleGint::cal_gint_rho(dm, 2, separate_rho.spin_ptrs, true);
+        ModuleGint::cal_gint_tau(dm, 2, separate_tau.spin_ptrs);
+        ModuleGint::cal_gint_rho_tau(dm, 2, rho.spin_ptrs, tau.spin_ptrs);
 
         // R(1) = 9/16 and R'(1) = -3/4. The off-diagonal DM term has
         // opposite signs in rho and tau at this point between the two atoms.

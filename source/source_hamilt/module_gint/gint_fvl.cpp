@@ -22,21 +22,21 @@ void cal_gint_fvl(
     ModuleBase::matrix *svl)
 {
     ModuleBase::timer::start("Gint", "cal_gint_fvl");
-    const std::vector<HContainer<double>> local = prepare_grid_dm(info, dm_vec, nspin);
-    std::vector<const double *> values;
-    for (const HContainer<double> &spin : local)
+    const std::vector<HContainer<double>> dm_gint = prepare_grid_dm(info, dm_vec, nspin);
+    std::vector<const double *> dm_values;
+    for (const HContainer<double> &dm_spin : dm_gint)
     {
-        values.push_back(spin.get_wrapper());
+        dm_values.push_back(dm_spin.get_wrapper());
     }
-    cal_gint_fvl_local(info, local.front(), vr_eff, values, isforce, isstress, fvl, svl);
+    cal_gint_fvl_local(info, dm_gint.front(), vr_eff, dm_values, isforce, isstress, fvl, svl);
     ModuleBase::timer::end("Gint", "cal_gint_fvl");
 }
 
-void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &layout,
-                        const std::vector<const double *> &vr_eff, const std::vector<const double *> &values,
+void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &dm_layout,
+                        const std::vector<const double *> &vr_eff, const std::vector<const double *> &dm_values,
                         bool isforce, bool isstress, ModuleBase::matrix *fvl, ModuleBase::matrix *svl)
 {
-    if (layout.get_nnr() == 0)
+    if (dm_layout.get_nnr() == 0)
     {
         return;
     }
@@ -45,13 +45,13 @@ void cal_gint_fvl_local(const GintInfo &info, const HContainer<double> &layout,
     {
         const int device = info.get_dev_id();
         const GintDeviceGuard guard(device);
-        Gint_fvl_gpu gint_fvl_gpu(info, layout, vr_eff, values, isforce, isstress, fvl, svl);
+        Gint_fvl_gpu gint_fvl_gpu(info, dm_layout, vr_eff, dm_values, isforce, isstress, fvl, svl);
         gint_fvl_gpu.cal_gint();
     }
     else
 #endif
     {
-        Gint_fvl gint_fvl(info, layout, vr_eff, values, isforce, isstress, fvl, svl);
+        Gint_fvl gint_fvl(info, dm_layout, vr_eff, dm_values, isforce, isstress, fvl, svl);
         gint_fvl.cal_gint();
     }
 }
@@ -96,10 +96,10 @@ void Gint_fvl::cal_gint()
             dphi_y.resize(phi_len);
             dphi_z.resize(phi_len);
             phi_op.set_phi_dphi(phi.data(), dphi_x.data(), dphi_y.data(), dphi_z.data());
-            for (std::size_t is = 0; is < values_.size(); is++)
+            for (std::size_t is = 0; is < dm_values_.size(); is++)
             {
                 phi_op.phi_mul_vldr3(vr_eff_[is], dr3_, phi.data(), phi_vldr3.data());
-                phi_op.phi_mul_dm(phi_vldr3.data(), layout_, values_[is], false, phi_vldr3_dm.data());
+                phi_op.phi_mul_dm(phi_vldr3.data(), dm_layout_, dm_values_[is], false, phi_vldr3_dm.data());
                 if (isforce_)
                 {
                     phi_op.phi_dot_dphi(phi_vldr3_dm.data(), dphi_x.data(), dphi_y.data(), dphi_z.data(), fvl_thread);

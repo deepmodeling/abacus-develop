@@ -311,12 +311,12 @@ void PhiOperator::phi_mul_dm(
 }
 
 template <typename T>
-void PhiOperator::phi_mul_dm(const T *phi, const HContainer<double> &layout, const T *values,
+void PhiOperator::phi_mul_dm(const T *phi, const HContainer<double> &dm_layout, const T *dm_values,
                              bool is_symm, double *phi_dm) const
 {
-    phi_mul_dm_impl(phi, [&layout, values](int i, int j, const Vec3i &r) -> const T * {
-        const hamilt::BaseMatrix<double> *block = layout.find_matrix(i, j, r);
-        return block ? values + (block->get_pointer() - layout.get_wrapper()) : nullptr;
+    phi_mul_dm_impl(phi, [&dm_layout, dm_values](int i, int j, const Vec3i &r) -> const T * {
+        const hamilt::BaseMatrix<double> *block = dm_layout.find_matrix(i, j, r);
+        return block ? dm_values + (block->get_pointer() - dm_layout.get_wrapper()) : nullptr;
     }, is_symm, phi_dm);
 }
 
@@ -406,8 +406,8 @@ void PhiOperator::phi_mul_phi(
 }
 
 template <typename Tin>
-void PhiOperator::phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContainer<double> &layout,
-                              double *values, TriPart part) const
+void PhiOperator::phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContainer<double> &hr_layout,
+                              double *hr_values, TriPart part) const
 {
     std::vector<Tin> tmp_hr;
     for (int i = 0; i < biggrid_->get_atoms_num(); ++i)
@@ -433,7 +433,7 @@ void PhiOperator::phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContain
                 continue;
             }
 
-            const hamilt::BaseMatrix<double> *result = layout.find_matrix(iat_i, iat_j, r_i - r_j);
+            const hamilt::BaseMatrix<double> *result = hr_layout.find_matrix(iat_i, iat_j, r_i - r_j);
 
             if (result == nullptr)
             {
@@ -459,9 +459,9 @@ void PhiOperator::phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContain
                 base_device::AbacusDevice_t::CpuDevice);
 
             double *destination = result->get_pointer();
-            if (values)
+            if (hr_values)
             {
-                destination = values + (destination - layout.get_wrapper());
+                destination = hr_values + (destination - hr_layout.get_wrapper());
             }
             result->add_array_ts(tmp_hr.data(), destination);
         }
