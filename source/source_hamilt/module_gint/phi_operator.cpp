@@ -304,22 +304,20 @@ void PhiOperator::phi_mul_dm(
     const bool is_symm,
     double *const phi_dm) const
 {
-    const auto lookup = [&dm](int i, int j, const Vec3i &r) -> const Tin * {
-        const auto *block = dm.find_matrix(i, j, r);
+    phi_mul_dm_impl(phi, [&dm](int i, int j, const Vec3i &r) -> const Tin * {
+        const hamilt::BaseMatrix<Tin> *block = dm.find_matrix(i, j, r);
         return block ? block->get_pointer() : nullptr;
-    };
-    phi_mul_dm_impl(phi, lookup, is_symm, phi_dm);
+    }, is_symm, phi_dm);
 }
 
 template <typename T>
 void PhiOperator::phi_mul_dm(const T *phi, const HContainer<double> &layout, const T *values,
                              bool is_symm, double *phi_dm) const
 {
-    const auto lookup = [&layout, values](int i, int j, const Vec3i &r) -> const T * {
-        const auto *block = layout.find_matrix(i, j, r);
+    phi_mul_dm_impl(phi, [&layout, values](int i, int j, const Vec3i &r) -> const T * {
+        const hamilt::BaseMatrix<double> *block = layout.find_matrix(i, j, r);
         return block ? values + (block->get_pointer() - layout.get_wrapper()) : nullptr;
-    };
-    phi_mul_dm_impl(phi, lookup, is_symm, phi_dm);
+    }, is_symm, phi_dm);
 }
 
 template <typename Tin, typename Lookup>
@@ -435,7 +433,7 @@ void PhiOperator::phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContain
                 continue;
             }
 
-            const auto *result = layout.find_matrix(iat_i, iat_j, r_i - r_j);
+            const hamilt::BaseMatrix<double> *result = layout.find_matrix(iat_i, iat_j, r_i - r_j);
 
             if (result == nullptr)
             {

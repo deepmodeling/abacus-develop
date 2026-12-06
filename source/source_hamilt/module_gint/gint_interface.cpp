@@ -124,8 +124,8 @@ static void integrate_tau(const GintInfo &info, const std::vector<HContainer<dou
 void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin, double **rho, double **tau)
 {
     ModuleBase::timer::start("Gint", "cal_gint_rho_tau");
-    const auto &info = Gint::get_gint_info();
-    const auto local = prepare_grid_dm(info, dm_vec, nspin);
+    const GintInfo &info = Gint::get_gint_info();
+    const std::vector<HContainer<double>> local = prepare_grid_dm(info, dm_vec, nspin);
     integrate_tau(info, local, tau, rho);
     ModuleBase::timer::end("Gint", "cal_gint_rho_tau");
 }
@@ -133,8 +133,8 @@ void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin
 void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau)
 {
     ModuleBase::timer::start("Gint", "cal_gint_tau");
-    const auto &info = Gint::get_gint_info();
-    const auto local = prepare_grid_dm(info, dm_vec, nspin);
+    const GintInfo &info = Gint::get_gint_info();
+    const std::vector<HContainer<double>> local = prepare_grid_dm(info, dm_vec, nspin);
     integrate_tau(info, local, tau, nullptr);
     ModuleBase::timer::end("Gint", "cal_gint_tau");
 }

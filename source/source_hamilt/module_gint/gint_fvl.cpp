@@ -22,9 +22,9 @@ void cal_gint_fvl(
     ModuleBase::matrix *svl)
 {
     ModuleBase::timer::start("Gint", "cal_gint_fvl");
-    const auto local = prepare_grid_dm(info, dm_vec, nspin);
+    const std::vector<HContainer<double>> local = prepare_grid_dm(info, dm_vec, nspin);
     std::vector<const double *> values;
-    for (const auto &spin : local)
+    for (const HContainer<double> &spin : local)
     {
         values.push_back(spin.get_wrapper());
     }

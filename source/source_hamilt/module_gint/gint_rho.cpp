@@ -57,7 +57,7 @@ void cal_gint_rho_local(const GintInfo &info, const HContainer<double> &layout,
     ModuleBase::timer::start("Gint", "cal_gint_rho_local");
     if (info.get_exec_precision() == GintPrecision::fp32)
     {
-        const auto nnr = layout.get_nnr();
+        const std::size_t nnr = layout.get_nnr();
         std::vector<std::vector<float>> converted(values.size());
         std::vector<const float *> data(values.size());
         for (std::size_t is = 0; is < values.size(); ++is)
@@ -81,7 +81,7 @@ std::vector<HContainer<double>> prepare_grid_dm(const GintInfo &info,
                                                 const std::vector<HContainer<double> *> &dm, int nspin)
 {
     std::vector<HContainer<double>> local(nspin);
-    for (auto &spin : local)
+    for (HContainer<double> &spin : local)
     {
         spin = info.get_hr<double>();
     }
@@ -93,7 +93,7 @@ void cal_gint_rho_local(const GintInfo &info, const std::vector<HContainer<doubl
                         double **rho, bool is_dm_symm)
 {
     std::vector<const double *> values;
-    for (const auto &spin : dm)
+    for (const HContainer<double> &spin : dm)
     {
         values.push_back(spin.get_wrapper());
     }
@@ -104,7 +104,7 @@ void cal_gint_rho(const GintInfo &info, const std::vector<HContainer<double> *> 
                   const int nspin, double **rho, bool is_dm_symm)
 {
     ModuleBase::timer::start("Gint", "cal_gint_rho");
-    const auto local = prepare_grid_dm(info, dm, nspin);
+    const std::vector<HContainer<double>> local = prepare_grid_dm(info, dm, nspin);
     cal_gint_rho_local(info, local, rho, is_dm_symm);
     ModuleBase::timer::end("Gint", "cal_gint_rho");
 }

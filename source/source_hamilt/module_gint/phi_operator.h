@@ -145,7 +145,7 @@ class PhiOperator
     // Whether the two atom images share any sampling point in the current big grid.
     bool has_grid_overlap(int a, int b) const
     {
-        const auto& range = get_atom_pair_start_end_idx_(a, b);
+        const std::pair<int, int>& range = get_atom_pair_start_end_idx_(a, b);
         return range.first <= range.second;
     }
 

@@ -148,7 +148,7 @@ NativeGrid::NativeGrid(
     {
         throw std::runtime_error("CUDA grid integration requires a CUDA-enabled pyabacus build and a CUDA device");
     }
-    auto nb = biggrid_counts(mesh);
+    std::array<int, 3> nb = biggrid_counts(mesh);
     for (int axis = 0; axis < 3; ++axis)
     {
         if (origin[axis] < 0 || extent[axis] <= 0 || origin[axis] > mesh[axis] - extent[axis])
@@ -163,7 +163,8 @@ NativeGrid::NativeGrid(
         nb[axis] = mesh[axis] / width;
     }
     shifts_.resize(species.size());
-    const auto tables = init_species(lattice, orbitals, species, fractional_positions, use_gpu);
+    const std::vector<Numerical_Orbital> tables =
+        init_species(lattice, orbitals, species, fractional_positions, use_gpu);
     init_indices();
     init_context(tables, nb, use_gpu);
     init_layout();
@@ -185,7 +186,7 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
         }
         grouped[species[i]].push_back(i);
     }
-    const auto used =
+    const std::ptrdiff_t used =
         std::count_if(grouped.begin(), grouped.end(), [](const std::vector<int> &a) { return !a.empty(); });
     atoms_.resize(used);
     init_integral_cell(cell_, atoms_, species.size(), lattice);
@@ -194,13 +195,13 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
     int it = 0;
     for (int file = 0; file < orbitals.ntype(); ++file)
     {
-        const auto &indices = grouped[file];
+        const std::vector<int> &indices = grouped[file];
         if (indices.empty())
         {
             continue;
         }
         Atom &atom = atoms_[it];
-        const auto &radial = orbitals(file);
+        const RadialSet &radial = orbitals(file);
         if (use_gpu && radial.lmax() > 5)
         {
             throw std::invalid_argument("CUDA Gint supports angular momenta up to l=5");
@@ -216,7 +217,7 @@ std::vector<Numerical_Orbital> NativeGrid::init_species(
             original_atoms_.push_back(i);
             const Vec3d wrapped = wrap_site(fractional_positions[i], shifts_[i]);
             atom.taud.push_back(wrapped);
-            const auto cartesian = wrapped * cell_.latvec;
+            const Vec3d cartesian = wrapped * cell_.latvec;
             atom.tau.push_back(cartesian);
         }
         ++it;
@@ -239,7 +240,7 @@ void NativeGrid::init_indices()
 void NativeGrid::init_context(const std::vector<Numerical_Orbital> &tables, const std::array<int, 3> &nb, bool use_gpu)
 {
     double max_cutoff = 0.0;
-    for (const auto &atom : atoms_)
+    for (const Atom &atom : atoms_)
     {
         max_cutoff = std::max(max_cutoff, atom.Rcut);
     }
@@ -266,14 +267,14 @@ void NativeGrid::init_layout()
     size_ = matrix_.get_nnr();
     for (std::size_t ip = 0; ip < matrix_.size_atom_pairs(); ++ip)
     {
-        const auto &pair = matrix_.get_atom_pair(ip);
+        const hamilt::AtomPair<double> &pair = matrix_.get_atom_pair(ip);
         const int i = original_atoms_[pair.get_atom_i()];
         const int j = original_atoms_[pair.get_atom_j()];
         for (std::size_t ir = 0; ir < pair.get_R_size(); ++ir)
         {
-            const auto native_translation = pair.get_R_index(ir);
-            const auto translation = input_translation(native_translation, shifts_[i], shifts_[j]);
-            const auto offset = pair.get_HR_values(ir).get_pointer() - matrix_.get_wrapper();
+            const Vec3i native_translation = pair.get_R_index(ir);
+            const Vec3i translation = input_translation(native_translation, shifts_[i], shifts_[j]);
+            const std::ptrdiff_t offset = pair.get_HR_values(ir).get_pointer() - matrix_.get_wrapper();
             blocks_.push_back(
                 {i, j, translation, static_cast<std::size_t>(offset), pair.get_row_size(), pair.get_col_size()});
         }
@@ -286,7 +287,7 @@ NativeGrid::ImageMap NativeGrid::sampling_images() const
     for (int iat = 0; iat < cell_.nat; ++iat)
     {
         const int i = original_atoms_[iat];
-        for (const auto &entry : info_->get_atom_images(iat))
+        for (const std::pair<const Vec3i, ModuleGint::GintAtom> &entry : info_->get_atom_images(iat))
         {
             // Gint labels the cell of the grid relative to the wrapped atom.
             const Vec3i translation = -entry.first - shifts_[i];
@@ -299,15 +300,15 @@ NativeGrid::ImageMap NativeGrid::sampling_images() const
 std::vector<bool> NativeGrid::sampled_blocks() const
 {
     std::vector<std::size_t> offsets;
-    for (const auto &block : blocks_)
+    for (const GridBlock &block : blocks_)
     {
         offsets.push_back(block.offset);
     }
     std::vector<bool> sampled(blocks_.size(), false);
     ModuleGint::PhiOperator op;
-    for (const auto &grid : info_->get_biggrids())
+    for (const std::shared_ptr<ModuleGint::BigGrid> &grid : info_->get_biggrids())
     {
-        const auto &atoms = grid->get_atoms();
+        const std::vector<const ModuleGint::GintAtom *> &atoms = grid->get_atoms();
         if (atoms.empty())
         {
             continue;
@@ -321,13 +322,16 @@ std::vector<bool> NativeGrid::sampled_blocks() const
                 {
                     continue;
                 }
-                const auto r = atoms[i]->get_R() - atoms[j]->get_R();
-                const auto *block = matrix_.find_matrix(atoms[i]->get_iat(), atoms[j]->get_iat(), r);
+                const Vec3i r = atoms[i]->get_R() - atoms[j]->get_R();
+                const int iat = atoms[i]->get_iat();
+                const int jat = atoms[j]->get_iat();
+                const hamilt::BaseMatrix<double> *block = matrix_.find_matrix(iat, jat, r);
                 if (block)
                 {
-                    const auto offset = block->get_pointer() - matrix_.get_wrapper();
-                    const auto iter = std::lower_bound(offsets.begin(), offsets.end(), offset);
-                    sampled[iter - offsets.begin()] = true;
+                    const std::ptrdiff_t offset = block->get_pointer() - matrix_.get_wrapper();
+                    const std::vector<std::size_t>::const_iterator iter =
+                        std::lower_bound(offsets.cbegin(), offsets.cend(), offset);
+                    sampled[iter - offsets.cbegin()] = true;
                 }
             }
         }
@@ -401,7 +405,7 @@ void NativeGrid::gamma_vl(const double *potential, double *values)
     }
     double *packed = matrix_.get_wrapper();
     vl(potential, packed);
-    for (const auto &block : blocks_)
+    for (const GridBlock &block : blocks_)
     {
         for (int i = 0; i < block.rows; ++i)
         {
@@ -419,7 +423,7 @@ void NativeGrid::gamma_rho(const double *dm, double *density, bool symmetric)
 {
     double *packed = matrix_.get_wrapper();
     const std::size_t n = nao();
-    for (const auto &block : blocks_)
+    for (const GridBlock &block : blocks_)
     {
         for (int i = 0; i < block.rows; ++i)
         {

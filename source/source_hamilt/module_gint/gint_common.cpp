@@ -87,7 +87,7 @@ void compose_hr_gint(const HContainer<T> &hr_gint, T *values)
     ModuleBase::timer::start("Gint", "compose_hr_gint");
     for (int iap = 0; iap < hr_gint.size_atom_pairs(); iap++)
     {
-        const auto &ap = hr_gint.get_atom_pair(iap);
+        const hamilt::AtomPair<T> &ap = hr_gint.get_atom_pair(iap);
         const int iat1 = ap.get_atom_i();
         const int iat2 = ap.get_atom_j();
         if (iat1 > iat2)

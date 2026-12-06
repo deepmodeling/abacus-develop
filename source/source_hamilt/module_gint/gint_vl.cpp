@@ -40,7 +40,7 @@ static void project_vl(const GintInfo &info, const double *vr_eff, const HContai
 
 void cal_gint_vl(const GintInfo &info, const double *vr_eff, HContainer<double> *hR)
 {
-    auto local = info.get_hr<double>();
+    HContainer<double> local = info.get_hr<double>();
     project_vl(info, vr_eff, local, local.get_wrapper(), false);
     hr_gint_to_hR(local, *hR);
 }

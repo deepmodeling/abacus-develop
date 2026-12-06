@@ -14,7 +14,7 @@ void cal_rho_gpu(const GintInfo &info, const HContainer<double> &layout,
     const int device = info.get_dev_id();
     const GintDeviceGuard guard(device);
     const int nspin = values.size();
-    const auto nnr = layout.get_nnr();
+    const std::size_t nnr = layout.get_nnr();
     std::vector<CudaMemWrapper<Real>> buffers(nspin);
     std::vector<const Real *> device_values(nspin);
     for (int is = 0; is < nspin && nnr != 0; ++is)
@@ -31,13 +31,13 @@ void cal_rho_gpu_device(const GintInfo &info, const HContainer<double> &layout,
                         const std::vector<const Real *> &device_values, double **rho, bool is_dm_symm)
 {
     const int nspin = device_values.size();
-    const auto local_mgrid_num = info.get_local_mgrid_num();
+    const int local_mgrid_num = info.get_local_mgrid_num();
     if (local_mgrid_num == 0)
     {
         return;
     }
     std::vector<CudaMemWrapper<double>> rho_d_vec(nspin);
-    for (auto &spin : rho_d_vec)
+    for (CudaMemWrapper<double> &spin : rho_d_vec)
     {
         spin = CudaMemWrapper<double>(local_mgrid_num, 0, false);
     }
@@ -48,8 +48,8 @@ void cal_rho_gpu_device(const GintInfo &info, const HContainer<double> &layout,
         CHECK_CUDA(cudaSetDevice(info.get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        const auto &dims = info.get_batch_dimensions();
-        const auto gpu_vars = info.get_gpu_vars();
+        const GridBatchDimensions &dims = info.get_batch_dimensions();
+        const std::shared_ptr<const GintGpuVars> gpu_vars = info.get_gpu_vars();
         PhiOperatorGpu<Real> phi_op(gpu_vars, dims, stream);
         CudaMemWrapper<Real> phi(dims.max_phi_len, stream, false);
         // phi_dm is always double: the gemm_nn_vbatch kernel accumulates fp32

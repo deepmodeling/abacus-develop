@@ -41,7 +41,7 @@ void ElecStateLCAO<double>::dm2rho(std::vector<double*> pexsi_DM,
     }
 
     ModuleBase::GlobalFunc::NOTE("Calculate the charge on real space grid!");
-    const auto &dmr = dm->get_dmr_vec();
+    const std::vector<hamilt::HContainer<double> *> &dmr = dm->get_dmr_vec();
     if (XC_Functional::get_ked_flag())
     {
         for (int is = 0; is < nspin; is++)

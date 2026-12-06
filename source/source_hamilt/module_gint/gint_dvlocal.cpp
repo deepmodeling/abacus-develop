@@ -67,7 +67,7 @@ void cal_gint_dvlocal_local(const GintInfo &info, const double *vr_eff, const HC
     {
         return;
     }
-    for (auto *axis : values)
+    for (double *axis : values)
     {
         std::fill_n(axis, layout.get_nnr(), 0.0);
     }

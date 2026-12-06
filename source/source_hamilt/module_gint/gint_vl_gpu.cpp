@@ -68,8 +68,8 @@ void Gint_vl_gpu::cal_gint_impl_()
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        const auto &dims = gint_info_->get_batch_dimensions();
-        const auto gpu_vars = gint_info_->get_gpu_vars();
+        const GridBatchDimensions &dims = gint_info_->get_batch_dimensions();
+        const std::shared_ptr<const GintGpuVars> gpu_vars = gint_info_->get_gpu_vars();
         PhiOperatorGpu<Real> phi_op(gpu_vars, dims, stream);
         CudaMemWrapper<Real> phi(dims.max_phi_len, stream, false);
         CudaMemWrapper<Real> phi_vldr3(dims.max_phi_len, stream, false);

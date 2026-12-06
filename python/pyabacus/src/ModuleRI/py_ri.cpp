@@ -33,6 +33,8 @@ using Site = std::pair<int, Image>;
 using Tensor = RI::Tensor<double>;
 template <class Block>
 using Blocks = std::map<int, std::map<Site, Block>>;
+using TensorBlocks = Blocks<Tensor>;
+using GradientBlocks = Blocks<std::array<Tensor, 3>>;
 
 // The fit indexes atoms in the input order and auxiliary bases in orbital-file order.
 void init_ri_sites(UnitCell &cell, const std::vector<int> &species)
@@ -62,9 +64,9 @@ std::vector<CellImage> set_positions(
     std::vector<CellImage> images(positions.size());
     for (std::size_t i = 0; i < positions.size(); ++i)
     {
-        const auto direct = RI_Util::array3_to_Vector3(fractional[i]);
+        const ModuleBase::Vector3<double> direct = RI_Util::array3_to_Vector3(fractional[i]);
         images[i] = pyabacus::lattice_image(direct);
-        const auto cartesian = RI_Util::array3_to_Vector3(positions[i]);
+        const ModuleBase::Vector3<double> cartesian = RI_Util::array3_to_Vector3(positions[i]);
         // Subtract the actual lattice translation in Bohr to retain in-cell precision.
         cell.atoms[cell.iat2it[i]].tau[cell.iat2ia[i]] = cartesian - images[i] * cell.latvec;
     }
@@ -77,28 +79,28 @@ py::array tensor_view(const Tensor &tensor)
     // pylri recognizes this versioned name only for a compatible pybind11/C++ runtime.
     using Storage = std::shared_ptr<std::valarray<double>>;
     static const char name[] = "pyabacus.ri.valarray.f64.v1." PYBIND11_INTERNALS_ID;
-    auto owner = std::unique_ptr<Storage>(new Storage(tensor.data));
+    std::unique_ptr<Storage> owner(new Storage(tensor.data));
     py::capsule base(owner.get(), name, [](void *p) { delete static_cast<Storage *>(p); });
     owner.release();
     std::vector<py::ssize_t> shape(tensor.shape.begin(), tensor.shape.end());
-    auto view = py::array_t<double>(shape, tensor.ptr(), base);
+    py::array_t<double> view(shape, tensor.ptr(), base);
     view.attr("setflags")(false);
     return view;
 }
 
 py::tuple block_key(int i, const Site &site, const std::vector<CellImage> &images)
 {
-    const auto native_translation = RI_Util::array3_to_Vector3(site.second);
+    const CellImage native_translation = RI_Util::array3_to_Vector3(site.second);
     const CellImage key = pyabacus::input_translation(native_translation, images.at(i), images.at(site.first));
     return py::make_tuple(i, site.first, py::make_tuple(key.x, key.y, key.z));
 }
 
-py::dict views(const Blocks<Tensor> &blocks, const std::vector<CellImage> &images)
+py::dict views(const TensorBlocks &blocks, const std::vector<CellImage> &images)
 {
     py::dict result;
-    for (const auto &atom : blocks)
+    for (const TensorBlocks::value_type &atom : blocks)
     {
-        for (const auto &site : atom.second)
+        for (const TensorBlocks::mapped_type::value_type &site : atom.second)
         {
             result[block_key(atom.first, site.first, images)] = tensor_view(site.second);
         }
@@ -106,14 +108,14 @@ py::dict views(const Blocks<Tensor> &blocks, const std::vector<CellImage> &image
     return result;
 }
 
-py::tuple gradients(const Blocks<std::array<Tensor, 3>> &blocks, const std::vector<CellImage> &images)
+py::tuple gradients(const GradientBlocks &blocks, const std::vector<CellImage> &images)
 {
     std::array<py::dict, 3> result;
-    for (const auto &atom : blocks)
+    for (const GradientBlocks::value_type &atom : blocks)
     {
-        for (const auto &site : atom.second)
+        for (const GradientBlocks::mapped_type::value_type &site : atom.second)
         {
-            const auto key = block_key(atom.first, site.first, images);
+            const py::tuple key = block_key(atom.first, site.first, images);
             for (int axis = 0; axis < 3; ++axis)
             {
                 result[axis][key] = tensor_view(site.second[axis]);
@@ -152,7 +154,7 @@ class RIIntegrator
     {
         using Ctor = Exx_Abfs::Construct_Orbs;
         atoms_.resize(orbitals.size());
-        const auto nat = species.size();
+        const std::size_t nat = species.size();
         pyabacus::init_integral_cell(cell_, atoms_, nat, lattice);
         init_ri_sites(cell_, species);
         TwoCenterBundle bundle;
@@ -160,9 +162,10 @@ class RIIntegrator
         LCAO_Orbitals orb;
         // The RI interpolator tabulates its own radial derivatives.
         bundle.to_LCAO_Orbitals(orb, ecut, dk, dr, rmax, false, false);
-        auto lcaos = Ctor::change_orbs(orb, kmesh_times);
+        using OrbitalSet = std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>;
+        OrbitalSet lcaos = Ctor::change_orbs(orb, kmesh_times);
         Ctor::filter_empty_orbs(lcaos);
-        auto abfs = Ctor::abfs_same_atom(cell_, orb, lcaos, kmesh_times, pca_threshold);
+        OrbitalSet abfs = Ctor::abfs_same_atom(cell_, orb, lcaos, kmesh_times, pca_threshold);
         if (!extra_aux.empty())
         {
             abfs = Exx_Abfs::IO::construct_abfs(abfs, orb, extra_aux, kmesh_times);
@@ -178,18 +181,18 @@ class RIIntegrator
             const double cutoff = RI_Util::spencer_cutoff(cell_.omega, 1);
             params[type].front()["Rcut"] = ModuleBase::GlobalFunc::TO_STRING(cutoff);
         }
-        auto convolved = Conv_Coulomb_Pot_K::cal_orbs_ccp(abfs, params, rmesh_times);
+        OrbitalSet convolved = Conv_Coulomb_Pot_K::cal_orbs_ccp(abfs, params, rmesh_times);
         info_.Cs_inv_thr = cs_inv_thr;
         cv_.set_info_ri(&info_);
-        auto gaunt = std::make_shared<ORB_gaunt_table>();
+        std::shared_ptr<ORB_gaunt_table> gaunt = std::make_shared<ORB_gaunt_table>();
         cv_.set_orbitals(cell_, orb, lcaos, abfs, convolved, kmesh_times, gaunt, true, false);
         // The radial tables now contain all values needed by the fit.
-        for (auto &table : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool)
+        for (ModuleBase::Sph_Bessel_Recursive::D2 &table : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool)
         {
             table.release_workspace();
         }
         const double v_range = 1 + rmesh_times;
-        const auto cutoffs = orb.cutoffs();
+        const std::vector<double> cutoffs = orb.cutoffs();
         v_period_ = LRI_CV_Tools::cal_latvec_range<int>(v_range, cell_, cutoffs);
         c_period_ = LRI_CV_Tools::cal_latvec_range<int>(2, cell_, cutoffs);
     }
@@ -204,22 +207,22 @@ class RIIntegrator
         {
             throw std::invalid_argument("RI partition requires 0 <= rank < size");
         }
-        const auto images = set_positions(cell_, positions, fractional);
+        const std::vector<CellImage> images = set_positions(cell_, positions, fractional);
         const FitCacheScope cache_scope{cv_};
         std::vector<int> centers(cell_.nat);
         std::iota(centers.begin(), centers.end(), 0);
-        const auto local_centers = RI::Divide_Atoms::divide_atoms(rank, size, centers);
-        const auto v_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, v_period_);
-        auto vs = cv_.cal_Vs(cell_, local_centers, v_sites, {{"writable_Vws", true}});
-        Blocks<std::array<Tensor, 3>> dvs;
+        const std::vector<int> local_centers = RI::Divide_Atoms::divide_atoms(rank, size, centers);
+        const std::vector<Site> v_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, v_period_);
+        const TensorBlocks vs = cv_.cal_Vs(cell_, local_centers, v_sites, {{"writable_Vws", true}});
+        GradientBlocks dvs;
         if (derivatives)
         {
             dvs = cv_.cal_dVs(cell_, local_centers, v_sites, {{"writable_dVws", true}});
         }
-        const auto c_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, c_period_);
+        const std::vector<Site> c_sites = RI::Divide_Atoms::divide_atoms(0, 1, centers, c_period_);
         const std::map<std::string, bool> flags = {{"cal_dC", derivatives}, {"writable_Cws", true},
             {"writable_dCws", true}, {"writable_Vws", false}, {"writable_dVws", false}};
-        auto cs = cv_.cal_Cs_dCs(cell_, local_centers, c_sites, flags);
+        const std::pair<TensorBlocks, GradientBlocks> cs = cv_.cal_Cs_dCs(cell_, local_centers, c_sites, flags);
         return py::make_tuple(
             views(cs.first, images), views(vs, images), gradients(cs.second, images), gradients(dvs, images));
     }

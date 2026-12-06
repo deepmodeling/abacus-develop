@@ -25,7 +25,7 @@ void cal_tau_gpu_local(const GintInfo &info, const std::vector<HContainer<double
     for (int is = 0; is < nspin; ++is)
     {
         kin_device[is] = CudaMemWrapper<double>(nrxx, 0, false);
-        const auto nnr = dm[is].get_nnr();
+        const std::size_t nnr = dm[is].get_nnr();
         if (nnr != 0)
         {
             dm_device[is] = CudaMemWrapper<double>(nnr, 0, false);
@@ -45,8 +45,8 @@ void cal_tau_gpu_local(const GintInfo &info, const std::vector<HContainer<double
         CHECK_CUDA(cudaSetDevice(info.get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        const auto &dims = info.get_batch_dimensions();
-        const auto gpu_vars = info.get_gpu_vars();
+        const GridBatchDimensions &dims = info.get_batch_dimensions();
+        const std::shared_ptr<const GintGpuVars> gpu_vars = info.get_gpu_vars();
         PhiOperatorGpu<double> phi_op(gpu_vars, dims, stream);
         CudaMemWrapper<double> dphi_x(dims.max_phi_len, stream, false);
         CudaMemWrapper<double> dphi_y(dims.max_phi_len, stream, false);

@@ -56,25 +56,27 @@ std::unique_ptr<NativeGrid> make_grid(
     {
         throw py::value_error("positions must have shape (natoms, 3)");
     }
-    const auto coords = fractional_positions.unchecked<2>();
+    const py::ssize_t nat = fractional_positions.shape(0);
+    const double *coords = fractional_positions.data();
     std::vector<ModuleGint::Vec3d> sites;
-    sites.reserve(coords.shape(0));
-    for (py::ssize_t i = 0; i < coords.shape(0); ++i)
+    sites.reserve(nat);
+    for (py::ssize_t i = 0; i < nat; ++i)
     {
-        sites.emplace_back(coords(i, 0), coords(i, 1), coords(i, 2));
+        sites.emplace_back(coords[0], coords[1], coords[2]);
+        coords += 3;
     }
     return std::unique_ptr<NativeGrid>(new NativeGrid(lattice, sites, species, orbitals, mesh, use_gpu, origin, extent));
 }
 
 py::tuple layout(const NativeGrid &grid)
 {
-    const auto &blocks = grid.blocks();
+    const std::vector<pyabacus::GridBlock> &blocks = grid.blocks();
     py::tuple result(blocks.size());
     for (std::size_t i = 0; i < blocks.size(); ++i)
     {
-        const auto &block = blocks[i];
-        const auto &r = block.translation;
-        const auto translation = py::make_tuple(r.x, r.y, r.z);
+        const pyabacus::GridBlock &block = blocks[i];
+        const ModuleGint::Vec3i &r = block.translation;
+        const py::tuple translation = py::make_tuple(r.x, r.y, r.z);
         result[i] = py::make_tuple(block.i, block.j, translation, block.offset, block.rows, block.cols);
     }
     return result;
@@ -82,7 +84,7 @@ py::tuple layout(const NativeGrid &grid)
 
 void check_field(const NativeGrid &grid, const RealArray &field, int leading_axes)
 {
-    const auto &mesh = grid.mesh();
+    const std::array<int, 3> &mesh = grid.mesh();
     if (field.ndim() != leading_axes + 3 || field.shape(leading_axes) != mesh[0]
         || field.shape(leading_axes + 1) != mesh[1] || field.shape(leading_axes + 2) != mesh[2])
     {
@@ -111,7 +113,7 @@ py::array_t<double> cal_gint_rho(
     bool symmetric,
     bool gamma)
 {
-    const auto &mesh = grid.mesh();
+    const std::array<int, 3> &mesh = grid.mesh();
     py::array_t<double> result({mesh[0], mesh[1], mesh[2]});
     if (gamma)
     {
@@ -162,15 +164,15 @@ py::array_t<double> cal_gint_fvl(NativeGrid &grid, const RealArray &field, const
 
 py::tuple sampling_images(const py::object &owner)
 {
-    const auto &grid = owner.cast<const NativeGrid &>();
-    const auto images = grid.sampling_images();
+    const NativeGrid &grid = owner.cast<const NativeGrid &>();
+    const NativeGrid::ImageMap images = grid.sampling_images();
     py::tuple result(images.size());
     std::size_t pos = 0;
-    for (const auto &entry : images)
+    for (const NativeGrid::ImageMap::value_type &entry : images)
     {
-        const auto &r = entry.first.second;
-        const auto translation = py::make_tuple(r.x, r.y, r.z);
-        const auto atom = py::cast(entry.second, py::return_value_policy::reference_internal, owner);
+        const ModuleGint::Vec3i &r = entry.first.second;
+        const py::tuple translation = py::make_tuple(r.x, r.y, r.z);
+        const py::object atom = py::cast(entry.second, py::return_value_policy::reference_internal, owner);
         result[pos++] = py::make_tuple(entry.first.first, translation, atom);
     }
     return result;

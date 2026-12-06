@@ -27,6 +27,22 @@ namespace
 using Labels = py::array_t<int, py::array::c_style>;
 using Positions = py::array_t<double, py::array::c_style>;
 
+void validate_pair(const TwoCenterIntegrator& table, const int* a, const int* b)
+{
+    if (!table.has_pair(a, b))
+    {
+        throw py::value_error("orbital label outside the tabulated bra or ket basis");
+    }
+}
+
+void evaluate_pair(const TwoCenterIntegrator& table, const int* a, const int* b, const ModuleBase::Vector3<double>& r,
+                   py::ssize_t i, double* values, double* gradients)
+{
+    double* value = values + i;
+    double* derivative = gradients ? gradients + 3 * i : nullptr;
+    table.calculate(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], r, value, derivative);
+}
+
 py::tuple calculate_batch(const TwoCenterIntegrator& table, const Labels& bra, const Labels& ket,
                           const Positions& displacements, bool cal_grad, bool pairwise)
 {
@@ -70,30 +86,19 @@ py::tuple calculate_batch(const TwoCenterIntegrator& table, const Labels& bra, c
     const int* right = ket.data();
     double* out = values.mutable_data();
     const py::ssize_t count = values.size();
-    auto validate = [&](const int* a, const int* b) {
-        if (!table.has_pair(a, b))
-        {
-            throw py::value_error("orbital label outside the tabulated bra or ket basis");
-        }
-    };
-    auto evaluate = [&](const int* a, const int* b, const ModuleBase::Vector3<double>& r, py::ssize_t i) {
-        double* derivative = cal_grad ? grad + 3*i : nullptr;
-        double* value = out + i;
-        table.calculate(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], r, value, derivative);
-    };
     // Keep Python table mutations serialized while the native workers read the radial and Gaunt tables.
     if (pairwise)
     {
         for (py::ssize_t i = 0; i < count; ++i)
         {
-            validate(left + 4*i, right + 4*i);
+            validate_pair(table, left + 4*i, right + 4*i);
         }
 #pragma omp parallel for schedule(static) if(count > 1)
         for (py::ssize_t i = 0; i < count; ++i)
         {
             const double* xyz_i = xyz + 3*i;
             const ModuleBase::Vector3<double> r(xyz_i[0], xyz_i[1], xyz_i[2]);
-            evaluate(left + 4*i, right + 4*i, r, i);
+            evaluate_pair(table, left + 4*i, right + 4*i, r, i, out, grad);
         }
     }
     else if (count > 0)
@@ -101,11 +106,11 @@ py::tuple calculate_batch(const TwoCenterIntegrator& table, const Labels& bra, c
         // Tabulation includes the Cartesian product of both orbital collections.
         for (py::ssize_t a = 0; a < nbra; ++a)
         {
-            validate(left + 4*a, right);
+            validate_pair(table, left + 4*a, right);
         }
         for (py::ssize_t b = 0; b < nket; ++b)
         {
-            validate(left, right + 4*b);
+            validate_pair(table, left, right + 4*b);
         }
 #pragma omp parallel for collapse(3) schedule(static) if(count > 1)
         for (py::ssize_t ir = 0; ir < nr; ++ir)
@@ -117,7 +122,7 @@ py::tuple calculate_batch(const TwoCenterIntegrator& table, const Labels& bra, c
                     const double* xyz_i = xyz + 3*ir;
                     const ModuleBase::Vector3<double> r(xyz_i[0], xyz_i[1], xyz_i[2]);
                     const py::ssize_t i = (ir*nbra + a)*nket + b;
-                    evaluate(left + 4*a, right + 4*b, r, i);
+                    evaluate_pair(table, left + 4*a, right + 4*b, r, i, out, grad);
                 }
             }
         }
