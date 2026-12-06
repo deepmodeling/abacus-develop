@@ -54,7 +54,7 @@ get_pchg
 #get_wf_kpar_bndpar  # DISABLED: requires kpar=2 and bndpar=2 but GPU CI runs with -n 1
 #scf_out_pchg_wfc_spinor  # DISABLED: nspin=4 output not yet validated on GPU
 scf_pp_vwr
-scf_vdw3
+relax_cell_vdw3
 #md_msst  # DISABLED: MSST molecular dynamics not yet validated on GPU
 #md_msst2  # DISABLED: MSST molecular dynamics not yet validated on GPU
 #md_npt  # DISABLED: uses ref_cell_factor=1.05 which is currently blocked
