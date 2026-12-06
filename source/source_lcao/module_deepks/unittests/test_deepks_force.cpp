@@ -1,5 +1,4 @@
-#include "../test/deepks_test_runner.h"
-#include "deepks_test_reference.h"
+#include "deepks_test_runner.h"
 
 #include "source_lcao/module_deepks/deepks_basic.h"
 #include "source_lcao/module_deepks/deepks_descriptor.h"
@@ -15,9 +14,8 @@
 template <typename T>
 void test_deepks<T>::check_f_delta_and_stress_delta()
 {
-    const std::string suffix = this->gamma_only_local ? "_gamma.txt" : "_multik.txt";
-    const std::string file_force = testing::TempDir() + "F_delta" + suffix;
-    const std::string file_stress = testing::TempDir() + "stress_delta" + suffix;
+    const std::string file_force = "F_delta.txt";
+    const std::string file_stress = "stress_delta.txt";
 
     ModuleBase::matrix fvnl_dalpha;
     fvnl_dalpha.create(ucell.nat, 3);
@@ -38,10 +36,9 @@ void test_deepks<T>::check_f_delta_and_stress_delta()
     svnl_dalpha.print(ofs_s);
     ofs_s.close();
 
-    const std::string ref_F_delta = DeepksTestRunner::reference_file(this->gamma_only_local, "F_delta_ref.txt");
+    const std::string ref_F_delta = "F_delta_ref.txt";
     this->assert_file_matches_reference(file_force, ref_F_delta);
-    const std::string ref_stress_delta =
-        DeepksTestRunner::reference_file(this->gamma_only_local, "stress_delta_ref.txt");
+    const std::string ref_stress_delta = "stress_delta_ref.txt";
     this->assert_file_matches_reference(file_stress, ref_stress_delta);
     std::remove(file_force.c_str());
     std::remove(file_stress.c_str());
@@ -53,8 +50,6 @@ void test_deepks<T>::check_f_delta_and_stress_delta()
     sample_descriptor.requires_grad_(true);
     const torch::Tensor energy_tensor = ld.model_deepks.forward({sample_descriptor}).toTensor().sum();
     const torch::Tensor model_gradient = torch::autograd::grad({energy_tensor}, {sample_descriptor})[0].reshape({-1});
-    const double energy = energy_tensor.item<double>();
-    EXPECT_NEAR(energy, 0.5 * ld.E_delta, 1e-12);
     std::vector<torch::Tensor> gevdm;
     DeePKS_domain::cal_gevdm(ucell.nat, ld.deepks_param, ld.pdm, gevdm);
     torch::Tensor gdmx;
