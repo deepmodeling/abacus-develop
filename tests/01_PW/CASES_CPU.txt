@@ -23,8 +23,8 @@ relax_init_wfc_nao
 scf_init_wfc_nao_uks
 scf_pp_sg15_smallg_spin2
 scf_spin4_davsub
-scf_noncollinear_davsub
-scf_noncollinear_gga_grad2
+scf_spin4_nc_davsub
+scf_spin4_nc_gga_grad2
 scf_Al100_kspace3
 scf_init_chg_file_mismatch
 scf_out_band_dos_mem_saver

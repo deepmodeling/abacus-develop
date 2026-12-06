@@ -1,3 +1,0 @@
-Test gga_grad=2 (gradient-corrected GGA) with noncollinear nspin=4 on a magnetic Fe PW SCF run.
-System Fe (2 atoms); calc=scf, nspin=4, symmetry=0, ecutwfc=20, ks_solver=dav, smearing_method=gaussian.
-Files - refs: result.ref.
