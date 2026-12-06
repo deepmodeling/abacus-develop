@@ -2,7 +2,9 @@
 
 #include "source_base/matrix3.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace unitcell
 {
@@ -57,26 +59,6 @@ ModuleBase::Vector3<double> relative_position(const ModuleBase::Vector3<double>&
     return relative;
 }
 
-ModuleBase::Vector3<double> weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                                            const std::vector<double>& weights,
-                                            const OrthogonalCell& cell)
-{
-    OrthogonalCell reference = cell;
-    reference.origin = positions.front();
-    double total_weight = 0.0;
-    ModuleBase::Vector3<double> weighted_displacement;
-    for (std::size_t index = 0; index < positions.size(); ++index)
-    {
-        const ModuleBase::Vector3<double> displacement = relative_position(positions[index], reference);
-        weighted_displacement += displacement * weights[index];
-        total_weight += weights[index];
-    }
-    const ModuleBase::Vector3<double> mean_displacement = weighted_displacement / total_weight;
-    const ModuleBase::Vector3<double> unwrapped_center = positions.front() + mean_displacement;
-    const ModuleBase::Vector3<double> wrapped_center = relative_position(unwrapped_center, cell);
-    return cell.origin + wrapped_center;
-}
-
 bool make_slab_cell(const ModuleBase::Matrix3& lattice,
                     const double lattice_scale,
                     const int open_axis,
@@ -114,24 +96,88 @@ double relative_coordinate(const ModuleBase::Vector3<double>& position, const Sl
     return displacement - cell.length * image;
 }
 
-double weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                       const std::vector<double>& weights,
-                       const SlabCell& cell)
+namespace
 {
-    SlabCell reference = cell;
-    reference.origin = positions.front() * cell.normal;
-    double total_weight = 0.0;
-    double weighted_displacement = 0.0;
+bool center_along_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
+                       const std::vector<double>& weights,
+                       const ModuleBase::Vector3<double>& axis,
+                       const double length,
+                       double& origin)
+{
+    std::vector<std::pair<double, double>> ions;
+    ions.reserve(positions.size());
     for (std::size_t index = 0; index < positions.size(); ++index)
     {
-        const double displacement = relative_coordinate(positions[index], reference);
-        weighted_displacement += weights[index] * displacement;
-        total_weight += weights[index];
+        const double projection = positions[index] * axis;
+        const double coordinate = projection - length * std::floor(projection / length);
+        ions.emplace_back(coordinate, weights[index]);
     }
-    const double unwrapped = reference.origin + weighted_displacement / total_weight;
-    const double image_coordinate = unwrapped / cell.length;
-    const double image = std::floor(image_coordinate);
-    return unwrapped - image * cell.length;
+    std::sort(ions.begin(), ions.end());
+
+    // Begin with the gap across the periodic boundary and keep the first maximum.
+    std::size_t first = 0;
+    double largest_gap = length - (ions.back().first - ions.front().first);
+    for (std::size_t index = 1; index < ions.size(); ++index)
+    {
+        const double gap = ions[index].first - ions[index - 1].first;
+        if (gap > largest_gap)
+        {
+            largest_gap = gap;
+            first = index;
+        }
+    }
+
+    const double start = ions[first].first;
+    double total_weight = 0.0;
+    double weighted_displacement = 0.0;
+    for (std::size_t index = 0; index < ions.size(); ++index)
+    {
+        const double image = (index < first) ? length : 0.0;
+        const double displacement = (ions[index].first - start) + image;
+        weighted_displacement += ions[index].second * displacement;
+        total_weight += ions[index].second;
+    }
+    const double center = weighted_displacement / total_weight;
+    const double half_length = 0.5 * length;
+    const double extent = length - largest_gap;
+    // Both images of the fold must lie outside the occupied interval [0, extent].
+    if (center - half_length >= 0.0 || center + half_length <= extent)
+    {
+        return false;
+    }
+
+    const double unwrapped = start + center;
+    origin = unwrapped - length * std::floor(unwrapped / length);
+    return true;
+}
+} // namespace
+
+bool set_molecule_center(const std::vector<ModuleBase::Vector3<double>>& positions,
+                         const std::vector<double>& weights,
+                         OrthogonalCell& cell)
+{
+    ModuleBase::Vector3<double> center;
+    for (int index = 0; index < 3; ++index)
+    {
+        const ModuleBase::Vector3<double>& axis = cell.axes[index];
+        const double length = cell.lengths[index];
+        double projection = 0.0;
+        if (!center_along_axis(positions, weights, axis, length, projection))
+        {
+            return false;
+        }
+        center += axis * projection;
+    }
+    const ModuleBase::Vector3<double> displacement = relative_position(center, cell);
+    cell.origin += displacement;
+    return true;
+}
+
+bool set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions,
+                     const std::vector<double>& weights,
+                     SlabCell& cell)
+{
+    return center_along_axis(positions, weights, cell.normal, cell.length, cell.origin);
 }
 
 } // namespace unitcell

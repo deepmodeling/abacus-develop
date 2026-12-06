@@ -225,11 +225,18 @@ void PotPcc::prepare_ions(const UnitCell& cell, ChargeMoments& ionic_moments)
     }
     if (dimension_ == Dimension::molecule)
     {
-        geometry_.origin = unitcell::weighted_center(ionic_positions_, masses, geometry_);
+        if (!unitcell::set_molecule_center(ionic_positions_, masses, geometry_))
+        {
+            ModuleBase::WARNING_QUIT("PotPcc::prepare_ions",
+                                     "PCC 0D requires each fold plane to lie in the largest ionic gap along its axis. "
+                                     "Increase the cubic cell length.");
+        }
     }
-    else
+    else if (!unitcell::set_slab_center(ionic_positions_, masses, slab_))
     {
-        slab_.origin = unitcell::weighted_center(ionic_positions_, masses, slab_);
+        ModuleBase::WARNING_QUIT("PotPcc::prepare_ions",
+                                 "PCC 2D requires its fold plane to lie in the largest ionic gap. "
+                                 "Increase the cell length along the open axis.");
     }
     std::vector<ModuleBase::Vector3<double>> relative_ions(atom_count);
     for (int atom = 0; atom < atom_count; ++atom)

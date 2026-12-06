@@ -33,7 +33,12 @@ void pcc_2d_geometry(const UnitCell& cell,
         positions.push_back(atom.position);
         masses.push_back(atom.mass);
     }
-    geometry.origin = unitcell::weighted_center(positions, masses, geometry);
+    if (!unitcell::set_slab_center(positions, masses, geometry))
+    {
+        ModuleBase::WARNING_QUIT("pcc_2d_geometry",
+                                 "PCC 2D requires its fold plane to lie in the largest ionic gap. "
+                                 "Increase the cell length along the open axis.");
+    }
 }
 
 void pcc_2d_project(const unitcell::SlabCell& geometry,

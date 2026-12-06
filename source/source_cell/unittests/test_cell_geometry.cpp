@@ -71,16 +71,17 @@ TEST_F(CellGeometryTest, WeightedCenterUnwrapsAcrossTheBoundaryAndFollowsTransla
         ModuleBase::Vector3<double>(9.8, 9.7, 9.6),
         ModuleBase::Vector3<double>(0.2, 0.3, 0.4)};
     const std::vector<double> boundary_weights = {1.0, 3.0};
-    const ModuleBase::Vector3<double> center = unitcell::weighted_center(boundary_positions, boundary_weights, cell);
+    unitcell::OrthogonalCell boundary = cell;
+    ASSERT_TRUE(unitcell::set_molecule_center(boundary_positions, boundary_weights, boundary));
     const ModuleBase::Vector3<double> expected_center(0.1, 0.15, 0.2);
-    expect_vector(center, expected_center);
+    expect_vector(boundary.origin, expected_center);
 
     const std::vector<ModuleBase::Vector3<double>> original = {
         ModuleBase::Vector3<double>(9.8, 9.6, 0.1),
         ModuleBase::Vector3<double>(0.3, 0.4, 9.7)};
     const std::vector<double> weights = {2.0, 1.0};
     unitcell::OrthogonalCell first = cell;
-    first.origin = unitcell::weighted_center(original, weights, cell);
+    ASSERT_TRUE(unitcell::set_molecule_center(original, weights, first));
 
     std::vector<ModuleBase::Vector3<double>> translated = original;
     for (auto& position : translated)
@@ -93,13 +94,42 @@ TEST_F(CellGeometryTest, WeightedCenterUnwrapsAcrossTheBoundaryAndFollowsTransla
         position.z = std::fmod(translated_z, 10.0);
     }
     unitcell::OrthogonalCell second = cell;
-    second.origin = unitcell::weighted_center(translated, weights, cell);
+    ASSERT_TRUE(unitcell::set_molecule_center(translated, weights, second));
     for (std::size_t index = 0; index < original.size(); ++index)
     {
         const ModuleBase::Vector3<double> expected = unitcell::relative_position(original[index], first);
         const ModuleBase::Vector3<double> actual = unitcell::relative_position(translated[index], second);
         expect_vector(actual, expected);
     }
+}
+
+TEST_F(CellGeometryTest, MoleculeCenterFollowsPermutationsForWideProjections)
+{
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0.0, 8.0, 2.0}, {3.0, 1.0, 5.0}, {6.0, 4.0, 8.0}};
+    const std::vector<double> weights = {1.0, 2.0, 1.0};
+    const std::vector<ModuleBase::Vector3<double>> permuted = {positions[1], positions[2], positions[0]};
+    const std::vector<double> permuted_weights = {weights[1], weights[2], weights[0]};
+    const ModuleBase::Vector3<double> expected_center(3.0, 1.0, 5.0);
+
+    unitcell::OrthogonalCell first = cell;
+    ASSERT_TRUE(unitcell::set_molecule_center(positions, weights, first));
+    expect_vector(first.origin, expected_center);
+    unitcell::OrthogonalCell second = cell;
+    ASSERT_TRUE(unitcell::set_molecule_center(permuted, permuted_weights, second));
+    expect_vector(second.origin, expected_center);
+
+    const ModuleBase::Vector3<double> relative = unitcell::relative_position(positions[0], first);
+    const ModuleBase::Vector3<double> expected_relative(-3.0, -3.0, -3.0);
+    expect_vector(relative, expected_relative);
+}
+
+TEST_F(CellGeometryTest, RejectsAFoldPlaneOnOrInsideTheMolecule)
+{
+    const std::vector<ModuleBase::Vector3<double>> positions = {{1.0, 2.0, 0.0}, {1.0, 2.0, 3.0}, {1.0, 2.0, 6.0}};
+    const std::vector<double> boundary_weights = {7.0, 1.0, 1.0};
+    const std::vector<double> inside_weights = {8.0, 1.0, 1.0};
+    EXPECT_FALSE(unitcell::set_molecule_center(positions, boundary_weights, cell));
+    EXPECT_FALSE(unitcell::set_molecule_center(positions, inside_weights, cell));
 }
 
 TEST(SlabGeometry, SupportsSkewPlanesRotatedNormalsAndEveryAxisAndRejectsTilt)
@@ -118,8 +148,8 @@ TEST(SlabGeometry, SupportsSkewPlanesRotatedNormalsAndEveryAxisAndRejectsTilt)
         ModuleBase::Vector3<double>(7.8, 0.0, 0.0),
         ModuleBase::Vector3<double>(0.2, 40.0, 50.0)};
     const std::vector<double> weights = {1.0, 3.0};
-    const double center = unitcell::weighted_center(positions, weights, cell);
-    EXPECT_NEAR(center, 0.1, 1.0e-14);
+    ASSERT_TRUE(unitcell::set_slab_center(positions, weights, cell));
+    EXPECT_NEAR(cell.origin, 0.1, 1.0e-14);
 
     const ModuleBase::Matrix3 rectangular(2.0, 0.0, 0.0,
                                      0.0, 3.0, 0.0,
@@ -138,3 +168,65 @@ TEST(SlabGeometry, SupportsSkewPlanesRotatedNormalsAndEveryAxisAndRejectsTilt)
     EXPECT_FALSE(unitcell::make_slab_cell(tilted, 1.0, 2, 1.0e-6, cell));
 }
 
+TEST(SlabGeometry, SlabCenterFollowsPermutationsAndPeriodicTranslations)
+{
+    const std::vector<ModuleBase::Vector3<double>> positions = {
+        {0.0, 0.0, 0.0}, {0.0, 0.0, 1.1072}, {0.0, 0.0, 5.5}, {0.0, 0.0, 6.6072}};
+    const std::vector<double> masses = {7.9997, 1.008, 7.9997, 1.008};
+    const std::vector<ModuleBase::Vector3<double>> permuted = {
+        positions[1], positions[3], positions[0], positions[2]};
+    const std::vector<double> permuted_masses = {masses[1], masses[3], masses[0], masses[2]};
+    const double expected_center = 2.873900396327586;
+
+    for (const double length : {12.0, 13.2144, 16.0})
+    {
+        unitcell::SlabCell cell;
+        cell.length = length;
+        cell.normal = ModuleBase::Vector3<double>(0.0, 0.0, 1.0);
+        ASSERT_TRUE(unitcell::set_slab_center(positions, masses, cell));
+        EXPECT_NEAR(cell.origin, expected_center, 1.0e-12);
+        ASSERT_TRUE(unitcell::set_slab_center(permuted, permuted_masses, cell));
+        EXPECT_NEAR(cell.origin, expected_center, 1.0e-12);
+
+        std::vector<ModuleBase::Vector3<double>> translated = permuted;
+        const double shift = length - 2.0;
+        for (ModuleBase::Vector3<double>& position : translated)
+        {
+            const double shifted = position.z + shift;
+            position.z = std::fmod(shifted, length);
+        }
+        ASSERT_TRUE(unitcell::set_slab_center(translated, permuted_masses, cell));
+        const double shifted_center = expected_center - 2.0;
+        EXPECT_NEAR(cell.origin, shifted_center, 1.0e-12);
+    }
+}
+
+TEST(SlabGeometry, EqualLargestGapsUseTheSameImageAfterPermutation)
+{
+    unitcell::SlabCell cell;
+    cell.length = 8.0;
+    cell.normal = ModuleBase::Vector3<double>(0.0, 0.0, 1.0);
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0.0, 0.0, 0.0}, {0.0, 0.0, 4.0}};
+    const std::vector<double> masses = {1.0, 3.0};
+    ASSERT_TRUE(unitcell::set_slab_center(positions, masses, cell));
+    const double center = cell.origin;
+    EXPECT_TRUE(center == 3.0 || center == 7.0);
+
+    const std::vector<ModuleBase::Vector3<double>> permuted = {positions[1], positions[0]};
+    const std::vector<double> permuted_masses = {masses[1], masses[0]};
+    ASSERT_TRUE(unitcell::set_slab_center(permuted, permuted_masses, cell));
+    EXPECT_DOUBLE_EQ(cell.origin, center);
+}
+
+TEST(SlabGeometry, RejectsFoldPlaneOnOrInsideIonicSpan)
+{
+    unitcell::SlabCell cell;
+    cell.length = 10.0;
+    cell.normal = ModuleBase::Vector3<double>(0.0, 0.0, 1.0);
+    const std::vector<ModuleBase::Vector3<double>> positions = {
+        {0.0, 0.0, 0.0}, {0.0, 0.0, 3.0}, {0.0, 0.0, 6.0}};
+    const std::vector<double> boundary_masses = {7.0, 1.0, 1.0};
+    const std::vector<double> inside_masses = {8.0, 1.0, 1.0};
+    EXPECT_FALSE(unitcell::set_slab_center(positions, boundary_masses, cell));
+    EXPECT_FALSE(unitcell::set_slab_center(positions, inside_masses, cell));
+}

@@ -19,6 +19,10 @@ nc_k                    0.00037
 
 Example of running DFT calculation with the implicit solvation model is provided in this [directory](https://github.com/deepmodeling/abacus-develop/tree/develop/examples/27_imp_sol/01_pw_Pt_slab).
 
+For slab calculations with `assume_isolated pcc_2d`, ABACUS unfolds the ionic positions across the largest gap along the open axis and computes the ionic mass center in that image. The correction potential folds half an open-axis cell length from the mass center. Increase the open-axis cell length if the fold plane intersects the ionic span or touches its edge. Check vacuum convergence and keep the electron density and any dielectric transition small near the fold plane.
+
+For molecular calculations with `assume_isolated pcc_0d`, ABACUS uses the largest periodic gap along each of the three cubic-cell axes to choose the ionic image. Increase the cubic-cell length if any fold plane intersects the projected ionic span or touches its edge. Check energy and force convergence with cell size.
+
 ## External Electric Field 
 
 A saw-like potential simulating an electric field

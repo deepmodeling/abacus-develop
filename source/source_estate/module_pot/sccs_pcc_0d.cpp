@@ -29,7 +29,12 @@ void pcc_0d_geometry(const UnitCell& cell,
         positions.push_back(atom.position);
         masses.push_back(atom.mass);
     }
-    geometry.origin = unitcell::weighted_center(positions, masses, geometry);
+    if (!unitcell::set_molecule_center(positions, masses, geometry))
+    {
+        ModuleBase::WARNING_QUIT("pcc_0d_geometry",
+                                 "PCC 0D requires each fold plane to lie in the largest ionic gap along its axis. "
+                                 "Increase the cubic cell length.");
+    }
 }
 
 void pcc_0d_relative(const unitcell::OrthogonalCell& geometry,

@@ -35,14 +35,12 @@ bool make_orthogonal_cell(const ModuleBase::Matrix3& lattice,
 ModuleBase::Vector3<double> relative_position(const ModuleBase::Vector3<double>& position,
                                              const OrthogonalCell& cell);
 
-/// Unwrap positions about the first position, take their positive-weight center,
-/// then wrap the center about cell.origin. Intended for localized systems whose
-/// extent about the first position is less than half a cell in each direction.
-/// Requires a cell constructed by make_orthogonal_cell, at least one position
-/// and positive weights.
-ModuleBase::Vector3<double> weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                                            const std::vector<double>& weights,
-                                            const OrthogonalCell& cell);
+/// Set the mass-weighted origin after unwrapping at the largest periodic gap on each cell axis.
+/// Return false if any fold plane half a period from the center is outside or on the edge of its gap.
+/// Requires a validated orthogonal cell, at least one position, and one positive weight per position.
+bool set_molecule_center(const std::vector<ModuleBase::Vector3<double>>& positions,
+                         const std::vector<double>& weights,
+                         OrthogonalCell& cell);
 
 /// A periodic plane and its perpendicular open lattice vector, in Bohr.
 /// The two in-plane lattice vectors need not be orthogonal.
@@ -65,11 +63,12 @@ bool make_slab_cell(const ModuleBase::Matrix3& lattice,
 /// Normal displacement in [-L/2, L/2); requires a validated cell and position.
 double relative_coordinate(const ModuleBase::Vector3<double>& position, const SlabCell& cell);
 
-/// Mass/weight center along the normal, unwrapped about the first position.
-/// Requires a localized slab of extent less than half the normal period.
-double weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                       const std::vector<double>& weights,
-                       const SlabCell& cell);
+/// Set the mass-weighted origin after unwrapping the slab at its largest periodic gap.
+/// Return false if the fold plane half a period from the center is outside or on the edge of that gap.
+/// Requires a validated slab cell, at least one position, and one positive weight per position.
+bool set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions,
+                     const std::vector<double>& weights,
+                     SlabCell& cell);
 
 } // namespace unitcell
 
