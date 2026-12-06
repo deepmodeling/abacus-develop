@@ -2,7 +2,7 @@
 #about the lattice structure.
 
 ATOMIC_SPECIES
-H 1.0008   H.pz-vbc.UPF
+Al 27.0   Al_ONCV_PBE-1.0.upf upf201
 
 LATTICE_CONSTANT
 10.0  			#Lattice constant
@@ -12,7 +12,7 @@ LATTICE_PARAMETERS
 
 ATOMIC_POSITIONS
 Cartesian   		#Cartesian(Unit is LATTICE_CONSTANT)
-H 			#Name of element	
+Al 			#Name of element	
 0.0			#Magnetic for this element.
 2			#Number of atoms
 0.00 0.00 -0.0661400 0 0 0	#x,y,z, move_x, move_y, move_z
