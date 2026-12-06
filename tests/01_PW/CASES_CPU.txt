@@ -85,7 +85,7 @@ nscf_wannier90
 md_chg_extrap_first
 md_chg_extrap_second
 scf_gene_descriptors
-scf_scan_f_electron
+scf_scan_4f
 scf_pp_oncv_libxc
 scf_broyden_sym_on
 scf_scan

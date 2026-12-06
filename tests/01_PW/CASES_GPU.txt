@@ -80,7 +80,7 @@ nscf_wannier90
 md_chg_extrap_first
 md_chg_extrap_second
 #scf_gene_descriptors  # DISABLED: descriptor generation requires device==cpu
-#scf_scan_f_electron  # DISABLED: SCAN functional not yet validated on GPU
+#scf_scan_4f  # DISABLED: SCAN functional not yet validated on GPU
 #scf_pp_oncv_libxc  # DISABLED: CUDA CI build does not provide libxc
 #scf_broyden_sym_on  # DISABLED: not yet validated on GPU
 #scf_scan  # DISABLED: SCAN functional not yet validated on GPU
