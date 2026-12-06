@@ -6,7 +6,6 @@ scf_k_cont_upf100
 scf_pp_upf100_rappe
 scf_pp_upf100_uspp
 scf_pp_upf201_upf100
-scf_pp_upf201_4f
 scf_pp_upf201_uspp_spin2
 scf_pp_upf201_uspp_spin1
 scf_pp_upf201_uspp
@@ -86,7 +85,7 @@ scf_scanl
 scf_scan_nz_skip
 scf_cg_float
 scf_half
-scf_kspacing_shift
+scf_kspacing_shift_4f
 scf_bpcg_kpar_bndpar_ocp
 scf_uspp_bpcg
 scf_uspp_pchg_wfc

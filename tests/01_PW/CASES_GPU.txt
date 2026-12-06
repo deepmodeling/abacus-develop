@@ -6,7 +6,6 @@ scf_k_cont_upf100
 scf_pp_upf100_rappe
 scf_pp_upf100_uspp
 scf_pp_upf201_upf100
-scf_pp_upf201_4f
 scf_pp_upf201_uspp_spin2
 scf_pp_upf201_uspp_spin1
 scf_pp_upf201_uspp
@@ -80,7 +79,7 @@ md_chg_extrap_second
 #scf_scan_nz_skip  # DISABLED: SCAN functional not yet validated on GPU
 #scf_cg_float  # DISABLED: single-precision run requires device==cpu
 scf_half
-scf_kspacing_shift
+scf_kspacing_shift_4f
 scf_brav_sc_smear_fd
 scf_brav_fcc_smear_ga
 #scf_brav_bcc_smear_m2  # DISABLED: not yet validated on GPU

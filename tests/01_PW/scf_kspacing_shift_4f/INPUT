@@ -4,18 +4,18 @@ calculation       scf
 init_wfc          random
 
 symmetry          1
-ecutwfc           5
-scf_thr           1e-06
+ecutwfc           20
+nbands            10
+scf_thr           1e-7
 scf_nmax          30
 basis_type        pw
 ks_solver         cg
-latname           bco
 
 mixing_type       broyden
 mixing_beta       0.4
 
 smearing_method   gaussian
-smearing_sigma    0.02
+smearing_sigma    0.002
 
 kspacing          0.6
 koffset           0.5 0.5 0.5
