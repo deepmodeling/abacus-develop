@@ -4,6 +4,7 @@
 #include "gint.h"
 #include "gint_info.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -24,7 +25,13 @@ class Gint_dvlocal : public Gint
         assert(nspin == 1 || nspin == 2);
     }
 
+    Gint_dvlocal(const GintInfo &info, const double *vr_eff, bool full_triangle)
+        : Gint(info), vr_eff_(vr_eff), full_triangle_(full_triangle)
+    {
+    }
+
     void cal_dvlocal();
+    void cal_dvlocal(const HContainer<double> &hr_layout, const std::array<double *, 3> &dhr_values) const;
 
     HContainer<double> *get_pvdpRx() { return &pvdpRx; }
     HContainer<double> *get_pvdpRy() { return &pvdpRy; }

@@ -6,6 +6,11 @@
 
 namespace ModuleGint
 {
+// Redistribute solver DMs into owned grid-local containers, one per spin.
+std::vector<HContainer<double>> prepare_grid_dm(const GintInfo &info,
+                                                const std::vector<HContainer<double> *> &dm_2d, int nspin);
+std::vector<const double *> grid_dm_values(const std::vector<HContainer<double>> &dm_gint);
+
 // fill the lower triangle matrix with the upper triangle matrix
 template <typename T>
 void compose_hr_gint(HContainer<T> &hr_gint);

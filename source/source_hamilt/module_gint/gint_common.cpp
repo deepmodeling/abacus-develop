@@ -13,6 +13,29 @@
 namespace ModuleGint
 {
 
+std::vector<HContainer<double>> prepare_grid_dm(const GintInfo &info,
+                                                const std::vector<HContainer<double> *> &dm_2d, int nspin)
+{
+    std::vector<HContainer<double>> dm_gint(nspin);
+    for (HContainer<double> &dm_spin : dm_gint)
+    {
+        dm_spin = info.get_hr<double>();
+    }
+    dm_2d_to_gint(info, dm_2d, dm_gint);
+    return dm_gint;
+}
+
+std::vector<const double *> grid_dm_values(const std::vector<HContainer<double>> &dm_gint)
+{
+    std::vector<const double *> dm_values;
+    for (const HContainer<double> &dm_spin : dm_gint)
+    {
+        dm_values.push_back(dm_spin.get_wrapper());
+    }
+    return dm_values;
+}
+
+
 template <typename Tout, typename Tin>
 void cast_hcontainer_values(const HContainer<Tin> &src, HContainer<Tout> &dst)
 {

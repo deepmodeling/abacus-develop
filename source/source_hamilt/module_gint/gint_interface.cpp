@@ -1,8 +1,8 @@
 #include "gint_interface.h"
 #include "gint_drho.h"
-#include "gint_rho.h"
-#include "gint_fvl_meta.h"
+#include "gint_common.h"
 #include "gint_tau.h"
+#include "gint_fvl_meta.h"
 #include "gint_vl_metagga.h"
 #include "gint_vl_mgga_n4.h"
 #include "gint_vl_nspin4.h"
@@ -10,7 +10,6 @@
 
 #ifdef __CUDA
 #include "gint_fvl_meta_gpu.h"
-#include "gint_tau_gpu.h"
 #include "gint_vl_metagga_gpu.h"
 #include "gint_vl_mgga_n4_gpu.h"
 #include "gint_vl_nspin4_gpu.h"
@@ -98,35 +97,13 @@ void cal_gint_drho(
     gint_drho.cal_gint();
 }
 
-static void integrate_tau(const GintInfo &info, const std::vector<HContainer<double>> &dm_gint,
-                          double **tau, double **rho)
-{
-#ifdef __CUDA
-    if (info.use_gpu())
-    {
-        // Tau always uses fp64. Only fp32 rho needs its own converted device buffer.
-        if (rho && info.get_exec_precision() == GintPrecision::fp32)
-        {
-            cal_gint_rho_local(info, dm_gint, rho, true);
-            rho = nullptr;
-        }
-        cal_tau_gpu_local(info, dm_gint, tau, rho);
-        return;
-    }
-#endif
-    if (rho)
-    {
-        cal_gint_rho_local(info, dm_gint, rho, true);
-    }
-    cal_tau_local(info, dm_gint, tau);
-}
-
 void cal_gint_rho_tau(const std::vector<HContainer<double> *> &dm_vec, int nspin, double **rho, double **tau)
 {
     ModuleBase::timer::start("Gint", "cal_gint_rho_tau");
     const GintInfo &info = Gint::get_gint_info();
     const std::vector<HContainer<double>> dm_gint = prepare_grid_dm(info, dm_vec, nspin);
-    integrate_tau(info, dm_gint, tau, rho);
+    const std::vector<const double *> dm_values = grid_dm_values(dm_gint);
+    cal_gint_rho_tau_local(info, dm_gint.front(), dm_values, rho, tau, true);
     ModuleBase::timer::end("Gint", "cal_gint_rho_tau");
 }
 
@@ -135,7 +112,8 @@ void cal_gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nsp
     ModuleBase::timer::start("Gint", "cal_gint_tau");
     const GintInfo &info = Gint::get_gint_info();
     const std::vector<HContainer<double>> dm_gint = prepare_grid_dm(info, dm_vec, nspin);
-    integrate_tau(info, dm_gint, tau, nullptr);
+    const std::vector<const double *> dm_values = grid_dm_values(dm_gint);
+    cal_gint_tau_local(info, dm_gint.front(), dm_values, tau, true);
     ModuleBase::timer::end("Gint", "cal_gint_tau");
 }
 

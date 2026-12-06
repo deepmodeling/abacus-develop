@@ -1,5 +1,5 @@
 #include "gint_fvl.h"
-#include "gint_rho.h"
+#include "gint_common.h"
 #include "gint_interface.h"
 #ifdef __CUDA
 #include "gint_fvl_gpu.h"
@@ -23,11 +23,7 @@ void cal_gint_fvl(
 {
     ModuleBase::timer::start("Gint", "cal_gint_fvl");
     const std::vector<HContainer<double>> dm_gint = prepare_grid_dm(info, dm_vec, nspin);
-    std::vector<const double *> dm_values;
-    for (const HContainer<double> &dm_spin : dm_gint)
-    {
-        dm_values.push_back(dm_spin.get_wrapper());
-    }
+    const std::vector<const double *> dm_values = grid_dm_values(dm_gint);
     cal_gint_fvl_local(info, dm_gint.front(), vr_eff, dm_values, isforce, isstress, fvl, svl);
     ModuleBase::timer::end("Gint", "cal_gint_fvl");
 }
