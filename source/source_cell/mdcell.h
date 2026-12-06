@@ -6,6 +6,7 @@
 #include "source_cell/strumeta.h"
 #include "source_cell/module_neighlist/local_atom.h"
 #include "source_base/matrix3.h"
+#include "source_base/matrix.h"
 
 #ifdef __MPI
 #include <mpi.h>
@@ -20,10 +21,6 @@ class UnitCell;
 class MDCell;
 class NeighborSearch;
 class DomainDecomposition;
-namespace Run_MD
-{
-void prepare_mdcell(MDCell& mdcell, UnitCell& ucell, DomainDecomposition& decomp);
-}
 namespace ModuleBase
 {
 class CommunicationDomain;
@@ -55,10 +52,13 @@ public:
 
     bool has_neighbor_search() const;
     const NeighborSearch& neighbor_search() const;
-    void set_lattice_vectors(const ModuleBase::Matrix3& latvec);
+    void set_lattice_geometry(const ModuleBase::Matrix3& latvec, double lat0);
     void refresh_cart_from_frac();
-    /// Copy state; mark a position update only when requested, otherwise preserve the flag.
+    //! Synchronize the complete MD state; mark position updates only when requested.
     void sync_backing_unitcell(const bool positions_updated);
+
+    //! Assign type-major forces in Hartree/Bohr to the atoms owned by this rank.
+    void set_forces(const ModuleBase::matrix &forces);
 
     std::vector<LocalAtom>& owned_atoms() { return owned_atoms_; }
     const std::vector<LocalAtom>& owned_atoms() const { return owned_atoms_; }
@@ -86,7 +86,6 @@ public:
 #endif
 
 private:
-    friend void Run_MD::prepare_mdcell(MDCell& mdcell, UnitCell& ucell, DomainDecomposition& decomp);
     Kind get_kind() const override;
     std::int64_t get_nat() const override;
     double get_lat0() const override;
@@ -98,6 +97,14 @@ private:
     void clear_ghost_exchange_plan_();
     void set_ghost_exchange_plan_(const GhostExchangePlan& plan);
     void sync_backing_unitcell_geometry_();
+    //! Collect positions, velocities, displacements and constraints in type-major order.
+    void collect_md(
+        std::vector<double> *cart,
+        std::vector<double> *frac,
+        std::vector<double> *vel,
+        std::vector<double> *disp,
+        std::vector<int> *shift,
+        std::vector<int> *mbl) const;
     void clear_forces_(std::vector<LocalAtom>& atoms);
     static double wrap_fractional_(double value);
 

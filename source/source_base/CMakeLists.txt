@@ -5,12 +5,14 @@ endif()
 add_library(
   base OBJECT
   assoc_laguerre.cpp
+  atom_basis_view.cpp
   module_external/blas_connector_base.cpp
   module_external/blas_connector_vector.cpp
   module_external/blas_connector_matrix.cpp
   clebsch_gordan_coeff.cpp
   complexarray.cpp
   complexmatrix.cpp
+  basis_flattened_indexing.cpp
   element_basis_index.cpp
   inverse_matrix.cpp
   gather_math_lib_info.cpp
@@ -30,6 +32,7 @@ add_library(
   mathzone_add1.cpp
   matrix.cpp
   matrix3.cpp
+  memory_budget.cpp
   memory_recorder.cpp
   mymath.cpp
   opt_cg.cpp
@@ -46,6 +49,7 @@ add_library(
   tool_title.cpp
   ylm.cpp
   parallel_common.cpp
+  parallel_shared_memory.cpp
   parallel_cell.cpp
   parallel_global.cpp
   parallel_comm.cpp
@@ -54,7 +58,7 @@ add_library(
   parallel_grid.cpp
   sph_bessel_tf.cpp
   cubic_spline.cpp
-  block_cyclic_distribution.cpp
+  parallel_blkcyc.cpp
   module_out/binstream.cpp
   module_out/filename.cpp
   module_out/sparse_matrix.cpp
@@ -89,24 +93,33 @@ if(ENABLE_COVERAGE)
 endif()
 
 if(BUILD_TESTING)
-  # TODO: classify the serial and parrallel tests
-  AddTest(
-    TARGET MODULE_BASE_block_cyclic_distribution
+  addtest(
+    TARGET MODULE_BASE_atom_basis_view
+    LIBS parameter
+    SOURCES test/test_atom_basis_view.cpp atom_basis_view.cpp
+            basis_flattened_indexing.cpp parallel_blkcyc.cpp
+            element_basis_index.cpp)
+  addtest(
+    TARGET MODULE_BASE_parallel_blkcyc
     LIBS parameter base device container
-    SOURCES test/test_block_cyclic_distribution.cpp
-  )
+    SOURCES test/test_parallel_blkcyc.cpp)
+  addtest(
+    TARGET MODULE_BASE_basis_flattened_indexing
+    LIBS parameter
+    SOURCES test/test_basis_flattened_indexing.cpp basis_flattened_indexing.cpp
+            parallel_blkcyc.cpp element_basis_index.cpp)
+  add_subdirectory(unittests)
+  # TODO: classify the serial and parallel tests
   if(ENABLE_MPI)
     add_test(
-      NAME MODULE_BASE_block_cyclic_distribution_mpi
+      NAME MODULE_BASE_parallel_blkcyc_mpi
       COMMAND
-        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4
-        ${MPIEXEC_PREFLAGS}
-        $<TARGET_FILE:MODULE_BASE_block_cyclic_distribution>
-        ${MPIEXEC_POSTFLAGS}
-    )
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_BASE_parallel_blkcyc> ${MPIEXEC_POSTFLAGS})
     add_subdirectory(test)
+    target_sources(MODULE_BASE_timer PRIVATE unittests/test_timer.cpp)
     add_subdirectory(test_parallel)
-    add_subdirectory(kernels/test)
+    add_subdirectory(kernels/unittests)
     add_subdirectory(module_mixing/test)
     add_subdirectory(module_device/test)
     add_subdirectory(module_grid/test)

@@ -1,1 +1,3 @@
-test calculation when atom number is zero with LCAO.
+Test scf with a species declared with zero atoms (Al has 0 atoms).
+System Al0/Si2 (2 atoms); calc=scf, symmetry=0, force, stress, ecutwfc=20, Gamma 2x2x2.
+Files - refs: result.ref.

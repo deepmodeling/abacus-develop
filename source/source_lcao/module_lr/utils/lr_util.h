@@ -7,7 +7,7 @@
 #include <utility>
 #include "source_base/matrix.h"
 #include "source_base/complexmatrix.h"
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_psi/psi.h"
 #include <ATen/core/tensor.h>
 #include <ATen/ops/linalg_op.h>
@@ -29,6 +29,9 @@ template <> struct ToComplex<std::complex<float>> { using type = std::complex<fl
 
 namespace LR_Util
 {
+    /// Existing HSE sigma floor (bohr^-8), shared by LR and the GS fallback.
+    double hse_sigma_floor();
+
     /// Sum k-point spin populations before rounding; count each pool only once.
     int spin_population_difference(const ModuleBase::matrix& wg, int kpar, int rank_in_pool);
 
@@ -39,6 +42,22 @@ namespace LR_Util
     const std::vector<double>& prepare_xc_sigma(const std::vector<double>& sigma,
                                                bool is_hse06,
                                                std::vector<double>& hse_buffer);
+
+    /**
+     * @brief Prepare stabilized sigma and its componentwise derivative.
+     * @param[in] sigma LibXC sigma invariants, in bohr^-8, in native spin layout.
+     * @param[in] is_hse06 Whether to apply the existing HSE LR stabilization.
+     * @param[out] hse_buffer Owned stabilized values; unused for other kernels.
+     * @param[out] jacobian Derivatives of stabilized values with respect to raw
+     * sigma. Empty means identity; the clipped branch uses zero, including the
+     * nondifferentiable junction itself.
+     * @return A borrowed reference to sigma or hse_buffer, valid while its owner lives.
+     */
+    const std::vector<double> &prepare_xc_sigma(
+        const std::vector<double> &sigma,
+        bool is_hse06,
+        std::vector<double> &hse_buffer,
+        std::vector<double> &jacobian);
 
     /// =====================PHYSICS====================
     /// @brief the xc kernels that carry an exact-exchange (EXX) term
@@ -148,23 +167,23 @@ namespace LR_Util
     void matsym(T* inout, const int n);
 #ifdef __MPI
     template<typename T>
-    void matsym(const T* in, const int n, const BlockCyclicDistribution& pmat, T* out);
+    void matsym(const T* in, const int n, const Parallel_Blkcyclic& pmat, T* out);
     template<typename T>
-    void matsym(T* inout, const int n, const BlockCyclicDistribution& pmat);
+    void matsym(T* inout, const int n, const Parallel_Blkcyclic& pmat);
     template<typename T>
-    void mattrans(const T* in, const int n, const BlockCyclicDistribution& pmat, T* out);
+    void mattrans(const T* in, const int n, const Parallel_Blkcyclic& pmat, T* out);
     template<typename T>
-    void mattrans(T* inout, const int n, const BlockCyclicDistribution& pmat);
+    void mattrans(T* inout, const int n, const Parallel_Blkcyclic& pmat);
 
     // calculate (A-A^T)/2 (in-place version)
     template<typename T>
-    void matantisym(T* inout, const int n, const BlockCyclicDistribution& pmat);
+    void matantisym(T* inout, const int n, const Parallel_Blkcyclic& pmat);
 #endif
     template<typename T>
-    bool is_hermitian(const T* mat, const BlockCyclicDistribution& pmat, const double threshold, const int my_rank);
+    bool is_hermitian(const T* mat, const Parallel_Blkcyclic& pmat, const double threshold, const int my_rank);
 
     template<typename T>
-    bool is_symmetric(const T* mat, const BlockCyclicDistribution& pmat, const double threshold, const int my_rank);
+    bool is_symmetric(const T* mat, const Parallel_Blkcyclic& pmat, const double threshold, const int my_rank);
 
     ///===================Psi wrapper=================
     /// psi(nk=1, nbands=nb, nk * nbasis) -> psi(nb, nk, nbasis) without memory copy
@@ -176,17 +195,17 @@ namespace LR_Util
 
     ///=================2D-block Parallel===============
     // pack the process to setup 2d divion reusing blacs_ctxt of a new 2d-matrix
-    void setup_2d_division(BlockCyclicDistribution& pv, int nb, int gr, int gc);
+    void setup_2d_division(Parallel_Blkcyclic& pv, int nb, int gr, int gc);
 
     /// @brief assign global X to 2d-matrix, its col is band(excition state), and row is { spin, k-point, occ, virt }
     /// @attention pX is 2d-blocked as {occ, virt}, this assignment is used to calculate transition density matrix c_b X_{bj} c_j
     template <typename T>
     void global2local_X(T* local_X, const T* global_X, const int nband, const int nk,
-        const std::vector<int>& nocc, const std::vector<int>& nvirt, const std::vector<BlockCyclicDistribution>& pX,
+        const std::vector<int>& nocc, const std::vector<int>& nvirt, const std::vector<Parallel_Blkcyclic>& pX,
         const bool openshell);
 #ifdef __MPI
     // pack the process to setup 2d divion reusing blacs_ctxt of an existing 2d-matrix
-    void setup_2d_division(BlockCyclicDistribution& pv, int nb, int gr, int gc, const int& blacs_ctxt_in);
+    void setup_2d_division(Parallel_Blkcyclic& pv, int nb, int gr, int gc, const int& blacs_ctxt_in);
 
     /// @brief Struct to get MPI_traits for different data types
     template <typename T>
@@ -209,19 +228,19 @@ namespace LR_Util
     template <typename T>
     void pA2pX(T* X_pX, const T* X_pA, const int nband, const int nk,
         const std::vector<int>& nocc, const std::vector<int>& nvirt,
-        const std::vector<BlockCyclicDistribution>& pX, const BlockCyclicDistribution& pA,
+        const std::vector<Parallel_Blkcyclic>& pX, const Parallel_Blkcyclic& pA,
         const int row_offset, const int col_offset, const bool openshell,
         const int my_rank, const int nproc);
 
     /// @brief  gather 2d matrix to full matrix
     /// the defination of row and col is consistent with setup_2d_division
     template <typename T>
-    void gather_2d_to_full(const BlockCyclicDistribution& pv, const T* submat, T* fullmat,
+    void gather_2d_to_full(const Parallel_Blkcyclic& pv, const T* submat, T* fullmat,
         const bool row_major, const std::size_t global_nrow, const std::size_t global_ncol);
 
     /// @brief  scatter full matrix to 2d block-cyclic distributed matrix
     template <typename T>
-    void scatter_full_to_2d(const BlockCyclicDistribution& pv, const T* fullmat, T* submat, const bool col_first = false);
+    void scatter_full_to_2d(const Parallel_Blkcyclic& pv, const T* fullmat, T* submat, const bool col_first = false);
 #endif
 
     ///=================diago-lapack====================

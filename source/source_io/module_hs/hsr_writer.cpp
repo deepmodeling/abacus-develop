@@ -1,9 +1,10 @@
 #include "hsr_writer.h"
+#include "hs_sparse_io_detail.h"
 #include "source_io/module_output/spin_tag.h"
+#include "source_io/module_output/write_notice.h"
 
 #include "source_base/module_out/sparse_matrix.h"
 #include "source_base/tool_quit.h"
-#include "source_cell/ucell_io.h"
 #include "source_cell/unitcell.h"
 #include "source_base/global_variable.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
@@ -35,14 +36,8 @@ std::string ModuleIO::hsr_gen_fname(const std::string& prefix,
                                      const int out_type)
 {
     const std::string extension = out_type == 2 ? ".dat" : ".csr";
-    if (numbered && istep >= 0)
-    {
-        return prefix + std::to_string(ispin + 1) + "g" + std::to_string(istep + 1) + "_nao" + extension;
-    }
-    else
-    {
-        return prefix + std::to_string(ispin + 1) + "_nao" + extension;
-    }
+    const std::string spin_suffix = std::to_string(ispin + 1);
+    return detail::make_sparse_R_filename(prefix, spin_suffix, numbered, istep, extension);
 }
 
 std::string ModuleIO::sr_gen_fname(const bool numbered, const int istep)
@@ -53,11 +48,7 @@ std::string ModuleIO::sr_gen_fname(const bool numbered, const int istep)
 std::string ModuleIO::sr_gen_fname(const bool numbered, const int istep, const int out_type)
 {
     const std::string extension = out_type == 2 ? ".dat" : ".csr";
-    if (numbered && istep >= 0)
-    {
-        return "srg" + std::to_string(istep + 1) + "_nao" + extension;
-    }
-    return "sr_nao" + extension;
+    return detail::make_sparse_R_filename("sr", "", numbered, istep, extension);
 }
 
 std::string ModuleIO::dhr_gen_fname(const std::string& prefix,
@@ -65,17 +56,26 @@ std::string ModuleIO::dhr_gen_fname(const std::string& prefix,
                                      const bool numbered,
                                      const int istep)
 {
-    std::string fname = prefix + "rs" + std::to_string(ispin + 1);
-    if (numbered && istep >= 0)
+    const std::string spin_suffix = "s" + std::to_string(ispin + 1);
+    return detail::make_sparse_R_filename(prefix + "r", spin_suffix, numbered, istep, ".csr");
+}
+
+std::string ModuleIO::dhk_gen_fname(const std::string& prefix,
+                                     const int ispin,
+                                     const int nspin,
+                                     const bool numbered,
+                                     const int istep)
+{
+    std::string spin_suffix;
+    if (nspin == 2)
     {
-        fname += "g" + std::to_string(istep + 1);
+        spin_suffix = "s" + std::to_string(ispin + 1);
     }
-    fname += "_nao.csr";
-    return fname;
+    return detail::make_sparse_R_filename(prefix, spin_suffix, numbered, istep, ".txt");
 }
 
 template <typename TR>
-void ModuleIO::write_hcontainer_csr(const std::string& fname,
+bool ModuleIO::write_hcontainer_csr(const std::string& fname,
                                      const UnitCell* ucell,
                                      const int precision,
                                      hamilt::HContainer<TR>* mat_serial,
@@ -86,7 +86,10 @@ void ModuleIO::write_hcontainer_csr(const std::string& fname,
                                      const std::string& label,
                                      const std::string& representation_note,
                                      const double efermi_eV,
-                                     const bool has_efermi)
+                                     const bool has_efermi,
+                                     const bool write_empty,
+                                     const double value_scale,
+                                     const double sparse_threshold)
 {
     std::ofstream ofs;
     // The first written step of a run (or a single-point SCF) truncates the
@@ -101,36 +104,26 @@ void ModuleIO::write_hcontainer_csr(const std::string& fname,
     {
         ofs.open(fname);
     }
-    if (!ofs.is_open())
-    {
-        ModuleBase::WARNING_QUIT("ModuleIO::write_hcontainer_csr",
-                                 "Cannot open HContainer CSR file: " + fname);
-    }
+    ModuleIO::detail::check_output_file_open(ofs, fname, "ModuleIO::write_hcontainer_csr");
 
-    ofs << " --- Ionic Step " << istep + 1 << " ---" << std::endl;
-    ofs << " # print " << label << " matrix in real space " << label << "(R)" << std::endl;
-    ofs << " " << nspin << " # number of spin directions" << std::endl;
-    ofs << " " << ispin + 1 << " # spin index";
-    if (has_efermi)
+    hamilt::Output_HContainer<TR> writer(mat_serial, ofs, value_scale, sparse_threshold, precision);
+    const std::size_t count = writer.get_written_R_count(write_empty);
+    if (count > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
-        ofs << ", E_Fermi = " << std::setprecision(6) << efermi_eV << " eV";
+        ModuleBase::WARNING_QUIT("ModuleIO::write_hcontainer_csr", "CSR R-block count exceeds integer range.");
     }
-    ofs << std::endl;
-    ofs << " " << mat_serial->get_nbasis() << " # number of localized basis" << std::endl;
-    ofs << " " << mat_serial->size_R_loop() << " # number of Bravais lattice vector R" << std::endl;
-    ofs << std::endl;
-
-    ModuleIO::UcellIO::write_ucell(ofs, ucell);
-    if (!representation_note.empty())
-    {
-        ofs << "# representation: " << representation_note << std::endl;
-    }
-    ofs << std::endl;
-
-    const double sparse_threshold = 1e-10;
-    hamilt::Output_HContainer<TR> out(mat_serial, ofs, sparse_threshold, precision);
-    out.write();
+    const std::string description = " # print " + label + " matrix in real space " + label + "(R)";
+    const int nbasis = mat_serial->get_nbasis();
+    const int number_of_R = static_cast<int>(count);
+    const ModuleIO::detail::CsrTextHeader header = {
+        istep + 1, description, nspin, ispin + 1, nbasis, number_of_R, ucell,
+        representation_note, has_efermi, efermi_eV, false, ""};
+    ModuleIO::detail::write_csr_text_header(ofs, header);
+    writer.write(write_empty);
+    // close() flushes the buffer; checking good() afterwards lets the caller
+    // detect a disk-full or quota failure that the destructor would swallow.
     ofs.close();
+    return ofs.good();
 }
 
 namespace
@@ -174,13 +167,13 @@ ModuleIO::SparseMatrix<TR> make_sparse_R_block(hamilt::HContainer<TR>* mat_seria
 
     for (int iap = 0; iap < mat_serial->size_atom_pairs(); ++iap)
     {
-        const auto atom_pair = mat_serial->get_atom_pair(iap);
+        const hamilt::AtomPair<TR> atom_pair = mat_serial->get_atom_pair(iap);
         const int r_index = atom_pair.find_R(rx, ry, rz);
         if (r_index < 0)
         {
             continue;
         }
-        const auto matrix_info = atom_pair.get_matrix_values(r_index);
+        const std::tuple<std::vector<int>, TR*> matrix_info = atom_pair.get_matrix_values(r_index);
         const int* index = std::get<0>(matrix_info).data();
         TR* data = std::get<1>(matrix_info);
         for (int irow = index[0]; irow < index[0] + index[1]; ++irow)
@@ -246,14 +239,14 @@ void ModuleIO::write_hcontainer_csr_binary(const std::string& fname,
     write_native_value(ofs, nR);
 
     const double sparse_threshold = 1e-10;
-    for (const auto& R_coordinate: R_coordinates)
+    for (const std::tuple<int, int, int>& R_coordinate: R_coordinates)
     {
         const int rx = std::get<0>(R_coordinate);
         const int ry = std::get<1>(R_coordinate);
         const int rz = std::get<2>(R_coordinate);
         const SparseMatrix<TR> sparse_matrix
             = make_sparse_R_block(mat_serial, rx, ry, rz, sparse_threshold);
-        const auto& elements = sparse_matrix.getElements();
+        const std::map<std::pair<int, int>, TR>& elements = sparse_matrix.getElements();
         if (elements.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
         {
             ModuleBase::WARNING_QUIT("ModuleIO::write_hcontainer_csr_binary",
@@ -266,13 +259,13 @@ void ModuleIO::write_hcontainer_csr_binary(const std::string& fname,
         write_native_value(ofs, rz);
         write_native_value(ofs, nnz);
 
-        for (const auto& element: elements)
+        for (const std::pair<const std::pair<int, int>, TR>& element: elements)
         {
             write_native_value(ofs, element.second);
         }
 
         std::vector<long long> row_ptr(nbasis + 1, 0);
-        for (const auto& element: elements)
+        for (const std::pair<const std::pair<int, int>, TR>& element: elements)
         {
             write_native_value(ofs, element.first.second);
             ++row_ptr[element.first.first + 1];
@@ -301,7 +294,7 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
                           const UnitCell* ucell,
                           const int out_type,
                           const int precision,
-                          const BlockCyclicDistribution& paraV,
+                          const Parallel_Blkcyclic& paraV,
                           const int out_app_flag,
                           const bool gamma_only,
                           const int* iat2iwt,
@@ -311,6 +304,8 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
                           const elecstate::Efermi& eferm,
                           std::ofstream& ofs_running)
 {
+    const double unit_conversion = 1.0;
+    const double sparse_threshold = 1e-10;
     if (out_type != 1 && out_type != 2)
     {
         ModuleBase::WARNING_QUIT("ModuleIO::write_hsr", "out_type must be 1 or 2");
@@ -352,10 +347,10 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
             {
                 const double efermi_eV = eferm.get_efval(ispin) * ModuleBase::Ry_to_eV;
                 write_hcontainer_csr(
-                    fname, ucell, precision, &hr_serial, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true);
+                    fname, ucell, precision, &hr_serial, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true,
+                    false, unit_conversion, sparse_threshold);
             }
-            const std::string spin_tag = ModuleIO::make_spin_tag(ispin, nspin);
-            ofs_running << " Write H(R)" << spin_tag << " matrix in NAO basis to file: " << fname << std::endl;
+            ModuleIO::write_matrix_notice(ofs_running, "H(R)", ispin, nspin, fname);
         }
     }
 
@@ -384,20 +379,21 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
             else
             {
                 write_hcontainer_csr(
-                    fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false);
+                    fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false,
+                    false, unit_conversion, sparse_threshold);
             }
-            ofs_running << " Write S(R) matrix in NAO basis to file: " << fname << std::endl;
+            ModuleIO::write_matrix_notice(ofs_running, "S(R)", fname);
         }
     }
 }
 
 // Explicit instantiations
-template void ModuleIO::write_hcontainer_csr<double>(
+template bool ModuleIO::write_hcontainer_csr<double>(
     const std::string&, const UnitCell*, const int,
-    hamilt::HContainer<double>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool);
-template void ModuleIO::write_hcontainer_csr<std::complex<double>>(
+    hamilt::HContainer<double>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool, const bool, const double, const double);
+template bool ModuleIO::write_hcontainer_csr<std::complex<double>>(
     const std::string&, const UnitCell*, const int,
-    hamilt::HContainer<std::complex<double>>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool);
+    hamilt::HContainer<std::complex<double>>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool, const bool, const double, const double);
 
 template void ModuleIO::write_hcontainer_csr_binary<double>(
     const std::string&, hamilt::HContainer<double>*, const int, const bool);
@@ -407,12 +403,12 @@ template void ModuleIO::write_hcontainer_csr_binary<std::complex<double>>(
 template void ModuleIO::write_hsr<double>(
     const std::vector<hamilt::HContainer<double>*>&,
     const hamilt::HContainer<double>*,
-    const UnitCell*, const int, const int, const BlockCyclicDistribution&,
+    const UnitCell*, const int, const int, const Parallel_Blkcyclic&,
     const int, const bool, const int*, const int, const int,
     const std::string&, const elecstate::Efermi&, std::ofstream&);
 template void ModuleIO::write_hsr<std::complex<double>>(
     const std::vector<hamilt::HContainer<std::complex<double>>*>&,
     const hamilt::HContainer<std::complex<double>>*,
-    const UnitCell*, const int, const int, const BlockCyclicDistribution&,
+    const UnitCell*, const int, const int, const Parallel_Blkcyclic&,
     const int, const bool, const int*, const int, const int,
     const std::string&, const elecstate::Efermi&, std::ofstream&);

@@ -4,6 +4,7 @@ set(SOURCES
     dfpt_pw.cpp
     dfpt_pw_init.cpp
     dfpt_pw_run.cpp
+    dfpt_pw_orbit.cpp
     dfpt_pw_solve.cpp
     dfpt_pw_q0.cpp
     dfpt_pw_data.cpp
@@ -13,6 +14,9 @@ set(SOURCES
     dfpt_pert_vkb.cpp
     dfpt_pert_nl.cpp
     dfpt_stern.cpp
+    dfpt_symm.cpp
+    dfpt_validation.cpp
+    dfpt_nscf.cpp
     dfpt_rho.cpp
     dfpt_rho_mix.cpp
     dfpt_phon.cpp
@@ -31,12 +35,14 @@ set(HEADERS
     dfpt_kq_basis.h
     dfpt_pert.h
     dfpt_stern.h
+    dfpt_nscf.h
     dfpt_rho.h
     dfpt_phon.h
     dfpt_q0.h
     dfpt_metal.h
     dfpt_hamilt_shift.h
-    dfpt_xc_analytic.h)
+    dfpt_xc_analytic.h
+    dfpt_validation.h)
 
 add_library(${MODULE_NAME} ${SOURCES} ${HEADERS})
 
@@ -55,9 +61,8 @@ target_link_libraries(${MODULE_NAME} PUBLIC base cell psi elecstate
 
 if(BUILD_TESTING)
   if(ENABLE_MPI)
-    add_subdirectory(test)
-    # serial (__MPI-off) tests for the FFT-driving kernels; must be built
-    # inside ENABLE_MPI so the shared prebuilt test libs stay available
-    add_subdirectory(test_serial)
+    # All targets (serial and MPI) live in unittests/; the serial ones are
+    # built inside ENABLE_MPI so the shared prebuilt test libs stay available
+    add_subdirectory(unittests)
   endif()
 endif()

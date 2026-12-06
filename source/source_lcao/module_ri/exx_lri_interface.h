@@ -29,12 +29,12 @@ namespace elecstate
     std::vector<std::vector<std::complex<double>>> restore_dm(const K_Vectors& kv,
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
         const ModuleSymmetry::Symmetry_rotation& symrot,
-        const BlockCyclicDistribution& pv);
+        const Parallel_Blkcyclic& pv);
     /// do nothing if gamma_only
     std::vector<std::vector<double>> restore_dm(const K_Vectors& kv,
         const std::vector<std::vector<double>>& dm_k_ibz,
         const ModuleSymmetry::Symmetry_rotation& symrot,
-        const BlockCyclicDistribution& pv);
+        const Parallel_Blkcyclic& pv);
 
 }
 
@@ -55,6 +55,16 @@ public:
     }
     Exx_LRI_Interface() = delete;
 
+    void set_gpu(const bool use_gpu)
+    {
+#ifdef __GPU_RI
+        RI::LRI_Cal_Mode& mode = this->exx_ptr->exx_lri.lri.cal_mode;
+        mode = use_gpu ? RI::LRI_Cal_Mode::GPU : RI::LRI_Cal_Mode::CPU;
+#else
+        (void)use_gpu;
+#endif
+    }
+
     ///// read and write Hexxs using cereal
     //void write_Hexxs_cereal(const std::string& file_name) const;
     //void read_Hexxs_cereal(const std::string& file_name);
@@ -66,6 +76,24 @@ public:
     int get_two_level_step() const
     {
         return this->two_level_step;
+    }
+
+    /// @brief Mark that Hexx(R) and E_exx were loaded from file, and store E_exx.
+    void set_hexx_loaded(const double eexx)
+    {
+        this->hexx_loaded_ = true;
+        this->eexx_loaded_ = eexx;
+    }
+    /// @brief Whether Hexx(R) has already been loaded from file in this run.
+    bool hexx_loaded() const
+    {
+        return this->hexx_loaded_;
+    }
+    /// @brief Whether the file-loading procedure has already been consumed once
+    /// (used to avoid reloading on each ionic step in MD/relax calculations).
+    bool restart_exx_done() const
+    {
+        return this->restart_exx_;
     }
 
     // Processes in ESolver_KS_LCAO
@@ -94,10 +122,10 @@ public:
 
     // Processes in ESolver_KS_LCAO
     /// Initialize EXX symmetry before the first ionic step.
-    void exx_before_all_runners(const K_Vectors& kv, const UnitCell& ucell, const BlockCyclicDistribution& pv);
+    void exx_before_all_runners(const K_Vectors& kv, const UnitCell& ucell, const Parallel_Blkcyclic& pv);
 
     /// Discard old atom mappings, lattice returns and rotation caches before rebuilding.
-    void refresh_symmetry(const K_Vectors& kv, const UnitCell& ucell, const BlockCyclicDistribution& pv);
+    void refresh_symmetry(const K_Vectors& kv, const UnitCell& ucell, const Parallel_Blkcyclic& pv);
 
     /// @brief in beforescf: set xc type, opt_orb, do DM mixing
     void exx_beforescf(
@@ -106,7 +134,7 @@ public:
         const Charge_Mixing &chgmix,
         const UnitCell &ucell,
         const LCAO_Orbitals &orb,
-        const BlockCyclicDistribution &pv,
+        const Parallel_Blkcyclic &pv,
         const bool update_symmetry,
         const bool use_gpu);
 
@@ -186,6 +214,13 @@ private:
 
     bool exx_spacegroup_symmetry = false;
     ModuleSymmetry::Symmetry_rotation symrot_;
+
+    /// @brief Whether Hexx(R) was loaded from file, and the EXX energy read with it.
+    bool hexx_loaded_ = false;
+    double eexx_loaded_ = 0.0;
+    /// @brief Set to true after the file-loaded Hexx(R) has been consumed once,
+    /// so that MD/relax runs do not reload it on every ionic step.
+    bool restart_exx_ = false;
 
     struct Flag_Finish
     {

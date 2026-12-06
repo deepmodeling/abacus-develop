@@ -2,13 +2,14 @@
 
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "source_base/block_cyclic_distribution.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_hsolver/diago_pxxxgvx.h"
 
 #ifdef __ELPA
 #include "source_hsolver/module_genelpa/elpa_solver.h"
 #endif
 
+#include <cstddef>
 #include <iostream>
 
 namespace hsolver
@@ -21,7 +22,7 @@ void elpa_diag(MPI_Comm comm,
                std::complex<double>* s_local,
                double* ekb,
                std::complex<double>* wfc_2d,
-               BlockCyclicDistribution& para2d_local)
+               Parallel_Blkcyclic& para2d_local)
 {
     int DecomposedState = 0;
     ELPA_Solver es(false, comm, nband, para2d_local.nrloc(), para2d_local.ncloc(), para2d_local.desc());
@@ -35,7 +36,7 @@ void elpa_diag(MPI_Comm comm,
                double* s_local,
                double* ekb,
                double* wfc_2d,
-               BlockCyclicDistribution& para2d_local)
+               Parallel_Blkcyclic& para2d_local)
 {
     int DecomposedState = 0;
     ELPA_Solver es(true, comm, nband, para2d_local.nrloc(), para2d_local.ncloc(), para2d_local.desc());
@@ -49,7 +50,7 @@ void elpa_diag(MPI_Comm comm,
                std::complex<float>* s_local,
                float* ekb,
                std::complex<float>* wfc_2d,
-               BlockCyclicDistribution& para2d_local)
+               Parallel_Blkcyclic& para2d_local)
 {
     std::cout << "Error: ELPA do not support single precision. " << std::endl;
     exit(1);
@@ -61,7 +62,7 @@ void elpa_diag(MPI_Comm comm,
                float* s_local,
                float* ekb,
                float* wfc_2d,
-               BlockCyclicDistribution& para2d_local)
+               Parallel_Blkcyclic& para2d_local)
 {
     std::cout << "Error: ELPA do not support single precision. " << std::endl;
     exit(1);
@@ -84,8 +85,8 @@ void diago_hs_para(T* h,
 {
     int myrank = 0;
     MPI_Comm_rank(comm, &myrank);
-    BlockCyclicDistribution para2d_global;
-    BlockCyclicDistribution para2d_local;
+    Parallel_Blkcyclic para2d_global;
+    Parallel_Blkcyclic para2d_local;
     para2d_global.init(lda, lda, lda, comm, false);
 
     int max_nb = block_size;
@@ -116,9 +117,13 @@ void diago_hs_para(T* h,
     }
 
     para2d_local.init(lda, lda, max_nb, comm, false);
-    std::vector<T> h_local(para2d_local.ncloc() * para2d_local.nrloc());
-    std::vector<T> s_local(para2d_local.ncloc() * para2d_local.nrloc());
-    std::vector<T> wfc_2d(para2d_local.ncloc() * para2d_local.nrloc());
+    // The local block can exceed INT_MAX elements (issue #8342); keep the
+    // count in size_t so the vectors are not undersized by an int overflow.
+    const std::size_t local_size = static_cast<std::size_t>(para2d_local.ncloc())
+                                 * static_cast<std::size_t>(para2d_local.nrloc());
+    std::vector<T> h_local(local_size);
+    std::vector<T> s_local(local_size);
+    std::vector<T> wfc_2d(local_size);
 
     // distribute h and s to 2D
     // Cpxgemr2d is a legacy BLACS boundary that requires non-const descriptors.

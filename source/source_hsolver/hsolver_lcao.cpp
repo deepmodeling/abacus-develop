@@ -1,116 +1,115 @@
 #include "hsolver_lcao.h"
 
+#include "diag_sk_cut.h"
+
 #include "source_base/matrix_block.h"
 
 #ifdef __MPI
-#include "diago_scalapack.h"
 #include "source_base/module_external/scalapack_connector.h"
-#endif
-
-#include "diago_lapack.h"
-
-#ifdef __CUSOLVERMP
-#include "diago_cusolvermp.h"
-#endif
-
-#ifdef __ELPA
-#include "diago_elpa.h"
-#include "diago_elpa_native.h"
-#endif
-
-#ifdef __CUDA
-#include "diago_cusolver.h"
 #endif
 
 #ifdef __PEXSI
 #include "diago_pexsi.h"
+#include "source_estate/elecstate_lcao.h"
 #endif
 
 #include "source_base/module_device/device.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/timer.h"
-#include "source_estate/elecstate_lcao.h"
 #include "source_estate/module_dm/dm_from_psi.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_hsolver/parallel_k2d.h"
+
+#if defined(__CUDA) && defined(__MPI)
+#include "dm_cusolver.h"
+#endif
+
+#include <iostream>
 
 namespace hsolver
 {
 
 template <typename TK>
 void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
-                                   psi::Psi<TK>& psi,
-								   elecstate::ElecState* pes,
-								   module_dm::DensityMatrix<TK, double>& dm, // mohan add 2025-11-03
-								   Charge &chr,
-                                   const int nspin,
-                                   const double omega,
-                                   const bool skip_charge)
+                          psi::Psi<TK>& psi,
+                          elecstate::ElecState* pes,
+                          module_dm::DensityMatrix<TK, double>& dm,
+                          Charge& chr,
+                          const int nspin,
+                          const double omega,
+                          const bool skip_charge,
+                          DmToRho dm2rho)
 {
     ModuleBase::TITLE("HSolverLCAO", "solve");
     ModuleBase::timer::start("HSolverLCAO", "solve");
 
     if (this->method != "pexsi")
     {
-    #ifdef __MPI
-    #ifdef __CUDA
-        if (this->method == "cusolver" && this->world_nproc > 1)
+        bool dm_ready = false;
+#if defined(__CUDA) && defined(__MPI)
+        if (this->use_gpu && this->overlap_cutoff == 0.0)
         {
-            this->parakSolve_cusolver(hs, psi, pes);
-        }else 
-    #endif
-        if (this->kpar_lcao > 1
-            && (this->method == "genelpa" || this->method == "elpa" || this->method == "scalapack_gvx" || this->method == "lapack"))
+            const CusolverDmConfig config = {this->method, this->kpar_lcao, nspin, skip_charge,
+                                            this->world_rank, this->nbands};
+            dm_ready = solve_with_gpu_dm(hs, psi, pes, dm, this->ParaV, config);
+        }
+#endif
+        if (!dm_ready)
         {
-            this->parakSolve(hs, psi, pes, this->kpar_lcao, nspin);
-        } else
-    #endif
-        if (this->kpar_lcao == 1)
-        {
-            /// Loop over k points for solve Hamiltonian to eigenpairs(eigenvalues and eigenvectors).
-            for (int ik = 0; ik < psi.get_nk(); ++ik)
+#ifdef __MPI
+#ifdef __CUDA
+            if (this->method == "cusolver" && this->world_nproc > 1)
             {
-                /// H(k) and S(k) are all the eigensolvers need from the Hamiltonian
-                ModuleBase::MatrixBlock<TK> hk, sk;
-                hs.hs_at_k(ik, hk, sk);
+                this->parakSolve_cusolver(hs, psi, pes);
+            } else
+#endif
+            if (this->kpar_lcao > 1
+                && (this->method == "genelpa" || this->method == "elpa" || this->method == "scalapack_gvx" || this->method == "lapack"))
+            {
+                this->parakSolve(hs, psi, pes, this->kpar_lcao, nspin);
+            } else
+#endif
+            if (this->kpar_lcao == 1)
+            {
+                /// Loop over k points for solve Hamiltonian to eigenpairs(eigenvalues and eigenvectors).
+                for (int ik = 0; ik < psi.get_nk(); ++ik)
+                {
+                    /// H(k) and S(k) are all the eigensolvers need from the Hamiltonian
+                    ModuleBase::MatrixBlock<TK> hk;
+                    ModuleBase::MatrixBlock<TK> sk;
+                    hs.hs_at_k(ik, hk, sk);
 
-                /// find psi pointer for each k point
-                psi.fix_k(ik);
+                    /// find psi pointer for each k point
+                    psi.fix_k(ik);
 
-                /// solve eigenvector and eigenvalue for H(k)
-                this->hamiltSolvePsiK(hk, sk, psi, &(pes->ekb(ik, 0)));
+                    /// solve eigenvector and eigenvalue for H(k)
+                    double* eigenvalues = &pes->ekb(ik, 0);
+                    this->hamiltSolvePsiK(hk, sk, psi, eigenvalues, ik, nullptr);
+                }
             }
-        }
-        else
-        {
-            ModuleBase::WARNING_QUIT("HSolverLCAO::solve",
-                                     "This method and KPAR setting is not supported for lcao basis in ABACUS!");
-        }
+            else
+            {
+                ModuleBase::WARNING_QUIT("HSolverLCAO::solve",
+                                         "This method and KPAR setting is not supported for lcao basis in ABACUS!");
+            }
 
-        elecstate::calculate_weights(pes->ekb,
-                                     pes->wg,
-                                     pes->klist,
-                                     pes->eferm,
-                                     pes->f_en,
-                                     pes->nelec_spin,
-                                     this->nbands,
-                                     pes->skip_weights);
+            elecstate::calculate_weights(pes->ekb,
+                                         pes->wg,
+                                         pes->klist,
+                                         pes->eferm,
+                                         pes->f_en,
+                                         pes->nelec_spin,
+                                         this->nbands,
+                                         pes->skip_weights);
 
-        elecstate::calEBand(pes->ekb, pes->wg, pes->f_en);
-        module_dm::dm_from_psi(this->ParaV, pes->wg, psi, dm);
+            elecstate::calEBand(pes->ekb, pes->wg, pes->f_en);
+            module_dm::dm_from_psi(this->ParaV, pes->wg, psi, dm);
+        }
         dm.cal_dmr(-1);
-
         if (!skip_charge)
         {
-            // compute charge density from density matrix, mohan update 20251024
-            // delegate to ElecStateLCAO to keep the source_lcao dependency out of
-            // source_hsolver (mirrors the pexsi branch below and the PW psiToRho path)
-            dynamic_cast<elecstate::ElecStateLCAO<TK>*>(pes)->dmToRho(dm.get_dmr_vec(), nspin, &chr, omega);
-        }
-        else
-        {
-            // used in nscf calculation
+            dm2rho(dm.get_dmr_vec(), nspin, &chr, this->nelec, omega, false);
         }
     }
     else if (this->method == "pexsi")
@@ -138,55 +137,35 @@ void HSolverLCAO<TK>::solve(HSMatrix<TK>& hs,
 
 template <typename T>
 void HSolverLCAO<T>::hamiltSolvePsiK(ModuleBase::MatrixBlock<T>& hk,
-                                     ModuleBase::MatrixBlock<T>& sk,
-                                     psi::Psi<T>& psi,
-                                     double* eigenvalue)
+                                    ModuleBase::MatrixBlock<T>& sk,
+                                    psi::Psi<T>& psi,
+                                    double* eigenvalue,
+                                    const int kpoint,
+                                    const Parallel_Blkcyclic* pool)
 {
     ModuleBase::TITLE("HSolverLCAO", "hamiltSolvePsiK");
     ModuleBase::timer::start("HSolverLCAO", "hamiltSolvePsiK");
 
-    if (this->method == "scalapack_gvx")
+    const LcaoDiagOptions options{this->method, this->nlocal, this->nbands, this->use_gpu, pool, true};
+    if (this->overlap_cutoff > 0.0)
     {
-#ifdef __MPI
-        DiagoScalapack<T> sa(this->nlocal, this->nbands);
-        sa.diag(hk, sk, psi, eigenvalue);
-#endif
-    }
-#ifdef __ELPA
-    else if (this->method == "genelpa")
-    {
-        DiagoElpa<T> el(this->nlocal, this->nbands);
-        el.diag(hk, sk, psi, eigenvalue);
-    }
-    else if (this->method == "elpa")
-    {
-        DiagoElpaNative<T> el(this->nlocal, this->nbands, this->use_gpu);
-        el.diag(hk, sk, psi, eigenvalue);
-    }
-#endif
+        bool report = this->world_rank == 0;
+        if (pool != nullptr)
+        {
+            report = pool->irproc() == 0 && pool->icproc() == 0;
+        }
 #ifdef __CUDA
-    else if (this->method == "cusolver")
-    {
-        // Note: This branch will only be executed in the single-process case
-        DiagoCusolver<T> cu(this->nlocal, this->nbands);
-        cu.diag(hk, sk, psi, eigenvalue);
-    }
-#ifdef __CUSOLVERMP
-    else if (this->method == "cusolvermp")
-    {
-        DiagoCusolverMP<T> cm(this->nlocal, this->nbands);
-        cm.diag(hk, sk, psi, eigenvalue);
-    }
+        if (this->method == "cusolver")
+        {
+            report = true; // the GPU assigned to this k point owns the serial solve
+        }
 #endif
-#endif
-    else if (this->method == "lapack") // only for single core
-    {
-        DiagoLapack<T> la(this->nlocal, this->nbands);
-        la.diag(hk, sk, psi, eigenvalue);
+        std::ostream* log = report ? &std::cout : nullptr;
+        diag_sk_cut(hk, sk, psi, eigenvalue, options, kpoint, this->overlap_cutoff, log);
     }
     else
     {
-        ModuleBase::WARNING_QUIT("HSolverLCAO::solve", "This method is not supported for lcao basis in ABACUS!");
+        diag_lcao(hk, sk, psi, eigenvalue, options);
     }
 
     ModuleBase::timer::end("HSolverLCAO", "hamiltSolvePsiK");
@@ -242,7 +221,7 @@ void HSolverLCAO<T>::parakSolve(HSMatrix<T>& hs,
         /// global index of k point
         int ik_global = ik + k2d.get_pKpoints()->startk_pool[k2d.get_my_pool()];
         const int pool_local_rows = k2d.get_p2D_pool()->nrloc();
-        auto psi_pool = psi::Psi<T>(1, ncol_bands_pool, pool_local_rows, pool_local_rows, true);
+        psi::Psi<T> psi_pool = psi::Psi<T>(1, ncol_bands_pool, pool_local_rows, pool_local_rows, true);
         ModuleBase::Memory::record("HSolverLCAO::psi_pool", nrow * ncol_bands_pool * sizeof(T));
         if (ik_global < psi.get_nk() && ik < k2d.get_pKpoints()->nks_pool[k2d.get_my_pool()])
         {
@@ -256,34 +235,9 @@ void HSolverLCAO<T>::parakSolve(HSMatrix<T>& hs,
                                                                             (size_t)k2d.get_p2D_pool()->nrloc(),
                                                                             (size_t)k2d.get_p2D_pool()->ncloc(),
                                                                             k2d.get_p2D_pool()->desc()};
-            /// solve eigenvector and eigenvalue for H(k)
-            if (this->method == "scalapack_gvx")
-            {
-                DiagoScalapack<T> sa(this->nlocal, this->nbands);
-                sa.diag_pool(hk_pool, sk_pool, psi_pool, &(pes->ekb(ik_global, 0)), k2d.POOL_WORLD_K2D);
-            }
-            else if (this->method == "lapack")
-            {
-                DiagoLapack<T> la(this->nlocal, this->nbands);
-                la.diag_pool(hk_pool, sk_pool, psi_pool, &(pes->ekb(ik_global, 0)), k2d.POOL_WORLD_K2D);
-            }
-#ifdef __ELPA
-            else if (this->method == "genelpa")
-            {
-                DiagoElpa<T> el(this->nlocal, this->nbands);
-                el.diag_pool(hk_pool, sk_pool, psi_pool, &(pes->ekb(ik_global, 0)), k2d.POOL_WORLD_K2D);
-            }
-            else if (this->method == "elpa")
-            {
-                DiagoElpaNative<T> el(this->nlocal, this->nbands, this->use_gpu);
-                el.diag_pool(hk_pool, sk_pool, psi_pool, &(pes->ekb(ik_global, 0)), k2d.POOL_WORLD_K2D);
-            }
-#endif
-            else
-            {
-                ModuleBase::WARNING_QUIT("HSolverLCAO::solve",
-                                         "This type of eigensolver for k-parallelism diagnolization is not supported!");
-            }
+            double* eigenvalues = &pes->ekb(ik_global, 0);
+            const auto* pool = k2d.get_p2D_pool();
+            this->hamiltSolvePsiK(hk_pool, sk_pool, psi_pool, eigenvalues, ik_global, pool);
         }
         MPI_Barrier(MPI_COMM_WORLD);
         ModuleBase::timer::start("HSolverLCAO", "collect_psi");
@@ -291,10 +245,10 @@ void HSolverLCAO<T>::parakSolve(HSMatrix<T>& hs,
         {
             int source = k2d.get_pKpoints()->get_startpro_pool(ipool);
             MPI_Bcast(&(pes->ekb(ik_kpar[ipool], 0)), nbands, MPI_DOUBLE, source, MPI_COMM_WORLD);
-            constexpr int DESC_SIZE = 9;
-            int desc_pool[DESC_SIZE];
+            constexpr int DESCRIPTOR_ENTRY_COUNT = 9;
+            int desc_pool[DESCRIPTOR_ENTRY_COUNT];
             const int* const pool_descriptor = k2d.get_p2D_pool()->desc();
-            std::copy(pool_descriptor, pool_descriptor + DESC_SIZE, desc_pool);
+            std::copy(pool_descriptor, pool_descriptor + DESCRIPTOR_ENTRY_COUNT, desc_pool);
             if (k2d.get_my_pool() != ipool)
             {
                 desc_pool[1] = -1;
@@ -376,10 +330,10 @@ void HSolverLCAO<T>::parakSolve_cusolver(HSMatrix<T>& hs,
     const int nks = psi.get_nk();  // total number of k points
     const int nbands = this->ParaV->get_nbands();
     // Set the parallel storage scheme for the matrix and psi
-    BlockCyclicDistribution mat_para_global;    // store the info about how the origin matrix is distributed in parallel
-    BlockCyclicDistribution mat_para_local;     // store the info about how the matrix is distributed after collected from all processes
-    BlockCyclicDistribution psi_para_global;    // store the info about how the psi is distributed in parallel
-    BlockCyclicDistribution psi_para_local;     // store the info about how the psi is distributed before distributing to all processes
+    Parallel_Blkcyclic mat_para_global;    // store the info about how the origin matrix is distributed in parallel
+    Parallel_Blkcyclic mat_para_local;     // store the info about how the matrix is distributed after collected from all processes
+    Parallel_Blkcyclic psi_para_global;    // store the info about how the psi is distributed in parallel
+    Parallel_Blkcyclic psi_para_local;     // store the info about how the psi is distributed before distributing to all processes
 
     MPI_Comm self_comm;  // the communicator that only contains the current process itself
     MPI_Comm_split(MPI_COMM_WORLD, world_rank, 0, &self_comm);
@@ -389,12 +343,12 @@ void HSolverLCAO<T>::parakSolve_cusolver(HSMatrix<T>& hs,
     mat_para_global.init(nrow, ncol, nb2d, MPI_COMM_WORLD, false);
     psi_para_global.init(nrow, nbands, nb2d, MPI_COMM_WORLD, false);
     mat_para_local.init(nrow, ncol, nb2d, self_comm, false);
-    psi_para_local.init(nrow, ncol, nb2d, self_comm, false);
+    psi_para_local.init(nrow, nbands, nb2d, self_comm, false);
 
     std::vector<T> hk_mat; // temporary storage for H(k) matrix collected from all processes
     std::vector<T> sk_mat; // temporary storage for S(k) matrix collected from all processes
-    constexpr int DESC_SIZE = 9;
-    constexpr int DESC_ICTXT = 1;
+    constexpr int DESCRIPTOR_ENTRY_COUNT = 9;
+    constexpr int DESCRIPTOR_BLACS_CONTEXT_INDEX = 1;
     // In each iteration, we process total_active_ranks k-points.
     for(int ik_start = 0; ik_start < nks; ik_start += total_active_ranks)
     {
@@ -413,14 +367,14 @@ void HSolverLCAO<T>::parakSolve_cusolver(HSMatrix<T>& hs,
             }
             ModuleBase::MatrixBlock<T> hk_2D, sk_2D;
             hs.hs_at_k(ik, hk_2D, sk_2D);
-            int desc_tmp[DESC_SIZE];
+            int desc_tmp[DESCRIPTOR_ENTRY_COUNT];
             T* hk_local_ptr = hk_mat.data();
             T* sk_local_ptr = sk_mat.data();
             const int* const local_descriptor = mat_para_local.desc();
-            std::copy(local_descriptor, local_descriptor + DESC_SIZE, desc_tmp);
+            std::copy(local_descriptor, local_descriptor + DESCRIPTOR_ENTRY_COUNT, desc_tmp);
             if( !is_active)
             {
-                desc_tmp[DESC_ICTXT] = -1;
+                desc_tmp[DESCRIPTOR_BLACS_CONTEXT_INDEX] = -1;
             }
 
             Cpxgemr2d(nrow, ncol, hk_2D.p, 1, 1,
@@ -437,15 +391,15 @@ void HSolverLCAO<T>::parakSolve_cusolver(HSMatrix<T>& hs,
         psi::Psi<T> psi_local{};
         if(kpt_assigned != -1)
         {
-            psi_local.resize(1, ncol, nrow);
-            DiagoCusolver<T> cu(this->nlocal, this->nbands);
+            psi_local.resize(1, nbands, nrow);
             ModuleBase::MatrixBlock<T> hk_local = ModuleBase::MatrixBlock<T>{
                     hk_mat.data(), (size_t)nrow, (size_t)ncol,
                     mat_para_local.desc()};
             ModuleBase::MatrixBlock<T> sk_local = ModuleBase::MatrixBlock<T>{
                     sk_mat.data(), (size_t)nrow, (size_t)ncol,
                     mat_para_local.desc()};
-            cu.diag(hk_local, sk_local, psi_local, &(pes->ekb(kpt_assigned, 0)));
+            double* eigenvalues = &pes->ekb(kpt_assigned, 0);
+            this->hamiltSolvePsiK(hk_local, sk_local, psi_local, eigenvalues, kpt_assigned, nullptr);
         }
 
         // transfer the eigenvectors and eigenvalues to all processes
@@ -453,10 +407,10 @@ void HSolverLCAO<T>::parakSolve_cusolver(HSMatrix<T>& hs,
         {
             int root = active_ranks[ik % total_active_ranks];
             MPI_Bcast(&(pes->ekb(ik, 0)), nbands, MPI_DOUBLE, root, MPI_COMM_WORLD);
-            int desc_pool[DESC_SIZE];
+            int desc_pool[DESCRIPTOR_ENTRY_COUNT];
             const int* const psi_local_descriptor = psi_para_local.desc();
             std::copy(psi_local_descriptor,
-                      psi_local_descriptor + DESC_SIZE,
+                      psi_local_descriptor + DESCRIPTOR_ENTRY_COUNT,
                       desc_pool);
             T* psi_local_ptr = nullptr;
             if (world_rank != root)

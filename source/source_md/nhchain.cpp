@@ -6,18 +6,21 @@
 #endif
 #include "source_base/timer.h"
 
-Nose_Hoover::Nose_Hoover(const MD_para& mdp_in,
-                         const bool cal_stress_in,
-                         const bool init_vel,
-                         const int my_rank_in,
-                         MDCell& mdcell_in)
+#include <sstream>
+
+Nose_Hoover::Nose_Hoover(
+    const MD_para &mdp_in,
+    const bool cal_stress_in,
+    const bool init_vel,
+    const int my_rank_in,
+    MDCell &mdcell_in)
     : MD_base(mdp_in, cal_stress_in, init_vel, my_rank_in, mdcell_in)
 {
     const double unit_transform = ModuleBase::HARTREE_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
 
     md_tfreq = mdp.md_tfreq * ModuleBase::AU_to_FS;
 
-    assert(unit_transform>0.0);
+    assert(unit_transform > 0.0);
 
     md_pfirst = mdp.md_pfirst / unit_transform;
     md_plast = mdp.md_plast / unit_transform;
@@ -64,7 +67,7 @@ Nose_Hoover::Nose_Hoover(const MD_para& mdp_in,
          */
         else if (mdp.md_pmode == "tri")
         {
-            const ModuleBase::Matrix3& latvec = mdcell.latvec();
+            const ModuleBase::Matrix3 &latvec = mdcell.latvec();
             if (latvec.e12 || latvec.e13 || latvec.e23)
             {
                 ModuleBase::WARNING_QUIT("Nose_Hoover", "the lattice must be lower-triangular when md_pmode == tri!");
@@ -95,7 +98,7 @@ Nose_Hoover::Nose_Hoover(const MD_para& mdp_in,
 
     tdof = MD_func::global_dof(mdcell);
 
-    assert(mdp.md_tchain>0);
+    assert(mdp.md_tchain > 0);
 
     /// allocate thermostats coupled with particles
     mass_eta = new double[mdp.md_tchain];
@@ -159,12 +162,12 @@ Nose_Hoover::~Nose_Hoover()
     }
 }
 
-void Nose_Hoover::setup(ModuleESolver::ESolver* p_esolver, const std::string& global_readin_dir, DomainDecomposition& decomp)
+void Nose_Hoover::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("Nose_Hoover", "setup");
     ModuleBase::timer::start("Nose_Hoover", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
 
     /// determine target temperature
     t_target = MD_func::target_temp(step_ + step_rst_, mdp.md_nstep, md_tfirst, md_tlast);
@@ -214,7 +217,7 @@ void Nose_Hoover::setup(ModuleESolver::ESolver* p_esolver, const std::string& gl
     return;
 }
 
-void Nose_Hoover::first_half(std::ofstream& ofs)
+void Nose_Hoover::first_half(std::ofstream &ofs)
 {
     ModuleBase::TITLE("Nose_Hoover", "first_half");
     ModuleBase::timer::start("Nose_Hoover", "first_half");
@@ -253,6 +256,7 @@ void Nose_Hoover::first_half(std::ofstream& ofs)
     /// perform half-step update of vel due to atomic force
     MD_base::update_vel();
 
+    const ModuleBase::Matrix3 initial_inverse = mdcell.GT();
     if (npt_flag)
     {
         /// perform half-step update of volume
@@ -266,13 +270,35 @@ void Nose_Hoover::first_half(std::ofstream& ofs)
     {
         /// perform half-step update of volume
         update_volume(ofs);
+
+        const double default_pfreq = mdp.default_pfreq();
+        if (my_rank == 0 && mdp.md_pfreq > default_pfreq)
+        {
+            // With lattice vectors in rows, a Cartesian row vector transforms as r_new = r_old * deformation.
+            const ModuleBase::Matrix3 deformation = initial_inverse * mdcell.latvec();
+            const ModuleBase::Matrix3 identity;
+            const ModuleBase::Matrix3 change = deformation - identity;
+            const double max_change = change.to_matrix().absmax();
+            const double volume_ratio = std::abs(deformation.Det());
+            if (max_change > 0.01 && std::isfinite(max_change) && std::isfinite(volume_ratio))
+            {
+                std::ostringstream warning;
+                warning << "WARNING: Large NPT cell deformation at MD step " << step_ + step_rst_ + 1
+                        << ": max component change = " << 100 * max_change << "%, V_new/V_old = " << volume_ratio
+                        << ". Check md_pfreq = " << mdp.md_pfreq << " fs^-1 (default " << default_pfreq
+                        << " fs^-1 for md_dt = " << mdp.md_dt
+                        << " fs). Check the initial lattice and atomic positions. Consider relaxation before NPT.";
+                const std::string message = warning.str();
+                ofs << message << std::endl;
+                std::cout << message << std::endl;
+            }
+        }
     }
 
     ModuleBase::timer::end("Nose_Hoover", "first_half");
 
     return;
 }
-
 
 void Nose_Hoover::second_half()
 {
@@ -317,13 +343,9 @@ void Nose_Hoover::second_half()
     return;
 }
 
+void Nose_Hoover::print_md(std::ofstream &ofs, const bool &cal_stress) { MD_base::print_md(ofs, cal_stress); }
 
-void Nose_Hoover::print_md(std::ofstream& ofs, const bool& cal_stress)
-{
-    MD_base::print_md(ofs, cal_stress);
-}
-
-void Nose_Hoover::write_restart(const std::string& global_out_dir)
+void Nose_Hoover::write_restart(const std::string &global_out_dir)
 {
     if (!my_rank)
     {
@@ -373,7 +395,7 @@ void Nose_Hoover::write_restart(const std::string& global_out_dir)
 #endif
 }
 
-void Nose_Hoover::restart(const std::string& global_readin_dir)
+void Nose_Hoover::restart(const std::string &global_readin_dir)
 {
     bool ok = true;
     bool ok2 = true;
@@ -555,7 +577,10 @@ void Nose_Hoover::particle_thermo()
     }
 
     /// rescale velocity due to thermostats
-    for (LocalAtom& atom : mdcell.owned_atoms()) atom.vel *= scale;
+    for (LocalAtom &atom : mdcell.owned_atoms())
+    {
+        atom.vel *= scale;
+    }
 }
 
 void Nose_Hoover::baro_thermo()
@@ -608,7 +633,17 @@ void Nose_Hoover::baro_thermo()
 
             /// update rescale factor of lattice velocity
             scale *= exp(-v_peta[0] * delta / 2.0);
+            if (!std::isfinite(scale) || scale <= 0.0)
+            {
+                 ModuleBase::WARNING_QUIT("Nose_Hoover::baro_thermo",
+                                          "Invalid NPT barostat velocity scale. Check md_pfreq and md_dt.");
+            }
             kecurrent = ke_omega * scale * scale;
+            if (!std::isfinite(kecurrent))
+            {
+                 ModuleBase::WARNING_QUIT("Nose_Hoover::baro_thermo",
+                                          "Non-finite NPT barostat kinetic energy. Check md_pfreq and md_dt.");
+            }
 
             /// propogate g_peta
             g_peta[0] = (kecurrent - lkt_press) / mass_peta[0];
@@ -623,7 +658,7 @@ void Nose_Hoover::baro_thermo()
                 factor = exp(-v_peta[m + 1] * delta / 8.0);
                 v_peta[m] *= factor;
                 g_peta[m] = (mass_peta[m - 1] * v_peta[m - 1] * v_peta[m - 1] - t_target) / mass_peta[m];
-                v_peta[m] += g_eta[m] * delta / 4.0;
+                v_peta[m] += g_peta[m] * delta / 4.0;
                 v_peta[m] *= factor;
             }
         }
@@ -649,10 +684,16 @@ void Nose_Hoover::update_baro()
     else
     {
         ModuleBase::matrix t_vector(3, 3);
-        for (const LocalAtom& atom : mdcell.owned_atoms())
+        for (const LocalAtom &atom : mdcell.owned_atoms())
+        {
             for (int i = 0; i < 3; ++i)
+            {
                 for (int j = 0; j < 3; ++j)
+                {
                     t_vector(i, j) += atom.mass * atom.vel[i] * atom.vel[j];
+                }
+            }
+        }
 #ifdef __MPI
         MPI_Allreduce(MPI_IN_PLACE, t_vector.c, t_vector.nr * t_vector.nc, MPI_DOUBLE, MPI_SUM, mdcell.communicator());
 #endif
@@ -700,7 +741,7 @@ void Nose_Hoover::vel_baro()
         factor[i] = exp(-(v_omega[i] + mtk_term) * md_dt / 4);
     }
 
-    for (LocalAtom& atom : mdcell.owned_atoms())
+    for (LocalAtom &atom : mdcell.owned_atoms())
     {
         for (int j = 0; j < 3; ++j)
         {
@@ -724,7 +765,7 @@ void Nose_Hoover::vel_baro()
     }
 }
 
-void Nose_Hoover::update_volume(std::ofstream& ofs)
+void Nose_Hoover::update_volume(std::ofstream &ofs)
 {
     double factor = 0.0;
     ModuleBase::Matrix3 latvec = mdcell.latvec();
@@ -814,7 +855,8 @@ void Nose_Hoover::update_volume(std::ofstream& ofs)
         latvec.e31 *= factor;
     }
 
-    mdcell.set_lattice_vectors(latvec);
+    const double lat0 = mdcell.lat0();
+    mdcell.set_lattice_geometry(latvec, lat0);
     mdcell.refresh_cart_from_frac();
     static_cast<void>(ofs);
 }

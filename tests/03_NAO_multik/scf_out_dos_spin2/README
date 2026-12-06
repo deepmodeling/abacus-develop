@@ -1,1 +1,3 @@
-FM states of Fe with 2*2*2 kpoints
+Test DOS output (out_dos=2) for ferromagnetic Fe, nspin=2.
+System Fe2 (2 atoms); calc=scf, nspin=2, symmetry=1, ecutwfc=10, Gamma 1x2x1.
+Files - refs: dos.ref, result.ref.

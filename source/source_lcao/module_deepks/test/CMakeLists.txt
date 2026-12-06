@@ -38,6 +38,7 @@ set(DEEPKS_UNIT_COMMON_SOURCES
     ../../../source_cell/sep_cell.cpp
     ../../../source_cell/soc.cpp
     ../../../source_cell/read_pp_ucell.cpp
+    ../../../source_cell/ucell_io.cpp
     ../../../source_estate/param_update.cpp
     ../../../source_cell/cal_wfc.cpp
     ../../../source_cell/read_orb.cpp
@@ -69,12 +70,12 @@ set(DEEPKS_UNIT_COMMON_SOURCES
     ../../module_operator_lcao/deepks_lcao.cpp
     ../../module_operator_lcao/operator_lcao.cpp
     ../../../source_hamilt/operator.cpp
-    ../../../source_io/module_hs/pos_op_mat.cpp
-    ../../../source_io/module_hs/pos_op_basis.cpp
-    ../../../source_io/module_hs/pos_op_calc.cpp
-    ../../../source_io/module_hs/pos_op_writer.cpp
+    ../../../source_lcao/module_op/pos_op_mat.cpp
+    ../../../source_lcao/module_op/pos_op_basis.cpp
+    ../../../source_lcao/module_op/pos_op_calc.cpp
+    ../../../source_lcao/module_op/pos_op_writer.cpp
     ../../../source_io/module_hs/lat_r_csr.cpp
-    ../../../source_io/module_hs/pos_op_csr.cpp
+    ../../../source_lcao/module_op/pos_op_csr.cpp
     ../../module_rt/radial_interpolation.cpp
     ../../module_rt/snap_proj_half_tddft.cpp
     ../../module_rt/snap_pha_half_tddft.cpp
@@ -89,12 +90,15 @@ if(ENABLE_COVERAGE)
   add_coverage(deepks_unit_support)
 endif()
 
+# Link only the DeePKS objects used by these numerical tests.
+add_library(deepks_unit_numerics STATIC $<TARGET_OBJECTS:deepks>)
+
 set(DEEPKS_UNIT_LIBS
     deepks_unit_support
     base
     device
     parameter
-    deepks
+    deepks_unit_numerics
     psi
     planewave
     neighbor
@@ -113,23 +117,19 @@ set(DEEPKS_UNIT_DESCRIPTOR_SOURCES ${DEEPKS_UNIT_PDM_SOURCES}
                                    deepks_test_descriptor.cpp)
 set(DEEPKS_UNIT_GDMX_SOURCES ${DEEPKS_UNIT_PDM_SOURCES} deepks_test_gdmx.cpp)
 set(DEEPKS_UNIT_GVX_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
-                            deepks_test_gdmx.cpp deepks_test_gvx.cpp)
-set(DEEPKS_UNIT_GDMEPSL_SOURCES ${DEEPKS_UNIT_PDM_SOURCES}
-                                deepks_test_gdmepsl.cpp)
-set(DEEPKS_UNIT_GVEPSL_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
-                               deepks_test_gdmepsl.cpp deepks_test_gvepsl.cpp)
+                            deepks_test_gdmx.cpp)
+set(DEEPKS_UNIT_GDMEPSL_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES})
+set(DEEPKS_UNIT_GVEPSL_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES})
 set(DEEPKS_UNIT_ORBPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                                deepks_test_orbpre.cpp)
 set(DEEPKS_UNIT_VDPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                               deepks_test_vdpre.cpp)
-set(DEEPKS_UNIT_VDRPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
-                               deepks_test_vdrpre.cpp)
+set(DEEPKS_UNIT_VDRPRE_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES})
 set(DEEPKS_UNIT_EDELTA_SOURCES ${DEEPKS_UNIT_DESCRIPTOR_SOURCES}
                                deepks_test_edelta.cpp)
 set(DEEPKS_UNIT_E_DELTABANDS_SOURCES ${DEEPKS_UNIT_EDELTA_SOURCES}
                                      deepks_test_e_deltabands.cpp)
-set(DEEPKS_UNIT_FORCE_STRESS_DELTA_SOURCES ${DEEPKS_UNIT_EDELTA_SOURCES}
-                                           deepks_test_force_stress_delta.cpp)
+set(DEEPKS_UNIT_FORCE_STRESS_DELTA_SOURCES ${DEEPKS_UNIT_EDELTA_SOURCES})
 set(DEEPKS_UNIT_O_DELTA_SOURCES ${DEEPKS_UNIT_E_DELTABANDS_SOURCES}
                                 deepks_test_o_delta.cpp)
 
@@ -139,6 +139,14 @@ function(configure_deepks_unit_target TARGET_NAME CHECK_NAME CASE_DIR)
     PRIVATE DEEPKS_UT_CHECK_NAME="${CHECK_NAME}"
             DEEPKS_UT_CASE_DIR="${CASE_DIR}"
             DEEPKS_UT_RUNNER=run_deepks_unit_${CHECK_NAME})
+  if(CHECK_NAME MATCHES "^(gdmepsl|gvepsl|gvx|vdrpre|force_stress_delta)$")
+    set_tests_properties(
+      ${TARGET_NAME}
+      PROPERTIES
+        ENVIRONMENT
+        "ABACUS_DEEPKS_TEST_REFERENCES=${CMAKE_CURRENT_BINARY_DIR}/../unittests/support"
+    )
+  endif()
   if("${CHECK_NAME}" STREQUAL "phialpha_grid_zero_field")
     target_compile_definitions(${TARGET_NAME}
                                PRIVATE DEEPKS_UT_MODERN_ORBITAL_READER=1)

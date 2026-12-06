@@ -21,6 +21,10 @@ struct OccmatOutputCfg
     /// to avoid touching an empty l_channel vector. This honours the
     /// documented contract that out_occ_mat only takes effect for DFT+U.
     int dft_plus_u;
+    /// Output layout mode (INPUT parameter out_app_flag). When it equals 2,
+    /// occupation-matrix files are placed in the OCC/ sub-directory of the
+    /// OUT directory; otherwise they stay in the OUT directory itself.
+    int out_app_flag;
 };
 
 /// Electronic-step metadata recorded in an occupation-matrix snapshot.
@@ -36,12 +40,14 @@ struct OccmatStepInfo
 enum OccmatSocLayout
 {
     /// 4 contiguous Pauli-component blocks [charge, sigma_x, sigma_y, sigma_z],
-    /// each (2l+1)x(2l+1); used by the PW path
+    /// each (2l+1)x(2l+1); used by PW and LCAO dft_plus_u=1
     SOC_LAYOUT_PAULI,
     /// real symmetric matrix in spin basis (m + spin-polarization index);
-    /// imaginary parts are not stored; used by the LCAO path
+    /// imaginary parts are not stored; used by LCAO dft_plus_u=2
     SOC_LAYOUT_SPIN_BASIS_REAL
 };
+
+OccmatSocLayout lcao_soc_layout(int dft_plus_u);
 
 } // namespace DFTU_BASE
 

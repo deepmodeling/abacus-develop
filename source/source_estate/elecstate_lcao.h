@@ -29,8 +29,6 @@ class ElecStateLCAO : public ElecState
     static int out_wfc_lcao;
     static bool need_psi_grid;
 
-    double get_spin_constrain_energy() override;
-
     // use for pexsi
 
     /**
@@ -43,23 +41,6 @@ class ElecStateLCAO : public ElecState
 			std::vector<TK*> edm_pexsi,
 			module_dm::DensityMatrix<TK, double>* dm,
 			const double omega);
-
-    /**
-     * @brief calculate electronic charge density from the density matrix (DMR)
-     *
-     * Thin wrapper over LCAO_domain::dm2rho so that HSolverLCAO delegates the
-     * charge-density calculation through the ElecState interface, mirroring the
-     * plane-wave path (ElecStatePW::psiToRho) and the pexsi branch above. This
-     * keeps the source_lcao dependency out of source_hsolver.
-     *
-     * @param omega current unit-cell volume (ucell.omega). Must not be
-     *        rhopw->omega, which is stale in variable-cell calculations.
-     */
-    void dmToRho(std::vector<hamilt::HContainer<double>*>& dmr,
-                 int nspin,
-                 Charge* chr,
-                 const double omega,
-                 bool skip_charge = false);
 
 };
 

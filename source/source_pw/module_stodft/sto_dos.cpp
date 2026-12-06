@@ -1,5 +1,6 @@
 #include "sto_dos.h"
 
+#include "source_base/fs_compat.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -78,7 +79,8 @@ void Sto_DOS<FPTYPE, Device>::decide_param(const int& dos_nche,
 }
 
 template <typename FPTYPE, typename Device>
-void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, const int npart)
+void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, const int npart,
+                                     const std::string& out_dir, const int istep, const int out_app_flag)
 {
     ModuleBase::TITLE("Sto_DOS", "caldos");
     ModuleBase::timer::start("Sto_DOS", "caldos");
@@ -242,8 +244,23 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
     #endif
     if (GlobalV::MY_RANK == 0)
     {
-        std::string dosfile = PARAM.globalv.global_out_dir + "dos_sdft.txt";
+        if (!ModuleBase::ensure_directory(out_dir))
+        {
+            ModuleBase::WARNING("Sto_DOS::caldos", "Cannot create output directory: " + out_dir);
+        }
+        // Modes 0 and 1 reuse the fixed name (this final-only output writes once),
+        // while mode 2 embeds the ionic step like the other DOS files.
+        std::string dosfile = out_dir + "dos_sdft";
+        if (out_app_flag == 2)
+        {
+            dosfile += "g" + std::to_string(istep + 1);
+        }
+        dosfile += ".txt";
         ofsdos.open(dosfile.c_str());
+        if (!ofsdos.is_open())
+        {
+            ModuleBase::WARNING("Sto_DOS::caldos", "Cannot open DOS file: " + dosfile);
+        }
         double maxerror = 0;
         double sum = 0;
 
@@ -263,10 +280,14 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
             ofsdos << std::setw(20) << emin + ie * de << std::setw(20) << dos << std::setw(20) << sum * de
                    << std::setw(20) << tmperror << std::endl;
         }
+        ofsdos.close();
+        if (ofsdos.fail())
+        {
+            ModuleBase::WARNING("Sto_DOS::caldos", "Failed writing DOS file: " + dosfile);
+        }
         std::cout << std::endl;
         std::cout << "Finish DOS" << std::endl;
         std::cout << std::scientific << "DOS max absolute Chebyshev Error: " << maxerror << std::endl;
-        ofsdos.close();
     }
     ModuleBase::timer::end("Sto_DOS", "DOS Loop");
     ModuleBase::timer::end("Sto_DOS", "caldos");

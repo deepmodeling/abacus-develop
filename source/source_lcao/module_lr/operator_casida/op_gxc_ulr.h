@@ -37,13 +37,13 @@ namespace LR
             const Grid_Driver& gd,
             const K_Vectors& kv,
             const Parallel_Orbitals& pmat,
-            const BlockCyclicDistribution& pc,
+            const Parallel_Blkcyclic& pc,
             const psi::Psi<T>& psi_ks,
             const std::vector<int>& nocc,
             const std::vector<int>& nvirt,
             const int naos,
-            const std::vector<BlockCyclicDistribution>& pX,       ///< layout of the X blocks (always VO)
-            const std::vector<BlockCyclicDistribution>& pout,     ///< layout of the output blocks (VO or OO)
+            const std::vector<Parallel_Blkcyclic>& pX,       ///< layout of the X blocks (always VO)
+            const std::vector<Parallel_Blkcyclic>& pout,     ///< layout of the output blocks (VO or OO)
             const LR_Util::MO_TYPE mo_type,
             const T factor,
             const int& nspin,
@@ -77,7 +77,7 @@ namespace LR
 #ifdef __MPI
                 dmk[is] = cal_dm_trans_pblas(X_full + off_x[is], pX_[is], psi_spin_[is], pc_,
                     naos_, nocc_[is], nvirt_[is], pmat_.para_2d());
-                for (auto& t: dmk[is])
+                for (container::Tensor& t: dmk[is])
                 {
                     LR_Util::matsym(t.template data<T>(), naos_, pmat_.para_2d());
                 }
@@ -112,7 +112,7 @@ namespace LR
                 this->hR_->set_zero();
                 ModuleGint::cal_gint_vl(v2.c, this->hR_.get());
                 std::vector<ct::Tensor> v_2d(nk_, LR_Util::newTensor<T>({ pmat_.para_2d().ncloc(), pmat_.para_2d().nrloc() }));
-                for (auto& v: v_2d)
+                for (container::Tensor& v: v_2d)
                 {
                     v.zero();
                 }
@@ -140,14 +140,14 @@ namespace LR
         const Grid_Driver& gd_;
         const K_Vectors& kv_;
         const Parallel_Orbitals& pmat_;
-        const BlockCyclicDistribution& pc_;
+        const Parallel_Blkcyclic& pc_;
         const psi::Psi<T>& psi_ks_;
         std::vector<psi::Psi<T>> psi_spin_;
         const std::vector<int>& nocc_;
         const std::vector<int>& nvirt_;
         const int naos_ = 1;
-        const std::vector<BlockCyclicDistribution>& pX_;
-        const std::vector<BlockCyclicDistribution>& pout_;
+        const std::vector<Parallel_Blkcyclic>& pX_;
+        const std::vector<Parallel_Blkcyclic>& pout_;
         std::vector<double> orb_cutoff_;
         const LR_Util::MO_TYPE mo_type_ = LR_Util::VO;
         const T factor_ = T(1);

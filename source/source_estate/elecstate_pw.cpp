@@ -12,11 +12,33 @@
 #include "source_estate/uspp_density.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
 
 namespace elecstate
 {
+
+namespace
+{
+template <typename Real, typename Device>
+void accumulate_k_density(Real** source,
+                          double** target,
+                          const int nspin,
+                          const int nrxx,
+                          const bool first,
+                          std::vector<double>& buffer)
+{
+    for (int is = 0; is < nspin; ++is)
+    {
+        base_device::memory::cast_memory_op<double, Real, base_device::DEVICE_CPU, Device>()(
+            buffer.data(), source[is], nrxx);
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            target[is][ir] = first ? buffer[ir] : target[is][ir] + buffer[ir];
+        }
+        base_device::memory::set_memory_op<Real, Device>()(source[is], 0, nrxx);
+    }
+}
+} // namespace
 
 template <typename T, typename Device>
 ElecStatePW<T, Device>::ElecStatePW(ModulePW::PW_Basis_K* wfc_basis_in,
@@ -48,7 +70,7 @@ ElecStatePW<T, Device>::~ElecStatePW()
             delmem_complex_op()(this->rhog_data);
             delete[] this->rhog;
         }
-        if (XC_Functional::get_func_type() == 3 || PARAM.inp.out_elf[0] > 0)
+        if (XC_Functional::get_ked_flag() || PARAM.inp.out_elf[0] > 0)
         {
             delmem_var_op()(this->kin_r_data);
             delete[] this->kin_r;
@@ -56,13 +78,6 @@ ElecStatePW<T, Device>::~ElecStatePW()
     }
     delmem_complex_op()(this->wfcr);
     delmem_complex_op()(this->wfcr_another_spin);
-}
-
-template <typename T, typename Device>
-double ElecStatePW<T, Device>::get_spin_constrain_energy()
-{
-    spinconstrain::SpinConstrain<std::complex<double>>& sc = spinconstrain::SpinConstrain<std::complex<double>>::getScInstance();
-    return sc.cal_escon();
 }
 
 template <typename T, typename Device>
@@ -90,7 +105,7 @@ void ElecStatePW<T, Device>::init_rho_data()
                 this->rhog[ii] = this->rhog_data + ii * this->charge->rhopw->npw;
             }
         }
-        if (XC_Functional::get_func_type() == 3 || PARAM.inp.out_elf[0] > 0)
+        if (XC_Functional::get_ked_flag() || PARAM.inp.out_elf[0] > 0)
         {
             this->kin_r = new Real*[this->charge->nspin];
             resmem_var_op()(this->kin_r_data, this->charge->nspin * this->charge->nrxx);
@@ -107,13 +122,17 @@ void ElecStatePW<T, Device>::init_rho_data()
         {
             this->rhog = reinterpret_cast<T**>(this->charge->rhog);
         }
-        if (XC_Functional::get_func_type() == 3 || PARAM.inp.out_elf[0] > 0)
+        if (XC_Functional::get_ked_flag() || PARAM.inp.out_elf[0] > 0)
         {
             this->kin_r = reinterpret_cast<Real**>(this->charge->kin_r);
         }
     }
-    resmem_complex_op()(this->wfcr, this->basis->nmaxgr, "ElecSPW::wfcr");
-    resmem_complex_op()(this->wfcr_another_spin, this->basis->nrxx, "ElecSPW::wfcr_a");
+    // FFT work buffers follow the wavefunction grid, including when the density grid is denser.
+    // nmaxgr is max(npw, nrxx) for this complex buffer, which holds both reciprocal and real-space wavefunction data.
+    int grid_size = this->basis->nmaxgr;
+    int spin_grid_size = this->basis->nrxx;
+    resmem_complex_op()(this->wfcr, grid_size, "ElecSPW::wfcr");
+    resmem_complex_op()(this->wfcr_another_spin, spin_grid_size, "ElecSPW::wfcr_a");
     this->init_rho = true;
 }
 
@@ -125,12 +144,12 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
 
     this->init_rho_data();
 
-    for (int is = 0; is < PARAM.inp.nspin; is++)
+    for (int is = 0; is < this->charge->nspin; is++)
     {
         // denghui replaced at 20221110
         // ModuleBase::GlobalFunc::ZEROS(this->rho[is], this->charge->nrxx);
         setmem_var_op()(this->rho[is], 0, this->charge->nrxx);
-        if (XC_Functional::get_func_type() == 3)
+        if (XC_Functional::get_ked_flag())
         {
             // ModuleBase::GlobalFunc::ZEROS(this->charge->kin_r[is], this->charge->nrxx);
             setmem_var_op()(this->kin_r[is], 0, this->charge->nrxx);
@@ -146,16 +165,6 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
     const bool sum_k_in_double = std::is_same<Real, float>::value
                                  && std::is_same<Device, base_device::DEVICE_GPU>::value;
     std::vector<double> buffer(sum_k_in_double ? this->charge->nrxx : 0);
-    const auto accumulate_k = [&](Real** source, double** target, const bool first)
-    {
-        for (int is = 0; is < this->charge->nspin; ++is)
-        {
-            castmem_var_d2h_op()(buffer.data(), source[is], this->charge->nrxx);
-            for (int ir = 0; ir < this->charge->nrxx; ++ir)
-                target[is][ir] = first ? buffer[ir] : target[is][ir] + buffer[ir];
-            setmem_var_op()(source[is], 0, this->charge->nrxx);
-        }
-    };
 
     for (int ik = 0; ik < psi.get_nk(); ++ik)
     {
@@ -163,25 +172,33 @@ void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi)
         this->updateRhoK(psi);
         if (sum_k_in_double)
         {
-            accumulate_k(this->rho, this->charge->rho, ik == 0);
-            if (XC_Functional::get_func_type() == 3)
-                accumulate_k(this->kin_r, this->charge->kin_r, ik == 0);
+            accumulate_k_density<Real, Device>(
+                this->rho, this->charge->rho, this->charge->nspin, this->charge->nrxx, ik == 0, buffer);
+            if (XC_Functional::get_ked_flag())
+            {
+                accumulate_k_density<Real, Device>(
+                    this->kin_r, this->charge->kin_r, this->charge->nspin, this->charge->nrxx, ik == 0, buffer);
+            }
         }
     }
 
     if ((!sum_k_in_double || psi.get_nk() == 0)
         && (PARAM.inp.device == "gpu" || PARAM.inp.precision == "single"))
     {
-        for (int ii = 0; ii < PARAM.inp.nspin; ii++)
+        for (int ii = 0; ii < this->charge->nspin; ii++)
         {
             castmem_var_d2h_op()(this->charge->rho[ii], this->rho[ii], this->charge->nrxx);
-            if (XC_Functional::get_func_type() == 3)
+            if (XC_Functional::get_ked_flag())
             {
                 castmem_var_d2h_op()(this->charge->kin_r[ii], this->kin_r[ii], this->charge->nrxx);
             }
         }
     }
 
+    if (this->charge->meta_gga)
+    {
+        this->tau_to_dense();
+    }
     this->add_usrho(psi);
     this->parallelK();
     ModuleBase::timer::end("ElecStatePW", "psiToRho");
@@ -234,56 +251,52 @@ void ElecStatePW<T, Device>::rhoBandK(const psi::Psi<T, Device>& psi)
         int npwx = npw / 2;
         for (int ibnd = 0; ibnd < nbands; ibnd++)
         {
-            ///
-            /// only occupied band should be calculated.
-            /// be care of when smearing_sigma is large, wg would less than 0
-            ///
+            const Real w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
+            /// Negative smearing weights contribute; only exact zeros are omitted.
+            if (w1 == 0.0)
+            {
+                continue;
+            }
 
             this->basis->recip_to_real(this->ctx, &psi(ibnd, 0), this->wfcr, ik);
 
             this->basis->recip_to_real(this->ctx, &psi(ibnd, npwx), this->wfcr_another_spin, ik);
 
-            const auto w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
-
-            if (w1 != 0.0)
-            {
-                // replaced by denghui at 20221110
-                elecstate_pw_op()(this->ctx,
-                                  PARAM.globalv.domag,
-                                  PARAM.globalv.domag_z,
-                                  this->basis->nrxx,
-                                  this->charge->nrxx,
-                                  w1,
-                                  this->rho,
-                                  this->wfcr,
-                                  this->wfcr_another_spin);
-            }
+            // replaced by denghui at 20221110
+            elecstate_pw_op()(this->ctx,
+                              PARAM.globalv.domag,
+                              PARAM.globalv.domag_z,
+                              this->basis->nrxx,
+                              this->charge->nrxx,
+                              w1,
+                              this->rho,
+                              this->wfcr,
+                              this->wfcr_another_spin);
         }
     }
     else
     {
         for (int ibnd = 0; ibnd < nbands; ibnd++)
         {
-            ///
-            /// only occupied band should be calculated.
-            ///
+            const Real w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
+            if (w1 == 0.0)
+            {
+                continue;
+            }
 
             this->basis->recip_to_real(this->ctx, &psi(ibnd, 0), this->wfcr, ik);
 
-            const auto w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
-
-            if (w1 != 0.0)
-            {
-                // replaced by denghui at 20221110
-                elecstate_pw_op()(this->ctx, current_spin, this->basis->nrxx, this->charge->nrxx, w1, this->rho, this->wfcr);
-            }
+            // replaced by denghui at 20221110
+            elecstate_pw_op()(this->ctx, current_spin, this->basis->nrxx, this->charge->nrxx, w1, this->rho, this->wfcr);
 
             // kinetic energy density
-            if (XC_Functional::get_func_type() == 3)
+            if (XC_Functional::get_ked_flag())
             {
                 for (int j = 0; j < 3; j++)
                 {
-                    setmem_complex_op()(this->wfcr, 0, this->charge->nrxx);
+                    // Taoni fix 20261205: Clear wfcr using its allocated size.
+                    // charge->nrxx can exceed this size on a double grid.
+                    setmem_complex_op()(this->wfcr, 0, this->basis->nmaxgr);
 
                     meta_op()(this->ctx,
                               ik,
@@ -298,7 +311,8 @@ void ElecStatePW<T, Device>::rhoBandK(const psi::Psi<T, Device>& psi)
 
                     this->basis->recip_to_real(this->ctx, this->wfcr, this->wfcr, ik);
 
-                    elecstate_pw_op()(this->ctx, current_spin, this->charge->nrxx, this->charge->nrxx, w1, this->kin_r, this->wfcr);
+                    // Taoni fix 20261204: Derivatives use the smooth grid; kin_r retains the dense-grid spin stride.
+                    elecstate_pw_op()(this->ctx, current_spin, this->basis->nrxx, this->charge->nrxx, w1, this->kin_r, this->wfcr);
                 }
             }
         }

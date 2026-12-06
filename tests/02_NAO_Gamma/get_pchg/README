@@ -1,2 +1,3 @@
-Obtain the charge density for selected states via the 'calculation get_pchg' 
-opiton in 'INPUT' file, for LCAO gamma_only algorithm
+Test calculation=get_pchg: partial charge density for selected bands, gamma-only LCAO.
+System H2 (2 atoms); calc=get_pchg, ecutwfc=25.0, Gamma-only.
+Files - inputs: wf_nao.txt; refs: result.ref.

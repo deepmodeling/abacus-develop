@@ -2,8 +2,9 @@
 
 #ifdef __MLALGO
 
-#include "lcao_deepks.h"
 #include "deepks_iterate.h"
+#include "lcao_deepks.h"
+#include "source_base/omp_thread_guard.h"
 
 // Constructor of the class
 template <typename T>
@@ -57,6 +58,7 @@ void LCAO_Deepks<T>::init(const LCAO_Orbitals& orb,
 {
     ModuleBase::TITLE("LCAO_Deepks", "init");
     ModuleBase::timer::start("LCAO_Deepks", "init");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     ofs << " >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
     ofs << " |                                                                    |" << std::endl;
@@ -259,8 +261,8 @@ void LCAO_Deepks<T>::init_dmr(const UnitCell& ucell,
                                    const int start2,
                                    const int nw2_tot,
                                    ModuleBase::Vector3<int> dR2) {
-                                   auto row_indexes = pv.get_indexes_row(ibt1);
-                                   auto col_indexes = pv.get_indexes_col(ibt2);
+                                   std::vector<int> row_indexes = pv.get_indexes_row(ibt1);
+                                   std::vector<int> col_indexes = pv.get_indexes_col(ibt2);
                                    if (row_indexes.size() * col_indexes.size() == 0)
                                    {
                                        return; // to next loop

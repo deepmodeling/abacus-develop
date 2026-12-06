@@ -7,6 +7,7 @@
 #include "source_base/parallel_global.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/parse_args.h"
+#include "source_io/parse_command_line.h"
 #include "source_main/driver.h"
 #include "source_main/version.h"
 #if defined(__CUSOLVERMP) && !defined(__USE_CAL)
@@ -17,7 +18,10 @@
 #endif
 
 #include <ctime>
+#include <exception>
 #include <iostream>
+#include <new>
+#include <stdexcept>
 
 namespace
 {
@@ -57,12 +61,20 @@ void print_welcome_banner()
 
 int main(int argc, char** argv)
 {
-    /*
-    read the arguement in the command-line,
-    with "abacus -v", the program exit and returns version info,
-    with no arguments, the program continues.
-    */
-    ModuleIO::parse_args(argc, argv);
+    // Finish all CLI validation before acquiring MPI or FFTW resources.
+    // Informational flags keep their existing early-exit precedence.
+    ModuleIO::CommandLineArgs cli;
+    try
+    {
+        ModuleIO::parse_args(argc, argv);
+        cli = ModuleIO::parse_command_line(argc, argv);
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Command line error: " << error.what() << std::endl;
+        ModuleIO::print_help(argv[0]);
+        return 1;
+    }
 
     /*
     read the mpi parameters in the command-line,
@@ -83,18 +95,57 @@ int main(int argc, char** argv)
 #endif
     PARAM.set_pal_param(my_rank, nproc, nthread_per_proc);
 
+    if (my_rank == 0 && !cli.vars.empty())
+    {
+        std::cerr << "Warning: -p/--parameter variables are parsed but are not applied to INPUT in PART I."
+                  << std::endl;
+    }
+
     /*
     main program for doing electronic structure calculations.
     */
     Driver DD;
-#if defined(__CUSOLVERMP) && !defined(__USE_CAL)
+    // Catch allocation failures from the large LCAO dense matrices (issue
+    // #8342) so the run exits with a clear message instead of an uncaught
+    // exception or an MPI abort.  Driver stays in this scope so its destructor
+    // still runs after finalize_mpi, preserving the original cleanup order.
     {
+#if defined(__CUSOLVERMP) && !defined(__USE_CAL)
         hsolver::CusolvermpContextScope solver_contexts;
-        DD.init();
-    }
-#else
-    DD.init();
 #endif
+        try
+        {
+            DD.init(cli);
+        }
+        catch (const std::bad_alloc& e)
+        {
+            std::cerr << " ABACUS: out of memory: " << e.what() << std::endl;
+#ifdef __MPI
+            // The allocation failure may be rank-local (e.g. a root-only gathered
+            // buffer), so peers can be blocked inside a collective.  finalize_mpi
+            // runs collective cleanup and would hang; abort the whole job instead.
+            Parallel_Global::abort_mpi(1);
+#endif
+            return 1;
+        }
+        catch (const std::length_error& e)
+        {
+            std::cerr << " ABACUS: allocation length error (likely a too-large dense"
+                         " matrix): " << e.what() << std::endl;
+#ifdef __MPI
+            Parallel_Global::abort_mpi(1);
+#endif
+            return 1;
+        }
+        catch (const std::exception& e)
+        {
+            std::cerr << " ABACUS: fatal error: " << e.what() << std::endl;
+#ifdef __MPI
+            Parallel_Global::abort_mpi(1);
+#endif
+            return 1;
+        }
+    }
 
     /*
     After running mpi version of abacus, release the mpi resources.

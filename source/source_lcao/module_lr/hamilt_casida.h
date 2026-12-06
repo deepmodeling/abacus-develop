@@ -36,8 +36,8 @@ namespace LR
 #endif
                std::weak_ptr<PotLRBase> pot_in,
                const K_Vectors& kv_in,
-               const std::vector<BlockCyclicDistribution>& pX_in,
-               const BlockCyclicDistribution& pc_in,
+               const std::vector<Parallel_Blkcyclic>& pX_in,
+               const Parallel_Blkcyclic& pc_in,
                const Parallel_Orbitals& pmat_in,
                const std::string& spin_type,
                const std::string& in_dir,
@@ -136,10 +136,10 @@ namespace LR
 
             this->cal_dm_trans = [&, this](const int& is, const T* const X)->void
                 {
-                    const auto psi_ks_is = LR_Util::get_psi_spin(psi_ks_in, is, nk);
+                    const psi::Psi<T> psi_ks_is = LR_Util::get_psi_spin(psi_ks_in, is, nk);
 #ifdef __MPI
                     std::vector<ct::Tensor>  dm_trans_2d = cal_dm_trans_pblas(X, pX[is], psi_ks_is, pc_in, naos, nocc[is], nvirt[is], pmat_in.para_2d(), (T)1.0 / (T)nk);
-                    if (this->tdm_sym) for (auto& t : dm_trans_2d) LR_Util::matsym(t.data<T>(), naos, pmat_in.para_2d());
+                    if (this->tdm_sym) for (container::Tensor& t : dm_trans_2d) LR_Util::matsym(t.data<T>(), naos, pmat_in.para_2d());
 #else
                     std::vector<ct::Tensor>  dm_trans_2d = cal_dm_trans_blas(X, psi_ks_is, nocc[is], nvirt[is], (T)1.0 / (T)nk);
                     if (this->tdm_sym) for (auto& t : dm_trans_2d) LR_Util::matsym(t.data<T>(), naos);
@@ -198,7 +198,7 @@ namespace LR
         const std::vector<int>& nvirt;
         const int nspin = 1;
         const int nk = 1;
-        const std::vector<BlockCyclicDistribution>& pX;
+        const std::vector<Parallel_Blkcyclic>& pX;
     protected:
         /// Initialize shared storage without constructing a Casida operator chain or
         /// installing its density callback. Z operators build their own chains directly.
@@ -206,7 +206,7 @@ namespace LR
         HamiltLR(const int& nspin_in,
                  const std::vector<int>& nocc_in,
                  const std::vector<int>& nvirt_in,
-                 const std::vector<BlockCyclicDistribution>& pX_in,
+                 const std::vector<Parallel_Blkcyclic>& pX_in,
                  const K_Vectors& kv_in,
                  const Parallel_Orbitals& pmat_in)
             : nocc(nocc_in), nvirt(nvirt_in), nspin(nspin_in),

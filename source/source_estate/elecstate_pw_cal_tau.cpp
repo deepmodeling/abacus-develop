@@ -27,12 +27,14 @@ void ElecStatePW<T, Device>::cal_tau(const psi::Psi<T, Device>& psi)
         {
             this->basis->recip_to_real(this->ctx, &psi(ibnd,0), this->wfcr, ik);
 
-            const auto w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
+            const Real w1 = static_cast<Real>(this->wg(ik, ibnd) / ucell->omega);
 
             // kinetic energy density
             for (int j = 0; j < 3; j++)
             {
-                setmem_complex_op()(this->wfcr, 0,  this->charge->nrxx);
+                // Taoni fix 20261205: Clear wfcr using its allocated size.
+                // charge->nrxx can exceed this size on a double grid.
+                setmem_complex_op()(this->wfcr, 0, this->basis->nmaxgr);
 
                 meta_op()(this->ctx,
                             ik,
@@ -47,7 +49,8 @@ void ElecStatePW<T, Device>::cal_tau(const psi::Psi<T, Device>& psi)
 
                 this->basis->recip_to_real(this->ctx, this->wfcr, this->wfcr, ik);
 
-                elecstate_pw_op()(this->ctx, current_spin, this->charge->nrxx, this->charge->nrxx, w1, this->kin_r, this->wfcr);
+                // Derivatives use the smooth grid; kin_r retains the dense-grid spin stride.
+                elecstate_pw_op()(this->ctx, current_spin, this->basis->nrxx, this->charge->nrxx, w1, this->kin_r, this->wfcr);
             }
         }
     }
@@ -56,6 +59,7 @@ void ElecStatePW<T, Device>::cal_tau(const psi::Psi<T, Device>& psi)
             castmem_var_d2h_op()(this->charge->kin_r[ii], this->kin_r[ii], this->charge->nrxx);
         }
     }
+    this->tau_to_dense();
 #ifdef __MPI
     module_charge::kin_r_mpi(*this->charge,
                              GlobalV::KPAR,
@@ -64,6 +68,24 @@ void ElecStatePW<T, Device>::cal_tau(const psi::Psi<T, Device>& psi)
                              PARAM.inp.nspin);
 #endif
     ModuleBase::TITLE("ElecStatePW", "cal_tau");
+}
+
+// Taoni add 20261204: Fix meta-GGA double grid
+template <typename T, typename Device>
+void ElecStatePW<T, Device>::tau_to_dense()
+{
+    if (this->rhopw_smooth == this->charge->rhopw)
+    {
+        return;
+    }
+
+    // Dense reciprocal coefficients start with the smooth basis in the same local order.
+    std::vector<std::complex<double>> tau_g(this->charge->rhopw->npw, std::complex<double>(0.0, 0.0));
+    for (int is = 0; is < this->charge->nspin; ++is)
+    {
+        this->rhopw_smooth->real2recip(this->charge->kin_r[is], tau_g.data());
+        this->charge->rhopw->recip2real(tau_g.data(), this->charge->kin_r[is]);
+    }
 }
 
 template class ElecStatePW<std::complex<float>, base_device::DEVICE_CPU>;

@@ -70,7 +70,6 @@ void Sto_Forces<FPTYPE, Device>::cal_stoforce(const int nspin,
     int iat = 0;
     for (int ipol = 0; ipol < 3; ipol++)
     {
-        double sum = 0.0;
         iat = 0;
 
         for (int it = 0; it < ucell.ntype; it++)
@@ -90,25 +89,9 @@ void Sto_Forces<FPTYPE, Device>::cal_stoforce(const int nspin,
                     force(iat, ipol) = force(iat, ipol) + force_gate(iat, ipol);
                 }
 
-                sum += force(iat, ipol);
-
                 iat++;
             }
         }
-
-        if (!(PARAM.inp.gate_flag || PARAM.inp.efield_flag))
-        {
-            double compen = sum / ucell.nat;
-            for (int iat = 0; iat < ucell.nat; ++iat)
-            {
-                force(iat, ipol) = force(iat, ipol) - compen;
-            }
-        }
-    }
-
-    if (PARAM.inp.gate_flag || PARAM.inp.efield_flag)
-    {
-        GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
     }
 
     if (ModuleSymmetry::Symmetry::symm_flag == 1)
@@ -160,6 +143,19 @@ void Sto_Forces<FPTYPE, Device>::cal_stoforce(const int nspin,
         }
     }
 
+    // The net force should be evaluated after the symmetrization, before the
+    // uniform shift (same convention as the LCAO/PW force assemblies).
+    const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(ucell.nat, force);
+
+    if (PARAM.inp.gate_flag || PARAM.inp.efield_flag)
+    {
+        GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
+    }
+    else
+    {
+        ModuleBase::remove_net_force(ucell.nat, force);
+    }
+
     GlobalV::ofs_running << setiosflags(std::ios::fixed) << std::setprecision(6) << std::endl;
 
     // output force in unit eV/Angstrom
@@ -186,6 +182,7 @@ void Sto_Forces<FPTYPE, Device>::cal_stoforce(const int nspin,
         }
     }
     ModuleIO::print_force(GlobalV::ofs_running, ucell, "TOTAL-FORCE (eV/Angstrom)", force, false);
+    ModuleIO::print_net_force(GlobalV::ofs_running, net_force);
     ModuleBase::timer::end("Sto_Forces", "cal_force");
     return;
 }
@@ -226,6 +223,8 @@ void Sto_Forces<FPTYPE, Device>::cal_sto_force_nl(
 
     hamilt::FS_Nonlocal_tools<FPTYPE, Device> nl_tools(&nlpp, &ucell, p_kv, wfc_basis, p_sf, wg, nullptr);
 
+    // nonlocal_a is only needed by RT-TDDFT
+    const ModuleBase::Vector3<double> nonlocal_a{0.0, 0.0, 0.0};
 
     for (int ik = 0; ik < wfc_basis->nks; ik++)
     {
@@ -235,7 +234,8 @@ void Sto_Forces<FPTYPE, Device>::cal_sto_force_nl(
         psi_in.fix_k(ik);
         stowf.shchi->fix_k(ik);
 
-        nl_tools.cal_vkb(ik, max_nbands); // vkb has dimension of nkb * max_nbands * npol
+        // Empty velocities retain the SDFT force model during ionic motion; the nuclear velocity phase serves RT-TDDFT.
+        nl_tools.cal_vkb(ik, max_nbands, nonlocal_a, {});
 
         // calculate becp = <psi|beta> for all beta functions
         nl_tools.cal_becp(ik, nksbands, psi_in.get_pointer(), 0);

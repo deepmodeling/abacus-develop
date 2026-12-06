@@ -12,7 +12,7 @@ and
 
 ## out_hsk
 
-Use [out_hsk](../input_files/input-main.md#out_hsk) to print the upper triangular part of the Hamiltonian and overlap matrices for each k point into `OUT.${suffix}`. It is available for both gamma-only and multi-k calculations. The format value is:
+Use [out_hsk](../input_files/input-main.md#out_hsk) to print the Hamiltonian and overlap matrices for each k point into `OUT.${suffix}`. It is available for both gamma-only and multi-k calculations. The format value is:
 
 | Value | Format |
 | --- | --- |
@@ -27,21 +27,21 @@ The $H(k)$ and $S(k)$ matrices are stored with numerical atomic orbitals as basi
 
 As for information on the k points, one may look for the `SETUP K-POINTS` section in the running log.
 
-The output filenames depend on the k-point algorithm and `nspin`:
+The output filenames depend on the k-point algorithm and `nspin`. Text output (`out_hsk 1`) and native binary output (`out_hsk 2`) use different gamma-only names, because only the text writer omits the `k` marker when there is no k-point index to report:
 
-| Calculation mode | `nspin` | Hamiltonian files | Overlap files |
-| --- | --- | --- | --- |
-| `gamma_only = 1` | 1 | `hk_nao.txt` | `sk_nao.txt` |
-| `gamma_only = 1` | 2 | `hks1_nao.txt`, `hks2_nao.txt` | `sk_nao.txt` |
-| `gamma_only = 0` | 1 | `hk${k}_nao.txt` | `sk${k}_nao.txt` |
-| `gamma_only = 0` | 2 | `hk${k}s1_nao.txt`, `hk${k}s2_nao.txt` | `sk${k}_nao.txt` |
-| `gamma_only = 0` | 4 | `hk${k}s4_nao.txt` | `sk${k}_nao.txt` |
+| Calculation mode | `nspin` | Text H(k) | Text S(k) | Binary H(k) | Binary S(k) |
+| --- | --- | --- | --- | --- | --- |
+| `gamma_only = 1` | 1 | `h_nao.txt` | `s_nao.txt` | `hk_nao.dat` | `sk_nao.dat` |
+| `gamma_only = 1` | 2 | `hs1_nao.txt`, `hs2_nao.txt` | `s_nao.txt` | `hks1_nao.dat`, `hks2_nao.dat` | `sk_nao.dat` |
+| `gamma_only = 0` | 1 | `hk${k}_nao.txt` | `sk${k}_nao.txt` | `hk${k}_nao.dat` | `sk${k}_nao.dat` |
+| `gamma_only = 0` | 2 | `hk${k}s1_nao.txt`, `hk${k}s2_nao.txt` | `sk${k}_nao.txt` | `hk${k}s1_nao.dat`, `hk${k}s2_nao.dat` | `sk${k}_nao.dat` |
+| `gamma_only = 0` | 4 | `hk${k}_nao.txt` | `sk${k}_nao.txt` | `hk${k}s4_nao.dat` | `sk${k}_nao.dat` |
 
-Here `${k}` is the one-based k-point index. For `nspin = 2`, the overlap matrix is spin-independent, so only one overlap file is written for each physical k point. The gamma-only algorithm does not support `nspin = 4`; use the multi-k algorithm with an explicit Gamma-only `KPT` file for a noncollinear calculation at Gamma.
+Here `${k}` is the one-based k-point index. For `nspin = 2`, the overlap matrix is spin-independent, so only one overlap file is written for each physical k point. The gamma-only algorithm does not support `nspin = 4`; use the multi-k algorithm with an explicit Gamma-only `KPT` file for a noncollinear calculation at Gamma. In text output the spinor Hamiltonian is stored as one complex matrix, so no spin suffix is added; the binary format keeps the historical `s4` marker.
 
 Only when `out_app_flag` is 2 is `g${step}` inserted before `_nao`, where `${step}` is the one-based ionic-step index. For example, the first spin channel at the first k point and first ionic step is written to `hk1s1g1_nao.txt`. With `out_app_flag = 0` the fixed file is truncated and overwritten at every write, and with `out_app_flag = 1` it accumulates one record per written step.
 
-Each output block starts with a comment header containing the one-based ionic-step index, filename, `gamma only` flag, and matrix dimensions. It is followed by `Row 1`, `Row 2`, and so on. Each row contains the matrix elements from the diagonal through the upper triangle.
+With `out_hsk 1`, each ionic-step record is a self-describing text block. It starts with `Ionic_Step ${step}`, followed by the number of spin directions, the one-based spin index, the total number of k points, the one-based k-point index, the Cartesian and direct coordinates, the k-point weight, the Fermi energy in Ry, the number of localized basis functions, and the matrix dimension. A `user_defined_lattice` block with the lattice vectors and atomic positions follows. The matrix body then stores every element of the dense $N \times N$ matrix in row-major order: row by row from $i = 0$ to $N-1$, and within each row from $j = 0$ to $N-1$. Both triangles and the diagonal are written; the body is not restricted to the upper triangle. Four complex values or eight real values are written per line, and values with magnitude below $10^{-10}$ are flushed to zero.
 
 For multi-k calculations, the matrices are Hermitian and each matrix element is written as `(real,imag)`. For gamma-only calculations, the matrices are symmetric and the matrix elements are written as real numbers.
 
@@ -49,7 +49,7 @@ For multi-k calculations, the matrices are Hermitian and each matrix element is 
 
 ### Native Binary Format
 
-For `out_hsk 2`, the filenames in the table above use `.dat` instead of `.txt`. Each matrix record is written without padding or a self-describing header:
+For `out_hsk 2`, the binary filenames listed in the table above are used. Each matrix record is written without padding or a self-describing header:
 
 1. the matrix dimension as a native C++ `int`;
 2. the upper-triangular elements in row-major order, from `(0,0)` through `(0,N-1)`, then `(1,1)` through `(1,N-1)`, and so on;
@@ -70,7 +70,7 @@ The output of $H(R)$ and $S(R)$ matrices is controlled by [out_hsr](../input_fil
 | `2` | Native binary CSR using `.dat` files |
 | `3` | NPZ: `hrs1_nao.npz`, `hrs2_nao.npz` when needed, and `sr_nao.npz` |
 
-The legacy keywords `out_mat_hs2 1 [precision]` and `out_hsr_npz 1` remain supported as aliases for text and NPZ output respectively. If `out_hsr` is present together with either legacy keyword, `out_hsr` takes precedence.
+The legacy keywords `out_mat_hs2 1 [precision]` and `out_hsr_npz 1` remain supported as aliases: `out_mat_hs2` maps to text output, while `out_hsr_npz` maps to NPZ output (`out_hsr 3`). If `out_hsr` is present together with either legacy keyword, `out_hsr` takes precedence.
 
 For a multi-k calculation, the files contain the individual real-space blocks stored for the Bravais lattice vectors $R$. For a gamma-only calculation, ABACUS stores the real-space contributions in a folded representation. Text CSR, native binary, and NPZ output write this internal representation directly: all stored $R$-space contributions are summed into a single block labelled `R = (0, 0, 0)`.
 
@@ -93,6 +93,26 @@ In gamma-only mode, every generated file reports one Bravais lattice vector and 
 # representation: gamma-only folded matrix; stored R-space contributions are summed into R = (0, 0, 0)
 ```
 
+### Using the matrices for LR-TDDFT absorption
+
+The full-Hamiltonian [velocity commutator](../input_files/input-main.md#abs_gauge) is available for MPI LCAO LR-TDDFT with `gamma_only 0`. If the ground-state functional uses exact exchange, LR-TDDFT selects it when `abs_gauge` is omitted. To select it explicitly, use `abs_gauge velocity_comm`. With `ks-lr`, the ground-state solver supplies the matrices in memory.
+
+For standalone `lr`, add the following to the SCF or NSCF input that supplies the orbitals:
+
+```text
+gamma_only 0
+out_hsr 1 12
+out_app_flag 0
+```
+
+Place `hrs1_nao.csr` and `sr_nao.csr` in the LR `read_file_dir` alongside the matching wavefunctions. For `nspin 2`, also place `hrs2_nao.csr` there. ABACUS calculates the position integrals internally. The single `nspin 1` Hamiltonian block is used at its original scale, with spin degeneracy included in the singlet transition amplitude.
+
+For local and semilocal functionals without exact exchange, use `abs_gauge velocity`. Its direct momentum and nonlocal pseudopotential integrals avoid the additional finite-AO projection used to form the full commutator.
+
+LR-TDDFT reports excitation energies with 17 significant digits. Use
+`abs_gauge none` to report energies without evaluating optical matrix
+elements. The absorption spectrum is written as the text table `absorption.txt`.
+
 ### Native Binary CSR Format
 
 Set `out_hsr 2` to write the same H(R) and S(R) matrix sets with a `.dat` suffix. For example, an `nspin = 2` calculation writes `hrs1_nao.dat`, `hrs2_nao.dat`, and `sr_nao.dat`. When `out_app_flag` is 2, the one-based ionic step is included before `_nao`, for example `hrs1g1_nao.dat` and `srg1_nao.dat`.
@@ -105,7 +125,7 @@ Each ionic step is a complete record with no padding; its header is self-identif
 4. `nnz` native `int` column indices.
 5. `dimension + 1` native `long long` row pointers.
 
-All R blocks stored by the internal HContainer are present, including blocks with zero nonzero values. The sparse threshold is `1e-10`, matching text CSR output. The format uses the host integer representation and byte order and therefore requires a compatible ABI. It does not contain unit-cell, spin, or matrix-label metadata; those are determined by the calculation input and filename.
+All R blocks stored by the internal HContainer are present, including blocks with zero nonzero values. The binary sparse threshold is `1e-10`; the text CSR files instead drop complex components below `1e-16` and keep real values unfiltered, so the two formats may differ on near-zero elements. The format uses the host integer representation and byte order and therefore requires a compatible ABI. It does not contain unit-cell, spin, or matrix-label metadata; those are determined by the calculation input and filename.
 
 When `out_app_flag` is 1, the first ionic step truncates the shared file and later ionic steps append complete records. When `out_app_flag` is 0, the fixed file is truncated and overwritten at every write. Only when `out_app_flag` is 2 is every ionic step written to its own file.
 
@@ -163,6 +183,10 @@ We also offer the option of only calculating the overlap matrix without running 
 
 A file named `sr_nao.csr` will be generated in `OUT.${suffix}`, which contains the overlap matrix.
 
+When [out_mat_l](../input_files/input-main.md#out_mat_l) is enabled, the expectation values of the angular momentum operators are written in the same run as `lrx_nao.csr`, `lry_nao.csr` and `lrz_nao.csr` in `OUT.${suffix}`. Like the overlap matrix, these matrices are built from the orbital tables and require no SCF cycle; because the NAO basis functions are real, only the imaginary part of each matrix element is stored. This combination is not available for `nspin = 4`, and [out_app_flag](../input_files/input-main.md#out_app_flag) controls whether the L files carry an ionic-step suffix (`lrxg${step}_nao.csr` etc.) and whether they are overwritten or appended.
+
+When [out_mat_p](../input_files/input-main.md#out_mat_p) is enabled, the momentum operator matrices $\langle\phi_i|\hat{p}_x|\phi_j\rangle$, $\langle\phi_i|\hat{p}_y|\phi_j\rangle$ and $\langle\phi_i|\hat{p}_z|\phi_j\rangle$ are written in the same run as `prx_nao.csr`, `pry_nao.csr` and `prz_nao.csr` in `OUT.${suffix}`. The momentum operator $\hat{\mathbf{p}} = -i\nabla + i[\hat{V}_{\mathrm{NL}}, \hat{\mathbf{r}}]$ includes the gradient term and the non-local pseudopotential commutator, both of which are built from the orbital tables and the pseudopotential projectors and require no SCF cycle. Because the NAO basis functions are real, every matrix element is purely imaginary, so the stored real part is identically zero. This combination is not available for `nspin = 4`, and [out_app_flag](../input_files/input-main.md#out_app_flag) controls whether the files carry an ionic-step suffix (`prxg${step}_nao.csr` etc.) and whether they are overwritten or appended.
+
 > When `nspin` is set to 1 or 2, the dimension of the overlap matrix is nlocal $\times$ nlocal, where nlocal is the total number of numerical atomic orbitals. 
 These numerical atomic orbitals are ordered from outer to inner loop as atom, angular quantum number $l$, zeta (multiple radial orbitals corresponding to each $l$), and magnetic quantum number $m$. 
 When `nspin` is set to 4, the dimension of the overlap matrix is (2 $\times$ nlocal) $\times$ (2 $\times$ nlocal). In this case, the numerical atomic orbitals are ordered from outer to inner loop as atom, angular quantum number $l$, zeta (multiple radial orbitals corresponding to each $l$), magnetic quantum number $m$, and npol (index of spin, ranges from 0 to 1).
@@ -174,6 +198,6 @@ We provide [examples](https://github.com/deepmodeling/abacus-develop/tree/develo
 - `03_out_hsk_gamma`: writing H(k) and S(k) for a gamma-only calculation
 - `04_out_hsk_multik`: writing H(k) and S(k) for a multi-k calculation
 - `01_out_hsr_multik` and `02_out_hsr_multik`: writing H(R) and S(R) for a multi-k calculation
-- `05_gets`: running `calculation = get_s` to obtain the overlap matrix
+- `05_gets`: running `calculation = get_s` to obtain the overlap matrix; enabling `out_mat_l` or `out_mat_p` in the same run also writes the angular momentum or momentum operator matrices
 
 Reference output files are provided in each directory.

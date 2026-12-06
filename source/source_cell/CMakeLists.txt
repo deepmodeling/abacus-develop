@@ -2,11 +2,9 @@ add_subdirectory(module_symmetry)
 add_subdirectory(module_neighbor)
 add_subdirectory(module_neighlist)
 
-add_library(domain_decomposition OBJECT
-  dom_core.cpp
-  dom_ghost.cpp
-  dom_migrate.cpp
-  dom_force.cpp)
+add_library(
+  domain_decomposition OBJECT dom_core.cpp dom_ghost.cpp dom_migrate.cpp
+                              dom_force.cpp mdcell_adapter.cpp)
 
 add_library(
   cell OBJECT
@@ -22,6 +20,8 @@ add_library(
   read_pp_vwr.cpp
   mdcell_reader.cpp
   mdcell.cpp
+  mdcell_cif_io.cpp
+  ionic_state.cpp
   unitcell.cpp
   unitcell_index.cpp
   unitcell_stats.cpp
@@ -59,7 +59,7 @@ add_library(
 
 # Kept out of `cell` because it needs the plane-wave basis (planewave), which
 # the cell-only unit tests do not link.
-add_library(structure_factor OBJECT stru_fac.cpp stru_fac_k.cpp)
+add_library(structure_factor OBJECT stru_fac.cpp stru_fac_k.cpp atom_phase.cpp)
 
 if(ENABLE_COVERAGE)
   add_coverage(cell)
@@ -67,6 +67,7 @@ if(ENABLE_COVERAGE)
 endif()
 
 if(BUILD_TESTING)
+  add_subdirectory(unittests)
   add_subdirectory(test)
   if(ENABLE_MPI)
     add_subdirectory(test_pw)

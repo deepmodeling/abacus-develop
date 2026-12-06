@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   test:
-    name: Test
+    name: abacus_max_para [build+test, GNU, MPI, OpenMP]
     runs-on:
       - self-hosted
       - cpu
@@ -44,17 +44,19 @@ jobs:
 
       - name: Install CI tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get -o Acquire::Retries=5 \
+            -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+            -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 \
+            -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+            install -y \
             gfortran \
             ccache \
             ca-certificates \
             pkg-config \
             python-is-python3 \
-            python3-pip \
             ninja-build \
             xz-utils
-          sudo pip install clang-format clang-tidy
 
       - name: Calculate compiler cache fingerprint
         id: compiler
@@ -79,7 +81,7 @@ jobs:
       - name: Install external tools from toolchain
         run: |
           cd toolchain
-          ./install_abacus_toolchain_new.sh --with-dftd4=install --dry-run -j8
+          ./install_abacus_toolchain_new.sh --with-dftd4 --with-nep --dry-run -j8
           ./scripts/stage4/install_stage4.sh
           cd ..
 
@@ -133,6 +135,7 @@ jobs:
             -DENABLE_FLOAT_FFTW=ON \
             -DENABLE_DFTD4=ON \
             -DENABLE_PEXSI=ON \
+            -DENABLE_NEP=ON \
             -Werror=dev
 
       - name: Build

@@ -2,6 +2,8 @@
 #define OUTPUT_HCONTAINER_H
 
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include <cstddef>
+#include <utility>
 
 namespace hamilt
 {
@@ -13,13 +15,18 @@ template <typename T>
 class Output_HContainer
 {
   public:
-    Output_HContainer(hamilt::HContainer<T>* hcontainer, 
-              std::ostream& ofs, 
-              double sparse_threshold = -1, 
-              int precision = -1);
+    Output_HContainer(
+        hamilt::HContainer<T> *hcontainer,
+        std::ostream &ofs,
+        double value_scale = -1,
+        double sparse_threshold = -1,
+        int precision = -1);
 
     // write the matrices of all R vectors to the output stream
     void write(bool write_empty = false);
+
+    // Number of R-block headers emitted by write(write_empty).
+    std::size_t get_written_R_count(bool write_empty) const;
 
     /**
      * write the matrix of a single R vector to the output stream
@@ -34,10 +41,14 @@ class Output_HContainer
     void write_single_R(int rx, int ry, int rz);
 
   private:
-    hamilt::HContainer<T>* _hcontainer;
-    std::ostream& _ofs;
+    hamilt::HContainer<T> *_hcontainer;
+    std::ostream &_ofs;
     double _sparse_threshold;
     int _precision;
+    double _value_scale;
+
+    std::pair<int, int> get_R_range() const;
+    void write_empty_R(int rx, int ry, int rz);
 };
 
 } // namespace hamilt

@@ -13,6 +13,9 @@
 
 #include "../snap_psibeta_gpu.h"
 #include "snap_psibeta_kernel.cuh"
+#include "source_base/atom_basis_view.h"
+#include "source_base/basis_flattened_indexing.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 
@@ -102,7 +105,8 @@ struct OrbitalRadialMapping
  * @param A         Vector potential for phase factor
  * @param adjs      Adjacent atom information
  * @param ucell     Unit cell information
- * @param paraV     Parallel orbital distribution
+ * @param basis     Canonical atom-major basis indexing
+ * @param layout    Block-cyclic matrix distribution
  * @param npol      Number of spin polarizations
  * @param nlm_dim   Output dimension (1 for overlap only, 4 for overlap + current)
  * @param nlm_tot   Output: overlap integrals indexed as [neighbor][direction][orbital]
@@ -115,7 +119,8 @@ void snap_psibeta_atom_batch_gpu(
     const ModuleBase::Vector3<double>& A,
     const AdjacentAtomInfo& adjs,
     const UnitCell* ucell,
-    const Parallel_Orbitals* paraV,
+    const BasisFlattenedIndexing& basis,
+    const Parallel_Blkcyclic& layout,
     const int npol,
     const int nlm_dim,
     std::vector<std::vector<std::unordered_map<int, std::vector<std::complex<double>>>>>& nlm_tot)
@@ -173,9 +178,18 @@ void snap_psibeta_atom_batch_gpu(
         const Atom* atom1 = &ucell->atoms[T1];
 
         // Get unique orbital indices (union of row and column indices)
-        auto all_indexes = paraV->get_indexes_row(iat1);
-        auto col_indexes = paraV->get_indexes_col(iat1);
-        all_indexes.insert(all_indexes.end(), col_indexes.begin(), col_indexes.end());
+        const AtomBasisView rows = AtomBasisView::rows(basis, layout, iat1);
+        const AtomBasisView cols = AtomBasisView::cols(basis, layout, iat1);
+        std::vector<int> all_indexes;
+        all_indexes.reserve(rows.nloc() + cols.nloc());
+        for (int k = 0; k < rows.nloc(); ++k)
+        {
+            all_indexes.push_back(rows[k]);
+        }
+        for (int k = 0; k < cols.nloc(); ++k)
+        {
+            all_indexes.push_back(cols[k]);
+        }
         std::sort(all_indexes.begin(), all_indexes.end());
         all_indexes.erase(std::unique(all_indexes.begin(), all_indexes.end()), all_indexes.end());
 
@@ -194,10 +208,10 @@ void snap_psibeta_atom_batch_gpu(
             }
 
             const std::tuple<int, int, int> radial_key(T1, L1, N1);
-            auto radial_mapping = orbital_radial_mappings.find(radial_key);
+            std::map<std::tuple<int, int, int>, OrbitalRadialMapping>::iterator radial_mapping = orbital_radial_mappings.find(radial_key);
             if (radial_mapping == orbital_radial_mappings.end())
             {
-                const auto& phi_ln = orb.Phi[T1].PhiLN(L1, N1);
+                const Numerical_Orbital_Lm& phi_ln = orb.Phi[T1].PhiLN(L1, N1);
                 const double* phi_psi = phi_ln.getPsi();
                 const double* phi_radial = phi_ln.getRadial();
 
@@ -257,7 +271,7 @@ void snap_psibeta_atom_batch_gpu(
 
     for (int ip = 0; ip < nproj; ip++)
     {
-        const auto& proj = infoNL_.get_Beta(T0).Proj[ip];
+        const Numerical_Nonlocal_Lm& proj = infoNL_.get_Beta(T0).Proj[ip];
         const int L0 = proj.getL();
         const int mesh = proj.getNr();
         const double rcut = proj.getRcut();

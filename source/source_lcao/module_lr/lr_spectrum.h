@@ -6,8 +6,10 @@
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_lcao/module_lr/utils/lr_util.h"
 #include "source_basis/module_nao/two_center_bundle.h"
-#include "source_lcao/module_rt/velocity_op.h"
+#include "source_lcao/module_op/velocity_op.h"
 #include "source_lcao/module_lr/utils/spectrum_mo.h"
+
+#include <iosfwd>
 
 namespace LR
 {
@@ -19,7 +21,7 @@ namespace LR
             const ModulePW::PW_Basis& rho_basis, psi::Psi<T>& psi_ks_in,
             const UnitCell& ucell, const K_Vectors& kv_in, const std::vector<double>& spatial_weights_in, const Grid_Driver& gd, const std::vector<double>& orb_cutoff,
             const TwoCenterBundle& two_center_bundle_,
-            const std::vector<BlockCyclicDistribution>& pX_in, const BlockCyclicDistribution& pc_in, const Parallel_Orbitals& pmat_in,
+            const std::vector<Parallel_Blkcyclic>& pX_in, const Parallel_Blkcyclic& pc_in, const Parallel_Orbitals& pmat_in,
             const double* omega, const double* eig_ks, const T* X, const int& nstate, const bool& openshell,
             const std::string& gauge, const int my_rank, const std::string& out_dir) :
             my_rank(my_rank), nspin_x(openshell ? 2 : 1), naos(naos), nocc(nocc), nvirt(nvirt),
@@ -38,19 +40,27 @@ namespace LR
         void set_full(bool tag) { this->is_full = tag; };
         void cal_spectrum(){
             std::cout << "Calculating transition dipole moments in " << this->gauge << " gauge." << std::endl;
-            this->gauge == "velocity" ? this->cal_transition_dipoles_velocity(this->eig_ks) : this->cal_transition_dipoles_length();
+            if (this->gauge == "velocity" || this->gauge == "velocity_comm")
+            {
+                this->cal_transition_dipoles_velocity(this->eig_ks);
+            }
+            else
+            {
+                this->cal_transition_dipoles_length();
+            }
             this->oscillator_strength();
         }
         /// @brief calculate the optical absorption spectrum with $Im[1/[(w+i\eta)^2-\Omega_S^2]]$
-        void optical_absorption_method1(const std::vector<double>& freq, const double eta);
+        void optical_absorption_method1(const std::vector<double>& freq, const double eta,
+                                        const int ionic_step, std::ofstream& running_log);
         /// @brief calculate the optical absorption spectrum with lorentzian delta function
         void optical_absorption_method2(const std::vector<double>& freq, const double eta);
         /// @brief print out the transition dipole moment and the main contributions to the transition amplitude
-        void transition_analysis(const std::string& spintype);
+        void transition_analysis(const std::string& spintype, const int energy_precision);
 
         //========================================== test functions ==============================================
         /// @brief write transition dipole
-        void write_transition_dipole(const std::string& filename);
+        void write_transition_dipole(const std::string& filename, const int energy_precision);
         /// @brief calculate transition dipole in velocity gauge using excitation eigenvalues instead of KS differences
         void test_transition_dipoles_velocity_omega();
 
@@ -95,8 +105,8 @@ namespace LR
         /// Pure spatial weights, with no spin degeneracy; same spin/k ordering as kv.
         const std::vector<double> spatial_weights;
         std::vector<psi::Psi<T>> psi_ks_vec;
-        const std::vector<BlockCyclicDistribution>& pX;
-        const BlockCyclicDistribution& pc;
+        const std::vector<Parallel_Blkcyclic>& pX;
+        const Parallel_Blkcyclic& pc;
         const Parallel_Orbitals& pmat;
         const ModulePW::PW_Basis& rho_basis;
         const Grid_Driver& gd_;

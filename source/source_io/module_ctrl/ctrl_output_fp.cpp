@@ -43,7 +43,7 @@ void ctrl_output_fp(UnitCell& ucell,
     const std::string global_elf_dir = PARAM.globalv.global_elf_dir;
     const std::string global_dip_dir = PARAM.globalv.global_dip_dir;
 
-    const int output_frequency = inp.esolver_type == "tddft" ? inp.out_freq_td : inp.out_freq_ion;
+    const int output_frequency = inp.out_freq_ion;
     // Print the global electronic step for TDDFT and the ionic step otherwise.
     int istep_in = -1;
     if (output_frequency > 0)
@@ -97,7 +97,7 @@ void ctrl_output_fp(UnitCell& ucell,
 
             fn += spin_block + geom_block + ".cube";
 
-            const std::string desc_chg = ModuleIO::make_data_desc("charge density", "magnetization density m", is, nspin);
+            const std::string desc_chg = ModuleIO::make_data_desc("Charge density", "Magnetization density m", is, nspin);
 
             ModuleIO::write_vdata_palgrid(para_grid,
                                           chr.rho[is],
@@ -121,7 +121,7 @@ void ctrl_output_fp(UnitCell& ucell,
 
                 fn += spin_block + geom_block + ".cube";
 
-                const std::string desc_tau = ModuleIO::make_data_desc("kinetic energy density", "kinetic energy density magnetization m", is, nspin);
+                const std::string desc_tau = ModuleIO::make_data_desc("Kinetic energy density", "Kinetic energy density magnetization m", is, nspin);
 
                 ModuleIO::write_vdata_palgrid(para_grid,
                                               chr.kin_r[is],
@@ -163,7 +163,7 @@ void ctrl_output_fp(UnitCell& ucell,
 
             fn += spin_block + geom_block + ".cube";
 
-            const std::string desc_pot = ModuleIO::make_data_desc("effective potential", "effective magnetic field b", is, nspin);
+            const std::string desc_pot = ModuleIO::make_data_desc("Effective potential", "Effective magnetic field b", is, nspin);
 
             ModuleIO::write_vdata_palgrid(para_grid,
                                           pelec->pot->get_eff_v(is),
@@ -269,30 +269,49 @@ void ctrl_output_fp(UnitCell& ucell,
     // 7) write xc(r)
     if (inp.out_xc_r[0] >= 0 && should_output)
     {
+        // Mode-2 CHG/ subdirectory is created lazily at write time.
+        ModuleBase::ensure_directory(global_chg_dir);
         ModuleIO::write_libxc_r(inp.out_xc_r[0],
                                 XC_Functional::get_func_id(),
                                 pw_rhod->nrxx, // number of real-space grid
                                 ucell.omega,   // volume of cell
                                 ucell.tpiba,
                                 chr,
+                                ucell,
                                 *pw_big,
-                                *pw_rhod);
+                                *pw_rhod,
+                                global_chg_dir,
+                                istep,
+                                out_app_flag,
+                                ofs_running);
     }
 #endif
 
     // RT-TDDFT response analysis requires every dipole sample, independently of snapshot output.
-    const bool output_dipole = inp.esolver_type == "tddft" || should_output;
+    const bool is_tddft = inp.esolver_type == "tddft";
+    const bool output_dipole = is_tddft || should_output;
     if (inp.out_dipole == 1 && output_dipole)
     {
         // Mode-2 DIP/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_dip_dir);
+        // RT-TDDFT keeps a single appended time series with a fixed name so the
+        // response analysis sees every electronic step. Other calculations treat
+        // the dipole as a per-step snapshot: mode 0 truncates, mode 1 appends,
+        // and mode 2 writes one g{step} file per written step.
+        const bool dipole_geom_block = (!is_tddft) && (out_app_flag == 2);
+        const bool dipole_append = is_tddft || ((out_app_flag == 1) && (istep > 0));
         const int dipole_channels = nspin == 4 ? 1 : nspin;
         // In a spinor density only channel zero is charge; the other three channels are magnetization.
         for (int is = 0; is < dipole_channels; ++is)
         {
             std::stringstream ss_dipole;
-            ss_dipole << global_dip_dir << "dipole_s" << is + 1 << ".txt";
-            ModuleIO::write_dipole(ucell, chr.rho[is], pw_rhod, istep, ss_dipole.str(), ofs_running);
+            ss_dipole << global_dip_dir << "dipole_s" << is + 1;
+            if (dipole_geom_block)
+            {
+                ss_dipole << "g" << istep + 1;
+            }
+            ss_dipole << ".txt";
+            ModuleIO::write_dipole(ucell, chr.rho[is], pw_rhod, istep, ss_dipole.str(), ofs_running, dipole_append);
         }
     }
 

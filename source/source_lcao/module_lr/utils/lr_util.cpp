@@ -9,6 +9,7 @@
 #include "source_base/module_external/scalapack_connector.h"
 namespace LR_Util
 {
+    double hse_sigma_floor() { return 1e-6; }
     int spin_population_difference(const ModuleBase::matrix& wg, const int kpar, const int rank_in_pool)
     {   // only for nspin=2
         const int nk = wg.nr / 2;
@@ -116,11 +117,32 @@ namespace LR_Util
             return sigma;
         }
         hse_buffer.resize(sigma.size());
+        const double sigma_floor = hse_sigma_floor();
         for (std::size_t index = 0; index < sigma.size(); ++index)
         {
-            hse_buffer[index] = std::max(sigma[index], 1e-6);
+            hse_buffer[index] = std::max(sigma[index], sigma_floor);
         }
         return hse_buffer;
+    }
+
+    const std::vector<double> &prepare_xc_sigma(
+        const std::vector<double> &sigma,
+        const bool is_hse06,
+        std::vector<double> &hse_buffer,
+        std::vector<double> &jacobian)
+    {
+        const std::vector<double> &prepared = prepare_xc_sigma(sigma, is_hse06, hse_buffer);
+        jacobian.clear();
+        if (is_hse06)
+        {
+            jacobian.resize(sigma.size());
+            const double sigma_floor = hse_sigma_floor();
+            for (std::size_t index = 0; index < sigma.size(); ++index)
+            {
+                jacobian[index] = sigma[index] > sigma_floor ? 1.0 : 0.0;
+            }
+        }
+        return prepared;
     }
 
     /// =================PHYSICS====================
@@ -204,7 +226,7 @@ namespace LR_Util
 
 #ifdef __MPI
     template<>
-    void matsym<double>(const double* in, const int n, const BlockCyclicDistribution& pmat, double* out)
+    void matsym<double>(const double* in, const int n, const Parallel_Blkcyclic& pmat, double* out)
     {
         std::copy(in, in + pmat.size(), out);
         const double alpha = 0.5, beta = 0.5;
@@ -223,7 +245,7 @@ namespace LR_Util
             pmat.desc());
     }
     template<>
-    void matsym<double>(double* inout, const int n, const BlockCyclicDistribution& pmat)
+    void matsym<double>(double* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
         std::vector<double> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
@@ -243,7 +265,7 @@ namespace LR_Util
             pmat.desc());
     }
     template<>
-    void matsym<std::complex<double>>(const std::complex<double>* in, const int n, const BlockCyclicDistribution& pmat, std::complex<double>* out)
+    void matsym<std::complex<double>>(const std::complex<double>* in, const int n, const Parallel_Blkcyclic& pmat, std::complex<double>* out)
     {
         std::copy(in, in + pmat.size(), out);
         const std::complex<double> alpha(0.5, 0.0), beta(0.5, 0.0);
@@ -262,7 +284,7 @@ namespace LR_Util
             pmat.desc());
     }
     template<>
-    void matsym<std::complex<double>>(std::complex<double>* inout, const int n, const BlockCyclicDistribution& pmat)
+    void matsym<std::complex<double>>(std::complex<double>* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
         std::vector<std::complex<double>> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
@@ -283,7 +305,7 @@ namespace LR_Util
     }
 
     template<>
-    void mattrans<double>(const double* in, const int n, const BlockCyclicDistribution& pmat, double* out)
+    void mattrans<double>(const double* in, const int n, const Parallel_Blkcyclic& pmat, double* out)
     {
         std::copy(in, in + pmat.size(), out);
         const double alpha = 1.0;
@@ -303,7 +325,7 @@ namespace LR_Util
             pmat.desc());
     }
     template<>
-    void mattrans<double>(double* inout, const int n, const BlockCyclicDistribution& pmat)
+    void mattrans<double>(double* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
         std::vector<double> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
@@ -324,7 +346,7 @@ namespace LR_Util
             pmat.desc());
     }
     template<>
-    void mattrans<std::complex<double>>(const std::complex<double>* in, const int n, const BlockCyclicDistribution& pmat, std::complex<double>* out)
+    void mattrans<std::complex<double>>(const std::complex<double>* in, const int n, const Parallel_Blkcyclic& pmat, std::complex<double>* out)
     {
         std::copy(in, in + pmat.size(), out);
         const std::complex<double> alpha(1.0, 0.0);
@@ -344,7 +366,7 @@ namespace LR_Util
             pmat.desc());
     }
     template<>
-    void mattrans<std::complex<double>>(std::complex<double>* inout, const int n, const BlockCyclicDistribution& pmat)
+    void mattrans<std::complex<double>>(std::complex<double>* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
         std::vector<std::complex<double>> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
@@ -367,7 +389,7 @@ namespace LR_Util
 
 
     template<>
-    void matantisym<double>(double* inout, const int n, const BlockCyclicDistribution& pmat)
+    void matantisym<double>(double* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
         std::vector<double> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
@@ -388,7 +410,7 @@ namespace LR_Util
             pmat.desc());
     }
     template<>
-    void matantisym<std::complex<double>>(std::complex<double>* inout, const int n, const BlockCyclicDistribution& pmat)
+    void matantisym<std::complex<double>>(std::complex<double>* inout, const int n, const Parallel_Blkcyclic& pmat)
     {
         std::vector<std::complex<double>> tmp(pmat.size());
         std::copy(inout, inout + pmat.size(), tmp.begin());
@@ -411,7 +433,7 @@ namespace LR_Util
 #endif
 
     // for the first matrix in the commutator
-    void setup_2d_division(BlockCyclicDistribution& pv, int nb, int gr, int gc)
+    void setup_2d_division(Parallel_Blkcyclic& pv, int nb, int gr, int gc)
     {
         ModuleBase::TITLE("LR_Util", "setup_2d_division");
 #ifdef __MPI
@@ -423,7 +445,7 @@ namespace LR_Util
 
 #ifdef __MPI
     // for the other matrices in the commutator other than the first one
-    void setup_2d_division(BlockCyclicDistribution& pv, int nb, int gr, int gc, const int& blacs_ctxt_in)
+    void setup_2d_division(Parallel_Blkcyclic& pv, int nb, int gr, int gc, const int& blacs_ctxt_in)
     {
         ModuleBase::TITLE("LR_Util", "setup_2d_division");
         pv.set(gr, gc, nb, blacs_ctxt_in);

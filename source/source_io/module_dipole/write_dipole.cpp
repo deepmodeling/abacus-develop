@@ -1,5 +1,6 @@
 #include "source_base/parallel_reduce.h"
 #include "source_io/module_dipole/dipole_io.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <iomanip>
 
@@ -49,6 +50,7 @@ void write_dipole(const UnitCell& ucell,
                   const int& istep,
                   const std::string& fn,
                   std::ofstream& ofs_running,
+                  const bool append,
                   const int& precision)
 {
     ModuleBase::TITLE("ModuleIO", "write_dipole");
@@ -60,14 +62,21 @@ void write_dipole(const UnitCell& ucell,
     if (GlobalV::MY_RANK == 0)
     {
         start = time(NULL);
-        ofs.open(fn.c_str(), std::ofstream::app);
+        if (append)
+        {
+            ofs.open(fn.c_str(), std::ios::app);
+        }
+        else
+        {
+            ofs.open(fn.c_str());
+        }
         if (!ofs)
         {
             ModuleBase::WARNING_QUIT("ModuleIO", "Cannot create dipole file: " + fn);
         }
     }
 
-    ofs_running << " Write dipole data to file: " << fn << std::endl;
+    ModuleIO::write_notice(ofs_running, "Dipole data", fn);
 
     // Empty local FFT partitions contribute zero but must still join the subsequent reduction.
     // Do NOT reject nplane == 0 alone: some MPI ranks legitimately hold zero

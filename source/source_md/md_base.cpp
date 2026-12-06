@@ -2,19 +2,19 @@
 #include "md_func.h"
 #include "source_base/parallel_cell.h"
 #include "source_cell/unitcell.h"
-#include "source_io/module_output/print_info.h"
 #ifdef __MPI
 #include "mpi.h"
 #endif
 #include <algorithm>
 #include <iomanip>
 
-MD_base::MD_base(const MD_para& mdp_in,
-                 const bool cal_stress_in,
-                 const bool init_vel,
-                 const int my_rank_in,
-                 MDCell& mdcell_in)
-: mdp(mdp_in), mdcell(mdcell_in)
+MD_base::MD_base(
+    const MD_para &mdp_in,
+    const bool cal_stress_in,
+    const bool init_vel,
+    const int my_rank_in,
+    MDCell &mdcell_in)
+    : mdp(mdp_in), mdcell(mdcell_in)
 {
 #ifdef __MPI
     my_rank = mdcell.mpi_rank();
@@ -29,8 +29,8 @@ MD_base::MD_base(const MD_para& mdp_in,
     virial.create(3, 3);
     stress.create(3, 3);
 
-    assert(ModuleBase::AU_to_FS!=0.0);
-    assert(ModuleBase::Hartree_to_K!=0.0);
+    assert(ModuleBase::AU_to_FS != 0.0);
+    assert(ModuleBase::Hartree_to_K != 0.0);
 
     /// convert to a.u. unit
     md_dt = mdp.md_dt / ModuleBase::AU_to_FS;
@@ -41,30 +41,22 @@ MD_base::MD_base(const MD_para& mdp_in,
     step_rst_ = 0;
 
     MD_func::init_vel(mdcell, init_vel, mdp.md_restart, md_tfirst, frozen_freedom_);
+    if (mdp.md_tlast < 0.0)
+    {
+        md_tlast = md_tfirst;
+    }
     t_current = MD_func::current_temp(kinetic, mdcell, frozen_freedom_);
 }
 
-
 MD_base::~MD_base() {}
 
-
-void MD_base::setup(ModuleESolver::ESolver* p_esolver, const std::string& global_readin_dir, DomainDecomposition& decomp)
+void MD_base::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
-    if (mdp.md_restart)
+    // restart() runs before setup() and may replace the initial temperature.
+    if (mdp.md_tlast < 0.0)
     {
-        restart(global_readin_dir);
+        md_tlast = md_tfirst;
     }
-
-    const int md_step = step_ + step_rst_;
-    const bool print_thermo = mdp.md_thermo_freq > 0 && md_step % mdp.md_thermo_freq == 0;
-    if (print_thermo)
-    {
-        const int stress_step = 0;
-        const int force_step = 0;
-        const int istep_print = md_step + 1;
-        ModuleIO::print_screen(stress_step, force_step, istep_print);
-    }
-
     // The electronic solver interprets the step index as the local step of
     // this run: istep == 0 enables its initialization branches (init_chg
     // dm/hr, init_wfc file, PW need_subspace), so pass the local step here.
@@ -82,15 +74,13 @@ void MD_base::setup(ModuleESolver::ESolver* p_esolver, const std::string& global
     return;
 }
 
-
-void MD_base::first_half(std::ofstream& ofs)
+void MD_base::first_half(std::ofstream &ofs)
 {
     update_vel();
     update_pos();
 
     return;
 }
-
 
 void MD_base::second_half()
 {
@@ -99,15 +89,14 @@ void MD_base::second_half()
     return;
 }
 
-
 void MD_base::update_pos()
 {
-    std::vector<LocalAtom>& atoms = mdcell.owned_atoms();
+    std::vector<LocalAtom> &atoms = mdcell.owned_atoms();
     int invalid_position = 0;
     const double epsilon = 1.0e-12;
     for (std::size_t i = 0; i < atoms.size(); ++i)
     {
-        LocalAtom& atom = atoms[i];
+        LocalAtom &atom = atoms[i];
         ModuleBase::Vector3<double> pos;
         for (int k = 0; k < 3; ++k)
         {
@@ -156,13 +145,12 @@ void MD_base::update_pos()
     return;
 }
 
-
 void MD_base::update_vel()
 {
-    std::vector<LocalAtom>& atoms = mdcell.owned_atoms();
+    std::vector<LocalAtom> &atoms = mdcell.owned_atoms();
     for (std::size_t i = 0; i < atoms.size(); ++i)
     {
-        LocalAtom& atom = atoms[i];
+        LocalAtom &atom = atoms[i];
         for (int k = 0; k < 3; ++k)
         {
             if (atom.mbl[k])
@@ -174,17 +162,9 @@ void MD_base::update_vel()
     return;
 }
 
-
-void MD_base::print_md(std::ofstream& ofs, const bool& cal_stress)
+void MD_base::print_md(std::ofstream &ofs, const bool &cal_stress)
 {
-    t_current = MD_func::current_temp(kinetic, mdcell, frozen_freedom_);
-
-    if (my_rank!=0)
-    {
-        return;
-    }
-
-    assert(ModuleBase::BOHR_RADIUS_SI>0.0);
+    assert(ModuleBase::BOHR_RADIUS_SI > 0.0);
 
     const double unit_transform = ModuleBase::HARTREE_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
     double press = 0.0;
@@ -193,7 +173,7 @@ void MD_base::print_md(std::ofstream& ofs, const bool& cal_stress)
         press += stress(i, i) / 3;
     }
 
-    // screen output
+    // Stdout and per-rank logs follow the process-wide output setup.
     std::cout << std::setprecision(8);
     std::cout << " ------------------------------------------------------------------------------------------------"
               << std::endl;
@@ -224,11 +204,13 @@ void MD_base::print_md(std::ofstream& ofs, const bool& cal_stress)
     // running_log output
     ofs.unsetf(std::ios::fixed);
     ofs << std::setprecision(8);
+    const int output_step = step_ + step_rst_ + 1;
+    ofs << " MD STEP: " << output_step << std::endl;
 
     if (cal_stress)
     {
         MD_func::print_stress(ofs, virial, stress);
-	    ofs << std::endl;
+        ofs << std::endl;
     }
 
     ofs << " ------------------------------------------------------------------------------------------------"
@@ -260,8 +242,7 @@ void MD_base::print_md(std::ofstream& ofs, const bool& cal_stress)
     return;
 }
 
-
-void MD_base::write_restart(const std::string& global_out_dir)
+void MD_base::write_restart(const std::string &global_out_dir)
 {
     if (!my_rank)
     {
@@ -280,8 +261,7 @@ void MD_base::write_restart(const std::string& global_out_dir)
     return;
 }
 
-
-void MD_base::restart(const std::string& global_readin_dir)
+void MD_base::restart(const std::string &global_readin_dir)
 {
     MD_func::current_md_info(mdcell, global_readin_dir, step_rst_, md_tfirst);
 

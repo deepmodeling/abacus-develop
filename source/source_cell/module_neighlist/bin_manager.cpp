@@ -78,7 +78,7 @@ void BinManager::init_bins(
 
     auto update_bounds = [&](const std::vector<NeighborAtom>& atoms)
     {
-        for (const auto& atom : atoms)
+        for (const NeighborAtom& atom : atoms)
         {
             x_min_ = std::min(x_min_, atom.position_x);
             x_max_ = std::max(x_max_, atom.position_x);
@@ -230,7 +230,7 @@ void BinManager::build_atom_neighbors(
 
                     for (const ModuleNeighList::LocalAtomIndex binned_atom_index : bins_[nidx].get_atom_indices())
                     {
-                        const NeighborAtom& natom = binned_atoms[static_cast<std::size_t>(binned_atom_index)];
+                        const NeighborAtom& natom = binned_atoms[binned_atom_index];
                         double dx = atom.position_x - natom.position_x;
                         double dy = atom.position_y - natom.position_y;
                         double dz = atom.position_z - natom.position_z;
@@ -267,7 +267,7 @@ void BinManager::build_atom_neighbors(
 
 void BinManager::clear()
 {
-    for (auto& bin : bins_)
+    for (Bin& bin : bins_)
     {
         bin.clear_atoms();
     }

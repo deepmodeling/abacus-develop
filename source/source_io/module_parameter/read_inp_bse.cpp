@@ -30,7 +30,7 @@ void ReadInput::item_bse()
         item.default_value = "singlet triplet";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
-            auto& ist = para.input.bse_spin_types;
+            std::vector<std::string>& ist = para.input.bse_spin_types;
             ist.clear();
             for (int i = 0; i < count; i++) { ist.push_back(item.str_values[i]); }
             };
@@ -42,16 +42,13 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_mem_save");
+        item.add_choice_requirement({"true"}, "bse_continue==0 and bse_ri_hartree==true");
         item.annotation = "whether to save memory by adding V and W to BSE matrix directly";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
         item.description
-            = "Whether to save memory by adding V and W directly to the BSE matrix. When enabled, "
-              "bse_ri_hartree is enabled and bse_continue is reset to 0.";
+            = "Whether to save memory by adding V and W directly to the BSE matrix.";
         item.default_value = "false";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.bse_mem_save == true) { para.input.bse_continue=0; para.input.bse_ri_hartree=true; }
-            };
         read_sync_bool(input.bse_mem_save);
         this->add_item(item);
     }

@@ -1,52 +1,53 @@
 INPUT_PARAMETERS 
 #Parameters (General)
-suffix            autotest
-pseudo_dir        ../../PP_ORB
-orbital_dir       ../../PP_ORB
+suffix              autotest
+pseudo_dir          ../../PP_ORB
+orbital_dir         ../../PP_ORB
 
-calculation       md
-esolver_type      tddft
-basis_type        lcao
-gamma_only        0
-symmetry          -1
-nbands            5
+calculation         md
+esolver_type        tddft
+basis_type          lcao
+gamma_only          0
+symmetry            -1
+nbands              5
 
 #Parameter (Electronic Structure)
-ecutwfc           20
-scf_nmax          100
+ecutwfc             20
+scf_nmax            100
 
-mixing_type       broyden
-mixing_beta       0.7
-mixing_gg0        0.0
-scf_thr           1.0e-8
+mixing_type         broyden
+mixing_beta         0.7
+mixing_gg0          0.0
+scf_thr             1.0e-8
 
-cal_stress        1
-stress_thr        1e-6
-cal_force         1
-force_thr_ev      1.0e-3
+cal_stress          1
+stress_thr          1e-6
+cal_force           1
+force_thr_ev        1.0e-3
 
 #Parameter (MD)
-md_type           nve
-md_nstep          3
-estep_per_md      2
-md_dt             0.05
-td_dt             0.025
-md_tfirst         -1
-md_dumpfreq       1
-md_restartfreq    1
-init_vel          1
+md_type             nve
+md_nstep            3
+estep_per_md        2
+md_dt               0.05
+td_dt               0.025
+md_tfirst           -1
+out_freq_ion        1
+out_app_flag        2
+md_restartfreq      1
+init_vel            1
 
 #Parameter (External Field)
-td_vext           1
-td_vext_dire      2
-td_stype          0
-td_ttype          0
-td_tstart         1
-td_tend           2
-td_lcut1          0.05
-td_lcut2          0.95
-td_gauss_freq     22.13
-td_gauss_phase    0.0
-td_gauss_sigma    30.0
-td_gauss_t0       0.0
-td_gauss_amp      0.25
+td_vext             1
+td_vext_dire        2
+td_stype            0
+td_ttype            0
+td_tstart           1
+td_tend             2
+td_lcut1            0.05
+td_lcut2            0.95
+td_gauss_freq       22.13
+td_gauss_phase      0.0
+td_gauss_sigma      30.0
+td_gauss_t0         0.0
+td_efield_amp       0.25

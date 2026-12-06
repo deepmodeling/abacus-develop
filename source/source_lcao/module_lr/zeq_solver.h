@@ -154,7 +154,7 @@ namespace LR
     /// (one column in flight), instead of the O(n_global^2) of `hm.matrix()`.
     /// Collective: every rank walks every column, since `hPsi` and the gather communicate.
     template<typename T, typename THam>
-    std::vector<T> zvec_hessian_2d(THam& hm, const int nspin_x, const int ld, const BlockCyclicDistribution& ph)
+    std::vector<T> zvec_hessian_2d(THam& hm, const int nspin_x, const int ld, const Parallel_Blkcyclic& ph)
     {
         ModuleBase::TITLE("Z_vector", "zvec_hessian_2d");
         ModuleBase::timer::start("Z_vector", "zvec_hessian_2d");
@@ -193,18 +193,18 @@ namespace LR
     template<typename T, typename THam>
     void solve_Z_2d(T* const Z, const T* const R, const int ld, const int nstates,
         THam& hm, const int nspin_x,
-        void (*linear_solver)(T*, T*, const BlockCyclicDistribution&, const BlockCyclicDistribution&))
+        void (*linear_solver)(T*, T*, const Parallel_Blkcyclic&, const Parallel_Blkcyclic&))
     {
         ModuleBase::TITLE("Z_vector", "solve_Z_2d");
         ModuleBase::timer::start("Z_vector", "solve_Z_2d");
         const int n_global = zvec_global_dim(hm, nspin_x);
-        const BlockCyclicDistribution& px0 = hm.pX[0];
+        const Parallel_Blkcyclic& px0 = hm.pX[0];
         // Shrink the ScaLAPACK block for small systems so no rank is left empty.
         const int nproc_dim = std::max(px0.nrproc(), px0.ncproc());
         const int nb = std::max(1, std::min(32, n_global / nproc_dim));
-        BlockCyclicDistribution ph;
+        Parallel_Blkcyclic ph;
         LR_Util::setup_2d_division(ph, nb, n_global, n_global, px0.ictxt());
-        BlockCyclicDistribution pz;
+        Parallel_Blkcyclic pz;
         LR_Util::setup_2d_division(pz, nb, n_global, nstates, px0.ictxt());
 
         std::vector<T> h_loc = zvec_hessian_2d<T>(hm, nspin_x, ld, ph);
@@ -315,10 +315,10 @@ namespace LR
     template<typename T, typename TOpsR, typename TOpsL>
     void build_and_solve_zeq(TOpsR& ops_R, TOpsL& ops_L, const int nspin_x,
         const T* const X, container::Tensor& R, T* const Z,
-        const int nloc_per_band, const int nstates, const std::string& zvec_solver, const bool test_force)
+        const int nloc_per_band, const int nstates, const std::string& zvec_solver, const bool test_force, const std::vector<std::vector<ct::Tensor>>& window_density)
     {
         ModuleBase::timer::start("Z_vector", "build_and_solve_zeq");
-        ops_R.hPsi(X, R.template data<T>(), nloc_per_band, nstates);  // act each operator on X
+        ops_R.hPsi(X, R.template data<T>(), nloc_per_band, nstates, window_density);
         // std::cout << "The right side of the Z-vector equation:" << std::endl;
         // LR_Util::print_value(R.template data<T>(), nstates, nloc_per_band);
         solve_zeq_with(Z, R.template data<T>(), nloc_per_band, nstates, ops_L, nspin_x, zvec_solver, test_force);
@@ -334,6 +334,6 @@ namespace LR
         const std::string& spin_type,
         const std::string& in_dir,
         const bool openshell,
-        const std::string& zvec_solver);
+        const std::string& zvec_solver, const std::vector<std::vector<ct::Tensor>>& window_density);
 }
 #endif

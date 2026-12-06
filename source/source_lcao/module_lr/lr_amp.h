@@ -129,7 +129,7 @@ void follow_root(const T* Xall, const int n, const int nstates, const int initia
 
 template <typename T>
 ct::Tensor pad_amplitudes(const std::vector<ct::Tensor>& X, const bool openshell,
-    const std::vector<BlockCyclicDistribution>& px, const std::vector<BlockCyclicDistribution>& px_z,
+    const std::vector<Parallel_Blkcyclic>& px, const std::vector<Parallel_Blkcyclic>& px_z,
     const std::vector<int>& nocc, const std::vector<int>& nvirt,
     const int nk, const int nloc, const int nloc_z,
     const int ispin, const int istate_begin, const int nst)
@@ -147,8 +147,8 @@ ct::Tensor pad_amplitudes(const std::vector<ct::Tensor>& X, const bool openshell
     int zoff_ch = 0;                 // channel offsets inside one state's block
     for (const int is : chan)
     {
-        const BlockCyclicDistribution& pxs = px[is];
-        const BlockCyclicDistribution& pxz = px_z[is];
+        const Parallel_Blkcyclic& pxs = px[is];
+        const Parallel_Blkcyclic& pxz = px_z[is];
         for (int ist = 0;ist < nst;++ist)
         {
             const T* const src = X[ix].template data<T>()
@@ -178,6 +178,28 @@ ct::Tensor pad_amplitudes(const std::vector<ct::Tensor>& X, const bool openshell
         }
         soff_ch += nk * pxs.size();
         zoff_ch += nk * pxz.size();
+    }
+    return Xz;
+}
+
+template <typename T>
+ct::Tensor pad_group(const std::vector<ct::Tensor>& X, const bool openshell,
+    const std::vector<Parallel_Blkcyclic>& px, const std::vector<Parallel_Blkcyclic>& px_z,
+    const std::vector<int>& nocc, const std::vector<int>& nvirt,
+    const int nk, const int nloc, const int nloc_z,
+    const int ispin, const std::vector<int>& group)
+{
+    const int d = static_cast<int>(group.size());
+    ct::Tensor Xz = LR_Util::newTensor<T>({ d, nloc_z });
+    Xz.zero();
+    // One at a time rather than as a range: `group` is sorted, but nothing guarantees its members
+    // are contiguous in the state list.
+    for (int k = 0; k < d; ++k)
+    {
+        const ct::Tensor one = pad_amplitudes<T>(X, openshell, px, px_z, nocc, nvirt, nk, nloc, nloc_z, ispin,
+            group[k], 1);
+        std::copy(one.template data<T>(), one.template data<T>() + nloc_z,
+            Xz.template data<T>() + static_cast<size_t>(k) * nloc_z);
     }
     return Xz;
 }

@@ -6,7 +6,10 @@
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
 #include "source_base/timer.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/parallel_comm.h" // use POOL_WORLD
+#include "source_io/module_output/provenance_header.h"
+#include "source_io/module_output/write_notice.h"
 
 #ifdef __MPI
 #include <mpi.h> // use MPI_Barrier
@@ -164,13 +167,38 @@ void ModuleIO::write_eig_iter(const ModuleBase::matrix &ekb,
     ModuleBase::timer::end("ModuleIO", "write_eig_iter");
 }
 
+void ModuleIO::check_eigenvalues(const ModuleBase::matrix& ekb)
+{
+    int wrong = 0;
+
+    for (int ik = 0; ik < ekb.nr; ++ik)
+    {
+        for (int ib = 0; ib < ekb.nc; ++ib)
+        {
+            if (std::abs(ekb(ik, ib)) > 1.0e10)
+            {
+                GlobalV::ofs_warning << " ik=" << ik + 1 << " ib=" << ib + 1
+                    << " " << ekb(ik, ib) << " Ry" << std::endl;
+                wrong = 1;
+            }
+        }
+    }
+
+    Parallel_Reduce::reduce_max(wrong);
+    if (wrong)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::check_eigenvalues", "Eigenvalues are too large!");
+    }
+}
+
 void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
         const ModuleBase::matrix &wg,
         const K_Vectors& kv,
         const int nbands,
         const int nspin,
         const std::string& out_dir,
-        const int istep)
+        const int istep,
+        const int out_app_flag)
 {
     ModuleBase::TITLE("ModuleIO","write_eig_file");
     ModuleBase::timer::start("ModuleIO", "write_eig_file");
@@ -192,28 +220,6 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
     const int nks = kv.get_nks();
     const int nkstot = kv.get_nkstot();
 
-    bool wrong = false;
-
-    for (int ik = 0; ik < nks; ++ik)
-    {
-        for (int ib = 0; ib < ekb.nc; ++ib)
-        {
-            if (std::abs(ekb(ik, ib)) > 1.0e10)
-            {
-                GlobalV::ofs_warning << " ik=" << ik + 1 << " ib=" << ib + 1
-                    << " " << ekb(ik, ib) << " Ry" << std::endl;
-                wrong = true;
-            }
-        }
-    }
-
-#ifdef __MPI
-    MPI_Allreduce(MPI_IN_PLACE, &wrong, 1, MPI_C_BOOL, MPI_LOR, MPI_COMM_WORLD);
-#endif
-    if (wrong)
-    {
-        ModuleBase::WARNING_QUIT("ModuleIO::write_eig_file", "Eigenvalues are too large!");
-    }
     std::vector<int> ngk_tot = kv.ngk;
 #ifdef __MPI
     std::vector<int> send_ngk_tot = kv.ngk;
@@ -221,16 +227,28 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
 #endif    
 
     // file name to store eigenvalues
-    std::string filename = out_dir + "eig_occ.txt";
+    // Modes 0 and 1 reuse the fixed filename (mode 0 overwrites, mode 1 appends
+    // each written step); only mode 2 embeds the one-based step number.
+    std::string filename = out_dir + "eig_occ";
+    if (out_app_flag == 2)
+    {
+        filename += "g" + std::to_string(istep + 1);
+    }
+    filename += ".txt";
 
-    GlobalV::ofs_running << " Write eigenvalues and occupations to file: " << filename << std::endl;
+    ModuleIO::write_notice(GlobalV::ofs_running, "Eigenvalues and occupations", filename);
+
+    const std::string time_stamp = ModuleIO::local_timestamp();
+    const int istep_one_based = istep + 1;
 
     if (GlobalV::MY_RANK == 0)
     {
         std::ofstream ofs_eig0;
-        const auto& inp = PARAM.inp;
-        const bool append = istep > 0
-                            || (inp.calculation == "md" && inp.mdp.md_restart);
+        const Input_para& inp = PARAM.inp;
+        // A restart of an MD run keeps the records of the previous run in
+        // mode 1; every other first-step write truncates the fixed file.
+        const bool restart_append = (inp.calculation == "md" && inp.mdp.md_restart);
+        const bool append = (out_app_flag == 1) && (istep > 0 || restart_append);
 
         if (append)
         {
@@ -241,7 +259,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
             ofs_eig0.open(filename.c_str());
         }
        
-        ofs_eig0 << istep+1 << "     # ionic step" << std::endl;
+        ofs_eig0 << ModuleIO::prov_step(istep_one_based, time_stamp);
         ofs_eig0 << " Electronic state energy (eV) and occupations" << std::endl;
         ofs_eig0 << " Spin number " << nspin << std::endl;
         ofs_eig0.close();

@@ -54,6 +54,7 @@ void print_scf_iterinfo(const std::string& ks_solver,
            {"elpa", "EL"},
            {"dav", "DA"},
            {"dav_subspace", "DS"},
+           {"lobpcg", "LB"},
            {"scalapack_gvx", "GV"},
            {"cusolver", "CU"},
            {"bpcg", "BP"},
@@ -304,6 +305,13 @@ void print_etot(const Magnetism& magnet,
         {
             titles.push_back("E_efield");
             energies_Ry.push_back(elecstate::Efield::etotefield);
+        }
+
+        //! Ionic energy of the time-dependent scalar field
+        if (inp.esolver_type == "tddft" && (inp.td_stype == 0 || inp.td_stype == 3))
+        {
+            titles.push_back("E_td_ion");
+            energies_Ry.push_back(elec.f_en.td_ion);
         }
 
         //! gate energy

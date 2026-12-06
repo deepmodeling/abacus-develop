@@ -6,12 +6,11 @@ list(
   esolver_fp.cpp
   esolver_ks_pw.cpp
   esolver_ks_pw_tddft.cpp
+  pw_td_obs.cpp
+  pw_td_state.cpp
   esolver_ks_lcaopw.cpp
   esolver_sdft_pw.cpp
-  esolver_lj.cpp
-  esolver_dp.cpp
-  esolver_nep.cpp
-  esolver_snap.cpp
+  esolver_forcefields.cpp
   esolver_of.cpp
   esolver_of_tddft.cpp
   esolver_of_interface.cpp
@@ -24,12 +23,7 @@ if(ENABLE_LCAO)
     objects
     esolver_ks_lcao.cpp
     esolver_ks_lcao_tddft.cpp
-    esolver_lr_orb.cpp
-    esolver_lr_init.cpp
-    esolver_lr_cfg.cpp
-    esolver_lr_lcao_tddft.cpp
-    esolver_lr_grad.cpp
-    esolver_lr_rlx.cpp
+    esolver_lr.cpp
     esolver_gets.cpp
     lcao_others.cpp
     esolver_dm2rho.cpp
@@ -47,6 +41,7 @@ if(ENABLE_COVERAGE)
 endif()
 
 if(BUILD_TESTING)
+  add_subdirectory(unittests)
   if(ENABLE_MPI)
     add_subdirectory(test)
   endif()

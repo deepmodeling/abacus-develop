@@ -22,6 +22,7 @@ of_full_pw_dim    0
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 of_ml_device      cpu
 # of_ml_feg       3
 # of_ml_nkernel   5

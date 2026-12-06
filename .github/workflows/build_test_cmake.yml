@@ -1,4 +1,4 @@
-name: Build Test
+name: Build (CMake)
 on:
   push:
   pull_request:
@@ -14,43 +14,51 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - tag: gnu
-            build_args: ""
-            name: "Build with GNU toolchain"
-          - tag: intel
-            external_toolchain_args: "--with-intel"
-            build_args: ""
-            name: "Build with Intel toolchain"
-
-          - tag: gnu
-            external_toolchain_args: ""
-            build_args: "-DENABLE_LIBXC=ON -DENABLE_MLALGO=ON -DENABLE_LIBRI=ON -DENABLE_DFTD4=ON -DENABLE_PEXSI=ON -DENABLE_JSON=ON"
-            name: "Build extra components with GNU toolchain"
+          # ---- max level ----
           - tag: intel
             external_toolchain_args: "--with-intel"
             build_args: "-DENABLE_LIBXC=ON -DENABLE_MLALGO=ON -DENABLE_LIBRI=ON -DENABLE_DFTD4=ON -DENABLE_JSON=ON"
-            name: "Build extra components with Intel toolchain"
+            name: "abacus_max_para [compile, Intel]"
 
-          - tag: cuda
-            external_toolchain_args: ""
-            build_args: "-DUSE_CUDA=ON"
-            name: "Build with CUDA support"
+          # ---- ml level ----
           - tag: gnu
             external_toolchain_args: ""
-            build_args: "-DENABLE_LCAO=OFF"
-            name: "Build without LCAO"
+            build_args: "-DENABLE_MLALGO=ON"
+            name: "abacus_ml_para [compile, GNU]"
+
+          # ---- std level ----
+          - tag: intel
+            external_toolchain_args: "--with-intel"
+            build_args: "-DENABLE_LIBRI=ON"
+            name: "abacus_std_para [compile, Intel]"
+
+          # ---- basic level ----
+          - tag: gnu
+            external_toolchain_args: ""
+            build_args: "-DENABLE_MPI=OFF -DENABLE_OPENMP=OFF"
+            name: "abacus_basic_ser [compile, GNU, no MPI, no OpenMP]"
           - tag: gnu
             external_toolchain_args: ""
             build_args: "-DENABLE_ELPA=OFF "
-            name: "Build without ELPA"
+            name: "abacus_basic_para [compile, no ELPA, MPI, OpenMP]"
+          - tag: cuda
+            external_toolchain_args: ""
+            build_args: "-DUSE_CUDA=ON"
+            name: "abacus_basic_gpu [compile, MPI, OpenMP, CUDA]"
+
+          # ---- pw level ----
           - tag: gnu
             external_toolchain_args: ""
-            build_args: "-DENABLE_MPI=OFF"
-            name: "Build without MPI"
+            build_args: "-DENABLE_LCAO=OFF -DENABLE_MPI=OFF -DENABLE_OPENMP=OFF"
+            name: "abacus_pw_ser [compile, GNU, no MPI, no OpenMP]"
           - tag: gnu
             external_toolchain_args: ""
-            build_args: "-DENABLE_MPI=OFF -DENABLE_LCAO=OFF"
-            name: "Build without LCAO and MPI"
+            build_args: "-DENABLE_LCAO=OFF"
+            name: "abacus_pw_para [compile, MPI, OpenMP]"
+          - tag: cuda
+            external_toolchain_args: ""
+            build_args: "-DENABLE_LCAO=OFF -DUSE_CUDA=ON"
+            name: "abacus_pw_gpu [compile, MPI, OpenMP, CUDA]"
 
     name: ${{ matrix.name }}
     container: ghcr.io/deepmodeling/abacus-${{ matrix.tag }}
@@ -62,7 +70,12 @@ jobs:
 
       - name: Install external tools from toolchain
         run: |
-          sudo apt update && sudo apt install -y gfortran ninja-build pkg-config xz-utils
+          sudo apt-get -o Acquire::Retries=5 \
+            -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+            -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 \
+            -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+            install -y gfortran ninja-build pkg-config xz-utils
           cd toolchain
           ./install_abacus_toolchain_new.sh --with-dftd4=install --dry-run ${{matrix.external_toolchain_args}}
           ./scripts/stage4/install_stage4.sh

@@ -26,6 +26,10 @@
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/module_device/device.h"
 #include "source_pw/module_proj/onsite_proj.h"
+#include "source_pw/module_pwdft/kernels/onsite_op.h"
+#if defined(__CUDA)
+#include "source_hsolver/kernels/fixed_overlap.h"
+#endif
 #include "deltaspin_pw_cache.h"
 #include "mi_tools.h"
 #include "source_io/module_parameter/parameter.h"
@@ -66,7 +70,7 @@ void cal_mi_pw(ScState& state,
     state.zero_Mi();
     if (PARAM.inp.device == "cpu")
     {
-        auto* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_CPU>::get_instance();
+        projectors::OnsiteProjector<double, base_device::DEVICE_CPU>* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_CPU>::get_instance();
         // Loop over k-points to calculate Mi of sum_{k,i,l,m}<Psi_{k,i}|alpha_{l,m}><alpha_{l,m}|Psi_{k,i}>
         std::complex<double>* psi_pointer = nullptr;
         psi::Psi<std::complex<double>, base_device::DEVICE_CPU>* psi_t = static_cast<psi::Psi<std::complex<double>, base_device::DEVICE_CPU>*>(psi);
@@ -89,12 +93,49 @@ void cal_mi_pw(ScState& state,
 #if ((defined __CUDA) || (defined __ROCM))
     else
     {
-        auto* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_GPU>::get_instance();
+        projectors::OnsiteProjector<double, base_device::DEVICE_GPU>* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_GPU>::get_instance();
         std::complex<double>* psi_pointer = nullptr;
         psi::Psi<std::complex<double>, base_device::DEVICE_GPU>* psi_t = static_cast<psi::Psi<std::complex<double>, base_device::DEVICE_GPU>*>(psi);
         const int nbands = psi_t->get_nbands();
         const int nks = psi_t->get_nk();
         const int npol = psi_t->get_npol();
+#if defined(__CUDA)
+        const int atoms = static_cast<int>(state.get_mi().size());
+        const int* nh_iat = &onsite_p->get_nh(0);
+        std::vector<int> offsets(atoms + 1, 0);
+        for (int iat = 0; iat < atoms; ++iat)
+        {
+            offsets[iat + 1] = offsets[iat] + nh_iat[iat];
+        }
+        int* d_offsets = nullptr;
+        double* d_mi = nullptr;
+        double* d_weights = nullptr;
+        base_device::memory::resize_memory_op<int, base_device::DEVICE_GPU>()(d_offsets, atoms + 1);
+        base_device::memory::resize_memory_op<double, base_device::DEVICE_GPU>()(d_mi, 3 * atoms);
+        base_device::memory::resize_memory_op<double, base_device::DEVICE_GPU>()(d_weights, nbands);
+        base_device::memory::synchronize_memory_op<int, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+            d_offsets, offsets.data(), offsets.size());
+        base_device::memory::set_memory_op<double, base_device::DEVICE_GPU>()(d_mi, 0, 3 * atoms);
+        for (int ik = 0; ik < nks; ik++)
+        {
+            psi_t->fix_k(ik);
+            psi_pointer = psi_t->get_pointer();
+            onsite_p->tabulate_atomic(ik);
+            onsite_p->overlap_proj_psi(nbands * npol, psi_pointer);
+            const std::complex<double>* becp = onsite_p->get_becp();
+            const int nkb = onsite_p->get_tot_nproj();
+            const int spin_sign = (npol == 2) ? 1 : spin_sign_at(state, pelec, ik);
+            base_device::memory::synchronize_memory_op<double, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+                d_weights, &pelec->wg(ik, 0), nbands);
+            hamilt::accumulate_projector_moments_gpu(nbands, npol, atoms, nkb, spin_sign,
+                                                     d_offsets, d_weights, becp, d_mi);
+        }
+        base_device::memory::synchronize_memory_op<double, base_device::DEVICE_CPU, base_device::DEVICE_GPU>()(
+            &(state.get_mi()[0][0]), d_mi, 3 * atoms);
+        base_device::memory::delete_memory_op<int, base_device::DEVICE_GPU>()(d_offsets);
+        base_device::memory::delete_memory_op<double, base_device::DEVICE_GPU>()(d_mi);
+        base_device::memory::delete_memory_op<double, base_device::DEVICE_GPU>()(d_weights);
+#else
         for (int ik = 0; ik < nks; ik++)
         {
             psi_t->fix_k(ik);
@@ -102,11 +143,12 @@ void cal_mi_pw(ScState& state,
             onsite_p->tabulate_atomic(ik);
             onsite_p->overlap_proj_psi(nbands * npol, psi_pointer);
             const std::complex<double>* becp = onsite_p->get_h_becp();
-            int nkb = onsite_p->get_size_becp() / nbands / npol;
+            const int nkb = onsite_p->get_tot_nproj();
             const int spin_sign = (npol == 2) ? 1 : spin_sign_at(state, pelec, ik);
             accumulate_Mi_from_becp(becp, nkb, nbands, npol, spin_sign,
-                &pelec->wg(ik, 0), &onsite_p->get_nh(0), state.get_mi());
+                                    &pelec->wg(ik, 0), &onsite_p->get_nh(0), state.get_mi());
         }
+#endif
     }
 #endif
     // MPI reduction: sum Mi across all k-pool ranks
@@ -125,7 +167,8 @@ void calculate_delta_hcc(ScState& state,
                          const int nkb,
                          const int* nh_iat,
                          const int ik,
-                         const bool full_update)
+                         const bool full_update,
+                         const bool use_gpu)
 {
     ModuleBase::TITLE("spinconstrain::SpinConstrain", "calculate_delta_hcc");
     ModuleBase::timer::start("spinconstrain::SpinConstrain", "calculate_delta_hcc");
@@ -144,6 +187,51 @@ void calculate_delta_hcc(ScState& state,
         }
         effective_lambda = actual_delta.data();
     }
+
+#if defined(__CUDA)
+    if (use_gpu)
+    {
+        using Complex = std::complex<double>;
+        const int rows = nkb * state.npol_;
+        const int atoms = static_cast<int>(state.get_mi().size());
+        // Each band shares the same three constraint coefficients per projector.
+        std::vector<double> coefficients(3 * nkb, 0.0);
+        int offset = 0;
+        for (int iat = 0; iat < atoms; ++iat)
+        {
+            for (int ip = 0; ip < nh_iat[iat]; ++ip)
+            {
+                coefficients[3 * (offset + ip)] = effective_lambda[iat].x;
+                coefficients[3 * (offset + ip) + 1] = effective_lambda[iat].y;
+                coefficients[3 * (offset + ip) + 2] = effective_lambda[iat].z;
+            }
+            offset += nh_iat[iat];
+        }
+        const int sign = state.npol_ == 2 ? 1 : spin_sign_at(state, pelec, ik);
+        double* d_lambda = cache.response_lambda();
+        Complex* d_ps = cache.response_projectors();
+        base_device::memory::synchronize_memory_op<double, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
+            d_lambda, coefficients.data(), coefficients.size());
+        hamilt::spin_constraint_projectors_gpu(nbands, state.npol_, nkb, sign, d_lambda, becp_k, d_ps);
+        char transa = 'C';
+        char transb = 'N';
+        ModuleBase::gemm_op<Complex, base_device::DEVICE_GPU>()(transa,
+                                                               transb,
+                                                               nbands,
+                                                               nbands,
+                                                               rows,
+                                                               &ModuleBase::ONE,
+                                                               becp_k,
+                                                               rows,
+                                                               d_ps,
+                                                               rows,
+                                                               &ModuleBase::ONE,
+                                                               h_tmp,
+                                                               nbands);
+        ModuleBase::timer::end("spinconstrain::SpinConstrain", "calculate_delta_hcc");
+        return;
+    }
+#endif
 
     int sum = 0; // Running sum of projectors across atoms
     int size_ps = nkb * state.npol_ * nbands; // Total size of ps array
@@ -295,14 +383,18 @@ void update_psi_charge_pw_cpu(ScState& state,
                               ModulePW::PW_Basis_K* pw_wfc,
                               const ModuleBase::Vector3<double>* delta_lambda,
                               bool pw_solve,
-                              bool full_update)
+                              bool full_update,
+                              const std::string& ks_solver,
+                              const int rank_in_pool,
+                              const int nproc_in_pool,
+                              std::ostream& ofs_running)
 {
     ModuleBase::TITLE("spinconstrain::SpinConstrain", "update_psi_charge_pw_cpu");
     ModuleBase::timer::start("spinconstrain::SpinConstrain", "update_psi_charge_pw_cpu");
 
     psi::Psi<std::complex<double>>* psi_t = static_cast<psi::Psi<std::complex<double>>*>(psi);
     hamilt::Hamilt<std::complex<double>, base_device::DEVICE_CPU>* hamilt_t = static_cast<hamilt::Hamilt<std::complex<double>, base_device::DEVICE_CPU>*>(p_hamilt);
-    auto* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_CPU>::get_instance();
+    projectors::OnsiteProjector<double, base_device::DEVICE_CPU>* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_CPU>::get_instance();
 
     int nbands = psi_t->get_nbands();
     int npol = psi_t->get_npol();
@@ -339,7 +431,8 @@ void update_psi_charge_pw_cpu(ScState& state,
         memcpy(s_tmp.data(), s_k, sizeof(std::complex<double>) * nbands * nbands);
 
         // Apply DeltaSpin correction: H += becp^dagger * lambda * becp
-        calculate_delta_hcc(state, cache, pelec, h_tmp.data(), becp_k, lambda_for_hcc, nbands, nkb, nh_iat, ik, full_update);
+        calculate_delta_hcc(state, cache, pelec, h_tmp.data(), becp_k, lambda_for_hcc, nbands, nkb, nh_iat, ik,
+                            full_update, false);
 
         // Diagonalize in subspace to update wavefunction coefficients and eigenvalues
         hsolver::DiagoIterAssist<std::complex<double>>::diag_subspace_psi(h_tmp.data(),
@@ -359,32 +452,34 @@ void update_psi_charge_pw_cpu(ScState& state,
     {
         // Full PW diagonalization: subspace rotation provides a good initial guess,
         // then HSolverPW iteratively refines psi in the full plane-wave space and calls psiToRho.
+        const Input_para& solver_input = PARAM.inp;
         hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_CPU> hsolver_pw_obj(
             pw_wfc,
-            PARAM.inp.calculation,
-            PARAM.inp.basis_type,
-            PARAM.inp.ks_solver,
+            solver_input.calculation,
+            solver_input.basis_type,
+            ks_solver,
             PARAM.globalv.use_uspp,
-            PARAM.inp.nspin,
+            solver_input.nspin,
             hsolver::DiagoIterAssist<std::complex<double>>::SCF_ITER,
             hsolver::DiagoIterAssist<std::complex<double>>::PW_DIAG_NMAX,
             hsolver::DiagoIterAssist<std::complex<double>>::PW_DIAG_THR,
             hsolver::DiagoIterAssist<std::complex<double>>::need_subspace,
-            PARAM.inp.nbands,
-            PARAM.inp.diago_smooth_ethr,
-            PARAM.inp.pw_diag_ndim,
-            PARAM.inp.diag_subspace,
-            PARAM.inp.nb2d,
-            PARAM.inp.use_k_continuity);
+            solver_input.nbands,
+            solver_input.diago_smooth_ethr,
+            solver_input.pw_diag_ndim,
+            solver_input.lobpcg_locking,
+            solver_input.diag_subspace,
+            solver_input.nb2d,
+            solver_input.use_k_continuity);
 
         hamilt::HamiltHSOperator<std::complex<double>, base_device::DEVICE_CPU> op(hamilt_t, pw_wfc);
         hsolver_pw_obj.solve(op,
                              psi_t[0],
                              pelec,
                              pelec->ekb.c,
-                             GlobalV::RANK_IN_POOL,
-                             GlobalV::NPROC_IN_POOL,
-                             GlobalV::ofs_running,
+                             rank_in_pool,
+                             nproc_in_pool,
+                             ofs_running,
                              false);
     }
     else
@@ -413,14 +508,18 @@ void update_psi_charge_pw_gpu(ScState& state,
                               ModulePW::PW_Basis_K* pw_wfc,
                               const ModuleBase::Vector3<double>* delta_lambda,
                               bool pw_solve,
-                              bool full_update)
+                              bool full_update,
+                              const std::string& ks_solver,
+                              const int rank_in_pool,
+                              const int nproc_in_pool,
+                              std::ostream& ofs_running)
 {
     ModuleBase::TITLE("spinconstrain::SpinConstrain", "update_psi_charge_pw_gpu");
     ModuleBase::timer::start("spinconstrain::SpinConstrain", "update_psi_charge_pw_gpu");
 
     psi::Psi<std::complex<double>, base_device::DEVICE_GPU>* psi_t = static_cast<psi::Psi<std::complex<double>, base_device::DEVICE_GPU>*>(psi);
     hamilt::Hamilt<std::complex<double>, base_device::DEVICE_GPU>* hamilt_t = static_cast<hamilt::Hamilt<std::complex<double>, base_device::DEVICE_GPU>*>(p_hamilt);
-    auto* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_GPU>::get_instance();
+    projectors::OnsiteProjector<double, base_device::DEVICE_GPU>* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_GPU>::get_instance();
 
     int nbands = psi_t->get_nbands();
     int npol = psi_t->get_npol();
@@ -428,11 +527,6 @@ void update_psi_charge_pw_gpu(ScState& state,
     int nk = psi_t->get_nk();
     int size_becp = nbands * nkb * npol;
     const int* nh_iat = &onsite_p->get_nh(0);
-
-    std::complex<double>* h_tmp = nullptr;
-    std::complex<double>* s_tmp = nullptr;
-    base_device::memory::resize_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(h_tmp, nbands * nbands);
-    base_device::memory::resize_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(s_tmp, nbands * nbands);
 
     assert(cache.allocated());
 
@@ -442,8 +536,27 @@ void update_psi_charge_pw_gpu(ScState& state,
         lambda_for_hcc = state.get_sc_lambda().data();
     }
 
+#if defined(__CUDA)
+    // The response loop is complete; wavefunction updates use the original
+    // H/S/projector matrices and have no use for the orthonormal copies.
+    delete static_cast<hsolver::FixedOverlapSubspace*>(cache.fixed_overlap);
+    cache.fixed_overlap = nullptr;
+#endif
+
+    // Davidson diagonalizes the complete initial subspace itself. An invertible
+    // rotation before that solve leaves the span unchanged, so skip the explicit
+    // subspace update. Density-only updates and other solvers still need it.
+    const bool rotate_basis = !pw_solve || ks_solver != "dav_subspace";
+    std::complex<double>* h_tmp = nullptr;
+    std::complex<double>* s_tmp = nullptr;
+    if (rotate_basis)
+    {
+        base_device::memory::resize_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(h_tmp, nbands * nbands);
+        base_device::memory::resize_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(s_tmp, nbands * nbands);
+    }
+
     // STAGE 1: Subspace diagonalization for each k-point (GPU)
-    for (int ik = 0; ik < nk; ++ik)
+    for (int ik = 0; rotate_basis && ik < nk; ++ik)
     {
         std::complex<double>* h_k = cache.h_k(ik, nbands);
         std::complex<double>* s_k = cache.s_k(ik, nbands);
@@ -454,7 +567,8 @@ void update_psi_charge_pw_gpu(ScState& state,
         base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(h_tmp, h_k, nbands * nbands);
         base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(s_tmp, s_k, nbands * nbands);
 
-        calculate_delta_hcc(state, cache, pelec, h_tmp, becp_k, lambda_for_hcc, nbands, nkb, nh_iat, ik, full_update);
+        calculate_delta_hcc(state, cache, pelec, h_tmp, becp_k, lambda_for_hcc, nbands, nkb, nh_iat, ik, full_update,
+                            true);
 
         hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::diag_subspace_psi(h_tmp,
                                                                                 s_tmp,
@@ -463,8 +577,11 @@ void update_psi_charge_pw_gpu(ScState& state,
                                                                                 &pelec->ekb(ik, 0));
     }
 
-    base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(h_tmp);
-    base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(s_tmp);
+    if (rotate_basis)
+    {
+        base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(h_tmp);
+        base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(s_tmp);
+    }
 
     // Free GPU memory for saved subspace data
     cache.release_gpu();
@@ -472,32 +589,34 @@ void update_psi_charge_pw_gpu(ScState& state,
     // STAGE 2: Full-space update (GPU)
     if (pw_solve)
     {
+        const Input_para& solver_input = PARAM.inp;
         hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_GPU> hsolver_pw_obj(
             pw_wfc,
-            PARAM.inp.calculation,
-            PARAM.inp.basis_type,
-            PARAM.inp.ks_solver,
+            solver_input.calculation,
+            solver_input.basis_type,
+            ks_solver,
             PARAM.globalv.use_uspp,
-            PARAM.inp.nspin,
+            solver_input.nspin,
             hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::SCF_ITER,
             hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::PW_DIAG_NMAX,
             hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::PW_DIAG_THR,
             hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::need_subspace,
-            PARAM.inp.nbands,
-            PARAM.inp.diago_smooth_ethr,
-            PARAM.inp.pw_diag_ndim,
-            PARAM.inp.diag_subspace,
-            PARAM.inp.nb2d,
-            PARAM.inp.use_k_continuity);
+            solver_input.nbands,
+            solver_input.diago_smooth_ethr,
+            solver_input.pw_diag_ndim,
+            solver_input.lobpcg_locking,
+            solver_input.diag_subspace,
+            solver_input.nb2d,
+            solver_input.use_k_continuity);
 
         hamilt::HamiltHSOperator<std::complex<double>, base_device::DEVICE_GPU> op(hamilt_t, pw_wfc);
         hsolver_pw_obj.solve(op,
                              psi_t[0],
                              pelec,
                              pelec->ekb.c,
-                             GlobalV::RANK_IN_POOL,
-                             GlobalV::NPROC_IN_POOL,
-                             GlobalV::ofs_running,
+                             rank_in_pool,
+                             nproc_in_pool,
+                             ofs_running,
                              false);
     }
     else
