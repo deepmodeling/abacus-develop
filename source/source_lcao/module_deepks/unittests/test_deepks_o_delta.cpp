@@ -16,14 +16,14 @@ void test_deepks<T>::check_o_delta()
     ofs << std::setprecision(10);
     o_delta.print(ofs);
     ofs.close();
-    this->assert_file_matches_reference("o_delta.dat", "o_delta_ref.dat");
+    this->assert_file_matches_reference("o_delta.dat", "o_delta_ref.txt");
 }
 
 template void test_deepks<double>::check_o_delta();
 template void test_deepks<std::complex<double>>::check_o_delta();
 
 template <typename T>
-void run_deepks_unit_o_delta(test_deepks<T>& test)
+void run_deepks_unit_o_delta(test_deepks<T> &test)
 {
     std::vector<torch::Tensor> descriptor;
     DeepksTestRunner::build_edelta(test, descriptor);
@@ -31,7 +31,7 @@ void run_deepks_unit_o_delta(test_deepks<T>& test)
     {
         return;
     }
-    test.check_e_deltabands();
+    test.cal_V_delta();
     if (testing::Test::HasFatalFailure())
     {
         return;
@@ -39,5 +39,5 @@ void run_deepks_unit_o_delta(test_deepks<T>& test)
     test.check_o_delta();
 }
 
-template void run_deepks_unit_o_delta<double>(test_deepks<double>& test);
-template void run_deepks_unit_o_delta<std::complex<double>>(test_deepks<std::complex<double>>& test);
+template void run_deepks_unit_o_delta<double>(test_deepks<double> &test);
+template void run_deepks_unit_o_delta<std::complex<double>>(test_deepks<std::complex<double>> &test);

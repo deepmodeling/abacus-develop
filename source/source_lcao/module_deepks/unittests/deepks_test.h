@@ -1,3 +1,8 @@
+#ifndef DEEPKS_TEST_H
+#define DEEPKS_TEST_H
+
+// Declares shared DeePKS test data, preparation methods, and feature checks.
+
 #include "../lcao_deepks.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
@@ -64,11 +69,12 @@ class test_deepks
     std::string orbital_dir = "";
     std::string out_level = "ie";
 
-    using TH = std::conditional_t<std::is_same<T, double>::value, ModuleBase::matrix, ModuleBase::ComplexMatrix>;
+    using TH =
+        typename std::conditional<std::is_same<T, double>::value, ModuleBase::matrix, ModuleBase::ComplexMatrix>::type;
 
     std::vector<TH> dm;
     std::vector<std::vector<T>> dm_new;
-    module_dm::DensityMatrix<T, double>* p_elec_DM = nullptr;
+    module_dm::DensityMatrix<T, double> *p_elec_DM = nullptr;
 
     // preparation
     void preparation(bool use_modern_orbital_reader);
@@ -88,21 +94,28 @@ class test_deepks
     // tranfer vector<T> into DensityMatrix
     void set_p_elec_DM();
 
+    // Prepare inputs without checking reference values.
+    void prepare_phialpha();
+    void prepare_pdm();
+    void prepare_descriptor(std::vector<torch::Tensor> &descriptor);
+    void prepare_edelta(std::vector<torch::Tensor> &descriptor);
+    void prepare_gdmx(torch::Tensor &gdmx);
+    void prepare_gdmepsl(torch::Tensor &gdmepsl);
+
     // checking
-    void check_dstable();
     void check_phialpha();
     void check_phialpha_grid_zero_field();
 
     void read_dm(const int nks);
 
     void check_pdm();
-    void check_descriptor(std::vector<torch::Tensor>& descriptor);
+    void check_descriptor(std::vector<torch::Tensor> &descriptor);
 
-    void check_gdmx(torch::Tensor& gdmx);
-    void check_gdmepsl(torch::Tensor& gdmepsl);
+    void check_gdmx(torch::Tensor &gdmx);
+    void check_gdmepsl(torch::Tensor &gdmepsl);
 
-    void check_gvx(torch::Tensor& gdmx);
-    void check_gvepsl(torch::Tensor& gdmepsl);
+    void check_gvx(torch::Tensor &gdmx);
+    void check_gvepsl(torch::Tensor &gdmepsl);
 
     void check_orbpre();
 
@@ -110,7 +123,7 @@ class test_deepks
 
     void check_vdrpre();
 
-    void check_edelta(std::vector<torch::Tensor>& descriptor);
+    void check_edelta(std::vector<torch::Tensor> &descriptor);
 
     // calculate V_delta
     void cal_V_delta();
@@ -120,5 +133,7 @@ class test_deepks
     void check_o_delta();
 
     // compares numbers stored in two files
-    void assert_file_matches_reference(const std::string& actual_file, const std::string& reference_file);
+    void assert_file_matches_reference(const std::string &actual_file, const std::string &reference_file);
 };
+
+#endif
