@@ -13,7 +13,12 @@ ecutwfc           25.0 # Rydberg
 #Parameters (electronic)
 basis_type        pw
 ks_solver         cg
-scf_thr           1e-10
+scf_thr           1e-8
+scf_nmax          100
+
+#Parameters (Mixing)
+mixing_type       plain
+mixing_beta       0.7
 
 cal_force         1
 cal_stress        1

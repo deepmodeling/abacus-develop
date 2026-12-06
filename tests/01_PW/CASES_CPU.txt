@@ -40,7 +40,6 @@ scf_Al100_kspace3
 scf_mix_broyden
 scf_mix_kerker
 scf_mix_pulay_kerker
-scf_mix_plain
 scf_mix_pulay
 scf_init_chg_file_mismatch
 scf_out_band_dos_mem_saver
@@ -56,7 +55,6 @@ relax_cell
 relax_cell_fix_abc
 relax_cell_fix_ac
 relax_cell_move
-scf_cg_plain_sym_off
 scf_dav_symm
 scf_in_chgdat
 scf_elec_add
@@ -117,7 +115,7 @@ scf_brav_so
 scf_brav_baco
 scf_brav_fco
 scf_brav_bco_smear_mv
-scf_brav_sm
+scf_brav_sm_mix_plain
 scf_brav_bacm
 scf_brav_triclinic
 relax_dftu_spin2
