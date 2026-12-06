@@ -15,12 +15,11 @@ scf_zero_atom
 scf_pp_dojo
 scf_lda_davsub_scalapack
 scf_pp_upf201_blps
-scf_pp_gth
 scf_pp_blps
 scf_pp_lps6
 scf_pp_lps8
 scf_coulomb_all_ele
-scf_kspacing
+scf_kspacing_gth
 scf_kpar
 relax_init_wfc_nao
 scf_init_wfc_nao_uks

@@ -9,10 +9,13 @@ scf_thr           1e-07
 scf_nmax          100
 basis_type        pw
 ks_solver         cg
-latname           bco
+
+cal_force         1
+cal_stress        1
 
 mixing_type       broyden
 mixing_beta       0.4
+mixing_gg0        1.5
 
 smearing_method   gaussian
 smearing_sigma    0.020000
