@@ -107,10 +107,10 @@ When you add/rename a test case, add/remove its directory name in the relevant
    ../integrate/Autotest.sh
    ```
 
-3. If you want to focus on No.xxx example, such as `101_PW_OU`:
+3. If you want to focus on one case, such as `scf_pp_dojo`:
 
    ```bash
-   cd 101_PW_OU
+   cd scf_pp_dojo
    ../../integrate/Single_job.sh $parameter
    ```
 
@@ -162,10 +162,10 @@ Ways to validate, from a whole category down to one case:
    Example:
 
    ```bash
-   bash ../integrate/Autotest.sh -r 035_PW_15_SO
+   bash ../integrate/Autotest.sh -r scf_pp_sg15_soc_off
    ```
 
-2. One case by hand, from the case directory (e.g. `tests/01_PW/035_PW_15_SO`):
+2. One case by hand, from the case directory (e.g. `tests/01_PW/scf_pp_sg15_soc_off`):
 
    ```bash
    bash ../../integrate/Single_job.sh
