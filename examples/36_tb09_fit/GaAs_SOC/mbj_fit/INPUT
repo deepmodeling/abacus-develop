@@ -1,0 +1,31 @@
+INPUT_PARAMETERS
+suffix                   TB09
+calculation              scf
+basis_type               lcao
+pseudo_dir               ../pseudo
+orbital_dir              ../orbitals
+dft_functional           mBJ
+nspin                    4
+gamma_only               0
+symmetry                 -1
+ks_solver                lapack
+kpar                     8
+nbands                   40
+ecutwfc                  100
+scf_thr                  1e-7
+scf_nmax                 180
+smearing_method          gaussian
+smearing_sigma           0.001
+mixing_type              broyden
+mixing_beta              0.15
+out_band                 1 12
+out_hsr                  1 14
+out_dmr                  1 14
+out_chg                  0
+read_file_dir            ../pbe/OUT.PBE
+init_chg                 dm
+out_freq_elec            200
+tb09_augmentation        fit
+noncolin                 0
+lspinorb                 1
+device                   cpu

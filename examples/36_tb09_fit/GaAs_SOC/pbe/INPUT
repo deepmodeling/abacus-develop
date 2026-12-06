@@ -1,0 +1,28 @@
+INPUT_PARAMETERS
+suffix                   PBE
+calculation              scf
+basis_type               lcao
+pseudo_dir               ../pseudo
+orbital_dir              ../orbitals
+dft_functional           PBE
+nspin                    4
+gamma_only               0
+symmetry                 -1
+ks_solver                lapack
+kpar                     8
+nbands                   40
+ecutwfc                  100
+scf_thr                  1e-8
+scf_nmax                 150
+smearing_method          gaussian
+smearing_sigma           0.001
+mixing_type              broyden
+mixing_beta              0.4
+out_band                 1 14
+out_hsr                  0
+out_dmr                  1 14
+out_chg                  0
+noncolin                 0
+lspinorb                 1
+device                   cpu
+init_chg                 atomic

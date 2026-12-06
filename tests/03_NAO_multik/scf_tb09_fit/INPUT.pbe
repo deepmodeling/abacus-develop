@@ -1,0 +1,21 @@
+INPUT_PARAMETERS
+suffix PBE
+calculation scf
+basis_type lcao
+dft_functional PBE
+ks_solver lapack
+kpar 2
+gamma_only 0
+symmetry -1
+nbands 6
+ecutwfc 100
+scf_thr 1e-10
+scf_nmax 100
+smearing_method gaussian
+smearing_sigma 0.01
+mixing_type broyden
+mixing_beta 0.4
+init_chg atomic
+pseudo_dir ../../PP_ORB/tb09_si_fit
+orbital_dir ../../PP_ORB
+out_dmr 1 14
