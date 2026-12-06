@@ -146,6 +146,12 @@ if(ENABLE_MPI)
             ../diago_bpcg.cpp
             ../diago_dav_subspace.cpp
             ../diago_ppcg.cpp
+            ../ppcg_vectors.cpp
+            ../ppcg_projection.cpp
+            ../ppcg_subspace.cpp
+            ../ppcg_recovery.cpp
+            ../ppcg_ritz.cpp
+            ../ppcg_residual.cpp
             ../diago_lobpcg.cpp
             ../lobpcg_subspace.cpp
             ../lobpcg_recovery.cpp
@@ -238,14 +244,29 @@ endif()
 addtest(
   TARGET MODULE_HSOLVER_ppcg
   LIBS parameter base psi device container
-  SOURCES test_diago_ppcg.cpp test_diago_ppcg_trace.cpp
-          test_diago_ppcg_regression.cpp ../diago_ppcg.cpp
+  SOURCES test_diago_ppcg.cpp
+          test_diago_ppcg_trace.cpp
+          test_diago_ppcg_regression.cpp
+          ../diago_ppcg.cpp
+          ../ppcg_vectors.cpp
+          ../ppcg_projection.cpp
+          ../ppcg_subspace.cpp
+          ../ppcg_recovery.cpp
+          ../ppcg_ritz.cpp
+          ../ppcg_residual.cpp
           ../../source_basis/module_pw/test/test_tool.cpp)
 
 addtest(
   TARGET MODULE_HSOLVER_ppcg_float
   LIBS parameter base psi device container
-  SOURCES test_diago_ppcg_float.cpp ../diago_ppcg.cpp
+  SOURCES test_diago_ppcg_float.cpp
+          ../diago_ppcg.cpp
+          ../ppcg_vectors.cpp
+          ../ppcg_projection.cpp
+          ../ppcg_subspace.cpp
+          ../ppcg_recovery.cpp
+          ../ppcg_ritz.cpp
+          ../ppcg_residual.cpp
           ../../source_basis/module_pw/test/test_tool.cpp)
 
 abacus_copy_test_files(
@@ -300,7 +321,14 @@ if(ENABLE_MPI)
   addtest(
     TARGET MODULE_HSOLVER_ppcg_parallel
     LIBS parameter base psi device container MPI::MPI_CXX
-    SOURCES test_diago_ppcg_parallel.cpp ../diago_ppcg.cpp
+    SOURCES test_diago_ppcg_parallel.cpp
+            ../diago_ppcg.cpp
+            ../ppcg_vectors.cpp
+            ../ppcg_projection.cpp
+            ../ppcg_subspace.cpp
+            ../ppcg_recovery.cpp
+            ../ppcg_ritz.cpp
+            ../ppcg_residual.cpp
             ../../source_basis/module_pw/test/test_tool.cpp)
 
   add_test(

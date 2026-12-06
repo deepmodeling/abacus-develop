@@ -33,6 +33,12 @@ if(ENABLE_MPI)
       ../../../source_hsolver/hsolver_pw.cpp
       ../../../source_hsolver/diago_bpcg.cpp
       ../../../source_hsolver/diago_ppcg.cpp
+      ../../../source_hsolver/ppcg_vectors.cpp
+      ../../../source_hsolver/ppcg_projection.cpp
+      ../../../source_hsolver/ppcg_subspace.cpp
+      ../../../source_hsolver/ppcg_recovery.cpp
+      ../../../source_hsolver/ppcg_ritz.cpp
+      ../../../source_hsolver/ppcg_residual.cpp
       ../../../source_hsolver/diago_dav_subspace.cpp
       ../../../source_hsolver/diago_lobpcg.cpp
       ../../../source_hsolver/lobpcg_subspace.cpp
