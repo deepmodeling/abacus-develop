@@ -131,6 +131,10 @@ def test_empty_grid_matrix(orbitals):
     assert grid.block_layout == ()
     np.testing.assert_array_equal(grid.cal_gint_vl(field), np.empty(0))
     np.testing.assert_array_equal(grid.cal_gint_rho(np.empty(0)), np.zeros(mesh))
+    np.testing.assert_array_equal(grid.cal_gint_tau(np.empty(0)), np.zeros(mesh))
+    rho, kinetic = grid.cal_gint_rho_tau(np.empty((2, 0)))
+    np.testing.assert_array_equal(rho, np.zeros((2, *mesh)))
+    np.testing.assert_array_equal(kinetic, rho)
     np.testing.assert_array_equal(grid.local_matrix(field), [[0.]])
     np.testing.assert_array_equal(grid.density([[1.]]), np.zeros(mesh))
 
@@ -186,6 +190,120 @@ def test_roundoff_at_periodic_boundary(orbitals):
     np.testing.assert_allclose(close.cal_gint_rho(dm), exact.cal_gint_rho(dm), atol=1e-13)
 
 
+@pytest.fixture(scope="module", params=["cpu", "cuda"])
+def meta_gga_fields(mixed_orbitals, request):
+    """Two occupied Bloch orbitals and their independent real-space densities."""
+    from pyabacus.ModuleGint import cuda_available
+
+    if request.param == "cuda" and not cuda_available():
+        pytest.skip("requires the CUDA Gint backend and a CUDA device")
+    lattice = np.array([[8., 0., 0.], [1., 9., 0.], [-1., .5, 7.]])
+    mesh = (9, 8, 7)
+    sites = np.array([[.91, .20, .41], [.18, .34, .46]]) @ lattice
+    grid = GridIntegrator(lattice, sites, [1, 0], mixed_orbitals, mesh, device=request.param)
+    k = 2 * np.pi * np.array([.23, -.17, .12])
+    occupations = np.array([[.9, .35], [.25, .6]])
+    rng = np.random.default_rng(28)
+    coeff = rng.normal(size=(grid.nao, 2)) + 1j * rng.normal(size=(grid.nao, 2))
+    # The first site has a Si s,p basis and the second has one H s orbital.
+    ao = (slice(0, 4), slice(4, 5))
+    dm = np.empty((2, sum(nr*nc for *_, nr, nc in grid.block_layout)))
+    for i, j, r, start, nr, nc in grid.block_layout:
+        block = (coeff[ao[i]].conj() * occupations[:, None, :]) @ coeff[ao[j]].T
+        dm[:, start:start+nr*nc] = (np.exp(1j * (k @ r)) * block).real.reshape(2, -1)
+    dm.setflags(write=False)
+    psi = np.zeros((np.prod(mesh), 2), dtype=complex)
+    grad = np.zeros((3, *psi.shape), dtype=complex)
+    for points, images in grid.tiles(53, gradients=True):
+        for image in images:
+            c = np.exp(1j * (k @ image.translation)) * coeff[image.orbitals]
+            psi[points] += image.values @ c
+            grad[:, points] += image.gradients @ c
+    rho = (occupations @ (abs(psi)**2).T).reshape(2, *mesh)
+    kinetic = (occupations @ (abs(grad)**2).sum(axis=0).T).reshape(2, *mesh)
+    drho = 2 * np.einsum("sn,pn,apn->sap", occupations, psi.conj(), grad).real
+    sigma = np.stack([np.sum(drho[a] * drho[b], axis=0) for a, b in [(0, 0), (0, 1), (1, 1)]], axis=1)
+    return grid, dm, rho, kinetic, sigma
+
+
+def test_meta_gga_fields_from_bloch_orbitals(meta_gga_fields):
+    grid, dm, rho, kinetic, _ = meta_gga_fields
+    for symmetric in (False, True):
+        actual_rho, actual_kinetic = grid.cal_gint_rho_tau(dm, symmetric=symmetric)
+        np.testing.assert_allclose(actual_rho, rho, atol=3e-12)
+        np.testing.assert_allclose(actual_kinetic, kinetic, atol=3e-12)
+        np.testing.assert_allclose(grid.cal_gint_rho(dm, symmetric=symmetric), rho, atol=3e-12)
+        np.testing.assert_allclose(grid.cal_gint_tau(dm, symmetric=symmetric), kinetic, atol=3e-12)
+    # Move the reversed inter-atom blocks into the forward orientation.
+    # The full contraction is identical, while the symmetric shortcut would double-count or omit them.
+    directed = dm[0].copy()
+    for i, j, _, start, nr, nc in grid.block_layout:
+        if i != j:
+            directed[start:start+nr*nc] *= 2 if i < j else 0
+    r, t = grid.cal_gint_rho_tau(directed)
+    np.testing.assert_allclose(r, rho[0], atol=3e-12)
+    np.testing.assert_allclose(t, kinetic[0], atol=3e-12)
+    np.testing.assert_allclose(grid.cal_gint_tau(dm[0]), kinetic[0], atol=3e-12)
+    np.testing.assert_allclose(grid.cal_gint_rho_tau(dm[:1])[1], kinetic[:1], atol=3e-12)
+    with pytest.raises(ValueError, match="shape"):
+        grid.cal_gint_tau(dm[:, :-1])
+    with pytest.raises(ValueError, match="spin"):
+        grid.cal_gint_rho_tau(np.repeat(dm[:1], 3, axis=0))
+    with pytest.raises(ValueError, match="real"):
+        grid.cal_gint_tau(dm.astype(complex))
+
+
+def test_external_meta_gga_libxc(meta_gga_fields):
+    """Pass both public grid fields to the spin-polarized r2SCAN exchange functional."""
+    import ctypes
+    from ctypes.util import find_library
+
+    path = find_library("xc")
+    if path is None:
+        pytest.skip("requires LibXC for the external meta-GGA call")
+    xc = ctypes.CDLL(path)
+    xc.xc_functional_get_number.argtypes = [ctypes.c_char_p]
+    number = xc.xc_functional_get_number(b"MGGA_X_R2SCAN")
+    if number <= 0:
+        pytest.skip("installed LibXC does not include r2SCAN")
+    xc.xc_func_alloc.restype = ctypes.c_void_p
+    xc.xc_func_init.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    xc.xc_func_end.argtypes = xc.xc_func_free.argtypes = [ctypes.c_void_p]
+    xc.xc_func_end.restype = xc.xc_func_free.restype = None
+    array = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
+    xc.xc_mgga_exc_vxc.argtypes = [ctypes.c_void_p, ctypes.c_size_t] + [array] * 9
+    xc.xc_mgga_exc_vxc.restype = None
+
+    grid, dm, ref_rho, ref_kinetic, sigma = meta_gga_fields
+    def evaluate(func, rho, tau):
+        # LibXC takes interleaved spin components at each grid point.
+        rho = np.ascontiguousarray(rho.reshape(2, -1).T)
+        tau = np.ascontiguousarray(tau.reshape(2, -1).T)
+        lapl = np.zeros_like(rho)
+        exc = np.empty(len(rho))
+        v_tau = np.empty_like(tau)
+        xc.xc_mgga_exc_vxc(func, len(rho), rho, sigma, lapl, tau, exc,
+                           np.empty_like(rho), np.empty_like(sigma), np.empty_like(lapl), v_tau)
+        return grid.grid_weight * (rho.sum(axis=1) @ exc), v_tau
+
+    func = xc.xc_func_alloc()
+    assert func
+    if xc.xc_func_init(func, number, 2) != 0:
+        xc.xc_func_free(func)
+        pytest.fail("could not initialize spin-polarized r2SCAN exchange")
+    try:
+        expected_energy, expected_v_tau = evaluate(func, ref_rho, 0.5 * ref_kinetic)
+        rho, kinetic = grid.cal_gint_rho_tau(dm, symmetric=True)
+        energy, v_tau = evaluate(func, rho, 0.5 * kinetic)
+        assert energy == pytest.approx(expected_energy, rel=1e-11)
+        np.testing.assert_allclose(v_tau, expected_v_tau, rtol=1e-8, atol=2e-10)
+        wrong_energy, _ = evaluate(func, rho, kinetic)
+        assert abs(wrong_energy - energy) > 1e-5
+    finally:
+        xc.xc_func_end(func)
+        xc.xc_func_free(func)
+
+
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
 def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, device, monkeypatch):
     from pyabacus.ModuleGint import cuda_available
@@ -236,6 +354,11 @@ def test_native_packed_integrals_and_context_lifetime(orbitals, mixed_orbitals, 
         repeated[packed] = dense_dm[dense].ravel()
     np.testing.assert_allclose(a.local_matrix(field), folded, atol=2e-12)
     np.testing.assert_allclose(a.density(dense_dm), a.cal_gint_rho(repeated), atol=3e-12)
+    dense_spins = np.stack([dense_dm, dense_dm.T])
+    rho_spins, tau_spins = a.density_and_kinetic_density(dense_spins)
+    np.testing.assert_allclose(rho_spins[0], a.cal_gint_rho(repeated), atol=3e-12)
+    np.testing.assert_allclose(tau_spins[0], a.cal_gint_tau(repeated), atol=3e-12)
+    np.testing.assert_allclose(tau_spins, a.kinetic_density(dense_spins), atol=3e-12)
     unit_potential = np.ones((10, 8, 6))
     vb = b.cal_gint_vl(unit_potential)
     assert b.grid_weight * b.cal_gint_rho(vb).sum() == pytest.approx(vb @ vb)

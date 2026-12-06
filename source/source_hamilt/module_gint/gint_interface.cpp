@@ -1,7 +1,6 @@
 #include "gint_interface.h"
 #include "gint_drho.h"
 #include "gint_common.h"
-#include "gint_tau.h"
 #include "gint_fvl_meta.h"
 #include "gint_vl_metagga.h"
 #include "gint_vl_mgga_n4.h"

@@ -52,6 +52,12 @@ void cal_gint_rho(
 void cal_gint_rho_local(const GintInfo &info, const GridDmLayout &dm_layout,
                         const std::vector<const double *> &dm_values, double **rho, bool is_dm_symm);
 
+// Accumulate ABACUS kinetic density (sum of squared orbital gradients, without 1/2).
+void cal_gint_tau_local(const GintInfo &info, const GridDmLayout &dm_layout,
+                        const std::vector<const double *> &dm_values, double **tau, bool is_dm_symm);
+void cal_gint_rho_tau_local(const GintInfo &info, const GridDmLayout &dm_layout,
+                            const std::vector<const double *> &dm_values, double **rho, double **tau, bool is_dm_symm);
+
 // gradient density on the grid:
 //   [grad rho]_{x,y,z}[is](ir) += sum_{Kk,Ll} D[Kk,Ll] (grad phi_Kk) phi_Ll
 // outputs are accumulated, so zero-initialize drho_{x,y,z}[is] (length nrxx) first.

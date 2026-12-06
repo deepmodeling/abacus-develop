@@ -18,6 +18,7 @@ add_library(
   ${gint_dir}/gint_fvl.cpp
   ${gint_dir}/gint_info.cpp
   ${gint_dir}/gint_rho.cpp
+  ${gint_dir}/gint_tau.cpp
   ${gint_dir}/gint_vl.cpp
   ${gint_dir}/localcell_info.cpp
   ${gint_dir}/phi_operator.cpp
@@ -55,6 +56,7 @@ if(PYABACUS_GINT_CUDA)
     PRIVATE ${gint_dir}/batch_biggrid.cpp
             ${gint_dir}/gint_fvl_gpu.cpp
             ${gint_dir}/gint_rho_gpu.cpp
+            ${gint_dir}/gint_tau_gpu.cpp
             ${gint_dir}/gint_vl_gpu.cpp
             ${gint_dir}/kernel/dgemm_vbatch.cu
             ${gint_dir}/kernel/gint_gpu_vars.cpp

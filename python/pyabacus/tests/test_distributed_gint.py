@@ -1,6 +1,7 @@
 """Run under mpiexec -n 4 for a two-dimensional AO process grid."""
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -35,6 +36,14 @@ def _compare_layouts(comm, process_grid):
     density = rng.normal(size=(full.nao, full.nao))
     local_ix = np.ix_(grid.rows, grid.cols)
     np.testing.assert_allclose(grid.density(density[local_ix]), full.density(density)[grid.grid_slice], atol=2e-12)
+    full_rho, full_tau = full.density_and_kinetic_density(density)
+    with patch.object(grid, "_exchange", wraps=grid._exchange) as exchange:
+        rho, tau = grid.density_and_kinetic_density(density[local_ix])
+        assert exchange.call_count == 1
+    np.testing.assert_allclose(rho, full_rho[grid.grid_slice], atol=2e-12)
+    np.testing.assert_allclose(tau, full_tau[grid.grid_slice], atol=2e-12)
+    np.testing.assert_allclose(grid.kinetic_density(density[local_ix]), full.kinetic_density(density)[grid.grid_slice],
+                               atol=2e-12)
     np.testing.assert_allclose(grid.local_matrix(field[grid.grid_slice]), full.local_matrix(field)[local_ix], atol=2e-12)
 
     v = full.cal_gint_vl(field)
@@ -64,3 +73,16 @@ def _compare_layouts(comm, process_grid):
     reference = full.cal_gint_rho(v)
     np.testing.assert_allclose(full.density_from_blocks(full.local_blocks(field), symmetric=True), reference, atol=2e-12)
     np.testing.assert_allclose(grid.density_from_blocks(local_h, symmetric=True), reference[grid.grid_slice], atol=2e-12)
+
+    blocks = full.local_blocks(field)
+    ref_tau = full.cal_gint_tau(v)
+    rho, tau = full.density_and_kinetic_density_from_blocks(blocks, symmetric=True)
+    np.testing.assert_allclose(rho, reference, atol=2e-12)
+    np.testing.assert_allclose(tau, ref_tau, atol=2e-12)
+    np.testing.assert_allclose(full.kinetic_density_from_blocks(blocks), ref_tau, atol=2e-12)
+    with patch.object(grid, "_exchange", wraps=grid._exchange) as exchange:
+        rho, tau = grid.density_and_kinetic_density_from_blocks(local_h, symmetric=True)
+        assert exchange.call_count == 1
+    np.testing.assert_allclose(rho, reference[grid.grid_slice], atol=2e-12)
+    np.testing.assert_allclose(tau, ref_tau[grid.grid_slice], atol=2e-12)
+    np.testing.assert_allclose(grid.kinetic_density_from_blocks(local_h), ref_tau[grid.grid_slice], atol=2e-12)

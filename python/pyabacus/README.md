@@ -80,11 +80,14 @@ dm = np.zeros_like(packed_overlap)
 for i, j, r, start, rows, cols in grid.block_layout:
     if i == j == 0 and r == (0, 0, 0):
         dm[start] = 1.0
-rho = grid.cal_gint_rho(dm)
+rho, kinetic = grid.cal_gint_rho_tau(dm)
+tau_libxc = 0.5 * kinetic
 assert np.isclose(grid.grid_weight * rho.sum(), dm @ packed_overlap)
 grad = grid.cal_gint_dvlocal(np.ones(mesh))  # (3, packed_size), spatial gradient of ket
 force = grid.cal_gint_fvl(np.ones(mesh), dm)  # (natoms, 3), fixed-potential AO force
 ```
+
+Use `cal_gint_tau(dm)` for kinetic density alone. The kinetic field uses the native ABACUS convention $\sum_n f_n|\nabla\psi_n|^2$. LibXC takes half that value for a meta-GGA. Packed inputs of shape `(nspin, packed_size)` return one mesh per spin. The combined call borrows the same density matrix for both contractions and shares its upload on double-precision CUDA.
 
 Each `packed[start:start + rows*cols].reshape(rows, cols)` uses row-major AO order. Blocks are oriented and include geometrical neighbors even if a coarse mesh samples zero overlap. Supply both orientations of the density matrix. The default contraction accepts nonsymmetric real blocks. For a symmetric density satisfying $P_{ij}(\mathbf R)=P_{ji}(-\mathbf R)^\mathsf{T}$, `symmetric=True` selects the native symmetry optimization.
 
@@ -92,7 +95,7 @@ Each `packed[start:start + rows*cols].reshape(rows, cols)` uses row-major AO ord
 
 `dvlocal` retains both orientations of every AO pair. Its three rows hold $\langle i,0|V|\nabla_\alpha j,\mathbf R\rangle$. The derivative with respect to the ket centre has the opposite sign. `fvl` consumes a real density matrix and assigns twice the ket-side contraction to each ket atom. A symmetric real DM gives the two-sided AO force. For collinear spin, pass arrays of shape `(2, nx, ny, nz)` and `(2, packed_size)` to sum the two spin-resolved contributions. Rows of the result follow the input atom order.
 
-`vl`, `rho` and `fvl` use the native CPU big-grid loops by default. For the CUDA backend, build the wheel with `pip install . -Ccmake.define.PYABACUS_GINT_CUDA=ON` in the pyabacus directory with a CUDA toolkit available. Select the target architecture through `CMAKE_CUDA_ARCHITECTURES` if needed. Check `pyabacus.ModuleGint.cuda_available()` and pass `device="cuda"` to `GridIntegrator`. `dvlocal` uses the CPU gradient kernel on both kinds of integrator. The current Python interface accepts full, single-process, real scalar NumPy arrays on the host. ABACUS handles device transfers, batches, streams and contractions internally.
+`vl`, `rho`, `tau`, `rho_tau` and `fvl` use the native CPU big-grid loops by default. For the CUDA backend, build the wheel with `pip install . -Ccmake.define.PYABACUS_GINT_CUDA=ON` in the pyabacus directory with a CUDA toolkit available. Select the target architecture through `CMAKE_CUDA_ARCHITECTURES` if needed. Check `pyabacus.ModuleGint.cuda_available()` and pass `device="cuda"` to `GridIntegrator`. `dvlocal` uses the CPU gradient kernel on both kinds of integrator. Each rank passes real scalar NumPy arrays on the host. ABACUS handles device transfers, batches, streams and contractions internally.
 
 `tiles(gradients=True)` provides CPU samples for inspecting AO values and spatial gradients. It uses the same grid context's atom images and orbital interpolants as the native integration kernels. Its `block_size` controls how many consecutive points appear in a Python tile. Each image carries its input-order atom index, physical lattice translation and AO slice. Its Cartesian centre is `positions[atom] + translation @ lattice`.
 
@@ -108,7 +111,7 @@ comm = MPI.COMM_WORLD
 grid = DistributedGridIntegrator(lattice, positions, species, ao, mesh,
                                  comm=comm, process_grid=MPI.Compute_dims(comm.size, 2),
                                  block_size=32)
-rho_local = grid.density(dm_local)
+rho_local, kinetic_local = grid.density_and_kinetic_density(dm_local)  # one AO-to-grid exchange
 h_local = grid.local_matrix(v_local)
 hr_local = grid.local_blocks(v_local)
 rho_from_r = grid.density_from_blocks(dmr_local)

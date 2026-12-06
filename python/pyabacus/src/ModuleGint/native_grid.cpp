@@ -360,14 +360,49 @@ void NativeGrid::vl(const double *potential, double *values)
 
 void NativeGrid::rho(const double *values, double *density, bool symmetric) const
 {
-    std::fill_n(density, info_->get_local_mgrid_num(), 0.0);
+    densities(values, 1, symmetric, density, nullptr);
+}
+
+void NativeGrid::densities(const double *values, int nspin, bool symmetric, double *density, double *kinetic) const
+{
+    const std::size_t nrxx = info_->get_local_mgrid_num();
+    std::vector<double *> rho;
+    std::vector<double *> tau;
+    for (int is = 0; is < nspin; ++is)
+    {
+        if (density)
+        {
+            rho.push_back(density + is * nrxx);
+            std::fill_n(rho.back(), nrxx, 0.0);
+        }
+        if (kinetic)
+        {
+            tau.push_back(kinetic + is * nrxx);
+            std::fill_n(tau.back(), nrxx, 0.0);
+        }
+    }
     if (size() == 0)
     {
         return;
     }
-    const std::vector<const double *> dm{values};
-    const ModuleGint::GridDmLayout dm_layout(matrix_, pair_offsets_);
-    ModuleGint::cal_gint_rho_local(*info_, dm_layout, dm, &density, symmetric);
+    std::vector<const double *> dm;
+    for (int is = 0; is < nspin; ++is)
+    {
+        dm.push_back(values + is * size());
+    }
+    const ModuleGint::GridDmLayout layout(matrix_, pair_offsets_);
+    if (density && kinetic)
+    {
+        ModuleGint::cal_gint_rho_tau_local(*info_, layout, dm, rho.data(), tau.data(), symmetric);
+    }
+    else if (kinetic)
+    {
+        ModuleGint::cal_gint_tau_local(*info_, layout, dm, tau.data(), symmetric);
+    }
+    else
+    {
+        ModuleGint::cal_gint_rho_local(*info_, layout, dm, rho.data(), symmetric);
+    }
 }
 
 void NativeGrid::dvlocal(const double *potential, double *values)
@@ -438,6 +473,11 @@ void NativeGrid::gamma_vl(const double *potential, double *values)
 
 void NativeGrid::gamma_rho(const double *dm, double *density, bool symmetric)
 {
+    gamma_densities(dm, symmetric, density, nullptr);
+}
+
+void NativeGrid::gamma_densities(const double *dm, bool symmetric, double *density, double *kinetic)
+{
     double *packed = matrix_workspace().get_wrapper();
     const std::size_t n = nao();
     for (const GridBlock &block : blocks_)
@@ -449,6 +489,6 @@ void NativeGrid::gamma_rho(const double *dm, double *density, bool symmetric)
             std::copy_n(row, block.cols, destination);
         }
     }
-    rho(packed, density, symmetric);
+    densities(packed, 1, symmetric, density, kinetic);
 }
 } // namespace pyabacus

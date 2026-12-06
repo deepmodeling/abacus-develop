@@ -131,10 +131,22 @@ class GridIntegrator:
     def cal_gint_rho(self, values, *, symmetric=False):
         """Contract packed real DM values in block_layout order (including occupations).
 
+        An optional leading spin axis (one or two channels) is kept on output.
         Both orientations are consumed. Set symmetric=True only for a density
         matrix satisfying D(i,j,R) = D(j,i,-R).T.
         """
         return self._native.cal_gint_rho(real_array(values, "density matrix"), symmetric, False)
+
+    def cal_gint_tau(self, values, *, symmetric=False):
+        """Return ABACUS kinetic density sum(D * grad(phi_i) . grad(phi_j)).
+
+        The input and spin axes follow cal_gint_rho. Divide by two for LibXC.
+        """
+        return self._native.cal_gint_tau(real_array(values, "density matrix"), symmetric, False)
+
+    def cal_gint_rho_tau(self, values, *, symmetric=False):
+        """Return (rho, ABACUS kinetic density) from the same packed DM buffers."""
+        return self._native.cal_gint_rho_tau(real_array(values, "density matrix"), symmetric, False)
 
     def cal_gint_dvlocal(self, potential):
         """Return <i,0|V|grad j,R> for x, y, z as a (3, packed_size) array.
@@ -185,6 +197,17 @@ class GridIntegrator:
 
         Missing blocks contribute zero. Supply both orientations for a symmetric DM.
         """
+        return self.cal_gint_rho(self._pack_blocks(dm_blocks, block_size), symmetric=symmetric)
+
+    def kinetic_density_from_blocks(self, dm_blocks, block_size=256, *, symmetric=False):
+        """Contract oriented DM blocks with AO gradients as in cal_gint_tau."""
+        return self.cal_gint_tau(self._pack_blocks(dm_blocks, block_size), symmetric=symmetric)
+
+    def density_and_kinetic_density_from_blocks(self, dm_blocks, block_size=256, *, symmetric=False):
+        """Pack the oriented DM blocks once and return both mesh fields."""
+        return self.cal_gint_rho_tau(self._pack_blocks(dm_blocks, block_size), symmetric=symmetric)
+
+    def _pack_blocks(self, dm_blocks, block_size):
         _check_block_size(block_size)
         values = np.zeros(self._native.size)
         if self._slices is None:
@@ -205,7 +228,7 @@ class GridIntegrator:
             dest = self._slices.get((i, j, tuple(translation)))
             if dest is not None:
                 values[dest] = data.ravel()
-        return self._native.cal_gint_rho(values, symmetric, False)
+        return values
 
     def local_matrix(self, potential, block_size=256):
         """Project the potential and fold real-space blocks to a dense Gamma AO matrix."""
@@ -216,6 +239,16 @@ class GridIntegrator:
         """Contract a real Gamma AO density matrix. Set symmetric when dm equals dm.T."""
         _check_block_size(block_size)
         return self._native.cal_gint_rho(real_array(dm, "dm"), symmetric, True)
+
+    def kinetic_density(self, dm, block_size=256, *, symmetric=False):
+        """Return ABACUS kinetic density for a real Gamma AO density matrix."""
+        _check_block_size(block_size)
+        return self._native.cal_gint_tau(real_array(dm, "dm"), symmetric, True)
+
+    def density_and_kinetic_density(self, dm, block_size=256, *, symmetric=False):
+        """Return both mesh fields from a real Gamma DM, packed once per spin."""
+        _check_block_size(block_size)
+        return self._native.cal_gint_rho_tau(real_array(dm, "dm"), symmetric, True)
 
 
 def _check_block_size(block_size):

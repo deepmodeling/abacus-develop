@@ -121,16 +121,18 @@ remain valid across calls. The package README gives the array layout and example
 
 ### Standalone LCAO grid integration
 
-`pyabacus.ModuleGint.GridIntegrator` accepts three lattice vectors as rows (Bohr), Cartesian site positions (Bohr), zero-based species indices, a `ModuleNAO.RadialCollection` of orbitals, and a uniform mesh `(nx, ny, nz)`. A single instance can serve successive potential and density updates on the same cell. Both operations call the ABACUS scalar grid integrals directly in the Python process.
+`pyabacus.ModuleGint.GridIntegrator` accepts three lattice vectors as rows (Bohr), Cartesian site positions (Bohr), zero-based species indices, a `ModuleNAO.RadialCollection` of orbitals, and a uniform mesh `(nx, ny, nz)`. A single instance can serve successive potential and density updates on the same cell. The methods call the native ABACUS grid integrals in the Python process.
 
 - `grid.cal_gint_vl(potential)` takes a real array of mesh shape and returns the packed AO matrix elements $\langle i,0|V|j,\mathbf R\rangle$.
 - `grid.cal_gint_rho(packed_dm)` uses the same packed layout for its input and returns the real density on the mesh. Include occupations and k-point weights in the density matrix.
+- `grid.cal_gint_tau(packed_dm)` returns the ABACUS kinetic density $t_s(\mathbf r)=\sum_n f_{ns}|\nabla\psi_{ns}(\mathbf r)|^2$. Use $t_s/2$ for the positive kinetic energy density expected by LibXC. An optional leading spin axis of length one or two is preserved by all three density methods.
+- `grid.cal_gint_rho_tau(packed_dm)` returns both fields from the same density matrix. For a distributed Γ matrix call `grid.density_and_kinetic_density(dm_local)`. For distributed $D_{ij}(\mathbf R)$ blocks call `grid.density_and_kinetic_density_from_blocks(blocks)`. Each distributed call exchanges the matrix once per spin and returns the two fields on the local mesh.
 - `grid.density(dm, symmetric=True)` and `grid.density_from_blocks(blocks, symmetric=True)` use the symmetric contraction when the global blocks satisfy $D_{ij}(\mathbf R)=D_{ji}(-\mathbf R)^\mathsf{T}$. The option also works with distributed AO matrices. Keep the default for a directed density.
 - `grid.block_layout` identifies each oriented block by `(i, j, R, offset, rows, cols)`. Read each block as `packed[offset:offset + rows * cols].reshape(rows, cols)`.
 - `grid.cal_gint_dvlocal(potential)` returns a real array of shape `(3, packed_size)`. Row $\alpha$ contains $\langle i,0|V|\nabla_\alpha j,\mathbf R\rangle$ in the same layout. The derivative acts on the ket's spatial coordinate. A displacement of its centre contributes the negative of this integral, and the bra contribution uses the reversed, transposed block.
 - `grid.cal_gint_fvl(potential, packed_dm)` returns the local-potential AO force in input atom order, with shape `(natoms, 3)` and units of Ry/Bohr for a potential in Ry. Pass a single mesh and packed DM, or give both a matching leading spin axis of length one or two. The native force accumulates twice the ket-side gradient on the ket atom. For a two-sided force from a directed transition DM, use the symmetric combination $[P_{ij}(\mathbf R)+P_{ji}(-\mathbf R)^\mathsf{T}]/2$ when required by the response expression. The caller supplies any state, occupation or spin factors.
 
-The default backend uses the native CPU kernels. To build CUDA support, pass `-Ccmake.define.PYABACUS_GINT_CUDA=ON` when installing pyabacus. On a CUDA device, construct the integrator with `device="cuda"` to run `vl`, `rho` and `fvl` on the GPU. `dvlocal` uses the native CPU kernel for either choice of device. Both backends take host NumPy arrays for a complete cell in one process.
+The default backend uses the native CPU kernels. To build CUDA support, pass `-Ccmake.define.PYABACUS_GINT_CUDA=ON` when installing pyabacus. On a CUDA device, construct the integrator with `device="cuda"` to run `vl`, `rho`, `tau`, `rho_tau` and `fvl` on the GPU. `dvlocal` uses the native CPU kernel for either choice of device. Both backends take host NumPy arrays and support rank-local meshes.
 
 ### `pyabacus.abacus()`
 

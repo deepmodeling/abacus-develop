@@ -149,6 +149,14 @@ class DistributedGridIntegrator:
         """Evaluate local rho from a 2D Gamma DM. Set symmetric if the global DM equals its transpose."""
         return self._grid.cal_gint_rho(self._pack_dm(dm), symmetric=symmetric)
 
+    def kinetic_density(self, dm, *, symmetric=False):
+        """Return local ABACUS kinetic density from one 2D-distributed Gamma DM."""
+        return self._grid.cal_gint_tau(self._pack_dm(dm), symmetric=symmetric)
+
+    def density_and_kinetic_density(self, dm, *, symmetric=False):
+        """Return both local mesh fields with one AO-to-grid DM exchange."""
+        return self._grid.cal_gint_rho_tau(self._pack_dm(dm), symmetric=symmetric)
+
     def basis_force(self, field, dm):
         """Return the total scalar AO basis force from a local field and local Gamma DM."""
         packed = self._pack_dm(dm)
@@ -162,6 +170,17 @@ class DistributedGridIntegrator:
 
         Set symmetric for a global D(i,j,R) = D(j,i,-R).T with both orientations supplied.
         """
+        return self._grid.cal_gint_rho(self._pack_blocks(dm), symmetric=symmetric)
+
+    def kinetic_density_from_blocks(self, dm, *, symmetric=False):
+        """Return local ABACUS kinetic density from oriented AO block fragments."""
+        return self._grid.cal_gint_tau(self._pack_blocks(dm), symmetric=symmetric)
+
+    def density_and_kinetic_density_from_blocks(self, dm, *, symmetric=False):
+        """Exchange the oriented AO fragments once and return both local mesh fields."""
+        return self._grid.cal_gint_rho_tau(self._pack_blocks(dm), symmetric=symmetric)
+
+    def _pack_blocks(self, dm):
         def pack():
             values = np.zeros(self._ndata)
             for key, block in dm.items():
@@ -171,7 +190,7 @@ class DistributedGridIntegrator:
                     raise ValueError(f"expected local block {key} of shape {shape}")
                 values[span] = a.ravel()
             return values
-        return self._grid.cal_gint_rho(self._to_grid(self._collect(pack), self._sparse), symmetric=symmetric)
+        return self._to_grid(self._collect(pack), self._sparse)
 
     def _project(self, field, indices, size):
         packed = self._collect(lambda: self._grid.cal_gint_vl(field))

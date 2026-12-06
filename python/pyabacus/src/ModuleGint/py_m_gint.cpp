@@ -107,32 +107,69 @@ py::array_t<double> cal_gint_vl(NativeGrid &grid, const RealArray &field, bool g
     return values;
 }
 
-py::array_t<double> cal_gint_rho(
-    NativeGrid &grid,
-    const RealArray &values,
-    bool symmetric,
-    bool gamma)
+enum class DensityField { rho, tau, rho_tau };
+
+template <DensityField field>
+py::object cal_gint_density(NativeGrid &grid, const RealArray &values, bool symmetric, bool gamma)
 {
+    const int dm_axes = gamma ? 2 : 1;
+    const bool spin_axis = values.ndim() == dm_axes + 1;
+    const int first = spin_axis ? 1 : 0;
+    const py::ssize_t n = grid.nao();
+    if (gamma && (values.ndim() != first + 2 || values.shape(first) != n || values.shape(first + 1) != n))
+    {
+        throw py::value_error("Gamma density matrix must have shape (nao, nao) per spin");
+    }
+    if (!gamma && (values.ndim() != first + 1 || static_cast<std::size_t>(values.shape(first)) != grid.size()))
+    {
+        throw py::value_error("density matrix must have the packed grid layout shape per spin");
+    }
+    const py::ssize_t nspin = spin_axis ? values.shape(0) : 1;
+    if (nspin != 1 && nspin != 2)
+    {
+        throw py::value_error("density matrix requires one or two spin channels");
+    }
     const std::array<int, 3> &mesh = grid.mesh();
-    py::array_t<double> result({mesh[0], mesh[1], mesh[2]});
+    std::vector<py::ssize_t> shape(mesh.begin(), mesh.end());
+    if (spin_axis)
+    {
+        shape.insert(shape.begin(), nspin);
+    }
+    py::array_t<double> rho;
+    py::array_t<double> tau;
+    double *density = nullptr;
+    double *kinetic = nullptr;
+    if (field != DensityField::tau)
+    {
+        rho = py::array_t<double>(shape);
+        density = rho.mutable_data();
+    }
+    if (field != DensityField::rho)
+    {
+        tau = py::array_t<double>(shape);
+        kinetic = tau.mutable_data();
+    }
     if (gamma)
     {
-        const int n = grid.nao();
-        if (values.ndim() != 2 || values.shape(0) != n || values.shape(1) != n)
+        const std::size_t nrxx = static_cast<std::size_t>(mesh[0]) * mesh[1] * mesh[2];
+        for (int is = 0; is < nspin; ++is)
         {
-            throw py::value_error("Gamma density matrix must have shape (nao, nao)");
+            const double *dm = values.data() + is * n * n;
+            double *rho_spin = density ? density + is * nrxx : nullptr;
+            double *tau_spin = kinetic ? kinetic + is * nrxx : nullptr;
+            grid.gamma_densities(dm, symmetric, rho_spin, tau_spin);
         }
-        grid.gamma_rho(values.data(), result.mutable_data(), symmetric);
     }
     else
     {
-        if (values.ndim() != 1 || static_cast<std::size_t>(values.size()) != grid.size())
-        {
-            throw py::value_error("density matrix must have the packed grid layout shape");
-        }
-        grid.rho(values.data(), result.mutable_data(), symmetric);
+        const int channels = static_cast<int>(nspin);
+        grid.densities(values.data(), channels, symmetric, density, kinetic);
     }
-    return result;
+    if (field == DensityField::rho_tau)
+    {
+        return py::make_tuple(rho, tau);
+    }
+    return field == DensityField::rho ? rho : tau;
 }
 
 py::array_t<double> cal_gint_dvlocal(NativeGrid &grid, const RealArray &field)
@@ -243,7 +280,9 @@ PYBIND11_MODULE(_gint_pack, m)
         .def_property_readonly("ao_offsets", &NativeGrid::ao_offsets)
         .def("sampling_images", &sampling_images)
         .def("cal_gint_vl", &cal_gint_vl)
-        .def("cal_gint_rho", &cal_gint_rho)
+        .def("cal_gint_rho", &cal_gint_density<DensityField::rho>)
+        .def("cal_gint_tau", &cal_gint_density<DensityField::tau>)
+        .def("cal_gint_rho_tau", &cal_gint_density<DensityField::rho_tau>)
         .def("cal_gint_dvlocal", &cal_gint_dvlocal)
         .def("cal_gint_fvl", &cal_gint_fvl);
 }

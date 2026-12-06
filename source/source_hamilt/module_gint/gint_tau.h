@@ -30,10 +30,6 @@ class Gint_tau : public Gint
     const bool is_dm_symm_;
 };
 
-void cal_gint_tau_local(const GintInfo &info, const GridDmLayout &dm_layout,
-                        const std::vector<const double *> &dm_values, double **tau, bool is_dm_symm);
-void cal_gint_rho_tau_local(const GintInfo &info, const GridDmLayout &dm_layout,
-                            const std::vector<const double *> &dm_values, double **rho, double **tau, bool is_dm_symm);
 } // namespace ModuleGint
 
 #endif // ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_TAU_H
