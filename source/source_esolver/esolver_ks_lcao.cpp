@@ -14,6 +14,7 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_gint/gint_grid.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/force_stress_lcao.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -175,8 +176,8 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ESolver_KS::before_scf(ucell, output_step);
 
     //! 2) find search radius
-    const auto &inp = *this->inp_;
-    auto &log = GlobalV::ofs_running;
+    const Input_para &inp = *this->inp_;
+    std::ofstream &log = GlobalV::ofs_running;
     const bool gamma_only = PARAM.globalv.gamma_only_local;
     double search_radius = atom_arrange::set_sr_NL(
         log, inp.out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(), gamma_only);
@@ -185,9 +186,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     atom_arrange::search(PARAM.globalv.search_pbc, log, this->gd, ucell, search_radius, inp.test_atom_input);
 
     //! 4) initialize grid-integration information
+    const ModuleGint::FFTGridView grid = ModuleGint::make_gint_grid(*this->pw_big);
     gint_info_.reset(new ModuleGint::GintInfo(
-        *this->pw_big, log, orb_.Phi, ucell, this->gd, inp.nspin, gamma_only, PARAM.globalv.domag, inp.device == "gpu",
-        inp.nstream));
+        grid, log, orb_.Phi, ucell, this->gd, inp.nspin, gamma_only, PARAM.globalv.domag,
+        inp.device == "gpu", inp.nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 
     // 5) For each atom, record the adjacent atoms in different cells
