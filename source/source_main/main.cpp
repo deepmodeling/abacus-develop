@@ -10,7 +10,7 @@
 #include "source_io/parse_command_line.h"
 #include "source_main/driver.h"
 #include "source_main/version.h"
-#if defined(__CUSOLVERMP) && !defined(__USE_CAL)
+#ifdef __CUSOLVERMP
 #include "source_hsolver/cusolvermp_context.h"
 #endif
 #ifdef _OPENMP
@@ -110,7 +110,7 @@ int main(int argc, char** argv)
     // exception or an MPI abort.  Driver stays in this scope so its destructor
     // still runs after finalize_mpi, preserving the original cleanup order.
     {
-#if defined(__CUSOLVERMP) && !defined(__USE_CAL)
+#ifdef __CUSOLVERMP
         hsolver::CusolvermpContextScope solver_contexts;
 #endif
         try

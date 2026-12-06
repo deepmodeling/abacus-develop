@@ -6,7 +6,6 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
-#ifndef __USE_CAL
 #include "cusolvermp_context.h"
 #include "source_base/module_device/device_check.h"
 #include "source_base/parallel_reduce.h"
@@ -18,13 +17,11 @@ extern "C"
 #include <algorithm>
 #include <array>
 #include <memory>
-#endif
 
 using complex = std::complex<double>;
 
 namespace hsolver
 {
-#ifndef __USE_CAL
 namespace
 {
 // Direct library callers can solve without an enclosing driver lifetime.
@@ -98,7 +95,6 @@ CusolvermpContextScope::~CusolvermpContextScope()
     cached_context<complex>().release();
     driver_active = false;
 }
-#endif
 
 template <typename T>
 static void solve_eigenproblem(Diag_CusolverMP_gvd<T>& solver,
@@ -123,13 +119,11 @@ void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
     std::vector<Real> eigen(this->nlocal, 0.0);
     std::vector<T> eigenvectors(h_mat.row * h_mat.col);
 
-#ifndef __USE_CAL
     if (driver_active)
     {
         solve_eigenproblem(get_solver(h_mat), h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
     }
     else
-#endif
     {
         Diag_CusolverMP_gvd<T> es(MPI_COMM_WORLD, h_mat.row, h_mat.col, h_mat.desc);
         solve_eigenproblem(es, h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
