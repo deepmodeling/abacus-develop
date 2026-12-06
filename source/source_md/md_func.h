@@ -4,6 +4,7 @@
 #include "source_cell/mdcell.h"
 #include "source_esolver/esolver.h"
 #include "source_io/module_parameter/md_parameter.h"
+#include "source_md/ion_endpoint.h"
 
 #include <cstdint>
 
@@ -21,6 +22,16 @@ class DomainDecomposition;
  */
 namespace MD_func
 {
+/**
+ * @brief Obtain final observables after initialization or a complete MD step.
+ * @pre For an active endpoint, the MD driver has synchronized the backing UnitCell.
+ * @param endpoint Borrowed endpoint evaluator; nullptr leaves the MD state unchanged.
+ */
+void finish_step(
+    ModuleMD::IonEndpoint *endpoint,
+    const int &step,
+    MDCell *cell,
+    double *potential);
 
 /**
  * @brief generate a Gaussian random number
@@ -29,6 +40,7 @@ namespace MD_func
  */
 double gaussrand();
 
+//! Initialize the velocities of owned MD atoms; force_virial publishes them to UnitCell before solving.
 void init_vel(
     MDCell &mdcell,
     const bool &init_vel,
@@ -136,37 +148,6 @@ void compute_stress(
  * @param stress total stress tensor
  */
 void print_stress(std::ofstream &ofs, const ModuleBase::matrix &virial, const ModuleBase::matrix &stress);
-
-/**
- * @brief dump the md information
- *
- * including md step, lattice constant, lattice vectors, lattice virial tensor, ion index, ion positions,
- * ion velocities, ion forces
- *
- * @param step current md step
- * @param global_out_dir directory of output files
- * @param mdcell MD cell information
- * @param mdp the md input parameters
- * @param cal_stress whether stress is calculated
- * @param virial lattice virial tensor
- */
-void dump_info(
-    const int &step,
-    const std::string &global_out_dir,
-    const MDCell &mdcell,
-    const MD_para &mdp,
-    const bool cal_stress,
-    const ModuleBase::matrix &virial);
-
-/// Explicit buffer budget for bounded dump collectives; one row is the minimum batch.
-void dump_info(
-    const int &step,
-    const std::string &global_out_dir,
-    const MDCell &mdcell,
-    const MD_para &mdp,
-    const bool cal_stress,
-    const ModuleBase::matrix &virial,
-    const int max_batch_bytes);
 
 /**
  * @brief obtain the atomic mass and whether the freedom is fixed

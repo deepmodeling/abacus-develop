@@ -2,6 +2,7 @@
 #include "efield.h"
 #include "gatefield.h"
 #include "pot_local.h"
+#include "pot_periodic_dipole.h"
 #include "pot_pcc.h"
 #include "pot_sccs.h"
 #include "pot_sep.h"
@@ -21,7 +22,6 @@
 
 namespace elecstate
 {
-
 PotBase* Potential::make_sccs_pot(const Input_para& input, const SccsResume& resume)
 {
     ModuleSccs::SccsConfig config;
@@ -56,7 +56,9 @@ PotBase* Potential::get_pot_type(const std::string& pot_type, const Input_para& 
     }
     else if (pot_type == "xc")
     {
-        return new PotXC(PARAM.globalv.domag, PARAM.globalv.domag_z, input.gga_grad, this->rho_basis_, this->etxc_, this->vtxc_, &(this->vofk_eff));
+        const bool xc_gpu = input.device_xc == "gpu";
+        return new PotXC(PARAM.globalv.domag, PARAM.globalv.domag_z, input.gga_grad, xc_gpu,
+                         this->rho_basis_, this->etxc_, this->vtxc_, &(this->vofk_eff));
     }
     else if (pot_type == "pcc" || pot_type == "pcc_2d")
     {
@@ -88,6 +90,18 @@ PotBase* Potential::get_pot_type(const std::string& pot_type, const Input_para& 
     {
         // The RT-TDDFT ESolver injects this manager before potential
         // registration so the potential does not own a separate time counter.
+        if (input.td_stype == 3)
+        {
+            if (!this->td_field_manager_)
+            {
+                ModuleBase::WARNING_QUIT("Potential::get_pot_type", "Periodic dipole sources require a field manager.");
+            }
+            if (!dipole_grid_)
+            {
+                dipole_grid_ = std::make_shared<PeriodicDipoleGrid>(*rho_basis_, *ucell_, *td_field_manager_);
+            }
+            return new PotPeriodicDipole(*ucell_, dipole_grid_, td_field_manager_);
+        }
         return new H_TDDFT_pw(this->rho_basis_, this->ucell_, this->td_field_manager_);
     }
 #ifdef __MLALGO
@@ -98,7 +112,7 @@ PotBase* Potential::get_pot_type(const std::string& pot_type, const Input_para& 
 #endif
     else if (pot_type == "dfthalf")
     {
-        return new PotSep(&(this->structure_factors_->strucFac), this->rho_basis_, this->vsep_cell);
+        return new PotSep(this->rho_basis_, *this->vsep_r_);
     }
     else
     {

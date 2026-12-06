@@ -219,6 +219,32 @@ public:
      * @param kgmatrix_in,gtrans_in,nop operation set; pass nullptr/nullptr/-1 for the nrotk
      *        unitary members, or the density_sym_ops() list for the full Shubnikov group.
      */
+
+    /// Rotate the G-space coefficients by ONE operation {R|t} (kg = the
+    /// reciprocal rep, gtrans = the fractional translation): the primitive
+    /// the mode-mixing response projection composes (rhog_symmetry is the
+    /// full-group average of the invariant part; this exposes the single
+    /// rotation so per-mode contributions can be accumulated with mode
+    /// mixing). Grid mapping and phase conventions follow rhog_symmetry
+    /// (rotate_recip's row-vector kg multiplication and the gtrans phase),
+    /// so an rhog_symmetry output is a fixed point of every rotation.
+    /// Serial only (the DFPT response path); the MPI callers of
+    /// rhog_symmetry gather first. The npw argument is validated against
+    /// ixyz2ipw at entry, so a rank-local distributed G slice aborts with
+    /// a diagnostic instead of reading or writing out of bounds.
+    static void rhog_rotate_one(
+        const std::complex<double> *rhog_in,
+        std::complex<double> *rhog_out,
+        const int &npw,
+        int *ixyz2ipw,
+        const int &nx,
+        const int &ny,
+        const int &nz,
+        const int &fftnx,
+        const int &fftny,
+        const int &fftnz,
+        const ModuleBase::Matrix3 &kg,
+        const ModuleBase::Vector3<double> &gtrans);
     void rhog_symmetry(std::complex<double> *rhogtot, int* ixyz2ipw, const int &nx, 
             const int &ny, const int &nz, const int & fftnx, const int &fftny, const int &fftnz,
             const bool gamma_only_pw,

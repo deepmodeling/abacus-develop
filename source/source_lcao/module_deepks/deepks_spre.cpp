@@ -35,7 +35,7 @@ void DeePKS_domain::cal_gdmepsl(const int nks,
     // gdmepsl: dD/d\epsilon_{\alpha\beta}
     // size: [6][tot_Inl][2l+1][2l+1]
     gdmepsl = torch::zeros({6, deepks_param.inlmax, nm, nm}, torch::dtype(torch::kFloat64));
-    auto accessor = gdmepsl.accessor<double, 4>();
+    at::TensorAccessor<double, 4> accessor = gdmepsl.accessor<double, 4>();
 
     DeePKS_domain::iterate_ad2(
         ucell,
@@ -63,8 +63,8 @@ void DeePKS_domain::cal_gdmepsl(const int nks,
             r2[0] = (tau2.x - tau0.x);
             r2[1] = (tau2.y - tau0.y);
             r2[2] = (tau2.z - tau0.z);
-            auto row_indexes = pv.get_indexes_row(ibt1);
-            auto col_indexes = pv.get_indexes_col(ibt2);
+            std::vector<int> row_indexes = pv.get_indexes_row(ibt1);
+            std::vector<int> col_indexes = pv.get_indexes_col(ibt2);
             if (row_indexes.size() * col_indexes.size() == 0)
             {
                 return; // to next loop
@@ -120,15 +120,15 @@ void DeePKS_domain::cal_gdmepsl(const int nks,
                                     {
                                         for (int jpol = ipol; jpol < 3; jpol++)
                                         {
-                                            accessor[mm][inl][m2][m1]
-                                                += ucell.lat0 * *dm_current
-                                                   * (grad_overlap_2[jpol]->get_value(col_indexes[iw2], ib + m2)
-                                                      * overlap_1->get_value(row_indexes[iw1], ib + m1) * r2[ipol]);
-                                            accessor[mm][inl][m2][m1]
-                                                += ucell.lat0 * *dm_current
-                                                   * (overlap_2->get_value(col_indexes[iw2], ib + m1)
-                                                      * grad_overlap_1[jpol]->get_value(row_indexes[iw1], ib + m2)
-                                                      * r1[ipol]);
+                                            accessor[mm][inl][m2][m1] +=
+                                                ucell.lat0 * *dm_current *
+                                                (grad_overlap_2[ipol]->get_value(col_indexes[iw2], ib + m2) *
+                                                    overlap_1->get_value(row_indexes[iw1], ib + m1) * r2[jpol]);
+                                            accessor[mm][inl][m2][m1] +=
+                                                ucell.lat0 * *dm_current *
+                                                (overlap_2->get_value(col_indexes[iw2], ib + m1) *
+                                                    grad_overlap_1[ipol]->get_value(row_indexes[iw1], ib + m2) *
+                                                    r1[jpol]);
                                             mm++;
                                         }
                                     }
@@ -164,7 +164,7 @@ void DeePKS_domain::cal_gvepsl(const int nat,
     ModuleBase::timer::start("DeePKS_domain", "cal_gvepsl");
     // dD/d\epsilon_{\alpha\beta}, tensor vector form of gdmepsl
     std::vector<torch::Tensor> gdmepsl_vector;
-    auto accessor = gdmepsl.accessor<double, 4>();
+    at::TensorAccessor<double, 4> accessor = gdmepsl.accessor<double, 4>();
     if (rank == 0)
     {
         // make gdmepsl as tensor
@@ -222,5 +222,22 @@ template void DeePKS_domain::cal_gdmepsl<std::complex<double>>(const int nks,
                                                                const Parallel_Orbitals& pv,
                                                                const Grid_Driver& GridD,
                                                                torch::Tensor& gdmepsl);
+
+// For deepks_grad: generate the virial metric A^T A with A = flat(gvepsl).
+void DeePKS_domain::cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor &gvepsl_square)
+{
+    ModuleBase::TITLE("DeePKS_domain", "cal_gvepsl_square");
+    ModuleBase::timer::start("DeePKS_domain", "cal_gvepsl_square");
+
+    if (gvepsl.defined())
+    {
+        const int64_t nrows = gvepsl.size(0);
+        const torch::Tensor values = gvepsl.to(torch::kFloat64);
+        const torch::Tensor flat = values.reshape({nrows, values.numel() / nrows});
+        gvepsl_square = flat.t().mm(flat);
+    }
+
+    ModuleBase::timer::end("DeePKS_domain", "cal_gvepsl_square");
+}
 
 #endif

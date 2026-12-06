@@ -1,1 +1,3 @@
-teset UPF-1.0 pseudopotential with LCAO basis, symmetry=on
+Test UPF v1.0 pseudopotential with LCAO basis, symmetry=1.
+System Si2 (2 atoms); calc=scf, symmetry=1, force, ecutwfc=20, Gamma 2x2x2.
+Files - refs: result.ref.

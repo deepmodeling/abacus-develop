@@ -66,7 +66,7 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
     const std::string global_out_dir = PARAM.globalv.global_out_dir;
     const int npol = PARAM.globalv.npol;
     const bool two_fermi = PARAM.globalv.two_fermi;
-    auto atoms_info = unitcell::read_pseudo(
+    AtomsInfoResult atoms_info = unitcell::read_pseudo(
         GlobalV::ofs_running, ucell, this->inp_->pseudo_dir, global_out_dir, this->inp_->out_element_info,
         this->inp_->dft_functional, this->inp_->lspinorb, this->inp_->pseudo_rcut, this->inp_->soc_lambda,
         this->inp_->nspin, npol, this->inp_->basis_type, this->inp_->esolver_type, this->inp_->init_wfc,
@@ -214,7 +214,7 @@ void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
 
     //! Evaluate the vdW correction once for this ionic configuration.
     this->vdw_result_.reset();
-    auto vdw_solver = vdw::make_vdw(ucell, *this->inp_, &(GlobalV::ofs_running));
+    std::unique_ptr<vdw::Vdw> vdw_solver = vdw::make_vdw(ucell, *this->inp_, &(GlobalV::ofs_running));
     if (vdw_solver != nullptr)
     {
         const vdw::VdwRequest request(this->inp_->cal_force, this->inp_->cal_stress);
@@ -256,14 +256,13 @@ void ESolver_FP::iter_finish(
         if (iter % this->inp_->out_freq_elec == 0 || iter == this->inp_->scf_nmax || conv_esolver)
         {
             const System_para &system = PARAM.globalv;
-            const bool write_restart = this->inp_->out_chg[0] != -1;
-            const std::string prefix = system.global_out_dir + this->inp_->suffix;
             const bool write_tau = XC_Functional::get_ked_flag();
             const bool writer_pool = GlobalV::MY_POOL == 0;
             const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
             module_charge::write_density_restart(
-                this->chr, *this->pw_rhod, ucell.GT, prefix, this->inp_->nspin, write_restart, system.gamma_only_pw,
-                write_tau, writer_pool, pw_world, &GlobalV::ofs_warning);
+                &this->chr, this->pw_rhod, ucell.GT, system.global_out_dir, this->inp_->suffix, this->inp_->nspin,
+                system.gamma_only_pw, write_tau, writer_pool, pw_world, false, &GlobalV::ofs_warning,
+                &GlobalV::ofs_running);
         }
     }
 }

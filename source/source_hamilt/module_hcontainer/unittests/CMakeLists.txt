@@ -18,9 +18,7 @@ if(ENABLE_LCAO)
     addtest(
       TARGET MODULE_LCAO_hcontainer_cost_test
       LIBS parameter psi base device
-      SOURCES test_hcontainer_time.cpp
-              ../base_matrix.cpp
-              ../hcontainer.cpp
+      SOURCES test_hcontainer_time.cpp ../base_matrix.cpp ../hcontainer.cpp
               ../atom_pair.cpp
               ../../../source_basis/module_ao/parallel_orbitals.cpp)
   endif()
@@ -28,11 +26,8 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_LCAO_hcontainer_folding_test
     LIBS parameter psi base device
-    SOURCES test_func_folding.cpp
-            ../base_matrix.cpp
-            ../hcontainer.cpp
-            ../atom_pair.cpp
-            ../func_folding.cpp
+    SOURCES test_func_folding.cpp ../base_matrix.cpp ../hcontainer.cpp
+            ../atom_pair.cpp ../func_folding.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp)
 
   addtest(
@@ -57,12 +52,21 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_LCAO_hcontainer_output_test
     LIBS parameter base device
-    SOURCES test_hcontainer_output.cpp
-            ../output_hcontainer.cpp
-            ../base_matrix.cpp
-            ../hcontainer.cpp
-            ../atom_pair.cpp
+    SOURCES test_hcontainer_output.cpp ../output_hcontainer.cpp
+            ../base_matrix.cpp ../hcontainer.cpp ../atom_pair.cpp
             ../../../source_basis/module_ao/parallel_orbitals.cpp)
+
+  if(ENABLE_MPI)
+    add_test(
+      NAME MODULE_LCAO_hcontainer_output_test_parallel
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_LCAO_hcontainer_output_test> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=OutputHContainerFlattenedTest.NonidentityBlockCyclicMaps)
+    set_tests_properties(
+      MODULE_LCAO_hcontainer_output_test_parallel
+      PROPERTIES PROCESSORS 4 TIMEOUT 45 ENVIRONMENT "OMP_NUM_THREADS=1")
+  endif()
 
   abacus_copy_test_files(support)
 

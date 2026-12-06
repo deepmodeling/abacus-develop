@@ -6,6 +6,8 @@ list(
   esolver_fp.cpp
   esolver_ks_pw.cpp
   esolver_ks_pw_tddft.cpp
+  pw_td_obs.cpp
+  pw_td_state.cpp
   esolver_ks_lcaopw.cpp
   esolver_sdft_pw.cpp
   esolver_forcefields.cpp
@@ -21,12 +23,7 @@ if(ENABLE_LCAO)
     objects
     esolver_ks_lcao.cpp
     esolver_ks_lcao_tddft.cpp
-    esolver_lr_orb.cpp
-    esolver_lr_init.cpp
-    esolver_lr_cfg.cpp
-    esolver_lr_lcao_tddft.cpp
-    esolver_lr_grad.cpp
-    esolver_lr_rlx.cpp
+    esolver_lr.cpp
     esolver_gets.cpp
     lcao_others.cpp
     esolver_dm2rho.cpp

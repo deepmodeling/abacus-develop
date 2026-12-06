@@ -1,0 +1,3 @@
+Test scf of FeBiTe (10 atoms) with genelpa solver, gamma-only; checks energy/force/stress.
+System Fe1/Bi3/Te6 (10 atoms); calc=scf, force, stress, ecutwfc=10, Gamma-only.
+Files - refs: result.ref.

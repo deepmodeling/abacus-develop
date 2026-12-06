@@ -2,6 +2,7 @@
 
 #include "source_base/complexmatrix.h"
 #include "source_base/constants.h"
+#include "source_base/fs_compat.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/module_container/ATen/tensor.h"
 #include "source_base/parallel_comm.h"
@@ -52,7 +53,9 @@ void Sto_EleCond<FPTYPE, Device>::decide_nche(const FPTYPE dt,
                                               const FPTYPE cond_thr,
                                               const int& fd_nche,
                                               FPTYPE try_emin,
-                                              FPTYPE try_emax)
+                                              FPTYPE try_emax,
+                                              const std::string& out_dir,
+                                              const int rank)
 {
     int nche_guess = 1000;
     ModuleBase::Chebyshev<FPTYPE> chet(nche_guess);
@@ -128,16 +131,31 @@ loop:
 
     std::cout << "set N order of Chebyshev for KG as " << nche_new << std::endl;
 
-    std::stringstream ss;
-    ss << PARAM.globalv.global_out_dir << "Chebycoef.txt";
-    std::ofstream cheofs(ss.str());
-
-    for (int i = 1; i < nche_guess; ++i)
+    // Keep the final-only Chebyshev coefficient report with the DOS outputs.
+    // Only the master rank writes it to avoid concurrent writes to one file.
+    if (rank == 0)
     {
-        double error = std::abs(chet.coef_complex[i] / chet.coef_complex[0]);
-        cheofs << std::setw(5) << i << std::setw(20) << error << std::endl;
+        if (!ModuleBase::ensure_directory(out_dir))
+        {
+            ModuleBase::WARNING("Sto_EleCond::decide_nche", "Cannot create output directory: " + out_dir);
+        }
+        const std::string chebycoef_file = out_dir + "Chebycoef.txt";
+        std::ofstream cheofs(chebycoef_file.c_str());
+        if (!cheofs.is_open())
+        {
+            ModuleBase::WARNING("Sto_EleCond::decide_nche", "Cannot open file: " + chebycoef_file);
+        }
+        for (int i = 1; i < nche_guess; ++i)
+        {
+            double error = std::abs(chet.coef_complex[i] / chet.coef_complex[0]);
+            cheofs << std::setw(5) << i << std::setw(20) << error << std::endl;
+        }
+        cheofs.close();
+        if (cheofs.fail())
+        {
+            ModuleBase::WARNING("Sto_EleCond::decide_nche", "Failed writing file: " + chebycoef_file);
+        }
     }
-    cheofs.close();
 
     if (nche_new >= 1000)
     {
@@ -858,14 +876,14 @@ void Sto_EleCond<FPTYPE, Device>::sKG(const int& smear_type,
 
         //------------------------  t loop  --------------------------
         std::cout << "ik=" << ik << ": ";
-        auto start = std::chrono::high_resolution_clock::now();
+        std::chrono::high_resolution_clock::time_point start = std::chrono::high_resolution_clock::now();
         const int print_step = ceil(20.0 / nbatch) * nbatch;
         for (int it = 1; it < nt; ++it)
         {
             // evaluate time cost
             if (it - 1 == print_step)
             {
-                auto end = std::chrono::high_resolution_clock::now();
+                std::chrono::high_resolution_clock::time_point end = std::chrono::high_resolution_clock::now();
                 std::chrono::duration<double> duration = end - start;
                 double timeTaken = duration.count();
                 std::cout << "(Time left " << timeTaken * (double(nt - 1) / print_step * (nk - ik) - 1) << " s) "

@@ -5,6 +5,7 @@
 #include "source_base/vector3.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_estate/module_charge/charge.h"
+#include "ncgga_sf_gpu.h"
 #include "xc_functional.h"
 #include "xc_ncgga_radial.h"
 
@@ -12,15 +13,20 @@
 #include <cmath>
 #include <vector>
 
+#if defined(__CUDA) && defined(__LIBXC)
+#include <xc_funcs.h>
+#endif
+
 namespace ModuleXC
 {
 namespace NCGGA_SF_Builtin
 {
 
-std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& nrxx,
-                                                                     const double& omega,
-                                                                     const double tpiba,
-                                                                     const Charge* const chr)
+std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(
+    const int &nrxx,
+    const double &omega,
+    const double tpiba,
+    const Charge *const chr)
 {
     ModuleBase::TITLE("XC_Functional", "v_xc_ncgga_sf_builtin");
     ModuleBase::timer::start("XC_Functional", "v_xc_ncgga_sf_builtin");
@@ -28,7 +34,8 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
     // Mapped local-collinear energy: rho_s = N_s(n + rho_core, m),
     // g_s = G_h(rho_s). Reverse the FFT gradient before the local Jacobian:
     // v_A = sum_s J_sA [f_rho_s - D_h(h_s)]. No discrete product rule is used.
-    ModulePW::PW_Basis* rhopw = chr->rhopw;
+    ModulePW::PW_Basis *rhopw = chr->rhopw;
+    const bool use_gpu = rhopw->get_device() == "gpu";
     const int npw = rhopw->npw;
     const double e2 = ModuleBase::e2;
     constexpr double vanishing = 1e-10;
@@ -64,23 +71,46 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
     double vtxc = 0;
     ModuleBase::matrix v(4, nrxx);
 
+    bool used_gpu = false;
+    std::vector<ModuleBase::Vector3<double>> gpu_flux_up;
+    std::vector<ModuleBase::Vector3<double>> gpu_flux_down;
+#if defined(__CUDA)
+    if (use_gpu && XC_Functional::get_func_type() == 2
+        && XC_Functional::get_func_id().size() >= 2
+        && XC_Functional::get_func_id()[0] == XC_GGA_X_PBE
+        && XC_Functional::get_func_id()[1] == XC_GGA_C_PBE)
+    {
+        gpu_flux_up.resize(nrxx);
+        gpu_flux_down.resize(nrxx);
+        used_gpu = ncgga_sf_local_gpu(nrxx, spin_map.data(), rhotmp1.data(), rhotmp2.data(),
+                                      gdr1.data(), gdr2.data(), e2, is_gga, v,
+                                      gpu_flux_up, gpu_flux_down, etxc);
+    }
+#endif
+
+    if (!used_gpu)
+    {
     for (int ir = 0; ir < nrxx; ++ir)
     {
         const double arho = spin_map[ir].absolute_density;
         if (arho <= vanishing)
+        {
             continue;
+        }
 
         double zeta = spin_map[ir].clipped_magnitude / arho;
         if (std::abs(zeta) > 1.0)
+        {
             zeta = (zeta > 0) ? 1.0 : -1.0;
+        }
         double exc = 0;
         double vxc[2] = {0, 0};
         XC_Functional::xc_spin(arho, zeta, exc, vxc[0], vxc[1]);
 
         for (int channel = 0; channel < 4; ++channel)
         {
-            v(channel, ir)
-                = e2 * (spin_map[ir].jacobian(0, channel) * vxc[0] + spin_map[ir].jacobian(1, channel) * vxc[1]);
+            v(channel, ir) =
+                e2 * (spin_map[ir].jacobian(0, channel) * vxc[0] + spin_map[ir].jacobian(1, channel) * vxc[1]);
         }
 
         etxc += e2 * exc * arho;
@@ -146,8 +176,8 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
 
             for (int channel = 0; channel < 4; ++channel)
             {
-                v(channel, ir) += spin_map[ir].jacobian(0, channel) * vup_gga[ir]
-                                  + spin_map[ir].jacobian(1, channel) * vdw_gga[ir];
+                v(channel, ir) +=
+                    spin_map[ir].jacobian(0, channel) * vup_gga[ir] + spin_map[ir].jacobian(1, channel) * vdw_gga[ir];
             }
         }
 
@@ -159,12 +189,28 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
         {
             for (int channel = 0; channel < 4; ++channel)
             {
-                v(channel, ir) -= spin_map[ir].jacobian(0, channel) * divergence_up[ir]
-                                  + spin_map[ir].jacobian(1, channel) * divergence_down[ir];
+                v(channel, ir) -= spin_map[ir].jacobian(0, channel) * divergence_up[ir] +
+                                  spin_map[ir].jacobian(1, channel) * divergence_down[ir];
             }
         }
 
         etxc += etxcgc;
+    }
+    }
+    else if (is_gga)
+    {
+        std::vector<double> divergence_up(nrxx);
+        std::vector<double> divergence_down(nrxx);
+        XC_Functional::grad_dot(gpu_flux_up.data(), divergence_up.data(), rhopw, tpiba);
+        XC_Functional::grad_dot(gpu_flux_down.data(), divergence_down.data(), rhopw, tpiba);
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            for (int channel = 0; channel < 4; ++channel)
+            {
+                v(channel, ir) -= spin_map[ir].jacobian(0, channel) * divergence_up[ir]
+                                  + spin_map[ir].jacobian(1, channel) * divergence_down[ir];
+            }
+        }
     }
 
     // vtxc uses the same completed four-component potential returned to the
@@ -189,10 +235,11 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
     return std::make_tuple(etxc, vtxc, std::move(v));
 }
 
-void gradcorr_ncgga_lca_builtin(const Charge* const chr,
-                                ModulePW::PW_Basis* rhopw,
-                                const double tpiba,
-                                std::vector<double>& stress_gga)
+void gradcorr_ncgga_lca_builtin(
+    const Charge *const chr,
+    ModulePW::PW_Basis *rhopw,
+    const double tpiba,
+    std::vector<double> &stress_gga)
 {
     stress_gga.assign(9, 0.0);
 
@@ -206,8 +253,7 @@ void gradcorr_ncgga_lca_builtin(const Charge* const chr,
     std::vector<NcggaSpinMapPoint> spin_map(nrxx);
     for (int ir = 0; ir < nrxx; ++ir)
     {
-        const std::array<double, 3> magnetization
-            = {{chr->rho[1][ir], chr->rho[2][ir], chr->rho[3][ir]}};
+        const std::array<double, 3> magnetization = {{chr->rho[1][ir], chr->rho[2][ir], chr->rho[3][ir]}};
         const double eta = ncgga_lca_radial_eta();
         const NcggaRadialPoint radial = make_ncgga_radial_point(magnetization, eta);
         const double total_density = chr->rho[0][ir] + chr->rho_core[ir];
@@ -231,23 +277,16 @@ void gradcorr_ncgga_lca_builtin(const Charge* const chr,
     {
         const double rho_up = spin_map[ir].spin_density[0];
         const double rho_down = spin_map[ir].spin_density[1];
-        const ModuleBase::Vector3<double>& grad_up = spin_gradient[0][ir];
-        const ModuleBase::Vector3<double>& grad_down = spin_gradient[1][ir];
+        const ModuleBase::Vector3<double> &grad_up = spin_gradient[0][ir];
+        const ModuleBase::Vector3<double> &grad_down = spin_gradient[1][ir];
 
         double sx = 0.0;
         double v1xup = 0.0;
         double v1xdw = 0.0;
         double v2xup = 0.0;
         double v2xdw = 0.0;
-        XC_Functional::gcx_spin(rho_up,
-                                rho_down,
-                                grad_up * grad_up,
-                                grad_down * grad_down,
-                                sx,
-                                v1xup,
-                                v1xdw,
-                                v2xup,
-                                v2xdw);
+        XC_Functional::gcx_spin(
+            rho_up, rho_down, grad_up * grad_up, grad_down * grad_down, sx, v1xup, v1xdw, v2xup, v2xdw);
 
         double sc = 0.0;
         double v1cup = 0.0;
@@ -271,8 +310,8 @@ void gradcorr_ncgga_lca_builtin(const Charge* const chr,
         {
             for (int column = 0; column <= row; ++column)
             {
-                stress_gga[row * 3 + column] += h_up_component[row] * grad_up_component[column]
-                                                + h_down_component[row] * grad_down_component[column];
+                stress_gga[row * 3 + column] += h_up_component[row] * grad_up_component[column] +
+                                                h_down_component[row] * grad_down_component[column];
             }
         }
     }

@@ -29,3 +29,5 @@
 #29_NO_GO_deepks_scf_nspin2
 #30_NO_KP_deepks_scf_nspin2
 #31_NO_GO_deepks_bandgap_nspin2
+32_NO_GO_deepks_grad
+33_NO_KP_deepks_grad

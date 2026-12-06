@@ -57,7 +57,7 @@ void populate_atom_pairs(hamilt::HContainer<TR>* container,
 
     for (int iat1 = 0; iat1 < ucell->nat; iat1++)
     {
-        const auto tau1 = ucell->get_tau(iat1);
+        const ModuleBase::Vector3<double> tau1 = ucell->get_tau(iat1);
         int T1 = 0;
         int I1 = 0;
         ucell->iat2iait(iat1, &I1, &T1);
@@ -181,9 +181,9 @@ void Overlap<OperatorLCAO<TK, TR>>::calculate_SR()
         for (int iR = 0; iR < tmp.get_R_size(); ++iR)
         {
             const ModuleBase::Vector3<int> R_index = tmp.get_R_index(iR);
-            auto dtau = ucell->cal_dtau(iat1, iat2, R_index);
+            ModuleBase::Vector3<double> dtau = ucell->cal_dtau(iat1, iat2, R_index);
             TR* data_pointer = tmp.get_pointer(iR);
-            const auto displacement = dtau * this->ucell->lat0;
+            const ModuleBase::Vector3<double> displacement = dtau * this->ucell->lat0;
             cal_overlap_block(*this->ucell,
                               *this->intor_,
                               iat1,
@@ -358,7 +358,7 @@ HContainer<TR>* Overlap<OperatorLCAO<TK, TR>>::calculate_SR_async(const UnitCell
             }
 
             TR* data_pointer = atom_pair.get_pointer(iR);
-            const auto displacement = dtau * this->ucell->lat0;
+            const ModuleBase::Vector3<double> displacement = dtau * this->ucell->lat0;
             cal_overlap_block(*this->ucell,
                               *this->intor_,
                               iat1,
@@ -429,8 +429,9 @@ void Overlap<OperatorLCAO<TK, TR>>::output_SR_async_csr(const int istep,
         ofs << "Matrix number of S_async(R): " << SR_async_serial.size_R_loop() << std::endl;
 
         // Write matrix data in CSR format
+        const double unit_conversion = 1.0;
         const double sparse_threshold = 1e-10;
-        Output_HContainer<TR> output_handler(&SR_async_serial, ofs, sparse_threshold, precision);
+        Output_HContainer<TR> output_handler(&SR_async_serial, ofs, unit_conversion, sparse_threshold, precision);
         output_handler.write();
 
         ofs.close();

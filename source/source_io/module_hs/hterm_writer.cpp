@@ -44,7 +44,7 @@ static void setup_veff_hcontainer(hamilt::HContainer<double>& hR,
     const Parallel_Orbitals* paraV = hR.get_paraV();
     for (int iat1 = 0; iat1 < ucell.nat; iat1++)
     {
-        auto tau1 = ucell.get_tau(iat1);
+        ModuleBase::Vector3<double> tau1 = ucell.get_tau(iat1);
         int T1 = 0, I1 = 0;
         ucell.iat2iait(iat1, &I1, &T1);
 
@@ -105,10 +105,16 @@ static void gather_and_write(const std::string& prefix,
         // H(R) component terms (T, V^NL, V^L, V^H, V^XC, V^EXX) are parts of
         // the Hamiltonian, not the full H(R): they do not carry the Fermi annotation
         const double no_efermi = 0.0;
+        const double unit_conversion = 1.0;
+        const double sparse_threshold = 1e-10;
 #ifdef __MPI
-        const bool written = write_hcontainer_csr(fname, &ucell, 8, &hr_serial, istep, append, ispin, nspin, label, "", no_efermi, false);
+        const bool written = write_hcontainer_csr(
+            fname, &ucell, 8, &hr_serial, istep, append, ispin, nspin, label, "", no_efermi, false,
+            false, unit_conversion, sparse_threshold);
 #else
-        const bool written = write_hcontainer_csr(fname, &ucell, 8, &hR, istep, append, ispin, nspin, label, "", no_efermi, false);
+        const bool written = write_hcontainer_csr(
+            fname, &ucell, 8, &hR, istep, append, ispin, nspin, label, "", no_efermi, false,
+            false, unit_conversion, sparse_threshold);
 #endif
         if (written && ofs_running != nullptr)
         {

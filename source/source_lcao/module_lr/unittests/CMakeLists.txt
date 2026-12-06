@@ -3,22 +3,9 @@ if(ENABLE_MPI)
 endif()
 if(ENABLE_LIBXC)
   addtest(
-    TARGET MODULE_LR_pot_hxc_lrtd
-    LIBS base parameter device container psi Libxc::xc
-    SOURCES test_pot_hxc_lrtd.cpp
-            ../potentials/pot_hxc_lrtd.cpp
-            ../kernel_pots.cpp
-            ../potentials/pot_grad_xc.cpp
-            ../potentials/xc_kernel.cpp
-            ../potentials/xc_kxc.cpp
-            ../utils/lr_util.cpp
-            ../../../source_hamilt/module_xc/xc_functional.cpp
-            ../../../source_hamilt/module_xc/libxc_setup.cpp)
-
-  addtest(
     TARGET MODULE_LR_xc_kxc
     LIBS Libxc::xc
-    SOURCES test_xc_kxc.cpp ../potentials/xc_kxc.cpp)
+    SOURCES ../unittests/test_xc_kxc.cpp ../potentials/xc_kxc.cpp)
 endif()
 
 addtest(
@@ -163,7 +150,86 @@ if(ENABLE_MPI)
                "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
 endif()
 
-AddTest(
-  TARGET MODULE_LR_spectrum_weights
-  SOURCES test_spectrum_weights.cpp
-)
+addtest(TARGET MODULE_LR_spectrum_weights SOURCES test_spectrum_weights.cpp)
+
+addtest(
+  TARGET MODULE_LR_util_print
+  LIBS base parameter device container psi
+  SOURCES test_lr_util_print.cpp)
+
+set(lr_initial_guess_sources test_lr_initial_guess.cpp)
+if(ENABLE_MPI)
+  list(APPEND lr_initial_guess_sources
+       ../../../source_base/test/mpi_test_main.cpp)
+endif()
+addtest(
+  TARGET MODULE_LR_initial_guess
+  LIBS base parameter device container
+  SOURCES ${lr_initial_guess_sources})
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_LR_initial_guess_mpi
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_LR_initial_guess> ${MPIEXEC_POSTFLAGS}
+      --gtest_filter=LRInitialGuess.AssemblesUnequalSpinBlocksAcrossKPoints)
+  set_tests_properties(
+    MODULE_LR_initial_guess_mpi
+    PROPERTIES PROCESSORS 4 TIMEOUT 60 ENVIRONMENT
+               "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+endif()
+
+if(ENABLE_LIBXC)
+  addtest(
+    TARGET MODULE_LR_pot_hxc_lrtd
+    LIBS base parameter device container psi Libxc::xc
+    SOURCES test_pot_hxc_lrtd.cpp
+            ../potentials/pot_hxc_lrtd.cpp
+            ../kernel_pots.cpp
+            ../potentials/pot_grad_xc.cpp
+            ../potentials/xc_kernel.cpp
+            ../potentials/xc_kxc.cpp
+            ../utils/lr_util.cpp
+            ../../../source_hamilt/module_xc/xc_functional.cpp
+            ../../../source_hamilt/module_xc/libxc_setup.cpp)
+
+  addtest(
+    TARGET MODULE_LR_xc_kernel
+    LIBS base parameter device container psi Libxc::xc
+    SOURCES test_xc_kernel.cpp
+            ../potentials/xc_kxc.cpp
+            ../potentials/xc_kernel.cpp
+            ../utils/lr_util.cpp
+            ../../../source_hamilt/module_xc/xc_functional.cpp
+            ../../../source_hamilt/module_xc/libxc_setup.cpp)
+
+  addtest(
+    TARGET MODULE_LR_pot_grad_xc
+    LIBS base parameter device container psi Libxc::xc
+    SOURCES test_pot_grad_xc.cpp
+            ../potentials/pot_grad_xc.cpp
+            ../potentials/xc_kernel.cpp
+            ../potentials/xc_kxc.cpp
+            ../utils/lr_util.cpp
+            ../../../source_hamilt/module_xc/xc_functional.cpp
+            ../../../source_hamilt/module_xc/libxc_setup.cpp)
+
+  if(ENABLE_MPI)
+    foreach(target MODULE_LR_pot_hxc_lrtd MODULE_LR_xc_kernel
+                   MODULE_LR_pot_grad_xc)
+      target_sources(${target}
+                     PRIVATE ../../../source_base/test/mpi_test_main.cpp)
+    endforeach()
+    add_test(
+      NAME MODULE_LR_xc_kernel_parallel
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_LR_xc_kernel> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=KernelXCTest.HseGroundResponseFallback*:KernelXCTest.HseGroundResponseRetry*
+    )
+    set_tests_properties(MODULE_LR_xc_kernel_parallel PROPERTIES PROCESSORS 4)
+  endif()
+endif()
+
+addtest(TARGET MODULE_LR_window_response SOURCES test_window_response_math.cpp
+                                                 ../window_response_math.cpp)

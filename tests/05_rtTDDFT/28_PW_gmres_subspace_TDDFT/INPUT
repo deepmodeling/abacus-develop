@@ -1,34 +1,54 @@
 INPUT_PARAMETERS
 
+# Calculation
 suffix              autotest
-pseudo_dir          ../../PP_ORB
-esolver_type        tddft
-basis_type          pw
 calculation         md
+esolver_type        tddft
+pseudo_dir          ../../PP_ORB
 device              cpu
 precision           single
+kpar                2
+
+# Electronic structure
+basis_type          pw
 ecutwfc             8
 ecutrho             32
 nbands              2
 nspin               1
-kpar                2
 symmetry            0
+smearing_method     gauss
+smearing_sigma      0.002
+
+# Initial electronic state
 init_wfc            atomic
 pw_seed             1
+ks_solver           dav_subspace
 pw_diag_thr         1e-8
-scf_thr             1e-8
 scf_nmax            100
+
+# SCF convergence and mixing
+scf_thr             1e-8
 mixing_type         broyden
 mixing_beta         0.5
 mixing_gg0          0
-smearing_method     gauss
-smearing_sigma      0.002
+
+# Ionic motion and time steps
 md_type             nve
 init_vel            1
 md_dt               0.01
 md_nstep            9
-cal_force           0
 cal_stress          0
+
+# Linear solver
+lin_solver          gmres
+lin_precond         kinetic_subspace
+lin_thr             1e-6
+lin_maxiter         100
+lin_gmres_restart   20
+td_cn_init          1
+lin_reconstruct     1
+
+# External field
 td_stype            1
 td_vext             1
 td_vext_dire        1
@@ -39,13 +59,8 @@ td_gauss_freq       2
 td_gauss_phase      0
 td_gauss_sigma      0.04
 td_gauss_t0         4
-td_gauss_amp        0.1
-lin_solver          gmres
-lin_precond         kinetic_subspace
-lin_thr             1e-6
-lin_maxiter         100
-out_current         1
+td_efield_amp       0.1
+
+# Observables and output
 out_level           ie
-lin_gmres_restart   20
-td_cn_init          1
-lin_reconstruct     1
+out_current         1

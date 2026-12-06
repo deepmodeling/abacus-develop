@@ -3,11 +3,13 @@
 #include "pw_basis_k.h"
 #include "pw_gatherscatter.h"
 
+#include <algorithm>
 #include <cassert>
 #include <complex>
 
 namespace ModulePW
 {
+
 
 /**
  * @brief transform real space to reciprocal space
@@ -32,7 +34,7 @@ void PW_Basis_K::real2recip(const std::complex<FPTYPE>* in,
     ModuleBase::timer::start(this->classname, "real2recip");
 
     assert(this->gamma_only == false);
-    auto* auxr = this->fft_bundle.get_auxr_data<FPTYPE>();
+    std::complex<FPTYPE>* auxr = this->fft_bundle.get_auxr_data<FPTYPE>();
     detail::copy_complex_buffer_parallel(in, auxr, this->nrxx);
     this->fft_bundle.fftxyfor(fft_bundle.get_auxr_data<FPTYPE>(), fft_bundle.get_auxr_data<FPTYPE>());
 
@@ -42,7 +44,7 @@ void PW_Basis_K::real2recip(const std::complex<FPTYPE>* in,
 
     const int startig = ik * this->npwk_max;
     const int npwk = this->npwk[ik];
-    auto* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
+    std::complex<FPTYPE>* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
     if (add)
     {
         FPTYPE tmpfac = factor / FPTYPE(this->nxyz);
@@ -115,7 +117,7 @@ void PW_Basis_K::real2recip(const FPTYPE* in,
 
     const int startig = ik * this->npwk_max;
     const int npwk = this->npwk[ik];
-    auto* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
+    std::complex<FPTYPE>* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
     if (add)
     {
         FPTYPE tmpfac = factor / FPTYPE(this->nxyz);
@@ -168,7 +170,7 @@ void PW_Basis_K::recip2real(const std::complex<FPTYPE>* in,
 
     const int startig = ik * this->npwk_max;
     const int npwk = this->npwk[ik];
-    auto* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
+    std::complex<FPTYPE>* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -181,7 +183,7 @@ void PW_Basis_K::recip2real(const std::complex<FPTYPE>* in,
     this->gathers_scatterp(this->fft_bundle.get_auxg_data<FPTYPE>(), this->fft_bundle.get_auxr_data<FPTYPE>());
 
     this->fft_bundle.fftxybac(fft_bundle.get_auxr_data<FPTYPE>(), fft_bundle.get_auxr_data<FPTYPE>());
-    auto* auxr = this->fft_bundle.get_auxr_data<FPTYPE>();
+    std::complex<FPTYPE>* auxr = this->fft_bundle.get_auxr_data<FPTYPE>();
     if (add)
     {
 #ifdef _OPENMP
@@ -225,7 +227,7 @@ void PW_Basis_K::recip2real(const std::complex<FPTYPE>* in,
 
     const int startig = ik * this->npwk_max;
     const int npwk = this->npwk[ik];
-    auto* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
+    std::complex<FPTYPE>* auxg = this->fft_bundle.get_auxg_data<FPTYPE>();
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -246,7 +248,7 @@ void PW_Basis_K::recip2real(const std::complex<FPTYPE>* in,
 
     // r2c in place
     const int npy = this->ny * this->nplane;
-    auto* rspace = this->fft_bundle.get_rspace_data<FPTYPE>();
+    FPTYPE* rspace = this->fft_bundle.get_rspace_data<FPTYPE>();
     if (add)
     {
 #ifdef _OPENMP
@@ -339,12 +341,9 @@ void PW_Basis_K::real_to_recip(const base_device::DEVICE_GPU* ctx,
     assert(this->gamma_only == false);
     assert(this->poolnproc == 1);
 
-    base_device::memory::synchronize_memory_op<std::complex<float>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(
-        this->fft_bundle.get_auxr_3d_data<float>(),
-        in,
-        this->nrxx);
-
-    this->fft_bundle.fft3D_forward(this->fft_bundle.get_auxr_3d_data<float>(), this->fft_bundle.get_auxr_3d_data<float>());
+    // Out-of-place complex transforms preserve the input grid.
+    this->fft_bundle.fft3D_forward(const_cast<std::complex<float>*>(in),
+                                   this->fft_bundle.get_auxr_3d_data<float>());
 
     const int startig = ik * this->npwk_max;
     const int npw_k = this->npwk[ik];
@@ -369,13 +368,9 @@ void PW_Basis_K::real_to_recip(const base_device::DEVICE_GPU* ctx,
     assert(this->gamma_only == false);
     assert(this->poolnproc == 1);
 
-    base_device::memory::synchronize_memory_op<std::complex<double>,
-                                               base_device::DEVICE_GPU,
-                                               base_device::DEVICE_GPU>()(this->fft_bundle.get_auxr_3d_data<double>(),
-                                                                          in,
-                                                                          this->nrxx);
-
-    this->fft_bundle.fft3D_forward(this->fft_bundle.get_auxr_3d_data<double>(), this->fft_bundle.get_auxr_3d_data<double>());
+    // Out-of-place complex transforms preserve the input grid.
+    this->fft_bundle.fft3D_forward(const_cast<std::complex<double>*>(in),
+                                   this->fft_bundle.get_auxr_3d_data<double>());
 
     const int startig = ik * this->npwk_max;
     const int npw_k = this->npwk[ik];
@@ -413,13 +408,17 @@ void PW_Basis_K::recip_to_real(const base_device::DEVICE_GPU* ctx,
                                                         this->ig2ixyz_k + startig,
                                                         in,
                                                         this->fft_bundle.get_auxr_3d_data<float>());
-    this->fft_bundle.fft3D_backward(this->fft_bundle.get_auxr_3d_data<float>(), this->fft_bundle.get_auxr_3d_data<float>());
-
-    set_recip_to_real_output_op<float, base_device::DEVICE_GPU>()(this->nrxx,
-                                                                  add,
-                                                                  factor,
-                                                                  this->fft_bundle.get_auxr_3d_data<float>(),
-                                                                  out);
+    if (add)
+    {
+        std::complex<float>* grid = this->fft_bundle.get_auxr_3d_data<float>();
+        this->fft_bundle.fft3D_backward(grid, grid);
+        set_recip_to_real_output_op<float, base_device::DEVICE_GPU>()(
+            this->nrxx, true, factor, grid, out);
+    }
+    else
+    {
+        this->fft_bundle.fft3D_backward(this->fft_bundle.get_auxr_3d_data<float>(), out);
+    }
 
     ModuleBase::timer::end(this->classname, "recip_to_real gpu");
 }
@@ -447,13 +446,17 @@ void PW_Basis_K::recip_to_real(const base_device::DEVICE_GPU* ctx,
                                                          this->ig2ixyz_k + startig,
                                                          in,
                                                          this->fft_bundle.get_auxr_3d_data<double>());
-    this->fft_bundle.fft3D_backward(this->fft_bundle.get_auxr_3d_data<double>(), this->fft_bundle.get_auxr_3d_data<double>());
-
-    set_recip_to_real_output_op<double, base_device::DEVICE_GPU>()(this->nrxx,
-                                                                   add,
-                                                                   factor,
-                                                                   this->fft_bundle.get_auxr_3d_data<double>(),
-                                                                   out);
+    if (add)
+    {
+        std::complex<double>* grid = this->fft_bundle.get_auxr_3d_data<double>();
+        this->fft_bundle.fft3D_backward(grid, grid);
+        set_recip_to_real_output_op<double, base_device::DEVICE_GPU>()(
+            this->nrxx, true, factor, grid, out);
+    }
+    else
+    {
+        this->fft_bundle.fft3D_backward(this->fft_bundle.get_auxr_3d_data<double>(), out);
+    }
 
     ModuleBase::timer::end(this->classname, "recip_to_real gpu");
 }
@@ -469,13 +472,9 @@ void PW_Basis_K::real2recip_gpu(const std::complex<FPTYPE>* in,
     assert(this->gamma_only == false);
     assert(this->poolnproc == 1);
 
-    base_device::memory::synchronize_memory_op<std::complex<FPTYPE>,
-                                               base_device::DEVICE_GPU,
-                                               base_device::DEVICE_GPU>()(this->fft_bundle.get_auxr_3d_data<FPTYPE>(),
-                                                                          in,
-                                                                          this->nrxx);
-
-    this->fft_bundle.fft3D_forward(this->fft_bundle.get_auxr_3d_data<FPTYPE>(), this->fft_bundle.get_auxr_3d_data<FPTYPE>());
+    // Out-of-place complex transforms preserve the input grid.
+    this->fft_bundle.fft3D_forward(const_cast<std::complex<FPTYPE>*>(in),
+                                   this->fft_bundle.get_auxr_3d_data<FPTYPE>());
 
     const int startig = ik * this->npwk_max;
     const int npw_k = this->npwk[ik];
@@ -511,13 +510,17 @@ void PW_Basis_K::recip2real_gpu(const std::complex<FPTYPE>* in,
                                                          this->ig2ixyz_k + startig,
                                                          in,
                                                          this->fft_bundle.get_auxr_3d_data<FPTYPE>());
-    this->fft_bundle.fft3D_backward(this->fft_bundle.get_auxr_3d_data<FPTYPE>(), this->fft_bundle.get_auxr_3d_data<FPTYPE>());
-
-    set_recip_to_real_output_op<FPTYPE, base_device::DEVICE_GPU>()(this->nrxx,
-                                                                   add,
-                                                                   factor,
-                                                                   this->fft_bundle.get_auxr_3d_data<FPTYPE>(),
-                                                                   out);
+    if (add)
+    {
+        std::complex<FPTYPE>* grid = this->fft_bundle.get_auxr_3d_data<FPTYPE>();
+        this->fft_bundle.fft3D_backward(grid, grid);
+        set_recip_to_real_output_op<FPTYPE, base_device::DEVICE_GPU>()(
+            this->nrxx, true, factor, grid, out);
+    }
+    else
+    {
+        this->fft_bundle.fft3D_backward(this->fft_bundle.get_auxr_3d_data<FPTYPE>(), out);
+    }
 
     ModuleBase::timer::end(this->classname, "recip_to_real gpu");
 }

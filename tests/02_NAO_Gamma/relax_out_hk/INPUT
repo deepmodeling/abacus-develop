@@ -30,5 +30,5 @@ mixing_type       broyden
 mixing_beta       0.5
 
 gamma_only        1
-out_mat_hs        1 5
+out_hsk           1 5
 out_app_flag      1

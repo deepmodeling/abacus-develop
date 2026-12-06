@@ -4,6 +4,8 @@
 #include "source_md/unittests/setcell.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <cmath>
+#include <fstream>
 #define doublethreshold 1e-12
 
 /************************************************
@@ -54,7 +56,7 @@ class MSST_test : public testing::Test
         decomp.init(ModuleBase::world_comm_domain(), mdcell.latvec(), mdcell.lat0(), 0.0, 0.0);
         p_esolver->before_all_runners(mdcell, inp);
         mdrun = new MSST(inp.mdp, inp.cal_stress, inp.init_vel, /*my_rank=*/0, mdcell);
-        mdrun->setup(p_esolver, readin_dir, decomp);
+        mdrun->setup(p_esolver, decomp);
     }
 
     void TearDown()
@@ -132,6 +134,20 @@ TEST_F(MSST_test, first_half)
     EXPECT_NEAR(mdcell.owned_atoms()[3].vel.x, 0.00011240769691879813, doublethreshold);
     EXPECT_NEAR(mdcell.owned_atoms()[3].vel.y, 7.7570131467139791e-05, doublethreshold);
     EXPECT_NEAR(mdcell.owned_atoms()[3].vel.z, -2.8189297471809918e-05, doublethreshold);
+}
+
+TEST_F(MSST_test, FrozenDirectionKeepsZeroVelocity)
+{
+    LocalAtom &atom = mdcell.owned_atoms()[0];
+    ASSERT_GT(std::abs(atom.force.y), 0.0);
+    atom.mbl.y = 0;
+    atom.vel.y = 0.0;
+
+    std::ofstream log;
+    mdrun->first_half(log);
+    EXPECT_DOUBLE_EQ(atom.vel.y, 0.0);
+    mdrun->second_half();
+    EXPECT_DOUBLE_EQ(atom.vel.y, 0.0);
 }
 
 TEST_F(MSST_test, second_half)
@@ -228,6 +244,8 @@ TEST_F(MSST_test, print_md)
     std::ifstream ifs("running_msst.log");
     std::string output_str;
     getline(ifs, output_str);
+    EXPECT_THAT(output_str, testing::HasSubstr(" MD STEP: 1"));
+    getline(ifs, output_str);
     EXPECT_THAT(output_str, testing::HasSubstr(" ELECTRONIC      PART OF STRESS: 0.24609992 kbar"));
     getline(ifs, output_str);
     EXPECT_THAT(
@@ -239,8 +257,13 @@ TEST_F(MSST_test, print_md)
         output_str,
         testing::HasSubstr(
             " MD PRESSURE (ELECTRONS+IONS)  : 1.0762537 kbar")); // result different from other MD methods
-    getline(ifs, output_str);
-    getline(ifs, output_str);
+    std::string stress_block;
+    while (getline(ifs, output_str) && output_str.find(" ---") == std::string::npos)
+    {
+        stress_block += output_str + "\n";
+    }
+    EXPECT_THAT(stress_block, testing::HasSubstr(" VIRIAL (kbar):"));
+    EXPECT_THAT(stress_block, testing::HasSubstr(" MD TOTAL STRESS (kbar):"));
     EXPECT_THAT(
         output_str,
         testing::HasSubstr(

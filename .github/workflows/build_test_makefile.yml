@@ -1,4 +1,4 @@
-name: Build Test
+name: Build (Makefile)
 on:
   push:
   pull_request:
@@ -15,7 +15,7 @@ jobs:
         include:
         - tag: intel
           build_args: "CXX=mpiicpx ELPA_LIB_DIR=/usr/local/lib ELPA_INCLUDE_DIR=/usr/local/include CEREAL_DIR=/usr/include/cereal OPENMP=ON"
-          name: "Build with Makefile & Intel compilers"
+          name: "abacus_basic_para [compile, Makefile, Intel]"
     name: ${{ matrix.name }}
     steps:
       - name: Checkout

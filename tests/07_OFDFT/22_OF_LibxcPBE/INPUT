@@ -21,5 +21,6 @@ of_tole           2e-6
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 dft_functional    XC_GGA_X_PBE+XC_GGA_C_PBE

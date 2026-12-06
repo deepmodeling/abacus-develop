@@ -28,7 +28,6 @@ list(
   module_output/read_cube.cpp
   module_wf/read_wfc_pw.cpp
   module_wf/read_wf2rho_pw.cpp
-  module_restart/restart.cpp
   module_wf/write_wfc_pw.cpp
   module_output/write_pao.cpp
   module_output/write_cube.cpp
@@ -92,7 +91,6 @@ if(ENABLE_LCAO)
     module_mulliken/output_dmk.cpp
     module_mulliken/output_mulliken.cpp
     module_ml/io_npz.cpp
-    module_hs/angmom_op_mat.cpp
     module_dhs/write_dh.cpp
     module_dhs/write_dh_terms.cpp)
   list(
@@ -108,11 +106,6 @@ if(ENABLE_LCAO)
     module_hs/hsr_legacy.cpp
     module_hs/hterm_writer.cpp
     module_hs/lat_r_csr.cpp
-    module_hs/pos_op_csr.cpp
-    module_hs/pos_op_basis.cpp
-    module_hs/pos_op_calc.cpp
-    module_hs/pos_op_writer.cpp
-    module_hs/pos_op_mat.cpp
     module_hs/vxc_op_tools.cpp
     module_hs/vxc_op_mat.cpp
     module_hs/vxc_op_r.cpp
@@ -123,7 +116,7 @@ if(ENABLE_LCAO)
     module_ctrl/ctrl_runner_lcao.cpp
     module_ctrl/ctrl_iter_lcao.cpp)
   if(ENABLE_LIBRI)
-    list(APPEND objects module_restart/restart_exx_csr.cpp)
+    list(APPEND objects module_hs/restart_exx_csr.cpp)
   endif()
 endif()
 
@@ -144,6 +137,8 @@ add_library(
   module_parameter/sccs_inp_check.cpp
   module_parameter/read_inp_postproc.cpp
   module_parameter/read_inp_exx_dftu.cpp
+  # DFT+U owns these checks; INPUT and documentation need them even without LCAO.
+  ../source_lcao/module_dftu/dftu_dc_check.cpp
   module_parameter/read_inp_other.cpp
   module_parameter/read_inp_out.cpp
   module_parameter/availability.cpp

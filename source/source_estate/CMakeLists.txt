@@ -20,6 +20,7 @@ list(
   module_pot/efield.cpp
   module_pot/h_hartree_pw.cpp
   module_pot/h_tddft_pw.cpp
+  module_pot/pot_periodic_dipole.cpp
   module_pot/pot_xc.cpp
   module_pot/pot_local.cpp
   module_pot/pot_pcc.cpp
@@ -68,7 +69,6 @@ list(
   occ_comput.cpp
   occ_mixer.cpp
   param_update.cpp
-  setup_estate_pw.cpp
   update_pot.cpp)
 
 if(ENABLE_LCAO)

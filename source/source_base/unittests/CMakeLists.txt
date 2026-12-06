@@ -1,13 +1,75 @@
 abacus_disable_feature_definitions(__MPI)
 abacus_copy_test_files(support)
 
-addtest(
-  TARGET MODULE_BASE_csr_reader
-  LIBS parameter base device
-  SOURCES test_csr_file_reader.cpp test_csr_reader.cpp)
+# Retain the existing MPI-build scope of unrelated unit-test targets.
+if(ENABLE_MPI)
+  addtest(
+    TARGET MODULE_BASE_csr_reader
+    LIBS parameter base device
+    SOURCES test_csr_file_reader.cpp test_csr_reader.cpp)
 
-AddTest(
-  TARGET MODULE_BASE_filename
+  addtest(
+    TARGET MODULE_BASE_filename
+    LIBS parameter base device
+    SOURCES test_filename.cpp)
+
+  addtest(
+    TARGET MODULE_BASE_integral
+    LIBS parameter base device
+    SOURCES test_math_integral.cpp)
+
+  addtest(
+    TARGET MODULE_BASE_net_force
+    LIBS parameter base device
+    SOURCES test_mathzone.cpp)
+
+  addtest(
+    TARGET MODULE_BASE_matrix_overflow
+    LIBS parameter base device
+    SOURCES test_matrix.cpp)
+
+  addtest(
+    TARGET MODULE_BASE_complexmatrix_overflow
+    LIBS parameter base device
+    SOURCES test_complexmatrix.cpp)
+
+  addtest(
+    TARGET MODULE_BASE_memory_budget
+    LIBS parameter base device
+    SOURCES test_memory_budget.cpp)
+
+  addtest(
+    TARGET MODULE_BASE_sph_bessel_workspace
+    LIBS parameter
+    SOURCES test_sph_bessel_rec_d2.cpp ../sph_bessel_rec_d2.cpp
+            ../memory_recorder.cpp ../global_variable.cpp)
+
+endif()
+
+addtest(
+  TARGET MODULE_BASE_parallel_shared_memory
   LIBS parameter base device
-  SOURCES test_filename.cpp
+  KEEP_FEATURE_DEFINITIONS __MPI
+  SOURCES test_parallel_shared_memory.cpp)
+
+set_tests_properties(
+  MODULE_BASE_parallel_shared_memory
+  PROPERTIES
+    ENVIRONMENT
+    "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1;GTEST_FILTER=-*RequiredShared*"
 )
+
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_BASE_parallel_shared_memory_mpi
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_BASE_parallel_shared_memory> ${MPIEXEC_POSTFLAGS}
+      --gtest_filter=*RequiredShared*)
+  set_tests_properties(
+    MODULE_BASE_parallel_shared_memory_mpi
+    PROPERTIES PROCESSORS 2 TIMEOUT 120 ENVIRONMENT
+               "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
+endif()
+
+addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)

@@ -84,7 +84,7 @@ void write_csr_style_header(std::ofstream& ofs,
 
     const ModuleIO::detail::CsrTextHeader header = {
         step, description, options.nspin, ispin_one_based, nlocal, output_R_number,
-        options.ucell, std::string(), false, 0.0, true};
+        options.ucell, std::string(), false, 0.0, true, options.description_suffix};
     ModuleIO::detail::write_csr_text_header(ofs, header);
 }
 } // namespace
@@ -128,7 +128,7 @@ void ModuleIO::save_sparse(
 
     const SparseRBlock<Tdata> empty_block;
     int count = 0;
-    for (const auto& R_coor: all_R_coor)
+    for (const Abfs::Vector3_Order<int>& R_coor: all_R_coor)
     {
         const bool is_empty = (nonzero_num[count] == 0);
         // Sparse output must not persist all-zero blocks: they carry no

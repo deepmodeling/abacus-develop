@@ -44,10 +44,13 @@ The regular `Abacus` calculator runs one ABACUS calculation for each ASE propert
 The ASE calculator uses the final parsed frame for SCF, native relaxation, and
 native MD. The readers restore ASE atom order using the mapping created when
 the calculator writes STRU. Each calculator retains its own LTS/develop reader.
-For native MD, the geometry in `MD_dump` must cover the steps in
-`running_md.log`; use `md_dumpfreq=1`. The readers do not align sparse
-geometry dumps. Older LTS logs with complete geometry can be read without
-`MD_dump`.
+For native MD on develop, keep the STRU or CIF output with `running_md.log`.
+The reader matches saved structures to the corresponding log steps, including
+when only the final structure is saved. For the full trajectory, set
+`out_stru 1`, `out_freq_ion 1` and `out_app_flag 1`.
+For older runs that write `MD_dump`, the dump must cover the steps in
+`running_md.log` (`md_dumpfreq=1`). Older LTS logs with complete geometry
+can be read without `MD_dump`.
 
 For the develop reader, keep any `eig_occ.txt` or `eig_occg{N}.txt` files
 with the log. Eigenvalues and occupations are matched by ionic step. If

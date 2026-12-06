@@ -1,0 +1,3 @@
+Test quasi-atomic orbital (QO) analysis with qo_switch=1, qo_basis=pswfc.
+System Si2 (2 atoms); calc=scf, symmetry=-1, ecutwfc=20, MP 1x1x2.
+Files - refs: result.ref.

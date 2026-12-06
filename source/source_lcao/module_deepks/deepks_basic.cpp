@@ -4,6 +4,7 @@
 
 #ifdef __MLALGO
 #include "deepks_basic.h"
+#include "source_base/omp_thread_guard.h"
 
 #include "source_base/atom_in.h"
 #include "source_base/timer.h"
@@ -24,6 +25,7 @@ void DeePKS_domain::cal_gevdm(const int nat,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_gevdm");
     ModuleBase::timer::start("DeePKS_domain", "cal_gevdm");
+    const ModuleBase::OmpThreadGuard thread_guard;
     // cal gevdm(d(EigenValue(D))/dD)
     int nlmax = deepks_param.inlmax / nat;
     for (int nl = 0; nl < nlmax; ++nl)
@@ -65,6 +67,7 @@ void DeePKS_domain::load_model(const std::string& model_file, torch::jit::script
 {
     ModuleBase::TITLE("DeePKS_domain", "load_model");
     ModuleBase::timer::start("DeePKS_domain", "load_model");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     // check whether file exists
     std::ifstream ifs(model_file.c_str());
@@ -99,6 +102,7 @@ void DeePKS_domain::cal_edelta_gedm_equiv(const int nat,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_edelta_gedm_equiv");
     ModuleBase::timer::start("DeePKS_domain", "cal_edelta_gedm_equiv");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     if (rank == 0)
     {
@@ -135,7 +139,7 @@ void DeePKS_domain::cal_edelta_gedm_equiv(const int nat,
             for (int n = 0; n < deepks_param.nchi_d_l[l]; ++n)
             {
                 torch::Tensor po = torch::zeros({basis_size, 1, nm}, torch::TensorOptions().dtype(torch::kFloat64));
-                auto accessor = po.accessor<double, 3>();
+                at::TensorAccessor<double, 3> accessor = po.accessor<double, 3>();
                 for (int m = 0; m < nm; ++m)
                 {
                     accessor[offset + m][0][m] = 1.0;
@@ -152,7 +156,7 @@ void DeePKS_domain::cal_edelta_gedm_equiv(const int nat,
 
         std::vector<torch::Tensor> dm_flat;
         dm_flat.reserve(ovlp_shells.size());
-        for (const auto& po : ovlp_shells)
+        for (const at::Tensor& po : ovlp_shells)
         {
             // Equivalent to python:
             // torch.einsum('rap,...rs,saq->...apq', po, dm, po)
@@ -161,7 +165,7 @@ void DeePKS_domain::cal_edelta_gedm_equiv(const int nat,
         }
 
         c10::List<torch::Tensor> model_input;
-        for (const auto& pdm_shell : dm_flat)
+        for (const at::Tensor& pdm_shell : dm_flat)
         {
             model_input.push_back(pdm_shell);
         }
@@ -191,7 +195,7 @@ void DeePKS_domain::cal_edelta_gedm_equiv(const int nat,
                                                            /*allow_unused=*/false)[0];
 
         torch::Tensor gedm_nat = gedm_tensor.reshape({nat, deepks_param.des_per_atom});
-        auto accessor = gedm_nat.accessor<double, 2>();
+        at::TensorAccessor<double, 2> accessor = gedm_nat.accessor<double, 2>();
         for (int iat = 0; iat < nat; ++iat)
         {
             for (int ides = 0; ides < deepks_param.des_per_atom; ++ides)
@@ -228,6 +232,7 @@ void DeePKS_domain::cal_edelta_gedm(const int nat,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_edelta_gedm");
     ModuleBase::timer::start("DeePKS_domain", "cal_edelta_gedm");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     const bool two_channel = !descriptor_mag.empty();
 
@@ -291,7 +296,7 @@ void DeePKS_domain::cal_edelta_gedm(const int nat,
             }
             continue;
         }
-        auto accessor = gedm_tensor[inl].accessor<double, 2>();
+        at::TensorAccessor<double, 2> accessor = gedm_tensor[inl].accessor<double, 2>();
         for (int m1 = 0; m1 < nm; ++m1)
         {
             for (int m2 = 0; m2 < nm; ++m2)
@@ -315,7 +320,7 @@ void DeePKS_domain::cal_edelta_gedm(const int nat,
                 }
                 continue;
             }
-            auto accessor = grad_mag.accessor<double, 2>();
+            at::TensorAccessor<double, 2> accessor = grad_mag.accessor<double, 2>();
             for (int m1 = 0; m1 < nm; ++m1)
             {
                 for (int m2 = 0; m2 < nm; ++m2)

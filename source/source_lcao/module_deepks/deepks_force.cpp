@@ -30,6 +30,10 @@ void DeePKS_domain::cal_f_delta(const UnitCell& ucell,
     ModuleBase::TITLE("DeePKS_domain", "cal_f_delta");
     ModuleBase::timer::start("DeePKS_domain", "cal_f_delta");
     const bool spin2 = (dmr_mag != nullptr && gedm_mag != nullptr); // nspin=2 magnetization channel
+    if (f_delta.nr != ucell.nat || f_delta.nc != 3)
+    {
+        f_delta.create(ucell.nat, 3);
+    }
     f_delta.zero_out();
 
     const int lmaxd = orb.get_lmax_d();
@@ -92,8 +96,8 @@ void DeePKS_domain::cal_f_delta(const UnitCell& ucell,
                     r2[2] = (tau2.z - tau0.z);
                 }
 
-                auto row_indexes = pv.get_indexes_row(ibt1);
-                auto col_indexes = pv.get_indexes_col(ibt2);
+                std::vector<int> row_indexes = pv.get_indexes_row(ibt1);
+                std::vector<int> col_indexes = pv.get_indexes_col(ibt2);
 
                 if (row_indexes.size() * col_indexes.size() == 0)
                 {

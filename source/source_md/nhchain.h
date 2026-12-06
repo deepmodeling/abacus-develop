@@ -40,7 +40,9 @@ class Nose_Hoover : public MD_base
     const double *get_v_omega() const { return v_omega; }
 
   private:
-    void setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp);
+    friend class NHC_test;
+
+    void setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp) override;
     void first_half(std::ofstream &ofs);
     void second_half();
     void print_md(std::ofstream &ofs, const bool &cal_stress);

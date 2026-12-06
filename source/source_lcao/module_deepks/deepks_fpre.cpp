@@ -35,7 +35,7 @@ void DeePKS_domain::cal_gdmx(const int nks,
     // \sum_{mu,nu} 2*c_mu*c_nu * <dphi_mu/dx|alpha_m><alpha_m'|phi_nu>
     // size: [3][natom][tot_Inl][2l+1][2l+1]
     gdmx = torch::zeros({3, ucell.nat, deepks_param.inlmax, nm, nm}, torch::dtype(torch::kFloat64));
-    auto accessor = gdmx.accessor<double, 5>();
+    at::TensorAccessor<double, 5> accessor = gdmx.accessor<double, 5>();
 
     DeePKS_domain::iterate_ad2(
         ucell,
@@ -55,8 +55,8 @@ void DeePKS_domain::cal_gdmx(const int nks,
             const int nw2_tot,
             ModuleBase::Vector3<int> dR2)
         {
-            auto row_indexes = pv.get_indexes_row(ibt1);
-            auto col_indexes = pv.get_indexes_col(ibt2);
+            std::vector<int> row_indexes = pv.get_indexes_row(ibt1);
+            std::vector<int> col_indexes = pv.get_indexes_col(ibt2);
             if (row_indexes.size() * col_indexes.size() == 0)
             {
                 return; // to next loop
@@ -152,7 +152,7 @@ void DeePKS_domain::cal_gvx(const int nat,
     ModuleBase::timer::start("DeePKS_domain", "cal_gvx");
     // gdmr : nat(derivative) * 3 * inl(projector) * nm * nm
     std::vector<torch::Tensor> gdmr;
-    auto accessor = gdmx.accessor<double, 5>();
+    at::TensorAccessor<double, 5> accessor = gdmx.accessor<double, 5>();
 
     if (rank == 0)
     {
@@ -215,5 +215,22 @@ template void DeePKS_domain::cal_gdmx<std::complex<double>>(const int nks,
                                                             const Parallel_Orbitals& pv,
                                                             const Grid_Driver& GridD,
                                                             torch::Tensor& gdmx);
+
+// For deepks_grad: generate the force metric A^T A with A = -flat(gvx).
+void DeePKS_domain::cal_gvx_square(const torch::Tensor &gvx, torch::Tensor &gvx_square)
+{
+    ModuleBase::TITLE("DeePKS_domain", "cal_gvx_square");
+    ModuleBase::timer::start("DeePKS_domain", "cal_gvx_square");
+
+    if (gvx.defined())
+    {
+        const int64_t nrows = gvx.size(0) * gvx.size(1);
+        const torch::Tensor values = gvx.to(torch::kFloat64);
+        const torch::Tensor flat = values.reshape({nrows, values.numel() / nrows});
+        gvx_square = flat.t().mm(flat);
+    }
+
+    ModuleBase::timer::end("DeePKS_domain", "cal_gvx_square");
+}
 
 #endif

@@ -20,9 +20,9 @@
 #include <complex>
 #include <cstdlib>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <sstream>
-#include <iostream>
 #include <vector>
 
 namespace ModuleDFPT
@@ -48,10 +48,11 @@ double safe_relative_defect(double dn2, double o2)
 }
 } // namespace
 
-void DFPT_PW::Impl::assemble_v_sc(int q_idx,
-                                  const ModuleBase::Vector3<double>& q_cart,
-                                  const std::vector<std::complex<double>>& drho_in_g,
-                                  std::vector<std::complex<double>>& v_sc_r) const
+void DFPT_PW::Impl::assemble_v_sc(
+    int q_idx,
+    const ModuleBase::Vector3<double> &q_cart,
+    const std::vector<std::complex<double>> &drho_in_g,
+    std::vector<std::complex<double>> &v_sc_r) const
 {
     const int nrxx = pw_rho_->nrxx;
     v_sc_r.assign(nrxx, std::complex<double>(0.0, 0.0));
@@ -108,12 +109,13 @@ void DFPT_PW::Impl::assemble_v_sc(int q_idx,
     }
 }
 
-double DFPT_PW::Impl::sternheimer_per_band(int ik,
-                                           int ib,
-                                           const std::vector<std::vector<std::complex<double>>>& dv_sc,
-                                           int nbands,
-                                           int lin_max,
-                                           double lin_thr)
+double DFPT_PW::Impl::sternheimer_per_band(
+    int ik,
+    int ib,
+    const std::vector<std::vector<std::complex<double>>> &dv_sc,
+    int nbands,
+    int lin_max,
+    double lin_thr)
 {
     if (!dfpt_band_occupied(wg_, ik, ib))
     {
@@ -126,8 +128,9 @@ double DFPT_PW::Impl::sternheimer_per_band(int ik,
         if (dbg)
         {
             std::cout << "DBG skip solve ik=" << ik << " ib=" << ib << " rhs.size=" << rhs.size()
-                      << " dv_sc.size=" << dv_sc.size() << " dv_sc[ib].size="
-                      << (dv_sc.size() > static_cast<size_t>(ib) ? dv_sc[ib].size() : 999999) << std::endl;
+                      << " dv_sc.size=" << dv_sc.size()
+                      << " dv_sc[ib].size=" << (dv_sc.size() > static_cast<size_t>(ib) ? dv_sc[ib].size() : 999999)
+                      << std::endl;
         }
         return 0.0;
     }
@@ -156,12 +159,13 @@ double DFPT_PW::Impl::sternheimer_per_band(int ik,
     return res;
 }
 
-void DFPT_PW::Impl::stash_converged_disp_response(int q_idx,
-                                                  int iat,
-                                                  int idir,
-                                                  const std::vector<std::complex<double>>& v_sc_r_last,
-                                                  int nk,
-                                                  int nbands)
+void DFPT_PW::Impl::stash_converged_disp_response(
+    int q_idx,
+    int iat,
+    int idir,
+    const std::vector<std::complex<double>> &v_sc_r_last,
+    int nk,
+    int nbands)
 {
     data_.set_vsc_r(iat, idir, v_sc_r_last);
     // stash the converged density response too: the two-pass accumulation
@@ -169,23 +173,24 @@ void DFPT_PW::Impl::stash_converged_disp_response(int q_idx,
     // drho slots have moved on; only needed when some species carries
     // a nonlinear core correction (skip the 3*nat*npw complex copies
     // for coreless runs)
-    bool nlcc_any_solve = false;
-    for (int it = 0; it < ucell_->ntype; ++it)
     {
-        if (ucell_->atoms[it].ncpp.nlcc)
+        bool nlcc_any_solve = false;
+        for (int it = 0; it < ucell_->ntype; ++it)
         {
-            nlcc_any_solve = true;
-            break;
+            if (ucell_->atoms[it].ncpp.nlcc)
+            {
+                nlcc_any_solve = true;
+                break;
+            }
+        }
+        if (nlcc_any_solve)
+        {
+            const std::vector<std::complex<double>> drho_conv = data_.get_drho_g(q_idx, 0);
+            data_.set_drho_disp(iat, idir, drho_conv);
         }
     }
-    if (nlcc_any_solve)
-    {
-        const std::vector<std::complex<double>> drho_conv = data_.get_drho_g(q_idx, 0);
-        data_.set_drho_disp(iat, idir, drho_conv);
-    }
     std::vector<std::vector<std::vector<std::complex<double>>>> disp(
-        nk,
-        std::vector<std::vector<std::complex<double>>>(nbands));
+        nk, std::vector<std::vector<std::complex<double>>>(nbands));
     for (int ik = 0; ik < nk; ++ik)
     {
         for (int ib = 0; ib < nbands; ++ib)
@@ -199,11 +204,12 @@ void DFPT_PW::Impl::stash_converged_disp_response(int q_idx,
 namespace
 {
 
-void debug_iter_snapshot(int iter,
-                         const std::vector<std::complex<double>>& drho_in_g,
-                         const std::vector<std::complex<double>>& v_sc_r,
-                         int npw,
-                         int nrxx)
+void debug_iter_snapshot(
+    int iter,
+    const std::vector<std::complex<double>> &drho_in_g,
+    const std::vector<std::complex<double>> &v_sc_r,
+    int npw,
+    int nrxx)
 {
     double dh = 0.0;
     double dv = 0.0;
@@ -215,14 +221,11 @@ void debug_iter_snapshot(int iter,
     {
         dv += std::norm(v_sc_r[ir]);
     }
-    std::cout << "DBG iter=" << iter << " |drho_in_g|=" << std::sqrt(dh) << " |v_sc_r|=" << std::sqrt(dv)
-              << std::endl;
+    std::cout << "DBG iter=" << iter << " |drho_in_g|=" << std::sqrt(dh) << " |v_sc_r|=" << std::sqrt(dv) << std::endl;
 }
 
-void debug_h_consistency(DFPT_HamiltShift& h,
-                         const std::vector<std::vector<std::complex<double>>>& occ_k,
-                         const ModuleBase::matrix& eig,
-                         int ikq)
+void debug_h_consistency(
+    DFPT_HamiltShift &h, const std::vector<std::vector<std::complex<double>>> &occ_k, const std::vector<double> &eig)
 {
     std::cout << "DBG occ_kq nstates=" << occ_k.size() << std::endl;
     for (size_t m = 0; m < occ_k.size(); ++m)
@@ -236,7 +239,7 @@ void debug_h_consistency(DFPT_HamiltShift& h,
             dot += std::conj(occ_k[m][i]) * hp[i];
         }
         std::cout << "DBG   <psi_" << m << "|H|psi_" << m << "> = " << dot.real() << " + i " << dot.imag()
-                  << "  (GS eig " << eig(ikq, static_cast<int>(m)) << ")" << std::endl;
+                  << "  (nscf eig " << (m < eig.size() ? eig[m] : 0.0) << ")" << std::endl;
         std::cout << "DBG   <psi_" << m << "|T+Vnl|psi_" << m << "> = " << h.debug_t_vnl(occ_k[m]) << std::endl;
         std::cout << "DBG   <psi_" << m << "|V(wfc-path)|psi_" << m << "> = " << h.debug_v_wfc(occ_k[m]) << std::endl;
     }
@@ -245,6 +248,15 @@ void debug_h_consistency(DFPT_HamiltShift& h,
 } // namespace
 
 double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
+{
+    return solve_displacement(q_idx, iat, idir, std::vector<std::complex<double>>());
+}
+
+double DFPT_PW::Impl::solve_displacement(
+    int q_idx,
+    int iat,
+    int idir,
+    const std::vector<std::complex<double>> &v_sc_seed)
 {
     ModuleBase::TITLE("DFPT_PW", "solve_displacement");
     ModuleBase::timer::start("DFPT_PW", "solve_displacement");
@@ -286,6 +298,20 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
     // the plain density mixing
     const bool vsc_mode = (mix_type_ == "v_sc_plain" || mix_type_ == "v_sc_broyden");
     std::vector<std::complex<double>> v_sc_in_r(nrxx, std::complex<double>(0.0, 0.0));
+    if (!v_sc_seed.empty())
+    {
+        // symmetry-reduced restart: the screening potential starts from
+        // the projected orbit average of the previous outer pass instead
+        // of zero (the nosym path passes the empty seed and is unchanged)
+        if (static_cast<int>(v_sc_seed.size()) == nrxx)
+        {
+            v_sc_in_r = v_sc_seed;
+        }
+        else
+        {
+            ModuleBase::WARNING("DFPT_PW::solve_displacement", "v_sc seed size mismatch; ignoring");
+        }
+    }
     // v_sc Broyden: a separate instance from the density Broyden because
     // the array length differs (nrxx real-space potential vs npw G-space
     // density); init and bind the Mixing_Data once per displacement cycle
@@ -340,7 +366,7 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
                 last_q_ = q_idx;
                 if (dbg)
                 {
-                    debug_h_consistency(*hamilt_, occ_kq_[ik], eig_, ikq_of_k_[ik]);
+                    debug_h_consistency(*hamilt_, occ_kq_[ik], eig_kq_[ik]);
                 }
             }
             for (int ib = 0; ib < nbands; ++ib)
@@ -361,41 +387,37 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
             if (vsc_broyden)
             {
                 // Broyden on the real-space potential: push, cal_coef, mix
-                auto screen = std::function<void(std::complex<double>*)>();
+                std::function<void(std::complex<double> *)> screen = std::function<void(std::complex<double> *)>();
                 const double beta = mix_beta_;
-                auto mix_cb =
-                    std::function<void(std::complex<double>*, const std::complex<double>*, const std::complex<double>*)>(
-                        [nrxx, beta](std::complex<double>* out,
-                                     const std::complex<double>* in,
-                                     const std::complex<double>* F) {
+                std::function<void(std::complex<double> *, const std::complex<double> *, const std::complex<double> *)>
+                    mix_cb = std::function<void(
+                        std::complex<double> *, const std::complex<double> *, const std::complex<double> *)>(
+                        [nrxx, beta](
+                            std::complex<double> *out, const std::complex<double> *in, const std::complex<double> *F)
+                        {
                             for (int i = 0; i < nrxx; ++i)
                             {
                                 out[i] = in[i] + beta * F[i];
                             }
                         });
-                vsc_broyden_->push_data(*vsc_broyden_mdata_,
-                                        v_sc_in_r.data(),
-                                        v_sc_out_r.data(),
-                                        screen,
-                                        mix_cb,
-                                        true);
+                vsc_broyden_->push_data(*vsc_broyden_mdata_, v_sc_in_r.data(), v_sc_out_r.data(), screen, mix_cb, true);
                 vsc_broyden_->cal_coef(
-                    *vsc_broyden_mdata_,
-                    std::function<double(std::complex<double>*, std::complex<double>*)>(
-                        [nrxx](std::complex<double>* a, std::complex<double>* b) {
-                            double s = 0.0;
-                            for (int i = 0; i < nrxx; ++i)
-                            {
-                                s += (a[i] * std::conj(b[i])).real();
-                            }
+                    *vsc_broyden_mdata_, std::function<double(std::complex<double> *, std::complex<double> *)>(
+                                             [nrxx](std::complex<double> *a, std::complex<double> *b)
+                                             {
+                                                 double s = 0.0;
+                                                 for (int i = 0; i < nrxx; ++i)
+                                                 {
+                                                     s += (a[i] * std::conj(b[i])).real();
+                                                 }
 #ifdef __MPI
-                            // pool-global inner product: each rank sums
-                            // its FFT slab share only, and the Gram system
-                            // must be identical on every rank
-                            Parallel_Reduce::reduce_pool(s);
+                                                 // pool-global inner product: each rank sums
+                                                 // its FFT slab share only, and the Gram system
+                                                 // must be identical on every rank
+                                                 Parallel_Reduce::reduce_pool(s);
 #endif
-                            return s;
-                        }));
+                                                 return s;
+                                             }));
                 // residual from the unmixed in/out difference; the norms
                 // are pool-global quantities (rank-local FFT slabs)
                 double dn2 = 0.0;
@@ -449,9 +471,9 @@ double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
         // DBG snapshots of the next iteration)
         {
             std::ostringstream trace;
-            trace << "  DFPT mix iter=" << std::setw(3) << std::right << iter + 1 << "/" << max_iter_ << " residual="
-                  << std::setprecision(3) << std::scientific << residual << " (thr " << std::setprecision(1)
-                  << std::scientific << conv_thr_ << ")" << std::endl;
+            trace << "  DFPT mix iter=" << std::setw(3) << std::right << iter + 1 << "/" << max_iter_
+                  << " residual=" << std::setprecision(3) << std::scientific << residual << " (thr "
+                  << std::setprecision(1) << std::scientific << conv_thr_ << ")" << std::endl;
             std::cout << trace.str();
         }
         if (dbg)

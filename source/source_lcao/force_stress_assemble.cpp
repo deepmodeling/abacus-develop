@@ -156,9 +156,7 @@ void print_force_parts(const UnitCell& ucell,
         }
     }
 
-    GlobalV::ofs_running << "\n PARTS OF FORCE: " << std::endl;
-    GlobalV::ofs_running << std::setiosflags(std::ios::showpos);
-    GlobalV::ofs_running << std::setiosflags(std::ios::fixed) << std::setprecision(8) << std::endl;
+    GlobalV::ofs_running << "\n PARTS OF FORCE: \n\n";
     ModuleIO::print_force(GlobalV::ofs_running, ucell, "OVERLAP    FORCE", parts.foverlap, false);
     ModuleIO::print_force(GlobalV::ofs_running, ucell, "TVNL_DPHI  force", parts.ftvnl_dphi, false);
     ModuleIO::print_force(GlobalV::ofs_running, ucell, "VNL_DBETA  force", parts.fvnl_dbeta, false);
@@ -241,14 +239,15 @@ void assemble_print_force(const UnitCell& ucell,
                           ModuleSymmetry::Symmetry* symm,
                           const std::string& dpks_out_type,
                           const LCAOForceParts& parts,
+                          const bool dipole_gauge,
                           const double force_threshold,
                           ModuleBase::matrix& fcs)
 {
     const int nat = ucell.nat;
+    const Input_para& input = PARAM.inp;
     //---------------------------------
     // sum all parts of force!
     //---------------------------------
-    ModuleBase::Vector3<double> net_force = {0.0, 0.0, 0.0};
     for (int i = 0; i < 3; i++)
     {
         for (int iat = 0; iat < nat; iat++)
@@ -257,7 +256,7 @@ void assemble_print_force(const UnitCell& ucell,
         }
     }
 
-    if (PARAM.inp.gate_flag || PARAM.inp.efield_flag)
+    if (input.gate_flag || input.efield_flag)
     {
         GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
     }
@@ -274,35 +273,37 @@ void assemble_print_force(const UnitCell& ucell,
     // Force symmetrization is linear, so it commutes with the removal of a
     // uniform shift: the resulting fcs is identical to the previous ordering.
     // Net force is evaluated after symmetrization and before the uniform shift.
-    for (int i = 0; i < 3; i++)
-    {
-        double sum = 0.0;
-        for (int iat = 0; iat < nat; iat++)
-        {
-            sum += fcs(iat, i);
-        }
-        net_force[i] = sum;
-    }
-    if (!(PARAM.inp.gate_flag || PARAM.inp.efield_flag))
+    const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(nat, fcs);
+    // A spatially varying dipole field can exert a net force on the ions.
+    const bool preserve_net_force = input.gate_flag || input.efield_flag || (input.td_vext && dipole_gauge);
+    if (!preserve_net_force)
     {
         ModuleBase::remove_net_force(nat, fcs);
     }
 
     // compute forces using the DeePKS model
-    DeePKS_domain::write_forces(fcs, parts.fvnl_dalpha, dpks_out_type, PARAM.inp);
+    DeePKS_domain::write_forces(fcs, parts.fvnl_dalpha, dpks_out_type, input);
 
     if (istestf)
     {
         print_force_parts(ucell, vdw_result, parts);
     }
+    // The coupled LR solver reports the ground-state force with the LR forces.
+    if (input.esolver_type != "ks-lr")
+    {
+        ModuleIO::print_force(GlobalV::ofs_running, ucell, "TOTAL-FORCE (eV/Angstrom)", fcs, false);
+    }
+    if (input.calculation == "md")
+    {
+        return;
+    }
 
     GlobalV::ofs_running << std::setiosflags(std::ios::left);
-
-    // this->printforce_total(ry, istestf, fcs);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "TOTAL-FORCE (eV/Angstrom)", fcs, false);
-    net_force*= ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A;
-    ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Net force vector (eV/Ang)", net_force.x, net_force.y, net_force.z);
-    ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Total drift (ev/Ang)", net_force.norm());
+    if (istestf)
+    {
+        GlobalV::ofs_running << std::showpos << std::fixed << std::setprecision(8);
+    }
+    ModuleIO::print_net_force(GlobalV::ofs_running, net_force);
     if (istestf)
     {
         print_force_invalid_table(ucell, force_threshold, fcs);
@@ -318,6 +319,7 @@ void assemble_print_stress(const UnitCell& ucell,
                            const LCAOStressParts& sparts,
                            ModuleBase::matrix& scs)
 {
+    const Input_para &input = PARAM.inp;
     for (int i = 0; i < 3; i++)
     {
         for (int j = 0; j < 3; j++)
@@ -336,7 +338,7 @@ void assemble_print_stress(const UnitCell& ucell,
     bool ry = false;
 
     // test stress each terms if needed
-    if (istests)
+    if (istests && input.calculation != "md")
     {
         // test
         ModuleBase::matrix svlocal;
@@ -352,7 +354,7 @@ void assemble_print_stress(const UnitCell& ucell,
             }
         }
 
-        const bool screen = PARAM.inp.test_stress;
+        const bool screen = input.test_stress;
 
         GlobalV::ofs_running << "\n PARTS OF STRESS: " << std::endl;
         GlobalV::ofs_running << std::setiosflags(std::ios::showpos);
@@ -388,11 +390,14 @@ void assemble_print_stress(const UnitCell& ucell,
         ModuleIO::print_stress("TOTAL    STRESS", scs, screen, ry, GlobalV::ofs_running);
     } // end of test
 
-    GlobalV::ofs_running << std::setiosflags(std::ios::left);
+    if (input.calculation != "md")
+    {
+        GlobalV::ofs_running << std::setiosflags(std::ios::left);
 
-    // print total stress
-    bool screen_normal = true;
-    ModuleIO::print_stress("TOTAL-STRESS", scs, screen_normal, ry, GlobalV::ofs_running);
+        // print total stress
+        bool screen_normal = true;
+        ModuleIO::print_stress("TOTAL-STRESS", scs, screen_normal, ry, GlobalV::ofs_running);
+    }
 
     double unit_transform = 0.0;
     unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;

@@ -2,6 +2,9 @@
 #include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+#include "source_lcao/module_dftu/dftu_dc_check.h"
+#include <iomanip>
+#include <limits>
 namespace ModuleIO
 {
 void ReadInput::item_exx()
@@ -56,6 +59,23 @@ void ReadInput::item_exx()
             }
         };
         sync_stringvec(input.exx_fock_alpha, para.input.exx_fock_alpha.size(), "");
+        this->add_item(item);
+    }
+    {
+        Input_Item item("init_exx");
+        item.annotation = "read the EXX Hamiltonian Hexx(R) and E_exx from a CSR file";
+        item.category = "Exact Exchange (Common)";
+        item.type = "String";
+        item.description = R"(This variable controls whether the exact-exchange Hamiltonian matrix Hexx(R) and the corresponding EXX energy are read back from a previously written CSR file, so that a new SCF run can skip rebuilding Hexx(R) in the first outer loop.
+
+* none: do not read Hexx(R) from file.
+* file: read hrs{is}_exx.csr (one file per spin channel, is = 1, 2, ...) from the directory specified by read_file_dir, together with the E_exx value embedded in the CSR header. The calculation stops with an error if the file or the E_exx field is missing. Only available for LCAO calculations with exact exchange, and it is the read counterpart of out_mat_exx = 1.
+  * out_app_flag = 0: the fixed file name is written and holds a single frame, so it can be read directly.
+  * out_app_flag = 1: the fixed file name is kept, but later ionic steps are appended to it, so init_exx = file rejects a multi-frame file; provide a single-frame copy instead.
+  * out_app_flag = 2: a numbered hrs{is}g{step}_exx.csr is written and the fixed file name is absent; copy or rename the desired frame to hrs{is}_exx.csr.)";
+        item.default_value = "none";
+        read_sync_string(input.init_exx);
+        item.domain.set_choices({"none", "file"});
         this->add_item(item);
     }
     {
@@ -170,13 +190,6 @@ void ReadInput::item_exx()
 * True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
         item.default_value = "True";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.esolver_type == "tddft" && para.input.exx_separate_loop)
-            {
-                GlobalV::ofs_running << "For RT-TDDFT with hybrid functionals, only exx_separate_loop = 0 is supported" << std::endl;
-                para.input.exx_separate_loop = false;
-            }
-        };
         read_sync_bool(input.exx_separate_loop);
         this->add_item(item);
     }
@@ -235,6 +248,37 @@ void ReadInput::item_exx()
             }
         };
         sync_stringvec(input.exx_fock_lambda, para.input.exx_fock_lambda.size(), "");
+        this->add_item(item);
+    }
+    {
+        Input_Item item("device_exx");
+        item.annotation = "computing device for LCAO EXX tensor contractions";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "String";
+        item.description = R"(Selects the LibRI tensor-contraction device for LCAO Kohn-Sham exact exchange.
+* cpu: retain CPU contractions, including when device=gpu.
+* gpu: use the experimental GPU backend; requires ENABLE_LIBRI_GPU=ON and device=gpu.
+LR and RDMFT exchange engines retain CPU contractions, including when LR reuses
+Kohn-Sham exchange geometry.
+For GPU contractions, all MPI ranks on a node must see the same allocated GPU
+list, with at least as many visible GPUs as local ranks; per-rank single-GPU
+masking is unsupported.)";
+        item.default_value = "cpu";
+        item.set_availability("basis_type==lcao");
+        read_sync_string(input.device_exx);
+        item.domain.set_choices({"cpu", "gpu"});
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.device_exx == "gpu")
+            {
+                if (para.input.basis_type != "lcao" || para.input.device != "gpu")
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "device_exx=gpu requires basis_type=lcao and device=gpu");
+                }
+#ifndef __GPU_RI
+                ModuleBase::WARNING_QUIT("ReadInput", "device_exx=gpu requires a build with ENABLE_LIBRI_GPU=ON");
+#endif
+            }
+        };
         this->add_item(item);
     }
     {
@@ -466,6 +510,7 @@ void ReadInput::item_exx()
     }
     {
         Input_Item item("exx_singularity_correction");
+        item.add_requirement("exx_singularity_correction==limits and basis_type==pw", "exx_gamma_extra==false");
         item.annotation = "set the scheme of Coulomb singularity correction";
         item.category = "Exact Exchange (Common)";
         item.type = "String";
@@ -479,7 +524,7 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
         item.default_value = "default";
         item.unit = "";
         read_sync_string(input.exx_singularity_correction);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.exx_singularity_correction == "default")
             {  
                 std::string& dft_functional = para.input.dft_functional;
@@ -510,17 +555,6 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
                     para.input.exx_singularity_correction = "limits";
                 }
             }
-            if (para.input.basis_type == "pw" && para.input.exx_singularity_correction == "limits")
-            {
-                const auto gamma_item = std::find_if(this->input_lists.begin(), this->input_lists.end(),
-                    [](const std::pair<std::string, Input_Item>& entry) {
-                        return entry.first == "exx_gamma_extra";
-                    });
-                if (gamma_item != this->input_lists.end() && !gamma_item->second.is_read())
-                {
-                    para.input.exx_gamma_extra = false;
-                }
-            }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::string& scheme = para.input.exx_singularity_correction;
@@ -533,14 +567,14 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
                 if (scheme == "limits")
                 {
                     bool has_fock = false;
-                    for (const auto& alpha : para.input.exx_fock_alpha)
+                    for (const std::string& alpha : para.input.exx_fock_alpha)
                     {
                         has_fock = has_fock || std::stod(alpha) != 0.0;
                     }
-                    if (has_fock || para.input.exx_gamma_extra)
+                    if (has_fock)
                     {
                         ModuleBase::WARNING_QUIT("ReadInput",
-                            "PW limits requires screened exchange and exx_gamma_extra=false");
+                            "PW limits requires screened exchange");
                     }
                 }
             }
@@ -611,16 +645,14 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
         item.annotation = "whether to reduce real-space sector in Hexx calculation";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Boolean";
-        item.description = R"(* False: only rotate k-space density matrix D(k) from irreducible k-points to accelerate diagonalization
+        item.description =
+            R"(* False: only rotate k-space density matrix D(k) from irreducible k-points to accelerate diagonalization
 * True: rotate both D(k) and Hexx(R) to accelerate both diagonalization and EXX calculation
 For multi-k calculations, D(k) is averaged over the unitary little group of each irreducible k point before star expansion, for either setting.)";
         item.default_value = "True";
         item.unit = "";
         item.set_availability("symmetry==1 and (dft_functional in [hse, hf, pbe0, scan0] or (basis_type==lcao and rpa==true))");
         read_sync_bool(input.exx_symmetry_realspace);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry != "1") { para.input.exx_symmetry_realspace = false; }
-            };
         this->add_item(item);
     }
     {
@@ -691,7 +723,7 @@ void ReadInput::item_dftu()
         read_sync_int(input.dft_plus_u);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             bool all_minus1 = true;
-            for (auto& val: para.input.l_channel)
+            for (int& val: para.input.l_channel)
             {
                 if (val != -1)
                 {
@@ -716,6 +748,55 @@ void ReadInput::item_dftu()
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "WRONG ARGUMENTS, DFT+U with PW base only supports nspin=1/2/4");
                 }
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("dftu_dc");
+        item.domain.set_choices({"fll", "amf", "mixed"});
+        item.annotation = "double counting for radius-adjustable Full Ueff DFT+U";
+        item.category = "DFT+U correction";
+        item.type = "String";
+        item.default_value = "fll";
+        item.unit = "";
+        item.description = R"(Double counting: `fll` preserves the legacy path; `amf` and `mixed` opt into a Full-only extension (`dft_plus_u=1`).
+Full denotes the existing radius-adjustable localized projection implemented by DFTU_onsite, not an anisotropic U/J functional. hubbard_u is Ueff=U-J.
+AMF subtracts Tr(n_sigma)/(2l+1) separately in each spin channel, using the existing projected occupation without additional normalization.
+`mixed` uses fixed dftu_alpha: 0 is AMF, 1 is FLL. Both local interaction energy and potential are mixed, not two SCF results.
+For nspin=1 the spin-summed occupation is halved and the shell energy doubled, but the potential is not doubled. The band correction is E_corr-ReTr(V*n).
+New modes require explicit PBE, CPU double-precision LCAO KS SCF, nspin=1/2, symmetry=0/-1, a single k pool and atomic cold start. Supported solvers are genelpa, elpa, lapack and scalapack_gvx.
+SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupation/DMR mixing and matrix/Wannier/QO exports are not supported. These restrictions also apply to mixed endpoints, but not to fll.)";
+        read_sync_string(input.dftu_dc);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("dftu_alpha");
+        item.set_availability("dftu_dc==mixed");
+        item.annotation = "fixed FLL weight for mixed Full DFT+U";
+        item.category = "DFT+U correction";
+        item.type = "Real";
+        item.default_value = "explicitly required for mixed; otherwise unused";
+        item.unit = "";
+        item.description = "Explicit finite weight in [0,1] for dftu_dc=mixed. Zero gives AMF and one gives FLL. Not accepted for other DC modes. This weight is fixed, not determined self-consistently.";
+        item.domain.scalar();
+        item.domain.set_rule("value>=0 and value<=1");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const std::string& token = item.str_values.at(0);
+            para.input.dftu_alpha = DFTU_LCAO::parse_dftu_alpha(token);
+        };
+        sync_double(input.dftu_alpha);
+        item.get_final_value = [](Input_Item& item, const Parameter& para) {
+            // Preserve near-endpoint weights when the emitted INPUT is read again.
+            item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                             << para.inp.dftu_alpha;
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const bool was_read = item.is_read();
+            const std::string error = DFTU_LCAO::dftu_dc_error(para.inp, was_read, para.sys.kpar_lcao);
+            if (!error.empty())
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", error);
             }
         };
         this->add_item(item);
@@ -770,7 +851,7 @@ void ReadInput::item_dftu()
                                          "orbital_corr should have the same "
                                          "number of elements as ntype");
             }
-            for (auto& val: para.input.l_channel)
+            for (const int& val: para.input.l_channel)
             {
                 if (val < -1 || val > 3)
                 {
@@ -810,7 +891,7 @@ void ReadInput::item_dftu()
                                          "hubbard_u should have the same "
                                          "number of elements as ntype");
             }
-            for (auto& value: para.sys.hubbard_u)
+            for (const double& value: para.sys.hubbard_u)
             {
                 if (value < -1.0e-3)
                 {
@@ -872,7 +953,7 @@ void ReadInput::item_dftu()
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             bool all_minus1 = true;
-            for (auto& val: para.input.l_channel)
+            for (int& val: para.input.l_channel)
             {
                 if (val != -1)
                 {

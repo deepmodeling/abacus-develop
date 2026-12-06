@@ -16,7 +16,6 @@ ecutwfc           5
 scf_thr           1e-7
 
 #Parameters (Relaxation)
-scf_nmax          100
 
 #Parameters (LCAO)
 basis_type        lcao

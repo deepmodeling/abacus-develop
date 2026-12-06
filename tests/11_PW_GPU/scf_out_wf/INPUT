@@ -12,11 +12,13 @@ init_wfc          random
 
 #Parameters (2.Iteration)
 ecutwfc           20
-scf_thr           1e-9
+scf_thr           1e-13
+pw_diag_thr       1e-12
 scf_nmax          100
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 out_wfc_pw        1
 nspin             1
