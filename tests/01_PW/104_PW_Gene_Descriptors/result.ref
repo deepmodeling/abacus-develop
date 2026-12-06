@@ -12,8 +12,8 @@ ml_desc_mean_pauli_npy 0.875124481343
 ml_desc_mean_pnl_1_1_5_npy 0.230824971750
 ml_desc_mean_pnl_1_1_npy 0.224100011030
 ml_desc_mean_q_npy 0.310335060112
-ml_desc_mean_qnl_1_1_5_npy 0.598582089727
-ml_desc_mean_qnl_1_1_npy 0.660815190079
+ml_desc_mean_qnl_1_1_5_npy 0.59857052
+ml_desc_mean_qnl_1_1_npy 0.66080218
 ml_desc_mean_rho_npy 0.026789555290
 ml_desc_mean_tanh_pnl_1_1_5_npy 0.044695787317
 ml_desc_mean_tanh_pnl_1_1_npy 0.043383873620
