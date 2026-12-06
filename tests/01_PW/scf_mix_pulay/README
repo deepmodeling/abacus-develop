@@ -1,3 +1,0 @@
-test SG15 pseudopotential (UPF 2.0.1) for Al with Pulay charge mixing
-System Al; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=pulay.
-Files - refs: result.ref.
