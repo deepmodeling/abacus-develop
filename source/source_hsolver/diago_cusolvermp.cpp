@@ -6,11 +6,100 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
+#ifndef __USE_CAL
+#include "cusolvermp_context.h"
+#include "source_base/module_device/device_check.h"
+#include "source_base/parallel_reduce.h"
+#include <complex>
+extern "C"
+{
+#include "source_hsolver/module_genelpa/cblacs.h"
+}
+#include <algorithm>
+#include <array>
+#include <memory>
+#endif
 
 using complex = std::complex<double>;
 
 namespace hsolver
 {
+#ifndef __USE_CAL
+namespace
+{
+// Direct library callers can solve without an enclosing driver lifetime.
+bool driver_active = false;
+
+template <typename T>
+struct SolverContext
+{
+    std::unique_ptr<Diag_CusolverMP_gvd<T>> solver;
+    std::array<int, 9> descriptor{};
+    std::array<int, 4> grid{};
+    std::size_t rows = 0;
+    std::size_t cols = 0;
+    int device = -1;
+
+    void release()
+    {
+        if (solver)
+        {
+            int current = -1;
+            CHECK_CUDA(cudaGetDevice(&current));
+            CHECK_CUDA(cudaSetDevice(device));
+            solver.reset();
+            CHECK_CUDA(cudaSetDevice(current));
+        }
+    }
+};
+
+template <typename T>
+SolverContext<T>& cached_context()
+{
+    static SolverContext<T> context;
+    return context;
+}
+
+template <typename T>
+Diag_CusolverMP_gvd<T>& get_solver(const ModuleBase::MatrixBlock<T>& h)
+{
+    SolverContext<T>& context = cached_context<T>();
+    int device = -1;
+    CHECK_CUDA(cudaGetDevice(&device));
+    std::array<int, 4> grid{};
+    Cblacs_gridinfo(h.desc[1], &grid[0], &grid[1], &grid[2], &grid[3]);
+    int rebuild = !context.solver || context.rows != h.row || context.cols != h.col
+                  || context.device != device || context.grid != grid
+                  || !std::equal(context.descriptor.begin(), context.descriptor.end(), h.desc);
+    // All ranks must create or release the distributed grid together.
+    Parallel_Reduce::reduce_max(rebuild);
+    if (rebuild)
+    {
+        context.release();
+        context.solver.reset(new Diag_CusolverMP_gvd<T>(MPI_COMM_WORLD, h.row, h.col, h.desc));
+        std::copy_n(h.desc, context.descriptor.size(), context.descriptor.begin());
+        context.rows = h.row;
+        context.cols = h.col;
+        context.device = device;
+        context.grid = grid;
+    }
+    return *context.solver;
+}
+} // namespace
+
+CusolvermpContextScope::CusolvermpContextScope()
+{
+    driver_active = true;
+}
+
+CusolvermpContextScope::~CusolvermpContextScope()
+{
+    cached_context<double>().release();
+    cached_context<complex>().release();
+    driver_active = false;
+}
+#endif
+
 template <typename T>
 void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
                               ModuleBase::MatrixBlock<T>& s_mat,
@@ -22,13 +111,21 @@ void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
     std::vector<Real> eigen(this->nlocal, 0.0);
     std::vector<T> eigenvectors(h_mat.row * h_mat.col);
 
-    MPI_Comm COMM_DIAG = MPI_COMM_WORLD; // use all processes
-    {
-        Diag_CusolverMP_gvd<T> es(COMM_DIAG, (const int)h_mat.row, (const int)h_mat.col, (const int*)h_mat.desc);
-
+    const auto solve = [&](Diag_CusolverMP_gvd<T>& es) {
         ModuleBase::timer::start("DiagoCusolverMP", "Diag_CusolverMP_gvd");
         es.generalized_eigenvector(h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
         ModuleBase::timer::end("DiagoCusolverMP", "Diag_CusolverMP_gvd");
+    };
+#ifndef __USE_CAL
+    if (driver_active)
+    {
+        solve(get_solver(h_mat));
+    }
+    else
+#endif
+    {
+        Diag_CusolverMP_gvd<T> es(MPI_COMM_WORLD, h_mat.row, h_mat.col, h_mat.desc);
+        solve(es);
     }
     const int inc = 1;
     BlasConnector::copy(this->nbands, eigen.data(), inc, eigenvalue_in, inc);

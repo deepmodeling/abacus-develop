@@ -9,6 +9,9 @@
 #include "source_io/parse_args.h"
 #include "source_main/driver.h"
 #include "source_main/version.h"
+#if defined(__CUSOLVERMP) && !defined(__USE_CAL)
+#include "source_hsolver/cusolvermp_context.h"
+#endif
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -84,7 +87,14 @@ int main(int argc, char** argv)
     main program for doing electronic structure calculations.
     */
     Driver DD;
+#if defined(__CUSOLVERMP) && !defined(__USE_CAL)
+    {
+        hsolver::CusolvermpContextScope solver_contexts;
+        DD.init();
+    }
+#else
     DD.init();
+#endif
 
     /*
     After running mpi version of abacus, release the mpi resources.
