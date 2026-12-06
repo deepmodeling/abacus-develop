@@ -1,32 +1,28 @@
 INPUT_PARAMETERS 
-#Parameters (1.General)
-suffix            autotest
-calculation       relax
-init_wfc          random
 
-nbands            8
-symmetry          1
-pseudo_dir        ../../PP_ORB
-
-#Parameters (2.Iteration)
-ecutwfc           20
-scf_thr           1e-9
-scf_nmax          100
+# Relaxation
+calculation       cell-relax
+relax_nmax        100
 cal_force         1
-
-#Parameters (3.Relaxation)
-relax_nmax        2
+cal_stress        1
 force_thr_ev      0.01
-relax_method      cg_trad
+stress_thr        1
+chg_extrap        second-order #atomic; first-order; second-order; dm:coefficients of SIA
+out_stru          1
+out_level         ie
 
-#Parameters (4.Basis)
+# SCF
 basis_type        pw
+ecutwfc           20
 ks_solver         cg
-
-#Parameters (5.Smearing)
-smearing_method   gauss
-smearing_sigma    0.002
-
-#Parameters (6.Mixing)
+pseudo_rcut       10.0
+pseudo_mesh       1
+smearing_method   gaussian
+smearing_sigma    0.01
 mixing_type       broyden
-mixing_beta       0.5
+mixing_beta       0.7
+scf_thr           1e-08
+
+# Directories
+suffix            autotest
+pseudo_dir        ../../../tests/PP_ORB

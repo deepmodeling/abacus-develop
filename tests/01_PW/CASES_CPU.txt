@@ -34,8 +34,8 @@ scf_init_wfc_file_binary
 scf_in_wf_spin4
 relax_bfgs
 relax_bfgs_traj
+relax_cg_trad
 relax_cg
-relax_cg_new
 relax_cell_init_wfc_nao
 relax_cell
 relax_cell_fix_abc
