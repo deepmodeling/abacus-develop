@@ -20,7 +20,6 @@ scf_pp_lps6
 scf_pp_lps8
 scf_coulomb_all_ele
 scf_kspacing_gth
-#scf_kpar  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
 relax_init_wfc_nao
 scf_init_wfc_nao_uks
 scf_pp_sg15_smallg_spin1
