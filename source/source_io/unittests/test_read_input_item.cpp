@@ -130,6 +130,141 @@ TEST_F(InputTest, InvalidExplicitDomainDoesNotReachReadOrResetHooks)
     EXPECT_FALSE(reset_called);
 }
 
+TEST_F(InputTest, ChoiceRequirementsFillOnlyOmittedParameters)
+{
+    for (const bool explicit_values : {false, true})
+    {
+        ModuleIO::ReadInput reader(0);
+        Parameter param;
+        Input_para& input = TestParameters::input(param);
+        input.basis_type = "pw";
+        input.ntype = 1;
+        input.bse_mem_save = true;
+        input.bse_continue = 2;
+        input.bse_ri_hartree = false;
+        if (explicit_values)
+        {
+            for (const std::pair<std::string, std::string>& supplied :
+                 std::vector<std::pair<std::string, std::string>>{{"bse_continue", "2"}, {"bse_ri_hartree", "false"}})
+            {
+                ModuleIO::Input_Item& item = find_label(supplied.first, reader.input_lists)->second;
+                item.str_values = {supplied.second};
+                reader.readvalue_items.push_back(&item);
+            }
+        }
+        const std::string error = reader.prepare_input(param);
+        if (explicit_values)
+        {
+            EXPECT_THAT(error, testing::HasSubstr("Requires bse_continue==0 and bse_ri_hartree==true"));
+            EXPECT_EQ(input.bse_continue, 2);
+            EXPECT_FALSE(input.bse_ri_hartree);
+        }
+        else
+        {
+            EXPECT_TRUE(error.empty()) << error;
+            EXPECT_EQ(input.bse_continue, 0);
+            EXPECT_TRUE(input.bse_ri_hartree);
+        }
+        EXPECT_EQ(reader.is_explicit("bse_continue"), explicit_values);
+        EXPECT_EQ(reader.is_explicit("bse_ri_hartree"), explicit_values);
+    }
+}
+
+TEST_F(InputTest, FixedRequirementsPreserveExplicitValuesInEitherOrder)
+{
+    struct RequirementCase
+    {
+        std::string fields;
+        std::string target;
+        std::string required;
+        std::string conflict;
+        std::string basis;
+    };
+    const RequirementCase cases[] = {
+        {"calculation cell-relax\n", "cal_stress", "true", "false", "pw"},
+        {"calculation md\nesolver_type lj\n", "cal_stress", "true", "false", "pw"},
+        {"calculation md\nesolver_type dp\n", "cal_stress", "true", "false", "pw"},
+        {"calculation md\nmd_type msst\n", "cal_stress", "true", "false", "pw"},
+        {"calculation md\nmd_type npt\n", "cal_stress", "true", "false", "pw"},
+        {"calculation md\n", "init_vel", "true", "false", "pw"},
+        {"calculation md\nmd_tfirst 300\nmd_restart true\n", "init_vel", "true", "false", "pw"},
+        {"calculation get_wf\n", "init_chg", "atomic", "file", "lcao"},
+        {"calculation get_pchg\n", "init_chg", "atomic", "file", "lcao"},
+        {"calculation get_wf\n", "chg_extrap", "atomic", "second-order", "lcao"},
+        {"calculation get_pchg\n", "chg_extrap", "atomic", "second-order", "lcao"},
+        {"calculation get_wf\n", "out_proj_band", "false", "true", "lcao"},
+        {"calculation get_pchg\n", "out_proj_band", "false", "true", "lcao"},
+        {"calculation nscf\n", "scf_nmax", "1", "20", "pw"},
+        {"", "bx", "1", "2", "pw"},
+        {"", "by", "1", "2", "pw"},
+        {"", "bz", "1", "2", "pw"},
+        {"", "bx", "1", "2", "lcao_in_pw"},
+        {"", "by", "1", "2", "lcao_in_pw"},
+        {"", "bz", "1", "2", "lcao_in_pw"},
+        {"calculation get_wf\n", "bx", "1", "2", "lcao"},
+        {"calculation get_wf\n", "by", "1", "2", "lcao"},
+        {"calculation get_wf\n", "bz", "1", "2", "lcao"},
+        {"md_pmode iso\n", "md_pcouple", "xyz", "none", "pw"},
+        {"deepks_out_unittest true\n", "deepks_out_labels", "1", "0", "lcao"},
+        {"deepks_out_unittest true\n", "deepks_scf", "true", "false", "lcao"},
+        {"qo_switch true\n", "out_wfc_lcao", "1", "0", "lcao"},
+        {"dft_functional hf\n", "rdmft_power_alpha", "1", "0.5", "lcao"},
+        {"dft_functional pbe0\n", "rdmft_power_alpha", "1", "0.5", "lcao"},
+        {"dft_functional muller\n", "rdmft_power_alpha", "0.5", "1", "lcao"},
+        {"esolver_type tddft\ncalculation md\n", "exx_separate_loop", "false", "true", "pw"},
+        {"symmetry 0\n", "exx_symmetry_realspace", "false", "true", "lcao"},
+        {"symmetry -1\n", "exx_symmetry_realspace", "false", "true", "lcao"},
+        {"dft_functional hse\nexx_singularity_correction limits\n", "exx_gamma_extra", "false", "true", "pw"},
+        {"of_wt_rho0 1\n", "of_hold_rho0", "true", "false", "pw"},
+        {"of_kinetic tf\n", "of_read_kernel", "false", "true", "pw"},
+        {"of_full_pw false\n", "of_full_pw_dim", "0", "1", "pw"}};
+    const std::string filename = testing::TempDir() + "abacus_fixed_requirements_INPUT";
+    for (const RequirementCase& rule : cases)
+    {
+        SCOPED_TRACE(rule.target);
+        SCOPED_TRACE(rule.fields);
+        SCOPED_TRACE(rule.basis);
+        const std::string solver = rule.basis == "pw" ? "cg" : "lapack";
+        const std::string context = "basis_type " + rule.basis + "\nks_solver " + solver
+                                    + "\nntype 1\necutwfc 20\n" + rule.fields;
+        for (const std::string& supplied : {std::string(), rule.required, rule.conflict})
+        {
+            SCOPED_TRACE(supplied);
+            const bool explicit_value = !supplied.empty();
+            const std::string target_line = explicit_value ? rule.target + " " + supplied + "\n" : "";
+            const int order_count = explicit_value ? 2 : 1;
+            for (int order = 0; order < order_count; ++order)
+            {
+                SCOPED_TRACE(order);
+                const std::string fields = order == 0 ? context + target_line : target_line + context;
+                {
+                    std::ofstream input(filename.c_str());
+                    input << "INPUT_PARAMETERS\n" << fields;
+                    ASSERT_TRUE(input.good());
+                }
+                ModuleIO::ReadInput reader(0);
+                Parameter param;
+                const std::string error = reader.read_txt_input(param, filename);
+                std::remove(filename.c_str());
+                if (supplied == rule.conflict)
+                {
+                    EXPECT_THAT(error, testing::HasSubstr("Requires"));
+                    EXPECT_THAT(error, testing::HasSubstr(rule.target));
+                }
+                else
+                {
+                    EXPECT_TRUE(error.empty()) << error;
+                }
+                const ModuleIO::Input_Item& target = find_label(rule.target, reader.input_lists)->second;
+                const std::string actual = target.domain.value(param).format();
+                const std::string expected = explicit_value ? supplied : rule.required;
+                EXPECT_EQ(actual, expected);
+                EXPECT_EQ(reader.is_explicit(rule.target), explicit_value);
+            }
+        }
+    }
+}
+
 TEST_F(InputTest, MdThermoFrequencyUsesOnlyOutName)
 {
     ModuleIO::ReadInput reader(0);
@@ -598,26 +733,6 @@ TEST_F(InputTest, Item_test)
         it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).diago_proc, 1);
     }
-    { // cal_force
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("cal_force", readinput.input_lists);
-        TestParameters::input(param).calculation = "cell-relax";
-        TestParameters::input(param).cal_force = false;
-        TestParameters::input(param).socket_driver = false;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).cal_force, true);
-
-        TestParameters::input(param).calculation = "get_wf";
-        TestParameters::input(param).cal_force = true;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).cal_force, false);
-
-        TestParameters::input(param).calculation = "scf";
-        TestParameters::input(param).socket_driver = true;
-        TestParameters::input(param).cal_force = false;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).cal_force, false);
-        TestParameters::input(param).socket_driver = false;
-    }
     { // ecutrho
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ecutrho", readinput.input_lists);
         TestParameters::input(param).ecutwfc = 1;
@@ -788,11 +903,6 @@ TEST_F(InputTest, Item_test)
     }
     { // init_chg
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("init_chg", readinput.input_lists);
-        TestParameters::input(param).init_chg = "get_pchg";
-        TestParameters::input(param).init_chg = "";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).init_chg, "atomic");
-
         TestParameters::input(param).init_chg = "";
         TestParameters::input(param).calculation = "nscf";
         it->second.reset_value(it->second, param);
@@ -825,11 +935,6 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).chg_extrap = "default";
         TestParameters::input(param).calculation = "none";
         TestParameters::input(param).socket_driver = false;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).chg_extrap, "atomic");
-
-        TestParameters::input(param).chg_extrap = "none";
-        TestParameters::input(param).calculation = "get_wf";
         it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).chg_extrap, "atomic");
     }
@@ -1047,11 +1152,6 @@ TEST_F(InputTest, Item_test)
     }
     { // out_proj_band
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_proj_band", readinput.input_lists);
-        TestParameters::input(param).calculation = "get_wf";
-        TestParameters::input(param).out_proj_band = true;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_proj_band, false);
-
         TestParameters::input(param).basis_type = "pw";
         TestParameters::input(param).out_proj_band = true;
         testing::internal::CaptureStdout();
@@ -1178,7 +1278,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "pw";
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).ks_solver, "cg");
+        EXPECT_EQ(TestParameters::input(param).ks_solver, "dav_subspace");
 
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "lcao";
@@ -1273,14 +1373,6 @@ TEST_F(InputTest, Item_test)
         it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_stru, 0);
     }
-    { // cal_stress
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("cal_stress", readinput.input_lists);
-        TestParameters::input(param).calculation = "md";
-        TestParameters::input(param).cal_stress = false;
-        TestParameters::input(param).esolver_type = "lj";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).cal_stress, true);
-    }
     { // fixed_axes
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("fixed_axes", readinput.input_lists);
         TestParameters::input(param).fixed_axes = "shape";
@@ -1372,6 +1464,15 @@ TEST_F(InputTest, Item_test)
         it->second.read_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_dmr[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_dmr[1], 2);
+
+        it->second.str_values = {"2"};
+        it->second.read_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 2);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[1], 8);
+
+        it->second.str_values = {"0"};
+        it->second.read_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 0);
     }
     { // method_sto
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("method_sto", readinput.input_lists);
@@ -1557,12 +1658,6 @@ TEST_F(InputTest, Item_test)
         check_item(it->second, param);
 #endif
     }
-    { // out_hr_npz
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_hr_npz", readinput.input_lists);
-        it->second.str_values = {"1"};
-        it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_hr_npz, true);
-    }
     { // out_hsr_npz
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_hsr_npz", readinput.input_lists);
         it->second.str_values = {"1"};
@@ -1573,7 +1668,7 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_dm_npz", readinput.input_lists);
         it->second.str_values = {"1"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_dm_npz, true);
+        EXPECT_EQ(TestParameters::input(param).out_dm_npz_compat, true);
     }
 }
 
@@ -1647,6 +1742,46 @@ TEST_F(InputTest, TdOutputFrequencyLegacyAlias)
     }
 }
 
+TEST_F(InputTest, DmNpzLegacyAlias)
+{
+    {
+        // The legacy out_dm_npz maps to out_dmr with the npz format (2).
+        ModuleIO::ReadInput readinput(0);
+        Parameter param;
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_dm_npz", readinput.input_lists);
+        legacy->second.str_values = {"1"};
+        legacy->second.read_value(legacy->second, param);
+
+        readinput.normalize_dm_output_options(param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 2);
+    }
+    {
+        // The canonical out_dmr wins when both are present.
+        ModuleIO::ReadInput readinput(0);
+        Parameter param;
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_dmr", readinput.input_lists);
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_dm_npz", readinput.input_lists);
+        primary->second.str_values = {"1", "8"};
+        legacy->second.str_values = {"1"};
+        primary->second.read_value(primary->second, param);
+        legacy->second.read_value(legacy->second, param);
+
+        readinput.normalize_dm_output_options(param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 1);
+    }
+    {
+        // An explicit false out_dm_npz leaves out_dmr off.
+        ModuleIO::ReadInput readinput(0);
+        Parameter param;
+        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_dm_npz", readinput.input_lists);
+        legacy->second.str_values = {"0"};
+        legacy->second.read_value(legacy->second, param);
+
+        readinput.normalize_dm_output_options(param);
+        EXPECT_EQ(TestParameters::input(param).out_dmr[0], 0);
+    }
+}
+
 TEST_F(InputTest, HsOutputAliases)
 {
     {
@@ -1691,7 +1826,6 @@ TEST_F(InputTest, HsOutputAliases)
         EXPECT_EQ(TestParameters::input(param).out_hsr[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_hsr[1], 5);
         EXPECT_TRUE(TestParameters::input(param).out_hsr_npz);
-        EXPECT_TRUE(TestParameters::input(param).out_hsr_npz_compat);
     }
     {
         ModuleIO::ReadInput readinput(0);
@@ -1710,7 +1844,6 @@ TEST_F(InputTest, HsOutputAliases)
         EXPECT_EQ(TestParameters::input(param).out_hsr[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_hsr[1], 12);
         EXPECT_FALSE(TestParameters::input(param).out_hsr_npz);
-        EXPECT_FALSE(TestParameters::input(param).out_hsr_npz_compat);
     }
     {
         ModuleIO::ReadInput readinput(0);
@@ -1893,11 +2026,6 @@ TEST_F(InputTest, Item_test2)
     }
     { // out_wfc_lcao
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_wfc_lcao", readinput.input_lists);
-        TestParameters::input(param).out_wfc_lcao = false;
-        TestParameters::input(param).qo_switch = true;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_wfc_lcao, true);
-
         TestParameters::input(param).out_wfc_lcao = -1;
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
@@ -1918,13 +2046,6 @@ TEST_F(InputTest, Item_test2)
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
-
-        TestParameters::input(param).bx = 2;
-        TestParameters::input(param).basis_type = "pw";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).bx, 1);
-        EXPECT_EQ(TestParameters::input(param).by, 1);
-        EXPECT_EQ(TestParameters::input(param).bz, 1);
     }
     { // by
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("by", readinput.input_lists);
@@ -2294,18 +2415,8 @@ TEST_F(InputTest, Item_test2)
 
         TestParameters::input(param).dft_functional = "HSE";
         TestParameters::input(param).exx_singularity_correction = "default";
-        TestParameters::input(param).exx_gamma_extra = true;
         it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_singularity_correction, "limits");
-        EXPECT_FALSE(TestParameters::input(param).exx_gamma_extra);
-
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator gamma = find_label("exx_gamma_extra", readinput.input_lists);
-        gamma->second.str_values = {"true"};
-        TestParameters::input(param).exx_gamma_extra = true;
-        it->second.reset_value(it->second, param);
-        EXPECT_TRUE(TestParameters::input(param).exx_gamma_extra);
-        gamma->second.str_values.clear();
-        TestParameters::input(param).exx_gamma_extra = false;
     }
     { // exx_ccp_rmesh_times
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("exx_ccp_rmesh_times", readinput.input_lists);
@@ -2355,13 +2466,6 @@ TEST_F(InputTest, Item_test2)
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
-    }
-    { // exx_symmetry_realspace
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("exx_symmetry_realspace", readinput.input_lists);
-        TestParameters::input(param).exx_symmetry_realspace = true;
-        TestParameters::input(param).symmetry="0";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).exx_symmetry_realspace, false);
     }
     { // rpa_ccp_rmesh_times
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("rpa_ccp_rmesh_times", readinput.input_lists);
@@ -2468,27 +2572,6 @@ TEST_F(InputTest, Item_test2)
         TestParameters::input(param).wannier_method = 0;
         it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).wannier_method, 1);
-    }
-    { // of_hold_rho0
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("of_hold_rho0", readinput.input_lists);
-        TestParameters::input(param).of_wt_rho0 = 1;
-        TestParameters::input(param).of_hold_rho0 = false;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).of_hold_rho0, true);
-    }
-    { // of_full_pw_dim
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("of_full_pw_dim", readinput.input_lists);
-        TestParameters::input(param).of_full_pw = false;
-        TestParameters::input(param).of_full_pw_dim = 1;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).of_full_pw_dim, 0);
-    }
-    { // of_read_kernel
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("of_read_kernel", readinput.input_lists);
-        TestParameters::input(param).of_read_kernel = true;
-        TestParameters::input(param).of_kinetic = "none";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).of_read_kernel, false);
     }
     { // of_ml_gene_data
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("of_ml_gene_data", readinput.input_lists);

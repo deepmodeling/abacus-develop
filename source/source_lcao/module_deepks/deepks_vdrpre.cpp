@@ -4,25 +4,33 @@
 
 #include "deepks_vdrpre.h"
 
-#include "lcao_deepks_io.h" // mohan add 2024-07-22
 #include "deepks_iterate.h"
+#include "lcao_deepks_io.h" // mohan add 2024-07-22
 #include "source_base/constants.h"
 #include "source_base/libm/libm.h"
 #include "source_base/module_external/blas_connector.h"
+#include "source_base/omp_thread_guard.h"
 #include "source_base/parallel_reduce.h"
-#include "source_io/module_parameter/parameter.h"
 #include "source_hamilt/module_hcontainer/atom_pair.h"
+#include "source_io/module_parameter/parameter.h"
 
-void DeePKS_domain::prepare_phialpha_iRmat(const int nlocal,
-                                            const int R_size,
-                                            const DeePKS_Param& deepks_param,
-                                            const std::vector<hamilt::HContainer<double>*> phialpha,
-                                            const UnitCell& ucell,
-                                            const LCAO_Orbitals& orb,
-                                            const Parallel_Orbitals& pv,
-                                            const Grid_Driver& GridD,
-                                            torch::Tensor& overlap,
-                                            torch::Tensor& iRmat)
+#include <algorithm>
+#include <cstdint>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+
+void DeePKS_domain::prepare_phialpha_iRmat(
+    const int nlocal,
+    const int R_size,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> phialpha,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    torch::Tensor &overlap,
+    torch::Tensor &iRmat)
 {
     ModuleBase::TITLE("DeePKS_domain", "prepare_phialpha_iRmat");
     ModuleBase::timer::start("DeePKS_domain", "prepare_phialpha_iRmat");
@@ -119,124 +127,142 @@ void DeePKS_domain::cal_vdr_precalc(const int nlocal,
     ModuleBase::TITLE("DeePKS_domain", "calc_vdr_precalc");
     ModuleBase::timer::start("DeePKS_domain", "calc_vdr_precalc");
 
-    torch::Tensor vdr_pdm = torch::zeros({R_size,
-                                          R_size,
-                                          R_size,
-                                          nlocal,
-                                          nlocal,
-                                          deepks_param.inlmax,
-                                          (2 * deepks_param.lmaxd + 1),
-                                          (2 * deepks_param.lmaxd + 1)},
-                                         torch::TensorOptions().dtype(torch::kFloat64));
-    at::TensorAccessor<double, 8> accessor = vdr_pdm.accessor<double, 8>();
+    // Shape: (R_size, R_size, R_size, nlocal, nlocal, nat, des_per_atom)
+    torch::Tensor vdr_prec = torch::zeros(
+        {R_size, R_size, R_size, nlocal, nlocal, nat, deepks_param.des_per_atom},
+        torch::TensorOptions().dtype(torch::kFloat64));
+    at::TensorAccessor<double, 7> accessor = vdr_prec.accessor<double, 7>();
 
-    DeePKS_domain::iterate_ad2(ucell,
-                               GridD,
-                               orb,
-                               false, // no trace_alpha
-                               [&](const int iat,
-                                   const ModuleBase::Vector3<double>& tau0,
-                                   const int ibt1,
-                                   const ModuleBase::Vector3<double>& tau1,
-                                   const int start1,
-                                   const int nw1_tot,
-                                   ModuleBase::Vector3<int> dR1,
-                                   const int ibt2,
-                                   const ModuleBase::Vector3<double>& tau2,
-                                   const int start2,
-                                   const int nw2_tot,
-                                   ModuleBase::Vector3<int> dR2) {
-                                   const int T0 = ucell.iat2it[iat];
-                                   const int I0 = ucell.iat2ia[iat];
-                                   if (phialpha[0]->find_matrix(iat, ibt1, dR1.x, dR1.y, dR1.z) == nullptr
-                                       || phialpha[0]->find_matrix(iat, ibt2, dR2.x, dR2.y, dR2.z) == nullptr)
-                                   {
-                                       return; // to next loop
-                                   }
+    DeePKS_domain::iterate_ad2(
+        ucell, GridD, orb, false,
+        [&](const int iat, const ModuleBase::Vector3<double> &tau0, const int ibt1,
+            const ModuleBase::Vector3<double> &tau1, const int start1, const int nw1_tot, ModuleBase::Vector3<int> dR1,
+            const int ibt2, const ModuleBase::Vector3<double> &tau2, const int start2, const int nw2_tot,
+            ModuleBase::Vector3<int> dR2)
+        {
+            if (phialpha[0]->find_matrix(iat, ibt1, dR1.x, dR1.y, dR1.z) == nullptr ||
+                phialpha[0]->find_matrix(iat, ibt2, dR2.x, dR2.y, dR2.z) == nullptr)
+            {
+                return;
+            }
 
-                                   hamilt::BaseMatrix<double>* overlap_1 = phialpha[0]->find_matrix(iat, ibt1, dR1);
-                                   hamilt::BaseMatrix<double>* overlap_2 = phialpha[0]->find_matrix(iat, ibt2, dR2);
-                                   assert(overlap_1->get_col_size() == overlap_2->get_col_size());
-                                   ModuleBase::Vector3<int> dR = dR2 - dR1;
-                                   int iRx = DeePKS_domain::mapping_R(dR.x);
-                                   int iRy = DeePKS_domain::mapping_R(dR.y);
-                                   int iRz = DeePKS_domain::mapping_R(dR.z);
-                                   // Make sure the index is in range we need to save
-                                   if (iRx >= R_size || iRy >= R_size || iRz >= R_size)
-                                   {
-                                       return; // to next loop
-                                   }
+            hamilt::BaseMatrix<double> *overlap_1 = phialpha[0]->find_matrix(iat, ibt1, dR1);
+            hamilt::BaseMatrix<double> *overlap_2 = phialpha[0]->find_matrix(iat, ibt2, dR2);
+            assert(overlap_1->get_col_size() == overlap_2->get_col_size());
 
-                                   for (int iw1 = 0; iw1 < nw1_tot; ++iw1)
-                                   {
-                                       const int iw1_all = start1 + iw1; // this is \mu
-                                       const int iw1_local = pv.para_2d().irloc(iw1_all);
-                                       if (iw1_local < 0)
-                                       {
-                                           continue;
-                                       }
-                                       for (int iw2 = 0; iw2 < nw2_tot; ++iw2)
-                                       {
-                                           const int iw2_all = start2 + iw2; // this is \nu
-                                           const int iw2_local = pv.para_2d().icloc(iw2_all);
-                                           if (iw2_local < 0)
-                                           {
-                                               continue;
-                                           }
+            const ModuleBase::Vector3<int> dR = dR2 - dR1;
+            const int iRx = DeePKS_domain::mapping_R(dR.x);
+            const int iRy = DeePKS_domain::mapping_R(dR.y);
+            const int iRz = DeePKS_domain::mapping_R(dR.z);
+            if (iRx >= R_size || iRy >= R_size || iRz >= R_size)
+            {
+                return;
+            }
 
-                                           int ib = 0;
-                                           for (int L0 = 0; L0 <= orb.Alpha[0].getLmax(); ++L0)
-                                           {
-                                               for (int N0 = 0; N0 < orb.Alpha[0].getNchi(L0); ++N0)
-                                               {
-                                                   const int inl = deepks_param.inl_index[T0](I0, L0, N0);
-                                                   const int nm = 2 * L0 + 1;
+            // Collect MPI-local orbital indices for row (ibt1) and col (ibt2).
+            std::vector<int> row_iw, row_iw_all, col_iw, col_iw_all;
+            row_iw.reserve(nw1_tot);
+            row_iw_all.reserve(nw1_tot);
+            col_iw.reserve(nw2_tot);
+            col_iw_all.reserve(nw2_tot);
+            for (int iw1 = 0; iw1 < nw1_tot; ++iw1)
+            {
+                if (pv.para_2d().irloc(start1 + iw1) >= 0)
+                {
+                    row_iw.push_back(iw1);
+                    row_iw_all.push_back(start1 + iw1);
+                }
+            }
+            for (int iw2 = 0; iw2 < nw2_tot; ++iw2)
+            {
+                if (pv.para_2d().icloc(start2 + iw2) >= 0)
+                {
+                    col_iw.push_back(iw2);
+                    col_iw_all.push_back(start2 + iw2);
+                }
+            }
+            const int nrow = static_cast<int>(row_iw.size());
+            const int ncol = static_cast<int>(col_iw.size());
+            if (nrow == 0 || ncol == 0)
+            {
+                return;
+            }
+            const int npairs = nrow * ncol;
 
-                                                   for (int m1 = 0; m1 < nm; ++m1) // nm = 1 for s, 3 for p, 5 for d
-                                                   {
-                                                       for (int m2 = 0; m2 < nm; ++m2) // nm = 1 for s, 3 for p, 5 for d
-                                                       {
-                                                           double tmp = overlap_1->get_value(iw1, ib + m1)
-                                                                        * overlap_2->get_value(iw2, ib + m2);
-                                                           accessor[iRx][iRy][iRz][iw1_all][iw2_all][inl][m1][m2]
-                                                               += tmp;
-                                                       }
-                                                   }
-                                                   ib += nm;
-                                               }
-                                           }
-                                       } // iw2
-                                   }     // iw1
-                               });
+            int ib = 0;
+            int nl = 0;
+            for (int L0 = 0; L0 <= orb.Alpha[0].getLmax(); ++L0)
+            {
+                for (int N0 = 0; N0 < orb.Alpha[0].getNchi(L0); ++N0, ++nl)
+                {
+                    const int nm = 2 * L0 + 1;
+                    const int nm2 = nm * nm;
+
+                    // T_flat[k1*ncol+k2, m1*nm+m2] = pa1[iw1,ib+m1] * pa2[iw2,ib+m2]
+                    std::vector<double> T_flat(npairs * nm2);
+                    for (int k1 = 0; k1 < nrow; ++k1)
+                    {
+                        const int iw1 = row_iw[k1];
+                        for (int k2 = 0; k2 < ncol; ++k2)
+                        {
+                            const int iw2 = col_iw[k2];
+                            const int k = k1 * ncol + k2;
+                            for (int m1 = 0; m1 < nm; ++m1)
+                            {
+                                const double a = overlap_1->get_value(iw1, ib + m1);
+                                for (int m2 = 0; m2 < nm; ++m2)
+                                {
+                                    T_flat[k * nm2 + m1 * nm + m2] = a * overlap_2->get_value(iw2, ib + m2);
+                                }
+                            }
+                        }
+                    }
+
+                    // gdata[v, m1*nm+m2] = gevdm[nl][iat, v, m1, m2]
+                    // gevdm[nl] shape: (nat, nm, nm, nm), contiguous.
+                    const double *gdata = gevdm[nl].data_ptr<double>() + iat * nm * nm2;
+
+                    // result[k, v] = sum_m T_flat[k, m] * gdata[v, m]
+                    std::vector<double> result(npairs * nm, 0.0);
+                    for (int k = 0; k < npairs; ++k)
+                    {
+                        const double *T_row = T_flat.data() + k * nm2;
+                        for (int v = 0; v < nm; ++v)
+                        {
+                            const double *g_row = gdata + v * nm2;
+                            double sum = 0.0;
+                            for (int m = 0; m < nm2; ++m)
+                            {
+                                sum += T_row[m] * g_row[m];
+                            }
+                            result[k * nm + v] = sum;
+                        }
+                    }
+
+                    for (int k1 = 0; k1 < nrow; ++k1)
+                    {
+                        const int iw1_all = row_iw_all[k1];
+                        for (int k2 = 0; k2 < ncol; ++k2)
+                        {
+                            const int iw2_all = col_iw_all[k2];
+                            const double *res_row = result.data() + (k1 * ncol + k2) * nm;
+                            for (int v = 0; v < nm; ++v)
+                            {
+                                accessor[iRx][iRy][iRz][iw1_all][iw2_all][iat][ib + v] += res_row[v];
+                            }
+                        }
+                    }
+
+                    ib += nm;
+                }
+            }
+        });
 
 #ifdef __MPI
-    const int size = R_size * R_size * R_size * nlocal * nlocal * deepks_param.inlmax * (2 * deepks_param.lmaxd + 1)
-                     * (2 * deepks_param.lmaxd + 1);
-    double* data_ptr = vdr_pdm.data_ptr<double>();
-    Parallel_Reduce::reduce_all(data_ptr, size);
+    Parallel_Reduce::reduce_all(vdr_prec.data_ptr<double>(), vdr_prec.numel());
 #endif
 
-    // transfer v_delta_pdm to v_delta_pdm_vector
-    int nlmax = deepks_param.inlmax / nat;
-    std::vector<torch::Tensor> vdr_pdm_vector;
-    for (int nl = 0; nl < nlmax; ++nl)
-    {
-        int nm = 2 * deepks_param.inl2l[nl] + 1;
-        torch::Tensor vdr_pdm_sliced
-            = vdr_pdm.slice(5, nl, deepks_param.inlmax, nlmax).slice(6, 0, nm, 1).slice(7, 0, nm, 1);
-        vdr_pdm_vector.push_back(vdr_pdm_sliced);
-    }
-
-    assert(vdr_pdm_vector.size() == nlmax);
-
-    // einsum for each nl:
-    std::vector<torch::Tensor> vdr_vector;
-    for (int nl = 0; nl < nlmax; ++nl)
-    {
-        vdr_vector.push_back(at::einsum("pqrxyamn, avmn->pqrxyav", {vdr_pdm_vector[nl], gevdm[nl]}));
-    }
-
-    vdr_precalc = torch::cat(vdr_vector, -1);
+    vdr_precalc = vdr_prec;
 
     ModuleBase::timer::end("DeePKS_domain", "calc_vdr_precalc");
     return;
@@ -296,4 +322,324 @@ int DeePKS_domain::get_R_size(const hamilt::HContainer<T>& hcontainer)
 template int DeePKS_domain::get_R_size<double>(const hamilt::HContainer<double>& hcontainer);
 template int DeePKS_domain::get_R_size<std::complex<double>>(
     const hamilt::HContainer<std::complex<double>>& hcontainer);
+
+// For deepks_grad: generate <phialpha | H_R | phialpha> in Hartree.
+// Shape: (inlmax, nm_max, nm_max).
+template <typename TR>
+void DeePKS_domain::cal_phialpha_hamilt_proj(
+    const int nlocal,
+    const int nat,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const hamilt::HContainer<TR> &hR,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    torch::Tensor &dot_phialpha_hamilt)
+{
+    ModuleBase::TITLE("DeePKS_domain", "cal_phialpha_hamilt_proj");
+    ModuleBase::timer::start("DeePKS_domain", "cal_phialpha_hamilt_proj");
+
+    using TorchScalar = typename std::conditional<std::is_same<TR, double>::value, double, c10::complex<double>>::type;
+
+    const int inlmax = deepks_param.inlmax;
+    const int lmaxd = deepks_param.lmaxd;
+    const int nm_max = 2 * lmaxd + 1;
+
+    const torch::Dtype dtype = std::is_same<TR, double>::value ? torch::kFloat64 : torch::kComplexDouble;
+    torch::Tensor dot_ph = torch::zeros({inlmax, nm_max, nm_max}, torch::TensorOptions().dtype(dtype));
+    torch::TensorAccessor<TorchScalar, 3> dot_ph_acc = dot_ph.accessor<TorchScalar, 3>();
+
+    DeePKS_domain::iterate_ad2(
+        ucell, GridD, orb, false,
+        [&](const int iat, const ModuleBase::Vector3<double> &tau0, const int ibt1,
+            const ModuleBase::Vector3<double> &tau1, const int start1, const int nw1_tot, ModuleBase::Vector3<int> dR1,
+            const int ibt2, const ModuleBase::Vector3<double> &tau2, const int start2, const int nw2_tot,
+            ModuleBase::Vector3<int> dR2)
+        {
+            if (phialpha[0]->find_matrix(iat, ibt1, dR1.x, dR1.y, dR1.z) == nullptr ||
+                phialpha[0]->find_matrix(iat, ibt2, dR2.x, dR2.y, dR2.z) == nullptr)
+            {
+                return;
+            }
+
+            const ModuleBase::Vector3<int> R_H = dR2 - dR1;
+
+            const std::vector<int> row_indexes = pv.get_indexes_row(ibt1);
+            const std::vector<int> col_indexes = pv.get_indexes_col(ibt2);
+            const int row_size = static_cast<int>(row_indexes.size());
+            const int col_size = static_cast<int>(col_indexes.size());
+            if (row_size == 0 || col_size == 0)
+            {
+                return;
+            }
+
+            const hamilt::BaseMatrix<TR> *h_mat = hR.find_matrix(ibt1, ibt2, R_H.x, R_H.y, R_H.z);
+            if (h_mat == nullptr)
+            {
+                return;
+            }
+            const TR *h_data = h_mat->get_pointer();
+
+            hamilt::BaseMatrix<double> *pa1 = phialpha[0]->find_matrix(iat, ibt1, dR1);
+            hamilt::BaseMatrix<double> *pa2 = phialpha[0]->find_matrix(iat, ibt2, dR2);
+
+            const int T0 = ucell.iat2it[iat];
+            const int I0 = ucell.iat2ia[iat];
+
+            int ib = 0;
+            for (int L0 = 0; L0 <= orb.Alpha[0].getLmax(); ++L0)
+            {
+                for (int N0 = 0; N0 < orb.Alpha[0].getNchi(L0); ++N0)
+                {
+                    const int inl = deepks_param.inl_index[T0](I0, L0, N0);
+                    const int nm = 2 * L0 + 1;
+
+                    for (int irow = 0; irow < row_size; ++irow)
+                    {
+                        for (int icol = 0; icol < col_size; ++icol)
+                        {
+                            const TR h_val = h_data[irow * col_size + icol];
+                            if (h_val == TR{})
+                            {
+                                continue;
+                            }
+                            for (int m1 = 0; m1 < nm; ++m1)
+                            {
+                                const double pa1_val = pa1->get_value(row_indexes[irow], ib + m1);
+                                for (int m2 = 0; m2 < nm; ++m2)
+                                {
+                                    dot_ph_acc[inl][m1][m2] += static_cast<TorchScalar>(
+                                        pa1_val * h_val * pa2->get_value(col_indexes[icol], ib + m2));
+                                }
+                            }
+                        }
+                    }
+                    ib += nm;
+                }
+            }
+        });
+
+#ifdef __MPI
+    if (std::is_same<TR, double>::value)
+    {
+        Parallel_Reduce::reduce_all(dot_ph.data_ptr<double>(), dot_ph.numel());
+    }
+    else
+    {
+        Parallel_Reduce::reduce_all(
+            reinterpret_cast<double *>(dot_ph.data_ptr<c10::complex<double>>()), 2 * dot_ph.numel());
+    }
+#endif
+
+    // H(R) is stored internally in Ry, while all DeePKS labels and model
+    // energies use Hartree. Keep this projected Hamiltonian in Hartree so
+    // B^T H and B^T B are directly compatible. The direct H(R) writer applies
+    // the same conversion at its output boundary.
+    dot_phialpha_hamilt = 0.5 * dot_ph;
+
+    ModuleBase::timer::end("DeePKS_domain", "cal_phialpha_hamilt_proj");
+}
+
+// For deepks_grad: generate B^T B with B = flat(vdr_precalc).
+// Shape: (nat * des_per_atom, nat * des_per_atom).
+void DeePKS_domain::cal_vdrpre_square(
+    const int nlocal,
+    const int nat,
+    const int R_size,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const std::vector<torch::Tensor> &gevdm,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    torch::Tensor &vdrpre_square)
+{
+    ModuleBase::TITLE("DeePKS_domain", "cal_vdrpre_square");
+    ModuleBase::timer::start("DeePKS_domain", "cal_vdrpre_square");
+
+    const int N_alpha = nat * deepks_param.des_per_atom;
+    struct Contribution
+    {
+        int iat;
+        const hamilt::BaseMatrix<double> *left;
+        const hamilt::BaseMatrix<double> *right;
+    };
+    struct RowBlock
+    {
+        std::vector<int> row_iw;
+        std::vector<int> col_iw;
+        std::vector<Contribution> contributions;
+    };
+    std::vector<RowBlock> blocks;
+    std::unordered_map<std::int64_t, std::size_t> block_index;
+
+    // Neighbor traversal uses a shared grid. Collect immutable contributions
+    // here, then parallelize independent (R,mu,nu) rows below. All projector
+    // centers for a row must be combined before forming its outer product.
+    DeePKS_domain::iterate_ad2(
+        ucell, GridD, orb, false,
+        [&](const int iat, const ModuleBase::Vector3<double> &, const int ibt1, const ModuleBase::Vector3<double> &,
+            const int start1, const int nw1_tot, ModuleBase::Vector3<int> dR1, const int ibt2,
+            const ModuleBase::Vector3<double> &, const int start2, const int nw2_tot, ModuleBase::Vector3<int> dR2)
+        {
+            hamilt::BaseMatrix<double> *overlap_1 = phialpha[0]->find_matrix(iat, ibt1, dR1);
+            hamilt::BaseMatrix<double> *overlap_2 = phialpha[0]->find_matrix(iat, ibt2, dR2);
+            if (overlap_1 == nullptr || overlap_2 == nullptr)
+            {
+                return;
+            }
+
+            const ModuleBase::Vector3<int> dR = dR2 - dR1;
+            const int iRx = DeePKS_domain::mapping_R(dR.x);
+            const int iRy = DeePKS_domain::mapping_R(dR.y);
+            const int iRz = DeePKS_domain::mapping_R(dR.z);
+            if (iRx >= R_size || iRy >= R_size || iRz >= R_size)
+            {
+                return;
+            }
+
+            const std::int64_t key =
+                (((static_cast<std::int64_t>(iRx) * R_size + iRy) * R_size + iRz) * nlocal + start1) * nlocal + start2;
+            const std::pair<std::unordered_map<std::int64_t, std::size_t>::iterator, bool> inserted =
+                block_index.emplace(key, blocks.size());
+            if (inserted.second)
+            {
+                blocks.emplace_back();
+                RowBlock &block = blocks.back();
+                for (int iw1 = 0; iw1 < nw1_tot; ++iw1)
+                {
+                    if (pv.para_2d().irloc(start1 + iw1) >= 0)
+                    {
+                        block.row_iw.push_back(iw1);
+                    }
+                }
+                for (int iw2 = 0; iw2 < nw2_tot; ++iw2)
+                {
+                    if (pv.para_2d().icloc(start2 + iw2) >= 0)
+                    {
+                        block.col_iw.push_back(iw2);
+                    }
+                }
+            }
+            blocks[inserted.first->second].contributions.push_back({iat, overlap_1, overlap_2});
+        });
+
+    struct Row
+    {
+        std::size_t block;
+        int mu;
+        int nu;
+    };
+    std::vector<Row> rows;
+    for (std::size_t b = 0; b < blocks.size(); ++b)
+    {
+        for (const int mu : blocks[b].row_iw)
+        {
+            for (const int nu : blocks[b].col_iw)
+            {
+                rows.push_back({b, mu, nu});
+            }
+        }
+    }
+    struct Shell
+    {
+        int nm;
+        const double *eigen_derivatives;
+    };
+    std::vector<Shell> shells;
+    int nl = 0;
+    for (int L0 = 0; L0 <= orb.Alpha[0].getLmax(); ++L0)
+    {
+        for (int N0 = 0; N0 < orb.Alpha[0].getNchi(L0); ++N0, ++nl)
+        {
+            shells.push_back({2 * L0 + 1, gevdm[nl].data_ptr<double>()});
+        }
+    }
+
+    // Bound the dense B workspace per MPI rank, instead of storing B twice.
+    // M = sum_batch B_batch^T B_batch; no cross-row terms are omitted.
+    const torch::TensorOptions options = torch::TensorOptions().dtype(torch::kFloat64);
+    const std::size_t batch_rows = std::max<std::size_t>(1, (64ULL << 20) / (sizeof(double) * N_alpha));
+    {
+        ModuleBase::OmpThreadGuard thread_guard;
+        vdrpre_square = torch::zeros({N_alpha, N_alpha}, options);
+    }
+    for (std::size_t begin = 0; begin < rows.size(); begin += batch_rows)
+    {
+        const std::int64_t count = static_cast<std::int64_t>(std::min(batch_rows, rows.size() - begin));
+        torch::Tensor B = torch::empty({count, N_alpha}, options);
+        double *data = B.data_ptr<double>();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 16)
+#endif
+        for (std::int64_t r = 0; r < count; ++r)
+        {
+            double *brow = data + r * N_alpha;
+            std::fill(brow, brow + N_alpha, 0.0);
+            const Row &row = rows[begin + r];
+            const RowBlock &block = blocks[row.block];
+            for (const Contribution &contribution : block.contributions)
+            {
+                int ib = 0;
+                for (const Shell &shell : shells)
+                {
+                    const int nm = shell.nm;
+                    const int nm2 = nm * nm;
+                    const double *gdata = shell.eigen_derivatives + contribution.iat * nm * nm2;
+
+                    for (int v = 0; v < nm; ++v)
+                    {
+                        double value = 0.0;
+                        const double *g_row = gdata + v * nm2;
+                        for (int m1 = 0; m1 < nm; ++m1)
+                        {
+                            const double left = contribution.left->get_value(row.mu, ib + m1);
+                            for (int m2 = 0; m2 < nm; ++m2)
+                            {
+                                value += left * contribution.right->get_value(row.nu, ib + m2) * g_row[m1 * nm + m2];
+                            }
+                        }
+                        brow[contribution.iat * deepks_param.des_per_atom + ib + v] += value;
+                    }
+                    ib += nm;
+                }
+            }
+        }
+        ModuleBase::OmpThreadGuard thread_guard;
+        vdrpre_square.addmm_(B.t(), B);
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_all(vdrpre_square.data_ptr<double>(), vdrpre_square.numel());
+#endif
+
+    ModuleBase::timer::end("DeePKS_domain", "cal_vdrpre_square");
+}
+
+template void DeePKS_domain::cal_phialpha_hamilt_proj<double>(
+    const int,
+    const int,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<double> &,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    torch::Tensor &);
+
+template void DeePKS_domain::cal_phialpha_hamilt_proj<std::complex<double>>(
+    const int,
+    const int,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<std::complex<double>> &,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    torch::Tensor &);
+
 #endif

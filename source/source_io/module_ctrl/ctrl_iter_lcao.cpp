@@ -1,12 +1,11 @@
 #include "ctrl_iter_lcao.h" // use ctrl_iter_lcao() 
 
-#include "source_base/global_variable.h" // use GlobalC
+#include "source_base/global_variable.h" // use GlobalV
 #include "source_hamilt/module_xc/exx_info.h"
 #ifdef __MLALGO
 #include "source_lcao/module_deepks/lcao_deepks.h"
 #include "source_lcao/module_deepks/lcao_deepks_iface.h"
 #endif
-#include "source_io/module_restart/restart.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
@@ -38,16 +37,6 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     ModuleBase::TITLE("ModuleIO", "ctrl_iter_lcao");
     ModuleBase::timer::start("ModuleIO", "ctrl_iter_lcao");
 
-    // save charge density
-    // Peize Lin add 2020.04.04
-    if (GlobalC::restart.info_save.save_charge)
-    {
-        for (int is = 0; is < inp.nspin; ++is)
-        {
-            GlobalC::restart.save_disk("charge", is, chr.nrxx, chr.rho[is]);
-        }
-    }
-
 #ifdef __EXX
     bool cal_exx = exx_info.info_global.cal_exx;
     bool real_number = exx_info.info_ri.real_number;
@@ -70,14 +59,15 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
 #ifdef __MLALGO
     if (inp.deepks_out_labels >0 && inp.deepks_out_freq_elec)
     {
-        if (iter % inp.deepks_out_freq_elec == 0 )
+        if (iter == 1 || iter % inp.deepks_out_freq_elec == 0)
         {
+            // Always include the first electronic step; converged labels are written separately after SCF.
             LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
             deepks_interface.out_deepks_labels(pelec->f_en.etot, kv.get_nks(),
-              ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d,
+              ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk,
               ucell, orb, gd, &pv, *psi, &dm,
-              p_hamilt, iter, conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
+              p_hamilt, iter, istep, conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
         }
     }
 #endif

@@ -1,1 +1,3 @@
-This test for MD-MSST level=2 of Si2 crystal with gamma only, 3 step
+Test MD with msst ensemble and md_prec_level=2 (Si2, 3 steps), gamma-only LCAO.
+System Si2 (2 atoms); calc=md, force, stress, ecutwfc=20, Gamma-only, ks_solver=scalapack_gvx.
+Files - refs: result.ref.

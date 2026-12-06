@@ -1,0 +1,74 @@
+INPUT_PARAMETERS
+
+# Calculation
+suffix              autotest
+calculation         md
+esolver_type        tddft
+pseudo_dir          ../../PP_ORB
+device              cpu
+precision           double
+kpar                2
+
+# Electronic structure
+basis_type          pw
+ecutwfc             50
+nbands              6
+nspin               1
+symmetry            -1
+smearing_method     gauss
+smearing_sigma      0.002
+
+# Initial electronic state
+init_wfc            random
+pw_seed             1
+ks_solver           dav_subspace
+pw_diag_thr         1e-14
+scf_nmax            150
+
+# SCF convergence and mixing
+scf_thr             1e-14
+mixing_type         broyden
+mixing_beta         0.4
+mixing_gg0          0
+
+# Ionic motion and time steps
+md_type             nve
+init_vel            1
+md_tfirst           -1
+td_dt               0.002
+md_nstep            4
+estep_per_md        1
+cal_force           1
+cal_stress          0
+
+# Electronic propagation
+td_propagator       0
+td_scf_nmax         20
+td_max_halvings     0
+
+# Linear solver
+lin_thr             1e-13
+
+# External field
+td_stype            1
+td_vext             1
+td_vext_dire        1
+td_ttype            0
+td_tstart           0
+td_tend             1000
+td_gauss_freq       8
+td_gauss_phase      0
+td_gauss_sigma      0.03
+td_gauss_t0         4
+td_efield_amp       1.0
+
+# Observables and output
+out_level           ie
+out_stru            1
+out_app_flag        2
+out_freq_ion        1
+out_thermo_freq     2
+out_freq_td         1
+out_current         1
+out_vecpot          1
+td_out_stat         1

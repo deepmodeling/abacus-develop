@@ -36,8 +36,6 @@ class MdIntegratorFixture : public MdTestBase
     MDCell mdcell;
     DomainDecomposition decomp;
     std::unique_ptr<MD_base> mdrun;
-    /// setup() takes the directory explicitly, so the fixture owns it
-    const std::string readin_dir = "./";
 
     void SetUp() override
     {
@@ -46,7 +44,7 @@ class MdIntegratorFixture : public MdTestBase
         decomp.init(ModuleBase::world_comm_domain(), mdcell.latvec(), mdcell.lat0(), 0.0, 0.0);
         p_esolver->before_all_runners(mdcell, inp);
         mdrun.reset(new Integrator(this->inp.mdp, this->inp.cal_stress, this->inp.init_vel, /*my_rank=*/0, mdcell));
-        mdrun->setup(p_esolver.get(), readin_dir, decomp);
+        mdrun->setup(p_esolver.get(), decomp);
     }
 };
 

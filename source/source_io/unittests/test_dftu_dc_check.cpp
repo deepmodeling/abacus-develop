@@ -35,7 +35,6 @@ TEST(DftuDcCheck, LegacyDefaultsHaveNoNewScopeRestrictions)
     input.cal_force = true;
     input.cal_stress = true;
     input.device = "gpu";
-    input.restart_load = true;
     input.mixing_dftu = true;
     EXPECT_TRUE(DFTU_LCAO::dftu_dc_error(input, false, 4).empty());
 }
@@ -104,8 +103,6 @@ TEST(DftuDcCheck, ScopeGuardsApplyToMixedEndpointsButNeverLegacyFll)
         [](Input_para& p) { p.init_wfc = "file"; },
         [](Input_para& p) { p.init_occ_mat = 1; },
         [](Input_para& p) { p.omc = 2; },
-        [](Input_para& p) { p.restart_load = true; },
-        [](Input_para& p) { p.restart_save = true; },
         [](Input_para& p) { p.dm_to_rho = true; },
         [](Input_para& p) { p.uramping_eV = 0.1; },
         [](Input_para& p) { p.yukawa_potential = true; },

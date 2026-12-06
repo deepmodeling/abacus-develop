@@ -12,6 +12,7 @@ void ReadInput::item_ofdft()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("of_kinetic");
+        item.add_requirement("of_kinetic!=wt", "of_read_kernel==false");
         item.annotation = "kinetic energy functional, such as tf, vw, wt";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "String";
@@ -231,6 +232,7 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_wt_rho0");
+        item.add_requirement("of_wt_rho0!=0", "of_hold_rho0==true");
         item.annotation = "the average density of system, used in WT KEDF, in Bohr^-3";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
@@ -255,12 +257,6 @@ void ReadInput::item_ofdft()
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_hold_rho0);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.of_wt_rho0 != 0)
-            {
-                para.input.of_hold_rho0 = true; // sunliang add 2022-06-17
-            }
-        };
         this->add_item(item);
     }
     {
@@ -313,12 +309,6 @@ void ReadInput::item_ofdft()
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_read_kernel);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.of_kinetic != "wt")
-            {
-                para.input.of_read_kernel = false; // sunliang add 2022-09-12
-            }
-        };
         this->add_item(item);
     }
     {
@@ -335,6 +325,7 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_full_pw");
+        item.add_choice_requirement({"false"}, "of_full_pw_dim==0");
         item.annotation = "If set to 1, ecut will be ignored when collect "
                           "planewaves, so that all planewaves will be used";
         item.category = "OFDFT: orbital free density functional theory";
@@ -365,12 +356,6 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_full_pw==true");
         read_sync_int(input.of_full_pw_dim);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!para.input.of_full_pw)
-            {
-                para.input.of_full_pw_dim = 0; // sunliang add 2022-08-31
-            }
-        };
         this->add_item(item);
     }
     {

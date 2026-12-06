@@ -9,4 +9,3 @@ cal_stress        1
 md_nstep          1
 md_type           nve
 md_dt             1
-init_vel          0

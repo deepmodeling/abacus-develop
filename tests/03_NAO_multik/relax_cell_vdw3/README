@@ -1,1 +1,3 @@
-test for SnTe system , VDWd3 effect on, LCAO base
+Test cell-relax with DFT-D3(0) vdW correction (SnTe).
+System Sn1/Te1 (2 atoms); calc=cell-relax, vdw=d3_0, force, stress, ecutwfc=10, Monkhorst-Pack 1x2x1.
+Files - refs: result.ref.
