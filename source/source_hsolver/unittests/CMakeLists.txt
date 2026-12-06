@@ -198,6 +198,16 @@ if(ENABLE_MPI)
         ../diago_lapack.cpp
         ${_dsp_cpack_fallback_src})
     set(lcao_sk_cut_test_libs parameter base psi device)
+    if(ENABLE_DDLA)
+      list(APPEND lcao_sk_cut_test_sources ../diago_ddla.cpp)
+      list(APPEND lcao_sk_cut_test_libs ddla::ddla)
+      addtest(
+        TARGET MODULE_HSOLVER_diago_ddla
+        LIBS parameter base psi device ddla::ddla
+        KEEP_FEATURE_DEFINITIONS __CUDA __ROCM
+        SOURCES test_diago_ddla.cpp ../diago_ddla.cpp ../diago_lapack.cpp
+                ${_dsp_cpack_fallback_src})
+    endif()
     if(TARGET ELPA::ELPA)
       list(APPEND lcao_sk_cut_test_sources ../diago_elpa.cpp
            ../diago_elpa_native.cpp)

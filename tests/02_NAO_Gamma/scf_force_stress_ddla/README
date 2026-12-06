@@ -1,0 +1,3 @@
+CPU LibDDLA eigensolver regression; requires ENABLE_DDLA=ON and MPI.
+Same physical input and reference as ../scf_force_stress.
+DDLA returns host wavefunctions to the unchanged density/force/stress workflow.

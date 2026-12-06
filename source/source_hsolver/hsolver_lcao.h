@@ -74,7 +74,7 @@ class HSolverLCAO
     const int nlocal;    // global dimension of the NAO Hamiltonian
     const int nbands;    // number of bands to be solved for
     const double nelec;  // total number of electrons for density normalization and PEXSI
-    const bool use_gpu;  // true if running on GPU, only used by the native-ELPA branch
+    const bool use_gpu;  // true if running on GPU, passed to the selected diagonalizer
     const int world_nproc;
     const int world_rank;
     const double overlap_cutoff;
