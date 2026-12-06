@@ -2,7 +2,7 @@ INPUT_PARAMETERS
 #Parameters	(System)
 suffix            autotest
 
-nbands            4
+nbands            6
 stru_file         STRU
 kpoint_file       KPT
 pseudo_dir        ../../PP_ORB
@@ -13,7 +13,9 @@ latname           st
 ecutwfc           25.0 # Rydberg
 #Parameters (electronic)
 basis_type        pw
-ks_solver         cg
+ks_solver         lobpcg
+diag_subspace     2
+nb2d              16
 scf_thr           1e-10
 
 cal_force         1

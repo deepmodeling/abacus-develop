@@ -22,8 +22,6 @@ scf_pp_lps6
 scf_pp_lps8
 scf_coulomb_all_ele
 scf_kspacing
-scf_lobpcg
-scf_lobpcg_sca
 scf_kpar
 relax_init_wfc_nao
 scf_init_wfc_nao_uks
@@ -107,7 +105,7 @@ scf_brav_fcc_smear_ga
 scf_brav_bcc_smear_m2
 scf_brav_hex_smear_mp
 scf_brav_trig_smear_fx
-scf_brav_st
+scf_brav_st_lobpcg_sca
 scf_brav_bct
 scf_brav_so_lobpcg
 scf_brav_baco

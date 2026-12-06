@@ -1,3 +1,0 @@
-test LOBPCG with the ScaLAPACK reduced-space backend for a pw basis
-System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=lobpcg, smearing_method=gauss, mixing_type=plain.
-Files - refs: result.ref.

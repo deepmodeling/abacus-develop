@@ -95,7 +95,7 @@ scf_brav_fcc_smear_ga
 #scf_brav_bcc_smear_m2  # DISABLED: not yet validated on GPU
 scf_brav_hex_smear_mp
 scf_brav_trig_smear_fx
-scf_brav_st
+scf_brav_st_lobpcg_sca
 scf_brav_bct
 scf_brav_so_lobpcg
 scf_brav_baco
