@@ -6,7 +6,7 @@ if(ENABLE_LCAO)
     objects
     biggrid_info.cpp
     big_grid.cpp
-    divide_info.cpp
+    gint_slab_layout.cpp
     gint_atom.cpp
     gint_info.cpp
     gint.cpp

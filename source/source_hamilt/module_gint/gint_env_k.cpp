@@ -31,11 +31,13 @@ void Gint_env_k::cal_env_band(const int iband)
     ModuleBase::TITLE("Gint", "cal_gint_env");
     ModuleBase::timer::start("Gint", "cal_gint_env");
     const int local_mgrid_num = gint_info_->get_local_mgrid_num();
-    const auto &layout = gint_info_->layout();
+    const GintSlabLayout &layout = gint_info_->layout();
     const bool redistribute = layout.needs_transfer();
-    std::vector<std::complex<double>> local(redistribute ? npol_ * local_mgrid_num : 0);
-    auto *values = redistribute ? local.data() : wfc_;
-    std::fill_n(values, npol_ * local_mgrid_num, std::complex<double>{});
+    const int band_size = npol_ * local_mgrid_num;
+    const int buffer_size = redistribute ? band_size : 0;
+    std::vector<std::complex<double>> local(buffer_size);
+    std::complex<double> *values = redistribute ? local.data() : wfc_;
+    std::fill_n(values, band_size, std::complex<double>{});
     const std::complex<double> *wfc_gint_band =
         wfc_gint_.empty() ? nullptr : wfc_gint_.data() + iband * gint_info_->get_lgd();
 #pragma omp parallel
@@ -62,7 +64,9 @@ void Gint_env_k::cal_env_band(const int iband)
     {
         for (int spinor = 0; spinor < npol_; ++spinor)
         {
-            layout.copy_to_fft(values + spinor * local_mgrid_num, wfc_ + spinor * layout.fft_size());
+            const std::complex<double> *gint_spinor = values + spinor * local_mgrid_num;
+            std::complex<double> *fft_spinor = wfc_ + spinor * layout.fft_size();
+            layout.copy_to_fft(gint_spinor, fft_spinor);
         }
     }
     ModuleBase::timer::end("Gint", "cal_gint_env");
