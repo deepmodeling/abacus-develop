@@ -1,1 +1,3 @@
 Fe Anti-ferromagnetic, nspin 2, init magnet: up + down
+System ?; calculation=scf, basis_type=pw, nspin=2, symmetry=1, ecutwfc=15, ks_solver=cg, smearing_method=gaussian, mixing_type=broyden.
+Files - refs: result.ref.

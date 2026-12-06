@@ -5,7 +5,7 @@ suffix          autotest
 calculation     relax
 relax_nmax      3
 basis_type      pw
-device          cpu
+#device         cpu # DFT+U relax is CPU-only; GPU CI skips this case
 
 # plane wave
 nspin           2

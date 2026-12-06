@@ -23,7 +23,7 @@ smearing_sigma          0.0002
 
 #Parameters (5.Mixing)
 mixing_type             broyden
-device                  cpu
+#device                 cpu # descriptor generation is CPU-only; GPU CI skips this case
 
 #Parameters (6.Gene Data)
 of_full_pw              1

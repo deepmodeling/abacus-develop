@@ -1,1 +1,3 @@
 test parallel method kpar. Must be run by MPI with at least 2 cores, otherwise please ignore this test.
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss.
+Files - refs: result.ref.

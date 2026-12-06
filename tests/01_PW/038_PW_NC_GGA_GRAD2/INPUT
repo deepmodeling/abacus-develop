@@ -2,7 +2,6 @@ INPUT_PARAMETERS
 suffix autotest
 calculation scf
 basis_type pw
-device cpu
 init_wfc atomic
 pw_seed 1
 noncolin 1

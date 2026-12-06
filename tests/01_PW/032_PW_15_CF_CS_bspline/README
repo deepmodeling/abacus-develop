@@ -1,1 +1,3 @@
 Test B-spline interpolation for structure factor, *nbspline 20
+System As+Ga; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gaussian, mixing_type=broyden.
+Files - refs: result.ref.

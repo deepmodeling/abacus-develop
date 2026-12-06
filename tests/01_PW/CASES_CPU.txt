@@ -81,7 +81,7 @@ scf_sol_H2O_out_sol
 092_PW_CR_VDW3
 093_PW_MSST
 094_PW_MSST2
-#095_PW_NPT  # disabled: uses ref_cell_factor=1.05 which is currently blocked
+#md_npt  # DISABLED: uses ref_cell_factor=1.05 which is currently blocked
 md_nvt
 097_PW_PBE0_AFM
 scf_pbe0_spin1
@@ -138,5 +138,8 @@ scf_sccs_full
 relax_sccs
 scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
+BUG_PW_AF_wfcinit
+BUG_PW_BPCG
+BUG_PW_BPCG_BP
 dfpt_si_g
 dfpt_si_g_symm

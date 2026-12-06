@@ -1,4 +1,3 @@
-1. SG15 pseudopotential with f electron
-2. SCAN exchange-correlation functional
-3. symmetry=on
-4. init_chg=file
+Test SCAN functional on Ce with f-electrons using a UPF201 pseudopotential.
+System Ce (2 atoms); calc=scf, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss.
+Files - refs: result.ref.

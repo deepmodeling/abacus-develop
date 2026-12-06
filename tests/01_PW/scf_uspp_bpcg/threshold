@@ -1,1 +1,1 @@
-stress_threshold 1e-2
+stress_threshold 0.01

@@ -1,1 +1,3 @@
-test SG15 pseudopotential (UPF 2.0.1) for Al with pualy-kerker mixing 
+test SG15 pseudopotential (UPF 2.0.1) for Al with pualy-kerker mixing
+System Al; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

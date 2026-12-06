@@ -1,1 +1,3 @@
 test upf201 pseudopotential which has no cutoff_radius_index and multiserial <PP_LOCAL header, symmetry=on
+System Eu; calculation=scf, basis_type=pw, nspin=1, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=broyden // about charge mixing.
+Files - refs: result.ref.

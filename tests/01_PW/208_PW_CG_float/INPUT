@@ -25,5 +25,5 @@ mixing_type       plain
 mixing_beta       0.5
 
 ks_solver         cg
-device            cpu
+#device           cpu # single-precision PW is CPU-only; GPU CI skips this case
 precision         single

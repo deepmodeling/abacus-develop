@@ -1,1 +1,3 @@
 Test noncolliner-spin calculation for FM-Fe2 , test force and stress for k-222
+System Fe; calculation=scf, basis_type=pw, nspin=4, symmetry=0, ecutwfc=20, ks_solver=dav_subspace, smearing_method=gaussian, mixing_type=broyden.
+Files - refs: result.ref.

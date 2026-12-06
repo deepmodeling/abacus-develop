@@ -27,7 +27,6 @@ dft_functional    pbe0
 symmetry          -1
 init_wfc          random
 pw_seed           1
-device            cpu
 exx_thr_type      energy
 exx_ene_thr       5e-2
 
