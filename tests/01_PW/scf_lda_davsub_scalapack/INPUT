@@ -16,7 +16,9 @@ scf_nmax          100
 
 #Parameters (3.Basis)
 basis_type        pw
-ks_solver         cg
+ks_solver         dav_subspace
+diag_subspace     2
+nb2d              4
 
 #Parameters (4.Smearing)
 smearing_method   gauss

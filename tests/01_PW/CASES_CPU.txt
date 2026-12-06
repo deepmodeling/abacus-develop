@@ -14,7 +14,7 @@ scf_pp_upf201_uspp
 scf_zero_ntype
 scf_zero_atom
 scf_pp_dojo
-scf_pp_oncv_lda
+scf_lda_davsub_scalapack
 scf_pp_upf201_blps
 scf_pp_gth
 scf_pp_blps
@@ -24,7 +24,6 @@ scf_coulomb_all_ele
 scf_kspacing
 scf_lobpcg
 scf_lobpcg_sca
-scf_davsub_scalapack
 scf_kpar
 relax_init_wfc_nao
 scf_init_wfc_nao_uks
