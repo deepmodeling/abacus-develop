@@ -31,7 +31,7 @@ Exx_Abfs::Jle::init_jle(
             jle[T][L].resize( ecut_number );
 
             std::vector<double> en(ecut_number, 0.0);
-            ModuleBase::Sphbes::Spherical_Bessel_Roots(ecut_number, L, info.tolerence, en.data(), orb.Phi[T].getRcut());
+            ModuleBase::Sphbes::sphbes_roots(ecut_number, L, info.tolerence, en.data(), orb.Phi[T].getRcut());
 
             for(size_t E=0; E<ecut_number; ++E)
             {

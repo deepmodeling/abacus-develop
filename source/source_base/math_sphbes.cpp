@@ -14,24 +14,24 @@ namespace ModuleBase
 Sphbes::Sphbes() {}
 Sphbes::~Sphbes() {}
 
-void Sphbes::Spherical_Bessel_Roots(
+void Sphbes::sphbes_roots(
     const int &num,
     const int &l,
     const double &epsilon,
     double *eigenvalue,
     const double &rcut)
 {
-    // ModuleBase::TITLE("Sphbes","Spherical_Bessel_Roots");
+    // ModuleBase::TITLE("Sphbes","sphbes_roots");
     if (num <= 0)
     {
-        std::cout << "Spherical_Bessel_Roots, num<=0" << std::endl;
-        // ModuleBase::WARNING_QUIT("Sphbes::Spherical_Bessel_Roots","num<=0");
+        std::cout << "sphbes_roots, num<=0" << std::endl;
+        // ModuleBase::WARNING_QUIT("Sphbes::sphbes_roots","num<=0");
         exit(0);
     }
     if (rcut <= 0.0)
     {
-        std::cout << "Spherical_Bessel_Roots, rcut<=0" << std::endl;
-        // ModuleBase::WARNING_QUIT("Sphbes::Spherical_Bessel_Roots","rcut<=0.0");
+        std::cout << "sphbes_roots, rcut<=0" << std::endl;
+        // ModuleBase::WARNING_QUIT("Sphbes::sphbes_roots","rcut<=0.0");
         exit(0);
     }
 

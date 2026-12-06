@@ -24,7 +24,7 @@ class Sphbes
      * @param eigenvalue [out] the calculated eigenvalues
      * @param rcut [in] the cutoff the radial function
      */
-    static void Spherical_Bessel_Roots(
+    static void sphbes_roots(
         const int &num,
         const int &l,
         const double &epsilon,

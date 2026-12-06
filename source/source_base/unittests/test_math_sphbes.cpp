@@ -27,7 +27,7 @@ constexpr double doublethreshold = 1e-7;
  * at 2022-1-27.
  *
  * Tested function:
- *      - Spherical_Bessel_Roots
+ *      - sphbes_roots
  *      - sphbesj
  *      - dsphbesj
  *      - sphbes_zeros
@@ -238,7 +238,7 @@ TEST_F(Sphbes, SphericalBesselRoots)
     for (int i = 0; i < 8; ++i)
     {
         eign[i] = new double[neign];
-        ModuleBase::Sphbes::Spherical_Bessel_Roots(neign, i, 1.0e-12, eign[i], 10.0);
+        ModuleBase::Sphbes::sphbes_roots(neign, i, 1.0e-12, eign[i], 10.0);
     }
 
     EXPECT_NEAR(eign[0][0] / 0.31415926535899563188, 1.0, doublethreshold);
@@ -436,16 +436,16 @@ TEST_F(Sphbes, Zeros)
     delete[] zeros;
 }
 
-TEST_F(Sphbes, ZerosOld)
+TEST_F(Sphbes, RootsResidual)
 {
-    // This test checks whether Spherical_Bessel_Roots properly computes the zeros of sphbesj.
+    // This test checks whether sphbes_roots properly computes the zeros of sphbesj.
 
     int lmax = 7;
     int nzeros = 50;
     double *zeros = new double[nzeros];
     for (int l = 0; l <= lmax; ++l)
     {
-        ModuleBase::Sphbes::Spherical_Bessel_Roots(nzeros, l, 1e-7, zeros, 1.0);
+        ModuleBase::Sphbes::sphbes_roots(nzeros, l, 1e-7, zeros, 1.0);
         for (int i = 0; i < nzeros; ++i)
         {
             EXPECT_LT(std::abs(ModuleBase::Sphbes::sphbesj(l, zeros[i])), 1e-7);

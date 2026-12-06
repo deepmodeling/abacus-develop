@@ -244,7 +244,7 @@ void Bessel_Basis::init_TableOne(const bool smooth_in,   // mohan add 2009-08-28
         ModuleBase::GlobalFunc::ZEROS(jlk.data(), rmesh);
 
         // calculate eigenvalue for l
-        ModuleBase::Sphbes::Spherical_Bessel_Roots(ecut_number, l, tolerence, en.data(), rcut);
+        ModuleBase::Sphbes::sphbes_roots(ecut_number, l, tolerence, en.data(), rcut);
 
         // for each eigenvalue
         for (int ie = 0; ie < ecut_number; ie++)
