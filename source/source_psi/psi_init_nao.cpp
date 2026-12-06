@@ -182,11 +182,6 @@ void psi_init_nao<T>::initialize(const Structure_Factor* sf,
     this->allocate_ao_table();
     this->read_external_orbs(this->p_ucell_->orbital_fn.data(), rank);
 
-    // then for generate random number to fill in the wavefunction
-    this->ixy2is_.clear();
-    this->ixy2is_.resize(this->pw_wfc_->fftnxy);
-    this->pw_wfc_->getfftixy2is(this->ixy2is_.data());
-
     int nbands_local = 0;
     for (int it = 0; it < this->p_ucell_->ntype; it++)
     {
