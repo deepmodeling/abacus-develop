@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace unitcell
@@ -98,33 +99,47 @@ double relative_coordinate(const ModuleBase::Vector3<double>& position, const Sl
 
 namespace
 {
-bool center_along_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
-                       const std::vector<double>& weights,
-                       const ModuleBase::Vector3<double>& axis,
-                       const double length,
-                       double& origin)
+CenterStatus center_on_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
+                            const std::vector<double>& weights,
+                            const ModuleBase::Vector3<double>& axis,
+                            const double length,
+                            double& origin)
 {
     std::vector<std::pair<double, double>> ions;
     ions.reserve(positions.size());
     for (std::size_t index = 0; index < positions.size(); ++index)
     {
         const double projection = positions[index] * axis;
-        const double coordinate = projection - length * std::floor(projection / length);
+        const double image = projection / length;
+        const double coordinate = projection - length * std::floor(image);
         ions.emplace_back(coordinate, weights[index]);
     }
     std::sort(ions.begin(), ions.end());
 
-    // Begin with the gap across the periodic boundary and keep the first maximum.
+    // Include the gap across the periodic boundary in the search.
     std::size_t first = 0;
     double largest_gap = length - (ions.back().first - ions.front().first);
+    double second_gap = 0.0;
     for (std::size_t index = 1; index < ions.size(); ++index)
     {
         const double gap = ions[index].first - ions[index - 1].first;
         if (gap > largest_gap)
         {
+            second_gap = largest_gap;
             largest_gap = gap;
             first = index;
         }
+        else if (gap > second_gap)
+        {
+            second_gap = gap;
+        }
+    }
+
+    // Allow for roundoff from wrapping projections and subtracting gap endpoints.
+    const double gap_tolerance = 16.0 * std::numeric_limits<double>::epsilon() * length;
+    if (largest_gap - second_gap <= gap_tolerance)
+    {
+        return CenterStatus::ambiguous_gap;
     }
 
     const double start = ions[first].first;
@@ -143,18 +158,20 @@ bool center_along_axis(const std::vector<ModuleBase::Vector3<double>>& positions
     // Both images of the fold must lie outside the occupied interval [0, extent].
     if (center - half_length >= 0.0 || center + half_length <= extent)
     {
-        return false;
+        return CenterStatus::invalid_fold;
     }
 
     const double unwrapped = start + center;
-    origin = unwrapped - length * std::floor(unwrapped / length);
-    return true;
+    const double image = unwrapped / length;
+    origin = unwrapped - length * std::floor(image);
+    return CenterStatus::success;
 }
 } // namespace
 
-bool set_molecule_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                         const std::vector<double>& weights,
-                         OrthogonalCell& cell)
+CenterStatus set_mol_center(const std::vector<ModuleBase::Vector3<double>>& positions,
+                            const std::vector<double>& weights,
+                            OrthogonalCell& cell,
+                            int& failed_axis)
 {
     ModuleBase::Vector3<double> center;
     for (int index = 0; index < 3; ++index)
@@ -162,22 +179,24 @@ bool set_molecule_center(const std::vector<ModuleBase::Vector3<double>>& positio
         const ModuleBase::Vector3<double>& axis = cell.axes[index];
         const double length = cell.lengths[index];
         double projection = 0.0;
-        if (!center_along_axis(positions, weights, axis, length, projection))
+        const CenterStatus status = center_on_axis(positions, weights, axis, length, projection);
+        if (status != CenterStatus::success)
         {
-            return false;
+            failed_axis = index;
+            return status;
         }
         center += axis * projection;
     }
     const ModuleBase::Vector3<double> displacement = relative_position(center, cell);
     cell.origin += displacement;
-    return true;
+    return CenterStatus::success;
 }
 
-bool set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                     const std::vector<double>& weights,
-                     SlabCell& cell)
+CenterStatus set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions,
+                             const std::vector<double>& weights,
+                             SlabCell& cell)
 {
-    return center_along_axis(positions, weights, cell.normal, cell.length, cell.origin);
+    return center_on_axis(positions, weights, cell.normal, cell.length, cell.origin);
 }
 
 } // namespace unitcell

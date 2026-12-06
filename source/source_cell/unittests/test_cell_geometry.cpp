@@ -5,6 +5,8 @@
 
 #include <cmath>
 
+using unitcell::CenterStatus;
+
 namespace
 {
 class CellGeometryTest : public testing::Test
@@ -19,6 +21,7 @@ class CellGeometryTest : public testing::Test
     }
 
     unitcell::OrthogonalCell cell;
+    int failed_axis = -1;
 };
 
 void expect_vector(const ModuleBase::Vector3<double>& actual,
@@ -72,7 +75,7 @@ TEST_F(CellGeometryTest, WeightedCenterUnwrapsAcrossTheBoundaryAndFollowsTransla
         ModuleBase::Vector3<double>(0.2, 0.3, 0.4)};
     const std::vector<double> boundary_weights = {1.0, 3.0};
     unitcell::OrthogonalCell boundary = cell;
-    ASSERT_TRUE(unitcell::set_molecule_center(boundary_positions, boundary_weights, boundary));
+    ASSERT_EQ(CenterStatus::success, unitcell::set_mol_center(boundary_positions, boundary_weights, boundary, failed_axis));
     const ModuleBase::Vector3<double> expected_center(0.1, 0.15, 0.2);
     expect_vector(boundary.origin, expected_center);
 
@@ -81,10 +84,10 @@ TEST_F(CellGeometryTest, WeightedCenterUnwrapsAcrossTheBoundaryAndFollowsTransla
         ModuleBase::Vector3<double>(0.3, 0.4, 9.7)};
     const std::vector<double> weights = {2.0, 1.0};
     unitcell::OrthogonalCell first = cell;
-    ASSERT_TRUE(unitcell::set_molecule_center(original, weights, first));
+    ASSERT_EQ(CenterStatus::success, unitcell::set_mol_center(original, weights, first, failed_axis));
 
     std::vector<ModuleBase::Vector3<double>> translated = original;
-    for (auto& position : translated)
+    for (ModuleBase::Vector3<double>& position : translated)
     {
         const double translated_x = position.x + 1.4;
         const double translated_y = position.y + 1.4;
@@ -94,7 +97,7 @@ TEST_F(CellGeometryTest, WeightedCenterUnwrapsAcrossTheBoundaryAndFollowsTransla
         position.z = std::fmod(translated_z, 10.0);
     }
     unitcell::OrthogonalCell second = cell;
-    ASSERT_TRUE(unitcell::set_molecule_center(translated, weights, second));
+    ASSERT_EQ(CenterStatus::success, unitcell::set_mol_center(translated, weights, second, failed_axis));
     for (std::size_t index = 0; index < original.size(); ++index)
     {
         const ModuleBase::Vector3<double> expected = unitcell::relative_position(original[index], first);
@@ -112,10 +115,10 @@ TEST_F(CellGeometryTest, MoleculeCenterFollowsPermutationsForWideProjections)
     const ModuleBase::Vector3<double> expected_center(3.0, 1.0, 5.0);
 
     unitcell::OrthogonalCell first = cell;
-    ASSERT_TRUE(unitcell::set_molecule_center(positions, weights, first));
+    ASSERT_EQ(CenterStatus::success, unitcell::set_mol_center(positions, weights, first, failed_axis));
     expect_vector(first.origin, expected_center);
     unitcell::OrthogonalCell second = cell;
-    ASSERT_TRUE(unitcell::set_molecule_center(permuted, permuted_weights, second));
+    ASSERT_EQ(CenterStatus::success, unitcell::set_mol_center(permuted, permuted_weights, second, failed_axis));
     expect_vector(second.origin, expected_center);
 
     const ModuleBase::Vector3<double> relative = unitcell::relative_position(positions[0], first);
@@ -128,8 +131,8 @@ TEST_F(CellGeometryTest, RejectsAFoldPlaneOnOrInsideTheMolecule)
     const std::vector<ModuleBase::Vector3<double>> positions = {{1.0, 2.0, 0.0}, {1.0, 2.0, 3.0}, {1.0, 2.0, 6.0}};
     const std::vector<double> boundary_weights = {7.0, 1.0, 1.0};
     const std::vector<double> inside_weights = {8.0, 1.0, 1.0};
-    EXPECT_FALSE(unitcell::set_molecule_center(positions, boundary_weights, cell));
-    EXPECT_FALSE(unitcell::set_molecule_center(positions, inside_weights, cell));
+    EXPECT_EQ(CenterStatus::invalid_fold, unitcell::set_mol_center(positions, boundary_weights, cell, failed_axis));
+    EXPECT_EQ(CenterStatus::invalid_fold, unitcell::set_mol_center(positions, inside_weights, cell, failed_axis));
 }
 
 TEST(SlabGeometry, SupportsSkewPlanesRotatedNormalsAndEveryAxisAndRejectsTilt)
@@ -148,7 +151,7 @@ TEST(SlabGeometry, SupportsSkewPlanesRotatedNormalsAndEveryAxisAndRejectsTilt)
         ModuleBase::Vector3<double>(7.8, 0.0, 0.0),
         ModuleBase::Vector3<double>(0.2, 40.0, 50.0)};
     const std::vector<double> weights = {1.0, 3.0};
-    ASSERT_TRUE(unitcell::set_slab_center(positions, weights, cell));
+    ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(positions, weights, cell));
     EXPECT_NEAR(cell.origin, 0.1, 1.0e-14);
 
     const ModuleBase::Matrix3 rectangular(2.0, 0.0, 0.0,
@@ -176,6 +179,7 @@ TEST(SlabGeometry, SlabCenterFollowsPermutationsAndPeriodicTranslations)
     const std::vector<ModuleBase::Vector3<double>> permuted = {
         positions[1], positions[3], positions[0], positions[2]};
     const std::vector<double> permuted_masses = {masses[1], masses[3], masses[0], masses[2]};
+    // Mass-weighted mean of the four listed coordinates in their unwrapped image.
     const double expected_center = 2.873900396327586;
 
     for (const double length : {12.0, 13.2144, 16.0})
@@ -183,9 +187,9 @@ TEST(SlabGeometry, SlabCenterFollowsPermutationsAndPeriodicTranslations)
         unitcell::SlabCell cell;
         cell.length = length;
         cell.normal = ModuleBase::Vector3<double>(0.0, 0.0, 1.0);
-        ASSERT_TRUE(unitcell::set_slab_center(positions, masses, cell));
+        ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(positions, masses, cell));
         EXPECT_NEAR(cell.origin, expected_center, 1.0e-12);
-        ASSERT_TRUE(unitcell::set_slab_center(permuted, permuted_masses, cell));
+        ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(permuted, permuted_masses, cell));
         EXPECT_NEAR(cell.origin, expected_center, 1.0e-12);
 
         std::vector<ModuleBase::Vector3<double>> translated = permuted;
@@ -195,27 +199,71 @@ TEST(SlabGeometry, SlabCenterFollowsPermutationsAndPeriodicTranslations)
             const double shifted = position.z + shift;
             position.z = std::fmod(shifted, length);
         }
-        ASSERT_TRUE(unitcell::set_slab_center(translated, permuted_masses, cell));
+        ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(translated, permuted_masses, cell));
         const double shifted_center = expected_center - 2.0;
         EXPECT_NEAR(cell.origin, shifted_center, 1.0e-12);
     }
 }
 
-TEST(SlabGeometry, EqualLargestGapsUseTheSameImageAfterPermutation)
+TEST_F(CellGeometryTest, AmbiguousMoleculeGapReportsAxisAndPreservesOrigin)
+{
+    const std::vector<ModuleBase::Vector3<double>> positions = {{1.0, 2.0, 0.0}, {1.0, 2.0, 5.0}};
+    const std::vector<double> masses = {1.0, 3.0};
+    const ModuleBase::Vector3<double> original_origin = cell.origin;
+    EXPECT_EQ(CenterStatus::ambiguous_gap, unitcell::set_mol_center(positions, masses, cell, failed_axis));
+    EXPECT_EQ(failed_axis, 2);
+    expect_vector(cell.origin, original_origin);
+}
+
+TEST(SlabGeometry, RejectsTiedLargestGapsAfterTranslationAndPermutation)
 {
     unitcell::SlabCell cell;
     cell.length = 8.0;
     cell.normal = ModuleBase::Vector3<double>(0.0, 0.0, 1.0);
-    const std::vector<ModuleBase::Vector3<double>> positions = {{0.0, 0.0, 0.0}, {0.0, 0.0, 4.0}};
     const std::vector<double> masses = {1.0, 3.0};
-    ASSERT_TRUE(unitcell::set_slab_center(positions, masses, cell));
-    const double center = cell.origin;
-    EXPECT_TRUE(center == 3.0 || center == 7.0);
-
-    const std::vector<ModuleBase::Vector3<double>> permuted = {positions[1], positions[0]};
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0.0, 0.0, 0.0}, {0.0, 0.0, 4.0}};
+    const std::vector<ModuleBase::Vector3<double>> translated = {{0.0, 0.0, 5.0}, {0.0, 0.0, 1.0}};
+    const std::vector<ModuleBase::Vector3<double>> permuted = {translated[1], translated[0]};
     const std::vector<double> permuted_masses = {masses[1], masses[0]};
-    ASSERT_TRUE(unitcell::set_slab_center(permuted, permuted_masses, cell));
-    EXPECT_DOUBLE_EQ(cell.origin, center);
+
+    EXPECT_EQ(CenterStatus::ambiguous_gap, unitcell::set_slab_center(positions, masses, cell));
+    EXPECT_EQ(CenterStatus::ambiguous_gap, unitcell::set_slab_center(translated, masses, cell));
+    EXPECT_EQ(CenterStatus::ambiguous_gap, unitcell::set_slab_center(permuted, permuted_masses, cell));
+}
+
+TEST(SlabGeometry, HandlesRoundoffNearTiedGaps)
+{
+    unitcell::SlabCell cell;
+    cell.length = 8.0;
+    cell.normal = ModuleBase::Vector3<double>(0.0, 0.0, 1.0);
+    const std::vector<double> masses = {1.0, 3.0};
+    // The first gap difference is at the scale of roundoff. The second is resolved.
+    const std::vector<ModuleBase::Vector3<double>> near_tie = {{0.0, 0.0, 0.0}, {0.0, 0.0, 4.0 - 1e-15}};
+    const std::vector<ModuleBase::Vector3<double>> unique = {{0.0, 0.0, 0.0}, {0.0, 0.0, 4.0 - 1e-10}};
+    const std::vector<ModuleBase::Vector3<double>> translated = {{0.0, 0.0, 1.0 - 1e-10}, {0.0, 0.0, 5.0}};
+    const std::vector<double> permuted_masses = {masses[1], masses[0]};
+
+    EXPECT_EQ(CenterStatus::ambiguous_gap, unitcell::set_slab_center(near_tie, masses, cell));
+    ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(unique, masses, cell));
+    const double relative = unitcell::relative_coordinate(unique[0], cell);
+    ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(translated, permuted_masses, cell));
+    EXPECT_NEAR(unitcell::relative_coordinate(translated[1], cell), relative, 1e-13);
+}
+
+TEST(SlabGeometry, CoincidentProjectionsLeaveAUniqueFullPeriodGap)
+{
+    unitcell::SlabCell cell;
+    cell.length = 8.0;
+    cell.normal = ModuleBase::Vector3<double>(0.0, 0.0, 1.0);
+    const std::vector<ModuleBase::Vector3<double>> single = {{0.0, 0.0, 3.0}};
+    const std::vector<double> single_mass = {1.0};
+    ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(single, single_mass, cell));
+    EXPECT_DOUBLE_EQ(cell.origin, 3.0);
+
+    const std::vector<ModuleBase::Vector3<double>> coincident = {single[0], {2.0, 1.0, 11.0}};
+    const std::vector<double> masses = {1.0, 3.0};
+    ASSERT_EQ(CenterStatus::success, unitcell::set_slab_center(coincident, masses, cell));
+    EXPECT_DOUBLE_EQ(cell.origin, 3.0);
 }
 
 TEST(SlabGeometry, RejectsFoldPlaneOnOrInsideIonicSpan)
@@ -227,6 +275,6 @@ TEST(SlabGeometry, RejectsFoldPlaneOnOrInsideIonicSpan)
         {0.0, 0.0, 0.0}, {0.0, 0.0, 3.0}, {0.0, 0.0, 6.0}};
     const std::vector<double> boundary_masses = {7.0, 1.0, 1.0};
     const std::vector<double> inside_masses = {8.0, 1.0, 1.0};
-    EXPECT_FALSE(unitcell::set_slab_center(positions, boundary_masses, cell));
-    EXPECT_FALSE(unitcell::set_slab_center(positions, inside_masses, cell));
+    EXPECT_EQ(CenterStatus::invalid_fold, unitcell::set_slab_center(positions, boundary_masses, cell));
+    EXPECT_EQ(CenterStatus::invalid_fold, unitcell::set_slab_center(positions, inside_masses, cell));
 }
