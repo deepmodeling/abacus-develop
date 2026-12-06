@@ -15,9 +15,9 @@ The purposes for this test directory are:
 
 | Folder | Description |
 | --- | --- |
-| `01_PW` | KSDFT calculations in PW basis with multiple k-point setting. |
-| `02_NAO_Gamma` | KSDFT calculations in NAO basis with gamma-only k-point setting. |
-| `03_NAO_multik` | KSDFT calculations in NAO basis with multiple k-point setting. |
+| `tests_pw_ksdft` | KSDFT calculations in PW basis with multiple k-point setting. |
+| `tests_basic_nao_gamma` | KSDFT calculations in NAO basis with gamma-only k-point setting. |
+| `tests_basic_nao_multik` | KSDFT calculations in NAO basis with multiple k-point setting. |
 | `04_FF` | Force fields, including Lennard-Jones potentials, Deep Potentials and Neuroevolution Potential. |
 | `05_rtTDDFT` | Real-time TDDFT tests in LCAO and PW bases. |
 | `06_SDFT` | Stochastic DFT tests. |
@@ -36,7 +36,7 @@ The purposes for this test directory are:
 
 ## `CASES_CPU.txt` / `CASES_GPU.txt`
 
-Each category directory (`01_PW`, `02_NAO_Gamma`, ...) contains its own
+Each category directory (`tests_pw_ksdft`, `tests_basic_nao_gamma`, ...) contains its own
 `CASES_CPU.txt` and/or `CASES_GPU.txt`. These are plain lists of the sub-case
 names (the test directories) to run, one per line:
 
@@ -140,7 +140,7 @@ lines from the fresh run into `result.out`, and comparing the two:
 Ways to validate, from a whole category down to one case:
 
 1. Whole category (what ctest/CI do), from the category directory
-   (e.g. `tests/01_PW`):
+   (e.g. `tests/tests_pw_ksdft`):
 
    ```bash
    bash ../integrate/Autotest.sh -n 4
@@ -165,7 +165,7 @@ Ways to validate, from a whole category down to one case:
    bash ../integrate/Autotest.sh -r scf_pp_sg15_soc_off
    ```
 
-2. One case by hand, from the case directory (e.g. `tests/01_PW/scf_pp_sg15_soc_off`):
+2. One case by hand, from the case directory (e.g. `tests/tests_pw_ksdft/scf_pp_sg15_soc_off`):
 
    ```bash
    bash ../../integrate/Single_job.sh

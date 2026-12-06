@@ -48,18 +48,18 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.resources["gpu4x2"].label, "2 nodes / 8 GPUs")
         resources = {(case.suite, case.name): case.resource for case in config.cases}
         self.assertEqual(resources[("11_PW_GPU", "scf_cg")], "gpu4")
-        self.assertEqual(resources[("03_NAO_multik", "scf_bisecuo")], "gpu4")
+        self.assertEqual(resources[("tests_basic_nao_multik", "scf_bisecuo")], "gpu4")
         self.assertEqual(resources[("05_rtTDDFT", "12_NO_re_TDDFT")], "gpu4")
         self.assertEqual(resources[("05_rtTDDFT", "00_NO_Si48_CUSOLVERMP_TDDFT_GPU")], "gpu4x2")
         self.assertEqual(
             {identity for identity, resource in resources.items() if resource == "gpu4"},
             {
                 ("11_PW_GPU", "scf_cg"),
-                ("03_NAO_multik", "scf_bisecuo"),
+                ("tests_basic_nao_multik", "scf_bisecuo"),
                 ("05_rtTDDFT", "12_NO_re_TDDFT"),
             },
         )
-        pw_cases = [case for case in config.cases if case.suite == "01_PW"]
+        pw_cases = [case for case in config.cases if case.suite == "tests_pw_ksdft"]
         self.assertEqual(len(pw_cases), 67)
         self.assertTrue(all(case.resource == "pw_gpu1" for case in pw_cases))
         self.assertTrue(all(case.runner == "autotest_gpu" for case in pw_cases))
@@ -817,7 +817,7 @@ class ResultTests(unittest.TestCase):
         self.assertIn("GPU validation: PASS", text)
         self.assertIn("100 passed, 0 failed, 0 infrastructure", text)
         self.assertIn("Compile                  PASS", text)
-        self.assertIn("tests/01_PW              PASS", text)
+        self.assertIn("tests/tests_pw_ksdft     PASS", text)
         self.assertRegex(text, r"tests/05_rtTDDFT\s+PASS")
         self.assertIn("Summary: {}/results/summary.md".format(root.resolve()), text)
         self.assertIn("Raw results: {}/results".format(root.resolve()), text)
@@ -835,7 +835,7 @@ class ResultTests(unittest.TestCase):
             runner.report(args)
             output = args.output.read_text(encoding="utf-8")
             self.assertIn("available=true", output)
-            self.assertIn('"name":"01_PW","label":"tests/01_PW"', output)
+            self.assertIn('"name":"tests_pw_ksdft","label":"tests/tests_pw_ksdft"', output)
             self.assertIn('"name":"05_rtTDDFT","label":"tests/05_rtTDDFT"', output)
             summary = args.summary.read_text()
             self.assertTrue(summary.startswith("# GPU validation result\n"))
@@ -849,11 +849,11 @@ class ResultTests(unittest.TestCase):
 
     def test_folder_components_aggregate_case_failures(self):
         result = valid_result()
-        failed = next(row for row in result["cases"] if row["case_id"].startswith("02_NAO_Gamma/"))
+        failed = next(row for row in result["cases"] if row["case_id"].startswith("tests_basic_nao_gamma/"))
         failed["state"] = "FAIL"
         components = {item["name"]: item for item in runner._folder_components(result)}
-        self.assertEqual(components["02_NAO_Gamma"]["state"], "FAIL")
-        self.assertEqual(components["03_NAO_multik"]["state"], "PASS")
+        self.assertEqual(components["tests_basic_nao_gamma"]["state"], "FAIL")
+        self.assertEqual(components["tests_basic_nao_multik"]["state"], "PASS")
 
     def test_report_rejects_untrusted_counts(self):
         invalid = (
