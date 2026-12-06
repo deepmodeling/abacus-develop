@@ -22,7 +22,6 @@ scf_pp_lps6
 scf_pp_lps8
 scf_coulomb_all_ele
 scf_kspacing
-scf_dav_subspace
 scf_lobpcg
 scf_lobpcg_sca
 scf_dav_subspace_scalapack
@@ -32,7 +31,7 @@ scf_init_wfc_nao_uks
 scf_pp_sg15_smallg_spin1
 scf_pp_sg15_smallg_spin2
 scf_pp_sg15_bspline
-scf_spin4
+scf_spin4_davsub
 scf_afm
 scf_noncollinear_davsub
 scf_noncollinear_gga_grad2

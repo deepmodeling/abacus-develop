@@ -22,7 +22,6 @@ scf_pp_lps6
 scf_pp_lps8
 scf_coulomb_all_ele
 scf_kspacing
-scf_dav_subspace
 scf_dav_subspace_scalapack
 #scf_kpar  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
 relax_init_wfc_nao
@@ -30,7 +29,7 @@ scf_init_wfc_nao_uks
 scf_pp_sg15_smallg_spin1
 scf_pp_sg15_smallg_spin2
 scf_pp_sg15_bspline
-scf_spin4
+scf_spin4_davsub
 scf_afm
 #scf_noncollinear_davsub  # DISABLED: not yet validated on GPU
 scf_Al100_kspace3
