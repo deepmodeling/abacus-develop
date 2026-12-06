@@ -39,7 +39,7 @@ relax_cell_fix_abc
 relax_cell_fix_ac
 relax_cell_move
 scf_dav_symm_pulay
-scf_in_chgdat
+scf_init_chg_auto
 scf_elec_add_nupdown
 scf_elec_minus_spin2
 scf_dipole
