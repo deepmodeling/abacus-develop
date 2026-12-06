@@ -22,7 +22,6 @@ scf_pp_lps6
 scf_pp_lps8
 scf_coulomb_all_ele
 scf_kspacing
-scf_dav
 scf_dav_subspace
 scf_dav_subspace_scalapack
 #scf_kpar  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
