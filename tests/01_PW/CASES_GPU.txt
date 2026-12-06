@@ -2,115 +2,114 @@ nscf_out_pot
 scf_out_elf
 #scf_out_ldos  # DISABLED: not yet validated on GPU
 scf_out_chg_tau
-001_PW_UPF100_Al
-002_PW_UPF100_RAPPE_Fe
-003_PW_UPF100_USPP_Fe
-004_PW_UPF201_Si
-005_PW_UPF201_UPF100
-006_PW_UPF201_Eu
-007_PW_UPF201_USPP_Fe
-008_PW_UPF201_USPP_NaCl
-009_PW_UPF201_USPP
-010_PW_0TYPE
-011_PW_0ATOM
-012_PW_DJ
-013_PW_ONCV_LDA
-014_PW_UPF201_BLPS
-015_PW_GTH
-016_PW_BLPS
-017_PW_LPS6
-018_PW_LPS8
-019_PW_Coulomb
-020_PW_kspace
-022_PW_CG
-023_PW_DA
-024_PW_DS
-025_PW_DS_sca
-#026_PW_KPAR  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
-027_PW_PINT_RKS
-028_PW_PINT_UKS
-029_PW_15_CF_CS_S1_smallg
-030_PW_15_CF_CS_S2_smallg
-032_PW_15_CF_CS_bspline
+scf_pp_upf100
+scf_pp_upf100_rappe
+scf_pp_upf100_uspp
+scf_pp_upf201
+scf_pp_upf201_upf100
+scf_pp_upf201_4f
+scf_pp_upf201_uspp_spin2
+scf_pp_upf201_uspp_spin1
+scf_pp_upf201_uspp
+scf_zero_ntype
+scf_zero_atom
+scf_pp_dojo
+scf_pp_oncv_lda
+scf_pp_upf201_blps
+scf_pp_gth
+scf_pp_blps
+scf_pp_lps6
+scf_pp_lps8
+scf_coulomb_all_ele
+scf_kspacing
+scf_cg
+scf_dav
+scf_dav_subspace
+scf_dav_subspace_scalapack
+#scf_kpar  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
+relax_init_wfc_nao
+scf_init_wfc_nao_uks
+scf_pp_sg15_smallg_spin1
+scf_pp_sg15_smallg_spin2
+scf_pp_sg15_bspline
 scf_spin4
-036_PW_AF
-#038_PW_NC  # DISABLED: not yet validated on GPU
+scf_afm
+#scf_noncollinear_davsub  # DISABLED: not yet validated on GPU
 scf_Al100_kspace3
-045_PW_BD_chgmix
-046_PW_KK_chgmix
-047_PW_PK_chgmix
-048_PW_PL_chgmix
-049_PW_PU_chgmix
-050_PW_CHG_mismatch
-051_PW_OBOD_MemSaver
+scf_mix_broyden
+scf_mix_kerker
+scf_mix_pulay_kerker
+scf_mix_plain
+scf_mix_pulay
+scf_init_chg_file_mismatch
+scf_out_band_dos_mem_saver
 scf_out_band_dos_wf
-056_PW_IW
+scf_init_wfc_file_binary
 scf_in_wf_spin4
-058_PW_RE_MB
-059_PW_RE_MB_traj
-060_PW_RE_MG
-#061_PW_RE_NEW  # DISABLED: not yet validated on GPU
-#062_PW_RE_PINT_RKS  # DISABLED: not yet validated on GPU
-#063_PW_CR  # DISABLED: case directory does not exist
-relax_cell
+relax_bfgs
+relax_bfgs_traj
+relax_cg
+#relax_cg_new  # DISABLED: not yet validated on GPU
+#relax_cell_init_wfc_nao  # DISABLED: not yet validated on GPU
+relax_cell
 relax_cell_fix_abc
 relax_cell_fix_ac
 relax_cell_move
-073_PW_SY
-074_PW_SY_LiRH
+scf_cg_plain_sym_off
+scf_symm_LiRh
 scf_in_chgdat
-076_PW_elec_add
-077_PW_elec_minus
-078_PW_S2_elec_add
-079_PW_S2_elec_minus
-080_PW_dipole
-081_PW_efield
-082_PW_gatefield
+scf_elec_add
+scf_elec_minus
+scf_elec_add_spin2
+scf_elec_minus_spin2
+scf_dipole
+scf_efield
+scf_gatefield
 scf_sol_H2
 scf_sol_H2O
-085_PW_get_pchg
-#086_PW_get_wf  # DISABLED: wavefunction fingerprint not yet validated on GPU
-#087_PW_get_pchg_kpar_bndpar  # DISABLED: requires kpar=2 and bndpar=2 but GPU CI runs with -n 1
-#088_PW_get_pchg_sepk  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
-#089_PW_get_wf_kpar_bndpar  # DISABLED: requires kpar=2 and bndpar=2 but GPU CI runs with -n 1
-#090_PW_out_pchg_wfc_spinor  # DISABLED: nspin=4 output not yet validated on GPU
-091_PW_VWR
-092_PW_CR_VDW3
-#093_PW_MSST  # DISABLED: MSST molecular dynamics not yet validated on GPU
-#094_PW_MSST2  # DISABLED: MSST molecular dynamics not yet validated on GPU
+get_pchg
+#get_wf  # DISABLED: wavefunction fingerprint not yet validated on GPU
+#get_pchg_kpar_bndpar  # DISABLED: requires kpar=2 and bndpar=2 but GPU CI runs with -n 1
+#get_pchg_sepk  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
+#get_wf_kpar_bndpar  # DISABLED: requires kpar=2 and bndpar=2 but GPU CI runs with -n 1
+#scf_out_pchg_wfc_spinor  # DISABLED: nspin=4 output not yet validated on GPU
+scf_pp_vwr
+scf_vdw3
+#md_msst  # DISABLED: MSST molecular dynamics not yet validated on GPU
+#md_msst2  # DISABLED: MSST molecular dynamics not yet validated on GPU
 #md_npt  # DISABLED: uses ref_cell_factor=1.05 which is currently blocked
 #md_nvt  # DISABLED: molecular dynamics not yet validated on GPU
 scf_pbe0_spin1
 scf_pbe0_spin2
-099_PW_15_SO_avg
-#100_PW_DJ_SO  # DISABLED: DFT+U with SOC not yet validated on GPU
-101_PW_W90
-102_PW_MD_1O
-103_PW_MD_2O
-#104_PW_Gene_Descriptors  # DISABLED: descriptor generation requires device==cpu
-#201_PW_UPF201_Ce_f  # DISABLED: SCAN functional not yet validated on GPU
-#202_PW_ONCV_Libxc  # DISABLED: CUDA CI build does not provide libxc
-#204_PW_SY  # DISABLED: not yet validated on GPU
-#205_PW_SCAN  # DISABLED: SCAN functional not yet validated on GPU
-#206_PW_SCAN_S2  # DISABLED: SCAN functional not yet validated on GPU
-#207_PW_skip  # DISABLED: SCAN functional not yet validated on GPU
-#208_PW_CG_float  # DISABLED: single-precision run requires device==cpu
+scf_pp_sg15_soc_off
+#scf_dftu_soc  # DISABLED: DFT+U with SOC not yet validated on GPU
+nscf_wannier90
+md_chg_extrap_first
+md_chg_extrap_second
+#scf_gene_descriptors  # DISABLED: descriptor generation requires device==cpu
+#scf_scan_f_electron  # DISABLED: SCAN functional not yet validated on GPU
+#scf_pp_oncv_libxc  # DISABLED: CUDA CI build does not provide libxc
+#scf_broyden_sym_on  # DISABLED: not yet validated on GPU
+#scf_scan  # DISABLED: SCAN functional not yet validated on GPU
+#scf_scan_spin2  # DISABLED: SCAN functional not yet validated on GPU
+#scf_scan_nz_skip  # DISABLED: SCAN functional not yet validated on GPU
+#scf_cg_single  # DISABLED: single-precision run requires device==cpu
 scf_half
-210_PW_kspace_shift
+scf_kspacing_shift
 scf_brav_sc_smear_fd
 scf_brav_fcc_smear_ga
 #scf_brav_bcc_smear_m2  # DISABLED: not yet validated on GPU
 scf_brav_hex_smear_mp
 scf_brav_trig_smear_fx
-806_PW_LT_st
-807_PW_LT_bct
-808_PW_LT_so
-809_PW_LT_baco
-810_PW_LT_fco
+scf_brav_st
+scf_brav_bct
+scf_brav_so
+scf_brav_baco
+scf_brav_fco
 scf_brav_bco_smear_mv
-812_PW_LT_sm
-813_PW_LT_bacm
-814_PW_LT_triclinic
+scf_brav_sm
+scf_brav_bacm
+scf_brav_triclinic
 #relax_dftu_spin2  # DISABLED: DFT+U relax requires device==cpu
 #relax_dftu_spin4  # DISABLED: DFT+U relax requires device==cpu
 scf_deltaspin2
