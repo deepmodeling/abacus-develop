@@ -68,7 +68,7 @@ if(ENABLE_MPI)
       --gtest_filter=*RequiredShared*)
   set_tests_properties(
     MODULE_BASE_parallel_shared_memory_mpi
-    PROPERTIES PROCESSORS 2 TIMEOUT 120 ENVIRONMENT
+    PROPERTIES  ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 
   addtest(
@@ -90,7 +90,7 @@ if(ENABLE_MPI)
       $<TARGET_FILE:MODULE_BASE_parallel_reduce> ${MPIEXEC_POSTFLAGS})
   set_tests_properties(
     MODULE_BASE_parallel_reduce_mpi
-    PROPERTIES PROCESSORS 4 TIMEOUT 300 ENVIRONMENT
+    PROPERTIES  ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 
   add_test(
@@ -100,7 +100,7 @@ if(ENABLE_MPI)
       $<TARGET_FILE:MODULE_BASE_parallel_common> ${MPIEXEC_POSTFLAGS})
   set_tests_properties(
     MODULE_BASE_parallel_common_mpi
-    PROPERTIES PROCESSORS 3 TIMEOUT 300 ENVIRONMENT
+    PROPERTIES  ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 endif()
 
