@@ -24,9 +24,6 @@ namespace hsolver
 {
 namespace
 {
-// Direct library callers can solve without an enclosing driver lifetime.
-bool driver_active = false;
-
 template <typename T>
 struct SolverContext
 {
@@ -51,16 +48,17 @@ struct SolverContext
 };
 
 template <typename T>
-SolverContext<T>& cached_context()
+SolverContext<T>*& cached_context()
 {
-    static SolverContext<T> context;
+    // Non-owning: exit() must not run distributed cleanup on just one rank.
+    static SolverContext<T>* context = nullptr;
     return context;
 }
 
 template <typename T>
 Diag_CusolverMP_gvd<T>& get_solver(const ModuleBase::MatrixBlock<T>& h)
 {
-    SolverContext<T>& context = cached_context<T>();
+    SolverContext<T>& context = *cached_context<T>();
     int device = -1;
     CHECK_CUDA(cudaGetDevice(&device));
     std::array<int, 4> grid{};
@@ -84,16 +82,36 @@ Diag_CusolverMP_gvd<T>& get_solver(const ModuleBase::MatrixBlock<T>& h)
 }
 } // namespace
 
+struct CusolvermpContextScope::State
+{
+    SolverContext<double> real;
+    SolverContext<complex> complex_values;
+};
+
 CusolvermpContextScope::CusolvermpContextScope()
 {
-    driver_active = true;
+    state_.reset(new State());
+    cached_context<double>() = &state_->real;
+    cached_context<complex>() = &state_->complex_values;
 }
 
 CusolvermpContextScope::~CusolvermpContextScope()
 {
-    cached_context<double>().release();
-    cached_context<complex>().release();
-    driver_active = false;
+    release_cusolvermp_contexts();
+    cached_context<double>() = nullptr;
+    cached_context<complex>() = nullptr;
+}
+
+void release_cusolvermp_contexts()
+{
+    if (cached_context<double>() != nullptr)
+    {
+        cached_context<double>()->release();
+    }
+    if (cached_context<complex>() != nullptr)
+    {
+        cached_context<complex>()->release();
+    }
 }
 
 template <typename T>
@@ -119,9 +137,10 @@ void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
     std::vector<Real> eigen(this->nlocal, 0.0);
     std::vector<T> eigenvectors(h_mat.row * h_mat.col);
 
-    if (driver_active)
+    if (cached_context<T>() != nullptr)
     {
-        solve_eigenproblem(get_solver(h_mat), h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
+        Diag_CusolverMP_gvd<T>& solver = get_solver(h_mat);
+        solve_eigenproblem(solver, h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
     }
     else
     {
