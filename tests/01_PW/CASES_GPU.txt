@@ -25,10 +25,10 @@ scf_pp_sg15_smallg_spin2
 scf_spin4_davsub
 #scf_spin4_nc_davsub  # DISABLED: not yet validated on GPU
 scf_kspacing3_fd
-scf_init_chg_file_mismatch
+scf_init_chg_mismatch
 scf_out_band_dos_mem_saver
 scf_out_band_dos_wf
-scf_init_wfc_file_binary
+scf_init_wfc_binary
 scf_in_wf_spin4
 relax_bfgs
 relax_bfgs_traj
