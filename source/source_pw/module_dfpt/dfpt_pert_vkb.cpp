@@ -134,7 +134,7 @@ double DFPT_Pert::radial_vq(int it, int ib, double g) const
     }
     std::vector<double> jl(kkbeta);
     std::vector<double> aux(kkbeta);
-    ModuleBase::Sphbes::Spherical_Bessel(kkbeta, ncpp.r.data(), g, l, jl.data());
+    ModuleBase::Sphbes::sphbesj(kkbeta, ncpp.r.data(), g, l, jl.data());
     for (int ir = 0; ir < kkbeta; ++ir)
     {
         aux[ir] = ncpp.betar(ib, ir) * jl[ir] * ncpp.r[ir];
