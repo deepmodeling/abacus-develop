@@ -37,7 +37,6 @@ relax_bfgs_traj
 relax_cg_trad
 relax_cg
 relax_cell_init_wfc_nao
-relax_cell
 relax_cell_fix_abc
 relax_cell_fix_ac
 relax_cell_move

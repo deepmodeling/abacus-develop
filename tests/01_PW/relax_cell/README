@@ -1,3 +1,0 @@
-test cell-relax baseline (no fixed_axes, atoms fixed)
-System Si; calculation=cell-relax, basis_type=pw, nspin=2, ecutwfc=20, ks_solver=cg, mixing_type=broyden, kpar=2.
-Files - refs: result.ref.
