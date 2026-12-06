@@ -8,6 +8,7 @@
 // units via dfpt_pw_impl.h.
 // ============================================================
 
+#include "dfpt_exit_codes.h"
 #include "dfpt_pw_impl.h"
 
 #include "dfpt_convergence.h"
@@ -107,7 +108,9 @@ double DFPT_PW::Impl::sternheimer_per_band(
     if (rhs.empty() || static_cast<int>(dv_sc.size()) != nbands || rhs.size() != dv_sc[ib].size())
     {
         const std::string context = response_context("displacement_inner", ik, ib, data_.get_pert_dir());
-        abort_response("DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg");
+        ModuleBase::WARNING_QUIT(
+            "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg",
+            DFPT_EXIT::MISSING_DATA);
     }
     for (size_t i = 0; i < rhs.size(); ++i)
     {
@@ -460,7 +463,7 @@ double DFPT_PW::Impl::solve_displacement(
             std::ostringstream message;
             message << "DFPT response failure: stage=displacement q_index=" << q_idx
                     << " reason=NonFinite residual=unavailable";
-            abort_response("DFPT_PW", message.str());
+            ModuleBase::WARNING_QUIT("DFPT_PW", message.str(), DFPT_EXIT::INNER_LINEAR);
         }
         converged = (residual < conv_thr_);
         ++n_iter_done;
@@ -484,7 +487,7 @@ double DFPT_PW::Impl::solve_displacement(
             << " residual=" << std::scientific << std::setprecision(6) << residual << " threshold=" << conv_thr_
             << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
             << "). The response did not converge; stopping before caching or assembly.";
-        abort_response("DFPT_PW::solve_displacement", oss.str());
+        ModuleBase::WARNING_QUIT("DFPT_PW::solve_displacement", oss.str(), DFPT_EXIT::OUTER_RESPONSE);
     }
     stash_converged_disp_response(q_idx, iat, idir, v_sc_r_last, nk, nbands);
 

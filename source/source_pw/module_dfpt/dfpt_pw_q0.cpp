@@ -9,6 +9,7 @@
 // function remains under cyclomatic complexity 10.
 // ============================================================
 
+#include "dfpt_exit_codes.h"
 #include "dfpt_pw_impl.h"
 
 #include "dfpt_pw_data.h"
@@ -203,8 +204,9 @@ void DFPT_PW::Impl::efield_per_band_solve(
         if (yr[ik][ib].empty() || static_cast<int>(dv_sc.size()) != nbands || yr[ik][ib].size() != dv_sc[ib].size())
         {
             const std::string context = response_context("efield_inner", ik, ib, a);
-            abort_response(
-                "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg");
+            ModuleBase::WARNING_QUIT(
+                "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg",
+                DFPT_EXIT::MISSING_DATA);
         }
         std::vector<std::complex<double>> rhs(yr[ik][ib].size());
         for (size_t i = 0; i < rhs.size(); ++i)
@@ -359,7 +361,7 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
                 std::ostringstream message;
                 message << "DFPT response failure: stage=efield q_index=" << q_idx
                         << " reason=NonFinite residual=unavailable";
-                abort_response("DFPT_PW", message.str());
+                ModuleBase::WARNING_QUIT("DFPT_PW", message.str(), DFPT_EXIT::INNER_LINEAR);
             }
             converged = (residual < conv_thr_);
             ++n_iter_done;
@@ -380,7 +382,7 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
                 << " limit=" << max_iter_ << " residual=" << std::scientific << std::setprecision(6) << residual_last
                 << " threshold=" << conv_thr_ << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
                 << "). The response did not converge; stopping before caching or assembly.";
-            abort_response("DFPT_PW::solve_efield_resp", oss.str());
+            ModuleBase::WARNING_QUIT("DFPT_PW::solve_efield_resp", oss.str(), DFPT_EXIT::OUTER_RESPONSE);
         }
         stash_dpsi_efield(q_idx, a, nk, nbands);
     }

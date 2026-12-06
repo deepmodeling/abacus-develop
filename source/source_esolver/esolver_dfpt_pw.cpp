@@ -18,6 +18,7 @@
 #include "source_hamilt/module_xc/libxc_abacus.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_pw/module_dfpt/dfpt_exit_codes.h"
 #include "source_pw/module_dfpt/dfpt_gs_extract.h"
 #include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
@@ -236,7 +237,8 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
     // static DFPT configuration from INPUT (explicit passing, rule 1); the
     // ground-state data wiring happens in init_dfpt after the SCF converges
     dfpt_ = new ModuleDFPT::DFPT_PW();
-    dfpt_->set_run_session(dfpt_session_);
+    // The session registers the top-level quit hook itself; guard sites
+    // never touch the session directly.
     dfpt_->set_qmesh(inp.dfpt_qmesh[0], inp.dfpt_qmesh[1], inp.dfpt_qmesh[2]);
     dfpt_->set_qfile(inp.dfpt_qfile);
     dfpt_->set_conv_thr(inp.dfpt_conv_thr);
@@ -264,7 +266,9 @@ void ESolver_DFPT_PW::runner(BaseCell &basecell, const int istep)
         run_gs(ucell);
         if (!this->conv_esolver)
         {
-            dfpt_session_.fail("DFPT response requires a converged ground state");
+            ModuleBase::WARNING_QUIT(
+                "ESolver_DFPT_PW", "DFPT response requires a converged ground state",
+                ModuleDFPT::DFPT_EXIT::GROUND_STATE);
         }
         gs_done_ = true;
     }
@@ -422,7 +426,8 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
             ucell, dfpt_->get_data(), nq, out_dir, dfpt_->get_myrank(), dfpt_session_.running_log());
         if (!written)
         {
-            dfpt_session_.fail("DFPT dynamical-matrix staging failed");
+            ModuleBase::WARNING_QUIT(
+                "ESolver_DFPT_PW", "DFPT dynamical-matrix staging failed", ModuleDFPT::DFPT_EXIT::PUBLICATION);
         }
     }
     dfpt_session_.commit(nq, this->inp_->dfpt_out_dyn);

@@ -116,10 +116,12 @@ TEST_F(DFPTSessionTest, SuccessThenFailureCannotInheritComplete)
     ModuleDFPT::DFPT_RunSession second;
     second.begin(root, 0, &log);
     EXPECT_NE(first.run_id(), second.run_id());
+    // Guard sites call WARNING_QUIT directly; the hook registered by
+    // begin() performs the failure bookkeeping.
     EXPECT_EXIT(
         {
             std::cout.rdbuf(std::cerr.rdbuf());
-            second.fail("test response failed");
+            ModuleBase::WARNING_QUIT("DFPT_RunSession", "test response failed");
         },
         ::testing::ExitedWithCode(1), "test response failed");
     EXPECT_NE(status().find("state Failed"), std::string::npos);
