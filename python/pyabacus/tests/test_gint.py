@@ -253,6 +253,29 @@ def test_meta_gga_fields_from_bloch_orbitals(meta_gga_fields):
         grid.cal_gint_tau(dm.astype(complex))
 
 
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_kinetic_density_at_orbital_cutoff(mixed_orbitals, device):
+    from pyabacus.ModuleGint import cuda_available
+
+    if device == "cuda" and not cuda_available():
+        pytest.skip("requires the CUDA Gint backend and a CUDA device")
+    mesh = (8, 2, 2)
+    grid = GridIntegrator(16*np.eye(3), [[0, 0, 0], [5, 0, 0]], [1, 0], mixed_orbitals, mesh, device=device)
+    # At x=6 Bohr the Si p gradient is at its tabulated endpoint and overlaps the H s gradient.
+    point = (3, 0, 0)
+    idx = np.ravel_multi_index(point, mesh)
+    tile = next(grid.tiles(np.prod(mesh), gradients=True))
+    si, h = [img for img in tile.images if img.translation == (0, 0, 0)]
+    expected = si.gradients[:, idx].sum(axis=1) @ h.gradients[:, idx, 0]
+    dm = np.zeros((grid.nao, grid.nao))
+    dm[:4, 4] = dm[4, :4] = 0.5
+    assert abs(expected) > 1e-9
+    assert grid.kinetic_density(dm)[point] == pytest.approx(expected, abs=1e-14)
+    rho, kinetic = grid.density_and_kinetic_density(dm)
+    assert rho[point] == pytest.approx(si.values[idx].sum() * h.values[idx, 0], abs=1e-14)
+    assert kinetic[point] == pytest.approx(expected, abs=1e-14)
+
+
 def test_external_meta_gga_libxc(meta_gga_fields):
     """Pass both public grid fields to the spin-polarized r2SCAN exchange functional."""
     import ctypes

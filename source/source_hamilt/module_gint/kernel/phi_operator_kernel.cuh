@@ -60,7 +60,7 @@ __global__ void set_phi_kernel(
         const bool exact_origin = (coord.x == 0.0 && coord.y == 0.0 && coord.z == 0.0);
 
         double dist = norm3d(coord.x, coord.y, coord.z);
-        if (dist < rcut[atom_type])
+        if (dist <= rcut[atom_type])
         {
             if (dist < 1.0E-9)
             {
@@ -153,7 +153,8 @@ __global__ void set_phi_dphi_kernel(
         const double3 rcoord = atom_rcoords[atom_id + pre_atoms_num];
         const double3 coord = make_double3(mgrid_pos.x - rcoord.x, mgrid_pos.y - rcoord.y, mgrid_pos.z - rcoord.z);
         double dist = norm3d(coord.x, coord.y, coord.z);
-        if (dist < rcut[atom_type])
+        // GintAtom includes the tabulated endpoint, whose derivative can be nonzero.
+        if (dist <= rcut[atom_type])
         {
             if (dist < 1.0E-9)
             {
