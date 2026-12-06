@@ -293,11 +293,59 @@ bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
     return true;
 }
 
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_one_block(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    std::complex<float> *psi,
+    const std::vector<int> &cols,
+    int l,
+    int nblk,
+    SmallSubspace &subspace);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::rayleigh_ritz(
+    std::complex<float> *psi,
+    float *eigenvalue,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::orthonormalize(std::complex<float> *psi);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_one_block(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    std::complex<double> *psi,
+    const std::vector<int> &cols,
+    int l,
+    int nblk,
+    SmallSubspace &subspace);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::rayleigh_ritz(
+    std::complex<double> *psi,
+    double *eigenvalue,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::orthonormalize(std::complex<double> *psi);
 #ifdef __CUDA
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_one_block(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    std::complex<float> *psi,
+    const std::vector<int> &cols,
+    int l,
+    int nblk,
+    SmallSubspace &subspace);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::rayleigh_ritz(
+    std::complex<float> *psi,
+    float *eigenvalue,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::orthonormalize(std::complex<float> *psi);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_one_block(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    std::complex<double> *psi,
+    const std::vector<int> &cols,
+    int l,
+    int nblk,
+    SmallSubspace &subspace);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::rayleigh_ritz(
+    std::complex<double> *psi,
+    double *eigenvalue,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::orthonormalize(std::complex<double> *psi);
 #endif
 
 } // namespace hsolver

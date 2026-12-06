@@ -269,11 +269,71 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     return true;
 }
 
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::collect_discarded_ritz(
+    const SmallSubspace &subspace,
+    const int kept_count,
+    const int valid_count,
+    OperatorBlock &candidates) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_candidate_complement(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op, const std::complex<float> *psi,
+    OperatorBlock &candidates) const;
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::recover_competing_ritz(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    std::complex<float> *psi,
+    float *eigenvalue,
+    const bool ordered_ritz,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band,
+    OperatorBlock &candidates);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::collect_discarded_ritz(
+    const SmallSubspace &subspace,
+    const int kept_count,
+    const int valid_count,
+    OperatorBlock &candidates) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_candidate_complement(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op, const std::complex<double> *psi,
+    OperatorBlock &candidates) const;
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::recover_competing_ritz(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    std::complex<double> *psi,
+    double *eigenvalue,
+    const bool ordered_ritz,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band,
+    OperatorBlock &candidates);
 #ifdef __CUDA
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::collect_discarded_ritz(
+    const SmallSubspace &subspace,
+    const int kept_count,
+    const int valid_count,
+    OperatorBlock &candidates) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_candidate_complement(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op, const std::complex<float> *psi,
+    OperatorBlock &candidates) const;
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::recover_competing_ritz(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    std::complex<float> *psi,
+    float *eigenvalue,
+    const bool ordered_ritz,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band,
+    OperatorBlock &candidates);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::collect_discarded_ritz(
+    const SmallSubspace &subspace,
+    const int kept_count,
+    const int valid_count,
+    OperatorBlock &candidates) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_candidate_complement(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op, const std::complex<double> *psi,
+    OperatorBlock &candidates) const;
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::recover_competing_ritz(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    std::complex<double> *psi,
+    double *eigenvalue,
+    const bool ordered_ritz,
+    std::vector<int> &active_cols,
+    const std::vector<double> &ethr_band,
+    OperatorBlock &candidates);
 #endif
 
 } // namespace hsolver

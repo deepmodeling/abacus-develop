@@ -268,11 +268,59 @@ bool DiagoPPCG<T, Device>::update_block_gradient(const T *psi, Real *eigenvalue,
     return candidates.empty();
 }
 
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::lock_epairs(
+    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::refine_stalled_residual(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    std::complex<float> *psi_in,
+    float *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const std::vector<int> &all_cols,
+    const int band_hint);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::compute_eigenpair_residual(
+    const float *eigenvalue);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_block_gradient(
+    const std::complex<float> *psi, float *eigenvalue, const std::vector<double> &ethr_band);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::lock_epairs(
+    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::refine_stalled_residual(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    std::complex<double> *psi_in,
+    double *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const std::vector<int> &all_cols,
+    const int band_hint);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::compute_eigenpair_residual(
+    const double *eigenvalue);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_block_gradient(
+    const std::complex<double> *psi, double *eigenvalue, const std::vector<double> &ethr_band);
 #ifdef __CUDA
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::lock_epairs(
+    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::refine_stalled_residual(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    std::complex<float> *psi_in,
+    float *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const std::vector<int> &all_cols,
+    const int band_hint);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::compute_eigenpair_residual(
+    const float *eigenvalue);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_block_gradient(
+    const std::complex<float> *psi, float *eigenvalue, const std::vector<double> &ethr_band);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::lock_epairs(
+    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::refine_stalled_residual(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    std::complex<double> *psi_in,
+    double *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const std::vector<int> &all_cols,
+    const int band_hint);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::compute_eigenpair_residual(
+    const double *eigenvalue);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_block_gradient(
+    const std::complex<double> *psi, double *eigenvalue, const std::vector<double> &ethr_band);
 #endif
 
 } // namespace hsolver

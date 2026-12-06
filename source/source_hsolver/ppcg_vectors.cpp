@@ -248,11 +248,147 @@ void DiagoPPCG<T, Device>::divide_by_preconditioner(
     }
 }
 
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>;
+template DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::DiagoPPCG(
+    const float &diag_thr,
+    const int &diag_iter_max,
+    const int &sbsize,
+    const int &rr_step);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::validate_input(
+    const std::complex<float> *psi_in,
+    const float *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const float *prec) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::apply_h(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    std::complex<float> *psi_in,
+    std::complex<float> *hpsi_out,
+    int ncol) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::apply_s(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    std::complex<float> *psi_in,
+    std::complex<float> *spsi_out,
+    int ncol) const;
+template float DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::gamma_dot(
+    const std::complex<float> *x, const std::complex<float> *y) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::gram(
+    const std::complex<float> *mat_a,
+    const std::complex<float> *mat_b,
+    int ncol_a,
+    int ncol_b,
+    std::vector<std::complex<float>> &out,
+    int ld_out) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::copy_cols(
+    const std::complex<float> *src, const std::vector<int> &cols, Workspace &dst) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::scatter_cols(
+    std::complex<float> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::divide_by_preconditioner(
+    const std::vector<int> &active_cols, const float *prec, Workspace &x) const;
+template DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::DiagoPPCG(
+    const double &diag_thr,
+    const int &diag_iter_max,
+    const int &sbsize,
+    const int &rr_step);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::validate_input(
+    const std::complex<double> *psi_in,
+    const double *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const double *prec) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::apply_h(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    std::complex<double> *psi_in,
+    std::complex<double> *hpsi_out,
+    int ncol) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::apply_s(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    std::complex<double> *psi_in,
+    std::complex<double> *spsi_out,
+    int ncol) const;
+template double DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::gamma_dot(
+    const std::complex<double> *x, const std::complex<double> *y) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::gram(
+    const std::complex<double> *mat_a,
+    const std::complex<double> *mat_b,
+    int ncol_a,
+    int ncol_b,
+    std::vector<std::complex<double>> &out,
+    int ld_out) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::copy_cols(
+    const std::complex<double> *src, const std::vector<int> &cols, Workspace &dst) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::scatter_cols(
+    std::complex<double> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::divide_by_preconditioner(
+    const std::vector<int> &active_cols, const double *prec, Workspace &x) const;
 #ifdef __CUDA
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>;
+template DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::DiagoPPCG(
+    const float &diag_thr,
+    const int &diag_iter_max,
+    const int &sbsize,
+    const int &rr_step);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::validate_input(
+    const std::complex<float> *psi_in,
+    const float *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const float *prec) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::apply_h(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    std::complex<float> *psi_in,
+    std::complex<float> *hpsi_out,
+    int ncol) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::apply_s(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    std::complex<float> *psi_in,
+    std::complex<float> *spsi_out,
+    int ncol) const;
+template float DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::gamma_dot(
+    const std::complex<float> *x, const std::complex<float> *y) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::gram(
+    const std::complex<float> *mat_a,
+    const std::complex<float> *mat_b,
+    int ncol_a,
+    int ncol_b,
+    std::vector<std::complex<float>> &out,
+    int ld_out) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::copy_cols(
+    const std::complex<float> *src, const std::vector<int> &cols, Workspace &dst) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::scatter_cols(
+    std::complex<float> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::divide_by_preconditioner(
+    const std::vector<int> &active_cols, const float *prec, Workspace &x) const;
+template DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::DiagoPPCG(
+    const double &diag_thr,
+    const int &diag_iter_max,
+    const int &sbsize,
+    const int &rr_step);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::validate_input(
+    const std::complex<double> *psi_in,
+    const double *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const double *prec) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::apply_h(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    std::complex<double> *psi_in,
+    std::complex<double> *hpsi_out,
+    int ncol) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::apply_s(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    std::complex<double> *psi_in,
+    std::complex<double> *spsi_out,
+    int ncol) const;
+template double DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::gamma_dot(
+    const std::complex<double> *x, const std::complex<double> *y) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::gram(
+    const std::complex<double> *mat_a,
+    const std::complex<double> *mat_b,
+    int ncol_a,
+    int ncol_b,
+    std::vector<std::complex<double>> &out,
+    int ld_out) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::copy_cols(
+    const std::complex<double> *src, const std::vector<int> &cols, Workspace &dst) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::scatter_cols(
+    std::complex<double> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::divide_by_preconditioner(
+    const std::vector<int> &active_cols, const double *prec, Workspace &x) const;
 #endif
 
 } // namespace hsolver

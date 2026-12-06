@@ -198,4 +198,68 @@ inline bool ppcg_contiguous_cols(const std::vector<int> &cols, int &first)
 
 } // namespace hsolver
 
+namespace hsolver
+{
+namespace
+{
+template <typename Real>
+void open_residual_trace(
+    std::ofstream &residual_trace,
+    std::streamoff &trace_id,
+    int ncol,
+    std::ostream &log)
+{
+    const char *residual_trace_path = std::getenv("ABACUS_PPCG_RESIDUAL_TRACE");
+    bool trace_writer = false;
+    if (residual_trace_path != nullptr)
+    {
+        const auto world = ModuleBase::world_comm_domain();
+        trace_writer = world.rank() == 0;
+    }
+    if (trace_writer)
+    {
+        // A single writer avoids file corruption when several MPI pools solve
+        // different k-points concurrently.
+        residual_trace.open(residual_trace_path, std::ios::out | std::ios::app | std::ios::ate);
+        if (residual_trace.is_open())
+        {
+            trace_id = residual_trace.tellp();
+        }
+        if (residual_trace)
+        {
+#ifdef _WIN32
+            char *full_path = ::_fullpath(nullptr, residual_trace_path, 0);
+#else
+            char *full_path = ::realpath(residual_trace_path, nullptr);
+#endif
+            if (full_path != nullptr)
+            {
+                const std::string trace_filename(full_path);
+                std::free(full_path);
+                log << "PPCG residual trace written: " << trace_filename << std::endl;
+            }
+            else
+            {
+                log << "WARNING: PPCG residual trace opened, but the full path could not be resolved: "
+                    << residual_trace_path << std::endl;
+            }
+            residual_trace << std::setprecision(std::numeric_limits<Real>::max_digits10);
+            // Preserve earlier k-points and SCF/ionic steps. The append offset
+            // identifies this solve without a global counter or persistent state.
+            if (trace_id == 0)
+            {
+                residual_trace << "iteration,stage,max_residual";
+                for (int ib = 0; ib < ncol; ++ib)
+                {
+                    residual_trace << ",eigenvalue_" << ib;
+                }
+                residual_trace << ",local_overlap_min,local_overlap_max,local_overlap_condition"
+                               << ",scf_iteration,kpoint,solve_id\n";
+            }
+        }
+    }
+}
+} // namespace
+} // namespace hsolver
+
 #endif

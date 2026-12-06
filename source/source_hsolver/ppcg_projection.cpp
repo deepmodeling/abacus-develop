@@ -215,11 +215,131 @@ void DiagoPPCG<T, Device>::insert_startup_gram_block(
     }
 }
 
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_against(
+    const std::complex<float> *basis,
+    const std::complex<float> *sbasis,
+    const std::complex<float> *hbasis,
+    const std::vector<int> &basis_cols,
+    Workspace &x,
+    Workspace &sx,
+    Workspace *hx,
+    const std::vector<int> &x_cols) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_search_directions(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    const std::complex<float> *psi,
+    const std::vector<int> &all_cols,
+    const std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::scale_to_unit_snorm(
+    Workspace &x,
+    Workspace &sx,
+    Workspace &hx,
+    const int ncols) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::hermitize_projected(
+    std::vector<std::complex<float>> &matrix, const int dim) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::insert_startup_gram_block(
+    const std::complex<float> *left,
+    const std::complex<float> *right,
+    const int row_count,
+    const int column_count,
+    const int row_offset,
+    const int column_offset,
+    const int matrix_dim,
+    std::vector<std::complex<float>> &matrix,
+    std::vector<std::complex<float>> &workspace) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_against(
+    const std::complex<double> *basis,
+    const std::complex<double> *sbasis,
+    const std::complex<double> *hbasis,
+    const std::vector<int> &basis_cols,
+    Workspace &x,
+    Workspace &sx,
+    Workspace *hx,
+    const std::vector<int> &x_cols) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_search_directions(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    const std::complex<double> *psi,
+    const std::vector<int> &all_cols,
+    const std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::scale_to_unit_snorm(
+    Workspace &x,
+    Workspace &sx,
+    Workspace &hx,
+    const int ncols) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::hermitize_projected(
+    std::vector<std::complex<double>> &matrix, const int dim) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::insert_startup_gram_block(
+    const std::complex<double> *left,
+    const std::complex<double> *right,
+    const int row_count,
+    const int column_count,
+    const int row_offset,
+    const int column_offset,
+    const int matrix_dim,
+    std::vector<std::complex<double>> &matrix,
+    std::vector<std::complex<double>> &workspace) const;
 #ifdef __CUDA
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_against(
+    const std::complex<float> *basis,
+    const std::complex<float> *sbasis,
+    const std::complex<float> *hbasis,
+    const std::vector<int> &basis_cols,
+    Workspace &x,
+    Workspace &sx,
+    Workspace *hx,
+    const std::vector<int> &x_cols) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_search_directions(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    const std::complex<float> *psi,
+    const std::vector<int> &all_cols,
+    const std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::scale_to_unit_snorm(
+    Workspace &x,
+    Workspace &sx,
+    Workspace &hx,
+    const int ncols) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::hermitize_projected(
+    std::vector<std::complex<float>> &matrix, const int dim) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::insert_startup_gram_block(
+    const std::complex<float> *left,
+    const std::complex<float> *right,
+    const int row_count,
+    const int column_count,
+    const int row_offset,
+    const int column_offset,
+    const int matrix_dim,
+    std::vector<std::complex<float>> &matrix,
+    std::vector<std::complex<float>> &workspace) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_against(
+    const std::complex<double> *basis,
+    const std::complex<double> *sbasis,
+    const std::complex<double> *hbasis,
+    const std::vector<int> &basis_cols,
+    Workspace &x,
+    Workspace &sx,
+    Workspace *hx,
+    const std::vector<int> &x_cols) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_search_directions(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    const std::complex<double> *psi,
+    const std::vector<int> &all_cols,
+    const std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::scale_to_unit_snorm(
+    Workspace &x,
+    Workspace &sx,
+    Workspace &hx,
+    const int ncols) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::hermitize_projected(
+    std::vector<std::complex<double>> &matrix, const int dim) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::insert_startup_gram_block(
+    const std::complex<double> *left,
+    const std::complex<double> *right,
+    const int row_count,
+    const int column_count,
+    const int row_offset,
+    const int column_offset,
+    const int matrix_dim,
+    std::vector<std::complex<double>> &matrix,
+    std::vector<std::complex<double>> &workspace) const;
 #endif
 
 } // namespace hsolver

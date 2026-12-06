@@ -52,55 +52,7 @@ double DiagoPPCG<T, Device>::diag(
     active_cols.reserve(ncol);
     std::ofstream residual_trace;
     std::streamoff trace_id = 0;
-    const char *residual_trace_path = std::getenv("ABACUS_PPCG_RESIDUAL_TRACE");
-    bool trace_writer = false;
-    if (residual_trace_path != nullptr)
-    {
-        const auto world = ModuleBase::world_comm_domain();
-        trace_writer = world.rank() == 0;
-    }
-    if (trace_writer)
-    {
-        // A single writer avoids file corruption when several MPI pools solve
-        // different k-points concurrently.
-        residual_trace.open(residual_trace_path, std::ios::out | std::ios::app | std::ios::ate);
-        if (residual_trace.is_open())
-        {
-            trace_id = residual_trace.tellp();
-        }
-        if (residual_trace)
-        {
-#ifdef _WIN32
-            char *full_path = ::_fullpath(nullptr, residual_trace_path, 0);
-#else
-            char *full_path = ::realpath(residual_trace_path, nullptr);
-#endif
-            if (full_path != nullptr)
-            {
-                const std::string trace_filename(full_path);
-                std::free(full_path);
-                log << "PPCG residual trace written: " << trace_filename << std::endl;
-            }
-            else
-            {
-                log << "WARNING: PPCG residual trace opened, but the full path could not be resolved: "
-                    << residual_trace_path << std::endl;
-            }
-            residual_trace << std::setprecision(std::numeric_limits<Real>::max_digits10);
-            // Preserve earlier k-points and SCF/ionic steps. The append offset
-            // identifies this solve without a global counter or persistent state.
-            if (trace_id == 0)
-            {
-                residual_trace << "iteration,stage,max_residual";
-                for (int ib = 0; ib < ncol; ++ib)
-                {
-                    residual_trace << ",eigenvalue_" << ib;
-                }
-                residual_trace << ",local_overlap_min,local_overlap_max,local_overlap_condition"
-                               << ",scf_iteration,kpoint,solve_id\n";
-            }
-        }
-    }
+    open_residual_trace<Real>(residual_trace, trace_id, ncol, log);
     const bool write_residual_trace = residual_trace.is_open() && residual_trace.good();
     int residual_trace_writer_count = write_residual_trace ? 1 : 0;
     reduce_pool_values(&residual_trace_writer_count, 1);
@@ -469,10 +421,51 @@ double DiagoPPCG<T, Device>::diag(
     record_residual(iter - 1, "final");
     return avg_iter;
 }
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>;
+template double DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::diag(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    int ld_psi,
+    int nband,
+    int dim,
+    std::complex<float> *psi_in,
+    float *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const float *prec,
+    std::ostream &log,
+    const PPCGTraceContext &trace_context);
+template double DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::diag(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    int ld_psi,
+    int nband,
+    int dim,
+    std::complex<double> *psi_in,
+    double *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const double *prec,
+    std::ostream &log,
+    const PPCGTraceContext &trace_context);
 #ifdef __CUDA
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>;
+template double DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::diag(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    int ld_psi,
+    int nband,
+    int dim,
+    std::complex<float> *psi_in,
+    float *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const float *prec,
+    std::ostream &log,
+    const PPCGTraceContext &trace_context);
+template double DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::diag(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    int ld_psi,
+    int nband,
+    int dim,
+    std::complex<double> *psi_in,
+    double *eigenvalue_in,
+    const std::vector<double> &ethr_band,
+    const double *prec,
+    std::ostream &log,
+    const PPCGTraceContext &trace_context);
 #endif
+
 } // namespace hsolver

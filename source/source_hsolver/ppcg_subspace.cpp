@@ -314,11 +314,91 @@ int DiagoPPCG<T, Device>::solve_small_generalized(const int dim, const int nstat
     return 0;
 }
 
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::build_startup_global_subspace(
+    const std::complex<float> *psi,
+    Workspace &w_active,
+    Workspace &sw_active,
+    Workspace &hw_active,
+    const int active_count,
+    SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_startup_global_subspace(
+    std::complex<float> *psi,
+    const Workspace &w_active,
+    const Workspace &sw_active,
+    const Workspace &hw_active,
+    const int active_count,
+    const SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::build_small_subspace(
+    const std::complex<float> *psi,
+    const std::vector<int> &cols,
+    int nblk,
+    SmallSubspace &subspace) const;
+template int DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::solve_small_generalized(
+    const int dim, const int nstates, SmallSubspace &subspace) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::build_startup_global_subspace(
+    const std::complex<double> *psi,
+    Workspace &w_active,
+    Workspace &sw_active,
+    Workspace &hw_active,
+    const int active_count,
+    SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_startup_global_subspace(
+    std::complex<double> *psi,
+    const Workspace &w_active,
+    const Workspace &sw_active,
+    const Workspace &hw_active,
+    const int active_count,
+    const SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::build_small_subspace(
+    const std::complex<double> *psi,
+    const std::vector<int> &cols,
+    int nblk,
+    SmallSubspace &subspace) const;
+template int DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::solve_small_generalized(
+    const int dim, const int nstates, SmallSubspace &subspace) const;
 #ifdef __CUDA
-template class DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>;
-template class DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::build_startup_global_subspace(
+    const std::complex<float> *psi,
+    Workspace &w_active,
+    Workspace &sw_active,
+    Workspace &hw_active,
+    const int active_count,
+    SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_startup_global_subspace(
+    std::complex<float> *psi,
+    const Workspace &w_active,
+    const Workspace &sw_active,
+    const Workspace &hw_active,
+    const int active_count,
+    const SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::build_small_subspace(
+    const std::complex<float> *psi,
+    const std::vector<int> &cols,
+    int nblk,
+    SmallSubspace &subspace) const;
+template int DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::solve_small_generalized(
+    const int dim, const int nstates, SmallSubspace &subspace) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::build_startup_global_subspace(
+    const std::complex<double> *psi,
+    Workspace &w_active,
+    Workspace &sw_active,
+    Workspace &hw_active,
+    const int active_count,
+    SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_startup_global_subspace(
+    std::complex<double> *psi,
+    const Workspace &w_active,
+    const Workspace &sw_active,
+    const Workspace &hw_active,
+    const int active_count,
+    const SmallSubspace &subspace);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::build_small_subspace(
+    const std::complex<double> *psi,
+    const std::vector<int> &cols,
+    int nblk,
+    SmallSubspace &subspace) const;
+template int DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::solve_small_generalized(
+    const int dim, const int nstates, SmallSubspace &subspace) const;
 #endif
 
 } // namespace hsolver
