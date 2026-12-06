@@ -21,7 +21,6 @@ scf_coulomb_all_ele
 scf_kspacing_gth
 relax_init_wfc_nao
 scf_init_wfc_nao_uks
-scf_pp_sg15_smallg_spin1
 scf_pp_sg15_smallg_spin2
 scf_pp_sg15_bspline
 scf_spin4_davsub
