@@ -27,29 +27,23 @@ void test_deepks<T>::check_phialpha_grid_zero_field()
     };
 
     const ModuleBase::Vector3<double> zero_A(0.0, 0.0, 0.0);
-    const auto compare_grid = [&](const int radial_grid_num, const int lebedev_grid_points) {
+    const auto compare_grid = [&](const int radial_grid_num, const int lebedev_grid_points)
+    {
         ComparisonStats stats;
         module_rt::SnapIntegrationOptions options;
         options.radial_grid_num = radial_grid_num;
         options.lebedev_grid_points = lebedev_grid_points;
 
         DeePKS_domain::iterate_ad1(
-            ucell,
-            Test_Deepks::GridD,
-            ORB,
-            false,
-            [&](const int iat,
-                const ModuleBase::Vector3<double>& tau0,
-                const int ibt,
-                const ModuleBase::Vector3<double>& tau1,
-                const int start,
-                const int nw_tot,
-                ModuleBase::Vector3<int> dR) {
+            ucell, Test_Deepks::GridD, ORB, false,
+            [&](const int iat, const ModuleBase::Vector3<double> &tau0, const int ibt,
+                const ModuleBase::Vector3<double> &tau1, const int start, const int nw_tot, ModuleBase::Vector3<int> dR)
+            {
                 const int T1 = ucell.iat2it[ibt];
-                const Atom* atom1 = &ucell.atoms[T1];
+                const Atom *atom1 = &ucell.atoms[T1];
 
-                auto all_indexes = ParaO.get_indexes_row(ibt);
-                auto col_indexes = ParaO.get_indexes_col(ibt);
+                std::vector<int> all_indexes = ParaO.get_indexes_row(ibt);
+                const std::vector<int> col_indexes = ParaO.get_indexes_col(ibt);
                 all_indexes.insert(all_indexes.end(), col_indexes.begin(), col_indexes.end());
                 std::sort(all_indexes.begin(), all_indexes.end());
                 all_indexes.erase(std::unique(all_indexes.begin(), all_indexes.end()), all_indexes.end());
@@ -63,28 +57,12 @@ void test_deepks<T>::check_phialpha_grid_zero_field()
                     const int M1 = (m1 % 2 == 0) ? -m1 / 2 : (m1 + 1) / 2;
 
                     std::vector<std::vector<std::complex<double>>> grid_nlm;
-                    module_rt::snap_phialpha_half_tddft(ORB,
-                                                        grid_nlm,
-                                                        tau1 * ucell.lat0,
-                                                        T1,
-                                                        L1,
-                                                        m1,
-                                                        N1,
-                                                        tau0 * ucell.lat0,
-                                                        zero_A,
-                                                        false,
-                                                        options);
+                    module_rt::snap_phialpha_half_tddft(
+                        ORB, grid_nlm, tau1 * ucell.lat0, T1, L1, m1, N1, tau0 * ucell.lat0, zero_A, false, options);
 
                     std::vector<std::vector<double>> tci_nlm;
                     const int T0_fixed = 0;
-                    overlap_orb_alpha_.snap(T1,
-                                            L1,
-                                            N1,
-                                            M1,
-                                            T0_fixed,
-                                            (tau0 - tau1) * ucell.lat0,
-                                            false,
-                                            tci_nlm);
+                    overlap_orb_alpha_.snap(T1, L1, N1, M1, T0_fixed, (tau0 - tau1) * ucell.lat0, false, tci_nlm);
 
                     if (grid_nlm.empty() || tci_nlm.empty() || grid_nlm[0].size() != tci_nlm[0].size())
                     {
@@ -112,15 +90,14 @@ void test_deepks<T>::check_phialpha_grid_zero_field()
                 }
             });
 
-        const char* instance = std::is_same<T, double>::value ? "gamma" : "multik";
-        std::cout << std::scientific << std::setprecision(12) << "phialpha " << instance << " grid "
-                  << radial_grid_num << "x" << lebedev_grid_points
-                  << ": max abs error = " << stats.max_real_diff
+        const char *instance = std::is_same<T, double>::value ? "gamma" : "multik";
+        std::cout << std::scientific << std::setprecision(12) << "phialpha " << instance << " grid " << radial_grid_num
+                  << "x" << lebedev_grid_points << ": max abs error = " << stats.max_real_diff
                   << " (reference = " << stats.reference_at_max_diff << ")"
                   << ", max reference = " << stats.max_reference_abs
                   << ", max imaginary magnitude = " << stats.max_imag_abs
-                  << ", max relative error (|reference| > 1e-8) = " << stats.max_relative_diff
-                  << std::defaultfloat << std::endl;
+                  << ", max relative error (|reference| > 1e-8) = " << stats.max_relative_diff << std::defaultfloat
+                  << std::endl;
 
         EXPECT_FALSE(stats.shape_mismatch) << "phialpha grid and two-center integration output shapes differ";
         EXPECT_GT(stats.compared, 0) << "No phialpha grid entries were compared";
@@ -149,10 +126,10 @@ template void test_deepks<double>::check_phialpha_grid_zero_field();
 template void test_deepks<std::complex<double>>::check_phialpha_grid_zero_field();
 
 template <typename T>
-void run_deepks_unit_phialpha_grid_zero_field(test_deepks<T>& test)
+void run_deepks_unit_phialpha_grid_zero_field(test_deepks<T> &test)
 {
     test.check_phialpha_grid_zero_field();
 }
 
-template void run_deepks_unit_phialpha_grid_zero_field<double>(test_deepks<double>& test);
-template void run_deepks_unit_phialpha_grid_zero_field<std::complex<double>>(test_deepks<std::complex<double>>& test);
+template void run_deepks_unit_phialpha_grid_zero_field<double>(test_deepks<double> &test);
+template void run_deepks_unit_phialpha_grid_zero_field<std::complex<double>>(test_deepks<std::complex<double>> &test);

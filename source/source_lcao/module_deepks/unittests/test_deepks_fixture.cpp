@@ -1,31 +1,22 @@
+#include "../../lcao_nonlocal_info.h"
+#include "deepks_mock_tdinfo.h"
 #include "deepks_test.h"
 #include "source_base/global_variable.h"
 #include "source_basis/module_nao/two_center_bundle.h"
 #include "source_cell/read_pp_ucell.h"
-#include "source_hamilt/module_xc/exx_info.h"
-#include "../../lcao_nonlocal_info.h"
-#include "source_io/module_parameter/parameter.h"
 #include "source_estate/param_update.h"
+#include "source_io/module_parameter/parameter.h"
 
 #include <gtest/gtest.h>
 
-Magnetism::Magnetism()
-{
-    this->tot_mag = 0.0;
-    this->abs_mag = 0.0;
-}
-Magnetism::~Magnetism()
-{
-}
-namespace GlobalC
-{
-Exx_Info exx_info;
-}
-
 class TestParameters
 {
-public:
-    static void init(int npol, bool gamma_only_local, int nlocal, int nspin)
+  public:
+    static void init(
+        int npol,
+        bool gamma_only_local,
+        int nlocal,
+        int nspin)
     {
         PARAM.sys.npol = npol;
         PARAM.sys.gamma_only_local = gamma_only_local;
@@ -109,12 +100,12 @@ void test_deepks<T>::count_ntype()
     {
         std::getline(ifs, x);
 
-        const char* typeOfWhitespaces = " \t\n\r\f\v";
+        const char *typeOfWhitespaces = " \t\n\r\f\v";
         x.erase(x.find_last_not_of(typeOfWhitespaces) + 1);
         x.erase(0, x.find_first_not_of(typeOfWhitespaces));
 
-        if (x == "LATTICE_CONSTANT" || x == "NUMERICAL_ORBITAL" || x == "LATTICE_VECTORS" || x == "ATOMIC_POSITIONS"
-            || x == "NUMERICAL_DESCRIPTOR")
+        if (x == "LATTICE_CONSTANT" || x == "NUMERICAL_ORBITAL" || x == "LATTICE_VECTORS" || x == "ATOMIC_POSITIONS" ||
+            x == "NUMERICAL_DESCRIPTOR")
         {
             break;
         }
@@ -190,10 +181,9 @@ void test_deepks<T>::setup_cell()
     const int nspin = this->nspin;
     const int symmetry = 0;
 
-    ucell.setup_cell("STRU", GlobalV::ofs_running, symmetry_prec, dfthalf_type, pseudo_dir, nspin,
-        basis_type, orbital_dir, init_wfc,
-        onsite_radius, deepks_setorb, rpa,
-        fixed_atoms, noncolin, calculation, esolver_type, symmetry);
+    ucell.setup_cell(
+        "STRU", GlobalV::ofs_running, symmetry_prec, dfthalf_type, pseudo_dir, nspin, basis_type, orbital_dir, init_wfc,
+        onsite_radius, deepks_setorb, rpa, fixed_atoms, noncolin, calculation, esolver_type, symmetry);
 
     const std::string global_out_dir = "./";
     const bool out_element_info = this->out_element_info;
@@ -211,7 +201,10 @@ void test_deepks<T>::setup_cell()
     const double nelec = 0.0;
     const double nupdown = 0.0;
 
-    auto atoms_info = unitcell::read_pseudo(GlobalV::ofs_running, ucell, pseudo_dir, global_out_dir, out_element_info, dft_functional, lspinorb, pseudo_rcut, soc_lambda, nspin, npol, basis_type, esolver_type, init_wfc, nbands, two_fermi, nelec_delta, smearing_method, ks_solver, bndpar, nelec, nupdown);
+    const AtomsInfoResult atoms_info = unitcell::read_pseudo(
+        GlobalV::ofs_running, ucell, pseudo_dir, global_out_dir, out_element_info, dft_functional, lspinorb,
+        pseudo_rcut, soc_lambda, nspin, npol, basis_type, esolver_type, init_wfc, nbands, two_fermi, nelec_delta,
+        smearing_method, ks_solver, bndpar, nelec, nupdown);
 
     this->nlocal = atoms_info.nlocal;
     this->nbands = atoms_info.nbands;
@@ -224,18 +217,12 @@ void test_deepks<T>::setup_cell()
 template <typename T>
 void test_deepks<T>::prep_neighbour()
 {
-    double search_radius = atom_arrange::set_sr_NL(GlobalV::ofs_running,
-                                                   this->out_level,
-                                                   ORB.get_rcutmax_Phi(),
-                                                   ucell.infoNL->get_rcutmax_Beta(),
-                                                   this->gamma_only_local);
+    double search_radius = atom_arrange::set_sr_NL(
+        GlobalV::ofs_running, this->out_level, ORB.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(),
+        this->gamma_only_local);
 
-    atom_arrange::search(this->search_pbc,
-                         GlobalV::ofs_running,
-                         Test_Deepks::GridD,
-                         ucell,
-                         search_radius,
-                         this->test_atom_input);
+    atom_arrange::search(
+        this->search_pbc, GlobalV::ofs_running, Test_Deepks::GridD, ucell, search_radius, this->test_atom_input);
 }
 
 template <typename T>
@@ -247,7 +234,8 @@ void test_deepks<T>::set_orbs(const bool use_modern_orbital_reader)
         TwoCenterBundle two_center_bundle;
         two_center_bundle.build_orb(ucell.ntype, ucell.orbital_fn.data(), this->orbital_dir);
         two_center_bundle.build_alpha(this->deepks_setorb, &file_alpha);
-        two_center_bundle.to_LCAO_Orbitals(ORB, lcao_ecut, lcao_dk, lcao_dr, lcao_rmax, this->out_element_info, this->cal_force);
+        two_center_bundle.to_LCAO_Orbitals(
+            ORB, lcao_ecut, lcao_dk, lcao_dr, lcao_rmax, this->out_element_info, this->cal_force);
 
         // Feed both integration paths with data from the same modern read.
         orb_ = *two_center_bundle.orb_;
@@ -255,21 +243,10 @@ void test_deepks<T>::set_orbs(const bool use_modern_orbital_reader)
     }
     else
     {
-        ORB.init(GlobalV::ofs_running,
-                 ucell.ntype,
-                 this->orbital_dir,
-                 ucell.orbital_fn.data(),
-                 ucell.descriptor_file,
-                 ucell.lmax,
-                 lcao_ecut,
-                 lcao_dk,
-                 lcao_dr,
-                 lcao_rmax,
-                 this->deepks_setorb,
-                 out_mat_r,
-                 this->out_element_info,
-                 this->cal_force,
-                 my_rank);
+        ORB.init(
+            GlobalV::ofs_running, ucell.ntype, this->orbital_dir, ucell.orbital_fn.data(), ucell.descriptor_file,
+            ucell.lmax, lcao_ecut, lcao_dk, lcao_dr, lcao_rmax, this->deepks_setorb, out_mat_r, this->out_element_info,
+            this->cal_force, my_rank);
 
         orb_.build(ntype, ucell.orbital_fn.data());
         alpha_.build(1, &file_alpha);
@@ -280,9 +257,10 @@ void test_deepks<T>::set_orbs(const bool use_modern_orbital_reader)
     const bool lspinorb = false;
     const int nspin = this->nspin;
 
-    auto* lcao_nl = new LCAONonlocalInfo();
-    lcao_nl->setupNonlocal(ucell.ntype, ucell.atoms, GlobalV::ofs_running, ORB,
-                           basis_type, out_element_info, lspinorb, nspin, GlobalV::MY_RANK);
+    LCAONonlocalInfo *lcao_nl = new LCAONonlocalInfo();
+    lcao_nl->setupNonlocal(
+        ucell.ntype, ucell.atoms, GlobalV::ofs_running, ORB, basis_type, out_element_info, lspinorb, nspin,
+        GlobalV::MY_RANK);
     ucell.infoNL.reset(lcao_nl);
 
     double rmax = std::max(orb_.rcut_max(), alpha_.rcut_max());
@@ -312,20 +290,9 @@ void test_deepks<T>::setup_kpt()
     const double koffset[3] = {0.0, 0.0, 0.0};
     const std::string kpoint_file = "KPT";
 
-    this->kv.set(ucell,
-                 ucell.symm,
-                 kpoint_file,
-                 this->nspin,
-                 ucell.G,
-                 ucell.latvec,
-                 GlobalV::ofs_running,
-                 GlobalV::ofs_warning,
-                 use_ibz,
-                 global_out_dir,
-                 gamma_only_local,
-                 kspacing,
-                 kmesh_type,
-                 koffset);
+    this->kv.set(
+        ucell, ucell.symm, kpoint_file, this->nspin, ucell.G, ucell.latvec, GlobalV::ofs_running, GlobalV::ofs_warning,
+        use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset);
 }
 
 template class test_deepks<double>;
