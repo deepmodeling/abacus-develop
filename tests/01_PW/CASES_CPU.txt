@@ -22,7 +22,6 @@ scf_kspacing_gth
 relax_init_wfc_nao
 scf_init_wfc_nao_uks
 scf_pp_sg15_smallg_spin2
-scf_pp_sg15_bspline
 scf_spin4_davsub
 scf_noncollinear_davsub
 scf_noncollinear_gga_grad2
@@ -99,7 +98,7 @@ scf_brav_baco
 scf_brav_fco_elec_minus
 scf_brav_bco_smear_mv
 scf_brav_sm_mix_plain
-scf_brav_bacm
+scf_brav_bacm_bspline
 scf_brav_triclinic
 relax_dftu_spin2
 relax_dftu_spin4
