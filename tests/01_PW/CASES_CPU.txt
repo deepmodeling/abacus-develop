@@ -126,6 +126,8 @@ relax_dftu_spin2
 relax_dftu_spin4
 scf_deltaspin2
 scf_deltaspin4
+# scf_deltaspin4_dir  # BUG: direction_only mode prints [GRAD-DECAY] nu_change=0 warnings and convergence stalls (reference not regenerated for Ni)
+nscf_deltaspin4_dftu
 nscf_hse_same
 nscf_hse_path
 scf_pcc_0d
@@ -139,3 +141,4 @@ relax_sccs
 scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
 dfpt_si_g
+dfpt_si_g_symm

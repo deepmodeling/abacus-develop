@@ -50,6 +50,9 @@ void cal_gvepsl(const int nat,
                 const torch::Tensor& gdmepsl,
                 torch::Tensor& gvepsl,
                 const int rank);
+
+// For deepks_grad: generate the virial metric A^T A with A = flat(gvepsl).
+void cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor &gvepsl_square);
 } // namespace DeePKS_domain
 #endif
 #endif

@@ -155,30 +155,9 @@ void Plus_U_Base::init_base(
     }
     else
     {
-        if (init_chg == "file")
-        {
-            // Only the current compact restart output is supported.
-            const std::vector<std::string> candidates = {"occ_mat.txt", "OCC/occ_mat.txt"};
-            const std::string readin_fn = DFTU_BASE::find_first_existing_file(global_readin_dir, candidates);
-            if (readin_fn.empty())
-            {
-                ModuleBase::WARNING_QUIT(
-                    "Plus_U_Base::init_base", "init_chg is set to file but no occupation-matrix file "
-                                              "found in " +
-                                                  global_readin_dir +
-                                                  ". Tried: occ_mat.txt, OCC/occ_mat.txt. Please do an scf "
-                                                  "calculation first.");
-            }
-            DFTU_BASE::read_occup_m(cell, this->occmat_, this->l_channel, readin_fn, nspin, npol, soc_layout);
-#ifdef __MPI
-            DFTU_BASE::local_occup_bcast(cell, this->occmat_, this->l_channel);
-#endif
-            this->set_occmat_ready();
-        }
-        else
-        {
-            this->occmat_.zero(cell, this->l_channel);
-        }
+        // init_occ_mat == 0: no file is read regardless of init_chg.
+        // The user must set init_occ_mat explicitly to reuse a saved matrix.
+        this->occmat_.zero(cell, this->l_channel);
     }
 
     ModuleBase::Memory::record("Plus_U_Base::occ_mat", sizeof(double) * num_locale);

@@ -13,6 +13,7 @@ relax_method      bfgs
 
 # Self-Consistent Field
 basis_type        pw
+ks_solver         cg
 nbands            8
 symmetry          1
 pw_seed           1

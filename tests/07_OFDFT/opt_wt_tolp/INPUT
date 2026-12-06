@@ -21,3 +21,4 @@ of_tolp           1e-7
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg

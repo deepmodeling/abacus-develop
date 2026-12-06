@@ -11,7 +11,6 @@ read_file_dir     ./
 #Parameters (2.Iteration)
 ecutwfc           20
 scf_thr           1e-8
-scf_nmax          100
 pw_diag_nmax      30
 
 init_chg          file
@@ -20,6 +19,7 @@ out_dos           1
 
 #Parameters (3.Basis)
 basis_type        pw
+ks_solver         cg
 
 #Parameters (4.Smearing)
 smearing_method   gauss

@@ -32,9 +32,9 @@ addtest(TARGET MODULE_IO_parse_command_line_test
 
 addtest(TARGET MODULE_IO_spin_tag SOURCES test_spin_tag.cpp)
 
-addtest(
-  TARGET MODULE_IO_dftu_dc_check
-  SOURCES test_dftu_dc_check.cpp ../../source_lcao/module_dftu/dftu_dc_check.cpp)
+addtest(TARGET MODULE_IO_dftu_dc_check
+        SOURCES test_dftu_dc_check.cpp
+                ../../source_lcao/module_dftu/dftu_dc_check.cpp)
 
 addtest(TARGET MODULE_IO_libxc_r_suffix
         SOURCES test_libxc_r_suffix.cpp ../module_chgpot/libxc_r_suffix.cpp)
@@ -67,6 +67,9 @@ foreach(
         duplicate_string_eof
         invalid_value
         invalid_dependency
+        md_force_conflict
+        bse_requirement_conflict
+        md_force_default
         unsupported_libxc_cuda
         dftu_default
         dftu_fll
@@ -84,6 +87,10 @@ foreach(
         out_mat_p_invalid_boolean
         out_mat_p_invalid_precision
         out_mat_p_extra_token
+        out_mat_exx_empty
+        out_mat_exx_invalid_boolean
+        out_mat_exx_invalid_precision
+        out_mat_exx_extra_token
         valid)
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
     continue()
@@ -364,14 +371,31 @@ add_test(
 if(ENABLE_LIBRI)
   addtest(
     TARGET MODULE_IO_restart_exx_csr_test
-    LIBS parameter base device
+    LIBS parameter base device hcontainer
     SOURCES test_restart_exx_csr.cpp
-            ../module_restart/restart_exx_csr.cpp
+            $<$<BOOL:${ENABLE_MPI}>:../../source_base/test/mpi_test_main.cpp>
+            ../../source_lcao/spar_hsr.cpp
+            ../../source_estate/module_pot/td_field.cpp
+            ../../source_estate/module_pot/td_field_profiles.cpp
+            ../../source_estate/module_pot/td_field_manager.cpp
+            ../module_hs/restart_exx_csr.cpp
             ../module_hs/hs_sparse_io.cpp
             ../module_hs/lat_r_csr.cpp
             ../../source_cell/ucell_io.cpp
             ../../source_basis/module_ao/parallel_orbitals.cpp
             tmp_mocks.cpp)
+
+  add_test(
+    NAME MODULE_IO_restart_exx_csr_test_parallel
+    COMMAND mpirun -np 2 "$<TARGET_FILE:MODULE_IO_restart_exx_csr_test>"
+            --gtest_filter=RestartExxCsrMpi.*
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+  add_test(
+    NAME MODULE_IO_restart_exx_csr_test_parallel4
+    COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_IO_restart_exx_csr_test>"
+            --gtest_filter=RestartExxCsrMpi.NonCollinearCsrRoundTrip
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
 addtest(TARGET MODULE_IO_write_elf_logic_test SOURCES test_write_elf_logic.cpp)

@@ -1,7 +1,7 @@
 nscf_out_pot
 scf_out_elf
 #scf_out_ldos
-#scf_out_chg_tau
+scf_out_chg_tau
 001_PW_UPF100_Al
 002_PW_UPF100_RAPPE_Fe
 003_PW_UPF100_USPP_Fe
@@ -115,6 +115,7 @@ scf_brav_bco_smear_mv
 #relax_dftu_spin4
 scf_deltaspin2
 scf_deltaspin4
+nscf_deltaspin4_dftu
 # Disabled until the CUDA CI build provides libxc.
 #nscf_hse_same
 #nscf_hse_path
