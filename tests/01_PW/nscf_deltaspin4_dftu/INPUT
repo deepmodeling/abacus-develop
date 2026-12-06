@@ -16,7 +16,7 @@ nbands            40
 symmetry          0
 
 #Parameters (3.Iteration)
-scf_thr           1.0e-6
+scf_thr           1.0e-10
 scf_nmax          1    # scf: change to 50 (nscf runs 1 step only, scf needs enough steps to converge)
 ks_solver         dav_subspace
 mixing_type       broyden
