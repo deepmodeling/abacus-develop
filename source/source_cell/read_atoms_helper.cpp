@@ -419,15 +419,19 @@ bool parse_atom_properties(std::ifstream& ifpos,
                           ModuleBase::Vector3<int>& mv,
                           bool& input_vec_mag,
                           bool& input_angle_mag,
-                          bool& set_element_mag_zero,
-                          bool& input_lambda,
-                          bool& input_sc,
-                          bool& input_mag,
-                          bool& input_angle1,
-                          bool& input_angle2,
-                          bool& input_m,
-                          bool& input_v)
+                          bool& set_element_mag_zero)
 {
+    // Per-atom duplicate-detection flags for the optional properties below.
+    // They are only consumed inside this function, so they stay local to the
+    // call instead of inflating the signature.
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
+
     std::string tmpid;
     if (ifpos.fail())
     {
