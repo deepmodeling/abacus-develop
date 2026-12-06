@@ -54,7 +54,7 @@ relax_cell_fix_abc
 relax_cell_fix_ac
 relax_cell_move
 scf_cg_plain_sym_off
-scf_symm_LiRh
+scf_dav_symm
 scf_in_chgdat
 scf_elec_add
 scf_elec_minus
@@ -91,7 +91,7 @@ md_chg_extrap_second
 #scf_scan  # DISABLED: SCAN functional not yet validated on GPU
 #scf_scan_spin2  # DISABLED: SCAN functional not yet validated on GPU
 #scf_scan_nz_skip  # DISABLED: SCAN functional not yet validated on GPU
-#scf_cg_single  # DISABLED: single-precision run requires device==cpu
+#scf_cg_float  # DISABLED: single-precision run requires device==cpu
 scf_half
 scf_kspacing_shift
 scf_brav_sc_smear_fd
