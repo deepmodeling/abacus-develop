@@ -1,3 +1,0 @@
-DFT-1/2 method in PW basis, soc off
-System Li; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=50, ks_solver=dav, smearing_method=gauss, mixing_type=broyden.
-Files - refs: result.ref.
