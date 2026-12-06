@@ -77,6 +77,9 @@ class ElecStatePW : public ElecState
     //! calcualte rho for each k
     void rhoBandK(const psi::Psi<T, Device>& psi);
 
+    //! Interpolate kinetic-energy density from the smooth grid to the density grid.
+    void tau_to_dense();
+
     //! add to the charge density in reciprocal space the part which is due to the US augmentation.
     void add_usrho(const psi::Psi<T, Device>& psi);
 
