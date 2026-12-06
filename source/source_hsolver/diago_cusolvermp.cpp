@@ -101,6 +101,18 @@ CusolvermpContextScope::~CusolvermpContextScope()
 #endif
 
 template <typename T>
+static void solve_eigenproblem(Diag_CusolverMP_gvd<T>& solver,
+                               T* h,
+                               T* s,
+                               typename GetTypeReal<T>::type* eigenvalues,
+                               T* eigenvectors)
+{
+    ModuleBase::timer::start("DiagoCusolverMP", "Diag_CusolverMP_gvd");
+    solver.generalized_eigenvector(h, s, eigenvalues, eigenvectors);
+    ModuleBase::timer::end("DiagoCusolverMP", "Diag_CusolverMP_gvd");
+}
+
+template <typename T>
 void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
                               ModuleBase::MatrixBlock<T>& s_mat,
                               psi::Psi<T>& psi,
@@ -111,21 +123,16 @@ void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
     std::vector<Real> eigen(this->nlocal, 0.0);
     std::vector<T> eigenvectors(h_mat.row * h_mat.col);
 
-    const auto solve = [&](Diag_CusolverMP_gvd<T>& es) {
-        ModuleBase::timer::start("DiagoCusolverMP", "Diag_CusolverMP_gvd");
-        es.generalized_eigenvector(h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
-        ModuleBase::timer::end("DiagoCusolverMP", "Diag_CusolverMP_gvd");
-    };
 #ifndef __USE_CAL
     if (driver_active)
     {
-        solve(get_solver(h_mat));
+        solve_eigenproblem(get_solver(h_mat), h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
     }
     else
 #endif
     {
         Diag_CusolverMP_gvd<T> es(MPI_COMM_WORLD, h_mat.row, h_mat.col, h_mat.desc);
-        solve(es);
+        solve_eigenproblem(es, h_mat.p, s_mat.p, eigen.data(), eigenvectors.data());
     }
     const int inc = 1;
     BlasConnector::copy(this->nbands, eigen.data(), inc, eigenvalue_in, inc);
