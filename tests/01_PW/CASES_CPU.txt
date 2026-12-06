@@ -27,7 +27,6 @@ scf_pp_sg15_smallg_spin1
 scf_pp_sg15_smallg_spin2
 scf_pp_sg15_bspline
 scf_spin4_davsub
-scf_afm
 scf_noncollinear_davsub
 scf_noncollinear_gga_grad2
 scf_Al100_kspace3
