@@ -531,7 +531,8 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
             fname = global_out_dir + fname;
             const double efermi_eV = eferm.get_efval(ispin) * ModuleBase::Ry_to_eV;
             write_hcontainer_csr(
-                fname, ucell, precision, &hr_compact, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true);
+                fname, ucell, precision, &hr_compact, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true,
+                false, 1.0, 0.0);
             ModuleIO::write_matrix_notice(ofs_running, "H(R) compact", ispin, nspin, fname);
         }
     }
@@ -544,7 +545,8 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
     {
         const std::string s_fname = global_out_dir + sr_gen_fname(numbered, istep, 1);
         write_hcontainer_csr(
-            s_fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false);
+            s_fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false,
+            false, 1.0, 0.0);
         ModuleIO::write_matrix_notice(ofs_running, "S(R)", s_fname);
     }
 }
