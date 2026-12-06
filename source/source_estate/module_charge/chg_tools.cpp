@@ -229,7 +229,7 @@ void non_linear_core_correction(const NlcCtx& ctx,
         for (int igl = igl_beg; igl < igl_end;igl++)
         {
             gx = sqrt(gg_uniq[igl] * tpiba2);
-            ModuleBase::Sphbes::Spherical_Bessel(mesh, r, gx, 0, aux);
+            ModuleBase::Sphbes::sphbesj(mesh, r, gx, 0, aux);
             for (int ir = 0;ir < mesh; ir++)
             {
                 aux [ir] = r[ir] * r[ir] * rhoc [ir] * aux [ir];
@@ -398,7 +398,7 @@ double core_charge_form_factor(int mesh,
 {
     // radial FT: rho_core~(k) = 4pi/Omega * Int r^2 rho_atc(r) j0(kr) dr;
     // scratch is caller-owned and refilled here (no per-call allocation)
-    ModuleBase::Sphbes::Spherical_Bessel(mesh, r, k, 0, scratch.data());
+    ModuleBase::Sphbes::sphbesj(mesh, r, k, 0, scratch.data());
     for (int ir = 0; ir < mesh; ++ir)
     {
         scratch[ir] = r[ir] * r[ir] * rho_atc[ir] * scratch[ir];
