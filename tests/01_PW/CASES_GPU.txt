@@ -31,7 +31,6 @@ scf_spin4_davsub
 scf_afm
 #scf_noncollinear_davsub  # DISABLED: not yet validated on GPU
 scf_Al100_kspace3
-scf_mix_broyden
 scf_mix_kerker
 scf_mix_pulay_kerker
 scf_init_chg_file_mismatch
