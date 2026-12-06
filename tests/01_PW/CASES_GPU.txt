@@ -2,7 +2,7 @@ nscf_out_pot
 scf_out_elf
 #scf_out_ldos  # DISABLED: not yet validated on GPU
 scf_out_chg_tau
-scf_pp_upf100
+scf_k_cont_upf100
 scf_pp_upf100_rappe
 scf_pp_upf100_uspp
 scf_pp_upf201
