@@ -1619,6 +1619,8 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.category = "Output information";
         item.type = "Boolean";
         item.description = "Whether to print the band-decomposed energy of each Hamiltonian term in the files eband_kin.txt, eband_vl.txt, eband_vnl.txt, eband_hart.txt and eband_vxc.txt under the output directory. With out_app_flag = 2 each written step gets its own file with a g{step} suffix (for example eband_king2.txt), while modes 0/1 reuse the fixed names (mode 0 truncates, mode 1 appends one frame per written step). Each file starts with comment lines giving the ABACUS version, the timestamp, the ionic step and total energy, the expectation-value formula, and the units. The terms include the kinetic, pseudopotential (local + nonlocal), Hartree and exchange-correlation (including exact exchange if calculated).";
+        item.description += " With TB09, the header reports Energy: N/A. This decomposition is unavailable with "
+                            "tb09_augmentation atom, fit or full.";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao");

@@ -1,5 +1,6 @@
 #include "read_input.h"
 #include "availability_validator.h"
+#include "tb09_augmentation_mode.h"
 #ifdef __MPI
 #include "source_base/parallel_common.h"
 #endif
@@ -598,6 +599,23 @@ std::string ReadInput::prepare_input(Parameter& param)
     this->normalize_out_eband_alias(param);
     this->normalize_td_output_frequency(param);
     this->normalize_dm_output_options(param);
+
+    const Input_para& inp = param.input;
+    if (FmtCore::upper(inp.dft_functional) == "TB09")
+    {
+        if (inp.ks_solver == "pexsi" && inp.gamma_only && inp.nspin == 2)
+        {
+            errors += "TB09 does not support ks_solver pexsi with gamma_only 1 and nspin 2. "
+                      "Choose a diagonalization solver.\n";
+        }
+        if (TB09::has_one_center(inp.tb09_augmentation)
+            && (inp.out_mat_xc[0] || inp.out_eband || inp.out_mat_vxck[0] || inp.out_mat_xc2[0]))
+        {
+            errors += "One-center TB09 cannot export a complete XC matrix or band decomposition with "
+                      "out_mat_xc, out_eband, out_mat_vxck or out_mat_xc2. "
+                      "Use out_hsr to export the full Hamiltonian and overlap.\n";
+        }
+    }
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different

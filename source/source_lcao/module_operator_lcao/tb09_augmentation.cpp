@@ -939,69 +939,98 @@ void TB09Augmentation::mix_collinear_density(Charge_Mixing& charge_mixer, int hi
 {
     // packed still contains the unmixed output of project_all. Use the actual
     // charge mixer's affine weights before the new local potential is built.
-    auto& state = *impl_;
+    Impl& state = *impl_;
+    std::string mixing_error;
     if (state.rank == 0)
     {
-        const int step = charge_mixer.charge_history_length();
-        if (step != history_before)
+        try
         {
-            auto& history = state.collinear_history;
-            const auto& config = charge_mixer.get_mixing_config();
-            auto& mixer = *charge_mixer.get_mixing();
-            const int size = static_cast<int>(state.packed.size());
-            if (!history.data) mixer.init_mixing_data(history, size, sizeof(double));
-            if (step == 1) history.reset();
-            if (history.ndim_history + 1 != step)
-                ModuleBase::WARNING_QUIT("TB09 collinear mixing", "Charge and projector histories are out of sync.");
-            for (size_t a = 0; a < state.sites.size(); ++a)
+            const int step = charge_mixer.charge_history_length();
+            if (step != history_before)
             {
-                const auto& input = state.sites[a].occupation;
-                const size_t plane = input.size() / 2;
-                const size_t offset = state.offsets[a];
-                for (size_t k = 0; k < plane; ++k)
+                Base_Mixing::Mixing_Data& history = state.collinear_history;
+                const MixingConfig& config = charge_mixer.get_mixing_config();
+                Base_Mixing::Mixing& mixer = *charge_mixer.get_mixing();
+                const int size = static_cast<int>(state.packed.size());
+                if (!history.data)
                 {
-                    const double charge_step = config.mixing_beta * state.previous_projector_residual[offset+k];
-                    const double spin_step = config.mixing_beta_mag * state.previous_projector_residual[offset+plane+k];
-                    state.packed[offset+k] = input[k] + charge_step + spin_step;
-                    state.packed[offset+plane+k] = input[plane+k] + charge_step - spin_step;
+                    mixer.init_mixing_data(history, size, sizeof(double));
+                }
+                if (step == 1)
+                {
+                    history.reset();
+                }
+                if (history.ndim_history + 1 != step)
+                {
+                    throw std::runtime_error("Charge and projector histories are out of sync.");
+                }
+                // Save a convex spin-density step in case extrapolation leaves
+                // the cone of physical density matrices.
+                std::vector<double> feasible(size);
+                const double beta = std::max(0.0, std::min({1.0, config.mixing_beta, config.mixing_beta_mag}));
+                for (size_t a = 0; a < state.sites.size(); ++a)
+                {
+                    const std::vector<double>& input = state.sites[a].occupation;
+                    const size_t plane = input.size() / 2;
+                    const size_t offset = state.offsets[a];
+                    for (size_t k = 0; k < plane; ++k)
+                    {
+                        const double q = state.previous_projector_residual[offset + k];
+                        const double m = state.previous_projector_residual[offset + plane + k];
+                        const double charge_step = config.mixing_beta * q;
+                        const double spin_step = config.mixing_beta_mag * m;
+                        state.packed[offset + k] = input[k] + charge_step + spin_step;
+                        state.packed[offset + plane + k] = input[plane + k] + charge_step - spin_step;
+                        feasible[offset + k] = input[k] + beta * (q + m);
+                        feasible[offset + plane + k] = input[plane + k] + beta * (q - m);
+                    }
+                }
+                history.push(state.packed.data());
+                mixer.mix_data(history, state.packed.data());
+                if (!state.positive_spin_occupations(state.packed))
+                {
+                    if (!state.positive_spin_occupations(feasible))
+                    {
+                        throw std::runtime_error("Projected input and output have no physical linear mixing step.");
+                    }
+                    double fraction = 1.0;
+                    while (!state.positive_spin_occupations(state.packed) && fraction > 1e-12)
+                    {
+                        fraction *= 0.5;
+                        for (int k = 0; k < size; ++k)
+                        {
+                            state.packed[k] = 0.5 * (state.packed[k] + feasible[k]);
+                        }
+                    }
+                    if (!state.positive_spin_occupations(state.packed))
+                    {
+                        state.packed = feasible;
+                    }
+                    std::cout << " TB09 onsite density positivity line search, fraction " << fraction << '\n';
+                }
+                if (step == 1)
+                {
+                    std::cout << " TB09 collinear onsite occupations share charge-mixing history.\n";
                 }
             }
-            history.push(state.packed.data());
-            // Save a convex spin-density step in case extrapolation leaves
-            // the cone of physical density matrices.
-            std::vector<double> feasible(size);
-            const double beta = std::max(0.0, std::min({1.0, config.mixing_beta, config.mixing_beta_mag}));
-            for (size_t a=0; a<state.sites.size(); ++a)
-            {
-                const auto& input=state.sites[a].occupation;
-                const size_t offset=state.offsets[a], plane=input.size()/2;
-                for (size_t k=0; k<plane; ++k)
-                {
-                    const double q=state.previous_projector_residual[offset+k];
-                    const double m=state.previous_projector_residual[offset+plane+k];
-                    feasible[offset+k]=input[k]+beta*(q+m);
-                    feasible[offset+plane+k]=input[plane+k]+beta*(q-m);
-                }
-            }
-            mixer.mix_data(history, state.packed.data());
-            if (!state.positive_spin_occupations(state.packed))
-            {
-                if (!state.positive_spin_occupations(feasible))
-                    ModuleBase::WARNING_QUIT("TB09 collinear mixing", "Projected input and output have no physical linear mixing step.");
-                double fraction=1.;
-                while (!state.positive_spin_occupations(state.packed) && fraction>1e-12)
-                {
-                    fraction*=0.5;
-                    for (int k=0;k<size;++k) state.packed[k]=0.5*(state.packed[k]+feasible[k]);
-                }
-                if (!state.positive_spin_occupations(state.packed)) state.packed=feasible;
-                std::cout << " TB09 onsite density positivity line search, fraction " << fraction << '\n';
-            }
-            if (step == 1) std::cout << " TB09 collinear onsite occupations share charge-mixing history.\n";
+        }
+        catch (const std::exception& error)
+        {
+            mixing_error = error.what();
         }
     }
 #ifdef __MPI
-    Parallel_Common::bcast_double(state.packed.data(), static_cast<int>(state.packed.size()));
+    // All ranks must learn of a root-side failure before the data broadcast.
+    Parallel_Common::bcast_string(mixing_error);
+#endif
+    if (!mixing_error.empty())
+    {
+        ModuleBase::WARNING_QUIT("TB09 collinear mixing", mixing_error);
+        return;
+    }
+#ifdef __MPI
+    const int packed_size = static_cast<int>(state.packed.size());
+    Parallel_Common::bcast_double(state.packed.data(), packed_size);
 #endif
     for (size_t a=0; a<state.sites.size(); ++a)
         std::copy(state.packed.begin()+state.offsets[a], state.packed.begin()+state.offsets[a+1],

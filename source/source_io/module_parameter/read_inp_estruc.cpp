@@ -314,6 +314,7 @@ Then the user has to correct the input file and restart the calculation.)";
 * Model exchange-correlation potentials
   * mBJ (case-insensitive) selects the same Tran-Blaha model potential as TB09.
   * TB09: Tran-Blaha exchange with PW92 LDA correlation (requires LIBXC). Use LCAO SCF or NSCF with `init_chg dm` or with `init_chg file` and matching binary charge and kinetic-energy density restarts. Use restart data from the same structure, basis and spin representation. Supported spin settings are `nspin 1`, `nspin 2`, and spinors (`nspin 4`, `gamma_only 0`) with or without SOC. For spinors, TB09 uses a local spin projection along the magnetization. The default is a global c obtained from the cell average of the relative total-density gradient. Use `xc_exch_ext 208 <c> 0` to fix c. In SCF both charge and kinetic-energy density are converged. The output includes eigenvalues and supports Hamiltonian and overlap matrix export.
+    The collinear Gamma-only PEXSI path (`ks_solver pexsi`, `gamma_only 1`, `nspin 2`) is unavailable with TB09.
 * Hybrid functionals
   * PBE0, HF
   * If LIBXC is available, additional short-hand names of hybrid functionals are supported: HSE(referred to HSE06), B3LYP, LC_PBE, LC_WPBE, LRC_WPBE, LRC_WPBEH, CAM_PBEH, WP22, CWP22, MULLER (equivalent with POWER)
@@ -401,6 +402,8 @@ The other way is only available when compiling with LIBXC, and it allows for sup
         item.type = "String";
         item.default_value = "off";
         item.description = R"(Use off for standard mBJ or core for the smooth core correction. Full, atom and fit also add the nonspherical one-center XC potential. On dual-map data, atom uses the original atomic projectors and fit uses a weighted fit of the crystal orbitals inside each atom. Full uses the original projector map on dual-map data and the declared map on legacy data. Each augmented mode requires a matched UPF and .tb09 file. All three one-center modes require LCAO, the full k-point mesh, the nonlocal potential and init_chg dm. Use symmetry -1 or, for nspin 2 or 4, symmetry 1 to impose the initial magnetic group's real-space symmetry. Automatic c uses the total smooth density. In all one-center modes it includes the AE minus pseudo integral of the relative total-density gradient in each sphere.)";
+        item.description += " One-center XC is included in out_hsr. Individual XC exports (out_mat_xc, out_mat_xc2, "
+                            "out_mat_vxck) and band-term decomposition (out_eband) are unavailable in these modes.";
         read_sync_string(input.tb09_augmentation);
         item.check_value = [](const Input_Item&, const Parameter& para) {
             const auto& inp = para.input;

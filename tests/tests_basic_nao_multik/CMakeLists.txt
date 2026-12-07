@@ -22,5 +22,5 @@ if(ENABLE_LIBXC
             CASES_TB09.txt
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/tests_basic_nao_multik)
   set_tests_properties(tests_basic_nao_multik_tb09 PROPERTIES PROCESSORS 2
-                                                            TIMEOUT 120)
+                                                              TIMEOUT 120)
 endif()

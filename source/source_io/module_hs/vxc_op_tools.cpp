@@ -5,6 +5,7 @@
 #include "source_base/module_out/filename.h"
 #include "source_io/module_output/provenance_header.h"
 
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 
@@ -153,12 +154,13 @@ std::string build_eband_header(const int istep,
                                const std::string& time_stamp)
 {
     const int istep_one_based = istep + 1;
+    const std::string energy = std::isnan(etot_eV) ? "N/A" : FmtCore::format("%.8f eV", etot_eV);
     const std::string step_lines = FmtCore::format(
-        "# Ionic_Step %d, Energy: %.8f eV\n"
+        "# Ionic_Step %d, Energy: %s\n"
         "# e_{ikn} = <psi_{ikn} | %s | psi_{ikn}> in the KS orbital basis\n"
         "# units: columns are e/2 in Hartree and e in eV; data rows follow nk, nspin0, nbands\n",
         istep_one_based,
-        etot_eV,
+        energy.c_str(),
         term_symbol.c_str());
     return provenance_header(time_stamp) + step_lines;
 }
