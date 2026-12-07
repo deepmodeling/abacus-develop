@@ -1,0 +1,3 @@
+Si-dojo-PW, 2*2*2 K-points
+System Si; calculation=scf, basis_type=pw, ecutwfc=20, ks_solver=cg, mixing_type=broyden.
+Files - refs: result.ref.

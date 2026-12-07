@@ -1,0 +1,3 @@
+test out_elf in PW KSDFT. symmetry = on.; test init_chg=auto, and no chg file (will use atomic chg).
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=5, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: elftot.cube.ref, result.ref.

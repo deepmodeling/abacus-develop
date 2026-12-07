@@ -1,0 +1,3 @@
+Checks total energy and charge and kinetic-energy densities for SCAN with double grids and real-space mixing.
+System Si; calculation=scf, basis_type=pw, symmetry=0, ecutwfc=4, ks_solver=cg, smearing_method=gauss, mixing_type=plain, kpar=2.
+Files - refs: chg.cube.ref, result.ref, tau.cube.ref.

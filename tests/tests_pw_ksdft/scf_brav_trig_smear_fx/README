@@ -1,0 +1,3 @@
+Test Bravais trigonal PW base with fixed smearing.
+System H; calculation=scf, basis_type=pw, ecutwfc=25.0, ks_solver=cg, smearing_method=fixed.
+Files - refs: result.ref.
