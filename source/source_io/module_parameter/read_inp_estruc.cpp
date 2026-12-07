@@ -852,7 +852,7 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.annotation = "charge density error";
         item.category = "Electronic structure";
         item.type = "Real";
-        item.description = "It's the density threshold for electronic iteration. It represents the charge density error between two sequential densities from electronic iterations. Usually for local orbitals, usually 1e-6 may be accurate enough.";
+        item.description = "It's the density threshold for electronic iteration. It represents the charge density error between two sequential densities from electronic iterations. Usually for local orbitals, usually 1e-6 may be accurate enough. In non-self-consistent (nscf) calculations with the plane-wave basis, scf_thr also sets the diagonalization (eigenvalue) convergence threshold: diag_ethr is taken as 0.1*scf_thr/nelec, clamped to the range [1e-13, 1e-2]. A loose scf_thr can therefore leave the band eigenvalues under-converged; tighten scf_thr (e.g. to 1e-9 or smaller) when converged band energies are required.";
         item.default_value = "1.0e-9 (plane-wave basis), or 1.0e-7 (localized atomic orbital basis).";
         item.unit = "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2";
         read_sync_double(input.scf_thr);

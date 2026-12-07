@@ -1,0 +1,3 @@
+bct (body centered tetragonal) lattice with one additional electron (nelec=9)
+System Si (2 atoms); calculation=scf, basis_type=pw, symmetry=1, ecutwfc=25, ks_solver=cg, nbands=8, nelec=9, mixing_type=plain, cal_force=1, cal_stress=1, upf201 pseudopotential.
+Files - refs: result.ref.
