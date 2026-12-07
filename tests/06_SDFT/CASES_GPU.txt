@@ -1,0 +1,30 @@
+# GPU candidates carried over from the removed 16_SDFT_GPU directory.
+# These cover its unique feature combinations:
+#   scf_skg_ks10_sto10_nonlocal <- nonlocal stochastic KG with bndpar
+#   md_stoall                   <- SDFT MD with method_sto/bndpar GPU path
+#   scf_ks5_sto11_bndpar_bpcg   <- bpcg solver with bndpar
+# plus basic smoke cases. To be validated on GPU before enabling.
+scf_sto10
+scf_stoall
+scf_skg_ks10_sto10_nonlocal
+md_stoall
+scf_ks5_sto11_bndpar_bpcg
+#scf_sto10_negseed  # DISABLED: not yet validated on GPU
+#scf_ks5_sto10  # DISABLED: not yet validated on GPU
+#md_sto10  # DISABLED: not yet validated on GPU
+#md_ks5_sto10  # DISABLED: not yet validated on GPU
+#scf_stoall_bndpar_kpar  # DISABLED: not yet validated on GPU
+#scf_stoall_bndpar_kpar_m2  # DISABLED: not yet validated on GPU
+#scf_sto10_bndpar  # DISABLED: not yet validated on GPU
+#scf_ks5_sto10_bndpar  # DISABLED: not yet validated on GPU
+#scf_stoall_kpar  # DISABLED: not yet validated on GPU
+#scf_ks10_sto10_m2  # DISABLED: not yet validated on GPU
+#scf_sto10_m2  # DISABLED: not yet validated on GPU
+#scf_kg_ks100  # DISABLED: not yet validated on GPU
+#scf_kg_ks100_nonlocal  # DISABLED: not yet validated on GPU
+#nscf_kg_ks100  # DISABLED: not yet validated on GPU
+#scf_sdos_ks10_sto10  # DISABLED: not yet validated on GPU
+#nscf_sdos_stoall  # DISABLED: not yet validated on GPU
+#nscf_skg_ks10_sto10  # DISABLED: not yet validated on GPU
+#scf_skg_stoall  # DISABLED: not yet validated on GPU
+#scf_small_cell  # DISABLED: not yet validated on GPU
