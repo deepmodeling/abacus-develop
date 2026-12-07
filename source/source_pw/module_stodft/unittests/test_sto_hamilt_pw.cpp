@@ -39,6 +39,22 @@ template class hamilt::HamiltPW<std::complex<float>, base_device::DEVICE_CPU>;
 template class hamilt::HamiltPW<std::complex<double>, base_device::DEVICE_GPU>;
 template class hamilt::HamiltPW<std::complex<float>, base_device::DEVICE_GPU>;
 
+template <typename FPTYPE, typename Device>
+void pseudopot_cell_vnl::getvnl(Device*, const UnitCell&, const int&,
+                              const ModuleBase::Vector3<double>&,
+                              const std::vector<ModuleBase::Vector3<double>>&, std::complex<FPTYPE>*, int) const
+{
+    ADD_FAILURE() << "Hamiltonian application test must not request nonlocal projectors";
+}
+template void pseudopot_cell_vnl::getvnl<double, base_device::DEVICE_CPU>(
+    base_device::DEVICE_CPU*, const UnitCell&, const int&,
+    const ModuleBase::Vector3<double>&,
+    const std::vector<ModuleBase::Vector3<double>>&, std::complex<double>*, int) const;
+template void pseudopot_cell_vnl::getvnl<float, base_device::DEVICE_CPU>(
+    base_device::DEVICE_CPU*, const UnitCell&, const int&,
+    const ModuleBase::Vector3<double>&,
+    const std::vector<ModuleBase::Vector3<double>>&, std::complex<float>*, int) const;
+
 /************************************************
  *  unit test of hamilt_sto_pw.cpp
  * - Tested Functions:
@@ -162,4 +178,15 @@ TEST_F(TestHamiltSto, hPsi_norm)
             EXPECT_EQ(hpsi[i * nbasis + j], psi_in[i * nbasis + j] * 0.5);
         }
     }
+}
+
+TEST_F(TestHamiltSto, SpectralBoundsRequiresNonlocalContext)
+{
+    // Call the production member from this translation unit: its explicit
+    // instantiation must be emitted by sto_hamilt_pw.cpp, also on Clang/Intel.
+    EXPECT_FALSE(hamilt_sto->spectral_bounds(0).ok);
+    float lo = -2.0f;
+    float hi = 2.0f;
+    StoHamiltPW<std::complex<float>> single(pot, wfc_basis, p_kv, nullptr, nullptr, 1, &lo, &hi);
+    EXPECT_FALSE(single.spectral_bounds(0).ok);
 }
