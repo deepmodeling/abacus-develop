@@ -35,6 +35,8 @@ Apply these instructions when reviewing or changing ABACUS code:
   and the `test_` prefix; confirm in review that the rest of the name matches
   the file under test.
 - Keep default C++ changes compatible with the repository C++11 baseline.
+- Flag new `auto` type-deduction usages in C++ variable, loop, or return-type
+  declarations; require explicit types instead.
 - Ask for focused tests or explicit test rationale for feature changes, bug
   fixes, INPUT behavior changes, heterogeneous kernels, and core-module
   refactors.

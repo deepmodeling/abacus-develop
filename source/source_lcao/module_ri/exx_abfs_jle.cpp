@@ -31,17 +31,13 @@ Exx_Abfs::Jle::init_jle(
             jle[T][L].resize( ecut_number );
 
             std::vector<double> en(ecut_number, 0.0);
-            ModuleBase::Sphbes::Spherical_Bessel_Roots(ecut_number, L, info.tolerence, en.data(), orb.Phi[T].getRcut());
+            ModuleBase::Sphbes::sphbes_roots(ecut_number, L, info.tolerence, en.data(), orb.Phi[T].getRcut());
 
             for(size_t E=0; E<ecut_number; ++E)
             {
                 std::vector<double> jle_r( orb.Phi[T].PhiLN(0,0).getNr() );
-                ModuleBase::Sphbes::Spherical_Bessel(
-                    orb.Phi[T].PhiLN(0,0).getNr(), 
-                    orb.Phi[T].PhiLN(0,0).getRadial(), 
-                    en[E], 
-                    L, 
-                    jle_r.data());
+                ModuleBase::Sphbes::sphbesj(
+                    orb.Phi[T].PhiLN(0, 0).getNr(), orb.Phi[T].PhiLN(0, 0).getRadial(), en[E], L, jle_r.data());
                 jle[T][L][E].set_orbital_info(
                     orb.Phi[T].PhiLN(0,0).getLabel(),
                     orb.Phi[T].PhiLN(0,0).getType(),

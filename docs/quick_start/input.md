@@ -56,7 +56,7 @@ In the above example, the meanings of the parameters are:
 - `pseudo_dir` : the directory where pseudopotential files are provided.
 - `orbital_dir` : the directory where orbital files are provided.
 - `ecutwfc` : the plane-wave energy cutoff for the wave function expansion (UNIT: Rydberg).
-- `scf_thr` : the threshold for the convergence of charge density (UNIT: Rydberg for PW, dimensionless for LCAO), we recommend `1e-7` for LCAO and `1e-9` for PW basis.
+- `scf_thr` : the threshold for the convergence of charge density (UNIT: Rydberg for PW, dimensionless for LCAO), we recommend `1e-7` for LCAO and `1e-9` for PW basis. Note that for plane-wave **nscf** calculations, `scf_thr` also controls the diagonalization (eigenvalue) convergence: the threshold `diag_ethr` is taken as `0.1*scf_thr/nelec` (clamped to `[1e-13, 1e-2]`). A loose `scf_thr` can therefore leave the band eigenvalues under-converged, so tighten it (e.g. `1e-9` or smaller) when converged band energies are needed.
 - `basis_type` : the type of basis set for expanding the electronic wave functions, one can set lcao or pw.
 - `calculation` : the type of calculation to be performed by ABACUS
 - `out_chg` : setting for output the charge density in real space grid, -1 for no output, 0 for binary output, 1 for binary and cube output.

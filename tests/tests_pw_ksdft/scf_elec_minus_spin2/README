@@ -1,0 +1,3 @@
+test fcc Al with one subtracted electron, nspin=2, symmetry=on
+System Al; calculation=scf, basis_type=pw, nspin=2, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=plain.
+Files - refs: result.ref.
