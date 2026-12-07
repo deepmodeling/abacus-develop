@@ -1,8 +1,6 @@
 #ifndef DFPT_RUN_SESSION_H
 #define DFPT_RUN_SESSION_H
 
-#include "source_base/tool_quit.h"
-
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -16,14 +14,15 @@ namespace ModuleDFPT
 /// - begin() starts a unique generation (run identity + staging
 ///   directory + running log) before any ground-state work, then
 ///   registers the top-level quit hook;
-/// - verify() checks that every expected product (dyn files) was
-///   actually published and complete;
+/// - verify() records the numerical qualification of the responses
+///   (converged response sources, complete finite spectra and requested
+///   polar products) before any file is staged;
 /// - any fatal quit after begin() invokes the registered hook, which
 ///   records the reason in the generation and preserves the previous
 ///   owned generation intact (old dyn bytes are never overwritten);
-/// - commit() publishes the staged files, installs the new Complete
-///   marker last (a partial publication never commits) and removes
-///   the quit hook.
+/// - commit() checks and publishes the staged files, installs the new
+///   Complete marker last (a partial publication never commits) and
+///   removes the quit hook.
 ///
 /// Guard sites throughout the response pipeline call
 /// ModuleBase::WARNING_QUIT directly; failure bookkeeping happens in

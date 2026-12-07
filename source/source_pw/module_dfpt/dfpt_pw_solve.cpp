@@ -105,19 +105,18 @@ double DFPT_PW::Impl::sternheimer_per_band(
     }
     std::vector<std::complex<double>> rhs = data_.get_dpsi(last_q_, ik, ib);
     const bool dbg = (getenv("DFPT_DEBUG") != nullptr);
+    const int direction = data_.get_pert_dir();
     if (rhs.empty() || static_cast<int>(dv_sc.size()) != nbands || rhs.size() != dv_sc[ib].size())
     {
-        const std::string context = response_context("displacement_inner", ik, ib, data_.get_pert_dir());
-        ModuleBase::WARNING_QUIT(
-            "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg",
-            DFPT_EXIT::MISSING_DATA);
+        const std::string context = response_context("displacement_inner", ik, ib, direction);
+        const std::string message = "DFPT response failure: " + context + " reason=InvalidInput missing response leg";
+        ModuleBase::WARNING_QUIT("DFPT_PW", message, DFPT_EXIT::MISSING_DATA);
     }
     for (size_t i = 0; i < rhs.size(); ++i)
     {
         rhs[i] = -(rhs[i] + dv_sc[ib][i]);
     }
     std::vector<std::complex<double>> dpsi_out;
-    const int direction = data_.get_pert_dir();
     const double res = solve_linear_response("displacement_inner", ik, ib, direction, lin_max, lin_thr, rhs, dpsi_out);
     if (dbg)
     {

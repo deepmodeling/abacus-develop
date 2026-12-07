@@ -1,4 +1,6 @@
 #include "dfpt_run_session.h"
+#include "dfpt_exit_codes.h"
+#include "source_base/fs_compat.h"
 #include "source_base/tool_quit.h"
 
 #include <cerrno>
@@ -223,7 +225,7 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
         record_file(saved_path);
     }
     staging_directory_ = run_directory_ + "/products";
-    if (mkdir(staging_directory_.c_str(), 0700) != 0)
+    if (ModuleBase::make_private_directory(staging_directory_) != 0)
     {
         ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot create DFPT staging directory: " + staging_directory_);
     }
@@ -266,7 +268,7 @@ void DFPT_RunSession::archive_previous_products()
         }
     }
     const std::string history = run_directory_ + "/previous";
-    if (!names.empty() && mkdir(history.c_str(), 0700) != 0)
+    if (!names.empty() && ModuleBase::make_private_directory(history) != 0)
     {
         ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot create DFPT history directory: " + history);
     }
@@ -312,18 +314,21 @@ void DFPT_RunSession::commit(int nq, bool write_dyn)
             record_read(staged);
             if (!owned_dyn(staged))
             {
-                ModuleBase::WARNING_QUIT("DFPT_RunSession", "Missing or invalid staged DFPT product: " + staged);
+                ModuleBase::WARNING_QUIT(
+                    "DFPT_RunSession", "Missing or invalid staged DFPT product: " + staged, DFPT_EXIT::PUBLICATION);
             }
             // link is an atomic no-overwrite publication on this filesystem;
             // all generation files were staged beneath the same output root.
             if (link(staged.c_str(), destination.c_str()) != 0)
             {
                 ModuleBase::WARNING_QUIT(
-                    "DFPT_RunSession", "Cannot publish DFPT product without overwriting another file: " + destination);
+                    "DFPT_RunSession", "Cannot publish DFPT product without overwriting another file: " + destination,
+                    DFPT_EXIT::PUBLICATION);
             }
             if (unlink(staged.c_str()) != 0)
             {
-                ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot finish staging the DFPT product: " + staged);
+                ModuleBase::WARNING_QUIT(
+                    "DFPT_RunSession", "Cannot finish staging the DFPT product: " + staged, DFPT_EXIT::PUBLICATION);
             }
             products.push_back(name);
             record_file(destination);
@@ -331,7 +336,8 @@ void DFPT_RunSession::commit(int nq, bool write_dyn)
     }
     if (rank_ == 0 && !write_state("Complete", products))
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot commit DFPT Complete status after product publication");
+        ModuleBase::WARNING_QUIT(
+            "DFPT_RunSession", "Cannot commit DFPT Complete status after product publication", DFPT_EXIT::PUBLICATION);
     }
     state_ = State::Complete;
     // The generation is published; later fatal quits no longer touch it.

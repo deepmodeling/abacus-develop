@@ -47,7 +47,7 @@ if(LR_FORCE_TEST_PYTHON)
   set_tests_properties(expected_failure_validator PROPERTIES TIMEOUT 30)
   foreach(expected_case displacement efield finite_q displacement_budget
                            inner_displacement inner_position inner_finite_q
-                           ground_state session_success)
+                           ground_state session_success displacement_symmetry)
     add_test(
       NAME expected_failure_${expected_case}
       COMMAND

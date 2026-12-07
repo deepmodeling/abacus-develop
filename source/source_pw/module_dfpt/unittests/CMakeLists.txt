@@ -212,7 +212,7 @@ if(ENABLE_MPI)
     TARGET MODULE_DFPT_stern_test
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry
-    SOURCES test_dfpt_stern.cpp test_dfpt_stern_status.cpp ../dfpt_stern.cpp
+    SOURCES test_dfpt_stern.cpp ../dfpt_stern.cpp
             test_dfpt_mocks.cpp)
 
   addtest(

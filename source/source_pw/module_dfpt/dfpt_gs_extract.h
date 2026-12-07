@@ -1,19 +1,15 @@
 #ifndef DFPT_GS_EXTRACT_H
 #define DFPT_GS_EXTRACT_H
 
-#include "source_base/matrix.h"
 #include "source_basis/module_pw/pw_basis.h"
+#include "source_cell/unitcell.h"
+#include "source_estate/module_charge/charge.h"
+#include "source_pw/module_dfpt/dfpt_rho.h"
 
-#include <complex>
 #include <vector>
-
-class UnitCell;
-class Charge;
 
 namespace ModuleDFPT
 {
-
-class XC_First_Order;
 
 /// Extract the converged effective potential (row 0) from the smooth-grid
 /// matrix into a contiguous vector on the shared rho grid.

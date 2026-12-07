@@ -204,9 +204,9 @@ void DFPT_PW::Impl::efield_per_band_solve(
         if (yr[ik][ib].empty() || static_cast<int>(dv_sc.size()) != nbands || yr[ik][ib].size() != dv_sc[ib].size())
         {
             const std::string context = response_context("efield_inner", ik, ib, a);
-            ModuleBase::WARNING_QUIT(
-                "DFPT_PW", "DFPT response failure: " + context + " reason=InvalidInput missing response leg",
-                DFPT_EXIT::MISSING_DATA);
+            const std::string message =
+                "DFPT response failure: " + context + " reason=InvalidInput missing response leg";
+            ModuleBase::WARNING_QUIT("DFPT_PW", message, DFPT_EXIT::MISSING_DATA);
         }
         std::vector<std::complex<double>> rhs(yr[ik][ib].size());
         for (size_t i = 0; i < rhs.size(); ++i)

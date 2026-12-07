@@ -1,3 +1,4 @@
+#include "source_base/tool_quit.h"
 #include "source_pw/module_dfpt/dfpt_run_session.h"
 #include "gtest/gtest.h"
 #include <cstdio>
@@ -172,7 +173,7 @@ TEST_F(DFPTSessionTest, MissingSecondProductPreventsCompleteAfterPartialPublicat
             std::cout.rdbuf(std::cerr.rdbuf());
             session.commit(2, true);
         },
-        ::testing::ExitedWithCode(1), "Missing or invalid staged");
+        ::testing::ExitedWithCode(6), "Missing or invalid staged");
     EXPECT_NE(status().find("state Failed"), std::string::npos);
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
 }
@@ -204,7 +205,7 @@ TEST_F(DFPTSessionTest, PublicationDoesNotOverwriteANewForeignFile)
             std::cout.rdbuf(std::cerr.rdbuf());
             session.commit(1, true);
         },
-        ::testing::ExitedWithCode(1), "without overwriting");
+        ::testing::ExitedWithCode(6), "without overwriting");
     EXPECT_EQ(read_text(root + "/dyn.q0"), "new user file");
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
 }

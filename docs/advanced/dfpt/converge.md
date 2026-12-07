@@ -7,7 +7,7 @@ controls `dfpt_lin_conv_thr` and `dfpt_lin_max_iter` specify the inner linear
 solve and should be set explicitly when diagnosing either level separately.
 
 An atomic-displacement or ordinary electric-field response that still fails
-its outer criterion at the limit terminates ABACUS with exit status 1, before
+its outer criterion at the limit terminates ABACUS with exit status 4, before
 that incomplete response is cached or used for force constants, dielectric
 response or LO-TO results. A response that first satisfies the criterion on
 the final allowed iteration succeeds. Failed solves are not restarted as

@@ -334,14 +334,15 @@ void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
     // with libxc the shared builder returns the analytic kernel; without
     // libxc it returns null and the finite-difference kernel (defined in
     // this translation unit) is constructed here
+    const bool out_elf = this->inp_->out_elf[0] > 0;
     xc_adapter_ = ModuleDFPT::build_xc_first_order(
         ucell, *this->pelec->charge, *this->pw_rho, this->inp_->nspin, this->domag_, this->domag_z_,
-        this->inp_->gga_grad, this->inp_->out_elf[0] > 0, this->inp_->test_charge);
+        this->inp_->gga_grad, out_elf, this->inp_->test_charge);
     if (xc_adapter_ == nullptr)
     {
         xc_adapter_ = new XC_First_Order_FDM(
-            this->inp_->nspin, this->domag_, this->domag_z_, this->inp_->gga_grad, this->inp_->out_elf[0] > 0,
-            this->inp_->test_charge, this->pw_rho, this->pelec->charge, &ucell);
+            this->inp_->nspin, this->domag_, this->domag_z_, this->inp_->gga_grad, out_elf, this->inp_->test_charge,
+            this->pw_rho, this->pelec->charge, &ucell);
     }
 
     // ground-state XC potential on the rho grid, consumed by the nlcc
