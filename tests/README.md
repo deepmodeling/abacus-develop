@@ -21,7 +21,7 @@ The purposes for this test directory are:
 | `04_FF` | Force fields, including Lennard-Jones potentials, Deep Potentials and Neuroevolution Potential. |
 | `05_rtTDDFT` | Real-time TDDFT tests in LCAO and PW bases. |
 | `06_SDFT` | Stochastic DFT tests. |
-| `07_OFDFT` | Orbital-free DFT tests. |
+| `tests_basic_ofdft` | Orbital-free DFT tests. |
 | `08_RI` | Resolution-of-identity (RI) based tests, including hybrid functionals, LR-TDDFT, RPA and BSE. |
 | `09_DeePKS` | DeePKS tests. |
 | `10_others` | Other tests such as LCAO in pw. |
