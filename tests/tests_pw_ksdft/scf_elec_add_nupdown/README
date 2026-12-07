@@ -1,0 +1,3 @@
+test diamond Si with one additional spin-up electron, nspin=2, nupdown=1.0, symmetry=on
+System Si; calculation=scf, basis_type=pw, nspin=2, nelec=9, nupdown=1.0, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=plain.
+Files - refs: result.ref.
