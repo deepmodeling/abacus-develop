@@ -42,7 +42,7 @@ def valid_result():
 class ConfigTests(unittest.TestCase):
     def test_current_matrix_is_loaded_from_ini(self):
         config = runner.load_config()
-        self.assertEqual(len(config.cases), 100)
+        self.assertEqual(len(config.cases), 67)
         self.assertEqual(list(config.resources), ["gpu1", "gpu2", "gpu4", "gpu4x2", "pw_gpu1"])
         self.assertEqual(config.resources["gpu4"].label, "4 GPUs")
         self.assertEqual(config.resources["gpu4x2"].label, "2 nodes / 8 GPUs")
@@ -60,7 +60,7 @@ class ConfigTests(unittest.TestCase):
             },
         )
         pw_cases = [case for case in config.cases if case.suite == "tests_pw_ksdft"]
-        self.assertEqual(len(pw_cases), 67)
+        self.assertEqual(len(pw_cases), 34)
         self.assertTrue(all(case.resource == "pw_gpu1" for case in pw_cases))
         self.assertTrue(all(case.runner == "autotest_gpu" for case in pw_cases))
         ofdft_cases = [case for case in config.cases if case.suite == "07_OFDFT"]
@@ -815,7 +815,7 @@ class ResultTests(unittest.TestCase):
             runner._print_result(result, root, "/remote/archives/manual/1-1.tar.gz")
             text = output.getvalue()
         self.assertIn("GPU validation: PASS", text)
-        self.assertIn("100 passed, 0 failed, 0 infrastructure", text)
+        self.assertIn("67 passed, 0 failed, 0 infrastructure", text)
         self.assertIn("Compile                  PASS", text)
         self.assertIn("tests/tests_pw_ksdft     PASS", text)
         self.assertRegex(text, r"tests/05_rtTDDFT\s+PASS")
