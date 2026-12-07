@@ -1,0 +1,3 @@
+Test PW DFT+U (U=5.0eV, l=2) with collinear spin (nspin=2), Z magnetization
+System Fe; calculation=relax, basis_type=pw, nspin=2, symmetry=0, ecutwfc=10, ks_solver=dav_subspace, smearing_method=gaussian, mixing_type=broyden.
+Files - refs: result.ref.

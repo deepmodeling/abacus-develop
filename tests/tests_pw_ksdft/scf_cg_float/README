@@ -1,0 +1,3 @@
+test GaAs deformation simulation base parameters use CG method and float precision in CPU device
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=plain.
+Files - refs: result.ref.
