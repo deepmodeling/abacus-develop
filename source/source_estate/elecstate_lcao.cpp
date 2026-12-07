@@ -21,37 +21,38 @@ void ElecStateLCAO<double>::dm2rho(std::vector<double*> pexsi_DM,
 {
     ModuleBase::timer::start("ElecStateLCAO", "dm2rho");
 
-    int nspin = PARAM.inp.nspin;
-    if (PARAM.inp.nspin == 4)
-    {
-        nspin = 1;
-    }
+    const int nspin = PARAM.inp.nspin;
+    const int dmk_channels = nspin == 4 ? 1 : nspin;
 
 #ifdef __PEXSI
     dm->edm_pexsi = edm_pexsi;
 #endif
 
-    for (int is = 0; is < nspin; is++)
+    for (int is = 0; is < dmk_channels; is++)
     {
         dm->set_dmk_ptr(is, pexsi_DM[is]);
     }
     dm->cal_dmr(-1);
 
-    for (int is = 0; is < PARAM.inp.nspin; is++)
+    for (int is = 0; is < nspin; is++)
     {
         ModuleBase::GlobalFunc::ZEROS(this->charge->rho[is],
                                       this->charge->nrxx); // mohan 2009-11-10
     }
 
     ModuleBase::GlobalFunc::NOTE("Calculate the charge on real space grid!");
-    ModuleGint::cal_gint_rho(dm->get_dmr_vec(), PARAM.inp.nspin, this->charge->rho);
+    const std::vector<hamilt::HContainer<double> *> &dmr = dm->get_dmr_vec();
     if (XC_Functional::get_ked_flag())
     {
-        for (int is = 0; is < PARAM.inp.nspin; is++)
+        for (int is = 0; is < nspin; is++)
         {
-            ModuleBase::GlobalFunc::ZEROS(this->charge->kin_r[0], this->charge->nrxx);
+            ModuleBase::GlobalFunc::ZEROS(this->charge->kin_r[is], this->charge->nrxx);
         }
-        ModuleGint::cal_gint_tau(dm->get_dmr_vec(), PARAM.inp.nspin, this->charge->kin_r);
+        ModuleGint::cal_gint_rho_tau(dmr, nspin, this->charge->rho, this->charge->kin_r);
+    }
+    else
+    {
+        ModuleGint::cal_gint_rho(dmr, nspin, this->charge->rho);
     }
 
     this->charge->renormalize_rho(PARAM.inp.nelec, omega);

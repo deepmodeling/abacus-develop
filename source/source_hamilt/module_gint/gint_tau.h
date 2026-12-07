@@ -2,9 +2,7 @@
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_TAU_H
 
 #include "gint.h"
-#include "gint_info.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
-#include <memory>
+#include "gint_dm_layout.h"
 #include <vector>
 
 namespace ModuleGint
@@ -13,27 +11,23 @@ namespace ModuleGint
 class Gint_tau : public Gint
 {
   public:
-    Gint_tau(const std::vector<HContainer<double> *> &dm_vec, const int nspin, double **tau)
-        : dm_vec_(dm_vec), nspin_(nspin), kin_(tau)
+    Gint_tau(
+        const GintInfo &info,
+        const GridDmLayout &dm_layout,
+        const std::vector<const double *> &dm_values,
+        double **kin,
+        bool is_dm_symm)
+        : Gint(info), dm_layout_(dm_layout), dm_values_(dm_values), kin_(kin), is_dm_symm_(is_dm_symm)
     {
     }
 
     void cal_gint();
 
   private:
-    void init_dm_gint_();
-
-    void cal_tau_();
-
-    // input
-    const std::vector<HContainer<double> *> dm_vec_;
-    const int nspin_;
-
-    // output
-    double **kin_ = nullptr;
-
-    // Intermediate variables
-    std::vector<HContainer<double>> dm_gint_vec_;
+    const GridDmLayout dm_layout_;
+    const std::vector<const double *> &dm_values_;
+    double **kin_;
+    const bool is_dm_symm_;
 };
 
 } // namespace ModuleGint

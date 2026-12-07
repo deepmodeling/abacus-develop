@@ -63,6 +63,7 @@ list(
   stress_onsite.cpp
   stress_exx.cpp
   stress_pw.cpp
+  local_potential.cpp
   vl_pw.cpp
   vnl_pw.cpp
   vnl_pw_deeq.cpp

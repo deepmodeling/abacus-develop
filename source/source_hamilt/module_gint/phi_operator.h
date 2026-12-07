@@ -2,6 +2,7 @@
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_PHI_OPERATOR_H
 
 #include "big_grid.h"
+#include "gint_dm_layout.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include <memory>
 #include <utility>
@@ -74,6 +75,11 @@ class PhiOperator
         const bool is_symm,
         double *const phi_dm) const; // phi_dm(ir,iwt)
 
+    // Read packed values using block offsets from the grid-local layout.
+    template <typename T>
+    void phi_mul_dm(const T *phi, const GridDmLayout &dm_layout, const T *dm_values,
+                    bool is_symm, double *phi_dm) const;
+
     // result(ir,iwt) = phi(ir,iwt) * vl(ir)
     template <typename T>
     void phi_mul_vldr3(
@@ -92,6 +98,10 @@ class PhiOperator
         const Tin *const phi_j, // phi_j(ir,iwt)
         HContainer<double> &hr, // hr(iwt_i,iwt_j)
         const TriPart part) const;
+
+    template <typename Tin>
+    void phi_mul_phi(const Tin *phi_i, const Tin *phi_j, const HContainer<double> &hr_layout,
+                     double *hr_values, TriPart part) const;
 
     // rho(ir) = \sum_{iwt} \phi_i(ir,iwt) * \phi_j(ir,iwt)
     // phi_j is always double-typed (it is the output of phi_mul_dm, which now
@@ -133,7 +143,17 @@ class PhiOperator
         const int grid_size,
         std::complex<double> *wfc_r) const;
 
+    // Whether the two atom images share any sampling point in the current big grid.
+    bool has_grid_overlap(int a, int b) const
+    {
+        const std::pair<int, int>& range = get_atom_pair_start_end_idx_(a, b);
+        return range.first <= range.second;
+    }
+
   private:
+    template <typename T, typename Lookup>
+    void phi_mul_dm_impl(const T *phi, const Lookup &lookup, bool is_symm, double *phi_dm) const;
+
     void init_atom_pair_idx_();
 
     // get the index of the first and the last meshgrid that both atom a and atom b affect

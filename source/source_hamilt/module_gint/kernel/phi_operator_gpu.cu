@@ -2,6 +2,7 @@
 #include "phi_operator_gpu.h"
 #include "phi_operator_kernel.cuh"
 #include "source_base/module_device/device_check.h"
+#include "source_hamilt/module_gint/gint_dm_layout.h"
 #include <algorithm>
 #include <cassert>
 #include <cuda_runtime.h>
@@ -12,23 +13,23 @@ namespace ModuleGint
 {
 
 template <typename Real>
-PhiOperatorGpu<Real>::PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, cudaStream_t stream)
-    : gint_gpu_vars_(gint_gpu_vars), stream_(stream), mgrids_num_(BatchBigGrid::get_bgrid_info()->get_mgrids_num()),
-      atoms_num_info_(BatchBigGrid::get_max_batch_size(), stream_, true),
-      bgrid_phi_len_(BatchBigGrid::get_max_batch_size(), stream_, true),
-      bgrid_phi_start_(BatchBigGrid::get_max_batch_size(), stream_, true),
-      atoms_iat_(BatchBigGrid::get_max_atoms_num(), stream_, true),
-      atoms_bgrids_rcoords_(BatchBigGrid::get_max_atoms_num(), stream_, true),
-      atom_phi_start_(BatchBigGrid::get_max_atoms_num(), stream_, true),
-      batch_mgrid_lidx_(
-          BatchBigGrid::get_max_batch_size() * BatchBigGrid::get_bgrid_info()->get_mgrids_num(), stream_, true),
-      gemm_lda_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_ldb_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_ldc_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_A_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_B_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_C_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-      gemm_alpha_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true)
+PhiOperatorGpu<Real>::PhiOperatorGpu(
+    std::shared_ptr<const GintGpuVars> gint_gpu_vars, const GridBatchDimensions &dims, cudaStream_t stream)
+    : gint_gpu_vars_(gint_gpu_vars), stream_(stream), mgrids_num_(dims.mgrids_per_bgrid),
+      atoms_num_info_(dims.max_bgrids, stream_, true),
+      bgrid_phi_len_(dims.max_bgrids, stream_, true),
+      bgrid_phi_start_(dims.max_bgrids, stream_, true),
+      atoms_iat_(dims.max_atoms, stream_, true),
+      atoms_bgrids_rcoords_(dims.max_atoms, stream_, true),
+      atom_phi_start_(dims.max_atoms, stream_, true),
+      batch_mgrid_lidx_(dims.max_mgrids, stream_, true),
+      gemm_lda_(dims.max_atom_pairs, stream_, true),
+      gemm_ldb_(dims.max_atom_pairs, stream_, true),
+      gemm_ldc_(dims.max_atom_pairs, stream_, true),
+      gemm_A_(dims.max_atom_pairs, stream_, true),
+      gemm_B_(dims.max_atom_pairs, stream_, true),
+      gemm_C_(dims.max_atom_pairs, stream_, true),
+      gemm_alpha_(dims.max_atom_pairs, stream_, true)
 {
     CHECK_CUDA(cudaEventCreateWithFlags(&event_, cudaEventDisableTiming));
     // nwmax is the largest per-atom orbital count in the cell, so a stride of
@@ -239,7 +240,7 @@ template <typename Real>
 void PhiOperatorGpu<Real>::phi_mul_phi(
     const Real *phi_d,
     const Real *phi_vldr3_d,
-    HContainer<double> &hRGint,
+    const HContainer<double> &hRGint,
     double *hr_d) const
 {
     // Shape-exact bucketing: group atom pairs by (nw1, nw2). K = mgrids_num_
@@ -311,7 +312,7 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
     std::fill(cursor.begin(), cursor.end(), 0);
     for (size_t i = 0; i < pair_cache_.size(); ++i)
     {
-        const int hr = pair_scratch_offset_[i];
+        const std::ptrdiff_t hr = pair_scratch_offset_[i];
         if (hr == -1)
         {
             continue;
@@ -347,10 +348,11 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
 }
 
 template <typename Real>
+template <typename Layout>
 void PhiOperatorGpu<Real>::phi_mul_dm(
     const Real *phi_d,
     const Real *dm_d,
-    const HContainer<Real> &dm,
+    const Layout &dm,
     const bool is_symm,
     double *phi_dm_d)
 {
@@ -374,7 +376,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
             pair_scratch_offset_[i] = -1;
             continue;
         }
-        const int dm_offset = dm.find_matrix_offset(p.iat_1, p.iat_2, p.r_diff);
+        const std::ptrdiff_t dm_offset = dm.find_matrix_offset(p.iat_1, p.iat_2, p.r_diff);
         pair_scratch_offset_[i] = dm_offset;
         if (dm_offset == -1)
         {
@@ -415,7 +417,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
     std::fill(cursor.begin(), cursor.end(), 0);
     for (size_t i = 0; i < pair_cache_.size(); ++i)
     {
-        const int dm_offset = pair_scratch_offset_[i];
+        const std::ptrdiff_t dm_offset = pair_scratch_offset_[i];
         if (dm_offset == -1)
         {
             continue;
@@ -507,6 +509,12 @@ void PhiOperatorGpu<Real>::phi_dot_dphi_r(
         gint_gpu_vars_->atom_nw_d, svl_d);
     CHECK_LAST_CUDA_ERROR("kernel launch");
 }
+
+template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const HContainer<float> &, bool, double *);
+template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const HContainer<double> &, bool, double *);
+template void PhiOperatorGpu<double>::phi_mul_dm(const double *, const double *, const HContainer<double> &, bool, double *);
+template void PhiOperatorGpu<float>::phi_mul_dm(const float *, const float *, const GridDmLayout &, bool, double *);
+template void PhiOperatorGpu<double>::phi_mul_dm(const double *, const double *, const GridDmLayout &, bool, double *);
 
 // Explicit instantiations
 template class PhiOperatorGpu<double>;

@@ -1038,6 +1038,7 @@ OBJS_PARALLEL=parallel_common.o\
 
 OBJS_SRCPW=h_ewald_pw.o\
     dnrm2.o\
+    local_potential.o\
     vl_pw.o\
     vnl_pw.o\
     vnl_pw_deeq.o\

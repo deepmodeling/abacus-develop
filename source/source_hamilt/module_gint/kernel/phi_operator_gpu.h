@@ -1,6 +1,7 @@
 #ifndef ABACUS_SOURCE_HAMILT_MODULE_GINT_KERNEL_PHI_OPERATOR_GPU_H
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_KERNEL_PHI_OPERATOR_GPU_H
 
+#include <cstddef>
 #include <cstdint>
 #include <cuda_runtime.h>
 #include <memory>
@@ -47,7 +48,7 @@ class PhiOperatorGpu
 {
 
   public:
-    PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, cudaStream_t stream = 0);
+    PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, const GridBatchDimensions &dims, cudaStream_t stream);
     ~PhiOperatorGpu();
 
     void set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch);
@@ -84,13 +85,14 @@ class PhiOperatorGpu
     void phi_mul_phi(
         const Real *phi_d,
         const Real *phi_vldr3_d,
-        HContainer<double> &hRGint,
+        const HContainer<double> &hRGint,
         double *hr_d) const;
 
+    template <typename Layout>
     void phi_mul_dm(
         const Real *phi_d,
         const Real *dm_d,
-        const HContainer<Real> &dm,
+        const Layout &dm,
         const bool is_symm,
         double *phi_dm_d);
 
@@ -169,7 +171,7 @@ class PhiOperatorGpu
     // Scratch buffer reused across phi_mul_phi / phi_mul_dm calls to cache
     // per-pair HContainer offsets from Pass 1 and replay them in Pass 2
     // without a second find_matrix_offset() call.
-    mutable std::vector<int> pair_scratch_offset_;
+    mutable std::vector<std::ptrdiff_t> pair_scratch_offset_;
 
     // Dense (nw_stride_ * nw_stride_) counting-sort scratch shared by
     // phi_mul_phi / phi_mul_dm. Sized once in the ctor and just re-zeroed per

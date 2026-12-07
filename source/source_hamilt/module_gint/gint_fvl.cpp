@@ -1,31 +1,58 @@
 #include "gint_fvl.h"
 #include "gint_common.h"
+#include "gint_interface.h"
+#ifdef __CUDA
+#include "gint_fvl_gpu.h"
+#include "kernel/gint_gpu_vars.h"
+#endif
 #include "phi_operator.h"
 #include "source_base/global_function.h"
 
 namespace ModuleGint
 {
 
-void Gint_fvl::cal_gint()
+void cal_gint_fvl(
+    const GintInfo &info,
+    const int nspin,
+    const std::vector<const double *> &vr_eff,
+    const std::vector<HContainer<double> *> &dm_vec,
+    const bool isforce,
+    const bool isstress,
+    ModuleBase::matrix *fvl,
+    ModuleBase::matrix *svl)
 {
-    ModuleBase::TITLE("Gint", "cal_gint_fvl");
     ModuleBase::timer::start("Gint", "cal_gint_fvl");
-    init_dm_gint_();
-    dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec_);
-    cal_fvl_svl_();
+    const std::vector<HContainer<double>> dm_gint = prepare_grid_dm(info, dm_vec, nspin);
+    const std::vector<const double *> dm_values = grid_dm_values(dm_gint);
+    cal_gint_fvl_local(info, dm_gint.front(), vr_eff, dm_values, isforce, isstress, fvl, svl);
     ModuleBase::timer::end("Gint", "cal_gint_fvl");
 }
 
-void Gint_fvl::init_dm_gint_()
+void cal_gint_fvl_local(const GintInfo &info, const GridDmLayout &dm_layout,
+                        const std::vector<const double *> &vr_eff, const std::vector<const double *> &dm_values,
+                        bool isforce, bool isstress, ModuleBase::matrix *fvl, ModuleBase::matrix *svl)
 {
-    dm_gint_vec_.resize(nspin_);
-    for (int is = 0; is < nspin_; is++)
+    if (dm_layout.get_nnr() == 0)
     {
-        dm_gint_vec_[is] = gint_info_->get_hr<double>();
+        return;
+    }
+#ifdef __CUDA
+    if (info.use_gpu())
+    {
+        const int device = info.get_dev_id();
+        const GintDeviceGuard guard(device);
+        Gint_fvl_gpu gint_fvl_gpu(info, dm_layout, vr_eff, dm_values, isforce, isstress, fvl, svl);
+        gint_fvl_gpu.cal_gint();
+    }
+    else
+#endif
+    {
+        Gint_fvl gint_fvl(info, dm_layout, vr_eff, dm_values, isforce, isstress, fvl, svl);
+        gint_fvl.cal_gint();
     }
 }
 
-void Gint_fvl::cal_fvl_svl_()
+void Gint_fvl::cal_gint()
 {
 #pragma omp parallel
     {
@@ -65,10 +92,10 @@ void Gint_fvl::cal_fvl_svl_()
             dphi_y.resize(phi_len);
             dphi_z.resize(phi_len);
             phi_op.set_phi_dphi(phi.data(), dphi_x.data(), dphi_y.data(), dphi_z.data());
-            for (int is = 0; is < nspin_; is++)
+            for (std::size_t is = 0; is < dm_values_.size(); is++)
             {
                 phi_op.phi_mul_vldr3(vr_eff_[is], dr3_, phi.data(), phi_vldr3.data());
-                phi_op.phi_mul_dm(phi_vldr3.data(), dm_gint_vec_[is], false, phi_vldr3_dm.data());
+                phi_op.phi_mul_dm(phi_vldr3.data(), dm_layout_, dm_values_[is], false, phi_vldr3_dm.data());
                 if (isforce_)
                 {
                     phi_op.phi_dot_dphi(phi_vldr3_dm.data(), dphi_x.data(), dphi_y.data(), dphi_z.data(), fvl_thread);

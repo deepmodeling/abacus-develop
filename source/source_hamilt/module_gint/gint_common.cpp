@@ -13,6 +13,29 @@
 namespace ModuleGint
 {
 
+std::vector<HContainer<double>> prepare_grid_dm(const GintInfo &info,
+                                                const std::vector<HContainer<double> *> &dm_2d, int nspin)
+{
+    std::vector<HContainer<double>> dm_gint(nspin);
+    for (HContainer<double> &dm_spin : dm_gint)
+    {
+        dm_spin = info.get_hr<double>();
+    }
+    dm_2d_to_gint(info, dm_2d, dm_gint);
+    return dm_gint;
+}
+
+std::vector<const double *> grid_dm_values(const std::vector<HContainer<double>> &dm_gint)
+{
+    std::vector<const double *> dm_values;
+    for (const HContainer<double> &dm_spin : dm_gint)
+    {
+        dm_values.push_back(dm_spin.get_wrapper());
+    }
+    return dm_values;
+}
+
+
 template <typename Tout, typename Tin>
 void cast_hcontainer_values(const HContainer<Tin> &src, HContainer<Tout> &dst)
 {
@@ -77,19 +100,25 @@ HContainer<Tout> make_cast_hcontainer(const HContainer<Tin> &src)
 template <typename T>
 void compose_hr_gint(HContainer<T> &hr_gint)
 {
+    compose_hr_gint(hr_gint, static_cast<T *>(nullptr));
+}
+
+template <typename T>
+void compose_hr_gint(const HContainer<T> &hr_layout, T *hr_values)
+{
     ModuleBase::TITLE("Gint", "compose_hr_gint");
     ModuleBase::timer::start("Gint", "compose_hr_gint");
-    for (int iap = 0; iap < hr_gint.size_atom_pairs(); iap++)
+    for (int iap = 0; iap < hr_layout.size_atom_pairs(); iap++)
     {
-        hamilt::AtomPair<T>& ap = hr_gint.get_atom_pair(iap);
+        const hamilt::AtomPair<T> &ap = hr_layout.get_atom_pair(iap);
         const int iat1 = ap.get_atom_i();
         const int iat2 = ap.get_atom_j();
         if (iat1 > iat2)
         {
             // fill lower triangle matrix with upper triangle matrix
             // the upper <IJR> is <iat2, iat1>
-            const hamilt::AtomPair<T> *upper_ap = hr_gint.find_pair(iat2, iat1);
-            const hamilt::AtomPair<T> *lower_ap = hr_gint.find_pair(iat1, iat2);
+            const hamilt::AtomPair<T> *upper_ap = hr_layout.find_pair(iat2, iat1);
+            const hamilt::AtomPair<T> *lower_ap = hr_layout.find_pair(iat1, iat2);
 #ifdef __DEBUG
             assert(upper_ap != nullptr);
 #endif
@@ -98,11 +127,18 @@ void compose_hr_gint(HContainer<T> &hr_gint)
                 ModuleBase::Vector3<int> R_index = ap.get_R_index(ir);
                 const hamilt::BaseMatrix<T>* upper_mat = upper_ap->find_matrix(-R_index);
                 const hamilt::BaseMatrix<T>* lower_mat = lower_ap->find_matrix(R_index);
+                const T *upper = upper_mat->get_pointer();
+                T *lower = lower_mat->get_pointer();
+                if (hr_values)
+                {
+                    upper = hr_values + (upper - hr_layout.get_wrapper());
+                    lower = hr_values + (lower - hr_layout.get_wrapper());
+                }
                 for (int irow = 0; irow < upper_mat->get_row_size(); ++irow)
                 {
                     for (int icol = 0; icol < upper_mat->get_col_size(); ++icol)
                     {
-                        lower_mat->get_value(icol, irow) = upper_mat->get_value(irow, icol);
+                        lower[icol * lower_mat->get_col_size() + irow] = upper[irow * upper_mat->get_col_size() + icol];
                     }
                 }
             }
@@ -503,6 +539,7 @@ void wfc_2d_to_gint(
     ModuleBase::timer::end("Gint", "wfc_2d_to_gint");
 }
 
+template void compose_hr_gint(const HContainer<double> &, double *);
 template void compose_hr_gint(HContainer<double> &hr_gint);
 template void compose_hr_gint(HContainer<float> &hr_gint);
 template void hr_gint_to_hR(const HContainer<double> &hr_gint, HContainer<double> &hR);

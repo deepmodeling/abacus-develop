@@ -2,11 +2,12 @@
 
 namespace ModuleGint
 {
-std::shared_ptr<const LocalCellInfo> BigGrid::localcell_info_ = nullptr;
-std::shared_ptr<const UnitCellInfo> BigGrid::unitcell_info_ = nullptr;
-std::shared_ptr<const BigGridInfo> BigGrid::biggrid_info_ = nullptr;
-
-BigGrid::BigGrid(int idx) : idx_(idx) {}
+BigGrid::BigGrid(int idx, std::shared_ptr<const LocalCellInfo> localcell)
+    : idx_(idx), localcell_info_(localcell)
+{
+    unitcell_info_ = localcell->get_unitcell_info().get();
+    biggrid_info_ = localcell->get_bgrid_info().get();
+}
 
 void BigGrid::add_atom(const GintAtom *atom) { atoms_.push_back(atom); }
 

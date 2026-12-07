@@ -10,6 +10,20 @@
 namespace ModuleGint
 {
 
+// Select the context's device for host allocations, copies and cleanup.
+class GintDeviceGuard
+{
+  public:
+    explicit GintDeviceGuard(int device);
+    ~GintDeviceGuard();
+    GintDeviceGuard(const GintDeviceGuard &) = delete;
+    GintDeviceGuard &operator=(const GintDeviceGuard &) = delete;
+
+  private:
+    int previous_device_;
+    bool switched_;
+};
+
 class GintGpuVars
 {
   public:

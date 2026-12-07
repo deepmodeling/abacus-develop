@@ -2,10 +2,10 @@
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_FVL_GPU_H
 
 #include "gint.h"
+#include "gint_dm_layout.h"
 #include "gint_info.h"
 #include "source_base/matrix.h"
 #include "source_hamilt/module_gint/kernel/cuda_mem_wrapper.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
 #include <memory>
 #include <vector>
 
@@ -16,40 +16,36 @@ class Gint_fvl_gpu : public Gint
 {
   public:
     Gint_fvl_gpu(
-        const int nspin,
+        const GintInfo &info,
+        const GridDmLayout &dm_layout,
         const std::vector<const double *> &vr_eff,
-        const std::vector<HContainer<double> *> &dm_vec,
+        const std::vector<const double *> &dm_values,
         const bool isforce,
         const bool isstress,
         ModuleBase::matrix *fvl,
         ModuleBase::matrix *svl)
-        : nspin_(nspin), vr_eff_(vr_eff), dm_vec_(dm_vec), isforce_(isforce), isstress_(isstress), fvl_(fvl), svl_(svl),
-          dr3_(gint_info_->get_mgrid_volume())
+        : Gint(info), dm_layout_(dm_layout), vr_eff_(vr_eff), dm_values_(dm_values),
+          isforce_(isforce), isstress_(isstress), fvl_(fvl), svl_(svl)
     {
+        dr3_ = info.get_mgrid_volume();
     }
 
     void cal_gint();
 
   private:
-    void init_dm_gint_();
-
-    void cal_fvl_svl_();
 
     void transfer_cpu_to_gpu_();
     void transfer_gpu_to_cpu_();
     // input
-    const int nspin_;
-    std::vector<const double *> vr_eff_;
-    std::vector<HContainer<double> *> dm_vec_;
+    const GridDmLayout dm_layout_;
+    const std::vector<const double *> &vr_eff_;
+    const std::vector<const double *> &dm_values_;
     const bool isforce_;
     const bool isstress_;
 
     // output
     ModuleBase::matrix *fvl_;
     ModuleBase::matrix *svl_;
-
-    // intermediate variables
-    std::vector<HContainer<double>> dm_gint_vec_;
 
     double dr3_;
 

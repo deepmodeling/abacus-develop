@@ -123,6 +123,11 @@ addtest(
   SOURCES test_pw_hybrid_source.cpp ../pw_hybrid_source.cpp)
 
 addtest(
+  TARGET MODULE_PW_local_potential
+  LIBS base device
+  SOURCES test_local_potential.cpp ../local_potential.cpp)
+
+addtest(
   TARGET MODULE_PW_op_pw_meta
   LIBS parameter base device planewave_serial
   SOURCES test_op_pw_meta.cpp ../op_pw_meta.cpp ../op_pw.cpp

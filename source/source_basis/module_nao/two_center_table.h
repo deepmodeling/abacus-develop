@@ -82,6 +82,15 @@ class TwoCenterTable
                 + nchi_ket_.NumElements() + index_map_.NumElements() + nr_) * sizeof(double);
     }
 
+    /// returns whether the given indices map to an entry in the table
+    bool is_present(const int itype1,
+                    const int l1,
+                    const int izeta1,
+                    const int itype2,
+                    const int l2,
+                    const int izeta2,
+                    const int l) const;
+
   private:
     char op_ = '\0';   //!< operator associated with the present table
     int ntab_ = 0;     //!< number of table entries
@@ -106,15 +115,6 @@ class TwoCenterTable
 
     /// deallocates memory and reset variables to default.
     void cleanup();
-
-    /// returns whether the given indices map to an entry in the table
-    bool is_present(const int itype1,
-                    const int l1,
-                    const int izeta1,
-                    const int itype2,
-                    const int l2,
-                    const int izeta2,
-                    const int l) const;
 
     /// double factorial
     double dfact(int l) const;

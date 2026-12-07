@@ -1,7 +1,7 @@
 #include "gint_rho_gpu.h"
+#include "gint_rho.h"
 #include "batch_biggrid.h"
-#include "gint_common.h"
-#include "gint_helper.h"
+#include "kernel/cuda_mem_wrapper.h"
 #include "kernel/phi_operator_gpu.h"
 #include "source_base/module_device/device_check.h"
 
@@ -10,48 +10,54 @@ namespace ModuleGint
 
 void Gint_rho_gpu::cal_gint()
 {
-    ModuleBase::TITLE("Gint", "cal_gint_rho");
-    ModuleBase::timer::start("Gint", "cal_gint_rho");
-    switch (gint_info_->get_exec_precision())
+    const int device = gint_info_->get_dev_id();
+    const GintDeviceGuard guard(device);
+    if (gint_info_->get_exec_precision() == GintPrecision::fp32)
     {
-    case GintPrecision::fp32:
-        cal_gint_impl_<float>();
-        break;
-    case GintPrecision::fp64:
-    default:
-        cal_gint_impl_<double>();
-        break;
+        std::vector<std::vector<float>> storage;
+        const std::vector<const float *> data = float_dm_values(dm_layout_, dm_values_, storage);
+        cal_gint_impl_(data);
     }
-    ModuleBase::timer::end("Gint", "cal_gint_rho");
+    else
+    {
+        cal_gint_impl_(dm_values_);
+    }
 }
 
 template <typename Real>
-void Gint_rho_gpu::cal_gint_impl_()
+void Gint_rho_gpu::cal_gint_impl_(const std::vector<const Real *> &dm_values) const
 {
-    // 1. Initialize dm_gint as HContainer<Real>
-    std::vector<HContainer<Real>> dm_gint_vec(nspin_);
-    for (int is = 0; is < nspin_; is++)
+    const std::size_t nnr = dm_layout_.get_nnr();
+    std::vector<CudaMemWrapper<Real>> buffers(dm_values.size());
+    std::vector<const Real *> dm_device(dm_values.size());
+    for (std::size_t is = 0; is < dm_values.size() && nnr != 0; ++is)
     {
-        dm_gint_vec[is] = gint_info_->get_hr<Real>();
+        buffers[is] = CudaMemWrapper<Real>(nnr, 0, false);
+        dm_device[is] = buffers[is].get_device_ptr();
+        CHECK_CUDA(cudaMemcpy(buffers[is].get_device_ptr(), dm_values[is], nnr * sizeof(Real), cudaMemcpyHostToDevice));
     }
+    cal_rho_(dm_device);
+}
 
-    // 2. Transfer dm from 2D parallel distribution to gint serial distribution
-    dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec);
+void Gint_rho_gpu::cal_gint_device(const std::vector<const double *> &dm_device) const
+{
+    cal_rho_(dm_device);
+}
 
-    // 3. Transfer dm to GPU. rho_d is always double — the kernel accumulates
-    //    in fp64 regardless of the input precision.
-    std::vector<CudaMemWrapper<Real>> dm_gint_d_vec(nspin_);
-    std::vector<CudaMemWrapper<double>> rho_d_vec(nspin_);
-    for (int is = 0; is < nspin_; is++)
+template <typename Real>
+void Gint_rho_gpu::cal_rho_(const std::vector<const Real *> &dm_device) const
+{
+    const int nspin = dm_device.size();
+    const int local_mgrid_num = gint_info_->get_local_mgrid_num();
+    if (local_mgrid_num == 0)
     {
-        dm_gint_d_vec[is] = CudaMemWrapper<Real>(dm_gint_vec[is].get_nnr(), 0, false);
-        rho_d_vec[is] = CudaMemWrapper<double>(gint_info_->get_local_mgrid_num(), 0, false);
-        CHECK_CUDA(cudaMemcpy(
-            dm_gint_d_vec[is].get_device_ptr(), dm_gint_vec[is].get_wrapper(), dm_gint_vec[is].get_nnr() * sizeof(Real),
-            cudaMemcpyHostToDevice));
+        return;
     }
-
-    // 4. Calculate rho on GPU
+    std::vector<CudaMemWrapper<double>> rho_d_vec(nspin);
+    for (CudaMemWrapper<double> &rho_spin : rho_d_vec)
+    {
+        rho_spin = CudaMemWrapper<double>(local_mgrid_num, 0, false);
+    }
 #pragma omp parallel num_threads(gint_info_->get_streams_num())
     {
         // 20240620 Note that it must be set again here because
@@ -59,11 +65,13 @@ void Gint_rho_gpu::cal_gint_impl_()
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<Real> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<Real> phi(BatchBigGrid::get_max_phi_len(), stream, false);
+        const GridBatchDimensions &dims = gint_info_->get_batch_dimensions();
+        const std::shared_ptr<const GintGpuVars> gpu_vars = gint_info_->get_gpu_vars();
+        PhiOperatorGpu<Real> phi_op(gpu_vars, dims, stream);
+        CudaMemWrapper<Real> phi(dims.max_phi_len, stream, false);
         // phi_dm is always double: the gemm_nn_vbatch kernel accumulates fp32
         // multiplies into a fp64 register, then atomicAdd's into phi_dm.
-        CudaMemWrapper<double> phi_dm(BatchBigGrid::get_max_phi_len(), stream, false);
+        CudaMemWrapper<double> phi_dm(dims.max_phi_len, stream, false);
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < gint_info_->get_bgrid_batches_num(); ++i)
         {
@@ -74,10 +82,10 @@ void Gint_rho_gpu::cal_gint_impl_()
             }
             phi_op.set_bgrid_batch(bgrid_batch);
             phi_op.set_phi(phi.get_device_ptr());
-            for (int is = 0; is < nspin_; is++)
+            for (int is = 0; is < nspin; is++)
             {
                 phi_op.phi_mul_dm(
-                    phi.get_device_ptr(), dm_gint_d_vec[is].get_device_ptr(), dm_gint_vec[is], is_dm_symm_,
+                    phi.get_device_ptr(), dm_device[is], dm_layout_, is_dm_symm_,
                     phi_dm.get_device_ptr());
                 phi_op.phi_dot_phi(phi.get_device_ptr(), phi_dm.get_device_ptr(), rho_d_vec[is].get_device_ptr());
             }
@@ -86,9 +94,7 @@ void Gint_rho_gpu::cal_gint_impl_()
         CHECK_CUDA(cudaStreamDestroy(stream));
     }
 
-    // 5. Transfer rho back to CPU (already double — copy straight into rho_[is])
-    const int local_mgrid_num = gint_info_->get_local_mgrid_num();
-    for (int is = 0; is < nspin_; is++)
+    for (int is = 0; is < nspin; is++)
     {
         CHECK_CUDA(cudaMemcpy(
             rho_[is], rho_d_vec[is].get_device_ptr(), local_mgrid_num * sizeof(double), cudaMemcpyDeviceToHost));

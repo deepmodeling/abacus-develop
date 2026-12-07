@@ -11,6 +11,7 @@
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "unitcell_info.h"
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -67,11 +68,13 @@ class GintInfo
     }
 
     // getter functions
-    const std::vector<std::shared_ptr<BigGrid>> &get_biggrids() { return biggrids_; }
+    const std::vector<std::shared_ptr<BigGrid>> &get_biggrids() const { return biggrids_; }
     int get_bgrids_num() const { return static_cast<int>(biggrids_.size()); }
     const std::vector<int> &get_trace_lo() const { return trace_lo_; }
     int get_lgd() const { return lgd_; }
     int get_nat() const { return ucell_->nat; } // return the number of atoms in the unitcell
+    // Candidate periodic images for this atom, keyed by the grid cell relative to the atom.
+    const std::map<Vec3i, GintAtom> &get_atom_images(int iat) const { return atoms_.at(iat); }
     const UnitCell *get_ucell() const { return ucell_; }
     const std::vector<int> &get_ijr_info() const { return ijr_info_; }
     int get_local_mgrid_num() const { return localcell_info_->get_mgrids_num(); }
@@ -88,13 +91,20 @@ class GintInfo
     template <typename T>
     HContainer<T> get_hr(int npol = 1) const
     {
-        auto hr = HContainer<T>(ucell_->nat);
+        HContainer<T> hr = get_hr_shape<T>(npol);
+        hr.allocate(nullptr, true);
+        return hr;
+    }
+
+    template <typename T>
+    HContainer<T> get_hr_shape(int npol) const
+    {
+        HContainer<T> hr(ucell_->nat);
         if (gamma_only_)
         {
             hr.fix_gamma();
         }
         hr.insert_ijrs(&ijr_info_, *ucell_, npol);
-        hr.allocate(nullptr, true);
         return hr;
     }
 
@@ -159,15 +169,17 @@ class GintInfo
 
 #ifdef __CUDA
   public:
-    std::vector<std::shared_ptr<BatchBigGrid>> &get_bgrid_batches() { return bgrid_batches_; };
+    const std::vector<std::shared_ptr<BatchBigGrid>> &get_bgrid_batches() const { return bgrid_batches_; }
     int get_bgrid_batches_num() const { return static_cast<int>(bgrid_batches_.size()); };
     std::shared_ptr<const GintGpuVars> get_gpu_vars() const { return gpu_vars_; };
     int get_dev_id() const { return gpu_vars_->dev_id_; };
+    const GridBatchDimensions &get_batch_dimensions() const { return batch_dimensions_; }
     int get_streams_num() const { return streams_num_; };
 
   private:
     void init_bgrid_batches_(int batch_size);
     std::vector<std::shared_ptr<BatchBigGrid>> bgrid_batches_;
+    GridBatchDimensions batch_dimensions_;
     std::shared_ptr<const GintGpuVars> gpu_vars_;
     // More streams can improve parallelism and may speed up grid integration, at the cost of higher GPU memory usage.
     int streams_num_;

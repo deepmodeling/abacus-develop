@@ -21,6 +21,8 @@
 
 namespace RI_Util
 {
+    double spencer_cutoff(double cell_volume, int nk);
+
     template<typename Tcell>
     inline std::array<Tcell,3>
     Vector3_to_array3(const ModuleBase::Vector3<Tcell> &v)

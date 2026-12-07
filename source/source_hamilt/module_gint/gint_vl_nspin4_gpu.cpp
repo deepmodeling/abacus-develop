@@ -61,9 +61,11 @@ void Gint_vl_nspin4_gpu::cal_hr_gint_()
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
         cudaStream_t stream;
         CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<double> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<double> phi(BatchBigGrid::get_max_phi_len(), stream, false);
-        CudaMemWrapper<double> phi_vldr3(BatchBigGrid::get_max_phi_len(), stream, false);
+        const GridBatchDimensions &dims = gint_info_->get_batch_dimensions();
+        const std::shared_ptr<const GintGpuVars> gpu_vars = gint_info_->get_gpu_vars();
+        PhiOperatorGpu<double> phi_op(gpu_vars, dims, stream);
+        CudaMemWrapper<double> phi(dims.max_phi_len, stream, false);
+        CudaMemWrapper<double> phi_vldr3(dims.max_phi_len, stream, false);
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < gint_info_->get_bgrid_batches_num(); ++i)
         {

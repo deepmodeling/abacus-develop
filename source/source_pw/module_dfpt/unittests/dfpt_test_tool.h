@@ -80,7 +80,7 @@ void setup_bases(
 
 // Analytic Coulomb local potential (Ry) at g2_bohr (bohr^-2) for valence
 // zv in cell volume omega, mirroring
-// vl_pw.cpp::vloc_coulomb independently of DFPT_Pert::vloc_at_g.
+// pw::vloc_coulomb independently of DFPT_Pert::vloc_at_g.
 double vloc_coulomb(double zv, double omega, double g2_bohr);
 
 // Analytic dVloc/dtau_alpha coefficient at displacement vector w

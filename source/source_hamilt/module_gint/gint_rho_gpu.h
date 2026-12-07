@@ -2,9 +2,7 @@
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_RHO_GPU_H
 
 #include "gint.h"
-#include "gint_info.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
-#include <memory>
+#include "gint_dm_layout.h"
 #include <vector>
 
 namespace ModuleGint
@@ -14,30 +12,29 @@ class Gint_rho_gpu : public Gint
 {
   public:
     Gint_rho_gpu(
-        const std::vector<HContainer<double> *> &dm_vec,
-        const int nspin,
+        const GintInfo &info,
+        const GridDmLayout &dm_layout,
+        const std::vector<const double *> &dm_values,
         double **rho,
-        bool is_dm_symm = true)
-        : dm_vec_(dm_vec), nspin_(nspin), rho_(rho), is_dm_symm_(is_dm_symm)
+        bool is_dm_symm)
+        : Gint(info), dm_layout_(dm_layout), dm_values_(dm_values), rho_(rho), is_dm_symm_(is_dm_symm)
     {
     }
 
     void cal_gint();
+    // Borrow fp64 DMs already uploaded to this grid's CUDA device.
+    void cal_gint_device(const std::vector<const double *> &dm_device) const;
 
   private:
     template <typename Real>
-    void cal_gint_impl_();
+    void cal_gint_impl_(const std::vector<const Real *> &dm_values) const;
+    template <typename Real>
+    void cal_rho_(const std::vector<const Real *> &dm_device) const;
 
-    // input
-    const std::vector<HContainer<double> *> dm_vec_;
-    const int nspin_;
-
-    // if true, it means the DMR matrix is symmetric,
-    // which leads to faster computations compared to the asymmetric case.
+    const GridDmLayout dm_layout_;
+    const std::vector<const double *> &dm_values_;
+    double **rho_;
     const bool is_dm_symm_;
-
-    // output
-    double **rho_ = nullptr;
 };
 
 } // namespace ModuleGint
