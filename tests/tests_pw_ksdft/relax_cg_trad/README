@@ -1,0 +1,3 @@
+test CG method with diamond Si, symmetry=on
+System Si; calculation=relax, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

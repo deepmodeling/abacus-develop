@@ -41,6 +41,9 @@ Some parameters in the INPUT file are explained:
 
   choose which kind of calculation: scf calculation, nscf calculation, structure relaxation or Molecular Dynamics. Now we need to do one step of nscf calculation.
   Attention: This is a main variable of ABACUS, and for its more information please see the [here](https://abacus-rtd--1282.org.readthedocs.build/en/1282/advanced/input_files/input-main.html#calculation).
+- scf_thr
+
+  the charge density convergence threshold. For plane-wave **nscf** calculations it also sets the diagonalization (eigenvalue) convergence threshold `diag_ethr = 0.1*scf_thr/nelec` (clamped to `[1e-13, 1e-2]`); a loose value can leave the eigenvalues under-converged, so use a tight value (e.g. `1e-9`) for accurate DOS. For its more information please see [here](https://abacus-rtd.readthedocs.io/en/latest/advanced/input_files/input-main.html#scf_thr).
 - pw_diag_thr
 
   threshold for the CG method which diagonalizes the Hamiltonian to get eigenvalues and eigen wave functions. If one wants to do nscf calculation, pw_diag_thr needs to be changed to a smaller account, typically smaller than 1.0e-3. Note that this parameter only apply to plane-wave calculations that employ the CG or Davidson method to diagonalize the Hamiltonian. For its more information please see the [here](https://abacus-rtd--1282.org.readthedocs.build/en/1282/advanced/input_files/input-main.html#pw_diag_thr).

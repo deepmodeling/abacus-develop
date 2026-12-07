@@ -1,1 +1,31 @@
-31_OF_KE_WT_GPU
+md_nvt_wt
+md_nvt_wt_libxc_pbe
+opt_extwt
+opt_lkt
+opt_out_elf_chg
+opt_tf
+opt_tf_plus
+opt_vw
+opt_wt_alpha_beta
+opt_wt_cg1
+opt_wt_cg2
+opt_wt_tolp
+opt_wt_fullpwdim1
+opt_wt_fullpwdim2
+opt_wt_fullpw_off
+opt_wt_hold_rho0
+opt_wt_libxc_pbe
+opt_wt_lps
+opt_wt_lps_bspline
+opt_wt_read_kernel
+opt_wt_rho0
+opt_wt_tf_weight
+opt_wt_vw_weight
+opt_xwm
+opt_xwm_para
+relax_cell_wt
+td_of_al2
+td_of_al2_cd
+td_of_al2_mcd
+# opt_cpn5 and opt_mpn_libxc_pbe require ENABLE_MLALGO=ON, which the
+# CUDA workflow build does not enable.

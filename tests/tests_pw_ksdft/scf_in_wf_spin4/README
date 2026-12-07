@@ -1,0 +1,3 @@
+test SG15 soc pseudopotential with soc on and init with wfc
+System As+Ga; calculation=scf, basis_type=pw, nspin=4, symmetry=0, ecutwfc=20, ks_solver=dav, smearing_method=gaussian, mixing_type=broyden.
+Files - refs: result.ref.
