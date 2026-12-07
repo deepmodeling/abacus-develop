@@ -1,6 +1,7 @@
 #include "esolver_sdft_pw.h"
 
 #include "source_base/global_variable.h"
+#include "source_base/module_device/memory_op.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/parallel_comm.h"
 #include "source_estate/module_charge/chg_symm.h"
@@ -9,6 +10,7 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_pw/module_stodft/sto_dos.h"
+#include "source_pw/module_stodft/sto_wfc_output.h"
 #include "source_pw/module_stodft/sto_elecond.h"
 #include "source_pw/module_stodft/sto_forces.h"
 #include "source_pw/module_stodft/sto_hsolver_pw.h"
@@ -21,7 +23,8 @@ namespace ModuleESolver
 {
 
 template <typename T, typename Device>
-ESolver_SDFT_PW<T, Device>::ESolver_SDFT_PW()
+ESolver_SDFT_PW<T, Device>::ESolver_SDFT_PW(const ModuleIO::OutputContext& output_in)
+    : output(output_in)
 {
     this->classname = "ESolver_SDFT_PW";
     this->basisname = "PW";
@@ -137,6 +140,13 @@ void ESolver_SDFT_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, con
     // 1) call after_scf() of ESolver_KS_PW
     ESolver_KS_PW<T, Device>::after_scf(ucell, istep, conv_esolver);
 
+    if (istep == 0 && (this->inp_->out_wfc_pw == 1 || this->inp_->out_wfc_pw == 2))
+    {
+        const auto* ks = this->stp.template get_psi_t<T, Device>();
+        ModuleIO::write_sto_wfc(this->output, *this->inp_, this->kv, *this->pw_wfc, *ks, this->stowf);
+    }
+
+
     ModuleBase::timer::end("ESolver_SDFT_PW", "after_scf");
 }
 
@@ -171,7 +181,7 @@ void ESolver_SDFT_PW<T, Device>::hamilt2rho_single(
 
     sto_hsolver_pw_obj.solve(
         ucell, static_cast<hamilt::Hamilt<T, Device> *>(this->p_hamilt), *this->stp.template get_psi_t<T, Device>(),
-        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, GlobalV::ofs_running, skip_charge);
+        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, this->output.log, skip_charge);
 
     // set_diagethr need it
     this->esolver_KS_ne = sto_hsolver_pw_obj.stoiter.KS_ne;

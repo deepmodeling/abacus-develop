@@ -388,6 +388,17 @@ void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& 
             setmem_var_op()(spolyv, 0, norder * norder);
         }
     }
+    // Empty stochastic groups contribute zero moments. Do not send a zero
+    // leading dimension to BLAS; the later global reductions still include us.
+    if (nchip_ik == 0)
+    {
+        if (this->method == 1 && ik == this->pkv->get_nks() - 1)
+        {
+            syncmem_var_h2d_op()(spolyv, spolyv_cpu, norder);
+        }
+        ModuleBase::timer::end("Stochastic_Iter", "calPn");
+        return;
+    }
     T* pchi = nullptr;
     if (PARAM.globalv.nbands_l > 0)
     {
@@ -747,6 +758,9 @@ void Stochastic_Iter<T, Device>::cal_storho(const UnitCell& ucell,
 template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::calTnchi_ik(const int& ik, Stochastic_WF<T, Device>& stowf)
 {
+    // This is a local projection; no output rows or collectives exist here
+    // for an empty stochastic group.
+    if (nchip[ik] == 0) { return; }
     const int npw = stowf.ngk[ik];
     const int npwx = stowf.npwx;
     stowf.shchi->fix_k(ik);
