@@ -1,0 +1,3 @@
+test calculation when atom number is zero.
+System Al+Si; calculation=scf, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

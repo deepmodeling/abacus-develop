@@ -1,0 +1,3 @@
+test the output of out_pchg when if_separate_k is true
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, kpar=2.
+Files - refs: result.ref.

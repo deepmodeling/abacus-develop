@@ -1,0 +1,3 @@
+scan functional test in PW base : system Si2, force tested, nspin = 2
+System Si; calculation=scf, basis_type=pw, nspin=2, ecutwfc=50, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.
