@@ -502,6 +502,7 @@ OBJS_HAMILT_LCAO=hamilt_lcao.o\
     ekinetic_dh.o\
     nonlocal.o\
     tb09_augmentation.o\
+    tb09_sphere.o\
     tb09_spin_projectors.o\
     nonlocal_dh.o\
     nonlocal_fs.o\

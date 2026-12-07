@@ -1,4 +1,5 @@
 #include "tb09_augmentation.h"
+#include "tb09_sphere.h"
 #include "tb09_spin_projectors.h"
 #include "source_io/module_parameter/tb09_augmentation_mode.h"
 
@@ -24,8 +25,6 @@
 #include "source_estate/module_charge/charge.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
-#include "source_hamilt/module_xc/libxc_tb09.h"
-#include "source_hamilt/module_xc/xc_ncgga_radial.h"
 
 #include <algorithm>
 #include <array>
@@ -37,11 +36,6 @@
 #include <sstream>
 #include <stdexcept>
 
-#ifdef __LIBXC
-#include <xc.h>
-#include <xc_funcs.h>
-#endif
-
 namespace hamilt
 {
 namespace
@@ -51,6 +45,7 @@ using Wave = std::array<double, 3>; // radial value, derivative, and full spheri
 using Fields = std::array<double, 4>; // n, radial derivative of n, Laplacian of n, tau
 using tb09::Neighbor;
 using tb09::PairEntry;
+using tb09::Sphere;
 
 struct RadialPoint
 {
@@ -58,23 +53,6 @@ struct RadialPoint
     double weight;
     std::array<Fields, 2> core;
     std::array<std::vector<Wave>, 2> waves;
-};
-
-struct Sample
-{
-    double weight;
-    double rho;
-    Vec grad;
-    double lapl;
-    double tau;
-};
-
-struct Sphere
-{
-    std::vector<Sample> core;
-    std::vector<double> phi;
-    std::vector<Vec> grad;
-    std::vector<double> lapl;
 };
 
 struct ElementData
@@ -537,10 +515,6 @@ void project_density(const HContainer<double>& density, const Site& site, int np
 }
 
 #include "tb09_spin_symmetry.inc"
-#ifdef __LIBXC
-#include "tb09_sphere_kernel.inc"
-#include "tb09_spin_sphere.inc"
-#endif
 
 void add_projector_matrix(const Site& site, const double* correction, int np,
                           HContainer<double>& h, const std::vector<std::vector<PairEntry>>& plan,
@@ -683,15 +657,13 @@ struct TB09Augmentation::Impl
             matrix.assign(charge->nspin*el.nproj*el.nproj,0.0);
             try
             {
-                for (int part=0; part<2; ++part)
-                {
-                    const double sign = part == 0 ? 1.0 : -1.0;
-                    if (charge->nspin == 1)
-                        add_sphere_xc(el.spheres[part],site.occupation,el.nproj,charge->tb09_applied_c,sign,matrix);
-                    else
-                        add_spin_sphere(el.spheres[part],site.occupation,el.nproj,charge->nspin,
-                                        charge->tb09_applied_c,sign,matrix);
-                }
+                tb09::add_sphere_correction(el.spheres[0],
+                                            el.spheres[1],
+                                            site.occupation,
+                                            el.nproj,
+                                            charge->nspin,
+                                            charge->tb09_applied_c,
+                                            matrix);
                 std::copy(matrix.begin(),matrix.end(),packed.begin()+offsets[a]);
             }
             catch (const std::exception& err)
@@ -719,9 +691,10 @@ struct TB09Augmentation::Impl
                 for (int k = 0; k < plane; ++k) total[k] += site.occupation[plane + k];
             }
             // In the four-component representation the first plane is already the charge.
-            const double ae = sphere_gradient_integral(element.spheres[0], total, element.nproj);
-            const double ps = sphere_gradient_integral(element.spheres[1], total, element.nproj);
-            integral += ae - ps;
+            integral += tb09::sphere_gradient_correction(element.spheres[0],
+                                                        element.spheres[1],
+                                                        total,
+                                                        element.nproj);
         }
         Parallel_Reduce::reduce_all(integral);
 #endif

@@ -1,10 +1,4 @@
-// Include this file in the existing anonymous namespace, under __LIBXC, in
-// place of the old add_sphere_xc definition. Do not compile it separately.
-// Required includes OUTSIDE the namespace:
-//   "source_base/module_external/blas_connector.h"
-//   <algorithm>, <cmath>, <cstddef>, <limits>, <stdexcept>, <vector>
-//   <xc.h>, <xc_funcs.h>
-// Sphere, Vec, and ModuleBase::e2 must already be declared.
+// Scalar quadrature kernels included by tb09_sphere.cpp.
 
 // The smooth grid and both one-center representations use the same total-density integrand.
 double sphere_gradient_integral(const Sphere& sphere, const std::vector<double>& total_occupation, int np)
@@ -16,7 +10,8 @@ double sphere_gradient_integral(const Sphere& sphere, const std::vector<double>&
     {
         const int count = std::min<std::size_t>(block_size, sphere.core.size() - first);
         const double* phi = sphere.phi.data() + first * np;
-        multiply('N', 'T', count, np, np, phi, np, total_occupation.data(), np, 0.0, projected.data());
+        BlasConnector::gemm('N', 'T', count, np, np, 1.0, phi, np, total_occupation.data(), np,
+                            0.0, projected.data(), np);
         for (int i = 0; i < count; ++i)
         {
             const auto& core = sphere.core[first + i];

@@ -29,6 +29,7 @@ if(ENABLE_LCAO)
     module_operator_lcao/ekinetic_dh.cpp
     module_operator_lcao/nonlocal.cpp
     module_operator_lcao/tb09_augmentation.cpp
+    module_operator_lcao/tb09_sphere.cpp
     module_operator_lcao/tb09_spin_projectors.cpp
     module_operator_lcao/nonlocal_dh.cpp
     module_operator_lcao/nonlocal_fs.cpp

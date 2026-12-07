@@ -27,7 +27,10 @@ void add_spin_sphere(const Sphere& sphere, const std::vector<double>& occupation
         }
         for (int a=0;a<nspin;++a)
         {
-            multiply('N','T',4*points,np,np,basis.data(),np,occupation.data()+a*np*np,np,0.0,projected.data());
+            const int feature_rows = 4 * points;
+            const double* spin_occupation = occupation.data() + a * np * np;
+            BlasConnector::gemm('N', 'T', feature_rows, np, np, 1.0, basis.data(), np, spin_occupation, np,
+                                0.0, projected.data(), np);
             const double fraction=nspin==2 ? 0.5 : double(a==0);
             for (int i=0;i<points;++i)
             {
@@ -110,7 +113,8 @@ void add_spin_sphere(const Sphere& sphere, const std::vector<double>& occupation
                     weighted[k]=sphere.core[first+i].weight*(0.5*local*phi[k]+gradient_term*dphi[k]);
                 }
             }
-            multiply('T','N',np,np,points,phi,np,weighted.data(),np,1.0,integral.data()+a*np*np);
+            double* spin_integral = integral.data() + a * np * np;
+            BlasConnector::gemm('T', 'N', np, np, points, 1.0, phi, np, weighted.data(), np, 1.0, spin_integral, np);
         }
     }
     for (int a=0;a<nspin;++a)

@@ -13,6 +13,7 @@ add_library(
   ekinetic_dh.cpp
   nonlocal.cpp
   tb09_augmentation.cpp
+  tb09_sphere.cpp
   tb09_spin_projectors.cpp
   nonlocal_dh.cpp
   nonlocal_fs.cpp
