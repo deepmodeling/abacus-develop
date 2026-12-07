@@ -166,6 +166,18 @@ jobs:
           done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
+      - name: Test 07_OFDFT on GPU
+        run: |
+          cd tests/07_OFDFT
+          find . -name INPUT | while read f; do
+              if grep -qE '^[[:space:]]*device[[:space:]]+' "$f"; then
+                  sed -i -E 's/^[[:space:]]*device[[:space:]]+.*/device    gpu/' "$f"
+              else
+                  printf '\ndevice    gpu\n' >> "$f"
+              fi
+          done
+          bash ../integrate/Autotest.sh -n 1 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
+
       - name: Test 05_rtTDDFT on GPU
         run: |
           cd tests/05_rtTDDFT

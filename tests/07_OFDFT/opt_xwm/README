@@ -1,0 +1,3 @@
+Test Xu-Wang-Ma KEDF (of_kinetic=xwm); checks energy and force (XWM stress is not implemented).
+System Al1 (1 atom); calc=scf, symmetry=1, of_method=tn, ecutwfc=20, Gamma 1x1x1.
+Files - refs: result.ref.
