@@ -43,7 +43,7 @@ class ReadRhogTest : public ::testing::Test
                                    -0.5, 0.5, 0.0);
     }
 
-    void setup_pw_basis()
+    void setup_pw_basis(const bool gamma_only = false)
     {
 #ifdef __MPI
         rhopw.initmpi(pw_world.size(), pw_world.rank(), pw_world.comm());
@@ -52,7 +52,10 @@ class ReadRhogTest : public ::testing::Test
         // grid search in initgrids(lat0, latvec, ecut) while still providing
         // a few dozen planewaves for meaningful IO tests.
         rhopw.initgrids(6.5, latvec(), 8, 8, 8);
-        rhopw.initparameters(false, 120);
+        // For gamma_only=true the reduced FFT layout (fftnx = nx/2 + 1 with
+        // xprime=true) is built here; merely flipping the gamma_only flag
+        // afterwards would leave fftnx/fftny and all index maps unchanged.
+        rhopw.initparameters(gamma_only, 120);
         rhopw.setuptransform();
         rhopw.collect_local_pw();
     }
@@ -277,14 +280,19 @@ TEST_F(ReadRhogTest, InconsistentGammaOnly)
 
 // File stores the full G-sphere (gamma_only=0) while the current basis is
 // gamma_only: modes in the stored half sphere must be mapped onto the current
-// basis, either directly or through their conjugate partner.
+// basis, either directly or through their conjugate partner. The basis here is
+// a real gamma_only PW_Basis, so its FFT layout is reduced (fftnx = nx/2 + 1)
+// and only the ix >= 0 half sphere is kept.
 TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
 {
-    setup_pw_basis();
-    ASSERT_FALSE(rhopw.gamma_only);
+    setup_pw_basis(true);
+    ASSERT_TRUE(rhopw.gamma_only);
+    ASSERT_LT(rhopw.fftnx, rhopw.nx); // reduced gamma_only FFT layout
 
     // Hand-craft a full-sphere file with the Gamma point plus one pair of
-    // conjugate modes located in opposite half spheres.
+    // conjugate modes located in opposite half spheres. On the gamma_only
+    // basis gdirect only holds ix >= 0 modes, so the first non-Gamma mode
+    // found has mx > 0.
     int mx = 0;
     int my = 0;
     int mz = 0;
@@ -299,7 +307,7 @@ TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
             break;
         }
     }
-    ASSERT_NE(mx, 0); // this mode must sit on one side of the x=0 plane
+    ASSERT_GT(mx, 0); // this mode must sit on the ix > 0 half sphere
     std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}, {-mx, -my, -mz}};
     std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(3));
     values[0][0] = std::complex<double>(1.5, 0.0);
@@ -310,9 +318,6 @@ TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
     write_binary_by_hand(tmpfile, 0, 1, miller, values);
     Parallel::barrier(pw_world);
 
-    // Flip the basis flag only: gdirect and the FFT mapping stay unchanged, so
-    // modes can be located by their Miller indices either way.
-    rhopw.gamma_only = true;
     fill_rhog(1);
 
     bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
@@ -321,6 +326,10 @@ TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
     const std::complex<double> gamma_value = rhog_data[0][rhopw.ig_gge0];
     EXPECT_DOUBLE_EQ(gamma_value.real(), 1.5);
     EXPECT_DOUBLE_EQ(gamma_value.imag(), 0.0);
+    // (mx,my,mz) is reached directly from the file and through the conjugate
+    // reconstruction of (-mx,-my,-mz); both contributions coincide at
+    // (2.0, 0.5), which is the value a gamma_only density must carry.
+    bool found = false;
     for (int ig = 0; ig < rhopw.npw; ++ig)
     {
         if (static_cast<int>(rhopw.gdirect[ig].x) == mx &&
@@ -329,8 +338,103 @@ TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
         {
             EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
             EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+            found = true;
         }
     }
+    EXPECT_TRUE(found);
+    std::remove(tmpfile.c_str());
+}
+
+// A full-sphere restart file can carry modes whose wrapped FFT index exceeds
+// the reduced gamma_only grid (fftnx = nx/2 + 1): (-1, 0, 0) wraps to
+// ix = nx - 1 >= fftnx. The reader must skip such modes through its
+// ix >= fftnx || iy >= fftny guard without touching out-of-range memory; the
+// sentinel guard buffer makes a stray write visible even without ASan.
+TEST_F(ReadRhogTest, GammaOnlyBasisSkipsModesOutsideReducedGrid)
+{
+    setup_pw_basis(true);
+    ASSERT_TRUE(rhopw.gamma_only);
+    ASSERT_EQ(rhopw.fftnx, rhopw.nx / 2 + 1);
+
+    const std::string tmpfile = "test_rhog_gamma_reduced_grid.dat";
+    // Two out-of-half-sphere modes whose wrapped ix lands outside the reduced
+    // gamma_only grid: (-1, 0, 0) -> ix = nx - 1 and (-3, 0, 0) -> ix = nx - 3,
+    // both >= fftnx = nx/2 + 1. The latter is the conjugate partner of the
+    // in-half-sphere (3, 0, 0); both must be dropped by the bounds guard.
+    // (3, 0, 0) itself is beyond the PW cutoff, so its -G partner is absent
+    // from the basis and no extra slot is legitimately written.
+    const std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {3, 0, 0}};
+    const std::vector<std::vector<std::complex<double>>> values = {
+        {{1.5, 0.0}, {9.0, 9.0}, {3.0, 0.25}, {4.0, 0.5}}};
+    write_binary_by_hand(tmpfile, 0, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    const std::complex<double> sentinel(77.0, 88.0);
+    std::vector<std::complex<double>> guarded(rhopw.npw + 2, sentinel);
+    std::complex<double>* guarded_ptr[] = {guarded.data() + 1};
+
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, guarded_ptr, pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+    EXPECT_EQ(guarded.front(), sentinel);
+    EXPECT_EQ(guarded.back(), sentinel);
+
+    // (-1, 0, 0) wraps to ix = nx - 1 >= fftnx and must be dropped by the
+    // bounds guard; (-3, 0, 0) wraps to ix = nx - 3 >= fftnx and its conj
+    // partner (4, -0.5) must likewise never be written. Either value would
+    // otherwise corrupt the ix >= 0 half sphere or out-of-range memory.
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        EXPECT_NE(guarded[ig + 1], std::complex<double>(9.0, 9.0));
+        EXPECT_NE(guarded[ig + 1], std::complex<double>(9.0, -9.0));
+        EXPECT_NE(guarded[ig + 1], std::complex<double>(4.0, -0.5));
+    }
+
+    // (0, 0, 0) and the two in-half-sphere modes are assigned from the file;
+    // the conjugate reconstruction also writes the partner of (1, 0, 0),
+    // i.e. conj(3, 0.25) = (3, -0.25), at (-1, 0, 0) -- but that mode lies
+    // outside the reduced grid and is dropped by the same guard. Only
+    // (0, 0, 0), (1, 0, 0) and (3, 0, 0) end up populated on the basis.
+    std::vector<bool> seen(rhopw.npw, false);
+    int n_assigned = 0;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        const bool is_gamma = (gx == 0 && gy == 0 && gz == 0);
+        const bool is_x_mode = (gx == 1 && gy == 0 && gz == 0);
+        const bool is_x3_mode = (gx == 3 && gy == 0 && gz == 0);
+        if (is_gamma)
+        {
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].real(), 1.5);
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].imag(), 0.0);
+        }
+        else if (is_x_mode)
+        {
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].real(), 3.0);
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].imag(), 0.25);
+        }
+        else if (is_x3_mode)
+        {
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].real(), 4.0);
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].imag(), 0.5);
+        }
+        if (is_gamma || is_x_mode || is_x3_mode)
+        {
+            seen[ig] = true;
+            ++n_assigned;
+        }
+    }
+    // The reader zeroes every planewave before assigning, so modes outside the
+    // file coverage keep the zero fill.
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        if (!seen[ig])
+        {
+            EXPECT_EQ(guarded[ig + 1], std::complex<double>(0.0, 0.0));
+        }
+    }
+    EXPECT_EQ(n_assigned, 3);
     std::remove(tmpfile.c_str());
 }
 
