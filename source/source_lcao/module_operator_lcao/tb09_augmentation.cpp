@@ -594,7 +594,8 @@ struct TB09Augmentation::Impl
     std::vector<double> work;
     std::vector<double> packed;
     BlockPlan hplan;
-    BlockPlan dplan, down_plan;
+    BlockPlan dplan;
+    BlockPlan down_plan;
     std::vector<double> previous_projector_residual;
     Base_Mixing::Mixing_Data collinear_history;
     bool positive_spin_occupations(const std::vector<double>& projected) const

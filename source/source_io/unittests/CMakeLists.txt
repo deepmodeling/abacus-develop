@@ -91,6 +91,7 @@ foreach(
         out_mat_exx_invalid_boolean
         out_mat_exx_invalid_precision
         out_mat_exx_extra_token
+        tb09_invalid_augmentation
         tb09_one_center_eband_alias
         tb09_collinear_gamma_pexsi
         valid)

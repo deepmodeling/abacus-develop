@@ -397,6 +397,7 @@ The other way is only available when compiling with LIBXC, and it allows for sup
     }
     {
         Input_Item item("tb09_augmentation");
+        item.domain.set_choices({"off", "core", "full", "atom", "fit"});
         item.annotation = "norm-conserving TB09 core and one-center XC corrections";
         item.category = "Electronic structure";
         item.type = "String";
@@ -406,15 +407,11 @@ The other way is only available when compiling with LIBXC, and it allows for sup
                             "out_mat_vxck) and band-term decomposition (out_eband) are unavailable in these modes.";
         read_sync_string(input.tb09_augmentation);
         item.check_value = [](const Input_Item&, const Parameter& para) {
-            const auto& inp = para.input;
-            const auto& mode = inp.tb09_augmentation;
+            const Input_para& inp = para.input;
+            const std::string& mode = inp.tb09_augmentation;
             if (mode == "off")
             {
                 return;
-            }
-            if (mode != "core" && !TB09::has_one_center(mode))
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "tb09_augmentation accepts off, core, full, atom or fit.");
             }
             if (FmtCore::upper(inp.dft_functional) != "TB09" || (inp.nspin != 1 && inp.nspin != 2 && inp.nspin != 4) || !inp.vnl_in_h)
             {

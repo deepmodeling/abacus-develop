@@ -32,9 +32,19 @@ run_basic_props() {
       echo "TB09 SCF did not converge"
       return 1
     fi
-    local tb09_c
-    tb09_c=$(awk '/TB09 c \(auto\) =/ {c = $5} END {print c}' log.txt)
-    if [[ -n $tb09_c ]]; then
+    if [[ -z $(get_input_key_value xc_exch_ext INPUT) ]]; then
+      local tb09_c
+      if ! tb09_c=$(LC_ALL=C awk '
+        $1 == "TB09" && $2 == "c" && $3 == "(auto)" && $4 == "=" { c = $5 }
+        END {
+          number = "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$"
+          if (c !~ number || sprintf("%.17g", c + 0) !~ number) exit 1
+          print c
+        }
+      ' log.txt); then
+        echo "TB09 automatic c is missing or nonfinite in log.txt" >&2
+        return 1
+      fi
       printf 'tb09cref %s\n' "$tb09_c" >>"$props_result_file"
     fi
   elif [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ]; then

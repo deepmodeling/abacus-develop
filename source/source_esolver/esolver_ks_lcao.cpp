@@ -277,8 +277,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     if (tb09)
     {
         hamilt_lcao->setup_tb09_augmentation(*this->inp_, this->chr, running_log);
-        hamilt_lcao->update_tb09_density(*this->dmat.dm->get_dmr_ptr(1),
-                                           this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr, 1.0, 1.0, false);
+        const hamilt::HContainer<double>& density = *this->dmat.dm->get_dmr_ptr(1);
+        const hamilt::HContainer<double>* down_density =
+            this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr;
+        hamilt_lcao->update_tb09_density(density, down_density, 1.0, 1.0, false);
         module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
     }
     elecstate::init_scf(
@@ -667,13 +669,17 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     std::function<void()> mix_projectors;
     if (TB09::has_one_center(this->inp_->tb09_augmentation))
     {
-        const auto& mixing = this->p_chgmix->get_mixing_config();
+        const MixingConfig& mixing = this->p_chgmix->get_mixing_config();
         const bool use_history = mixing.mixing_mode != "plain";
         const bool shared_history = this->inp_->nspin == 2 && use_history;
-        auto* augmentation = hamilt_lcao->update_tb09_density(*this->dmat.dm->get_dmr_ptr(1),
-            this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr,
-            shared_history ? 0.0 : mixing.mixing_beta, shared_history ? 0.0 : mixing.mixing_beta_mag,
-            use_history && !shared_history);
+        const hamilt::HContainer<double>& density = *this->dmat.dm->get_dmr_ptr(1);
+        const hamilt::HContainer<double>* down_density =
+            this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr;
+        const double onsite_beta = shared_history ? 0.0 : mixing.mixing_beta;
+        const double onsite_beta_mag = shared_history ? 0.0 : mixing.mixing_beta_mag;
+        const bool use_onsite_history = use_history && !shared_history;
+        hamilt::TB09Augmentation* augmentation = hamilt_lcao->update_tb09_density(
+            density, down_density, onsite_beta, onsite_beta_mag, use_onsite_history);
         if (shared_history && augmentation)
         {
             const int history = this->p_chgmix->charge_history_length();

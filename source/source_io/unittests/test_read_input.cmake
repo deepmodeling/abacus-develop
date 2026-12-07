@@ -87,6 +87,10 @@ elseif(INPUT_CASE STREQUAL "out_mat_exx_invalid_precision")
 elseif(INPUT_CASE STREQUAL "out_mat_exx_extra_token")
   string(APPEND contents "out_mat_exx 1 8 9\n")
   set(expected "Invalid INPUT parameter 'out_mat_exx': supplied '1 8 9'")
+elseif(INPUT_CASE STREQUAL "tb09_invalid_augmentation")
+  string(APPEND contents "tb09_augmentation unknown\n")
+  set(expected "Expected one String from {off, core, full, atom, fit}")
+  set(expected_manual "input-main.html#tb09-augmentation")
 elseif(INPUT_CASE STREQUAL "tb09_one_center_eband_alias")
   set(contents
       "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional mBJ\ntb09_augmentation fit\nout_eband_terms 1\n"
