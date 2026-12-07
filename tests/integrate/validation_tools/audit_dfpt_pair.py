@@ -22,8 +22,13 @@ def require_written_output(log_path, dyn_path):
     the successful write record naming the exact output being audited.
     """
     text = Path(log_path).read_text(encoding="utf-8")
+    # The writer joins the output directory and the dyn name without
+    # collapsing separators (OUT.autotest//dyn.q0); tolerate repeated
+    # slashes so the record matches what the binary actually prints.
     output_name = str(dyn_path)
-    record = r"DFPT_Write_Dyn: wrote \S*" + re.escape(output_name) + r"(?:\s|$)"
+    separator = re.escape('/') + '+'
+    pattern = re.escape(output_name).replace(re.escape('/'), separator)
+    record = r"DFPT_Write_Dyn: wrote \S*" + pattern + r"(?:\s|$)"
     if not re.search(record, text):
         raise ValueError(f"{log_path}: no successful write record for {dyn_path}")
 

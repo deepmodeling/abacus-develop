@@ -148,7 +148,7 @@ class DFPTMatrixAuditTest(unittest.TestCase):
             (out / "dyn.q0").write_text(HEADER + BLOCK, encoding="utf-8")
             (out / "warning.log").write_text("", encoding="utf-8")
             (case / "log.txt").write_text(
-                "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest/dyn.q0\n",
+                "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest//dyn.q0\n",
                 encoding="utf-8")
         manifest = root / "symm/dfpt_pair.json"
         manifest.write_text(json.dumps({"partner": "full", "dyn": "OUT.autotest/dyn.q0",
@@ -190,13 +190,13 @@ class DFPTMatrixAuditTest(unittest.TestCase):
         # audit then compares this invocation's matrices.
         for name in ("keep", "keep_full"):
             (root / name / "log.txt").write_text(
-                "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest/dyn.q0\n",
+                "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest//dyn.q0\n",
                 encoding="utf-8")
         self.assertTrue(audit(manifest, ["keep", "keep_full"])["passed"])
         # A writer that could not replace the retained file warns; the
         # warning stream rejects the run before any comparison.
         (root / "keep/log.txt").write_text(
-            "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest/dyn.q0\n",
+            "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest//dyn.q0\n",
             encoding="utf-8")
         (root / "keep_full/OUT.autotest/warning.log").write_text(
             "DFPT_Write_Dyn  warning : DFPT_Write_Dyn: write error on OUT.autotest/dyn.q0\n",
