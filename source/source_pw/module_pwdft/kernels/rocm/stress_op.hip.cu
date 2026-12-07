@@ -5,6 +5,7 @@
 
 #include <base/macros/macros.h>
 #include <hip/hip_runtime.h>
+#include <hipcub/hipcub.hpp>
 #include <thrust/complex.h>
 
 #define THREADS_PER_BLOCK 256
@@ -739,14 +740,19 @@ __global__ void cal_force_npw(
         const thrust::complex<FPTYPE> ipol2 = tmp_var * gz;
         t_force2 += ipol2.real();
     }
-    warp_reduce(t_force0);
-    warp_reduce(t_force1);
-    warp_reduce(t_force2);
-    if (threadIdx.x % WARP_SIZE == 0)
+    using BlockReduce = hipcub::BlockReduce<FPTYPE, THREADS_PER_BLOCK>;
+    __shared__ typename BlockReduce::TempStorage storage;
+
+    const FPTYPE force0 = BlockReduce(storage).Sum(t_force0);
+    __syncthreads();
+    const FPTYPE force1 = BlockReduce(storage).Sum(t_force1);
+    __syncthreads();
+    const FPTYPE force2 = BlockReduce(storage).Sum(t_force2);
+    if (threadIdx.x == 0)
     {
-        atomicAdd(&force[ia * 3], t_force0);
-        atomicAdd(&force[ia * 3 + 1], t_force1);
-        atomicAdd(&force[ia * 3 + 2], t_force2);
+        atomicAdd(&force[ia * 3], force0);
+        atomicAdd(&force[ia * 3 + 1], force1);
+        atomicAdd(&force[ia * 3 + 2], force2);
     }
 }
 
