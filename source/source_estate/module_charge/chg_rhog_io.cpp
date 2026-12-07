@@ -304,32 +304,78 @@ bool read_rhog_impl(
         {
             // The file stores only one half sphere; the missing half is
             // reconstructed via rho(-G) = conj(rho(G)).  G and -G may be
-            // owned by different MPI ranks, so each rank first writes into a
-            // private buffer and the results are merged with an all-reduce.
-            std::vector<std::complex<double>> local_rhog(pw_rhod->npw, std::complex<double>(0.0, 0.0));
+            // owned by different MPI ranks, and each rank only holds its own
+            // local npw planewaves, so merging on the local index would make
+            // the all-reduce counts disagree (or mix modes across ranks).
+            // Instead every rank writes into an array indexed by the full FFT
+            // grid point (nxyz is identical on all ranks), merges with a SUM
+            // all-reduce, and then scatters back to the local planewaves.
+            std::vector<std::complex<double>> global_rhog(pw_rhod->nxyz, std::complex<double>(0.0, 0.0));
+            auto assign_global = [&](const int ix_in, const int iy_in, const int iz_in,
+                                     const std::complex<double> value) {
+                if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
+                    iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
+                {
+                    return false;
+                }
+                int ix = ix_in;
+                int iy = iy_in;
+                int iz = iz_in;
+                if (ix < 0)
+                {
+                    ix += nx;
+                }
+                if (iy < 0)
+                {
+                    iy += ny;
+                }
+                if (iz < 0)
+                {
+                    iz += nz;
+                }
+                if (ix >= pw_rhod->fftnx || iy >= pw_rhod->fftny)
+                {
+                    return false;
+                }
+                const int fftixy = iy + pw_rhod->fftny * ix;
+                if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
+                {
+                    global_rhog[iz + nz * fftixy] = value;
+                    return true;
+                }
+                return false;
+            };
             for (int i = 0; i < npwtot_in; ++i)
             {
                 const int ix = miller[i * 3];
                 const int iy = miller[i * 3 + 1];
                 const int iz = miller[i * 3 + 2];
                 const std::complex<double> value = rhog_in[i];
-                assign_mode(local_rhog.data(), ix, iy, iz, value);
+                assign_global(ix, iy, iz, value);
                 if (ix != 0 || iy != 0 || iz != 0)
                 {
-                    assign_mode(local_rhog.data(), -ix, -iy, -iz, std::conj(value));
+                    assign_global(-ix, -iy, -iz, std::conj(value));
                 }
             }
 #ifdef __MPI
             if (pw_world.size() > 1)
             {
-                // The non-zero entries of local_rhog are disjoint across ranks
-                // (each PW belongs to exactly one stick owner), so a SUM
-                // all-reduce correctly merges them without double-counting.
-                MPI_Allreduce(MPI_IN_PLACE, local_rhog.data(), pw_rhod->npw * 2,
+                // Each FFT grid point is owned by exactly one rank, so a SUM
+                // all-reduce merges the per-rank contributions without
+                // double-counting.
+                MPI_Allreduce(MPI_IN_PLACE, global_rhog.data(), pw_rhod->nxyz * 2,
                               MPI_DOUBLE, MPI_SUM, pw_world.comm());
             }
 #endif
-            std::copy(local_rhog.begin(), local_rhog.end(), rhog[is]);
+            // scatter the merged global grid back to the local planewaves
+            for (int ig = 0; ig < pw_rhod->npw; ++ig)
+            {
+                const int isz = pw_rhod->ig2isz[ig];
+                const int iz = isz % nz;
+                const int is_stick = isz / nz;
+                const int ixy = pw_rhod->is2fftixy[is_stick];
+                rhog[is][ig] = global_rhog[iz + nz * ixy];
+            }
         }
 
         if (nspin_in == 2 && nspin == 4 && is == 1)

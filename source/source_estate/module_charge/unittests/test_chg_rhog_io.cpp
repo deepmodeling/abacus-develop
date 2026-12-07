@@ -290,24 +290,34 @@ TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
     ASSERT_LT(rhopw.fftnx, rhopw.nx); // reduced gamma_only FFT layout
 
     // Hand-craft a full-sphere file with the Gamma point plus one pair of
-    // conjugate modes located in opposite half spheres. On the gamma_only
-    // basis gdirect only holds ix >= 0 modes, so the first non-Gamma mode
-    // found has mx > 0.
+    // conjugate modes located in opposite half spheres. gdirect differs per
+    // rank and the file is written by rank 0, so rank 0 picks the probe mode
+    // once and broadcasts it to keep every rank on the same file content. On
+    // the gamma_only basis gdirect only holds ix >= 0 modes, so the probe has
+    // mx > 0; keeping mx <= nx/2 - 1 makes the wrapped -G index land outside
+    // the reduced grid, so only the guard, not a real mode, sees it.
     int mx = 0;
     int my = 0;
     int mz = 0;
-    for (int ig = 0; ig < rhopw.npw; ++ig)
+    if (pw_world.rank() == 0)
     {
-        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
-        if (gx != 0)
+        for (int ig = 0; ig < rhopw.npw; ++ig)
         {
-            mx = gx;
-            my = static_cast<int>(rhopw.gdirect[ig].y);
-            mz = static_cast<int>(rhopw.gdirect[ig].z);
-            break;
+            const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+            if (gx != 0 && gx <= rhopw.nx / 2 - 1)
+            {
+                mx = gx;
+                my = static_cast<int>(rhopw.gdirect[ig].y);
+                mz = static_cast<int>(rhopw.gdirect[ig].z);
+                break;
+            }
         }
     }
+    Parallel::bcast_int(mx, pw_world);
+    Parallel::bcast_int(my, pw_world);
+    Parallel::bcast_int(mz, pw_world);
     ASSERT_GT(mx, 0); // this mode must sit on the ix > 0 half sphere
+
     std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}, {-mx, -my, -mz}};
     std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(3));
     values[0][0] = std::complex<double>(1.5, 0.0);
@@ -323,25 +333,41 @@ TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
     bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
     EXPECT_TRUE(read_result);
 
-    const std::complex<double> gamma_value = rhog_data[0][rhopw.ig_gge0];
-    EXPECT_DOUBLE_EQ(gamma_value.real(), 1.5);
-    EXPECT_DOUBLE_EQ(gamma_value.imag(), 0.0);
-    // (mx,my,mz) is reached directly from the file and through the conjugate
-    // reconstruction of (-mx,-my,-mz); both contributions coincide at
-    // (2.0, 0.5), which is the value a gamma_only density must carry.
-    bool found = false;
+    // Check every local planewave, not just the probe: the Gamma point and the
+    // probe mode must carry their values on whichever rank owns them, and all
+    // other local coefficients must stay zero. Scanning the whole local set is
+    // what catches cross-rank corruption (e.g. a conjugate landing on the
+    // wrong mode on some rank).
+    int n_probe = 0;
     for (int ig = 0; ig < rhopw.npw; ++ig)
     {
-        if (static_cast<int>(rhopw.gdirect[ig].x) == mx &&
-            static_cast<int>(rhopw.gdirect[ig].y) == my &&
-            static_cast<int>(rhopw.gdirect[ig].z) == mz)
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        const bool is_gamma = (gx == 0 && gy == 0 && gz == 0);
+        const bool is_probe = (gx == mx && gy == my && gz == mz);
+        if (is_gamma)
         {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 1.5);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.0);
+        }
+        else if (is_probe)
+        {
+            // reached directly from the file and through the conjugate of
+            // (-mx,-my,-mz); both must agree at (2.0, 0.5)
             EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
             EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
-            found = true;
+            ++n_probe;
+        }
+        else
+        {
+            EXPECT_EQ(rhog_data[0][ig], std::complex<double>(0.0, 0.0));
         }
     }
-    EXPECT_TRUE(found);
+    // exactly one rank owns the probe mode, so the cross-rank reconstruction
+    // is actually exercised by the multi-rank run
+    Parallel::reduce_all(n_probe, pw_world);
+    EXPECT_EQ(n_probe, 1);
     std::remove(tmpfile.c_str());
 }
 
