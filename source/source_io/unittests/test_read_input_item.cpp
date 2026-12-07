@@ -1367,11 +1367,11 @@ TEST_F(InputTest, Item_test)
     { // out_stru
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("out_stru", readinput.input_lists);
         TestParameters::input(param).calculation = "get_wf";
-        TestParameters::input(param).out_stru = 1;
+        TestParameters::input(param).out_stru[0] = 1;
         // The item is not user-read in this test; the reset rule applies.
         it->second.str_values.clear();
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
     }
     { // fixed_axes
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("fixed_axes", readinput.input_lists);
@@ -3081,84 +3081,92 @@ TEST_F(InputTest, OutStru)
     {
         it->second.str_values = {"0"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[1], 1);
+    }
+    {
+        it->second.str_values = {"0", "5"};
+        it->second.read_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[1], 5);
     }
     {
         it->second.str_values = {"1"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[1], 1);
     }
     {
         it->second.str_values = {"2"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 2);
-        EXPECT_EQ(TestParameters::input(param).out_freq_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 2);
+        EXPECT_EQ(TestParameters::input(param).out_stru[1], 1);
     }
     {
         it->second.str_values = {"1", "5"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
-        EXPECT_EQ(TestParameters::input(param).out_freq_stru, 5);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[1], 5);
     }
     {
         it->second.str_values = {"1", "0"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_freq_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[1], 0);
         check_item(it->second, param);
     }
     {
         it->second.str_values = {"1", "-1"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_freq_stru, -1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[1], -1);
     }
 
     // --- Backward-compatible boolean aliases (true -> 1, false -> 0) ---
     {
         it->second.str_values = {"true"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
     }
     {
         it->second.str_values = {"TRUE"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
     }
     {
         it->second.str_values = {".true."};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
     }
     {
         it->second.str_values = {"Yes"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
     }
     {
         it->second.str_values = {"false"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
     }
     {
         it->second.str_values = {"FALSE"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
     }
     {
         it->second.str_values = {".false."};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
     }
     {
         it->second.str_values = {"No"};
         it->second.read_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
     }
 
     // --- Valid value check_value passes ---
     {
         for (const int v : {0, 1, 2})
         {
-            TestParameters::input(param).out_stru = v;
+            TestParameters::input(param).out_stru[0] = v;
             // Expect no exit / no crash; check_value is a void function that only
             // calls WARNING_QUIT on bad input.
             check_item(it->second, param);
@@ -3168,39 +3176,39 @@ TEST_F(InputTest, OutStru)
     // --- reset_value: offlist calculation forces out_stru to 0 when not user-read ---
     {
         TestParameters::input(param).calculation = "get_wf";
-        TestParameters::input(param).out_stru = 1;
+        TestParameters::input(param).out_stru[0] = 1;
         // str_values is non-empty from previous read_value calls, so
         // item.is_read() is true here.  Clear it to simulate the default path
         // where the user did not specify out_stru in INPUT.
         it->second.str_values.clear();
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
 
         TestParameters::input(param).calculation = "nscf";
-        TestParameters::input(param).out_stru = 2;
+        TestParameters::input(param).out_stru[0] = 2;
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 0);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 0);
 
         // Non-offlist calculation preserves value
         TestParameters::input(param).calculation = "cell-relax";
-        TestParameters::input(param).out_stru = 1;
+        TestParameters::input(param).out_stru[0] = 1;
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
     }
 
     // --- reset_value: user-read value is preserved even for offlist calculation ---
     {
         it->second.str_values = {"1"}; // simulate user-specified out_stru
         TestParameters::input(param).calculation = "nscf";
-        TestParameters::input(param).out_stru = 1;
+        TestParameters::input(param).out_stru[0] = 1;
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 1);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 1);
 
         it->second.str_values = {"2"};
         TestParameters::input(param).calculation = "get_wf";
-        TestParameters::input(param).out_stru = 2;
+        TestParameters::input(param).out_stru[0] = 2;
         it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_stru, 2);
+        EXPECT_EQ(TestParameters::input(param).out_stru[0], 2);
 
         // Clean up so later tests are not affected.
         it->second.str_values.clear();
@@ -3345,7 +3353,7 @@ TEST_F(InputTest, OutStruCifAcceptedForMd)
     readinput.check_ntype_flag = false;
     Parameter param;
     TestParameters::input(param).calculation = "md";
-    TestParameters::input(param).out_stru = 2;
+    TestParameters::input(param).out_stru[0] = 2;
     const std::string error = readinput.prepare_input(param);
     EXPECT_TRUE(error.empty()) << error;
 }

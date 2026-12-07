@@ -648,7 +648,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         errors += "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.\n";
     }
-    if (param.input.out_freq_stru < 0)
+    if (param.input.out_stru[1] < 0)
     {
         errors += "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0.\n";
     }

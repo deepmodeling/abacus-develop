@@ -568,11 +568,11 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.annotation = "output the structure files per ion step";
         item.category = "Output information";
         item.type = R"(Integer \[Integer\](optional))";
-        item.description = "The first integer controls ordinary structure output in scf/nscf/relax/cell-relax and md calculations. Files are written to OUT.{suffix}/, or to STRUC/ when out_app_flag=2. The optional second integer controls the periodic MD structure-frame interval and defaults to 1. In MD, for example, 'out_stru 1 5' writes a STRU frame every 5 steps, while 'out_stru 1 0' disables periodic frames but still writes STRU_FINAL. The final STRU (or STRU_FINAL.cif) is written when out_stru is positive; STRU_restart and Restart_md.txt follow md_restartfreq independently. For relax, STRU_NOW is overwritten each step, STRU_FINAL is written at completion, and positive out_freq_ion selects additional periodic files when out_app_flag is 1 or 2. For scf/nscf only STRU_FINAL (or STRU_FINAL.cif) is written.\n\n"
+        item.description = "The first integer controls ordinary structure output in scf/nscf/relax/cell-relax and md calculations: 0 disables it, 1 selects ABACUS STRU format, and 2 selects CIF format. The optional second integer controls the periodic MD structure-frame interval and defaults to 1. For example, 'out_stru 1 5' writes a STRU frame every 5 steps, while 'out_stru 1 0' disables periodic frames but still writes STRU_FINAL. The out_app_flag parameter controls whether periodic structure output overwrites a fixed file, appends frames, or writes numbered files. STRU_restart and Restart_md.txt follow md_restartfreq independently, including when out_stru is 0. For relax, STRU_NOW is overwritten each step, STRU_FINAL is written at completion, and positive out_freq_ion selects additional periodic files when out_app_flag is 1 or 2. For scf/nscf only STRU_FINAL (or STRU_FINAL.cif) is written.\n\n"
                           "    - 0: No ordinary structure files are output. MD restart checkpoints remain controlled by md_restartfreq.\n"
-                          "    - 1: ABACUS STRU format files are output. In relax/cell-relax the latest structure is written to STRU_NOW (overwritten each step), periodic STRU files are written when out_freq_ion is positive and out_app_flag is 1 or 2, and the final structure is written to STRU_FINAL. For scf/nscf only STRU_FINAL is written. In MD, the optional second integer selects periodic STRU frames and defaults to every step. Mode 1 appends one structure block per selected step to fixed-name STRU.\n"
-                          "    - 2: CIF format files are output. In relax/cell-relax, STRU_NOW.cif is overwritten each step and STRU_FINAL.cif is written at completion; periodic CIF files are written with positive out_freq_ion when out_app_flag is 1 or 2. In MD, the optional second integer selects periodic CIF frames and defaults to every step. Mode 2 writes numbered STRU{istep}.cif files; modes 0 and 1 overwrite one STRU.cif on each selected step. CIF contains geometry but no per-atom forces or velocities. MD restart checkpoints remain ABACUS STRU files.\n"
-                          "[NOTE] For MD with out_stru > 0, STRU_FINAL or STRU_FINAL.cif is written at the end. The optional second integer defaults to 1; set it to 0 to disable periodic structure frames while keeping the final structure. For ABACUS STRU, out_app_flag=0 overwrites STRU, mode 1 appends marked frames to STRU, and mode 2 writes numbered STRU{istep} files under STRUC/. MD does not write STRU_NOW. Ordinary MD STRU structures include forces in eV/Angstrom and velocities in atomic units; STRU_restart keeps velocities but omits forces, and is written with Restart_md.txt according to md_restartfreq even when out_stru=0.\n"
+                          "    - 1: ABACUS STRU format files are output. In relax/cell-relax the latest structure is written to STRU_NOW (overwritten each step), periodic STRU files are written when out_freq_ion is positive and out_app_flag is 1 or 2, and the final structure is written to STRU_FINAL. For scf/nscf only STRU_FINAL is written. In MD, the optional second integer selects periodic STRU frames and defaults to every step. File overwrite, append, and numbering behavior is controlled by out_app_flag.\n"
+                          "    - 2: CIF format files are output. In relax/cell-relax, STRU_NOW.cif is overwritten each step and STRU_FINAL.cif is written at completion; periodic CIF files are written with positive out_freq_ion when out_app_flag is 1 or 2. In MD, the optional second integer selects periodic CIF frames and defaults to every step. File overwrite and numbering behavior is controlled by out_app_flag; CIF frames overwrite a fixed file for out_app_flag 0 or 1. CIF contains geometry but no per-atom forces or velocities. MD restart checkpoints remain ABACUS STRU files.\n"
+                          "[NOTE] For MD with out_stru 1 or 2, STRU_FINAL or STRU_FINAL.cif is written at the end. Set the optional second integer to 0 to disable periodic structure frames while keeping the final structure. For ABACUS STRU, out_app_flag=0 overwrites STRU, out_app_flag=1 appends marked frames to STRU, and out_app_flag=2 writes numbered STRU{istep} files under STRUC/. For CIF, out_app_flag 0 and 1 overwrite STRU.cif, while out_app_flag=2 writes numbered STRU{istep}.cif files. MD does not write STRU_NOW. Ordinary MD STRU structures include forces in eV/Angstrom and velocities in atomic units; STRU_restart keeps velocities but omits forces, and is written with Restart_md.txt according to md_restartfreq even when out_stru=0.\n"
                           "[NOTE] For backward compatibility, true/false (case insensitive) are accepted and converted to 1/0.";
         item.default_value = "1";
         item.unit = "";
@@ -581,11 +581,11 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
             const std::string val = FmtCore::lower(item.str_values[0]);
             if (val == "true" || val == "t" || val == "yes" || val == "y" || val == "on" || val == ".true.")
             {
-                para.input.out_stru = 1;
+                para.input.out_stru[0] = 1;
             }
             else if (val == "false" || val == "f" || val == "no" || val == "n" || val == "off" || val == ".false.")
             {
-                para.input.out_stru = 0;
+                para.input.out_stru[0] = 0;
             }
             else
             {
@@ -598,7 +598,7 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
                         ModuleBase::WARNING_QUIT("ReadInput",
                             "out_stru must be one of 0, 1, 2. For backward compatibility, true/false are also accepted. Got: '" + item.str_values[0] + "'.");
                     }
-                    para.input.out_stru = parsed;
+                    para.input.out_stru[0] = parsed;
                 }
                 catch (const std::invalid_argument&)
                 {
@@ -611,10 +611,10 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
                         "out_stru must be one of 0, 1, 2. For backward compatibility, true/false are also accepted. Got: '" + item.str_values[0] + "'.");
                 }
             }
-            para.input.out_freq_stru = 1;
+            para.input.out_stru[1] = 1;
             if (count == 2)
             {
-                para.input.out_freq_stru = std::stoi(item.str_values[1]);
+                para.input.out_stru[1] = std::stoi(item.str_values[1]);
             }
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -624,21 +624,21 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
             if (std::find(offlist.begin(), offlist.end(), para.input.calculation) != offlist.end()
                 && !item.is_read())
             {
-                para.input.out_stru = 0;
+                para.input.out_stru[0] = 0;
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.out_stru < 0 || para.input.out_stru > 2)
+            if (para.input.out_stru[0] < 0 || para.input.out_stru[0] > 2)
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
                     "out_stru must be one of 0, 1, 2. For backward compatibility, true/false are also accepted.");
             }
         };
-        sync_int(input.out_stru);
+        sync_int(input.out_stru[0]);
         item.get_final_value = [](Input_Item& item, const Parameter& para) {
-            item.final_value << para.input.out_stru << " " << para.input.out_freq_stru;
+            item.final_value << para.input.out_stru[0] << " " << para.input.out_stru[1];
         };
-        add_int_bcast(input.out_freq_stru);
+        add_int_bcast(input.out_stru[1]);
         this->add_item(item);
     }
     {

@@ -106,7 +106,7 @@ void md_line(
         }
     };
 
-    const int output_freq = param_in.inp.out_freq_stru;
+    const int output_freq = param_in.inp.out_stru[1];
     const int restart_freq = param_in.mdp.md_restartfreq;
     const std::string stru_out_dir = param_in.globalv.global_stru_dir;
     const std::string restart_stru = param_in.globalv.global_out_dir + "STRU_restart";
@@ -238,7 +238,7 @@ void md_line(
         }
 
         const int current_step = mdrun->step_ + mdrun->step_rst_;
-        const bool ordinary_output_enabled = param_in.inp.out_stru > 0;
+        const bool ordinary_output_enabled = param_in.inp.out_stru[0] > 0;
         const bool do_output_step = is_structure_output_step(current_step, output_freq, ordinary_output_enabled);
         const bool do_restart_step = is_cadence_step(current_step, restart_freq);
 
@@ -246,7 +246,7 @@ void md_line(
         {
             ModuleBase::ensure_directory(stru_out_dir);
             std::string periodic_dir = stru_out_dir;
-            if (param_in.inp.out_stru == 1 && param_in.inp.out_app_flag != 2)
+            if (param_in.inp.out_stru[0] == 1 && param_in.inp.out_app_flag != 2)
             {
                 // Older MD runs used OUT.<suffix>/STRU/ as a directory.
                 // Keep that directory and write the fixed-name frame inside it.
@@ -259,7 +259,7 @@ void md_line(
             }
             const std::string filename =
                 ModuleIO::stru_frame_filename(periodic_dir, param_in.inp.out_app_flag, current_step);
-            if (param_in.inp.out_stru == 2)
+            if (param_in.inp.out_stru[0] == 2)
             {
                 const int cif_step = current_step + 1;
                 const std::string frame_comment = "# MD step " + std::to_string(cif_step);
@@ -291,11 +291,11 @@ void md_line(
 
     // Final geometry is a separate output and is written even when the last
     // step was also selected for periodic output.
-    if (last_processed_step >= 0 && param_in.inp.out_stru > 0)
+    if (last_processed_step >= 0 && param_in.inp.out_stru[0] > 0)
     {
         ModuleBase::ensure_directory(stru_out_dir);
         const std::string filename = stru_out_dir + "STRU_FINAL";
-        if (param_in.inp.out_stru == 2)
+        if (param_in.inp.out_stru[0] == 2)
         {
             const int cif_step = last_processed_step + 1;
             const std::string frame_comment = "# MD step " + std::to_string(cif_step);
