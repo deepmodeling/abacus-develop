@@ -23,6 +23,113 @@ inline void warn(
         *os << " " << file << "  warning : " << desc << std::endl;
     }
 }
+
+// Return the global FFT grid index (ixyz) of the mode if this rank owns it,
+// or -1 when the mode lies outside the FFT grid or is owned by another rank.
+int owned_fft_index(
+    const ModulePW::PW_Basis *pw,
+    const Parallel::ParaWorld &pw_world,
+    const int nx,
+    const int ny,
+    const int nz,
+    const int ix_in,
+    const int iy_in,
+    const int iz_in)
+{
+    if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
+        iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
+    {
+        // these planewaves are not used
+        return -1;
+    }
+    int ix = ix_in;
+    int iy = iy_in;
+    int iz = iz_in;
+    if (ix < 0)
+    {
+        ix += nx;
+    }
+    if (iy < 0)
+    {
+        iy += ny;
+    }
+    if (iz < 0)
+    {
+        iz += nz;
+    }
+    // guard against out-of-bounds access: for gamma_only grids the FFT index
+    // arrays (fftixy2ip, etc.) are sized by the reduced fftnx/fftny, so a
+    // wrapped index may fall outside the valid range
+    if (ix >= pw->fftnx || iy >= pw->fftny)
+    {
+        return -1;
+    }
+    const int fftixy = iy + pw->fftny * ix;
+    if (pw_world.rank() != pw->fftixy2ip[fftixy])
+    {
+        return -1;
+    }
+    return iz + nz * fftixy;
+}
+
+// Assign value to the local planewave with Miller indices (ix, iy, iz);
+// returns false when the mode is not owned by this rank or outside the cutoff.
+bool assign_local_mode(
+    std::complex<double> *target,
+    const int *fftixyz2ig,
+    const ModulePW::PW_Basis *pw,
+    const Parallel::ParaWorld &pw_world,
+    const int nx,
+    const int ny,
+    const int nz,
+    const int ix,
+    const int iy,
+    const int iz,
+    const std::complex<double> value)
+{
+    const int ixyz = owned_fft_index(pw, pw_world, nx, ny, nz, ix, iy, iz);
+    if (ixyz < 0)
+    {
+        return false;
+    }
+    const int ig = fftixyz2ig[ixyz];
+    if (ig >= 0 && ig < pw->npw)
+    {
+        target[ig] = value;
+        return true;
+    }
+    return false;
+}
+
+// Assign value to the global FFT grid used to merge gamma_mismatch reads.
+bool assign_global_mode(
+    std::vector<std::complex<double>> &global,
+    const ModulePW::PW_Basis *pw,
+    const Parallel::ParaWorld &pw_world,
+    const int nx,
+    const int ny,
+    const int nz,
+    const int ix,
+    const int iy,
+    const int iz,
+    const std::complex<double> value)
+{
+    const int ixyz = owned_fft_index(pw, pw_world, nx, ny, nz, ix, iy, iz);
+    if (ixyz < 0)
+    {
+        return false;
+    }
+    global[ixyz] = value;
+    return true;
+}
+
+// A Nyquist component g = -n/2 is the same FFT grid point as +n/2. Only even
+// n has a Nyquist endpoint; for odd n the -n/2 value is a regular mode and
+// must be left untouched.
+inline int canon_nyquist(const int g, const int n)
+{
+    return (n % 2 == 0 && g == -n / 2) ? n / 2 : g;
+}
 } // namespace
 
 void module_charge::write_density_restart(
@@ -229,53 +336,6 @@ bool read_rhog_impl(
         int ixyz = iz + nz * ixy;
         fftixyz2ig[ixyz] = ig;
     }
-    // assign value to the planewave with Miller indices (ix, iy, iz); returns
-    // false when the mode lies outside the FFT grid or the current PW cutoff
-    auto assign_mode = [&](std::complex<double> *target, const int ix_in, const int iy_in, const int iz_in,
-                           const std::complex<double> value) {
-        if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
-            iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
-        {
-            // these planewaves are not used
-            return false;
-        }
-        int ix = ix_in;
-        int iy = iy_in;
-        int iz = iz_in;
-        if (ix < 0)
-        {
-            ix += nx;
-        }
-        if (iy < 0)
-        {
-            iy += ny;
-        }
-        if (iz < 0)
-        {
-            iz += nz;
-        }
-        // guard against out-of-bounds access: for gamma_only grids the FFT
-        // index arrays (fftixy2ip, etc.) are sized by the reduced fftnx/fftny,
-        // so a wrapped index may fall outside the valid range
-        if (ix >= pw_rhod->fftnx || iy >= pw_rhod->fftny)
-        {
-            return false;
-        }
-        int fftixy = iy + pw_rhod->fftny * ix;
-        if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
-        {
-            int fftixyz = iz + nz * fftixy;
-            int ig = fftixyz2ig[fftixyz];
-            // An owned FFT stick can contain modes outside the current PW cutoff.
-            if (ig >= 0 && ig < pw_rhod->npw)
-            {
-                target[ig] = value;
-                return true;
-            }
-        }
-        return false;
-    };
-
     std::vector<std::complex<double>> rhog_in(npwtot_in);
     for (int is = 0; is < nspin_in; ++is)
     {
@@ -297,7 +357,8 @@ bool read_rhog_impl(
                 const int ix = miller[i * 3];
                 const int iy = miller[i * 3 + 1];
                 const int iz = miller[i * 3 + 2];
-                assign_mode(rhog[is], ix, iy, iz, rhog_in[i]);
+                assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, ix, iy, iz,
+                                  rhog_in[i]);
             }
         }
         else
@@ -311,58 +372,23 @@ bool read_rhog_impl(
             // grid point (nxyz is identical on all ranks), merges with a SUM
             // all-reduce, and then scatters back to the local planewaves.
             std::vector<std::complex<double>> global_rhog(pw_rhod->nxyz, std::complex<double>(0.0, 0.0));
-            auto assign_global = [&](const int ix_in, const int iy_in, const int iz_in,
-                                     const std::complex<double> value) {
-                if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
-                    iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
-                {
-                    return false;
-                }
-                int ix = ix_in;
-                int iy = iy_in;
-                int iz = iz_in;
-                if (ix < 0)
-                {
-                    ix += nx;
-                }
-                if (iy < 0)
-                {
-                    iy += ny;
-                }
-                if (iz < 0)
-                {
-                    iz += nz;
-                }
-                if (ix >= pw_rhod->fftnx || iy >= pw_rhod->fftny)
-                {
-                    return false;
-                }
-                const int fftixy = iy + pw_rhod->fftny * ix;
-                if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
-                {
-                    global_rhog[iz + nz * fftixy] = value;
-                    return true;
-                }
-                return false;
-            };
             // A Nyquist component g = -n/2 denotes the same FFT grid point as
             // +n/2, so canonicalize the synthesized conjugate before the
             // Miller-index bounds check would reject -n/2.
-            auto canon_nyquist = [](const int g, const int n) { return g == -n / 2 ? n / 2 : g; };
             for (int i = 0; i < npwtot_in; ++i)
             {
                 const int ix = miller[i * 3];
                 const int iy = miller[i * 3 + 1];
                 const int iz = miller[i * 3 + 2];
                 const std::complex<double> value = rhog_in[i];
-                assign_global(ix, iy, iz, value);
+                assign_global_mode(global_rhog, pw_rhod, pw_world, nx, ny, nz, ix, iy, iz, value);
                 if (ix != 0 || iy != 0 || iz != 0)
                 {
                     const int cix = canon_nyquist(-ix, nx);
                     const int ciy = canon_nyquist(-iy, ny);
                     const int ciz = canon_nyquist(-iz, nz);
                     const std::complex<double> conj_value = std::conj(value);
-                    assign_global(cix, ciy, ciz, conj_value);
+                    assign_global_mode(global_rhog, pw_rhod, pw_world, nx, ny, nz, cix, ciy, ciz, conj_value);
                 }
             }
 #ifdef __MPI

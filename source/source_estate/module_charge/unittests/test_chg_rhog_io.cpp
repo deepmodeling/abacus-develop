@@ -43,7 +43,7 @@ class ReadRhogTest : public ::testing::Test
                                    -0.5, 0.5, 0.0);
     }
 
-    void setup_pw_basis(const bool gamma_only = false, const bool full_pw = false)
+    void setup_pw_basis(const bool gamma_only = false, const bool full_pw = false, const int ngrid = 8)
     {
 #ifdef __MPI
         rhopw.initmpi(pw_world.size(), pw_world.rank(), pw_world.comm());
@@ -55,7 +55,7 @@ class ReadRhogTest : public ::testing::Test
         // Small, explicitly-sized FFT grid: avoids the expensive automatic
         // grid search in initgrids(lat0, latvec, ecut) while still providing
         // a few dozen planewaves for meaningful IO tests.
-        rhopw.initgrids(6.5, latvec(), 8, 8, 8);
+        rhopw.initgrids(6.5, latvec(), ngrid, ngrid, ngrid);
         // For gamma_only=true the reduced FFT layout (fftnx = nx/2 + 1 with
         // xprime=true) is built here; merely flipping the gamma_only flag
         // afterwards would leave fftnx/fftny and all index maps unchanged.
@@ -617,6 +617,70 @@ TEST_F(ReadRhogTest, HalfSphereNyquistFillsCanonicalPartner)
     }
     EXPECT_TRUE(found_probe);
     EXPECT_TRUE(found_partner);
+    std::remove(tmpfile.c_str());
+}
+
+// On an odd grid the Nyquist canonicalization must not fire: (-3,0,0) is a
+// regular mode (there is no Nyquist endpoint on a 7-point axis), so it must
+// receive the conjugate value instead of being remapped onto (+3,0,0).
+TEST_F(ReadRhogTest, OddGridConjugateKeepsRegularMode)
+{
+    setup_pw_basis(false, false, 7);
+    ASSERT_FALSE(rhopw.gamma_only);
+    ASSERT_EQ(rhopw.nx, 7);
+
+    const int mx = 3;
+    const int my = 0;
+    const int mz = 0;
+
+    bool has_probe = false;
+    bool has_partner = false;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        if (gx == mx && gy == my && gz == mz)
+        {
+            has_probe = true;
+        }
+        if (gx == -mx && gy == -my && gz == -mz)
+        {
+            has_partner = true;
+        }
+    }
+    ASSERT_TRUE(has_probe);
+    ASSERT_TRUE(has_partner);
+
+    std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}};
+    std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(2));
+    values[0][0] = std::complex<double>(1.5, 0.0);
+    values[0][1] = std::complex<double>(2.0, 0.5);
+
+    const std::string tmpfile = testing::TempDir() + "test_rhog_odd_grid.dat";
+    write_binary_by_hand(tmpfile, 1, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    fill_rhog(1);
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        if (gx == mx && gy == my && gz == mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+        }
+        else if (gx == -mx && gy == -my && gz == -mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), -0.5);
+        }
+    }
     std::remove(tmpfile.c_str());
 }
 
