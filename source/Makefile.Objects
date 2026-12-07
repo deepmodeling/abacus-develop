@@ -1109,6 +1109,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     sto_hsolver_pw.o\
     sto_iter.o\
     sto_che.o\
+    sto_spectral_bounds.o\
     sto_wf.o\
     sto_func.o\
     sto_forces.o\
@@ -1134,6 +1135,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     sto_tool.o\
     sto_elecond.o\
     sto_dos.o\
+    sto_dos_quality.o\
     onsite_proj.o\
     onsite_proj_init.o\
     onsite_proj_overlap.o\

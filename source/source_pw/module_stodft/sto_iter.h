@@ -1,5 +1,6 @@
 #ifndef STO_ITER_H
 #define STO_ITER_H
+#include <ostream>
 #include "source_base/math_chebyshev.h"
 #include "source_estate/elecstate_pw.h"
 #include "source_hamilt/hamilt.h"
@@ -103,7 +104,8 @@ class Stochastic_Iter
      * @param iter scf iteration index
      * @param stowf stochastic wave functions
      */
-    void checkemm(const int& ik, const int istep, const int iter, Stochastic_WF<T, Device>& stowf);
+    void checkemm(const int& ik, const int istep, const int iter, Stochastic_WF<T, Device>& stowf,
+                  const double smearing_sigma, std::ostream& log);
 
     /**
      * @brief check precision of Chebyshev expansion
@@ -116,9 +118,18 @@ class Stochastic_Iter
 
     ModuleBase::Chebyshev<double, Device>* p_che = nullptr;
 
+    double emin_analytic = 0.0; ///< analytic lower bound of H (min V_eff), set by the esolver
+    double emax_analytic = 0.0; ///< analytic upper bound of H (ecutwfc + V_max), set by the esolver
+    const elecstate::ElecState* p_elec_ctx = nullptr; ///< eigenvalues of the deterministic bands, set by the solver
+    double ritz_min_prev = 0.0; ///< raw lower Ritz value of the previous range check
+    double ritz_max_prev = 0.0; ///< raw upper Ritz value of the previous range check
+    int range_checks = 0;       ///< number of completed range checks
+
     Sto_Func<double> stofunc;
     StoHamiltPW<T, Device>* p_hamilt_sto = nullptr;
 
+    double ne_rel_error = 0.0; ///< last-term truncation indicator, not an electron-number residual
+    double polynomial_growth() const;
     double mu0 = 0.0; // chemical potential; unit in Ry
     bool change = false;
     double targetne=0.0;

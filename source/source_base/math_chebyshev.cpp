@@ -157,8 +157,30 @@ REAL Chebyshev<REAL, Device>::ddot_real(const std::complex<REAL>* psi_L,
 }
 
 template <typename REAL, typename Device>
+void Chebyshev<REAL, Device>::prepare_nodes()
+{
+    if (!midpoint_nodes.empty()) { return; }
+    midpoint_nodes.resize(norder2);
+    trapezoid_nodes.resize(norder2);
+    midpoint_cos.resize(norder);
+    midpoint_sin.resize(norder);
+    for (int i = 0; i < norder2; ++i)
+    {
+        midpoint_nodes[i] = cos((i + 0.5) * ModuleBase::TWO_PI / norder2);
+        trapezoid_nodes[i] = cos(i * ModuleBase::TWO_PI / norder2);
+    }
+    for (int i = 0; i < norder; ++i)
+    {
+        const REAL phi = i * ModuleBase::PI / norder2;
+        midpoint_cos[i] = cos(phi);
+        midpoint_sin[i] = sin(phi);
+    }
+}
+
+template <typename REAL, typename Device>
 void Chebyshev<REAL, Device>::calcoef_real(std::function<REAL(REAL)> fun)
 {
+    this->prepare_nodes();
     std::complex<REAL>* pcoef = (std::complex<REAL>*)this->fftw.ccoef;
 
     // three point = 2/3 M + 1/3 T;
@@ -167,7 +189,7 @@ void Chebyshev<REAL, Device>::calcoef_real(std::function<REAL(REAL)> fun)
     //-----------------------------------------------
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun((REAL)cos((i + 0.5) * ModuleBase::TWO_PI / norder2));
+        this->fftw.dcoef[i] = fun(midpoint_nodes[i]);
     }
 
     // this->fftw.dcoef --FFT--> fftw.pcoef
@@ -175,14 +197,13 @@ void Chebyshev<REAL, Device>::calcoef_real(std::function<REAL(REAL)> fun)
 
     for (int i = 0; i < norder; ++i)
     {
-        REAL phi = i * ModuleBase::PI / norder2;
         if (i == 0)
         {
-            coefr_cpu[i] = (cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 2 / 3;
+            coefr_cpu[i] = (midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 2 / 3;
         }
         else
         {
-            coefr_cpu[i] = (cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 4 / 3;
+            coefr_cpu[i] = (midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 4 / 3;
         }
     }
 
@@ -191,7 +212,7 @@ void Chebyshev<REAL, Device>::calcoef_real(std::function<REAL(REAL)> fun)
     //-----------------------------------------------
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun(cos(i * ModuleBase::TWO_PI / norder2));
+        this->fftw.dcoef[i] = fun(trapezoid_nodes[i]);
     }
 
     // this->fftw.dcoef --FFT--> fftw.pcoef
@@ -221,6 +242,7 @@ void Chebyshev<REAL, Device>::calcoef_real(std::function<REAL(REAL)> fun)
 template <typename REAL, typename Device>
 void Chebyshev<REAL, Device>::calcoef_complex(std::function<std::complex<REAL>(std::complex<REAL>)> fun)
 {
+    this->prepare_nodes();
     std::complex<REAL>* pcoef = (std::complex<REAL>*)this->fftw.ccoef;
 
     // three point = 2/3 M + 1/3 T;
@@ -229,37 +251,35 @@ void Chebyshev<REAL, Device>::calcoef_complex(std::function<std::complex<REAL>(s
     //-----------------------------------------------
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun(cos((i + 0.5) * ModuleBase::TWO_PI / norder2)).real();
+        this->fftw.dcoef[i] = fun(midpoint_nodes[i]).real();
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
     {
-        REAL phi = i * ModuleBase::PI / norder2;
         if (i == 0)
         {
-            coefc_cpu[i].real((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 2 / 3);
+            coefc_cpu[i].real((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 2 / 3);
         }
         else
         {
-            coefc_cpu[i].real((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 4 / 3);
+            coefc_cpu[i].real((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 4 / 3);
         }
     }
 
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun(cos((i + 0.5) * ModuleBase::TWO_PI / norder2)).imag();
+        this->fftw.dcoef[i] = fun(midpoint_nodes[i]).imag();
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
     {
-        REAL phi = i * ModuleBase::PI / norder2;
         if (i == 0)
         {
-            coefc_cpu[i].imag((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 2 / 3);
+            coefc_cpu[i].imag((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 2 / 3);
         }
         else
         {
-            coefc_cpu[i].imag((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 4 / 3);
+            coefc_cpu[i].imag((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 4 / 3);
         }
     }
 
@@ -268,7 +288,7 @@ void Chebyshev<REAL, Device>::calcoef_complex(std::function<std::complex<REAL>(s
     //-----------------------------------------------
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun(cos(i * ModuleBase::TWO_PI / norder2)).real();
+        this->fftw.dcoef[i] = fun(trapezoid_nodes[i]).real();
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
@@ -285,7 +305,7 @@ void Chebyshev<REAL, Device>::calcoef_complex(std::function<std::complex<REAL>(s
 
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun(cos(i * ModuleBase::TWO_PI / norder2)).imag();
+        this->fftw.dcoef[i] = fun(trapezoid_nodes[i]).imag();
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
@@ -311,6 +331,7 @@ void Chebyshev<REAL, Device>::calcoef_complex(std::function<std::complex<REAL>(s
 template <typename REAL, typename Device>
 void Chebyshev<REAL, Device>::calcoef_pair(std::function<REAL(REAL)> fun1, std::function<REAL(REAL)> fun2)
 {
+    this->prepare_nodes();
     std::complex<REAL>* pcoef = (std::complex<REAL>*)this->fftw.ccoef;
 
     // three point = 2/3 M + 1/3 T;
@@ -319,37 +340,35 @@ void Chebyshev<REAL, Device>::calcoef_pair(std::function<REAL(REAL)> fun1, std::
     //-----------------------------------------------
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun1(cos((i + 0.5) * ModuleBase::TWO_PI / norder2));
+        this->fftw.dcoef[i] = fun1(midpoint_nodes[i]);
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
     {
-        REAL phi = i * ModuleBase::PI / norder2;
         if (i == 0)
         {
-            coefc_cpu[i].real((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 2 / 3);
+            coefc_cpu[i].real((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 2 / 3);
         }
         else
         {
-            coefc_cpu[i].real((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 4 / 3);
+            coefc_cpu[i].real((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 4 / 3);
         }
     }
 
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun2(cos((i + 0.5) * ModuleBase::TWO_PI / norder2));
+        this->fftw.dcoef[i] = fun2(midpoint_nodes[i]);
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
     {
-        REAL phi = i * ModuleBase::PI / norder2;
         if (i == 0)
         {
-            coefc_cpu[i].imag((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 2 / 3);
+            coefc_cpu[i].imag((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 2 / 3);
         }
         else
         {
-            coefc_cpu[i].imag((cos(phi) * pcoef[i].real() + sin(phi) * pcoef[i].imag()) / norder2 * 4 / 3);
+            coefc_cpu[i].imag((midpoint_cos[i] * pcoef[i].real() + midpoint_sin[i] * pcoef[i].imag()) / norder2 * 4 / 3);
         }
     }
 
@@ -358,7 +377,7 @@ void Chebyshev<REAL, Device>::calcoef_pair(std::function<REAL(REAL)> fun1, std::
     //-----------------------------------------------
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun1(cos(i * ModuleBase::TWO_PI / norder2));
+        this->fftw.dcoef[i] = fun1(trapezoid_nodes[i]);
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
@@ -375,7 +394,7 @@ void Chebyshev<REAL, Device>::calcoef_pair(std::function<REAL(REAL)> fun1, std::
 
     for (int i = 0; i < norder2; ++i)
     {
-        this->fftw.dcoef[i] = fun2(cos(i * ModuleBase::TWO_PI / norder2));
+        this->fftw.dcoef[i] = fun2(trapezoid_nodes[i]);
     }
     this->fftw.execute_fftw();
     for (int i = 0; i < norder; ++i)
@@ -546,8 +565,6 @@ void Chebyshev<REAL, Device>::calpolyvec_complex(
     assert(N >= 0 && LDA >= N);
     const int ndmxt = LDA * m;
 
-    std::complex<REAL>* arraynp1 = polywaveout + 2 * ndmxt;
-    std::complex<REAL>* arrayn = polywaveout + ndmxt;
     std::complex<REAL>* arrayn_1 = polywaveout;
 
     std::complex<REAL>*tmpin = wavein, *tmpout = arrayn_1;
@@ -558,6 +575,14 @@ void Chebyshev<REAL, Device>::calpolyvec_complex(
         tmpin += LDA;
         tmpout += LDA;
     }
+
+    if (norder == 1)
+    {
+        return;
+    }
+
+    std::complex<REAL>* arraynp1 = polywaveout + 2 * ndmxt;
+    std::complex<REAL>* arrayn = polywaveout + ndmxt;
 
     // 1-st order
     funA(arrayn_1, arrayn, m);
@@ -581,6 +606,25 @@ void Chebyshev<REAL, Device>::tracepolyA(
     const int LDA,
     const int m)
 {
+    const std::function<void(const std::complex<REAL>*)> observe_final;
+    this->tracepolyA(funA, wavein, N, LDA, m, observe_final);
+}
+
+template <typename REAL, typename Device>
+void Chebyshev<REAL, Device>::tracepolyA(
+    std::function<void(std::complex<REAL>*, std::complex<REAL>*, const int)> funA,
+    std::complex<REAL>* wavein,
+    const int N,
+    const int LDA,
+    const int m,
+    const std::function<void(const std::complex<REAL>*)>& observe_final)
+{
+    polytrace[0] = this->ddot_real(wavein, wavein, N, LDA, m);
+    if (norder == 1)
+    {
+        if (observe_final) { observe_final(wavein); }
+        return;
+    }
     std::complex<REAL>* arraynp1 = nullptr;
     std::complex<REAL>* arrayn = nullptr;
     std::complex<REAL>* arrayn_1 = nullptr;
@@ -604,7 +648,6 @@ void Chebyshev<REAL, Device>::tracepolyA(
 
     funA(arrayn_1, arrayn, m);
 
-    polytrace[0] = this->ddot_real(wavein, wavein, N, LDA, m);
     polytrace[1] = this->ddot_real(wavein, arrayn, N, LDA, m);
 
     // more than 1-st orders
@@ -617,6 +660,8 @@ void Chebyshev<REAL, Device>::tracepolyA(
         arrayn = arraynp1;
         arraynp1 = tem;
     }
+
+    if (observe_final) { observe_final(arrayn); }
 
     delmem_complex_op()(arraynp1);
     delmem_complex_op()(arrayn);

@@ -13,3 +13,5 @@ add_subdirectory(11_PW_GPU)
 if(ENABLE_MLALGO)
   add_subdirectory(09_DeePKS)
 endif()
+
+add_subdirectory(18_SDFT_FAST)

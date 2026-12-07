@@ -50,11 +50,11 @@ class Sto_EleCond : protected EleCond<FPTYPE, Device>
      * @param try_emin trial Emin
      * @param try_emax trial Emax
      * @param out_dir output directory for the Chebycoef report
+     * @param log running log for spectral-interval diagnostics
      * @param rank MPI rank; only rank 0 writes the Chebycoef report
      *
      */
-    void decide_nche(const FPTYPE dt, const FPTYPE cond_thr, const int& fd_nche, FPTYPE try_emin, FPTYPE try_emax,
-                     const std::string& out_dir, const int rank);
+    void decide_nche(const FPTYPE dt, const FPTYPE cond_thr, const int& fd_nche, FPTYPE try_emin, FPTYPE try_emax, const std::string& out_dir, const int rank, std::ostream& log);
     /**
      * @brief calculate Stochastic Kubo-Greenwood
      *
@@ -83,6 +83,7 @@ class Sto_EleCond : protected EleCond<FPTYPE, Device>
     int cond_dtbatch = 0; ///< number of time steps in a batch
     hamilt::Hamilt<std::complex<FPTYPE>, Device>* p_hamilt = nullptr; ///< pointer to the Hamiltonian
     Stochastic_WF<std::complex<FPTYPE>, Device>* p_stowf = nullptr;   ///< pointer to the stochastic wavefunctions
+    double emax_analytic = 0.0; ///< analytic upper bound of H (ecutwfc + V_max)
     Sto_Func<FPTYPE> stofunc;                                         ///< functions
 
     StoHamiltPW<std::complex<FPTYPE>, Device>* p_hamilt_sto = nullptr; ///< pointer to the Hamiltonian for sDFT

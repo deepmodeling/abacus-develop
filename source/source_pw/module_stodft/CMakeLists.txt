@@ -5,13 +5,15 @@ list(
   sto_hsolver_pw.cpp
   sto_iter.cpp
   sto_che.cpp
+  sto_spectral_bounds.cpp
   sto_wf.cpp
   sto_func.cpp
   sto_forces.cpp
   sto_stress_pw.cpp
   sto_tool.cpp
   sto_elecond.cpp
-  sto_dos.cpp)
+  sto_dos.cpp
+  sto_dos_quality.cpp)
 
 add_library(module_stodft OBJECT ${hamilt_stodft_srcs})
 
