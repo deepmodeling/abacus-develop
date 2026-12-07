@@ -121,14 +121,18 @@ void psi_base<T>::random_t(T* psi, const int iw_start, const int iw_end, const i
                 }
                 const uint64_t key = pw_init_key(this->random_seed_, this->ik2iktot_[ik], iw, ipol, ix, iy, iz);
                 const double rr = pw_init_uniform01(key); // amplitude
-                const double arg = ModuleBase::TWO_PI * pw_init_uniform01(key ^ 0xA0761D6478BD642FULL); // phase
+                // Derive an independent stream for the phase by xor-ing the
+                // key with another splitmix64 Weyl constant, so the phase and
+                // amplitude draws stay decorrelated.
+                const uint64_t phase_key = key ^ 0xA0761D6478BD642FULL;
+                const double arg = ModuleBase::TWO_PI * pw_init_uniform01(phase_key); // phase
                 double factor = 1.0;
                 if (mode == 1)
                 {
                     factor = 1.0 / (this->pw_wfc_->getgk2(ik, ig) + 1.0);
                 }
-                psi_slice[ig]
-                    = this->template cast_to_T<T>(std::complex<double>(rr * cos(arg) * factor, rr * sin(arg) * factor));
+                const std::complex<double> coeff(rr * cos(arg) * factor, rr * sin(arg) * factor);
+                psi_slice[ig] = this->template cast_to_T<T>(coeff);
             }
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)

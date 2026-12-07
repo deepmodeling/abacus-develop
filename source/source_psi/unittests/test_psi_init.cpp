@@ -14,7 +14,10 @@
 #include "source_cell/unitcell.h"
 #include "source_pw/module_pwdft/vl_pw.h"
 
+#include <array>
+#include <cmath>
 #include <complex>
+#include <map>
 #include <gtest/gtest.h>
 
 /*
@@ -127,6 +130,59 @@ std::complex<double>* Structure_Factor::get_sk(int ik, int it, int ia, ModulePW:
     return sk;
 }
 
+namespace
+{
+// Independent oracle re-implementing the counter-based hash used by
+// psi_base::random_t, so tests can assert exact coefficient values and
+// thereby prove each coefficient depends only on (seed, global k-point
+// index, band, polarization, wrapped G-vector integer coordinates).
+uint64_t oracle_mix64(uint64_t key)
+{
+    key += 0x9E3779B97F4A7C15ULL;
+    key = (key ^ (key >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    key = (key ^ (key >> 27)) * 0x94D049BB133111EBULL;
+    return key ^ (key >> 31);
+}
+
+uint64_t oracle_key(const int seed,
+                    const int iktot,
+                    const int iw,
+                    const int ipol,
+                    const int ix,
+                    const int iy,
+                    const int iz)
+{
+    uint64_t key = static_cast<uint32_t>(seed);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iktot);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iw);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(ipol);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(ix);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iy);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iz);
+    return key;
+}
+
+double oracle_uniform01(const uint64_t key)
+{
+    return static_cast<double>(oracle_mix64(key) >> 11) * (1.0 / 9007199254740992.0);
+}
+
+std::complex<double> oracle_coeff(const int seed,
+                                  const int iktot,
+                                  const int iw,
+                                  const int ipol,
+                                  const int ix,
+                                  const int iy,
+                                  const int iz)
+{
+    const uint64_t key = oracle_key(seed, iktot, iw, ipol, ix, iy, iz);
+    const double rr = oracle_uniform01(key);
+    const uint64_t phase_key = key ^ 0xA0761D6478BD642FULL;
+    const double arg = 2.0 * M_PI * oracle_uniform01(phase_key);
+    return std::complex<double>(rr * std::cos(arg), rr * std::sin(arg));
+}
+} // namespace
+
 class PsiIntializerUnitTest : public ::testing::Test
 {
   public:
@@ -138,7 +194,7 @@ class PsiIntializerUnitTest : public ::testing::Test
     int nkstot_ = 0;
     int random_seed = 1;
 
-    psi_base<std::complex<double>>* psi_init;
+    psi_base<std::complex<double>>* psi_init = nullptr;
 
     int nbands_ = 1;
     int nspin_ = 1;
@@ -343,6 +399,64 @@ class PsiIntializerUnitTest : public ::testing::Test
         delete this->p_pw_wfc;
         delete this->p_ucell;
     }
+
+    // Rebuild p_pw_wfc with an arbitrary set of plane waves given by their
+    // physical (possibly negative) integer Miller coordinates on a 4x4x4
+    // grid, so wrap cases (index ngrid/2 + 1 .. ngrid - 1 -> negative) can be
+    // exercised. Stick indices are assigned in order of first appearance.
+    void setup_pw_grid(const std::vector<std::array<int, 3>>& coords)
+    {
+        const int ng = static_cast<int>(coords.size());
+        const int ngrid = 4;
+        delete[] this->p_pw_wfc->npwk;
+        delete[] this->p_pw_wfc->is2fftixy;
+        delete[] this->p_pw_wfc->fftixy2ip;
+        delete[] this->p_pw_wfc->igl2isz_k;
+        delete[] this->p_pw_wfc->igl2ig_k;
+        delete[] this->p_pw_wfc->gcar;
+        delete[] this->p_pw_wfc->gk2;
+        this->p_pw_wfc->nx = ngrid;
+        this->p_pw_wfc->ny = ngrid;
+        this->p_pw_wfc->nz = ngrid;
+        this->p_pw_wfc->fftny = ngrid;
+        this->p_pw_wfc->fftnxy = ngrid * ngrid;
+        this->p_pw_wfc->fftnz = ngrid;
+        this->p_pw_wfc->npwk_max = ng;
+        this->p_pw_wfc->npwk = new int[1];
+        this->p_pw_wfc->npwk[0] = ng;
+        this->p_pw_wfc->igl2isz_k = new int[ng];
+        this->p_pw_wfc->igl2ig_k = new int[ng];
+        this->p_pw_wfc->gcar = new ModuleBase::Vector3<double>[ng];
+        this->p_pw_wfc->gk2 = new double[ng];
+        std::map<int, int> stick_of_ixy;
+        std::vector<int> ixy_of_stick;
+        for (int ig = 0; ig < ng; ++ig)
+        {
+            const int ix = coords[ig][0] < 0 ? coords[ig][0] + ngrid : coords[ig][0];
+            const int iy = coords[ig][1] < 0 ? coords[ig][1] + ngrid : coords[ig][1];
+            const int iz = coords[ig][2] < 0 ? coords[ig][2] + ngrid : coords[ig][2];
+            const int ixy = ix * ngrid + iy;
+            if (stick_of_ixy.count(ixy) == 0)
+            {
+                stick_of_ixy[ixy] = static_cast<int>(ixy_of_stick.size());
+                ixy_of_stick.push_back(ixy);
+            }
+            const int is = stick_of_ixy[ixy];
+            this->p_pw_wfc->igl2isz_k[ig] = is * ngrid + iz;
+            this->p_pw_wfc->igl2ig_k[ig] = ig;
+            this->p_pw_wfc->gcar[ig] = ModuleBase::Vector3<double>(coords[ig][0], coords[ig][1], coords[ig][2]);
+            this->p_pw_wfc->gk2[ig] = 0.0;
+        }
+        const int nst = static_cast<int>(ixy_of_stick.size());
+        this->p_pw_wfc->nst = nst;
+        this->p_pw_wfc->is2fftixy = new int[nst];
+        this->p_pw_wfc->fftixy2ip = new int[nst];
+        for (int is = 0; is < nst; ++is)
+        {
+            this->p_pw_wfc->is2fftixy[is] = ixy_of_stick[is];
+            this->p_pw_wfc->fftixy2ip[is] = 0;
+        }
+    }
 };
 
 TEST_F(PsiIntializerUnitTest, ConstructorRandom)
@@ -407,6 +521,161 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandom)
     // reference value produced by the counter-based (hash) random generator:
     // coefficient of (pw_seed=1, iktot=0, band=0, ipol=0, G=(0,0,0)), gk2=0
     EXPECT_NEAR(-0.46979692598837153, psi->operator()(0, 0, 0).real(), 1e-12);
+    delete psi;
+}
+
+TEST_F(PsiIntializerUnitTest, CalPsigRandomWrappedCoordinates)
+{
+    // Physical integer coordinates on the 4x4x4 grid set up by setup_pw_grid.
+    // Entries with a coordinate of -1 exercise the wrap path: the stored
+    // non-negative index 3 must be wrapped back to -1 before hashing.
+    const std::vector<std::array<int, 3>> coords = {{{0, 0, 0},
+                                                     {0, 0, 1},
+                                                     {0, 0, 2},
+                                                     {0, 0, -1},
+                                                     {0, 1, 0},
+                                                     {1, 0, 0},
+                                                     {-1, 0, 0},
+                                                     {0, -1, 0},
+                                                     {0, -1, -1}}};
+    this->setup_pw_grid(coords);
+    this->psi_init = new psi_init_random<std::complex<double>>();
+    this->psi_init->initialize(this->p_sf,
+                               this->p_pw_wfc,
+                               this->p_ucell,
+                               this->ik2iktot_,
+                               this->random_seed,
+                               GlobalV::MY_RANK,
+                               this->npol_,
+                               this->nbands_);
+    this->psi_init->tabulate();
+    const int nbands_start = this->psi_init->nbands_start();
+    const int nbasis = this->p_pw_wfc->npwk_max * this->npol_;
+    psi::Psi<std::complex<double>>* psi = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
+    this->psi_init->init_psig(psi->get_pointer(), 0);
+    for (int ig = 0; ig < static_cast<int>(coords.size()); ++ig)
+    {
+        const std::complex<double> expect = oracle_coeff(this->random_seed,
+                                                         0,
+                                                         0,
+                                                         0,
+                                                         coords[ig][0],
+                                                         coords[ig][1],
+                                                         coords[ig][2]);
+        EXPECT_NEAR(expect.real(), psi->operator()(0, 0, ig).real(), 1e-12);
+        EXPECT_NEAR(expect.imag(), psi->operator()(0, 0, ig).imag(), 1e-12);
+    }
+    delete psi;
+}
+
+TEST_F(PsiIntializerUnitTest, CalPsigRandomOrderingInvariant)
+{
+    // Two bases holding the same global G-vector set in different storage
+    // orders (as different MPI partitions would) must produce identical
+    // coefficients for identical coordinates.
+    const std::vector<std::array<int, 3>> coords_a = {{{0, 0, 0}, {0, 0, 1}, {0, 0, -1}}};
+    const std::vector<std::array<int, 3>> coords_b = {{{0, 0, -1}, {0, 0, 1}, {0, 0, 0}}};
+    std::vector<std::complex<double>> coeff_a;
+    std::vector<std::complex<double>> coeff_b;
+    const std::vector<std::array<int, 3>>* grids[2] = {&coords_a, &coords_b};
+    std::vector<std::complex<double>>* results[2] = {&coeff_a, &coeff_b};
+    for (int igrid = 0; igrid < 2; ++igrid)
+    {
+        this->setup_pw_grid(*grids[igrid]);
+        delete this->psi_init;
+        this->psi_init = new psi_init_random<std::complex<double>>();
+        this->psi_init->initialize(this->p_sf,
+                                   this->p_pw_wfc,
+                                   this->p_ucell,
+                                   this->ik2iktot_,
+                                   this->random_seed,
+                                   GlobalV::MY_RANK,
+                                   this->npol_,
+                                   this->nbands_);
+        this->psi_init->tabulate();
+        const int nbands_start = this->psi_init->nbands_start();
+        const int nbasis = this->p_pw_wfc->npwk_max * this->npol_;
+        psi::Psi<std::complex<double>>* psi
+            = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
+        this->psi_init->init_psig(psi->get_pointer(), 0);
+        results[igrid]->resize(grids[igrid]->size());
+        for (int ig = 0; ig < static_cast<int>(grids[igrid]->size()); ++ig)
+        {
+            results[igrid]->at(ig) = psi->operator()(0, 0, ig);
+        }
+        delete psi;
+    }
+    // coords_b is the reverse of coords_a: element i in b pairs with
+    // element (size-1-i) in a when the physical coordinates match.
+    for (int i = 0; i < static_cast<int>(coords_a.size()); ++i)
+    {
+        const int j = static_cast<int>(coords_a.size()) - 1 - i;
+        EXPECT_EQ(coeff_a[i], coeff_b[j]);
+    }
+}
+
+TEST_F(PsiIntializerUnitTest, CalPsigRandomSeedZero)
+{
+    this->random_seed = 0;
+    this->psi_init = new psi_init_random<std::complex<double>>();
+    this->psi_init->initialize(this->p_sf,
+                               this->p_pw_wfc,
+                               this->p_ucell,
+                               this->ik2iktot_,
+                               this->random_seed,
+                               GlobalV::MY_RANK,
+                               this->npol_,
+                               this->nbands_);
+    this->psi_init->tabulate();
+    const int nbands_start = this->psi_init->nbands_start();
+    const int nbasis = this->p_pw_wfc->npwk_max * this->npol_;
+    psi::Psi<std::complex<double>>* psi_first
+        = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
+    this->psi_init->init_psig(psi_first->get_pointer(), 0);
+    psi::Psi<std::complex<double>>* psi_second
+        = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
+    this->psi_init->init_psig(psi_second->get_pointer(), 0);
+    // The default seed 0 must be a plain deterministic seed: bitwise
+    // reproducible across calls and equal to the hash oracle at seed 0,
+    // distinct from the seed-1 stream.
+    EXPECT_EQ(psi_first->operator()(0, 0, 0), psi_second->operator()(0, 0, 0));
+    const std::complex<double> expect0 = oracle_coeff(0, 0, 0, 0, 0, 0, 0);
+    const std::complex<double> expect1 = oracle_coeff(1, 0, 0, 0, 0, 0, 0);
+    EXPECT_NEAR(expect0.real(), psi_first->operator()(0, 0, 0).real(), 1e-12);
+    EXPECT_NEAR(expect0.imag(), psi_first->operator()(0, 0, 0).imag(), 1e-12);
+    EXPECT_NE(expect0, expect1);
+    EXPECT_NE(expect1.real(), psi_first->operator()(0, 0, 0).real());
+    delete psi_first;
+    delete psi_second;
+}
+
+TEST_F(PsiIntializerUnitTest, CalPsigRandomNpol2)
+{
+    // npol = 2 must draw independent hashes for the two polarization
+    // components of the same band.
+    this->nspin_ = 4;
+    this->npol_ = 2;
+    this->psi_init = new psi_init_random<std::complex<double>>();
+    this->psi_init->initialize(this->p_sf,
+                               this->p_pw_wfc,
+                               this->p_ucell,
+                               this->ik2iktot_,
+                               this->random_seed,
+                               GlobalV::MY_RANK,
+                               this->npol_,
+                               this->nbands_);
+    this->psi_init->tabulate();
+    const int nbands_start = this->psi_init->nbands_start();
+    const int nbasis = this->p_pw_wfc->npwk_max * this->npol_;
+    psi::Psi<std::complex<double>>* psi = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
+    this->psi_init->init_psig(psi->get_pointer(), 0);
+    const std::complex<double> expect_ipol0 = oracle_coeff(this->random_seed, 0, 0, 0, 0, 0, 0);
+    const std::complex<double> expect_ipol1 = oracle_coeff(this->random_seed, 0, 0, 1, 0, 0, 0);
+    EXPECT_NEAR(expect_ipol0.real(), psi->operator()(0, 0, 0).real(), 1e-12);
+    EXPECT_NEAR(expect_ipol0.imag(), psi->operator()(0, 0, 0).imag(), 1e-12);
+    EXPECT_NEAR(expect_ipol1.real(), psi->operator()(0, 0, 1).real(), 1e-12);
+    EXPECT_NEAR(expect_ipol1.imag(), psi->operator()(0, 0, 1).imag(), 1e-12);
+    EXPECT_NE(psi->operator()(0, 0, 0), psi->operator()(0, 0, 1));
     delete psi;
 }
 
