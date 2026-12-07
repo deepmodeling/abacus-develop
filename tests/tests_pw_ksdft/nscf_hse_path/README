@@ -1,0 +1,3 @@
+Test HSE NSCF on frozen SCF from nscf_hse_same, on an independent k-list sharing only Gamma.
+System H; calculation=nscf, basis_type=pw, symmetry=-1, ecutwfc=10, ks_solver=cg, smearing_method=fixed.
+Files - refs: band.txt.ref, result.ref.

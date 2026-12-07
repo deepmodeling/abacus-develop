@@ -1,0 +1,3 @@
+Test implicit solvation with out_sol=1 on H2O (same input as scf_sol_H2O); also checks cavity volume from sol_cavity.cube.
+System H; calculation=scf, basis_type=pw, ecutwfc=20, ks_solver=cg.
+Files - refs: result.ref.

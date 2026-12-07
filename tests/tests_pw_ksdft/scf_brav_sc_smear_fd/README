@@ -1,0 +1,3 @@
+Test Bravais simple-cubic PW base with Fermi-Dirac smearing.
+System H; calculation=scf, basis_type=pw, ecutwfc=25.0, ks_solver=cg, smearing_method=fd.
+Files - refs: result.ref.

@@ -3,8 +3,8 @@
 2. try this script for autotest:
 ./Autotest.sh > check.txt
 
-3. if you want to focus on No.xxx example, such as 101_PW_OU_PL:
-cd 101_PW_OU_PL
+3. if you want to focus on one case, such as scf_pp_dojo:
+cd scf_pp_dojo
 ./../run_debug.sh $parameter
 
 # you can choose $parameter among "" (empty), debug or ref
