@@ -197,6 +197,11 @@ jobs:
           done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
+      - name: Test 16_SDFT_GPU
+        run: |
+          cd tests/16_SDFT_GPU
+          bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
+
       - name: Test tests_pw_ksdft on GPU
         run: |
           cd tests/tests_pw_ksdft
