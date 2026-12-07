@@ -25,7 +25,6 @@ The purposes for this test directory are:
 | `08_RI` | Resolution-of-identity (RI) based tests, including hybrid functionals, LR-TDDFT, RPA and BSE. |
 | `09_DeePKS` | DeePKS tests. |
 | `10_others` | Other tests such as LCAO in pw. |
-| `11_PW_GPU` | KSDFT calculations in PW basis with multiple k-point setting using GPU. |
 | `16_SDFT_GPU` | Integrate tests for stochastic DFT running on GPU. |
 | `CMakeLists.txt` | CMake file for this directory. |
 | `integrate` | Stores scripts for integrate tests. |
@@ -46,7 +45,7 @@ names (the test directories) to run, one per line:
 `Autotest.sh` reads the list from the file given by `-f <file>` (default
 `CASES_CPU.txt` in the current working directory) and runs each named case.
 Ctest invokes `Autotest.sh` per category directory with the appropriate `-f`
-file, e.g. `tests/11_PW_GPU/CMakeLists.txt` uses `-f CASES_GPU.txt`.
+file, e.g. `tests/16_SDFT_GPU/CMakeLists.txt` uses `-f CASES_GPU.txt`.
 
 When you add/rename a test case, add/remove its directory name in the relevant
 `CASES_*.txt` of its category, otherwise it will not be picked up.

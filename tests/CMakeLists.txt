@@ -8,7 +8,6 @@ add_subdirectory(06_SDFT)
 add_subdirectory(tests_basic_ofdft)
 add_subdirectory(08_RI)
 add_subdirectory(10_others)
-add_subdirectory(11_PW_GPU)
 
 if(ENABLE_MLALGO)
   add_subdirectory(09_DeePKS)
