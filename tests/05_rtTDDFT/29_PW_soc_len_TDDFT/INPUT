@@ -45,7 +45,6 @@ init_vel            1
 td_dt               0.002
 md_nstep            1
 estep_per_md        1
-cal_force           0
 cal_stress          0
 
 # Linear solver

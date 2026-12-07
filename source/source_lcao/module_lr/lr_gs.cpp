@@ -14,6 +14,7 @@
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_wf/read_wfc_nao.h"
 #include "source_lcao/module_lr/ri_benchmark/ri_benchmark.h"
+#include "source_lcao/module_lr/utils/lr_initial_guess.h"
 
 #include <algorithm>
 #include <complex>
@@ -74,17 +75,15 @@ AmpLayout make_amp_layout(const Parallel_Blkcyclic& para_c, const std::vector<in
 
 template <typename T>
 void set_x_init(std::vector<ct::Tensor>& X, const ModuleBase::matrix& eig_ks, const std::vector<int>& nocc,
-                const std::vector<int>& nvirt, const std::vector<int>& npairs,
-                const std::vector<Parallel_Blkcyclic>& para_x, int nstates, int nloc, int nk, bool openshell,
+                const std::vector<int>& nvirt, const std::vector<Parallel_Blkcyclic>& para_x,
+                int nstates, int nk, bool openshell,
                 std::ostream& log)
 {
-    // set the initial guess of X
+    std::vector<std::vector<std::pair<int, int>>> pair_orders;
     for (int is = 0; is < static_cast<int>(nocc.size()); ++is)
     {
         const int& no = nocc[is];
         const int& nv = nvirt[is];
-        const int& np = npairs[is];
-        const Parallel_Blkcyclic& px = para_x[is];
 
         // if (E_{lumo}-E_{homo-1} < E_{lumo+1}-E{homo}), mode = 0, else 1(smaller first)
         bool ix_mode = false; // default
@@ -104,28 +103,14 @@ void set_x_init(std::vector<ct::Tensor>& X, const ModuleBase::matrix& eig_ks, co
         }
         log << "mode of X-index: " << ix_mode << std::endl;
 
-        /// global index map between (i,c) and ix
-        const auto indexmap = LR_Util::set_ix_map_diagonal(ix_mode, no, nv);
-        const std::vector<std::pair<int, int>>& ix2ioiv = std::get<1>(indexmap);
-
-        for (int ib = 0; ib < nstates; ++ib)
-        {
-            const int ipair = ib % np;
-            const int occ_global = ix2ioiv[ipair].first;
-            const int virt_global = ix2ioiv[ipair].second;
-            const int ik = ib / np;
-            const int xstart_b = ib * nloc; // start index of band ib
-            const int xstart_bs =
-                (openshell && is == 1) ? xstart_b + nk * para_x[0].size() : xstart_b; // start index of band ib, spin is
-            const int is_in_x = openshell ? 0 : is; // if openshell, spin-up and spin-down are put together
-            if (px.in_this_processor(virt_global, occ_global))
-            {
-                const int xstart_pair = ik * px.size();
-                const int ipair_loc = px.icloc(occ_global) * px.nrloc() + px.irloc(virt_global);
-                X[is_in_x].data<T>()[xstart_bs + xstart_pair + ipair_loc] = (static_cast<T>(1.0) / static_cast<T>(nk));
-            }
-        }
+        pair_orders.emplace_back(LR_Util::set_ix_map_diagonal(ix_mode, no, nv).second);
     }
+    std::vector<T*> amplitudes;
+    for (ct::Tensor& guess : X)
+    {
+        amplitudes.push_back(guess.data<T>());
+    }
+    LR_Util::assemble_initial_guesses(nk, nstates, openshell, para_x, pair_orders, amplitudes);
 }
 
 template <typename T>
@@ -277,8 +262,8 @@ ZWin<T> build_z_win(psi::Psi<T>* psi_all, const ModuleBase::matrix& eig_all, con
 
 template <typename T>
 XAmp<T> setup_x(const Parallel_Blkcyclic& para_c, const std::vector<int>& nocc, const std::vector<int>& nvirt,
-                const std::vector<int>& npairs, const ModuleBase::matrix& eig_ks, const int states, const int nk,
-                const int nspin, const bool openshell, const bool spectrum_only, std::ostream& log)
+                const ModuleBase::matrix& eig_ks, const int states, const int nk, const int nspin, const bool openshell,
+                const bool skip_guess, std::ostream& log)
 {
     AmpLayout layout = make_amp_layout(para_c, nocc, nvirt, nk, openshell);
     XAmp<T> out;
@@ -289,9 +274,9 @@ XAmp<T> setup_x(const Parallel_Blkcyclic& para_c, const std::vector<int>& nocc, 
     {
         x.zero();
     }
-    if (!spectrum_only)
+    if (!skip_guess)
     {
-        set_x_init<T>(out.x, eig_ks, nocc, nvirt, npairs, out.para_x, states, out.nloc, nk, openshell, log);
+        set_x_init<T>(out.x, eig_ks, nocc, nvirt, out.para_x, states, nk, openshell, log);
     }
     return out;
 }
@@ -374,12 +359,11 @@ void read_gs_chg(const std::string& in_dir, const Input_para& inp, int nspin, co
 }
 
 template void set_x_init<double>(std::vector<ct::Tensor>&, const ModuleBase::matrix&, const std::vector<int>&,
-                                 const std::vector<int>&, const std::vector<int>&,
-                                 const std::vector<Parallel_Blkcyclic>&, int, int, int, bool, std::ostream&);
+                                 const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, int, int, bool,
+                                 std::ostream&);
 template void set_x_init<std::complex<double>>(std::vector<ct::Tensor>&, const ModuleBase::matrix&,
                                                const std::vector<int>&, const std::vector<int>&,
-                                               const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, int,
-                                               int, int, bool, std::ostream&);
+                                               const std::vector<Parallel_Blkcyclic>&, int, int, bool, std::ostream&);
 template void read_wfc_aims<double>(psi::Psi<double>&, ModuleBase::matrix&, const std::string&, int, int, int, int);
 template void read_wfc_aims<std::complex<double>>(psi::Psi<std::complex<double>>&, ModuleBase::matrix&,
                                                   const std::string&, int, int, int, int);
@@ -403,12 +387,10 @@ template ZWin<std::complex<double>> build_z_win<std::complex<double>>(
     std::ostream&);
 
 template XAmp<double> setup_x<double>(const Parallel_Blkcyclic&, const std::vector<int>&, const std::vector<int>&,
-                                      const std::vector<int>&, const ModuleBase::matrix&, int, int, int, bool, bool,
-                                      std::ostream&);
+                                      const ModuleBase::matrix&, int, int, int, bool, bool, std::ostream&);
 template XAmp<std::complex<double>> setup_x<std::complex<double>>(const Parallel_Blkcyclic&, const std::vector<int>&,
-                                                                 const std::vector<int>&, const std::vector<int>&,
-                                                                 const ModuleBase::matrix&, int, int, int, bool, bool,
-                                                                 std::ostream&);
+                                                                 const std::vector<int>&, const ModuleBase::matrix&,
+                                                                 int, int, int, bool, bool, std::ostream&);
 template GsWfc<double> read_gs_wfc<double>(psi::Psi<double>&, ModuleBase::matrix&, ModuleBase::matrix&,
                                            const Parallel_Orbitals&, const Parallel_Orbitals&, const std::string&,
                                            const Input_para&, int, int, int, int, int, const K_Vectors&, bool,

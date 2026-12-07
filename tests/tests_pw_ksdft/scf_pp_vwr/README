@@ -1,0 +1,3 @@
+teset vwr pseudopotential, symmetry=on
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

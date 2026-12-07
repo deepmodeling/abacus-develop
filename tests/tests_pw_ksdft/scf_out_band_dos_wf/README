@@ -1,0 +1,3 @@
+test the output of band, dos and wave function in pw basis
+System Si; calculation=scf, basis_type=pw, nspin=1, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=plain.
+Files - refs: band.txt.ref, result.ref.

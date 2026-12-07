@@ -108,3 +108,16 @@ addtest(
   SOURCES test_read_atoms.cpp ../module_neighlist/neighbor_search.cpp
           ../module_neighlist/bin_manager.cpp
           ../module_neighlist/page_allocator.cpp)
+
+addtest(
+  TARGET MODULE_CELL_read_atoms_helper_test
+  LIBS parameter
+       base
+       device
+       cell
+       domain_decomposition
+       neighbor
+       symmetry
+  SOURCES test_read_atoms_hlp.cpp ../module_neighlist/neighbor_search.cpp
+          ../module_neighlist/bin_manager.cpp
+          ../module_neighlist/page_allocator.cpp)

@@ -238,10 +238,12 @@ For general usage requirements, the APNSv1.0 pseudopotential and orbital set is 
   - `Cartesian` : Cartesian coordinates in unit of 'LATTICE_CONSTANT'.
   - `Cartesian_au` : Cartesian coordinates in unit of Bohr, same as setting of `Cartesian` with `LATTICE_CONSTANT` = 1.0 .
   - `Cartesian_angstrom` : Cartesian coordinates in unit of Angstrom, same as setting of `Cartesian` with `LATTICE_CONSTANT` = 1.889726125457828 .
-  - `Cartesian_angstrom_center_xy` : Cartesian coordinates in unit of Angstrom, with Direct coordinate (0.5, 0.5, 0.0) as reference.
-  - `Cartesian_angstrom_center_xz` : Cartesian coordinates in unit of Angstrom, with Direct coordinate (0.5, 0.0, 0.5) as reference..
-  - `Cartesian_angstrom_center_yz` : Cartesian coordinates in unit of Angstrom, with Direct coordinate (0.0, 0.5, 0.5) as reference..
-  - `Cartesian_angstrom_center_xyz` : Cartesian coordinates in unit of Angstrom, with Direct coordinate (0.5, 0.5, 0.5) as reference..
+  - `Cartesian_angstrom_center_xy` : Cartesian coordinates in unit of Angstrom, relative to the point whose x and y components are those of `(a1 + a2 + a3) / 2` and whose z component is 0.
+  - `Cartesian_angstrom_center_xz` : Cartesian coordinates in unit of Angstrom, relative to the point whose x and z components are those of `(a1 + a2 + a3) / 2` and whose y component is 0.
+  - `Cartesian_angstrom_center_yz` : Cartesian coordinates in unit of Angstrom, relative to the point whose y and z components are those of `(a1 + a2 + a3) / 2` and whose x component is 0.
+  - `Cartesian_angstrom_center_xyz` : Cartesian coordinates in unit of Angstrom, relative to the point `(a1 + a2 + a3) / 2`, i.e. Direct coordinate (0.5, 0.5, 0.5).
+
+  Here `a1`, `a2` and `a3` are the three lattice vectors. When `a1`, `a2` and `a3` lie along x, y and z respectively, the reference points of the `_xy`, `_xz` and `_yz` types are the Direct coordinates (0.5, 0.5, 0.0), (0.5, 0.0, 0.5) and (0.0, 0.5, 0.5). In other cells they can differ. For example, with `LATTICE_CONSTANT` 2.0 and `LATTICE_VECTORS` `8 0 0`, `2 6 0`, `1 1 10`, `(a1 + a2 + a3) / 2` is (5.5, 3.5, 5.0) in unit of `LATTICE_CONSTANT`. An atom written as `0.0 0.0 1.0` under `Cartesian_angstrom_center_xy` is placed at (5.5, 3.5, 0.945) in unit of `LATTICE_CONSTANT`, while the Direct coordinate (0.5, 0.5, 0.0) is at (5.0, 3.0, 0.0).
 
   The following three lines tells the elemental type (`Fe`), the initial magnetic moment (`1.0`), and the number of atoms for this particular element (`2`) repsectively. Notice this  magnetic moment will be a default value for every atom of this type but will be overrided if one define it for each atom by keyword(see below).
 

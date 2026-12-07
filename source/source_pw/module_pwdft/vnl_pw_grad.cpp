@@ -38,7 +38,7 @@ void pseudopot_cell_vnl::initgradq_vnl(const UnitCell &cell)
             for (int iq = 0; iq < this->tab_dq.getBound3(); iq++)
             {
                 const double q = iq * this->table_dq_;
-                ModuleBase::Sphbes::dSpherical_Bessel_dx(kkbeta, cell.atoms[it].ncpp.r.data(), q, l, djl.data());
+                ModuleBase::Sphbes::dsphbesj(kkbeta, cell.atoms[it].ncpp.r.data(), q, l, djl.data());
 
                 for (int ir = 0; ir < kkbeta; ir++)
                 {

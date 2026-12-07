@@ -146,6 +146,13 @@ void ReadInput::item_system()
     {
         Input_Item item("calculation");
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
+        item.add_choice_requirement({"md", "relax", "cell-relax"}, "cal_force==true");
+        item.add_choice_requirement({"get_wf", "get_pchg", "get_s"}, "cal_force==false");
+        item.add_choice_requirement({"cell-relax"}, "cal_stress==true");
+        item.add_choice_requirement({"nscf"}, "scf_nmax==1");
+        item.add_choice_requirement({"get_wf", "get_pchg"},
+                                    "init_chg==atomic and chg_extrap==atomic and out_proj_band==false");
+        item.add_choice_requirement({"get_wf"}, "bx==1 and by==1 and bz==1");
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
@@ -235,6 +242,8 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("esolver_type");
+        item.add_choice_requirement({"tddft"}, "exx_separate_loop==false");
+        item.add_requirement("esolver_type in [lj, dp] and calculation==md", "cal_stress==true");
         item.domain.add_requirement("esolver_type==tddft", "calculation==md and basis_type in [pw, lcao]");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
@@ -325,6 +334,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     {
         Input_Item item("symmetry");
         item.domain.set_choices({"-1", "0", "1"});
+        item.add_choice_requirement({"-1", "0"}, "exx_symmetry_realspace==false");
         item.annotation = "the control of symmetry";
         item.category = "System variables";
         item.type = "String";
@@ -421,28 +431,10 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
+See calculation requirements for the value required by each calculation type.
+If omitted, the required value is used; an explicit conflicting value is rejected.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            std::vector<std::string> use_force = {"cell-relax", "relax", "md"};
-            std::vector<std::string> not_use_force = {"get_wf", "get_pchg", "get_s"};
-            if (std::find(use_force.begin(), use_force.end(), para.input.calculation) != use_force.end())
-            {
-                if (!para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "true");
-                }
-                para.input.cal_force = true;
-            }
-            else if (std::find(not_use_force.begin(), not_use_force.end(), para.input.calculation) != not_use_force.end())
-            {
-                if (para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "false");
-                }
-                para.input.cal_force = false;
-            }
-        };
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
@@ -784,10 +776,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
         item.default_value = "atomic";
         read_sync_string(input.init_chg);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-            {
-                para.input.init_chg = "atomic";
-            }
             if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
             {
                 // dm and hr are valid options for nscf calculation (e.g., band structure, wannier90)
@@ -819,15 +807,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
         item.description = R"(* True: read the atom velocity (atomic unit : 1 a.u. = 21.877 Angstrom/fs) from the atom file (STRU) and determine the initial temperature md_tfirst. If md_tfirst is unset or less than zero, init_vel is autoset to be true.
 * False: assign value to atom velocity using Gaussian distributed random numbers.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "md")
-            {
-                if (para.input.mdp.md_tfirst < 0 || para.input.mdp.md_restart)
-                {
-                    para.input.init_vel = true;
-                }
-            }
-        };
         read_sync_bool(input.init_vel);
         this->add_item(item);
     }
@@ -858,20 +837,6 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "md")
-            {
-                if (para.input.esolver_type == "lj" || para.input.esolver_type == "dp"
-                    || para.input.mdp.md_type == "msst" || para.input.mdp.md_type == "npt")
-                {
-                    para.input.cal_stress = true;
-                }
-            }
-            else if (para.input.calculation == "cell-relax")
-            {
-                para.input.cal_stress = true;
-            }
-        };
         read_sync_bool(input.cal_stress);
         this->add_item(item);
     }
@@ -1210,10 +1175,6 @@ updates structures smoothly enough for second-order extrapolation.)";
             {
                 para.input.chg_extrap = "atomic";
             }
-            if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
-            {
-                para.input.chg_extrap = "atomic";
-            }
         };
         this->add_item(item);
     }
@@ -1256,9 +1217,11 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "energy cutoff for charge density and potential";
         item.category = "Plane wave related variables";
         item.type = "Real";
-        item.description = "Energy cutoff for charge density and potential. For norm-conserving pseudopotential "
-                          "you should stick to the default value, you can reduce it by a little but it will introduce noise "
-                          "especially on forces and stress.";
+        item.description = "Energy cutoff for charge density and potential, at least `4*ecutwfc`. "
+                           "With automatic FFT dimensions, values above `4*ecutwfc` enable double grids. "
+                           "With explicit `nx`, `ny`, `nz`, a denser `ndx`, `ndy`, `ndz` grid is required to use `ecutrho`; "
+                           "otherwise the density basis uses `4*ecutwfc`, limited by the FFT grid. "
+                           "For OFDFT, see `of_full_pw`.";
         item.default_value = "4*ecutwfc";
         item.unit = "Ry";
         read_sync_double(input.ecutrho);
@@ -1290,9 +1253,8 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "number of points along x axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points in x direction. "
-                          "If set to 0, the number will be calculated from ecutrho."
-                          "\n\n[NOTE] You must specify all three dimensions (nx, ny, nz) for this setting to be used.";
+        item.description = "Number of smooth FFT grid points along x; `0` selects an automatic size from `4*ecutwfc`. "
+                           "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
         item.default_value = "0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.nx = intvalue;
@@ -1311,9 +1273,8 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "number of points along y axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points in y direction. "
-                          "If set to 0, the number will be calculated from ecutrho."
-                          "\n\n[NOTE] You must specify all three dimensions (nx, ny, nz) for this setting to be used.";
+        item.description = "Number of smooth FFT grid points along y; `0` selects an automatic size from `4*ecutwfc`. "
+                           "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
         item.default_value = "0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.ny = intvalue;
@@ -1332,9 +1293,8 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "number of points along z axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points in z direction. "
-                          "If set to 0, the number will be calculated from ecutrho."
-                          "\n\n[NOTE] You must specify all three dimensions (nx, ny, nz) for this setting to be used.";
+        item.description = "Number of smooth FFT grid points along z; `0` selects an automatic size from `4*ecutwfc`. "
+                           "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
         item.default_value = "0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.nz = intvalue;
@@ -1350,14 +1310,13 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndx");
-        item.annotation = "number of points along x axis for FFT smooth grid";
+        item.annotation = "number of points along x axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points for the dense part "
-                          "of charge density in x direction. If set to 0, the number will be calculated from ecutwfc."
-                          "\n\n[NOTE] You must specify all three dimensions (ndx, ndy, ndz) for this setting to be used. "
-                          "These parameters must be used combined with nx, ny, nz. "
-                          "If nx, ny, nz are unset, ndx, ndy, ndz are used as nx, ny, nz.";
+        item.description = "Number of dense FFT grid points along x. Set `ndx`, `ndy`, `ndz` together, "
+                           "with each dimension at least as large as the corresponding smooth-grid dimension. "
+                           "When double grids are enabled and these dimensions are omitted, they are calculated "
+                           "from `ecutrho`.";
         item.default_value = "0";
         read_sync_int(input.ndx);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -1388,14 +1347,13 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndy");
-        item.annotation = "number of points along y axis for FFT smooth grid";
+        item.annotation = "number of points along y axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points for the dense part "
-                          "of charge density in y direction. If set to 0, the number will be calculated from ecutwfc."
-                          "\n\n[NOTE] You must specify all three dimensions (ndx, ndy, ndz) for this setting to be used. "
-                          "These parameters must be used combined with nx, ny, nz. "
-                          "If nx, ny, nz are unset, ndx, ndy, ndz are used as nx, ny, nz.";
+        item.description = "Number of dense FFT grid points along y. Set `ndx`, `ndy`, `ndz` together, "
+                           "with each dimension at least as large as the corresponding smooth-grid dimension. "
+                           "When double grids are enabled and these dimensions are omitted, they are calculated "
+                           "from `ecutrho`.";
         item.default_value = "0";
         read_sync_int(input.ndy);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -1421,14 +1379,13 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndz");
-        item.annotation = "number of points along z axis for FFT smooth grid";
+        item.annotation = "number of points along z axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points for the dense part "
-                          "of charge density in z direction. If set to 0, the number will be calculated from ecutwfc."
-                          "\n\n[NOTE] You must specify all three dimensions (ndx, ndy, ndz) for this setting to be used. "
-                          "These parameters must be used combined with nx, ny, nz. "
-                          "If nx, ny, nz are unset, ndx, ndy, ndz are used as nx, ny, nz.";
+        item.description = "Number of dense FFT grid points along z. Set `ndx`, `ndy`, `ndz` together, "
+                           "with each dimension at least as large as the corresponding smooth-grid dimension. "
+                           "When double grids are enabled and these dimensions are omitted, they are calculated "
+                           "from `ecutrho`.";
         item.default_value = "0";
         read_sync_int(input.ndz);
         item.reset_value = [](const Input_Item& item, Parameter& para) {

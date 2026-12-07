@@ -1,0 +1,3 @@
+Test Hager-Zhang conjugate gradient (of_method=cg2) in OFDFT.
+System Al1 (1 atom); calc=scf, symmetry=1, of_kinetic=wt, ecutwfc=20, Gamma 1x1x1.
+Files - refs: result.ref.

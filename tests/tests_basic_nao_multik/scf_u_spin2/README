@@ -1,0 +1,3 @@
+Test DFT+U with nspin=2 on Fe2O2 with O atom type first and Fe second; U is applied only to Fe, verifying that orbital_corr/hubbard_u are indexed by atom type order.
+System Fe2/O2 (4 atoms); calc=scf, nspin=2, DFT+U, symmetry=0, force, stress, ecutwfc=10, Gamma 2x1x1.
+Files - refs: result.ref.

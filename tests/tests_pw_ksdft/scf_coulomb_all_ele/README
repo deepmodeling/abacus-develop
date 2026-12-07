@@ -1,0 +1,3 @@
+test coulomb potential, all-electron calculation
+System H; calculation=scf, basis_type=pw, ecutwfc=40, ks_solver=cg, smearing_method=fd, mixing_type=broyden.
+Files - refs: result.ref.

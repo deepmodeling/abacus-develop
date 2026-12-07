@@ -1,0 +1,3 @@
+Test HSE NSCF band along the same k-path as a preceding HSE SCF run (no restart files).
+System H2 molecule; calc=nscf, symmetry=-1, ecutwfc=10, ks_solver=cg, smearing_method=fixed.
+Files - refs: band.txt.ref, result.ref.

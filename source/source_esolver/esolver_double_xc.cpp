@@ -274,7 +274,8 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
         // std::endl;
 
 #ifdef __MLALGO
-        const std::string file_ebase = deepks_interface.get_filename("ebase", this->inp_->deepks_out_labels, iter);
+        const std::string file_ebase =
+            deepks_interface.get_filename("ebase", this->inp_->deepks_out_labels, iter, conv_esolver);
         LCAO_deepks_io::save_npy_e(pelec_base->f_en.etot, file_ebase, GlobalV::MY_RANK);
 #endif
 
@@ -300,7 +301,8 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
             std::vector<TH> h_tot(nks);
             DeePKS_domain::get_h_tot<TK, TH, TR>(this->pv, p_ham_deepks_base, h_tot, PARAM.globalv.nlocal, nks, 'H');
 
-            const std::string file_htot = deepks_interface.get_filename("hbase", this->inp_->deepks_out_labels, iter);
+            const std::string file_htot =
+                deepks_interface.get_filename("hbase", this->inp_->deepks_out_labels, iter, conv_esolver);
             LCAO_deepks_io::save_npy_h<TK, TH>(h_tot, file_htot, PARAM.globalv.nlocal, nks, GlobalV::MY_RANK);
 #endif
         }
