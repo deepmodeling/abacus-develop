@@ -90,7 +90,8 @@ struct cal_density_real_op<std::complex<Real>, base_device::DEVICE_GPU>
             reinterpret_cast<thrust::complex<Real>*>(out),
             static_cast<Real>(omega),
             size);
-        hipErrcheck(hipGetLastError());
+        const hipError_t launch_status = hipGetLastError();
+        hipErrcheck(launch_status);
     }
 };
 
@@ -106,7 +107,8 @@ struct mul_potential_op<std::complex<Real>, base_device::DEVICE_GPU>
         // The GPU caller passes the potential slice for this k-point pair.
         const int blocks = (size + threads_per_block - 1) / threads_per_block;
         mul_potential_kernel<<<blocks, threads_per_block>>>(pot, reinterpret_cast<thrust::complex<Real>*>(density), size);
-        hipErrcheck(hipGetLastError());
+        const hipError_t launch_status = hipGetLastError();
+        hipErrcheck(launch_status);
     }
 };
 
@@ -127,7 +129,8 @@ struct vec_mul_vec_complex_op<std::complex<Real>, base_device::DEVICE_GPU>
             reinterpret_cast<const thrust::complex<Real>*>(b),
             reinterpret_cast<thrust::complex<Real>*>(out),
             size);
-        hipErrcheck(hipGetLastError());
+        const hipError_t launch_status = hipGetLastError();
+        hipErrcheck(launch_status);
     }
 };
 
@@ -146,7 +149,8 @@ struct exx_cal_energy_op<std::complex<Real>, base_device::DEVICE_GPU>
         const int blocks = (size + threads_per_block - 1) / threads_per_block;
         exx_energy_kernel<<<blocks, threads_per_block>>>(
             reinterpret_cast<const thrust::complex<Real>*>(density), pot, device_result, size);
-        hipErrcheck(hipGetLastError());
+        const hipError_t launch_status = hipGetLastError();
+        hipErrcheck(launch_status);
 
         Real result;
         hipErrcheck(hipMemcpy(&result, device_result, sizeof(Real), hipMemcpyDeviceToHost));
