@@ -137,7 +137,8 @@ TEST_F(DFPTRhoSerialTest, EqualOccupationSubspaceRotationPreservesTheDensity)
     for (size_t ig = 0; ig < actual.size(); ++ig)
     {
         scale += std::norm(reference[ig]);
-        error += std::norm(actual[ig] - reference[ig]);
+        const std::complex<double> difference = actual[ig] - reference[ig];
+        error += std::norm(difference);
     }
     ASSERT_GT(scale, 1.0e-12);
     EXPECT_LT(error / scale, 1.0e-25);

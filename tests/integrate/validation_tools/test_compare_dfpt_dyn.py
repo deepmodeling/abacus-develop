@@ -147,7 +147,9 @@ class DFPTMatrixAuditTest(unittest.TestCase):
             out.mkdir(parents=True)
             (out / "dyn.q0").write_text(HEADER + BLOCK, encoding="utf-8")
             (out / "warning.log").write_text("", encoding="utf-8")
-            (case / "log.txt").write_text("DFPT phonon frequencies at q #0\n", encoding="utf-8")
+            (case / "log.txt").write_text(
+                "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest/dyn.q0\n",
+                encoding="utf-8")
         manifest = root / "symm/dfpt_pair.json"
         manifest.write_text(json.dumps({"partner": "full", "dyn": "OUT.autotest/dyn.q0",
                                         "atol": 1e-9, "rtol": 1e-9}), encoding="utf-8")
@@ -166,6 +168,41 @@ class DFPTMatrixAuditTest(unittest.TestCase):
         (root / "full/OUT.autotest/warning.log").write_text("the efield response did not converge\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "warning.log"):
             audit(manifest, ["symm", "full"])
+
+    def test_retained_output_from_a_previous_invocation_is_rejected(self):
+        root = self.path.parent
+        for name in ("keep", "keep_full"):
+            case = root / name
+            out = case / "OUT.autotest"
+            out.mkdir(parents=True)
+            (out / "dyn.q0").write_text(HEADER + BLOCK, encoding="utf-8")
+            (out / "warning.log").write_text("", encoding="utf-8")
+            # A previous invocation's log: frequencies were printed but the
+            # write record for this output is absent (the writer failed to
+            # replace the retained file or never reached the write).
+            (case / "log.txt").write_text("DFPT phonon frequencies at q #0\n", encoding="utf-8")
+        manifest = root / "keep/dfpt_pair.json"
+        manifest.write_text(json.dumps({"partner": "keep_full", "dyn": "OUT.autotest/dyn.q0",
+                                        "atol": 1e-9, "rtol": 1e-9}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "no successful write record"):
+            audit(manifest, ["keep", "keep_full"])
+        # A rerun that does write the output records the exact path; the
+        # audit then compares this invocation's matrices.
+        for name in ("keep", "keep_full"):
+            (root / name / "log.txt").write_text(
+                "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest/dyn.q0\n",
+                encoding="utf-8")
+        self.assertTrue(audit(manifest, ["keep", "keep_full"])["passed"])
+        # A writer that could not replace the retained file warns; the
+        # warning stream rejects the run before any comparison.
+        (root / "keep/log.txt").write_text(
+            "DFPT phonon frequencies at q #0\n DFPT_Write_Dyn: wrote OUT.autotest/dyn.q0\n",
+            encoding="utf-8")
+        (root / "keep_full/OUT.autotest/warning.log").write_text(
+            "DFPT_Write_Dyn  warning : DFPT_Write_Dyn: write error on OUT.autotest/dyn.q0\n",
+            encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "warning.log"):
+            audit(manifest, ["keep", "keep_full"])
 
 
 if __name__ == "__main__":

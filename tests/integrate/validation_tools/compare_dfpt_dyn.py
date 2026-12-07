@@ -121,7 +121,8 @@ def validate_log(path, warning_path):
     warnings = Path(warning_path).read_text(encoding="utf-8")
     if "DFPT phonon frequencies at q #" not in text:
         raise ValueError(f"{path}: missing completed response")
-    failure = r"NOT\s+converged|did not converge|WARNING_QUIT|not insulating|convergence has NOT been achieved"
+    failure = (r"NOT\s+converged|did not converge|WARNING_QUIT|not insulating"
+               r"|convergence has NOT been achieved|write error")
     for name, contents in ((path, text), (warning_path, warnings)):
         if re.search(failure, contents, re.I):
             raise ValueError(f"{name}: reported convergence failure")

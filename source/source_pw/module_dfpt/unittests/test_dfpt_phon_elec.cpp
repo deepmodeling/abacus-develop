@@ -194,7 +194,8 @@ TEST_F(DFPTPhonSerialTest, EqualOccupationSubspaceRotationPreservesTheBilinear)
         for (int column = 0; column < 3; ++column)
         {
             scale += std::norm(reference(row, column));
-            error += std::norm(rotated_phon.dynmat_accum()(row, column) - reference(row, column));
+            const std::complex<double> difference = rotated_phon.dynmat_accum()(row, column) - reference(row, column);
+            error += std::norm(difference);
         }
     }
     ASSERT_GT(scale, 1.0e-12);

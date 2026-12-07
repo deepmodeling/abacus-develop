@@ -7,9 +7,25 @@ No frozen output or a previous run's unselected partner is used.
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from compare_dfpt_dyn import compare, compare_tensors, read_dyn, read_tensors, validate_log
+
+
+def require_written_output(log_path, dyn_path):
+    """Evidence that this invocation wrote the dyn output.
+
+    A rerun whose writer could not replace a previous invocation's file
+    only warns after the frequencies are printed; a log that never shows
+    the write line means the dyn on disk can predate this run. Require
+    the successful write record naming the exact output being audited.
+    """
+    text = Path(log_path).read_text(encoding="utf-8")
+    output_name = str(dyn_path)
+    record = r"DFPT_Write_Dyn: wrote \S*" + re.escape(output_name) + r"(?:\s|$)"
+    if not re.search(record, text):
+        raise ValueError(f"{log_path}: no successful write record for {dyn_path}")
 
 
 def audit(manifest_path, selected_cases):
@@ -26,6 +42,8 @@ def audit(manifest_path, selected_cases):
     if dyn_path.is_absolute() or ".." in dyn_path.parts:
         raise ValueError("dyn must name an output inside the case")
     a, b = left / dyn_path, right / dyn_path
+    require_written_output(left / "log.txt", dyn_path)
+    require_written_output(right / "log.txt", dyn_path)
     validate_log(left / "log.txt", a.parent / "warning.log")
     validate_log(right / "log.txt", b.parent / "warning.log")
     matrix = compare(read_dyn(a), read_dyn(b), config["atol"], config["rtol"])
