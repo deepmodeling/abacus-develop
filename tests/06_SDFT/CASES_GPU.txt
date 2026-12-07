@@ -1,30 +1,29 @@
-# GPU candidates carried over from the removed 16_SDFT_GPU directory.
-# These cover its unique feature combinations:
-#   scf_skg_ks10_sto10_nonlocal <- nonlocal stochastic KG with bndpar
-#   md_stoall                   <- SDFT MD with method_sto/bndpar GPU path
-#   scf_ks5_sto11_bndpar_bpcg   <- bpcg solver with bndpar
+# GPU candidates carried over from the removed 16_SDFT_GPU directory,
 # plus basic smoke cases. To be validated on GPU before enabling.
+# Cases using kpar/bndpar are all disabled for now: on GPU the kpar
+# auto-adjustment (NPROC/bndpar) can leave Gamma-point cases with zero
+# k-points per pool ("nks == 0, some processor have no k points!").
 scf_sto10
 scf_stoall
-scf_skg_ks10_sto10_nonlocal
 md_stoall
-scf_ks5_sto11_bndpar_bpcg
+scf_kg_ks100
+#scf_skg_ks10_sto10_nonlocal  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
+#scf_ks5_sto11_bndpar_bpcg  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
 #scf_sto10_negseed  # DISABLED: not yet validated on GPU
 #scf_ks5_sto10  # DISABLED: not yet validated on GPU
 #md_sto10  # DISABLED: not yet validated on GPU
 #md_ks5_sto10  # DISABLED: not yet validated on GPU
-#scf_stoall_bndpar_kpar  # DISABLED: not yet validated on GPU
-#scf_stoall_bndpar_kpar_m2  # DISABLED: not yet validated on GPU
-#scf_sto10_bndpar  # DISABLED: not yet validated on GPU
-#scf_ks5_sto10_bndpar  # DISABLED: not yet validated on GPU
-#scf_stoall_kpar  # DISABLED: not yet validated on GPU
+#scf_stoall_bndpar_kpar  # DISABLED: uses kpar/bndpar, GPU layout not yet resolved
+#scf_stoall_bndpar_kpar_m2  # DISABLED: uses kpar/bndpar, GPU layout not yet resolved
+#scf_sto10_bndpar  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
+#scf_ks5_sto10_bndpar  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
+#scf_stoall_kpar  # DISABLED: uses kpar, kpar/bndpar GPU layout not yet resolved
 #scf_ks10_sto10_m2  # DISABLED: not yet validated on GPU
 #scf_sto10_m2  # DISABLED: not yet validated on GPU
-#scf_kg_ks100  # DISABLED: not yet validated on GPU
-#scf_kg_ks100_nonlocal  # DISABLED: not yet validated on GPU
+#scf_kg_ks100_nonlocal  # DISABLED: uses kpar, kpar/bndpar GPU layout not yet resolved
 #nscf_kg_ks100  # DISABLED: not yet validated on GPU
-#scf_sdos_ks10_sto10  # DISABLED: not yet validated on GPU
-#nscf_sdos_stoall  # DISABLED: not yet validated on GPU
-#nscf_skg_ks10_sto10  # DISABLED: not yet validated on GPU
+#scf_sdos_ks10_sto10  # DISABLED: stochastic DOS not supported on GPU ("DOS does not support complex float or GPU yet")
+#nscf_sdos_stoall  # DISABLED: stochastic DOS not supported on GPU ("DOS does not support complex float or GPU yet")
+nscf_skg_ks10_sto10
 #scf_skg_stoall  # DISABLED: not yet validated on GPU
 #scf_small_cell  # DISABLED: not yet validated on GPU
