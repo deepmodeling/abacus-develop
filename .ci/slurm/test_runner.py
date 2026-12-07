@@ -42,7 +42,7 @@ def valid_result():
 class ConfigTests(unittest.TestCase):
     def test_current_matrix_is_loaded_from_ini(self):
         config = runner.load_config()
-        self.assertEqual(len(config.cases), 60)
+        self.assertEqual(len(config.cases), 54)
         self.assertEqual(list(config.resources), ["gpu2", "gpu4", "gpu4x2", "pw_gpu1"])
         self.assertEqual(config.resources["gpu4"].label, "4 GPUs")
         self.assertEqual(config.resources["gpu4x2"].label, "2 nodes / 8 GPUs")
@@ -61,10 +61,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(len(pw_cases), 34)
         self.assertTrue(all(case.resource == "pw_gpu1" for case in pw_cases))
         self.assertTrue(all(case.runner == "autotest_gpu" for case in pw_cases))
-        ofdft_cases = [case for case in config.cases if case.suite == "tests_basic_ofdft"]
+        ofdft_cases = [case for case in config.cases if case.suite == "tests_pw_ofdft"]
         self.assertEqual(
             ofdft_cases,
-            [runner.Case("tests_basic_ofdft", "opt_wt_lps", "pw_gpu1", "autotest_gpu")],
+            [runner.Case("tests_pw_ofdft", "opt_wt_lps", "pw_gpu1", "autotest_gpu")],
         )
         self.assertEqual(config.site.name, "Open Source Supercomputing Center of SAI")
         self.assertEqual(config.site.url, "https://www.open-sai.com/")
@@ -813,7 +813,7 @@ class ResultTests(unittest.TestCase):
             runner._print_result(result, root, "/remote/archives/manual/1-1.tar.gz")
             text = output.getvalue()
         self.assertIn("GPU validation: PASS", text)
-        self.assertIn("60 passed, 0 failed, 0 infrastructure", text)
+        self.assertIn("54 passed, 0 failed, 0 infrastructure", text)
         self.assertIn("Compile                  PASS", text)
         self.assertIn("tests/tests_pw_ksdft     PASS", text)
         self.assertIn("tests/05_rtTDDFT         PASS", text)
