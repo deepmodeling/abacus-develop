@@ -28,7 +28,6 @@ The purposes for this test directory are:
 | `16_SDFT_GPU` | Integrate tests for stochastic DFT running on GPU. |
 | `CMakeLists.txt` | CMake file for this directory. |
 | `integrate` | Stores scripts for integrate tests. |
-| `performance` | Large benchmark input cases (PW and LCAO) kept as input-data archives for manual performance runs; no driver scripts. |
 | `PP_ORB` | Collection of all the used pseudopotentials and numerical atomic orbitals. |
 | `README.md` | This file. |
 
