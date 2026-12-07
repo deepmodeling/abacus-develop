@@ -14,18 +14,10 @@ ForceRun=0                                                              #if Forc
 DoAllExampleRun=1 #if run allexample in allcase file or not, 0: not do, others: do
 
 DoNCpuTest=0                   #if do CPU parallel test or not. 0: not do, others: do
-CpuTestExample="P000_si16_pw " #the example used to do NCpu test
+CpuTestExample="P003_si128_pw " #the example used to do NCpu test
 NCpuList="2 4 8 16 32"         #the ncore list used to do NCpu test, not run when it is larger than the maxcpucore
 maxcpucore=$ncpu
 
-DoKParTest=0                  #if do kpar test for PW method
-KParTestExample="P010_si2_pw" #do not modify
-KParList="2 4 8 16 32"        #kpar setting list, not run when it is larger than maxkpar
-maxkpar=$ncpu                 #note: maxkpar should less than ncpu and also less than the total K-POINTS number
-
-DoBxyzTest=0                     #if modify bx=by=bz value, the default value is 2
-BxyzTestExample="P100_si16_lcao" #in this case the grid is 96 x 96 x96, only lcao case
-BxyzList="2 3 4 6 8"             #the grid number shold be divisible by these values, and these value should also less than the sqrt of grid
 ##############################
 
 ##############################
@@ -208,78 +200,6 @@ if [[ $DoNCpuTest != 0 ]]; then
   cat sum.dat.ncpu >> sumall.dat
   echo "" >> sumall.dat
   echo "!!!all data are summarized in sum.dat.ncpu"
-  echo
-fi
-
-##############################
-#do KPar test
-if [[ $DoKParTest != 0 ]]; then
-  echo "do N KPar test"
-  test -f allcase.kpar && rm allcase.kpar
-  for case in $KParTestExample; do
-    if [[ ! -d $case ]]; then
-      echo "Error: do KPar test, can not find $case"
-      continue
-    fi
-
-    echo $case >> allcase.kpar
-    if [[ ! -f $case/result.log ]]; then
-      run_abacus $ncpu $thread ${case}
-    fi
-
-    for i in $KParList; do
-      if [[ $i -le $maxkpar ]]; then
-        echo ${case}_${i}kpar >> allcase.kpar
-        test -d ${case}_${i}kpar || mkdir ${case}_${i}kpar
-        cp ${case}/INPUT ${case}/STRU ${case}/KPT ${case}/result.ref ${case}_${i}kpar
-        echo "kpar $i" >> ${case}_${i}kpar/INPUT
-
-        run_abacus $ncpu $thread ${case}_${i}kpar
-      fi
-    done
-  done
-  #sum the critical timing information
-  bash sumdat.sh allcase.kpar sum.dat.kpar
-  echo "##KParTest" >> sumall.dat
-  cat sum.dat.kpar >> sumall.dat
-  echo "" >> sumall.dat
-  echo "!!!all data are summarized in sum.dat.kpar"
-  echo
-fi
-
-##############################
-#do Bxyz test
-if [[ $DoBxyzTest != 0 ]]; then
-  echo "do bx by bz test"
-  test -f allcase.bxyz && rm allcase.bxyz
-  for case in $BxyzTestExample; do
-    if [[ ! -d $case ]]; then
-      echo "Error: do BxByBz test, can not find $case"
-      continue
-    fi
-
-    echo $case >> allcase.bxyz
-    if [[ ! -f $case/result.log ]]; then
-      run_abacus $ncpu $thread ${case}
-    fi
-
-    for i in $BxyzList; do
-      if [[ $i != 2 ]]; then
-        echo ${case}_${i}bxyz >> allcase.bxyz
-        test -d ${case}_${i}bxyz || mkdir ${case}_${i}bxyz
-        cp ${case}/INPUT ${case}/STRU ${case}/KPT ${case}/result.ref ${case}_${i}bxyz
-        printf " bx $i \n by $i \n bz $i" >> ${case}_${i}bxyz/INPUT
-
-        run_abacus $ncpu $thread ${case}_${i}bxyz
-      fi
-    done
-  done
-  #sum the critical timing information
-  bash sumdat.sh allcase.bxyz sum.dat.bxyz
-  echo "##BxyzTest" >> sumall.dat
-  cat sum.dat.bxyz >> sumall.dat
-  echo "" >> sumall.dat
-  echo "!!!all data are summarized in sum.dat.bxyz"
   echo
 fi
 
