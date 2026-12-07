@@ -13,7 +13,7 @@ smearing_sigma    0.02
 
 #Parameters (3.PW)
 ecutwfc           40
-scf_thr           1e-6
+scf_thr           1e-12
 scf_nmax          50
 
 #Parameters (LCAO)
@@ -23,6 +23,7 @@ device            cpu
 nbands            6
 chg_extrap        second-order
 pw_diag_thr       0.00001
+pw_diag_nmax      150
 pw_diag_ndim      4
 
 cal_force         1

@@ -154,7 +154,7 @@ TEST(DiagoPPCG, RejectsInvalidBuffersAndOversizedWorkspaces)
     const int maximum = std::numeric_limits<int>::max();
     const int shapes[][2] = {{maximum / 2 + 1, 2}, {maximum / 3 + 1, 2}, {1, 32768}, {1, 20000}, {1, 12000}};
     const std::vector<double> empty_thresholds;
-    for (const auto &shape : shapes)
+    for (const int (&shape)[2] : shapes)
     {
         try
         {

@@ -1,2 +1,2 @@
-Tests CUDA PPCG plane-wave SCF for Si with norm-conserving pseudopotentials.
-Checks total energy, forces, stress, symmetry and irreducible k-point count.
+Tests CUDA PPCG SCF for displaced Si (NC); checks energy, nonzero forces, stress and symmetry.
+References use CPU CG at scf_thr=1e-14, pw_diag_thr=1e-14; tighter than the test SCF settings.

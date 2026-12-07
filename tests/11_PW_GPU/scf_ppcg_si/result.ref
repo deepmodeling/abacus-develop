@@ -1,8 +1,9 @@
-etotref -227.6796325586651903
-etotperatomref -113.8398162793
-totalforceref 0.000000
-totalstressref 342.892641
-pointgroupref T_d
-spacegroupref O_h
-nksibzref 3
-totaltimeref 1.45
+etotref -227.6504722854207330
+etotperatomref -113.8252361427
+CompareAtomicForces_pass 0
+totalforceref 2.070800
+totalstressref 501.907957
+pointgroupref C_1
+spacegroupref S_2
+nksibzref 8
+totaltimeref 2.85

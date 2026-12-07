@@ -1,4 +1,5 @@
 #include "ppcg_internal.h"
+#include <functional>
 
 namespace hsolver
 {
@@ -20,11 +21,11 @@ void DiagoPPCG<T, Device>::collect_discarded_ritz(
     const int offset = int(candidates.vectors.size());
     const T *host_coefficients = subspace.k.data() + kept_count * dim;
     const int coefficient_count = dim * count;
-    auto device_coeff = upload_values<T, Device>(host_coefficients, coefficient_count);
+    Workspace device_coeff = upload_values<T, Device>(host_coefficients, coefficient_count);
     const T *coefficients = device_coeff.data();
     const T one(1);
     const T zero(0);
-    const auto append = [&](const Workspace &basis, Workspace &output)
+    const std::function<void(const Workspace &, Workspace &)> append = [&](const Workspace &basis, Workspace &output)
     {
         output.resize(offset + ld_psi_ * count, T(0));
         T *destination = output.data() + offset;
@@ -222,11 +223,11 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
         throw std::runtime_error("PPCG: competing-direction complement has zero numerical rank.");
     }
     const int coefficient_count = selected_count * retained_count;
-    auto device_coeff = upload_values<T, Device>(overlap.data(), coefficient_count);
+    Workspace device_coeff = upload_values<T, Device>(overlap.data(), coefficient_count);
     OperatorBlock orthogonal;
     const T one(1);
     const T zero(0);
-    const auto transform = [&](const Workspace &input, Workspace &output)
+    const std::function<void(const Workspace &, Workspace &)> transform = [&](const Workspace &input, Workspace &output)
     {
         output.assign(ld_psi_ * retained_count, T(0));
         ModuleBase::gemm_op<T, Device>()(

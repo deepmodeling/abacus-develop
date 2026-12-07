@@ -58,7 +58,7 @@ TEST(DiagoPPCG, TraceIsOptInAndAppendsSolveContext)
         Problem p(12, 4, 0);
         p.dense_spectrum(false, false);
         Solver solver(1e-12, 300, 2, 4);
-        const auto before = ModuleBase::timer::timer_pool["DiagoPPCG"]["max_generalized_residual"].calls;
+        const size_t before = ModuleBase::timer::timer_pool["DiagoPPCG"]["max_generalized_residual"].calls;
         p.solve(solver, log);
         calls[mode] = ModuleBase::timer::timer_pool["DiagoPPCG"]["max_generalized_residual"].calls - before;
         EXPECT_TRUE(solver.converged());

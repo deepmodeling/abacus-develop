@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace
@@ -89,7 +90,7 @@ TEST_F(PPCGInputTest, RejectsGpuWithoutHostDeviceFallback)
         {"calculation", ModuleIO::InputValue(std::string("scf"))},
         {"device", ModuleIO::InputValue(std::string("gpu"))}};
     bool found_solver = false;
-    for (const auto &entry : reader.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
     {
         if (entry.first == "ks_solver")
         {

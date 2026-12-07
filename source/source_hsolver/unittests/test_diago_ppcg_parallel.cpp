@@ -73,7 +73,7 @@ static bool check_competing_roots(const int rank_in_pool, const int nproc_in_poo
         }
     }
     bool operator_capacity_ok = true;
-    const auto h_op = [&](const Scalar *in, Scalar *out, int ld, int ncol)
+    const ppcg_test::CallbackHSOperator<Scalar>::Function h_op = [&](const Scalar *in, Scalar *out, int ld, int ncol)
     {
         operator_capacity_ok = operator_capacity_ok && ncol <= bands;
         for (int column = 0; column < ncol; ++column)
@@ -250,7 +250,7 @@ int main(int argc, char **argv)
         /* rr_step  = */ nband);
 
     int h_calls = 0;
-    auto h_op = [&](const T *in, T *out, int ld, int ncol)
+    ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld, int ncol)
     {
         ++h_calls;
         for (int j = 0; j < ncol; ++j)

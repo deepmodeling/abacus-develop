@@ -27,7 +27,7 @@ __global__ void column_products_kernel(
     for (int row = threadIdx.x; row < dim; row += blockDim.x)
     {
         const int offset = row + column * ld;
-        const auto product = thrust::conj(x[offset]) * y[offset];
+        const thrust::complex<Real> product = thrust::conj(x[offset]) * y[offset];
         sum += double(product.real());
     }
     sums[threadIdx.x] = sum;
@@ -125,8 +125,8 @@ void PPCGVectorOps<T, base_device::DEVICE_GPU>::column_products(
         return;
     }
     PPCGDeviceBuffer<double> products(count, 0.0);
-    const auto *device_x = reinterpret_cast<const thrust::complex<Real> *>(x);
-    const auto *device_y = reinterpret_cast<const thrust::complex<Real> *>(y);
+    const thrust::complex<Real> *device_x = reinterpret_cast<const thrust::complex<Real> *>(x);
+    const thrust::complex<Real> *device_y = reinterpret_cast<const thrust::complex<Real> *>(y);
     column_products_kernel<<<count, block_threads>>>(dim, ld, device_x, device_y, products.data());
     CHECK_CUDA(cudaGetLastError());
     base_device::memory::synchronize_memory_op<double, base_device::DEVICE_CPU, base_device::DEVICE_GPU>()(
@@ -148,9 +148,9 @@ void PPCGVectorOps<T, base_device::DEVICE_GPU>::residual(
         return;
     }
     const int blocks = 1 + (dim * count - 1) / block_threads;
-    const auto *device_hx = reinterpret_cast<const thrust::complex<Real> *>(hx);
-    const auto *device_sx = reinterpret_cast<const thrust::complex<Real> *>(sx);
-    auto *device_output = reinterpret_cast<thrust::complex<Real> *>(output);
+    const thrust::complex<Real> *device_hx = reinterpret_cast<const thrust::complex<Real> *>(hx);
+    const thrust::complex<Real> *device_sx = reinterpret_cast<const thrust::complex<Real> *>(sx);
+    thrust::complex<Real> *device_output = reinterpret_cast<thrust::complex<Real> *>(output);
     residual_kernel<<<blocks, block_threads>>>(dim, ld, count, device_hx, device_sx, eigenvalues, device_output);
     CHECK_CUDA(cudaGetLastError());
 }
@@ -168,7 +168,7 @@ void PPCGVectorOps<T, base_device::DEVICE_GPU>::precondition(
         return;
     }
     const int blocks = 1 + (dim * count - 1) / block_threads;
-    auto *device_values = reinterpret_cast<thrust::complex<Real> *>(values);
+    thrust::complex<Real> *device_values = reinterpret_cast<thrust::complex<Real> *>(values);
     precondition_kernel<<<blocks, block_threads>>>(dim, ld, count, diagonal, device_values);
     CHECK_CUDA(cudaGetLastError());
 }
@@ -188,9 +188,9 @@ void PPCGVectorOps<T, base_device::DEVICE_GPU>::scale_columns(
         return;
     }
     const int blocks = 1 + (dim * count - 1) / block_threads;
-    auto *device_x = reinterpret_cast<thrust::complex<Real> *>(x);
-    auto *device_sx = reinterpret_cast<thrust::complex<Real> *>(sx);
-    auto *device_hx = reinterpret_cast<thrust::complex<Real> *>(hx);
+    thrust::complex<Real> *device_x = reinterpret_cast<thrust::complex<Real> *>(x);
+    thrust::complex<Real> *device_sx = reinterpret_cast<thrust::complex<Real> *>(sx);
+    thrust::complex<Real> *device_hx = reinterpret_cast<thrust::complex<Real> *>(hx);
     scale_columns_kernel<<<blocks, block_threads>>>(dim, ld, count, scales, device_x, device_sx, device_hx);
     CHECK_CUDA(cudaGetLastError());
 }

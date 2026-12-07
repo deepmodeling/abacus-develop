@@ -75,7 +75,7 @@ void DiagoPPCG<T, Device>::project_against(
     gram(basis_data, sx_data, nbasis, nx, coeff, nbasis);
 
     const int coefficient_count = nbasis * nx;
-    auto device_coeff = upload_values<T, Device>(coeff.data(), coefficient_count);
+    Workspace device_coeff = upload_values<T, Device>(coeff.data(), coefficient_count);
     const T minus_one = T(-1);
     const T one = T(1);
     ModuleBase::gemm_op<T, Device>()(
@@ -173,7 +173,8 @@ void DiagoPPCG<T, Device>::scale_to_unit_snorm(
         const Real snorm = std::sqrt(std::max(Real(inverse_snorm[j]), squared_snorm_floor));
         inverse_snorm[j] = snorm > minimum_snorm ? double(Real(1) / snorm) : 1.0;
     }
-    auto scales = upload_values<double, Device>(inverse_snorm.data(), ncols);
+    typename PPCGWorkspaceType<double, Device>::type scales =
+        upload_values<double, Device>(inverse_snorm.data(), ncols);
     PPCGVectorOps<T, Device>::scale_columns(n_dim_, ld_psi_, ncols, scales.data(), x.data(), sx.data(), hx.data());
 }
 

@@ -1,4 +1,5 @@
 #include "ppcg_internal.h"
+#include <functional>
 
 namespace hsolver
 {
@@ -80,7 +81,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     const Real value_magnitude = std::abs(original_value);
     const Real value_scale = std::max(Real(1), value_magnitude);
     const Real margin = Real(16) * std::numeric_limits<Real>::epsilon() * value_scale;
-    const auto refine_value = [&]()
+    const std::function<bool()> refine_value = [&]()
     {
         // An exact state can retain a few ulps of eigenvalue error. Its residual
         // is parallel to Sx, so projecting a vector correction would remove it.
@@ -127,7 +128,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     apply_s(op, direction.data(), s_direction.data(), ncol);
     project_against(psi_in, spsi_.data(), nullptr, all_cols, direction, s_direction, nullptr, all_cols);
     apply_h(op, direction.data(), h_direction.data(), ncol);
-    auto device_values = upload_values<Real, Device>(eigenvalue_in, ncol);
+    typename PPCGWorkspaceType<Real, Device>::type device_values = upload_values<Real, Device>(eigenvalue_in, ncol);
     PPCGVectorOps<T, Device>::residual(
         n_dim_, ld_psi_, ncol, h_direction.data(), s_direction.data(), device_values.data(), response.data());
     const int moment_count = 5 * ncol;
@@ -162,7 +163,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     {
         return refine_value();
     }
-    auto device_steps = upload_values<double, Device>(steps.data(), ncol);
+    typename PPCGWorkspaceType<double, Device>::type device_steps = upload_values<double, Device>(steps.data(), ncol);
     PPCGVectorOps<T, Device>::scale_columns(
         n_dim_, ld_psi_, ncol, device_steps.data(), direction.data(), s_direction.data(), h_direction.data());
     const T one(1);
@@ -200,7 +201,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
         // Keep its Rayleigh energy separately for the variational safeguard.
         eigenvalue_in[selected] = original_value + Real(candidate_residual_overlaps[selected] / overlap_image_norm);
     }
-    auto device_scales = upload_values<double, Device>(scales.data(), ncol);
+    typename PPCGWorkspaceType<double, Device>::type device_scales = upload_values<double, Device>(scales.data(), ncol);
     PPCGVectorOps<T, Device>::scale_columns(
         n_dim_, ld_psi_, ncol, device_scales.data(), psi_in, spsi_.data(), hpsi_.data());
     apply_h(op, psi_in, hpsi_.data(), ncol);
@@ -239,7 +240,7 @@ void DiagoPPCG<T, Device>::compute_eigenpair_residual(const Real *eigenvalue)
 {
     const PPCGFunctionTimer timer("compute_eigenpair_residual");
     set_zero<T, Device>(w_);
-    auto values = upload_values<Real, Device>(eigenvalue, n_band_);
+    typename PPCGWorkspaceType<Real, Device>::type values = upload_values<Real, Device>(eigenvalue, n_band_);
     PPCGVectorOps<T, Device>::residual(n_dim_, ld_psi_, n_band_, hpsi_.data(), spsi_.data(), values.data(), w_.data());
 }
 
@@ -256,7 +257,7 @@ bool DiagoPPCG<T, Device>::update_block_gradient(const T *psi, Real *eigenvalue,
     }
     copy_values<T, Device>(hpsi_.data(), int(hpsi_.size()), w_.data());
     const int coefficient_count = n_band_ * n_band_;
-    auto device_coeff = upload_values<T, Device>(rr_hsub_.data(), coefficient_count);
+    Workspace device_coeff = upload_values<T, Device>(rr_hsub_.data(), coefficient_count);
     const T minus_one = T(-1);
     const T one = T(1);
     ModuleBase::gemm_op<T, Device>()(

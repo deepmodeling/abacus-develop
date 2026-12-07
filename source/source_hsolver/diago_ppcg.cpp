@@ -1,4 +1,5 @@
 #include "ppcg_internal.h"
+#include <functional>
 namespace hsolver
 {
 template <typename T, typename Device>
@@ -60,7 +61,7 @@ double DiagoPPCG<T, Device>::diag(
     Real local_overlap_min = std::numeric_limits<Real>::quiet_NaN();
     Real local_overlap_max = std::numeric_limits<Real>::quiet_NaN();
     Real local_overlap_condition = std::numeric_limits<Real>::quiet_NaN();
-    auto record_residual = [&](int iteration, const char *stage)
+    std::function<void(int, const char *)> record_residual = [&](int iteration, const char *stage)
     {
         if (!residual_trace_enabled)
         {
@@ -80,7 +81,8 @@ double DiagoPPCG<T, Device>::diag(
         residual_trace << ',' << local_overlap_min << ',' << local_overlap_max << ',' << local_overlap_condition << ','
                        << trace_context.scf_iteration << ',' << trace_context.kpoint << ',' << trace_id << '\n';
     };
-    auto measure_local_overlap = [&](const SmallSubspace &local_subspace, const int local_dim)
+    std::function<void(const SmallSubspace &, int)> measure_local_overlap =
+        [&](const SmallSubspace &local_subspace, const int local_dim)
     {
         if (!write_residual_trace)
         {

@@ -213,7 +213,7 @@ void open_residual_trace(
     bool trace_writer = false;
     if (residual_trace_path != nullptr)
     {
-        const auto world = ModuleBase::world_comm_domain();
+        const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
         trace_writer = world.rank() == 0;
     }
     if (trace_writer)

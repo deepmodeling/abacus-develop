@@ -1,4 +1,5 @@
 #include "ppcg_internal.h"
+#include <functional>
 
 namespace hsolver
 {
@@ -57,7 +58,7 @@ void DiagoPPCG<T, Device>::update_startup_global_subspace(
 {
     const int local_dim = n_band_ + active_count;
     const int coefficient_count = local_dim * n_band_;
-    auto device_coeff = upload_values<T, Device>(subspace.k.data(), coefficient_count);
+    Workspace device_coeff = upload_values<T, Device>(subspace.k.data(), coefficient_count);
     const T *state_coefficients = device_coeff.data();
     const T *correction_coefficients = state_coefficients + n_band_;
     const T one = T(1);
@@ -70,7 +71,7 @@ void DiagoPPCG<T, Device>::update_startup_global_subspace(
     set_zero<T, Device>(sp_);
     set_zero<T, Device>(hp_);
 
-    auto combine_state = [&](const T *state, const T *correction, T *output)
+    std::function<void(const T *, const T *, T *)> combine_state = [&](const T *state, const T *correction, T *output)
     {
         ModuleBase::gemm_op<T, Device>()(
             'N', 'N', n_dim_, n_band_, n_band_, &one, state, ld_psi_, state_coefficients, local_dim, &zero, output,
@@ -79,7 +80,7 @@ void DiagoPPCG<T, Device>::update_startup_global_subspace(
             'N', 'N', n_dim_, n_band_, active_count, &one, correction, ld_psi_, correction_coefficients, local_dim,
             &one, output, ld_psi_);
     };
-    auto combine_direction = [&](const T *correction, T *output)
+    std::function<void(const T *, T *)> combine_direction = [&](const T *correction, T *output)
     {
         ModuleBase::gemm_op<T, Device>()(
             'N', 'N', n_dim_, n_band_, active_count, &one, correction, ld_psi_, correction_coefficients, local_dim,
@@ -141,7 +142,8 @@ void DiagoPPCG<T, Device>::build_small_subspace(
         scale_to_unit_snorm(subspace.p_l, subspace.sp_l, subspace.hp_l, l);
     }
 
-    auto copy_block = [&](const Workspace &src, const int col0, Workspace &dst)
+    std::function<void(const Workspace &, int, Workspace &)> copy_block =
+        [&](const Workspace &src, const int col0, Workspace &dst)
     {
         T *destination = dst.data() + col0 * ld_psi_;
         const int count = ld_psi_ * l;

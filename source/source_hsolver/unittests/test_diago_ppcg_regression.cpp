@@ -45,9 +45,9 @@ class DiagoPPCGProjectionTest : public ::testing::Test
         subspace.w_l[1] = T(1);
         subspace.w_l[2] = T(perturbation);
         subspace.p_l[1] = T(1);
-        const auto h_op = [&](const T *in, T *out, int leading, int count)
+        const ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int leading, int count)
         { dense_h_multiply(h.data(), dimension, in, out, leading, count); };
-        const auto s_op = [&](const T *in, T *out, int leading, int count)
+        const ppcg_test::CallbackHSOperator<T>::Function s_op = [&](const T *in, T *out, int leading, int count)
         { dense_h_multiply(s.data(), dimension, in, out, leading, count); };
         subspace.hpsi_l.assign(ld, T(0));
         subspace.spsi_l.assign(ld, T(0));
@@ -199,7 +199,7 @@ class DiagoPPCGRefinementTest : public ::testing::Test
         vectors[leading_dimension + 1] = std::sqrt(1.0 - contamination * contamination) / std::sqrt(overlap[1]);
         vectors[leading_dimension + 2] = T(0, contamination / std::sqrt(overlap[2]));
         int applications_until_failure = 0;
-        const auto hop = [&](const T *input, T *output, int ld, int count)
+        const ppcg_test::CallbackHSOperator<T>::Function hop = [&](const T *input, T *output, int ld, int count)
         {
             if (applications_until_failure > 0 && --applications_until_failure == 0)
             {
@@ -209,7 +209,7 @@ class DiagoPPCGRefinementTest : public ::testing::Test
             }
             ppcg_test::dense_h_multiply(h.data(), dimension, input, output, ld, count);
         };
-        const auto sop = [&](const T *input, T *output, int ld, int count)
+        const ppcg_test::CallbackHSOperator<T>::Function sop = [&](const T *input, T *output, int ld, int count)
         { ppcg_test::dense_h_multiply(s.data(), dimension, input, output, ld, count); };
         const ppcg_test::CallbackHSOperator<T> op(hop, sop);
         const std::vector<double> thresholds(bands, requested_threshold);

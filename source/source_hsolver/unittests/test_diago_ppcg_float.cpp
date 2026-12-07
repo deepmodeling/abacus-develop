@@ -130,7 +130,7 @@ TEST(DiagoPPCGFloatTest, DiagonalBlockSubspace)
         /* sbsize   = */ 3,
         /* rr_step  = */ 3);
 
-    auto h_op = [&](const T *in, T *out, int ld_in, int ncol)
+    ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld_in, int ncol)
     { dense_h_multiply(H_mat.data(), n_dim, in, out, ld_in, ncol); };
 
     double avg_iter =
@@ -197,7 +197,7 @@ TEST(DiagoPPCGFloatTest, TridiagonalBlockSubspace)
         /* sbsize   = */ 4,
         /* rr_step  = */ 4);
 
-    auto h_op = [&](const T *in, T *out, int ld_in, int ncol)
+    ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld_in, int ncol)
     { dense_h_multiply(H_mat.data(), n_dim, in, out, ld_in, ncol); };
 
     double avg_iter =
@@ -234,7 +234,7 @@ TEST(DiagoPPCGFloatTest, NonFiniteInputThrows)
     hsolver::DiagoPPCG<T, hsolver::base_device::DEVICE_CPU> solver(
         /* diag_thr = */ 1e-5f, 100, 3, 3);
 
-    auto h_op = [&](const T *in, T *out, int ld_in, int ncol)
+    ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld_in, int ncol)
     { dense_h_multiply(H_mat.data(), n_dim, in, out, ld_in, ncol); };
 
     std::vector<double> bad_ethr = ethr;
@@ -271,7 +271,7 @@ TEST(DiagoPPCGFloatTest, RankDeficientStartupSubspace)
     psi[3 + ld] = T(1, 0);
     std::vector<Real> eval(nband, Real(0));
     const std::vector<double> ethr(nband, 1e-4);
-    const auto h_op = [&h_mat, n_dim](const T *in, T *out, int ld_in, int ncol)
+    const ppcg_test::CallbackHSOperator<T>::Function h_op = [&h_mat, n_dim](const T *in, T *out, int ld_in, int ncol)
     { dense_h_multiply(h_mat.data(), n_dim, in, out, ld_in, ncol); };
     hsolver::DiagoPPCG<T, hsolver::base_device::DEVICE_CPU> solver(
         /* diag_thr = */ 1e-5f,

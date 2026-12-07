@@ -1,4 +1,5 @@
 #include "ppcg_internal.h"
+#include <functional>
 
 namespace hsolver
 {
@@ -49,7 +50,8 @@ void DiagoPPCG<T, Device>::update_one_block(
         }
     }
 
-    auto fill_basis = [&](const Workspace &a, const Workspace &b, const Workspace &c, Workspace &basis)
+    std::function<void(const Workspace &, const Workspace &, const Workspace &, Workspace &)> fill_basis =
+        [&](const Workspace &a, const Workspace &b, const Workspace &c, Workspace &basis)
     {
         const int count = ld_psi_ * l;
         basis.resize(ld_psi_ * dim);
@@ -63,7 +65,8 @@ void DiagoPPCG<T, Device>::update_one_block(
         }
     };
 
-    auto combine = [&](const Workspace &basis, const Workspace &coeff, Workspace &out)
+    std::function<void(const Workspace &, const Workspace &, Workspace &)> combine =
+        [&](const Workspace &basis, const Workspace &coeff, Workspace &out)
     {
         const T one = T(1);
         const T zero = T(0);
@@ -76,8 +79,8 @@ void DiagoPPCG<T, Device>::update_one_block(
     fill_basis(subspace.hpsi_l, subspace.hw_l, subspace.hp_l, subspace.hbasis);
 
     const int coefficient_count = dim * l;
-    auto state_coeff = upload_values<T, Device>(subspace.coeff_state.data(), coefficient_count);
-    auto direction_coeff = upload_values<T, Device>(subspace.coeff_p.data(), coefficient_count);
+    Workspace state_coeff = upload_values<T, Device>(subspace.coeff_state.data(), coefficient_count);
+    Workspace direction_coeff = upload_values<T, Device>(subspace.coeff_p.data(), coefficient_count);
 
     combine(subspace.basis, state_coeff, subspace.psi_new);
     combine(subspace.sbasis, state_coeff, subspace.spsi_new);
@@ -172,7 +175,7 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
     if (sygvd_ok)
     {
         const int coefficient_count = n_band_ * n_band_;
-        auto device_coeff = upload_values<T, Device>(rr_hsub_.data(), coefficient_count);
+        Workspace device_coeff = upload_values<T, Device>(rr_hsub_.data(), coefficient_count);
         const int sz = ld_psi_ * n_band_;
         copy_values<T, Device>(psi, sz, w_.data());
         copy_values<T, Device>(spsi_.data(), int(spsi_.size()), sw_.data());
@@ -200,7 +203,7 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
         }
         // Keep each conjugate direction attached to the same Ritz column
         // when the global solve mixes or permutes the retained states.
-        const auto rotate_direction = [&](Workspace &values)
+        const std::function<void(Workspace &)> rotate_direction = [&](Workspace &values)
         {
             copy_values<T, Device>(values.data(), int(values.size()), w_.data());
             set_zero<T, Device>(values);
@@ -270,11 +273,11 @@ bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
     // X^H SX = R^H R. Right multiplication by the upper triangular R^{-1}
     // keeps a previously locked prefix independent of the active columns.
     const int coefficient_count = n_band_ * n_band_;
-    auto device_coeff = upload_values<T, Device>(rr_ssub_.data(), coefficient_count);
+    Workspace device_coeff = upload_values<T, Device>(rr_ssub_.data(), coefficient_count);
     const int size = ld_psi_ * n_band_;
     const T one = T(1);
     const T zero = T(0);
-    const auto rotate = [&](T *values)
+    const std::function<void(T *)> rotate = [&](T *values)
     {
         copy_values<T, Device>(values, size, w_.data());
         zero_values<T, Device>(values, size);
