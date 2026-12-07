@@ -1,9 +1,14 @@
 # GPU candidates carried over from the removed 16_SDFT_GPU directory,
 # plus basic smoke cases. To be validated on GPU before enabling.
-# Cases using kpar/bndpar are all disabled for now: on GPU the kpar
-# auto-adjustment (NPROC/bndpar) can leave Gamma-point cases with zero
-# k-points per pool ("nks == 0, some processor have no k points!").
-scf_sto10
+#
+# Gamma-point cases need kpar*bndpar == NPROC on GPU (otherwise kpar is
+# auto-adjusted to NPROC and pools get zero k-points). GPU CI uses np=2,
+# so scf_stoall and md_stoall carry "bndpar 2" in their INPUT to keep
+# kpar=1; this does not change their CPU np=4 results (all-stochastic
+# basis is independent of the per-rank orbital distribution).
+# Cases that still use kpar/bndpar without matching NPROC are disabled:
+# the auto-adjustment leaves them with "nks == 0" on GPU.
+#scf_sto10  # DISABLED: np=2 gives a different stochastic-orbital set than the np=4 reference (etot differs ~9 eV); GPU-validated but fails tolerance
 scf_stoall
 md_stoall
 scf_kg_ks100
