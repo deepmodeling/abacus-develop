@@ -345,6 +345,10 @@ bool read_rhog_impl(
                 }
                 return false;
             };
+            // A Nyquist component g = -n/2 denotes the same FFT grid point as
+            // +n/2, so canonicalize the synthesized conjugate before the
+            // Miller-index bounds check would reject -n/2.
+            auto canon_nyquist = [](const int g, const int n) { return g == -n / 2 ? n / 2 : g; };
             for (int i = 0; i < npwtot_in; ++i)
             {
                 const int ix = miller[i * 3];
@@ -354,7 +358,11 @@ bool read_rhog_impl(
                 assign_global(ix, iy, iz, value);
                 if (ix != 0 || iy != 0 || iz != 0)
                 {
-                    assign_global(-ix, -iy, -iz, std::conj(value));
+                    const int cix = canon_nyquist(-ix, nx);
+                    const int ciy = canon_nyquist(-iy, ny);
+                    const int ciz = canon_nyquist(-iz, nz);
+                    const std::complex<double> conj_value = std::conj(value);
+                    assign_global(cix, ciy, ciz, conj_value);
                 }
             }
 #ifdef __MPI

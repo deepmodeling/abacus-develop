@@ -168,7 +168,7 @@ if(ENABLE_MPI)
   add_test(
     NAME MODULE_CHARGE_rhog_io_4np
     COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_CHARGE_rhog_io>"
-            --gtest_filter=ReadRhogTest.ReadFullSphereIntoGammaOnlyBasis
+            --gtest_filter=ReadRhogTest.ReadFullSphereIntoGammaOnlyBasis:ReadRhogTest.ReadHalfSphereIntoFullBasis
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 endif()
