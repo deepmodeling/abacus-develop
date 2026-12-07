@@ -1,4 +1,5 @@
 #include "tb09_augmentation.h"
+#include "tb09_spin_projectors.h"
 #include "source_io/module_parameter/tb09_augmentation_mode.h"
 
 #include "source_base/constants.h"
@@ -48,6 +49,8 @@ namespace
 using Vec = ModuleBase::Vector3<double>;
 using Wave = std::array<double, 3>; // radial value, derivative, and full spherical Laplacian factor
 using Fields = std::array<double, 4>; // n, radial derivative of n, Laplacian of n, tau
+using tb09::Neighbor;
+using tb09::PairEntry;
 
 struct RadialPoint
 {
@@ -83,16 +86,6 @@ struct ElementData
     int raw_harmonics = 0;
     int nproj = 0;
     std::array<Sphere, 2> spheres;
-};
-
-struct Neighbor
-{
-    int atom;
-    ModuleBase::Vector3<int> cell;
-    std::vector<double> row;
-    std::vector<double> col;
-    std::vector<int> row_spin;
-    std::vector<int> col_spin;
 };
 
 struct Site
@@ -475,12 +468,6 @@ Neighbor make_neighbor(const UnitCell& cell, const Parallel_Orbitals& orbitals,
     return out;
 }
 
-struct PairEntry
-{
-    size_t col;
-    std::ptrdiff_t offset;
-};
-
 // Density and Hamiltonian containers have separate layouts. Offsets refer only
 // to a fixed-geometry, contiguous wrapper; without one, resolve blocks live.
 struct BlockPlan
@@ -549,7 +536,6 @@ void project_density(const HContainer<double>& density, const Site& site, int np
     }
 }
 
-#include "tb09_spin_projectors.inc"
 #include "tb09_spin_symmetry.inc"
 #ifdef __LIBXC
 #include "tb09_sphere_kernel.inc"
@@ -666,7 +652,7 @@ struct TB09Augmentation::Impl
             double* destination = packed.data()+offsets[a];
             if (charge->nspin == 4)
             {
-                project_pauli(density, site, np, dplan.rows[a], destination, work);
+                tb09::project_pauli(density, site.neighbors, np, dplan.rows[a], destination, work);
                 // Match the spin components kept by the grid for collinear-density SOC.
                 if (!transverse) std::fill(destination+np*np,destination+3*np*np,0.0);
             }
@@ -756,7 +742,12 @@ struct TB09Augmentation::Impl
     void scatter_all(HContainer<std::complex<double>>& h, int)
     {
         for (size_t a=0; a<sites.size(); ++a)
-            add_spinor_matrix(sites[a],packed.data()+offsets[a],elements[sites[a].type].nproj,h);
+        {
+            const Site& site = sites[a];
+            const double* correction = packed.data() + offsets[a];
+            const int np = elements[site.type].nproj;
+            tb09::add_spinor_matrix(site.neighbors, correction, np, h);
+        }
     }
     template <class T> void contribute(HContainer<T>& h, int spin)
     {

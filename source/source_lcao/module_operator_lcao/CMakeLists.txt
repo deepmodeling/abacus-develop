@@ -13,6 +13,7 @@ add_library(
   ekinetic_dh.cpp
   nonlocal.cpp
   tb09_augmentation.cpp
+  tb09_spin_projectors.cpp
   nonlocal_dh.cpp
   nonlocal_fs.cpp
   td_ekinetic_lcao.cpp
@@ -28,6 +29,7 @@ if(ENABLE_COVERAGE)
 endif()
 
 if(BUILD_TESTING)
+  add_subdirectory(unittests)
   if(ENABLE_MPI)
     add_subdirectory(test)
   endif()
