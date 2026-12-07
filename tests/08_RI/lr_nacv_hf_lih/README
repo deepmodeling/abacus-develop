@@ -2,7 +2,7 @@ Production analytic NAC regression: LiH / HF, R = 1.5 Angstrom, 10 Angstrom box.
 
 This Autotest case executes the complete nacv.cpp path for S0-S1 and S1-S4,
 including orbital response, force polarization, moving-AO and ETF terms.
-nacv_overlap_fd.ref contains independent overlap finite differences, not values
+nacv_components.ref contains independent overlap finite differences, not values
 copied from the analytic program. Both atoms and all Cartesian components are
 covered. The included material files fix the complete 12-orbital reference.
 
@@ -26,4 +26,4 @@ Reproduce from tests/08_RI, with a LibRI-enabled CPU binary:
   OMP_NUM_THREADS=1 bash ../integrate/Autotest.sh -a /absolute/path/to/abacus -n 4 -r '^lr_nacv_hf_lih$'
 
 Autotest compares the atom, axis, raw and ETF columns of each NACV_COMPONENT
-record with nacv_overlap_fd.ref using the shared CompareFile.py checker.
+record with nacv_components.ref using the shared CompareFile.py checker.

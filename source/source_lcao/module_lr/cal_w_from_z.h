@@ -72,7 +72,7 @@ namespace LR
         const double* const eig_ks,
         const psi::Psi<T>& psi_ks, // the closed-shell caller supplies a single-spin view
         const std::vector<Parallel_Blkcyclic>& p_occ_occ,
-        const std::string& spin_type = "singlet", bool include_transition_terms = true)
+        const std::string& spin_type, bool include_transition_terms)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;
@@ -203,7 +203,7 @@ namespace LR
         const T* const X,
         const double eig,
         const double* const eig_ks,
-        const std::vector<Parallel_Blkcyclic>& p_occ_occ, bool include_transition_terms = true)
+        const std::vector<Parallel_Blkcyclic>& p_occ_occ, bool include_transition_terms)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;

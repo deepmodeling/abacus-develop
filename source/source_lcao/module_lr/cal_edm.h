@@ -126,7 +126,7 @@ inline const module_dm::DensityMatrix<std::complex<double>, double>& real_part_d
         const Parallel_Blkcyclic& p_occ_occ,
         const Parallel_Blkcyclic& p_virt_occ,
         const Parallel_Blkcyclic& pc,
-        const Parallel_Orbitals& pmat, bool include_transition_terms = true)
+        const Parallel_Orbitals& pmat, bool include_transition_terms)
     {
         const int& naos = pmat.para_2d().ncglb();
         const int& nocc = p_occ_occ.ncglb();
@@ -211,7 +211,7 @@ inline const module_dm::DensityMatrix<std::complex<double>, double>& real_part_d
         const psi::Psi<T>& c, // preserve the caller's single-spin view
         std::weak_ptr<PotHxcLR> pot,
         const std::string& spin_type,
-        const std::vector<ct::Tensor>& relaxed_density, bool include_transition_terms = true)
+        const std::vector<ct::Tensor>& relaxed_density, bool include_transition_terms)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;
@@ -272,7 +272,7 @@ inline const module_dm::DensityMatrix<std::complex<double>, double>& real_part_d
             op_K_exx.act(/*nbands=*/1, ld_vo, /*npol=*/1, X, K_cvcx.data());
 #endif
 
-        return cal_edm_terms_from_XZWK(X, Z, W.data(), K_cvcx.data(), eig_ext_istate, eig_ks, c, nspin, test_force, p_occ_occ[0], px[0], pc, pmat);
+        return cal_edm_terms_from_XZWK(X, Z, W.data(), K_cvcx.data(), eig_ext_istate, eig_ks, c, nspin, test_force, p_occ_occ[0], px[0], pc, pmat, include_transition_terms);
     }
 
     /// @brief Open-shell (spin-unrestricted) counterpart of `cal_edm_from_XZ_istate`.
@@ -289,7 +289,7 @@ inline const module_dm::DensityMatrix<std::complex<double>, double>& real_part_d
         const double eig_ext_istate,
         const double* const eig_ks,
         std::weak_ptr<PotHxcLR> pot,
-        const std::vector<std::vector<ct::Tensor>>& relaxed_density, bool include_transition_terms = true)
+        const std::vector<std::vector<ct::Tensor>>& relaxed_density, bool include_transition_terms)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;
@@ -346,8 +346,11 @@ inline const module_dm::DensityMatrix<std::complex<double>, double>& real_part_d
             const T* const no_k = nullptr;
             for (int is : {0, 1})
             {
-                edm[is] = cal_edm_terms_from_XZWK(X + off_x[is], Z + off_x[is], W[is].data(), no_k,
-                    eig_ext_istate, eig_ks + is * nk * nband_window, psi_ks_spin[is], nspin, test_force,
+                const T* const x_spin = X + off_x[is];
+                const T* const z_spin = Z + off_x[is];
+                const double* const energies = eig_ks + is * nk * nband_window;
+                edm[is] = cal_edm_terms_from_XZWK(x_spin, z_spin, W[is].data(), no_k,
+                    eig_ext_istate, energies, psi_ks_spin[is], nspin, test_force,
                     p_occ_occ[is], px[is], pc, pmat, include_transition_terms);
             }
             return edm;
@@ -437,9 +440,12 @@ inline const module_dm::DensityMatrix<std::complex<double>, double>& real_part_d
         std::vector<std::vector<ct::Tensor>> edm(2);
         for (int is : {0, 1})
         {
-            edm[is] = cal_edm_terms_from_XZWK(X + off_x[is], Z + off_x[is], W[is].data(), K_cvcx[is].data(),
-                eig_ext_istate, eig_ks + is * nk * nband_window, psi_ks_spin[is], nspin, test_force,
-                p_occ_occ[is], px[is], pc, pmat);
+            const T* const x_spin = X + off_x[is];
+            const T* const z_spin = Z + off_x[is];
+            const double* const energies = eig_ks + is * nk * nband_window;
+            edm[is] = cal_edm_terms_from_XZWK(x_spin, z_spin, W[is].data(), K_cvcx[is].data(),
+                eig_ext_istate, energies, psi_ks_spin[is], nspin, test_force,
+                p_occ_occ[is], px[is], pc, pmat, include_transition_terms);
         }
         return edm;
     }

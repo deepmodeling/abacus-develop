@@ -48,7 +48,8 @@ std::vector<ModuleBase::matrix> force_xz(const GradientInputs<T>& in, const GsFo
                             in.exx_lri, in.hybrid_alpha
 #endif
     );
-    return evaluate_closed_shell_force(in, force_terms, dm_gs, xz, z, omega, label_begin, ispin, window, true);
+    const bool include_transition_terms = true;
+    return evaluate_closed_shell_force(in, force_terms, dm_gs, xz, z, omega, label_begin, ispin, window, true, include_transition_terms);
 }
 
 template <typename T>
@@ -67,7 +68,8 @@ std::vector<ModuleBase::matrix> force_xz_os(const GradientInputs<T>& in, const G
                             in.exx_lri, in.hybrid_alpha
 #endif
     );
-    return evaluate_open_shell_force(in, force_terms, dm_gs, xz, z, omega, label_begin, window, true);
+    const bool include_transition_terms = true;
+    return evaluate_open_shell_force(in, force_terms, dm_gs, xz, z, omega, label_begin, window, true, include_transition_terms);
 }
 
 template ct::Tensor solve_zeq<double>(const GradientInputs<double>&, const ct::Tensor&, int, int, bool,

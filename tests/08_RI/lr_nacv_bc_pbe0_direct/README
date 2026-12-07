@@ -1,0 +1,4 @@
+Direct diagnostic companion to ../lr_nacv_bc_pbe0_cg.
+See that case's README for the inputs, reference construction, tolerances
+and the command to run both cases. This case recomputes both polarized
+responses with the distributed direct solver.

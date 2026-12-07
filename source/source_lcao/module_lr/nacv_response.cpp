@@ -94,11 +94,11 @@ struct NacvResponse::Impl
 
     void prepare_fused_open_left()
     {
+        const NacvTimerScope timer("NacvResponse", "prepare_fused_open_left");
         if (fused_dm_trans)
         {
             return;
         }
-        const NacvTimerScope timer("NacvResponse", "prepare_fused_open_left");
         const GradientInputs<double> &g = inputs;
         for (int spin = 0; spin < 2; ++spin)
         {

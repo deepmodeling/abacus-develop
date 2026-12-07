@@ -224,6 +224,7 @@ NacvResult evaluate_aux_tda_nac(
         // The negative force half-difference yields the ETF numerator; the AO connection is added separately.
         const double mean_energy = 0.5 * (bra_energy_ry + ket_energy_ry);
         const std::vector<double> energies{mean_energy, mean_energy};
+        const bool include_transition_terms = true;
         std::vector<ModuleBase::matrix> forces;
         if (open_shell)
         {
@@ -236,7 +237,8 @@ NacvResult evaluate_aux_tda_nac(
                 energies,
                 0,
                 full_window,
-                emit_state_forces);
+                emit_state_forces,
+                include_transition_terms);
         }
         else
         {
@@ -250,7 +252,8 @@ NacvResult evaluate_aux_tda_nac(
                 0,
                 spin_channel,
                 full_window,
-                emit_state_forces);
+                emit_state_forces,
+                include_transition_terms);
         }
         pair_force = (forces[0] - forces[1]) * 0.5;
     }
