@@ -178,6 +178,7 @@ private:
     RI::Exx<TA,Tcell,Ndim,Tdata> exx_lri;
     CoulombSettings coulomb_settings;
 
+    friend class ExxLRWorkspaceTest;
     friend class RPA_LRI<double, Tdata>;
     friend class RPA_LRI<std::complex<double>, Tdata>;
     friend class Exx_LRI_Interface<double, Tdata>;
