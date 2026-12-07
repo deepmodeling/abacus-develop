@@ -125,6 +125,11 @@ jobs:
         run: |
           ctest --test-dir build -V --timeout 1700 -R '^MODULE_HSOLVER_(.*_gpu|direct_dm(_failures)?)$'
 
+      - name: Test 11_PW_GPU
+        run: |
+          cd tests/11_PW_GPU
+          bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
+
       - name: Test tests_basic_nao_gamma on GPU
         run: |
           cd tests/tests_basic_nao_gamma
