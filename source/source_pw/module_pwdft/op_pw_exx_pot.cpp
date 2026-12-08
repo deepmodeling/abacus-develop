@@ -68,7 +68,9 @@ void get_exx_potential(
     int ik,
     int iq,
     bool is_stress,
-    const CoulombParam &coulomb_param_in)
+    const CoulombParam &coulomb_param_in,
+    const std::vector<std::vector<double>> &fock_div,
+    const std::vector<std::vector<double>> &erfc_div)
 {
     using syncmem_real_c2d_op = base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>;
 
@@ -103,7 +105,7 @@ void get_exx_potential(
         for (int i = 0; i < it_fock->second.size(); i++)
         {
             std::map<std::string, std::string> param = it_fock->second[i];
-            double exx_div = OperatorEXXPW<std::complex<Real>, Device>::fock_div[i];
+            const double exx_div = fock_div[ik][i];
             double alpha = std::stod(param["alpha"]);
             const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
             const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
@@ -171,9 +173,7 @@ void get_exx_potential(
             double erfc_omega = std::stod(param["omega"]);
             double erfc_omega2 = erfc_omega * erfc_omega;
             double alpha = std::stod(param["alpha"]);
-            // Initialized on the SCF mesh, or replaced with the frozen source
-            // correction by set_source. The shared limits scheme stores zero.
-            const double exx_div = OperatorEXXPW<std::complex<Real>, Device>::erfc_div[i];
+            const double exx_div = erfc_div[ik][i];
             const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
             const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
             const ModuleBase::Vector3<double> q_c = qvec_c[iq];
@@ -211,14 +211,9 @@ void get_exx_potential(
 
                 const int nk_fac = kv->get_spin_mult();
                 const int nk = nks / nk_fac;
-                // const int ig_kq = ik * nks * npw + iq * npw + ig;
 
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
-                // if (ig == 0 && GlobalV::MY_RANK==1)
-                // {
-                //     printf("k-q+G: %f %f %f\n", (k_c - q_c + rhopw_dev->gcar[ig])[0], (k_c - q_c +
-                //     rhopw_dev->gcar[ig])[1], (k_c - q_c + rhopw_dev->gcar[ig])[2]);
-                // }
+
                 // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
                 if (gg >= 1e-8)
                 {
@@ -228,7 +223,6 @@ void get_exx_potential(
                 // }
                 else
                 {
-                    // if (PARAM.inp.dft_functional == "hse")
                     if (!gamma_extrapolation)
                     {
                         if (is_stress)
@@ -245,7 +239,6 @@ void get_exx_potential(
                         pot_cpu[ig] += exx_div * alpha;
                     }
                 }
-                // assert(is_finite(density_recip[ig]));
             }
         }
     }
@@ -291,14 +284,6 @@ void get_exx_stress_potential(
     {
         for (std::map<std::string, std::string> param : it_fock->second)
         {
-            // double exx_div = exx_divergence(Conv_Coulomb_Pot_K::Coulomb_Type::Fock,
-            //                                 0.0,
-            //                                 kv,
-            //                                 wfcpw,
-            //                                 rhopw_dev,
-            //                                 tpiba,
-            //                                 gamma_extrapolation,
-            //                                 ucell_omega);
             double alpha = std::stod(param["alpha"]);
 
             const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
@@ -338,7 +323,6 @@ void get_exx_stress_potential(
 
                 const int nk_fac = kv->get_spin_mult();
                 const int nk = nks / nk_fac;
-                // const int ig_kq = ik * nks * npw + iq * npw + ig;
 
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
                 // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
@@ -361,14 +345,6 @@ void get_exx_stress_potential(
             double erfc_omega = std::stod(param["omega"]);
             double erfc_omega2 = erfc_omega * erfc_omega;
             double alpha = std::stod(param["alpha"]);
-            // double exx_div = exx_divergence(Conv_Coulomb_Pot_K::Coulomb_Type::Erfc,
-            //                                 erfc_omega,
-            //                                 kv,
-            //                                 wfcpw,
-            //                                 rhopw_dev,
-            //                                 tpiba,
-            //                                 gamma_extrapolation,
-            //                                 ucell_omega);
 
             const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
             const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
@@ -407,7 +383,6 @@ void get_exx_stress_potential(
 
                 const int nk_fac = kv->get_spin_mult();
                 const int nk = nks / nk_fac;
-                // const int ig_kq = ik * nks * npw + iq * npw + ig;
 
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
                 // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
@@ -420,13 +395,11 @@ void get_exx_stress_potential(
                 // }
                 else
                 {
-                    // if (PARAM.inp.dft_functional == "hse")
                     if (!gamma_extrapolation)
                     {
                         pot_cpu[ig] += 1.0 / 4.0 / erfc_omega2 * alpha;
                     }
                 }
-                // assert(is_finite(density_recip[ig]));
             }
         }
     }
@@ -442,131 +415,155 @@ void get_exx_stress_potential(
 }
 
 double exx_divergence(
-    Conv_Coulomb_Pot_K::Coulomb_Type coulomb_type,
-    double erfc_omega,
-    const K_Vectors *kv,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    double tpiba,
-    bool gamma_extrapolation,
-    double ucell_omega)
+    const double &erfc_omega,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_c,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_d,
+    const std::vector<double> &weights,
+    const ModuleBase::Vector3<double> &k_c,
+    const ModuleBase::Vector3<double> &k_d,
+    const ModulePW::PW_Basis &rho_basis,
+    const double &source_cutoff,
+    const double &exchange_cutoff,
+    const int *nmp,
+    const bool &gamma_extrapolation,
+    const double &omega)
 {
-    double exx_div = 0;
-    // return exx_div;
-    double nqs_half1 = 0.5 * kv->nmp[0];
-    double nqs_half2 = 0.5 * kv->nmp[1];
-    double nqs_half3 = 0.5 * kv->nmp[2];
-
-    const int nk_fac = kv->get_spin_mult();
-
-    // here we follow the exx_divergence subroutine in q-e (PW/src/exx_base.f90)
-    double alpha = 10.0 / wfcpw->gk_ecut;
-    double tpiba2 = tpiba * tpiba;
-    double div = 0;
-
-    // this is the \sum_q F(q) part
-    // temporarily for all k points, should be replaced to q points later
-    for (int ik = 0; ik < wfcpw->nks / nk_fac; ik++)
+    const double alpha = 10.0 / source_cutoff;
+    const double tpiba2 = rho_basis.tpiba * rho_basis.tpiba;
+    const double ggecut = exchange_cutoff / tpiba2;
+    double div = 0.0;
+    double zero_weight = 0.0;
+    for (std::size_t iq = 0; iq < weights.size(); ++iq)
     {
-        const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
-        const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
 #ifdef _OPENMP
-#pragma omp parallel for reduction(+ : div)
+#pragma omp parallel for reduction(+ : div, zero_weight)
 #endif
-        for (int ig = 0; ig < rhopw_dev->npw; ig++)
+        for (int ig = 0; ig < rho_basis.npw; ++ig)
         {
-            const ModuleBase::Vector3<double> q_c = k_c + rhopw_dev->gcar[ig];
-            const ModuleBase::Vector3<double> q_d = k_d + rhopw_dev->gdirect[ig];
-            double qq = q_c.norm2();
-            // For gamma_extrapolation (https://doi.org/10.1103/PhysRevB.79.205114)
-            // 7/8 of the points in the grid are "activated" and 1/8 are disabled.
-            // grid_factor is designed for the 7/8 of the grid to function like all of the points
-            double grid_factor = 1;
-            double extrapolate_grid = 8.0 / 7.0;
-            if (gamma_extrapolation)
-            {
-                auto isint = [](double x)
-                {
-                    double epsilon = 1e-6; // this follows the isint judgement in q-e
-                    return std::abs(x - std::round(x)) < epsilon;
-                };
-                if (isint(q_d[0] * nqs_half1) && isint(q_d[1] * nqs_half2) && isint(q_d[2] * nqs_half3))
-                {
-                    grid_factor = 0;
-                }
-                else
-                {
-                    grid_factor = extrapolate_grid;
-                }
-            }
-
-            if (qq <= 1e-8)
+            if (rho_basis.gg[ig] > ggecut)
             {
                 continue;
             }
-            // else if (PARAM.inp.dft_functional == "hse")
-            else if (coulomb_type == Conv_Coulomb_Pot_K::Coulomb_Type::Erfc)
+            const ModuleBase::Vector3<double> q_c = k_c - qvec_c[iq] + rho_basis.gcar[ig];
+            const ModuleBase::Vector3<double> q_d = k_d - qvec_d[iq] + rho_basis.gdirect[ig];
+            const double qq = q_c.norm2();
+            if (qq * tpiba2 < 1e-8)
             {
-                double omega = erfc_omega;
-                double omega2 = omega * omega;
-                div += std::exp(-alpha * qq) / qq * (1.0 - std::exp(-qq * tpiba2 / 4.0 / omega2)) * grid_factor;
+                zero_weight += weights[iq];
+                continue;
             }
-            else
+            double grid_factor = 1.0;
+            if (gamma_extrapolation)
             {
-                div += std::exp(-alpha * qq) / qq * grid_factor;
+                bool coarse_point = true;
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const double coordinate = q_d[axis] * nmp[axis] * 0.5;
+                    coarse_point = coarse_point && std::abs(coordinate - std::round(coordinate)) < 1e-6;
+                }
+                grid_factor = coarse_point ? 0.0 : 8.0 / 7.0;
             }
+            double value = std::exp(-alpha * qq) / qq;
+            if (erfc_omega > 0.0)
+            {
+                value *= -std::expm1(-qq * tpiba2 / (4.0 * erfc_omega * erfc_omega));
+            }
+            div += weights[iq] * value * grid_factor;
         }
     }
-
-    Parallel_Reduce::reduce_all(div);
-    // std::cout << "EXX div: " << div << std::endl;
-
-    // if (PARAM.inp.dft_functional == "hse")
+    Parallel_Reduce::reduce_pool(div);
+    Parallel_Reduce::reduce_pool(zero_weight);
+    // Independent target paths receive a correction only at sampled zero modes.
+    if (zero_weight == 0.0)
+    {
+        return 0.0;
+    }
     if (!gamma_extrapolation)
     {
-        if (coulomb_type == Conv_Coulomb_Pot_K::Coulomb_Type::Erfc)
-        {
-            double omega = erfc_omega;
-            div += tpiba2 / 4.0 / omega / omega; // compensate for the finite value when qq = 0
-        }
-        else
-        {
-            div -= alpha;
-        }
+        const double finite_part = erfc_omega > 0.0 ? tpiba2 / (4.0 * erfc_omega * erfc_omega) : -alpha;
+        div += zero_weight * finite_part;
     }
-
-    div *= ModuleBase::e2 * ModuleBase::FOUR_PI / tpiba2 / kv->get_nkstot_nospin();
-    // std::cout << "div: " << div << std::endl;
-
-    // numerically value the mean value of F(q) in the reciprocal space
-    // This means we need to calculate the average of F(q) in the first brillouin zone
-    alpha /= tpiba2;
-    int nqq = 100000;
-    double dq = 5.0 / std::sqrt(alpha) / nqq;
-    double aa = 0.0;
-    // if (PARAM.inp.dft_functional == "hse")
-    if (coulomb_type == Conv_Coulomb_Pot_K::Coulomb_Type::Erfc)
+    // Analytic radial Gaussian integral, with beta in physical reciprocal units.
+    const double beta = alpha / tpiba2;
+    double integral = 1.0 / std::sqrt(ModuleBase::PI * beta);
+    if (erfc_omega > 0.0)
     {
-        double omega = erfc_omega;
-        double omega2 = omega * omega;
-#ifdef _OPENMP
-#pragma omp parallel for reduction(+ : aa)
-#endif
-        for (int i = 0; i < nqq; i++)
+        integral -= 1.0 / std::sqrt(ModuleBase::PI * (beta + 1.0 / (4.0 * erfc_omega * erfc_omega)));
+    }
+    div *= ModuleBase::e2 * ModuleBase::FOUR_PI / tpiba2;
+    div -= ModuleBase::e2 * omega * integral;
+    // The source occupation already contains the quadrature weight.
+    return div / zero_weight;
+}
+
+void cal_exx_divs(
+    const CoulombParam &coulomb_param,
+    const K_Vectors &source_points,
+    const ModulePW::PW_Basis_K &target_basis,
+    const ModulePW::PW_Basis &rho_basis,
+    const double &source_cutoff,
+    const double &exchange_cutoff,
+    const bool &gamma_extrapolation,
+    const double &omega,
+    const int &nspin,
+    const int &my_rank,
+    const int &my_pool,
+    std::vector<std::vector<double>> *fock_div,
+    std::vector<std::vector<double>> *erfc_div)
+{
+    std::vector<ModuleBase::Vector3<double>> qvec_c;
+    std::vector<ModuleBase::Vector3<double>> qvec_d;
+    const int nq = source_points.get_nkstot_nospin();
+    const int spin_mult = source_points.get_spin_mult();
+    const int nq_local = source_points.get_nks() / spin_mult;
+    const double spin_deg = nspin == 1 ? 2.0 : 1.0;
+    std::vector<double> weights(nq, 0.0);
+#ifdef __MPI
+    source_points.para_k.gatherkvec(source_points.kvec_c, qvec_c);
+    source_points.para_k.gatherkvec(source_points.kvec_d, qvec_d);
+    if (my_rank == source_points.para_k.get_startpro_pool(my_pool))
+    {
+        const int start = source_points.para_k.startk_pool[my_pool];
+        for (int iq = 0; iq < nq_local; ++iq)
         {
-            double q = dq * (i + 0.5);
-            aa -= exp(-alpha * q * q) * exp(-q * q / 4.0 / omega2) * dq;
+            weights[start + iq] = source_points.wk[iq] / spin_deg;
         }
     }
-    aa *= 8 / ModuleBase::FOUR_PI;
-    aa += 1.0 / std::sqrt(alpha * ModuleBase::PI);
-
-    div -= ModuleBase::e2 * ucell_omega * aa;
-    exx_div = div * kv->get_nkstot_nospin();
-    //    exx_div = 0;
-    // std::cout << "EXX divergence: " << exx_div << std::endl;
-
-    return exx_div;
+    Parallel_Reduce::reduce_all(weights.data(), nq);
+#else
+    qvec_c = source_points.kvec_c;
+    qvec_d = source_points.kvec_d;
+    for (int iq = 0; iq < nq_local; ++iq)
+    {
+        weights[iq] = source_points.wk[iq] / spin_deg;
+    }
+#endif
+    fock_div->assign(target_basis.nks, std::vector<double>());
+    erfc_div->assign(target_basis.nks, std::vector<double>());
+    for (const CoulombParam::value_type &component : coulomb_param)
+    {
+        const bool screened = component.first == Conv_Coulomb_Pot_K::Coulomb_Type::Erfc;
+        if (!screened && component.first != Conv_Coulomb_Pot_K::Coulomb_Type::Fock)
+        {
+            continue;
+        }
+        std::vector<std::vector<double>> &corrections = screened ? *erfc_div : *fock_div;
+        for (int ik = 0; ik < target_basis.nks; ++ik)
+        {
+            for (const std::map<std::string, std::string> &param : component.second)
+            {
+                double correction = 0.0;
+                if (!screened || param.at("singularity_correction") == "gygi")
+                {
+                    const double screening = screened ? std::stod(param.at("omega")) : 0.0;
+                    correction = exx_divergence(
+                        screening, qvec_c, qvec_d, weights, target_basis.kvec_c[ik], target_basis.kvec_d[ik], rho_basis,
+                        source_cutoff, exchange_cutoff, source_points.nmp, gamma_extrapolation, omega);
+                }
+                corrections[ik].push_back(correction);
+            }
+        }
+    }
 }
 template void get_exx_potential<float, base_device::DEVICE_CPU>(
     const K_Vectors *,
@@ -579,7 +576,9 @@ template void get_exx_potential<float, base_device::DEVICE_CPU>(
     int,
     int,
     bool,
-    const CoulombParam &);
+    const CoulombParam &,
+    const std::vector<std::vector<double>> &,
+    const std::vector<std::vector<double>> &);
 template void get_exx_potential<double, base_device::DEVICE_CPU>(
     const K_Vectors *,
     const ModulePW::PW_Basis_K *,
@@ -591,7 +590,9 @@ template void get_exx_potential<double, base_device::DEVICE_CPU>(
     int,
     int,
     bool,
-    const CoulombParam &);
+    const CoulombParam &,
+    const std::vector<std::vector<double>> &,
+    const std::vector<std::vector<double>> &);
 template void get_exx_stress_potential<float, base_device::DEVICE_CPU>(
     const K_Vectors *,
     const ModulePW::PW_Basis_K *,
@@ -626,7 +627,9 @@ template void get_exx_potential<float, base_device::DEVICE_GPU>(
     int,
     int,
     bool,
-    const CoulombParam &);
+    const CoulombParam &,
+    const std::vector<std::vector<double>> &,
+    const std::vector<std::vector<double>> &);
 template void get_exx_potential<double, base_device::DEVICE_GPU>(
     const K_Vectors *,
     const ModulePW::PW_Basis_K *,
@@ -638,7 +641,9 @@ template void get_exx_potential<double, base_device::DEVICE_GPU>(
     int,
     int,
     bool,
-    const CoulombParam &);
+    const CoulombParam &,
+    const std::vector<std::vector<double>> &,
+    const std::vector<std::vector<double>> &);
 template void get_exx_stress_potential<float, base_device::DEVICE_GPU>(
     const K_Vectors *,
     const ModulePW::PW_Basis_K *,
