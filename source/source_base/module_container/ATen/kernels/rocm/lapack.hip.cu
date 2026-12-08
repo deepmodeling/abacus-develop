@@ -145,8 +145,13 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         const int itype = 1;
         const char jobz = 'V';
         const char uplo = 'U';
-        hipErrcheck(hipMemcpy(eigen_vec, Mat_A, sizeof(T) * dim * lda, hipMemcpyDeviceToDevice));
         hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, Mat_A, lda, Mat_B, lda, eigen_val);
+        if (eigen_vec != Mat_A)
+        {
+            const size_t matrix_elements = static_cast<size_t>(dim) * lda;
+            const size_t matrix_bytes = sizeof(T) * matrix_elements;
+            hipErrcheck(hipMemcpy(eigen_vec, Mat_A, matrix_bytes, hipMemcpyDeviceToDevice));
+        }
     }
 };
 

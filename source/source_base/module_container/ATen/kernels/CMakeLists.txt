@@ -21,5 +21,8 @@ set(ATen_CPU_SRCS
 if(BUILD_TESTING)
   if(ENABLE_MPI)
     add_subdirectory(test)
+    if(USE_ROCM)
+      add_subdirectory(unittests)
+    endif()
   endif()
 endif()
