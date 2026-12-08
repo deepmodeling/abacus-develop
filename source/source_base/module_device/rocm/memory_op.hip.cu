@@ -104,11 +104,14 @@ void synchronize_memory_2d_op<FPTYPE, base_device::DEVICE_CPU, base_device::DEVI
     const size_t width,
     const size_t height)
 {
+    const size_t destination_pitch_bytes = dpitch * sizeof(FPTYPE);
+    const size_t source_pitch_bytes = spitch * sizeof(FPTYPE);
+    const size_t width_bytes = width * sizeof(FPTYPE);
     hipErrcheck(hipMemcpy2D(arr_out,
-                         dpitch * sizeof(FPTYPE),
+                         destination_pitch_bytes,
                          arr_in,
-                         spitch * sizeof(FPTYPE),
-                         width * sizeof(FPTYPE),
+                         source_pitch_bytes,
+                         width_bytes,
                          height,
                          hipMemcpyDeviceToHost));
 }
@@ -122,11 +125,14 @@ void synchronize_memory_2d_op<FPTYPE, base_device::DEVICE_GPU, base_device::DEVI
     const size_t width,
     const size_t height)
 {
+    const size_t destination_pitch_bytes = dpitch * sizeof(FPTYPE);
+    const size_t source_pitch_bytes = spitch * sizeof(FPTYPE);
+    const size_t width_bytes = width * sizeof(FPTYPE);
     hipErrcheck(hipMemcpy2D(arr_out,
-                         dpitch * sizeof(FPTYPE),
+                         destination_pitch_bytes,
                          arr_in,
-                         spitch * sizeof(FPTYPE),
-                         width * sizeof(FPTYPE),
+                         source_pitch_bytes,
+                         width_bytes,
                          height,
                          hipMemcpyHostToDevice));
 }
@@ -140,11 +146,14 @@ void synchronize_memory_2d_op<FPTYPE, base_device::DEVICE_GPU, base_device::DEVI
     const size_t width,
     const size_t height)
 {
+    const size_t destination_pitch_bytes = dpitch * sizeof(FPTYPE);
+    const size_t source_pitch_bytes = spitch * sizeof(FPTYPE);
+    const size_t width_bytes = width * sizeof(FPTYPE);
     hipErrcheck(hipMemcpy2D(arr_out,
-                         dpitch * sizeof(FPTYPE),
+                         destination_pitch_bytes,
                          arr_in,
-                         spitch * sizeof(FPTYPE),
-                         width * sizeof(FPTYPE),
+                         source_pitch_bytes,
+                         width_bytes,
                          height,
                          hipMemcpyDeviceToDevice));
 }
