@@ -1,0 +1,3 @@
+test upf201 uspp, NaCl npsin=1, symmetry=on
+System Na+Cl; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=5, ks_solver=cg, smearing_method=gaussian, mixing_type=pulay.
+Files - refs: result.ref.

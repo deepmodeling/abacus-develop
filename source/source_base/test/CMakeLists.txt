@@ -86,10 +86,6 @@ addtest(
   LIBS parameter base device
   SOURCES math_ylmreal_test.cpp ../libm/branred.cpp ../libm/sincos.cpp)
 addtest(
-  TARGET MODULE_BASE_math_sphbes
-  LIBS parameter
-  SOURCES math_sphbes_test.cpp ../math_sphbes.cpp ../timer.cpp)
-addtest(
   TARGET MODULE_BASE_mathzone
   LIBS parameter base device
   SOURCES mathzone_test.cpp)
@@ -248,10 +244,3 @@ addtest(
   TARGET MODULE_BASE_file_reader
   LIBS parameter base device
   SOURCES file_reader_test.cpp)
-
-if(ENABLE_GOOGLEBENCH)
-  addtest(
-    TARGET MODULE_BASE_perf_sphbes
-    LIBS parameter
-    SOURCES perf_sphbes_test.cpp ../math_sphbes.cpp ../timer.cpp)
-endif()

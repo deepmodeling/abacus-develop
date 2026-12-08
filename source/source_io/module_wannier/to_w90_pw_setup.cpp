@@ -478,7 +478,7 @@ void toW90_PW::integral(
     for (int iq = 0; iq < nqx_; iq++)
     {
         const double q = dq_ * iq;
-        ModuleBase::Sphbes::Spherical_Bessel(meshr, r, q, l, aux.data());
+        ModuleBase::Sphbes::sphbesj(meshr, r, q, l, aux.data());
         for (int ir = 0; ir < meshr; ir++)
         {
             vchi[ir] = psir[ir] * aux[ir] * r[ir];
