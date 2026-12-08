@@ -546,7 +546,9 @@ endif()
 
 if(ENABLE_CNPY)
   # Allow user to specify a local CNPY installation root (containing include/ and lib/).
-  set(CNPY_DIR "" CACHE PATH "Path to local CNPY installation root")
+  set(CNPY_DIR
+      ""
+      CACHE PATH "Path to local CNPY installation root")
   find_path(cnpy_SOURCE_DIR cnpy.h HINTS ${CNPY_DIR}/include)
   if(NOT cnpy_SOURCE_DIR)
     include(FetchContent)
@@ -561,14 +563,20 @@ if(ENABLE_CNPY)
   # (i.e. the find_path branch above found a pre-built library), create an
   # imported target so that downstream linking works without FetchContent.
   if(CNPY_DIR AND NOT TARGET cnpy)
-    find_library(cnpy_LIBRARY NAMES cnpy HINTS ${CNPY_DIR}/lib)
+    find_library(
+      cnpy_LIBRARY
+      NAMES cnpy
+      HINTS ${CNPY_DIR}/lib)
     if(NOT cnpy_LIBRARY)
-      message(FATAL_ERROR "CNPY_DIR is set to '${CNPY_DIR}' but no libcnpy was found under its lib directory.")
+      message(
+        FATAL_ERROR
+          "CNPY_DIR is set to '${CNPY_DIR}' but no libcnpy was found under its lib directory."
+      )
     endif()
     add_library(cnpy UNKNOWN IMPORTED)
-    set_target_properties(cnpy PROPERTIES
-      IMPORTED_LOCATION "${cnpy_LIBRARY}"
-      INTERFACE_INCLUDE_DIRECTORIES "${cnpy_SOURCE_DIR}")
+    set_target_properties(
+      cnpy PROPERTIES IMPORTED_LOCATION "${cnpy_LIBRARY}"
+                      INTERFACE_INCLUDE_DIRECTORIES "${cnpy_SOURCE_DIR}")
   endif()
 
   # find ZLIB and link
