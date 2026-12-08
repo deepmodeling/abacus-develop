@@ -49,7 +49,8 @@ void BFGS_Basic::update_inverse_hessian(bool first_update, std::ofstream &ofs)
     {
         sdoty += s[i] * y[i];
     }
-    if (first_update)
+    // A near-zero secant pair must not change the scale before being skipped below.
+    if (first_update && std::abs(sdoty) >= 1.0e-16)
     {
         // Set the initial inverse-Hessian scale from the first accepted secant pair.
         const double yy = dot_func(y.data(), y.data(), dim);

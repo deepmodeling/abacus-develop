@@ -52,6 +52,22 @@ class IonicBfgsStepTest : public ::testing::TestWithParam<double>
         ++step;
         return optimizer.start(cell, force, energy, step, iteration, log, energies, criteria);
     }
+
+    bool evaluate_soft_harmonic()
+    {
+        const double dx = std::remainder(x() - 0.076, 8.0);
+        const double energy = 0.05 * dx * dx;
+        const double fx = -0.1 * dx;
+        return evaluate(energy, fx);
+    }
+
+    bool evaluate_stiff_harmonic()
+    {
+        const double dx = x() - 1.05;
+        const double energy = 4.0 * dx * dx;
+        const double fx = -8.0 * dx;
+        return evaluate(energy, fx);
+    }
 };
 
 TEST_P(IonicBfgsStepTest, SoftHarmonicModeCrossesBoundary)
@@ -59,34 +75,24 @@ TEST_P(IonicBfgsStepTest, SoftHarmonicModeCrossesBoundary)
     // E = 0.05 (x - 8.076)^2 Ry, x in Bohr. The two Newton steps fit inside rmax.
     cell.atoms[0].tau[0].x = 7.996 / cell.lat0;
     Ions_Move_Basic::relax_bfgs_rmin = 0.01;
-    const auto harmonic = [&]()
-    {
-        const double dx = std::remainder(x() - 0.076, 8.0);
-        return evaluate(0.05 * dx * dx, -0.1 * dx);
-    };
-    ASSERT_FALSE(harmonic());
+    ASSERT_FALSE(evaluate_soft_harmonic());
     EXPECT_NEAR(x(), 0.004, 1.e-12);
-    ASSERT_FALSE(harmonic());
+    ASSERT_FALSE(evaluate_soft_harmonic());
     EXPECT_NEAR(x(), 0.076, 1.e-12);
     EXPECT_NEAR(8.0 * cell.atoms[0].dis[0].x, 0.072, 1.e-12);
     EXPECT_EQ(cell.atoms[0].boundary_shift[0].x, 0);
-    EXPECT_TRUE(harmonic());
+    EXPECT_TRUE(evaluate_soft_harmonic());
 }
 
 TEST_P(IonicBfgsStepTest, RetryUsesWorkAlongAppliedStep)
 {
     // E = 4 (x - 1.05)^2 Ry. The first step hits rmax, interpolation gives the minimum.
     cell.atoms[0].tau[0].x = 1.0 / cell.lat0;
-    const auto harmonic = [&]()
-    {
-        const double dx = x() - 1.05;
-        return evaluate(4.0 * dx * dx, -8.0 * dx);
-    };
-    ASSERT_FALSE(harmonic());
+    ASSERT_FALSE(evaluate_stiff_harmonic());
     EXPECT_NEAR(x(), 1.2, 1.e-12);
-    ASSERT_FALSE(harmonic());
+    ASSERT_FALSE(evaluate_stiff_harmonic());
     EXPECT_NEAR(x(), 1.05, 1.e-12);
-    EXPECT_TRUE(harmonic());
+    EXPECT_TRUE(evaluate_stiff_harmonic());
 }
 
 TEST_P(IonicBfgsStepTest, NegativeCurvatureKeepsADescentStep)
@@ -97,6 +103,28 @@ TEST_P(IonicBfgsStepTest, NegativeCurvatureKeepsADescentStep)
     EXPECT_NEAR(x(), 0.15, 1.e-12);
     ASSERT_FALSE(evaluate(-0.005625, 0.075));
     EXPECT_NEAR(x(), 0.3, 1.e-12);
+}
+
+TEST_P(IonicBfgsStepTest, NearZeroCurvatureFirstPairKeepsMoving)
+{
+    // s = (2^-9, 0), y = (2^-49, 2^-9): s.y < 1e-16 despite a finite transverse change.
+    const double displacement = std::ldexp(1.0, -9);
+    const double parallel_change = std::ldexp(1.0, -49);
+    const double fx = displacement - parallel_change;
+    const double fy = -displacement;
+    const double energy = -displacement * displacement + 0.5 * displacement * parallel_change;
+    cell.atoms[0].tau[0].x = 1.0 / cell.lat0;
+    cell.atoms[0].tau[0].y = 1.0 / cell.lat0;
+
+    ASSERT_FALSE(evaluate(0.0, displacement));
+    EXPECT_DOUBLE_EQ(optimizer.get_move_p()[0], displacement);
+
+    force(0, 1) = fy;
+    ASSERT_FALSE(evaluate(energy, fx));
+    EXPECT_DOUBLE_EQ(optimizer.get_inv_hess()(0, 0), 1.0);
+    EXPECT_DOUBLE_EQ(optimizer.get_inv_hess()(1, 1), 1.0);
+    EXPECT_DOUBLE_EQ(optimizer.get_move_p()[0], fx);
+    EXPECT_DOUBLE_EQ(optimizer.get_move_p()[1], fy);
 }
 
 TEST_P(IonicBfgsStepTest, RejectedTrialsKeepAcceptedPoint)
