@@ -9,7 +9,7 @@
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_estate/module_charge/chg_parallel.h"
-#include "source_estate/uspp_density.h"
+#include "source_pw/module_pwdft/uspp_density.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_pw/module_pwdft/vnl_pw.h"

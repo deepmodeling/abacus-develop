@@ -1,5 +1,5 @@
 #include "exx_helper.h"
-#include "source_estate/elecstate_pw.h"               // use ElecStatePW
+#include "source_pw/module_pwdft/elecstate_pw.h"               // use ElecStatePW
 #include "source_estate/module_charge/charge.h"       // use Charge
 #include "source_estate/update_pot.h"                 // use elecstate::update_pot
 #include "source_hamilt/module_xc/general_exx_info.h" // for General_Exx_Info type

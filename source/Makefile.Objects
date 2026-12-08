@@ -294,10 +294,6 @@ OBJS_ELECSTAT=elecstate.o\
     elecstate_exx.o\
     elecstate_print.o\
     elecstate_tools.o\
-    elecstate_pw.o\
-    uspp_density.o\
-    elecstate_pw_sdft.o\
-    elecstate_pw_cal_tau.o\
     makov_payne.o\
     charge_moments.o\
     pcc_0d.o\
@@ -1070,6 +1066,10 @@ OBJS_SRCPW=h_ewald_pw.o\
     fp_energy.o\
     setup_pot.o\
     setup_estate_pw.o\
+    elecstate_pw.o\
+    uspp_density.o\
+    elecstate_pw_sdft.o\
+    elecstate_pw_cal_tau.o\
     setup_pwrho.o\
     setup_pwwfc.o\
     uspp_support.o\
