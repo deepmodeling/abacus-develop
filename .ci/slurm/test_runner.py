@@ -55,13 +55,16 @@ class ConfigTests(unittest.TestCase):
             {identity for identity, resource in resources.items() if resource == "gpu4"},
             {
                 ("11_PW_GPU", "scf_cg"),
+                ("tests_pw_ksdft", "scf_bpcg_kpar_bndpar_ocp"),
                 ("tests_basic_nao_multik", "scf_bisecuo"),
                 ("05_rtTDDFT", "12_NO_re_TDDFT"),
             },
         )
         pw_cases = [case for case in config.cases if case.suite == "tests_pw_ksdft"]
         self.assertEqual(len(pw_cases), 34)
-        self.assertTrue(all(case.resource == "pw_gpu1" for case in pw_cases))
+        for case in pw_cases:
+            expected = "gpu4" if case.name == "scf_bpcg_kpar_bndpar_ocp" else "pw_gpu1"
+            self.assertEqual(case.resource, expected, case.name)
         self.assertTrue(all(case.runner == "autotest_gpu" for case in pw_cases))
         ofdft_cases = [case for case in config.cases if case.suite == "07_OFDFT"]
         self.assertEqual(
