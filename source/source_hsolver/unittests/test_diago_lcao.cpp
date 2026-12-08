@@ -14,11 +14,83 @@
 #include "source_hsolver/module_genelpa/elpa_solver.h"
 #ifdef __ROCM
 #include "source_base/module_device/device.h"
+#include <elpa/elpa_version.h>
+#if ELPA_API_VERSION >= 20221101
+#include <elpa/elpa_configured_options.h>
+#endif
 
 #include <cstdlib>
+#include <cstring>
 #endif
 #endif
 #include "source_base/module_external/scalapack_connector.h"
+
+// Observe the actual solve handle through test-target-only linker wrappers.
+#if defined(__ELPA) && defined(__ROCM) && defined(__linux__)
+namespace
+{
+bool observe_elpa_gpu = false;
+int elpa_gpu_option_calls = 0;
+int elpa_gpu_device_calls = 0;
+int elpa_gpu_setup_calls = 0;
+} // namespace
+
+extern "C" void __real_elpa_set_integer(elpa_t handle, const char* name, int value, int* error);
+
+extern "C" void __wrap_elpa_set_integer(elpa_t handle, const char* name, int value, int* error)
+{
+    __real_elpa_set_integer(handle, name, value, error);
+    if (observe_elpa_gpu)
+    {
+        const bool gpu_option = std::strcmp(name, "amd-gpu") == 0;
+        const bool gpu_device = std::strcmp(name, "use_gpu_id") == 0;
+        if (gpu_option || gpu_device)
+        {
+            EXPECT_EQ(*error, ELPA_OK) << "ELPA rejected " << name;
+        }
+        if (gpu_option)
+        {
+            ++elpa_gpu_option_calls;
+            EXPECT_EQ(value, 1);
+        }
+        if (gpu_device)
+        {
+            ++elpa_gpu_device_calls;
+            const int device_id = base_device::DeviceContext::instance().get_device_id();
+            EXPECT_EQ(value, device_id);
+        }
+    }
+}
+
+#if ELPA_WITH_NVIDIA_GPU_VERSION || (ELPA_WITH_AMD_GPU_VERSION && ELPA_API_VERSION >= 20241103)
+extern "C" int __real_elpa_setup_gpu(elpa_t handle);
+
+extern "C" int __wrap_elpa_setup_gpu(elpa_t handle)
+{
+    if (observe_elpa_gpu)
+    {
+        ++elpa_gpu_setup_calls;
+        int gpu_enabled = 0;
+        int gpu_error = ELPA_OK;
+        elpa_get_integer(handle, "amd-gpu", &gpu_enabled, &gpu_error);
+        EXPECT_EQ(gpu_error, ELPA_OK) << "ELPA GPU option readback failed";
+        EXPECT_EQ(gpu_enabled, 1) << "ELPA AMD GPU acceleration is disabled";
+        int selected_device = -1;
+        int device_error = ELPA_OK;
+        elpa_get_integer(handle, "use_gpu_id", &selected_device, &device_error);
+        const int device_id = base_device::DeviceContext::instance().get_device_id();
+        EXPECT_EQ(device_error, ELPA_OK) << "ELPA GPU device readback failed";
+        EXPECT_EQ(selected_device, device_id) << "ELPA GPU device differs from the ABACUS assignment";
+    }
+    const int status = __real_elpa_setup_gpu(handle);
+    if (observe_elpa_gpu)
+    {
+        EXPECT_EQ(status, ELPA_OK) << "ELPA GPU setup failed";
+    }
+    return status;
+}
+#endif
+#endif
 
 #define PASSTHRESHOLD 1e-10
 #define DETAILINFO false
@@ -543,7 +615,30 @@ class DiagoElpaNativeAmdGpuTest : public ::testing::Test
         {
             GTEST_SKIP() << "Set ABACUS_TEST_ELPA_AMD_GPU on a node with AMD GPUs and an AMD GPU ELPA build.";
         }
+#if !defined(__linux__) || ELPA_WITH_NVIDIA_GPU_VERSION || !ELPA_WITH_AMD_GPU_VERSION \
+    || ELPA_API_VERSION < 20241103
+        GTEST_SKIP() << "Native AMD GPU ELPA coverage requires Linux, AMD GPU ELPA and API >= 20241103.";
+#else
         base_device::DeviceContext::instance().init();
+        elpa_gpu_option_calls = 0;
+        elpa_gpu_device_calls = 0;
+        elpa_gpu_setup_calls = 0;
+        observe_elpa_gpu = true;
+#endif
+    }
+
+    void TearDown() override
+    {
+#if defined(__linux__) && ELPA_API_VERSION >= 20241103 && ELPA_WITH_AMD_GPU_VERSION \
+    && !ELPA_WITH_NVIDIA_GPU_VERSION
+        if (observe_elpa_gpu)
+        {
+            observe_elpa_gpu = false;
+            EXPECT_GT(elpa_gpu_option_calls, 0) << "The solve did not request AMD GPU ELPA";
+            EXPECT_GT(elpa_gpu_device_calls, 0) << "The solve did not select an ELPA GPU device";
+            EXPECT_GT(elpa_gpu_setup_calls, 0) << "The solve did not call ELPA GPU setup";
+        }
+#endif
     }
 };
 
