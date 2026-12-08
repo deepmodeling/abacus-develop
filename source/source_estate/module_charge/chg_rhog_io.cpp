@@ -101,28 +101,6 @@ bool assign_local_mode(
     return false;
 }
 
-// Assign value to the global FFT grid used to merge gamma_mismatch reads.
-bool assign_global_mode(
-    std::vector<std::complex<double>> &global,
-    const ModulePW::PW_Basis *pw,
-    const Parallel::ParaWorld &pw_world,
-    const int nx,
-    const int ny,
-    const int nz,
-    const int ix,
-    const int iy,
-    const int iz,
-    const std::complex<double> value)
-{
-    const int ixyz = owned_fft_index(pw, pw_world, nx, ny, nz, ix, iy, iz);
-    if (ixyz < 0)
-    {
-        return false;
-    }
-    global[ixyz] = value;
-    return true;
-}
-
 // A Nyquist component g = -n/2 is the same FFT grid point as +n/2. Only even
 // n has a Nyquist endpoint; for odd n the -n/2 value is a regular mode and
 // must be left untouched.
@@ -364,51 +342,29 @@ bool read_rhog_impl(
         else
         {
             // The file stores only one half sphere; the missing half is
-            // reconstructed via rho(-G) = conj(rho(G)).  G and -G may be
-            // owned by different MPI ranks, and each rank only holds its own
-            // local npw planewaves, so merging on the local index would make
-            // the all-reduce counts disagree (or mix modes across ranks).
-            // Instead every rank writes into an array indexed by the full FFT
-            // grid point (nxyz is identical on all ranks), merges with a SUM
-            // all-reduce, and then scatters back to the local planewaves.
-            std::vector<std::complex<double>> global_rhog(pw_rhod->nxyz, std::complex<double>(0.0, 0.0));
-            // A Nyquist component g = -n/2 denotes the same FFT grid point as
-            // +n/2, so canonicalize the synthesized conjugate before the
-            // Miller-index bounds check would reject -n/2.
+            // reconstructed via rho(-G) = conj(rho(G)).  miller and rhog_in
+            // are broadcast to every rank, so every rank attempts both G and
+            // its conjugate and only the modes owned by that rank are written.
+            // No collective or global FFT-grid buffer is required.
             for (int i = 0; i < npwtot_in; ++i)
             {
                 const int ix = miller[i * 3];
                 const int iy = miller[i * 3 + 1];
                 const int iz = miller[i * 3 + 2];
                 const std::complex<double> value = rhog_in[i];
-                assign_global_mode(global_rhog, pw_rhod, pw_world, nx, ny, nz, ix, iy, iz, value);
+                assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, ix, iy, iz, value);
                 if (ix != 0 || iy != 0 || iz != 0)
                 {
+                    // A Nyquist component g = -n/2 denotes the same FFT grid
+                    // point as +n/2, so canonicalize the synthesized conjugate
+                    // before the Miller-index bounds check would reject -n/2.
                     const int cix = canon_nyquist(-ix, nx);
                     const int ciy = canon_nyquist(-iy, ny);
                     const int ciz = canon_nyquist(-iz, nz);
                     const std::complex<double> conj_value = std::conj(value);
-                    assign_global_mode(global_rhog, pw_rhod, pw_world, nx, ny, nz, cix, ciy, ciz, conj_value);
+                    assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, cix, ciy, ciz,
+                                      conj_value);
                 }
-            }
-#ifdef __MPI
-            if (pw_world.size() > 1)
-            {
-                // Each FFT grid point is owned by exactly one rank, so a SUM
-                // all-reduce merges the per-rank contributions without
-                // double-counting.
-                MPI_Allreduce(MPI_IN_PLACE, global_rhog.data(), pw_rhod->nxyz * 2,
-                              MPI_DOUBLE, MPI_SUM, pw_world.comm());
-            }
-#endif
-            // scatter the merged global grid back to the local planewaves
-            for (int ig = 0; ig < pw_rhod->npw; ++ig)
-            {
-                const int isz = pw_rhod->ig2isz[ig];
-                const int iz = isz % nz;
-                const int is_stick = isz / nz;
-                const int ixy = pw_rhod->is2fftixy[is_stick];
-                rhog[is][ig] = global_rhog[iz + nz * ixy];
             }
         }
 

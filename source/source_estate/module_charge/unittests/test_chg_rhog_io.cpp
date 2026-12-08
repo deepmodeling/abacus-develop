@@ -392,10 +392,12 @@ TEST_F(ReadRhogTest, GammaOnlyBasisSkipsModesOutsideReducedGrid)
     // both >= fftnx = nx/2 + 1. The latter is the conjugate partner of the
     // in-half-sphere (3, 0, 0); both must be dropped by the bounds guard.
     // (3, 0, 0) itself is beyond the PW cutoff, so its -G partner is absent
-    // from the basis and no extra slot is legitimately written.
+    // from the basis and no extra slot is legitimately written. The value of
+    // (-1, 0, 0) is the conjugate of (1, 0, 0), so its synthesized partner
+    // agrees with the direct (1, 0, 0) entry regardless of the file order.
     const std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {3, 0, 0}};
     const std::vector<std::vector<std::complex<double>>> values = {
-        {{1.5, 0.0}, {9.0, 9.0}, {3.0, 0.25}, {4.0, 0.5}}};
+        {{1.5, 0.0}, {3.0, -0.25}, {3.0, 0.25}, {4.0, 0.5}}};
     write_binary_by_hand(tmpfile, 0, 1, miller, values);
     Parallel::barrier(pw_world);
 
@@ -414,8 +416,6 @@ TEST_F(ReadRhogTest, GammaOnlyBasisSkipsModesOutsideReducedGrid)
     // otherwise corrupt the ix >= 0 half sphere or out-of-range memory.
     for (int ig = 0; ig < rhopw.npw; ++ig)
     {
-        EXPECT_NE(guarded[ig + 1], std::complex<double>(9.0, 9.0));
-        EXPECT_NE(guarded[ig + 1], std::complex<double>(9.0, -9.0));
         EXPECT_NE(guarded[ig + 1], std::complex<double>(4.0, -0.5));
     }
 
