@@ -96,8 +96,8 @@ TEST_F(InputTest, OnsiteDmrSymmetryWarning)
 TEST_F(InputTest, DftuMixingInputRestrictions)
 {
     ModuleIO::ReadInput readinput(0);
-    const auto dmr = find_label("mixing_dmr", readinput.input_lists);
-    const auto ramp = find_label("uramping", readinput.input_lists);
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator dmr = find_label("mixing_dmr", readinput.input_lists);
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator ramp = find_label("uramping", readinput.input_lists);
     ASSERT_NE(dmr, readinput.input_lists.end());
     ASSERT_NE(ramp, readinput.input_lists.end());
     Parameter param;

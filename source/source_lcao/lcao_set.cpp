@@ -137,7 +137,8 @@ void LCAO_domain::set_pot(
         {
             const int occupation_spins = inp.nspin == 2 ? 2 : 1;
             const unsigned char initialized = dftu.is_occmat_ready();
-            dftu.onsite_occ_initialized().assign(ucell.nat * occupation_spins, initialized);
+            const int blocks = ucell.nat * occupation_spins;
+            dftu.onsite_occ_initialized().assign(blocks, initialized);
         }
     }
 
