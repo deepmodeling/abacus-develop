@@ -1,7 +1,7 @@
 nscf_out_pot
 scf_out_elf
 #scf_out_ldos
-#scf_out_chg_tau
+scf_out_chg_tau
 001_PW_UPF100_Al
 002_PW_UPF100_RAPPE_Fe
 003_PW_UPF100_USPP_Fe

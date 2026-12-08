@@ -15,9 +15,6 @@ gamma_only        1
 nspin             2
 read_file_dir     ./
 
-bx                2
-by                2
-bz                2
 
 #---------------------------------
 # this line if for generting wave

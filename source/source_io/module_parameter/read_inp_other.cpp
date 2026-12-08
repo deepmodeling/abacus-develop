@@ -200,6 +200,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
     // Quasiatomic Orbital analysis
     {
         Input_Item item("qo_switch");
+        item.add_choice_requirement({"true"}, "out_wfc_lcao==1");
         item.annotation = "switch to control quasiatomic orbital analysis";
         item.category = "Quasiatomic Orbital (QO) analysis";
         item.type = "Boolean";
@@ -804,16 +805,6 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.default_value = "0.656";
         item.unit = "";
         read_sync_double(input.rdmft_power_alpha);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if( para.input.dft_functional == "hf" || para.input.dft_functional == "pbe0" )
-            {
-                para.input.rdmft_power_alpha = 1.0;
-            }
-            else if( para.input.dft_functional == "muller" )
-            {
-                para.input.rdmft_power_alpha = 0.5;
-            }
-        };
         this->add_item(item);
     }
 
