@@ -1,5 +1,11 @@
 #include "read_input.h"
 #include "availability_validator.h"
+#ifdef __ELPA
+#include <elpa/elpa_version.h>
+#if ELPA_API_VERSION >= 20221101
+#include <elpa/elpa_configured_options.h>
+#endif
+#endif
 #ifdef __MPI
 #include "source_base/parallel_common.h"
 #endif
@@ -539,6 +545,32 @@ std::string ReadInput::prepare_input(Parameter& param)
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
         readvalue_item->read_value(*readvalue_item, param);
+    }
+
+    // Reject incompatible ELPA GPU builds before the device reset hook probes
+    // hardware. read_parameters broadcasts this error to every MPI rank.
+    if (param.inp.basis_type == "lcao" && param.inp.ks_solver == "elpa" && param.inp.device == "gpu")
+    {
+        std::string elpa_gpu_error;
+#ifndef __ELPA
+        elpa_gpu_error = "device gpu with ks_solver elpa requires ABACUS built with -DENABLE_ELPA=ON.";
+#elif defined(__CUDA)
+#if !ELPA_WITH_NVIDIA_GPU_VERSION
+        elpa_gpu_error = "device gpu with ks_solver elpa requires an ELPA build with NVIDIA GPU support.";
+#endif
+#elif defined(__ROCM)
+#if ELPA_API_VERSION < 20241103
+        elpa_gpu_error = "device gpu with ks_solver elpa requires ELPA API >= 20241103 for AMD GPU support.";
+#elif !ELPA_WITH_AMD_GPU_VERSION || ELPA_WITH_NVIDIA_GPU_VERSION
+        elpa_gpu_error = "device gpu with ks_solver elpa requires an AMD GPU ELPA build matching USE_ROCM, without NVIDIA GPU support.";
+#endif
+#else
+        elpa_gpu_error = "device gpu with ks_solver elpa requires ABACUS built with -DUSE_CUDA=ON or -DUSE_ROCM=ON.";
+#endif
+        if (!elpa_gpu_error.empty())
+        {
+            return elpa_gpu_error + "\nSee " + input_manual_link("ks_solver") + "\n";
+        }
     }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)

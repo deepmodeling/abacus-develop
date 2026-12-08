@@ -2,6 +2,9 @@
 #include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+#if defined(__ELPA) && defined(_OPENMP)
+#include <omp.h>
+#endif
 
 namespace ModuleIO
 {
@@ -58,11 +61,11 @@ For plane-wave basis,
 For numerical atomic orbitals basis,
 
 * lapack: Use LAPACK to diagonalize the Hamiltonian, only used for serial version
-* genelpa: Use the CPU-only GEN-ELPA interface to diagonalize the Hamiltonian.
+* genelpa: Use the CPU-only GEN-ELPA interface to diagonalize the Hamiltonian. For multi-threaded CPU ELPA2, avoid ELPA 2026.02.001 because of its OpenMP performance regression; use ELPA 2026.02.002 or later.
 * scalapack_gvx: Use Scalapack to diagonalize the Hamiltonian.
 * cusolver: Use CUSOLVER to diagonalize the Hamiltonian, at least one GPU is needed.
 * cusolvermp: Use CUSOLVER to diagonalize the Hamiltonian, supporting multi-GPU devices. Note that you should set the number of MPI processes equal to the number of GPUs.
-* elpa: Use native ELPA for CPU or distributed GPU diagonalization. For `device gpu`, build ABACUS with `-DENABLE_ELPA=ON` and either `-DUSE_CUDA=ON` or `-DUSE_ROCM=ON`, and link an ELPA installation built for the matching GPU backend.
+* elpa: Use native ELPA for CPU or distributed GPU diagonalization. For `device gpu`, build ABACUS with `-DENABLE_ELPA=ON` and either `-DUSE_CUDA=ON` or `-DUSE_ROCM=ON`, and link an ELPA installation built for the matching GPU backend. ROCm requires `ELPA_API_VERSION >= 20241103`. Backend/API compatibility is checked during input validation.
 
 If you set ks_solver=`genelpa` for basis_type=`pw`, the program will stop with an error message:
 
@@ -196,6 +199,19 @@ Then the user has to correct the input file and restart the calculation.)";
                     ModuleBase::WARNING_QUIT("ReadInput", "LCAO in plane wave can only done with lapack.");
                 }
             }
+#if defined(__ELPA) && defined(_OPENMP)
+            const bool lcao_elpa2 = para.input.basis_type == "lcao" && ks_solver == "genelpa";
+            const bool pw_elpa2 = para.input.basis_type == "pw" && ks_solver == "dav_subspace"
+                                  && para.input.diag_subspace == 1;
+            if (para.input.device == "cpu" && (lcao_elpa2 || pw_elpa2) && omp_get_max_threads() > 1)
+            {
+                const std::string warning = "CPU ELPA2 OpenMP advisory: avoid ELPA 2026.02.001 for multi-threaded CPU runs. "
+                                            "It is affected by the OpenMP performance regression introduced in 2025.06.001 "
+                                            "and fixed in 2026.02.002. Use ELPA 2026.02.002 or later.";
+                ModuleBase::WARNING("ReadInput", warning);
+                std::cout << "WARNING: " << warning << std::endl;
+            }
+#endif
         };
         this->add_item(item);
     }
