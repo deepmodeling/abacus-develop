@@ -37,7 +37,6 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hsolver/hsolver_pw.h"
 #include "source_estate/elecstate.h"
-#include "source_estate/elecstate_pw.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_psi/psi.h"
 
@@ -494,7 +493,7 @@ void update_psi_charge_pw_cpu(ScState& state,
                                      PARAM.inp.nbands,
                                      pelec->skip_weights);
         elecstate::calEBand(pelec->ekb, pelec->wg, pelec->f_en);
-        reinterpret_cast<elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU>*>(pelec)->psiToRho(*psi_t);
+        pelec->psiToRho(*psi_t);
     }
     ModuleBase::timer::end("spinconstrain::SpinConstrain", "update_psi_charge_pw_cpu");
 }
@@ -630,7 +629,7 @@ void update_psi_charge_pw_gpu(ScState& state,
                                      PARAM.inp.nbands,
                                      pelec->skip_weights);
         elecstate::calEBand(pelec->ekb, pelec->wg, pelec->f_en);
-        reinterpret_cast<elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_GPU>*>(pelec)->psiToRho(*psi_t);
+        pelec->psiToRho(*psi_t);
     }
     ModuleBase::timer::end("spinconstrain::SpinConstrain", "update_psi_charge_pw_gpu");
 }

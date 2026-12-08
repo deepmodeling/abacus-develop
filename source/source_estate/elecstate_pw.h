@@ -39,7 +39,7 @@ class ElecStatePW : public ElecState
     void cal_tau(const psi::Psi<T, Device>& psi) override;
 
     //! calculate becsum for uspp
-    void cal_becsum(const psi::Psi<T, Device>& psi);
+    void cal_becsum(const psi::Psi<T, Device>& psi) override;
 
     /**
      * @brief Return the USPP projector occupancy coefficients.
