@@ -29,6 +29,17 @@ class FFT_CUDA : public FFT_BASE<FPTYPE>
         void initfft(int nx_in, 
                      int ny_in, 
                      int nz_in) override;
+
+        void initfft(int nx_in,
+                     int ny_in,
+                     int nz_in,
+                     int lixy_in,
+                     int rixy_in,
+                     int ns_in,
+                     int nplane_in,
+                     int nproc_in,
+                     bool gamma_only_in,
+                     bool xprime_in) override;
         
         /**
          * @brief Get the real space data
@@ -57,9 +68,21 @@ class FFT_CUDA : public FFT_BASE<FPTYPE>
     private:
         cufftHandle c_handle = {};
         cufftHandle z_handle = {};
+        cufftHandle z_x_handle = {};
+        cufftHandle z_yz_left_handle = {};
+        cufftHandle z_yz_right_handle = {};
        
         std::complex<float>* c_auxr_3d = nullptr;  // fft space
         std::complex<double>* z_auxr_3d = nullptr; // fft space
+
+        int lixy_index = 0;
+        int rixy_index = 0;
+        int nproc = 1;
+        bool gamma_only = false;
+        bool xprime = true;
+
+        bool use_pruned_gpu_fft() const;
+        void init_gpu_pruned_plan();
 
 };
 

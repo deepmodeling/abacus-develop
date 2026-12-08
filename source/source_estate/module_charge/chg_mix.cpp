@@ -110,6 +110,10 @@ void Charge_Mixing::init_mixing()
         ModuleBase::WARNING_QUIT("Charge_Mixing",
                                  "set_mixing must be called before init_mixing");
     }
+    if (this->cfg_.scf_thr_type != 1 && this->rhodpw == nullptr)
+    {
+        ModuleBase::WARNING_QUIT("Charge_Mixing", "dense grid must be set before real-space mixing");
+    }
 
     // (re)construct mixing object
     if (this->cfg_.mixing_mode == "broyden")
@@ -159,13 +163,14 @@ void Charge_Mixing::init_mixing()
     }
     else
     {
+        // Real-space mixing histories follow the dense-grid layout of Charge.
         if (this->cfg_.nspin == 4 && this->cfg_.mixing_angle > 0 )
         {
-            this->mixing->init_mixing_data(this->rho_mdata, this->rhopw->nrxx * 2, sizeof(double));
+            this->mixing->init_mixing_data(this->rho_mdata, this->rhodpw->nrxx * 2, sizeof(double));
         }
         else
         {
-            this->mixing->init_mixing_data(this->rho_mdata, this->rhopw->nrxx * this->cfg_.nspin, sizeof(double));
+            this->mixing->init_mixing_data(this->rho_mdata, this->rhodpw->nrxx * this->cfg_.nspin, sizeof(double));
         }
     }
 
@@ -180,7 +185,7 @@ void Charge_Mixing::init_mixing()
         }
         else
         {
-            this->mixing->init_mixing_data(this->tau_mdata, this->rhopw->nrxx * this->cfg_.nspin, sizeof(double));
+            this->mixing->init_mixing_data(this->tau_mdata, this->rhodpw->nrxx * this->cfg_.nspin, sizeof(double));
         }
     }
 

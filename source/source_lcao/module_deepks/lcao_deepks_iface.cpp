@@ -1,11 +1,17 @@
 #ifdef __MLALGO
 #include "lcao_deepks_iface.h"
+#include "source_base/omp_thread_guard.h"
 
 #include "lcao_deepks_io.h" // mohan add 2024-07-22
+#include "source_base/fs_compat.h"
 #include "source_base/global_variable.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_estate/cal_dm.h"
 #include "source_estate/module_dm/density_matrix.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
+#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
+#include "source_io/module_hs/hsr_writer.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/module_deepks/deepks_check.h"
 #include "source_lcao/module_deepks/deepks_descriptor.h"
@@ -16,9 +22,6 @@
 #include "source_lcao/module_deepks/deepks_spre.h"
 #include "source_lcao/module_deepks/deepks_vdpre.h"
 #include "source_lcao/module_deepks/deepks_vdrpre.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
-#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
-#include "source_hamilt/module_hcontainer/output_hcontainer.h"
 
 #include <unordered_map>
 
@@ -40,9 +43,11 @@ std::string true_file_type(const std::string& file_type)
 // global_out_dir/deepks_*.npy for iter=-1 (called in after_scf)
 // global_out_dir/DeePKS_Labels_Elec/*_e*.npy for iter>0 (called during electronic steps)
 template <typename TK, typename TR>
-std::string LCAO_Deepks_Interface<TK, TR>::get_filename(const std::string& file_type,
-                                                        const int& label_type,
-                                                        const int& iter)
+std::string LCAO_Deepks_Interface<TK, TR>::get_filename(
+    const std::string &file_type,
+    const int &label_type,
+    const int &iter,
+    const bool conv_esolver)
 {
     std::ostringstream file_name;
     file_name << (iter == -1 ? PARAM.globalv.global_out_dir : PARAM.globalv.global_deepks_label_elec_dir);
@@ -55,31 +60,48 @@ std::string LCAO_Deepks_Interface<TK, TR>::get_filename(const std::string& file_
     {
         file_name << "_e" << iter;
     }
+    else if (!conv_esolver)
+    {
+        file_name << "_efinal";
+    }
     file_name << ".npy";
     return file_name.str();
 }
 
 template <typename TK, typename TR>
-void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
-                                                      const int& nks,
-                                                      const int& nat,
-                                                      const int& nlocal,
-                                                      const ModuleBase::matrix& ekb,
-                                                      const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                                      const UnitCell& ucell,
-                                                      const LCAO_Orbitals& orb,
-                                                      const Grid_Driver& GridD,
-                                                      const Parallel_Orbitals* ParaV,
-                                                      const psi::Psi<TK>& psi,
-                                                      const module_dm::DensityMatrix<TK, double>* dm,
-                                                      hamilt::HamiltLCAO<TK, TR>* p_ham,
-                                                      const int& iter,
-                                                      const bool& conv_esolver,
-                                                      const int rank,
-                                                      std::ostream& ofs_running)
+void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(
+    const double &etot,
+    const int &nks,
+    const int &nat,
+    const int &nlocal,
+    const ModuleBase::matrix &ekb,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
+    const std::vector<int> &isk,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Grid_Driver &GridD,
+    const Parallel_Orbitals *ParaV,
+    const psi::Psi<TK> &psi,
+    const module_dm::DensityMatrix<TK, double> *dm,
+    hamilt::HamiltLCAO<TK, TR> *p_ham,
+    const int &iter,
+    const int istep,
+    const bool &conv_esolver,
+    const int rank,
+    std::ostream &ofs_running)
 {
     ModuleBase::TITLE("LCAO_Deepks_Interface", "out_deepks_labels");
     ModuleBase::timer::start("LCAO_Deepks_Interface", "out_deepks_labels");
+    const ModuleBase::OmpThreadGuard thread_guard;
+
+    const bool is_after_scf = (iter == -1); // called in after_scf, not in electronic steps
+    if (!is_after_scf && conv_esolver)
+    {
+        ModuleBase::timer::end("LCAO_Deepks_Interface", "out_deepks_labels");
+        return;
+    }
+
+    const Input_para &inp = PARAM.inp;
 
     // Note: out_deepks_labels does not support equivariant version now!
 
@@ -99,16 +121,20 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
     // Used for deepks_bandgap == 1 and deepks_v_delta > 0
     std::vector<std::vector<TK>>* h_delta = &ld->V_delta;
 
-    const int nspin = PARAM.inp.nspin;
+    const int nspin = inp.nspin;
     const int nk = nks / nspin;
-    const bool deepks_spin2 = (nspin == 2 && !PARAM.inp.deepks_equiv);
+    const bool deepks_spin2 = (nspin == 2 && !inp.deepks_equiv);
 
-    const bool is_after_scf = (iter == -1); // called in after_scf, not in electronic steps
-    const bool output_base
-        = PARAM.inp.deepks_out_labels == 1
-          && is_after_scf; // not output when deepks_out_labels=2 and in electronic step (output true base elsewhere)
-    const bool output_precalc
-        = (PARAM.inp.deepks_out_labels == 1) && (PARAM.inp.deepks_scf || PARAM.inp.deepks_out_freq_elec);
+    const int label_type = inp.deepks_out_labels;
+    const bool output_labels = label_type > 0;
+    const bool output_base = output_labels && label_type == 1 && (is_after_scf || inp.deepks_grad);
+    const bool output_precalc = output_labels && label_type == 1 &&
+                                (inp.deepks_grad || inp.deepks_scf || inp.deepks_out_freq_elec > 0 || !conv_esolver);
+    if (!output_labels && !inp.deepks_scf)
+    {
+        ModuleBase::timer::end("LCAO_Deepks_Interface", "out_deepks_labels");
+        return;
+    }
 
     //================================================================================
     // 1. Update real-space density matrix (DMR) for deepks, projected density matrix (PDM)
@@ -120,17 +146,19 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
 
     // Note : update PDM and all other quantities with the current dm
     // DeePKS PDM and descriptor
-    if (PARAM.inp.deepks_out_labels == 1 || PARAM.inp.deepks_scf)
+    if (output_precalc || inp.deepks_scf)
     {
         // this part is for integrated test of deepks
         // so it is printed no matter even if deepks_out_labels is not used
         DeePKS_domain::cal_pdm<TK>(init_pdm, deepks_param, kvec_d, dmr, phialpha, ucell, orb, GridD, *ParaV, pdm);
 
-        DeePKS_domain::check_pdm(deepks_param, pdm); // print out the projected dm for NSCF calculaiton
-
         std::vector<torch::Tensor> descriptor;
         DeePKS_domain::cal_descriptor(nat, deepks_param, pdm, descriptor); // final descriptor
-        DeePKS_domain::check_descriptor(deepks_param, ucell, PARAM.globalv.global_out_dir, descriptor, rank);
+        if (inp.deepks_out_unittest && rank == 0)
+        {
+            DeePKS_domain::check_pdm(deepks_param, pdm);
+            DeePKS_domain::check_descriptor(deepks_param, ucell, PARAM.globalv.global_out_dir, descriptor, rank);
+        }
 
         // nspin=2 (traditional): also build the magnetization-channel descriptor,
         // reused for the dm_eig label and the 2-channel model below.
@@ -144,22 +172,19 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
             DeePKS_domain::cal_descriptor(nat, deepks_param, ld->pdm_mag, descriptor_mag);
         }
 
-        const std::string file_d = get_filename("dm_eig", PARAM.inp.deepks_out_labels, iter);
-        LCAO_deepks_io::save_npy_d(nat,
-                                   PARAM.inp.deepks_equiv,
-                                   deepks_param,
-                                   file_d,
-                                   rank,
-                                   descriptor,
-                                   descriptor_mag); // libnpy needed
+        const std::string file_d = get_filename("dm_eig", label_type, iter, conv_esolver);
+        LCAO_deepks_io::save_npy_d(
+            nat, inp.deepks_equiv, deepks_param, file_d, rank, descriptor,
+            descriptor_mag); // libnpy needed
 
-        if (PARAM.inp.deepks_scf)
+        if (inp.deepks_scf)
         {
             // update E_delta and gedm
             // new gedm is also useful in cal_f_delta, so it should be ld->gedm
-            if (PARAM.inp.deepks_equiv)
+            if (inp.deepks_equiv)
             {
-                DeePKS_domain::cal_edelta_gedm_equiv(nat, deepks_param, descriptor, ld->model_deepks, ld->gedm, E_delta, rank);
+                DeePKS_domain::cal_edelta_gedm_equiv(
+                    nat, deepks_param, descriptor, ld->model_deepks, ld->gedm, E_delta, rank);
             }
             else // traditional version
             {
@@ -191,9 +216,9 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
     }
 
     // calculating deepks correction and save the results
-    if (PARAM.inp.deepks_out_labels)
+    if (output_labels)
     {
-        // Used for deepks_scf == 1 or deepks_out_freq_elec!=0, for *precalc items, not for deepks_out_labels=2
+        // Training intermediates are unnecessary for direct reference labels.
         std::vector<torch::Tensor> gevdm;
         std::vector<torch::Tensor> gevdm_mag;
         if (output_precalc)
@@ -210,14 +235,14 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
         //================================================================================
 
         // etot
-        const std::string file_etot = get_filename("etot", PARAM.inp.deepks_out_labels, iter);
+        const std::string file_etot = get_filename("etot", label_type, iter, conv_esolver);
         LCAO_deepks_io::save_npy_e(etot, file_etot, rank);
 
         // ebase
         if (output_base)
         {
-            const std::string file_ebase = get_filename("ebase", PARAM.inp.deepks_out_labels, iter);
-            if (PARAM.inp.deepks_scf)
+            const std::string file_ebase = get_filename("ebase", label_type, iter, conv_esolver);
+            if (inp.deepks_scf)
             {
                 /// ebase :no deepks E_delta including
                 LCAO_deepks_io::save_npy_e(etot - E_delta, file_ebase, rank);
@@ -233,14 +258,14 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
         // 3. Force and Stress
         //================================================================================
 
-        if (is_after_scf)
+        if (is_after_scf && conv_esolver)
         {
             // Force Part
-            if (PARAM.inp.cal_force)
+            if (inp.cal_force)
             {
                 // these items are not related to model, so can output without deepks_scf
-                if (output_precalc              // don't need these when deepks_out_labels == 2
-                    && !PARAM.inp.deepks_equiv) // training with force label not supported by equivariant version now
+                if (output_precalc        // don't need these when deepks_out_labels == 2
+                    && !inp.deepks_equiv) // training with force label not supported by equivariant version now
                 {
                     torch::Tensor gdmx;
                     DeePKS_domain::cal_gdmx<
@@ -260,10 +285,17 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                             gvx = torch::stack({gvx, gvx_mag}, gvx.dim() - 1);
                         }
                     }
-                    const std::string file_gradvx = get_filename("gradvx", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_gradvx = get_filename("gradvx", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_tensor2npy<double>(file_gradvx, gvx, rank);
+                    if (inp.deepks_grad)
+                    {
+                        torch::Tensor gvx_square;
+                        DeePKS_domain::cal_gvx_square(gvx, gvx_square);
+                        LCAO_deepks_io::save_tensor2npy<double>(
+                            PARAM.globalv.global_out_dir + "deepks_gradvx_square.npy", gvx_square, rank);
+                    }
 
-                    if (PARAM.inp.deepks_out_unittest)
+                    if (inp.deepks_out_unittest)
                     {
                         DeePKS_domain::check_tensor<double>(gdmx, "gdmx.dat", rank);
                         DeePKS_domain::check_tensor<double>(gvx, "gvx.dat", rank);
@@ -272,11 +304,11 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
             }
 
             // Stress Part
-            if (PARAM.inp.cal_stress)
+            if (inp.cal_stress)
             {
                 // these items are not related to model, so can output without deepks_scf
-                if (output_precalc              // don't need these when deepks_out_labels == 2
-                    && !PARAM.inp.deepks_equiv) // training with stress label not supported by equivariant version now
+                if (output_precalc        // don't need these when deepks_out_labels == 2
+                    && !inp.deepks_equiv) // training with stress label not supported by equivariant version now
                 {
                     torch::Tensor gdmepsl;
                     DeePKS_domain::cal_gdmepsl<
@@ -304,10 +336,17 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                             gvepsl = torch::stack({gvepsl, gvepsl_mag}, gvepsl.dim() - 1);
                         }
                     }
-                    const std::string file_gvepsl = get_filename("gvepsl", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_gvepsl = get_filename("gvepsl", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_tensor2npy<double>(file_gvepsl, gvepsl, rank);
+                    if (inp.deepks_grad)
+                    {
+                        torch::Tensor gvepsl_square;
+                        DeePKS_domain::cal_gvepsl_square(gvepsl, gvepsl_square);
+                        LCAO_deepks_io::save_tensor2npy<double>(
+                            PARAM.globalv.global_out_dir + "deepks_gvepsl_square.npy", gvepsl_square, rank);
+                    }
 
-                    if (PARAM.inp.deepks_out_unittest)
+                    if (inp.deepks_out_unittest)
                     {
                         DeePKS_domain::check_tensor<double>(gdmepsl, "gdmepsl.dat", rank);
                         DeePKS_domain::check_tensor<double>(gvepsl, "gvepsl.dat", rank);
@@ -320,12 +359,12 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
         // 4. Bandgap
         //================================================================================
 
-        if (PARAM.inp.deepks_bandgap > 0)
+        if (inp.deepks_bandgap > 0)
         {
             // Get the number of the occupied bands
             // Notice that the index of band starts from 0, so actually (nocc - 1) is the index of HOMO state
-            int nocc = (PARAM.inp.nelec + 1) / 2;
-            if (PARAM.inp.deepks_bandgap == 3)
+            int nocc = (inp.nelec + 1) / 2;
+            if (inp.deepks_bandgap == 3)
             {
                 int natom_H = 0;
                 for (int it = 0; it < ucell.ntype; it++)
@@ -336,16 +375,16 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                         break;
                     }
                 }
-                nocc = (PARAM.inp.nelec - natom_H) / 2;
+                nocc = (inp.nelec - natom_H) / 2;
             }
 
             // Get the number of bandgap to be recorded
             int range = 1;                     // normally use only one gap
-            if (PARAM.inp.deepks_bandgap == 2) // for bandgap label 2, use multi bandgap
+            if (inp.deepks_bandgap == 2)       // for bandgap label 2, use multi bandgap
             {
-                range = PARAM.inp.deepks_band_range[1] - PARAM.inp.deepks_band_range[0] + 1;
+                range = inp.deepks_band_range[1] - inp.deepks_band_range[0] + 1;
                 // For cases where HOMO(nocc - 1) is included in the range
-                if ((PARAM.inp.deepks_band_range[0] <= -1) && (PARAM.inp.deepks_band_range[1] >= -1))
+                if ((inp.deepks_band_range[0] <= -1) && (inp.deepks_band_range[1] >= -1))
                 {
                     range -= 1;
                 }
@@ -353,7 +392,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
 
             // Calculate the bandgap for each k point
             ModuleBase::matrix o_tot(nks, range);
-            if (nocc + PARAM.inp.deepks_band_range[0] < 0 || nocc + PARAM.inp.deepks_band_range[1] >= ekb.nc)
+            if (nocc + inp.deepks_band_range[0] < 0 || nocc + inp.deepks_band_range[1] >= ekb.nc)
             {
                 ModuleBase::WARNING_QUIT(
                     "out_deepks_labels",
@@ -362,14 +401,14 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
             for (int iks = 0; iks < nks; ++iks)
             {
                 int ib = 0;
-                if (PARAM.inp.deepks_bandgap == 1 || PARAM.inp.deepks_bandgap == 3)
+                if (inp.deepks_bandgap == 1 || inp.deepks_bandgap == 3)
                 {
-                    o_tot(iks, ib) = ekb(iks, nocc + PARAM.inp.deepks_band_range[1])
-                                     - ekb(iks, nocc + PARAM.inp.deepks_band_range[0]);
+                    o_tot(iks, ib) =
+                        ekb(iks, nocc + inp.deepks_band_range[1]) - ekb(iks, nocc + inp.deepks_band_range[0]);
                 }
-                else if (PARAM.inp.deepks_bandgap == 2)
+                else if (inp.deepks_bandgap == 2)
                 {
-                    for (int ir = PARAM.inp.deepks_band_range[0]; ir <= PARAM.inp.deepks_band_range[1]; ++ir)
+                    for (int ir = inp.deepks_band_range[0]; ir <= inp.deepks_band_range[1]; ++ir)
                     {
                         if (ir != -1)
                         {
@@ -381,17 +420,16 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                 }
             }
 
-            const std::string file_otot = get_filename("otot", PARAM.inp.deepks_out_labels, iter);
+            const std::string file_otot = get_filename("otot", label_type, iter, conv_esolver);
             LCAO_deepks_io::save_matrix2npy(file_otot, o_tot, rank); // Unit: Hartree
 
             // don't need these when deepks_out_labels == 2
-            // not consider out_base now, because bandgap is not supported in deepks_out_freq_elec now
             if (output_precalc)
             {
                 std::vector<ModuleBase::matrix> wg_hl_range(range);
                 for (int ir = 0; ir < range; ++ir)
                 {
-                    wg_hl_range[ir].create(nks, PARAM.inp.nbands);
+                    wg_hl_range[ir].create(nks, inp.nbands);
                     wg_hl_range[ir].zero_out();
                 }
 
@@ -399,14 +437,14 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                 for (int iks = 0; iks < nks; ++iks)
                 {
                     int ib = 0;
-                    if (PARAM.inp.deepks_bandgap == 1 || PARAM.inp.deepks_bandgap == 3)
+                    if (inp.deepks_bandgap == 1 || inp.deepks_bandgap == 3)
                     {
-                        wg_hl_range[ib](iks, nocc + PARAM.inp.deepks_band_range[0]) = -1.0;
-                        wg_hl_range[ib](iks, nocc + PARAM.inp.deepks_band_range[1]) = 1.0;
+                        wg_hl_range[ib](iks, nocc + inp.deepks_band_range[0]) = -1.0;
+                        wg_hl_range[ib](iks, nocc + inp.deepks_band_range[1]) = 1.0;
                     }
-                    else if (PARAM.inp.deepks_bandgap == 2)
+                    else if (inp.deepks_bandgap == 2)
                     {
-                        for (int ir = PARAM.inp.deepks_band_range[0]; ir <= PARAM.inp.deepks_band_range[1]; ++ir)
+                        for (int ir = inp.deepks_band_range[0]; ir <= inp.deepks_band_range[1]; ++ir)
                         {
                             if (ir != -1)
                             {
@@ -474,7 +512,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                         }
                     }
 
-                    if (PARAM.inp.deepks_scf)
+                    if (inp.deepks_scf)
                     {
                         DeePKS_domain::cal_o_delta<TK, TH>(dm_bandgap, *h_delta, o_delta_temp, *ParaV, nks, nspin);
                         for (int iks = 0; iks < nks; ++iks)
@@ -492,17 +530,17 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                             = torch::stack({orbital_precalc, orbital_precalc_mag}, orbital_precalc.dim() - 1);
                     }
                 }
-                const std::string file_orbpre = get_filename("orbpre", PARAM.inp.deepks_out_labels, iter);
+                const std::string file_orbpre = get_filename("orbpre", label_type, iter, conv_esolver);
                 LCAO_deepks_io::save_tensor2npy<double>(file_orbpre, orbital_precalc, rank);
 
-                if (PARAM.inp.deepks_scf)
+                if (inp.deepks_scf)
                 {
-                    const std::string file_obase = get_filename("obase", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_obase = get_filename("obase", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_matrix2npy(file_obase, o_tot - o_delta, rank); // Unit: Hartree
                 }
                 else
                 {
-                    const std::string file_obase = get_filename("obase", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_obase = get_filename("obase", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_matrix2npy(file_obase, o_tot, rank); // no scf, o_tot=o_base
                 }
             } // end out_precalc
@@ -511,19 +549,21 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
         //================================================================================
         // 5. HR
         //================================================================================
-        if (is_after_scf)
         {
-            // not add deepks_out_labels = 2 and deepks_out_freq_elec for HR yet
-            // H(R) matrix part, for HR, base will not be calculated since they are HContainer objects
-            if (PARAM.inp.deepks_v_delta < 0)
+            // H(R) matrix part
+            if (!inp.deepks_grad && inp.deepks_v_delta < 0)
             {
                 // set the output
                 const double sparse_threshold = 1e-10;
                 const int precision = 8;
-                const std::string file_hrtot
-                    = PARAM.globalv.global_out_dir
-                      + (PARAM.inp.deepks_out_labels == 1 ? "deepks_hrtot.csr" : "deepks_hamiltonian_r.csr");
-                hamilt::HContainer<TR>* hR_tot = (p_ham->getHR());
+                const int spin_count = nspin == 2 ? 2 : 1;
+                const int ik = psi.get_current_k();
+                const int spin_index = nspin == 2 ? isk[ik] : 0;
+                const std::string hr_type = label_type == 1 ? "hrtot" : "hamiltonian_r";
+                std::string file_hrtot = get_filename(hr_type, label_type, iter, conv_esolver);
+                file_hrtot.replace(file_hrtot.size() - 4, 4, ".csr");
+                const std::vector<hamilt::HContainer<TR>*> hR_spin = p_ham->getHR_vector();
+                hamilt::HContainer<TR>* hR_tot = hR_spin[spin_index];
 
                 const int nbasis = hR_tot->get_nbasis();
 #ifdef __MPI
@@ -534,22 +574,28 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                 hamilt::gatherParallels(*hR_tot, &hR_serial, 0);
 #else
                 hamilt::HContainer<TR> hR_serial(*hR_tot);
+                const TR unit_factor = 1.0;
+                hR_serial.add_value_intersection(*hR_tot, unit_factor);
 #endif
                 if (rank == 0)
                 {
-                    std::ofstream ofs_hr(file_hrtot, std::ios::out);
-                    ofs_hr << "Matrix Dimension of H(R): " << nbasis << std::endl;
-                    ofs_hr << "Matrix number of H(R): " << hR_tot->size_R_loop() << std::endl;
-                    hamilt::Output_HContainer<TR> out_hr(&hR_serial, ofs_hr, sparse_threshold, precision);
-                    out_hr.write(true); // write all the matrices, including empty ones
-                    ofs_hr.close();
+                    const std::string representation = "DeePKS label; energy unit: Hartree";
+                    const bool written = ModuleIO::write_hcontainer_csr(
+                        file_hrtot, &ucell, precision, &hR_serial, istep, false, spin_index, spin_count, "H",
+                        representation, 0.0, false, true, LCAO_deepks_io::Ry2Hartree, sparse_threshold);
+                    if (!written)
+                    {
+                        const std::string message = "Failed to write " + file_hrtot;
+                        ModuleBase::WARNING_QUIT("LCAO_Deepks_Interface::out_deepks_labels", message);
+                    }
                 }
 
-                if (PARAM.inp.deepks_scf)
+                if (output_precalc)
                 {
-                    if (PARAM.inp.deepks_out_labels == 1)
+                    if (inp.deepks_scf)
                     {
-                        const std::string file_vdeltar = PARAM.globalv.global_out_dir + "deepks_hrdelta.csr";
+                        std::string file_vdeltar = get_filename("hrdelta", label_type, iter, conv_esolver);
+                        file_vdeltar.replace(file_vdeltar.size() - 4, 4, ".csr");
                         hamilt::HContainer<TR>* h_deltaR = p_ham->get_V_delta_R();
 
 #ifdef __MPI
@@ -557,20 +603,46 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                         hamilt::gatherParallels(*h_deltaR, &h_deltaR_serial, 0);
 #else
                         hamilt::HContainer<TR> h_deltaR_serial(*h_deltaR);
+                        const TR unit_factor = 1.0;
+                        h_deltaR_serial.add_value_intersection(*h_deltaR, unit_factor);
 #endif
                         if (rank == 0)
                         {
-                            std::ofstream ofs_hr(file_vdeltar, std::ios::out);
-                            ofs_hr << "Matrix Dimension of H_delta(R): " << h_deltaR->get_nbasis() << std::endl;
-                            ofs_hr << "Matrix number of H_delta(R): " << h_deltaR->size_R_loop() << std::endl;
-                            hamilt::Output_HContainer<TR> out_hr(&h_deltaR_serial, ofs_hr, sparse_threshold, precision);
-                            out_hr.write(true); // write all the matrices, including empty ones
-                            ofs_hr.close();
+                            const std::string representation = "DeePKS label; energy unit: Hartree";
+                            const bool written = ModuleIO::write_hcontainer_csr(
+                                file_vdeltar, &ucell, precision, &h_deltaR_serial, istep, false, spin_index, spin_count, "H_delta",
+                                representation, 0.0, false, true, LCAO_deepks_io::Ry2Hartree, sparse_threshold);
+                            if (!written)
+                            {
+                                const std::string message = "Failed to write " + file_vdeltar;
+                                ModuleBase::WARNING_QUIT("LCAO_Deepks_Interface::out_deepks_labels", message);
+                            }
+                            const TR subtract_factor = -1.0;
+                            hR_serial.add_value_union(h_deltaR_serial, subtract_factor);
                         }
+                    }
 
-                        if (PARAM.inp.deepks_v_delta == -1)
+                    if (rank == 0)
+                    {
+                        std::string file_hrbase = get_filename("hrbase", label_type, iter, conv_esolver);
+                        file_hrbase.replace(file_hrbase.size() - 4, 4, ".csr");
+                        const std::string representation = "DeePKS label; energy unit: Hartree";
+                        const bool written = ModuleIO::write_hcontainer_csr(
+                            file_hrbase, &ucell, precision, &hR_serial, istep, false, spin_index, spin_count, "H",
+                            representation, 0.0, false, true, LCAO_deepks_io::Ry2Hartree, sparse_threshold);
+                        if (!written)
                         {
-                            int R_size = DeePKS_domain::get_R_size(*h_deltaR);
+                            const std::string message = "Failed to write " + file_hrbase;
+                            ModuleBase::WARNING_QUIT("LCAO_Deepks_Interface::out_deepks_labels", message);
+                        }
+                        ofs_running << "Write file: " << ModuleBase::absolute_path_for_log(file_hrbase) << '\n';
+                    }
+
+                    {
+                        if (inp.deepks_v_delta == -1)
+                        {
+                            const int R_size = inp.deepks_scf ? DeePKS_domain::get_R_size(*p_ham->get_V_delta_R())
+                                                              : 2 * DeePKS_domain::get_R_size(*phialpha[0]);
                             torch::Tensor vdr_precalc;
                             DeePKS_domain::cal_vdr_precalc(nlocal,
                                                            nat,
@@ -606,10 +678,10 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                                     vdr_precalc = torch::stack({vdr_precalc, vdr_precalc_mag}, vdr_precalc.dim() - 1);
                                 }
                             }
-                            const std::string file_vdrpre = PARAM.globalv.global_out_dir + "deepks_vdrpre.npy";
+                            const std::string file_vdrpre = get_filename("vdrpre", label_type, iter, conv_esolver);
                             LCAO_deepks_io::save_tensor2npy<double>(file_vdrpre, vdr_precalc, rank);
                         }
-                        else if (PARAM.inp.deepks_v_delta == -2)
+                        else if (inp.deepks_v_delta == -2)
                         {
                             torch::Tensor gevdm_out;
                             DeePKS_domain::prepare_gevdm(nat, deepks_param, orb, gevdm, gevdm_out);
@@ -622,16 +694,18 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                                     gevdm_out = torch::stack({gevdm_out, gevdm_out_mag}, gevdm_out.dim() - 1);
                                 }
                             }
-                            const std::string file_gevdm = PARAM.globalv.global_out_dir + "deepks_gevdm.npy";
+                            const std::string file_gevdm = get_filename("gevdm", label_type, iter, conv_esolver);
                             LCAO_deepks_io::save_tensor2npy<double>(file_gevdm, gevdm_out, rank);
 
-                            int R_size = DeePKS_domain::get_R_size(*h_deltaR);
+                            const int R_size = inp.deepks_scf ? DeePKS_domain::get_R_size(*p_ham->get_V_delta_R())
+                                                              : 2 * DeePKS_domain::get_R_size(*phialpha[0]);
                             torch::Tensor overlap_out;
                             torch::Tensor iRmat;
-                            DeePKS_domain::prepare_phialpha_iRmat(nlocal, R_size, deepks_param, phialpha, ucell, orb, *ParaV, GridD, overlap_out, iRmat);
-                            const std::string file_overlap = PARAM.globalv.global_out_dir + "deepks_phialpha_r.npy";
+                            DeePKS_domain::prepare_phialpha_iRmat(
+                                nlocal, R_size, deepks_param, phialpha, ucell, orb, *ParaV, GridD, overlap_out, iRmat);
+                            const std::string file_overlap = get_filename("phialpha_r", label_type, iter, conv_esolver);
                             LCAO_deepks_io::save_tensor2npy<double>(file_overlap, overlap_out, rank);
-                            const std::string file_iRmat = PARAM.globalv.global_out_dir + "deepks_iRmat.npy";
+                            const std::string file_iRmat = get_filename("iRmat", label_type, iter, conv_esolver);
                             LCAO_deepks_io::save_tensor2npy<int>(file_iRmat, iRmat, rank);
                         }
                     }
@@ -640,20 +714,75 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
         }
 
         //================================================================================
-        // 6. Hk
+        // 6. deepks_grad: descriptor-gradient label intermediates
+        //================================================================================
+        if (inp.deepks_grad)
+        {
+            {
+                torch::Tensor dot_phialpha_hamilt; // Energy part of unit is Hartree here
+                DeePKS_domain::cal_phialpha_hamilt_proj<TR>(
+                    nlocal, nat, deepks_param, phialpha, *p_ham->getHR(), ucell, orb, *ParaV, GridD,
+                    dot_phialpha_hamilt);
+
+                const std::string file_dot_tot =
+                    get_filename("dot_phialpha_hamilt_tot", label_type, iter, conv_esolver);
+                LCAO_deepks_io::save_tensor2npy<TR>(file_dot_tot, dot_phialpha_hamilt, rank);
+                if (rank == 0)
+                {
+                    ofs_running << "Write file: " << ModuleBase::absolute_path_for_log(file_dot_tot) << '\n';
+                }
+
+                // Save the underlying functional at the same density, excluding the model.
+                if (inp.deepks_scf)
+                {
+                    torch::Tensor dot_phialpha_delta;
+                    DeePKS_domain::cal_phialpha_hamilt_proj<TR>(
+                        nlocal, nat, deepks_param, phialpha, *p_ham->get_V_delta_R(), ucell, orb, *ParaV, GridD,
+                        dot_phialpha_delta);
+                    dot_phialpha_hamilt -= dot_phialpha_delta;
+                }
+                const std::string file_dot_phialpha_hamilt =
+                    get_filename("dot_phialpha_hamilt", label_type, iter, conv_esolver);
+                LCAO_deepks_io::save_tensor2npy<TR>(file_dot_phialpha_hamilt, dot_phialpha_hamilt, rank);
+
+                if (gevdm.empty())
+                {
+                    DeePKS_domain::cal_gevdm(nat, deepks_param, pdm, gevdm);
+                }
+                // B^T B square matrix: (nat*des_per_atom, nat*des_per_atom)
+                // R_size: conservatively 2x the phialpha R extent to cover
+                // all dR2-dR1 differences produced by iterate_ad2.
+                const int btb_R_size = 2 * DeePKS_domain::get_R_size(*phialpha[0]);
+                torch::Tensor vdrpre_square;
+                DeePKS_domain::cal_vdrpre_square(
+                    nlocal, nat, btb_R_size, deepks_param, phialpha, gevdm, ucell, orb, *ParaV, GridD, vdrpre_square);
+                const std::string file_vdrpre_square = get_filename("vdrpre_square", label_type, iter, conv_esolver);
+                LCAO_deepks_io::save_tensor2npy<double>(file_vdrpre_square, vdrpre_square, rank);
+
+                {
+                    torch::Tensor gevdm_out;
+                    DeePKS_domain::prepare_gevdm(nat, deepks_param, orb, gevdm, gevdm_out);
+                    const std::string file_gevdm = get_filename("gevdm", label_type, iter, conv_esolver);
+                    LCAO_deepks_io::save_tensor2npy<double>(file_gevdm, gevdm_out, rank);
+                }
+            }
+        }
+
+        //================================================================================
+        // 7. Hk
         //================================================================================
 
-        if (PARAM.inp.deepks_v_delta > 0)
+        if (!inp.deepks_grad && inp.deepks_v_delta > 0)
         {
             std::vector<TH> h_tot(nks);
             DeePKS_domain::get_h_tot<TK, TH, TR>(*ParaV, p_ham, h_tot, nlocal, nks, 'H');
 
-            const std::string file_htot = get_filename("htot", PARAM.inp.deepks_out_labels, iter);
+            const std::string file_htot = get_filename("htot", label_type, iter, conv_esolver);
             LCAO_deepks_io::save_npy_h<TK, TH>(h_tot, file_htot, nlocal, nks, rank);
 
             if (output_base)
             {
-                if (PARAM.inp.deepks_scf)
+                if (inp.deepks_scf)
                 {
                     std::vector<TH> v_delta(nks);
                     std::vector<TH> h_base(nks);
@@ -665,26 +794,26 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                     DeePKS_domain::collect_h_mat<TK, TH>(*ParaV, *h_delta, v_delta, nlocal, nks);
 
                     // save v_delta and h_base
-                    const std::string file_hbase = get_filename("hbase", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_hbase = get_filename("hbase", label_type, iter, conv_esolver);
                     for (int ik = 0; ik < nks; ik++)
                     {
                         h_base[ik] = h_tot[ik] - v_delta[ik];
                     }
                     LCAO_deepks_io::save_npy_h<TK, TH>(h_base, file_hbase, nlocal, nks, rank);
 
-                    const std::string file_vdelta = get_filename("vdelta", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_vdelta = get_filename("vdelta", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_npy_h<TK, TH>(v_delta, file_vdelta, nlocal, nks, rank);
                 }
                 else // deepks_scf == 0
                 {
-                    const std::string file_hbase = get_filename("hbase", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_hbase = get_filename("hbase", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_npy_h<TK, TH>(h_tot, file_hbase, nlocal, nks, rank);
                 }
             }
 
             if (output_precalc)
             {
-                if (PARAM.inp.deepks_v_delta == 1) // v_delta_precalc storage method 1
+                if (inp.deepks_v_delta == 1) // v_delta_precalc storage method 1
                 {
                     torch::Tensor v_delta_precalc;
                     DeePKS_domain::cal_v_delta_precalc<TK>(nlocal,
@@ -720,15 +849,15 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                                 = torch::stack({v_delta_precalc, v_delta_precalc_mag}, v_delta_precalc.dim() - 1);
                         }
                     }
-                    const std::string file_vdpre = get_filename("vdpre", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_vdpre = get_filename("vdpre", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_tensor2npy<TK>(file_vdpre, v_delta_precalc, rank);
                 }
-                else if (PARAM.inp.deepks_v_delta == 2) // v_delta_precalc storage method 2
+                else if (inp.deepks_v_delta == 2) // v_delta_precalc storage method 2
                 {
                     torch::Tensor phialpha_out;
                     DeePKS_domain::prepare_phialpha<
                         TK>(nlocal, nat, nks, deepks_param, kvec_d, phialpha, ucell, orb, *ParaV, GridD, phialpha_out);
-                    const std::string file_phialpha = get_filename("phialpha", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_phialpha = get_filename("phialpha", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_tensor2npy<TK>(file_phialpha, phialpha_out, rank);
 
                     torch::Tensor gevdm_out;
@@ -742,7 +871,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                             gevdm_out = torch::stack({gevdm_out, gevdm_out_mag}, gevdm_out.dim() - 1);
                         }
                     }
-                    const std::string file_gevdm = get_filename("gevdm", PARAM.inp.deepks_out_labels, iter);
+                    const std::string file_gevdm = get_filename("gevdm", label_type, iter, conv_esolver);
                     LCAO_deepks_io::save_tensor2npy<double>(file_gevdm, gevdm_out, rank);
                 }
             }
@@ -754,15 +883,14 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
     // 7. atom.npy, box.npy, overlap.npy
     //================================================================================
 
-    if (((PARAM.inp.deepks_out_labels == 2) && is_after_scf)
-        || (PARAM.inp.deepks_out_freq_elec)) // need overlap when deepks_out_freq_elec
+    if (output_labels && ((label_type == 2 && is_after_scf) || inp.deepks_out_freq_elec > 0 || !conv_esolver))
     {
-        if (PARAM.inp.deepks_v_delta > 0)
+        if (inp.deepks_v_delta > 0)
         {
             // prepare for overlap.npy, very much like h_tot except for p_ham->getSk()
             std::vector<TH> s_tot(nks);
             DeePKS_domain::get_h_tot<TK, TH, TR>(*ParaV, p_ham, s_tot, nlocal, nks, 'S');
-            const std::string file_stot = get_filename("overlap", PARAM.inp.deepks_out_labels, iter);
+            const std::string file_stot = get_filename("overlap", label_type, iter, conv_esolver);
             LCAO_deepks_io::save_npy_h<TK, TH>(s_tot,
                                                file_stot,
                                                nlocal,
@@ -772,9 +900,9 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
         }
     }
 
-    if (is_after_scf) // don't need to output in multiple electronic steps
+    if (is_after_scf && conv_esolver) // don't need to output in multiple electronic steps
     {
-        if (PARAM.inp.deepks_out_labels == 2)
+        if (output_labels && label_type == 2)
         {
             // output atom.npy and box.npy
             torch::Tensor atom_out;
@@ -792,7 +920,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
         // 8. print, unittest
         //================================================================================
         /// print out deepks information to the screen
-        if (PARAM.inp.deepks_scf)
+        if (inp.deepks_scf)
         {
             DeePKS_domain::cal_e_delta_band(dm->get_dmk_vec(), *h_delta, nks, nspin, ParaV, e_delta_band);
             if (rank == 0)
@@ -806,7 +934,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(const double& etot,
                             << " = " << std::setprecision(8) << E_delta * ModuleBase::Ry_to_eV << " eV" << std::endl;
                 ofs_running << " -----------------------------------------------" << std::endl;
             }
-            if (PARAM.inp.deepks_out_unittest)
+            if (inp.deepks_out_unittest)
             {
                 LCAO_deepks_io::print_dm(nks,
                                           PARAM.globalv.nlocal,

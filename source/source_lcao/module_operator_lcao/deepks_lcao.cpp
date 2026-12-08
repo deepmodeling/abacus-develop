@@ -1,4 +1,5 @@
 #include "deepks_lcao.h"
+#include "source_base/omp_thread_guard.h"
 
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -148,6 +149,7 @@ void hamilt::DeePKS<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
 #ifdef __MLALGO
     ModuleBase::TITLE("DeePKS", "contributeHR");
     ModuleBase::timer::start("DeePKS", "contributeHR");
+    const ModuleBase::OmpThreadGuard thread_guard;
     // if DM changed, HR of DeePKS need to refresh.
     // the judgement is based on the status of HR in ld
     // this operator should be informed that DM has changed and HR need to recalculate.

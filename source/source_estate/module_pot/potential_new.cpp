@@ -136,17 +136,18 @@ void Potential::allocate()
         this->vofk_smooth.create(nspin, nrxx_smooth);
         ModuleBase::Memory::record("Pot::vofk_smooth", sizeof(double) * nspin * nrxx_smooth);
     }
+    const int vofk_size = this->vofk_smooth.nr * this->vofk_smooth.nc;
     if (use_gpu_)
     {
         if (PARAM.globalv.has_float_data)
         {
             resmem_sd_op()(s_veff_smooth, nspin * nrxx_smooth);
-            resmem_sd_op()(s_vofk_smooth, nspin * nrxx_smooth);
+            resmem_sd_op()(s_vofk_smooth, vofk_size);
         }
         if (PARAM.globalv.has_double_data)
         {
             resmem_dd_op()(d_veff_smooth, nspin * nrxx_smooth);
-            resmem_dd_op()(d_vofk_smooth, nspin * nrxx_smooth);
+            resmem_dd_op()(d_vofk_smooth, vofk_size);
         }
     }
     else
@@ -154,7 +155,7 @@ void Potential::allocate()
         if (PARAM.globalv.has_float_data)
         {
             resmem_sh_op()(s_veff_smooth, nspin * nrxx_smooth, "POT::sveff_smooth");
-            resmem_sh_op()(s_vofk_smooth, nspin * nrxx_smooth, "POT::svofk_smooth");
+            resmem_sh_op()(s_vofk_smooth, vofk_size, "POT::svofk_smooth");
         }
         if (PARAM.globalv.has_double_data)
         {
@@ -448,6 +449,29 @@ std::vector<SolventGridField> Potential::sol_out_fields() const
         component->add_sol_fields(fields);
     }
     return fields;
+}
+
+void Potential::td_field_energy(const Charge &charge, double *electronic, double *ionic) const
+{
+    *electronic = 0.0;
+    *ionic = 0.0;
+    for (const PotBase *component : components)
+    {
+        double component_elec = 0.0;
+        double component_ion = 0.0;
+        component->field_energy(charge, &component_elec, &component_ion);
+        *electronic += component_elec;
+        *ionic += component_ion;
+    }
+}
+
+void Potential::td_field_force(const UnitCell &cell, ModuleBase::matrix *force) const
+{
+    force->zero_out();
+    for (const PotBase *component : components)
+    {
+        component->add_field_force(cell, force);
+    }
 }
 
 } // namespace elecstate

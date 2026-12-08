@@ -65,8 +65,6 @@ out_dos                        0 #output energy and dos
 out_ldos                       1 #output local density of states, second parameter controls the precision
 out_band                       0 #output energy and band structure
 out_proj_band                  FaLse #output projected band structure
-restart_save                   f #print to disk every step for restart
-restart_load                   F #restart from disk
 read_file_dir                  auto #directory of files for reading
 nx                             0 #number of points along x axis for FFT grid
 ny                             0 #number of points along y axis for FFT grid
@@ -213,7 +211,7 @@ cal_syns                       0 #calculate asynchronous overlap matrix to outpu
 dmax                           0.01 #maximum displacement of all atoms in one step (bohr)
 md_tolerance                   100 #tolerance for velocity rescaling (K)
 md_pmode                       iso #NPT ensemble mode: iso, aniso, tri
-md_pcouple                     none #whether couple different components: xyz, xy, yz, xz, none
+md_pcouple                     xyz #whether couple different components: xyz, xy, yz, xz, none
 md_pchain                      1 #num of thermostats coupled with barostat
 md_pfirst                      -1 #initial target pressure
 md_plast                       -1 #final target pressure
@@ -363,7 +361,7 @@ of_vw_weight                   1 #weight of vW KEDF
 of_wt_alpha                    0.833333 #parameter alpha of WT KEDF
 of_wt_beta                     0.833333 #parameter beta of WT KEDF
 of_wt_rho0                     1 #the average density of system, used in WT KEDF, in Bohr^-3
-of_hold_rho0                   0 #If set to 1, the rho0 will be fixed even if the volume of system has changed, it will be set to 1 automaticly if of_wt_rho0 is not zero
+of_hold_rho0                   1 #If set to 1, the rho0 will be fixed even if the volume of system has changed, it will be set to 1 automaticly if of_wt_rho0 is not zero
 of_full_pw                     0 #If set to 1, ecut will be ignored when collect planewaves, so that all planewaves will be used
 of_full_pw_dim                 0 #If of_full_pw = true, dimention of FFT is testricted to be (0) either odd or even; (1) odd only; (2) even only
 of_read_kernel                 0 #If set to 1, the kernel of WT KEDF will be filled from file of_kernel_file, not from formula. Only usable for WT KEDF

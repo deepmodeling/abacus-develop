@@ -86,7 +86,10 @@ bool ModuleIO::write_hcontainer_csr(const std::string& fname,
                                      const std::string& label,
                                      const std::string& representation_note,
                                      const double efermi_eV,
-                                     const bool has_efermi)
+                                     const bool has_efermi,
+                                     const bool write_empty,
+                                     const double value_scale,
+                                     const double sparse_threshold)
 {
     std::ofstream ofs;
     // The first written step of a run (or a single-point SCF) truncates the
@@ -103,24 +106,20 @@ bool ModuleIO::write_hcontainer_csr(const std::string& fname,
     }
     ModuleIO::detail::check_output_file_open(ofs, fname, "ModuleIO::write_hcontainer_csr");
 
+    hamilt::Output_HContainer<TR> writer(mat_serial, ofs, value_scale, sparse_threshold, precision);
+    const std::size_t count = writer.get_written_R_count(write_empty);
+    if (count > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_hcontainer_csr", "CSR R-block count exceeds integer range.");
+    }
     const std::string description = " # print " + label + " matrix in real space " + label + "(R)";
+    const int nbasis = mat_serial->get_nbasis();
+    const int number_of_R = static_cast<int>(count);
     const ModuleIO::detail::CsrTextHeader header = {
-        istep + 1,
-        description,
-        nspin,
-        ispin + 1,
-        mat_serial->get_nbasis(),
-        static_cast<int>(mat_serial->size_R_loop()),
-        ucell,
-        representation_note,
-        has_efermi,
-        efermi_eV,
-        false};
+        istep + 1, description, nspin, ispin + 1, nbasis, number_of_R, ucell,
+        representation_note, has_efermi, efermi_eV, false, ""};
     ModuleIO::detail::write_csr_text_header(ofs, header);
-
-    const double sparse_threshold = 1e-10;
-    hamilt::Output_HContainer<TR> out(mat_serial, ofs, sparse_threshold, precision);
-    out.write();
+    writer.write(write_empty);
     // close() flushes the buffer; checking good() afterwards lets the caller
     // detect a disk-full or quota failure that the destructor would swallow.
     ofs.close();
@@ -305,6 +304,8 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
                           const elecstate::Efermi& eferm,
                           std::ofstream& ofs_running)
 {
+    const double unit_conversion = 1.0;
+    const double sparse_threshold = 1e-10;
     if (out_type != 1 && out_type != 2)
     {
         ModuleBase::WARNING_QUIT("ModuleIO::write_hsr", "out_type must be 1 or 2");
@@ -346,7 +347,8 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
             {
                 const double efermi_eV = eferm.get_efval(ispin) * ModuleBase::Ry_to_eV;
                 write_hcontainer_csr(
-                    fname, ucell, precision, &hr_serial, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true);
+                    fname, ucell, precision, &hr_serial, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true,
+                    false, unit_conversion, sparse_threshold);
             }
             ModuleIO::write_matrix_notice(ofs_running, "H(R)", ispin, nspin, fname);
         }
@@ -377,7 +379,8 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
             else
             {
                 write_hcontainer_csr(
-                    fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false);
+                    fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false,
+                    false, unit_conversion, sparse_threshold);
             }
             ModuleIO::write_matrix_notice(ofs_running, "S(R)", fname);
         }
@@ -387,10 +390,10 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
 // Explicit instantiations
 template bool ModuleIO::write_hcontainer_csr<double>(
     const std::string&, const UnitCell*, const int,
-    hamilt::HContainer<double>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool);
+    hamilt::HContainer<double>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool, const bool, const double, const double);
 template bool ModuleIO::write_hcontainer_csr<std::complex<double>>(
     const std::string&, const UnitCell*, const int,
-    hamilt::HContainer<std::complex<double>>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool);
+    hamilt::HContainer<std::complex<double>>*, const int, const bool, const int, const int, const std::string&, const std::string&, const double, const bool, const bool, const double, const double);
 
 template void ModuleIO::write_hcontainer_csr_binary<double>(
     const std::string&, hamilt::HContainer<double>*, const int, const bool);

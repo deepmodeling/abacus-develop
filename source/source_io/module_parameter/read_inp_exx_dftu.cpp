@@ -62,6 +62,23 @@ void ReadInput::item_exx()
         this->add_item(item);
     }
     {
+        Input_Item item("init_exx");
+        item.annotation = "read the EXX Hamiltonian Hexx(R) and E_exx from a CSR file";
+        item.category = "Exact Exchange (Common)";
+        item.type = "String";
+        item.description = R"(This variable controls whether the exact-exchange Hamiltonian matrix Hexx(R) and the corresponding EXX energy are read back from a previously written CSR file, so that a new SCF run can skip rebuilding Hexx(R) in the first outer loop.
+
+* none: do not read Hexx(R) from file.
+* file: read hrs{is}_exx.csr (one file per spin channel, is = 1, 2, ...) from the directory specified by read_file_dir, together with the E_exx value embedded in the CSR header. The calculation stops with an error if the file or the E_exx field is missing. Only available for LCAO calculations with exact exchange, and it is the read counterpart of out_mat_exx = 1.
+  * out_app_flag = 0: the fixed file name is written and holds a single frame, so it can be read directly.
+  * out_app_flag = 1: the fixed file name is kept, but later ionic steps are appended to it, so init_exx = file rejects a multi-frame file; provide a single-frame copy instead.
+  * out_app_flag = 2: a numbered hrs{is}g{step}_exx.csr is written and the fixed file name is absent; copy or rename the desired frame to hrs{is}_exx.csr.)";
+        item.default_value = "none";
+        read_sync_string(input.init_exx);
+        item.domain.set_choices({"none", "file"});
+        this->add_item(item);
+    }
+    {
         Input_Item item("exx_erfc_alpha");
         item.annotation = "fraction of exchange erfc(wr)/r in hybrid functionals";
         item.category = "Exact Exchange (Common)";
@@ -173,13 +190,6 @@ void ReadInput::item_exx()
 * True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
         item.default_value = "True";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.esolver_type == "tddft" && para.input.exx_separate_loop)
-            {
-                GlobalV::ofs_running << "For RT-TDDFT with hybrid functionals, only exx_separate_loop = 0 is supported" << std::endl;
-                para.input.exx_separate_loop = false;
-            }
-        };
         read_sync_bool(input.exx_separate_loop);
         this->add_item(item);
     }
@@ -500,6 +510,7 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_singularity_correction");
+        item.add_requirement("exx_singularity_correction==limits and basis_type==pw", "exx_gamma_extra==false");
         item.annotation = "set the scheme of Coulomb singularity correction";
         item.category = "Exact Exchange (Common)";
         item.type = "String";
@@ -513,7 +524,7 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
         item.default_value = "default";
         item.unit = "";
         read_sync_string(input.exx_singularity_correction);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.exx_singularity_correction == "default")
             {  
                 std::string& dft_functional = para.input.dft_functional;
@@ -544,17 +555,6 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
                     para.input.exx_singularity_correction = "limits";
                 }
             }
-            if (para.input.basis_type == "pw" && para.input.exx_singularity_correction == "limits")
-            {
-                const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator gamma_item = std::find_if(this->input_lists.begin(), this->input_lists.end(),
-                    [](const std::pair<std::string, Input_Item>& entry) {
-                        return entry.first == "exx_gamma_extra";
-                    });
-                if (gamma_item != this->input_lists.end() && !gamma_item->second.is_read())
-                {
-                    para.input.exx_gamma_extra = false;
-                }
-            }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::string& scheme = para.input.exx_singularity_correction;
@@ -571,10 +571,10 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
                     {
                         has_fock = has_fock || std::stod(alpha) != 0.0;
                     }
-                    if (has_fock || para.input.exx_gamma_extra)
+                    if (has_fock)
                     {
                         ModuleBase::WARNING_QUIT("ReadInput",
-                            "PW limits requires screened exchange and exx_gamma_extra=false");
+                            "PW limits requires screened exchange");
                     }
                 }
             }
@@ -653,9 +653,6 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         item.unit = "";
         item.set_availability("symmetry==1 and (dft_functional in [hse, hf, pbe0, scan0] or (basis_type==lcao and rpa==true))");
         read_sync_bool(input.exx_symmetry_realspace);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry != "1") { para.input.exx_symmetry_realspace = false; }
-            };
         this->add_item(item);
     }
     {

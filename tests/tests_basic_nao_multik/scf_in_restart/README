@@ -1,0 +1,3 @@
+Test init_chg=file: continue LCAO scf from a saved charge density file.
+System Al4 (4 atoms); calc=scf, symmetry=1, force, stress, ecutwfc=20, Gamma 2x2x2.
+Files - refs: result.ref.

@@ -59,7 +59,7 @@ class NHC_test : public testing::Test
         decomp.init(ModuleBase::world_comm_domain(), mdcell.latvec(), mdcell.lat0(), 0.0, 0.0);
         p_esolver->before_all_runners(mdcell, inp);
         mdrun = new Nose_Hoover(inp.mdp, inp.cal_stress, inp.init_vel, /*my_rank=*/0, mdcell);
-        mdrun->setup(p_esolver, readin_dir, decomp);
+        mdrun->setup(p_esolver, decomp);
     }
 
     void TearDown()
@@ -76,7 +76,7 @@ class NHC_test : public testing::Test
         inp.mdp.md_plast = 0.0;
         Nose_Hoover nhc(inp.mdp, inp.cal_stress, inp.init_vel, 0, mdcell);
         MD_base &runner = nhc;
-        runner.setup(p_esolver, readin_dir, decomp);
+        runner.setup(p_esolver, decomp);
         for (LocalAtom &atom : mdcell.owned_atoms())
         {
             atom.vel.set(0.0, 0.0, 0.0);
@@ -183,6 +183,36 @@ TEST_F(NHC_test, setup)
     EXPECT_NEAR(mdrun->stress(2, 2), 1.6060561926126463e-06, doublethreshold);
 }
 
+TEST_F(NHC_test, BarostatChainDoesNotDependOnParticleThermostatFrequency)
+{
+    MDCell alternate_cell = Setcell::setup_mdcell(ucell);
+    DomainDecomposition alternate_decomp;
+    const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
+    alternate_decomp.init(domain, alternate_cell.latvec(), alternate_cell.lat0(), 0.0, 0.0);
+    p_esolver->before_all_runners(alternate_cell, inp);
+
+    MD_para alternate_parameters = inp.mdp;
+    alternate_parameters.md_tfreq *= 2.0;
+    Nose_Hoover alternate(alternate_parameters, inp.cal_stress, inp.init_vel, 0, alternate_cell);
+    MD_base& alternate_run = alternate;
+    alternate_run.setup(p_esolver, alternate_decomp);
+
+    const std::string log_file = testing::TempDir() + "nhc_barostat_chain.log";
+    std::ofstream running_log(log_file.c_str());
+    ASSERT_TRUE(running_log.good());
+    mdrun->first_half(running_log);
+    alternate_run.first_half(running_log);
+
+    const Nose_Hoover* full_chain = dynamic_cast<const Nose_Hoover*>(mdrun);
+    ASSERT_NE(full_chain, nullptr);
+    for (int m = 0; m < inp.mdp.md_pchain; ++m)
+    {
+        EXPECT_NEAR(full_chain->get_v_peta()[m], alternate.get_v_peta()[m], 1.0e-12);
+    }
+    running_log.close();
+    EXPECT_EQ(std::remove(log_file.c_str()), 0);
+}
+
 TEST_F(NHC_test, first_half)
 {
     mdrun->first_half(GlobalV::ofs_running);
@@ -269,13 +299,13 @@ TEST_F(NHC_test, write_restart)
     EXPECT_THAT(output_str, testing::HasSubstr("-0.00658882   -0.0304055   -0.0188618   -0.0175663   "));
     getline(ifs, output_str);
     EXPECT_THAT(
-        output_str, testing::HasSubstr("0.583152   -0.106519   -0.895936   -0.634424   0.627532   -0.473422   "));
+        output_str, testing::HasSubstr("0.0139364   -0.00254565   -0.0214115   -0.0151617   0.0149971   -0.011314   "));
     getline(ifs, output_str);
     EXPECT_THAT(output_str, testing::HasSubstr("4"));
     getline(ifs, output_str);
-    EXPECT_THAT(output_str, testing::HasSubstr("-6.08823   -0.525329   0.121814   4771.79   "));
+    EXPECT_THAT(output_str, testing::HasSubstr("-1.67084   1.24657   0.245237   -0.381581   "));
     getline(ifs, output_str);
-    EXPECT_THAT(output_str, testing::HasSubstr("255.853   -0.266732   0   226.197   "));
+    EXPECT_THAT(output_str, testing::HasSubstr("-0.0105736   0.0450664   0.0585341   0.00205727   "));
     ifs.close();
 }
 
@@ -296,20 +326,20 @@ TEST_F(NHC_test, restart)
     EXPECT_EQ(nhc->get_v_eta()[1], -0.0304055);
     EXPECT_EQ(nhc->get_v_eta()[2], -0.0188618);
     EXPECT_EQ(nhc->get_v_eta()[3], -0.0175663);
-    EXPECT_EQ(nhc->get_v_omega()[0], 0.583152);
-    EXPECT_EQ(nhc->get_v_omega()[1], -0.106519);
-    EXPECT_EQ(nhc->get_v_omega()[2], -0.895936);
-    EXPECT_EQ(nhc->get_v_omega()[3], -0.634424);
-    EXPECT_EQ(nhc->get_v_omega()[4], 0.627532);
-    EXPECT_EQ(nhc->get_v_omega()[5], -0.473422);
-    EXPECT_EQ(nhc->get_peta()[0], -6.08823);
-    EXPECT_EQ(nhc->get_peta()[1], -0.525329);
-    EXPECT_EQ(nhc->get_peta()[2], 0.121814);
-    EXPECT_EQ(nhc->get_peta()[3], 4771.79);
-    EXPECT_EQ(nhc->get_v_peta()[0], 255.853);
-    EXPECT_EQ(nhc->get_v_peta()[1], -0.266732);
-    EXPECT_EQ(nhc->get_v_peta()[2], 0);
-    EXPECT_EQ(nhc->get_v_peta()[3], 226.197);
+    EXPECT_EQ(nhc->get_v_omega()[0], 0.0139364);
+    EXPECT_EQ(nhc->get_v_omega()[1], -0.00254565);
+    EXPECT_EQ(nhc->get_v_omega()[2], -0.0214115);
+    EXPECT_EQ(nhc->get_v_omega()[3], -0.0151617);
+    EXPECT_EQ(nhc->get_v_omega()[4], 0.0149971);
+    EXPECT_EQ(nhc->get_v_omega()[5], -0.011314);
+    EXPECT_EQ(nhc->get_peta()[0], -1.67084);
+    EXPECT_EQ(nhc->get_peta()[1], 1.24657);
+    EXPECT_EQ(nhc->get_peta()[2], 0.245237);
+    EXPECT_EQ(nhc->get_peta()[3], -0.381581);
+    EXPECT_EQ(nhc->get_v_peta()[0], -0.0105736);
+    EXPECT_EQ(nhc->get_v_peta()[1], 0.0450664);
+    EXPECT_EQ(nhc->get_v_peta()[2], 0.0585341);
+    EXPECT_EQ(nhc->get_v_peta()[3], 0.00205727);
 }
 
 TEST_F(NHC_test, print_md)

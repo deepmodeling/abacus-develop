@@ -204,15 +204,23 @@ TYPED_TEST(DavSubspaceTest, MixedConvergedBandsAndOverlap)
 {
     if (test_nproc > 1 && !std::is_same<TypeParam, std::complex<double>>::value) { GTEST_SKIP(); }
     const int dim = 10;
-    std::vector<TypeParam> psi(3 * dim, 0);
-    if (test_rank == 0)
+    const int psi_size = 3 * dim;
+    // Scaling H and S together preserves eigenvalues and the condition number of S.
+    // Exact-band residuals must not become duplicate correction directions.
+    const double overlap_scales[] = {4, 5, 8};
+    for (const double overlap : overlap_scales)
     {
-        psi[0] = 0.5;
-        psi[dim + 1] = 0.4;
-        psi[dim + 3] = 0.3;
-        psi[2 * dim + 2] = 0.5;
+        SCOPED_TRACE(overlap);
+        std::vector<TypeParam> psi(psi_size, 0);
+        if (test_rank == 0)
+        {
+            psi[0] = 0.5;
+            psi[dim + 1] = 0.4;
+            psi[dim + 3] = 0.3;
+            psi[2 * dim + 2] = 0.5;
+        }
+        solve_and_check(3, dim, dim, psi, overlap, 1, 1e-6, 2e-5);
     }
-    solve_and_check(3, dim, dim, psi, 4, 1, 1e-6, 2e-5);
 }
 
 TEST(DavSubspace, TinyPositiveResidual)
@@ -438,6 +446,27 @@ TEST(DavSubspaceDeathTest, NonfiniteDirection)
     EXPECT_EXIT(check_breakdown(std::numeric_limits<double>::quiet_NaN()),
                 testing::ExitedWithCode(1),
                 "unusable preconditioned direction; band=2, k-point=7.*residual_norm=.*direction_norm=nan");
+}
+
+void construct_with_too_small_basis()
+{
+    const int dim = 19;
+    std::vector<double> precondition(dim, 1.0);
+#ifdef __MPI
+    const hsolver::diag_comm_info comm(POOL_WORLD, test_rank, test_nproc);
+#else
+    const hsolver::diag_comm_info comm(test_rank, test_nproc);
+#endif
+    std::cout.rdbuf(std::cerr.rdbuf());
+    hsolver::Diago_DavSubspace<std::complex<double>, TestDevice> solver(precondition, 10, dim, 4, 1e-12, 30, comm, 0, 0);
+}
+
+TEST(DavSubspaceDeathTest, SubspaceExceedsBasisSize)
+{
+    if (test_nproc > 1) { GTEST_SKIP(); }
+    EXPECT_EXIT(construct_with_too_small_basis(),
+                testing::ExitedWithCode(1),
+                "dav_subspace requires pw_diag_ndim x nbands = 40 plane-wave basis functions, but only 19 are available");
 }
 #endif
 } // namespace

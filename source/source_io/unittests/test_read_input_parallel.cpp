@@ -7,8 +7,8 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
-#include <map>
 #include <limits>
+#include <map>
 
 // #ifdef __MPI
 #include "mpi.h"
@@ -357,8 +357,6 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.td_edm, 0);
     EXPECT_DOUBLE_EQ(param.inp.cell_factor, 1.2);
     EXPECT_EQ(param.inp.out_mul, 0);
-    EXPECT_FALSE(param.inp.restart_save);
-    EXPECT_FALSE(param.inp.restart_load);
     EXPECT_FALSE(param.inp.test_skip_ewald);
     EXPECT_EQ(param.inp.dft_plus_u, 0);
     EXPECT_FALSE(param.inp.yukawa_potential);
@@ -497,8 +495,7 @@ TEST_F(InputParaTest, OccMatLegacyAlias)
     // init_occ_mat is the current name of the former omc parameter: omc
     // alone must still drive the occupation-matrix initialization, and
     // when both keywords are present the new name takes precedence.
-    const char* input_cases[3]
-        = {"INPUT_PARAMETERS\n"
+    const char *input_cases[3] = {"INPUT_PARAMETERS\n"
            "stru_file    ./support/STRU\n"
            "omc          2\n",
            "INPUT_PARAMETERS\n"
@@ -542,7 +539,7 @@ TEST_F(InputParaTest, GgaGradAcceptedRange)
 {
     ModuleIO::ReadInput readinput(0);
     bool found = false;
-    for (const std::pair<std::string, ModuleIO::Input_Item>& entry: readinput.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : readinput.get_input_lists())
     {
         if (entry.first != "gga_grad")
         {
@@ -558,7 +555,7 @@ TEST_F(InputParaTest, GgaGradAcceptedRange)
             EXPECT_EQ(param.inp.gga_grad, mode);
             EXPECT_TRUE(item.domain.validate_resolved(item.label, {{item.label, item.domain.value(param)}}).empty());
         }
-        for (const int mode: {-1, 3})
+        for (const int mode : {-1, 3})
         {
             Parameter param;
             item.str_values = {std::to_string(mode)};
@@ -581,7 +578,9 @@ TEST_F(InputParaTest, TypedTDFieldLists)
 
     EXPECT_THAT(param.inp.td_ttype, testing::ElementsAre(4, 0, 1, 2, 3, 0, 4, 1, 2, 3));
     EXPECT_THAT(param.inp.td_vext_dire, testing::ElementsAre(1, 2, 3, 1, 2, 3, 1, 2, 3, 1));
-    EXPECT_THAT(param.inp.td_efield_amp, testing::ElementsAre(0.05, 0.04, 0.025, 0.015, 0.01, -0.03, -0.04, -0.02, -0.018, -0.012));
+    EXPECT_THAT(
+        param.inp.td_efield_amp,
+        testing::ElementsAre(0.05, 0.04, 0.025, 0.015, 0.01, -0.03, -0.04, -0.02, -0.018, -0.012));
     EXPECT_THAT(param.inp.td_gauss_freq, testing::ElementsAre(0.7, -1.1));
     EXPECT_THAT(param.inp.td_trape_t1, testing::ElementsAre(1.0, 2.0));
     EXPECT_THAT(param.inp.td_trigo_freq1, testing::ElementsAre(0.9, -1.4));
@@ -598,6 +597,7 @@ Input_para dipole_input()
 {
     Input_para input;
     input.esolver_type = "tddft";
+    input.exx_separate_loop = false;
     input.basis_type = "lcao";
     input.calculation = "md";
     input.mdp.md_nstep = 1;
@@ -622,30 +622,48 @@ TEST(PeriodicDipoleInput, ValidAndLegacy)
 
 TEST(PeriodicDipoleInput, RejectUnsupportedAndMalformedInputs)
 {
-    const std::vector<std::function<void(Input_para&)>> changes = {
-        [](Input_para& input) { input.td_ttype = {0, 0}; },
-        [](Input_para& input) { input.td_dipole_moment.clear(); },
-        [](Input_para& input) { input.td_stype = 0; },
-        [](Input_para& input) { input.td_dipole_position.pop_back(); },
-        [](Input_para& input) { input.td_dipole_width.clear(); },
-        [](Input_para& input) { input.td_dipole_width[0] = 0.0; },
-        [](Input_para& input) { input.td_dipole_width[0] = -1.0; },
-        [](Input_para& input) { input.td_dipole_position[0] = std::numeric_limits<double>::infinity(); },
-        [](Input_para& input) { input.td_stype = 1; },
-        [](Input_para& input) { input.td_stype = 2; },
-        [](Input_para& input) { input.init_vecpot = true; },
-        [](Input_para& input) { input.basis_type = "unsupported"; },
-        [](Input_para& input) { input.mdp.md_nstep = 2; },
-        [](Input_para& input) { input.mdp.md_restart = true; },
-        [](Input_para& input) { input.cal_stress = true; },
-        [](Input_para& input) { input.symmetry = "0"; },
-        [](Input_para& input) { input.symmetry = "1"; }
-    };
+    const std::vector<std::function<void(Input_para &)>> changes = {[](Input_para &input) { input.td_ttype = {0, 0}; },
+        [](Input_para &input) { input.td_dipole_moment.clear(); }, [](Input_para &input) { input.td_stype = 0; },
+        [](Input_para &input) { input.td_dipole_position.pop_back(); }, [](Input_para &input)
+        { input.td_dipole_width.clear(); }, [](Input_para &input) { input.td_dipole_width[0] = 0.0; },
+        [](Input_para &input) { input.td_dipole_width[0] = -1.0; },
+        [](Input_para &input) { input.td_dipole_position[0] = std::numeric_limits<double>::infinity(); },
+        [](Input_para &input) { input.td_stype = 1; }, [](Input_para &input) { input.td_stype = 2; }};
     for (std::size_t i = 0; i < changes.size(); ++i)
     {
         Input_para input = dipole_input();
         changes[i](input);
         EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "") << "case " << i;
+    }
+
+    const ModuleIO::ReadInput reader(0);
+    const std::vector<std::string> setup_labels = {"init_vecpot", "esolver_type"};
+    const std::vector<std::function<void(Input_para &)>> setup_changes = {[](Input_para &input)
+        { input.init_vecpot = true; }, [](Input_para &input) { input.basis_type = "unsupported"; }};
+    for (std::size_t i = 0; i < setup_changes.size(); ++i)
+    {
+        const ModuleIO::InputDomain *domain = nullptr;
+        for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
+        {
+            if (entry.first == setup_labels[i])
+            {
+                domain = &entry.second.domain;
+            }
+        }
+        ASSERT_NE(domain, nullptr);
+        Input_para input = dipole_input();
+        setup_changes[i](input);
+        const ModuleIO::InputValues values = {{"td_stype", ModuleIO::InputValue(input.td_stype)},
+            {"basis_type", ModuleIO::InputValue(input.basis_type)},
+            {"esolver_type", ModuleIO::InputValue(input.esolver_type)},
+            {"exx_separate_loop", ModuleIO::InputValue(input.exx_separate_loop)},
+            {"init_vecpot", ModuleIO::InputValue(input.init_vecpot)},
+            {"calculation", ModuleIO::InputValue(input.calculation)}};
+        const std::string expected = setup_labels[i] == "esolver_type"
+                                         ? "Requires calculation==md and basis_type in [pw, lcao]."
+                                         : "Requires esolver_type==tddft and td_stype in [1, 2].";
+        const std::string diagnostic = domain->validate_requirements(setup_labels[i], values);
+        EXPECT_THAT(diagnostic, testing::HasSubstr(expected)) << "case " << i;
     }
 }
 
@@ -655,15 +673,15 @@ TEST_F(InputParaTest, TDFieldStructureErrors)
 {
     struct InvalidCase
     {
-        const char* name;
-        std::function<void(Input_para&)> mutate;
+        const char *name;
+        std::function<void(Input_para &)> mutate;
     };
 
-    const std::vector<InvalidCase> cases = {{"missing", [](Input_para& input) { input.td_efield_amp.clear(); }},
-                                            {"extra", [](Input_para& input) { input.td_gauss_freq.push_back(1.0); }},
-                                            {"field count", [](Input_para& input) { input.td_ttype.push_back(0); }}};
+    const std::vector<InvalidCase> cases = {{"missing", [](Input_para &input) { input.td_efield_amp.clear(); }},
+        {"extra", [](Input_para &input) { input.td_gauss_freq.push_back(1.0); }},
+        {"field count", [](Input_para &input) { input.td_ttype.push_back(0); }}};
 
-    for (const InvalidCase& invalid_case: cases)
+    for (const InvalidCase &invalid_case : cases)
     {
         Input_para input;
         input.td_vext = true;
@@ -707,7 +725,8 @@ TEST_F(InputParaTest, DiagoProc)
 
 // comment out this part of tests, since Parameter is in another directory now, mohan 2025-05-18
 // besides, the following tests will cause strange error in MPI_Finalize()
-// I tried the following modification, it worked well in my own environment, but not in the Github test, Xinyuan 2025-05-25
+// I tried the following modification, it worked well in my own environment, but not in the Github test, Xinyuan
+// 2025-05-25
 /*
 TEST_F(InputParaTest, Check)
 {
@@ -755,7 +774,7 @@ TEST_F(InputParaTest, Check)
 }
 */
 
-int main(int argc, char** argv)
+int main(int argc, char **argv)
 {
     MPI_Init(&argc, &argv);
     testing::InitGoogleTest(&argc, argv);
@@ -772,13 +791,13 @@ TEST_F(InputParaTest, ExternalLRKernelRejectsForces)
 {
     ModuleIO::ReadInput readinput(0);
     std::map<std::string, ModuleIO::Input_Item> lists;
-    for (const std::pair<std::string, ModuleIO::Input_Item>& entry: readinput.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : readinput.get_input_lists())
     {
         lists.emplace(entry.first, entry.second);
     }
     const ModuleIO::Input_Item item = lists.at("lr_init_xc_kernel");
-    const auto set = [&lists](Parameter& param, const std::string& key,
-                             const std::vector<std::string>& values) {
+    const auto set = [&lists](Parameter &param, const std::string &key, const std::vector<std::string> &values)
+    {
         ModuleIO::Input_Item input = lists.at(key);
         input.str_values = values;
         input.read_value(input, param);
@@ -805,20 +824,20 @@ TEST_F(InputParaTest, RemovedElpaZSolverIsRejected)
 {
     ModuleIO::ReadInput readinput(0);
     std::map<std::string, ModuleIO::Input_Item> lists;
-    for (const std::pair<std::string, ModuleIO::Input_Item>& entry: readinput.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : readinput.get_input_lists())
     {
         lists.emplace(entry.first, entry.second);
     }
     ModuleIO::Input_Item item = lists.at("lr_grad_solver");
     Parameter param;
-    for (const char* const& solver : {"cg", "lapack"})
+    for (const char *const &solver : {"cg", "lapack"})
     {
         item.str_values = {solver};
         item.read_value(item, param);
         item.check_value(item, param);
     }
 #ifdef __MPI
-    for (const char* const& solver : {"scalapack", "scalapack_chol"})
+    for (const char *const &solver : {"scalapack", "scalapack_chol"})
     {
         item.str_values = {solver};
         item.read_value(item, param);
@@ -833,22 +852,23 @@ TEST_F(InputParaTest, RemovedElpaZSolverIsRejected)
 TEST_F(InputParaTest, OutDosNpy)
 {
     ModuleIO::ReadInput reader(0);
-    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& entries = reader.get_input_lists();
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>> &entries = reader.get_input_lists();
     std::map<std::string, ModuleIO::Input_Item> items(entries.begin(), entries.end());
     Parameter param;
-    std::function<void(const std::string&, const std::string&)> set = [&](const std::string& key,
-                                                                         const std::string& value) {
-        ModuleIO::Input_Item& item = items.at(key);
+    std::function<void(const std::string &, const std::string &)> set =
+        [&](const std::string &key, const std::string &value)
+    {
+        ModuleIO::Input_Item &item = items.at(key);
         item.str_values = {value};
         item.read_value(item, param);
     };
-    const ModuleIO::Input_Item& output = items.at("out_dos");
+    const ModuleIO::Input_Item &output = items.at("out_dos");
     EXPECT_EQ(param.inp.out_dos[0], 0);
 
     set("basis_type", "lcao");
     set("out_dos", "2");
     ASSERT_EQ(param.inp.out_dos[0], 2);
-    for (const char* calculation : {"scf", "nscf"})
+    for (const char *calculation : {"scf", "nscf"})
     {
         set("calculation", calculation);
         output.check_value(output, param);
@@ -865,33 +885,124 @@ TEST_F(InputParaTest, OutDosNpy)
     output.check_value(output, param);
 }
 
-
 TEST_F(InputParaTest, OpticalGaugeCanDisableSpectrum)
 {
     ModuleIO::ReadInput readinput(0);
     std::map<std::string, ModuleIO::Input_Item> lists;
-    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : readinput.get_input_lists())
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : readinput.get_input_lists())
     {
         lists.emplace(entry.first, entry.second);
     }
     ModuleIO::Input_Item item = lists.at("abs_gauge");
     Parameter param;
-    for (const char* const& gauge : {"velocity", "length", "none"})
+    for (const char *const &gauge : {"velocity", "length", "none"})
     {
         item.str_values = {gauge};
         item.read_value(item, param);
         item.check_value(item, param);
         EXPECT_EQ(param.inp.abs_gauge, gauge);
     }
-    item.str_values = {"invalid"};
-    item.read_value(item, param);
-    EXPECT_EXIT(item.check_value(item, param), testing::ExitedWithCode(1), "");
+    const auto error = item.domain.validate_explicit(item.label, {"invalid"});
+    EXPECT_FALSE(error.empty());
+}
+
+TEST_F(InputParaTest, OpticalGaugeDefaultsToCommutatorForGroundStateExactExchange)
+{
+    ModuleIO::ReadInput reader(0);
+    const auto& list = reader.get_input_lists();
+    const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
+    auto item = items.at("abs_gauge");
+    const auto set = [&items](Parameter& parameter, const std::string& label, const std::string& value) {
+        auto option = items.at(label);
+        option.str_values = {value};
+        option.read_value(option, parameter);
+    };
+    for (const std::string functional : {"HSE", "cam_pbeh", "hf", "pbe0", "wp22"})
+    {
+        Parameter parameter;
+        set(parameter, "basis_type", "lcao");
+        set(parameter, "esolver_type", "ks-lr");
+        set(parameter, "dft_functional", functional);
+        set(parameter, "xc_kernel", "rpa");
+        item.reset_value(item, parameter);
+        EXPECT_EQ(parameter.inp.abs_gauge, "velocity_comm") << functional;
+        item.check_value(item, parameter);
+    }
+
+    Parameter parameter;
+    set(parameter, "basis_type", "lcao");
+    set(parameter, "esolver_type", "ks-lr");
+    set(parameter, "dft_functional", "pbe");
+    set(parameter, "xc_kernel", "hse");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+
+    set(parameter, "dft_functional", "hse");
+    set(parameter, "xc_kernel", "hse");
+    set(parameter, "gamma_only", "1");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+
+    set(parameter, "gamma_only", "0");
+    set(parameter, "esolver_type", "lr");
+    set(parameter, "xc_kernel", "bse");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+
+    set(parameter, "esolver_type", "ks-lr");
+    set(parameter, "dft_functional", "hse");
+    set(parameter, "xc_kernel", "hse");
+    for (const std::string gauge : {"velocity", "velocity_comm", "length", "none"})
+    {
+        item.str_values = {gauge};
+        item.read_value(item, parameter);
+        item.reset_value(item, parameter);
+        EXPECT_EQ(parameter.inp.abs_gauge, gauge);
+        item.check_value(item, parameter);
+    }
+}
+
+TEST_F(InputParaTest, OpticalGaugeSkipsCsrChecksForRiHartreeBenchmark)
+{
+    ModuleIO::ReadInput reader(0);
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& list = reader.get_input_lists();
+    const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
+    const std::map<std::string, std::string> values{
+        {"basis_type", "lcao"},
+        {"esolver_type", "lr"},
+        {"gamma_only", "0"},
+        {"dft_functional", "hse"},
+        {"xc_kernel", "rpa"},
+        {"ri_hartree_benchmark", "abacus"},
+    };
+    Parameter parameter;
+    for (const std::pair<const std::string, std::string>& value : values)
+    {
+        ModuleIO::Input_Item option = items.at(value.first);
+        option.str_values = {value.second};
+        option.read_value(option, parameter);
+    }
+    const std::string overlap_file = parameter.globalv.global_readin_dir + "sr_nao.csr";
+    const std::string hamiltonian_file = parameter.globalv.global_readin_dir + "hrs1_nao.csr";
+    ASSERT_FALSE(std::ifstream(overlap_file).good());
+    ASSERT_FALSE(std::ifstream(hamiltonian_file).good());
+
+    ModuleIO::Input_Item gauge = items.at("abs_gauge");
+    gauge.reset_value(gauge, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity");
+    gauge.check_value(gauge, parameter);
+
+    gauge.str_values = {"velocity_comm"};
+    gauge.read_value(gauge, parameter);
+    gauge.reset_value(gauge, parameter);
+    EXPECT_EQ(parameter.inp.abs_gauge, "velocity_comm");
+    gauge.check_value(gauge, parameter);
 }
 
 TEST_F(InputParaTest, ScalarLrSpinSelection)
 {
     ModuleIO::ReadInput reader(0);
-    const auto& list = reader.get_input_lists();
+    const auto &list = reader.get_input_lists();
     const std::map<std::string, ModuleIO::Input_Item> items(list.begin(), list.end());
     Parameter parameter;
     EXPECT_EQ(parameter.inp.lr_target_spin, "singlet");

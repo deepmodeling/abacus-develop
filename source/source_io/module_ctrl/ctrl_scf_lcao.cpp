@@ -46,7 +46,6 @@
 #include "source_lcao/module_deepks/lcao_deepks_iface.h"
 #endif
 #ifdef __EXX
-#include "source_io/module_restart/restart_exx_csr.h"
 #include "source_lcao/module_ri/exx_lri_interface.h" // use EXX codes
 #include "source_lcao/module_rpa/rpa_lri.h"          // use RPA code
 #endif
@@ -303,6 +302,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        PARAM.globalv.nlocal,
                                        pelec->ekb,
                                        kv.kvec_d,
+                                       kv.isk,
                                        ucell,
                                        orb,
                                        gd,
@@ -311,7 +311,8 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        dm,
                                        p_ham_deepks,
                                        -1,   // -1 when called in after scf
-                                       true, // no used when after scf
+                                       istep,
+                                       conv_esolver,
                                        GlobalV::MY_RANK,
                                        ofs_running);
 #endif
@@ -490,7 +491,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         // per orbital pair; until that path is made rank-lockstep, multi-rank
         // out_mat_dh runs can hang. Tracked as a follow-up; do NOT add a
         // rank-count guard here -- the integration tests (e.g.
-        // tests/02_NAO_Gamma/scf_out_dh) exercise this path with np > 1.
+        // tests/tests_basic_nao_gamma/scf_out_dh) exercise this path with np > 1.
         ModuleIO::write_dH_components(dh_params, exx_info);
         delete pot_vl;
         delete pot_vh;
@@ -914,28 +915,6 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //	}
 
 #ifdef __EXX
-    //------------------------------------------------------------------
-    //! 15) Output Hexx matrix in LCAO basis
-    // (see `out_chg` in docs/advanced/input_files/input-main.md)
-    //------------------------------------------------------------------
-    bool cal_exx = exx_info.info_global.cal_exx;
-    bool real_number = exx_info.info_ri.real_number;
-
-    if (inp.out_chg[0])
-    {
-        if (cal_exx && inp.calculation != "nscf") // Peize Lin add if 2022.11.14
-        {
-            const std::string file_name_exx = global_out_dir + "HexxR" + std::to_string(GlobalV::MY_RANK);
-            if (real_number)
-            {
-                ModuleIO::write_Hexxs_csr(file_name_exx, ucell, exx_nao.exd->get_Hexxs());
-            }
-            else
-            {
-                ModuleIO::write_Hexxs_csr(file_name_exx, ucell, exx_nao.exc->get_Hexxs());
-            }
-        }
-    }
 
     //------------------------------------------------------------------
     //! 16) Write RPA information in LCAO basis

@@ -4,7 +4,7 @@
 #include <thrust/complex.h>
 namespace hamilt
 {
-template <typename Real>
+template <typename Real, int Order>
 __global__ void gradient_kernel(
     int npw,
     int ld,
@@ -15,21 +15,24 @@ __global__ void gradient_kernel(
     Real tpiba,
     const int *metadata,
     const Real *q,
+    const Real *vel,
     const Real *tab,
     const Real *derivative,
+    const Real *second,
+    const Real *moments,
     const thrust::complex<Real> *sk,
     thrust::complex<Real> *out)
 {
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig < npw)
     {
-        gradient_element(
-            ig, static_cast<int>(blockIdx.y), npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, tab, derivative, sk,
-            out);
+        projector_elem<Real, thrust::complex<Real>, Order>(
+            ig, static_cast<int>(blockIdx.y), npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative,
+            second, moments, sk, out);
     }
 }
-template <typename Real>
-void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
+template <typename Real, int Order>
+void proj_eval_op<Real, base_device::DEVICE_GPU, Order>::operator()(
     int npw,
     int ld,
     int nkb,
@@ -39,8 +42,11 @@ void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
     Real tpiba,
     const int *metadata,
     const Real *q,
+    const Real *vel,
     const Real *tab,
     const Real *derivative,
+    const Real *second,
+    const Real *moments,
     const std::complex<Real> *sk,
     std::complex<Real> *out) const
 {
@@ -48,8 +54,9 @@ void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
     {
         return;
     }
-    gradient_kernel<<<dim3((npw + 255) / 256, nkb), 256>>>(
-        npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, tab, derivative,
+    // Compile ordinary projector calls independently of the RT-TDDFT Hessian workload.
+    gradient_kernel<Real, Order><<<dim3((npw + 255) / 256, nkb), 256>>>(
+        npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, second, moments,
         reinterpret_cast<const thrust::complex<Real> *>(sk), reinterpret_cast<thrust::complex<Real> *>(out));
     const cudaError_t error = cudaGetLastError();
     if (error != cudaSuccess)
@@ -57,6 +64,10 @@ void projector_gradient_op<Real, base_device::DEVICE_GPU>::operator()(
         throw std::runtime_error(cudaGetErrorString(error));
     }
 }
-template class projector_gradient_op<float, base_device::DEVICE_GPU>;
-template class projector_gradient_op<double, base_device::DEVICE_GPU>;
+template class proj_eval_op<float, base_device::DEVICE_GPU, 0>;
+template class proj_eval_op<float, base_device::DEVICE_GPU, 1>;
+template class proj_eval_op<float, base_device::DEVICE_GPU, 2>;
+template class proj_eval_op<double, base_device::DEVICE_GPU, 0>;
+template class proj_eval_op<double, base_device::DEVICE_GPU, 1>;
+template class proj_eval_op<double, base_device::DEVICE_GPU, 2>;
 } // namespace hamilt

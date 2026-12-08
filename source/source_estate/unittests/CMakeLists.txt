@@ -114,16 +114,68 @@ if(ENABLE_MPI)
 
   addtest(
     TARGET MODULE_ESTATE_elecstate_energy
-    LIBS parameter base device planewave_serial symmetry
+    KEEP_FEATURE_DEFINITIONS __MPI
+    LIBS parameter
+         base
+         device
+         planewave
+         symmetry
+         cell
+         structure_factor
+         xc_
+         surchem
+         sccs
     SOURCES test_elecstate_energy.cpp
+            ../elecstate.cpp
+            ../elecstate_tools.cpp
+            ../estate_e_terms.cpp
+            ../occupy.cpp
             ../elecstate_energy.cpp
+            ../module_pot/potential_new.cpp
+            ../module_pot/potential_types.cpp
+            ../module_pot/potential_sccs.cpp
+            ../module_pot/pot_sccs.cpp
+            ../module_pot/sccs_fixed_src.cpp
+            ../module_pot/sccs_collect.cpp
+            ../module_pot/sccs_pcc_0d.cpp
+            ../module_pot/sccs_pcc_2d.cpp
+            ../module_pot/sccs_output.cpp
+            ../module_pot/pot_pcc.cpp
+            ../pcc_0d.cpp
+            ../pcc_2d.cpp
+            ../charge_moments.cpp
+            ../module_pot/pot_local.cpp
+            ../module_pot/pot_xc.cpp
+            ../module_pot/pot_surchem.cpp
+            ../module_pot/pot_sep.cpp
+            ../module_pot/efield.cpp
+            ../module_pot/gatefield.cpp
+            ../module_pot/h_tddft_pw.cpp
+            ../module_pot/pot_periodic_dipole.cpp
+            ../module_pot/td_field.cpp
+            ../module_pot/td_field_profiles.cpp
+            ../module_pot/td_field_manager.cpp
+            ../module_charge/charge.cpp
             ../fp_energy.cpp
             ../makov_payne.cpp
-            ../module_pot/h_hartree_pw.cpp
-            ../../source_cell/klist.cpp
-            ../../source_cell/klist_io.cpp
-            ../../source_cell/parallel_kpoints.cpp
-            ../../source_cell/reciprocal_grid.cpp)
+            ../module_pot/h_hartree_pw.cpp)
+  if(ENABLE_LIBXC)
+    target_link_libraries(MODULE_ESTATE_elecstate_energy PRIVATE Libxc::xc)
+  endif()
+  if(MSVC)
+    target_compile_options(MODULE_ESTATE_elecstate_energy PRIVATE /Gy /Gw)
+    target_link_options(MODULE_ESTATE_elecstate_energy PRIVATE /OPT:REF)
+  else()
+    target_compile_options(MODULE_ESTATE_elecstate_energy
+                           PRIVATE -ffunction-sections -fdata-sections)
+    if(APPLE)
+      target_link_options(MODULE_ESTATE_elecstate_energy PRIVATE
+                          -Wl,-dead_strip)
+    else()
+      target_link_options(MODULE_ESTATE_elecstate_energy PRIVATE
+                          -Wl,--gc-sections)
+    endif()
+  endif()
 
   addtest(TARGET MODULE_ESTATE_potentials_base SOURCES test_pot_base.cpp)
 

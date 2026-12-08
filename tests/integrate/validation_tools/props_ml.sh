@@ -68,6 +68,10 @@ run_ml_lr_props() {
     elif [ ${#lr_files[@]} -gt 0 ]; then
       cat "${lr_files[@]}" | awk '/Excitation Energy/{p=1; next} p && /^[[:space:]]*[0-9]+[[:space:]]/{printf "excitationenergyref%d %.6f\n", ++n, $2} /Occupied orbital/{p=0}' >> $props_result_file
     fi
+    if [ -f absorption.txt.ref ]; then
+      record_compare_result "$props_result_file" CompareLRAbsorption_pass \
+        absorption.txt.ref OUT.autotest/absorption.txt 6 0 1 "" -col-tol 3 1e-8 1e-4
+    fi
     shopt -u nullglob
   fi
 

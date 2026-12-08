@@ -1,5 +1,0 @@
-DFTU + NSPIN4, Fe2, multi-k case
-
-This PW case does not enable mixing_dmr: real-space density-matrix mixing
-is supported only for LCAO. The former mixing_dmr=1 setting was inactive
-in PW and is now rejected by INPUT validation.

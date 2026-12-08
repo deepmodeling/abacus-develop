@@ -100,8 +100,7 @@ class Setcell
     ///        Only the passed-in object is touched: no source compiled by any
     ///        MODULE_MD target reads esolver_type, search_radius or cal_stress
     ///        from the global parameter singleton, and the output/readin
-    ///        directories are passed explicitly to setup(), write_restart()
-    ///        and restart().
+    ///        directories are passed explicitly to write_restart() and restart().
     static void parameters(Input_para &input)
     {
         input.search_radius = 8.5 * ModuleBase::ANGSTROM_AU;

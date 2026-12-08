@@ -16,7 +16,6 @@
 #include "source_estate/module_charge/chg_tools.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_io/module_restart/restart.h" // GlobalC::restart for load_exx_flag
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/setup_deepks.h" // use deepks, mohan add 2025-10-10
 
@@ -151,7 +150,7 @@ void ESolver_DoubleXC<TK, TR>::before_scf(UnitCell &ucell, const int istep)
     }
     if (this->p_hamilt_base == nullptr)
     {
-        const bool load_exx_flag = !GlobalC::restart.info_load.restart_exx && GlobalC::restart.info_load.load_H;
+        const bool load_exx_flag = this->exx_nao.need_load_hexx(*this->inp_);
         this->p_hamilt_base = new hamilt::HamiltLCAO<TK, TR>(
             ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec_base->pot, this->kv,
             this->two_center_bundle_, this->orb_, this->dmat_base.dm, this->dftu_.get(), this->deepks, istep,
@@ -237,7 +236,7 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
 
         deepks_interface.out_deepks_labels(
             this->pelec->f_en.etot, this->kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, this->pelec->ekb,
-            this->kv.kvec_d, ucell, this->orb_, this->gd, &(this->pv), *(this->psi), this->dmat.dm, p_ham_deepks, iter,
+            this->kv.kvec_d, this->kv.isk, ucell, this->orb_, this->gd, &(this->pv), *(this->psi), this->dmat.dm, p_ham_deepks, iter, istep,
             conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
 #endif
 
@@ -275,7 +274,8 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
         // std::endl;
 
 #ifdef __MLALGO
-        const std::string file_ebase = deepks_interface.get_filename("ebase", this->inp_->deepks_out_labels, iter);
+        const std::string file_ebase =
+            deepks_interface.get_filename("ebase", this->inp_->deepks_out_labels, iter, conv_esolver);
         LCAO_deepks_io::save_npy_e(pelec_base->f_en.etot, file_ebase, GlobalV::MY_RANK);
 #endif
 
@@ -301,7 +301,8 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
             std::vector<TH> h_tot(nks);
             DeePKS_domain::get_h_tot<TK, TH, TR>(this->pv, p_ham_deepks_base, h_tot, PARAM.globalv.nlocal, nks, 'H');
 
-            const std::string file_htot = deepks_interface.get_filename("hbase", this->inp_->deepks_out_labels, iter);
+            const std::string file_htot =
+                deepks_interface.get_filename("hbase", this->inp_->deepks_out_labels, iter, conv_esolver);
             LCAO_deepks_io::save_npy_h<TK, TH>(h_tot, file_htot, PARAM.globalv.nlocal, nks, GlobalV::MY_RANK);
 #endif
         }

@@ -1,4 +1,5 @@
 #include "esolver_lr_lcao_bse.h"
+#include "source_base/parallel_common.h"
 #include "source_basis/module_pw/pw_basis_big.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_hamilt/module_gint/gint.h"
@@ -161,26 +162,36 @@ void ESolver_BSE<T, TR>::runner(BaseCell &basecell, const int istep)
                 this->inp_->bse_ri_hartree, this->inp_->bse_mem_save, this->inp_->bse_continue, this->inp_->out_bse_ab,
                 this->out_dir, this->in_dir, GlobalV::MY_RANK, GlobalV::NPROC, this->inp_->ri_hartree_benchmark);
 
-            auto write_tda_states = [&](const std::string &label, const Real<T> *e, const T *v, const int &dim,
-                                        const int &nst, const int &prec = 8) -> void
+            constexpr int precision = 8;
+            auto write_energies = [&](const std::string &label, const Real<T> *energies)
             {
                 if (GlobalV::MY_RANK == 0)
                 {
-                    assert(nst == LR_Util::write_value(efile_out(label), prec, e, nst));
+                    const std::string path = efile_out(label);
+                    const int count = LR_Util::write_value(path, precision, energies, this->lr_.dim.nstates);
+                    if (count != this->lr_.dim.nstates)
+                    {
+                        const std::string message = "Failed to write BSE excitation energies to " + path;
+                        ModuleBase::WARNING_QUIT("ESolver_BSE", message);
+                    }
+                    GlobalV::ofs_running << " Write BSE excitation energies to " << path << '\n';
                 }
-                assert(nst * dim == LR_Util::write_value(vfile_out(label), prec, v, nst, dim));
-                ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "write tda states " + label);
             };
-            auto write_full_states = [&](const std::string &label, const Real<T> *e, const T *X, const T *Y,
-                                         const int &dim, const int &nst, const int &prec = 8) -> void
+            auto write_amplitudes = [&](const std::string &label, const T *amplitudes)
             {
-                if (GlobalV::MY_RANK == 0)
+                const std::string path = vfile_out(label);
+                const int count =
+                    LR_Util::write_value(path, precision, amplitudes, this->lr_.dim.nstates, this->lr_.amp.nloc);
+                if (count != this->lr_.dim.nstates * this->lr_.amp.nloc)
                 {
-                    assert(nst == LR_Util::write_value(efile_out("full_" + label), prec, e, nst));
+                    const std::string message = "Failed to write BSE excitation amplitudes to " + path;
+                    if (GlobalV::MY_RANK != 0)
+                    {
+                        std::cerr << message << std::endl;
+                    }
+                    ModuleBase::WARNING_QUIT("ESolver_BSE", message);
                 }
-                assert(nst * dim == LR_Util::write_value(vfile_out("full_X_" + label), prec, X, nst, dim));
-                assert(nst * dim == LR_Util::write_value(vfile_out("full_Y_" + label), prec, Y, nst, dim));
-                ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "write full states " + label);
+                GlobalV::ofs_running << " Write BSE excitation amplitudes to " << path << '\n';
             };
 
             if ((this->inp_->bse_tda == "both" || this->inp_->bse_tda == "tda"))
@@ -204,9 +215,11 @@ void ESolver_BSE<T, TR>::runner(BaseCell &basecell, const int istep)
 
                     if (this->inp_->out_wfc_lr)
                     {
-                        write_tda_states(
-                            this->inp_->bse_spin_types[is], &this->tda_ene[is * this->lr_.dim.nstates],
-                            this->lr_.amp.x[is].template data<T>(), this->lr_.amp.nloc, this->lr_.dim.nstates);
+                        const std::string &label = this->inp_->bse_spin_types[is];
+                        const double *energies = &this->tda_ene[is * this->lr_.dim.nstates];
+                        const T *amplitudes = this->lr_.amp.x[is].template data<T>();
+                        write_energies(label, energies);
+                        write_amplitudes(label, amplitudes);
                     }
                     malloc_trim(0);
                 }
@@ -232,10 +245,16 @@ void ESolver_BSE<T, TR>::runner(BaseCell &basecell, const int istep)
 
                     if (this->inp_->out_wfc_lr)
                     {
-                        write_full_states(
-                            this->inp_->bse_spin_types[is], &this->full_ene[is * this->lr_.dim.nstates],
-                            this->full_X[is].template data<T>(), this->full_Y[is].template data<T>(),
-                            this->lr_.amp.nloc, this->lr_.dim.nstates);
+                        const std::string &label = this->inp_->bse_spin_types[is];
+                        const std::string energy_label = "full_" + label;
+                        const std::string x_label = "full_X_" + label;
+                        const std::string y_label = "full_Y_" + label;
+                        const double *energies = &this->full_ene[is * this->lr_.dim.nstates];
+                        const T *x = this->full_X[is].template data<T>();
+                        const T *y = this->full_Y[is].template data<T>();
+                        write_energies(energy_label, energies);
+                        write_amplitudes(x_label, x);
+                        write_amplitudes(y_label, y);
                     }
                     malloc_trim(0);
                 }
@@ -245,53 +264,64 @@ void ESolver_BSE<T, TR>::runner(BaseCell &basecell, const int istep)
     else if (this->inp_->lr_solver == "spectrum" || this->inp_->lr_solver == "plot")
     {
         std::cout << "Reading BSE excitation states from file." << std::endl;
-        auto read_tda_states = [&](const std::string &label, Real<T> *e, T *v, const int &dim, const int &nst) -> void
+        auto read_energies = [&](const std::string &label, Real<T> *energies)
         {
             if (GlobalV::MY_RANK == 0)
             {
-                assert(nst == LR_Util::read_value(efile_in(label), e, nst));
-                ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "finish reading " + efile_in(label));
+                const std::string path = efile_in(label);
+                const int count = LR_Util::read_value(path, energies, this->lr_.dim.nstates);
+                if (count != this->lr_.dim.nstates)
+                {
+                    const std::string message = "Failed to read BSE excitation energies from " + path;
+                    ModuleBase::WARNING_QUIT("ESolver_BSE", message);
+                }
+                const std::string message = "finish reading " + path;
+                ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, message);
             }
-#ifdef __MPI
-            MPI_Bcast(e, nst, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-#endif
-            assert(nst * dim == LR_Util::read_value(vfile_in(label), v, nst, dim));
-            ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "finish reading " + vfile_in(label));
+            Parallel_Common::bcast_double(energies, this->lr_.dim.nstates);
         };
-        auto read_full_states = [&](const std::string &label, Real<T> *e, T *X, T *Y, const int &dim,
-                                    const int &nst) -> void
+        auto read_amplitudes = [&](const std::string &label, T *amplitudes)
         {
-            if (GlobalV::MY_RANK == 0)
+            const std::string path = vfile_in(label);
+            const int count = LR_Util::read_value(path, amplitudes, this->lr_.dim.nstates, this->lr_.amp.nloc);
+            if (count != this->lr_.dim.nstates * this->lr_.amp.nloc)
             {
-                assert(nst == LR_Util::read_value(efile_in("full_" + label), e, nst));
-                ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "finish reading " + efile_in("full_" + label));
+                const std::string message = "Failed to read BSE excitation amplitudes from " + path;
+                if (GlobalV::MY_RANK != 0)
+                {
+                    std::cerr << message << std::endl;
+                }
+                ModuleBase::WARNING_QUIT("ESolver_BSE", message);
             }
-#ifdef __MPI
-            MPI_Bcast(e, nst, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-#endif
-            assert(nst * dim == LR_Util::read_value(vfile_in("full_X_" + label), X, nst, dim));
-            ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "finish reading " + vfile_in("full_X_" + label));
-            assert(nst * dim == LR_Util::read_value(vfile_in("full_Y_" + label), Y, nst, dim));
-            ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "finish reading " + vfile_in("full_Y_" + label));
+            const std::string message = "finish reading " + path;
+            ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, message);
         };
 
         if (this->inp_->bse_tda == "both" || this->inp_->bse_tda == "tda")
         {
             for (int is = 0; is < this->inp_->bse_spin_types.size(); ++is)
             {
-                read_tda_states(
-                    this->inp_->bse_spin_types[is], &this->tda_ene[is * this->lr_.dim.nstates], this->lr_.amp.x[is].template data<T>(),
-                    this->lr_.amp.nloc, this->lr_.dim.nstates);
+                const std::string &label = this->inp_->bse_spin_types[is];
+                double *energies = &this->tda_ene[is * this->lr_.dim.nstates];
+                T *amplitudes = this->lr_.amp.x[is].template data<T>();
+                read_energies(label, energies);
+                read_amplitudes(label, amplitudes);
             }
         }
         if (this->inp_->bse_tda == "both" || this->inp_->bse_tda == "full")
         {
             for (int is = 0; is < this->inp_->bse_spin_types.size(); ++is)
             {
-                read_full_states(
-                    this->inp_->bse_spin_types[is], &this->full_ene[is * this->lr_.dim.nstates],
-                    this->full_X[is].template data<T>(), this->full_Y[is].template data<T>(), this->lr_.amp.nloc,
-                    this->lr_.dim.nstates);
+                const std::string &label = this->inp_->bse_spin_types[is];
+                const std::string energy_label = "full_" + label;
+                const std::string x_label = "full_X_" + label;
+                const std::string y_label = "full_Y_" + label;
+                double *energies = &this->full_ene[is * this->lr_.dim.nstates];
+                T *x = this->full_X[is].template data<T>();
+                T *y = this->full_Y[is].template data<T>();
+                read_energies(energy_label, energies);
+                read_amplitudes(x_label, x);
+                read_amplitudes(y_label, y);
                 // check whether |X|^2 - |Y|^2 = 1
                 for (int i = 0; i < this->lr_.dim.nstates; ++i)
                 {
@@ -405,6 +435,7 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
     }
     if (this->inp_->lr_solver == "spectrum" || this->inp_->lr_solver == "elpa")
     {
+        const int legacy_energy_precision = 0;
         const std::string gauge = LR_Util::tolower(this->inp_->abs_gauge);
         if (gauge == "none")
         {
@@ -414,7 +445,7 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                 {
                     const double *const energies = &this->tda_ene[is * this->lr_.dim.nstates];
                     const std::string channel = this->inp_->bse_spin_types[is] + "_tda";
-                    LR_Util::print_excitation_energies(this->ofs_running_, energies, this->lr_.dim.nstates, channel);
+                    LR_Util::print_excitation_energies(this->ofs_running_, energies, this->lr_.dim.nstates, channel, legacy_energy_precision);
                 }
             }
             if (this->inp_->bse_tda == "both" || this->inp_->bse_tda == "full")
@@ -423,7 +454,7 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                 {
                     const double *const energies = &this->full_ene[is * this->lr_.dim.nstates];
                     const std::string channel = this->inp_->bse_spin_types[is] + "_full";
-                    LR_Util::print_excitation_energies(this->ofs_running_, energies, this->lr_.dim.nstates, channel);
+                    LR_Util::print_excitation_energies(this->ofs_running_, energies, this->lr_.dim.nstates, channel, legacy_energy_precision);
                 }
             }
         }
@@ -452,12 +483,12 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                         spectrum.set_vmo(this->velocity_mo.data());
                     }
                     spectrum.cal_spectrum();
-                    spectrum.transition_analysis(this->inp_->bse_spin_types[is] + "_tda");
-                    if (this->inp_->bse_spin_types[is] !=
-                        "triplet") // triplets has no transition dipole and no contribution to the spectrum
+                    const std::string channel = this->inp_->bse_spin_types[is] + "_tda";
+                    spectrum.transition_analysis(channel, legacy_energy_precision);
+                    if (this->inp_->bse_spin_types[is] != "triplet")        // triplets has no transition dipole and no contribution to the spectrum
                     {
-                        spectrum.write_transition_dipole(
-                            output_dir + "trans_dipole_" + this->inp_->bse_spin_types[is] + "_tda.dat");
+                        const std::string dipole_filename = output_dir + "trans_dipole_" + channel + ".dat";
+                        spectrum.write_transition_dipole(dipole_filename, legacy_energy_precision);
                         // ============================== for test ==============================
                         if (LR_Util::tolower(this->inp_->abs_gauge) == "velocity")
                         { //// TEST the formula v/omega rather than v/(e_a-e_i)
@@ -486,12 +517,12 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                     spectrum.set_Y(this->full_Y[is].template data<T>());
                     spectrum.set_full(true);
                     spectrum.cal_spectrum();
-                    spectrum.transition_analysis(this->inp_->bse_spin_types[is] + "_full");
-                    if (this->inp_->bse_spin_types[is] !=
-                        "triplet") // triplets has no transition dipole and no contribution to the spectrum
+                    const std::string channel = this->inp_->bse_spin_types[is] + "_full";
+                    spectrum.transition_analysis(channel, legacy_energy_precision);
+                    if (this->inp_->bse_spin_types[is] != "triplet")        // triplets has no transition dipole and no contribution to the spectrum
                     {
-                        spectrum.write_transition_dipole(
-                            output_dir + "trans_dipole_" + this->inp_->bse_spin_types[is] + "_full.dat");
+                        const std::string dipole_filename = output_dir + "trans_dipole_" + channel + ".dat";
+                        spectrum.write_transition_dipole(dipole_filename, legacy_energy_precision);
                     }
                 }
             }

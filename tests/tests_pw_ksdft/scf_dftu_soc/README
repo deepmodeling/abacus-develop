@@ -1,0 +1,5 @@
+DFTU + NSPIN4, Fe2, multi-k case
+System Fe; calculation=scf, basis_type=pw, nspin=4, ecutwfc=10, ks_solver=dav_subspace, smearing_method=gaussian, mixing_type=pulay.
+Files - refs: result.ref.
+
+Real-space density-matrix mixing (mixing_dmr) is LCAO-only and is not enabled in this PW case.
