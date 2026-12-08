@@ -25,7 +25,6 @@ The purposes for this test directory are:
 | `08_RI` | Resolution-of-identity (RI) based tests, including hybrid functionals, LR-TDDFT, RPA and BSE. |
 | `09_DeePKS` | DeePKS tests. |
 | `10_others` | Other tests such as LCAO in pw. |
-| `16_SDFT_GPU` | Integrate tests for stochastic DFT running on GPU. |
 | `CMakeLists.txt` | CMake file for this directory. |
 | `integrate` | Stores scripts for integrate tests. |
 | `PP_ORB` | Collection of all the used pseudopotentials and numerical atomic orbitals. |
