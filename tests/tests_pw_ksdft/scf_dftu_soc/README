@@ -1,0 +1,3 @@
+DFTU + NSPIN4, Fe2, multi-k case
+System Fe; calculation=scf, basis_type=pw, nspin=4, ecutwfc=10, ks_solver=dav_subspace, smearing_method=gaussian, mixing_type=pulay.
+Files - refs: result.ref.

@@ -1,0 +1,3 @@
+test init_chg=file when real space grids do not match
+System Si; calculation=scf, basis_type=pw, nspin=2, symmetry=1, ecutwfc=40, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

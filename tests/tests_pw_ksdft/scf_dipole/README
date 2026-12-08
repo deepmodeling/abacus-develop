@@ -1,0 +1,3 @@
+test dipole correction, nspin=1, symmetry=off
+System O; calculation=scf, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, smearing_method=fixed, mixing_type=broyden.
+Files - refs: result.ref.

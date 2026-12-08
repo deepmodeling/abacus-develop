@@ -355,7 +355,7 @@ TEST_F(DMTest, cal_DMR_blas_complex)
 // selected by the global PARAM.inp.nspin==4; a refactor (commit dcad8913d)
 // switched the condition to dm.spin_mult==4, which is never true in SOC
 // (spin_mult==1), silently dropping the rho_x/y/z spin channels and producing a
-// wrong charge density (tests/03_NAO_multik/*spin4* failed by ~41 eV).
+// wrong charge density (tests/tests_basic_nao_multik/*spin4* failed by ~41 eV).
 //
 // This test reproduces the real SOC construction (spin_mult=1, nspin=4)
 // and fills the spin-diagonal DMK entries (uu, dd) with (a + i b), leaving the
