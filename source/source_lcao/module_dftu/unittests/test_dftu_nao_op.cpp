@@ -169,7 +169,11 @@ class DFTUTest : public ::testing::Test
         dftu.set_occmat_stale();
     }
 
-    static double raw(const int round, const int atom, const int spin, const int component)
+    static double raw(
+        const int round,
+        const int atom,
+        const int spin,
+        const int component)
     {
         return (round == 0 ? 0.08 : 0.04) + 0.01 * atom + 0.02 * spin + 0.005 * component;
     }
@@ -232,7 +236,7 @@ class DFTUTest : public ::testing::Test
                 for (int atom = 0; atom < test_size; ++atom)
                 {
                     const int spin_index = spin + 1;
-                    hamilt::BaseMatrix<double>* block = dm.get_dmr_ptr(spin_index)->find_matrix(atom, atom, 0, 0, 0);
+                    hamilt::BaseMatrix<double> *block = dm.get_dmr_ptr(spin_index)->find_matrix(atom, atom, 0, 0, 0);
                     if (block == nullptr) { continue; }
                     const std::vector<int> rows = paraV->get_indexes_row(atom);
                     const std::vector<int> cols = paraV->get_indexes_col(atom);

@@ -287,6 +287,44 @@ TEST_F(DFTUBaseTest, InitBaseComputesMixedOrbitalOffsetsForSpinModes)
     }
 }
 
+/// Charge-file initialization must neither require nor inspect an occupation file.
+TEST_F(DFTUBaseTest, InitOccMatZeroIgnoresChargeFileAndOccupationFiles)
+{
+    DFTUTestDirectory temp_dir;
+    const std::string dir = temp_dir.path();
+    const std::vector<int> l_channel = {2};
+    const std::vector<double> hubbard_u = {4.0};
+    for (const bool existing_file : {false, true})
+    {
+        if (existing_file)
+        {
+            const std::string filename = temp_dir.file("occ_mat.txt");
+            std::ofstream output(filename);
+            ASSERT_TRUE(output.is_open());
+            output << "An occupation file that must never be parsed.\n";
+        }
+        for (const int nspin : {1, 2, 4})
+        {
+            const int npol = nspin == 4 ? 2 : 1;
+            Plus_U_Base dftu;
+            dftu.init_base(
+                ucell, npol, nspin, l_channel, false, 0.5, dir, "", "file", "cpu", hubbard_u, 0.0, 0, 1,
+                DFTU_BASE::SOC_LAYOUT_PAULI);
+            EXPECT_FALSE(dftu.is_occmat_ready());
+            ASSERT_TRUE(dftu.has_occ_mixer());
+            dftu.occ_mixer().collect(dftu.occmat());
+            for (const double value : dftu.occ_mixer().uom())
+            {
+                EXPECT_DOUBLE_EQ(value, 0.0);
+            }
+            for (const double value : dftu.occ_mixer().uom_save())
+            {
+                EXPECT_DOUBLE_EQ(value, 0.0);
+            }
+        }
+    }
+}
+
 /// For init_occ_mat=1 the file-loaded occupation matrix must seed the
 /// Hamiltonian at the first SCF step.  Before the fix the whole
 /// iter_init_dftu_pw was skipped at the first step, so pot_onsite and
@@ -347,10 +385,16 @@ TEST_F(DFTUBaseTest, InitOccMat1BuildsPotentialFromFile)
         hubbard_u,
         0.0, // uramping
         1,   // init_occ_mat
-        0,   // mixing_dftu
+        1,   // mixing_dftu
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());
+    ASSERT_TRUE(dftu.has_occ_mixer());
+    std::vector<double> saved(dftu.occ_mixer().flat_size());
+    dftu.occmat().write_save_to_flat(ucell, l_channel, dftu.get_uterm_mat_index(), saved);
+    EXPECT_EQ(saved, dftu.occ_mixer().uom_save());
+    dftu.occ_mixer().collect(dftu.occmat());
+    EXPECT_EQ(saved, dftu.occ_mixer().uom());
     EXPECT_NEAR(dftu.occmat().get(0, 2, 0, 0, 0), occ_up, 1e-12);
     EXPECT_NEAR(dftu.occmat().get(0, 2, 1, 4, 4), occ_dn, 1e-12);
 
@@ -457,7 +501,7 @@ TEST_F(DFTUBaseTest, InitOccMat2BuildsPotentialFromFileAndIsStable)
         hubbard_u,
         0.0, // uramping
         2,   // init_occ_mat — mode 2: fixed matrix
-        0,   // mixing_dftu
+        1,   // mixing_dftu
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());

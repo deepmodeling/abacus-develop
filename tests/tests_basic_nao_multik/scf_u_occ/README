@@ -1,0 +1,9 @@
+LCAO occupation mixing on the existing two-atom Si fixture, with a 5 eV p-shell U.
+This is a small solver regression, not a calibrated Si model.
+
+mixing_dftu=1 and mixing_dmr=0 exercise the onsite linear mixing path before
+Hubbard Hamiltonian construction, including the first unseeded projection.
+scalapack_gvx and kpar=1 allow the same input on one or multiple MPI ranks.
+scf_converged.ref requires the final native SCF convergence marker; result.ref
+contains energy from an actual single-rank run. No iteration count is asserted.
+The onsite operator unit test separately checks the mixed Hubbard matrix values.
