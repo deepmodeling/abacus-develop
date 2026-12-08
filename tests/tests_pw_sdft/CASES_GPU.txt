@@ -1,5 +1,4 @@
-# GPU candidates carried over from the removed 16_SDFT_GPU directory,
-# plus basic smoke cases. To be validated on GPU before enabling.
+# GPU cases for the stochastic DFT suite.
 #
 # Gamma-point cases need kpar*bndpar == NPROC on GPU (otherwise kpar is
 # auto-adjusted to NPROC and pools get zero k-points). GPU CI uses np=2,
