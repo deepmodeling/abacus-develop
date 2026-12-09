@@ -7,6 +7,9 @@
 
 namespace Conv_Coulomb_Pot_K
 {
+    // Returns zero for a kernel without a known compact support.
+    double spencer_support_radius(const CoulombParam& coulomb_param);
+
     // Constrains the scalar cal_orbs_ccp/cal_orbs_ccp_spencer overloads below:
     // icpc cannot order them against the recursive std::vector overloads and
     // reports an ambiguity, so the scalar overload is disabled for vectors.
