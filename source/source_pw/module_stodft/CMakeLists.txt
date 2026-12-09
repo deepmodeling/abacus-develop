@@ -12,7 +12,8 @@ list(
   sto_stress_pw.cpp
   sto_tool.cpp
   sto_elecond.cpp
-  sto_dos.cpp)
+  sto_dos.cpp
+  sto_dos_quality.cpp)
 
 add_library(module_stodft OBJECT ${hamilt_stodft_srcs})
 

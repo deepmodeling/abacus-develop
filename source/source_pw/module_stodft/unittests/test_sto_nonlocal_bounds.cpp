@@ -55,7 +55,7 @@ TEST(StoNonlocalBounds, matches_the_explicit_matrix)
             vkb.data(), lda, npw, nkb, deeq.data(), 1, 2, 2, 1, ntype, na, nh);
 
     ASSERT_TRUE(b.ok);
-    const auto lam = eigenvalues_2x2(1.0, 1.0, 2.0, 2.0, 0.0, 0.5);
+    const std::pair<double, double> lam = eigenvalues_2x2(1.0, 1.0, 2.0, 2.0, 0.0, 0.5);
     // V_NL = B D B^dagger: its extremes are min(lam) and max(lam), plus 0
     EXPECT_NEAR(b.lo, std::min(0.0, lam.first), 1.0e-10);
     EXPECT_NEAR(b.hi, std::max(0.0, lam.second), 1.0e-10);
@@ -86,8 +86,8 @@ TEST(StoNonlocalBounds, is_the_union_over_spins)
             vkb.data(), lda, npw, nkb, deeq.data(), 1, 2, 2, nspin, ntype, na, nh);
 
     ASSERT_TRUE(b.ok);
-    const auto lam0 = eigenvalues_2x2(1.0, 1.0, 2.0, 2.0, 0.0, 0.5);
-    const auto lam1 = eigenvalues_2x2(1.0, 1.0, 2.0, -1.0, 0.0, -0.5);
+    const std::pair<double, double> lam0 = eigenvalues_2x2(1.0, 1.0, 2.0, 2.0, 0.0, 0.5);
+    const std::pair<double, double> lam1 = eigenvalues_2x2(1.0, 1.0, 2.0, -1.0, 0.0, -0.5);
     EXPECT_NEAR(b.lo, std::min({0.0, lam0.first, lam1.first}), 1.0e-10);
     EXPECT_NEAR(b.hi, std::max({0.0, lam0.second, lam1.second}), 1.0e-10);
     // the union is strictly wider than the first spin alone on the attractive side,
@@ -104,7 +104,7 @@ TEST(StoNonlocalBounds, complex_projectors_preserve_the_hermitian_gram_matrix)
     for (int sign : {1, -1})
     {
         const double d[] = {double(sign), 0, 0, double(sign)};
-        const auto b = ModuleIO::nonlocal_operator_bounds(beta, 2, 2, 2, d, 1, 2, 2, 1, 1, na, nh);
+        const ModuleIO::NonlocalBounds b = ModuleIO::nonlocal_operator_bounds(beta, 2, 2, 2, d, 1, 2, 2, 1, 1, na, nh);
         const double extreme = (3.0 + std::sqrt(5.0)) / 2.0;
         ASSERT_TRUE(b.ok);
         EXPECT_NEAR(b.lo, sign < 0 ? -extreme : 0.0, 1e-12);
@@ -118,7 +118,7 @@ TEST(StoNonlocalBounds, multiple_atoms_and_mixed_signs)
     const int na[] = {2};
     const int nh[] = {1};
     const double d[] = {2, -1, -3, 1}; // [spin][atom][1][1]
-    const auto b = ModuleIO::nonlocal_operator_bounds(beta, 2, 2, 2, d, 2, 1, 1, 2, 1, na, nh);
+    const ModuleIO::NonlocalBounds b = ModuleIO::nonlocal_operator_bounds(beta, 2, 2, 2, d, 2, 1, 1, 2, 1, na, nh);
     ASSERT_TRUE(b.ok);
     // Spin 0 has eigenvalues +/-sqrt(2); spin 1: (-1 +/- sqrt(13))/2.
     EXPECT_NEAR(b.lo, (-1.0 - std::sqrt(13.0)) / 2.0, 1e-12);

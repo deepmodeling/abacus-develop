@@ -1,4 +1,5 @@
 #include "sto_spectral_bounds.h"
+#include <functional>
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/tool_quit.h"
 
@@ -179,7 +180,7 @@ RangeBounds lanczos_spectral_bounds(
     {
         return bounds;
     }
-    const auto t_begin = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point t_begin = std::chrono::steady_clock::now();
     // The step count must not depend on any per-rank quantity: a difference of one
     // hPsi call between ranks desynchronises the pool collectives inside hPsi.
     double dimension = nvalid_in >= 0 ? nvalid_in : n;
@@ -208,25 +209,25 @@ RangeBounds lanczos_spectral_bounds(
     // partial sums make the computed tridiagonal a Rayleigh quotient of no subspace,
     // and the Ritz values lose their variational property (they may even leave the
     // spectrum, which is what once produced a wrong interval).
-    auto dot_local = [&](const std::complex<double>* a, const std::complex<double>* b) -> double {
+    std::function<double(const std::complex<double>*, const std::complex<double>*)> dot_local = [&](const std::complex<double>* a, const std::complex<double>* b) -> double {
         container::kernels::blas_dot<double, ct_Device>()(2 * nval, (const double*)a, inc, (const double*)b, inc,
                                                           dot_device);
         double value = 0.0;
         syncmem_var_d2h_op()(&value, dot_device, 1);
         return value;
     };
-    auto dot_pool = [&](const std::complex<double>* a, const std::complex<double>* b) -> double {
+    std::function<double(const std::complex<double>*, const std::complex<double>*)> dot_pool = [&](const std::complex<double>* a, const std::complex<double>* b) -> double {
         double value = dot_local(a, b);
 #ifdef __MPI
         Parallel_Reduce::reduce_pool(value);
 #endif
         return value;
     };
-    auto axpy = [&](const double alpha, const std::complex<double>* x, std::complex<double>* y) {
+    std::function<void(double, const std::complex<double>*, std::complex<double>*)> axpy = [&](const double alpha, const std::complex<double>* x, std::complex<double>* y) {
         const std::complex<double> a(alpha, 0.0);
         container::kernels::blas_axpy<std::complex<double>, ct_Device>()(n, &a, x, inc, y, inc);
     };
-    auto scal = [&](const double alpha, std::complex<double>* x) {
+    std::function<void(double, std::complex<double>*)> scal = [&](const double alpha, std::complex<double>* x) {
         const std::complex<double> a(alpha, 0.0);
         container::kernels::blas_scal<std::complex<double>, ct_Device>()(n, &a, x, inc);
     };
@@ -537,7 +538,7 @@ double chebyshev_growth_check(
     // branch and the same number of Lanczos steps, which is required because hPsi does
     // pool collectives internally.  A purely local dot made the ranks disagree and hung
     // the run as soon as more than one rank was used.
-    auto dot_real = [&](const std::complex<double>* a, const std::complex<double>* b) -> double {
+    std::function<double(const std::complex<double>*, const std::complex<double>*)> dot_real = [&](const std::complex<double>* a, const std::complex<double>* b) -> double {
         container::kernels::blas_dot<double, ct_Device>()(2 * nval, (const double*)a, inc, (const double*)b, inc,
                                                           dot_device);
         double value = 0.0;
@@ -547,21 +548,21 @@ double chebyshev_growth_check(
 #endif
         return value;
     };
-    auto axpy = [&](const double alpha, const std::complex<double>* x, std::complex<double>* y) {
+    std::function<void(double, const std::complex<double>*, std::complex<double>*)> axpy = [&](const double alpha, const std::complex<double>* x, std::complex<double>* y) {
         const std::complex<double> al(alpha, 0.0);
         container::kernels::blas_axpy<std::complex<double>, ct_Device>()(n, &al, x, inc, y, inc);
     };
-    auto scal = [&](const double alpha, std::complex<double>* x) {
+    std::function<void(double, std::complex<double>*)> scal = [&](const double alpha, std::complex<double>* x) {
         const std::complex<double> al(alpha, 0.0);
         container::kernels::blas_scal<std::complex<double>, ct_Device>()(n, &al, x, inc);
     };
-    auto copy = [&](const std::complex<double>* src, std::complex<double>* dst) {
+    std::function<void(const std::complex<double>*, std::complex<double>*)> copy = [&](const std::complex<double>* src, std::complex<double>* dst) {
         container::kernels::blas_copy<std::complex<double>, ct_Device>()(n, src, inc, dst, inc);
     };
 
     const double shift = emin + emax;
     const double width = emax - emin;
-    auto apply_scaled = [&](const std::complex<double>* in, std::complex<double>* out) {
+    std::function<void(const std::complex<double>*, std::complex<double>*)> apply_scaled = [&](const std::complex<double>* in, std::complex<double>* out) {
         apply_H(const_cast<std::complex<double>*>(in), out, 1);
         axpy(-0.5 * shift, in, out);
         scal(2.0 / width, out);
@@ -720,7 +721,7 @@ NonlocalBounds nonlocal_operator_bounds(const std::complex<double>* vkb,
     // ---- global D matrix, per spin -------------------------------------------
     // deeq is laid out as deeq[spin][atom][ih][jh]; the extremes are the union over
     // the spins, so the bracket does not depend on which spin is being diagonalised.
-    auto build_d = [&](const int spin) {
+    std::function<std::vector<double>(int)> build_d = [&](const int spin) {
         std::vector<double> d(static_cast<size_t>(m) * m, 0.0);
         int beta_offset = 0;
         int atom_offset = 0;

@@ -153,7 +153,7 @@ std::string determine_type(const Input_para &inp)
 }
 
 // Some API to operate E_Solver
-ESolver *init_esolver(const Input_para &inp, const ModuleIO::OutputContext& output)
+ESolver *init_esolver(const Input_para &inp)
 {
     // determine type of esolver based on INPUT information
     const std::string esolver_type = determine_type(inp);
@@ -226,7 +226,7 @@ ESolver *init_esolver(const Input_para &inp, const ModuleIO::OutputContext& outp
             // }
             // else
             // {
-            return new ESolver_SDFT_PW<std::complex<double>, base_device::DEVICE_GPU>(output);
+            return new ESolver_SDFT_PW<std::complex<double>, base_device::DEVICE_GPU>();
             // }
         }
 #endif
@@ -236,7 +236,7 @@ ESolver *init_esolver(const Input_para &inp, const ModuleIO::OutputContext& outp
         // }
         // else
         // {
-        return new ESolver_SDFT_PW<std::complex<double>, base_device::DEVICE_CPU>(output);
+        return new ESolver_SDFT_PW<std::complex<double>, base_device::DEVICE_CPU>();
         // }
     }
 #ifdef __LCAO

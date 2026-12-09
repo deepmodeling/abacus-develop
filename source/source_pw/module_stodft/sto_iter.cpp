@@ -1,4 +1,5 @@
 #include "sto_iter.h"
+#include <functional>
 #include "sto_math.h"
 
 #include "sto_spectral_bounds.h"
@@ -159,10 +160,10 @@ void Stochastic_Iter<T, Device>::checkemm(const int& ik,
     {
         // Track slow spectral drift even when it is too small to cause measurable
         // polynomial growth. A single short run replaces the old full-order probes.
-        auto apply = [this](std::complex<double>* in, std::complex<double>* out, const int bands) {
+        std::function<void(std::complex<double>*, std::complex<double>*, int)> apply = [this](std::complex<double>* in, std::complex<double>* out, const int bands) {
             p_hamilt_sto->hPsi(reinterpret_cast<T*>(in), reinterpret_cast<T*>(out), bands);
         };
-        const auto estimate = ModuleIO::lanczos_spectral_bounds<Device>(
+        const ModuleIO::RangeBounds estimate = ModuleIO::lanczos_spectral_bounds<Device>(
             apply, stowf.npwx, 30, 1e-4, 0.0, pool_rank, probe_seed, false, true, nullptr, npw);
         *p_hamilt_sto->emin = std::min(*p_hamilt_sto->emin, estimate.emin);
         *p_hamilt_sto->emax = std::max(*p_hamilt_sto->emax, estimate.emax);
@@ -194,7 +195,7 @@ void Stochastic_Iter<T, Device>::checkemm(const int& ik,
                 start_vec = stowf.chi0->get_pointer();
             }
         }
-        auto apply_H = std::bind(&StoHamiltPW<T, Device>::hPsi, p_hamilt_sto, std::placeholders::_1,
+        std::function<void(T*, T*, int)> apply_H = std::bind(&StoHamiltPW<T, Device>::hPsi, p_hamilt_sto, std::placeholders::_1,
                                  std::placeholders::_2, std::placeholders::_3);
         const std::function<void(std::complex<double>*, std::complex<double>*, const int)> fun
             = [&apply_H](std::complex<double>* in, std::complex<double>* out, const int n) {
@@ -205,7 +206,7 @@ void Stochastic_Iter<T, Device>::checkemm(const int& ik,
         double growth = 0.0;
 
         // ||T_M(H~) chi|| on the orbitals that are about to be integrated
-        auto certificate = [&](const double emin, const double emax) -> double {
+        std::function<double(double, double)> certificate = [&](const double emin, const double emax) -> double {
             if (start_vec == nullptr || !(emax > emin))
             {
                 return 0.0;
@@ -355,7 +356,7 @@ void Stochastic_Iter<T, Device>::checkemm(const int& ik,
                 }
                 if (!validated)
                 {
-                    const auto bracket = p_hamilt_sto->spectral_bounds(ik);
+                    const ModuleIO::NonlocalBounds bracket = p_hamilt_sto->spectral_bounds(ik);
                     if (!bracket.ok)
                     {
                         ModuleBase::WARNING_QUIT("Stochastic_Iter", "Spectral bracket unavailable");

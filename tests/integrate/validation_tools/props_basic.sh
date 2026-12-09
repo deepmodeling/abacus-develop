@@ -202,6 +202,10 @@ run_basic_props() {
     if [ "$out_app_flag" = 2 ]; then dos_dir+=/DOS; fi
     total_dos=$(awk 'END {print $3}' "$dos_dir"/dos*.txt) || return 1
     echo "totaldosref $total_dos" >> $props_result_file
+    if [ -f dos_sdft.txt.ref ]; then
+      python3 "$PROPS_TOOLS_DIR/CompareFile.py" dos_sdft.txt.ref OUT.autotest/dos_sdft.txt 6
+      echo "CompareDos_pass $?" >> "$props_result_file"
+    fi
   elif [ "$has_dos" = 2 ]; then
     local dos_dir=OUT.autotest
     if [ "$out_app_flag" = 2 ]; then dos_dir+=/DOS; fi

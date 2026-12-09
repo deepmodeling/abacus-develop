@@ -96,3 +96,8 @@ if(ENABLE_MPI)
       # unconditionally, so it must keep __MPI even though this directory disables it.
     KEEP_FEATURE_DEFINITIONS __MPI)
 endif()
+
+addtest(
+  TARGET MODULE_PW_STO_DOS_QUALITY_UTs
+  LIBS base device
+  SOURCES test_sto_dos_quality.cpp ../sto_dos_quality.cpp)
