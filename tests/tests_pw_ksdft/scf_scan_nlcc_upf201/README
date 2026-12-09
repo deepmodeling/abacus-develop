@@ -1,0 +1,3 @@
+scan functional test in PW base with an NLCC pseudopotential : system Si2, force and stress are tested
+System Si; calculation=scf, basis_type=pw, ecutwfc=50, ks_solver=cg, smearing_method=gauss, mixing_type=broyden, kpar=2.
+Files - refs: result.ref.

@@ -1,2 +1,0 @@
-rVV10 (vdw_method rvv10) on rPW86-PBE through libxc for AB graphite with one atom displaced: energy, forces, stress in PW.
-Needs ENABLE_LIBXC; reference from 4 MPI ranks.

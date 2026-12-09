@@ -70,6 +70,7 @@ if(ENABLE_MPI)
     TARGET MODULE_CHARGE_mix_rho
     LIBS parameter base psi device planewave_serial cell_info
     SOURCES test_chg_mix_rho.cpp
+            ../../../source_cell/magnetism.cpp
             ../chg_mix.cpp
             ../chg_mix_rho.cpp
             ../chg_dmr.cpp
@@ -158,6 +159,16 @@ if(ENABLE_MPI)
   add_test(
     NAME MODULE_CHARGE_parallel_4np
     COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_CHARGE_parallel>"
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+  # Multi-rank run for the gamma_mismatch path in read_rhog: G and -G may be
+  # owned by different ranks, so the cross-rank merge is only exercised with
+  # more than one process. The other cases in this file still assume a single
+  # rank, so restrict the run with a gtest filter.
+  add_test(
+    NAME MODULE_CHARGE_rhog_io_4np
+    COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_CHARGE_rhog_io>"
+            --gtest_filter=ReadRhogTest.ReadFullSphereIntoGammaOnlyBasis:ReadRhogTest.ReadHalfSphereIntoFullBasis
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 endif()

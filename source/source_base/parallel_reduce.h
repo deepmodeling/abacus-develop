@@ -72,15 +72,8 @@ void reduce_min_pool(const int& nproc_in_pool, T& v);
 template <typename T>
 void reduce_max_pool(const int& nproc_in_pool, T& v);
 
-// reduce double only in this pool
-// (each pool contain different k points)
-void reduce_double_grid(double* object, const int n);
-void reduce_double_diag(double* object, const int n);
-
 void reduce_double_allpool(const int& npool, const int& nproc_in_pool, double& object);
 void reduce_double_allpool(const int& npool, const int& nproc_in_pool, double* object, const int n);
-
-void gather_int_all(int& v, int* all);
 
 } // namespace Parallel_Reduce
 
