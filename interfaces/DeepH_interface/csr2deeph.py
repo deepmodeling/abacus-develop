@@ -322,6 +322,39 @@ def parse_csr(path):
                             break
                 i += 1
             dtype = np.complex128 if is_complex else np.float64
+            # Validate the CSR invariants before consuming the block.  A
+            # truncated row_ptr, an over-long row_ptr, or a column index that
+            # is out of range would otherwise be silently ignored or written
+            # into the wrong place (e.g. a negative index indexes the last
+            # column in NumPy).
+            if section != "r":
+                raise ValueError(
+                    "incomplete CSR sections (missing row pointers) for "
+                    "R=(%d,%d,%d) in %s" % (rx, ry, rz, path))
+            if len(row_ptr) != nwfc + 1:
+                raise ValueError(
+                    "row_ptr has %d entries, expected nwfc+1=%d for R=(%d,%d,%d) in %s"
+                    % (len(row_ptr), nwfc + 1, rx, ry, rz, path))
+            if row_ptr[0] != 0 or row_ptr[-1] != len(vals):
+                raise ValueError(
+                    "row_ptr must start at 0 and end at nnz=%d for R=(%d,%d,%d) in %s"
+                    % (len(vals), rx, ry, rz, path))
+            if any(row_ptr[k] > row_ptr[k + 1] for k in range(len(row_ptr) - 1)):
+                raise ValueError(
+                    "row_ptr is not non-decreasing for R=(%d,%d,%d) in %s"
+                    % (rx, ry, rz, path))
+            if len(vals) != len(col_idx):
+                raise ValueError(
+                    "value/column count mismatch (%d vs %d) for R=(%d,%d,%d) in %s"
+                    % (len(vals), len(col_idx), rx, ry, rz, path))
+            if len(vals) != nnz:
+                raise ValueError(
+                    "declared nnz=%d but parsed %d values for R=(%d,%d,%d) in %s"
+                    % (nnz, len(vals), rx, ry, rz, path))
+            if any(c < 0 or c >= nwfc for c in col_idx):
+                raise ValueError(
+                    "column index out of range [0, %d) for R=(%d,%d,%d) in %s"
+                    % (nwfc, rx, ry, rz, path))
             dense = np.zeros((nwfc, nwfc), dtype=dtype)
             for r in range(nwfc):
                 for p in range(row_ptr[r], row_ptr[r + 1]):
