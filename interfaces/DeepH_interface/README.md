@@ -67,7 +67,7 @@ ABACUS selects the spin treatment with `nspin` and `lspinorb`:
 |---|---|---|---|---|
 | 1 | - | spin-unpolarized | real N x N | supported |
 | 2 | - | collinear spin-polarized (magnetic) | real N x N, two spin files | supported (spin1/, spin2/) |
-| 4 | 0 | non-collinear, no SOC | complex 2N x 2N, spin-diagonal | supported |
+| 4 | 0 | non-collinear, no SOC | complex 2N x 2N (spin-diagonal only if z-collinear) | supported |
 | 4 | 1 | non-collinear + SOC | complex 2N x 2N, spin off-diagonal | supported |
 
 For `nspin = 2` (collinear), ABACUS writes one H(R) file per spin
@@ -108,8 +108,12 @@ is shared.
 
 `example03` and `example04` share the same `STRU` and differ only by
 `lspinorb` and the fully relativistic pseudopotential (`*_FR.upf`). The initial
-moments point along z, so without SOC the spinor matrix is spin-diagonal
-(`A_up-down = 0`) and with SOC it develops non-zero off-diagonal spin blocks.
+moments point along z (z-collinear), so without SOC the spinor matrix is
+spin-diagonal (`A_up-down = 0`) here; with transverse moments the off-diagonal
+blocks are non-zero even without SOC. With SOC off-diagonal spin blocks appear
+for any orientation. The off-diagonal blocks obey the Hermitian symmetry
+`H_ij(R) = H_ji(-R)^dagger`; the up-down and down-up blocks of the same
+(i, j, R) pair are not in general equal.
 
 ### Running an example
 
