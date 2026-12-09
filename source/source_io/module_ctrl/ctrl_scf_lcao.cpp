@@ -346,7 +346,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         const hamilt::HContainer<TR>* sr = p_hamilt->getSR();
 
         ModuleIO::write_hsr_compact(hr_vec, sr, &ucell, precision, pv.para_2d(),
-                                    out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
+                                    my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
                                     global_mat_dir, pelec->eferm,
                                     ofs_running);
     }

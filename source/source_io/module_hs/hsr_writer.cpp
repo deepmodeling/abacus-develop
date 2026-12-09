@@ -469,6 +469,7 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
                                   const UnitCell* ucell,
                                   const int precision,
                                   const Parallel_Blkcyclic& paraV,
+                                  const int writer_rank,
                                   const int out_app_flag,
                                   const bool gamma_only,
                                   const int* iat2iwt,
@@ -482,7 +483,9 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
     assert(nspin > 0);
     // For nspin = 4 (SOC), getHR_vector() returns a single HContainer<complex>
     // whose basis is the 2N x 2N spinor super-matrix; each (atom_i, atom_j)
-    // block is (2*nw_i) x (2*nw_j) and already matches DeepH's spinful layout.
+    // block is (2*nw_i) x (2*nw_j) in the ABACUS orbital-interleaved layout
+    // ([(orb,up),(orb,dn),...]). The regrouping into DeepH's spinful
+    // [[A_uu,A_ud],[A_du,A_dd]] ordering is performed later by csr2deeph.py.
     // We therefore fall through the same single-file path as nspin = 1.
     // Mode 1 appends to the fixed file; only mode 2 embeds the step in the name.
     const bool append = (out_app_flag == 1);
@@ -518,7 +521,7 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
         hr_serial.add_value_intersection(*hr_vec[ispin]);
 #endif
 
-        if (GlobalV::MY_RANK == 0)
+        if (writer_rank == 0)
         {
             // Build the compact container on the serial layout so the sparse
             // pattern matches sr_serial exactly. With MPI, reuse serialV;
@@ -550,7 +553,7 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
     // exactly the one H(R) was restricted to, so the DeepH converter can use
     // the same atom_pairs array for both files. S(R) is complete overlap data,
     // so it keeps the standard sr_nao.csr name.
-    if (GlobalV::MY_RANK == 0)
+    if (writer_rank == 0)
     {
         const std::string s_fname = global_out_dir + sr_gen_fname(numbered, istep, 1);
         write_hcontainer_csr(
@@ -590,11 +593,11 @@ template void ModuleIO::write_hsr_compact<double>(
     const std::vector<hamilt::HContainer<double>*>&,
     const hamilt::HContainer<double>*,
     const UnitCell*, const int, const Parallel_Blkcyclic&,
-    const int, const bool, const int*, const int, const int,
+    const int, const int, const bool, const int*, const int, const int,
     const std::string&, const elecstate::Efermi&, std::ofstream&);
 template void ModuleIO::write_hsr_compact<std::complex<double>>(
     const std::vector<hamilt::HContainer<std::complex<double>>*>&,
     const hamilt::HContainer<std::complex<double>>*,
     const UnitCell*, const int, const Parallel_Blkcyclic&,
-    const int, const bool, const int*, const int, const int,
+    const int, const int, const bool, const int*, const int, const int,
     const std::string&, const elecstate::Efermi&, std::ofstream&);
