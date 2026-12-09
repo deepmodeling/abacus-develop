@@ -455,10 +455,11 @@ void build_compact_hr(const hamilt::HContainer<TR>& sr_serial,
     }
     if (n_missing > 0)
     {
-        ModuleBase::WARNING("ModuleIO::write_hsr_compact",
-                            std::to_string(n_missing)
-                                + " (atom-pair, R) block(s) present in S(R) were not found in H(R); "
-                                  "they are written as zeros in the compact output.");
+        // AGENTS rule 14: pass a named local instead of a computed argument.
+        const std::string missing_msg = std::to_string(n_missing)
+                                        + " (atom-pair, R) block(s) present in S(R) were not found in H(R); "
+                                          "they are written as zeros in the compact output.";
+        ModuleBase::WARNING("ModuleIO::write_hsr_compact", missing_msg);
     }
 }
 } // namespace
