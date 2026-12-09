@@ -10,9 +10,6 @@
 #include "source_io/parse_command_line.h"
 #include "source_main/driver.h"
 #include "source_main/version.h"
-#ifdef __CUSOLVERMP
-#include "source_hsolver/cusolvermp_context.h"
-#endif
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -109,42 +106,37 @@ int main(int argc, char** argv)
     // #8342) so the run exits with a clear message instead of an uncaught
     // exception or an MPI abort.  Driver stays in this scope so its destructor
     // still runs after finalize_mpi, preserving the original cleanup order.
+    try
     {
-#ifdef __CUSOLVERMP
-        hsolver::CusolvermpContextScope solver_contexts;
-#endif
-        try
-        {
-            DD.init(cli);
-        }
-        catch (const std::bad_alloc& e)
-        {
-            std::cerr << " ABACUS: out of memory: " << e.what() << std::endl;
+        DD.init(cli);
+    }
+    catch (const std::bad_alloc& e)
+    {
+        std::cerr << " ABACUS: out of memory: " << e.what() << std::endl;
 #ifdef __MPI
-            // The allocation failure may be rank-local (e.g. a root-only gathered
-            // buffer), so peers can be blocked inside a collective.  finalize_mpi
-            // runs collective cleanup and would hang; abort the whole job instead.
-            Parallel_Global::abort_mpi(1);
+        // The allocation failure may be rank-local (e.g. a root-only gathered
+        // buffer), so peers can be blocked inside a collective.  finalize_mpi
+        // runs collective cleanup and would hang; abort the whole job instead.
+        Parallel_Global::abort_mpi(1);
 #endif
-            return 1;
-        }
-        catch (const std::length_error& e)
-        {
-            std::cerr << " ABACUS: allocation length error (likely a too-large dense"
-                         " matrix): " << e.what() << std::endl;
+        return 1;
+    }
+    catch (const std::length_error& e)
+    {
+        std::cerr << " ABACUS: allocation length error (likely a too-large dense"
+                     " matrix): " << e.what() << std::endl;
 #ifdef __MPI
-            Parallel_Global::abort_mpi(1);
+        Parallel_Global::abort_mpi(1);
 #endif
-            return 1;
-        }
-        catch (const std::exception& e)
-        {
-            std::cerr << " ABACUS: fatal error: " << e.what() << std::endl;
+        return 1;
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << " ABACUS: fatal error: " << e.what() << std::endl;
 #ifdef __MPI
-            Parallel_Global::abort_mpi(1);
+        Parallel_Global::abort_mpi(1);
 #endif
-            return 1;
-        }
+        return 1;
     }
 
     /*
