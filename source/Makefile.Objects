@@ -339,6 +339,7 @@ OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
       dm_routine.o\
       density_matrix.o\
       dmr_mixing.o\
+      dmr_mixing_driver.o\
       dmr_init.o\
       dm_setter.o\
       dm_getter.o\

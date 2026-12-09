@@ -223,6 +223,20 @@ Plus_U_Base::URampingStatus Plus_U_Base::update_uramping_stage(
     return status;
 }
 
+bool Plus_U_Base::prepare_uramping(
+    const int iter,
+    const bool mixing_restarted,
+    const bool allow_advance,
+    std::ostream &notice)
+{
+    if (iter == 1)
+    {
+        this->write_uramping(notice);
+    }
+    const URampingStatus ramp = this->update_uramping_stage(mixing_restarted, allow_advance, notice);
+    return mixing_restarted && ramp.active && !ramp.at_target;
+}
+
 void Plus_U_Base::write_uramping(std::ostream& notice) const
 {
     if (this->uramping <= 0.0 || this->use_yukawa())

@@ -78,6 +78,7 @@ if(ENABLE_LCAO)
     module_dm/dm_routine.cpp
     module_dm/density_matrix.cpp
     module_dm/dmr_mixing.cpp
+    module_dm/dmr_mixing_driver.cpp
     module_dm/dmr_gamma.cpp
     module_dm/dm_tools.cpp
     module_dm/dmr_k.cpp

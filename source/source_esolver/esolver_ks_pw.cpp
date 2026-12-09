@@ -226,19 +226,10 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
         iter, iter_limit, this->p_chgmix, *this->inp_);
     if (this->inp_->dft_plus_u)
     {
-        // Prepare occupation history after charge-mixer initialization and
-        // before the first DFT+U occupation update of this SCF pass.
-        if (iter == 1 && this->dftu_->has_occ_mixer())
+        DFTU_BASE::prepare_mixing_dftu_pw(iter, *this->dftu_, *this->p_chgmix);
+        const bool rearm_restart = this->dftu_->prepare_uramping(iter, mixing_restarted, mag_converged, std::cout);
+        if (rearm_restart)
         {
-            this->dftu_->occ_mixer().allocate_mixing_history(
-                this->p_chgmix->get_mixing(), this->p_chgmix->get_uom_mdata());
-        }
-        const Plus_U_Base::URampingStatus ramp
-            = this->dftu_->update_uramping_stage(mixing_restarted, mag_converged, std::cout);
-        if (mixing_restarted && ramp.active && !ramp.at_target)
-        {
-            // Re-arm threshold scheduling for the next U stage, including a
-            // restart at which DeltaSpin has temporarily blocked U advancement.
             this->p_chgmix->rearm_mixing_restart(iter_limit);
         }
     }

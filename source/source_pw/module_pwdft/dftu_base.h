@@ -70,7 +70,14 @@ class Plus_U_Base
 
     /// Shared PW/LCAO stage update. A restart may occur without permission to advance U.
     URampingStatus update_uramping_stage(bool mixing_restarted, bool allow_advance, std::ostream& notice);
-    /// Print the current U only when ramping is active (also used for LCAO's initial notice).
+    /// Print the actual initial U of each SCF pass, advance its stage, and report
+    /// whether the caller must rearm charge-mixing restart scheduling.
+    bool prepare_uramping(
+        int iter,
+        bool mixing_restarted,
+        bool allow_advance,
+        std::ostream &notice);
+    /// Print the current U only when ramping is active.
     void write_uramping(std::ostream& notice) const;
 
     // u_current
