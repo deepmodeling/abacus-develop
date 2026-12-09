@@ -186,8 +186,15 @@ def parse_stru(case_dir):
         norb_of_species[sym] = count_orbitals_per_atom(os.path.join(orb_dir, orb))
 
     pos = clean_lines("ATOMIC_POSITIONS")
-    if pos and pos[0].split()[0].lower() in ("direct", "cartesian"):
-        pos = pos[1:]
+    if pos:
+        # Valid ABACUS coordinate-system markers (mirroring
+        # read_atoms_helper.cpp): Direct, Cartesian, Cartesian_angstrom,
+        # Cartesian_au and the Cartesian_angstrom_center_* variants.  All of
+        # them start with "cartesian" or "direct"; recognize and skip the
+        # marker so it is not mistaken for a species symbol below.
+        marker = pos[0].split()[0].lower()
+        if marker.startswith("cartesian") or marker.startswith("direct"):
+            pos = pos[1:]
     norb_atom = []
     i = 0
     while i < len(pos):
