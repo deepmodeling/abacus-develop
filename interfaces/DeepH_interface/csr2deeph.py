@@ -483,8 +483,10 @@ def _write_channel(out_dir, h_path, s_blocks, iat2iwt, norb_atom,
     """Convert one spin channel into out_dir/{overlap,hamiltonian}.h5 + info.json."""
     nwfc, h_blocks, efermi_ev, h_complex = parse_csr(h_path)
     if nwfc != nwfc_expect:
-        raise ValueError("expected nwfc=%d in %s but CSR header says %d"
-                         % (nwfc_expect, h_path, nwfc))
+        raise ValueError(
+            "expected nwfc=%d (from STRU orbitals, spinful=%s) in %s but CSR header says %d"
+            " -- check that INPUT/STRU belong to the run that wrote the CSR"
+            % (nwfc_expect, spinful, h_path, nwfc))
     if spinful and not h_complex:
         raise ValueError("spinful run but H(R) CSR is real-valued: %s" % h_path)
 
@@ -548,8 +550,10 @@ def main():
     nwfc_s, s_blocks, _, _ = parse_csr(s_path)
     nwfc_expect = int(iat2iwt[-1] + norb_atom[-1]) * (2 if spinful else 1)
     if nwfc_expect != nwfc_s:
-        raise ValueError("expected S(R) nwfc=%d (nspin=%d) but CSR header says %d"
-                         % (nwfc_expect, nspin, nwfc_s))
+        raise ValueError(
+            "expected S(R) nwfc=%d (nspin=%d read from %s) but CSR header says %d"
+            " -- check that INPUT/STRU belong to the run that wrote %s"
+            % (nwfc_expect, nspin, os.path.join(case_dir, "INPUT"), nwfc_s, s_path))
 
     # nspin = 1 and 4 write a single channel into OUTPUT_DIR. nspin = 2
     # (collinear) is stored as two independent channels (DeepH "option A").
