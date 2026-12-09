@@ -60,4 +60,3 @@ TEST(StoDosQuality, RejectsUnsupportedMethod2DimensionsBeforeAllocation)
     EXPECT_TRUE(ModuleIO::dos_method2_dimensions_supported(1200, 100000, 1));
     EXPECT_TRUE(ModuleIO::dos_method2_dimensions_supported(1200, 100, 0));
 }
-
