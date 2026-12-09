@@ -1,13 +1,3 @@
-PW occupation mixing and multi-stage U-ramping on the existing two-atom Si fixture.
-The p-shell U is a solver regression setting, not a calibrated Si model.
-
-Pulay occupation mixing reuses charge coefficients, starts from an unseeded
-projection (init_occ_mat=0), and survives three history-resetting restarts.
-U starts at zero, advances by 2 eV, and clamps to the 5 eV target.
-uramping.ref checks every native stdout notice (2, 4, 5 eV); PW does not
-print the initial zero. scf_converged.ref checks the final native SCF marker.
-result.ref contains energy from a real single-rank run. No SCF iteration
-count is asserted. The same reference is checked with multiple MPI ranks.
-
-This case also covers non-ramping PW occupation mixing between restarts,
-so a separate PW mixing-only case would duplicate that solver coverage.
+Test PW occupation mixing with Pulay and U-ramping on Si2 (U=5 eV; solver regression).
+Starts unseeded at U=0; uramping.ref checks native advances 2 -> 4 -> 5 eV across restarts.
+Checks energy and final SCF convergence on one or multiple MPI ranks, without a fixed iteration count.
