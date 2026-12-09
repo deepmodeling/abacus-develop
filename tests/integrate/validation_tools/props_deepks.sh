@@ -33,11 +33,11 @@ process_npy() {
   if [ "$mode" = "multi" ]; then
     # multi mode: multiple files with _e* suffix from different electronic steps, unless for force and stress
     if [ "$is_force_or_stress" -eq 1 ]; then
-      file_pattern="OUT.autotest/DeePKS_Labels_Elec/${file_prefix}.npy"
-      base_pattern="OUT.autotest/DeePKS_Labels_Elec/${base_prefix}.npy"
+      file_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${file_prefix}.npy"
+      base_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${base_prefix}.npy"
     else
-      file_pattern="OUT.autotest/DeePKS_Labels_Elec/${file_prefix}_e*.npy"
-      base_pattern="OUT.autotest/DeePKS_Labels_Elec/${base_prefix}_e*.npy"
+      file_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${file_prefix}_e*.npy"
+      base_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${base_prefix}_e*.npy"
     fi
   elif [ "$mode" = "single" ]; then
     # single mode: single file
@@ -64,7 +64,7 @@ process_npy() {
     # Get corresponding base file
     local base_file=""
     if [ "$mode" = "multi" ] && [ "$is_force_or_stress" -ne 1 ]; then
-      base_file="OUT.autotest/DeePKS_Labels_Elec/${base_prefix}_${step}.npy"
+      base_file="OUT.autotest/DeePKS_Labels_Elec/deepks_${base_prefix}_${step}.npy"
     else
       base_file=$base_pattern
     fi
@@ -146,6 +146,28 @@ run_deepks_props() {
   deepks_v_delta=$(get_input_key_value "deepks_v_delta" "INPUT")
   deepks_grad=$(get_input_key_value "deepks_grad" "INPUT")
   deepks_out_freq_elec=$(get_input_key_value "deepks_out_freq_elec" "INPUT")
+  deepks_pair=$(get_input_key_value "deepks_pair" "INPUT")
+  if { [ -n "$deepks_pair" ] || [ "$deepks_grad" = "1" ] || [ "${deepks_grad,,}" = "true" ]; } &&
+    [ "$deepks_out_labels" = "1" ]; then
+    local file
+    local final_count=0
+    local electronic_count=0
+    for file in OUT.autotest/deepks_*.npy OUT.autotest/DeePKS_Labels_Elec/deepks_*.npy; do
+      [ -f "$file" ] || continue
+      local value
+      value=$(python3 ../tools/get_sum_abs.py "$file") || return 1
+      echo "$(basename "$file" .npy) $value" >> "$props_result_file"
+      if [[ "$file" == */DeePKS_Labels_Elec/* ]]; then
+        electronic_count=$((electronic_count + 1))
+      else
+        final_count=$((final_count + 1))
+      fi
+    done
+    echo "deepks_final_file_count $final_count" >> "$props_result_file"
+    echo "deepks_electronic_file_count $electronic_count" >> "$props_result_file"
+    return
+  fi
+
 
   #---------------------------------------------------------------------------
   # Test for descriptor
@@ -223,21 +245,6 @@ run_deepks_props() {
     if ! test -z "$deepks_v_delta" && [[ $deepks_v_delta -gt 0 ]]; then
       process_npy "single" "numpy" "hamiltonian" "" "deepks_hamiltonian" "$props_result_file"
       process_npy "single" "numpy" "overlap" "" "deepks_overlap" "$props_result_file"
-    fi
-  fi
-
-  if { [ "$deepks_grad" = "1" ] || [ "${deepks_grad,,}" = "true" ]; } && [ "$deepks_out_labels" = "1" ]; then
-    for label in dm_eig gevdm dot_phialpha_hamilt dot_phialpha_hamilt_tot vdrpre_square; do
-      process_npy "single" "abs" "$label" "" "deepks_grad_${label}" "$props_result_file"
-      if [ "${deepks_out_freq_elec:-0}" -gt 0 ]; then
-        process_npy "multi" "abs" "$label" "" "deepks_grad_${label}_elec" "$props_result_file"
-      fi
-    done
-    if [ "$has_force" = "1" ]; then
-      process_npy "single" "abs" "gradvx_square" "" "deepks_grad_gradvx_square" "$props_result_file"
-    fi
-    if [ "$has_stress" = "1" ]; then
-      process_npy "single" "abs" "gvepsl_square" "" "deepks_grad_gvepsl_square" "$props_result_file"
     fi
   fi
 

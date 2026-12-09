@@ -90,6 +90,22 @@ void cal_vdrpre_square(
     const Parallel_Orbitals &pv,
     const Grid_Driver &GridD,
     torch::Tensor &vdrpre_square);
+// Build M=A^T A and b=A^T DeltaH from Hartree Hamiltonian projections.
+void cal_hr_label_precalc(
+    const int nlocal,
+    const int nat,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const std::vector<torch::Tensor> &gevdm,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    const torch::Tensor &dot_phialpha_hamilt_target,
+    const torch::Tensor &dot_phialpha_hamilt_base,
+    torch::Tensor &metric,
+    torch::Tensor &projection);
+
 } // namespace DeePKS_domain
 #endif
 #endif

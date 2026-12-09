@@ -11,11 +11,7 @@
 #include "source_hamilt/module_vdw/vdw.h"
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_lcao/setup_deepks.h" // DeePKS_domain::write_forces/write_stress
-#ifdef __MLALGO
-#include "source_lcao/module_deepks/lcao_deepks.h"
-#include "source_lcao/module_deepks/lcao_deepks_io.h"
-#endif
+#include "source_lcao/setup_deepks.h"
 
 namespace LCAO_domain
 {
@@ -232,16 +228,17 @@ void print_force_invalid_table(const UnitCell& ucell,
 }
 } // namespace
 
-void assemble_print_force(const UnitCell& ucell,
-                          const bool istestf,
-                          const vdw::VdwResult* vdw_result,
-                          const Exx_Info& exx_info,
-                          ModuleSymmetry::Symmetry* symm,
-                          const std::string& dpks_out_type,
-                          const LCAOForceParts& parts,
-                          const bool dipole_gauge,
-                          const double force_threshold,
-                          ModuleBase::matrix& fcs)
+void assemble_print_force(
+    const UnitCell &ucell,
+    const bool istestf,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    ModuleSymmetry::Symmetry *symm,
+    const LCAOForceParts &parts,
+    const DeePKSForceStressLabels &labels,
+    const bool dipole_gauge,
+    const double force_threshold,
+    ModuleBase::matrix &fcs)
 {
     const int nat = ucell.nat;
     const Input_para& input = PARAM.inp;
@@ -281,8 +278,8 @@ void assemble_print_force(const UnitCell& ucell,
         ModuleBase::remove_net_force(nat, fcs);
     }
 
-    // compute forces using the DeePKS model
-    DeePKS_domain::write_forces(fcs, parts.fvnl_dalpha, dpks_out_type, input);
+    DeePKS_domain::write_forces(
+        fcs, parts.fvnl_dalpha, labels, input, PARAM.globalv.global_out_dir, GlobalV::MY_RANK, GlobalV::ofs_running);
 
     if (istestf)
     {
@@ -310,14 +307,15 @@ void assemble_print_force(const UnitCell& ucell,
     }
 }
 
-void assemble_print_stress(const UnitCell& ucell,
-                           const bool istests,
-                           const vdw::VdwResult* vdw_result,
-                           const Exx_Info& exx_info,
-                           ModuleSymmetry::Symmetry* symm,
-                           const std::string& dpks_out_type,
-                           const LCAOStressParts& sparts,
-                           ModuleBase::matrix& scs)
+void assemble_print_stress(
+    const UnitCell &ucell,
+    const bool istests,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    ModuleSymmetry::Symmetry *symm,
+    const LCAOStressParts &sparts,
+    const DeePKSForceStressLabels &labels,
+    ModuleBase::matrix &scs)
 {
     const Input_para &input = PARAM.inp;
     for (int i = 0; i < 3; i++)
@@ -332,7 +330,9 @@ void assemble_print_stress(const UnitCell& ucell,
         symm->symmetrize_mat3(scs, ucell.lat);
     } // end symmetry
 
-    DeePKS_domain::write_stress(scs, sparts.svnl_dalpha, ucell.omega, dpks_out_type, PARAM.inp);
+    DeePKS_domain::write_stress(
+        scs, sparts.svnl_dalpha, ucell.omega, labels, input, PARAM.globalv.global_out_dir, GlobalV::MY_RANK,
+        GlobalV::ofs_running);
 
     // print Rydberg stress or not
     bool ry = false;

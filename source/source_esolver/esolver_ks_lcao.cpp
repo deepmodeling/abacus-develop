@@ -306,8 +306,6 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
 
     Force_Stress_LCAO<TK> fsl(this->RA, ucell.nat);
 
-    deepks.dpks_out_type = "tot"; // for deepks method
-
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h, this->inp_->sc_mag_switch,
         this->inp_->device, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         PARAM.globalv.gamma_only_pw, this->inp_->imp_sol};

@@ -1,0 +1,2 @@
+Default model pair in k-space: compare the underlying functional with its DeePKS-corrected result.
+Checks energy, Hamiltonian, force and stress differences without electronic-step output.

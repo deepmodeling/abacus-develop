@@ -10,6 +10,7 @@
 
 #ifdef __MLALGO
 
+#include "deepks_iterate.h"
 #include "deepks_vdelta.h"
 #include "source_base/global_function.h"
 #include "source_base/parallel_reduce.h"
@@ -215,4 +216,94 @@ template void DeePKS_domain::get_h_tot<std::complex<double>, ModuleBase::Complex
     const int nlocal,
     const int nks,
     const char matrix_type);
+template <typename TR>
+void DeePKS_domain::build_model_hr(
+    const torch::Tensor &model_gradient,
+    const std::vector<torch::Tensor> &gevdm,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &grid,
+    hamilt::HContainer<TR> &hr)
+{
+    const torch::Tensor g = model_gradient.reshape({ucell.nat, -1});
+    std::vector<torch::Tensor> gdm;
+    int offset = 0;
+    for (const torch::Tensor &gev : gevdm)
+    {
+        const int nm = gev.size(-1);
+        gdm.push_back(torch::einsum("av,avmn->amn", {g.slice(1, offset, offset + nm), gev}).contiguous());
+        offset += nm;
+    }
+    DeePKS_domain::iterate_ad2(
+        ucell, grid, orb, false,
+        [&](const int iat, const ModuleBase::Vector3<double> &, const int atom1, const ModuleBase::Vector3<double> &,
+            const int, const int, ModuleBase::Vector3<int> r1, const int atom2, const ModuleBase::Vector3<double> &,
+            const int, const int, ModuleBase::Vector3<int> r2)
+        {
+            const std::vector<int> rows = pv.get_indexes_row(atom1);
+            const std::vector<int> cols = pv.get_indexes_col(atom2);
+            const hamilt::BaseMatrix<double> *left = phialpha[0]->find_matrix(iat, atom1, r1);
+            const hamilt::BaseMatrix<double> *right = phialpha[0]->find_matrix(iat, atom2, r2);
+            if (rows.empty() || cols.empty() || left == nullptr || right == nullptr)
+            {
+                return;
+            }
+            const ModuleBase::Vector3<int> r = r2 - r1;
+            hamilt::BaseMatrix<TR> *matrix = hr.find_matrix(atom1, atom2, r);
+            if (matrix == nullptr)
+            {
+                hamilt::AtomPair<TR> pair(atom1, atom2, r, &pv);
+                hr.insert_pair(pair);
+                matrix = hr.find_matrix(atom1, atom2, r);
+                matrix->allocate(nullptr, true);
+            }
+            int ib = 0;
+            for (const torch::Tensor &block : gdm)
+            {
+                const int nm = block.size(-1);
+                const double *derivative = block.data_ptr<double>() + iat * nm * nm;
+                for (std::size_t i = 0; i < rows.size(); ++i)
+                {
+                    for (std::size_t j = 0; j < cols.size(); ++j)
+                    {
+                        double value = 0.0;
+                        for (int m = 0; m < nm; ++m)
+                        {
+                            for (int n = 0; n < nm; ++n)
+                            {
+                                value += left->get_value(rows[i], ib + m) * derivative[m * nm + n] *
+                                         right->get_value(cols[j], ib + n);
+                            }
+                        }
+                        // Model derivatives are Hartree; HContainer is internal Ry.
+                        const TR correction = TR(value * 2.0);
+                        matrix->add_element(i, j, correction);
+                    }
+                }
+                ib += nm;
+            }
+        });
+}
+
+template void DeePKS_domain::build_model_hr<double>(
+    const torch::Tensor &,
+    const std::vector<torch::Tensor> &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    hamilt::HContainer<double> &);
+template void DeePKS_domain::build_model_hr<std::complex<double>>(
+    const torch::Tensor &,
+    const std::vector<torch::Tensor> &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    hamilt::HContainer<std::complex<double>> &);
+
 #endif

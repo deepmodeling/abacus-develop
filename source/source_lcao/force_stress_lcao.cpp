@@ -219,15 +219,17 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     if (isforce)
     {
         const bool dipole_gauge = td_field != nullptr && td_field->gauge() == 3;
-        LCAO_domain::assemble_print_force(ucell, istestf, vdw_result, exx_info, symm, deepks.dpks_out_type, parts,
-                                          dipole_gauge, force_invalid_threshold_ev, fcs);
+        LCAO_domain::assemble_print_force(
+            ucell, istestf, vdw_result, exx_info, symm, parts, deepks.force_stress_labels(), dipole_gauge,
+            force_invalid_threshold_ev, fcs);
     } // end of force calculation
     //---------------------------------
     // begin calculate and output stress
     //---------------------------------
     if (isstress)
     {
-        LCAO_domain::assemble_print_stress(ucell, istests, vdw_result, exx_info, symm, deepks.dpks_out_type, sparts, scs);
+        LCAO_domain::assemble_print_stress(
+            ucell, istests, vdw_result, exx_info, symm, sparts, deepks.force_stress_labels(), scs);
     } // end of stress calculation
 
     ModuleBase::timer::end("Force_Stress_LCAO", "getForceStress");
