@@ -2,6 +2,7 @@
 #include "source_base/parallel_reduce.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <vector>
