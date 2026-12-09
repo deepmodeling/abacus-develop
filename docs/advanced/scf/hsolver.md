@@ -4,9 +4,15 @@
 
 Method of explicit solving KS-equation can be chosen by variable "ks_solver" in INPUT file.
 
-When "basis_type = pw", `ks_solver` can be `cg`, `bpcg` or `dav`. The default setting `cg` is recommended, which is band-by-band conjugate gradient diagonalization method. There is a large probability that the use of setting of `dav` , which is block Davidson diagonalization method, can be tried to improve performance.  
+When "basis_type = pw", `ks_solver` can be:
 
-When "basis_type = lcao", `ks_solver` can be `genelpa` or `scalapack_gvx`. The default setting `genelpa` is recommended, which is based on ELPA (EIGENVALUE SOLVERS FOR PETAFLOP APPLICATIONS) (https://elpa.mpcdf.mpg.de/) and the kernel is auto choosed by GENELPA(https://github.com/pplab/GenELPA), usually faster than the setting of "scalapack_gvx", which is based on ScaLAPACK(Scalable Linear Algebra PACKage)  
+* `dav_subspace` (default): the block Davidson diagonalization method without explicit orthogonalization, the most efficient choice for most cases. The dimension of its workspace is controlled by `pw_diag_ndim` (which can be set to 2 to reduce memory usage), and the subspace diagonalization backend can be selected by `diag_subspace` (0: LAPACK, 1: GenELPA, 2: ScaLAPACK).
+* `cg`: the band-by-band conjugate gradient method.
+* `dav`: the block Davidson method with explicit orthogonalization.
+* `lobpcg`: the locally optimal block preconditioned conjugate gradient method, available on both CPU and GPU.
+* `bpcg`: the block-parallel conjugate gradient method supporting band parallelization (`bndpar`), typically exhibiting higher acceleration in a GPU environment; currently under testing and not recommended for production use.
+
+When "basis_type = lcao", `ks_solver` can be `genelpa`, `elpa`, `scalapack_gvx`, `cusolver`, `cusolvermp`, `pexsi` or `lapack`. The default is chosen automatically according to the compilation options and the `device` setting: `cusolver` on GPU builds, `genelpa` when compiled with ELPA, `scalapack_gvx` for MPI builds without ELPA, and `lapack` for serial builds. The setting of `genelpa` is based on ELPA (EIGENVALUE SOLVERS FOR PETAFLOP APPLICATIONS) (https://elpa.mpcdf.mpg.de/) and the kernel is auto choosed by GENELPA(https://github.com/pplab/GenELPA), usually faster than the setting of "scalapack_gvx", which is based on ScaLAPACK(Scalable Linear Algebra PACKage)  
 
 ## Stochasic DFT
 We support stochastic DFT calculation (SDFT) or mixed stochastic-deterministic DFT (MDFT) with plane-wave basis [[Phys. Rev. B 106, 125132 (2022)](https://doi.org/10.1103/PhysRevB.106.125132)]. Different from traditional KSDFT with the explicit diagonalization method, SDFT and MDFT calculate physical quantities with trace of the corresponding operators. The advantages of SDFT and MDFT compared to the traditional KSDFT are the ability to simulate larger sizes and higher temperatures. In our package, SDFT and MDFT can be used by setting the `esolver_type` parameter to `sdft` for SCF calculations or MD calculations. To start with, you can refer to two [examples](https://github.com/deepmodeling/abacus-develop/tree/develop/examples/23_sdft) and an explanation of the [input variables](../input_files/input-main.md#electronic-structure-sdft).

@@ -1,0 +1,15 @@
+# ABACUS version: v3.11.0-beta14
+# Written at 2026-12-01 21:42:08
+# Ionic_Step 1 (spin up)
+1 (index of k points)
+0 0 0
+2 (number of bands)
+2 (number of orbitals)
+1 (band)
+-6.32013333e-01 (Ry)
+5.00000000e-01 (Occupations)
+9.63076634e-01 0.00000000e+00 1.29703723e-01 0.00000000e+00
+2 (band)
+1.25595715e-01 (Ry)
+7.11574090e-279 (Occupations)
+-3.47789175e-01 0.00000000e+00 1.01570215e+00 0.00000000e+00

@@ -1,0 +1,3 @@
+test upf100 Rappe pp, Fe npsin=1, symmetry=off
+System Fe; calculation=scf, basis_type=pw, nspin=1, symmetry=0, ecutwfc=10, ks_solver=cg, smearing_method=gaussian, mixing_type=broyden.
+Files - refs: result.ref.

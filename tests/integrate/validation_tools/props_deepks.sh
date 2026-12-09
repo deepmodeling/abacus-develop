@@ -144,19 +144,15 @@ run_deepks_props() {
   deepks_scf=$(get_input_key_value "deepks_scf" "INPUT")
   deepks_bandgap=$(get_input_key_value "deepks_bandgap" "INPUT")
   deepks_v_delta=$(get_input_key_value "deepks_v_delta" "INPUT")
+  deepks_grad=$(get_input_key_value "deepks_grad" "INPUT")
   deepks_out_freq_elec=$(get_input_key_value "deepks_out_freq_elec" "INPUT")
 
   #---------------------------------------------------------------------------
   # Test for descriptor
   #---------------------------------------------------------------------------
   if ! test -z "$deepks_scf" && [ $deepks_scf == 1 ]; then
-    # Process descriptor data
-    sed '/n_des/d' OUT.autotest/deepks_desc.dat > des_tmp.txt
-    total_des=$(sum_file des_tmp.txt 5)
-    rm des_tmp.txt
-    echo "deepks_desc $total_des" >> $props_result_file
-
-    process_npy "single" "abs" "dm_eig" "" "deepks_dm_eig" "$props_result_file"
+    total_des=$(python3 ../tools/get_sum_abs.py OUT.autotest/deepks_dm_eig.npy)
+    echo "deepks_dm_eig $total_des" >> "$props_result_file"
   fi
 
   #---------------------------------------------------------------------------
@@ -227,6 +223,21 @@ run_deepks_props() {
     if ! test -z "$deepks_v_delta" && [[ $deepks_v_delta -gt 0 ]]; then
       process_npy "single" "numpy" "hamiltonian" "" "deepks_hamiltonian" "$props_result_file"
       process_npy "single" "numpy" "overlap" "" "deepks_overlap" "$props_result_file"
+    fi
+  fi
+
+  if { [ "$deepks_grad" = "1" ] || [ "${deepks_grad,,}" = "true" ]; } && [ "$deepks_out_labels" = "1" ]; then
+    for label in dm_eig gevdm dot_phialpha_hamilt dot_phialpha_hamilt_tot vdrpre_square; do
+      process_npy "single" "abs" "$label" "" "deepks_grad_${label}" "$props_result_file"
+      if [ "${deepks_out_freq_elec:-0}" -gt 0 ]; then
+        process_npy "multi" "abs" "$label" "" "deepks_grad_${label}_elec" "$props_result_file"
+      fi
+    done
+    if [ "$has_force" = "1" ]; then
+      process_npy "single" "abs" "gradvx_square" "" "deepks_grad_gradvx_square" "$props_result_file"
+    fi
+    if [ "$has_stress" = "1" ]; then
+      process_npy "single" "abs" "gvepsl_square" "" "deepks_grad_gvepsl_square" "$props_result_file"
     fi
   fi
 

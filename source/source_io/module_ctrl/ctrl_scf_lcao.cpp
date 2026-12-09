@@ -312,7 +312,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                        p_ham_deepks,
                                        -1,   // -1 when called in after scf
                                        istep,
-                                       true, // no used when after scf
+                                       conv_esolver,
                                        GlobalV::MY_RANK,
                                        ofs_running);
 #endif
@@ -491,7 +491,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         // per orbital pair; until that path is made rank-lockstep, multi-rank
         // out_mat_dh runs can hang. Tracked as a follow-up; do NOT add a
         // rank-count guard here -- the integration tests (e.g.
-        // tests/02_NAO_Gamma/scf_out_dh) exercise this path with np > 1.
+        // tests/tests_basic_nao_gamma/scf_out_dh) exercise this path with np > 1.
         ModuleIO::write_dH_components(dh_params, exx_info);
         delete pot_vl;
         delete pot_vh;

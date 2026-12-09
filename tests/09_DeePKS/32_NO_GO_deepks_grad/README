@@ -1,0 +1,2 @@
+Gamma-only gradient labels without a model.
+Collects base/tot labels and absolute sums of descriptor derivatives, Hamiltonian projections, and force/virial Gram matrices using the existing Autotest helpers.

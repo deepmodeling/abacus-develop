@@ -1,0 +1,3 @@
+test calculation with different type of pseudopotential (upf201 for Al and blps for Mg)
+System Al+Mg; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

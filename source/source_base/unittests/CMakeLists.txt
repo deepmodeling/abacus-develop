@@ -1,5 +1,5 @@
 abacus_disable_feature_definitions(__MPI)
-abacus_copy_test_files(support)
+abacus_copy_test_files(support data)
 
 addtest(
   TARGET MODULE_BASE_chebyshev_final_vector
@@ -73,8 +73,52 @@ if(ENABLE_MPI)
       --gtest_filter=*RequiredShared*)
   set_tests_properties(
     MODULE_BASE_parallel_shared_memory_mpi
-    PROPERTIES PROCESSORS 2 TIMEOUT 120 ENVIRONMENT
+    PROPERTIES  ENVIRONMENT
+               "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
+
+  addtest(
+    TARGET MODULE_BASE_parallel_reduce
+    LIBS parameter base device
+    KEEP_FEATURE_DEFINITIONS __MPI
+    SOURCES test_parallel_reduce.cpp)
+
+  addtest(
+    TARGET MODULE_BASE_parallel_common
+    LIBS parameter base device
+    KEEP_FEATURE_DEFINITIONS __MPI
+    SOURCES test_parallel_common.cpp)
+
+  add_test(
+    NAME MODULE_BASE_parallel_reduce_mpi
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_BASE_parallel_reduce> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(
+    MODULE_BASE_parallel_reduce_mpi
+    PROPERTIES  ENVIRONMENT
+               "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
+
+  add_test(
+    NAME MODULE_BASE_parallel_common_mpi
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_BASE_parallel_common> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(
+    MODULE_BASE_parallel_common_mpi
+    PROPERTIES  ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 endif()
 
 addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)
+
+addtest(
+  TARGET MODULE_BASE_math_sphbes
+  LIBS parameter
+  SOURCES test_math_sphbes.cpp ../math_sphbes.cpp)
+
+if(ENABLE_GOOGLEBENCH)
+  addtest(
+    TARGET MODULE_BASE_perf_sphbes
+    LIBS parameter
+    SOURCES test_perf_sphbes.cpp ../math_sphbes.cpp)
+endif()

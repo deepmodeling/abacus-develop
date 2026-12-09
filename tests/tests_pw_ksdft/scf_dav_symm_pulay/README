@@ -1,0 +1,3 @@
+To test the symmetry analysis with the dav solver.
+System LiRh alloy; calculation=scf, basis_type=pw, symmetry=1, symmetry_prec=1e-5, ks_solver=dav, mixing_type=pulay.
+Files - refs: result.ref.

@@ -14,7 +14,6 @@
 #include "source_cell/unitcell.h"
 #include "ri_2d_comm.h"
 #include "ri_util.h"
-#include "exx_lri_detail.h"
 #include "source_lcao/module_ri/exx_abfs_ctor_orbs.h"
 #include "source_lcao/module_ri/exx_abfs_io.h"
 #include "source_lcao/module_ri/conv_coulomb_pot_k.h"
@@ -908,6 +907,12 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
 {
     ModuleBase::TITLE("Exx_LRI","cal_exx_elec");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_elec");
+#ifdef __GPU_RI
+    if (exx_lri.lri.cal_mode == RI::LRI_Cal_Mode::GPU)
+    {
+        cuda_pool_.retain();
+    }
+#endif
 
     const std::vector<std::tuple<std::set<TA>, std::set<TA>>> judge
         = RI_2D_Comm::get_2D_judge(ucell, pv.para_2d());

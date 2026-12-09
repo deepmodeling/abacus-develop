@@ -1,0 +1,3 @@
+Test towannier90=1: generate wannier90 interface files (amn/mmn/eig) from a PW NSCF run on diamond.
+System C2 diamond (2 atoms); calc=nscf, symmetry=0, ecutwfc=50, init_chg=file, smearing_method=fixed.
+Files - inputs: diamond.nnkp, chg.cube; refs: result.ref.

@@ -1,3 +1,0 @@
-Test DFT+U with nspin=2 on Fe2O2.
-System Fe2/O2 (4 atoms); calc=scf, nspin=2, DFT+U, symmetry=0, force, stress, ecutwfc=10, Gamma 2x1x1.
-Files - refs: result.ref.

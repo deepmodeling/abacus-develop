@@ -213,6 +213,9 @@ void print_rhofft(
     ModulePW::PW_Basis_Big *pw_big,
     std::ofstream &ofs)
 {
+    const Input_para &inp = PARAM.inp;
+    const bool double_grid = PARAM.globalv.double_grid;
+    const bool explicit_grid = inp.nx * inp.ny * inp.nz > 0;
     constexpr int label_width = 26;
     const std::ios::fmtflags saved_flags = std::cout.flags();
     std::cout << std::left;
@@ -220,7 +223,7 @@ void print_rhofft(
               << " * " << pw_rho->nz << std::endl;
     std::cout << " " << std::setw(label_width) << "UNIFORM GRID DIM (BIG)" << ": " << pw_big->nbx << " * "
               << pw_big->nby << " * " << pw_big->nbz << std::endl;
-    if (PARAM.globalv.double_grid)
+    if (double_grid)
     {
         std::cout << " " << std::setw(label_width) << "UNIFORM GRID (DENSE)" << ": " << pw_rhod->nx << " * "
                   << pw_rhod->ny << " * " << pw_rhod->nz << std::endl;
@@ -231,24 +234,34 @@ void print_rhofft(
     ofs << " >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
     ofs << " |                                                                    |" << std::endl;
     ofs << " |           #Setup Plane Waves of Charge/Potential#                  |" << std::endl;
-    ofs << " | Use the kinetic energy cutoff and the lattice vectors to generate  |" << std::endl;
-    ofs << " | the dimensions of FFT grid, which is used to represent the charge  |" << std::endl;
-    ofs << " | density or potential. If USPP is used, a double grid technique     |" << std::endl;
-    ofs << " | is applied.                                                        |" << std::endl;
     ofs << " |                                                                    |" << std::endl;
     ofs << " <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<" << std::endl;
     ofs << "\n";
     ofs << " SETUP PLANE WAVES FOR CHARGE/POTENTIAL" << std::endl;
 
-    double ecut = 4 * PARAM.inp.ecutwfc;
-    if (PARAM.inp.nx * PARAM.inp.ny * PARAM.inp.nz > 0)
+    if (explicit_grid)
     {
-        ecut = pw_rho->gridecut_lat * pw_rho->tpiba2;
         ofs << " FFT DIMENSIONS ARE FROM INPUT" << std::endl;
-        ofs << " KINETIC ENEGY CUTOFF IS DETERMINED FROM nx, ny, nz" << std::endl;
     }
 
-    ModuleBase::GlobalFunc::OUT(ofs, "Energy cutoff for charge/potential (Ry)", ecut);
+    // Explicit single-grid dimensions take precedence over a larger ecutrho.
+    if (explicit_grid && !double_grid && !pw_rho->full_pw && inp.ecutrho / inp.ecutwfc > 4 + 1e-8)
+    {
+        const std::string message = "Explicit FFT dimensions select a single grid. The density basis uses 4*ecutwfc; "
+                                    "the supplied ecutrho is unused for this basis.";
+        std::cout << " " << message << std::endl;
+        ofs << " " << message << std::endl;
+    }
+
+    if (pw_rho->full_pw)
+    {
+        ofs << " All plane waves on the FFT grid are included (of_full_pw)." << std::endl;
+    }
+    else
+    {
+        const double ecut = pw_rho->ggecut * pw_rho->tpiba2;
+        ModuleBase::GlobalFunc::OUT(ofs, "Energy cutoff for charge/potential (Ry)", ecut);
+    }
 
     ModuleBase::GlobalFunc::OUT(ofs, "FFT grid for charge/potential", pw_rho->nx, pw_rho->ny, pw_rho->nz);
     ModuleBase::GlobalFunc::OUT(ofs, "Number of FFT grids this proc.", pw_rho->nrxx);
@@ -276,21 +289,24 @@ void print_rhofft(
     ModuleBase::GlobalFunc::OUT(ofs, "Max |g|", pw_rho->gg_uniq[pw_rho->ngg - 1]);
     ModuleBase::GlobalFunc::OUT(ofs, "Min |g|", pw_rho->gg_uniq[0]);
 
-    if (PARAM.globalv.double_grid)
+    if (double_grid)
     {
         ofs << std::endl;
         ofs << std::endl;
         ofs << std::endl;
-        double ecut = PARAM.inp.ecutrho;
-        if (PARAM.inp.ndx * PARAM.inp.ndy * PARAM.inp.ndz > 0)
+        if (inp.ndx * inp.ndy * inp.ndz > 0)
         {
-            ecut = pw_rhod->gridecut_lat * pw_rhod->tpiba2;
-            ofs << "use input fft dimensions for the dense part of charge "
-                   "density."
-                << std::endl;
-            ofs << "calculate energy cutoff from ndx, ndy, ndz:" << std::endl;
+            ofs << "use input fft dimensions for the dense part of charge density." << std::endl;
         }
-        ModuleBase::GlobalFunc::OUT(ofs, "energy cutoff for dense charge/potential (unit:Ry)", ecut);
+        if (pw_rhod->full_pw)
+        {
+            ofs << " All plane waves on the dense FFT grid are included (of_full_pw)." << std::endl;
+        }
+        else
+        {
+            const double ecut = pw_rhod->ggecut * pw_rhod->tpiba2;
+            ModuleBase::GlobalFunc::OUT(ofs, "energy cutoff for dense charge/potential (unit:Ry)", ecut);
+        }
 
         ModuleBase::GlobalFunc::OUT(ofs, "fft grid for dense charge/potential", pw_rhod->nx, pw_rhod->ny, pw_rhod->nz);
 
