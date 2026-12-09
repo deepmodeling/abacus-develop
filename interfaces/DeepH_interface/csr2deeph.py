@@ -56,6 +56,28 @@ def _is_int(tok):
         return False
 
 
+def _next_tag_is_values(lines, idx):
+    """Return True when the next non-empty, non-banner/comment line after
+    ``idx`` is the ``# CSR values`` tag.  Used to confirm a candidate R
+    header instead of a unit-cell atom-count line of the same integer shape.
+    Blank lines and banner lines such as ``#---...---#`` are skipped."""
+    j = idx + 1
+    while j < len(lines):
+        tag = lines[j].strip()
+        if not tag:
+            j += 1
+            continue
+        if tag.startswith("# CSR values"):
+            return True
+        # Skip banner/comment lines but stop at real content (e.g. the
+        # coordinate block or a species symbol) that follows an atom-count.
+        if tag.startswith("#"):
+            j += 1
+            continue
+        return False
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Numerical orbital file: number of atomic orbitals per element
 # ---------------------------------------------------------------------------
@@ -260,7 +282,12 @@ def parse_csr(path):
     i = data_start
     while i < len(lines) and len(blocks) < nR:
         cols = lines[i].split()
-        if len(cols) == 4 and all(_is_int(c) for c in cols):
+        # A genuine R header ("Rx Ry Rz nnz") must be followed (skipping
+        # blanks and banner/comment lines) by the "# CSR values" tag.  The
+        # unit-cell header ends with per-species atom counts that may also be
+        # four integers (e.g. "1 1 1 1" for four species); those are followed
+        # by the coordinate block, not "# CSR values", and must be skipped.
+        if len(cols) == 4 and all(_is_int(c) for c in cols) and _next_tag_is_values(lines, i):
             rx, ry, rz, nnz = map(int, cols)
             i += 1
             vals, col_idx, row_ptr = [], [], []
