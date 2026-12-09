@@ -13,6 +13,32 @@ addtest(
   LIBS base parameter ${math_libs} container device
   SOURCES test_exx_proj.cpp ../exx_proj.cpp)
 
+set(lr_davidson_test_sources test_lr_davidson.cpp ../lr_davidson.cpp
+                             ../../../source_hsolver/diago_dav_subspace.cpp)
+set(lr_davidson_test_libs parameter base device container psi)
+if(ENABLE_MPI)
+  list(APPEND lr_davidson_test_sources ../../../source_hsolver/diag_hs_para.cpp
+       ../../../source_hsolver/diago_pxxxgvx.cpp
+       ../../../source_hsolver/diago_scalapack.cpp)
+  if(ENABLE_ELPA)
+    list(APPEND lr_davidson_test_sources ../../../source_hsolver/diago_elpa.cpp)
+    list(APPEND lr_davidson_test_libs genelpa ELPA::ELPA)
+  endif()
+endif()
+addtest(
+  TARGET MODULE_LR_davidson
+  LIBS ${lr_davidson_test_libs}
+  SOURCES ${lr_davidson_test_sources}
+  KEEP_FEATURE_DEFINITIONS __CUDA __ROCM)
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_LR_davidson_mpi
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_LR_davidson> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(MODULE_LR_davidson_mpi PROPERTIES PROCESSORS 4 TIMEOUT
+                                                         120)
+endif()
+
 addtest(
   TARGET MODULE_LR_grad_degen
   LIBS base parameter ${math_libs} container device

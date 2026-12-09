@@ -654,8 +654,12 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
         mtfunc::dsp_dav_subspace_reduce(hcc, scc, nbase, this->nbase_x, this->notconv, this->diag_comm.comm);
 #else
         assert(this->diag_comm.comm == POOL_WORLD);
-        Parallel_Reduce::reduce_pool(hcc + nbase * this->nbase_x, notconv * this->nbase_x);
-        Parallel_Reduce::reduce_pool(scc + nbase * this->nbase_x, notconv * this->nbase_x);
+        const int offset = nbase * this->nbase_x;
+        const int count = notconv * this->nbase_x;
+        T* const h_contribution = hcc + offset;
+        T* const s_contribution = scc + offset;
+        Parallel_Common::reduce_dev<T, Device>(h_contribution, count, this->diag_comm.comm);
+        Parallel_Common::reduce_dev<T, Device>(s_contribution, count, this->diag_comm.comm);
 #endif
     }
 #endif
@@ -807,8 +811,8 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
         // vcc: nbase * nband
         for (int i = 0; i < nband; i++)
         {
-            // fix a bug here when vcc is real: bcast according to the true type
-            Parallel_Common::bcast_data(&vcc[i * this->nbase_x], nbase, this->diag_comm.comm, 0);
+            T* const coefficients = vcc + i * this->nbase_x;
+            Parallel_Common::bcast_dev<T, Device>(coefficients, nbase, this->diag_comm.comm, 0);
         }
         Parallel_Common::bcast_data((*eigenvalue_iter).data(), nband, this->diag_comm.comm, 0);
     }

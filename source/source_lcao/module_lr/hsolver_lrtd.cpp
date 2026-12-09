@@ -1,10 +1,10 @@
 #include "hsolver_lrtd.h"
 #include "hamilt_casida.h"
 #include "hamilt_ulr.h"
+#include "lr_davidson.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_hsolver/diag_comm_info.h"
 #include "source_hsolver/diago_david.h"
-#include "source_hsolver/diago_dav_subspace.h"
 #include "source_hsolver/diago_cg.h"
 #include "source_hsolver/diago_iter_assist.h"
 #include "source_lcao/module_lr/utils/lr_util.h"
@@ -63,6 +63,8 @@ namespace LR
             const std::string method,
             const Real<T>& diag_ethr, ///< threshold for diagonalization
             const std::vector<Real<T>>& precondition,
+            const bool use_gpu,
+            const int gpu_max_iterations,
             const bool hermitian)
         {
             ModuleBase::TITLE("HSolverLR", "solve");
@@ -124,20 +126,14 @@ namespace LR
                     hsolver::DiagoIterAssist<T>::avg_iter += static_cast<double>(david.diag(op,
                         dim, psi, eigenvalue.data(), ethr_band, maxiter, ntry_max, 0));
                 }
-                else if (method == "dav_subspace") //need refactor
+                else if (method == "dav_subspace")
                 {
-                    hsolver::Diago_DavSubspace<T> dav_subspace(precondition,
-                        nband,
-                        dim,
-                        davidson_dimension,
-                        diag_ethr,
-                        maxiter,
-                        comm_info,
-                        PARAM.inp.diag_subspace,
-                        PARAM.inp.nb2d);
-                    std::vector<double> ethr_band(nband, diag_ethr);
+                    const int max_iterations = use_gpu ? gpu_max_iterations : maxiter;
+                    const DavidsonSolveSettings settings{nband, dim, davidson_dimension, diag_ethr,
+                                                         max_iterations, PARAM.inp.diag_subspace, PARAM.inp.nb2d};
+                    double* const energies = eigenvalue.data();
                     hsolver::DiagoIterAssist<T>::avg_iter += static_cast<double>(
-                        dav_subspace.diag(op, psi, dim, eigenvalue.data(), ethr_band, false /*scf*/));
+                        solve_dav_subspace<T>(op, psi, energies, precondition, settings, comm_info, use_gpu));
                 }
                 else if (method == "cg")
                 {
@@ -186,10 +182,10 @@ namespace LR
                 << "; current threshold: " << diag_ethr << std::endl;
             ModuleBase::timer::end("HSolverLR", "solve");
         }
-template void solve<double, HamiltLR<double>>(const HamiltLR<double>&, double*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, const bool);
-template void solve<double, HamiltULR<double>>(const HamiltULR<double>&, double*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, const bool);
-template void solve<std::complex<double>, HamiltLR<std::complex<double>>>(const HamiltLR<std::complex<double>>&, std::complex<double>*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, const bool);
-template void solve<std::complex<double>, HamiltULR<std::complex<double>>>(const HamiltULR<std::complex<double>>&, std::complex<double>*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, const bool);
+template void solve<double, HamiltLR<double>>(const HamiltLR<double>&, double*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, bool, int, bool);
+template void solve<double, HamiltULR<double>>(const HamiltULR<double>&, double*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, bool, int, bool);
+template void solve<std::complex<double>, HamiltLR<std::complex<double>>>(const HamiltLR<std::complex<double>>&, std::complex<double>*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, bool, int, bool);
+template void solve<std::complex<double>, HamiltULR<std::complex<double>>>(const HamiltULR<std::complex<double>>&, std::complex<double>*, const int&, const int&, const int&, const std::vector<int>&, const std::vector<int>&, const std::vector<Parallel_Blkcyclic>&, double*, const std::string, const double&, const std::vector<double>&, bool, int, bool);
 
     }
 }

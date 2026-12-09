@@ -1214,6 +1214,7 @@ OBJS_TENSOR=tensor.o\
     kernel_pots.o\
     init_helpers.o\
     hsolver_lrtd.o\
+    lr_davidson.o\
     zeq_solver.o\
     zeq_cg.o\
     hamilt_ulr.o\
