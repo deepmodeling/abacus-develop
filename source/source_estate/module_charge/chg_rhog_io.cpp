@@ -23,6 +23,91 @@ inline void warn(
         *os << " " << file << "  warning : " << desc << std::endl;
     }
 }
+
+// Return the global FFT grid index (ixyz) of the mode if this rank owns it,
+// or -1 when the mode lies outside the FFT grid or is owned by another rank.
+int owned_fft_index(
+    const ModulePW::PW_Basis *pw,
+    const Parallel::ParaWorld &pw_world,
+    const int nx,
+    const int ny,
+    const int nz,
+    const int ix_in,
+    const int iy_in,
+    const int iz_in)
+{
+    if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
+        iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
+    {
+        // these planewaves are not used
+        return -1;
+    }
+    int ix = ix_in;
+    int iy = iy_in;
+    int iz = iz_in;
+    if (ix < 0)
+    {
+        ix += nx;
+    }
+    if (iy < 0)
+    {
+        iy += ny;
+    }
+    if (iz < 0)
+    {
+        iz += nz;
+    }
+    // guard against out-of-bounds access: for gamma_only grids the FFT index
+    // arrays (fftixy2ip, etc.) are sized by the reduced fftnx/fftny, so a
+    // wrapped index may fall outside the valid range
+    if (ix >= pw->fftnx || iy >= pw->fftny)
+    {
+        return -1;
+    }
+    const int fftixy = iy + pw->fftny * ix;
+    if (pw_world.rank() != pw->fftixy2ip[fftixy])
+    {
+        return -1;
+    }
+    return iz + nz * fftixy;
+}
+
+// Assign value to the local planewave with Miller indices (ix, iy, iz);
+// returns false when the mode is not owned by this rank or outside the cutoff.
+bool assign_local_mode(
+    std::complex<double> *target,
+    const int *fftixyz2ig,
+    const ModulePW::PW_Basis *pw,
+    const Parallel::ParaWorld &pw_world,
+    const int nx,
+    const int ny,
+    const int nz,
+    const int ix,
+    const int iy,
+    const int iz,
+    const std::complex<double> value)
+{
+    const int ixyz = owned_fft_index(pw, pw_world, nx, ny, nz, ix, iy, iz);
+    if (ixyz < 0)
+    {
+        return false;
+    }
+    const int ig = fftixyz2ig[ixyz];
+    if (ig >= 0 && ig < pw->npw)
+    {
+        target[ig] = value;
+        return true;
+    }
+    return false;
+}
+
+// A Nyquist component g = -n/2 is the same FFT grid point as +n/2. Only even
+// n has a Nyquist endpoint; for odd n the -n/2 value is a regular mode and
+// must be left untouched.
+inline int canon_nyquist(const int g, const int n)
+{
+    return (n % 2 == 0 && g == -n / 2) ? n / 2 : g;
+}
 } // namespace
 
 void module_charge::write_density_restart(
@@ -143,17 +228,15 @@ bool read_rhog_impl(
         return false;
     }
 
+    // whether the gamma_only setting of the file differs from the current run;
+    // in that case the missing half sphere is filled by the Hermitian relation
+    // rho(-G) = conj(rho(G)) instead of aborting the read
+    bool gamma_mismatch = false;
     if (pw_world.rank() == 0)
     {
         ifs >> size >> gamma_only_in >> npwtot_in >> nspin_in >> size;
         ifs >> size >> b1[0] >> b1[1] >> b1[2] >> b2[0] >> b2[1] >> b2[2] >> b3[0] >> b3[1] >> b3[2] >> size;
-        if (gamma_only_in != pw_rhod->gamma_only)
-        {
-            // there is a treatment that can transform between gamma_only and non-gamma_only
-            // however, it is not implemented here
-            error = true;
-            ifs.close();
-        }
+        gamma_mismatch = (gamma_only_in != 0) != pw_rhod->gamma_only;
         if (npwtot_in > pw_rhod->npwtot)
         {
             warn(os_warning, pw_world, "module_charge::read_rhog", "some planewaves in file are not used");
@@ -178,13 +261,18 @@ bool read_rhog_impl(
 
     if (error)
     {
-        if (gamma_only_in != pw_rhod->gamma_only)
-        {
-            warn(
-                os_warning, pw_world, "module_charge::read_rhog",
-                "gamma_only read from file is inconsistent with INPUT");
-        }
         return false;
+    }
+
+    Parallel::bcast_bool(gamma_mismatch, pw_world);
+    if (gamma_mismatch)
+    {
+        // the restart file stores only one half sphere (gamma_only) while the
+        // current run uses the other convention; the density is reconstructed
+        // through rho(-G) = conj(rho(G))
+        warn(
+            os_warning, pw_world, "module_charge::read_rhog",
+            "gamma_only read from file is inconsistent with INPUT, the missing half sphere is filled by conjugation");
     }
 
     Parallel::bcast_int(gamma_only_in, pw_world);
@@ -240,40 +328,42 @@ bool read_rhog_impl(
         }
         Parallel::bcast_complex(rhog_in.data(), rhog_in.size(), pw_world);
 
-        for (int i = 0; i < npwtot_in; ++i)
+        if (!gamma_mismatch)
         {
-            int ix = miller[i * 3];
-            int iy = miller[i * 3 + 1];
-            int iz = miller[i * 3 + 2];
-
-            if (ix <= -int((nx + 1) / 2) || ix >= int(nx / 2) + 1 || iy <= -int((ny + 1) / 2) ||
-                iy >= int(ny / 2) + 1 || iz <= -int((nz + 1) / 2) || iz >= int(nz / 2) + 1)
+            for (int i = 0; i < npwtot_in; ++i)
             {
-                // these planewaves are not used
-                continue;
+                const int ix = miller[i * 3];
+                const int iy = miller[i * 3 + 1];
+                const int iz = miller[i * 3 + 2];
+                assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, ix, iy, iz,
+                                  rhog_in[i]);
             }
-
-            if (ix < 0)
+        }
+        else
+        {
+            // The file stores only one half sphere; the missing half is
+            // reconstructed via rho(-G) = conj(rho(G)).  miller and rhog_in
+            // are broadcast to every rank, so every rank attempts both G and
+            // its conjugate and only the modes owned by that rank are written.
+            // No collective or global FFT-grid buffer is required.
+            for (int i = 0; i < npwtot_in; ++i)
             {
-                ix += nx;
-            }
-            if (iy < 0)
-            {
-                iy += ny;
-            }
-            if (iz < 0)
-            {
-                iz += nz;
-            }
-            int fftixy = iy + pw_rhod->fftny * ix;
-            if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
-            {
-                int fftixyz = iz + nz * fftixy;
-                int ig = fftixyz2ig[fftixyz];
-                // An owned FFT stick can contain modes outside the current PW cutoff.
-                if (ig >= 0 && ig < pw_rhod->npw)
+                const int ix = miller[i * 3];
+                const int iy = miller[i * 3 + 1];
+                const int iz = miller[i * 3 + 2];
+                const std::complex<double> value = rhog_in[i];
+                assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, ix, iy, iz, value);
+                if (ix != 0 || iy != 0 || iz != 0)
                 {
-                    rhog[is][ig] = rhog_in[i];
+                    // A Nyquist component g = -n/2 denotes the same FFT grid
+                    // point as +n/2, so canonicalize the synthesized conjugate
+                    // before the Miller-index bounds check would reject -n/2.
+                    const int cix = canon_nyquist(-ix, nx);
+                    const int ciy = canon_nyquist(-iy, ny);
+                    const int ciz = canon_nyquist(-iz, nz);
+                    const std::complex<double> conj_value = std::conj(value);
+                    assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, cix, ciy, ciz,
+                                      conj_value);
                 }
             }
         }
