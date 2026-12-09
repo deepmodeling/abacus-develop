@@ -6,8 +6,8 @@
 #include "source_pw/module_stodft/sto_che.h"
 #include "source_pw/module_stodft/sto_func.h"
 #include "source_pw/module_stodft/sto_wf.h"
+#include <fstream>
 #include <vector>
-#include "source_io/module_output/output_context.h"
 
 template <typename FPTYPE, typename Device>
 class Sto_DOS
@@ -19,8 +19,7 @@ class Sto_DOS
             psi::Psi<std::complex<double>>* p_psi_in,
             hamilt::Hamilt<std::complex<double>>* p_hamilt_in,
             StoChe<FPTYPE, Device>& stoche,
-            Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU>* p_stowf_in,
-            const ModuleIO::OutputContext& output);
+            Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU>* p_stowf_in);
     ~Sto_DOS();
 
     /**
@@ -34,6 +33,8 @@ class Sto_DOS
      * @param dos_emin_ev Emin input for DOS
      * @param dos_emax_ev Emax input for DOS
      * @param dos_scale dos_scale input for DOS
+     * @param dos_sigma Gaussian broadening in eV
+     * @param running_log destination for interval and DOS diagnostics
      */
     void decide_param(const int& dos_nche,
                       const double& emin_sto,
@@ -43,7 +44,8 @@ class Sto_DOS
                       const double& dos_emin_ev,
                       const double& dos_emax_ev,
                       const double& dos_scale,
-                      const double& dos_sigma);
+                      const double& dos_sigma,
+                      std::ofstream& running_log);
     /**
      * @brief Calculate DOS using stochastic wavefunctions
      *
@@ -53,12 +55,14 @@ class Sto_DOS
      * @param out_dir  output directory (DOS/ when out_app_flag == 2)
      * @param istep    zero-based ionic step used by the mode-2 suffix
      * @param out_app_flag output layout mode: 0/1 fixed name, 2 adds g{step}
+     * @param rank application rank selecting the output writer
+     * @param running_log destination for interval and DOS diagnostics
      */
     void caldos(const double sigmain, const double de, const int npart,
-                const std::string& out_dir, const int istep, const int out_app_flag);
+                const std::string& out_dir, const int istep, const int out_app_flag,
+                const int rank, std::ofstream& running_log);
 
   protected:
-    const ModuleIO::OutputContext output;
     double trace_moments(ModuleBase::Chebyshev<double>& che, std::vector<double>& spolyv, const int npart);
     void refresh_bounds();
     void update_window(const double dos_sigma);

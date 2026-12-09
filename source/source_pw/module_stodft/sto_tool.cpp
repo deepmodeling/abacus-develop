@@ -62,7 +62,7 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
         {
             p_hamilt_sto->updateHk(ik);
             const int npw = p_kv->ngk[ik];
-            auto apply_H = std::bind(&StoHamiltPW<std::complex<FPTYPE>, Device>::hPsi,
+            std::function<void(std::complex<FPTYPE>*, std::complex<FPTYPE>*, int)> apply_H = std::bind(&StoHamiltPW<std::complex<FPTYPE>, Device>::hPsi,
                                      p_hamilt_sto,
                                      std::placeholders::_1,
                                      std::placeholders::_2,
@@ -115,7 +115,7 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
         for (int ik = 0; ik < nk; ++ik)
         {
             p_hamilt_sto->updateHk(ik);
-            const auto bracket = p_hamilt_sto->spectral_bounds(ik);
+            const ModuleIO::NonlocalBounds bracket = p_hamilt_sto->spectral_bounds(ik);
             if (!bracket.ok) { ModuleBase::WARNING_QUIT("check_che_op", "Spectral bracket unavailable"); }
             *p_hamilt_sto->emin = first ? bracket.lo : std::min<double>(*p_hamilt_sto->emin, bracket.lo);
             *p_hamilt_sto->emax = first ? bracket.hi : std::max<double>(*p_hamilt_sto->emax, bracket.hi);
@@ -131,7 +131,7 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
         p_hamilt_sto->updateHk(ik);
         const int npw = p_kv->ngk[ik];
         const int lda = p_stowf->npwx;
-        auto apply_H = [p_hamilt_sto](std::complex<double>* in, std::complex<double>* out, const int bands) {
+        std::function<void(std::complex<double>*, std::complex<double>*, int)> apply_H = [p_hamilt_sto](std::complex<double>* in, std::complex<double>* out, const int bands) {
             p_hamilt_sto->hPsi(reinterpret_cast<std::complex<FPTYPE>*>(in),
                               reinterpret_cast<std::complex<FPTYPE>*>(out), bands);
         };
@@ -156,7 +156,7 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
             if (growth <= 1.5) { break; }
             if (round == 2 || !std::isfinite(growth))
             {
-                const auto bracket = p_hamilt_sto->spectral_bounds(ik);
+                const ModuleIO::NonlocalBounds bracket = p_hamilt_sto->spectral_bounds(ik);
                 if (!bracket.ok)
                 {
                     ModuleBase::WARNING_QUIT("check_che_op", "Spectral bracket unavailable");

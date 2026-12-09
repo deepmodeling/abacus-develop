@@ -1,4 +1,5 @@
 #include "source_base/math_chebyshev.h"
+#include <functional>
 #include "gtest/gtest.h"
 
 #include <cmath>
@@ -24,7 +25,7 @@ void check_final_vector(const int orders, const int bands, const double edge)
         for (int ig = 0; ig < n; ++ig) { initial[ib * lda + ig] = {double(ib + 1), double(ig + 1)}; }
     }
     int applications = 0;
-    auto apply = [&](std::complex<double>* in, std::complex<double>* out, const int count) {
+    std::function<void(std::complex<double>*, std::complex<double>*, int)> apply = [&](std::complex<double>* in, std::complex<double>* out, const int count) {
         ++applications;
         for (int ib = 0; ib < count; ++ib)
         {
@@ -32,13 +33,13 @@ void check_final_vector(const int orders, const int bands, const double edge)
         }
     };
     int observations = 0;
-    auto observe = [&](const std::complex<double>* last) {
+    std::function<void(const std::complex<double>*)> observe = [&](const std::complex<double>* last) {
         ++observations;
         for (int ib = 0; ib < bands; ++ib)
         {
             for (int ig = 0; ig < n; ++ig)
             {
-                const auto expected = exact_polynomial(eigenvalues[ig], orders - 1) * initial[ib * lda + ig];
+                const std::complex<double> expected = exact_polynomial(eigenvalues[ig], orders - 1) * initial[ib * lda + ig];
                 EXPECT_NEAR(std::abs(last[ib * lda + ig] - expected), 0.0, 1e-9 * std::max(1.0, std::abs(expected)));
             }
         }
@@ -93,8 +94,8 @@ TEST(ChebyshevCoefficients, CachedNodesDoNotCacheFunctionValues)
     ModuleBase::Chebyshev<double> che(16);
     for (int degree = 0; degree < 8; ++degree)
     {
-        auto real_fun = [=](double x) { return std::cos(degree * std::acos(x)); };
-        auto imag_fun = [=](double x) { return 2.0 * std::cos((degree + 1) * std::acos(x)); };
+        std::function<double(double)> real_fun = [=](double x) { return std::cos(degree * std::acos(x)); };
+        std::function<double(double)> imag_fun = [=](double x) { return 2.0 * std::cos((degree + 1) * std::acos(x)); };
         che.calcoef_real(real_fun);
         for (int i = 0; i < 16; ++i)
         {

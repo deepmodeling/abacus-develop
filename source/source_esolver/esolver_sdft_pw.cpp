@@ -22,8 +22,7 @@ namespace ModuleESolver
 {
 
 template <typename T, typename Device>
-ESolver_SDFT_PW<T, Device>::ESolver_SDFT_PW(const ModuleIO::OutputContext& output_in)
-    : output(output_in)
+ESolver_SDFT_PW<T, Device>::ESolver_SDFT_PW()
 {
     this->classname = "ESolver_SDFT_PW";
     this->basisname = "PW";
@@ -173,7 +172,7 @@ void ESolver_SDFT_PW<T, Device>::hamilt2rho_single(
 
     sto_hsolver_pw_obj.solve(
         ucell, static_cast<hamilt::Hamilt<T, Device> *>(this->p_hamilt), *this->stp.template get_psi_t<T, Device>(),
-        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, this->output.log, skip_charge, this->inp_->smearing_sigma);
+        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, GlobalV::ofs_running, skip_charge, this->inp_->smearing_sigma);
 
     // set_diagethr need it
     this->esolver_KS_ne = sto_hsolver_pw_obj.stoiter.KS_ne;
@@ -257,13 +256,14 @@ void ESolver_SDFT_PW<T, Device>::after_all_runners(BaseCell &basecell)
         Sto_DOS<Real, Device> sto_dos(
             this->pw_wfc, &this->kv, this->pelec, reinterpret_cast<psi::Psi<std::complex<double>> *>(this->stp.psi_cpu),
             reinterpret_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->stoche,
-            reinterpret_cast<Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU> *>(&stowf), this->output);
+            reinterpret_cast<Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU> *>(&stowf));
         sto_dos.decide_param(
             this->inp_->dos_nche, this->inp_->emin_sto, this->inp_->emax_sto, PARAM.globalv.dos_setemin,
             PARAM.globalv.dos_setemax, this->inp_->dos_emin_ev, this->inp_->dos_emax_ev, this->inp_->dos_scale,
-            this->inp_->dos_sigma);
+            this->inp_->dos_sigma, GlobalV::ofs_running);
         sto_dos.caldos(this->inp_->dos_sigma, this->inp_->dos_edelta_ev, this->inp_->npart_sto,
-                       PARAM.globalv.global_dos_dir, this->istep_, this->inp_->out_app_flag);
+                       PARAM.globalv.global_dos_dir, this->istep_, this->inp_->out_app_flag,
+                       GlobalV::MY_RANK, GlobalV::ofs_running);
     }
 
     // 4) sKG cost memory, and it should be placed at the end of the program
@@ -273,7 +273,7 @@ void ESolver_SDFT_PW<T, Device>::after_all_runners(BaseCell &basecell)
             &ucell, &this->kv, this->pelec, this->pw_wfc, this->stp.template get_psi_t<T, Device>(), &this->ppcell,
             static_cast<hamilt::Hamilt<std::complex<double>, Device> *>(this->p_hamilt), this->stoche, &stowf);
         sto_elecond.decide_nche(this->inp_->cond_dt, 1e-8, this->nche_sto, this->inp_->emin_sto, this->inp_->emax_sto,
-                                PARAM.globalv.global_dos_dir, this->output.rank, this->output.log);
+                                PARAM.globalv.global_dos_dir, GlobalV::MY_RANK, GlobalV::ofs_running);
         sto_elecond.sKG(
             this->inp_->cond_smear, this->inp_->cond_fwhm, this->inp_->cond_wcut, this->inp_->cond_dw,
             this->inp_->cond_dt, this->inp_->cond_nonlocal, this->inp_->npart_sto);

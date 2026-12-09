@@ -1,4 +1,5 @@
 #include "../sto_spectral_bounds.h"
+#include <functional>
 #include "source_base/module_device/types.h"
 #include "source_base/parallel_global.h"
 #include "source_base/parallel_reduce.h"
@@ -17,7 +18,7 @@ void check_rank_antisymmetric_mode(const bool symmetric_start, const int pool_si
     const int offset = local * pool_rank;
     // Exact eigenvalues: {-3, 2, 2, 2, 2, 3}. Repeated rank-local
     // blocks miss (e2-e5)/sqrt(2), the eigenvector at -3.
-    auto apply = [=](std::complex<double>* in, std::complex<double>* out, const int bands) {
+    std::function<void(std::complex<double>*, std::complex<double>*, int)> apply = [=](std::complex<double>* in, std::complex<double>* out, const int bands) {
         for (int band = 0; band < bands; ++band)
         {
             std::complex<double> full[total] = {};
@@ -39,7 +40,7 @@ void check_rank_antisymmetric_mode(const bool symmetric_start, const int pool_si
     const std::complex<double>* start = symmetric_start ? ones.data() : nullptr;
     for (int repeat = 0; repeat < 3; ++repeat)
     {
-        const auto bounds = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(
+        const ModuleIO::RangeBounds bounds = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(
             apply, local, 30, 1e-8, 0.0, pool_rank, static_cast<unsigned>(repeat), false, true, start, local);
         EXPECT_NEAR(bounds.emin, -3.0, 1e-10);
         EXPECT_NEAR(bounds.emax, 3.0, 1e-10);

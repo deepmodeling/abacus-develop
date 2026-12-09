@@ -1,4 +1,5 @@
 #include "../sto_spectral_bounds.h"
+#include <functional>
 
 #include "source_base/module_device/types.h"
 
@@ -45,7 +46,7 @@ TEST(StoDosQuality, lanczos_finds_the_extreme_eigenvalues)
 {
     const int n = 2000;
     const std::vector<double> eig = plane_wave_like_spectrum(n);
-    const auto apply_H = diagonal_operator(eig);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> apply_H = diagonal_operator(eig);
 
     const ModuleIO::RangeBounds b
         = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(apply_H, n, 40, 1.0e-6, 1.0e-2, 0, 0u);
@@ -67,7 +68,7 @@ TEST(StoDosQuality, lanczos_bounds_contain_random_vector_rayleigh_quotients)
     // Lanczos interval must contain it (and be much wider than it).
     const int n = 1000;
     const std::vector<double> eig = plane_wave_like_spectrum(n);
-    const auto apply_H = diagonal_operator(eig);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> apply_H = diagonal_operator(eig);
     const ModuleIO::RangeBounds b
         = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(apply_H, n, 30, 1.0e-8, 0.0, 0, 0u);
 
@@ -89,7 +90,7 @@ TEST(StoDosQuality, lanczos_handles_a_degenerate_spectrum)
     // zero and the single Ritz value is exact.
     const int n = 300;
     std::vector<double> eig(n, 3.5);
-    const auto apply_H = diagonal_operator(eig);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> apply_H = diagonal_operator(eig);
     const ModuleIO::RangeBounds b
         = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(apply_H, n, 10, 1.0e-10, 0.0, 0, 0u);
     EXPECT_NEAR(b.emin, 3.5, 1.0e-8);
@@ -105,7 +106,7 @@ TEST(StoDosQuality, lanczos_reports_narrow_spectrum_accurately)
     {
         eig[i] = -1.0 + 2.0 * double(i) / (n - 1); // [-1, 1]
     }
-    const auto apply_H = diagonal_operator(eig);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> apply_H = diagonal_operator(eig);
     const ModuleIO::RangeBounds b
         = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(apply_H, n, 60, 1.0e-9, 1.0e-6, 0, 0u);
     EXPECT_LE(b.emin, -1.0);
@@ -120,7 +121,7 @@ TEST(StoDosQuality, reorthogonalisation_can_be_skipped_for_the_bounds)
 {
     const int n = 3000;
     const std::vector<double> eig = plane_wave_like_spectrum(n);
-    const auto apply_H = diagonal_operator(eig);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> apply_H = diagonal_operator(eig);
 
     const ModuleIO::RangeBounds with
         = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(apply_H, n, 60, 1.0e-4, 1.0e-2, 0, 0u, false, true);
@@ -143,12 +144,12 @@ TEST(StoSpectralGrowth, uses_the_same_affine_map_as_the_expansion)
 {
     const std::complex<double> start(1.0, 0.0);
     const std::vector<double> high{1.5};
-    const auto hhigh = diagonal_operator(high);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> hhigh = diagonal_operator(high);
     const double growth = ModuleIO::chebyshev_growth_check<base_device::DEVICE_CPU>(
         hhigh, 1, 10, -1.0, 1.0, &start, 1);
     EXPECT_NEAR(growth, 7563.5, 1e-9);
     const std::vector<double> edge{1.0};
-    const auto hedge = diagonal_operator(edge);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> hedge = diagonal_operator(edge);
     const double bounded = ModuleIO::chebyshev_growth_check<base_device::DEVICE_CPU>(
         hedge, 1, 10, 1.0, 3.0, &start, 1);
     EXPECT_NEAR(bounded, 1.0, 1e-12);
@@ -157,7 +158,7 @@ TEST(StoSpectralGrowth, uses_the_same_affine_map_as_the_expansion)
 TEST(StoSpectralGrowth, detects_a_state_missed_at_the_scf_order)
 {
     const std::vector<double> spectrum{1.0001};
-    const auto h = diagonal_operator(spectrum);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> h = diagonal_operator(spectrum);
     const std::complex<double> start(1.0, 0.0);
     const double low = ModuleIO::chebyshev_growth_check<base_device::DEVICE_CPU>(
         h, 1, 40, -1.0, 1.0, &start, 1);
@@ -170,8 +171,8 @@ TEST(StoSpectralGrowth, detects_a_state_missed_at_the_scf_order)
 TEST(StoDosQuality, exhausted_space_does_not_introduce_a_zero_eigenvalue)
 {
     const std::vector<double> spectrum{3.5};
-    const auto h = diagonal_operator(spectrum);
-    const auto bounds = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> h = diagonal_operator(spectrum);
+    const ModuleIO::RangeBounds bounds = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(
         h, 1, 30, 1e-10, 0.0, 0, 0u, false, true, nullptr, 1);
     EXPECT_NEAR(bounds.ritz_min, 3.5, 1e-10);
     EXPECT_NEAR(bounds.ritz_max, 3.5, 1e-10);
@@ -180,7 +181,7 @@ TEST(StoDosQuality, exhausted_space_does_not_introduce_a_zero_eigenvalue)
 TEST(StoSpectralGrowth, DenseProbeSeesDirectionsAbsentFromFirstTwoOrbitals)
 {
     const std::vector<double> spectrum{0.5, 1.0, 4.0};
-    const auto h = diagonal_operator(spectrum);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> h = diagonal_operator(spectrum);
     for (int column = 0; column < 2; ++column)
     {
         std::complex<double> orbital[3] = {};
@@ -201,11 +202,11 @@ TEST(StoSpectralBounds, PositiveSpectrumShiftAndExplicitStreamAreReproducible)
 {
     const std::vector<double> spectrum{0.5, 1.0, 4.0};
     const std::vector<double> shifted{10.5, 11.0, 14.0};
-    const auto h = diagonal_operator(spectrum);
-    const auto hs = diagonal_operator(shifted);
-    const auto a = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(h, 3, 30, 1e-10, 0.0, 0, 7u);
-    const auto b = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(hs, 3, 30, 1e-10, 0.0, 0, 9u);
-    const auto repeat = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(h, 3, 30, 1e-10, 0.0, 0, 7u);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> h = diagonal_operator(spectrum);
+    const std::function<void(std::complex<double>*, std::complex<double>*, int)> hs = diagonal_operator(shifted);
+    const ModuleIO::RangeBounds a = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(h, 3, 30, 1e-10, 0.0, 0, 7u);
+    const ModuleIO::RangeBounds b = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(hs, 3, 30, 1e-10, 0.0, 0, 9u);
+    const ModuleIO::RangeBounds repeat = ModuleIO::lanczos_spectral_bounds<base_device::DEVICE_CPU>(h, 3, 30, 1e-10, 0.0, 0, 7u);
     EXPECT_DOUBLE_EQ(a.emin, repeat.emin);
     EXPECT_DOUBLE_EQ(a.emax, repeat.emax);
     EXPECT_GT(a.emin, 0.0);

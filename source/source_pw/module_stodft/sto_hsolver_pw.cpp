@@ -154,7 +154,7 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
         {
             for (int ik = 0; ik < nks; ++ik)
             {
-                const auto nb = stoiter.p_hamilt_sto->spectral_bounds(ik);
+                const ModuleIO::NonlocalBounds nb = stoiter.p_hamilt_sto->spectral_bounds(ik);
                 if (!nb.ok)
                 {
                     ModuleBase::WARNING_QUIT("StoHSolverPW", "Nonlocal spectral bracket unavailable");

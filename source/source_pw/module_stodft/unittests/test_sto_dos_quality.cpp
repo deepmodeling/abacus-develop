@@ -1,12 +1,13 @@
 #include "../sto_dos_quality.h"
+#include <functional>
 #include "source_base/math_chebyshev.h"
 #include <gtest/gtest.h>
 #include <cmath>
 
 TEST(StoDosQuality, ExplicitWindowIsIndependentOfHamiltonianInterval)
 {
-    const auto wide = ModuleIO::dos_energy_window(-1, 1, true, true, -4, 4, 0.2, 0.5);
-    const auto narrow = ModuleIO::dos_energy_window(-1, 1, true, true, 1.5, 2.5, 0.2, 0.5);
+    const ModuleIO::DosWindow wide = ModuleIO::dos_energy_window(-1, 1, true, true, -4, 4, 0.2, 0.5);
+    const ModuleIO::DosWindow narrow = ModuleIO::dos_energy_window(-1, 1, true, true, 1.5, 2.5, 0.2, 0.5);
     EXPECT_DOUBLE_EQ(wide.emin, -4);
     EXPECT_DOUBLE_EQ(wide.emax, 4);
     EXPECT_DOUBLE_EQ(narrow.emin, 1.5);
@@ -24,7 +25,7 @@ TEST(StoDosQuality, ExplicitWindowIsIndependentOfHamiltonianInterval)
             const double lower = grid == 0 ? wide.emin : narrow.emin;
             const int index = grid == 0 ? 12 : 1;
             const double energy = lower + 0.5 * index;
-            auto gaussian = [=](const double x) {
+            std::function<double(double)> gaussian = [=](const double x) {
                 const double value = std::exp(-2 * (x - energy) * (x - energy)) / (0.5 * std::sqrt(2 * pi));
                 return method == 1 ? value : std::sqrt(value);
             };
@@ -40,10 +41,10 @@ TEST(StoDosQuality, ExplicitWindowIsIndependentOfHamiltonianInterval)
 
 TEST(StoDosQuality, AutomaticWindowIncludesGaussianTailsAndPreservesPositiveSpectrum)
 {
-    const auto automatic = ModuleIO::dos_energy_window(5, 9, false, false, 0, 0, 0.2, 0.1);
+    const ModuleIO::DosWindow automatic = ModuleIO::dos_energy_window(5, 9, false, false, 0, 0, 0.2, 0.1);
     EXPECT_NEAR(automatic.emin, 4.3, 1e-14);
     EXPECT_NEAR(automatic.emax, 9.7, 1e-14);
-    const auto one_fixed = ModuleIO::dos_energy_window(5, 9, true, false, 6, 0, 0.2, 0.1);
+    const ModuleIO::DosWindow one_fixed = ModuleIO::dos_energy_window(5, 9, true, false, 6, 0, 0.2, 0.1);
     EXPECT_DOUBLE_EQ(one_fixed.emin, 6);
     EXPECT_DOUBLE_EQ(one_fixed.emax, 9);
 }

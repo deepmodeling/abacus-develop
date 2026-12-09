@@ -67,6 +67,11 @@ foreach(
         duplicate_string_eof
         invalid_value
         invalid_dependency
+        dos_sigma_zero
+        dos_step_zero
+        dos_order_zero
+        dos_partition_zero
+        dos_order_overflow
         md_force_conflict
         bse_requirement_conflict
         md_force_default
