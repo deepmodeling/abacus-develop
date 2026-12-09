@@ -1,0 +1,3 @@
+pw basis with the starting wave functions set to 'init_wfc nao' (nspin = 2, scf)
+System ?; calculation=scf, basis_type=pw, nspin=2, ecutwfc=5, ks_solver=cg, smearing_method=gaussian, mixing_type=pulay.
+Files - refs: result.ref.

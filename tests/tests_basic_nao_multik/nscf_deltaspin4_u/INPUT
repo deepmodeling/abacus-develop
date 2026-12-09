@@ -1,0 +1,51 @@
+INPUT_PARAMETERS
+#Parameters (1.General)
+suffix            autotest
+calculation       nscf    # scf: change to scf
+basis_type        lcao
+pseudo_dir        ../../PP_ORB
+orbital_dir       ../../PP_ORB
+pw_seed           1
+
+#Parameters (2.Electronic structure)
+ecutwfc           5
+gamma_only        0
+noncolin          1
+nspin             4
+#nbands           28
+symmetry          0
+
+#Parameters (3.Iteration)
+scf_thr           1.0e-6
+scf_nmax          1    # scf: change to 50 (nscf runs 1 step only, scf needs enough steps to converge)
+# ks_solver left unset: defaults to genelpa on CPU and cusolver on GPU
+mixing_type       broyden
+mixing_beta       0.4
+
+#Parameters (4.Smearing)
+smearing_method   gaussian
+smearing_sigma    0.01
+
+#Parameters (5.Initial charge)
+init_chg          file    # scf: change to atomic (no need to read charge file)
+init_occ_mat      1    # scf: comment out (only for nscf to read occupation matrix)
+read_file_dir     ./    # scf: comment out (used with init_chg/init_occ_mat)
+
+#Parameters (6.Output)
+out_chg           0    # scf: change to 1 (output charge density for subsequent nscf)
+out_band          1    # scf: comment out (no band output needed in scf)
+
+#Parameters (7.DFT+U)
+dft_plus_u        1
+orbital_corr      2
+hubbard_u         5.0
+onsite_radius     3.0
+
+#Parameters (8.DeltaSpin)
+sc_mag_switch     1    # scf: change to 0 (spin constraint applied in nscf step only)
+sc_thr            1e-4
+nsc               100
+nsc_min           2
+alpha_trial       0.01
+sccut             3.0
+sc_scf_thr        10

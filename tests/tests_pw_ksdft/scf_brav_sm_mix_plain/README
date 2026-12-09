@@ -1,0 +1,3 @@
+sm (simple monoclinic) for pw base, with plain charge mixing.
+System H; calculation=scf, basis_type=pw, ecutwfc=25.0, ks_solver=cg, mixing_type=plain, mixing_beta=0.7.
+Files - refs: result.ref.

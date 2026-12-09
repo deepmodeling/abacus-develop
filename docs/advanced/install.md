@@ -137,7 +137,7 @@ can point to the directory containing `LibDDLAConfig.cmake`. The package supplie
 DDLA's include paths, backend definitions and link dependencies.
 A configure-time compile/link check
 rejects incompatible GPU APIs, but does not validate numerical correctness.
-The standalone consumer in `tests/lcao_hse_gpu/cmake` checks that `LibRI::LibRI`
+The standalone consumer in `cmake/tests/libri_consumer` checks that `LibRI::LibRI`
 provides its compile and link dependencies with `ENABLE_LIBRI_GPU=OFF` or `ON`.
 Numerical contraction regressions belong to LibRI's upstream tests; ABACUS HSE
 comparisons validate application-level results.

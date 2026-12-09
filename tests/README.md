@@ -15,28 +15,24 @@ The purposes for this test directory are:
 
 | Folder | Description |
 | --- | --- |
-| `01_PW` | KSDFT calculations in PW basis with multiple k-point setting. |
-| `02_NAO_Gamma` | KSDFT calculations in NAO basis with gamma-only k-point setting. |
-| `03_NAO_multik` | KSDFT calculations in NAO basis with multiple k-point setting. |
+| `tests_pw_ksdft` | KSDFT calculations in PW basis with multiple k-point setting. |
+| `tests_basic_nao_gamma` | KSDFT calculations in NAO basis with gamma-only k-point setting. |
+| `tests_basic_nao_multik` | KSDFT calculations in NAO basis with multiple k-point setting. |
 | `04_FF` | Force fields, including Lennard-Jones potentials, Deep Potentials and Neuroevolution Potential. |
 | `05_rtTDDFT` | Real-time TDDFT tests in LCAO and PW bases. |
-| `06_SDFT` | Stochastic DFT tests. |
-| `07_OFDFT` | Orbital-free DFT tests. |
+| `tests_pw_sdft` | Stochastic DFT tests. |
+| `tests_pw_ofdft` | Orbital-free DFT tests. |
 | `08_RI` | Resolution-of-identity (RI) based tests, including hybrid functionals, LR-TDDFT, RPA and BSE. |
 | `09_DeePKS` | DeePKS tests. |
 | `10_others` | Other tests such as LCAO in pw. |
-| `11_PW_GPU` | KSDFT calculations in PW basis with multiple k-point setting using GPU. |
-| `16_SDFT_GPU` | Integrate tests for stochastic DFT running on GPU. |
 | `CMakeLists.txt` | CMake file for this directory. |
 | `integrate` | Stores scripts for integrate tests. |
-| `libxc` | Examples related to LibXC, will be refactored soon. |
-| `performance` | Examples related to performance of ABACUS, will be refactored soon. |
 | `PP_ORB` | Collection of all the used pseudopotentials and numerical atomic orbitals. |
 | `README.md` | This file. |
 
 ## `CASES_CPU.txt` / `CASES_GPU.txt`
 
-Each category directory (`01_PW`, `02_NAO_Gamma`, ...) contains its own
+Each category directory (`tests_pw_ksdft`, `tests_basic_nao_gamma`, ...) contains its own
 `CASES_CPU.txt` and/or `CASES_GPU.txt`. These are plain lists of the sub-case
 names (the test directories) to run, one per line:
 
@@ -46,7 +42,8 @@ names (the test directories) to run, one per line:
 `Autotest.sh` reads the list from the file given by `-f <file>` (default
 `CASES_CPU.txt` in the current working directory) and runs each named case.
 Ctest invokes `Autotest.sh` per category directory with the appropriate `-f`
-file, e.g. `tests/11_PW_GPU/CMakeLists.txt` uses `-f CASES_GPU.txt`.
+file, e.g. `tests/tests_pw_ksdft/CMakeLists.txt` uses `-f CASES_CPU.txt` by
+default, while GPU cases are selected with `-f CASES_GPU.txt`.
 
 When you add/rename a test case, add/remove its directory name in the relevant
 `CASES_*.txt` of its category, otherwise it will not be picked up.
@@ -107,10 +104,10 @@ When you add/rename a test case, add/remove its directory name in the relevant
    ../integrate/Autotest.sh
    ```
 
-3. If you want to focus on No.xxx example, such as `101_PW_OU`:
+3. If you want to focus on one case, such as `scf_pp_dojo`:
 
    ```bash
-   cd 101_PW_OU
+   cd scf_pp_dojo
    ../../integrate/Single_job.sh $parameter
    ```
 
@@ -140,7 +137,7 @@ lines from the fresh run into `result.out`, and comparing the two:
 Ways to validate, from a whole category down to one case:
 
 1. Whole category (what ctest/CI do), from the category directory
-   (e.g. `tests/01_PW`):
+   (e.g. `tests/tests_pw_ksdft`):
 
    ```bash
    bash ../integrate/Autotest.sh -n 4
@@ -162,10 +159,10 @@ Ways to validate, from a whole category down to one case:
    Example:
 
    ```bash
-   bash ../integrate/Autotest.sh -r 035_PW_15_SO
+   bash ../integrate/Autotest.sh -r scf_pp_sg15_soc_off
    ```
 
-2. One case by hand, from the case directory (e.g. `tests/01_PW/035_PW_15_SO`):
+2. One case by hand, from the case directory (e.g. `tests/tests_pw_ksdft/scf_pp_sg15_soc_off`):
 
    ```bash
    bash ../../integrate/Single_job.sh
