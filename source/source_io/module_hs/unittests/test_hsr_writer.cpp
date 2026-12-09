@@ -784,6 +784,62 @@ TEST(HsrWriterIo, WriteHsrCompactLeavesZeroWhenBlockMissingInHR)
     }
 }
 
+TEST(HsrWriterIo, WriteHsrCompactSocSpinorComplex)
+{
+    // SOC path (nspin = 4): getHR_vector() yields a single
+    // HContainer<std::complex<double>>; write_hsr_compact must emit the
+    // complex super-matrix in the "(real,imag)" CSR form.  Use a scratch
+    // directory instead of "./" so the test is hermetic (AGENTS rule 17).
+    const std::string scratch = testing::TempDir();
+    const std::string out_dir = scratch + "/";
+    const std::string hr_filename = scratch + "/hrs1_comp_nao.csr";
+
+    UnitCell ucell;
+    init_unitcell(ucell);
+    ucell.iat2it.resize(1);
+    ucell.iat2it[0] = 0;
+    ucell.set_iat2iwt(1);
+    const int* iat2iwt_ptr = ucell.get_iat2iwt();
+    Parallel_Orbitals pv;
+    init_serial_orbitals(pv);
+    pv.set_atomic_trace(iat2iwt_ptr, 1, 2);
+
+    using Cx = std::complex<double>;
+    hamilt::HContainer<Cx> sr(&pv);
+    Cx sr_values[4] = {Cx(1.0, 0.0), Cx(0.0, 0.0), Cx(0.0, 0.0), Cx(1.0, 0.0)};
+    fill_matrix_at_R(sr, pv, 0, 0, 0, sr_values);
+
+    // HR spinor super-matrix with a genuine imaginary off-diagonal component.
+    hamilt::HContainer<Cx> hr(&pv);
+    Cx hr_r0[4] = {Cx(2.0, 0.0), Cx(0.5, 0.25), Cx(0.0, 0.0), Cx(-3.0, 0.0)};
+    fill_matrix_at_R(hr, pv, 0, 0, 0, hr_r0);
+
+    init_sparse_output_globals();
+
+    elecstate::Efermi eferm;
+    eferm.two_efermi = false;
+    eferm.ef = 0.4; // Ry
+
+    std::vector<hamilt::HContainer<Cx>*> hr_vec(1, &hr);
+    std::ofstream ofs_running_null;
+    ModuleIO::write_hsr_compact(
+        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
+        ofs_running_null);
+
+    if (my_rank == 0)
+    {
+        const std::string output = read_file(hr_filename);
+        // Single R block emitted in the complex "(real,imag)" value form.
+        EXPECT_THAT(output, testing::HasSubstr(" 1 # number of Bravais lattice vector R\n"));
+        // The imaginary off-diagonal component must survive: hr(0,1) = 0.5 + 0.25i.
+        EXPECT_THAT(output, testing::HasSubstr("5.00000000e-01,2.50000000e-01"));
+        // Real diagonal entries are written with a zero imaginary part.
+        EXPECT_THAT(output, testing::HasSubstr("(2.00000000e+00,0.00000000e+00)"));
+        std::remove(hr_filename.c_str());
+        std::remove((scratch + "/sr_nao.csr").c_str());
+    }
+}
+
 int main(int argc, char** argv)
 {
 #ifdef __MPI
