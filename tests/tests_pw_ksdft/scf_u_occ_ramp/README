@@ -1,3 +1,3 @@
 Test PW occupation mixing with Pulay and U-ramping on Si2 (U=5 eV; solver regression).
-Starts unseeded at U=0; uramping.ref checks native advances 2 -> 4 -> 5 eV across restarts.
+Starts unseeded at U=0; uramping.ref checks native sequence 0 -> 2 -> 4 -> 5 eV across restarts.
 Checks energy and final SCF convergence on one or multiple MPI ranks, without a fixed iteration count.

@@ -135,7 +135,8 @@ lines from the fresh run into `result.out`, and comparing the two:
   (one line: `1`). `uramping.ref` checks all U-stage notices in Autotest's
   `log.txt`, one row per notice and one value per species. These checks record
   comparison statuses in `result.out` and refuse failed reference generation.
-  PW prints advanced stages only; LCAO also prints the initial stage.
+  PW and LCAO both print the actual initial U of each SCF pass and subsequent
+  stages.
 - `CompareFile.py` compares numerical/text output files at a given digit
   tolerance; `cube_tool.py` handles real-space `.cube` integration and
   wave-function fingerprints.
