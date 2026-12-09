@@ -203,7 +203,7 @@ Mix online and offline packages as needed - the toolchain automatically detects 
 | ScaLAPACK | 2.2.3 / 2.2.1 | Parallel linear algebra | BSD-3-Clause | Install |
 | **Scientific Libraries** |||||
 | FFTW | 3.3.11 / 3.3.10 | Fast Fourier Transform | GPL-2.0-or-later | Install |
-| LibXC | 7.0.0 / 6.2.2 | Exchange-correlation | MPL-2.0 | Install |
+| LibXC | 7.2.2 / 7.0.0 | Exchange-correlation | MPL-2.0 | Install |
 | ELPA | 2026.02.001 / 2024.05.001 | Eigenvalue solver | LGPL-3.0-only | Install |
 | **Advanced Features** |||||
 | Cereal | pinned commit | C++ Serialization | BSD | Install |
@@ -254,6 +254,27 @@ LIBTORCH_VERSION="main"     # main=2.1.2, alt=1.12.1 (use alt for older GLIBC)
 ```
 
 and other `toolchain_*.sh` scripts share the same version selection.
+
+> [!NOTE]
+>
+> **LibXC KXC and HSE excited-state forces**
+>
+> The default LibXC `main` version is 7.2.2; `alt` selects 7.0.0. The installer enables third
+> derivatives (KXC) with `-DMAXORDER=3` for LibXC 7.1 and newer, or
+> `-DDISABLE_KXC=OFF -DDISABLE_LXC=ON` for older versions, which is required for LR-TDDFT
+> analytical forces. Using an externally linked library may not provide this feature.
+>
+> Starting with LibXC 7.1.0, the standard omega-PBEH (WPBEH) functional and its HSE03/HSE06
+> combinations provide derivatives only through second order (FXC) , and enabling KXC at build
+> time does not restore KXC for those functionals. Upstream restricted their derivative order
+> because of insufficient smoothness at piecewise junctions and numerical stability issues; see the
+> [upstream change](https://gitlab.com/libxc/libxc/-/commit/df265b822368651dce578707bd5753d015480feb).
+> This makes HSE LR-TDDFT analytical excited-state forces unavailable. Users requiring the existing
+> HSE LR-TDDFT force path can select the older version when installing dependencies:
+>
+> ```bash
+> ./toolchain_gnu.sh --package-version libxc:alt
+> ```
 
 #### Global Version Strategy
 
