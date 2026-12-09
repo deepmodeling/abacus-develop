@@ -69,8 +69,8 @@ fftw_alt_ver="3.3.10"
 fftw_alt_sha256="56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467"
 
 # LibXC (supports dual versions) - main=7.1.0, alt=7.0.0
-libxc_main_ver="7.1.2"
-libxc_main_sha256="3915fac94416e4c415534223ea492ad2663f928acf27e98662c861b094a6c306"
+libxc_main_ver="7.2.0"
+libxc_main_sha256="74619449a32a05bfd9e304da56e5132ab4227a1be77e282482ce6d0522ef30fa"
 libxc_alt_ver="7.0.0"
 libxc_alt_sha256="e9ae69f8966d8de6b7585abd9fab588794ada1fab8f689337959a35abbf9527d"
 
