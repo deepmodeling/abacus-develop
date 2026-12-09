@@ -109,7 +109,13 @@ run_cube_props() {
   # echo "$has_wfc_pw" ## test out_wfc_pw > 0
   #--------------------------------------------
   if ! test -z "$has_wfc_pw" && [ $has_wfc_pw == 1 ]; then
-
+    if [ "$esolver_type" = sdft ]; then
+      for full_path in OUT.autotest/wf*_pw.txt; do
+        wfc_properties=$(python3 "$PROPS_TOOLS_DIR/collect_wfc_props.py" "$full_path") || exit 1
+        wfc_name=$(basename "$full_path" .txt)
+        printf '%s\n' "$wfc_properties" | awk -v prefix="$wfc_name" '{print prefix "_" $0}' >> "$props_result_file"
+      done
+    else
     # according to nspin value
     if [ "$nspin" -eq 1 ]; then
       filename="wfk1_pw.txt"
@@ -128,6 +134,7 @@ run_cube_props() {
       exit 1
     fi
     python3 "$PROPS_TOOLS_DIR/collect_wfc_props.py" "$full_path" >> "$props_result_file" || exit 1
+    fi
   fi
 
   #--------------------------------------------

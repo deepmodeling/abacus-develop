@@ -38,8 +38,8 @@ void write_selected(const OutputContext& output, const Input_para& input,
         {
             source.fix_k(ik);
             host.fix_k(ik);
-            auto* destination = host.get_pointer();
-            const auto* origin = source.get_pointer();
+            std::complex<double>* destination = host.get_pointer();
+            const T* origin = source.get_pointer();
             base_device::memory::cast_memory_op<std::complex<double>, T, base_device::DEVICE_CPU, Device>()(
                 destination, origin, count);
         }

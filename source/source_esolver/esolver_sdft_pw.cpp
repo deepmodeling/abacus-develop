@@ -1,7 +1,6 @@
 #include "esolver_sdft_pw.h"
 
 #include "source_base/global_variable.h"
-#include "source_base/module_device/memory_op.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/parallel_comm.h"
 #include "source_estate/module_charge/chg_symm.h"
@@ -23,8 +22,7 @@ namespace ModuleESolver
 {
 
 template <typename T, typename Device>
-ESolver_SDFT_PW<T, Device>::ESolver_SDFT_PW(const ModuleIO::OutputContext& output_in)
-    : output(output_in)
+ESolver_SDFT_PW<T, Device>::ESolver_SDFT_PW()
 {
     this->classname = "ESolver_SDFT_PW";
     this->basisname = "PW";
@@ -142,8 +140,11 @@ void ESolver_SDFT_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, con
 
     if (istep == 0 && (this->inp_->out_wfc_pw == 1 || this->inp_->out_wfc_pw == 2))
     {
-        const auto* ks = this->stp.template get_psi_t<T, Device>();
-        ModuleIO::write_sto_wfc(this->output, *this->inp_, this->kv, *this->pw_wfc, *ks, this->stowf);
+        const ModuleIO::OutputContext output{PARAM.globalv.global_psi_dir,
+                                             GlobalV::ofs_running, GlobalV::MY_RANK,
+                                             GlobalV::MY_POOL, GlobalV::MY_BNDGROUP};
+        const psi::Psi<T, Device>* ks = this->stp.template get_psi_t<T, Device>();
+        ModuleIO::write_sto_wfc(output, *this->inp_, this->kv, *this->pw_wfc, *ks, this->stowf);
     }
 
 
@@ -181,7 +182,7 @@ void ESolver_SDFT_PW<T, Device>::hamilt2rho_single(
 
     sto_hsolver_pw_obj.solve(
         ucell, static_cast<hamilt::Hamilt<T, Device> *>(this->p_hamilt), *this->stp.template get_psi_t<T, Device>(),
-        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, this->output.log, skip_charge);
+        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, GlobalV::ofs_running, skip_charge);
 
     // set_diagethr need it
     this->esolver_KS_ne = sto_hsolver_pw_obj.stoiter.KS_ne;

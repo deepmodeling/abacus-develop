@@ -22,3 +22,4 @@ nscf_skg_ks10_sto10
 scf_skg_stoall
 scf_skg_ks10_sto10_nonlocal
 scf_small_cell
+scf_out_wfc

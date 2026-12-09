@@ -49,3 +49,27 @@ if(ENABLE_MPI)
       # unconditionally, so it must keep __MPI even though this directory disables it.
     KEEP_FEATURE_DEFINITIONS __MPI)
 endif()
+
+if(ENABLE_MPI)
+  addtest(
+    TARGET MODULE_PW_sto_wfc_output
+    LIBS parameter psi base device planewave symmetry
+    SOURCES test_sto_wfc_output.cpp
+            ../sto_wfc_output.cpp
+            ../sto_wf.cpp
+            ../../../source_io/module_wf/write_wfc_pw.cpp
+            ../../../source_cell/klist.cpp
+            ../../../source_cell/klist_io.cpp
+            ../../../source_cell/parallel_kpoints.cpp
+            ../../../source_cell/reciprocal_grid.cpp
+    KEEP_FEATURE_DEFINITIONS __MPI __CUDA __ROCM)
+  add_test(
+    NAME MODULE_PW_sto_wfc_output_mpi
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_PW_sto_wfc_output> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(
+    MODULE_PW_sto_wfc_output MODULE_PW_sto_wfc_output_mpi
+    PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" RESOURCE_LOCK sto_wfc_output
+               TIMEOUT 60)
+  set_tests_properties(MODULE_PW_sto_wfc_output_mpi PROPERTIES PROCESSORS 4)
+endif()

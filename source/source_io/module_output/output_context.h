@@ -6,11 +6,9 @@
 
 namespace ModuleIO
 {
-// Application-owned output destinations and parallel identity, passed explicitly
-// to solvers. No workflow state or global lookups are kept in this context.
+// Output destination and parallel identity passed explicitly to file writers.
 struct OutputContext
 {
-    std::string directory;
     std::string wavefunction_directory;
     std::ofstream& log;
     int rank;

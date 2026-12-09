@@ -1,0 +1,2 @@
+Full-basis MDFT wavefunction output compared by the shared PW text collector.
+GPU, binary records, selected rows and empty groups are covered by MODULE_PW_sto_wfc_output.

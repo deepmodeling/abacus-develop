@@ -12,5 +12,3 @@ add_subdirectory(10_others)
 if(ENABLE_MLALGO)
   add_subdirectory(09_DeePKS)
 endif()
-
-add_subdirectory(19_SDFT_WFC)
