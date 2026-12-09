@@ -1,0 +1,3 @@
+Test pz LDA functional (readin PBE overridden) combined with dav_subspace solver and scalapack.
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=dav_subspace, diag_subspace=2, nb2d=4, dft_functional=pz, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

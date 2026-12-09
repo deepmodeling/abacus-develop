@@ -191,12 +191,7 @@ void Numerical_Nonlocal_Lm::get_kradial()
 
     for (int ik = 0; ik < nk; ik++)
     {
-        ModuleBase::Sphbes::Spherical_Bessel(
-                this->nr,
-                this->r_radial,
-                this->k_radial[ik],
-                this->angular_momentum_l,
-                jl);
+        ModuleBase::Sphbes::sphbesj(this->nr, this->r_radial, this->k_radial[ik], this->angular_momentum_l, jl);
 
         for (int ir = 0; ir < nr; ir++)
         {

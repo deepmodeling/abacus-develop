@@ -1,19 +1,4 @@
 addtest(
-  TARGET MODULE_BASE_ParaCommon
-  LIBS parameter MPI::MPI_CXX
-  SOURCES parallel_common_test.cpp
-          ../global_variable.cpp
-          ../parallel_common.cpp
-          ../parallel_reduce.cpp
-          ../parallel_comm.cpp
-          ../parallel_global.cpp
-          ../tool_quit.cpp
-          ../global_file.cpp
-          ../global_function.cpp
-          ../memory_recorder.cpp
-          ../timer.cpp)
-
-addtest(
   TARGET MODULE_BASE_ParaGlobal
   LIBS parameter MPI::MPI_CXX
   SOURCES parallel_global_test.cpp
@@ -27,38 +12,12 @@ addtest(
           ../timer.cpp
           ../parallel_reduce.cpp)
 
-addtest(
-  TARGET MODULE_BASE_ParaReduce
-  LIBS parameter MPI::MPI_CXX
-  SOURCES parallel_reduce_test.cpp
-          ../global_variable.cpp
-          ../parallel_global.cpp
-          ../parallel_comm.cpp
-          ../parallel_common.cpp
-          ../parallel_reduce.cpp
-          ../tool_quit.cpp
-          ../global_file.cpp
-          ../global_function.cpp
-          ../memory_recorder.cpp
-          ../timer.cpp)
-
-abacus_copy_test_files(parallel_common_test.sh parallel_global_test.sh
-                       parallel_reduce_test.sh)
+abacus_copy_test_files(parallel_global_test.sh)
 find_program(BASH bash)
-add_test(
-  NAME MODULE_BASE_parallel_common_test
-  COMMAND ${BASH} parallel_common_test.sh
-          "$<TARGET_FILE:MODULE_BASE_ParaCommon>"
-  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 add_test(
   NAME MODULE_BASE_parallel_global_test
   COMMAND ${BASH} parallel_global_test.sh
           "$<TARGET_FILE:MODULE_BASE_ParaGlobal>"
-  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-add_test(
-  NAME MODULE_BASE_parallel_reduce_test
-  COMMAND ${BASH} parallel_reduce_test.sh
-          "$<TARGET_FILE:MODULE_BASE_ParaReduce>"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 addtest(

@@ -37,7 +37,6 @@ md_type             nve
 init_vel            1
 md_dt               0.01
 md_nstep            9
-cal_force           0
 cal_stress          0
 
 # Electronic propagation

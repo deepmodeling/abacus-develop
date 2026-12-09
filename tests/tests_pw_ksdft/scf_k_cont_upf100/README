@@ -1,0 +1,3 @@
+Test use_k_continuity with upf100 pseudopotential for Al with 3 electrons, symmetry=on
+System Al; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=30, ks_solver=cg, smearing_method=gauss, mixing_type=broyden, use_k_continuity=1, diago_smooth_ethr=1.
+Files - refs: result.ref.

@@ -1,0 +1,3 @@
+Test periodic SCCS implicit solvation (water-neutral preset) on neutral H2O; checks energy, forces and solvation terms.
+System H; calculation=scf, basis_type=pw, ecutwfc=20, ks_solver=cg.
+Files - refs: result.ref.

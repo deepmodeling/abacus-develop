@@ -52,6 +52,24 @@ class Input_Item
     std::string default_value; ///< default value as string
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
+
+    /// Require a configuration when the condition holds; fill omitted fixed values.
+    void add_requirement(const std::string& when, const std::string& require)
+    {
+        domain.add_requirement(when, require, true);
+    }
+
+    /// Require a configuration for any listed choice; fixed equalities fill omitted values.
+    void add_choice_requirement(const std::vector<std::string>& choices, const std::string& require)
+    {
+        AvailabilityCondition selected;
+        selected.param = label;
+        selected.op = choices.size() == 1 ? "==" : "in";
+        selected.values = choices;
+        const std::string when = selected.to_string();
+        add_requirement(when, require);
+    }
+
     /// Set and validate the canonical availability expression. An empty value
     /// means that the item is always available.
     void set_availability(const std::string& value)
