@@ -216,9 +216,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     void prepare_pair_densities(const int start, const int count) const;
     const T *pair_density(const int n) const;
 
-    // Small EXX FFT grid sized by ecut_exx (like QE's dfftt): when usable, the
-    // batched path runs all FFTs on this smaller grid instead of the wfcpw grid.
-    // Requires all |k+G|^2 < ecut_exx (otherwise the wavefunctions do not fit).
+    // Small EXX FFT grid sized for the wavefunction products and projection
+    // onto the retained exchange and wavefunction bases. ecut_exx controls
+    // the exchange basis independently of this FFT size.
     // Available on CPU and CUDA; on ROCm the GPU path keeps the full grid
     // (exx_sg_ok stays false there).
     void setup_exx_small_grid() const;

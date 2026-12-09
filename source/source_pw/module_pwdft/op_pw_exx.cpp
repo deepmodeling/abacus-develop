@@ -27,6 +27,77 @@
 
 namespace hamilt
 {
+namespace exx_grid
+{
+int fft_dim(const int minimum)
+{
+    const int factors[3] = {2, 3, 5};
+    for (int dim = minimum;; ++dim)
+    {
+        int remainder = dim;
+        for (const int factor : factors)
+        {
+            while (remainder % factor == 0)
+            {
+                remainder /= factor;
+            }
+        }
+        if (remainder == 1)
+        {
+            return dim;
+        }
+    }
+}
+
+void grid_shape(const ModulePW::PW_Basis_K &wfc, const ModulePW::PW_Basis &rho, int *shape)
+{
+    // Including G=0 gives valid bounds even on a rank with no plane waves.
+    int gmin[3] = {0, 0, 0};
+    int gmax[3] = {0, 0, 0};
+    int hmax[3] = {0, 0, 0};
+    for (int ik = 0; ik < wfc.nks; ++ik)
+    {
+        for (int ig = 0; ig < wfc.npwk[ik]; ++ig)
+        {
+            const ModuleBase::Vector3<double> g = wfc.getgdirect(ik, ig);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const int h = static_cast<int>(std::lround(g[axis]));
+                gmin[axis] = std::min(gmin[axis], h);
+                gmax[axis] = std::max(gmax[axis], h);
+            }
+        }
+    }
+    for (int ig = 0; ig < rho.npw; ++ig)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int h = static_cast<int>(std::lround(rho.gdirect[ig][axis]));
+            hmax[axis] = std::max(hmax[axis], std::abs(h));
+        }
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        // Every pool uses the same real-space layout for source-orbital broadcasts.
+        Parallel_Reduce::reduce_min(gmin[axis]);
+        Parallel_Reduce::reduce_max(gmax[axis]);
+        Parallel_Reduce::reduce_max(hmax[axis]);
+        const int span = gmax[axis] - gmin[axis];
+        const int extent = std::max(-gmin[axis], gmax[axis]);
+        // Both products require N > span + hmax: omitted pair-density
+        // frequencies must not wrap into retained ones, and potential * psi
+        // must project correctly onto the wavefunction basis. The other bounds
+        // keep the wavefunction and potential mappings individually distinct.
+        const int pair_bound = span + hmax[axis];
+        const int map_extent = std::max(extent, hmax[axis]);
+        const int map_bound = 2 * map_extent;
+        const int bound = std::max(pair_bound, map_bound);
+        const int minimum = bound + 1;
+        shape[axis] = fft_dim(minimum);
+    }
+}
+} // namespace exx_grid
+
 template <typename T, typename Device>
 OperatorEXXPW<T, Device>::OperatorEXXPW(
     const int *isk_in,
@@ -612,24 +683,21 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     const bool user_set = ecutexx_user_set_;
     const double ecut_exx = ecut_exx_;
 
-    // FFT box dims for ecut_exx, obtained the same way as rhopw_dev
-    ModulePW::PW_Basis gridt(wfcpw->get_device(), rhopw->get_precision());
-    gridt.fft_bundle.setfft(wfcpw->get_device(), rhopw->get_precision());
-#ifdef __MPI
-    gridt.initmpi(rhopw->poolnproc, rhopw->poolrank, rhopw->pool_world);
-#endif
-    gridt.initgrids(rhopw->lat0, rhopw->latvec, ecut_exx);
+    // Gather the bounds before any pool returns from small-grid selection.
+    // ecut_exx selects the exchange basis; products determine the FFT size.
+    int shape[3] = {0, 0, 0};
+    exx_grid::grid_shape(*wfcpw, *rhopw_dev, shape);
     // The small grid must be strictly smaller than the wavefunction box:
     // psi_mq_real and psi_nk_real hold wfcpw->nrxx entries, so any larger
-    // box (e.g. ecutexx > ecutrho) would overflow them. initgrids rounds
-    // dimensions to FFT-friendly sizes, so compare volumes, not dimensions.
-    const long long sg_volume = static_cast<long long>(gridt.nx) * gridt.ny * gridt.nz;
+    // box would overflow them. Compare volumes, not individual dimensions.
+    const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];
     if (sg_volume >= wfcpw->nrxx)
     {
         if (user_set && my_rank_ == 0)
         {
             ModuleBase::WARNING(
-                "OperatorEXXPW", "ecutexx gives no smaller FFT grid than ecutrho; EXX stays on the full grid");
+                "OperatorEXXPW", "EXX products require an FFT grid at least as large as the allocated box; "
+                                 "EXX uses the full grid");
         }
         return; // no gain over the current grid
     }
@@ -644,31 +712,9 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return; // batched path assumes the whole box is local
     }
 
-    // QE-style guard (gcutmt >= gkcut): every |k+G|^2 must fit the ecut_exx
-    // sphere, otherwise the wavefunctions cannot live on the small grid.
-    // Note: gk2 entries beyond npwk[ik] are uninitialized, so loop per k.
-    const Real tpiba2 = tpiba * tpiba;
-    for (int ik = 0; ik < wfcpw->nks; ik++)
-    {
-        for (int ig = 0; ig < wfcpw->npwk[ik]; ig++)
-        {
-            if (wfcpw->gk2[ik * wfcpw->npwk_max + ig] * tpiba2 > ecut_exx)
-            {
-                if (user_set && my_rank_ == 0)
-                {
-                    ModuleBase::WARNING(
-                        "OperatorEXXPW", "ecutexx is smaller than the wavefunction cutoff |k+G|^2 of some "
-                                         "k-point; the wavefunctions would not fit the small grid, so EXX "
-                                         "stays on the full grid. Raise ecutexx above ~ecutwfc to enable it");
-                }
-                return;
-            }
-        }
-    }
-
-    sg_nx = gridt.nx;
-    sg_ny = gridt.ny;
-    sg_nz = gridt.nz;
+    sg_nx = shape[0];
+    sg_ny = shape[1];
+    sg_nz = shape[2];
     sg_nxyz = sg_nx * sg_ny * sg_nz;
 
     // Remap a box index of the (nx, ny, nz) grid to the small grid, going
@@ -723,9 +769,13 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     host_map.resize(n_tot);
     if (!wfcpw->ig2ixyz_k_cpu.empty())
     {
-        for (int i = 0; i < n_tot; i++)
+        for (int ik = 0; ik < wfcpw->nks; ++ik)
         {
-            host_map[i] = remap(wfcpw->ig2ixyz_k_cpu[i], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
+            for (int ig = 0; ig < wfcpw->npwk[ik]; ++ig)
+            {
+                const int i = ik * wfcpw->npwk_max + ig;
+                host_map[i] = remap(wfcpw->ig2ixyz_k_cpu[i], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
+            }
         }
     }
     else
