@@ -41,31 +41,36 @@ struct TableGrid
     int nk = 321;    // radial samples, more closely spaced near zero where the transform varies fastest
 };
 
+// log q outwards from one end of the core, the steps growing by growth, ending exactly at the bound
+std::vector<double> widen(
+    const double from,
+    const double bound,
+    const double step,
+    const double growth)
+{
+    std::vector<double> out;
+    const double sign = bound > from ? 1.0 : -1.0;
+    double x = from;
+    double s = step;
+    while (sign * (bound - x) > 1e-12)
+    {
+        s *= growth;
+        x = (sign * (bound - x) < 1.5 * s) ? bound : x + sign * s;
+        out.push_back(x);
+    }
+    return out;
+}
+
 std::vector<double> q_nodes(const TableGrid &grid)
 {
     const double step = std::log(grid.qb / grid.qa) / grid.ncore;
-    // log q outwards from one end of the core, ending exactly at the bound
-    auto widen = [&](const double from, const double bound)
-    {
-        std::vector<double> out;
-        const double sign = bound > from ? 1.0 : -1.0;
-        double x = from;
-        double s = step;
-        while (sign * (bound - x) > 1e-12)
-        {
-            s *= grid.growth;
-            x = (sign * (bound - x) < 1.5 * s) ? bound : x + sign * s;
-            out.push_back(x);
-        }
-        return out;
-    };
-    std::vector<double> log_q = widen(std::log(grid.qa), std::log(grid.qmin));
+    std::vector<double> log_q = widen(std::log(grid.qa), std::log(grid.qmin), step, grid.growth);
     std::reverse(log_q.begin(), log_q.end());
     for (int i = 0; i <= grid.ncore; ++i)
     {
         log_q.push_back(std::log(grid.qa) + i * step);
     }
-    const std::vector<double> upper = widen(std::log(grid.qb), std::log(grid.qc));
+    const std::vector<double> upper = widen(std::log(grid.qb), std::log(grid.qc), step, grid.growth);
     log_q.insert(log_q.end(), upper.begin(), upper.end());
     std::vector<double> nodes(log_q.size());
     std::transform(log_q.begin(), log_q.end(), nodes.begin(), [](double x) { return std::exp(x); });
