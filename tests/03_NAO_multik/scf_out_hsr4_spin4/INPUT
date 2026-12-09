@@ -3,7 +3,6 @@ INPUT_PARAMETERS
 suffix            autotest
 calculation       scf
 
-nbands            20
 pseudo_dir        ../../PP_ORB
 orbital_dir       ../../PP_ORB
 
@@ -12,7 +11,9 @@ ecutwfc           20
 scf_thr           1e-4
 scf_nmax          100
 
+noncolin          1
 nspin             4
+lspinorb          1
 #Parameters (3.Basis)
 basis_type        lcao
 

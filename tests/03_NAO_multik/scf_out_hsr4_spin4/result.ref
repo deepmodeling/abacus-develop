@@ -1,8 +1,5 @@
-etotref -145.7960811233741
-etotperatomref -145.7960811234
-CompareHR_pass 0
-CompareSR_pass 0
-pointgroupref O_h
-spacegroupref O_h
-nksibzref 2
-totaltimeref 3.37
+etotref -859.7517288265916
+etotperatomref -429.8758644132958
+CompareHR_pass 1
+CompareSR_pass 1
+totaltimeref 1.05
