@@ -18,7 +18,7 @@ scf_kg_ks100
 #md_sto10  # DISABLED: not yet validated on GPU
 #md_ks5_sto10  # DISABLED: not yet validated on GPU
 #scf_stoall_bndpar_kpar  # DISABLED: uses kpar/bndpar, GPU layout not yet resolved
-#scf_stoall_bndpar_kpar_m2  # DISABLED: uses kpar/bndpar, GPU layout not yet resolved
+#scf_ks3_stoall_bndpar_kpar  # DISABLED: uses kpar/bndpar, GPU layout not yet resolved
 #scf_sto10_bndpar  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
 #scf_ks5_sto10_bndpar  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
 #scf_stoall_kpar  # DISABLED: uses kpar, kpar/bndpar GPU layout not yet resolved

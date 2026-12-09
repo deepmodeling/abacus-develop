@@ -6,7 +6,7 @@ md_sto10
 md_ks5_sto10
 md_stoall
 scf_stoall_bndpar_kpar
-scf_stoall_bndpar_kpar_m2
+scf_ks3_stoall_bndpar_kpar
 scf_sto10_bndpar
 scf_ks5_sto10_bndpar
 scf_ks5_sto11_bndpar_bpcg

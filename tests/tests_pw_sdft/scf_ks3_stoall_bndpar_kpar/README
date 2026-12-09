@@ -1,1 +1,1 @@
-test parallel method bndpar and kpar. Must be run by MPI with at least 4 cores, otherwise please ignore this test.
+test parallel method bndpar and kpar, with 3 KS bands (nbands 3) mixed into all-stochastic bands (nbands_sto all). Must be run by MPI with at least 4 cores, otherwise please ignore this test.
