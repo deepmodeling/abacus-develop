@@ -670,7 +670,10 @@ TEST(HsrWriterIo, WriteHsrCompactWritesOnlyBlocksPresentInSR)
     // HR has two R-blocks (R=0 and R=1); SR has only R=0. The compact output
     // must contain exactly the R=0 block with the HR values, and must not
     // contain the R=1 block that exists only in HR.
-    const std::string hr_filename = "hrs1_comp_nao.csr";
+    const std::string scratch = testing::TempDir();
+    const std::string out_dir = scratch + "/";
+    const std::string hr_filename = scratch + "/hrs1_comp_nao.csr";
+    const std::string sr_filename = scratch + "/sr_nao.csr";
     std::remove(hr_filename.c_str());
 
     UnitCell ucell;
@@ -704,7 +707,7 @@ TEST(HsrWriterIo, WriteHsrCompactWritesOnlyBlocksPresentInSR)
     std::vector<hamilt::HContainer<double>*> hr_vec(1, &hr);
     std::ofstream ofs_running_null;
     ModuleIO::write_hsr_compact(
-        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, "./", eferm,
+        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
         ofs_running_null);
 
     if (my_rank == 0)
@@ -722,10 +725,10 @@ TEST(HsrWriterIo, WriteHsrCompactWritesOnlyBlocksPresentInSR)
 
         // The overlap matrix must also be written alongside H(R) compact,
         // under the standard sr_nao.csr name (S(R) is complete overlap data).
-        const std::string s_output = read_file("sr_nao.csr");
+        const std::string s_output = read_file(sr_filename);
         EXPECT_THAT(s_output, testing::HasSubstr(" # print S matrix in real space S(R)\n"));
         EXPECT_THAT(s_output, testing::HasSubstr(" 1 # number of Bravais lattice vector R\n"));
-        std::remove("sr_nao.csr");
+        std::remove(sr_filename.c_str());
     }
 }
 
@@ -733,7 +736,10 @@ TEST(HsrWriterIo, WriteHsrCompactLeavesZeroWhenBlockMissingInHR)
 {
     // SR has a block at R=(1,0,0) that HR does not have; the compact output
     // must still contain that R block (as structural zeros from H).
-    const std::string hr_filename = "hrs1_comp_nao.csr";
+    const std::string scratch = testing::TempDir();
+    const std::string out_dir = scratch + "/";
+    const std::string hr_filename = scratch + "/hrs1_comp_nao.csr";
+    const std::string sr_filename = scratch + "/sr_nao.csr";
     std::remove(hr_filename.c_str());
 
     UnitCell ucell;
@@ -767,7 +773,7 @@ TEST(HsrWriterIo, WriteHsrCompactLeavesZeroWhenBlockMissingInHR)
     std::vector<hamilt::HContainer<double>*> hr_vec(1, &hr);
     std::ofstream ofs_running_null;
     ModuleIO::write_hsr_compact(
-        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, "./", eferm,
+        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
         ofs_running_null);
 
     if (my_rank == 0)
@@ -780,7 +786,7 @@ TEST(HsrWriterIo, WriteHsrCompactLeavesZeroWhenBlockMissingInHR)
         // R = (1,0,0) is missing in HR: written as an all-zero (empty CSR) block
         EXPECT_THAT(output, testing::HasSubstr(" 1 0 0 0\n"));
         std::remove(hr_filename.c_str());
-        std::remove("sr_nao.csr");
+        std::remove(sr_filename.c_str());
     }
 }
 
