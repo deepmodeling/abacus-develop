@@ -1,5 +1,6 @@
 
 #include "op_pw_exx.h"
+#include "source_base/parallel_cell.h"
 #include "source_base/parallel_common.h"
 #include "source_base/parallel_reduce.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
@@ -52,10 +53,7 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     const int nspin = p_kv->para_k.nspin;
     const double spin_deg = nspin == 1 ? 2.0 : 1.0;
     const int my_pool = p_kv->para_k.my_pool;
-    int my_rank = 0;
-#ifdef __MPI
-    my_rank = p_kv->para_k.get_startpro_pool(my_pool) + p_kv->para_k.rank_in_pool;
-#endif
+    const int my_rank = ModuleBase::world_comm_domain().rank();
     std::vector<std::vector<double>> fock_div;
     std::vector<std::vector<double>> erfc_div;
     hamilt::cal_exx_divs(
