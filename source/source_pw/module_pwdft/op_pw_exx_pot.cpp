@@ -415,6 +415,12 @@ void get_exx_stress_potential(
     syncmem_real_c2d_op()(pot, pot_cpu_data, npw);
 }
 
+// Auxiliary-function correction evaluated at G+k-q for each target k.
+// Retains the supplied source k-point weights, including nonuniform weights.
+// Normalized by the total source weight at the sampled zero modes.
+// References:
+// Gygi and Baldereschi, Phys. Rev. B 34, 4405 (1986), https://doi.org/10.1103/PhysRevB.34.4405.
+// Sorouri, Foulkes and Hine, J. Chem. Phys. 124, 064105 (2006), https://doi.org/10.1063/1.2166016.
 double exx_divergence(
     const double &erfc_omega,
     const std::vector<ModuleBase::Vector3<double>> &qvec_c,
