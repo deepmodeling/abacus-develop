@@ -1217,9 +1217,11 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "energy cutoff for charge density and potential";
         item.category = "Plane wave related variables";
         item.type = "Real";
-        item.description = "Energy cutoff for charge density and potential. For norm-conserving pseudopotential "
-                          "you should stick to the default value, you can reduce it by a little but it will introduce noise "
-                          "especially on forces and stress.";
+        item.description = "Energy cutoff for charge density and potential, at least `4*ecutwfc`. "
+                           "With automatic FFT dimensions, values above `4*ecutwfc` enable double grids. "
+                           "With explicit `nx`, `ny`, `nz`, a denser `ndx`, `ndy`, `ndz` grid is required to use `ecutrho`; "
+                           "otherwise the density basis uses `4*ecutwfc`, limited by the FFT grid. "
+                           "For OFDFT, see `of_full_pw`.";
         item.default_value = "4*ecutwfc";
         item.unit = "Ry";
         read_sync_double(input.ecutrho);
@@ -1251,9 +1253,8 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "number of points along x axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points in x direction. "
-                          "If set to 0, the number will be calculated from ecutrho."
-                          "\n\n[NOTE] You must specify all three dimensions (nx, ny, nz) for this setting to be used.";
+        item.description = "Number of smooth FFT grid points along x; `0` selects an automatic size from `4*ecutwfc`. "
+                           "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
         item.default_value = "0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.nx = intvalue;
@@ -1272,9 +1273,8 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "number of points along y axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points in y direction. "
-                          "If set to 0, the number will be calculated from ecutrho."
-                          "\n\n[NOTE] You must specify all three dimensions (nx, ny, nz) for this setting to be used.";
+        item.description = "Number of smooth FFT grid points along y; `0` selects an automatic size from `4*ecutwfc`. "
+                           "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
         item.default_value = "0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.ny = intvalue;
@@ -1293,9 +1293,8 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "number of points along z axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points in z direction. "
-                          "If set to 0, the number will be calculated from ecutrho."
-                          "\n\n[NOTE] You must specify all three dimensions (nx, ny, nz) for this setting to be used.";
+        item.description = "Number of smooth FFT grid points along z; `0` selects an automatic size from `4*ecutwfc`. "
+                           "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
         item.default_value = "0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.nz = intvalue;
@@ -1311,14 +1310,13 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndx");
-        item.annotation = "number of points along x axis for FFT smooth grid";
+        item.annotation = "number of points along x axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points for the dense part "
-                          "of charge density in x direction. If set to 0, the number will be calculated from ecutwfc."
-                          "\n\n[NOTE] You must specify all three dimensions (ndx, ndy, ndz) for this setting to be used. "
-                          "These parameters must be used combined with nx, ny, nz. "
-                          "If nx, ny, nz are unset, ndx, ndy, ndz are used as nx, ny, nz.";
+        item.description = "Number of dense FFT grid points along x. Set `ndx`, `ndy`, `ndz` together, "
+                           "with each dimension at least as large as the corresponding smooth-grid dimension. "
+                           "When double grids are enabled and these dimensions are omitted, they are calculated "
+                           "from `ecutrho`.";
         item.default_value = "0";
         read_sync_int(input.ndx);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -1349,14 +1347,13 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndy");
-        item.annotation = "number of points along y axis for FFT smooth grid";
+        item.annotation = "number of points along y axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points for the dense part "
-                          "of charge density in y direction. If set to 0, the number will be calculated from ecutwfc."
-                          "\n\n[NOTE] You must specify all three dimensions (ndx, ndy, ndz) for this setting to be used. "
-                          "These parameters must be used combined with nx, ny, nz. "
-                          "If nx, ny, nz are unset, ndx, ndy, ndz are used as nx, ny, nz.";
+        item.description = "Number of dense FFT grid points along y. Set `ndx`, `ndy`, `ndz` together, "
+                           "with each dimension at least as large as the corresponding smooth-grid dimension. "
+                           "When double grids are enabled and these dimensions are omitted, they are calculated "
+                           "from `ecutrho`.";
         item.default_value = "0";
         read_sync_int(input.ndy);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -1382,14 +1379,13 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndz");
-        item.annotation = "number of points along z axis for FFT smooth grid";
+        item.annotation = "number of points along z axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "If set to a positive number, specifies the number of FFT grid points for the dense part "
-                          "of charge density in z direction. If set to 0, the number will be calculated from ecutwfc."
-                          "\n\n[NOTE] You must specify all three dimensions (ndx, ndy, ndz) for this setting to be used. "
-                          "These parameters must be used combined with nx, ny, nz. "
-                          "If nx, ny, nz are unset, ndx, ndy, ndz are used as nx, ny, nz.";
+        item.description = "Number of dense FFT grid points along z. Set `ndx`, `ndy`, `ndz` together, "
+                           "with each dimension at least as large as the corresponding smooth-grid dimension. "
+                           "When double grids are enabled and these dimensions are omitted, they are calculated "
+                           "from `ecutrho`.";
         item.default_value = "0";
         read_sync_int(input.ndz);
         item.reset_value = [](const Input_Item& item, Parameter& para) {

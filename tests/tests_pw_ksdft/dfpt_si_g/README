@@ -1,0 +1,3 @@
+dfpt_si_g: 2-atom Si (a=10.2612 Bohr), ONCV PBE, 8/32 Ry, Gamma-only k, Gamma-only q. Smoke test: verifies DFPT phonon frequency output (~4s).
+System Si; calculation=scf, basis_type=pw, symmetry=-1, ecutwfc=8, ks_solver=cg, smearing_method=fixed.
+Files - refs: result.ref.

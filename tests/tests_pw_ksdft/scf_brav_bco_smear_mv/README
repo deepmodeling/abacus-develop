@@ -1,0 +1,3 @@
+Test Bravais bco PW base with mv (Marzari-Vanderbilt) smearing.
+System Be; calculation=scf, basis_type=pw, ecutwfc=10.0, ks_solver=cg, smearing_method=mv.
+Files - refs: result.ref.

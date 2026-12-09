@@ -1,0 +1,3 @@
+Test PW DeltaSpin with nspin=4 and nonparallel xyz constraints of 2 mu_B per atom; energy/force/stress incl. onsite stress sign regression.
+System Fe; calculation=scf, basis_type=pw, nspin=4, symmetry=0, ecutwfc=20, ks_solver=dav_subspace, smearing_method=gaussian, mixing_type=broyden, kpar=2.
+Files - refs: result.ref.
