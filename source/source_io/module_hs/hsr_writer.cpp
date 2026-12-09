@@ -542,10 +542,16 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
             fname += "_comp_nao.csr";
             fname = global_out_dir + fname;
             const double efermi_eV = eferm.get_efval(ispin) * ModuleBase::Ry_to_eV;
-            write_hcontainer_csr(
+            // write_hcontainer_csr() closes the stream and reports ofs.good()
+            // so a late disk/quota failure is detectable; announce the file
+            // only after a successful write.
+            const bool h_written = write_hcontainer_csr(
                 fname, ucell, precision, &hr_compact, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true,
                 false, 1.0, 1e-10);
-            ModuleIO::write_matrix_notice(ofs_running, "H(R) compact", ispin, nspin, fname);
+            if (h_written)
+            {
+                ModuleIO::write_matrix_notice(ofs_running, "H(R) compact", ispin, nspin, fname);
+            }
         }
     }
 
@@ -556,10 +562,14 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
     if (writer_rank == 0)
     {
         const std::string s_fname = global_out_dir + sr_gen_fname(numbered, istep, 1);
-        write_hcontainer_csr(
+        // Propagate the write result: announce the S(R) file only on success.
+        const bool s_written = write_hcontainer_csr(
             s_fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false,
             false, 1.0, 1e-10);
-        ModuleIO::write_matrix_notice(ofs_running, "S(R)", s_fname);
+        if (s_written)
+        {
+            ModuleIO::write_matrix_notice(ofs_running, "S(R)", s_fname);
+        }
     }
 }
 
