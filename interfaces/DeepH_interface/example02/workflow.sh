@@ -1,15 +1,16 @@
 #!/bin/bash
 # End-to-end workflow for the DeepH interface of ABACUS.
 #
-#   Step 1 (optional): run ABACUS with out_hsr = 4 to produce the compact
-#                      H(R)/S(R) text CSR files.  Skip this step if you already
-#                      have the *_comp_nao.csr and sr_nao.csr files.
-#   Step 2           : convert the CSR files into the HDF5 files that DeepH
-#                      consumes (overlap.h5, hamiltonian.h5).
+#   Step 1: run ABACUS with out_hsr = 4 to produce the compact H(R)/S(R) text
+#           CSR files. The CSR files are not committed to the repository, so an
+#           ABACUS path is required unless you have produced them already.
+#   Step 2: convert the CSR files into the HDF5 files that DeepH
+#           consumes (overlap.h5, hamiltonian.h5).
 #
 # Usage:
-#   bash workflow.sh                 # only convert existing CSR -> HDF5
-#   bash workflow.sh /path/to/abacus # run ABACUS first, then convert
+#   bash workflow.sh /path/to/abacus # run ABACUS, then convert
+#   bash workflow.sh                 # convert existing CSR -> HDF5 (if you
+#                                    # already produced the CSR files yourself)
 #
 # Requires: python3 with numpy and h5py.
 
@@ -27,7 +28,7 @@ if [ -n "$ABACUS" ]; then
     # ABACUS writes the matrices into OUT.<suffix>/; suffix = autotest here.
     cp OUT.autotest/hrs*_comp_nao.csr OUT.autotest/sr_nao.csr "$HERE"/
 else
-    echo "==> Step 1: skipped (using the provided *_comp_nao.csr / sr_nao.csr)"
+    echo "==> Step 1: skipped (using existing *_comp_nao.csr / sr_nao.csr)"
 fi
 
 # --- Step 2: convert CSR -> DeepH HDF5 -------------------------------------
