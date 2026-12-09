@@ -332,7 +332,9 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
         hamilt::HContainer<TR> hr_serial(&serialV);
         hamilt::gatherParallels(*hr_vec[ispin], &hr_serial, 0);
 #else
+        // Copy-construct only inherits geometry; values are left zeroed.
         hamilt::HContainer<TR> hr_serial(*hr_vec[ispin]);
+        hr_serial.add_value_intersection(*hr_vec[ispin]);
 #endif
 
         if (GlobalV::MY_RANK == 0)
@@ -365,7 +367,9 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
         hamilt::HContainer<TR> sr_serial(&serialV);
         hamilt::gatherParallels(*sr, &sr_serial, 0);
 #else
+        // Copy-construct only inherits geometry; values are left zeroed.
         hamilt::HContainer<TR> sr_serial(*sr);
+        sr_serial.add_value_intersection(*sr);
 #endif
 
         if (GlobalV::MY_RANK == 0)
@@ -497,7 +501,10 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
     hamilt::HContainer<TR> sr_serial(&serialV);
     hamilt::gatherParallels(*sr, &sr_serial, 0);
 #else
+    // Copy-construct only inherits geometry; values are left zeroed.
+    // Accumulate the source values over the identical shared sparsity.
     hamilt::HContainer<TR> sr_serial(*sr);
+    sr_serial.add_value_intersection(*sr);
 #endif
 
     for (int ispin = 0; ispin < nspin; ispin++)
@@ -506,7 +513,9 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
         hamilt::HContainer<TR> hr_serial(&serialV);
         hamilt::gatherParallels(*hr_vec[ispin], &hr_serial, 0);
 #else
+        // Copy-construct only inherits geometry; values are left zeroed.
         hamilt::HContainer<TR> hr_serial(*hr_vec[ispin]);
+        hr_serial.add_value_intersection(*hr_vec[ispin]);
 #endif
 
         if (GlobalV::MY_RANK == 0)
