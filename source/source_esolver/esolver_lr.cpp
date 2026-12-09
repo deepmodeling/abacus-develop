@@ -148,6 +148,12 @@ void ModuleESolver::ESolver_LR<T, TR>::after_all_runners(BaseCell &basecell)
         optical_matrices.hamiltonians.assign(spin_blocks.begin(), spin_blocks.end());
     }
     this->lr_.output(this->pelec->ekb, optical_matrices, this->last_ionic_step_);
+#ifdef __EXX
+    if (this->exx_lri)
+    {
+        this->exx_lri->finish_cuda_pool();
+    }
+#endif
 }
 
 // Resolve LR dimensions and initialize kernel potentials.
@@ -437,6 +443,8 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_ks_(UnitCell &ucell, cons
             exx_info.info_opt_abfs.files_abfs = ucell.abfs_orbital_files;
             exx_info.info_opt_abfs.files_jles = ucell.jle_orbital_files;
             this->exx_lri = std::make_shared<Exx_LRI<T>>(exx_info.info_ri);
+            const bool use_gpu = inp.device_exx == "gpu";
+            this->exx_lri->configure_lr_contractions(use_gpu);
             this->exx_lri->init(MPI_COMM_WORLD, ucell, this->kv, ks_sol.orb_);
             this->exx_owned_ = true; // the position-dependent `cal_exx_ions` is left to `refresh_from_ks_`
         }
@@ -469,17 +477,18 @@ void ModuleESolver::ESolver_LR<T, TR>::refresh_from_ks_(UnitCell &ucell)
 #ifdef __EXX
     if (exx_kernel_list().count(xc_kernel) || (this->inp_->cal_force && gs_is_hybrid(this->inp_->dft_functional)))
     {
+        const bool use_gpu = this->inp_->device_exx == "gpu";
         if (this->exx_owned_)
         { // Cs/Vs follow the atoms, so they are rebuilt for every geometry
             this->exx_lri->cal_exx_ions(ucell, this->inp_->out_ri_cv);
         }
         else if (ks_sol.exx_nao.exd)
         {
-            this->exx_lri = LR::make_lr_exx<T>(ks_sol.exx_nao.exd->exx_ptr, ucell, this->kv);
+            this->exx_lri = LR::make_lr_exx<T>(ks_sol.exx_nao.exd->exx_ptr, ucell, this->kv, use_gpu);
         }
         else if (ks_sol.exx_nao.exc)
         {
-            this->exx_lri = LR::make_lr_exx<T>(ks_sol.exx_nao.exc->exx_ptr, ucell, this->kv);
+            this->exx_lri = LR::make_lr_exx<T>(ks_sol.exx_nao.exc->exx_ptr, ucell, this->kv, use_gpu);
         }
     }
 #endif
@@ -606,6 +615,8 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
         exx_info.info_opt_abfs.files_abfs = ucell.abfs_orbital_files;
         exx_info.info_opt_abfs.files_jles = ucell.jle_orbital_files;
         this->exx_lri = std::make_shared<Exx_LRI<T>>(exx_info.info_ri);
+        const bool use_gpu = inp.device_exx == "gpu";
+        this->exx_lri->configure_lr_contractions(use_gpu);
         this->exx_lri->init(MPI_COMM_WORLD, ucell, this->kv, orb);
         this->exx_lri->cal_exx_ions(ucell, this->inp_->out_ri_cv);
     }

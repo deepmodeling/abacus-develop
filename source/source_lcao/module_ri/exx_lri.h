@@ -83,7 +83,11 @@ public:
 
     // Share read-only geometry tensors, but keep all electronic work buffers independent.
     std::shared_ptr<Exx_LRI<Tdata>> make_lr_workspace(const UnitCell& ucell,
-                                                   const K_Vectors& kv) const;
+                                                   const K_Vectors& kv,
+                                                   const bool use_gpu) const;
+
+    // Configure the independent LR exchange engine before using its geometry tensors.
+    void configure_lr_contractions(const bool use_gpu);
 
     void init(
         const MPI_Comm &mpi_comm_in,
@@ -174,6 +178,7 @@ private:
     RI::Exx<TA,Tcell,Ndim,Tdata> exx_lri;
     CoulombSettings coulomb_settings;
 
+    friend class ExxLRWorkspaceTest;
     friend class RPA_LRI<double, Tdata>;
     friend class RPA_LRI<std::complex<double>, Tdata>;
     friend class Exx_LRI_Interface<double, Tdata>;
