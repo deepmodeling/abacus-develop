@@ -68,10 +68,9 @@ class ConfigTests(unittest.TestCase):
         )
         sdft_cases = [case for case in config.cases if case.suite == "tests_pw_sdft"]
         self.assertEqual(
-            [case.name for case in sdft_cases],
-            ["scf_stoall", "md_stoall", "scf_kg_ks100"],
+            [(case.name, case.resource) for case in sdft_cases],
+            [("scf_stoall", "gpu2"), ("md_stoall", "gpu2"), ("scf_kg_ks100", "pw_gpu1")],
         )
-        self.assertTrue(all(case.resource == "pw_gpu1" for case in sdft_cases))
         self.assertTrue(all(case.runner == "autotest_gpu" for case in sdft_cases))
         self.assertEqual(config.site.name, "Open Source Supercomputing Center of SAI")
         self.assertEqual(config.site.url, "https://www.open-sai.com/")
