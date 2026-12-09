@@ -2,6 +2,10 @@
 #define DRIVER_H
 
 #include <string>
+#ifdef __CUSOLVERMP
+#include "source_hsolver/cusolvermp_context.h"
+#include <memory>
+#endif
 
 namespace ModuleIO
 {
@@ -44,6 +48,12 @@ class Driver
      * and log the time and  memory consumed during calculation.
      */
     void atomic_world(const ModuleIO::CommandLineArgs& cli);
+
+#ifdef __CUSOLVERMP
+    // Keep ownership outside init() so rank-local exceptions reach main's MPI abort
+    // before distributed cleanup. finalize_hardware() releases it on normal return.
+    std::unique_ptr<hsolver::CusolvermpContextScope> solver_contexts_;
+#endif
 
     // the actual calculations
     void driver_run();
