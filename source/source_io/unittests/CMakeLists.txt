@@ -84,6 +84,7 @@ foreach(
         out_dmk_zero_precision
         out_hsk_zero_precision
         out_mat_tk_zero_precision
+        out_stru_negative_frequency
         out_mat_p_invalid_boolean
         out_mat_p_invalid_precision
         out_mat_p_extra_token

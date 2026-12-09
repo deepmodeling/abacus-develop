@@ -32,6 +32,7 @@ The examples are organized into several categories based on their functionality:
 - **32_bsse**: Basis set superposition error correction
 - **33_pexsi**: PEXSI solver calculations for large systems
 - **34_gpu**: GPU-accelerated calculations
+- **36_large_systems**: Large benchmark systems (Si64–Si512, 32H2O) kept as input-data archives for manual performance runs
 
 ## Directory Structure
 
