@@ -484,6 +484,12 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     return this->prepare_input(param);
 }
 
+bool ReadInput::is_explicit(const std::string& label) const
+{
+    return std::any_of(readvalue_items.begin(), readvalue_items.end(),
+                       [&label](const Input_Item* item) { return item->label == label; });
+}
+
 std::string ReadInput::prepare_input(Parameter& param)
 {
     // Validate original tokens before any reader or default hook can discard
@@ -494,15 +500,16 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos, out_mat_xc, out_mat_p and out_mat_exx take one or two tokens.
-    // Their vector domains skip the whole-token validation of the scalar
-    // readers, so check that every supplied token is a complete value before
-    // any read hook runs.
+    // out_dos, out_mat_xc, out_mat_p, out_mat_exx, and out_stru take one or two
+    // tokens. Their vector domains skip the whole-token validation of the scalar
+    // readers, so check that every supplied token is a complete value before any
+    // read hook runs.
     for (const ModuleIO::Input_Item* item : this->readvalue_items)
     {
         const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p"
             || item->label == "out_mat_exx";
-        if (!starts_with_boolean && item->label != "out_dos")
+        const bool is_out_stru = item->label == "out_stru";
+        if (!starts_with_boolean && item->label != "out_dos" && !is_out_stru)
         {
             continue;
         }
@@ -510,7 +517,9 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (valid)
         {
             valid = starts_with_boolean ? is_boolean_token(item->str_values[0])
-                                        : is_integer_token(item->str_values[0]);
+                                        : (is_out_stru
+                                               ? is_boolean_token(item->str_values[0]) || is_integer_token(item->str_values[0])
+                                               : is_integer_token(item->str_values[0]));
         }
         if (valid && item->str_values.size() == 2)
         {
@@ -518,9 +527,23 @@ std::string ReadInput::prepare_input(Parameter& param)
         }
         if (!valid)
         {
-            errors += input_diagnostic(item->label, longstring(item->str_values), "supplied",
-                                       starts_with_boolean ? "Expected a Boolean and an optional Integer."
-                                                           : "Expected one Integer and an optional precision Integer.");
+            std::string expected_format_text;
+            if (starts_with_boolean)
+            {
+                expected_format_text = "Expected a Boolean and an optional Integer.";
+            }
+            else if (is_out_stru)
+            {
+                expected_format_text = "Expected 0, 1, 2 (or a Boolean) and an optional nonnegative Integer.";
+            }
+            else
+            {
+                expected_format_text = "Expected one Integer and an optional precision Integer.";
+            }
+            const std::string expected_format = expected_format_text;
+            const std::string diagnostic
+                = input_diagnostic(item->label, longstring(item->str_values), "supplied", expected_format);
+            errors += diagnostic;
         }
     }
 
@@ -550,14 +573,40 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
     }
 
-    // 2) reset this value when some conditions are met
-    //    e.g. if (calulation_type == "nscf") then set "init_chg" to "file".
+    InputValues values;
+    const auto snapshot_values = [&]() {
+        for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+        {
+            if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+        }
+    };
+    snapshot_values();
+
+    // Resolve each selector before applying its requirements, in registration order.
+    // For example, calculation supplies scf_nmax before out_freq_elec reads it;
+    // symmetry and EXX correction expand their automatic values before selecting rules.
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
         if (resetvalue_item->reset_value != nullptr) 
         {
             resetvalue_item->reset_value(*resetvalue_item, param);
+            snapshot_values();
+        }
+        const std::vector<AvailabilityCondition> defaults = resetvalue_item->domain.choice_defaults(values);
+        for (const AvailabilityCondition& required : defaults)
+        {
+            if (is_explicit(required.param)) { continue; }
+            const std::vector<std::pair<std::string, Input_Item>>::const_iterator target = std::find_if(
+                input_lists.begin(), input_lists.end(),
+                [&required](const std::pair<std::string, Input_Item>& entry) { return entry.first == required.param; });
+            Input_Item default_input(target->second);
+            default_input.str_values = required.values;
+            default_input.read_value(default_input, param);
+            const InputValue resolved = default_input.domain.value(param);
+            values[required.param] = resolved;
+            const std::string rendered = resolved.format();
+            ModuleBase::GlobalFunc::AUTO_SET(required.param, rendered);
         }
     }
 
@@ -599,13 +648,12 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         errors += "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.\n";
     }
-
-    // Snapshot typed effective values once for shared domain and dependency checks.
-    InputValues values;
-    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    if (param.input.out_stru[1] < 0)
     {
-        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+        errors += "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0.\n";
     }
+
+    snapshot_values();
 
     // Evaluate requirements with explicit values taking precedence over defaults,
     // so a reset cannot hide a conflicting user request.
@@ -614,9 +662,13 @@ std::string ReadInput::prepare_input(Parameter& param)
     {
         requested_values[supplied.first] = supplied.second;
     }
+
+    // Legacy validation-only rules still inspect the original request. New rules
+    // preserve explicit targets above and validate the effective configuration below,
+    // allowing documented automatic values and aliases to finish normalizing.
     for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
     {
-        errors += entry.second.domain.validate_requirements(entry.first, requested_values);
+        errors += entry.second.domain.validate_requirements(entry.first, requested_values, false);
     }
     if (!errors.empty()) { return errors; }
 

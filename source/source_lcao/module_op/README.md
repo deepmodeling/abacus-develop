@@ -85,5 +85,5 @@ ctest --test-dir build -R "MODULE_LCAO_pos_op_csr_test|MODULE_LCAO_angmom_op_mat
 ```
 
 The integration coverage for the momentum output is the Autotest case
-`tests/03_NAO_multik/get_s`, which compares `prx/pry/prz_nao.csr` against the
+`tests/tests_basic_nao_multik/get_s`, which compares `prx/pry/prz_nao.csr` against the
 stored references.

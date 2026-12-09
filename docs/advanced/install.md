@@ -28,9 +28,10 @@ of HSE), build Libxc 7.1.0 or later with `-DENABLE_CUDA=ON`. The ABACUS option
 `ENABLE_LIBXC_CUDA` defaults to `OFF`. Configure ABACUS with
 `-DUSE_CUDA=ON -DENABLE_LIBXC=ON -DENABLE_LIBXC_CUDA=ON -DLibxc_DIR=<prefix>/lib/cmake/Libxc`, then set
 `device gpu` and `device_xc gpu` in INPUT. `device_xc` defaults to `cpu`, which
-also works with a CUDA-enabled Libxc. Built-in functionals, meta-GGA, response
-kernels and separate force/stress evaluations continue to use the CPU. This
-option does not select the exact-exchange backend.
+also works with a CUDA-enabled Libxc. Built-in functionals (except noncollinear
+PBE potential evaluation when the density PW basis runs on CUDA), meta-GGA,
+response kernels and separate force/stress evaluations continue to use the CPU.
+This option does not select the exact-exchange backend.
 
 For HSE forces, Libxc 7.1.0 exceeded a host/device agreement tolerance of
 `1e-6 eV/Å` on a displaced Si64 cell. The WPBEH exchange term loses precision
@@ -136,7 +137,7 @@ can point to the directory containing `LibDDLAConfig.cmake`. The package supplie
 DDLA's include paths, backend definitions and link dependencies.
 A configure-time compile/link check
 rejects incompatible GPU APIs, but does not validate numerical correctness.
-The standalone consumer in `tests/lcao_hse_gpu/cmake` checks that `LibRI::LibRI`
+The standalone consumer in `cmake/tests/libri_consumer` checks that `LibRI::LibRI`
 provides its compile and link dependencies with `ENABLE_LIBRI_GPU=OFF` or `ON`.
 Numerical contraction regressions belong to LibRI's upstream tests; ABACUS HSE
 comparisons validate application-level results.

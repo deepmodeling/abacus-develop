@@ -162,6 +162,45 @@ def link_availability(availability: str, name_anchors: Dict[str, str]) -> str:
     )
     return re.sub(left_parameter, replace, availability)
 
+
+def format_requirements(name: str, requirements: str,
+                        name_anchors: Dict[str, str]) -> str:
+    """Group options by their complete requirements, retaining compound conditions."""
+    option_rules = OrderedDict()
+    condition_rules = OrderedDict()
+    for rule in requirements.split('; '):
+        when, required = rule[5:].split(': require ', 1) if rule.startswith('When ') else ('Always', rule)
+        selected = re.fullmatch(re.escape(name) + r'(?:==([-\w.]+)| in \[([-\w., ]+)\])', when)
+        if selected:
+            options = (selected.group(1) or selected.group(2)).split(', ')
+            rows = option_rules
+        else:
+            options = [when]
+            rows = condition_rules
+        for option in options:
+            collected = rows.setdefault(option, [])
+            if required not in collected:
+                collected.append(required)
+
+    groups = OrderedDict()
+    for option, required in option_rules.items():
+        groups.setdefault(frozenset(required), []).append(option)
+    rows = [(', '.join(f'`{option}`' for option in options), option_rules[options[0]])
+            for options in groups.values()]
+    rows.extend(condition_rules.items())
+
+    def cell(text):
+        return escape_md_text(link_availability(text, name_anchors)).replace('|', r'\|')
+
+    heading = 'Option / condition' if condition_rules else 'Option'
+    lines = ['**Requirements**', '', f'| {heading} | Requirements |', '| --- | --- |']
+    for condition, required in rows:
+        clauses = [f'({item})' if len(required) > 1 and ' or ' in item else item for item in required]
+        requirement = ' and '.join(clauses)
+        lines.append(f'| {cell(condition)} | {cell(requirement)} |')
+    return '\n'.join(lines)
+
+
 def generate_parameter_markdown(param: Dict[str, str],
                                 name_anchors: Dict[str, str]) -> str:
     """
@@ -179,9 +218,11 @@ def generate_parameter_markdown(param: Dict[str, str],
         choices = ', '.join(escape_md_text(value) for value in param['allowed_values'])
         lines.append(f"- **Allowed values**: {choices}")
 
-    for key, title in [('value_rule', 'Legal range'), ('requirements', 'Requirements')]:
-        if param.get(key):
-            lines.append(f"- **{title}**: " + link_availability(str(param[key]), name_anchors))
+    if param.get('value_rule'):
+        lines.append('- **Legal range**: ' + link_availability(str(param['value_rule']), name_anchors))
+
+    if param.get('requirements'):
+        lines.extend(['', format_requirements(param['name'], str(param['requirements']), name_anchors), ''])
 
     # Availability (before description, as in original format)
     if param.get('availability', '') != '':

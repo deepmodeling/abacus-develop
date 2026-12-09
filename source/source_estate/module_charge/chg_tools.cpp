@@ -229,7 +229,7 @@ void non_linear_core_correction(const NlcCtx& ctx,
         for (int igl = igl_beg; igl < igl_end;igl++)
         {
             gx = sqrt(gg_uniq[igl] * tpiba2);
-            ModuleBase::Sphbes::Spherical_Bessel(mesh, r, gx, 0, aux);
+            ModuleBase::Sphbes::sphbesj(mesh, r, gx, 0, aux);
             for (int ir = 0;ir < mesh; ir++)
             {
                 aux [ir] = r[ir] * r[ir] * rhoc [ir] * aux [ir];
@@ -335,7 +335,23 @@ void set_rho_core(const UnitCell& ucell,
         rhog_core[ig] = vg[ig];
     }
 
-    rhopw.recip2real(vg.data(), rho_core);
+    if (rhopw.gamma_only)
+    {
+        rhopw.recip2real(vg.data(), rho_core);
+    }
+    else
+    {
+        // The charge diagnostics require both components of the inverse transform.
+        std::complex<double>* core_grid = rhopw.fft_bundle.template get_auxr_data<double>();
+        rhopw.recip2real(vg.data(), core_grid);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+        for (int ir = 0; ir < rhopw.nrxx; ++ir)
+        {
+            rho_core[ir] = core_grid[ir].real();
+        }
+    }
 
     // test on the charge and computation of the core energy
     double rhoima = 0.0;
@@ -382,7 +398,7 @@ double core_charge_form_factor(int mesh,
 {
     // radial FT: rho_core~(k) = 4pi/Omega * Int r^2 rho_atc(r) j0(kr) dr;
     // scratch is caller-owned and refilled here (no per-call allocation)
-    ModuleBase::Sphbes::Spherical_Bessel(mesh, r, k, 0, scratch.data());
+    ModuleBase::Sphbes::sphbesj(mesh, r, k, 0, scratch.data());
     for (int ir = 0; ir < mesh; ++ir)
     {
         scratch[ir] = r[ir] * r[ir] * rho_atc[ir] * scratch[ir];

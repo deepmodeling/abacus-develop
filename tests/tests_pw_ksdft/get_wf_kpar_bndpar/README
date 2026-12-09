@@ -1,0 +1,3 @@
+Test PW wavefunction ownership with mixed KPAR and BNDPAR.
+System Si; calculation=scf, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=bpcg.
+Files - refs: result.ref.

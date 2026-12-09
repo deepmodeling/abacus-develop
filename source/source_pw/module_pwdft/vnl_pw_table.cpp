@@ -49,7 +49,8 @@ void pseudopot_cell_vnl::fill_vnl_table(const UnitCell &cell)
             this->rad_mom(it, ib, 5) = mesh > 0 ? pp.r[mesh - 1] : 0.0;
             for (int iq = 0; iq < this->tab.getBound3(); ++iq)
             {
-                ModuleBase::Sphbes::Spherical_Bessel(mesh, pp.r.data(), iq * this->table_dq_, pp.lll[ib], jl.data());
+                const double q = iq * this->table_dq_;
+                ModuleBase::Sphbes::sphbesj(mesh, pp.r.data(), q, l, jl.data());
                 for (int ir = 0; ir < mesh; ++ir)
                 {
                     aux[ir] = pp.betar(ib, ir) * jl[ir] * pp.r[ir];

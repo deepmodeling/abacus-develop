@@ -54,7 +54,7 @@ void pseudopot_cell_vnl::compute_qrad(UnitCell &cell)
                 {
                     const double q = iq * PARAM.globalv.dq;
                     // here we compute the spherical bessel function for each q_i
-                    ModuleBase::Sphbes::Spherical_Bessel(kkbeta, upf->r.data(), q, l, besr.data());
+                    ModuleBase::Sphbes::sphbesj(kkbeta, upf->r.data(), q, l, besr.data());
                     for (int nb = 0; nb < nbeta; nb++)
                     {
                         // the Q are symmetric with respect to indices nb and mb

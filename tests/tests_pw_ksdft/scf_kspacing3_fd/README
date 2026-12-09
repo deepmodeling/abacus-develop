@@ -1,0 +1,3 @@
+kspacing with 3 input values (anisotropic) on Al(110) surface; Fermi-Dirac smearing
+System Al; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, kspacing=0.5 1.0 1.0, nbands=35, smearing_method=fd, mixing_type=broyden.
+Files - refs: result.ref.

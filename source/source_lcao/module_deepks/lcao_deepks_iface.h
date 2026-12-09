@@ -55,8 +55,13 @@ class LCAO_Deepks_Interface
     /// @param file_type Type of the file (e.g., "etot", "ftot", etc.)
     /// @param label_type Type of the label (from PARAM.inp.deepks_out_labels)
     /// @param iter Iteration number (e.g., -1 for after_scf, or specific iteration number)
+    /// @param conv_esolver Whether SCF converged; false adds _efinal for iter=-1
     /// @return The full path to the output file
-    std::string get_filename(const std::string& file_type, const int& label_type, const int& iter);
+    std::string get_filename(
+        const std::string &file_type,
+        const int &label_type,
+        const int &iter,
+        const bool conv_esolver);
 
   private:
     LCAO_Deepks<TK>* ld;
