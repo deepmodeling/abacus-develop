@@ -68,7 +68,7 @@ if(ENABLE_MPI)
       --gtest_filter=*RequiredShared*)
   set_tests_properties(
     MODULE_BASE_parallel_shared_memory_mpi
-    PROPERTIES  ENVIRONMENT
+    PROPERTIES ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 
   addtest(
@@ -85,26 +85,33 @@ if(ENABLE_MPI)
 
   add_test(
     NAME MODULE_BASE_parallel_reduce_mpi
-    COMMAND
-      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-      $<TARGET_FILE:MODULE_BASE_parallel_reduce> ${MPIEXEC_POSTFLAGS})
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_BASE_parallel_reduce> ${MPIEXEC_POSTFLAGS})
   set_tests_properties(
     MODULE_BASE_parallel_reduce_mpi
-    PROPERTIES  ENVIRONMENT
+    PROPERTIES ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 
   add_test(
     NAME MODULE_BASE_parallel_common_mpi
-    COMMAND
-      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
-      $<TARGET_FILE:MODULE_BASE_parallel_common> ${MPIEXEC_POSTFLAGS})
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_BASE_parallel_common> ${MPIEXEC_POSTFLAGS})
   set_tests_properties(
     MODULE_BASE_parallel_common_mpi
-    PROPERTIES  ENVIRONMENT
+    PROPERTIES ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 endif()
 
 addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)
+
+if(TARGET FFTW3::FFTW3_OMP)
+  addtest(
+    TARGET MODULE_BASE_fft_cpu
+    LIBS parameter planewave_serial device base
+    SOURCES test_fft_cpu.cpp)
+  set_tests_properties(MODULE_BASE_fft_cpu PROPERTIES ENVIRONMENT
+                                                      "OMP_NUM_THREADS=1")
+endif()
 
 addtest(
   TARGET MODULE_BASE_math_sphbes
