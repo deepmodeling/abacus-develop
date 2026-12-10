@@ -198,6 +198,11 @@ void Input_Conv::Convert()
     const bool generate_opt_orb = init_exx_info(local_exx_info, PARAM.inp);
 
     // Set XC_Functional global parameters from the local Exx_Info.
+    std::string dft_func_lower_xc = PARAM.inp.dft_functional;
+    std::transform(PARAM.inp.dft_functional.begin(),
+                   PARAM.inp.dft_functional.end(),
+                   dft_func_lower_xc.begin(),
+                   tolower);
     if (local_exx_info.info_global.cal_exx
 #ifdef __EXX
         || generate_opt_orb
@@ -207,6 +212,13 @@ void Input_Conv::Convert()
     {
         XC_Functional::set_hybrid_alpha(local_exx_info.info_global.hybrid_alpha);
         XC_Functional::set_hse_omega(local_exx_info.info_global.hse_omega);
+    }
+    else if (dft_func_lower_xc == "blyp_lr")
+    {
+        const double omega = !PARAM.inp.exx_erfc_omega.empty()
+                                 ? std::stod(PARAM.inp.exx_erfc_omega[0])
+                                 : local_exx_info.info_global.hse_omega;
+        XC_Functional::set_hse_omega(omega);
     }
 
     // Local aliases: keep this PR's global-state reference budget non-increasing.

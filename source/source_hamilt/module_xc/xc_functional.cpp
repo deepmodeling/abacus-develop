@@ -307,7 +307,7 @@ void XC_Functional::set_xc_type(const std::string xc_func_in)
         scaling_factor_xc[XC_GGA_X_ITYH] = -1.0;
         scaling_factor_xc[XC_GGA_C_LYPR] = -1.0;
         scaling_factor_xc[XC_GGA_X_B88] = 1.0;
-        scaling_factor_xc[XC_GGA_X_B88] = 1.0;
+        scaling_factor_xc[XC_GGA_C_LYP] = 1.0;
 
         func_type = 4;
         use_libxc = true;
@@ -324,7 +324,7 @@ void XC_Functional::set_xc_type(const std::string xc_func_in)
         scaling_factor_xc[XC_GGA_X_ITYH] = -1.0;
         scaling_factor_xc[XC_GGA_C_LYPR] = -1.0;
         scaling_factor_xc[XC_GGA_X_B88] = 1.0;
-        scaling_factor_xc[XC_GGA_X_B88] = 1.0;
+        scaling_factor_xc[XC_GGA_C_LYP] = 1.0;
 
         func_type = 2;
         use_libxc = true;

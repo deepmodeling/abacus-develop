@@ -210,11 +210,12 @@ const std::vector<double> in_built_xc_func_ext_params(const int id,
             return {hybrid_alpha, hse_omega, hse_omega};
         // short-range of B88_X
         case XC_GGA_X_ITYH:
-            return {hse_omega};
+            return (hse_omega > 0.0) ? std::vector<double>{hse_omega} : std::vector<double>{};
         // short-range of LYP_C
         case XC_GGA_C_LYPR:
-            return {0.04918, 0.132, 0.2533, 0.349, 
-                    0.35/2.29, 2.0/2.29, hse_omega};
+            return (hse_omega > 0.0)
+                       ? std::vector<double>{0.04918, 0.132, 0.2533, 0.349, 0.35 / 2.29, 2.0 / 2.29, hse_omega}
+                       : std::vector<double>{};
         // Long-range corrected functionals:
         case XC_HYB_GGA_XC_LC_PBEOP:  // LC version of PBE
         {
