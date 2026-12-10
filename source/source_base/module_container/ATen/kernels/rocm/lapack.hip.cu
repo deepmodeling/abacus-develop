@@ -97,20 +97,37 @@ template <typename T>
 struct lapack_heevd<T, DEVICE_GPU> {
     using Real = typename GetTypeReal<T>::type;
     void operator()(
-        const char& jobz,
-        const char& uplo,
+        const int dim,
         T* Mat,
-        const int& dim,
+        const int lda,
         Real* eigen_val)
     {
-        // hipSolverConnector::heevd(hipsolver_handle, jobz, uplo, dim, Mat, dim, eigen_val);
-        std::vector<T> H_Mat(dim * dim, static_cast<T>(0.0));
-        std::vector<Real> H_eigen_val(dim, static_cast<Real>(0.0));
-        hipMemcpy(H_Mat.data(), Mat, sizeof(T) * H_Mat.size(), hipMemcpyDeviceToHost);
-        hipMemcpy(H_eigen_val.data(), eigen_val, sizeof(Real) * H_eigen_val.size(), hipMemcpyDeviceToHost);
-        lapack_heevd<T, DEVICE_CPU>()(jobz, uplo, H_Mat.data(), dim, H_eigen_val.data());
-        hipMemcpy(Mat, H_Mat.data(), sizeof(T) * H_Mat.size(), hipMemcpyHostToDevice);
-        hipMemcpy(eigen_val, H_eigen_val.data(), sizeof(Real) * H_eigen_val.size(), hipMemcpyHostToDevice);
+        std::vector<T> host_mat(static_cast<size_t>(lda) * dim);
+        std::vector<Real> host_eigenvalues(dim);
+        const size_t matrix_bytes = sizeof(T) * host_mat.size();
+        const size_t eigenvalue_bytes = sizeof(Real) * host_eigenvalues.size();
+        hipErrcheck(hipMemcpy(host_mat.data(), Mat, matrix_bytes, hipMemcpyDeviceToHost));
+        lapack_heevd<T, DEVICE_CPU>()(dim, host_mat.data(), lda, host_eigenvalues.data());
+        hipErrcheck(hipMemcpy(Mat, host_mat.data(), matrix_bytes, hipMemcpyHostToDevice));
+        hipErrcheck(hipMemcpy(eigen_val, host_eigenvalues.data(), eigenvalue_bytes, hipMemcpyHostToDevice));
+    }
+};
+
+template <typename T>
+struct lapack_heevx<T, DEVICE_GPU> {
+    using Real = typename GetTypeReal<T>::type;
+    void operator()(const int n, const int lda, const T* mat, const int neig, Real* eigenvalues, T* eigenvectors)
+    {
+        std::vector<T> host_mat(static_cast<size_t>(lda) * n);
+        std::vector<Real> host_eigenvalues(n);
+        std::vector<T> host_eigenvectors(static_cast<size_t>(lda) * neig);
+        const size_t matrix_bytes = sizeof(T) * host_mat.size();
+        const size_t eigenvalue_bytes = sizeof(Real) * neig;
+        const size_t eigenvector_bytes = sizeof(T) * host_eigenvectors.size();
+        hipErrcheck(hipMemcpy(host_mat.data(), mat, matrix_bytes, hipMemcpyDeviceToHost));
+        lapack_heevx<T, DEVICE_CPU>()(n, lda, host_mat.data(), neig, host_eigenvalues.data(), host_eigenvectors.data());
+        hipErrcheck(hipMemcpy(eigenvalues, host_eigenvalues.data(), eigenvalue_bytes, hipMemcpyHostToDevice));
+        hipErrcheck(hipMemcpy(eigenvectors, host_eigenvectors.data(), eigenvector_bytes, hipMemcpyHostToDevice));
     }
 };
 
@@ -128,8 +145,13 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         const int itype = 1;
         const char jobz = 'V';
         const char uplo = 'U';
-        hipErrcheck(hipMemcpy(eigen_vec, Mat_A, sizeof(T) * dim * lda, hipMemcpyDeviceToDevice));
         hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, Mat_A, lda, Mat_B, lda, eigen_val);
+        if (eigen_vec != Mat_A)
+        {
+            const size_t matrix_elements = static_cast<size_t>(dim) * lda;
+            const size_t matrix_bytes = sizeof(T) * matrix_elements;
+            hipErrcheck(hipMemcpy(eigen_vec, Mat_A, matrix_bytes, hipMemcpyDeviceToDevice));
+        }
     }
 };
 
@@ -152,6 +174,11 @@ template struct lapack_heevd<float,  DEVICE_GPU>;
 template struct lapack_heevd<double, DEVICE_GPU>;
 template struct lapack_heevd<std::complex<float>,  DEVICE_GPU>;
 template struct lapack_heevd<std::complex<double>, DEVICE_GPU>;
+
+template struct lapack_heevx<float, DEVICE_GPU>;
+template struct lapack_heevx<double, DEVICE_GPU>;
+template struct lapack_heevx<std::complex<float>, DEVICE_GPU>;
+template struct lapack_heevx<std::complex<double>, DEVICE_GPU>;
 
 template struct lapack_hegvd<float,  DEVICE_GPU>;
 template struct lapack_hegvd<double, DEVICE_GPU>;
