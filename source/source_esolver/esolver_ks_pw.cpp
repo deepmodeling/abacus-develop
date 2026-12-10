@@ -19,7 +19,6 @@
 #include "source_base/kernels/dsp/dsp_connector.h"
 #endif
 
-#include "source_estate/module_charge/chg_routine.h"  // use charge mixing, mohan add 20251006
 #include "source_hamilt/module_xc/general_exx_info.h" // for General_Exx_Info type used via general_exx_info_
 #include "source_io/module_ctrl/ctrl_output_pw.h"     // mohan add 20250927
 #include "source_lcao/module_deltaspin/spin_constrain.h"
@@ -208,10 +207,9 @@ void ESolver_KS_PW<T, Device>::prepare_init_hamilt(const UnitCell &ucell)
 }
 
 template <typename T, typename Device>
-void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const int iter)
+mixing_driver::MixingStatus ESolver_KS_PW<T, Device>::prepare_mixing(
+    UnitCell &ucell, const int istep, const int iter)
 {
-    ESolver_KS::iter_init(ucell, istep, iter);
-
     // query DeltaSpin convergence for U-ramping; treat as converged when disabled
     bool mag_converged = true;
     if (this->inp_->sc_mag_switch)
@@ -222,17 +220,14 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
     }
 
     const int iter_limit = this->scf_iter_limit(istep);
-    const bool mixing_restarted = module_charge::chgmixing_ks_pw(
-        iter, iter_limit, this->p_chgmix, *this->inp_);
-    if (this->inp_->dft_plus_u)
-    {
-        DFTU_BASE::prepare_mixing_dftu_pw(iter, istep, ucell, *this->dftu_, *this->p_chgmix);
-        const bool rearm_restart = this->dftu_->prepare_uramping(iter, mixing_restarted, mag_converged, std::cout);
-        if (rearm_restart)
-        {
-            this->p_chgmix->rearm_mixing_restart(iter_limit);
-        }
-    }
+    return mixing_driver::prepare_mixing_pw(
+        iter, istep, iter_limit, ucell, this->chr, *this->p_chgmix, *this->dftu_, mag_converged, *this->inp_);
+}
+
+template <typename T, typename Device>
+void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const int iter)
+{
+    ESolver_KS::iter_init(ucell, istep, iter);
 
     // mohan move harris functional here, 2012-06-05
     // use 'rho(in)' and 'v_h and v_xc'(in)

@@ -77,6 +77,8 @@ class ESolver_KS_LCAO : public ESolver_KS
     //! Prepare charge mixing and Hamiltonian updates for an SCF iteration.
     virtual void iter_init(UnitCell &ucell, const int istep, const int iter) override;
 
+    mixing_driver::MixingStatus prepare_mixing(UnitCell &ucell, int istep, int iter) override;
+
     //! Solve the Hamiltonian and update the charge density and energy terms.
     virtual void hamilt2rho_single(
         UnitCell &ucell,

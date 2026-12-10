@@ -10,7 +10,7 @@
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_symm.h"
-#include "source_estate/module_dm/dmr_mixing_driver.h"
+#include "source_estate/mixing_driver.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
@@ -379,27 +379,21 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
 }
 
 template <typename TK, typename TR>
+mixing_driver::MixingStatus ESolver_KS_LCAO<TK, TR>::prepare_mixing(
+    UnitCell &ucell, const int istep, const int iter)
+{
+    const int iter_limit = this->scf_iter_limit(istep);
+    return mixing_driver::prepare_mixing_lcao(
+        iter, iter_limit, this->chr, *this->p_chgmix, *this->dmat.dm, *this->inp_);
+}
+
+template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const int iter)
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "iter_init");
 
     // call iter_init() of ESolver_KS
     ESolver_KS::iter_init(ucell, istep, iter);
-
-    const int iter_limit = this->scf_iter_limit(istep);
-    const bool mixing_restarted = module_charge::chgmixing_ks_lcao(
-        iter, iter_limit, this->p_chgmix, *this->inp_);
-    module_dm::prepare_mixing_dmr(
-        *this->dmat.dm, *this->p_chgmix, mixing_restarted, this->inp_->mixing_restart, this->inp_->mixing_dmr);
-    if (this->inp_->dft_plus_u)
-    {
-        // LCAO retains its existing policy: no DeltaSpin gate on U advancement.
-        const bool rearm_restart = this->dftu_->prepare_uramping(iter, mixing_restarted, true, std::cout);
-        if (rearm_restart)
-        {
-            this->p_chgmix->rearm_mixing_restart(iter_limit);
-        }
-    }
 
     if (iter == 1)
     {
@@ -661,11 +655,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         std::cout << " >> NOTICE: Gint grid-integration precision switched from fp32 to fp64" << std::endl;
     }
 
-    if (iter != iter_limit && !conv_esolver)
-    {
-        module_dm::finish_mixing_dmr(
-            *this->dmat.dm, *this->p_chgmix, this->inp_->mixing_restart, this->inp_->mixing_dmr);
-    }
+    mixing_driver::finish_mixing_lcao(
+        iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
     // control the output related to the finished iteration
     ModuleIO::ctrl_iter_lcao<TK, TR>(

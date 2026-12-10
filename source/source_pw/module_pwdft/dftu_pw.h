@@ -35,12 +35,13 @@ void accumulate_occ_one_k(
 /// calculate the local occupation number matrix for PW based wave functions.
 ///
 /// This is the PW-basis entry point that:
-///   1. saves and zeroes the occupation matrix
+///   1. zeroes the occupation matrix
 ///   2. accumulates it from psi via accumulate_occ_one_k
 ///   3. reduces across k-pools via reduce_occ_mat
 ///   4. applies occupation-matrix mixing when enabled
 ///   5. computes the effective potential and DFT+U energy
 ///
+/// Requires prepare_mixing_dftu_pw() before projection to save the input.
 /// All state is passed explicitly so this function can be unit-tested
 /// without constructing a Plus_U_Base object.
 void cal_occ_pw(

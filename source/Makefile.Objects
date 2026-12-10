@@ -1049,6 +1049,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     vnl_pw_table.o\
     vnl_pw_qrad.o\
     chg_routine.o\
+    mixing_driver.o\
     charge.o\
     chg_atomic.o\
     chg_atomic_inner.o\

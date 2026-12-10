@@ -1,6 +1,7 @@
 #ifndef ESOLVER_KS_H
 #define ESOLVER_KS_H
 
+#include "source_estate/mixing_driver.h"
 #include "esolver_fp.h"                               // first-principles esolver
 #include "source_basis/module_pw/pw_basis_k.h"        // use plane wave
 #include "source_cell/klist.h"                        // use k-points in Brillouin zone
@@ -62,6 +63,9 @@ class ESolver_KS : public ESolver_FP
 
     //! Something to do before hamilt2rho function in each iter loop.
     virtual void iter_init(UnitCell &ucell, const int istep, const int iter);
+
+    //! Prepare mixing inputs and report the basis-specific U-ramping policy.
+    virtual mixing_driver::MixingStatus prepare_mixing(UnitCell &ucell, int istep, int iter);
 
     /**
      * @brief Whether KS iterations defer output until the final state is accepted.

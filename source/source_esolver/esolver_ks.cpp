@@ -302,8 +302,24 @@ void ESolver_KS::iter_init(UnitCell &ucell, const int istep, const int iter)
             this->inp_->scf_thr);
     }
 
-    // save input charge density (rho)
+    const mixing_driver::MixingStatus status = this->prepare_mixing(ucell, istep, iter);
+    if (status.uramping_enabled && this->inp_->dft_plus_u)
+    {
+        const bool rearm_restart =
+            this->dftu_->prepare_uramping(iter, status.restarted, status.allow_u_advance, std::cout);
+        if (rearm_restart)
+        {
+            const int iter_limit = this->scf_iter_limit(istep);
+            this->p_chgmix->rearm_mixing_restart(iter_limit);
+        }
+    }
+}
+
+mixing_driver::MixingStatus ESolver_KS::prepare_mixing(UnitCell &ucell, const int istep, const int iter)
+{
+    // Preserve the base charge snapshot for solvers with their own mixing policy.
     this->chr.save_rho_before_sum_band();
+    return mixing_driver::MixingStatus();
 }
 
 ESolver_KS::DensityStage ESolver_KS::density_stage(const int istep, const int iter) const
