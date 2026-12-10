@@ -289,7 +289,12 @@ void LCAO_deepks_io::save_matrix2npy(
 
     if (mode == 'U' || mode == 'L') // upper or lower triangular
     {
-        assert(nr == nc);
+        if (nr != nc)
+        {
+            const std::string message = "Triangular NPY output requires a square matrix, got " + std::to_string(nr) +
+                                        " x " + std::to_string(nc) + " for " + filename;
+            ModuleBase::WARNING_QUIT("save_matrix2npy", message);
+        }
         size = nr * (nr + 1) / 2;
         shape.resize(1);
         shape[0] = size;

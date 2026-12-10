@@ -350,7 +350,12 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_labels(
                             ib++;
                         }
                     }
-                    assert(ib == range); // ensure that we have filled all the bandgap values
+                    if (ib != range)
+                    {
+                        const std::string message = "DeePKS bandgap label count mismatch: expected " +
+                                                    std::to_string(range) + ", got " + std::to_string(ib);
+                        ModuleBase::WARNING_QUIT("out_deepks_labels", message);
+                    }
                 }
             }
 

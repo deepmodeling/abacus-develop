@@ -4,6 +4,7 @@
 #include "source_lcao/lcao_domain.h"
 #ifdef __MLALGO
 #include "source_base/omp_thread_guard.h"
+#include "source_base/tool_quit.h"
 #include "source_lcao/module_deepks/deepks_basic.h"
 #include "source_lcao/module_deepks/deepks_pair.h"
 #include "source_lcao/module_deepks/deepks_pdm.h"
@@ -169,6 +170,12 @@ void DeePKS_domain::write_stress(
     std::ostream &ofs_running)
 {
 #ifdef __MLALGO
+    if (inp.deepks_out_labels == 1 && !(omega > 0.0))
+    {
+        const std::string message =
+            "Cell volume must be positive when writing DeePKS stress labels: " + std::to_string(omega);
+        ModuleBase::WARNING_QUIT("DeePKS_domain::write_stress", message);
+    }
     if (inp.deepks_pair)
     {
         if (rank != 0 || labels.stress.size() != 2)
@@ -205,7 +212,6 @@ void DeePKS_domain::write_stress(
 
     if (inp.deepks_out_labels == 1)
     {
-        assert(omega > 0.0);
         const std::string stress_name = inp.deepks_grad ? "stress" : "stot";
         const std::string file_stot = LCAO_deepks_io::get_filename(stress_name, directory, 1, -1, false);
         // Stress labels store Omega*sigma in Hartree, with six independent components.
