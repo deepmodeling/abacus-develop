@@ -459,6 +459,9 @@ chmod +x *.sh
 ./toolchain_gnu.sh --pack-run
 ```
 
+An external Open MPI prefix is checked during installation and can be absent
+on the host used to download packages.
+
 ### Environment Variable Configuration
 
 The toolchain supports several environment variables for advanced configuration:

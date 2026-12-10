@@ -181,4 +181,12 @@ assert_no_saved_setup_path
 [[ "$(grep -Fxc 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON' "$setup")" == 2 ]]
 assert_no_saved_setup_path
 
+# Pack on a host where the target machine's Open MPI prefix is unavailable.
+printf 'MPI_MODE=openmpi\nPACK_RUN=__TRUE__\nwith_openmpi=%q\n' "$work/target-openmpi" >"$toolchain/install/toolchain.conf"
+: >"$toolchain/install/toolchain.env"
+(
+  cd "$toolchain"
+  env -u SETUPFILE ENABLE_CUDA_MPI=__FALSE__ ./scripts/stage1/install_openmpi.sh
+)
+
 printf 'CUDA-aware MPI setup tests passed\n'

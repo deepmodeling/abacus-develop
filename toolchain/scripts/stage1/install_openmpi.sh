@@ -138,7 +138,7 @@ case "${with_openmpi}" in
     ;;
   *)
     echo "==================== Linking OpenMPI to user paths ===================="
-    if [[ "${PACK_RUN}" == __TRUE__ && "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
+    if [ "${PACK_RUN}" = "__TRUE__" ]; then
       echo "--pack-run mode specified, skip system check"
       exit 0
     fi
