@@ -477,7 +477,6 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
         // Mark the real-space Hamiltonian for recalculation.
         this->p_hamilt->refresh();
     }
-
 }
 
 template <typename TK, typename TR>

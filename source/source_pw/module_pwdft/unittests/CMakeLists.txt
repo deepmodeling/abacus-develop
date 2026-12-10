@@ -129,3 +129,8 @@ addtest(
           ../../../source_hamilt/operator.cpp ../../../source_psi/psi.cpp)
 # Match planewave_serial's class layout without changing MPI-enabled sibling tests.
 target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
+
+# The estate driver test uses the PW preparation boundary with a projection spy.
+if(TARGET MODULE_ESTATE_mixing_driver)
+  target_sources(MODULE_ESTATE_mixing_driver PRIVATE test_setup_dftu_pw.cpp)
+endif()

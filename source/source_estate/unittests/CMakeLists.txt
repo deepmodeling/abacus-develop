@@ -213,3 +213,69 @@ if(ENABLE_MPI)
             ${pcc_test_sources})
 
 endif()
+
+# Exercise the driver with real charge/history storage. Discard unrelated SCF
+# output routines from chg_routine.cpp, as in the energy unit-test target above.
+set(mixing_driver_sources
+    test_mixing_driver.cpp
+    ../mixing_driver.cpp
+    ../module_charge/charge.cpp
+    ../module_charge/chg_mix.cpp
+    ../module_charge/chg_mix_rho.cpp
+    ../module_charge/chg_drho.cpp
+    ../module_charge/chg_drho_inner.cpp
+    ../module_charge/chg_precond.cpp
+    ../module_charge/chg_tau.cpp
+    ../module_charge/chg_uspp.cpp
+    ../module_charge/chg_routine.cpp
+    ../occ_matrix.cpp
+    ../occ_mixer.cpp
+    ../../source_pw/module_pwdft/setup_dftu_pw.cpp
+    ../../source_pw/module_pwdft/dftu_base.cpp
+    ../../source_pw/module_pwdft/dftu_base_io.cpp
+    ../../source_pw/module_pwdft/dftu_base_read.cpp
+    ../../source_pw/module_pwdft/dftu_base_write.cpp
+    ../../source_pw/module_pwdft/dftu_pw_tools.cpp
+    ../../source_pw/module_pwdft/yukawa_screening.cpp
+    ../../source_cell/magnetism.cpp
+    ../../source_base/test/mpi_test_main.cpp)
+if(ENABLE_LCAO)
+  list(
+    APPEND
+    mixing_driver_sources
+    ../module_dm/dmr_mixing_driver.cpp
+    ../module_dm/dmr_mixing.cpp
+    ../module_dm/density_matrix.cpp
+    ../module_dm/dm_setter.cpp
+    ../module_dm/dm_getter.cpp
+    ../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../source_basis/module_ao/parallel_orbitals.cpp)
+endif()
+addtest(
+  TARGET MODULE_ESTATE_mixing_driver
+  KEEP_FEATURE_DEFINITIONS __MPI
+  LIBS parameter base psi device planewave cell_info
+  SOURCES ${mixing_driver_sources})
+if(MSVC)
+  target_compile_options(MODULE_ESTATE_mixing_driver PRIVATE /Gy /Gw)
+  target_link_options(MODULE_ESTATE_mixing_driver PRIVATE /OPT:REF)
+else()
+  target_compile_options(MODULE_ESTATE_mixing_driver PRIVATE -ffunction-sections
+                                                             -fdata-sections)
+  if(APPLE)
+    target_link_options(MODULE_ESTATE_mixing_driver PRIVATE -Wl,-dead_strip)
+  else()
+    target_link_options(MODULE_ESTATE_mixing_driver PRIVATE -Wl,--gc-sections)
+  endif()
+endif()
+set_tests_properties(MODULE_ESTATE_mixing_driver PROPERTIES ENVIRONMENT
+                                                            "OMP_NUM_THREADS=1")
+
+add_test(
+  NAME MODULE_ESTATE_mixing_driver_np4
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:MODULE_ESTATE_mixing_driver> ${MPIEXEC_POSTFLAGS})
+set_tests_properties(MODULE_ESTATE_mixing_driver_np4
+                     PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 4)
