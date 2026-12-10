@@ -136,7 +136,6 @@ class Parallel_Kpoints
   private:
     std::vector<int> startpro_pool; ///< the first processor in each pool
 
-#ifdef __MPI
     /**
      * @brief Get number of k-points in each pool.
      *
@@ -162,7 +161,6 @@ class Parallel_Kpoints
      * @brief Set first processor for each pool.
      */
     void set_startpro_pool();
-#endif
 };
 
 #endif

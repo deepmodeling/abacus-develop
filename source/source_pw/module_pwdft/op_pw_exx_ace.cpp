@@ -104,9 +104,29 @@ void OperatorEXXPW<T, Device>::construct_ace() const
     int nspin_fac = nspin_ == 2 ? 2 : 1;
     for (int ispin = 0; ispin < nspin_fac; ispin++)
     {
+        const int nks_per_spin = wfcpw->nks / nspin_fac;
+        int has_source = 0;
+        for (int iq = 0; iq < nks_per_spin; ++iq)
+        {
+            const int iq_spin = iq + ispin * nks_per_spin;
+            for (int ib = 0; ib < nbands; ++ib)
+            {
+                if ((*wg)(iq_spin, ib) >= 1e-12)
+                {
+                    has_source = 1;
+                }
+            }
+        }
+        Parallel_Reduce::reduce_max(has_source);
+        // An empty spin channel has zero exchange; keep its cleared ACE orbitals.
+        // All pools must agree before entering the source-orbital collectives.
+        if (has_source == 0)
+        {
+            continue;
+        }
+
         for (int ik0 = 0; ik0 < nk_max; ik0++)
         {
-            const int nks_per_spin = wfcpw->nks / nspin_fac;
             const bool has_kpoint = ik0 < nks_per_spin;
             // Use an out-of-range sentinel on idle pools. They still enter the
             // same q-point collectives, but never access local k-point data.
