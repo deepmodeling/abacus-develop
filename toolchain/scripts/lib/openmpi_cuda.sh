@@ -56,13 +56,26 @@ configure_external_cuda_mpi() {
     report_error "--enable-cuda-mpi cannot be combined with MPICH or Intel MPI."
     return 1
   fi
-  if [[ "$(uname -s)" != Linux || "$with_gcc" == __DONTUSE__ ||
-    "$with_intel" != __DONTUSE__ || "$with_amd" != __DONTUSE__ ]]; then
+  if [[ "$(uname -s)" != Linux || "$with_gcc" == __DONTUSE__ || "$with_intel" != __DONTUSE__ || "$with_amd" != __DONTUSE__ ]]; then
     report_error "--enable-cuda-mpi supports the GNU toolchain on Linux."
     return 1
   fi
   # External installations are required only on the build host.
   [[ "$PACK_RUN" != __TRUE__ ]] || return 0
+  export CUDA_MPI_LIBDIR=""
+  if [[ "$with_openmpi" != __SYSTEM__ ]]; then
+    local libdir
+    for libdir in "$with_openmpi/lib" "$with_openmpi/lib64"; do
+      if [[ -f "$libdir/libmpi.so" ]]; then
+        CUDA_MPI_LIBDIR="$libdir"
+        break
+      fi
+    done
+    if [[ ! -r "$with_openmpi/include/mpi.h" || -z "$CUDA_MPI_LIBDIR" ]]; then
+      report_error "--with-openmpi=$with_openmpi needs include/mpi.h and libmpi.so in lib or lib64."
+      return 1
+    fi
+  fi
 
   local toolkit="${CUDA_PATH:-${CUDA_HOME:-}}" nvcc
   if [[ -z "$toolkit" ]] && nvcc="$(type -P nvcc)" && nvcc="$(readlink -f -- "$nvcc")"; then
@@ -99,6 +112,7 @@ configure_external_cuda_mpi() {
 cuda_mpi_install_identity() {
   local path resolved digest
   printf 'MPI=%q\nCUDA_TOOLKIT=%q\nGPU_ARCH=%q\n' "$with_openmpi" "$CUDA_PATH" "$ARCH_NUM"
+  [[ -z "$CUDA_MPI_LIBDIR" ]] || printf 'MPI_LIBDIR=%q\n' "$CUDA_MPI_LIBDIR"
   for path in "$CUDA_MPI_MPICXX" "$CUDA_MPI_MPIRUN" "$CUDA_MPI_MPICC" "$CUDA_MPI_MPIFC"; do
     resolved="$(readlink -f -- "$path")" || return 1
     digest="$(sha256sum <"$resolved")" || return 1

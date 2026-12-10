@@ -146,6 +146,15 @@ main() {
   ui_info "Creating installation directories..."
   mkdir -p ${INSTALLDIR}
 
+  local published_setup=""
+  if [[ "$ENABLE_CUDA_MPI" == __TRUE__ && "$PACK_RUN" != __TRUE__ && "$(config_get dry_run)" != __TRUE__ ]]; then
+    # Stage scripts append to SETUPFILE. Keep a previous usable setup until
+    # every stage succeeds, and rename within the same directory.
+    published_setup="$SETUPFILE"
+    SETUPFILE="$(mktemp "${published_setup}.XXXXXX")" || exit 1
+    trap 'rm -f -- "$SETUPFILE"' EXIT
+  fi
+
   # Start writing setup file
   ui_info "Generating setup configuration..."
   printf '#!/bin/bash\nsource %q\nexport ABACUS_TOOLCHAIN_OPTIONS=%q\n' \
@@ -179,23 +188,41 @@ main() {
 
   # Install packages stage by stage with enhanced progress display
   ui_stage_progress "0" "Build Tools & Compilers"
-  ./scripts/stage0/install_stage0.sh
+  ./scripts/stage0/install_stage0.sh || exit $?
 
   ui_stage_progress "1" "MPI Implementations"
-  ./scripts/stage1/install_stage1.sh
+  ./scripts/stage1/install_stage1.sh || exit $?
 
   ui_stage_progress "2" "Mathematical Libraries"
-  ./scripts/stage2/install_stage2.sh
+  ./scripts/stage2/install_stage2.sh || exit $?
 
   ui_stage_progress "3" "Scientific Computing Libraries"
-  ./scripts/stage3/install_stage3.sh
+  ./scripts/stage3/install_stage3.sh || exit $?
 
   ui_stage_progress "4" "Advanced Feature Libraries"
-  ./scripts/stage4/install_stage4.sh
+  ./scripts/stage4/install_stage4.sh || exit $?
 
   if [[ -n "$pack_scratch" ]]; then
     ui_success "Package download completed (pack-run mode)"
     exit 0
+  fi
+  if [[ -n "$published_setup" ]]; then
+    if ! grep -Fxq 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON' "$SETUPFILE"; then
+      report_error "No validated CUDA-aware Open MPI configuration was written to setup."
+      exit 1
+    fi
+    if [[ -f "$published_setup" ]]; then
+      chmod --reference="$published_setup" "$SETUPFILE" || exit 1
+    else
+      # mktemp uses 0600; normal setup creation uses 0666 subject to umask.
+      local setup_mask
+      setup_mask="$(umask)"
+      chmod "$(printf '%03o' "$((0666 & ~setup_mask))")" "$SETUPFILE" || exit 1
+    fi
+    printf 'export SETUPFILE=%q\n' "$published_setup" >>"$INSTALLDIR/toolchain.env" || exit 1
+    mv -f -- "$SETUPFILE" "$published_setup" || exit 1
+    trap - EXIT
+    SETUPFILE="$published_setup"
   fi
 
   # Show beautiful completion message
