@@ -109,6 +109,9 @@ inline void trim_malloc_cache()
 
 extern double default_spencer_rcut(const UnitCell& ucell, const K_Vectors& kv);
 
+std::vector<double> ion_signature(const UnitCell& ucell, const K_Vectors& kv, int nspin,
+                                  bool calculate_force, bool calculate_stress);
+
 extern CoulombParam build_center2_cut_coulomb_param(const CoulombParam& coulomb_param,
                                              const UnitCell& ucell,
                                              const K_Vectors& kv,

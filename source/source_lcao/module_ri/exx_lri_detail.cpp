@@ -17,6 +17,29 @@
 namespace ExxLriDetail
 {
 
+std::vector<double> ion_signature(const UnitCell& ucell, const K_Vectors& kv, int nspin,
+                                  bool calculate_force, bool calculate_stress)
+{
+    const ModuleBase::Matrix3& lat = ucell.latvec;
+    std::vector<double> values{ucell.lat0, ucell.omega, lat.e11, lat.e12, lat.e13,
+                               lat.e21, lat.e22, lat.e23, lat.e31, lat.e32, lat.e33,
+                               double(nspin), double(calculate_force), double(calculate_stress),
+                               double(kv.nmp[0]), double(kv.nmp[1]), double(kv.nmp[2]), double(ucell.nat)};
+    const std::size_t size = values.size() + 4 * ucell.nat + 3 * kv.kvec_c_full.size();
+    values.reserve(size);
+    for (int iat = 0; iat < ucell.nat; ++iat)
+    {
+        const int type = ucell.iat2it[iat];
+        const ModuleBase::Vector3<double>& tau = ucell.atoms[type].tau[ucell.iat2ia[iat]];
+        values.insert(values.end(), {double(type), tau.x, tau.y, tau.z});
+    }
+    for (const ModuleBase::Vector3<double>& k : kv.kvec_c_full)
+    {
+        values.insert(values.end(), {k.x, k.y, k.z});
+    }
+    return values;
+}
+
 double default_spencer_rcut(const UnitCell& ucell, const K_Vectors& kv)
 {
     return std::pow(0.75 * kv.get_nkstot_nospin() * ucell.omega / (ModuleBase::PI), 1.0 / 3.0);

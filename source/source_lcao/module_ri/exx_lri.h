@@ -70,6 +70,8 @@ public:
     // accessors used by the LR-TDDFT analytical-gradient module
     RI::Exx<TA, Tcell, Ndim, Tdata>& get()
     {
+        // A caller may keep this reference and replace geometry packs later.
+        geometry_exposed_ = true;
         return this->exx_lri;
     }
     const Exx_Info_RI& get_info() const
@@ -137,8 +139,16 @@ public:
     void cal_exx_force(const int& nat);
     void cal_exx_stress(const double& omega, const double& lat0);
 
-    void reset_Cs(const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Cs_in) { this->exx_lri.set_Cs(Cs_in, this->info.C_threshold); }
-    void reset_Vs(const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in) { this->exx_lri.set_Vs(Vs_in, this->info.V_threshold); }
+    void reset_Cs(const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Cs_in)
+    {
+        ion_signature_.clear();
+        this->exx_lri.set_Cs(Cs_in, this->info.C_threshold);
+    }
+    void reset_Vs(const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in)
+    {
+        ion_signature_.clear();
+        this->exx_lri.set_Vs(Vs_in, this->info.V_threshold);
+    }
     //std::vector<std::vector<int>> get_abfs_nchis() const;
 
     std::vector< std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Hexxs;
@@ -157,7 +167,12 @@ public:
     const std::array<int, 3>& hybrid_images_period() const { return hybrid_images_period_; }
 
 private:
-    Exx_Info_RI info;
+    // The RI thresholds, radial mesh, real/complex and unfolded-image modes
+    // are fixed for this instance. Basis/kernel initialization invalidates the snapshot.
+    const Exx_Info_RI info;
+    std::vector<double> ion_signature_;
+    bool geometry_exposed_ = false;
+    void cal_exx_ions(const UnitCell& ucell, bool write_cv, bool calculate_force, bool calculate_stress);
     ExxLriDetail::CudaPool cuda_pool_;
     std::array<int, 3> hybrid_images_period_{{1, 1, 1}};
     int abfs_Lmax_ = 0;

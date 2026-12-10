@@ -62,6 +62,7 @@ void Exx_LRI<Tdata>::init(
     ModuleBase::TITLE("Exx_LRI","init");
     ModuleBase::timer::start("Exx_LRI", "init");
 
+    ion_signature_.clear();
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
@@ -120,6 +121,7 @@ void Exx_LRI<Tdata>::refresh_coulomb(
 {
     ModuleBase::TITLE("Exx_LRI", "refresh_coulomb");
     ModuleBase::timer::start("Exx_LRI", "refresh_coulomb");
+    ion_signature_.clear();
 #ifdef __MPI
     const Parallel_Common::SharedMemoryContext sharing(this->mpi_comm);
 #else
@@ -191,6 +193,7 @@ void Exx_LRI<Tdata>::init_spencer(
     ModuleBase::TITLE("Exx_LRI", "init_spencer");
     ModuleBase::timer::start("Exx_LRI", "init_spencer");
 
+    ion_signature_.clear();
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
@@ -254,6 +257,27 @@ template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
                                   const bool write_cv)
 {
+    const Input_para& input = PARAM.inp;
+    std::vector<double> signature = ExxLriDetail::ion_signature(ucell, *p_kv, input.nspin,
+                                                               input.cal_force, input.cal_stress);
+    // Fixed-ion RT-TDDFT steps reuse the same distributed integrals exactly.
+    // Writing CVs needs the original maps which are released after distribution.
+    int reuse = !geometry_exposed_ && !write_cv && signature == ion_signature_;
+    // Tensor redistribution is collective, even if one rank invalidated its packs.
+    RI::MPI_Wrapper::mpi_allreduce(reuse, MPI_MIN, mpi_comm);
+    if (reuse)
+    {
+        return;
+    }
+    ion_signature_.clear();
+    cal_exx_ions(ucell, write_cv, input.cal_force, input.cal_stress);
+    ion_signature_.swap(signature);
+}
+
+template<typename Tdata>
+void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
+                                  const bool calculate_force, const bool calculate_stress)
+{
     ModuleBase::TITLE("Exx_LRI","cal_exx_ions");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_ions");
 
@@ -283,8 +307,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
 
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> Vs;
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
-    const bool calculate_stress = PARAM.inp.cal_stress;
-    const bool cal_dCV = (PARAM.inp.cal_force || calculate_stress) && !this->info.unfold_hybrid_images;
+    const bool cal_dCV = (calculate_force || calculate_stress) && !this->info.unfold_hybrid_images;
     if (this->info.unfold_hybrid_images && calculate_stress)
     {
         throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
@@ -754,6 +777,7 @@ void Exx_LRI<Tdata>::cal_cut_coulomb_cs(
     ModuleBase::TITLE("Exx_LRI", "cal_cut_coulomb_cs");
     ModuleBase::timer::start("Exx_LRI", "cal_cut_coulomb_cs");
 
+    ion_signature_.clear();
     std::vector<TA> atoms(ucell.nat);
     for (int iat = 0; iat < ucell.nat; ++iat)
     {
@@ -831,6 +855,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     ModuleBase::TITLE("Exx_LRI", "cal_ewald_coulomb");
     ModuleBase::timer::start("Exx_LRI", "cal_ewald_coulomb");
 
+    ion_signature_.clear();
     std::vector<TA> atoms(ucell.nat);
     for (int iat = 0; iat < ucell.nat; ++iat)
     {
