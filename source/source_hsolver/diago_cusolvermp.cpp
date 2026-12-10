@@ -24,6 +24,8 @@ namespace hsolver
 {
 namespace
 {
+std::shared_ptr<module_rt::PropagationContext>* active_propagation_slot = nullptr;
+
 template <typename T>
 struct SolverContext
 {
@@ -86,17 +88,25 @@ struct CusolvermpContextScope::State
 {
     SolverContext<double> real;
     SolverContext<complex> complex_values;
+    std::shared_ptr<module_rt::PropagationContext> propagation;
 };
+
+std::shared_ptr<module_rt::PropagationContext>* propagation_context_slot()
+{
+    return active_propagation_slot;
+}
 
 CusolvermpContextScope::CusolvermpContextScope()
 {
     state_.reset(new State());
+    active_propagation_slot = &state_->propagation;
     cached_context<double>() = &state_->real;
     cached_context<complex>() = &state_->complex_values;
 }
 
 CusolvermpContextScope::~CusolvermpContextScope()
 {
+    active_propagation_slot = nullptr;
     release_cusolvermp_contexts();
     cached_context<double>() = nullptr;
     cached_context<complex>() = nullptr;
@@ -133,6 +143,10 @@ void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
                               Real* eigenvalue_in)
 {
     ModuleBase::TITLE("DiagoCusolverMP", "diag");
+    if (active_propagation_slot)
+    {
+        active_propagation_slot->reset();
+    }
 
     std::vector<Real> eigen(this->nlocal, 0.0);
     std::vector<T> eigenvectors(h_mat.row * h_mat.col);
