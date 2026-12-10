@@ -161,6 +161,60 @@ TEST(ReadInpExxDftu, RegisteredCrossParameterChecks)
     alpha.check_value(alpha, parameter);
 }
 
+TEST(ReadInpExxDftu, HybridDefaults)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameter;
+    Input_para &input = TestParameters::input(parameter);
+    input.basis_type = "lcao";
+    const std::vector<std::string> items = {
+        "exx_fock_alpha", "exx_erfc_alpha", "exx_erfc_omega", "exx_ccp_rmesh_times", "exx_singularity_correction"};
+    for (const std::string &functional : {"PBE", "PBE0", "HSE", "CAM_PBEH"})
+    {
+        input.dft_functional = functional;
+        input.exx_fock_alpha = {"default"};
+        input.exx_erfc_alpha = {"default"};
+        input.exx_erfc_omega = {"default"};
+        input.exx_ccp_rmesh_times = "default";
+        input.exx_singularity_correction = "default";
+        for (const std::string &name : items)
+        {
+            ModuleIO::Input_Item item = item_named(reader, name);
+            item.reset_value(item, parameter);
+        }
+        if (functional == "PBE")
+        {
+            EXPECT_TRUE(input.exx_fock_alpha.empty());
+            EXPECT_TRUE(input.exx_erfc_alpha.empty());
+            EXPECT_TRUE(input.exx_erfc_omega.empty());
+            EXPECT_EQ(input.exx_ccp_rmesh_times, "1");
+            EXPECT_EQ(input.exx_singularity_correction, "default");
+        }
+        else if (functional == "PBE0")
+        {
+            EXPECT_EQ(input.exx_fock_alpha, std::vector<std::string>{"0.25"});
+            EXPECT_TRUE(input.exx_erfc_alpha.empty());
+            EXPECT_EQ(input.exx_ccp_rmesh_times, "5");
+            EXPECT_EQ(input.exx_singularity_correction, "spencer");
+        }
+        else if (functional == "HSE")
+        {
+            EXPECT_TRUE(input.exx_fock_alpha.empty());
+            EXPECT_EQ(input.exx_erfc_alpha, std::vector<std::string>{"0.25"});
+            EXPECT_EQ(input.exx_erfc_omega, std::vector<std::string>{"0.11"});
+            EXPECT_EQ(input.exx_ccp_rmesh_times, "1.5");
+            EXPECT_EQ(input.exx_singularity_correction, "limits");
+        }
+        else
+        {
+            EXPECT_EQ(input.exx_fock_alpha, std::vector<std::string>{"0.2"});
+            EXPECT_EQ(input.exx_erfc_alpha, std::vector<std::string>{"0.8"});
+            EXPECT_EQ(input.exx_erfc_omega, std::vector<std::string>{"0.7"});
+            EXPECT_EQ(input.exx_singularity_correction, "spencer");
+        }
+    }
+}
+
 TEST(ReadInpExxDftu, AlphaWriterPreservesDoubleAfterCopyAndRepeatedUse)
 {
     ModuleIO::ReadInput reader(0);
