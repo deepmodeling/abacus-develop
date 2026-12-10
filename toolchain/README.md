@@ -293,6 +293,28 @@ cmake -B $BUILD_DIR \
     # ... other options
 ```
 
+#### CUDA-aware MPI with external Open MPI
+
+For the GNU toolchain, load a CUDA Toolkit and a compatible Open MPI built
+with CUDA support. Use a clean toolchain installation directory when switching
+from a different MPI or CUDA configuration. From `toolchain/`:
+
+```bash
+export CUDA_PATH=/path/to/cuda
+./toolchain_gnu.sh --enable-cuda --gpu-ver=80 --enable-cuda-mpi \
+    --with-openmpi=/path/to/openmpi
+./build_abacus_gnu.sh
+source abacus_env.sh
+```
+
+Replace `80` with the compute capability of your target GPU (without a decimal
+point). To use Open MPI already on `PATH`, pass `--with-openmpi=system` instead.
+Keep the external MPI and CUDA runtime environments loaded when building and
+running ABACUS. The GNU builder uses the MPI and CUDA settings saved by the
+toolchain and rechecks Open MPI's CUDA support before configuring ABACUS.
+This option does not build Open MPI or enable cuSolverMP. Builds without
+`--enable-cuda-mpi` are unchanged.
+
 #### Multi-GPU with ELPA
 
 1. **Configure toolchain with CUDA:**

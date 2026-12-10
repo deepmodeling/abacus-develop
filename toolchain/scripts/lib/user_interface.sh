@@ -610,6 +610,7 @@ PACKAGE CONTROL OPTIONS:
 
 ADVANCED OPTIONS:
     --enable-<FEATURE>[=yes/no]  Enable specific advanced features
+    --enable-cuda-mpi           Use an external CUDA-aware Open MPI (system or absolute prefix)
                               📋 Features: tsan, cuda, hip, opencl, cray
                               🎯 Default: no for all features
     

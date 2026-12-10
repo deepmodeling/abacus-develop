@@ -378,6 +378,7 @@ config_set_defaults() {
   CONFIG_CACHE["ENABLE_TSAN"]="__FALSE__"
   CONFIG_CACHE["enable_opencl"]="__FALSE__"
   CONFIG_CACHE["enable_cuda"]="__FALSE__"
+  CONFIG_CACHE["enable_cuda-mpi"]="__FALSE__"
   CONFIG_CACHE["enable_hip"]="__FALSE__"
   CONFIG_CACHE["intel_classic"]="no"
   CONFIG_CACHE["PACK_RUN"]="__FALSE__"
@@ -621,6 +622,7 @@ config_export_to_env() {
   done
 
   export ENABLE_CUDA="${CONFIG_CACHE[enable_cuda]}"
+  export ENABLE_CUDA_MPI="${CONFIG_CACHE[enable_cuda-mpi]}"
   export ENABLE_HIP="${CONFIG_CACHE[enable_hip]}"
   export ENABLE_OPENCL="${CONFIG_CACHE[enable_opencl]}"
   export ENABLE_CRAY="${CONFIG_CACHE[enable_cray]:-"__FALSE__"}"

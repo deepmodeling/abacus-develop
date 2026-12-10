@@ -28,6 +28,7 @@ TOOLCHAIN_OPTIONS="$@"
 source "${SCRIPTDIR}/tool_kit.sh"
 source "${SCRIPTDIR}/lib/error_handler.sh"
 source "${SCRIPTDIR}/lib/config_manager.sh"
+source "${SCRIPTDIR}/lib/openmpi_cuda.sh"
 source "${SCRIPTDIR}/lib/version_helper.sh"
 source "${SCRIPTDIR}/lib/package_manager.sh"
 source "${SCRIPTDIR}/lib/user_interface.sh"
@@ -126,6 +127,19 @@ main() {
 
   # Export version configuration for stage scripts
   package_export_version_config
+  configure_external_cuda_mpi || exit 1
+  guard_cuda_mpi_install_dir || exit 1
+
+  if [[ "$(config_get dry_run)" == __TRUE__ && -f "$INSTALLDIR/cuda-mpi-config" && "$PACK_RUN" != __TRUE__ ]]; then
+    ui_success "Configuration checked against the existing CUDA-aware MPI installation (dry-run mode)"
+    exit 0
+  fi
+  local pack_scratch=""
+  if [[ "$PACK_RUN" == __TRUE__ && ("$ENABLE_CUDA_MPI" == __TRUE__ || -f "$INSTALLDIR/cuda-mpi-config") ]]; then
+    pack_scratch="$(mktemp -d "${TMPDIR:-/tmp}/abacus-toolchain-pack.XXXXXX")"
+    export INSTALLDIR="$pack_scratch" SETUPFILE="$pack_scratch/setup"
+    trap 'rm -rf -- "$INSTALLDIR"' EXIT
+  fi
 
   # Preliminaries
   ui_section "Preparing Installation Environment"
@@ -134,11 +148,10 @@ main() {
 
   # Start writing setup file
   ui_info "Generating setup configuration..."
-  cat << EOF > "$SETUPFILE"
-#!/bin/bash
-source "${SCRIPTDIR}/tool_kit.sh"
-export ABACUS_TOOLCHAIN_OPTIONS="${TOOLCHAIN_OPTIONS}"
-EOF
+  printf '#!/bin/bash\nsource %q\nexport ABACUS_TOOLCHAIN_OPTIONS=%q\n' \
+    "${SCRIPTDIR}/tool_kit.sh" "$TOOLCHAIN_OPTIONS" >"$SETUPFILE"
+  printf '%s\n' 'export ABACUS_TOOLCHAIN_CUDA_MPI=OFF' \
+    'unset ABACUS_TOOLCHAIN_CUDA_ROOT ABACUS_TOOLCHAIN_CUDA_ARCH' >>"$SETUPFILE"
 
   ui_info "Compiling with $(get_nprocs) processes for target ${TARGET_CPU}"
 
@@ -179,6 +192,11 @@ EOF
 
   ui_stage_progress "4" "Advanced Feature Libraries"
   ./scripts/stage4/install_stage4.sh
+
+  if [[ -n "$pack_scratch" ]]; then
+    ui_success "Package download completed (pack-run mode)"
+    exit 0
+  fi
 
   # Show beautiful completion message
   ui_section "Installation Complete"
