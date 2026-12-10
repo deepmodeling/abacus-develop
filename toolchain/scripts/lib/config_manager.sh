@@ -482,6 +482,25 @@ config_validate() {
     CONFIG_CACHE["ARCH_NUM"]="no"
   fi
 
+  if [[ "${CONFIG_CACHE[enable_cuda-mpi]}" == __TRUE__ ]]; then
+    if [[ "${CONFIG_CACHE[enable_cuda]}" != __TRUE__ || ! "${CONFIG_CACHE[ARCH_NUM]}" =~ ^[1-9][0-9]*$ ]]; then
+      report_error ${LINENO} "--enable-cuda-mpi requires --enable-cuda and a numeric --gpu-ver."
+      return 1
+    fi
+    if [[ "$(uname -s)" != Linux || "${CONFIG_CACHE[with_gcc]}" == __DONTUSE__ ||
+      "${CONFIG_CACHE[with_gcc]}" == __INSTALL__ || "${CONFIG_CACHE[with_intel]}" != __DONTUSE__ ||
+      "${CONFIG_CACHE[with_amd]}" != __DONTUSE__ ]]; then
+      report_error ${LINENO} "--enable-cuda-mpi requires an existing GNU compiler on Linux."
+      return 1
+    fi
+    if [[ "${CONFIG_CACHE[MPI_MODE]}" != openmpi ||
+      ("${CONFIG_CACHE[with_openmpi]}" != __SYSTEM__ && "${CONFIG_CACHE[with_openmpi]}" != /*) ||
+      "${CONFIG_CACHE[with_mpich]}" != __DONTUSE__ || "${CONFIG_CACHE[with_intelmpi]}" != __DONTUSE__ ]]; then
+      report_error ${LINENO} "--enable-cuda-mpi requires --with-openmpi=system or an absolute Open MPI prefix as the sole MPI implementation."
+      return 1
+    fi
+  fi
+
   # Backward compatibility: also export ARCH_NUM to environment when set
   if [[ -n "${CONFIG_CACHE[ARCH_NUM]}" ]]; then
     export ARCH_NUM="${CONFIG_CACHE[ARCH_NUM]}"

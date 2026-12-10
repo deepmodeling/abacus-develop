@@ -28,7 +28,6 @@ TOOLCHAIN_OPTIONS="$@"
 source "${SCRIPTDIR}/tool_kit.sh"
 source "${SCRIPTDIR}/lib/error_handler.sh"
 source "${SCRIPTDIR}/lib/config_manager.sh"
-source "${SCRIPTDIR}/lib/openmpi_cuda.sh"
 source "${SCRIPTDIR}/lib/version_helper.sh"
 source "${SCRIPTDIR}/lib/package_manager.sh"
 source "${SCRIPTDIR}/lib/user_interface.sh"
@@ -127,19 +126,6 @@ main() {
 
   # Export version configuration for stage scripts
   package_export_version_config
-  configure_external_cuda_mpi || exit 1
-  guard_cuda_mpi_install_dir || exit 1
-
-  if [[ "$(config_get dry_run)" == __TRUE__ && -f "$INSTALLDIR/cuda-mpi-config" && "$PACK_RUN" != __TRUE__ ]]; then
-    ui_success "Configuration checked against the existing CUDA-aware MPI installation (dry-run mode)"
-    exit 0
-  fi
-  local pack_scratch=""
-  if [[ "$PACK_RUN" == __TRUE__ && ("$ENABLE_CUDA_MPI" == __TRUE__ || -f "$INSTALLDIR/cuda-mpi-config") ]]; then
-    pack_scratch="$(mktemp -d "${TMPDIR:-/tmp}/abacus-toolchain-pack.XXXXXX")"
-    export INSTALLDIR="$pack_scratch" SETUPFILE="$pack_scratch/setup"
-    trap 'rm -rf -- "$INSTALLDIR"' EXIT
-  fi
 
   # Preliminaries
   ui_section "Preparing Installation Environment"
@@ -148,19 +134,19 @@ main() {
 
   local published_setup=""
   if [[ "$ENABLE_CUDA_MPI" == __TRUE__ && "$PACK_RUN" != __TRUE__ && "$(config_get dry_run)" != __TRUE__ ]]; then
-    # Stage scripts append to SETUPFILE. Keep a previous usable setup until
-    # every stage succeeds, and rename within the same directory.
     published_setup="$SETUPFILE"
-    SETUPFILE="$(mktemp "${published_setup}.XXXXXX")" || exit 1
-    trap 'rm -f -- "$SETUPFILE"' EXIT
+    setup_staging_dir=$(mktemp -d "${published_setup}.XXXXXX")
+    trap 'rm -f -- "${setup_staging_dir}/setup"; rmdir -- "$setup_staging_dir"' EXIT
+    SETUPFILE="${setup_staging_dir}/setup"
   fi
 
   # Start writing setup file
   ui_info "Generating setup configuration..."
-  printf '#!/bin/bash\nsource %q\nexport ABACUS_TOOLCHAIN_OPTIONS=%q\n' \
-    "${SCRIPTDIR}/tool_kit.sh" "$TOOLCHAIN_OPTIONS" >"$SETUPFILE"
-  printf '%s\n' 'export ABACUS_TOOLCHAIN_CUDA_MPI=OFF' \
-    'unset ABACUS_TOOLCHAIN_CUDA_ROOT ABACUS_TOOLCHAIN_CUDA_ARCH' >>"$SETUPFILE"
+  cat << EOF > "$SETUPFILE"
+#!/bin/bash
+source "${SCRIPTDIR}/tool_kit.sh"
+export ABACUS_TOOLCHAIN_OPTIONS="${TOOLCHAIN_OPTIONS}"
+EOF
 
   ui_info "Compiling with $(get_nprocs) processes for target ${TARGET_CPU}"
 
@@ -188,40 +174,25 @@ main() {
 
   # Install packages stage by stage with enhanced progress display
   ui_stage_progress "0" "Build Tools & Compilers"
-  ./scripts/stage0/install_stage0.sh || exit $?
+  ./scripts/stage0/install_stage0.sh
 
   ui_stage_progress "1" "MPI Implementations"
-  ./scripts/stage1/install_stage1.sh || exit $?
+  ./scripts/stage1/install_stage1.sh
 
   ui_stage_progress "2" "Mathematical Libraries"
-  ./scripts/stage2/install_stage2.sh || exit $?
+  ./scripts/stage2/install_stage2.sh
 
   ui_stage_progress "3" "Scientific Computing Libraries"
-  ./scripts/stage3/install_stage3.sh || exit $?
+  ./scripts/stage3/install_stage3.sh
 
   ui_stage_progress "4" "Advanced Feature Libraries"
-  ./scripts/stage4/install_stage4.sh || exit $?
+  ./scripts/stage4/install_stage4.sh
 
-  if [[ -n "$pack_scratch" ]]; then
-    ui_success "Package download completed (pack-run mode)"
-    exit 0
-  fi
   if [[ -n "$published_setup" ]]; then
-    if ! grep -Fxq 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON' "$SETUPFILE"; then
-      report_error "No validated CUDA-aware Open MPI configuration was written to setup."
-      exit 1
-    fi
     if [[ -f "$published_setup" ]]; then
-      chmod --reference="$published_setup" "$SETUPFILE" || exit 1
-    else
-      # mktemp uses 0600; normal setup creation uses 0666 subject to umask.
-      local setup_mask
-      setup_mask="$(umask)"
-      chmod "$(printf '%03o' "$((0666 & ~setup_mask))")" "$SETUPFILE" || exit 1
+      chmod --reference="$published_setup" "$SETUPFILE"
     fi
-    printf 'export SETUPFILE=%q\n' "$published_setup" >>"$INSTALLDIR/toolchain.env" || exit 1
-    mv -f -- "$SETUPFILE" "$published_setup" || exit 1
-    trap - EXIT
+    mv -fT -- "$SETUPFILE" "$published_setup"
     SETUPFILE="$published_setup"
   fi
 

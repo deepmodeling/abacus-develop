@@ -592,6 +592,36 @@ check_install() {
   fi
 }
 
+# Check the selected Open MPI installation, including when MPI aliases change.
+check_cuda_aware_openmpi() {
+  local wrapper="$1" launcher="$2"
+  local wrapper_path launcher_path ompi_info info_path output
+  if [[ "$wrapper" != /* || ! -f "$wrapper" || ! -x "$wrapper" ||
+    "$launcher" != /* || ! -f "$launcher" || ! -x "$launcher" ]] ||
+    ! wrapper_path=$(readlink -f -- "$wrapper") || ! launcher_path=$(readlink -f -- "$launcher") ||
+    [[ "${wrapper_path%/*}" != "${launcher_path%/*}" ]]; then
+    printf 'ERROR: Select a working MPI wrapper and launcher from the same Open MPI installation (%s, %s).\n' \
+      "$wrapper" "$launcher" >&2
+    return 1
+  fi
+
+  local wrapper_version launcher_version
+  if ! wrapper_version=$("$wrapper" --showme:version 2>/dev/null) || [[ "$wrapper_version" != *'Open MPI'* ]] ||
+    ! launcher_version=$("$launcher" --version 2>/dev/null) ||
+    [[ "$launcher_version" != *'(Open MPI)'* && "$launcher_version" != *'(OpenRTE)'* ]]; then
+    printf 'ERROR: Selected MPI tools do not identify as Open MPI (%s, %s).\n' "$wrapper" "$launcher" >&2
+    return 1
+  fi
+
+  ompi_info="${wrapper_path%/*}/ompi_info"
+  if [[ ! -x "$ompi_info" ]] || ! info_path=$(readlink -f -- "$ompi_info") ||
+    [[ "${info_path%/*}" != "${wrapper_path%/*}" ]] || ! output=$("$ompi_info" --parsable --all) ||
+    ! grep -Eq '(^|:)(mpi|opal)_built_with_cuda_support:value:true[[:space:]]*$' <<<"$output"; then
+    printf 'ERROR: Selected Open MPI does not report CUDA support through %s.\n' "$ompi_info" >&2
+    return 1
+  fi
+}
+
 # check if a library can be found by ld, library names should in the
 # format -lname, which would then referred to libname.a or libname.so
 # by ld
@@ -1053,6 +1083,8 @@ write_toolchain_env() {
     unset STY WINDOW XAUTHORITY
     unset XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR XDG_SEAT XDG_SESSION_CLASS XDG_SESSION_DESKTOP XDG_SESSION_ID XDG_SESSION_TYPE XDG_VTNR XDG_CONFIG_DIRS XDG_DATA_DIRS
     unset DBUS_SESSION_BUS_ADDRESS
+    # SETUPFILE belongs to the current invocation and may point to a temporary file.
+    unset SETUPFILE
 
     export -p
   ) > "${__installdir}/toolchain.env"

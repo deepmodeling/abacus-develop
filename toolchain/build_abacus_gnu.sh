@@ -24,7 +24,7 @@ SCALAPACK="${SCALAPACK_ROOT}/lib"
 FFTW3="${FFTW_ROOT}"
 LIBRI="${LIBRI_ROOT}"
 LIBCOMM="${LIBCOMM_ROOT}"
-USE_CUDA=OFF   # set ON to enable gpu-abacus without CUDA-aware MPI
+USE_CUDA=OFF   # set ON to enable gpu-abacus
 ENABLE_NEP=OFF # set ON to enable NEP
 # LIBTORCH="${INSTALL_DIR}/libtorch-2.1.2/share/cmake/Torch"
 # LIBNPY="${INSTALL_DIR}/libnpy-1.0.1/include"
@@ -56,25 +56,16 @@ done
 
 mpi_cxx=mpicxx
 cuda_mpi_args=()
-if [[ ${ABACUS_TOOLCHAIN_CUDA_MPI:-OFF} == ON ]]; then
-  cuda_root=${ABACUS_TOOLCHAIN_CUDA_ROOT:-}
-  cuda_arch=${ABACUS_TOOLCHAIN_CUDA_ARCH:-}
-  if [[ "$cuda_root" != /* || ! -x "$cuda_root/bin/nvcc" || ! -r "$cuda_root/include/cuda.h" ||
-    ! "$cuda_arch" =~ ^[1-9][0-9]*$ ]]; then
-    echo "ERROR: CUDA-aware MPI setup must provide a CUDA Toolkit and numeric GPU architecture. Rerun the toolchain." >&2
-    exit 1
-  fi
-  # A reused setup may point at an MPI installation that has since changed.
-  source "${TOOL}/scripts/lib/openmpi_cuda.sh"
-  check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" "${MPICC:-}" "${MPIFC:-}" || exit 1
-  mpi_cxx=$MPICXX
+if [[ "${ABACUS_TOOLCHAIN_CUDA_MPI:-OFF}" == ON ]]; then
+  check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" || exit 1
   USE_CUDA=ON
+  mpi_cxx="$MPICXX"
   cuda_mpi_args=(
     -DUSE_CUDA_MPI=ON
     "-DMPIEXEC_EXECUTABLE=${MPIRUN}"
-    "-DCUDAToolkit_ROOT=${cuda_root}"
-    "-DCMAKE_CUDA_COMPILER=${cuda_root}/bin/nvcc"
-    "-DCMAKE_CUDA_ARCHITECTURES=${cuda_arch}"
+    "-DCUDAToolkit_ROOT=${ABACUS_TOOLCHAIN_CUDA_ROOT}"
+    "-DCMAKE_CUDA_COMPILER=${ABACUS_TOOLCHAIN_CUDA_ROOT}/bin/nvcc"
+    "-DCMAKE_CUDA_ARCHITECTURES=${ABACUS_TOOLCHAIN_CUDA_ARCH}"
   )
 fi
 

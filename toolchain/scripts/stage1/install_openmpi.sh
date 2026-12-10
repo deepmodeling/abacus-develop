@@ -30,21 +30,16 @@ openmpi_pkg="openmpi-${openmpi_ver}.tar.bz2"
 
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
-source "${SCRIPT_DIR}/lib/openmpi_cuda.sh"
 source "${SCRIPT_DIR}"/signal_trap.sh
 source "${INSTALLDIR}"/toolchain.conf
 source "${INSTALLDIR}"/toolchain.env
 
 [ ${MPI_MODE} != "openmpi" ] && exit 0
-if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ && "$PACK_RUN" != __TRUE__ ]]; then
-  check_cuda_aware_openmpi "$CUDA_MPI_MPICXX" "$CUDA_MPI_MPIRUN" "$CUDA_MPI_MPICC" "$CUDA_MPI_MPIFC" || exit 1
-fi
 [ -f "${BUILDDIR}/setup_openmpi" ] && rm "${BUILDDIR}/setup_openmpi"
 
 OPENMPI_CFLAGS=""
 OPENMPI_LDFLAGS=""
 OPENMPI_LIBS=""
-mpi_libdir=""
 ! [ -d "${BUILDDIR}" ] && mkdir -p "${BUILDDIR}"
 cd "${BUILDDIR}"
 
@@ -52,6 +47,7 @@ case "${with_openmpi}" in
   __INSTALL__)
     echo "==================== Installing OpenMPI ===================="
     pkg_install_dir="${INSTALLDIR}/openmpi-${openmpi_ver}"
+    mpi_libdir="${pkg_install_dir}/lib"
     install_lock_file="${pkg_install_dir}/install_successful"
     url="https://download.open-mpi.org/release/open-mpi/v${openmpi_ver%.*}/${openmpi_pkg}"
     if verify_checksums "${install_lock_file}"; then
@@ -99,7 +95,7 @@ case "${with_openmpi}" in
         F77=gfortran \
         CFLAGS="${CFLAGS}" \
         --prefix=${pkg_install_dir} \
-        --libdir="${pkg_install_dir}/lib" \
+        --libdir="${mpi_libdir}" \
         --with-libevent=internal \
         ${EXTRA_CONFIGURE_FLAGS} \
         > configure.log 2>&1 || tail -n ${LOG_LINES} configure.log
@@ -112,7 +108,7 @@ case "${with_openmpi}" in
       echo "--pack-run mode specified, skip system check"
     else
       check_dir "${pkg_install_dir}/bin"
-      check_dir "${pkg_install_dir}/lib"
+      check_dir "${mpi_libdir}"
       check_dir "${pkg_install_dir}/include"
       check_install ${pkg_install_dir}/bin/mpiexec "openmpi" && MPIRUN="${pkg_install_dir}/bin/mpiexec" || exit 1
       check_install ${pkg_install_dir}/bin/mpicc "openmpi" && MPICC="${pkg_install_dir}/bin/mpicc" || exit 1
@@ -121,7 +117,7 @@ case "${with_openmpi}" in
       MPIFORT="${MPIFC}"
       MPIF77="${MPIFC}"
       OPENMPI_CFLAGS="-I'${pkg_install_dir}/include'"
-      OPENMPI_LDFLAGS="-L'${pkg_install_dir}/lib' -Wl,-rpath,'${pkg_install_dir}/lib'"
+      OPENMPI_LDFLAGS="-L'${mpi_libdir}' -Wl,-rpath,'${mpi_libdir}'"
     fi
     ;;
   __SYSTEM__)
@@ -130,14 +126,10 @@ case "${with_openmpi}" in
       echo "--pack-run mode specified, skip system check"
       exit 0
     fi
-    if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
-      MPIRUN="$CUDA_MPI_MPIRUN" MPICC="$CUDA_MPI_MPICC" MPICXX="$CUDA_MPI_MPICXX" MPIFC="$CUDA_MPI_MPIFC"
-    else
-      check_command mpiexec "openmpi" && MPIRUN="$(command -v mpiexec)"
-      check_command mpicc "openmpi" && MPICC="$(command -v mpicc)" || exit 1
-      check_command mpicxx "openmpi" && MPICXX="$(command -v mpicxx)" || exit 1
-      check_command mpifort "openmpi" && MPIFC="$(command -v mpifort)" || exit 1
-    fi
+    check_command mpiexec "openmpi" && MPIRUN="$(command -v mpiexec)"
+    check_command mpicc "openmpi" && MPICC="$(command -v mpicc)" || exit 1
+    check_command mpicxx "openmpi" && MPICXX="$(command -v mpicxx)" || exit 1
+    check_command mpifort "openmpi" && MPIFC="$(command -v mpifort)" || exit 1
     MPIFORT="${MPIFC}"
     MPIF77="${MPIFC}"
     ;;
@@ -146,30 +138,26 @@ case "${with_openmpi}" in
     ;;
   *)
     echo "==================== Linking OpenMPI to user paths ===================="
-    [[ "$PACK_RUN" != __TRUE__ || "${ENABLE_CUDA_MPI:-}" != __TRUE__ ]] || exit 0
-    pkg_install_dir="${with_openmpi}"
-    if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
-      MPIRUN="$CUDA_MPI_MPIRUN" MPICC="$CUDA_MPI_MPICC" MPICXX="$CUDA_MPI_MPICXX" MPIFC="$CUDA_MPI_MPIFC"
-      if [[ ! -r "$pkg_install_dir/include/mpi.h" || ! -f "$CUDA_MPI_LIBDIR/libmpi.so" ]]; then
-        report_error "Open MPI development files vanished from $pkg_install_dir."
-        exit 1
-      fi
-    else
-      check_dir "${pkg_install_dir}/bin"
-      check_dir "${pkg_install_dir}/lib"
-      check_dir "${pkg_install_dir}/include"
-      check_command ${pkg_install_dir}/bin/mpiexec "openmpi" && MPIRUN="${pkg_install_dir}/bin/mpiexec" || exit 1
-      check_command ${pkg_install_dir}/bin/mpicc "openmpi" && MPICC="${pkg_install_dir}/bin/mpicc" || exit 1
-      check_command ${pkg_install_dir}/bin/mpicxx "openmpi" && MPICXX="${pkg_install_dir}/bin/mpicxx" || exit 1
-      check_command ${pkg_install_dir}/bin/mpifort "openmpi" && MPIFC="${pkg_install_dir}/bin/mpifort" || exit 1
+    if [[ "${PACK_RUN}" == __TRUE__ && "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
+      echo "--pack-run mode specified, skip system check"
+      exit 0
     fi
+    pkg_install_dir="${with_openmpi}"
+    mpi_libdir="${pkg_install_dir}/lib"
+    if [[ ( ! -e "${mpi_libdir}/libmpi.so" && -e "${pkg_install_dir}/lib64/libmpi.so" ) ||
+      ( ! -d "${mpi_libdir}" && -d "${pkg_install_dir}/lib64" ) ]]; then
+      mpi_libdir="${pkg_install_dir}/lib64"
+    fi
+    check_dir "${pkg_install_dir}/bin"
+    check_dir "${mpi_libdir}"
+    check_dir "${pkg_install_dir}/include"
+    check_command ${pkg_install_dir}/bin/mpiexec "openmpi" && MPIRUN="${pkg_install_dir}/bin/mpiexec" || exit 1
+    check_command ${pkg_install_dir}/bin/mpicc "openmpi" && MPICC="${pkg_install_dir}/bin/mpicc" || exit 1
+    check_command ${pkg_install_dir}/bin/mpicxx "openmpi" && MPICXX="${pkg_install_dir}/bin/mpicxx" || exit 1
+    check_command ${pkg_install_dir}/bin/mpifort "openmpi" && MPIFC="${pkg_install_dir}/bin/mpifort" || exit 1
     MPIFORT="${MPIFC}"
     MPIF77="${MPIFC}"
     OPENMPI_CFLAGS="-I'${pkg_install_dir}/include'"
-    mpi_libdir="${pkg_install_dir}/lib"
-    if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
-      mpi_libdir="$CUDA_MPI_LIBDIR"
-    fi
     OPENMPI_LDFLAGS="-L'${mpi_libdir}' -Wl,-rpath,'${mpi_libdir}'"
     ;;
 esac
@@ -178,17 +166,23 @@ if [ "${PACK_RUN}" = "__TRUE__" ]; then
 else
   if [ "${with_openmpi}" != "__DONTUSE__" ]; then
     if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
-      mpi_bin="$MPIRUN"
-      mpicxx_bin="$MPICXX"
-    elif [ "${with_openmpi}" != "__SYSTEM__" ]; then
-      mpi_bin="${pkg_install_dir}/bin/mpiexec"
-      mpicxx_bin="${pkg_install_dir}/bin/mpicxx"
-    else
-      mpi_bin="mpiexec"
-      mpicxx_bin="mpicxx"
+      check_cuda_aware_openmpi "${MPICXX}" "${MPIRUN:-}" || exit 1
+
+      cuda_root="${CUDA_PATH:-${CUDA_HOME:-}}"
+      if [[ -z "${cuda_root}" ]] && nvcc="$(command -v nvcc)" && nvcc="$(readlink -f -- "${nvcc}")"; then
+        cuda_root="$(dirname -- "$(dirname -- "${nvcc}")")"
+      fi
+      if [[ -n "${cuda_root}" && "${cuda_root}" != /* ]]; then
+        cuda_root="${ROOTDIR}/${cuda_root}"
+      fi
+      if [[ -z "${cuda_root}" ]] || ! cuda_root="$(CDPATH= cd -- "${cuda_root}" 2>/dev/null && pwd -P)" ||
+        [[ ! -x "${cuda_root}/bin/nvcc" || ! -r "${cuda_root}/include/cuda.h" ]]; then
+        report_error ${LINENO} "--enable-cuda-mpi needs bin/nvcc and include/cuda.h. Set CUDA_PATH or CUDA_HOME."
+        exit 1
+      fi
     fi
     # check openmpi version as reported by mpiexec
-    raw_version=$("${mpi_bin}" --version 2>&1 |
+    raw_version=$("${MPIRUN:-mpiexec}" --version 2>&1 |
       sed -nE 's/.*\((Open MPI|OpenRTE)\)[[:space:]]+([0-9]+(\.[0-9]+)+).*/\2/p' | head -n 1)
     major_version=$(echo ${raw_version} | cut -d '.' -f 1)
     minor_version=$(echo ${raw_version} | cut -d '.' -f 2)
@@ -199,7 +193,7 @@ else
     OPENMPI_LIBS=""
     # grab additional runtime libs (for C/C++) from the mpicxx wrapper,
     # and remove them from the LDFLAGS if present
-    for lib in $("${mpicxx_bin}" --showme:libs); do
+    for lib in $("${MPICXX}" --showme:libs); do
       OPENMPI_LIBS+=" -l${lib}"
       OPENMPI_LDFLAGS="${OPENMPI_LDFLAGS//-l${lib}/}"
     done
@@ -228,12 +222,7 @@ export CP_CFLAGS="\${CP_CFLAGS} IF_MPI(${OPENMPI_CFLAGS}|)"
 export CP_LDFLAGS="\${CP_LDFLAGS} IF_MPI(${OPENMPI_LDFLAGS}|)"
 export CP_LIBS="\${CP_LIBS} IF_MPI(${OPENMPI_LIBS}|)"
 EOF
-    if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
-      printf 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON\nexport ABACUS_TOOLCHAIN_CUDA_ROOT=%q\nexport ABACUS_TOOLCHAIN_CUDA_ARCH=%q\nexport CUDA_PATH=%q\n' \
-        "$CUDA_PATH" "$ARCH_NUM" "$CUDA_PATH" >>"${BUILDDIR}/setup_openmpi"
-    fi
     if [ "${with_openmpi}" != "__SYSTEM__" ]; then
-      mpi_libdir="${mpi_libdir:-${pkg_install_dir}/lib}"
       cat << EOF >> "${BUILDDIR}/setup_openmpi"
 prepend_path PATH "${pkg_install_dir}/bin"
 prepend_path LD_LIBRARY_PATH "${mpi_libdir}"
@@ -243,6 +232,11 @@ prepend_path CPATH "${pkg_install_dir}/include"
 EOF
     fi
     filter_setup "${BUILDDIR}/setup_openmpi" ${SETUPFILE}
+    if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
+      # Keep quoted CUDA paths intact when copying exports to the public setup.
+      printf 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON\nexport ABACUS_TOOLCHAIN_CUDA_ROOT=%q\nexport ABACUS_TOOLCHAIN_CUDA_ARCH=%q\nexport CUDA_PATH=%q\n' \
+        "${cuda_root}" "${ARCH_NUM}" "${cuda_root}" | tee -a "${SETUPFILE}" >>"${BUILDDIR}/setup_openmpi"
+    fi
   fi
 
   # ----------------------------------------------------------------------
