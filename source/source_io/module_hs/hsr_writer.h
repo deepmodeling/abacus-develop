@@ -119,7 +119,7 @@ void write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
 /// @param writer_rank MPI world rank of the process that performs the write,
 ///                    matching the gather root of gatherParallels(..., 0); pass
 ///                    0 to write. This is passed explicitly rather than reading
-///                    GlobalV::MY_RANK inside the writer.
+///                    the global MPI rank inside the writer.
 /// @param out_app_flag output mode: 0 = fixed filename, overwritten; 1 = fixed filename, appended;
 ///                     2 = per-step g{step} filename.
 template <typename TR>
