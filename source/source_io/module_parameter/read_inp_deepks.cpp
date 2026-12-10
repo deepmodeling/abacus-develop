@@ -111,13 +111,20 @@ void ReadInput::item_deepks()
             "deepks_pair=1, always output real-space Hamiltonian metrics and projections, independently of "
             "deepks_v_delta. Force and stress metrics/projections are included when their calculations are enabled. "
             "Stress labels use Omega*sigma in Hartree with six independent components. Requires deepks_out_labels=1, "
-            "nspin=1 and eigenvalue descriptors. Inactive with deepks_out_labels=0.";
+            "nspin=1 and eigenvalue descriptors. Requires gamma_only=0; for a Gamma-point calculation, use a single "
+            "Gamma point in the KPT file. Label output is inactive with deepks_out_labels=0.";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.deepks_grad);
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
+            if (para.input.deepks_grad && para.input.gamma_only)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "deepks_grad requires gamma_only=0. For a Gamma-point calculation, set a single Gamma "
+                                 "point in KPT.");
+            }
             if (para.input.deepks_out_labels == 0)
             {
                 return;

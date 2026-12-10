@@ -616,7 +616,15 @@ TEST_F(InputTest, ValidateGradientLabelSelection)
         assign("deepks_v_delta", value);
         EXPECT_THROW(v_delta.check_value(v_delta, param), std::runtime_error);
     }
+    assign("gamma_only", "1");
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(grad.check_value(grad, param), std::runtime_error);
+    EXPECT_THAT(testing::internal::GetCapturedStdout(), testing::HasSubstr("deepks_grad requires gamma_only=0"));
+
     assign("deepks_pair", "1");
+    EXPECT_THROW(grad.check_value(grad, param), std::runtime_error);
+    assign("gamma_only", "0");
+    EXPECT_NO_THROW(grad.check_value(grad, param));
     for (const std::string &value : {"-2", "-1", "0", "1", "2"})
     {
         assign("deepks_v_delta", value);
@@ -638,10 +646,14 @@ TEST_F(InputTest, ValidateGradientLabelSelection)
         assign(invalid.key, invalid.reset_value);
     }
     assign("deepks_grad", "0");
+    assign("gamma_only", "1");
+    EXPECT_NO_THROW(grad.check_value(grad, param));
     assign("deepks_v_delta", "-1");
     EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
     assign("deepks_grad", "1");
     assign("deepks_out_labels", "0");
+    EXPECT_THROW(grad.check_value(grad, param), std::runtime_error);
+    assign("gamma_only", "0");
     assign("nspin", "2");
     EXPECT_NO_THROW(grad.check_value(grad, param));
     EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
