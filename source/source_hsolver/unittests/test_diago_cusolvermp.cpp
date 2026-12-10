@@ -150,6 +150,25 @@ TEST_F(CusolvermpLifecycle, DirectCallsReleaseEachSolver)
     EXPECT_EQ(creations, 2);
 }
 
+TEST_F(CusolvermpLifecycle, ReleasesPropagationStateOnDiagonalizationAndDriverExit)
+{
+    const std::shared_ptr<int> owner = std::make_shared<int>(0);
+    EXPECT_EQ(hsolver::propagation_context_slot(), nullptr);
+    {
+        hsolver::CusolvermpContextScope scope;
+        std::shared_ptr<module_rt::PropagationContext>* slot = hsolver::propagation_context_slot();
+        ASSERT_NE(slot, nullptr);
+        // Observe disposal independently of the RT backend and its GPU libraries.
+        *slot = std::shared_ptr<module_rt::PropagationContext>(owner, nullptr);
+        solve<double>(false, false);
+        EXPECT_EQ(owner.use_count(), 1);
+        hsolver::release_cusolvermp_contexts();
+        *slot = std::shared_ptr<module_rt::PropagationContext>(owner, nullptr);
+    }
+    EXPECT_EQ(owner.use_count(), 1);
+    EXPECT_EQ(hsolver::propagation_context_slot(), nullptr);
+}
+
 // Run separately: this test must exit through production CHECK_CUDA, without cleanup.
 TEST_F(CusolvermpLifecycle, DISABLED_RankLocalAllocationFailure)
 {
