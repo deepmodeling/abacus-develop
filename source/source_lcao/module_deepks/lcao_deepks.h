@@ -12,6 +12,7 @@
 struct DeePKSForceStressLabels
 {
 #ifdef __MLALGO
+    int des_per_atom = 0;
     std::vector<ModuleBase::matrix> force;
     std::vector<ModuleBase::matrix> stress;
     torch::Tensor force_operator;

@@ -1032,6 +1032,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
             ucell, orb, pv, grid, kv.kvec_d, *ld, state.gevdm, inp.cal_force, inp.cal_stress, rank);
         if (rank == 0)
         {
+            ld->fs_labels.des_per_atom = ld->deepks_param.des_per_atom;
             ld->fs_labels.force_operator = operators.force;
             ld->fs_labels.stress_operator = operators.stress;
             if (inp.deepks_grad && inp.cal_force)

@@ -250,8 +250,8 @@ void DeePKS_domain::cal_edelta_gedm(
         for (int nl = 0; nl < nlmax; ++nl)
         {
             const int nm = gevdm[nl].size(-1);
-            const torch::Tensor block =
-                torch::einsum("av,avmn->amn", {gradient.slice(1, offset, offset + nm), gevdm[nl]});
+            const torch::Tensor shell_gradient = gradient.slice(1, offset, offset + nm);
+            const torch::Tensor block = torch::einsum("av,avmn->amn", {shell_gradient, gevdm[nl]});
             for (int iat = 0; iat < nat; ++iat)
             {
                 gedm_tensor[iat * nlmax + nl] = block[iat];

@@ -133,7 +133,9 @@ void DeePKS_domain::write_forces(
         torch::Tensor value = correction;
         if (inp.deepks_grad)
         {
-            value = torch::matmul(op.transpose(0, 1), correction.reshape({-1})).contiguous();
+            const torch::Tensor transpose = op.transpose(0, 1);
+            const torch::Tensor flat = correction.reshape({-1});
+            value = torch::matmul(transpose, flat).reshape({-1, labels.des_per_atom}).contiguous();
         }
         DeePKS_domain::write_pair_property(
             "force", directory, labels.force_metric, value, inp.deepks_grad, rank, ofs_running);
@@ -192,7 +194,9 @@ void DeePKS_domain::write_stress(
         torch::Tensor value = correction;
         if (inp.deepks_grad)
         {
-            value = torch::matmul(op.transpose(0, 1), correction.reshape({-1})).contiguous();
+            const torch::Tensor transpose = op.transpose(0, 1);
+            const torch::Tensor flat = correction.reshape({-1});
+            value = torch::matmul(transpose, flat).reshape({-1, labels.des_per_atom}).contiguous();
         }
         DeePKS_domain::write_pair_property(
             "stress", directory, labels.stress_metric, value, inp.deepks_grad, rank, ofs_running);
