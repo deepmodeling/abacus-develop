@@ -310,12 +310,16 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
         this->inp_->device, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         PARAM.globalv.gamma_only_pw, this->inp_->imp_sol};
 
+    const vdw::VdwResult *vdw_result = this->get_vdw_result();
     fsl.getForceStress(
-        ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
-        this->inp_->test_stress, this->gd, this->pv, *(this->basis_index_), this->pelec, this->dmat, this->psi,
-        two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv, this->pw_rho, this->solvent,
-        *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg, this->get_td_info(),
-        static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+        ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv, *(this->basis_index_),
+        this->pelec, this->dmat, this->psi, two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv,
+        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg,
+        this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+
+    fsl.printForceStress(
+        ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
+        this->inp_->test_stress, this->exx_info_, this->deepks.force_stress_labels(), force);
 
     // Release the adjacency records after the force/stress calculation.
     this->RA.delete_grid();

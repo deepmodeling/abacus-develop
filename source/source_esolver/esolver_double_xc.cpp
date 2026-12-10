@@ -368,11 +368,11 @@ void ESolver_DoubleXC<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix 
             Force_Stress_LCAO<TK> calculator(this->RA, ucell.nat);
             const vdw::VdwResult *vdw_result = this->get_vdw_result();
             calculator.getForceStress(
-                ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
-                this->inp_->test_stress, this->gd, this->pv, *this->basis_index_, this->pelec_pair_.get(),
-                this->deepks.ld.pair_dm, this->psi, this->two_center_bundle_, this->orb_, forces[side], stresses[side],
-                this->locpp, this->sf, this->kv, this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao,
-                &ucell.symm, this->exx_info_, cfg, nullptr, nullptr);
+                ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv,
+                *this->basis_index_, this->pelec_pair_.get(), this->deepks.ld.pair_dm, this->psi,
+                this->two_center_bundle_, this->orb_, forces[side], stresses[side], this->locpp, this->sf, this->kv,
+                this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_,
+                cfg, nullptr, nullptr);
         }
         if (this->inp_->cal_force)
         {
