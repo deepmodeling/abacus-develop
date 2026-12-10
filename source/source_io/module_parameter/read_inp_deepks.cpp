@@ -159,7 +159,8 @@ void ReadInput::item_deepks()
             "functionals. deepks_pair_base and deepks_pair_target name the two functionals; dft_functional selects "
             "the active side. Requires deepks_out_labels=1, nspin=1, eigenvalue descriptors and deepks_bandgap=0. "
             "With deepks_grad=0, output direct energy, Hamiltonian, force and "
-            "stress differences; deepks_v_delta selects the Hamiltonian representation. With deepks_grad=1, "
+            "stress differences and the corresponding force/stress precalculations; deepks_v_delta selects the "
+            "Hamiltonian representation. With deepks_grad=1, "
             "output the raw metric A^T A and projection A^T DeltaX. deepks_out_freq_elec controls first-step and "
             "interval sampling; force and stress pairs are written after convergence. Each electronic sample is saved "
             "separately with an _eN suffix in DeePKS_Labels_Elec; converged labels have no electronic-step suffix. "
@@ -461,7 +462,7 @@ void ReadInput::item_deepks()
 * deepks_v_delta = -1: deepks_vdrpre.npy, which is used to calculate V_delta_R during DeePKS training.
 * deepks_v_delta = -2: deepks_phialpha_r.npy and deepks_gevdm.npy, which can be used to calculate deepks_vdrpre.npy. A recommanded method for memory saving.
 
-With deepks_pair=1 and deepks_grad=0, output target-minus-base Hamiltonians using the selected representation. With deepks_grad=1 and deepks_pair=0, 0 disables Hamiltonian labels, while -1 and -2 both output the real-space Gram matrix, dot_phialpha_hamilt and gevdm; positive values are unsupported. With deepks_grad=1 and deepks_pair=1, this parameter does not select the output: real-space Hamiltonian metrics and projections are always written.)";
+With deepks_pair=1 and deepks_grad=0, output target-minus-base Hamiltonians using the selected representation. With deepks_grad=1 and deepks_pair=0, 0 disables Hamiltonian labels, while -1 and -2 both output the real-space Gram matrix, dot_phialpha_hamilt and gevdm; positive values are unsupported. With deepks_grad=1 and deepks_pair=1, this parameter does not select the output: real-space Hamiltonian metrics and projections are always written. Real-space Hamiltonian labels require gamma_only=0; for a Gamma-point calculation, specify a single Gamma point in KPT.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao");
@@ -471,6 +472,12 @@ With deepks_pair=1 and deepks_grad=0, output target-minus-base Hamiltonians usin
             if (para.input.deepks_v_delta < -2 || para.input.deepks_v_delta > 2)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "deepks_v_delta must be integer in [-2, 2]");
+            }
+            if (para.input.deepks_out_labels > 0 && para.input.deepks_v_delta < 0 && para.input.gamma_only)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "Real-space DeePKS Hamiltonian labels require gamma_only=0. For a Gamma-point "
+                                 "calculation, set a single Gamma point in KPT.");
             }
             if (para.input.deepks_out_labels == 1 && para.input.deepks_grad && !para.input.deepks_pair &&
                 para.input.deepks_v_delta > 0)

@@ -1031,22 +1031,47 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
     const double unit_scale = 1.0; // Pair energies are already in Hartree.
     LCAO_deepks_io::save_npy_e(energy, energy_file, rank, ofs_running, unit_scale);
 
-    if (step.after_scf && step.converged && inp.deepks_grad && (inp.cal_force || inp.cal_stress))
+    if (step.after_scf && step.converged && (inp.cal_force || inp.cal_stress))
     {
-        const DeePKS_domain::ForceStressLabelOperators operators = DeePKS_domain::build_force_stress_operators<TK>(
-            ucell, orb, pv, grid, kv.kvec_d, *ld, state.gevdm, inp.cal_force, inp.cal_stress, rank);
-        if (rank == 0)
+        if (inp.deepks_grad)
         {
-            ld->fs_labels.des_per_atom = ld->deepks_param.des_per_atom;
-            ld->fs_labels.force_operator = operators.force;
-            ld->fs_labels.stress_operator = operators.stress;
-            if (inp.deepks_grad && inp.cal_force)
+            const DeePKS_domain::ForceStressLabelOperators operators = DeePKS_domain::build_force_stress_operators<TK>(
+                ucell, orb, pv, grid, kv.kvec_d, *ld, state.gevdm, inp.cal_force, inp.cal_stress, rank);
+            if (rank == 0)
             {
-                ld->fs_labels.force_metric = operators.force.transpose(0, 1).mm(operators.force);
+                ld->fs_labels.des_per_atom = ld->deepks_param.des_per_atom;
+                ld->fs_labels.force_operator = operators.force;
+                ld->fs_labels.stress_operator = operators.stress;
+                if (inp.cal_force)
+                {
+                    ld->fs_labels.force_metric = operators.force.transpose(0, 1).mm(operators.force);
+                }
+                if (inp.cal_stress)
+                {
+                    ld->fs_labels.stress_metric = operators.stress.transpose(0, 1).mm(operators.stress);
+                }
             }
-            if (inp.deepks_grad && inp.cal_stress)
+        }
+        else
+        {
+            const int nks = kv.get_nks();
+            if (inp.cal_force)
             {
-                ld->fs_labels.stress_metric = operators.stress.transpose(0, 1).mm(operators.stress);
+                torch::Tensor gdmx;
+                const torch::Tensor gvx = DeePKS_domain::cal_force_precalc<TK>(
+                    nks, ucell, orb, pv, grid, kv.kvec_d, ld->deepks_param, ld->phialpha, ld->dm_r, state.gevdm, gdmx,
+                    rank);
+                const std::string filename = get_filename("gradvx", output_dir, 1, iter, unfinished);
+                LCAO_deepks_io::save_tensor2npy<double>(filename, gvx, rank, ofs_running);
+            }
+            if (inp.cal_stress)
+            {
+                torch::Tensor gdmepsl;
+                const torch::Tensor gvepsl = DeePKS_domain::cal_stress_precalc<TK>(
+                    nks, ucell, orb, pv, grid, kv.kvec_d, ld->deepks_param, ld->phialpha, ld->dm_r, state.gevdm,
+                    gdmepsl, rank);
+                const std::string filename = get_filename("gvepsl", output_dir, 1, iter, unfinished);
+                LCAO_deepks_io::save_tensor2npy<double>(filename, gvepsl, rank, ofs_running);
             }
         }
     }

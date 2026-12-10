@@ -5,6 +5,8 @@ totalstressref 7.674794
 deepks_dm_eig 10.86230596207384
 deepks_energy_delta 0.09898778781364026
 deepks_force_delta 0.0130305635886908
+deepks_gradvx 19.764351492815834
+deepks_gvepsl 19.415424185873974
 deepks_hk_delta 0.6835535197089168
 deepks_stress_delta 0.013725187181432971
 deepks_vdpre 177.0065729092507
@@ -24,6 +26,6 @@ deepks_vdpre_e1 175.82320377386807
 deepks_vdpre_e2 178.4644722792388
 deepks_vdpre_e3 177.13453044416605
 deepks_vdpre_e4 177.04722861555206
-deepks_final_file_count 6
+deepks_final_file_count 8
 deepks_electronic_file_count 16
 totaltimeref 3.00
