@@ -107,7 +107,8 @@ endif()
 AddTest(
   TARGET MODULE_BASE_parallel_domain_grid
   SOURCES test_parallel_domain_grid.cpp ../test/mpi_test_main.cpp
-  LIBS parameter MPI::MPI_CXX base device)
+  LIBS parameter MPI::MPI_CXX base device
+  KEEP_FEATURE_DEFINITIONS __MPI)
 
 if(ENABLE_MPI)
   add_test(
