@@ -896,6 +896,10 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
     }
     if (!inp.deepks_grad && inp.deepks_v_delta != 0)
     {
+        if (std::is_same<TK, double>::value)
+        {
+            correction.fix_gamma();
+        }
         correction.add_value_union(target_hr, 1.0);
         correction.add_value_union(base_hr, -1.0);
     }
