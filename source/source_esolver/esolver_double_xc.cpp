@@ -3,6 +3,7 @@
 #include "source_base/global_variable.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/module_charge/chg_dmr.h"
+#include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_ctrl/ctrl_iter_lcao.h"
@@ -130,6 +131,7 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
                 this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
                 ucell.omega, skip_normalization);
         }
+        module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
     }
 #endif
 
@@ -280,6 +282,7 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
             this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
             ucell.omega, skip_normalization);
     }
+    module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
     this->pelec_pair_->ekb = this->pelec->ekb;
     this->pelec_pair_->wg = this->pelec->wg;
 
