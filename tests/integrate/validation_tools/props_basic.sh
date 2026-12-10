@@ -30,6 +30,23 @@ run_basic_props() {
     echo "etotperatomref $etotperatom" >> $props_result_file
   fi
 
+  # Opt-in solver checks use native output; no iteration count is prescribed.
+  if [ -f scf_converged.ref ]; then
+    awk '/SCF IS / {converged = ($0 ~ /#SCF IS CONVERGED#/)}
+         END {print converged + 0}' "$running_path" > scf_converged.out
+    record_compare_result "$props_result_file" "CompareScfConvergence_pass" scf_converged.ref scf_converged.out 8
+  fi
+  if [ -f uramping.ref ]; then
+    # U-ramping notices are written to stdout (log.txt in Autotest), not
+    # running_scf.log. Keep every stage and every species, as emitted.
+    awk '/U-Ramping! Current U =/ {
+             sub(/^.*Current U = */, "")
+             sub(/ *eV *$/, "")
+             print
+         }' log.txt > uramping.out
+    record_compare_result "$props_result_file" "CompareURamping_pass" uramping.ref uramping.out 6
+  fi
+
   # Opt-in collinear magnetic-state check. Comparing both moments distinguishes
   # compensated AFM from NM; the reference tolerance is 1e-3 mu_B per cell.
   if [ "$nspin" = "2" ] && [ -f magnetism.ref ]; then

@@ -7,9 +7,8 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__MLALGO)
 abacus_disable_feature_definitions(_OPENMP)
 
-addtest(
-  TARGET MODULE_DFTU_full_dc
-  SOURCES test_dftu_full_dc.cpp ../dftu_full_dc.cpp)
+addtest(TARGET MODULE_DFTU_full_dc SOURCES test_dftu_full_dc.cpp
+                                           ../dftu_full_dc.cpp)
 
 if(ENABLE_MPI)
 
@@ -42,13 +41,12 @@ if(ENABLE_MPI)
     TARGET MODULE_DFTU_folding
     LIBS base device
     SOURCES
-    test_dftu_nao_folding.cpp
-    ../../../source_basis/module_ao/parallel_orbitals.cpp
-    # The test instantiates Parallel_Orbitals (a Parallel_Blkcyclic subclass) and links
-    # the MPI-built base library, so it must keep __MPI to match the layout of
-    # Parallel_Blkcyclic / Parallel_Orbitals across TUs (otherwise ODR/ABI mismatch).
-    KEEP_FEATURE_DEFINITIONS
-    __MPI)
+      test_dftu_nao_folding.cpp
+      ../../../source_basis/module_ao/parallel_orbitals.cpp
+      # The test instantiates Parallel_Orbitals (a Parallel_Blkcyclic subclass) and links
+      # the MPI-built base library, so it must keep __MPI to match the layout of
+      # Parallel_Blkcyclic / Parallel_Orbitals across TUs (otherwise ODR/ABI mismatch).
+    KEEP_FEATURE_DEFINITIONS __MPI)
 
   addtest(
     TARGET MODULE_DFTU_fs_r
@@ -64,23 +62,21 @@ if(ENABLE_MPI)
     TARGET MODULE_DFTU_fs_k
     LIBS base device
     SOURCES
-    test_dftu_nao_fs_k.cpp
-    ../../../source_basis/module_ao/parallel_orbitals.cpp
-    # The test constructs Parallel_Orbitals normally and links the MPI-built
-    # base library, so it must keep __MPI to match the Parallel_Blkcyclic layout.
-    KEEP_FEATURE_DEFINITIONS
-    __MPI)
+      test_dftu_nao_fs_k.cpp
+      ../../../source_basis/module_ao/parallel_orbitals.cpp
+      # The test constructs Parallel_Orbitals normally and links the MPI-built
+      # base library, so it must keep __MPI to match the Parallel_Blkcyclic layout.
+    KEEP_FEATURE_DEFINITIONS __MPI)
 
   addtest(
     TARGET MODULE_DFTU_fs_accum
     LIBS base device
     SOURCES
-    test_dftu_nao_fs_accum.cpp
-    ../../../source_basis/module_ao/parallel_orbitals.cpp
-    # This test uses Parallel_Blkcyclic::set_serial which is a real implementation
-    # in parallel_blkcyc.cpp; keep __MPI so the serial path links correctly.
-    KEEP_FEATURE_DEFINITIONS
-    __MPI)
+      test_dftu_nao_fs_accum.cpp
+      ../../../source_basis/module_ao/parallel_orbitals.cpp
+      # This test uses Parallel_Blkcyclic::set_serial which is a real implementation
+      # in parallel_blkcyc.cpp; keep __MPI so the serial path links correctly.
+    KEEP_FEATURE_DEFINITIONS __MPI)
 
   if(ENABLE_LCAO)
     addtest(
@@ -126,12 +122,14 @@ if(ENABLE_MPI)
 
     add_test(
       NAME MODULE_DFTU_op_conjugate_k_mpi4
-      COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-              $<TARGET_FILE:MODULE_DFTU_op> ${MPIEXEC_POSTFLAGS}
-              --gtest_filter=DFTUTest.FullDcConjugateKDensityAndHamiltonian
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_DFTU_op> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=DFTUTest.FullDcConjugateKDensityAndHamiltonian
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(MODULE_DFTU_op_conjugate_k_mpi4
-      PROPERTIES PROCESSORS 4 ENVIRONMENT "OMP_NUM_THREADS=1")
+    set_tests_properties(
+      MODULE_DFTU_op_conjugate_k_mpi4 PROPERTIES PROCESSORS 4 ENVIRONMENT
+                                                 "OMP_NUM_THREADS=1")
 
     addtest(
       TARGET MODULE_DFTU_ijr

@@ -1,0 +1,3 @@
+Test LCAO occupation mixing on Si2 (U=5 eV; solver regression).
+mixing_dftu=1 and mixing_dmr=0 exercise unseeded projection and linear mixing before Hubbard Hamiltonian construction.
+Checks energy and final SCF convergence on one or multiple MPI ranks.

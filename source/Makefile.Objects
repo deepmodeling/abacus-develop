@@ -338,6 +338,8 @@ OBJS_ELECSTAT=elecstate.o\
 OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
       dm_routine.o\
       density_matrix.o\
+      dmr_mixing.o\
+      dmr_mixing_driver.o\
       dmr_init.o\
       dm_setter.o\
       dm_getter.o\
@@ -1056,7 +1058,6 @@ OBJS_SRCPW=h_ewald_pw.o\
     chg_extra.o\
     chg_mix.o\
     chg_mix_rho.o\
-    chg_dmr.o\
     chg_drho.o\
     chg_drho_inner.o\
     chg_precond.o\
@@ -1168,7 +1169,7 @@ OBJS_DFTU=dftu_nao_fs_k.o\
       dftu_nao_energy.o\
       dftu_nao_op_legacy.o\
       dftu_nao_adj.o\
-      dftu_nao_occ.o
+      dftu_nao_occ_legacy.o
 
 OBJS_DELTASPIN=basic_funcs.o\
       cal_mw_from_lambda.o\

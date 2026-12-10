@@ -103,3 +103,35 @@ if(ENABLE_MPI)
             ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/atom_pair.cpp
             ${ABACUS_SOURCE_DIR}/source_basis/module_ao/parallel_orbitals.cpp)
 endif()
+
+# Retain the existing target while colocating the test with its DMR kernel.
+addtest(
+  TARGET MODULE_CHARGE_dmr
+  LIBS base device
+  SOURCES test_dmr_mixing.cpp ../dmr_mixing.cpp)
+
+if(ENABLE_LCAO AND ENABLE_MPI)
+  addtest(
+    TARGET MODULE_DM_mixing_driver
+    KEEP_FEATURE_DEFINITIONS __MPI
+    LIBS parameter base psi device planewave cell_info
+    SOURCES test_dmr_mixing_driver.cpp
+            ../../../source_cell/magnetism.cpp
+            ../dmr_mixing_driver.cpp
+            ../dmr_mixing.cpp
+            ../density_matrix.cpp
+            ../dm_setter.cpp
+            ../dm_getter.cpp
+            ../../module_charge/chg_mix.cpp
+            ../../module_charge/chg_mix_rho.cpp
+            ../../module_charge/chg_drho.cpp
+            ../../module_charge/chg_drho_inner.cpp
+            ../../module_charge/chg_precond.cpp
+            ../../module_charge/chg_tau.cpp
+            ../../module_charge/chg_uspp.cpp
+            ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+            ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+            ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+            ../../../source_basis/module_ao/parallel_orbitals.cpp
+            ../../../source_base/test/mpi_test_main.cpp)
+endif()

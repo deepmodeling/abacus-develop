@@ -78,6 +78,13 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
      */
     void contributeHR() override;
 
+    /// Bind temporary LCAO linear mixing parameters and solver-owned block flags.
+    void set_occupation_linear_mixing(double beta, std::vector<unsigned char>& initialized)
+    {
+        occ_linear_beta_ = beta;
+        occ_linear_initialized_ = &initialized;
+    }
+
     /// @brief provide the K_Vectors needed to restore the full-BZ density matrix
     /// under crystal symmetry (kv.kstars); set once after construction from
     /// HamiltLCAO. When left null, contributeHR() falls back to the
@@ -105,6 +112,9 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     const UnitCell* ucell = nullptr;
 
     Plus_U_Base* dftu = nullptr;
+
+    double occ_linear_beta_ = 0.0;
+    std::vector<unsigned char>* occ_linear_initialized_ = nullptr; ///< borrowed atom/spin flags; no matrix storage
 
     /// @brief solver-owned density matrix providing DMR; lifetime covers each ionic step
     const module_dm::DensityMatrix<TK, double>* dm_ = nullptr;

@@ -1,4 +1,4 @@
-#include "chg_dmr.h"
+#include "dmr_mixing.h"
 
 #include <functional>
 #include <vector>
@@ -8,7 +8,7 @@
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 
-namespace module_charge
+namespace module_dm
 {
 namespace
 {
@@ -61,23 +61,23 @@ void check_dmr_inputs(const std::vector<double*>& dmr_out,
 {
     if (mixing == nullptr)
     {
-        ModuleBase::WARNING_QUIT("module_charge::mix_dmr", "mixing pointer is null");
+        ModuleBase::WARNING_QUIT("module_dm::mix_dmr", "mixing pointer is null");
     }
     // nnr is local to each MPI rank and may legitimately be zero when no atom
     // pairs survive the cutoff on that rank; only negative values are invalid.
     if (nnr < 0)
     {
-        ModuleBase::WARNING_QUIT("module_charge::mix_dmr", "nnr must be >= 0");
+        ModuleBase::WARNING_QUIT("module_dm::mix_dmr", "nnr must be >= 0");
     }
     if (cfg.nspin != 1 && cfg.nspin != 2 && cfg.nspin != 4)
     {
-        ModuleBase::WARNING_QUIT("module_charge::mix_dmr", "unsupported nspin, require 1, 2 or 4");
+        ModuleBase::WARNING_QUIT("module_dm::mix_dmr", "unsupported nspin, require 1, 2 or 4");
     }
     const int nspin_need = (cfg.nspin == 2) ? 2 : 1;
     if (static_cast<int>(dmr_out.size()) < nspin_need
         || static_cast<int>(dmr_in.size()) < nspin_need)
     {
-        ModuleBase::WARNING_QUIT("module_charge::mix_dmr", "not enough DMR buffers for nspin");
+        ModuleBase::WARNING_QUIT("module_dm::mix_dmr", "not enough DMR buffers for nspin");
     }
     // Non-null buffers are required only when there are elements to mix; an
     // empty partition (nnr == 0) may legitimately carry null pointers.
@@ -85,7 +85,7 @@ void check_dmr_inputs(const std::vector<double*>& dmr_out,
     {
         if (nnr > 0 && (dmr_out[is] == nullptr || dmr_in[is] == nullptr))
         {
-            ModuleBase::WARNING_QUIT("module_charge::mix_dmr", "DMR buffer pointer is null");
+            ModuleBase::WARNING_QUIT("module_dm::mix_dmr", "DMR buffer pointer is null");
         }
     }
 }
@@ -97,24 +97,24 @@ void init_mixing_dmr(Base_Mixing::Mixing* mixing,
                      const int nnr,
                      const MixingConfig& cfg)
 {
-    ModuleBase::TITLE("module_charge", "init_mixing_dmr");
-    ModuleBase::timer::start("module_charge", "init_mixing_dmr");
+    ModuleBase::TITLE("module_dm", "init_mixing_dmr");
+    ModuleBase::timer::start("module_dm", "init_mixing_dmr");
     if (mixing == nullptr)
     {
-        ModuleBase::WARNING_QUIT("module_charge::init_mixing_dmr", "mixing pointer is null");
+        ModuleBase::WARNING_QUIT("module_dm::init_mixing_dmr", "mixing pointer is null");
     }
     // nnr is local to each MPI rank and may legitimately be zero when no atom
     // pairs survive the cutoff on that rank; only negative values are invalid.
     if (nnr < 0)
     {
-        ModuleBase::WARNING_QUIT("module_charge::init_mixing_dmr", "nnr must be >= 0");
+        ModuleBase::WARNING_QUIT("module_dm::init_mixing_dmr", "nnr must be >= 0");
     }
 
     const int dmr_nspin = (cfg.nspin == 2) ? 2 : 1;
     // DMR mixing currently supports only the real-space convergence threshold.
     if (cfg.scf_thr_type == 1)
     {
-        ModuleBase::WARNING_QUIT("module_charge::init_mixing_dmr",
+        ModuleBase::WARNING_QUIT("module_dm::init_mixing_dmr",
                                  "This Mixing of Density Matrix is not supported for PW basis yet");
     }
     else if (cfg.scf_thr_type == 2)
@@ -124,7 +124,7 @@ void init_mixing_dmr(Base_Mixing::Mixing* mixing,
 
     // Clear the history counters while keeping the allocated storage.
     mdata.reset();
-    ModuleBase::timer::end("module_charge", "init_mixing_dmr");
+    ModuleBase::timer::end("module_dm", "init_mixing_dmr");
 }
 
 void mix_dmr(const std::vector<double*>& dmr_out,
@@ -134,8 +134,8 @@ void mix_dmr(const std::vector<double*>& dmr_out,
              Base_Mixing::Mixing_Data& mdata,
              const MixingConfig& cfg)
 {
-    ModuleBase::TITLE("module_charge", "mix_dmr");
-    ModuleBase::timer::start("module_charge", "mix_dmr");
+    ModuleBase::TITLE("module_dm", "mix_dmr");
+    ModuleBase::timer::start("module_dm", "mix_dmr");
     check_dmr_inputs(dmr_out, dmr_in, nnr, mixing, cfg);
 
     if (cfg.nspin == 1 || cfg.nspin == 4)
@@ -180,7 +180,7 @@ void mix_dmr(const std::vector<double*>& dmr_out,
             dmr_out[1][ir] = 0.5 * (dmr_mag[ir] - dmr_mag[ir + nnr]);
         }
     }
-    ModuleBase::timer::end("module_charge", "mix_dmr");
+    ModuleBase::timer::end("module_dm", "mix_dmr");
 }
 
-} // namespace module_charge
+} // namespace module_dm

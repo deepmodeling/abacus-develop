@@ -1,9 +1,7 @@
 #include "source_estate/module_charge/chg_routine.h"
-#include "source_estate/module_charge/chg_dmr.h"
 
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_common.h"
-#include "source_pw/module_pwdft/dftu_base.h" // Plus_U_Base members used below
 #include "source_estate/update_pot.h"
 #include "source_cell/klist.h"
 
@@ -187,12 +185,10 @@ void module_charge::chgmixing_ks(const int iter,
 }
 
 
-void module_charge::chgmixing_ks_pw(const int iter, // scf iteration number
+bool module_charge::chgmixing_ks_pw(const int iter,
         const int iter_limit,
-        Charge_Mixing* p_chgmix, // charge mixing class
-        Plus_U_Base& dftu,
-        const bool mag_converged, ///< whether DeltaSpin magnetization converged (true when disabled)
-        const Input_para& inp) // input parameters
+        Charge_Mixing* p_chgmix,
+        const Input_para& inp)
 {
     ModuleBase::TITLE("module_charge", "chgmixing_ks_pw");
 
@@ -200,98 +196,35 @@ void module_charge::chgmixing_ks_pw(const int iter, // scf iteration number
     {
         p_chgmix->init_mixing();
         p_chgmix->reset_scf_history(iter_limit);
-        if (inp.dft_plus_u && dftu.has_occ_mixer())
-        {
-            // allocate memory for uom_mdata sized to the flat occupation buffer
-            p_chgmix->allocate_mixing_uom(dftu.occ_mixer().flat_size());
-        }
     }
 
-    // For mixing restart
-    if (iter == p_chgmix->mixing_restart_step && inp.mixing_restart > 0.0)
+    const bool restarted = iter == p_chgmix->mixing_restart_step && inp.mixing_restart > 0.0;
+    if (restarted)
     {
         p_chgmix->init_mixing();
         p_chgmix->mixing_restart_count++;
-
-        if (inp.dft_plus_u)
-        {
-            if (dftu.get_uramping() > 0.01 && !dftu.u_converged())
-            {
-                p_chgmix->mixing_restart_step = iter_limit + 1;
-            }
-            if (dftu.get_uramping() > 0.01)
-            {
-                if (mag_converged) // skip uramping if mag not converged
-                {
-                    dftu.uramping_update(); // update U by uramping if uramping > 0.01
-                    std::cout << " U-Ramping! Current U = ";
-                    for (int i = 0; i < dftu.get_num_u_types(); i++)
-                    {
-                        std::cout << dftu.get_u_current(i) * ModuleBase::Ry_to_eV << " ";
-                    }
-                    std::cout << " eV " << std::endl;
-                }
-            }
-        }
     }
-
-    return;
+    return restarted;
 }
 
-void module_charge::chgmixing_ks_lcao(const int iter, // scf iteration number
+bool module_charge::chgmixing_ks_lcao(const int iter,
         const int iter_limit,
-        Charge_Mixing* p_chgmix, // charge mixing class
-        Plus_U_Base& dftu,
-        const int nnr, // dimension of density matrix
-        const Input_para& inp) // input parameters
+        Charge_Mixing* p_chgmix,
+        const Input_para& inp)
 {
     ModuleBase::TITLE("module_charge", "chgmixing_ks_lcao");
 
     if (iter == 1)
     {
-        p_chgmix->mix_reset(); // init mixing
+        p_chgmix->mix_reset();
         p_chgmix->reset_scf_history(iter_limit);
-        // this output will be removed once the feeature is stable
-        if (dftu.get_uramping() > 0.01)
-        {
-            std::cout << " U-Ramping! Current U = ";
-            for (int i = 0; i < dftu.get_num_u_types(); i++)
-            {
-                std::cout << dftu.get_u_current(i) * ModuleBase::Ry_to_eV << " ";
-            }
-            std::cout << " eV " << std::endl;
-        }
     }
 
-    // for mixing restart
-    if (iter == p_chgmix->mixing_restart_step && inp.mixing_restart > 0.0)
+    const bool restarted = iter == p_chgmix->mixing_restart_step && inp.mixing_restart > 0.0;
+    if (restarted)
     {
         p_chgmix->init_mixing();
         p_chgmix->mixing_restart_count++;
-        if (inp.dft_plus_u)
-        {
-            dftu.uramping_update(); // update U by uramping if uramping > 0.01
-            if (dftu.get_uramping() > 0.01)
-            {
-                std::cout << " U-Ramping! Current U = ";
-                for (int i = 0; i < dftu.get_num_u_types(); i++)
-                {
-                    std::cout << dftu.get_u_current(i) * ModuleBase::Ry_to_eV << " ";
-                }
-                std::cout << " eV " << std::endl;
-            }
-            if (dftu.get_uramping() > 0.01 && !dftu.u_converged())
-            {
-                p_chgmix->mixing_restart_step = iter_limit + 1;
-            }
-        }
-        if (inp.mixing_dmr) // for mixing_dmr
-        {
-            // allocate memory for dmr_mdata
-            module_charge::init_mixing_dmr(p_chgmix->get_mixing(),
-                                           p_chgmix->get_dmr_mdata(),
-                                           nnr,
-                                           p_chgmix->get_mixing_config());
-        }
     }
+    return restarted;
 }

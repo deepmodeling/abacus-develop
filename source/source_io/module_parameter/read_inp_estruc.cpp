@@ -691,11 +691,32 @@ For systems that are difficult to converge, one could try increasing the value o
         item.annotation = "whether to mix real-space density matrix";
         item.category = "Electronic structure";
         item.type = "Boolean";
-        item.description = "At n-th iteration which is calculated by drho<mixing_restart, SCF will start a mixing for real-space density matrix by using the same coefficiences as the mixing of charge density.";
+        item.description = "At n-th iteration which is calculated by drho<mixing_restart, SCF will start a mixing for real-space density matrix by using the same coefficiences as the mixing of charge density. Requires LCAO and scf_thr_type=2; cannot be combined with mixing_dftu.";
         item.default_value = "false";
         item.unit = "";
-        item.set_availability("mixing_restart>0");
+        item.set_availability("basis_type==lcao and scf_thr_type==2 and mixing_restart>0");
         read_sync_bool(input.mixing_dmr);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.mixing_dmr
+                && (para.input.basis_type != "lcao" || para.input.mixing_restart <= 0.0
+                    || para.input.scf_thr_type != 2))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "mixing_dmr requires LCAO, scf_thr_type=2 and mixing_restart>0");
+            }
+            if (para.input.mixing_dmr && para.input.mixing_dftu)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "Simultaneous mixing_dmr and mixing_dftu is not supported");
+            }
+            if (para.input.mixing_dmr && para.input.dft_plus_u == 1
+                && para.input.basis_type == "lcao" && para.input.symmetry == "1")
+            {
+                const std::string message
+                    = "LCAO onsite DFT+U with mixing_dmr=true and symmetry=1 may bypass the mixed DMR "
+                      "when constructing the Hubbard potential. Use symmetry=0 until this is fixed "
+                      "(https://github.com/deepmodeling/abacus-develop/issues/8488).";
+                std::cout << "WARNING: " << message << std::endl;
+            }
+        };
         this->add_item(item);
     }
     {
@@ -776,7 +797,7 @@ This setting takes effect only when the selected exchange-correlation functional
         item.category = "Electronic structure";
         item.type = "Boolean";
         item.description = R"(Whether to mix the occupation matrices.
-* True: The occupation matrices will also be mixed by plain mixing. From experience this is not very helpful if the +U calculation does not converge.
+* True: Mix the occupation matrices before building the Hubbard potential. LCAO uses linear mixing with mixing_beta; PW reuses the charge-mixing coefficients. Cannot be combined with mixing_dmr.
 * False: The occupation matrices will not be mixed.)";
         item.default_value = "False";
         item.unit = "";

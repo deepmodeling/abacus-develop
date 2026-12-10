@@ -116,6 +116,8 @@ void LCAO_domain::set_pot(
         }
         const DFTU_BASE::OccmatSocLayout occmat_soc_layout
             = DFTU_BASE::lcao_soc_layout(inp.dft_plus_u);
+        // Both legacy and onsite LCAO mixing are handled in the LCAO module.
+        const int base_mixing_dftu = 0;
         dftu.init_base(ucell,
                        PARAM.globalv.npol,
                        inp.nspin,
@@ -129,8 +131,15 @@ void LCAO_domain::set_pot(
                        PARAM.globalv.hubbard_u,
                        PARAM.globalv.uramping,
                        inp.init_occ_mat,
-                       inp.mixing_dftu,
+                       base_mixing_dftu,
                        occmat_soc_layout);
+        if (inp.dft_plus_u == 1 && inp.mixing_dftu)
+        {
+            const int occupation_spins = inp.nspin == 2 ? 2 : 1;
+            const unsigned char initialized = dftu.is_occmat_ready();
+            const int blocks = ucell.nat * occupation_spins;
+            dftu.onsite_occ_initialized().assign(blocks, initialized);
+        }
     }
 
     //! 4) init exact exchange calculations

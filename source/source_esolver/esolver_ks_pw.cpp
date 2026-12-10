@@ -222,7 +222,17 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
     }
 
     const int iter_limit = this->scf_iter_limit(istep);
-    module_charge::chgmixing_ks_pw(iter, iter_limit, this->p_chgmix, *this->dftu_, mag_converged, *this->inp_);
+    const bool mixing_restarted = module_charge::chgmixing_ks_pw(
+        iter, iter_limit, this->p_chgmix, *this->inp_);
+    if (this->inp_->dft_plus_u)
+    {
+        DFTU_BASE::prepare_mixing_dftu_pw(iter, *this->dftu_, *this->p_chgmix);
+        const bool rearm_restart = this->dftu_->prepare_uramping(iter, mixing_restarted, mag_converged, std::cout);
+        if (rearm_restart)
+        {
+            this->p_chgmix->rearm_mixing_restart(iter_limit);
+        }
+    }
 
     // mohan move harris functional here, 2012-06-05
     // use 'rho(in)' and 'v_h and v_xc'(in)

@@ -46,6 +46,7 @@ void init_dftu_lcao(int dft_plus_u,
  * @param ucell Unit cell
  * @param dm_vec Density matrix vector
  * @param kv K-vectors
+ * @param mixing_dftu Enable legacy dft_plus_u=2 occupation mixing
  * @param mixing_beta Mixing beta parameter
  * @param hamilt_lcao Hamiltonian LCAO object
  * @param nspin Number of spin channels (1, 2, or 4)
@@ -59,6 +60,7 @@ void finish_dftu_lcao(const bool conv_esolver,
                        const std::vector<std::vector<TK>>& dm_vec,
                        const K_Vectors& kv,
                        const double mixing_beta,
+                       const bool mixing_dftu,
                        void* hamilt_lcao,
                        int nspin,
                        const bool gamma_only_local);

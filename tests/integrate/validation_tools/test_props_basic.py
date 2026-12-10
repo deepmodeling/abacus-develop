@@ -215,5 +215,57 @@ class PdosCollectionTest(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stderr)
 
 
+
+class ScfCollectionTest(unittest.TestCase):
+    def collect(self, log, stages, reference=False):
+        with tempfile.TemporaryDirectory(prefix="abacus-scf-collector-") as scratch:
+            case = Path(scratch)
+            (case / "running.log").write_text("ETOT_ -1.0\n" + log)
+            (case / "log.txt").write_text(stages)
+            (case / "scf_converged.ref").write_text("1\n")
+            (case / "uramping.ref").write_text("0\n2\n4\n5\n")
+            output_name = "result.ref" if reference else "result.out"
+            command = (
+                'source "$1"; source "$2"; calculation=scf; natom=2; is_lr=0; '
+                'nspin=2; running_path=running.log; props_result_file="$3"; '
+                'run_basic_props'
+            )
+            result = subprocess.run(
+                ["bash", "-c", command, "scf-test", str(TOOLS / "props_common.sh"),
+                 str(TOOLS / "props_basic.sh"), output_name],
+                cwd=case, capture_output=True, text=True, check=False,
+            )
+            output = case / output_name
+            return result, output.read_text() if output.exists() else ""
+
+    @staticmethod
+    def notices(values):
+        return "".join(f" U-Ramping! Current U = {u}  eV \n" for u in values)
+
+    def test_converged_multistage_ramp(self):
+        result, output = self.collect(" #SCF IS CONVERGED#\n", self.notices([0, 2, 4, 5]))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CompareScfConvergence_pass 0", output)
+        self.assertIn("CompareURamping_pass 0", output)
+
+    def test_rejects_missing_skipped_repeated_or_unclamped_stages(self):
+        for stages in ([], [2, 4, 5], [0, 2, 5], [0, 2, 2, 4, 5], [0, 2, 4, 6]):
+            with self.subTest(stages=stages):
+                result, output = self.collect(" #SCF IS CONVERGED#\n", self.notices(stages))
+                self.assertIn("CompareURamping_pass 1", output)
+                result, output = self.collect(" #SCF IS CONVERGED#\n", self.notices(stages), True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(output, "")
+
+    def test_rejects_absent_or_final_unconverged_scf(self):
+        for log in ("", " !!SCF IS NOT CONVERGED!!\n",
+                    " #SCF IS CONVERGED#\n !!SCF IS NOT CONVERGED!!\n"):
+            with self.subTest(log=log):
+                result, output = self.collect(log, self.notices([0, 2, 4, 5]))
+                self.assertIn("CompareScfConvergence_pass 1", output)
+                result, output = self.collect(log, self.notices([0, 2, 4, 5]), True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(output, "")
+
 if __name__ == "__main__":
     unittest.main()
