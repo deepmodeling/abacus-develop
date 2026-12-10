@@ -41,6 +41,11 @@ struct TableGrid
     int nk = 321;    // radial samples, more closely spaced near zero where the transform varies fastest
 };
 
+// Densities (bohr^-3) at or below this floor are left out of the functional. In the vacuum of a slab or a
+// molecule the plane-wave density there is rounding noise, and dE/dsigma, which grows as n^(-5/4), would
+// carry that noise into the potential and break the symmetry of the forces.
+constexpr double density_floor = 1e-8;
+
 // log q outwards from one end of the core, the steps growing by growth, ending exactly at the bound
 std::vector<double> widen(
     const double from,
@@ -311,9 +316,9 @@ LocalPoint local_point(
     const double cutoff)
 {
     LocalPoint point;
-    if (n <= 0.0)
+    if (n <= density_floor)
     {
-        return point; // Numerical noise in vacuum; no positive-density cutoff.
+        return point;
     }
     const double kappa = 1.5 * ModuleBase::PI * b * std::pow(n, 1.0 / 6.0) / std::pow(9.0 * ModuleBase::PI, 1.0 / 6.0);
     point.weight = n / (kappa * std::sqrt(kappa));
@@ -705,16 +710,16 @@ double rvv10_energy(
     const bool need_stress = stress != nullptr;
     const ShellSum sum = convolve_channels(basis, table, need_stress, channels);
 
-    // Formulas 1.5 and 3.1. Use the same positive density for the beta shift and its variation.
+    // Formulas 1.5 and 3.1. Use the same density above the floor for the beta shift and its variation.
     const double beta = uniform_shift(b);
     double electrons = 0.0;
     for (int r = 0; r < pw.nrxx; ++r)
     {
-        const bool positive = rho[r] > 0.0;
-        electrons += positive ? rho[r] : 0.0;
+        const bool counted = rho[r] > density_floor;
+        electrons += counted ? rho[r] : 0.0;
         if (dedn)
         {
-            (*dedn)[r] = positive ? beta : 0.0;
+            (*dedn)[r] = counted ? beta : 0.0;
         }
         dedsigma[r] = 0.0;
     }

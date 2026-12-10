@@ -697,6 +697,46 @@ TEST_F(NonlocalXCTest, FullSphereMatchesHalfSphere)
     }
 }
 
+TEST_F(NonlocalXCTest, VacuumBelowTheDensityFloorIsLeftOut)
+{
+    // Rounding noise of a vacuum region (here 1e-9 bohr^-3 with a large, irregular gradient) must act as empty
+    // space: no potential there, and the same energy, potential and stress as with zero density.
+    const std::vector<double> density = local_grid(serial, valence_density);
+    const std::vector<double> bump = local_grid(serial, perturbation);
+    std::vector<double> noisy(density), empty(density), sigma(serial.nrxx);
+    for (int ir = 0; ir < serial.nrxx; ++ir)
+    {
+        sigma[ir] = 1.0e-4 * (1.5 + bump[ir]);
+        if (ir % 5 == 0)
+        {
+            noisy[ir] = 1.0e-9;
+            empty[ir] = 0.0;
+            sigma[ir] = 1.0e-15 * (2.0 + bump[ir]);
+        }
+    }
+    std::vector<double> a_noisy(serial.nrxx), b_noisy(serial.nrxx), a_empty(serial.nrxx), b_empty(serial.nrxx);
+    double t_noisy[9] = {}, t_empty[9] = {};
+    const double b = rvv10_b_rpw86;
+    const double c = rvv10_c_rpw86;
+    const double e_noisy = vdw::rvv10_energy(serial, b, c, noisy, sigma, &a_noisy, b_noisy, t_noisy);
+    const double e_empty = vdw::rvv10_energy(serial, b, c, empty, sigma, &a_empty, b_empty, t_empty);
+    EXPECT_NEAR(e_noisy, e_empty, rounding_tolerance);
+    for (int ir = 0; ir < serial.nrxx; ++ir)
+    {
+        if (ir % 5 == 0)
+        {
+            EXPECT_EQ(a_noisy[ir], 0.0);
+            EXPECT_EQ(b_noisy[ir], 0.0);
+        }
+        EXPECT_NEAR(a_noisy[ir], a_empty[ir], rounding_tolerance);
+        EXPECT_NEAR(b_noisy[ir], b_empty[ir], rounding_tolerance);
+    }
+    for (int ab = 0; ab < 9; ++ab)
+    {
+        EXPECT_NEAR(t_noisy[ab], t_empty[ab], rounding_tolerance);
+    }
+}
+
 TEST_F(NonlocalXCTest, LeftHandedCellGivesTheMirrorImageResult)
 {
     // A mirror image has the same result; a signed cell volume would flip the sign of the energy.
