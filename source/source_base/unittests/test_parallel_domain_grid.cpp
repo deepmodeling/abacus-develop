@@ -54,7 +54,7 @@ TEST(ParallelGridTest, BroadcastsAndReducesDistributedGrid)
     const int local_nz = 1;
     const int local_size = nx * ny * local_nz;
 
-    legacy_global::KPAR = 1;
+    legacy_global::KPAR = 1;  // reduce_across_pools still reads the global
     legacy_global::MY_POOL = 0;
     legacy_global::NPROC = world_group.gsize;
     legacy_global::MY_RANK = world_domain.rank();
@@ -66,7 +66,7 @@ TEST(ParallelGridTest, BroadcastsAndReducesDistributedGrid)
     KP_WORLD = MPI_COMM_NULL;
 
     Parallel_Grid grid;
-    grid.init(nx, ny, nz, local_nz, local_size, nz, 1, world_group.gsize);
+    grid.init(nx, ny, nz, local_nz, local_size, nz, 1, world_group.gsize, legacy_global::KPAR);
     EXPECT_EQ(grid.get_nx(), nx);
     EXPECT_EQ(grid.get_ny(), ny);
     EXPECT_EQ(grid.get_nz(), nz);
