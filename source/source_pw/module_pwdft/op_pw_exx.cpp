@@ -22,6 +22,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -52,6 +53,14 @@ class SlabExchange
   public:
     SlabExchange(const ModulePW::PW_Basis &basis, const Parallel_Kpoints &pools) : basis_(basis), pools_(pools)
     {
+        const std::size_t send_size = static_cast<std::size_t>(basis.nrxx) * (pools.kpar - 1);
+        const std::size_t max_displ = static_cast<std::size_t>(std::numeric_limits<int>::max());
+        if (send_size > max_displ)
+        {
+            ModuleBase::WARNING_QUIT(
+                "SlabExchange",
+                "EXX transfer between unequal k-point pools exceeds the MPI_Alltoallv integer displacement limit");
+        }
         const int nproc = pools.nproc;
         const int rank = pools.get_startpro_pool(pools.my_pool) + basis.poolrank;
         std::vector<int> starts(nproc, 0);
@@ -80,7 +89,7 @@ class SlabExchange
             local_.resize(basis.nrxx);
         }
         // Size the unequal-pool transfer buffer for one copy of the local slab per receiving k-point pool.
-        send_.resize(static_cast<std::size_t>(basis.nrxx) * (pools.kpar - 1));
+        send_.resize(send_size);
         recv_.resize(basis.nrxx);
     }
 
