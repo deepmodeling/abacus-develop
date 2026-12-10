@@ -849,10 +849,6 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     const bool user_set = ecutexx_user_set_;
     const double ecut_exx = ecut_exx_;
 
-    // Gather the bounds before any pool returns from small-grid selection.
-    // ecut_exx selects the exchange basis; products determine the FFT size.
-    int shape[3] = {0, 0, 0};
-    exx_grid::grid_shape(*wfcpw, *rhopw_dev, shape);
 #ifdef __MPI
     // Use a common full FFT grid for unequal MPI k-point pools so redistributed slabs share the same sample points.
     // This also applies to single-rank pools that could otherwise select a smaller local grid.
@@ -861,6 +857,21 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return;
     }
 #endif
+    if (rhopw->poolnproc != 1)
+    {
+        if (user_set && my_rank_ == 0)
+        {
+            ModuleBase::WARNING(
+                "OperatorEXXPW", "ecutexx is set but the FFT box is distributed over the plane-wave pool; "
+                                 "the small-grid EXX path needs a local box, so EXX stays on the full grid");
+        }
+        return; // batched path assumes the whole box is local
+    }
+
+    // Only single-rank pools need small-grid sizing; all such pools participate in the bounds reductions.
+    // ecut_exx selects the exchange basis; products determine the FFT size.
+    int shape[3] = {0, 0, 0};
+    exx_grid::grid_shape(*wfcpw, *rhopw_dev, shape);
     // The small grid must be strictly smaller than the wavefunction box:
     // psi_mq_real and psi_nk_real hold wfcpw->nrxx entries, so any larger
     // box would overflow them. Compare volumes, not individual dimensions.
@@ -875,17 +886,6 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         }
         return; // no gain over the current grid
     }
-    if (rhopw->poolnproc != 1)
-    {
-        if (user_set && my_rank_ == 0)
-        {
-            ModuleBase::WARNING(
-                "OperatorEXXPW", "ecutexx is set but the FFT box is distributed over the plane-wave pool; "
-                                 "the small-grid EXX path needs a local box, so EXX stays on the full grid");
-        }
-        return; // batched path assumes the whole box is local
-    }
-
     sg_nx = shape[0];
     sg_ny = shape[1];
     sg_nz = shape[2];
