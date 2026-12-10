@@ -6,6 +6,13 @@ list(
   diago_david.cpp
   diago_dav_subspace.cpp
   diago_bpcg.cpp
+  diago_ppcg.cpp
+  ppcg_vectors.cpp
+  ppcg_projection.cpp
+  ppcg_subspace.cpp
+  ppcg_recovery.cpp
+  ppcg_ritz.cpp
+  ppcg_residual.cpp
   diago_lobpcg.cpp
   lobpcg_subspace.cpp
   lobpcg_recovery.cpp

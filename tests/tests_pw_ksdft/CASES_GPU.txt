@@ -97,3 +97,5 @@ scf_deltaspin4
 nscf_deltaspin4_dftu
 #nscf_hse_same  # DISABLED: CUDA CI build does not provide libxc
 #nscf_hse_path  # DISABLED: CUDA CI build does not provide libxc
+scf_ppcg_si
+scf_ppcg_uspp_fe_20bands
