@@ -159,13 +159,33 @@ void ReadInput::item_deepks()
             "Hamiltonian metrics/projections always use real space when deepks_grad=1, independently of "
             "deepks_v_delta. "
             "An unconverged SCF exit writes electronic samples with "
-            "the _efinal suffix. With deepks_scf=1 and both pair names omitted, compare "
-            "the underlying functional with its model-corrected result. For explicit names with an active model, "
-            "dft_functional must be the base; both named references exclude the model correction.";
+            "the _efinal suffix. Specify dft_functional and at least one pair functional; the omitted side defaults to "
+            "dft_functional. Both names must differ and exactly one must match dft_functional. Both named references "
+            "exclude the model correction.";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.deepks_pair);
+        item.reset_value = [](const Input_Item &, Parameter &para)
+        {
+            if (!para.input.deepks_pair)
+            {
+                return;
+            }
+            std::string &base = para.input.deepks_pair_base;
+            std::string &target = para.input.deepks_pair_target;
+            base = functional_name(base);
+            target = functional_name(target);
+            const std::string active = functional_name(para.input.dft_functional);
+            if (base == "none" && target != "none")
+            {
+                base = active;
+            }
+            else if (target == "none" && base != "none")
+            {
+                target = active;
+            }
+        };
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
             if (!para.input.deepks_pair)
@@ -195,15 +215,13 @@ void ReadInput::item_deepks()
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair supports non-hybrid functionals only");
             }
-            const bool has_base = base != "none";
-            const bool has_target = target != "none";
-            if (!has_base && !has_target && para.input.deepks_scf)
+            if (base == "none" || target == "none")
             {
-                return; // Default pair: underlying functional versus its model-corrected result.
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires at least one pair functional");
             }
-            if (!has_base || !has_target)
+            if (active == "default" || active == "none" || base == "default" || target == "default")
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires deepks_pair_base and deepks_pair_target");
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires explicit XC functional names");
             }
             if (base == target)
             {
@@ -216,11 +234,6 @@ void ReadInput::item_deepks()
                 ModuleBase::WARNING_QUIT(
                     "ReadInput", "dft_functional must equal deepks_pair_base or deepks_pair_target");
             }
-            if (para.input.deepks_scf && !active_is_base)
-            {
-                ModuleBase::WARNING_QUIT(
-                    "ReadInput", "deepks_scf paired output requires dft_functional=deepks_pair_base");
-            }
         };
         this->add_item(item);
     }
@@ -231,8 +244,7 @@ void ReadInput::item_deepks()
         item.type = "String";
         item.description = "Requires libnpy and libtorch. Base functional B in E_target[rho]-E_base[rho] and "
                            "A[rho]^T(H_target[rho]-H_base[rho]). "
-                           "With deepks_scf=1, omit both pair names to compare the underlying dft_functional with its "
-                           "DeePKS-corrected result. Otherwise specify both names.";
+                           "Defaults to dft_functional when only deepks_pair_target is specified.";
         item.default_value = "None";
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_pair==true");
@@ -246,9 +258,7 @@ void ReadInput::item_deepks()
         item.type = "String";
         item.description =
             "Requires libnpy and libtorch. Target functional T in E_target[rho]-E_base[rho] and "
-            "A[rho]^T(H_target[rho]-H_base[rho]). With "
-            "deepks_scf=1 and both pair names omitted, the target is the underlying dft_functional plus the loaded "
-            "DeePKS model. An explicit named pair excludes the active model from both reference operators.";
+            "A[rho]^T(H_target[rho]-H_base[rho]). Defaults to dft_functional when only deepks_pair_base is specified.";
         item.default_value = "None";
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_pair==true");

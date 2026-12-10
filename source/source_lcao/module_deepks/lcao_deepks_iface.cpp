@@ -884,50 +884,24 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
     const hamilt::HContainer<double> &base_hr = *ld->pair_hr[0];
     const hamilt::HContainer<double> &target_hr = *ld->pair_hr[1];
     const int nlocal = pv.para_2d().nrglb();
-    const bool model_pair = DeePKS_domain::uses_model_pair(inp);
     torch::Tensor dot_base;
     torch::Tensor dot_target;
     hamilt::HContainer<double> correction(&pv);
-    if (!model_pair)
+    if (inp.deepks_grad)
     {
-        if (inp.deepks_grad)
-        {
-            DeePKS_domain::cal_phialpha_hamilt_proj<double>(
-                nlocal, ucell.nat, ld->deepks_param, ld->phialpha, base_hr, ucell, orb, pv, grid, dot_base);
-            DeePKS_domain::cal_phialpha_hamilt_proj<double>(
-                nlocal, ucell.nat, ld->deepks_param, ld->phialpha, target_hr, ucell, orb, pv, grid, dot_target);
-        }
-        if (!inp.deepks_grad && inp.deepks_v_delta != 0)
-        {
-            correction.add_value_union(target_hr, 1.0);
-            correction.add_value_union(base_hr, -1.0);
-        }
+        DeePKS_domain::cal_phialpha_hamilt_proj<double>(
+            nlocal, ucell.nat, ld->deepks_param, ld->phialpha, base_hr, ucell, orb, pv, grid, dot_base);
+        DeePKS_domain::cal_phialpha_hamilt_proj<double>(
+            nlocal, ucell.nat, ld->deepks_param, ld->phialpha, target_hr, ucell, orb, pv, grid, dot_target);
     }
-    else
+    if (!inp.deepks_grad && inp.deepks_v_delta != 0)
     {
-        const int mmax = 2 * ld->deepks_param.lmaxd + 1;
-        dot_base = torch::zeros({ld->deepks_param.inlmax, mmax, mmax}, torch::kFloat64);
-        dot_target = torch::zeros_like(dot_base);
+        correction.add_value_union(target_hr, 1.0);
+        correction.add_value_union(base_hr, -1.0);
     }
     DeePKS_domain::PairLabelSample state = DeePKS_domain::build_pair_label_sample<TK, double>(
         nlocal, ucell.nat, kv.kvec_d, ucell, orb, pv, grid, dm, *ld, dot_target, dot_base, inp.deepks_grad);
-    double energy = (ld->pair_energy[1] - ld->pair_energy[0]) * LCAO_deepks_io::Ry2Hartree;
-    double model_energy = 0.0;
-    if (model_pair || (step.after_scf && inp.deepks_scf))
-    {
-        model_energy =
-            model_pair ? DeePKS_domain::project_model_gradient(state, *ld)
-                       : DeePKS_domain::cal_model_gradient(ld->model_deepks, state.descriptor, state.model_gradient);
-    }
-    if (model_pair)
-    {
-        energy = model_energy;
-        if (!inp.deepks_grad && inp.deepks_v_delta != 0)
-        {
-            DeePKS_domain::build_model_hr(
-                state.model_gradient, state.gevdm, ld->phialpha, ucell, orb, pv, grid, correction);
-        }
-    }
+    const double energy = (ld->pair_energy[1] - ld->pair_energy[0]) * LCAO_deepks_io::Ry2Hartree;
     const bool unfinished = step.after_scf && !step.converged;
     const int iter = step.after_scf ? -1 : step.electronic_step;
     const std::string &output_dir =
@@ -1042,7 +1016,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
     const double unit_scale = 1.0; // Pair energies are already in Hartree.
     LCAO_deepks_io::save_npy_e(energy, energy_file, rank, ofs_running, unit_scale);
 
-    if (step.after_scf && step.converged && (inp.deepks_grad || model_pair) && (inp.cal_force || inp.cal_stress))
+    if (step.after_scf && step.converged && inp.deepks_grad && (inp.cal_force || inp.cal_stress))
     {
         const DeePKS_domain::ForceStressLabelOperators operators = DeePKS_domain::build_force_stress_operators<TK>(
             ucell, orb, pv, grid, kv.kvec_d, *ld, state.gevdm, inp.cal_force, inp.cal_stress, rank);
@@ -1050,7 +1024,6 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
         {
             ld->fs_labels.force_operator = operators.force;
             ld->fs_labels.stress_operator = operators.stress;
-            ld->fs_labels.model_gradient = state.model_gradient;
             if (inp.deepks_grad && inp.cal_force)
             {
                 ld->fs_labels.force_metric = operators.force.transpose(0, 1).mm(operators.force);
@@ -1071,10 +1044,11 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
             DeePKS_domain::check_pdm(deepks_param, state.pdm);
             DeePKS_domain::check_descriptor(deepks_param, ucell, output_dir, state.descriptor_blocks, rank);
         }
-        double E_delta = 2.0 * model_energy;
+        torch::Tensor model_gradient;
+        double E_delta = 2.0 * DeePKS_domain::cal_model_gradient(ld->model_deepks, state.descriptor, model_gradient);
         DeePKS_domain::cal_edelta_gedm(
             ucell.nat, deepks_param, ld->model_deepks, E_delta, state.descriptor_blocks, state.pdm, ld->gedm,
-            state.model_gradient, state.gevdm);
+            model_gradient, state.gevdm);
 
         if (step.converged)
         {

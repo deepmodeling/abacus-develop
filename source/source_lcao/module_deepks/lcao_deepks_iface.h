@@ -6,6 +6,7 @@
 #include "lcao_deepks.h"
 #include "source_base/complexmatrix.h"
 #include "source_base/matrix.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_lcao/hamilt_lcao.h"
 
 template <typename TK, typename TR>

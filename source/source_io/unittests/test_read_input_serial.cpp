@@ -503,6 +503,9 @@ TEST_F(InputTest, ValidateDeepksPairSelection)
             continue;
         }
         const ModuleIO::Input_Item &item = entry.second;
+        item.reset_value(item, param);
+        EXPECT_EQ(param.inp.deepks_pair_base, "lda");
+        EXPECT_EQ(param.inp.deepks_pair_target, "pbe");
         EXPECT_NO_THROW(item.check_value(item, param));
         assign("dft_functional", "lda");
         EXPECT_NO_THROW(item.check_value(item, param));
@@ -519,7 +522,7 @@ TEST_F(InputTest, ValidateDeepksPairSelection)
         EXPECT_THROW(item.check_value(item, param), std::runtime_error);
         assign("deepks_equiv", "0");
         assign("deepks_scf", "1");
-        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        EXPECT_NO_THROW(item.check_value(item, param));
         assign("deepks_scf", "0");
         for (const std::string &labels : {"0", "2"})
         {
@@ -529,17 +532,35 @@ TEST_F(InputTest, ValidateDeepksPairSelection)
         assign("deepks_out_labels", "1");
         assign("deepks_pair_base", "none");
         assign("deepks_pair_target", "none");
-        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
-        assign("deepks_pair_target", "pbe");
-        assign("deepks_pair_base", "PbE");
+        item.reset_value(item, param);
         EXPECT_THROW(item.check_value(item, param), std::runtime_error);
         assign("deepks_scf", "1");
-        assign("deepks_pair_base", "None");
-        assign("deepks_pair_target", "NONE");
-        EXPECT_NO_THROW(item.check_value(item, param));
-        assign("deepks_pair_target", "PBE");
         EXPECT_THROW(item.check_value(item, param), std::runtime_error);
         assign("deepks_scf", "0");
+
+        assign("deepks_pair_target", "LDA");
+        item.reset_value(item, param);
+        EXPECT_EQ(param.inp.deepks_pair_base, "pbe");
+        EXPECT_EQ(param.inp.deepks_pair_target, "lda");
+        EXPECT_NO_THROW(item.check_value(item, param));
+        assign("deepks_pair_base", "LDA");
+        assign("deepks_pair_target", "NONE");
+        item.reset_value(item, param);
+        EXPECT_EQ(param.inp.deepks_pair_base, "lda");
+        EXPECT_EQ(param.inp.deepks_pair_target, "pbe");
+        EXPECT_NO_THROW(item.check_value(item, param));
+
+        assign("deepks_pair_base", "none");
+        item.reset_value(item, param);
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_pair_base", "PbE");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_pair_base", "lda");
+        assign("dft_functional", "default");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("dft_functional", "pbe");
+        assign("deepks_pair_base", "default");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
         assign("deepks_pair_base", "lda");
         for (const std::string &hybrid : {"HSE", "pbe0", "HYB_GGA_XC_B3LYP"})
         {

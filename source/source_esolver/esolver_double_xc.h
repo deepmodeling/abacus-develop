@@ -32,7 +32,7 @@ class ESolver_DoubleXC : public ESolver_KS_LCAO<TK, TR>
   private:
     Charge chr_pair_;
     std::unique_ptr<elecstate::ElecStateLCAO<TK>> pelec_pair_;
-    std::string density_functional_;
+    std::string kinetic_density_functional_;
     std::vector<std::string> functionals_;
 };
 } // namespace ModuleESolver

@@ -33,4 +33,3 @@
 33_NO_KP_deepks_grad
 34_NO_KP_deepks_pair
 35_NO_KP_deepks_direct
-36_NO_KP_deepks_model_pair

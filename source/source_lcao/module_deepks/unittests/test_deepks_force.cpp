@@ -47,7 +47,8 @@ void test_deepks<T>::check_f_delta_and_stress_delta()
     DeePKS_domain::PairLabelSample sample;
     sample.descriptor = torch::cat(descriptor, 0).reshape({ucell.nat, ld.deepks_param.des_per_atom});
     DeePKS_domain::cal_gevdm(ucell.nat, ld.deepks_param, ld.pdm, sample.gevdm);
-    const double energy = DeePKS_domain::project_model_gradient(sample, ld);
+    torch::Tensor model_gradient;
+    const double energy = DeePKS_domain::cal_model_gradient(ld.model_deepks, sample.descriptor, model_gradient);
     EXPECT_NEAR(energy, 0.5 * ld.E_delta, 1e-12);
     const DeePKS_domain::ForceStressLabelOperators operators = DeePKS_domain::build_force_stress_operators<T>(
         ucell, ORB, ParaO, Test_Deepks::GridD, kv.kvec_d, ld, sample.gevdm, true, true, 0);
@@ -59,7 +60,7 @@ void test_deepks<T>::check_f_delta_and_stress_delta()
     EXPECT_FALSE(stress_label_only.force.defined());
     EXPECT_TRUE(torch::equal(force_only.force, operators.force));
     EXPECT_TRUE(torch::equal(stress_label_only.stress, operators.stress));
-    const torch::Tensor force = operators.force.mv(sample.model_gradient).reshape({ucell.nat, 3});
+    const torch::Tensor force = operators.force.mv(model_gradient).reshape({ucell.nat, 3});
     for (int atom = 0; atom < ucell.nat; ++atom)
     {
         for (int axis = 0; axis < 3; ++axis)
@@ -67,7 +68,7 @@ void test_deepks<T>::check_f_delta_and_stress_delta()
             EXPECT_NEAR(force[atom][axis].template item<double>(), 0.5 * fvnl_dalpha(atom, axis), 1e-10);
         }
     }
-    const torch::Tensor stress_label = operators.stress.mv(sample.model_gradient);
+    const torch::Tensor stress_label = operators.stress.mv(model_gradient);
     int component = 0;
     for (int i = 0; i < 3; ++i)
     {

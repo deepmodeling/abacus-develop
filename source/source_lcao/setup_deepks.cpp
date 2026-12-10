@@ -116,27 +116,18 @@ void DeePKS_domain::write_forces(
             return;
         }
         const ModuleBase::OmpThreadGuard thread_guard;
-        const bool model_pair = DeePKS_domain::uses_model_pair(inp);
         const torch::Tensor &op = labels.force_operator;
-        if ((inp.deepks_grad || model_pair) && !op.defined())
+        if (inp.deepks_grad && !op.defined())
         {
             return;
         }
-        torch::Tensor correction;
-        if (model_pair)
+        torch::Tensor correction = torch::empty({fcs.nr, 3}, torch::kFloat64);
+        for (int i = 0; i < fcs.nr; ++i)
         {
-            correction = torch::matmul(op, labels.model_gradient).reshape({fcs.nr, 3});
-        }
-        else
-        {
-            correction = torch::empty({fcs.nr, 3}, torch::kFloat64);
-            for (int i = 0; i < fcs.nr; ++i)
+            for (int j = 0; j < 3; ++j)
             {
-                for (int j = 0; j < 3; ++j)
-                {
-                    correction.data_ptr<double>()[3 * i + j] =
-                        LCAO_deepks_io::Ry2Hartree * (labels.force[1](i, j) - labels.force[0](i, j));
-                }
+                correction.data_ptr<double>()[3 * i + j] =
+                    LCAO_deepks_io::Ry2Hartree * (labels.force[1](i, j) - labels.force[0](i, j));
             }
         }
         torch::Tensor value = correction;
@@ -183,28 +174,19 @@ void DeePKS_domain::write_stress(
             return;
         }
         const ModuleBase::OmpThreadGuard thread_guard;
-        const bool model_pair = DeePKS_domain::uses_model_pair(inp);
         const torch::Tensor &op = labels.stress_operator;
-        if ((inp.deepks_grad || model_pair) && !op.defined())
+        if (inp.deepks_grad && !op.defined())
         {
             return;
         }
-        torch::Tensor correction;
-        if (model_pair)
+        torch::Tensor correction = torch::empty({6}, torch::kFloat64);
+        int index = 0;
+        for (int i = 0; i < 3; ++i)
         {
-            correction = torch::matmul(op, labels.model_gradient).reshape({6});
-        }
-        else
-        {
-            correction = torch::empty({6}, torch::kFloat64);
-            int index = 0;
-            for (int i = 0; i < 3; ++i)
+            for (int j = i; j < 3; ++j)
             {
-                for (int j = i; j < 3; ++j)
-                {
-                    correction.data_ptr<double>()[index++] =
-                        LCAO_deepks_io::Ry2Hartree * omega * (labels.stress[1](i, j) - labels.stress[0](i, j));
-                }
+                correction.data_ptr<double>()[index++] =
+                    LCAO_deepks_io::Ry2Hartree * omega * (labels.stress[1](i, j) - labels.stress[0](i, j));
             }
         }
         torch::Tensor value = correction;

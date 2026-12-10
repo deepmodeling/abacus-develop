@@ -3,11 +3,7 @@
 
 #ifdef __MLALGO
 #include "source_base/matrix.h"
-#include "source_basis/module_ao/orb_read.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
-#include "source_cell/module_neighbor/sltk_grid_driver.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
-#include <torch/torch.h>
 
 // break the circular dependency of HamiltLCAO
 namespace hamilt
@@ -50,18 +46,6 @@ void get_h_tot(const Parallel_Orbitals& pv,
                const int nlocal,
                const int nks,
                const char matrix_type); // 'H' for H(k), 'S' for S(k)
-// Form the model correction in internal Ry without constructing the dense A.
-template <typename TR>
-void build_model_hr(
-    const torch::Tensor &model_gradient,
-    const std::vector<torch::Tensor> &gevdm,
-    const std::vector<hamilt::HContainer<double> *> &phialpha,
-    const UnitCell &ucell,
-    const LCAO_Orbitals &orb,
-    const Parallel_Orbitals &pv,
-    const Grid_Driver &grid,
-    hamilt::HContainer<TR> &hr);
-
 } // namespace DeePKS_domain
 #endif
 #endif

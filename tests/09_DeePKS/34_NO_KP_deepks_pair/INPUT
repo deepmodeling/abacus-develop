@@ -39,4 +39,3 @@ deepks_out_freq_elec  2
 
 dft_functional    pbe
 deepks_pair_base  lda
-deepks_pair_target pbe

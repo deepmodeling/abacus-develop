@@ -9,33 +9,6 @@
 #include "lcao_deepks_io.h"
 #include "source_base/omp_thread_guard.h"
 
-#include <algorithm>
-#include <cctype>
-
-namespace
-{
-std::string functional_name(std::string value)
-{
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return std::tolower(c); });
-    return value;
-}
-} // namespace
-
-bool DeePKS_domain::uses_model_pair(const Input_para &inp)
-{
-    return inp.deepks_scf && functional_name(inp.deepks_pair_base) == "none" &&
-           functional_name(inp.deepks_pair_target) == "none";
-}
-
-std::vector<std::string> DeePKS_domain::pair_functionals(const Input_para &inp)
-{
-    if (uses_model_pair(inp))
-    {
-        return {inp.dft_functional};
-    }
-    return {functional_name(inp.deepks_pair_base), functional_name(inp.deepks_pair_target)};
-}
-
 template <typename TK>
 DeePKS_domain::ForceStressLabelOperators DeePKS_domain::build_force_stress_operators(
     const UnitCell &ucell,
@@ -189,25 +162,6 @@ DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample(
     ModuleBase::timer::end("DeePKS_domain", "build_pair_label_sample");
     return state;
 }
-
-template <typename TK>
-double DeePKS_domain::project_model_gradient(PairLabelSample &sample, LCAO_Deepks<TK> &ld)
-{
-    const ModuleBase::OmpThreadGuard thread_guard;
-    const double energy = cal_model_gradient(ld.model_deepks, sample.descriptor, sample.model_gradient);
-    if (sample.metric.defined())
-    {
-        sample.projection = torch::matmul(sample.metric, sample.model_gradient)
-                                .reshape(sample.descriptor.sizes())
-                                .detach()
-                                .contiguous();
-    }
-    return energy;
-}
-
-template double DeePKS_domain::project_model_gradient<double>(DeePKS_domain::PairLabelSample &, LCAO_Deepks<double> &);
-template double DeePKS_domain::project_model_gradient<std::complex<double>>(
-    DeePKS_domain::PairLabelSample &, LCAO_Deepks<std::complex<double>> &);
 
 template DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample<double, double>(
     const int,

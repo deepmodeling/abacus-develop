@@ -9,7 +9,6 @@
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
-#include "source_io/module_parameter/input_parameter.h"
 
 #include <ostream>
 #include <string>
@@ -26,9 +25,6 @@ struct PairLabelStep
     bool after_scf;
 };
 
-bool uses_model_pair(const Input_para &inp);
-std::vector<std::string> pair_functionals(const Input_para &inp);
-
 // Same-density Hamiltonian and force/stress operators for deepks_pair.
 struct PairLabelSample
 {
@@ -38,7 +34,6 @@ struct PairLabelSample
     std::vector<torch::Tensor> gevdm;
     torch::Tensor metric;
     torch::Tensor projection;
-    torch::Tensor model_gradient;
 };
 
 struct ForceStressLabelOperators
@@ -69,11 +64,6 @@ void write_pair_property(
     const bool gradient_labels,
     const int rank,
     std::ostream &ofs_running);
-
-// Evaluate the loaded model at the sample descriptor, returning Hartree energy
-// and replacing the projection by M * dE_model/dd. Does not update SCF gedm.
-template <typename TK>
-double project_model_gradient(PairLabelSample &sample, LCAO_Deepks<TK> &ld);
 
 // Build raw M=A^T A and b=A^T DeltaH from same-density, Hartree projections.
 template <typename TK, typename TR>

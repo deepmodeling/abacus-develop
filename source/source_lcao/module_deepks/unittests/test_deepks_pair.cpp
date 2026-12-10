@@ -48,26 +48,6 @@ TEST(DeepksPair, FilenameIdentifiesEachElectronicState)
     EXPECT_EQ(get_filename("etot", "/output/", 2, -1, false), "/output/deepks_energy");
 }
 
-TEST(DeepksPair, FunctionalRolesDoNotFollowTheScfSide)
-{
-    Input_para inp;
-    inp.deepks_pair_base = "LDA";
-    inp.deepks_pair_target = "PBE";
-    inp.dft_functional = "LDA";
-    const std::vector<std::string> expected = {"lda", "pbe"};
-    EXPECT_EQ(DeePKS_domain::pair_functionals(inp), expected);
-    inp.dft_functional = "PBE";
-    EXPECT_EQ(DeePKS_domain::pair_functionals(inp), expected);
-    EXPECT_FALSE(DeePKS_domain::uses_model_pair(inp));
-
-    inp.deepks_pair_base = "none";
-    inp.deepks_pair_target = "NONE";
-    inp.deepks_scf = true;
-    EXPECT_TRUE(DeePKS_domain::uses_model_pair(inp));
-    const std::vector<std::string> model_functionals = {"PBE"};
-    EXPECT_EQ(DeePKS_domain::pair_functionals(inp), model_functionals);
-}
-
 TEST_F(GradientLabels, WritesMetricAndProjectionWithoutUnitRescaling)
 {
     // Includes a zero column and signed values: do not assume full rank.

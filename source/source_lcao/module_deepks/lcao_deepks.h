@@ -18,7 +18,6 @@ struct DeePKSForceStressLabels
     torch::Tensor stress_operator;
     torch::Tensor force_metric;
     torch::Tensor stress_metric;
-    torch::Tensor model_gradient;
 #endif
 };
 
