@@ -6,11 +6,25 @@
 namespace DFTU_BASE
 {
 
-void prepare_mixing_dftu_pw(const int iter, Plus_U_Base &dftu, Charge_Mixing &chgmix)
+bool should_project_occ_pw(const int iter, const int istep, const int init_occ_mat)
+{
+    return init_occ_mat != 2 && !(iter == 1 && istep == 0);
+}
+
+void prepare_mixing_dftu_pw(const int iter, const int istep, const UnitCell &ucell,
+                           Plus_U_Base &dftu, Charge_Mixing &chgmix)
 {
     if (iter == 1 && dftu.has_occ_mixer())
     {
         dftu.occ_mixer().allocate_mixing_history(chgmix.get_mixing(), chgmix.get_uom_mdata());
+    }
+    if (should_project_occ_pw(iter, istep, dftu.get_init_occ_mat()))
+    {
+        dftu.occmat().copy_to_save(ucell, dftu.get_l_channel_vec());
+        if (dftu.has_occ_mixer())
+        {
+            dftu.occ_mixer().begin_iter(dftu.occmat());
+        }
     }
 }
 
@@ -51,7 +65,7 @@ void iter_init_dftu_pw(
             ucell, nspin, dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
             dftu.get_uterm_mat(), dftu.energy_ref());
     }
-    else if (!first_scf_step)
+    else if (should_project_occ_pw(iter, istep, dftu.get_init_occ_mat()))
     {
         // No occupation matrix exists before the first projection, so the
         // matrix can only be accumulated from psi on later electronic steps.

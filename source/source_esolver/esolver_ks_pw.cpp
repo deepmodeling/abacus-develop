@@ -226,7 +226,7 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
         iter, iter_limit, this->p_chgmix, *this->inp_);
     if (this->inp_->dft_plus_u)
     {
-        DFTU_BASE::prepare_mixing_dftu_pw(iter, *this->dftu_, *this->p_chgmix);
+        DFTU_BASE::prepare_mixing_dftu_pw(iter, istep, ucell, *this->dftu_, *this->p_chgmix);
         const bool rearm_restart = this->dftu_->prepare_uramping(iter, mixing_restarted, mag_converged, std::cout);
         if (rearm_restart)
         {

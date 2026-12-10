@@ -389,7 +389,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     const int iter_limit = this->scf_iter_limit(istep);
     const bool mixing_restarted = module_charge::chgmixing_ks_lcao(
         iter, iter_limit, this->p_chgmix, *this->inp_);
-    module_dm::prepare_mixing_dmr(*this->dmat.dm, *this->p_chgmix, mixing_restarted, this->inp_->mixing_dmr);
+    module_dm::prepare_mixing_dmr(
+        *this->dmat.dm, *this->p_chgmix, mixing_restarted, this->inp_->mixing_restart, this->inp_->mixing_dmr);
     if (this->inp_->dft_plus_u)
     {
         // LCAO retains its existing policy: no DeltaSpin gate on U advancement.
@@ -483,7 +484,6 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
         this->p_hamilt->refresh();
     }
 
-    module_dm::save_mixing_dmr(*this->dmat.dm, *this->p_chgmix, this->inp_->mixing_restart, this->inp_->mixing_dmr);
 }
 
 template <typename TK, typename TR>

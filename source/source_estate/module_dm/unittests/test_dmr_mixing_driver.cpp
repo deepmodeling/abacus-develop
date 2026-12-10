@@ -43,20 +43,20 @@ void check_mixing_driver()
     Charge_Mixing charge;
     charge.set_mixing(cfg, &grid, &grid, omega, tpiba);
     charge.init_mixing();
-    module_dm::prepare_mixing_dmr(dm, charge, false, true);
+    module_dm::prepare_mixing_dmr(dm, charge, false, 0.01, true);
     EXPECT_EQ(charge.get_dmr_mdata().length, 0u);
-    module_dm::prepare_mixing_dmr(dm, charge, true, false);
+    module_dm::prepare_mixing_dmr(dm, charge, true, 0.01, false);
     EXPECT_EQ(charge.get_dmr_mdata().length, 0u);
-    module_dm::prepare_mixing_dmr(dm, charge, true, true);
+    module_dm::prepare_mixing_dmr(dm, charge, true, 0.01, true);
     EXPECT_EQ(charge.get_dmr_mdata().length, 2u);
     dm.get_dmr_ptr(1)->get_wrapper()[0] = 2.0;
-    module_dm::save_mixing_dmr(dm, charge, 0.01, true);
+    module_dm::prepare_mixing_dmr(dm, charge, false, 0.01, true);
     EXPECT_TRUE(dm.get_dmr_save().empty()); // Before the first restart.
     charge.mixing_restart_count = 1;
-    module_dm::save_mixing_dmr(dm, charge, 0.01, false);
-    module_dm::save_mixing_dmr(dm, charge, 0.0, true);
+    module_dm::prepare_mixing_dmr(dm, charge, false, 0.01, false);
+    module_dm::prepare_mixing_dmr(dm, charge, false, 0.0, true);
     EXPECT_TRUE(dm.get_dmr_save().empty());
-    module_dm::save_mixing_dmr(dm, charge, 0.01, true);
+    module_dm::prepare_mixing_dmr(dm, charge, false, 0.01, true);
     ASSERT_EQ(dm.get_dmr_save().size(), 2u);
     EXPECT_DOUBLE_EQ(dm.get_dmr_save()[0][0], 2.0);
     dm.get_dmr_ptr(1)->get_wrapper()[0] = 6.0;
@@ -91,7 +91,7 @@ void check_mixing_driver()
     EXPECT_TRUE(charge.has_equal_history(charge.get_dmr_mdata()));
     EXPECT_EQ(rho.ndim_history, 0);
     EXPECT_EQ(charge.get_dmr_mdata().ndim_history, 0);
-    module_dm::prepare_mixing_dmr(dm, charge, true, true);
+    module_dm::prepare_mixing_dmr(dm, charge, true, 0.01, true);
     EXPECT_EQ(charge.get_dmr_mdata().length, 2u);
     module_dm::finish_mixing_dmr(dm, charge, 0.01, true);
     EXPECT_DOUBLE_EQ(dm.get_dmr_ptr(1)->get_wrapper()[0], 3.75);

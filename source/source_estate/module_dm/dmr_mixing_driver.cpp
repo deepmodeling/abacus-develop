@@ -10,6 +10,7 @@ void prepare_mixing_dmr(
     DensityMatrix<TK, double> &dm,
     Charge_Mixing &chgmix,
     const bool mixing_restarted,
+    const double mixing_restart,
     const bool mixing_dmr)
 {
     if (mixing_restarted && mixing_dmr)
@@ -17,15 +18,6 @@ void prepare_mixing_dmr(
         const int nnr = dm.get_dmr_ptr(1)->get_nnr();
         init_mixing_dmr(chgmix.get_mixing(), chgmix.get_dmr_mdata(), nnr, chgmix.get_mixing_config());
     }
-}
-
-template <typename TK>
-void save_mixing_dmr(
-    DensityMatrix<TK, double> &dm,
-    const Charge_Mixing &chgmix,
-    const double mixing_restart,
-    const bool mixing_dmr)
-{
     if (mixing_restart > 0 && mixing_dmr && chgmix.mixing_restart_count > 0)
     {
         dm.save_dmr();
@@ -71,20 +63,12 @@ template void prepare_mixing_dmr(
     DensityMatrix<double, double> &,
     Charge_Mixing &,
     bool,
+    double,
     bool);
 template void prepare_mixing_dmr(
     DensityMatrix<std::complex<double>, double> &,
     Charge_Mixing &,
     bool,
-    bool);
-template void save_mixing_dmr(
-    DensityMatrix<double, double> &,
-    const Charge_Mixing &,
-    double,
-    bool);
-template void save_mixing_dmr(
-    DensityMatrix<std::complex<double>, double> &,
-    const Charge_Mixing &,
     double,
     bool);
 template void finish_mixing_dmr(

@@ -13,11 +13,6 @@ void prepare_mixing_dmr(
     DensityMatrix<TK, double> &dm,
     Charge_Mixing &chgmix,
     bool mixing_restarted,
-    bool mixing_dmr);
-template <typename TK>
-void save_mixing_dmr(
-    DensityMatrix<TK, double> &dm,
-    const Charge_Mixing &chgmix,
     double mixing_restart,
     bool mixing_dmr);
 template <typename TK>

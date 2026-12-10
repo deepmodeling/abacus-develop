@@ -82,11 +82,6 @@ void cal_occ_pw(
     double &energy_u)
 {
     ModuleBase::timer::start("Plus_U_Base", "cal_occ_pw");
-    occmat.copy_to_save(cell, l_channel);
-    if (occ_mixer != nullptr)
-    {
-        occ_mixer->begin_iter(occmat);
-    }
     occmat.zero(cell, l_channel);
 
     if (device == "cpu")
