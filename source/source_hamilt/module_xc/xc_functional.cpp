@@ -67,6 +67,16 @@ void XC_Functional::set_runtime_parameters(const XCFunctionalParameters &paramet
     runtime_parameters = parameters;
 }
 
+bool XC_Functional::is_tb09()
+{
+#ifdef __LIBXC
+    return use_libxc && func_id.size() == 2 && func_id.front() == XC_MGGA_X_TB09
+           && func_id.back() == XC_LDA_C_PW;
+#else
+    return false;
+#endif
+}
+
 void XC_Functional::set_xc_first_loop(const UnitCell &ucell)
 {
     ModuleBase::TITLE("XC_Functional", "set_xc_first_loop");
@@ -194,6 +204,13 @@ void XC_Functional::set_xc_type(const std::string xc_func_in)
         use_libxc = false;
     }
 #ifdef __LIBXC
+    else if (xc_func == "TB09")
+    {
+        func_id.push_back(XC_MGGA_X_TB09);
+        func_id.push_back(XC_LDA_C_PW);
+        func_type = 3;
+        use_libxc = true;
+    }
     else if (xc_func == "SCAN")
     {
         func_id.push_back(XC_MGGA_X_SCAN);

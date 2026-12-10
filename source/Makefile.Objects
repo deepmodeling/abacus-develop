@@ -501,6 +501,9 @@ OBJS_HAMILT_LCAO=hamilt_lcao.o\
     ekinetic_fs.o\
     ekinetic_dh.o\
     nonlocal.o\
+    tb09_augmentation.o\
+    tb09_sphere.o\
+    tb09_spin_projectors.o\
     nonlocal_dh.o\
     nonlocal_fs.o\
     overlap.o\
@@ -765,6 +768,7 @@ OBJS_XC=xc_functional.o\
     libxc_lda_wrap.o\
     libxc_gga_wrap.o\
     libxc_mgga_wrap.o\
+    libxc_tb09.o\
     xc_lda_exch.o\
     xc_lda_corr.o\
     xc_gga_exch.o\

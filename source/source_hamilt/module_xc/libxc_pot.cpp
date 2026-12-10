@@ -1,9 +1,12 @@
 #ifdef __LIBXC
 
 #include "libxc_abacus.h"
+#include "libxc_tb09.h"
+#include "source_base/formatter.h"
 #include "source_base/module_device/memory_op.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_estate/module_charge/charge.h"
 #include "xc_functional.h"
@@ -13,6 +16,8 @@
 
 #include <xc.h>
 
+#include <cmath>
+#include <stdexcept>
 #include <complex>
 #include <memory>
 #include <vector>
@@ -577,28 +582,37 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
     ModuleBase::matrix vofk(nspin, nrxx);
     ModuleBase::matrix voflapl(nspin, nrxx);
 
-    //----------------------------------------------------------
-    // xc_func_type is defined in Libxc package
-    // to understand the usage of xc_func_type,
-    // use can check on website, for example:
-    // https://www.tddft.org/programs/libxc/manual/libxc-5.1.x/
-    //----------------------------------------------------------
-    std::vector<xc_func_type> funcs = XC_Functional_Libxc::init_func(
-        /* func_id = */ func_id,
-        /* xc_polarized = */ (1 == nspin) ? XC_UNPOLARIZED : XC_POLARIZED,
-        /* hybrid_alpha = */ hybrid_alpha,
-        /* hse_omega = */ hse_omega);
-
-    const std::vector<double> rho = XC_Functional_Libxc::convert_rho(nspin, nrxx, chr);
+    const bool tb09 = XC_Functional::is_tb09();
+    const bool tb09_spinor = tb09 && nspin == 4;
+    const int density_spins = tb09_spinor ? 2 : nspin;
+    std::vector<double> rho;
+    if (tb09_spinor)
+    {
+        rho.resize(nrxx * nspin);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            // The pseudopotential core charge carries no spin polarization.
+            rho[ir * nspin] = chr->rho[0][ir] + chr->rho_core[ir];
+            for (int is = 1; is < nspin; ++is)
+            {
+                rho[ir * nspin + is] = chr->rho[is][ir];
+            }
+        }
+    }
+    else
+    {
+        rho = XC_Functional_Libxc::convert_rho(nspin, nrxx, chr);
+    }
     const bool need_laplacian = XC_Functional::get_need_laplacian();
     std::vector<std::vector<ModuleBase::Vector3<double>>> gdr;
     std::vector<double> lapl;
     XC_Functional_Libxc::cal_gdr_and_lapl(nspin, nrxx, rho, tpiba, chr, gdr, lapl, need_laplacian);
-    const std::vector<double> sigma = XC_Functional_Libxc::convert_sigma(gdr);
 
-    // converting kin_r
-    std::vector<double> kin_r;
-    kin_r.resize(nrxx * nspin);
+    // Libxc uses half the orbital gradient norm squared for tau.
+    std::vector<double> kin_r(nrxx * nspin);
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) schedule(static, 1024)
 #endif
@@ -609,6 +623,105 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
             kin_r[ir * nspin + is] = chr->kin_r[is][ir] / 2.0;
         }
     }
+    if (tb09 && !chr->tb09_core_tau.empty())
+    {
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            // A closed frozen shell contributes only charge in the Pauli representation.
+            const double core = chr->tb09_core_tau[ir];
+            if (nspin == 2)
+            {
+                kin_r[2*ir] += 0.5 * core;
+                kin_r[2*ir + 1] += 0.5 * core;
+            }
+            else
+            {
+                kin_r[nspin*ir] += core;
+            }
+        }
+    }
+
+    std::vector<double> sigma;
+    std::vector<std::array<double, 3>> spin_direction;
+    if (tb09_spinor)
+    {
+        auto channels = XC_Functional_Libxc::make_tb09_spin_channels(rho, gdr, lapl, kin_r);
+        rho = std::move(channels.rho);
+        sigma = std::move(channels.sigma);
+        lapl = std::move(channels.lapl);
+        kin_r = std::move(channels.tau);
+        spin_direction = std::move(channels.direction);
+    }
+    else
+    {
+        sigma = XC_Functional_Libxc::convert_sigma(gdr);
+    }
+
+    if (tb09)
+    {
+        const auto& params = XC_Functional::get_runtime_parameters().xc_exch_ext;
+        double c = 0.0;
+        if (params.empty())
+        {
+            double sum = XC_Functional_Libxc::tb09_gradient_sum(density_spins, rho, sigma);
+#ifdef __MPI
+            Parallel_Reduce::reduce_pool(sum);
+#endif
+            // Every FFT point represents the same volume, including points with zero integrand.
+            const double smooth = sum / chr->rhopw->nxyz;
+            const double one_center = chr->tb09_one_center_gradient / omega;
+            const double average = smooth + one_center;
+            if (!std::isfinite(average) || average < 0.0)
+            {
+                throw std::runtime_error(FmtCore::format("Invalid automatic TB09 c integral: grid %.12g, one-center %+.12g (bohr^-1)", smooth, one_center));
+            }
+            c = XC_Functional_Libxc::tb09_c_from_gradient(average);
+            std::cout << FmtCore::format(" TB09 c (auto) = %.12g  mean |grad rho|/rho (bohr^-1) = %.12g\n", c, average);
+            std::cout << FmtCore::format(" TB09 mean gradient terms (bohr^-1): grid %.12g  one-center %+.12g\n", smooth, one_center);
+        }
+        else
+        {
+            c = params[1];
+        }
+        chr->tb09_applied_c = c;
+        const std::vector<double> local_potential =
+            XC_Functional_Libxc::v_xc_tb09(density_spins, rho, sigma, lapl, kin_r, c);
+        if (tb09_spinor)
+        {
+            for (int ir = 0; ir < nrxx; ++ir)
+            {
+                const double v_up = local_potential[ir * density_spins];
+                const double v_down = local_potential[ir * density_spins + 1];
+                const auto pauli = XC_Functional_Libxc::tb09_pauli_potential(v_up, v_down, spin_direction[ir]);
+                for (int is = 0; is < nspin; ++is)
+                {
+                    v(is, ir) = pauli[is];
+                }
+            }
+        }
+        for (int is = 0; is < nspin; ++is)
+        {
+            for (int ir = 0; ir < nrxx; ++ir)
+            {
+                if (!tb09_spinor)
+                {
+                    v(is, ir) = local_potential[ir * nspin + is];
+                }
+                vtxc += v(is, ir) * chr->rho[is][ir];
+            }
+        }
+#ifdef __MPI
+        Parallel_Reduce::reduce_pool(vtxc);
+#endif
+        vtxc *= omega / chr->rhopw->nxyz;
+
+        // TB09 defines a multiplicative potential and has no XC energy.
+        ModuleBase::timer::end("XC_Functional_Libxc", "v_xc_meta");
+        return std::make_tuple(etxc, vtxc, std::move(v), std::move(vofk));
+    }
+
+    const int polarization = nspin == 1 ? XC_UNPOLARIZED : XC_POLARIZED;
+    std::vector<xc_func_type> funcs = XC_Functional_Libxc::init_func(func_id, polarization, hybrid_alpha, hse_omega);
 
     std::vector<double> exc(nrxx);
     std::vector<double> vrho(nrxx * nspin);

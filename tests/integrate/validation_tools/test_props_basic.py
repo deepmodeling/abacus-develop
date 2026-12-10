@@ -193,6 +193,48 @@ class ForceCollectionTest(unittest.TestCase):
             self.assertFalse((case / "result.ref.new").exists())
 
 
+class Tb09CollectionTest(unittest.TestCase):
+    def collect(self, log, extra_input=""):
+        with tempfile.TemporaryDirectory(prefix="abacus-tb09-collector-") as scratch:
+            case = Path(scratch)
+            (case / "INPUT").write_text(
+                "INPUT_PARAMETERS\ncalculation scf\ndft_functional mBJ\n" + extra_input,
+                encoding="utf-8",
+            )
+            (case / "log.txt").write_text(log, encoding="utf-8")
+            out = case / "OUT.autotest"
+            out.mkdir()
+            (out / "running_scf.log").write_text(
+                " TOTAL ATOM NUMBER = 2\n TB09 SCF converged.\nDriver atomic_world 0.01\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["bash", "-e", str(TOOLS / "catch_properties.sh"), "result.out"],
+                cwd=case, capture_output=True, text=True, check=False,
+            )
+            output = case / "result.out"
+            return result, output.read_text(encoding="utf-8") if output.exists() else ""
+
+    def test_automatic_c_uses_the_last_finite_value(self):
+        result, output = self.collect(" TB09 c (auto) = 1.2\n TB09 c (auto) = 1.39660077659e+00\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tb09cref 1.39660077659e+00\n", output)
+
+    def test_automatic_c_rejects_missing_and_invalid_values(self):
+        for value in ("", "NaN", "-Inf", "1.2invalid", "1e999"):
+            with self.subTest(value=value):
+                log = f" TB09 c (auto) = 1.2\n TB09 c (auto) = {value}\n" if value else ""
+                result, output = self.collect(log)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("TB09 automatic c is missing or nonfinite", result.stderr)
+                self.assertNotIn("tb09cref", output)
+
+    def test_fixed_c_does_not_require_an_automatic_value(self):
+        result, output = self.collect("", "xc_exch_ext 208 1.2 0\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("tb09cref", output)
+
+
 class PdosCollectionTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("numpy"), "PDOS validation requires NumPy")
     def test_missing_or_corrupt_pdos_fails_through_shell_entry(self):

@@ -11,6 +11,7 @@
 #include "source_pw/module_pwdft/dftu_base.h"         // Plus_U_Base for dftu_ member
 #include "source_pw/module_pwdft/vnl_pw.h"
 
+#include <functional>
 #include <memory> // std::unique_ptr for dftu_ member
 
 namespace ModuleESolver
@@ -75,6 +76,8 @@ class ESolver_KS : public ESolver_FP
         const int istep,
         int &iter,
         bool &conv_esolver) override;
+    void finish_density_iteration(UnitCell& ucell, int istep, int& iter, bool& converged,
+                                  const std::function<void()>& after_charge_mixing);
 
     // calculate electron density from a specific Hamiltonian with ethr
     virtual void hamilt2rho_single(

@@ -1,4 +1,5 @@
 #include "esolver_ks_lcao.h"
+#include "source_io/module_parameter/tb09_augmentation_mode.h"
 
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/module_external/blacs_connector.h"
@@ -35,10 +36,14 @@
 #include "source_io/module_output/write_orb_info.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_lcao/lcao_set.h"             // mohan add 20251111
+#include "source_lcao/module_operator_lcao/tb09_augmentation.h"
 #include "source_lcao/module_rdmft/rdmft.h"
 #include "source_lcao/module_rt/td_info.h" // TD_info for init_dm config
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_lcao/rho_tau_lcao.h"      // mohan add 20251024
 #include "source_psi/setup_psi.h"          // use Setup_Psi for deallocate_psi
+
+#include <limits>
 
 namespace ModuleESolver
 {
@@ -195,9 +200,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     // 5) For each atom, record the adjacent atoms in different cells
     // and determine the local real-space matrix layout for multi-k calculations.
     this->RA.for_2d(ucell, this->gd, this->pv, PARAM.globalv.gamma_only_local, PARAM.globalv.npol, orb_.cutoffs());
+    auto& running_log = GlobalV::ofs_running;
     if (this->inp_->out_level != "m" && !PARAM.globalv.gamma_only_local)
     {
-        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "ParaV.nnr", this->pv.nnr);
+        ModuleBase::GlobalFunc::OUT(running_log, "ParaV.nnr", this->pv.nnr);
     }
 
     // 6) initialize the Hamiltonian operators
@@ -267,6 +273,16 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
         this->dmat.dm->cal_dmr(-1);
     }
     // 12) initialize core charge and potential, and write the initial potential using output_step, mohan add 2025-03-10
+    const bool tb09 = XC_Functional::is_tb09();
+    if (tb09)
+    {
+        hamilt_lcao->setup_tb09_augmentation(*this->inp_, this->chr, running_log);
+        const hamilt::HContainer<double>& density = *this->dmat.dm->get_dmr_ptr(1);
+        const hamilt::HContainer<double>* down_density =
+            this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr;
+        hamilt_lcao->update_tb09_density(density, down_density, 1.0, 1.0, false);
+        module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
+    }
     elecstate::init_scf(
         ucell, this->Pgrid, this->sf.strucFac, this->locpp.numeric, output_step, PARAM.globalv.global_out_dir,
         *this->inp_, this->pelec);
@@ -277,7 +293,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
 #endif
 
     // 14) the electron charge density should be symmetrized
-    module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
+    if (!tb09)
+    {
+        module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
+    }
 
     // 15) update of RDMFT, added by jghan
     if (this->inp_->rdmft == true)
@@ -292,6 +311,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
 template <typename TK, typename TR>
 double ESolver_KS_LCAO<TK, TR>::cal_energy()
 {
+    if (XC_Functional::is_tb09())
+    {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     return this->pelec->f_en.etot;
 }
 
@@ -409,8 +432,10 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
         }
     }
 
-    // mohan update 2012-06-05
-    this->pelec->f_en.deband_harris = this->pelec->cal_delta_eband(ucell);
+    if (!XC_Functional::is_tb09())
+    {
+        this->pelec->f_en.deband_harris = this->pelec->cal_delta_eband(ucell);
+    }
 
     if (istep == 0 && this->inp_->init_wfc == "file")
     {
@@ -573,7 +598,10 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
 
     // 6) calculate delta energy
-    this->pelec->f_en.deband = this->pelec->cal_delta_eband(ucell);
+    if (!XC_Functional::is_tb09())
+    {
+        this->pelec->f_en.deband = this->pelec->cal_delta_eband(ucell);
+    }
 }
 
 template <typename TK, typename TR>
@@ -584,6 +612,13 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     bool &conv_esolver)
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "iter_finish");
+
+    if (XC_Functional::is_tb09() && this->inp_->calculation == "nscf")
+    {
+        const char* source = this->inp_->init_chg == "file" ? "charge and kinetic-energy densities" : "density matrix";
+        std::cout << " TB09 NSCF diagonalization completed with the frozen " << source << ".\n";
+        return;
+    }
 
     hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
@@ -631,7 +666,29 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     // charge mixing is performed, potential is updated,
     // Harris-Foulkes and Kohn-Sham energies are computed, and meta-GGA terms,
     // JSON output and density restart files are handled
-    ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
+    std::function<void()> mix_projectors;
+    if (TB09::has_one_center(this->inp_->tb09_augmentation))
+    {
+        const MixingConfig& mixing = this->p_chgmix->get_mixing_config();
+        const bool use_history = mixing.mixing_mode != "plain";
+        const bool shared_history = this->inp_->nspin == 2 && use_history;
+        const hamilt::HContainer<double>& density = *this->dmat.dm->get_dmr_ptr(1);
+        const hamilt::HContainer<double>* down_density =
+            this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr;
+        const double onsite_beta = shared_history ? 0.0 : mixing.mixing_beta;
+        const double onsite_beta_mag = shared_history ? 0.0 : mixing.mixing_beta_mag;
+        const bool use_onsite_history = use_history && !shared_history;
+        hamilt::TB09Augmentation* augmentation = hamilt_lcao->update_tb09_density(
+            density, down_density, onsite_beta, onsite_beta_mag, use_onsite_history);
+        if (shared_history && augmentation)
+        {
+            const int history = this->p_chgmix->charge_history_length();
+            mix_projectors = [this, augmentation, history] {
+                augmentation->mix_collinear_density(*this->p_chgmix, history);
+            };
+        }
+    }
+    this->finish_density_iteration(ucell, istep, iter, conv_esolver, mix_projectors);
 
     // overwrite occ_mat.txt with the latest occupation matrix and the
     // actual charge-density residual; ESolver_KS::iter_finish() above has

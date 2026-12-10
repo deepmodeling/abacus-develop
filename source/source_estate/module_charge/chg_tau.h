@@ -15,6 +15,31 @@ namespace module_charge
 namespace detail
 {
 
+// The collinear representation stores up/down, the spinor representation
+// stores (trace, mx, my, mz). The magnetic step is a scalar on spin space.
+template<class T>
+std::function<void(T*,const T*,const T*)> tau_spin_step(int nspin, int plane, double charge, double magnet)
+{
+    return [=](T* out, const T* in, const T* r)
+    {
+        for (int k = 0; k < plane; ++k)
+        {
+            if (nspin == 2)
+            {
+                const T dq = (0.5*charge) * (r[k] + r[plane+k]);
+                const T dm = (0.5*magnet) * (r[k] - r[plane+k]);
+                out[k] = in[k] + dq + dm;
+                out[plane+k] = in[plane+k] + dq - dm;
+            }
+            else
+            {
+                out[k] = in[k] + charge*r[k];
+                for (int s=1; s<nspin; ++s) out[s*plane+k] = in[s*plane+k] + magnet*r[s*plane+k];
+            }
+        }
+    };
+}
+
 /**
  * @brief Mix kinetic energy density in reciprocal space.
  *        Handles the double-grid split/merge for the smooth and
@@ -36,7 +61,8 @@ void mix_tau_recip(Charge* chr,
                    ModulePW::PW_Basis* rhodpw,
                    Base_Mixing::Mixing* mixing,
                    Base_Mixing::Mixing_Data& tau_mdata,
-                   Base_Mixing::Plain_Mixing* mixing_highf);
+                   Base_Mixing::Plain_Mixing* mixing_highf,
+                   double beta, double beta_mag);
 
 } // namespace detail
 } // namespace module_charge

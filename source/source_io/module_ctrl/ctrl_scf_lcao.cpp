@@ -1,5 +1,6 @@
 #include "ctrl_scf_lcao.h" // use ctrl_scf_lcao()
 #include "source_hamilt/module_xc/exx_info.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 
 #include "source_base/formatter.h"
 #include "source_base/fs_compat.h" // use ModuleBase::ensure_directory
@@ -12,6 +13,7 @@
 
 #include <complex>
 #include <fstream>
+#include <limits>
 
 // functions
 #include "../module_unk/berryphase.h"                          // use berryphase
@@ -708,14 +710,14 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
             ModuleBase::ensure_directory(global_mat_dir);
         }
         const bool cal_exx = exx_info.info_global.cal_exx;
-        const double etot_xc = pelec->f_en.etot;
+        const double etot = XC_Functional::is_tb09() ? std::numeric_limits<double>::quiet_NaN() : pelec->f_en.etot;
 #ifdef __EXX
         std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<double>>>>* hexxd_ptr = exx_nao.exd ? &exx_nao.exd->get_Hexxs() : nullptr;
         auto* hexxc_ptr = exx_nao.exc ? &exx_nao.exc->get_Hexxs() : nullptr;
 #endif
         ModuleIO::write_Vxc<TK, TR>(nspin,
                                     istep,
-                                    etot_xc,
+                                    etot,
                                     nlocal,
                                     drank,
                                     &pv,
@@ -750,7 +752,6 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         );
         if (inp.out_eband)
         {
-            const double etot = pelec->f_en.etot;
             ModuleIO::write_eband_terms<TK, TR>(nspin,
                                                 istep,
                                                 out_app_flag,

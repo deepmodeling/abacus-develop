@@ -108,6 +108,13 @@ class XC_Functional
 
     static void set_xc_type(const std::string xc_func_in);
 
+    static bool is_tb09();
+
+    static bool has_kinetic_potential()
+    {
+        return get_ked_flag() && !is_tb09();
+    }
+
     // Temporary adapter for legacy Potential -> PotXC -> XC evaluation globals.
     // Restores the complete selection on scope exit, including exception unwinding.
     // Scopes may nest, but must not overlap across threads: this is process-wide state.

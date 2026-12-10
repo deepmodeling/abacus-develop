@@ -23,7 +23,31 @@ run_basic_props() {
   #----------------------------
   # total energy information
   #----------------------------
-  if [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ]; then
+  if [[ ${has_scan^^} == TB09 || ${has_scan^^} == MBJ ]]; then
+    if grep -q '!FINAL_ETOT_IS' "$running_path"; then
+      echo "TB09 emitted a total energy"
+      return 1
+    fi
+    if [[ $calculation == scf ]] && ! grep -q 'TB09 SCF converged' "$running_path"; then
+      echo "TB09 SCF did not converge"
+      return 1
+    fi
+    if [[ -z $(get_input_key_value xc_exch_ext INPUT) ]]; then
+      local tb09_c
+      if ! tb09_c=$(LC_ALL=C awk '
+        $1 == "TB09" && $2 == "c" && $3 == "(auto)" && $4 == "=" { c = $5 }
+        END {
+          number = "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$"
+          if (c !~ number || sprintf("%.17g", c + 0) !~ number) exit 1
+          print c
+        }
+      ' log.txt); then
+        echo "TB09 automatic c is missing or nonfinite in log.txt" >&2
+        return 1
+      fi
+      printf 'tb09cref %s\n' "$tb09_c" >>"$props_result_file"
+    fi
+  elif [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ]; then
     etot=$(grep "ETOT_" "$running_path" | tail -1 | awk '{print $2}')
     etotperatom=$(awk 'BEGIN {x='$etot';y='$natom';printf "%.10f\n",x/y}')
     echo "etotref $etot" >> $props_result_file
