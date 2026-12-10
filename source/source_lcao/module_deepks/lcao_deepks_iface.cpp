@@ -2,6 +2,7 @@
 #include "lcao_deepks_iface.h"
 #include "deepks_pair.h"
 #include "source_base/omp_thread_guard.h"
+#include "source_base/parallel_common.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_io/module_hs/hsr_writer.h"
 
@@ -934,13 +935,18 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
 #else
         serial.add_value_union(correction, 1.0);
 #endif
-        if (rank == 0 && selection < 0)
+        if (selection < 0)
         {
             const std::string filename = get_filename("hr_delta", output_dir, 1, iter, unfinished) + ".csr";
-            const std::string representation = "DeePKS label; energy unit: Hartree";
-            const bool written = ModuleIO::write_hcontainer_csr(
-                filename, &ucell, 15, &serial, step.ionic_step, false, 0, 1, "H", representation, 0.0, false, true,
-                LCAO_deepks_io::Ry2Hartree, 1e-14);
+            bool written = true;
+            if (rank == 0)
+            {
+                const std::string representation = "DeePKS label; energy unit: Hartree";
+                written = ModuleIO::write_hcontainer_csr(
+                    filename, &ucell, 15, &serial, step.ionic_step, false, 0, 1, "H", representation, 0.0, false, true,
+                    LCAO_deepks_io::Ry2Hartree, 1e-14);
+            }
+            Parallel_Common::bcast_bool(written);
             if (!written)
             {
                 const std::string message = "Failed to write " + filename;
