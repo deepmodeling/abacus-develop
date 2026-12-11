@@ -3,7 +3,6 @@
 #include "source_base/parallel_global.h" // for MPI
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
-#include "source_estate/elecstate_pw.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_hsolver/diag_comm_info.h"
 #include "source_hsolver/diago_iter_assist.h"
@@ -74,7 +73,7 @@ void HSolverLIP<T>::solve(HSOperator<T>& op,       // ESolver_KS_PW::p_hamilt be
     {
         if (this->use_uspp)
         {
-            reinterpret_cast<elecstate::ElecStatePW<T>*>(pes)->cal_becsum(psi);
+            pes->cal_becsum(psi);
         }
         ModuleBase::timer::end("HSolverLIP", "solve");
         return;

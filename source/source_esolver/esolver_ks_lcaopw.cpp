@@ -16,7 +16,7 @@
 #include "source_base/global_variable.h"
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/parallel_comm.h"
-#include "source_estate/elecstate_pw.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_hsolver/diag_comm_info.h"
 #include "source_hsolver/diago_iter_assist.h"

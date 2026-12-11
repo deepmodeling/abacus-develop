@@ -8,10 +8,6 @@ list(
   elecstate_exx.cpp
   elecstate_print.cpp
   elecstate_tools.cpp
-  elecstate_pw.cpp
-  uspp_density.cpp
-  elecstate_pw_sdft.cpp
-  elecstate_pw_cal_tau.cpp
   makov_payne.cpp
   charge_moments.cpp
   pcc_0d.cpp

@@ -617,3 +617,88 @@ TEST_F(TestHSolverPW, PwUsesInputIterationBudget)
     }
     Assist::PW_DIAG_NMAX = previous;
 }
+
+TEST_F(TestHSolverPW, SkipChargeUsppDispatchesVirtualCalBecsum)
+{
+    class SpyElecState : public elecstate::ElecState
+    {
+      public:
+        int becsum_double_calls = 0;
+        int becsum_float_calls = 0;
+        int rho_double_calls = 0;
+        int rho_float_calls = 0;
+
+        void cal_becsum(const psi::Psi<std::complex<double>>& /*psi*/) override
+        {
+            ++becsum_double_calls;
+        }
+        void cal_becsum(const psi::Psi<std::complex<float>>& /*psi*/) override
+        {
+            ++becsum_float_calls;
+        }
+        void psiToRho(const psi::Psi<std::complex<double>>& /*psi*/) override
+        {
+            ++rho_double_calls;
+        }
+        void psiToRho(const psi::Psi<std::complex<float>>& /*psi*/) override
+        {
+            ++rho_float_calls;
+        }
+    };
+
+    K_Vectors klist;
+    SpyElecState spy;
+    spy.ekb.create(1, 2);
+    spy.wg.create(1, 2);
+    spy.klist = &klist;
+    spy.skip_weights = true;
+    spy.pot = new elecstate::Potential;
+
+    // 1. HSolverPW::solve with nks = 0 exercises post-diagonalization dispatch
+    // without requiring k-point kinetic-energy tables.
+    pwbk.nks = 0;
+    psi_test_cd.resize(1, 2, 3);
+    std::ostringstream log_pw;
+    hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_CPU> hs_pw_uspp(
+        &pwbk, "nscf", "pw", "cg", true, 1, Assist::SCF_ITER, Assist::PW_DIAG_NMAX,
+        Assist::PW_DIAG_THR, Assist::need_subspace, 0, false, 4, "hard", 0, 0);
+    hs_pw_uspp.solve(hamilt_test_d, psi_test_cd, &spy, spy.ekb.c, 0, 1, log_pw, true);
+    EXPECT_EQ(spy.becsum_double_calls, 1);
+    EXPECT_EQ(spy.rho_double_calls, 0);
+
+    hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_CPU> hs_pw_ncpp(
+        &pwbk, "nscf", "pw", "cg", false, 1, Assist::SCF_ITER, Assist::PW_DIAG_NMAX,
+        Assist::PW_DIAG_THR, Assist::need_subspace, 0, false, 4, "hard", 0, 0);
+    hs_pw_ncpp.solve(hamilt_test_d, psi_test_cd, &spy, spy.ekb.c, 0, 1, log_pw, true);
+    EXPECT_EQ(spy.becsum_double_calls, 1);
+    EXPECT_EQ(spy.rho_double_calls, 0);
+
+    hs_pw_ncpp.solve(hamilt_test_d, psi_test_cd, &spy, spy.ekb.c, 0, 1, log_pw, false);
+    EXPECT_EQ(spy.becsum_double_calls, 1);
+    EXPECT_EQ(spy.rho_double_calls, 1);
+
+    // 2. HSolverLIP::solve with use_uspp=true and skip_charge=true dispatches cal_becsum.
+    pwbk.nks = 1;
+    psi_test_cf.resize(1, 2, 3);
+    psi::Psi<std::complex<float>> transform_cf;
+    transform_cf.resize(1, 3, 3);
+    for (int iband = 0; iband < transform_cf.get_nbands(); ++iband)
+    {
+        for (int ibasis = 0; ibasis < transform_cf.get_nbasis(); ++ibasis)
+        {
+            const float diag_shift = (iband == ibasis) ? 10.0f : 0.0f;
+            const float value = static_cast<float>(iband * transform_cf.get_nbasis() + ibasis + 1) + diag_shift;
+            transform_cf.get_pointer()[iband * transform_cf.get_nbasis() + ibasis] = std::complex<float>(value, 0.0f);
+        }
+    }
+#ifdef __MPI
+    const hsolver::diag_comm_info diag_comm(MPI_COMM_SELF, 0, 1);
+#else
+    const hsolver::diag_comm_info diag_comm(0, 1);
+#endif
+    std::ostringstream log_lip;
+    hsolver::HSolverLIP<std::complex<float>> hs_lip_uspp(&pwbk, true, "pw", "nscf", spy.ekb.nc);
+    hs_lip_uspp.solve(hamilt_test_f, psi_test_cf, &spy, transform_cf, diag_comm, log_lip, true);
+    EXPECT_EQ(spy.becsum_float_calls, 1);
+    EXPECT_EQ(spy.rho_float_calls, 0);
+}

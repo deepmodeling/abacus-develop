@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "source_base/parallel_comm.h"
-#include "source_estate/elecstate_pw.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_hsolver/hsolver_pw.h"
 #include "source_hsolver/unittests/hsolver_pw_sup.h"
 #include "source_hsolver/unittests/hsolver_supplementary_mock.h"
@@ -91,6 +91,39 @@ template void diago_hs_para<std::complex<float>>(
     const int block_size);
 
 } // namespace hsolver
+
+namespace elecstate
+{
+
+template <typename T, typename Device>
+ElecStatePW<T, Device>::ElecStatePW(
+    ModulePW::PW_Basis_K* wfc_basis_in,
+    Charge* chg_in,
+    K_Vectors* pkv_in,
+    UnitCell* ucell_in,
+    pseudopot_cell_vnl* ppcell_in,
+    ModulePW::PW_Basis* rhopw_in,
+    ModulePW::PW_Basis_Big* bigpw_in)
+    : basis(wfc_basis_in)
+{
+}
+
+template <typename T, typename Device> ElecStatePW<T, Device>::~ElecStatePW() {}
+
+template <typename T, typename Device> void ElecStatePW<T, Device>::psiToRho(const psi::Psi<T, Device>& psi) {}
+
+template <typename T, typename Device> void ElecStatePW<T, Device>::cal_tau(const psi::Psi<T, Device>& psi) {}
+
+template <typename T, typename Device> void ElecStatePW<T, Device>::cal_becsum(const psi::Psi<T, Device>& psi) {}
+
+template class ElecStatePW<std::complex<float>, base_device::DEVICE_CPU>;
+template class ElecStatePW<std::complex<double>, base_device::DEVICE_CPU>;
+#if ((defined __CUDA) || (defined __ROCM))
+template class ElecStatePW<std::complex<float>, base_device::DEVICE_GPU>;
+template class ElecStatePW<std::complex<double>, base_device::DEVICE_GPU>;
+#endif
+
+} // namespace elecstate
 
 template <> void elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU>::init_rho_data() {}
 
