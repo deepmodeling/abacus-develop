@@ -28,12 +28,6 @@
 namespace hamilt
 {
 template <typename T, typename Device>
-std::vector<typename GetTypeReal<T>::type> OperatorEXXPW<T, Device>::fock_div = {};
-
-template <typename T, typename Device>
-std::vector<typename GetTypeReal<T>::type> OperatorEXXPW<T, Device>::erfc_div = {};
-
-template <typename T, typename Device>
 OperatorEXXPW<T, Device>::OperatorEXXPW(
     const int *isk_in,
     const ModulePW::PW_Basis_K *wfcpw_in,
@@ -108,28 +102,9 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     rhopw_dev->setuptransform();
     rhopw_dev->collect_local_pw();
 
-    std::vector<std::map<std::string, std::string>> param_fock =
-        this->coulomb_param[Conv_Coulomb_Pot_K::Coulomb_Type::Fock];
-    for (std::map<std::string, std::string> param : param_fock)
-    {
-        fock_div.push_back(exx_divergence(
-            Conv_Coulomb_Pot_K::Coulomb_Type::Fock, 0.0, kv, wfcpw, rhopw_dev, tpiba, gamma_extrapolation,
-            ucell->omega));
-    }
-    std::vector<std::map<std::string, std::string>> param_erfc =
-        this->coulomb_param[Conv_Coulomb_Pot_K::Coulomb_Type::Erfc];
-    for (std::map<std::string, std::string> param : param_erfc)
-    {
-        double correction = 0.0;
-        if (param.at("singularity_correction") == "gygi")
-        {
-            const double omega = std::stod(param.at("omega"));
-            correction = exx_divergence(
-                Conv_Coulomb_Pot_K::Coulomb_Type::Erfc, omega, kv, wfcpw, rhopw_dev, tpiba, gamma_extrapolation,
-                ucell->omega);
-        }
-        erfc_div.push_back(correction);
-    }
+    cal_exx_divs(
+        coulomb_param, *source_points_, *wfcpw, *rhopw_dev, source_basis_->gk_ecut, ecut_exx_, gamma_extrapolation,
+        ucell->omega, nspin_, my_rank_, my_pool_, &fock_div_, &erfc_div_);
 
 } // end of constructor
 
@@ -263,25 +238,9 @@ void OperatorEXXPW<T, Device>::set_source(
     source_points_ = owned_source_points_.get();
     wg = &owned_source_weights_;
     psi = source_psi;
-    // Cache the Gygi-Baldereschi auxiliary correction on the frozen source mesh, rather than
-    // the independent target path. Limits keeps this correction at zero.
-    const std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string, std::string>>>::iterator
-        screened = coulomb_param.find(Conv_Coulomb_Pot_K::Coulomb_Type::Erfc);
-    if (screened != coulomb_param.end())
-    {
-        for (std::size_t i = 0; i < screened->second.size(); ++i)
-        {
-            const std::map<std::string, std::string> &param = screened->second[i];
-            erfc_div[i] = 0.0;
-            if (param.at("singularity_correction") == "gygi")
-            {
-                const double omega = std::stod(param.at("omega"));
-                erfc_div[i] = exx_divergence(
-                    Conv_Coulomb_Pot_K::Coulomb_Type::Erfc, omega, source_points_, source_basis_, rhopw_dev, tpiba,
-                    gamma_extrapolation, ucell->omega);
-            }
-        }
-    }
+    cal_exx_divs(
+        coulomb_param, *source_points_, *wfcpw, *rhopw_dev, source_basis_->gk_ecut, ecut_exx_, gamma_extrapolation,
+        ucell->omega, nspin_, my_rank_, my_pool_, &fock_div_, &erfc_div_);
     q_points.clear();
     first_iter = false;
 }
@@ -308,7 +267,7 @@ void OperatorEXXPW<T, Device>::act_op(
     std::vector<int> q_points = get_q_points(this->ik);
     int nk_fac = nspin_ == 2 ? 2 : 1;
     int nk = source_basis_->nks / nk_fac;
-    const Real nqs = q_points.size();
+    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
 
     maybe_setup_exx_grid();
     // psi_nk in real space for all bands once per ik, reused over (iq, m)
@@ -319,7 +278,7 @@ void OperatorEXXPW<T, Device>::act_op(
         const int iq_nospin = iq % nk;
         get_exx_potential<Real, Device>(
             source_points_, wfcpw, rhopw_dev, pot, tpiba, gamma_extrapolation, ucell->omega, this->ik, iq_nospin, false,
-            this->coulomb_param);
+            this->coulomb_param, fock_div_, erfc_div_);
         for (int m_iband = 0; m_iband < psi.get_nbands(); m_iband++)
         {
             // occupation of the source state (m, iq), not of the target k-point
@@ -340,7 +299,7 @@ void OperatorEXXPW<T, Device>::act_op(
             }
 
             // full accumulation weight, hybrid_alpha included
-            const Real factor = this->hybrid_alpha * wg_mqb_real / source_points_->wk[iq] / nqs;
+            const Real factor = this->hybrid_alpha * wg_mqb_real / spin_deg;
             apply_fock_all_bands(nbands, nbasis, iq, factor, tmhpsi);
 
         } // end of m_iband
@@ -371,6 +330,7 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
     setmem_complex_op()(psi_mq_real, 0, wfcpw->nrxx);
     int nqs = kv->get_nkstot_nospin();
     int nspin_fac = nspin_ == 2 ? 2 : 1;
+    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
 
     maybe_setup_exx_grid();
     // psi_nk in real space for all bands once per ik, reused over (iq, m);
@@ -386,7 +346,7 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
         // for \psi_nk, get the pw of iq and band m
         get_exx_potential<Real, Device>(
             kv, wfcpw, rhopw_dev, pot, tpiba, gamma_extrapolation, ucell->omega, this->ik, iq, false,
-            this->coulomb_param);
+            this->coulomb_param, fock_div_, erfc_div_);
 
         // decide which pool does the iq belong to
         int iq_pool = kv->para_k.whichpool[iq];
@@ -397,10 +357,9 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
             iq_loc_spin += wfcpw->nks / nspin_fac;
         }
 
-        // occupation row and k weight of the source k-point, fetched from the
-        // pool that owns it in a single broadcast
+        // Weighted occupations from the pool owning the source k point.
         const int nb = psi.get_nbands();
-        const int occupation_count = nb + 1;
+        const int occupation_count = nb;
         std::vector<double> occ_q(occupation_count);
         if (iq_pool == my_pool_)
         {
@@ -408,14 +367,12 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
             {
                 occ_q[m] = (*wg)(iq_loc_spin, m);
             }
-            occ_q[nb] = kv->wk[iq_loc_spin];
         }
 #ifdef __MPI
         const int source_rank = kv->para_k.get_startpro_pool(iq_pool);
         Parallel_Common::bcast_dev<double, base_device::DEVICE_CPU>(
             occ_q.data(), occupation_count, MPI_COMM_WORLD, source_rank);
 #endif
-        const Real wk_q = occ_q[nb];
 
         for (int m_iband = 0; m_iband < nb; m_iband++)
         {
@@ -434,9 +391,7 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
             Parallel_Common::bcast_dev<T, Device>(psi_mq_real, grid_size, KP_WORLD, iq_pool);
 #endif
 
-            // k weight of the source k-point (identical to wk[this->ik] on the
-            // uniform k-grids without symmetry reduction this scheme assumes)
-            const Real factor = this->hybrid_alpha * wg_mqb / wk_q / nqs;
+            const Real factor = this->hybrid_alpha * wg_mqb / spin_deg;
             if (has_kpoint)
             {
                 apply_fock_all_bands(nbands, nbasis, iq, factor, tmhpsi);
@@ -1010,6 +965,8 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(const OperatorEXXPW<T_in, Device_in> *op
     this->wfcpw = op->wfcpw;
     this->source_basis_ = op->source_basis_;
     this->source_points_ = op->source_points_;
+    this->fock_div_ = op->fock_div_;
+    this->erfc_div_ = op->erfc_div_;
     this->rhopw = op->rhopw;
     this->rhopw_dev = op->rhopw_dev;
     this->psi = op->psi;
@@ -1063,6 +1020,7 @@ double OperatorEXXPW<T, Device>::cal_exx_energy_op(psi::Psi<T, Device> *ppsi_) c
         return 0.0;
     }
     const int nk_fac = nspin_ == 2 ? 2 : 1;
+    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
     const int nb = psi.get_nbands();
     const int nbasis = psi_.get_nbasis();
     const int npw = rhopw_dev->npw;
@@ -1101,7 +1059,6 @@ double OperatorEXXPW<T, Device>::cal_exx_energy_op(psi::Psi<T, Device> *ppsi_) c
         {
             ModuleBase::WARNING_QUIT("OperatorEXXPW", "nspin == 4 not supported");
         }
-        const double nqs = q_points_ik.size();
         const int nk = wfcpw->nks / nk_fac;
 
         for (int iq : q_points_ik)
@@ -1109,7 +1066,7 @@ double OperatorEXXPW<T, Device>::cal_exx_energy_op(psi::Psi<T, Device> *ppsi_) c
             const int iq_nospin = iq % nk;
             get_exx_potential<Real, Device>(
                 kv, wfcpw, rhopw_dev, pot, tpiba, gamma_extrapolation, ucell->omega, ik, iq_nospin, false,
-                this->coulomb_param);
+                this->coulomb_param, fock_div_, erfc_div_);
             for (int m_iband = 0; m_iband < nb; m_iband++)
             {
                 const double wg_iqb_real = (*wg)(iq, m_iband);
@@ -1135,10 +1092,8 @@ double OperatorEXXPW<T, Device>::cal_exx_energy_op(psi::Psi<T, Device> *ppsi_) c
                         {
                             continue;
                         }
-                        // pure occupations f = wg / wk; divide by the q-mesh
-                        // size nqs to apply the uniform q-point BZ weight, and
-                        // by wk[ik] to convert wg(ik) into the occupation.
-                        const double exx_weight = wg_iqb_real / nqs * wg_ikb_real / kv->wk[ik];
+                        // Both states carry their BZ weight; exchange couples one spin channel.
+                        const double exx_weight = wg_iqb_real * wg_ikb_real / spin_deg;
                         Eexx_ik_real += exx_cal_energy_op<T, Device>()(pair_density(n_iband), pot, exx_weight, npw);
                     }
                 }

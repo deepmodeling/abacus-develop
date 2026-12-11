@@ -1,11 +1,14 @@
 #include "source_base/global_function.h"
 #include "source_base/tool_quit.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 #include "read_input.h"
 #include "read_input_tool.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <iostream>
+#include <string>
 
 namespace ModuleIO
 {
@@ -816,11 +819,28 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.type = "Boolean";
         item.description = R"(Whether to use the ACE method (https://doi.org/10.1021/acs.jctc.6b00092) to accelerate the calculation the Fock exchange matrix. Should be set to true most of the time.
 * True: Use the ACE method to calculate the Fock exchange operator.
-* False: Use the traditional method to calculate the Fock exchange operator.)";
+* False: Use the traditional method to calculate the Fock exchange operator.
+
+ACE relies on a negative semidefinite exchange operator. Negative occupations can violate this property and cause the Cholesky factorization to fail, so `smearing_method=mp` and `smearing_method=mp2` are incompatible with ACE.)";
         item.default_value = "True";
         item.unit = "";
         item.set_availability("exx_separate_loop==true");
         read_sync_bool(input.exxace);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const Input_para& input = para.inp;
+            if (input.basis_type != "pw" || !input.exxace || !input.exx_separate_loop)
+            {
+                return;
+            }
+            std::string functional = input.dft_functional;
+            std::transform(functional.begin(), functional.end(), functional.begin(), [](unsigned char c) { return std::tolower(c); });
+            if (xc_uses_exact_exchange(functional) && (input.smearing_method == "mp" || input.smearing_method == "mp2"))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput",
+                    "PW ACE requires nonnegative occupations, smearing_method mp and mp2 are incompatible.");
+            }
+        };
         this->add_item(item);
     }
     {
