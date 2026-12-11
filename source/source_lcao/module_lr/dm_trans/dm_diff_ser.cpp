@@ -243,14 +243,20 @@ namespace LR
                     for (int i = 0;i < nocc;++i)
                         for (int a = 0;a < nvirt;++a)
                         {
-                            for (int b = 0;b < nvirt;++b)
-                                dm_diff[iks].data<T>()[nu * naos + mu]
-                                += c.get_pointer()[(nocc + a) * naos + mu] * X_istate[start + i * nvirt + a]
-                                * get_conj(c.get_pointer()[(nocc + b) * naos + nu] * X_istate[start + i * nvirt + b]);
-                            for (int j = 0;j < nocc;++j)
-                                dm_diff[iks].data<T>()[nu * naos + mu]
-                                -= c.get_pointer()[i * naos + mu] * X_istate[start + i * nvirt + a]
-                                * get_conj(c.get_pointer()[j * naos + nu] * X_istate[start + j * nvirt + a]);
+                            const T virtual_mu = c.get_pointer()[(nocc + a) * naos + mu]
+                                                 * X_istate[start + i * nvirt + a];
+                            for (int b = 0; b < nvirt; ++b)
+                            {
+                                const T virtual_nu = c.get_pointer()[(nocc + b) * naos + nu]
+                                                     * X_istate[start + i * nvirt + b];
+                                dm_diff[iks].data<T>()[nu * naos + mu] += virtual_mu * get_conj(virtual_nu);
+                            }
+                            const T occupied_mu = c.get_pointer()[i * naos + mu] * X_istate[start + i * nvirt + a];
+                            for (int j = 0; j < nocc; ++j)
+                            {
+                                const T occupied_nu = c.get_pointer()[j * naos + nu] * X_istate[start + j * nvirt + a];
+                                dm_diff[iks].data<T>()[nu * naos + mu] -= occupied_mu * get_conj(occupied_nu);
+                            }
                         }
                     if (renorm_k)
                         dm_diff[iks].data<T>()[nu * naos + mu] /= (double)nk;

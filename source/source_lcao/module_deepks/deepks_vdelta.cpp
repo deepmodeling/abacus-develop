@@ -51,8 +51,10 @@ void DeePKS_domain::cal_e_delta_band(const std::vector<std::vector<TK>>& dm,
                 {
                     for (int ik = 0; ik < nks / nspin; ik++)
                     {
-                        e_delta_band_tmp += std::real(std::conj(dm[ik + is * nks / nspin][nu * pv->para_2d().nrloc() + mu])
-                                                     * V_delta[ik][iic]);
+                        const int iks = ik + is * nks / nspin;
+                        const int dm_index = nu * pv->para_2d().nrloc() + mu;
+                        const std::complex<double> term = std::conj(dm[iks][dm_index]) * V_delta[ik][iic];
+                        e_delta_band_tmp += term.real();
                     }
                 }
             }

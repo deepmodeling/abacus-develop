@@ -152,8 +152,8 @@ TEST_F(DMTest, dmk_from_psi_nspin1)
             {
                 for (int j = 0; j < paraV->ncol; j++)
                 {
-                    // Column-major storage of P(i,j).
-                    EXPECT_EQ(ptr[j * paraV->nrow + i], is + ik * i + j);
+                    // std::cout << ptr[i*paraV->ncol+j] << " ";
+                    EXPECT_EQ(ptr[i * paraV->ncol + j], is + ik * i + j);
                 }
             }
         }

@@ -488,7 +488,7 @@ namespace ModuleSymmetry
         const char notrans = 'N';
         const std::complex<double> one(1.0, 0.0);
         const std::complex<double> zero(0.0, 0.0);
-        const std::complex<double> weight(1.0 / kstar_size, 0.0);
+        const std::complex<double> weight = 1.0 / kstar_size;
         const int nbasis = pv.nrglb();
         const int i1 = 1;
         const std::vector<std::complex<double>>& rotation = this->Ms_[ik_ibz].at(isym);

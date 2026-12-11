@@ -42,7 +42,9 @@ void DeePKS_domain::cal_o_delta(const std::vector<TH>& dm_hl,
                     }
                     for (int is = 0; is < nspin; is++)
                     {
-                        o_delta_tmp += std::real(std::conj(dm_hl[ik + is * nks / nspin](nu, mu)) * h_delta[ik][iic]);
+                        const int iks = ik + is * nks / nspin;
+                        const std::complex<double> term = std::conj(dm_hl[iks](nu, mu)) * h_delta[ik][iic];
+                        o_delta_tmp += term.real();
                     }
                 }
             }

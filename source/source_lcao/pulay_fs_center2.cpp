@@ -35,9 +35,9 @@ void PulayForceStress::cal_pulay_fs(
                                         * static_cast<std::size_t>(pv.para_2d().ncloc())
                                         + static_cast<std::size_t>(nu);
                 double sum = 0.0;
-                for (int is = 0; is < nspin; ++is) 
-                { 
-                    sum += dm.get_dmk(is + 1, 0, mu, nu);
+                for (int is = 1; is <= nspin; ++is)
+                {
+                    sum += dm.get_dmk(is, 0, mu, nu);
                 }
                 if (isforce)
                 {

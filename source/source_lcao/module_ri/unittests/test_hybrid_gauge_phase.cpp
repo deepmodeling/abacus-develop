@@ -158,9 +158,12 @@ TEST(HybridGaugePhase, ImageRelabelCommutesWithOrdinaryFrameConversion)
     const std::complex<double> uj = coefficient_phase(bj);
     // The canonical AO kernel transforms as u_i conj(u_j).
     const std::complex<double> stored_old = ci * std::conj(cj);
-    const std::complex<double> stored_new = (ui * ci) * std::conj(uj * cj);
-    EXPECT_NEAR(std::abs(stored_new - ui * stored_old * std::conj(uj)), 0.0, 1e-14);
-    EXPECT_GT(std::abs(stored_new - std::conj(ui) * stored_old * uj), 1e-3);
+    const std::complex<double> shifted_j = uj * cj;
+    const std::complex<double> stored_new = (ui * ci) * std::conj(shifted_j);
+    const std::complex<double> phase_error = stored_new - ui * stored_old * std::conj(uj);
+    const std::complex<double> reversed_error = stored_new - std::conj(ui) * stored_old * uj;
+    EXPECT_NEAR(std::abs(phase_error), 0.0, 1e-14);
+    EXPECT_GT(std::abs(reversed_error), 1e-3);
 
     const double k_delta = k_phase.x * delta.x + k_phase.y * delta.y + k_phase.z * delta.z;
     const std::complex<double> density_ratio = ui * std::conj(uj);
