@@ -174,9 +174,9 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
                     int dRz = 0;
                     if (std::is_same<TK, std::complex<double>>::value)
                     {
-                        dRx = dR1.x - dR2.x;
-                        dRy = dR1.y - dR2.y;
-                        dRz = dR1.z - dR2.z;
+                        dRx = dR2.x - dR1.x;
+                        dRy = dR2.y - dR1.y;
+                        dRz = dR2.z - dR1.z;
                     }
                     ModuleBase::Vector3<double> dR(dRx, dRy, dRz);
 
@@ -190,7 +190,7 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
                         if (std::is_same<TK, std::complex<double>>::value)
                         {
                             const double arg
-                                = -(kvec_d[ik] * ModuleBase::Vector3<double>(dR1 - dR2)) * ModuleBase::TWO_PI;
+                                = -(kvec_d[ik] * ModuleBase::Vector3<double>(dR2 - dR1)) * ModuleBase::TWO_PI;
                             kphase = std::complex<double>(cos(arg), sin(arg));
                         }
                         TK* kphase_ptr = reinterpret_cast<TK*>(&kphase);

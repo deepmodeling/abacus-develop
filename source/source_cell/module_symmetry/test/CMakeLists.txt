@@ -17,7 +17,7 @@ addtest(
 addtest(
   TARGET MODULE_CELL_SYMMETRY_rho_soc
   LIBS parameter base ${math_libs} device symmetry
-  SOURCES symm_rho_soc_test.cpp
+  SOURCES ../unittests/test_symm_rho_soc.cpp
           ${ABACUS_SOURCE_DIR}/source_estate/module_dm/density_matrix.cpp
           ${ABACUS_SOURCE_DIR}/source_estate/module_dm/dmr_gamma.cpp
           ${ABACUS_SOURCE_DIR}/source_estate/module_dm/dm_tools.cpp

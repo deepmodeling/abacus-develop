@@ -28,7 +28,7 @@ void DeePKS_domain::cal_e_delta_band(const std::vector<std::vector<TK>>& dm,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_e_delta_band");
     ModuleBase::timer::start("DeePKS_domain", "cal_e_delta_band");
-    TK e_delta_band_tmp = TK(0);
+    double e_delta_band_tmp = 0.0;
     for (int i = 0; i < PARAM.globalv.nlocal; ++i)
     {
         for (int j = 0; j < PARAM.globalv.nlocal; ++j)
@@ -51,15 +51,16 @@ void DeePKS_domain::cal_e_delta_band(const std::vector<std::vector<TK>>& dm,
                 {
                     for (int ik = 0; ik < nks / nspin; ik++)
                     {
-                        e_delta_band_tmp += dm[ik + is * nks / nspin][nu * pv->para_2d().nrloc() + mu]
-                                            * V_delta[ik][iic];
+                        const int iks = ik + is * nks / nspin;
+                        const int dm_index = nu * pv->para_2d().nrloc() + mu;
+                        const std::complex<double> term = std::conj(dm[iks][dm_index]) * V_delta[ik][iic];
+                        e_delta_band_tmp += term.real();
                     }
                 }
             }
         }
     }
-    const double* e_delta_band_ptr = reinterpret_cast<const double*>(&e_delta_band_tmp);
-    e_delta_band = e_delta_band_ptr[0]; // real part in complex case
+    e_delta_band = e_delta_band_tmp;
 #ifdef __MPI
     Parallel_Reduce::reduce_all(e_delta_band);
 #endif

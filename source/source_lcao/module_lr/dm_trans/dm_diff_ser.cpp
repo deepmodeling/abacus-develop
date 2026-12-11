@@ -156,19 +156,15 @@ namespace LR
         const std::complex<double>& alpha = std::complex<double>(1.0, 0.0))
     {
         char transa = 'N';
-        char transb = 'T';
+        char transb = 'C';
         const std::complex<double> beta(add ? 1.0 : 0.0, 0.0);
-        // take conjugate of A
-        std::vector<std::complex<double>> A_conj(nrow * ncol);
-        for (int i = 0; i < A_conj.size(); ++i)
-            A_conj[i] = std::conj(A[i]);
         BlasConnector::gemm_cm(transa,
             transb,
             nrow,
             nrow,
             ncol,
             alpha,
-            A_conj.data(),
+            A,
             nrow,
             A,
             nrow,
@@ -205,7 +201,7 @@ namespace LR
             CvX(c.get_pointer(), X_istate + start, naos, nocc, nvirt, cvx.data<T>());
             // 2. C_occ * X^T
             CoXT(c.get_pointer(), X_istate + start, naos, nocc, nvirt, coxt.data<T>());
-            // 3. cvx*cvx^T + coxt*coxt^T
+            // 3. cvx*cvx^H - coxt*coxt^H
             AAT(cvx.data<T>(), naos, nocc, dm_diff[iks].data<T>(), false, renorm_k ? (T)(1.0 / (double)nk) : (T)1.0);
             AAT(coxt.data<T>(), naos, nvirt, dm_diff[iks].data<T>(), true, renorm_k ? (T)(-1.0 / (double)nk) : (T)(-1.0));
         }
@@ -247,14 +243,20 @@ namespace LR
                     for (int i = 0;i < nocc;++i)
                         for (int a = 0;a < nvirt;++a)
                         {
-                            for (int b = 0;b < nvirt;++b)
-                                dm_diff[iks].data<T>()[nu * naos + mu]
-                                += get_conj(c.get_pointer()[(nocc + a) * naos + mu] * X_istate[start + i * nvirt + a])
-                                * c.get_pointer()[(nocc + b) * naos + nu] * X_istate[start + i * nvirt + b];
-                            for (int j = 0;j < nocc;++j)
-                                dm_diff[iks].data<T>()[nu * naos + mu]
-                                -= get_conj(c.get_pointer()[i * naos + mu] * X_istate[start + i * nvirt + a])
-                                * c.get_pointer()[j * naos + nu] * X_istate[start + j * nvirt + a];
+                            const T virtual_mu = c.get_pointer()[(nocc + a) * naos + mu]
+                                                 * X_istate[start + i * nvirt + a];
+                            for (int b = 0; b < nvirt; ++b)
+                            {
+                                const T virtual_nu = c.get_pointer()[(nocc + b) * naos + nu]
+                                                     * X_istate[start + i * nvirt + b];
+                                dm_diff[iks].data<T>()[nu * naos + mu] += virtual_mu * get_conj(virtual_nu);
+                            }
+                            const T occupied_mu = c.get_pointer()[i * naos + mu] * X_istate[start + i * nvirt + a];
+                            for (int j = 0; j < nocc; ++j)
+                            {
+                                const T occupied_nu = c.get_pointer()[j * naos + nu] * X_istate[start + j * nvirt + a];
+                                dm_diff[iks].data<T>()[nu * naos + mu] -= occupied_mu * get_conj(occupied_nu);
+                            }
                         }
                     if (renorm_k)
                         dm_diff[iks].data<T>()[nu * naos + mu] /= (double)nk;

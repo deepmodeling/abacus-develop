@@ -152,9 +152,9 @@ void ModuleIO::write_current(
                         // std::cout<<"mu: "<< mu <<" nu: "<< nu << std::endl;
                         //  std::cout<<"dm2d1_real: "<< dm2d1_real << " dm2d1_imag: "<< dm2d1_imag << std::endl;
                         // std::cout<<"rvz: "<< rvz.real() << " " << rvz.imag() << std::endl;
-                        local_current[0] -= dm2d1.real() * rvx.real() - dm2d1.imag() * rvx.imag();
-                        local_current[1] -= dm2d1.real() * rvy.real() - dm2d1.imag() * rvy.imag();
-                        local_current[2] -= dm2d1.real() * rvz.real() - dm2d1.imag() * rvz.imag();
+                        local_current[0] -= (std::conj(dm2d1) * rvx).real();
+                        local_current[1] -= (std::conj(dm2d1) * rvy).real();
+                        local_current[2] -= (std::conj(dm2d1) * rvz).real();
                     } // end kk
                 } // end jj
             } // end cb
@@ -349,9 +349,9 @@ void ModuleIO::write_current_eachk(
                                 // std::cout<<"mu: "<< mu <<" nu: "<< nu << std::endl;
                                 // std::cout<<"dm2d1_real: "<< dm2d1_real << " dm2d1_imag: "<< dm2d1_imag << std::endl;
                                 // std::cout<<"rvz: "<< rvz.real() << " " << rvz.imag() << std::endl;
-                                local_current_ik[0] -= dm2d1.real() * rvx.real() - dm2d1.imag() * rvx.imag();
-                                local_current_ik[1] -= dm2d1.real() * rvy.real() - dm2d1.imag() * rvy.imag();
-                                local_current_ik[2] -= dm2d1.real() * rvz.real() - dm2d1.imag() * rvz.imag();
+                                local_current_ik[0] -= (std::conj(dm2d1) * rvx).real();
+                                local_current_ik[1] -= (std::conj(dm2d1) * rvy).real();
+                                local_current_ik[2] -= (std::conj(dm2d1) * rvz).real();
                             } // end kk
                         } // end jj
                     } // end cb

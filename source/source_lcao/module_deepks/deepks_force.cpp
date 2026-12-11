@@ -109,9 +109,9 @@ void DeePKS_domain::cal_f_delta(const UnitCell& ucell,
                 int dRz = 0;
                 if (std::is_same<TK, std::complex<double>>::value) // for multi-k
                 {
-                    dRx = dR1.x - dR2.x;
-                    dRy = dR1.y - dR2.y;
-                    dRz = dR1.z - dR2.z;
+                    dRx = dR2.x - dR1.x;
+                    dRy = dR2.y - dR1.y;
+                    dRz = dR2.z - dR1.z;
                 }
                 ModuleBase::Vector3<double> dR(dRx, dRy, dRz);
                 const double* dm_current = dmr->find_matrix(ibt1, ibt2, dR.x, dR.y, dR.z)->get_pointer();

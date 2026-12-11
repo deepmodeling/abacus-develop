@@ -1432,17 +1432,15 @@ TEST_F(DMKTest, DenseBufferIndexSelectsLayout) {
     EXPECT_EQ(ModuleIO::dense_buffer_index(1, 2, 3, /*column_major=*/true), 7u);
 }
 
-// The header must state the conj-first element convention, and read_dmk must
-// transparently skip that comment line when the file is read back.
-TEST_F(DMKTest, HeaderStatesConjFirstConvention) {
+// Verify both the current layout and the explicitly labelled transposed legacy format.
+TEST_F(DMKTest, CanonicalAndLegacyElementConventions) {
     const int nspin = 1;
     const int nk = 1;
     const int nlocal = 2;
     Parallel_Blkcyclic pv;
     init_pv(nlocal, pv);
 
-    // Non-symmetric complex probe: a conj-last (i.e. transposed) read of the
-    // Hermitian-interpreted body would flip the off-diagonal imaginary signs.
+    // A nonsymmetric probe distinguishes transposition from element-wise conjugation.
     const std::vector<std::complex<double>> probe
         = {std::complex<double>(1.0, 0.0), std::complex<double>(2.0, 3.0),
            std::complex<double>(4.0, 5.0), std::complex<double>(6.0, 0.0)};
@@ -1466,7 +1464,7 @@ TEST_F(DMKTest, HeaderStatesConjFirstConvention) {
                               std::istreambuf_iterator<char>());
         ifs.close();
         EXPECT_THAT(str, testing::HasSubstr(
-            "# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j"));
+            "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)"));
     }
 
     // The '#' comment line inside the header must not disturb the round trip.
@@ -1474,6 +1472,28 @@ TEST_F(DMKTest, HeaderStatesConjFirstConvention) {
     EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/true, out_dir,
                                    /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
     expect_dmk_eq(dmk_read, dmk);
+
+    // Re-label the same payload as an older record. Its representation
+    // must be transposed exactly once on the IO rank before redistribution.
+    if (on_io_rank())
+    {
+        const std::string filename = out_dir + "dmk1_nao.txt";
+        std::ifstream input(filename.c_str());
+        std::string record((std::istreambuf_iterator<char>(input)), {});
+        input.close();
+        const std::string current = "c_n,i * conj(c_n,j)";
+        const std::size_t pos = record.find(current);
+        if (pos != std::string::npos)
+        {
+            record.replace(pos, current.size(), "conj(c_n,i) * c_n,j");
+            std::ofstream output(filename.c_str());
+            output << record;
+        }
+    }
+    ASSERT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, true, out_dir, 0, 0, dmk_read, ofs_log));
+    std::vector<std::vector<std::complex<double>>> expected;
+    fill_local_dmk({probe[0], probe[2], probe[1], probe[3]}, nlocal, pv, expected);
+    expect_dmk_eq(dmk_read, expected);
 
     if (on_io_rank())
     {

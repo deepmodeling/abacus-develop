@@ -190,8 +190,7 @@ TEST(RhogSymmetrySoc, GroupInvariance)
 // ---------------------------------------------------------------------------
 // Coupling test (nonzero m_y): the spin-density rotation W=spin_so3 used by psymmg_soc for the
 // grid symmetrization MUST agree with the SU(2) rotation of the physical spinor state followed by
-// the REAL xyz_to_updown extraction (which reads the conj-first stored DM, DM=conj(P), and
-// uses the bare +Im(ud)-Im(du)). This test now calls the actual xyz_to_updown rather than a
+// the physical density-kernel Pauli extraction. It calls xyz_to_updown rather than a
 // local re-implementation, so the grid-rotation and DM-extraction conventions cannot drift apart
 // silently (it fails on the #7664 m_y flip). The self-referential GroupInvariance test above
 // cannot catch this because it uses the same wspin as its own oracle.
@@ -203,12 +202,6 @@ using cd = std::complex<double>;
 ModuleSymmetry::SpinRotation::Su2 block_from_pauli(double r0, double mx, double my, double mz)
 {
     return {cd(r0 + mz, 0.0), cd(mx, -my), cd(mx, my), cd(r0 - mz, 0.0)};
-}
-// The runtime stores the DM conj-first (DM = conj(P), dm_from_psi); this is what xyz_to_updown
-// actually consumes. Given a physical block P, the stored block is its element-wise conjugate.
-ModuleSymmetry::SpinRotation::Su2 stored_dm_from_phys(const ModuleSymmetry::SpinRotation::Su2& P)
-{
-    return {std::conj(P[0]), std::conj(P[1]), std::conj(P[2]), std::conj(P[3])};
 }
 // call the REAL xyz_to_updown on a 2x2 stored-DM block; return (m_x, m_y, m_z)
 ModuleBase::Vector3<double> real_extract(const ModuleSymmetry::SpinRotation::Su2& Dstored)
@@ -242,9 +235,9 @@ TEST(RhogSymmetrySoc, SpinConventionCoupling)
         EXPECT_NEAR(Wgrid.e33, Wpauli.e33, TOL) << "g=" << g;
 
         // (2) End-to-end with the REAL xyz_to_updown, exactly the runtime data flow:
-        //   physical block P(m) --conj--> stored DM (conj-first) --xyz_to_updown--> grid m.
+        //   physical block P(m) --xyz_to_updown--> grid m.
         //   Rotate the PHYSICAL block by the spinor SU(2) U (U P U^dagger, i.e. the physical state
-        //   rotation), conj to the stored block, extract again -> m'. psymmg_soc rotates the grid
+        //   rotation), then extract again -> m'. psymmg_soc rotates the grid
         //   components with Wgrid=spin_so3, so we must have  m' == Wgrid * m.  This catches any
         //   mismatch (e.g. the #7664 m_y flip) between xyz_to_updown and spin_so3.
         for (const auto& m : mtest)
@@ -252,8 +245,8 @@ TEST(RhogSymmetrySoc, SpinConventionCoupling)
             const ModuleSymmetry::SpinRotation::Su2 P  = block_from_pauli(2.0, m[0], m[1], m[2]);
             const ModuleSymmetry::SpinRotation::Su2 Pp = ModuleSymmetry::SpinRotation::rotate_spin_block(P, U);
 
-            const ModuleBase::Vector3<double> mF  = real_extract(stored_dm_from_phys(P));
-            const ModuleBase::Vector3<double> mFp = real_extract(stored_dm_from_phys(Pp));
+            const ModuleBase::Vector3<double> mF  = real_extract(P);
+            const ModuleBase::Vector3<double> mFp = real_extract(Pp);
 
             // (2a) extraction recovers the physical magnetization (block carries 2*m)
             EXPECT_NEAR(mF.x, 2.0 * m[0], TOL) << "g=" << g;

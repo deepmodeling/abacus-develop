@@ -222,14 +222,13 @@ void LCAO_domain::init_chg_dm(
     else
     {
         const int nk = kv.get_nks() / nspin_dm;
-        const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(ks_solver);
         const std::string dmk_dir = (out_app_flag == 2) ? readin_dir + "MAT/" : readin_dir;
         std::vector<std::vector<TK>>& dmk = dmat.dm->get_dmk_vec();
         const bool read_success = ModuleIO::read_dmk(nspin_dm,
                                                      nk,
                                                      kv,
                                                      pv->para_2d(),
-                                                     column_major,
+                                                     true /* DMK is column-major */,
                                                      dmk_dir,
                                                      istep,
                                                      out_app_flag,

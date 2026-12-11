@@ -143,7 +143,7 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
         std::complex<double> one = {1.0, 0.0};
         std::complex<double> zero = {0.0, 0.0};
 
-        // tmp1 = H * Sinv
+        // tmp1 = Sinv * H
         ct::Tensor tmp1_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
         ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('N',
                                                                   'N',
@@ -151,17 +151,17 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
                                                                   nlocal,
                                                                   nlocal,
                                                                   &one,
-                                                                  H_dev.template data<std::complex<double>>(),
-                                                                  nlocal,
                                                                   Sinv_dev.template data<std::complex<double>>(),
+                                                                  nlocal,
+                                                                  H_dev.template data<std::complex<double>>(),
                                                                   nlocal,
                                                                   &zero,
                                                                   tmp1_dev.template data<std::complex<double>>(),
                                                                   nlocal);
 
-        // tmp2 = tmp1^T * DMK
+        // tmp2 = tmp1 * DMK
         ct::Tensor tmp2_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
-        ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('T',
+        ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('N',
                                                                   'N',
                                                                   nlocal,
                                                                   nlocal,
@@ -175,7 +175,7 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
                                                                   tmp2_dev.template data<std::complex<double>>(),
                                                                   nlocal);
 
-        // tmp3 = Sinv * H
+        // tmp3 = H * Sinv
         ct::Tensor tmp3_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
         ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('N',
                                                                   'N',
@@ -183,18 +183,18 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
                                                                   nlocal,
                                                                   nlocal,
                                                                   &one,
-                                                                  Sinv_dev.template data<std::complex<double>>(),
-                                                                  nlocal,
                                                                   H_dev.template data<std::complex<double>>(),
+                                                                  nlocal,
+                                                                  Sinv_dev.template data<std::complex<double>>(),
                                                                   nlocal,
                                                                   &zero,
                                                                   tmp3_dev.template data<std::complex<double>>(),
                                                                   nlocal);
 
-        // tmp4 = DMK * tmp3^T
+        // tmp4 = DMK * tmp3
         ct::Tensor tmp4_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
         ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('N',
-                                                                  'T',
+                                                                  'N',
                                                                   nlocal,
                                                                   nlocal,
                                                                   nlocal,

@@ -131,7 +131,12 @@ namespace LR
                 {
                     std::vector<std::complex<double>> vk(pmat.para_2d().size(), 0.0);
                     hamilt::folding_HR(*vR.get_current_term_pointer(i), vk.data(), kv.kvec_d[ik], pmat.para_2d().nrloc(), 1);
-                    trans_dipole[i] += std::inner_product(vk.begin(), vk.end(), DM_trans.get_dmk_ptr(is * nk + ik), std::complex<double>(0., 0.)) * fac;
+                    const int iks = is * nk + ik;
+                    const T* const density = DM_trans.get_dmk_ptr(iks);
+                    for (std::size_t j = 0; j < vk.size(); ++j)
+                    {
+                        trans_dipole[i] += std::conj(vk[j]) * density[j] * fac;
+                    }
                 }
             }   // end for spin_x, only matter in open-shell system
             trans_dipole[i] *= static_cast<double>(this->nk);  // nk is divided inside DM_trans, now recover it

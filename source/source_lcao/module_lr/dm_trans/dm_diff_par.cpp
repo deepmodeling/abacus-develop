@@ -201,19 +201,15 @@ namespace LR
     {
         const int i1 = 1;
         char transa = 'N';
-        char transb = 'T';
+        char transb = 'C';
         const std::complex<double> beta(add ? 1.0 : 0.0, 0.0);
-        // take conjugate of A
-        std::vector<std::complex<double>> A_conj(pa.size());
-        for (int i = 0; i < pa.size(); ++i)
-            A_conj[i] = std::conj(A[i]);
         ScalapackConnector::gemm(transa,
             transb,
             nrow,
             nrow,
             ncol,
             alpha,
-            A_conj.data(),
+            A,
             i1,
             i1,
             pa.desc(),

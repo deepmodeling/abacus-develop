@@ -98,23 +98,22 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                               &info);
 
     const char N_char = 'N';
-    const char T_char = 'T';
     const std::complex<double> one_complex = {1.0, 0.0};
     const std::complex<double> zero_complex = {0.0, 0.0};
     const std::complex<double> half_complex = {0.5, 0.0};
 
-    // tmp1 = Htmp * Sinv
+    // tmp1 = Sinv * H
     ScalapackConnector::gemm(N_char,
                              N_char,
                              nlocal,
                              nlocal,
                              nlocal,
                              one_complex,
-                             Htmp,
+                             Sinv,
                              one_int,
                              one_int,
                              layout.desc(),
-                             Sinv,
+                             Htmp,
                              one_int,
                              one_int,
                              layout.desc(),
@@ -124,8 +123,8 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              layout.desc());
 
-    // tmp2 = tmp1^T * dmk
-    ScalapackConnector::gemm(T_char,
+    // tmp2 = (Sinv * H) P
+    ScalapackConnector::gemm(N_char,
                              N_char,
                              nlocal,
                              nlocal,
@@ -145,18 +144,18 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              layout.desc());
 
-    // tmp3 = Sinv * Htmp
+    // tmp3 = H * Sinv
     ScalapackConnector::gemm(N_char,
                              N_char,
                              nlocal,
                              nlocal,
                              nlocal,
                              one_complex,
-                             Sinv,
+                             Htmp,
                              one_int,
                              one_int,
                              layout.desc(),
-                             Htmp,
+                             Sinv,
                              one_int,
                              one_int,
                              layout.desc(),
@@ -166,9 +165,9 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              layout.desc());
 
-    // tmp4 = dmk * tmp3^T
+    // tmp4 = P (H * Sinv)
     ScalapackConnector::gemm(N_char,
-                             T_char,
+                             N_char,
                              nlocal,
                              nlocal,
                              nlocal,

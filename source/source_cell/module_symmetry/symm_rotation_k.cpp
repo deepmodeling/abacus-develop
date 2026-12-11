@@ -162,7 +162,7 @@ namespace ModuleSymmetry
             for (int ik_local = 0;ik_local < nk;++ik_local)
             {
                 const int ik_ibz = kv.ik2iktot[ik_local + is * nk] % nks_ibz_global;
-                // P_k D = |G_k|^{-1} sum_g M_g^T D M_g^*. This preserves
+                // P_k D = |G_k|^{-1} sum_g M_g^H P M_g. This preserves
                 // Hermiticity and makes restoration independent of the chosen
                 // star representative; rotating just one arbitrary D does not.
                 const std::vector<int>& little_group = this->little_groups_.at(ik_ibz);
@@ -465,7 +465,7 @@ namespace ModuleSymmetry
                                         //   M[(m,a),(m',b)] = phase * T_l(m,m') * U_{ab},   U_{ab} = spin_U[a*npol + b].
                                         // Both T_l (rotmat_Slm) and U are ANTI-homomorphisms here (row-vector / R^T convention:
                                         // rotmat_Slm(g)=R_orb(g)^{-1}, so3_to_su2 likewise), so this M is a consistent rep
-                                        //  and rot_matrix_ao's stored-DM rotation M^T D M^* is exact for ALL ops.
+                                        //  and the density rotation M^H P M is exact for ALL ops.
                                         M_isym[index] = t * spin_U[a * npol + b];
                                     }
                                 }
@@ -479,75 +479,39 @@ namespace ModuleSymmetry
         return M_isym;
     }
 
-    // D(k) = M^T(R, k) D(k_ibz) M^*(R, k), if D(k) is col-maj
-    // D^T(k) = M^\dagger(R, k) D^T(k_ibz) M(R, k), if D(k) is row-maj
-    // Ds from RI_2D_Comm are row-maj
-    // the link  ik_ibz-isym-ik can be found in kstars.
+    // Ms_ acts on AO coefficients as C(gk) = M^H C(k).
     std::vector<std::complex<double>> Symmetry_rotation_k::rot_matrix_ao(const std::vector<std::complex<double>>& DMkibz,
         const int ik_ibz, const int kstar_size, const int isym, const Parallel_Blkcyclic& pv, const bool TRS_conj) const
     {
         std::vector<std::complex<double>> DMk(pv.size(), 0.0);
         std::vector<std::complex<double>> DMkibz_M(pv.size(), 0.0);    // intermediate result
-        const char dagger = 'C';
-        const char transpose = 'T';
         const char notrans = 'N';
-        std::complex<double> alpha(1.0, 0.0);
-        const std::complex<double> beta(0.0, 0.0);
+        const std::complex<double> one(1.0, 0.0);
+        const std::complex<double> zero(0.0, 0.0);
+        const std::complex<double> weight = 1.0 / kstar_size;
         const int nbasis = pv.nrglb();
         const int i1 = 1;
-        if (TRS_conj)
-        {
-            // D^T* = M^T [M^T (D^T)^T]^\dagger
+        const std::vector<std::complex<double>>& rotation = this->Ms_[ik_ibz].at(isym);
+        // In column-major AO order the spatial rotation is M^H P M.
+        // For scalar TRS the existing input conjugation gives M^H P* M:
+        // form (P^T M)^H M so the rotation itself keeps its Bloch phase.
+        const char input_op = TRS_conj ? 'T' : 'C';
+        const char product_op = TRS_conj ? 'C' : 'N';
+        const std::complex<double>* left = TRS_conj ? DMkibz.data() : rotation.data();
+        const std::complex<double>* right = TRS_conj ? rotation.data() : DMkibz.data();
 #ifdef __MPI
-            ScalapackConnector::gemm(transpose, transpose, nbasis, nbasis, nbasis,
-                alpha, this->Ms_[ik_ibz].at(isym).data(), i1, i1, pv.desc(), DMkibz.data(), i1, i1, pv.desc(),
-                beta, DMkibz_M.data(), i1, i1, pv.desc());
+        ScalapackConnector::gemm(input_op, notrans, nbasis, nbasis, nbasis,
+            one, left, i1, i1, pv.desc(), right, i1, i1, pv.desc(),
+            zero, DMkibz_M.data(), i1, i1, pv.desc());
+        ScalapackConnector::gemm(product_op, notrans, nbasis, nbasis, nbasis,
+            weight, DMkibz_M.data(), i1, i1, pv.desc(), rotation.data(), i1, i1, pv.desc(),
+            zero, DMk.data(), i1, i1, pv.desc());
 #else
-            // without MPI, pv holds the whole (non-block-cyclic) dense matrix locally,
-            // so the 2D-block-cyclic pdgemm/pzgemm degenerates to a plain col-major gemm.
-            BlasConnector::gemm_cm(transpose, transpose, nbasis, nbasis, nbasis,
-                alpha, this->Ms_[ik_ibz].at(isym).data(), nbasis, DMkibz.data(), nbasis,
-                beta, DMkibz_M.data(), nbasis);
+        BlasConnector::gemm_cm(input_op, notrans, nbasis, nbasis, nbasis,
+            one, left, nbasis, right, nbasis, zero, DMkibz_M.data(), nbasis);
+        BlasConnector::gemm_cm(product_op, notrans, nbasis, nbasis, nbasis,
+            weight, DMkibz_M.data(), nbasis, rotation.data(), nbasis, zero, DMk.data(), nbasis);
 #endif
-            alpha.real(1.0 / static_cast<double>(kstar_size));
-#ifdef __MPI
-            ScalapackConnector::gemm(transpose, dagger, nbasis, nbasis, nbasis,
-                alpha, this->Ms_[ik_ibz].at(isym).data(), i1, i1, pv.desc(), DMkibz_M.data(), i1, i1, pv.desc(),
-                beta, DMk.data(), i1, i1, pv.desc());
-#else
-            BlasConnector::gemm_cm(transpose, dagger, nbasis, nbasis, nbasis,
-                alpha, this->Ms_[ik_ibz].at(isym).data(), nbasis, DMkibz_M.data(), nbasis,
-                beta, DMk.data(), nbasis);
-#endif
-        }
-        else
-        {
-            // Physical DM rotation D(k) = M^dagger D(k_ibz) M, with M = T (x) U is the anti-homomorphism rep in row-major convention.
-            // ABACUS stores the DM transposed (S = D^T), for which this becomes S(gk) = M^T S(k_ibz) M^* = (conj M)^dagger S (conj M)
-            // For nspin<4 the orbital-only M is real, so Mc = M and this is bit-identical to the old M^dagger D M.
-            const std::vector<std::complex<double>>& Mref = this->Ms_[ik_ibz].at(isym);
-            std::vector<std::complex<double>> Mc(Mref.size());
-            for (size_t i = 0; i < Mref.size(); ++i) { Mc[i] = std::conj(Mref[i]); }
-#ifdef __MPI
-            ScalapackConnector::gemm(dagger, notrans, nbasis, nbasis, nbasis,
-                alpha, Mc.data(), i1, i1, pv.desc(), DMkibz.data(), i1, i1, pv.desc(),
-                beta, DMkibz_M.data(), i1, i1, pv.desc());
-#else
-            BlasConnector::gemm_cm(dagger, notrans, nbasis, nbasis, nbasis,
-                alpha, Mc.data(), nbasis, DMkibz.data(), nbasis,
-                beta, DMkibz_M.data(), nbasis);
-#endif
-            alpha.real(1.0 / static_cast<double>(kstar_size));
-#ifdef __MPI
-            ScalapackConnector::gemm(notrans, notrans, nbasis, nbasis, nbasis,
-                alpha, DMkibz_M.data(), i1, i1, pv.desc(), Mc.data(), i1, i1, pv.desc(),
-                beta, DMk.data(), i1, i1, pv.desc());
-#else
-            BlasConnector::gemm_cm(notrans, notrans, nbasis, nbasis, nbasis,
-                alpha, DMkibz_M.data(), nbasis, Mc.data(), nbasis,
-                beta, DMk.data(), nbasis);
-#endif
-        }
         return DMk;
     }
 
@@ -578,8 +542,8 @@ namespace ModuleSymmetry
     std::vector<std::complex<double>> Symmetry_rotation_k::trs_spin_rotate(const std::vector<std::complex<double>>& X,
         const std::vector<std::complex<double>>& sigma_y, const Parallel_Blkcyclic& pv, const double scale) const
     {
-        // stored (transposed 2d-block) form of  D_new = sigma_y * conj(D) * sigma_y  is
-        // Sigma_y * conj(X) * Sigma_y  (Sigma_y^T = -Sigma_y, the two minus signs cancel).
+        // For physical spinor density, time reversal is
+        // Sigma_y * conj(X) * Sigma_y.
         const char notrans = 'N';
         const int nbasis = pv.nrglb();
         const int i1 = 1;

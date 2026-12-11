@@ -47,13 +47,13 @@ void cal_dmr_full(
         build_kphase(atom_pair, dm._kvec_d, dm._nk, no_hybrid_phase, kphase_vec, dmr_mats);
 
         // transpose DMK block to row-major, then axpy into each R-vector block
-        // DMR_ij(R) += e^{ik·R} * DMK_ij(k)
+        // DMR_ij(R) += e^{-ik·R} * DMK_ij(k)
         // (sum over ik when ik_in < 0, single ik when ik_in >= 0)
         std::vector<TK> dmk_row(block.size());
         if (ik_in >= 0)
         {
             // single k-point
-            const TK* const dmk_col = dm.dmk[ik_in].data() + dmk_index(block.col0, block.row0, ld_hk);
+            const TK* const dmk_col = dm.dmk[ik_in].data() + dmk_index(block.row0, block.col0, ld_hk);
             transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
             for (int iR = 0; iR < R_size; ++iR)
             {
@@ -70,7 +70,7 @@ void cal_dmr_full(
             // all k-points
             for (int ik = 0; ik < dm._nk; ++ik)
             {
-                const TK* const dmk_col = dm.dmk[ik].data() + dmk_index(block.col0, block.row0, ld_hk);
+                const TK* const dmk_col = dm.dmk[ik].data() + dmk_index(block.row0, block.col0, ld_hk);
                 transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
                 for (int iR = 0; iR < R_size; ++iR)
                 {
