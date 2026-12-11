@@ -6,109 +6,64 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <map>
 #include <string>
 #include <vector>
-
-/// Identify functionals that assemble a nonlocal Fock term. The name is lowercase.
-inline bool xc_uses_exact_exchange(const std::string& functional)
-{
-    return functional == "hf" || functional == "pbe0" || functional == "b3lyp"
-        || functional == "hse" || functional == "scan0" || functional == "muller"
-        || functional == "power" || functional == "cwp22" || functional == "wp22"
-        || functional == "lc_pbe" || functional == "lc_wpbe" || functional == "lrc_wpbe"
-        || functional == "lrc_wpbeh" || functional == "cam_pbeh";
-}
 
 struct ExxFunctionalDefaults
 {
     std::vector<std::string> fock_alpha;
     std::vector<std::string> erfc_alpha;
     std::vector<std::string> erfc_omega;
-    std::string radial_extent = "1";
-    std::string singularity_correction = "default";
+    std::string radial_extent;
+    std::string singularity_correction;
 };
+
+inline const std::map<std::string, ExxFunctionalDefaults> &exx_functional_default_table()
+{
+    // Fock alpha, Erfc alpha, Erfc omega, radial extent, LCAO singularity correction.
+    static const std::map<std::string, ExxFunctionalDefaults> defaults = {
+        {"hf", {{"1"}, {}, {}, "5", "spencer"}},
+        {"muller", {{"1"}, {}, {}, "5", "spencer"}},
+        {"power", {{"1"}, {}, {}, "5", "spencer"}},
+        {"pbe0", {{"0.25"}, {}, {}, "5", "spencer"}},
+        {"scan0", {{"0.25"}, {}, {}, "5", "spencer"}},
+        {"b3lyp", {{"0.2"}, {}, {}, "1", "spencer"}},
+        {"hse", {{}, {"0.25"}, {"0.11"}, "1.5", "limits"}},
+        {"cwp22", {{}, {"1"}, {"0.11"}, "1.5", "limits"}},
+        {"wp22", {{"1"}, {"-1"}, {"0.11"}, "5", "spencer"}},
+        {"lc_pbe", {{"1"}, {"-1"}, {"0.33"}, "1", "spencer"}},
+        {"lc_wpbe", {{"1"}, {"-1"}, {"0.4"}, "1", "spencer"}},
+        {"lrc_wpbe", {{"1"}, {"-1"}, {"0.3"}, "1", "spencer"}},
+        {"lrc_wpbeh", {{"1"}, {"-0.8"}, {"0.2"}, "1", "spencer"}},
+        {"cam_pbeh", {{"0.2"}, {"0.8"}, {"0.7"}, "1", "spencer"}},
+    };
+    return defaults;
+}
 
 inline ExxFunctionalDefaults exx_functional_defaults(const std::string &functional, const std::string &basis_type)
 {
     std::string name = functional;
-    std::transform(name.begin(), name.end(), name.begin(), tolower);
-    ExxFunctionalDefaults defaults;
-    const std::string full_range_correction = basis_type == "pw" ? "gygi" : "spencer";
-    if (name == "hf" || name == "muller" || name == "power")
+    std::transform(
+        name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::map<std::string, ExxFunctionalDefaults> &table = exx_functional_default_table();
+    const std::map<std::string, ExxFunctionalDefaults>::const_iterator found = table.find(name);
+    if (found == table.end())
     {
-        defaults.fock_alpha = {"1"};
-        defaults.radial_extent = "5";
-        defaults.singularity_correction = full_range_correction;
+        return {{}, {}, {}, "1", "default"};
     }
-    else if (name == "pbe0" || name == "scan0")
+    ExxFunctionalDefaults defaults = found->second;
+    if (basis_type == "pw" && defaults.singularity_correction == "spencer")
     {
-        defaults.fock_alpha = {"0.25"};
-        defaults.radial_extent = "5";
-        defaults.singularity_correction = full_range_correction;
-    }
-    else if (name == "b3lyp")
-    {
-        defaults.fock_alpha = {"0.2"};
-        defaults.singularity_correction = full_range_correction;
-    }
-    else if (name == "hse")
-    {
-        defaults.erfc_alpha = {"0.25"};
-        defaults.erfc_omega = {"0.11"};
-        defaults.radial_extent = "1.5";
-        defaults.singularity_correction = "limits";
-    }
-    else if (name == "cwp22")
-    {
-        defaults.erfc_alpha = {"1"};
-        defaults.erfc_omega = {"0.11"};
-        defaults.radial_extent = "1.5";
-        defaults.singularity_correction = "limits";
-    }
-    else if (name == "wp22")
-    {
-        defaults.fock_alpha = {"1"};
-        defaults.erfc_alpha = {"-1"};
-        defaults.erfc_omega = {"0.11"};
-        defaults.radial_extent = "5";
-        defaults.singularity_correction = full_range_correction;
-    }
-    else if (name == "lc_pbe")
-    {
-        defaults.fock_alpha = {"1"};
-        defaults.erfc_alpha = {"-1"};
-        defaults.erfc_omega = {"0.33"};
-        defaults.singularity_correction = full_range_correction;
-    }
-    else if (name == "lc_wpbe")
-    {
-        defaults.fock_alpha = {"1"};
-        defaults.erfc_alpha = {"-1"};
-        defaults.erfc_omega = {"0.4"};
-        defaults.singularity_correction = full_range_correction;
-    }
-    else if (name == "lrc_wpbe")
-    {
-        defaults.fock_alpha = {"1"};
-        defaults.erfc_alpha = {"-1"};
-        defaults.erfc_omega = {"0.3"};
-        defaults.singularity_correction = full_range_correction;
-    }
-    else if (name == "lrc_wpbeh")
-    {
-        defaults.fock_alpha = {"1"};
-        defaults.erfc_alpha = {"-0.8"};
-        defaults.erfc_omega = {"0.2"};
-        defaults.singularity_correction = full_range_correction;
-    }
-    else if (name == "cam_pbeh")
-    {
-        defaults.fock_alpha = {"0.2"};
-        defaults.erfc_alpha = {"0.8"};
-        defaults.erfc_omega = {"0.7"};
-        defaults.singularity_correction = full_range_correction;
+        defaults.singularity_correction = "gygi";
     }
     return defaults;
+}
+
+/// Identify functionals that assemble a nonlocal Fock term. The name is lowercase.
+inline bool xc_uses_exact_exchange(const std::string &functional)
+{
+    return exx_functional_default_table().count(functional) != 0;
 }
 
 /// General EXX configuration, independent of basis type.
