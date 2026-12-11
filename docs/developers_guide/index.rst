@@ -13,5 +13,6 @@ This section provides guidelines and resources for developers working on the ABA
    cmake_guidelines.md
    input_availability.md
    input_validation.md
+   input_resolution.md
    parallel_shared_memory.md
    agent_governance.md

@@ -17,7 +17,10 @@ The two `Input_Item` methods fill omitted values from fixed scalar equalities
 validate; `domain.add_requirement` is always validation-only.
 Register a rule on the parameter that directly triggers it: an MD restart
 requirement belongs to `md_restart`, with `calculation==md` as its scope.
-Keep controlling parameters before defaults that depend on their requirements.
+For [migrated staged defaults](input_resolution.md), all incoming requirements
+are collected at the target before it is finalized. Their registration order
+does not matter. For remaining legacy callbacks, keep controlling parameters
+before defaults that depend on their requirements.
 Use `ReadInput::is_explicit(label)` to query keyword presence, including explicit
 `0` and `false`.
 

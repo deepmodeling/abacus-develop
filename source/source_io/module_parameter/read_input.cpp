@@ -555,15 +555,10 @@ std::string ReadInput::prepare_input(Parameter& param)
         return errors;
     }
 
-    InputValues supplied_values;
     // 1) read the value of the parameters
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
         readvalue_item->read_value(*readvalue_item, param);
-        if (readvalue_item->domain.bound())
-        {
-            supplied_values[readvalue_item->label] = readvalue_item->domain.value(param);
-        }
     }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
@@ -574,6 +569,14 @@ std::string ReadInput::prepare_input(Parameter& param)
                + input_manual_link("device_xc") + "\n";
     }
 #endif
+
+    // Keep legacy request validation unchanged. The staged resolver separately
+    // parses the original tokens, so aliases cannot hide a migrated request.
+    InputValues supplied_values;
+    for (const Input_Item* item : this->readvalue_items)
+    {
+        if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
+    }
 
     errors = resolve_staged_defaults(param);
     if (!errors.empty()) { return errors; }

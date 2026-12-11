@@ -25,9 +25,7 @@ InputContext InputContext::detect(const int process_count)
 #ifdef __MPI
     context.mpi_compiled = true;
 #endif
-#if defined(__CUDA) || defined(__ROCM)
-    context.gpu_compiled = true;
-#endif
+    context.gpu_compiled = base_device::information::gpu_support_compiled();
     // Local, non-collective discovery only. This never selects a computing device.
     context.root_gpu_visible = base_device::information::probe_gpu_availability();
     return context;

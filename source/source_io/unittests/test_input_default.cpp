@@ -281,6 +281,8 @@ TEST_F(ReadInputStageTest, DeclarationsCoverExactlyTheDocumentedSlice)
 {
     ReadInput reader(0);
     std::map<InputStage, int> counts;
+    const int registered = static_cast<int>(reader.get_input_lists().size());
+    RecordProperty("registered_parameters", registered);
     for (const std::pair<std::string, Input_Item>& entry : reader.get_input_lists())
     {
         const InputStage stage = entry.second.default_rule.stage;
@@ -289,6 +291,8 @@ TEST_F(ReadInputStageTest, DeclarationsCoverExactlyTheDocumentedSlice)
         EXPECT_FALSE(static_cast<bool>(entry.second.reset_value));
         EXPECT_TRUE(entry.second.domain.writable());
         EXPECT_NE(entry.second.default_value.find("Resolution stage: " + input_stage_name(stage)), std::string::npos);
+        const ParameterMetadata metadata = ParameterHelp::get_metadata(entry.first);
+        EXPECT_EQ(metadata.default_value, entry.second.default_value);
     }
     EXPECT_EQ(counts[InputStage::Environment], 1);
     EXPECT_EQ(counts[InputStage::Calculation], 2);
