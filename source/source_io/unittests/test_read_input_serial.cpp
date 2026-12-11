@@ -86,6 +86,7 @@ class InputTest : public testing::Test
 
     void read_parameters(const std::string& filename, const std::string& parameters, Parameter& param)
     {
+        param.set_pal_param(0, GlobalV::NPROC, 1);
         write_input(filename, parameters);
         ModuleIO::ReadInput readinput(0);
         readinput.check_ntype_flag = false;

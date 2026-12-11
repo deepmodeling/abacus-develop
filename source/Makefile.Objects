@@ -847,6 +847,7 @@ OBJS_IO=module_parameter/input_conv.o\
     parse_command_line.o\
     module_parameter/availability.o\
     module_parameter/availability_validator.o\
+    module_parameter/input_default.o\
     module_parameter/input_domain.o\
     module_parameter/read_input.o\
     module_parameter/read_inp_sys.o\

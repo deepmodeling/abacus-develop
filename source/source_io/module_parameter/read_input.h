@@ -26,6 +26,7 @@ class ReadInput
             item.second.str_values.clear();
         }
         readvalue_items.clear();
+        resolutions_.clear();
     }
 
     /**
@@ -47,6 +48,10 @@ class ReadInput
     /// Whether this reader saw the keyword; INPUT parsing runs on rank 0.
     bool is_explicit(const std::string& label) const;
 
+    /// Provenance and facts belong to rank 0; finalized INPUT is broadcast as before.
+    const InputResolutions& resolutions() const { return resolutions_; }
+    const InputContext& context() const { return context_; }
+
     /**
      * @brief Create a directory for output files
      *
@@ -65,6 +70,12 @@ class ReadInput
     bool check_ntype_flag = true; ///< check ntype from STRU file
 
   private:
+    friend class ReadInputStageTest;
+    void initialize_default_metadata();
+    std::string resolve_staged_defaults(Parameter& param);
+    std::string check_finalized_defaults(const Parameter& param, const std::string& writer) const;
+    InputContext context_;
+    InputResolutions resolutions_;
     /**
      * @brief read INPUT file of txt format
      *

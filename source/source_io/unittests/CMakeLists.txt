@@ -70,6 +70,11 @@ foreach(
         md_force_conflict
         bse_requirement_conflict
         md_force_default
+        stage_defaults
+        stage_explicit
+        stage_pressure_conflict
+        stage_process_conflict
+        stage_no_gpu
         unsupported_libxc_cuda
         dftu_default
         dftu_fll
@@ -94,6 +99,9 @@ foreach(
         out_mat_exx_extra_token
         valid)
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
+    continue()
+  endif()
+  if(input_case STREQUAL "stage_no_gpu" AND (USE_CUDA OR USE_ROCM))
     continue()
   endif()
   add_test(
