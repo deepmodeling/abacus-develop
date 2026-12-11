@@ -831,7 +831,7 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.category = "Electronic structure";
         item.type = "Integer";
         item.description = "Maximum number of electronic self-consistency iterations. In PW and LCAO RT-TDDFT, this controls initial-state calculations; real-time propagation uses the independent `td_scf_nmax` limit.";
-        item.default_value = "100";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(100));
         item.unit = "";
         read_sync_int(input.scf_nmax);
         this->add_item(item);

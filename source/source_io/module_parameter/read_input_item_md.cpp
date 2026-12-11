@@ -25,7 +25,7 @@ void ReadInput::item_md()
 * npt: Nose-Hoover style NPT ensemble, see md_pmode in detail.
 * langevin: NVT ensemble with Langevin thermostat, see md_damp in detail.
 * msst: MSST method, see msst_direction, msst_vel, msst_qmass, msst_vis, msst_tscale in detail.)";
-        item.default_value = "nvt";
+        item.default_rule = InputDefault(InputStage::Algorithm, InputValue(std::string("nvt")));
         item.unit = "";
         read_sync_string(input.mdp.md_type);
         this->add_item(item);
@@ -262,7 +262,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.description = R"(Determine the precision level of variable-cell molecular dynamics calculations.
 * 0: FFT grids do not change, only G vectors and K vectors are changed due to the change of lattice vector. This level is suitable for cases where the variation of the volume and shape is not large, and the efficiency is relatively higher.
 * 2: FFT grids change per step. This level is suitable for cases where the variation of the volume and shape is large, such as the MSST method. However, accuracy comes at the cost of efficiency.)";
-        item.default_value = "iso";
+        item.default_rule = InputDefault(InputStage::Algorithm, InputValue(std::string("iso")));
         item.unit = "";
         read_sync_string(input.mdp.md_pmode);
         this->add_item(item);
@@ -314,7 +314,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
 * xy: Lattice vectors x and y scale proportionally.
 * xz: Lattice vectors x and z scale proportionally.
 * yz: Lattice vectors y and z scale proportionally.)";
-        item.default_value = "none";
+        item.default_rule = InputDefault(InputStage::Algorithm, InputValue(std::string("none")));
         item.unit = "";
         read_sync_string(input.mdp.md_pcouple);
         this->add_item(item);
@@ -325,7 +325,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
-        item.default_value = "-1.0";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(-1.0));
         item.unit = "kbar";
         read_sync_double(input.mdp.md_pfirst);
         this->add_item(item);
@@ -336,13 +336,9 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
-        item.default_value = "-1.0";
+        item.default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
         item.unit = "kbar";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!item.is_read()) { // no md_plast in INPUT
-                para.input.mdp.md_plast = para.input.mdp.md_pfirst;
-}
-        };
+
         read_sync_double(input.mdp.md_plast);
         this->add_item(item);
     }

@@ -141,6 +141,39 @@ std::string describe_values(const InputValues& values, const InputRequirement& r
 }
 } // namespace
 
+InputValue parse_input_scalar(const AvailabilityValueKind kind, const std::string& token)
+{
+    return parse_scalar(kind, token);
+}
+
+bool equal_input_values(const InputValue& left, const InputValue& right)
+{
+    return left.kind == right.kind && left.numbers == right.numbers && left.strings == right.strings;
+}
+
+void InputValue::assign_to(int& value) const { value = static_cast<int>(numbers.at(0)); }
+void InputValue::assign_to(double& value) const { value = numbers.at(0); }
+void InputValue::assign_to(bool& value) const { value = numbers.at(0) != 0; }
+void InputValue::assign_to(std::string& value) const { value = strings.at(0); }
+
+void InputDomain::bind_setter(const std::function<void(Parameter&, const InputValue&)>& setter)
+{
+    setter_ = setter;
+}
+
+bool InputDomain::writable() const { return static_cast<bool>(setter_); }
+
+void InputDomain::assign(Parameter& input, const InputValue& value) const
+{
+    if (!setter_ || value.kind != kind_)
+    {
+        throw std::invalid_argument("Incompatible typed INPUT default assignment.");
+    }
+    setter_(input, value);
+}
+
+const std::vector<InputRequirement>& InputDomain::requirements() const { return requirements_; }
+
 InputValue::InputValue(int value) : kind(Kind::Integer)
 {
     numbers.push_back(static_cast<double>(value));

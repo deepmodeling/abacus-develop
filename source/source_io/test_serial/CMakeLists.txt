@@ -27,6 +27,7 @@ add_library(
   ../module_parameter/read_set_globalv.cpp
   ../module_parameter/availability.cpp
   ../module_parameter/availability_validator.cpp
+  ../module_parameter/input_default.cpp
   ../module_parameter/input_domain.cpp
   # read_set_globalv.cpp references stru_frame_io::extract_last_frame, so
   # every target linking io_input_serial needs this translation unit.
@@ -54,6 +55,11 @@ addtest(
   TARGET MODULE_IO_input_domain_reader
   LIBS parameter base device io_input_serial
   SOURCES ../unittests/test_input_domain_reader.cpp ../input_help.cpp)
+
+addtest(
+  TARGET MODULE_IO_input_default
+  LIBS parameter base device io_input_serial
+  SOURCES ../unittests/test_input_default.cpp ../input_help.cpp)
 
 addtest(TARGET MODULE_IO_read_input_tool SOURCES read_input_tool_test.cpp)
 

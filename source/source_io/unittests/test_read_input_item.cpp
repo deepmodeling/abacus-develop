@@ -726,13 +726,8 @@ TEST_F(InputTest, Item_test)
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
     }
-    { // diag_proc
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("diago_proc", readinput.input_lists);
-        TestParameters::input(param).diago_proc = 0;
-        GlobalV::NPROC = 1;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).diago_proc, 1);
-    }
+    // diago_proc is resolved through the real reader in ValidateDiagoProc and
+    // ReadInputStageTest; it no longer has a legacy reset callback to invoke.
     { // ecutrho
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ecutrho", readinput.input_lists);
         TestParameters::input(param).ecutwfc = 1;

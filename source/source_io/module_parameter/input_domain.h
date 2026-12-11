@@ -11,7 +11,7 @@ class Parameter;
 
 namespace ModuleIO
 {
-// Read-only typed snapshots. Integer INPUT fields fit exactly in double storage.
+// Typed snapshots. Integer INPUT fields fit exactly in double storage.
 struct InputValue
 {
     AvailabilityValueKind kind = AvailabilityValueKind::Unknown;
@@ -26,8 +26,15 @@ struct InputValue
     explicit InputValue(const std::vector<double>& value);
     explicit InputValue(const std::vector<std::string>& value);
     std::string format() const;
+    void assign_to(int& value) const;
+    void assign_to(double& value) const;
+    void assign_to(bool& value) const;
+    void assign_to(std::string& value) const;
 };
 using InputValues = std::map<std::string, InputValue>;
+
+InputValue parse_input_scalar(AvailabilityValueKind kind, const std::string& token);
+bool equal_input_values(const InputValue& left, const InputValue& right);
 
 bool evaluate_input_condition(const AvailabilityExpr& expression, const InputValues& values);
 std::string input_manual_link(const std::string& label);
@@ -46,6 +53,9 @@ class InputDomain
   public:
     InputDomain() = default;
     void bind(AvailabilityValueKind kind, const std::function<InputValue(const Parameter&)>& getter);
+    void bind_setter(const std::function<void(Parameter&, const InputValue&)>& setter);
+    bool writable() const;
+    void assign(Parameter& input, const InputValue& value) const;
     void scalar();
     void set_choices(const std::vector<std::string>& choices);
     // Predicates use "value", e.g. "value>0 and value<=1".
@@ -65,6 +75,7 @@ class InputDomain
     std::string format_rule() const;
     std::string format_requirements() const;
     const std::vector<std::string>& choices() const;
+    const std::vector<InputRequirement>& requirements() const;
     void validate_schema(const std::string& label,
                          const std::map<std::string, AvailabilityValueKind>& types) const;
     std::string validate_explicit(const std::string& label, const std::vector<std::string>& tokens) const;
@@ -76,6 +87,7 @@ class InputDomain
   private:
     AvailabilityValueKind kind_ = AvailabilityValueKind::Unknown;
     std::function<InputValue(const Parameter&)> getter_;
+    std::function<void(Parameter&, const InputValue&)> setter_;
     bool scalar_ = false;
     std::vector<std::string> choices_;
     AvailabilityExpr rule_;

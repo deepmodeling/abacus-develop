@@ -172,7 +172,7 @@ void ReadInput::item_system()
 * gen_opt_abfs: generate opt-ABFs as discussed in this article
 * test_memory: obtain a rough estimation of memory consumption for the calculation
 * test_neighbour: obtain information of neighboring atoms (for LCAO basis only), please specify a positive search_radius manually)";
-        item.default_value = "scf";
+        item.default_rule = InputDefault(InputStage::Calculation, InputValue(std::string("scf")));
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.calculation = strvalue;
             std::string& calculation = para.input.calculation;
@@ -263,7 +263,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 * `dfpt`: Density functional perturbation theory (DFPT; under development).
 
 [NOTE] Excited-state forces (`cal_force = 1`) and atomic relaxation with `ks-lr` or `lr` currently require `gamma_only = 1` and pseudopotentials without nonlinear core correction (NLCC). NLCC core-density response-force and XC-kernel derivative terms are not implemented; these force requests are rejected after reading the pseudopotentials, before force evaluation. Multi-k spectra and spectra with NLCC pseudopotentials remain available with `cal_force = 0`. Ground-state forces are unaffected by this LR restriction.)";
-        item.default_value = "ksdft";
+        item.default_rule = InputDefault(InputStage::Calculation, InputValue(std::string("ksdft")));
         read_sync_string(input.esolver_type);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> esolver_types = { "ksdft", "sdft", "ofdft", "tdofdft", "tddft", "lj", "dp", "nep", "snap", "lr", "ks-lr", "dfpt" };
@@ -434,7 +434,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 See calculation requirements for the value required by each calculation type.
 If omitted, the required value is used; an explicit conflicting value is rejected.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
-        item.default_value = "False";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(false));
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
@@ -836,7 +836,7 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
-        item.default_value = "False";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(false));
         read_sync_bool(input.cal_stress);
         this->add_item(item);
     }
@@ -847,25 +847,9 @@ In socket_driver mode, this flag independently controls whether the returned fra
         item.type = "Integer";
         item.description = R"(* 0: it will be set to the number of MPI processes.
 * >0: it specifies the number of processes used for carrying out diagonalization. Must be less than or equal to total number of MPI processes.)";
-        item.default_value = "0";
+        item.default_rule = InputDefault::process_count(InputStage::Numerical);
         item.set_availability("basis_type==pw");
         read_sync_int(input.diago_proc);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.diago_proc == 0)
-            {
-                para.input.diago_proc = GlobalV::NPROC;
-            }
-        };
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.diago_proc < 0)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "diago_proc must not be negative");
-            }
-            if (para.input.diago_proc > GlobalV::NPROC)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "diago_proc cannot exceed the number of MPI processes");
-            }
-        };
         this->add_item(item);
     }
     {
@@ -1004,12 +988,9 @@ Available options are:
 * gpu: for GPUs via CUDA or ROCm.
 
 [NOTE] ks_solver must also be set to the algorithms supported. lcao_in_pw currently does not support gpu.)";
-        item.default_value = "cpu";
+        item.default_rule = InputDefault(InputStage::Environment, InputValue(std::string("cpu")));
         read_sync_string(input.device);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            para.input.device=base_device::information::get_device_flag(
-                                para.inp.device, para.inp.basis_type);
-        };
+
         this->add_item(item);
     }
     {

@@ -240,6 +240,7 @@ ReadInput::ReadInput(const int& rank)
                                                  expressions);
         }
     }
+    initialize_default_metadata();
 }
 
 void ReadInput::read_parameters(Parameter& param, const std::string& filename_in)
@@ -250,6 +251,8 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
     std::string input_error;
     if (this->rank == 0)
     {
+        context_ = InputContext::detect(param.globalv.nproc);
+        resolutions_.clear();
         // We can also easily add other input file formats here
         input_error = this->read_txt_input(param, filename_in);
     }
@@ -559,7 +562,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
-    // Return a shared input error before the device reset hook probes rank 0 for a GPU.
+    // Return a shared error before any legacy callback can terminate rank 0 alone.
     if (param.inp.device == "gpu" && param.inp.device_xc == "gpu")
     {
         return "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.\nSee "
@@ -567,14 +570,32 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
 #endif
 
+    // Keep legacy request validation unchanged. The staged resolver separately
+    // parses the original tokens, so aliases cannot hide a migrated request.
     InputValues supplied_values;
     for (const Input_Item* item : this->readvalue_items)
     {
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
     }
 
+    errors = resolve_staged_defaults(param);
+    if (!errors.empty()) { return errors; }
+    // basis_type remains legacy: retain the compatibility check on its parsed
+    // request/default, after staged choices but before legacy normalization.
+    // Environment capability validation must not consume this future choice.
+    errors = validate_input_device_basis(param.inp.device, param.inp.basis_type);
+    if (!errors.empty()) { return errors; }
+    if (param.inp.diago_proc < 0)
+    {
+        return "diago_proc must not be negative.\n";
+    }
+    if (param.inp.diago_proc > context_.process_count)
+    {
+        return "diago_proc cannot exceed the number of MPI processes.\n";
+    }
+
     InputValues values;
-    const auto snapshot_values = [&]() {
+    const std::function<void()> snapshot_values = [&]() {
         for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
         {
             if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
@@ -582,27 +603,30 @@ std::string ReadInput::prepare_input(Parameter& param)
     };
     snapshot_values();
 
-    // Resolve each selector before applying its requirements, in registration order.
-    // For example, calculation supplies scf_nmax before out_freq_elec reads it;
-    // symmetry and EXX correction expand their automatic values before selecting rules.
+    // Unmigrated defaults retain their existing order. Staged values are already
+    // final; a legacy callback may consume them but must never change them.
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
         if (resetvalue_item->reset_value != nullptr) 
         {
             resetvalue_item->reset_value(*resetvalue_item, param);
+            errors = check_finalized_defaults(param, resetvalue_item->label);
+            if (!errors.empty()) { return errors; }
             snapshot_values();
         }
         const std::vector<AvailabilityCondition> defaults = resetvalue_item->domain.choice_defaults(values);
         for (const AvailabilityCondition& required : defaults)
         {
-            if (is_explicit(required.param)) { continue; }
+            if (is_explicit(required.param) || resolutions_.count(required.param) != 0) { continue; }
             const std::vector<std::pair<std::string, Input_Item>>::const_iterator target = std::find_if(
                 input_lists.begin(), input_lists.end(),
                 [&required](const std::pair<std::string, Input_Item>& entry) { return entry.first == required.param; });
             Input_Item default_input(target->second);
             default_input.str_values = required.values;
             default_input.read_value(default_input, param);
+            errors = check_finalized_defaults(param, required.param);
+            if (!errors.empty()) { return errors; }
             const InputValue resolved = default_input.domain.value(param);
             values[required.param] = resolved;
             const std::string rendered = resolved.format();
@@ -615,6 +639,8 @@ std::string ReadInput::prepare_input(Parameter& param)
     this->normalize_out_eband_alias(param);
     this->normalize_td_output_frequency(param);
     this->normalize_dm_output_options(param);
+    errors = check_finalized_defaults(param, "legacy alias normalization");
+    if (!errors.empty()) { return errors; }
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
