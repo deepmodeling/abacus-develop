@@ -66,8 +66,12 @@ elseif(INPUT_CASE STREQUAL "stage_process_conflict")
   string(APPEND contents "diago_proc 5\n")
   set(expected "diago_proc cannot exceed the number of MPI processes")
   set(expected_manual "")
-elseif(INPUT_CASE STREQUAL "stage_no_gpu")
+elseif(INPUT_CASE STREQUAL "stage_no_gpu" OR INPUT_CASE STREQUAL
+                                             "stage_no_gpu_conflict")
   string(APPEND contents "device gpu\n")
+  if(INPUT_CASE STREQUAL "stage_no_gpu_conflict")
+    string(APPEND contents "calculation md\ncal_force false\nmd_pcouple none\n")
+  endif()
   set(expected "GPU support was not compiled")
   set(expected_manual "input-main.html#device")
 elseif(INPUT_CASE STREQUAL "out_dmk_zero_precision")
@@ -175,6 +179,15 @@ execute_process(
   ERROR_VARIABLE error
   TIMEOUT 30)
 string(APPEND output "${error}")
+
+if(INPUT_CASE STREQUAL "stage_no_gpu_conflict")
+  string(FIND "${output}" "Requires " later_conflict)
+  if(NOT later_conflict EQUAL -1)
+    message(
+      FATAL_ERROR
+        "A later-stage requirement ran before the environment gate:\n${output}")
+  endif()
+endif()
 
 if(INPUT_CASE STREQUAL "stage_defaults" OR INPUT_CASE STREQUAL "stage_explicit")
   string(REGEX MATCHALL "Staged values received: cpu 4 -2.5 1 1" received

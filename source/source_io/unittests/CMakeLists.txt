@@ -75,6 +75,7 @@ foreach(
         stage_pressure_conflict
         stage_process_conflict
         stage_no_gpu
+        stage_no_gpu_conflict
         unsupported_libxc_cuda
         dftu_default
         dftu_fll
@@ -101,7 +102,7 @@ foreach(
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
     continue()
   endif()
-  if(input_case STREQUAL "stage_no_gpu" AND (USE_CUDA OR USE_ROCM))
+  if(input_case MATCHES "^stage_no_gpu" AND (USE_CUDA OR USE_ROCM))
     continue()
   endif()
   add_test(

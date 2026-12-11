@@ -19,8 +19,8 @@ struct InputContext
     static InputContext detect(int process_count);
 };
 
-std::string validate_input_device(const std::string& device, const std::string& basis,
-                                const InputContext& context);
+std::string validate_input_device_capability(const std::string& device, const InputContext& context);
+std::string validate_input_device_basis(const std::string& device, const std::string& basis);
 
 // Small typed expressions for the first migration: constants, a parameter
 // reference, and the process-count fact. No callback can write another field.

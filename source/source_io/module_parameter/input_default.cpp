@@ -31,16 +31,20 @@ InputContext InputContext::detect(const int process_count)
     return context;
 }
 
-std::string validate_input_device(const std::string& device, const std::string& basis,
-                                const InputContext& context)
+std::string validate_input_device_capability(const std::string& device, const InputContext& context)
 {
     if (device != "gpu") { return ""; }
     std::string expected;
     if (!context.gpu_compiled) { expected = "GPU support was not compiled into this executable."; }
     else if (!context.root_gpu_visible) { expected = "No available GPU was found on the INPUT-reading rank."; }
-    else if (basis == "lcao_in_pw") { expected = "The GPU does not support basis_type=lcao_in_pw."; }
     if (expected.empty()) { return ""; }
     return input_diagnostic("device", device, "resolved", expected);
+}
+
+std::string validate_input_device_basis(const std::string& device, const std::string& basis)
+{
+    if (device != "gpu" || basis != "lcao_in_pw") { return ""; }
+    return input_diagnostic("device", device, "resolved", "The GPU does not support basis_type=lcao_in_pw.");
 }
 
 InputDefault::InputDefault(const InputStage stage, const InputValue& value) : stage(stage), literal(value) {}
@@ -157,8 +161,9 @@ class DefaultGraph
         if (context.process_count < 1) { throw std::invalid_argument("INPUT context requires a positive process count."); }
         InputValues values;
         InputResolutions results;
-        for (const std::string& name : order_)
+        for (size_t index = 0; index < order_.size(); ++index)
         {
+            const std::string& name = order_[index];
             const DefaultNode& node = nodes_.at(name);
             const Input_Item& item = *node.item;
             const InputDefault& rule = item.default_rule;
@@ -194,6 +199,18 @@ class DefaultGraph
             apply_requirements(name, node, values, result);
             values[name] = result.value;
             results[name] = result;
+
+            // Gate the next stage using only completed environment values and
+            // immutable facts. No Parameter writes or later basis choices here.
+            const size_t next = index + 1;
+            const bool stage_ends = next == order_.size()
+                                    || nodes_.at(order_[next]).item->default_rule.stage != rule.stage;
+            if (stage_ends && rule.stage == InputStage::Environment)
+            {
+                const std::string& device = values.at("device").strings.at(0);
+                const std::string error = validate_input_device_capability(device, context);
+                if (!error.empty()) { throw std::invalid_argument(error); }
+            }
         }
         return results;
     }

@@ -580,7 +580,10 @@ std::string ReadInput::prepare_input(Parameter& param)
 
     errors = resolve_staged_defaults(param);
     if (!errors.empty()) { return errors; }
-    errors = validate_input_device(param.inp.device, param.inp.basis_type, context_);
+    // basis_type remains legacy: retain the compatibility check on its parsed
+    // request/default, after staged choices but before legacy normalization.
+    // Environment capability validation must not consume this future choice.
+    errors = validate_input_device_basis(param.inp.device, param.inp.basis_type);
     if (!errors.empty()) { return errors; }
     if (param.inp.diago_proc < 0)
     {

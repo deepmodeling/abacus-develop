@@ -79,7 +79,7 @@ class ReadInputStageTest : public testing::Test
     }
 };
 
-TEST_F(ReadInputStageTest, LineAndRegistrationOrderDoNotSelectDefaults)
+TEST_F(ReadInputStageTest, LineOrderAndMigratedRegistrationOrderDoNotSelectDefaults)
 {
     const std::vector<std::string> inputs = {
         "calculation md\nmd_type npt\nmd_tfirst 300\nmd_pfirst -2.5\n",
@@ -253,19 +253,49 @@ TEST_F(ReadInputStageTest, ContextKeepsCompilationAndVisibilitySeparate)
     InputContext context;
     context.gpu_compiled = false;
     context.root_gpu_visible = false;
-    EXPECT_NE(validate_input_device("gpu", "pw", context).find("not compiled"), std::string::npos);
+    EXPECT_NE(validate_input_device_capability("gpu", context).find("not compiled"), std::string::npos);
     context.gpu_compiled = true;
-    EXPECT_NE(validate_input_device("gpu", "pw", context).find("No available GPU"), std::string::npos);
+    EXPECT_NE(validate_input_device_capability("gpu", context).find("No available GPU"), std::string::npos);
     context.root_gpu_visible = true;
-    EXPECT_TRUE(validate_input_device("gpu", "pw", context).empty());
-    EXPECT_FALSE(validate_input_device("gpu", "lcao_in_pw", context).empty());
-    EXPECT_TRUE(validate_input_device("cpu", "pw", context).empty());
+    EXPECT_TRUE(validate_input_device_capability("gpu", context).empty());
+    EXPECT_TRUE(validate_input_device_basis("gpu", "pw").empty());
+    EXPECT_FALSE(validate_input_device_basis("gpu", "lcao_in_pw").empty());
+    EXPECT_TRUE(validate_input_device_basis("cpu", "lcao_in_pw").empty());
+    EXPECT_TRUE(validate_input_device_capability("cpu", context).empty());
     ReadInput reader(0);
     write("");
     Parameter param;
     read(reader, param);
     EXPECT_EQ(param.inp.device, "cpu");
     EXPECT_EQ(reader.context().process_count, 1);
+}
+
+TEST_F(ReadInputStageTest, EnvironmentFailurePrecedesEveryLaterStage)
+{
+    const InputContext context = InputContext::detect(1);
+    if (context.gpu_compiled && context.root_gpu_visible) { GTEST_SKIP() << "Requires an unavailable GPU."; }
+    const std::vector<std::string> conflicts = {
+        "calculation md\n", "md_pcouple none\n", "calculation md\ncal_force false\n"};
+    for (const std::string& fields : conflicts)
+    {
+        for (const bool reverse : {false, true})
+        {
+            ReadInput reader(0);
+            // A valid requirement on a calculation-stage target proves that
+            // even that first later stage is not evaluated before the gate.
+            if (fields == conflicts.front())
+            {
+                item(reader, "md_plast").add_requirement("device==gpu", "calculation==scf");
+            }
+            if (reverse) { reverse_staged_registration(reader); }
+            const std::string input = "device gpu\n" + fields;
+            write(input);
+            const std::string error = reject(reader);
+            const std::string expected = validate_input_device_capability("gpu", context);
+            EXPECT_NE(error.find(expected), std::string::npos);
+            EXPECT_EQ(error.find("Requires "), std::string::npos);
+        }
+    }
 }
 
 TEST_F(ReadInputStageTest, AmbiguousDefaultRequirementIsASchemaError)
