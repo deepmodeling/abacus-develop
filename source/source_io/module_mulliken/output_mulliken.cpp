@@ -34,37 +34,23 @@ void collect_MW_nspin4(ModuleBase::matrix& MecMulP,
                 MecMulP(0, j) += mud(ic, ir).real();
                 MecMulP(3, j) += mud(ic, ir).real();
             }
-            // mud is DM*S^T with the conj-first density matrix built by
-            // dm_from_psi (DM_{ab} = sum_n w_n conj(c_{n,a}) c_{n,b}), i.e.
-            // DM = conj(P) for the physical one-body density matrix P. The
-            // up-down spin block therefore satisfies mud_{up,down} =
-            // conj(Q_{up,down}) for the physical Mulliken spin block Q, and
-            // the Pauli decomposition (see module_dm/dm_tools.cpp
-            // xyz_to_updown and module_deltaspin/mi_tools.h pauli_to_moment)
-            // reads
-            //   Mx = Re(mud_{up,down} + mud_{down,up})
-            //   My = Im(mud_{up,down} - mud_{down,up})
-            //   Mz = Re(mud_{up,up} - mud_{down,down}).
-            // Historically My was accumulated as
-            // -Im(mud_{up,down}) + Im(mud_{down,up}) = -My, i.e. with the
-            // wrong sign; that pre-existing flip is fixed here (see PR #7832,
-            // which documented it and deferred the fix to a separate PR).
+            // The Mulliken spin block is P S. Its y component is Re[i (Q_ud - Q_du)].
             if (pv->para_2d().in_this_processor(k1, k2))
             {
                 const int ir = pv->para_2d().irloc(k1);
                 const int ic = pv->para_2d().icloc(k2);
                 // note that mud is column major
                 MecMulP(1, j) += mud(ic, ir).real();
-                // M_y = Im(mud_{up,down} - mud_{down,up})
-                MecMulP(2, j) += mud(ic, ir).imag();
+                // M_y = Im(Q_down,up) - Im(Q_up,down)
+                MecMulP(2, j) -= mud(ic, ir).imag();
             }
             if (pv->para_2d().in_this_processor(k2, k1))
             {
                 const int ir = pv->para_2d().irloc(k2);
                 const int ic = pv->para_2d().icloc(k1);
                 MecMulP(1, j) += mud(ic, ir).real();
-                // M_y = Im(mud_{up,down} - mud_{down,up})
-                MecMulP(2, j) -= mud(ic, ir).imag();
+                // M_y = Im(Q_down,up) - Im(Q_up,down)
+                MecMulP(2, j) += mud(ic, ir).imag();
             }
             if (pv->para_2d().in_this_processor(k2, k2))
             {
@@ -625,12 +611,11 @@ void Output_Mulliken<std::complex<double>>::cal_orbMulP()
         std::complex<double>* p_DMk = this->output_dmk_->get_dmk(ik);
         ModuleBase::ComplexMatrix mud(this->ParaV_->para_2d().ncloc(), this->ParaV_->para_2d().nrloc(), true);
 #ifdef __MPI
-        const char T_char = 'T';
         const char N_char = 'N';
         const int one_int = 1;
         const std::complex<double> one_float = {1.0, 0.0}, zero_float = {0.0, 0.0};
         ScalapackConnector::gemm(N_char,
-                T_char,
+                N_char,
                 nw,
                 nw,
                 nw,

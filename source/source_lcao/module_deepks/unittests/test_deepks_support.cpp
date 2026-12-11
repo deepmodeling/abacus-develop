@@ -145,7 +145,9 @@ void test_deepks<T>::read_dm(const int nks)
             {
                 T c;
                 ASSERT_TRUE(ifs >> c) << "Failed to read " << ss.str() << " at (" << mu << ", " << nu << ")";
-                dm[ik](mu, nu) = c;
+                // The stored fixtures predate P(k) = C W C^H. Convert their
+                // transposed AO indices once, before any DeePKS contraction.
+                dm[ik](nu, mu) = c;
             }
         }
     }

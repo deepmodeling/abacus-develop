@@ -21,7 +21,7 @@ namespace
 {
 using Complex = std::complex<double>;
 
-// Independent dense product in the stored (transposed density) convention.
+// Independent dense product for P(gk) = M^H P(k) M.
 std::vector<Complex> rotate_reference(const std::vector<Complex>& density,
                                       const std::vector<Complex>& rotation,
                                       const int n)
@@ -35,8 +35,8 @@ std::vector<Complex> rotate_reference(const std::vector<Complex>& density,
             {
                 for (int b = 0; b < n; ++b)
                 {
-                    result[i + j * n] += rotation[a + i * n] * density[a + b * n]
-                                         * std::conj(rotation[b + j * n]);
+                    result[i + j * n] += std::conj(rotation[a + i * n]) * density[a + b * n]
+                                         * rotation[b + j * n];
                 }
             }
         }

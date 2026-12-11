@@ -50,19 +50,23 @@ inline std::size_t dmk_element_count(const Parallel_Orbitals* pv)
 }
 
 /**
- * @brief Row-major index inside one local DMK matrix.
+ * @brief Column-major offset of (row, col) in a local DMK block.
  *
- * The caller must ensure that i/j are in range.  i*nrloc overflows int for
+ * The caller must ensure that i/j are in range.  col*nrloc overflows int for
  * large LCAO bases even when the local element count still fits in int.
  */
-inline std::size_t dmk_index(const int i, const int j, const int nrows)
+inline std::size_t dmk_index(const int row, const int col, const int nrows)
 {
-    return static_cast<std::size_t>(i) * static_cast<std::size_t>(nrows)
-         + static_cast<std::size_t>(j);
+    return static_cast<std::size_t>(col) * static_cast<std::size_t>(nrows)
+         + static_cast<std::size_t>(row);
 }
 
 /**
- * @brief DensityMatrix Class
+ * @brief LCAO density kernel P(k) = C W C^H (k weights included in W).
+ *
+ * P_ij(R) = sum_k exp(-2 pi i k_direct.R) P_ij(k), with R the cell of
+ * column j relative to row i. The full spinor block uses the same indices
+ * as H_ij(R); real grid densities store its charge/Pauli projections.
  * <TK,TR> = <double,double> for Gamma-only calculation
  * <TK,TR> = <std::complex<double>,double> for multi-k calculation
  */
@@ -131,7 +135,7 @@ inline std::size_t dmk_index(const int i, const int j, const int nrows)
     DmrBlock get_dmr_block(const Parallel_Orbitals* pv, const int iat1, const int iat2);
 
     /**
-     * @brief precompute k-phase factors e^{ikR} and collect DMR block pointers for one atom pair
+     * @brief precompute k-phase factors e^{-ikR} and collect DMR block pointers for one atom pair
      * @param atom_pair the atom pair whose R-vectors and matrices are used
      * @param kvec_d direct coordinates of k-points
      * @param nk number of k-points
@@ -157,7 +161,7 @@ inline std::size_t dmk_index(const int i, const int j, const int nrows)
     /**
      * @brief nspin=1/2: accumulate Re(kphase * DMK) into DMR blocks
      *
-     * Formula: DMR_ij(R) += Re[ e^{ik·R} * DMK_ij(k) ]
+     * Formula: DMR_ij(R) += Re[ e^{-ik·R} * DMK_ij(k) ]
      * If ik_in >= 0, only that k-point contributes; if ik_in < 0, sum over all k-points.
      */
     template <typename TK, typename TR>
@@ -175,10 +179,10 @@ inline std::size_t dmk_index(const int i, const int j, const int nrows)
      * (rho_0, rho_x, rho_y, rho_z) via xyz_to_updown.
      *
      * Formula:
-     *   S_ij(R) = sum_k e^{ik·R} * DMK_ij(k)
+     *   S_ij(R) = sum_k e^{-ik·R} * DMK_ij(k)
      *   rho_0 = rho_upup + rho_downdown
      *   rho_x = rho_updown + rho_downup
-     *   rho_y = Im(rho_updown) - Im(rho_downup)   (sign for conjugated stored DM)
+     *   rho_y = Re[i (rho_updown - rho_downup)]
      *   rho_z = rho_upup - rho_downdown
      * Each orbital corresponds to a 2x2 spin block, so rows/cols step by 2.
      * If ik_in >= 0, only that k-point contributes; if ik_in < 0, sum over all k-points.

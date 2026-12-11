@@ -1,8 +1,11 @@
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "source_estate/module_dm/density_matrix.h"
+#include "source_estate/module_dm/dm_from_psi.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_cell/klist.h"
 
@@ -93,6 +96,90 @@ class DMTest : public testing::Test
     }
 #endif
 };
+
+// A complex band at k=(1/4,0,0) distinguishes both the conjugated AO
+// index and the sign of the inverse transform. Use the production GEMM.
+TEST_F(DMTest, OccupiedBandDensityAtPositiveAndNegativeImages)
+{
+    using Complex = std::complex<double>;
+    const Parallel_Blkcyclic& layout = paraV->para_2d();
+    const int basis_size = layout.nrglb();
+    const int nrow = layout.nrloc();
+    const int ncol = layout.ncloc();
+#ifdef __MPI
+    std::copy_n(layout.desc(), 9, paraV->desc_wfc);
+#endif
+    psi::Psi<Complex> wfc(1, ncol, nrow, nrow, true);
+    const double normalization = 1.0 / std::sqrt(2.0);
+    for (int ib = 0; ib < ncol; ++ib)
+    {
+        for (int iw = 0; iw < nrow; ++iw)
+        {
+            Complex c(0.0, 0.0);
+            if (layout.icglb(ib) == 0 && layout.irglb(iw) == 0)
+            {
+                c = normalization;
+            }
+            if (layout.icglb(ib) == 0 && layout.irglb(iw) == 1)
+            {
+                c = Complex(0.0, normalization);
+            }
+            wfc.get_pointer()[ib * nrow + iw] = c;
+        }
+    }
+    ModuleBase::matrix weights(1, basis_size);
+    weights(0, 0) = 0.6;
+    const std::vector<ModuleBase::Vector3<double>> kvec(1, ModuleBase::Vector3<double>(0.25, 0.0, 0.0));
+    module_dm::DensityMatrix<Complex, double> density(paraV, 1, kvec, 1, 1);
+    module_dm::dm_from_psi(paraV, weights, wfc, density);
+
+    hamilt::HContainer<Complex> full(paraV);
+    hamilt::HContainer<double> shape(paraV);
+    if (!paraV->is_invalid_atom_pair(0, 0))
+    {
+        for (int rx = -1; rx <= 1; ++rx)
+        {
+            full.insert_pair(hamilt::AtomPair<Complex>(0, 0, rx, 0, 0, paraV));
+            shape.insert_pair(hamilt::AtomPair<double>(0, 0, rx, 0, 0, paraV));
+        }
+    }
+    full.allocate();
+    shape.allocate();
+    density.init_dmr(shape);
+    density.cal_dmr_full(&full, -1);
+    density.cal_dmr(-1);
+
+    if (layout.in_this_processor(0, 1))
+    {
+        const int row = layout.irloc(0);
+        const int col = layout.icloc(1);
+        EXPECT_NEAR(std::abs(density.get_dmk(1, 0, row, col) - Complex(0.0, -0.3)), 0.0, 1e-12);
+        const Complex expected[3] = {0.3, Complex(0.0, -0.3), -0.3};
+        for (int rx = -1; rx <= 1; ++rx)
+        {
+            const hamilt::BaseMatrix<Complex>* block = full.find_matrix(0, 0, rx, 0, 0);
+            const hamilt::BaseMatrix<double>* charge = density.get_dmr_ptr(1)->find_matrix(0, 0, rx, 0, 0);
+            ASSERT_NE(block, nullptr);
+            ASSERT_NE(charge, nullptr);
+            EXPECT_NEAR(std::abs(block->get_value(row, col) - expected[rx + 1]), 0.0, 1e-12);
+            EXPECT_NEAR(charge->get_value(row, col), expected[rx + 1].real(), 1e-12);
+        }
+    }
+
+    const double field_phase = 0.37;
+    std::map<ModuleBase::Vector3<int>, Complex> phases;
+    for (int rx = -1; rx <= 1; ++rx)
+    {
+        phases[{rx, 0, 0}] = std::polar(1.0, field_phase * rx);
+    }
+    density.cal_dmr_td(phases, {field_phase, 0.0, 0.0}, 0);
+    if (layout.in_this_processor(0, 0))
+    {
+        const hamilt::BaseMatrix<double>* charge = density.get_dmr_ptr(1)->find_matrix(0, 0, 1, 0, 0);
+        ASSERT_NE(charge, nullptr);
+        EXPECT_NEAR(charge->get_value(layout.irloc(0), layout.icloc(0)), -0.3 * std::sin(field_phase), 1e-12);
+    }
+}
 
 TEST_F(DMTest, cal_dmr_full)
 {

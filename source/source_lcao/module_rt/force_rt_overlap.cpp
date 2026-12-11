@@ -104,10 +104,12 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                   &info);
 
         const char N_char = 'N';
-        const char T_char = 'T';
         const char C_char = 'C';
 
-        ScalapackConnector::gemm(T_char,
+        // The slow-ion hybrid-gauge overlap force contains
+        // 2 Re Tr[P H_HG^H S^-1 D_I]. P = C W C^H is already in AO
+        // order. H_HG generally is not Hermitian in an electric field.
+        ScalapackConnector::gemm(N_char,
                                  C_char,
                                  nlocal,
                                  nlocal,
@@ -182,7 +184,8 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                      one_int,
                                      layout.desc());
 
-            ScalapackConnector::gemm(T_char,
+            // i E.grad_q D_I contributes -E.R D_I(R) in the positive-phase fold.
+            ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
                                      nlocal,

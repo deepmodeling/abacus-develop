@@ -62,8 +62,9 @@ endif()
 # The calculation fixture initializes both serial and distributed orbital layouts.
 addtest(
   TARGET MODULE_ESTATE_dm_cal_DMR_test
-  LIBS parameter base device symmetry
+  LIBS parameter base device symmetry psi
   SOURCES test_cal_dm_r.cpp
+          ../dm_from_psi.cpp
           ../density_matrix.cpp
           ../dmr_gamma.cpp
           ../dmr_init.cpp

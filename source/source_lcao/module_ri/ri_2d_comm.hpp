@@ -93,19 +93,15 @@ auto RI_2D_Comm::split_m2D_ktoR_gamma(const UnitCell& ucell,
         #ifdef _OPENMP
         #pragma omp parallel for schedule(dynamic)
         #endif
-        for (int iwt0_2D = 0; iwt0_2D != mR_2D.shape[0]; ++iwt0_2D)
+        for (int iwt0_2D = 0; iwt0_2D != mR_2D.shape[1]; ++iwt0_2D)
         {
-            const int iwt0 = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver)
-                ? pv.icglb(iwt0_2D)
-                : pv.irglb(iwt0_2D);
+            const int iwt0 = pv.irglb(iwt0_2D);
             int iat0, iw0_b, is0_b;
             std::tie(iat0, iw0_b, is0_b) = RI_2D_Comm::get_iat_iw_is_block(ucell, iwt0);
             const int it0 = ucell.iat2it[iat0];
-            for (int iwt1_2D = 0; iwt1_2D != mR_2D.shape[1]; ++iwt1_2D)
+            for (int iwt1_2D = 0; iwt1_2D != mR_2D.shape[0]; ++iwt1_2D)
             {
-                const int iwt1 = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver)
-                    ? pv.irglb(iwt1_2D)
-                    : pv.icglb(iwt1_2D);
+                const int iwt1 = pv.icglb(iwt1_2D);
                 int iat1, iw1_b, is1_b;
                 std::tie(iat1, iw1_b, is1_b) = RI_2D_Comm::get_iat_iw_is_block(ucell, iwt1);
                 const int it1 = ucell.iat2it[iat1];
@@ -121,7 +117,7 @@ auto RI_2D_Comm::split_m2D_ktoR_gamma(const UnitCell& ucell,
                         {static_cast<size_t>(ucell.atoms[it0].nw),
                          static_cast<size_t>(ucell.atoms[it1].nw)});
                 }
-                mR_a2D(iw0_b, iw1_b) = mR_2D(iwt0_2D, iwt1_2D);
+                mR_a2D(iw0_b, iw1_b) = mR_2D(iwt1_2D, iwt0_2D);
               #ifdef _OPENMP
                 omp_unset_lock(&locks[iat0]);
               #endif
@@ -215,19 +211,15 @@ auto RI_2D_Comm::split_m2D_ktoR_k(const UnitCell& ucell,
                         }
                     }
                 } // end for ik
-                for(int iwt0_2D=0; iwt0_2D!=mR_2D.shape[0]; ++iwt0_2D)
+                for(int iwt0_2D=0; iwt0_2D!=mR_2D.shape[1]; ++iwt0_2D)
                 {
-                    const int iwt0 =ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver)
-                        ? pv.icglb(iwt0_2D)
-                        : pv.irglb(iwt0_2D);
+                    const int iwt0 = pv.irglb(iwt0_2D);
                     int iat0, iw0_b, is0_b;
                     std::tie(iat0,iw0_b,is0_b) = RI_2D_Comm::get_iat_iw_is_block(ucell,iwt0);
                     const int it0 = ucell.iat2it[iat0];
-                    for(int iwt1_2D=0; iwt1_2D!=mR_2D.shape[1]; ++iwt1_2D)
+                    for(int iwt1_2D=0; iwt1_2D!=mR_2D.shape[0]; ++iwt1_2D)
                     {
-                        const int iwt1 =ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver)
-                            ? pv.irglb(iwt1_2D)
-                            : pv.icglb(iwt1_2D);
+                        const int iwt1 = pv.icglb(iwt1_2D);
                         int iat1, iw1_b, is1_b;
                         std::tie(iat1,iw1_b,is1_b) = RI_2D_Comm::get_iat_iw_is_block(ucell,iwt1);
                         const int it1 = ucell.iat2it[iat1];
@@ -240,7 +232,7 @@ auto RI_2D_Comm::split_m2D_ktoR_k(const UnitCell& ucell,
                                 {static_cast<size_t>(ucell.atoms[it0].nw),
                                  static_cast<size_t>(ucell.atoms[it1].nw)});
                         }
-                        mR_a2D(iw0_b, iw1_b) = mR_2D(iwt0_2D, iwt1_2D);
+                        mR_a2D(iw0_b, iw1_b) = mR_2D(iwt1_2D, iwt0_2D);
                     } // for iwt1_2D
                 } // end for iwt0_2D
             } // end for icell

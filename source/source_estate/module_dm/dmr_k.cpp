@@ -51,18 +51,18 @@ void accumulate_dmr(
 
             if (dm.nspin == 1 || dm.nspin == 2)
             {
-                // nspin=1/2: DMR_ij(R) += Re[ e^{ik·R} * DMK_ij(k) ]
+                // nspin=1/2: DMR_ij(R) += Re[ e^{-ik·R} * DMK_ij(k) ]
                 // (sum over ik when ik_in < 0, single ik when ik_in >= 0)
                 add_dmr_real(dm, block, ik_begin, kphase_vec, ld_hk, ik_in, dmr_mats);
             }
             else if (dm.nspin == 4)
             {
-                // nspin==4 (SOC): first accumulate S_ij(R) = sum_k e^{ik·R} * DMK_ij(k),
+                // nspin==4 (SOC): first accumulate S_ij(R) = sum_k e^{-ik·R} * DMK_ij(k),
                 // then for each 2x2 spin block (upup, updown, downup, downdown) transform to
                 // Pauli components via xyz_to_updown:
                 //   rho_0 = rho_upup + rho_downdown
                 //   rho_x = rho_updown + rho_downup
-                //   rho_y = Im(rho_updown) - Im(rho_downup)   (sign for conjugated stored DM)
+                //   rho_y = Re[i (rho_updown - rho_downup)]
                 //   rho_z = rho_upup - rho_downdown
                 add_dmr_soc(dm, block, ik_begin, kphase_vec, ld_hk, ik_in,
                             atom_pair.get_col_size(), dmr_mats);

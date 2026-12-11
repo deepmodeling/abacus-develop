@@ -51,6 +51,18 @@ The examples can be found in [examples/density_matrix](https://github.com/deepmo
     - develop: `out_dmk` supports both gamma-only and multi-k-point output.
     - 3.10-LTS: use `out_dm`.
 
+### LCAO matrix convention
+
+In the Bloch orbital basis, the file contains $P(k)=C(k)W(k)C(k)^\dagger$.
+The diagonal band weights $W$ already include the k-point weights. With $R$
+the lattice cell of the column orbital relative to the row orbital, the full
+density kernel is $P(R)=\sum_k e^{-2\pi i k_{\rm direct}\cdot R}P(k)$.
+Hamiltonian and overlap matrices fold to k space with the opposite sign.
+The electron count is $\sum_k\mathrm{Tr}[P(k)S(k)]$. The real grid-density
+path uses the real charge or Pauli components of the kernel. Earlier DM(k)
+text records explicitly marked with conjugation on the first coefficient are
+transposed on input.
+
 ## Real-space Density Matrix (CSR format)
 
 ABACUS can also output the real-space density matrix DM(R) in CSR (Compressed Sparse Row) format by setting:
@@ -79,3 +91,5 @@ For NPZ output the same naming pattern applies with the `.npz` suffix, for examp
 For 3.10-LTS, the corresponding keyword is `out_dm1`, and the file names are `data-DMR-sparse_SPIN0.csr` and `data-DMR-sparse_SPIN1.csr`, etc.
 
 These files can be used to restart calculations by setting `init_chg dm` in the INPUT file together with `read_file_dir` pointing to the directory containing the CSR files. This is supported for both `nspin=1` and `nspin=2`.
+
+In the cell-centered hybrid gauge, the density kernel contracted with bare atomic orbitals uses $e^{-i(2\pi\mathbf{k}_{\rm red}\cdot\mathbf R+\mathbf A\cdot\mathbf R_{\rm cart})}$. The vector potential is in Hartree atomic units and the Cartesian translation is in bohr. The Hamiltonian, overlap and basis-derivative matrices fold with the conjugate phase.

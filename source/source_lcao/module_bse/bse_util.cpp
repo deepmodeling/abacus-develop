@@ -31,12 +31,11 @@ container::Tensor cal_dm_trans_onebase_pblas(
     const double beta = 0;
     int imo1_ = imo1 + 1; // fortran index
     int imo2_ = imo2 + 1;
-    // for excitation => [C_virt * C_occ^T]^T = C_occ * C_virt^T  
-    // (lhs for row-major Tensor, rhs for column-major pblas, occ_aos is contiguous)
+    // P = |imo2><imo1| in the AO basis.
 
     ScalapackConnector::gemm(transa, transb, naos, naos, one,
-        factor, c.get_pointer(), one, imo1_, pc.desc(),
-        c.get_pointer(), one, imo2_, pc.desc(),
+        factor, c.get_pointer(), one, imo2_, pc.desc(),
+        c.get_pointer(), one, imo1_, pc.desc(),
         beta, dm_trans.data<double>(), one, one, pmat.para_2d().desc());
 
     return dm_trans;
@@ -64,26 +63,14 @@ container::Tensor cal_dm_trans_onebase_pblas(
 
     container::Tensor dm_trans(DAT::DT_COMPLEX_DOUBLE, DEV::CpuDevice,
         { pmat.para_2d().ncloc(), pmat.para_2d().nrloc() }); // row is "inside"(memory contiguity) for pblas
-    std::vector<std::complex<double>> dm_trans_tmp(pmat.para_2d().size());
     char transa = 'N', transb = 'C';
-    const std::complex<double> alpha(1.0, 0.0);
     const std::complex<double> beta(0.0, 0.0);
     int imo1_ = imo1 + 1; // fortran index
     int imo2_ = imo2 + 1;
-    // for excitation => [C_virt * C_occ^\dagger]^T = C_occ^* * C_virt^T
-    // (lhs for row-major Tensor, rhs for column-major pblas, occ_aos is contiguous)
-    
-    // Since psi::get_pointer(ib) is only for global wfc, we implement the conj through pzgemm 
-    // As a comparasion, see cal_dm_trans_onebase_blas(complex)
     ScalapackConnector::gemm(transa, transb, naos, naos, one,
-            factor, c.get_pointer(), one, imo2_, pc.desc(),
-            c.get_pointer(), one, imo1_, pc.desc(),
-            beta, dm_trans_tmp.data(), one, one, pmat.para_2d().desc());
-
-    ScalapackConnector::tranu(naos, naos, alpha,
-            dm_trans_tmp.data(), one, one, pmat.para_2d().desc(),
-            beta,
-            dm_trans.data<std::complex<double>>(), one, one, pmat.para_2d().desc());
+        factor, c.get_pointer(), one, imo2_, pc.desc(),
+        c.get_pointer(), one, imo1_, pc.desc(),
+        beta, dm_trans.data<std::complex<double>>(), one, one, pmat.para_2d().desc());
 
     return dm_trans;
 }
@@ -106,12 +93,11 @@ container::Tensor cal_dm_trans_onebase_blas(
 
     char transa = 'N', transb = 'T';
     const double beta = 0;
-    // for excitation => [C_virt * C_occ^T]^T = C_occ * C_virt^T  
-    // (lhs for row-major Tensor, rhs for column-major pblas, occ_aos is contiguous)
+    // P = |imo2><imo1| in the AO basis.
 
     BlasConnector::gemm_cm(transa, transb, naos, naos, one,
-        factor, c.get_pointer(imo1), naos,
-        c.get_pointer(imo2), naos,
+        factor, c.get_pointer(imo2), naos,
+        c.get_pointer(imo1), naos,
         beta, dm_trans.data<double>(), naos);
 
     return dm_trans;
@@ -132,18 +118,10 @@ container::Tensor cal_dm_trans_onebase_blas(
 
     container::Tensor dm_trans(DAT::DT_COMPLEX_DOUBLE, DEV::CpuDevice, { naos, naos });    
 
-    char transa = 'N', transb = 'T';
-    const std::complex<double> beta = 0;
-    // for excitation => [C_virt * C_occ^\dagger]^T = C_occ^* * C_virt^T  
-    // (lhs for row-major Tensor, rhs for column-major pblas, occ_aos is contiguous)
-
-    std::vector<std::complex<double>> c_imo1_conj(naos);
-    for (int ibasis = 0; ibasis < naos; ++ibasis) {
-        c_imo1_conj[ibasis] = LR_Util::get_conj(c(imo1, ibasis));
-    }
-    BlasConnector::gemm_cm(transa, transb, naos, naos, one,
-        factor, c_imo1_conj.data(), naos,
-        c.get_pointer(imo2), naos,
+    const std::complex<double> beta(0.0, 0.0);
+    BlasConnector::gemm_cm('N', 'C', naos, naos, one,
+        factor, c.get_pointer(imo2), naos,
+        c.get_pointer(imo1), naos,
         beta, dm_trans.data<std::complex<double>>(), naos);
 
     return dm_trans;

@@ -26,7 +26,7 @@ namespace
 ///          skipped, so a reader does not depend on the exact blank-line layout
 ///          of the writer.
 /// @return false when the end of the file is reached.
-bool read_data_line(std::ifstream& ifs, std::string& line)
+bool read_data_line(std::ifstream& ifs, std::string& line, bool& transpose_legacy)
 {
     while (std::getline(ifs, line))
     {
@@ -37,6 +37,10 @@ bool read_data_line(std::ifstream& ifs, std::string& line)
         }
         if (line[first] == '#')
         {
+            if (line.find("conj(c_n,i) * c_n,j", first) != std::string::npos)
+            {
+                transpose_legacy = true;
+            }
             continue;
         }
         return true;
@@ -303,8 +307,9 @@ bool ModuleIO::read_dmk(const int nspin,
                     }
 
                     // ---- header ----
+                    bool transpose_legacy = false;
                     int frame_step = -1;
-                    if (!read_data_line(ifs, line))
+                    if (!read_data_line(ifs, line, transpose_legacy))
                     {
                         ofs_running << " Empty density matrix file " << fn << std::endl;
                         read_success = false;
@@ -314,7 +319,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     {
                         std::istringstream iss_step(line.substr(line.find("Ionic_Step") + 10));
                         iss_step >> frame_step;
-                        if (!read_data_line(ifs, line))
+                        if (!read_data_line(ifs, line, transpose_legacy))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -350,7 +355,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     header[0] = line;
                     for (int ih = 1; ih < n_header; ++ih)
                     {
-                        if (!read_data_line(ifs, header[ih]))
+                        if (!read_data_line(ifs, header[ih], transpose_legacy))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -475,11 +480,9 @@ bool ModuleIO::read_dmk(const int nspin,
                                 read_success = false;
                                 break;
                             }
-                            dmk_global[ModuleIO::dense_buffer_index(
-                                i,
-                                j,
-                                nlocal,
-                                column_major)] = value;
+                            const int row = transpose_legacy ? j : i;
+                            const int col = transpose_legacy ? i : j;
+                            dmk_global[ModuleIO::dense_buffer_index(row, col, nlocal, column_major)] = value;
                         }
                     }
                     if (!read_success)
@@ -638,12 +641,7 @@ void ModuleIO::write_dmk(const std::vector<std::vector<T>>& dmk,
                     << " # k point coordinate (direct) " << std::endl;
                 ofs << " " << kv.wk[ik] << " # weight of this k point" << std::endl;
                 ofs << " " << efs[ispin] << " # Fermi energy in Ry " << std::endl;
-                // State the element convention in the file itself: dm_from_psi
-                // builds DM = sum_n w_n conj(c_n) c_n^T (conj on the first
-                // index), i.e. the complex conjugate of the physical one-body
-                // density matrix. This line lives inside the header block so
-                // read_data_line (which skips '#' lines) absorbs it.
-                ofs << "# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j" << std::endl;
+                ofs << "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)" << std::endl;
                 ofs << " " << nlocal << " # number of localized basis " << std::endl;
                 ofs << " " << nlocal << " " << nlocal << " # size of this matrix " << std::endl;
                 ofs << std::endl;

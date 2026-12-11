@@ -187,7 +187,7 @@ namespace LR_Util
         dm.init_dmr(hR_tmp);
     }
 
-    /// $\sum_{uvR} H1_{uv}(R) H2_{uv}(R)$
+    /// $\sum_{uvR} H1_{uv}(R)^* H2_{uv}(R)$
     template<typename TR1, typename TR2>
     TR1 dot_R_matrix(const hamilt::HContainer<TR1>& h1, const hamilt::HContainer<TR2>& h2)
     {
@@ -211,7 +211,7 @@ namespace LR_Util
                 TR1 block_sum = 0;
                 for (int index = 0; index < size; ++index)
                 {
-                    block_sum += values1[index] * values2[index];
+                    block_sum += LR_Util::get_conj(values1[index]) * values2[index];
                 }
                 sum += block_sum;
             }
@@ -222,7 +222,7 @@ namespace LR_Util
 
 
     // cal_dmr converts column-major DMK into row-major DMR without changing AO indices.
-    // It already uses the ground-state DMR convention, including exp(+ik.R) for multi-k.
+    // It already uses the ground-state DMR convention, including exp(-ik.R) for multi-k.
     // A physical transpose must therefore be applied to DMK, never by swapping atom pairs.
     template<typename TK>
     void transpose_DMR(module_dm::DensityMatrix<TK, double>& dm, const Parallel_Orbitals& pv)
@@ -255,7 +255,7 @@ namespace LR_Util
     template<typename TK>
     void transpose_DMR(module_dm::DensityMatrix<TK, std::complex<double>>& dm, const Parallel_Orbitals& pv)
     {
-        throw std::runtime_error("transpose_DMR is not implemented for complex DMR, due to the lack of minus-sign FT.");
+        throw std::runtime_error("transpose_DMR is not implemented for complex DMR.");
         // 1. dm(k) dagger
         for (auto& dk : dm.get_dmk_vec())
         {
@@ -266,7 +266,7 @@ namespace LR_Util
 #endif
         }
 
-        // 2. FT with the minus sign in the exponent (TO DO)
+        // 2. Fold the adjoint with the inverse Bloch phase.
         dm.cal_dmr(-1);
     }
 

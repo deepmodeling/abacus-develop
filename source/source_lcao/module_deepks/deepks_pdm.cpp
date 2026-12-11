@@ -132,9 +132,9 @@ void DeePKS_domain::update_dmr(const std::vector<ModuleBase::Vector3<double>>& k
             int dRz = 0;
             if (std::is_same<TK, std::complex<double>>::value)
             {
-                dRx = (dR1 - dR2).x;
-                dRy = (dR1 - dR2).y;
-                dRz = (dR1 - dR2).z;
+                dRx = (dR2 - dR1).x;
+                dRy = (dR2 - dR1).y;
+                dRz = (dR2 - dR1).z;
             }
             ModuleBase::Vector3<int> dR(dRx, dRy, dRz);
 
@@ -366,9 +366,9 @@ void DeePKS_domain::cal_pdm(bool& init_pdm,
                 int dRx = 0, dRy = 0, dRz = 0;
                 if (std::is_same<TK, std::complex<double>>::value)
                 {
-                    dRx = dR1.x - dR2.x;
-                    dRy = dR1.y - dR2.y;
-                    dRz = dR1.z - dR2.z;
+                    dRx = dR2.x - dR1.x;
+                    dRy = dR2.y - dR1.y;
+                    dRz = dR2.z - dR1.z;
                 }
                 ModuleBase::Vector3<double> dR(dRx, dRy, dRz);
 

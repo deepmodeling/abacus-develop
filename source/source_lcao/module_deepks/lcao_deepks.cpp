@@ -273,9 +273,9 @@ void LCAO_Deepks<T>::init_dmr(const UnitCell& ucell,
                                    int dRz = 0;
                                    if (std::is_same<T, std::complex<double>>::value)
                                    {
-                                       dRx = (dR1 - dR2).x;
-                                       dRy = (dR1 - dR2).y;
-                                       dRz = (dR1 - dR2).z;
+                                       dRx = (dR2 - dR1).x;
+                                       dRy = (dR2 - dR1).y;
+                                       dRz = (dR2 - dR1).z;
                                    }
                                    hamilt::AtomPair<double> dm_pair(ibt1, ibt2, dRx, dRy, dRz, &pv);
                                    this->dm_r->insert_pair(dm_pair);

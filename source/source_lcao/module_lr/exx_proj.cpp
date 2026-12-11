@@ -20,8 +20,8 @@ void project_exx(const double* h,
     }
     const double one = 1.0;
     const double zero = 0.0;
-    // Transpose, rather than symmetrize: K[D^X] need not be symmetric.
-    BlasConnector::gemm_cm('T', 'N', naos, nleft, naos, one,
+    // Project the directed K[P] block as C_right^T K[P] C_left.
+    BlasConnector::gemm_cm('N', 'N', naos, nleft, naos, one,
                            h, naos, left, naos, zero, scratch, naos);
     BlasConnector::gemm_cm('T', 'N', nright, nleft, naos, factor,
                            right, naos, scratch, naos, one, result, nright);
