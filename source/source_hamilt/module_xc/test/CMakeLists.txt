@@ -82,7 +82,7 @@ addtest(
 addtest(
   TARGET MODULE_HAMILT_XCTest_SCAN
   LIBS parameter MPI::MPI_CXX Libxc::xc
-  SOURCES test_xc4.cpp
+  SOURCES ../unittests/test_libxc_mgga_wrap.cpp
           ../xc_functional.cpp
           ../xc_lda_wrap.cpp
           ../xc_gga_wrap.cpp
@@ -99,7 +99,7 @@ addtest(
 addtest(
   TARGET MODULE_HAMILT_XCTest_VXC
   LIBS parameter MPI::MPI_CXX Libxc::xc psi device container
-  SOURCES test_xc5.cpp
+  SOURCES ../unittests/test_xc_pot.cpp
           ../unittests/test_libxc_tools.cpp
           ../unittests/test_libxc_pot.cpp
           ../xc_grad.cpp

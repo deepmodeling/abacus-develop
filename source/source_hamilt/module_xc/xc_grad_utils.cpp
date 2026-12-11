@@ -283,7 +283,7 @@ void XC_Functional::noncolin_rho(
     // a flipping sign field changes the gradient terms too, so the two
     // branches can give noticeably different v_xc even for predominantly
     // single-sign mz. (Locked by GgaGradTools.NoncolinRhoGlobalAxis in
-    // module_xc/test/test_xc5.cpp.)
+    // module_xc/unittests/test_xc_pot.cpp.)
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif

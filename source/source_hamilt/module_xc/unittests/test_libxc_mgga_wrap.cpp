@@ -1,6 +1,6 @@
 #include "../libxc_abacus.h"
 #include "../xc_functional.h"
-#include "xctest.h"
+#include "../test/xctest.h"
 #include "gtest/gtest.h"
 
 /************************************************
@@ -27,7 +27,8 @@ class XCTest_SCAN : public XCTest
         XC_Functional::set_xc_type("SCAN");
         std::vector<double> rho = {0.17E+01, 0.17E+01, 0.15E+01, 0.88E-01, 0.18E+04};
         std::vector<double> grho = {0.81E-11, 0.17E+01, 0.36E+02, 0.87E-01, 0.55E+00};
-        std::vector<double> tau = {0, 0.02403590412, 0.01672229351, 0.01340429824, 0.01141731056};
+        // Keep tau above |grad rho|^2 / (8 rho) to avoid Libxc's Fermi hole curvature correction.
+        std::vector<double> tau = {0.01, 0.2, 3.1, 0.15, 0.01141731056};
 
         for (int i = 0; i < 5; i++)
         {
@@ -50,10 +51,10 @@ TEST_F(XCTest_SCAN, set_xc_type)
 {
     EXPECT_EQ(XC_Functional::get_func_type(), 3);
     EXPECT_TRUE(XC_Functional::get_ked_flag());
-    std::vector<double> e_ref = {-1.802228724, -1.802210367, -1.526620682, -0.03583190143, -19035.36827};
-    std::vector<double> v1_ref = {-1.40580492, -1.405589907, -1.349177581, -0.5343722373, -14.09114168};
-    std::vector<double> v2_ref = {-0.002302953645, -0.002306239202, -0.002688619206, -0.07677599434, -3.0633237e-07};
-    std::vector<double> v3_ref = {0.01642445001, 0.01644552589, 0.01695685344, 0.03307669533, 0.002214113134};
+    std::vector<double> e_ref = {-1.802064323, -1.800884986, -1.520665091, -0.0337499814, -19035.36827};
+    std::vector<double> v1_ref = {-1.405828966, -1.404865517, -1.320971852, -0.4589398352, -14.09114168};
+    std::vector<double> v2_ref = {-0.00230622737, -0.002344076112, -0.002600353663, -0.1986108454, -3.0633237e-07};
+    std::vector<double> v3_ref = {0.01645568273, 0.01676269089, 0.01735764225, 0.07588718758, 0.002214113134};
 
     for (int i = 0; i < 4; ++i)
     {
