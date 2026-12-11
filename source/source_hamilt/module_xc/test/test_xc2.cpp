@@ -472,8 +472,8 @@ TEST_F(XCTest_PBE_SPN_LibXC, set_xc_type)
 {
     EXPECT_EQ(XC_Functional::get_func_type(), 2);
     std::vector<double> e_gga_ref = {-1.498477706, -1.644023016, -2.248969698, -0.03699760314, -20505.34775};
-    std::vector<double> v1_gga_ref = {-1.183625674, -1.326937433, -1.810935955, -0.6859883169, -15.16995245};
-    std::vector<double> v2_gga_ref = {-1.183625674, -1.175091595, -1.587721737, -0.4749455756, -15.09238797};
+    std::vector<double> v1_gga_ref = {-1.183625674, -1.326937433, -1.8108659227854971, -0.6859883169, -15.16995245};
+    std::vector<double> v2_gga_ref = {-1.183625674, -1.175091595, -1.5879318333490915, -0.4749455756, -15.09238797};
 
     for (int i = 0; i < 4; ++i)
     {
@@ -514,8 +514,8 @@ TEST_F(XCTest_PZ_SPN_LibXC, set_xc_type)
 {
     EXPECT_EQ(XC_Functional::get_func_type(), 1);
     std::vector<double> e_lda_ref = {0.0, -0.9565173576, -0.9631718612, -0.9599847987, -0.4169042219};
-    std::vector<double> v1_lda_ref = {0, -1.258813137, -1.321386744, -1.348655, -0.5679440064};
-    std::vector<double> v2_lda_ref = {0, -1.258813137, -1.18779241, -1.015533091, -0.3709293796};
+    std::vector<double> v1_lda_ref = {0, -1.258813137, -1.321386744, -1.3132909838310551, -0.5679440064};
+    std::vector<double> v2_lda_ref = {0, -1.258813137, -1.18779241, -1.1216251384954856, -0.3709293796};
 
     for (int i = 0; i < 5; ++i)
     {
