@@ -86,11 +86,6 @@ void psi_init_atomic<T>::initialize(const Structure_Factor* sf,
     // allocate
     this->allocate_ps_table();
 
-    // then for generate random number to fill in the wavefunction
-    this->ixy2is_.clear();
-    this->ixy2is_.resize(this->pw_wfc_->fftnxy);
-    this->pw_wfc_->getfftixy2is(this->ixy2is_.data());
-
     ModuleBase::timer::end("psi_init_atomic", "initialize");
 }
 
