@@ -202,16 +202,9 @@ void hamilt::DeePKS<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         }
         else // traditional version (descriptor_mag is empty for nspin=1 -> single channel)
         {
-            DeePKS_domain::cal_edelta_gedm(this->ucell->nat,
-                                           this->ld->deepks_param,
-                                           this->ld->model_deepks,
-                                           this->ld->E_delta,
-                                           descriptor,
-                                           this->ld->pdm,
-                                           this->ld->gedm,
-                                           descriptor_mag,
-                                           this->ld->pdm_mag,
-                                           this->ld->gedm_mag);
+            DeePKS_domain::cal_edelta_gedm(
+                this->ucell->nat, this->ld->deepks_param, this->ld->model_deepks, this->ld->E_delta, descriptor,
+                this->ld->pdm, this->ld->gedm, {}, {}, descriptor_mag, this->ld->pdm_mag, this->ld->gedm_mag);
         }
 
         // For nspin=1 (and the equivariant version) V_delta_R is spin-independent;

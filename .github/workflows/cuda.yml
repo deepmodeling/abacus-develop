@@ -125,11 +125,6 @@ jobs:
         run: |
           ctest --test-dir build -V --timeout 1700 -R '^MODULE_HSOLVER_(.*_gpu|direct_dm(_failures)?)$'
 
-      - name: Test 11_PW_GPU
-        run: |
-          cd tests/11_PW_GPU
-          bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
-
       - name: Test tests_basic_nao_gamma on GPU
         run: |
           cd tests/tests_basic_nao_gamma
@@ -166,9 +161,9 @@ jobs:
           done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
-      - name: Test 07_OFDFT on GPU
+      - name: Test tests_pw_ofdft on GPU
         run: |
-          cd tests/07_OFDFT
+          cd tests/tests_pw_ofdft
           find . -name INPUT | while read f; do
               if grep -qE '^[[:space:]]*device[[:space:]]+' "$f"; then
                   sed -i -E 's/^[[:space:]]*device[[:space:]]+.*/device    gpu/' "$f"
@@ -190,9 +185,16 @@ jobs:
           done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
-      - name: Test 16_SDFT_GPU
+      - name: Test tests_pw_sdft on GPU
         run: |
-          cd tests/16_SDFT_GPU
+          cd tests/tests_pw_sdft
+          find . -name INPUT | while read f; do
+              if grep -qE '^[[:space:]]*device[[:space:]]+' "$f"; then
+                  sed -i -E 's/^[[:space:]]*device[[:space:]]+.*/device    gpu/' "$f"
+              else
+                  printf '\ndevice    gpu\n' >> "$f"
+              fi
+          done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
       - name: Test tests_pw_ksdft on GPU

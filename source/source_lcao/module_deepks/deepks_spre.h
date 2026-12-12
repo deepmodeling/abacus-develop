@@ -30,7 +30,7 @@ namespace DeePKS_domain
 //       d(des)/d\epsilon_{ab} = d(pdm)/d\epsilon_{ab} * d(des)/d(pdm) = gdmepsl * gvdm
 //       using einsum
 
-// calculate the gradient of pdm with regard to atomic virial stress tensor
+// calculate the gradient of pdm with regard to the strain tensor
 // d/d\epsilon D_{Inl,mm'}
 template <typename TK>
 void cal_gdmepsl(const int nks,
@@ -51,8 +51,24 @@ void cal_gvepsl(const int nat,
                 torch::Tensor& gvepsl,
                 const int rank);
 
-// For deepks_grad: generate the virial metric A^T A with A = flat(gvepsl).
+// For deepks_grad: generate the stress metric A^T A with A = flat(gvepsl).
 void cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor &gvepsl_square);
+// Calculate descriptor derivatives for stress labels.
+template <typename TK>
+torch::Tensor cal_stress_precalc(
+    const int nks,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &grid,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
+    const DeePKS_Param &param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const hamilt::HContainer<double> *dmr,
+    const std::vector<torch::Tensor> &gevdm,
+    torch::Tensor &gdmepsl,
+    const int rank);
+
 } // namespace DeePKS_domain
 #endif
 #endif

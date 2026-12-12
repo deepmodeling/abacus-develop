@@ -61,7 +61,8 @@ public:
         std::shared_ptr<ORB_gaunt_table> MGT,
         const bool &init_C,
         const bool use_gpu,
-        const Parallel_Common::SharedMemoryContext& sharing);
+        const Parallel_Common::SharedMemoryContext& sharing,
+        double kernel_support);
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>
     cal_Vs(
         const UnitCell &ucell,
@@ -85,13 +86,17 @@ public:
     size_t get_index_abfs_size(const size_t &iat){return this->index_abfs[iat].count_size; }
 
 private:
+    friend class LriCvSupportTest;
+
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> lcaos;
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> abfs;
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> abfs_ccp;
     ModuleBase::Element_Basis_Index::IndexLNM index_lcaos;
     ModuleBase::Element_Basis_Index::IndexLNM index_abfs;
     std::vector<double> lcaos_rcut;
+    std::vector<double> abfs_rcut;
     std::vector<double> abfs_ccp_rcut;
+    double kernel_support = 0.0;
     const Exx_Info_RI* p_info_ri = nullptr;
 
 public:

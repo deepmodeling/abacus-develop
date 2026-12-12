@@ -16,38 +16,30 @@ void Parallel_Kpoints::kinfo(int& nkstot_in,
                              const int& nspin_in)
 {
 #ifdef __MPI
-
     this->kpar = kpar_in; // number of pools
     this->my_pool = my_pool_in;
     this->rank_in_pool = rank_in_pool_in;
     this->nproc = nproc_in;
-    this->nspin = nspin_in;
-
     Parallel_Common::bcast_int(nkstot_in);
-    this->get_nks_pool(nkstot_in);    // assign k-points to each pool
-    this->get_startk_pool(nkstot_in); // get the start k-point index for each pool
-    this->get_whichpool(nkstot_in);   // get the pool index for each k-point
-
-    this->set_startpro_pool(); // get the start processor index for each pool
-
-    this->nkstot_np = nkstot_in;
-
-    this->nks_np = this->nks_pool[this->my_pool]; // number of k-points in this pool
 #else
     this->kpar = 1;
     this->my_pool = 0;
     this->rank_in_pool = 0;
     this->nproc = 1;
-
-    this->nspin = nspin_in;
-    this->nkstot_np = nkstot_in;
-    this->nks_np = nkstot_in;
-
 #endif
+    this->nspin = nspin_in;
+
+    // Both builds use the same pool layout; a serial build has one pool.
+    this->get_nks_pool(nkstot_in);
+    this->get_startk_pool(nkstot_in);
+    this->get_whichpool(nkstot_in);
+    this->set_startpro_pool();
+
+    this->nkstot_np = nkstot_in;
+    this->nks_np = this->nks_pool[this->my_pool];
     return;
 }
 
-#ifdef __MPI
 void Parallel_Kpoints::get_whichpool(const int& nkstot)
 {
     this->whichpool.resize(nkstot, 0);
@@ -113,6 +105,7 @@ void Parallel_Kpoints::set_startpro_pool()
     return;
 }
 
+#ifdef __MPI
 // gather kpoints from all processor pools, only need to be called by the first processor of each pool.
 void Parallel_Kpoints::gatherkvec(const std::vector<ModuleBase::Vector3<double>>& vec_local,
                                   std::vector<ModuleBase::Vector3<double>>& vec_global) const

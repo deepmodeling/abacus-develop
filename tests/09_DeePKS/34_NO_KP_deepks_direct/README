@@ -1,0 +1,2 @@
+Non-pair direct DeePKS labels with an active model and electronic-step sampling.
+Checks total/base energy, Hamiltonian, force and stress labels and precalculations.

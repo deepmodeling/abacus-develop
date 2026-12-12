@@ -219,16 +219,19 @@ void DeePKS_domain::cal_edelta_gedm_equiv(const int nat,
 
 // obtain from the machine learning model dE_delta/dDescriptor
 // E_delta is also calculated here
-void DeePKS_domain::cal_edelta_gedm(const int nat,
-                                    const DeePKS_Param& deepks_param,
-                                    torch::jit::script::Module& model_deepks,
-                                    double& E_delta,
-                                    const std::vector<torch::Tensor>& descriptor,
-                                    const std::vector<torch::Tensor>& pdm,
-                                    double** gedm,
-                                    const std::vector<torch::Tensor>& descriptor_mag,
-                                    const std::vector<torch::Tensor>& pdm_mag,
-                                    double** gedm_mag)
+void DeePKS_domain::cal_edelta_gedm(
+    const int nat,
+    const DeePKS_Param &deepks_param,
+    torch::jit::script::Module &model_deepks,
+    double &E_delta,
+    const std::vector<torch::Tensor> &descriptor,
+    const std::vector<torch::Tensor> &pdm,
+    double **gedm,
+    const torch::Tensor &model_gradient,
+    const std::vector<torch::Tensor> &gevdm,
+    const std::vector<torch::Tensor> &descriptor_mag,
+    const std::vector<torch::Tensor> &pdm_mag,
+    double **gedm_mag)
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_edelta_gedm");
     ModuleBase::timer::start("DeePKS_domain", "cal_edelta_gedm");
@@ -236,51 +239,74 @@ void DeePKS_domain::cal_edelta_gedm(const int nat,
 
     const bool two_channel = !descriptor_mag.empty();
 
-    // forward
-    std::vector<torch::jit::IValue> inputs;
-    // input_dim:(natom, des_per_atom)
-    if (!two_channel)
+    std::vector<torch::Tensor> gedm_tensor;
+    if (model_gradient.defined())
     {
-        // nspin=1: only charge channel -> (1, natom, des_per_atom)
-        inputs.push_back(torch::cat(descriptor, 0).reshape({1, nat, deepks_param.des_per_atom}));
+        // E_delta is already in Ry; reuse the sampled descriptor gradient and Jacobian.
+        const torch::Tensor gradient = model_gradient.reshape({nat, -1});
+        const int nlmax = gevdm.size();
+        gedm_tensor.resize(deepks_param.inlmax);
+        int offset = 0;
+        for (int nl = 0; nl < nlmax; ++nl)
+        {
+            const int nm = gevdm[nl].size(-1);
+            const torch::Tensor shell_gradient = gradient.slice(1, offset, offset + nm);
+            const torch::Tensor block = torch::einsum("av,avmn->amn", {shell_gradient, gevdm[nl]});
+            for (int iat = 0; iat < nat; ++iat)
+            {
+                gedm_tensor[iat * nlmax + nl] = block[iat];
+            }
+            offset += nm;
+        }
     }
     else
     {
-        // nspin=2: charge and magnetization channels -> (1, natom, 2, des_per_atom)
-        torch::Tensor d_charge = torch::cat(descriptor, 0).reshape({1, nat, deepks_param.des_per_atom});
-        torch::Tensor d_mag = torch::cat(descriptor_mag, 0).reshape({1, nat, deepks_param.des_per_atom});
-        inputs.push_back(torch::stack({d_charge, d_mag}, 2));
-    }
-    std::vector<torch::Tensor> ec;
-    try
-    {
-        ec.push_back(model_deepks.forward(inputs).toTensor()); // Hartree
-    }
-    catch (const c10::Error& e)
-    {
-        ModuleBase::WARNING_QUIT("DeePKS_domain::cal_edelta_gedm",
-                                 "Please check whether the input shape required by model file matches the descriptor!");
-        throw;
-    }
-    E_delta = ec[0].item<double>() * 2; // Ry; *2 is for Hartree to Ry
+        // forward
+        std::vector<torch::jit::IValue> inputs;
+        // input_dim:(natom, des_per_atom)
+        if (!two_channel)
+        {
+            // nspin=1: only charge channel -> (1, natom, des_per_atom)
+            inputs.push_back(torch::cat(descriptor, 0).reshape({1, nat, deepks_param.des_per_atom}));
+        }
+        else
+        {
+            // nspin=2: charge and magnetization channels -> (1, natom, 2, des_per_atom)
+            torch::Tensor d_charge = torch::cat(descriptor, 0).reshape({1, nat, deepks_param.des_per_atom});
+            torch::Tensor d_mag = torch::cat(descriptor_mag, 0).reshape({1, nat, deepks_param.des_per_atom});
+            inputs.push_back(torch::stack({d_charge, d_mag}, 2));
+        }
+        std::vector<torch::Tensor> ec;
+        try
+        {
+            ec.push_back(model_deepks.forward(inputs).toTensor()); // Hartree
+        }
+        catch (const c10::Error &e)
+        {
+            ModuleBase::WARNING_QUIT(
+                "DeePKS_domain::cal_edelta_gedm",
+                "Please check whether the input shape required by model file matches the descriptor!");
+            throw;
+        }
+        E_delta = ec[0].item<double>() * 2; // Ry; *2 is for Hartree to Ry
 
-    // ec: [1, 1]
-    ec[0].reshape({1, 1}).requires_grad_(true);
+        // ec: [1, 1]
+        ec[0].reshape({1, 1}).requires_grad_(true);
 
-    // cal gedm
-    std::vector<torch::Tensor> gedm_shell;
-    gedm_shell.push_back(torch::ones_like(ec[0]));
-    std::vector<torch::Tensor> grad_inputs(pdm.begin(), pdm.end());
-    if (two_channel)
-    {
-        grad_inputs.insert(grad_inputs.end(), pdm_mag.begin(), pdm_mag.end());
+        // cal gedm
+        std::vector<torch::Tensor> gedm_shell;
+        gedm_shell.push_back(torch::ones_like(ec[0]));
+        std::vector<torch::Tensor> grad_inputs(pdm.begin(), pdm.end());
+        if (two_channel)
+        {
+            grad_inputs.insert(grad_inputs.end(), pdm_mag.begin(), pdm_mag.end());
+        }
+        gedm_tensor = torch::autograd::grad(
+            ec, grad_inputs, gedm_shell,
+            /*retain_grad=*/true,
+            /*create_graph=*/false,
+            /*allow_unused=*/true);
     }
-    std::vector<torch::Tensor> gedm_tensor = torch::autograd::grad(ec,
-                                                                   grad_inputs,
-                                                                   gedm_shell,
-                                                                   /*retain_grad=*/true,
-                                                                   /*create_graph=*/false,
-                                                                   /*allow_unused=*/true);
 
     // gedm_tensor(Hartree) to gedm(Ry)
     for (int inl = 0; inl < deepks_param.inlmax; ++inl)
@@ -390,6 +416,18 @@ void DeePKS_domain::prepare_box(const UnitCell& ucell, torch::Tensor& box_out)
     box_out[6] = ucell.latvec.e31 * ucell.lat0;
     box_out[7] = ucell.latvec.e32 * ucell.lat0;
     box_out[8] = ucell.latvec.e33 * ucell.lat0;
+}
+
+double DeePKS_domain::cal_model_gradient(
+    torch::jit::script::Module &model, const torch::Tensor &sample_descriptor, torch::Tensor &model_gradient)
+{
+    const ModuleBase::OmpThreadGuard thread_guard;
+    torch::Tensor descriptor = sample_descriptor.detach().clone().unsqueeze(0);
+    descriptor.requires_grad_(true);
+    const torch::Tensor energy = model.forward({descriptor}).toTensor().sum();
+    const torch::Tensor gradient = torch::autograd::grad({energy}, {descriptor})[0].reshape({-1});
+    model_gradient = gradient.detach().contiguous();
+    return energy.item<double>();
 }
 
 #endif
