@@ -51,8 +51,12 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     // Multi-GPU support
     CublasMpResources cublas_res;
 #ifdef __CUBLASMP
-    hsolver::release_cusolvermp_contexts();
-    init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, matrix_layout.desc());
+    const bool use_cublasmp = use_tensor && !use_lapack;
+    if (use_cublasmp)
+    {
+        hsolver::release_cusolvermp_contexts();
+        init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, matrix_layout.desc());
+    }
 #endif
 
     for (int ik = 0; ik < nks; ik++)
@@ -252,7 +256,10 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     } // end k
 
 #ifdef __CUBLASMP
-    finalize_cublasmp_resources(cublas_res);
+    if (use_cublasmp)
+    {
+        finalize_cublasmp_resources(cublas_res);
+    }
 #endif
 
     ModuleBase::timer::end("Evolve_elec", "solve_psi");
