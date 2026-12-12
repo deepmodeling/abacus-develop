@@ -22,11 +22,226 @@
 #include <cmath>
 #include <complex>
 #include <cstdlib>
+#include <limits>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace hamilt
 {
+namespace exx_grid
+{
+#ifdef __MPI
+// Transfer source orbitals between MPI k-point pools with unequal process counts.
+// Their FFT slab partitions differ, so each rank receives the pieces covering its own z range.
+template <typename T, typename Device>
+class SlabExchange
+{
+  private:
+    const ModulePW::PW_Basis &basis_;
+    const Parallel_Kpoints &pools_;
+    std::vector<int> z_offset_;
+    std::vector<int> z_count_;
+    std::vector<int> send_counts_;
+    std::vector<int> recv_counts_;
+    std::vector<int> send_displs_;
+    std::vector<int> recv_displs_;
+    std::vector<T> local_;
+    std::vector<T> send_;
+    std::vector<T> recv_;
+
+  public:
+    SlabExchange(const ModulePW::PW_Basis &basis, const Parallel_Kpoints &pools) : basis_(basis), pools_(pools)
+    {
+        const std::size_t send_size = static_cast<std::size_t>(basis.nrxx) * (pools.kpar - 1);
+        const std::size_t max_displ = static_cast<std::size_t>(std::numeric_limits<int>::max());
+        if (send_size > max_displ)
+        {
+            ModuleBase::WARNING_QUIT(
+                "SlabExchange",
+                "EXX transfer between unequal k-point pools exceeds the MPI_Alltoallv integer displacement limit");
+        }
+        const int nproc = pools.nproc;
+        const int rank = pools.get_startpro_pool(pools.my_pool) + basis.poolrank;
+        std::vector<int> starts(nproc, 0);
+        std::vector<int> sizes(nproc, 0);
+        // For unequal MPI k-point pools, collect each rank's actual z range to determine where orbital data belong.
+        starts[rank] = basis.startz_current;
+        sizes[rank] = basis.nplane;
+        Parallel_Reduce::reduce_all(starts.data(), nproc);
+        Parallel_Reduce::reduce_all(sizes.data(), nproc);
+        z_offset_.resize(nproc);
+        z_count_.resize(nproc);
+        send_counts_.resize(nproc);
+        recv_counts_.resize(nproc);
+        send_displs_.resize(nproc);
+        recv_displs_.resize(nproc);
+        // Match overlapping z layers for redistribution between unequal MPI k-point pools.
+        for (int peer = 0; peer < nproc; ++peer)
+        {
+            const int begin = std::max(basis.startz_current, starts[peer]);
+            const int end = std::min(basis.startz_current + basis.nplane, starts[peer] + sizes[peer]);
+            z_offset_[peer] = begin - basis.startz_current;
+            z_count_[peer] = std::max(0, end - begin);
+        }
+        if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
+        {
+            local_.resize(basis.nrxx);
+        }
+        // Size the unequal-pool transfer buffer for one copy of the local slab per receiving k-point pool.
+        send_.resize(send_size);
+        recv_.resize(basis.nrxx);
+    }
+
+    void set_source(const int source_pool)
+    {
+        // Select the sending ranks for unequal MPI k-point pools using the source pool's actual world-rank range.
+        const int first = pools_.get_startpro_pool(source_pool);
+        int end = pools_.nproc;
+        if (source_pool + 1 < pools_.kpar)
+        {
+            end = pools_.get_startpro_pool(source_pool + 1);
+        }
+        int sent = 0;
+        int received = 0;
+        const bool is_source = pools_.my_pool == source_pool;
+        for (int peer = 0; peer < pools_.nproc; ++peer)
+        {
+            const int count = basis_.nxy * z_count_[peer];
+            const bool peer_is_source = peer >= first && peer < end;
+            // During unequal-pool redistribution, keep the source pool's existing slabs and send only to other pools.
+            send_counts_[peer] = is_source && !peer_is_source ? count : 0;
+            recv_counts_[peer] = !is_source && peer_is_source ? count : 0;
+            send_displs_[peer] = sent;
+            recv_displs_[peer] = received;
+            sent += send_counts_[peer];
+            received += recv_counts_[peer];
+        }
+    }
+
+    void transfer(T *slab)
+    {
+        // For unequal-pool transfers, CPU packing and unpacking use the orbital array directly to save copies.
+        T *local = slab;
+        const int send_size = send_displs_.back() + send_counts_.back();
+        if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
+        {
+            local = local_.data();
+            if (send_size > 0)
+            {
+                base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(
+                    local, slab, basis_.nrxx);
+            }
+        }
+        // Pack the z intervals needed by unequal MPI k-point pools into one contiguous message per peer.
+        for (int peer = 0; peer < pools_.nproc; ++peer)
+        {
+            if (send_counts_[peer] == 0)
+            {
+                continue;
+            }
+            for (int xy = 0; xy < basis_.nxy; ++xy)
+            {
+                const T *from = local + xy * basis_.nplane + z_offset_[peer];
+                T *to = send_.data() + send_displs_[peer] + xy * z_count_[peer];
+                std::copy_n(from, z_count_[peer], to);
+            }
+        }
+        Parallel_Common::alltoallv_data(
+            send_.data(), send_counts_.data(), send_displs_.data(), recv_.data(), recv_counts_.data(),
+            recv_displs_.data(), MPI_COMM_WORLD);
+        // Reassemble data from unequal MPI k-point pools in the receiving rank's [xy][local_z] order.
+        for (int peer = 0; peer < pools_.nproc; ++peer)
+        {
+            if (recv_counts_[peer] == 0)
+            {
+                continue;
+            }
+            for (int xy = 0; xy < basis_.nxy; ++xy)
+            {
+                const T *from = recv_.data() + recv_displs_[peer] + xy * z_count_[peer];
+                T *to = local + xy * basis_.nplane + z_offset_[peer];
+                std::copy_n(from, z_count_[peer], to);
+            }
+        }
+        const int recv_size = recv_displs_.back() + recv_counts_.back();
+        if (!std::is_same<Device, base_device::DEVICE_CPU>::value && recv_size > 0)
+        {
+            base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(slab, local, basis_.nrxx);
+        }
+    }
+};
+#endif
+
+int fft_dim(const int minimum)
+{
+    const int factors[3] = {2, 3, 5};
+    for (int dim = minimum;; ++dim)
+    {
+        int remainder = dim;
+        for (const int factor : factors)
+        {
+            while (remainder % factor == 0)
+            {
+                remainder /= factor;
+            }
+        }
+        if (remainder == 1)
+        {
+            return dim;
+        }
+    }
+}
+
+void grid_shape(const ModulePW::PW_Basis_K &wfc, const ModulePW::PW_Basis &rho, int *shape)
+{
+    // Including G=0 gives valid bounds even on a rank with no plane waves.
+    int gmin[3] = {0, 0, 0};
+    int gmax[3] = {0, 0, 0};
+    int hmax[3] = {0, 0, 0};
+    for (int ik = 0; ik < wfc.nks; ++ik)
+    {
+        for (int ig = 0; ig < wfc.npwk[ik]; ++ig)
+        {
+            const ModuleBase::Vector3<double> g = wfc.getgdirect(ik, ig);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const int h = static_cast<int>(std::lround(g[axis]));
+                gmin[axis] = std::min(gmin[axis], h);
+                gmax[axis] = std::max(gmax[axis], h);
+            }
+        }
+    }
+    for (int ig = 0; ig < rho.npw; ++ig)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int h = static_cast<int>(std::lround(rho.gdirect[ig][axis]));
+            hmax[axis] = std::max(hmax[axis], std::abs(h));
+        }
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        // Every pool uses the same real-space layout for source-orbital broadcasts.
+        Parallel_Reduce::reduce_min(gmin[axis]);
+        Parallel_Reduce::reduce_max(gmax[axis]);
+        Parallel_Reduce::reduce_max(hmax[axis]);
+        const int span = gmax[axis] - gmin[axis];
+        const int extent = std::max(-gmin[axis], gmax[axis]);
+        // Both products require N > span + hmax: omitted pair-density
+        // frequencies must not wrap into retained ones, and potential * psi
+        // must project correctly onto the wavefunction basis. The other bounds
+        // keep the wavefunction and potential mappings individually distinct.
+        const int pair_bound = span + hmax[axis];
+        const int map_extent = std::max(extent, hmax[axis]);
+        const int map_bound = 2 * map_extent;
+        const int bound = std::max(pair_bound, map_bound);
+        const int minimum = bound + 1;
+        shape[axis] = fft_dim(minimum);
+    }
+}
+} // namespace exx_grid
+
 template <typename T, typename Device>
 OperatorEXXPW<T, Device>::OperatorEXXPW(
     const int *isk_in,
@@ -339,6 +554,14 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
     {
         cache_psi_nk_real(nbands, nbasis, tmpsi_in, this->ik);
     }
+#ifdef __MPI
+    std::unique_ptr<exx_grid::SlabExchange<T, Device>> source_transfer;
+    // Handle unequal MPI k-point pools: KP_WORLD is null, and source orbitals need FFT slab redistribution.
+    if (KP_WORLD == MPI_COMM_NULL)
+    {
+        source_transfer.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, kv->para_k));
+    }
+#endif
 
     // ik fixed here, select band n
     for (int iq = 0; iq < nqs; iq++)
@@ -372,6 +595,11 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
         const int source_rank = kv->para_k.get_startpro_pool(iq_pool);
         Parallel_Common::bcast_dev<double, base_device::DEVICE_CPU>(
             occ_q.data(), occupation_count, MPI_COMM_WORLD, source_rank);
+        if (source_transfer)
+        {
+            // Prepare unequal-pool redistribution once per source k point, reusing the counts for all its bands.
+            source_transfer->set_source(iq_pool);
+        }
 #endif
 
         for (int m_iband = 0; m_iband < nb; m_iband++)
@@ -387,8 +615,17 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
                 wfc_to_real_exx(get_pw(m_iband, iq_loc_spin), iq_loc, nbasis);
             }
 #ifdef __MPI
-            const int grid_size = exx_grid_size();
-            Parallel_Common::bcast_dev<T, Device>(psi_mq_real, grid_size, KP_WORLD, iq_pool);
+            if (source_transfer)
+            {
+                // Redistribute this orbital between unequal MPI k-point pools. Idle target pools also participate.
+                source_transfer->transfer(psi_mq_real);
+            }
+            else
+            {
+                // Equal-sized pools give corresponding ranks identical FFT slabs, allowing a direct broadcast.
+                const int grid_size = exx_grid_size();
+                Parallel_Common::bcast_dev<T, Device>(psi_mq_real, grid_size, KP_WORLD, iq_pool);
+            }
 #endif
 
             const Real factor = this->hybrid_alpha * wg_mqb / spin_deg;
@@ -612,27 +849,14 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     const bool user_set = ecutexx_user_set_;
     const double ecut_exx = ecut_exx_;
 
-    // FFT box dims for ecut_exx, obtained the same way as rhopw_dev
-    ModulePW::PW_Basis gridt(wfcpw->get_device(), rhopw->get_precision());
-    gridt.fft_bundle.setfft(wfcpw->get_device(), rhopw->get_precision());
 #ifdef __MPI
-    gridt.initmpi(rhopw->poolnproc, rhopw->poolrank, rhopw->pool_world);
-#endif
-    gridt.initgrids(rhopw->lat0, rhopw->latvec, ecut_exx);
-    // The small grid must be strictly smaller than the wavefunction box:
-    // psi_mq_real and psi_nk_real hold wfcpw->nrxx entries, so any larger
-    // box (e.g. ecutexx > ecutrho) would overflow them. initgrids rounds
-    // dimensions to FFT-friendly sizes, so compare volumes, not dimensions.
-    const long long sg_volume = static_cast<long long>(gridt.nx) * gridt.ny * gridt.nz;
-    if (sg_volume >= wfcpw->nrxx)
+    // Use a common full FFT grid for unequal MPI k-point pools so redistributed slabs share the same sample points.
+    // This also applies to single-rank pools that could otherwise select a smaller local grid.
+    if (KP_WORLD == MPI_COMM_NULL)
     {
-        if (user_set && my_rank_ == 0)
-        {
-            ModuleBase::WARNING(
-                "OperatorEXXPW", "ecutexx gives no smaller FFT grid than ecutrho; EXX stays on the full grid");
-        }
-        return; // no gain over the current grid
+        return;
     }
+#endif
     if (rhopw->poolnproc != 1)
     {
         if (user_set && my_rank_ == 0)
@@ -644,31 +868,27 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return; // batched path assumes the whole box is local
     }
 
-    // QE-style guard (gcutmt >= gkcut): every |k+G|^2 must fit the ecut_exx
-    // sphere, otherwise the wavefunctions cannot live on the small grid.
-    // Note: gk2 entries beyond npwk[ik] are uninitialized, so loop per k.
-    const Real tpiba2 = tpiba * tpiba;
-    for (int ik = 0; ik < wfcpw->nks; ik++)
+    // Only single-rank pools need small-grid sizing; all such pools participate in the bounds reductions.
+    // ecut_exx selects the exchange basis; products determine the FFT size.
+    int shape[3] = {0, 0, 0};
+    exx_grid::grid_shape(*wfcpw, *rhopw_dev, shape);
+    // The small grid must be strictly smaller than the wavefunction box:
+    // psi_mq_real and psi_nk_real hold wfcpw->nrxx entries, so any larger
+    // box would overflow them. Compare volumes, not individual dimensions.
+    const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];
+    if (sg_volume >= wfcpw->nrxx)
     {
-        for (int ig = 0; ig < wfcpw->npwk[ik]; ig++)
+        if (user_set && my_rank_ == 0)
         {
-            if (wfcpw->gk2[ik * wfcpw->npwk_max + ig] * tpiba2 > ecut_exx)
-            {
-                if (user_set && my_rank_ == 0)
-                {
-                    ModuleBase::WARNING(
-                        "OperatorEXXPW", "ecutexx is smaller than the wavefunction cutoff |k+G|^2 of some "
-                                         "k-point; the wavefunctions would not fit the small grid, so EXX "
-                                         "stays on the full grid. Raise ecutexx above ~ecutwfc to enable it");
-                }
-                return;
-            }
+            ModuleBase::WARNING(
+                "OperatorEXXPW", "EXX products require an FFT grid at least as large as the allocated box; "
+                                 "EXX uses the full grid");
         }
+        return; // no gain over the current grid
     }
-
-    sg_nx = gridt.nx;
-    sg_ny = gridt.ny;
-    sg_nz = gridt.nz;
+    sg_nx = shape[0];
+    sg_ny = shape[1];
+    sg_nz = shape[2];
     sg_nxyz = sg_nx * sg_ny * sg_nz;
 
     // Remap a box index of the (nx, ny, nz) grid to the small grid, going
@@ -723,9 +943,13 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     host_map.resize(n_tot);
     if (!wfcpw->ig2ixyz_k_cpu.empty())
     {
-        for (int i = 0; i < n_tot; i++)
+        for (int ik = 0; ik < wfcpw->nks; ++ik)
         {
-            host_map[i] = remap(wfcpw->ig2ixyz_k_cpu[i], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
+            for (int ig = 0; ig < wfcpw->npwk[ik]; ++ig)
+            {
+                const int i = ik * wfcpw->npwk_max + ig;
+                host_map[i] = remap(wfcpw->ig2ixyz_k_cpu[i], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
+            }
         }
     }
     else
