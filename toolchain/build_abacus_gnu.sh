@@ -58,7 +58,7 @@ done
 mpi_cxx=mpicxx
 cuda_mpi_args=()
 if [[ "${ABACUS_TOOLCHAIN_CUDA_MPI:-OFF}" == ON ]]; then
-  check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" "${MPICC:-}" "${MPIFC:-}" || exit 1
+  check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" "${MPICC:-}" "${MPIFC:-}" >/dev/null || exit 1
   mpi_config=$(cuda_mpi_dependency_config "${ABACUS_TOOLCHAIN_CUDA_ROOT}" "${ABACUS_TOOLCHAIN_CUDA_ARCH}" \
     "${ABACUS_TOOLCHAIN_OPENMPI_LIBDIR:-}" "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC") || exit 1
   INSTALLDIR="$INSTALL_DIR" guard_cuda_mpi_dependencies "$mpi_config" check || exit 1

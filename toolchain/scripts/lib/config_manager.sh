@@ -379,6 +379,7 @@ config_set_defaults() {
   CONFIG_CACHE["enable_opencl"]="__FALSE__"
   CONFIG_CACHE["enable_cuda"]="__FALSE__"
   CONFIG_CACHE["enable_cuda-mpi"]="__FALSE__"
+  CONFIG_CACHE["CUDA_MPI_UCX_PREFIX"]=""
   CONFIG_CACHE["enable_hip"]="__FALSE__"
   CONFIG_CACHE["intel_classic"]="no"
   CONFIG_CACHE["PACK_RUN"]="__FALSE__"
@@ -494,9 +495,18 @@ config_validate() {
       return 1
     fi
     if [[ "${CONFIG_CACHE[MPI_MODE]}" != openmpi ||
-      ("${CONFIG_CACHE[with_openmpi]}" != __SYSTEM__ && "${CONFIG_CACHE[with_openmpi]}" != /*) ||
+      ("${CONFIG_CACHE[with_openmpi]}" != __INSTALL__ && "${CONFIG_CACHE[with_openmpi]}" != __SYSTEM__ &&
+        "${CONFIG_CACHE[with_openmpi]}" != /*) ||
       "${CONFIG_CACHE[with_mpich]}" != __DONTUSE__ || "${CONFIG_CACHE[with_intelmpi]}" != __DONTUSE__ ]]; then
-      report_error ${LINENO} "--enable-cuda-mpi requires --with-openmpi=system or an absolute Open MPI prefix as the sole MPI implementation."
+      report_error ${LINENO} "--enable-cuda-mpi requires Open MPI as the sole MPI implementation."
+      return 1
+    fi
+  fi
+
+  if [[ -n "${CONFIG_CACHE[CUDA_MPI_UCX_PREFIX]}" ]]; then
+    if [[ "${CONFIG_CACHE[enable_cuda-mpi]}" != __TRUE__ || "${CONFIG_CACHE[with_openmpi]}" != __INSTALL__ ||
+      "${CONFIG_CACHE[CUDA_MPI_UCX_PREFIX]}" != /* ]]; then
+      report_error ${LINENO} "--with-ucx requires an absolute UCX prefix and CUDA-aware Open MPI built with --with-openmpi=install."
       return 1
     fi
   fi
@@ -938,6 +948,9 @@ config_parse_arguments() {
             if [ "$value" != "__DONTUSE__" ]; then
               CONFIG_CACHE["MPI_MODE"]="mpich"
             fi
+            ;;
+          ucx)
+            CONFIG_CACHE["CUDA_MPI_UCX_PREFIX"]="$value"
             ;;
           openmpi)
             CONFIG_CACHE["with_openmpi"]="$value"

@@ -37,6 +37,35 @@ source "${INSTALLDIR}"/toolchain.env
 [ ${MPI_MODE} != "openmpi" ] && exit 0
 [ -f "${BUILDDIR}/setup_openmpi" ] && rm "${BUILDDIR}/setup_openmpi"
 
+source_cuda_mpi=no
+configure_args=()
+if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ && "$with_openmpi" == __INSTALL__ ]]; then
+  source_cuda_mpi=yes
+  if [[ "$PACK_RUN" != __TRUE__ ]]; then
+    if [[ -z "${CUDA_MPI_UCX_ROOT:-}" || -z "${CUDA_MPI_UCX_LIBDIR:-}" ]]; then
+      report_error "Run the UCX installation step before building CUDA-aware Open MPI."
+      exit 1
+    fi
+    configure_args=(
+      "--with-cuda=${CUDA_PATH}"
+      "--with-ucx=${CUDA_MPI_UCX_ROOT}"
+      "--with-ucx-libdir=${CUDA_MPI_UCX_LIBDIR}"
+      # The UCX PML uses UCP for CUDA buffers, so the separate UCT BTL is unnecessary.
+      --enable-mca-no-build=btl-uct
+    )
+    for cuda_libdir in "$CUDA_PATH"/lib{64,}/stubs "$CUDA_PATH"/targets/*/lib/stubs; do
+      if [[ -f "$cuda_libdir/libcuda.so" ]]; then
+        configure_args+=("--with-cuda-libdir=$cuda_libdir")
+        break
+      fi
+    done
+    prepend_path LD_LIBRARY_PATH "$CUDA_MPI_UCX_LIBDIR"
+  fi
+elif [[ -n "${EXTRA_CONFIGURE_FLAGS:-}" ]]; then
+  read -r -a configure_args <<<"${EXTRA_CONFIGURE_FLAGS//$'\n'/ }"
+fi
+
+write_install_lock=no
 OPENMPI_CFLAGS=""
 OPENMPI_LDFLAGS=""
 OPENMPI_LIBS=""
@@ -50,6 +79,10 @@ case "${with_openmpi}" in
     mpi_libdir="${pkg_install_dir}/lib"
     install_lock_file="${pkg_install_dir}/install_successful"
     url="https://download.open-mpi.org/release/open-mpi/v${openmpi_ver%.*}/${openmpi_pkg}"
+    if [[ "$source_cuda_mpi" == yes && "$PACK_RUN" == __TRUE__ ]]; then
+      retrieve_package "$openmpi_sha256" "$openmpi_pkg" "$url"
+      exit 0
+    fi
     if verify_checksums "${install_lock_file}"; then
       echo "openmpi-${openmpi_ver} is already installed, skipping it."
     else
@@ -97,12 +130,12 @@ case "${with_openmpi}" in
         --prefix=${pkg_install_dir} \
         --libdir="${mpi_libdir}" \
         --with-libevent=internal \
-        ${EXTRA_CONFIGURE_FLAGS} \
-        > configure.log 2>&1 || tail -n ${LOG_LINES} configure.log
-      make -j $(get_nprocs) > make.log 2>&1 || tail -n ${LOG_LINES} make.log
-      make -j $(get_nprocs) install > install.log 2>&1 || tail -n ${LOG_LINES} install.log
+        "${configure_args[@]}" \
+        > configure.log 2>&1 || { tail -n "${LOG_LINES}" configure.log; exit 1; }
+      make -j "$(get_nprocs)" > make.log 2>&1 || { tail -n "${LOG_LINES}" make.log; exit 1; }
+      make -j "$(get_nprocs)" install > install.log 2>&1 || { tail -n "${LOG_LINES}" install.log; exit 1; }
       cd ..
-      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage1/$(basename ${SCRIPT_NAME})"
+      write_install_lock=yes
     fi
     if [ "${PACK_RUN}" = "__TRUE__" ]; then
       echo "--pack-run mode specified, skip system check"
@@ -166,24 +199,21 @@ if [ "${PACK_RUN}" = "__TRUE__" ]; then
 else
   if [ "${with_openmpi}" != "__DONTUSE__" ]; then
     if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
-      check_cuda_aware_openmpi "${MPICXX}" "${MPIRUN:-}" "${MPICC}" "${MPIFC}" || exit 1
-
-      cuda_root="${CUDA_PATH:-${CUDA_HOME:-}}"
-      if [[ -z "${cuda_root}" ]] && nvcc="$(command -v nvcc)" && nvcc="$(readlink -f -- "${nvcc}")"; then
-        cuda_root="$(dirname -- "$(dirname -- "${nvcc}")")"
+      if [[ "$source_cuda_mpi" == yes ]]; then
+        prepend_path LD_LIBRARY_PATH "$mpi_libdir"
       fi
-      if [[ -n "${cuda_root}" && "${cuda_root}" != /* ]]; then
-        cuda_root="${ROOTDIR}/${cuda_root}"
-      fi
-      if [[ -z "${cuda_root}" ]] || ! cuda_root="$(CDPATH= cd -- "${cuda_root}" 2>/dev/null && pwd -P)" ||
-        [[ ! -x "${cuda_root}/bin/nvcc" || ! -r "${cuda_root}/include/cuda.h" ]]; then
-        report_error ${LINENO} "--enable-cuda-mpi needs bin/nvcc and include/cuda.h. Set CUDA_PATH or CUDA_HOME."
+      mpi_build_info=$(check_cuda_aware_openmpi "$MPICXX" "${MPIRUN:-}" "$MPICC" "$MPIFC") || exit 1
+      if [[ "$source_cuda_mpi" == yes ]] && ! grep -Fq 'mca:pml:ucx:version:' <<<"$mpi_build_info"; then
+        report_error "Selected Open MPI does not report the UCX PML."
         exit 1
       fi
-
+      cuda_root="$(resolve_cuda_mpi_toolkit)" || exit 1
       mpi_config=$(cuda_mpi_dependency_config "$cuda_root" "$ARCH_NUM" "${mpi_libdir:-}" \
-        "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC")
+        "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC") || exit 1
       guard_cuda_mpi_dependencies "$mpi_config" record || exit 1
+    fi
+    if [[ "$write_install_lock" == yes ]]; then
+      write_checksums "$install_lock_file" "$SCRIPT_DIR/stage1/install_openmpi.sh"
     fi
     # check openmpi version as reported by mpiexec
     raw_version=$("${MPIRUN:-mpiexec}" --version 2>&1 |
@@ -226,6 +256,10 @@ export CP_CFLAGS="\${CP_CFLAGS} IF_MPI(${OPENMPI_CFLAGS}|)"
 export CP_LDFLAGS="\${CP_LDFLAGS} IF_MPI(${OPENMPI_LDFLAGS}|)"
 export CP_LIBS="\${CP_LIBS} IF_MPI(${OPENMPI_LIBS}|)"
 EOF
+    if [[ "$source_cuda_mpi" == yes ]]; then
+      printf 'prepend_path PATH %q\nprepend_path LD_LIBRARY_PATH %q\n' \
+        "$CUDA_MPI_UCX_ROOT/bin" "$CUDA_MPI_UCX_LIBDIR" >>"${BUILDDIR}/setup_openmpi"
+    fi
     if [ "${with_openmpi}" != "__SYSTEM__" ]; then
       cat << EOF >> "${BUILDDIR}/setup_openmpi"
 prepend_path PATH "${pkg_install_dir}/bin"

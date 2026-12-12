@@ -592,7 +592,24 @@ check_install() {
   fi
 }
 
-# Check the selected Open MPI installation, including when MPI aliases change.
+# Resolve CUDA relative to the toolchain even when a stage is in the build directory.
+resolve_cuda_mpi_toolkit() {
+  local cuda_root="${CUDA_PATH:-${CUDA_HOME:-}}" nvcc
+  if [[ -z "$cuda_root" ]] && nvcc="$(command -v nvcc)" && nvcc="$(readlink -f -- "$nvcc")"; then
+    cuda_root="${nvcc%/*/*}"
+  fi
+  if [[ -n "$cuda_root" && "$cuda_root" != /* ]]; then
+    cuda_root="${ROOTDIR}/${cuda_root}"
+  fi
+  if [[ -z "$cuda_root" ]] || ! cuda_root="$(CDPATH= cd -- "$cuda_root" 2>/dev/null && pwd -P)" ||
+    [[ ! -x "$cuda_root/bin/nvcc" || ! -r "$cuda_root/include/cuda.h" ]]; then
+    printf 'ERROR: --enable-cuda-mpi needs bin/nvcc and include/cuda.h. Set CUDA_PATH or CUDA_HOME.\n' >&2
+    return 1
+  fi
+  printf '%s\n' "$cuda_root"
+}
+
+# Validate the selected Open MPI installation and return its build information.
 check_cuda_aware_openmpi() {
   local wrapper="$1" launcher="$2"
   shift 2
@@ -628,6 +645,7 @@ check_cuda_aware_openmpi() {
     printf 'ERROR: Selected Open MPI does not report CUDA support through %s.\n' "$ompi_info" >&2
     return 1
   fi
+  printf '%s\n' "$output"
 }
 
 # Fingerprint the selected MPI and CUDA toolchain for dependency reuse.
@@ -1156,5 +1174,7 @@ filter_setup() {
 
   local filename=$(basename "$source_file")
   echo "# ==================== Setup for ${filename#*_} ==================== #" >> "$target_file"
-  sed '/if[[:space:]]/,/^[[:space:]]*fi$/d' "$source_file" | grep -v -E '# For|# Other|with_|FLAGS|LIBS|INCLUDES' >> "$target_file"
+  # Keep runtime paths even when a directory name contains a string such as FLAGS.
+  sed '/if[[:space:]]/,/^[[:space:]]*fi$/d' "$source_file" |
+    awk '/^prepend_path[[:space:]]/ || !/# For|# Other|with_|FLAGS|LIBS|INCLUDES/' >>"$target_file"
 }

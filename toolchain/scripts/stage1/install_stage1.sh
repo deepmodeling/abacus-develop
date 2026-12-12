@@ -4,6 +4,7 @@
 # shellcheck disable=all
 
 ./scripts/stage1/install_mpich.sh
+./scripts/stage1/install_ucx.sh
 ./scripts/stage1/install_openmpi.sh
 ./scripts/stage1/install_intelmpi.sh
 

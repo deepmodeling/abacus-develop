@@ -43,8 +43,8 @@ run_installer() (
 
 assert_rejected 'requires --enable-cuda and a numeric --gpu-ver' run_installer --dry-run
 assert_rejected 'requires --enable-cuda and a numeric --gpu-ver' run_installer --dry-run --enable-cuda
-assert_rejected 'requires --with-openmpi=system or an absolute Open MPI prefix' \
-  run_installer --dry-run --enable-cuda --gpu-ver=80 --with-openmpi=install
+assert_rejected '--with-ucx requires an absolute UCX prefix' \
+  run_installer --dry-run --enable-cuda --gpu-ver=80 --with-ucx="$work/unused-ucx"
 assert_rejected 'requires an existing GNU compiler on Linux' \
   run_installer --dry-run --enable-cuda --gpu-ver=80 --with-gcc=install
 [[ ! -e "$toolchain/install/setup" ]]
@@ -257,5 +257,54 @@ printf 'MPI_MODE=openmpi\nPACK_RUN=__TRUE__\nwith_openmpi=%q\n' "$work/target-op
   env -u SETUPFILE ENABLE_CUDA_MPI=__TRUE__ ./scripts/stage1/install_openmpi.sh
 )
 cmp -s "$work/accepted_cuda_mpi_config" "$toolchain/install/cuda-mpi-config"
+
+mv "$scalapack" "$work/scalapack-after-external-tests"
+
+# Exercise the source install preflight through the public entry point. The
+# stage fixtures leave real MPI compilation to the dedicated stage 1 tests.
+run_source_installer() {
+  CUDA_PATH="$cuda" run_installer --enable-cuda --gpu-ver=80 --with-openmpi=install "$@"
+}
+mkdir -p "$toolchain/install/scalapack-old"
+cp "$setup" "$work/setup.before.source"
+assert_rejected 'exists without a CUDA-aware MPI configuration' run_source_installer
+cmp "$work/setup.before.source" "$setup"
+rmdir "$toolchain/install/scalapack-old"
+assert_rejected 'requires Open MPI 5' run_source_installer --package-version openmpi:alt
+[[ ! -e "$toolchain/install/cuda-mpi-source-config" ]]
+
+cat >"$toolchain/scripts/stage1/install_stage1.sh" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+cat >"$toolchain/scripts/stage4/install_stage4.sh" <<'EOF'
+#!/bin/bash
+echo '# successful source install' >>"$SETUPFILE"
+exit "${TEST_STAGE_4_EXIT:-0}"
+EOF
+source_status=0
+TEST_STAGE_4_EXIT=17 run_source_installer >"$work/source.log" 2>&1 || source_status=$?
+[[ "$source_status" == 17 ]] || { cat "$work/source.log" >&2; exit 1; }
+cmp "$work/setup.before.source" "$setup"
+[[ -s "$toolchain/install/cuda-mpi-source-config" ]]
+run_source_installer >"$work/source.log" 2>&1 || { cat "$work/source.log" >&2; exit 1; }
+assert_contains "$setup" '# successful source install'
+
+cp "$setup" "$work/setup.source"
+mkdir -p "$work/alternate-gcc/bin"
+for compiler in gcc g++ gfortran; do
+  ln -s "$(command -v "$compiler")" "$work/alternate-gcc/bin/$compiler"
+done
+assert_rejected 'configuration differs from existing build artifacts' \
+  run_source_installer --with-gcc="$work/alternate-gcc"
+cmp "$work/setup.source" "$setup"
+printf '{}\n' >"$cuda/version.json"
+assert_rejected 'configuration differs from existing build artifacts' run_source_installer
+cmp "$work/setup.source" "$setup"
+assert_rejected 'Use a clean installation directory to change' run_installer --enable-cuda --gpu-ver=80
+cmp "$work/setup.source" "$setup"
+CUDA_PATH=/absent run_installer --pack-run --enable-cuda --gpu-ver=80 --with-openmpi=install \
+  --with-ucx=/absent >/dev/null 2>&1
+cmp "$work/setup.source" "$setup"
 
 printf 'CUDA-aware MPI setup tests passed\n'

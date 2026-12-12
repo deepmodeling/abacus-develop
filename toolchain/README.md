@@ -319,6 +319,31 @@ CUDA Toolkit, or GPU architecture, or switching CUDA-aware MPI on or off.
 FFTW, ScaLAPACK, and ELPA installed by the toolchain are tied to the
 configuration used to build them.
 
+#### Build CUDA-aware Open MPI with the GNU toolchain
+
+Load GNU C, C++, and Fortran compilers and a CUDA Toolkit. From `toolchain/`,
+run the following on Linux.
+
+```bash
+export CUDA_PATH=/path/to/cuda
+./toolchain_gnu.sh --enable-cuda --gpu-ver=80 --enable-cuda-mpi --with-openmpi=install
+./build_abacus_gnu.sh
+source abacus_env.sh
+```
+
+Select the compute capability for your GPU. The installer builds UCX and
+Open MPI 5 by default with these options. To build Open MPI against a site
+UCX installation, add `--with-ucx=/absolute/path/to/ucx`. The selected UCX
+prefix must provide development headers, shared libraries, and `ucx_info`
+that reports CUDA support.
+
+Start in a clean installation directory when switching the CUDA Toolkit,
+UCX, or MPI configuration. MPI-dependent libraries such as ScaLAPACK and
+ELPA must be compatible with the selected Open MPI. For offline installation,
+use the same options with `--pack-run` to collect source archives and run
+the install without `--pack-run` on the target machine. The installation host
+needs the CUDA Toolkit and the site UCX prefix if you supplied one.
+
 #### Multi-GPU with ELPA
 
 1. **Configure toolchain with CUDA:**
