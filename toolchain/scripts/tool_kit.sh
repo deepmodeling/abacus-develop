@@ -662,14 +662,8 @@ cuda_mpi_dependency_config() {
   done
 }
 
-# Do not use MPI-dependent libraries cached under another build configuration.
-# An empty configuration denotes a regular installation.
-guard_cuda_mpi_dependencies() {
-  local config="$1" operation="$2" record="${INSTALLDIR}/cuda-mpi-config" artifact temporary
-  if [[ -f "$record" && "$(<"$record")" == "$config" ]]; then
-    return 0
-  fi
-  [[ -n "$config" || -f "$record" ]] || return 0
+require_no_cached_mpi_dependencies() {
+  local artifact
   for artifact in "${INSTALLDIR}"/{scalapack,elpa,fftw}-*; do
     if [[ -d "$artifact" ]]; then
       printf 'ERROR: Cannot reuse %s with the requested MPI/CUDA configuration. Use a clean toolchain installation directory.\n' \
@@ -677,6 +671,34 @@ guard_cuda_mpi_dependencies() {
       return 1
     fi
   done
+}
+
+# Each lock refers to the package being rebuilt or one of its dependents.
+# Check the published environment too, in case a success marker was removed.
+guard_cuda_mpi_package_rebuild() {
+  local lock_file prefix setup_file="$INSTALLDIR/setup"
+  for lock_file in "$@"; do
+    prefix="${lock_file%/*}"
+    if [[ -f "$lock_file" ]] || { [[ -f "$setup_file" ]] &&
+      grep -Fxq -e "prepend_path PATH \"$prefix/bin\"" \
+        -e "$(printf 'prepend_path PATH %q' "$prefix/bin")" "$setup_file"; }; then
+      printf 'ERROR: Cannot rebuild the installed CUDA MPI stack in place (%s). Use a clean toolchain installation directory.\n' \
+        "$prefix" >&2
+      return 1
+    fi
+  done
+  require_no_cached_mpi_dependencies
+}
+
+# Do not use MPI-dependent libraries cached under another build configuration.
+# An empty configuration denotes a regular installation.
+guard_cuda_mpi_dependencies() {
+  local config="$1" operation="$2" record="${INSTALLDIR}/cuda-mpi-config" temporary
+  if [[ -f "$record" && "$(<"$record")" == "$config" ]]; then
+    return 0
+  fi
+  [[ -n "$config" || -f "$record" ]] || return 0
+  require_no_cached_mpi_dependencies || return 1
   if [[ "$operation" == check ]]; then
     if [[ -f "$record" ]]; then
       printf 'ERROR: The selected MPI or CUDA installation changed. Run the toolchain installer again.\n' >&2

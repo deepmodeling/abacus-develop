@@ -200,9 +200,34 @@ fi
 grep -Fq "$STAGE_SCRIPTS/stage1/install_openmpi.sh" "$mpi_prefix/install_successful" ||
   fail "Open MPI install lock omitted absolute source path after a relative stage invocation"
 
+# Reject an in-place MPI rebuild before configure when existing dependents
+# still use the released installation.
+cp "$case_dir/install/setup" "$case_dir/setup.after"
+mv "$mpi_build_args" "$case_dir/configure.before"
+mkdir "$case_dir/install/scalapack-existing"
+printf 'invalid lock\n' >"$mpi_prefix/install_successful"
+if run_stage install_openmpi.sh MPI_TEST_CONFIG_ARGS="$mpi_build_args"; then
+  fail "rebuild accepted an invalid MPI lock with existing dependencies"
+fi
+grep -Fq 'Use a clean toolchain installation directory' "$case_dir/stage1.log" ||
+  fail "stale MPI installation diagnostic missing"
+[[ ! -e "$mpi_build_args" ]] || fail "stale MPI installation ran configure"
+cmp -s "$case_dir/setup.after" "$case_dir/install/setup" || fail "stale MPI installation altered setup"
+
+# A published source MPI can still be active with site math libraries and a
+# missing lock file. Detect the published PATH entry before replacing it.
+mv "$mpi_prefix/install_successful" "$case_dir/invalid-install_successful"
+rmdir "$case_dir/install/scalapack-existing"
+if run_stage install_openmpi.sh MPI_TEST_CONFIG_ARGS="$mpi_build_args"; then
+  fail "rebuild accepted a published MPI with a missing lock"
+fi
+grep -Fq 'Use a clean toolchain installation directory' "$case_dir/stage1.log" ||
+  fail "published MPI installation diagnostic missing"
+[[ ! -e "$mpi_build_args" ]] || fail "published MPI installation ran configure"
+cmp -s "$case_dir/setup.after" "$case_dir/install/setup" || fail "published MPI installation altered setup"
+
 printf '%s\n' 'export ENABLE_CUDA_MPI=__FALSE__' 'export EXTRA_CONFIGURE_FLAGS="--disable-mpi-fortran
 --enable-mpi1-compatibility"' >>"$case_dir/install/toolchain.env"
-mv "$mpi_prefix/install_successful" "$case_dir/cuda-mpi-install_successful"
 run_stage install_openmpi.sh MPI_TEST_CONFIG_ARGS="$mpi_build_args" || fail "CPU Open MPI fixture failed"
 for expected_arg in --disable-mpi-fortran --enable-mpi1-compatibility; do
   grep -Fxq -- "$expected_arg" "$mpi_build_args" || fail "legacy configure arg missing: $expected_arg"
@@ -238,5 +263,18 @@ done
 grep -Fq "$STAGE_SCRIPTS/stage1/install_ucx.sh" "$ucx_prefix/install_successful" ||
   fail "UCX install lock omitted absolute source path after a relative stage invocation"
 cmp -s "$case_dir/setup.before" "$case_dir/install/setup" || fail "UCX published setup before Open MPI verification"
+
+# A missing lock also blocks rebuilding UCX under an existing MPI consumer.
+mv "$ucx_prefix/install_successful" "$case_dir/ucx-install_successful"
+mv "$ucx_build_args" "$case_dir/configure.before"
+mkdir "$case_dir/install/openmpi-$openmpi_main_ver"
+touch "$case_dir/install/openmpi-$openmpi_main_ver/install_successful"
+if run_stage install_ucx.sh UCX_TEST_CONFIG_ARGS="$ucx_build_args"; then
+  fail "UCX rebuild accepted a missing lock with existing dependencies"
+fi
+grep -Fq 'Use a clean toolchain installation directory' "$case_dir/stage1.log" ||
+  fail "stale UCX installation diagnostic missing"
+[[ ! -e "$ucx_build_args" ]] || fail "stale UCX installation ran configure"
+cmp -s "$case_dir/setup.before" "$case_dir/install/setup" || fail "stale UCX installation altered setup"
 
 printf 'CUDA-aware MPI stage 1 tests passed\n'

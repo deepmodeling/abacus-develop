@@ -86,6 +86,9 @@ case "${with_openmpi}" in
     if verify_checksums "${install_lock_file}"; then
       echo "openmpi-${openmpi_ver} is already installed, skipping it."
     else
+      if [[ "$source_cuda_mpi" == yes ]]; then
+        guard_cuda_mpi_package_rebuild "$install_lock_file" || exit 1
+      fi
       retrieve_package "${openmpi_sha256}" "${openmpi_pkg}" "${url}"
       if [ "${PACK_RUN}" = "__TRUE__" ]; then
         echo "--pack-run mode specified, skip installation"

@@ -34,6 +34,8 @@ if [[ -z "${CUDA_MPI_UCX_PREFIX:-}" ]]; then
     echo "UCX ${ucx_ver} is already installed, checking CUDA support."
     ucx_install_lock=""
   else
+    guard_cuda_mpi_package_rebuild "$ucx_install_lock" \
+      "$INSTALLDIR/openmpi-$openmpi_main_ver/install_successful" || exit 1
     mkdir -p "$BUILDDIR"
     cd "$BUILDDIR"
     retrieve_package "$ucx_sha256" "$ucx_pkg" "$ucx_url"
