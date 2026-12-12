@@ -4,6 +4,7 @@
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/macros.h"
 #include "source_base/matrix.h"
+#include "source_base/module_container/ATen/core/tensor.h"
 #include "source_base/module_container/ATen/kernels/lapack.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
@@ -26,6 +27,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 {
   private:
     using Real = typename GetTypeReal<T>::type;
+    using ct_Device = typename ct::PsiToContainer<Device>::type;
+    static constexpr ct::DataType dtype_ = ct::DataTypeToEnum<T>::value;
+    static constexpr ct::DeviceType device_ = ct::DeviceTypeToEnum<ct_Device>::value;
 
   public:
     OperatorEXXPW(
@@ -81,8 +85,25 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // observer pointers above alias wfcpw/kv instead.
     std::unique_ptr<ModulePW::PW_Basis_K> owned_source_basis_;
     std::unique_ptr<K_Vectors> owned_source_points_;
-    //! Source occupations, including k-point weights, frozen together with psi.
+    // Equation numbers refer to Lin Lin, J. Chem. Theory Comput. 12, 2242 (2016), DOI 10.1021/acs.jctc.6b00092.
+    // For complex plane waves we use Hermitian conjugates. The last tensor index is contiguous.
+    //! Frozen source wavefunctions Ψ_src. The band count can change
+    //! with the plane-wave basis, FFT grid and k-point distribution fixed.
+    ct::Tensor source_psi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, source band, plane wave]
+    //! Weighted occupations frozen together with the source orbitals.
     ModuleBase::matrix source_wg_;
+    //! Exchange part of HΨ at one k point, including the hybrid fraction.
+    //! ACE builds H_EXX Ψ_src = W (Eq. 10). The energy trace reuses this buffer for H_EXX Ψ_tgt.
+    mutable ct::Tensor hpsi_{dtype_, device_, {0, 0}};
+
+    //! ACE projector bras L^(-1) (H_EXX Ψ_src)† = Ξ† (Eq. 14).
+    ct::Tensor ace_xi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, plane wave, source band]
+    //! Exchange matrix in the source orbital basis, Ψ_src† H_EXX Ψ_src = M (after Eq. 13).
+    ct::Tensor ace_m_{dtype_, device_, {0, 0}};
+    //! Lower Cholesky factor of the negative exchange matrix, -M = L L†, then L^(-1) in place.
+    ct::Tensor ace_l_{dtype_, device_, {0, 0}};
+    //! Overlaps of ACE projectors with target wavefunctions, Ξ† Ψ_tgt.
+    mutable ct::Tensor xi_psi_{dtype_, device_, {0, 0}}; //!< [target band, source band]
     const ModulePW::PW_Basis *rhopw = nullptr;
     std::unique_ptr<ModulePW::PW_Basis> rhopw_dev_;
     const UnitCell *ucell = nullptr;
@@ -98,11 +119,14 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     int my_rank_ = 0; // world rank, gates the one-time reports
     int my_pool_ = 0; // k-point pool of this rank
 
+    //! Check the source layout and copy all bands into operator-owned storage.
+    void copy_source_psi(const psi::Psi<T, Device> &source_psi);
+
     //! Rebuild the ACE projectors from the current source orbitals and occupations.
     void construct_ace();
 
     std::vector<int> get_q_points(const int ik) const;
-    //! Read a band of the frozen source without moving its current k point or band.
+    //! Read a band of the frozen source in k-point-major order.
     const T *get_pw(const int iq, const int ib) const;
 
     void multiply_potential(T *density_recip, int ik, int iq) const;
@@ -150,9 +174,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 
     // k vectors
     K_Vectors *kv = nullptr;
-
-    //! Frozen source orbitals in k-point-major order.
-    psi::Psi<T, Device> psi;
 
     // real space memory
     T *psi_nk_real = nullptr;
@@ -261,17 +282,10 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     T *h_psi_recip = nullptr;
     Real *pot = nullptr;
 
-    // Lin Lin's ACE memory, 10.1021/acs.jctc.6b00092
-    T *h_psi_ace = nullptr;     // H \Psi, W in the paper
-    T *psi_h_psi_ace = nullptr; // \Psi^{\dagger} H \Psi, M in the paper
-    T *L_ace = nullptr;         // cholesky(-M).L, L in the paper
-    std::vector<T *> Xi_ace_k;  // L^{-1} (H \Psi)^{\dagger}, \Xi in the paper
-
     mutable std::map<int, std::vector<int>> q_points;
 
     Device *ctx = nullptr;
 
-    using ct_Device = typename ct::PsiToContainer<Device>::type;
     using setmem_complex_op = base_device::memory::set_memory_op<T, Device>;
     using setmem_real_op = base_device::memory::set_memory_op<Real, Device>;
     using setmem_real_cpu_op = base_device::memory::set_memory_op<Real, base_device::DEVICE_CPU>;

@@ -352,15 +352,6 @@ OperatorEXXPW<T, Device>::~OperatorEXXPW()
     delmem_complex_op()(h_psi_recip);
 
     delmem_real_op()(pot);
-
-    delmem_complex_op()(h_psi_ace);
-    delmem_complex_op()(psi_h_psi_ace);
-    delmem_complex_op()(L_ace);
-    for (T *&Xi_ace : Xi_ace_k)
-    {
-        delmem_complex_op()(Xi_ace);
-    }
-    Xi_ace_k.clear();
 }
 
 template <typename T>
@@ -421,11 +412,30 @@ void OperatorEXXPW<T, Device>::apply_exx(
 }
 
 template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::copy_source_psi(const psi::Psi<T, Device> &source_psi)
+{
+    const int nk = source_psi.get_nk();
+    const int nbands = source_psi.get_nbands();
+    const int nbasis = source_psi.get_nbasis();
+    const int *ngk = source_psi.get_ngk_pointer();
+    if (!source_psi.get_k_first() || nk != source_basis_->nks || nbasis != source_basis_->npwk_max ||
+        source_wg_.nr != nk || source_wg_.nc != nbands ||
+        (ngk != nullptr && !std::equal(ngk, ngk + nk, source_basis_->npwk)))
+    {
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", "Incompatible EXX source orbitals, occupations or plane-wave basis");
+    }
+
+    source_psi_.resize({nk, nbands, nbasis});
+    const T *data = source_psi.get_pointer() - source_psi.get_psi_bias();
+    syncmem_complex_op()(source_psi_.data<T>(), data, source_psi_.NumElements());
+}
+
+template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::update_source(const psi::Psi<T, Device> &source_psi, const ModuleBase::matrix &source_wg)
 {
     source_ready_ = false;
-    psi = source_psi;
     source_wg_ = source_wg;
+    copy_source_psi(source_psi);
     if (exxace_)
     {
         construct_ace();
@@ -446,9 +456,7 @@ void OperatorEXXPW<T, Device>::set_source(
             "OperatorEXXPW",
             "Independent EXX sources require direct exchange without gamma extrapolation, before FFT initialization");
     }
-    if (source_basis->nks != source_points->get_nks() || source_psi.get_nk() != source_basis->nks ||
-        source_weights.nr != source_basis->nks || source_weights.nc != source_psi.get_nbands() ||
-        source_psi.get_nbasis() != source_basis->npwk_max || source_basis->nx != wfcpw->nx ||
+    if (source_basis->nks != source_points->get_nks() || source_basis->nx != wfcpw->nx ||
         source_basis->ny != wfcpw->ny || source_basis->nz != wfcpw->nz || source_basis->nrxx != wfcpw->nrxx ||
         source_basis->poolnproc != wfcpw->poolnproc)
     {
@@ -460,7 +468,7 @@ void OperatorEXXPW<T, Device>::set_source(
     source_wg_ = std::move(source_weights);
     source_basis_ = owned_source_basis_.get();
     source_points_ = owned_source_points_.get();
-    psi = source_psi;
+    copy_source_psi(source_psi);
     cal_exx_divs(
         coulomb_param_, *source_points_, *wfcpw, *rhopw_dev_, source_basis_->gk_ecut, ecut_exx_, gamma_extrapolation,
         ucell->omega, nspin_, my_rank_, my_pool_, &fock_div_, &erfc_div_);
@@ -500,7 +508,7 @@ void OperatorEXXPW<T, Device>::act_op(
         get_exx_potential<Real, Device>(
             source_points_, wfcpw, rhopw_dev_.get(), pot, tpiba, gamma_extrapolation, ucell->omega, ik, iq_nospin,
             false, coulomb_param_, fock_div_, erfc_div_);
-        for (int m_iband = 0; m_iband < psi.get_nbands(); m_iband++)
+        for (int m_iband = 0; m_iband < source_wg_.nc; m_iband++)
         {
             // occupation of the source state (m, iq), not of the target k-point
             double wg_mqb_real = source_wg_(iq, m_iband);
@@ -512,7 +520,7 @@ void OperatorEXXPW<T, Device>::act_op(
             const T *source_band = get_pw(iq, m_iband);
             if (source_basis_ == wfcpw)
             {
-                wfc_to_real_exx(source_band, iq, psi.get_nbasis());
+                wfc_to_real_exx(source_band, iq, source_basis_->npwk_max);
             }
             else
             {
@@ -586,7 +594,7 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
         }
 
         // Weighted occupations from the pool owning the source k point.
-        const int nb = psi.get_nbands();
+        const int nb = source_wg_.nc;
         const int occupation_count = nb;
         std::vector<double> occ_q(occupation_count);
         if (iq_pool == my_pool_)
@@ -1170,8 +1178,8 @@ void OperatorEXXPW<T, Device>::multiply_potential(T *density_recip, int ik, int 
 template <typename T, typename Device>
 const T *OperatorEXXPW<T, Device>::get_pw(const int iq, const int ib) const
 {
-    const T *source_data = psi.get_pointer() - psi.get_psi_bias();
-    return source_data + (static_cast<std::size_t>(iq) * psi.get_nbands() + ib) * psi.get_nbasis();
+    const std::size_t band = static_cast<std::size_t>(iq) * source_wg_.nc + ib;
+    return source_psi_.data<T>() + band * source_basis_->npwk_max;
 }
 
 template <typename T, typename Device>
@@ -1185,29 +1193,31 @@ double OperatorEXXPW<T, Device>::cal_exx_energy(
     ModuleBase::timer::start("OperatorEXXPW", "cal_exx_energy");
     const int nbands = target_psi.get_nbands();
     const int nbasis = target_psi.get_nbasis();
-    const int hpsi_size = nbands * nbasis;
     const T *target_data = target_psi.get_pointer() - target_psi.get_psi_bias();
-    T *hpsi = nullptr;
-    resmem_complex_op()(hpsi, hpsi_size);
+    hpsi_.resize({nbands, nbasis});
+    T *hpsi = hpsi_.data<T>();
     double energy = 0.0;
 
-    // The source ensemble stays frozen; only the target occupations weight the trace.
+    // Sum the exchange expectation values of the target orbitals (Eq. 16 of Lin's ACE paper).
+    // E_EXX = (1 / (2α)) Σ_{k,n} wg_tgt(k,n) Re ⟨ψ_kn | H_EXX | ψ_kn⟩.
+    // H_EXX includes the frozen source occupations and the hybrid fraction α. For ACE each
+    // expectation value is -Σ_i |⟨ξ_ki | ψ_kn⟩|², where ξ_ki are the projector orbitals at k.
     for (int ik = 0; ik < wfcpw->nks; ++ik)
     {
         const T *target_k = target_data + static_cast<std::size_t>(ik) * nbands * nbasis;
-        setmem_complex_op()(hpsi, 0, hpsi_size);
+        setmem_complex_op()(hpsi, 0, hpsi_.NumElements());
         apply_exx(ik, nbands, nbasis, target_k, hpsi);
         for (int ib = 0; ib < nbands; ++ib)
         {
-            const T *target_band = target_k + ib * nbasis;
-            const T *hpsi_band = hpsi + ib * nbasis;
+            const std::size_t offset = static_cast<std::size_t>(ib) * nbasis;
+            const T *target_band = target_k + offset;
+            const T *hpsi_band = hpsi + offset;
             energy += dot_op()(wfcpw->npwk[ik], target_band, hpsi_band, false) * target_wg(ik, ib);
         }
     }
 
     Parallel_Reduce::reduce_all(energy);
-    delmem_complex_op()(hpsi);
-    // The public energy excludes the hybrid fraction and counts each pair once.
+    // The factor 1/2 accounts for pair counting. Divide out alpha to return unscaled exchange.
     energy /= 2.0 * hybrid_alpha_;
     ModuleBase::timer::end("OperatorEXXPW", "cal_exx_energy");
     return energy;
