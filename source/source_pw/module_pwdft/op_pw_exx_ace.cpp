@@ -1,9 +1,8 @@
-#include "op_pw_exx.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_device.h"
 #include "source_base/parallel_reduce.h"
-#include "source_hamilt/module_xc/exx_info.h"
-#include "source_io/module_parameter/parameter.h"
+#include "source_base/timer.h"
+#include "source_pw/module_pwdft/op_pw_exx.h"
 
 namespace hamilt
 {
@@ -18,19 +17,14 @@ void OperatorEXXPW<T, Device>::act_op_ace(
     const bool is_first_node) const
 {
     ModuleBase::timer::start("OperatorEXXPW", "act_op_ace");
-    //    std::cout << "act_op_ace" << std::endl;
     // hpsi += -Xi^\dagger * Xi * psi
     T *Xi_ace = Xi_ace_k[this->ik];
     int nbands_tot = psi.get_nbands();
-    int nbasis_max = psi.get_nbasis();
-    //    T* hpsi = nullptr;
-    //    resmem_complex_op()(hpsi, nbands_tot * nbasis);
-    //    setmem_complex_op()(hpsi, 0, nbands_tot * nbasis);
     T *Xi_psi = nullptr;
     resmem_complex_op()(Xi_psi, nbands_tot * nbands);
     setmem_complex_op()(Xi_psi, 0, nbands_tot * nbands);
 
-    char trans_N = 'N', trans_T = 'T', trans_C = 'C';
+    char trans_N = 'N', trans_C = 'C';
     T intermediate_one = 1.0, intermediate_zero = 0.0, intermediate_minus_one = -1.0;
     // Xi * psi
     gemm_complex_op()(
@@ -51,15 +45,14 @@ void OperatorEXXPW<T, Device>::act_op_ace(
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::construct_ace() const
+void OperatorEXXPW<T, Device>::construct_ace()
 {
     int nbands = psi.get_nbands();
     int nbasis = psi.get_nbasis();
     int nk = psi.get_nk();
     const int hpsi_size = nbands * nbasis;
 
-    int *ik_ = const_cast<int *>(&this->ik);
-    int ik_save = this->ik;
+    const int ik_save = this->ik;
 
     T intermediate_one = 1.0, intermediate_zero = 0.0;
 
@@ -94,10 +87,6 @@ void OperatorEXXPW<T, Device>::construct_ace() const
         resmem_complex_op()(psi_h_psi_ace, nbands * nbands);
     }
 
-    if (first_iter)
-    {
-        return;
-    }
     ModuleBase::timer::start("OperatorEXXPW", "construct_ace");
 
     int nk_max = kv->para_k.get_max_nks_pool();
@@ -131,7 +120,7 @@ void OperatorEXXPW<T, Device>::construct_ace() const
             // Use an out-of-range sentinel on idle pools. They still enter the
             // same q-point collectives, but never access local k-point data.
             const int ik = has_kpoint ? ik0 + ispin * nks_per_spin : wfcpw->nks;
-            *ik_ = ik;
+            this->ik = ik;
             T *p_psi = nullptr;
             if (has_kpoint)
             {
@@ -158,32 +147,10 @@ void OperatorEXXPW<T, Device>::construct_ace() const
                 T intermediate_minus_one = -1.0;
                 axpy_complex_op()(nbands * nbands, &intermediate_minus_one, psi_h_psi_ace, 1, L_ace, 1);
 
-                int info = 0;
-                char up = 'U', lo = 'L';
-
-                // for (int i = 0; i < nbands; ++i)
-                // {
-                //     for (int j = 0; j < nbands; ++j)
-                //     {
-                //         // std::cout << L_ace[i * nbands + j]. << " ";
-                //         if (L_ace[i * nbands + j].imag() >= 0.0)
-                //         {
-                //             std::cout << L_ace[i * nbands + j].real() << "+" << L_ace[i * nbands + j].imag() << "im
-                //             ";
-                //         }
-                //         else
-                //         {
-                //             std::cout << L_ace[i * nbands + j].real() << L_ace[i * nbands + j].imag() << "im ";
-                //         }
-                //     }
-                //     std::cout << ";" << std::endl;
-                // }
-                // MPI_Barrier(MPI_COMM_WORLD);
-                // MPI_Abort(MPI_COMM_WORLD, 0);
-
+                char lo = 'L';
                 lapack_potrf()(lo, nbands, L_ace, nbands);
 
-                // expand for-loop
+                // Clear the upper triangle before inverting the Cholesky factor.
                 for (int i = 0; i < nbands; ++i)
                 {
                     setmem_complex_op()(L_ace + i * nbands, 0, i);
@@ -206,7 +173,7 @@ void OperatorEXXPW<T, Device>::construct_ace() const
         }
     }
 
-    *ik_ = ik_save;
+    this->ik = ik_save;
 
     ModuleBase::timer::end("OperatorEXXPW", "construct_ace");
 }

@@ -9,8 +9,10 @@ template <typename T, typename Device>
 void Exx_Helper<T, Device>::before_scf(
     const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, hamilt::OperatorEXXPW<T, Device> *op_exx) const
 {
-    op_exx->first_iter = semilocal_stage_;
-    op_exx->set_psi(psi, wg);
+    if (!semilocal_stage_)
+    {
+        op_exx->update_source(psi, wg);
+    }
 }
 
 template <typename T, typename Device>
@@ -27,7 +29,7 @@ bool Exx_Helper<T, Device>::iter_finish(
 {
     if (!separate_loop)
     {
-        op_exx->set_psi(psi, wg);
+        op_exx->update_source(psi, wg);
         return false;
     }
     if (!scf_converged)
@@ -41,13 +43,12 @@ bool Exx_Helper<T, Device>::iter_finish(
     const bool use_energy = thr_type == "energy";
     const double old_exx = use_energy && !first_loop ? op_exx->cal_exx_energy(psi, wg) : 0.0;
     semilocal_stage_ = false;
-    op_exx->first_iter = false;
 
     // Compare both operators on the same target orbitals and occupations.
     bool converged = thr_type == "density" && iter == 1;
     if (use_energy)
     {
-        op_exx->set_psi(psi, wg);
+        op_exx->update_source(psi, wg);
         converged = std::abs(old_exx - op_exx->cal_exx_energy(psi, wg)) < ene_thr;
     }
 
@@ -69,7 +70,7 @@ bool Exx_Helper<T, Device>::iter_finish(
 
     if (!use_energy)
     {
-        op_exx->set_psi(psi, wg);
+        op_exx->update_source(psi, wg);
     }
     ++exx_iter_;
     const Clock::duration duration = Clock::now() - start;
