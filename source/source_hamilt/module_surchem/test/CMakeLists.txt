@@ -1,3 +1,6 @@
+# These targets compile an XC evaluator without the plane-wave basis, so they take the empty rVV10 hooks.
+abacus_disable_feature_definitions(__RVV10)
+
 abacus_disable_feature_definitions(__LCAO)
 abacus_disable_feature_definitions(__LIBXC)
 abacus_copy_test_files(support)

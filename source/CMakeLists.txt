@@ -31,6 +31,10 @@ include(CompilerConfiguration)
 
 set(_abacus_feature_definitions
     __FFTW3
+    # The nonlocal vdW correction is always built. Focused unit tests that compile an XC evaluator
+    # without the plane-wave basis switch it off with abacus_disable_feature_definitions(__RVV10),
+    # which leaves the empty inline hooks of module_vdw/nonlocal_xc.h in their place.
+    __RVV10
     $<$<BOOL:${ENABLE_JSON}>:__JSON>
     $<$<BOOL:${USE_CUDA_ON_DCU}>:__CUDA_ON_DCU>
     $<$<BOOL:${USE_CUDA_MPI}>:__CUDA_MPI>

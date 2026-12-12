@@ -943,6 +943,15 @@ TEST_F(vdwd4Test, EmptyAtomsAreExcludedForD4S)
 
 #endif // __DFTD4
 
+// rVV10 is part of the XC functional (nonlocal_xc.cpp), so make_vdw returns no pairwise correction
+TEST(vdwRvv10Test, MakeVdwHasNoPairwiseTerm)
+{
+    UnitCell ucell;
+    Input_para input;
+    input.vdw_method = "rvv10";
+    EXPECT_TRUE(vdw::make_vdw(ucell, input) == nullptr);
+}
+
 int main(int argc, char **argv)
 {
     MPI_Init(&argc, &argv);
