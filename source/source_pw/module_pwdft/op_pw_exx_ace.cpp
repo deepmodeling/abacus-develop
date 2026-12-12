@@ -40,7 +40,9 @@ void OperatorEXXPW<T, Device>::act_op_ace(
         xi_psi_.resize({nbands, nsrc});
     }
     T *xi_psi = xi_psi_.data<T>();
-    const T one = 1.0, zero = 0.0, minus_one = -1.0;
+    const T one = 1.0;
+    const T zero = 0.0;
+    const T minus_one = -1.0;
 
     // Project each target wavefunction onto the ACE orbitals, C = Ξ† Ψ_tgt.
     // Sum the plane-wave contributions across the pool for each (projector, target band) pair.
@@ -69,7 +71,9 @@ void OperatorEXXPW<T, Device>::construct_ace()
     T *hpsi = hpsi_.data<T>();
     T *m = ace_m_.data<T>();
     T *l = ace_l_.data<T>();
-    const T one = 1.0, zero = 0.0, minus_one = -1.0;
+    const T one = 1.0;
+    const T zero = 0.0;
+    const T minus_one = -1.0;
 
     // Clear inactive spin channels and padding beyond each k point's plane waves.
     setmem_complex_op()(ace_xi_.data<T>(), 0, ace_xi_.NumElements());
