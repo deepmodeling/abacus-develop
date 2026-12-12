@@ -5,6 +5,11 @@
 #include "fftw3.h"
 namespace ModuleBase
 {
+#ifdef _OPENMP
+void initialize_fft_cpu_threads(int thread_count);
+void finalize_fft_cpu_threads();
+#endif
+
 template <typename FPTYPE>
 class FFT_CPU : public FFT_BASE<FPTYPE>
 {

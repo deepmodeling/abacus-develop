@@ -3,6 +3,39 @@
 namespace ModuleBase
 {
 
+#if defined(_OPENMP) && !defined(__MKL) && !defined(__KML) && !defined(__SW)
+namespace
+{
+// FFTW 3.3.8 has no getter for the process-wide planner thread budget.
+int fftw_thread_budget = 1;
+
+// The FFT_CPU timing sweep favored serial plans in this range for complex
+// transforms with wide teams. Short real transforms showed mixed results.
+constexpr int small_fft_max_points = 6144;
+constexpr int small_fft_max_axis = 22;
+constexpr int wide_fft_thread_budget = 16;
+} // namespace
+#endif
+
+#ifdef _OPENMP
+void initialize_fft_cpu_threads(int thread_count)
+{
+    fftw_init_threads();
+    fftw_plan_with_nthreads(thread_count);
+#if !defined(__MKL) && !defined(__KML) && !defined(__SW)
+    fftw_thread_budget = thread_count;
+#endif
+}
+
+void finalize_fft_cpu_threads()
+{
+    fftw_cleanup_threads();
+#if !defined(__MKL) && !defined(__KML) && !defined(__SW)
+    fftw_thread_budget = 1;
+#endif
+}
+#endif
+
 template <typename FPTYPE>
 void FFT_CPU<FPTYPE>::initfft(int nx_in, 
                               int ny_in, 
@@ -64,6 +97,18 @@ void FFT_CPU<double>::setupFFT()
     z_auxg = (std::complex<double>*)fftw_malloc(sizeof(fftw_complex) * this->maxgrids);
     z_auxr = (std::complex<double>*)fftw_malloc(sizeof(fftw_complex) * this->maxgrids);
     d_rspace = (double*)z_auxg;
+#if defined(_OPENMP) && !defined(__MKL) && !defined(__KML) && !defined(__SW)
+    // The planner calls in this function use a process-wide budget and run
+    // on the serial setup path. Restore the application budget for other plans.
+    const bool use_serial_plans = flag == FFTW_ESTIMATE && !this->gamma_only &&
+                                  fftw_thread_budget >= wide_fft_thread_budget &&
+                                  this->maxgrids <= small_fft_max_points && this->nx <= small_fft_max_axis &&
+                                  this->ny <= small_fft_max_axis && this->nz <= small_fft_max_axis;
+    if (use_serial_plans)
+    {
+        fftw_plan_with_nthreads(1);
+    }
+#endif
     this->planzfor = fftw_plan_many_dft(1, 
                                         &this->nz, 
                                         this->ns, 
@@ -294,6 +339,12 @@ void FFT_CPU<double>::setupFFT()
                                                 flag);
         }
     }
+#if defined(_OPENMP) && !defined(__MKL) && !defined(__KML) && !defined(__SW)
+    if (use_serial_plans)
+    {
+        fftw_plan_with_nthreads(fftw_thread_budget);
+    }
+#endif
     return;
 }
 

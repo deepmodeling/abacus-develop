@@ -3,7 +3,7 @@
 // DATE : 2008-11-10
 //==========================================================
 
-#include "fftw3.h"
+#include "source_base/module_fft/fft_cpu.h"
 #include "source_base/parallel_global.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/parse_args.h"
@@ -86,9 +86,8 @@ int main(int argc, char** argv)
         print_welcome_banner();
     }
 #ifdef _OPENMP
-    // ref: https://www.fftw.org/fftw3_doc/Usage-of-Multi_002dthreaded-FFTW.html
-    fftw_init_threads();
-    fftw_plan_with_nthreads(omp_get_max_threads());
+    const int fft_threads = omp_get_max_threads();
+    ModuleBase::initialize_fft_cpu_threads(fft_threads);
 #endif
     PARAM.set_pal_param(my_rank, nproc, nthread_per_proc);
 
@@ -146,7 +145,7 @@ int main(int argc, char** argv)
     Parallel_Global::finalize_mpi();
 #endif
 #ifdef _OPENMP
-    fftw_cleanup_threads();
+    ModuleBase::finalize_fft_cpu_threads();
 #endif
 
     return 0;
