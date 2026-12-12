@@ -1,0 +1,23 @@
+BC+ open-shell Gamma-point NACV regression (PBE0)
+
+The CG and direct cases use the same BC+ geometry, six electrons, fixed
+spin imbalance of two, and the complete 17-orbital window. The alpha and
+beta channels contain 4/2 occupied and 13/15 virtual orbitals. PBE0
+exercises the local XC response and nonlocal exact exchange together.
+Root pairs 0-2 and 2-3 cover ground-excited and excited-excited couplings.
+
+The CG case applies the fused unrestricted response operator. For roots
+2-3 it solves one half-difference RHS. The companion lr_nacv_bc_pbe0_direct
+case uses ScaLAPACK and test_force=1. It solves both polarized RHSs and
+takes half the difference of the resulting forces.
+
+Both nacv_components.ref files contain the same raw and ETF vectors from
+the direct diagnostic run with four MPI ranks. The existing file comparator
+checks all six Cartesian components of each vector to 1e-5 bohr^-1 using
+component magnitudes because eigenvector signs can change between runs.
+The grid and basis are selected for solver regression.
+The ground-state SCF threshold is 1e-13 to keep the electronic reference
+stable across MPI layouts.
+
+Run from tests/08_RI with a LibRI-enabled CPU binary:
+  bash ../integrate/Autotest.sh -a /path/to/abacus -n 2 -r '^lr_nacv_bc_pbe0_(cg|direct)$'
