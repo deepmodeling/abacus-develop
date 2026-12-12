@@ -7,8 +7,10 @@
 
 template <typename T, typename Device>
 void Exx_Helper<T, Device>::before_scf(
-    const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, hamilt::OperatorEXXPW<T, Device> *op_exx) const
+    const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, hamilt::OperatorEXXPW<T, Device> *op_exx)
 {
+    // SCF restarts within this ionic step share the same EXX outer-loop limit.
+    exx_iter_ = 0;
     if (!semilocal_stage_)
     {
         op_exx->update_source(psi, wg);
