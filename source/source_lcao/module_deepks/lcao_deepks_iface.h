@@ -2,9 +2,11 @@
 #define LCAO_DEEPKS_IFACE_H
 
 #ifdef __MLALGO
+#include "deepks_pair.h"
 #include "lcao_deepks.h"
 #include "source_base/complexmatrix.h"
 #include "source_base/matrix.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_lcao/hamilt_lcao.h"
 
 template <typename TK, typename TR>
@@ -51,17 +53,17 @@ class LCAO_Deepks_Interface
                            const int rank,
                            std::ostream& ofs_running);
 
-    /// @brief Get the filename for deepks output files
-    /// @param file_type Type of the file (e.g., "etot", "ftot", etc.)
-    /// @param label_type Type of the label (from PARAM.inp.deepks_out_labels)
-    /// @param iter Iteration number (e.g., -1 for after_scf, or specific iteration number)
-    /// @param conv_esolver Whether SCF converged; false adds _efinal for iter=-1
-    /// @return The full path to the output file
-    std::string get_filename(
-        const std::string &file_type,
-        const int &label_type,
-        const int &iter,
-        const bool conv_esolver);
+    // Build pair labels from the same-density XC results stored in ld.
+    void out_deepks_pair_labels(
+        const UnitCell &ucell,
+        const LCAO_Orbitals &orb,
+        const Parallel_Orbitals &pv,
+        const Grid_Driver &grid,
+        const K_Vectors &kv,
+        const Input_para &inp,
+        const DeePKS_domain::PairLabelStep &step,
+        const int rank,
+        std::ostream &ofs_running);
 
   private:
     LCAO_Deepks<TK>* ld;
