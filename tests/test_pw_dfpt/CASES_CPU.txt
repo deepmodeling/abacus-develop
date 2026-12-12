@@ -1,0 +1,4 @@
+gamma_si_full
+gamma_si_aniso_full
+gamma_si_aniso_reduced
+gamma_bn_nlcc_polar

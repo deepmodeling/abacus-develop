@@ -1,5 +1,6 @@
 add_subdirectory(integrate)
 add_subdirectory(tests_pw_ksdft)
+add_subdirectory(test_pw_dfpt)
 add_subdirectory(tests_basic_nao_gamma)
 add_subdirectory(tests_basic_nao_multik)
 add_subdirectory(04_FF)

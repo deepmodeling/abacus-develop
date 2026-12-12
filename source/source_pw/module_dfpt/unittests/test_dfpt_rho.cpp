@@ -98,6 +98,52 @@ class DFPTRhoSerialTest : public ::testing::Test
     }
 };
 
+TEST_F(DFPTRhoSerialTest, EqualOccupationSubspaceRotationPreservesTheDensity)
+{
+    // Rotate both occupied legs by a complex unitary matrix. Independent
+    // per-band phases are a weaker test: they cannot detect a loss of the
+    // cross-band cancellations required in a degenerate occupied space.
+    psi::Psi<std::complex<double>> states;
+    std::vector<std::vector<std::vector<std::complex<double>>>> responses;
+    FillRandomStates(states, responses);
+    ModuleBase::matrix weights(1, nbands_);
+    weights(0, 0) = 1.0;
+    weights(0, 1) = 1.0;
+    rho_.compute_drho(states, weights, 0, data_);
+    const std::vector<std::complex<double>> reference = data_.get_drho_g(0, 0);
+    const psi::Psi<std::complex<double>> original = states;
+    const double inverse_root_two = 1.0 / std::sqrt(2.0);
+    const std::complex<double> imaginary(0.0, 1.0);
+    for (int ig = 0; ig < pw_wfc_.npwk[0]; ++ig)
+    {
+        states(0, 0, ig) = inverse_root_two * (original(0, 0, ig) + imaginary * original(0, 1, ig));
+        states(0, 1, ig) = inverse_root_two * (imaginary * original(0, 0, ig) + original(0, 1, ig));
+    }
+    for (int band = 0; band < nbands_; ++band)
+    {
+        std::vector<std::complex<double>> rotated(responses[0][band].size());
+        for (size_t ig = 0; ig < rotated.size(); ++ig)
+        {
+            rotated[ig] = band == 0 ? inverse_root_two * (responses[0][0][ig] + imaginary * responses[0][1][ig])
+                                    : inverse_root_two * (imaginary * responses[0][0][ig] + responses[0][1][ig]);
+        }
+        data_.set_dpsi(0, 0, band, rotated);
+    }
+    rho_.compute_drho(states, weights, 0, data_);
+    const std::vector<std::complex<double>> actual = data_.get_drho_g(0, 0);
+    ASSERT_EQ(actual.size(), reference.size());
+    double scale = 0.0;
+    double error = 0.0;
+    for (size_t ig = 0; ig < actual.size(); ++ig)
+    {
+        scale += std::norm(reference[ig]);
+        const std::complex<double> difference = actual[ig] - reference[ig];
+        error += std::norm(difference);
+    }
+    ASSERT_GT(scale, 1.0e-12);
+    EXPECT_LT(error / scale, 1.0e-25);
+}
+
 TEST_F(DFPTRhoSerialTest, ComputeDrhoMatchesBruteForceGSpace)
 {
     psi::Psi<std::complex<double>> psi;
