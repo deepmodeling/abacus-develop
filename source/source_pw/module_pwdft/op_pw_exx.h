@@ -102,22 +102,30 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     void construct_ace();
 
     std::vector<int> get_q_points(const int ik) const;
-    const T *get_pw(const int m, const int iq) const;
+    //! Read a band of the frozen source without moving its current k point or band.
+    const T *get_pw(const int iq, const int ib) const;
 
     void multiply_potential(T *density_recip, int ik, int iq) const;
 
-    void act_op(
+    //! Accumulate direct or ACE exchange at the specified local target k point.
+    void apply_exx(
+        const int ik,
         const int nbands,
         const int nbasis,
-        const int npol,
+        const T *psi_in,
+        T *hpsi) const;
+
+    void act_op(
+        const int ik,
+        const int nbands,
+        const int nbasis,
         const T *tmpsi_in,
-        T *tmhpsi,
-        const int ngk_ik = 0,
-        const bool is_first_node = false) const;
+        T *tmhpsi) const;
 
     // Both active and idle ACE pools join the same source-q broadcasts.
     // has_kpoint identifies a local target k point in the current spin channel.
     void act_op_kpar(
+        const int ik,
         const int nbands,
         const int nbasis,
         const T *tmpsi_in,
@@ -126,13 +134,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const bool has_kpoint) const;
 
     void act_op_ace(
+        const int ik,
         const int nbands,
         const int nbasis,
-        const int npol,
         const T *tmpsi_in,
-        T *tmhpsi,
-        const int ngk_ik = 0,
-        const bool is_first_node = false) const;
+        T *tmhpsi) const;
 
     void cal_density_recip(const T *psi_nk_real, const T *psi_mq_real, double omega) const;
 
@@ -145,8 +151,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // k vectors
     K_Vectors *kv = nullptr;
 
-    // psi
-    mutable psi::Psi<T, Device> psi;
+    //! Frozen source orbitals in k-point-major order.
+    psi::Psi<T, Device> psi;
 
     // real space memory
     T *psi_nk_real = nullptr;
@@ -189,6 +195,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // tmhpsi += factor * V_x|psi> for all bands; needs psi_nk_real_cache and
     // psi_mq_real filled, and `pot` holding the Coulomb kernel for (ik, iq)
     void apply_fock_all_bands(
+        const int ik,
         const int nbands,
         const int nbasis,
         const int iq,
@@ -223,6 +230,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // real-space cache and a local (non-distributed) FFT box. `factor` is the
     // full accumulation weight (including hybrid_alpha and the k/q weights).
     void apply_exx_nbatched(
+        const int ik,
         const int nbands,
         const int nbasis,
         const T *psi_mq_real,

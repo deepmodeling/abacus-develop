@@ -19,6 +19,7 @@ template <typename T, typename Device>
 bool Exx_Helper<T, Device>::iter_finish(
     const psi::Psi<T, Device> &psi,
     const ModuleBase::matrix &wg,
+    const double old_exx,
     const int iter,
     const bool scf_converged,
     const bool separate_loop,
@@ -41,7 +42,6 @@ bool Exx_Helper<T, Device>::iter_finish(
     const Clock::time_point start = Clock::now();
     const bool first_loop = semilocal_stage_;
     const bool use_energy = thr_type == "energy";
-    const double old_exx = use_energy && !first_loop ? op_exx->cal_exx_energy(psi, wg) : 0.0;
     semilocal_stage_ = false;
 
     // Compare both operators on the same target orbitals and occupations.
