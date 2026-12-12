@@ -19,7 +19,7 @@ class Parallel_Grid
 
     void init(const int &ncx, const int &ncy, const int &ncz,
         const int &nczp, const int &nrxx, const int &nbz, const int &bz,
-        const int nprocgroup);
+        const int nprocgroup, const int kpar);
 
     /**
      * @brief Sum a distributed real-space grid across k-point pools.
@@ -56,7 +56,7 @@ class Parallel_Grid
                      const int& bz_in);
 
 #ifdef __MPI
-    void init_parallel(const int nprocgroup);
+    void init_parallel(const int nprocgroup, const int kpar);
 #endif
 
 #ifdef __MPI

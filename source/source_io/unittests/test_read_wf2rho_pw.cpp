@@ -154,13 +154,13 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
 {
     // kpar=1, if nproc=1
     // kpar=2, if nproc>1
-    const int kpar = GlobalV::KPAR;
+    const int kpar = TestParameters::input().kpar;
     const int nspin = 1;
     const int nbands = 4;
     const int my_pool = GlobalV::MY_POOL;
     const int my_rank = GlobalV::MY_RANK;
     const int nks = 2;
-    const int nkstot = GlobalV::KPAR * nks;
+    const int nkstot = kpar * nks;
 
     //-------------------------
     // Initialize the k-points
@@ -184,7 +184,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
     rhopw->initparameters(false, 80);
     rhopw->setuptransform();
     rhopw->collect_local_pw();
-    pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size);
+    pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size, kpar);
 
     wfcpw->initgrids(5.3233, ModuleBase::Matrix3(-0.5, 0.0, 0.5, 0.0, 0.5, 0.5, -0.5, 0.5, 0.0), 80);
     wfcpw->initparameters(false, 20, nks, kv->kvec_d.data());
@@ -279,7 +279,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
     }
 
 #ifdef __MPI
-    module_charge::reduce_diff_pools(chg_ref.rho[0], chg_ref, GlobalV::KPAR,
+    module_charge::reduce_diff_pools(chg_ref.rho[0], chg_ref, kpar,
                                      PARAM.globalv.all_ks_run, PARAM.inp.bndpar);
 #endif
 
@@ -372,7 +372,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
         remove("eig.txt");
         remove("wfs1k1_pw.dat");
         remove("wfs1k2_pw.dat");
-        if (GlobalV::KPAR == 2)
+        if (kpar == 2)
         {
             remove("wfs1k3_pw.dat");
             remove("wfs1k4_pw.dat");
@@ -401,7 +401,7 @@ static long file_size_bytes(const std::string& path)
 // second write never grew the file.
 TEST_F(ReadWfcRhoTest, WriteWfcAppendMode)
 {
-    const int kpar = GlobalV::KPAR;
+    const int kpar = TestParameters::input().kpar;
     const int nspin = 1;
     const int nbands = 4;
     const int my_pool = GlobalV::MY_POOL;
@@ -515,12 +515,13 @@ int main(int argc, char** argv)
 
     // when kpar == 2, nspin == 2
     TestParameters::input().kpar = (GlobalV::NPROC > 1) ? 2 : 1;
-    GlobalV::KPAR = TestParameters::input().kpar;
+    const int kpar = TestParameters::input().kpar;
+    GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
     TestParameters::input().bndpar = 1;
     Parallel_Global::divide_pools(GlobalV::NPROC,
                                   GlobalV::MY_RANK,
                                   TestParameters::input().bndpar,
-                                  GlobalV::KPAR,
+                                  kpar,
                                   GlobalV::NPROC_IN_BNDGROUP,
                                   GlobalV::RANK_IN_BPGROUP,
                                   GlobalV::MY_BNDGROUP,

@@ -51,7 +51,7 @@ void Parallel_Grid::init_serial(const int& ncx_in,
     this->ncxyz = ncxy * ncz;
 }
 #ifdef __MPI
-void Parallel_Grid::init_parallel(const int nprocgroup)
+void Parallel_Grid::init_parallel(const int nprocgroup, const int kpar)
 {
     ModuleBase::TITLE("Parallel_Grid", "init_parallel");
 
@@ -66,26 +66,26 @@ void Parallel_Grid::init_parallel(const int nprocgroup)
     }
 
     assert(this->numz.empty());
-    assert(GlobalV::KPAR > 0);
+    assert(kpar > 0);
 
-    this->nproc_in_pool.resize(GlobalV::KPAR);
+    this->nproc_in_pool.resize(kpar);
 
-    const int remain_pro = nprocgroup % GlobalV::KPAR;
-    for (int i = 0; i < GlobalV::KPAR; i++)
+    const int remain_pro = nprocgroup % kpar;
+    for (int i = 0; i < kpar; i++)
     {
-        nproc_in_pool[i] = nprocgroup / GlobalV::KPAR;
+        nproc_in_pool[i] = nprocgroup / kpar;
         if (i < remain_pro)
         {
             this->nproc_in_pool[i]++;
         }
     }
 
-    this->numz.resize(GlobalV::KPAR);
-    this->startz.resize(GlobalV::KPAR);
-    this->whichpro.resize(GlobalV::KPAR);
-    this->whichpro_loc.resize(GlobalV::KPAR);
+    this->numz.resize(kpar);
+    this->startz.resize(kpar);
+    this->whichpro.resize(kpar);
+    this->whichpro_loc.resize(kpar);
 
-    for (int ip = 0; ip < GlobalV::KPAR; ip++)
+    for (int ip = 0; ip < kpar; ip++)
     {
         const int nproc = nproc_in_pool[ip];
         this->numz[ip].assign(nproc, 0);
@@ -94,7 +94,7 @@ void Parallel_Grid::init_parallel(const int nprocgroup)
         this->whichpro_loc[ip].assign(this->ncz, 0);
     }
 
-    this->z_distribution(GlobalV::KPAR);
+    this->z_distribution(kpar);
 
 }
 #endif
@@ -105,11 +105,11 @@ void Parallel_Grid::init(const int& ncx_in,
                          const int& nrxx_in,
                          const int& nbz_in,
                          const int& bz_in,
-                         const int nprocgroup)
+                         const int nprocgroup, const int kpar)
 {
     this->init_serial(ncx_in, ncy_in, ncz_in, nczp_in, nrxx_in, nbz_in, bz_in);
 #ifdef __MPI
-    this->init_parallel(nprocgroup);
+    this->init_parallel(nprocgroup, kpar);
 #endif
 }
 void Parallel_Grid::z_distribution(const int kpar)

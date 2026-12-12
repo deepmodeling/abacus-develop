@@ -121,7 +121,7 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
     const int nprocgroup = (this->inp_->esolver_type == "sdft") ? GlobalV::NPROC_IN_BNDGROUP : GlobalV::NPROC;
     this->Pgrid.init(
         this->pw_rhod->nx, this->pw_rhod->ny, this->pw_rhod->nz, this->pw_rhod->nplane, this->pw_rhod->nrxx,
-        pw_big->nbz, pw_big->bz, nprocgroup);
+        pw_big->nbz, pw_big->bz, nprocgroup, inp.kpar);
 
     //! 10) calculate the structure factor
     this->sf.setup(&ucell, Pgrid, this->pw_rhod, PARAM.globalv.has_float_data);
