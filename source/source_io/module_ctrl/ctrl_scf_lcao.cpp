@@ -296,25 +296,19 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     hamilt::HamiltLCAO<TK, TR>* p_ham_deepks = p_hamilt;
     LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
-    deepks_interface.out_deepks_labels(pelec->f_en.etot,
-                                       kv.get_nks(),
-                                       ucell.nat,
-                                       PARAM.globalv.nlocal,
-                                       pelec->ekb,
-                                       kv.kvec_d,
-                                       kv.isk,
-                                       ucell,
-                                       orb,
-                                       gd,
-                                       &pv,
-                                       *psi,
-                                       dm,
-                                       p_ham_deepks,
-                                       -1,   // -1 when called in after scf
-                                       istep,
-                                       conv_esolver,
-                                       GlobalV::MY_RANK,
-                                       ofs_running);
+    if (inp.deepks_pair)
+    {
+        const DeePKS_domain::PairLabelStep step{-1, istep, conv_esolver, true};
+        deepks_interface.out_deepks_pair_labels(ucell, orb, pv, gd, kv, inp, step, GlobalV::MY_RANK, ofs_running);
+    }
+    else
+    {
+        deepks_interface.out_deepks_labels(
+            pelec->f_en.etot, kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk, ucell, orb,
+            gd, &pv, *psi, dm, p_ham_deepks,
+            -1, // -1 when called in after scf
+            istep, conv_esolver, GlobalV::MY_RANK, ofs_running);
+    }
 #endif
 
     //------------------------------------------------------------------

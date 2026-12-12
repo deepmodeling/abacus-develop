@@ -233,4 +233,53 @@ void DeePKS_domain::cal_gvx_square(const torch::Tensor &gvx, torch::Tensor &gvx_
     ModuleBase::timer::end("DeePKS_domain", "cal_gvx_square");
 }
 
+template <typename TK>
+torch::Tensor DeePKS_domain::cal_force_precalc(
+    const int nks,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &grid,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
+    const DeePKS_Param &param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const hamilt::HContainer<double> *dmr,
+    const std::vector<torch::Tensor> &gevdm,
+    torch::Tensor &gdmx,
+    const int rank)
+{
+    torch::Tensor gvx;
+    cal_gdmx<TK>(nks, param, kvec_d, phialpha, dmr, ucell, orb, pv, grid, gdmx);
+    cal_gvx(ucell.nat, param, gevdm, gdmx, gvx, rank);
+    return gvx;
+}
+
+template torch::Tensor DeePKS_domain::cal_force_precalc<double>(
+    const int,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<double> *,
+    const std::vector<torch::Tensor> &,
+    torch::Tensor &,
+    const int);
+
+template torch::Tensor DeePKS_domain::cal_force_precalc<std::complex<double>>(
+    const int,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<double> *,
+    const std::vector<torch::Tensor> &,
+    torch::Tensor &,
+    const int);
+
 #endif

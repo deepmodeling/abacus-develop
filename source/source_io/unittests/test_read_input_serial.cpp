@@ -8,6 +8,7 @@
 #include "gtest/gtest.h"
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <stdexcept>
 
 // mock
@@ -451,12 +452,137 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
     EXPECT_EQ(enabled_param.inp.deepks_out_freq_elec, 2);
 }
 
+TEST_F(InputTest, DeepksPairRequiresCompiledSupport)
+{
+    const std::string pair_input = "basis_type lcao\ndeepks_pair 1\ndeepks_out_labels 1\n"
+                                   "deepks_out_freq_elec 2\ndft_functional pbe\n";
+    Parameter enabled_param;
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(
+        read_parameters(
+            "deepks_pair_enabled_INPUT", pair_input + "deepks_pair_base pbe\ndeepks_pair_target lda\n", enabled_param),
+        std::runtime_error);
+    EXPECT_THAT(testing::internal::GetCapturedStdout(), testing::HasSubstr("please compile with DeePKS"));
+    EXPECT_EQ(enabled_param.inp.deepks_out_freq_elec, 2);
+}
+
+TEST_F(InputTest, RejectRetiredDeepksBaseParameter)
+{
+    expect_invalid_input("deepks_old_base_INPUT", "deepks_out_base pbe\n", "Unknown INPUT parameter 'deepks_out_base'");
+}
+
+TEST_F(InputTest, ValidateDeepksPairSelection)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter param;
+    const std::function<void(const std::string &, const std::string &)> assign =
+        [&](const std::string &key, const std::string &value)
+    {
+        for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
+        {
+            if (entry.first == key)
+            {
+                ModuleIO::Input_Item supplied(key);
+                supplied.str_values = {value};
+                entry.second.read_value(supplied, param);
+                return;
+            }
+        }
+        FAIL() << "Unregistered parameter: " << key;
+    };
+    EXPECT_FALSE(param.inp.deepks_pair);
+    assign("deepks_pair", "1");
+    assign("deepks_out_labels", "1");
+    assign("dft_functional", "PBE");
+    assign("deepks_pair_base", "LDA");
+    assign("deepks_pair_target", "pBe");
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
+    {
+        if (entry.first != "deepks_pair")
+        {
+            continue;
+        }
+        const ModuleIO::Input_Item &item = entry.second;
+        item.reset_value(item, param);
+        EXPECT_EQ(param.inp.deepks_pair_base, "lda");
+        EXPECT_EQ(param.inp.deepks_pair_target, "pbe");
+        EXPECT_NO_THROW(item.check_value(item, param));
+        assign("dft_functional", "lda");
+        EXPECT_NO_THROW(item.check_value(item, param));
+        assign("dft_functional", "blyp");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("dft_functional", "pbe");
+        assign("nspin", "2");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("nspin", "1");
+        assign("deepks_bandgap", "1");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_bandgap", "0");
+        assign("deepks_equiv", "1");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_equiv", "0");
+        assign("deepks_scf", "1");
+        EXPECT_NO_THROW(item.check_value(item, param));
+        assign("deepks_scf", "0");
+        for (const std::string &labels : {"0", "2"})
+        {
+            assign("deepks_out_labels", labels);
+            EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        }
+        assign("deepks_out_labels", "1");
+        assign("deepks_pair_base", "none");
+        assign("deepks_pair_target", "none");
+        item.reset_value(item, param);
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_scf", "1");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_scf", "0");
+
+        assign("deepks_pair_target", "LDA");
+        item.reset_value(item, param);
+        EXPECT_EQ(param.inp.deepks_pair_base, "pbe");
+        EXPECT_EQ(param.inp.deepks_pair_target, "lda");
+        EXPECT_NO_THROW(item.check_value(item, param));
+        assign("deepks_pair_base", "LDA");
+        assign("deepks_pair_target", "NONE");
+        item.reset_value(item, param);
+        EXPECT_EQ(param.inp.deepks_pair_base, "lda");
+        EXPECT_EQ(param.inp.deepks_pair_target, "pbe");
+        EXPECT_NO_THROW(item.check_value(item, param));
+
+        assign("deepks_pair_base", "none");
+        item.reset_value(item, param);
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_pair_base", "PbE");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_pair_base", "lda");
+        assign("dft_functional", "default");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("dft_functional", "pbe");
+        assign("deepks_pair_base", "default");
+        EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        assign("deepks_pair_base", "lda");
+        for (const std::string &hybrid : {"HSE", "pbe0", "HYB_GGA_XC_B3LYP"})
+        {
+            assign("deepks_pair_target", hybrid);
+            assign("dft_functional", hybrid);
+            EXPECT_THROW(item.check_value(item, param), std::runtime_error);
+        }
+        assign("deepks_pair", "0");
+        assign("deepks_out_labels", "0");
+        EXPECT_NO_THROW(item.check_value(item, param));
+        return;
+    }
+    FAIL() << "Unregistered deepks_pair";
+}
+
 TEST_F(InputTest, ValidateGradientLabelSelection)
 {
     ModuleIO::ReadInput reader(0);
     Parameter param;
     EXPECT_FALSE(param.inp.deepks_grad);
-    const auto find_item = [&](const std::string &key) -> const ModuleIO::Input_Item &
+    const std::function<const ModuleIO::Input_Item &(const std::string &)> find_item =
+        [&](const std::string &key) -> const ModuleIO::Input_Item &
     {
         for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
         {
@@ -467,7 +593,8 @@ TEST_F(InputTest, ValidateGradientLabelSelection)
         }
         throw std::runtime_error("Unregistered parameter: " + key);
     };
-    const auto assign = [&](const std::string &key, const std::string &value)
+    const std::function<void(const std::string &, const std::string &)> assign =
+        [&](const std::string &key, const std::string &value)
     {
         ModuleIO::Input_Item supplied(key);
         supplied.str_values = {value};
@@ -479,8 +606,31 @@ TEST_F(InputTest, ValidateGradientLabelSelection)
     assign("deepks_grad", "1");
     assign("deepks_out_labels", "1");
     EXPECT_NO_THROW(grad.check_value(grad, param));
-    assign("deepks_v_delta", "-1");
-    EXPECT_THROW(v_delta.check_value(v_delta, param), std::runtime_error);
+    for (const std::string &value : {"-2", "-1", "0"})
+    {
+        assign("deepks_v_delta", value);
+        EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
+    }
+    for (const std::string &value : {"1", "2"})
+    {
+        assign("deepks_v_delta", value);
+        EXPECT_THROW(v_delta.check_value(v_delta, param), std::runtime_error);
+    }
+    assign("gamma_only", "1");
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(grad.check_value(grad, param), std::runtime_error);
+    EXPECT_THAT(testing::internal::GetCapturedStdout(), testing::HasSubstr("deepks_grad requires gamma_only=0"));
+
+    assign("deepks_pair", "1");
+    EXPECT_THROW(grad.check_value(grad, param), std::runtime_error);
+    assign("gamma_only", "0");
+    EXPECT_NO_THROW(grad.check_value(grad, param));
+    for (const std::string &value : {"-2", "-1", "0", "1", "2"})
+    {
+        assign("deepks_v_delta", value);
+        EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
+    }
+    assign("deepks_pair", "0");
     assign("deepks_v_delta", "0");
     const struct InvalidInput
     {
@@ -496,10 +646,29 @@ TEST_F(InputTest, ValidateGradientLabelSelection)
         assign(invalid.key, invalid.reset_value);
     }
     assign("deepks_grad", "0");
+    assign("gamma_only", "1");
+    EXPECT_NO_THROW(grad.check_value(grad, param));
+    for (const std::string &pair : {"0", "1"})
+    {
+        assign("deepks_pair", pair);
+        for (const std::string &value : {"-2", "-1"})
+        {
+            assign("deepks_v_delta", value);
+            EXPECT_THROW(v_delta.check_value(v_delta, param), std::runtime_error);
+        }
+        for (const std::string &value : {"0", "1", "2"})
+        {
+            assign("deepks_v_delta", value);
+            EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
+        }
+    }
+    assign("deepks_pair", "0");
     assign("deepks_v_delta", "-1");
+    assign("deepks_out_labels", "0");
     EXPECT_NO_THROW(v_delta.check_value(v_delta, param));
     assign("deepks_grad", "1");
-    assign("deepks_out_labels", "0");
+    EXPECT_THROW(grad.check_value(grad, param), std::runtime_error);
+    assign("gamma_only", "0");
     assign("nspin", "2");
     EXPECT_NO_THROW(grad.check_value(grad, param));
     EXPECT_NO_THROW(v_delta.check_value(v_delta, param));

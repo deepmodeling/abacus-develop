@@ -11,11 +11,7 @@
 #include "source_hamilt/module_vdw/vdw.h"
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_lcao/setup_deepks.h" // DeePKS_domain::write_forces/write_stress
-#ifdef __MLALGO
-#include "source_lcao/module_deepks/lcao_deepks.h"
-#include "source_lcao/module_deepks/lcao_deepks_io.h"
-#endif
+#include "source_lcao/setup_deepks.h"
 
 namespace LCAO_domain
 {
@@ -23,7 +19,7 @@ namespace LCAO_domain
 namespace
 {
 // Accumulate every active force term into fcs for one Cartesian component.
-// Splitting this out of assemble_print_force keeps the latter's cyclomatic
+// Splitting this out of assemble_force keeps the latter's cyclomatic
 // complexity low; the branch conditions mirror the terms that were computed.
 void sum_force_terms(const int iat,
                      const int i,
@@ -232,16 +228,15 @@ void print_force_invalid_table(const UnitCell& ucell,
 }
 } // namespace
 
-void assemble_print_force(const UnitCell& ucell,
-                          const bool istestf,
-                          const vdw::VdwResult* vdw_result,
-                          const Exx_Info& exx_info,
-                          ModuleSymmetry::Symmetry* symm,
-                          const std::string& dpks_out_type,
-                          const LCAOForceParts& parts,
-                          const bool dipole_gauge,
-                          const double force_threshold,
-                          ModuleBase::matrix& fcs)
+void assemble_force(
+    const UnitCell &ucell,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    ModuleSymmetry::Symmetry *symm,
+    const LCAOForceParts &parts,
+    const bool dipole_gauge,
+    ModuleBase::matrix &fcs,
+    ModuleBase::Vector3<double> &net_force)
 {
     const int nat = ucell.nat;
     const Input_para& input = PARAM.inp;
@@ -256,11 +251,6 @@ void assemble_print_force(const UnitCell& ucell,
         }
     }
 
-    if (input.gate_flag || input.efield_flag)
-    {
-        GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
-    }
-
     // pengfei 2016-12-20
     if (ModuleSymmetry::Symmetry::symm_flag == 1)
     {
@@ -273,16 +263,33 @@ void assemble_print_force(const UnitCell& ucell,
     // Force symmetrization is linear, so it commutes with the removal of a
     // uniform shift: the resulting fcs is identical to the previous ordering.
     // Net force is evaluated after symmetrization and before the uniform shift.
-    const ModuleBase::Vector3<double> net_force = ModuleBase::net_force_vector(nat, fcs);
+    net_force = ModuleBase::net_force_vector(nat, fcs);
     // A spatially varying dipole field can exert a net force on the ions.
     const bool preserve_net_force = input.gate_flag || input.efield_flag || (input.td_vext && dipole_gauge);
     if (!preserve_net_force)
     {
         ModuleBase::remove_net_force(nat, fcs);
     }
+}
 
-    // compute forces using the DeePKS model
-    DeePKS_domain::write_forces(fcs, parts.fvnl_dalpha, dpks_out_type, input);
+void print_force(
+    const UnitCell &ucell,
+    const bool istestf,
+    const vdw::VdwResult *vdw_result,
+    const LCAOForceParts &parts,
+    const DeePKSForceStressLabels &labels,
+    const double force_threshold,
+    const ModuleBase::Vector3<double> &net_force,
+    ModuleBase::matrix &fcs)
+{
+    const Input_para &input = PARAM.inp;
+    if (input.gate_flag || input.efield_flag)
+    {
+        GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
+    }
+
+    DeePKS_domain::write_forces(
+        fcs, parts.fvnl_dalpha, labels, input, PARAM.globalv.global_out_dir, GlobalV::MY_RANK, GlobalV::ofs_running);
 
     if (istestf)
     {
@@ -310,16 +317,15 @@ void assemble_print_force(const UnitCell& ucell,
     }
 }
 
-void assemble_print_stress(const UnitCell& ucell,
-                           const bool istests,
-                           const vdw::VdwResult* vdw_result,
-                           const Exx_Info& exx_info,
-                           ModuleSymmetry::Symmetry* symm,
-                           const std::string& dpks_out_type,
-                           const LCAOStressParts& sparts,
-                           ModuleBase::matrix& scs)
+void assemble_stress(
+    const UnitCell &ucell,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    ModuleSymmetry::Symmetry *symm,
+    const LCAOStressParts &sparts,
+    ModuleBase::matrix &scs,
+    ModuleBase::matrix &raw_stress)
 {
-    const Input_para &input = PARAM.inp;
     for (int i = 0; i < 3; i++)
     {
         for (int j = 0; j < 3; j++)
@@ -332,7 +338,30 @@ void assemble_print_stress(const UnitCell& ucell,
         symm->symmetrize_mat3(scs, ucell.lat);
     } // end symmetry
 
-    DeePKS_domain::write_stress(scs, sparts.svnl_dalpha, ucell.omega, dpks_out_type, PARAM.inp);
+    raw_stress = scs;
+    double unit_transform = 0.0;
+    unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
+    double external_stress[3] = {PARAM.inp.press1, PARAM.inp.press2, PARAM.inp.press3};
+
+    for (int i = 0; i < 3; i++)
+    {
+        scs(i, i) -= external_stress[i] / unit_transform;
+    }
+}
+
+void print_stress(
+    const UnitCell &ucell,
+    const bool istests,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    const LCAOStressParts &sparts,
+    const DeePKSForceStressLabels &labels,
+    const ModuleBase::matrix &scs)
+{
+    const Input_para &input = PARAM.inp;
+    DeePKS_domain::write_stress(
+        scs, sparts.svnl_dalpha, ucell.omega, labels, input, PARAM.globalv.global_out_dir, GlobalV::MY_RANK,
+        GlobalV::ofs_running);
 
     // print Rydberg stress or not
     bool ry = false;
@@ -397,15 +426,6 @@ void assemble_print_stress(const UnitCell& ucell,
         // print total stress
         bool screen_normal = true;
         ModuleIO::print_stress("TOTAL-STRESS", scs, screen_normal, ry, GlobalV::ofs_running);
-    }
-
-    double unit_transform = 0.0;
-    unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
-    double external_stress[3] = {PARAM.inp.press1, PARAM.inp.press2, PARAM.inp.press3};
-
-    for (int i = 0; i < 3; i++)
-    {
-        scs(i, i) -= external_stress[i] / unit_transform;
     }
 }
 

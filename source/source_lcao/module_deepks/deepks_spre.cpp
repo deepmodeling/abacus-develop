@@ -223,7 +223,7 @@ template void DeePKS_domain::cal_gdmepsl<std::complex<double>>(const int nks,
                                                                const Grid_Driver& GridD,
                                                                torch::Tensor& gdmepsl);
 
-// For deepks_grad: generate the virial metric A^T A with A = flat(gvepsl).
+// For deepks_grad: generate the stress metric A^T A with A = flat(gvepsl).
 void DeePKS_domain::cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor &gvepsl_square)
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_gvepsl_square");
@@ -239,5 +239,54 @@ void DeePKS_domain::cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor
 
     ModuleBase::timer::end("DeePKS_domain", "cal_gvepsl_square");
 }
+
+template <typename TK>
+torch::Tensor DeePKS_domain::cal_stress_precalc(
+    const int nks,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &grid,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
+    const DeePKS_Param &param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const hamilt::HContainer<double> *dmr,
+    const std::vector<torch::Tensor> &gevdm,
+    torch::Tensor &gdmepsl,
+    const int rank)
+{
+    torch::Tensor gvepsl;
+    cal_gdmepsl<TK>(nks, param, kvec_d, phialpha, dmr, ucell, orb, pv, grid, gdmepsl);
+    cal_gvepsl(ucell.nat, param, gevdm, gdmepsl, gvepsl, rank);
+    return gvepsl;
+}
+
+template torch::Tensor DeePKS_domain::cal_stress_precalc<double>(
+    const int,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<double> *,
+    const std::vector<torch::Tensor> &,
+    torch::Tensor &,
+    const int);
+
+template torch::Tensor DeePKS_domain::cal_stress_precalc<std::complex<double>>(
+    const int,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<double> *,
+    const std::vector<torch::Tensor> &,
+    torch::Tensor &,
+    const int);
 
 #endif

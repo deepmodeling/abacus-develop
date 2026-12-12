@@ -61,6 +61,22 @@ void cal_gvx(const int nat,
 
 // For deepks_grad: generate the force metric A^T A with A = -flat(gvx).
 void cal_gvx_square(const torch::Tensor &gvx, torch::Tensor &gvx_square);
+// Calculate descriptor derivatives for force labels.
+template <typename TK>
+torch::Tensor cal_force_precalc(
+    const int nks,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &grid,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
+    const DeePKS_Param &param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const hamilt::HContainer<double> *dmr,
+    const std::vector<torch::Tensor> &gevdm,
+    torch::Tensor &gdmx,
+    const int rank);
+
 } // namespace DeePKS_domain
 #endif
 #endif

@@ -4,6 +4,7 @@
 #include <RI/physics/Exx.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -11,6 +12,35 @@
 #include <memory>
 #include <utility>
 #include <valarray>
+
+class LriCvSupportTest : public ::testing::Test
+{
+protected:
+    double cutoff(const double kernel_support)
+    {
+        LRI_CV<double> cache;
+        cache.lcaos_rcut = {9.0, 8.0};
+        cache.abfs_rcut = {9.0, 12.0};
+        cache.abfs_ccp_rcut = {45.0, 15.0};
+        cache.kernel_support = kernel_support;
+        const double forward = cache.cal_V_Rcut(0, 1);
+        const double reverse = cache.cal_V_Rcut(1, 0);
+        return std::min(forward, reverse);
+    }
+};
+
+TEST_F(LriCvSupportTest, CompactKernelBoundsTheTabulationRange)
+{
+    const double support = cutoff(2.0);
+    EXPECT_GT(support, 23.0);
+    EXPECT_NEAR(support, 23.0, 1e-12);
+}
+
+TEST_F(LriCvSupportTest, NoCompactKernelOrShorterTableUsesExistingRange)
+{
+    EXPECT_DOUBLE_EQ(cutoff(0.0), 24.0);
+    EXPECT_DOUBLE_EQ(cutoff(10.0), 24.0);
+}
 
 namespace
 {
