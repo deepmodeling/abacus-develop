@@ -2,6 +2,7 @@ list(
   APPEND
   objects
   hamilt_pw.cpp
+  exx_helper.cpp
   pw_hybrid_nscf.cpp
   pw_hybrid_source.cpp
   op_pw_ekin.cpp
