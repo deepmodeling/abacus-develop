@@ -1,12 +1,52 @@
-#include "source_io/module_parameter/parameter.h"
-
 #ifdef __MLALGO
 
 #include "lcao_deepks_io.h"
 #include "npy.hpp"
+#include "source_base/fs_compat.h"
 #include "source_base/tool_quit.h"
 
 #include <mpi.h>
+
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <unordered_map>
+
+namespace
+{
+// Helper function to map file_type to true names
+std::string true_file_type(const std::string &file_type)
+{
+    static const std::unordered_map<std::string, std::string> file_type_map = {
+        {"etot", "energy"}, {"ftot", "force"}, {"stot", "stress"}, {"otot", "orbital"}, {"htot", "hamiltonian"}};
+
+    std::unordered_map<std::string, std::string>::const_iterator it = file_type_map.find(file_type);
+    return it != file_type_map.end() ? it->second : file_type;
+}
+
+} // namespace
+
+std::string LCAO_deepks_io::get_filename(
+    const std::string &file_type,
+    const std::string &directory,
+    const int label_type,
+    const int iter,
+    const bool unfinished)
+{
+    std::ostringstream file_name;
+    file_name << directory;
+    file_name << "deepks_";
+    file_name << (label_type == 2 ? true_file_type(file_type) : file_type);
+    if (iter != -1)
+    {
+        file_name << "_e" << iter;
+    }
+    else if (unfinished)
+    {
+        file_name << "_efinal";
+    }
+    return file_name.str();
+}
 
 template <typename TK>
 void LCAO_deepks_io::print_dm(const int nks, const int nlocal, const int nrow, const std::vector<std::vector<TK>>& dm)
@@ -74,13 +114,15 @@ void LCAO_deepks_io::load_npy_gedm(const int nat,
 }
 
 // saves descriptor into dm_eig.npy
-void LCAO_deepks_io::save_npy_d(const int nat,
-                                const bool deepks_equiv,
-                                const DeePKS_Param& deepks_param,
-                                const std::string& dm_eig_file,
-                                const int rank,
-                                const std::vector<torch::Tensor>& descriptor,
-                                const std::vector<torch::Tensor>& descriptor_mag)
+void LCAO_deepks_io::save_npy_d(
+    const int nat,
+    const bool deepks_equiv,
+    const DeePKS_Param &deepks_param,
+    const std::string &dm_eig_file,
+    const int rank,
+    std::ostream &ofs_running,
+    const std::vector<torch::Tensor> &descriptor,
+    const std::vector<torch::Tensor> &descriptor_mag)
 {
     ModuleBase::TITLE("LCAO_deepks_io", "save_npy_d");
 
@@ -88,6 +130,7 @@ void LCAO_deepks_io::save_npy_d(const int nat,
     {
         return;
     }
+    const std::string filename = dm_eig_file + ".npy";
 
     // save descriptor in .npy format
     //  deepks_equiv was PARAM.inp.deepks_equiv
@@ -107,7 +150,7 @@ void LCAO_deepks_io::save_npy_d(const int nat,
         {
             const long unsigned dshape[]
                 = {static_cast<unsigned long>(nat), static_cast<unsigned long>(deepks_param.des_per_atom)};
-            npy::SaveArrayAsNumpy(dm_eig_file, false, 2, dshape, npy_des);
+            npy::SaveArrayAsNumpy(filename, false, 2, dshape, npy_des);
         }
         else
         {
@@ -137,7 +180,7 @@ void LCAO_deepks_io::save_npy_d(const int nat,
                 }
             }
             const long unsigned dshape[] = {static_cast<unsigned long>(nat), 2ul, static_cast<unsigned long>(des)};
-            npy::SaveArrayAsNumpy(dm_eig_file, false, 3, dshape, npy_both);
+            npy::SaveArrayAsNumpy(filename, false, 3, dshape, npy_both);
         }
     }
     else
@@ -156,41 +199,52 @@ void LCAO_deepks_io::save_npy_d(const int nat,
             = {static_cast<unsigned long>(nat), static_cast<unsigned long>(deepks_param.des_per_atom)};
         if (rank == 0)
         {
-            npy::SaveArrayAsNumpy(dm_eig_file, false, 2, dshape, npy_des);
+            npy::SaveArrayAsNumpy(filename, false, 2, dshape, npy_des);
         }
     }
+    ofs_running << "Write file: " << ModuleBase::absolute_path_for_log(filename) << '\n';
     return;
 }
 
 // saves energy in numpy format
-void LCAO_deepks_io::save_npy_e(const double& e, const std::string& e_file, const int rank, const double unit_scale)
+void LCAO_deepks_io::save_npy_e(
+    const double &e,
+    const std::string &e_file,
+    const int rank,
+    std::ostream &ofs_running,
+    const double unit_scale)
 {
     ModuleBase::TITLE("LCAO_deepks_io", "save_npy_e");
     if (rank != 0)
     {
         return;
     }
+    const std::string filename = e_file + ".npy";
 
     // save energy in .npy format
     const long unsigned eshape[] = {1};
     double e_hartree = e * unit_scale;
-    npy::SaveArrayAsNumpy(e_file, false, 1, eshape, &e_hartree);
+    npy::SaveArrayAsNumpy(filename, false, 1, eshape, &e_hartree);
+    ofs_running << "Write file: " << ModuleBase::absolute_path_for_log(filename) << '\n';
     return;
 }
 
 template <typename TK, typename TH>
-void LCAO_deepks_io::save_npy_h(const std::vector<TH>& hamilt,
-                                const std::string& h_file,
-                                const int nlocal,
-                                const int nks,
-                                const int rank,
-                                const double unit_scale)
+void LCAO_deepks_io::save_npy_h(
+    const std::vector<TH> &hamilt,
+    const std::string &h_file,
+    const int nlocal,
+    const int nks,
+    const int rank,
+    std::ostream &ofs_running,
+    const double unit_scale)
 {
     ModuleBase::TITLE("LCAO_deepks_io", "save_npy_h");
     if (rank != 0)
     {
         return;
     }
+    const std::string filename = h_file + ".npy";
 
     const long unsigned hshape[]
         = {static_cast<unsigned long>(nks), static_cast<unsigned long>(nlocal), static_cast<unsigned long>(nlocal)};
@@ -207,16 +261,19 @@ void LCAO_deepks_io::save_npy_h(const std::vector<TH>& hamilt,
         }
     }
 
-    npy::SaveArrayAsNumpy(h_file, false, 3, hshape, npy_h);
+    npy::SaveArrayAsNumpy(filename, false, 3, hshape, npy_h);
+    ofs_running << "Write file: " << ModuleBase::absolute_path_for_log(filename) << '\n';
     return;
 }
 
-void LCAO_deepks_io::save_matrix2npy(const std::string& file_name,
-                                     const ModuleBase::matrix& matrix,
-                                     const int rank,
-                                     const double& scale,
-                                     const char mode,
-                                     const double unit_scale)
+void LCAO_deepks_io::save_matrix2npy(
+    const std::string &file_name,
+    const ModuleBase::matrix &matrix,
+    const int rank,
+    std::ostream &ofs_running,
+    const double &scale,
+    const char mode,
+    const double unit_scale)
 {
     ModuleBase::TITLE("LCAO_deepks_io", "save_matrix2npy");
 
@@ -224,6 +281,7 @@ void LCAO_deepks_io::save_matrix2npy(const std::string& file_name,
     {
         return;
     }
+    const std::string filename = file_name + ".npy";
     const int nr = matrix.nr;
     const int nc = matrix.nc;
     int size = 0;
@@ -231,7 +289,12 @@ void LCAO_deepks_io::save_matrix2npy(const std::string& file_name,
 
     if (mode == 'U' || mode == 'L') // upper or lower triangular
     {
-        assert(nr == nc);
+        if (nr != nc)
+        {
+            const std::string message = "Triangular NPY output requires a square matrix, got " + std::to_string(nr) +
+                                        " x " + std::to_string(nc) + " for " + filename;
+            ModuleBase::WARNING_QUIT("save_matrix2npy", message);
+        }
         size = nr * (nr + 1) / 2;
         shape.resize(1);
         shape[0] = size;
@@ -290,18 +353,24 @@ void LCAO_deepks_io::save_matrix2npy(const std::string& file_name,
         }
     }
 
-    npy::SaveArrayAsNumpy(file_name, false, shape.size(), shape.data(), scaled_data);
+    npy::SaveArrayAsNumpy(filename, false, shape.size(), shape.data(), scaled_data);
+    ofs_running << "Write file: " << ModuleBase::absolute_path_for_log(filename) << '\n';
     return;
 }
 
 template <typename T>
-void LCAO_deepks_io::save_tensor2npy(const std::string& file_name, const torch::Tensor& tensor, const int rank)
+void LCAO_deepks_io::save_tensor2npy(
+    const std::string &file_name,
+    const torch::Tensor &tensor,
+    const int rank,
+    std::ostream &ofs_running)
 {
     ModuleBase::TITLE("LCAO_deepks_io", "save_tensor2npy");
     if (rank != 0)
     {
         return;
     }
+    const std::string filename = file_name + ".npy";
     using T_tensor =
         typename std::conditional<std::is_same<T, std::complex<double>>::value, c10::complex<double>, T>::type;
     const int dim = tensor.dim();
@@ -313,14 +382,16 @@ void LCAO_deepks_io::save_tensor2npy(const std::string& file_name, const torch::
 
     std::vector<T> data(tensor.numel());
 
-    T_tensor* data_ptr_tensor = tensor.data_ptr<T_tensor>();
-    T* data_ptr = reinterpret_cast<T*>(data_ptr_tensor);
+    const torch::Tensor values = tensor.contiguous();
+    const T_tensor *data_ptr_tensor = values.data_ptr<T_tensor>();
+    const T *data_ptr = reinterpret_cast<const T *>(data_ptr_tensor);
     for (size_t i = 0; i < tensor.numel(); ++i)
     {
         data[i] = data_ptr[i];
     }
 
-    npy::SaveArrayAsNumpy(file_name, false, shape.size(), shape.data(), data);
+    npy::SaveArrayAsNumpy(filename, false, shape.size(), shape.data(), data);
+    ofs_running << "Write file: " << ModuleBase::absolute_path_for_log(filename) << '\n';
 }
 
 template void LCAO_deepks_io::print_dm<double>(const int nks,
@@ -333,29 +404,39 @@ template void LCAO_deepks_io::print_dm<std::complex<double>>(const int nks,
                                                              const int nrow,
                                                              const std::vector<std::vector<std::complex<double>>>& dm);
 
-template void LCAO_deepks_io::save_npy_h<double>(const std::vector<ModuleBase::matrix>& hamilt,
-                                                 const std::string& h_file,
-                                                 const int nlocal,
-                                                 const int nks,
-                                                 const int rank,
-                                                 const double unit_scale);
+template void LCAO_deepks_io::save_npy_h<double>(
+    const std::vector<ModuleBase::matrix> &hamilt,
+    const std::string &h_file,
+    const int nlocal,
+    const int nks,
+    const int rank,
+    std::ostream &ofs_running,
+    const double unit_scale);
 
-template void LCAO_deepks_io::save_npy_h<std::complex<double>>(const std::vector<ModuleBase::ComplexMatrix>& hamilt,
-                                                               const std::string& h_file,
-                                                               const int nlocal,
-                                                               const int nks,
-                                                               const int rank,
-                                                               const double unit_scale);
+template void LCAO_deepks_io::save_npy_h<std::complex<double>>(
+    const std::vector<ModuleBase::ComplexMatrix> &hamilt,
+    const std::string &h_file,
+    const int nlocal,
+    const int nks,
+    const int rank,
+    std::ostream &ofs_running,
+    const double unit_scale);
 
-template void LCAO_deepks_io::save_tensor2npy<int>(const std::string& file_name,
-                                                   const torch::Tensor& tensor,
-                                                   const int rank);
+template void LCAO_deepks_io::save_tensor2npy<int>(
+    const std::string &file_name,
+    const torch::Tensor &tensor,
+    const int rank,
+    std::ostream &ofs_running);
 
-template void LCAO_deepks_io::save_tensor2npy<double>(const std::string& file_name,
-                                                      const torch::Tensor& tensor,
-                                                      const int rank);
+template void LCAO_deepks_io::save_tensor2npy<double>(
+    const std::string &file_name,
+    const torch::Tensor &tensor,
+    const int rank,
+    std::ostream &ofs_running);
 
-template void LCAO_deepks_io::save_tensor2npy<std::complex<double>>(const std::string& file_name,
-                                                                    const torch::Tensor& tensor,
-                                                                    const int rank);
+template void LCAO_deepks_io::save_tensor2npy<std::complex<double>>(
+    const std::string &file_name,
+    const torch::Tensor &tensor,
+    const int rank,
+    std::ostream &ofs_running);
 #endif

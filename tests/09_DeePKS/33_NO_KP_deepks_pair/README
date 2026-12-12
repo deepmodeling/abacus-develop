@@ -1,0 +1,2 @@
+Same-density LDA/PBE direct pair labels with electronic-step sampling.
+Checks energy, k-space Hamiltonian, force and stress differences and precalculations.

@@ -261,7 +261,7 @@ void test_deepks<T>::prepare_edelta(std::vector<torch::Tensor> &descriptor)
     {
         DeePKS_domain::cal_edelta_gedm(
             ucell.nat, this->ld.deepks_param, this->ld.model_deepks, this->ld.E_delta, descriptor, this->ld.pdm,
-            this->ld.gedm);
+            this->ld.gedm, {}, {});
     }
 }
 

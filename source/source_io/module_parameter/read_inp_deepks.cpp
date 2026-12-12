@@ -1,10 +1,28 @@
-#include "source_base/constants.h"
-#include "source_base/tool_quit.h"
-#include "source_io/module_parameter/parameter.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+#include "source_base/constants.h"
+#include "source_base/tool_quit.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
+#include "source_io/module_parameter/parameter.h"
+
+#include <algorithm>
+#include <cctype>
+
 namespace ModuleIO
 {
+namespace
+{
+std::string functional_name(std::string name)
+{
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+    return name;
+}
+bool hybrid_functional(const std::string &name)
+{
+    return xc_uses_exact_exchange(name) || name.find("hyb_") != std::string::npos;
+}
+} // namespace
+
 void ReadInput::item_deepks()
 {
     // NOTE: The order of add_item() calls below determines the parameter order
@@ -35,32 +53,22 @@ void ReadInput::item_deepks()
         item.category = "DeePKS";
         item.type = "Integer";
         item.description =
-            "Requires deepks_out_labels>0 when enabled. 0 disables periodic electronic-step output. "
+            "Requires libnpy and libtorch. Requires deepks_out_labels>0 when enabled. "
+            "0 disables periodic electronic-step output. "
             "A positive value additionally saves the first electronic "
             "state and every deepks_out_freq_elec steps. Applies to both direct and gradient labels. "
             "Intermediate states contain electronic quantities and their "
             "precalculation operators. If convergence occurs on a scheduled output step, that state is written "
-            "only as final labels, without an additional intermediate-state output. "
-            "Converged SCF states produce final labels; an unconverged final state is saved "
-            "with the _efinal suffix. Force and stress labels follow the corresponding postprocessing calculations "
-            "when enabled, including unconverged SCF runs.";
+            "only as final labels, without an additional intermediate-state output. Converged SCF states produce final "
+            "labels; an unconverged final state is saved "
+            "with the _efinal suffix. Force and stress labels follow the corresponding postprocessing "
+            "calculations "
+            "when enabled, including unconverged SCF runs in non-pair mode. Paired force and stress labels require "
+            "convergence.";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.deepks_out_freq_elec);
-        this->add_item(item);
-    }
-    {
-        Input_Item item("deepks_out_base");
-        item.domain.add_requirement("deepks_out_base!=none", "deepks_out_labels>0 and deepks_bandgap==0");
-        item.annotation = "base functional for output files, with dft_functional as target functional";
-        item.category = "DeePKS";
-        item.type = "String";
-        item.description = "Print labels and descriptors calculated by base functional ( determined by deepks_out_base ) and target functional ( determined by dft_functional ) for DeePKS in per deepks_out_freq_elec electronic iterations. The SCF process, labels and descriptors output of the target functional are all consistent with those when the target functional is used alone. The only additional output under this configuration is the labels of the base functional. Often used with deepks_out_labels equals 1.";
-        item.default_value = "None";
-        item.unit = "";
-        item.set_availability("basis_type==lcao and deepks_out_freq_elec>0");
-        read_sync_string(input.deepks_out_base);
         this->add_item(item);
     }
     {
@@ -96,17 +104,27 @@ void ReadInput::item_deepks()
         item.category = "DeePKS";
         item.type = "Boolean";
         item.description =
-            "Output descriptor-gradient intermediates for training: gevdm, the real-space Hamiltonian Gram matrix, and "
-            "base/tot Hamiltonian projections at the same density. Force and virial operators and Gram matrices are "
-            "included when cal_force and cal_stress are enabled. ABACUS does not form differences between separate "
-            "calculations. Requires deepks_out_labels=1, nspin=1, eigenvalue descriptors and deepks_v_delta=0. "
-            "Inactive with deepks_out_labels=0.";
+            "Requires libnpy and libtorch. Output the current functional's energy, force and stress labels and "
+            "descriptor-gradient precalculations. With deepks_pair=0, negative deepks_v_delta enables the real-space "
+            "Hamiltonian Gram matrix, dot_phialpha_hamilt and gevdm; zero disables Hamiltonian labels and positive "
+            "values are unsupported. Differences between separate calculations are formed externally. With "
+            "deepks_pair=1, always output real-space Hamiltonian metrics and projections, independently of "
+            "deepks_v_delta. Force and stress metrics/projections are included when their calculations are enabled. "
+            "Stress labels use Omega*sigma in Hartree with six independent components. Requires deepks_out_labels=1, "
+            "nspin=1 and eigenvalue descriptors. Requires gamma_only=0; for a Gamma-point calculation, use a single "
+            "Gamma point in the KPT file. Label output is inactive with deepks_out_labels=0.";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.deepks_grad);
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
+            if (para.input.deepks_grad && para.input.gamma_only)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "deepks_grad requires gamma_only=0. For a Gamma-point calculation, set a single Gamma "
+                                 "point in KPT.");
+            }
             if (para.input.deepks_out_labels == 0)
             {
                 return;
@@ -128,6 +146,131 @@ void ReadInput::item_deepks()
                 ModuleBase::WARNING_QUIT("ReadInput", "deepks_grad requires eigenvalue descriptors, not deepks_equiv");
             }
         };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("deepks_pair");
+        item.add_choice_requirement({"true"}, "deepks_out_labels==1");
+        item.annotation = "output same-density paired-functional labels in direct or gradient form";
+        item.category = "DeePKS";
+        item.type = "Boolean";
+        item.description =
+            "Requires libnpy and libtorch. Output target-minus-base labels at the same density for non-hybrid "
+            "functionals. deepks_pair_base and deepks_pair_target name the two functionals; dft_functional selects "
+            "the active side. Requires deepks_out_labels=1, nspin=1, eigenvalue descriptors and deepks_bandgap=0. "
+            "With deepks_grad=0, output direct energy, Hamiltonian, force and "
+            "stress differences and the corresponding force/stress precalculations; deepks_v_delta selects the "
+            "Hamiltonian representation. With deepks_grad=1, "
+            "output the raw metric A^T A and projection A^T DeltaX. deepks_out_freq_elec controls first-step and "
+            "interval sampling; force and stress pairs are written after convergence. Each electronic sample is saved "
+            "separately with an _eN suffix in DeePKS_Labels_Elec; converged labels have no electronic-step suffix. "
+            "Hamiltonian metrics/projections always use real space when deepks_grad=1, independently of "
+            "deepks_v_delta. "
+            "An unconverged SCF exit writes electronic samples with "
+            "the _efinal suffix. Specify dft_functional and at least one pair functional; the omitted side defaults to "
+            "dft_functional. Both names must differ and exactly one must match dft_functional. Both named references "
+            "exclude the model correction.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        read_sync_bool(input.deepks_pair);
+        item.reset_value = [](const Input_Item &, Parameter &para)
+        {
+            if (!para.input.deepks_pair)
+            {
+                return;
+            }
+            std::string &base = para.input.deepks_pair_base;
+            std::string &target = para.input.deepks_pair_target;
+            base = functional_name(base);
+            target = functional_name(target);
+            const std::string active = functional_name(para.input.dft_functional);
+            if (base == "none" && target != "none")
+            {
+                base = active;
+            }
+            else if (target == "none" && base != "none")
+            {
+                target = active;
+            }
+        };
+        item.check_value = [](const Input_Item &item, const Parameter &para)
+        {
+            if (!para.input.deepks_pair)
+            {
+                return;
+            }
+            if (para.input.deepks_out_labels != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires deepks_out_labels 1");
+            }
+            if (para.input.deepks_bandgap != 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "paired band-gap labels are not implemented");
+            }
+            if (para.input.deepks_equiv)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires eigenvalue descriptors");
+            }
+            if (para.input.nspin != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair currently supports nspin 1 only");
+            }
+            const std::string base = functional_name(para.input.deepks_pair_base);
+            const std::string target = functional_name(para.input.deepks_pair_target);
+            const std::string active = functional_name(para.input.dft_functional);
+            if (hybrid_functional(active) || hybrid_functional(base) || hybrid_functional(target))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair supports non-hybrid functionals only");
+            }
+            if (base == "none" || target == "none")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires at least one pair functional");
+            }
+            if (active == "default" || active == "none" || base == "default" || target == "default")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires explicit XC functional names");
+            }
+            if (base == target)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair_base and deepks_pair_target must differ");
+            }
+            const bool active_is_base = active == base;
+            const bool active_is_target = active == target;
+            if (!active_is_base && !active_is_target)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "dft_functional must equal deepks_pair_base or deepks_pair_target");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("deepks_pair_base");
+        item.annotation = "base functional for paired fixed-density labels";
+        item.category = "DeePKS";
+        item.type = "String";
+        item.description = "Requires libnpy and libtorch. Base functional B in E_target[rho]-E_base[rho] and "
+                           "A[rho]^T(H_target[rho]-H_base[rho]). "
+                           "Defaults to dft_functional when only deepks_pair_target is specified.";
+        item.default_value = "None";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and deepks_pair==true");
+        read_sync_string(input.deepks_pair_base);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("deepks_pair_target");
+        item.annotation = "target functional for paired fixed-density labels";
+        item.category = "DeePKS";
+        item.type = "String";
+        item.description =
+            "Requires libnpy and libtorch. Target functional T in E_target[rho]-E_base[rho] and "
+            "A[rho]^T(H_target[rho]-H_base[rho]). Defaults to dft_functional when only deepks_pair_base is specified.";
+        item.default_value = "None";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and deepks_pair==true");
+        read_sync_string(input.deepks_pair_target);
         this->add_item(item);
     }
     {
@@ -313,13 +456,13 @@ void ReadInput::item_deepks()
         item.category = "DeePKS";
         item.type = "Integer";
         item.description =
-            R"(Include V_delta/V_delta_R (Hamiltonian in k/real space) label for DeePKS training. When deepks_out_labels is true and deepks_v_delta > 0 (k space), ABACUS will output deepks_hbase.npy, deepks_vdelta.npy and deepks_htot.npy(htot=hbase+vdelta). When deepks_out_labels is true and deepks_v_delta < 0 (real space), ABACUS will output deepks_hrtot.csr, deepks_hrdelta.csr. Some more files output for different settings. NOTICE: To match the unit Normally used in DeePKS, the unit of Hamiltonian in k space is Hartree. However, currently in R space the unit is still Ry.
+            R"(Requires libnpy and libtorch. Include V_delta/V_delta_R (Hamiltonian in k/real space) label for DeePKS training. When deepks_out_labels is true and deepks_v_delta > 0 (k space), ABACUS will output deepks_hbase.npy, deepks_vdelta.npy and deepks_htot.npy(htot=hbase+vdelta). When deepks_out_labels is true and deepks_v_delta < 0 (real space), ABACUS will output deepks_hrtot.csr, deepks_hrdelta.csr. Some more files output for different settings. NOTICE: To match the unit Normally used in DeePKS, the unit of Hamiltonian in k space is Hartree. Real-space Hamiltonian labels also use Hartree.
 * deepks_v_delta = 1: deepks_vdpre.npy, which is used to calculate V_delta during DeePKS training.
 * deepks_v_delta = 2: deepks_phialpha.npy and deepks_gevdm.npy, which can be used to calculate deepks_vdpre.npy. A recommanded method for memory saving.
 * deepks_v_delta = -1: deepks_vdrpre.npy, which is used to calculate V_delta_R during DeePKS training.
 * deepks_v_delta = -2: deepks_phialpha_r.npy and deepks_gevdm.npy, which can be used to calculate deepks_vdrpre.npy. A recommanded method for memory saving.
 
-This parameter selects direct labels only. Leave it at 0 when deepks_grad is true; real-space Hamiltonian gradient intermediates are then selected automatically.)";
+With deepks_pair=1 and deepks_grad=0, output target-minus-base Hamiltonians using the selected representation. With deepks_grad=1 and deepks_pair=0, 0 disables Hamiltonian labels, while -1 and -2 both output the real-space Gram matrix, dot_phialpha_hamilt and gevdm; positive values are unsupported. With deepks_grad=1 and deepks_pair=1, this parameter does not select the output: real-space Hamiltonian metrics and projections are always written. Real-space Hamiltonian labels require gamma_only=0; for a Gamma-point calculation, specify a single Gamma point in KPT.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao");
@@ -330,10 +473,16 @@ This parameter selects direct labels only. Leave it at 0 when deepks_grad is tru
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "deepks_v_delta must be integer in [-2, 2]");
             }
-            if (para.input.deepks_out_labels == 1 && para.input.deepks_grad && para.input.deepks_v_delta != 0)
+            if (para.input.deepks_out_labels > 0 && para.input.deepks_v_delta < 0 && para.input.gamma_only)
             {
                 ModuleBase::WARNING_QUIT(
-                    "ReadInput", "deepks_v_delta selects direct labels only; use 0 with deepks_grad");
+                    "ReadInput", "Real-space DeePKS Hamiltonian labels require gamma_only=0. For a Gamma-point "
+                                 "calculation, set a single Gamma point in KPT.");
+            }
+            if (para.input.deepks_out_labels == 1 && para.input.deepks_grad && !para.input.deepks_pair &&
+                para.input.deepks_v_delta > 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "non-pair deepks_grad supports deepks_v_delta <= 0 only");
             }
         };
         this->add_item(item);
