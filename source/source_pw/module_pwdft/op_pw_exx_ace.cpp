@@ -111,7 +111,7 @@ void OperatorEXXPW<T, Device>::construct_ace() const
             const int iq_spin = iq + ispin * nks_per_spin;
             for (int ib = 0; ib < nbands; ++ib)
             {
-                if ((*wg)(iq_spin, ib) >= 1e-12)
+                if (source_wg_(iq_spin, ib) >= 1e-12)
                 {
                     has_source = 1;
                 }
@@ -146,7 +146,6 @@ void OperatorEXXPW<T, Device>::construct_ace() const
                 const int npwk = wfcpw->npwk[ik];
                 T *Xi_ace = Xi_ace_k[ik];
                 // psi_h_psi_ace = psi^\dagger * h_psi_ace
-                // p_exx_helper->psi.fix_kb(0, 0);
                 gemm_complex_op()(
                     'C', 'N', nbands, nbands, npwk, &intermediate_one, p_psi, nbasis, h_psi_ace, nbasis,
                     &intermediate_zero, psi_h_psi_ace, nbands);
@@ -210,40 +209,6 @@ void OperatorEXXPW<T, Device>::construct_ace() const
     *ik_ = ik_save;
 
     ModuleBase::timer::end("OperatorEXXPW", "construct_ace");
-}
-
-template <typename T, typename Device>
-double OperatorEXXPW<T, Device>::cal_exx_energy_ace(psi::Psi<T, Device> *ppsi_) const
-{
-    double Eexx = 0;
-    int nspin_fac = nspin_ == 2 ? 2 : 1;
-    psi::Psi<T, Device> psi_ = *ppsi_;
-    int *ik_ = const_cast<int *>(&this->ik);
-    int ik_save = this->ik;
-    Real hybrid_alpha = this->hybrid_alpha;
-    for (int i = 0; i < wfcpw->nks; i++)
-    {
-        setmem_complex_op()(h_psi_ace, 0, psi_.get_nbands() * psi_.get_nbasis());
-        *ik_ = i;
-        psi_.fix_kb(i, 0);
-        T *psi_i = psi_.get_pointer();
-        act_op_ace(psi_.get_nbands(), psi_.get_nbasis(), 1, psi_i, h_psi_ace, 0, true);
-
-        for (int nband = 0; nband < psi_.get_nbands(); nband++)
-        {
-            psi_.fix_kb(i, nband);
-            T *psi_i_n = psi_.get_pointer();
-            T *hpsi_i_n = h_psi_ace + nband * psi_.get_nbasis();
-            double wg_i_n = (*wg)(i, nband);
-            // Eexx += dot(psi_i_n, h_psi_i_n)
-            Eexx += dot_op()(psi_.get_nbasis(), psi_i_n, hpsi_i_n, false) * wg_i_n;
-        }
-    }
-
-    Parallel_Reduce::reduce_all(Eexx);
-    *ik_ = ik_save;
-    Eexx = Eexx / hybrid_alpha / 2; // This factor of 2 is from the definition of EXX energy.
-    return Eexx;
 }
 
 // Explicit instantiation for members defined in this translation unit.
