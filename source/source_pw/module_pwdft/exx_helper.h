@@ -22,7 +22,7 @@ class Exx_Helper
     //! Whether the initial semilocal SCF is still running.
     bool is_semilocal() const { return semilocal_stage_; }
 
-    //! Initialize the exchange node after wavefunction initialization.
+    //! Install a source after wavefunction initialization when starting a hybrid SCF.
     void before_scf(
         const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, hamilt::OperatorEXXPW<T, Device> *op_exx) const;
 
