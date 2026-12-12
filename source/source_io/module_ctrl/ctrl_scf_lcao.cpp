@@ -329,6 +329,23 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     }
 
     //------------------------------------------------------------------
+    //! 7a.0) Output compact H(R) in text CSR format for DeepH
+    //------------------------------------------------------------------
+    if (inp.out_hsr[0] == 4)
+    {
+        // Mode-2 MAT/ subdirectory is created lazily at write time.
+        ModuleBase::ensure_directory(global_mat_dir);
+        const int precision = inp.out_hsr[1];
+        std::vector<hamilt::HContainer<TR>*> hr_vec = p_hamilt->getHR_vector();
+        const hamilt::HContainer<TR>* sr = p_hamilt->getSR();
+
+        ModuleIO::write_hsr_compact(hr_vec, sr, &ucell, precision, pv.para_2d(),
+                                    my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
+                                    global_mat_dir, pelec->eferm,
+                                    ofs_running);
+    }
+
+    //------------------------------------------------------------------
     //! 7a.1) Output H(R), S(R), and DM(R) matrices in NPZ format
     //------------------------------------------------------------------
     const bool output_hsr_npz = inp.out_hsr[0] == 3;

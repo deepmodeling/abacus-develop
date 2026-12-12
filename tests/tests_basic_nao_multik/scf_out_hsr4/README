@@ -1,0 +1,3 @@
+This case tests the compact H(R)/S(R) text CSR output (out_hsr=4), which writes only the atom-pair blocks with non-zero orbital overlap so that H and S share the same sparse pattern.
+The format is designed to match the DeepH interface; the .csr files can be converted to the HDF5 files DeepH requires by an external script.
+See https://docs.deeph-pack.com/deeph-dock/en/latest/key_concepts.html#file-types-and-their-purposes

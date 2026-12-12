@@ -110,6 +110,34 @@ void write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
                const elecstate::Efermi& eferm,
                std::ofstream& ofs_running);
 
+/// Write a compact H(R) in text CSR format for DeepH: only (atom-pair, R) blocks
+/// that exist in S(R) (i.e. atom pairs with non-zero orbital overlap) are written.
+/// The resulting file shares exactly the sparse pattern of sr.csr, so the two can
+/// be converted to DeepH HDF5 with an identical atom_pairs array.
+/// Supports nspin = 1, 2 and 4 (SOC); for nspin = 4 the complex spinor
+/// super-matrix is written as a single file.
+/// @param writer_rank MPI world rank of the process that performs the write,
+///                    matching the gather root of gatherParallels(..., 0); pass
+///                    0 to write. This is passed explicitly rather than reading
+///                    the global MPI rank inside the writer.
+/// @param out_app_flag output mode: 0 = fixed filename, overwritten; 1 = fixed filename, appended;
+///                     2 = per-step g{step} filename.
+template <typename TR>
+void write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
+                       const hamilt::HContainer<TR>* sr,
+                       const UnitCell* ucell,
+                       const int precision,
+                       const Parallel_Blkcyclic& paraV,
+                       const int writer_rank,
+                       const int out_app_flag,
+                       const bool gamma_only,
+                       const int* iat2iwt,
+                       const int nat,
+                       const int istep,
+                       const std::string& global_out_dir,
+                       const elecstate::Efermi& eferm,
+                       std::ofstream& ofs_running);
+
 } // namespace ModuleIO
 
 #endif // HSR_WRITER_H

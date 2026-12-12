@@ -1,0 +1,13 @@
+This case tests the compact H(R)/S(R) text CSR output (out_hsr=4) for an SOC
+(nspin=4) calculation.  In the spinor basis the full H(R) is a single complex
+super-matrix of dimension (2*nwfc) x (2*nwfc); each (atom_i, atom_j) block is
+(2*nw_i) x (2*nw_j) with rows/cols ordered [(orb0,up), (orb0,dn), ...].  The
+compact path writes hrs1_comp_nao.csr (complex values) together with
+sr_nao.csr (also complex, but the imaginary parts vanish because S(R) is
+diagonal in spin space, S = I_2 (x) S_0).
+
+The .csr files can be converted to the HDF5 files DeepH requires via
+interfaces/DeepH_interface/csr2deeph.py: the Hamiltonian keeps the full
+2n x 2n spinor block layout described in
+https://docs.deeph-pack.com/deeph-dock/en/latest/key_concepts.html#file-types-and-their-purposes
+while the overlap is collapsed to its scalar (n_i, n_j) up-up sub-block.

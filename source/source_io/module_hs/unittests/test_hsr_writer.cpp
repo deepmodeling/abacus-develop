@@ -661,6 +661,191 @@ TEST(HsrWriterIo, WriteHsrTextCsrCarriesPerSpinFermiFromEfermi)
     }
 }
 
+// ---------------------------------------------------------------------------
+// write_hsr_compact: H(R) restricted to the S(R) sparse pattern (DeepH)
+// ---------------------------------------------------------------------------
+
+TEST(HsrWriterIo, WriteHsrCompactWritesOnlyBlocksPresentInSR)
+{
+    // HR has two R-blocks (R=0 and R=1); SR has only R=0. The compact output
+    // must contain exactly the R=0 block with the HR values, and must not
+    // contain the R=1 block that exists only in HR.
+    const std::string scratch = testing::TempDir();
+    const std::string out_dir = scratch + "/";
+    const std::string hr_filename = scratch + "/hrs1_comp_nao.csr";
+    const std::string sr_filename = scratch + "/sr_nao.csr";
+    std::remove(hr_filename.c_str());
+
+    UnitCell ucell;
+    init_unitcell(ucell);
+    ucell.iat2it.resize(1);
+    ucell.iat2it[0] = 0;
+    ucell.set_iat2iwt(1);
+    const int* iat2iwt_ptr = ucell.get_iat2iwt();
+    Parallel_Orbitals pv;
+    init_serial_orbitals(pv);
+    pv.set_atomic_trace(iat2iwt_ptr, 1, 2);
+
+    // SR: single block at R = (0,0,0)
+    hamilt::HContainer<double> sr(&pv);
+    double sr_values[4] = {1.0, 0.0, 0.0, 1.0};
+    fill_matrix(sr, pv, sr_values);
+
+    // HR: blocks at R = (0,0,0) and R = (1,0,0); only the first must survive
+    hamilt::HContainer<double> hr(&pv);
+    double hr_r0[4] = {2.0, 0.5, 0.0, -3.0};
+    double hr_r1[4] = {9.0, 9.0, 9.0, 9.0};
+    fill_matrix_at_R(hr, pv, 0, 0, 0, hr_r0);
+    fill_matrix_at_R(hr, pv, 1, 0, 0, hr_r1);
+
+    init_sparse_output_globals();
+
+    elecstate::Efermi eferm;
+    eferm.two_efermi = false;
+    eferm.ef = 0.4; // Ry
+
+    std::vector<hamilt::HContainer<double>*> hr_vec(1, &hr);
+    std::ofstream ofs_running_null;
+    ModuleIO::write_hsr_compact(
+        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
+        ofs_running_null);
+
+    if (my_rank == 0)
+    {
+        const std::string output = read_file(hr_filename);
+        // Exactly one R block must be written (the one from SR)
+        EXPECT_THAT(output, testing::HasSubstr(" 1 # number of Bravais lattice vector R\n"));
+        EXPECT_THAT(output, testing::HasSubstr(" 0 0 0 3\n"));
+        // The R=1 block must not appear
+        EXPECT_THAT(output, testing::Not(testing::HasSubstr(" 1 0 0 ")));
+        // Values come from the HR R=0 block: row0 = (2.0, 0.5), row1 = (0.0, -3.0).
+        // CSR skips structural zeros, so the stored values are 2.0, 0.5, -3.0.
+        EXPECT_THAT(output, testing::HasSubstr("2.00000000e+00 5.00000000e-01 -3.00000000e+00"));
+        std::remove(hr_filename.c_str());
+
+        // The overlap matrix must also be written alongside H(R) compact,
+        // under the standard sr_nao.csr name (S(R) is complete overlap data).
+        const std::string s_output = read_file(sr_filename);
+        EXPECT_THAT(s_output, testing::HasSubstr(" # print S matrix in real space S(R)\n"));
+        EXPECT_THAT(s_output, testing::HasSubstr(" 1 # number of Bravais lattice vector R\n"));
+        std::remove(sr_filename.c_str());
+    }
+}
+
+TEST(HsrWriterIo, WriteHsrCompactLeavesZeroWhenBlockMissingInHR)
+{
+    // SR has a block at R=(1,0,0) that HR does not have; the compact output
+    // must still contain that R block (as structural zeros from H).
+    const std::string scratch = testing::TempDir();
+    const std::string out_dir = scratch + "/";
+    const std::string hr_filename = scratch + "/hrs1_comp_nao.csr";
+    const std::string sr_filename = scratch + "/sr_nao.csr";
+    std::remove(hr_filename.c_str());
+
+    UnitCell ucell;
+    init_unitcell(ucell);
+    ucell.iat2it.resize(1);
+    ucell.iat2it[0] = 0;
+    ucell.set_iat2iwt(1);
+    const int* iat2iwt_ptr = ucell.get_iat2iwt();
+    Parallel_Orbitals pv;
+    init_serial_orbitals(pv);
+    pv.set_atomic_trace(iat2iwt_ptr, 1, 2);
+
+    // SR: blocks at R = (0,0,0) and R = (1,0,0)
+    hamilt::HContainer<double> sr(&pv);
+    double sr_r0[4] = {1.0, 0.0, 0.0, 1.0};
+    double sr_r1[4] = {0.0, 0.5, 0.5, 0.0};
+    fill_matrix_at_R(sr, pv, 0, 0, 0, sr_r0);
+    fill_matrix_at_R(sr, pv, 1, 0, 0, sr_r1);
+
+    // HR: only R = (0,0,0); the R=(1,0,0) block is missing
+    hamilt::HContainer<double> hr(&pv);
+    double hr_r0[4] = {2.0, 0.0, 0.0, -3.0};
+    fill_matrix_at_R(hr, pv, 0, 0, 0, hr_r0);
+
+    init_sparse_output_globals();
+
+    elecstate::Efermi eferm;
+    eferm.two_efermi = false;
+    eferm.ef = 0.4; // Ry
+
+    std::vector<hamilt::HContainer<double>*> hr_vec(1, &hr);
+    std::ofstream ofs_running_null;
+    ModuleIO::write_hsr_compact(
+        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
+        ofs_running_null);
+
+    if (my_rank == 0)
+    {
+        const std::string output = read_file(hr_filename);
+        // Both SR R blocks must appear in the output
+        EXPECT_THAT(output, testing::HasSubstr(" 2 # number of Bravais lattice vector R\n"));
+        // R = (0,0,0) carries the HR values (2.0, -3.0); 2 non-zeros
+        EXPECT_THAT(output, testing::HasSubstr(" 0 0 0 2\n"));
+        // R = (1,0,0) is missing in HR: written as an all-zero (empty CSR) block
+        EXPECT_THAT(output, testing::HasSubstr(" 1 0 0 0\n"));
+        std::remove(hr_filename.c_str());
+        std::remove(sr_filename.c_str());
+    }
+}
+
+TEST(HsrWriterIo, WriteHsrCompactSocSpinorComplex)
+{
+    // SOC path (nspin = 4): getHR_vector() yields a single
+    // HContainer<std::complex<double>>; write_hsr_compact must emit the
+    // complex super-matrix in the "(real,imag)" CSR form.  Use a scratch
+    // directory instead of "./" so the test is hermetic (AGENTS rule 17).
+    const std::string scratch = testing::TempDir();
+    const std::string out_dir = scratch + "/";
+    const std::string hr_filename = scratch + "/hrs1_comp_nao.csr";
+
+    UnitCell ucell;
+    init_unitcell(ucell);
+    ucell.iat2it.resize(1);
+    ucell.iat2it[0] = 0;
+    ucell.set_iat2iwt(1);
+    const int* iat2iwt_ptr = ucell.get_iat2iwt();
+    Parallel_Orbitals pv;
+    init_serial_orbitals(pv);
+    pv.set_atomic_trace(iat2iwt_ptr, 1, 2);
+
+    using Cx = std::complex<double>;
+    hamilt::HContainer<Cx> sr(&pv);
+    Cx sr_values[4] = {Cx(1.0, 0.0), Cx(0.0, 0.0), Cx(0.0, 0.0), Cx(1.0, 0.0)};
+    fill_matrix_at_R(sr, pv, 0, 0, 0, sr_values);
+
+    // HR spinor super-matrix with a genuine imaginary off-diagonal component.
+    hamilt::HContainer<Cx> hr(&pv);
+    Cx hr_r0[4] = {Cx(2.0, 0.0), Cx(0.5, 0.25), Cx(0.0, 0.0), Cx(-3.0, 0.0)};
+    fill_matrix_at_R(hr, pv, 0, 0, 0, hr_r0);
+
+    init_sparse_output_globals();
+
+    elecstate::Efermi eferm;
+    eferm.two_efermi = false;
+    eferm.ef = 0.4; // Ry
+
+    std::vector<hamilt::HContainer<Cx>*> hr_vec(1, &hr);
+    std::ofstream ofs_running_null;
+    ModuleIO::write_hsr_compact(
+        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
+        ofs_running_null);
+
+    if (my_rank == 0)
+    {
+        const std::string output = read_file(hr_filename);
+        // Single R block emitted in the complex "(real,imag)" value form.
+        EXPECT_THAT(output, testing::HasSubstr(" 1 # number of Bravais lattice vector R\n"));
+        // The imaginary off-diagonal component must survive: hr(0,1) = 0.5 + 0.25i.
+        EXPECT_THAT(output, testing::HasSubstr("5.00000000e-01,2.50000000e-01"));
+        // Real diagonal entries are written with a zero imaginary part.
+        EXPECT_THAT(output, testing::HasSubstr("(2.00000000e+00,0.00000000e+00)"));
+        std::remove(hr_filename.c_str());
+        std::remove((scratch + "/sr_nao.csr").c_str());
+    }
+}
+
 int main(int argc, char** argv)
 {
 #ifdef __MPI

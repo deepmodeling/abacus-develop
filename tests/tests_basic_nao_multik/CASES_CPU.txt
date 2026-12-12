@@ -44,6 +44,8 @@ scf_out_mul_nupdw
 scf_out_elf
 scf_out_qo
 scf_out_hsr_spin2
+scf_out_hsr4
+scf_out_hsr4_spin4
 # Cases requiring a binary built with ENABLE_CNPY=ON:
 #npz_scf_out_hrs  # DISABLED: requires ENABLE_CNPY=ON
 #npz_scf_out_dm  # DISABLED: requires ENABLE_CNPY=ON
