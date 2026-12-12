@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <string>
 
 namespace
 {
@@ -225,11 +226,31 @@ void PotPcc::prepare_ions(const UnitCell& cell, ChargeMoments& ionic_moments)
     }
     if (dimension_ == Dimension::molecule)
     {
-        geometry_.origin = unitcell::weighted_center(ionic_positions_, masses, geometry_);
+        int failed_axis = 0;
+        const unitcell::CenterStatus status
+            = unitcell::set_mol_center(ionic_positions_, masses, geometry_, failed_axis);
+        if (status != unitcell::CenterStatus::success)
+        {
+            const char* reason = (status == unitcell::CenterStatus::ambiguous_gap)
+                                     ? "largest ionic gap is not unique"
+                                     : "fold plane lies outside the largest ionic gap or on its edge";
+            const int axis = failed_axis + 1;
+            const std::string axis_name = std::to_string(axis);
+            const std::string message = "PCC 0D axis " + axis_name + ": " + reason + ". Increase the cubic cell length.";
+            ModuleBase::WARNING_QUIT("PotPcc::prepare_ions", message);
+        }
     }
     else
     {
-        slab_.origin = unitcell::weighted_center(ionic_positions_, masses, slab_);
+        const unitcell::CenterStatus status = unitcell::set_slab_center(ionic_positions_, masses, slab_);
+        if (status != unitcell::CenterStatus::success)
+        {
+            const char* reason = (status == unitcell::CenterStatus::ambiguous_gap)
+                                     ? "largest ionic gap is not unique"
+                                     : "fold plane lies outside the largest ionic gap or on its edge";
+            const std::string message = std::string("PCC 2D: ") + reason + ". Increase the open-axis cell length.";
+            ModuleBase::WARNING_QUIT("PotPcc::prepare_ions", message);
+        }
     }
     std::vector<ModuleBase::Vector3<double>> relative_ions(atom_count);
     for (int atom = 0; atom < atom_count; ++atom)

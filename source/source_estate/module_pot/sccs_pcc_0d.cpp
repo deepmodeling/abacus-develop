@@ -7,6 +7,8 @@
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_sccs/sccs_coul_0d.h"
 
+#include <string>
+
 namespace elecstate
 {
 void pcc_0d_geometry(const UnitCell& cell,
@@ -29,7 +31,18 @@ void pcc_0d_geometry(const UnitCell& cell,
         positions.push_back(atom.position);
         masses.push_back(atom.mass);
     }
-    geometry.origin = unitcell::weighted_center(positions, masses, geometry);
+    int failed_axis = 0;
+    const unitcell::CenterStatus status = unitcell::set_mol_center(positions, masses, geometry, failed_axis);
+    if (status != unitcell::CenterStatus::success)
+    {
+        const char* reason = (status == unitcell::CenterStatus::ambiguous_gap)
+                                 ? "largest ionic gap is not unique"
+                                 : "fold plane lies outside the largest ionic gap or on its edge";
+        const int axis = failed_axis + 1;
+        const std::string axis_name = std::to_string(axis);
+        const std::string message = "PCC 0D axis " + axis_name + ": " + reason + ". Increase the cubic cell length.";
+        ModuleBase::WARNING_QUIT("pcc_0d_geometry", message);
+    }
 }
 
 void pcc_0d_relative(const unitcell::OrthogonalCell& geometry,

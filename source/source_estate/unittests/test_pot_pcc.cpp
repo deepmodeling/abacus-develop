@@ -81,6 +81,47 @@ TEST_F(PotPccTest, NeutralDipoleProducesConsistentEnergyPotentialAndForce)
     EXPECT_NEAR(force(0, 2), expected_force, 1.0e-14);
 }
 
+TEST_F(PotPccTest, WideSlabCorrectionIsInvariantToAtomOrder)
+{
+    // The slab spans 6 Bohr in a 10-Bohr cell. The old first-atom image
+    // assigned the last ion to a different image when the first ion was at z = 0.
+    const std::vector<ModuleBase::Vector3<double>> positions = {
+        {0.45, 0.45, 0.0}, {0.45, 0.45, 0.3}, {0.45, 0.45, 0.6}};
+    const int original_to_permuted[] = {2, 0, 1};
+    cell.nat = 3;
+    atom.na = cell.nat;
+    atom.tau = positions;
+    // Keep the asymmetric electron density from SetUp and normalize it to three electrons.
+    density[7] *= 3.0;
+
+    elecstate::PotPcc original(&basis, elecstate::PotPcc::Dimension::slab, 2, 3.0);
+    ModuleBase::matrix original_potential(1, basis.nrxx);
+    original.cal_v_eff(&charge, &cell, original_potential);
+    ModuleBase::matrix original_force(cell.nat, 3);
+    original.add_force(cell, original_force);
+
+    atom.tau = {positions[1], positions[2], positions[0]};
+    elecstate::PotPcc permuted(&basis, elecstate::PotPcc::Dimension::slab, 2, 3.0);
+    ModuleBase::matrix permuted_potential(1, basis.nrxx);
+    permuted.cal_v_eff(&charge, &cell, permuted_potential);
+    ModuleBase::matrix permuted_force(cell.nat, 3);
+    permuted.add_force(cell, permuted_force);
+
+    const double original_energy = original.get_energy();
+    const double permuted_energy = permuted.get_energy();
+    EXPECT_NEAR(original_energy, permuted_energy, 1e-12);
+    for (int ion = 0; ion < cell.nat; ++ion)
+    {
+        const int mapped_ion = original_to_permuted[ion];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const double original_component = original_force(ion, axis);
+            const double permuted_component = permuted_force(mapped_ion, axis);
+            EXPECT_NEAR(original_component, permuted_component, 1e-12);
+        }
+    }
+}
+
 TEST_F(PotPccTest, RecomputesDensityKeepsInstancesIndependentAndSharesSpinChannels)
 {
     elecstate::PotPcc first(&basis, 1.0);
