@@ -8,17 +8,15 @@ namespace hamilt
 {
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::act_op_ace(
+    const int ik,
     const int nbands,
     const int nbasis,
-    const int npol,
     const T *tmpsi_in,
-    T *tmhpsi,
-    const int ngk_ik,
-    const bool is_first_node) const
+    T *tmhpsi) const
 {
     ModuleBase::timer::start("OperatorEXXPW", "act_op_ace");
     // hpsi += -Xi^\dagger * Xi * psi
-    T *Xi_ace = Xi_ace_k[this->ik];
+    const T *Xi_ace = Xi_ace_k[ik];
     int nbands_tot = psi.get_nbands();
     T *Xi_psi = nullptr;
     resmem_complex_op()(Xi_psi, nbands_tot * nbands);
@@ -51,8 +49,6 @@ void OperatorEXXPW<T, Device>::construct_ace()
     int nbasis = psi.get_nbasis();
     int nk = psi.get_nk();
     const int hpsi_size = nbands * nbasis;
-
-    const int ik_save = this->ik;
 
     T intermediate_one = 1.0, intermediate_zero = 0.0;
 
@@ -120,15 +116,9 @@ void OperatorEXXPW<T, Device>::construct_ace()
             // Use an out-of-range sentinel on idle pools. They still enter the
             // same q-point collectives, but never access local k-point data.
             const int ik = has_kpoint ? ik0 + ispin * nks_per_spin : wfcpw->nks;
-            this->ik = ik;
-            T *p_psi = nullptr;
-            if (has_kpoint)
-            {
-                psi.fix_kb(ik, 0);
-                p_psi = psi.get_pointer();
-            }
+            const T *p_psi = has_kpoint ? get_pw(ik, 0) : nullptr;
             setmem_complex_op()(h_psi_ace, 0, hpsi_size);
-            act_op_kpar(nbands, nbasis, p_psi, h_psi_ace, ispin, has_kpoint);
+            act_op_kpar(ik, nbands, nbasis, p_psi, h_psi_ace, ispin, has_kpoint);
 
             if (has_kpoint)
             {
@@ -172,8 +162,6 @@ void OperatorEXXPW<T, Device>::construct_ace()
             }
         }
     }
-
-    this->ik = ik_save;
 
     ModuleBase::timer::end("OperatorEXXPW", "construct_ace");
 }

@@ -27,9 +27,11 @@ class Exx_Helper
         const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, hamilt::OperatorEXXPW<T, Device> *op_exx) const;
 
     //! Update the exchange source and return true if SCF must restart at iteration one.
+    //! The old exchange energy is in Ry before scaling by the hybrid fraction.
     bool iter_finish(
         const psi::Psi<T, Device> &psi,
         const ModuleBase::matrix &wg,
+        const double old_exx,
         const int iter,
         const bool scf_converged,
         const bool separate_loop,

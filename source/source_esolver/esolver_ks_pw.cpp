@@ -280,9 +280,11 @@ void ESolver_KS_PW<T, Device>::iter_finish(
     const Input_para &inp = *this->inp_;
     hamilt::OperatorEXXPW<T, Device> *op_exx = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();
     const bool pw_exx = op_exx != nullptr && inp.calculation != "nscf";
+    // Retain the unscaled exchange energy for the outer-loop convergence test.
+    double exx = 0.0;
     if (pw_exx && !exx_helper_.is_semilocal())
     {
-        const double exx = op_exx->cal_exx_energy(*this->stp.template get_psi_t<T, Device>(), this->pelec->wg);
+        exx = op_exx->cal_exx_energy(*this->stp.template get_psi_t<T, Device>(), this->pelec->wg);
         this->pelec->set_exx(exx, pw_exx, this->general_exx_info_.hybrid_alpha);
     }
 
@@ -309,7 +311,7 @@ void ESolver_KS_PW<T, Device>::iter_finish(
     }
 
     if (pw_exx && exx_helper_.iter_finish(
-                      *this->stp.template get_psi_t<T, Device>(), this->pelec->wg, iter, conv_esolver,
+                      *this->stp.template get_psi_t<T, Device>(), this->pelec->wg, exx, iter, conv_esolver,
                       inp.exx_separate_loop, inp.exx_thr_type, inp.exx_ene_thr, inp.exx_hybrid_step, op_exx))
     {
         // Refresh the potential before restarting the inner SCF at iteration one.
