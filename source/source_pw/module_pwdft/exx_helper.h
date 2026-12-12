@@ -12,19 +12,15 @@ template <typename T, typename Device>
 class Exx_Helper
 {
   public:
-    //! Start a new calculation with optional semilocal preconvergence.
-    void init(const bool separate_loop)
-    {
-        semilocal_stage_ = separate_loop;
-        exx_iter_ = 0;
-    }
+    //! Enable semilocal preconvergence only for the first ionic configuration.
+    void init(const bool separate_loop) { semilocal_stage_ = separate_loop; }
 
     //! Whether the initial semilocal SCF is still running.
     bool is_semilocal() const { return semilocal_stage_; }
 
-    //! Install a source after wavefunction initialization when starting a hybrid SCF.
+    //! Reset the outer-loop count for this ionic step and install the source for hybrid SCF.
     void before_scf(
-        const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, hamilt::OperatorEXXPW<T, Device> *op_exx) const;
+        const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, hamilt::OperatorEXXPW<T, Device> *op_exx);
 
     //! Update the exchange source and return true if SCF must restart at iteration one.
     //! The old exchange energy is in Ry before scaling by the hybrid fraction.
