@@ -378,6 +378,8 @@ config_set_defaults() {
   CONFIG_CACHE["ENABLE_TSAN"]="__FALSE__"
   CONFIG_CACHE["enable_opencl"]="__FALSE__"
   CONFIG_CACHE["enable_cuda"]="__FALSE__"
+  CONFIG_CACHE["enable_cuda-mpi"]="__FALSE__"
+  CONFIG_CACHE["CUDA_MPI_UCX_PREFIX"]=""
   CONFIG_CACHE["enable_hip"]="__FALSE__"
   CONFIG_CACHE["intel_classic"]="no"
   CONFIG_CACHE["PACK_RUN"]="__FALSE__"
@@ -479,6 +481,34 @@ config_validate() {
     fi
   else
     CONFIG_CACHE["ARCH_NUM"]="no"
+  fi
+
+  if [[ "${CONFIG_CACHE[enable_cuda-mpi]}" == __TRUE__ ]]; then
+    if [[ "${CONFIG_CACHE[enable_cuda]}" != __TRUE__ || ! "${CONFIG_CACHE[ARCH_NUM]}" =~ ^[1-9][0-9]*$ ]]; then
+      report_error ${LINENO} "--enable-cuda-mpi requires --enable-cuda and a numeric --gpu-ver."
+      return 1
+    fi
+    if [[ "$(uname -s)" != Linux || "${CONFIG_CACHE[with_gcc]}" == __DONTUSE__ ||
+      "${CONFIG_CACHE[with_gcc]}" == __INSTALL__ || "${CONFIG_CACHE[with_intel]}" != __DONTUSE__ ||
+      "${CONFIG_CACHE[with_amd]}" != __DONTUSE__ ]]; then
+      report_error ${LINENO} "--enable-cuda-mpi requires an existing GNU compiler on Linux."
+      return 1
+    fi
+    if [[ "${CONFIG_CACHE[MPI_MODE]}" != openmpi ||
+      ("${CONFIG_CACHE[with_openmpi]}" != __INSTALL__ && "${CONFIG_CACHE[with_openmpi]}" != __SYSTEM__ &&
+        "${CONFIG_CACHE[with_openmpi]}" != /*) ||
+      "${CONFIG_CACHE[with_mpich]}" != __DONTUSE__ || "${CONFIG_CACHE[with_intelmpi]}" != __DONTUSE__ ]]; then
+      report_error ${LINENO} "--enable-cuda-mpi requires Open MPI as the sole MPI implementation."
+      return 1
+    fi
+  fi
+
+  if [[ -n "${CONFIG_CACHE[CUDA_MPI_UCX_PREFIX]}" ]]; then
+    if [[ "${CONFIG_CACHE[enable_cuda-mpi]}" != __TRUE__ || "${CONFIG_CACHE[with_openmpi]}" != __INSTALL__ ||
+      "${CONFIG_CACHE[CUDA_MPI_UCX_PREFIX]}" != /* ]]; then
+      report_error ${LINENO} "--with-ucx requires an absolute UCX prefix and CUDA-aware Open MPI built with --with-openmpi=install."
+      return 1
+    fi
   fi
 
   # Backward compatibility: also export ARCH_NUM to environment when set
@@ -621,6 +651,7 @@ config_export_to_env() {
   done
 
   export ENABLE_CUDA="${CONFIG_CACHE[enable_cuda]}"
+  export ENABLE_CUDA_MPI="${CONFIG_CACHE[enable_cuda-mpi]}"
   export ENABLE_HIP="${CONFIG_CACHE[enable_hip]}"
   export ENABLE_OPENCL="${CONFIG_CACHE[enable_opencl]}"
   export ENABLE_CRAY="${CONFIG_CACHE[enable_cray]:-"__FALSE__"}"
@@ -917,6 +948,9 @@ config_parse_arguments() {
             if [ "$value" != "__DONTUSE__" ]; then
               CONFIG_CACHE["MPI_MODE"]="mpich"
             fi
+            ;;
+          ucx)
+            CONFIG_CACHE["CUDA_MPI_UCX_PREFIX"]="$value"
             ;;
           openmpi)
             CONFIG_CACHE["with_openmpi"]="$value"

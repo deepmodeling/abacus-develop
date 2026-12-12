@@ -12,12 +12,13 @@
 ABACUS_DIR=..
 TOOL=$(pwd)
 INSTALL_DIR="${TOOL}/install"
+unset ABACUS_TOOLCHAIN_CUDA_MPI ABACUS_TOOLCHAIN_CUDA_ROOT ABACUS_TOOLCHAIN_CUDA_ARCH
+unset ABACUS_TOOLCHAIN_OPENMPI_LIBDIR
 source "${INSTALL_DIR}/setup"
 cd "${ABACUS_DIR}"
 ABACUS_DIR=$(pwd)
 
 BUILD_DIR=build_abacus_gnu
-rm -rf "${BUILD_DIR}"
 
 PREFIX="${ABACUS_DIR}"
 SCALAPACK="${SCALAPACK_ROOT}/lib"
@@ -54,11 +55,29 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+mpi_cxx=mpicxx
+cuda_mpi_args=()
+if [[ "${ABACUS_TOOLCHAIN_CUDA_MPI:-OFF}" == ON ]]; then
+  check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" "${MPICC:-}" "${MPIFC:-}" >/dev/null || exit 1
+  mpi_config=$(cuda_mpi_dependency_config "${ABACUS_TOOLCHAIN_CUDA_ROOT}" "${ABACUS_TOOLCHAIN_CUDA_ARCH}" \
+    "${ABACUS_TOOLCHAIN_OPENMPI_LIBDIR:-}" "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC") || exit 1
+  INSTALLDIR="$INSTALL_DIR" guard_cuda_mpi_dependencies "$mpi_config" check || exit 1
+  USE_CUDA=ON
+  mpi_cxx="$MPICXX"
+  cuda_mpi_args=(
+    -DUSE_CUDA_MPI=ON
+    "-DMPIEXEC_EXECUTABLE=${MPIRUN}"
+    "-DCUDAToolkit_ROOT=${ABACUS_TOOLCHAIN_CUDA_ROOT}"
+    "-DCMAKE_CUDA_COMPILER=${ABACUS_TOOLCHAIN_CUDA_ROOT}/bin/nvcc"
+    "-DCMAKE_CUDA_ARCHITECTURES=${ABACUS_TOOLCHAIN_CUDA_ARCH}"
+  )
+fi
+
 cmake_args=(
   -B "${BUILD_DIR}"
   -DCMAKE_INSTALL_PREFIX="${PREFIX}"
   -DCMAKE_CXX_COMPILER=g++
-  -DMPI_CXX_COMPILER=mpicxx
+  "-DMPI_CXX_COMPILER=${mpi_cxx}"
   -DSCALAPACK_DIR="${SCALAPACK}"
   -DFFTW3_DIR="${FFTW3}"
   -DENABLE_LCAO=ON
@@ -78,8 +97,10 @@ cmake_args=(
   # -DCMAKE_CUDA_COMPILER=/path/to/cuda/bin/nvcc
   # -Dlibnpy_INCLUDE_DIR="${LIBNPY}"
   # -DENABLE_CUSOLVERMP=ON
+  "${cuda_mpi_args[@]}"
 )
 
+rm -rf "${BUILD_DIR}"
 cmake "${cmake_args[@]}"
 
 cmake --build "${BUILD_DIR}" --target install -j "${NUM_JOBS}"

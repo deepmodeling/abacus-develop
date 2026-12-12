@@ -32,6 +32,7 @@ source "${SCRIPTDIR}/lib/version_helper.sh"
 source "${SCRIPTDIR}/lib/package_manager.sh"
 source "${SCRIPTDIR}/lib/user_interface.sh"
 source "${SCRIPTDIR}/lib/config_validator.sh"
+source "${SCRIPTDIR}/lib/cuda_mpi_source.sh"
 
 # Initialize modules
 version_helper_init
@@ -126,11 +127,25 @@ main() {
 
   # Export version configuration for stage scripts
   package_export_version_config
+  prepare_cuda_mpi_source_build
 
   # Preliminaries
   ui_section "Preparing Installation Environment"
   ui_info "Creating installation directories..."
   mkdir -p ${INSTALLDIR}
+
+  local published_setup="" dry_run
+  dry_run="$(config_get dry_run)"
+  if [[ "$ENABLE_CUDA_MPI" != __TRUE__ && "$PACK_RUN" != __TRUE__ && "$dry_run" != __TRUE__ ]]; then
+    guard_cuda_mpi_dependencies "" record || exit 1
+  fi
+  if [[ ( "$ENABLE_CUDA_MPI" == __TRUE__ && ( "$with_openmpi" == __INSTALL__ ||
+    ( "$PACK_RUN" != __TRUE__ && "$dry_run" != __TRUE__ ) ) ) || -e "$INSTALLDIR/cuda-mpi-source-config" ]]; then
+    published_setup="$SETUPFILE"
+    setup_staging_dir=$(mktemp -d "${published_setup}.XXXXXX")
+    trap 'rm -f -- "${setup_staging_dir}/setup"; rmdir -- "$setup_staging_dir"' EXIT
+    SETUPFILE="${setup_staging_dir}/setup"
+  fi
 
   # Start writing setup file
   ui_info "Generating setup configuration..."
@@ -179,6 +194,18 @@ EOF
 
   ui_stage_progress "4" "Advanced Feature Libraries"
   ./scripts/stage4/install_stage4.sh
+
+  if [[ -n "$published_setup" ]]; then
+    if [[ "$PACK_RUN" == __TRUE__ ]]; then
+      ui_success "Source archives are ready in ${BUILDDIR}."
+      return 0
+    fi
+    if [[ -f "$published_setup" ]]; then
+      chmod --reference="$published_setup" "$SETUPFILE"
+    fi
+    mv -fT -- "$SETUPFILE" "$published_setup"
+    SETUPFILE="$published_setup"
+  fi
 
   # Show beautiful completion message
   ui_section "Installation Complete"

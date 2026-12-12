@@ -592,6 +592,129 @@ check_install() {
   fi
 }
 
+# Resolve CUDA relative to the toolchain even when a stage is in the build directory.
+resolve_cuda_mpi_toolkit() {
+  local cuda_root="${CUDA_PATH:-${CUDA_HOME:-}}" nvcc
+  if [[ -z "$cuda_root" ]] && nvcc="$(command -v nvcc)" && nvcc="$(readlink -f -- "$nvcc")"; then
+    cuda_root="${nvcc%/*/*}"
+  fi
+  if [[ -n "$cuda_root" && "$cuda_root" != /* ]]; then
+    cuda_root="${ROOTDIR}/${cuda_root}"
+  fi
+  if [[ -z "$cuda_root" ]] || ! cuda_root="$(CDPATH= cd -- "$cuda_root" 2>/dev/null && pwd -P)" ||
+    [[ ! -x "$cuda_root/bin/nvcc" || ! -r "$cuda_root/include/cuda.h" ]]; then
+    printf 'ERROR: --enable-cuda-mpi needs bin/nvcc and include/cuda.h. Set CUDA_PATH or CUDA_HOME.\n' >&2
+    return 1
+  fi
+  printf '%s\n' "$cuda_root"
+}
+
+# Validate the selected Open MPI installation and return its build information.
+check_cuda_aware_openmpi() {
+  local wrapper="$1" launcher="$2"
+  shift 2
+  local launcher_path path resolved wrapper_version launcher_version
+  if [[ "$launcher" != /* || ! -f "$launcher" || ! -x "$launcher" ]] ||
+    ! launcher_path=$(readlink -f -- "$launcher"); then
+    printf 'ERROR: Select a working Open MPI launcher (%s).\n' "$launcher" >&2
+    return 1
+  fi
+
+  for path in "$wrapper" "$@"; do
+    if [[ "$path" != /* || ! -f "$path" || ! -x "$path" ]] ||
+      ! resolved=$(readlink -f -- "$path") || [[ "${resolved%/*}" != "${launcher_path%/*}" ]]; then
+      printf 'ERROR: Select MPI wrappers and launcher from the same Open MPI installation (%s, %s).\n' \
+        "$path" "$launcher" >&2
+      return 1
+    fi
+    if ! wrapper_version=$("$path" --showme:version 2>/dev/null) || [[ "$wrapper_version" != *'Open MPI'* ]]; then
+      printf 'ERROR: Selected MPI tools do not identify as Open MPI (%s).\n' "$path" >&2
+      return 1
+    fi
+  done
+  if ! launcher_version=$("$launcher" --version 2>/dev/null) ||
+    [[ "$launcher_version" != *'(Open MPI)'* && "$launcher_version" != *'(OpenRTE)'* ]]; then
+    printf 'ERROR: Selected MPI tools do not identify as Open MPI (%s).\n' "$launcher" >&2
+    return 1
+  fi
+
+  local ompi_info="${launcher_path%/*}/ompi_info" info_path output
+  if [[ ! -x "$ompi_info" ]] || ! info_path=$(readlink -f -- "$ompi_info") ||
+    [[ "${info_path%/*}" != "${launcher_path%/*}" ]] || ! output=$("$ompi_info" --parsable --all) ||
+    ! grep -Eq '(^|:)(mpi|opal)_built_with_cuda_support:value:true[[:space:]]*$' <<<"$output"; then
+    printf 'ERROR: Selected Open MPI does not report CUDA support through %s.\n' "$ompi_info" >&2
+    return 1
+  fi
+  printf '%s\n' "$output"
+}
+
+# Fingerprint the selected MPI and CUDA toolchain for dependency reuse.
+cuda_mpi_dependency_config() {
+  local cuda_root="$1" gpu_arch="$2" mpi_libdir="$3"
+  shift 3
+  local files=("$@" "${cuda_root}/bin/nvcc" "${cuda_root}/include/cuda.h")
+  [[ ! -f "${cuda_root}/version.json" ]] || files+=("${cuda_root}/version.json")
+  [[ -z "$mpi_libdir" || ! -f "${mpi_libdir}/libmpi.so" ]] || files+=("${mpi_libdir}/libmpi.so")
+  printf 'CUDA=%q\nGPU_ARCH=%q\nMPI_LIBDIR=%q\n' "$cuda_root" "$gpu_arch" "$mpi_libdir"
+  local file resolved
+  for file in "${files[@]}"; do
+    resolved=$(readlink -f -- "$file") && sha256sum -- "$resolved" || return 1
+  done
+}
+
+require_no_cached_mpi_dependencies() {
+  local artifact
+  for artifact in "${INSTALLDIR}"/{scalapack,elpa,fftw}-*; do
+    if [[ -d "$artifact" ]]; then
+      printf 'ERROR: Cannot reuse %s with the requested MPI/CUDA configuration. Use a clean toolchain installation directory.\n' \
+        "$artifact" >&2
+      return 1
+    fi
+  done
+}
+
+# Each lock refers to the package being rebuilt or one of its dependents.
+# Check the published environment too, in case a success marker was removed.
+guard_cuda_mpi_package_rebuild() {
+  local lock_file prefix setup_file="$INSTALLDIR/setup"
+  for lock_file in "$@"; do
+    prefix="${lock_file%/*}"
+    if [[ -f "$lock_file" ]] || { [[ -f "$setup_file" ]] &&
+      grep -Fxq -e "prepend_path PATH \"$prefix/bin\"" \
+        -e "$(printf 'prepend_path PATH %q' "$prefix/bin")" "$setup_file"; }; then
+      printf 'ERROR: Cannot rebuild the installed CUDA MPI stack in place (%s). Use a clean toolchain installation directory.\n' \
+        "$prefix" >&2
+      return 1
+    fi
+  done
+  require_no_cached_mpi_dependencies
+}
+
+# Do not use MPI-dependent libraries cached under another build configuration.
+# An empty configuration denotes a regular installation.
+guard_cuda_mpi_dependencies() {
+  local config="$1" operation="$2" record="${INSTALLDIR}/cuda-mpi-config" temporary
+  if [[ -f "$record" && "$(<"$record")" == "$config" ]]; then
+    return 0
+  fi
+  [[ -n "$config" || -f "$record" ]] || return 0
+  require_no_cached_mpi_dependencies || return 1
+  if [[ "$operation" == check ]]; then
+    if [[ -f "$record" ]]; then
+      printf 'ERROR: The selected MPI or CUDA installation changed. Run the toolchain installer again.\n' >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [[ -n "$config" ]]; then
+    temporary=$(mktemp "${record}.XXXXXX") &&
+      printf '%s\n' "$config" >"$temporary" &&
+      mv -fT -- "$temporary" "$record"
+  else
+    rm -f -- "$record"
+  fi
+}
+
 # check if a library can be found by ld, library names should in the
 # format -lname, which would then referred to libname.a or libname.so
 # by ld
@@ -1053,6 +1176,8 @@ write_toolchain_env() {
     unset STY WINDOW XAUTHORITY
     unset XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR XDG_SEAT XDG_SESSION_CLASS XDG_SESSION_DESKTOP XDG_SESSION_ID XDG_SESSION_TYPE XDG_VTNR XDG_CONFIG_DIRS XDG_DATA_DIRS
     unset DBUS_SESSION_BUS_ADDRESS
+    # SETUPFILE belongs to the current invocation and may point to a temporary file.
+    unset SETUPFILE
 
     export -p
   ) > "${__installdir}/toolchain.env"
@@ -1071,5 +1196,7 @@ filter_setup() {
 
   local filename=$(basename "$source_file")
   echo "# ==================== Setup for ${filename#*_} ==================== #" >> "$target_file"
-  sed '/if[[:space:]]/,/^[[:space:]]*fi$/d' "$source_file" | grep -v -E '# For|# Other|with_|FLAGS|LIBS|INCLUDES' >> "$target_file"
+  # Keep runtime paths even when a directory name contains a string such as FLAGS.
+  sed '/if[[:space:]]/,/^[[:space:]]*fi$/d' "$source_file" |
+    awk '/^prepend_path[[:space:]]/ || !/# For|# Other|with_|FLAGS|LIBS|INCLUDES/' >>"$target_file"
 }

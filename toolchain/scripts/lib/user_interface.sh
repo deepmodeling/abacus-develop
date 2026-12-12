@@ -610,6 +610,8 @@ PACKAGE CONTROL OPTIONS:
 
 ADVANCED OPTIONS:
     --enable-<FEATURE>[=yes/no]  Enable specific advanced features
+    --enable-cuda-mpi           Build or use a CUDA-aware Open MPI
+    --with-ucx=<prefix>         Use an existing CUDA-enabled UCX to build Open MPI
                               📋 Features: tsan, cuda, hip, opencl, cray
                               🎯 Default: no for all features
     
