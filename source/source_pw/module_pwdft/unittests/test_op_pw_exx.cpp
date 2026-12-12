@@ -114,9 +114,8 @@ TEST(EXXPW, KShiftInvariantEnergy)
         ASSERT_NO_FATAL_FAILURE(exx_test::fill_orbitals(basis, &orbitals, &weights));
         hamilt::OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU> exchange(
             points.isk.data(), &basis, &rho_basis, &points, &cell, exx_info, 1, 1, 0, 0);
-        exchange.set_psi(orbitals);
-        exchange.set_wg(&weights);
-        energies[is] = exchange.cal_exx_energy(&orbitals);
+        exchange.set_psi(orbitals, weights);
+        energies[is] = exchange.cal_exx_energy(orbitals, weights);
         EXPECT_NEAR(energies[is], reference, tolerance);
     }
     // Holding the periodic orbitals fixed leaves every k-q transfer unchanged.

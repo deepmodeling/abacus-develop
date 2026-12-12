@@ -46,12 +46,7 @@ struct Exx_Helper : public Exx_HelperBase
     void set_psi(void *psi_) override;
     void iter_inc() override { exx_iter++; }
 
-    void set_op() override
-    {
-        op_exx->first_iter = first_iter;
-        set_psi(psi);
-        op_exx->set_wg(wg);
-    }
+    void set_op() override { op_exx->first_iter = first_iter; }
 
     bool exx_after_converge(int iter, bool ene_conv) override;
 
@@ -69,7 +64,6 @@ struct Exx_Helper : public Exx_HelperBase
 
   private:
     bool first_iter = false;
-    psi::Psi<T, Device> *psi = nullptr;
     const ModuleBase::matrix *wg = nullptr;
     int exx_iter = 0;
 };

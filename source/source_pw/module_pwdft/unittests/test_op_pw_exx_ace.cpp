@@ -111,14 +111,12 @@ TEST(EXXPWAce, ReducedCutoffEnergy)
     hamilt::OperatorEXXPW<Complex, CPU> exchange(
         points.isk.data(), &basis, &rho_basis, &points, &cell, exx_info, 2, 1, 0, 0);
     exchange.first_iter = false;
-    exchange.set_psi(orbitals);
-    exchange.set_wg(&weights);
-    exchange.construct_ace();
+    exchange.set_psi(orbitals, weights);
 
     // Independent finite convolution of the prescribed coefficients at ecutexx = 6 Ry.
     // The screened Coulomb sum gives this energy in Ry before applying the hybrid fraction.
     constexpr double reference = -0.08835397843673862;
-    const double energy = exchange.cal_exx_energy(&orbitals);
+    const double energy = exchange.cal_exx_energy(orbitals, weights);
     EXPECT_NEAR(energy, reference, 1.0e-11);
 }
 
@@ -193,9 +191,7 @@ TEST(EXXPWAce, EmptySpinRebuild)
     hamilt::OperatorEXXPW<Complex, CPU> exchange(
         points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
     exchange.first_iter = false;
-    exchange.set_psi(orbitals);
-    exchange.set_wg(&weights);
-    ASSERT_NO_THROW(exchange.construct_ace());
+    ASSERT_NO_THROW(exchange.set_psi(orbitals, weights));
 
     std::vector<Complex> before(basis.npwk_max, Complex(0.0, 0.0));
     exchange.init(0);
@@ -205,7 +201,7 @@ TEST(EXXPWAce, EmptySpinRebuild)
 
     // Rebuilding must clear the old down-spin ACE while preserving up-spin exchange.
     weights(1, 0) = 0.0;
-    ASSERT_NO_THROW(exchange.construct_ace());
+    ASSERT_NO_THROW(exchange.set_psi(orbitals, weights));
     const Complex initial(0.13, -0.07);
     std::vector<Complex> result(basis.npwk_max, initial);
     for (int spin = 0; spin < 2; ++spin)

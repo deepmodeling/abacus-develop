@@ -55,11 +55,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int ngk_ik = 0,
         const bool is_first_node = false) const override;
 
-    double cal_exx_energy(psi::Psi<T, Device> *psi_) const;
+    //! Contract the frozen exchange operator with target orbitals and weighted occupations.
+    double cal_exx_energy(const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const;
 
-    void set_psi(psi::Psi<T, Device> &psi_in) const { psi = psi_in; }
-
-    void set_wg(const ModuleBase::matrix *wg_in) { wg = wg_in; }
+    //! Copy source orbitals and weighted occupations, then rebuild ACE when enabled.
+    void set_psi(const psi::Psi<T, Device> &source_psi, const ModuleBase::matrix &source_wg);
 
     // The source orbitals remain fixed while target states are diagonalized.
     // Takes ownership of the frozen ensemble: the operator keeps observer pointers
@@ -73,7 +73,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     void construct_ace() const;
 
     bool first_iter = true;
-    bool separate_loop = false;
     Real hybrid_alpha = 0.0;
     CoulombParam coulomb_param;
 
@@ -89,7 +88,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // observer pointers above alias wfcpw/kv instead.
     std::unique_ptr<ModulePW::PW_Basis_K> owned_source_basis_;
     std::unique_ptr<K_Vectors> owned_source_points_;
-    ModuleBase::matrix owned_source_weights_;
+    //! Source occupations, including k-point weights, frozen together with psi.
+    ModuleBase::matrix source_wg_;
     const ModulePW::PW_Basis *rhopw = nullptr;
     ModulePW::PW_Basis *rhopw_dev = nullptr; // for device
     const UnitCell *ucell = nullptr;
@@ -138,10 +138,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int ngk_ik = 0,
         const bool is_first_node = false) const;
 
-    double cal_exx_energy_op(psi::Psi<T, Device> *psi_) const;
-
-    double cal_exx_energy_ace(psi::Psi<T, Device> *psi_) const;
-
     void cal_density_recip(const T *psi_nk_real, const T *psi_mq_real, double omega) const;
 
     void rho_recip2real(
@@ -162,7 +158,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 
     // psi
     mutable psi::Psi<T, Device> psi;
-    const ModuleBase::matrix *wg;
 
     // real space memory
     T *psi_nk_real = nullptr;
@@ -172,8 +167,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     mutable int psi_nk_cache_size = 0; // number of bands currently allocated in the cache
 
     // ---- EXX FFT grid + band-batch layer ----
-    // All EXX PW entry points (act_op, act_op_kpar,
-    // cal_exx_energy_op) share one code path built on these primitives; the
+    // Both EXX PW application paths (act_op and act_op_kpar)
+    // share one code path built on these primitives; the
     // batched kernels are a specialization of the per-band operations,
     // selected inside the primitives (exx_grid_active). The active real-space
     // grid is the small ecut_exx box when usable, else the wfcpw box;

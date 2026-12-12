@@ -85,25 +85,30 @@ bool Exx_Helper<T, Device>::iter_finish(
     }
 
     /// Handle separate_loop mode
-    if (op_exx->separate_loop)
+    if (inp.exx_separate_loop)
     {
         if (conv_esolver)
         {
             std::chrono::high_resolution_clock::time_point start = std::chrono::high_resolution_clock::now();
 
-            this->set_firstiter(false);
-            this->op_exx->first_iter = false;
-
+            const bool first_loop = this->op_exx->first_iter;
             double dexx = 0.0;
-            if (inp.exx_thr_type == "energy")
+            if (inp.exx_thr_type == "energy" && !first_loop)
             {
                 dexx = this->cal_exx_energy(psi);
+            }
+
+            // The initial semilocal loop has zero exchange for both operator choices.
+            this->set_firstiter(false);
+            this->op_exx->first_iter = false;
+            if (inp.exx_thr_type == "energy")
+            {
                 this->set_psi(psi);
                 dexx -= this->cal_exx_energy(psi);
             }
             bool conv_ene = std::abs(dexx) < inp.exx_ene_thr;
 
-            conv_esolver = this->exx_after_converge(iter, conv_ene);
+            conv_esolver = !first_loop && this->exx_after_converge(iter, conv_ene);
 
             if (!conv_esolver)
             {
@@ -139,21 +144,14 @@ bool Exx_Helper<T, Device>::iter_finish(
 template <typename T, typename Device>
 double Exx_Helper<T, Device>::cal_exx_energy(void *psi_)
 {
-    return op_exx->cal_exx_energy(static_cast<psi::Psi<T, Device> *>(psi_));
+    const psi::Psi<T, Device> &target_psi = *static_cast<psi::Psi<T, Device> *>(psi_);
+    return op_exx->cal_exx_energy(target_psi, *wg);
 }
 
 template <typename T, typename Device>
 bool Exx_Helper<T, Device>::exx_after_converge(int iter, bool ene_conv)
 {
-    if (op_exx->first_iter)
-    {
-        op_exx->first_iter = false;
-    }
-    else if (!op_exx->separate_loop)
-    {
-        return true;
-    }
-    else if (PARAM.inp.exx_thr_type == "energy" && ene_conv)
+    if (PARAM.inp.exx_thr_type == "energy" && ene_conv)
     {
         return true;
     }
@@ -186,16 +184,11 @@ void Exx_Helper<T, Device>::set_psi(void *psi_)
     {
         return;
     }
-    this->psi = psi;
     if (op_exx == nullptr)
     {
         return;
     }
-    op_exx->set_psi(*psi);
-    if (PARAM.inp.exxace && op_exx->separate_loop)
-    {
-        op_exx->construct_ace();
-    }
+    op_exx->set_psi(*psi, *wg);
 }
 
 template class Exx_Helper<std::complex<float>, base_device::DEVICE_CPU>;

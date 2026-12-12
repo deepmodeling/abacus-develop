@@ -14,7 +14,6 @@
 #include "source_psi/psi.h"
 #include "source_pw/module_pwdft/kernels/cal_density_real_op.h"
 #include "source_pw/module_pwdft/kernels/exx_batch_op.h"
-#include "source_pw/module_pwdft/kernels/exx_cal_energy_op.h"
 #include "source_pw/module_pwdft/kernels/mul_potential_op.h"
 #include "source_pw/module_pwdft/kernels/vec_mul_cx_op.h"
 
@@ -254,10 +253,10 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     const int kpar_in,
     const int my_rank_in,
     const int my_pool_in)
-    : isk(isk_in), wfcpw(wfcpw_in), rhopw(rhopw_in), kv(kv_in), ucell(ucell), separate_loop(exx_info.separate_loop),
-      hybrid_alpha(exx_info.hybrid_alpha), coulomb_param(exx_info.coulomb_param), nspin_(nspin_in),
-      ecut_exx_(exx_info.ecut_exx), ecutexx_user_set_(exx_info.ecutexx_user_set),
-      exx_batch_size_(exx_info.exx_batch_size), exxace_(exx_info.exxace), my_rank_(my_rank_in), my_pool_(my_pool_in)
+    : isk(isk_in), wfcpw(wfcpw_in), rhopw(rhopw_in), kv(kv_in), ucell(ucell), hybrid_alpha(exx_info.hybrid_alpha),
+      coulomb_param(exx_info.coulomb_param), nspin_(nspin_in), ecut_exx_(exx_info.ecut_exx),
+      ecutexx_user_set_(exx_info.ecutexx_user_set), exx_batch_size_(exx_info.exx_batch_size), exxace_(exx_info.exxace),
+      my_rank_(my_rank_in), my_pool_(my_pool_in)
 {
     if (kpar_in != 1 && !exxace_)
     {
@@ -406,22 +405,29 @@ void OperatorEXXPW<T, Device>::act(
     {
         return;
     }
-    // std::cout << cal_exx_energy_ace(&psi) << " EXX energy" << std::endl;
-    // MPI_Abort(MPI_COMM_WORLD, 0);
-    // return;
-
     if (is_first_node)
     {
         setmem_complex_op()(tmhpsi, 0, nbasis * nbands / npol);
     }
 
-    if (exxace_ && this->separate_loop)
+    if (exxace_)
     {
         act_op_ace(nbands, nbasis, npol, tmpsi_in, tmhpsi, ngk_ik, is_first_node);
     }
     else
     {
         act_op(nbands, nbasis, npol, tmpsi_in, tmhpsi, ngk_ik, is_first_node);
+    }
+}
+
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::set_psi(const psi::Psi<T, Device> &source_psi, const ModuleBase::matrix &source_wg)
+{
+    psi = source_psi;
+    source_wg_ = source_wg;
+    if (exxace_)
+    {
+        construct_ace();
     }
 }
 
@@ -448,10 +454,9 @@ void OperatorEXXPW<T, Device>::set_source(
     }
     owned_source_basis_ = std::move(source_basis);
     owned_source_points_ = std::move(source_points);
-    owned_source_weights_ = std::move(source_weights);
+    source_wg_ = std::move(source_weights);
     source_basis_ = owned_source_basis_.get();
     source_points_ = owned_source_points_.get();
-    wg = &owned_source_weights_;
     psi = source_psi;
     cal_exx_divs(
         coulomb_param, *source_points_, *wfcpw, *rhopw_dev, source_basis_->gk_ecut, ecut_exx_, gamma_extrapolation,
@@ -497,7 +502,7 @@ void OperatorEXXPW<T, Device>::act_op(
         for (int m_iband = 0; m_iband < psi.get_nbands(); m_iband++)
         {
             // occupation of the source state (m, iq), not of the target k-point
-            double wg_mqb_real = (*wg)(iq, m_iband);
+            double wg_mqb_real = source_wg_(iq, m_iband);
             if (wg_mqb_real < 1e-12)
             {
                 continue;
@@ -588,7 +593,7 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
         {
             for (int m = 0; m < nb; m++)
             {
-                occ_q[m] = (*wg)(iq_loc_spin, m);
+                occ_q[m] = source_wg_(iq_loc_spin, m);
             }
         }
 #ifdef __MPI
@@ -1194,6 +1199,7 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(const OperatorEXXPW<T_in, Device_in> *op
     this->rhopw = op->rhopw;
     this->rhopw_dev = op->rhopw_dev;
     this->psi = op->psi;
+    this->source_wg_ = op->source_wg_;
     this->ctx = op->ctx;
     this->cpu_ctx = op->cpu_ctx;
     this->nspin_ = op->nspin_;
@@ -1213,131 +1219,49 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(const OperatorEXXPW<T_in, Device_in> *op
 }
 
 template <typename T, typename Device>
-double OperatorEXXPW<T, Device>::cal_exx_energy(psi::Psi<T, Device> *psi_) const
+double OperatorEXXPW<T, Device>::cal_exx_energy(
+    const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const
 {
-    if (exxace_ && this->separate_loop)
+    ModuleBase::timer::start("OperatorEXXPW", "cal_exx_energy");
+    const int nbands = target_psi.get_nbands();
+    const int nbasis = target_psi.get_nbasis();
+    const int hpsi_size = nbands * nbasis;
+    const int ik_save = this->ik;
+    int *ik_ptr = const_cast<int *>(&this->ik);
+    const T *target_data = target_psi.get_pointer() - target_psi.get_psi_bias();
+    T *hpsi = nullptr;
+    resmem_complex_op()(hpsi, hpsi_size);
+    double energy = 0.0;
+
+    // The source ensemble stays frozen; only the target occupations weight the trace.
+    for (int ik = 0; ik < wfcpw->nks; ++ik)
     {
-        return cal_exx_energy_ace(psi_);
-    }
-    else
-    {
-        return cal_exx_energy_op(psi_);
-    }
-}
-
-template <typename T, typename Device>
-double OperatorEXXPW<T, Device>::cal_exx_energy_op(psi::Psi<T, Device> *ppsi_) const
-{
-    psi::Psi<T, Device> psi_ = *ppsi_;
-
-    using setmem_complex_op = base_device::memory::set_memory_op<T, Device>;
-    using delmem_complex_op = base_device::memory::delete_memory_op<T, Device>;
-    setmem_complex_op()(psi_nk_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(psi_mq_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(h_psi_recip, 0, wfcpw->npwk_max);
-    setmem_complex_op()(h_psi_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_recip, 0, rhopw_dev->npw);
-
-    if (wg == nullptr)
-    {
-        return 0.0;
-    }
-    const int nk_fac = nspin_ == 2 ? 2 : 1;
-    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
-    const int nb = psi.get_nbands();
-    const int nbasis = psi_.get_nbasis();
-    const int npw = rhopw_dev->npw;
-    maybe_setup_exx_grid();
-
-    double Eexx_ik_real = 0.0;
-    for (int ik = 0; ik < wfcpw->nks; ik++)
-    {
-        // NOTE: psi_nk intentionally comes from the member psi (state of the
-        // previous set_psi), while psi_mq comes from the argument psi_ —
-        // iter_finish computes dexx as the difference of two cal_exx_energy
-        // calls around set_psi, so the asymmetry is load-bearing for the EXX
-        // outer-loop convergence check.
-        psi.fix_kb(ik, 0);
-        cache_psi_nk_real(nb, nbasis, psi.get_pointer(), ik);
-
-        // q points of the same spin channel as ik
-        std::vector<int> q_points_ik;
-        if (nspin_ == 1)
+        *ik_ptr = ik;
+        const T *target_k = target_data + static_cast<std::size_t>(ik) * nbands * nbasis;
+        setmem_complex_op()(hpsi, 0, hpsi_size);
+        if (exxace_)
         {
-            for (int iq = 0; iq < wfcpw->nks; iq++)
-            {
-                q_points_ik.push_back(iq);
-            }
-        }
-        else if (nspin_ == 2)
-        {
-            const int nk = wfcpw->nks / nk_fac;
-            const int k_spin = ik / nk;
-            for (int iq = k_spin * nk; iq < (k_spin + 1) * nk; iq++)
-            {
-                q_points_ik.push_back(iq);
-            }
+            act_op_ace(nbands, nbasis, 1, target_k, hpsi, wfcpw->npwk[ik], false);
         }
         else
         {
-            ModuleBase::WARNING_QUIT("OperatorEXXPW", "nspin == 4 not supported");
+            act_op(nbands, nbasis, 1, target_k, hpsi, wfcpw->npwk[ik], false);
         }
-        const int nk = wfcpw->nks / nk_fac;
-
-        for (int iq : q_points_ik)
+        for (int ib = 0; ib < nbands; ++ib)
         {
-            const int iq_nospin = iq % nk;
-            get_exx_potential<Real, Device>(
-                kv, wfcpw, rhopw_dev, pot, tpiba, gamma_extrapolation, ucell->omega, ik, iq_nospin, false,
-                this->coulomb_param, fock_div_, erfc_div_);
-            for (int m_iband = 0; m_iband < nb; m_iband++)
-            {
-                const double wg_iqb_real = (*wg)(iq, m_iband);
-                if (wg_iqb_real < 1e-12)
-                {
-                    continue;
-                }
-                psi_.fix_kb(iq, m_iband);
-                wfc_to_real_exx(psi_.get_pointer(), iq, nbasis);
+            const T *target_band = target_k + ib * nbasis;
+            const T *hpsi_band = hpsi + ib * nbasis;
+            energy += dot_op()(wfcpw->npwk[ik], target_band, hpsi_band, false) * target_wg(ik, ib);
+        }
+    }
 
-                // pair densities on the active grid, one band chunk per
-                // batched round; the energy kernel works purely in G-space
-                const int chunk = exx_grid_active() ? exx_band_chunk(nb) : nb;
-                for (int n0 = 0; n0 < nb; n0 += chunk)
-                {
-                    const int bn = std::min(chunk, nb - n0);
-                    prepare_pair_densities(n0, bn);
-                    for (int nn = 0; nn < bn; nn++)
-                    {
-                        const int n_iband = n0 + nn;
-                        const double wg_ikb_real = (*wg)(ik, n_iband);
-                        if (wg_ikb_real < 1e-12)
-                        {
-                            continue;
-                        }
-                        // Both states carry their BZ weight; exchange couples one spin channel.
-                        const double exx_weight = wg_iqb_real * wg_ikb_real / spin_deg;
-                        Eexx_ik_real += exx_cal_energy_op<T, Device>()(pair_density(n_iband), pot, exx_weight, npw);
-                    }
-                }
-            } // m_iband
-        } // iq
-
-    } // ik
-    Eexx_ik_real *= 0.5 * ucell->omega;
-    Parallel_Reduce::reduce_pool(Eexx_ik_real);
-    //    std::cout << "omega = " << this_->pelec->omega << " tpiba = " << this_->pw_rho->tpiba2 << " exx_div = " <<
-    //    exx_div << std::endl;
-
-    setmem_complex_op()(psi_nk_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(psi_mq_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(h_psi_recip, 0, wfcpw->npwk_max);
-    setmem_complex_op()(h_psi_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_recip, 0, rhopw_dev->npw);
-
-    return Eexx_ik_real;
+    Parallel_Reduce::reduce_all(energy);
+    *ik_ptr = ik_save;
+    delmem_complex_op()(hpsi);
+    // The public energy excludes the hybrid fraction and counts each pair once.
+    energy /= 2.0 * hybrid_alpha;
+    ModuleBase::timer::end("OperatorEXXPW", "cal_exx_energy");
+    return energy;
 }
 
 template <>
