@@ -166,7 +166,7 @@ if [ "${PACK_RUN}" = "__TRUE__" ]; then
 else
   if [ "${with_openmpi}" != "__DONTUSE__" ]; then
     if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
-      check_cuda_aware_openmpi "${MPICXX}" "${MPIRUN:-}" || exit 1
+      check_cuda_aware_openmpi "${MPICXX}" "${MPIRUN:-}" "${MPICC}" "${MPIFC}" || exit 1
 
       cuda_root="${CUDA_PATH:-${CUDA_HOME:-}}"
       if [[ -z "${cuda_root}" ]] && nvcc="$(command -v nvcc)" && nvcc="$(readlink -f -- "${nvcc}")"; then
@@ -180,6 +180,10 @@ else
         report_error ${LINENO} "--enable-cuda-mpi needs bin/nvcc and include/cuda.h. Set CUDA_PATH or CUDA_HOME."
         exit 1
       fi
+
+      mpi_config=$(cuda_mpi_dependency_config "$cuda_root" "$ARCH_NUM" "${mpi_libdir:-}" \
+        "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC")
+      guard_cuda_mpi_dependencies "$mpi_config" record || exit 1
     fi
     # check openmpi version as reported by mpiexec
     raw_version=$("${MPIRUN:-mpiexec}" --version 2>&1 |
@@ -234,8 +238,8 @@ EOF
     filter_setup "${BUILDDIR}/setup_openmpi" ${SETUPFILE}
     if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
       # Keep quoted CUDA paths intact when copying exports to the public setup.
-      printf 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON\nexport ABACUS_TOOLCHAIN_CUDA_ROOT=%q\nexport ABACUS_TOOLCHAIN_CUDA_ARCH=%q\nexport CUDA_PATH=%q\n' \
-        "${cuda_root}" "${ARCH_NUM}" "${cuda_root}" | tee -a "${SETUPFILE}" >>"${BUILDDIR}/setup_openmpi"
+      printf 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON\nexport ABACUS_TOOLCHAIN_CUDA_ROOT=%q\nexport ABACUS_TOOLCHAIN_CUDA_ARCH=%q\nexport ABACUS_TOOLCHAIN_OPENMPI_LIBDIR=%q\nexport CUDA_PATH=%q\n' \
+        "${cuda_root}" "${ARCH_NUM}" "${mpi_libdir:-}" "${cuda_root}" | tee -a "${SETUPFILE}" >>"${BUILDDIR}/setup_openmpi"
     fi
   fi
 

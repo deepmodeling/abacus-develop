@@ -13,6 +13,7 @@ ABACUS_DIR=..
 TOOL=$(pwd)
 INSTALL_DIR="${TOOL}/install"
 unset ABACUS_TOOLCHAIN_CUDA_MPI ABACUS_TOOLCHAIN_CUDA_ROOT ABACUS_TOOLCHAIN_CUDA_ARCH
+unset ABACUS_TOOLCHAIN_OPENMPI_LIBDIR
 source "${INSTALL_DIR}/setup"
 cd "${ABACUS_DIR}"
 ABACUS_DIR=$(pwd)
@@ -57,7 +58,10 @@ done
 mpi_cxx=mpicxx
 cuda_mpi_args=()
 if [[ "${ABACUS_TOOLCHAIN_CUDA_MPI:-OFF}" == ON ]]; then
-  check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" || exit 1
+  check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" "${MPICC:-}" "${MPIFC:-}" || exit 1
+  mpi_config=$(cuda_mpi_dependency_config "${ABACUS_TOOLCHAIN_CUDA_ROOT}" "${ABACUS_TOOLCHAIN_CUDA_ARCH}" \
+    "${ABACUS_TOOLCHAIN_OPENMPI_LIBDIR:-}" "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC") || exit 1
+  INSTALLDIR="$INSTALL_DIR" guard_cuda_mpi_dependencies "$mpi_config" check || exit 1
   USE_CUDA=ON
   mpi_cxx="$MPICXX"
   cuda_mpi_args=(

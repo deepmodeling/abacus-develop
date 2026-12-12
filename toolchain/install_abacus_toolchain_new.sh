@@ -133,11 +133,15 @@ main() {
   mkdir -p ${INSTALLDIR}
 
   local published_setup=""
-  if [[ "$ENABLE_CUDA_MPI" == __TRUE__ && "$PACK_RUN" != __TRUE__ && "$(config_get dry_run)" != __TRUE__ ]]; then
-    published_setup="$SETUPFILE"
-    setup_staging_dir=$(mktemp -d "${published_setup}.XXXXXX")
-    trap 'rm -f -- "${setup_staging_dir}/setup"; rmdir -- "$setup_staging_dir"' EXIT
-    SETUPFILE="${setup_staging_dir}/setup"
+  if [[ "$PACK_RUN" != __TRUE__ && "$(config_get dry_run)" != __TRUE__ ]]; then
+    if [[ "$ENABLE_CUDA_MPI" == __TRUE__ ]]; then
+      published_setup="$SETUPFILE"
+      setup_staging_dir=$(mktemp -d "${published_setup}.XXXXXX")
+      trap 'rm -f -- "${setup_staging_dir}/setup"; rmdir -- "$setup_staging_dir"' EXIT
+      SETUPFILE="${setup_staging_dir}/setup"
+    else
+      guard_cuda_mpi_dependencies "" record || exit 1
+    fi
   fi
 
   # Start writing setup file

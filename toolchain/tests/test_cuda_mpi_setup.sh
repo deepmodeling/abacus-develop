@@ -54,7 +54,7 @@ cat >"$mpi/bin/mpi-tool" <<'EOF'
 case "${0##*/}:$*" in
   mpiexec:--version) echo 'mpiexec (OpenRTE) 4.1.8' ;;
   mpicxx:--showme:libs) echo 'mpi' ;;
-  mpicxx:--showme:version) echo 'mpicxx: Open MPI 4.1.8' ;;
+  mpi*:--showme:version) echo "${0##*/}: Open MPI 4.1.8" ;;
   'ompi_info:--parsable --all') echo "mca:opal:base:param:opal_built_with_cuda_support:value:${CUDA_SUPPORT}" ;;
   *) exit 1 ;;
 esac
@@ -65,6 +65,7 @@ printf '#!/bin/bash\necho 12\n' >"$mpi/bin/gfortran"
 printf '#!/bin/bash\nprintf "%%s\\n" "$@" >>"$CMAKE_TRACE"\n' >"$mpi/bin/cmake"
 chmod +x "$mpi/bin/"{mpi-tool,gfortran,cmake} "$cuda/bin/nvcc"
 : >"$cuda/include/cuda.h"
+printf '{"cuda":{"version":"12.9.1"}}\n' >"$cuda/version.json"
 : >"$mpi/lib64/libmpi.so"
 
 setup="$toolchain/install/setup"
@@ -81,6 +82,16 @@ run_openmpi_setup() {
     SCRIPTDIR="$toolchain/scripts" INSTALLDIR="$toolchain/install" BUILDDIR="$toolchain/build" SETUPFILE="$setup" \
     "$toolchain/scripts/stage1/install_openmpi.sh"
 }
+
+other_mpi="$work/other-mpi"
+cp -a "$mpi" "$other_mpi"
+mixed_mpi="$work/mixed-mpi"
+mkdir "$mixed_mpi"
+for cmd in mpicc mpifort; do
+  ln -s "$other_mpi/bin/$cmd" "$mixed_mpi/$cmd"
+  PATH="$mixed_mpi:$PATH" assert_rejected 'same Open MPI installation' run_openmpi_setup __SYSTEM__ true
+  rm "$mixed_mpi/$cmd"
+done
 
 run_openmpi_setup __SYSTEM__ true
 assert_contains "$setup" 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON'
@@ -119,6 +130,11 @@ CUDA_SUPPORT=true assert_rejected 'Selected MPI tools do not identify as Open MP
 [[ -f "$work/build_abacus_gnu/keep" && ! -s "$CMAKE_TRACE" ]]
 ln -sfn mpi-tool "$mpi/bin/mpicxx"
 
+ln -sfn "$other_mpi/bin/mpifort" "$mpi/bin/mpifort"
+CUDA_SUPPORT=true assert_rejected 'same Open MPI installation' run_builder
+[[ -f "$work/build_abacus_gnu/keep" && ! -s "$CMAKE_TRACE" ]]
+ln -sfn mpi-tool "$mpi/bin/mpifort"
+
 assert_rejected 'Selected Open MPI does not report CUDA support' run_openmpi_setup __SYSTEM__ false
 printf 'export MPICXX=%q\n' "$mpi/bin/mpicxx" >"$setup"
 : >"$CMAKE_TRACE"
@@ -153,9 +169,23 @@ assert_no_saved_setup_path() {
   fi
 }
 
+mv "$toolchain/install" "$work/first-install"
+mkdir "$toolchain/install"
 printf '# previous valid setup\n' >"$setup"
 chmod 0640 "$setup"
 cp "$setup" "$work/previous_setup"
+scalapack="$toolchain/install/scalapack-2.2.3"
+mkdir -p "$scalapack/lib"
+printf 'from a previous MPICH installation\n' >"$scalapack/lib/libscalapack.so"
+sha256sum "$TOOLCHAIN_DIR/scripts/VERSION" "$TOOLCHAIN_DIR/scripts/stage3/install_scalapack.sh" \
+  >"$scalapack/install_successful"
+printf '#!/bin/bash\nexec %q\n' "$TOOLCHAIN_DIR/scripts/stage3/install_scalapack.sh" \
+  >"$toolchain/scripts/stage3/install_stage3.sh"
+CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_installer --enable-cuda --gpu-ver=80
+cmp -s "$work/previous_setup" "$setup"
+mv "$scalapack" "$work/"
+printf '#!/bin/bash\nexit 0\n' >"$toolchain/scripts/stage3/install_stage3.sh"
+
 if CUDA_SUPPORT=true TEST_STAGE_4_EXIT=17 run_installer --enable-cuda --gpu-ver=80 >"$work/install.log" 2>&1; then
   printf 'FAIL: installer accepted a stage failure\n' >&2
   exit 1
@@ -174,6 +204,8 @@ assert_contains "$setup" 'export TEST_STAGE_4=complete'
 [[ "$(stat -c %a "$setup")" == 640 ]]
 assert_no_saved_setup_path
 
+# Existing MPI-dependent libraries are safe only with the configuration that built them.
+mv "$work/scalapack-2.2.3" "$scalapack"
 (
   cd "$toolchain"
   env -u SETUPFILE CUDA_SUPPORT=true ./scripts/stage1/install_openmpi.sh
@@ -181,12 +213,49 @@ assert_no_saved_setup_path
 [[ "$(grep -Fxc 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON' "$setup")" == 2 ]]
 assert_no_saved_setup_path
 
+cp -p "$setup" "$work/accepted_setup"
+cp "$toolchain/install/cuda-mpi-config" "$work/accepted_cuda_mpi_config"
+mv "$mpi" "$work/original-mpi"
+ln -s "$other_mpi" "$mpi"
+mkdir -p "$work/build_abacus_gnu"
+touch "$work/build_abacus_gnu/keep"
+: >"$CMAKE_TRACE"
+CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_builder
+[[ -f "$work/build_abacus_gnu/keep" && ! -s "$CMAKE_TRACE" ]]
+cmp -s "$work/accepted_cuda_mpi_config" "$toolchain/install/cuda-mpi-config"
+mv "$scalapack" "$work/site-scalapack"
+CUDA_SUPPORT=true assert_rejected 'Run the toolchain installer again' run_builder
+[[ -f "$work/build_abacus_gnu/keep" && ! -s "$CMAKE_TRACE" ]]
+mv "$work/site-scalapack" "$scalapack"
+rm "$mpi"
+mv "$work/original-mpi" "$mpi"
+
+cp "$cuda/version.json" "$work/cuda-version.json"
+printf '{"cuda":{"version":"12.9.2"}}\n' >"$cuda/version.json"
+CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_builder
+[[ -f "$work/build_abacus_gnu/keep" && ! -s "$CMAKE_TRACE" ]]
+CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_installer --enable-cuda --gpu-ver=80
+cmp -s "$work/accepted_setup" "$setup"
+mv "$work/cuda-version.json" "$cuda/version.json"
+
+CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_installer --enable-cuda --gpu-ver=70
+cmp -s "$work/accepted_setup" "$setup"
+other_cuda="$work/other-cuda"
+cp -a "$cuda" "$other_cuda"
+CUDA_PATH="$other_cuda" CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_installer --enable-cuda --gpu-ver=80
+cmp -s "$work/accepted_setup" "$setup"
+CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_installer --enable-cuda --gpu-ver=80 --with-openmpi="$other_mpi"
+cmp -s "$work/accepted_setup" "$setup"
+CUDA_SUPPORT=true assert_rejected 'Use a clean toolchain installation directory' run_installer --enable-cuda-mpi=no
+cmp -s "$work/accepted_setup" "$setup"
+
 # Pack on a host where the target machine's Open MPI prefix is unavailable.
 printf 'MPI_MODE=openmpi\nPACK_RUN=__TRUE__\nwith_openmpi=%q\n' "$work/target-openmpi" >"$toolchain/install/toolchain.conf"
 : >"$toolchain/install/toolchain.env"
 (
   cd "$toolchain"
-  env -u SETUPFILE ENABLE_CUDA_MPI=__FALSE__ ./scripts/stage1/install_openmpi.sh
+  env -u SETUPFILE ENABLE_CUDA_MPI=__TRUE__ ./scripts/stage1/install_openmpi.sh
 )
+cmp -s "$work/accepted_cuda_mpi_config" "$toolchain/install/cuda-mpi-config"
 
 printf 'CUDA-aware MPI setup tests passed\n'

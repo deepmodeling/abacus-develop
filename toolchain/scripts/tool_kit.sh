@@ -595,30 +595,83 @@ check_install() {
 # Check the selected Open MPI installation, including when MPI aliases change.
 check_cuda_aware_openmpi() {
   local wrapper="$1" launcher="$2"
-  local wrapper_path launcher_path ompi_info info_path output
-  if [[ "$wrapper" != /* || ! -f "$wrapper" || ! -x "$wrapper" ||
-    "$launcher" != /* || ! -f "$launcher" || ! -x "$launcher" ]] ||
-    ! wrapper_path=$(readlink -f -- "$wrapper") || ! launcher_path=$(readlink -f -- "$launcher") ||
-    [[ "${wrapper_path%/*}" != "${launcher_path%/*}" ]]; then
-    printf 'ERROR: Select a working MPI wrapper and launcher from the same Open MPI installation (%s, %s).\n' \
-      "$wrapper" "$launcher" >&2
+  shift 2
+  local launcher_path path resolved wrapper_version launcher_version
+  if [[ "$launcher" != /* || ! -f "$launcher" || ! -x "$launcher" ]] ||
+    ! launcher_path=$(readlink -f -- "$launcher"); then
+    printf 'ERROR: Select a working Open MPI launcher (%s).\n' "$launcher" >&2
     return 1
   fi
 
-  local wrapper_version launcher_version
-  if ! wrapper_version=$("$wrapper" --showme:version 2>/dev/null) || [[ "$wrapper_version" != *'Open MPI'* ]] ||
-    ! launcher_version=$("$launcher" --version 2>/dev/null) ||
+  for path in "$wrapper" "$@"; do
+    if [[ "$path" != /* || ! -f "$path" || ! -x "$path" ]] ||
+      ! resolved=$(readlink -f -- "$path") || [[ "${resolved%/*}" != "${launcher_path%/*}" ]]; then
+      printf 'ERROR: Select MPI wrappers and launcher from the same Open MPI installation (%s, %s).\n' \
+        "$path" "$launcher" >&2
+      return 1
+    fi
+    if ! wrapper_version=$("$path" --showme:version 2>/dev/null) || [[ "$wrapper_version" != *'Open MPI'* ]]; then
+      printf 'ERROR: Selected MPI tools do not identify as Open MPI (%s).\n' "$path" >&2
+      return 1
+    fi
+  done
+  if ! launcher_version=$("$launcher" --version 2>/dev/null) ||
     [[ "$launcher_version" != *'(Open MPI)'* && "$launcher_version" != *'(OpenRTE)'* ]]; then
-    printf 'ERROR: Selected MPI tools do not identify as Open MPI (%s, %s).\n' "$wrapper" "$launcher" >&2
+    printf 'ERROR: Selected MPI tools do not identify as Open MPI (%s).\n' "$launcher" >&2
     return 1
   fi
 
-  ompi_info="${wrapper_path%/*}/ompi_info"
+  local ompi_info="${launcher_path%/*}/ompi_info" info_path output
   if [[ ! -x "$ompi_info" ]] || ! info_path=$(readlink -f -- "$ompi_info") ||
-    [[ "${info_path%/*}" != "${wrapper_path%/*}" ]] || ! output=$("$ompi_info" --parsable --all) ||
+    [[ "${info_path%/*}" != "${launcher_path%/*}" ]] || ! output=$("$ompi_info" --parsable --all) ||
     ! grep -Eq '(^|:)(mpi|opal)_built_with_cuda_support:value:true[[:space:]]*$' <<<"$output"; then
     printf 'ERROR: Selected Open MPI does not report CUDA support through %s.\n' "$ompi_info" >&2
     return 1
+  fi
+}
+
+# Fingerprint the selected MPI and CUDA toolchain for dependency reuse.
+cuda_mpi_dependency_config() {
+  local cuda_root="$1" gpu_arch="$2" mpi_libdir="$3"
+  shift 3
+  local files=("$@" "${cuda_root}/bin/nvcc" "${cuda_root}/include/cuda.h")
+  [[ ! -f "${cuda_root}/version.json" ]] || files+=("${cuda_root}/version.json")
+  [[ -z "$mpi_libdir" || ! -f "${mpi_libdir}/libmpi.so" ]] || files+=("${mpi_libdir}/libmpi.so")
+  printf 'CUDA=%q\nGPU_ARCH=%q\nMPI_LIBDIR=%q\n' "$cuda_root" "$gpu_arch" "$mpi_libdir"
+  local file resolved
+  for file in "${files[@]}"; do
+    resolved=$(readlink -f -- "$file") && sha256sum -- "$resolved" || return 1
+  done
+}
+
+# Do not use MPI-dependent libraries cached under another build configuration.
+# An empty configuration denotes a regular installation.
+guard_cuda_mpi_dependencies() {
+  local config="$1" operation="$2" record="${INSTALLDIR}/cuda-mpi-config" artifact temporary
+  if [[ -f "$record" && "$(<"$record")" == "$config" ]]; then
+    return 0
+  fi
+  [[ -n "$config" || -f "$record" ]] || return 0
+  for artifact in "${INSTALLDIR}"/{scalapack,elpa,fftw}-*; do
+    if [[ -d "$artifact" ]]; then
+      printf 'ERROR: Cannot reuse %s with the requested MPI/CUDA configuration. Use a clean toolchain installation directory.\n' \
+        "$artifact" >&2
+      return 1
+    fi
+  done
+  if [[ "$operation" == check ]]; then
+    if [[ -f "$record" ]]; then
+      printf 'ERROR: The selected MPI or CUDA installation changed. Run the toolchain installer again.\n' >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [[ -n "$config" ]]; then
+    temporary=$(mktemp "${record}.XXXXXX") &&
+      printf '%s\n' "$config" >"$temporary" &&
+      mv -fT -- "$temporary" "$record"
+  else
+    rm -f -- "$record"
   fi
 }
 

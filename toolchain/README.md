@@ -314,6 +314,11 @@ selected Open MPI again before replacing the build directory, then enables
 `USE_CUDA` and `USE_CUDA_MPI`. Keep the external MPI and CUDA runtime
 environments loaded when building and running ABACUS.
 
+Use a clean toolchain installation directory when changing the MPI stack,
+CUDA Toolkit, or GPU architecture, or switching CUDA-aware MPI on or off.
+FFTW, ScaLAPACK, and ELPA installed by the toolchain are tied to the
+configuration used to build them.
+
 #### Multi-GPU with ELPA
 
 1. **Configure toolchain with CUDA:**
