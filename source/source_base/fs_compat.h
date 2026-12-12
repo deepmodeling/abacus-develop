@@ -73,6 +73,29 @@ inline int make_directory(const std::string &path)
 }
 
 /**
+ * @brief Create a single private directory, portably.
+ *
+ * @param path directory path to create
+ * @return 0 on success; -1 on failure with `errno` set, matching POSIX
+ *         `mkdir` semantics.
+ *
+ * Intended for caller-private generation directories whose contents must
+ * not be world-readable (staging areas, run identities). On POSIX systems
+ * the directory is created with mode 0700 (subject to umask); on Windows
+ * the permission mode does not exist and the call degrades to a plain
+ * `_mkdir`/`mkdir(path)` — private-generation semantics there rely on the
+ * enclosing output directory's ACLs, which this helper cannot strengthen.
+ */
+inline int make_private_directory(const std::string &path)
+{
+#ifdef _WIN32
+    return _mkdir(path.c_str());
+#else
+    return mkdir(path.c_str(), 0700);
+#endif
+}
+
+/**
  * @brief Ensure a directory exists, creating it lazily if needed.
  *
  * Intended for write-time directory creation: output writers call this just

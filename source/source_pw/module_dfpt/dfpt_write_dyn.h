@@ -19,8 +19,8 @@ namespace ModuleDFPT
 ///
 /// running_log (nullable): the running log stream for the created-file
 /// confirmations (AGENTS rule 16); when null the confirmation goes to
-/// stdout only.
-void DFPT_Write_Dyn(
+/// stdout only. Returns false on a missing matrix or any write failure.
+bool DFPT_Write_Dyn(
     const UnitCell &ucell,
     const DFPT_PW_Data &data,
     int nq,

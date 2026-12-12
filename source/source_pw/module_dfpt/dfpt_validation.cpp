@@ -1,5 +1,6 @@
 #include "dfpt_validation.h"
 
+#include "dfpt_exit_codes.h"
 #include "source_base/tool_quit.h"
 
 #include <algorithm>
@@ -26,7 +27,8 @@ void validate_scf_convergence(bool converged)
     if (!converged)
     {
         ModuleBase::WARNING_QUIT(
-            "DFPT", "the ground-state SCF did not converge; DFPT requires a converged ground state");
+            "DFPT", "the ground-state SCF did not converge; DFPT requires a converged ground state",
+            DFPT_EXIT::GROUND_STATE);
     }
 }
 

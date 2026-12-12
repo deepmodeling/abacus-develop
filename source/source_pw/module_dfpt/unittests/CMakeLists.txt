@@ -31,6 +31,11 @@ add_library(
   ../../../source_basis/module_pw/pw_transform_k.cpp)
 
 addtest(
+  TARGET MODULE_DFPT_session_serial
+  LIBS parameter base device
+  SOURCES test_dfpt_run_session.cpp ../dfpt_run_session.cpp)
+
+addtest(
   TARGET MODULE_DFPT_pert_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
   SOURCES test_dfpt_pert.cpp
@@ -52,7 +57,8 @@ addtest(
 addtest(
   TARGET MODULE_DFPT_rho_serial
   LIBS parameter dfpt_planewave_serial device base symmetry
-  SOURCES test_dfpt_rho.cpp
+  SOURCES test_dfpt_convergence.cpp
+          test_dfpt_rho.cpp
           test_dfpt_rho_mix.cpp
           ../dfpt_rho.cpp
           ../dfpt_rho_mix.cpp
@@ -170,6 +176,50 @@ if(ENABLE_LIBXC)
             test_dfpt_fixture.cpp)
 endif()
 
+# The same response kernels are compiled with each target's PW ABI.
+set(dfpt_response_sources
+    ../dfpt_run_session.cpp
+    ../dfpt_pw.cpp
+    ../dfpt_pw_init.cpp
+    ../dfpt_validation.cpp
+    ../dfpt_pw_run.cpp
+    ../dfpt_pw_orbit.cpp
+    ../dfpt_symm.cpp
+    ../dfpt_pw_solve.cpp
+    ../dfpt_pw_q0.cpp
+    ../dfpt_pw_data.cpp
+    ../dfpt_pw_data_resp.cpp
+    ../dfpt_pert.cpp
+    ../dfpt_pert_vkb.cpp
+    ../dfpt_pert_nl.cpp
+    ../dfpt_kq_basis.cpp
+    ../dfpt_stern.cpp
+    ../dfpt_nscf.cpp
+    ../dfpt_rho.cpp
+    ../dfpt_rho_mix.cpp
+    ../../../source_estate/module_charge/chg_tools.cpp
+    ../dfpt_phon.cpp
+    ../dfpt_phon_asr.cpp
+    ../dfpt_phon_ewald.cpp
+    ../dfpt_phon_elec.cpp
+    # Shared Ewald neighbor-shell generator (ion_ion real-space sum);
+    # raw sources because hamilt_general is an MPI-ABI object library
+    ../../../source_hamilt/module_ewald/h_ewald_pw.cpp
+    ../../../source_hamilt/module_ewald/dnrm2.cpp
+    ../dfpt_q0.cpp
+    ../dfpt_q0_pos.cpp
+    ../dfpt_metal.cpp
+    ../dfpt_hamilt_shift.cpp
+    ../../../source_cell/qlist.cpp
+    ../../../source_cell/reciprocal_grid.cpp
+    ../../../source_psi/psi.cpp)
+
+addtest(
+  TARGET MODULE_DFPT_response_serial
+  LIBS parameter base device symmetry dfpt_planewave_serial
+  SOURCES test_dfpt_pw.cpp test_dfpt_pw_solve.cpp test_dfpt_pw_q0.cpp
+          ${dfpt_response_sources} test_dfpt_mocks.cpp test_dfpt_fixture.cpp)
+
 # MPI-build targets. The directory disables __MPI for the serial ABI above;
 # these targets genuinely exercise the MPI feature, so they opt back in via
 # KEEP_FEATURE_DEFINITIONS (see AddTest in cmake/Testing.cmake).
@@ -213,46 +263,12 @@ if(ENABLE_MPI)
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry planewave
     SOURCES test_dfpt_pw_run.cpp
-            ../dfpt_pw.cpp
-            ../dfpt_pw_init.cpp
-            ../dfpt_validation.cpp
-            ../dfpt_pw_run.cpp
-            ../dfpt_pw_orbit.cpp
-            ../dfpt_symm.cpp
-            ../dfpt_pw_solve.cpp
-            ../dfpt_pw_q0.cpp
-            ../dfpt_pw_data.cpp
-            ../dfpt_pw_data_resp.cpp
-            ../dfpt_pert.cpp
-            ../dfpt_pert_vkb.cpp
-            ../dfpt_pert_nl.cpp
-            ../dfpt_kq_basis.cpp
-            ../dfpt_stern.cpp
-            ../dfpt_nscf.cpp
-            ../dfpt_rho.cpp
-            ../dfpt_rho_mix.cpp
-            ../../../source_estate/module_charge/chg_tools.cpp
-            ../dfpt_phon.cpp
-            ../dfpt_phon_asr.cpp
-            ../dfpt_phon_ewald.cpp
-            ../dfpt_phon_elec.cpp
-            # Shared Ewald neighbor-shell generator (ion_ion real-space sum);
-            # raw sources because hamilt_general is an MPI-ABI object library
-            ../../../source_hamilt/module_ewald/h_ewald_pw.cpp
-            ../../../source_hamilt/module_ewald/dnrm2.cpp
-            ../dfpt_q0.cpp
-            ../dfpt_q0_pos.cpp
-            ../dfpt_metal.cpp
-            ../dfpt_hamilt_shift.cpp
-            ../../../source_cell/qlist.cpp
-            ../../../source_cell/reciprocal_grid.cpp
-            ../../../source_psi/psi.cpp
+            ${dfpt_response_sources}
             # Shared ctor/dtor stubs for the cell/spepot/charge/Plus_U closures.
             test_dfpt_mocks.cpp
             # Shared cubic-cell / stru_lib fixture.
             test_dfpt_stru_fixture.cpp)
 endif()
-
 # The little-group enumeration is self-contained (no cell fixture), so its
 # test links only the module itself plus base. The three source files are the
 # suites of the former single test_dfpt_symm.cpp, split to keep every file

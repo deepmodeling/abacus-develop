@@ -2,6 +2,7 @@
 #define DFPT_STERN_H
 
 #include <complex>
+#include <string>
 #include <vector>
 
 namespace ModuleDFPT
@@ -39,6 +40,41 @@ class DFPT_Stern
         virtual void apply(const std::complex<double> *x, std::complex<double> *y) const = 0;
     };
 
+    enum class Status
+    {
+        Converged,
+        IterationLimit,
+        InvalidInput,
+        NonFinite,
+        Breakdown
+    };
+
+    struct Result
+    {
+        Status status;
+        int iterations;
+        int limit;
+        double threshold;
+        bool residual_available;
+        double residual;
+    };
+
+    /// Return facts about the final projected solution, including its true
+    /// residual. Invalid input and legitimate homogeneous systems differ.
+    Result solve_report(
+        const LinearOperator &aop,
+        const std::vector<std::vector<std::complex<double>>> &occ_kq,
+        const std::vector<std::complex<double>> &b,
+        int max_iter,
+        double conv_thr,
+        std::vector<std::complex<double>> &dpsi) const;
+
+    /// The caller supplies task identity; failure never reaches a consumer.
+    static bool is_converged(const Result &result);
+    static std::string failure_message(const Result &result, const std::string &context);
+    static void require_converged(const Result &result, const std::string &context);
+    static const char *status_name(Status status);
+
     /**
      * @brief Solve one projected Sternheimer system with conjugate gradients.
      *
@@ -49,7 +85,8 @@ class DFPT_Stern
      * @param conv_thr  relative residual threshold ||P_c r|| / ||P_c b||
      * @param dpsi      output P_c|dpsi_n> (zero inside the occ subspace)
      * @param residual  achieved relative residual
-     * @return          number of iterations used
+     * @return          number of iterations used; unsuccessful solves terminate
+     *                  rather than losing their status through this adapter
      */
     int solve(
         const LinearOperator &aop,
@@ -61,6 +98,13 @@ class DFPT_Stern
         double &residual) const;
 
   private:
+    Result solve_impl(
+        const LinearOperator &aop,
+        const std::vector<std::vector<std::complex<double>>> &occ_kq,
+        const std::vector<std::complex<double>> &b,
+        int max_iter,
+        double conv_thr,
+        std::vector<std::complex<double>> &dpsi) const;
     /// P_c x by modified Gram-Schmidt against the occupied states; safe for
     /// px to alias x (projection coefficients are collected before subtracting)
     void apply_pv(

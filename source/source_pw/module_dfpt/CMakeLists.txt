@@ -13,6 +13,7 @@ set(SOURCES
     dfpt_pert.cpp
     dfpt_pert_vkb.cpp
     dfpt_pert_nl.cpp
+    dfpt_run_session.cpp
     dfpt_stern.cpp
     dfpt_symm.cpp
     dfpt_validation.cpp
@@ -34,6 +35,8 @@ set(HEADERS
     dfpt_pw_data.h
     dfpt_kq_basis.h
     dfpt_pert.h
+    dfpt_convergence.h
+    dfpt_run_session.h
     dfpt_stern.h
     dfpt_nscf.h
     dfpt_rho.h
@@ -53,6 +56,11 @@ if(ENABLE_LIBXC)
   target_sources(${MODULE_NAME} PRIVATE dfpt_xc_analytic.cpp)
   target_link_libraries(${MODULE_NAME} PUBLIC Libxc::xc)
 endif()
+
+# ground-state extraction helpers (veff, XC guard, nlcc vxc); the non-libxc
+# build_xc_first_order path returns null (the ESolver layer constructs the
+# FDM kernel), so this file is always compiled
+target_sources(${MODULE_NAME} PRIVATE dfpt_gs_extract.cpp)
 
 target_include_directories(${MODULE_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

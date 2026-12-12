@@ -1,6 +1,7 @@
 // Coupled Gamma response solve. The density vector of ALL Cartesian
 // perturbations is projected before constructing the next screening
 // potential; the wavefunctions remain in their ground-state band gauge.
+#include "dfpt_exit_codes.h"
 #include "dfpt_pw_impl.h"
 
 #include "source_base/parallel_reduce.h"
@@ -128,7 +129,8 @@ void DFPT_PW::Impl::solve_orbit_mode(
         position = data_.get_pos_resp(mode);
         if (static_cast<int>(position.size()) != nk)
         {
-            ModuleBase::WARNING_QUIT("DFPT_PW::solve_orbit_mode", "missing position-response legs");
+            ModuleBase::WARNING_QUIT(
+                "DFPT_PW::solve_orbit_mode", "missing position-response legs", DFPT_EXIT::MISSING_DATA);
         }
     }
     for (int ik = 0; ik < nk; ++ik)
@@ -177,7 +179,8 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
     ModuleBase::timer::start("DFPT_PW", "solve_response_orbit");
     if (!init_orbit_projection())
     {
-        ModuleBase::WARNING_QUIT("DFPT_PW::solve_response_orbit", "cannot project the symmetry-reduced response");
+        ModuleBase::WARNING_QUIT(
+            "DFPT_PW::solve_response_orbit", "cannot project the symmetry-reduced response", DFPT_EXIT::MISSING_DATA);
     }
     bool nlcc_any = false;
     for (int it = 0; it < ucell_->ntype; ++it)
@@ -279,7 +282,8 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
         mix_orbit(mixer, history, output, weights, mix_beta_, broyden, input);
     }
     ModuleBase::WARNING_QUIT(
-        "DFPT_PW::solve_response_orbit", "the joint response did not converge within dfpt_max_iter");
+        "DFPT_PW::solve_response_orbit", "the joint response did not converge within dfpt_max_iter",
+        DFPT_EXIT::OUTER_RESPONSE);
     ModuleBase::timer::end("DFPT_PW", "solve_response_orbit");
     return residual;
 }

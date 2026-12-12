@@ -1,4 +1,5 @@
 #include "dfpt_pw.h"
+#include "dfpt_exit_codes.h"
 #include "dfpt_pw_impl.h"
 
 #include "dfpt_hamilt_shift.h"
@@ -13,6 +14,7 @@
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_cell/qlist.h"
 #include "source_cell/stru_fac.h"
@@ -35,6 +37,165 @@ DFPT_PW::Impl::Impl() {}
 DFPT_PW::Impl::~Impl() {}
 
 bool DFPT_PW::Impl::wired() const { return pw_rho_ != nullptr && pw_wfc_ != nullptr; }
+
+std::string DFPT_PW::Impl::response_context(
+    const char *stage,
+    int ik,
+    int ib,
+    int direction) const
+{
+    const ModuleBase::Vector3<double> q = data_.get_qvec(last_q_);
+    std::ostringstream context;
+    context << "stage=" << stage << " q_index=" << last_q_ << " q_direct=(" << q.x << "," << q.y << "," << q.z
+            << ") direction=" << static_cast<char>('x' + direction) << " k_index=" << ik << " band_index=" << ib;
+    if (std::string(stage) == "displacement_inner")
+    {
+        context << " atom=" << data_.get_pert_atom() + 1;
+    }
+    return context.str();
+}
+
+void DFPT_PW::Impl::require_projector(int q_idx, int ik) const
+{
+    const int required = occupied_band_count(ik);
+    if (required > 0 && (ik >= static_cast<int>(occ_kq_.size()) || static_cast<int>(occ_kq_[ik].size()) != required))
+    {
+        std::ostringstream message;
+        message << "DFPT response failure: stage=projector q_index=" << q_idx << " k_index=" << ik
+                << " reason=InvalidInput missing occupied states";
+        ModuleBase::WARNING_QUIT("DFPT_PW", message.str(), DFPT_EXIT::MISSING_DATA);
+    }
+}
+
+double DFPT_PW::Impl::solve_linear_response(
+    const char *stage,
+    int ik,
+    int ib,
+    int direction,
+    int lin_max,
+    double lin_thr,
+    const std::vector<std::complex<double>> &rhs,
+    std::vector<std::complex<double>> &solution)
+{
+    hamilt_->set_shift(eig_(ik, ib));
+    const DFPT_Stern::Result result = stern_.solve_report(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, solution);
+    const std::string context = response_context(stage, ik, ib, direction);
+    if (!DFPT_Stern::is_converged(result))
+    {
+        const std::string message = DFPT_Stern::failure_message(result, context);
+        ModuleBase::WARNING_QUIT("DFPT_PW", message, DFPT_EXIT::INNER_LINEAR);
+    }
+    return result.residual;
+}
+
+void DFPT_PW::Impl::require_q_converged(int q_idx) const
+{
+    const int count = data_.get_nirr(q_idx);
+    if (count <= 0)
+    {
+        ModuleBase::WARNING_QUIT(
+            "DFPT_PW", "Missing required response blocks before consumption", DFPT_EXIT::MISSING_DATA);
+    }
+    for (int irrep = 0; irrep < count; ++irrep)
+    {
+        if (!data_.get_converged(q_idx, irrep))
+        {
+            const std::string message = "Unverified DFPT response source at q_index=" + std::to_string(q_idx);
+            ModuleBase::WARNING_QUIT("DFPT_PW", message, DFPT_EXIT::MISSING_DATA);
+        }
+    }
+}
+
+void DFPT_PW::verify_response_qualification() const
+{
+    if (!pimpl_->wired())
+    {
+        ModuleBase::WARNING_QUIT(
+            "DFPT_PW", "Unwired DFPT skeleton has no publishable response results", DFPT_EXIT::MISSING_DATA);
+    }
+    const int modes = 3 * pimpl_->ucell_->nat;
+    for (int q = 0; q < get_nq(); ++q)
+    {
+        pimpl_->require_q_converged(q);
+        const std::vector<double> frequencies = pimpl_->data_.get_phon_freq(q);
+        if (frequencies.size() != static_cast<size_t>(modes))
+        {
+            ModuleBase::WARNING_QUIT(
+                "DFPT_PW", "Missing complete phonon spectrum before publication", DFPT_EXIT::PUBLICATION);
+        }
+        for (const double frequency : frequencies)
+        {
+            if (!std::isfinite(frequency))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "DFPT_PW", "Nonfinite phonon spectrum before publication", DFPT_EXIT::PUBLICATION);
+            }
+        }
+        const ModuleBase::ComplexMatrix matrix = pimpl_->data_.get_dynmat_raw(q);
+        if (matrix.nr != modes || matrix.nc != modes)
+        {
+            ModuleBase::WARNING_QUIT(
+                "DFPT_PW", "Missing complete raw DFPT matrix before publication", DFPT_EXIT::PUBLICATION);
+        }
+        for (int i = 0; i < modes; ++i)
+        {
+            for (int j = 0; j < modes; ++j)
+            {
+                if (!std::isfinite(matrix(i, j).real()) || !std::isfinite(matrix(i, j).imag()))
+                {
+                    ModuleBase::WARNING_QUIT(
+                        "DFPT_PW", "Nonfinite raw DFPT matrix before publication", DFPT_EXIT::PUBLICATION);
+                }
+            }
+        }
+    }
+    if (pimpl_->data_.get_compute_q0())
+    {
+        const ModuleBase::matrix eps = pimpl_->data_.get_dielectric();
+        if (eps.nr != 3 || eps.nc != 3)
+        {
+            ModuleBase::WARNING_QUIT(
+                "DFPT_PW", "Missing verified dielectric response before publication", DFPT_EXIT::PUBLICATION);
+        }
+        for (int atom = 0; atom < pimpl_->ucell_->nat; ++atom)
+        {
+            const ModuleBase::matrix born = pimpl_->data_.get_born(atom);
+            if (born.nr != 3 || born.nc != 3)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "DFPT_PW", "Missing verified Born response before publication", DFPT_EXIT::PUBLICATION);
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                for (int j = 0; j < 3; ++j)
+                {
+                    if (!std::isfinite(eps(i, j)) || !std::isfinite(born(i, j)))
+                    {
+                        ModuleBase::WARNING_QUIT(
+                            "DFPT_PW", "Nonfinite polar response before publication", DFPT_EXIT::PUBLICATION);
+                    }
+                }
+            }
+        }
+    }
+    if (pimpl_->data_.get_loto())
+    {
+        const std::vector<double> frequencies = pimpl_->data_.get_phon_freq_loto();
+        if (!pimpl_->data_.get_compute_q0() || frequencies.size() != static_cast<size_t>(modes))
+        {
+            ModuleBase::WARNING_QUIT(
+                "DFPT_PW", "LO-TO publication requires verified polar responses", DFPT_EXIT::PUBLICATION);
+        }
+        for (const double frequency : frequencies)
+        {
+            if (!std::isfinite(frequency))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "DFPT_PW", "Nonfinite LO-TO spectrum before publication", DFPT_EXIT::PUBLICATION);
+            }
+        }
+    }
+}
 
 DFPT_PW::DFPT_PW() : pimpl_(std::unique_ptr<Impl>(new Impl())) {}
 

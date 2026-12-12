@@ -18,16 +18,6 @@ addtest(
   LIBS parameter
   SOURCES timer_test.cpp ../timer.cpp ../global_variable.cpp)
 addtest(
-  TARGET MODULE_BASE_tool_quit
-  LIBS parameter
-  SOURCES tool_quit_test.cpp
-          ../tool_quit.cpp
-          ../global_variable.cpp
-          ../global_file.cpp
-          ../global_function.cpp
-          ../memory_recorder.cpp
-          ../timer.cpp)
-addtest(
   TARGET MODULE_BASE_tool_check
   LIBS parameter
   SOURCES tool_check_test.cpp

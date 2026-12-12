@@ -22,7 +22,7 @@ class PW_Basis_K;
 namespace ModuleDFPT
 {
 class DFPT_PW_Data;
-}
+} // namespace ModuleDFPT
 
 namespace ModuleDFPT
 {
@@ -119,6 +119,11 @@ class DFPT_PW
     void init(const DFPT_PW_InitContext &ctx);
 
     void run();
+    /// Check that every q has a converged response, a complete finite
+    /// spectrum and no missing polar products before publication; abort
+    /// through the session on the first violation. Call this before
+    /// assembling or writing any output.
+    void verify_response_qualification() const;
 
     /// DFT+U reservation accessors (U0): with_u() reports whether a DFT+U
     /// provider is wired (dft_plus_u enabled upstream); u_active() further
@@ -206,6 +211,7 @@ class DFPT_PW
     int get_myrank() const;
 
   private:
+    friend class DFPTResponseTest;
     std::unique_ptr<Impl> pimpl_;
 };
 

@@ -44,6 +44,20 @@ if(ENABLE_MPI)
     SOURCES test_sph_bessel_rec_d2.cpp ../sph_bessel_rec_d2.cpp
             ../memory_recorder.cpp ../global_variable.cpp)
 
+  # Migrated from the legacy test/ directory (target and CTest name
+  # unchanged so the CI test matrix is unaffected) and extended with the
+  # quit-hook coverage.
+  addtest(
+    TARGET MODULE_BASE_tool_quit
+    LIBS parameter
+    SOURCES test_tool_quit.cpp
+            ../tool_quit.cpp
+            ../global_variable.cpp
+            ../global_file.cpp
+            ../global_function.cpp
+            ../memory_recorder.cpp
+            ../timer.cpp)
+
 endif()
 
 addtest(

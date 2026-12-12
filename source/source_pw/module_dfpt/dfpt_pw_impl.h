@@ -88,6 +88,7 @@ class DFPT_PW::Impl
 
   private:
     friend class DFPT_PW;
+    friend class DFPTResponseTest;
 
     // ----- initialisation helpers (dfpt_pw_init.cpp) -----
     void setup_q_list(UnitCell &ucell);
@@ -136,6 +137,22 @@ class DFPT_PW::Impl
     void run_assemble(int q_idx);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
+    void require_q_converged(int q_idx) const;
+    void require_projector(int q_idx, int ik) const;
+    std::string response_context(
+        const char *stage,
+        int ik,
+        int ib,
+        int direction) const;
+    double solve_linear_response(
+        const char *stage,
+        int ik,
+        int ib,
+        int direction,
+        int lin_max,
+        double lin_thr,
+        const std::vector<std::complex<double>> &rhs,
+        std::vector<std::complex<double>> &solution);
     double sternheimer_per_band(
         int ik,
         int ib,

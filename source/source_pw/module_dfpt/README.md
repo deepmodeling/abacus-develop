@@ -82,3 +82,27 @@ and linear-response thresholds. A finite real-space XC grid may break
 fractional-translation equivalence even in the full-mesh reference; retain
 that residual and test a compatible finer grid instead of hiding it behind
 ASR or relaxing an existing reference.
+
+## Error reporting and output generation
+
+Response guards call `ModuleBase::WARNING_QUIT(scope, message, ret)`
+directly with the classified exit codes in `dfpt_exit_codes.h`
+(ground state 2, inner linear solve 3, outer response loop 4,
+missing/unverified data 5, publication integrity 6; contract violations
+keep the default exit 1). `grep WARNING_QUIT` lists every termination
+point. The quit banner prints the code. Response death tests check
+for a normal nonzero exit and a stage diagnostic so a signal or an
+unrelated error cannot pass as the expected failure.
+
+### Governance Exception
+
+Output-generation semantics (run identity, staging, publication and the
+`dfpt.status` state machine in `DFPT_RunSession`) remain local to this
+module as a temporary exception. Reason: DFPT is currently the only
+consumer; a shared layer would be speculative. Scope: generation and
+publication bookkeeping only — error reporting itself uses the shared
+`WARNING_QUIT` mechanism and the top-level quit hook. Risk: a second
+feature needing output generations would either duplicate this pattern
+or refactor it. Follow-up plan: when a second consumer appears, sink
+generation/staging/publication management into the OUT.* write layer as
+a generic output-generation manager, out of the esolver and this module.

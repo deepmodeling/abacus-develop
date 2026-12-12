@@ -18,22 +18,18 @@ namespace
 {
 std::string g_quit_out_dir;
 std::string g_quit_calculation;
+QuitHook g_quit_hook;
 } // namespace
 
-void set_quit_out_dir(const std::string& dir)
-{
-    g_quit_out_dir = dir;
-}
+void set_quit_out_dir(const std::string &dir) { g_quit_out_dir = dir; }
 
-const std::string& get_global_out_dir()
-{
-    return g_quit_out_dir;
-}
+const std::string &get_global_out_dir() { return g_quit_out_dir; }
 
-void set_quit_calculation(const std::string& calculation)
-{
-    g_quit_calculation = calculation;
-}
+void set_quit_calculation(const std::string &calculation) { g_quit_calculation = calculation; }
+
+void register_quit_hook(QuitHook hook) { g_quit_hook = std::move(hook); }
+
+void clear_quit_hook() { g_quit_hook = nullptr; }
 
 //==========================================================
 // GLOBAL FUNCTION :
@@ -42,7 +38,7 @@ void set_quit_calculation(const std::string& calculation)
 // NAME : WARNING_QUIT( write information into
 // 		  GlobalV::ofs_warning , and then quit)
 //==========================================================
-void WARNING(const std::string& file, const std::string& description)
+void WARNING(const std::string &file, const std::string &description)
 {
 #ifdef __NORMAL
 
@@ -57,10 +53,7 @@ void WARNING(const std::string& file, const std::string& description)
     return;
 }
 
-void QUIT()
-{
-    QUIT(0);
-}
+void QUIT() { QUIT(0); }
 
 void QUIT(int ret)
 {
@@ -75,7 +68,7 @@ void QUIT(int ret)
     exit(ret);
 }
 
-void WARNING_QUIT(const std::string& file, const std::string& description)
+void WARNING_QUIT(const std::string &file, const std::string &description)
 {
     WARNING_QUIT(file, description, 1);
 
@@ -96,7 +89,7 @@ void WARNING_QUIT(const std::string& file, const std::string& description)
 #endif
 }
 
-void WARNING_QUIT(const std::string& file, const std::string& description, int ret)
+void WARNING_QUIT(const std::string &file, const std::string &description, int ret)
 {
 #ifdef __NORMAL
 
@@ -129,7 +122,7 @@ void WARNING_QUIT(const std::string& file, const std::string& description, int r
     GlobalV::ofs_running << "                         !NOTICE!                         " << std::endl;
     GlobalV::ofs_running << " ---------------------------------------------------------" << std::endl;
     GlobalV::ofs_running << std::endl;
-    GlobalV::ofs_running << " " << description << std::endl;
+    GlobalV::ofs_running << " " << description << " (exit code " << ret << ")" << std::endl;
     GlobalV::ofs_running << " CHECK IN FILE : " << g_quit_out_dir << "warning.log" << std::endl;
     GlobalV::ofs_running << std::endl;
     GlobalV::ofs_running << " For detailed manual of ABACUS, please see the website" << std::endl;
@@ -143,6 +136,15 @@ void WARNING_QUIT(const std::string& file, const std::string& description, int r
     WARNING(file, description);
     GlobalV::ofs_running << " Check in file : " << g_quit_out_dir << "warning.log" << std::endl;
 
+    std::cout << " EXIT CODE : " << ret << std::endl;
+
+    // The top-level quit hook records why the run terminated; it runs after
+    // warning.log carries the message and before the MPI-safe exit path.
+    if (g_quit_hook != nullptr)
+    {
+        g_quit_hook(file, description, ret);
+    }
+
 #endif
 
     QUIT(ret);
@@ -150,11 +152,13 @@ void WARNING_QUIT(const std::string& file, const std::string& description, int r
 
 // Check and print warning information for all cores.
 // Maybe in the future warning.log should be replaced by error.log.
-void CHECK_WARNING_QUIT(const bool error_in, const std::string& file, const std::string& description)
+void CHECK_WARNING_QUIT(const bool error_in, const std::string &file, const std::string &description)
 {
 #ifdef __NORMAL
     if (error_in)
+    {
         std::cout << description << std::endl;
+    }
 #else
     if (error_in)
     {
