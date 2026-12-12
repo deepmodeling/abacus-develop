@@ -23,14 +23,7 @@ if(BUILD_TESTING)
 endif()
 
 if(ENABLE_MLALGO)
-  list(
-    APPEND
-    hamilt_mlkedf_srcs
-    kedf_ml.cpp
-    kedf_ml_label.cpp
-    ml_base.cpp
-    ml_base_pot.cpp
-    nn_of.cpp)
+  list(APPEND hamilt_mlkedf_srcs kedf_ml.cpp kedf_ml_label.cpp)
 
   add_library(hamilt_mlkedf OBJECT ${hamilt_mlkedf_srcs})
 

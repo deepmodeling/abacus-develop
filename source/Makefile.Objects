@@ -49,6 +49,7 @@ VPATH=./src_global:\
 ./source_estate:\
 ./source_estate/kernels:\
 ./source_estate/module_pot:\
+./source_estate/module_ml:\
 ./source_estate/module_charge:\
 ./source_estate/module_dm:\
 ./source_psi:\
