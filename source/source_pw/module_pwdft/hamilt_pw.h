@@ -6,12 +6,10 @@
 #include "source_cell/klist.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/hamilt.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_pw/module_pwdft/dftu_base.h"
-#include "source_pw/module_pwdft/exx_helper.h"
+#include "source_pw/module_pwdft/op_pw_exx.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
-
-/// General_Exx_Info forward declaration, full definition in general_exx_info.h
-struct General_Exx_Info;
 
 namespace hamilt
 {
@@ -51,7 +49,8 @@ class HamiltPW : public Hamilt<T, Device>
         const int nbands // number of bands
     ) const override;
 
-    void set_exx_helper(Exx_Helper<T, Device> &exx_helper_in);
+    //! Return the PW exchange operator when installed in this Hamiltonian.
+    OperatorEXXPW<T, Device> *get_op_exx() { return op_exx_; }
 
   protected:
     // used in sPhi, which are calculated in hPsi or sPhi
@@ -68,6 +67,10 @@ class HamiltPW : public Hamilt<T, Device>
     using resmem_complex_op = base_device::memory::resize_memory_op<T, Device>;
     using delmem_complex_op = base_device::memory::delete_memory_op<T, Device>;
     using syncmem_op = base_device::memory::synchronize_memory_op<T, Device, Device>;
+
+  private:
+    //! Non-owning pointer to the exchange node owned by the operator chain.
+    OperatorEXXPW<T, Device> *op_exx_ = nullptr;
 };
 
 } // namespace hamilt

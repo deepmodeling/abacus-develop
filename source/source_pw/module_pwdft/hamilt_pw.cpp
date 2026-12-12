@@ -182,17 +182,16 @@ HamiltPW<T, Device>::HamiltPW(
     }
     if (exx_info && exx_info->cal_exx)
     {
-        OperatorEXXPW<T, Device> *exx = new OperatorEXXPW<T, Device>(
+        op_exx_ = new OperatorEXXPW<T, Device>(
             isk, wfc_basis, pot_in->get_rho_basis(), pkv, ucell, *exx_info, PARAM.inp.nspin, GlobalV::KPAR,
             GlobalV::MY_RANK, GlobalV::MY_POOL);
         if (this->ops == nullptr)
         {
-            this->ops = exx;
+            this->ops = op_exx_;
         }
         else
         {
-            this->ops->add(exx);
-            // exx->set_psi(&this->psi);
+            this->ops->add(op_exx_);
         }
     }
     return;
@@ -316,21 +315,6 @@ void HamiltPW<T, Device>::sPsi(
         }
         delmem_complex_op()(ps);
         delmem_complex_op()(becp);
-    }
-}
-
-template <typename T, typename Device>
-void HamiltPW<T, Device>::set_exx_helper(Exx_Helper<T, Device> &exx_helper)
-{
-    Operator<T, Device> *op = this->ops;
-    while (op != nullptr)
-    {
-        if (op->get_cal_type() == calculation_type::pw_exx)
-        {
-            exx_helper.op_exx = reinterpret_cast<OperatorEXXPW<T, Device> *>(op);
-            exx_helper.set_op();
-        }
-        op = op->next_op;
     }
 }
 

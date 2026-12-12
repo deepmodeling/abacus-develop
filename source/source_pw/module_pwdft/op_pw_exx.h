@@ -1,23 +1,23 @@
 #ifndef OPEXXPW_H
 #define OPEXXPW_H
 
-#include "op_pw.h"
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/macros.h"
 #include "source_base/matrix.h"
+#include "source_base/module_container/ATen/core/tensor.h"
 #include "source_base/module_container/ATen/kernels/lapack.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/klist.h"
 #include "source_hamilt/module_xc/coulomb_config.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_psi/psi.h"
+#include "source_pw/module_pwdft/op_pw.h"
 
+#include <complex>
+#include <map>
 #include <memory>
-#include <utility>
 #include <vector>
-
-/// General_Exx_Info forward declaration, full definition in general_exx_info.h
-struct General_Exx_Info;
 
 namespace hamilt
 {
@@ -27,6 +27,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 {
   private:
     using Real = typename GetTypeReal<T>::type;
+    using ct_Device = typename ct::PsiToContainer<Device>::type;
+    static constexpr ct::DataType dtype_ = ct::DataTypeToEnum<T>::value;
+    static constexpr ct::DeviceType device_ = ct::DeviceTypeToEnum<ct_Device>::value;
 
   public:
     OperatorEXXPW(
@@ -41,9 +44,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int my_rank_in,
         const int my_pool_in);
 
-    template <typename T_in, typename Device_in = Device>
-    explicit OperatorEXXPW(const OperatorEXXPW<T_in, Device_in> *op_exx);
-
     virtual ~OperatorEXXPW();
 
     virtual void act(
@@ -55,29 +55,25 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int ngk_ik = 0,
         const bool is_first_node = false) const override;
 
-    double cal_exx_energy(psi::Psi<T, Device> *psi_) const;
+    //! Contract the installed exchange operator with target orbitals and weighted occupations.
+    double cal_exx_energy(const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const;
 
-    void set_psi(psi::Psi<T, Device> &psi_in) const { psi = psi_in; }
+    //! Copy source orbitals and weighted occupations, then rebuild ACE when enabled.
+    void update_source(const psi::Psi<T, Device> &source_psi, const ModuleBase::matrix &source_wg);
 
-    void set_wg(const ModuleBase::matrix *wg_in) { wg = wg_in; }
-
-    // The source orbitals remain fixed while target states are diagonalized.
-    // Takes ownership of the frozen ensemble: the operator keeps observer pointers
-    // to these objects, so their lifetime must match the operator's own.
+    //! Install a frozen NSCF source and take ownership of its independent basis and k points.
     void set_source(
         std::unique_ptr<ModulePW::PW_Basis_K> source_basis,
         std::unique_ptr<K_Vectors> source_points,
         const psi::Psi<T, Device> &source_psi,
         ModuleBase::matrix source_weights);
 
-    void construct_ace() const;
-
-    bool first_iter = true;
-    bool separate_loop = false;
-    Real hybrid_alpha = 0.0;
-    CoulombParam coulomb_param;
-
   private:
+    //! A zero-occupation source is ready and contributes zero exchange.
+    bool source_ready_ = false;
+    const Real hybrid_alpha_;
+    const CoulombParam coulomb_param_;
+
     //! Auxiliary corrections indexed by local target k point and Coulomb component.
     std::vector<std::vector<double>> fock_div_;
     std::vector<std::vector<double>> erfc_div_;
@@ -89,9 +85,27 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // observer pointers above alias wfcpw/kv instead.
     std::unique_ptr<ModulePW::PW_Basis_K> owned_source_basis_;
     std::unique_ptr<K_Vectors> owned_source_points_;
-    ModuleBase::matrix owned_source_weights_;
+    // Equation numbers refer to Lin Lin, J. Chem. Theory Comput. 12, 2242 (2016), DOI 10.1021/acs.jctc.6b00092.
+    // For complex plane waves we use Hermitian conjugates. The last tensor index is contiguous.
+    //! Frozen source wavefunctions Ψ_src. The band count can change
+    //! with the plane-wave basis, FFT grid and k-point distribution fixed.
+    ct::Tensor source_psi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, source band, plane wave]
+    //! Weighted occupations frozen together with the source orbitals.
+    ModuleBase::matrix source_wg_;
+    //! Exchange part of HΨ at one k point, including the hybrid fraction.
+    //! ACE builds H_EXX Ψ_src = W (Eq. 10). The energy trace reuses this buffer for H_EXX Ψ_tgt.
+    mutable ct::Tensor hpsi_{dtype_, device_, {0, 0}};
+
+    //! ACE projector bras L^(-1) (H_EXX Ψ_src)† = Ξ† (Eq. 14).
+    ct::Tensor ace_xi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, plane wave, source band]
+    //! Exchange matrix in the source orbital basis, Ψ_src† H_EXX Ψ_src = M (after Eq. 13).
+    ct::Tensor ace_m_{dtype_, device_, {0, 0}};
+    //! Lower Cholesky factor of the negative exchange matrix, -M = L L†, then L^(-1) in place.
+    ct::Tensor ace_l_{dtype_, device_, {0, 0}};
+    //! Overlaps of ACE projectors with target wavefunctions, Ξ† Ψ_tgt.
+    mutable ct::Tensor xi_psi_{dtype_, device_, {0, 0}}; //!< [target band, source band]
     const ModulePW::PW_Basis *rhopw = nullptr;
-    ModulePW::PW_Basis *rhopw_dev = nullptr; // for device
+    std::unique_ptr<ModulePW::PW_Basis> rhopw_dev_;
     const UnitCell *ucell = nullptr;
     Real tpiba = 0;
 
@@ -105,23 +119,37 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     int my_rank_ = 0; // world rank, gates the one-time reports
     int my_pool_ = 0; // k-point pool of this rank
 
+    //! Check the source layout and copy all bands into operator-owned storage.
+    void copy_source_psi(const psi::Psi<T, Device> &source_psi);
+
+    //! Rebuild the ACE projectors from the current source orbitals and occupations.
+    void construct_ace();
+
     std::vector<int> get_q_points(const int ik) const;
-    const T *get_pw(const int m, const int iq) const;
+    //! Read a band of the frozen source in k-point-major order.
+    const T *get_pw(const int iq, const int ib) const;
 
     void multiply_potential(T *density_recip, int ik, int iq) const;
 
-    void act_op(
+    //! Accumulate direct or ACE exchange at the specified local target k point.
+    void apply_exx(
+        const int ik,
         const int nbands,
         const int nbasis,
-        const int npol,
+        const T *psi_in,
+        T *hpsi) const;
+
+    void act_op(
+        const int ik,
+        const int nbands,
+        const int nbasis,
         const T *tmpsi_in,
-        T *tmhpsi,
-        const int ngk_ik = 0,
-        const bool is_first_node = false) const;
+        T *tmhpsi) const;
 
     // Both active and idle ACE pools join the same source-q broadcasts.
     // has_kpoint identifies a local target k point in the current spin channel.
     void act_op_kpar(
+        const int ik,
         const int nbands,
         const int nbasis,
         const T *tmpsi_in,
@@ -130,17 +158,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const bool has_kpoint) const;
 
     void act_op_ace(
+        const int ik,
         const int nbands,
         const int nbasis,
-        const int npol,
         const T *tmpsi_in,
-        T *tmhpsi,
-        const int ngk_ik = 0,
-        const bool is_first_node = false) const;
-
-    double cal_exx_energy_op(psi::Psi<T, Device> *psi_) const;
-
-    double cal_exx_energy_ace(psi::Psi<T, Device> *psi_) const;
+        T *tmhpsi) const;
 
     void cal_density_recip(const T *psi_nk_real, const T *psi_mq_real, double omega) const;
 
@@ -150,19 +172,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         bool add = false,
         Real factor = 1.0) const;
 
-    mutable int cnt = 0;
-
-    mutable bool potential_got = false;
-
-    // pws
-    //    mutable std::vector<std::unique_ptr<T[]>> pws;
-
     // k vectors
     K_Vectors *kv = nullptr;
-
-    // psi
-    mutable psi::Psi<T, Device> psi;
-    const ModuleBase::matrix *wg;
 
     // real space memory
     T *psi_nk_real = nullptr;
@@ -172,8 +183,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     mutable int psi_nk_cache_size = 0; // number of bands currently allocated in the cache
 
     // ---- EXX FFT grid + band-batch layer ----
-    // All EXX PW entry points (act_op, act_op_kpar,
-    // cal_exx_energy_op) share one code path built on these primitives; the
+    // Both EXX PW application paths (act_op and act_op_kpar)
+    // share one code path built on these primitives; the
     // batched kernels are a specialization of the per-band operations,
     // selected inside the primitives (exx_grid_active). The active real-space
     // grid is the small ecut_exx box when usable, else the wfcpw box;
@@ -205,13 +216,14 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // tmhpsi += factor * V_x|psi> for all bands; needs psi_nk_real_cache and
     // psi_mq_real filled, and `pot` holding the Coulomb kernel for (ik, iq)
     void apply_fock_all_bands(
+        const int ik,
         const int nbands,
         const int nbasis,
         const int iq,
         const Real factor,
         T *tmhpsi) const;
     // pair densities psi_nk* psi_mq of bands [start, start+count) in the
-    // rhopw_dev G-space; pair_density(n) then returns band n (global index)
+    // exchange basis; pair_density(n) then returns band n (global index)
     // without recomputation
     void prepare_pair_densities(const int start, const int count) const;
     const T *pair_density(const int n) const;
@@ -228,9 +240,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     mutable bool exx_sg_init = false;
     mutable bool exx_sg_ok = false;
     mutable int sg_nx = 0, sg_ny = 0, sg_nz = 0, sg_nxyz = 0;
-    mutable int *sg_map_rho = nullptr;   // rhopw_dev G-vector ig -> small box index [rhopw_dev->npw]
+    mutable int *sg_map_rho = nullptr;   // exchange G-vector ig -> small box index [rhopw_dev_->npw]
     mutable int *sg_map_wfc = nullptr;   // wfcpw (G+k) ig -> small box index [npwk_max * nks]
-    mutable int *full_map_rho = nullptr; // rhopw_dev G-vector ig -> full box index (CPU only)
+    mutable int *full_map_rho = nullptr; // exchange G-vector ig -> full box index (CPU only)
     mutable int *full_map_wfc = nullptr; // wfcpw (G+k) ig -> full box index (CPU only)
 
     // Batched n-band loop of act_op / act_op_kpar: all bands of one
@@ -239,6 +251,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // real-space cache and a local (non-distributed) FFT box. `factor` is the
     // full accumulation weight (including hybrid_alpha and the k/q weights).
     void apply_exx_nbatched(
+        const int ik,
         const int nbands,
         const int nbasis,
         const T *psi_mq_real,
@@ -246,7 +259,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         T *tmhpsi) const;
 
     // reciprocal-space density of bands [0, nbands) of the nk_real block
-    // (rhopw_dev G-space), ends up in dens_pw_batch
+    // in the exchange basis, stored in dens_pw_batch
     void calc_density_pw_nbatched(const int nbands, const T *nk_real, const T *psi_mq_real) const;
 
     mutable void *exx_fft_plan = nullptr;  // batched FFT plan (void* to keep FFTW/cuFFT out of the header)
@@ -255,7 +268,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     mutable int exx_fft_plan_ny = 0;
     mutable int exx_fft_plan_nz = 0;
     mutable T *dens_box_batch = nullptr; // band-chunk * nxyz box buffer
-    mutable T *dens_pw_batch = nullptr;  // band-chunk * npw (rhopw_dev) plane-wave buffer
+    mutable T *dens_pw_batch = nullptr;  // band-chunk * npw exchange plane-wave buffer
     mutable int exx_batch_alloc = 0;     // band chunk width the buffers/plan are allocated for
     mutable int dens_chunk_base = 0;     // global band index of dens_pw_batch[0]
 
@@ -269,25 +282,10 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     T *h_psi_recip = nullptr;
     Real *pot = nullptr;
 
-    // Lin Lin's ACE memory, 10.1021/acs.jctc.6b00092
-    mutable T *h_psi_ace = nullptr;     // H \Psi, W in the paper
-    mutable T *psi_h_psi_ace = nullptr; // \Psi^{\dagger} H \Psi, M in the paper
-    mutable T *L_ace = nullptr;         // cholesky(-M).L, L in the paper
-    mutable std::vector<T *> Xi_ace_k;  // L^{-1} (H \Psi)^{\dagger}, \Xi in the paper
-    //    mutable T* Xi_ace = nullptr; // L^{-1} (H \Psi)^{\dagger}, \Xi in the paper
-
     mutable std::map<int, std::vector<int>> q_points;
 
-    // occupational number
-    const ModuleBase::matrix *p_wg;
+    Device *ctx = nullptr;
 
-    //    mutable bool update_psi = false;
-
-    Device *ctx = {};
-    base_device::DEVICE_CPU *cpu_ctx = {};
-    base_device::AbacusDevice_t device = {};
-
-    using ct_Device = typename ct::PsiToContainer<Device>::type;
     using setmem_complex_op = base_device::memory::set_memory_op<T, Device>;
     using setmem_real_op = base_device::memory::set_memory_op<Real, Device>;
     using setmem_real_cpu_op = base_device::memory::set_memory_op<Real, base_device::DEVICE_CPU>;

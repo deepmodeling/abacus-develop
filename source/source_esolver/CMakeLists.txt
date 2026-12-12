@@ -33,8 +33,7 @@ if(ENABLE_LCAO)
   endif()
 endif()
 
-add_library(esolver OBJECT ${objects} ../source_pw/module_pwdft/exx_helper.cpp
-                           ../source_pw/module_pwdft/exx_helper.h)
+add_library(esolver OBJECT ${objects})
 
 if(ENABLE_COVERAGE)
   add_coverage(esolver)

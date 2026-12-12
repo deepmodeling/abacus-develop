@@ -5,8 +5,10 @@
 
 #include "source_estate/elecstate_pw.h"
 #include "source_estate/module_charge/chg_symm.h"
+#include "source_estate/update_pot.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/module_vdw/vdw.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_hsolver/diago_iter_assist.h"
 #include "source_hsolver/diago_params.h"
 #include "source_hsolver/hsolver_pw.h"
@@ -56,13 +58,6 @@ ESolver_KS_PW<T, Device>::~ESolver_KS_PW()
         this->p_hamilt = nullptr;
     }
 
-    // delete exx_helper
-    if (this->exx_helper != nullptr)
-    {
-        delete this->exx_helper;
-        this->exx_helper = nullptr;
-    }
-
     // mohan add 2025-10-12
     this->stp.clean();
 }
@@ -105,37 +100,16 @@ void ESolver_KS_PW<T, Device>::before_all_runners(BaseCell &basecell, const Inpu
 
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT BASIS");
 
-    //! Create exx_helper based on device and precision
-    const bool is_gpu = (inp.device == "gpu");
-    const bool is_single = (inp.precision == "single");
-
-#if ((defined __CUDA) || (defined __ROCM))
-    if (is_gpu)
+    const bool run_scf = inp.calculation == "scf" || inp.calculation == "relax" || inp.calculation == "cell-relax" ||
+                         inp.calculation == "md";
+    if (inp.basis_type == "pw" && this->general_exx_info_.cal_exx && run_scf)
     {
-        if (is_single)
+        exx_helper_.init(inp.exx_separate_loop);
+        if (exx_helper_.is_semilocal())
         {
-            this->exx_helper = new Exx_Helper<std::complex<float>, base_device::DEVICE_GPU>();
-        }
-        else
-        {
-            this->exx_helper = new Exx_Helper<std::complex<double>, base_device::DEVICE_GPU>();
+            XC_Functional::set_xc_first_loop(ucell);
         }
     }
-    else
-#endif
-    {
-        if (is_single)
-        {
-            this->exx_helper = new Exx_Helper<std::complex<float>, base_device::DEVICE_CPU>();
-        }
-        else
-        {
-            this->exx_helper = new Exx_Helper<std::complex<double>, base_device::DEVICE_CPU>();
-        }
-    }
-
-    //! Initialize exx pw
-    this->exx_helper->init(ucell, inp, this->pelec->wg, this->general_exx_info_);
 }
 
 template <typename T, typename Device>
@@ -186,16 +160,18 @@ void ESolver_KS_PW<T, Device>::before_scf(UnitCell &ucell, const int istep)
     // setup psi (electronic wave functions)
     this->stp.init(this->p_hamilt);
 
-    //! Setup EXX helper for Hamiltonian and psi
-    exx_helper->before_scf(
-        this->p_hamilt, this->stp.template get_psi_t<T, Device>(), *this->inp_, this->general_exx_info_);
-
-    if (this->inp_->calculation == "nscf" && this->general_exx_info_.cal_exx)
+    // Each Hamiltonian owns its exchange node. Initializing psi may itself apply H.
+    hamilt::OperatorEXXPW<T, Device> *op_exx = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();
+    if (op_exx != nullptr)
     {
-        const Input_para &inp = *this->inp_;
-        const std::string &readin_dir = PARAM.globalv.global_readin_dir;
-        Exx_Helper<T, Device> *helper = static_cast<Exx_Helper<T, Device> *>(this->exx_helper);
-        pw::prepare_exx_nscf<T, Device>(inp, ucell, this->pw_wfc, *helper->op_exx, readin_dir);
+        if (this->inp_->calculation == "nscf")
+        {
+            pw::prepare_exx_nscf<T, Device>(*this->inp_, ucell, this->pw_wfc, *op_exx, PARAM.globalv.global_readin_dir);
+        }
+        else
+        {
+            exx_helper_.before_scf(*this->stp.template get_psi_t<T, Device>(), this->pelec->wg, op_exx);
+        }
     }
 
     ModuleBase::timer::end("ESolver_KS_PW", "before_scf");
@@ -300,13 +276,16 @@ void ESolver_KS_PW<T, Device>::iter_finish(
     int &iter,
     bool &conv_esolver)
 {
-    // Related to EXX
-    bool cal_exx = general_exx_info_.cal_exx;
-    double hybrid_alpha = general_exx_info_.hybrid_alpha;
-    if (cal_exx && this->inp_->calculation != "nscf" && !exx_helper->get_op_first_iter())
+    // LCAO-in-PW provides its own exchange energy and has no PW exchange node.
+    const Input_para &inp = *this->inp_;
+    hamilt::OperatorEXXPW<T, Device> *op_exx = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();
+    const bool pw_exx = op_exx != nullptr && inp.calculation != "nscf";
+    // Retain the unscaled exchange energy for the outer-loop convergence test.
+    double exx = 0.0;
+    if (pw_exx && !exx_helper_.is_semilocal())
     {
-        this->pelec->set_exx(
-            exx_helper->cal_exx_energy(this->stp.template get_psi_t<T, Device>()), cal_exx, hybrid_alpha);
+        exx = op_exx->cal_exx_energy(*this->stp.template get_psi_t<T, Device>(), this->pelec->wg);
+        this->pelec->set_exx(exx, pw_exx, this->general_exx_info_.hybrid_alpha);
     }
 
     // deband is calculated from "output" charge density
@@ -331,19 +310,14 @@ void ESolver_KS_PW<T, Device>::iter_finish(
         this->ppcell.cal_effective_D(veff, this->pw_rhod, ucell);
     }
 
-    // Handle EXX-related operations after SCF iteration.
-    // EXX may override conv_esolver (true -> false) to request an SCF rerun
-    // after updating the exact-exchange operator. Capture the SCF-converged
-    // state before the call so we can detect that case and signal
-    // ESolver_KS::runner via scf_rerun_ to restart the SCF loop at iter=1.
-    // This replaces the historical iter=0 restart-signal trick (EXX wrote 0
-    // into the iter reference), which crashed DFT+U occupation-matrix writers
-    // validating iter>=1 and broke the 1-based iteration invariant.
-    const bool scf_converged = conv_esolver;
-    exx_helper->iter_finish(
-        this->pelec, &this->chr, this->stp.template get_psi_t<T, Device>(), ucell, *this->inp_, conv_esolver, iter);
-    if (scf_converged && !conv_esolver)
+    if (pw_exx && exx_helper_.iter_finish(
+                      *this->stp.template get_psi_t<T, Device>(), this->pelec->wg, exx, iter, conv_esolver,
+                      inp.exx_separate_loop, inp.exx_thr_type, inp.exx_ene_thr, inp.exx_hybrid_step, op_exx))
     {
+        // Refresh the potential before restarting the inner SCF at iteration one.
+        conv_esolver = false;
+        XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
+        elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);
         this->scf_rerun_ = true;
     }
 
