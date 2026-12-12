@@ -153,6 +153,7 @@ void Exx_LRI<Tdata>::refresh_coulomb(
         auto& object = this->exx_objs[settings_list.first];
         object.abfs_ccp = Conv_Coulomb_Pot_K::cal_orbs_ccp(
             this->abfs, settings_list.second.second, this->info.ccp_rmesh_times);
+        const double kernel_support = Conv_Coulomb_Pot_K::spencer_support_radius(settings_list.second.second);
         object.cv.set_orbitals(
             ucell,
             orb,
@@ -163,7 +164,8 @@ void Exx_LRI<Tdata>::refresh_coulomb(
             this->MGT,
             settings_list.second.first,
             use_gpu,
-            sharing);
+            sharing,
+            kernel_support);
         object.cv.set_info_ri(&this->info);
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {

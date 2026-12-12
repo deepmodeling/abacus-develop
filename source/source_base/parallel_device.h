@@ -34,6 +34,12 @@ void gatherv_data(const std::complex<double>* sendbuf, int sendcount, std::compl
 void gatherv_data(const float* sendbuf, int sendcount, float* recvbuf, const int* recvcounts, const int* displs, MPI_Comm& comm);
 void gatherv_data(const std::complex<float>* sendbuf, int sendcount, std::complex<float>* recvbuf, const int* recvcounts, const int* displs, MPI_Comm& comm);
 
+//! Exchange packed host buffers with a separate count for each peer.
+void alltoallv_data(const std::complex<double>* sendbuf, const int* sendcounts, const int* senddispls,
+                    std::complex<double>* recvbuf, const int* recvcounts, const int* recvdispls, const MPI_Comm& comm);
+void alltoallv_data(const std::complex<float>* sendbuf, const int* sendcounts, const int* senddispls,
+                    std::complex<float>* recvbuf, const int* recvcounts, const int* recvdispls, const MPI_Comm& comm);
+
 #if defined(__NCCL_PARALLEL_DEVICE)
 void nccl_bcast_data(double* object, const int& n, MPI_Comm& comm, int root = 0);
 void nccl_bcast_data(std::complex<double>* object, const int& n, MPI_Comm& comm, int root = 0);

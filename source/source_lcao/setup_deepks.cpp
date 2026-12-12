@@ -3,10 +3,13 @@
 #include "source_io/module_parameter/parameter.h" // use parameter
 #include "source_lcao/lcao_domain.h"
 #ifdef __MLALGO
-#include "source_lcao/module_deepks/lcao_deepks_io.h"
+#include "source_base/omp_thread_guard.h"
+#include "source_base/tool_quit.h"
 #include "source_lcao/module_deepks/deepks_basic.h"
+#include "source_lcao/module_deepks/deepks_pair.h"
 #include "source_lcao/module_deepks/deepks_pdm.h"
 #include "source_lcao/module_deepks/deepks_phialpha.h"
+#include "source_lcao/module_deepks/lcao_deepks_io.h"
 #endif
 
 template <typename TK>
@@ -97,111 +100,136 @@ void Setup_DeePKS<TK>::delta_e(const UnitCell& ucell,
 #endif
 }
 
-namespace DeePKS_domain
-{
-
-void write_forces(const ModuleBase::matrix& fcs,
-                  const ModuleBase::matrix& fvnl_dalpha,
-                  const std::string& dpks_out_type,
-                  const Input_para& inp)
+void DeePKS_domain::write_forces(
+    const ModuleBase::matrix &fcs,
+    const ModuleBase::matrix &fvnl_dalpha,
+    const DeePKSForceStressLabels &labels,
+    const Input_para &inp,
+    const std::string &directory,
+    const int rank,
+    std::ostream &ofs_running)
 {
 #ifdef __MLALGO
-    // DeePKS force
-    if (inp.deepks_out_labels) // not parallelized yet
+    if (inp.deepks_pair)
     {
-        if (inp.deepks_out_base == "none" || (inp.deepks_out_base != "none" && dpks_out_type == "tot"))
+        if (rank != 0 || labels.force.size() != 2)
         {
-            const std::string file_ftot
-                = PARAM.globalv.global_out_dir + (inp.deepks_out_labels == 1 ? "deepks_ftot.npy" : "deepks_force.npy");
-            LCAO_deepks_io::save_matrix2npy(file_ftot, fcs, GlobalV::MY_RANK); // Hartree/Bohr, F_tot
-
-            if (inp.deepks_out_labels == 1)
+            return;
+        }
+        const ModuleBase::OmpThreadGuard thread_guard;
+        const torch::Tensor &op = labels.force_operator;
+        if (inp.deepks_grad && !op.defined())
+        {
+            return;
+        }
+        torch::Tensor correction = torch::empty({fcs.nr, 3}, torch::kFloat64);
+        for (int i = 0; i < fcs.nr; ++i)
+        {
+            for (int j = 0; j < 3; ++j)
             {
-                // this base only considers subtracting the deepks_scf part
-                const std::string file_fbase = PARAM.globalv.global_out_dir + "deepks_fbase.npy";
-                if (inp.deepks_scf)
-                {
-                    LCAO_deepks_io::save_matrix2npy(file_fbase,
-                                                    fcs - fvnl_dalpha,
-                                                    GlobalV::MY_RANK); // Hartree/Bohr, F_base
-                }
-                else
-                {
-                    LCAO_deepks_io::save_matrix2npy(file_fbase, fcs, GlobalV::MY_RANK); // no scf, F_base=F_tot
-                }
+                correction.data_ptr<double>()[3 * i + j] =
+                    LCAO_deepks_io::Ry2Hartree * (labels.force[1](i, j) - labels.force[0](i, j));
             }
         }
-        if (inp.deepks_out_base != "none")
+        torch::Tensor value = correction;
+        if (inp.deepks_grad)
         {
-            // output fcs as tot or base in another dir
-            // this base considers changing xc functional to base functional
-            const std::string file_f
-                = PARAM.globalv.global_deepks_label_elec_dir + (dpks_out_type == "tot" ? "ftot.npy" : "fbase.npy");
-            LCAO_deepks_io::save_matrix2npy(file_f, fcs, GlobalV::MY_RANK);
+            const torch::Tensor transpose = op.transpose(0, 1);
+            const torch::Tensor flat = correction.reshape({-1});
+            value = torch::matmul(transpose, flat).reshape({-1, labels.des_per_atom}).contiguous();
+        }
+        DeePKS_domain::write_pair_property(
+            "force", directory, labels.force_metric, value, inp.deepks_grad, rank, ofs_running);
+        return;
+    }
+
+    if (inp.deepks_out_labels)
+    {
+        const std::string force_name = inp.deepks_grad ? "force" : "ftot";
+        const std::string file_ftot =
+            LCAO_deepks_io::get_filename(force_name, directory, inp.deepks_out_labels, -1, false);
+        LCAO_deepks_io::save_matrix2npy(file_ftot, fcs, rank, ofs_running);
+        if (inp.deepks_out_labels == 1 && !inp.deepks_grad)
+        {
+            const std::string file_fbase = LCAO_deepks_io::get_filename("fbase", directory, 1, -1, false);
+            const ModuleBase::matrix fbase = inp.deepks_scf ? fcs - fvnl_dalpha : fcs;
+            LCAO_deepks_io::save_matrix2npy(file_fbase, fbase, rank, ofs_running);
         }
     }
 #endif
 }
 
-void write_stress(const ModuleBase::matrix& scs,
-                  const ModuleBase::matrix& svnl_dalpha,
-                  const double& omega,
-                  const std::string& dpks_out_type,
-                  const Input_para& inp)
+void DeePKS_domain::write_stress(
+    const ModuleBase::matrix &scs,
+    const ModuleBase::matrix &svnl_dalpha,
+    const double &omega,
+    const DeePKSForceStressLabels &labels,
+    const Input_para &inp,
+    const std::string &directory,
+    const int rank,
+    std::ostream &ofs_running)
 {
 #ifdef __MLALGO
-    if (inp.deepks_out_labels == 1)
+    if (inp.deepks_out_labels == 1 && !(omega > 0.0))
     {
-        assert(omega > 0.0);
-
-        if (inp.deepks_out_base == "none" || (inp.deepks_out_base != "none" && dpks_out_type == "tot"))
+        const std::string message =
+            "Cell volume must be positive when writing DeePKS stress labels: " + std::to_string(omega);
+        ModuleBase::WARNING_QUIT("DeePKS_domain::write_stress", message);
+    }
+    if (inp.deepks_pair)
+    {
+        if (rank != 0 || labels.stress.size() != 2)
         {
-            const std::string file_stot = PARAM.globalv.global_out_dir + "deepks_stot.npy";
-            LCAO_deepks_io::save_matrix2npy(file_stot,
-                                            scs,
-                                            GlobalV::MY_RANK,
-                                            omega,
-                                            'U'); // change to energy unit Ry when printing, S_tot;
-
-            // this base only considers subtracting the deepks_scf part
-            const std::string file_sbase = PARAM.globalv.global_out_dir + "deepks_sbase.npy";
-            if (inp.deepks_scf)
+            return;
+        }
+        const ModuleBase::OmpThreadGuard thread_guard;
+        const torch::Tensor &op = labels.stress_operator;
+        if (inp.deepks_grad && !op.defined())
+        {
+            return;
+        }
+        torch::Tensor correction = torch::empty({6}, torch::kFloat64);
+        int index = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int j = i; j < 3; ++j)
             {
-                LCAO_deepks_io::save_matrix2npy(file_sbase,
-                                                scs - svnl_dalpha,
-                                                GlobalV::MY_RANK,
-                                                omega,
-                                                'U'); // change to energy unit Ry when printing, S_base;
-            }
-            else
-            {
-                LCAO_deepks_io::save_matrix2npy(file_sbase, scs, GlobalV::MY_RANK, omega,
-                                                'U'); // sbase = stot
+                correction.data_ptr<double>()[index++] =
+                    LCAO_deepks_io::Ry2Hartree * omega * (labels.stress[1](i, j) - labels.stress[0](i, j));
             }
         }
-        if (inp.deepks_out_base != "none")
+        torch::Tensor value = correction;
+        if (inp.deepks_grad)
         {
-            // output scs as tot or base in another dir
-            // this base considers changing xc functional to base functional
-            const std::string file_s = PARAM.globalv.global_deepks_label_elec_dir
-                                       + (dpks_out_type == "tot" ? "stot.npy" : "sbase.npy");
-            LCAO_deepks_io::save_matrix2npy(file_s,
-                                            scs,
-                                            GlobalV::MY_RANK,
-                                            omega,
-                                            'U'); // change to energy unit Ry when printing, S_tot;
+            const torch::Tensor transpose = op.transpose(0, 1);
+            const torch::Tensor flat = correction.reshape({-1});
+            value = torch::matmul(transpose, flat).reshape({-1, labels.des_per_atom}).contiguous();
+        }
+        DeePKS_domain::write_pair_property(
+            "stress", directory, labels.stress_metric, value, inp.deepks_grad, rank, ofs_running);
+        return;
+    }
+
+    if (inp.deepks_out_labels == 1)
+    {
+        const std::string stress_name = inp.deepks_grad ? "stress" : "stot";
+        const std::string file_stot = LCAO_deepks_io::get_filename(stress_name, directory, 1, -1, false);
+        // Stress labels store Omega*sigma in Hartree, with six independent components.
+        LCAO_deepks_io::save_matrix2npy(file_stot, scs, rank, ofs_running, omega, 'U');
+        if (!inp.deepks_grad)
+        {
+            const std::string file_sbase = LCAO_deepks_io::get_filename("sbase", directory, 1, -1, false);
+            const ModuleBase::matrix sbase = inp.deepks_scf ? scs - svnl_dalpha : scs;
+            LCAO_deepks_io::save_matrix2npy(file_sbase, sbase, rank, ofs_running, omega, 'U');
         }
     }
     else if (inp.deepks_out_labels == 2)
     {
-        const std::string file_stot = PARAM.globalv.global_out_dir + "deepks_stress.npy";
-        LCAO_deepks_io::save_matrix2npy(file_stot, scs, GlobalV::MY_RANK, omega,
-                                        'F'); // flat mode
+        const std::string file_stot = LCAO_deepks_io::get_filename("stress", directory, 2, -1, false);
+        LCAO_deepks_io::save_matrix2npy(file_stot, scs, rank, ofs_running, omega, 'F');
     }
 #endif
 }
-
-} // namespace DeePKS_domain
 
 template class Setup_DeePKS<double>;
 template class Setup_DeePKS<std::complex<double>>;

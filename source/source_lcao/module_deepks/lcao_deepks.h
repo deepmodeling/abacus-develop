@@ -1,18 +1,41 @@
 #ifndef LCAO_DEEPKS_H
 #define LCAO_DEEPKS_H
 
+#include "source_base/matrix.h"
+
+#include <vector>
+
+#ifdef __MLALGO
+#include <torch/types.h>
+#endif
+
+struct DeePKSForceStressLabels
+{
+#ifdef __MLALGO
+    int des_per_atom = 0;
+    std::vector<ModuleBase::matrix> force;
+    std::vector<ModuleBase::matrix> stress;
+    torch::Tensor force_operator;
+    torch::Tensor stress_operator;
+    torch::Tensor force_metric;
+    torch::Tensor stress_metric;
+#endif
+};
+
 #ifdef __MLALGO
 
 #include "deepks_basic.h"
 #include "deepks_param.h"
 #include "deepks_vdelta.h"
 #include "source_base/complexmatrix.h"
-#include "source_base/matrix.h"
 #include "source_basis/module_ao/orb_read.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_basis/module_nao/two_center_integrator.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
+#include "source_estate/module_dm/dm_holder.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+
+#include <memory>
 
 #include <torch/script.h>
 #include <torch/torch.h>
@@ -51,6 +74,13 @@ class LCAO_Deepks
     /// Correction term to the Hamiltonian matrix: \f$\langle\phi|V_\delta|\phi\rangle\f$
     /// The first dimension is for k-points V_delta(k)
     std::vector<std::vector<T>> V_delta;
+
+    // Paired nspin=1 samples: [0] base, [1] target; real-space H and energies are in Ry.
+    module_dm::Setup_DM<T> pair_dm;
+    std::unique_ptr<hamilt::HContainer<double>> pair_hr[2];
+    double pair_energy[2] = {0.0, 0.0};
+    // Completed force/stress samples; empty outside a converged force/stress evaluation.
+    DeePKSForceStressLabels fs_labels;
 
     //-------------------
     // private variables
