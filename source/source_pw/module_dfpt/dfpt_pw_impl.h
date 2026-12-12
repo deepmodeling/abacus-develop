@@ -88,6 +88,7 @@ class DFPT_PW::Impl
 
   private:
     friend class DFPT_PW;
+    friend class DFPTResponseTest;
 
     // ----- initialisation helpers (dfpt_pw_init.cpp) -----
     void setup_q_list(UnitCell &ucell);

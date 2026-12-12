@@ -90,8 +90,9 @@ directly with the classified exit codes in `dfpt_exit_codes.h`
 (ground state 2, inner linear solve 3, outer response loop 4,
 missing/unverified data 5, publication integrity 6; contract violations
 keep the default exit 1). `grep WARNING_QUIT` lists every termination
-point. The quit banner prints the code so logs and tests consume the
-same contract; message text is human diagnostics only.
+point. The quit banner prints the code. Response death tests check
+for a normal nonzero exit and a stage diagnostic so a signal or an
+unrelated error cannot pass as the expected failure.
 
 ### Governance Exception
 

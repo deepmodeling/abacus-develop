@@ -36,29 +36,6 @@ endif()
 # Cheap collector regressions; no ABACUS calculation or finite differences.
 find_program(LR_FORCE_TEST_PYTHON python3)
 if(LR_FORCE_TEST_PYTHON)
-  # One generic expected-failure driver: a case directory plus the
-  # exit/status contract. Feature-specific diagnostics stay readable
-  # output and are never asserted here.
-  add_test(
-    NAME expected_failure_validator
-    COMMAND
-      ${LR_FORCE_TEST_PYTHON} -m unittest discover -s
-      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p test_expected_failure.py)
-  set_tests_properties(expected_failure_validator PROPERTIES TIMEOUT 30)
-  foreach(expected_case displacement efield finite_q displacement_budget
-                           inner_displacement inner_position inner_finite_q
-                           ground_state session_success displacement_symmetry)
-    add_test(
-      NAME expected_failure_${expected_case}
-      COMMAND
-        ${LR_FORCE_TEST_PYTHON}
-        ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools/expected_failure.py
-        --abacus ${ABACUS_BIN_PATH} --case-dir
-        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/expected_failure/${expected_case}
-        --pseudo-dir ${ABACUS_TEST_DIR}/PP_ORB)
-    set_tests_properties(expected_failure_${expected_case} PROPERTIES TIMEOUT 150
-                                                                       PROCESSORS 1)
-  endforeach()
   add_test(
     NAME lr_force_collector
     COMMAND

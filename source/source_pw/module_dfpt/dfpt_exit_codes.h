@@ -6,9 +6,8 @@ namespace ModuleDFPT
 
 /// Exit codes for DFPT response failures, passed as the `ret` value of
 /// ModuleBase::WARNING_QUIT. The code is the shared contract consumed by
-/// the process exit status, the quit banner (EXIT CODE line) and the
-/// generic expected-failure driver; message text is human diagnostics
-/// only. Programming-contract violations (internal invariants, session
+/// the process exit status and the quit banner (EXIT CODE line).
+/// Programming-contract violations (internal invariants, session
 /// wiring) keep the project default exit code 1.
 namespace DFPT_EXIT
 {

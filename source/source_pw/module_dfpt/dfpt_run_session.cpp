@@ -339,6 +339,12 @@ void DFPT_RunSession::commit(int nq, bool write_dyn)
         ModuleBase::WARNING_QUIT(
             "DFPT_RunSession", "Cannot commit DFPT Complete status after product publication", DFPT_EXIT::PUBLICATION);
     }
+    // Report the public paths only after the whole generation is complete.
+    // The writer's earlier diagnostics refer to temporary staging paths.
+    for (const std::string &name : products)
+    {
+        std::cout << " DFPT_Write_Dyn: wrote " << output_directory_ << "/" << name << std::endl;
+    }
     state_ = State::Complete;
     // The generation is published; later fatal quits no longer touch it.
     ModuleBase::clear_quit_hook();

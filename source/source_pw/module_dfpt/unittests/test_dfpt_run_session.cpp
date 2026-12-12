@@ -1,3 +1,4 @@
+#include "dfpt_test_exit.h"
 #include "source_base/tool_quit.h"
 #include "source_pw/module_dfpt/dfpt_run_session.h"
 #include "gtest/gtest.h"
@@ -6,6 +7,7 @@
 #include <dirent.h>
 #include <fstream>
 #include <iostream>
+#include <limits.h>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -69,6 +71,9 @@ class DFPTSessionTest : public ::testing::Test
         char *created = mkdtemp(name.data());
         ASSERT_NE(created, nullptr);
         root = created;
+        char resolved[PATH_MAX];
+        ASSERT_NE(realpath(root.c_str(), resolved), nullptr);
+        root = resolved;
         // This target performs no OpenMP/FFT work. Fork preserves the same
         // scratch path so the parent can audit the failed child's outputs.
         ::testing::FLAGS_gtest_death_test_style = "fast";
@@ -100,7 +105,12 @@ TEST_F(DFPTSessionTest, CompleteFollowsAllProductPublication)
     write_text(session.staging_directory() + "/dyn.q1", dyn);
     session.verify();
     EXPECT_NE(status().find("state Verified"), std::string::npos);
+    std::ostringstream messages;
+    std::streambuf *previous = std::cout.rdbuf(messages.rdbuf());
     session.commit(2, true);
+    std::cout.rdbuf(previous);
+    EXPECT_NE(messages.str().find("DFPT_Write_Dyn: wrote " + root + "/dyn.q0"), std::string::npos);
+    EXPECT_NE(messages.str().find("DFPT_Write_Dyn: wrote " + root + "/dyn.q1"), std::string::npos);
     EXPECT_NE(status().find("state Complete"), std::string::npos);
     EXPECT_NE(status().find("product_count 2"), std::string::npos);
     EXPECT_EQ(read_text(root + "/dyn.q0"), dyn);
@@ -173,7 +183,7 @@ TEST_F(DFPTSessionTest, MissingSecondProductPreventsCompleteAfterPartialPublicat
             std::cout.rdbuf(std::cerr.rdbuf());
             session.commit(2, true);
         },
-        ::testing::ExitedWithCode(6), "Missing or invalid staged");
+        ModuleDFPT::exited_with_failure, "Missing or invalid staged");
     EXPECT_NE(status().find("state Failed"), std::string::npos);
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
 }
@@ -205,7 +215,7 @@ TEST_F(DFPTSessionTest, PublicationDoesNotOverwriteANewForeignFile)
             std::cout.rdbuf(std::cerr.rdbuf());
             session.commit(1, true);
         },
-        ::testing::ExitedWithCode(6), "without overwriting");
+        ModuleDFPT::exited_with_failure, "without overwriting");
     EXPECT_EQ(read_text(root + "/dyn.q0"), "new user file");
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
 }

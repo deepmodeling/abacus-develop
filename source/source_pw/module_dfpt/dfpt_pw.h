@@ -211,6 +211,7 @@ class DFPT_PW
     int get_myrank() const;
 
   private:
+    friend class DFPTResponseTest;
     std::unique_ptr<Impl> pimpl_;
 };
 

@@ -264,12 +264,7 @@ void ESolver_DFPT_PW::runner(BaseCell &basecell, const int istep)
     if (!gs_done_)
     {
         run_gs(ucell);
-        if (!this->conv_esolver)
-        {
-            ModuleBase::WARNING_QUIT(
-                "ESolver_DFPT_PW", "DFPT response requires a converged ground state",
-                ModuleDFPT::DFPT_EXIT::GROUND_STATE);
-        }
+        ModuleDFPT::validate_scf_convergence(this->conv_esolver);
         gs_done_ = true;
     }
 
