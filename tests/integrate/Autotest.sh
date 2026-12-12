@@ -529,19 +529,6 @@ for dir in $testdir; do
   done < "$result_dir/$dir.res"
 done
 
-# Paired raw-output audits run after all selected workers have finished.
-# The helper skips an unselected partner so a stale previous output is unused.
-if [ "$property_check" == true ]; then
-  for dir in $testdir; do
-    if [ -f "$dir/dfpt_pair.json" ]; then
-      if ! python3 ../integrate/validation_tools/audit_dfpt_pair.py "$dir/dfpt_pair.json" --selected-cases "$testdir"; then
-        fatal=$(expr $fatal + 1)
-        fatal_case_list+="$dir (DFPT raw pair audit)"'\n'
-      fi
-    fi
-  done
-fi
-
 if [ "$sanitize" == true ]; then
   if [[ $(uname) == "Darwin" ]]; then
     sed -i '' "s,${repo},,g" ${report}

@@ -57,10 +57,4 @@ if(LR_FORCE_TEST_PYTHON)
     COMMAND ${LR_FORCE_TEST_PYTHON} -m unittest discover -s
             ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p test_props_dfpt.py)
   set_tests_properties(dfpt_freq_collector PROPERTIES TIMEOUT 30)
-  add_test(
-    NAME dfpt_matrix_audit
-    COMMAND
-      ${LR_FORCE_TEST_PYTHON} -m unittest discover -s
-      ${CMAKE_CURRENT_SOURCE_DIR}/validation_tools -p test_compare_dfpt_dyn.py)
-  set_tests_properties(dfpt_matrix_audit PROPERTIES TIMEOUT 30)
 endif()

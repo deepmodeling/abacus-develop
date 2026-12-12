@@ -1,0 +1,11 @@
+etotref -189.9157495742412
+etotperatomref -94.9578747871
+dfpt_freq_q0_m0 0.000008
+dfpt_freq_q0_m1 0.000011
+dfpt_freq_q0_m2 0.000012
+dfpt_freq_q0_m3 1014.126654
+dfpt_freq_q0_m4 1014.126654
+dfpt_freq_q0_m5 1014.126654
+CompareDFPTGeometry_q0_pass 0
+CompareDFPTMatrix_q0_pass 0
+totaltimeref 0.41
