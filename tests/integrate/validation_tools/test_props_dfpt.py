@@ -159,172 +159,98 @@ class DFPTFrequencyCollectorTest(unittest.TestCase):
 
 
 class DFPTComponentCollectorTest(unittest.TestCase):
+    # One atom suffices to distinguish a Hermitian matrix from its isospectral conjugate.
+    dyn = ("Dynamical matrix file\nABACUS DFPT output\n1 1 0 1 0 0 0 0 0\n"
+           "Basis vectors\n1 0 0\n0 1 0\n0 0 1\n1 'Si' 20\n1 1 0 0 0\n"
+           "Dynamical  Matrix in cartesian axes\nq = ( 0 0 0 )\n1 1\n"
+           "1 0 0 0.2 0 0\n0 -0.2 2 0 0 0\n0 0 0 0 3 0\n"
+           "Dielectric Tensor:\n2 0 0\n0 2 0\n0 0 2\n"
+           "Effective Charges E-U: Z_{alpha}{s,beta}\natom # 1\n1 0 0\n0 1 0\n0 0 1\n")
+    log = (LOG_HEADER.replace("Si      2", "Si      1") + "".join(GOOD_FREQ_BLOCK.splitlines(True)[:4])
+           + "DFPT_Write_Dyn: wrote OUT.autotest//dyn.q0\n"
+           "DFPT displacement orbit iter=1\nDFPT efield orbit iter=1\n")
+    scf = "#SCF IS CONVERGED#\nnkstot = 2\nNumber of irreducible k-points = 1\n"
+
     def setUp(self):
-        self.scratch = tempfile.TemporaryDirectory(prefix="abacus-dfpt-components-")
-        self.addCleanup(self.scratch.cleanup)
-        self.case = Path(self.scratch.name)
-        self.out = self.case / "OUT.autotest"
-        self.out.mkdir()
-        (self.case / "INPUT").write_text("esolver_type dfpt\ndfpt_compute_q0 true\n")
-        (self.out / "warning.log").write_text("")
-        (self.out / "running_scf.log").write_text("#SCF IS CONVERGED#\n")
-        self.log = LOG_HEADER + GOOD_FREQ_BLOCK + " DFPT_Write_Dyn: wrote OUT.autotest//dyn.q0\n"
-        self.dyn = self.make_dyn()
-        (self.out / "dyn.q0").write_text(self.dyn)
-        geometry = (
-            "ntype 1\nnat 2\nalat_bohr 1.0000000000000000e+00\n"
-            "lattice 1 1.0000000000000000e+00 0.0000000000000000e+00 0.0000000000000000e+00\n"
-            "lattice 2 0.0000000000000000e+00 1.0000000000000000e+00 0.0000000000000000e+00\n"
-            "lattice 3 0.0000000000000000e+00 0.0000000000000000e+00 1.0000000000000000e+00\n"
-            "species 1 Si 2.0000000000000000e+01\n"
-            "atom 1 1 0.0000000000000000e+00 0.0000000000000000e+00 0.0000000000000000e+00\n"
-            "atom 2 1 2.5000000000000000e-01 2.5000000000000000e-01 2.5000000000000000e-01\n"
-            "q_2pi_over_alat 0.0000000000000000e+00 0.0000000000000000e+00 0.0000000000000000e+00\n"
-        )
-        matrix = ""
-        for atom in (1, 2):
-            for partner in (1, 2):
-                for i in (1, 2, 3):
-                    for j in (1, 2, 3):
-                        real, imag = self.element(atom, i, partner, j)
-                        matrix += f"{atom} {i} {partner} {j} {real:.16e} {imag:.16e}\n"
-        dielectric = "".join(f"{i} {j} {float(2 if i == j else 0):.16e}\n"
-                             for i in (1, 2, 3) for j in (1, 2, 3))
-        born = "".join(f"{atom} {i} {j} {float((1 if atom == 1 else -1) if i == j else 0):.16e}\n"
-                       for atom in (1, 2) for i in (1, 2, 3) for j in (1, 2, 3))
-        for kind, text in (("geometry", geometry), ("force_constants", matrix),
-                           ("dielectric", dielectric), ("born", born)):
-            (self.case / ("dfpt_" + kind + ".q0.ref")).write_text(text)
-        (self.case / "result.ref").write_text(
-            "CompareDFPTGeometry_q0_pass 0\nCompareDFPTMatrix_q0_pass 0\n"
-            "CompareDFPTDielectric_q0_pass 0\nCompareDFPTBorn_q0_pass 0\n")
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.case = Path(scratch.name)
+        (self.case / "OUT.autotest").mkdir()
+        self.files = {
+            "INPUT": "esolver_type dfpt\nsymmetry 1\ndfpt_compute_q0 true\n",
+            "log.txt": self.log, "OUT.autotest/dyn.q0": self.dyn,
+            "OUT.autotest/running_scf.log": self.scf, "OUT.autotest/warning.log": "",
+            "result.ref": "CompareDFPTMatrix_q0_pass 0\n",
+        }
+        geometry = ("ntype 1\nnat 1\nalat_bohr 1\nlattice 1 1 0 0\nlattice 2 0 1 0\n"
+                    "lattice 3 0 0 1\nspecies 1 Si 20\natom 1 1 0 0 0\nq_2pi_over_alat 0 0 0\n")
+        tables = dict(geometry=geometry, force_constants="", dielectric="", born="")
+        for i in (1, 2, 3):
+            for j in (1, 2, 3):
+                imag = {(1, 2): 0.2, (2, 1): -0.2}.get((i, j), 0)
+                tables["force_constants"] += f"1 {i} 1 {j} {i if i == j else 0} {imag}\n"
+                tables["dielectric"] += f"{i} {j} {2 if i == j else 0}\n"
+                tables["born"] += f"1 {i} {j} {int(i == j)}\n"
+        for name, rows in tables.items():
+            (self.case / f"dfpt_{name}.q0.ref").write_text(f"# {name}\n# columns\n" + rows)
 
-    @staticmethod
-    def element(atom, i, partner, j):
-        index = 3 * (atom - 1) + i
-        other = 3 * (partner - 1) + j
-        return (float(index) if index == other else 0.1,
-                0.0 if index == other else (0.2 if index < other else -0.2))
-
-    def make_dyn(self):
-        text = ("Dynamical matrix file\nABACUS DFPT output\n"
-                "1 2 0 1 0 0 0 0 0\nBasis vectors\n1 0 0\n0 1 0\n0 0 1\n"
-                "1 'Si' 20\n1 1 0 0 0\n2 1 0.25 0.25 0.25\n"
-                "Dynamical  Matrix in cartesian axes\nq = ( 0 0 0 )\n")
-        for atom in (1, 2):
-            for partner in (1, 2):
-                text += f"{atom} {partner}\n"
-                for i in (1, 2, 3):
-                    text += " ".join(f"{value:.16e}" for j in (1, 2, 3)
-                                     for value in self.element(atom, i, partner, j)) + "\n"
-        text += "Dielectric Tensor:\n2 0 0\n0 2 0\n0 0 2\nEffective Charges E-U: Z_{alpha}{s,beta}\n"
-        text += "atom # 1\n1 0 0\n0 1 0\n0 0 1\natom # 2\n-1 0 0\n0 -1 0\n0 0 -1\n"
-        return text
-
-    def collect(self, destination="result.out"):
-        (self.case / "log.txt").write_text(self.log)
+    def collect(self, change=None, dest="result.out"):
+        files = self.files.copy()
+        if change:
+            name, old, new = change
+            self.assertIn(old, files[name])
+            files[name] = files[name].replace(old, new, 1)
+        for name, text in files.items():
+            (self.case / name).write_text(text)
         command = ('source "$1"; source "$2"; esolver_type=dfpt; '
                    'props_result_file="$3"; > "$props_result_file"; run_dfpt_props log.txt')
         result = subprocess.run(
-            ["bash", "-c", command, "component-test", str(TOOLS / "props_common.sh"),
-             str(TOOLS / "props_dfpt.sh"), destination],
-            cwd=self.case, capture_output=True, text=True, check=False)
-        path = self.case / destination
+            ["bash", "-c", command, "test", TOOLS / "props_common.sh", TOOLS / "props_dfpt.sh", dest],
+            cwd=self.case, capture_output=True, text=True)
+        path = self.case / dest
         return result, path.read_text() if path.exists() else ""
 
-    def assert_rejected(self):
-        result, text = self.collect()
-        self.assertTrue(result.returncode != 0 or "_pass 1" in text,
-                        result.stdout + result.stderr + text)
-
-    def test_complete_matrix_and_tensors_pass(self):
+    def test_complete_polar_output(self):
         result, text = self.collect()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(text.count("_pass 0"), 4)
 
-    def test_isospectral_conjugation_is_rejected(self):
-        # Conjugating a Hermitian matrix keeps its spectrum and changes
-        # its off-diagonal imaginary components. Signs must be checked.
-        path = self.out / "dyn.q0"
-        text = path.read_text().replace("2.0000000000000001e-01", "-2.0000000000000001e-01")
-        text = text.replace("--2.0000000000000001e-01", "2.0000000000000001e-01")
-        path.write_text(text)
-        self.assert_rejected()
+    def test_component_changes(self):
+        for key, old, new in (
+            ("Matrix", "0.2 0 0\n0 -0.2", "-0.2 0 0\n0 0.2"),
+            ("Matrix", "0 -0.2", "0 nan"),
+            ("Geometry", "'Si' 20", "'Si' 21"),
+            ("Geometry", "q = ( 0 0 0 )", "q = ( 0 0 1 )"),
+            ("Dielectric", "0 2 0\n", "0 2 0.1\n"),
+            ("Born", "atom # 1\n1", "atom # 1\n-1"),
+        ):
+            with self.subTest(old=old):
+                _, text = self.collect(("OUT.autotest/dyn.q0", old, new))
+                self.assertIn(f"CompareDFPT{key}_q0_pass 1", text)
 
-    def test_missing_matrix_row_is_rejected(self):
-        (self.out / "dyn.q0").write_text(self.dyn.replace("1 1\n", "", 1))
-        self.assert_rejected()
+    def test_incomplete_run_or_invalid_layout(self):
+        dyn, scf = "OUT.autotest/dyn.q0", "OUT.autotest/running_scf.log"
+        for change in (
+            (dyn, "0 0 0 0 3 0\n", ""), (dyn, "\n1 1\n", "\n1 1\n1 1\n"),
+            (dyn, "Effective Charges", "Missing"), (dyn, self.dyn, self.dyn + "extra\n"),
+            ("log.txt", "DFPT_Write_Dyn", ""), ("log.txt", "OUT.autotest", "old"),
+            ("log.txt", "DFPT efield", ""), ("log.txt", "DFPT displacement", ""),
+            (scf, "#SCF IS CONVERGED#", ""), (scf, "nkstot = 2", "nkstot = 1"),
+            ("OUT.autotest/warning.log", "", "DFPT disp NOT converged"),
+            ("INPUT", "symmetry", "dfpt_loto true\nsymmetry"),
+        ):
+            with self.subTest(change=change):
+                result, _ = self.collect(change, "result.ref.new")
+                self.assertNotEqual(result.returncode, 0)
 
-    def test_duplicate_atom_block_is_rejected(self):
-        (self.out / "dyn.q0").write_text(self.dyn.replace("1 2\n", "1 1\n", 1))
-        self.assert_rejected()
-
-    def test_changed_geometry_is_rejected(self):
-        (self.out / "dyn.q0").write_text(self.dyn.replace("2 1 0.25 0.25 0.25", "2 1 0.5 0.25 0.25"))
-        self.assert_rejected()
-
-    def test_nonfinite_matrix_is_rejected(self):
-        (self.out / "dyn.q0").write_text(self.dyn.replace("1.0000000000000000e+00", "nan", 1))
-        self.assert_rejected()
-
-    def test_missing_born_tensor_is_rejected(self):
-        (self.out / "dyn.q0").write_text(self.dyn.split("Effective Charges")[0])
-        self.assert_rejected()
-
-    def test_deleted_reference_does_not_disable_the_check(self):
-        for ref in self.case.glob("dfpt_*.ref"):
-            ref.unlink()
-        self.assert_rejected()
-
-    def test_retained_dyn_without_current_write_record_is_rejected(self):
-        self.log = LOG_HEADER + GOOD_FREQ_BLOCK
-        self.assert_rejected()
-
-    def test_write_record_for_another_path_is_rejected(self):
-        self.log = self.log.replace("OUT.autotest//dyn.q0", "old/dyn.q0")
-        self.assert_rejected()
-
-    def test_missing_ground_state_convergence_is_rejected(self):
-        (self.out / "running_scf.log").write_text("")
-        self.assert_rejected()
-
-    def test_nonconverged_output_is_rejected(self):
-        self.log += "DFPT disp NOT converged (max_iter reached)\n"
-        self.assert_rejected()
-
-    def test_wrong_q_and_trailing_data_are_rejected(self):
-        for invalid in (self.dyn.replace("q = ( 0 0 0 )", "q = ( 0 0 0.5 )"),
-                        self.dyn + "1 1 0\n"):
-            (self.out / "dyn.q0").write_text(invalid)
-            self.assert_rejected()
-
-    def test_changed_polar_components_are_rejected(self):
-        for invalid in (self.dyn.replace("2 0 0\n0 2 0", "2 0 0.1\n0 2 0"),
-                        self.dyn.replace("-1 0 0\n0 -1 0", "-1 0 0\n0 1 0")):
-            (self.out / "dyn.q0").write_text(invalid)
-            self.assert_rejected()
-
-    def test_missing_requested_loto_fails_reference_generation(self):
-        (self.case / "INPUT").write_text("dfpt_loto true\n")
-        result, _ = self.collect("result.ref.new")
+    def test_missing_tables_cannot_disable_comparison(self):
+        for path in self.case.glob("dfpt_*.ref"):
+            path.unlink()
+        result, _ = self.collect()
         self.assertNotEqual(result.returncode, 0)
 
-    def test_missing_or_ineffective_k_reduction_is_rejected(self):
-        with (self.case / "result.ref").open("a") as ref:
-            ref.write("nksibzref 1\n")
-        running = self.out / "running_scf.log"
-        running.write_text("#SCF IS CONVERGED#\nnkstot = 2\nNumber of irreducible k-points = 1\n")
-        self.assert_rejected()
-        self.log += "DFPT displacement orbit iter=1\nDFPT efield orbit iter=1\n"
-        result, text = self.collect()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(text.count("_pass 0"), 4)
-        running.write_text("#SCF IS CONVERGED#\nnkstot = 1\nNumber of irreducible k-points = 1\n")
-        self.assert_rejected()
-
-    def test_failed_reference_generation_removes_partial_result(self):
-        (self.out / "dyn.q0").write_text(self.dyn.replace("2 1 0.25 0.25 0.25", "2 1 0.5 0.25 0.25"))
-        result, text = self.collect("result.ref.new")
+    def test_failed_comparison_cannot_become_a_reference(self):
+        result, _ = self.collect(("OUT.autotest/dyn.q0", "0 -0.2", "0 0.2"), "result.ref.new")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.case / "result.ref.new").exists())
 

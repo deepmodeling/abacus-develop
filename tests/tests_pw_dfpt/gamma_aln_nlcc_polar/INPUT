@@ -7,8 +7,8 @@ ntype                 2
 nbands                6
 symmetry              1
 pseudo_dir            ../../PP_ORB
-ecutwfc               5
-ecutrho               20
+ecutwfc               3
+ecutrho               12
 scf_thr               1e-12
 scf_nmax              100
 smearing_method       fixed

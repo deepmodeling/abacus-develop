@@ -1,3 +1,5 @@
+# Raw force constants before ASR and LO-TO corrections (Ry/bohr^2)
+# atom_i  direction_i  atom_j  direction_j  real  imaginary
 1 1 1 1 5.6987670237e-01 1.0559371607e-16
 1 1 1 2 -6.9215847742e-16 -2.7138687476e-18
 1 1 1 3 1.5580379181e-12 -9.1313155207e-17

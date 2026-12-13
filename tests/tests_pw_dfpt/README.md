@@ -1,7 +1,7 @@
 # PW DFPT Gamma regressions
 
-Run `ctest --test-dir build -V -R '^test_pw_dfpt$'` from the repository root.
-For one case, enter `tests/test_pw_dfpt` and run
+Run `ctest --test-dir build -V -R '^tests_pw_dfpt$'` from the repository root.
+For one case, enter `tests/tests_pw_dfpt` and run
 
 ```bash
 OPENBLAS_NUM_THREADS=1 bash ../integrate/Autotest.sh \
@@ -16,13 +16,13 @@ inputs and references and the shared pseudopotential directory.
 | gamma_si_full | Gamma only, full list | Displacements, crystal ASR, raw force constants |
 | gamma_si_aniso_full | Two X points, full list | Tetragonal strain splits the optical triplet into a doublet and a singlet |
 | gamma_si_aniso_reduced | Same two X points, one representative | Joint response and the same full-list matrix |
-| gamma_bn_nlcc_polar | Three X points, one representative | B NLCC, position and electric-field responses, dielectric and Born tensors, LO–TO splitting |
+| gamma_aln_nlcc_polar | Three X points, one representative | Al NLCC, position and electric-field responses, dielectric and Born tensors, LO–TO splitting |
 
 All four cases use two atoms, six bands, an 8 × 8 × 8 FFT grid and a single
 Gamma perturbation. The explicit X lists are complete stars for the respective
-cells. Cutoffs are 2.5/10 Ry for cubic Si, 2.25/9 Ry for strained Si and 5/20 Ry
-for BN. These coarse samples exercise code paths. Their frequencies and
-effective charges are unsuitable for material predictions. BN leaves ASR off.
+cells. Cutoffs are 2.5/10 Ry for cubic Si, 2.25/9 Ry for strained Si and 3/12 Ry
+for AlN. These coarse samples exercise code paths. Their frequencies and
+effective charges are unsuitable for material predictions. AlN leaves ASR off.
 
 ## Reference convention
 

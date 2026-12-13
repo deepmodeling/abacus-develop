@@ -1,3 +1,5 @@
+# DFPT cell, species, atomic positions and phonon wavevector
+# tag  values (lattice i x y z, species i label mass_Ry, atom i species x y z, q x y z)
 ntype 1
 nat 2
 alat_bohr 1.8897261255e+00

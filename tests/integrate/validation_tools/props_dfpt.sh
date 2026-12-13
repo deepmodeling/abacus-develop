@@ -120,196 +120,142 @@ run_dfpt_props() {
     fi
   fi
 
-  # Matrix references opt a case into full component checks. Expected keys
-  # also opt in, so a deleted reference cannot silently disable a check.
-  if compgen -G 'dfpt_*.q*.ref' >/dev/null ||
-    { [ -f result.ref ] && grep -q '^CompareDFPT' result.ref; }; then
-    if ! python3 - "$dfpt_log" "$props_result_file" <<'PY'
-import math
-import os
+  # Old frequency-only cases have neither component files nor comparison keys.
+  if ! compgen -G 'dfpt_*.q*.ref' >/dev/null &&
+    ! { [ -f result.ref ] && grep -q '^CompareDFPT' result.ref; }; then
+    return 0
+  fi
+
+  # Read the writer's ordered blocks once. CompareFile handles the values,
+  # signs, indices and dimensions against the independent full-list tables.
+  python3 - "$dfpt_log" "$props_result_file" <<'PY' || return 1
 from pathlib import Path
+import os
 import re
 import sys
 
-try:
-    log = Path(sys.argv[1]).read_text()
-    properties = Path(sys.argv[2]).read_text()
-    qindices = sorted(set(int(q) for q in re.findall(r'^dfpt_freq_q(\d+)_m', properties, re.M)))
-    expected = Path('result.ref').read_text() if Path('result.ref').exists() else ''
-    required = set(int(q) for q in re.findall(r'^CompareDFPT\w+_q(\d+)_pass', expected, re.M))
-    for reference in Path('.').glob('dfpt_*.q*.ref'):
-        match = re.fullmatch(r'dfpt_(geometry|force_constants|dielectric|born)\.q(\d+)\.ref', reference.name)
-        if match is None:
-            raise ValueError('unrecognized DFPT reference: ' + reference.name)
-        required.add(int(match[2]))
-    if required != set(qindices):
-        raise ValueError('reference and frequency q sets differ')
-    warning = Path('OUT.autotest/warning.log')
-    if not warning.is_file():
-        raise ValueError('missing current warning.log')
-    failures = (r'NOT\s+converged|did not converge|WARNING_QUIT|not insulating|write error|'
-                r'convergence has NOT been achieved|DFPT response failure:|Unverified DFPT response')
-    if re.search(failures, log + '\n' + warning.read_text(), re.I):
-        raise ValueError('unconverged calculation cannot provide matrix references')
-    written = {os.path.abspath(path) for path in re.findall(r'DFPT_Write_Dyn: wrote (\S+)', log)}
-    parameters = {}
-    for line in Path('INPUT').read_text().splitlines():
-        fields = line.split('#', 1)[0].split()
-        if len(fields) >= 2:
-            parameters[fields[0].lower()] = fields[1].lower()
-    polar_requested = parameters.get('dfpt_compute_q0') in ('true', '1', 't')
-    loto_requested = parameters.get('dfpt_loto') in ('true', '1', 't')
-    # A symmetry-reduced regression must still exercise partner completion.
-    running = Path('OUT.autotest/running_scf.log').read_text()
-    if '#SCF IS CONVERGED#' not in running:
-        raise ValueError('missing ground-state convergence record')
-    if re.search(r'^nksibzref ', expected, re.M) or parameters.get('symmetry') == '1':
-        full = re.search(r'nkstot\s*=\s*(\d+)', running)
-        ibz = re.search(r'Number of irreducible k-points\s*=\s*(\d+)', running)
-        if not full or not ibz or not 0 < int(ibz[1]) < int(full[1]):
-            raise ValueError('missing k-point reduction')
-        if 'DFPT displacement orbit iter=' not in log or (polar_requested and 'DFPT efield orbit iter=' not in log):
-            raise ValueError('missing coupled Gamma response')
+out = Path('OUT.autotest')
+log, props = (Path(arg).read_text() for arg in sys.argv[1:])
+ref = Path('result.ref').read_text() if Path('result.ref').exists() else ''
+running = (out / 'running_scf.log').read_text()
+inputs = dict(re.findall(r'^\s*(\w+)[ \t]+([^#\s]+)', Path('INPUT').read_text().lower(), re.M))
+polar = inputs.get('dfpt_compute_q0') in ('true', '1', 't')
+loto = inputs.get('dfpt_loto') in ('true', '1', 't')
 
-    def numbers(line, count):
-        fields = line.split()
-        values = [float(field) for field in fields]
-        if len(values) != count or not all(math.isfinite(value) for value in values):
-            raise ValueError('malformed or nonfinite numeric row: ' + line)
-        return values
+def require(ok, reason):
+    if not ok:
+        sys.exit('ERROR: DFPT components: ' + reason)
 
-    def row(*values):
-        return ' '.join(format(value, '.16e') if isinstance(value, float) else str(value)
-                        for value in values) + '\n'
+failures = (r'NOT\s+converged|did not converge|WARNING_QUIT|not insulating|write error|'
+            r'convergence has NOT been achieved|DFPT response failure:|Unverified DFPT response')
+require('#SCF IS CONVERGED#' in running and
+        not re.search(failures, log + '\n' + (out / 'warning.log').read_text(), re.I), 'unconverged run')
+if inputs.get('symmetry') == '1' or 'nksibzref ' in ref:
+    total = re.search(r'nkstot\s*=\s*(\d+)', running)
+    ibz = re.search(r'Number of irreducible k-points\s*=\s*(\d+)', running)
+    require(ibz and total and 0 < int(ibz[1]) < int(total[1]), 'missing k-point reduction')
+    require('DFPT displacement orbit iter=' in log and
+            (not polar or 'DFPT efield orbit iter=' in log), 'missing coupled response')
 
-    for iq in qindices:
-        path = Path('OUT.autotest') / ('dyn.q' + str(iq))
-        if path.is_symlink() or not path.is_file() or os.path.abspath(path) not in written:
-            raise ValueError('missing current write record for ' + str(path))
-        lines = [line.strip() for line in path.read_text().splitlines() if line.strip()]
-        if len(lines) < 8 or lines[0] != 'Dynamical matrix file' or not lines[1].startswith('ABACUS DFPT output'):
-            raise ValueError('unrecognized ABACUS dyn header')
-        header = numbers(lines[2], 9)
-        ntype, nat = int(header[0]), int(header[1])
-        if header[0] != ntype or header[1] != nat or min(ntype, nat) < 1 or header[2] != 0 or header[3] <= 0:
-            raise ValueError('invalid atom count or cell header')
-        modes = len(re.findall(r'^dfpt_freq_q' + str(iq) + r'_m\d+ ', properties, re.M))
-        if modes != 3 * nat or lines[3] != 'Basis vectors':
-            raise ValueError('dyn and frequency dimensions differ')
-        geometry = row('ntype', ntype) + row('nat', nat) + row('alat_bohr', header[3])
-        for i in range(3):
-            geometry += row('lattice', i + 1, *numbers(lines[4 + i], 3))
-        cursor = 7
-        for it in range(1, ntype + 1):
-            match = re.fullmatch(r"(\d+)\s+'([^']+)'\s+(\S+)", lines[cursor])
-            if match is None or int(match[1]) != it:
-                raise ValueError('invalid species table')
-            mass = numbers(match[3], 1)[0]
-            if mass <= 0:
-                raise ValueError('invalid species mass')
-            geometry += row('species', it, match[2], mass)
-            cursor += 1
-        for atom in range(1, nat + 1):
-            values = numbers(lines[cursor], 5)
-            species = int(values[1])
-            if values[0] != atom or values[1] != species or not 1 <= species <= ntype:
-                raise ValueError('invalid atom order or species index')
-            geometry += row('atom', atom, species, *values[2:])
-            cursor += 1
-        if ' '.join(lines[cursor].split()) != 'Dynamical Matrix in cartesian axes':
-            raise ValueError('missing matrix section')
-        match = re.fullmatch(r'q\s*=\s*\(([^)]+)\)', lines[cursor + 1])
-        if match is None:
-            raise ValueError('missing Cartesian q')
-        q = numbers(match[1], 3)
-        geometry += row('q_2pi_over_alat', *q)
-        cursor += 2
-        matrix = ''
-        for atom in range(1, nat + 1):
-            for partner in range(1, nat + 1):
-                if lines[cursor].split() != [str(atom), str(partner)]:
-                    raise ValueError('missing, repeated or reordered atom block')
-                cursor += 1
-                for i in range(1, 4):
-                    values = numbers(lines[cursor], 6)
-                    for j in range(1, 4):
-                        matrix += row(atom, i, partner, j, values[2*j-2], values[2*j-1])
-                    cursor += 1
-        data = {'geometry': geometry, 'force_constants': matrix}
-        tensor_reference = any(Path('dfpt_' + kind + '.q' + str(iq) + '.ref').exists()
-                               for kind in ('dielectric', 'born'))
-        tensor_key = re.search(r'^CompareDFPT(?:Dielectric|Born)_q' + str(iq) + r'_pass', expected, re.M)
-        gamma = max(abs(value) for value in q) < 1e-8
-        if gamma and loto_requested and 'dfpt_loto_q' + str(iq) + '_m0 ' not in properties:
-            raise ValueError('missing requested LO-TO spectrum')
-        polar = (polar_requested or loto_requested) and gamma
-        if cursor < len(lines) or polar or tensor_reference or tensor_key:
-            if cursor >= len(lines) or lines[cursor] != 'Dielectric Tensor:':
-                raise ValueError('missing requested dielectric tensor')
-            cursor += 1
-            dielectric = ''
-            for i in range(1, 4):
-                for j, value in enumerate(numbers(lines[cursor], 3), 1):
-                    dielectric += row(i, j, value)
-                cursor += 1
-            if lines[cursor] != 'Effective Charges E-U: Z_{alpha}{s,beta}':
-                raise ValueError('missing requested Born tensors')
-            cursor += 1
-            born = ''
-            for atom in range(1, nat + 1):
-                if re.fullmatch(r'atom\s+#\s+' + str(atom), lines[cursor]) is None:
-                    raise ValueError('missing, repeated or reordered Born atom')
-                cursor += 1
-                for i in range(1, 4):
-                    for j, value in enumerate(numbers(lines[cursor], 3), 1):
-                        born += row(atom, i, j, value)
-                    cursor += 1
-            data.update(dielectric=dielectric, born=born)
-        if cursor != len(lines):
-            raise ValueError('unexpected trailing dyn data')
-        for kind, content in data.items():
-            if not Path('dfpt_' + kind + '.q' + str(iq) + '.ref').is_file():
-                raise ValueError('missing ' + kind + ' reference for q' + str(iq))
-        # Complete parsing precedes writes, so partial streams cannot compare.
-        for kind, content in data.items():
-            (path.parent / ('dfpt_' + kind + '.q' + str(iq) + '.out')).write_text(content)
-except (ValueError, OSError, IndexError) as error:
-    print('ERROR: DFPT component collection: ' + str(error), file=sys.stderr)
-    sys.exit(1)
+written = {os.path.abspath(p) for p in re.findall(r'DFPT_Write_Dyn: wrote (\S+)', log)}
+qs = set(re.findall(r'^dfpt_freq_q(\d+)_m0 ', props, re.M))
+expected = set(re.findall(r'^CompareDFPT\w+_q(\d+)_pass', ref, re.M))
+for path in Path('.').glob('dfpt_*.q*.ref'):
+    match = re.fullmatch(r'dfpt_(geometry|force_constants|dielectric|born)\.q(\d+)\.ref', path.name)
+    require(match, 'unknown reference ' + path.name)
+    expected.add(match[2])
+require(qs == expected, 'reference and frequency q sets differ')
+
+def read_dyn(iq):
+    path = out / f'dyn.q{iq}'
+    require(not path.is_symlink() and path.is_file() and os.path.abspath(path) in written,
+            'missing current write to ' + str(path))
+    lines = iter(' '.join(line.split()) for line in path.read_text().splitlines() if line.strip())
+
+    def take():
+        return next(lines, '')
+
+    def expect(label):
+        require(take() == label, f'{path}: expected {label}')
+
+    def tensor(indices, width=1):
+        for i in range(1, 4):
+            values = take().split()
+            require(len(values) == 3 * width, f'{path}: malformed tensor row')
+            for j in range(3):
+                start = width * j
+                yield indices.format(i, j + 1) + ' ' + ' '.join(values[start:start + width])
+
+    expect('Dynamical matrix file')
+    require(take().startswith('ABACUS DFPT output'), 'unknown dyn format')
+    header = take().split()
+    require(len(header) == 9 and header[2] == '0' and float(header[3]) > 0
+            and all(float(x) == 0 for x in header[4:]), 'expected explicit cell')
+    ntype, nat = map(int, header[:2])
+    modes = re.findall(fr'^dfpt_freq_q{iq}_m\d+ ', props, re.M)
+    require(0 < ntype <= nat and len(modes) == 3 * nat, 'dyn and spectrum dimensions differ')
+    geometry = [f'ntype {ntype}', f'nat {nat}', 'alat_bohr ' + header[3]]
+    expect('Basis vectors')
+    geometry.extend(f'lattice {i} {take()}' for i in range(1, 4))
+    geometry.extend('species ' + take().replace("'", '') for _ in range(ntype))
+    geometry.extend('atom ' + take() for _ in range(nat))
+    expect('Dynamical Matrix in cartesian axes')
+    q = re.fullmatch(r'q\s*=\s*\(([^)]+)\)', take())
+    require(q and len(q[1].split()) == 3, 'missing Cartesian q')
+    geometry.append('q_2pi_over_alat ' + q[1].strip())
+    data = {'geometry': geometry, 'force_constants': []}
+    atoms = range(1, nat + 1)
+    for a in atoms:
+        for b in atoms:
+            expect(f'{a} {b}')
+            data['force_constants'].extend(tensor(f'{a} {{}} {b} {{}}', width=2))
+
+    gamma = max(abs(float(v)) for v in q[1].split()) < 1e-8
+    if gamma and loto:
+        require(f'dfpt_loto_q{iq}_m0 ' in props, 'missing requested LO-TO spectrum')
+    section = take()
+    if section or (gamma and (polar or loto)) or re.search(fr'^CompareDFPT(?:Dielectric|Born)_q{iq}_', ref, re.M):
+        require(section == 'Dielectric Tensor:', 'missing dielectric tensor')
+        data.update(dielectric=list(tensor('{} {}')), born=[])
+        expect('Effective Charges E-U: Z_{alpha}{s,beta}')
+        for a in atoms:
+            expect(f'atom # {a}')
+            data['born'].extend(tensor(f'{a} {{}} {{}}'))
+        require(not take(), 'unexpected trailing dyn data')
+    return data
+
+for iq in sorted(qs):
+    tables = read_dyn(iq)
+    files = {f'dfpt_{kind}.q{iq}.ref' for kind in tables}
+    require(files == {p.name for p in Path('.').glob(f'dfpt_*.q{iq}.ref')}, 'missing or extra component table')
+    for kind, rows in tables.items():
+        stem = f'dfpt_{kind}.q{iq}'
+        # Carry over descriptive comments only. All data come from this run.
+        comments = [s for s in Path(stem + '.ref').read_text().splitlines() if s.startswith('#')]
+        (out / (stem + '.out')).write_text('\n'.join(comments + rows) + '\n')
 PY
-    then
-      return 1
-    fi
-    local iq kind key ref cal
-    for iq in $(sed -n 's/^dfpt_freq_q\([0-9]*\)_m0 .*/\1/p' "$props_result_file"); do
-      for kind in geometry force_constants dielectric born; do
-        ref="dfpt_${kind}.q${iq}.ref"
-        cal="OUT.autotest/dfpt_${kind}.q${iq}.out"
-        if [ ! -f "$ref" ]; then
-          continue
-        fi
-        case "$kind" in
-          geometry)
-            key="CompareDFPTGeometry_q${iq}_pass"
-            record_compare_result "$props_result_file" "$key" "$ref" "$cal" 8
-            ;;
-          force_constants)
-            key="CompareDFPTMatrix_q${iq}_pass"
-            record_compare_result "$props_result_file" "$key" "$ref" "$cal" 8 0 1 "" \
-              -col-tol 5 2e-7 1e-7 -col-tol 6 2e-7 1e-7
-            ;;
-          dielectric)
-            key="CompareDFPTDielectric_q${iq}_pass"
-            record_compare_result "$props_result_file" "$key" "$ref" "$cal" 8 0 1 "" \
-              -col-tol 3 2e-6 1e-6
-            ;;
-          born)
-            key="CompareDFPTBorn_q${iq}_pass"
-            record_compare_result "$props_result_file" "$key" "$ref" "$cal" 8 0 1 "" \
-              -col-tol 4 2e-6 1e-6
-            ;;
-        esac
-      done
-    done
-  fi
+
+  local ref stem key
+  local -a options
+  for ref in dfpt_*.q*.ref; do
+    stem=${ref%.ref}
+    options=()
+    case "$stem" in
+      dfpt_geometry.*) key=Geometry ;;
+      dfpt_force_constants.*)
+        key=Matrix
+        options=(-col-tol 5 2e-7 1e-7 -col-tol 6 2e-7 1e-7)
+        ;;
+      dfpt_dielectric.*)
+        key=Dielectric
+        options=(-col-tol 3 2e-6 1e-6)
+        ;;
+      dfpt_born.*)
+        key=Born
+        options=(-col-tol 4 2e-6 1e-6)
+        ;;
+    esac
+    record_compare_result "$props_result_file" "CompareDFPT${key}_${stem##*.}_pass" \
+      "$ref" "OUT.autotest/$stem.out" 8 0 1 "" "${options[@]}"
+  done
 }
