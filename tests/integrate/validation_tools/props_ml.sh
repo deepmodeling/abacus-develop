@@ -34,7 +34,7 @@ run_ml_rpa_props() {
     echo "Etot_without_rpa $Etot_without_rpa" >> $props_result_file
     rpa_outdir=$(get_input_key_value "rpa_outdir" "INPUT")
     if [ -z "$rpa_outdir" ]; then
-      rpa_outdir="./OUT.librpa"
+      rpa_outdir="OUT.autotest/librpa"
     fi
     rpa_outdir=${rpa_outdir%/}
     # Every "ref<name>" file of the case is compared with "<name>" in the

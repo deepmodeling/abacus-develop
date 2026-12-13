@@ -1804,12 +1804,18 @@ For more information, refer to the documentation of out_mat_r, out_hsr, out_mat_
         item.annotation = "output directory for librpa";
         item.category = "Output information";
         item.type = "String";
-        item.description = "The directory to save files for LibRPA.";
-        item.default_value = "\"OUT.librpa\"";
+        item.description = "The directory to save files for LibRPA. By default the files are written "
+                          "to the librpa directory of the ABACUS output directory (OUT.<suffix>/librpa/).";
+        item.default_value = "\"\"";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_string(input.rpa_outdir);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            // An empty value selects the librpa directory of the output directory.
+            if (para.input.rpa_outdir.empty())
+            {
+                para.input.rpa_outdir = "OUT." + para.input.suffix + "/librpa";
+            }
             para.input.rpa_outdir = to_dir(para.input.rpa_outdir);
         };
         this->add_item(item);
