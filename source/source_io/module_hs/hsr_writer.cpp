@@ -481,7 +481,6 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
                                   const hamilt::HContainer<TR>* sr,
                                   const UnitCell* ucell,
                                   const int precision,
-                                  const Parallel_Blkcyclic& paraV,
                                   const int writer_rank,
                                   const int out_app_flag,
                                   const bool gamma_only,
@@ -623,12 +622,12 @@ template void ModuleIO::write_hsr<std::complex<double>>(
 template void ModuleIO::write_hsr_compact<double>(
     const std::vector<hamilt::HContainer<double>*>&,
     const hamilt::HContainer<double>*,
-    const UnitCell*, const int, const Parallel_Blkcyclic&,
-    const int, const int, const bool, const int*, const int, const int,
+    const UnitCell*, const int, const int,
+    const int, const bool, const int*, const int, const int,
     const std::string&, const elecstate::Efermi&, std::ofstream&);
 template void ModuleIO::write_hsr_compact<std::complex<double>>(
     const std::vector<hamilt::HContainer<std::complex<double>>*>&,
     const hamilt::HContainer<std::complex<double>>*,
-    const UnitCell*, const int, const Parallel_Blkcyclic&,
-    const int, const int, const bool, const int*, const int, const int,
+    const UnitCell*, const int, const int,
+    const int, const bool, const int*, const int, const int,
     const std::string&, const elecstate::Efermi&, std::ofstream&);

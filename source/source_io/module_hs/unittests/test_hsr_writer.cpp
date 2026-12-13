@@ -707,7 +707,7 @@ TEST(HsrWriterIo, WriteHsrCompactWritesOnlyBlocksPresentInSR)
     std::vector<hamilt::HContainer<double>*> hr_vec(1, &hr);
     std::ofstream ofs_running_null;
     ModuleIO::write_hsr_compact(
-        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
+        hr_vec, &sr, &ucell, 8, my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
         ofs_running_null);
 
     if (my_rank == 0)
@@ -773,7 +773,7 @@ TEST(HsrWriterIo, WriteHsrCompactLeavesZeroWhenBlockMissingInHR)
     std::vector<hamilt::HContainer<double>*> hr_vec(1, &hr);
     std::ofstream ofs_running_null;
     ModuleIO::write_hsr_compact(
-        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
+        hr_vec, &sr, &ucell, 8, my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
         ofs_running_null);
 
     if (my_rank == 0)
@@ -829,7 +829,7 @@ TEST(HsrWriterIo, WriteHsrCompactSocSpinorComplex)
     std::vector<hamilt::HContainer<Cx>*> hr_vec(1, &hr);
     std::ofstream ofs_running_null;
     ModuleIO::write_hsr_compact(
-        hr_vec, &sr, &ucell, 8, pv.para_2d(), my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
+        hr_vec, &sr, &ucell, 8, my_rank, 0, false, iat2iwt_ptr, 1, 0, out_dir, eferm,
         ofs_running_null);
 
     if (my_rank == 0)
