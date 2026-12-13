@@ -3,7 +3,7 @@ suffix                   PBE
 calculation              scf
 basis_type               lcao
 pseudo_dir               ../pseudo
-orbital_dir              ../orbitals
+orbital_dir              ../../../../tests/PP_ORB
 dft_functional           PBE
 nspin                    4
 gamma_only               0

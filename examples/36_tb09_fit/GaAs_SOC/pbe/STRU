@@ -3,8 +3,8 @@ As 74.921595 As.upf
 Ga 69.723000 Ga.upf
 
 NUMERICAL_ORBITAL
-As_nested_7au_100Ry_5s5p4d2f.orb
-Ga_nested_8au_100Ry_5s5p5d4f2g.orb
+As_gga_8au_100Ry_2s2p1d.orb
+Ga_gga_9au_60Ry_2s2p2d.orb
 
 LATTICE_CONSTANT
 1.8897261254578281
