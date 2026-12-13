@@ -68,9 +68,5 @@ target_link_libraries(${MODULE_NAME} PUBLIC base cell psi elecstate
                                             module_pwdft)
 
 if(BUILD_TESTING)
-  if(ENABLE_MPI)
-    # All targets (serial and MPI) live in unittests/; the serial ones are
-    # built inside ENABLE_MPI so the shared prebuilt test libs stay available
-    add_subdirectory(unittests)
-  endif()
+  add_subdirectory(unittests)
 endif()
