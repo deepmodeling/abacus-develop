@@ -58,7 +58,6 @@ PPCGRunResult run_ppcg_pw(
     const int pw_diag_ndim,
     const int rr_step,
     std::ostream &log,
-    const PPCGTraceContext &trace_context,
     std::true_type)
 {
     const int sbsize = std::max(1, std::min(nband, pw_diag_ndim));
@@ -67,7 +66,7 @@ PPCGRunResult run_ppcg_pw(
     DiagoPPCG<T, Device> ppcg(solver_diag_thr, diag_iter_max, sbsize, rr_step_safe);
     PPCGRunResult result;
     result.average_iterations =
-        ppcg.diag(op, ld_psi, nband, dim, psi, eigenvalue, ethr_band, pre_condition, log, trace_context);
+        ppcg.diag(op, ld_psi, nband, dim, psi, eigenvalue, ethr_band, pre_condition);
     result.converged = ppcg.converged();
     result.active_band_count = ppcg.active_band_count();
     result.iteration_limit_reached = ppcg.iteration_limit_reached();
@@ -92,7 +91,6 @@ PPCGRunResult run_ppcg_pw(
     const int pw_diag_ndim,
     const int rr_step,
     std::ostream &log,
-    const PPCGTraceContext &trace_context,
     std::false_type)
 {
     throw std::invalid_argument("GPU PPCG requires a CUDA build. Select another solver for this backend.");
@@ -443,7 +441,6 @@ void HSolverPW<T, Device>::hamiltSolvePsiK(
         T *psi_pointer = psi.get_pointer();
         const Real *precondition_pointer = pre_condition.data();
         const int kpoint = psi.get_current_k() + 1;
-        const PPCGTraceContext trace_context = {this->scf_iter, kpoint};
         try
         {
 #ifdef __CUDA
@@ -453,14 +450,14 @@ void HSolverPW<T, Device>::hamiltSolvePsiK(
 #endif
             const PPCGRunResult ppcg_result = run_ppcg_pw<T, Device, Real>(
                 op, ld_psi, nband, dim, psi_pointer, eigenvalue, this->ethr_band, precondition_pointer, this->diag_thr,
-                this->diag_iter_max, this->pw_diag_ndim, this->ppcg_rr_step, log, trace_context, PPCGDeviceSupported());
+                this->diag_iter_max, this->pw_diag_ndim, this->ppcg_rr_step, log, PPCGDeviceSupported());
             if (!ppcg_result.converged)
             {
                 std::ostringstream message;
                 message << "PPCG did not converge: active bands=" << ppcg_result.active_band_count
                         << ", max residual=" << ppcg_result.max_residual;
                 const int first_active_band = ppcg_result.first_active_band + 1;
-                message << ", SCF iteration=" << trace_context.scf_iteration << ", k-point=" << kpoint
+                message << ", SCF iteration=" << this->scf_iter << ", k-point=" << kpoint
                         << ", first active band=" << first_active_band
                         << ", threshold=" << ppcg_result.first_active_threshold;
                 if (ppcg_result.iteration_limit_reached)

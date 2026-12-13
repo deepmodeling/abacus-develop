@@ -48,7 +48,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     const std::vector<int> &all_cols,
     const int band_hint)
 {
-    const PPCGFunctionTimer timer("refine_stalled_residual");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "refine_stalled_residual");
     const int ncol = n_band_;
     const int sz = ld_psi_ * ncol;
     std::vector<double> old_norms(ncol, 0);
@@ -238,7 +238,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::compute_eigenpair_residual(const Real *eigenvalue)
 {
-    const PPCGFunctionTimer timer("compute_eigenpair_residual");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "compute_eigenpair_residual");
     set_zero<T, Device>(w_);
     typename PPCGWorkspaceType<Real, Device>::type values = upload_values<Real, Device>(eigenvalue, n_band_);
     PPCGVectorOps<T, Device>::residual(n_dim_, ld_psi_, n_band_, hpsi_.data(), spsi_.data(), values.data(), w_.data());
@@ -247,7 +247,7 @@ void DiagoPPCG<T, Device>::compute_eigenpair_residual(const Real *eigenvalue)
 template <typename T, typename Device>
 bool DiagoPPCG<T, Device>::update_block_gradient(const T *psi, Real *eigenvalue, const std::vector<double> &ethr_band)
 {
-    const PPCGFunctionTimer timer("update_block_gradient");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "update_block_gradient");
     gram(psi, hpsi_.data(), n_band_, n_band_, rr_hsub_, n_band_);
     hermitize_projected(rr_hsub_, n_band_);
     for (int j = 0; j < n_band_; ++j)

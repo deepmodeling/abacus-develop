@@ -245,7 +245,6 @@ addtest(
   TARGET MODULE_HSOLVER_ppcg
   LIBS parameter base psi device container
   SOURCES test_diago_ppcg.cpp
-          test_diago_ppcg_trace.cpp
           test_diago_ppcg_regression.cpp
           ../diago_ppcg.cpp
           ../ppcg_vectors.cpp

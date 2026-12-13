@@ -1,5 +1,4 @@
 #include "ppcg_internal.h"
-#include <functional>
 namespace hsolver
 {
 template <typename T, typename Device>
@@ -11,11 +10,9 @@ double DiagoPPCG<T, Device>::diag(
     T *psi_in,
     Real *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const Real *prec,
-    std::ostream &log,
-    const PPCGTraceContext &trace_context)
+    const Real *prec)
 {
-    const PPCGFunctionTimer timer("diag");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "diag");
     ld_psi_ = ld_psi;
     n_band_ = nband;
     n_dim_ = dim;
@@ -51,75 +48,10 @@ double DiagoPPCG<T, Device>::diag(
     int iter = 1;
     std::vector<int> active_cols;
     active_cols.reserve(ncol);
-    std::ofstream residual_trace;
-    std::streamoff trace_id = 0;
-    open_residual_trace<Real>(residual_trace, trace_id, ncol, log);
-    const bool write_residual_trace = residual_trace.is_open() && residual_trace.good();
-    int residual_trace_writer_count = write_residual_trace ? 1 : 0;
-    reduce_pool_values(&residual_trace_writer_count, 1);
-    const bool residual_trace_enabled = residual_trace_writer_count > 0;
-    Real local_overlap_min = std::numeric_limits<Real>::quiet_NaN();
-    Real local_overlap_max = std::numeric_limits<Real>::quiet_NaN();
-    Real local_overlap_condition = std::numeric_limits<Real>::quiet_NaN();
-    std::function<void(int, const char *)> record_residual = [&](int iteration, const char *stage)
-    {
-        if (!residual_trace_enabled)
-        {
-            return;
-        }
-        const Real max_residual =
-            max_generalized_residual<T, Device>(hpsi_.data(), spsi_.data(), eigenvalue_in, ld_psi_, n_dim_, ncol);
-        if (!write_residual_trace)
-        {
-            return;
-        }
-        residual_trace << iteration << ',' << stage << ',' << max_residual;
-        for (int ib = 0; ib < ncol; ++ib)
-        {
-            residual_trace << ',' << eigenvalue_in[ib];
-        }
-        residual_trace << ',' << local_overlap_min << ',' << local_overlap_max << ',' << local_overlap_condition << ','
-                       << trace_context.scf_iteration << ',' << trace_context.kpoint << ',' << trace_id << '\n';
-    };
-    std::function<void(const SmallSubspace &, int)> measure_local_overlap =
-        [&](const SmallSubspace &local_subspace, const int local_dim)
-    {
-        if (!write_residual_trace)
-        {
-            return;
-        }
-        std::vector<T> overlap = local_subspace.m;
-        std::vector<Real> overlap_eigenvalues(local_dim);
-        try
-        {
-            container::kernels::lapack_heevd<T, container::DEVICE_CPU>()(
-                local_dim, overlap.data(), local_dim, overlap_eigenvalues.data());
-        }
-        catch (const std::exception &)
-        {
-            // Trace diagnostics must not change the solver's MPI control flow.
-            local_overlap_min = std::numeric_limits<Real>::quiet_NaN();
-            local_overlap_max = std::numeric_limits<Real>::quiet_NaN();
-            local_overlap_condition = std::numeric_limits<Real>::infinity();
-            return;
-        }
-        const Real min_eigenvalue = overlap_eigenvalues.front();
-        const Real max_eigenvalue = overlap_eigenvalues.back();
-        const Real minimum_overlap_magnitude = Real(1.0e-30);
-        const Real denominator = std::max(std::abs(min_eigenvalue), minimum_overlap_magnitude);
-        const Real condition = std::abs(max_eigenvalue) / denominator;
-        if (std::isnan(local_overlap_condition) || condition > local_overlap_condition)
-        {
-            local_overlap_min = min_eigenvalue;
-            local_overlap_max = max_eigenvalue;
-            local_overlap_condition = condition;
-        }
-    };
     // Initialize with Rayleigh-Ritz.
     bool last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, active_cols, ethr_band);
     const bool needs_startup_global_correction = !active_cols.empty() && sbsize_ < ncol;
     // The Ritz transformation updates X, HX and SX with identical coefficients.
-    record_residual(0, "initial_rr");
     Workspace active_vector;
     Workspace s_active_vector;
     Workspace h_active_vector;
@@ -213,7 +145,6 @@ double DiagoPPCG<T, Device>::diag(
                     lock_epairs(w_, ethr_band, active_cols);
                 }
             }
-            record_residual(iter, "residual_refinement");
             set_zero<T, Device>(p_);
             set_zero<T, Device>(sp_);
             set_zero<T, Device>(hp_);
@@ -228,9 +159,6 @@ double DiagoPPCG<T, Device>::diag(
             // than retrying identical corrections until the budget expires.
             no_improve = 0;
         }
-        local_overlap_min = std::numeric_limits<Real>::quiet_NaN();
-        local_overlap_max = std::numeric_limits<Real>::quiet_NaN();
-        local_overlap_condition = std::numeric_limits<Real>::quiet_NaN();
         const int nact = int(active_cols.size());
         const int nsb = 1 + (nact - 1) / sbsize_;
         // Keep the same number of local blocks and the same size limit, but
@@ -273,7 +201,6 @@ double DiagoPPCG<T, Device>::diag(
         {
             const int local_dim = ncol + nact;
             build_startup_global_subspace(psi_in, active_vector, s_active_vector, h_active_vector, nact, subspace);
-            measure_local_overlap(subspace, local_dim);
             solve_small_generalized(local_dim, ncol, subspace);
             update_startup_global_subspace(psi_in, active_vector, s_active_vector, h_active_vector, nact, subspace);
         }
@@ -291,7 +218,6 @@ double DiagoPPCG<T, Device>::diag(
                 cols.assign(active_cols.begin() + i0, active_cols.begin() + i0 + l);
                 build_small_subspace(psi_in, cols, nblk, subspace);
                 const int local_dim = nblk * l;
-                measure_local_overlap(subspace, local_dim);
                 const int valid_ritz_count = solve_small_generalized(local_dim, l, subspace);
                 collect_discarded_ritz(subspace, l, valid_ritz_count, discarded);
                 update_one_block(op, psi_in, cols, l, nblk, subspace);
@@ -387,8 +313,6 @@ double DiagoPPCG<T, Device>::diag(
                 best_res = cur_res;
             }
         }
-        const char *stage = perform_rr ? "rayleigh_ritz" : "block_sweep";
-        record_residual(iter, stage);
         ++iter;
     }
     // Final consistency: ensure H|psi> and S|psi> match the returned vectors,
@@ -415,12 +339,6 @@ double DiagoPPCG<T, Device>::diag(
     }
     converged_ = last_rr_succeeded && active_cols.empty();
     iteration_limit_reached_ = !converged_ && iter > maxiter_;
-    if (!active_cols.empty())
-    {
-        const char *failure_stage = iteration_limit_reached_ ? "max_iterations" : "final_residual_failure";
-        record_residual(iter - 1, failure_stage);
-    }
-    record_residual(iter - 1, "final");
     return avg_iter;
 }
 template double DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::diag(
@@ -431,9 +349,7 @@ template double DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::diag(
     std::complex<float> *psi_in,
     float *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const float *prec,
-    std::ostream &log,
-    const PPCGTraceContext &trace_context);
+    const float *prec);
 template double DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::diag(
     const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
     int ld_psi,
@@ -442,9 +358,7 @@ template double DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::diag(
     std::complex<double> *psi_in,
     double *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const double *prec,
-    std::ostream &log,
-    const PPCGTraceContext &trace_context);
+    const double *prec);
 #ifdef __CUDA
 template double DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::diag(
     const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
@@ -454,9 +368,7 @@ template double DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::diag(
     std::complex<float> *psi_in,
     float *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const float *prec,
-    std::ostream &log,
-    const PPCGTraceContext &trace_context);
+    const float *prec);
 template double DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::diag(
     const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
     int ld_psi,
@@ -465,9 +377,7 @@ template double DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::diag(
     std::complex<double> *psi_in,
     double *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const double *prec,
-    std::ostream &log,
-    const PPCGTraceContext &trace_context);
+    const double *prec);
 #endif
 
 } // namespace hsolver

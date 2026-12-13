@@ -9,13 +9,11 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <gtest/gtest.h>
 #include <limits>
 #include <random>
 #include <sstream>
 #include <stdexcept>
-#include <unistd.h>
 #include <vector>
 
 using T = std::complex<double>;
@@ -160,10 +158,9 @@ class Problem : public hsolver::HSOperator<T, CPU>
     {
         ppcg_test::dense_h_multiply(s.data(), n, in, out, leading, count);
     }
-    double solve(Solver &solver, std::ostream &log)
+    double solve(Solver &solver)
     {
-        const hsolver::PPCGTraceContext context = {2, 3};
-        return solver.diag(*this, ld, bands, n, psi.data(), values.data(), thresholds, prec.data(), log, context);
+        return solver.diag(*this, ld, bands, n, psi.data(), values.data(), thresholds, prec.data());
     }
     void check(double residual_tolerance, double overlap_tolerance) const
     {

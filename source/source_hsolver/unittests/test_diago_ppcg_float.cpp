@@ -1,8 +1,7 @@
 /**
  * diago_ppcg_float_test.cpp — single-precision unit test for DiagoPPCG.
  *
- * Exercises the std::complex<float> instantiation of the BLOCK_SUBSPACE and
- * BLOCK_SUBSPACE strategy on dense matrices with analytical reference
+ * Exercises the std::complex<float> instantiation of the PPCG block method on dense matrices with analytical reference
  * eigenvalues.  Tolerances are looser than the double-precision suite because
  * single precision has roughly 7 significant digits.
  */

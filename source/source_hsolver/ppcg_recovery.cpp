@@ -11,7 +11,7 @@ void DiagoPPCG<T, Device>::collect_discarded_ritz(
     const int valid_count,
     OperatorBlock &candidates) const
 {
-    const PPCGFunctionTimer timer("collect_discarded_ritz");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "collect_discarded_ritz");
     const int count = valid_count - kept_count;
     if (count <= 0)
     {
@@ -41,7 +41,7 @@ template <typename T, typename Device>
 void DiagoPPCG<T, Device>::project_candidate_complement(
     const HSOperator<T, Device> &op, const T *psi, OperatorBlock &candidates) const
 {
-    const PPCGFunctionTimer timer("project_candidate_complement");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "project_candidate_complement");
     const int count = int(candidates.vectors.size()) / ld_psi_;
     std::vector<int> basis_cols(n_band_);
     std::iota(basis_cols.begin(), basis_cols.end(), 0);
@@ -113,7 +113,7 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     const std::vector<double> &ethr_band,
     OperatorBlock &candidates)
 {
-    const PPCGFunctionTimer timer("recover_competing_ritz");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "recover_competing_ritz");
     if (candidates.vectors.empty())
     {
         return false;

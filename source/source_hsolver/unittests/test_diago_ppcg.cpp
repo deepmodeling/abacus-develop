@@ -18,8 +18,7 @@ TEST_P(DiagoPPCGMatrix, LowestEigenpairsResidualAndOrthogonality)
     Problem p(12, 4, 2);
     p.dense_spectrum(options.overlap, options.repeated);
     Solver solver(1e-12, 300, options.block, options.ritz);
-    std::ostringstream log;
-    p.solve(solver, log);
+    p.solve(solver);
     ASSERT_TRUE(solver.converged());
     p.check(2e-10, 1e-10);
 }
@@ -49,8 +48,7 @@ TEST(DiagoPPCG, HonorsRitzInterval)
         p.thresholds.assign(p.bands, 1e-14);
         const int interval = index == 0 ? 1 : 4;
         Solver solver(1e-14, 10, 2, interval);
-        std::ostringstream log;
-        p.solve(solver, log);
+        p.solve(solver);
         EXPECT_TRUE(solver.iteration_limit_reached());
         solves[index] = solver.rayleigh_ritz_count();
     }
@@ -91,8 +89,7 @@ TEST(DiagoPPCG, LaterCorrectionsRecoverMultipleComplexGeneralizedRoots)
                 }
             }
             Solver solver(1e-9, 120, block, ritz);
-            std::ostringstream log;
-            p.solve(solver, log);
+            p.solve(solver);
             EXPECT_TRUE(solver.converged());
             p.check(1e-9, 1e-11);
         }
@@ -121,8 +118,7 @@ TEST(DiagoPPCG, ReportsUnconvergedAndInvalidFinalStates)
         }
         const int budget = mode == 1 ? 10 : 0;
         Solver solver(1e-12, budget, 2, 1);
-        std::ostringstream log;
-        p.solve(solver, log);
+        p.solve(solver);
         EXPECT_FALSE(solver.converged());
         EXPECT_GT(solver.active_band_count(), 0);
         EXPECT_EQ(solver.iteration_limit_reached(), mode != 1);
@@ -141,16 +137,14 @@ TEST(DiagoPPCG, RejectsInvalidBuffersAndOversizedWorkspaces)
 {
     Problem p(4, 2, 0);
     Solver solver(1e-12, 1, 1, 1);
-    std::ostringstream log;
-    const hsolver::PPCGTraceContext context = {0, 0};
     EXPECT_THROW(
-        solver.diag(p, p.ld, p.bands, p.n, nullptr, p.values.data(), p.thresholds, p.prec.data(), log, context),
+        solver.diag(p, p.ld, p.bands, p.n, nullptr, p.values.data(), p.thresholds, p.prec.data()),
         std::invalid_argument);
     p.thresholds[0] = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(p.solve(solver, log), std::invalid_argument);
+    EXPECT_THROW(p.solve(solver), std::invalid_argument);
     p.thresholds[0] = 1e-10;
     p.prec[0] = std::numeric_limits<double>::infinity();
-    EXPECT_THROW(p.solve(solver, log), std::invalid_argument);
+    EXPECT_THROW(p.solve(solver), std::invalid_argument);
     const int maximum = std::numeric_limits<int>::max();
     const int shapes[][2] = {{maximum / 2 + 1, 2}, {maximum / 3 + 1, 2}, {1, 32768}, {1, 20000}, {1, 12000}};
     const std::vector<double> empty_thresholds;
@@ -158,8 +152,7 @@ TEST(DiagoPPCG, RejectsInvalidBuffersAndOversizedWorkspaces)
     {
         try
         {
-            solver.diag(
-                p, shape[0], shape[1], 1, p.psi.data(), p.values.data(), empty_thresholds, p.prec.data(), log, context);
+            solver.diag(p, shape[0], shape[1], 1, p.psi.data(), p.values.data(), empty_thresholds, p.prec.data());
             FAIL() << "Oversized workspace accepted";
         }
         catch (const std::invalid_argument &error)
@@ -192,8 +185,7 @@ TEST(DiagoPPCG, RefinesOccupiedBandsWithUnequalThresholds)
             }
             p.thresholds = {1e-14, tail_error > 1e-14 ? 1e-8 : 1e-14};
             Solver solver(1e-14, 1, 2, 1);
-            std::ostringstream log;
-            p.solve(solver, log);
+            p.solve(solver);
             EXPECT_TRUE(solver.converged());
             EXPECT_FALSE(solver.iteration_limit_reached());
             for (int band = 0; band < p.bands; ++band)

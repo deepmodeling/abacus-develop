@@ -25,13 +25,11 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <limits>
 #include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 // A local block can discover two low roots while another block already holds
@@ -165,61 +163,6 @@ int main(int argc, char **argv)
     const int n_local = 2 * nband; // each process owns this many rows
     const int n_dim_total = nproc_in_pool * n_local;
 
-    // With one pool, only rank zero requests a trace to exercise inconsistent
-    // process environments. With multiple pools, every rank requests the same
-    // path to verify that only the MPI world root writes it.
-    const char *trace_environment = "ABACUS_PPCG_RESIDUAL_TRACE";
-    std::string trace_path;
-    bool trace_path_ok = true;
-    if (myrank == 0)
-    {
-        std::string trace_template = testing::TempDir() + "ppcg_residual_trace_parallel_test_XXXXXX";
-        char *trace_template_data = &trace_template[0];
-        const int trace_fd = ::mkstemp(trace_template_data);
-        trace_path_ok = trace_fd >= 0;
-        if (trace_path_ok)
-        {
-            const int close_status = ::close(trace_fd);
-            char *resolved_path = ::realpath(trace_template_data, nullptr);
-            trace_path_ok = close_status == 0 && resolved_path != nullptr;
-            if (trace_path_ok)
-            {
-                trace_path = resolved_path;
-            }
-            else
-            {
-                std::remove(trace_template_data);
-            }
-            std::free(resolved_path);
-        }
-    }
-    Parallel_Common::bcast_bool(trace_path_ok);
-    if (!trace_path_ok)
-    {
-        if (myrank == 0)
-        {
-            std::fprintf(stderr, "rank 0: cannot create a unique residual trace file\n");
-        }
-        finishmpi();
-        return 1;
-    }
-    // One root reserves a unique file per launch; all ranks still request the
-    // same absolute path when the two-pool single-writer check is enabled.
-    Parallel_Common::bcast_string(trace_path);
-    int trace_environment_ok = 1;
-    if (myrank == 0)
-    {
-        trace_environment_ok = ::setenv(trace_environment, trace_path.c_str(), 1) == 0;
-    }
-    else if (kpar > 1)
-    {
-        trace_environment_ok = ::setenv(trace_environment, trace_path.c_str(), 1) == 0;
-    }
-    else
-    {
-        trace_environment_ok = ::unsetenv(trace_environment) == 0 ? 1 : 0;
-    }
-
     // Diagonal H with entries 1, 2, ..., n_dim_total; process owns a slice.
     std::vector<Real> diag_local(n_local);
     std::vector<Real> prec(n_local);
@@ -302,23 +245,12 @@ int main(int argc, char **argv)
     }
     const bool size_validation_before_operator = collective_size_failed && h_calls == 0;
 
-    std::ostringstream running_log;
-    ppcg_test::diagonalize(
-        solver, h_op, nullptr, n_local, nband, n_local, psi.data(), eval.data(), ethr, prec.data(), running_log);
-    const std::string trace_message = "PPCG residual trace written: " + trace_path;
-    const bool wrote_trace = running_log.str().find(trace_message) != std::string::npos;
-    const bool trace_writer_is_correct = wrote_trace == (myrank == 0);
-
+    ppcg_test::diagonalize(solver, h_op, nullptr, n_local, nband, n_local, psi.data(), eval.data(), ethr, prec.data());
     // The lowest nband eigenvalues of the global diagonal matrix are 1..nband.
     int ok = 1;
-    if (!trace_writer_is_correct || !validation_before_operator || !size_validation_before_operator ||
-        trace_environment_ok != 1)
+    if (!validation_before_operator || !size_validation_before_operator)
     {
         ok = 0;
-    }
-    if (!trace_writer_is_correct)
-    {
-        std::fprintf(stderr, "rank %d: only the MPI world root should write the residual trace\n", myrank);
     }
     if (!validation_before_operator)
     {
@@ -348,44 +280,9 @@ int main(int argc, char **argv)
         }
     }
 
-    if (myrank == 0)
-    {
-        std::ifstream trace(trace_path.c_str());
-        std::string line;
-        int header_count = 0;
-        int record_count = 0;
-        bool has_final_record = false;
-        while (std::getline(trace, line))
-        {
-            if (line.find("iteration,stage,max_residual") == 0)
-            {
-                ++header_count;
-            }
-            else if (!line.empty())
-            {
-                ++record_count;
-                if (line.find(",final,") != std::string::npos)
-                {
-                    has_final_record = true;
-                }
-            }
-        }
-        if (!trace.eof() || header_count != 1 || record_count == 0 || !has_final_record)
-        {
-            const int final_record = static_cast<int>(has_final_record);
-            std::fprintf(
-                stderr, "rank 0: residual trace is incomplete (headers=%d, records=%d, final=%d)\n", header_count,
-                record_count, final_record);
-            ok = 0;
-        }
-        std::remove(trace_path.c_str());
-    }
-
-    // Complete the single-trace assertions before this additional solve writes
-    // its own trace. Each pool must independently recover both lowest roots.
-    const int trace_unset_status = ::unsetenv(trace_environment);
+    // Each pool must independently recover both lowest roots.
     const bool competing_roots_ok = check_competing_roots(rank_in_pool, nproc_in_pool);
-    if (trace_unset_status != 0 || !competing_roots_ok)
+    if (!competing_roots_ok)
     {
         ok = 0;
     }

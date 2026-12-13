@@ -14,7 +14,7 @@ void DiagoPPCG<T, Device>::project_against(
     Workspace *hx,
     const std::vector<int> &x_cols) const
 {
-    const PPCGFunctionTimer timer("project_against");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "project_against");
     if (basis_cols.empty() || x_cols.empty())
     {
         return;
@@ -110,7 +110,7 @@ void DiagoPPCG<T, Device>::project_search_directions(
     const std::vector<int> &all_cols,
     const std::vector<int> &active_cols)
 {
-    const PPCGFunctionTimer timer("project_search_directions");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "project_search_directions");
     const int nactive = int(active_cols.size());
     std::vector<double> norms(2 * n_band_, 0.0);
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, n_band_, p_.data(), p_.data(), norms.data());

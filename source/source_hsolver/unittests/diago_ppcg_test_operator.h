@@ -64,12 +64,10 @@ double diagonalize(
     Scalar *psi,
     typename hsolver::DiagoPPCG<Scalar, base_device::DEVICE_CPU>::Real *eigenvalues,
     const std::vector<double> &thresholds,
-    const typename hsolver::DiagoPPCG<Scalar, base_device::DEVICE_CPU>::Real *preconditioner,
-    std::ostream &log = std::clog)
+    const typename hsolver::DiagoPPCG<Scalar, base_device::DEVICE_CPU>::Real *preconditioner)
 {
     const CallbackHSOperator<Scalar> op(h, s);
-    const hsolver::PPCGTraceContext context = {0, 0};
-    return solver.diag(op, ld, bands, dimension, psi, eigenvalues, thresholds, preconditioner, log, context);
+    return solver.diag(op, ld, bands, dimension, psi, eigenvalues, thresholds, preconditioner);
 }
 } // namespace ppcg_test
 

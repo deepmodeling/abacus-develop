@@ -132,7 +132,7 @@ void DiagoPPCG<T, Device>::apply_h(
     T *hpsi_out,
     int ncol) const
 {
-    const PPCGFunctionTimer timer("apply_h");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "apply_h");
     op.hpsi(psi_in, hpsi_out, ld_psi_, ncol);
 }
 
@@ -143,7 +143,7 @@ void DiagoPPCG<T, Device>::apply_s(
     T *spsi_out,
     int ncol) const
 {
-    const PPCGFunctionTimer timer("apply_s");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "apply_s");
     op.spsi(psi_in, spsi_out, ld_psi_, ncol);
 }
 

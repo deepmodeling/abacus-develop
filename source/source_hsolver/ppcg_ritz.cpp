@@ -13,7 +13,7 @@ void DiagoPPCG<T, Device>::update_one_block(
     int nblk,
     SmallSubspace &subspace)
 {
-    const PPCGFunctionTimer timer("update_one_block");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "update_one_block");
     const int dim = nblk * l;
     const T *eigvec = subspace.k.data();
 
@@ -142,7 +142,7 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
     std::vector<int> &active_cols,
     const std::vector<double> &ethr_band)
 {
-    const PPCGFunctionTimer timer("rayleigh_ritz");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "rayleigh_ritz");
     ++rayleigh_ritz_count_;
     gram(psi, hpsi_.data(), n_band_, n_band_, rr_hsub_, n_band_);
     gram(psi, spsi_.data(), n_band_, n_band_, rr_ssub_, n_band_);
@@ -246,7 +246,7 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
 template <typename T, typename Device>
 bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
 {
-    const PPCGFunctionTimer timer("orthonormalize");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "orthonormalize");
     gram(psi, spsi_.data(), n_band_, n_band_, rr_ssub_, n_band_);
     bool local_success = false;
     try

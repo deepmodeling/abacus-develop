@@ -286,8 +286,7 @@ class DiagoPPCGRefinementTest : public ::testing::Test
         p.psi[p.ld + 1] = 1.0 / std::sqrt(weight);
         p.thresholds.assign(p.bands, 1e-18);
         Solver solver(1e-18, 0, 2, 1);
-        std::ostringstream log;
-        p.solve(solver, log);
+        p.solve(solver);
         const std::vector<T> original_vectors = p.psi;
         const double neighboring_value = p.values[0];
         p.values[1] = p.exact[1];

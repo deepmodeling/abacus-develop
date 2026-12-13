@@ -5,7 +5,6 @@
 #include "source_base/module_device/types.h"
 
 #include <complex>
-#include <iosfwd>
 #include <type_traits>
 #include <vector>
 
@@ -14,12 +13,6 @@ namespace hsolver
 
 template <typename T, typename Device>
 class HSOperator;
-
-struct PPCGTraceContext
-{
-    int scf_iteration;
-    int kpoint;
-};
 
 // -----------------------------------------------------------------------------
 // DiagoPPCG: Projection Preconditioned solver
@@ -67,11 +60,6 @@ class DiagoPPCG
     // Main entry point
     //
     // Returns average number of subspace iterations per band.
-    // Optional ABACUS_PPCG_RESIDUAL_TRACE CSV: initial_rr and rayleigh_ritz
-    // report global Ritz residuals. residual_refinement and final report the
-    // residuals of the current eigenpairs.
-    // block_sweep rows instead contain the current column Rayleigh quotients;
-    // exclude those rows when plotting ordered eigenvalue errors.
     // -------------------------------------------------------------------------
     double diag(
         const HSOperator<T, Device> &op,
@@ -81,9 +69,7 @@ class DiagoPPCG
         T *psi_in,
         Real *eigenvalue_in,
         const std::vector<double> &ethr_band,
-        const Real *prec,
-        std::ostream &log,
-        const PPCGTraceContext &trace_context);
+        const Real *prec);
 
     bool converged() const { return converged_; }
 
@@ -199,7 +185,7 @@ class DiagoPPCG
     void divide_by_preconditioner(const std::vector<int> &active_cols, const Real *prec, Workspace &x) const;
 
     // -------------------------------------------------------------------------
-    // Block-subspace strategy helpers (File 1 style)
+    // Block-subspace helpers
     // -------------------------------------------------------------------------
     struct SmallSubspace
     {

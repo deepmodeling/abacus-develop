@@ -106,7 +106,7 @@ void DiagoPPCG<T, Device>::build_small_subspace(
     int nblk,
     SmallSubspace &subspace) const
 {
-    const PPCGFunctionTimer timer("build_small_subspace");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "build_small_subspace");
     const int l = int(cols.size());
     const int dim = nblk * l;
     subspace.k.resize(dim * dim);
@@ -177,7 +177,7 @@ void DiagoPPCG<T, Device>::build_small_subspace(
 template <typename T, typename Device>
 int DiagoPPCG<T, Device>::solve_small_generalized(const int dim, const int nstates, SmallSubspace &subspace) const
 {
-    const PPCGFunctionTimer timer("solve_small_generalized");
+    const ModuleBase::timer::Scope timer("DiagoPPCG", "solve_small_generalized");
     const std::vector<T> k0 = subspace.k;
     const std::vector<T> m0 = subspace.m;
 
