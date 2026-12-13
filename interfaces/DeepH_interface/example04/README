@@ -15,8 +15,10 @@ A_{i,j,R} = [[A_up-up,   A_up-down  ],
 
 With the initial moments along **z** and SOC switched on, the spin-orbit
 coupling couples the two spinors, so the off-diagonal spin blocks become
-non-zero (`A_up-down = A_down-up != 0`), unlike `example03`. This is the key
-contrast between the two examples.
+non-zero, unlike `example03`. They obey the Hermitian symmetry
+`H_ij(R) = H_ji(-R)^dagger`, so the `A_up-down` and `A_down-up` blocks of the
+same `(i, j, R)` are not generally equal. This is the key contrast between the
+two examples.
 
 `overlap.h5` stores scalar `(nw_i, nw_j)` blocks because `S = I_2 (x) S_0`;
 `info.json` carries `"spinful": true`.
@@ -49,7 +51,7 @@ norm-conserving pseudopotential `O_ONCV_PBE_FR-1.0.upf` and minimal 6-bohr
 Additional points specific to this setup:
 
 - With `nspin = 4` ABACUS never auto-assigns a magnetic moment: the initial moments must be set explicitly with `mag x y z` on each atom line of `STRU`. Both O atoms here use `mag 0 0 1`, i.e. moments along **z**.
-- The moments are along z, so the exchange field is diagonal in the spinor basis; the spin-orbit term, however, couples the up and down spinors, so the off-diagonal spin blocks of H(R) become non-zero (`A_up-down = A_down-up != 0`). This is the only difference from `example03`, which uses the same `STRU` and pseudopotential with `lspinorb = 0`.
+- The moments are along z, so the exchange field is diagonal in the spinor basis; the spin-orbit term, however, couples the up and down spinors, so the off-diagonal spin blocks of H(R) become non-zero. They obey the Hermitian symmetry `H_ij(R) = H_ji(-R)^dagger`, so the up-down and down-up blocks of the same `(i, j, R)` are not generally equal. This is the only difference from `example03`, which uses the same `STRU` and pseudopotential with `lspinorb = 0`.
 
 Converter mapping: the adjacent `(up, down)` spinor pair of each orbital is reordered into DeepH's `[[A_up-up, A_up-down], [A_down-up, A_down-down]]` block, `info.json` carries `"spinful": true`, and the spin-independent overlap keeps scalar blocks.
 
