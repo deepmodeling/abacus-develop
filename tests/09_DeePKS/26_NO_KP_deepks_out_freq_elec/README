@@ -1,1 +1,2 @@
-test output for deepks_out_freq_elec > 0, for multi-k H2O molecule
+Multi-k same-density LDA/PBE pair with gradient labels and electronic-step sampling.
+Writes separate descriptor, energy-difference, Hamiltonian metric/projection files for each electronic state and force/stress metrics/projections after convergence.

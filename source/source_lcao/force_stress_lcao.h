@@ -111,8 +111,6 @@ class Force_Stress_LCAO
                         const vdw::VdwResult* vdw_result,
                         const bool isforce,
                         const bool isstress,
-                        const bool istestf,
-                        const bool istests,
                         const Grid_Driver& gd,
                         Parallel_Orbitals& pv,
                         const BasisFlattenedIndexing& basis,
@@ -137,11 +135,26 @@ class Force_Stress_LCAO
                         TD_info* td_info,
                         hamilt::Hamilt<T>* p_hamilt);
 
+    void printForceStress(
+        const UnitCell &ucell,
+        const vdw::VdwResult *vdw_result,
+        const bool isforce,
+        const bool isstress,
+        const bool istestf,
+        const bool istests,
+        const Exx_Info &exx_info,
+        const DeePKSForceStressLabels &labels,
+        ModuleBase::matrix &fcs) const;
+
   private:
     int nat;
     Record_adj* RA = nullptr;
     CalEDM<T> edm_cal;
     Stress_Func<double> sc_pw;
+    LCAOForceParts parts;
+    LCAOStressParts sparts;
+    ModuleBase::Vector3<double> net_force;
+    ModuleBase::matrix raw_stress;
 
     // Operator-based force/stress terms: kinetic, overlap, nonlocal,
     // rt-TDDFT hybrid gauge, local-potential Pulay term, and DeltaSpin.
