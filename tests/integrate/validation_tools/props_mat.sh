@@ -311,6 +311,15 @@ run_mat_props() {
     fi
     run_and_record_status "$props_result_file" "CompareSR_pass" python3 "$HSR_BINARY_COMPARE" \
       OUT.autotest/sr_nao.dat sr_nao.csr.ref real 4
+  elif ! test -z "$has_hs2" && [ "$has_hs2" == 4 ]; then
+    run_and_record_status "$props_result_file" "CompareHR_pass" \
+      compare_hr_csr hrs1_comp_nao.csr.ref OUT.autotest/hrs1_comp_nao.csr
+    if ! test -z "$nspin" && [ "$nspin" -eq 2 ]; then
+      run_and_record_status "$props_result_file" "CompareHR2_pass" \
+        compare_hr_csr hrs2_comp_nao.csr.ref OUT.autotest/hrs2_comp_nao.csr
+    fi
+    record_compare_result "$props_result_file" "CompareSR_pass" \
+      "sr_nao.csr.ref" "OUT.autotest/sr_nao.csr" 8
   fi
 
   #-----------------------------------
