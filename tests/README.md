@@ -20,17 +20,13 @@ The purposes for this test directory are:
 | `tests_basic_nao_multik` | KSDFT calculations in NAO basis with multiple k-point setting. |
 | `04_FF` | Force fields, including Lennard-Jones potentials, Deep Potentials and Neuroevolution Potential. |
 | `05_rtTDDFT` | Real-time TDDFT tests in LCAO and PW bases. |
-| `06_SDFT` | Stochastic DFT tests. |
-| `07_OFDFT` | Orbital-free DFT tests. |
+| `tests_pw_sdft` | Stochastic DFT tests. |
+| `tests_pw_ofdft` | Orbital-free DFT tests. |
 | `08_RI` | Resolution-of-identity (RI) based tests, including hybrid functionals, LR-TDDFT, RPA and BSE. |
 | `09_DeePKS` | DeePKS tests. |
 | `10_others` | Other tests such as LCAO in pw. |
-| `11_PW_GPU` | KSDFT calculations in PW basis with multiple k-point setting using GPU. |
-| `16_SDFT_GPU` | Integrate tests for stochastic DFT running on GPU. |
 | `CMakeLists.txt` | CMake file for this directory. |
 | `integrate` | Stores scripts for integrate tests. |
-| `libxc` | Examples related to LibXC, will be refactored soon. |
-| `performance` | Examples related to performance of ABACUS, will be refactored soon. |
 | `PP_ORB` | Collection of all the used pseudopotentials and numerical atomic orbitals. |
 | `README.md` | This file. |
 
@@ -46,7 +42,8 @@ names (the test directories) to run, one per line:
 `Autotest.sh` reads the list from the file given by `-f <file>` (default
 `CASES_CPU.txt` in the current working directory) and runs each named case.
 Ctest invokes `Autotest.sh` per category directory with the appropriate `-f`
-file, e.g. `tests/11_PW_GPU/CMakeLists.txt` uses `-f CASES_GPU.txt`.
+file, e.g. `tests/tests_pw_ksdft/CMakeLists.txt` uses `-f CASES_CPU.txt` by
+default, while GPU cases are selected with `-f CASES_GPU.txt`.
 
 When you add/rename a test case, add/remove its directory name in the relevant
 `CASES_*.txt` of its category, otherwise it will not be picked up.

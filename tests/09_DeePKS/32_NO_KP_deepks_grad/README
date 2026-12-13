@@ -1,0 +1,3 @@
+Multi-k gradient labels with a model and electronic sampling every two steps, including step one.
+Collects current-functional labels, descriptor derivatives, real-space Hamiltonian projections and force/stress Gram matrices using the existing Autotest helpers. Differences between calculations are formed externally.
+References follow the current-functional outputs: base/tot duplicates and internal differences are removed; the Hamiltonian projection retains the former tot values.
