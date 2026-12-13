@@ -81,7 +81,8 @@ std::string properties_extra(const ComputedFrame &frame)
     if (frame.electronic_present)
     {
         const std::string electronic = SocketCP::serialize_observables(frame.electronic);
-        extra << "," << electronic.substr(1, electronic.size() - 2);
+        const std::string::size_type payload_length = electronic.size() - 2;
+        extra << "," << electronic.substr(1, payload_length);
     }
     extra << "}";
     return extra.str();
@@ -135,7 +136,8 @@ void quit_if_root_failed(int root_failed, std::string root_message)
     bcast_string(root_message);
     if (root_failed != 0)
     {
-        ModuleBase::WARNING_QUIT("ABACUS socket", root_message.empty() ? "i-PI socket I/O failed" : root_message);
+        const std::string message = root_message.empty() ? "i-PI socket I/O failed" : root_message;
+        ModuleBase::WARNING_QUIT("ABACUS socket", message);
     }
 }
 
@@ -204,9 +206,12 @@ double max_wrapped_direct_delta_from_unitcell(const UnitCell &ucell, const std::
             ddx -= std::round(ddx);
             ddy -= std::round(ddy);
             ddz -= std::round(ddz);
-            out = std::max(out, std::abs(ddx));
-            out = std::max(out, std::abs(ddy));
-            out = std::max(out, std::abs(ddz));
+            const double abs_dx = std::abs(ddx);
+            const double abs_dy = std::abs(ddy);
+            const double abs_dz = std::abs(ddz);
+            out = std::max(out, abs_dx);
+            out = std::max(out, abs_dy);
+            out = std::max(out, abs_dz);
             ++iat;
         }
     }
@@ -222,7 +227,9 @@ double max_abs_delta(const std::vector<double> &a, const std::vector<double> &b)
     double out = 0.0;
     for (std::size_t i = 0; i < a.size(); ++i)
     {
-        out = std::max(out, std::abs(a[i] - b[i]));
+        const double delta = a[i] - b[i];
+        const double magnitude = std::abs(delta);
+        out = std::max(out, magnitude);
     }
     return out;
 }
@@ -232,7 +239,8 @@ double unchanged_cell_tolerance(const SocketFrame::Matrix9 &cell)
     double maximum = 0.0;
     for (std::size_t index = 0; index < cell.size(); ++index)
     {
-        maximum = std::max(maximum, std::fabs(cell[index]));
+        const double magnitude = std::fabs(cell[index]);
+        maximum = std::max(maximum, magnitude);
     }
     return 32.0 * std::numeric_limits<double>::epsilon() * std::max(1.0, maximum);
 }

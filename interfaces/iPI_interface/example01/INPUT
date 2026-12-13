@@ -1,0 +1,34 @@
+INPUT_PARAMETERS
+calculation scf
+socket_driver 1
+pseudo_dir ../../../tests/PP_ORB
+
+basis_type pw
+ecutwfc 30
+nbands 80
+symmetry 0
+cal_force 1
+cal_stress 0
+scf_thr 1e-5
+scf_nmax 150
+init_chg atomic
+chg_extrap first-order
+smearing_method gauss
+smearing_sigma 0.01
+mixing_type broyden
+mixing_beta 0.3
+imp_sol 0
+
+efield_flag 1
+dip_cor_flag 1
+efield_dir 2
+efield_pos_max 0.80
+efield_pos_dec 0.05
+efield_amp 0
+
+gate_flag 1
+zgate 0.50
+block 1
+block_down 0.45
+block_up 0.55
+block_height 0.10

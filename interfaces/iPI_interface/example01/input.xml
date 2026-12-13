@@ -1,0 +1,52 @@
+<simulation verbosity="medium">
+  <output prefix="cp">
+    <properties stride="1" filename="out">
+      [ step, potential{electronvolt}, electronic_charge, fermi_level{electronvolt},
+        workfunction{electronvolt}, workfunction_target{electronvolt} ]
+    </properties>
+    <trajectory filename="pos" stride="1" format="xyz">positions{angstrom}</trajectory>
+    <checkpoint stride="10" filename="checkpoint" overwrite="true" />
+  </output>
+
+  <prng><seed>51723</seed></prng>
+
+  <total_steps>100</total_steps>
+
+  <ffsocket name="abacus" mode="unix">
+    <address>abacus_al36_example</address>
+    <timeout>600</timeout>
+    <latency>0.01</latency>
+    <batch_size>1</batch_size>
+    <consolidate_messages>true</consolidate_messages>
+  </ffsocket>
+
+  <system>
+    <initialize nbeads="1">
+      <file mode="xyz" units="angstrom">init.xyz</file>
+      <cell mode="abc" units="angstrom">[9.9204, 8.5913, 20.0]</cell>
+      <velocities mode="thermal" units="kelvin">300</velocities>
+    </initialize>
+
+    <forces><force forcefield="abacus" /></forces>
+
+    <ensemble><temperature units="kelvin">300</temperature></ensemble>
+
+    <motion mode="dynamics">
+      <fixcom>false</fixcom>
+      <dynamics mode="nvt" splitting="baoab">
+        <timestep units="femtosecond">1</timestep>
+        <thermostat mode="svr"><tau units="femtosecond">200</tau></thermostat>
+        <electrons enabled="true" charge_mixing="false">
+          <target_workfunction units="electronvolt">5.0</target_workfunction>
+          <potential_average_axis>z</potential_average_axis>
+          <potential_average_region units="angstrom">[12.5, 15.0]</potential_average_region>
+          <neutral_electrons>108</neutral_electrons>
+          <q_init>107.5</q_init>
+          <mass units="automatic">400</mass>
+          <potentiostat mode="svr"><tau units="femtosecond">200</tau></potentiostat>
+        </electrons>
+      </dynamics>
+    </motion>
+
+  </system>
+</simulation>

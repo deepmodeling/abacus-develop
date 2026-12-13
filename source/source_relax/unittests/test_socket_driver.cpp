@@ -1,6 +1,6 @@
 #include "for_test.h"
 #ifdef __MPI
-#include "mpi.h"
+#include "source_base/parallel_global.h"
 #endif
 #include "source_base/constants.h"
 #include "source_cell/unitcell.h"
@@ -426,9 +426,12 @@ double read_extra_number(const std::string &extra, const std::string &field)
     const std::string::size_type offset = extra.find(key);
     if (offset == std::string::npos)
     {
-        throw std::runtime_error("missing GETFORCE field: " + field);
+        const std::string message = "missing GETFORCE field: " + field;
+        throw std::runtime_error(message);
     }
-    return std::stod(extra.substr(offset + key.size()));
+    const std::string::size_type value_begin = offset + key.size();
+    const std::string value_text = extra.substr(value_begin);
+    return std::stod(value_text);
 }
 
 std::string read_pipe(const int fd)
@@ -481,11 +484,23 @@ DriverResult run_driver_session(const std::function<void()> &driver_action, cons
 
         // The socket peer stays outside MPI; each child owns its MPI runtime.
 #ifdef __MPI
-        MPI_Init(nullptr, nullptr);
+        int argc = 0;
+        char **argv = nullptr;
+        int processes = 1;
+        int threads = 1;
+        int rank = 0;
+        Parallel_Global::read_pal_param(argc, argv, processes, threads, rank);
+        // This fixture does not split the DFT communicators; finalize_mpi must not free them.
+        POOL_WORLD = MPI_COMM_NULL;
+        KP_WORLD = MPI_COMM_NULL;
+        INT_BGROUP = MPI_COMM_NULL;
+        BP_WORLD = MPI_COMM_NULL;
+        GRID_WORLD = MPI_COMM_NULL;
+        DIAG_WORLD = MPI_COMM_NULL;
 #endif
         driver_action();
 #ifdef __MPI
-        MPI_Finalize();
+        Parallel_Global::finalize_mpi();
 #endif
         std::cout.flush();
         std::cerr.flush();

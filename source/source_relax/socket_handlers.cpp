@@ -475,7 +475,8 @@ void check_posdata_geometry(DriverContext &context, const PosdataPayload &payloa
         double scale = 1.0;
         for (const double value : context.reference_cell)
         {
-            scale = std::max(scale, std::abs(value));
+            const double magnitude = std::abs(value);
+            scale = std::max(scale, magnitude);
         }
         cell_tolerance = 1.0e-6 * scale;
     }
@@ -555,7 +556,8 @@ void compute_energy_hartree(ModuleESolver::ESolver *esolver, ComputedFrame &comp
         fail_during_collective_stage("cal_energy", "unknown socket energy failure");
     }
     const int local_failed = std::isfinite(energy_ry) ? 0 : 1;
-    throw_if_any_rank_failed(local_failed, local_failed == 0 ? "" : "socket energy is not finite");
+    const std::string message = local_failed == 0 ? "" : "socket energy is not finite";
+    throw_if_any_rank_failed(local_failed, message);
     if (!std::isfinite(energy_ry))
     {
         ModuleBase::WARNING_QUIT("ABACUS socket", "socket energy is not finite.");

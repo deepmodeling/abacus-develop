@@ -53,7 +53,8 @@ double checked_occupation_electron_count(
     // copies inside each pool before combining KPAR and BNDPAR contributions.
     Parallel_Reduce::reduce_double_allpool(npool, ranks_per_pool, occupied);
     const double tolerance = 1.0e-8;
-    int mismatch = !std::isfinite(occupied) || occupied <= 0.0 || std::abs(occupied - requested_nelect) > tolerance;
+    const double electron_difference = occupied - requested_nelect;
+    int mismatch = !std::isfinite(occupied) || occupied <= 0.0 || std::abs(electron_difference) > tolerance;
     Parallel_Reduce::reduce_all(mismatch);
     if (mismatch)
     {

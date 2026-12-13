@@ -20,7 +20,8 @@ std::string trim(const std::string &text)
     {
         return "";
     }
-    return text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1);
+    const std::string::size_type length = text.find_last_not_of(" \t\r\n") - begin + 1;
+    return text.substr(begin, length);
 }
 
 double number(const std::map<std::string, std::string> &tokens, const std::string &key)
@@ -28,19 +29,22 @@ double number(const std::map<std::string, std::string> &tokens, const std::strin
     const std::map<std::string, std::string>::const_iterator found = tokens.find(key);
     if (found == tokens.end())
     {
-        throw std::runtime_error("constant-potential INIT requires " + key);
+        const std::string message = "constant-potential INIT requires " + key;
+        throw std::runtime_error(message);
     }
     std::istringstream in(found->second);
     in.imbue(std::locale::classic());
     double value = 0.0;
     if (!(in >> value) || !std::isfinite(value))
     {
-        throw std::runtime_error("INIT " + key + " must be finite and numerical");
+        const std::string message = "INIT " + key + " must be finite and numerical";
+        throw std::runtime_error(message);
     }
     in >> std::ws;
     if (!in.eof())
     {
-        throw std::runtime_error("invalid trailing data in INIT " + key);
+        const std::string message = "invalid trailing data in INIT " + key;
+        throw std::runtime_error(message);
     }
     return value;
 }
@@ -181,7 +185,8 @@ Configuration parse_init(const std::string &parameters)
     {
         token = trim(token);
         const std::string::size_type colon = token.find(':');
-        const std::string key = trim(token.substr(0, colon));
+        const std::string key_text = token.substr(0, colon);
+        const std::string key = trim(key_text);
         if (key == "solvation_update_stride")
         {
             throw std::runtime_error("INIT solvation_update_stride has been removed");
@@ -194,9 +199,12 @@ Configuration parse_init(const std::string &parameters)
             }
             if (colon == std::string::npos || tokens.count(key))
             {
-                throw std::runtime_error("missing separator or duplicate constant-potential INIT token: " + key);
+                const std::string message = "missing separator or duplicate constant-potential INIT token: " + key;
+                throw std::runtime_error(message);
             }
-            tokens[key] = trim(token.substr(colon + 1));
+            const std::string::size_type value_begin = colon + 1;
+            const std::string value_text = token.substr(value_begin);
+            tokens[key] = trim(value_text);
         }
     }
     Configuration config;
