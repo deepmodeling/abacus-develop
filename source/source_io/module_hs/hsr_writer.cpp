@@ -348,9 +348,15 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
             else
             {
                 const double efermi_eV = eferm.get_efval(ispin) * ModuleBase::Ry_to_eV;
-                write_hcontainer_csr(
+                const bool h_written = write_hcontainer_csr(
                     fname, ucell, precision, &hr_serial, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true,
                     false, unit_conversion, sparse_threshold);
+                if (!h_written)
+                {
+                    const std::string h_write_failed_msg
+                        = "Failed to write the H(R) CSR file: " + fname;
+                    ModuleBase::WARNING_QUIT("ModuleIO::write_hsr", h_write_failed_msg);
+                }
             }
             ModuleIO::write_matrix_notice(ofs_running, "H(R)", ispin, nspin, fname);
         }
@@ -382,9 +388,15 @@ void ModuleIO::write_hsr(const std::vector<hamilt::HContainer<TR>*>& hr_vec,
             }
             else
             {
-                write_hcontainer_csr(
+                const bool s_written = write_hcontainer_csr(
                     fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false,
                     false, unit_conversion, sparse_threshold);
+                if (!s_written)
+                {
+                    const std::string s_write_failed_msg
+                        = "Failed to write the S(R) CSR file: " + fname;
+                    ModuleBase::WARNING_QUIT("ModuleIO::write_hsr", s_write_failed_msg);
+                }
             }
             ModuleIO::write_matrix_notice(ofs_running, "S(R)", fname);
         }
@@ -544,15 +556,19 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
             fname = global_out_dir + fname;
             const double efermi_eV = eferm.get_efval(ispin) * ModuleBase::Ry_to_eV;
             // write_hcontainer_csr() closes the stream and reports ofs.good()
-            // so a late disk/quota failure is detectable; announce the file
-            // only after a successful write.
+            // so a late disk/quota failure is detectable; abort with the file
+            // name instead of leaving a truncated dataset, and announce the
+            // file only after the write returned true.
             const bool h_written = write_hcontainer_csr(
                 fname, ucell, precision, &hr_compact, istep, append, ispin, nspin, "H", representation_note, efermi_eV, true,
                 false, 1.0, 1e-10);
-            if (h_written)
+            if (!h_written)
             {
-                ModuleIO::write_matrix_notice(ofs_running, "H(R) compact", ispin, nspin, fname);
+                const std::string h_write_failed_msg
+                    = "Failed to write the compact H(R) CSR file: " + fname;
+                ModuleBase::WARNING_QUIT("ModuleIO::write_hsr_compact", h_write_failed_msg);
             }
+            ModuleIO::write_matrix_notice(ofs_running, "H(R) compact", ispin, nspin, fname);
         }
     }
 
@@ -563,14 +579,18 @@ void ModuleIO::write_hsr_compact(const std::vector<hamilt::HContainer<TR>*>& hr_
     if (writer_rank == 0)
     {
         const std::string s_fname = global_out_dir + sr_gen_fname(numbered, istep, 1);
-        // Propagate the write result: announce the S(R) file only on success.
+        // Propagate the write result: abort on a late failure and announce the
+        // S(R) file only on success.
         const bool s_written = write_hcontainer_csr(
             s_fname, ucell, precision, &sr_serial, istep, append, 0, 1, "S", representation_note, 0.0, false,
             false, 1.0, 1e-10);
-        if (s_written)
+        if (!s_written)
         {
-            ModuleIO::write_matrix_notice(ofs_running, "S(R)", s_fname);
+            const std::string s_write_failed_msg
+                = "Failed to write the S(R) CSR file: " + s_fname;
+            ModuleBase::WARNING_QUIT("ModuleIO::write_hsr_compact", s_write_failed_msg);
         }
+        ModuleIO::write_matrix_notice(ofs_running, "S(R)", s_fname);
     }
 }
 
