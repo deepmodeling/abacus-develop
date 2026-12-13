@@ -104,6 +104,15 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         // and comes straight from the KS solver.
         this->ks_->cal_force(ucell, this->lr_.relax.force_gs);
         this->lr_.relax.lr_force = this->lr_.cal_lr_force(this->pelec->ekb, this->ofs_running_);
+#ifdef __EXX
+        // Drop LR's references to the current geometry before KS rebuilds its RI tensors.
+        // An independently initialized LR engine reuses its radial tables across steps.
+        if (this->exx_lri && !this->exx_owned_)
+        {
+            this->exx_lri->finish_cuda_pool();
+            this->exx_lri.reset();
+        }
+#endif
 
         // One line per ionic step with the two halves of the energy and of the gradient. Without
         // it the relaxation only reports a force, and whether E_gs + Omega actually goes down --
