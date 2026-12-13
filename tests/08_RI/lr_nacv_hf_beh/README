@@ -1,0 +1,3 @@
+BeH+ closed-shell HF NACVs for pairs 0-1 and 1-4, skipping the degenerate 2-3 roots.
+Centered Slater overlaps at h = 0.000125 bohr give raw NACVs. ETF subtracts the moving-AO overlap tangent.
+Columns: atom, axis, raw, ETF (bohr^-1). Compare magnitudes to 1e-5 bohr^-1.

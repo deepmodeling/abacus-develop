@@ -18,11 +18,11 @@ dft_functional pbe0
 xc_kernel pbe0
 gamma_only 1
 cal_force 1
-nelec 6
+nelec 4
 nspin 2
 nupdown 2
 ks_solver scalapack_gvx
-nbands 17
+nbands 9
 nocc 0
 nvirt 0
 lr_nstates 3
@@ -37,8 +37,6 @@ mixing_beta_mag .2
 mixing_ndim 16
 mixing_gg0 0
 out_chg 0
-out_wfc_lcao 0
-out_wfc_lr 0
 out_app_flag 0
 abs_gauge none
 lr_target_spin updown
@@ -46,8 +44,8 @@ lr_nac_pairs 0 2 2 3
 lr_nac_spin updown
 lr_grad_thr 1e-10
 lr_grad_maxiter 800
-lr_grad_solver cg
-test_force 0
+lr_grad_solver scalapack
+test_force 1
 exx_separate_loop 0
 exx_dm_threshold 0
 exx_c_threshold 1e-10

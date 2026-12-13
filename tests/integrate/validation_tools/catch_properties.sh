@@ -33,7 +33,7 @@ if [ -f nacv_components.ref ]; then
   fi
   run_and_record_status "$props_result_file" CompareOutputRecords_pass \
     python3 "$COMPARE_SCRIPT" nacv_components.ref \
-    <(awk '$1 == "NACV_COMPONENT" {print $1, $2, $3, $4, $5}' "$running_path") -tol 1e-5 -abs 1
+    <(awk '$1 == "NACV_COMPONENT" {print $2, $3, $4, $5}' "$running_path") -tol 1e-5 -abs 1
   exit 0
 fi
 
