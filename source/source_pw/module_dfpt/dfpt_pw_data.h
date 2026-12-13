@@ -201,6 +201,18 @@ class DFPT_PW_Data
     void set_docc(int q_idx, const std::vector<std::complex<double>> &occ);
     std::vector<std::complex<double>> get_docc(int q_idx) const;
 
+    /// Discard intermediate mode columns and invalidate their consumers
+    /// when a coupled response or a later stage fails.
+    void discard_responses()
+    {
+        converged_.clear();
+        vsc_r_.clear();
+        drho_disp_.clear();
+        dpsi_disp_.clear();
+        pos_resp_.clear();
+        dpsi_efield_.clear();
+    }
+
     /// converged screened response potential of displacement (atom, dir):
     /// the real-space q-shifted complex amplitude v_sc used by the last
     /// Sternheimer iteration of that displacement. The 2n+1 accumulation

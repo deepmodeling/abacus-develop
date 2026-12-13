@@ -1,7 +1,6 @@
 #ifndef DFPT_RESPONSE_FIXTURE_H
 #define DFPT_RESPONSE_FIXTURE_H
 
-#include "dfpt_test_exit.h"
 #include "dfpt_test_tool.h"
 #include "source_base/constants.h"
 #include "source_basis/module_pw/pw_basis.h"
@@ -135,7 +134,7 @@ class DFPTResponseTest : public ::testing::Test
         ASSERT_EQ(rmdir(scratch_.c_str()), 0);
         qfile_.clear();
         scratch_.clear();
-        impl().build_occ_kq(0);
+        ASSERT_TRUE(impl().build_occ_kq(0).ok);
     }
 
     void TearDown() override
@@ -181,8 +180,14 @@ class DFPTResponseTest : public ::testing::Test
         ModuleSymmetry::Symmetry::symm_flag = 1;
     }
 
-    double run_displacement_pass() { return impl().run_displacement_irrep_pass(0, 0); }
-    double run_field_orbit() { return impl().solve_response_orbit(0, true); }
+    DFPT_PW::ResponseResult run_displacement_pass() { return impl().run_displacement_irrep_pass(0, 0); }
+    DFPT_PW::ResponseResult run_field_orbit() { return impl().solve_response_orbit(0, true); }
+
+    void expect_failure(const DFPT_PW::ResponseResult &result, const std::string &reason)
+    {
+        ASSERT_FALSE(result.ok);
+        EXPECT_NE(result.message.find(reason), std::string::npos) << result.message;
+    }
 
     void set_q_complete(int iq)
     {

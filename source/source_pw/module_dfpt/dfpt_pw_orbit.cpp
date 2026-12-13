@@ -1,12 +1,10 @@
 // Coupled Gamma response solve. The density vector of ALL Cartesian
 // perturbations is projected before constructing the next screening
 // potential; the wavefunctions remain in their ground-state band gauge.
-#include "dfpt_exit_codes.h"
 #include "dfpt_pw_impl.h"
 
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
-#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 
 #include <algorithm>
@@ -112,7 +110,7 @@ void DFPT_PW::Impl::prepare_orbit_mode(int q_idx, int mode, bool electric_field)
     }
 }
 
-void DFPT_PW::Impl::solve_orbit_mode(
+DFPT_PW::ResponseResult DFPT_PW::Impl::solve_orbit_mode(
     int q_idx,
     int mode,
     bool electric_field,
@@ -129,13 +127,17 @@ void DFPT_PW::Impl::solve_orbit_mode(
         position = data_.get_pos_resp(mode);
         if (static_cast<int>(position.size()) != nk)
         {
-            ModuleBase::WARNING_QUIT(
-                "DFPT_PW::solve_orbit_mode", "missing position-response legs", DFPT_EXIT::MISSING_DATA);
+            return ResponseResult::failure("missing position-response legs");
         }
     }
     for (int ik = 0; ik < nk; ++ik)
     {
-        if (occ_kq_[ik].empty())
+        const ResponseResult projector = require_projector(q_idx, ik);
+        if (!projector.ok)
+        {
+            return projector;
+        }
+        if (ik >= static_cast<int>(occ_kq_.size()) || occ_kq_[ik].empty())
         {
             continue;
         }
@@ -149,14 +151,22 @@ void DFPT_PW::Impl::solve_orbit_mode(
         pert_.apply_vr(q_idx, ik, potential, gs_psi_, q_cart, induced);
         if (electric_field)
         {
-            efield_per_band_solve(ik, mode, nbands, lin_max, lin_thr, position, induced);
+            const ResponseResult field = efield_per_band_solve(ik, mode, nbands, lin_max, lin_thr, position, induced);
+            if (!field.ok)
+            {
+                return field;
+            }
         }
         else
         {
             pert_.apply_dv(q_idx, ik, gs_psi_, data_);
             for (int ib = 0; ib < nbands; ++ib)
             {
-                sternheimer_per_band(ik, ib, induced, nbands, lin_max, lin_thr);
+                const ResponseResult band = sternheimer_per_band(ik, ib, induced, nbands, lin_max, lin_thr);
+                if (!band.ok)
+                {
+                    return band;
+                }
             }
         }
     }
@@ -171,16 +181,16 @@ void DFPT_PW::Impl::solve_orbit_mode(
         const int direction = mode % 3;
         stash_converged_disp_response(q_idx, atom, direction, potential, nk, nbands);
     }
+    return ResponseResult::success();
 }
 
-double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
+DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
 {
     ModuleBase::TITLE("DFPT_PW", "solve_response_orbit");
-    ModuleBase::timer::start("DFPT_PW", "solve_response_orbit");
+    ModuleBase::timer::Scope timer("DFPT_PW", "solve_response_orbit");
     if (!init_orbit_projection())
     {
-        ModuleBase::WARNING_QUIT(
-            "DFPT_PW::solve_response_orbit", "cannot project the symmetry-reduced response", DFPT_EXIT::MISSING_DATA);
+        return ResponseResult::failure("cannot project the symmetry-reduced response");
     }
     bool nlcc_any = false;
     for (int it = 0; it < ucell_->ntype; ++it)
@@ -244,7 +254,12 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
             {
                 assemble_v_sc(q_idx, q_cart, seed, potential);
             }
-            solve_orbit_mode(q_idx, mode, electric_field, potential);
+            const ResponseResult result = solve_orbit_mode(q_idx, mode, electric_field, potential);
+            if (!result.ok)
+            {
+                data_.discard_responses();
+                return result;
+            }
             densities[mode] = data_.get_drho_g(q_idx, 0);
         }
         std::vector<std::vector<Complex>> projected;
@@ -276,15 +291,17 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
         std::cout << trace.str();
         if (residual < conv_thr_)
         {
-            ModuleBase::timer::end("DFPT_PW", "solve_response_orbit");
-            return residual;
+            return {true, residual, {}};
         }
         mix_orbit(mixer, history, output, weights, mix_beta_, broyden, input);
     }
-    ModuleBase::WARNING_QUIT(
-        "DFPT_PW::solve_response_orbit", "the joint response did not converge within dfpt_max_iter",
-        DFPT_EXIT::OUTER_RESPONSE);
-    ModuleBase::timer::end("DFPT_PW", "solve_response_orbit");
-    return residual;
+    data_.discard_responses();
+    const char *stage = electric_field ? "efield" : "displacement";
+    std::ostringstream message;
+    message << "DFPT response failure: stage=" << stage << " q_index=" << q_idx
+            << " joint response did not converge within dfpt_max_iter=" << max_iter_ << " residual=" << residual
+            << " threshold=" << conv_thr_;
+    const std::string reason = message.str();
+    return ResponseResult::failure(reason);
 }
 } // namespace ModuleDFPT

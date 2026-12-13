@@ -1,4 +1,4 @@
-#include "dfpt_test_exit.h"
+#include "source_base/fs_compat.h"
 #include "source_base/tool_quit.h"
 #include "source_pw/module_dfpt/dfpt_run_session.h"
 #include "gtest/gtest.h"
@@ -62,6 +62,7 @@ class DFPTSessionTest : public ::testing::Test
   protected:
     std::string root;
     std::ostringstream log;
+    std::string error;
     const std::string dyn = "Dynamical matrix file\nABACUS DFPT output\nowned test payload\n";
     void SetUp() override
     {
@@ -89,7 +90,7 @@ TEST_F(DFPTSessionTest, ArchivesOnlyOwnedProductsBeforeComputation)
     write_text(root + "/keep.txt", "user file");
     write_text(root + "/dyn.qnotes", "not a numbered product");
     ModuleDFPT::DFPT_RunSession session;
-    session.begin(root, 0, &log);
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
     EXPECT_NE(status().find("state Running"), std::string::npos);
     EXPECT_EQ(access((root + "/dyn.q0").c_str(), F_OK), -1);
     EXPECT_EQ(read_text(root + "/" + session.run_id() + "/previous/dyn.q0"), dyn);
@@ -100,15 +101,16 @@ TEST_F(DFPTSessionTest, ArchivesOnlyOwnedProductsBeforeComputation)
 TEST_F(DFPTSessionTest, CompleteFollowsAllProductPublication)
 {
     ModuleDFPT::DFPT_RunSession session;
-    session.begin(root, 0, &log);
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
     write_text(session.staging_directory() + "/dyn.q0", dyn);
     write_text(session.staging_directory() + "/dyn.q1", dyn);
-    session.verify();
+    ASSERT_TRUE(session.verify(error)) << error;
     EXPECT_NE(status().find("state Verified"), std::string::npos);
     std::ostringstream messages;
     std::streambuf *previous = std::cout.rdbuf(messages.rdbuf());
-    session.commit(2, true);
+    const bool published = session.commit(2, true, error);
     std::cout.rdbuf(previous);
+    ASSERT_TRUE(published) << error;
     EXPECT_NE(messages.str().find("DFPT_Write_Dyn: wrote " + root + "/dyn.q0"), std::string::npos);
     EXPECT_NE(messages.str().find("DFPT_Write_Dyn: wrote " + root + "/dyn.q1"), std::string::npos);
     EXPECT_NE(status().find("state Complete"), std::string::npos);
@@ -120,21 +122,16 @@ TEST_F(DFPTSessionTest, CompleteFollowsAllProductPublication)
 TEST_F(DFPTSessionTest, SuccessThenFailureCannotInheritComplete)
 {
     ModuleDFPT::DFPT_RunSession first;
-    first.begin(root, 0, &log);
+    ASSERT_TRUE(first.begin(root, 0, &log, error)) << error;
     write_text(first.staging_directory() + "/dyn.q0", dyn);
-    first.verify();
-    first.commit(1, true);
+    ASSERT_TRUE(first.verify(error)) << error;
+    ASSERT_TRUE(first.commit(1, true, error)) << error;
     ModuleDFPT::DFPT_RunSession second;
-    second.begin(root, 0, &log);
+    ASSERT_TRUE(second.begin(root, 0, &log, error)) << error;
     EXPECT_NE(first.run_id(), second.run_id());
-    // Guard sites call WARNING_QUIT directly; the hook registered by
-    // begin() performs the failure bookkeeping.
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            ModuleBase::WARNING_QUIT("DFPT_RunSession", "test response failed");
-        },
-        ::testing::ExitedWithCode(1), "test response failed");
+    second.record_failure("test response failed");
+    const std::string reason = root + "/" + second.run_id() + "/failure.txt";
+    EXPECT_EQ(read_text(reason), "test response failed\n");
     EXPECT_NE(status().find("state Failed"), std::string::npos);
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
     EXPECT_EQ(access((root + "/dyn.q0").c_str(), F_OK), -1);
@@ -144,13 +141,10 @@ TEST_F(DFPTSessionTest, SuccessThenFailureCannotInheritComplete)
 TEST_F(DFPTSessionTest, UnknownProductIsPreservedAndRejected)
 {
     write_text(root + "/dyn.q0", "user data");
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            ModuleDFPT::DFPT_RunSession session;
-            session.begin(root, 0, &log);
-        },
-        ::testing::ExitedWithCode(1), "ownership");
+    ModuleDFPT::DFPT_RunSession session;
+    ASSERT_FALSE(session.begin(root, 0, &log, error));
+    EXPECT_NE(error.find("ownership"), std::string::npos);
+    session.record_failure(error);
     EXPECT_EQ(read_text(root + "/dyn.q0"), "user data");
     EXPECT_NE(status().find("state Failed"), std::string::npos);
 }
@@ -159,13 +153,10 @@ TEST_F(DFPTSessionTest, SymlinkProductIsNotFollowed)
 {
     write_text(root + "/keep.txt", dyn);
     ASSERT_EQ(symlink("keep.txt", (root + "/dyn.q0").c_str()), 0);
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            ModuleDFPT::DFPT_RunSession session;
-            session.begin(root, 0, &log);
-        },
-        ::testing::ExitedWithCode(1), "ownership");
+    ModuleDFPT::DFPT_RunSession session;
+    ASSERT_FALSE(session.begin(root, 0, &log, error));
+    EXPECT_NE(error.find("ownership"), std::string::npos);
+    session.record_failure(error);
     EXPECT_EQ(read_text(root + "/keep.txt"), dyn);
     struct stat info;
     ASSERT_EQ(lstat((root + "/dyn.q0").c_str(), &info), 0);
@@ -175,15 +166,13 @@ TEST_F(DFPTSessionTest, SymlinkProductIsNotFollowed)
 TEST_F(DFPTSessionTest, MissingSecondProductPreventsCompleteAfterPartialPublication)
 {
     ModuleDFPT::DFPT_RunSession session;
-    session.begin(root, 0, &log);
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
     write_text(session.staging_directory() + "/dyn.q0", dyn);
-    session.verify();
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            session.commit(2, true);
-        },
-        ModuleDFPT::exited_with_failure, "Missing or invalid staged");
+    ASSERT_TRUE(session.verify(error)) << error;
+    ASSERT_FALSE(session.commit(2, true, error));
+    EXPECT_NE(error.find("Missing or invalid staged"), std::string::npos);
+    session.record_failure(error);
+    EXPECT_EQ(read_text(root + "/dyn.q0"), dyn);
     EXPECT_NE(status().find("state Failed"), std::string::npos);
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
 }
@@ -191,14 +180,11 @@ TEST_F(DFPTSessionTest, MissingSecondProductPreventsCompleteAfterPartialPublicat
 TEST_F(DFPTSessionTest, CannotPublishBeforeVerification)
 {
     ModuleDFPT::DFPT_RunSession session;
-    session.begin(root, 0, &log);
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
     write_text(session.staging_directory() + "/dyn.q0", dyn);
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            session.commit(1, true);
-        },
-        ::testing::ExitedWithCode(1), "requires verified");
+    ASSERT_FALSE(session.commit(1, true, error));
+    EXPECT_NE(error.find("requires verified"), std::string::npos);
+    session.record_failure(error);
     EXPECT_EQ(access((root + "/dyn.q0").c_str(), F_OK), -1);
     EXPECT_NE(status().find("state Failed"), std::string::npos);
 }
@@ -206,16 +192,13 @@ TEST_F(DFPTSessionTest, CannotPublishBeforeVerification)
 TEST_F(DFPTSessionTest, PublicationDoesNotOverwriteANewForeignFile)
 {
     ModuleDFPT::DFPT_RunSession session;
-    session.begin(root, 0, &log);
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
     write_text(session.staging_directory() + "/dyn.q0", dyn);
     write_text(root + "/dyn.q0", "new user file");
-    session.verify();
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            session.commit(1, true);
-        },
-        ModuleDFPT::exited_with_failure, "without overwriting");
+    ASSERT_TRUE(session.verify(error)) << error;
+    ASSERT_FALSE(session.commit(1, true, error));
+    EXPECT_NE(error.find("without overwriting"), std::string::npos);
+    session.record_failure(error);
     EXPECT_EQ(read_text(root + "/dyn.q0"), "new user file");
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
 }
@@ -223,14 +206,70 @@ TEST_F(DFPTSessionTest, PublicationDoesNotOverwriteANewForeignFile)
 TEST_F(DFPTSessionTest, InterruptedGenerationCannotBeReusedAsComplete)
 {
     ModuleDFPT::DFPT_RunSession first;
-    first.begin(root, 0, &log);
+    ASSERT_TRUE(first.begin(root, 0, &log, error)) << error;
+    const std::string previous = status();
+    ModuleDFPT::DFPT_RunSession second;
+    ASSERT_FALSE(second.begin(root, 0, &log, error));
+    EXPECT_NE(error.find("incomplete or active"), std::string::npos);
+    second.record_failure(error);
+    EXPECT_EQ(status(), previous);
+    EXPECT_NE(status().find("state Running"), std::string::npos);
+    EXPECT_EQ(status().find("state Complete"), std::string::npos);
+}
+
+TEST_F(DFPTSessionTest, ExternalQuitLeavesAnIncompleteRun)
+{
+    ModuleDFPT::DFPT_RunSession session;
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
+    ASSERT_TRUE(session.verify(error)) << error;
     EXPECT_EXIT(
         {
             std::cout.rdbuf(std::cerr.rdbuf());
-            ModuleDFPT::DFPT_RunSession second;
-            second.begin(root, 0, &log);
+            ModuleBase::WARNING_QUIT("other module", "external failure");
         },
-        ::testing::ExitedWithCode(1), "incomplete or active");
-    EXPECT_NE(status().find("state Running"), std::string::npos);
+        ::testing::ExitedWithCode(1), "external failure");
+    EXPECT_NE(status().find("state Verified"), std::string::npos);
     EXPECT_EQ(status().find("state Complete"), std::string::npos);
+    EXPECT_EQ(access((root + "/" + session.run_id() + "/failure.txt").c_str(), F_OK), -1);
+}
+
+TEST_F(DFPTSessionTest, UnwritableManifestCannotReportCompletion)
+{
+    ModuleDFPT::DFPT_RunSession session;
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
+    ASSERT_TRUE(session.verify(error)) << error;
+    const std::string directory = root + "/" + session.run_id();
+    const std::string blocker = directory + "/state.next";
+    ASSERT_EQ(ModuleBase::make_directory(blocker), 0);
+    ASSERT_FALSE(session.commit(1, false, error));
+    EXPECT_NE(error.find("Cannot commit"), std::string::npos);
+    session.record_failure(error);
+    EXPECT_EQ(read_text(directory + "/failure.txt"), error + "\n");
+    EXPECT_NE(status().find("state Verified"), std::string::npos);
+    EXPECT_EQ(status().find("state Complete"), std::string::npos);
+    ASSERT_EQ(rmdir(blocker.c_str()), 0);
+    EXPECT_FALSE(session.commit(1, false, error));
+}
+
+TEST_F(DFPTSessionTest, NoDynOutputIsCompleteAndCannotBeInvalidated)
+{
+    ModuleDFPT::DFPT_RunSession session;
+    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
+    ASSERT_TRUE(session.verify(error)) << error;
+    ASSERT_TRUE(session.commit(1, false, error)) << error;
+    const std::string published = status();
+    EXPECT_NE(published.find("state Complete"), std::string::npos);
+    EXPECT_NE(published.find("product_count 0"), std::string::npos);
+    session.record_failure("later failure");
+    EXPECT_EQ(status(), published);
+}
+
+TEST_F(DFPTSessionTest, PriorForeignStatusSurvivesAnEarlyFailure)
+{
+    write_text(root + "/dfpt.status", "unrelated contents");
+    ModuleDFPT::DFPT_RunSession session;
+    ASSERT_FALSE(session.begin(root, 0, &log, error));
+    EXPECT_NE(error.find("ownership"), std::string::npos);
+    session.record_failure(error);
+    EXPECT_EQ(status(), "unrelated contents");
 }

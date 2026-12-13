@@ -1,7 +1,5 @@
 #include "dfpt_run_session.h"
-#include "dfpt_exit_codes.h"
 #include "source_base/fs_compat.h"
-#include "source_base/tool_quit.h"
 
 #include <cerrno>
 #include <climits>
@@ -18,6 +16,15 @@ namespace ModuleDFPT
 {
 namespace
 {
+int make_private_directory(const std::string &path)
+{
+#ifdef _WIN32
+    return ModuleBase::make_directory(path);
+#else
+    return mkdir(path.c_str(), 0700);
+#endif
+}
+
 bool dyn_name(const std::string &name)
 {
     if (name.size() <= 5 || name.substr(0, 5) != "dyn.q")
@@ -91,56 +98,53 @@ bool DFPT_RunSession::write_state(const char *state, const std::vector<std::stri
     return true;
 }
 
-DFPT_RunSession::~DFPT_RunSession()
-{
-    // A destroyed session must not leave a hook pointing at it; commit()
-    // has already cleared the hook on the success path.
-    ModuleBase::clear_quit_hook();
-}
-
 void DFPT_RunSession::record_failure(const std::string &reason)
 {
+    if (state_ != State::Running && state_ != State::Verified)
+    {
+        return;
+    }
     state_ = State::Failed;
-    if (rank_ == 0 && !run_directory_.empty())
-    {
-        // Best effort: an earlier Running/Verified marker is also incomplete
-        // if the filesystem cannot record Failed. Never create Complete here.
-        const std::string diagnostic = run_directory_ + "/failure.txt";
-        std::ofstream details(diagnostic);
-        details << reason << std::endl;
-        details.close();
-        record_file(diagnostic);
-        write_state("Failed", {});
-    }
-}
-
-void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::ostream *running_log)
-{
-    // Install this session's hook first: every later fatal quit, including
-    // guards inside begin(), records through this session. Early guards
-    // find run_directory_ empty and record nothing, matching the state the
-    // filesystem can express at that point.
-    ModuleBase::register_quit_hook(
-        [this](const std::string &scope, const std::string &description, int ret)
-        {
-            record_failure(scope + ": " + description);
-            static_cast<void>(ret);
-        });
-    if (state_ != State::Idle)
-    {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "DFPT session is already initialized");
-    }
-    rank_ = rank;
-    running_log_ = running_log;
-    state_ = State::Running;
     if (rank_ != 0)
     {
         return;
     }
+
+    const std::string diagnostic = run_directory_ + "/failure.txt";
+    std::ofstream details(diagnostic);
+    details << reason << std::endl;
+    details.close();
+    if (!details.fail())
+    {
+        record_file(diagnostic);
+    }
+    // Running and Verified are both incomplete even if the write fails.
+    write_state("Failed", {});
+}
+
+bool DFPT_RunSession::begin(
+    const std::string &output_directory,
+    int rank,
+    std::ostream *running_log,
+    std::string &error)
+{
+    if (state_ != State::Idle)
+    {
+        error = "DFPT session is already initialized";
+        return false;
+    }
+    rank_ = rank;
+    running_log_ = running_log;
+    if (rank_ != 0)
+    {
+        state_ = State::Running;
+        return true;
+    }
     char resolved[PATH_MAX];
     if (realpath(output_directory.c_str(), resolved) == nullptr)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot resolve the DFPT output directory: " + output_directory);
+        error = "Cannot resolve the DFPT output directory: " + output_directory;
+        return false;
     }
     output_directory_ = resolved;
     const std::string status_path = output_directory_ + "/dfpt.status";
@@ -150,9 +154,8 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
     {
         if (!S_ISREG(info.st_mode))
         {
-            ModuleBase::WARNING_QUIT(
-                "DFPT_RunSession",
-                "Refusing a non-regular DFPT status path; use a fresh output suffix: " + status_path);
+            error = "Refusing a non-regular DFPT status path; use a fresh output suffix: " + status_path;
+            return false;
         }
         std::ifstream old(status_path);
         std::string header;
@@ -164,15 +167,13 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
         old >> id_key >> id >> state_key >> state;
         if (!old || header != "ABACUS DFPT session 1" || id_key != "run_id" || state_key != "state")
         {
-            ModuleBase::WARNING_QUIT(
-                "DFPT_RunSession",
-                "Cannot establish ownership of the old status file; use a fresh output suffix: " + status_path);
+            error = "Cannot establish ownership of the old status file; use a fresh output suffix: " + status_path;
+            return false;
         }
         if (state != "Complete" && state != "Failed")
         {
-            ModuleBase::WARNING_QUIT(
-                "DFPT_RunSession",
-                "An earlier DFPT session is incomplete or active; use a fresh output suffix: " + status_path);
+            error = "An earlier DFPT session is incomplete or active; use a fresh output suffix: " + status_path;
+            return false;
         }
         old.clear();
         old.seekg(0);
@@ -180,7 +181,8 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
         saved << old.rdbuf();
         if (old.bad())
         {
-            ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot preserve the previous DFPT status: " + status_path);
+            error = "Cannot preserve the previous DFPT status: " + status_path;
+            return false;
         }
         previous = saved.str();
         std::cout << " DFPT session: read " << status_path << std::endl;
@@ -191,7 +193,8 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
     }
     else if (errno != ENOENT)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot inspect the DFPT status path: " + status_path);
+        error = "Cannot inspect the DFPT status path: " + status_path;
+        return false;
     }
     const std::string pattern = output_directory_ + "/.dfpt-run-XXXXXX";
     std::vector<char> scratch(pattern.begin(), pattern.end());
@@ -199,8 +202,8 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
     char *created = mkdtemp(scratch.data());
     if (created == nullptr)
     {
-        ModuleBase::WARNING_QUIT(
-            "DFPT_RunSession", "Cannot create a private DFPT generation directory: " + output_directory_);
+        error = "Cannot create a private DFPT generation directory: " + output_directory_;
+        return false;
     }
     run_directory_ = created;
     const size_t slash = run_directory_.find_last_of('/');
@@ -208,10 +211,10 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
     // Invalidate the previous Complete before archiving or GS setup.
     if (!write_state("Running", {}))
     {
-        const std::string invalidated = run_directory_ + "/uncommitted_previous.status";
-        std::rename(status_path.c_str(), invalidated.c_str());
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot establish the current DFPT Running status");
+        error = "Cannot establish the current DFPT Running status";
+        return false;
     }
+    state_ = State::Running;
     if (!previous.empty())
     {
         const std::string saved_path = run_directory_ + "/previous.status";
@@ -220,25 +223,32 @@ void DFPT_RunSession::begin(const std::string &output_directory, int rank, std::
         saved.close();
         if (saved.fail())
         {
-            ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot preserve the previous DFPT status: " + saved_path);
+            error = "Cannot preserve the previous DFPT status: " + saved_path;
+            return false;
         }
         record_file(saved_path);
     }
     staging_directory_ = run_directory_ + "/products";
-    if (ModuleBase::make_private_directory(staging_directory_) != 0)
+    if (make_private_directory(staging_directory_) != 0)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot create DFPT staging directory: " + staging_directory_);
+        error = "Cannot create DFPT staging directory: " + staging_directory_;
+        return false;
     }
-    archive_previous_products();
+    if (!archive_previous_products(error))
+    {
+        return false;
+    }
     std::cout << " DFPT run_id=" << run_id_ << " state=Running" << std::endl;
+    return true;
 }
 
-void DFPT_RunSession::archive_previous_products()
+bool DFPT_RunSession::archive_previous_products(std::string &error)
 {
     DIR *directory = opendir(output_directory_.c_str());
     if (directory == nullptr)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot inspect old DFPT products: " + output_directory_);
+        error = "Cannot inspect old DFPT products: " + output_directory_;
+        return false;
     }
     std::vector<std::string> names;
     errno = 0;
@@ -254,7 +264,8 @@ void DFPT_RunSession::archive_previous_products()
     const int close_error = closedir(directory);
     if (read_error != 0 || close_error != 0)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot finish reading the DFPT output directory");
+        error = "Cannot finish reading the DFPT output directory";
+        return false;
     }
     for (const std::string &name : names)
     {
@@ -262,15 +273,15 @@ void DFPT_RunSession::archive_previous_products()
         record_read(old_path);
         if (!owned_dyn(old_path))
         {
-            ModuleBase::WARNING_QUIT(
-                "DFPT_RunSession",
-                "Cannot establish ownership of an old dyn path; use a fresh output suffix: " + old_path);
+            error = "Cannot establish ownership of an old dyn path; use a fresh output suffix: " + old_path;
+            return false;
         }
     }
     const std::string history = run_directory_ + "/previous";
-    if (!names.empty() && ModuleBase::make_private_directory(history) != 0)
+    if (!names.empty() && make_private_directory(history) != 0)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot create DFPT history directory: " + history);
+        error = "Cannot create DFPT history directory: " + history;
+        return false;
     }
     for (const std::string &name : names)
     {
@@ -278,30 +289,36 @@ void DFPT_RunSession::archive_previous_products()
         const std::string archived_path = history + "/" + name;
         if (std::rename(old_path.c_str(), archived_path.c_str()) != 0)
         {
-            ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot preserve the old DFPT product: " + old_path);
+            error = "Cannot preserve the old DFPT product: " + old_path;
+            return false;
         }
         record_file(archived_path);
     }
+    return true;
 }
 
-void DFPT_RunSession::verify()
+bool DFPT_RunSession::verify(std::string &error)
 {
     if (state_ != State::Running)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "DFPT results cannot be verified in the current session state");
+        error = "DFPT results cannot be verified in the current session state";
+        return false;
     }
-    state_ = State::Verified;
     if (rank_ == 0 && !write_state("Verified", {}))
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "Cannot record verified DFPT results");
+        error = "Cannot record verified DFPT results";
+        return false;
     }
+    state_ = State::Verified;
+    return true;
 }
 
-void DFPT_RunSession::commit(int nq, bool write_dyn)
+bool DFPT_RunSession::commit(int nq, bool write_dyn, std::string &error)
 {
     if (state_ != State::Verified || nq <= 0)
     {
-        ModuleBase::WARNING_QUIT("DFPT_RunSession", "DFPT publication requires verified results and a valid q count");
+        error = "DFPT publication requires verified results and a valid q count";
+        return false;
     }
     std::vector<std::string> products;
     if (rank_ == 0 && write_dyn)
@@ -314,21 +331,20 @@ void DFPT_RunSession::commit(int nq, bool write_dyn)
             record_read(staged);
             if (!owned_dyn(staged))
             {
-                ModuleBase::WARNING_QUIT(
-                    "DFPT_RunSession", "Missing or invalid staged DFPT product: " + staged, DFPT_EXIT::PUBLICATION);
+                error = "Missing or invalid staged DFPT product: " + staged;
+                return false;
             }
             // link is an atomic no-overwrite publication on this filesystem;
             // all generation files were staged beneath the same output root.
             if (link(staged.c_str(), destination.c_str()) != 0)
             {
-                ModuleBase::WARNING_QUIT(
-                    "DFPT_RunSession", "Cannot publish DFPT product without overwriting another file: " + destination,
-                    DFPT_EXIT::PUBLICATION);
+                error = "Cannot publish DFPT product without overwriting another file: " + destination;
+                return false;
             }
             if (unlink(staged.c_str()) != 0)
             {
-                ModuleBase::WARNING_QUIT(
-                    "DFPT_RunSession", "Cannot finish staging the DFPT product: " + staged, DFPT_EXIT::PUBLICATION);
+                error = "Cannot finish staging the DFPT product: " + staged;
+                return false;
             }
             products.push_back(name);
             record_file(destination);
@@ -336,8 +352,8 @@ void DFPT_RunSession::commit(int nq, bool write_dyn)
     }
     if (rank_ == 0 && !write_state("Complete", products))
     {
-        ModuleBase::WARNING_QUIT(
-            "DFPT_RunSession", "Cannot commit DFPT Complete status after product publication", DFPT_EXIT::PUBLICATION);
+        error = "Cannot commit DFPT Complete status after product publication";
+        return false;
     }
     // Report the public paths only after the whole generation is complete.
     // The writer's earlier diagnostics refer to temporary staging paths.
@@ -346,7 +362,6 @@ void DFPT_RunSession::commit(int nq, bool write_dyn)
         std::cout << " DFPT_Write_Dyn: wrote " << output_directory_ << "/" << name << std::endl;
     }
     state_ = State::Complete;
-    // The generation is published; later fatal quits no longer touch it.
-    ModuleBase::clear_quit_hook();
+    return true;
 }
 } // namespace ModuleDFPT

@@ -18,7 +18,6 @@
 #include "source_hamilt/module_xc/libxc_abacus.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_pw/module_dfpt/dfpt_exit_codes.h"
 #include "source_pw/module_dfpt/dfpt_gs_extract.h"
 #include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
@@ -213,7 +212,12 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
 
     const std::string output_directory = "OUT." + inp.suffix;
     const int output_rank = ModuleBase::world_comm_domain().rank();
-    dfpt_session_.begin(output_directory, output_rank, &GlobalV::ofs_running);
+    std::string error;
+    if (!dfpt_session_.begin(output_directory, output_rank, &GlobalV::ofs_running, error))
+    {
+        dfpt_session_.record_failure(error);
+        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
+    }
 
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::before_all_runners(ucell, inp);
 
@@ -237,8 +241,6 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
     // static DFPT configuration from INPUT (explicit passing, rule 1); the
     // ground-state data wiring happens in init_dfpt after the SCF converges
     dfpt_ = new ModuleDFPT::DFPT_PW();
-    // The session registers the top-level quit hook itself; guard sites
-    // never touch the session directly.
     dfpt_->set_qmesh(inp.dfpt_qmesh[0], inp.dfpt_qmesh[1], inp.dfpt_qmesh[2]);
     dfpt_->set_qfile(inp.dfpt_qfile);
     dfpt_->set_conv_thr(inp.dfpt_conv_thr);
@@ -264,7 +266,6 @@ void ESolver_DFPT_PW::runner(BaseCell &basecell, const int istep)
     if (!gs_done_)
     {
         run_gs(ucell);
-        ModuleDFPT::validate_scf_convergence(this->conv_esolver);
         gs_done_ = true;
     }
 
@@ -275,7 +276,12 @@ void ESolver_DFPT_PW::runner(BaseCell &basecell, const int istep)
             init_dfpt(ucell);
             dfpt_wired_ = true;
         }
-        dfpt_->run();
+        const ModuleDFPT::DFPT_PW::ResponseResult response = dfpt_->run_report();
+        if (!response.ok)
+        {
+            dfpt_session_.record_failure(response.message);
+            ModuleBase::WARNING_QUIT("DFPT_PW", response.message);
+        }
     }
 
     run_post_process(ucell);
@@ -296,8 +302,11 @@ void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
     ModuleBase::TITLE("ESolver_DFPT_PW", "run_gs");
 
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::runner(ucell, 0);
-    // An unconverged ground state is rejected via the session-fail path in
-    // runner(); a direct guard here would exit before the session records it.
+    if (!this->conv_esolver)
+    {
+        dfpt_session_.record_failure("The ground-state SCF did not converge.");
+    }
+    ModuleDFPT::validate_scf_convergence(this->conv_esolver);
 }
 
 void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
@@ -361,8 +370,18 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
     {
         return;
     }
-    dfpt_->verify_response_qualification();
-    dfpt_session_.verify();
+    const ModuleDFPT::DFPT_PW::ResponseResult results = dfpt_->verify_response_qualification();
+    if (!results.ok)
+    {
+        dfpt_session_.record_failure(results.message);
+        ModuleBase::WARNING_QUIT("DFPT_PW", results.message);
+    }
+    std::string error;
+    if (!dfpt_session_.verify(error))
+    {
+        dfpt_session_.record_failure(error);
+        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
+    }
 
     // multi-q frequency report (one block per q of the list, plus the LO-TO
     // corrected Gamma block along the data-layer direction when enabled);
@@ -422,11 +441,16 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
             ucell, dfpt_->get_data(), nq, out_dir, dfpt_->get_myrank(), dfpt_session_.running_log());
         if (!written)
         {
-            ModuleBase::WARNING_QUIT(
-                "ESolver_DFPT_PW", "DFPT dynamical-matrix staging failed", ModuleDFPT::DFPT_EXIT::PUBLICATION);
+            error = "DFPT dynamical-matrix staging failed";
+            dfpt_session_.record_failure(error);
+            ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
         }
     }
-    dfpt_session_.commit(nq, this->inp_->dfpt_out_dyn);
+    if (!dfpt_session_.commit(nq, this->inp_->dfpt_out_dyn, error))
+    {
+        dfpt_session_.record_failure(error);
+        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
+    }
 }
 
 } // namespace ModuleESolver

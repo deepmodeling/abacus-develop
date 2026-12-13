@@ -1,14 +1,12 @@
 #include "dfpt_response_fixture.h"
 
-#include <iostream>
-
 namespace ModuleDFPT
 {
 TEST_F(DFPTResponseTest, PositionAndElectricFieldConvergeWithAdequateBudgets)
 {
-    impl().solve_pos_resp(0);
+    ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     ASSERT_FALSE(data().get_pos_resp(0).empty());
-    impl().solve_efield_resp(0);
+    ASSERT_TRUE(impl().solve_efield_resp(0).ok);
     EXPECT_FALSE(data().get_dpsi_efield(0).empty());
     EXPECT_FALSE(data().get_dpsi_efield(1).empty());
     EXPECT_FALSE(data().get_dpsi_efield(2).empty());
@@ -17,56 +15,64 @@ TEST_F(DFPTResponseTest, PositionAndElectricFieldConvergeWithAdequateBudgets)
 TEST_F(DFPTResponseTest, PositionRejectsAnUnqualifiedInnerSolve)
 {
     driver_.set_lin_max_iter(1);
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            impl().solve_pos_resp(0);
-        },
-        exited_with_failure, "stage=position");
+    const DFPT_PW::ResponseResult result = impl().solve_pos_resp(0);
+    expect_failure(result, "stage=position");
+    EXPECT_TRUE(data().get_pos_resp(0).empty());
 }
 
 TEST_F(DFPTResponseTest, ElectricFieldRejectsAnUnqualifiedInnerSolve)
 {
-    impl().solve_pos_resp(0);
+    ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     driver_.set_lin_max_iter(1);
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            impl().solve_efield_resp(0);
-        },
-        exited_with_failure, "stage=efield_inner");
+    const DFPT_PW::ResponseResult result = impl().solve_efield_resp(0);
+    expect_failure(result, "stage=efield_inner");
+    EXPECT_TRUE(data().get_dpsi_efield(0).empty());
 }
 
 TEST_F(DFPTResponseTest, ElectricFieldRejectsOuterBudgetExhaustion)
 {
-    impl().solve_pos_resp(0);
+    ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     driver_.set_max_iter(1);
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            impl().solve_efield_resp(0);
-        },
-        exited_with_failure, "stage=efield q_index=0");
+    const DFPT_PW::ResponseResult result = impl().solve_efield_resp(0);
+    expect_failure(result, "stage=efield q_index=0");
+    EXPECT_TRUE(data().get_dpsi_efield(0).empty());
 }
 
 TEST_F(DFPTResponseTest, JointElectricFieldConvergesWithAdequateBudgets)
 {
-    impl().solve_pos_resp(0);
+    ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     prepare_joint_response();
-    const double residual = run_field_orbit();
-    EXPECT_LT(residual, 1e-6);
+    const DFPT_PW::ResponseResult result = run_field_orbit();
+    ASSERT_TRUE(result.ok) << result.message;
+    EXPECT_LT(result.residual, 1e-6);
 }
 
 TEST_F(DFPTResponseTest, JointElectricFieldRejectsOuterBudgetExhaustion)
 {
-    impl().solve_pos_resp(0);
+    ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     prepare_joint_response();
     driver_.set_max_iter(1);
-    EXPECT_EXIT(
-        {
-            std::cout.rdbuf(std::cerr.rdbuf());
-            run_field_orbit();
-        },
-        exited_with_failure, "joint response did not converge");
+    const DFPT_PW::ResponseResult result = run_field_orbit();
+    expect_failure(result, "joint response did not converge");
+    EXPECT_TRUE(data().get_dpsi_efield(0).empty());
+}
+TEST_F(DFPTResponseTest, MissingPositionLegBlocksElectricField)
+{
+    const DFPT_PW::ResponseResult result = impl().solve_efield_resp(0);
+    expect_failure(result, "Missing position-response legs");
+    EXPECT_TRUE(data().get_dpsi_efield(0).empty());
+}
+
+TEST_F(DFPTResponseTest, PositionFailureStopsBeforeDielectricAndDisplacements)
+{
+    driver_.set_compute_q0(true);
+    driver_.set_lin_max_iter(1);
+    const DFPT_PW::ResponseResult result = driver_.run_report();
+    expect_failure(result, "stage=position");
+    EXPECT_TRUE(data().get_pos_resp(0).empty());
+    EXPECT_TRUE(data().get_dpsi_efield(0).empty());
+    EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
+    EXPECT_EQ(data().get_current_iter(0, 0), 0);
+    EXPECT_FALSE(driver_.verify_response_qualification().ok);
 }
 } // namespace ModuleDFPT

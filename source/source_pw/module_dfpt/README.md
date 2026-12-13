@@ -85,24 +85,22 @@ ASR or relaxing an existing reference.
 
 ## Error reporting and output generation
 
-Response guards call `ModuleBase::WARNING_QUIT(scope, message, ret)`
-directly with the classified exit codes in `dfpt_exit_codes.h`
-(ground state 2, inner linear solve 3, outer response loop 4,
-missing/unverified data 5, publication integrity 6; contract violations
-keep the default exit 1). `grep WARNING_QUIT` lists every termination
-point. The quit banner prints the code. Response death tests check
-for a normal nonzero exit and a stage diagnostic so a signal or an
-unrelated error cannot pass as the expected failure.
+`DFPT_PW::run_report()` returns the first failed solve and its diagnostic
+before any dependent response or matrix assembly. The ESolver checks this
+result and verifies the data before publication. For a known failure it
+asks the active session to record the reason, then uses the standard
+two-argument `ModuleBase::WARNING_QUIT` (exit status 1). Direct callers
+of `DFPT_PW::run()` retain the same fatal behavior on a failed solve.
+
+`DFPT_RunSession` stages the matrices and writes `Complete` last. It
+reports I/O errors to the caller and never terminates the process.
+Recording `Failed` is best effort. A direct exit elsewhere or an I/O
+failure can leave `Running` or `Verified`. Only a successful invocation
+with a matching `run_id` and `Complete` qualifies its listed products.
 
 ### Governance Exception
 
-Output-generation semantics (run identity, staging, publication and the
-`dfpt.status` state machine in `DFPT_RunSession`) remain local to this
-module as a temporary exception. Reason: DFPT is currently the only
-consumer; a shared layer would be speculative. Scope: generation and
-publication bookkeeping only — error reporting itself uses the shared
-`WARNING_QUIT` mechanism and the top-level quit hook. Risk: a second
-feature needing output generations would either duplicate this pattern
-or refactor it. Follow-up plan: when a second consumer appears, sink
-generation/staging/publication management into the OUT.* write layer as
-a generic output-generation manager, out of the esolver and this module.
+Generation directories, product ownership and the status file are local
+to DFPT, their only current consumer. If another module needs the same
+protocol, move the shared bookkeeping to the OUT.* write layer to avoid
+duplicating it. Process termination stays with the existing ABACUS API.

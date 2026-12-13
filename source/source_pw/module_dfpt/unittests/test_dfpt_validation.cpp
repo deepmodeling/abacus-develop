@@ -1,4 +1,3 @@
-#include "dfpt_test_exit.h"
 #include "source_pw/module_dfpt/dfpt_validation.h"
 
 #include "gtest/gtest.h"
@@ -30,7 +29,7 @@ TEST(DFPTValidation, UnconvergedScfCannotStartResponse)
             std::cout.rdbuf(std::cerr.rdbuf());
             ModuleDFPT::validate_scf_convergence(false);
         },
-        ModuleDFPT::exited_with_failure, "ground-state SCF did not converge");
+        ::testing::ExitedWithCode(1), "ground-state SCF did not converge");
     EXPECT_NO_THROW(ModuleDFPT::validate_scf_convergence(true));
 }
 

@@ -1,14 +1,4 @@
-// ============================================================
-// DFPT_PW::Impl::solve_displacement and the shared assemble_v_sc
-// implementation, with helper extraction.
-//
-// The two assembly routines (displacement SCF, efield SCF) both need
-// the same screened response potential v^{SCF}(drho), so that piece
-// is exposed as a separate Impl member reused by both translation
-// units via dfpt_pw_impl.h.
-// ============================================================
-
-#include "dfpt_exit_codes.h"
+// Displacement response and the screened potential shared with the electric-field solve.
 #include "dfpt_pw_impl.h"
 
 #include "dfpt_convergence.h"
@@ -23,7 +13,6 @@
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -91,7 +80,7 @@ void DFPT_PW::Impl::assemble_v_sc(
     }
 }
 
-double DFPT_PW::Impl::sternheimer_per_band(
+DFPT_PW::ResponseResult DFPT_PW::Impl::sternheimer_per_band(
     int ik,
     int ib,
     const std::vector<std::vector<std::complex<double>>> &dv_sc,
@@ -101,7 +90,7 @@ double DFPT_PW::Impl::sternheimer_per_band(
 {
     if (!dfpt_band_occupied(wg_, ik, ib))
     {
-        return 0.0;
+        return ResponseResult::success();
     }
     std::vector<std::complex<double>> rhs = data_.get_dpsi(last_q_, ik, ib);
     const bool dbg = (getenv("DFPT_DEBUG") != nullptr);
@@ -110,14 +99,19 @@ double DFPT_PW::Impl::sternheimer_per_band(
     {
         const std::string context = response_context("displacement_inner", ik, ib, direction);
         const std::string message = "DFPT response failure: " + context + " reason=InvalidInput missing response leg";
-        ModuleBase::WARNING_QUIT("DFPT_PW", message, DFPT_EXIT::MISSING_DATA);
+        return ResponseResult::failure(message);
     }
     for (size_t i = 0; i < rhs.size(); ++i)
     {
         rhs[i] = -(rhs[i] + dv_sc[ib][i]);
     }
     std::vector<std::complex<double>> dpsi_out;
-    const double res = solve_linear_response("displacement_inner", ik, ib, direction, lin_max, lin_thr, rhs, dpsi_out);
+    const ResponseResult result =
+        solve_linear_response("displacement_inner", ik, ib, direction, lin_max, lin_thr, rhs, dpsi_out);
+    if (!result.ok)
+    {
+        return result;
+    }
     if (dbg)
     {
         double nr = 0.0;
@@ -127,12 +121,12 @@ double DFPT_PW::Impl::sternheimer_per_band(
             nr += std::norm(dpsi_out[i]);
             nb2 += std::norm(rhs[i]);
         }
-        std::cout << "DBG solve ik=" << ik << " ib=" << ib << " eps=" << eig_(ik, ib) << " res=" << res
+        std::cout << "DBG solve ik=" << ik << " ib=" << ib << " eps=" << eig_(ik, ib) << " res=" << result.residual
                   << " |dpsi|=" << std::sqrt(nr) << " |rhs|=" << std::sqrt(nb2)
                   << " finite=" << (std::isfinite(std::sqrt(nr)) ? 1 : 0) << std::endl;
     }
     data_.set_dpsi(last_q_, ik, ib, dpsi_out);
-    return res;
+    return result;
 }
 
 void DFPT_PW::Impl::stash_converged_disp_response(
@@ -223,23 +217,22 @@ void debug_h_consistency(
 
 } // namespace
 
-double DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
+DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(int q_idx, int iat, int idir)
 {
     return solve_displacement(q_idx, iat, idir, std::vector<std::complex<double>>());
 }
 
-double DFPT_PW::Impl::solve_displacement(
+DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
     int q_idx,
     int iat,
     int idir,
     const std::vector<std::complex<double>> &v_sc_seed)
 {
     ModuleBase::TITLE("DFPT_PW", "solve_displacement");
-    ModuleBase::timer::start("DFPT_PW", "solve_displacement");
+    ModuleBase::timer::Scope timer("DFPT_PW", "solve_displacement");
     if (!wired() || hamilt_ == nullptr)
     {
-        ModuleBase::timer::end("DFPT_PW", "solve_displacement");
-        return 0.0;
+        return ResponseResult::success();
     }
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
     const ModuleBase::Vector3<double> q_cart = q_frac * ucell_->G;
@@ -324,7 +317,11 @@ double DFPT_PW::Impl::solve_displacement(
 
         for (int ik = 0; ik < nk; ++ik)
         {
-            require_projector(q_idx, ik);
+            const ResponseResult projector = require_projector(q_idx, ik);
+            if (!projector.ok)
+            {
+                return projector;
+            }
             if (static_cast<int>(occ_kq_.size()) <= ik || occ_kq_[ik].empty())
             {
                 if (dbg)
@@ -348,7 +345,11 @@ double DFPT_PW::Impl::solve_displacement(
             }
             for (int ib = 0; ib < nbands; ++ib)
             {
-                sternheimer_per_band(ik, ib, dv_sc, nbands, lin_max, lin_thr);
+                const ResponseResult band = sternheimer_per_band(ik, ib, dv_sc, nbands, lin_max, lin_thr);
+                if (!band.ok)
+                {
+                    return band;
+                }
             }
         }
 
@@ -462,7 +463,8 @@ double DFPT_PW::Impl::solve_displacement(
             std::ostringstream message;
             message << "DFPT response failure: stage=displacement q_index=" << q_idx
                     << " reason=NonFinite residual=unavailable";
-            ModuleBase::WARNING_QUIT("DFPT_PW", message.str(), DFPT_EXIT::INNER_LINEAR);
+            const std::string reason = message.str();
+            return ResponseResult::failure(reason);
         }
         converged = (residual < conv_thr_);
         ++n_iter_done;
@@ -486,12 +488,12 @@ double DFPT_PW::Impl::solve_displacement(
             << " residual=" << std::scientific << std::setprecision(6) << residual << " threshold=" << conv_thr_
             << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
             << "). The response did not converge; stopping before caching or assembly.";
-        ModuleBase::WARNING_QUIT("DFPT_PW::solve_displacement", oss.str(), DFPT_EXIT::OUTER_RESPONSE);
+        const std::string reason = oss.str();
+        return ResponseResult::failure(reason);
     }
     stash_converged_disp_response(q_idx, iat, idir, v_sc_r_last, nk, nbands);
 
-    ModuleBase::timer::end("DFPT_PW", "solve_displacement");
-    return residual;
+    return {true, residual, {}};
 }
 
 } // namespace ModuleDFPT
