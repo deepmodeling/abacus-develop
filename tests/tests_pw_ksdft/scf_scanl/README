@@ -1,0 +1,3 @@
+Test SCANL functional in PW basis: Si2 system, force and stress checked (refs generated with -g flag).
+System Si; calculation=scf, basis_type=pw, ecutwfc=50, ks_solver=cg, smearing_method=gauss, mixing_type=broyden, kpar=2.
+Files - refs: result.ref.

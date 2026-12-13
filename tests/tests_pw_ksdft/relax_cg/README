@@ -1,0 +1,3 @@
+test relaxation method with cg  mixing_gg0=1.5
+System Al; calculation=cell-relax, basis_type=pw, ecutwfc=20, ks_solver=cg, smearing_method=gaussian, mixing_type=broyden.
+Files - refs: STRU_ION1_D.ref, result.ref.

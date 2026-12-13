@@ -33,11 +33,11 @@ process_npy() {
   if [ "$mode" = "multi" ]; then
     # multi mode: multiple files with _e* suffix from different electronic steps, unless for force and stress
     if [ "$is_force_or_stress" -eq 1 ]; then
-      file_pattern="OUT.autotest/DeePKS_Labels_Elec/${file_prefix}.npy"
-      base_pattern="OUT.autotest/DeePKS_Labels_Elec/${base_prefix}.npy"
+      file_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${file_prefix}.npy"
+      base_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${base_prefix}.npy"
     else
-      file_pattern="OUT.autotest/DeePKS_Labels_Elec/${file_prefix}_e*.npy"
-      base_pattern="OUT.autotest/DeePKS_Labels_Elec/${base_prefix}_e*.npy"
+      file_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${file_prefix}_e*.npy"
+      base_pattern="OUT.autotest/DeePKS_Labels_Elec/deepks_${base_prefix}_e*.npy"
     fi
   elif [ "$mode" = "single" ]; then
     # single mode: single file
@@ -64,7 +64,7 @@ process_npy() {
     # Get corresponding base file
     local base_file=""
     if [ "$mode" = "multi" ] && [ "$is_force_or_stress" -ne 1 ]; then
-      base_file="OUT.autotest/DeePKS_Labels_Elec/${base_prefix}_${step}.npy"
+      base_file="OUT.autotest/DeePKS_Labels_Elec/deepks_${base_prefix}_${step}.npy"
     else
       base_file=$base_pattern
     fi
@@ -144,19 +144,37 @@ run_deepks_props() {
   deepks_scf=$(get_input_key_value "deepks_scf" "INPUT")
   deepks_bandgap=$(get_input_key_value "deepks_bandgap" "INPUT")
   deepks_v_delta=$(get_input_key_value "deepks_v_delta" "INPUT")
+  deepks_grad=$(get_input_key_value "deepks_grad" "INPUT")
   deepks_out_freq_elec=$(get_input_key_value "deepks_out_freq_elec" "INPUT")
+  deepks_pair=$(get_input_key_value "deepks_pair" "INPUT")
+  if { [ -n "$deepks_pair" ] || [ "$deepks_grad" = "1" ] || [ "${deepks_grad,,}" = "true" ]; } &&
+    [ "$deepks_out_labels" = "1" ]; then
+    local file
+    local final_count=0
+    local electronic_count=0
+    for file in OUT.autotest/deepks_*.npy OUT.autotest/DeePKS_Labels_Elec/deepks_*.npy; do
+      [ -f "$file" ] || continue
+      local value
+      value=$(python3 ../tools/get_sum_abs.py "$file") || return 1
+      echo "$(basename "$file" .npy) $value" >> "$props_result_file"
+      if [[ "$file" == */DeePKS_Labels_Elec/* ]]; then
+        electronic_count=$((electronic_count + 1))
+      else
+        final_count=$((final_count + 1))
+      fi
+    done
+    echo "deepks_final_file_count $final_count" >> "$props_result_file"
+    echo "deepks_electronic_file_count $electronic_count" >> "$props_result_file"
+    return
+  fi
+
 
   #---------------------------------------------------------------------------
   # Test for descriptor
   #---------------------------------------------------------------------------
   if ! test -z "$deepks_scf" && [ $deepks_scf == 1 ]; then
-    # Process descriptor data
-    sed '/n_des/d' OUT.autotest/deepks_desc.dat > des_tmp.txt
-    total_des=$(sum_file des_tmp.txt 5)
-    rm des_tmp.txt
-    echo "deepks_desc $total_des" >> $props_result_file
-
-    process_npy "single" "abs" "dm_eig" "" "deepks_dm_eig" "$props_result_file"
+    total_des=$(python3 ../tools/get_sum_abs.py OUT.autotest/deepks_dm_eig.npy)
+    echo "deepks_dm_eig $total_des" >> "$props_result_file"
   fi
 
   #---------------------------------------------------------------------------

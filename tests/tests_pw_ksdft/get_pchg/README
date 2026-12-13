@@ -1,0 +1,3 @@
+test the output of out_pchg
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg.
+Files - refs: result.ref.

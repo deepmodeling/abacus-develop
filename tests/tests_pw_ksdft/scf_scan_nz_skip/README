@@ -1,0 +1,3 @@
+test SG15 pseudopotential, symmetry=on, nz is 3 which less than default MPI_threads 4, ewald calculation is skipped in this case
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=fd, mixing_type=broyden.
+Files - refs: result.ref.

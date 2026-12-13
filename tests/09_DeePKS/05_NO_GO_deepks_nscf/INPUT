@@ -13,7 +13,6 @@ read_file_dir     ./
 #Parameters (2.Iteration)
 ecutwfc           20
 scf_thr           1e-7
-scf_nmax          50
 
 #Parameters (3.Basis)
 basis_type        lcao

@@ -116,6 +116,9 @@ rules. Read the complete governance documents before making or reviewing changes
       `abacus_add_target_compile_requirements()`, and
       `cmake/CollectBuildInfoVars.cmake` in sync when adding options or
       external dependencies.
+  25. Do not use `auto` in C++ variable, loop, or return-type declarations;
+      write explicit types instead so code stays self-documenting during
+      review and debugging.
 - Use LF line endings for text files. Only `.bat` and `.cmd` files may use CRLF.
 - Keep source file additions deterministic: update the relevant `CMakeLists.txt`
   or explain why the file is generated or included indirectly.

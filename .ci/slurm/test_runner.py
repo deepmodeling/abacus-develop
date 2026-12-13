@@ -42,32 +42,39 @@ def valid_result():
 class ConfigTests(unittest.TestCase):
     def test_current_matrix_is_loaded_from_ini(self):
         config = runner.load_config()
-        self.assertEqual(len(config.cases), 100)
-        self.assertEqual(list(config.resources), ["gpu1", "gpu2", "gpu4", "gpu4x2", "pw_gpu1"])
+        self.assertEqual(len(config.cases), 57)
+        self.assertEqual(list(config.resources), ["gpu2", "gpu4", "gpu4x2", "pw_gpu1"])
         self.assertEqual(config.resources["gpu4"].label, "4 GPUs")
         self.assertEqual(config.resources["gpu4x2"].label, "2 nodes / 8 GPUs")
         resources = {(case.suite, case.name): case.resource for case in config.cases}
-        self.assertEqual(resources[("11_PW_GPU", "scf_cg")], "gpu4")
-        self.assertEqual(resources[("03_NAO_multik", "scf_bisecuo")], "gpu4")
+        self.assertEqual(resources[("tests_basic_nao_multik", "scf_bisecuo")], "gpu4")
         self.assertEqual(resources[("05_rtTDDFT", "12_NO_re_TDDFT")], "gpu4")
         self.assertEqual(resources[("05_rtTDDFT", "00_NO_Si48_CUSOLVERMP_TDDFT_GPU")], "gpu4x2")
         self.assertEqual(
             {identity for identity, resource in resources.items() if resource == "gpu4"},
             {
-                ("11_PW_GPU", "scf_cg"),
-                ("03_NAO_multik", "scf_bisecuo"),
+                ("tests_pw_ksdft", "scf_bpcg_kpar_bndpar_ocp"),
+                ("tests_basic_nao_multik", "scf_bisecuo"),
                 ("05_rtTDDFT", "12_NO_re_TDDFT"),
             },
         )
-        pw_cases = [case for case in config.cases if case.suite == "01_PW"]
-        self.assertEqual(len(pw_cases), 67)
-        self.assertTrue(all(case.resource == "pw_gpu1" for case in pw_cases))
+        pw_cases = [case for case in config.cases if case.suite == "tests_pw_ksdft"]
+        self.assertEqual(len(pw_cases), 34)
+        for case in pw_cases:
+            expected = "gpu4" if case.name == "scf_bpcg_kpar_bndpar_ocp" else "pw_gpu1"
+            self.assertEqual(case.resource, expected, case.name)
         self.assertTrue(all(case.runner == "autotest_gpu" for case in pw_cases))
-        ofdft_cases = [case for case in config.cases if case.suite == "07_OFDFT"]
+        ofdft_cases = [case for case in config.cases if case.suite == "tests_pw_ofdft"]
         self.assertEqual(
             ofdft_cases,
-            [runner.Case("07_OFDFT", "31_OF_KE_WT_GPU", "pw_gpu1", "autotest")],
+            [runner.Case("tests_pw_ofdft", "opt_wt_lps", "pw_gpu1", "autotest_gpu")],
         )
+        sdft_cases = [case for case in config.cases if case.suite == "tests_pw_sdft"]
+        self.assertEqual(
+            [(case.name, case.resource) for case in sdft_cases],
+            [("scf_stoall", "gpu2"), ("md_stoall", "gpu2"), ("scf_kg_ks100", "pw_gpu1")],
+        )
+        self.assertTrue(all(case.runner == "autotest_gpu" for case in sdft_cases))
         self.assertEqual(config.site.name, "Open Source Supercomputing Center of SAI")
         self.assertEqual(config.site.url, "https://www.open-sai.com/")
         self.assertEqual(config.site.acknowledgement, "Computing resources were provided by")
@@ -81,8 +88,8 @@ class ConfigTests(unittest.TestCase):
 
     def test_resource_names_are_not_hardcoded(self):
         text = (ROOT / "config.ini").read_text(encoding="utf-8")
-        text = text.replace("resource.gpu1", "resource.single", 1)
-        text = text.replace("resource = gpu1", "resource = single", 1)
+        text = text.replace("resource.gpu2", "resource.single", 1)
+        text = text.replace("resource = gpu2", "resource = single")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.ini"
             path.write_text(text, encoding="utf-8")
@@ -91,7 +98,7 @@ class ConfigTests(unittest.TestCase):
     def test_unknown_resource_and_noncontiguous_case_fail(self):
         original = (ROOT / "config.ini").read_text(encoding="utf-8")
         for text in (
-            original.replace("resource = gpu1", "resource = missing", 1),
+            original.replace("resource = gpu2", "resource = missing", 1),
             original.replace("[case.002]", "[case.999]", 1),
         ):
             with tempfile.TemporaryDirectory() as directory:
@@ -815,14 +822,14 @@ class ResultTests(unittest.TestCase):
             runner._print_result(result, root, "/remote/archives/manual/1-1.tar.gz")
             text = output.getvalue()
         self.assertIn("GPU validation: PASS", text)
-        self.assertIn("100 passed, 0 failed, 0 infrastructure", text)
+        self.assertIn("57 passed, 0 failed, 0 infrastructure", text)
         self.assertIn("Compile                  PASS", text)
-        self.assertIn("tests/01_PW              PASS", text)
-        self.assertRegex(text, r"tests/05_rtTDDFT\s+PASS")
+        self.assertIn("tests/tests_pw_ksdft     PASS", text)
+        self.assertIn("tests/tests_pw_sdft      PASS", text)
+        self.assertIn("tests/05_rtTDDFT         PASS", text)
         self.assertIn("Summary: {}/results/summary.md".format(root.resolve()), text)
         self.assertIn("Raw results: {}/results".format(root.resolve()), text)
         self.assertIn("Remote archive: /remote/archives/manual/1-1.tar.gz", text)
-        self.assertNotIn("11_PW_GPU/scf_out_wf", text)
 
     def test_report_publishes_dynamic_components(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -835,13 +842,13 @@ class ResultTests(unittest.TestCase):
             runner.report(args)
             output = args.output.read_text(encoding="utf-8")
             self.assertIn("available=true", output)
-            self.assertIn('"name":"01_PW","label":"tests/01_PW"', output)
+            self.assertIn('"name":"tests_pw_ksdft","label":"tests/tests_pw_ksdft"', output)
             self.assertIn('"name":"05_rtTDDFT","label":"tests/05_rtTDDFT"', output)
             summary = args.summary.read_text()
             self.assertTrue(summary.startswith("# GPU validation result\n"))
             self.assertIn("| Component | State | Slurm jobs |", summary)
             self.assertIn("| Case | Resource | State | Duration | Slurm job |", summary)
-            self.assertIn("| 11_PW_GPU/scf_out_wf | gpu1 | PASS | 00:00:10 | 102_0 |", summary)
+            self.assertIn("| tests_basic_nao_gamma/scf_tzdp_spin2 | gpu2 | PASS | 00:00:10 | 102_0 |", summary)
             self.assertTrue(summary.rstrip().endswith(
                 "Computing resources were provided by "
                 "[Open Source Supercomputing Center of SAI](https://www.open-sai.com/)."
@@ -849,11 +856,11 @@ class ResultTests(unittest.TestCase):
 
     def test_folder_components_aggregate_case_failures(self):
         result = valid_result()
-        failed = next(row for row in result["cases"] if row["case_id"].startswith("02_NAO_Gamma/"))
+        failed = next(row for row in result["cases"] if row["case_id"].startswith("tests_basic_nao_gamma/"))
         failed["state"] = "FAIL"
         components = {item["name"]: item for item in runner._folder_components(result)}
-        self.assertEqual(components["02_NAO_Gamma"]["state"], "FAIL")
-        self.assertEqual(components["03_NAO_multik"]["state"], "PASS")
+        self.assertEqual(components["tests_basic_nao_gamma"]["state"], "FAIL")
+        self.assertEqual(components["tests_basic_nao_multik"]["state"], "PASS")
 
     def test_report_rejects_untrusted_counts(self):
         invalid = (

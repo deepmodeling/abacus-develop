@@ -6,7 +6,7 @@ integrate_dir=$(realpath "${script_dir}/..")
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/catch-properties-test.XXXXXX")
 trap 'rm -rf "${test_root}"' EXIT
 
-case_dir="${test_root}/tests/01_PW/test_case"
+case_dir="${test_root}/tests/tests_pw_ksdft/test_case"
 mkdir -p "${case_dir}/OUT.autotest"
 ln -s "${integrate_dir}" "${test_root}/tests/integrate"
 
@@ -43,7 +43,7 @@ if [ -e "${case_dir}/result.ref" ]; then
   exit 1
 fi
 
-npz_case_dir="${test_root}/tests/01_PW/npz_case"
+npz_case_dir="${test_root}/tests/tests_pw_ksdft/npz_case"
 mkdir -p "${npz_case_dir}/OUT.autotest"
 
 cat > "${npz_case_dir}/INPUT" << 'EOF'
@@ -80,7 +80,7 @@ if [ -e "${npz_case_dir}/result.ref" ]; then
   exit 1
 fi
 
-hsk_case_dir="${test_root}/tests/01_PW/hsk_case"
+hsk_case_dir="${test_root}/tests/tests_pw_ksdft/hsk_case"
 mkdir -p "${hsk_case_dir}/OUT.autotest"
 
 cat > "${hsk_case_dir}/INPUT" << 'EOF'
@@ -120,7 +120,7 @@ fi
 
 # Preserve upstream's optional angular momentum matrices while refusing failed
 # comparisons in generated references for each component independently.
-angular_case_dir="${test_root}/tests/01_PW/angular_case"
+angular_case_dir="${test_root}/tests/tests_pw_ksdft/angular_case"
 mkdir -p "${angular_case_dir}/OUT.autotest"
 printf 'INPUT_PARAMETERS\ncalculation get_s\nout_mat_l 1\n' > "${angular_case_dir}/INPUT"
 printf 'Driver atomic_world 0.01\n' > "${angular_case_dir}/OUT.autotest/running_get_s.log"
@@ -166,7 +166,7 @@ done
 # Keep upstream's renamed VXC files while retaining failure propagation in
 # both Gamma-only and multi-k collectors. No legacy vxc_out.* files exist.
 for gamma in 0 1; do
-  vxc_case_dir="${test_root}/tests/01_PW/vxc_case_${gamma}"
+  vxc_case_dir="${test_root}/tests/tests_pw_ksdft/vxc_case_${gamma}"
   mkdir -p "${vxc_case_dir}/OUT.autotest"
   printf 'INPUT_PARAMETERS\ncalculation get_s\nout_mat_xc 1\ngamma_only %s\n' \
     "${gamma}" > "${vxc_case_dir}/INPUT"
@@ -216,7 +216,7 @@ done
 
 # Upstream's Wannier validators accept the band gauge without rewriting the
 # output files; all three statuses must still reject invalid references.
-wannier_case_dir="${test_root}/tests/01_PW/wannier_case"
+wannier_case_dir="${test_root}/tests/tests_pw_ksdft/wannier_case"
 mkdir -p "${wannier_case_dir}/OUT.autotest"
 printf 'INPUT_PARAMETERS\ncalculation get_s\ntowannier90 1\n' > "${wannier_case_dir}/INPUT"
 printf 'Driver atomic_world 0.01\n' > "${wannier_case_dir}/OUT.autotest/running_get_s.log"
@@ -266,7 +266,7 @@ done
 # Both upstream LR routes keep failed checks in result.out, but reference
 # generation must fail and remove even the early-return tracking result.
 for lr_mode in force tracking; do
-  lr_case_dir="${test_root}/tests/01_PW/lr_${lr_mode}"
+  lr_case_dir="${test_root}/tests/tests_pw_ksdft/lr_${lr_mode}"
   mkdir -p "${lr_case_dir}/OUT.autotest"
   printf 'INPUT_PARAMETERS\ncalculation get_s\nesolver_type lr\ncal_force 1\n' > "${lr_case_dir}/INPUT"
   printf 'Driver atomic_world 0.01\n' > "${lr_case_dir}/OUT.autotest/running_get_s.log"
@@ -313,7 +313,7 @@ EOF
   test ! -e "${lr_case_dir}/result.ref"
 done
 
-deepks_case_dir="${test_root}/tests/01_PW/deepks_case"
+deepks_case_dir="${test_root}/tests/tests_pw_ksdft/deepks_case"
 mkdir -p "${deepks_case_dir}/OUT.autotest"
 
 cat > "${deepks_case_dir}/INPUT" << 'EOF'
@@ -355,7 +355,7 @@ if [ -e "${deepks_case_dir}/result.ref" ]; then
   exit 1
 fi
 
-deepks_missing_case_dir="${test_root}/tests/01_PW/deepks_missing_case"
+deepks_missing_case_dir="${test_root}/tests/tests_pw_ksdft/deepks_missing_case"
 mkdir -p "${deepks_missing_case_dir}/OUT.autotest"
 
 cat > "${deepks_missing_case_dir}/INPUT" << 'EOF'
@@ -376,7 +376,7 @@ touch "${deepks_missing_case_dir}/OUT.autotest/sr_nao.csr"
   bash -e ../../integrate/validation_tools/catch_properties.sh result.out
 )
 
-grep -qx 'deepks_desc 0.0' "${deepks_missing_case_dir}/result.out"
+grep -qx 'deepks_dm_eig ' "${deepks_missing_case_dir}/result.out"
 
 if (
   cd "${deepks_missing_case_dir}"
@@ -391,7 +391,7 @@ if [ -e "${deepks_missing_case_dir}/result.ref" ]; then
   exit 1
 fi
 
-ml_case_dir="${test_root}/tests/01_PW/ml_case"
+ml_case_dir="${test_root}/tests/tests_pw_ksdft/ml_case"
 mkdir -p "${ml_case_dir}/OUT.autotest/MLKEDF_Descriptors"
 
 cat > "${ml_case_dir}/INPUT" << 'EOF'
@@ -451,7 +451,7 @@ chmod +x "${test_root}/fake_bin/mpirun"
 # both the ordinary path and Single_job.sh's debug path, which uses the copied
 # validation_tools directory.
 for run_check_mode in normal debug; do
-  run_check_case_dir="${test_root}/tests/01_PW/run_check_${run_check_mode}"
+  run_check_case_dir="${test_root}/tests/tests_pw_ksdft/run_check_${run_check_mode}"
   mkdir -p "${run_check_case_dir}/OUT.autotest/MLKEDF_Descriptors"
   printf 'not a NumPy file\n' > "${run_check_case_dir}/OUT.autotest/MLKEDF_Descriptors/broken.npy"
   cat > "${run_check_case_dir}/INPUT" << 'EOF'
@@ -501,10 +501,10 @@ if [ -e "${deepks_missing_case_dir}/result.ref" ]; then
   exit 1
 fi
 
-echo test_case > "${test_root}/tests/01_PW/CASES.txt"
+echo test_case > "${test_root}/tests/tests_pw_ksdft/CASES.txt"
 autotest_log="${test_root}/autotest.log"
 if (
-  cd "${test_root}/tests/01_PW"
+  cd "${test_root}/tests/tests_pw_ksdft"
   OMP_NUM_THREADS=1 bash ../integrate/Autotest.sh \
     -a "${test_root}/fake_abacus" -n 0 -o 1 -j 1 -f CASES.txt -g
 ) > "${autotest_log}" 2>&1; then
@@ -521,7 +521,7 @@ fi
 # Temporary reference failures must preserve the previous accepted result.
 printf 'previous reference\n' > "${case_dir}/result.ref"
 if (
-  cd "${test_root}/tests/01_PW"
+  cd "${test_root}/tests/tests_pw_ksdft"
   OMP_NUM_THREADS=1 bash ../integrate/Autotest.sh \
     -a "${test_root}/fake_abacus" -n 0 -o 1 -j 1 -f CASES.txt -g
 ) > "${autotest_log}" 2>&1; then
@@ -545,7 +545,7 @@ test ! -e "${case_dir}/result.ref.new"
 printf 'value 1\n' > "${case_dir}/band.txt.ref"
 printf '# ABACUS version: test\nvalue 1\n' > "${case_dir}/OUT.autotest/band.txt"
 (
-  cd "${test_root}/tests/01_PW"
+  cd "${test_root}/tests/tests_pw_ksdft"
   OMP_NUM_THREADS=1 bash ../integrate/Autotest.sh \
     -a "${test_root}/fake_abacus" -n 0 -o 1 -j 1 -f CASES.txt -g
 ) > "${autotest_log}" 2>&1
@@ -554,10 +554,10 @@ test ! -e "${case_dir}/result.ref.new"
 
 # Upstream's dedicated-validator path must still honor a custom MPI launcher,
 # its flags, the OFML single-rank exception, and commented case-list entries.
-launcher_case_dir="${test_root}/tests/01_PW/launcher_case"
+launcher_case_dir="${test_root}/tests/tests_pw_ksdft/launcher_case"
 mkdir -p "${launcher_case_dir}"
 printf 'INPUT_PARAMETERS\ncalculation get_s\nout_band 1\n' > "${launcher_case_dir}/INPUT"
-printf '\n  # absent_case\nlauncher_case\n' > "${test_root}/tests/01_PW/LAUNCHER_CASES.txt"
+printf '\n  # absent_case\nlauncher_case\n' > "${test_root}/tests/tests_pw_ksdft/LAUNCHER_CASES.txt"
 cat > "${test_root}/fake_bin/custom_mpi" << 'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -577,7 +577,7 @@ for expected_ranks in 4 1; do
   fi
   launcher_log="${test_root}/launcher-${expected_ranks}.log"
   (
-    cd "${test_root}/tests/01_PW"
+    cd "${test_root}/tests/tests_pw_ksdft"
     EXPECTED_RANKS="${expected_ranks}" \
       LAUNCHER_MARKER="${test_root}/launcher-${expected_ranks}.used" \
       ABACUS_MPIEXEC="${test_root}/fake_bin/custom_mpi" \
@@ -598,7 +598,7 @@ done
 # Preserve upstream current filenames/tolerances and all three r(R) components,
 # including failure recording in ordinary output and temporary references.
 for collector in current position; do
-  merged_case="${test_root}/tests/01_PW/merged_${collector}"
+  merged_case="${test_root}/tests/tests_pw_ksdft/merged_${collector}"
   mkdir -p "${merged_case}/OUT.autotest"
   printf 'INPUT_PARAMETERS\ncalculation get_s\n' > "${merged_case}/INPUT"
   printf 'Driver atomic_world 0.01\n' > "${merged_case}/OUT.autotest/running_get_s.log"

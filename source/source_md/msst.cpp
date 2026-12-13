@@ -41,12 +41,12 @@ MSST::MSST(
 
 MSST::~MSST() {}
 
-void MSST::setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp)
+void MSST::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("MSST", "setup");
     ModuleBase::timer::start("MSST", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
     if (mdcell.has_backing_unitcell())
     {
         mdcell.backing_unitcell().cell_parameter_updated = true;
@@ -299,6 +299,11 @@ void MSST::propagate_vel()
 
         for (int k = 0; k < 3; ++k)
         {
+            if (!atom.mbl[k])
+            {
+                atom.vel[k] = 0.0;
+                continue;
+            }
             if (fabs(dthalf * const_D[k]) > 1e-6)
             {
                 double expd = exp(dthalf * const_D[k]);

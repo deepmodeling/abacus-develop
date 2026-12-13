@@ -78,6 +78,24 @@ public:
         return this->two_level_step;
     }
 
+    /// @brief Mark that Hexx(R) and E_exx were loaded from file, and store E_exx.
+    void set_hexx_loaded(const double eexx)
+    {
+        this->hexx_loaded_ = true;
+        this->eexx_loaded_ = eexx;
+    }
+    /// @brief Whether Hexx(R) has already been loaded from file in this run.
+    bool hexx_loaded() const
+    {
+        return this->hexx_loaded_;
+    }
+    /// @brief Whether the file-loading procedure has already been consumed once
+    /// (used to avoid reloading on each ionic step in MD/relax calculations).
+    bool restart_exx_done() const
+    {
+        return this->restart_exx_;
+    }
+
     // Processes in ESolver_KS_LCAO
     /// @brief in init: Exx_LRI::init()
     void init(
@@ -173,50 +191,48 @@ public:
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
 
 private:
-  bool strict_electronic_step_ = false;
-  Mix_DMk_2D<T> mix_DMk_2D;
-  Mix_DMk_2D<std::complex<double>> mix_common_density_;
-  RI_2D_Comm::HybridDensityLayout common_density_layout_;
+    bool strict_electronic_step_ = false;
 
-  std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> prepare_exx_density(
-      const std::vector<std::vector<T>> &dmk,
-      const UnitCell &ucell,
-      const K_Vectors &kv,
-      const Parallel_Orbitals &pv,
-      const int nspin,
-      const bool restart,
-      const ModuleBase::Vector3<double> *source_A);
-  void mix_common_density(
-      RI_2D_Comm::HybridGaugeComplexDensity &density,
-      const UnitCell &ucell,
-      const ModuleBase::Vector3<double> &source_A,
-      const bool restart);
-  void mix_common_density(
-      std::vector<std::map<TA, std::map<TAC, RI::Tensor<double>>>> &density,
-      const UnitCell &ucell,
-      const ModuleBase::Vector3<double> &source_A,
-      const bool restart);
+    Mix_DMk_2D<T> mix_DMk_2D;
+    Mix_DMk_2D<std::complex<double>> mix_common_density_;
+    RI_2D_Comm::HybridDensityLayout common_density_layout_;
 
-  Exx_Info_Global info_global;
-  size_t hybrid_step_ = 1;
-  // non-owning ptr to Charge_Mixing captured in exx_beforescf, used to refresh the
-  // borrowed mixing pointer in exx_eachiterinit (mixing_restart reallocates it via init_mixing)
-  const Charge_Mixing *p_chgmix_ = nullptr;
-  // identity of the last borrowed mixing engine; a change means init_mixing() reallocated it
-  // (mixing_restart fired), so the DM mixer must also restart to keep engine+history consistent
-  const void *last_borrowed_mixing_ = nullptr;
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> prepare_exx_density(
+        const std::vector<std::vector<T>>& dmk, const UnitCell& ucell,
+        const K_Vectors& kv, const Parallel_Orbitals& pv, const int nspin,
+        const bool restart, const ModuleBase::Vector3<double>* source_A);
+    void mix_common_density(RI_2D_Comm::HybridGaugeComplexDensity& density,
+        const UnitCell& ucell, const ModuleBase::Vector3<double>& source_A, const bool restart);
+    void mix_common_density(std::vector<std::map<TA, std::map<TAC, RI::Tensor<double>>>>& density,
+        const UnitCell& ucell, const ModuleBase::Vector3<double>& source_A, const bool restart);
 
-  bool exx_spacegroup_symmetry = false;
-  ModuleSymmetry::Symmetry_rotation symrot_;
+    Exx_Info_Global info_global;
+    size_t hybrid_step_ = 1;
+    // non-owning ptr to Charge_Mixing captured in exx_beforescf, used to refresh the
+    // borrowed mixing pointer in exx_eachiterinit (mixing_restart reallocates it via init_mixing)
+    const Charge_Mixing* p_chgmix_ = nullptr;
+    // identity of the last borrowed mixing engine; a change means init_mixing() reallocated it
+    // (mixing_restart fired), so the DM mixer must also restart to keep engine+history consistent
+    const void* last_borrowed_mixing_ = nullptr;
 
-  struct Flag_Finish
-  {
-      bool init = false;
-      bool ions = false;
-      bool elec = false;
-      bool force = false;
-      bool stress = false;
-  };
+    bool exx_spacegroup_symmetry = false;
+    ModuleSymmetry::Symmetry_rotation symrot_;
+
+    /// @brief Whether Hexx(R) was loaded from file, and the EXX energy read with it.
+    bool hexx_loaded_ = false;
+    double eexx_loaded_ = 0.0;
+    /// @brief Set to true after the file-loaded Hexx(R) has been consumed once,
+    /// so that MD/relax runs do not reload it on every ionic step.
+    bool restart_exx_ = false;
+
+    struct Flag_Finish
+    {
+        bool init = false;
+        bool ions = false;
+        bool elec = false;
+        bool force = false;
+        bool stress = false;
+    };
     Flag_Finish flag_finish;
 };
 

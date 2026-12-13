@@ -1,0 +1,3 @@
+st (simple tetragonal) for pw base
+System Si; calculation=scf, basis_type=pw, ecutwfc=25.0, ks_solver=lobpcg, diag_subspace=2, nb2d=16 (ScaLAPACK reduced-space backend).
+Files - refs: result.ref.

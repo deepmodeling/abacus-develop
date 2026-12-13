@@ -1,0 +1,3 @@
+test first-order charge extrapolation in MD, 3 MD STEP
+System Si; calculation=md, basis_type=pw, ecutwfc=20, ks_solver=cg, mixing_type=broyden.
+Files - refs: result.ref.

@@ -1,0 +1,3 @@
+dfpt_si_g_symm: diamond Si, Gamma response on a symmetry-reduced 2x2x2 k mesh, ONCV PBE, 8/32 Ry, 8 bands. Exercises joint displacement/electric-field SCF, fractional translations, bilinear k-star completion, ASR and LO-TO output. A 16x16x16 FFT grid preserves quarter-cell translations. Same-input symmetry -1 reproduces the optical triplet 580.813239 cm^-1; raw pre-ASR matrix max difference is 6.2e-9 Ry/bohr^2. This is a low-cutoff regression case, not a converged material prediction. Single MPI rank.
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=8, smearing_method=fixed.
+Files - refs: result.ref.

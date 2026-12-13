@@ -97,6 +97,21 @@ class CompareFileTest(unittest.TestCase):
         self.assertEqual(self.run_compare("1.0\n", "1.00001\n2.0\n", arguments).returncode, 1)
         self.assertEqual(self.run_compare("nan\n", "nan\n", arguments).returncode, 1)
 
+    def test_column_tolerance_preserves_weak_absorption_and_grid(self):
+        arguments = ["6", "-col-tol", "3", "1e-8", "1e-4"]
+        reference = "4.13281 300 1.06466e-5\n"
+        for output, status in (
+            ("4.13281 300 1.06496e-5\n", 0),
+            ("4.13281 300 1.11466e-5\n", 1),
+            ("4.13281 300.00001 1.06466e-5\n", 1),
+            ("4.13281 300 nan\n", 1),
+        ):
+            with self.subTest(output=output):
+                result = self.run_compare(reference, output, arguments)
+                self.assertEqual(result.returncode, status, result.stdout)
+        result = self.run_compare("4.13281 300 1.0\n", "4.13281 300 1.00005\n", arguments)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
     def test_non_finite_numbers_fail(self):
         comparisons = (
             ("value nan\n", "value nan\n", []),

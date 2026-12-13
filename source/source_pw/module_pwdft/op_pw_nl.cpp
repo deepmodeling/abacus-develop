@@ -39,7 +39,9 @@ void Nonlocal<OperatorPW<T, Device>>::init(const int ik_in)
     // Calculate nonlocal pseudopotential vkb
     if (this->ppcell->nkb > 0) // xiaohui add 2013-09-02. Attention...
     {
-        this->ppcell->getvnl(this->ctx, *this->ucell, this->ik, ModuleBase::Vector3<double>(0.0, 0.0, 0.0), this->vkb);
+        // Empty velocities retain ordinary PW projectors; the nuclear velocity phase is used only in RT-TDDFT.
+        const ModuleBase::Vector3<double> nonlocal_a{0.0, 0.0, 0.0};
+        this->ppcell->getvnl(this->ctx, *this->ucell, this->ik, nonlocal_a, {}, this->vkb, this->wfcpw->npwk_max);
     }
 
     if (this->next_op != nullptr)
@@ -85,16 +87,8 @@ hamilt::Nonlocal<OperatorPW<T, Device>>::Nonlocal(const Nonlocal<OperatorPW<T_in
 
 template class Nonlocal<OperatorPW<std::complex<float>, base_device::DEVICE_CPU>>;
 template class Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_CPU>>;
-// template Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_CPU>>::Nonlocal(const
-// Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_CPU>> *nonlocal);
 #if ((defined __CUDA) || (defined __ROCM))
 template class Nonlocal<OperatorPW<std::complex<float>, base_device::DEVICE_GPU>>;
 template class Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_GPU>>;
-// template Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_CPU>>::Nonlocal(const
-// Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_GPU>> *nonlocal); template
-// Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_GPU>>::Nonlocal(const
-// Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_CPU>> *nonlocal); template
-// Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_GPU>>::Nonlocal(const
-// Nonlocal<OperatorPW<std::complex<double>, base_device::DEVICE_GPU>> *nonlocal);
 #endif
 } // namespace hamilt

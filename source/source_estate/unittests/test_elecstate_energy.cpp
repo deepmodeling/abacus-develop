@@ -1,67 +1,14 @@
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
+#include "source_base/parallel_global.h"
 #include "source_estate/elecstate.h"
-#include "source_hamilt/module_xc/xc_functional.h"
-#include "source_io/module_parameter/parameter.h"
-
-#include <string>
-Parameter PARMA;
-
-// mock functions
-int XC_Functional::func_type = 1;
-bool XC_Functional::ked_flag = false;
-namespace elecstate
-{
-Potential::~Potential() {}
-void Potential::cal_v_eff(const Charge*, const UnitCell*, ModuleBase::matrix&) {}
-void Potential::cal_fixed_v(double*) {}
-
-void Potential::sum_sol_energy(double& el, double& cav) const
-{
-    el = 0.8;
-    cav = 0.9;
-}
-
-double Potential::pcc_energy_rydberg() const
-{
-    return 0.0;
-}
-void Potential::get_vnew(Charge const*, ModuleBase::matrix&)
-{
-    return;
-}
-double ElecState::get_hartree_energy()
-{
-    return 0.1;
-}
-double ElecState::get_etot_efield()
-{
-    return 0.2;
-}
-double ElecState::get_etot_gatefield()
-{
-    return 0.3;
-}
-double ElecState::get_solvent_model_Ael()
-{
-    return 0.4;
-}
-double ElecState::get_solvent_model_Acav()
-{
-    return 0.5;
-}
-double ElecState::get_dftu_energy()
-{
-    return 0.6;
-}
-double ElecState::get_local_pp_energy()
-{
-    return 0.7;
-}
-} // namespace elecstate
+#include "source_estate/module_pot/efield.h"
+#include "source_estate/module_pot/gatefield.h"
+#include "source_estate/module_pot/h_hartree_pw.h"
+#include "source_io/module_parameter/input_parameter.h"
+#include "gtest/gtest.h"
 
 #include "source_cell/klist.h"
-
+#include <string>
+#include <vector>
 
 /***************************************************************
  *  unit test of functions in elecstate_energy.cpp
@@ -71,21 +18,15 @@ double ElecState::get_local_pp_energy()
  * - Tested functions:
  */
 
-namespace elecstate
-{
-class MockElecState : public ElecState
-{
-};
-const double* ElecState::getRho(int spin) const
-{
-    return &(this->eferm.ef);
-} // just for mock
-} // namespace elecstate
-
 class ElecStateEnergyTest : public ::testing::Test
 {
   protected:
-    elecstate::MockElecState* elecstate;
+    elecstate::ElecState *elecstate = nullptr;
+    ModulePW::PW_Basis basis;
+    UnitCell cell;
+    Charge charge;
+    std::vector<double> density;
+    double *channel = nullptr;
     /// cal_energies() takes the flags that gate the optional energy terms
     /// explicitly, so the fixture owns them instead of staging them in the
     /// global parameter singleton. The values mirror the Input_para defaults,
@@ -98,14 +39,33 @@ class ElecStateEnergyTest : public ::testing::Test
     int nbands = 6;
     void SetUp() override
     {
-        elecstate = new elecstate::MockElecState;
+        elecstate = new elecstate::ElecState;
         GlobalV::KPAR = 1;
         GlobalV::NPROC_IN_POOL = 1;
+        basis.initmpi(1, 0, MPI_COMM_SELF);
+        cell.lat0 = 12.0;
+        cell.latvec = ModuleBase::Matrix3{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+        basis.initgrids(cell.lat0, cell.latvec, 8, 8, 8);
+        basis.initparameters(false, 4.0);
+        basis.setuptransform();
+        basis.collect_local_pw();
+        cell.omega = basis.omega;
+        density.assign(basis.nrxx, 1.0 / cell.omega);
+        channel = density.data();
+        charge.nspin = 1;
+        charge.rho = &channel;
+        charge.rhopw = &basis;
+        elecstate->charge = &charge;
+        elecstate->pot = new elecstate::Potential(
+            &basis, &basis, &cell, nullptr, nullptr, nullptr, &elecstate->f_en.etxc, &elecstate->f_en.vtxc, nullptr);
+        elecstate::H_Hartree_pw::hartree_energy = 0.1;
+        elecstate::Efield::etotefield = 0.2;
+        elecstate::Gatefield::etotgatefield = 0.3;
+        surchem::Ael = 0.4;
+        surchem::Acav = 0.5;
+        elecstate->set_dftu_energy(0.6);
     }
-    void TearDown() override
-    {
-        delete elecstate;
-    }
+    void TearDown() override { delete elecstate; }
 };
 
 TEST_F(ElecStateEnergyTest, CalEnergiesHarris)
@@ -199,7 +159,7 @@ TEST_F(ElecStateEnergyTest, CalBandgapTrivial)
 
 TEST_F(ElecStateEnergyTest, CalBandgap)
 {
-    K_Vectors* klist = new K_Vectors;
+    K_Vectors *klist = new K_Vectors;
     klist->set_nks(5);
     elecstate->klist = klist;
     elecstate->ekb.create(klist->get_nks(), nbands);
@@ -224,7 +184,7 @@ TEST_F(ElecStateEnergyTest, CalBandgapUpDwTrivial)
 
 TEST_F(ElecStateEnergyTest, CalBandgapUpDw)
 {
-    K_Vectors* klist = new K_Vectors;
+    K_Vectors *klist = new K_Vectors;
     klist->set_nks(6);
     klist->isk.resize(6);
     for (int ik = 0; ik < klist->get_nks(); ik++)
@@ -236,7 +196,7 @@ TEST_F(ElecStateEnergyTest, CalBandgapUpDw)
         else
         {
             klist->isk[ik] = 1;
-        } 
+        }
     }
     elecstate->klist = klist;
     elecstate->ekb.create(klist->get_nks(), nbands);
@@ -250,7 +210,7 @@ TEST_F(ElecStateEnergyTest, CalBandgapUpDw)
             }
             else
             {
-                elecstate->ekb(ik, ib) = 0.5*ib;
+                elecstate->ekb(ik, ib) = 0.5 * ib;
             }
         }
     }
@@ -263,7 +223,7 @@ TEST_F(ElecStateEnergyTest, CalBandgapUpDw)
 
 TEST_F(ElecStateEnergyTest, CalBandgapBoundaryConditions)
 {
-    K_Vectors* klist = new K_Vectors;
+    K_Vectors *klist = new K_Vectors;
     klist->set_nks(1);
     elecstate->klist = klist;
     elecstate->ekb.create(1, 1);
@@ -285,7 +245,7 @@ TEST_F(ElecStateEnergyTest, CalBandgapBoundaryConditions)
 
 TEST_F(ElecStateEnergyTest, CalBandgapUpDwBoundaryConditions)
 {
-    K_Vectors* klist = new K_Vectors;
+    K_Vectors *klist = new K_Vectors;
     klist->set_nks(2);
     klist->isk.resize(2);
     klist->isk[0] = 0; // spin up
@@ -294,7 +254,7 @@ TEST_F(ElecStateEnergyTest, CalBandgapUpDwBoundaryConditions)
     elecstate->ekb.create(2, 1); // 2 k-points, 1 band
 
     // Spin UP: Only VBM (band < ef)
-    elecstate->ekb(0, 0) = -5.0; 
+    elecstate->ekb(0, 0) = -5.0;
     elecstate->eferm.ef_up = 0.0;
     // Spin DW: Only CBM (band > ef)
     elecstate->ekb(1, 0) = 5.0;
@@ -308,18 +268,77 @@ TEST_F(ElecStateEnergyTest, CalBandgapUpDwBoundaryConditions)
 
 TEST_F(ElecStateEnergyTest, AddsSccsEnergyOnceAndResetsVacuum)
 {
-    elecstate::Potential potential;
+    ModulePW::PW_Basis basis;
+    basis.initmpi(1, 0, MPI_COMM_SELF);
+    const ModuleBase::Matrix3 lattice{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+    basis.initgrids(12.0, lattice, 16, 16, 16);
+    basis.initparameters(false, 12.0);
+    basis.setuptransform();
+    basis.collect_local_pw();
+    UnitCell cell;
+    cell.lat0 = 12.0;
+    cell.latvec = lattice;
+    cell.omega = basis.omega;
+    cell.tpiba = ModuleBase::TWO_PI / cell.lat0;
+    cell.tpiba2 = cell.tpiba * cell.tpiba;
+    cell.ntype = 1;
+    cell.nat = 1;
+    cell.atoms = new Atom[1];
+    cell.atoms[0].na = 1;
+    cell.atoms[0].mass = 1.0;
+    cell.atoms[0].ncpp.zv = 1.0;
+    cell.atoms[0].tau = {ModuleBase::Vector3<double>{0.25, 0.25, 0.25}};
+    cell.atoms[0].taud = cell.atoms[0].tau;
+    std::vector<double> density(basis.nrxx, 1.0 / cell.omega);
+    double *channel = density.data();
+    Charge charge;
+    charge.nspin = 1;
+    charge.rho = &channel;
+    charge.rhopw = &basis;
+    elecstate::Potential potential(&basis, &basis, &cell, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+    Input_para input;
+    input.nelec = 1.0;
+    input.sccs_epsilon = 5.0;
+    input.sccs_pressure = 0.01;
+    potential.pot_register({"sccs"}, input);
+    potential.update_from_charge(&charge, &cell);
+    double electrostatic = 0.0;
+    double cavity = 0.0;
+    potential.sum_sol_energy(electrostatic, cavity);
+    EXPECT_LT(electrostatic, 0.0);
+    EXPECT_GT(cavity, 0.0);
+    delete elecstate->pot;
     elecstate->pot = &potential;
+    elecstate->charge = &charge;
     elecstate->f_en.deband = 0.1;
     imp_sol = 2;
     elecstate->cal_energies(2, imp_sol, sc_mag_switch, dft_plus_u, assume_isolated);
-    EXPECT_DOUBLE_EQ(elecstate->f_en.esol_el, 0.8);
-    EXPECT_DOUBLE_EQ(elecstate->f_en.esol_cav, 0.9);
-    EXPECT_DOUBLE_EQ(elecstate->f_en.etot, 2.4);
+    EXPECT_DOUBLE_EQ(elecstate->f_en.esol_el, electrostatic);
+    EXPECT_DOUBLE_EQ(elecstate->f_en.esol_cav, cavity);
+    EXPECT_NEAR(elecstate->f_en.etot, 0.7 + electrostatic + cavity, 1e-12);
     imp_sol = 0;
     elecstate->cal_energies(2, imp_sol, sc_mag_switch, dft_plus_u, assume_isolated);
     EXPECT_DOUBLE_EQ(elecstate->f_en.esol_el, 0.0);
     EXPECT_DOUBLE_EQ(elecstate->f_en.esol_cav, 0.0);
     EXPECT_DOUBLE_EQ(elecstate->f_en.etot, 0.7);
     elecstate->pot = nullptr;
+}
+
+int main(int argc, char **argv)
+{
+    int nproc = 1;
+    int nthread = 1;
+    int rank = 0;
+    Parallel_Global::read_pal_param(argc, argv, nproc, nthread, rank);
+    POOL_WORLD = MPI_COMM_SELF;
+    KP_WORLD = MPI_COMM_NULL;
+    INT_BGROUP = MPI_COMM_NULL;
+    BP_WORLD = MPI_COMM_NULL;
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    testing::InitGoogleTest(&argc, argv);
+    const int result = RUN_ALL_TESTS();
+    POOL_WORLD = MPI_COMM_NULL;
+    Parallel_Global::finalize_mpi();
+    return result;
 }

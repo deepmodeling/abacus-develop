@@ -126,6 +126,8 @@ void calculate(const int istep,
             // so normalize it to the single "first" record like the other matrices.
             const int header_istep = istep >= 0 ? istep : 0;
 
+            const double unit_conversion = 1.0;
+            const double sparse_threshold = 1e-10;
             const bool written = ModuleIO::write_hcontainer_csr(filename,
                                                                 &ucell,
                                                                 precision,
@@ -137,7 +139,10 @@ void calculate(const int istep,
                                                                 label[c],
                                                                 note,
                                                                 0.0,    // efermi_eV: not applicable
-                                                                false); // has_efermi
+                                                                false,  // has_efermi
+                                                                false,  // write_empty
+                                                                unit_conversion,
+                                                                sparse_threshold);
             if (!written)
             {
                 write_error = "Failed to write momentum operator matrix file: " + filename;

@@ -1,0 +1,12 @@
+# Force/stress tolerances are relaxed for this case. The two atoms are placed
+# only ~1.3 bohr apart (a non-equilibrium Bravais-lattice scaffold), which
+# produces large forces (~4.7e3) and stresses (~2.8e4). Under MPI, the
+# parallel FFT distribution introduces a small np-dependent numerical noise
+# into these large values. The reference was generated at np=1, while CI runs
+# at np=4 (np=2 for the ASAN variant). Measured max deviation from the np=1
+# reference (deterministic across repeated runs):
+#   force  7.32e-04 (at np=2), stress 7.44e-03 (at np=2).
+# The total energy stays within 1.3e-10 of the reference, so the default
+# total-energy threshold is kept unchanged.
+force_threshold 0.002
+stress_threshold 0.02

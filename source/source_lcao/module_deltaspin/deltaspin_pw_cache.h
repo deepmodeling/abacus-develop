@@ -101,7 +101,7 @@ class SubspaceCache
      * @brief Allocate the three buffers on the device (GPU path).
      * No-op if already allocated.
      */
-    void allocate_gpu(int nbands, int nk, int size_becp)
+    void allocate_gpu(int nbands, int nk, int size_becp, int nkb)
     {
         if (allocated())
         {
@@ -111,6 +111,11 @@ class SubspaceCache
         mem()(sub_h_save_, nbands * nbands * nk);
         mem()(sub_s_save_, nbands * nbands * nk);
         mem()(becp_save_, size_becp * nk);
+#if defined(__CUDA)
+        mem()(response_projectors_, size_becp);
+        const std::size_t lambda_count = 3 * std::size_t(nkb);
+        base_device::memory::resize_memory_op<double, base_device::DEVICE_GPU>()(response_lambda_, lambda_count);
+#endif
     }
 
     /**
@@ -122,17 +127,37 @@ class SubspaceCache
         del()(sub_h_save_);
         del()(sub_s_save_);
         del()(becp_save_);
+#if defined(__CUDA)
+        del()(response_projectors_);
+        base_device::memory::delete_memory_op<double, base_device::DEVICE_GPU>()(response_lambda_);
+        response_projectors_ = nullptr;
+        response_lambda_ = nullptr;
+#endif
         sub_h_save_ = nullptr;
         sub_s_save_ = nullptr;
         becp_save_ = nullptr;
     }
 #endif // __CUDA || __ROCM
 
+#if defined(__CUDA)
+    // Shared by the lambda correction and the subsequent projector rotation.
+    std::complex<double>* response_projectors() const { return response_projectors_; }
+    double* response_lambda() const { return response_lambda_; }
+#endif
+
   private:
+#if defined(__CUDA)
+    std::complex<double>* response_projectors_ = nullptr;
+    double* response_lambda_ = nullptr;
+#endif
     std::complex<double>* sub_h_save_ = nullptr; ///< Cached subspace Hamiltonian for all k-points
     std::complex<double>* sub_s_save_ = nullptr; ///< Cached subspace overlap matrix for all k-points
     std::complex<double>* becp_save_ = nullptr;  ///< Cached becp coefficients for all k-points
     std::vector<ModuleBase::Vector3<double>> lambda_in_sub_; ///< Lambda when the cache was saved
+
+  public:
+    /// Optional fixed-overlap response cache; owned by the PW DeltaSpin path.
+    void* fixed_overlap = nullptr;
 };
 
 } // namespace pw

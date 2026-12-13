@@ -53,11 +53,17 @@ Velocity<FPTYPE, Device>::~Velocity()
 template <typename FPTYPE, typename Device>
 void Velocity<FPTYPE, Device>::init(const int ik_in)
 {
-    this->init(ik_in, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+    // Zero fields and empty velocities retain the ground-state operator; the added shifts serve RT-TDDFT.
+    const ModuleBase::Vector3<double> zero{0.0, 0.0, 0.0};
+    this->init(ik_in, zero, zero, {});
 }
 
 template <typename FPTYPE, typename Device>
-void Velocity<FPTYPE, Device>::init(const int ik_in, const ModuleBase::Vector3<double> &vector_potential)
+void Velocity<FPTYPE, Device>::init(
+    const int ik_in,
+    const ModuleBase::Vector3<double> &vector_potential,
+    const ModuleBase::Vector3<double> &nonlocal_a,
+    const std::vector<ModuleBase::Vector3<double>> &ion_vel)
 {
     ModuleBase::timer::start("Velocity", "init");
     this->ik = ik_in;
@@ -100,8 +106,11 @@ void Velocity<FPTYPE, Device>::init(const int ik_in, const ModuleBase::Vector3<d
             resmem_complex_op()(gradvkb_, gradient_elements);
             projector_capacity_ = projector_elements;
         }
-        this->ppcell->getvnl(this->ctx, *this->ucell, ik_in, vector_potential, vkb_);
-        this->gradient_.calculate(this->ppcell, *this->ucell, *this->wfcpw, ik_in, vector_potential, gradvkb_);
+        // RT-TDDFT supplies matching field and nuclear velocity shifts for beta and its gradient in the nonlocal
+        // commutator.
+        this->ppcell->getvnl(this->ctx, *this->ucell, ik_in, nonlocal_a, ion_vel, vkb_, npwk_max);
+        this->gradient_.cal_proj_derivs(
+            this->ppcell, *this->ucell, *this->wfcpw, ik_in, nonlocal_a, ion_vel, 1, gradvkb_);
     }
     ModuleBase::timer::end("Velocity", "init");
 }
@@ -230,42 +239,20 @@ void Velocity<FPTYPE, Device>::act(
 
     // 1. <\beta|\psi>
     const std::int64_t block = static_cast<std::int64_t>(this->ppcell->nkb) * n_npwx;
-    Complex *becp1_ = this->contraction_.prepare(block);
-    Complex *becp2_ = becp1_ + block;
+    Complex *becp1_ =
+        this->contraction_.project(vkb_, gradvkb_, psi0, npw, max_npw, this->ppcell->nkb, n_npwx, 3, 4, nullptr);
     Complex *ps1_ = becp1_ + 4 * block;
     Complex *ps2_ = ps1_ + block;
 
     const int nkb = this->ppcell->nkb;
-    const int nkb3 = 3 * nkb;
     Complex one = 1.0;
-    Complex zero = 0.0;
 
     const Complex *vkb_d = vkb_;
     const Complex *gradvkb_d = gradvkb_;
 
-    if (npw == 0)
-    {
-        // Keep the reduction collective even when this rank has no local plane waves.
-        const std::int64_t projection_elements = 4 * block;
-        base_device::memory::set_memory_op<Complex, Device>()(becp1_, 0, projection_elements);
-    }
-    else if (n_npwx == 1)
-    {
-        int inc = 1;
-        ModuleBase::gemv_op<Complex, Device>()('C', npw, nkb, &one, vkb_d, max_npw, psi0, inc, &zero, becp1_, inc);
-        ModuleBase::gemv_op<Complex, Device>()('C', npw, nkb3, &one, gradvkb_d, max_npw, psi0, inc, &zero, becp2_, inc);
-    }
-    else
-    {
-        ModuleBase::gemm_op<Complex, Device>()(
-            'C', 'N', nkb, n_npwx, npw, &one, vkb_d, max_npw, psi0, max_npw, &zero, becp1_, nkb);
-        ModuleBase::gemm_op<Complex, Device>()(
-            'C', 'N', nkb3, n_npwx, npw, &one, gradvkb_d, max_npw, psi0, max_npw, &zero, becp2_, nkb3);
-    }
-
     // deeq stores energies in Ry; velocity uses Hartree atomic units like p.
     this->contraction_.contract(
-        *this->ucell, *this->ppcell, this->isk[this->ik], n_npwx, npol, FPTYPE(0.5), *this->wfcpw, becp1_);
+        *this->ucell, *this->ppcell, this->isk[this->ik], n_npwx, npol, 3, 4, FPTYPE(0.5), *this->wfcpw, becp1_, false);
 
     if (npw == 0)
     {

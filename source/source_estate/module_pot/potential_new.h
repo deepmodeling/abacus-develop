@@ -123,6 +123,11 @@ class Potential : public PotBase
         this->td_field_manager_ = field_manager;
     }
 
+    //! Sum electronic and ionic external scalar-field energies in Ry from the registered components.
+    void td_field_energy(const Charge &charge, double *electronic, double *ionic) const;
+    //! Overwrite the preallocated matrix with the summed RT ionic field force in Ry/Bohr.
+    void td_field_force(const UnitCell &cell, ModuleBase::matrix *force) const;
+
     // interfaces to get values
     ModuleBase::matrix& get_eff_v()
     {

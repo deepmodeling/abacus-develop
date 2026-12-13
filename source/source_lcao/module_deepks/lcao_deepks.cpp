@@ -2,8 +2,9 @@
 
 #ifdef __MLALGO
 
-#include "lcao_deepks.h"
 #include "deepks_iterate.h"
+#include "lcao_deepks.h"
+#include "source_base/omp_thread_guard.h"
 
 // Constructor of the class
 template <typename T>
@@ -57,6 +58,7 @@ void LCAO_Deepks<T>::init(const LCAO_Orbitals& orb,
 {
     ModuleBase::TITLE("LCAO_Deepks", "init");
     ModuleBase::timer::start("LCAO_Deepks", "init");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     ofs << " >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
     ofs << " |                                                                    |" << std::endl;

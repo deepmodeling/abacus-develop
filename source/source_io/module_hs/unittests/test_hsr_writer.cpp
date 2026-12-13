@@ -184,6 +184,8 @@ TEST(HsrWriterFname, DhkNumberedWithStep)
 
 TEST(HsrWriterIo, HContainerCsrHeaderKeepsCurrentFormat)
 {
+    const double unit_conversion = 1.0;
+    const double sparse_threshold = 1e-10;
     // File I/O is not MPI-collective; run it on rank 0 only to avoid two
     // ranks racing on the same file when the test binary is launched with
     // mpirun.
@@ -205,7 +207,7 @@ TEST(HsrWriterIo, HContainerCsrHeaderKeepsCurrentFormat)
     // label "H": header carries the Fermi energy of this spin channel
     const double efermi_eV = 5.4321;
     const bool written = ModuleIO::write_hcontainer_csr(
-        filename, &ucell, 5, &matrix, 0, false, 0, 1, "H", "", efermi_eV, true);
+        filename, &ucell, 5, &matrix, 0, false, 0, 1, "H", "", efermi_eV, true, false, unit_conversion, sparse_threshold);
     EXPECT_TRUE(written);
 
     const std::string output = read_file(filename);
@@ -230,6 +232,8 @@ TEST(HsrWriterIo, HContainerCsrHeaderKeepsCurrentFormat)
 
 TEST(HsrWriterIo, GammaFoldedHeaderKeepsCsrReadable)
 {
+    const double unit_conversion = 1.0;
+    const double sparse_threshold = 1e-10;
     if (my_rank != 0)
     {
         return;
@@ -250,7 +254,8 @@ TEST(HsrWriterIo, GammaFoldedHeaderKeepsCsrReadable)
     // label "H" without Fermi energy available: pass has_efermi = false
     const double no_efermi = 0.0;
     ModuleIO::write_hcontainer_csr(
-        filename, &ucell, 5, &matrix, 0, false, 0, 1, "H", representation_note, no_efermi, false);
+        filename, &ucell, 5, &matrix, 0, false, 0, 1, "H", representation_note, no_efermi, false,
+        false, unit_conversion, sparse_threshold);
 
     const std::string output = read_file(filename);
     EXPECT_THAT(output, testing::HasSubstr("# representation: " + representation_note + "\n"));
@@ -269,6 +274,8 @@ TEST(HsrWriterIo, GammaFoldedHeaderKeepsCsrReadable)
 
 TEST(HsrWriterIo, HContainerCsrAppendKeepsCurrentStepSections)
 {
+    const double unit_conversion = 1.0;
+    const double sparse_threshold = 1e-10;
     if (my_rank != 0)
     {
         return;
@@ -286,8 +293,12 @@ TEST(HsrWriterIo, HContainerCsrAppendKeepsCurrentStepSections)
 
     // label "S": header carries no Fermi energy (has_efermi = false)
     const double ignored_efermi = 0.0;
-    ModuleIO::write_hcontainer_csr(filename, &ucell, 4, &matrix, 0, false, 0, 1, "S", "", ignored_efermi, false);
-    ModuleIO::write_hcontainer_csr(filename, &ucell, 4, &matrix, 1, true, 0, 1, "S", "", ignored_efermi, false);
+    ModuleIO::write_hcontainer_csr(
+        filename, &ucell, 4, &matrix, 0, false, 0, 1, "S", "", ignored_efermi, false,
+        false, unit_conversion, sparse_threshold);
+    ModuleIO::write_hcontainer_csr(
+        filename, &ucell, 4, &matrix, 1, true, 0, 1, "S", "", ignored_efermi, false,
+        false, unit_conversion, sparse_threshold);
 
     const std::string output = read_file(filename);
     EXPECT_EQ(count_substr(output, "Ionic_Step "), 2);
@@ -302,6 +313,8 @@ TEST(HsrWriterIo, HContainerCsrAppendKeepsCurrentStepSections)
 
 TEST(HsrWriterIo, HContainerCsrHeaderCarriesPerChannelFermi)
 {
+    const double unit_conversion = 1.0;
+    const double sparse_threshold = 1e-10;
     if (my_rank != 0)
     {
         return;
@@ -321,8 +334,12 @@ TEST(HsrWriterIo, HContainerCsrHeaderCarriesPerChannelFermi)
     const std::string filename_dw = "write_hs_r_header_fermi_dw.csr";
     std::remove(filename_up.c_str());
     std::remove(filename_dw.c_str());
-    ModuleIO::write_hcontainer_csr(filename_up, &ucell, 5, &matrix, 0, false, 0, 2, "H", "", efermi_up_eV, true);
-    ModuleIO::write_hcontainer_csr(filename_dw, &ucell, 5, &matrix, 0, false, 1, 2, "H", "", efermi_dw_eV, true);
+    ModuleIO::write_hcontainer_csr(
+        filename_up, &ucell, 5, &matrix, 0, false, 0, 2, "H", "", efermi_up_eV, true,
+        false, unit_conversion, sparse_threshold);
+    ModuleIO::write_hcontainer_csr(
+        filename_dw, &ucell, 5, &matrix, 0, false, 1, 2, "H", "", efermi_dw_eV, true,
+        false, unit_conversion, sparse_threshold);
 
     const std::string output_up = read_file(filename_up);
     const std::string output_dw = read_file(filename_dw);

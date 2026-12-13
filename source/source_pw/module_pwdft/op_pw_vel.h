@@ -4,7 +4,7 @@
 #include "source_base/module_device/types.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/unitcell.h"
-#include "source_pw/module_pwdft/projector_gradient.h"
+#include "source_pw/module_pwdft/proj_derivs_pw.h"
 #include "source_pw/module_pwdft/velocity_workspace.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
 #include <cstdint>
@@ -28,9 +28,20 @@ class Velocity
 
     ~Velocity();
 
+    /** @brief Refresh momentum and projectors at zero field. */
     void init(const int ik_in);
-    /** @brief Refresh momentum and projectors with a Hartree-unit vector potential. */
-    void init(const int ik_in, const ModuleBase::Vector3<double> &vector_potential);
+    /**
+     * @brief Bind RT-TDDFT momentum shifts independently, in Hartree atomic units.
+     * @param kinetic_a Vector potential entering the kinetic velocity.
+     * @param nonlocal_a Momentum shift of the projectors entering the nonlocal velocity commutator.
+     * @param ion_vel RT-TDDFT nuclear velocities in type-major order and Hartree atomic units; non-RT callers pass an
+     * empty vector.
+     */
+    void init(
+        int ik,
+        const ModuleBase::Vector3<double> &kinetic_a,
+        const ModuleBase::Vector3<double> &nonlocal_a,
+        const std::vector<ModuleBase::Vector3<double>> &ion_vel);
 
     /**
      * @brief calculate \hat{v}|\psi>
@@ -63,16 +74,15 @@ class Velocity
     int ik = 0;
 
     double tpiba = 0.0;
-    const typename GetTypeReal<FPTYPE>::type *vtau_ =
-        nullptr;                                      ///< [CPU] meta-GGA vtau on real grid (nspin x nrxx_smooth)
-    int vtau_col_ = 0;                                ///< number of grid points per spin for vtau
-    int vtau_row_ = 0;                                ///< number of spin channels stored in vtau_
-    mutable std::complex<FPTYPE> *porter1_ = nullptr; ///< workspace on real grid / recip grid
-    mutable std::complex<FPTYPE> *porter2_ = nullptr; ///< workspace on real grid / recip grid
+    const typename GetTypeReal<FPTYPE>::type *vtau_ = nullptr; ///< [CPU] mGGA vtau on real grid (nspin x nrxx_smooth)
+    int vtau_col_ = 0;                                         ///< number of grid points per spin for vtau
+    int vtau_row_ = 0;                                         ///< number of spin channels stored in vtau_
+    mutable std::complex<FPTYPE> *porter1_ = nullptr;          ///< workspace on real grid / recip grid
+    mutable std::complex<FPTYPE> *porter2_ = nullptr;          ///< workspace on real grid / recip grid
     int momentum_capacity_ = 0;
     std::int64_t projector_capacity_ = 0;
     mutable int porter_capacity_ = 0;
-    ProjectorGradient<FPTYPE, Device> gradient_;
+    ProjectorDerivs<FPTYPE, Device> gradient_;
     mutable VelocityWorkspace<FPTYPE, Device> contraction_;
     Device *ctx = {};
 

@@ -327,6 +327,14 @@ void ElecState::cal_energies(const int type,
     //! energy from E-field
     this->f_en.efield = get_etot_efield();
 
+    // Refresh both scalar-field terms at the current electronic and ionic state.
+    this->f_en.td_elec = 0.0;
+    this->f_en.td_ion = 0.0;
+    if (this->pot != nullptr && this->pot->td_field_manager() != nullptr)
+    {
+        this->pot->td_field_energy(*this->charge, &this->f_en.td_elec, &this->f_en.td_ion);
+    }
+
     //! energy from gate-field
     this->f_en.gatefield = get_etot_gatefield();
 

@@ -60,6 +60,52 @@ torch::Tensor mapping_R(const torch::Tensor& R_tensor);
 
 template <typename T>
 int get_R_size(const hamilt::HContainer<T>& hcontainer);
+
+// For deepks_grad: generate <phialpha | H_R | phialpha> in Hartree.
+// Shape: (inlmax, nm_max, nm_max).
+template <typename TR>
+void cal_phialpha_hamilt_proj(
+    const int nlocal,
+    const int nat,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const hamilt::HContainer<TR> &hR,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    torch::Tensor &dot_phialpha_hamilt);
+
+// For deepks_grad: generate B^T B with B = flat(vdr_precalc).
+// Shape: (nat * des_per_atom, nat * des_per_atom).
+void cal_vdrpre_square(
+    const int nlocal,
+    const int nat,
+    const int R_size,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const std::vector<torch::Tensor> &gevdm,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    torch::Tensor &vdrpre_square);
+// Build M=A^T A and b=A^T DeltaH from Hartree Hamiltonian projections.
+void cal_hr_label_precalc(
+    const int nlocal,
+    const int nat,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const std::vector<torch::Tensor> &gevdm,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    const torch::Tensor &dot_phialpha_hamilt_target,
+    const torch::Tensor &dot_phialpha_hamilt_base,
+    torch::Tensor &metric,
+    torch::Tensor &projection);
+
 } // namespace DeePKS_domain
 #endif
 #endif

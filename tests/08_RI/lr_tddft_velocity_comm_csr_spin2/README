@@ -1,0 +1,3 @@
+Standalone spin-polarized LR uses HSE orbitals and text H(R)/S(R) fixtures.
+The stretched H2 reference has opposite local moments.
+The spin-down H(R) values are scaled by 1.25 to detect spin-block reuse.

@@ -1,6 +1,8 @@
 #ifndef RUN_MD_H
 #define RUN_MD_H
 
+#include "source_md/ion_endpoint.h"
+
 class MDCell;
 class DomainDecomposition;
 struct Parameter;
@@ -23,9 +25,9 @@ namespace Run_MD
 inline bool is_cadence_step(const int current_step, const int freq) { return freq > 0 && current_step % freq == 0; }
 
 /// Periodic structure output is independent of the MD restart cadence.
-inline bool is_structure_output_step(const int current_step, const int out_freq_ion, const bool out_stru)
+inline bool is_structure_output_step(const int current_step, const int output_frequency, const bool output_enabled)
 {
-    return out_stru && is_cadence_step(current_step, out_freq_ion);
+    return output_enabled && is_cadence_step(current_step, output_frequency);
 }
 
 /// Returns true when `current_step` is the final ionic step of the run.
@@ -40,13 +42,16 @@ inline bool is_last_step(const int current_step, const int md_nstep)
 /**
  * @brief the md loop line
  *
- * @param cell cell information
+ * @param mdcell cell information
  * @param p_esolver energy solver
- * @param md_para input parameters used in md
+ * @param ion_end Borrowed endpoint evaluator; nullptr skips endpoint evaluation.
+ * @param param_in input parameters used in md
+ * @param decomp domain decomposition
  */
 void md_line(
     MDCell &mdcell,
     ModuleESolver::ESolver *p_esolver,
+    ModuleMD::IonEndpoint *ion_end,
     const Parameter &param_in,
     DomainDecomposition &decomp);
 } // namespace Run_MD

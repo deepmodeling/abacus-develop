@@ -35,12 +35,12 @@ FIRE::FIRE(
 
 FIRE::~FIRE() {}
 
-void FIRE::setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp)
+void FIRE::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     ModuleBase::TITLE("FIRE", "setup");
     ModuleBase::timer::start("FIRE", "setup");
 
-    MD_base::setup(p_esolver, global_readin_dir, decomp);
+    MD_base::setup(p_esolver, decomp);
 
     check_force();
 

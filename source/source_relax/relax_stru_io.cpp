@@ -116,13 +116,13 @@ void write_stru(
     const bool has_force,
     const bool append)
 {
-    if (inp.out_stru == 1)
+    if (inp.out_stru[0] == 1)
     {
         unitcell::print_stru_file(
             ucell, ucell.atoms, ucell.latvec, filename, header, inp.nspin, inp.calculation == "md", inp.out_mul,
             need_orb, deepks_setorb, my_rank, force, has_force, append);
     }
-    else if (inp.out_stru == 2)
+    else if (inp.out_stru[0] == 2)
     {
         ModuleIO::CifParser::write(filename, ucell, header, "data_?", my_rank);
     }

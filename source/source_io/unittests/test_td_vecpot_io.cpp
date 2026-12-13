@@ -12,20 +12,24 @@ namespace
 class TDVecpotIOTest : public testing::Test
 {
   protected:
+    const std::string log_path_ = testing::TempDir() + "td_vecpot_io.log";
+    std::ofstream log_;
+
     void SetUp() override
     {
         clean_output_file();
+        log_.open(log_path_);
+        ASSERT_TRUE(log_.is_open());
     }
 
     void TearDown() override
     {
+        log_.close();
+        std::remove(log_path_.c_str());
         clean_output_file();
     }
 
-    void clean_output_file() const
-    {
-        std::remove(output_path_.c_str());
-    }
+    void clean_output_file() const { std::remove(output_path_.c_str()); }
 
     std::vector<std::string> read_lines() const
     {
@@ -50,7 +54,7 @@ TEST_F(TDVecpotIOTest, FreshCalculationTruncatesAndWritesHeader)
         output << "old data\n";
     }
 
-    ModuleIO::prep_td_vecpot_out(output_prefix_, false);
+    ModuleIO::prep_td_vecpot_out(output_prefix_, false, &log_);
     ModuleIO::write_td_vecpot(output_prefix_, 0, ModuleBase::Vector3<double>(1.0, 2.0, 3.0));
     ModuleIO::write_td_vecpot(output_prefix_, 1, ModuleBase::Vector3<double>(4.0, 5.0, 6.0));
 
@@ -78,7 +82,7 @@ TEST_F(TDVecpotIOTest, RestartPreservesExistingSamples)
         output << "7 1.0 2.0 3.0\n";
     }
 
-    ModuleIO::prep_td_vecpot_out(output_prefix_, true);
+    ModuleIO::prep_td_vecpot_out(output_prefix_, true, &log_);
     ModuleIO::write_td_vecpot(output_prefix_, 7, ModuleBase::Vector3<double>(4.0, 5.0, 6.0));
 
     const std::vector<std::string> lines = read_lines();
@@ -90,7 +94,7 @@ TEST_F(TDVecpotIOTest, RestartPreservesExistingSamples)
 
 TEST_F(TDVecpotIOTest, RestartCreatesHeaderForMissingOrEmptyFile)
 {
-    ModuleIO::prep_td_vecpot_out(output_prefix_, true);
+    ModuleIO::prep_td_vecpot_out(output_prefix_, true, &log_);
     std::vector<std::string> lines = read_lines();
     ASSERT_EQ(lines.size(), 1U);
     EXPECT_EQ(lines[0].find("#istep"), 0U);
@@ -98,7 +102,7 @@ TEST_F(TDVecpotIOTest, RestartCreatesHeaderForMissingOrEmptyFile)
     {
         std::ofstream output(output_path_.c_str(), std::ofstream::out);
     }
-    ModuleIO::prep_td_vecpot_out(output_prefix_, true);
+    ModuleIO::prep_td_vecpot_out(output_prefix_, true, &log_);
     lines = read_lines();
     ASSERT_EQ(lines.size(), 1U);
     EXPECT_EQ(lines[0].find("#istep"), 0U);

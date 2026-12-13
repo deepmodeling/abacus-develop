@@ -13,6 +13,7 @@ add_library(
   symm_magnetic.cpp
   symm_pricell.cpp
   symm_rho.cpp
+  symm_rho_rotate.cpp
   symmetry.cpp
   symm_rot_spin.cpp
   little_group.cpp

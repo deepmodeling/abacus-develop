@@ -1,3 +1,4 @@
+#include "source_pw/module_pwdft/kernels/projector_gradient_op.h"
 #include "source_pw/module_pwdft/kernels/vnl_op.h"
 
 #include "source_pw/module_pwdft/kernels/cuda/vnl_tools_cu.hpp"
@@ -34,6 +35,7 @@ __global__ void cal_vnl(
     const FPTYPE *nhtol,
     const FPTYPE *nhtolm,
     const FPTYPE *tab,
+    const FPTYPE *moments,
     FPTYPE *vkb1,
     const thrust::complex<FPTYPE> *sk,
     thrust::complex<FPTYPE> *vkb_in)
@@ -67,6 +69,16 @@ __global__ void cal_vnl(
                 {
                     const int lm = static_cast<int>(nhtolm[static_cast<std::int64_t>(it) * nhm + ih]);
                     vkb1[static_cast<std::int64_t>(ih) * npw + ig] = ylm[static_cast<std::int64_t>(lm) * npw + ig] * vq;
+                    const std::int64_t im = (static_cast<std::int64_t>(it) * tab_2 + nb) * 6;
+                    if (moments != nullptr && gnorm * moments[im + 5] < FPTYPE(0.05))
+                    {
+                        // Share the regular origin value with RT-TDDFT derivatives while retaining type-level reuse.
+                        const int l = static_cast<int>(nhtol[static_cast<std::int64_t>(it) * nhm + ih]);
+                        const FPTYPE q[3] = {gk[g_offset] * tpiba, gk[g_offset + 1] * tpiba, gk[g_offset + 2] * tpiba};
+                        FPTYPE value[1] = {};
+                        projector_origin<FPTYPE, 0>(l, lm, q, moments + im, value);
+                        vkb1[static_cast<std::int64_t>(ih) * npw + ig] = value[0];
+                    }
                 }
             } // end ih
         } // end nbeta
@@ -109,6 +121,7 @@ void cal_vnl_op<FPTYPE, base_device::DEVICE_GPU>::operator()(
     const FPTYPE *nhtol,
     const FPTYPE *nhtolm,
     const FPTYPE *tab,
+    const FPTYPE *moments,
     FPTYPE *vkb1,
     const std::complex<FPTYPE> *sk,
     std::complex<FPTYPE> *vkb_in)
@@ -117,7 +130,7 @@ void cal_vnl_op<FPTYPE, base_device::DEVICE_GPU>::operator()(
     hipLaunchKernelGGL(
         HIP_KERNEL_NAME(cal_vnl<FPTYPE>), dim3(block), dim3(THREADS_PER_BLOCK), 0, 0, ntype, npw, npwx, nhm, tab_2,
         tab_3, atom_na, atom_nb, atom_nh, DQ, tpiba, static_cast<thrust::complex<FPTYPE>>(NEG_IMAG_UNIT), gk, ylm, indv,
-        nhtol, nhtolm, tab, vkb1, reinterpret_cast<const thrust::complex<FPTYPE> *>(sk),
+        nhtol, nhtolm, tab, moments, vkb1, reinterpret_cast<const thrust::complex<FPTYPE> *>(sk),
         reinterpret_cast<thrust::complex<FPTYPE> *>(vkb_in));
 
     hipCheckOnDebug();

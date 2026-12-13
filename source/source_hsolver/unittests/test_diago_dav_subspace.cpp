@@ -447,6 +447,27 @@ TEST(DavSubspaceDeathTest, NonfiniteDirection)
                 testing::ExitedWithCode(1),
                 "unusable preconditioned direction; band=2, k-point=7.*residual_norm=.*direction_norm=nan");
 }
+
+void construct_with_too_small_basis()
+{
+    const int dim = 19;
+    std::vector<double> precondition(dim, 1.0);
+#ifdef __MPI
+    const hsolver::diag_comm_info comm(POOL_WORLD, test_rank, test_nproc);
+#else
+    const hsolver::diag_comm_info comm(test_rank, test_nproc);
+#endif
+    std::cout.rdbuf(std::cerr.rdbuf());
+    hsolver::Diago_DavSubspace<std::complex<double>, TestDevice> solver(precondition, 10, dim, 4, 1e-12, 30, comm, 0, 0);
+}
+
+TEST(DavSubspaceDeathTest, SubspaceExceedsBasisSize)
+{
+    if (test_nproc > 1) { GTEST_SKIP(); }
+    EXPECT_EXIT(construct_with_too_small_basis(),
+                testing::ExitedWithCode(1),
+                "dav_subspace requires pw_diag_ndim x nbands = 40 plane-wave basis functions, but only 19 are available");
+}
 #endif
 } // namespace
 

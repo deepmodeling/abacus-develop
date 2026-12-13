@@ -4,6 +4,7 @@
 #include "source_base/parallel_blkcyc.h"
 
 #include <complex>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -78,7 +79,10 @@ bool write_hcontainer_csr(const std::string& fname,
                           const std::string& label,
                           const std::string& representation_note,
                           const double efermi_eV,
-                          const bool has_efermi);
+                          const bool has_efermi,
+                          const bool write_empty,
+                          const double value_scale,
+                          const double sparse_threshold);
 
 /// Write one HContainer record in the native binary CSR format.
 template <typename TR>

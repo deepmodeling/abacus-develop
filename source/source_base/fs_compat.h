@@ -17,7 +17,7 @@
 #ifdef _WIN32
 #include <direct.h> // _mkdir
 #else
-#include <sys/stat.h>  // mkdir
+#include <sys/stat.h> // mkdir
 #include <sys/types.h>
 #include <unistd.h> // getcwd
 #endif
@@ -26,7 +26,7 @@ namespace ModuleBase
 {
 
 /// Return an absolute path for logging, or the original path if getcwd fails.
-inline std::string absolute_path_for_log(const std::string& path)
+inline std::string absolute_path_for_log(const std::string &path)
 {
     if (path.empty() || path[0] == '/')
     {
@@ -36,9 +36,9 @@ inline std::string absolute_path_for_log(const std::string& path)
     while (true)
     {
 #ifdef _WIN32
-        char* result = _getcwd(cwd.data(), static_cast<int>(cwd.size()));
+        char *result = _getcwd(cwd.data(), static_cast<int>(cwd.size()));
 #else
-        char* result = getcwd(cwd.data(), cwd.size());
+        char *result = getcwd(cwd.data(), cwd.size());
 #endif
         if (result != nullptr)
         {
@@ -63,7 +63,7 @@ inline std::string absolute_path_for_log(const std::string& path)
  * POSIX systems the directory is created with mode 0755 (subject to umask),
  * preserving the previous behaviour of the call sites.
  */
-inline int make_directory(const std::string& path)
+inline int make_directory(const std::string &path)
 {
 #ifdef _WIN32
     return _mkdir(path.c_str());
@@ -86,7 +86,7 @@ inline int make_directory(const std::string& path)
  * @return true if the directory now exists (created or already present),
  *         false on a real creation failure (errno is set)
  */
-inline bool ensure_directory(const std::string& path)
+inline bool ensure_directory(const std::string &path)
 {
     if (path.empty())
     {

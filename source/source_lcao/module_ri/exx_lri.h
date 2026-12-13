@@ -8,6 +8,7 @@
 
 #include "lri_cv.h"
 #include "ewald_vq.h"
+#include "exx_lri_detail.h"
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include "source_base/matrix.h"
@@ -152,10 +153,12 @@ public:
 
     int abfs_Lmax() const { return abfs_Lmax_; }
     const Exx_Info_RI& get_info_ri() const { return info; }
+    void finish_cuda_pool() { cuda_pool_.release(true); }
     const std::array<int, 3>& hybrid_images_period() const { return hybrid_images_period_; }
 
 private:
     Exx_Info_RI info;
+    ExxLriDetail::CudaPool cuda_pool_;
     std::array<int, 3> hybrid_images_period_{{1, 1, 1}};
     int abfs_Lmax_ = 0;
     MPI_Comm mpi_comm;

@@ -75,7 +75,7 @@ std::string dftu_dc_error(const Input_para& input, const bool alpha_was_read, co
         return "AMF/mixed requires genelpa, elpa, lapack or scalapack_gvx";
     }
     if (input.init_chg != "atomic" || input.init_wfc != "atomic" || input.init_occ_mat != 0
-        || input.omc != 0 || input.restart_load || input.restart_save || input.dm_to_rho)
+        || input.omc != 0 || input.dm_to_rho)
     {
         return "AMF/mixed requires atomic cold start without occupation/restart files";
     }

@@ -1,0 +1,24 @@
+INPUT_PARAMETERS 
+#Parameters	(System)
+suffix            autotest
+
+nbands            8
+stru_file         STRU
+kpoint_file       KPT
+pseudo_dir        ../../PP_ORB
+pw_seed           1
+calculation       scf
+latname           bct
+#Parameters (PW)
+ecutwfc           25.0 # Rydberg
+#Parameters (electronic)
+basis_type        pw
+ks_solver         cg
+symmetry          1
+nelec             9
+mixing_type       plain
+mixing_beta       0.7
+scf_thr           1e-10
+
+cal_force         1
+cal_stress        1

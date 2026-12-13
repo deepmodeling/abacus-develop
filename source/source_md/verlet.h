@@ -19,7 +19,7 @@ class Verlet : public MD_base
     ~Verlet();
 
   private:
-    void setup(ModuleESolver::ESolver *p_esolver, const std::string &global_readin_dir, DomainDecomposition &decomp);
+    void setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp) override;
     void first_half(std::ofstream &ofs);
     void second_half();
     void restart(const std::string &global_readin_dir);

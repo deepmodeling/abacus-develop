@@ -1,6 +1,6 @@
 #ifndef ESOLVER_KS_PW_H
 #define ESOLVER_KS_PW_H
-#include "./esolver_ks.h"
+#include "source_esolver/esolver_ks.h"
 #include "source_psi/setup_psi_pw.h" // mohan add 20251012
 #include "source_pw/module_pwdft/exx_helper_base.h"
 #include "source_pw/module_pwdft/vsep_pw.h"
@@ -57,18 +57,16 @@ class ESolver_KS_PW : public ESolver_KS
 
     virtual void allocate_hamilt(const UnitCell &ucell);
 
-    /** @brief Let RT-TDDFT bind its endpoint field before wavefunction initialization uses H; ordinary DFT does
-     * nothing. */
+    //! Let RT-TDDFT bind its endpoint field before wavefunction initialization uses H; ordinary DFT does nothing.
     virtual void prepare_init_hamilt(const UnitCell &ucell);
 
-    // Last ionic step executed; used by after_all_runners outputs that are
-    // written once after all runners have finished.
+    //! Last completed output step, counted in electronic steps for RT-TDDFT.
     int istep_ = 0;
 
-    // Electronic wave function psi
+    //! Electronic wave function psi
     Setup_Psi_pw stp;
 
-    // DFT-1/2 method
+    //! DFT-1/2 method
     VSep *vsep_cell = nullptr;
 };
 } // namespace ModuleESolver

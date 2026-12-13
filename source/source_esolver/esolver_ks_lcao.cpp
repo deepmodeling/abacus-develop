@@ -34,7 +34,6 @@
 #include "source_io/module_output/print_info.h"
 #include "source_io/module_output/write_orb_info.h"
 #include "source_io/module_parameter/input_parameter.h"
-#include "source_io/module_restart/restart.h" // GlobalC::restart for load_exx_flag
 #include "source_lcao/lcao_set.h"             // mohan add 20251111
 #include "source_lcao/module_rdmft/rdmft.h"
 #include "source_lcao/module_rt/td_info.h" // TD_info for init_dm config
@@ -171,9 +170,6 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ModuleBase::TITLE("ESolver_KS_LCAO", "before_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "before_scf");
 
-    // Record the ionic step (not output_step) for provenance headers written in after_all_runners.
-    this->istep_ = istep;
-
     //! 1) call before_scf() of ESolver_KS.
     // The base preparation uses this index only for initial charge output.
     ESolver_KS::before_scf(ucell, output_step);
@@ -213,7 +209,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     }
     if (this->p_hamilt == nullptr)
     {
-        const bool load_exx_flag = !GlobalC::restart.info_load.restart_exx && GlobalC::restart.info_load.load_H;
+        const bool load_exx_flag = this->exx_nao.need_load_hexx(*this->inp_);
         this->p_hamilt = new hamilt::HamiltLCAO<TK, TR>(
             ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec->pot, this->kv,
             two_center_bundle_, orb_, this->dmat.dm, this->dftu_.get(), this->deepks, istep, exx_nao, this->exx_info_,
@@ -310,18 +306,20 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
 
     Force_Stress_LCAO<TK> fsl(this->RA, ucell.nat);
 
-    deepks.dpks_out_type = "tot"; // for deepks method
-
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h, this->inp_->sc_mag_switch,
         this->inp_->device, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         PARAM.globalv.gamma_only_pw, this->inp_->imp_sol};
 
+    const vdw::VdwResult *vdw_result = this->get_vdw_result();
     fsl.getForceStress(
-        ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
-        this->inp_->test_stress, this->gd, this->pv, *(this->basis_index_), this->pelec, this->dmat, this->psi,
-        two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv, this->pw_rho, this->solvent,
-        *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg, this->get_td_info(),
-        static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+        ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv, *(this->basis_index_),
+        this->pelec, this->dmat, this->psi, two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv,
+        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg,
+        this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+
+    fsl.printForceStress(
+        ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
+        this->inp_->test_stress, this->exx_info_, this->deepks.force_stress_labels(), force);
 
     // Release the adjacency records after the force/stress calculation.
     this->RA.delete_grid();
@@ -375,6 +373,10 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
         this->chr, hamilt_lcao, this->two_center_bundle_, this->orb_, this->pw_rho, this->pw_rhod, this->sf,
         this->locpp.vloc, this->exx_nao, this->exx_info_, this->solvent, GlobalV::ofs_running);
 
+#ifdef __EXX
+    if (this->exx_nao.exd) this->exx_nao.exd->exx_ptr->finish_cuda_pool();
+    if (this->exx_nao.exc) this->exx_nao.exc->exx_ptr->finish_cuda_pool();
+#endif
     ModuleBase::timer::end("ESolver_KS_LCAO", "after_all_runners");
 }
 
@@ -690,6 +692,7 @@ void ESolver_KS_LCAO<TK, TR>::after_scf(UnitCell &ucell, const int istep, const 
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "after_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "after_scf");
+    this->istep_ = istep;
 
     hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 

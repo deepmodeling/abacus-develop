@@ -11,6 +11,7 @@
 
 #include "source_cell/read_stru.h"
 #include "source_cell/unitcell.h"
+#include "source_base/constants.h"
 
 /************************************************
  *  unit test of read_atoms.cpp malformed-input handling
@@ -180,4 +181,116 @@ TEST_F(ReadAtomsMalformedTest, ValidPositionsAccepted)
     EXPECT_TRUE(result);
     EXPECT_EQ(ucell.atoms[0].na, 2);
     EXPECT_DOUBLE_EQ(ucell.atoms[0].tau[1].z, 0.5);
+}
+
+/************************************************
+ *  unit test of lambda parsing in STRU
+ ***********************************************/
+
+/**
+ * - Tested Functions:
+ *   - LambdaVectorParsed
+ *     - "lambda x y z" sets all three components; the values are converted
+ *       from eV/uB to Ry/uB (divided by ModuleBase::Ry_to_eV)
+ *   - LambdaScalarParsedAsZ
+ *     - "lambda v" (single scalar) is stored in the z component only
+ *   - LambdaAbsentDefaultsToZero
+ *     - atoms without a "lambda" keyword keep the zero-initialized value
+ */
+
+TEST_F(ReadAtomsMalformedTest, LambdaVectorParsed)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    const bool result =
+        read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 lambda 1.0 2.0 3.0\n");
+    ASSERT_TRUE(result);
+    const ModuleBase::Vector3<double>& lam = ucell.atoms[0].lambda[0];
+    EXPECT_DOUBLE_EQ(lam.x, 1.0 / ModuleBase::Ry_to_eV);
+    EXPECT_DOUBLE_EQ(lam.y, 2.0 / ModuleBase::Ry_to_eV);
+    EXPECT_DOUBLE_EQ(lam.z, 3.0 / ModuleBase::Ry_to_eV);
+}
+
+TEST_F(ReadAtomsMalformedTest, LambdaScalarParsedAsZ)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    const bool result =
+        read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 lambda 0.5\n");
+    ASSERT_TRUE(result);
+    const ModuleBase::Vector3<double>& lam = ucell.atoms[0].lambda[0];
+    EXPECT_DOUBLE_EQ(lam.x, 0.0);
+    EXPECT_DOUBLE_EQ(lam.y, 0.0);
+    EXPECT_DOUBLE_EQ(lam.z, 0.5 / ModuleBase::Ry_to_eV);
+}
+
+TEST_F(ReadAtomsMalformedTest, LambdaAbsentDefaultsToZero)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    const bool result =
+        read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0\n");
+    ASSERT_TRUE(result);
+    const ModuleBase::Vector3<double>& lam = ucell.atoms[0].lambda[0];
+    EXPECT_DOUBLE_EQ(lam.x, 0.0);
+    EXPECT_DOUBLE_EQ(lam.y, 0.0);
+    EXPECT_DOUBLE_EQ(lam.z, 0.0);
+}
+
+TEST_F(ReadAtomsMalformedTest, MagRepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 mag 1.0 mag 2.0\n"),
+                 "");
+}
+
+TEST_F(ReadAtomsMalformedTest, Angle1RepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 angle1 30.0 angle1 60.0\n"),
+                 "");
+}
+
+TEST_F(ReadAtomsMalformedTest, Angle2RepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 angle2 30.0 angle2 60.0\n"),
+                 "");
+}
+
+TEST_F(ReadAtomsMalformedTest, LambdaRepeatedQuits)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    EXPECT_DEATH(read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 lambda 0.5 lambda 1.0\n"),
+                 "");
+}
+
+TEST_F(ReadAtomsMalformedTest, ScVectorParsed)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    const bool result =
+        read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 sc 1 0 1\n");
+    ASSERT_TRUE(result);
+    const ModuleBase::Vector3<int>& con = ucell.atoms[0].constrain[0];
+    EXPECT_EQ(con.x, 1);
+    EXPECT_EQ(con.y, 0);
+    EXPECT_EQ(con.z, 1);
+}
+
+TEST_F(ReadAtomsMalformedTest, ScScalarParsedAsZ)
+{
+    init_types(1);
+    ucell.atoms[0].label = "H";
+    const bool result =
+        read_positions("ATOMIC_POSITIONS\nCartesian\nH\n0.0\n1\n0.0 0.0 0.0 sc 1\n");
+    ASSERT_TRUE(result);
+    const ModuleBase::Vector3<int>& con = ucell.atoms[0].constrain[0];
+    EXPECT_EQ(con.x, 0);
+    EXPECT_EQ(con.y, 0);
+    EXPECT_EQ(con.z, 1);
 }

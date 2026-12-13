@@ -10,25 +10,26 @@ namespace elecstate
 /// @brief calculate etot
 double fenergy::calculate_etot()
 {
-    etot = eband + deband + (etxc - etxcc) + ewald_energy + hartree_energy + demet + descf + exx + efield
-            + gatefield + evdw + correction_el + esol_el + esol_cav + edftu + edeepks_scf + escon + ml_exx;
+    etot = eband + deband + (etxc - etxcc) + ewald_energy + hartree_energy + demet + descf + exx + efield + td_ion +
+           gatefield + evdw + correction_el + esol_el + esol_cav + edftu + edeepks_scf + escon + ml_exx;
     return etot;
 }
 
 /// @brief calculate etot_harris
 double fenergy::calculate_harris()
 {
-    etot_harris = eband + deband_harris + (etxc - etxcc) + ewald_energy + hartree_energy + demet + descf + exx
-                    + efield + gatefield + evdw + correction_el + esol_el + esol_cav + edftu + edeepks_scf + escon + ml_exx;
+    etot_harris = eband + deband_harris + (etxc - etxcc) + ewald_energy + hartree_energy + demet + descf + exx +
+                  efield + td_ion + gatefield + evdw + correction_el + esol_el + esol_cav + edftu + edeepks_scf +
+                  escon + ml_exx;
     return etot_harris;
 }
 
 /// @brief set all energies to zero
 void fenergy::clear_all()
 {
-    etot = etot_old = eband = deband = etxc = etxcc = vtxc = ewald_energy = hartree_energy = demet = descf = exx
-        = efield = gatefield = evdw = correction_el = etot_harris = deband_harris = esol_el = esol_cav = edftu = edeepks_scf = escon
-        = ml_exx = 0.0;
+    etot = etot_old = eband = deband = etxc = etxcc = vtxc = ewald_energy = hartree_energy = demet = descf = exx =
+        efield = gatefield = evdw = correction_el = etot_harris = deband_harris = esol_el = esol_cav = edftu =
+            edeepks_scf = escon = ml_exx = td_elec = td_ion = 0.0;
 }
 
 /// @brief print all energies
@@ -46,6 +47,8 @@ void fenergy::print_all() const
     std::cout << " exx=" << exx << std::endl;
     std::cout << " ml_exx=" << ml_exx << std::endl;
     std::cout << " efiled=" << efield << std::endl;
+    std::cout << " td_elec=" << td_elec << std::endl;
+    std::cout << " td_ion=" << td_ion << std::endl;
     std::cout << " gatefiled=" << gatefield << std::endl;
     std::cout << " evdw=" << evdw << std::endl;
     std::cout << " correction_el=" << correction_el << std::endl;
@@ -61,7 +64,7 @@ void fenergy::print_all() const
 /// @brief set Efermi of a specific spin
 /// @param is SPIN
 /// @param ef_in fermi(is)
-void Efermi::set_efval(const int& is, const double& ef_in)
+void Efermi::set_efval(const int &is, const double &ef_in)
 {
     if (!two_efermi)
     {
@@ -85,7 +88,7 @@ void Efermi::set_efval(const int& is, const double& ef_in)
 /// @brief get the value of fermi of a specific spin
 /// @param is SPIN
 /// @return value of fermi(is)
-double Efermi::get_efval(const int& is) const
+double Efermi::get_efval(const int &is) const
 {
     if (!two_efermi)
     {

@@ -4,6 +4,7 @@
 #include "source_base/parallel_cell.h"
 #include "source_base/vector3.h"
 #include "source_cell/mdcell.h"
+#include "source_cell/read_stru.h"
 
 #include "source_cell/dom_decomp.h"
 
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 
@@ -110,7 +112,9 @@ ModuleBase::Vector3<double> wrap_fractional(const ModuleBase::Vector3<double>& f
     return wrapped;
 }
 
-StruMetadata parse_stru_metadata(std::ifstream& ifs)
+StruMetadata parse_stru_metadata(std::ifstream& ifs,
+                                 const std::string& latname,
+                                 std::ofstream& running_log)
 {
     StruMetadata metadata;
     metadata.lat0 = 1.0;
@@ -156,27 +160,29 @@ StruMetadata parse_stru_metadata(std::ifstream& ifs)
         metadata.stru_meta.species.push_back(species);
     }
 
-    expect_keyword(ifs, "LATTICE_CONSTANT");
-    metadata.lat0 = parse_double(next_data_line(ifs, "LATTICE_CONSTANT value"), "lattice constant");
-
-    expect_keyword(ifs, "LATTICE_VECTORS");
-    for (int row = 0; row < 3; ++row)
+    Lattice lattice;
+    lattice.latName = latname;
+    unitcell::read_lattice_constant(ifs, running_log, lattice);
+    metadata.lat0 = lattice.lat0;
+    if (metadata.lat0 <= 0.0)
     {
-        std::istringstream iss(next_data_line(ifs, "LATTICE_VECTORS row"));
-        double x = 0.0;
-        double y = 0.0;
-        double z = 0.0;
-        iss >> x >> y >> z;
-        if (!iss)
-        {
-            throw std::runtime_error("Invalid LATTICE_VECTORS row.");
-        }
-        if (row == 0) { metadata.latvec.e11 = x; metadata.latvec.e12 = y; metadata.latvec.e13 = z; }
-        if (row == 1) { metadata.latvec.e21 = x; metadata.latvec.e22 = y; metadata.latvec.e23 = z; }
-        if (row == 2) { metadata.latvec.e31 = x; metadata.latvec.e32 = y; metadata.latvec.e33 = z; }
+        throw std::runtime_error("Missing or invalid LATTICE_CONSTANT in STRU.");
     }
+    metadata.latvec = lattice.latvec;
     metadata.gt = metadata.latvec.Inverse();
     metadata.omega = std::abs(metadata.latvec.Det()) * metadata.lat0 * metadata.lat0 * metadata.lat0;
+
+    ifs.clear();
+    ifs.seekg(0);
+    while (true)
+    {
+        const std::streampos mark = ifs.tellg();
+        if (next_data_line(ifs, "ATOMIC_POSITIONS") == "ATOMIC_POSITIONS")
+        {
+            ifs.seekg(mark);
+            break;
+        }
+    }
     return metadata;
 }
 
@@ -185,6 +191,7 @@ std::vector<LocalAtom> read_owned_atoms(std::ifstream& ifs,
                                          const ModuleBase::Matrix3& primitive_latvec,
                                          const ModuleBase::Matrix3& primitive_gt,
                                          const std::vector<int>& cell_replica,
+                                         bool fixed_atoms,
                                          std::int64_t& nat,
                                          const ModuleBase::CommunicationDomain& comm_domain,
                                DomainDecomposition& decomp)
@@ -212,13 +219,34 @@ std::vector<LocalAtom> read_owned_atoms(std::ifstream& ifs,
     const std::string coord_type = next_data_line(ifs, "ATOMIC_POSITIONS type");
     const bool is_cartesian = coord_type == "Cartesian";
     const bool is_cartesian_angstrom = coord_type == "Cartesian_angstrom";
+    const bool is_center_xy = coord_type == "Cartesian_angstrom_center_xy";
+    const bool is_center_xz = coord_type == "Cartesian_angstrom_center_xz";
+    const bool is_center_yz = coord_type == "Cartesian_angstrom_center_yz";
+    const bool is_center_xyz = coord_type == "Cartesian_angstrom_center_xyz";
     const bool is_cartesian_au = coord_type == "Cartesian_au";
     const bool is_direct = coord_type == "Direct";
-    if (!is_cartesian && !is_cartesian_angstrom && !is_cartesian_au && !is_direct)
+    if (!is_cartesian && !is_cartesian_angstrom && !is_cartesian_au && !is_direct
+        && !is_center_xy && !is_center_xz && !is_center_yz && !is_center_xyz)
     {
         throw std::runtime_error(
-            "Only Direct, Cartesian, Cartesian_angstrom and Cartesian_au "
-            "ATOMIC_POSITIONS are supported for MD.");
+            "Unsupported ATOMIC_POSITIONS coordinate type for MD: " + coord_type);
+    }
+    const bool is_centered = is_center_xy || is_center_xz || is_center_yz || is_center_xyz;
+    ModuleBase::Vector3<double> center(0.0, 0.0, 0.0);
+    if (is_centered)
+    {
+        if (is_center_xy || is_center_xz || is_center_xyz)
+        {
+            center.x = (primitive_latvec.e11 + primitive_latvec.e21 + primitive_latvec.e31) / 2.0;
+        }
+        if (is_center_xy || is_center_yz || is_center_xyz)
+        {
+            center.y = (primitive_latvec.e12 + primitive_latvec.e22 + primitive_latvec.e32) / 2.0;
+        }
+        if (is_center_xz || is_center_yz || is_center_xyz)
+        {
+            center.z = (primitive_latvec.e13 + primitive_latvec.e23 + primitive_latvec.e33) / 2.0;
+        }
     }
 
     std::vector<LocalAtom> owned_atoms;
@@ -254,9 +282,10 @@ std::vector<LocalAtom> read_owned_atoms(std::ifstream& ifs,
             else
             {
                 ModuleBase::Vector3<double> cart(c1, c2, c3);
-                if (is_cartesian_angstrom)
+                if (is_cartesian_angstrom || is_centered)
                 {
                     cart = cart / ModuleBase::BOHR_TO_A / metadata.lat0;
+                    cart += center;
                 }
                 else if (is_cartesian_au)
                 {
@@ -278,6 +307,15 @@ std::vector<LocalAtom> read_owned_atoms(std::ifstream& ifs,
                     iss >> mx >> my >> mz;
                     if (!iss) throw std::runtime_error("Invalid move flag record in STRU.");
                     mbl.set(parse_int(mx, "move flag x"), parse_int(my, "move flag y"), parse_int(mz, "move flag z"));
+                }
+                else if (token.size() == 1 && std::isdigit(static_cast<unsigned char>(token[0])))
+                {
+                    std::string my;
+                    std::string mz;
+                    iss >> my >> mz;
+                    if (!iss) throw std::runtime_error("Invalid legacy move flag record in STRU.");
+                    mbl.set(parse_int(token, "move flag x"), parse_int(my, "move flag y"),
+                            parse_int(mz, "move flag z"));
                 }
                 else if (token == "v" || token == "vel" || token == "velocity")
                 {
@@ -301,6 +339,10 @@ std::vector<LocalAtom> read_owned_atoms(std::ifstream& ifs,
                     parse_double(fy, "force y");
                     parse_double(fz, "force z");
                 }
+            }
+            if (fixed_atoms)
+            {
+                mbl.set(0, 0, 0);
             }
 
             for (int ix = begin[0]; ix < end[0]; ++ix)
@@ -345,6 +387,9 @@ std::vector<LocalAtom> read_owned_atoms(std::ifstream& ifs,
 MDCell MDCellReader::read_stru(const std::string& stru_file,
                                const std::vector<int>& cell_replica,
                                double skin,
+                               bool fixed_atoms,
+                               const std::string& latname,
+                               std::ofstream& running_log,
                                const ModuleBase::CommunicationDomain& comm_domain,
                                DomainDecomposition& decomp)
 {
@@ -353,12 +398,24 @@ MDCell MDCellReader::read_stru(const std::string& stru_file,
     {
         throw std::runtime_error("Failed to open STRU file: " + stru_file);
     }
+    char* absolute_path = realpath(stru_file.c_str(), NULL);
+    if (absolute_path == NULL)
+    {
+        throw std::runtime_error("Failed to resolve STRU path: " + stru_file);
+    }
+    const std::string confirmed_path(absolute_path);
+    std::free(absolute_path);
+    if (comm_domain.rank() == 0)
+    {
+        std::cout << "Read STRU: " << confirmed_path << std::endl;
+        running_log << "Read STRU: " << confirmed_path << std::endl;
+    }
 
     if (cell_replica.size() != 3 || cell_replica[0] <= 0 || cell_replica[1] <= 0 || cell_replica[2] <= 0)
     {
         throw std::runtime_error("cell_replica requires three positive integers.");
     }
-    StruMetadata metadata = parse_stru_metadata(ifs);
+    StruMetadata metadata = parse_stru_metadata(ifs, latname, running_log);
     const ModuleBase::Matrix3 primitive_latvec = metadata.latvec;
     const ModuleBase::Matrix3 primitive_gt = metadata.gt;
     metadata.latvec.e11 *= cell_replica[0]; metadata.latvec.e12 *= cell_replica[0]; metadata.latvec.e13 *= cell_replica[0];
@@ -369,7 +426,7 @@ MDCell MDCellReader::read_stru(const std::string& stru_file,
     decomp.init(comm_domain, metadata.latvec, metadata.lat0, 0.0, skin);
     std::int64_t nat = 0;
     const std::vector<LocalAtom> owned_atoms = read_owned_atoms(ifs, metadata, primitive_latvec, primitive_gt,
-                                                                  cell_replica, nat, comm_domain, decomp);
+                                                                  cell_replica, fixed_atoms, nat, comm_domain, decomp);
     MDCell mdcell;
     mdcell.initialize_from_owned_atoms(metadata.latvec,
                                        metadata.gt,

@@ -9,6 +9,17 @@ with custom input syntax keep their own parsing rules.
 | A fixed set of choices | `item.domain.set_choices({"cpu", "gpu"});` |
 | A numerical range | `item.domain.set_rule("value>0");` |
 | A dependency on another parameter | `item.domain.add_requirement("device_xc==gpu", "device==gpu");` |
+| A requirement shared by options | `item.add_choice_requirement({"md", "relax", "cell-relax"}, "cal_force==true");` (in `calculation`) |
+| A conditional fixed requirement | `item.add_requirement("of_wt_rho0!=0", "of_hold_rho0==true");` (in `of_wt_rho0`) |
+
+The two `Input_Item` methods fill omitted values from fixed scalar equalities
+(including `and`) and reject explicit conflicts. `in`, ranges and `or` only
+validate; `domain.add_requirement` is always validation-only.
+Register a rule on the parameter that directly triggers it: an MD restart
+requirement belongs to `md_restart`, with `calculation==md` as its scope.
+Keep controlling parameters before defaults that depend on their requirements.
+Use `ReadInput::is_explicit(label)` to query keyword presence, including explicit
+`0` and `false`.
 
 Use `item.set_availability(...)` to describe when a parameter applies. Use
 `add_requirement(...)` when an incompatible combination should produce an

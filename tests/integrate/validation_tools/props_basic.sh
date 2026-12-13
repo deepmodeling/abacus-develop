@@ -54,7 +54,7 @@ run_basic_props() {
     fi
     # The final MD structure contains the evaluated force on every atom.
     if [ "$calculation" = "md" ]; then
-      force_source=$(awk '/Write file: .*STRU_FINAL$/ {sub(/^.*Write file: /, ""); path=$0} END {print path}' "$running_path")
+      force_source=$(awk '/Write Atomic structure to file: .*STRU_FINAL$/ {sub(/^.*Write Atomic structure to file: /, ""); path=$0} END {print path}' "$running_path")
       if [ -z "$force_source" ] || [ ! -f "$force_source" ]; then
         force_source=OUT.autotest/STRU_FINAL
         if [ ! -f "$force_source" ] && [ -f OUT.autotest/STRUC/STRU_FINAL ]; then

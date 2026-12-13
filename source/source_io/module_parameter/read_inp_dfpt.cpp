@@ -145,17 +145,20 @@ void ReadInput::item_dfpt()
         item.annotation = "convergence threshold of the DFPT response SCF";
         item.category = category;
         item.type = "Real";
-        item.description = "Set the convergence threshold of the self-consistent DFPT cycle: "
-                           "the iteration stops when the relative residual of the mixed "
-                           "variable drops below this value for every displacement. With "
-                           "dfpt_mix_type = v_sc_plain or v_sc_broyden (the default) the "
-                           "residual is the screening-potential residual ||v_out - v_in|| / "
-                           "||v_out||; with rho_plain, rho_kerker or rho_broyden it is the "
-                           "first-order density residual ||drho_out - drho_in|| / ||drho_out||. "
-                           "The electric-field (LO-TO) solve always mixes the density, using "
-                           "the density-space counterpart of the selected scheme (e.g. "
-                           "rho_broyden when dfpt_mix_type = v_sc_broyden), so its residual "
-                           "is always the density residual.";
+        item.description = "Set the convergence threshold of the self-consistent DFPT "
+                           "cycle: the iteration stops when the relative residual of the "
+                           "mixed variable drops below this value. With the ordinary "
+                           "symmetry -1 solver the residual is checked per displacement. "
+                           "With the joint symmetry-1 Gamma solver the 3N displacement "
+                           "family (or the three field directions) share one residual and "
+                           "one history. With dfpt_mix_type = v_sc_plain or v_sc_broyden "
+                           "(the default) the residual is the screening-potential residual "
+                           "||v_out - v_in|| / ||v_out||; with rho_plain, rho_kerker or "
+                           "rho_broyden it is the first-order density residual "
+                           "||drho_out - drho_in|| / ||drho_out||. The ordinary "
+                           "electric-field solve always mixes the density; the joint Gamma "
+                           "electric-field solve follows the selected mixing space "
+                           "(potential mixing is permitted).";
         item.default_value = "1.0e-8";
         read_sync_double(input.dfpt_conv_thr);
         item.check_value = [](const Input_Item &item, const Parameter &para)
@@ -173,8 +176,11 @@ void ReadInput::item_dfpt()
         item.annotation = "max number of the DFPT first-order density mixing iterations";
         item.category = category;
         item.type = "Integer";
-        item.description = "Set the maximum number of self-consistent DFPT iterations for "
-                           "each atomic displacement.";
+        item.description = "Set the maximum number of self-consistent DFPT iterations. "
+                           "With the ordinary symmetry -1 solver the limit applies per "
+                           "displacement; with the joint symmetry-1 Gamma solver the 3N "
+                           "displacement family (or the three field directions) share one "
+                           "joint history and one limit.";
         item.default_value = "100";
         read_sync_int(input.dfpt_max_iter);
         this->add_item(item);

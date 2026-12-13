@@ -9,6 +9,7 @@
 #include "gtest/gtest.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -41,12 +42,14 @@ TEST(MDCellAdapterTest, StruRestartDoesNotReplicateCheckpointAgain)
     const std::vector<int> replica = {2, 1, 1};
     MDCell fresh;
     DomainDecomposition fresh_decomp;
-    MDCellAdapter::initialize_from_stru(fresh, fresh_decomp, stru_file, replica, false, 1.0, running_log);
+    MDCellAdapter::initialize_from_stru(fresh, fresh_decomp, stru_file, replica, false, 1.0, false,
+                                        "user_defined_lattice", running_log);
     EXPECT_EQ(fresh.nat(), 2);
 
     MDCell restarted;
     DomainDecomposition restart_decomp;
-    MDCellAdapter::initialize_from_stru(restarted, restart_decomp, stru_file, replica, true, 1.0, running_log);
+    MDCellAdapter::initialize_from_stru(restarted, restart_decomp, stru_file, replica, true, 1.0, false,
+                                        "user_defined_lattice", running_log);
     EXPECT_EQ(restarted.nat(), 1);
     running_log.close();
 
@@ -66,6 +69,159 @@ TEST(MDCellAdapterTest, StruRestartDoesNotReplicateCheckpointAgain)
 
     std::remove(stru_path);
     std::remove(log_path);
+}
+
+TEST(MDCellAdapterTest, ReadsLegacyMoveFlagsAndAppliesFixedAtoms)
+{
+    const int rank = ModuleBase::world_comm_domain().rank();
+    const std::string file_prefix = testing::TempDir() + "mdcell_legacy_flags_" + std::to_string(rank);
+    const std::string stru_file = file_prefix + ".STRU";
+    const std::string log_file = file_prefix + ".log";
+    {
+        std::ofstream out(stru_file.c_str());
+        ASSERT_TRUE(out.good());
+        out << "ATOMIC_SPECIES\nHe 4.0026 auto auto\n\n"
+               "LATTICE_CONSTANT\n1.0\n\n"
+               "LATTICE_VECTORS\n4.0 0.0 0.0\n0.0 4.0 0.0\n0.0 0.0 4.0\n\n"
+               "ATOMIC_POSITIONS\nDirect\n\nHe\n0.0\n1\n"
+               "0.25 0.25 0.25 1 0 1 v 0.01 0.02 0.03\n";
+        ASSERT_TRUE(out.good());
+    }
+    std::ofstream running_log(log_file.c_str());
+    ASSERT_TRUE(running_log.good());
+    const std::vector<int> replica = {1, 1, 1};
+    MDCell mobile;
+    DomainDecomposition mobile_decomp;
+    MDCellAdapter::initialize_from_stru(mobile, mobile_decomp, stru_file, replica, false, 0.0, false,
+                                        "user_defined_lattice", running_log);
+    const ModuleBase::Vector3<double> atom_frac(0.25, 0.25, 0.25);
+    const int owner = mobile_decomp.owner_rank_from_frac(atom_frac);
+    const std::size_t expected_local_count = rank == owner ? 1U : 0U;
+    EXPECT_EQ(mobile.nat(), 1);
+    EXPECT_EQ(mobile.owned_atoms().size(), expected_local_count);
+    for (const LocalAtom& atom : mobile.owned_atoms())
+    {
+        EXPECT_EQ(atom.mbl.x, 1);
+        EXPECT_EQ(atom.mbl.y, 0);
+        EXPECT_EQ(atom.mbl.z, 1);
+    }
+
+    MDCell fixed;
+    DomainDecomposition fixed_decomp;
+    MDCellAdapter::initialize_from_stru(fixed, fixed_decomp, stru_file, replica, false, 0.0, true,
+                                        "user_defined_lattice", running_log);
+    EXPECT_EQ(fixed.nat(), 1);
+    EXPECT_EQ(fixed.owned_atoms().size(), expected_local_count);
+    for (const LocalAtom& atom : fixed.owned_atoms())
+    {
+        EXPECT_EQ(atom.mbl.x, 0);
+        EXPECT_EQ(atom.mbl.y, 0);
+        EXPECT_EQ(atom.mbl.z, 0);
+    }
+    running_log.close();
+    std::remove(stru_file.c_str());
+    std::remove(log_file.c_str());
+}
+
+TEST(MDCellAdapterTest, ReadsNamedLatticeAndCenteredAngstromCoordinates)
+{
+    const int rank = ModuleBase::world_comm_domain().rank();
+    const std::vector<std::string> coordinate_types = {
+        "Cartesian_angstrom_center_xy", "Cartesian_angstrom_center_xz",
+        "Cartesian_angstrom_center_yz", "Cartesian_angstrom_center_xyz"};
+    const double expected_fractional[4][3] = {
+        {0.5, 0.5, 0.0}, {0.5, 0.0, 0.5},
+        {0.0, 0.5, 0.5}, {0.5, 0.5, 0.5}};
+    const std::vector<int> replica = {1, 1, 1};
+    for (std::size_t i = 0; i < coordinate_types.size(); ++i)
+    {
+        const std::string file_prefix = testing::TempDir() + "mdcell_named_center_" + std::to_string(rank)
+                                        + "_" + std::to_string(i);
+        const std::string stru_file = file_prefix + ".STRU";
+        const std::string log_file = file_prefix + ".log";
+        {
+            std::ofstream out(stru_file.c_str());
+            ASSERT_TRUE(out.good());
+            out << "ATOMIC_SPECIES\nHe 4.0026 auto auto\n\n"
+                   "LATTICE_CONSTANT\n8.0\n\n"
+                   "ATOMIC_POSITIONS\n" << coordinate_types[i]
+                << "\n\nHe\n0.0\n1\n0.0 0.0 0.0\n";
+            ASSERT_TRUE(out.good());
+        }
+        std::ofstream running_log(log_file.c_str());
+        ASSERT_TRUE(running_log.good());
+        MDCell mdcell;
+        DomainDecomposition decomp;
+        MDCellAdapter::initialize_from_stru(mdcell, decomp, stru_file, replica, false, 0.0, false,
+                                            "sc", running_log);
+        const ModuleBase::Vector3<double> expected_frac(expected_fractional[i][0],
+                                                        expected_fractional[i][1], expected_fractional[i][2]);
+        const int owner = decomp.owner_rank_from_frac(expected_frac);
+        const std::size_t expected_local_count = rank == owner ? 1U : 0U;
+        EXPECT_EQ(mdcell.nat(), 1);
+        EXPECT_EQ(mdcell.owned_atoms().size(), expected_local_count);
+        EXPECT_DOUBLE_EQ(mdcell.lat0(), 8.0);
+        EXPECT_DOUBLE_EQ(mdcell.latvec().e11, 1.0);
+        EXPECT_DOUBLE_EQ(mdcell.latvec().e22, 1.0);
+        EXPECT_DOUBLE_EQ(mdcell.latvec().e33, 1.0);
+        for (const LocalAtom& atom : mdcell.owned_atoms())
+        {
+            EXPECT_NEAR(atom.frac.x, expected_fractional[i][0], 1.0e-12);
+            EXPECT_NEAR(atom.frac.y, expected_fractional[i][1], 1.0e-12);
+            EXPECT_NEAR(atom.frac.z, expected_fractional[i][2], 1.0e-12);
+        }
+        running_log.close();
+        EXPECT_EQ(std::remove(stru_file.c_str()), 0);
+        EXPECT_EQ(std::remove(log_file.c_str()), 0);
+    }
+}
+
+TEST(MDCellAdapterTest, ReadsLatticeParametersAndRestartVectors)
+{
+    const int rank = ModuleBase::world_comm_domain().rank();
+    const std::string file_prefix = testing::TempDir() + "mdcell_hexagonal_" + std::to_string(rank);
+    const std::string named_file = file_prefix + ".STRU";
+    const std::string restart_file = file_prefix + "_restart.STRU";
+    const std::string log_file = file_prefix + ".log";
+    {
+        std::ofstream out(named_file.c_str());
+        ASSERT_TRUE(out.good());
+        out << "ATOMIC_SPECIES\nHe 4.0026 auto auto\n\n"
+               "LATTICE_CONSTANT\n6.0\n\n"
+               "LATTICE_PARAMETERS\n1.7\n\n"
+               "ATOMIC_POSITIONS\nDirect\n\nHe\n0.0\n1\n0.25 0.5 0.75\n";
+        ASSERT_TRUE(out.good());
+    }
+    {
+        std::ofstream out(restart_file.c_str());
+        ASSERT_TRUE(out.good());
+        out << "ATOMIC_SPECIES\nHe 4.0026 auto auto\n\n"
+               "LATTICE_CONSTANT\n6.0\n\n"
+               "LATTICE_VECTORS\n1.0 0.0 0.0\n-0.5 0.8660254037844386 0.0\n0.0 0.0 1.7\n\n"
+               "ATOMIC_POSITIONS\nDirect\n\nHe\n0.0\n1\n0.25 0.5 0.75\n";
+        ASSERT_TRUE(out.good());
+    }
+    std::ofstream running_log(log_file.c_str());
+    ASSERT_TRUE(running_log.good());
+    const std::vector<int> replica = {2, 1, 1};
+    MDCell named;
+    DomainDecomposition named_decomp;
+    MDCellAdapter::initialize_from_stru(named, named_decomp, named_file, replica, false, 0.0, false,
+                                        "hexagonal", running_log);
+    EXPECT_EQ(named.nat(), 2);
+    EXPECT_NEAR(named.latvec().e22, std::sqrt(3.0) / 2.0, 1.0e-12);
+    EXPECT_NEAR(named.latvec().e33, 1.7, 1.0e-12);
+
+    MDCell restarted;
+    DomainDecomposition restart_decomp;
+    MDCellAdapter::initialize_from_stru(restarted, restart_decomp, restart_file, replica, true, 0.0, false,
+                                        "hexagonal", running_log);
+    EXPECT_EQ(restarted.nat(), 1);
+    EXPECT_NEAR(restarted.latvec().e33, named.latvec().e33, 1.0e-12);
+    running_log.close();
+    EXPECT_EQ(std::remove(named_file.c_str()), 0);
+    EXPECT_EQ(std::remove(restart_file.c_str()), 0);
+    EXPECT_EQ(std::remove(log_file.c_str()), 0);
 }
 
 TEST(MDCellAdapterTest, InitializeFromUnitCellPreservesAtomsAndAllowsBacking)

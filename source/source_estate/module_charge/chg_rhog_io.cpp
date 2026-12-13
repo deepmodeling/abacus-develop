@@ -3,76 +3,180 @@
 #include "source_base/module_out/binstream.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/vector3.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <algorithm>
-#include <numeric>
 #include <fstream>
+#include <numeric>
 #include <unistd.h>
 
 namespace
 {
-inline void warn(std::ostream* os, const Parallel::ParaWorld& pw_world, const std::string& file, const std::string& desc)
+inline void warn(
+    std::ostream *os,
+    const Parallel::ParaWorld &pw_world,
+    const std::string &file,
+    const std::string &desc)
 {
     if (pw_world.rank() == 0 && os != nullptr)
     {
         *os << " " << file << "  warning : " << desc << std::endl;
     }
 }
+
+// Return the global FFT grid index (ixyz) of the mode if this rank owns it,
+// or -1 when the mode lies outside the FFT grid or is owned by another rank.
+int owned_fft_index(
+    const ModulePW::PW_Basis *pw,
+    const Parallel::ParaWorld &pw_world,
+    const int nx,
+    const int ny,
+    const int nz,
+    const int ix_in,
+    const int iy_in,
+    const int iz_in)
+{
+    if (ix_in <= -int((nx + 1) / 2) || ix_in >= int(nx / 2) + 1 || iy_in <= -int((ny + 1) / 2) ||
+        iy_in >= int(ny / 2) + 1 || iz_in <= -int((nz + 1) / 2) || iz_in >= int(nz / 2) + 1)
+    {
+        // these planewaves are not used
+        return -1;
+    }
+    int ix = ix_in;
+    int iy = iy_in;
+    int iz = iz_in;
+    if (ix < 0)
+    {
+        ix += nx;
+    }
+    if (iy < 0)
+    {
+        iy += ny;
+    }
+    if (iz < 0)
+    {
+        iz += nz;
+    }
+    // guard against out-of-bounds access: for gamma_only grids the FFT index
+    // arrays (fftixy2ip, etc.) are sized by the reduced fftnx/fftny, so a
+    // wrapped index may fall outside the valid range
+    if (ix >= pw->fftnx || iy >= pw->fftny)
+    {
+        return -1;
+    }
+    const int fftixy = iy + pw->fftny * ix;
+    if (pw_world.rank() != pw->fftixy2ip[fftixy])
+    {
+        return -1;
+    }
+    return iz + nz * fftixy;
+}
+
+// Assign value to the local planewave with Miller indices (ix, iy, iz);
+// returns false when the mode is not owned by this rank or outside the cutoff.
+bool assign_local_mode(
+    std::complex<double> *target,
+    const int *fftixyz2ig,
+    const ModulePW::PW_Basis *pw,
+    const Parallel::ParaWorld &pw_world,
+    const int nx,
+    const int ny,
+    const int nz,
+    const int ix,
+    const int iy,
+    const int iz,
+    const std::complex<double> value)
+{
+    const int ixyz = owned_fft_index(pw, pw_world, nx, ny, nz, ix, iy, iz);
+    if (ixyz < 0)
+    {
+        return false;
+    }
+    const int ig = fftixyz2ig[ixyz];
+    if (ig >= 0 && ig < pw->npw)
+    {
+        target[ig] = value;
+        return true;
+    }
+    return false;
+}
+
+// A Nyquist component g = -n/2 is the same FFT grid point as +n/2. Only even
+// n has a Nyquist endpoint; for odd n the -n/2 value is a regular mode and
+// must be left untouched.
+inline int canon_nyquist(const int g, const int n)
+{
+    return (n % 2 == 0 && g == -n / 2) ? n / 2 : g;
+}
 } // namespace
 
-void module_charge::write_density_restart(Charge& charge,
-                                          ModulePW::PW_Basis& pw_rhod,
-                                          const ModuleBase::Matrix3& reciprocal_lattice,
-                                          const std::string& prefix,
-                                          const int nspin,
-                                          const bool enabled,
-                                          const bool gamma_only,
-                                          const bool write_tau,
-                                          const bool writer_pool,
-                                          const Parallel::ParaWorld& pw_world,
-                                          std::ostream* warning)
+void module_charge::write_density_restart(
+    Charge *charge,
+    ModulePW::PW_Basis *pw_rhod,
+    const ModuleBase::Matrix3 &reciprocal_lattice,
+    const std::string &out_dir,
+    const std::string &suffix,
+    const int nspin,
+    const bool gamma_only,
+    const bool write_tau,
+    const bool writer_pool,
+    const Parallel::ParaWorld &pw_world,
+    const bool log_write,
+    std::ostream *warning,
+    std::ofstream *running)
 {
-    if (!enabled)
-    {
-        return;
-    }
+    const std::string prefix = out_dir + suffix;
 
     for (int is = 0; is < nspin; ++is)
     {
-        pw_rhod.real2recip(charge.rho_save[is], charge.rhog_save[is]);
+        pw_rhod->real2recip(charge->rho_save[is], charge->rhog_save[is]);
     }
+
     if (writer_pool)
     {
         const std::string filename = prefix + "-CHARGE-DENSITY.restart";
-        write_rhog(filename, gamma_only, &pw_rhod, nspin, reciprocal_lattice, charge.rhog_save, pw_world, warning);
+        const bool written =
+            write_rhog(filename, gamma_only, pw_rhod, nspin, reciprocal_lattice, charge->rhog_save, pw_world, warning);
+        if (written && log_write)
+        {
+            ModuleIO::write_notice(*running, "Charge density restart file", filename);
+        }
     }
 
     if (write_tau)
     {
-        std::vector<std::complex<double>> kin_g_space(nspin * charge.ngmc, {0.0, 0.0});
-        std::vector<std::complex<double>*> kin_g;
+        std::vector<std::complex<double>> kin_g_space(nspin * charge->ngmc, {0.0, 0.0});
+        std::vector<std::complex<double> *> kin_g;
         for (int is = 0; is < nspin; ++is)
         {
-            kin_g.push_back(kin_g_space.data() + is * charge.ngmc);
-            pw_rhod.real2recip(charge.kin_r_save[is], kin_g[is]);
+            std::complex<double> *spin_kin_g = kin_g_space.data() + is * charge->ngmc;
+            kin_g.push_back(spin_kin_g);
+            pw_rhod->real2recip(charge->kin_r_save[is], kin_g[is]);
         }
+
         if (writer_pool)
         {
             const std::string filename = prefix + "-TAU-DENSITY.restart";
-            write_rhog(filename, gamma_only, &pw_rhod, nspin, reciprocal_lattice, kin_g.data(), pw_world, warning);
+            const bool written =
+                write_rhog(filename, gamma_only, pw_rhod, nspin, reciprocal_lattice, kin_g.data(), pw_world, warning);
+            if (written && log_write)
+            {
+                ModuleIO::write_notice(*running, "Kinetic energy density restart file", filename);
+            }
         }
     }
 }
 
 namespace
 {
-bool read_rhog_impl(const std::string& filename,
-                    const ModulePW::PW_Basis* pw_rhod,
-                    const int nspin,
-                    std::complex<double>** rhog,
-                    const Parallel::ParaWorld& pw_world,
-                    std::ostream* os_warning,
-                    const bool require_same_spin)
+bool read_rhog_impl(
+    const std::string &filename,
+    const ModulePW::PW_Basis *pw_rhod,
+    const int nspin,
+    std::complex<double> **rhog,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream *os_warning,
+    const bool require_same_spin)
 {
     if (pw_rhod == nullptr)
     {
@@ -124,17 +228,15 @@ bool read_rhog_impl(const std::string& filename,
         return false;
     }
 
+    // whether the gamma_only setting of the file differs from the current run;
+    // in that case the missing half sphere is filled by the Hermitian relation
+    // rho(-G) = conj(rho(G)) instead of aborting the read
+    bool gamma_mismatch = false;
     if (pw_world.rank() == 0)
     {
         ifs >> size >> gamma_only_in >> npwtot_in >> nspin_in >> size;
         ifs >> size >> b1[0] >> b1[1] >> b1[2] >> b2[0] >> b2[1] >> b2[2] >> b3[0] >> b3[1] >> b3[2] >> size;
-        if (gamma_only_in != pw_rhod->gamma_only)
-        {
-            // there is a treatment that can transform between gamma_only and non-gamma_only
-            // however, it is not implemented here
-            error = true;
-            ifs.close();
-        }
+        gamma_mismatch = (gamma_only_in != 0) != pw_rhod->gamma_only;
         if (npwtot_in > pw_rhod->npwtot)
         {
             warn(os_warning, pw_world, "module_charge::read_rhog", "some planewaves in file are not used");
@@ -143,8 +245,8 @@ bool read_rhog_impl(const std::string& filename,
         {
             warn(os_warning, pw_world, "module_charge::read_rhog", "some planewaves in file are missing");
         }
-        if ((nspin_in != 1 && nspin_in != 2 && nspin_in != 4) || nspin_in > nspin
-            || (require_same_spin && nspin_in != nspin))
+        if ((nspin_in != 1 && nspin_in != 2 && nspin_in != 4) || nspin_in > nspin ||
+            (require_same_spin && nspin_in != nspin))
         {
             warn(os_warning, pw_world, "module_charge::read_rhog", "unsupported spin channel count in restart");
             error = true;
@@ -159,11 +261,18 @@ bool read_rhog_impl(const std::string& filename,
 
     if (error)
     {
-        if (gamma_only_in != pw_rhod->gamma_only)
-        {
-            warn(os_warning, pw_world, "module_charge::read_rhog", "gamma_only read from file is inconsistent with INPUT");
-        }
         return false;
+    }
+
+    Parallel::bcast_bool(gamma_mismatch, pw_world);
+    if (gamma_mismatch)
+    {
+        // the restart file stores only one half sphere (gamma_only) while the
+        // current run uses the other convention; the density is reconstructed
+        // through rho(-G) = conj(rho(G))
+        warn(
+            os_warning, pw_world, "module_charge::read_rhog",
+            "gamma_only read from file is inconsistent with INPUT, the missing half sphere is filled by conjugation");
     }
 
     Parallel::bcast_int(gamma_only_in, pw_world);
@@ -219,32 +328,43 @@ bool read_rhog_impl(const std::string& filename,
         }
         Parallel::bcast_complex(rhog_in.data(), rhog_in.size(), pw_world);
 
-        for (int i = 0; i < npwtot_in; ++i)
+        if (!gamma_mismatch)
         {
-            int ix = miller[i * 3];
-            int iy = miller[i * 3 + 1];
-            int iz = miller[i * 3 + 2];
-
-            if (ix <= -int((nx + 1) / 2) || ix >= int(nx / 2) + 1 || iy <= -int((ny + 1) / 2) || iy >= int(ny / 2) + 1
-                || iz <= -int((nz + 1) / 2) || iz >= int(nz / 2) + 1)
+            for (int i = 0; i < npwtot_in; ++i)
             {
-                // these planewaves are not used
-                continue;
+                const int ix = miller[i * 3];
+                const int iy = miller[i * 3 + 1];
+                const int iz = miller[i * 3 + 2];
+                assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, ix, iy, iz,
+                                  rhog_in[i]);
             }
-
-            if (ix < 0)
-                ix += nx;
-            if (iy < 0)
-                iy += ny;
-            if (iz < 0)
-                iz += nz;
-            int fftixy = iy + pw_rhod->fftny * ix;
-            if (pw_world.rank() == pw_rhod->fftixy2ip[fftixy])
+        }
+        else
+        {
+            // The file stores only one half sphere; the missing half is
+            // reconstructed via rho(-G) = conj(rho(G)).  miller and rhog_in
+            // are broadcast to every rank, so every rank attempts both G and
+            // its conjugate and only the modes owned by that rank are written.
+            // No collective or global FFT-grid buffer is required.
+            for (int i = 0; i < npwtot_in; ++i)
             {
-                int fftixyz = iz + nz * fftixy;
-                int ig = fftixyz2ig[fftixyz];
-                // An owned FFT stick can contain modes outside the current PW cutoff.
-                if (ig >= 0 && ig < pw_rhod->npw) { rhog[is][ig] = rhog_in[i]; }
+                const int ix = miller[i * 3];
+                const int iy = miller[i * 3 + 1];
+                const int iz = miller[i * 3 + 2];
+                const std::complex<double> value = rhog_in[i];
+                assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, ix, iy, iz, value);
+                if (ix != 0 || iy != 0 || iz != 0)
+                {
+                    // A Nyquist component g = -n/2 denotes the same FFT grid
+                    // point as +n/2, so canonicalize the synthesized conjugate
+                    // before the Miller-index bounds check would reject -n/2.
+                    const int cix = canon_nyquist(-ix, nx);
+                    const int ciy = canon_nyquist(-iy, ny);
+                    const int ciz = canon_nyquist(-iz, nz);
+                    const std::complex<double> conj_value = std::conj(value);
+                    assign_local_mode(rhog[is], fftixyz2ig.data(), pw_rhod, pw_world, nx, ny, nz, cix, ciy, ciz,
+                                      conj_value);
+                }
             }
         }
 
@@ -268,18 +388,19 @@ bool read_rhog_impl(const std::string& filename,
 
 } // namespace
 
-bool module_charge::read_rhog(const std::string& filename,
-                              const ModulePW::PW_Basis* pw_rhod,
-                              const int nspin,
-                              std::complex<double>** rhog,
-                              const Parallel::ParaWorld& pw_world,
-                              std::ostream* os_warning)
+bool module_charge::read_rhog(
+    const std::string &filename,
+    const ModulePW::PW_Basis *pw_rhod,
+    const int nspin,
+    std::complex<double> **rhog,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream *os_warning)
 {
     return read_rhog_impl(filename, pw_rhod, nspin, rhog, pw_world, os_warning, false);
 }
 
-bool module_charge::has_complete_charge_cubes(const std::string& directory, const int nspin,
-                                             const Parallel::ParaWorld& world)
+bool module_charge::has_complete_charge_cubes(
+    const std::string &directory, const int nspin, const Parallel::ParaWorld &world)
 {
     bool complete = nspin == 1 || nspin == 2 || nspin == 4;
     if (world.rank() == 0)
@@ -295,17 +416,24 @@ bool module_charge::has_complete_charge_cubes(const std::string& directory, cons
     return complete;
 }
 
-bool module_charge::read_rho_from_binary(const std::string& filename,
-                                      const ModulePW::PW_Basis& rhopw,
-                                      const int nspin,
-                                      std::complex<double>** rhog,
-                                      double** rho,
-                                      const Parallel::ParaWorld& pw_world,
-                                      std::ostream& log)
+bool module_charge::read_rho_from_binary(
+    const std::string &filename,
+    const ModulePW::PW_Basis &rhopw,
+    const int nspin,
+    std::complex<double> **rhog,
+    double **rho,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream &log)
 {
-    if (rho == nullptr) { return false; }
+    if (rho == nullptr)
+    {
+        return false;
+    }
     const bool loaded = read_rhog_impl(filename, &rhopw, nspin, rhog, pw_world, &log, true);
-    if (!loaded) { return false; }
+    if (!loaded)
+    {
+        return false;
+    }
     for (int is = 0; is < nspin; ++is)
     {
         rhopw.recip2real(rhog[is], rho[is]);
@@ -319,14 +447,15 @@ bool module_charge::read_rho_from_binary(const std::string& filename,
     return true;
 }
 
-bool module_charge::write_rhog(const std::string& fchg,
-                               const bool gamma_only,
-                               const ModulePW::PW_Basis* pw_rho,
-                               const int nspin,
-                               const ModuleBase::Matrix3& GT,
-                               std::complex<double>** rhog,
-                               const Parallel::ParaWorld& pw_world,
-                               std::ostream* os_warning)
+bool module_charge::write_rhog(
+    const std::string &fchg,
+    const bool gamma_only,
+    const ModulePW::PW_Basis *pw_rho,
+    const int nspin,
+    const ModuleBase::Matrix3 &GT,
+    std::complex<double> **rhog,
+    const Parallel::ParaWorld &pw_world,
+    std::ostream *os_warning)
 {
     if (pw_rho == nullptr)
     {
@@ -366,20 +495,20 @@ bool module_charge::write_rhog(const std::string& fchg,
             warn(os_warning, pw_world, "module_charge::write_rhog", "File I/O failure: cannot open file " + fchg);
             return false;
         }
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.write(reinterpret_cast<char*>(&gam), sizeof(gam));
-        ofs.write(reinterpret_cast<char*>(&ngm_g), sizeof(ngm_g));
-        ofs.write(reinterpret_cast<char*>(&nsp), sizeof(nsp));
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&gam), sizeof(gam));
+        ofs.write(reinterpret_cast<char *>(&ngm_g), sizeof(ngm_g));
+        ofs.write(reinterpret_cast<char *>(&nsp), sizeof(nsp));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         // write the lattice vectors
         std::vector<double> b = {GT.e11, GT.e12, GT.e13, GT.e21, GT.e22, GT.e23, GT.e31, GT.e32, GT.e33};
         size = 9;
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         for (int i = 0; i < 9; ++i)
         {
-            ofs.write(reinterpret_cast<char*>(&b[i]), sizeof(b[i]));
+            ofs.write(reinterpret_cast<char *>(&b[i]), sizeof(b[i]));
         }
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         ofs.close();
     }
     Parallel::barrier(pw_world);
@@ -390,7 +519,7 @@ bool module_charge::write_rhog(const std::string& fchg,
     if (irank == 0)
     {
         ofs.open(fchg, std::ios::binary | std::ios::app);
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         ofs.close();
     }
     Parallel::barrier(pw_world);
@@ -404,9 +533,9 @@ bool module_charge::write_rhog(const std::string& fchg,
             {
                 const ModuleBase::Vector3<double> g = pw_rho->gdirect[ig];
                 std::vector<int> miller = {int(g.x), int(g.y), int(g.z)};
-                ofs.write(reinterpret_cast<char*>(&miller[0]), sizeof(miller[0]));
-                ofs.write(reinterpret_cast<char*>(&miller[1]), sizeof(miller[1]));
-                ofs.write(reinterpret_cast<char*>(&miller[2]), sizeof(miller[2]));
+                ofs.write(reinterpret_cast<char *>(&miller[0]), sizeof(miller[0]));
+                ofs.write(reinterpret_cast<char *>(&miller[1]), sizeof(miller[1]));
+                ofs.write(reinterpret_cast<char *>(&miller[2]), sizeof(miller[2]));
             }
             ofs.close();
         }
@@ -416,7 +545,7 @@ bool module_charge::write_rhog(const std::string& fchg,
     if (irank == 0)
     {
         ofs.open(fchg, std::ios::binary | std::ios::app);
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
         ofs.close();
     }
     Parallel::barrier(pw_world);
@@ -429,7 +558,7 @@ bool module_charge::write_rhog(const std::string& fchg,
         if (irank == 0)
         {
             ofs.open(fchg, std::ios::binary | std::ios::app);
-            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+            ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
             ofs.close();
         }
         Parallel::barrier(pw_world);
@@ -443,7 +572,7 @@ bool module_charge::write_rhog(const std::string& fchg,
                 for (int ig = 0; ig < pw_rho->npw; ++ig)
                 {
                     sum_check += rhog[ispin][ig];
-                    ofs.write(reinterpret_cast<char*>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
+                    ofs.write(reinterpret_cast<char *>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
                 }
                 ofs.close();
             }
@@ -453,7 +582,7 @@ bool module_charge::write_rhog(const std::string& fchg,
         if (irank == 0)
         {
             ofs.open(fchg, std::ios::binary | std::ios::app);
-            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+            ofs.write(reinterpret_cast<char *>(&size), sizeof(size));
             ofs.close();
         }
         Parallel::barrier(pw_world);

@@ -6,6 +6,7 @@
 #ifdef __MLALGO
 
 #include "deepks_descriptor.h"
+#include "source_base/omp_thread_guard.h"
 
 #include "lcao_deepks_io.h" // mohan add 2024-07-22
 #include "source_base/constants.h"
@@ -42,6 +43,7 @@ void DeePKS_domain::cal_descriptor(const int nat,
 {
     ModuleBase::TITLE("DeePKS_domain", "cal_descriptor");
     ModuleBase::timer::start("DeePKS_domain", "cal_descriptor");
+    const ModuleBase::OmpThreadGuard thread_guard;
 
     if (PARAM.inp.deepks_equiv)
     {

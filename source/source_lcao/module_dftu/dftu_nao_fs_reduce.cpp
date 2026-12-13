@@ -26,10 +26,16 @@ void reduce_force_impl(ModuleBase::matrix& force, const int nspin)
 
 void reduce_stress_impl(const UnitCell* ucell,
                         const std::vector<double>& stress_tmp,
-                        ModuleBase::matrix& stress)
+                        ModuleBase::matrix& stress,
+                        const int nspin)
 {
     Parallel_Reduce::reduce_all(const_cast<double*>(stress_tmp.data()), 6);
-    const double weight = ucell->lat0 / ucell->omega;
+    // For nspin=4, dmR and pot_onsite are contracted in Pauli-component storage
+    // without the 1/2 spinor trace factor (applied to H in transfer_pot_onsite).
+    // cal_str_IJR_nao_r sums both projector derivative terms explicitly, so
+    // scale by 0.5 for nspin=4.
+    const double spin_scale = (nspin == 4) ? 0.5 : 1.0;
+    const double weight = spin_scale * ucell->lat0 / ucell->omega;
     for (int i = 0; i < 6; i++)
     {
         stress.c[i] = stress_tmp[i] * weight;

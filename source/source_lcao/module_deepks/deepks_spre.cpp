@@ -120,15 +120,15 @@ void DeePKS_domain::cal_gdmepsl(const int nks,
                                     {
                                         for (int jpol = ipol; jpol < 3; jpol++)
                                         {
-                                            accessor[mm][inl][m2][m1]
-                                                += ucell.lat0 * *dm_current
-                                                   * (grad_overlap_2[jpol]->get_value(col_indexes[iw2], ib + m2)
-                                                      * overlap_1->get_value(row_indexes[iw1], ib + m1) * r2[ipol]);
-                                            accessor[mm][inl][m2][m1]
-                                                += ucell.lat0 * *dm_current
-                                                   * (overlap_2->get_value(col_indexes[iw2], ib + m1)
-                                                      * grad_overlap_1[jpol]->get_value(row_indexes[iw1], ib + m2)
-                                                      * r1[ipol]);
+                                            accessor[mm][inl][m2][m1] +=
+                                                ucell.lat0 * *dm_current *
+                                                (grad_overlap_2[ipol]->get_value(col_indexes[iw2], ib + m2) *
+                                                    overlap_1->get_value(row_indexes[iw1], ib + m1) * r2[jpol]);
+                                            accessor[mm][inl][m2][m1] +=
+                                                ucell.lat0 * *dm_current *
+                                                (overlap_2->get_value(col_indexes[iw2], ib + m1) *
+                                                    grad_overlap_1[ipol]->get_value(row_indexes[iw1], ib + m2) *
+                                                    r1[jpol]);
                                             mm++;
                                         }
                                     }
@@ -222,5 +222,71 @@ template void DeePKS_domain::cal_gdmepsl<std::complex<double>>(const int nks,
                                                                const Parallel_Orbitals& pv,
                                                                const Grid_Driver& GridD,
                                                                torch::Tensor& gdmepsl);
+
+// For deepks_grad: generate the stress metric A^T A with A = flat(gvepsl).
+void DeePKS_domain::cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor &gvepsl_square)
+{
+    ModuleBase::TITLE("DeePKS_domain", "cal_gvepsl_square");
+    ModuleBase::timer::start("DeePKS_domain", "cal_gvepsl_square");
+
+    if (gvepsl.defined())
+    {
+        const int64_t nrows = gvepsl.size(0);
+        const torch::Tensor values = gvepsl.to(torch::kFloat64);
+        const torch::Tensor flat = values.reshape({nrows, values.numel() / nrows});
+        gvepsl_square = flat.t().mm(flat);
+    }
+
+    ModuleBase::timer::end("DeePKS_domain", "cal_gvepsl_square");
+}
+
+template <typename TK>
+torch::Tensor DeePKS_domain::cal_stress_precalc(
+    const int nks,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &grid,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
+    const DeePKS_Param &param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const hamilt::HContainer<double> *dmr,
+    const std::vector<torch::Tensor> &gevdm,
+    torch::Tensor &gdmepsl,
+    const int rank)
+{
+    torch::Tensor gvepsl;
+    cal_gdmepsl<TK>(nks, param, kvec_d, phialpha, dmr, ucell, orb, pv, grid, gdmepsl);
+    cal_gvepsl(ucell.nat, param, gevdm, gdmepsl, gvepsl, rank);
+    return gvepsl;
+}
+
+template torch::Tensor DeePKS_domain::cal_stress_precalc<double>(
+    const int,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<double> *,
+    const std::vector<torch::Tensor> &,
+    torch::Tensor &,
+    const int);
+
+template torch::Tensor DeePKS_domain::cal_stress_precalc<std::complex<double>>(
+    const int,
+    const UnitCell &,
+    const LCAO_Orbitals &,
+    const Parallel_Orbitals &,
+    const Grid_Driver &,
+    const std::vector<ModuleBase::Vector3<double>> &,
+    const DeePKS_Param &,
+    const std::vector<hamilt::HContainer<double> *> &,
+    const hamilt::HContainer<double> *,
+    const std::vector<torch::Tensor> &,
+    torch::Tensor &,
+    const int);
 
 #endif

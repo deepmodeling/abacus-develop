@@ -36,6 +36,8 @@ smearing_method gaussian
 smearing_sigma  0.02
 ```
 
+> **Note:** For plane-wave nscf calculations, `scf_thr` does not only govern charge-density convergence — it also sets the diagonalization (eigenvalue) convergence threshold `diag_ethr = 0.1*scf_thr/nelec` (clamped to `[1e-13, 1e-2]`). A loose `scf_thr` can leave the band eigenvalues under-converged (and even make the result depend on the number of MPI processes), so keep it tight (e.g. `1e-9` or smaller) when accurate band structures are needed.
+
 Here is a relevant k-point file KPT (in LINE mode):
 
 ```

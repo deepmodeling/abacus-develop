@@ -95,27 +95,6 @@ void pseudopot_cell_vnl::init_vnl(UnitCell &cell, const ModulePW::PW_Basis *rho_
             }
         }
 
-        // ijtoh map augmentation channel indexes ih and jh to composite
-        // "triangular" index ijh
-        for (int ih1 = 0; ih1 < nhm; ih1++)
-        {
-            for (int ih2 = ih1; ih2 < nhm; ih2++)
-            {
-                this->ijtoh(it, ih1, ih2) = -1;
-                this->ijtoh(it, ih2, ih1) = -1;
-            }
-        }
-        int ijv = 0;
-        for (int ih1 = 0; ih1 < Nprojectors; ih1++)
-        {
-            for (int ih2 = ih1; ih2 < Nprojectors; ih2++)
-            {
-                ijv++; // liuyu I'm not sure from 0 or 1
-                this->ijtoh(it, ih1, ih2) = ijv;
-                this->ijtoh(it, ih2, ih1) = ijv;
-            }
-        }
-
         // ijkb0 points to the first beta "in the solid" for atom ia
         // i.e. ijkb0,.. ijkb0+nh(ityp(ia))-1 are the nh beta functions of
         // atom ia in the global list of beta functions (ijkb0=0 for ia=0)
@@ -295,20 +274,6 @@ void pseudopot_cell_vnl::init_vnl(UnitCell &cell, const ModulePW::PW_Basis *rho_
     Parallel_Reduce::reduce_pool(this->qq_nt.ptr, this->qq_nt.getSize());
     Parallel_Reduce::reduce_pool(this->qq_so.ptr, this->qq_so.getSize());
 #endif
-
-    // set the atomic specific qq_at matrices
-    for (int ia = 0; ia < cell.nat; ia++)
-    {
-        int it = cell.iat2it[ia];
-        for (int ih = 0; ih < nhm; ih++)
-        {
-            for (int jh = ih; jh < nhm; jh++)
-            {
-                this->qq_at(ia, ih, jh) = qq_nt(it, ih, jh);
-                this->qq_at(ia, jh, ih) = qq_nt(it, jh, ih);
-            }
-        }
-    }
 
     // h) It fills the interpolation table for the beta functions
     /**********************************************************

@@ -1,5 +1,6 @@
 
 #include "op_pw_exx.h"
+#include "source_base/parallel_cell.h"
 #include "source_base/parallel_common.h"
 #include "source_base/parallel_reduce.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
@@ -49,6 +50,15 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     // same sphere. gg is in lat0^-2 units and ggecut = ecut / tpiba2.
     // exx_info.ecut_exx is already resolved: ecutexx when set, else ecutrho.
     const double ggecut_exx = exx_info.ecut_exx / tpiba2;
+    const int nspin = p_kv->para_k.nspin;
+    const double spin_deg = nspin == 1 ? 2.0 : 1.0;
+    const int my_pool = p_kv->para_k.my_pool;
+    const int my_rank = ModuleBase::world_comm_domain().rank();
+    std::vector<std::vector<double>> fock_div;
+    std::vector<std::vector<double>> erfc_div;
+    hamilt::cal_exx_divs(
+        exx_info.coulomb_param, *p_kv, *wfcpw, *rhopw, wfcpw->gk_ecut, exx_info.ecut_exx, gamma_extrapolation, omega,
+        nspin, my_rank, my_pool, &fock_div, &erfc_div);
 
     // allocate space
     T *psi_nk_real = nullptr;
@@ -88,7 +98,8 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
             for (int iq = 0; iq < nqs; iq++)
             {
                 hamilt::get_exx_potential<Real, Device>(
-                    p_kv, wfcpw, rhopw, pot, tpiba, gamma_extrapolation, omega, ik, iq, true, exx_info.coulomb_param);
+                    p_kv, wfcpw, rhopw, pot, tpiba, gamma_extrapolation, omega, ik, iq, true, exx_info.coulomb_param,
+                    fock_div, erfc_div);
                 hamilt::get_exx_stress_potential<Real, Device>(
                     p_kv, wfcpw, rhopw, pot_stress, tpiba, gamma_extrapolation, omega, ik, iq, exx_info.coulomb_param);
                 for (int mband = 0; mband < d_psi_in->get_nbands(); mband++)
@@ -139,10 +150,7 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
                                     density_recip2 * pot_local * (kqg_alpha * kqg_beta * pot_stress_local - delta_ab);
                             }
 
-                            // pure occupations f = wg / wk; divide by the q-mesh
-                            // size nqs to apply the uniform q-point BZ weight,
-                            // and by wk[ik] to convert wg(ik) into the occupation.
-                            const double exx_weight = wg(ik, nband) * wg(iq, mband) / nqs / p_kv->wk[ik];
+                            const double exx_weight = wg(ik, nband) * wg(iq, mband) / spin_deg;
                             sigma(alpha, beta) -= exx_info.hybrid_alpha * 0.25 * sigma_ab_loc * exx_weight;
                         }
                     }

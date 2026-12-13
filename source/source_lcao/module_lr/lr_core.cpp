@@ -1,6 +1,7 @@
 #include "source_lcao/module_lr/lr_core.h"
 
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/parallel_common.h"
 #include "source_base/parallel_grid.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -33,6 +34,7 @@
 #include "source_lcao/module_lr/utils/lr_util.h"
 #include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
 #include "source_lcao/module_lr/utils/lr_util_print.h"
+#include "source_lcao/module_lr/utils/spectrum_mo.h"
 #include "source_lcao/module_lr/utils/spectrum_weights.h"
 
 #include <algorithm>
@@ -256,14 +258,27 @@ void Core<T>::solve(double* ekb, const int istep)
     else if (inp.lr_solver != "spectrum")
     {
         auto write_states = [this, &efile_out, &vfile_out](
-                                const std::string& label, const Real<T>* e, const T* v, const int& dim, const int& nst,
-                                const int& prec = 8) -> void
+                                const std::string& label, const Real<T>* e, const T* v, int dim, int nst)
         {
             if (this->refs.my_rank == 0)
             {
-                assert(nst == LR_Util::write_value(efile_out(label), prec, e, nst));
+                const std::string energy_file = efile_out(label);
+                if (!LR_Util::write_excitation_energy_file(energy_file, e, nst))
+                {
+                    const std::string message = "Failed to write " + energy_file;
+                    ModuleBase::WARNING_QUIT("LR::Core::solve", message);
+                }
+                *this->refs.log << " Write LR excitation energies to " << energy_file << '\n';
             }
-            assert(nst * dim == LR_Util::write_value(vfile_out(label), prec, v, nst, dim));
+            const std::string amplitude_file = vfile_out(label);
+            const int amplitude_digits = 8;
+            const int amplitudes_written = LR_Util::write_value(amplitude_file, amplitude_digits, v, nst, dim);
+            if (amplitudes_written != nst * dim)
+            {
+                const std::string message = "Failed to write " + amplitude_file;
+                ModuleBase::WARNING_QUIT("LR::Core::solve", message);
+            }
+            *this->refs.log << " Write LR excitation amplitudes to " << amplitude_file << '\n';
         };
         std::vector<double> precondition(inp.lr_solver == "lapack" ? 0 : this->amp.nloc, 1.0);
         // allocate and initialize A matrix and density matrix
@@ -338,20 +353,35 @@ void Core<T>::solve(double* ekb, const int istep)
                    std::to_string(this->refs.my_rank + 1) + ".dat";
         };
 
-        auto read_states = [&](const std::string& label, Real<T>* e, T* v, const int& dim, const int& nst) -> void
+        auto read_states = [&](const std::string& label, Real<T>* e, T* v, int dim, int nst)
         {
             if (this->refs.my_rank == 0)
             {
-                assert(nst == LR_Util::read_value(efile_in(label), e, nst));
-                std::cout << "Rank " << this->refs.my_rank << ": finish reading " << efile_in(label) << std::endl;
+                const std::string energy_file = efile_in(label);
+                const int energies_read = LR_Util::read_value(energy_file, e, nst);
+                if (energies_read != nst)
+                {
+                    const std::string message = "Failed to read excitation energies from " + energy_file;
+                    ModuleBase::WARNING_QUIT("LR::Core::solve", message);
+                }
+                std::cout << "Rank " << this->refs.my_rank << ": finish reading " << energy_file << std::endl;
+                *this->refs.log << " Read LR excitation energies from " << energy_file << '\n';
             }
-#ifdef __MPI
-            // in velocity gauge, the eigenvalues may be used to calculate the transition dipole, so we'd better
-            // broadcast them
-            MPI_Bcast(e, nst, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-#endif
-            assert(nst * dim == LR_Util::read_value(vfile_in(label), v, nst, dim));
-            std::cout << "Rank " << this->refs.my_rank << ": finish reading " << vfile_in(label) << std::endl;
+            // The velocity gauge uses the excitation energies on every rank.
+            Parallel_Common::bcast_double(e, nst);
+            const std::string amplitude_file = vfile_in(label);
+            const int amplitudes_read = LR_Util::read_value(amplitude_file, v, nst, dim);
+            if (amplitudes_read != nst * dim)
+            {
+                const std::string message = "Failed to read excitation amplitudes from " + amplitude_file;
+                if (this->refs.my_rank != 0)
+                {
+                    std::cerr << message << std::endl;
+                }
+                ModuleBase::WARNING_QUIT("LR::Core::solve", message);
+            }
+            std::cout << "Rank " << this->refs.my_rank << ": finish reading " << amplitude_file << std::endl;
+            *this->refs.log << " Read LR excitation amplitudes from " << amplitude_file << '\n';
         };
         std::cout << "reading the excitation states from file: \n";
         if (this->dim.openshell)
@@ -374,9 +404,12 @@ template <typename T>
 void Core<T>::setup_x()
 {
     ModuleBase::TITLE("LR::Core", "setup_x");
-    XAmp<T> amp = LR::setup_x<T>(this->amp.para_c, this->dim.nocc, this->dim.nvirt, this->dim.npairs, this->gs.eig,
-                                 this->dim.nstates, this->dim.nk, this->dim.nspin, this->dim.openshell,
-                                 this->refs.inp->lr_solver == "spectrum", *this->refs.log);
+    const std::string& solver = this->refs.inp->lr_solver;
+    // LAPACK produces the eigenvectors directly, and the spectrum solver reads them from file.
+    const bool skip_guess = solver == "lapack" || solver == "spectrum";
+    XAmp<T> amp = LR::setup_x<T>(this->amp.para_c, this->dim.nocc, this->dim.nvirt, this->gs.eig,
+                               this->dim.nstates, this->dim.nk, this->dim.nspin, this->dim.openshell, skip_guess,
+                               *this->refs.log);
     this->amp.x = std::move(amp.x);
     this->amp.para_x = std::move(amp.para_x);
     this->amp.nloc = amp.nloc;
@@ -408,7 +441,7 @@ void Core<T>::init_pot(const Charge& chg_gs)
 }
 
 template <typename T>
-void Core<T>::output(const ModuleBase::matrix& ekb)
+void Core<T>::output(const ModuleBase::matrix& ekb, const OpticalMatricesR& optical_matrices, const int ionic_step)
 {
     const Input_para& inp = *this->refs.inp;
     std::ofstream& ofs = *this->refs.log;
@@ -446,15 +479,43 @@ void Core<T>::output(const ModuleBase::matrix& ekb)
 
     const std::string gauge = LR_Util::tolower(inp.abs_gauge);
     const bool calculate_spectrum = gauge != "none";
+    const bool use_velocity = gauge == "velocity" || gauge == "velocity_comm";
     const std::vector<double> spatial_weights = LR_Util::spatial_k_weights(this->refs.kv->wk, this->dim.nspin);
     // cal spectrum
     std::vector<std::complex<double>> velocity_mo;
+    const int nspin_channels = inp.nspin == 2 ? 2 : 1;
     if (gauge == "velocity")
     {
-        const int nspin_tmp = inp.nspin == 2 ? 2 : 1;
         velocity_mo = LR_Util::cal_velocity_mo(*this->refs.ucell, *this->refs.gd, *this->refs.tcb, this->gs.para_mat,
-                                               this->amp.para_c, *this->refs.kv, *this->gs.psi, this->dim.nk, nspin_tmp,
+                                               this->amp.para_c, *this->refs.kv, *this->gs.psi, this->dim.nk, nspin_channels,
                                                this->dim.nbasis, this->dim.nocc, this->dim.nvirt);
+    }
+    else if (gauge == "velocity_comm")
+    {
+        OpticalMatricesR matrices = optical_matrices;
+        hamilt::HContainer<double> overlap(&this->gs.para_mat);
+        hamilt::HContainer<double> hr_up(&this->gs.para_mat);
+        hamilt::HContainer<double> hr_down(&this->gs.para_mat);
+        const UnitCell& ucell = *this->refs.ucell;
+        if (matrices.overlap == nullptr)
+        {
+            const std::string overlap_path = *this->refs.in_dir + "sr_nao.csr";
+            const std::string up_path = *this->refs.in_dir + "hrs1_nao.csr";
+            LR_Util::read_velocity_matrix_R(overlap, overlap_path, ucell, this->dim.nbasis, this->refs.my_rank, ofs);
+            LR_Util::read_velocity_matrix_R(hr_up, up_path, ucell, this->dim.nbasis, this->refs.my_rank, ofs);
+            matrices.overlap = &overlap;
+            matrices.hamiltonians.push_back(&hr_up);
+            if (nspin_channels == 2)
+            {
+                const std::string down_path = *this->refs.in_dir + "hrs2_nao.csr";
+                LR_Util::read_velocity_matrix_R(hr_down, down_path, ucell, this->dim.nbasis, this->refs.my_rank, ofs);
+                matrices.hamiltonians.push_back(&hr_down);
+            }
+        }
+        velocity_mo = LR_Util::cal_commutator_velocity_mo(
+            ucell, *this->refs.gd, *this->refs.orbitals, this->gs.para_mat, this->amp.para_c, *this->refs.kv,
+            *this->gs.psi, this->dim.nk, nspin_channels, this->dim.nocc, this->dim.nvirt, inp.cal_force,
+            *matrices.overlap, matrices.hamiltonians);
     }
     std::vector<double> freq;
     if (calculate_spectrum)
@@ -473,12 +534,13 @@ void Core<T>::output(const ModuleBase::matrix& ekb)
             freq[i] = 91.126664 / (lambda_min + 0.01 * static_cast<double>(i + 1) * lambda_diff);
         }
     }
+    const int energy_precision = LR_Util::lr_excitation_energy_digits;
     for (int is = 0; is < this->amp.x.size(); ++is)
     {
         if (!calculate_spectrum)
         {
             const double* const energies = &ekb.c[is * this->dim.nstates];
-            LR_Util::print_excitation_energies(ofs, energies, this->dim.nstates, this->amp.spin_types[is]);
+            LR_Util::print_excitation_energies(ofs, energies, this->dim.nstates, this->amp.spin_types[is], energy_precision);
         }
         else
         {
@@ -488,16 +550,18 @@ void Core<T>::output(const ModuleBase::matrix& ekb)
                 *this->refs.tcb, this->amp.para_x, this->amp.para_c, this->gs.para_mat, &ekb.c[is * this->dim.nstates],
                 this->gs.eig.c, this->amp.x[is].template data<T>(), this->dim.nstates, this->dim.openshell, gauge,
                 this->refs.my_rank, *this->refs.out_dir);
-            if (gauge == "velocity")
+            if (use_velocity)
             {
                 spectrum.set_vmo(velocity_mo.data());
             }
             spectrum.cal_spectrum();
-            spectrum.transition_analysis(this->amp.spin_types[is] + "_tda");
+            const std::string channel = this->amp.spin_types[is] + "_tda";
+            spectrum.transition_analysis(channel, energy_precision);
             if (this->amp.spin_types[is] != "triplet") // triplets has no transition dipole and no contribution to the spectrum
             {
-                spectrum.optical_absorption_method1(freq, inp.abs_broadening);
-                spectrum.write_transition_dipole(*this->refs.out_dir + "trans_dipole_" + this->amp.spin_types[is] + "_tda.dat");
+                spectrum.optical_absorption_method1(freq, inp.abs_broadening, ionic_step, ofs);
+                const std::string path = *this->refs.out_dir + "trans_dipole_" + channel + ".dat";
+                spectrum.write_transition_dipole(path, energy_precision);
             }
         }
         if (inp.cal_force && !this->relax.target.active())
@@ -770,8 +834,8 @@ template void Core<double>::setup_file_layout(const K_Vectors&, const UnitCell&,
 template void Core<std::complex<double>>::setup_file_layout(const K_Vectors&, const UnitCell&, const Input_para&);
 template void Core<double>::solve(double*, int);
 template void Core<std::complex<double>>::solve(double*, int);
-template void Core<double>::output(const ModuleBase::matrix&);
-template void Core<std::complex<double>>::output(const ModuleBase::matrix&);
+template void Core<double>::output(const ModuleBase::matrix&, const OpticalMatricesR&, int);
+template void Core<std::complex<double>>::output(const ModuleBase::matrix&, const OpticalMatricesR&, int);
 template void Core<double>::setup_x();
 template void Core<std::complex<double>>::setup_x();
 template void Core<double>::init_pot(const Charge&);

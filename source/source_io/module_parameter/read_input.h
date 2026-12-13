@@ -44,6 +44,9 @@ class ReadInput
      */
     void read_parameters(Parameter& param, const std::string& filename_in);
 
+    /// Whether this reader saw the keyword; INPUT parsing runs on rank 0.
+    bool is_explicit(const std::string& label) const;
+
     /**
      * @brief Create a directory for output files
      *

@@ -61,7 +61,13 @@ namespace DFTU_LCAO
 {
 
 /**
- * @brief Post-process force: MPI Allreduce and spin-degeneracy scaling.
+ * @brief Post-process force: MPI Allreduce and spin-representation scaling.
+ *
+ * cal_for_IJR_nao_r differentiates only one projector overlap, missing the
+ * product-rule factor of 2. For nspin=4, dmR and pot_onsite are contracted in
+ * Pauli-component storage without the 1/2 spinor trace factor, which cancels
+ * the product-rule factor of 2 (2 * 1/2 = 1). Therefore force is doubled only
+ * for nspin != 4.
  *
  * @param force  [in,out] force matrix (nat, 3), reduced and scaled
  * @param nspin  [in] number of spin channels (1, 2, or 4)
@@ -69,16 +75,23 @@ namespace DFTU_LCAO
 void reduce_force_impl(ModuleBase::matrix& force, int nspin);
 
 /**
- * @brief Post-process stress: MPI Allreduce and renormalization to
- *        full 3x3 tensor from Voigt-like 6-component form.
+ * @brief Post-process stress: MPI Allreduce, non-collinear Pauli-basis
+ *        scaling, and renormalization to full 3x3 tensor from Voigt-like
+ *        6-component form.
+ *
+ * Unlike cal_for_IJR_nao_r, cal_str_IJR_nao_r sums both projector derivative
+ * terms explicitly. For nspin=4, the Pauli-component contraction of dmR and
+ * pot_onsite still requires the 1/2 spinor trace factor.
  *
  * @param ucell      [in] unit cell (for lat0/omega)
  * @param stress_tmp [in] Voigt-like 6-component stress, reduced in-place
  * @param stress     [out] full 3x3 stress tensor
+ * @param nspin      [in] number of spin channels (1, 2, or 4)
  */
 void reduce_stress_impl(const UnitCell* ucell,
                         const std::vector<double>& stress_tmp,
-                        ModuleBase::matrix& stress);
+                        ModuleBase::matrix& stress,
+                        int nspin);
 
 /**
  * @brief Non-template core of DFT+U force/stress in real space.

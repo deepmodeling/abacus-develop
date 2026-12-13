@@ -1,0 +1,3 @@
+Test OF-MD (NVT, 3 steps) with WT and Libxc PBE; checks final energy, force and stress.
+System Al (2 atoms); calc=md, md_dt=0.25 fs, of_full_pw_dim=1, nbspline=10, ecutwfc=17, Gamma 1x1x1; requires ENABLE_LIBXC.
+Files - refs: result.ref.

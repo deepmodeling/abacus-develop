@@ -6,9 +6,11 @@ list(
   pw_hybrid_source.cpp
   op_pw_ekin.cpp
   op_pw_veff.cpp
-  projector_gradient.cpp
+  proj_derivs_pw.cpp
   velocity_workspace.cpp
   nonlocal_workspace.cpp
+  nl_proj_pw.cpp
+  nl_orb_data.cpp
   op_pw_nl.cpp
   op_pw_meta.cpp
   op_pw_vel.cpp
@@ -63,7 +65,6 @@ list(
   stress_pw.cpp
   vl_pw.cpp
   vnl_pw.cpp
-  vnl_pw_alpha.cpp
   vnl_pw_deeq.cpp
   vnl_pw_getvnl.cpp
   vnl_pw_grad.cpp
@@ -90,5 +91,6 @@ if(BUILD_TESTING)
   if(ENABLE_MPI)
     add_subdirectory(unittests)
     add_subdirectory(kernels/test)
+    add_subdirectory(kernels/unittests)
   endif()
 endif()

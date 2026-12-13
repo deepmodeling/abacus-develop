@@ -1,0 +1,3 @@
+test implicit solvation model correction and force for H2O
+System H; calculation=scf, basis_type=pw, ecutwfc=20, ks_solver=cg.
+Files - refs: result.ref.

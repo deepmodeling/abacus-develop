@@ -103,7 +103,7 @@ run_ml_rpa_props
 # DeePKS collectors (props_deepks.sh)
 #--------------------------------------------
 # Before the split this block ran as a separate `bash` process without -e,
-# so a failing helper (get_sum_*.py, a missing deepks_desc.dat) left an
+# so a failing helper (get_sum_*.py, a missing deepks_dm_eig.npy) left an
 # empty value for the threshold check instead of aborting the collection.
 # Keep that behavior for result.out. Reference generation instead inherits the
 # entry point's errexit mode, so an early failure cannot be hidden by a later

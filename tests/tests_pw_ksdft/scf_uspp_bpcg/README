@@ -1,0 +1,3 @@
+Test UPF201 USPP with PW BPCG and BNDPAR=2.
+System Fe; calculation=scf, basis_type=pw, nspin=2, symmetry=0, ecutwfc=8, ks_solver=bpcg, smearing_method=gaussian, mixing_type=pulay.
+Files - refs: result.ref.

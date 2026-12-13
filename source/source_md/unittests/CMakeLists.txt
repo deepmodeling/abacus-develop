@@ -249,13 +249,13 @@ if(ENABLE_MPI)
 endif()
 
 # Separate MD -> RT contract; the MD unit target above keeps no RT sources.
-# Register after MD support sources are available; the test lives with RT.
+# Register after MD support sources are available.
 if(ENABLE_LCAO AND ENABLE_MPI)
   addtest(
     TARGET INTEGRATION_MD_RT_boundary
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter psi device container
-    SOURCES ../../source_lcao/module_rt/test/test_md_rt_boundary.cpp
+    SOURCES test_md_rt_boundary.cpp
             ../../source_base/test/mpi_test_main.cpp
             ../md_base.cpp
             ../../source_lcao/module_rt/boundary_fix.cpp

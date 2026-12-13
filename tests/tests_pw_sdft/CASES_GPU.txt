@@ -1,0 +1,33 @@
+# GPU cases for the stochastic DFT suite.
+#
+# Gamma-point cases need kpar*bndpar == NPROC on GPU (otherwise kpar is
+# auto-adjusted to NPROC and pools get zero k-points). GPU CI uses np=2,
+# so scf_stoall and md_stoall carry "bndpar 2" in their INPUT to keep
+# kpar=1; this does not change their CPU np=4 results (all-stochastic
+# basis is independent of the per-rank orbital distribution).
+# Cases that still use kpar/bndpar without matching NPROC are disabled:
+# the auto-adjustment leaves them with "nks == 0" on GPU.
+#scf_sto10  # DISABLED: np=2 gives a different stochastic-orbital set than the np=4 reference (etot differs ~9 eV); GPU-validated but fails tolerance
+scf_stoall
+md_stoall
+scf_kg_ks100
+#scf_skg_ks10_sto10_nonlocal  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
+#scf_ks5_sto11_bndpar_bpcg  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
+#scf_sto10_negseed  # DISABLED: not yet validated on GPU
+#scf_ks5_sto10  # DISABLED: not yet validated on GPU
+#md_sto10  # DISABLED: not yet validated on GPU
+#md_ks5_sto10  # DISABLED: not yet validated on GPU
+#scf_stoall_bndpar_kpar  # DISABLED: uses kpar/bndpar, GPU layout not yet resolved
+#scf_ks3_stoall_bndpar_kpar  # DISABLED: uses kpar/bndpar, GPU layout not yet resolved
+#scf_sto10_bndpar  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
+#scf_ks5_sto10_bndpar  # DISABLED: uses bndpar, kpar/bndpar GPU layout not yet resolved
+#scf_stoall_kpar  # DISABLED: uses kpar, kpar/bndpar GPU layout not yet resolved
+#scf_ks10_sto10_m2  # DISABLED: not yet validated on GPU
+#scf_sto10_m2  # DISABLED: not yet validated on GPU
+#scf_kg_ks100_nonlocal  # DISABLED: uses kpar, kpar/bndpar GPU layout not yet resolved
+#nscf_kg_ks100  # DISABLED: not yet validated on GPU
+#scf_sdos_ks10_sto10  # DISABLED: stochastic DOS not supported on GPU ("DOS does not support complex float or GPU yet")
+#nscf_sdos_stoall  # DISABLED: stochastic DOS not supported on GPU ("DOS does not support complex float or GPU yet")
+#nscf_skg_ks10_sto10  # DISABLED: np=2 GPU run changes rank-based stochastic RNG seeding (kpar auto-adjusted from 2 to 1); etot/Onsager mismatch vs np=4 reference
+#scf_skg_stoall  # DISABLED: not yet validated on GPU
+#scf_small_cell  # DISABLED: not yet validated on GPU

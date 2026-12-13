@@ -170,35 +170,7 @@ addtest(
           ../../source_base/timer.cpp
           ../../source_base/parallel_reduce.cpp)
 
-# Add unit test for read_atoms_helper
-addtest(
-  TARGET MODULE_CELL_read_atoms_helper_test
-  LIBS base device
-  SOURCES read_atoms_hlp_test.cpp
-          ../read_atoms.cpp
-          ../read_atoms_helper.cpp
-          ../cell_tools.cpp
-          ../read_orb.cpp
-          ../read_stru.cpp
-          ../print_cell.cpp
-          ../atom_spec.cpp
-          ../unitcell.cpp
-          ../unitcell_index.cpp
-          ../unitcell_stats.cpp
-          ../unitcell_setup.cpp
-          ../update_cell.cpp
-          ../bcast_cell.cpp
-          ../atom_pseudo.cpp
-          ../pseudo.cpp
-          ../read_pp.cpp
-          ../read_pp_complete.cpp
-          ../read_pp_upf201.cpp
-          ../read_pp_upf100.cpp
-          ../read_pp_vwr.cpp
-          ../read_pp_blps.cpp
-          ../read_atom_species.cpp
-          ../sep.cpp
-          ../sep_cell.cpp)
+# Add unit test for read_atoms_helper (migrated to ../unittests/test_read_atoms_hlp.cpp)
 
 find_program(BASH bash)
 

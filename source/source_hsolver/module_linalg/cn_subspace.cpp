@@ -1,4 +1,5 @@
 #include "source_hsolver/module_linalg/cn_subspace.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_hsolver/module_linalg/kernels/linear_op.h"
 #include "source_hsolver/module_linalg/linear_workspace.h"
@@ -6,12 +7,18 @@
 namespace hsolver
 {
 template <typename T, typename Device>
-bool CNSubspace<T, Device>::prepare(LinearAlgebra<T, Device>& algebra, int ld, int dim, int bands, const T* u, const T* b)
+bool CNSubspace<T, Device>::prepare(
+    LinearAlgebra<T, Device> &algebra,
+    int ld,
+    int dim,
+    int bands,
+    const T *u,
+    const T *b)
 {
     const int64_t elements = static_cast<int64_t>(ld) * bands;
-    linear_buffer<T, Device>(&image_, elements);
-    linear_buffer<T, Device>(&seed_, elements);
-    linear_buffer<T, Device>(&residual_, elements);
+    ct::reserve_buffer<T, Device>(&image_, elements);
+    ct::reserve_buffer<T, Device>(&seed_, elements);
+    ct::reserve_buffer<T, Device>(&residual_, elements);
     linear_op<T, Device>().batch(ld, dim, bands, image(), u, b, T(2), T(-1), nullptr, nullptr, nullptr);
     const std::vector<std::complex<double>> projected = algebra.projection_cross(ld, dim, bands, bands, u, image());
     std::vector<std::complex<double>> c = algebra.projection_cross(ld, dim, bands, bands, u, b);
@@ -19,7 +26,7 @@ bool CNSubspace<T, Device>::prepare(LinearAlgebra<T, Device>& algebra, int ld, i
     {
         return false;
     }
-    for (const std::complex<double>& value: c)
+    for (const std::complex<double> &value : c)
     {
         if (!std::isfinite(std::abs(T(value))))
         {
@@ -31,7 +38,7 @@ bool CNSubspace<T, Device>::prepare(LinearAlgebra<T, Device>& algebra, int ld, i
     linear_op<T, Device>().batch(ld, dim, bands, residual(), b, residual(), T(1), T(-1), nullptr, nullptr, nullptr);
     const int stride = ld * bands;
     const std::vector<std::complex<double>> norms = algebra.dots(ld, dim, bands, 1, stride, residual(), residual());
-    for (const std::complex<double>& value: norms)
+    for (const std::complex<double> &value : norms)
     {
         if (!std::isfinite(linear_norm(value)))
         {

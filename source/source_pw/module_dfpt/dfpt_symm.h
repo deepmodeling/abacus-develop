@@ -1,9 +1,11 @@
 #ifndef DFPT_SYMM_H
 #define DFPT_SYMM_H
 
+#include "source_base/complexmatrix.h"
 #include "source_base/matrix3.h"
 #include "source_base/vector3.h"
 
+#include <complex>
 #include <vector>
 
 namespace ModuleDFPT
@@ -76,6 +78,78 @@ std::vector<KQPair> kq_pair_reps(
     const ModuleBase::Vector3<double> &q_frac,
     const std::vector<ModuleBase::Vector3<double>> &mesh_frac);
 
-} // namespace ModuleDFPT
+/// One operation's forward action on the displacement-mode orbit:
+/// rot_cart rotates Cartesian COLUMN displacements, kg rotates Miller
+/// ROWS, and gtrans_frac is the direct-fractional translation. The
+/// rotation acting on the mode (a, d_hat) gives (image_atom(a),
+/// R d_hat) resolved into the 3N mode basis.
+struct ModeOpImage
+{
+    std::vector<int> image_atom;             ///< image_atom[iat] = image atom of atom iat
+    ModuleBase::Matrix3 rot_cart;            ///< Cartesian column rotation (latvec^-1 gmatrix latvec)^T;
+                                             ///< the (i_dir, j_dir) element is the mode-mixing weight
+    ModuleBase::Matrix3 kg;                  ///< Miller-row rotation gmatrix^-T, not rot_cart^T
+    ModuleBase::Vector3<double> gtrans_frac; ///< fractional translation
+};
 
+/**
+ * @brief Build the mode-action table of the displacement orbit (B2 / NS-1).
+ *
+ * For every space-group operation (gmatrix, gtrans, atom image from
+ * isym_rotiat), the displacement mode (iat, idir) maps to
+ * (image_atom, R . e_idir) whose direction components resolve through
+ * the Cartesian column rotation. The table is the upert equivalent of QE
+ * for the 3N displacement basis.
+ *
+ * Explicit inputs (governance rule 1): the ops and atom maps come from
+ * the symmetry module state; the lattice converts the fractional ops
+ * to cartesian rotations.
+ */
+std::vector<ModeOpImage> build_mode_images(
+    const ModuleBase::Matrix3 &latvec,
+    const ModuleBase::Matrix3 *gmatrix,
+    const ModuleBase::Vector3<double> *gtrans,
+    const std::vector<std::vector<int>> &atom_images,
+    int nops,
+    int nat);
+
+/**
+ * @brief Joint projection of the displacement-mode response densities (B2 / NS-1).
+ *
+ * P(A)_{g(a),i} += R_g(i,j) T_g(A_{a,j}) / nops: every mode's G-space
+ * response receives forward-rotated copies with consistent atom images,
+ * Cartesian direction mixing and rhog_rotate_one phases (the
+ * reciprocal-rep grid rotation with the gtrans gauge phase). The
+ * projection runs inside the self-consistent cycle (QE psymdvscf
+ * position): the mixed density each iteration sees the projected
+ * vector, which is the group-theoretic identity P(A) = F for the
+ * plain IBZ weighted sums (design doc section 3.1/3.5).
+ *
+ * modes_in / modes_out: per-mode G-space coefficient arrays sized like
+ * the rho G-list; the grid-mapping parameters mirror rhog_rotate_one.
+ */
+void project_drho_modes(
+    const std::vector<std::vector<std::complex<double>>> &modes_in,
+    const std::vector<ModeOpImage> &ops,
+    std::vector<std::vector<std::complex<double>>> &modes_out,
+    int *ixyz2ipw,
+    int nx,
+    int ny,
+    int nz,
+    int fftnx,
+    int fftny,
+    int fftnz);
+
+/** Complete the Gamma k-star sum of a Cartesian bilinear response.
+ *
+ * For the IBZ weighted matrix M, return average_g U_g M U_g^T, with
+ * U_g the joint atom/Cartesian-direction action. Include the conjugate
+ * partners at Gamma for the nonmagnetic time-reversal completion. This reconstructs
+ * the missing star contributions after solving in the projected SCF
+ * potential. It does not fix an incorrect potential or an unconverged
+ * response. Wavefunctions are never averaged across band gauges.
+ */
+void reconstruct_gamma_matrix(const std::vector<ModeOpImage> &ops, ModuleBase::ComplexMatrix &matrix);
+
+} // namespace ModuleDFPT
 #endif // DFPT_SYMM_H

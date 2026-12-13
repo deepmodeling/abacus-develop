@@ -1,4 +1,5 @@
 #include "source_hsolver/module_linalg/exp_taylor.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/timer.h"
 #include "source_hsolver/module_linalg/kernels/linear_op.h"
@@ -6,34 +7,42 @@
 namespace hsolver
 {
 template <typename T, typename Device>
-ExpTaylor<T, Device>::ExpTaylor(const ExpControls& exp_ctrl, const diag_comm_info& comm) : ExpAction<T, Device>(exp_ctrl, comm)
+ExpTaylor<T, Device>::ExpTaylor(const ExpControls &exp_ctrl, const diag_comm_info &comm)
+    : ExpAction<T, Device>(exp_ctrl, comm)
 {
 }
 
 template <typename T, typename Device>
-ExpResult ExpTaylor<T, Device>::apply(const HSOperator<T, Device>& op, const OrbLayout& layout, double alpha, const T* input, T* output)
+ExpResult ExpTaylor<T, Device>::apply(
+    const HSOperator<T, Device> &op,
+    const OrbLayout &layout,
+    double alpha,
+    const T *input,
+    T *output)
 {
     return evaluate(op, layout, alpha, input, output, nullptr);
 }
 
 template <typename T, typename Device>
-ExpResult ExpTaylor<T, Device>::apply_pair(const HSOperator<T, Device>& op,
-                                           const OrbLayout& layout,
-                                           double alpha,
-                                           const T* input,
-                                           T* half,
-                                           T* full)
+ExpResult ExpTaylor<T, Device>::apply_pair(
+    const HSOperator<T, Device> &op,
+    const OrbLayout &layout,
+    double alpha,
+    const T *input,
+    T *half,
+    T *full)
 {
     return evaluate(op, layout, alpha, input, half, full);
 }
 
 template <typename T, typename Device>
-ExpResult ExpTaylor<T, Device>::evaluate(const HSOperator<T, Device>& op,
-                                         const OrbLayout& layout,
-                                         double alpha,
-                                         const T* input,
-                                         T* half,
-                                         T* full)
+ExpResult ExpTaylor<T, Device>::evaluate(
+    const HSOperator<T, Device> &op,
+    const OrbLayout &layout,
+    double alpha,
+    const T *input,
+    T *half,
+    T *full)
 {
     ModuleBase::timer::start("ExpTaylor", "evaluate");
     const int ld = layout.ld;
@@ -41,10 +50,10 @@ ExpResult ExpTaylor<T, Device>::evaluate(const HSOperator<T, Device>& op,
     const int stride = ld * bands;
     const int dim = layout.npol == 2 ? ld : layout.npw;
     const int64_t count = static_cast<int64_t>(ld) * bands;
-    linear_buffer<T, Device>(&term_, count);
-    linear_buffer<T, Device>(&image_, count);
-    T* term = term_.template data<T>();
-    T* image = image_.template data<T>();
+    ct::reserve_buffer<T, Device>(&term_, count);
+    ct::reserve_buffer<T, Device>(&image_, count);
+    T *term = term_.template data<T>();
+    T *image = image_.template data<T>();
     base_device::memory::synchronize_memory_op<T, Device, Device>()(term, input, count);
     zero_pad<T, Device>(term, layout);
     base_device::memory::synchronize_memory_op<T, Device, Device>()(half, term, count);

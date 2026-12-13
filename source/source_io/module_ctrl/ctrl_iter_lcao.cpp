@@ -1,12 +1,11 @@
 #include "ctrl_iter_lcao.h" // use ctrl_iter_lcao() 
 
-#include "source_base/global_variable.h" // use GlobalC
+#include "source_base/global_variable.h" // use GlobalV
 #include "source_hamilt/module_xc/exx_info.h"
 #ifdef __MLALGO
 #include "source_lcao/module_deepks/lcao_deepks.h"
 #include "source_lcao/module_deepks/lcao_deepks_iface.h"
 #endif
-#include "source_io/module_restart/restart.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
@@ -38,16 +37,6 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     ModuleBase::TITLE("ModuleIO", "ctrl_iter_lcao");
     ModuleBase::timer::start("ModuleIO", "ctrl_iter_lcao");
 
-    // save charge density
-    // Peize Lin add 2020.04.04
-    if (GlobalC::restart.info_save.save_charge)
-    {
-        for (int is = 0; is < inp.nspin; ++is)
-        {
-            GlobalC::restart.save_disk("charge", is, chr.nrxx, chr.rho[is]);
-        }
-    }
-
 #ifdef __EXX
     bool cal_exx = exx_info.info_global.cal_exx;
     bool real_number = exx_info.info_ri.real_number;
@@ -68,16 +57,26 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
 
     // for deepks, output labels during electronic steps (after conv_esolver is renewed)
 #ifdef __MLALGO
-    if (inp.deepks_out_labels >0 && inp.deepks_out_freq_elec)
+    if (inp.deepks_out_labels > 0 && inp.deepks_out_freq_elec)
     {
-        if (iter % inp.deepks_out_freq_elec == 0 )
+        if (iter == 1 || iter % inp.deepks_out_freq_elec == 0)
         {
+            // Always include the first electronic step; converged labels are written separately after SCF.
             LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
-            deepks_interface.out_deepks_labels(pelec->f_en.etot, kv.get_nks(),
-              ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d,
-              ucell, orb, gd, &pv, *psi, &dm,
-              p_hamilt, iter, conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
+            if (inp.deepks_pair)
+            {
+                const DeePKS_domain::PairLabelStep step{iter, istep, conv_esolver, false};
+                deepks_interface.out_deepks_pair_labels(
+                    ucell, orb, pv, gd, kv, inp, step, GlobalV::MY_RANK, GlobalV::ofs_running);
+            }
+            else
+            {
+                deepks_interface.out_deepks_labels(
+                    pelec->f_en.etot, kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk,
+                    ucell, orb, gd, &pv, *psi, &dm, p_hamilt, iter, istep, conv_esolver, GlobalV::MY_RANK,
+                    GlobalV::ofs_running);
+            }
         }
     }
 #endif
@@ -85,7 +84,7 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     ModuleBase::timer::end("ModuleIO", "ctrl_iter_lcao");
 }
 
-// TK: double  TR: double 
+// TK: double  TR: double
 template void ctrl_iter_lcao<double, double>(UnitCell& ucell, // unit cell *
         const Input_para& inp, // input parameters *
 		K_Vectors& kv, // k points *
@@ -106,7 +105,7 @@ template void ctrl_iter_lcao<double, double>(UnitCell& ucell, // unit cell *
         bool &conv_esolver,
 		const double &scf_ene_thr);
 
-// TK: complex<double>  TR: double 
+// TK: complex<double>  TR: double
 template void ctrl_iter_lcao<std::complex<double>, double>(UnitCell& ucell, // unit cell *
         const Input_para& inp, // input parameters *
 		K_Vectors& kv, // k points *
@@ -127,7 +126,7 @@ template void ctrl_iter_lcao<std::complex<double>, double>(UnitCell& ucell, // u
         bool &conv_esolver,
 		const double &scf_ene_thr);
 
-// TK: complex<double>  TR: complex<double> 
+// TK: complex<double>  TR: complex<double>
 template void ctrl_iter_lcao<std::complex<double>, std::complex<double>>(UnitCell& ucell, // unit cell *
         const Input_para& inp, // input parameters *
 		K_Vectors& kv, // k points *

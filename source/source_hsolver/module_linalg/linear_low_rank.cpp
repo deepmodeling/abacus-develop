@@ -1,4 +1,5 @@
 #include "source_hsolver/module_linalg/linear_low_rank.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_hsolver/module_linalg/kernels/linear_op.h"
 #include "source_hsolver/module_linalg/linear_workspace.h"
@@ -6,25 +7,26 @@
 namespace hsolver
 {
 template <typename T, typename Device>
-void LinearResponse<T, Device>::update(LinearAlgebra<T, Device>& algebra,
-                                       int ld,
-                                       int dim,
-                                       int bands,
-                                       const T* solution,
-                                       const T* seed,
-                                       const T* seed_residual,
-                                       double tolerance,
-                                       ct::Tensor* workspace)
+void LinearResponse<T, Device>::update(
+    LinearAlgebra<T, Device> &algebra,
+    int ld,
+    int dim,
+    int bands,
+    const T *solution,
+    const T *seed,
+    const T *seed_residual,
+    double tolerance,
+    ct::Tensor *workspace)
 {
     rank_ = 0;
     const int64_t elements = static_cast<int64_t>(ld) * bands;
     const int64_t size = std::max<int64_t>(1, elements);
-    linear_buffer<T, Device>(&directions_, size);
-    linear_buffer<T, Device>(&images_, size);
+    ct::reserve_buffer<T, Device>(&directions_, size);
+    ct::reserve_buffer<T, Device>(&images_, size);
     const int64_t workspace_elements = 4 * size;
-    linear_buffer<T, Device>(workspace, workspace_elements);
-    T* z = workspace->template data<T>();
-    T* w = z + size;
+    ct::reserve_buffer<T, Device>(workspace, workspace_elements);
+    T *z = workspace->template data<T>();
+    T *w = z + size;
     using Real = typename GetTypeReal<T>::type;
     const double tolerance_cutoff = 100 * tolerance;
     const double roundoff_cutoff = 100 * static_cast<double>(std::numeric_limits<Real>::epsilon());
@@ -42,8 +44,8 @@ void LinearResponse<T, Device>::update(LinearAlgebra<T, Device>& algebra,
     {
         return;
     }
-    T* rz = z + 2 * size;
-    T* rw = rz + size;
+    T *rz = z + 2 * size;
+    T *rw = rz + size;
     algebra.expand(ld, dim, bands, rank_, z, c, rz, T(0));
     algebra.expand(ld, dim, bands, rank_, w, c, rw, T(0));
     gram = algebra.cross(ld, dim, rank_, rank_, rw, rw);
@@ -64,8 +66,9 @@ void LinearResponse<T, Device>::update(LinearAlgebra<T, Device>& algebra,
         {
             for (int i = 0; i < rank_; ++i)
             {
-                if (!std::isfinite(std::abs(gram[i + j * rank_]))
-                    || std::abs(gram[i + j * rank_] - (i == j ? std::complex<double>(1) : std::complex<double>(0))) > limit)
+                if (!std::isfinite(std::abs(gram[i + j * rank_])) ||
+                    std::abs(gram[i + j * rank_] - (i == j ? std::complex<double>(1) : std::complex<double>(0))) >
+                        limit)
                 {
                     rank_ = 0;
                     return;
@@ -76,30 +79,37 @@ void LinearResponse<T, Device>::update(LinearAlgebra<T, Device>& algebra,
 }
 
 template <typename T, typename Device>
-void LinearLowRank<T, Device>::prepare_response(int ld, int rank, const T* directions, const T* images, ct::Tensor* workspace)
+void LinearLowRank<T, Device>::prepare_response(
+    int ld,
+    int rank,
+    const T *directions,
+    const T *images,
+    ct::Tensor *workspace)
 {
     prepare(ld, rank, directions, images, images, nullptr, workspace);
 }
 
 template <typename T, typename Device>
-void LinearLowRank<T, Device>::prepare_subspace(int ld,
-                                                int rank,
-                                                const T* basis,
-                                                const T* images,
-                                                const LinearSmallLU& factor,
-                                                ct::Tensor* workspace)
+void LinearLowRank<T, Device>::prepare_subspace(
+    int ld,
+    int rank,
+    const T *basis,
+    const T *images,
+    const LinearSmallLU &factor,
+    ct::Tensor *workspace)
 {
     prepare(ld, rank, basis, images, basis, &factor, workspace);
 }
 
 template <typename T, typename Device>
-void LinearLowRank<T, Device>::prepare(int ld,
-                                       int rank,
-                                       const T* z,
-                                       const T* w,
-                                       const T* test,
-                                       const LinearSmallLU* factor,
-                                       ct::Tensor* workspace)
+void LinearLowRank<T, Device>::prepare(
+    int ld,
+    int rank,
+    const T *z,
+    const T *w,
+    const T *test,
+    const LinearSmallLU *factor,
+    ct::Tensor *workspace)
 {
     rank_ = rank;
     test_ = rank > 0 ? test : nullptr;
@@ -110,8 +120,8 @@ void LinearLowRank<T, Device>::prepare(int ld,
         return;
     }
     const int64_t size = static_cast<int64_t>(ld) * rank;
-    linear_buffer<T, Device>(workspace, size);
-    T* correction = workspace->template data<T>();
+    ct::reserve_buffer<T, Device>(workspace, size);
+    T *correction = workspace->template data<T>();
     if (diagonal_)
     {
         linear_op<T, Device>().diagonal(ld, dim_, rank, diagonal_, w, correction);
@@ -125,7 +135,11 @@ void LinearLowRank<T, Device>::prepare(int ld,
 }
 
 template <typename T, typename Device>
-void LinearLowRank<T, Device>::apply(const T* x, T* y, int ld, int nvec) const
+void LinearLowRank<T, Device>::apply(
+    const T *x,
+    T *y,
+    int ld,
+    int nvec) const
 {
     if (diagonal_)
     {

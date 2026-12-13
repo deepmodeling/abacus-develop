@@ -42,7 +42,7 @@ void PotSurChem::cal_v_eff(const Charge* const chg, const UnitCell* const ucell,
                                  this->vlocal,
                                  this->structure_factors_,
                                  v_sol_correction);
-    v_eff += v_sol_correction;
+    ModuleBase::matrix::add_openmp(v_eff, v_sol_correction);
 }
 
 void PotSurChem::add_sol_fields(std::vector<SolventGridField>& fields) const

@@ -1,0 +1,3 @@
+Test Bravais hexagonal PW base with mp (Methfessel-Paxton) smearing.
+System Mg; calculation=scf, basis_type=pw, ecutwfc=25.0, ks_solver=cg, smearing_method=mp.
+Files - refs: result.ref.

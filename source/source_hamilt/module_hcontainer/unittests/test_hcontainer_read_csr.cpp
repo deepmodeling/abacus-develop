@@ -104,8 +104,9 @@ TEST_F(ReadHContainerTest, ReadAndOutputHContainer)
     }
     // output SR
     std::ofstream ofs_out("SR.out");
+    const double unit_conversion = 1.0;
     double sparse_threshold = 1e-10;
-    hamilt::Output_HContainer<double> output_SR(&SR, ofs_out, sparse_threshold, 8);
+    hamilt::Output_HContainer<double> output_SR(&SR, ofs_out, unit_conversion, sparse_threshold, 8);
     // std::cout << SR.size_R_loop() << std::endl;
     // output_SR.write(-2, -1, 0);
     ofs_out << "Ionic_Step " << 0 << std::endl;

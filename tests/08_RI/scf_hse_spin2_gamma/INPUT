@@ -37,5 +37,6 @@ exx_ccp_rmesh_times  1
 exx_separate_loop  1
 exx_hybrid_step   2
 
-#Parameters (15.restart)
-restart_save      1
+#Parameters (output exx restart files)
+out_mat_exx       1
+out_chg           0

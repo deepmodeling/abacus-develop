@@ -1,0 +1,3 @@
+Test PBE0 hybrid functional PW SCF on Fe with spin polarization nspin=2.
+System Fe (2 atoms); calc=scf, nspin=2, ecutwfc=12, ks_solver=cg, smearing_method=gaussian, symmetry=-1.
+Files - refs: elftot.cube.ref, result.ref.

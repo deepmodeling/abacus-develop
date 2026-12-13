@@ -11,15 +11,16 @@
 namespace ModuleIO
 {
 template <typename T, typename Device>
-void print_eij_pw(hsolver::HSOperator<T, Device>& op,
-                  hsolver::TDOrbOps<T, Device>& orbitals,
-                  psi::Psi<T, Device>& current,
-                  const K_Vectors& kv,
-                  int nspin,
-                  int step,
-                  int iter,
-                  double threshold,
-                  std::ostream& log)
+void print_eij_pw(
+    hsolver::HSOperator<T, Device> &op,
+    hsolver::TDOrbOps<T, Device> &orbitals,
+    psi::Psi<T, Device> &current,
+    const K_Vectors &kv,
+    int nspin,
+    int totstep,
+    int iter,
+    double threshold,
+    std::ostream &log)
 {
     ModuleBase::timer::start("ModuleIO", "print_eij_pw");
 
@@ -27,7 +28,7 @@ void print_eij_pw(hsolver::HSOperator<T, Device>& op,
     const int nband = current.get_nbands();
     const size_t elements = static_cast<size_t>(nband) * nband;
     const int nk = kv.get_nkstot() / (nspin == 2 ? 2 : 1);
-    const Parallel_Kpoints& pools = kv.para_k;
+    const Parallel_Kpoints &pools = kv.para_k;
     const bool main_rank = pools.my_pool == 0 && pools.rank_in_pool == 0;
 
     for (int global_k = 0; global_k < kv.get_nkstot(); ++global_k)
@@ -75,7 +76,7 @@ void print_eij_pw(hsolver::HSOperator<T, Device>& op,
 
         if (main_rank)
         {
-            const EijOutputInfo output{threshold, step + 1, iter, physical_k + 1, nspin, spin + 1};
+            const EijOutputInfo output{threshold, totstep + 1, iter, physical_k + 1, nspin, spin + 1};
             print_eij(eij.data(), nband, nband, output, log);
         }
     }
@@ -86,42 +87,46 @@ void print_eij_pw(hsolver::HSOperator<T, Device>& op,
     ModuleBase::timer::end("ModuleIO", "print_eij_pw");
 }
 
-template void print_eij_pw(hsolver::HSOperator<std::complex<float>, base_device::DEVICE_CPU>&,
-                           hsolver::TDOrbOps<std::complex<float>, base_device::DEVICE_CPU>&,
-                           psi::Psi<std::complex<float>, base_device::DEVICE_CPU>&,
-                           const K_Vectors&,
-                           int,
-                           int,
-                           int,
-                           double,
-                           std::ostream&);
-template void print_eij_pw(hsolver::HSOperator<std::complex<double>, base_device::DEVICE_CPU>&,
-                           hsolver::TDOrbOps<std::complex<double>, base_device::DEVICE_CPU>&,
-                           psi::Psi<std::complex<double>, base_device::DEVICE_CPU>&,
-                           const K_Vectors&,
-                           int,
-                           int,
-                           int,
-                           double,
-                           std::ostream&);
+template void print_eij_pw(
+    hsolver::HSOperator<std::complex<float>, base_device::DEVICE_CPU> &,
+    hsolver::TDOrbOps<std::complex<float>, base_device::DEVICE_CPU> &,
+    psi::Psi<std::complex<float>, base_device::DEVICE_CPU> &,
+    const K_Vectors &,
+    int,
+    int,
+    int,
+    double,
+    std::ostream &);
+template void print_eij_pw(
+    hsolver::HSOperator<std::complex<double>, base_device::DEVICE_CPU> &,
+    hsolver::TDOrbOps<std::complex<double>, base_device::DEVICE_CPU> &,
+    psi::Psi<std::complex<double>, base_device::DEVICE_CPU> &,
+    const K_Vectors &,
+    int,
+    int,
+    int,
+    double,
+    std::ostream &);
 #if defined(__CUDA) || defined(__ROCM)
-template void print_eij_pw(hsolver::HSOperator<std::complex<float>, base_device::DEVICE_GPU>&,
-                           hsolver::TDOrbOps<std::complex<float>, base_device::DEVICE_GPU>&,
-                           psi::Psi<std::complex<float>, base_device::DEVICE_GPU>&,
-                           const K_Vectors&,
-                           int,
-                           int,
-                           int,
-                           double,
-                           std::ostream&);
-template void print_eij_pw(hsolver::HSOperator<std::complex<double>, base_device::DEVICE_GPU>&,
-                           hsolver::TDOrbOps<std::complex<double>, base_device::DEVICE_GPU>&,
-                           psi::Psi<std::complex<double>, base_device::DEVICE_GPU>&,
-                           const K_Vectors&,
-                           int,
-                           int,
-                           int,
-                           double,
-                           std::ostream&);
+template void print_eij_pw(
+    hsolver::HSOperator<std::complex<float>, base_device::DEVICE_GPU> &,
+    hsolver::TDOrbOps<std::complex<float>, base_device::DEVICE_GPU> &,
+    psi::Psi<std::complex<float>, base_device::DEVICE_GPU> &,
+    const K_Vectors &,
+    int,
+    int,
+    int,
+    double,
+    std::ostream &);
+template void print_eij_pw(
+    hsolver::HSOperator<std::complex<double>, base_device::DEVICE_GPU> &,
+    hsolver::TDOrbOps<std::complex<double>, base_device::DEVICE_GPU> &,
+    psi::Psi<std::complex<double>, base_device::DEVICE_GPU> &,
+    const K_Vectors &,
+    int,
+    int,
+    int,
+    double,
+    std::ostream &);
 #endif
 } // namespace ModuleIO

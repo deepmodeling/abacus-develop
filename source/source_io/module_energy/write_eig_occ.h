@@ -7,6 +7,9 @@
 
 namespace ModuleIO
 {
+    //! Check the local eigenvalues and report excessive values across all MPI ranks.
+    void check_eigenvalues(const ModuleBase::matrix& ekb);
+
     /// @brief print eigenvalues and occupations to the running log
     /// @param nbands number of bands requested by INPUT
     /// @param nspin number of spin channels

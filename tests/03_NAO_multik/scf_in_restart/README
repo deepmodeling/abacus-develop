@@ -1,3 +1,0 @@
-Test restart_load: continue LCAO scf from saved restart data.
-System Al4 (4 atoms); calc=scf, symmetry=1, force, stress, ecutwfc=20, Gamma 2x2x2.
-Files - refs: result.ref.

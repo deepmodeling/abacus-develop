@@ -5,6 +5,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include <cstdlib>
 #include <fstream>
 #define doublethreshold 1e-12
 
@@ -56,7 +57,7 @@ class Verlet_test : public testing::Test
         decomp.init(ModuleBase::world_comm_domain(), mdcell.latvec(), mdcell.lat0(), 0.0, 0.0);
         p_esolver->before_all_runners(mdcell, inp);
         mdrun = new Verlet(inp.mdp, inp.cal_stress, inp.init_vel, /*my_rank=*/0, mdcell);
-        mdrun->setup(p_esolver, readin_dir, decomp);
+        mdrun->setup(p_esolver, decomp);
     }
 
     void TearDown()
@@ -178,6 +179,40 @@ TEST_F(Verlet_test, Anderson)
     EXPECT_NEAR(mdcell.owned_atoms()[3].vel.x, 0.0001131161941102004, doublethreshold);
     EXPECT_NEAR(mdcell.owned_atoms()[3].vel.y, 7.7689155499504408e-05, doublethreshold);
     EXPECT_NEAR(mdcell.owned_atoms()[3].vel.z, -2.83313122596e-05, doublethreshold);
+}
+
+TEST_F(Verlet_test, AndersonUsesCurrentRampTemperature)
+{
+    inp.mdp.md_type = "nvt";
+    inp.mdp.md_thermostat = "anderson";
+    inp.mdp.md_nraise = 1;
+    inp.mdp.md_nstep = 10;
+
+    MDCell ramp_cell = Setcell::setup_mdcell(ucell);
+    auto ramp_mdp = inp.mdp;
+    ramp_mdp.md_tlast = 600.0;
+    Verlet ramp(ramp_mdp, inp.cal_stress, inp.init_vel, 0, ramp_cell);
+
+    ASSERT_EQ(mdcell.owned_atoms().size(), ramp_cell.owned_atoms().size());
+    for (size_t i = 0; i < mdcell.owned_atoms().size(); ++i)
+    {
+        mdcell.owned_atoms()[i].force.set(0.0, 0.0, 0.0);
+        ramp_cell.owned_atoms()[i].force.set(0.0, 0.0, 0.0);
+    }
+
+    std::srand(12345);
+    mdrun->second_half();
+    std::srand(12345);
+    MD_base &ramp_base = ramp;
+    ramp_base.second_half();
+
+    for (size_t i = 0; i < mdcell.owned_atoms().size(); ++i)
+    {
+        for (int k = 0; k < 3; ++k)
+        {
+            EXPECT_NEAR(mdcell.owned_atoms()[i].vel[k], ramp_cell.owned_atoms()[i].vel[k], doublethreshold);
+        }
+    }
 }
 
 TEST_F(Verlet_test, Berendsen)

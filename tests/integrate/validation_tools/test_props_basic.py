@@ -105,7 +105,7 @@ class ForceCollectionTest(unittest.TestCase):
         result, output = self.run_collector("md", 2, good, mode2=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("totalforceref 21.000000", output)
-        announcement = "Write file: OUT.autotest/STRUC/STRU_FINAL\n"
+        announcement = " Write Atomic structure to file: OUT.autotest/STRUC/STRU_FINAL\n"
         stale = good.replace("f 1 2 3", "f 9 9 9")
         result, output = self.run_collector("md", 2, good, log_force=announcement,
                                             mode2=True, stale_stru=stale)
@@ -196,7 +196,7 @@ class ForceCollectionTest(unittest.TestCase):
 class PdosCollectionTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("numpy"), "PDOS validation requires NumPy")
     def test_missing_or_corrupt_pdos_fails_through_shell_entry(self):
-        fixture = INTEGRATE.parent / "03_NAO_multik/scf_out_dos_spin2"
+        fixture = INTEGRATE.parent / "tests_basic_nao_multik/scf_out_dos_spin2"
         with tempfile.TemporaryDirectory() as scratch:
             case = Path(scratch)
             shutil.copy(fixture / "INPUT", case)

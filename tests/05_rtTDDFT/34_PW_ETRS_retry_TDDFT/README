@@ -1,1 +1,1 @@
-ETRS rollback and rebuilding the left half-step after a rejected full step.
+ETRS Ehrenfest dynamics that continues after electronic retries reach the subdivision limit.

@@ -1,0 +1,3 @@
+baco (base centered orthorhombic) for pw base
+System H; calculation=scf, basis_type=pw, ecutwfc=25.0, ks_solver=cg.
+Files - refs: result.ref.

@@ -8,8 +8,6 @@ In ABACUS, we offer k-point parallelization for calculations with PW basis, whic
 
 To use k-point parallelization, users may set keyword [kpar](../input_files/input-main.md#kpar) to be larger than 1.
 
-> Note: It has been observed that k-point parallelization cannot work in conjunction with Davidson diagonalization.
-
 ## K-point Symmetry
 
 Inclusion of k-point symmetry helps increasing the efficiency of calculations by reducing the effective number of k-points used. To turn on k-point symmetry, users may set keyword [symmetry](../input_files/input-main.md#symmetry) to be 1.

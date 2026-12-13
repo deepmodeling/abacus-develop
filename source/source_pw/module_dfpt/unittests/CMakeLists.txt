@@ -76,6 +76,7 @@ addtest(
           test_dfpt_nscf.cpp
           test_dfpt_phon_elec.cpp
           test_dfpt_phon_asr.cpp
+          test_dfpt_phon_asr_tensor.cpp
           test_dfpt_phon.cpp
           ../dfpt_phon.cpp
           ../dfpt_phon_asr.cpp
@@ -183,6 +184,8 @@ if(ENABLE_MPI)
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry
     SOURCES test_dfpt_pw_data.cpp
+            test_dfpt_validation.cpp
+            ../dfpt_validation.cpp
             ../dfpt_pw_data.cpp
             ../dfpt_pw_data_resp.cpp
             ../../../source_cell/qlist.cpp
@@ -212,7 +215,10 @@ if(ENABLE_MPI)
     SOURCES test_dfpt_pw_run.cpp
             ../dfpt_pw.cpp
             ../dfpt_pw_init.cpp
+            ../dfpt_validation.cpp
             ../dfpt_pw_run.cpp
+            ../dfpt_pw_orbit.cpp
+            ../dfpt_symm.cpp
             ../dfpt_pw_solve.cpp
             ../dfpt_pw_q0.cpp
             ../dfpt_pw_data.cpp
@@ -248,8 +254,11 @@ if(ENABLE_MPI)
 endif()
 
 # The little-group enumeration is self-contained (no cell fixture), so its
-# test links only the module itself plus base.
+# test links only the module itself plus base. The three source files are the
+# suites of the former single test_dfpt_symm.cpp, split to keep every file
+# under 500 lines; one target keeps the CTest name and CI matrix unchanged.
 addtest(
   TARGET MODULE_DFPT_symm_serial
-  LIBS device base
-  SOURCES test_dfpt_symm.cpp ../dfpt_symm.cpp)
+  LIBS parameter dfpt_planewave_serial device base symmetry
+  SOURCES test_dfpt_symm.cpp test_dfpt_symm_rotate.cpp test_dfpt_symm_modes.cpp
+          ../dfpt_symm.cpp)

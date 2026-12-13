@@ -1,5 +1,10 @@
-etotref -251.7683038351815
-etotperatomref -125.8841519176
+etotref -251.7673362186003
+etotperatomref -125.8836681093
+totalforceref 5.593416
 CompareCurrent_pass 0
+Comparetd_energy_txt_pass 0
+Comparecurrent_ion_txt_pass 0
+Comparecurrent_eion_txt_pass 0
+TDRetry_pass 0
 CompareVectorPot_pass 0
-totaltimeref 0.60
+totaltimeref 1.52

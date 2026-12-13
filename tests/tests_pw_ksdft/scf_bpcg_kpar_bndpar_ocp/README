@@ -1,0 +1,3 @@
+Test fixed occupations and charge-density output with PW BPCG, KPAR=2, and BNDPAR=2.
+System Si; calculation=scf, basis_type=pw, symmetry=0, ecutwfc=10, ks_solver=bpcg, smearing_method=fixed, mixing_type=broyden.
+Files - refs: chg.cube.ref, result.ref.

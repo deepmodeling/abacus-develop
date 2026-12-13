@@ -5,5 +5,5 @@ addtest(TARGET MODULE_IO_availability
                 ../availability_validator.cpp)
 
 addtest(TARGET MODULE_IO_input_domain
-        SOURCES test_input_domain.cpp ../input_domain.cpp ../availability.cpp
-                ../availability_validator.cpp)
+        SOURCES ../../unittests/test_input_domain.cpp ../input_domain.cpp
+                ../availability.cpp ../availability_validator.cpp)

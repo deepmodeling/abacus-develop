@@ -1,5 +1,7 @@
-etotref -448.7146501311134000
-etotperatomref -149.5715500437
+etotref -448.7146501311137854
+etotperatomref -149.5715500437046
 totalforceref 33.642191
-totalstressref 825.550032
+totalstressref 825.549741
 totaltimeref 2.91
+CompareEXX1_pass 0
+CompareEXX2_pass 0

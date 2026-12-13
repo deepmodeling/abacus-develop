@@ -1,0 +1,3 @@
+Test Bravais-lattice FCC PW SCF with Gaussian smearing on Fe (nspin=2).
+System Fe (2 atoms); calc=scf, nspin=2, ecutwfc=25, ks_solver=cg, smearing_method=gauss.
+Files - refs: result.ref.

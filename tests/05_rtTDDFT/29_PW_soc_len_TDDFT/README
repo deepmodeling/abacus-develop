@@ -1,1 +1,1 @@
-Test nspin=4 PW RT-TDDFT with SOC in the length gauge using Voronoi magnetic moments.
+PW RT-TDDFT for Si2 in vacuum with SOC, a length-gauge field and spin observables.

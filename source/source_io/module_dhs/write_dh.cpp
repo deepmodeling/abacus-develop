@@ -94,12 +94,16 @@ void write_dh_perI(WriteDHParams& params,
                 std::string fr = mat_dir + ModuleIO::dhr_gen_fname(rprefix + tag, ispin, numbered, params.istep);
                 // dH/dR is not a Hamiltonian: no Fermi energy annotation in the header
                 const double no_efermi = 0.0;
+                const double unit_conversion = 1.0;
+                const double sparse_threshold = 1e-10;
 #ifdef __MPI
                 ModuleIO::write_hcontainer_csr(
-                    fr, &ucell, 8, &hR_s, params.istep, append, ispin, nspin, label, "", no_efermi, false);
+                    fr, &ucell, 8, &hR_s, params.istep, append, ispin, nspin, label, "", no_efermi, false,
+                    false, unit_conversion, sparse_threshold);
 #else
                 ModuleIO::write_hcontainer_csr(
-                    fr, &ucell, 8, hR, params.istep, append, ispin, nspin, label, "", no_efermi, false);
+                    fr, &ucell, 8, hR, params.istep, append, ispin, nspin, label, "", no_efermi, false,
+                    false, unit_conversion, sparse_threshold);
 #endif
                 if (params.ofs_running != nullptr)
                 {

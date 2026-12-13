@@ -2,7 +2,9 @@
 #define ABACUS_SOURCE_LCAO_MODULE_LR_LR_CORE_H
 
 #include "source_base/matrix.h"
+#include "source_basis/module_ao/orb_read.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_psi/psi.h"
 #include "source_lcao/module_lr/lr_dim.h"
 #include "source_lcao/module_lr/lr_gs.h"
@@ -104,6 +106,7 @@ struct Refs
     const K_Vectors* kv = nullptr;
     Grid_Driver* gd = nullptr;
     const std::vector<double>* orb_cutoff = nullptr;
+    const LCAO_Orbitals* orbitals = nullptr;
     ModulePW::PW_Basis* rho = nullptr;
     ModulePW::PW_Basis* rhod = nullptr;
     pseudopot_cell_vl* vloc = nullptr;
@@ -127,6 +130,14 @@ struct Refs
     const std::shared_ptr<Exx_LRI<T>>* exx_lri = nullptr;
     double hybrid_alpha = 1.0;
 #endif
+};
+
+/// Borrowed real-space matrices for optical output at the current geometry.
+/// For standalone LR, the matrices are read from CSR files during output.
+struct OpticalMatricesR
+{
+    const hamilt::HContainer<double>* overlap = nullptr;
+    std::vector<const hamilt::HContainer<double>*> hamiltonians;
 };
 
 /// LR solver state that does not belong to the esolver interface.
@@ -164,7 +175,7 @@ struct Core
     /// The `nspin x nstates` eigenvalues are written to `ekb`.
     void solve(double* ekb, int istep);
     /// Electron-hole densities, the absorption spectrum and the per-state gradients after the run.
-    void output(const ModuleBase::matrix& ekb);
+    void output(const ModuleBase::matrix& ekb, const OpticalMatricesR& optical_matrices, int ionic_step);
     /// Allocate the excitation amplitudes and fill their initial guess.
     void setup_x();
     /// Build the LR kernel potentials (and the ground-state one used by the force path) on `chg_gs`.

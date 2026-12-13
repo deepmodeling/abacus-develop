@@ -52,7 +52,7 @@ namespace LR
     {
         ModuleBase::TITLE("LR::LR_Spectrum", "optical_absorption_method2");
         // 4*pi^2/V * mean_squared_dipole *delta(w-Omega_S)
-        std::ofstream ofs(this->out_dir + "absorption.dat");
+        std::ofstream ofs(this->out_dir + "absorption.txt");
         if (this->my_rank == 0) { ofs << "Frequency (eV) | wave length(nm) | Absorption (a.u.)" << std::endl; }
         const double fac = 4 * M_PI * M_PI / ucell.omega / this->nk;
         for (int f = 0;f < freq.size();++f)

@@ -116,6 +116,20 @@ void collect_references(const AvailabilityExpr& expression, std::set<std::string
     for (const AvailabilityExpr& child : expression.children) { collect_references(child, references); }
 }
 
+void collect_equalities(const AvailabilityExpr& expression, const InputValues& values,
+                        std::vector<AvailabilityCondition>& defaults)
+{
+    if (expression.is_leaf() && expression.condition.op == "=="
+        && !evaluate_input_condition(expression, values))
+    {
+        defaults.push_back(expression.condition);
+    }
+    if (expression.op == "and")
+    {
+        for (const AvailabilityExpr& child : expression.children) { collect_equalities(child, values, defaults); }
+    }
+}
+
 std::string describe_values(const InputValues& values, const InputRequirement& rule)
 {
     std::set<std::string> references;
@@ -218,10 +232,28 @@ void InputDomain::set_rule(const std::string& rule)
 void InputDomain::set_active_when(const std::string& condition) { active_when_ = parse_availability(condition); }
 void InputDomain::add_requirement(const std::string& when, const std::string& require)
 {
+    add_requirement(when, require, false);
+}
+void InputDomain::add_requirement(const std::string& when, const std::string& require, const bool resolve_defaults)
+{
     InputRequirement rule;
     rule.when = parse_availability(when);
     rule.require = parse_availability(require);
+    rule.resolve_defaults = resolve_defaults;
     requirements_.push_back(rule);
+}
+
+std::vector<AvailabilityCondition> InputDomain::choice_defaults(const InputValues& values) const
+{
+    std::vector<AvailabilityCondition> defaults;
+    for (const InputRequirement& rule : requirements_)
+    {
+        if (rule.resolve_defaults && evaluate_input_condition(rule.when, values))
+        {
+            collect_equalities(rule.require, values, defaults);
+        }
+    }
+    return defaults;
 }
 bool InputDomain::empty() const { return !scalar_; }
 bool InputDomain::bound() const { return static_cast<bool>(getter_); }
@@ -325,9 +357,16 @@ std::string InputDomain::validate_resolved(const std::string& label, const Input
 
 std::string InputDomain::validate_requirements(const std::string& label, const InputValues& values) const
 {
+    return validate_requirements(label, values, true);
+}
+
+std::string InputDomain::validate_requirements(const std::string& label, const InputValues& values,
+                                             const bool include_default_rules) const
+{
     std::string errors;
     for (const InputRequirement& rule : requirements_)
     {
+        if (rule.resolve_defaults && !include_default_rules) { continue; }
         if (evaluate_input_condition(rule.when, values) && !evaluate_input_condition(rule.require, values))
         {
             const std::string actual = describe_values(values, rule);

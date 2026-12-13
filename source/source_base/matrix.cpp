@@ -8,6 +8,9 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include "matrix.h"
 
@@ -274,6 +277,32 @@ void matrix::operator+=(const matrix & m)
     }
 }
 
+// Hot-path accumulation for large potential matrices; operator+= stays serial
+// so its small-matrix callers never pay for an OpenMP region.
+void matrix::add_openmp(matrix& dst, const matrix& src)
+{
+    if(dst.nr == 0 || dst.nc == 0)
+    {
+        return;
+    }
+    assert( dst.nr==src.nr );
+    assert( dst.nc==src.nc );
+#ifdef _OPENMP
+    if (omp_get_max_threads() > 1 && !omp_in_parallel())
+    {
+        const std::size_t size = matrix_size(dst.nr, dst.nc);
+        double * const out = dst.c;
+        const double * const in = src.c;
+#pragma omp parallel for schedule(static)
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            out[i] += in[i];
+        }
+        return;
+    }
+#endif
+    dst += src;
+}
 
 /* decumulate to a matrix in place */
 void matrix::operator-=(const matrix & m)

@@ -1,0 +1,3 @@
+Test `out_wfc_norm` and `out_wfc_re_im` with the nondegenerate first band.
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg.
+Files - refs: result.ref.

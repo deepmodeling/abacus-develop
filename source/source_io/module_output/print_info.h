@@ -4,6 +4,7 @@
 #include "source_cell/klist.h"
 #include "source_cell/unitcell.h"
 #include "source_io/module_parameter/input_parameter.h"
+#include <ostream>
 
 namespace ModulePW
 {
@@ -14,6 +15,9 @@ class PW_Basis_K;
 
 namespace ModuleIO
 {
+//! Print the shared RT header from the zero-based global electronic step.
+void print_td_header(const int &totstep, std::ostream *out);
+
 // print out to screen about the readin parameters
 void print_parameters(
     const UnitCell& ucell, 

@@ -12,14 +12,15 @@ namespace ModuleIO
  * All ranks participate; both k-point cursors are restored before returning.
  */
 template <typename T, typename Device>
-void print_eij_pw(hsolver::HSOperator<T, Device>& op,
-                  hsolver::TDOrbOps<T, Device>& orbitals,
-                  psi::Psi<T, Device>& current,
-                  const K_Vectors& kv,
-                  int nspin,
-                  int step,
-                  int iter,
-                  double threshold,
-                  std::ostream& log);
+void print_eij_pw(
+    hsolver::HSOperator<T, Device> &op,
+    hsolver::TDOrbOps<T, Device> &orbitals,
+    psi::Psi<T, Device> &current,
+    const K_Vectors &kv,
+    int nspin,
+    int totstep,
+    int iter,
+    double threshold,
+    std::ostream &log);
 } // namespace ModuleIO
 #endif
