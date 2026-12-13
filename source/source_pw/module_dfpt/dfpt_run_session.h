@@ -26,8 +26,8 @@ class DFPT_RunSession
     bool verify(std::string &error);
     bool commit(int nq, bool write_dyn, std::string &error);
 
-    /// Best effort. Never change an earlier run's status or mask the original error.
-    void record_failure(const std::string &reason);
+    /// Mark this run as incomplete on failure. Diagnostics stay in the standard ABACUS logs.
+    void mark_failed();
     const std::string &staging_directory() const { return staging_directory_; }
     const std::string &run_id() const { return run_id_; }
     std::ostream *running_log() const { return running_log_; }

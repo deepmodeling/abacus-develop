@@ -215,7 +215,7 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
     std::string error;
     if (!dfpt_session_.begin(output_directory, output_rank, &GlobalV::ofs_running, error))
     {
-        dfpt_session_.record_failure(error);
+        dfpt_session_.mark_failed();
         ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
     }
 
@@ -279,7 +279,7 @@ void ESolver_DFPT_PW::runner(BaseCell &basecell, const int istep)
         const ModuleDFPT::DFPT_PW::ResponseResult response = dfpt_->run_report();
         if (!response.ok)
         {
-            dfpt_session_.record_failure(response.message);
+            dfpt_session_.mark_failed();
             ModuleBase::WARNING_QUIT("DFPT_PW", response.message);
         }
     }
@@ -304,7 +304,7 @@ void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::runner(ucell, 0);
     if (!this->conv_esolver)
     {
-        dfpt_session_.record_failure("The ground-state SCF did not converge.");
+        dfpt_session_.mark_failed();
     }
     ModuleDFPT::validate_scf_convergence(this->conv_esolver);
 }
@@ -373,13 +373,13 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
     const ModuleDFPT::DFPT_PW::ResponseResult results = dfpt_->verify_response_qualification();
     if (!results.ok)
     {
-        dfpt_session_.record_failure(results.message);
+        dfpt_session_.mark_failed();
         ModuleBase::WARNING_QUIT("DFPT_PW", results.message);
     }
     std::string error;
     if (!dfpt_session_.verify(error))
     {
-        dfpt_session_.record_failure(error);
+        dfpt_session_.mark_failed();
         ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
     }
 
@@ -442,13 +442,13 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
         if (!written)
         {
             error = "DFPT dynamical-matrix staging failed";
-            dfpt_session_.record_failure(error);
+            dfpt_session_.mark_failed();
             ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
         }
     }
     if (!dfpt_session_.commit(nq, this->inp_->dfpt_out_dyn, error))
     {
-        dfpt_session_.record_failure(error);
+        dfpt_session_.mark_failed();
         ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
     }
 }

@@ -88,9 +88,10 @@ ASR or relaxing an existing reference.
 `DFPT_PW::run_report()` returns the first failed solve and its diagnostic
 before any dependent response or matrix assembly. The ESolver checks this
 result and verifies the data before publication. For a known failure it
-asks the active session to record the reason, then uses the standard
-two-argument `ModuleBase::WARNING_QUIT` (exit status 1). Direct callers
-of `DFPT_PW::run()` retain the same fatal behavior on a failed solve.
+asks the active session to mark the run as `Failed`, then reports the
+reason through the standard two-argument `ModuleBase::WARNING_QUIT`
+(exit status 1). Direct callers of `DFPT_PW::run()` retain the same
+fatal behavior on a failed solve.
 
 `DFPT_RunSession` stages the matrices and writes `Complete` last. It
 reports I/O errors to the caller and never terminates the process.

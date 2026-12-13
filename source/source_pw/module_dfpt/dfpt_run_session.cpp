@@ -98,28 +98,18 @@ bool DFPT_RunSession::write_state(const char *state, const std::vector<std::stri
     return true;
 }
 
-void DFPT_RunSession::record_failure(const std::string &reason)
+void DFPT_RunSession::mark_failed()
 {
     if (state_ != State::Running && state_ != State::Verified)
     {
         return;
     }
     state_ = State::Failed;
-    if (rank_ != 0)
+    if (rank_ == 0)
     {
-        return;
+        // A failed write leaves Running or Verified, both incomplete.
+        write_state("Failed", {});
     }
-
-    const std::string diagnostic = run_directory_ + "/failure.txt";
-    std::ofstream details(diagnostic);
-    details << reason << std::endl;
-    details.close();
-    if (!details.fail())
-    {
-        record_file(diagnostic);
-    }
-    // Running and Verified are both incomplete even if the write fails.
-    write_state("Failed", {});
 }
 
 bool DFPT_RunSession::begin(

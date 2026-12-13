@@ -36,11 +36,11 @@ Each production invocation establishes a new `run_id` and
 `OUT.<suffix>/dfpt.status` before ground-state setup. Only `Complete` for
 that invocation qualifies its product list. `Running`, `Verified` and
 `Failed` do not establish completed output. For a known ground-state, response
-or publication failure, DFPT tries to record `Failed` and the reason in
-`<run_id>/failure.txt` before exiting with status 1. A direct exit in
-another module, an interruption or a failed status write can leave the
-session incomplete. Check both the process exit status and the current
-run's completion record.
+or publication failure, DFPT tries to mark the run as `Failed` before
+exiting with status 1. The standard ABACUS logs contain the diagnostic.
+A direct exit in another module, an interruption or a failed status write
+can leave the session incomplete. Check both the process exit status
+and the current run's completion record.
 
 New dyn files are written inside a private `.dfpt-run-*` generation directory
 and published to their existing `dyn.q<N>` names only after results have been
