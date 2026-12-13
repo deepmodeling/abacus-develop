@@ -243,45 +243,39 @@ TEST_F(TestHSolverPW, NpwxLessThanNbandsDeath)
     std::ostringstream log;
     // Expect death from WARNING_QUIT due to npwx < nbands
     EXPECT_EXIT(
-        hamiltSolvePsiK(hs_d, hamilt_test_d, psi_test_cd, precond, eigenvalues.data(), 1, log),
-        ::testing::ExitedWithCode(1), ".*");
+        hamiltSolvePsiK(hs_d, hamilt_test_d, psi_test_cd, precond, eigenvalues.data(), 1), ::testing::ExitedWithCode(1),
+        ".*");
 }
 
-TEST_F(TestHSolverPW, PPCGScfDispatchReportsExhaustedBudget)
+TEST_F(TestHSolverPW, PPCGStopsWhenIterationBudgetIsExhausted)
 {
-    std::ostringstream log;
-    const std::vector<double> eigenvalues = run_ppcg_dispatch("scf", false, 0, log);
-    EXPECT_NE(log.str().find("PPCG did not converge"), std::string::npos);
-    EXPECT_NE(log.str().find("active bands=2"), std::string::npos);
-    EXPECT_NE(log.str().find("max residual="), std::string::npos);
-    EXPECT_NE(log.str().find("SCF iteration=1, k-point=1"), std::string::npos);
-    EXPECT_NE(log.str().find("first active band=1"), std::string::npos);
-    EXPECT_NE(log.str().find("threshold="), std::string::npos);
-    EXPECT_NE(log.str().find("iteration limit reached"), std::string::npos);
-    for (const double eigenvalue : eigenvalues)
+    for (const char *calculation : {"scf", "nscf"})
     {
-        EXPECT_TRUE(std::isfinite(eigenvalue));
+        SCOPED_TRACE(calculation);
+        EXPECT_EXIT(run_ppcg_failure(calculation), ::testing::ExitedWithCode(1), "PPCG did not converge");
     }
 }
 
-TEST_F(TestHSolverPW, PPCGNscfDispatchIsRejected)
+TEST_F(TestHSolverPW, PPCGConvergesForScfAndNscf)
 {
-    EXPECT_EXIT(run_ppcg_nscf_case(false, 0), ::testing::ExitedWithCode(1), "PPCG is not supported for NSCF");
+    for (const char *calculation : {"scf", "nscf"})
+    {
+        for (const bool generalized : {false, true})
+        {
+            SCOPED_TRACE(calculation);
+            SCOPED_TRACE(generalized);
+            const std::vector<double> eigenvalues = run_ppcg_dispatch(calculation, false, 50, generalized);
+            EXPECT_NEAR(eigenvalues[0], 1.0, 1.0e-12);
+            EXPECT_NEAR(eigenvalues[1], 2.0, 1.0e-12);
+        }
+    }
 }
 
-TEST_F(TestHSolverPW, PPCGConvergedDispatchHasNoWarning)
+TEST_F(TestHSolverPW, PPCGAcceptsExactNscfEigenvectors)
 {
-    std::ostringstream log;
-    const std::vector<double> eigenvalues = run_ppcg_dispatch("scf", true, 0, log);
-    EXPECT_EQ(log.str().find("PPCG did not converge"), std::string::npos);
+    const std::vector<double> eigenvalues = run_ppcg_dispatch("nscf", true, 0, false);
     EXPECT_NEAR(eigenvalues[0], 1.0, 1.0e-12);
     EXPECT_NEAR(eigenvalues[1], 2.0, 1.0e-12);
-}
-
-TEST_F(TestHSolverPW, PPCGNscfDispatchRejectsEvenExactEigenvectors)
-{
-    DiagoAssist::PW_DIAG_NMAX = 30;
-    EXPECT_EXIT(run_ppcg_nscf_case(true, 77), ::testing::ExitedWithCode(1), "PPCG is not supported for NSCF");
 }
 
 TEST_F(TestHSolverPW, LobpcgBlockMustContainRequestedBands)

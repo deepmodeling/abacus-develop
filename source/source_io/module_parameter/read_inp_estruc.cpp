@@ -44,7 +44,6 @@ void ReadInput::item_elec_stru()
         item.domain.add_requirement("basis_type==pw", "ks_solver in [cg, dav, bpcg, dav_subspace, ppcg, lobpcg]");
         item.domain.add_requirement("basis_type==lcao", "ks_solver in [genelpa, elpa, lapack, scalapack_gvx, cusolver, cusolvermp, pexsi]");
         item.domain.add_requirement("ks_solver==ppcg", "esolver_type!=sdft");
-        item.domain.add_requirement("ks_solver==ppcg", "calculation!=nscf");
 #ifndef __CUDA
         item.domain.add_requirement("ks_solver==ppcg", "device==cpu");
 #endif
@@ -61,7 +60,7 @@ For plane-wave basis,
 * cg: The conjugate-gradient (CG) method.
 * dav: The Davidson algorithm.
 * dav_subspace: The Davidson algorithm without orthogonalization operation, this method is the most recommended for efficiency. `pw_diag_ndim` can be set to 2 for this method.
-* ppcg: The projection preconditioned conjugate-gradient method. It supports CPU and CUDA plane-wave calculations. On CUDA, wavefunction-sized blocks and their operations remain on the device; only projected matrices and convergence scalars are transferred to the host. Other GPU backends are not supported. It is not supported for calculation=nscf or esolver_type=sdft, including mixed stochastic-deterministic calculations.
+* ppcg: The projection preconditioned conjugate-gradient method for CPU and CUDA plane-wave calculations, including SCF and NSCF. Not available for stochastic DFT (esolver_type=sdft) or other GPU backends.
 * bpcg: The BPCG method, which is a block-parallel Conjugate Gradient (CG) method, typically exhibits higher acceleration in a GPU environment. The BPCG method is currently under testing and is not recommended for use.
 * lobpcg: The locally optimal block preconditioned conjugate gradient method for CPU and GPU.
 
@@ -1141,8 +1140,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.description = "Number of PPCG block sweeps between scheduled full Rayleigh-Ritz solves. The conservative "
                            "default of 1 performs a full solve each sweep. Larger values reduce global subspace work "
                            "but may require more iterations; tune with accuracy and timing checks for the system of "
-                           "interest. Initial, convergence-certifying and recovery solves, and operator-cache "
-                           "refreshes, are independent of this interval.";
+                           "interest.";
         item.default_value = "1";
         item.set_availability("basis_type==pw and ks_solver==ppcg");
         read_sync_int(input.ppcg_rr_step);

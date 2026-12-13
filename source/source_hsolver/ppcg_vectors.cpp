@@ -391,4 +391,17 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::divide_b
     const std::vector<int> &active_cols, const double *prec, Workspace &x) const;
 #endif
 
+#ifdef __ROCM
+template DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::DiagoPPCG(
+    const float &,
+    const int &,
+    const int &,
+    const int &);
+template DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::DiagoPPCG(
+    const double &,
+    const int &,
+    const int &,
+    const int &);
+#endif
+
 } // namespace hsolver

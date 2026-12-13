@@ -37,32 +37,23 @@ class PPCGInputTest : public testing::Test
     }
 };
 
-TEST_F(PPCGInputTest, RejectsNscfBeforeDiagonalization)
+TEST_F(PPCGInputTest, AcceptsScfAndNscf)
 {
-    write_input("ppcg", "nscf");
-    ModuleIO::ReadInput reader(0);
-    reader.check_ntype_flag = false;
-    Parameter input;
-    testing::internal::CaptureStdout();
-    EXPECT_EXIT(reader.read_parameters(input, filename), testing::ExitedWithCode(1), "");
-    const std::string output = testing::internal::GetCapturedStdout();
-    EXPECT_NE(output.find("calculation!=nscf"), std::string::npos);
-}
-
-TEST_F(PPCGInputTest, AcceptsScfAndPreservesOtherNscfSolvers)
-{
-    for (const std::string solver : {"ppcg", "cg", "dav", "dav_subspace"})
+    for (const std::string calculation : {"scf", "nscf"})
     {
-        const std::string calculation = solver == "ppcg" ? "scf" : "nscf";
-        SCOPED_TRACE(solver);
-        write_input(solver, calculation);
-        ModuleIO::ReadInput reader(0);
-        reader.check_ntype_flag = false;
-        Parameter input;
-        reader.read_parameters(input, filename);
-        EXPECT_EQ(input.inp.ks_solver, solver);
-        EXPECT_EQ(input.inp.calculation, calculation);
-        EXPECT_EQ(input.inp.ppcg_rr_step, 1);
+        for (const std::string solver : {"ppcg", "cg", "dav", "dav_subspace"})
+        {
+            SCOPED_TRACE(calculation);
+            SCOPED_TRACE(solver);
+            write_input(solver, calculation);
+            ModuleIO::ReadInput reader(0);
+            reader.check_ntype_flag = false;
+            Parameter input;
+            reader.read_parameters(input, filename);
+            EXPECT_EQ(input.inp.ks_solver, solver);
+            EXPECT_EQ(input.inp.calculation, calculation);
+            EXPECT_EQ(input.inp.ppcg_rr_step, 1);
+        }
     }
 }
 

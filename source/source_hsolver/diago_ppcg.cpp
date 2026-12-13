@@ -380,4 +380,37 @@ template double DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::diag(
     const double *prec);
 #endif
 
+#ifdef __ROCM
+// No PPCG ROCm kernels are provided. Keep CPU PPCG available in ROCm builds;
+// reject a direct GPU call even when it bypasses INPUT validation.
+template <>
+double DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::diag(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &,
+    int,
+    int,
+    int,
+    std::complex<float> *,
+    float *,
+    const std::vector<double> &,
+    const float *)
+{
+    throw std::invalid_argument("GPU PPCG requires a CUDA build.");
+}
+
+template <>
+double DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::diag(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &,
+    int,
+    int,
+    int,
+    std::complex<double> *,
+    double *,
+    const std::vector<double> &,
+    const double *)
+{
+    throw std::invalid_argument("GPU PPCG requires a CUDA build.");
+}
+
+#endif
+
 } // namespace hsolver

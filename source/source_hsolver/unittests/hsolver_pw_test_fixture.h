@@ -51,7 +51,10 @@ class IdentityHSOperator : public hsolver::HSOperator<T, base_device::DEVICE_CPU
 class DiagonalHSOperator : public hsolver::HSOperator<std::complex<double>, base_device::DEVICE_CPU>
 {
   public:
-    explicit DiagonalHSOperator(const std::vector<double> &diagonal) : diagonal_(diagonal) {}
+    DiagonalHSOperator(const std::vector<double> &diagonal, const std::vector<double> &overlap)
+        : diagonal_(diagonal), overlap_(overlap)
+    {
+    }
 
     void update_k(const int ik) override {}
 
@@ -65,7 +68,7 @@ class DiagonalHSOperator : public hsolver::HSOperator<std::complex<double>, base
         {
             for (int row = 0; row < ld; ++row)
             {
-                hx[row + column * ld] = diagonal_[row] * x[row + column * ld];
+                hx[row + column * ld] = diagonal_[row] * overlap_[row] * x[row + column * ld];
             }
         }
     }
@@ -76,13 +79,18 @@ class DiagonalHSOperator : public hsolver::HSOperator<std::complex<double>, base
         const int ld,
         const int nvec) const override
     {
-        const size_t count = static_cast<size_t>(ld) * nvec;
-        const std::complex<double> *end = x + count;
-        std::copy(x, end, sx);
+        for (int column = 0; column < nvec; ++column)
+        {
+            for (int row = 0; row < ld; ++row)
+            {
+                sx[row + column * ld] = overlap_[row] * x[row + column * ld];
+            }
+        }
     }
 
   private:
     std::vector<double> diagonal_;
+    std::vector<double> overlap_;
 };
 
 class TestHSolverPW : public ::testing::Test
@@ -119,10 +127,9 @@ class TestHSolverPW : public ::testing::Test
         psi::Psi<T, Device> &ps,
         std::vector<typename GetTypeReal<T>::type> &pre,
         typename GetTypeReal<T>::type *eig,
-        const int ntry,
-        std::ostream &log)
+        const int ntry)
     {
-        hs.hamiltSolvePsiK(op, ps, pre, eig, ntry, log);
+        hs.hamiltSolvePsiK(op, ps, pre, eig, ntry);
     }
 
     template <typename T, typename Device>
@@ -135,7 +142,7 @@ class TestHSolverPW : public ::testing::Test
         const std::string &calculation,
         const bool exact_vectors,
         const int iteration_budget,
-        std::ostream &log)
+        const bool generalized)
     {
         Input_para inp;
         inp.calculation = calculation;
@@ -143,14 +150,16 @@ class TestHSolverPW : public ::testing::Test
         inp.pw_diag_nmax = iteration_budget;
         hsolver::setup_diago_params_pw<std::complex<double>, base_device::DEVICE_CPU>(0, 1, 1.0e-12, inp);
         hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_CPU> hs(
-            &pwbk, calculation, "pw", "ppcg", false, 1, DiagoAssist::SCF_ITER, DiagoAssist::PW_DIAG_NMAX,
+            &pwbk, calculation, "pw", "ppcg", generalized, 1, DiagoAssist::SCF_ITER, DiagoAssist::PW_DIAG_NMAX,
             DiagoAssist::PW_DIAG_THR, DiagoAssist::need_subspace, 2, false, 1, 1, "hard", 0, 0);
         if (calculation != "nscf")
         {
             EXPECT_EQ(hs.diag_iter_max, iteration_budget);
         }
         const std::vector<double> diagonal = {1.0, 2.0, 4.0};
-        DiagonalHSOperator op(diagonal);
+        const std::vector<double> overlap =
+            generalized ? std::vector<double>{1.0, 2.0, 3.0} : std::vector<double>(3, 1.0);
+        DiagonalHSOperator op(diagonal, overlap);
         psi::Psi<std::complex<double>> ps;
         ps.resize(1, 2, 3);
         std::complex<double> *vectors = ps.get_pointer();
@@ -167,16 +176,35 @@ class TestHSolverPW : public ::testing::Test
         std::vector<double> preconditioner(3, 1.0);
         std::vector<double> eigenvalues(2, 0.0);
         set_ethr_band(hs, 2, 1.0e-12);
-        hamiltSolvePsiK(hs, op, ps, preconditioner, eigenvalues.data(), 1, log);
+        hamiltSolvePsiK(hs, op, ps, preconditioner, eigenvalues.data(), 1);
+        // Check the returned pairs against the analytical H and S independently.
+        for (int band = 0; band < 2; ++band)
+        {
+            double residual = 0.0;
+            for (int row = 0; row < 3; ++row)
+            {
+                residual += std::norm((diagonal[row] - eigenvalues[band]) * overlap[row] * vectors[row + 3 * band]);
+            }
+            EXPECT_LT(std::sqrt(residual), 1.0e-10);
+            for (int other = 0; other < 2; ++other)
+            {
+                std::complex<double> inner(0.0);
+                for (int row = 0; row < 3; ++row)
+                {
+                    inner += std::conj(vectors[row + 3 * other]) * overlap[row] * vectors[row + 3 * band];
+                }
+                const double expected = band == other ? 1.0 : 0.0;
+                EXPECT_NEAR(std::abs(inner - expected), 0.0, 1.0e-10);
+            }
+        }
         return eigenvalues;
     }
 
-    void run_ppcg_nscf_case(const bool exact_vectors, const int iteration_budget)
+    void run_ppcg_failure(const std::string &calculation)
     {
-        std::streambuf *error_buffer = std::cerr.rdbuf();
-        std::cout.rdbuf(error_buffer);
-        std::ostringstream log;
-        run_ppcg_dispatch("nscf", exact_vectors, iteration_budget, log);
+        std::cout.rdbuf(std::cerr.rdbuf());
+        run_ppcg_dispatch(calculation, false, 0, false);
+        std::exit(0);
     }
 
     ModulePW::PW_Basis_K pwbk;
@@ -260,8 +288,7 @@ class TestHSolverPW : public ::testing::Test
         const hsolver::HSOperator<C> &op = dependent ? hamilt_test_d : diagonal;
         hsolver::HSolverPW<C> solver(
             &pwbk, calculation, "pw", "lobpcg", false, 1, 1, 1, 1e-12, false, 4, false, 4, 1, "hard", 0, 0);
-        std::ostringstream log;
-        hamiltSolvePsiK(solver, op, ps, prec, eig.data(), 1, log);
+        hamiltSolvePsiK(solver, op, ps, prec, eig.data(), 1);
         std::exit(0);
     }
 
