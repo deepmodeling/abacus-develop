@@ -133,9 +133,10 @@ std::complex<double>* Structure_Factor::get_sk(int ik, int it, int ia, ModulePW:
 namespace
 {
 // Independent oracle re-implementing the counter-based hash used by
-// psi_base::random_t, so tests can assert exact coefficient values and
-// thereby prove each coefficient depends only on (seed, global k-point
-// index, band, polarization, wrapped G-vector integer coordinates).
+// psi_base::random_t on the default pw_seed = 0 path, so tests can assert
+// exact coefficient values and thereby prove each coefficient depends only
+// on (seed, global k-point index, band, polarization, wrapped G-vector
+// integer coordinates).
 uint64_t oracle_mix64(uint64_t key)
 {
     key += 0x9E3779B97F4A7C15ULL;
@@ -504,6 +505,8 @@ TEST_F(PsiIntializerUnitTest, CastToT)
 
 TEST_F(PsiIntializerUnitTest, CalPsigRandom)
 {
+    // the counter-based (hash) generator is used for the default pw_seed = 0
+    this->random_seed = 0;
     this->psi_init = new psi_init_random<std::complex<double>>();
     this->psi_init->initialize(this->p_sf,
                                this->p_pw_wfc,
@@ -519,9 +522,47 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandom)
     psi::Psi<std::complex<double>>* psi = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
     this->psi_init->init_psig(psi->get_pointer(), 0);
     // reference value produced by the counter-based (hash) random generator:
-    // coefficient of (pw_seed=1, iktot=0, band=0, ipol=0, G=(0,0,0)), gk2=0
-    EXPECT_NEAR(-0.46979692598837153, psi->operator()(0, 0, 0).real(), 1e-12);
+    // coefficient of (pw_seed=0, iktot=0, band=0, ipol=0, G=(0,0,0)), gk2=0
+    EXPECT_NEAR(-0.07771228930698396, psi->operator()(0, 0, 0).real(), 1e-12);
     delete psi;
+}
+
+TEST_F(PsiIntializerUnitTest, CalPsigRandomSeedOneLegacy)
+{
+    // an explicit pw_seed > 0 keeps the legacy seeded generator: results must
+    // be deterministic across calls and non-zero (regression coverage for the
+    // byte-compatible legacy path; exact values are covered by the
+    // integration reference data of seeded tests)
+    this->random_seed = 1;
+    this->psi_init = new psi_init_random<std::complex<double>>();
+    this->psi_init->initialize(this->p_sf,
+                               this->p_pw_wfc,
+                               this->p_ucell,
+                               this->ik2iktot_,
+                               this->random_seed,
+                               0,
+                               this->npol_,
+                               this->nbands_);
+    this->psi_init->tabulate();
+    const int nbands_start = this->psi_init->nbands_start();
+    const int nbasis = this->p_pw_wfc->npwk_max * this->npol_;
+    psi::Psi<std::complex<double>>* psi_first
+        = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
+    this->psi_init->init_psig(psi_first->get_pointer(), 0);
+    psi::Psi<std::complex<double>>* psi_second
+        = new psi::Psi<std::complex<double>>(1, nbands_start, nbasis, nbasis, true);
+    this->psi_init->init_psig(psi_second->get_pointer(), 0);
+    bool all_equal = true;
+    bool any_nonzero = false;
+    for (int ib = 0; ib < nbasis; ++ib)
+    {
+        all_equal = all_equal && (psi_first->operator()(0, 0, ib) == psi_second->operator()(0, 0, ib));
+        any_nonzero = any_nonzero || (std::abs(psi_first->operator()(0, 0, ib)) > 0.0);
+    }
+    EXPECT_TRUE(all_equal);
+    EXPECT_TRUE(any_nonzero);
+    delete psi_first;
+    delete psi_second;
 }
 
 TEST_F(PsiIntializerUnitTest, CalPsigRandomWrappedCoordinates)
@@ -538,6 +579,8 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandomWrappedCoordinates)
                                                      {-1, 0, 0},
                                                      {0, -1, 0},
                                                      {0, -1, -1}}};
+    // the hash oracle below describes the default pw_seed = 0 generator
+    this->random_seed = 0;
     this->setup_pw_grid(coords);
     this->psi_init = new psi_init_random<std::complex<double>>();
     this->psi_init->initialize(this->p_sf,
@@ -575,6 +618,8 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandomOrderingInvariant)
     // coefficients for identical coordinates.
     const std::vector<std::array<int, 3>> coords_a = {{{0, 0, 0}, {0, 0, 1}, {0, 0, -1}}};
     const std::vector<std::array<int, 3>> coords_b = {{{0, 0, -1}, {0, 0, 1}, {0, 0, 0}}};
+    // the layout-invariant hash generator is the default pw_seed = 0 path
+    this->random_seed = 0;
     std::vector<std::complex<double>> coeff_a;
     std::vector<std::complex<double>> coeff_b;
     const std::vector<std::array<int, 3>>* grids[2] = {&coords_a, &coords_b};
@@ -653,6 +698,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandomNpol2)
 {
     // npol = 2 must draw independent hashes for the two polarization
     // components of the same band.
+    this->random_seed = 0;
     this->nspin_ = 4;
     this->npol_ = 2;
     this->psi_init = new psi_init_random<std::complex<double>>();
