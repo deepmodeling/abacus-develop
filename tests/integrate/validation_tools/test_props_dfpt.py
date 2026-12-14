@@ -159,34 +159,32 @@ class DFPTFrequencyCollectorTest(unittest.TestCase):
 
 
 class DFPTComponentCollectorTest(unittest.TestCase):
-    # One atom suffices to distinguish a Hermitian matrix from its isospectral conjugate.
-    dyn = ("Dynamical matrix file\nABACUS DFPT output\n1 1 0 1 0 0 0 0 0\n"
-           "Basis vectors\n1 0 0\n0 1 0\n0 0 1\n1 'Si' 20\n1 1 0 0 0\n"
-           "Dynamical  Matrix in cartesian axes\nq = ( 0 0 0 )\n1 1\n"
-           "1 0 0 0.2 0 0\n0 -0.2 2 0 0 0\n0 0 0 0 3 0\n"
-           "Dielectric Tensor:\n2 0 0\n0 2 0\n0 0 2\n"
-           "Effective Charges E-U: Z_{alpha}{s,beta}\natom # 1\n1 0 0\n0 1 0\n0 0 1\n")
-    log = (LOG_HEADER.replace("Si      2", "Si      1") + "".join(GOOD_FREQ_BLOCK.splitlines(True)[:4])
-           + "DFPT_Write_Dyn: wrote OUT.autotest//dyn.q0\n"
-           "DFPT displacement orbit iter=1\nDFPT efield orbit iter=1\n")
-    scf = "#SCF IS CONVERGED#\nnkstot = 2\nNumber of irreducible k-points = 1\n"
+    # Conjugating this Hermitian matrix changes its entries but preserves its spectrum.
+    dyn = ("Dynamical matrix file\nABACUS DFPT output\n1 1 0 1 0 0 0 0 0\nBasis vectors\n"
+           "1 0 0\n0 1 0\n0 0 1\n1 'Si' 20\n1 1 0 0 0\nDynamical  Matrix in cartesian axes\n"
+           "q = ( 0 0 0 )\n1 1\n1 0 0 0.2 0 0\n0 -0.2 2 0 0 0\n0 0 0 0 3 0\n"
+           "Dielectric Tensor:\n2 0 0\n0 2 0\n0 0 2\nEffective Charges E-U: Z_{alpha}{s,beta}\n"
+           "atom # 1\n1 0 0\n0 1 0\n0 0 1\n")
 
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.case = Path(scratch.name)
-        (self.case / "OUT.autotest").mkdir()
-        self.files = {
-            "INPUT": "esolver_type dfpt\nsymmetry 1\ndfpt_compute_q0 true\n",
-            "log.txt": self.log, "OUT.autotest/dyn.q0": self.dyn,
-            "OUT.autotest/running_scf.log": self.scf, "OUT.autotest/warning.log": "",
-            "result.ref": "CompareDFPTMatrix_q0_pass 0\n",
-        }
+        self.out = self.case / "OUT.autotest"
+        self.out.mkdir()
+        (self.case / "INPUT").write_text("esolver_type dfpt\nsymmetry 1\ndfpt_compute_q0 true\n")
+        (self.case / "result.ref").write_text("CompareDFPTMatrix_q0_pass 0\n")
+        (self.case / "log.txt").write_text(
+            LOG_HEADER.replace("Si      2", "Si      1") + "".join(GOOD_FREQ_BLOCK.splitlines(True)[:4])
+            + "DFPT_Write_Dyn: wrote OUT.autotest//dyn.q0\nDFPT displacement orbit iter=1\nDFPT efield orbit iter=1\n")
+        (self.out / "running_scf.log").write_text("#SCF IS CONVERGED#\nnkstot = 2\nNumber of irreducible k-points = 1\n")
+        (self.out / "warning.log").touch()
+        (self.out / "dyn.q0").write_text(self.dyn)
         geometry = ("ntype 1\nnat 1\nalat_bohr 1\nlattice 1 1 0 0\nlattice 2 0 1 0\n"
                     "lattice 3 0 0 1\nspecies 1 Si 20\natom 1 1 0 0 0\nq_2pi_over_alat 0 0 0\n")
         tables = dict(geometry=geometry, force_constants="", dielectric="", born="")
-        for i in (1, 2, 3):
-            for j in (1, 2, 3):
+        for i in range(1, 4):
+            for j in range(1, 4):
                 imag = {(1, 2): 0.2, (2, 1): -0.2}.get((i, j), 0)
                 tables["force_constants"] += f"1 {i} 1 {j} {i if i == j else 0} {imag}\n"
                 tables["dielectric"] += f"{i} {j} {2 if i == j else 0}\n"
@@ -194,64 +192,57 @@ class DFPTComponentCollectorTest(unittest.TestCase):
         for name, rows in tables.items():
             (self.case / f"dfpt_{name}.q0.ref").write_text(f"# {name}\n# columns\n" + rows)
 
-    def collect(self, change=None, dest="result.out"):
-        files = self.files.copy()
-        if change:
-            name, old, new = change
-            self.assertIn(old, files[name])
-            files[name] = files[name].replace(old, new, 1)
-        for name, text in files.items():
-            (self.case / name).write_text(text)
+    def collect(self, dest="result.out"):
         command = ('source "$1"; source "$2"; esolver_type=dfpt; '
-                   'props_result_file="$3"; > "$props_result_file"; run_dfpt_props log.txt')
-        result = subprocess.run(
+                   'props_result_file="$3"; > "$3"; run_dfpt_props log.txt')
+        return subprocess.run(
             ["bash", "-c", command, "test", TOOLS / "props_common.sh", TOOLS / "props_dfpt.sh", dest],
             cwd=self.case, capture_output=True, text=True)
-        path = self.case / dest
-        return result, path.read_text() if path.exists() else ""
 
     def test_complete_polar_output(self):
-        result, text = self.collect()
+        result = self.collect()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(text.count("_pass 0"), 4)
+        self.assertEqual((self.case / "result.out").read_text().count("_pass 0"), 4)
 
     def test_component_changes(self):
         for key, old, new in (
-            ("Matrix", "0.2 0 0\n0 -0.2", "-0.2 0 0\n0 0.2"),
-            ("Matrix", "0 -0.2", "0 nan"),
-            ("Geometry", "'Si' 20", "'Si' 21"),
-            ("Geometry", "q = ( 0 0 0 )", "q = ( 0 0 1 )"),
-            ("Dielectric", "0 2 0\n", "0 2 0.1\n"),
-            ("Born", "atom # 1\n1", "atom # 1\n-1"),
+            ("Matrix", "0.2 0 0\n0 -0.2", "-0.2 0 0\n0 0.2"), ("Matrix", "0 -0.2", "0 nan"),
+            ("Geometry", "'Si' 20", "'Si' 21"), ("Geometry", "q = ( 0 0 0 )", "q = ( 0 0 1 )"),
+            ("Dielectric", "0 2 0\n", "0 2 0.1\n"), ("Born", "atom # 1\n1", "atom # 1\n-1"),
         ):
             with self.subTest(old=old):
-                _, text = self.collect(("OUT.autotest/dyn.q0", old, new))
-                self.assertIn(f"CompareDFPT{key}_q0_pass 1", text)
+                (self.out / "dyn.q0").write_text(self.dyn.replace(old, new, 1))
+                result = self.collect()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"CompareDFPT{key}_q0_pass 1", (self.case / "result.out").read_text())
 
     def test_incomplete_run_or_invalid_layout(self):
-        dyn, scf = "OUT.autotest/dyn.q0", "OUT.autotest/running_scf.log"
-        for change in (
+        dyn, log, scf = self.out / "dyn.q0", self.case / "log.txt", self.out / "running_scf.log"
+        for path, old, new in (
             (dyn, "0 0 0 0 3 0\n", ""), (dyn, "\n1 1\n", "\n1 1\n1 1\n"),
             (dyn, "Effective Charges", "Missing"), (dyn, self.dyn, self.dyn + "extra\n"),
-            ("log.txt", "DFPT_Write_Dyn", ""), ("log.txt", "OUT.autotest", "old"),
-            ("log.txt", "DFPT efield", ""), ("log.txt", "DFPT displacement", ""),
+            (log, "DFPT_Write_Dyn", ""), (log, "OUT.autotest", "old"),
+            (log, "DFPT efield", ""), (log, "DFPT displacement", ""),
             (scf, "#SCF IS CONVERGED#", ""), (scf, "nkstot = 2", "nkstot = 1"),
-            ("OUT.autotest/warning.log", "", "DFPT disp NOT converged"),
-            ("INPUT", "symmetry", "dfpt_loto true\nsymmetry"),
+            (self.out / "warning.log", "", "DFPT disp NOT converged"),
+            (self.case / "INPUT", "symmetry", "dfpt_loto true\nsymmetry"),
         ):
-            with self.subTest(change=change):
-                result, _ = self.collect(change, "result.ref.new")
+            with self.subTest(path=path.name, old=old):
+                text = path.read_text()
+                self.assertIn(old, text)
+                path.write_text(text.replace(old, new, 1))
+                result = self.collect("result.ref.new")
+                path.write_text(text)
                 self.assertNotEqual(result.returncode, 0)
 
     def test_missing_tables_cannot_disable_comparison(self):
         for path in self.case.glob("dfpt_*.ref"):
             path.unlink()
-        result, _ = self.collect()
-        self.assertNotEqual(result.returncode, 0)
+        self.assertNotEqual(self.collect().returncode, 0)
 
     def test_failed_comparison_cannot_become_a_reference(self):
-        result, _ = self.collect(("OUT.autotest/dyn.q0", "0 -0.2", "0 0.2"), "result.ref.new")
-        self.assertNotEqual(result.returncode, 0)
+        (self.out / "dyn.q0").write_text(self.dyn.replace("0 -0.2", "0 0.2"))
+        self.assertNotEqual(self.collect("result.ref.new").returncode, 0)
         self.assertFalse((self.case / "result.ref.new").exists())
 
 

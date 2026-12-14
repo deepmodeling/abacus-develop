@@ -126,9 +126,9 @@ run_dfpt_props() {
     return 0
   fi
 
-  # Read the writer's ordered blocks once. CompareFile handles the values,
-  # signs, indices and dimensions against the independent full-list tables.
+  # Extract the ordered dyn blocks. CompareFile checks the signed components.
   python3 - "$dfpt_log" "$props_result_file" <<'PY' || return 1
+from collections import Counter
 from pathlib import Path
 import os
 import re
@@ -158,104 +158,89 @@ if inputs.get('symmetry') == '1' or 'nksibzref ' in ref:
             (not polar or 'DFPT efield orbit iter=' in log), 'missing coupled response')
 
 written = {os.path.abspath(p) for p in re.findall(r'DFPT_Write_Dyn: wrote (\S+)', log)}
-qs = set(re.findall(r'^dfpt_freq_q(\d+)_m0 ', props, re.M))
-expected = set(re.findall(r'^CompareDFPT\w+_q(\d+)_pass', ref, re.M))
-for path in Path('.').glob('dfpt_*.q*.ref'):
-    match = re.fullmatch(r'dfpt_(geometry|force_constants|dielectric|born)\.q(\d+)\.ref', path.name)
-    require(match, 'unknown reference ' + path.name)
-    expected.add(match[2])
-require(qs == expected, 'reference and frequency q sets differ')
+refs = set(Path('.').glob('dfpt_*.q*.ref'))
+modes = Counter(re.findall(r'^dfpt_freq_q(\d+)_m\d+ ', props, re.M))
+require(set(re.findall(r'^CompareDFPT\w+_q(\d+)_pass', ref, re.M)) <= modes.keys(), 'missing q point')
 
-def read_dyn(iq):
-    path = out / f'dyn.q{iq}'
-    require(not path.is_symlink() and path.is_file() and os.path.abspath(path) in written,
-            'missing current write to ' + str(path))
-    lines = iter(' '.join(line.split()) for line in path.read_text().splitlines() if line.strip())
+def collect(path, iq, nmodes):
+    require(path.is_file() and not path.is_symlink() and os.path.abspath(path) in written,
+            f'{path}: missing current write')
+    lines = (' '.join(s.split()) for s in path.read_text().splitlines() if s.strip())
 
-    def take():
-        return next(lines, '')
-
-    def expect(label):
-        require(take() == label, f'{path}: expected {label}')
+    def take(block, *, exact=False):
+        line = next(lines, '')
+        require(line and (not exact or line == block), f'{path}: expected {block}')
+        return line
 
     def tensor(indices, width=1):
         for i in range(1, 4):
-            values = take().split()
-            require(len(values) == 3 * width, f'{path}: malformed tensor row')
+            row = take(f'tensor row {i}').split()
+            require(len(row) == 3 * width, f'{path}: malformed tensor row {i}')
             for j in range(3):
-                start = width * j
-                yield indices.format(i, j + 1) + ' ' + ' '.join(values[start:start + width])
+                yield indices.format(i, j + 1) + ' ' + ' '.join(row[j * width:(j + 1) * width])
 
-    expect('Dynamical matrix file')
-    require(take().startswith('ABACUS DFPT output'), 'unknown dyn format')
-    header = take().split()
-    require(len(header) == 9 and header[2] == '0' and float(header[3]) > 0
-            and all(float(x) == 0 for x in header[4:]), 'expected explicit cell')
+    take('Dynamical matrix file', exact=True)
+    require(take('title').startswith('ABACUS DFPT output'), f'{path}: unknown dyn format')
+    header = take('cell header').split()
+    require(len(header) == 9 and header[2] == '0' and float(header[3]) > 0 and not any(map(float, header[4:])),
+            f'{path}: expected explicit cell')
     ntype, nat = map(int, header[:2])
-    modes = re.findall(fr'^dfpt_freq_q{iq}_m\d+ ', props, re.M)
-    require(0 < ntype <= nat and len(modes) == 3 * nat, 'dyn and spectrum dimensions differ')
-    geometry = [f'ntype {ntype}', f'nat {nat}', 'alat_bohr ' + header[3]]
-    expect('Basis vectors')
-    geometry.extend(f'lattice {i} {take()}' for i in range(1, 4))
-    geometry.extend('species ' + take().replace("'", '') for _ in range(ntype))
-    geometry.extend('atom ' + take() for _ in range(nat))
-    expect('Dynamical Matrix in cartesian axes')
-    q = re.fullmatch(r'q\s*=\s*\(([^)]+)\)', take())
-    require(q and len(q[1].split()) == 3, 'missing Cartesian q')
-    geometry.append('q_2pi_over_alat ' + q[1].strip())
-    data = {'geometry': geometry, 'force_constants': []}
+    require(0 < ntype <= nat and nmodes == 3 * nat, f'{path}: dyn and spectrum dimensions differ')
     atoms = range(1, nat + 1)
+    take('Basis vectors', exact=True)
+    geometry = [f'ntype {ntype}', f'nat {nat}', 'alat_bohr ' + header[3]]
+    geometry.extend(f'lattice {i} ' + take('lattice vector') for i in range(1, 4))
+    geometry.extend('species ' + take('species').replace("'", '') for _ in range(ntype))
+    geometry.extend('atom ' + take('atom') for _ in atoms)
+    take('Dynamical Matrix in cartesian axes', exact=True)
+    q = re.fullmatch(r'q\s*=\s*\(([^)]+)\)', take('Cartesian q'))
+    require(q and len(q[1].split()) == 3, f'{path}: invalid Cartesian q')
+    geometry.append('q_2pi_over_alat ' + q[1].strip())
+    data = dict(geometry=geometry, force_constants=[])
     for a in atoms:
         for b in atoms:
-            expect(f'{a} {b}')
+            take(f'{a} {b}', exact=True)
             data['force_constants'].extend(tensor(f'{a} {{}} {b} {{}}', width=2))
 
     gamma = max(abs(float(v)) for v in q[1].split()) < 1e-8
-    if gamma and loto:
-        require(f'dfpt_loto_q{iq}_m0 ' in props, 'missing requested LO-TO spectrum')
-    section = take()
-    if section or (gamma and (polar or loto)) or re.search(fr'^CompareDFPT(?:Dielectric|Born)_q{iq}_', ref, re.M):
-        require(section == 'Dielectric Tensor:', 'missing dielectric tensor')
+    require(not (gamma and loto) or f'dfpt_loto_q{iq}_m0 ' in props, f'{path}: missing LO-TO spectrum')
+    section = next(lines, '')
+    if section or (gamma and (polar or loto)) or re.search(fr'^CompareDFPT(Dielectric|Born)_q{iq}_', ref, re.M):
+        require(section == 'Dielectric Tensor:', f'{path}: missing dielectric tensor')
         data.update(dielectric=list(tensor('{} {}')), born=[])
-        expect('Effective Charges E-U: Z_{alpha}{s,beta}')
+        take('Effective Charges E-U: Z_{alpha}{s,beta}', exact=True)
         for a in atoms:
-            expect(f'atom # {a}')
+            take(f'atom # {a}', exact=True)
             data['born'].extend(tensor(f'{a} {{}} {{}}'))
-        require(not take(), 'unexpected trailing dyn data')
-    return data
+        require(not next(lines, ''), f'{path}: unexpected trailing data')
 
-for iq in sorted(qs):
-    tables = read_dyn(iq)
-    files = {f'dfpt_{kind}.q{iq}.ref' for kind in tables}
-    require(files == {p.name for p in Path('.').glob(f'dfpt_*.q{iq}.ref')}, 'missing or extra component table')
-    for kind, rows in tables.items():
-        stem = f'dfpt_{kind}.q{iq}'
-        # Carry over descriptive comments only. All data come from this run.
-        comments = [s for s in Path(stem + '.ref').read_text().splitlines() if s.startswith('#')]
-        (out / (stem + '.out')).write_text('\n'.join(comments + rows) + '\n')
+    for kind, rows in data.items():
+        table = Path(f'dfpt_{kind}.q{iq}.ref')
+        require(table in refs, f'missing {table}')
+        refs.remove(table)
+        comments = [s for s in table.read_text().splitlines() if s.startswith('#')]
+        (out / (table.stem + '.out')).write_text('\n'.join(comments + rows) + '\n')
+
+for iq, count in sorted(modes.items()):
+    path = out / f'dyn.q{iq}'
+    try:
+        collect(path, iq, count)
+    except (OSError, ValueError) as error:
+        sys.exit(f'{path}: {error}')
+require(not refs, f'unexpected references: {sorted(map(str, refs))}')
 PY
 
-  local ref stem key
-  local -a options
+  local ref stem
+  local -a comparison
   for ref in dfpt_*.q*.ref; do
     stem=${ref%.ref}
-    options=()
     case "$stem" in
-      dfpt_geometry.*) key=Geometry ;;
-      dfpt_force_constants.*)
-        key=Matrix
-        options=(-col-tol 5 2e-7 1e-7 -col-tol 6 2e-7 1e-7)
-        ;;
-      dfpt_dielectric.*)
-        key=Dielectric
-        options=(-col-tol 3 2e-6 1e-6)
-        ;;
-      dfpt_born.*)
-        key=Born
-        options=(-col-tol 4 2e-6 1e-6)
-        ;;
+      dfpt_geometry.*) comparison=(Geometry) ;;
+      dfpt_force_constants.*) comparison=(Matrix -col-tol 5 2e-7 1e-7 -col-tol 6 2e-7 1e-7) ;;
+      dfpt_dielectric.*) comparison=(Dielectric -col-tol 3 2e-6 1e-6) ;;
+      dfpt_born.*) comparison=(Born -col-tol 4 2e-6 1e-6) ;;
     esac
-    record_compare_result "$props_result_file" "CompareDFPT${key}_${stem##*.}_pass" \
-      "$ref" "OUT.autotest/$stem.out" 8 0 1 "" "${options[@]}"
+    record_compare_result "$props_result_file" "CompareDFPT${comparison[0]}_${stem##*.}_pass" \
+      "$ref" "OUT.autotest/$stem.out" 8 0 1 "" "${comparison[@]:1}"
   done
 }
