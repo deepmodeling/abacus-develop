@@ -1,19 +1,40 @@
-#ifndef CAL_VEC_NORM_OP_H
-#define CAL_VEC_NORM_OP_H
-#include "source_base/macros.h"
+#ifndef EXX_CAL_ENERGY_OP_H_
+#define EXX_CAL_ENERGY_OP_H_
+
+#include "source_base/module_device/types.h"
+
+#include <complex>
+
 namespace hamilt
 {
-template <typename T, typename Device>
-struct exx_cal_energy_op
+//! Accumulate the G-space exchange energy of one source into each target band.
+template <typename Real, typename Device>
+class exx_cal_energy_op
 {
-
-    using FPTYPE = typename GetTypeReal<T>::type;
-    FPTYPE operator()(
-        const T *den,
-        const FPTYPE *pot,
-        FPTYPE scala,
-        int npw);
+  public:
+    void operator()(
+        const int nbands,
+        const int npw,
+        const std::complex<Real> *density,
+        const Real *pot,
+        const double weight,
+        double *energy) const;
 };
 
+#if defined(__CUDA) || defined(__ROCM)
+template <typename Real>
+class exx_cal_energy_op<Real, base_device::DEVICE_GPU>
+{
+  public:
+    void operator()(
+        const int nbands,
+        const int npw,
+        const std::complex<Real> *density,
+        const Real *pot,
+        const double weight,
+        double *energy) const;
+};
+#endif
 } // namespace hamilt
-#endif // CAL_VEC_NORM_OP_H
+
+#endif // EXX_CAL_ENERGY_OP_H_
