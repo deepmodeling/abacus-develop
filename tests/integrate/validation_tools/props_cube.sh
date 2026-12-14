@@ -289,11 +289,11 @@ run_cube_tail_props() {
       exit 1
     else
       for cube in $cubefiles; do
-        if [[ "$cube" =~ ^wfi[0-9]+s[0-9]+(k[0-9]+)?re[.]cube$ ]]; then
+        if [[ "$cube" =~ ^wfi[0-9]+k[0-9]+s[0-9]+_re[.]cube$ ]]; then
           wavefunction_re_files+=("$cube")
           continue
         fi
-        if [[ "$cube" =~ ^wfi[0-9]+s[0-9]+(k[0-9]+)?im[.]cube$ ]]; then
+        if [[ "$cube" =~ ^wfi[0-9]+k[0-9]+s[0-9]+_im[.]cube$ ]]; then
           continue
         fi
         total_chg=$(python3 "$CUBE_TOOL" integrate "OUT.autotest/$cube")
@@ -302,23 +302,23 @@ run_cube_tail_props() {
     fi
 
     for cube in "${wavefunction_re_files[@]}"; do
-      if [[ "$cube" =~ ^wfi([0-9]+)s([0-9]+)(k[0-9]+)?re[.]cube$ ]]; then
+      if [[ "$cube" =~ ^wfi([0-9]+)k([0-9]+)s([0-9]+)_re[.]cube$ ]]; then
         band=${BASH_REMATCH[1]}
-        spin=${BASH_REMATCH[2]}
-        kpoint=${BASH_REMATCH[3]}
-        state_prefix=${cube%re.cube}
+        kpoint=${BASH_REMATCH[2]}
+        spin=${BASH_REMATCH[3]}
+        state_prefix=${cube%_re.cube}
         fingerprint_args=(
           "OUT.autotest/$cube"
-          "OUT.autotest/${state_prefix}im.cube"
+          "OUT.autotest/${state_prefix}_im.cube"
         )
         if [ "$nspin" = "4" ]; then
           if [ "$spin" != "1" ]; then
             continue
           fi
-          lower_prefix="wfi${band}s2${kpoint}"
+          lower_prefix="wfi${band}${kpoint}s2"
           fingerprint_args+=(
-            "OUT.autotest/${lower_prefix}re.cube"
-            "OUT.autotest/${lower_prefix}im.cube"
+            "OUT.autotest/${lower_prefix}_re.cube"
+            "OUT.autotest/${lower_prefix}_im.cube"
           )
           result_prefix="wfi${band}${kpoint}_spinor_wfc_fp"
         else

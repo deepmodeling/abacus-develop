@@ -1,6 +1,7 @@
 #include "sto_dos.h"
 
 #include "source_base/fs_compat.h"
+#include "source_base/module_out/filename.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -250,12 +251,11 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
         }
         // Modes 0 and 1 reuse the fixed name (this final-only output writes once),
         // while mode 2 embeds the ionic step like the other DOS files.
-        std::string dosfile = out_dir + "dos_sdft";
-        if (out_app_flag == 2)
-        {
-            dosfile += "g" + std::to_string(istep + 1);
-        }
-        dosfile += ".txt";
+        const std::vector<int> no_k;
+        const std::string dosfile = ModuleIO::filename_output(
+            out_dir, "dos", "", /*ik_local=*/-1, no_k, /*nspin=*/1, /*nkstot=*/1,
+            /*out_type=*/1, out_app_flag, /*gamma_only=*/false, istep, /*iter=*/-1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"sdft", /*spin=*/0);
         ofsdos.open(dosfile.c_str());
         if (!ofsdos.is_open())
         {

@@ -21,7 +21,7 @@ namespace ModuleIO
  *             + [_variant]
  *             + [_re|_im]
  *             + [_basis]
- *             + {".txt"|".dat"}
+ *             + {".txt"|".dat"|".cube"}
  *
  * A block whose value is empty is omitted as a whole. All parameters are
  * mandatory: pass "" / -1 / 0 / false for the blocks that do not apply, so
@@ -35,7 +35,7 @@ namespace ModuleIO
  * @param ik2iktot map from the pool-local k index to the global k index
  * @param nspin number of spin channels: 1, 2 or 4
  * @param nkstot number of total k points (spin copies included)
- * @param out_type 1 for .txt, 2 for .dat
+ * @param out_type 1 for .txt, 2 for .dat, 3 for .cube
  * @param out_app_flag 0=fixed name overwritten at each write; 1=fixed name appended;
  *                     2=per-step name carrying the g{step} and e{iter} blocks
  * @param gamma_only gamma_only algorithm or not

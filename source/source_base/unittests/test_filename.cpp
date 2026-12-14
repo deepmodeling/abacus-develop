@@ -190,4 +190,24 @@ TEST_F(FilenameOutputTest, VxcMoMode2EmbedsStep)
     EXPECT_EQ(fn, "OUT.test/vxcmok1s1g2_nao.txt");
 }
 
+// ---------------------------------------------------------------------------
+// Real-space cube output: band index and re/im component.
+// ---------------------------------------------------------------------------
+TEST_F(FilenameOutputTest, CubeBandAndComponent)
+{
+    const std::string fn_spin1 = filename_output(
+        dir, "wf", "", ik_local, ik2iktot, /*nspin=*/1, nkstot,
+        /*out_type=*/3, /*out_app_flag=*/0, /*gamma_only=*/false,
+        /*istep=*/-1, /*iter=*/-1,
+        /*band=*/2, /*component=*/"re", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+    EXPECT_EQ(fn_spin1, "OUT.test/wfi2k1_re.cube");
+
+    const std::string fn_spin2 = filename_output(
+        dir, "wf", "", ik_local, ik2iktot, /*nspin=*/2, nkstot,
+        /*out_type=*/3, /*out_app_flag=*/0, /*gamma_only=*/false,
+        /*istep=*/-1, /*iter=*/-1,
+        /*band=*/1, /*component=*/"im", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+    EXPECT_EQ(fn_spin2, "OUT.test/wfi1k1s1_im.cube");
+}
+
 #endif // TEST_FILENAME_CPP
