@@ -3,8 +3,7 @@ suffix PBE
 calculation scf
 basis_type lcao
 dft_functional PBE
-ks_solver lapack
-kpar 2
+ks_solver scalapack_gvx
 gamma_only 0
 symmetry -1
 nbands 6
@@ -18,4 +17,4 @@ mixing_beta 0.4
 init_chg atomic
 pseudo_dir ../../PP_ORB/tb09_si_fit
 orbital_dir ../../PP_ORB
-out_dmr 1 14
+out_dmr 1 8
