@@ -88,7 +88,7 @@ void ESolver_BSE<T, TR>::before_all_runners(BaseCell &basecell, const Input_para
 
     this->pgrid().init(
         this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz, this->pw_rho->nplane, this->pw_rho->nrxx,
-        this->pw_big->nbz, this->pw_big->bz, GlobalV::NPROC);
+        this->pw_big->nbz, this->pw_big->bz, GlobalV::NPROC, inp.kpar);
 
     // search adjacent atoms and init Gint
     double search_radius = -1.0;
