@@ -4,8 +4,32 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 
+#include <algorithm>
+
 namespace Conv_Coulomb_Pot_K
 {
+    double spencer_support_radius(const CoulombParam& coulomb_param)
+    {
+        const CoulombParam::const_iterator fock = coulomb_param.find(Coulomb_Type::Fock);
+        if (coulomb_param.size() != 1 || fock == coulomb_param.end())
+        {
+            return 0.0;
+        }
+
+        double radius = 0.0;
+        for (const std::map<std::string, std::string>& term : fock->second)
+        {
+            const std::string& correction = term.at("singularity_correction");
+            if (correction != "spencer" && correction != "revised_spencer")
+            {
+                return 0.0;
+            }
+            const double term_radius = std::stod(term.at("Rcut"));
+            radius = std::max(radius, term_radius);
+        }
+        return radius;
+    }
+
     std::vector<double> cal_psi_fock_limits(
         const std::vector<double> & psif)
     {

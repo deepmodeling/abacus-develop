@@ -296,25 +296,19 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     hamilt::HamiltLCAO<TK, TR>* p_ham_deepks = p_hamilt;
     LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
-    deepks_interface.out_deepks_labels(pelec->f_en.etot,
-                                       kv.get_nks(),
-                                       ucell.nat,
-                                       PARAM.globalv.nlocal,
-                                       pelec->ekb,
-                                       kv.kvec_d,
-                                       kv.isk,
-                                       ucell,
-                                       orb,
-                                       gd,
-                                       &pv,
-                                       *psi,
-                                       dm,
-                                       p_ham_deepks,
-                                       -1,   // -1 when called in after scf
-                                       istep,
-                                       conv_esolver,
-                                       GlobalV::MY_RANK,
-                                       ofs_running);
+    if (inp.deepks_pair)
+    {
+        const DeePKS_domain::PairLabelStep step{-1, istep, conv_esolver, true};
+        deepks_interface.out_deepks_pair_labels(ucell, orb, pv, gd, kv, inp, step, GlobalV::MY_RANK, ofs_running);
+    }
+    else
+    {
+        deepks_interface.out_deepks_labels(
+            pelec->f_en.etot, kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk, ucell, orb,
+            gd, &pv, *psi, dm, p_ham_deepks,
+            -1, // -1 when called in after scf
+            istep, conv_esolver, GlobalV::MY_RANK, ofs_running);
+    }
 #endif
 
     //------------------------------------------------------------------
@@ -332,6 +326,23 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                             out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
                             global_mat_dir, pelec->eferm,
                             ofs_running);
+    }
+
+    //------------------------------------------------------------------
+    //! 7a.0) Output compact H(R) in text CSR format for DeepH
+    //------------------------------------------------------------------
+    if (inp.out_hsr[0] == 4)
+    {
+        // Mode-2 MAT/ subdirectory is created lazily at write time.
+        ModuleBase::ensure_directory(global_mat_dir);
+        const int precision = inp.out_hsr[1];
+        std::vector<hamilt::HContainer<TR>*> hr_vec = p_hamilt->getHR_vector();
+        const hamilt::HContainer<TR>* sr = p_hamilt->getSR();
+
+        ModuleIO::write_hsr_compact(hr_vec, sr, &ucell, precision,
+                                    my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
+                                    global_mat_dir, pelec->eferm,
+                                    ofs_running);
     }
 
     //------------------------------------------------------------------

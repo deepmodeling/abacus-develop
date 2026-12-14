@@ -43,16 +43,23 @@ class ReadRhogTest : public ::testing::Test
                                    -0.5, 0.5, 0.0);
     }
 
-    void setup_pw_basis()
+    void setup_pw_basis(const bool gamma_only = false, const bool full_pw = false, const int ngrid = 8)
     {
 #ifdef __MPI
         rhopw.initmpi(pw_world.size(), pw_world.rank(), pw_world.comm());
 #endif
+        // full_pw must be set before initgrids/initparameters so both the FFT
+        // layout and the plane-wave set follow it; it keeps every FFT grid
+        // point, including the Nyquist plane that a cutoff basis excludes.
+        rhopw.setfullpw(full_pw, 0);
         // Small, explicitly-sized FFT grid: avoids the expensive automatic
         // grid search in initgrids(lat0, latvec, ecut) while still providing
         // a few dozen planewaves for meaningful IO tests.
-        rhopw.initgrids(6.5, latvec(), 8, 8, 8);
-        rhopw.initparameters(false, 120);
+        rhopw.initgrids(6.5, latvec(), ngrid, ngrid, ngrid);
+        // For gamma_only=true the reduced FFT layout (fftnx = nx/2 + 1 with
+        // xprime=true) is built here; merely flipping the gamma_only flag
+        // afterwards would leave fftnx/fftny and all index maps unchanged.
+        rhopw.initparameters(gamma_only, 120);
         rhopw.setuptransform();
         rhopw.collect_local_pw();
     }
@@ -245,15 +252,16 @@ TEST_F(ReadRhogTest, NotFoundFile)
     std::remove("test_read_rhog.txt");
 }
 
-// Test the read_rhog function when gamma_only is inconsistent
+// Test the read_rhog function when gamma_only is inconsistent: the read now
+// succeeds and reconstructs the missing half sphere by conjugation
 TEST_F(ReadRhogTest, InconsistentGammaOnly)
 {
     setup_pw_basis();
-    fill_rhog(1);
+    fill_rhog(2);
 
-    // Self-generate a file with gamma_only=0, nspin=1.
+    // Self-generate a file with gamma_only=0, nspin=2.
     const std::string tmpfile = "test_rhog_gamma.dat";
-    bool write_result = module_charge::write_rhog(tmpfile, rhopw.gamma_only, &rhopw, 1, latvec(), rhog.data(), pw_world, nullptr);
+    bool write_result = module_charge::write_rhog(tmpfile, rhopw.gamma_only, &rhopw, 2, latvec(), rhog.data(), pw_world, nullptr);
     ASSERT_TRUE(write_result);
 
     // Flip gamma_only and shrink npwtot to trigger the warning branches.
@@ -265,14 +273,415 @@ TEST_F(ReadRhogTest, InconsistentGammaOnly)
     close_warning();
 
     std::string expected_content
-        = " module_charge::read_rhog  warning : some planewaves in file are not used\n module_charge::read_rhog  warning : some "
-          "spin channels in file are missing\n module_charge::read_rhog  warning : gamma_only read from file is "
-          "inconsistent with INPUT\n";
+        = " module_charge::read_rhog  warning : some planewaves in file are not used\n module_charge::read_rhog  warning : "
+          "gamma_only read from file is inconsistent with INPUT, the missing half sphere is filled by conjugation\n";
 
-    EXPECT_FALSE(result);
+    EXPECT_TRUE(result);
     EXPECT_EQ(read_warning_file("test_read_rhog.txt"), expected_content);
     std::remove(tmpfile.c_str());
     std::remove("test_read_rhog.txt");
+}
+
+// File stores the full G-sphere (gamma_only=0) while the current basis is
+// gamma_only: modes in the stored half sphere must be mapped onto the current
+// basis, either directly or through their conjugate partner. The basis here is
+// a real gamma_only PW_Basis, so its FFT layout is reduced (fftnx = nx/2 + 1)
+// and only the ix >= 0 half sphere is kept.
+TEST_F(ReadRhogTest, ReadFullSphereIntoGammaOnlyBasis)
+{
+    setup_pw_basis(true);
+    ASSERT_TRUE(rhopw.gamma_only);
+    ASSERT_LT(rhopw.fftnx, rhopw.nx); // reduced gamma_only FFT layout
+
+    // Hand-craft a full-sphere file with the Gamma point plus one pair of
+    // conjugate modes located in opposite half spheres. gdirect differs per
+    // rank and the file is written by rank 0, so rank 0 picks the probe mode
+    // once and broadcasts it to keep every rank on the same file content. On
+    // the gamma_only basis gdirect only holds ix >= 0 modes, so the probe has
+    // mx > 0; keeping mx <= nx/2 - 1 makes the wrapped -G index land outside
+    // the reduced grid, so only the guard, not a real mode, sees it.
+    int mx = 0;
+    int my = 0;
+    int mz = 0;
+    if (pw_world.rank() == 0)
+    {
+        for (int ig = 0; ig < rhopw.npw; ++ig)
+        {
+            const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+            if (gx != 0 && gx <= rhopw.nx / 2 - 1)
+            {
+                mx = gx;
+                my = static_cast<int>(rhopw.gdirect[ig].y);
+                mz = static_cast<int>(rhopw.gdirect[ig].z);
+                break;
+            }
+        }
+    }
+    Parallel::bcast_int(mx, pw_world);
+    Parallel::bcast_int(my, pw_world);
+    Parallel::bcast_int(mz, pw_world);
+    ASSERT_GT(mx, 0); // this mode must sit on the ix > 0 half sphere
+
+    std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}, {-mx, -my, -mz}};
+    std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(3));
+    values[0][0] = std::complex<double>(1.5, 0.0);
+    values[0][1] = std::complex<double>(2.0, 0.5);
+    values[0][2] = std::complex<double>(2.0, -0.5);
+
+    const std::string tmpfile = testing::TempDir() + "test_rhog_full_to_gamma.dat";
+    write_binary_by_hand(tmpfile, 0, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    fill_rhog(1);
+
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+
+    // Check every local planewave, not just the probe: the Gamma point and the
+    // probe mode must carry their values on whichever rank owns them, and all
+    // other local coefficients must stay zero. Scanning the whole local set is
+    // what catches cross-rank corruption (e.g. a conjugate landing on the
+    // wrong mode on some rank).
+    int n_probe = 0;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        const bool is_gamma = (gx == 0 && gy == 0 && gz == 0);
+        const bool is_probe = (gx == mx && gy == my && gz == mz);
+        if (is_gamma)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 1.5);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.0);
+        }
+        else if (is_probe)
+        {
+            // reached directly from the file and through the conjugate of
+            // (-mx,-my,-mz); both must agree at (2.0, 0.5)
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+            ++n_probe;
+        }
+        else
+        {
+            EXPECT_EQ(rhog_data[0][ig], std::complex<double>(0.0, 0.0));
+        }
+    }
+    // exactly one rank owns the probe mode, so the cross-rank reconstruction
+    // is actually exercised by the multi-rank run
+    Parallel::reduce_all(n_probe, pw_world);
+    EXPECT_EQ(n_probe, 1);
+    std::remove(tmpfile.c_str());
+}
+
+// A full-sphere restart file can carry modes whose wrapped FFT index exceeds
+// the reduced gamma_only grid (fftnx = nx/2 + 1): (-1, 0, 0) wraps to
+// ix = nx - 1 >= fftnx. The reader must skip such modes through its
+// ix >= fftnx || iy >= fftny guard without touching out-of-range memory; the
+// sentinel guard buffer makes a stray write visible even without ASan.
+TEST_F(ReadRhogTest, GammaOnlyBasisSkipsModesOutsideReducedGrid)
+{
+    setup_pw_basis(true);
+    ASSERT_TRUE(rhopw.gamma_only);
+    ASSERT_EQ(rhopw.fftnx, rhopw.nx / 2 + 1);
+
+    const std::string tmpfile = testing::TempDir() + "test_rhog_gamma_reduced_grid.dat";
+    // Two out-of-half-sphere modes whose wrapped ix lands outside the reduced
+    // gamma_only grid: (-1, 0, 0) -> ix = nx - 1 and (-3, 0, 0) -> ix = nx - 3,
+    // both >= fftnx = nx/2 + 1. The latter is the conjugate partner of the
+    // in-half-sphere (3, 0, 0); both must be dropped by the bounds guard.
+    // (3, 0, 0) itself is beyond the PW cutoff, so its -G partner is absent
+    // from the basis and no extra slot is legitimately written. The value of
+    // (-1, 0, 0) is the conjugate of (1, 0, 0), so its synthesized partner
+    // agrees with the direct (1, 0, 0) entry regardless of the file order.
+    const std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {3, 0, 0}};
+    const std::vector<std::vector<std::complex<double>>> values = {
+        {{1.5, 0.0}, {3.0, -0.25}, {3.0, 0.25}, {4.0, 0.5}}};
+    write_binary_by_hand(tmpfile, 0, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    const std::complex<double> sentinel(77.0, 88.0);
+    std::vector<std::complex<double>> guarded(rhopw.npw + 2, sentinel);
+    std::complex<double>* guarded_ptr[] = {guarded.data() + 1};
+
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, guarded_ptr, pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+    EXPECT_EQ(guarded.front(), sentinel);
+    EXPECT_EQ(guarded.back(), sentinel);
+
+    // (-1, 0, 0) wraps to ix = nx - 1 >= fftnx and must be dropped by the
+    // bounds guard; (-3, 0, 0) wraps to ix = nx - 3 >= fftnx and its conj
+    // partner (4, -0.5) must likewise never be written. Either value would
+    // otherwise corrupt the ix >= 0 half sphere or out-of-range memory.
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        EXPECT_NE(guarded[ig + 1], std::complex<double>(4.0, -0.5));
+    }
+
+    // (0, 0, 0) and the two in-half-sphere modes are assigned from the file;
+    // the conjugate reconstruction also writes the partner of (1, 0, 0),
+    // i.e. conj(3, 0.25) = (3, -0.25), at (-1, 0, 0) -- but that mode lies
+    // outside the reduced grid and is dropped by the same guard. Only
+    // (0, 0, 0), (1, 0, 0) and (3, 0, 0) end up populated on the basis.
+    std::vector<bool> seen(rhopw.npw, false);
+    int n_assigned = 0;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        const bool is_gamma = (gx == 0 && gy == 0 && gz == 0);
+        const bool is_x_mode = (gx == 1 && gy == 0 && gz == 0);
+        const bool is_x3_mode = (gx == 3 && gy == 0 && gz == 0);
+        if (is_gamma)
+        {
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].real(), 1.5);
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].imag(), 0.0);
+        }
+        else if (is_x_mode)
+        {
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].real(), 3.0);
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].imag(), 0.25);
+        }
+        else if (is_x3_mode)
+        {
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].real(), 4.0);
+            EXPECT_DOUBLE_EQ(guarded[ig + 1].imag(), 0.5);
+        }
+        if (is_gamma || is_x_mode || is_x3_mode)
+        {
+            seen[ig] = true;
+            ++n_assigned;
+        }
+    }
+    // The reader zeroes every planewave before assigning, so modes outside the
+    // file coverage keep the zero fill.
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        if (!seen[ig])
+        {
+            EXPECT_EQ(guarded[ig + 1], std::complex<double>(0.0, 0.0));
+        }
+    }
+    EXPECT_EQ(n_assigned, 3);
+    std::remove(tmpfile.c_str());
+}
+
+// File stores only one half sphere (gamma_only=1) while the current basis
+// holds the full sphere: the missing half must be reconstructed through
+// rho(-G) = conj(rho(G)). With multiple ranks G and -G are commonly owned by
+// different ranks, so this case is what exercises the cross-rank merge.
+TEST_F(ReadRhogTest, ReadHalfSphereIntoFullBasis)
+{
+    setup_pw_basis();
+    ASSERT_FALSE(rhopw.gamma_only);
+
+    // Half-sphere file: the Gamma point and one off-plane mode. Its conjugate
+    // partner is absent from the file and must be filled by the reader. Use a
+    // fixed, low-|G| probe so every rank agrees on the file content (gdirect
+    // differs per rank while the file is written by rank 0 only); (1,0,0) has
+    // a distinct partner (-1,0,0) and both stay inside the cutoff.
+    const int mx = 1;
+    const int my = 0;
+    const int mz = 0;
+    std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}};
+    std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(2));
+    values[0][0] = std::complex<double>(1.5, 0.0);
+    values[0][1] = std::complex<double>(2.0, 0.5);
+
+    const std::string tmpfile = testing::TempDir() + "test_rhog_half_to_full.dat";
+    write_binary_by_hand(tmpfile, 1, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    fill_rhog(1);
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+
+    // Check every local planewave: the Gamma point, the stored probe and its
+    // reconstructed conjugate must carry the right value on whichever rank
+    // owns them, and all other local coefficients must stay zero. Scanning the
+    // whole local set is what catches cross-rank corruption.
+    int n_direct = 0;
+    int n_conjugate = 0;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        const bool is_gamma = (gx == 0 && gy == 0 && gz == 0);
+        const bool is_direct = (gx == mx && gy == my && gz == mz);
+        const bool is_conjugate = (gx == -mx && gy == -my && gz == -mz);
+        if (is_gamma)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 1.5);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.0);
+        }
+        else if (is_direct)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+            ++n_direct;
+        }
+        else if (is_conjugate)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), -0.5);
+            ++n_conjugate;
+        }
+        else
+        {
+            EXPECT_EQ(rhog_data[0][ig], std::complex<double>(0.0, 0.0));
+        }
+    }
+    // exactly one rank owns each of G and -G; with more than one rank they are
+    // usually different ranks, so the conjugate reconstruction is cross-rank
+    Parallel::reduce_all(n_direct, pw_world);
+    Parallel::reduce_all(n_conjugate, pw_world);
+    EXPECT_EQ(n_direct, 1);
+    EXPECT_EQ(n_conjugate, 1);
+    std::remove(tmpfile.c_str());
+}
+
+// A half-sphere restart whose probe sits on the Nyquist plane must still get
+// its conjugate partner: (-1,0,-nz/2) and (-1,0,+nz/2) are the same FFT grid
+// point, so the synthesized endpoint has to be canonicalized before the
+// Miller-index lower-bound check would reject -nz/2. full_pw keeps the
+// Nyquist plane in the basis (an ordinary cutoff basis excludes it).
+TEST_F(ReadRhogTest, HalfSphereNyquistFillsCanonicalPartner)
+{
+    setup_pw_basis(false, true);
+    ASSERT_FALSE(rhopw.gamma_only);
+
+    const int mx = 1;
+    const int my = 0;
+    const int mz = rhopw.nz / 2; // Nyquist plane
+
+    bool has_probe = false;
+    bool has_partner = false;
+    bool has_noncanonical = false;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        if (gx == mx && gy == my && gz == mz)
+        {
+            has_probe = true;
+        }
+        if (gx == -mx && gy == -my && gz == mz)
+        {
+            has_partner = true;
+        }
+        if (gx == -mx && gy == -my && gz == -mz)
+        {
+            has_noncanonical = true;
+        }
+    }
+    ASSERT_TRUE(has_probe);
+    ASSERT_TRUE(has_partner);
+    ASSERT_FALSE(has_noncanonical); // -nz/2 is stored as +nz/2
+
+    std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}};
+    std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(2));
+    values[0][0] = std::complex<double>(1.5, 0.0);
+    values[0][1] = std::complex<double>(2.0, 0.5);
+
+    const std::string tmpfile = testing::TempDir() + "test_rhog_nyquist.dat";
+    write_binary_by_hand(tmpfile, 1, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    fill_rhog(1);
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+
+    bool found_probe = false;
+    bool found_partner = false;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        if (gx == mx && gy == my && gz == mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+            found_probe = true;
+        }
+        if (gx == -mx && gy == -my && gz == mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), -0.5);
+            found_partner = true;
+        }
+    }
+    EXPECT_TRUE(found_probe);
+    EXPECT_TRUE(found_partner);
+    std::remove(tmpfile.c_str());
+}
+
+// On an odd grid the Nyquist canonicalization must not fire: (-3,0,0) is a
+// regular mode (there is no Nyquist endpoint on a 7-point axis), so it must
+// receive the conjugate value instead of being remapped onto (+3,0,0).
+TEST_F(ReadRhogTest, OddGridConjugateKeepsRegularMode)
+{
+    setup_pw_basis(false, false, 7);
+    ASSERT_FALSE(rhopw.gamma_only);
+    ASSERT_EQ(rhopw.nx, 7);
+
+    const int mx = 3;
+    const int my = 0;
+    const int mz = 0;
+
+    bool has_probe = false;
+    bool has_partner = false;
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        if (gx == mx && gy == my && gz == mz)
+        {
+            has_probe = true;
+        }
+        if (gx == -mx && gy == -my && gz == -mz)
+        {
+            has_partner = true;
+        }
+    }
+    ASSERT_TRUE(has_probe);
+    ASSERT_TRUE(has_partner);
+
+    std::vector<std::array<int, 3>> miller = {{0, 0, 0}, {mx, my, mz}};
+    std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(2));
+    values[0][0] = std::complex<double>(1.5, 0.0);
+    values[0][1] = std::complex<double>(2.0, 0.5);
+
+    const std::string tmpfile = testing::TempDir() + "test_rhog_odd_grid.dat";
+    write_binary_by_hand(tmpfile, 1, 1, miller, values);
+    Parallel::barrier(pw_world);
+
+    fill_rhog(1);
+    bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
+    EXPECT_TRUE(read_result);
+
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        const int gx = static_cast<int>(rhopw.gdirect[ig].x);
+        const int gy = static_cast<int>(rhopw.gdirect[ig].y);
+        const int gz = static_cast<int>(rhopw.gdirect[ig].z);
+        if (gx == mx && gy == my && gz == mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 0.5);
+        }
+        else if (gx == -mx && gy == -my && gz == -mz)
+        {
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.0);
+            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), -0.5);
+        }
+    }
+    std::remove(tmpfile.c_str());
 }
 
 // Test the read_rhog function when some planewaves in file are missing

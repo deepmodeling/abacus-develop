@@ -51,8 +51,8 @@ void test_deepks<T>::check_gvepsl(torch::Tensor &gdmepsl)
     std::remove(file_gvepsl.c_str());
     torch::Tensor metric;
     DeePKS_domain::cal_gvepsl_square(gvepsl, metric);
-    const torch::Tensor virial_operator = gvepsl.reshape({6, -1});
-    EXPECT_TRUE(torch::allclose(metric, virial_operator.t().mm(virial_operator), 1e-12, 1e-14));
+    const torch::Tensor stress_label_operator = gvepsl.reshape({6, -1});
+    EXPECT_TRUE(torch::allclose(metric, stress_label_operator.t().mm(stress_label_operator), 1e-12, 1e-14));
 }
 
 template void test_deepks<double>::check_gvepsl(torch::Tensor &gdmepsl);
@@ -85,9 +85,9 @@ TEST(VirialMetric, FlattensAllDescriptorColumns)
         {334., 352., 370., 388., 352., 376., 400., 424., 370., 400., 430., 460., 388., 424., 460., 496.},
         torch::kFloat64)
                                        .reshape({4, 4});
-    const torch::Tensor virial_operator = values.reshape({6, 2, 2});
+    const torch::Tensor stress_label_operator = values.reshape({6, 2, 2});
     torch::Tensor metric;
-    DeePKS_domain::cal_gvepsl_square(virial_operator, metric);
+    DeePKS_domain::cal_gvepsl_square(stress_label_operator, metric);
     EXPECT_TRUE(torch::equal(metric, expected));
     const torch::Tensor undefined_operator;
     torch::Tensor undefined_metric;

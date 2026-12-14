@@ -1641,11 +1641,11 @@ TEST_F(InputTest, Item_test)
         EXPECT_EQ(TestParameters::input(param).out_hsr[1], 12);
         check_item(it->second, param);
 
-        TestParameters::input(param).out_hsr[0] = 4;
+        TestParameters::input(param).out_hsr[0] = 5;
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("format must be 0, 1, 2, or 3"));
+        EXPECT_THAT(output, testing::HasSubstr("format must be 0, 1, 2, 3, or 4"));
 
 #ifndef __CNPY
         TestParameters::input(param).out_hsr[0] = 3;
