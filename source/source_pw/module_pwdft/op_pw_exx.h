@@ -14,13 +14,15 @@
 #include "source_psi/psi.h"
 #include "source_pw/module_pwdft/op_pw.h"
 
+#include <cmath>
 #include <complex>
-#include <map>
 #include <memory>
 #include <vector>
 
 namespace hamilt
 {
+//! Direct exchange retains the sign of Methfessel-Paxton occupations.
+inline bool skip_exx_band(const double weight) { return std::abs(weight) < 1e-12; }
 
 template <typename T, typename Device>
 class OperatorEXXPW : public OperatorPW<T, Device>
@@ -92,8 +94,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     ct::Tensor source_psi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, source band, plane wave]
     //! Weighted occupations frozen together with the source orbitals.
     ModuleBase::matrix source_wg_;
-    //! Exchange part of HΨ at one k point, including the hybrid fraction.
-    //! ACE builds H_EXX Ψ_src = W (Eq. 10). The energy trace reuses this buffer for H_EXX Ψ_tgt.
+    //! Contributions from all source bands, before weighting each target.
+    mutable ct::Tensor band_energy_{ct::DataTypeToEnum<double>::value, device_, {0}};
+    //! Compact targets only when occupied bands are separated by empty bands.
+    mutable ct::Tensor packed_psi_{dtype_, device_, {0, 0}};
+
+    //! ACE builds H_EXX Ψ_src = W (Eq. 10). Its energy trace reuses this buffer for H_ACE Ψ_tgt.
     mutable ct::Tensor hpsi_{dtype_, device_, {0, 0}};
 
     //! ACE projector bras L^(-1) (H_EXX Ψ_src)† = Ξ† (Eq. 14).
@@ -125,19 +131,20 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Rebuild the ACE projectors from the current source orbitals and occupations.
     void construct_ace();
 
-    std::vector<int> get_q_points(const int ik) const;
     //! Read a band of the frozen source in k-point-major order.
     const T *get_pw(const int iq, const int ib) const;
 
     void multiply_potential(T *density_recip, int ik, int iq) const;
 
-    //! Accumulate direct or ACE exchange at the specified local target k point.
-    void apply_exx(
-        const int ik,
-        const int nbands,
-        const int nbasis,
-        const T *psi_in,
-        T *hpsi) const;
+    //! Prepare each occupied source and its Coulomb potential for the local target k point.
+    template <typename Action>
+    void for_each_source(const int ik, const Action &action) const;
+
+    //! Evaluate direct exchange from pair densities in reciprocal space.
+    double direct_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
+
+    //! Trace the compressed operator over the target orbitals.
+    double ace_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
 
     void act_op(
         const int ik,
@@ -176,7 +183,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     K_Vectors *kv = nullptr;
 
     // real space memory
-    T *psi_nk_real = nullptr;
     T *psi_mq_real = nullptr;
     // cache of psi_nk in real space for all bands on the active grid
     mutable T *psi_nk_real_cache = nullptr;
@@ -222,11 +228,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int iq,
         const Real factor,
         T *tmhpsi) const;
-    // pair densities psi_nk* psi_mq of bands [start, start+count) in the
-    // exchange basis; pair_density(n) then returns band n (global index)
-    // without recomputation
-    void prepare_pair_densities(const int start, const int count) const;
-    const T *pair_density(const int n) const;
+    //! Return one batch of Fourier coefficients of Ψ_target times conj(Ψ_source).
+    const T *pair_densities(const int start, const int count) const;
 
     // Small EXX FFT grid sized for the wavefunction products and projection
     // onto the retained exchange and wavefunction bases. ecut_exx controls
@@ -262,33 +265,29 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // in the exchange basis, stored in dens_pw_batch
     void calc_density_pw_nbatched(const int nbands, const T *nk_real, const T *psi_mq_real) const;
 
-    mutable void *exx_fft_plan = nullptr;  // batched FFT plan (void* to keep FFTW/cuFFT out of the header)
-    mutable void *exx_fft_plan1 = nullptr; // batch-1 FFT plan (psi_mq on the active grid)
-    mutable int exx_fft_plan_nx = 0;       // grid dims the plans were created for
-    mutable int exx_fft_plan_ny = 0;
-    mutable int exx_fft_plan_nz = 0;
+    // The active grid is fixed for the operator's lifetime. Retain the full and
+    // partial batch widths while traversing the source orbitals.
+    mutable void *exx_fft_plan1 = nullptr; //!< Single source or target band.
+    mutable void *exx_fft_plan = nullptr;
+    mutable void *tail_plan_ = nullptr;
+    mutable int plan_width_ = 0;
+    mutable int tail_width_ = 0;
     mutable T *dens_box_batch = nullptr; // band-chunk * nxyz box buffer
     mutable T *dens_pw_batch = nullptr;  // band-chunk * npw exchange plane-wave buffer
-    mutable int exx_batch_alloc = 0;     // band chunk width the buffers/plan are allocated for
-    mutable int dens_chunk_base = 0;     // global band index of dens_pw_batch[0]
+    mutable int exx_batch_alloc = 0;     // capacity of the shared work buffers in bands
 
-    // create/recreate the batched FFT plans and work buffers for the active grid
+    //! Prepare all batch widths once per target k point.
     void ensure_exx_batch(const int nbands) const;
+    //! Select the FFT plan matching this batch.
+    void *batch_plan(const int count) const;
     T *density_real = nullptr;
-    T *h_psi_real = nullptr;
     // density recip space memory
     T *density_recip = nullptr;
-    // h_psi recip space memory
-    T *h_psi_recip = nullptr;
     Real *pot = nullptr;
-
-    mutable std::map<int, std::vector<int>> q_points;
 
     Device *ctx = nullptr;
 
     using setmem_complex_op = base_device::memory::set_memory_op<T, Device>;
-    using setmem_real_op = base_device::memory::set_memory_op<Real, Device>;
-    using setmem_real_cpu_op = base_device::memory::set_memory_op<Real, base_device::DEVICE_CPU>;
     using resmem_complex_op = base_device::memory::resize_memory_op<T, Device>;
     using delmem_complex_op = base_device::memory::delete_memory_op<T, Device>;
     using syncmem_complex_op = base_device::memory::synchronize_memory_op<T, Device, Device>;
@@ -296,12 +295,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     using delmem_real_op = base_device::memory::delete_memory_op<Real, Device>;
     using gemm_complex_op = ModuleBase::gemm_op<T, Device>;
     using axpy_complex_op = ModuleBase::axpy_op<T, Device>;
-    using vec_add_vec_complex_op = ModuleBase::vector_add_vector_op<T, Device, Real>;
     using dot_op = ModuleBase::dot_real_op<T, Device>;
-    using syncmem_complex_c2d_op = base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>;
-    using syncmem_complex_d2c_op = base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>;
-    using syncmem_real_c2d_op = base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>;
-    using syncmem_real_d2c_op = base_device::memory::synchronize_memory_op<Real, base_device::DEVICE_CPU, Device>;
     using resmem_int_op = base_device::memory::resize_memory_op<int, Device>;
     using delmem_int_op = base_device::memory::delete_memory_op<int, Device>;
     using syncmem_int_h2d_op = base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>;
