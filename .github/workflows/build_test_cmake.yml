@@ -54,7 +54,12 @@ jobs:
           - tag: gnu
             external_toolchain_args: ""
             build_args: "-DENABLE_LCAO=OFF -DENABLE_LIBXC=ON"
-            name: "abacus_pw_para [compile, test, MPI, OpenMP, LIBXC]"
+            # Keep this display name unchanged: branch protection registers
+            # "abacus_pw_para [compile, MPI, OpenMP]" as a required status
+            # check and matches it by exact string, so renaming it here
+            # leaves that required check waiting forever. This entry also
+            # builds with LIBXC and runs the OFDFT/SDFT suites below.
+            name: "abacus_pw_para [compile, MPI, OpenMP]"
             run_pw_tests: true
           - tag: cuda
             external_toolchain_args: ""
