@@ -149,7 +149,7 @@ void Get_pchg_lcao::begin_k(const ModulePW::PW_Basis& rho_pw,
         // Collinear spin channels are stored as two k blocks; spinors use one block per k point.
         const int nspin_dm = nspin_ == 2 ? 2 : 1;
         const int nk_output = kv.get_nks() / nspin_dm;
-        module_dm::DensityMatrix<std::complex<double>, double> DM(&para_orb_, nspin_dm, kv.kvec_d, nk_output);
+        module_dm::DensityMatrix<std::complex<double>, double> DM(&para_orb_, nspin_dm, kv.kvec_d, nk_output, nspin_);
         module_dm::dm_from_psi(&para_orb_, state_weights, *psi_k_, DM);
 
         if (if_separate_k)
