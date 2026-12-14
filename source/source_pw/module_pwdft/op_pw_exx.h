@@ -77,9 +77,10 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     Real hybrid_alpha = 0.0;
     CoulombParam coulomb_param;
 
-    static std::vector<Real> fock_div, erfc_div;
-
   private:
+    //! Auxiliary corrections indexed by local target k point and Coulomb component.
+    std::vector<std::vector<double>> fock_div_;
+    std::vector<std::vector<double>> erfc_div_;
     const int *isk = nullptr;
     const ModulePW::PW_Basis_K *wfcpw = nullptr;
     const ModulePW::PW_Basis_K *source_basis_ = nullptr;
@@ -215,9 +216,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     void prepare_pair_densities(const int start, const int count) const;
     const T *pair_density(const int n) const;
 
-    // Small EXX FFT grid sized by ecut_exx (like QE's dfftt): when usable, the
-    // batched path runs all FFTs on this smaller grid instead of the wfcpw grid.
-    // Requires all |k+G|^2 < ecut_exx (otherwise the wavefunctions do not fit).
+    // Small EXX FFT grid sized for the wavefunction products and projection
+    // onto the retained exchange and wavefunction bases. ecut_exx controls
+    // the exchange basis independently of this FFT size.
     // Available on CPU and CUDA; on ROCm the GPU path keeps the full grid
     // (exx_sg_ok stays false there).
     void setup_exx_small_grid() const;
@@ -381,7 +382,9 @@ void get_exx_potential(
     int ik,
     int iq,
     bool is_stress,
-    const CoulombParam &coulomb_param_in);
+    const CoulombParam &coulomb_param_in,
+    const std::vector<std::vector<double>> &fock_div,
+    const std::vector<std::vector<double>> &erfc_div);
 
 template <typename Real, typename Device>
 void get_exx_stress_potential(
@@ -396,15 +399,25 @@ void get_exx_stress_potential(
     int iq,
     const CoulombParam &coulomb_param_in);
 
-double exx_divergence(
-    Conv_Coulomb_Pot_K::Coulomb_Type coulomb_type,
-    double erfc_omega,
-    const K_Vectors *kv,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    double tpiba,
-    bool gamma_extrapolation,
-    double ucell_omega);
+/**
+ * @brief Calculate weighted auxiliary corrections for each local target k point.
+ * @param source_cutoff Wavefunction cutoff in units of tpiba squared (PW_Basis_K::gk_ecut).
+ * @param exchange_cutoff Pair-density cutoff in Ry.
+ */
+void cal_exx_divs(
+    const CoulombParam &coulomb_param,
+    const K_Vectors &source_points,
+    const ModulePW::PW_Basis_K &target_basis,
+    const ModulePW::PW_Basis &rho_basis,
+    const double &source_cutoff,
+    const double &exchange_cutoff,
+    const bool &gamma_extrapolation,
+    const double &omega,
+    const int &nspin,
+    const int &my_rank,
+    const int &my_pool,
+    std::vector<std::vector<double>> *fock_div,
+    std::vector<std::vector<double>> *erfc_div);
 
 } // namespace hamilt
 
