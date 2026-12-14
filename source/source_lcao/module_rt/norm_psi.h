@@ -7,7 +7,7 @@
 #define NORM_PSI_H
 
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
-#include "source_hsolver/module_linalg/cublasmp_context.h"
+#include "source_hsolver/kernels/cublasmp_context.h"
 
 #include <complex>
 

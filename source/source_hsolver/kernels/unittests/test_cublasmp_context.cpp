@@ -1,4 +1,4 @@
-#include "source_hsolver/module_linalg/cublasmp_context.h"
+#include "source_hsolver/kernels/cublasmp_context.h"
 #include "source_base/module_device/device.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/parallel_cell.h"

@@ -3,7 +3,7 @@
 
 #include <memory>
 #ifdef __CUBLASMP
-#include "module_linalg/cublasmp_context.h"
+#include "cublasmp_context.h"
 #endif
 
 namespace hsolver

@@ -6,7 +6,7 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
-#include "cusolvermp_context.h"
+#include "kernels/cusolvermp_context.h"
 #include "source_base/module_device/device_check.h"
 #include "source_base/parallel_reduce.h"
 #include <complex>

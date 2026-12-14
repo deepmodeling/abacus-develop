@@ -1,5 +1,5 @@
 #include "source_hsolver/diago_cusolvermp.h"
-#include "source_hsolver/cusolvermp_context.h"
+#include "source_hsolver/kernels/cusolvermp_context.h"
 #include "source_base/module_device/device.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/parallel_global.h"

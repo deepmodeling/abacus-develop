@@ -6,7 +6,7 @@
 #ifdef __CUBLASMP
 #include "source_base/module_device/device.h"
 #include "source_base/module_device/device_check.h"
-#include "source_hsolver/cusolvermp_context.h"
+#include "source_hsolver/kernels/cusolvermp_context.h"
 #endif
 
 namespace module_rt
