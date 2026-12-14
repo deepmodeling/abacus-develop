@@ -364,29 +364,3 @@ void ModuleIO::write_wfc_pw(
     return;
 }
 
-void ModuleIO::write_wfc_pw(
-        const int istep,
-        const int iter,
-        const int append_step,
-        const int kpar,
-        const int my_pool,
-        const int my_rank,
-        const int nbands,
-        const int nspin,
-        const int npol,
-        const int rank_in_pool,
-        const int nproc_in_pool,
-        const int out_wfc_pw,
-        const int out_app_flag,
-        const double& ecutwfc,
-        const std::string& global_out_dir,
-        const psi::Psi<std::complex<double>>& psi,
-        const K_Vectors& kv,
-        const ModulePW::PW_Basis_K* wfcpw,
-        std::ofstream &ofs_running)
-{
-    const std::string property_tag;
-    write_wfc_pw(istep, iter, append_step, kpar, my_pool, my_rank, nbands, nspin, npol,
-                 rank_in_pool, nproc_in_pool, out_wfc_pw, out_app_flag, ecutwfc, global_out_dir,
-                 psi, kv, wfcpw, ofs_running, property_tag);
-}

@@ -81,6 +81,7 @@ void ModuleIO::ctrl_iter_pw(const int istep,
         // pass the real ionic step separately so append mode keeps
         // accumulating frames even when the filename carries no step.
         const int append_step = istep;
+        const std::string property_tag; // empty: plain KS wavefunction file name
         ModuleIO::write_wfc_pw(istep_in,
                                iter_in,
                                append_step,
@@ -99,7 +100,8 @@ void ModuleIO::ctrl_iter_pw(const int istep,
                                stp.psi_cpu[0],
                                kv,
                                pw_wfc,
-                               ofs_running);
+                               ofs_running,
+                               property_tag);
     }
 
     ModuleBase::timer::end("ModuleIO", "ctrl_iter_pw");
