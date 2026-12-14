@@ -52,7 +52,7 @@ precedence:
 | Source directory content | File used |
 |---|---|
 | `eig_occ.txt`, `wfk*_pw.dat` | The fixed names (modes 0 and 1) |
-| Only numbered names | The latest written ionic step `g{step}`, and within it the latest electronic iteration `e{iter}`, for wavefunctions |
+| Only numbered names | The latest written ionic step `g{ionic_step}`, and within it the latest electronic step `e{electronic_step}`, for wavefunctions |
 
 When fixed names are absent, occupations are searched in `read_file_dir` and
 wavefunctions in `read_file_dir` followed by its `PSI/` subdirectory, which is
