@@ -817,18 +817,18 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.annotation = "whether to perform ace calculation in exxpw";
         item.category = "Exact Exchange (PW)";
         item.type = "Boolean";
-        item.description = R"(Whether to use the ACE method (https://doi.org/10.1021/acs.jctc.6b00092) to accelerate the calculation the Fock exchange matrix. Should be set to true most of the time.
+        item.description = R"(Whether to use adaptively compressed exchange (ACE, https://doi.org/10.1021/acs.jctc.6b00092) to accelerate the plane-wave Fock exchange operator.
 * True: Use the ACE method to calculate the Fock exchange operator.
 * False: Use the traditional method to calculate the Fock exchange operator.
 
 ACE relies on a negative semidefinite exchange operator. Negative occupations can violate this property and cause the Cholesky factorization to fail, so `smearing_method=mp` and `smearing_method=mp2` are incompatible with ACE.)";
         item.default_value = "True";
         item.unit = "";
-        item.set_availability("exx_separate_loop==true");
+        item.set_availability("basis_type==pw");
         read_sync_bool(input.exxace);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& input = para.inp;
-            if (input.basis_type != "pw" || !input.exxace || !input.exx_separate_loop)
+            if (input.basis_type != "pw" || !input.exxace)
             {
                 return;
             }
