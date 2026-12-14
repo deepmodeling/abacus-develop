@@ -74,7 +74,7 @@ TEST(GenWfcLcaoFnameTest, OutType2GammaOnlyOutAppFlagFalse)
     EXPECT_EQ(result, expected_output);
 }
 
-TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
+TEST(GenWfcLcaoFnameTest, OutType3Cube)
 {
     const std::string directory = "";
     const std::string property = "wf";
@@ -88,6 +88,28 @@ TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
     const bool gamma_only = false;
     const int istep = 3;
 
+	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+
+    std::string expected_output = "wfk3_nao.cube";
+    EXPECT_EQ(result, expected_output);
+}
+
+TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
+{
+    const std::string directory = "";
+    const std::string property = "wf";
+    const std::string basis = "nao";
+    const int ik = 2;
+    const std::vector<int> ik2iktot = {0,1,2};
+    const int nspin = 1;
+    const int nkstot = 3;
+    const int out_type = 4;
+    const int out_app_flag = 1;
+    const bool gamma_only = false;
+    const int istep = 3;
+
     // catch the screen output
     testing::internal::CaptureStdout();
 
@@ -97,7 +119,7 @@ TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
 
     std::string output = testing::internal::GetCapturedStdout();
 
-    // a .txt is chosen if out_type is not 1 or 2
+    // a .txt is chosen if out_type is not 1, 2 or 3
     std::string expected_output = "wfk3_nao.txt";
     EXPECT_EQ(result, expected_output);
 }
