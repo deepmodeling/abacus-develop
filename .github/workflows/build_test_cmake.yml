@@ -55,7 +55,7 @@ jobs:
             external_toolchain_args: ""
             build_args: "-DENABLE_LCAO=OFF -DENABLE_LIBXC=ON"
             name: "abacus_pw_para [compile, test, MPI, OpenMP, LIBXC]"
-            run_ofdft: true
+            run_pw_tests: true
           - tag: cuda
             external_toolchain_args: ""
             build_args: "-DENABLE_LCAO=OFF -DUSE_CUDA=ON"
@@ -90,8 +90,11 @@ jobs:
           cmake -B build -G Ninja ${{ matrix.build_args }}
           cmake --build build -j $(nproc)
 
+      # Only CPU coverage for the OFDFT and SDFT suites: the max build in
+      # test.yml no longer runs them, and cuda.yml covers the same cases on
+      # GPU only.
       - name: Test tests_pw_ofdft
-        if: matrix.run_ofdft
+        if: matrix.run_pw_tests
         env:
           # A GitHub-hosted ubuntu-latest runner has 4 vCPUs laid out as 2
           # physical cores times 2 SMT threads, and OpenMPI counts slots by
@@ -101,5 +104,15 @@ jobs:
         run: |
           source toolchain/install/setup
           cd tests/tests_pw_ofdft
+          bash ../integrate/Autotest.sh \
+            -a "${GITHUB_WORKSPACE}/build/abacus_pw_para" -n 2 -j 1
+
+      - name: Test tests_pw_sdft
+        if: matrix.run_pw_tests
+        env:
+          OMP_NUM_THREADS: '2'
+        run: |
+          source toolchain/install/setup
+          cd tests/tests_pw_sdft
           bash ../integrate/Autotest.sh \
             -a "${GITHUB_WORKSPACE}/build/abacus_pw_para" -n 2 -j 1

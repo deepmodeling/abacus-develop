@@ -313,20 +313,8 @@ jobs:
         run: |
           ctest --test-dir build -V --timeout 1700 -R 05_rtTDDFT
 
-      - name: tests_pw_sdft Test
-        env:
-          GTEST_COLOR: 'yes'
-          OMP_NUM_THREADS: '2'
-        run: |
-          ctest --test-dir build -V --timeout 1700 -R tests_pw_sdft
-
-      - name: tests_pw_ofdft Test
-        env:
-          GTEST_COLOR: 'yes'
-          OMP_NUM_THREADS: '2'
-        run: |
-          ctest --test-dir build -V --timeout 1700 -R tests_pw_ofdft
-
+      # tests_pw_ofdft and tests_pw_sdft run on the PW-only build in
+      # build_test_cmake.yml.
       - name: 08_RI Test
         env:
           GTEST_COLOR: 'yes'
