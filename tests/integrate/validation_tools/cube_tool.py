@@ -270,7 +270,7 @@ def check_spinor_state(directory, band, kpoint, tolerance, expected_shape):
     prefix = f"wfi{band}"
     pchg_prefix = f"pchgi{band}"
     paths = {
-        "norm": directory / f"{prefix}s1k{kpoint}.cube",
+        "norm": directory / f"{prefix}k{kpoint}s1.cube",
         "up_re": directory / f"{prefix}k{kpoint}s1_re.cube",
         "up_im": directory / f"{prefix}k{kpoint}s1_im.cube",
         "down_re": directory / f"{prefix}k{kpoint}s2_re.cube",
