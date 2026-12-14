@@ -280,7 +280,6 @@ namespace ModuleSymmetry
         return 0.0;
     }
 
-    // reference: https://github.com/minyez/abf_trans/blob/f9e68e68069a94610d89e077bfe6e8ffac0b097d/src/rotate.cpp#L118
     // because the atom position here is row vector, the original gmatrix(eular angle) is transposed.
     // gmatc: the rotation matrix under the basis of cartesian coordinates
     // gmatc should be a rotation matrix, i.e. det(gmatc)=1
