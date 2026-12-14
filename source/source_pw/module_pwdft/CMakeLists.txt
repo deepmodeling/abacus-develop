@@ -39,6 +39,10 @@ list(
   yukawa_screening.cpp
   setup_pot.cpp
   setup_estate_pw.cpp
+  elecstate_pw.cpp
+  uspp_density.cpp
+  elecstate_pw_sdft.cpp
+  elecstate_pw_cal_tau.cpp
   setup_pwrho.cpp
   setup_pwwfc.cpp
   uspp_support.cpp
