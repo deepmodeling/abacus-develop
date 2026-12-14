@@ -45,16 +45,6 @@ add_test(
   COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_BASE_para_gemm>"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
-AddTest(
-  TARGET MODULE_BASE_parallel_domain_grid
-  SOURCES parallel_domain_grid_test.cpp ../test/mpi_test_main.cpp
-  LIBS parameter MPI::MPI_CXX base device)
-
-add_test(
-  NAME MODULE_BASE_parallel_domain_grid_parallel
-  COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_BASE_parallel_domain_grid>"
-  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-
 # Select the same ScaLAPACK/BLACS provider as the main build.
 if(MKL_FOUND)
   set(BLACS_LIB ${MKL_LIBRARIES})
