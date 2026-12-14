@@ -642,4 +642,46 @@ template void DeePKS_domain::cal_phialpha_hamilt_proj<std::complex<double>>(
     const Grid_Driver &,
     torch::Tensor &);
 
+void DeePKS_domain::cal_hr_label_precalc(
+    const int nlocal,
+    const int nat,
+    const DeePKS_Param &deepks_param,
+    const std::vector<hamilt::HContainer<double> *> &phialpha,
+    const std::vector<torch::Tensor> &gevdm,
+    const UnitCell &ucell,
+    const LCAO_Orbitals &orb,
+    const Parallel_Orbitals &pv,
+    const Grid_Driver &GridD,
+    const torch::Tensor &dot_phialpha_hamilt_target,
+    const torch::Tensor &dot_phialpha_hamilt_base,
+    torch::Tensor &metric,
+    torch::Tensor &projection)
+{
+    const int btb_R_size = 2 * DeePKS_domain::get_R_size(*phialpha[0]);
+    torch::Tensor vdrpre_square;
+    DeePKS_domain::cal_vdrpre_square(
+        nlocal, nat, btb_R_size, deepks_param, phialpha, gevdm, ucell, orb, pv, GridD, vdrpre_square);
+    torch::Tensor dot_delta = dot_phialpha_hamilt_target - dot_phialpha_hamilt_base;
+    if (dot_delta.is_complex())
+    {
+        dot_delta = torch::real(dot_delta);
+    }
+    dot_delta = dot_delta.to(torch::kFloat64);
+
+    const int nlmax = deepks_param.inlmax / nat;
+    const int mmax = 2 * deepks_param.lmaxd + 1;
+    dot_delta = dot_delta.reshape({nat, nlmax, mmax, mmax});
+    std::vector<torch::Tensor> projection_parts;
+    projection_parts.reserve(nlmax);
+    for (int nl = 0; nl < nlmax; ++nl)
+    {
+        const int nm = gevdm[nl].size(-1);
+        const torch::Tensor dot_nl = dot_delta.select(1, nl).slice(1, 0, nm).slice(2, 0, nm);
+        projection_parts.push_back(torch::einsum("akmn,amn->ak", {gevdm[nl], dot_nl}));
+    }
+
+    metric = vdrpre_square.detach().contiguous();
+    projection = torch::cat(projection_parts, 1).detach().contiguous();
+}
+
 #endif

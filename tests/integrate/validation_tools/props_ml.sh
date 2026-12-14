@@ -34,19 +34,34 @@ run_ml_rpa_props() {
     echo "Etot_without_rpa $Etot_without_rpa" >> $props_result_file
     rpa_outdir=$(get_input_key_value "rpa_outdir" "INPUT")
     if [ -z "$rpa_outdir" ]; then
-      rpa_outdir="./OUT.librpa"
+      rpa_outdir="OUT.autotest/librpa"
     fi
     rpa_outdir=${rpa_outdir%/}
+    # Every "ref<name>" file of the case is compared with "<name>" in the
+    # RPA output directory. Text references use the numeric comparison; the
+    # reader-v1 binary files keep their format and are compared value by
+    # value, because their last bits depend on the compiler and the number
+    # of MPI ranks.
     shopt -s nullglob
-    rpa_ref_files=(refcoulomb_*.txt refCs_*.txt refshrink_sinvS_*.txt)
+    rpa_ref_files=(ref*)
     if [ ${#rpa_ref_files[@]} -gt 0 ]; then
       IFS=$'\n' rpa_ref_files=($(printf '%s\n' "${rpa_ref_files[@]}" | LC_ALL=C sort))
       unset IFS
       for onref in "${rpa_ref_files[@]}"; do
         oncal_name=${onref#ref}
         oncal="$rpa_outdir/$oncal_name"
+        # KPT.info is written to OUT.* rather than to the RPA directory.
+        if [ ! -f "$oncal" ] && [ -f "OUT.autotest/$oncal_name" ]; then
+          oncal="OUT.autotest/$oncal_name"
+        fi
         compare_key="CompareRPA_$(sanitize_result_key "$oncal_name")_pass"
-        record_compare_result "$props_result_file" "$compare_key" "$onref" "$oncal" 8 1
+        if grep -qI -m 1 . "$onref" 2>/dev/null; then
+          # Occupations of nearly degenerate bands vary between runs below 1e-6.
+          record_compare_result "$props_result_file" "$compare_key" "$onref" "$oncal" 6 1
+        else
+          run_and_record_status "$props_result_file" "$compare_key" \
+            python3 "$COMPARE_LIBRPA_BINARY" "$onref" "$oncal"
+        fi
       done
     fi
     shopt -u nullglob

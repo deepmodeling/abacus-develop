@@ -1,27 +1,28 @@
 #include "esolver_double_xc.h"
 
-#include "source_hamilt/module_ewald/h_ewald_pw.h"
+#include "source_base/global_variable.h"
+#include "source_base/tool_quit.h"
+#include "source_estate/module_charge/chg_dmr.h"
+#include "source_estate/module_charge/chg_symm.h"
+#include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/module_xc/xc_functional.h"
-#ifdef __MLALGO
-#include "source_lcao/module_deepks/lcao_deepks.h"
-#include "source_lcao/module_deepks/lcao_deepks_iface.h"
-#include "source_lcao/module_deepks/lcao_deepks_io.h"
-#endif
-#include "source_lcao/force_stress_lcao.h"
-
-//-----HSolver ElecState Hamilt--------
-#include "source_estate/elecstate_lcao.h"
-#include "source_estate/elecstate_tools.h"
-#include "source_estate/module_charge/chg_init.h"
-#include "source_estate/module_charge/chg_tools.h"
-#include "source_hsolver/hsolver_lcao.h"
+#include "source_io/module_ctrl/ctrl_iter_lcao.h"
+#include "source_io/module_ctrl/ctrl_scf_lcao.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_lcao/hamilt_lcao.h"
-#include "source_lcao/setup_deepks.h" // use deepks, mohan add 2025-10-10
+#include "source_lcao/allocate_dm.h"
+#include "source_lcao/force_stress_lcao.h"
+#include "source_lcao/module_deltaspin/deltaspin_lcao.h"
+#include "source_lcao/module_deltaspin/spin_constrain.h"
+#include "source_lcao/module_operator_lcao/veff_lcao.h"
+#include "source_lcao/rho_tau_lcao.h"
+#include "source_lcao/setup_dftu_lcao.h"
+#include "source_pw/module_pwdft/dftu_base_io.h"
+
+#include <algorithm>
+#include <type_traits>
 
 namespace ModuleESolver
 {
-
 template <typename TK, typename TR>
 ESolver_DoubleXC<TK, TR>::ESolver_DoubleXC()
 {
@@ -32,92 +33,55 @@ ESolver_DoubleXC<TK, TR>::ESolver_DoubleXC()
 template <typename TK, typename TR>
 ESolver_DoubleXC<TK, TR>::~ESolver_DoubleXC()
 {
-    delete this->psi_base;
-    delete this->p_hamilt_base;
-    delete this->pelec_base;
 }
 
 template <typename TK, typename TR>
 void ESolver_DoubleXC<TK, TR>::before_all_runners(BaseCell &basecell, const Input_para &inp)
 {
-    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
-    UnitCell &ucell = static_cast<UnitCell &>(basecell);
-
     ModuleBase::TITLE("ESolver_DoubleXC", "before_all_runners");
     ModuleBase::timer::start("ESolver_DoubleXC", "before_all_runners");
-
-    ESolver_KS_LCAO<TK, TR>::before_all_runners(ucell, inp);
-
-    // init some items for base functional
-
-    // 2) init ElecState
-    if (this->pelec_base == nullptr)
-    {
-        this->pelec_base = new elecstate::ElecStateLCAO<TK>(
-            &(this->chr_base), // use which parameter?
-            &(this->kv), this->kv.get_nks(), this->pw_big);
-    }
-
-    // 4) initialize electronic wave function psi
-    if (this->psi_base == nullptr)
-    {
-        int nsk = 0;
-        int ncol = 0;
-        if (PARAM.globalv.gamma_only_local)
-        {
-            nsk = this->inp_->nspin;
-            ncol = this->pv.ncol_bands;
-            if (this->inp_->ks_solver == "genelpa" || this->inp_->ks_solver == "elpa" ||
-                this->inp_->ks_solver == "lapack" || this->inp_->ks_solver == "pexsi" ||
-                this->inp_->ks_solver == "cusolver" || this->inp_->ks_solver == "cusolvermp")
-            {
-                ncol = this->pv.para_2d().ncloc();
-            }
-        }
-        else
-        {
-            nsk = this->kv.get_nks();
-#ifdef __MPI
-            ncol = this->pv.ncol_bands;
-#else
-            ncol = this->inp_->nbands;
+#ifndef __MLALGO
+    ModuleBase::WARNING_QUIT("ESolver_DoubleXC", "DeePKS pair output requires ENABLE_MLALGO=ON");
 #endif
-        }
-        this->psi_base = new psi::Psi<TK>(nsk, ncol, this->pv.para_2d().nrloc(), this->kv.ngk, true);
-    }
+    // 1) initialize the main LCAO SCF calculation
+    ESolver_KS_LCAO<TK, TR>::before_all_runners(basecell, inp);
+    UnitCell &ucell = static_cast<UnitCell &>(basecell);
 
-    // 6) initialize the density matrix
-    LCAO_domain::allocate_dm(this->dmat_base, &this->kv, &this->pv, this->inp_->nspin);
-
-    // 10) inititlize the charge density
-    module_charge::InitRhoCfg init_rho_cfg;
-    init_rho_cfg.init_chg = this->inp_->init_chg;
-    init_rho_cfg.suffix = this->inp_->suffix;
-    init_rho_cfg.esolver_type = this->inp_->esolver_type;
-    init_rho_cfg.global_readin_dir = PARAM.globalv.global_readin_dir;
-    init_rho_cfg.nelec = this->inp_->nelec;
-    init_rho_cfg.nbands = this->inp_->nbands;
-    init_rho_cfg.test_charge = this->inp_->test_charge;
-    init_rho_cfg.domag = PARAM.globalv.domag;
-    init_rho_cfg.domag_z = PARAM.globalv.domag_z;
-    init_rho_cfg.npol = PARAM.globalv.npol;
-    init_rho_cfg.meta_gga = XC_Functional::get_ked_flag();
-    this->chr_base.set_rhopw(this->pw_rhod);                                            // mohan add 20251130
-    const bool kin_den = XC_Functional::get_ked_flag() || (this->inp_->out_elf[0] > 0); // mohan add 20251202
-    this->chr_base.allocate(this->inp_->nspin, kin_den, XC_Functional::get_ked_flag(), this->inp_->test_charge);
-    this->chr_base.init_rho(ucell, this->Pgrid, this->sf.strucFac, ucell.symm, &this->kv, nullptr, init_rho_cfg);
-    module_charge::check_rho(
-        this->chr_base.rho, this->chr_base.nspin, this->chr_base.rhopw->nrxx, ucell.omega, this->chr_base.rhopw->nxyz,
-        this->inp_->nelec);
-
-    // 11) initialize the potential
-    if (this->pelec_base->pot == nullptr)
+    // 2) determine whether either functional requires kinetic energy density
+    this->functionals_ = {inp.deepks_pair_base, inp.deepks_pair_target};
+    this->kinetic_density_functional_ = inp.dft_functional;
+    bool needs_tau = false;
+    for (const std::string &functional : this->functionals_)
     {
-        this->pelec_base->pot = new elecstate::Potential(
-            this->pw_rhod, this->pw_rho, &ucell, &(this->locpp.vloc), &(this->sf), &(this->solvent),
-            &(this->pelec_base->f_en.etxc), &(this->pelec_base->f_en.vtxc));
+        const XC_Functional::ScopedType selection(functional);
+        if (XC_Functional::get_func_type() > 3)
+        {
+            ModuleBase::WARNING_QUIT("ESolver_DoubleXC", "local/semi-local XC functionals are required");
+        }
+        if (XC_Functional::get_ked_flag())
+        {
+            this->kinetic_density_functional_ = functional;
+            needs_tau = true;
+        }
     }
+    // 3) allocate the shared auxiliary electron density and density matrix
+    const XC_Functional::ScopedType selection(this->kinetic_density_functional_);
+    this->chr_pair_.set_rhopw(this->pw_rhod);
+    this->chr_pair_.allocate(inp.nspin, needs_tau, needs_tau, inp.test_charge);
+#ifdef __MLALGO
+    LCAO_domain::allocate_dm(this->deepks.ld.pair_dm, &this->kv, &this->pv, inp.nspin);
+#endif
 
+    // 4) initialize the auxiliary electronic state and XC potential
+    const int nks = this->kv.get_nks();
+    this->pelec_pair_.reset(new elecstate::ElecStateLCAO<TK>(&this->chr_pair_, &this->kv, nks, this->pw_big));
+    this->pelec_pair_->pot = new elecstate::Potential(
+        this->pw_rhod, this->pw_rho, &ucell, &this->locpp.vloc, &this->sf, &this->solvent,
+        &this->pelec_pair_->f_en.etxc, &this->pelec_pair_->f_en.vtxc);
+    // Common non-XC contributions cancel at the same electronic state.
+    const std::vector<std::string> components = {"xc"};
+    this->pelec_pair_->pot->pot_register(components, inp);
+    this->pelec_pair_->vnew_exist = false;
     ModuleBase::timer::end("ESolver_DoubleXC", "before_all_runners");
 }
 
@@ -126,53 +90,18 @@ void ESolver_DoubleXC<TK, TR>::before_scf(UnitCell &ucell, const int istep)
 {
     ModuleBase::TITLE("ESolver_DoubleXC", "before_scf");
     ModuleBase::timer::start("ESolver_DoubleXC", "before_scf");
-
+    // 1) prepare the main LCAO SCF calculation for the current geometry
     ESolver_KS_LCAO<TK, TR>::before_scf(ucell, istep);
 
-    //----------------------------------------------------------
-    //! Reuse the vdW correction prepared by ESolver_FP::before_scf.
-    //----------------------------------------------------------
-    this->pelec_base->f_en.evdw = this->pelec->f_en.evdw;
-
-    //----------------------------------------------------------
-    //! calculate ewald energy
-    //----------------------------------------------------------
-    if (!this->inp_->test_skip_ewald)
-    {
-        // this->pelec_base->f_en.ewald_energy = H_Ewald_pw::compute_ewald(ucell, this->pw_rhod, this->sf.strucFac);
-        this->pelec_base->f_en.ewald_energy = this->pelec->f_en.ewald_energy;
-    }
-
-    if (this->p_hamilt_base != nullptr)
-    {
-        delete this->p_hamilt_base;
-        this->p_hamilt_base = nullptr;
-    }
-    if (this->p_hamilt_base == nullptr)
-    {
-        const bool load_exx_flag = this->exx_nao.need_load_hexx(*this->inp_);
-        this->p_hamilt_base = new hamilt::HamiltLCAO<TK, TR>(
-            ucell, this->gd, &this->pv, *(this->basis_index_), this->pv.para_2d(), this->pelec_base->pot, this->kv,
-            this->two_center_bundle_, this->orb_, this->dmat_base.dm, this->dftu_.get(), this->deepks, istep,
-            this->exx_nao, this->exx_info_, *this->inp_, load_exx_flag, nullptr);
-    }
-
-    XC_Functional::set_xc_type(this->inp_->deepks_out_base);
-    elecstate::init_scf(
-        ucell, this->Pgrid, this->sf.strucFac, this->locpp.numeric, istep, PARAM.globalv.global_out_dir, *this->inp_,
-        this->pelec_base);
-    XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
-
-    // DMR should be same size with Hamiltonian(R)
-    this->dmat_base.dm->init_dmr(*(dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt_base)->getHR()));
-
-    if (istep > 0)
-    {
-        this->dmat_base.dm->cal_dmr(-1);
-    }
-
+    // 2) initialize the paired density matrix and clear previous force/stress labels
+#ifdef __MLALGO
+    this->deepks.ld.fs_labels = DeePKSForceStressLabels();
+    this->deepks.ld.pair_dm.dm->init_dmr(*this->dmat.dm->get_dmr_vec()[0]);
+#endif
+    // 3) reuse the core charge initialized by the main SCF calculation
+    std::copy_n(this->chr.rho_core, this->chr.nrxx, this->chr_pair_.rho_core);
+    std::copy_n(this->chr.rhog_core, this->chr.ngmc, this->chr_pair_.rhog_core);
     ModuleBase::timer::end("ESolver_DoubleXC", "before_scf");
-    return;
 }
 
 template <typename TK, typename TR>
@@ -185,231 +114,286 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
     ModuleBase::TITLE("ESolver_DoubleXC", "iter_finish");
     ModuleBase::timer::start("ESolver_DoubleXC", "iter_finish");
 
-    bool output_iter = this->inp_->deepks_out_labels > 0 && this->inp_->deepks_out_freq_elec &&
-                       (iter % this->inp_->deepks_out_freq_elec == 0);
-
-    if (output_iter)
-    {
-        // save output charge density (density after diagnonalization)
-        for (int is = 0; is < this->inp_->nspin; is++)
-        {
-            ModuleBase::GlobalFunc::DCOPY(this->chr.rho[is], this->chr_base.rho[is], this->chr.rhopw->nrxx);
-            if (XC_Functional::get_ked_flag())
-            {
-                ModuleBase::GlobalFunc::DCOPY(this->chr.kin_r[is], this->chr_base.kin_r[is], this->chr.rhopw->nrxx);
-            }
-        }
-    }
-
-    ESolver_KS_LCAO<TK, TR>::iter_finish(ucell, istep, iter, conv_esolver);
-
-    // for deepks, output labels during electronic steps (after conv_esolver is renewed)
-    if (output_iter)
-    {
-        // ---------- update etot and htot ----------
-        // get etot of output charge density, now the etot is of density after charge mixing
-        this->pelec->pot->update_from_charge(&this->chr_base, &ucell);
-        this->pelec->f_en.descf = 0.0;
-        this->pelec->cal_energies(
-            2, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u, this->inp_->assume_isolated);
-        // std::cout<<"in deepks etot------"<<std::endl;
-        // this->pelec->f_en.print_all();
-        // std::cout<<"in deepks etot------"<<std::endl;
-        // GlobalV::ofs_running << std::setprecision(15) << " in deepks etot: etot of target functional (Ry) " <<
-        // this->pelec->f_en.etot << std::endl;
-
-        // update p_hamilt using output charge density
-        // Note!!!
-        // This will change the result of out_hsk
-        // The original result of out_hsk is H of input density, but this change H to that of output density
-        // When converged, these two should be close
-        if (this->inp_->deepks_v_delta > 0 && this->inp_->vl_in_h)
-        {
-            // update real space Hamiltonian
-            this->p_hamilt->refresh();
-        }
-
+    // 1) sample the output density matrix before SCF mixing
 #ifdef __MLALGO
-        // ---------- output tot and precalc ----------
-        hamilt::HamiltLCAO<TK, TR> *p_ham_deepks = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
-        LCAO_Deepks_Interface<TK, TR> deepks_interface(&this->deepks.ld);
-
-        deepks_interface.out_deepks_labels(
-            this->pelec->f_en.etot, this->kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, this->pelec->ekb,
-            this->kv.kvec_d, this->kv.isk, ucell, this->orb_, this->gd, &(this->pv), *(this->psi), this->dmat.dm, p_ham_deepks, iter, istep,
-            conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
+    const int frequency = this->inp_->deepks_out_freq_elec;
+    const bool sample_due = frequency > 0 && (iter == 1 || iter % frequency == 0);
+    if (sample_due)
+    {
+        // Preserve the output DM before mixing the electronic state.
+        this->deepks.ld.pair_dm.dm->get_dmk_vec() = this->dmat.dm->get_dmk_vec();
+        this->deepks.ld.pair_dm.dm->cal_dmr(-1);
+        {
+            const XC_Functional::ScopedType selection(this->kinetic_density_functional_);
+            // Keep rho and tau on the same normalization as the sampled DM.
+            const bool skip_normalization = true;
+            LCAO_domain::dm2rho(
+                this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
+                ucell.omega, skip_normalization);
+        }
+        module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
+    }
 #endif
 
-        // restore to density after charge mixing
-        this->pelec->pot->update_from_charge(&this->chr, &ucell);
+    hamilt::HamiltLCAO<TK, TR> *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
-        // ---------- prepare for base ----------
-        // set as base functional Temporarily
-        XC_Functional::set_xc_type(this->inp_->deepks_out_base);
+    if (!hamilt_lcao)
+    {
+        ModuleBase::WARNING_QUIT("ESolver_DoubleXC::iter_finish", "p_hamilt does not exist");
+    }
 
-        // update pot of pelec_base according to chr_base
-        if (!conv_esolver)
+    const std::vector<std::vector<TK>> &dm_vec = this->dmat.dm->get_dmk_vec();
+
+    // 2) calculate the local occupation number matrix and energy correction in DFT+U
+    const int iter_limit = this->scf_iter_limit(istep);
+    const DFTU_BASE::OccmatOutputCfg occmat_cfg{this->inp_->out_freq_ion, this->inp_->out_freq_elec, iter_limit,
+        this->inp_->out_occ_mat, this->inp_->dft_plus_u, this->inp_->out_app_flag};
+    // Read globalv values once into locals so the repeated DFT+U call sites
+    // below do not each re-enter the global dependency surface.
+    const std::string &global_out_dir = PARAM.globalv.global_out_dir;
+    const bool gamma_only_local = PARAM.globalv.gamma_only_local;
+    finish_dftu_lcao<TK>(
+        conv_esolver, this->inp_->dft_plus_u, this->dftu_.get(), ucell, dm_vec, this->kv,
+        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, gamma_only_local);
+
+    // mohan add 2025-11: push DFT+U energy from Plus_U_Base to ElecState.
+    // Covers both dft_plus_u==1 (new method, energy accumulated by DFTU_onsite::contributeHR
+    // via cal_pot_onsite) and dft_plus_u==2 (old method, energy from cal_energy_correction).
+    if (this->inp_->dft_plus_u)
+    {
+        this->pelec->set_dftu_energy(this->dftu_->get_energy());
+    }
+
+    // 3) for DeePKS, update the density matrix and energy corrections
+    this->deepks.delta_e(ucell, this->kv, this->orb_, this->pv, this->gd, dm_vec, this->pelec->f_en, *this->inp_);
+
+    // 4) for DeltaSpin, calculate atomic magnetic moments
+    cal_mi_lcao_wrapper<TK>(iter, *this->inp_);
+    if (this->inp_->sc_mag_switch)
+    {
+        spinconstrain::SpinConstrain<TK> &sc = spinconstrain::SpinConstrain<TK>::getScInstance();
+        const double escon = sc.cal_escon();
+        this->pelec->set_spin_constrain_energy(escon);
+    }
+
+    // 5) call iter_finish() of ESolver_KS, where the band gap is calculated,
+    // eig and occ are printed, magnetization is calculated,
+    // charge mixing is performed, potential is updated,
+    // Harris-Foulkes and Kohn-Sham energies are computed, and meta-GGA terms,
+    // JSON output and density restart files are handled
+    ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
+
+    // 6) overwrite occ_mat.txt with the latest occupation matrix and the
+    // actual charge-density residual; ESolver_KS::iter_finish() above has
+    // computed drho for this electronic step.
+    const DFTU_BASE::OccmatStepInfo occmat_step{istep, iter, this->scf_thr, this->drho};
+    const DFTU_BASE::OccmatSocLayout occmat_soc_layout = DFTU_BASE::lcao_soc_layout(this->inp_->dft_plus_u);
+    DFTU_BASE::write_latest_occmat(*this->dftu_, ucell, global_out_dir, occmat_step, occmat_cfg, occmat_soc_layout);
+
+    // append the current SCF-iteration section to occ_matg{#}.txt
+    // LCAO computes the occupation matrix in every electronic iteration, so
+    // the snapshot always carries a real matrix.
+    DFTU_BASE::append_ion_step_snapshot(
+        *this->dftu_, ucell, global_out_dir, occmat_step, conv_esolver, true, occmat_cfg, occmat_soc_layout);
+
+    // 7) update grid-integration precision
+    const bool precision_switched = this->gint_precision_controller_.update_after_iteration(this->drho, this->scf_thr);
+    this->gint_info_->set_exec_precision(this->gint_precision_controller_.current_precision());
+    if (precision_switched)
+    {
+        GlobalV::ofs_running << "\n >> Gint precision switched: fp32 -> fp64 (drho = " << this->drho << ")"
+                             << std::endl;
+        std::cout << " >> NOTICE: Gint grid-integration precision switched from fp32 to fp64" << std::endl;
+    }
+
+    // 8) mix the density matrix after a mixing restart when mixing_dmr is enabled,
+    // except at convergence or the maximum iteration count.
+    if (iter != iter_limit && !conv_esolver)
+    {
+        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
         {
-            this->pelec_base->pot->update_from_charge(&this->chr_base, &ucell);
+            // Extract the contiguous per-spin DMR buffers expected by the
+            // stateless mixing kernel.
+            const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
+            const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
+            std::vector<double *> dmr_out;
+            std::vector<const double *> dmr_in;
+            for (std::size_t is = 0; is < dmr_containers.size(); ++is)
+            {
+                dmr_out.push_back(dmr_containers[is]->get_wrapper());
+                dmr_in.push_back(dmr_save[is].data());
+            }
+            module_charge::mix_dmr(
+                dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
+                this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
         }
-        else
-        {
-            this->pelec_base->cal_converged();
-        }
+    }
 
-        // ---------- e_base ----------
-        // ebase use the same output density with etot, just different in xc
-        this->pelec_base->f_en.eband = this->pelec->f_en.eband;
-        this->pelec_base->f_en.deband = this->pelec->f_en.deband;
-        this->pelec_base->f_en.demet = this->pelec->f_en.demet;
-        this->pelec_base->f_en.descf = 0.0; // set descf to 0
-        this->pelec_base->set_spin_constrain_energy(this->pelec->f_en.escon);
-        this->pelec_base->cal_energies(
-            2, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u,
-            this->inp_->assume_isolated); // 2 means Kohn-Sham functional
-                                          // std::cout<<"in double_xc------"<<std::endl;
-                                          // this->pelec_base->f_en.print_all();
-                                          // std::cout<<"in double_xc------"<<std::endl;
-        // GlobalV::ofs_running << std::setprecision(15) << " etot of base functional (Ry) " << pelec_base->f_en.etot <<
-        // std::endl;
-
+    // 9) evaluate the two XC Hamiltonians and energies at the sampled density
 #ifdef __MLALGO
-        const std::string file_ebase =
-            deepks_interface.get_filename("ebase", this->inp_->deepks_out_labels, iter, conv_esolver);
-        LCAO_deepks_io::save_npy_e(pelec_base->f_en.etot, file_ebase, GlobalV::MY_RANK);
+    if (sample_due && !conv_esolver)
+    {
+        const std::vector<double> cutoffs = this->orb_.cutoffs();
+        for (int side = 0; side < 2; ++side)
+        {
+            this->deepks.ld.pair_hr[side].reset(new hamilt::HContainer<double>(&this->pv));
+            hamilt::HContainer<double> *hr = this->deepks.ld.pair_hr[side].get();
+            const XC_Functional::ScopedType selection(this->functionals_[side]);
+            this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
+            if (std::is_same<TK, double>::value)
+            {
+                hr->fix_gamma();
+            }
+            hamilt::Veff<hamilt::OperatorLCAO<TK, double>> xc_operator(
+                nullptr, this->kv.kvec_d, this->pelec_pair_->pot, hr, &ucell, cutoffs, &this->gd, this->inp_->nspin);
+            xc_operator.contributeHR();
+            this->deepks.ld.pair_energy[side] = this->pelec_pair_->f_en.etxc - this->pelec_pair_->f_en.etxcc;
+        }
+    }
 #endif
 
-        // ---------- h_base ----------
-        if (this->inp_->deepks_v_delta > 0)
-        {
-            if (this->inp_->vl_in_h)
-            {
-                // update real space Hamiltonian
-                this->p_hamilt_base->refresh();
-            }
-
-            // Note!!!
-            // should not use ModuleIO::write_hsk() to output h_base, because it will call get_hs_pointers()
-            // which will change the hsolver::DiagoElpa<double>::DecomposedState, influencing the following SCF steps
-
+    // 10) control the output related to the finished iteration
+    ModuleIO::ctrl_iter_lcao<TK, TR>(
+        ucell, *this->inp_, this->kv, this->pelec, *this->dmat.dm, this->pv, this->gd, this->psi, this->chr,
+        this->p_chgmix, hamilt_lcao, this->orb_, this->deepks, this->exx_nao, this->exx_info_, iter, istep,
+        conv_esolver, this->scf_ene_thr);
 #ifdef __MLALGO
-            using TH =
-                std::conditional_t<std::is_same<TK, double>::value, ModuleBase::matrix, ModuleBase::ComplexMatrix>;
-            hamilt::HamiltLCAO<TK, TR> *p_ham_deepks_base =
-                dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt_base);
-            int nks = this->kv.get_nks();
-            std::vector<TH> h_tot(nks);
-            DeePKS_domain::get_h_tot<TK, TH, TR>(this->pv, p_ham_deepks_base, h_tot, PARAM.globalv.nlocal, nks, 'H');
-
-            const std::string file_htot =
-                deepks_interface.get_filename("hbase", this->inp_->deepks_out_labels, iter, conv_esolver);
-            LCAO_deepks_io::save_npy_h<TK, TH>(h_tot, file_htot, PARAM.globalv.nlocal, nks, GlobalV::MY_RANK);
+    this->deepks.ld.pair_hr[0].reset();
+    this->deepks.ld.pair_hr[1].reset();
 #endif
-        }
-
-        // ---------- o_base ----------
-        if (this->inp_->deepks_bandgap > 0)
-        {
-            // obase isn't implemented yet
-            // don't need to solve p_hamilt_base
-            // just dm*p_hamilt_base, similar to cal_o_delta
-        }
-
-        // restore to original xc
-        XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
-    }
-    // ---------- prepare for f_base ----------
-    else if (this->inp_->cal_force && conv_esolver)
-    {
-        // vnew must be updated for force_scc() even if not output_iter
-        // set as base functional Temporarily
-        XC_Functional::set_xc_type(this->inp_->deepks_out_base);
-        this->pelec_base->cal_converged();
-        // restore to original xc
-        XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
-    }
-
-    if (this->inp_->cal_force)
-    {
-        if (!conv_esolver)
-        {
-            // use chr after mixing to restore veff, useful for vnew when converged
-            this->pelec_base->pot->update_from_charge(&this->chr, &ucell);
-        }
-        else
-        {
-            // copy charge
-            for (int is = 0; is < this->inp_->nspin; is++)
-            {
-                ModuleBase::GlobalFunc::DCOPY(this->chr.rho[is], this->chr_base.rho[is], this->chr.rhopw->nrxx);
-                if (XC_Functional::get_ked_flag())
-                {
-                    ModuleBase::GlobalFunc::DCOPY(this->chr.kin_r[is], this->chr_base.kin_r[is], this->chr.rhopw->nrxx);
-                }
-            }
-
-            // copy dm
-            int nks = this->kv.get_nks();
-            elecstate::ElecStateLCAO<TK>* _pes_lcao_base = dynamic_cast<elecstate::ElecStateLCAO<TK> *>(this->pelec_base);
-            elecstate::ElecStateLCAO<TK>* _pes_lcao = dynamic_cast<elecstate::ElecStateLCAO<TK> *>(this->pelec);
-            for (int ik = 0; ik < nks; ik++)
-            {
-                // mohan update 2025-11-03
-                this->dmat_base.dm->set_dmk_ptr(ik, this->dmat.dm->get_dmk_ptr(ik));
-                //                _pes_lcao_base->get_DM()->set_dmk_ptr(ik,
-                //                _pes_lcao->get_DM()->get_dmk_ptr(ik));
-            }
-            this->dmat_base.dm->cal_dmr(-1);
-            //            _pes_lcao_base->get_DM()->cal_dmr(-1);
-            _pes_lcao_base->ekb = _pes_lcao->ekb;
-            _pes_lcao_base->wg = _pes_lcao->wg;
-        }
-    }
     ModuleBase::timer::end("ESolver_DoubleXC", "iter_finish");
+}
+
+template <typename TK, typename TR>
+void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const bool conv_esolver)
+{
+    ModuleBase::TITLE("ESolver_DoubleXC", "after_scf");
+    ModuleBase::timer::start("ESolver_DoubleXC", "after_scf");
+
+    // 1) sample the final electronic density and retain occupations and eigenvalues for force/stress
+#ifdef __MLALGO
+    this->deepks.ld.pair_dm.dm->get_dmk_vec() = this->dmat.dm->get_dmk_vec();
+    this->deepks.ld.pair_dm.dm->cal_dmr(-1);
+    {
+        const XC_Functional::ScopedType selection(this->kinetic_density_functional_);
+        // Keep rho and tau on the same normalization as the sampled DM.
+        const bool skip_normalization = true;
+        LCAO_domain::dm2rho(
+            this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
+            ucell.omega, skip_normalization);
+    }
+    module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
+    this->pelec_pair_->ekb = this->pelec->ekb;
+    this->pelec_pair_->wg = this->pelec->wg;
+
+    // 2) evaluate the two XC Hamiltonians and energies at the final density
+    const std::vector<double> cutoffs = this->orb_.cutoffs();
+    for (int side = 0; side < 2; ++side)
+    {
+        this->deepks.ld.pair_hr[side].reset(new hamilt::HContainer<double>(&this->pv));
+        hamilt::HContainer<double> *hr = this->deepks.ld.pair_hr[side].get();
+        const XC_Functional::ScopedType selection(this->functionals_[side]);
+        this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
+        if (std::is_same<TK, double>::value)
+        {
+            hr->fix_gamma();
+        }
+        hamilt::Veff<hamilt::OperatorLCAO<TK, double>> xc_operator(
+            nullptr, this->kv.kvec_d, this->pelec_pair_->pot, hr, &ucell, cutoffs, &this->gd, this->inp_->nspin);
+        xc_operator.contributeHR();
+        this->deepks.ld.pair_energy[side] = this->pelec_pair_->f_en.etxc - this->pelec_pair_->f_en.etxcc;
+    }
+#endif
+
+    this->istep_ = istep;
+
+    hamilt::HamiltLCAO<TK, TR> *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+
+    if (!hamilt_lcao)
+    {
+        ModuleBase::WARNING_QUIT("ESolver_DoubleXC::after_scf", "p_hamilt does not exist");
+    }
+
+    // 3) calculate the kinetic energy density for ELF output if requested
+    if (this->inp_->out_elf[0] > 0)
+    {
+        LCAO_domain::dm2tau(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, this->pelec->charge);
+    }
+
+    //! 4) call after_scf() of ESolver_KS
+    ESolver_KS::after_scf(ucell, istep, conv_esolver);
+
+    // 5) write LCAO output using the ionic step and release paired Hamiltonians.
+    const bool is_final_step = ucell.last_ion_step && this->final_electronic_step_;
+    ModuleIO::ctrl_scf_lcao<TK, TR>(
+        ucell, *this->inp_, this->kv, this->pelec, this->dmat.dm, this->pv, this->gd, this->psi, hamilt_lcao,
+        *this->dftu_, this->two_center_bundle_, this->orb_, this->pw_wfc, this->pw_rho, this->pw_big, this->sf,
+        this->pw_rhod, this->locpp.vloc, this->solvent, this->rdmft_solver, this->deepks, this->exx_nao,
+        this->exx_info_, conv_esolver, this->scf_nmax_flag, is_final_step, istep, GlobalV::ofs_running);
+#ifdef __MLALGO
+    this->deepks.ld.pair_hr[0].reset();
+    this->deepks.ld.pair_hr[1].reset();
+#endif
+
+    //! 6) Clean up the adjacency records in RA when forces and stress are not needed
+    if (!this->inp_->cal_force && !this->inp_->cal_stress)
+    {
+        this->RA.delete_grid();
+    }
+
+    ModuleBase::timer::end("ESolver_DoubleXC", "after_scf");
 }
 
 template <typename TK, typename TR>
 void ESolver_DoubleXC<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &force)
 {
+    ModuleBase::TITLE("ESolver_DoubleXC", "cal_force");
+    ModuleBase::timer::start("ESolver_DoubleXC", "cal_force");
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &ucell = static_cast<UnitCell &>(basecell);
 
-    ModuleBase::TITLE("ESolver_DoubleXC", "cal_force");
-    ModuleBase::timer::start("ESolver_DoubleXC", "cal_force");
-
-    ModuleBase::matrix force_base;
-    ModuleBase::matrix stress_base;
-
-    Force_Stress_LCAO<TK> fsl(this->RA, ucell.nat);
-
-    // set as base functional Temporarily
-    XC_Functional::set_xc_type(this->inp_->deepks_out_base);
-
-    this->deepks.dpks_out_type = "base"; // for deepks method
-
-    const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h, this->inp_->sc_mag_switch,
-        this->inp_->device, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
-        PARAM.globalv.gamma_only_pw, this->inp_->imp_sol};
-
-    fsl.getForceStress(
-        ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
-        this->inp_->test_stress, this->gd, this->pv, *(this->basis_index_), this->pelec_base,
-        this->dmat_base, // mohan add 2025-11-03
-        this->psi, this->two_center_bundle_, this->orb_, force_base, stress_base, this->locpp, this->sf, this->kv,
-        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg,
-        nullptr, nullptr);
-
-    // restore to original xc
-    XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
-
-    // this will delete RA, so call it later
+    // 1) evaluate force/stress for the two functionals at the converged electronic state
+#ifdef __MLALGO
+    if (this->conv_esolver)
+    {
+        std::vector<ModuleBase::matrix> forces(2);
+        std::vector<ModuleBase::matrix> stresses(2);
+        const FSCalcConfig cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h, this->inp_->sc_mag_switch,
+            this->inp_->device, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
+            PARAM.globalv.gamma_only_pw, this->inp_->imp_sol};
+        for (int side = 0; side < 2; ++side)
+        {
+            const XC_Functional::ScopedType selection(this->functionals_[side]);
+            this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
+            Force_Stress_LCAO<TK> calculator(this->RA, ucell.nat);
+            const vdw::VdwResult *vdw_result = this->get_vdw_result();
+            calculator.getForceStress(
+                ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv,
+                *this->basis_index_, this->pelec_pair_.get(), this->deepks.ld.pair_dm, this->psi,
+                this->two_center_bundle_, this->orb_, forces[side], stresses[side], this->locpp, this->sf, this->kv,
+                this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_,
+                cfg, nullptr, nullptr);
+        }
+        if (this->inp_->cal_force)
+        {
+            this->deepks.ld.fs_labels.force.swap(forces);
+        }
+        if (this->inp_->cal_stress)
+        {
+            this->deepks.ld.fs_labels.stress.swap(stresses);
+        }
+    }
+#endif
+    // 2) calculate the main force/stress and write the labels
     ESolver_KS_LCAO<TK, TR>::cal_force(ucell, force);
-
+#ifdef __MLALGO
+    // 3) clear the force/stress label buffers
+    this->deepks.ld.fs_labels = DeePKSForceStressLabels();
+#endif
     ModuleBase::timer::end("ESolver_DoubleXC", "cal_force");
 }
 
 template class ESolver_DoubleXC<double, double>;
 template class ESolver_DoubleXC<std::complex<double>, double>;
 template class ESolver_DoubleXC<std::complex<double>, std::complex<double>>;
-
 } // namespace ModuleESolver

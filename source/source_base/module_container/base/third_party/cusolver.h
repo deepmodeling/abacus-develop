@@ -32,7 +32,7 @@ using unique_cuda_ptr = std::unique_ptr<T, CudaDeleter>;
 
 // Assemble a diagnostic for a failed legacy *evd/*gvd eigensolver call:
 // h_info < 0       -> argument #(-h_info) is illegal
-// 0 < h_info <= n  -> the divide-and-conquer iteration did not converge
+// 0 < h_info <= n  -> the eigensolver did not converge
 // h_info > n       -> the leading minor of order (h_info - n) of B is not
 //                     positive definite (generalized problems only; for the
 //                     standard *evd problems h_info never exceeds n)
@@ -43,7 +43,7 @@ std::string evd_errmsg(const char* routine, const int& h_info, const int& n)
     if (h_info > n) {
         msg += " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)";
     } else if (h_info > 0) {
-        msg += " (D&C failed to converge)";
+        msg += " (eigensolver failed to converge)";
     } else {
         msg += " (illegal argument #" + std::to_string(-h_info) + ")";
     }
@@ -105,6 +105,12 @@ void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n,
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(float)));
     unique_cuda_ptr<float> work(raw_work);
     CHECK_CUSOLVER(cusolverDnSpotrf(cusolver_handle, cublas_fill_mode(uplo), n, A, n, work.get(), lwork, info.get()));
+    int h_info = 0;
+    CHECK_CUDA(cudaMemcpy(&h_info, info.get(), sizeof(int), cudaMemcpyDeviceToHost));
+    if (h_info != 0)
+    {
+        throw std::runtime_error("potrf failed with info = " + std::to_string(h_info));
+    }
 }
 static inline
 void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n, double * A, const int& lda)
@@ -118,6 +124,12 @@ void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n,
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(double)));
     unique_cuda_ptr<double> work(raw_work);
     CHECK_CUSOLVER(cusolverDnDpotrf(cusolver_handle, cublas_fill_mode(uplo), n, A, n, work.get(), lwork, info.get()));
+    int h_info = 0;
+    CHECK_CUDA(cudaMemcpy(&h_info, info.get(), sizeof(int), cudaMemcpyDeviceToHost));
+    if (h_info != 0)
+    {
+        throw std::runtime_error("potrf failed with info = " + std::to_string(h_info));
+    }
 }
 static inline
 void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n, std::complex<float> * A, const int& lda)
@@ -131,6 +143,12 @@ void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n,
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(cuComplex)));
     unique_cuda_ptr<cuComplex> work(raw_work);
     CHECK_CUSOLVER(cusolverDnCpotrf(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuComplex*>(A), lda, work.get(), lwork, info.get()));
+    int h_info = 0;
+    CHECK_CUDA(cudaMemcpy(&h_info, info.get(), sizeof(int), cudaMemcpyDeviceToHost));
+    if (h_info != 0)
+    {
+        throw std::runtime_error("potrf failed with info = " + std::to_string(h_info));
+    }
 }
 static inline
 void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n, std::complex<double> * A, const int& lda)
@@ -144,6 +162,12 @@ void potrf (cusolverDnHandle_t& cusolver_handle, const char& uplo, const int& n,
     CHECK_CUDA(cudaMalloc((void**)&raw_work, lwork * sizeof(cuDoubleComplex)));
     unique_cuda_ptr<cuDoubleComplex> work(raw_work);
     CHECK_CUSOLVER(cusolverDnZpotrf(cusolver_handle, cublas_fill_mode(uplo), n, reinterpret_cast<cuDoubleComplex*>(A), lda, work.get(), lwork, info.get()));
+    int h_info = 0;
+    CHECK_CUDA(cudaMemcpy(&h_info, info.get(), sizeof(int), cudaMemcpyDeviceToHost));
+    if (h_info != 0)
+    {
+        throw std::runtime_error("potrf failed with info = " + std::to_string(h_info));
+    }
 }
 
 
@@ -636,14 +660,9 @@ void hegvdx(
 
     int h_info = 0;
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
-    if (h_info < 0) {
-        throw std::runtime_error("hegvdx (float): illegal argument #" + std::to_string(-h_info));
-    } else if (h_info > 0) {
-        if (jobz_t == CUSOLVER_EIG_MODE_NOVECTOR && h_info <= n) {
-            throw std::runtime_error("hegvdx (float): failed to converge, " + std::to_string(h_info) + " off-diagonal elements didn't converge");
-        } else if (h_info > n) {
-            throw std::runtime_error("hegvdx (float): leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite");
-        }
+    if (h_info != 0) {
+        const std::string msg = evd_errmsg("cusolverDnSsygvdx (float)", h_info, n);
+        throw std::runtime_error(msg);
     }
 
     if (jobz == 'V') {
@@ -722,14 +741,9 @@ void hegvdx(
 
     int h_info = 0;
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
-    if (h_info < 0) {
-        throw std::runtime_error("hegvdx (double): illegal argument #" + std::to_string(-h_info));
-    } else if (h_info > 0) {
-        if (jobz_t == CUSOLVER_EIG_MODE_NOVECTOR && h_info <= n) {
-            throw std::runtime_error("hegvdx (double): failed to converge, " + std::to_string(h_info) + " off-diagonal elements didn't converge");
-        } else if (h_info > n) {
-            throw std::runtime_error("hegvdx (double): leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite");
-        }
+    if (h_info != 0) {
+        const std::string msg = evd_errmsg("cusolverDnDsygvdx (double)", h_info, n);
+        throw std::runtime_error(msg);
     }
 
     if (jobz == 'V') {
@@ -808,14 +822,9 @@ void hegvdx(
 
     int h_info = 0;
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
-    if (h_info < 0) {
-        throw std::runtime_error("hegvdx (complex<float>): illegal argument #" + std::to_string(-h_info));
-    } else if (h_info > 0) {
-        if (jobz_t == CUSOLVER_EIG_MODE_NOVECTOR && h_info <= n) {
-            throw std::runtime_error("hegvdx (complex<float>): failed to converge, " + std::to_string(h_info) + " off-diagonal elements didn't converge");
-        } else if (h_info > n) {
-            throw std::runtime_error("hegvdx (complex<float>): leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite");
-        }
+    if (h_info != 0) {
+        const std::string msg = evd_errmsg("cusolverDnChegvdx (complex<float>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 
     if (jobz == 'V') {
@@ -894,14 +903,9 @@ void hegvdx(
 
     int h_info = 0;
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
-    if (h_info < 0) {
-        throw std::runtime_error("hegvdx (complex<double>): illegal argument #" + std::to_string(-h_info));
-    } else if (h_info > 0) {
-        if (jobz_t == CUSOLVER_EIG_MODE_NOVECTOR && h_info <= n) {
-            throw std::runtime_error("hegvdx (complex<double>): failed to converge, " + std::to_string(h_info) + " off-diagonal elements didn't converge");
-        } else if (h_info > n) {
-            throw std::runtime_error("hegvdx (complex<double>): leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite");
-        }
+    if (h_info != 0) {
+        const std::string msg = evd_errmsg("cusolverDnZhegvdx (complex<double>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 
     if (jobz == 'V') {

@@ -60,7 +60,9 @@ TEST(EXXPW, KShiftInvariantEnergy)
     cell.tpiba2 = cell.tpiba * cell.tpiba;
 
     ModulePW::PW_Basis rho_basis("cpu", "double");
+#ifdef __MPI
     rho_basis.initmpi(1, 0, POOL_WORLD);
+#endif
     rho_basis.initgrids(cell.lat0, cell.latvec, 12, 12, 12);
     rho_basis.initparameters(false, 24.0);
     rho_basis.setuptransform();
@@ -98,7 +100,9 @@ TEST(EXXPW, KShiftInvariantEnergy)
         points.para_k.kinfo(points.nkstot, 1, 0, 0, 1, 1);
 
         ModulePW::PW_Basis_K basis("cpu", "double");
+#ifdef __MPI
         basis.initmpi(1, 0, POOL_WORLD);
+#endif
         basis.initgrids(cell.lat0, cell.latvec, 12, 12, 12);
         basis.initparameters(false, 6.0, 3, points.kvec_d.data());
         basis.setuptransform();
@@ -126,6 +130,7 @@ int main(int argc, char **argv)
     int process_rank = 0;
     int threads = 1;
     Parallel_Global::read_pal_param(argc, argv, process_count, threads, process_rank);
+#ifdef __MPI
     int bnd_size = 1;
     int bnd_rank = 0;
     int bnd_group = 0;
@@ -136,8 +141,11 @@ int main(int argc, char **argv)
         process_count, process_rank, 1, 1, bnd_size, bnd_rank, bnd_group, pool_size, pool_rank, pool);
     GRID_WORLD = MPI_COMM_NULL;
     DIAG_WORLD = MPI_COMM_NULL;
+#endif
     testing::InitGoogleTest(&argc, argv);
     const int result = RUN_ALL_TESTS();
+#ifdef __MPI
     Parallel_Global::finalize_mpi();
+#endif
     return result;
 }

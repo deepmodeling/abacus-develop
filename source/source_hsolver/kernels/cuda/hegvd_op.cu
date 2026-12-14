@@ -4,6 +4,8 @@
 #include <base/macros/macros.h>
 
 #include <cusolverDn.h>
+#include <stdexcept>
+#include <string>
 
 namespace hsolver
 {
@@ -53,10 +55,13 @@ void xhegvd_wrapper(
         A, lda, B, ldb, W, work, lwork, devInfo));
 
     CHECK_CUDA(cudaMemcpy(&info_gpu, devInfo, sizeof(int), cudaMemcpyDeviceToHost));
-    assert(0 == info_gpu);
     // free the buffer
     CHECK_CUDA(cudaFree(work));
     CHECK_CUDA(cudaFree(devInfo));
+    if (info_gpu != 0)
+    {
+        throw std::runtime_error("cusolverDnDsygvd failed with info = " + std::to_string(info_gpu));
+    }
 }
 #endif
 
@@ -86,10 +91,13 @@ void xhegvd_wrapper (
                                       reinterpret_cast<float2 *>(A), lda, reinterpret_cast<float2 *>(B), ldb, W, work, lwork, devInfo));
 
     CHECK_CUDA(cudaMemcpy(&info_gpu, devInfo, sizeof(int), cudaMemcpyDeviceToHost));
-    assert(0 == info_gpu);
     // free the buffer
     CHECK_CUDA(cudaFree(work));
     CHECK_CUDA(cudaFree(devInfo));
+    if (info_gpu != 0)
+    {
+        throw std::runtime_error("cusolverDnChegvd failed with info = " + std::to_string(info_gpu));
+    }
 }
 
 static inline
@@ -118,10 +126,13 @@ void xhegvd_wrapper (
                                       reinterpret_cast<double2 *>(A), lda, reinterpret_cast<double2 *>(B), ldb, W, work, lwork, devInfo));
 
     CHECK_CUDA(cudaMemcpy(&info_gpu, devInfo, sizeof(int), cudaMemcpyDeviceToHost));
-    assert(0 == info_gpu);
     // free the buffer
     CHECK_CUDA(cudaFree(work));
     CHECK_CUDA(cudaFree(devInfo));
+    if (info_gpu != 0)
+    {
+        throw std::runtime_error("cusolverDnZhegvd failed with info = " + std::to_string(info_gpu));
+    }
 }
 
 #ifdef __LCAO
@@ -147,9 +158,12 @@ void xheevd_wrapper(
     CHECK_CUSOLVER(cusolverDnDsyevd(cusolver_H, CUSOLVER_EIG_MODE_VECTOR, uplo, n, A, lda, W, work, lwork, devInfo));
 
     CHECK_CUDA(cudaMemcpy(&info_gpu, devInfo, sizeof(int), cudaMemcpyDeviceToHost));
-    assert(0 == info_gpu);
     CHECK_CUDA(cudaFree(work));
     CHECK_CUDA(cudaFree(devInfo));
+    if (info_gpu != 0)
+    {
+        throw std::runtime_error("cusolverDnDsyevd failed with info = " + std::to_string(info_gpu));
+    }
 }
 #endif
 
@@ -175,9 +189,12 @@ void xheevd_wrapper (
     CHECK_CUSOLVER(cusolverDnCheevd(cusolver_H, CUSOLVER_EIG_MODE_VECTOR, uplo, n, reinterpret_cast<float2 *>(A), lda, W, work, lwork, devInfo));
 
     CHECK_CUDA(cudaMemcpy(&info_gpu, devInfo, sizeof(int), cudaMemcpyDeviceToHost));
-    assert(0 == info_gpu);
     CHECK_CUDA(cudaFree(work));
     CHECK_CUDA(cudaFree(devInfo));
+    if (info_gpu != 0)
+    {
+        throw std::runtime_error("cusolverDnCheevd failed with info = " + std::to_string(info_gpu));
+    }
 }
 
 static inline
@@ -203,9 +220,12 @@ void xheevd_wrapper (
                                       reinterpret_cast<double2 *>(A), lda, W, work, lwork, devInfo));
 
     CHECK_CUDA(cudaMemcpy(&info_gpu, devInfo, sizeof(int), cudaMemcpyDeviceToHost));
-    assert(0 == info_gpu);
     CHECK_CUDA(cudaFree(work));
     CHECK_CUDA(cudaFree(devInfo));
+    if (info_gpu != 0)
+    {
+        throw std::runtime_error("cusolverDnZheevd failed with info = " + std::to_string(info_gpu));
+    }
 }
 
 template <typename T>

@@ -141,6 +141,7 @@ addtest(
        symmetry
        container
   SOURCES test_op_pw_exx.cpp
+          test_op_pw_exx_ace.cpp
           ../op_pw_exx.cpp
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_pot.cpp
