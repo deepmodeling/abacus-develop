@@ -1,32 +1,36 @@
 #include "source_pw/module_pwdft/kernels/mul_potential_op.h"
-#include "source_base/macros.h"
-#include "source_io/module_parameter/parameter.h"
-#include "source_psi/psi.h"
+
+#include <algorithm>
+#include <complex>
+#include <cstddef>
+
 namespace hamilt
 {
-template <typename FPTYPE>
-struct mul_potential_op<std::complex<FPTYPE>, base_device::DEVICE_CPU>
+template <typename T, typename Device>
+void mul_potential_op<T, Device>::operator()(
+    const int count,
+    const int size,
+    const typename T::value_type *pot,
+    T *rho) const
 {
-    using T = std::complex<FPTYPE>;
-    void operator()(
-        const FPTYPE *pot,
-        T *density_recip,
-        int npw,
-        int nks,
-        int ik,
-        int iq)
-    {
+    // Keep the inner loop contiguous while sharing even a single band across threads.
+    constexpr int block = 1024;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for collapse(2) schedule(static)
 #endif
-        for (int ig = 0; ig < npw; ig++)
+    for (int ib = 0; ib < count; ++ib)
+    {
+        for (int begin = 0; begin < size; begin += block)
         {
-            // int ig_kq = ik * nks * npw + iq * npw + ig;
-            density_recip[ig] *= pot[ig];
+            const int end = std::min(begin + block, size);
+            for (int ig = begin; ig < end; ++ig)
+            {
+                rho[static_cast<std::size_t>(ib) * size + ig] *= pot[ig];
+            }
         }
     }
-};
+}
 
-template struct mul_potential_op<std::complex<float>, base_device::DEVICE_CPU>;
-template struct mul_potential_op<std::complex<double>, base_device::DEVICE_CPU>;
+template class mul_potential_op<std::complex<float>, base_device::DEVICE_CPU>;
+template class mul_potential_op<std::complex<double>, base_device::DEVICE_CPU>;
 } // namespace hamilt

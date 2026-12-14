@@ -1,27 +1,44 @@
 #include "source_pw/module_pwdft/kernels/vec_mul_cx_op.h"
-#include "source_io/module_parameter/parameter.h"
-#include "source_psi/psi.h"
+
+#include <algorithm>
+#include <complex>
+
 namespace hamilt
 {
-template <typename FPTYPE>
-struct vec_mul_vec_complex_op<std::complex<FPTYPE>, base_device::DEVICE_CPU>
+template <typename T, typename Device>
+void exx_accum_op<T, Device>::operator()(
+    const int count,
+    const int nrxx,
+    const std::size_t spin_stride,
+    const T *potential,
+    const T *source,
+    const typename T::value_type weight,
+    T *result) const
 {
-    using T = std::complex<FPTYPE>;
-    void operator()(
-        const T *vec1,
-        const T *vec2,
-        T *out,
-        int n)
-    {
+    // Keep the inner loop contiguous while sharing even a single band across threads.
+    constexpr int block = 1024;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for collapse(2) schedule(static)
 #endif
-        for (int i = 0; i < n; i++)
+    for (int ib = 0; ib < count; ++ib)
+    {
+        for (int begin = 0; begin < nrxx; begin += block)
         {
-            out[i] = vec1[i] * vec2[i];
+            const int end = std::min(begin + block, nrxx);
+            for (int ir = begin; ir < end; ++ir)
+            {
+                const std::size_t idx = static_cast<std::size_t>(ib) * nrxx + ir;
+                const T value = potential[idx] * weight;
+                result[idx] += source[ir] * value;
+                if (spin_stride != 0)
+                {
+                    result[idx + spin_stride] += source[ir + nrxx] * value;
+                }
+            }
         }
     }
-};
-template struct vec_mul_vec_complex_op<std::complex<float>, base_device::DEVICE_CPU>;
-template struct vec_mul_vec_complex_op<std::complex<double>, base_device::DEVICE_CPU>;
+}
+
+template class exx_accum_op<std::complex<float>, base_device::DEVICE_CPU>;
+template class exx_accum_op<std::complex<double>, base_device::DEVICE_CPU>;
 } // namespace hamilt

@@ -7,6 +7,7 @@
 
 namespace hamilt
 {
+//! A null map selects normalized compact densities. For FFT boxes weight includes 1/stride^2.
 //! Accumulate the G-space exchange energy of one source into each target band.
 template <typename Real, typename Device>
 class exx_cal_energy_op
@@ -15,6 +16,8 @@ class exx_cal_energy_op
     void operator()(
         const int nbands,
         const int npw,
+        const int stride,
+        const int *map,
         const std::complex<Real> *density,
         const Real *pot,
         const double weight,
@@ -29,6 +32,8 @@ class exx_cal_energy_op<Real, base_device::DEVICE_GPU>
     void operator()(
         const int nbands,
         const int npw,
+        const int stride,
+        const int *map,
         const std::complex<Real> *density,
         const Real *pot,
         const double weight,

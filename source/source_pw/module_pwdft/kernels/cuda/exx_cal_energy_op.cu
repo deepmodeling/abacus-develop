@@ -19,18 +19,21 @@ constexpr int block_size = 256;
 template <typename Real>
 __global__ void sum_pair_energy(
     const int npw,
+    const int stride,
+    const int *map,
     const thrust::complex<Real> *density,
     const Real *pot,
     const double weight,
     double *energy)
 {
     const int ib = blockIdx.y;
-    const thrust::complex<Real> *rho = density + static_cast<std::size_t>(ib) * npw;
+    const thrust::complex<Real> *rho = density + static_cast<std::size_t>(ib) * stride;
     double sum = 0.0;
     for (int ig = blockIdx.x * blockDim.x + threadIdx.x; ig < npw; ig += blockDim.x * gridDim.x)
     {
-        const double re = rho[ig].real();
-        const double im = rho[ig].imag();
+        const int index = map == nullptr ? ig : map[ig];
+        const double re = rho[index].real();
+        const double im = rho[index].imag();
         sum += (re * re + im * im) * pot[ig];
     }
 #ifdef __HIPCC__
@@ -51,6 +54,8 @@ template <typename Real>
 void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::operator()(
     const int nbands,
     const int npw,
+    const int stride,
+    const int *map,
     const std::complex<Real> *density,
     const Real *pot,
     const double weight,
@@ -60,7 +65,7 @@ void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::operator()(
     constexpr int tile = 4 * block_size;
     const dim3 grid(1 + (npw - 1) / tile, nbands);
     sum_pair_energy<<<grid, block_size>>>(
-        npw, reinterpret_cast<const thrust::complex<Real> *>(density), pot, weight, energy);
+        npw, stride, map, reinterpret_cast<const thrust::complex<Real> *>(density), pot, weight, energy);
     CHECK_LAST_CUDA_ERROR("sum_pair_energy");
 }
 
