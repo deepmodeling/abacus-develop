@@ -98,6 +98,22 @@ class ElecState
     {
         return;
     }
+    virtual void cal_becsum(const psi::Psi<std::complex<double>>& psi)
+    {
+        return;
+    }
+    virtual void cal_becsum(const psi::Psi<std::complex<double>, base_device::DEVICE_GPU>& psi)
+    {
+        return;
+    }
+    virtual void cal_becsum(const psi::Psi<std::complex<float>>& psi)
+    {
+        return;
+    }
+    virtual void cal_becsum(const psi::Psi<std::complex<float>, base_device::DEVICE_GPU>& psi)
+    {
+        return;
+    }
 
     // update charge density for next scf step
     // in this function, 1. input rho for construct Hamilt and 2. calculated rho from Psi will mix to 3. new charge
