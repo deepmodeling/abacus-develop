@@ -141,14 +141,16 @@ template <typename TK>
 double density_from_dmk(const TK* dmk, const std::vector<std::complex<double>>& phi, const int naos)
 {
     std::complex<double> rho(0.0, 0.0);
-    for (int mu = 0; mu < naos; ++mu)
+    // Contract phi^T P conj(phi) one contiguous column of P at a time.
+    for (int nu = 0; nu < naos; ++nu)
     {
-        std::complex<double> row_sum(0.0, 0.0);
-        for (int nu = 0; nu < naos; ++nu)
+        const std::size_t offset = static_cast<std::size_t>(nu) * naos;
+        std::complex<double> column_sum(0.0, 0.0);
+        for (int mu = 0; mu < naos; ++mu)
         {
-            row_sum += to_complex(dmk[mu + nu * naos]) * std::conj(phi[nu]);
+            column_sum += phi[mu] * to_complex(dmk[offset + mu]);
         }
-        rho += phi[mu] * row_sum;
+        rho += column_sum * std::conj(phi[nu]);
     }
     return std::max(0.0, rho.real());
 }
