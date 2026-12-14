@@ -65,11 +65,12 @@ TEST_F(ChargeMpiTest, reduce_diff_pools1)
 {
     if (GlobalV::NPROC >= 2 && GlobalV::NPROC % 2 == 0)
     {
-        GlobalV::KPAR = 2;
+        const int kpar = 2;
+        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
         Parallel_Global::init_pools(GlobalV::NPROC,
                                     GlobalV::MY_RANK,
                                     PARAM.inp.bndpar,
-                                    GlobalV::KPAR,
+                                    kpar,
                                     GlobalV::NPROC_IN_BNDGROUP,
                                     GlobalV::RANK_IN_BPGROUP,
                                     GlobalV::MY_BNDGROUP,
@@ -82,7 +83,7 @@ TEST_F(ChargeMpiTest, reduce_diff_pools1)
         rhopw->initparameters(false, 10);
         rhopw->setuptransform();
         Parallel_Grid pgrid;
-        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size);
+        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size, kpar);
         charge->pgrid = &pgrid;
 
         int nz = rhopw->nz;
@@ -100,10 +101,10 @@ TEST_F(ChargeMpiTest, reduce_diff_pools1)
         }
         double refsum = sum_array(array_rho, nrxx);
 
-        module_charge::reduce_diff_pools(array_rho, *charge, GlobalV::KPAR,
+        module_charge::reduce_diff_pools(array_rho, *charge, kpar,
                                          PARAM.globalv.all_ks_run, PARAM.inp.bndpar);
         double sum = sum_array(array_rho, nrxx);
-        EXPECT_EQ(sum, refsum * GlobalV::KPAR);
+        EXPECT_EQ(sum, refsum * kpar);
 
         delete[] array_rho;
         delete rhopw;
@@ -114,11 +115,12 @@ TEST_F(ChargeMpiTest, reduce_diff_pools2)
 {
     if (GlobalV::NPROC >= 3)
     {
-        GlobalV::KPAR = 3;
+        const int kpar = 3;
+        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
         Parallel_Global::divide_pools(GlobalV::NPROC,
                                       GlobalV::MY_RANK,
                                       PARAM.inp.bndpar,
-                                      GlobalV::KPAR,
+                                      kpar,
                                       GlobalV::NPROC_IN_BNDGROUP,
                                       GlobalV::RANK_IN_BPGROUP,
                                       GlobalV::MY_BNDGROUP,
@@ -132,7 +134,7 @@ TEST_F(ChargeMpiTest, reduce_diff_pools2)
         rhopw->setuptransform();
         charge->rhopw = rhopw;
         Parallel_Grid pgrid;
-        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size);
+        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size, kpar);
         charge->pgrid = &pgrid;
 
         int nz = rhopw->nz;
@@ -156,11 +158,11 @@ TEST_F(ChargeMpiTest, reduce_diff_pools2)
             }
         }
 
-        module_charge::reduce_diff_pools(array_rho, *charge, GlobalV::KPAR,
+        module_charge::reduce_diff_pools(array_rho, *charge, kpar,
                                          PARAM.globalv.all_ks_run, PARAM.inp.bndpar);
         double sum = sum_array(array_rho, nrxx);
         MPI_Allreduce(MPI_IN_PLACE, &sum, 1, MPI_DOUBLE, MPI_SUM, POOL_WORLD);
-        EXPECT_EQ(sum, refsum * GlobalV::KPAR);
+        EXPECT_EQ(sum, refsum * kpar);
 
         delete[] array_rho;
         delete rhopw;
@@ -172,11 +174,12 @@ TEST_F(ChargeMpiTest, rho_mpi)
 {
     if (GlobalV::NPROC >= 2)
     {
-        GlobalV::KPAR = 2;
+        const int kpar = 2;
+        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
         Parallel_Global::divide_pools(GlobalV::NPROC,
                                       GlobalV::MY_RANK,
                                       PARAM.inp.bndpar,
-                                      GlobalV::KPAR,
+                                      kpar,
                                       GlobalV::NPROC_IN_BNDGROUP,
                                       GlobalV::RANK_IN_BPGROUP,
                                       GlobalV::MY_BNDGROUP,
@@ -190,7 +193,7 @@ TEST_F(ChargeMpiTest, rho_mpi)
         rhopw->setuptransform();
         charge->rhopw = rhopw;
         Parallel_Grid pgrid;
-        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size);
+        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size, kpar);
         charge->pgrid = &pgrid;
         ASSERT_EQ(PARAM.inp.nspin, 1);
         charge->rho = new double*[1];
@@ -203,7 +206,7 @@ TEST_F(ChargeMpiTest, rho_mpi)
         charge->nrxx = nrxx;
         charge->rho[0] = new double[nrxx];
         charge->kin_r[0] = new double[nrxx];
-        module_charge::rho_mpi(*charge, GlobalV::KPAR, PARAM.globalv.all_ks_run,
+        module_charge::rho_mpi(*charge, kpar, PARAM.globalv.all_ks_run,
                                PARAM.inp.bndpar, PARAM.inp.nspin);
 
         delete[] charge->rho[0];
@@ -213,8 +216,9 @@ TEST_F(ChargeMpiTest, rho_mpi)
         delete rhopw;
     }
 
-    GlobalV::KPAR = 1;
-    module_charge::rho_mpi(*charge, GlobalV::KPAR, PARAM.globalv.all_ks_run,
+    const int kpar = 1;
+    GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
+    module_charge::rho_mpi(*charge, kpar, PARAM.globalv.all_ks_run,
                            PARAM.inp.bndpar, PARAM.inp.nspin);
 }
 
@@ -224,12 +228,13 @@ TEST_F(ChargeMpiTest, kin_r_mpi)
     {
         ASSERT_EQ(PARAM.inp.nspin, 1);
         ASSERT_EQ(PARAM.inp.bndpar, 1);
-        GlobalV::KPAR = 2;
+        const int kpar = 2;
+        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
 
         Parallel_Global::divide_pools(GlobalV::NPROC,
                                       GlobalV::MY_RANK,
                                       PARAM.inp.bndpar,
-                                      GlobalV::KPAR,
+                                      kpar,
                                       GlobalV::NPROC_IN_BNDGROUP,
                                       GlobalV::RANK_IN_BPGROUP,
                                       GlobalV::MY_BNDGROUP,
@@ -243,7 +248,7 @@ TEST_F(ChargeMpiTest, kin_r_mpi)
         rhopw->setuptransform();
         charge->rhopw = rhopw;
         Parallel_Grid pgrid;
-        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size);
+        pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size, kpar);
         charge->pgrid = &pgrid;
 
         const int nz = rhopw->nz;
@@ -263,10 +268,10 @@ TEST_F(ChargeMpiTest, kin_r_mpi)
         }
         const double refsum = sum_array(charge->kin_r[0], nrxx);
 
-        module_charge::kin_r_mpi(*charge, GlobalV::KPAR, PARAM.globalv.all_ks_run,
+        module_charge::kin_r_mpi(*charge, kpar, PARAM.globalv.all_ks_run,
                                  PARAM.inp.bndpar, PARAM.inp.nspin);
         const double sum = sum_array(charge->kin_r[0], nrxx);
-        EXPECT_EQ(sum, refsum * GlobalV::KPAR);
+        EXPECT_EQ(sum, refsum * kpar);
 
         delete[] charge->kin_r[0];
         delete[] charge->kin_r;

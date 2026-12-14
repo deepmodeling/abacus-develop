@@ -5,7 +5,7 @@
 #include "source_base/module_parallel/para_bridge.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/module_charge/chg_symm.h"
-#include "source_estate/uspp_density.h"
+#include "source_pw/module_pwdft/uspp_density.h"
 #include "source_io/module_output/cube_io.h"
 
 #include <algorithm>
