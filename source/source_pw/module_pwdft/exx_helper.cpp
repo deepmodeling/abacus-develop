@@ -43,12 +43,12 @@ bool Exx_Helper<T, Device>::iter_finish(
     using Clock = std::chrono::steady_clock;
     const Clock::time_point start = Clock::now();
     const bool first_loop = semilocal_stage_;
-    const bool use_energy = thr_type == "energy";
+    const bool check_energy = !first_loop && thr_type == "energy";
     semilocal_stage_ = false;
 
     // Compare both operators on the same target orbitals and occupations.
     bool converged = thr_type == "density" && iter == 1;
-    if (use_energy)
+    if (check_energy)
     {
         op_exx->update_source(psi, wg);
         converged = std::abs(old_exx - op_exx->cal_exx_energy(psi, wg)) < ene_thr;
@@ -70,7 +70,7 @@ bool Exx_Helper<T, Device>::iter_finish(
         GlobalV::ofs_running << "Updating EXX and rerun SCF" << std::endl;
     }
 
-    if (!use_energy)
+    if (!check_energy)
     {
         op_exx->update_source(psi, wg);
     }
