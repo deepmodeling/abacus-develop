@@ -159,8 +159,8 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
                                                                   tmp1_dev.template data<std::complex<double>>(),
                                                                   nlocal);
 
-        // tmp2 = tmp1 * DMK
-        ct::Tensor tmp2_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
+        // X = Sinv * H * P
+        ct::Tensor x_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
         ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('N',
                                                                   'N',
                                                                   nlocal,
@@ -172,62 +172,31 @@ void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
                                                                   DMK_dev.template data<std::complex<double>>(),
                                                                   nlocal,
                                                                   &zero,
-                                                                  tmp2_dev.template data<std::complex<double>>(),
+                                                                  x_dev.template data<std::complex<double>>(),
                                                                   nlocal);
-
-        // tmp3 = H * Sinv
-        ct::Tensor tmp3_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
-        ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('N',
-                                                                  'N',
-                                                                  nlocal,
-                                                                  nlocal,
-                                                                  nlocal,
-                                                                  &one,
-                                                                  H_dev.template data<std::complex<double>>(),
-                                                                  nlocal,
-                                                                  Sinv_dev.template data<std::complex<double>>(),
-                                                                  nlocal,
-                                                                  &zero,
-                                                                  tmp3_dev.template data<std::complex<double>>(),
-                                                                  nlocal);
-
-        // tmp4 = DMK * tmp3
-        ct::Tensor tmp4_dev(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
-        ct::kernels::blas_gemm<std::complex<double>, ct_Device>()('N',
-                                                                  'N',
-                                                                  nlocal,
-                                                                  nlocal,
-                                                                  nlocal,
-                                                                  &one,
-                                                                  DMK_dev.template data<std::complex<double>>(),
-                                                                  nlocal,
-                                                                  tmp3_dev.template data<std::complex<double>>(),
-                                                                  nlocal,
-                                                                  &zero,
-                                                                  tmp4_dev.template data<std::complex<double>>(),
-                                                                  nlocal);
-
-        // tmp4 = tmp2 + tmp4
-        ct::kernels::blas_axpy<std::complex<double>, ct_Device>()(nlocal * nlocal,
-                                                                  &one,
-                                                                  tmp2_dev.template data<std::complex<double>>(),
-                                                                  1,
-                                                                  tmp4_dev.template data<std::complex<double>>(),
-                                                                  1);
-
-        // tmp4 = 0.5 * tmp4
-        std::complex<double> half = {0.5, 0.0};
-        ct::kernels::blas_scal<std::complex<double>, ct_Device>()(nlocal * nlocal,
-                                                                  &half,
-                                                                  tmp4_dev.template data<std::complex<double>>(),
-                                                                  1);
 
         std::complex<double>* edm_dest = edmk.c;
         if (nprocs > 1)
         {
             edm_dest = edm_global.data();
         }
-        syncmem_complex_d2h_op()(edm_dest, tmp4_dev.template data<std::complex<double>>(), matrix_size);
+        syncmem_complex_d2h_op()(edm_dest, x_dev.template data<std::complex<double>>(), matrix_size);
+
+        // P H Sinv = X^H. Average each pair once on the dense host matrix before scattering.
+#pragma omp parallel for
+        for (int col = 0; col < nlocal; ++col)
+        {
+            const int offset = col * nlocal;
+            edm_dest[offset + col] = edm_dest[offset + col].real();
+            for (int row = 0; row < col; ++row)
+            {
+                const int ij = offset + row;
+                const int ji = row * nlocal + col;
+                const std::complex<double> value = 0.5 * (edm_dest[ij] + std::conj(edm_dest[ji]));
+                edm_dest[ij] = value;
+                edm_dest[ji] = std::conj(value);
+            }
+        }
     }
 
     if (nprocs > 1)

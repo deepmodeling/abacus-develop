@@ -21,7 +21,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
     ModuleBase::TITLE("elecstate", "edm_tddft");
     ModuleBase::timer::start("TD_Efficiency", "edm_tddft");
 
-    // Scalapack getrf/getri/gemm/geadd below take the GLOBAL matrix
+    // Scalapack getrf/getri/gemm/tranc below take the GLOBAL matrix
     // dimension; using a local row count would truncate the operations.
     const int nlocal = layout.nrglb();
     assert(nlocal >= 0);
@@ -32,25 +32,12 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
     const int nrow = layout.nrloc();
 
     edmk.create(ncol, nrow);
-    std::vector<std::complex<double>> Htmp_vec(nloc);
     std::vector<std::complex<double>> Sinv_vec(nloc);
-    std::vector<std::complex<double>> tmp1_vec(nloc);
-    std::vector<std::complex<double>> tmp2_vec(nloc);
-    std::vector<std::complex<double>> tmp3_vec(nloc);
-    std::vector<std::complex<double>> tmp4_vec(nloc);
-    std::complex<double>* Htmp = Htmp_vec.data();
+    std::vector<std::complex<double>> tmp_vec(nloc);
     std::complex<double>* Sinv = Sinv_vec.data();
-    std::complex<double>* tmp1 = tmp1_vec.data();
-    std::complex<double>* tmp2 = tmp2_vec.data();
-    std::complex<double>* tmp3 = tmp3_vec.data();
-    std::complex<double>* tmp4 = tmp4_vec.data();
-
-    // The buffers are value-initialized to zero by the std::vector
-    // constructors and fully overwritten below (Htmp/Sinv by copy,
-    // tmp1~tmp4 by gemm with beta == 0), so no explicit zeroing is needed.
+    std::complex<double>* tmp = tmp_vec.data();
     const int inc = 1;
 
-    BlasConnector::copy(nloc, h_mat.p, inc, Htmp, inc);
     BlasConnector::copy(nloc, s_mat.p, inc, Sinv, inc);
 
     std::vector<int> ipiv(nloc, 0);
@@ -102,7 +89,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
     const std::complex<double> zero_complex = {0.0, 0.0};
     const std::complex<double> half_complex = {0.5, 0.0};
 
-    // tmp1 = Sinv * H
+    // tmp = Sinv * H
     ScalapackConnector::gemm(N_char,
                              N_char,
                              nlocal,
@@ -113,24 +100,24 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              one_int,
                              layout.desc(),
-                             Htmp,
+                             h_mat.p,
                              one_int,
                              one_int,
                              layout.desc(),
                              zero_complex,
-                             tmp1,
+                             tmp,
                              one_int,
                              one_int,
                              layout.desc());
 
-    // tmp2 = (Sinv * H) P
+    // X = (Sinv * H) P
     ScalapackConnector::gemm(N_char,
                              N_char,
                              nlocal,
                              nlocal,
                              nlocal,
                              one_complex,
-                             tmp1,
+                             tmp,
                              one_int,
                              one_int,
                              layout.desc(),
@@ -139,69 +126,25 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              layout.desc(),
                              zero_complex,
-                             tmp2,
+                             edmk.c,
                              one_int,
                              one_int,
                              layout.desc());
 
-    // tmp3 = H * Sinv
-    ScalapackConnector::gemm(N_char,
-                             N_char,
-                             nlocal,
-                             nlocal,
-                             nlocal,
-                             one_complex,
-                             Htmp,
-                             one_int,
-                             one_int,
-                             layout.desc(),
-                             Sinv,
-                             one_int,
-                             one_int,
-                             layout.desc(),
-                             zero_complex,
-                             tmp3,
-                             one_int,
-                             one_int,
-                             layout.desc());
-
-    // tmp4 = P (H * Sinv)
-    ScalapackConnector::gemm(N_char,
-                             N_char,
-                             nlocal,
-                             nlocal,
-                             nlocal,
-                             one_complex,
-                             dmk,
-                             one_int,
-                             one_int,
-                             layout.desc(),
-                             tmp3,
-                             one_int,
-                             one_int,
-                             layout.desc(),
-                             zero_complex,
-                             tmp4,
-                             one_int,
-                             one_int,
-                             layout.desc());
-
-    // tmp4 = 0.5 * (tmp2 + tmp4)
-    ScalapackConnector::geadd(N_char,
-                              nlocal,
+    // P H Sinv = X^H. PZTRANC needs a separate source for the distributed adjoint.
+    BlasConnector::copy(nloc, edmk.c, inc, tmp, inc);
+    ScalapackConnector::tranc(nlocal,
                               nlocal,
                               half_complex,
-                              tmp2,
+                              tmp,
                               one_int,
                               one_int,
                               layout.desc(),
                               half_complex,
-                              tmp4,
+                              edmk.c,
                               one_int,
                               one_int,
                               layout.desc());
-
-    BlasConnector::copy(nloc, tmp4, inc, edmk.c, inc);
 
 #else
     // for serial version
@@ -238,7 +181,8 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
             dmk_base(i, j) = dmk[i * nlocal + j];
         }
     }
-    edmk = 0.5 * (Sinv * Htmp * dmk_base + dmk_base * Htmp * Sinv);
+    const ModuleBase::ComplexMatrix x = Sinv * Htmp * dmk_base;
+    edmk = 0.5 * (x + ModuleBase::transpose(x, true));
 #endif
 
     ModuleBase::timer::end("TD_Efficiency", "edm_tddft");
