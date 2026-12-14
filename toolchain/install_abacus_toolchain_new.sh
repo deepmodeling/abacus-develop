@@ -32,7 +32,6 @@ source "${SCRIPTDIR}/lib/version_helper.sh"
 source "${SCRIPTDIR}/lib/package_manager.sh"
 source "${SCRIPTDIR}/lib/user_interface.sh"
 source "${SCRIPTDIR}/lib/config_validator.sh"
-source "${SCRIPTDIR}/lib/cuda_mpi_source.sh"
 
 # Initialize modules
 version_helper_init
@@ -42,6 +41,35 @@ ui_setup_signals
 # Show help function
 show_help() {
   ui_show_help
+}
+
+# Package checksums do not distinguish CPU and CUDA builds in the same prefix.
+check_cuda_mpi_config() {
+  local record="$INSTALLDIR/cuda-mpi-config" mpi="$with_openmpi" config="" dir
+  if [[ "$ENABLE_CUDA_MPI" == __TRUE__ ]]; then
+    CUDA_PATH="$(resolve_cuda_mpi_toolkit)" || return 1
+    export CUDA_PATH
+    case "$mpi" in
+      __SYSTEM__) mpi=$(command -v mpicxx) || { echo "Cannot find mpicxx on PATH" >&2; return 1; } ;;
+      __INSTALL__) mpi="openmpi-$openmpi_main_ver" ;;
+      *) mpi="$mpi/bin/mpicxx" ;;
+    esac
+    [[ "$with_openmpi" == __INSTALL__ ]] || mpi=$(readlink -f -- "$mpi") || return 1
+    printf -v config '%q ' "$mpi" "$CUDA_PATH" "$ARCH_NUM" "$with_gcc" "$CUDA_MPI_UCX_PREFIX"
+  fi
+  if [[ -f "$record" ]]; then
+    [[ "$(<"$record")" == "$config" ]] && return 0
+    echo "MPI or CUDA settings changed. Use a clean toolchain installation directory." >&2
+    return 1
+  fi
+  [[ -n "$config" ]] || return 0
+  for dir in "$INSTALLDIR"/{openmpi,mpich,intelmpi,ucx,fftw,scalapack,elpa}-*; do
+    if [[ -d "$dir" ]]; then
+      echo "Cannot reuse $dir for CUDA MPI. Use a clean toolchain installation directory." >&2
+      return 1
+    fi
+  done
+  printf '%s\n' "$config" >"$record"
 }
 
 # Main function
@@ -127,24 +155,21 @@ main() {
 
   # Export version configuration for stage scripts
   package_export_version_config
-  prepare_cuda_mpi_source_build
 
   # Preliminaries
   ui_section "Preparing Installation Environment"
   ui_info "Creating installation directories..."
   mkdir -p ${INSTALLDIR}
 
-  local published_setup="" dry_run
-  dry_run="$(config_get dry_run)"
-  if [[ "$ENABLE_CUDA_MPI" != __TRUE__ && "$PACK_RUN" != __TRUE__ && "$dry_run" != __TRUE__ ]]; then
-    guard_cuda_mpi_dependencies "" record || exit 1
+  local published_setup=""
+  if [[ "$PACK_RUN" != __TRUE__ && "$(config_get dry_run)" != __TRUE__ ]]; then
+    check_cuda_mpi_config || exit 1
   fi
-  if [[ ( "$ENABLE_CUDA_MPI" == __TRUE__ && ( "$with_openmpi" == __INSTALL__ ||
-    ( "$PACK_RUN" != __TRUE__ && "$dry_run" != __TRUE__ ) ) ) || -e "$INSTALLDIR/cuda-mpi-source-config" ]]; then
+  if [[ "$ENABLE_CUDA_MPI" == __TRUE__ || -f "$INSTALLDIR/cuda-mpi-config" ]]; then
     published_setup="$SETUPFILE"
-    setup_staging_dir=$(mktemp -d "${published_setup}.XXXXXX")
-    trap 'rm -f -- "${setup_staging_dir}/setup"; rmdir -- "$setup_staging_dir"' EXIT
-    SETUPFILE="${setup_staging_dir}/setup"
+    staged_setup=$(mktemp "${published_setup}.XXXXXX")
+    trap 'rm -f -- "$staged_setup"' EXIT
+    SETUPFILE="$staged_setup"
   fi
 
   # Start writing setup file

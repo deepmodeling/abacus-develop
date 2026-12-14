@@ -293,36 +293,10 @@ cmake -B $BUILD_DIR \
     # ... other options
 ```
 
-#### CUDA-aware MPI with external Open MPI
+#### CUDA-aware Open MPI with the GNU toolchain
 
-On Linux, load an existing GNU compiler, a CUDA Toolkit, and a compatible
-Open MPI built with CUDA support. Run these commands from `toolchain/`.
-
-```bash
-export CUDA_PATH=/path/to/cuda
-./toolchain_gnu.sh --enable-cuda --gpu-ver=80 --enable-cuda-mpi \
-    --with-openmpi=/path/to/openmpi
-./build_abacus_gnu.sh
-source abacus_env.sh
-```
-
-Replace `80` with the compute capability of your target GPU. Pass
-`--with-openmpi=system` to select Open MPI from `PATH`. The toolchain checks
-the selected installation with `ompi_info` and saves the MPI and CUDA settings
-in `install/setup` after installation succeeds. The GNU builder checks the
-selected Open MPI again before replacing the build directory, then enables
-`USE_CUDA` and `USE_CUDA_MPI`. Keep the external MPI and CUDA runtime
-environments loaded when building and running ABACUS.
-
-Use a clean toolchain installation directory when changing the MPI stack,
-CUDA Toolkit, or GPU architecture, or switching CUDA-aware MPI on or off.
-FFTW, ScaLAPACK, and ELPA installed by the toolchain are tied to the
-configuration used to build them.
-
-#### Build CUDA-aware Open MPI with the GNU toolchain
-
-Load GNU C, C++, and Fortran compilers and a CUDA Toolkit. From `toolchain/`,
-run the following on Linux.
+On Linux, load GNU C, C++ and Fortran compilers and a CUDA Toolkit.
+From `toolchain/`, build CUDA-enabled UCX, Open MPI 5 and ABACUS:
 
 ```bash
 export CUDA_PATH=/path/to/cuda
@@ -331,18 +305,17 @@ export CUDA_PATH=/path/to/cuda
 source abacus_env.sh
 ```
 
-Select the compute capability for your GPU. The installer builds UCX and
-Open MPI 5 by default with these options. To build Open MPI against a site
-UCX installation, add `--with-ucx=/absolute/path/to/ucx`. The selected UCX
-prefix must provide development headers, shared libraries, and `ucx_info`
-that reports CUDA support.
+Replace `80` with your GPU's compute capability. To reuse site libraries,
+keep their runtime environments loaded and choose one of these options:
 
-Start in a clean installation directory when switching the CUDA Toolkit,
-UCX, or MPI configuration. MPI-dependent libraries such as ScaLAPACK and
-ELPA must be compatible with the selected Open MPI. For offline installation,
-use the same options with `--pack-run` to collect source archives and run
-the install without `--pack-run` on the target machine. The installation host
-needs the CUDA Toolkit and the site UCX prefix if you supplied one.
+- Add `--with-ucx=/path/to/ucx` to build Open MPI with a CUDA-enabled UCX.
+- Replace `--with-openmpi=install` with `--with-openmpi=system` or
+  `--with-openmpi=/path/to/openmpi` to reuse CUDA-aware Open MPI.
+
+The GNU builder checks Open MPI's CUDA support and sets `USE_CUDA_MPI=ON`.
+Start with a clean installation directory when changing compilers, GPU
+architecture, MPI, UCX or CUDA, including in-place upgrades. For offline
+installation, collect the archives with `--pack-run` first.
 
 #### Multi-GPU with ELPA
 

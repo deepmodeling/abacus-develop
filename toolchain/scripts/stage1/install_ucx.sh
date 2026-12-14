@@ -6,7 +6,6 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 source "${SCRIPT_DIR}/package_versions.sh"
 source "${SCRIPT_DIR}/common_vars.sh"
 source "${SCRIPT_DIR}/tool_kit.sh"
-source "${SCRIPT_DIR}/lib/cuda_mpi_source.sh"
 source "${SCRIPT_DIR}/signal_trap.sh"
 source "${INSTALLDIR}/toolchain.conf"
 source "${INSTALLDIR}/toolchain.env"
@@ -34,8 +33,11 @@ if [[ -z "${CUDA_MPI_UCX_PREFIX:-}" ]]; then
     echo "UCX ${ucx_ver} is already installed, checking CUDA support."
     ucx_install_lock=""
   else
-    guard_cuda_mpi_package_rebuild "$ucx_install_lock" \
-      "$INSTALLDIR/openmpi-$openmpi_main_ver/install_successful" || exit 1
+    if [[ -f "$ucx_install_lock" || -f "$INSTALLDIR/openmpi-$openmpi_main_ver/install_successful" ]] ||
+      grep -Fq "$ucx_prefix/bin" "$INSTALLDIR/setup" 2>/dev/null; then
+      report_error "Use a clean toolchain installation directory to rebuild UCX."
+      exit 1
+    fi
     mkdir -p "$BUILDDIR"
     cd "$BUILDDIR"
     retrieve_package "$ucx_sha256" "$ucx_pkg" "$ucx_url"
@@ -64,32 +66,22 @@ if [[ -z "${CUDA_MPI_UCX_PREFIX:-}" ]]; then
 fi
 
 # Use the selected installation for both the configure-time linker and ucx_info.
-ucx_libdir="$(cuda_mpi_ucx_libdir "$ucx_prefix")" || exit 1
-ucx_info="${ucx_prefix}/bin/ucx_info"
-
+for ucx_libdir in "$ucx_prefix"/{lib,lib64,lib/"$(gcc -print-multiarch)"}; do
+  [[ -f "$ucx_libdir/libucp.so" ]] && break
+done
+ucx_info="$ucx_prefix/bin/ucx_info"
+if [[ ! -f "$ucx_libdir/libucp.so" || ! -r "$ucx_prefix/include/ucp/api/ucp.h" || ! -x "$ucx_info" ]]; then
+  report_error "UCX development files or ucx_info missing from $ucx_prefix."
+  exit 1
+fi
 if ! ucx_build_info="$(LD_LIBRARY_PATH="${ucx_libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" "$ucx_info" -b)" ||
   ! grep -Eq '^#define[[:space:]]+HAVE_CUDA[[:space:]]+1[[:space:]]*$' <<<"$ucx_build_info"; then
   report_error "UCX at ${ucx_prefix} does not report CUDA support. Choose a CUDA-enabled --with-ucx prefix or omit it to build UCX."
   exit 1
 fi
 
-if ! ucx_version_info="$(LD_LIBRARY_PATH="${ucx_libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" "$ucx_info" -v)"; then
-  report_error "Cannot query the loaded UCX library with ${ucx_info}."
-  exit 1
-fi
-ucx_loaded_lib="${ucx_version_info#*# Library path: }"
-ucx_loaded_lib="${ucx_loaded_lib%%$'\n'*}"
-if [[ ! -f "$ucx_loaded_lib" ||
-  "$(readlink -f -- "$ucx_loaded_lib")" != "$(readlink -f -- "${ucx_libdir}/libucs.so")" ]]; then
-  report_error "ucx_info at ${ucx_prefix} did not load libucs from ${ucx_libdir}."
-  exit 1
-fi
-printf '%s\n' "$ucx_version_info"
-
 if [[ -n "$ucx_install_lock" ]]; then
-  lock_tmp="$(mktemp "${ucx_install_lock}.XXXXXX")"
-  write_checksums "$lock_tmp" "${SCRIPT_DIR}/stage1/install_ucx.sh" "${SCRIPT_DIR}/package_versions.sh"
-  mv -f -- "$lock_tmp" "$ucx_install_lock"
+  write_checksums "$ucx_install_lock" "$SCRIPT_DIR/stage1/install_ucx.sh" "$SCRIPT_DIR/package_versions.sh"
 fi
 export CUDA_MPI_UCX_ROOT="$ucx_prefix"
 export CUDA_MPI_UCX_LIBDIR="$ucx_libdir"

@@ -40,6 +40,10 @@ source "${INSTALLDIR}"/toolchain.env
 source_cuda_mpi=no
 configure_args=()
 if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ && "$with_openmpi" == __INSTALL__ ]]; then
+  if [[ "$openmpi_ver" != 5.* ]]; then
+    report_error "Building CUDA-aware Open MPI requires Open MPI 5."
+    exit 1
+  fi
   source_cuda_mpi=yes
   if [[ "$PACK_RUN" != __TRUE__ ]]; then
     if [[ -z "${CUDA_MPI_UCX_ROOT:-}" || -z "${CUDA_MPI_UCX_LIBDIR:-}" ]]; then
@@ -86,8 +90,10 @@ case "${with_openmpi}" in
     if verify_checksums "${install_lock_file}"; then
       echo "openmpi-${openmpi_ver} is already installed, skipping it."
     else
-      if [[ "$source_cuda_mpi" == yes ]]; then
-        guard_cuda_mpi_package_rebuild "$install_lock_file" || exit 1
+      if [[ "$source_cuda_mpi" == yes ]] && { [[ -f "$install_lock_file" ]] ||
+        grep -Fq "$pkg_install_dir/bin" "$INSTALLDIR/setup" 2>/dev/null; }; then
+        report_error "Use a clean toolchain installation directory to rebuild CUDA-aware Open MPI."
+        exit 1
       fi
       retrieve_package "${openmpi_sha256}" "${openmpi_pkg}" "${url}"
       if [ "${PACK_RUN}" = "__TRUE__" ]; then
@@ -211,9 +217,7 @@ else
         exit 1
       fi
       cuda_root="$(resolve_cuda_mpi_toolkit)" || exit 1
-      mpi_config=$(cuda_mpi_dependency_config "$cuda_root" "$ARCH_NUM" "${mpi_libdir:-}" \
-        "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC") || exit 1
-      guard_cuda_mpi_dependencies "$mpi_config" record || exit 1
+      mpi_wrapper=$(readlink -f -- "$MPICXX")
     fi
     if [[ "$write_install_lock" == yes ]]; then
       write_checksums "$install_lock_file" "$SCRIPT_DIR/stage1/install_openmpi.sh"
@@ -275,8 +279,8 @@ EOF
     filter_setup "${BUILDDIR}/setup_openmpi" ${SETUPFILE}
     if [[ "${ENABLE_CUDA_MPI:-}" == __TRUE__ ]]; then
       # Keep quoted CUDA paths intact when copying exports to the public setup.
-      printf 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON\nexport ABACUS_TOOLCHAIN_CUDA_ROOT=%q\nexport ABACUS_TOOLCHAIN_CUDA_ARCH=%q\nexport ABACUS_TOOLCHAIN_OPENMPI_LIBDIR=%q\nexport CUDA_PATH=%q\n' \
-        "${cuda_root}" "${ARCH_NUM}" "${mpi_libdir:-}" "${cuda_root}" | tee -a "${SETUPFILE}" >>"${BUILDDIR}/setup_openmpi"
+      printf 'export ABACUS_TOOLCHAIN_CUDA_MPI=ON\nexport ABACUS_TOOLCHAIN_CUDA_ROOT=%q\nexport ABACUS_TOOLCHAIN_CUDA_ARCH=%q\nexport ABACUS_TOOLCHAIN_MPICXX=%q\nexport CUDA_PATH=%q\n' \
+        "${cuda_root}" "${ARCH_NUM}" "$mpi_wrapper" "${cuda_root}" | tee -a "${SETUPFILE}" >>"${BUILDDIR}/setup_openmpi"
     fi
   fi
 

@@ -13,7 +13,7 @@ ABACUS_DIR=..
 TOOL=$(pwd)
 INSTALL_DIR="${TOOL}/install"
 unset ABACUS_TOOLCHAIN_CUDA_MPI ABACUS_TOOLCHAIN_CUDA_ROOT ABACUS_TOOLCHAIN_CUDA_ARCH
-unset ABACUS_TOOLCHAIN_OPENMPI_LIBDIR
+unset ABACUS_TOOLCHAIN_MPICXX
 source "${INSTALL_DIR}/setup"
 cd "${ABACUS_DIR}"
 ABACUS_DIR=$(pwd)
@@ -59,9 +59,10 @@ mpi_cxx=mpicxx
 cuda_mpi_args=()
 if [[ "${ABACUS_TOOLCHAIN_CUDA_MPI:-OFF}" == ON ]]; then
   check_cuda_aware_openmpi "${MPICXX:-}" "${MPIRUN:-}" "${MPICC:-}" "${MPIFC:-}" >/dev/null || exit 1
-  mpi_config=$(cuda_mpi_dependency_config "${ABACUS_TOOLCHAIN_CUDA_ROOT}" "${ABACUS_TOOLCHAIN_CUDA_ARCH}" \
-    "${ABACUS_TOOLCHAIN_OPENMPI_LIBDIR:-}" "$MPICXX" "$MPIRUN" "$MPICC" "$MPIFC") || exit 1
-  INSTALLDIR="$INSTALL_DIR" guard_cuda_mpi_dependencies "$mpi_config" check || exit 1
+  if [[ "$(readlink -f -- "$MPICXX")" != "$ABACUS_TOOLCHAIN_MPICXX" || ! -x "$ABACUS_TOOLCHAIN_CUDA_ROOT/bin/nvcc" ]]; then
+    echo "MPI or CUDA installation changed. Run the toolchain installer again." >&2
+    exit 1
+  fi
   USE_CUDA=ON
   mpi_cxx="$MPICXX"
   cuda_mpi_args=(
