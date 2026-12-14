@@ -101,7 +101,8 @@ void ModuleIO::ctrl_iter_pw(const int istep,
                                kv,
                                pw_wfc,
                                ofs_running,
-                               property_tag);
+                               property_tag,
+                               /*band_group=*/0);
     }
 
     ModuleBase::timer::end("ModuleIO", "ctrl_iter_pw");

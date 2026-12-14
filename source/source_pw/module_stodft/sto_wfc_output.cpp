@@ -12,19 +12,20 @@ namespace
 void write_selected(const OutputContext& output, const Input_para& input,
                     const K_Vectors& kv, const ModulePW::PW_Basis_K& basis,
                     const psi::Psi<std::complex<double>>& source, const int rows,
-                    const std::string& tag)
+                    const std::string& kind, const int band_group)
 {
     const int npol = source.get_npol();
     write_wfc_pw(-1, -1, -1, input.kpar, output.pool, output.rank, rows,
                  input.nspin, npol, basis.poolrank, basis.poolnproc, input.out_wfc_pw,
                  0, input.ecutwfc, output.wavefunction_directory, source, kv, &basis,
-                 output.log, tag);
+                 output.log, kind, band_group);
 }
 
 template <typename T, typename Device>
 void write_selected(const OutputContext& output, const Input_para& input,
                     const K_Vectors& kv, const ModulePW::PW_Basis_K& basis,
-                    const psi::Psi<T, Device>& source, const int rows, const std::string& tag)
+                    const psi::Psi<T, Device>& source, const int rows,
+                    const std::string& kind, const int band_group)
 {
     const int nks = kv.get_nks();
     const int stride = source.get_nbasis();
@@ -44,7 +45,7 @@ void write_selected(const OutputContext& output, const Input_para& input,
                 destination, origin, count);
         }
     }
-    write_selected(output, input, kv, basis, host, rows, tag);
+    write_selected(output, input, kv, basis, host, rows, kind, band_group);
 }
 }
 
@@ -66,21 +67,18 @@ void write_sto_wfc(const OutputContext& output, const Input_para& input,
     const int ks_rows = std::min(ks.get_nbands(), 4);
     const int sampled_rows = std::min(stochastic_rows, 4);
     const int orthogonal_rows = std::min(stochastic_rows, 2);
-    std::string group;
-    if (input.bndpar > 1) { group = "bg" + std::to_string(output.band_group) + "_"; }
-    const std::string ks_tag = group + "ks";
-    const std::string sto_tag = group + "sto";
-    const std::string filtered_tag = group + "shchi";
-    const std::string orthogonal_tag = group + "chiortho";
-    if (input.nbands > 0) { write_selected(output, input, kv, basis, ks, ks_rows, ks_tag); }
+    // Only bndpar > 1 splits the stochastic orbitals into band groups; the
+    // band group is 1-based in the file name (b1, b2, ...).
+    const int band_group = (input.bndpar > 1) ? output.band_group + 1 : 0;
+    if (input.nbands > 0) { write_selected(output, input, kv, basis, ks, ks_rows, "ks", band_group); }
     if (input.nbands_sto > 0)
     {
-        write_selected(output, input, kv, basis, *stochastic.chi0, sampled_rows, sto_tag);
+        write_selected(output, input, kv, basis, *stochastic.chi0, sampled_rows, "sto", band_group);
     }
-    write_selected(output, input, kv, basis, *stochastic.shchi, sampled_rows, filtered_tag);
+    write_selected(output, input, kv, basis, *stochastic.shchi, sampled_rows, "shchi", band_group);
     if (input.nbands > 0)
     {
-        write_selected(output, input, kv, basis, *stochastic.chiortho, orthogonal_rows, orthogonal_tag);
+        write_selected(output, input, kv, basis, *stochastic.chiortho, orthogonal_rows, "chiortho", band_group);
     }
 }
 

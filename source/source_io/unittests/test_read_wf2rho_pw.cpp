@@ -322,7 +322,8 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
                            *kv,
                            wfcpw,
                            running_log,
-                           property_tag);
+                           property_tag,
+                           /*band_group=*/0);
 
     ModuleIO::read_wf2rho_pw(wfcpw,
                              symm,
@@ -474,7 +475,8 @@ TEST_F(ReadWfcRhoTest, WriteWfcAppendMode)
                                *kv,
                                wfcpw,
                                running_log,
-                               property_tag);
+                               property_tag,
+                               /*band_group=*/0);
     };
 
     write_once(0); // fresh first step: truncate

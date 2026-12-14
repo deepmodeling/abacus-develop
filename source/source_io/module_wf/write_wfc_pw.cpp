@@ -33,7 +33,8 @@ void ModuleIO::write_wfc_pw(
         const K_Vectors& kv,
         const ModulePW::PW_Basis_K* wfcpw,
         std::ofstream &ofs_running,
-        const std::string& property_tag)
+        const std::string& property_tag,
+        const int band_group)
 {
     ModuleBase::TITLE("ModuleIO", "write_wfc_pw");
 
@@ -60,7 +61,7 @@ void ModuleIO::write_wfc_pw(
         {
             std::string fn = ModuleIO::filename_output(global_out_dir, "wf", "pw", ik_local,
                     kv.ik2iktot, nspin, nkstot, out_wfc_pw, out_app_flag, gamma_only,
-                    istep, iter, /*band=*/0, /*component=*/"", /*band_group=*/0,
+                    istep, iter, /*band=*/0, /*component=*/"", band_group,
                     /*variant=*/property_tag, /*spin=*/0);
 
             ModuleIO::write_notice(ofs_running, "G-space wave functions", fn);

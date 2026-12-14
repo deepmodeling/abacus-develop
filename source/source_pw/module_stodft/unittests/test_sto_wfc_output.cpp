@@ -213,7 +213,7 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
             Parallel::barrier(pool);
             if (pool.rank() == 0)
             {
-                const std::string tag = input.bndpar > 1 ? "_bg" + std::to_string(group) : "";
+                const std::string band_group = input.bndpar > 1 ? "b" + std::to_string(group + 1) : "";
                 const std::string extension = format == 1 ? ".txt" : ".dat";
                 const std::string kinds[] = {"ks", "sto", "shchi", "chiortho"};
                 const int expected_rows[] = {4, std::min(rows, 4), std::min(rows, 4), std::min(rows, 2)};
@@ -222,7 +222,7 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
                     for (int ik = 0; ik < 2; ++ik)
                     {
                         const std::string path =
-                            directory + "wf" + "k" + std::to_string(ik + 1) + tag + "_" +
+                            directory + "wf" + "k" + std::to_string(ik + 1) + band_group + "_" +
                             kinds[kind] + "_pw" + extension;
                         check_file(path, format, expected_rows[kind], ik);
                         std::remove(path.c_str());
