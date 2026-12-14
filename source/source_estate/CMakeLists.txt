@@ -91,6 +91,11 @@ if(ENABLE_LCAO)
     module_dm/edm_tddft_lapack.cpp)
 endif()
 
+if(ENABLE_MLALGO)
+  list(APPEND objects module_ml/ml_base.cpp module_ml/ml_base_pot.cpp
+       module_ml/nn_of.cpp)
+endif()
+
 add_library(elecstate OBJECT ${objects})
 
 if(ENABLE_COVERAGE)
