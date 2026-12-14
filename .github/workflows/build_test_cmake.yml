@@ -93,9 +93,13 @@ jobs:
       - name: Test tests_pw_ofdft
         if: matrix.run_ofdft
         env:
+          # A GitHub-hosted ubuntu-latest runner has 4 vCPUs laid out as 2
+          # physical cores times 2 SMT threads, and OpenMPI counts slots by
+          # physical cores. Two ranks with two threads each fill the runner
+          # without relying on OpenMPI-specific launcher flags.
           OMP_NUM_THREADS: '2'
         run: |
           source toolchain/install/setup
           cd tests/tests_pw_ofdft
           bash ../integrate/Autotest.sh \
-            -a "${GITHUB_WORKSPACE}/build/abacus_pw_para" -n 4 -j auto
+            -a "${GITHUB_WORKSPACE}/build/abacus_pw_para" -n 2 -j 1
