@@ -513,7 +513,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandom)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -588,7 +588,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandomWrappedCoordinates)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -634,7 +634,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandomOrderingInvariant)
                                    this->p_ucell,
                                    this->ik2iktot_,
                                    this->random_seed,
-                                   GlobalV::MY_RANK,
+                                   0,
                                    this->npol_,
                                    this->nbands_);
         this->psi_init->tabulate();
@@ -668,7 +668,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandomSeedZero)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -707,7 +707,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigRandomNpol2)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -741,7 +741,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigAtomic)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -775,7 +775,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigAtomicSoc)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -813,7 +813,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigAtomicSocHasSo)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -846,7 +846,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigAtomicRandom)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -868,7 +868,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigNao)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -890,7 +890,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigNaoRandom)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -917,7 +917,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigNaoSoc)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -946,7 +946,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigNaoSocHasSo)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
@@ -975,7 +975,7 @@ TEST_F(PsiIntializerUnitTest, CalPsigNaoSocHasSoDOMAG)
                                this->p_ucell,
                                this->ik2iktot_,
                                this->random_seed,
-                               GlobalV::MY_RANK,
+                               0,
                                this->npol_,
                                this->nbands_);
     this->psi_init->tabulate();
