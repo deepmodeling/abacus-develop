@@ -540,17 +540,9 @@ TEST_F(ReadWfcNaoTest, ReadPsiDirectoryLayout)
     // The real-valued reader builds candidate names through the gamma-only
     // branch of filename_output, so the snapshot must use the same naming.
     const bool gamma_only_for_name = true;
-    const std::string snapshot = ModuleIO::filename_output(psi_dir,
-                                                           "wf",
-                                                           "nao",
-                                                           0,
-                                                           ik2iktot,
-                                                           1,
-                                                           1,
-                                                           read_type,
-                                                           suffix_app_flag,
-                                                           gamma_only_for_name,
-                                                           istep);
+    const std::string snapshot = ModuleIO::filename_output(psi_dir, "wf", "nao", 0, ik2iktot,
+            1, 1, read_type, suffix_app_flag, gamma_only_for_name, istep, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     if (my_rank == 0)
     {
         ModuleIO::wfc_nao_write2file(snapshot,
@@ -641,8 +633,10 @@ TEST_F(ReadWfcNaoTest, CompleteSpinPopulations)
             std::vector<std::string> files;
             for (int ik = 0; ik < 2; ++ik)
             {
-                const std::string file = ModuleIO::filename_output(binary_test_dir, "wf", "nao",
-                    ik, ik2iktot, nspin, 2, file_type, false, gamma_only, -1);
+                const std::string file = ModuleIO::filename_output(binary_test_dir, "wf",
+                        "nao", ik, ik2iktot, nspin, 2, file_type, 0, gamma_only, -1, -1,
+                        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                        /*spin=*/0);
                 files.push_back(file);
                 if (my_rank == 0)
                 {
@@ -691,8 +685,9 @@ TEST_F(ReadWfcNaoTest, CompleteGlobalKPointPopulations)
             const int occupied = ik < 2 ? 3 : 1;
             occupations(ik, ib) = ib < occupied ? 0.5 : 0.0;
         }
-        const std::string file = ModuleIO::filename_output(binary_test_dir, "wf", "nao",
-            ik, global_indices, 2, nks, 1, false, false, -1);
+        const std::string file = ModuleIO::filename_output(binary_test_dir, "wf", "nao", ik,
+                global_indices, 2, nks, 1, 0, false, -1, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
         files.push_back(file);
         if (my_rank == 0)
         {
@@ -741,17 +736,9 @@ TEST_F(ReadWfcNaoTest, PositiveStepRejectsCumulativeFile)
     const int read_type = 2;
     const int append_app_flag = 1; // fixed name without the step suffix
     const bool gamma_only_for_name = true;
-    const std::string cumulative = ModuleIO::filename_output(binary_test_dir,
-                                                             "wf",
-                                                             "nao",
-                                                             0,
-                                                             ik2iktot,
-                                                             1,
-                                                             1,
-                                                             read_type,
-                                                             append_app_flag,
-                                                             gamma_only_for_name,
-                                                             -1);
+    const std::string cumulative = ModuleIO::filename_output(binary_test_dir, "wf", "nao", 0,
+            ik2iktot, 1, 1, read_type, append_app_flag, gamma_only_for_name, -1, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     if (my_rank == 0)
     {
         ModuleIO::wfc_nao_write2file(cumulative,
@@ -811,17 +798,9 @@ TEST_F(ReadWfcNaoTest, ZeroStepFallsBackToCumulativeFile)
     const int read_type = 2;
     const int append_app_flag = 1; // fixed name without the step suffix
     const bool gamma_only_for_name = true;
-    const std::string cumulative = ModuleIO::filename_output(binary_test_dir,
-                                                             "wf",
-                                                             "nao",
-                                                             0,
-                                                             ik2iktot,
-                                                             1,
-                                                             1,
-                                                             read_type,
-                                                             append_app_flag,
-                                                             gamma_only_for_name,
-                                                             -1);
+    const std::string cumulative = ModuleIO::filename_output(binary_test_dir, "wf", "nao", 0,
+            ik2iktot, 1, 1, read_type, append_app_flag, gamma_only_for_name, -1, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     if (my_rank == 0)
     {
         ModuleIO::wfc_nao_write2file(cumulative,

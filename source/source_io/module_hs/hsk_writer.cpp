@@ -71,9 +71,10 @@ void ModuleIO::write_hsk(
                           const bool spin_suffix) -> std::string {
         if (binary)
         {
-            return ModuleIO::filename_output(global_out_dir, property, "nao",
-                    ik_global, ik2iktot, nspin, nkstot, out_type, out_app_flag,
-                    gamma_only, istep);
+            return ModuleIO::filename_output(global_out_dir, property, "nao", ik_global,
+                    ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                    /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                    /*spin=*/0);
         }
 
         // Text path mirrors dmk_gen_fname so that hk1s1_nao.txt and

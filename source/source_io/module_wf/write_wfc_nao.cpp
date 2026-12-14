@@ -353,8 +353,10 @@ void write_wfc_nao(const int out_type,
             // The mode-2 PSI/ subdirectory is created lazily at write time;
             // otherwise this is a no-op on the existing output directory.
             ModuleBase::ensure_directory(wfc_dir);
-            std::string fn = filename_output(wfc_dir,"wf","nao",ik,ik2iktot,nspin,nkstot,
-              out_type,out_app_flag,gamma_only,istep);
+            std::string fn = filename_output(wfc_dir, "wf", "nao", ik, ik2iktot, nspin, nkstot,
+                                             out_type, out_app_flag, gamma_only, istep, -1,
+                                             /*band=*/0, /*component=*/"", /*band_group=*/0,
+                                             /*variant=*/"", /*spin=*/0);
 
             bool append_flag = (istep > 0 && out_app_flag == 1);
             // spin channel of the current k-point and the per-frame

@@ -31,7 +31,8 @@ TEST_F(FilenameOutputTest, Mode0FixedNameIgnoresIstep)
     const std::string fn = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/2, /*out_app_flag=*/0, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/-1);
+        /*istep=*/1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn, "OUT.test/wfk1s1_pw.dat");
 }
 
@@ -43,7 +44,8 @@ TEST_F(FilenameOutputTest, Mode1FixedNameNoG)
     const std::string fn = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/2, /*out_app_flag=*/1, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/-1);
+        /*istep=*/1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn, "OUT.test/wfk1s1_pw.dat");
 }
 
@@ -56,7 +58,8 @@ TEST_F(FilenameOutputTest, Mode2EmbedsStep)
     const std::string fn = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/2, /*out_app_flag=*/2, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/-1);
+        /*istep=*/1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn, "OUT.test/wfk1s1g2_pw.dat");
 }
 
@@ -68,7 +71,8 @@ TEST_F(FilenameOutputTest, SinglePointNoG)
     const std::string fn = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/2, /*out_app_flag=*/0, /*gamma_only=*/false,
-        /*istep=*/-1, /*iter=*/-1);
+        /*istep=*/-1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn, "OUT.test/wfk1s1_pw.dat");
 }
 
@@ -81,21 +85,24 @@ TEST_F(FilenameOutputTest, IterIndexOnlyInMode2)
     const std::string fn_mode0 = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/1, /*out_app_flag=*/0, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/3);
+        /*istep=*/1, /*iter=*/3,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn_mode0, "OUT.test/wfk1s1_pw.txt");
 
     // mode 1: neither g nor e.
     const std::string fn_mode1 = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/1, /*out_app_flag=*/1, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/3);
+        /*istep=*/1, /*iter=*/3,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn_mode1, "OUT.test/wfk1s1_pw.txt");
 
     // mode 2: both g and e present.
     const std::string fn_mode2 = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/1, /*out_app_flag=*/2, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/3);
+        /*istep=*/1, /*iter=*/3,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn_mode2, "OUT.test/wfk1s1g2e3_pw.txt");
 }
 
@@ -107,7 +114,8 @@ TEST_F(FilenameOutputTest, GammaOnlyNoKLabel)
     const std::string fn = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/2, /*out_app_flag=*/1, /*gamma_only=*/true,
-        /*istep=*/-1, /*iter=*/-1);
+        /*istep=*/-1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn, "OUT.test/wfs1_pw.dat");
 }
 
@@ -121,13 +129,15 @@ TEST_F(FilenameOutputTest, KineticPropertyUsesTWithoutDoubleK)
     const std::string fn_gamma = filename_output(
         dir, "t", "nao", ik_local, ik2iktot, /*nspin=*/1, nkstot,
         /*out_type=*/1, /*out_app_flag=*/1, /*gamma_only=*/true,
-        /*istep=*/-1, /*iter=*/-1);
+        /*istep=*/-1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn_gamma, "OUT.test/t_nao.txt");
 
     const std::string fn_multi = filename_output(
         dir, "t", "nao", ik_local, ik2iktot, /*nspin=*/1, nkstot,
         /*out_type=*/1, /*out_app_flag=*/1, /*gamma_only=*/false,
-        /*istep=*/-1, /*iter=*/-1);
+        /*istep=*/-1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn_multi, "OUT.test/tk1_nao.txt");
 }
 
@@ -139,7 +149,8 @@ TEST_F(FilenameOutputTest, NoncollinearSpin4)
     const std::string fn = filename_output(
         dir, "wf", "pw", ik_local, ik2iktot, /*nspin=*/4, nkstot,
         /*out_type=*/2, /*out_app_flag=*/2, /*gamma_only=*/false,
-        /*istep=*/0, /*iter=*/-1);
+        /*istep=*/0, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn, "OUT.test/wfk1s4g1_pw.dat");
 }
 
@@ -152,11 +163,13 @@ TEST_F(FilenameOutputTest, VxcMoDoesNotCollideWithVxck)
     const std::string fn_mo = filename_output(
         dir, "vxcmo", "nao", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/1, /*out_app_flag=*/0, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/-1);
+        /*istep=*/1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     const std::string fn_nao = filename_output(
         dir, "vxck", "nao", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/1, /*out_app_flag=*/0, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/-1);
+        /*istep=*/1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     EXPECT_EQ(fn_mo, "OUT.test/vxcmok1s1_nao.txt");
     EXPECT_EQ(fn_nao, "OUT.test/vxck1s1_nao.txt");
@@ -172,7 +185,8 @@ TEST_F(FilenameOutputTest, VxcMoMode2EmbedsStep)
     const std::string fn = filename_output(
         dir, "vxcmo", "nao", ik_local, ik2iktot, nspin, nkstot,
         /*out_type=*/1, /*out_app_flag=*/2, /*gamma_only=*/false,
-        /*istep=*/1, /*iter=*/-1);
+        /*istep=*/1, /*iter=*/-1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     EXPECT_EQ(fn, "OUT.test/vxcmok1s1g2_nao.txt");
 }
 

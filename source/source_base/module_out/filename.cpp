@@ -1,3 +1,5 @@
+#include <cassert>
+#include <iostream>
 #include <set>
 #include "source_base/module_out/filename.h"
 #include "source_base/tool_quit.h"
@@ -8,138 +10,150 @@ std::string filename_output(const std::string& directory, const std::string& pro
                             const std::string& basis, const int ik_local,
                             const std::vector<int>& ik2iktot, const int nspin, const int nkstot,
                             const int out_type, const int out_app_flag, const bool gamma_only,
-                            const int istep, const int iter)
+                            const int istep, const int iter, const int band,
+                            const std::string& component, const int band_group,
+                            const std::string& variant, const int spin)
 {
-    const std::string tag;
-    return filename_output(directory, property, basis, ik_local, ik2iktot, nspin, nkstot,
-                           out_type, out_app_flag, gamma_only, istep, iter, tag);
-}
-
-
-std::string filename_output(
-            const std::string &directory,
-            const std::string &property,
-            const std::string &basis,
-            const int ik_local, // the ik index within each pool
-            const std::vector<int> &ik2iktot,
-            const int nspin,
-            const int nkstot,
-            const int out_type,
-            const int out_app_flag,
-            const bool gamma_only,
-            const int istep,
-            const int iter,
-            const std::string &tag)
-{
-    // output filename = "{global_out_dir}/property{s}{spin index}
-    // {k(optional)}{k-point index}{g(optional)}{geometry index1}{_basis(nao|pw)} 
-    // + {".txt"/".dat"}"
-
     std::set<std::string> valid_properties = { "wf", "chg", "hk", "sk", "t", "tk", "vxc", "vxcmo", "vxck", "vlk", "vnlk", "vhk", "vexxk" };
-    if (valid_properties.find(property) == valid_properties.end()) 
+    if (valid_properties.find(property) == valid_properties.end())
     {
         ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "unknown property in filename function");
     }
 
-    std::set<std::string> valid_basis = {"pw", "nao"};
-    if (valid_basis.find(basis) == valid_basis.end()) 
+    if (!basis.empty())
     {
-        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "unknown basis in filename function");
+        std::set<std::string> valid_basis = {"pw", "nao"};
+        if (valid_basis.find(basis) == valid_basis.end())
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "unknown basis in filename function");
+        }
     }
 
-    assert(ik_local>=0);
-    // mohan update 2025.05.07, if KPAR>1, "<" works
-    assert(ik2iktot.size() <= nkstot);
-    assert(nspin>0);
-
-    // spin index
-    int is0 = -1;
-    // ik0 is the k-point index, starting from 0
-    int ik0 = ik2iktot[ik_local];
-
-    // spin part
-    std::string spin_block;
-
-    // mohan add 2026-01-04, overlap matrix is the same for any spin
-    if(property != "sk")
+    if (band < 0)
     {
-        if(nspin == 1)
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "band index should not be negative");
+    }
+    if (band_group < 0)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "band group should not be negative");
+    }
+    if (spin < 0 || spin > 4)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "spin index should be 0, 1, 2, 3 or 4");
+    }
+    if (!component.empty() && component != "re" && component != "im")
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "component should be empty, re or im");
+    }
+    assert(nspin > 0);
+    assert(nkstot > 0);
+    assert(ik_local >= -1);
+    if (ik_local >= 0)
+    {
+        // mohan update 2025.05.07, if KPAR>1, "<" works
+        assert(ik2iktot.size() <= static_cast<size_t>(nkstot));
+        assert(ik_local < static_cast<int>(ik2iktot.size()));
+    }
+
+    // global 0-based k-point index
+    int ik0 = (ik_local >= 0) ? ik2iktot[ik_local] : -1;
+    const bool has_k = (ik_local >= 0);
+
+    // spin block. mohan add 2026-01-04, overlap matrix is the same for any spin
+    std::string spin_block;
+    if (property != "sk")
+    {
+        if (spin > 0)
         {
-            // do nothing
+            spin_block = "s" + std::to_string(spin);
         }
-        else if(nspin == 2)
+        else if (nspin == 2 && has_k)
         {
-            const int half_k = nkstot/2;
-            if(ik0 >= half_k)
+            const int half_k = nkstot / 2;
+            if (ik0 >= half_k)
             {
-                is0 = 2;
+                spin_block = "s2";
                 ik0 -= half_k;
             }
             else
             {
-                is0 = 1;
+                spin_block = "s1";
             }
-            spin_block = "s" + std::to_string(is0);
         }
-        else if(nspin==4)
+        else if (nspin == 4)
         {
-            is0 = 4;
-            spin_block = "s" + std::to_string(is0);
+            spin_block = "s4";
         }
     }
 
+    std::string fn_out = directory + property;
 
-    // k-point part
-    std::string kpoint_block;
-    if(gamma_only)
+    // band block
+    if (band > 0)
     {
-        // do nothing;
+        fn_out += "i" + std::to_string(band);
     }
-    else
+
+    // k-point block. A property whose name already ends in 'k' denotes a
+    // k-space quantity (hk, sk, tk, vhk, vlk, vnlk, vxck, vexxk, ...); the
+    // k-point index then needs no extra 'k' prefix, otherwise the filename
+    // would contain a doubled 'k' (e.g. vhkk1).
+    if (has_k && !gamma_only)
     {
-        // mohan add 20250921
-        // A property whose name already ends in 'k' denotes a k-space
-        // quantity (hk, sk, tk, vhk, vlk, vnlk, vxck, vexxk, ...); the
-        // k-point index then needs no extra 'k' prefix, otherwise the
-        // filename would contain a doubled 'k' (e.g. vhkk1).
         if (!property.empty() && property.back() == 'k')
         {
-            kpoint_block = std::to_string(ik0+1);
+            fn_out += std::to_string(ik0 + 1);
         }
         else
         {
-            kpoint_block = "k" + std::to_string(ik0+1);
+            fn_out += "k" + std::to_string(ik0 + 1);
         }
     }
 
-    std::string istep_block
-        = (istep >= 0 && (out_app_flag == 2))
-              ? "g" + std::to_string(istep + 1) // istep starts from 0
-              : ""; // only mode 2 writes each step to a separate g{step} file
+    fn_out += spin_block;
 
-    std::string iter_block
-        = (iter >= 0 && (out_app_flag == 2))
-              ? "e" + std::to_string(iter) // iter starts from 1
-              : ""; // only mode 2 writes each electronic iteration to a separate e{iter} file
+    // only mode 2 writes each ionic step to a separate g{step} file
+    if (istep >= 0 && out_app_flag == 2)
+    {
+        fn_out += "g" + std::to_string(istep + 1); // istep starts from 0
+    }
 
-    std::string suffix_block;
+    // only mode 2 writes each electronic iteration to a separate e{iter} file
+    if (iter >= 0 && out_app_flag == 2)
+    {
+        fn_out += "e" + std::to_string(iter);
+    }
+
+    if (band_group > 0)
+    {
+        fn_out += "b" + std::to_string(band_group);
+    }
+    if (!variant.empty())
+    {
+        fn_out += "_" + variant;
+    }
+    if (!component.empty())
+    {
+        fn_out += "_" + component;
+    }
+    if (!basis.empty())
+    {
+        fn_out += "_" + basis;
+    }
+
     if (out_type == 1)
     {
-        suffix_block = ".txt";
+        fn_out += ".txt";
     }
     else if (out_type == 2)
     {
-        suffix_block = ".dat";
+        fn_out += ".dat";
     }
     else
     {
         std::cout << "WARNING: the type of output wave function is not 1 or 2, so 1 is chosen." << std::endl;
-        suffix_block = ".txt";
+        fn_out += ".txt";
     }
-
-    std::string fn_out
-        = directory + property + tag + kpoint_block + spin_block
-          + istep_block + iter_block + "_" + basis + suffix_block;
 
     return fn_out;
 }

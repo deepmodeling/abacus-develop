@@ -56,17 +56,11 @@ void psi_init_file<T>::init_psig(T* psig, const int& ik)
     const bool gamma_only = false;
     const int istep = -1;
 
-    std::string fn = ModuleIO::filename_output(this->global_readin_dir_,
-                                               "wf",
-                                               "pw",
-                                               ik,
-                                               this->ik2iktot_,
-                                               this->nspin_,
-                                               nkstot,
-                                               out_type,
-                                               out_app_flag,
-                                               gamma_only,
-                                               istep);
+    std::string fn = ModuleIO::filename_output(this->global_readin_dir_, "wf", "pw", ik,
+                                               this->ik2iktot_, this->nspin_, nkstot,
+                                               out_type, out_app_flag, gamma_only, istep, -1,
+                                               /*band=*/0, /*component=*/"", /*band_group=*/0,
+                                               /*variant=*/"", /*spin=*/0);
 
     ModuleIO::read_wfc_pw(fn,
                           this->pw_wfc_,

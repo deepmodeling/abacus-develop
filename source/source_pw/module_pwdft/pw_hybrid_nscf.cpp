@@ -258,8 +258,9 @@ void prepare_exx_nscf(
     };
     const auto resolve_wfc = [&](const int iq, const std::vector<int> &ik2iktot, const int nkstot)
     {
-        const std::string fixed_name =
-            ModuleIO::filename_output("", "wf", "pw", iq, ik2iktot, inp.nspin, nkstot, 2, false, false, -1);
+        const std::string fixed_name = ModuleIO::filename_output(
+                "", "wf", "pw", iq, ik2iktot, inp.nspin, nkstot, 2, 0, false, -1, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
         int ionic_step = -1;
         int electronic_step = -1;
         const std::string path =

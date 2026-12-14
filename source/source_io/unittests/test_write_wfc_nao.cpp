@@ -40,9 +40,9 @@ TEST(GenWfcLcaoFnameTest, OutType1GammaOnlyOutAppFlagTrue)
     // if out_app_flag = 1 (append), then the 'g' label will not show up
     const int istep = 0;
 
-	std::string result = ModuleIO::filename_output(
-			directory, property, basis, ik, ik2iktot, nspin, 
-			nkstot, out_type, out_app_flag, gamma_only, istep);
+	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     // output .txt file when out_type=1
 	std::string expected_output = "wf_nao.txt";
@@ -65,9 +65,9 @@ TEST(GenWfcLcaoFnameTest, OutType2GammaOnlyOutAppFlagFalse)
     // if out_app_flag = 0 (overwrite a fixed file), the 'g' label never appears
     const int istep = 2;
 
-	std::string result = ModuleIO::filename_output(
-			directory, property, basis, ik, ik2iktot, nspin, 
-			nkstot, out_type, out_app_flag, gamma_only, istep);
+	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     // output .dat file when out_type=2
     std::string expected_output = "wfs2_nao.dat";
@@ -91,9 +91,9 @@ TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
     // catch the screen output
     testing::internal::CaptureStdout();
 
-	std::string result = ModuleIO::filename_output(
-			directory, property, basis, ik, ik2iktot, nspin, 
-			nkstot, out_type, out_app_flag, gamma_only, istep);
+	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     std::string output = testing::internal::GetCapturedStdout();
 
@@ -122,8 +122,9 @@ TEST(GenWfcLcaoFnameTest, OutAppFlagMode2EmbedsStep)
     const int istep = 2;
 
     std::string result = ModuleIO::filename_output(
-        directory, property, basis, ik, ik2iktot, nspin,
-        nkstot, out_type, out_app_flag, gamma_only, istep);
+        directory, property, basis, ik, ik2iktot, nspin, nkstot,
+        out_type, out_app_flag, gamma_only, istep, -1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     // Same g-suffixed naming as mode 0.
     std::string expected_output = "wfs2g3_nao.dat";
@@ -261,9 +262,10 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcao)
     {
         for (int ik = 0; ik < nk; ik++)
 		{
-			std::string fname = ModuleIO::filename_output(
-					directory, property, basis, ik, ik2iktot, nspin, 
-					nkstot, out_type, out_app_flag, gamma_only, istep);
+			std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
+					ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+					/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+					/*spin=*/0);
 
             std::ifstream file1(fname);
             EXPECT_TRUE(file1.good());
@@ -304,9 +306,10 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcaoComplex)
     {
         for (int ik = 0; ik < nk; ik++)
         {
-			std::string fname = ModuleIO::filename_output(
-					directory, property, basis, ik, ik2iktot, nspin, 
-					nkstot, out_type, out_app_flag, gamma_only, istep);
+			std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
+					ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+					/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+					/*spin=*/0);
 
             std::ifstream file1(fname);
             EXPECT_TRUE(file1.good());
@@ -347,9 +350,9 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcaoTextHeader)
     {
         // ik2iktot[0] == 0 belongs to the first spin half of nkstot == 2,
         // so the header must carry the one-based step and the spin tag
-        const std::string fname = ModuleIO::filename_output(
-                out_dir, property, basis, 0, ik2iktot, nspin,
-                nkstot, out_type, out_app_flag, gamma_only, istep);
+        const std::string fname = ModuleIO::filename_output(out_dir, property, basis, 0,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
         std::ifstream file1(fname);
         ASSERT_TRUE(file1.good());
@@ -363,9 +366,9 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcaoTextHeader)
 
         std::remove(fname.c_str());
         // the second k-point belongs to the spin-down half; clean it up too
-        const std::string fname_down = ModuleIO::filename_output(
-                out_dir, property, basis, 1, ik2iktot, nspin,
-                nkstot, out_type, out_app_flag, gamma_only, istep);
+        const std::string fname_down = ModuleIO::filename_output(out_dir, property, basis, 1,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
         std::remove(fname_down.c_str());
     }
 }

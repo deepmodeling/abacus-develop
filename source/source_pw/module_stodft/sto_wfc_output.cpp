@@ -67,11 +67,11 @@ void write_sto_wfc(const OutputContext& output, const Input_para& input,
     const int sampled_rows = std::min(stochastic_rows, 4);
     const int orthogonal_rows = std::min(stochastic_rows, 2);
     std::string group;
-    if (input.bndpar > 1) { group = "_bg" + std::to_string(output.band_group); }
-    const std::string ks_tag = group + "_ks";
-    const std::string sto_tag = group + "_sto";
-    const std::string filtered_tag = group + "_shchi";
-    const std::string orthogonal_tag = group + "_chiortho";
+    if (input.bndpar > 1) { group = "bg" + std::to_string(output.band_group) + "_"; }
+    const std::string ks_tag = group + "ks";
+    const std::string sto_tag = group + "sto";
+    const std::string filtered_tag = group + "shchi";
+    const std::string orthogonal_tag = group + "chiortho";
     if (input.nbands > 0) { write_selected(output, input, kv, basis, ks, ks_rows, ks_tag); }
     if (input.nbands_sto > 0)
     {
