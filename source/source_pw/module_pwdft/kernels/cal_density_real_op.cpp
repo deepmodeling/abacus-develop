@@ -12,6 +12,7 @@ void cal_density_real_op<T, Device>::operator()(
     const std::size_t spin_stride,
     const T *target,
     const T *source,
+    const std::size_t source_stride,
     const typename T::value_type inv_volume,
     T *density) const
 {
@@ -31,7 +32,7 @@ void cal_density_real_op<T, Device>::operator()(
                 T pair = target[idx] * std::conj(source[ir]);
                 if (spin_stride != 0)
                 {
-                    pair += target[idx + spin_stride] * std::conj(source[ir + nrxx]);
+                    pair += target[idx + spin_stride] * std::conj(source[ir + source_stride]);
                 }
                 density[idx] = pair * inv_volume;
             }

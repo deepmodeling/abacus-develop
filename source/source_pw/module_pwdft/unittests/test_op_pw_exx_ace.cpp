@@ -152,7 +152,7 @@ TEST_F(EXXPWAce, ReducedCutoffEnergy)
     ModuleBase::matrix weights(6, 2);
     ASSERT_NO_FATAL_FAILURE(exx_test::fill_cutoff_orbs(basis, points, &orbitals, &weights));
     Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
-    exchange.update_source(orbitals, weights);
+    exchange.update_source(orbitals, weights, nullptr);
 
     // Independent finite convolution of the prescribed coefficients at ecutexx = 6 Ry.
     // The screened Coulomb sum gives this energy in Ry before applying the hybrid fraction.
@@ -179,7 +179,7 @@ TEST_F(EXXPWAce, FrozenSource)
         source.fix_kb(4, 1);
         const Complex *source_pos = source.get_pointer();
         ModuleBase::matrix source_wg(target_wg);
-        exchange.update_source(source, source_wg);
+        exchange.update_source(source, source_wg, nullptr);
         EXPECT_EQ(source.get_pointer(), source_pos);
 
         const double energy = exchange.cal_exx_energy(target, target_wg);
@@ -200,7 +200,7 @@ TEST_F(EXXPWAce, FrozenSource)
         }
 
         // Source occupations enter the operator. Target occupations weight its expectation values.
-        exchange.update_source(target, source_wg);
+        exchange.update_source(target, source_wg, nullptr);
         EXPECT_NEAR(exchange.cal_exx_energy(target, target_wg), 0.5 * energy, 1e-11);
         EXPECT_NEAR(exchange.cal_exx_energy(target, source_wg), 0.25 * energy, 1e-11);
         EXPECT_EQ(target.get_pointer(), target_pos);
@@ -227,10 +227,10 @@ TEST_F(EXXPWAce, ResizeAndApply)
         Psi source(2, nsrc, nbasis, points.ngk, true);
         ModuleBase::matrix weights(2, nsrc);
         fill_planes(&source, &weights);
-        ace.update_source(source, weights);
-        direct.update_source(source, weights);
+        ace.update_source(source, weights, nullptr);
+        direct.update_source(source, weights, nullptr);
         Exchange fresh(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
-        fresh.update_source(source, weights);
+        fresh.update_source(source, weights, nullptr);
         for (int ntgt : {1, 3, 2})
         {
             SCOPED_TRACE(ntgt);
@@ -283,7 +283,7 @@ TEST_F(EXXPWAce, EmptySpinRebuild)
     weights(1, 0) = 1.0;
 
     Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
-    ASSERT_NO_THROW(exchange.update_source(orbitals, weights));
+    ASSERT_NO_THROW(exchange.update_source(orbitals, weights, nullptr));
 
     std::vector<Complex> before(basis.npwk_max, Complex(0.0, 0.0));
     exchange.init(0);
@@ -293,7 +293,7 @@ TEST_F(EXXPWAce, EmptySpinRebuild)
 
     // Rebuilding must clear the old down-spin ACE while preserving up-spin exchange.
     weights(1, 0) = 0.0;
-    ASSERT_NO_THROW(exchange.update_source(orbitals, weights));
+    ASSERT_NO_THROW(exchange.update_source(orbitals, weights, nullptr));
     const Complex initial(0.13, -0.07);
     std::vector<Complex> result(basis.npwk_max, initial);
     for (int spin = 0; spin < 2; ++spin)

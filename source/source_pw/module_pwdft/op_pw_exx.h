@@ -17,12 +17,13 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <vector>
 
 namespace hamilt
 {
-//! Direct exchange retains the sign of Methfessel-Paxton occupations.
+//! Skip negligible occupations while retaining the sign of all other weights.
 inline bool skip_exx_band(const double weight) { return std::abs(weight) < 1e-12; }
 
 template <typename T, typename Device>
@@ -61,8 +62,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Contract the installed exchange operator with target orbitals and weighted occupations.
     double cal_exx_energy(const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const;
 
-    //! Copy source orbitals and weighted occupations, then rebuild ACE when enabled.
-    void update_source(const psi::Psi<T, Device> &source_psi, const ModuleBase::matrix &source_wg);
+    //! Update the frozen source and rebuild ACE. Pass nullptr to skip the unscaled source exchange energy.
+    void update_source(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, double *exx);
 
     //! Install a frozen NSCF source and take ownership of its independent basis and k points.
     void set_source(
@@ -101,17 +102,15 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Compact targets only when occupied bands are separated by empty bands.
     mutable ct::Tensor packed_psi_{dtype_, device_, {0, 0}};
 
-    //! ACE builds H_EXX Ψ_src = W (Eq. 10). Its energy trace reuses this buffer for H_ACE Ψ_tgt.
-    mutable ct::Tensor hpsi_{dtype_, device_, {0, 0}};
-
-    //! ACE projector bras L^(-1) (H_EXX Ψ_src)† = Ξ† (Eq. 14).
-    ct::Tensor ace_xi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, plane wave, source band]
-    //! Exchange matrix in the source orbital basis, Ψ_src† H_EXX Ψ_src = M (after Eq. 13).
+    //! Exchange images W and the construction matrix -M.
+    ct::Tensor hpsi_{dtype_, device_, {0, 0}};
     ct::Tensor ace_m_{dtype_, device_, {0, 0}};
-    //! Lower Cholesky factor of the negative exchange matrix, -M = L L†, then L^(-1) in place.
-    ct::Tensor ace_l_{dtype_, device_, {0, 0}};
-    //! Overlaps of ACE projectors with target wavefunctions, Ξ† Ψ_tgt.
-    mutable ct::Tensor xi_psi_{dtype_, device_, {0, 0}}; //!< [target band, source band]
+    //! Projector bras, laid out as [k, component * npwk_max + plane wave, projector].
+    ct::Tensor ace_xi_{dtype_, device_, {0, 0, 0}};
+    std::vector<int> ace_rank_;                          //!< Number of active projector rows at each k point.
+    mutable ct::Tensor xi_psi_{dtype_, device_, {0, 0}}; //!< [target band, active projector]
+    ct::Tensor eigenvalues_{ct::DataTypeToEnum<Real>::value, device_, {0}};
+    mutable ct::Tensor pair_weights_{ct::DataTypeToEnum<Real>::value, device_, {0}};
     const ModulePW::PW_Basis *rhopw = nullptr;
     std::unique_ptr<ModulePW::PW_Basis> rhopw_dev_;
     const UnitCell *ucell = nullptr;
@@ -131,15 +130,25 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Check the source layout and copy all bands into operator-owned storage.
     void copy_source_psi(const psi::Psi<T, Device> &source_psi);
 
-    //! Rebuild the ACE projectors from the current source orbitals and occupations.
-    void construct_ace();
+    //! Build ACE projectors and optionally compute the exchange energy from the diagonal of M.
+    void construct_ace(double *exx);
+    //! Factor -M and form the projector bras for one k point.
+    void build_projectors(const int ik, double *trace);
+    //! Replace the positive eigenvectors by Q_+ times the inverse square roots of the eigenvalues.
+    int scale_eigenvectors(const int ik);
+    //! Compute the pool-summed overlaps for application or energy.
+    void ace_overlaps(
+        const int ik,
+        const int count,
+        const int width,
+        const T *target) const;
 
     //! Read a band of the frozen source in k-point-major order.
     const T *get_pw(const int iq, const int ib) const;
 
-    //! Transform the targets once if any source contributes to this spin channel.
+    //! Visit each contributing q point with its Coulomb kernel and occupied band indices.
     template <typename Action>
-    bool for_each_source(
+    bool for_each_q(
         const int ik,
         const int nbands,
         const int nbasis,
@@ -198,9 +207,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // whether the map-based (batched-kernel) path can run at all: the small
     // grid is usable, or the full box is local to this rank
     bool exx_grid_active() const;
-    // band chunk width of one batched round, 1..nbands: the exx_batch_size
-    // INPUT (0 = all bands). Only meaningful when exx_grid_active(); the
-    // result is independent of the chunking.
+    //! Physical bands per FFT batch. Distributed transforms process one band at a time.
     int exx_band_chunk(const int nbands) const;
     int exx_grid_size() const { return exx_sg_ok ? sg_nxyz : wfcpw->nrxx; }
     // G-vector -> active FFT box index maps, hiding the grid choice: the
@@ -217,7 +224,25 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Transform one source band using its own plane-wave stride.
     void wfc_to_real_exx(const T *source, const int iq) const;
     //! Accumulate one weighted source into all real-space target bands.
-    void add_source(const int nbands, const Real weight, const bool first_band) const;
+    void add_source(const int nbands, const Real weight) const;
+    //! Reuse the construction states and accumulate both directions of each same-k pair.
+    void add_same_k(const int ik, const std::vector<int> &bands, const double spin_deg) const;
+    //! Convolve one cached source with the target bands in [begin, end).
+    void add_pair_range(
+        const int j,
+        const int begin,
+        const int end,
+        const int chunk) const;
+    //! Use compact products on sparse CPU grids.
+    bool compact_kernel() const;
+    //! Expand the kernel once per k-point pair on dense local grids.
+    void prepare_kernel() const;
+    const T *pair_potential(
+        const int start,
+        const int count,
+        const std::size_t spin_stride,
+        const T *source,
+        const std::size_t source_stride) const;
     //! Project each component once after summing over all sources.
     void project_fock(
         const int ik,
@@ -225,7 +250,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int width,
         T *output) const;
     //! Form a scalar density per pair and transform it to the FFT box or distributed basis.
-    T *pair_densities(const int start, const int count, const std::size_t spin_stride) const;
+    T *pair_densities(
+        const int start,
+        const int count,
+        const std::size_t spin_stride,
+        const T *source,
+        const std::size_t source_stride) const;
 
     // Small EXX FFT grid sized for the wavefunction products and projection
     // onto the retained exchange and wavefunction bases. ecut_exx controls
@@ -244,19 +274,14 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     mutable int *full_map_rho = nullptr; // exchange G-vector ig -> full box index (CPU only)
     mutable int *full_map_wfc = nullptr; // wfcpw (G+k) ig -> full box index (CPU only)
 
-    // The active grid is fixed for the operator's lifetime. Retain the full and
-    // partial batch widths while traversing the source orbitals.
-    mutable void *exx_fft_plan1 = nullptr; //!< Single source or target band.
-    mutable void *exx_fft_plan = nullptr;
-    mutable void *tail_plan_ = nullptr;
-    mutable int plan_width_ = 0;
-    mutable int tail_width_ = 0;
+    //! The grid is fixed for the operator's lifetime, so only the batch width varies.
+    mutable std::map<int, void *> fft_plans_;
     mutable T *dens_box_batch = nullptr; // band-chunk * nxyz box buffer
     mutable int exx_batch_alloc = 0;     // capacity of the shared work buffers in bands
 
-    //! Prepare all batch widths once per target k point.
+    //! Size the workspace and release obsolete plan widths once per target k point.
     void ensure_exx_batch(const int nbands) const;
-    //! Select the FFT plan matching this batch.
+    //! Create each FFT plan on first use.
     void *batch_plan(const int count) const;
     T *density_real = nullptr;
     // density recip space memory
@@ -272,8 +297,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     using resmem_real_op = base_device::memory::resize_memory_op<Real, Device>;
     using delmem_real_op = base_device::memory::delete_memory_op<Real, Device>;
     using gemm_complex_op = ModuleBase::gemm_op<T, Device>;
-    using axpy_complex_op = ModuleBase::axpy_op<T, Device>;
-    using dot_op = ModuleBase::dot_real_op<T, Device>;
     using resmem_int_op = base_device::memory::resize_memory_op<int, Device>;
     using delmem_int_op = base_device::memory::delete_memory_op<int, Device>;
     using syncmem_int_h2d_op = base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>;

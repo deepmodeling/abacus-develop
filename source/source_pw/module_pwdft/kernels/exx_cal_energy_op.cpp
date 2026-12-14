@@ -33,6 +33,30 @@ void exx_cal_energy_op<Real, Device>::operator()(
     }
 }
 
+template <typename Real, typename Device>
+void exx_cal_energy_op<Real, Device>::ace_norms(
+    const int count,
+    const int rank,
+    const std::complex<Real> *c,
+    double *norms) const
+{
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int i = 0; i < count; ++i)
+    {
+        const std::complex<Real> *column = c + static_cast<std::size_t>(i) * rank;
+        double sum = 0.0;
+        for (int j = 0; j < rank; ++j)
+        {
+            const double re = column[j].real();
+            const double im = column[j].imag();
+            sum += re * re + im * im;
+        }
+        norms[i] = sum;
+    }
+}
+
 template class exx_cal_energy_op<float, base_device::DEVICE_CPU>;
 template class exx_cal_energy_op<double, base_device::DEVICE_CPU>;
 } // namespace hamilt

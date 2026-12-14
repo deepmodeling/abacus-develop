@@ -19,6 +19,7 @@ class cal_density_real_op
         const std::size_t spin_stride,
         const T *target,
         const T *source,
+        const std::size_t source_stride,
         const typename T::value_type inv_volume,
         T *density) const;
 };
@@ -34,6 +35,7 @@ class cal_density_real_op<T, base_device::DEVICE_GPU>
         const std::size_t spin_stride,
         const T *target,
         const T *source,
+        const std::size_t source_stride,
         const typename T::value_type inv_volume,
         T *density) const;
 };

@@ -13,6 +13,7 @@ __global__ void pair_density(
     const std::size_t spin_stride,
     const thrust::complex<Real> *target,
     const thrust::complex<Real> *source,
+    const std::size_t source_stride,
     const Real inv_volume,
     thrust::complex<Real> *density)
 {
@@ -23,7 +24,7 @@ __global__ void pair_density(
         thrust::complex<Real> pair = target[idx] * thrust::conj(source[ir]);
         if (spin_stride != 0)
         {
-            pair += target[idx + spin_stride] * thrust::conj(source[ir + nrxx]);
+            pair += target[idx + spin_stride] * thrust::conj(source[ir + source_stride]);
         }
         density[idx] = pair * inv_volume;
     }
@@ -36,6 +37,7 @@ void cal_density_real_op<T, base_device::DEVICE_GPU>::operator()(
     const std::size_t spin_stride,
     const T *target,
     const T *source,
+    const std::size_t source_stride,
     const typename T::value_type inv_volume,
     T *density) const
 {
@@ -46,7 +48,7 @@ void cal_density_real_op<T, base_device::DEVICE_GPU>::operator()(
     const dim3 grid(blocks, count);
     pair_density<Real><<<grid, threads>>>(
         nrxx, spin_stride, reinterpret_cast<const Complex *>(target), reinterpret_cast<const Complex *>(source),
-        inv_volume, reinterpret_cast<Complex *>(density));
+        source_stride, inv_volume, reinterpret_cast<Complex *>(density));
     CHECK_LAST_CUDA_ERROR("pair_density");
 }
 

@@ -21,6 +21,17 @@ class exx_accum_op
         const T *source,
         const typename T::value_type weight,
         T *result) const;
+    //! Add both directions of same-k pairs. One grid point owns all writes to the source column.
+    void add_pairs(
+        const int count,
+        const int grid,
+        const std::size_t spin_stride,
+        const int start,
+        const int source,
+        const typename T::value_type *weights,
+        const T *potential,
+        const T *states,
+        T *images) const;
 };
 
 #if defined(__CUDA) || defined(__ROCM)
@@ -36,6 +47,17 @@ class exx_accum_op<T, base_device::DEVICE_GPU>
         const T *source,
         const typename T::value_type weight,
         T *result) const;
+    //! Add both directions of same-k pairs. One grid point owns all writes to the source column.
+    void add_pairs(
+        const int count,
+        const int grid,
+        const std::size_t spin_stride,
+        const int start,
+        const int source,
+        const typename T::value_type *weights,
+        const T *potential,
+        const T *states,
+        T *images) const;
 };
 #endif
 } // namespace hamilt
