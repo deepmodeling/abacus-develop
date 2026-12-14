@@ -105,13 +105,12 @@ void ReadInput::item_exx()
     }
     {
         Input_Item item("exx_separate_loop");
-        item.annotation = "if 1, a two-step method is employed, else it will "
-                          "start with a GGA-Loop, and then Hybrid-Loop";
+        item.annotation = "whether to update exact exchange in a separate outer self-consistency loop";
         item.category = "Exact Exchange (Common)";
         item.type = "Boolean";
-        item.description = R"(There are two types of iterative approaches provided by ABACUS to evaluate Fock exchange.
-* False: Start with a GGA-Loop, and then Hybrid-Loop, in which EXX Hamiltonian is updated with electronic iterations.
-* True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
+        item.description = R"(Controls when the exact-exchange operator is updated during self-consistency.
+* False: Update exact exchange with each electronic iteration. PW uses the initial orbitals and available occupations, then updates the source orbitals and occupations after every SCF iteration. LCAO starts with a semilocal SCF loop before entering the hybrid SCF loop.
+* True: Start with a semilocal SCF loop, then use separate inner and outer loops. The inner loop converges the electronic state with a fixed exchange operator, the outer loop updates exchange from the converged electronic state.)";
         item.default_value = "True";
         item.unit = "";
         read_sync_bool(input.exx_separate_loop);

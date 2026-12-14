@@ -162,9 +162,7 @@ void pw::read_exx_source_occupations(
             }
             if (weights(iq, ib) < 0 || weights(iq, ib) > expected_weight + 1e-10)
             {
-                // Methfessel-Paxton smearing can write occupations below zero or above
-                // the k-point weight, and the EXX operator silently drops wg < 1e-12;
-                // only non-negative occupation schemes are supported.
+                // The independent NSCF source file requires occupations in the physical range.
                 throw std::runtime_error(
                     "EXX source eig_occ.txt occupation is outside [0, k-point weight]; "
                     "Methfessel-Paxton smearing (mp/mp2/mp3) can produce such occupations, "

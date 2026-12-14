@@ -36,7 +36,6 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     using resmem_real_op = base_device::memory::resize_memory_op<Real, Device>;
     using delmem_complex_op = base_device::memory::delete_memory_op<T, Device>;
     using delmem_real_op = base_device::memory::delete_memory_op<Real, Device>;
-    using syncmem_complex_op = base_device::memory::synchronize_memory_op<T, Device, Device>;
 
     int nks = wfcpw->nks;
     int nqs = wfcpw->nks; // currently q-points downsampling is not supported
@@ -75,18 +74,11 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     resmem_real_op()(pot, rhopw->npw);
     resmem_real_op()(pot_stress, rhopw->npw);
 
-    // hamilt::get_exx_potential<Real, Device>(p_kv, wfcpw, rhopw, pot, tpiba, gamma_extrapolation, omega);
-    // hamilt::get_exx_stress_potential<Real, Device>(p_kv, wfcpw, rhopw, pot_stress, tpiba, gamma_extrapolation,
-    // omega);
-
-    // calculate the stress
-
-    // for nk, mq
     for (int ik = 0; ik < nks; ik++)
     {
         for (int nband = 0; nband < d_psi_in->get_nbands(); nband++)
         {
-            if (wg(ik, nband) < 1e-12)
+            if (hamilt::skip_exx_band(wg(ik, nband)))
             {
                 continue;
             }
@@ -104,6 +96,10 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
                     p_kv, wfcpw, rhopw, pot_stress, tpiba, gamma_extrapolation, omega, ik, iq, exx_info.coulomb_param);
                 for (int mband = 0; mband < d_psi_in->get_nbands(); mband++)
                 {
+                    if (hamilt::skip_exx_band(wg(iq, mband)))
+                    {
+                        continue;
+                    }
                     // psi_mq in real space
                     d_psi_in->fix_kb(iq, mband);
                     T *psi_mq = d_psi_in->get_pointer();
@@ -174,6 +170,7 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     delmem_complex_op()(density_real);
     delmem_complex_op()(density_recip);
     delmem_real_op()(pot);
+    delmem_real_op()(pot_stress);
 }
 
 template class Stress_PW<double, base_device::DEVICE_CPU>;

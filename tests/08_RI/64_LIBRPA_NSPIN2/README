@@ -1,2 +1,13 @@
-Check reader-v1 RPA producer output and the spin-resolved GW-preprocessor
-inputs for an `nspin = 2` compact two-atom H solid.
+Check the reader-v1 RPA producer output and the spin-resolved GW
+preprocessor input (`KPT.info` and `eband_vxc.txt`) of an `nspin = 2` compact
+two-atom H solid.
+
+The case runs on four MPI ranks. Each `ref<file>` file of this directory is
+compared with `<file>` of the RPA output directory: text files by their
+numbers, the reader-v1 binary files value by value with an absolute tolerance
+of 1e-7. `refKPT.info` is compared with `KPT.info` of `OUT.autotest`. The XC
+matrices of both spin channels are compared with `vxcmok2s*_nao.txt.ref`.
+
+The KS wavefunction file and the velocity matrix are not compared with a
+stored reference: the eigenvectors of nearly degenerate bands depend on the
+eigensolver, the number of ranks and the number of threads.
