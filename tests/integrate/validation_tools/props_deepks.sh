@@ -58,7 +58,7 @@ process_npy() {
     # this module is sourced under `bash -e`.
     local step=""
     if [ "$mode" = "multi" ]; then
-      step=$(basename "$file" | grep -oP 'e\d+' || true)
+      step=$(basename "$file" | grep -oP 'e\d+(_exx\d+)?' || true)
     fi
 
     # Get corresponding base file
@@ -146,6 +146,7 @@ run_deepks_props() {
   deepks_v_delta=$(get_input_key_value "deepks_v_delta" "INPUT")
   deepks_grad=$(get_input_key_value "deepks_grad" "INPUT")
   deepks_out_freq_elec=$(get_input_key_value "deepks_out_freq_elec" "INPUT")
+  deepks_out_freq_exx=$(get_input_key_value "deepks_out_freq_exx" "INPUT")
   deepks_pair=$(get_input_key_value "deepks_pair" "INPUT")
   if { [ -n "$deepks_pair" ] || [ "$deepks_grad" = "1" ] || [ "${deepks_grad,,}" = "true" ]; } &&
     [ "$deepks_out_labels" = "1" ]; then
@@ -212,7 +213,7 @@ run_deepks_props() {
     fi
 
     # Process deepks_out_freq_elec > 0
-    if [ ! -z "$deepks_out_freq_elec" ] && [ $deepks_out_freq_elec -gt 0 ]; then
+    if [ "${deepks_out_freq_elec:-0}" -gt 0 ] || [ "${deepks_out_freq_exx:-0}" -gt 0 ]; then
       process_many_npys "multi" "_elec" "$props_result_file"
       if ! test -z "$deepks_v_delta" && [[ $deepks_v_delta -gt 0 ]]; then
         process_npy "single" "abs" "overlap" "" "deepks_overlap" "$props_result_file"

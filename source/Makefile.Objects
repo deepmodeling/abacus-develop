@@ -282,6 +282,7 @@ OBJS_DEEPKS=lcao_deepks.o\
         deepks_vdpre.o\
         deepks_vdrpre.o\
         deepks_pair.o\
+        deepks_pair_exx.o\
         deepks_pdm.o\
         deepks_phialpha.o\
         lcao_deepks_io.o\

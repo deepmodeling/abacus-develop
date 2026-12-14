@@ -57,6 +57,8 @@ void ReadInput::item_deepks()
             "0 disables periodic electronic-step output. "
             "A positive value additionally saves the first electronic "
             "state and every deepks_out_freq_elec steps. Applies to both direct and gradient labels. "
+            "For hybrid SCF, the same electronic-step interval applies independently in each outer loop. "
+            "Electronic samples additionally contain the outer-loop index _exxN. "
             "Intermediate states contain electronic quantities and their "
             "precalculation operators. If convergence occurs on a scheduled output step, that state is written "
             "only as final labels, without an additional intermediate-state output. Converged SCF states produce final "
@@ -69,6 +71,27 @@ void ReadInput::item_deepks()
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.deepks_out_freq_elec);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("deepks_out_freq_exx");
+        item.domain.set_rule("value>=0");
+        item.domain.add_requirement("deepks_out_freq_exx>0", "deepks_out_labels>0");
+        item.annotation = "EXX outer-loop interval for DeePKS labels; 0 disables checkpoint output";
+        item.category = "DeePKS";
+        item.type = "Integer";
+        item.description =
+            "Requires libnpy and libtorch. Requires deepks_out_labels>0 when enabled. "
+            "0 disables EXX checkpoint output. A positive value saves labels at every deepks_out_freq_exx-th "
+            "inner-loop convergence in hybrid SCF, counting the first completed inner loop as 1. "
+            "The frequency is independent of deepks_out_freq_elec; coincident samples are written once. "
+            "Only the main SCF EXX outer loop determines this frequency. "
+            "Electronic samples have both _eN and _exxN suffixes, with the outer-loop index starting from zero. "
+            "The overall converged state is written as final labels.";
+        item.default_value = "0";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        read_sync_int(input.deepks_out_freq_exx);
         this->add_item(item);
     }
     {
@@ -155,15 +178,21 @@ void ReadInput::item_deepks()
         item.category = "DeePKS";
         item.type = "Boolean";
         item.description =
-            "Requires libnpy and libtorch. Output target-minus-base labels at the same density for non-hybrid "
-            "functionals. deepks_pair_base and deepks_pair_target name the two functionals; dft_functional selects "
-            "the active side. Requires deepks_out_labels=1, nspin=1, eigenvalue descriptors and deepks_bandgap=0. "
+            "Requires libnpy and libtorch. Output target-minus-base labels at the same density for XC "
+            "functionals, including named hybrid functionals in LibRI builds. deepks_pair_base and deepks_pair_target "
+            "name the two functionals; dft_functional selects "
+            "the active side. The active hybrid uses INPUT exchange settings; an auxiliary hybrid uses its standard "
+            "functional-specific exchange parameters and the INPUT numerical thresholds. Requires deepks_out_labels=1, "
+            "nspin=1, eigenvalue descriptors and deepks_bandgap=0. "
             "With deepks_grad=0, output direct energy, Hamiltonian, force and "
             "stress differences and the corresponding force/stress precalculations; deepks_v_delta selects the "
             "Hamiltonian representation. With deepks_grad=1, "
             "output the raw metric A^T A and projection A^T DeltaX. deepks_out_freq_elec controls first-step and "
             "interval sampling; force and stress pairs are written after convergence. Each electronic sample is saved "
-            "separately with an _eN suffix in DeePKS_Labels_Elec; converged labels have no electronic-step suffix. "
+            "separately with an _eN suffix in DeePKS_Labels_Elec; hybrid SCF samples append _exxN for the outer "
+            "loop number, starting from zero. deepks_out_freq_exx independently controls inner-loop convergence "
+            "checkpoint sampling. "
+            "Converged labels have no electronic-step suffix. "
             "Hamiltonian metrics/projections always use real space when deepks_grad=1, independently of "
             "deepks_v_delta. "
             "An unconverged SCF exit writes electronic samples with "
@@ -221,7 +250,19 @@ void ReadInput::item_deepks()
             const std::string active = functional_name(para.input.dft_functional);
             if (hybrid_functional(active) || hybrid_functional(base) || hybrid_functional(target))
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair supports non-hybrid functionals only");
+#ifndef __EXX
+                ModuleBase::WARNING_QUIT("ReadInput", "hybrid deepks_pair requires LibRI support");
+#else
+                if ((hybrid_functional(base) && !xc_uses_exact_exchange(base)) ||
+                    (hybrid_functional(target) && !xc_uses_exact_exchange(target)))
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires supported named hybrid functionals");
+                }
+                if (para.input.kpar != 1)
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "hybrid deepks_pair requires kpar=1");
+                }
+#endif
             }
             if (base == "none" || target == "none")
             {

@@ -296,6 +296,7 @@ struct Input_para
                                                   ///< descriptors for training, wenfei 2022-1-12
     int deepks_out_freq_elec = 0;                 ///< (need libnpy) frequency of electronic iteration to output
                                                   ///< descriptors and labels, default is 0, which means no output until convergence
+    int deepks_out_freq_exx = 0;                  ///< (need libnpy and libtorch) EXX outer-loop label frequency
     bool deepks_pair = false; ///< (need libnpy and libtorch) same-density paired labels, requires deepks_out_labels=1
     std::string deepks_pair_base = "none";        ///< (need libnpy and libtorch) base functional for paired labels
     std::string deepks_pair_target = "none";      ///< (need libnpy and libtorch) target functional for paired labels

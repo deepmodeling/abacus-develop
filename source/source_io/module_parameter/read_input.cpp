@@ -339,21 +339,12 @@ void ReadInput::create_directory(const Parameter& param)
     }
     // NOTE: "make_dir_out" must be called by all processes!!!
     //       Maybe it is not good, because only rank 0 can create the directory.
-    ModuleBase::Global_File::make_dir_out(param.input.suffix,
-                                          param.input.calculation,
-                                          out_dir,
-                                          out_wfc_dir,
-                                          this->rank,
-                                          param.input.mdp.md_restart,
-                                          param.input.out_alllog,
-                                          param.globalv.global_out_dir,
-                                          param.globalv.global_matrix_dir,
-                                          param.globalv.global_wfc_dir,
-                                          param.globalv.global_mlkedf_descriptor_dir,
-                                          param.globalv.global_deepks_label_elec_dir,
-                                          param.globalv.log_file,
-                                          param.input.of_ml_gene_data,
-                                          param.input.deepks_out_freq_elec > 0); // xiaohui add 2013-09-01
+    ModuleBase::Global_File::make_dir_out(
+        param.input.suffix, param.input.calculation, out_dir, out_wfc_dir, this->rank, param.input.mdp.md_restart,
+        param.input.out_alllog, param.globalv.global_out_dir, param.globalv.global_matrix_dir,
+        param.globalv.global_wfc_dir, param.globalv.global_mlkedf_descriptor_dir,
+        param.globalv.global_deepks_label_elec_dir, param.globalv.log_file, param.input.of_ml_gene_data,
+        param.input.deepks_out_freq_elec > 0 || param.input.deepks_out_freq_exx > 0); // xiaohui add 2013-09-01
 
     if (this->rank == 0 && param.input.calculation == "md" && param.mdp.md_restart
         && !param.globalv.global_in_stru.empty())

@@ -18,6 +18,13 @@
 #include "source_lcao/setup_dftu_lcao.h"
 #include "source_pw/module_pwdft/dftu_base_io.h"
 
+#ifdef __MLALGO
+#include "source_lcao/module_deepks/lcao_deepks_io.h"
+#endif
+#if defined(__EXX) && defined(__MLALGO)
+#include "source_lcao/module_ri/exx_lri_interface.h"
+#endif
+
 #include <algorithm>
 #include <type_traits>
 
@@ -54,9 +61,9 @@ void ESolver_DoubleXC<TK, TR>::before_all_runners(BaseCell &basecell, const Inpu
     for (const std::string &functional : this->functionals_)
     {
         const XC_Functional::ScopedType selection(functional);
-        if (XC_Functional::get_func_type() > 3)
+        if (XC_Functional::get_func_type() > 3 && !xc_uses_exact_exchange(functional))
         {
-            ModuleBase::WARNING_QUIT("ESolver_DoubleXC", "local/semi-local XC functionals are required");
+            ModuleBase::WARNING_QUIT("ESolver_DoubleXC", "unsupported paired XC functional");
         }
         if (XC_Functional::get_ked_flag())
         {
@@ -82,6 +89,13 @@ void ESolver_DoubleXC<TK, TR>::before_all_runners(BaseCell &basecell, const Inpu
     const std::vector<std::string> components = {"xc"};
     this->pelec_pair_->pot->pot_register(components, inp);
     this->pelec_pair_->vnew_exist = false;
+#if defined(__EXX) && defined(__MLALGO)
+    // 5) initialize independent EXX evaluators for the two reference functionals
+    for (int side = 0; side < 2; ++side)
+    {
+        this->pair_exx_[side].init(this->functionals_[side], inp, this->exx_info_, this->exx_nao, ucell, this->kv);
+    }
+#endif
     ModuleBase::timer::end("ESolver_DoubleXC", "before_all_runners");
 }
 
@@ -101,6 +115,12 @@ void ESolver_DoubleXC<TK, TR>::before_scf(UnitCell &ucell, const int istep)
     // 3) reuse the core charge initialized by the main SCF calculation
     std::copy_n(this->chr.rho_core, this->chr.nrxx, this->chr_pair_.rho_core);
     std::copy_n(this->chr.rhog_core, this->chr.ngmc, this->chr_pair_.rhog_core);
+#if defined(__EXX) && defined(__MLALGO)
+    for (int side = 0; side < 2; ++side)
+    {
+        this->pair_exx_[side].prepare_exx_geometry(ucell, this->kv, this->orb_, this->pv, *this->inp_);
+    }
+#endif
     ModuleBase::timer::end("ESolver_DoubleXC", "before_scf");
 }
 
@@ -116,22 +136,23 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
 
     // 1) sample the output density matrix before SCF mixing
 #ifdef __MLALGO
-    const int frequency = this->inp_->deepks_out_freq_elec;
-    const bool sample_due = frequency > 0 && (iter == 1 || iter % frequency == 0);
-    if (sample_due)
+    const int electronic_step = iter;
+    const int frequency_elec = this->inp_->deepks_out_freq_elec;
+    const int frequency_exx = this->inp_->deepks_out_freq_exx;
+    int exx_outer_step = -1;
+#ifdef __EXX
+    if (this->exx_info_.info_global.cal_exx && this->inp_->calculation != "nscf")
     {
-        // Preserve the output DM before mixing the electronic state.
+        exx_outer_step = this->exx_info_.info_ri.real_number ? this->exx_nao.exd->get_two_level_step()
+                                                             : this->exx_nao.exc->get_two_level_step();
+    }
+#endif
+    // Preserve the output DM before mixing if this step can be sampled upon inner-loop convergence.
+    const bool possible_sample =
+        LCAO_deepks_io::is_sample_due(electronic_step, exx_outer_step, true, frequency_elec, frequency_exx);
+    if (possible_sample)
+    {
         this->deepks.ld.pair_dm.dm->get_dmk_vec() = this->dmat.dm->get_dmk_vec();
-        this->deepks.ld.pair_dm.dm->cal_dmr(-1);
-        {
-            const XC_Functional::ScopedType selection(this->kinetic_density_functional_);
-            // Keep rho and tau on the same normalization as the sampled DM.
-            const bool skip_normalization = true;
-            LCAO_domain::dm2rho(
-                this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
-                ucell.omega, skip_normalization);
-        }
-        module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
     }
 #endif
 
@@ -182,6 +203,24 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
     // Harris-Foulkes and Kohn-Sham energies are computed, and meta-GGA terms,
     // JSON output and density restart files are handled
     ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
+#ifdef __MLALGO
+    const bool sample_checkpoint =
+        (exx_outer_step >= 0 || !conv_esolver) &&
+        LCAO_deepks_io::is_sample_due(electronic_step, exx_outer_step, conv_esolver, frequency_elec, frequency_exx);
+    if (sample_checkpoint)
+    {
+        this->deepks.ld.pair_dm.dm->cal_dmr(-1);
+        {
+            const XC_Functional::ScopedType selection(this->kinetic_density_functional_);
+            // Keep rho and tau on the same normalization as the sampled DM.
+            const bool skip_normalization = true;
+            LCAO_domain::dm2rho(
+                this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
+                ucell.omega, skip_normalization);
+        }
+        module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
+    }
+#endif
 
     // 6) overwrite occ_mat.txt with the latest occupation matrix and the
     // actual charge-density residual; ESolver_KS::iter_finish() above has
@@ -231,7 +270,7 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
 
     // 9) evaluate the two XC Hamiltonians and energies at the sampled density
 #ifdef __MLALGO
-    if (sample_due && !conv_esolver)
+    if (sample_checkpoint)
     {
         const std::vector<double> cutoffs = this->orb_.cutoffs();
         for (int side = 0; side < 2; ++side)
@@ -239,6 +278,9 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
             this->deepks.ld.pair_hr[side].reset(new hamilt::HContainer<double>(&this->pv));
             hamilt::HContainer<double> *hr = this->deepks.ld.pair_hr[side].get();
             const XC_Functional::ScopedType selection(this->functionals_[side]);
+#ifdef __EXX
+            this->pair_exx_[side].set_xc_parameters();
+#endif
             this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
             if (std::is_same<TK, double>::value)
             {
@@ -246,8 +288,12 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
             }
             hamilt::Veff<hamilt::OperatorLCAO<TK, double>> xc_operator(
                 nullptr, this->kv.kvec_d, this->pelec_pair_->pot, hr, &ucell, cutoffs, &this->gd, this->inp_->nspin);
-            xc_operator.contributeHR();
             this->deepks.ld.pair_energy[side] = this->pelec_pair_->f_en.etxc - this->pelec_pair_->f_en.etxcc;
+#ifdef __EXX
+            this->deepks.ld.pair_energy[side] += this->pair_exx_[side].evaluate(
+                *this->deepks.ld.pair_dm.dm, ucell, this->kv, this->pv, this->inp_->nspin, *hr);
+#endif
+            xc_operator.contributeHR();
         }
     }
 #endif
@@ -293,6 +339,9 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
         this->deepks.ld.pair_hr[side].reset(new hamilt::HContainer<double>(&this->pv));
         hamilt::HContainer<double> *hr = this->deepks.ld.pair_hr[side].get();
         const XC_Functional::ScopedType selection(this->functionals_[side]);
+#ifdef __EXX
+        this->pair_exx_[side].set_xc_parameters();
+#endif
         this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
         if (std::is_same<TK, double>::value)
         {
@@ -300,8 +349,12 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
         }
         hamilt::Veff<hamilt::OperatorLCAO<TK, double>> xc_operator(
             nullptr, this->kv.kvec_d, this->pelec_pair_->pot, hr, &ucell, cutoffs, &this->gd, this->inp_->nspin);
-        xc_operator.contributeHR();
         this->deepks.ld.pair_energy[side] = this->pelec_pair_->f_en.etxc - this->pelec_pair_->f_en.etxcc;
+#ifdef __EXX
+        this->deepks.ld.pair_energy[side] += this->pair_exx_[side].evaluate(
+            *this->deepks.ld.pair_dm.dm, ucell, this->kv, this->pv, this->inp_->nspin, *hr);
+#endif
+        xc_operator.contributeHR();
     }
 #endif
 
@@ -364,15 +417,25 @@ void ESolver_DoubleXC<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix 
         for (int side = 0; side < 2; ++side)
         {
             const XC_Functional::ScopedType selection(this->functionals_[side]);
+#ifdef __EXX
+            this->pair_exx_[side].set_xc_parameters();
+#endif
             this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
             Force_Stress_LCAO<TK> calculator(this->RA, ucell.nat);
             const vdw::VdwResult *vdw_result = this->get_vdw_result();
+#ifdef __EXX
+            Exx_NAO<TK> &side_exx = this->pair_exx_[side].evaluator;
+            const Exx_Info &side_info = this->pair_exx_[side].info;
+#else
+            Exx_NAO<TK> &side_exx = this->exx_nao;
+            const Exx_Info &side_info = this->exx_info_;
+#endif
             calculator.getForceStress(
                 ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv,
                 *this->basis_index_, this->pelec_pair_.get(), this->deepks.ld.pair_dm, this->psi,
                 this->two_center_bundle_, this->orb_, forces[side], stresses[side], this->locpp, this->sf, this->kv,
-                this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_,
-                cfg, nullptr, nullptr);
+                this->pw_rho, this->solvent, *this->dftu_, this->deepks, side_exx, &ucell.symm, side_info, cfg, nullptr,
+                nullptr);
         }
         if (this->inp_->cal_force)
         {
