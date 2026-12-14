@@ -3,7 +3,6 @@
 #include "source_pw/module_pwdft/force_result.h"
 #include "source_pw/module_pwdft/pw_hybrid_nscf.h"
 
-#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/update_pot.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
@@ -13,6 +12,7 @@
 #include "source_hsolver/diago_params.h"
 #include "source_hsolver/hsolver_pw.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_pw/module_pwdft/force_pw.h"
 #include "source_pw/module_pwdft/hamilt_pw.h"
 #include "source_pw/module_pwdft/stress_pw.h"
@@ -105,7 +105,7 @@ void ESolver_KS_PW<T, Device>::before_all_runners(BaseCell &basecell, const Inpu
     if (inp.basis_type == "pw" && this->general_exx_info_.cal_exx && run_scf)
     {
         exx_helper_.init(inp.exx_separate_loop);
-        if (exx_helper_.is_semilocal())
+        if (exx_helper_.is_preconverging())
         {
             XC_Functional::set_xc_first_loop(ucell);
         }
@@ -282,7 +282,7 @@ void ESolver_KS_PW<T, Device>::iter_finish(
     const bool pw_exx = op_exx != nullptr && inp.calculation != "nscf";
     // Retain the unscaled exchange energy for the outer-loop convergence test.
     double exx = 0.0;
-    if (pw_exx && !exx_helper_.is_semilocal())
+    if (pw_exx && !exx_helper_.is_preconverging())
     {
         exx = op_exx->cal_exx_energy(*this->stp.template get_psi_t<T, Device>(), this->pelec->wg);
         this->pelec->set_exx(exx, pw_exx, this->general_exx_info_.hybrid_alpha);

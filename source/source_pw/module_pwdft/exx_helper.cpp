@@ -11,7 +11,7 @@ void Exx_Helper<T, Device>::before_scf(
 {
     // SCF restarts within this ionic step share the same EXX outer-loop limit.
     exx_iter_ = 0;
-    if (!semilocal_stage_)
+    if (!preconverging_)
     {
         op_exx->update_source(psi, wg);
     }
@@ -42,9 +42,9 @@ bool Exx_Helper<T, Device>::iter_finish(
 
     using Clock = std::chrono::steady_clock;
     const Clock::time_point start = Clock::now();
-    const bool first_loop = semilocal_stage_;
-    const bool check_energy = !first_loop && thr_type == "energy";
-    semilocal_stage_ = false;
+    const bool was_preconverging = preconverging_;
+    const bool check_energy = !was_preconverging && thr_type == "energy";
+    preconverging_ = false;
 
     // Compare both operators on the same target orbitals and occupations.
     bool converged = thr_type == "density" && iter == 1;
@@ -55,7 +55,7 @@ bool Exx_Helper<T, Device>::iter_finish(
     }
 
     // The semilocal solution always starts a first hybrid SCF.
-    if (!first_loop)
+    if (!was_preconverging)
     {
         if (converged)
         {

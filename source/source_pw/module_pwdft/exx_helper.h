@@ -13,10 +13,10 @@ class Exx_Helper
 {
   public:
     //! Enable semilocal preconvergence only for the first ionic configuration.
-    void init(const bool separate_loop) { semilocal_stage_ = separate_loop; }
+    void init(const bool separate_loop) { preconverging_ = separate_loop; }
 
     //! Whether the initial semilocal SCF is still running.
-    bool is_semilocal() const { return semilocal_stage_; }
+    bool is_preconverging() const { return preconverging_; }
 
     //! Reset the outer-loop count for this ionic step and install the source for hybrid SCF.
     void before_scf(
@@ -37,7 +37,7 @@ class Exx_Helper
         hamilt::OperatorEXXPW<T, Device> *op_exx);
 
   private:
-    bool semilocal_stage_ = false;
+    bool preconverging_ = false;
     int exx_iter_ = 0;
 };
 
