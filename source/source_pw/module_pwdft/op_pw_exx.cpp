@@ -1,7 +1,5 @@
-#include "op_pw_exx.h"
+#include "source_pw/module_pwdft/op_pw_exx.h"
 
-#include "source_base/constants.h"
-#include "source_base/module_external/lapack_connector.h"
 #include "source_base/parallel_comm.h" // use KP_WORLD
 #include "source_base/parallel_common.h"
 #include "source_base/parallel_device.h"
@@ -21,17 +19,226 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstdlib>
+#include <iostream>
+#include <limits>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace hamilt
 {
+namespace exx_grid
+{
+#ifdef __MPI
+// Transfer source orbitals between MPI k-point pools with unequal process counts.
+// Their FFT slab partitions differ, so each rank receives the pieces covering its own z range.
 template <typename T, typename Device>
-std::vector<typename GetTypeReal<T>::type> OperatorEXXPW<T, Device>::fock_div = {};
+class SlabExchange
+{
+  private:
+    const ModulePW::PW_Basis &basis_;
+    const Parallel_Kpoints &pools_;
+    std::vector<int> z_offset_;
+    std::vector<int> z_count_;
+    std::vector<int> send_counts_;
+    std::vector<int> recv_counts_;
+    std::vector<int> send_displs_;
+    std::vector<int> recv_displs_;
+    std::vector<T> local_;
+    std::vector<T> send_;
+    std::vector<T> recv_;
 
-template <typename T, typename Device>
-std::vector<typename GetTypeReal<T>::type> OperatorEXXPW<T, Device>::erfc_div = {};
+  public:
+    SlabExchange(const ModulePW::PW_Basis &basis, const Parallel_Kpoints &pools) : basis_(basis), pools_(pools)
+    {
+        const std::size_t send_size = static_cast<std::size_t>(basis.nrxx) * (pools.kpar - 1);
+        const std::size_t max_displ = static_cast<std::size_t>(std::numeric_limits<int>::max());
+        if (send_size > max_displ)
+        {
+            ModuleBase::WARNING_QUIT(
+                "SlabExchange",
+                "EXX transfer between unequal k-point pools exceeds the MPI_Alltoallv integer displacement limit");
+        }
+        const int nproc = pools.nproc;
+        const int rank = pools.get_startpro_pool(pools.my_pool) + basis.poolrank;
+        std::vector<int> starts(nproc, 0);
+        std::vector<int> sizes(nproc, 0);
+        // For unequal MPI k-point pools, collect each rank's actual z range to determine where orbital data belong.
+        starts[rank] = basis.startz_current;
+        sizes[rank] = basis.nplane;
+        Parallel_Reduce::reduce_all(starts.data(), nproc);
+        Parallel_Reduce::reduce_all(sizes.data(), nproc);
+        z_offset_.resize(nproc);
+        z_count_.resize(nproc);
+        send_counts_.resize(nproc);
+        recv_counts_.resize(nproc);
+        send_displs_.resize(nproc);
+        recv_displs_.resize(nproc);
+        // Match overlapping z layers for redistribution between unequal MPI k-point pools.
+        for (int peer = 0; peer < nproc; ++peer)
+        {
+            const int begin = std::max(basis.startz_current, starts[peer]);
+            const int end = std::min(basis.startz_current + basis.nplane, starts[peer] + sizes[peer]);
+            z_offset_[peer] = begin - basis.startz_current;
+            z_count_[peer] = std::max(0, end - begin);
+        }
+        if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
+        {
+            local_.resize(basis.nrxx);
+        }
+        // Size the unequal-pool transfer buffer for one copy of the local slab per receiving k-point pool.
+        send_.resize(send_size);
+        recv_.resize(basis.nrxx);
+    }
+
+    void set_source(const int source_pool)
+    {
+        // Select the sending ranks for unequal MPI k-point pools using the source pool's actual world-rank range.
+        const int first = pools_.get_startpro_pool(source_pool);
+        int end = pools_.nproc;
+        if (source_pool + 1 < pools_.kpar)
+        {
+            end = pools_.get_startpro_pool(source_pool + 1);
+        }
+        int sent = 0;
+        int received = 0;
+        const bool is_source = pools_.my_pool == source_pool;
+        for (int peer = 0; peer < pools_.nproc; ++peer)
+        {
+            const int count = basis_.nxy * z_count_[peer];
+            const bool peer_is_source = peer >= first && peer < end;
+            // During unequal-pool redistribution, keep the source pool's existing slabs and send only to other pools.
+            send_counts_[peer] = is_source && !peer_is_source ? count : 0;
+            recv_counts_[peer] = !is_source && peer_is_source ? count : 0;
+            send_displs_[peer] = sent;
+            recv_displs_[peer] = received;
+            sent += send_counts_[peer];
+            received += recv_counts_[peer];
+        }
+    }
+
+    void transfer(T *slab)
+    {
+        // For unequal-pool transfers, CPU packing and unpacking use the orbital array directly to save copies.
+        T *local = slab;
+        const int send_size = send_displs_.back() + send_counts_.back();
+        if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
+        {
+            local = local_.data();
+            if (send_size > 0)
+            {
+                base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(
+                    local, slab, basis_.nrxx);
+            }
+        }
+        // Pack the z intervals needed by unequal MPI k-point pools into one contiguous message per peer.
+        for (int peer = 0; peer < pools_.nproc; ++peer)
+        {
+            if (send_counts_[peer] == 0)
+            {
+                continue;
+            }
+            for (int xy = 0; xy < basis_.nxy; ++xy)
+            {
+                const T *from = local + xy * basis_.nplane + z_offset_[peer];
+                T *to = send_.data() + send_displs_[peer] + xy * z_count_[peer];
+                std::copy_n(from, z_count_[peer], to);
+            }
+        }
+        Parallel_Common::alltoallv_data(
+            send_.data(), send_counts_.data(), send_displs_.data(), recv_.data(), recv_counts_.data(),
+            recv_displs_.data(), MPI_COMM_WORLD);
+        // Reassemble data from unequal MPI k-point pools in the receiving rank's [xy][local_z] order.
+        for (int peer = 0; peer < pools_.nproc; ++peer)
+        {
+            if (recv_counts_[peer] == 0)
+            {
+                continue;
+            }
+            for (int xy = 0; xy < basis_.nxy; ++xy)
+            {
+                const T *from = recv_.data() + recv_displs_[peer] + xy * z_count_[peer];
+                T *to = local + xy * basis_.nplane + z_offset_[peer];
+                std::copy_n(from, z_count_[peer], to);
+            }
+        }
+        const int recv_size = recv_displs_.back() + recv_counts_.back();
+        if (!std::is_same<Device, base_device::DEVICE_CPU>::value && recv_size > 0)
+        {
+            base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(slab, local, basis_.nrxx);
+        }
+    }
+};
+#endif
+
+int fft_dim(const int minimum)
+{
+    const int factors[3] = {2, 3, 5};
+    for (int dim = minimum;; ++dim)
+    {
+        int remainder = dim;
+        for (const int factor : factors)
+        {
+            while (remainder % factor == 0)
+            {
+                remainder /= factor;
+            }
+        }
+        if (remainder == 1)
+        {
+            return dim;
+        }
+    }
+}
+
+void grid_shape(const ModulePW::PW_Basis_K &wfc, const ModulePW::PW_Basis &rho, int *shape)
+{
+    // Including G=0 gives valid bounds even on a rank with no plane waves.
+    int gmin[3] = {0, 0, 0};
+    int gmax[3] = {0, 0, 0};
+    int hmax[3] = {0, 0, 0};
+    for (int ik = 0; ik < wfc.nks; ++ik)
+    {
+        for (int ig = 0; ig < wfc.npwk[ik]; ++ig)
+        {
+            const ModuleBase::Vector3<double> g = wfc.getgdirect(ik, ig);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const int h = static_cast<int>(std::lround(g[axis]));
+                gmin[axis] = std::min(gmin[axis], h);
+                gmax[axis] = std::max(gmax[axis], h);
+            }
+        }
+    }
+    for (int ig = 0; ig < rho.npw; ++ig)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int h = static_cast<int>(std::lround(rho.gdirect[ig][axis]));
+            hmax[axis] = std::max(hmax[axis], std::abs(h));
+        }
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        // Every pool uses the same real-space layout for source-orbital broadcasts.
+        Parallel_Reduce::reduce_min(gmin[axis]);
+        Parallel_Reduce::reduce_max(gmax[axis]);
+        Parallel_Reduce::reduce_max(hmax[axis]);
+        const int span = gmax[axis] - gmin[axis];
+        const int extent = std::max(-gmin[axis], gmax[axis]);
+        // Both products require N > span + hmax: omitted pair-density
+        // frequencies must not wrap into retained ones, and potential * psi
+        // must project correctly onto the wavefunction basis. The other bounds
+        // keep the wavefunction and potential mappings individually distinct.
+        const int pair_bound = span + hmax[axis];
+        const int map_extent = std::max(extent, hmax[axis]);
+        const int map_bound = 2 * map_extent;
+        const int bound = std::max(pair_bound, map_bound);
+        const int minimum = bound + 1;
+        shape[axis] = fft_dim(minimum);
+    }
+}
+} // namespace exx_grid
 
 template <typename T, typename Device>
 OperatorEXXPW<T, Device>::OperatorEXXPW(
@@ -45,18 +252,17 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     const int kpar_in,
     const int my_rank_in,
     const int my_pool_in)
-    : isk(isk_in), wfcpw(wfcpw_in), rhopw(rhopw_in), kv(kv_in), ucell(ucell), separate_loop(exx_info.separate_loop),
-      hybrid_alpha(exx_info.hybrid_alpha), coulomb_param(exx_info.coulomb_param), nspin_(nspin_in),
+    : hybrid_alpha_(exx_info.hybrid_alpha), coulomb_param_(exx_info.coulomb_param), isk(isk_in), wfcpw(wfcpw_in),
+      source_basis_(wfcpw_in), source_points_(kv_in), rhopw(rhopw_in), ucell(ucell), nspin_(nspin_in),
       ecut_exx_(exx_info.ecut_exx), ecutexx_user_set_(exx_info.ecutexx_user_set),
-      exx_batch_size_(exx_info.exx_batch_size), exxace_(exx_info.exxace), my_rank_(my_rank_in), my_pool_(my_pool_in)
+      exx_batch_size_(exx_info.exx_batch_size), exxace_(exx_info.exxace), my_rank_(my_rank_in), my_pool_(my_pool_in),
+      kv(kv_in)
 {
     if (kpar_in != 1 && !exxace_)
     {
         ModuleBase::WARNING_QUIT(
             "OperatorEXXPW", "EXX Calculation does not support k-point parallelism when exxace is set to false");
     }
-    source_basis_ = wfcpw_in;
-    source_points_ = kv_in;
     gamma_extrapolation = exx_info.gamma_extrapolation;
     bool is_mp = kv_in->get_is_mp();
 #ifdef __MPI
@@ -68,76 +274,43 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     }
 
     this->classname = "OperatorEXXPW";
-    this->ctx = nullptr;
-    this->cpu_ctx = nullptr;
     this->cal_type = hamilt::calculation_type::pw_exx;
 
     // allocate real space memory
-    // assert(wfcpw->nrxx == rhopw->nrxx);
-    resmem_complex_op()(psi_nk_real, wfcpw->nrxx);
     resmem_complex_op()(psi_mq_real, wfcpw->nrxx);
     resmem_complex_op()(density_real, rhopw->nrxx);
-    resmem_complex_op()(h_psi_real, rhopw->nrxx);
     // allocate density recip space memory
     resmem_complex_op()(density_recip, rhopw->npw);
-    // allocate h_psi recip space memory
-    resmem_complex_op()(h_psi_recip, wfcpw->npwk_max);
-    // resmem_complex_op()(this->ctx, psi_all_real, wfcpw->nrxx * GlobalV::NBANDS);
-
-    int nks = wfcpw->nks;
-    int nk_fac = nspin_ == 2 ? 2 : 1;
     resmem_real_op()(pot, rhopw->npw);
 
     tpiba = ucell->tpiba;
-    Real tpiba2 = tpiba * tpiba;
 
-    // initialize rhopw_dev on the resolved EXX cutoff
+    // initialize rhopw_dev_ on the resolved EXX cutoff
     // Pair densities have the wavefunction precision, while the ordinary
     // charge density may retain double precision in a single-precision run.
     const std::string exchange_device = wfcpw->get_device();
     const std::string exchange_precision = wfcpw->get_precision();
-    rhopw_dev = new ModulePW::PW_Basis(exchange_device, exchange_precision);
-    rhopw_dev->fft_bundle.setfft(exchange_device, exchange_precision);
+    rhopw_dev_.reset(new ModulePW::PW_Basis(exchange_device, exchange_precision));
+    rhopw_dev_->fft_bundle.setfft(exchange_device, exchange_precision);
 #ifdef __MPI
-    rhopw_dev->initmpi(rhopw->poolnproc, rhopw->poolrank, rhopw->pool_world);
+    rhopw_dev_->initmpi(rhopw->poolnproc, rhopw->poolrank, rhopw->pool_world);
 #endif
     // here we can actually use different ecut to init the grids
-    rhopw_dev->initgrids(rhopw->lat0, rhopw->latvec, ecut_exx_);
-    rhopw_dev->initgrids(rhopw->lat0, rhopw->latvec, rhopw->nx, rhopw->ny, rhopw->nz);
-    rhopw_dev->initparameters(rhopw->gamma_only, ecut_exx_, rhopw->distribution_type, rhopw->xprime);
-    rhopw_dev->setuptransform();
-    rhopw_dev->collect_local_pw();
+    rhopw_dev_->initgrids(rhopw->lat0, rhopw->latvec, ecut_exx_);
+    rhopw_dev_->initgrids(rhopw->lat0, rhopw->latvec, rhopw->nx, rhopw->ny, rhopw->nz);
+    rhopw_dev_->initparameters(rhopw->gamma_only, ecut_exx_, rhopw->distribution_type, rhopw->xprime);
+    rhopw_dev_->setuptransform();
+    rhopw_dev_->collect_local_pw();
 
-    std::vector<std::map<std::string, std::string>> param_fock =
-        this->coulomb_param[Conv_Coulomb_Pot_K::Coulomb_Type::Fock];
-    for (std::map<std::string, std::string> param : param_fock)
-    {
-        fock_div.push_back(exx_divergence(
-            Conv_Coulomb_Pot_K::Coulomb_Type::Fock, 0.0, kv, wfcpw, rhopw_dev, tpiba, gamma_extrapolation,
-            ucell->omega));
-    }
-    std::vector<std::map<std::string, std::string>> param_erfc =
-        this->coulomb_param[Conv_Coulomb_Pot_K::Coulomb_Type::Erfc];
-    for (std::map<std::string, std::string> param : param_erfc)
-    {
-        double correction = 0.0;
-        if (param.at("singularity_correction") == "gygi")
-        {
-            const double omega = std::stod(param.at("omega"));
-            correction = exx_divergence(
-                Conv_Coulomb_Pot_K::Coulomb_Type::Erfc, omega, kv, wfcpw, rhopw_dev, tpiba, gamma_extrapolation,
-                ucell->omega);
-        }
-        erfc_div.push_back(correction);
-    }
+    cal_exx_divs(
+        coulomb_param_, *source_points_, *wfcpw, *rhopw_dev_, source_basis_->gk_ecut, ecut_exx_, gamma_extrapolation,
+        ucell->omega, nspin_, my_rank_, my_pool_, &fock_div_, &erfc_div_);
 
 } // end of constructor
 
 template <typename T, typename Device>
 OperatorEXXPW<T, Device>::~OperatorEXXPW()
 {
-    // use delete_memory_op to delete the allocated pws
-    delmem_complex_op()(psi_nk_real);
     delmem_complex_op()(psi_mq_real);
     if (psi_nk_real_cache != nullptr)
     {
@@ -149,6 +322,7 @@ OperatorEXXPW<T, Device>::~OperatorEXXPW()
         delmem_complex_op()(dens_pw_batch);
         exx_batch_fft_plan_destroy<T, Device>(&exx_fft_plan);
         exx_batch_fft_plan_destroy<T, Device>(&exx_fft_plan1);
+        exx_batch_fft_plan_destroy<T, Device>(&tail_plan_);
     }
     if (sg_map_rho != nullptr)
     {
@@ -167,39 +341,9 @@ OperatorEXXPW<T, Device>::~OperatorEXXPW()
         delmem_int_op()(full_map_wfc);
     }
     delmem_complex_op()(density_real);
-    delmem_complex_op()(h_psi_real);
     delmem_complex_op()(density_recip);
-    delmem_complex_op()(h_psi_recip);
 
     delmem_real_op()(pot);
-
-    delmem_complex_op()(h_psi_ace);
-    delmem_complex_op()(psi_h_psi_ace);
-    delmem_complex_op()(L_ace);
-    for (T *&Xi_ace : Xi_ace_k)
-    {
-        delmem_complex_op()(Xi_ace);
-    }
-    Xi_ace_k.clear();
-    delete rhopw_dev;
-}
-
-template <typename T>
-inline bool is_finite(const T &val)
-{
-    return std::isfinite(val);
-}
-
-template <>
-inline bool is_finite(const std::complex<float> &val)
-{
-    return std::isfinite(val.real()) && std::isfinite(val.imag());
-}
-
-template <>
-inline bool is_finite(const std::complex<double> &val)
-{
-    return std::isfinite(val.real()) && std::isfinite(val.imag());
 }
 
 template <typename T, typename Device>
@@ -209,30 +353,57 @@ void OperatorEXXPW<T, Device>::act(
     const int npol,
     const T *tmpsi_in,
     T *tmhpsi,
-    const int ngk_ik,
+    const int,
     const bool is_first_node) const
 {
-    if (first_iter)
-    {
-        return;
-    }
-    // std::cout << cal_exx_energy_ace(&psi) << " EXX energy" << std::endl;
-    // MPI_Abort(MPI_COMM_WORLD, 0);
-    // return;
-
     if (is_first_node)
     {
         setmem_complex_op()(tmhpsi, 0, nbasis * nbands / npol);
     }
-
-    if (exxace_ && this->separate_loop)
+    if (!source_ready_)
     {
-        act_op_ace(nbands, nbasis, npol, tmpsi_in, tmhpsi, ngk_ik, is_first_node);
+        return;
+    }
+    if (exxace_)
+    {
+        act_op_ace(this->ik, nbands, nbasis, tmpsi_in, tmhpsi);
     }
     else
     {
-        act_op(nbands, nbasis, npol, tmpsi_in, tmhpsi, ngk_ik, is_first_node);
+        act_op(this->ik, nbands, nbasis, tmpsi_in, tmhpsi);
     }
+}
+
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::copy_source_psi(const psi::Psi<T, Device> &source_psi)
+{
+    const int nk = source_psi.get_nk();
+    const int nbands = source_psi.get_nbands();
+    const int nbasis = source_psi.get_nbasis();
+    const int *ngk = source_psi.get_ngk_pointer();
+    if (!source_psi.get_k_first() || nk != source_basis_->nks || nbasis != source_basis_->npwk_max ||
+        source_wg_.nr != nk || source_wg_.nc != nbands ||
+        (ngk != nullptr && !std::equal(ngk, ngk + nk, source_basis_->npwk)))
+    {
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", "Incompatible EXX source orbitals, occupations or plane-wave basis");
+    }
+
+    source_psi_.resize({nk, nbands, nbasis});
+    const T *data = source_psi.get_pointer() - source_psi.get_psi_bias();
+    syncmem_complex_op()(source_psi_.data<T>(), data, source_psi_.NumElements());
+}
+
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::update_source(const psi::Psi<T, Device> &source_psi, const ModuleBase::matrix &source_wg)
+{
+    source_ready_ = false;
+    source_wg_ = source_wg;
+    copy_source_psi(source_psi);
+    if (exxace_)
+    {
+        construct_ace();
+    }
+    source_ready_ = true;
 }
 
 template <typename T, typename Device>
@@ -248,110 +419,86 @@ void OperatorEXXPW<T, Device>::set_source(
             "OperatorEXXPW",
             "Independent EXX sources require direct exchange without gamma extrapolation, before FFT initialization");
     }
-    if (source_basis->nks != source_points->get_nks() || source_psi.get_nk() != source_basis->nks ||
-        source_weights.nr != source_basis->nks || source_weights.nc != source_psi.get_nbands() ||
-        source_psi.get_nbasis() != source_basis->npwk_max || source_basis->nx != wfcpw->nx ||
+    if (source_basis->nks != source_points->get_nks() || source_basis->nx != wfcpw->nx ||
         source_basis->ny != wfcpw->ny || source_basis->nz != wfcpw->nz || source_basis->nrxx != wfcpw->nrxx ||
         source_basis->poolnproc != wfcpw->poolnproc)
     {
         ModuleBase::WARNING_QUIT("OperatorEXXPW", "Incompatible EXX source dimensions or FFT distribution");
     }
+    source_ready_ = false;
     owned_source_basis_ = std::move(source_basis);
     owned_source_points_ = std::move(source_points);
-    owned_source_weights_ = std::move(source_weights);
+    source_wg_ = std::move(source_weights);
     source_basis_ = owned_source_basis_.get();
     source_points_ = owned_source_points_.get();
-    wg = &owned_source_weights_;
-    psi = source_psi;
-    // Cache the Gygi-Baldereschi auxiliary correction on the frozen source mesh, rather than
-    // the independent target path. Limits keeps this correction at zero.
-    const std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string, std::string>>>::iterator
-        screened = coulomb_param.find(Conv_Coulomb_Pot_K::Coulomb_Type::Erfc);
-    if (screened != coulomb_param.end())
+    copy_source_psi(source_psi);
+    cal_exx_divs(
+        coulomb_param_, *source_points_, *wfcpw, *rhopw_dev_, source_basis_->gk_ecut, ecut_exx_, gamma_extrapolation,
+        ucell->omega, nspin_, my_rank_, my_pool_, &fock_div_, &erfc_div_);
+    source_ready_ = true;
+}
+
+template <typename T, typename Device>
+template <typename Action>
+void OperatorEXXPW<T, Device>::for_each_source(const int ik, const Action &action) const
+{
+    if (nspin_ != 1 && nspin_ != 2)
     {
-        for (std::size_t i = 0; i < screened->second.size(); ++i)
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", "nspin == 4 not supported");
+    }
+    const int nq = source_basis_->nks / (nspin_ == 2 ? 2 : 1);
+    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
+    for (int iq = 0; iq < source_basis_->nks; ++iq)
+    {
+        if (nspin_ == 2 && source_points_->isk[iq] != isk[ik])
         {
-            const std::map<std::string, std::string> &param = screened->second[i];
-            erfc_div[i] = 0.0;
-            if (param.at("singularity_correction") == "gygi")
+            continue;
+        }
+        get_exx_potential<Real, Device>(
+            source_points_, wfcpw, rhopw_dev_.get(), pot, tpiba, gamma_extrapolation, ucell->omega, ik, iq % nq, false,
+            coulomb_param_, fock_div_, erfc_div_);
+        for (int ib = 0; ib < source_wg_.nc; ++ib)
+        {
+            const double weight = source_wg_(iq, ib);
+            if (skip_exx_band(weight))
             {
-                const double omega = std::stod(param.at("omega"));
-                erfc_div[i] = exx_divergence(
-                    Conv_Coulomb_Pot_K::Coulomb_Type::Erfc, omega, source_points_, source_basis_, rhopw_dev, tpiba,
-                    gamma_extrapolation, ucell->omega);
+                continue;
             }
+            const T *source = get_pw(iq, ib);
+            if (source_basis_ == wfcpw)
+            {
+                wfc_to_real_exx(source, iq, source_basis_->npwk_max);
+            }
+            else
+            {
+                source_basis_->recip_to_real(ctx, source, psi_mq_real, iq);
+            }
+            action(iq, weight / spin_deg);
         }
     }
-    q_points.clear();
-    first_iter = false;
 }
 
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::act_op(
+    const int ik,
     const int nbands,
     const int nbasis,
-    const int npol,
     const T *tmpsi_in,
-    T *tmhpsi,
-    const int ngk_ik,
-    const bool is_first_node) const
+    T *tmhpsi) const
 {
     ModuleBase::timer::start("OperatorEXXPW", "act_op");
-
-    setmem_complex_op()(h_psi_recip, 0, wfcpw->npwk_max);
-    setmem_complex_op()(h_psi_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_recip, 0, rhopw_dev->npw);
-    setmem_complex_op()(psi_nk_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(psi_mq_real, 0, wfcpw->nrxx);
-
-    std::vector<int> q_points = get_q_points(this->ik);
-    int nk_fac = nspin_ == 2 ? 2 : 1;
-    int nk = source_basis_->nks / nk_fac;
-    const Real nqs = q_points.size();
-
     maybe_setup_exx_grid();
-    // psi_nk in real space for all bands once per ik, reused over (iq, m)
-    cache_psi_nk_real(nbands, nbasis, tmpsi_in, this->ik);
-
-    for (int iq : q_points)
-    {
-        const int iq_nospin = iq % nk;
-        get_exx_potential<Real, Device>(
-            source_points_, wfcpw, rhopw_dev, pot, tpiba, gamma_extrapolation, ucell->omega, this->ik, iq_nospin, false,
-            this->coulomb_param);
-        for (int m_iband = 0; m_iband < psi.get_nbands(); m_iband++)
-        {
-            // occupation of the source state (m, iq), not of the target k-point
-            double wg_mqb_real = (*wg)(iq, m_iband);
-            if (wg_mqb_real < 1e-12)
-            {
-                continue;
-            }
-
-            const T *source_band = get_pw(m_iband, iq);
-            if (source_basis_ == wfcpw)
-            {
-                wfc_to_real_exx(source_band, iq, psi.get_nbasis());
-            }
-            else
-            {
-                source_basis_->recip_to_real(ctx, source_band, psi_mq_real, iq);
-            }
-
-            // full accumulation weight, hybrid_alpha included
-            const Real factor = this->hybrid_alpha * wg_mqb_real / source_points_->wk[iq] / nqs;
-            apply_fock_all_bands(nbands, nbasis, iq, factor, tmhpsi);
-
-        } // end of m_iband
-
-    } // end of iq
-
+    // The eigensolver also needs H_EXX Ψ for trial states with no occupation.
+    cache_psi_nk_real(nbands, nbasis, tmpsi_in, ik);
+    for_each_source(
+        ik, [&](const int iq, const double weight)
+        { apply_fock_all_bands(ik, nbands, nbasis, iq, hybrid_alpha_ * weight, tmhpsi); });
     ModuleBase::timer::end("OperatorEXXPW", "act_op");
 }
 
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::act_op_kpar(
+    const int ik,
     const int nbands,
     const int nbasis,
     const T *tmpsi_in,
@@ -361,32 +508,36 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
 {
     ModuleBase::timer::start("OperatorEXXPW", "act_op_kpar");
 
-    setmem_complex_op()(h_psi_recip, 0, wfcpw->npwk_max);
-    setmem_complex_op()(h_psi_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_recip, 0, rhopw_dev->npw);
-    // setmem_complex_op()(psi_all_real, 0, wfcpw->nrxx * GlobalV::NBANDS);
-    // std::map<std::pair<int, int>, bool> has_real;
-    setmem_complex_op()(psi_nk_real, 0, wfcpw->nrxx);
+    setmem_complex_op()(density_real, 0, rhopw_dev_->nrxx);
+    setmem_complex_op()(density_recip, 0, rhopw_dev_->npw);
     setmem_complex_op()(psi_mq_real, 0, wfcpw->nrxx);
     int nqs = kv->get_nkstot_nospin();
     int nspin_fac = nspin_ == 2 ? 2 : 1;
+    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
 
     maybe_setup_exx_grid();
     // psi_nk in real space for all bands once per ik, reused over (iq, m);
     // the MPI communication order below is unchanged
     if (has_kpoint)
     {
-        cache_psi_nk_real(nbands, nbasis, tmpsi_in, this->ik);
+        cache_psi_nk_real(nbands, nbasis, tmpsi_in, ik);
     }
+#ifdef __MPI
+    std::unique_ptr<exx_grid::SlabExchange<T, Device>> source_transfer;
+    // Handle unequal MPI k-point pools: KP_WORLD is null, and source orbitals need FFT slab redistribution.
+    if (KP_WORLD == MPI_COMM_NULL)
+    {
+        source_transfer.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, kv->para_k));
+    }
+#endif
 
     // ik fixed here, select band n
     for (int iq = 0; iq < nqs; iq++)
     {
-        // for \psi_nk, get the pw of iq and band m
+        // Idle target pools also participate in gathering the source k vectors.
         get_exx_potential<Real, Device>(
-            kv, wfcpw, rhopw_dev, pot, tpiba, gamma_extrapolation, ucell->omega, this->ik, iq, false,
-            this->coulomb_param);
+            kv, wfcpw, rhopw_dev_.get(), pot, tpiba, gamma_extrapolation, ucell->omega, ik, iq, false, coulomb_param_,
+            fock_div_, erfc_div_);
 
         // decide which pool does the iq belong to
         int iq_pool = kv->para_k.whichpool[iq];
@@ -397,25 +548,27 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
             iq_loc_spin += wfcpw->nks / nspin_fac;
         }
 
-        // occupation row and k weight of the source k-point, fetched from the
-        // pool that owns it in a single broadcast
-        const int nb = psi.get_nbands();
-        const int occupation_count = nb + 1;
+        // Weighted occupations from the pool owning the source k point.
+        const int nb = source_wg_.nc;
+        const int occupation_count = nb;
         std::vector<double> occ_q(occupation_count);
         if (iq_pool == my_pool_)
         {
             for (int m = 0; m < nb; m++)
             {
-                occ_q[m] = (*wg)(iq_loc_spin, m);
+                occ_q[m] = source_wg_(iq_loc_spin, m);
             }
-            occ_q[nb] = kv->wk[iq_loc_spin];
         }
 #ifdef __MPI
         const int source_rank = kv->para_k.get_startpro_pool(iq_pool);
         Parallel_Common::bcast_dev<double, base_device::DEVICE_CPU>(
             occ_q.data(), occupation_count, MPI_COMM_WORLD, source_rank);
+        if (source_transfer)
+        {
+            // Prepare unequal-pool redistribution once per source k point, reusing the counts for all its bands.
+            source_transfer->set_source(iq_pool);
+        }
 #endif
-        const Real wk_q = occ_q[nb];
 
         for (int m_iband = 0; m_iband < nb; m_iband++)
         {
@@ -427,19 +580,26 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
 
             if (iq_pool == my_pool_)
             {
-                wfc_to_real_exx(get_pw(m_iband, iq_loc_spin), iq_loc, nbasis);
+                wfc_to_real_exx(get_pw(iq_loc_spin, m_iband), iq_loc, nbasis);
             }
 #ifdef __MPI
-            const int grid_size = exx_grid_size();
-            Parallel_Common::bcast_dev<T, Device>(psi_mq_real, grid_size, KP_WORLD, iq_pool);
+            if (source_transfer)
+            {
+                // Redistribute this orbital between unequal MPI k-point pools. Idle target pools also participate.
+                source_transfer->transfer(psi_mq_real);
+            }
+            else
+            {
+                // Equal-sized pools give corresponding ranks identical FFT slabs, allowing a direct broadcast.
+                const int grid_size = exx_grid_size();
+                Parallel_Common::bcast_dev<T, Device>(psi_mq_real, grid_size, KP_WORLD, iq_pool);
+            }
 #endif
 
-            // k weight of the source k-point (identical to wk[this->ik] on the
-            // uniform k-grids without symmetry reduction this scheme assumes)
-            const Real factor = this->hybrid_alpha * wg_mqb / wk_q / nqs;
+            const Real factor = hybrid_alpha_ * wg_mqb / spin_deg;
             if (has_kpoint)
             {
-                apply_fock_all_bands(nbands, nbasis, iq, factor, tmhpsi);
+                apply_fock_all_bands(ik, nbands, nbasis, iq, factor, tmhpsi);
             }
 
         } // end of m_iband
@@ -496,7 +656,7 @@ bool OperatorEXXPW<T, Device>::exx_grid_active() const
     // small grid additionally cuts the FFT work, the full-grid path mainly
     // keeps the code path unified
     return exx_sg_ok ||
-           (wfcpw->nrxx == rhopw_dev->nrxx && wfcpw->nxyz == rhopw_dev->nxyz && wfcpw->nrxx == wfcpw->nxyz);
+           (wfcpw->nrxx == rhopw_dev_->nrxx && wfcpw->nxyz == rhopw_dev_->nxyz && wfcpw->nrxx == wfcpw->nxyz);
 }
 
 template <typename T, typename Device>
@@ -519,7 +679,7 @@ const int *OperatorEXXPW<T, Device>::active_map_rho() const
 #if defined(__CUDA)
     if (std::is_same<Device, base_device::DEVICE_GPU>::value)
     {
-        return rhopw_dev->ig2ixyz_gpu;
+        return rhopw_dev_->ig2ixyz_gpu;
     }
 #endif
     return full_map_rho;
@@ -559,16 +719,16 @@ void OperatorEXXPW<T, Device>::cache_psi_nk_real(
         // scatter the PW coefficients into the active box and do batched
         // backward FFTs (unnormalized, like recip_to_real), one band chunk
         // at a time; the full cache stays valid for reuse over (iq, m)
+        ensure_exx_batch(nbands);
         const int chunk = exx_band_chunk(nbands);
         for (int n0 = 0; n0 < nbands; n0 += chunk)
         {
             const int bn = std::min(chunk, nbands - n0);
-            ensure_exx_batch(bn);
             T *cache_n = psi_nk_real_cache + n0 * exx_grid_size();
             setmem_complex_op()(cache_n, 0, bn * exx_grid_size());
             exx_batch_scatter_wfc<T, Device>(
                 bn, wfcpw->npwk[ik], exx_grid_size(), active_map_wfc(ik), psi_in + n0 * nbasis, nbasis, cache_n);
-            exx_batch_fft_exec<T, Device>(exx_fft_plan, cache_n, false);
+            exx_batch_fft_exec<T, Device>(batch_plan(bn), cache_n, false);
         }
         return;
     }
@@ -595,6 +755,7 @@ void OperatorEXXPW<T, Device>::wfc_to_real_exx(const T *psi_m, const int iq, con
 
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::apply_fock_all_bands(
+    const int ik,
     const int nbands,
     const int nbasis,
     const int iq,
@@ -603,7 +764,7 @@ void OperatorEXXPW<T, Device>::apply_fock_all_bands(
 {
     if (exx_grid_active())
     {
-        apply_exx_nbatched(nbands, nbasis, psi_mq_real, factor, tmhpsi);
+        apply_exx_nbatched(ik, nbands, nbasis, psi_mq_real, factor, tmhpsi);
         return;
     }
     for (int n = 0; n < nbands; n++)
@@ -614,37 +775,26 @@ void OperatorEXXPW<T, Device>::apply_fock_all_bands(
         cal_density_recip(nk_real, psi_mq_real, ucell->omega);
 
         // multiply the density with the potential in recip space
-        multiply_potential(density_recip, this->ik, iq);
+        multiply_potential(density_recip, ik, iq);
 
         // bring the potential back to real space
         rho_recip2real(density_recip, density_real);
 
         vec_mul_vec_complex_op<T, Device>()(density_real, psi_mq_real, density_real, wfcpw->nrxx);
 
-        wfcpw->real_to_recip(ctx, density_real, tmhpsi + n * nbasis, this->ik, true, factor);
+        wfcpw->real_to_recip(ctx, density_real, tmhpsi + n * nbasis, ik, true, factor);
     }
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::prepare_pair_densities(const int start, const int count) const
+const T *OperatorEXXPW<T, Device>::pair_densities(const int start, const int count) const
 {
     if (exx_grid_active())
     {
-        // pair densities of one band chunk in one batched round, rhopw_dev G-space
-        dens_chunk_base = start;
-        ensure_exx_batch(count);
         calc_density_pw_nbatched(count, psi_nk_real_cache + start * exx_grid_size(), psi_mq_real);
+        return dens_pw_batch;
     }
-}
-
-template <typename T, typename Device>
-const T *OperatorEXXPW<T, Device>::pair_density(const int n) const
-{
-    if (exx_grid_active())
-    {
-        return dens_pw_batch + (n - dens_chunk_base) * rhopw_dev->npw;
-    }
-    cal_density_recip(psi_nk_real_cache + n * wfcpw->nrxx, psi_mq_real, ucell->omega);
+    cal_density_recip(psi_nk_real_cache + start * wfcpw->nrxx, psi_mq_real, ucell->omega);
     return density_recip;
 }
 
@@ -657,27 +807,14 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     const bool user_set = ecutexx_user_set_;
     const double ecut_exx = ecut_exx_;
 
-    // FFT box dims for ecut_exx, obtained the same way as rhopw_dev
-    ModulePW::PW_Basis gridt(wfcpw->get_device(), rhopw->get_precision());
-    gridt.fft_bundle.setfft(wfcpw->get_device(), rhopw->get_precision());
 #ifdef __MPI
-    gridt.initmpi(rhopw->poolnproc, rhopw->poolrank, rhopw->pool_world);
-#endif
-    gridt.initgrids(rhopw->lat0, rhopw->latvec, ecut_exx);
-    // The small grid must be strictly smaller than the wavefunction box:
-    // psi_mq_real and psi_nk_real hold wfcpw->nrxx entries, so any larger
-    // box (e.g. ecutexx > ecutrho) would overflow them. initgrids rounds
-    // dimensions to FFT-friendly sizes, so compare volumes, not dimensions.
-    const long long sg_volume = static_cast<long long>(gridt.nx) * gridt.ny * gridt.nz;
-    if (sg_volume >= wfcpw->nrxx)
+    // Use a common full FFT grid for unequal MPI k-point pools so redistributed slabs share the same sample points.
+    // This also applies to single-rank pools that could otherwise select a smaller local grid.
+    if (KP_WORLD == MPI_COMM_NULL)
     {
-        if (user_set && my_rank_ == 0)
-        {
-            ModuleBase::WARNING(
-                "OperatorEXXPW", "ecutexx gives no smaller FFT grid than ecutrho; EXX stays on the full grid");
-        }
-        return; // no gain over the current grid
+        return;
     }
+#endif
     if (rhopw->poolnproc != 1)
     {
         if (user_set && my_rank_ == 0)
@@ -689,31 +826,26 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return; // batched path assumes the whole box is local
     }
 
-    // QE-style guard (gcutmt >= gkcut): every |k+G|^2 must fit the ecut_exx
-    // sphere, otherwise the wavefunctions cannot live on the small grid.
-    // Note: gk2 entries beyond npwk[ik] are uninitialized, so loop per k.
-    const Real tpiba2 = tpiba * tpiba;
-    for (int ik = 0; ik < wfcpw->nks; ik++)
+    // Only single-rank pools need small-grid sizing; all such pools participate in the bounds reductions.
+    // ecut_exx selects the exchange basis; products determine the FFT size.
+    int shape[3] = {0, 0, 0};
+    exx_grid::grid_shape(*wfcpw, *rhopw_dev_, shape);
+    // The small grid must be strictly smaller than the wavefunction box:
+    // psi_mq_real holds wfcpw->nrxx entries. Compare the box volumes.
+    const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];
+    if (sg_volume >= wfcpw->nrxx)
     {
-        for (int ig = 0; ig < wfcpw->npwk[ik]; ig++)
+        if (user_set && my_rank_ == 0)
         {
-            if (wfcpw->gk2[ik * wfcpw->npwk_max + ig] * tpiba2 > ecut_exx)
-            {
-                if (user_set && my_rank_ == 0)
-                {
-                    ModuleBase::WARNING(
-                        "OperatorEXXPW", "ecutexx is smaller than the wavefunction cutoff |k+G|^2 of some "
-                                         "k-point; the wavefunctions would not fit the small grid, so EXX "
-                                         "stays on the full grid. Raise ecutexx above ~ecutwfc to enable it");
-                }
-                return;
-            }
+            ModuleBase::WARNING(
+                "OperatorEXXPW", "EXX products require an FFT grid at least as large as the allocated box; "
+                                 "EXX uses the full grid");
         }
+        return; // no gain over the current grid
     }
-
-    sg_nx = gridt.nx;
-    sg_ny = gridt.ny;
-    sg_nz = gridt.nz;
+    sg_nx = shape[0];
+    sg_ny = shape[1];
+    sg_nz = shape[2];
     sg_nxyz = sg_nx * sg_ny * sg_nz;
 
     // Remap a box index of the (nx, ny, nz) grid to the small grid, going
@@ -733,13 +865,13 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return tz + ty * tnz + tx * tny * tnz;
     };
 
-    // rho map: rhopw_dev G-vectors (box = wfcpw/rhopw grid) -> small box
-    const int npw_rho = rhopw_dev->npw;
+    // rho map: rhopw_dev_ G-vectors (box = wfcpw/rhopw grid) -> small box
+    const int npw_rho = rhopw_dev_->npw;
     std::vector<int> host_map(npw_rho);
     std::vector<int> host_ig2ixyz(npw_rho);
-    if (rhopw_dev->ig2ixyz_gpu != nullptr)
+    if (rhopw_dev_->ig2ixyz_gpu != nullptr)
     {
-        syncmem_int_d2h_op()(host_ig2ixyz.data(), rhopw_dev->ig2ixyz_gpu, npw_rho);
+        syncmem_int_d2h_op()(host_ig2ixyz.data(), rhopw_dev_->ig2ixyz_gpu, npw_rho);
     }
     else
     {
@@ -747,9 +879,9 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         // Miller indices (gdirect holds integer values as doubles)
         for (int ig = 0; ig < npw_rho; ig++)
         {
-            const int hx = static_cast<int>(std::lround(rhopw_dev->gdirect[ig].x));
-            const int hy = static_cast<int>(std::lround(rhopw_dev->gdirect[ig].y));
-            const int hz = static_cast<int>(std::lround(rhopw_dev->gdirect[ig].z));
+            const int hx = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].x));
+            const int hy = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].y));
+            const int hz = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].z));
             const int ix = hx < 0 ? hx + wfcpw->nx : hx;
             const int iy = hy < 0 ? hy + wfcpw->ny : hy;
             const int iz = hz < 0 ? hz + wfcpw->nz : hz;
@@ -768,9 +900,13 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     host_map.resize(n_tot);
     if (!wfcpw->ig2ixyz_k_cpu.empty())
     {
-        for (int i = 0; i < n_tot; i++)
+        for (int ik = 0; ik < wfcpw->nks; ++ik)
         {
-            host_map[i] = remap(wfcpw->ig2ixyz_k_cpu[i], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
+            for (int ig = 0; ig < wfcpw->npwk[ik]; ++ig)
+            {
+                const int i = ik * wfcpw->npwk_max + ig;
+                host_map[i] = remap(wfcpw->ig2ixyz_k_cpu[i], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
+            }
         }
     }
     else
@@ -811,13 +947,13 @@ void OperatorEXXPW<T, Device>::setup_full_grid_maps() const
 {
     // host-built full-box maps for the CPU batched path when the small grid
     // is not active; same sources as in setup_exx_small_grid
-    const int npw_rho = rhopw_dev->npw;
+    const int npw_rho = rhopw_dev_->npw;
     std::vector<int> host_map(npw_rho);
     for (int ig = 0; ig < npw_rho; ig++)
     {
-        const int hx = static_cast<int>(std::lround(rhopw_dev->gdirect[ig].x));
-        const int hy = static_cast<int>(std::lround(rhopw_dev->gdirect[ig].y));
-        const int hz = static_cast<int>(std::lround(rhopw_dev->gdirect[ig].z));
+        const int hx = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].x));
+        const int hy = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].y));
+        const int hz = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].z));
         const int ix = hx < 0 ? hx + wfcpw->nx : hx;
         const int iy = hy < 0 ? hy + wfcpw->ny : hy;
         const int iz = hz < 0 ? hz + wfcpw->nz : hz;
@@ -851,30 +987,45 @@ void OperatorEXXPW<T, Device>::ensure_exx_batch(const int nbands) const
     const int nx = exx_sg_ok ? sg_nx : wfcpw->nx;
     const int ny = exx_sg_ok ? sg_ny : wfcpw->ny;
     const int nz = exx_sg_ok ? sg_nz : wfcpw->nz;
-    const int nxyz = exx_sg_ok ? sg_nxyz : wfcpw->nxyz;
-    if (exx_batch_alloc == nbands && exx_fft_plan_nx == nx && exx_fft_plan_ny == ny && exx_fft_plan_nz == nz)
+    const int chunk = exx_band_chunk(nbands);
+    const int tail = nbands > chunk ? nbands % chunk : 0;
+    if (chunk > exx_batch_alloc)
     {
-        return;
+        resmem_complex_op()(dens_box_batch, static_cast<std::size_t>(chunk) * exx_grid_size());
+        resmem_complex_op()(dens_pw_batch, static_cast<std::size_t>(chunk) * rhopw_dev_->npw);
+        exx_batch_alloc = chunk;
     }
-    if (dens_box_batch != nullptr)
+    if (exx_fft_plan1 == nullptr)
     {
-        // resize_memory_op frees the old block itself; the plans need an
-        // explicit destroy (they are plain library handles)
+        exx_batch_fft_plan_create<T, Device>(&exx_fft_plan1, nx, ny, nz, 1);
+    }
+    if (chunk > 1 && chunk != plan_width_)
+    {
         exx_batch_fft_plan_destroy<T, Device>(&exx_fft_plan);
-        exx_batch_fft_plan_destroy<T, Device>(&exx_fft_plan1);
+        exx_batch_fft_plan_create<T, Device>(&exx_fft_plan, nx, ny, nz, chunk);
+        plan_width_ = chunk;
     }
-    resmem_complex_op()(dens_box_batch, nbands * nxyz);
-    resmem_complex_op()(dens_pw_batch, nbands * rhopw_dev->npw);
-    exx_batch_fft_plan_create<T, Device>(&exx_fft_plan, nx, ny, nz, nbands);
-    exx_batch_fft_plan_create<T, Device>(&exx_fft_plan1, nx, ny, nz, 1);
-    exx_batch_alloc = nbands;
-    exx_fft_plan_nx = nx;
-    exx_fft_plan_ny = ny;
-    exx_fft_plan_nz = nz;
+    if (tail > 1 && tail != tail_width_)
+    {
+        exx_batch_fft_plan_destroy<T, Device>(&tail_plan_);
+        exx_batch_fft_plan_create<T, Device>(&tail_plan_, nx, ny, nz, tail);
+        tail_width_ = tail;
+    }
+}
+
+template <typename T, typename Device>
+void *OperatorEXXPW<T, Device>::batch_plan(const int count) const
+{
+    if (count == 1)
+    {
+        return exx_fft_plan1;
+    }
+    return count == plan_width_ ? exx_fft_plan : tail_plan_;
 }
 
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::apply_exx_nbatched(
+    const int ik,
     const int nbands,
     const int nbasis,
     const T *psi_mq_real,
@@ -884,16 +1035,15 @@ void OperatorEXXPW<T, Device>::apply_exx_nbatched(
     // active FFT grid: the small ecut_exx grid when usable, else the wfcpw grid
     const int nxyz = exx_sg_ok ? sg_nxyz : wfcpw->nxyz;
     const int nrxx = nxyz; // batched path requires the whole box to be local
-    const int npw_rho = rhopw_dev->npw;
-    const int npwk = wfcpw->npwk[this->ik];
+    const int npw_rho = rhopw_dev_->npw;
+    const int npwk = wfcpw->npwk[ik];
     const int *map_rho = active_map_rho();
-    const int *map_wfc = active_map_wfc(this->ik);
+    const int *map_wfc = active_map_wfc(ik);
 
     const int chunk = exx_band_chunk(nbands);
     for (int n0 = 0; n0 < nbands; n0 += chunk)
     {
         const int bn = std::min(chunk, nbands - n0);
-        ensure_exx_batch(bn);
         // 1. reciprocal-space density of this band chunk, ends up in dens_pw_batch
         calc_density_pw_nbatched(bn, psi_nk_real_cache + n0 * exx_grid_size(), psi_mq_real);
         // 2. multiply by the Coulomb potential in recip space
@@ -902,11 +1052,11 @@ void OperatorEXXPW<T, Device>::apply_exx_nbatched(
         setmem_complex_op()(dens_box_batch, 0, bn * nxyz);
         exx_batch_scatter_pw<T, Device>(bn, npw_rho, nxyz, map_rho, dens_pw_batch, dens_box_batch);
         // 4. batched backward FFT (unnormalized, matching recip2real)
-        exx_batch_fft_exec<T, Device>(exx_fft_plan, dens_box_batch, false);
+        exx_batch_fft_exec<T, Device>(batch_plan(bn), dens_box_batch, false);
         // 5. multiply by psi_mq(r) in real space
         exx_batch_mul_real<T, Device>(bn, nrxx, psi_mq_real, dens_box_batch);
         // 6. batched forward FFT
-        exx_batch_fft_exec<T, Device>(exx_fft_plan, dens_box_batch, true);
+        exx_batch_fft_exec<T, Device>(batch_plan(bn), dens_box_batch, true);
         // 7. gather and accumulate into hpsi with the EXX weight
         exx_batch_gather_accum<T, Real, Device>(
             bn, npwk, nxyz, map_wfc, dens_box_batch, factor, tmhpsi + n0 * nbasis, nbasis);
@@ -919,246 +1069,157 @@ void OperatorEXXPW<T, Device>::calc_density_pw_nbatched(const int nbands, const 
     // active FFT grid: the small ecut_exx grid when usable, else the wfcpw grid
     const int nxyz = exx_sg_ok ? sg_nxyz : wfcpw->nxyz;
     const int nrxx = nxyz; // batched path requires the whole box to be local
-    const int npw_rho = rhopw_dev->npw;
+    const int npw_rho = rhopw_dev_->npw;
     const int *map_rho = active_map_rho();
 
     // 1. density_real(r) = psi_nk(r) * conj(psi_mq(r)) / omega for all bands at once
     exx_batch_density_real<T, Device>(nbands, nrxx, nk_real, psi_mq_real, ucell->omega, dens_box_batch);
     // 2. batched forward FFT to the box
-    exx_batch_fft_exec<T, Device>(exx_fft_plan, dens_box_batch, true);
+    exx_batch_fft_exec<T, Device>(batch_plan(nbands), dens_box_batch, true);
     // 3. gather the PW components (with the 1/nxyz of real_to_recip)
     exx_batch_gather_pw<T, Device>(nbands, npw_rho, nxyz, map_rho, dens_box_batch, dens_pw_batch);
-}
-
-template <typename T, typename Device>
-std::vector<int> OperatorEXXPW<T, Device>::get_q_points(const int ik) const
-{
-    // stored in q_points
-    if (q_points.find(ik) != q_points.end())
-    {
-        return q_points.find(ik)->second;
-    }
-
-    std::vector<int> q_points_ik;
-
-    // if () // downsampling
-    {
-        for (int iq = 0; iq < source_basis_->nks; iq++)
-        {
-            if (nspin_ == 1)
-            {
-                q_points_ik.push_back(iq);
-            }
-            else if (nspin_ == 2)
-            {
-                if (source_points_->isk[iq] == isk[ik])
-                {
-                    q_points_ik.push_back(iq);
-                }
-            }
-            else
-            {
-                ModuleBase::WARNING_QUIT("OperatorEXXPW", "nspin == 4 not supported");
-            }
-        }
-    }
-    // else
-    // {
-    //     for (int iq = 0; iq < source_basis_->nks; iq++)
-    //     {
-    //         kv->
-    //     }
-    // }
-
-    q_points[ik] = q_points_ik;
-    return q_points_ik;
 }
 
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::multiply_potential(T *density_recip, int ik, int iq) const
 {
     ModuleBase::timer::start("OperatorEXXPW", "multiply_potential");
-    int npw = rhopw_dev->npw;
-    int nks = wfcpw->nks;
-    int nk_fac = nspin_ == 2 ? 2 : 1;
-    int nk = nks / nk_fac;
-
-    mul_potential_op<T, Device>()(pot, density_recip, npw, nks, ik, iq);
+    mul_potential_op<T, Device>()(pot, density_recip, rhopw_dev_->npw, wfcpw->nks, ik, iq);
 
     ModuleBase::timer::end("OperatorEXXPW", "multiply_potential");
 }
 
 template <typename T, typename Device>
-const T *OperatorEXXPW<T, Device>::get_pw(const int m, const int iq) const
+const T *OperatorEXXPW<T, Device>::get_pw(const int iq, const int ib) const
 {
-    // return pws[iq].get() + m * wfcpw->npwk[iq];
-    psi.fix_kb(iq, m);
-    T *psi_mq = psi.get_pointer();
-    return psi_mq;
+    const std::size_t band = static_cast<std::size_t>(iq) * source_wg_.nc + ib;
+    return source_psi_.data<T>() + band * source_basis_->npwk_max;
 }
 
 template <typename T, typename Device>
-template <typename T_in, typename Device_in>
-OperatorEXXPW<T, Device>::OperatorEXXPW(const OperatorEXXPW<T_in, Device_in> *op)
+double OperatorEXXPW<T, Device>::cal_exx_energy(
+    const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const
 {
-    if (op->owned_source_basis_ || op->owned_source_points_)
+    if (!source_ready_)
     {
-        ModuleBase::WARNING_QUIT("OperatorEXXPW", "Precision conversion after EXX source installation is unsupported");
+        ModuleBase::WARNING_QUIT("OperatorEXXPW::cal_exx_energy", "Exchange energy requires an installed source");
     }
-    // copy all the datas
-    this->isk = op->isk;
-    this->wfcpw = op->wfcpw;
-    this->source_basis_ = op->source_basis_;
-    this->source_points_ = op->source_points_;
-    this->rhopw = op->rhopw;
-    this->rhopw_dev = op->rhopw_dev;
-    this->psi = op->psi;
-    this->ctx = op->ctx;
-    this->cpu_ctx = op->cpu_ctx;
-    this->nspin_ = op->nspin_;
-    this->ecut_exx_ = op->ecut_exx_;
-    this->ecutexx_user_set_ = op->ecutexx_user_set_;
-    this->exx_batch_size_ = op->exx_batch_size_;
-    this->exxace_ = op->exxace_;
-    this->my_rank_ = op->my_rank_;
-    this->my_pool_ = op->my_pool_;
-    resmem_complex_op()(this->ctx, psi_nk_real, wfcpw->nrxx);
-    resmem_complex_op()(this->ctx, psi_mq_real, wfcpw->nrxx);
-    resmem_complex_op()(this->ctx, density_real, rhopw_dev->nrxx);
-    resmem_complex_op()(this->ctx, h_psi_real, rhopw_dev->nrxx);
-    resmem_complex_op()(this->ctx, density_recip, rhopw_dev->npw);
-    resmem_complex_op()(this->ctx, h_psi_recip, wfcpw->npwk_max);
-    //    this->pws.resize(wfcpw->nks);
+    ModuleBase::timer::start("OperatorEXXPW", "cal_exx_energy");
+    double energy = exxace_ ? ace_energy(target_psi, target_wg) : direct_energy(target_psi, target_wg);
+    Parallel_Reduce::reduce_all(energy);
+    ModuleBase::timer::end("OperatorEXXPW", "cal_exx_energy");
+    return energy;
 }
 
 template <typename T, typename Device>
-double OperatorEXXPW<T, Device>::cal_exx_energy(psi::Psi<T, Device> *psi_) const
+double OperatorEXXPW<T, Device>::direct_energy(
+    const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const
 {
-    if (exxace_ && this->separate_loop)
-    {
-        return cal_exx_energy_ace(psi_);
-    }
-    else
-    {
-        return cal_exx_energy_op(psi_);
-    }
-}
-
-template <typename T, typename Device>
-double OperatorEXXPW<T, Device>::cal_exx_energy_op(psi::Psi<T, Device> *ppsi_) const
-{
-    psi::Psi<T, Device> psi_ = *ppsi_;
-
-    using setmem_complex_op = base_device::memory::set_memory_op<T, Device>;
-    using delmem_complex_op = base_device::memory::delete_memory_op<T, Device>;
-    setmem_complex_op()(psi_nk_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(psi_mq_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(h_psi_recip, 0, wfcpw->npwk_max);
-    setmem_complex_op()(h_psi_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_recip, 0, rhopw_dev->npw);
-
-    if (wg == nullptr)
-    {
-        return 0.0;
-    }
-    const int nk_fac = nspin_ == 2 ? 2 : 1;
-    const int nb = psi.get_nbands();
-    const int nbasis = psi_.get_nbasis();
-    const int npw = rhopw_dev->npw;
+    using copy_to_host = base_device::memory::synchronize_memory_op<double, base_device::DEVICE_CPU, Device>;
+    const int nbands = target.get_nbands();
+    const int nbasis = target.get_nbasis();
+    const T *data = target.get_pointer() - target.get_psi_bias();
+    std::vector<int> active;
+    active.reserve(nbands);
+    std::vector<double> sums(nbands);
+    double energy = 0.0;
     maybe_setup_exx_grid();
-
-    double Eexx_ik_real = 0.0;
-    for (int ik = 0; ik < wfcpw->nks; ik++)
+    for (int ik = 0; ik < wfcpw->nks; ++ik)
     {
-        // NOTE: psi_nk intentionally comes from the member psi (state of the
-        // previous set_psi), while psi_mq comes from the argument psi_ —
-        // iter_finish computes dexx as the difference of two cal_exx_energy
-        // calls around set_psi, so the asymmetry is load-bearing for the EXX
-        // outer-loop convergence check.
-        psi.fix_kb(ik, 0);
-        cache_psi_nk_real(nb, nbasis, psi.get_pointer(), ik);
-
-        // q points of the same spin channel as ik
-        std::vector<int> q_points_ik;
-        if (nspin_ == 1)
+        active.clear();
+        for (int ib = 0; ib < nbands; ++ib)
         {
-            for (int iq = 0; iq < wfcpw->nks; iq++)
+            if (!skip_exx_band(weights(ik, ib)))
             {
-                q_points_ik.push_back(iq);
+                active.push_back(ib);
             }
         }
-        else if (nspin_ == 2)
+        if (active.empty())
         {
-            const int nk = wfcpw->nks / nk_fac;
-            const int k_spin = ik / nk;
-            for (int iq = k_spin * nk; iq < (k_spin + 1) * nk; iq++)
+            continue;
+        }
+        const int count = static_cast<int>(active.size());
+        const T *psi_k = data + static_cast<std::size_t>(ik) * nbands * nbasis;
+        const T *occupied = psi_k + static_cast<std::size_t>(active.front()) * nbasis;
+        if (active.back() - active.front() + 1 != count)
+        {
+            // Pack contiguous runs once per k point, before any pair FFTs.
+            packed_psi_.resize({count, nbasis});
+            T *packed = packed_psi_.data<T>();
+            for (int start = 0; start < count;)
             {
-                q_points_ik.push_back(iq);
+                int end = start + 1;
+                while (end < count && active[end] == active[end - 1] + 1)
+                {
+                    ++end;
+                }
+                syncmem_complex_op()(
+                    packed + static_cast<std::size_t>(start) * nbasis,
+                    psi_k + static_cast<std::size_t>(active[start]) * nbasis,
+                    static_cast<std::size_t>(end - start) * nbasis);
+                start = end;
             }
+            occupied = packed;
         }
-        else
-        {
-            ModuleBase::WARNING_QUIT("OperatorEXXPW", "nspin == 4 not supported");
-        }
-        const double nqs = q_points_ik.size();
-        const int nk = wfcpw->nks / nk_fac;
+        cache_psi_nk_real(count, nbasis, occupied, ik);
 
-        for (int iq : q_points_ik)
-        {
-            const int iq_nospin = iq % nk;
-            get_exx_potential<Real, Device>(
-                kv, wfcpw, rhopw_dev, pot, tpiba, gamma_extrapolation, ucell->omega, ik, iq_nospin, false,
-                this->coulomb_param);
-            for (int m_iband = 0; m_iband < nb; m_iband++)
+        // ⟨ψ_nk | H_EXX | ψ_nk⟩ / α = Ω Σ_mq (wg_mq / spin_deg) Σ_G V_kq(G) |ρ_nm(G)|².
+        // ρ_nm is the FFT of ψ_nk conj(ψ_mq) / Ω. The Coulomb kernel carries the exchange sign.
+        band_energy_.resize({count});
+        band_energy_.zero();
+        double *band = band_energy_.data<double>();
+        const int chunk = exx_grid_active() ? exx_band_chunk(count) : 1;
+        for_each_source(
+            ik,
+            [&](const int, const double weight)
             {
-                const double wg_iqb_real = (*wg)(iq, m_iband);
-                if (wg_iqb_real < 1e-12)
+                for (int start = 0; start < count; start += chunk)
                 {
-                    continue;
+                    const int size = std::min(chunk, count - start);
+                    const T *rho = pair_densities(start, size);
+                    exx_cal_energy_op<Real, Device>()(size, rhopw_dev_->npw, rho, pot, weight, band + start);
                 }
-                psi_.fix_kb(iq, m_iband);
-                wfc_to_real_exx(psi_.get_pointer(), iq, nbasis);
+            });
+        copy_to_host()(sums.data(), band, count);
+        for (int n = 0; n < count; ++n)
+        {
+            energy += weights(ik, active[n]) * sums[n];
+        }
+    }
+    // The target and source sums count each pair twice in the exchange energy.
+    return 0.5 * ucell->omega * energy;
+}
 
-                // pair densities on the active grid, one band chunk per
-                // batched round; the energy kernel works purely in G-space
-                const int chunk = exx_grid_active() ? exx_band_chunk(nb) : nb;
-                for (int n0 = 0; n0 < nb; n0 += chunk)
-                {
-                    const int bn = std::min(chunk, nb - n0);
-                    prepare_pair_densities(n0, bn);
-                    for (int nn = 0; nn < bn; nn++)
-                    {
-                        const int n_iband = n0 + nn;
-                        const double wg_ikb_real = (*wg)(ik, n_iband);
-                        if (wg_ikb_real < 1e-12)
-                        {
-                            continue;
-                        }
-                        // pure occupations f = wg / wk; divide by the q-mesh
-                        // size nqs to apply the uniform q-point BZ weight, and
-                        // by wk[ik] to convert wg(ik) into the occupation.
-                        const double exx_weight = wg_iqb_real / nqs * wg_ikb_real / kv->wk[ik];
-                        Eexx_ik_real += exx_cal_energy_op<T, Device>()(pair_density(n_iband), pot, exx_weight, npw);
-                    }
-                }
-            } // m_iband
-        } // iq
+template <typename T, typename Device>
+double OperatorEXXPW<T, Device>::ace_energy(
+    const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const
+{
+    const int nbands = target_psi.get_nbands();
+    const int nbasis = target_psi.get_nbasis();
+    const T *target_data = target_psi.get_pointer() - target_psi.get_psi_bias();
+    hpsi_.resize({nbands, nbasis});
+    T *hpsi = hpsi_.data<T>();
+    double energy = 0.0;
 
-    } // ik
-    Eexx_ik_real *= 0.5 * ucell->omega;
-    Parallel_Reduce::reduce_pool(Eexx_ik_real);
-    //    std::cout << "omega = " << this_->pelec->omega << " tpiba = " << this_->pw_rho->tpiba2 << " exx_div = " <<
-    //    exx_div << std::endl;
+    // Sum the exchange expectation values of the target orbitals (Eq. 16 of Lin's ACE paper).
+    // E_EXX = (1 / (2α)) Σ_{k,n} wg_tgt(k,n) Re ⟨ψ_kn | H_EXX | ψ_kn⟩.
+    // H_EXX includes the frozen source occupations and the hybrid fraction α. For ACE each
+    // expectation value is -Σ_i |⟨ξ_ki | ψ_kn⟩|², where ξ_ki are the projector orbitals at k.
+    for (int ik = 0; ik < wfcpw->nks; ++ik)
+    {
+        const T *target_k = target_data + static_cast<std::size_t>(ik) * nbands * nbasis;
+        setmem_complex_op()(hpsi, 0, hpsi_.NumElements());
+        act_op_ace(ik, nbands, nbasis, target_k, hpsi);
+        for (int ib = 0; ib < nbands; ++ib)
+        {
+            const std::size_t offset = static_cast<std::size_t>(ib) * nbasis;
+            const T *target_band = target_k + offset;
+            const T *hpsi_band = hpsi + offset;
+            energy += dot_op()(wfcpw->npwk[ik], target_band, hpsi_band, false) * target_wg(ik, ib);
+        }
+    }
 
-    setmem_complex_op()(psi_nk_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(psi_mq_real, 0, wfcpw->nrxx);
-    setmem_complex_op()(h_psi_recip, 0, wfcpw->npwk_max);
-    setmem_complex_op()(h_psi_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_real, 0, rhopw_dev->nrxx);
-    setmem_complex_op()(density_recip, 0, rhopw_dev->npw);
-
-    return Eexx_ik_real;
+    return energy / (2.0 * hybrid_alpha_);
 }
 
 template <>
@@ -1167,7 +1228,7 @@ void OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>::cal_density_r
 {
     cal_density_real_op<std::complex<double>, base_device::DEVICE_CPU>()(
         psi_nk_real, psi_mq_real, density_real, omega, wfcpw->nrxx);
-    rhopw_dev->real2recip(density_real, density_recip);
+    rhopw_dev_->real2recip(density_real, density_recip);
 }
 
 template <>
@@ -1176,7 +1237,7 @@ void OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>::cal_density_re
 {
     cal_density_real_op<std::complex<float>, base_device::DEVICE_CPU>()(
         psi_nk_real, psi_mq_real, density_real, omega, wfcpw->nrxx);
-    rhopw_dev->real2recip(density_real, density_recip);
+    rhopw_dev_->real2recip(density_real, density_recip);
 }
 
 template <>
@@ -1186,7 +1247,7 @@ void OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>::rho_recip2rea
     bool add,
     double factor) const
 {
-    rhopw_dev->recip2real(rho_recip, rho_real, add, factor);
+    rhopw_dev_->recip2real(rho_recip, rho_real, add, factor);
 }
 
 template <>
@@ -1196,7 +1257,7 @@ void OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>::rho_recip2real
     bool add,
     float factor) const
 {
-    rhopw_dev->recip2real(rho_recip, rho_real, add, factor);
+    rhopw_dev_->recip2real(rho_recip, rho_real, add, factor);
 }
 
 template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>;
@@ -1211,7 +1272,7 @@ void OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>::cal_density_r
 {
     cal_density_real_op<std::complex<double>, base_device::DEVICE_GPU>()(
         psi_nk_real, psi_mq_real, density_real, omega, wfcpw->nrxx);
-    rhopw_dev->real2recip_gpu(density_real, density_recip);
+    rhopw_dev_->real2recip_gpu(density_real, density_recip);
 }
 
 template <>
@@ -1220,7 +1281,7 @@ void OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>::cal_density_re
 {
     cal_density_real_op<std::complex<float>, base_device::DEVICE_GPU>()(
         psi_nk_real, psi_mq_real, density_real, omega, wfcpw->nrxx);
-    rhopw_dev->real2recip_gpu(density_real, density_recip);
+    rhopw_dev_->real2recip_gpu(density_real, density_recip);
 }
 
 template <>
@@ -1230,7 +1291,7 @@ void OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>::rho_recip2rea
     bool add,
     double factor) const
 {
-    rhopw_dev->recip2real_gpu(rho_recip, rho_real, add, factor);
+    rhopw_dev_->recip2real_gpu(rho_recip, rho_real, add, factor);
 }
 
 template <>
@@ -1240,7 +1301,7 @@ void OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>::rho_recip2real
     bool add,
     float factor) const
 {
-    rhopw_dev->recip2real_gpu(rho_recip, rho_real, add, factor);
+    rhopw_dev_->recip2real_gpu(rho_recip, rho_real, add, factor);
 }
 
 #endif

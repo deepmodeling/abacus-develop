@@ -61,6 +61,8 @@ relax_cell_vdw3
 #md_nvt  # DISABLED: molecular dynamics not yet validated on GPU
 scf_pbe0_spin1
 scf_pbe0_spin2
+scf_hse_ace_loop0_kpar
+md_hse_ace
 scf_pp_sg15_soc_off
 #scf_dftu_soc  # DISABLED: DFT+U with SOC not yet validated on GPU
 nscf_wannier90

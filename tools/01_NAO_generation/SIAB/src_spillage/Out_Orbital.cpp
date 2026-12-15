@@ -35,11 +35,8 @@ void Out_Orbital::write(void)
 void Out_Orbital::version_information(ofstream &ofs)
 {
     ofs << "\n <VERSION>";
-    ofs << "\n AUTHOR : Mohan Chen";
     ofs << "\n StartDate : 2009-4-01";
     ofs << "\n LastModify: 2012-6-27";
-    ofs << "\n LOCATION : LQCC, Hefei, China";
-    ofs << "\n EMAIL : mohan@mail.ustc.edu.cn";
     ofs << "\n Description : Calculate the coefficients C4 of f(r) in Spherical Bessel Basis J(qr).";
     ofs << "\n Formula : C4 = integral(r)[ f(r)*jl(qr)*r^{2} ]dr ";
     ofs << "\n P.S. : We default consider f(r) read from file is in the form : ( f(r) * r ).";

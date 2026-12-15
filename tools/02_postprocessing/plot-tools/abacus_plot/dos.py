@@ -2,7 +2,7 @@
 Date: 2021-12-29 15:02:13
 LastEditors: jiyuyang
 LastEditTime: 2022-01-03 17:18:21
-Mail: jiyuyang@mail.ustc.edu.cn, 1041176461@qq.com
+Mail: jiyuyang@mail.ustc.edu.cn
 '''
 
 from collections import OrderedDict, namedtuple

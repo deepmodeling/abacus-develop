@@ -3,11 +3,8 @@
 
 #include "force_stress_lcao.h"
 
-#include <string> // std::string for dpks_out_type
-
 // Free functions that assemble the per-term LCAO force/stress parts into the
-// total force/stress matrices and print the breakdown. The DeePKS label output
-// only needs the output-type selector dpks_out_type, so these functions are
+// total force/stress matrices and print the breakdown. These functions are
 // independent of the electronic template type T.
 
 class UnitCell;
@@ -23,31 +20,44 @@ struct VdwResult;
 namespace LCAO_domain
 {
 
-// Sum the computed force parts into fcs, apply symmetry and the net-force
-// (drift) correction, then print the per-term and total forces.
-// force_threshold is Force_Stress_LCAO<T>::force_invalid_threshold_ev, passed
-// in explicitly so this function need not be a class member.
-void assemble_print_force(const UnitCell& ucell,
-                          const bool istestf,
-                          const vdw::VdwResult* vdw_result,
-                          const Exx_Info& exx_info,
-                          ModuleSymmetry::Symmetry* symm,
-                          const std::string& dpks_out_type,
-                          const LCAOForceParts& parts,
-                          const bool dipole_gauge,
-                          const double force_threshold,
-                          ModuleBase::matrix& fcs);
+// Assemble the force/stress results.
+void assemble_force(
+    const UnitCell &ucell,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    ModuleSymmetry::Symmetry *symm,
+    const LCAOForceParts &parts,
+    const bool dipole_gauge,
+    ModuleBase::matrix &fcs,
+    ModuleBase::Vector3<double> &net_force);
 
-// Sum the computed stress parts into scs, symmetrize, subtract the external
-// pressure and print the per-term and total stresses.
-void assemble_print_stress(const UnitCell& ucell,
-                           const bool istests,
-                           const vdw::VdwResult* vdw_result,
-                           const Exx_Info& exx_info,
-                           ModuleSymmetry::Symmetry* symm,
-                           const std::string& dpks_out_type,
-                           const LCAOStressParts& sparts,
-                           ModuleBase::matrix& scs);
+void assemble_stress(
+    const UnitCell &ucell,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    ModuleSymmetry::Symmetry *symm,
+    const LCAOStressParts &sparts,
+    ModuleBase::matrix &scs,
+    ModuleBase::matrix &raw_stress);
+
+void print_force(
+    const UnitCell &ucell,
+    const bool istestf,
+    const vdw::VdwResult *vdw_result,
+    const LCAOForceParts &parts,
+    const DeePKSForceStressLabels &labels,
+    const double force_threshold,
+    const ModuleBase::Vector3<double> &net_force,
+    ModuleBase::matrix &fcs);
+
+void print_stress(
+    const UnitCell &ucell,
+    const bool istests,
+    const vdw::VdwResult *vdw_result,
+    const Exx_Info &exx_info,
+    const LCAOStressParts &sparts,
+    const DeePKSForceStressLabels &labels,
+    const ModuleBase::matrix &scs);
 
 } // namespace LCAO_domain
 

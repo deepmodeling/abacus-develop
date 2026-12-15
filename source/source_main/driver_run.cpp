@@ -53,6 +53,12 @@ void Driver::driver_run()
     const Input_para &input = PARAM.inp;
 
     this->init_hardware();
+#ifdef __CUSOLVERMP
+    if (input.ks_solver == "cusolvermp")
+    {
+        this->solver_contexts_.reset(new hsolver::CusolvermpContextScope());
+    }
+#endif
     ModuleESolver::ESolver *p_esolver = ModuleESolver::init_esolver(PARAM.inp);
 
     const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" ||
@@ -166,6 +172,9 @@ void Driver::init_hardware()
 
 void Driver::finalize_hardware()
 {
+#ifdef __CUSOLVERMP
+    this->solver_contexts_.reset();
+#endif
 #if defined(__CUDA) || defined(__ROCM)
     if (PARAM.inp.device == "gpu")
     {
