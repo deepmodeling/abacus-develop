@@ -151,7 +151,7 @@ TEST_F(EXXPWAce, ReducedCutoffEnergy)
     Psi orbitals(6, 2, basis.npwk_max, points.ngk, true);
     ModuleBase::matrix weights(6, 2);
     ASSERT_NO_FATAL_FAILURE(exx_test::fill_cutoff_orbs(basis, points, &orbitals, &weights));
-    Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
+    Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 0);
     exchange.update_source(orbitals, weights, nullptr);
 
     // Independent finite convolution of the prescribed coefficients at ecutexx = 6 Ry.
@@ -174,7 +174,7 @@ TEST_F(EXXPWAce, FrozenSource)
     {
         SCOPED_TRACE(ace);
         info.exxace = ace;
-        Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
+        Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 0);
         Psi source(target);
         source.fix_kb(4, 1);
         const Complex *source_pos = source.get_pointer();
@@ -214,10 +214,10 @@ TEST_F(EXXPWAce, ResizeAndApply)
     const int nbasis = basis.npwk_max;
     ASSERT_GE(basis.npwk[0], 3);
     info.separate_loop = false;
-    Exchange ace(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
+    Exchange ace(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 0);
     General_Exx_Info direct_info = info;
     direct_info.exxace = false;
-    Exchange direct(points.isk.data(), &basis, &rho_basis, &points, &cell, direct_info, 2, 1, 0, 0);
+    Exchange direct(points.isk.data(), &basis, &rho_basis, &points, &cell, direct_info, 2, 0);
 
     // For plane-wave sources exchange is diagonal in G. ACE reproduces it on the
     // source waves and annihilates the other waves, even with separate_loop disabled.
@@ -229,7 +229,7 @@ TEST_F(EXXPWAce, ResizeAndApply)
         fill_planes(&source, &weights);
         ace.update_source(source, weights, nullptr);
         direct.update_source(source, weights, nullptr);
-        Exchange fresh(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
+        Exchange fresh(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 0);
         fresh.update_source(source, weights, nullptr);
         for (int ntgt : {1, 3, 2})
         {
@@ -282,7 +282,7 @@ TEST_F(EXXPWAce, EmptySpinRebuild)
     weights(0, 0) = 1.0;
     weights(1, 0) = 1.0;
 
-    Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 1, 0, 0);
+    Exchange exchange(points.isk.data(), &basis, &rho_basis, &points, &cell, info, 2, 0);
     ASSERT_NO_THROW(exchange.update_source(orbitals, weights, nullptr));
 
     std::vector<Complex> before(basis.npwk_max, Complex(0.0, 0.0));

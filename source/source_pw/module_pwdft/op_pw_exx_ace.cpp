@@ -257,6 +257,47 @@ void OperatorEXXPW<T, Device>::build_projectors(const int ik, double *trace)
 }
 
 template <typename T, typename Device>
+bool OperatorEXXPW<T, Device>::gather_bands(
+    const int spin, ModuleBase::matrix *weights, std::vector<std::vector<int>> *bands) const
+{
+    const Parallel_Kpoints &pools = source_points_->para_k;
+    const int m = source_wg_.nc;
+    const int nq = source_points_->get_nkstot_nospin();
+    weights->create(nq, m, false);
+    bands->resize(nq);
+    // Each pool owns a contiguous block of geometric q points within this spin channel.
+    for (int pool = 0; pool < pools.kpar; ++pool)
+    {
+        const int root = pools.get_startpro_pool(pool);
+        const int count = pools.nks_pool[pool] * m;
+        double *block = weights->c + static_cast<std::size_t>(pools.startk_pool[pool]) * m;
+        if (my_rank_ == root)
+        {
+            const double *local = source_wg_.c + static_cast<std::size_t>(spin) * count;
+            std::copy_n(local, count, block);
+        }
+#ifdef __MPI
+        Parallel_Common::bcast_data(block, count, MPI_COMM_WORLD, root);
+#endif
+    }
+    bool occupied = false;
+    for (int iq = 0; iq < nq; ++iq)
+    {
+        std::vector<int> &indices = (*bands)[iq];
+        indices.clear();
+        for (int ib = 0; ib < m; ++ib)
+        {
+            if (!skip_exx_band((*weights)(iq, ib)))
+            {
+                indices.push_back(ib);
+                occupied = true;
+            }
+        }
+    }
+    return occupied;
+}
+
+template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::construct_ace(double *exx)
 {
     ModuleBase::timer::start("OperatorEXXPW", "construct_ace");
@@ -272,25 +313,23 @@ void OperatorEXXPW<T, Device>::construct_ace(double *exx)
     double *local_trace = exx ? &trace : nullptr;
     const int spins = nspin_ == 2 ? 2 : 1;
     const int nks = wfcpw->nks / spins;
-    const bool single_pool = kv->para_k.kpar == 1;
-    const int rounds = kv->para_k.get_max_nks_pool();
+    const Parallel_Kpoints &pools = source_points_->para_k;
+    const bool single_pool = pools.kpar == 1;
+    const int rounds = pools.get_max_nks_pool();
+    ModuleBase::matrix weights;
+    std::vector<std::vector<int>> bands;
     for (int spin = 0; spin < spins; ++spin)
     {
-        int has_source = 0;
-        for (int iq = spin * nks; iq < (spin + 1) * nks && !has_source; ++iq)
+        bool has_source = false;
+        if (single_pool)
         {
-            for (int ib = 0; ib < m; ++ib)
-            {
-                if (!skip_exx_band(source_wg_(iq, ib)))
-                {
-                    has_source = 1;
-                    break;
-                }
-            }
+            const std::size_t size = static_cast<std::size_t>(nks) * m;
+            const double *first = source_wg_.c + spin * size;
+            has_source = std::any_of(first, first + size, [](double w) { return !skip_exx_band(w); });
         }
-        if (!single_pool)
+        else
         {
-            Parallel_Reduce::reduce_max(has_source);
+            has_source = gather_bands(spin, &weights, &bands);
         }
         if (!has_source)
         {
@@ -301,19 +340,19 @@ void OperatorEXXPW<T, Device>::construct_ace(double *exx)
         {
             // Idle pools participate in the source broadcasts but have no local projection.
             const bool active = round < nks;
-            const int ik = active ? round + spin * nks : wfcpw->nks;
-            const T *phi = active ? get_pw(ik, 0) : nullptr;
+            const int ik = round + spin * nks;
             if (active)
             {
                 hpsi_.zero();
             }
             if (single_pool)
             {
+                const T *phi = get_pw(ik, 0);
                 act_op(ik, m, width, phi, hpsi_.data<T>());
             }
             else
             {
-                act_op_kpar(ik, m, width, phi, hpsi_.data<T>(), spin, active);
+                act_op_kpar(ik, spin, active, weights, bands);
             }
             if (active)
             {

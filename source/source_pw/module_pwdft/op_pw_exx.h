@@ -13,6 +13,9 @@
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_psi/psi.h"
 #include "source_pw/module_pwdft/op_pw.h"
+#ifdef __MPI
+#include "source_pw/module_pwdft/exx_slab.h"
+#endif
 
 #include <cmath>
 #include <complex>
@@ -40,13 +43,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int *isk_in,
         const ModulePW::PW_Basis_K *wfcpw_in,
         const ModulePW::PW_Basis *rhopw_in,
-        K_Vectors *kv_in,
+        const K_Vectors *kv_in,
         const UnitCell *ucell,
         const General_Exx_Info &exx_info,
         const int nspin_in,
-        const int kpar_in,
-        const int my_rank_in,
-        const int my_pool_in);
+        const int my_rank_in);
 
     virtual ~OperatorEXXPW();
 
@@ -78,6 +79,13 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     const Real hybrid_alpha_;
     const CoulombParam coulomb_param_;
 
+    //! Global source coordinates for multi-pool ACE, shared by both spin channels.
+    std::vector<ModuleBase::Vector3<double>> qvec_c_;
+    std::vector<ModuleBase::Vector3<double>> qvec_d_;
+#ifdef __MPI
+    std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
+    mutable std::vector<T> bcast_host_; //!< Host staging for one orbital when MPI needs it.
+#endif
     //! Auxiliary corrections indexed by local target k point and Coulomb component.
     std::vector<std::vector<double>> fock_div_;
     std::vector<std::vector<double>> erfc_div_;
@@ -85,8 +93,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     const ModulePW::PW_Basis_K *wfcpw = nullptr;
     const ModulePW::PW_Basis_K *source_basis_ = nullptr;
     const K_Vectors *source_points_ = nullptr;
-    // Owned frozen SCF source for hybrid NSCF; null in ordinary SCF, where the
-    // observer pointers above alias wfcpw/kv instead.
+    //! Frozen orbitals for hybrid NSCF use their own basis and k points.
     std::unique_ptr<ModulePW::PW_Basis_K> owned_source_basis_;
     std::unique_ptr<K_Vectors> owned_source_points_;
     // Equation numbers refer to Lin Lin, J. Chem. Theory Comput. 12, 2242 (2016), DOI 10.1021/acs.jctc.6b00092.
@@ -124,8 +131,10 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     bool ecutexx_user_set_ = false; // gates the small-grid fallback warnings
     int exx_batch_size_ = 0;        // band chunk width, 0 = all bands
     bool exxace_ = false;
-    int my_rank_ = 0; // world rank, gates the one-time reports
-    int my_pool_ = 0; // k-point pool of this rank
+    int my_rank_ = 0; //!< World rank for pool broadcasts and one-time reports.
+
+    //! Collect the source coordinates and compute the zero-mode corrections together.
+    void init_source_grid();
 
     //! Check the source layout and copy all bands into operator-owned storage.
     void copy_source_psi(const psi::Psi<T, Device> &source_psi);
@@ -168,16 +177,21 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const T *tmpsi_in,
         T *tmhpsi) const;
 
-    // Both active and idle ACE pools join the same source-q broadcasts.
-    // has_kpoint identifies a local target k point in the current spin channel.
+    //! Collect one spin channel of source occupations once per ACE rebuild.
+    bool gather_bands(const int spin, ModuleBase::matrix *weights, std::vector<std::vector<int>> *bands) const;
+
+#ifdef __MPI
+    //! Transfer a single source orbital. Pitch is the distance between spin components.
+    void transfer_source(const int owner, T *orbital, const std::size_t pitch) const;
+#endif
+
+    //! All pools transfer sources in the same order, including pools without a target in this round.
     void act_op_kpar(
         const int ik,
-        const int nbands,
-        const int nbasis,
-        const T *tmpsi_in,
-        T *tmhpsi,
-        const int ispin,
-        const bool has_kpoint) const;
+        const int spin,
+        const bool active,
+        const ModuleBase::matrix &weights,
+        const std::vector<std::vector<int>> &bands);
 
     void act_op_ace(
         const int ik,
@@ -185,9 +199,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int nbasis,
         const T *tmpsi_in,
         T *tmhpsi) const;
-
-    // k vectors
-    K_Vectors *kv = nullptr;
 
     // real space memory
     T *psi_mq_real = nullptr;
@@ -316,15 +327,15 @@ extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_GP
 
 template <typename Real, typename Device>
 void get_exx_potential(
-    const K_Vectors *kv,
+    const int *nmp,
     const ModulePW::PW_Basis_K *wfcpw,
     ModulePW::PW_Basis *rhopw_dev,
     Real *pot,
     double tpiba,
     bool gamma_extrapolation,
-    double ucell_omega,
     int ik,
-    int iq,
+    const ModuleBase::Vector3<double> &q_c,
+    const ModuleBase::Vector3<double> &q_d,
     bool is_stress,
     const CoulombParam &coulomb_param_in,
     const std::vector<std::vector<double>> &fock_div,
@@ -351,6 +362,8 @@ void get_exx_stress_potential(
 void cal_exx_divs(
     const CoulombParam &coulomb_param,
     const K_Vectors &source_points,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_c,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_d,
     const ModulePW::PW_Basis_K &target_basis,
     const ModulePW::PW_Basis &rho_basis,
     const double &source_cutoff,
@@ -359,7 +372,6 @@ void cal_exx_divs(
     const double &omega,
     const int &nspin,
     const int &my_rank,
-    const int &my_pool,
     std::vector<std::vector<double>> *fock_div,
     std::vector<std::vector<double>> *erfc_div);
 

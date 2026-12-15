@@ -20,6 +20,7 @@ list(
   op_pw_exx.cpp
   op_pw_exx_ace.cpp
   op_pw_exx_pot.cpp
+  exx_slab.cpp
   kernels/exx_batch_op.cpp)
 
 if(ENABLE_FLOAT_FFTW)
