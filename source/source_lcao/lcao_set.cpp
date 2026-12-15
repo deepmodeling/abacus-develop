@@ -179,16 +179,17 @@ void LCAO_domain::init_dm_from_file(
 
 template <typename TK>
 void LCAO_domain::init_chg_dm(
-    const std::string& readin_dir,
+    const std::string &readin_dir,
     const int nspin,
-    module_dm::Setup_DM<TK>& dmat,
-    const UnitCell& ucell,
-    const Parallel_Orbitals* pv,
-    Charge* chr,
-    const K_Vectors& kv,
+    module_dm::Setup_DM<TK> &dmat,
+    const UnitCell &ucell,
+    const Parallel_Orbitals *pv,
+    Charge *chr,
+    const K_Vectors &kv,
     const int istep,
     const int out_app_flag,
-    const std::string& ks_solver)
+    const std::string &ks_solver,
+    const std::string &init_dm_type)
 {
     ModuleBase::TITLE("LCAO_domain", "init_chg_dm");
 
@@ -197,7 +198,7 @@ void LCAO_domain::init_chg_dm(
     // Rank 0 probes the DMR files and broadcasts the decision so every rank
     // takes the same communication path (DMR distribution vs DM(k) broadcast);
     // a rank-local decision could deadlock the two mismatched collectives.
-    if (GlobalV::MY_RANK == 0)
+    if (init_dm_type != "dmk" && GlobalV::MY_RANK == 0)
     {
         for (int is = 0; is < nspin_dm; ++is)
         {
@@ -212,9 +213,11 @@ void LCAO_domain::init_chg_dm(
     }
     Parallel_Common::bcast_bool(dmr_found);
 
-    // Preserve the established DMR restart path. Only when no DMR file exists
-    // do we interpret init_chg=dm as a request to restart from dense DM(k).
-    // An incomplete DMR set is not silently replaced by a different format.
+    if (init_dm_type == "dmr" && !dmr_found)
+    {
+        ModuleBase::WARNING_QUIT(
+            "LCAO_domain::init_chg_dm", "init_dm_type=dmr requires DM(R) CSR files in " + readin_dir);
+    }
     if (dmr_found)
     {
         LCAO_domain::init_dm_from_file<TK>(readin_dir, nspin, dmat, ucell, pv);
@@ -237,10 +240,10 @@ void LCAO_domain::init_chg_dm(
                                                      GlobalV::ofs_running);
         if (!read_success)
         {
-            ModuleBase::WARNING_QUIT(
-                "LCAO_domain::init_chg_dm",
-                "Failed to initialize the density: no usable DMR CSR or DM(k) files were found in "
-                    + readin_dir);
+            const std::string message = "Failed to initialize the density from DM(k) files in " + dmk_dir +
+                                        ". Supply the complete set written by out_dmk. "
+                                        "Reconstructing DM(k) from DM(R) files is not yet supported.";
+            ModuleBase::WARNING_QUIT("LCAO_domain::init_chg_dm", message);
         }
         dmat.dm->cal_dmr(-1);
     }
@@ -413,27 +416,29 @@ template void LCAO_domain::init_dm_from_file<std::complex<double>>(
     const Parallel_Orbitals* pv);
 
 template void LCAO_domain::init_chg_dm<double>(
-    const std::string& readin_dir,
+    const std::string &readin_dir,
     const int nspin,
-    module_dm::Setup_DM<double>& dmat,
-    const UnitCell& ucell,
-    const Parallel_Orbitals* pv,
-    Charge* chr,
-    const K_Vectors& kv,
+    module_dm::Setup_DM<double> &dmat,
+    const UnitCell &ucell,
+    const Parallel_Orbitals *pv,
+    Charge *chr,
+    const K_Vectors &kv,
     const int istep,
     const int out_app_flag,
-    const std::string& ks_solver);
+    const std::string &ks_solver,
+    const std::string &init_dm_type);
 template void LCAO_domain::init_chg_dm<std::complex<double>>(
-    const std::string& readin_dir,
+    const std::string &readin_dir,
     const int nspin,
-    module_dm::Setup_DM<std::complex<double>>& dmat,
-    const UnitCell& ucell,
-    const Parallel_Orbitals* pv,
-    Charge* chr,
-    const K_Vectors& kv,
+    module_dm::Setup_DM<std::complex<double>> &dmat,
+    const UnitCell &ucell,
+    const Parallel_Orbitals *pv,
+    Charge *chr,
+    const K_Vectors &kv,
     const int istep,
     const int out_app_flag,
-    const std::string& ks_solver);
+    const std::string &ks_solver,
+    const std::string &init_dm_type);
 
 template void LCAO_domain::init_hr_from_file<double>(
     const std::string hrfile,

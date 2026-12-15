@@ -722,6 +722,26 @@ TEST_F(InputTest, Check)
     EXPECT_TRUE(std::remove("./INPUT.ref") == 0);
 }
 
+TEST_F(InputTest, InitDmType)
+{
+    const std::string filename = testing::TempDir() + "init_dm_type_INPUT";
+    const std::string input = "basis_type lcao\ninit_chg dm\n";
+    Parameter defaults;
+    ASSERT_NO_THROW(read_parameters(filename, input, defaults));
+    EXPECT_EQ(defaults.inp.init_dm_type, "auto");
+    for (const std::string type : {"dmr", "dmk"})
+    {
+        Parameter param;
+        const std::string settings = input + "init_dm_type " + type + "\n";
+        ASSERT_NO_THROW(read_parameters(filename, settings, param));
+        EXPECT_EQ(param.inp.init_dm_type, type);
+    }
+    const std::string unknown = input + "init_dm_type unknown\n";
+    expect_invalid_input(filename, unknown, "init_dm_type");
+    expect_invalid_input(filename, "basis_type lcao\ninit_dm_type dmk\n", "init_chg");
+    expect_invalid_input(filename, "basis_type pw\ninit_chg dm\ninit_dm_type dmr\n", "basis_type");
+}
+
 TEST_F(InputTest, OutAppFlagParsing)
 {
     // numeric modes 0/1/2 are parsed as integers

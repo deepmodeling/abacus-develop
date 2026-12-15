@@ -764,12 +764,13 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
         item.annotation = "start charge is from 'atomic' or file";
         item.category = "System variables";
         item.type = "String";
-        item.description = R"(This variable is used for both plane wave set and localized orbitals set. It indicates the type of starting density.
+        item.description =
+            R"(This variable is used for both plane wave set and localized orbitals set. It indicates the type of starting density.
 
 * atomic: the density is starting from the summation of the atomic density of single atoms.
 * file: the density will be read in from a binary file charge-density.dat first. If it does not exist, the charge density will be read in from cube files.
 * wfc: the density will be calculated by wavefunctions and occupations.
-* dm: the density will be calculated from the LCAO real-space density matrix (DMR) CSR files. If no DMR file exists, the dense k-space density matrix (DM(k)) files written by out_dmk are read instead and transformed to DMR.
+* dm: calculate the density from the LCAO density matrix in read_file_dir. Use init_dm_type to select the matrix format.
 * dm_no_renormalize: same as dm, but the charge density is not renormalized to the number of electrons.
 * hr: the real space Hamiltonian matrix(HR) will be read in from file hrs1_nao.csr in directory read_file_dir.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
@@ -797,6 +798,23 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
                 ModuleBase::WARNING_QUIT("ReadInput", warningstr);
             }
         };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("init_dm_type");
+        item.annotation = "density matrix format for LCAO charge initialization";
+        item.category = "System variables";
+        item.type = "String";
+        item.description = R"(Select the density matrix in read_file_dir for init_chg=dm or dm_no_renormalize.
+
+* auto: use real-space DM(R) if any DM(R) file is present, otherwise read DM(k).
+* dmr: require real-space CSR files written by out_dmr.
+* dmk: require dense k-space files written by out_dmk and transform DM(k) to DM(R). Match out_app_flag to the source calculation.)";
+        item.default_value = "auto";
+        item.domain.set_choices({"auto", "dmr", "dmk"});
+        item.domain.add_requirement("init_dm_type!=auto", "basis_type==lcao and init_chg in [dm, dm_no_renormalize]");
+        item.set_availability("basis_type==lcao and init_chg in [dm, dm_no_renormalize]");
+        read_sync_string(input.init_dm_type);
         this->add_item(item);
     }
     {
