@@ -600,24 +600,21 @@ if(ENABLE_LIBRI)
   find_package(LibRI REQUIRED)
 endif()
 
+set(_libxc_requires_host_flag OFF)
 if(ENABLE_LIBXC)
   find_package(Libxc CONFIG REQUIRED)
-  if((Libxc_ENABLE_CUDA OR Libxc_ENABLE_HIP) AND Libxc_VERSION VERSION_GREATER_EQUAL "7.1.0")
-    # GPU Libxc needs explicit host initialization even when offload is disabled.
+  if(Libxc_ENABLE_CUDA AND Libxc_VERSION VERSION_GREATER_EQUAL "7.1.0")
+    # CUDA Libxc needs explicit host initialization even when offload is disabled.
     set(_libxc_requires_host_flag ON)
   endif()
 endif()
 
-set(_libxc_cuda_default OFF)
-if(Libxc_ENABLE_CUDA AND _libxc_requires_host_flag)
-  set(_libxc_cuda_default ON)
-endif()
 cmake_dependent_option(
-  ENABLE_LIBXC_CUDA "Enable CUDA evaluation of Libxc potentials" ${_libxc_cuda_default}
+  ENABLE_LIBXC_CUDA "Enable CUDA evaluation of Libxc potentials" ${_libxc_requires_host_flag}
   "USE_CUDA;ENABLE_LIBXC" OFF)
 
 if(ENABLE_LIBXC)
-  if(ENABLE_LIBXC_CUDA AND NOT _libxc_cuda_default)
+  if(ENABLE_LIBXC_CUDA AND NOT _libxc_requires_host_flag)
     message(
       FATAL_ERROR
         "ENABLE_LIBXC_CUDA requires Libxc >= 7.1.0 built with -DENABLE_CUDA=ON. "

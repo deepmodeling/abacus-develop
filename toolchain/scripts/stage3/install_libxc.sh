@@ -48,12 +48,8 @@ case "$with_libxc" in
     pkg_install_dir="${INSTALLDIR}/libxc-${libxc_ver}"
     # Build one variant per installation. Libxc 7.0 lacks the host/device API.
     libxc_options=(-DBUILD_SHARED_LIBS=OFF)
-    if [[ "$libxc_ver" == "$libxc_main_ver" ]]; then
-      if [[ "$ENABLE_CUDA" == "__TRUE__" ]]; then
-        libxc_options=(-DBUILD_SHARED_LIBS=ON -DENABLE_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${ARCH_NUM}")
-      elif [[ "$ENABLE_HIP" == "__TRUE__" ]]; then
-        libxc_options=(-DBUILD_SHARED_LIBS=ON -DENABLE_HIP=ON "-DCMAKE_HIP_ARCHITECTURES=${ARCH_NUM}")
-      fi
+    if [[ "$ENABLE_CUDA" == "__TRUE__" && "$libxc_ver" == "$libxc_main_ver" ]]; then
+      libxc_options=(-DBUILD_SHARED_LIBS=ON -DENABLE_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${ARCH_NUM}")
     fi
     printf '%s\n' "${libxc_options[@]}" > "${BUILDDIR}/libxc.options"
     install_lock_file="${pkg_install_dir}/install_successful"

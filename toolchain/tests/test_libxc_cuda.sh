@@ -31,7 +31,7 @@ stage() {
   : > "$INSTALLDIR/toolchain.env"
   : > "$SETUPFILE"
   : > "$tmp/args"
-  ENABLE_CUDA="$1" ARCH_NUM="$2" ENABLE_HIP="${3:-__FALSE__}" bash -e "$tmp/scripts/stage3/install_libxc.sh"
+  ENABLE_CUDA="$1" ARCH_NUM="$2" bash -e "$tmp/scripts/stage3/install_libxc.sh"
 }
 
 for variant in main alt; do
@@ -55,9 +55,6 @@ for arch in 70 80; do
   stage __TRUE__ "$arch"
   test ! -s "$tmp/args"
 done
-stage __FALSE__ gfx90a __TRUE__
-grep -Fx -- "-DENABLE_HIP=ON" "$tmp/args"
-grep -Fx -- "-DCMAKE_HIP_ARCHITECTURES=gfx90a" "$tmp/args"
 if fail_cmake=1 stage __TRUE__ 90; then exit 1; fi
 test ! -e "$prefix/install_successful"
 ABACUS_TOOLCHAIN_PACKAGE_VERSIONS=libxc:alt stage __TRUE__ 70
