@@ -31,7 +31,7 @@ stage() {
   : > "$INSTALLDIR/toolchain.env"
   : > "$SETUPFILE"
   : > "$tmp/args"
-  ENABLE_CUDA="$1" ARCH_NUM="$2" bash -e "$tmp/scripts/stage3/install_libxc.sh"
+  ENABLE_CUDA="$1" ARCH_NUM="$2" ENABLE_HIP="${3:-__FALSE__}" bash -e "$tmp/scripts/stage3/install_libxc.sh"
 }
 
 for variant in main alt; do
@@ -43,23 +43,23 @@ for variant in main alt; do
 done
 
 stage __FALSE__ no
-grep -Fx -- "-DCMAKE_INSTALL_PREFIX=$INSTALLDIR/libxc-$libxc_main_ver" "$tmp/args"
+prefix="$INSTALLDIR/libxc-$libxc_main_ver"
+grep -Fx -- "-DCMAKE_INSTALL_PREFIX=$prefix" "$tmp/args"
+grep -Fx -- "-DBUILD_SHARED_LIBS=OFF" "$tmp/args"
 for arch in 70 80; do
   stage __TRUE__ "$arch"
+  grep -Fx -- "-DCMAKE_INSTALL_PREFIX=$prefix" "$tmp/args"
+  grep -Fx -- "-DBUILD_SHARED_LIBS=ON" "$tmp/args"
   grep -Fx -- "-DENABLE_CUDA=ON" "$tmp/args"
   grep -Fx -- "-DCMAKE_CUDA_ARCHITECTURES=$arch" "$tmp/args"
   stage __TRUE__ "$arch"
   test ! -s "$tmp/args"
-  (
-    source "$SCRIPTDIR/tool_kit.sh"
-    source "$SETUPFILE"
-    cmake_args=()
-    source "$SCRIPTDIR/lib/libxc_cmake.sh"
-    printf '%s\n' "${cmake_args[@]}" | grep -Fx -- "-DENABLE_LIBXC_CUDA=ON"
-    test "$LIBXC_ROOT" = "$INSTALLDIR/libxc-$libxc_main_ver-cuda-sm$arch"
-  )
 done
+stage __FALSE__ gfx90a __TRUE__
+grep -Fx -- "-DENABLE_HIP=ON" "$tmp/args"
+grep -Fx -- "-DCMAKE_HIP_ARCHITECTURES=gfx90a" "$tmp/args"
 if fail_cmake=1 stage __TRUE__ 90; then exit 1; fi
-test ! -e "$INSTALLDIR/libxc-$libxc_main_ver-cuda-sm90/install_successful"
+test ! -e "$prefix/install_successful"
 ABACUS_TOOLCHAIN_PACKAGE_VERSIONS=libxc:alt stage __TRUE__ 70
 grep -Fx -- "-DCMAKE_INSTALL_PREFIX=$INSTALLDIR/libxc-$libxc_alt_ver" "$tmp/args"
+grep -Fx -- "-DBUILD_SHARED_LIBS=OFF" "$tmp/args"

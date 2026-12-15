@@ -39,7 +39,6 @@ source "${INSTALLDIR}"/toolchain.env
 LIBXC_CFLAGS=""
 LIBXC_LDFLAGS=""
 LIBXC_LIBS=""
-libxc_cuda_arch=""
 ! [ -d "${BUILDDIR}" ] && mkdir -p "${BUILDDIR}"
 cd "${BUILDDIR}"
 
@@ -47,17 +46,16 @@ case "$with_libxc" in
   __INSTALL__)
     echo "==================== Installing LIBXC ===================="
     pkg_install_dir="${INSTALLDIR}/libxc-${libxc_ver}"
-    libxc_options=()
-    # The alternate 7.0.0 release lacks the host/device API used by ABACUS.
-    if [[ "$ENABLE_CUDA" == "__TRUE__" && "$libxc_ver" == "$libxc_main_ver" ]]; then
-      if [[ ! "${ARCH_NUM:-}" =~ ^[1-9][0-9]+$ ]]; then
-        echo "Libxc CUDA requires a GPU architecture (e.g. --gpu-ver=7.0)" >&2
-        exit 1
+    # Build one variant per installation. Libxc 7.0 lacks the host/device API.
+    libxc_options=(-DBUILD_SHARED_LIBS=OFF)
+    if [[ "$libxc_ver" == "$libxc_main_ver" ]]; then
+      if [[ "$ENABLE_CUDA" == "__TRUE__" ]]; then
+        libxc_options=(-DBUILD_SHARED_LIBS=ON -DENABLE_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${ARCH_NUM}")
+      elif [[ "$ENABLE_HIP" == "__TRUE__" ]]; then
+        libxc_options=(-DBUILD_SHARED_LIBS=ON -DENABLE_HIP=ON "-DCMAKE_HIP_ARCHITECTURES=${ARCH_NUM}")
       fi
-      libxc_cuda_arch="$ARCH_NUM"
-      pkg_install_dir+="-cuda-sm${libxc_cuda_arch}"
-      libxc_options+=(-DENABLE_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${libxc_cuda_arch}")
     fi
+    printf '%s\n' "${libxc_options[@]}" > "${BUILDDIR}/libxc.options"
     install_lock_file="${pkg_install_dir}/install_successful"
     if verify_checksums "${install_lock_file}"; then
       echo "libxc-${libxc_ver} is already installed, skipping it."
@@ -69,6 +67,7 @@ case "$with_libxc" in
         exit 0
       fi
       echo "Installing from scratch into ${pkg_install_dir}"
+      rm -f "${install_lock_file}"
       [ -d libxc-${libxc_ver} ] && rm -rf libxc-${libxc_ver}
       tar -xjf ${libxc_pkg}
       cd libxc-${libxc_ver}
@@ -77,7 +76,7 @@ case "$with_libxc" in
       cmake \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=${pkg_install_dir} \
-        -DBUILD_SHARED_LIBS=ON \
+        -DMAXORDER=3 \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DENABLE_FORTRAN=ON \
@@ -88,7 +87,7 @@ case "$with_libxc" in
       make -j "$(get_nprocs)" > make.log 2>&1 || { tail -n "${LOG_LINES}" make.log; exit 1; }
       make install > install.log 2>&1 || { tail -n "${LOG_LINES}" install.log; exit 1; }
       cd ../..
-      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage3/$(basename ${SCRIPT_NAME})"
+      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage3/$(basename ${SCRIPT_NAME})" "${BUILDDIR}/libxc.options"
     fi
     LIBXC_CFLAGS="-I'${pkg_install_dir}/include'"
     LIBXC_LDFLAGS="-L'${pkg_install_dir}/lib' -Wl,-rpath,'${pkg_install_dir}/lib'"
@@ -136,7 +135,6 @@ export CP_CFLAGS="\${CP_CFLAGS} ${LIBXC_CFLAGS}"
 export CP_LDFLAGS="\${CP_LDFLAGS} ${LIBXC_LDFLAGS}"
 export CP_LIBS="${LIBXC_LIBS} \${CP_LIBS}"
 export LIBXC_ROOT="${pkg_install_dir}"
-export LIBXC_CUDA_ARCH="${libxc_cuda_arch}"
 EOF
   filter_setup "${BUILDDIR}/setup_libxc" $SETUPFILE
 fi

@@ -75,6 +75,7 @@ cmake_args=(
   -DENABLE_LIBRI=ON
   -DLIBRI_DIR="${LIBRI}"
   -DLIBCOMM_DIR="${LIBCOMM}"
+  -DUSE_CUDA="${USE_CUDA}"
   -DENABLE_NEP="${ENABLE_NEP}"
   # -DTorch_DIR="${LIBTORCH}"
   # -DDeePMD_DIR="${DEEPMD}"
@@ -84,7 +85,6 @@ cmake_args=(
   # -DENABLE_CUSOLVERMP=ON
 )
 
-source "${TOOL}/scripts/lib/libxc_cmake.sh"
 cmake "${cmake_args[@]}"
 
 cmake --build "${BUILD_DIR}" --target install -j "${NUM_JOBS}"
