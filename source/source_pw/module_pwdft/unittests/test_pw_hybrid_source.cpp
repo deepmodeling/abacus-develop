@@ -27,10 +27,15 @@ std::vector<pw::ExxSourceHeader> source_headers(int nspin)
         header.kvec_c[0] = 0.123456789123456 * (iq % 2);
         header.weight = nspin == 1 ? 1.0 : 0.5;
     }
+    if (nspin == 4)
+    {
+        headers[0].weight = 0.25;
+        headers[1].weight = 0.75;
+    }
     return headers;
 }
 
-std::string eig_occ(int nspin)
+std::string eig_occ(int nspin, double second_occ)
 {
     const std::vector<pw::ExxSourceHeader> headers = source_headers(nspin);
     std::ostringstream out;
@@ -41,7 +46,7 @@ std::string eig_occ(int nspin)
         const pw::ExxSourceHeader &header = headers[iq];
         out << " spin=" << iq / 2 + 1 << " k-point=" << iq % 2 + 1 << "/2 Cartesian=" << std::setprecision(8)
             << header.kvec_c[0] << " 0 0 (100 plane wave)\n";
-        out << "1 -1 " << header.weight << "\n2 0 " << header.weight * 0.125 << "\n3 1 0\n\n";
+        out << "1 -1 " << header.weight << "\n2 0 " << header.weight * second_occ << "\n3 1 0\n\n";
     }
     return out.str();
 }
@@ -52,7 +57,7 @@ TEST(PWHybridSource, ReadsExistingWeightedOccupationsForBothSpins)
     for (int nspin = 1; nspin <= 2; ++nspin)
     {
         const std::vector<pw::ExxSourceHeader> headers = source_headers(nspin);
-        std::istringstream in(eig_occ(nspin));
+        std::istringstream in(eig_occ(nspin, 0.125));
         ModuleBase::matrix weights;
         pw::read_exx_source_occupations(in, headers, nspin, "fixed", weights);
         EXPECT_EQ(weights.nr, headers.size());
@@ -61,11 +66,47 @@ TEST(PWHybridSource, ReadsExistingWeightedOccupationsForBothSpins)
     }
 }
 
+TEST(PWHybridSource, SpinorOccupations)
+{
+    std::vector<pw::ExxSourceHeader> headers = source_headers(4);
+    ModuleBase::matrix weights;
+    std::istringstream fixed(eig_occ(4, 0.125));
+    pw::read_exx_source_occupations(fixed, headers, 4, "fixed", weights);
+    ASSERT_EQ(weights.nr, 2);
+    ASSERT_EQ(weights.nc, 3);
+    EXPECT_DOUBLE_EQ(weights(0, 1), 0.25 * 0.125);
+    EXPECT_DOUBLE_EQ(weights(1, 1), 0.75 * 0.125);
+
+    // The frozen operator must use the signed, k-weighted values without clipping.
+    for (const char *method : {"mp", "mp2"})
+    {
+        SCOPED_TRACE(method);
+        std::istringstream negative(eig_occ(4, -0.03125));
+        pw::read_exx_source_occupations(negative, headers, 4, method, weights);
+        EXPECT_DOUBLE_EQ(weights(1, 1), -0.75 * 0.03125);
+    }
+    for (const char *method : {"mp", "mp2", "mv", "cold"})
+    {
+        SCOPED_TRACE(method);
+        std::istringstream source(eig_occ(4, 1.03125));
+        pw::read_exx_source_occupations(source, headers, 4, method, weights);
+        EXPECT_DOUBLE_EQ(weights(1, 1), 0.75 * 1.03125);
+    }
+
+    std::istringstream negative(eig_occ(4, -0.03125));
+    EXPECT_THROW(pw::read_exx_source_occupations(negative, headers, 4, "mv", weights), std::runtime_error);
+    std::istringstream excess(eig_occ(4, 1.03125));
+    EXPECT_THROW(pw::read_exx_source_occupations(excess, headers, 4, "fixed", weights), std::runtime_error);
+    headers[1].weight = 0.8;
+    std::istringstream unnormalized(eig_occ(4, 0.125));
+    EXPECT_THROW(pw::read_exx_source_occupations(unnormalized, headers, 4, "fixed", weights), std::runtime_error);
+}
+
 TEST(PWHybridSource, RejectsInvalidExistingOccupationFiles)
 {
     const std::vector<pw::ExxSourceHeader> headers = source_headers(1);
     ModuleBase::matrix weights;
-    const std::string saved = eig_occ(1);
+    const std::string saved = eig_occ(1, 0.125);
     std::istringstream truncated(saved.substr(0, saved.size() - 6));
     EXPECT_THROW(pw::read_exx_source_occupations(truncated, headers, 1, "fixed", weights), std::runtime_error);
     std::istringstream trailing(saved + saved);
@@ -76,9 +117,7 @@ TEST(PWHybridSource, RejectsInvalidExistingOccupationFiles)
     changed[1].kvec_c[0] += 0.1;
     std::istringstream wrong_coordinates(saved);
     EXPECT_THROW(pw::read_exx_source_occupations(wrong_coordinates, changed, 1, "fixed", weights), std::runtime_error);
-    std::string invalid = saved;
-    invalid.replace(invalid.find("0.125"), 5, "-0.25");
-    std::istringstream negative(invalid);
+    std::istringstream negative(eig_occ(1, -0.25));
     EXPECT_THROW(pw::read_exx_source_occupations(negative, headers, 1, "fixed", weights), std::runtime_error);
 }
 
@@ -86,7 +125,7 @@ TEST(PWHybridSource, RejectsDifferentMeshesInSpinChannels)
 {
     std::vector<pw::ExxSourceHeader> headers = source_headers(2);
     headers[2].kvec_c[0] = 0.2;
-    std::string saved = eig_occ(2);
+    std::string saved = eig_occ(2, 0.125);
     const std::string original = "spin=2 k-point=1/2 Cartesian=0";
     const std::size_t location = saved.find(original);
     ASSERT_NE(location, std::string::npos);
@@ -150,8 +189,8 @@ std::string occ_dir()
 TEST(PWHybridSource, ReadsFixedNameForModeZero)
 {
     const std::string dir = occ_dir();
-    std::ofstream(dir + "eig_occ.txt") << eig_occ(1);
-    std::ofstream(dir + "eig_occg2.txt") << eig_occ(1);
+    std::ofstream(dir + "eig_occ.txt") << eig_occ(1, 0.125);
+    std::ofstream(dir + "eig_occg2.txt") << eig_occ(1, 0.125);
     std::ifstream in;
     EXPECT_EQ(pw::open_exx_occ(dir, 0, &in), 0);
     std::remove((dir + "eig_occ.txt").c_str());
@@ -162,8 +201,8 @@ TEST(PWHybridSource, ReadsFixedNameForModeZero)
 TEST(PWHybridSource, ReadsNumberedSourceForModeTwo)
 {
     const std::string dir = occ_dir();
-    std::ofstream(dir + "eig_occg12.txt") << "# Iteration 3\n" << eig_occ(1);
-    std::ofstream(dir + "eig_occ.txt") << eig_occ(1);
+    std::ofstream(dir + "eig_occg12.txt") << "# Iteration 3\n" << eig_occ(1, 0.125);
+    std::ofstream(dir + "eig_occ.txt") << eig_occ(1, 0.125);
     std::ifstream in;
     EXPECT_EQ(pw::open_exx_occ(dir, 2, &in), 12);
     EXPECT_EQ(pw::read_occ_iter(in), 3);
@@ -174,13 +213,13 @@ TEST(PWHybridSource, ReadsNumberedSourceForModeTwo)
 
 TEST(PWHybridSource, RejectsMissingIteration)
 {
-    std::istringstream in(eig_occ(1));
+    std::istringstream in(eig_occ(1, 0.125));
     EXPECT_THROW(pw::read_occ_iter(in), std::runtime_error);
 }
 
 TEST(PWHybridSource, RejectsZeroIteration)
 {
-    std::istringstream in("# Ionic_Step 3\n# Iteration 0\n" + eig_occ(1));
+    std::istringstream in("# Ionic_Step 3\n# Iteration 0\n" + eig_occ(1, 0.125));
     EXPECT_THROW(pw::read_occ_iter(in), std::runtime_error);
 }
 
@@ -189,7 +228,7 @@ TEST(PWHybridSource, RejectsMissingAndElectronicSuffix)
     const std::string dir = occ_dir();
     std::ifstream in;
     EXPECT_THROW(pw::open_exx_occ(dir, -1, &in), std::runtime_error);
-    std::ofstream(dir + "eig_occg1e2.txt") << eig_occ(1);
+    std::ofstream(dir + "eig_occg1e2.txt") << eig_occ(1, 0.125);
     EXPECT_THROW(pw::open_exx_occ(dir, -1, &in), std::runtime_error);
     std::remove((dir + "eig_occg1e2.txt").c_str());
     std::remove(dir.c_str());
