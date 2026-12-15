@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- [ase-abacus](https://gitlab.com/1041176461/ase-abacus)
+- [ABACUS ASE interface](../../../interfaces/ASE_interface)
 - [Phonopy](https://github.com/phonopy/phonopy)
 
 ## Usage
@@ -34,8 +34,8 @@ input: |
   calculation            scf
   symmetry               1
   nspin                  1
-  pseudo_dir             /fs2/home/chenkg/2_liuyu/3_abacus/PP_ORB/pseudo
-  orbital_dir            /fs2/home/chenkg/2_liuyu/3_abacus/PP_ORB/efficiency
+  pseudo_dir             /path/to/pseudo
+  orbital_dir            /path/to/orbital
   kpoint_file            ../KPT
   
   #Parameters (2.Iteration)
@@ -72,7 +72,7 @@ job_script: |
   #SBATCH -J abacus
   #SBATCH -n 28
 
-  source /fs2/home/chenkg/2_liuyu/3_abacus/abacus_env.sh
+  source /path/to/abacus_env.sh
   export OMP_NUM_THREADS=28
 
   mpirun -n 1 abacus

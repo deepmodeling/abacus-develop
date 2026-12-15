@@ -1,4 +1,6 @@
 Two-step LDA BeH2 degenerate-subspace average (2 -> 2); requires LibXC KXC.
 Checks dimensions, projection weight, singular values and finite energies/forces.
+The first-step mean excitation force must agree with the single-rank value
+within 1e-4 eV/Angstrom even when the overlap check alone would pass (#8580).
 The coarse 5 Ry grid and SCF threshold 1e-6 test state following, not converged
 energies or gradients. abs_gauge=none skips optical postprocessing.
