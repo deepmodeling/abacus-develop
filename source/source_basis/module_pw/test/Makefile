@@ -16,7 +16,7 @@ DEBUG = OFF
 FLOAT = OFF
 # ON: compile both float and double lib
 # OFF: compile double lib
-GTEST_DIR = /home/qianrui/gnucompile/g_gtest
+GTEST_DIR ?= /usr/local
 # Must give gtest directory
 #======================================================================
 

@@ -67,7 +67,6 @@ EXE_mpi=$(echo $EXE_mpi)
 if [ -z "$EXE_mpi" ]; then
   cpu_num=8
   hostfpath="myhosts"
-  #hostfpath="/home/nic/wszhang/eclipse_project/mesia_dft/delta_test/delta_dft/cifs2deltaDFT/myhosts"
   grep slots $hostfpath > /dev/null
   if [ $? = 0 ]; then # has "slots" in file: $hostfpath
     cpu_num=$(cat $hostfpath | cut -d "=" -f 2-3 | awk '{sum += $1};END {print sum}')

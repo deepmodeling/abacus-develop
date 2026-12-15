@@ -4,7 +4,7 @@
 # LAST UPDATE : 2025-08-28
 # FUNCTION : spillage makefile
 #===========================================================
-MKLROOT=/home/mohan/intel/oneapi/mkl/021.3.0/
+MKLROOT ?= /opt/intel/oneapi/mkl/latest
 
 #------------------------------
 # for serial version: make s

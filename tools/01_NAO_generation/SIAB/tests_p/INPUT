@@ -3,7 +3,7 @@
 0						// restart from file or not. 1/0
 0						// if or not output the file. 1/0
 1						// number of structures.
-/home/mohan/3_my_program/1_MCSP/GaAs.10.5.dat_haha
+GaAs.10.5.dat
 </PW_QS>
 
 <PARALLEL>
