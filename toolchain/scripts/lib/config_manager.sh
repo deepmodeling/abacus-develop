@@ -464,16 +464,15 @@ config_validate() {
     return 1
   fi
 
-  # HIP uses target names such as gfx90a. CUDA accepts 8.0 or 80.
+  # Validate GPU version - support only numeric formats
   local gpu_ver="${CONFIG_CACHE[GPUVER]}"
   if [[ "$gpu_ver" != "no" ]]; then
     # Set ARCH_NUM based on GPUVER (remove decimal point for numeric versions)
     local arch_num="${gpu_ver//./}"
 
+    # Check if it's a valid numeric format (like 8.0, 70, 80, etc.)
     if [[ "$arch_num" =~ ^[1-9][0-9]*$ ]]; then
       CONFIG_CACHE["ARCH_NUM"]="$arch_num"
-    elif [[ "${CONFIG_CACHE[enable_hip]}" == "__TRUE__" && "$gpu_ver" =~ ^gfx[0-9][0-9a-f]*$ ]]; then
-      CONFIG_CACHE["ARCH_NUM"]="$gpu_ver"
     else
       report_error ${LINENO} "Invalid GPU version: $gpu_ver. Supported formats: numeric with decimal (6.0, 7.0, 8.0, 8.9, etc.) or numeric without decimal (60, 70, 80, 89, etc.)"
       return 1
@@ -593,8 +592,6 @@ config_apply_env_logic() {
     fi
     if [[ "$ARCH_NUM" =~ ^[1-9][0-9]*$ ]] || [ "$ARCH_NUM" = "no" ]; then
       echo "Notice: GPU compilation is enabled, and GPU compatibility is set via --gpu-ver to sm_${ARCH_NUM}."
-    elif [[ "${CONFIG_CACHE[enable_hip]}" == "__TRUE__" && "$ARCH_NUM" == gfx* ]]; then
-      echo "Notice: HIP target is ${ARCH_NUM}."
     else
       report_error ${LINENO} \
         "When GPU compilation is enabled, the --gpu-ver variable should be properly set regarding to GPU compatibility. For check your GPU compatibility, visit https://developer.nvidia.com/cuda-gpus. For example: A100 -> 8.0 (or 80), V100 -> 7.0 (or 70), 4090 -> 8.9 (or 89)"

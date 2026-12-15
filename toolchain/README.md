@@ -296,7 +296,7 @@ cmake -B $BUILD_DIR \
 #### Libxc on GPUs
 
 The toolchain builds one Libxc variant per version under `install/libxc-<version>`.
-The default release supports CPU, CUDA and HIP builds. The alternate 7.0.0
+The default release supports CPU and CUDA builds. The alternate 7.0.0
 release stays CPU-only. For a V100, run from the toolchain directory:
 
 ```bash
@@ -308,7 +308,7 @@ cmake --build ../build -j 8
 
 Use 80 for an A100. When using a `build_abacus_*.sh` wrapper, set its
 `USE_CUDA` switch to `ON`. ABACUS detects CUDA support from Libxc's CMake
-package. Building Libxc with HIP does not enable XC offload in ABACUS.
+package.
 
 To evaluate supported Libxc LDA/GGA potentials on the GPU, set both
 `device gpu` and `device_xc gpu` in INPUT. The default for `device_xc`
