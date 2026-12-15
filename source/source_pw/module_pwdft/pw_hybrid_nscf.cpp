@@ -1,5 +1,6 @@
 #include "pw_hybrid_nscf.h"
 #include "pw_hybrid_source.h"
+#include "source_base/module_container/ATen/core/tensor.h"
 #include "source_base/module_out/filename.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
@@ -19,6 +20,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace pw
 {
@@ -81,7 +83,6 @@ void init_source_points(
     points->kvec_c.resize(nks);
     points->wk.resize(nks);
     points->isk.resize(nks);
-    points->ngk.resize(nks);
     const ModuleBase::Matrix3 inverse_reciprocal = ucell.G.Inverse();
     for (int iq = 0; iq < nks; ++iq)
     {
@@ -251,13 +252,12 @@ void validate_hybrid_nscf(const Input_para &inp, const General_Exx_Info &info)
 #ifdef __CUDA
     compatible_device = compatible_device || inp.device == "gpu";
 #endif
-    const bool compatible_execution = compatible_device && inp.kpar == 1;
     const bool compatible_exchange = !inp.exxace && !inp.exx_gamma_extra && !has_fock;
     const bool compatible_targets = inp.symmetry != "1" && inp.init_wfc != "file" && !inp.cal_force && !inp.cal_stress;
-    if (!compatible_execution || !compatible_exchange || !compatible_targets)
+    if (!compatible_device || !compatible_exchange || !compatible_targets)
     {
         ModuleBase::WARNING_QUIT(
-            "PW_Hybrid_NSCF", "Hybrid NSCF currently requires CPU or CUDA GPU, kpar=1, symmetry=-1/0, "
+            "PW_Hybrid_NSCF", "Hybrid NSCF currently requires CPU or CUDA GPU, symmetry=-1/0, "
                               "exxace=false, exx_gamma_extra=false, screened exchange, "
                               "cal_force=cal_stress=false and fresh target wavefunctions");
     }
@@ -342,24 +342,23 @@ void prepare_exx_nscf(
     source_basis->fft_bundle.initfftmode(inp.fft_mode);
     source_basis->setuptransform();
     source_basis->collect_local_pw(inp.erf_ecut, inp.erf_height, inp.erf_sigma);
-    for (int iq = 0; iq < nks; ++iq)
-    {
-        source_points->ngk[iq] = source_basis->npwk[iq];
-    }
     const int nbands = source_weights.nc;
     const int nbasis = npol * source_basis->npwk_max;
-    psi::Psi<T, Device> source_psi(nks, nbands, nbasis, source_points->ngk, true);
+    using ContainerDevice = typename ct::PsiToContainer<Device>::type;
+    ct::Tensor source_psi(
+        ct::DataTypeToEnum<T>::value, ct::DeviceTypeToEnum<ContainerDevice>::value, {nks, nbands, nbasis});
+    T *orbitals = source_psi.data<T>();
     ModuleBase::ComplexMatrix wfc(nbands, nbasis);
     for (int iq = 0; iq < nks; ++iq)
     {
         validate_source_grid(wfc_files[iq], *source_basis, iq, headers[iq].npw);
         ModuleIO::read_wfc_pw(
             wfc_files[iq], source_basis.get(), pw_wfc->poolrank, pw_wfc->poolnproc, nbands, npol, iq, iq, nks, wfc);
-        source_psi.fix_k(iq);
         base_device::memory::cast_memory_op<T, std::complex<double>, Device, base_device::DEVICE_CPU>()(
-            source_psi.get_pointer(), wfc.c, wfc.size);
+            orbitals + static_cast<std::size_t>(iq) * wfc.size, wfc.c, wfc.size);
     }
-    op_exx.set_source(std::move(source_basis), std::move(source_points), source_psi, std::move(source_weights));
+    op_exx.set_source(
+        std::move(source_basis), std::move(source_points), std::move(source_psi), std::move(source_weights));
     ModuleBase::timer::end("PW_Hybrid_NSCF", "prepare_exx_nscf");
 }
 

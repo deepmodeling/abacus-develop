@@ -161,6 +161,11 @@ void Input_Conv::Convert()
         {
             ModuleBase::WARNING_QUIT("Input_Conv", "PW exact exchange requires bndpar = 1");
         }
+        // Only NSCF replicates the complete frozen source in each target pool.
+        if (!inp.exxace && inp.calculation != "nscf" && inp.kpar > 1)
+        {
+            ModuleBase::WARNING_QUIT("Input_Conv", "Direct PW exchange requires kpar = 1 outside NSCF");
+        }
 
         if (inp.cal_stress)
         {

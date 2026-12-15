@@ -48,12 +48,8 @@ int fft_dim(const int minimum)
     }
 }
 
-void grid_shape(const ModulePW::PW_Basis_K &wfc, const ModulePW::PW_Basis &rho, int *shape)
+void include_wfc(const ModulePW::PW_Basis_K &wfc, int *gmin, int *gmax)
 {
-    // Including G=0 gives valid bounds even on a rank with no plane waves.
-    int gmin[3] = {0, 0, 0};
-    int gmax[3] = {0, 0, 0};
-    int hmax[3] = {0, 0, 0};
     for (int ik = 0; ik < wfc.nks; ++ik)
     {
         for (int ig = 0; ig < wfc.npwk[ik]; ++ig)
@@ -67,6 +63,23 @@ void grid_shape(const ModulePW::PW_Basis_K &wfc, const ModulePW::PW_Basis &rho, 
             }
         }
     }
+}
+
+void grid_shape(
+    const ModulePW::PW_Basis_K &target,
+    const ModulePW::PW_Basis_K &source,
+    const ModulePW::PW_Basis &rho,
+    const bool shared,
+    int *shape)
+{
+    int gmin[3] = {0, 0, 0};
+    int gmax[3] = {0, 0, 0};
+    int hmax[3] = {0, 0, 0};
+    include_wfc(target, gmin, gmax);
+    if (&source != &target)
+    {
+        include_wfc(source, gmin, gmax);
+    }
     for (int ig = 0; ig < rho.npw; ++ig)
     {
         for (int axis = 0; axis < 3; ++axis)
@@ -77,10 +90,13 @@ void grid_shape(const ModulePW::PW_Basis_K &wfc, const ModulePW::PW_Basis &rho, 
     }
     for (int axis = 0; axis < 3; ++axis)
     {
-        // Every pool uses the same real-space layout for source-orbital broadcasts.
-        Parallel_Reduce::reduce_min(gmin[axis]);
-        Parallel_Reduce::reduce_max(gmax[axis]);
-        Parallel_Reduce::reduce_max(hmax[axis]);
+        // Only ACE broadcasts real-space orbitals between pools.
+        if (shared)
+        {
+            Parallel_Reduce::reduce_min(gmin[axis]);
+            Parallel_Reduce::reduce_max(gmax[axis]);
+            Parallel_Reduce::reduce_max(hmax[axis]);
+        }
         const int span = gmax[axis] - gmin[axis];
         const int extent = std::max(-gmin[axis], gmax[axis]);
         // Both products require N > span + hmax: omitted pair-density
@@ -94,6 +110,18 @@ void grid_shape(const ModulePW::PW_Basis_K &wfc, const ModulePW::PW_Basis &rho, 
         const int minimum = bound + 1;
         shape[axis] = fft_dim(minimum);
     }
+}
+
+int box_index(
+    const ModuleBase::Vector3<double> &g,
+    int nx,
+    int ny,
+    int nz)
+{
+    const int x = std::lround(g.x);
+    const int y = std::lround(g.y);
+    const int z = std::lround(g.z);
+    return ((x < 0 ? x + nx : x) * ny + (y < 0 ? y + ny : y)) * nz + (z < 0 ? z + nz : z);
 }
 
 } // namespace exx_grid
@@ -114,12 +142,6 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
       exx_batch_size_(exx_info.exx_batch_size), exxace_(exx_info.exxace), my_rank_(my_rank_in)
 {
     npol_ = nspin_ == 4 ? 2 : 1;
-    const Parallel_Kpoints &pools = source_points_->para_k;
-    if (pools.kpar != 1 && !exxace_)
-    {
-        ModuleBase::WARNING_QUIT(
-            "OperatorEXXPW", "EXX Calculation does not support k-point parallelism when exxace is set to false");
-    }
     gamma_extrapolation = exx_info.gamma_extrapolation;
     bool is_mp = kv_in->get_is_mp();
 #ifdef __MPI
@@ -150,22 +172,12 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
 #ifdef __MPI
     rhopw_dev_->initmpi(rhopw->poolnproc, rhopw->poolrank, rhopw->pool_world);
 #endif
-    // here we can actually use different ecut to init the grids
-    rhopw_dev_->initgrids(rhopw->lat0, rhopw->latvec, ecut_exx_);
     rhopw_dev_->initgrids(rhopw->lat0, rhopw->latvec, rhopw->nx, rhopw->ny, rhopw->nz);
     rhopw_dev_->initparameters(rhopw->gamma_only, ecut_exx_, rhopw->distribution_type, rhopw->xprime);
     rhopw_dev_->setuptransform();
     rhopw_dev_->collect_local_pw();
     resmem_complex_op()(density_recip, rhopw_dev_->npw);
     resmem_real_op()(pot, rhopw_dev_->npw);
-
-    init_source_grid();
-#ifdef __MPI
-    if (pools.kpar > 1 && KP_WORLD == MPI_COMM_NULL)
-    {
-        slabs_.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, pools));
-    }
-#endif
 }
 
 template <typename T, typename Device>
@@ -175,6 +187,10 @@ void OperatorEXXPW<T, Device>::init_source_grid()
 #ifdef __MPI
     if (multi_pool)
     {
+        if (KP_WORLD == MPI_COMM_NULL)
+        {
+            slabs_.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, source_points_->para_k));
+        }
         source_points_->para_k.gatherkvec(source_points_->kvec_c, qvec_c_);
         source_points_->para_k.gatherkvec(source_points_->kvec_d, qvec_d_);
     }
@@ -197,22 +213,6 @@ OperatorEXXPW<T, Device>::~OperatorEXXPW()
     for (std::pair<const int, void *> &entry : fft_plans_)
     {
         exx_batch_fft_plan_destroy<T, Device>(&entry.second);
-    }
-    if (sg_map_rho != nullptr)
-    {
-        delmem_int_op()(sg_map_rho);
-    }
-    if (sg_map_wfc != nullptr)
-    {
-        delmem_int_op()(sg_map_wfc);
-    }
-    if (full_map_rho != nullptr)
-    {
-        delmem_int_op()(full_map_rho);
-    }
-    if (full_map_wfc != nullptr)
-    {
-        delmem_int_op()(full_map_wfc);
     }
     delmem_complex_op()(density_real);
     delmem_complex_op()(density_recip);
@@ -267,18 +267,22 @@ void OperatorEXXPW<T, Device>::copy_source_psi(const psi::Psi<T, Device> &source
 
     source_psi_.resize({nk, nbands, nbasis});
     const T *data = source_psi.get_pointer() - source_psi.get_psi_bias();
-    T *copy = source_psi_.data<T>();
-    syncmem_complex_op()(copy, data, source_psi_.NumElements());
+    syncmem_complex_op()(source_psi_.data<T>(), data, source_psi_.NumElements());
+}
 
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::zero_source_pad()
+{
+    T *data = source_psi_.data<T>();
     const int stride = source_basis_->npwk_max;
-    const std::size_t rows = static_cast<std::size_t>(nbands) * npol_;
-    for (int iq = 0; iq < nk; ++iq)
+    const std::size_t rows = static_cast<std::size_t>(source_wg_.nc) * npol_;
+    for (int iq = 0; iq < source_basis_->nks; ++iq)
     {
         const int npw = source_basis_->npwk[iq];
         const int padding = stride - npw;
         if (padding > 0)
         {
-            T *tail = copy + iq * rows * stride + npw;
+            T *tail = data + iq * rows * stride + npw;
             base_device::memory::set_memory_2d_op<T, Device>()(tail, stride, 0, padding, rows);
         }
     }
@@ -287,8 +291,13 @@ void OperatorEXXPW<T, Device>::copy_source_psi(const psi::Psi<T, Device> &source
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::update_source(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, double *exx)
 {
+    if (!source_ready_)
+    {
+        init_source_grid();
+    }
     source_wg_ = wg;
     copy_source_psi(psi);
+    zero_source_pad();
     if (exxace_)
     {
         construct_ace(exx);
@@ -304,27 +313,29 @@ template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::set_source(
     std::unique_ptr<ModulePW::PW_Basis_K> source_basis,
     std::unique_ptr<K_Vectors> source_points,
-    const psi::Psi<T, Device> &source_psi,
+    ct::Tensor &&source_psi,
     ModuleBase::matrix source_weights)
 {
-    if (exxace_ || gamma_extrapolation || exx_sg_init)
+    if (exx_sg_init)
     {
-        ModuleBase::WARNING_QUIT(
-            "OperatorEXXPW",
-            "Independent EXX sources require direct exchange without gamma extrapolation, before FFT initialization");
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", "Install the frozen source before initializing the EXX FFT grid");
     }
-    if (source_basis->nks != source_points->get_nks() || source_basis->nx != wfcpw->nx ||
+    const int nks = source_basis->nks;
+    if (source_psi.data_type() != dtype_ || source_psi.device_type() != device_ ||
+        source_psi.shape() != ct::TensorShape({nks, source_weights.nc, npol_ * source_basis->npwk_max}) ||
+        nks != source_weights.nr || nks != source_points->get_nks() || source_basis->nx != wfcpw->nx ||
         source_basis->ny != wfcpw->ny || source_basis->nz != wfcpw->nz || source_basis->nrxx != wfcpw->nrxx ||
         source_basis->poolnproc != wfcpw->poolnproc)
     {
-        ModuleBase::WARNING_QUIT("OperatorEXXPW", "Incompatible EXX source dimensions or FFT distribution");
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", "Incompatible EXX source tensor or FFT distribution");
     }
     owned_source_basis_ = std::move(source_basis);
     owned_source_points_ = std::move(source_points);
     source_wg_ = std::move(source_weights);
     source_basis_ = owned_source_basis_.get();
     source_points_ = owned_source_points_.get();
-    copy_source_psi(source_psi);
+    source_psi_ = std::move(source_psi);
+    zero_source_pad();
     init_source_grid();
     source_ready_ = true;
 }
@@ -515,16 +526,10 @@ void OperatorEXXPW<T, Device>::maybe_setup_exx_grid() const
         return;
     }
     exx_sg_init = true;
-    if (source_basis_ != wfcpw)
-    {
-        return;
-    }
     setup_exx_small_grid();
-    if (std::is_same<Device, base_device::DEVICE_CPU>::value && !exx_sg_ok && exx_grid_active())
+    if (exx_sg_ok || (device_ == ct::DeviceType::CpuDevice && exx_grid_active()))
     {
-        // the GPU bases own these maps as ig2ixyz*; the CPU batched path
-        // needs host-built ones for the full grid
-        setup_full_grid_maps();
+        setup_grid_maps();
     }
 #if defined(__MPI) && !defined(__CUDA_MPI) && !defined(__NCCL_PARALLEL_DEVICE)
     if (device_ == ct::DeviceType::GpuDevice && source_points_->para_k.kpar > 1 && !slabs_)
@@ -538,10 +543,6 @@ void OperatorEXXPW<T, Device>::maybe_setup_exx_grid() const
 template <typename T, typename Device>
 bool OperatorEXXPW<T, Device>::exx_grid_active() const
 {
-    if (source_basis_ != wfcpw)
-    {
-        return false;
-    }
 #if !defined(__CUDA)
     if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
     {
@@ -572,33 +573,16 @@ int OperatorEXXPW<T, Device>::exx_band_chunk(const int nbands) const
 template <typename T, typename Device>
 const int *OperatorEXXPW<T, Device>::active_map_rho() const
 {
-    if (exx_sg_ok)
-    {
-        return sg_map_rho;
-    }
-#if defined(__CUDA)
-    if (std::is_same<Device, base_device::DEVICE_GPU>::value)
-    {
-        return rhopw_dev_->ig2ixyz_gpu;
-    }
-#endif
-    return full_map_rho;
+    return !exx_sg_ok && device_ == ct::DeviceType::GpuDevice ? rhopw_dev_->ig2ixyz_gpu : rho_map_.data<int>();
 }
 
 template <typename T, typename Device>
-const int *OperatorEXXPW<T, Device>::active_map_wfc(const int ik) const
+const int *OperatorEXXPW<T, Device>::active_map_wfc(const ModulePW::PW_Basis_K &basis, int ik) const
 {
-    if (exx_sg_ok)
-    {
-        return sg_map_wfc + ik * wfcpw->npwk_max;
-    }
-#if defined(__CUDA)
-    if (std::is_same<Device, base_device::DEVICE_GPU>::value)
-    {
-        return wfcpw->ig2ixyz_k + ik * wfcpw->npwk_max;
-    }
-#endif
-    return full_map_wfc + ik * wfcpw->npwk_max;
+    const int *map = !exx_sg_ok && device_ == ct::DeviceType::GpuDevice
+                         ? basis.ig2ixyz_k
+                         : (&basis == wfcpw ? target_map_ : source_map_).data<int>();
+    return map + static_cast<std::size_t>(ik) * basis.npwk_max;
 }
 
 template <typename T, typename Device>
@@ -629,7 +613,8 @@ void OperatorEXXPW<T, Device>::cache_targets(
                 const int count = std::min(chunk, nbands - start);
                 const std::size_t size = static_cast<std::size_t>(count) * grid;
                 setmem_complex_op()(box, 0, size);
-                exx_batch_scatter_wfc<T, Device>(count, wfcpw->npwk[ik], grid, active_map_wfc(ik), input, width, box);
+                exx_batch_scatter_wfc<T, Device>(
+                    count, wfcpw->npwk[ik], grid, active_map_wfc(*wfcpw, ik), input, width, box);
                 exx_batch_fft_exec<T, Device>(batch_plan(count), box, false);
             }
             else
@@ -652,7 +637,8 @@ void OperatorEXXPW<T, Device>::wfc_to_real_exx(const T *source, const int iq) co
         if (exx_grid_active())
         {
             setmem_complex_op()(box, 0, grid);
-            exx_batch_scatter_wfc<T, Device>(1, source_basis_->npwk[iq], grid, active_map_wfc(iq), input, stride, box);
+            exx_batch_scatter_wfc<T, Device>(
+                1, source_basis_->npwk[iq], grid, active_map_wfc(*source_basis_, iq), input, stride, box);
             exx_batch_fft_exec<T, Device>(batch_plan(1), box, false);
         }
         else
@@ -863,7 +849,7 @@ void OperatorEXXPW<T, Device>::project_fock(
                 const int count = std::min(chunk, nbands - start);
                 exx_batch_fft_exec<T, Device>(batch_plan(count), box, true);
                 exx_batch_gather_accum<T, Real, Device>(
-                    count, wfcpw->npwk[ik], grid, active_map_wfc(ik), box, hybrid_alpha_, out, width);
+                    count, wfcpw->npwk[ik], grid, active_map_wfc(*wfcpw, ik), box, hybrid_alpha_, out, width);
             }
             else
             {
@@ -888,9 +874,8 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     const double ecut_exx = ecut_exx_;
 
 #ifdef __MPI
-    // Use a common full FFT grid for unequal MPI k-point pools so redistributed slabs share the same sample points.
-    // This also applies to single-rank pools that could otherwise select a smaller local grid.
-    if (KP_WORLD == MPI_COMM_NULL)
+    // Unequal ACE pools exchange slabs of the full grid. Frozen NSCF pools are independent.
+    if (slabs_)
     {
         return;
     }
@@ -906,10 +891,9 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return; // batched path assumes the whole box is local
     }
 
-    // Only single-rank pools need small-grid sizing; all such pools participate in the bounds reductions.
     // ecut_exx selects the exchange basis; products determine the FFT size.
     int shape[3] = {0, 0, 0};
-    exx_grid::grid_shape(*wfcpw, *rhopw_dev_, shape);
+    exx_grid::grid_shape(*wfcpw, *source_basis_, *rhopw_dev_, source_points_->para_k.kpar > 1, shape);
     // The small grid must be strictly smaller than the wavefunction box:
     // psi_mq_real holds wfcpw->nrxx entries. Compare the box volumes.
     const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];
@@ -928,91 +912,6 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     sg_nz = shape[2];
     sg_nxyz = sg_nx * sg_ny * sg_nz;
 
-    // Remap a box index of the (nx, ny, nz) grid to the small grid, going
-    // through the Miller indices (both boxes are centered at G=0).
-    auto remap =
-        [](const int idx, const int nx, const int ny, const int nz, const int tnx, const int tny, const int tnz)
-    {
-        const int iz = idx % nz;
-        const int iy = (idx / nz) % ny;
-        const int ix = idx / (ny * nz);
-        const int hx = ix >= nx / 2 + 1 ? ix - nx : ix;
-        const int hy = iy >= ny / 2 + 1 ? iy - ny : iy;
-        const int hz = iz >= nz / 2 + 1 ? iz - nz : iz;
-        const int tx = hx < 0 ? hx + tnx : hx;
-        const int ty = hy < 0 ? hy + tny : hy;
-        const int tz = hz < 0 ? hz + tnz : hz;
-        return tz + ty * tnz + tx * tny * tnz;
-    };
-
-    // rho map: rhopw_dev_ G-vectors (box = wfcpw/rhopw grid) -> small box
-    const int npw_rho = rhopw_dev_->npw;
-    std::vector<int> host_map(npw_rho);
-    std::vector<int> host_ig2ixyz(npw_rho);
-    if (rhopw_dev_->ig2ixyz_gpu != nullptr)
-    {
-        syncmem_int_d2h_op()(host_ig2ixyz.data(), rhopw_dev_->ig2ixyz_gpu, npw_rho);
-    }
-    else
-    {
-        // host basis without ig2ixyz: rebuild the big-box index from the
-        // Miller indices (gdirect holds integer values as doubles)
-        for (int ig = 0; ig < npw_rho; ig++)
-        {
-            const int hx = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].x));
-            const int hy = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].y));
-            const int hz = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].z));
-            const int ix = hx < 0 ? hx + wfcpw->nx : hx;
-            const int iy = hy < 0 ? hy + wfcpw->ny : hy;
-            const int iz = hz < 0 ? hz + wfcpw->nz : hz;
-            host_ig2ixyz[ig] = iz + iy * wfcpw->nz + ix * wfcpw->ny * wfcpw->nz;
-        }
-    }
-    for (int ig = 0; ig < npw_rho; ig++)
-    {
-        host_map[ig] = remap(host_ig2ixyz[ig], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
-    }
-    resmem_int_op()(sg_map_rho, npw_rho);
-    syncmem_int_h2d_op()(sg_map_rho, host_map.data(), npw_rho);
-
-    // wfc map: (G+k) components of every k-point -> small box
-    const int n_tot = wfcpw->npwk_max * wfcpw->nks;
-    host_map.resize(n_tot);
-    if (!wfcpw->ig2ixyz_k_cpu.empty())
-    {
-        for (int ik = 0; ik < wfcpw->nks; ++ik)
-        {
-            for (int ig = 0; ig < wfcpw->npwk[ik]; ++ig)
-            {
-                const int i = ik * wfcpw->npwk_max + ig;
-                host_map[i] = remap(wfcpw->ig2ixyz_k_cpu[i], wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny, sg_nz);
-            }
-        }
-    }
-    else
-    {
-        // host basis without ig2ixyz_k_cpu: same construction as
-        // PW_Basis_K::get_ig2ixyz_k, from the stick decomposition (the small
-        // grid requires a local box, so all sticks are on this rank)
-        for (int ik = 0; ik < wfcpw->nks; ik++)
-        {
-            for (int igl = 0; igl < wfcpw->npwk[ik]; igl++)
-            {
-                const int isz = wfcpw->igl2isz_k[igl + ik * wfcpw->npwk_max];
-                const int iz = isz % wfcpw->nz;
-                const int is = isz / wfcpw->nz;
-                const int ixy = wfcpw->is2fftixy[is];
-                const int iy = ixy % wfcpw->ny;
-                const int ix = ixy / wfcpw->ny;
-                host_map[igl + ik * wfcpw->npwk_max] = remap(
-                    iz + iy * wfcpw->nz + ix * wfcpw->ny * wfcpw->nz, wfcpw->nx, wfcpw->ny, wfcpw->nz, sg_nx, sg_ny,
-                    sg_nz);
-            }
-        }
-    }
-    resmem_int_op()(sg_map_wfc, n_tot);
-    syncmem_int_h2d_op()(sg_map_wfc, host_map.data(), n_tot);
-
     exx_sg_ok = true;
     if (my_rank_ == 0)
     {
@@ -1023,42 +922,43 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::setup_full_grid_maps() const
+void OperatorEXXPW<T, Device>::setup_grid_maps() const
 {
-    // host-built full-box maps for the CPU batched path when the small grid
-    // is not active; same sources as in setup_exx_small_grid
-    const int npw_rho = rhopw_dev_->npw;
-    std::vector<int> host_map(npw_rho);
-    for (int ig = 0; ig < npw_rho; ig++)
+    const int nx = exx_sg_ok ? sg_nx : wfcpw->nx;
+    const int ny = exx_sg_ok ? sg_ny : wfcpw->ny;
+    const int nz = exx_sg_ok ? sg_nz : wfcpw->nz;
+    ct::Tensor rho(ct::DataType::DT_INT, {rhopw_dev_->npw});
+    int *map = rho.data<int>();
+    for (int ig = 0; ig < rhopw_dev_->npw; ++ig)
     {
-        const int hx = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].x));
-        const int hy = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].y));
-        const int hz = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig].z));
-        const int ix = hx < 0 ? hx + wfcpw->nx : hx;
-        const int iy = hy < 0 ? hy + wfcpw->ny : hy;
-        const int iz = hz < 0 ? hz + wfcpw->nz : hz;
-        host_map[ig] = iz + iy * wfcpw->nz + ix * wfcpw->ny * wfcpw->nz;
+        map[ig] = exx_grid::box_index(rhopw_dev_->gdirect[ig], nx, ny, nz);
     }
-    resmem_int_op()(full_map_rho, npw_rho);
-    syncmem_int_h2d_op()(full_map_rho, host_map.data(), npw_rho);
+    rho_map_ = device_ == ct::DeviceType::CpuDevice ? std::move(rho) : rho.to_device<ct_Device>();
 
-    const int n_tot = wfcpw->npwk_max * wfcpw->nks;
-    host_map.resize(n_tot);
-    for (int ik = 0; ik < wfcpw->nks; ik++)
+    target_map_ = build_wfc_map(*wfcpw, nx, ny, nz);
+    if (source_basis_ != wfcpw)
     {
-        for (int igl = 0; igl < wfcpw->npwk[ik]; igl++)
+        source_map_ = build_wfc_map(*source_basis_, nx, ny, nz);
+    }
+}
+
+template <typename T, typename Device>
+ct::Tensor OperatorEXXPW<T, Device>::build_wfc_map(
+    const ModulePW::PW_Basis_K &basis,
+    int nx,
+    int ny,
+    int nz) const
+{
+    ct::Tensor host(ct::DataType::DT_INT, {basis.nks, basis.npwk_max});
+    int *indices = host.data<int>();
+    for (int ik = 0; ik < basis.nks; ++ik)
+    {
+        for (int ig = 0; ig < basis.npwk[ik]; ++ig)
         {
-            const int isz = wfcpw->igl2isz_k[igl + ik * wfcpw->npwk_max];
-            const int iz = isz % wfcpw->nz;
-            const int is = isz / wfcpw->nz;
-            const int ixy = wfcpw->is2fftixy[is];
-            const int iy = ixy % wfcpw->ny;
-            const int ix = ixy / wfcpw->ny;
-            host_map[igl + ik * wfcpw->npwk_max] = iz + iy * wfcpw->nz + ix * wfcpw->ny * wfcpw->nz;
+            indices[ik * basis.npwk_max + ig] = exx_grid::box_index(basis.getgdirect(ik, ig), nx, ny, nz);
         }
     }
-    resmem_int_op()(full_map_wfc, n_tot);
-    syncmem_int_h2d_op()(full_map_wfc, host_map.data(), n_tot);
+    return device_ == ct::DeviceType::CpuDevice ? std::move(host) : host.to_device<ct_Device>();
 }
 
 template <typename T, typename Device>

@@ -52,7 +52,9 @@ Each exchange update restarts the electronic iteration count. NSCF reads `# Iter
 
 The source SCF setting `out_freq_ion` in `INPUT.info` determines whether wavefunction filenames in `PSI/` include step numbers. If this setting is unavailable, exactly one of the two filenames must exist for the first source k point. NSCF uses that naming scheme for all source points.
 
-PW screened hybrid NSCF supports `nspin 1`, `2` and `4` on CPU and CUDA. For SOC, set `nspin 4` and `lspinorb 1` in both runs. The source SCF may use ACE and multiple k-point pools. The NSCF run requires `exxace false`, `kpar 1`, `bndpar 1` and `exx_gamma_extra false`. Keep forces and stress disabled.
+PW screened hybrid NSCF supports `nspin 1`, `2` and `4` on CPU and CUDA. For SOC, set `nspin 4` and `lspinorb 1` in both runs. The source SCF may use ACE and multiple k-point pools. The NSCF run requires `exxace false`, `bndpar 1` and `exx_gamma_extra false`. Keep forces and stress disabled.
+
+Use `kpar` to distribute the target k points across pools independently of the source SCF. Each pool stores a complete copy of the frozen source. With one MPI process per pool, ABACUS can use batched FFTs and a smaller exchange grid.
 
 Set `symmetry -1`: input `0` is accepted but PW EXX resets it to `-1` at runtime.
 

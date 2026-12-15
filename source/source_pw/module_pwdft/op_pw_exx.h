@@ -66,11 +66,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Update the frozen source and rebuild ACE. Pass nullptr to skip the unscaled source exchange energy.
     void update_source(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, double *exx);
 
-    //! Install a frozen NSCF source and take ownership of its independent basis and k points.
+    //! Take ownership of the frozen NSCF orbitals, basis, k points and occupations.
     void set_source(
         std::unique_ptr<ModulePW::PW_Basis_K> source_basis,
         std::unique_ptr<K_Vectors> source_points,
-        const psi::Psi<T, Device> &source_psi,
+        ct::Tensor &&source_psi,
         ModuleBase::matrix source_weights);
 
   private:
@@ -136,8 +136,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Collect the source coordinates and compute the zero-mode corrections together.
     void init_source_grid();
 
-    //! Check the source layout and copy all bands into operator-owned storage.
+    //! Copy SCF orbitals before the eigensolver updates them.
     void copy_source_psi(const psi::Psi<T, Device> &source_psi);
+
+    //! Zero the unused plane-wave coefficients of each source spin component.
+    void zero_source_pad();
 
     //! Build ACE projectors and optionally compute the exchange energy from the diagonal of M.
     void construct_ace(double *exx);
@@ -221,11 +224,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Physical bands per FFT batch. Distributed transforms process one band at a time.
     int exx_band_chunk(const int nbands) const;
     int exx_grid_size() const { return exx_sg_ok ? sg_nxyz : wfcpw->nrxx; }
-    // G-vector -> active FFT box index maps, hiding the grid choice: the
-    // small-grid maps when exx_sg_ok, the basis's own ig2ixyz arrays on CUDA,
-    // and the host-built full-box maps (full_map_*) on CPU otherwise
+    //! Maps into the local FFT box. CUDA full grids reuse the basis maps.
     const int *active_map_rho() const;
-    const int *active_map_wfc(const int ik) const;
+    const int *active_map_wfc(const ModulePW::PW_Basis_K &basis, int ik) const;
     //! Cache both components of all targets on the active grid.
     void cache_targets(
         const int ik,
@@ -274,16 +275,20 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // Available on CPU and CUDA; on ROCm the GPU path keeps the full grid
     // (exx_sg_ok stays false there).
     void setup_exx_small_grid() const;
-    // host-built full-box maps for the batched path on CPU when the small
-    // grid is not active (the GPU bases own these as ig2ixyz*)
-    void setup_full_grid_maps() const;
+    //! Map the retained exchange and orbital Miller indices to the selected box.
+    void setup_grid_maps() const;
+    //! Build the orbital map for one basis on the active FFT grid.
+    ct::Tensor build_wfc_map(
+        const ModulePW::PW_Basis_K &basis,
+        int nx,
+        int ny,
+        int nz) const;
     mutable bool exx_sg_init = false;
     mutable bool exx_sg_ok = false;
     mutable int sg_nx = 0, sg_ny = 0, sg_nz = 0, sg_nxyz = 0;
-    mutable int *sg_map_rho = nullptr;   // exchange G-vector ig -> small box index [rhopw_dev_->npw]
-    mutable int *sg_map_wfc = nullptr;   // wfcpw (G+k) ig -> small box index [npwk_max * nks]
-    mutable int *full_map_rho = nullptr; // exchange G-vector ig -> full box index (CPU only)
-    mutable int *full_map_wfc = nullptr; // wfcpw (G+k) ig -> full box index (CPU only)
+    mutable ct::Tensor rho_map_{ct::DataType::DT_INT, device_, {0}};
+    mutable ct::Tensor target_map_{ct::DataType::DT_INT, device_, {0}};
+    mutable ct::Tensor source_map_{ct::DataType::DT_INT, device_, {0}}; //!< Only for a distinct source basis.
 
     //! The grid is fixed for the operator's lifetime, so only the batch width varies.
     mutable std::map<int, void *> fft_plans_;
@@ -308,10 +313,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     using resmem_real_op = base_device::memory::resize_memory_op<Real, Device>;
     using delmem_real_op = base_device::memory::delete_memory_op<Real, Device>;
     using gemm_complex_op = ModuleBase::gemm_op<T, Device>;
-    using resmem_int_op = base_device::memory::resize_memory_op<int, Device>;
-    using delmem_int_op = base_device::memory::delete_memory_op<int, Device>;
-    using syncmem_int_h2d_op = base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>;
-    using syncmem_int_d2h_op = base_device::memory::synchronize_memory_op<int, base_device::DEVICE_CPU, Device>;
     using lapack_potrf = container::kernels::lapack_potrf<T, ct_Device>;
     using lapack_trtri = container::kernels::lapack_trtri<T, ct_Device>;
 

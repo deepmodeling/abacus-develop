@@ -495,23 +495,21 @@ void cal_exx_divs(
     const int nq_local = source_points.get_nks() / spin_mult;
     const double spin_deg = nspin == 1 ? 2.0 : 1.0;
     std::vector<double> weights(nq, 0.0);
-#ifdef __MPI
-    const int my_pool = source_points.para_k.my_pool;
-    if (my_rank == source_points.para_k.get_startpro_pool(my_pool))
+    // A frozen source already contains the full q mesh in every target pool.
+    const Parallel_Kpoints &pools = source_points.para_k;
+    const bool distributed = pools.kpar > 1;
+    if (!distributed || my_rank == pools.get_startpro_pool(pools.my_pool))
     {
-        const int start = source_points.para_k.startk_pool[my_pool];
+        const int start = distributed ? pools.startk_pool[pools.my_pool] : 0;
         for (int iq = 0; iq < nq_local; ++iq)
         {
             weights[start + iq] = source_points.wk[iq] / spin_deg;
         }
     }
-    Parallel_Reduce::reduce_all(weights.data(), nq);
-#else
-    for (int iq = 0; iq < nq_local; ++iq)
+    if (distributed)
     {
-        weights[iq] = source_points.wk[iq] / spin_deg;
+        Parallel_Reduce::reduce_all(weights.data(), nq);
     }
-#endif
     fock_div->assign(target_basis.nks, std::vector<double>());
     erfc_div->assign(target_basis.nks, std::vector<double>());
     for (const CoulombParam::value_type &component : coulomb_param)
