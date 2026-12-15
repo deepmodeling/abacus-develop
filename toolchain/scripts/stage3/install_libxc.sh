@@ -46,8 +46,8 @@ case "$with_libxc" in
   __INSTALL__)
     echo "==================== Installing LIBXC ===================="
     pkg_install_dir="${INSTALLDIR}/libxc-${libxc_ver}"
-    # Build one variant per installation. Libxc 7.0 lacks the host/device API.
-    libxc_options=(-DBUILD_SHARED_LIBS=OFF)
+    # Keep the CPU defaults. Libxc 7.0 lacks the host/device API.
+    libxc_options=()
     if [[ "$ENABLE_CUDA" == "__TRUE__" && "$libxc_ver" == "$libxc_main_ver" ]]; then
       libxc_options=(-DBUILD_SHARED_LIBS=ON -DENABLE_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${ARCH_NUM}")
     fi
@@ -72,14 +72,14 @@ case "$with_libxc" in
       cmake \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=${pkg_install_dir} \
-        -DMAXORDER=3 \
+        -DBUILD_SHARED_LIBS=ON \
         -DCMAKE_INSTALL_LIBDIR=lib \
+        "${libxc_options[@]}" \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DENABLE_FORTRAN=ON \
         -DENABLE_PYTHON=OFF \
-        "${libxc_options[@]}" \
         -DBUILD_TESTING=OFF .. \
-        > configure.log 2>&1 || { tail -n "${LOG_LINES}" configure.log; exit 1; }
+        > configure.log 2>&1 || tail -n ${LOG_LINES} configure.log
       make -j "$(get_nprocs)" > make.log 2>&1 || { tail -n "${LOG_LINES}" make.log; exit 1; }
       make install > install.log 2>&1 || { tail -n "${LOG_LINES}" install.log; exit 1; }
       cd ../..

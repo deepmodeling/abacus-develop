@@ -203,7 +203,7 @@ Mix online and offline packages as needed - the toolchain automatically detects 
 | ScaLAPACK | 2.2.3 / 2.2.1 | Parallel linear algebra | BSD-3-Clause | Install |
 | **Scientific Libraries** |||||
 | FFTW | 3.3.11 / 3.3.10 | Fast Fourier Transform | GPL-2.0-or-later | Install |
-| LibXC | 7.2.1 / 7.0.0 | Exchange-correlation | MPL-2.0 | Install |
+| LibXC | 7.0.0 / 6.2.2 | Exchange-correlation | MPL-2.0 | Install |
 | ELPA | 2026.02.001 / 2024.05.001 | Eigenvalue solver | LGPL-3.0-only | Install |
 | **Advanced Features** |||||
 | Cereal | pinned commit | C++ Serialization | BSD | Install |
@@ -247,7 +247,7 @@ CMAKE_VERSION="main"        # main=3.31.7, alt=3.30.5
 OPENMPI_VERSION="main"      # main=5.0.10, alt=4.1.8
 OPENBLAS_VERSION="main"     # main=0.3.33, alt=0.3.30
 ELPA_VERSION="main"         # main=2026.02.001, alt=2024.05.001
-LIBXC_VERSION="main"        # main=7.2.1, alt=7.0.0
+LIBXC_VERSION="main"        # main=7.0.0, alt=6.2.2
 SCALAPACK_VERSION="main"    # main=2.2.3, alt=2.2.1
 # Optional Libraries
 LIBTORCH_VERSION="main"     # main=2.1.2, alt=1.12.1 (use alt for older GLIBC)
@@ -293,11 +293,10 @@ cmake -B $BUILD_DIR \
     # ... other options
 ```
 
-#### Libxc on GPUs
+#### Libxc on NVIDIA GPUs
 
-The toolchain builds one Libxc variant per version under `install/libxc-<version>`.
-The default release supports CPU and CUDA builds. The alternate 7.0.0
-release stays CPU-only. For a V100, run from the toolchain directory:
+Use the default Libxc release for CUDA. The alternate release stays CPU-only.
+For a V100, run from the toolchain directory:
 
 ```bash
 ./toolchain_gnu.sh --enable-cuda --gpu-ver=70
