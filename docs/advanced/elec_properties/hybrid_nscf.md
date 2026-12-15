@@ -1,78 +1,66 @@
 # PW screened hybrid NSCF
 
-Hybrid NSCF reads the charge density, binary `wfk*_pw.dat` wavefunctions and
-weighted occupations in `eig_occ.txt` from a converged SCF calculation. It keeps
-that source fixed while solving a new K-point list or additional target bands.
-No new file format is required.
+Hybrid NSCF reads the charge density, binary `wfk*_pw.dat` wavefunctions and weighted occupations in `eig_occ.txt` from a converged SCF calculation. It keeps that source fixed while solving a new K-point list or additional target bands.
 
 ## SCF
 
-Use a complete, uniformly weighted source mesh and:
+Use the full source mesh. For example, use the following settings.
 
 ```text
-calculation scf
-suffix hybrid
-basis_type pw
-dft_functional HSE
-smearing_method fixed
-symmetry -1
-kpar 1
-bndpar 1
-exxace false
-exx_gamma_extra false
-out_chg 1
-out_wfc_pw 2
-out_freq_ion 0
-cal_force 0
-cal_stress 0
+calculation       scf
+suffix            hybrid
+basis_type        pw
+dft_functional    HSE
+smearing_method   fixed
+symmetry          -1
+kpar              1
+bndpar            1
+exxace            false
+exx_gamma_extra   false
+out_chg           1
+out_wfc_pw        2
+out_freq_ion      0
+cal_force         0
+cal_stress        0
 ```
 
 ## NSCF
 
-Keep the same structure, pseudopotentials and cutoffs. In a separate output
-directory, retain the shared settings above, replace `KPT` with the target
-points, and change:
+Keep the same structure, pseudopotentials, spin settings, cutoffs and `suffix`. Run NSCF in a separate working directory so it can read the binary `<suffix>-CHARGE-DENSITY.restart` from the SCF directory. Replace `KPT` with the target points and change the following settings.
 
 ```text
-calculation nscf
-read_file_dir ../scf/OUT.hybrid
-init_wfc random
-nbands 20
-out_band 1
-out_wfc_pw 0
-out_chg 0
+calculation       nscf
+read_file_dir     ../scf/OUT.hybrid
+init_wfc          random
+nbands            20
+out_band          1
+out_wfc_pw        0
+out_chg           0
 ```
 
 ### Source file discovery
 
-`read_file_dir` may point to an output directory produced with any
-`out_app_flag`; the source files do not have to be renamed. Fixed names take
-precedence:
+NSCF reads the occupations from `eig_occ.txt` or, if absent, the latest numbered `eig_occg{step}.txt` in `read_file_dir`. The wavefunctions must come from the same SCF step.
 
-| Source directory content | File used |
+| SCF output | Wavefunctions |
 |---|---|
-| `eig_occ.txt`, `wfk*_pw.dat` | The fixed names (modes 0 and 1) |
-| Only numbered names | The latest written ionic step `g{step}`, and within it the latest electronic iteration `e{iter}`, for wavefunctions |
+| `out_app_flag 0` or `1` | Fixed names in `read_file_dir`. Each file must contain a single frame. |
+| `out_app_flag 2`, `out_freq_ion 0` | Fixed names in `PSI/`. |
+| `out_app_flag 2`, positive `out_freq_ion` | Files in `PSI/` with the ionic step and the final electronic iteration recorded in the occupation file. |
 
-When fixed names are absent, occupations are searched in `read_file_dir` and
-wavefunctions in `read_file_dir` followed by its `PSI/` subdirectory, which is
-where `out_app_flag 2` stores them. For a multi-step source the last written
-step is selected automatically; use a single-step SCF source when a specific
-snapshot is required. A fixed-name file produced with `out_app_flag 1` must
-contain a single SCF snapshot, since appended multi-frame files are rejected.
+Each exchange update restarts the electronic iteration count. NSCF reads `# Iteration` from the numbered occupation file to identify the final iteration, even if an earlier exchange cycle ran for more iterations.
 
-Supports CPU/CUDA and `nspin 1/2`; use one MPI rank for CUDA. ACE, SOC,
-unscreened exchange, forces and stress are unsupported in this workflow.
+The source SCF setting `out_freq_ion` in `INPUT.info` determines whether wavefunction filenames in `PSI/` include step numbers. If this setting is unavailable, exactly one of the two filenames must exist for the first source k point. NSCF uses that naming scheme for all source points.
+
+PW screened hybrid NSCF supports `nspin 1`, `2` and `4` on CPU and CUDA. For SOC, set `nspin 4` and `lspinorb 1` in both runs. The source SCF may use ACE and multiple k-point pools. The NSCF run requires `exxace false`, `kpar 1`, `bndpar 1` and `exx_gamma_extra false`. Keep forces and stress disabled.
+
 Set `symmetry -1`: input `0` is accepted but PW EXX resets it to `-1` at runtime.
 
-HSE defaults to `exx_singularity_correction limits`, as in LCAO. Set `gygi` to
-retain the historical PW correction, which can produce jumps at source K points.
-Use matching SCF/NSCF settings for consistent bands. Do not use Methfessel-Paxton
-smearing (`mp`/`mp2`/`mp3`) for the source: it can write occupations outside
-`[0, k-point weight]`, which hybrid NSCF rejects; the non-negative schemes
-(`fixed`, `gauss`, `mv`, `fd`) are accepted. Configuration differences
-or missing `INPUT.info` produce warnings; missing or incompatible numerical
-source data produces an error.
+HSE defaults to `exx_singularity_correction limits`, as in LCAO. Set `gygi` to retain the historical PW correction, which can produce jumps at source K points.
+
+Use matching SCF/NSCF settings for consistent bands. Do not use Methfessel-Paxton smearing (`mp`/`mp2`/`mp3`) for the source: it can write occupations outside `[0, k-point weight]`, which hybrid NSCF rejects; the non-negative schemes (`fixed`, `gauss`, `mv`, `fd`) are accepted.
+
+Configuration differences or missing `INPUT.info` produce warnings; missing or incompatible numerical source data produces an error.
 
 ## Verification
 

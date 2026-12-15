@@ -480,7 +480,7 @@ void ESolver_KS::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
     {
         ModuleIO::write_eig_file(
             this->pelec->ekb, this->pelec->wg, this->kv, this->inp_->nbands, this->inp_->nspin,
-            PARAM.globalv.global_out_dir, istep, this->inp_->out_app_flag);
+            PARAM.globalv.global_out_dir, istep, this->inp_->out_app_flag, this->niter);
     }
 
     // 4) write band information to band.txt
