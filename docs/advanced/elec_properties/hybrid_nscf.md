@@ -1,6 +1,6 @@
 # PW screened hybrid NSCF
 
-Hybrid NSCF reads the charge density, binary `wfk*_pw.dat` wavefunctions and weighted occupations in `eig_occ.txt` from a converged SCF calculation. It keeps that source fixed while solving a new K-point list or additional target bands.
+Hybrid NSCF reads the charge density, binary `wfk*_pw.dat` wavefunctions and weighted occupations from a converged SCF calculation. It keeps that source fixed while solving a new K-point list or additional target bands.
 
 ## SCF
 
@@ -40,7 +40,7 @@ out_chg           0
 
 ### Source file discovery
 
-NSCF reads the occupations from `eig_occ.txt` or, if absent, the latest numbered `eig_occg{step}.txt` in `read_file_dir`. The wavefunctions must come from the same SCF step.
+NSCF uses `out_app_flag` from the source `INPUT.info` to select the occupation file in `read_file_dir`. Modes `0` and `1` require `eig_occ.txt`. Mode `2` requires exactly one `eig_occg{step}.txt`. If `out_app_flag` is unavailable, keep only one occupation file in the source directory. The charge density and wavefunctions must come from the same SCF step.
 
 | SCF output | Wavefunctions |
 |---|---|
@@ -60,9 +60,9 @@ Set `symmetry -1`: input `0` is accepted but PW EXX resets it to `-1` at runtime
 
 HSE defaults to `exx_singularity_correction limits`, as in LCAO. Set `gygi` to retain the historical PW correction, which can produce jumps at source K points.
 
-Use matching SCF/NSCF settings for consistent bands. Do not use Methfessel-Paxton smearing (`mp`/`mp2`/`mp3`) for the source: it can write occupations outside `[0, k-point weight]`, which hybrid NSCF rejects; the non-negative schemes (`fixed`, `gauss`, `mv`, `fd`) are accepted.
+NSCF keeps the weighted occupations as written by SCF. Keep the source `INPUT.info` so NSCF can identify the smearing method. Methfessel-Paxton smearing (`mp`, `mp2`) allows negative occupations and occupations above the k-point weight. Cold smearing (`mv`, `cold`, `marzari-vanderbilt`) allows only the latter. For other methods or a missing `smearing_method`, occupations must lie in `[0, k-point weight]`.
 
-Configuration differences or missing `INPUT.info` produce warnings; missing or incompatible numerical source data produces an error.
+NSCF warns about missing source settings and differences in exchange parameters. The calculation continues with the current NSCF settings. Missing, ambiguous or incompatible numerical source data stops the calculation.
 
 ## Verification
 

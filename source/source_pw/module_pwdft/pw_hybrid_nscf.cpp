@@ -133,9 +133,13 @@ bool source_parameter_matches(const std::string &key, std::string source_value, 
            std::abs(source_number - target_number) <= 5e-6 * scale;
 }
 
-// Check the exchange parameters and read the source output frequency in the same pass.
-// A standalone set of wavefunctions and occupations may omit INPUT.info.
-int check_source_input(const Input_para &inp, const std::string &readin_dir)
+// Read the source file layout and smearing while comparing the two Hamiltonians.
+void check_source_input(
+    const Input_para &inp,
+    const std::string &readin_dir,
+    int *out_app_flag,
+    int *out_freq_ion,
+    std::string *smearing)
 {
     std::map<std::string, std::string> expected;
     expected["dft_functional"] = inp.dft_functional;
@@ -160,7 +164,12 @@ int check_source_input(const Input_para &inp, const std::string &readin_dir)
     cutoff << inp.ecutexx;
     expected["ecutexx"] = cutoff.str();
     expected["exx_gamma_extra"] = inp.exx_gamma_extra ? "1" : "0";
-    int out_freq_ion = -1;
+    if (inp.nspin == 4)
+    {
+        expected["lspinorb"] = inp.lspinorb ? "1" : "0";
+        expected["noncolin"] = inp.noncolin ? "1" : "0";
+        expected["gga_grad"] = std::to_string(inp.gga_grad);
+    }
     std::ifstream input(readin_dir + "INPUT.info");
     std::string line;
     std::map<std::string, std::string> saved;
@@ -169,27 +178,33 @@ int check_source_input(const Input_para &inp, const std::string &readin_dir)
         std::istringstream record(line.substr(0, line.find('#')));
         std::string key;
         record >> key;
-        if (key == "out_freq_ion")
+        if (key == "out_app_flag")
         {
-            record >> out_freq_ion;
+            record >> *out_app_flag;
+        }
+        else if (key == "out_freq_ion")
+        {
+            record >> *out_freq_ion;
+        }
+        else if (key == "smearing_method")
+        {
+            record >> *smearing;
         }
         else if (expected.count(key))
         {
             std::getline(record, saved[key]);
         }
     }
-    for (const std::pair<const std::string, std::string> &item : expected)
+    if (saved.size() != expected.size() || *out_app_flag < 0 || *out_freq_ion < 0 || smearing->empty())
     {
-        if (!saved.count(item.first))
-        {
-            ModuleBase::WARNING(
-                "PW_Hybrid_NSCF",
-                "EXX source configuration is incomplete or unavailable in INPUT.info; "
-                "continuing with existing wavefunctions and eig_occ.txt. Verify the source SCF settings.");
-            break;
-        }
-        std::istringstream original(saved[item.first]);
-        std::istringstream current(item.second);
+        ModuleBase::WARNING(
+            "PW_Hybrid_NSCF", "EXX source configuration is incomplete or unavailable in INPUT.info. "
+                              "Verify the source SCF settings.");
+    }
+    for (const std::pair<const std::string, std::string> &item : saved)
+    {
+        std::istringstream original(item.second);
+        std::istringstream current(expected.at(item.first));
         std::string source_value;
         std::string target_value;
         bool mismatch = false;
@@ -217,12 +232,10 @@ int check_source_input(const Input_para &inp, const std::string &readin_dir)
         if (mismatch)
         {
             const std::string message = "EXX source configuration differs for " + item.first +
-                                        "; continuing with the frozen SCF source and current NSCF exchange settings. "
-                                        "Use matching settings for consistent SCF/NSCF bands.";
+                                        ". Continuing with the frozen SCF source and current NSCF settings.";
             ModuleBase::WARNING("PW_Hybrid_NSCF", message);
         }
     }
-    return out_freq_ion;
 }
 } // namespace
 
@@ -280,9 +293,12 @@ void prepare_exx_nscf(
     std::vector<ExxSourceHeader> headers;
     try
     {
-        const int source_freq = check_source_input(inp, readin_dir);
+        int source_mode = -1;
+        int source_freq = -1;
+        std::string smearing;
+        check_source_input(inp, readin_dir, &source_mode, &source_freq, &smearing);
         std::ifstream occupations;
-        const int step = open_exx_occ(readin_dir, &occupations);
+        const int step = open_exx_occ(readin_dir, source_mode, &occupations);
         const int iter = step > 0 ? read_occ_iter(occupations) : 0;
         const std::string dir = step > 0 ? readin_dir + "PSI/" : readin_dir;
         // Mode 2 with out_freq_ion=0 writes fixed wavefunction names in PSI/.
@@ -320,7 +336,7 @@ void prepare_exx_nscf(
             std::ifstream in(wfc_files.back(), std::ios::binary);
             headers.push_back(read_exx_source_header(in, npol));
         }
-        read_exx_source_occupations(occupations, headers, inp.nspin, source_weights);
+        read_exx_source_occupations(occupations, headers, inp.nspin, smearing, source_weights);
     }
     catch (const std::exception &error)
     {

@@ -25,15 +25,16 @@ struct ExxSourceHeader
 
 ExxSourceHeader read_exx_source_header(std::istream &in, int npol);
 
-// Read the existing, k-weighted occupation column without changing its format.
+//! Preserve the k-weighted occupations produced by the source SCF smearing.
 void read_exx_source_occupations(
     std::istream &in,
     const std::vector<ExxSourceHeader> &headers,
     int nspin,
+    const std::string &smearing,
     ModuleBase::matrix &weights);
 
-//! Open eig_occ.txt (step 0) or the numbered occupation file with the largest ionic step.
-int open_exx_occ(const std::string &directory, std::ifstream *in);
+//! Open the unique source occupation file. Return 0 for fixed names or the ionic step for numbered names.
+int open_exx_occ(const std::string &directory, int out_app_flag, std::ifstream *in);
 
 //! Read the final electronic iteration from the occupation file header.
 int read_occ_iter(std::istream &in);

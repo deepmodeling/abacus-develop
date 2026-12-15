@@ -70,6 +70,7 @@ void pw::read_exx_source_occupations(
     std::istream &in,
     const std::vector<ExxSourceHeader> &headers,
     int nspin,
+    const std::string &smearing,
     ModuleBase::matrix &weights)
 {
     const int spin_mult = nspin == 2 ? 2 : 1;
@@ -106,6 +107,9 @@ void pw::read_exx_source_occupations(
         throw std::runtime_error("Missing or incompatible EXX source eig_occ.txt");
     }
     weights.create(nks, nbands);
+    // Methfessel-Paxton can overshoot both limits. Cold smearing can overshoot only the upper one.
+    const bool mp = smearing == "mp" || smearing == "mp2";
+    const bool cold = smearing == "mv" || smearing == "cold" || smearing == "marzari-vanderbilt";
     double total_weight = 0.0;
     for (int iq = 0; iq < nks; ++iq)
     {
@@ -164,14 +168,11 @@ void pw::read_exx_source_occupations(
             {
                 throw std::runtime_error("Invalid EXX source occupation in eig_occ.txt");
             }
-            if (weights(iq, ib) < 0 || weights(iq, ib) > header.weight + 1e-10)
+            if (!mp && (weights(iq, ib) < 0 || (!cold && weights(iq, ib) > header.weight + 1e-10)))
             {
-                // The independent NSCF source file requires occupations in the physical range.
                 throw std::runtime_error(
-                    "EXX source eig_occ.txt occupation is outside [0, k-point weight]; "
-                    "Methfessel-Paxton smearing (mp/mp2/mp3) can produce such occupations, "
-                    "which hybrid NSCF does not support. Rerun the SCF source with "
-                    "smearing_method fixed, gauss, mv or fd");
+                    "Invalid EXX source occupation at k point " + std::to_string(iq + 1) + ", band " +
+                    std::to_string(ib + 1) + ". Check smearing_method in the source INPUT.info.");
             }
         }
     }
@@ -186,36 +187,52 @@ void pw::read_exx_source_occupations(
     }
 }
 
-int pw::open_exx_occ(const std::string &directory, std::ifstream *in)
+int pw::open_exx_occ(const std::string &directory, int out_app_flag, std::ifstream *in)
 {
-    in->open(directory + "eig_occ.txt");
-    if (in->is_open())
+    int selected = 0;
+    std::string filename;
+    if (out_app_flag == 0 || out_app_flag == 1)
     {
-        return 0;
+        filename = "eig_occ.txt";
     }
-
-    DIR *dir = opendir(directory.c_str());
-    if (dir == nullptr)
+    else
     {
-        throw std::runtime_error("Cannot open EXX source directory " + directory);
-    }
-    int latest = 0;
-    while (const dirent *entry = readdir(dir))
-    {
-        int step = 0;
-        if (std::sscanf(entry->d_name, "eig_occg%d", &step) == 1 && step > latest &&
-            entry->d_name == "eig_occg" + std::to_string(step) + ".txt")
+        DIR *dir = opendir(directory.c_str());
+        if (dir == nullptr)
         {
-            latest = step;
+            throw std::runtime_error("Cannot open EXX source directory " + directory);
+        }
+        while (const dirent *entry = readdir(dir))
+        {
+            int step = 0;
+            const std::string name = entry->d_name;
+            const bool fixed = out_app_flag < 0 && name == "eig_occ.txt";
+            if (!fixed && (std::sscanf(entry->d_name, "eig_occg%d", &step) != 1 || step <= 0 ||
+                              name != "eig_occg" + std::to_string(step) + ".txt"))
+            {
+                continue;
+            }
+            if (!filename.empty())
+            {
+                closedir(dir);
+                throw std::runtime_error(
+                    "Ambiguous EXX source occupations in " + directory + ". Keep only one source configuration.");
+            }
+            filename = name;
+            selected = step;
+        }
+        closedir(dir);
+        if (filename.empty())
+        {
+            throw std::runtime_error("Missing EXX source occupations in " + directory);
         }
     }
-    closedir(dir);
-    if (latest == 0)
+    in->open(directory + filename);
+    if (!in->is_open())
     {
-        throw std::runtime_error("Missing EXX source occupations in " + directory);
+        throw std::runtime_error("Cannot open EXX source occupations " + directory + filename);
     }
-    in->open(directory + "eig_occg" + std::to_string(latest) + ".txt");
-    return latest;
+    return selected;
 }
 
 int pw::read_occ_iter(std::istream &in)
