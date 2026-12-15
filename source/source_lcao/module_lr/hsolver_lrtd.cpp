@@ -11,6 +11,7 @@
 #include "source_lcao/module_lr/utils/lr_util_print.h"
 #include "source_base/module_container/ATen/core/tensor_map.h"
 #include "source_base/parallel_comm.h"
+#include "source_base/parallel_device.h"
 
 namespace LR
 {
@@ -85,17 +86,37 @@ namespace LR
                 std::vector<T> Amat_full = hm.matrix();
                 const int gdim = std::sqrt(Amat_full.size());
                 eigenvalue.resize(gdim);
-                if (hermitian) { LR_Util::diag_lapack(gdim, Amat_full.data(), eigenvalue.data()); }
-                else
+                // Matrix assembly is collective. Use one eigenbasis across the pool:
+                // independent LAPACK solves may rotate degenerate roots or change phases.
+                if (comm_info.rank == 0)
                 {
-                    std::vector<std::complex<double>> eig_complex(gdim);
-                    LR_Util::diag_lapack_nh(gdim, Amat_full.data(), eig_complex.data());
-                    print_eigs(eig_complex, "Right eigenvalues: of the non-Hermitian matrix: (Ry)", 1.0);
-                    for (int i = 0; i < gdim; i++) { eigenvalue[i] = eig_complex[i].real(); }
+                    if (hermitian)
+                    {
+                        LR_Util::diag_lapack(gdim, Amat_full.data(), eigenvalue.data());
+                    }
+                    else
+                    {
+                        std::vector<std::complex<double>> eig_complex(gdim);
+                        LR_Util::diag_lapack_nh(gdim, Amat_full.data(), eig_complex.data());
+                        print_eigs(eig_complex, "Right eigenvalues: of the non-Hermitian matrix: (Ry)", 1.0);
+                        for (int i = 0; i < gdim; ++i)
+                        {
+                            eigenvalue[i] = eig_complex[i].real();
+                        }
+                    }
                 }
-                bool openshell = std::is_same<THamilt, HamiltULR<T>>::value;
-                // copy eigenvectors
 #ifdef __MPI
+                if (comm_info.nproc > 1)
+                {
+                    // Keep the full spectrum for output, but distribute only the requested columns.
+                    Parallel_Common::bcast_data(eigenvalue.data(), gdim, comm_info.comm, 0);
+                    for (int ib = 0; ib < nband; ++ib)
+                    {
+                        T* column = Amat_full.data() + static_cast<std::size_t>(ib) * gdim;
+                        Parallel_Common::bcast_data(column, gdim, comm_info.comm, 0);
+                    }
+                }
+                const bool openshell = std::is_same<THamilt, HamiltULR<T>>::value;
                 LR_Util::global2local_X(psi, Amat_full.data(), nband, nk,
                                         nocc, nvirt, pX, openshell);
 #else

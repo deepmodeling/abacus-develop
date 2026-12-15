@@ -549,6 +549,7 @@ OBJS_HSOLVER=diago_cg.o\
     orthonormal.o\
     orthonormal_small.o\
     matrix_block_ops.o\
+    cublasmp_context.o\
     overlap_spectrum.o\
     hsolver_lcaopw.o\
     diago_iter_assist.o\

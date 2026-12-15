@@ -1,7 +1,7 @@
 #1.exe_dir
 #--------------------------------------------------------------------------------
-EXE_pw           /home/nic/wszhang/eclipse_project/mesia_dft/bin/ABACUS.mpi.1.0.0          
-EXE_orbital      /home/nic/wszhang/eclipse_project/mesia_dft/tools/SIAB_RC/1_Source_CXX11/SIA_s.exe 
+EXE_pw           /path/to/abacus
+EXE_orbital      /path/to/SIAB/SIA_s.exe
 #--------------------------------------------------------------------------------
 #( In this part, the direction of the two used exe is provided )
 
