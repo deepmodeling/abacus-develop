@@ -821,7 +821,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
 * True: Use the ACE method to calculate the Fock exchange operator.
 * False: Use the traditional method to calculate the Fock exchange operator.
 
-ACE relies on a negative semidefinite exchange operator. Negative occupations can violate this property and cause the Cholesky factorization to fail, so `smearing_method=mp` and `smearing_method=mp2` are incompatible with ACE.)";
+ACE requires a negative semidefinite exchange operator. Negative occupations can violate this condition, so `smearing_method=mp` and `smearing_method=mp2` are incompatible with ACE.)";
         item.default_value = "True";
         item.unit = "";
         item.set_availability("basis_type==pw");
