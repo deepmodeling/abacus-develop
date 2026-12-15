@@ -87,6 +87,8 @@ void ReadInput::item_deepks()
             "The frequency is independent of deepks_out_freq_elec; coincident samples are written once. "
             "Only the main SCF EXX outer loop determines this frequency. "
             "Electronic samples have both _eN and _exxN suffixes, with the outer-loop index starting from zero. "
+            "For deepks_pair=0, _exx0 may contain semilocal pre-convergence data before exact exchange is activated. "
+            "For deepks_pair=1, both requested functionals are evaluated at each sampled density, including _exx0. "
             "The overall converged state is written as final labels.";
         item.default_value = "0";
         item.unit = "";

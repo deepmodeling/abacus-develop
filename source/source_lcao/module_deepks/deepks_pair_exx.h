@@ -7,6 +7,8 @@
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_lcao/setup_exx.h"
 
+#include <string>
+
 namespace DeePKS_domain
 {
 // Independent exact exchange evaluation on the density used for paired labels.

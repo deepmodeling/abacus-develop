@@ -304,8 +304,12 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
         this->p_chgmix, hamilt_lcao, this->orb_, this->deepks, this->exx_nao, this->exx_info_, iter, istep,
         conv_esolver, this->scf_ene_thr);
 #ifdef __MLALGO
-    this->deepks.ld.pair_hr[0].reset();
-    this->deepks.ld.pair_hr[1].reset();
+    // A precision switch requires rebuilding the sampled density in double precision.
+    if (!conv_esolver || precision_switched)
+    {
+        this->deepks.ld.pair_hr[0].reset();
+        this->deepks.ld.pair_hr[1].reset();
+    }
 #endif
     ModuleBase::timer::end("ESolver_DoubleXC", "iter_finish");
 }
@@ -316,45 +320,49 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
     ModuleBase::TITLE("ESolver_DoubleXC", "after_scf");
     ModuleBase::timer::start("ESolver_DoubleXC", "after_scf");
 
-    // 1) sample the final electronic density and retain occupations and eigenvalues for force/stress
+    // 1) retain occupations and eigenvalues for force/stress
 #ifdef __MLALGO
-    this->deepks.ld.pair_dm.dm->get_dmk_vec() = this->dmat.dm->get_dmk_vec();
-    this->deepks.ld.pair_dm.dm->cal_dmr(-1);
-    {
-        const XC_Functional::ScopedType selection(this->kinetic_density_functional_);
-        // Keep rho and tau on the same normalization as the sampled DM.
-        const bool skip_normalization = true;
-        LCAO_domain::dm2rho(
-            this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
-            ucell.omega, skip_normalization);
-    }
-    module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
     this->pelec_pair_->ekb = this->pelec->ekb;
     this->pelec_pair_->wg = this->pelec->wg;
 
-    // 2) evaluate the two XC Hamiltonians and energies at the final density
-    const std::vector<double> cutoffs = this->orb_.cutoffs();
-    for (int side = 0; side < 2; ++side)
+    // 2) reuse the paired Hamiltonians and energies if the final step was sampled
+    if (!this->deepks.ld.pair_hr[0] || !this->deepks.ld.pair_hr[1])
     {
-        this->deepks.ld.pair_hr[side].reset(new hamilt::HContainer<double>(&this->pv));
-        hamilt::HContainer<double> *hr = this->deepks.ld.pair_hr[side].get();
-        const XC_Functional::ScopedType selection(this->functionals_[side]);
-#ifdef __EXX
-        this->pair_exx_[side].set_xc_parameters();
-#endif
-        this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
-        if (std::is_same<TK, double>::value)
+        this->deepks.ld.pair_dm.dm->get_dmk_vec() = this->dmat.dm->get_dmk_vec();
+        this->deepks.ld.pair_dm.dm->cal_dmr(-1);
         {
-            hr->fix_gamma();
+            const XC_Functional::ScopedType selection(this->kinetic_density_functional_);
+            // Keep rho and tau on the same normalization as the sampled DM.
+            const bool skip_normalization = true;
+            LCAO_domain::dm2rho(
+                this->deepks.ld.pair_dm.dm->get_dmr_vec(), this->inp_->nspin, &this->chr_pair_, this->inp_->nelec,
+                ucell.omega, skip_normalization);
         }
-        hamilt::Veff<hamilt::OperatorLCAO<TK, double>> xc_operator(
-            nullptr, this->kv.kvec_d, this->pelec_pair_->pot, hr, &ucell, cutoffs, &this->gd, this->inp_->nspin);
-        this->deepks.ld.pair_energy[side] = this->pelec_pair_->f_en.etxc - this->pelec_pair_->f_en.etxcc;
+        module_charge::symmetrize_rho(this->inp_->nspin, this->chr_pair_, this->pw_rho, ucell.symm);
+
+        const std::vector<double> cutoffs = this->orb_.cutoffs();
+        for (int side = 0; side < 2; ++side)
+        {
+            this->deepks.ld.pair_hr[side].reset(new hamilt::HContainer<double>(&this->pv));
+            hamilt::HContainer<double> *hr = this->deepks.ld.pair_hr[side].get();
+            const XC_Functional::ScopedType selection(this->functionals_[side]);
 #ifdef __EXX
-        this->deepks.ld.pair_energy[side] += this->pair_exx_[side].evaluate(
-            *this->deepks.ld.pair_dm.dm, ucell, this->kv, this->pv, this->inp_->nspin, *hr);
+            this->pair_exx_[side].set_xc_parameters();
 #endif
-        xc_operator.contributeHR();
+            this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
+            if (std::is_same<TK, double>::value)
+            {
+                hr->fix_gamma();
+            }
+            hamilt::Veff<hamilt::OperatorLCAO<TK, double>> xc_operator(
+                nullptr, this->kv.kvec_d, this->pelec_pair_->pot, hr, &ucell, cutoffs, &this->gd, this->inp_->nspin);
+            this->deepks.ld.pair_energy[side] = this->pelec_pair_->f_en.etxc - this->pelec_pair_->f_en.etxcc;
+#ifdef __EXX
+            this->deepks.ld.pair_energy[side] += this->pair_exx_[side].evaluate(
+                *this->deepks.ld.pair_dm.dm, ucell, this->kv, this->pv, this->inp_->nspin, *hr);
+#endif
+            xc_operator.contributeHR();
+        }
     }
 #endif
 
