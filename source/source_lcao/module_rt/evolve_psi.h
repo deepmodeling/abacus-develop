@@ -9,7 +9,7 @@
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
-#include "source_lcao/module_rt/kernels/cublasmp_context.h"
+#include "source_hsolver/kernels/cublasmp_context.h"
 
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
