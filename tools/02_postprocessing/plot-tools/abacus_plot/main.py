@@ -2,7 +2,7 @@
 Date: 2022-01-03 15:03:54
 LastEditors: jiyuyang
 LastEditTime: 2022-01-03 17:10:52
-Mail: jiyuyang@mail.ustc.edu.cn, 1041176461@qq.com
+Mail: jiyuyang@mail.ustc.edu.cn
 '''
 
 import argparse
