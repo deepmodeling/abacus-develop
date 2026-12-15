@@ -22,6 +22,7 @@
 #include "source_lcao/module_ri/mix_dmk_2d.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_lcao/module_ri/exx_lri_ewald_range.hpp"
 
 #include <RI/distribute/Distribute_Equally.h>
 #include <RI/global/Map_Operator-3.h>
@@ -172,7 +173,8 @@ void Exx_LRI<Tdata>::refresh_coulomb(
             const int evq_abfs_Lmax = this->abfs_Lmax_;
             object.evq.init(ucell, orb, this->mpi_comm, this->p_kv, this->lcaos, this->abfs,
                             settings_list.second.second, this->MGT, this->info.ccp_rmesh_times,
-                            this->info.kmesh_times, evq_abfs_Lmax);
+                            this->info.kmesh_times, evq_abfs_Lmax,
+                            ExxLriDetail::make_ewald_options<Tdata>(this->info, this->lcaos, this->abfs));
         }
     }
     this->coulomb_settings = settings;
@@ -871,24 +873,49 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
 
     this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, period);
 
-    const std::array<Tcell, Ndim> period_Vs
+    std::array<Tcell, Ndim> period_Vs
         = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->info.ccp_rmesh_times, ucell, orb_cutoff_);
-    const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
+    std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
         = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
+
+    // For the Ewald method the real-space range is selected by the tail check,
+    // and the bare Coulomb blocks are built with the same distribution.
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> ewald_bare;
+    const auto ewald_object = this->exx_objs.find(Conv_Coulomb_Pot_K::Coulomb_Method::Ewald);
+    if (ewald_object != this->exx_objs.end())
+    {
+        auto selected = ExxLriDetail::select_ewald_realspace_range<Tdata>(this->info,
+                                                                           ucell,
+                                                                           this->abfs,
+                                                                           atoms,
+                                                                           period_Vs,
+                                                                           this->mpi_comm,
+                                                                           ewald_object->second.cv,
+                                                                           ewald_object->second.evq);
+        period_Vs = selected.period;
+        list_As_Vs = std::move(selected.distribution);
+        ewald_bare = std::move(selected.bare_coulomb);
+    }
 
     for (const auto& settings_list : this->coulomb_settings)
     {
-        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_temp
-            = this->exx_objs[settings_list.first].cv.cal_Vs(
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_temp;
+        if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
+        {
+            Vs_temp = ewald_bare;
+        }
+        else
+        {
+            Vs_temp = this->exx_objs[settings_list.first].cv.cal_Vs(
                 ucell,
                 list_As_Vs.first,
                 list_As_Vs.second[0],
                 {{"writable_Vws", true}});
+        }
         this->exx_objs[settings_list.first].cv.Vws = LRI_CV_Tools::get_CVws(ucell, Vs_temp);
 
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
-            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs);
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for (const auto& param_list : settings_list.second.second)
             {

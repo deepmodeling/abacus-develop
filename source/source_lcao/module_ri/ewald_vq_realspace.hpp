@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <map>
 #include <vector>
+#include "ewald_tail_utils.h"
 
 template <typename Tdata>
 double Ewald_Vq<Tdata>::cal_V_Rcut(const int it0, const int it1)
@@ -33,7 +34,11 @@ double Ewald_Vq<Tdata>::get_Rcut_max(const int it0, const int it1)
 {
     double lcaos_rmax = this->lcaos_rcut.at(it0) * this->ccp_rmesh_times + this->lcaos_rcut.at(it1);
     double g_lcaos_rmax = this->g_lcaos_rcut.at(it0) * this->ccp_rmesh_times + this->g_lcaos_rcut.at(it1);
-    return std::min(lcaos_rmax, g_lcaos_rmax);
+    // The bare and the Gaussian products of the auxiliary basis end earlier
+    // than those of the local orbitals.
+    double abfs_rmax = this->abfs_rcut.at(it0) * this->ccp_rmesh_times + this->abfs_rcut.at(it1);
+    double g_abfs_rmax = this->g_abfs_ccp_rcut.at(it0) + this->g_abfs_ccp_rcut.at(it1);
+    return std::min({lcaos_rmax, g_lcaos_rmax, abfs_rmax, g_abfs_rmax});
 }
 
 template <typename Tdata>
@@ -67,10 +72,19 @@ auto Ewald_Vq<Tdata>::set_Vs_dVs_minus_gauss(const UnitCell& ucell,
             const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
             const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
 
-            const double Rcut = std::min(this->cal_V_Rcut(it0, it1), this->cal_V_Rcut(it1, it0));
+            // A block of the difference is missing when the bare block lies
+            // outside the range of the bare interaction.
+            const auto bare_blocks = Vs_dVs_in.find(iat0);
+            if (bare_blocks == Vs_dVs_in.end()) continue;
+            const auto bare_block = bare_blocks->second.find(list_A1[i1]);
+            if (bare_block == bare_blocks->second.end()) continue;
             const Abfs::Vector3_Order<double> R_delta
                 = -tau0 + tau1 + (RI_Util::array3_to_Vector3(cell1) * ucell.latvec);
-            if (R_delta.norm() * ucell.lat0 < Rcut)
+            const double Rcut = std::min(this->cal_V_Rcut(it0, it1), this->cal_V_Rcut(it1, it0));
+            // In the adaptive modes the real-space range is selected by the
+            // tail check, so no block is dropped by the cutoff here.
+            if (EwaldVqDetail::uses_adaptive_realspace_range(this->tail_mode_)
+                || R_delta.norm() * ucell.lat0 < Rcut)
             {
                 const size_t size0 = this->index_abfs[it0].count_size;
                 const size_t size1 = this->index_abfs[it1].count_size;
@@ -147,6 +161,7 @@ auto Ewald_Vq<Tdata>::cal_dVs(
     -> std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>
 {
     ModuleBase::TITLE("Ewald_Vq", "cal_dVs");
+    this->require_fixed_realspace_range_for_derivatives("cal_dVs");
     ModuleBase::timer::start("Ewald_Vq", "cal_dVs");
 
     std::map<TA, std::map<TAK, std::array<RI::Tensor<std::complex<double>>, Ndim>>> dVq

@@ -44,6 +44,9 @@ addtest(
 addtest(
   TARGET MODULE_RI_ewald_gamma_g0
   SOURCES test_ewald_gamma_g0.cpp)
+addtest(
+  TARGET MODULE_RI_ewald_tail_utils
+  SOURCES test_ewald_tail_utils.cpp)
 abacus_copy_test_files(support)
 
 addtest(

@@ -36,6 +36,7 @@ struct Exx_Info_RI
     double multip_moments_threshold = 1e-10;
     double exx_cs_inv_thr = -1;
 
+    double ewald_lambda = 1.0;
     int abfs_Lmax = 0;
 };
 
