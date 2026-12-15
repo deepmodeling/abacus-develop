@@ -76,7 +76,7 @@ OPENMPI_VERSION="main"   # main=5.0.10, alt=4.1.8
 MPICH_VERSION="main"     # main=5.0.1, alt=4.3.2
 OPENBLAS_VERSION="main"  # main=0.3.33, alt=0.3.30
 ELPA_VERSION="main"      # main=2026.02.001, alt=2024.05.001
-LIBXC_VERSION="main"     # main=7.0.0, alt=6.2.2
+LIBXC_VERSION="main"     # main/alt versions in scripts/package_versions.sh
 SCALAPACK_VERSION="main" # main=2.2.3, alt=2.2.1
 # Optional Libraries
 LIBTORCH_VERSION="main" # main=2.1.2, alt=1.12.1 (use alt for older GLIBC)

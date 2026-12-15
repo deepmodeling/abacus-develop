@@ -91,7 +91,7 @@ INTELMPI_CLASSIC="no" # Set to "yes" to use classic Intel MPI wrappers (mpiicc/m
 
 CMAKE_VERSION="main" # main=3.31.7, alt=3.30.5
 ELPA_VERSION="alt"   # main=2026.02.001, alt=2024.05.001 for intel oneapi<2024.2
-LIBXC_VERSION="main" # main=7.0.0, alt=6.2.2
+LIBXC_VERSION="main" # main/alt versions in scripts/package_versions.sh
 # Optional Libraries
 LIBTORCH_VERSION="main" # main=2.1.2, alt=1.12.1 (use alt for older GLIBC)
 # Note: main(2.1.2) version of LibTorch need glibc > 2.27

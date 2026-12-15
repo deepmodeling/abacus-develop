@@ -70,7 +70,7 @@ PACK_RUN_MODE="no" # Set to "yes" to enable pack-run mode
 CMAKE_VERSION="main"   # main=3.31.7, alt=3.30.5
 OPENMPI_VERSION="main" # main=5.0.10, alt=4.1.8
 ELPA_VERSION="main"    # main=2026.02.001, alt=2024.05.001
-LIBXC_VERSION="main"   # main=7.0.0, alt=6.2.2
+LIBXC_VERSION="main"   # main/alt versions in scripts/package_versions.sh
 # Optional Libraries
 LIBTORCH_VERSION="main" # main=2.1.2, alt=1.12.1 (use alt for older GLIBC)
 # Note: main(2.1.2) version of LibTorch need glibc > 2.27
