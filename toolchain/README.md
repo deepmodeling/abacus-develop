@@ -293,6 +293,25 @@ cmake -B $BUILD_DIR \
     # ... other options
 ```
 
+#### Libxc on NVIDIA GPUs
+
+From the toolchain directory, build the default Libxc with CUDA and pass
+the same compute capability to ABACUS (70 for V100, 80 for A100).
+
+```bash
+./toolchain_gnu.sh --enable-cuda --gpu-ver=70
+./build_abacus_gnu.sh
+```
+
+The Linux build scripts use the installed CUDA Libxc and enable
+`USE_CUDA` and `ENABLE_LIBXC_CUDA`. Each architecture gets a separate
+prefix, e.g. `install/libxc-7.2.1-cuda-sm70`. The alternate 7.0.0 release
+retains its CPU build. External Libxc installations are not changed.
+
+To evaluate supported Libxc LDA/GGA potentials on the GPU, set both
+`device gpu` and `device_xc gpu` in INPUT. The default for `device_xc`
+is `cpu`. See [Libxc support](../docs/advanced/install.md) for limitations.
+
 #### Multi-GPU with ELPA
 
 1. **Configure toolchain with CUDA:**

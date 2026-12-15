@@ -39,6 +39,7 @@ source "${INSTALLDIR}"/toolchain.env
 LIBXC_CFLAGS=""
 LIBXC_LDFLAGS=""
 LIBXC_LIBS=""
+libxc_cuda_arch=""
 ! [ -d "${BUILDDIR}" ] && mkdir -p "${BUILDDIR}"
 cd "${BUILDDIR}"
 
@@ -46,7 +47,17 @@ case "$with_libxc" in
   __INSTALL__)
     echo "==================== Installing LIBXC ===================="
     pkg_install_dir="${INSTALLDIR}/libxc-${libxc_ver}"
-    #pkg_install_dir="${HOME}/lib/libxc/${libxc_ver}-gcc8"
+    libxc_options=()
+    # The alternate 7.0.0 release lacks the host/device API used by ABACUS.
+    if [[ "$ENABLE_CUDA" == "__TRUE__" && "$libxc_ver" == "$libxc_main_ver" ]]; then
+      if [[ ! "${ARCH_NUM:-}" =~ ^[1-9][0-9]+$ ]]; then
+        echo "Libxc CUDA requires a GPU architecture (e.g. --gpu-ver=7.0)" >&2
+        exit 1
+      fi
+      libxc_cuda_arch="$ARCH_NUM"
+      pkg_install_dir+="-cuda-sm${libxc_cuda_arch}"
+      libxc_options+=(-DENABLE_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${libxc_cuda_arch}")
+    fi
     install_lock_file="${pkg_install_dir}/install_successful"
     if verify_checksums "${install_lock_file}"; then
       echo "libxc-${libxc_ver} is already installed, skipping it."
@@ -71,10 +82,11 @@ case "$with_libxc" in
         -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DENABLE_FORTRAN=ON \
         -DENABLE_PYTHON=OFF \
+        "${libxc_options[@]}" \
         -DBUILD_TESTING=OFF .. \
-        > configure.log 2>&1 || tail -n ${LOG_LINES} configure.log
-      make -j $(get_nprocs) > make.log 2>&1 || tail -n ${LOG_LINES} make.log
-      make install > install.log 2>&1 || tail -n ${LOG_LINES} install.log
+        > configure.log 2>&1 || { tail -n "${LOG_LINES}" configure.log; exit 1; }
+      make -j "$(get_nprocs)" > make.log 2>&1 || { tail -n "${LOG_LINES}" make.log; exit 1; }
+      make install > install.log 2>&1 || { tail -n "${LOG_LINES}" install.log; exit 1; }
       cd ../..
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage3/$(basename ${SCRIPT_NAME})"
     fi
@@ -124,6 +136,7 @@ export CP_CFLAGS="\${CP_CFLAGS} ${LIBXC_CFLAGS}"
 export CP_LDFLAGS="\${CP_LDFLAGS} ${LIBXC_LDFLAGS}"
 export CP_LIBS="${LIBXC_LIBS} \${CP_LIBS}"
 export LIBXC_ROOT="${pkg_install_dir}"
+export LIBXC_CUDA_ARCH="${libxc_cuda_arch}"
 EOF
   filter_setup "${BUILDDIR}/setup_libxc" $SETUPFILE
 fi
