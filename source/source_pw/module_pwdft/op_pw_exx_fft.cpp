@@ -434,7 +434,8 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
 
     // ecut_exx selects the exchange basis; products determine the FFT size.
     int shape[3] = {0, 0, 0};
-    exx_grid::grid_shape(*wfcpw, *source_basis_, *rhopw_dev_, source_points_->para_k.kpar > 1, shape);
+    const bool shared = source_points_->para_k.kpar > 1;
+    exx_grid::grid_shape(*wfcpw, *source_basis_, *rhopw_dev_, shared, shape);
     // The small grid must be strictly smaller than the wavefunction box:
     // psi_mq_real holds wfcpw->nrxx entries. Compare the box volumes.
     const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];

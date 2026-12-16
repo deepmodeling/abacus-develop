@@ -182,7 +182,12 @@ namespace
 std::string occ_dir()
 {
     std::string path = testing::TempDir() + "abacus-exx-XXXXXX";
-    return std::string(mkdtemp(&path[0])) + "/";
+    if (::mkdtemp(&path[0]) == nullptr)
+    {
+        throw std::runtime_error("Could not create EXX test directory");
+    }
+    path += '/';
+    return path;
 }
 } // namespace
 
