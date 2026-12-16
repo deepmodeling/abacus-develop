@@ -65,15 +65,15 @@ void DeePKS_domain::write_pair_property(
     {
         const std::string metric_name = property + "_metric";
         const std::string projection_name = property + "_projection";
-        const std::string metric_file = LCAO_deepks_io::get_filename(metric_name, directory, 1, -1, false);
-        const std::string projection_file = LCAO_deepks_io::get_filename(projection_name, directory, 1, -1, false);
+        const std::string metric_file = LCAO_deepks_io::get_filename(metric_name, directory, 1, -1, false, -1);
+        const std::string projection_file = LCAO_deepks_io::get_filename(projection_name, directory, 1, -1, false, -1);
         LCAO_deepks_io::save_tensor2npy<double>(metric_file, metric, rank, ofs_running);
         LCAO_deepks_io::save_tensor2npy<double>(projection_file, value, rank, ofs_running);
     }
     else
     {
         const std::string correction_name = property + "_delta";
-        const std::string correction_file = LCAO_deepks_io::get_filename(correction_name, directory, 1, -1, false);
+        const std::string correction_file = LCAO_deepks_io::get_filename(correction_name, directory, 1, -1, false, -1);
         LCAO_deepks_io::save_tensor2npy<double>(correction_file, value, rank, ofs_running);
     }
 }

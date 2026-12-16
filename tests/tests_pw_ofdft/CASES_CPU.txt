@@ -1,12 +1,15 @@
 # opt_cpn5 and opt_mpn_libxc_pbe require ENABLE_MLALGO=ON.
 # opt_mpn_libxc_pbe, opt_wt_libxc_pbe and md_nvt_wt_libxc_pbe
 # require ENABLE_LIBXC=ON.
+# opt_cpn5 and opt_mpn_libxc_pbe are temporarily commented out: no CPU CI
+# build enables ENABLE_MLALGO for this suite. Re-enable them once the ML KEDF
+# cases move to a dedicated suite built with ENABLE_MLALGO=ON.
 md_nvt_wt
 md_nvt_wt_libxc_pbe
-opt_cpn5
+# opt_cpn5
 opt_extwt
 opt_lkt
-opt_mpn_libxc_pbe
+# opt_mpn_libxc_pbe
 opt_out_elf_chg
 opt_tf
 opt_tf_plus
