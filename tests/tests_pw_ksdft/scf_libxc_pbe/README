@@ -1,0 +1,3 @@
+libxc PBE functional (XC_GGA_X_PBE+XC_GGA_C_PBE), symmetry=1
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=5, ks_solver=cg, dft_functional=XC_GGA_X_PBE+XC_GGA_C_PBE, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

@@ -1,0 +1,3 @@
+PW neutral water with SCCS (water-neutral preset) and 0D PCC, ecutwfc 20 and ecutrho 240
+System H; calculation=scf, basis_type=pw, ecutwfc=20, ks_solver=cg.
+Files - refs: result.ref.

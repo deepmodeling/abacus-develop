@@ -51,8 +51,8 @@ std::string build_stru_header(
 bool need_orbital(const Input_para &inp);
 
 /**
- * @brief Write one structure file in STRU (out_stru == 1) or CIF
- *        (out_stru == 2) format.
+ * @brief Write one structure file in STRU (out_stru[0] == 1) or CIF
+ *        (out_stru[0] == 2) format.
  *
  * @param ucell Unit cell to write.
  * @param inp Input parameters (nspin, out_mul, calculation).

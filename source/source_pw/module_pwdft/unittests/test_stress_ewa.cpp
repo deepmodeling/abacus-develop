@@ -523,7 +523,7 @@ TEST_F(StressEwaTest, EnergyStrainDerivativeInSixDirections)
 
 TEST_F(StressEwaTest, Bspline10CoarseGridEnergyStrainDerivative)
 {
-    // Match tests/03_NAO_multik/scf_bspline: As/Ga, 80 Ry charge cutoff,
+    // Match tests/tests_basic_nao_multik/scf_bspline: As/Ga, 80 Ry charge cutoff,
     // a 15^3 FFT grid and order-10 interpolation. Here the difference from
     // direct atomic phases is large enough to catch a mismatched stress path.
     const ModuleBase::Matrix3 lattice;

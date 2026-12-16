@@ -1,0 +1,3 @@
+Test TF + 1/9 vW KEDF (of_kinetic=tf+, of_vw_weight=1/9); checks energy, force and stress.
+System Al1 (1 atom); calc=scf, symmetry=1, of_method=tn, ecutwfc=20, Gamma 1x1x1.
+Files - refs: result.ref.

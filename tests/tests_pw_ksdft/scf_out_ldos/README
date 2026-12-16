@@ -1,0 +1,3 @@
+Test out_ldos=1: local density of states cube output from a PW SCF run on Si.
+System Si14 cluster; calc=scf, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss.
+Files - refs: ldos.cube.ref, result.ref.

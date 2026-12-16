@@ -1,7 +1,8 @@
-#include "source_base/constants.h"
-#include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+#include "source_base/constants.h"
+#include "source_base/tool_quit.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_lcao/module_dftu/dftu_dc_check.h"
 #include <iomanip>
 #include <limits>
@@ -25,37 +26,13 @@ void ReadInput::item_exx()
         {
             para.input.exx_fock_alpha = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) 
+        item.reset_value = [](const Input_Item &item, Parameter &para)
         {
-            if (para.input.exx_fock_alpha.size()==1 && para.input.exx_fock_alpha[0]=="default")
+            if (para.input.exx_fock_alpha.size() == 1 && para.input.exx_fock_alpha[0] == "default")
             {
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hf" ||
-                    dft_functional_lower == "lc_pbe" || dft_functional_lower == "lc_wpbe" ||
-                    dft_functional_lower == "lrc_wpbe" || dft_functional_lower == "lrc_wpbeh" ||
-                    dft_functional_lower == "muller" || dft_functional_lower == "power"      // added by jghan 2024-07-06
-                    || dft_functional_lower == "wp22" )
-                {
-                    para.input.exx_fock_alpha = {"1"};
-                }
-                else if (dft_functional_lower == "pbe0" || dft_functional_lower == "scan0")
-                {
-                    para.input.exx_fock_alpha = {"0.25"};
-                }
-                else if (dft_functional_lower == "b3lyp")
-                {
-                    para.input.exx_fock_alpha = {"0.2"};
-                }
-                else if (dft_functional_lower == "cam_pbeh")
-                {
-                    para.input.exx_fock_alpha = {"0.2"};
-                }
-                else
-                {   // no exx in scf, but will change to non-zero in postprocess like rpa
-                    para.input.exx_fock_alpha = {};
-                }
+                const ExxFunctionalDefaults defaults =
+                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                para.input.exx_fock_alpha = defaults.fock_alpha;
             }
         };
         sync_stringvec(input.exx_fock_alpha, para.input.exx_fock_alpha.size(), "");
@@ -90,38 +67,13 @@ void ReadInput::item_exx()
         {
             para.input.exx_erfc_alpha = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) 
+        item.reset_value = [](const Input_Item &item, Parameter &para)
         {
-            if (para.input.exx_erfc_alpha.size()==1 &&  para.input.exx_erfc_alpha[0]=="default")
+            if (para.input.exx_erfc_alpha.size() == 1 && para.input.exx_erfc_alpha[0] == "default")
             {
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hse")
-                {
-                    para.input.exx_erfc_alpha = {"0.25"};
-                }
-                else if (dft_functional_lower == "lrc_wpbeh")
-                {
-                    para.input.exx_erfc_alpha = {"-0.8"};
-                }
-                else if (dft_functional_lower == "cam_pbeh")
-                {
-                    para.input.exx_erfc_alpha = {"0.8"};
-                }
-                else if (dft_functional_lower == "cwp22")
-                {
-                    para.input.exx_erfc_alpha = {"1"};
-                }
-                else if (dft_functional_lower == "lc_pbe" || dft_functional_lower == "lc_wpbe" ||
-                    dft_functional_lower == "lrc_wpbe" || dft_functional_lower == "wp22")
-                {
-                    para.input.exx_erfc_alpha = {"-1"};
-                }
-                else
-                { // no exx in scf, but will change to non-zero in postprocess like rpa
-                    para.input.exx_erfc_alpha = {};
-                }
+                const ExxFunctionalDefaults defaults =
+                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                para.input.exx_erfc_alpha = defaults.erfc_alpha;
             }
         };
         sync_stringvec(input.exx_erfc_alpha, para.input.exx_erfc_alpha.size(), "");
@@ -139,41 +91,13 @@ void ReadInput::item_exx()
         {
             para.input.exx_erfc_omega = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) 
+        item.reset_value = [](const Input_Item &item, Parameter &para)
         {
-            if (para.input.exx_erfc_omega.size()==1 &&  para.input.exx_erfc_omega[0]=="default")
+            if (para.input.exx_erfc_omega.size() == 1 && para.input.exx_erfc_omega[0] == "default")
             {
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hse" || dft_functional_lower == "cwp22" || dft_functional_lower == "wp22")
-                {
-                    para.input.exx_erfc_omega = {"0.11"};
-                }
-                else if (dft_functional_lower == "lc_pbe")
-                {
-                    para.input.exx_erfc_omega = {"0.33"};
-                }
-                else if (dft_functional_lower == "lc_wpbe")
-                {
-                    para.input.exx_erfc_omega = {"0.4"};
-                }
-                else if (dft_functional_lower == "lrc_wpbe")
-                {
-                    para.input.exx_erfc_omega = {"0.3"};
-                }
-                else if (dft_functional_lower == "lrc_wpbeh")
-                {
-                    para.input.exx_erfc_omega = {"0.2"};
-                }
-                else if (dft_functional_lower == "cam_pbeh")
-                {
-                    para.input.exx_erfc_omega = {"0.7"};
-                }
-                else
-                {
-                    para.input.exx_erfc_omega = {};
-                }
+                const ExxFunctionalDefaults defaults =
+                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                para.input.exx_erfc_omega = defaults.erfc_omega;
             }
         };
         sync_stringvec(input.exx_erfc_omega, para.input.exx_erfc_omega.size(), "");
@@ -391,38 +315,13 @@ masking is unsupported.)";
         item.default_value = "";
         item.unit = "";
         read_sync_string(input.exx_ccp_rmesh_times);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item &item, Parameter &para)
+        {
             if (para.input.exx_ccp_rmesh_times == "default")
-            {   // to run through here, the default value of para.input.exx_ccp_rmesh_times should be "default"
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hf" || dft_functional_lower == "pbe0" || dft_functional_lower == "scan0")
-                {
-                    para.input.exx_ccp_rmesh_times = "5";
-                }
-                else if (dft_functional_lower == "hse")
-                {
-                    para.input.exx_ccp_rmesh_times = "1.5";
-                }
-                // added by jghan 2024-07-06
-                else if (dft_functional_lower == "muller" || dft_functional_lower == "power")
-                {
-                    para.input.exx_ccp_rmesh_times = "5";
-                }
-                else if (dft_functional_lower == "wp22")
-                {
-                    para.input.exx_ccp_rmesh_times = "5";
-                    // exx_ccp_rmesh_times = "1.5";
-                }
-                else if (dft_functional_lower == "cwp22")
-                {
-                    para.input.exx_ccp_rmesh_times = "1.5";
-                }
-                else
-                { // no exx in scf
-                    para.input.exx_ccp_rmesh_times = "1";
-                }
+            {
+                const ExxFunctionalDefaults defaults =
+                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                para.input.exx_ccp_rmesh_times = defaults.radial_extent;
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -524,36 +423,13 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
         item.default_value = "default";
         item.unit = "";
         read_sync_string(input.exx_singularity_correction);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item &item, Parameter &para)
+        {
             if (para.input.exx_singularity_correction == "default")
-            {  
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hf"
-                    || dft_functional_lower == "pbe0" || dft_functional_lower == "b3lyp"
-                    || dft_functional_lower == "scan0"
-                    || dft_functional_lower == "muller" || dft_functional_lower == "power"
-                    || dft_functional_lower == "wp22" 
-                    || dft_functional_lower == "lc_pbe"
-                    || dft_functional_lower == "lc_wpbe" 
-                    || dft_functional_lower == "lrc_wpbe"
-                    || dft_functional_lower == "lrc_wpbeh"
-                    || dft_functional_lower == "cam_pbeh")
-                {
-                    if (para.input.basis_type == "pw")
-                    {
-                        para.input.exx_singularity_correction = "gygi";
-                    }
-                    else
-                    {
-                        para.input.exx_singularity_correction = "spencer";
-                    }
-                }
-                else if (dft_functional_lower == "hse" || dft_functional_lower == "cwp22")
-                {
-                    para.input.exx_singularity_correction = "limits";
-                }
+            {
+                const ExxFunctionalDefaults defaults =
+                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                para.input.exx_singularity_correction = defaults.singularity_correction;
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {

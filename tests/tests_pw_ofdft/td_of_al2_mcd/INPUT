@@ -1,0 +1,40 @@
+INPUT_PARAMETERS 
+#Parameters (1.General)
+suffix            autotest
+calculation       md
+esolver_type      tdofdft
+nspin             1
+
+pseudo_dir        ../../PP_ORB/
+pseudo_rcut       16
+cal_force         1
+cal_stress        1
+
+#Parameters (2.Iteration)
+ecutwfc           17
+scf_nmax          100
+
+#OFDFT
+of_kinetic        tf+
+of_method         tn
+of_full_pw        1
+of_full_pw_dim    1
+of_cd             1
+of_mcd_alpha      2.0
+
+#Parameters (3.Basis)
+basis_type        pw
+ks_solver         cg
+
+init_vel          1
+
+md_restart        0
+md_type           nve
+md_nstep          51 # initial state plus 50 advances: final time = 0.05 fs
+md_dt             0.001 # fs; the electronic RK4 uses this step without subcycling
+md_tfirst         58022.52706
+out_freq_ion     1
+out_app_flag     2
+md_tfreq          1.08
+md_tchain         1
+nbspline          10 # be sure fft dimension is odd

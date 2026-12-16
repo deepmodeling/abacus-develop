@@ -11,7 +11,7 @@
  * non-template: none of this data depends on the wavefunction type TK.
  *
  * @par Unit conversion
- * - lambda_: Ry/uB internally, but meV/uB in input file (STRU)
+ * - lambda_: Ry/uB internally, but eV/uB in input file (STRU)
  * - target_mag_, Mi_: uB (Bohr magnetons)
  * - alpha_trial_: Ry/uB^2 internally, but input is eV/uB^2
  * - restrict_current_: Ry/uB internally, but input is eV/uB
@@ -48,17 +48,6 @@ namespace spinconstrain
  *   - target_mag_angle2: azimuthal angle phi (degrees) in xy-plane
  *   Conversion: Mx = |M|*sin(theta)*cos(phi), My = |M|*sin(theta)*sin(phi), Mz = |M|*cos(theta)
  */
-struct ScAtomData {
-    int index;                              ///< Local atom index within its element type
-    std::vector<double> lambda;             ///< Initial lambda values (Ry/uB), 3 components (x,y,z)
-    std::vector<double> target_mag;         ///< Target magnetic moment (uB), 3 components
-    std::vector<int> constrain;             ///< Constraint flags: 0=free, 1=constrained, per component
-    int mag_type;                           ///< 0=Cartesian (mx,my,mz), 1=spherical (|M|,theta,phi)
-    double target_mag_val;                  ///< For mag_type=1: target moment magnitude (uB)
-    double target_mag_angle1;               ///< For mag_type=1: polar angle theta (degrees)
-    double target_mag_angle2;               ///< For mag_type=1: azimuthal angle phi (degrees)
-};
-
 class ScState
 {
 public:
@@ -74,18 +63,12 @@ public:
     void set_lnchiCounts(const std::map<int, std::map<int, int>>& lnchiCounts_in);
     /// get lnchiCounts
     const std::map<int, std::map<int, int>>& get_lnchiCounts() const;
-    /// set sc_lambda from ScData (parsed from STRU file)
-    void set_sc_lambda();
     /// set sc_lambda from variable
     void set_sc_lambda(const ModuleBase::Vector3<double>* lambda_in, int nat_in);
-    /// set target_mag from ScData (parsed from STRU file)
-    void set_target_mag();
     /// set target_mag from variable
     void set_target_mag(const ModuleBase::Vector3<double>* target_mag_in, int nat_in);
     /// set target magnetic moment
     void set_target_mag(const std::vector<ModuleBase::Vector3<double>>& target_mag_in);
-    /// set constrain from ScData
-    void set_constrain();
     /// set constrain from variable
     void set_constrain(const ModuleBase::Vector3<int>* constrain_in, int nat_in);
     /// get sc_lambda
@@ -201,7 +184,6 @@ public:
 private:
     std::vector<ModuleBase::Vector3<double>> lambda_; ///< Lagrange multipliers (Ry/uB) per atom, 3 components
     std::vector<ModuleBase::Vector3<double>> Mi_; ///< Current computed magnetic moments (uB) per atom
-    std::map<int, std::vector<ScAtomData>> ScData; ///< Raw constraint data indexed by element type (itype)
     std::map<int, double> ScDecayGrad; ///< Gradient decay thresholds (uB^2/eV) per element type
     std::vector<double> decay_grad_;   ///< Gradient decay thresholds converted to uB^2/Ry, per element type
     std::map<int, int> atomCounts;     ///< Number of atoms per element type: {itype -> nat_itype}

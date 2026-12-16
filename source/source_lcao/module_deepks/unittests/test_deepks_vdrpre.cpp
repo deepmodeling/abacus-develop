@@ -1,5 +1,4 @@
-#include "../test/deepks_test_runner.h"
-#include "deepks_test_reference.h"
+#include "deepks_test_runner.h"
 
 #include "source_base/omp_thread_guard.h"
 #include "source_lcao/module_deepks/deepks_basic.h"
@@ -85,10 +84,9 @@ void check_hamiltonian_projection(
 template <typename T>
 void test_deepks<T>::check_vdrpre()
 {
-    const std::string suffix = this->gamma_only_local ? "_gamma.txt" : "_multik.txt";
-    const std::string file_vdrpre = testing::TempDir() + "vdr_precalc" + suffix;
-    const std::string file_overlap = testing::TempDir() + "phialpha_r" + suffix;
-    const std::string file_iRmat = testing::TempDir() + "iRmat" + suffix;
+    const std::string file_vdrpre = "vdr_precalc.txt";
+    const std::string file_overlap = "phialpha_r.txt";
+    const std::string file_iRmat = "iRmat.txt";
 
     std::vector<torch::Tensor> gevdm;
     torch::Tensor vdrpre;
@@ -106,11 +104,11 @@ void test_deepks<T>::check_vdrpre()
     DeePKS_domain::check_tensor<double>(vdrpre_sliced, file_vdrpre, 0);
     DeePKS_domain::check_tensor<double>(overlap_out, file_overlap, 0);
     DeePKS_domain::check_tensor<int>(iRmat, file_iRmat, 0);
-    const std::string ref_vdrpre = DeepksTestRunner::reference_file(this->gamma_only_local, "vdrpre_ref.txt");
+    const std::string ref_vdrpre = "vdrpre_ref.txt";
     this->assert_file_matches_reference(file_vdrpre, ref_vdrpre);
-    const std::string ref_phialpha_r = DeepksTestRunner::reference_file(this->gamma_only_local, "phialpha_r_ref.txt");
+    const std::string ref_phialpha_r = "phialpha_r_ref.txt";
     this->assert_file_matches_reference(file_overlap, ref_phialpha_r);
-    const std::string ref_iRmat = DeepksTestRunner::reference_file(this->gamma_only_local, "iRmat_ref.txt");
+    const std::string ref_iRmat = "iRmat_ref.txt";
     this->assert_file_matches_reference(file_iRmat, ref_iRmat);
     std::remove(file_vdrpre.c_str());
     std::remove(file_overlap.c_str());
@@ -147,8 +145,7 @@ template void test_deepks<std::complex<double>>::check_vdrpre();
 template <typename T>
 void run_deepks_unit_vdrpre(test_deepks<T> &test)
 {
-    std::vector<torch::Tensor> descriptor;
-    DeepksTestRunner::build_descriptor(test, descriptor);
+    DeepksTestRunner::build_pdm(test);
     if (testing::Test::HasFatalFailure())
     {
         return;

@@ -125,14 +125,9 @@ jobs:
         run: |
           ctest --test-dir build -V --timeout 1700 -R '^MODULE_HSOLVER_(.*_gpu|direct_dm(_failures)?)$'
 
-      - name: Test 11_PW_GPU
+      - name: Test tests_basic_nao_gamma on GPU
         run: |
-          cd tests/11_PW_GPU
-          bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
-
-      - name: Test 02_NAO_Gamma on GPU
-        run: |
-          cd tests/02_NAO_Gamma
+          cd tests/tests_basic_nao_gamma
           find . -name INPUT | while read f; do
               if grep -qE '^[[:space:]]*device[[:space:]]+' "$f"; then
                   sed -i -E 's/^[[:space:]]*device[[:space:]]+.*/device    gpu/' "$f"
@@ -147,16 +142,16 @@ jobs:
           CUDA_VISIBLE_DEVICES: "0"
           OMP_NUM_THREADS: "1"
         run: |
-          cd tests/02_NAO_Gamma
+          cd tests/tests_basic_nao_gamma
           for ranks in 1 4; do
             rm -f scf_dm/OUT.autotest/running_scf.log
             bash ../integrate/Autotest.sh -n "$ranks" -o 1 -j 1 -f CASES_GPU.txt -r '^scf_dm$'
             grep -q '==> HSolverLCAO::dm_from_cusolver[[:space:]]' scf_dm/OUT.autotest/running_scf.log
           done
 
-      - name: Test 03_NAO_multik on GPU
+      - name: Test tests_basic_nao_multik on GPU
         run: |
-          cd tests/03_NAO_multik
+          cd tests/tests_basic_nao_multik
           find . -name INPUT | while read f; do
               if grep -qE '^[[:space:]]*device[[:space:]]+' "$f"; then
                   sed -i -E 's/^[[:space:]]*device[[:space:]]+.*/device    gpu/' "$f"
@@ -165,6 +160,18 @@ jobs:
               fi
           done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
+
+      - name: Test tests_pw_ofdft on GPU
+        run: |
+          cd tests/tests_pw_ofdft
+          find . -name INPUT | while read f; do
+              if grep -qE '^[[:space:]]*device[[:space:]]+' "$f"; then
+                  sed -i -E 's/^[[:space:]]*device[[:space:]]+.*/device    gpu/' "$f"
+              else
+                  printf '\ndevice    gpu\n' >> "$f"
+              fi
+          done
+          bash ../integrate/Autotest.sh -n 1 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
       - name: Test 05_rtTDDFT on GPU
         run: |
@@ -178,14 +185,21 @@ jobs:
           done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
-      - name: Test 16_SDFT_GPU
+      - name: Test tests_pw_sdft on GPU
         run: |
-          cd tests/16_SDFT_GPU
+          cd tests/tests_pw_sdft
+          find . -name INPUT | while read f; do
+              if grep -qE '^[[:space:]]*device[[:space:]]+' "$f"; then
+                  sed -i -E 's/^[[:space:]]*device[[:space:]]+.*/device    gpu/' "$f"
+              else
+                  printf '\ndevice    gpu\n' >> "$f"
+              fi
+          done
           bash ../integrate/Autotest.sh -n 2 -j "$GPU_TEST_JOBS" -f CASES_GPU.txt
 
-      - name: Test 01_PW on GPU
+      - name: Test tests_pw_ksdft on GPU
         run: |
-          cd tests/01_PW
+          cd tests/tests_pw_ksdft
           find . -name INPUT | while read f; do
               if grep -q "^device" "$f"; then
                   sed -i 's/^device.*/device    gpu/' "$f"

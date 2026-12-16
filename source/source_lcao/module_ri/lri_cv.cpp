@@ -14,6 +14,7 @@
 #include "source_hamilt/module_xc/exx_info_ri.h"
 #include <RI/global/Global_Func-1.h>
 #include <omp.h>
+#include <limits>
 
 template<typename Tdata>
 LRI_CV<Tdata>::LRI_CV()
@@ -56,7 +57,7 @@ void LRI_CV<Tdata>::set_orbitals(
 {
     const Parallel_Common::SharedMemoryContext private_storage;
     this->set_orbitals(ucell, orb, lcaos_in, abfs_in, abfs_ccp_in, kmesh_times,
-                       MGT, init_C, use_gpu, private_storage);
+                       MGT, init_C, use_gpu, private_storage, 0.0);
 }
 
 template <typename Tdata>
@@ -70,7 +71,8 @@ void LRI_CV<Tdata>::set_orbitals(
     std::shared_ptr<ORB_gaunt_table> MGT,
     const bool &init_C,
     const bool use_gpu,
-    const Parallel_Common::SharedMemoryContext& sharing)
+    const Parallel_Common::SharedMemoryContext& sharing,
+    const double kernel_support)
 {
     ModuleBase::TITLE("LRI_CV", "set_orbitals");
     ModuleBase::timer::start("LRI_CV", "set_orbitals");
@@ -80,7 +82,9 @@ void LRI_CV<Tdata>::set_orbitals(
     this->abfs_ccp = abfs_ccp_in;
 
     this->lcaos_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->lcaos);
+    this->abfs_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->abfs);
     this->abfs_ccp_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->abfs_ccp);
+    this->kernel_support = kernel_support;
 
     const ModuleBase::Element_Basis_Index::Range
         range_lcaos = ModuleBase::Element_Basis_Index::construct_range( lcaos );
@@ -109,7 +113,15 @@ void LRI_CV<Tdata>::set_orbitals(
 
 template <typename Tdata>
 double LRI_CV<Tdata>::cal_V_Rcut(const int it0, const int it1) {
-    return this->abfs_ccp_rcut[it0] + this->lcaos_rcut[it1];
+    const double table_range = this->abfs_ccp_rcut[it0] + this->lcaos_rcut[it1];
+    if (this->kernel_support <= 0.0)
+    {
+        return table_range;
+    }
+    // Beyond this distance the two ABFs cannot interact through the compact kernel.
+    const double support = this->abfs_rcut[it0] + this->kernel_support + this->abfs_rcut[it1];
+    const double padding = 8.0 * std::numeric_limits<double>::epsilon() * support;
+    return std::min(table_range, support + padding);
 }
 
 template <typename Tdata>

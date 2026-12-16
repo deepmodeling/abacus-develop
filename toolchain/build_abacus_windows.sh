@@ -182,7 +182,7 @@ Run it from a MinGW bash shell:
 
 Run the standard test suite (the mpirun->mpiexec shim makes the existing
 harness work unchanged):
-    cd ${ABACUS_DIR}/tests/01_PW
+    cd ${ABACUS_DIR}/tests/tests_pw_ksdft
     bash ../integrate/Autotest.sh -a abacus          # MPI (default np=4)
     bash ../integrate/Autotest.sh -a abacus -n 0     # serial (no launcher)
 ==========================================================

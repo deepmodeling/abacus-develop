@@ -1,0 +1,3 @@
+test combination of upf201 uspp and ncpp, HCl nspin=1, symmetry=off
+System H+Cl; calculation=scf, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, smearing_method=gaussian, mixing_type=pulay.
+Files - refs: result.ref.

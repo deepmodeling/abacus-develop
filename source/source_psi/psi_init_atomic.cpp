@@ -226,7 +226,7 @@ void psi_init_atomic<T>::tabulate()
             for (int iq = startq; iq < this->nqx_; iq++)
             {
                 const double q = this->dq_ * iq;
-                ModuleBase::Sphbes::Spherical_Bessel(atom->ncpp.msh, atom->ncpp.r.data(), q, l, aux.data());
+                ModuleBase::Sphbes::sphbesj(atom->ncpp.msh, atom->ncpp.r.data(), q, l, aux.data());
                 for (int ir = 0; ir < atom->ncpp.msh; ir++)
                 {
                     vchi[ir] = atom->ncpp.chi(ic, ir) * aux[ir] * atom->ncpp.r[ir];

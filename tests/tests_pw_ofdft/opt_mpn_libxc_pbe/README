@@ -1,0 +1,3 @@
+Test MPN machine-learning KEDF (of_kinetic=mpn); checks energy only because ML KEDF has no force/stress.
+System Al1 (1 atom); calc=scf, symmetry=1, of_ml_device=cpu, dft_functional=PBE, ecutwfc=20, Gamma 1x1x1; requires ENABLE_MLALGO and ENABLE_LIBXC.
+Files - refs: result.ref; input net.pt.

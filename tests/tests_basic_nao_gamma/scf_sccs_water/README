@@ -1,0 +1,3 @@
+Test periodic SCCS on neutral water, gamma-only; geometry matches tests_pw_ksdft/scf_sccs.
+System H2/O1 (3 atoms); calc=scf, symmetry=0, force, ecutwfc=60, Gamma-only, ks_solver=genelpa.
+Files - refs: result.ref.

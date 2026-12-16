@@ -242,9 +242,8 @@ void Relax_Driver::stru_out(
 
     const bool is_relax = (inp.calculation == "relax" || inp.calculation == "cell-relax");
 
-    // out_stru: -1 no output, 0 final only, 1 STRU format, 2 CIF format
-    // For -1 and 0, no per-step structure output
-    if (inp.out_stru <= 0)
+    // out_stru[0]: 0 no output, 1 STRU format, 2 CIF format.
+    if (inp.out_stru[0] <= 0)
     {
         return;
     }
@@ -261,9 +260,9 @@ void Relax_Driver::stru_out(
     // is written in final_out() to avoid a duplicate file.
     if (is_relax)
     {
-        // Mode-2 STRUC/ subdirectory is created lazily at write time.
+        // The STRUC/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(out_dir_);
-        const std::string now_file = out_dir_ + (inp.out_stru == 1 ? "STRU_NOW" : "STRU_NOW.cif");
+        const std::string now_file = out_dir_ + (inp.out_stru[0] == 1 ? "STRU_NOW" : "STRU_NOW.cif");
         relax_stru_io::write_stru(
             ucell, inp, now_file, header, force, need_orb, deepks_setorb_, my_rank_, inp.cal_force, false);
         if (my_rank_ == 0)
@@ -279,9 +278,9 @@ void Relax_Driver::stru_out(
         // format truncates to the latest frame instead). Mode 2 keeps the
         // numbered STRU{istep+1} files. Mode 0 only writes STRU_NOW, which is
         // already overwritten each step above.
-        const bool append_stru = (inp.out_app_flag == 1) && (inp.out_stru == 1) && (istep > 0);
+        const bool append_stru = (inp.out_app_flag == 1) && (inp.out_stru[0] == 1) && (istep > 0);
         const std::string stru_filename = ModuleIO::stru_frame_filename(out_dir_, inp.out_app_flag, istep);
-        const std::string step_file = stru_filename + (inp.out_stru == 1 ? "" : ".cif");
+        const std::string step_file = stru_filename + (inp.out_stru[0] == 1 ? "" : ".cif");
         relax_stru_io::write_stru(
             ucell, inp, step_file, header, force, need_orb, deepks_setorb_, my_rank_, inp.cal_force, append_stru);
         if (my_rank_ == 0)
@@ -329,15 +328,15 @@ void Relax_Driver::final_out(
     const bool is_relax = (inp.calculation == "relax" || inp.calculation == "cell-relax");
     const bool stru_effective = is_relax || inp.calculation == "scf" || inp.calculation == "nscf";
 
-    // out_stru: 0 no output, 1 STRU format, 2 CIF format
+    // out_stru[0]: 0 no output, 1 STRU format, 2 CIF format.
     // 1: write STRU_FINAL; 2: write STRU_FINAL.cif
-    if (stru_effective && (inp.out_stru == 1 || inp.out_stru == 2))
+    if (stru_effective && (inp.out_stru[0] == 1 || inp.out_stru[0] == 2))
     {
-        // Mode-2 STRUC/ subdirectory is created lazily at write time.
+        // The STRUC/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(out_dir_);
         const std::string header = relax_stru_io::build_stru_header(istep, etot, stress, inp, true, geometry_evaluated);
         const bool need_orb = relax_stru_io::need_orbital(inp);
-        const std::string final_file = out_dir_ + (inp.out_stru == 1 ? "STRU_FINAL" : "STRU_FINAL.cif");
+        const std::string final_file = out_dir_ + (inp.out_stru[0] == 1 ? "STRU_FINAL" : "STRU_FINAL.cif");
         // Only write forces when they were actually computed and belong
         // to the geometry being written.
         const bool write_force = inp.cal_force && geometry_evaluated;

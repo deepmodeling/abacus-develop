@@ -1,0 +1,3 @@
+test LPS in psp8 format, symmetry=on
+System Al; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss, mixing_type=broyden.
+Files - refs: result.ref.

@@ -126,22 +126,6 @@ template void Parallel_Reduce::reduce_max<double>(double&);
 template void Parallel_Reduce::reduce_min_pool<double>(const int&, double&);
 template void Parallel_Reduce::reduce_max_pool<double>(const int&, double&);
 
-void Parallel_Reduce::reduce_double_grid(double* object, const int n)
-{
-#ifdef __MPI
-    MPI_Allreduce(MPI_IN_PLACE, object, n, MPI_DOUBLE, MPI_SUM, GRID_WORLD);
-#endif
-    return;
-}
-
-void Parallel_Reduce::reduce_double_diag(double* object, const int n)
-{
-#ifdef __MPI
-    MPI_Allreduce(MPI_IN_PLACE, object, n, MPI_DOUBLE, MPI_SUM, DIAG_WORLD);
-#endif
-    return;
-}
-
 void Parallel_Reduce::reduce_double_allpool(const int& npool, const int& nproc_in_pool, double& object)
 {
     if (npool == 1)
@@ -168,13 +152,4 @@ void Parallel_Reduce::reduce_double_allpool(const int& npool, const int& nproc_i
     }
     MPI_Allreduce(swap.data(), object, n, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 #endif
-}
-
-void Parallel_Reduce::gather_int_all(int& v, int* all)
-{
-#ifdef __MPI
-    assert(all != nullptr);
-    MPI_Allgather(&v, 1, MPI_INT, all, 1, MPI_INT, MPI_COMM_WORLD);
-#endif
-    return;
 }

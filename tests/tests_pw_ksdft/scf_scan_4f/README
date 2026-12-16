@@ -1,0 +1,3 @@
+Test SCAN functional on Ce with f-electrons using a UPF201 pseudopotential.
+System Ce (2 atoms); calc=scf, symmetry=1, ecutwfc=20, ks_solver=cg, smearing_method=gauss.
+Files - refs: result.ref.

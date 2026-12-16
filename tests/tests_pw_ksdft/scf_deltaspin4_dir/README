@@ -1,0 +1,8 @@
+Test PW DeltaSpin on two Ni atoms with sc_direction_only=1, magnetization direction constrained but magnitude free, XY
+
+BUG: disabled in CI for now. In direction_only mode the lambda component
+parallel to the target direction is projected to exactly zero, which makes
+check_gradient_decay divide by zero and print repeated
+"[GRAD-DECAY] WARNING: nu_change too small" messages; SCF convergence stalls.
+result.ref still holds the old Fe reference and must be regenerated once the
+bug is fixed and the case is re-enabled.

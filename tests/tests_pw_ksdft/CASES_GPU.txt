@@ -1,0 +1,99 @@
+nscf_out_pot
+scf_out_elf
+#scf_out_ldos  # DISABLED: not yet validated on GPU
+scf_out_chg_tau
+scf_k_cont_upf100
+scf_pp_upf100_rappe
+scf_pp_upf100_uspp
+scf_pp_upf201_upf100
+scf_pp_upf201_uspp_spin2
+scf_pp_upf201_uspp_spin1
+scf_pp_upf201_uspp
+scf_zero_ntype
+scf_zero_atom
+scf_pp_dojo
+scf_lda_davsub_scalapack
+scf_pp_upf201_blps
+scf_pp_blps
+scf_pp_lps6
+scf_pp_lps8
+scf_coulomb_all_ele
+scf_kspacing_gth
+relax_init_wfc_nao
+scf_init_wfc_nao_uks
+scf_pp_sg15_smallg_spin2
+scf_spin4_davsub
+#scf_spin4_nc_davsub  # DISABLED: not yet validated on GPU
+scf_kspacing3_fd
+scf_init_chg_mismatch
+scf_out_band_dos_mem_saver
+scf_out_band_dos_wf
+scf_init_wfc_binary
+scf_in_wf_spin4
+relax_bfgs
+relax_bfgs_traj
+relax_cg_trad
+#relax_cg  # DISABLED: not yet validated on GPU
+#relax_cell_init_wfc_nao  # DISABLED: not yet validated on GPU
+relax_cell_fix_abc
+relax_cell_fix_ac
+relax_cell_move
+scf_dav_symm_pulay
+scf_init_chg_auto
+scf_elec_add_nupdown
+scf_elec_minus_spin2
+scf_dipole
+scf_efield
+scf_gatefield
+scf_sol_H2
+scf_sol_H2O
+get_pchg
+#get_wf  # DISABLED: wavefunction fingerprint not yet validated on GPU
+#get_pchg_kpar_bndpar  # DISABLED: requires kpar=2 and bndpar=2 but GPU CI runs with -n 1
+#get_pchg_sepk  # DISABLED: requires kpar=2 but GPU CI runs with -n 1
+#get_wf_kpar_bndpar  # DISABLED: requires kpar=2 and bndpar=2 but GPU CI runs with -n 1
+#scf_out_pchg_wfc_spinor  # DISABLED: nspin=4 output not yet validated on GPU
+scf_pp_vwr
+relax_cell_vdw3
+#md_msst  # DISABLED: MSST molecular dynamics not yet validated on GPU
+#md_msst2  # DISABLED: MSST molecular dynamics not yet validated on GPU
+#md_npt  # DISABLED: uses ref_cell_factor=1.05 which is currently blocked
+#md_nvt  # DISABLED: molecular dynamics not yet validated on GPU
+scf_pbe0_spin1
+scf_pbe0_spin2
+scf_pp_sg15_soc_off
+#scf_dftu_soc  # DISABLED: DFT+U with SOC not yet validated on GPU
+nscf_wannier90
+md_chg_extrap_first
+md_chg_extrap_second
+#scf_gene_descriptors  # DISABLED: descriptor generation requires device==cpu
+#scf_scan_4f  # DISABLED: SCAN functional not yet validated on GPU
+#scf_pp_oncv_libxc  # DISABLED: CUDA CI build does not provide libxc
+#scf_libxc_pbe  # DISABLED: not yet validated on GPU
+#scf_scan  # DISABLED: SCAN functional not yet validated on GPU
+#scf_scan_spin2  # DISABLED: SCAN functional not yet validated on GPU
+#scf_scan_nz_skip  # DISABLED: SCAN functional not yet validated on GPU
+#scf_cg_float  # DISABLED: single-precision run requires device==cpu
+scf_dfthalf
+scf_kspacing_shift_4f
+scf_brav_sc_smear_fd
+scf_brav_fcc_smear_ga
+#scf_brav_bcc_smear_m2  # DISABLED: not yet validated on GPU
+scf_brav_hex_smear_mp
+scf_brav_trig_smear_fx
+scf_brav_st_lobpcg_sca
+scf_brav_bct_elec_add
+scf_brav_so_lobpcg
+scf_brav_baco
+scf_brav_fco_elec_minus
+scf_brav_bco_smear_mv
+scf_brav_sm_mix_plain
+scf_brav_bacm_bspline
+scf_brav_triclinic
+#relax_dftu_spin2  # DISABLED: DFT+U relax requires device==cpu
+#relax_dftu_spin4  # DISABLED: DFT+U relax requires device==cpu
+scf_deltaspin2
+scf_deltaspin4
+nscf_deltaspin4_dftu
+#nscf_hse_same  # DISABLED: CUDA CI build does not provide libxc
+#nscf_hse_path  # DISABLED: CUDA CI build does not provide libxc
