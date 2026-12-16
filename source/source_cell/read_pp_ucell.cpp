@@ -353,7 +353,7 @@ void read_cell_pseudopots(const std::string& pp_dir, std::ofstream& log, UnitCel
             ModuleBase::GlobalFunc::OUT(log, "Pseudopotential file", ucell.pseudo_fn[i]);
             ModuleBase::GlobalFunc::OUT(log, "Pseudopotential type", ucell.atoms[i].ncpp.pp_type);
             ModuleBase::GlobalFunc::OUT(log, "Exchange-correlation functional", ucell.atoms[i].ncpp.xc_func);
-            ModuleBase::GlobalFunc::OUT(log, "Nonlocal core correction", ucell.atoms[i].ncpp.nlcc);
+            ModuleBase::GlobalFunc::OUT(log, "Nonlinear core correction", ucell.atoms[i].ncpp.nlcc);
             // ModuleBase::GlobalFunc::OUT(log, "spin orbital", ucell.atoms[i].has_so);
             ModuleBase::GlobalFunc::OUT(log, "Valence electrons", ucell.atoms[i].ncpp.zv);
             ModuleBase::GlobalFunc::OUT(log, "Lmax", ucell.atoms[i].ncpp.lmax);
