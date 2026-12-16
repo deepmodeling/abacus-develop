@@ -66,6 +66,8 @@ scf_pbe0_spin1
 scf_pbe0_spin2
 scf_pbe0_spin2_kpar
 scf_pbe0_afm_kpar
+scf_hse_ace_loop0_kpar
+md_hse_ace
 scf_pp_sg15_soc_off
 scf_dftu_soc
 nscf_wannier90

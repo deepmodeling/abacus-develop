@@ -147,11 +147,11 @@ void DeePKS_domain::write_forces(
     {
         const std::string force_name = inp.deepks_grad ? "force" : "ftot";
         const std::string file_ftot =
-            LCAO_deepks_io::get_filename(force_name, directory, inp.deepks_out_labels, -1, false);
+            LCAO_deepks_io::get_filename(force_name, directory, inp.deepks_out_labels, -1, false, -1);
         LCAO_deepks_io::save_matrix2npy(file_ftot, fcs, rank, ofs_running);
         if (inp.deepks_out_labels == 1 && !inp.deepks_grad)
         {
-            const std::string file_fbase = LCAO_deepks_io::get_filename("fbase", directory, 1, -1, false);
+            const std::string file_fbase = LCAO_deepks_io::get_filename("fbase", directory, 1, -1, false, -1);
             const ModuleBase::matrix fbase = inp.deepks_scf ? fcs - fvnl_dalpha : fcs;
             LCAO_deepks_io::save_matrix2npy(file_fbase, fbase, rank, ofs_running);
         }
@@ -213,19 +213,19 @@ void DeePKS_domain::write_stress(
     if (inp.deepks_out_labels == 1)
     {
         const std::string stress_name = inp.deepks_grad ? "stress" : "stot";
-        const std::string file_stot = LCAO_deepks_io::get_filename(stress_name, directory, 1, -1, false);
+        const std::string file_stot = LCAO_deepks_io::get_filename(stress_name, directory, 1, -1, false, -1);
         // Stress labels store Omega*sigma in Hartree, with six independent components.
         LCAO_deepks_io::save_matrix2npy(file_stot, scs, rank, ofs_running, omega, 'U');
         if (!inp.deepks_grad)
         {
-            const std::string file_sbase = LCAO_deepks_io::get_filename("sbase", directory, 1, -1, false);
+            const std::string file_sbase = LCAO_deepks_io::get_filename("sbase", directory, 1, -1, false, -1);
             const ModuleBase::matrix sbase = inp.deepks_scf ? scs - svnl_dalpha : scs;
             LCAO_deepks_io::save_matrix2npy(file_sbase, sbase, rank, ofs_running, omega, 'U');
         }
     }
     else if (inp.deepks_out_labels == 2)
     {
-        const std::string file_stot = LCAO_deepks_io::get_filename("stress", directory, 2, -1, false);
+        const std::string file_stot = LCAO_deepks_io::get_filename("stress", directory, 2, -1, false, -1);
         LCAO_deepks_io::save_matrix2npy(file_stot, scs, rank, ofs_running, omega, 'F');
     }
 #endif

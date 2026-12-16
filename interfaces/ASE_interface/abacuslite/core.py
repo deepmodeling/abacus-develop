@@ -1,8 +1,7 @@
 # fmt: off
 
 '''
-Adapted from the ase-abacus implementation:
-https://gitlab.com/1041176461/ase-abacus/-/blob/master/ase/calculators/abacus.py
+Adapted from the legacy ase-abacus implementation.
 
 This module defines an ASE interface to ABACUS.
 Created on Fri Jun  8 16:33:38 2018

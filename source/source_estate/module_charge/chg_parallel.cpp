@@ -27,7 +27,7 @@ void reduce_diff_pools(double* array_rho, const Charge& chr, const int kpar,
     if (kpar > 1)
     {
         assert(chr.pgrid != nullptr);
-        chr.pgrid->reduce_across_pools(array_rho);
+        chr.pgrid->reduce_across_pools(array_rho, kpar);
     }
     if (all_ks_run && bndpar > 1)
     {

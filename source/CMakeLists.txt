@@ -727,6 +727,7 @@ if(USE_ROCM)
   hip_add_library(
     device_rocm
     STATIC
+    source_pw/module_pwdft/kernels/cuda/exx_cal_energy_op.cu
     source_pw/module_pwdft/kernels/rocm/projector_gradient_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/nonlocal_op.hip.cu
     source_pw/module_rt/kernels/rocm/ion_pi_op.hip.cu

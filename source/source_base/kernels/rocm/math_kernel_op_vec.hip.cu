@@ -344,7 +344,7 @@ double dot_real_op<double, base_device::DEVICE_GPU>::operator()(const int& dim,
 }
 
 // for this implementation, please check
-// https://thrust.github.io/doc/group__transformed__reductions_ga321192d85c5f510e52300ae762c7e995.html denghui modify
+// https://thrust.github.io/doc/group__transformed__reductions_ga321192d85c5f510e52300ae762c7e995.html
 // 2022-10-03 Note that ddot_(2*dim,a,1,           b,1) = REAL( zdotc_(dim,a,1,b,1) ) GPU specialization of actual
 // computation.
 template <typename FPTYPE>
@@ -354,7 +354,6 @@ inline FPTYPE dot_complex_wrapper(const int& dim,
                                   const bool reduce)
 {
     //<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-    // denghui modify 2022-10-07
     // Note that  ddot_(2*dim,a,1,b,1) = REAL( zdotc_(dim,a,1,b,1) )
     const FPTYPE* pL = reinterpret_cast<const FPTYPE*>(psi_L);
     const FPTYPE* pR = reinterpret_cast<const FPTYPE*>(psi_R);

@@ -13,8 +13,8 @@ def read_info(file_name):
 {
 	"exe":
 	{
-		"exe_pw":		"/home/linpz/ABACUS/ABACUS.1.0.1_2016-12-19/bin/ABACUS.mpi.1.0.0",
-		"exe_orbital":	"/home/linpz/ABACUS/ABACUS_RI_git/tools/opt_orb_pytorch/main.py",
+		"exe_pw":		"/path/to/abacus",
+		"exe_orbital":	"/path/to/opt_orb_pytorch/main.py",
 		"qsub":			[1,8]
 	},
 	"input":
