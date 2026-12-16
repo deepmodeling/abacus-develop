@@ -26,7 +26,7 @@ namespace
 ///          skipped, so a reader does not depend on the exact blank-line layout
 ///          of the writer.
 /// @return false when the end of the file is reached.
-bool read_data_line(std::ifstream& ifs, std::string& line, bool& transpose_legacy)
+bool read_data_line(std::ifstream& ifs, std::string& line)
 {
     while (std::getline(ifs, line))
     {
@@ -37,10 +37,6 @@ bool read_data_line(std::ifstream& ifs, std::string& line, bool& transpose_legac
         }
         if (line[first] == '#')
         {
-            if (line.find("conj(c_n,i) * c_n,j", first) != std::string::npos)
-            {
-                transpose_legacy = true;
-            }
             continue;
         }
         return true;
@@ -307,9 +303,8 @@ bool ModuleIO::read_dmk(const int nspin,
                     }
 
                     // ---- header ----
-                    bool transpose_legacy = false;
                     int frame_step = -1;
-                    if (!read_data_line(ifs, line, transpose_legacy))
+                    if (!read_data_line(ifs, line))
                     {
                         ofs_running << " Empty density matrix file " << fn << std::endl;
                         read_success = false;
@@ -319,7 +314,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     {
                         std::istringstream iss_step(line.substr(line.find("Ionic_Step") + 10));
                         iss_step >> frame_step;
-                        if (!read_data_line(ifs, line, transpose_legacy))
+                        if (!read_data_line(ifs, line))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -355,7 +350,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     header[0] = line;
                     for (int ih = 1; ih < n_header; ++ih)
                     {
-                        if (!read_data_line(ifs, header[ih], transpose_legacy))
+                        if (!read_data_line(ifs, header[ih]))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -480,9 +475,11 @@ bool ModuleIO::read_dmk(const int nspin,
                                 read_success = false;
                                 break;
                             }
-                            const int row = transpose_legacy ? j : i;
-                            const int col = transpose_legacy ? i : j;
-                            dmk_global[ModuleIO::dense_buffer_index(row, col, nlocal, column_major)] = value;
+                            dmk_global[ModuleIO::dense_buffer_index(
+                                i,
+                                j,
+                                nlocal,
+                                column_major)] = value;
                         }
                     }
                     if (!read_success)

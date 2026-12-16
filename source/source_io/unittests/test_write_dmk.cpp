@@ -1432,8 +1432,8 @@ TEST_F(DMKTest, DenseBufferIndexSelectsLayout) {
     EXPECT_EQ(ModuleIO::dense_buffer_index(1, 2, 3, /*column_major=*/true), 7u);
 }
 
-// Verify both the current layout and the explicitly labelled transposed legacy format.
-TEST_F(DMKTest, CanonicalAndLegacyElementConventions) {
+// Check the coefficient order in the header and round-trip the matrix unchanged.
+TEST_F(DMKTest, HeaderStatesConjLastConvention) {
     const int nspin = 1;
     const int nk = 1;
     const int nlocal = 2;
@@ -1472,28 +1472,6 @@ TEST_F(DMKTest, CanonicalAndLegacyElementConventions) {
     EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/true, out_dir,
                                    /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
     expect_dmk_eq(dmk_read, dmk);
-
-    // Re-label the same payload as an older record. Its representation
-    // must be transposed exactly once on the IO rank before redistribution.
-    if (on_io_rank())
-    {
-        const std::string filename = out_dir + "dmk1_nao.txt";
-        std::ifstream input(filename.c_str());
-        std::string record((std::istreambuf_iterator<char>(input)), {});
-        input.close();
-        const std::string current = "c_n,i * conj(c_n,j)";
-        const std::size_t pos = record.find(current);
-        if (pos != std::string::npos)
-        {
-            record.replace(pos, current.size(), "conj(c_n,i) * c_n,j");
-            std::ofstream output(filename.c_str());
-            output << record;
-        }
-    }
-    ASSERT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, true, out_dir, 0, 0, dmk_read, ofs_log));
-    std::vector<std::vector<std::complex<double>>> expected;
-    fill_local_dmk({probe[0], probe[2], probe[1], probe[3]}, nlocal, pv, expected);
-    expect_dmk_eq(dmk_read, expected);
 
     if (on_io_rank())
     {
