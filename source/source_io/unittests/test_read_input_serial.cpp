@@ -512,12 +512,40 @@ TEST_F(InputTest, ValidateDeepksPairSelection)
         }
         FAIL() << "Unregistered parameter: " << key;
     };
+    EXPECT_FALSE(param.inp.deepks_pair_fixed_dm);
     EXPECT_FALSE(param.inp.deepks_pair);
     assign("deepks_pair", "1");
     assign("deepks_out_labels", "1");
     assign("dft_functional", "PBE");
     assign("deepks_pair_base", "LDA");
     assign("deepks_pair_target", "pBe");
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
+    {
+        if (entry.first != "deepks_pair_fixed_dm")
+        {
+            continue;
+        }
+        const ModuleIO::Input_Item &fixed = entry.second;
+        assign("deepks_pair_fixed_dm", "1");
+        assign("basis_type", "lcao");
+        assign("symmetry", "0");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("init_chg", "dmr");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("init_chg", "dmk");
+        EXPECT_NO_THROW(fixed.check_value(fixed, param));
+        for (const std::string key : {"cal_force", "cal_stress", "deepks_out_freq_elec", "deepks_out_freq_exx"})
+        {
+            assign(key, "1");
+            EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+            assign(key, "0");
+        }
+        assign("deepks_pair", "0");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("deepks_pair", "1");
+        assign("deepks_pair_fixed_dm", "0");
+        assign("init_chg", "atomic");
+    }
     for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
     {
         if (entry.first != "deepks_pair")

@@ -23,7 +23,10 @@ run_basic_props() {
   #----------------------------
   # total energy information
   #----------------------------
-  if [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ]; then
+  local fixed_dm
+  fixed_dm=$(get_input_key_value "deepks_pair_fixed_dm" "INPUT")
+  if [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ] &&
+    [ "$fixed_dm" != "1" ] && [ "${fixed_dm,,}" != "true" ]; then
     etot=$(grep "ETOT_" "$running_path" | tail -1 | awk '{print $2}')
     etotperatom=$(awk 'BEGIN {x='$etot';y='$natom';printf "%.10f\n",x/y}')
     echo "etotref $etot" >> $props_result_file

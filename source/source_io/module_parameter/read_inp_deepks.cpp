@@ -289,6 +289,56 @@ void ReadInput::item_deepks()
         this->add_item(item);
     }
     {
+        Input_Item item("deepks_pair_fixed_dm");
+        item.annotation = "evaluate paired labels at a supplied density matrix";
+        item.category = "DeePKS";
+        item.type = "Boolean";
+        item.description =
+            "Requires libnpy and libtorch. Read the native out_dmk files from read_file_dir and evaluate paired "
+            "energy and Hamiltonian labels once, without SCF iterations or mixing. Use the same structure, NAOs "
+            "and k mesh as the source calculation. Set init_chg=dmk and symmetry=0 or -1. "
+            "DM(R) input is planned for a future release. "
+            "Use out_dmk 1 17 to preserve the matrix precision. "
+            "Requires nspin=1, kpar=bndpar=1, deepks_scf=0, cal_force=cal_stress=0 and "
+            "deepks_out_freq_elec=deepks_out_freq_exx=0.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and deepks_pair==true");
+        read_sync_bool(input.deepks_pair_fixed_dm);
+        item.check_value = [](const Input_Item &item, const Parameter &para)
+        {
+            const Input_para &inp = para.input;
+            if (!inp.deepks_pair_fixed_dm)
+            {
+                return;
+            }
+            if (inp.init_chg == "dmr")
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "DM(R) input for deepks_pair_fixed_dm is planned for a future release. "
+                                 "Set init_chg=dmk and supply DM(k) files generated with out_dmk 1 17.");
+            }
+            if (!inp.deepks_pair || inp.calculation != "scf" || inp.basis_type != "lcao" ||
+                inp.esolver_type != "ksdft" || inp.init_chg != "dmk" || inp.deepks_scf)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "deepks_pair_fixed_dm requires a label-only LCAO KS SCF input "
+                                 "with deepks_pair=1, deepks_scf=0 and init_chg=dmk");
+            }
+            if ((inp.symmetry != "0" && inp.symmetry != "-1") || inp.kpar != 1 || inp.bndpar != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair_fixed_dm requires symmetry=0 or -1, kpar=bndpar=1");
+            }
+            if (inp.cal_force || inp.cal_stress || inp.deepks_out_freq_elec || inp.deepks_out_freq_exx)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "deepks_pair_fixed_dm requires cal_force=cal_stress=0 and "
+                                 "deepks_out_freq_elec=deepks_out_freq_exx=0");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("deepks_pair_base");
         item.annotation = "base functional for paired fixed-density labels";
         item.category = "DeePKS";
