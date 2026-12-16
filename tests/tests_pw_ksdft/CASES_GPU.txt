@@ -62,6 +62,7 @@ relax_cell_vdw3
 scf_pbe0_spin1
 scf_pbe0_spin2
 scf_hse_ace_loop0_kpar
+scf_hse_spin4_nc_kpar
 md_hse_ace
 scf_pp_sg15_soc_off
 #scf_dftu_soc  # DISABLED: DFT+U with SOC not yet validated on GPU
@@ -97,5 +98,6 @@ scf_brav_triclinic
 scf_deltaspin2
 scf_deltaspin4
 nscf_deltaspin4_dftu
-#nscf_hse_same  # DISABLED: CUDA CI build does not provide libxc
-#nscf_hse_path  # DISABLED: CUDA CI build does not provide libxc
+#nscf_hse_same
+#nscf_hse_path
+nscf_hse_spin4_soc
