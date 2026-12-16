@@ -12,4 +12,4 @@ smearing_method   gaussian
 smearing_sigma    0.01
 scf_nmax          1
 init_chg          dmk
-read_file_dir     ./seed
+read_file_dir     ./
