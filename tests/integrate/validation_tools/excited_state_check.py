@@ -11,7 +11,7 @@ def check(log, expected):
     steps = re.findall(r'EXCITED-STATE RELAX step (\d+): (.*)', log)
     if [int(index) for index, _ in steps] != list(range(expected['steps'])):
         raise ValueError('missing or repeated ionic steps')
-    for _, line in steps:
+    for index, line in steps:
         values = []
         for label in ['E_gs', 'Omega', 'E_exc', r'\|F_gs\|max', r'\|F_Omega\|max']:
             match = re.search(label + r'\s*=\s*(\S+)', line)
@@ -24,6 +24,9 @@ def check(log, expected):
             raise ValueError('unstable excitation or invalid force norm')
         if abs(values[0] + values[1] - values[2]) > 1e-6:
             raise ValueError('inconsistent excited-state energy')
+        if int(index) == 0 and 'first_force_omega' in expected:
+            if abs(values[4] - expected['first_force_omega']) > 1e-4:
+                raise ValueError(f'wrong first-step excitation force: {values[4]} eV/Angstrom')
     matches = re.findall(r'subspace dimensions (\d+) -> (\d+); (.*)', log)
     if len(matches) != expected['steps'] - 1:
         raise ValueError('missing cross-step subspace match')

@@ -566,10 +566,7 @@ void Calculate_C4::init(
 
         ofs << "Calculate_C4_Program";
         ofs << "\n<VERSION>";
-        ofs << "\n AUTHOR : Mohan Chen";
         ofs << "\n Date : 2009-4-1";
-        ofs << "\n LOCATION : LQCC, Hefei, China";
-        ofs << "\n EMAIL : mohan@mail.ustc.edu.cn";
         ofs << "\n Description : Calculate the coefficients C4 of f(r) in Spherical Bessel Basis J(qr).";
         ofs << "\n Formula : C4 = integral(r)[ f(r)*jl(qr)*r^{2} ]dr ";
         ofs << "\n P.S. : We default consider f(r) read from file is in the form : ( f(r) * r ).";
