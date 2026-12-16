@@ -722,10 +722,10 @@ TEST_F(InputTest, Check)
     EXPECT_TRUE(std::remove("./INPUT.ref") == 0);
 }
 
-TEST_F(InputTest, InitChgDensityMatrix)
+TEST_F(InputTest, InitChgLcaoRestart)
 {
-    const std::string filename = testing::TempDir() + "init_chg_dm_INPUT";
-    for (const std::string mode : {"dmk", "dmr"})
+    const std::string filename = testing::TempDir() + "init_chg_lcao_INPUT";
+    for (const std::string mode : {"dmk", "dmr", "hr"})
     {
         const std::string input = "basis_type lcao\ninit_chg " + mode + "\n";
         for (const std::string settings :
