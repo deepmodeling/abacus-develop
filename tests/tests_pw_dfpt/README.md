@@ -28,8 +28,11 @@ effective charges are unsuitable for material predictions. AlN leaves ASR off.
 
 The static files come from independent full-list calculations with the same
 inputs and `symmetry -1`. Both strained Si cases use identical component files.
-The collector checks the current run's write records and reads the ABACUS
-explicit-cell dyn format in writer order. All indices are one-based except
+Autotest checks the process exit code. For cases with component references,
+the collector matches the run ID and q points to the complete product list
+in `dfpt.status` before reading `dyn.qN`. Reduced cases must have fewer
+irreducible k points than input k points. The DFPT unit tests exercise the
+report functions and the writer directly. All indices are one-based except
 the q and mode numbers in filenames and property keys.
 
 - Geometry records include the lattice parameter in bohr, lattice vectors
