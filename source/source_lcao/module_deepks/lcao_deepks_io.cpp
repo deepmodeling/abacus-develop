@@ -26,12 +26,26 @@ std::string true_file_type(const std::string &file_type)
 
 } // namespace
 
+bool LCAO_deepks_io::is_sample_due(
+    const int electronic_step,
+    const int exx_outer_step,
+    const bool inner_converged,
+    const int frequency_elec,
+    const int frequency_exx)
+{
+    const bool electronic_due = frequency_elec > 0 && (electronic_step == 1 || electronic_step % frequency_elec == 0);
+    const bool exx_due =
+        frequency_exx > 0 && exx_outer_step >= 0 && inner_converged && (exx_outer_step + 1) % frequency_exx == 0;
+    return electronic_due || exx_due;
+}
+
 std::string LCAO_deepks_io::get_filename(
     const std::string &file_type,
     const std::string &directory,
     const int label_type,
     const int iter,
-    const bool unfinished)
+    const bool unfinished,
+    const int exx_outer_step)
 {
     std::ostringstream file_name;
     file_name << directory;
@@ -40,6 +54,10 @@ std::string LCAO_deepks_io::get_filename(
     if (iter != -1)
     {
         file_name << "_e" << iter;
+        if (exx_outer_step >= 0)
+        {
+            file_name << "_exx" << exx_outer_step;
+        }
     }
     else if (unfinished)
     {
