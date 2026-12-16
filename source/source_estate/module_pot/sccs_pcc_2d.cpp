@@ -7,8 +7,6 @@
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_sccs/sccs_coul_2d.h"
 
-#include <string>
-
 namespace elecstate
 {
 void pcc_2d_geometry(const UnitCell& cell,
@@ -29,21 +27,11 @@ void pcc_2d_geometry(const UnitCell& cell,
     }
     parameters = make_pcc_2d_parameters(geometry);
     std::vector<ModuleBase::Vector3<double>> positions;
-    std::vector<double> masses;
     for (const unitcell::AtomData& atom : atoms)
     {
         positions.push_back(atom.position);
-        masses.push_back(atom.mass);
     }
-    const unitcell::CenterStatus status = unitcell::set_slab_center(positions, masses, geometry);
-    if (status != unitcell::CenterStatus::success)
-    {
-        const char* reason = (status == unitcell::CenterStatus::ambiguous_gap)
-                                 ? "largest ionic gap is not unique"
-                                 : "fold plane lies outside the largest ionic gap or on its edge";
-        const std::string message = std::string("PCC 2D: ") + reason + ". Increase the open-axis cell length.";
-        ModuleBase::WARNING_QUIT("pcc_2d_geometry", message);
-    }
+    unitcell::set_slab_center(positions, geometry);
 }
 
 void pcc_2d_project(const unitcell::SlabCell& geometry,

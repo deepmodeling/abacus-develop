@@ -35,20 +35,10 @@ bool make_orthogonal_cell(const ModuleBase::Matrix3& lattice,
 ModuleBase::Vector3<double> relative_position(const ModuleBase::Vector3<double>& position,
                                              const OrthogonalCell& cell);
 
-enum class CenterStatus
-{
-    success,
-    ambiguous_gap,
-    invalid_fold
-};
-
-/// Set the mass-weighted origin using the unique largest periodic gap on each cell axis.
-/// On failure, leave the origin unchanged and identify the failing axis (0 to 2).
-/// Requires a validated orthogonal cell, at least one position, and one positive weight per position.
-CenterStatus set_mol_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                            const std::vector<double>& weights,
-                            OrthogonalCell& cell,
-                            int& failed_axis);
+/// Place each fold at the midpoint of the largest periodic gap in the ionic projections.
+/// Requires a validated cell and at least one ion. Exact ties use the first gap
+/// in order of increasing wrapped end coordinate, independently of atom order.
+void set_mol_center(const std::vector<ModuleBase::Vector3<double>>& positions, OrthogonalCell& cell);
 
 /// A periodic plane and its perpendicular open lattice vector, in Bohr.
 /// The two in-plane lattice vectors need not be orthogonal.
@@ -71,12 +61,8 @@ bool make_slab_cell(const ModuleBase::Matrix3& lattice,
 /// Normal displacement in [-L/2, L/2); requires a validated cell and position.
 double relative_coordinate(const ModuleBase::Vector3<double>& position, const SlabCell& cell);
 
-/// Set the mass-weighted origin after unwrapping the slab at its unique largest periodic gap.
-/// Leave the origin unchanged if the gap is ambiguous or the fold plane is outside or on its edge.
-/// Requires a validated slab cell, at least one position, and one positive weight per position.
-CenterStatus set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                             const std::vector<double>& weights,
-                             SlabCell& cell);
+/// Apply the same gap-midpoint rule as set_mol_center along the slab normal.
+void set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions, SlabCell& cell);
 
 } // namespace unitcell
 

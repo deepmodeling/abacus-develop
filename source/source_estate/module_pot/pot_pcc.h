@@ -15,7 +15,7 @@ namespace elecstate
  * Owns the result of its last density update. The correction removes the
  * spurious interaction of the total charge with its periodic images by
  * expanding that charge to second order in its multipoles about the
- * mass-weighted ionic center (charge q, dipole d, second moment Q). The
+ * midpoint of the unwrapped ionic span (charge q, dipole d, second moment Q). The
  * charge seen here is ionic + electronic only; any solvent polarization charge
  * must be corrected by its own component.
  * In Hartree atomic units, for a unit positive test charge at r (or at the
