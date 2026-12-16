@@ -43,6 +43,35 @@ show_help() {
   ui_show_help
 }
 
+# Package checksums do not distinguish CPU and CUDA builds in the same prefix.
+check_cuda_mpi_config() {
+  local record="$INSTALLDIR/cuda-mpi-config" mpi="$with_openmpi" config="" dir
+  if [[ "$ENABLE_CUDA_MPI" == __TRUE__ ]]; then
+    CUDA_PATH="$(resolve_cuda_mpi_toolkit)" || return 1
+    export CUDA_PATH
+    case "$mpi" in
+      __SYSTEM__) mpi=$(command -v mpicxx) || { echo "Cannot find mpicxx on PATH" >&2; return 1; } ;;
+      __INSTALL__) mpi="openmpi-$openmpi_main_ver" ;;
+      *) mpi="$mpi/bin/mpicxx" ;;
+    esac
+    [[ "$with_openmpi" == __INSTALL__ ]] || mpi=$(readlink -f -- "$mpi") || return 1
+    printf -v config '%q ' "$mpi" "$CUDA_PATH" "$ARCH_NUM" "$with_gcc" "$CUDA_MPI_UCX_PREFIX"
+  fi
+  if [[ -f "$record" ]]; then
+    [[ "$(<"$record")" == "$config" ]] && return 0
+    echo "MPI or CUDA settings changed. Use a clean toolchain installation directory." >&2
+    return 1
+  fi
+  [[ -n "$config" ]] || return 0
+  for dir in "$INSTALLDIR"/{openmpi,mpich,intelmpi,ucx,fftw,scalapack,elpa}-*; do
+    if [[ -d "$dir" ]]; then
+      echo "Cannot reuse $dir for CUDA MPI. Use a clean toolchain installation directory." >&2
+      return 1
+    fi
+  done
+  printf '%s\n' "$config" >"$record"
+}
+
 # Main function
 main() {
   local args=("$@")
@@ -132,6 +161,17 @@ main() {
   ui_info "Creating installation directories..."
   mkdir -p ${INSTALLDIR}
 
+  local published_setup=""
+  if [[ "$PACK_RUN" != __TRUE__ && "$(config_get dry_run)" != __TRUE__ ]]; then
+    check_cuda_mpi_config || exit 1
+  fi
+  if [[ "$ENABLE_CUDA_MPI" == __TRUE__ || -f "$INSTALLDIR/cuda-mpi-config" ]]; then
+    published_setup="$SETUPFILE"
+    staged_setup=$(mktemp "${published_setup}.XXXXXX")
+    trap 'rm -f -- "$staged_setup"' EXIT
+    SETUPFILE="$staged_setup"
+  fi
+
   # Start writing setup file
   ui_info "Generating setup configuration..."
   cat << EOF > "$SETUPFILE"
@@ -179,6 +219,18 @@ EOF
 
   ui_stage_progress "4" "Advanced Feature Libraries"
   ./scripts/stage4/install_stage4.sh
+
+  if [[ -n "$published_setup" ]]; then
+    if [[ "$PACK_RUN" == __TRUE__ ]]; then
+      ui_success "Source archives are ready in ${BUILDDIR}."
+      return 0
+    fi
+    if [[ -f "$published_setup" ]]; then
+      chmod --reference="$published_setup" "$SETUPFILE"
+    fi
+    mv -fT -- "$SETUPFILE" "$published_setup"
+    SETUPFILE="$published_setup"
+  fi
 
   # Show beautiful completion message
   ui_section "Installation Complete"

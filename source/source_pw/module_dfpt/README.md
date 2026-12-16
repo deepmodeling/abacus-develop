@@ -82,3 +82,26 @@ and linear-response thresholds. A finite real-space XC grid may break
 fractional-translation equivalence even in the full-mesh reference; retain
 that residual and test a compatible finer grid instead of hiding it behind
 ASR or relaxing an existing reference.
+
+## Error reporting and output generation
+
+`DFPT_PW::run_report()` returns the first failed solve and its diagnostic
+before any dependent response or matrix assembly. The ESolver checks this
+result and verifies the data before publication. For a known failure it
+asks the active session to mark the run as `Failed`, then reports the
+reason through the standard two-argument `ModuleBase::WARNING_QUIT`
+(exit status 1). Direct callers of `DFPT_PW::run()` retain the same
+fatal behavior on a failed solve.
+
+`DFPT_RunSession` stages the matrices and writes `Complete` last. It
+reports I/O errors to the caller and never terminates the process.
+Recording `Failed` is best effort. A direct exit elsewhere or an I/O
+failure can leave `Running` or `Verified`. Only a successful invocation
+with a matching `run_id` and `Complete` qualifies its listed products.
+
+### Governance Exception
+
+Generation directories, product ownership and the status file are local
+to DFPT, their only current consumer. If another module needs the same
+protocol, move the shared bookkeeping to the OUT.* write layer to avoid
+duplicating it. Process termination stays with the existing ABACUS API.

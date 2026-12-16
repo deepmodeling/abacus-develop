@@ -33,25 +33,27 @@ class LCAO_Deepks_Interface
     /// @param[in] istep Zero-based ionic step
     /// @param[in] conv_esolver
     /// @param[in] rank
-    void out_deepks_labels(const double& etot,
-                           const int& nks,
-                           const int& nat,
-                           const int& nlocal,
-                           const ModuleBase::matrix& ekb,
-                           const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                           const std::vector<int>& isk,
-                           const UnitCell& ucell,
-                           const LCAO_Orbitals& orb,
-                           const Grid_Driver& GridD,
-                           const Parallel_Orbitals* ParaV,
-                           const psi::Psi<TK>& psid,
-                           const module_dm::DensityMatrix<TK, double>* dm,
-                           hamilt::HamiltLCAO<TK, TR>* p_ham,
-                           const int& iter,
-                           const int istep,
-                           const bool& conv_esolver,
-                           const int rank,
-                           std::ostream& ofs_running);
+    void out_deepks_labels(
+        const double &etot,
+        const int &nks,
+        const int &nat,
+        const int &nlocal,
+        const ModuleBase::matrix &ekb,
+        const std::vector<ModuleBase::Vector3<double>> &kvec_d,
+        const std::vector<int> &isk,
+        const UnitCell &ucell,
+        const LCAO_Orbitals &orb,
+        const Grid_Driver &GridD,
+        const Parallel_Orbitals *ParaV,
+        const psi::Psi<TK> &psid,
+        const module_dm::DensityMatrix<TK, double> *dm,
+        hamilt::HamiltLCAO<TK, TR> *p_ham,
+        const int &iter,
+        const int istep,
+        const int exx_outer_step,
+        const bool &conv_esolver,
+        const int rank,
+        std::ostream &ofs_running);
 
     // Build pair labels from the same-density XC results stored in ld.
     void out_deepks_pair_labels(

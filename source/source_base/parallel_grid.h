@@ -28,8 +28,9 @@ class Parallel_Grid
      * pools, reconstructs a common global layout before the cross-pool sum.
      *
      * @param data Local real-space grid data ordered as [x][y][z].
+     * @param kpar Number of k-point pools.
      */
-    void reduce_across_pools(double* data) const;
+    void reduce_across_pools(double* data, const int kpar) const;
 
 #ifdef __MPI
     /// @brief  Broadcast data from root to all processors. The index order is [x][y][z].
