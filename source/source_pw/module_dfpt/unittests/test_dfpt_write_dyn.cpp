@@ -202,3 +202,11 @@ TEST_F(DFPTWriteDynTest, ArbitraryOrderingAllowedWhenComputeQ0Off)
             ModuleBase::Vector3<double>(0.0, 0.0, 0.0)});
     EXPECT_NO_THROW(ModuleDFPT::validate_q_ordering(qlist_, false));
 }
+
+TEST_F(DFPTWriteDynTest, MissingMatrixReportsFailure)
+{
+    set_qvecs({ModuleBase::Vector3<double>(0.0, 0.0, 0.0)});
+    std::ostringstream running_log;
+    const bool written = DFPT_Write_Dyn(ucell_, data_, 1, testing::TempDir(), 0, &running_log);
+    EXPECT_FALSE(written);
+}

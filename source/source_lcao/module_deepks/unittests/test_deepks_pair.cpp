@@ -19,7 +19,7 @@ class GradientLabels : public testing::Test
     {
         directory = testing::TempDir();
         property = testing::UnitTest::GetInstance()->current_test_info()->name();
-        prefix = LCAO_deepks_io::get_filename(property, directory, 1, -1, false);
+        prefix = LCAO_deepks_io::get_filename(property, directory, 1, -1, false, -1);
     }
     void TearDown() override
     {
@@ -41,11 +41,35 @@ class GradientLabels : public testing::Test
 TEST(DeepksPair, FilenameIdentifiesEachElectronicState)
 {
     using LCAO_deepks_io::get_filename;
-    EXPECT_EQ(get_filename("hr_metric", "/output/", 1, 1, false), "/output/deepks_hr_metric_e1");
-    EXPECT_EQ(get_filename("dm_eig", "/output/", 1, 5, false), "/output/deepks_dm_eig_e5");
-    EXPECT_EQ(get_filename("hr_metric", "/output/", 1, -1, false), "/output/deepks_hr_metric");
-    EXPECT_EQ(get_filename("hr_metric", "/output/", 1, -1, true), "/output/deepks_hr_metric_efinal");
-    EXPECT_EQ(get_filename("etot", "/output/", 2, -1, false), "/output/deepks_energy");
+    EXPECT_EQ(get_filename("hr_metric", "/output/", 1, 1, false, -1), "/output/deepks_hr_metric_e1");
+    EXPECT_EQ(get_filename("dm_eig", "/output/", 1, 5, false, 0), "/output/deepks_dm_eig_e5_exx0");
+    EXPECT_EQ(get_filename("dm_eig", "/output/", 1, 5, false, 2), "/output/deepks_dm_eig_e5_exx2");
+    EXPECT_EQ(get_filename("dm_eig", "/output/", 1, 5, false, -1), "/output/deepks_dm_eig_e5");
+    EXPECT_EQ(get_filename("hr_metric", "/output/", 1, -1, false, -1), "/output/deepks_hr_metric");
+    EXPECT_EQ(get_filename("hr_metric", "/output/", 1, -1, true, -1), "/output/deepks_hr_metric_efinal");
+    EXPECT_EQ(get_filename("etot", "/output/", 2, -1, false, -1), "/output/deepks_energy");
+}
+
+TEST(DeepksPair, IndependentElectronicAndExxSampling)
+{
+    using LCAO_deepks_io::is_sample_due;
+    EXPECT_FALSE(is_sample_due(1, 0, true, 0, 0));
+    EXPECT_FALSE(is_sample_due(3, -1, true, 0, 1));
+    EXPECT_TRUE(is_sample_due(1, -1, false, 5, 0));
+    EXPECT_TRUE(is_sample_due(5, -1, false, 5, 0));
+    EXPECT_TRUE(is_sample_due(1, 2, false, 5, 0));
+    EXPECT_TRUE(is_sample_due(5, 2, false, 5, 0));
+    EXPECT_FALSE(is_sample_due(3, 2, true, 5, 0));
+    EXPECT_FALSE(is_sample_due(1, 0, false, 0, 1));
+    EXPECT_TRUE(is_sample_due(3, 0, true, 0, 1));
+    EXPECT_TRUE(is_sample_due(3, 2, true, 0, 1));
+    EXPECT_FALSE(is_sample_due(3, 0, true, 0, 2));
+    EXPECT_TRUE(is_sample_due(3, 1, true, 0, 2));
+    EXPECT_FALSE(is_sample_due(3, 2, true, 0, 2));
+    EXPECT_TRUE(is_sample_due(5, 1, true, 5, 2));
+    EXPECT_TRUE(is_sample_due(5, 1, false, 5, 2));
+    EXPECT_TRUE(is_sample_due(3, 1, true, 5, 2));
+    EXPECT_FALSE(is_sample_due(3, 1, false, 5, 2));
 }
 
 TEST_F(GradientLabels, WritesMetricAndProjectionWithoutUnitRescaling)

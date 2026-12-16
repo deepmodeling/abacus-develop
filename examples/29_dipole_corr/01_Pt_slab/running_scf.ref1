@@ -113,7 +113,7 @@
  Read in pseudopotential file is Pt_ONCV_PBE-1.0.upf
                      pseudopotential type = NC
           exchange-correlation functional = PBE
-                 nonlocal core correction = 0
+                nonlinear core correction = 0
                         valence electrons = 18
                                      lmax = 3
                            number of zeta = 0

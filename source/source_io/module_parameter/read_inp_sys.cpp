@@ -1421,7 +1421,12 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.annotation = "random seed for initializing wave functions";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "Specify the random seed to initialize wave functions. Only positive integers are available.";
+        item.description = R"(Specify the random seed to initialize wave functions.
+
+* > 0: the random generator is seeded with the given value.
+* <= 0: a deterministic generator is used (faster for many k-points and bands).
+
+The initial wave functions are independent of the plane-wave parallel layout (e.g., kpar) in both cases.)";
         item.default_value = "0";
         item.set_availability("basis_type==pw");
         read_sync_int(input.pw_seed);

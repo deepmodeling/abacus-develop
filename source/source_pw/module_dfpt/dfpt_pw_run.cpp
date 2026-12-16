@@ -1,16 +1,10 @@
-// ============================================================
-// DFPT_PW::run driver dispatcher implementation with helper
-// extraction, moved from dfpt_pw.cpp so the driver TU stays below
-// the coding-rule 500-line budget. The helpers mirror Gonze-Lee
-// (1992, 1997) order: q0 response -> occ projector -> position legs
-// -> e-field SCF -> displacement solves -> 2n+1 assembly -> Born
-// charges -> phonon matrix diag + LO-TO.
-// ============================================================
-
+// Solve the polar response and all displacement columns for each q before
+// assembling its force constants, Born charges and phonon spectrum.
 #include "dfpt_pw_impl.h"
 #include "dfpt_symm.h"
 
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 
 #include <algorithm>
@@ -18,7 +12,7 @@
 namespace ModuleDFPT
 {
 
-void DFPT_PW::Impl::run_q0_pre(int q_idx)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
 {
     // C7 note: the uniform E-field / position-operator responses of the
     // periodic crystal are ill-defined as bare matrix elements, so they
@@ -32,38 +26,47 @@ void DFPT_PW::Impl::run_q0_pre(int q_idx)
     }
     if (wired())
     {
-        build_occ_kq(q_idx);
+        const ResponseResult projector = build_occ_kq(q_idx);
+        if (!projector.ok)
+        {
+            return projector;
+        }
     }
     if (q_idx != 0 || !data_.get_compute_q0() || !wired())
     {
-        return;
+        return ResponseResult::success();
     }
     // position legs of the screened Born charges: the q = 0 Y solves
     // need the projector just built and must land before the two-pass
     // displacement solves below reuse the shifted-operator context
-    solve_pos_resp(q_idx);
+    const ResponseResult position = solve_pos_resp(q_idx);
+    if (!position.ok)
+    {
+        return position;
+    }
     // SCF E-field responses of the dielectric tensor: after the
     // bare Y legs they consume, before the displacement solves
     // reuse the slots; the epsilon contraction runs straight after
     // (QE solve_e -> dielec.f90 order)
-    solve_efield_resp(q_idx);
+    const ResponseResult field = solve_efield_resp(q_idx);
+    if (!field.ok)
+    {
+        return field;
+    }
     q0_.compute_eps(wg_, data_);
+    return ResponseResult::success();
 }
 
-double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
 {
-    // Per-irrep self-consistent outer pass. Ledger semantics (B4): one
-    // outer pass solves every displacement to its own convergence
-    // (solve_displacement restarts each from a zero input density), and
-    // the pass residual is the worst final displacement residual. An
-    // unconverged pass therefore re-runs the full solve, bounded by
-    // max_iter_ outer passes.
+    // Each solve owns its iteration budget. A failed column stops
+    // the pass before any contraction with other columns.
     if (!wired())
     {
         // design-phase skeleton: no bases wired, converge at once
         data_.add_residual(q_idx, irrep, 0.0);
         data_.set_converged(q_idx, irrep, true);
-        return 0.0;
+        return ResponseResult::success();
     }
     const int nat = ucell_->nat;
     // two passes over the 3N displacement basis: first solve every
@@ -82,7 +85,12 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
     if (orbit_mode)
     {
         const bool electric_field = false;
-        worst = solve_response_orbit(q_idx, electric_field);
+        const ResponseResult orbit = solve_response_orbit(q_idx, electric_field);
+        if (!orbit.ok)
+        {
+            return orbit;
+        }
+        worst = orbit.residual;
     }
     else
     {
@@ -91,8 +99,12 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
         {
             for (int idir = 0; idir < 3; ++idir)
             {
-                const double residual = solve_displacement(q_idx, iat, idir);
-                worst = std::max(worst, residual);
+                const ResponseResult column = solve_displacement(q_idx, iat, idir);
+                if (!column.ok)
+                {
+                    return column;
+                }
+                worst = std::max(worst, column.residual);
             }
         }
     }
@@ -180,7 +192,7 @@ double DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
     }
     data_.add_residual(q_idx, irrep, worst);
     data_.set_converged(q_idx, irrep, worst < data_.get_conv_thr());
-    return worst;
+    return {true, worst, {}};
 }
 
 void DFPT_PW::Impl::run_q0_post(int q_idx)
@@ -363,32 +375,44 @@ void DFPT_PW::Impl::run_assemble(int q_idx)
     phon_.audit_asr("loto", q_idx, data_);
 }
 
-void DFPT_PW::run()
+DFPT_PW::ResponseResult DFPT_PW::run_report()
 {
-    ModuleBase::TITLE("DFPT_PW", "run");
-    ModuleBase::timer::start("DFPT_PW", "run");
+    ModuleBase::TITLE("DFPT_PW", "run_report");
+    ModuleBase::timer::Scope timer("DFPT_PW", "run_report");
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        pimpl_->run_q0_pre(q_idx);
-
+        ResponseResult result = pimpl_->run_q0_pre(q_idx);
         const int nirr = pimpl_->data_.get_nirr(q_idx);
-        for (int irrep = 0; irrep < nirr; ++irrep)
+        for (int irrep = 0; result.ok && irrep < nirr; ++irrep)
         {
             pimpl_->data_.set_converged(q_idx, irrep, false);
             pimpl_->data_.set_current_iter(q_idx, irrep, 0);
-            while (!pimpl_->data_.get_converged(q_idx, irrep) &&
-                   pimpl_->data_.get_current_iter(q_idx, irrep) < pimpl_->max_iter_)
-            {
-                pimpl_->run_displacement_irrep_pass(q_idx, irrep);
-                pimpl_->data_.set_current_iter(q_idx, irrep, pimpl_->data_.get_current_iter(q_idx, irrep) + 1);
-            }
+            result = pimpl_->run_displacement_irrep_pass(q_idx, irrep);
+            pimpl_->data_.set_current_iter(q_idx, irrep, 1);
         }
-
+        if (result.ok && pimpl_->wired())
+        {
+            result = pimpl_->require_q_converged(q_idx);
+        }
+        if (!result.ok)
+        {
+            pimpl_->data_.discard_responses();
+            return result;
+        }
         pimpl_->run_q0_post(q_idx);
         pimpl_->run_assemble(q_idx);
     }
-    ModuleBase::timer::end("DFPT_PW", "run");
+    return ResponseResult::success();
+}
+
+void DFPT_PW::run()
+{
+    const ResponseResult result = run_report();
+    if (!result.ok)
+    {
+        ModuleBase::WARNING_QUIT("DFPT_PW", result.message);
+    }
 }
 
 } // namespace ModuleDFPT
