@@ -166,10 +166,10 @@ void Parallel_Grid::z_distribution(const int kpar)
     return;
 }
 
-void Parallel_Grid::reduce_across_pools(double* data) const
+void Parallel_Grid::reduce_across_pools(double* data, const int kpar) const
 {
 #ifdef __MPI
-    if (GlobalV::KPAR <= 1)
+    if (kpar <= 1)
     {
         return;
     }
@@ -255,6 +255,7 @@ void Parallel_Grid::reduce_across_pools(double* data) const
     }
 #else
     (void)data;
+    (void)kpar;
 #endif
 }
 
