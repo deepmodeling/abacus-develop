@@ -585,15 +585,6 @@ std::string ReadInput::prepare_input(Parameter& param)
     // Environment capability validation must not consume this future choice.
     errors = validate_input_device_basis(param.inp.device, param.inp.basis_type);
     if (!errors.empty()) { return errors; }
-    if (param.inp.diago_proc < 0)
-    {
-        return "diago_proc must not be negative.\n";
-    }
-    if (param.inp.diago_proc > context_.process_count)
-    {
-        return "diago_proc cannot exceed the number of MPI processes.\n";
-    }
-
     InputValues values;
     const std::function<void()> snapshot_values = [&]() {
         for (const std::pair<std::string, Input_Item>& entry : this->input_lists)

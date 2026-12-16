@@ -226,6 +226,31 @@ TEST_F(InputTest, EnvironmentFailureDoesNotCommitDefaults)
     EXPECT_EQ(std::remove(filename.c_str()), 0);
 }
 
+TEST_F(InputTest, InvalidProcessCountDoesNotCommitDefaults)
+{
+    for (const std::string& count : {std::string("-1"), std::string("5")})
+    {
+        const std::string filename = testing::TempDir() + "process_bounds_INPUT";
+        const std::string fields = "basis_type pw\ncalculation md\nmd_type npt\nmd_pfirst -2.5\ndiago_proc " + count + "\n";
+        write_input(filename, fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter param;
+        param.set_pal_param(0, 4, 1);
+        testing::internal::CaptureStdout();
+        EXPECT_THROW(reader.read_parameters(param, filename), std::runtime_error);
+        const std::string output = testing::internal::GetCapturedStdout();
+        EXPECT_THAT(output, testing::HasSubstr("diago_proc"));
+        EXPECT_FALSE(param.inp.cal_force);
+        EXPECT_FALSE(param.inp.cal_stress);
+        EXPECT_EQ(param.mdp.md_pcouple, "none");
+        EXPECT_DOUBLE_EQ(param.mdp.md_plast, -1.0);
+        EXPECT_DOUBLE_EQ(param.mdp.md_pfirst, -2.5);
+        EXPECT_TRUE(reader.resolutions().empty());
+        EXPECT_EQ(std::remove(filename.c_str()), 0);
+    }
+}
+
 TEST_F(InputTest, RejectAutoDevice)
 {
     std::ofstream input("auto_device_INPUT");

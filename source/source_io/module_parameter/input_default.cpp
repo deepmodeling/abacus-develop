@@ -107,6 +107,13 @@ struct DefaultNode
     std::vector<TargetRequirement> requirements;
 };
 
+struct RequirementCheck
+{
+    std::string owner;
+    InputRequirement requirement;
+    std::set<std::string> references;
+};
+
 // A per-read graph, not persistent mutable readiness flags on INPUT items.
 // All incoming requirements are collected before any node can be finalized.
 class DefaultGraph
@@ -197,7 +204,17 @@ class DefaultGraph
                 result.explanation = rule.description();
             }
             apply_requirements(name, node, values, result);
+            if (rule.source == InputDefault::Source::ProcessCount)
+            {
+                const double count = result.value.numbers.at(0);
+                if (count < 0) { throw std::invalid_argument("diago_proc must not be negative."); }
+                if (count > context.process_count)
+                {
+                    throw std::invalid_argument("diago_proc cannot exceed the number of MPI processes.");
+                }
+            }
             values[name] = result.value;
+            validate_requirements(values);
             results[name] = result;
 
             // Gate the next stage using only completed environment values and
@@ -218,6 +235,7 @@ class DefaultGraph
   private:
     std::map<std::string, DefaultNode> nodes_;
     std::vector<std::string> order_;
+    std::vector<RequirementCheck> requirement_checks_;
 
     void collect_requirements(const Registry& registry)
     {
@@ -230,12 +248,19 @@ class DefaultGraph
                 equalities(requirement.require, terms);
                 std::set<std::string> targets;
                 references(requirement.require, targets);
-                for (const AvailabilityCondition& term : terms) { targets.erase(term.param); }
                 for (const std::string& target : targets)
                 {
                     if (nodes_.count(target) != 0)
                     {
-                        throw std::invalid_argument("Staged default requirements need fixed equalities: " + target);
+                        // Equality extraction derives defaults; it must not
+                        // discard other predicates on the same target.
+                        RequirementCheck check;
+                        check.owner = entry.first;
+                        check.requirement = requirement;
+                        check.references = targets;
+                        references(requirement.when, check.references);
+                        requirement_checks_.push_back(check);
+                        break;
                     }
                 }
                 for (const AvailabilityCondition& term : terms)
@@ -251,6 +276,33 @@ class DefaultGraph
                     references(rule.when, found->second.dependencies);
                 }
             }
+        }
+    }
+
+    void validate_requirements(const InputValues& values) const
+    {
+        for (const RequirementCheck& check : requirement_checks_)
+        {
+            bool ready = true;
+            for (const std::string& name : check.references)
+            {
+                if (values.count(name) == 0) { ready = false; break; }
+            }
+            // Legacy values are not final here. The reader validates the
+            // complete expression again after legacy defaults/normalization.
+            if (!ready || !evaluate_input_condition(check.requirement.when, values)) { continue; }
+            if (evaluate_input_condition(check.requirement.require, values)) { continue; }
+            std::string actual;
+            for (const std::string& name : check.references)
+            {
+                if (!actual.empty()) { actual += ", "; }
+                actual += name + "=" + values.at(name).format();
+            }
+            const std::string expected = "Requires " + check.requirement.require.to_string()
+                + ". Only fixed equalities joined by and can supply omitted values; "
+                  "other unsatisfied constraints need explicit input.";
+            const std::string diagnostic = input_diagnostic(check.owner, actual, "configuration", expected);
+            throw std::invalid_argument(diagnostic);
         }
     }
 
@@ -319,8 +371,9 @@ class DefaultGraph
                 result.value = rule.value;
                 result.origin = InputOrigin::Requirement;
                 if (!constrained) { result.explanation.clear(); }
+                if (!result.explanation.empty()) { result.explanation += "; "; }
                 result.explanation += rule.required.to_string() + " when " + rule.when.to_string()
-                                      + " (declared by " + rule.owner + "); ";
+                                      + " (declared by " + rule.owner + ")";
             }
             constrained = true;
         }

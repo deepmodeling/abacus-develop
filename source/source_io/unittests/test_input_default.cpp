@@ -298,13 +298,125 @@ TEST_F(ReadInputStageTest, EnvironmentFailurePrecedesEveryLaterStage)
     }
 }
 
-TEST_F(ReadInputStageTest, AmbiguousDefaultRequirementIsASchemaError)
+TEST_F(ReadInputStageTest, CompoundRequirementsPreserveRepeatedTargetPredicates)
+{
+    ReadInput reader(0);
+    item(reader, "md_plast").add_requirement("calculation==scf", "scf_nmax==1 and scf_nmax>0");
+    write("");
+    Parameter param;
+    read(reader, param);
+    EXPECT_EQ(param.inp.scf_nmax, 1);
+    EXPECT_EQ(param.inp.out_freq_elec, 1);
+
+    ReadInput conflicting(0);
+    item(conflicting, "md_plast").add_requirement("calculation==scf", "scf_nmax==1 and scf_nmax>2");
+    install_legacy_writer(conflicting);
+    const std::string error = reject(conflicting);
+    EXPECT_NE(error.find("Requires scf_nmax==1 and scf_nmax>2"), std::string::npos);
+    EXPECT_EQ(error.find("Legacy writer"), std::string::npos);
+}
+
+TEST_F(ReadInputStageTest, NestedOrKeepsTheLegacyBasisCondition)
+{
+    for (const std::string& basis : {std::string("pw"), std::string("lcao")})
+    {
+        ReadInput reader(0);
+        item(reader, "md_plast").add_requirement("calculation==scf", "cal_force==true and (cal_force==false or basis_type==pw)");
+        std::ofstream file(filename);
+        file << "INPUT_PARAMETERS\nntype 1\necutwfc 20\nbasis_type " << basis << "\n";
+        file.close();
+        if (basis == "pw")
+        {
+            Parameter param;
+            read(reader, param);
+            EXPECT_TRUE(param.inp.cal_force);
+        }
+        else
+        {
+            const std::string error = reject(reader);
+            EXPECT_NE(error.find("Requires cal_force==true and (cal_force==false or basis_type==pw)"), std::string::npos);
+        }
+    }
+}
+
+TEST_F(ReadInputStageTest, PredicatesValidateWithoutInferringOrAssignments)
+{
+    ReadInput reader(0);
+    item(reader, "md_plast").add_requirement("calculation==scf", "scf_nmax>0 and (scf_nmax==100 or scf_nmax==7)");
+    write("");
+    Parameter param;
+    read(reader, param);
+    EXPECT_EQ(param.inp.scf_nmax, 100);
+    EXPECT_EQ(reader.resolutions().at("scf_nmax").origin, InputOrigin::DefaultRule);
+
+    reader.clear();
+    write("scf_nmax 7\n");
+    Parameter explicit_param;
+    read(reader, explicit_param);
+    EXPECT_EQ(explicit_param.inp.scf_nmax, 7);
+    EXPECT_EQ(reader.resolutions().at("scf_nmax").origin, InputOrigin::Explicit);
+
+    reader.clear();
+    write("scf_nmax 0\n");
+    const std::string error = reject(reader);
+    EXPECT_NE(error.find("Requires scf_nmax>0 and (scf_nmax==100 or scf_nmax==7)"), std::string::npos);
+}
+
+TEST_F(ReadInputStageTest, UnsatisfiedOrCannotChooseAnOmittedDefault)
 {
     ReadInput reader(0);
     item(reader, "md_plast").add_requirement("calculation==md", "cal_force==false or cal_stress==true");
     write("calculation md\n");
     const std::string error = reject(reader);
-    EXPECT_NE(error.find("Staged default requirements need fixed equalities"), std::string::npos);
+    EXPECT_NE(error.find("Requires cal_force==false or cal_stress==true"), std::string::npos);
+    EXPECT_NE(error.find("Only fixed equalities joined by and can supply omitted values"), std::string::npos);
+}
+
+TEST_F(ReadInputStageTest, ProcessBoundsAreCheckedBeforeDependentRequirements)
+{
+    for (const std::string& count : {std::string("-1"), std::string("2")})
+    {
+        ReadInput reader(0);
+        item(reader, "md_plast").add_requirement("diago_proc!=1", "scf_nmax==7");
+        const std::string fields = "scf_nmax 8\ndiago_proc " + count + "\n";
+        write(fields);
+        const std::string error = reject(reader);
+        EXPECT_NE(error.find("diago_proc"), std::string::npos);
+        EXPECT_EQ(error.find("Requires scf_nmax"), std::string::npos);
+    }
+}
+
+TEST_F(ReadInputStageTest, ProcessCountAcceptsAutomaticAndInclusiveBoundaries)
+{
+    for (const int count : {0, 1, 4})
+    {
+        ReadInput reader(0);
+        Parameter param;
+        param.set_pal_param(0, 4, 1);
+        const std::string fields = "diago_proc " + std::to_string(count) + "\n";
+        write(fields);
+        read(reader, param);
+        const int expected = count == 0 ? 4 : count;
+        const InputOrigin origin = count == 0 ? InputOrigin::Automatic : InputOrigin::Explicit;
+        EXPECT_EQ(param.inp.diago_proc, expected);
+        EXPECT_EQ(reader.resolutions().at("diago_proc").origin, origin);
+    }
+}
+
+TEST_F(ReadInputStageTest, RequirementExplanationsSeparateOnlyBetweenRules)
+{
+    for (const bool multiple : {false, true})
+    {
+        ReadInput reader(0);
+        if (multiple) { item(reader, "md_plast").add_requirement("calculation==md", "cal_force==true"); }
+        write("calculation md\nmd_tfirst 300\n");
+        Parameter param;
+        read(reader, param);
+        const std::string& explanation = reader.resolutions().at("cal_force").explanation;
+        std::string expected = "cal_force==true when calculation in [md, relax, cell-relax] (declared by calculation)";
+        if (multiple) { expected += "; cal_force==true when calculation==md (declared by md_plast)"; }
+        EXPECT_EQ(explanation, expected);
+    }
 }
 
 TEST_F(ReadInputStageTest, DeclarationsCoverExactlyTheDocumentedSlice)
