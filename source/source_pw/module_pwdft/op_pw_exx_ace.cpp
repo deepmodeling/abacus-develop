@@ -201,14 +201,15 @@ void OperatorEXXPW<T, Device>::build_projectors(const int ik, double *trace)
         const T *beta = s == 0 ? &zero : &one;
         gemm_complex_op()('C', 'N', m, m, npw, &minus_one, p, width, ws, width, beta, a, m);
     }
+    const bool root = wfcpw->poolrank == 0;
 #ifdef __MPI
     if (wfcpw->poolnproc > 1)
     {
         const int size = ace_matrix_size(m, m);
-        Parallel_Common::reduce_dev<T, Device>(a, size, POOL_WORLD);
+        Parallel_Common::reduce_dev_to_root<T, Device>(a, size, POOL_WORLD, 0);
     }
 #endif
-    if (trace && wfcpw->poolrank == 0)
+    if (trace && root)
     {
         const T *diagonal = a;
         std::size_t pitch = m + 1;
@@ -227,14 +228,19 @@ void OperatorEXXPW<T, Device>::build_projectors(const int ik, double *trace)
         }
     }
 
+    // All plane-wave slices must use the same basis, even for degenerate eigenvalues.
     int rank = m;
-    char trans = 'N';
     if (npol_ == 2)
     {
-        rank = scale_eigenvectors(ik);
-        trans = 'C';
+        rank = root ? scale_eigenvectors(ik) : 0;
+#ifdef __MPI
+        if (wfcpw->poolnproc > 1)
+        {
+            Parallel_Common::bcast_data(&rank, 1, POOL_WORLD, 0);
+        }
+#endif
     }
-    else
+    else if (root)
     {
         lapack_potrf()('L', m, a, m);
         for (int i = 1; i < m; ++i)
@@ -245,10 +251,22 @@ void OperatorEXXPW<T, Device>::build_projectors(const int ik, double *trace)
         lapack_trtri()('L', 'N', m, a, m);
     }
     ace_rank_[ik] = rank;
+    if (rank == 0)
+    {
+        return;
+    }
     // Store Xi^H = Lambda_+^(-1/2) Q_+^H W^H or L^(-1) W^H.
-    const T *factor = a + static_cast<std::size_t>(m - rank) * m;
+    T *factor = a + static_cast<std::size_t>(m - rank) * m;
+#ifdef __MPI
+    if (wfcpw->poolnproc > 1)
+    {
+        const int size = ace_matrix_size(m, rank);
+        Parallel_Common::bcast_dev<T, Device>(factor, size, POOL_WORLD);
+    }
+#endif
+    const char trans = npol_ == 2 ? 'C' : 'N';
     T *xi = ace_xi_.data<T>() + static_cast<std::size_t>(ik) * width * m;
-    for (int s = 0; s < npol_ && rank > 0; ++s)
+    for (int s = 0; s < npol_; ++s)
     {
         const T *ws = w + s * stride;
         T *bra = xi + static_cast<std::size_t>(s) * stride * m;
