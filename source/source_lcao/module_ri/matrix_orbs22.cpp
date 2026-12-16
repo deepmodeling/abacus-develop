@@ -46,7 +46,7 @@ void Matrix_Orbs22::init(
         + std::min({Exx_Abfs::Construct_Orbs::get_Rmax(orb_B1), Exx_Abfs::Construct_Orbs::get_Rmax(orb_B2)});
      // The radial tables of the orbital pairs are read up to
      // Center2_Orb::get_rmesh, so the Bessel table must have that length.
-     const int Rmesh = Center2_Orb::get_rmesh(rmax, 0.0, dr);
+     const int Rmesh = Center2_Orb::get_bessel_table_length(rmax, dr);
     Center2_Orb::init_Table_Spherical_Bessel(Lmax_used,
                                              dr,
                                              dk,
