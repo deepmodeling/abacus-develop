@@ -1,3 +1,1 @@
-Use DM(k) even when DM(R) is present. The two files in seed come from
-converged calculations on this H2 cell with smearing_sigma 0.01 for DM(k)
-and 0.5 for DM(R). One SCF step keeps the two initial densities distinguishable.
+Restart an H2 calculation from seed/dmk1_nao.txt with init_chg=dmk and check the first SCF step energy.
