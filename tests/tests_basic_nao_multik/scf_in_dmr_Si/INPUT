@@ -21,7 +21,7 @@ basis_type        lcao
 #Parameters (4.Smearing)
 smearing_method   gauss
 smearing_sigma    0.002
-init_chg          dm
+init_chg          dmr
 #out_dmr                 1 
 read_file_dir     ./
 
