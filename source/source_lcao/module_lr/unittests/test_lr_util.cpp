@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <complex>
+#include <limits>
 #include <map>
 #include <vector>
 #include <cstdio>
@@ -276,4 +277,138 @@ TEST_F(LRDMTest, SparseWriterKeepsSpinFilesAndDisjointRankKeys)
             EXPECT_NE(running_log.str().find(spin_file), std::string::npos);
         }
     }
+}
+
+namespace
+{
+using PlotValue = std::complex<double>;
+
+void check_plot_state(const Parallel_Blkcyclic &grid, const int nvirt, const int nocc)
+{
+    Parallel_Blkcyclic px;
+#ifdef __MPI
+    const int context = grid.ictxt();
+    px.set(nvirt, nocc, 1, context);
+#else
+    px.set_serial(nvirt, nocc);
+#endif
+    const int nk = 3;
+    const int nstates = 4;
+    const int last = nstates - 1;
+    const int stride = nk * nocc * nvirt;
+    const std::size_t nloc = nk * px.size();
+    const std::size_t local_size = nstates * nloc;
+    std::vector<PlotValue> local(local_size);
+    const int global_size = nstates * stride;
+    std::vector<PlotValue> reference(global_size);
+    for (int i = 0; i < global_size; ++i)
+    {
+        const double real = i + 1;
+        const double imag = 3 - 2 * i;
+        reference[i] = PlotValue(real, imag);
+    }
+    for (int block = 0; block < nstates * nk; ++block)
+    {
+        for (int lo = 0; lo < px.ncloc(); ++lo)
+        {
+            for (int lv = 0; lv < px.nrloc(); ++lv)
+            {
+                const int global = (block * nocc + px.icglb(lo)) * nvirt + px.irglb(lv);
+                local[block * px.size() + lo * px.nrloc() + lv] = reference[global];
+            }
+        }
+    }
+
+    const bool empty = grid.irproc() >= nvirt || grid.icproc() >= nocc;
+    EXPECT_EQ(local.empty(), empty);
+    const PlotValue *src = local.empty() ? nullptr : local.data();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const PlotValue poison(nan, nan);
+    std::vector<PlotValue> full(stride, poison);
+    for (const int state : {0, 1, last})
+    {
+        const bool ok = LR_Util::gather_plot_state(src, state, nloc, px, nk, nvirt, nocc, full);
+        EXPECT_TRUE(ok);
+        ASSERT_EQ(full.size(), stride);
+        for (int i = 0; i < stride; ++i)
+        {
+            EXPECT_EQ(full[i], reference[state * stride + i]);
+        }
+    }
+
+    // Only the owner corrupts the last state. All ranks must reject it.
+    const double inf = std::numeric_limits<double>::infinity();
+    const PlotValue bad_real(inf, 0.0);
+    const PlotValue bad_imag(0.0, nan);
+    for (const PlotValue bad : {bad_real, bad_imag})
+    {
+        if (px.in_this_processor(0, 0))
+        {
+            local[last * nloc] = bad;
+        }
+        const bool ok = LR_Util::gather_plot_state(src, last, nloc, px, nk, nvirt, nocc, full);
+        EXPECT_FALSE(ok);
+    }
+}
+
+void check_plot_grid(const int rows, const int cols, const bool swap_grid)
+{
+    const int naos = 7;
+    Parallel_Orbitals pmat;
+    Parallel_Blkcyclic &grid = pmat.para_2d();
+#ifdef __MPI
+    grid.init(naos, naos, 1, MPI_COMM_WORLD, swap_grid);
+#else
+    grid.set_serial(naos, naos);
+#endif
+    ASSERT_EQ(grid.nrproc(), rows);
+    ASSERT_EQ(grid.ncproc(), cols);
+    check_plot_state(grid, 5, 3);
+    check_plot_state(grid, 4, 1);
+    check_plot_state(grid, 1, 3);
+
+    // The one-rank D^T reference is deliberately neither symmetric nor Hermitian.
+    const int count = naos * naos;
+    std::vector<PlotValue> full(count);
+    for (int i = 0; i < count; ++i)
+    {
+        const double imag = 100 - i;
+        full[i] = PlotValue(i, imag);
+    }
+    module_dm::DensityMatrix<PlotValue, double> dm(&pmat, 1);
+    PlotValue *data = full.data();
+    LR_Util::scatter_plot_dmk(grid, data, dm, 0);
+    const PlotValue *local = dm.get_dmk_ptr(0);
+    for (int j = 0; j < grid.ncloc(); ++j)
+    {
+        for (int i = 0; i < grid.nrloc(); ++i)
+        {
+            const int offset = grid.icglb(j) * naos + grid.irglb(i);
+            EXPECT_EQ(local[j * grid.nrloc() + i], full[offset]);
+        }
+    }
+}
+} // namespace
+
+TEST(LRPlotterWiring, SelectedStateAndEffectiveDmk)
+{
+#ifdef __MPI
+    const int np = Parallel_Common::comm_size(MPI_COMM_WORLD);
+    if (np == 2)
+    {
+        check_plot_grid(1, 2, false);
+        check_plot_grid(2, 1, true);
+        return;
+    }
+    if (np == 4)
+    {
+        check_plot_grid(2, 2, false);
+        return;
+    }
+    if (np != 1)
+    {
+        GTEST_SKIP() << "Plotter grids require one, two or four processes.";
+    }
+#endif
+    check_plot_grid(1, 1, false);
 }

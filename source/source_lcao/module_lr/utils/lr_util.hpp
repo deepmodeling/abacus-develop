@@ -8,6 +8,7 @@
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <iomanip>
@@ -603,6 +604,63 @@ namespace LR_Util
                     submat[j * pv.nrloc() + i] = fullmat[pv.icglb(j) * global_nrow + pv.irglb(i)];
     }
 #endif
+    // Each rank contributes only its owned (virtual, occupied) pairs to the sum.
+    template <typename T>
+    bool gather_plot_state(
+        const T *local,
+        const int state,
+        const std::size_t nloc,
+        const Parallel_Blkcyclic &px,
+        const int nk,
+        const int nvirt,
+        const int nocc,
+        std::vector<T> &full)
+    {
+        const std::size_t pairs = static_cast<std::size_t>(nvirt) * nocc;
+        const std::size_t count = nk * pairs;
+        const T zero = T();
+        full.assign(count, zero);
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const T *src = nullptr;
+            if (nloc != 0)
+            {
+                src = local + state * nloc + ik * px.size();
+            }
+            T *dst = full.data() + ik * pairs;
+#ifdef __MPI
+            gather_2d_to_full(px, src, dst, false, nvirt, nocc);
+#else
+            std::copy_n(src, pairs, dst);
+#endif
+        }
+        for (const T &value : full)
+        {
+            const double real = std::real(value);
+            const double imag = std::imag(value);
+            if (!std::isfinite(real) || !std::isfinite(imag))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // The effective AO matrix already contains D^T in column-major order.
+    template <typename T, typename DensityMatrix>
+    void scatter_plot_dmk(
+        const Parallel_Blkcyclic &layout,
+        T *full,
+        DensityMatrix &dm,
+        const int ik)
+    {
+#ifdef __MPI
+        T *local = dm.get_dmk_ptr(ik);
+        scatter_full_to_2d(layout, full, local, false);
+#else
+        dm.set_dmk_ptr(ik, full);
+#endif
+    }
 }
 
 #endif // ABACUS_SOURCE_LCAO_MODULE_LR_UTILS_LR_UTIL_HPP

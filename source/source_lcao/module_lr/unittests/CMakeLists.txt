@@ -135,6 +135,18 @@ if(ENABLE_MPI)
       --gtest_filter=LRDMTest.SparseWriterKeepsSpinFilesAndDisjointRankKeys)
   set_tests_properties(MODULE_LR_sparse_rank_keys PROPERTIES PROCESSORS 4
                                                              TIMEOUT 60)
+
+  foreach(np IN ITEMS 1 2 4)
+    add_test(
+      NAME MODULE_LR_plotter_wiring_np${np}
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np} ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_LR_dm_regressions> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=LRPlotterWiring.*)
+    set_tests_properties(
+      MODULE_LR_plotter_wiring_np${np}
+      PROPERTIES PROCESSORS ${np} TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=1")
+  endforeach()
 endif()
 
 if(ENABLE_MPI)
