@@ -122,6 +122,13 @@ class psi_base
                        const int& ir,    //< ir
                        Real* out) const; //< out
 #endif
+    /// @brief fill bands [iw_start, iw_end) with random coefficients.
+    /// pw_seed > 0: legacy seeded generator (rank-0 serial sticks +
+    /// stick_to_pool distribution), kept byte-compatible with older versions.
+    /// pw_seed = 0 (default): counter-based generation, each coefficient is a
+    /// pure function of (random_seed_, global k-point index, band,
+    /// polarization, G-vector integer coordinates), so the result is bitwise
+    /// identical for any kpar / processor count and needs no communication.
     void random_t(T* psi,              ///< [out] psi
                   const int iw_start,  ///< iw_start, starting band index
                   const int iw_end,    ///< iw_end, ending band index
