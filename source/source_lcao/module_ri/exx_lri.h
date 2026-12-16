@@ -172,7 +172,7 @@ private:
     const Exx_Info_RI info;
     std::vector<double> ion_signature_;
     bool geometry_exposed_ = false;
-    void cal_exx_ions(const UnitCell& ucell, bool write_cv, bool calculate_force, bool calculate_stress);
+    void cal_exx_ions(const UnitCell& ucell, bool write_cv, bool calculate_force, bool calculate_stress, bool unfolded_td);
     ExxLriDetail::CudaPool cuda_pool_;
     std::array<int, 3> hybrid_images_period_{{1, 1, 1}};
     int abfs_Lmax_ = 0;

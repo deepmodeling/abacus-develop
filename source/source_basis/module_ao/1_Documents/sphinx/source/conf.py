@@ -20,7 +20,7 @@ sys.path.append( "/usr/local/lib/python3.9/site-packages/breathe" )
 # -- Project information -----------------------------------------------------
 
 project = 'ABACUS-source_basis/module_ao'
-copyright = '2021, x'
+copyright = '2021, ABACUS'
 author = 'mohan'
 
 # The full version, including alpha/beta/rc tags

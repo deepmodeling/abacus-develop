@@ -260,6 +260,8 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     const Input_para& input = PARAM.inp;
     std::vector<double> signature = ExxLriDetail::ion_signature(ucell, *p_kv, input.nspin,
                                                                input.cal_force, input.cal_stress);
+    const bool unfolded_td = this->info.unfold_hybrid_images && input.esolver_type == "tddft";
+    signature.push_back(unfolded_td);
     // Fixed-ion RT-TDDFT steps reuse the same distributed integrals exactly.
     // Writing CVs needs the original maps which are released after distribution.
     int reuse = !geometry_exposed_ && !write_cv && signature == ion_signature_;
@@ -270,13 +272,13 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         return;
     }
     ion_signature_.clear();
-    cal_exx_ions(ucell, write_cv, input.cal_force, input.cal_stress);
+    cal_exx_ions(ucell, write_cv, input.cal_force, input.cal_stress, unfolded_td);
     ion_signature_.swap(signature);
 }
 
 template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
-                                  const bool calculate_force, const bool calculate_stress)
+                                  const bool calculate_force, const bool calculate_stress, const bool unfolded_td)
 {
     ModuleBase::TITLE("Exx_LRI","cal_exx_ions");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_ions");
@@ -298,20 +300,37 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
            RI_Util::Vector3_to_array3(ucell.a3)};
     const std::array<Tcell,Ndim> period = {this->p_kv->nmp[0], this->p_kv->nmp[1], this->p_kv->nmp[2]};
 
-    this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, period);
-
     // std::max(3) for gamma_only, list_A2 should contain cell {-1,0,1}. In the future distribute will be neighbour.
     const std::array<Tcell,Ndim> period_Vs = LRI_CV_Tools::cal_latvec_range<Tcell>(1+this->info.ccp_rmesh_times, ucell, orb_cutoff_);
+    const std::array<Tcell, Ndim> period_Cs = LRI_CV_Tools::cal_latvec_range<Tcell>(2, ucell, orb_cutoff_);
+    const bool cal_dCV = (calculate_force || calculate_stress) && !unfolded_td;
+    if (unfolded_td && calculate_stress)
+    {
+        throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
+    }
+    const bool use_retained_images = this->info.unfold_hybrid_images && !cal_dCV;
+    if (this->info.unfold_hybrid_images && cal_dCV)
+    {
+        // Derivatives have independent thresholds. Cover their full integration range before storing dV.
+        RI_2D_Comm::ImageCell c_extent;
+        RI_2D_Comm::ImageCell v_extent;
+        for (int d = 0; d < 3; ++d)
+        {
+            c_extent[d] = period_Cs[d] / 2;
+            v_extent[d] = period_Vs[d] / 2;
+        }
+        this->hybrid_images_period_ = RI_2D_Comm::hybrid_image_period(c_extent, v_extent);
+        this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
+    }
+    else
+    {
+        this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, period);
+    }
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA,std::array<Tcell,Ndim>>>>>
         list_As_Vs = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
 
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> Vs;
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
-    const bool cal_dCV = (calculate_force || calculate_stress) && !this->info.unfold_hybrid_images;
-    if (this->info.unfold_hybrid_images && calculate_stress)
-    {
-        throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
-    }
     for(const auto &settings_list : this->coulomb_settings)
     {
         std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>
@@ -358,8 +377,10 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         }
     }
     if (write_cv && GlobalV::MY_RANK == 0)
-        { LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs"); }
-    if (!this->info.unfold_hybrid_images)
+    {
+        LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs");
+    }
+    if (!use_retained_images)
     {
         this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
     }
@@ -376,7 +397,6 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         }
     }
 
-    const std::array<Tcell,Ndim> period_Cs = LRI_CV_Tools::cal_latvec_range<Tcell>(2, ucell,orb_cutoff_);
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA,std::array<Tcell,Ndim>>>>>
         list_As_Cs = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Cs, 2, false);
 
@@ -406,8 +426,10 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         }
     }
     if (write_cv && GlobalV::MY_RANK == 0)
-        { LRI_CV_Tools::write_Cs_ao(Cs, PARAM.globalv.global_out_dir + "Cs"); }
-    if (this->info.unfold_hybrid_images)
+    {
+        LRI_CV_Tools::write_Cs_ao(Cs, PARAM.globalv.global_out_dir + "Cs");
+    }
+    if (use_retained_images)
     {
         RI_2D_Comm::ImageCell c_extent = RI_2D_Comm::retained_image_extent(Cs, this->info.C_threshold);
         RI_2D_Comm::ImageCell v_extent = RI_2D_Comm::retained_image_extent(Vs, this->info.V_threshold);

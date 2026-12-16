@@ -2,7 +2,7 @@
 #define ESOLVER_KS_PW_H
 #include "source_esolver/esolver_ks.h"
 #include "source_psi/setup_psi_pw.h" // mohan add 20251012
-#include "source_pw/module_pwdft/exx_helper_base.h"
+#include "source_pw/module_pwdft/exx_helper.h"
 #include "source_pw/module_pwdft/vsep_pw.h"
 
 #include <memory>
@@ -31,8 +31,6 @@ class ESolver_KS_PW : public ESolver_KS
     void cal_stress(BaseCell &basecell, ModuleBase::matrix &stress) override;
 
     void after_all_runners(BaseCell &basecell) override;
-
-    Exx_HelperBase *exx_helper = nullptr;
 
   protected:
     virtual void before_scf(UnitCell &ucell, const int istep) override;
@@ -68,6 +66,10 @@ class ESolver_KS_PW : public ESolver_KS
 
     //! DFT-1/2 method
     VSep *vsep_cell = nullptr;
+
+  private:
+    //! PW exchange loop state shared across successive Hamiltonians.
+    Exx_Helper<T, Device> exx_helper_;
 };
 } // namespace ModuleESolver
 #endif

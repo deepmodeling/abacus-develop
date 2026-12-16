@@ -5,6 +5,7 @@
 #ifdef __MLALGO
 #include "source_lcao/module_deepks/lcao_deepks.h"
 #include "source_lcao/module_deepks/lcao_deepks_iface.h"
+#include "source_lcao/module_deepks/lcao_deepks_io.h"
 #endif
 #ifdef __EXX
 #include "source_lcao/module_ri/exx_lri_interface.h"
@@ -37,6 +38,11 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     ModuleBase::TITLE("ModuleIO", "ctrl_iter_lcao");
     ModuleBase::timer::start("ModuleIO", "ctrl_iter_lcao");
 
+#ifdef __MLALGO
+    const int electronic_step = iter;
+    const bool inner_converged = conv_esolver;
+    int exx_outer_step = -1;
+#endif
 #ifdef __EXX
     bool cal_exx = exx_info.info_global.cal_exx;
     bool real_number = exx_info.info_ri.real_number;
@@ -45,6 +51,9 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     {
         if (cal_exx)
         {
+#ifdef __MLALGO
+            exx_outer_step = real_number ? exx_nao.exd->get_two_level_step() : exx_nao.exc->get_two_level_step();
+#endif
             real_number ?
               exx_nao.exd->exx_iter_finish(kv, ucell, *p_hamilt, *pelec, &dm,
                 pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver) :
@@ -57,17 +66,26 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
 
     // for deepks, output labels during electronic steps (after conv_esolver is renewed)
 #ifdef __MLALGO
-    if (inp.deepks_out_labels >0 && inp.deepks_out_freq_elec)
+    if (inp.deepks_out_labels > 0 &&
+        LCAO_deepks_io::is_sample_due(
+            electronic_step, exx_outer_step, inner_converged, inp.deepks_out_freq_elec, inp.deepks_out_freq_exx))
     {
-        if (iter == 1 || iter % inp.deepks_out_freq_elec == 0)
-        {
-            // Always include the first electronic step; converged labels are written separately after SCF.
-            LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
+        // Always include the first electronic step when electronic sampling is enabled.
+        // Converged labels are written separately after SCF.
+        LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
-            deepks_interface.out_deepks_labels(pelec->f_en.etot, kv.get_nks(),
-              ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk,
-              ucell, orb, gd, &pv, *psi, &dm,
-              p_hamilt, iter, istep, conv_esolver, GlobalV::MY_RANK, GlobalV::ofs_running);
+        if (inp.deepks_pair)
+        {
+            const DeePKS_domain::PairLabelStep step{electronic_step, istep, conv_esolver, false, exx_outer_step};
+            deepks_interface.out_deepks_pair_labels(
+                ucell, orb, pv, gd, kv, inp, step, GlobalV::MY_RANK, GlobalV::ofs_running);
+        }
+        else
+        {
+            deepks_interface.out_deepks_labels(
+                pelec->f_en.etot, kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk, ucell,
+                orb, gd, &pv, *psi, &dm, p_hamilt, electronic_step, istep, exx_outer_step, conv_esolver,
+                GlobalV::MY_RANK, GlobalV::ofs_running);
         }
     }
 #endif
@@ -75,7 +93,7 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     ModuleBase::timer::end("ModuleIO", "ctrl_iter_lcao");
 }
 
-// TK: double  TR: double 
+// TK: double  TR: double
 template void ctrl_iter_lcao<double, double>(UnitCell& ucell, // unit cell *
         const Input_para& inp, // input parameters *
 		K_Vectors& kv, // k points *
@@ -96,7 +114,7 @@ template void ctrl_iter_lcao<double, double>(UnitCell& ucell, // unit cell *
         bool &conv_esolver,
 		const double &scf_ene_thr);
 
-// TK: complex<double>  TR: double 
+// TK: complex<double>  TR: double
 template void ctrl_iter_lcao<std::complex<double>, double>(UnitCell& ucell, // unit cell *
         const Input_para& inp, // input parameters *
 		K_Vectors& kv, // k points *
@@ -117,7 +135,7 @@ template void ctrl_iter_lcao<std::complex<double>, double>(UnitCell& ucell, // u
         bool &conv_esolver,
 		const double &scf_ene_thr);
 
-// TK: complex<double>  TR: complex<double> 
+// TK: complex<double>  TR: complex<double>
 template void ctrl_iter_lcao<std::complex<double>, std::complex<double>>(UnitCell& ucell, // unit cell *
         const Input_para& inp, // input parameters *
 		K_Vectors& kv, // k points *
