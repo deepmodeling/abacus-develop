@@ -1,107 +1,85 @@
-#include "op_pw_exx.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_device.h"
 #include "source_base/parallel_reduce.h"
-#include "source_hamilt/module_xc/exx_info.h"
-#include "source_io/module_parameter/parameter.h"
+#include "source_base/timer.h"
+#include "source_base/tool_quit.h"
+#include "source_pw/module_pwdft/op_pw_exx.h"
+
+#include <limits>
 
 namespace hamilt
 {
+namespace
+{
+// The BLAS vector length and MPI reduction count are both signed integers.
+int ace_matrix_size(const int rows, const int cols)
+{
+    const std::size_t count = static_cast<std::size_t>(rows) * cols;
+    if (count > std::numeric_limits<int>::max())
+    {
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", "ACE matrix exceeds the BLAS or MPI element count limit");
+    }
+    return static_cast<int>(count);
+}
+} // namespace
+
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::act_op_ace(
+    const int ik,
     const int nbands,
     const int nbasis,
-    const int npol,
     const T *tmpsi_in,
-    T *tmhpsi,
-    const int ngk_ik,
-    const bool is_first_node) const
+    T *tmhpsi) const
 {
     ModuleBase::timer::start("OperatorEXXPW", "act_op_ace");
-    //    std::cout << "act_op_ace" << std::endl;
-    // hpsi += -Xi^\dagger * Xi * psi
-    T *Xi_ace = Xi_ace_k[this->ik];
-    int nbands_tot = psi.get_nbands();
-    int nbasis_max = psi.get_nbasis();
-    //    T* hpsi = nullptr;
-    //    resmem_complex_op()(hpsi, nbands_tot * nbasis);
-    //    setmem_complex_op()(hpsi, 0, nbands_tot * nbasis);
-    T *Xi_psi = nullptr;
-    resmem_complex_op()(Xi_psi, nbands_tot * nbands);
-    setmem_complex_op()(Xi_psi, 0, nbands_tot * nbands);
+    const int nsrc = source_wg_.nc;
+    const std::size_t offset = static_cast<std::size_t>(ik) * nsrc * wfcpw->npwk_max;
+    const T *xi = ace_xi_.data<T>() + offset;
+    if (xi_psi_.shape().dim_size(0) != nbands || xi_psi_.shape().dim_size(1) != nsrc)
+    {
+        xi_psi_.resize({nbands, nsrc});
+    }
+    T *xi_psi = xi_psi_.data<T>();
+    const T one = 1.0;
+    const T zero = 0.0;
+    const T minus_one = -1.0;
 
-    char trans_N = 'N', trans_T = 'T', trans_C = 'C';
-    T intermediate_one = 1.0, intermediate_zero = 0.0, intermediate_minus_one = -1.0;
-    // Xi * psi
-    gemm_complex_op()(
-        trans_N, trans_N, nbands_tot, nbands, nbasis, &intermediate_one, Xi_ace, nbands_tot, tmpsi_in, nbasis,
-        &intermediate_zero, Xi_psi, nbands_tot);
-
+    // Project each target wavefunction onto the ACE orbitals, C = Ξ† Ψ_tgt.
+    // Sum the plane-wave contributions across the pool for each (projector, target band) pair.
+    gemm_complex_op()('N', 'N', nsrc, nbands, nbasis, &one, xi, nsrc, tmpsi_in, nbasis, &zero, xi_psi, nsrc);
 #ifdef __MPI
-    Parallel_Common::reduce_dev<T, Device>(Xi_psi, nbands_tot * nbands, POOL_WORLD);
+    Parallel_Common::reduce_dev<T, Device>(xi_psi, ace_matrix_size(nsrc, nbands), POOL_WORLD);
 #endif
+    // Add the separable exchange contribution H_ACE Ψ_tgt = -Ξ C to HΨ_tgt (Eq. 15).
+    // The conjugate transpose recovers the projector kets from the stored bras.
+    gemm_complex_op()('C', 'N', nbasis, nbands, nsrc, &minus_one, xi, nsrc, xi_psi, nsrc, &one, tmhpsi, nbasis);
 
-    // Xi^\dagger * (Xi * psi)
-    gemm_complex_op()(
-        trans_C, trans_N, nbasis, nbands, nbands_tot, &intermediate_minus_one, Xi_ace, nbands_tot, Xi_psi, nbands_tot,
-        &intermediate_one, tmhpsi, nbasis);
-
-    delmem_complex_op()(Xi_psi);
     ModuleBase::timer::end("OperatorEXXPW", "act_op_ace");
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::construct_ace() const
+void OperatorEXXPW<T, Device>::construct_ace()
 {
-    int nbands = psi.get_nbands();
-    int nbasis = psi.get_nbasis();
-    int nk = psi.get_nk();
-    const int hpsi_size = nbands * nbasis;
-
-    int *ik_ = const_cast<int *>(&this->ik);
-    int ik_save = this->ik;
-
-    T intermediate_one = 1.0, intermediate_zero = 0.0;
-
-    if (h_psi_ace == nullptr)
-    {
-        resmem_complex_op()(h_psi_ace, nbands * nbasis);
-        setmem_complex_op()(h_psi_ace, 0, nbands * nbasis);
-    }
-
-    if (Xi_ace_k.size() != nk)
-    {
-        Xi_ace_k.resize(nk);
-        for (int i = 0; i < nk; i++)
-        {
-            resmem_complex_op()(Xi_ace_k[i], nbands * nbasis);
-        }
-    }
-
-    for (int i = 0; i < nk; i++)
-    {
-        setmem_complex_op()(Xi_ace_k[i], 0, nbands * nbasis);
-    }
-
-    if (L_ace == nullptr)
-    {
-        resmem_complex_op()(L_ace, nbands * nbands);
-        setmem_complex_op()(L_ace, 0, nbands * nbands);
-    }
-
-    if (psi_h_psi_ace == nullptr)
-    {
-        resmem_complex_op()(psi_h_psi_ace, nbands * nbands);
-    }
-
-    if (first_iter)
-    {
-        return;
-    }
     ModuleBase::timer::start("OperatorEXXPW", "construct_ace");
+    const int nbands = source_wg_.nc;
+    const int nbasis = wfcpw->npwk_max;
+    const int matrix_size = ace_matrix_size(nbands, nbands);
+    ace_xi_.resize({wfcpw->nks, nbasis, nbands});
+    hpsi_.resize({nbands, nbasis});
+    ace_m_.resize({nbands, nbands});
+    ace_l_.resize({nbands, nbands});
+    T *hpsi = hpsi_.data<T>();
+    T *m = ace_m_.data<T>();
+    T *l = ace_l_.data<T>();
+    const T one = 1.0;
+    const T zero = 0.0;
+    const T minus_one = -1.0;
 
-    int nk_max = kv->para_k.get_max_nks_pool();
-    int nspin_fac = nspin_ == 2 ? 2 : 1;
+    // Clear inactive spin channels and padding beyond each k point's plane waves.
+    setmem_complex_op()(ace_xi_.data<T>(), 0, ace_xi_.NumElements());
+
+    const int nk_max = kv->para_k.get_max_nks_pool();
+    const int nspin_fac = nspin_ == 2 ? 2 : 1;
     for (int ispin = 0; ispin < nspin_fac; ispin++)
     {
         const int nks_per_spin = wfcpw->nks / nspin_fac;
@@ -111,7 +89,7 @@ void OperatorEXXPW<T, Device>::construct_ace() const
             const int iq_spin = iq + ispin * nks_per_spin;
             for (int ib = 0; ib < nbands; ++ib)
             {
-                if ((*wg)(iq_spin, ib) >= 1e-12)
+                if (source_wg_(iq_spin, ib) >= 1e-12)
                 {
                     has_source = 1;
                 }
@@ -131,119 +109,41 @@ void OperatorEXXPW<T, Device>::construct_ace() const
             // Use an out-of-range sentinel on idle pools. They still enter the
             // same q-point collectives, but never access local k-point data.
             const int ik = has_kpoint ? ik0 + ispin * nks_per_spin : wfcpw->nks;
-            *ik_ = ik;
-            T *p_psi = nullptr;
-            if (has_kpoint)
+            const T *p_psi = has_kpoint ? get_pw(ik, 0) : nullptr;
+            // Apply exact exchange to the source orbitals at this k point, H_EXX Ψ_src = W (Eq. 10).
+            // ACE must reproduce this action on their span, H_ACE Ψ_src = W (Eq. 11).
+            setmem_complex_op()(hpsi, 0, hpsi_.NumElements());
+            act_op_kpar(ik, nbands, nbasis, p_psi, hpsi, ispin, has_kpoint);
+            if (!has_kpoint)
             {
-                psi.fix_kb(ik, 0);
-                p_psi = psi.get_pointer();
+                continue;
             }
-            setmem_complex_op()(h_psi_ace, 0, hpsi_size);
-            act_op_kpar(nbands, nbasis, p_psi, h_psi_ace, ispin, has_kpoint);
 
-            if (has_kpoint)
-            {
-                const int npwk = wfcpw->npwk[ik];
-                T *Xi_ace = Xi_ace_k[ik];
-                // psi_h_psi_ace = psi^\dagger * h_psi_ace
-                // p_exx_helper->psi.fix_kb(0, 0);
-                gemm_complex_op()(
-                    'C', 'N', nbands, nbands, npwk, &intermediate_one, p_psi, nbasis, h_psi_ace, nbasis,
-                    &intermediate_zero, psi_h_psi_ace, nbands);
-
-                // reduction of psi_h_psi_ace, due to distributed memory
+            const int npwk = wfcpw->npwk[ik];
+            // Project exchange into the source orbital basis, Ψ_src† W = M (after Eq. 13).
+            gemm_complex_op()('C', 'N', nbands, nbands, npwk, &one, p_psi, nbasis, hpsi, nbasis, &zero, m, nbands);
 #ifdef __MPI
-                Parallel_Common::reduce_dev<T, Device>(psi_h_psi_ace, nbands * nbands, POOL_WORLD);
+            Parallel_Common::reduce_dev<T, Device>(m, matrix_size, POOL_WORLD);
 #endif
-
-                T intermediate_minus_one = -1.0;
-                axpy_complex_op()(nbands * nbands, &intermediate_minus_one, psi_h_psi_ace, 1, L_ace, 1);
-
-                int info = 0;
-                char up = 'U', lo = 'L';
-
-                // for (int i = 0; i < nbands; ++i)
-                // {
-                //     for (int j = 0; j < nbands; ++j)
-                //     {
-                //         // std::cout << L_ace[i * nbands + j]. << " ";
-                //         if (L_ace[i * nbands + j].imag() >= 0.0)
-                //         {
-                //             std::cout << L_ace[i * nbands + j].real() << "+" << L_ace[i * nbands + j].imag() << "im
-                //             ";
-                //         }
-                //         else
-                //         {
-                //             std::cout << L_ace[i * nbands + j].real() << L_ace[i * nbands + j].imag() << "im ";
-                //         }
-                //     }
-                //     std::cout << ";" << std::endl;
-                // }
-                // MPI_Barrier(MPI_COMM_WORLD);
-                // MPI_Abort(MPI_COMM_WORLD, 0);
-
-                lapack_potrf()(lo, nbands, L_ace, nbands);
-
-                // expand for-loop
-                for (int i = 0; i < nbands; ++i)
-                {
-                    setmem_complex_op()(L_ace + i * nbands, 0, i);
-                }
-
-                // L_ace inv in place
-                char non = 'N';
-                lapack_trtri()(lo, non, nbands, L_ace, nbands);
-
-                // Xi_ace = L_ace^-1 * h_psi_ace^dagger
-                gemm_complex_op()(
-                    'N', 'C', nbands, npwk, nbands, &intermediate_one, L_ace, nbands, h_psi_ace, nbasis,
-                    &intermediate_zero, Xi_ace, nbands);
-
-                // clear mem
-                setmem_complex_op()(h_psi_ace, 0, hpsi_size);
-                setmem_complex_op()(psi_h_psi_ace, 0, nbands * nbands);
-                setmem_complex_op()(L_ace, 0, nbands * nbands);
+            // Exchange is negative semidefinite. Factor -M = L L† on the construction subspace.
+            setmem_complex_op()(l, 0, matrix_size);
+            axpy_complex_op()(matrix_size, &minus_one, m, 1, l, 1);
+            lapack_potrf()('L', nbands, l, nbands);
+            // Clear the unused upper triangle before inverting L in place for the dense GEMM below.
+            for (int i = 0; i < nbands; ++i)
+            {
+                setmem_complex_op()(l + i * nbands, 0, i);
             }
+            lapack_trtri()('L', 'N', nbands, l, nbands);
+
+            // The ACE projector kets are Ξ = W (L^(-1))† (Eq. 14).
+            // Store their bras as rows of Ξ† = L^(-1) W†.
+            T *xi = ace_xi_.data<T>() + static_cast<std::size_t>(ik) * nbands * nbasis;
+            gemm_complex_op()('N', 'C', nbands, npwk, nbands, &one, l, nbands, hpsi, nbasis, &zero, xi, nbands);
         }
     }
-
-    *ik_ = ik_save;
 
     ModuleBase::timer::end("OperatorEXXPW", "construct_ace");
-}
-
-template <typename T, typename Device>
-double OperatorEXXPW<T, Device>::cal_exx_energy_ace(psi::Psi<T, Device> *ppsi_) const
-{
-    double Eexx = 0;
-    int nspin_fac = nspin_ == 2 ? 2 : 1;
-    psi::Psi<T, Device> psi_ = *ppsi_;
-    int *ik_ = const_cast<int *>(&this->ik);
-    int ik_save = this->ik;
-    Real hybrid_alpha = this->hybrid_alpha;
-    for (int i = 0; i < wfcpw->nks; i++)
-    {
-        setmem_complex_op()(h_psi_ace, 0, psi_.get_nbands() * psi_.get_nbasis());
-        *ik_ = i;
-        psi_.fix_kb(i, 0);
-        T *psi_i = psi_.get_pointer();
-        act_op_ace(psi_.get_nbands(), psi_.get_nbasis(), 1, psi_i, h_psi_ace, 0, true);
-
-        for (int nband = 0; nband < psi_.get_nbands(); nband++)
-        {
-            psi_.fix_kb(i, nband);
-            T *psi_i_n = psi_.get_pointer();
-            T *hpsi_i_n = h_psi_ace + nband * psi_.get_nbasis();
-            double wg_i_n = (*wg)(i, nband);
-            // Eexx += dot(psi_i_n, h_psi_i_n)
-            Eexx += dot_op()(psi_.get_nbasis(), psi_i_n, hpsi_i_n, false) * wg_i_n;
-        }
-    }
-
-    Parallel_Reduce::reduce_all(Eexx);
-    *ik_ = ik_save;
-    Eexx = Eexx / hybrid_alpha / 2; // This factor of 2 is from the definition of EXX energy.
-    return Eexx;
 }
 
 // Explicit instantiation for members defined in this translation unit.

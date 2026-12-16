@@ -6,6 +6,7 @@
 // (compute_drho / drhoc / v_hartree_q) stay in dfpt_rho.cpp.
 // ============================================================
 
+#include "dfpt_convergence.h"
 #include "dfpt_pw_data.h"
 #include "dfpt_rho.h"
 
@@ -24,26 +25,6 @@
 namespace ModuleDFPT
 {
 
-namespace
-{
-/// relative defect ||out - in|| / ||out|| with convergence-safe guards:
-/// a zero output norm only reports convergence when the defect itself is
-/// zero (v_out = 1 - c v_in maps a nonzero input to zero far from
-/// its fixed point), and non-finite norms never report convergence
-double safe_relative_defect(double dn2, double o2)
-{
-    if (!std::isfinite(dn2) || !std::isfinite(o2))
-    {
-        return std::numeric_limits<double>::max();
-    }
-    if (o2 <= 0.0)
-    {
-        return (dn2 <= 0.0) ? 0.0 : std::numeric_limits<double>::max();
-    }
-    return std::sqrt(dn2 / o2);
-}
-} // namespace
-
 void DFPT_Rho::reset_mixing(int q_idx)
 {
     ModuleBase::TITLE("DFPT_Rho", "reset_mixing");
@@ -59,7 +40,7 @@ void DFPT_Rho::reset_mixing(int q_idx)
     }
     if (q_idx < static_cast<int>(residual_.size()))
     {
-        residual_[q_idx] = 0.0;
+        residual_[q_idx] = std::numeric_limits<double>::infinity();
     }
     // Broyden history is per (q, displacement-cycle): drop it so the next
     // displacement starts fresh
@@ -83,6 +64,10 @@ void DFPT_Rho::mix_drho(int q_idx, DFPT_PW_Data &data)
 {
     ModuleBase::TITLE("DFPT_Rho", "mix_drho");
     ModuleBase::timer::start("DFPT_Rho", "mix_drho");
+    if (q_idx >= 0 && q_idx < static_cast<int>(residual_.size()))
+    {
+        residual_[q_idx] = std::numeric_limits<double>::infinity();
+    }
     if (mixer_ == nullptr || pw_rho_ == nullptr)
     {
         ModuleBase::timer::end("DFPT_Rho", "mix_drho");
@@ -98,7 +83,7 @@ void DFPT_Rho::mix_drho(int q_idx, DFPT_PW_Data &data)
     if (q_idx >= static_cast<int>(drho_in_.size()))
     {
         drho_in_.resize(q_idx + 1);
-        residual_.resize(q_idx + 1, 0.0);
+        residual_.resize(q_idx + 1, std::numeric_limits<double>::infinity());
     }
     // first iteration starts from a zero input density
     if (drho_in_[q_idx].empty())
@@ -208,7 +193,7 @@ void DFPT_Rho::mix_drho(int q_idx, DFPT_PW_Data &data)
     Parallel_Reduce::reduce_pool(dn2);
     Parallel_Reduce::reduce_pool(o2);
 #endif
-    residual_[q_idx] = safe_relative_defect(dn2, o2);
+    residual_[q_idx] = response_relative_residual(dn2, o2);
     drho_in_[q_idx][0] = mixed;
     data.set_drho_g(q_idx, 0, mixed);
 
@@ -229,7 +214,7 @@ double DFPT_Rho::get_residual(int q_idx, DFPT_PW_Data &data) const
     if (q_idx < 0 || q_idx >= static_cast<int>(residual_.size()))
     {
         ModuleBase::timer::end("DFPT_Rho", "get_residual");
-        return 0.0;
+        return std::numeric_limits<double>::infinity();
     }
     ModuleBase::timer::end("DFPT_Rho", "get_residual");
     return residual_[q_idx];

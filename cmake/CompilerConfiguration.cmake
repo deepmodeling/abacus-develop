@@ -3,7 +3,7 @@ include(CheckCXXCompilerFlag)
 # Match the existing fallback when no build type is specified, but keep the
 # options scoped to ABACUS targets.
 if(NOT CMAKE_BUILD_TYPE AND NOT MSVC)
-  target_compile_options(abacus_compile_requirements INTERFACE -O3 -g)
+  target_compile_options(abacus_compile_requirements INTERFACE -O3 -g1)
 endif()
 
 target_compile_options(
