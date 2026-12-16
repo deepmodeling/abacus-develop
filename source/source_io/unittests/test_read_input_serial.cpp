@@ -780,6 +780,8 @@ TEST_F(InputTest, InitChgLcaoRestart)
         }
         const std::string pw = "basis_type pw\ninit_chg " + mode + "\n";
         expect_invalid_input(filename, pw, "basis_type");
+        const std::string omitted_basis = "init_chg " + mode + "\n";
+        expect_invalid_input(filename, omitted_basis, "basis_type");
     }
 
     const std::string hybrid = "basis_type lcao\ncalculation nscf\ndft_functional HSE\n";

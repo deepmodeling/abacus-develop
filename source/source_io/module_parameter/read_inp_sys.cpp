@@ -778,7 +778,7 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
         item.default_value = "atomic";
         item.domain.set_choices({"atomic", "file", "wfc", "auto", "dmk", "dmr", "hr"});
-        item.add_choice_requirement({"dmk", "dmr", "hr"}, "basis_type==lcao");
+        item.domain.add_requirement("init_chg in [dmk, dmr, hr]", "basis_type==lcao");
         read_sync_string(input.init_chg);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
