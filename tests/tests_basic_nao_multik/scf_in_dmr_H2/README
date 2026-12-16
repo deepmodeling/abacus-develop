@@ -1,0 +1,2 @@
+Read DM(R) even when DM(k) is present. The first SCF step uses the same
+two input files as scf_in_dmk and must reproduce the DM(R) restart energy.

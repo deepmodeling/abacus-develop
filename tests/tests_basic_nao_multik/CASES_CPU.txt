@@ -19,7 +19,9 @@ scf_0atoms
 scf_symm_prec
 scf_smallg_spin1
 scf_smallg_spin2
+scf_in_dmk
 scf_in_dmr_GaAs
+scf_in_dmr_H2
 scf_in_dmr_Si
 scf_in_restart
 scf_in_dmr_Si_spin2

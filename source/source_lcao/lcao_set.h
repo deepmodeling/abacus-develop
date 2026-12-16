@@ -82,7 +82,7 @@ void init_dm_from_file(
  * @param istep ionic step of the DM(k) record to read
  * @param out_app_flag output mode used by the run that wrote DM(k)
  * @param ks_solver solver that determines the destination DM(k) storage order
- * @param init_dm_type restart format (auto prefers DM(R), dmr or dmk selects one format)
+ * @param init_chg density matrix source (dmr or dmk)
  */
 template <typename TK>
 void init_chg_dm(
@@ -96,7 +96,7 @@ void init_chg_dm(
     const int istep,
     const int out_app_flag,
     const std::string &ks_solver,
-    const std::string &init_dm_type);
+    const std::string &init_chg);
 
 /**
  * @brief read in HR from file, and save it into hmat

@@ -3,7 +3,7 @@ INPUT_PARAMETERS
 suffix            autotest
 calculation       nscf
 #out_dmr          1
-init_chg          dm
+init_chg          dmr
 read_file_dir     .
 
 symmetry          0

@@ -246,12 +246,12 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     if (istep == 0) // at the first SCF step, initialize from files when requested
     {
         // calculate or read in the density matrix DMR
-        if (this->inp_->init_chg == "dm" || this->inp_->init_chg == "dm_no_renormalize")
+        if (this->inp_->init_chg == "dmk" || this->inp_->init_chg == "dmr")
         {
             //! 11.1) init charge density from density matrix file
             LCAO_domain::init_chg_dm<TK>(
                 PARAM.globalv.global_readin_dir, this->inp_->nspin, this->dmat, ucell, &(this->pv), this->pelec->charge,
-                this->kv, istep, this->inp_->out_app_flag, this->inp_->ks_solver, this->inp_->init_dm_type);
+                this->kv, istep, this->inp_->out_app_flag, this->inp_->ks_solver, this->inp_->init_chg);
         }
         if (this->inp_->init_chg == "hr")
         {

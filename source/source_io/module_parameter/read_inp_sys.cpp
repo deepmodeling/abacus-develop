@@ -1,8 +1,10 @@
-#include "source_base/global_function.h"
-#include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+#include "source_base/formatter.h"
+#include "source_base/global_function.h"
 #include "source_base/module_device/device.h"
+#include "source_base/tool_quit.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 
 #include <unistd.h>
 #include <algorithm>
@@ -761,7 +763,7 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
     }
     {
         Input_Item item("init_chg");
-        item.annotation = "start charge is from 'atomic' or file";
+        item.annotation = "source of the initial charge density";
         item.category = "System variables";
         item.type = "String";
         item.description =
@@ -770,19 +772,18 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
 * atomic: the density is starting from the summation of the atomic density of single atoms.
 * file: the density will be read in from a binary file charge-density.dat first. If it does not exist, the charge density will be read in from cube files.
 * wfc: the density will be calculated by wavefunctions and occupations.
-* dm: calculate the density from the LCAO density matrix in read_file_dir. Use init_dm_type to select the matrix format.
-* dm_no_renormalize: same as dm, but the charge density is not renormalized to the number of electrons.
+* dmk: read the LCAO density matrices written by out_dmk from read_file_dir and transform DM(k) to DM(R). Match the k points, spin setup and out_app_flag of the source calculation.
+* dmr: read the LCAO density matrices written by out_dmr from CSR files in read_file_dir. Use this option for a density matrix restart in NSCF calculations with exact exchange.
 * hr: the real space Hamiltonian matrix(HR) will be read in from file hrs1_nao.csr in directory read_file_dir.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
         item.default_value = "atomic";
+        item.domain.set_choices({"atomic", "file", "wfc", "auto", "dmk", "dmr", "hr"});
+        item.add_choice_requirement({"dmk", "dmr"}, "basis_type==lcao");
         read_sync_string(input.init_chg);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
             {
-                // dm and hr are valid options for nscf calculation (e.g., band structure, wannier90)
-                if (para.input.init_chg != "file" && 
-                    para.input.init_chg != "dm" && 
-                    para.input.init_chg != "dm_no_renormalize" &&
+                if (para.input.init_chg != "file" && para.input.init_chg != "dmk" && para.input.init_chg != "dmr" &&
                     para.input.init_chg != "hr")
                 {
                     ModuleBase::GlobalFunc::AUTO_SET("init_chg", para.input.init_chg);
@@ -790,31 +791,19 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
                 }
             }
         };
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            const std::vector<std::string> init_chgs = {"atomic", "file", "wfc", "auto", "dm", "dm_no_renormalize", "hr"};
-            if (std::find(init_chgs.begin(), init_chgs.end(), para.input.init_chg) == init_chgs.end())
+        item.check_value = [](const Input_Item &item, const Parameter &para)
+        {
+            if (para.inp.calculation == "nscf" && para.inp.init_chg == "dmk")
             {
-                const std::string warningstr = nofound_str(init_chgs, "init_chg");
-                ModuleBase::WARNING_QUIT("ReadInput", warningstr);
+                const std::string functional = FmtCore::lower(para.inp.dft_functional);
+                if (xc_uses_exact_exchange(functional))
+                {
+                    ModuleBase::WARNING_QUIT(
+                        "ReadInput", "EXX NSCF cannot use init_chg=dmk. Set init_chg=dmr and supply "
+                                     "the DM(R) CSR files written by out_dmr in read_file_dir.");
+                }
             }
         };
-        this->add_item(item);
-    }
-    {
-        Input_Item item("init_dm_type");
-        item.annotation = "density matrix format for LCAO charge initialization";
-        item.category = "System variables";
-        item.type = "String";
-        item.description = R"(Select the density matrix in read_file_dir for init_chg=dm or dm_no_renormalize.
-
-* auto: use real-space DM(R) if any DM(R) file is present, otherwise read DM(k).
-* dmr: require real-space CSR files written by out_dmr.
-* dmk: require dense k-space files written by out_dmk and transform DM(k) to DM(R). Match out_app_flag to the source calculation.)";
-        item.default_value = "auto";
-        item.domain.set_choices({"auto", "dmr", "dmk"});
-        item.domain.add_requirement("init_dm_type!=auto", "basis_type==lcao and init_chg in [dm, dm_no_renormalize]");
-        item.set_availability("basis_type==lcao and init_chg in [dm, dm_no_renormalize]");
-        read_sync_string(input.init_dm_type);
         this->add_item(item);
     }
     {

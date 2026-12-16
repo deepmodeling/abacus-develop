@@ -122,7 +122,7 @@ void Exx_NAO<TK>::before_runner(
             }
         }
     }
-    else if (inp.calculation == "nscf" && (inp.init_chg == "dm" || inp.init_chg == "dm_no_renormalize"))
+    else if (inp.calculation == "nscf" && inp.init_chg == "dmr")
     {
         // init exx integration tables for Cs/Vs, but not use symmetry for nscf
         if (exx_info.info_global.cal_exx)

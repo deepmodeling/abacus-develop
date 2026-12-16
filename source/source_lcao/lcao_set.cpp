@@ -1,6 +1,5 @@
 #include "source_lcao/lcao_set.h"
 #include "source_base/global_function.h"
-#include "source_base/parallel_common.h"
 #include "source_io/module_dm/write_dmk.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_psi/setup_psi.h" // use Setup_Psi
@@ -189,41 +188,17 @@ void LCAO_domain::init_chg_dm(
     const int istep,
     const int out_app_flag,
     const std::string &ks_solver,
-    const std::string &init_dm_type)
+    const std::string &init_chg)
 {
     ModuleBase::TITLE("LCAO_domain", "init_chg_dm");
 
-    const int nspin_dm = (nspin == 2) ? 2 : 1;
-    bool dmr_found = false;
-    // Rank 0 probes the DMR files and broadcasts the decision so every rank
-    // takes the same communication path (DMR distribution vs DM(k) broadcast);
-    // a rank-local decision could deadlock the two mismatched collectives.
-    if (init_dm_type != "dmk" && GlobalV::MY_RANK == 0)
-    {
-        for (int is = 0; is < nspin_dm; ++is)
-        {
-            const std::string dmfile = readin_dir + "dmrs" + std::to_string(is + 1) + "_nao.csr";
-            std::ifstream ifs(dmfile.c_str());
-            if (ifs.good())
-            {
-                dmr_found = true;
-                break;
-            }
-        }
-    }
-    Parallel_Common::bcast_bool(dmr_found);
-
-    if (init_dm_type == "dmr" && !dmr_found)
-    {
-        ModuleBase::WARNING_QUIT(
-            "LCAO_domain::init_chg_dm", "init_dm_type=dmr requires DM(R) CSR files in " + readin_dir);
-    }
-    if (dmr_found)
+    if (init_chg == "dmr")
     {
         LCAO_domain::init_dm_from_file<TK>(readin_dir, nspin, dmat, ucell, pv);
     }
     else
     {
+        const int nspin_dm = (nspin == 2) ? 2 : 1;
         const int nk = kv.get_nks() / nspin_dm;
         const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(ks_solver);
         const std::string dmk_dir = (out_app_flag == 2) ? readin_dir + "MAT/" : readin_dir;
@@ -240,16 +215,14 @@ void LCAO_domain::init_chg_dm(
                                                      GlobalV::ofs_running);
         if (!read_success)
         {
-            const std::string message = "Failed to initialize the density from DM(k) files in " + dmk_dir +
-                                        ". Supply the complete set written by out_dmk. "
-                                        "Reconstructing DM(k) from DM(R) files is not yet supported.";
+            const std::string message =
+                "Failed to read DM(k) files in " + dmk_dir + ". Supply the complete set written by out_dmk.";
             ModuleBase::WARNING_QUIT("LCAO_domain::init_chg_dm", message);
         }
         dmat.dm->cal_dmr(-1);
     }
 
-    // Convert density matrix to charge density. The loaded DM is already
-    // normalized, so omega is unused when skip_normalize is true.
+    // The initial charge density is normalized in elecstate::init_scf.
     LCAO_domain::dm2rho(dmat.dm->get_dmr_vec(), nspin, chr, PARAM.inp.nelec, ucell.omega, true);
 
     return;
@@ -426,7 +399,7 @@ template void LCAO_domain::init_chg_dm<double>(
     const int istep,
     const int out_app_flag,
     const std::string &ks_solver,
-    const std::string &init_dm_type);
+    const std::string &init_chg);
 template void LCAO_domain::init_chg_dm<std::complex<double>>(
     const std::string &readin_dir,
     const int nspin,
@@ -438,7 +411,7 @@ template void LCAO_domain::init_chg_dm<std::complex<double>>(
     const int istep,
     const int out_app_flag,
     const std::string &ks_solver,
-    const std::string &init_dm_type);
+    const std::string &init_chg);
 
 template void LCAO_domain::init_hr_from_file<double>(
     const std::string hrfile,

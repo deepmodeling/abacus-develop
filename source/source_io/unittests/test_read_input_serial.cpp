@@ -722,24 +722,35 @@ TEST_F(InputTest, Check)
     EXPECT_TRUE(std::remove("./INPUT.ref") == 0);
 }
 
-TEST_F(InputTest, InitDmType)
+TEST_F(InputTest, InitChgDensityMatrix)
 {
-    const std::string filename = testing::TempDir() + "init_dm_type_INPUT";
-    const std::string input = "basis_type lcao\ninit_chg dm\n";
-    Parameter defaults;
-    ASSERT_NO_THROW(read_parameters(filename, input, defaults));
-    EXPECT_EQ(defaults.inp.init_dm_type, "auto");
-    for (const std::string type : {"dmr", "dmk"})
+    const std::string filename = testing::TempDir() + "init_chg_dm_INPUT";
+    for (const std::string mode : {"dmk", "dmr"})
     {
-        Parameter param;
-        const std::string settings = input + "init_dm_type " + type + "\n";
-        ASSERT_NO_THROW(read_parameters(filename, settings, param));
-        EXPECT_EQ(param.inp.init_dm_type, type);
+        const std::string input = "basis_type lcao\ninit_chg " + mode + "\n";
+        for (const std::string settings :
+            {"calculation scf\ndft_functional HSE\n", "calculation nscf\ndft_functional pbe\n"})
+        {
+            Parameter param;
+            const std::string allowed = input + settings;
+            ASSERT_NO_THROW(read_parameters(filename, allowed, param));
+            EXPECT_EQ(param.inp.init_chg, mode);
+        }
+        const std::string pw = "basis_type pw\ninit_chg " + mode + "\n";
+        expect_invalid_input(filename, pw, "basis_type");
     }
-    const std::string unknown = input + "init_dm_type unknown\n";
-    expect_invalid_input(filename, unknown, "init_dm_type");
-    expect_invalid_input(filename, "basis_type lcao\ninit_dm_type dmk\n", "init_chg");
-    expect_invalid_input(filename, "basis_type pw\ninit_chg dm\ninit_dm_type dmr\n", "basis_type");
+
+    const std::string hybrid = "basis_type lcao\ncalculation nscf\ndft_functional HSE\n";
+    const std::string dmr = hybrid + "init_chg dmr\n";
+    Parameter restart;
+    ASSERT_NO_THROW(read_parameters(filename, dmr, restart));
+    EXPECT_EQ(restart.inp.init_chg, "dmr");
+    const std::string dmk = hybrid + "init_chg dmk\n";
+    expect_invalid_input(filename, dmk, "EXX NSCF cannot use init_chg=dmk");
+
+    expect_invalid_input(filename, "basis_type lcao\ninit_chg dm\n", "init_chg");
+    expect_invalid_input(filename, "basis_type lcao\ncalculation nscf\ninit_chg dm_no_renormalize\n", "init_chg");
+    expect_invalid_input(filename, "basis_type lcao\ninit_dm_type dmk\n", "init_dm_type");
 }
 
 TEST_F(InputTest, OutAppFlagParsing)
