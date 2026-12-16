@@ -3,12 +3,12 @@
 
 #include "exx_lri.h"
 #include "source_estate/module_charge/chg_mix.h"
-#include "source_lcao/module_ri/mix_dmk_2d.h"
-#include "source_lcao/module_ri/hybrid_gauge_phase.h"
-#include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/hamilt.h"
 #include "source_hamilt/module_xc/exx_info_global.h"
+#include "source_lcao/module_ri/hybrid_gauge_phase.h"
+#include "source_lcao/module_ri/mix_dmk_2d.h"
+#include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include <memory>
 
 class LCAO_Matrix;
@@ -105,6 +105,16 @@ public:
         const LCAO_Orbitals &orb,
         const bool use_gpu);
 
+    // Reuse geometry only when the source uses the same exchange kernel.
+    void prepare_exx_geometry(
+        const Exx_LRI_Interface *source,
+        const UnitCell &ucell,
+        const K_Vectors &kv,
+        const LCAO_Orbitals &orb,
+        const Parallel_Blkcyclic &pv,
+        const bool use_gpu,
+        const bool use_gpu_tables);
+
     /// @brief: in cal_exx_ions: Exx_LRI::cal_exx_ions()
     void cal_exx_ions(const UnitCell& ucell, const bool write_cv = false);
 
@@ -113,6 +123,14 @@ public:
                       const UnitCell& ucell,
                       const Parallel_Orbitals& pv,
                       const ModuleSymmetry::Symmetry_rotation* p_symrot = nullptr);
+
+    // Evaluate exchange on the supplied density without updating the SCF mixing history.
+    void cal_exx_fixed_density(
+        const module_dm::DensityMatrix<T, double> &dm,
+        const UnitCell &ucell,
+        const K_Vectors &kv,
+        const Parallel_Orbitals &pv,
+        const int nspin);
 
     /// @brief: in cal_exx_force: Exx_LRI::cal_exx_force()
     void cal_exx_force(const int& nat);
@@ -198,9 +216,14 @@ private:
     RI_2D_Comm::HybridDensityLayout common_density_layout_;
 
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> prepare_exx_density(
-        const std::vector<std::vector<T>>& dmk, const UnitCell& ucell,
-        const K_Vectors& kv, const Parallel_Orbitals& pv, const int nspin,
-        const bool restart, const ModuleBase::Vector3<double>* source_A);
+        const std::vector<std::vector<T>> &dmk,
+        const UnitCell &ucell,
+        const K_Vectors &kv,
+        const Parallel_Orbitals &pv,
+        const int nspin,
+        const bool restart,
+        const ModuleBase::Vector3<double> *source_A,
+        const bool mix_density);
     void mix_common_density(RI_2D_Comm::HybridGaugeComplexDensity& density,
         const UnitCell& ucell, const ModuleBase::Vector3<double>& source_A, const bool restart);
     void mix_common_density(std::vector<std::map<TA, std::map<TAC, RI::Tensor<double>>>>& density,

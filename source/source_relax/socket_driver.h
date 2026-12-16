@@ -13,21 +13,8 @@ namespace ModuleESolver
 class ESolver;
 }
 
-namespace elecstate
-{
-struct ElectronicStep;
-}
-
 namespace SocketCP
 {
-// Implemented only by socket KS adapters. The outer driver owns each request
-// and binds this rank-local, non-owning slot for one evaluation.
-struct ElectronicSlot
-{
-    virtual ~ElectronicSlot() = default;
-    elecstate::ElectronicStep *electronic_step = nullptr;
-};
-
 ModuleESolver::ESolver *create_pw_socket_solver();
 #ifdef __LCAO
 ModuleESolver::ESolver *create_lcao_socket_solver(bool gamma_only);

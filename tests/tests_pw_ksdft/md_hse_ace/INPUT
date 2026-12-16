@@ -1,0 +1,28 @@
+INPUT_PARAMETERS
+suffix             autotest
+calculation        md
+pseudo_dir         ../../PP_ORB
+basis_type         pw
+symmetry           -1
+nbands             1
+ecutwfc            6
+ks_solver          dav_subspace
+init_wfc           random
+pw_seed            7
+smearing_method    fixed
+scf_thr            5e-7
+mixing_beta        0.4
+cal_force          1
+
+dft_functional     HSE
+exxace             true
+exx_gamma_extra    false
+exx_separate_loop  true
+exx_thr_type       density
+exx_hybrid_step    5
+
+md_type            nve
+md_nstep           2
+md_dt              0.2
+md_tfirst          100
+init_vel           1

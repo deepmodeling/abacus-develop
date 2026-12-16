@@ -48,6 +48,14 @@ struct ElectronicStep
     bool result_ready = false;
 };
 
+// Implemented only by socket KS adapters. The outer driver owns each request
+// and binds this rank-local, non-owning slot for one evaluation.
+struct ElectronicSlot
+{
+    virtual ~ElectronicSlot() = default;
+    ElectronicStep *electronic_step = nullptr;
+};
+
 void prepare_electronic_step(
     const UnitCell &cell,
     ElecState *state,

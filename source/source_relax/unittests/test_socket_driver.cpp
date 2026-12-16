@@ -5,6 +5,7 @@
 #include "source_base/constants.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver.h"
+#include "source_estate/electronic_control.h"
 #include "source_estate/module_pot/elpot.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/input_parameter.h"
@@ -242,7 +243,7 @@ enum class ElectronicFailure
     MissingSlot
 };
 
-class ControlledESolver : public FrameESolver, public SocketCP::ElectronicSlot
+class ControlledESolver : public FrameESolver, public elecstate::ElectronicSlot
 {
   public:
     explicit ControlledESolver(const ElectronicFailure failure) : FrameESolver(true), failure_(failure) {}

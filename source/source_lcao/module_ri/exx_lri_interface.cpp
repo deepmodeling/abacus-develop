@@ -1,18 +1,20 @@
 #include "exx_lri_interface.h"
 #include "hybrid_image_domain.h"
-#include "source_estate/module_pot/td_field_manager.h"
-#include "source_cell/unitcell.h"
 #include "source_base/formatter.h"
+#include "source_base/module_out/csr_reader.h"
 #include "source_base/parallel_common.h"
+#include "source_base/tool_quit.h"
+#include "source_cell/unitcell.h"
 #include "source_estate/elecstate_lcao.h"
+#include "source_estate/module_pot/td_field_manager.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_hs/hs_sparse_io.h"
-#include "source_base/module_out/csr_reader.h"
-#include "source_io/module_parameter/parameter.h"
 #include "source_io/module_hs/restart_exx_csr.h"
-#include "source_lcao/module_operator_lcao/op_exx_lcao.h"
-#include "source_lcao/module_ri/exx_abfs_jle.h"
+#include "source_io/module_parameter/parameter.h"
+#include "source_lcao/module_ri/ri_2d_comm.h"
+#include "source_lcao/module_ri/ri_util.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <sys/time.h>
@@ -37,6 +39,55 @@ void Exx_LRI_Interface<T, Tdata>::init(
     this->flag_finish.init = true;
 }
 
+template <typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::prepare_exx_geometry(
+    const Exx_LRI_Interface *source,
+    const UnitCell &ucell,
+    const K_Vectors &kv,
+    const LCAO_Orbitals &orb,
+    const Parallel_Blkcyclic &pv,
+    const bool use_gpu,
+    const bool use_gpu_tables)
+{
+    const bool unfold = this->exx_ptr->get_info_ri().unfold_hybrid_images;
+    const bool share_geometry =
+        source && source->flag_finish.ions && !unfold && !source->exx_ptr->get_info_ri().unfold_hybrid_images;
+    if (share_geometry)
+    {
+        this->exx_ptr = source->exx_ptr->make_lr_workspace(ucell, kv);
+        this->flag_finish.init = true;
+        this->flag_finish.ions = true;
+    }
+    this->set_gpu(use_gpu);
+    if (!share_geometry)
+    {
+        if (!this->flag_finish.init)
+        {
+            this->init(MPI_COMM_WORLD, ucell, kv, orb, use_gpu_tables);
+        }
+        else
+        {
+            const typename Exx_LRI<Tdata>::CoulombSettings settings =
+                RI_Util::update_coulomb_settings(this->exx_ptr->get_info_ri().coulomb_param, ucell, &kv);
+            if (settings != this->exx_ptr->coulomb_settings)
+            {
+                this->exx_ptr->refresh_coulomb(ucell, orb, settings, use_gpu_tables);
+            }
+        }
+        if (unfold && this->exx_ptr->coulomb_settings.count(Conv_Coulomb_Pot_K::Coulomb_Method::Ewald))
+        {
+            ModuleBase::WARNING_QUIT(
+                "Exx_LRI_Interface", "Ewald integrals are already periodized. Use exx_singularity_correction spencer "
+                                     "for image-resolved exact exchange.");
+        }
+        this->cal_exx_ions(ucell);
+    }
+    this->flag_finish.elec = false;
+    this->flag_finish.force = false;
+    this->flag_finish.stress = false;
+    this->refresh_symmetry(kv, ucell, pv);
+}
+
 template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv)
 {
@@ -59,6 +110,23 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
 
     this->exx_ptr->cal_exx_elec(Ds, ucell, pv, p_symrot);
     this->flag_finish.elec = true;
+}
+
+template <typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::cal_exx_fixed_density(
+    const module_dm::DensityMatrix<T, double> &dm,
+    const UnitCell &ucell,
+    const K_Vectors &kv,
+    const Parallel_Orbitals &pv,
+    const int nspin)
+{
+    const bool flag_restart = false;
+    const bool mix_density = false;
+    const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
+        this->prepare_exx_density(dm.get_dmk_vec(), ucell, kv, pv, nspin, flag_restart, nullptr, mix_density);
+    const ModuleSymmetry::Symmetry_rotation *rotation =
+        this->exx_spacegroup_symmetry && this->exx_ptr->get_info_ri().exx_symmetry_realspace ? &this->symrot_ : nullptr;
+    this->cal_exx_elec(Ds, ucell, pv, rotation);
 }
 
 template<typename T, typename Tdata>
@@ -127,17 +195,18 @@ void Exx_LRI_Interface<T, Tdata>::mix_common_density(
     throw std::invalid_argument("sHG EXX density requires complex RI tensors (exx_real_number 0)");
 }
 
-template<typename T, typename Tdata>
-std::vector<std::map<typename Exx_LRI_Interface<T, Tdata>::TA,
-    std::map<typename Exx_LRI_Interface<T, Tdata>::TAC, RI::Tensor<Tdata>>>>
+template <typename T, typename Tdata>
+std::vector<std::map<
+    typename Exx_LRI_Interface<T, Tdata>::TA, std::map<typename Exx_LRI_Interface<T, Tdata>::TAC, RI::Tensor<Tdata>>>>
 Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
-    const std::vector<std::vector<T>>& dmk,
-    const UnitCell& ucell,
-    const K_Vectors& kv,
-    const Parallel_Orbitals& pv,
+    const std::vector<std::vector<T>> &dmk,
+    const UnitCell &ucell,
+    const K_Vectors &kv,
+    const Parallel_Orbitals &pv,
     const int nspin,
     const bool restart,
-    const ModuleBase::Vector3<double>* source_A)
+    const ModuleBase::Vector3<double> *source_A,
+    const bool mix_density)
 {
     std::vector<std::vector<T>> restored_storage;
     const std::vector<std::vector<T>>* restored = &dmk;
@@ -146,15 +215,27 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
         restored_storage = this->symrot_.restore_dm(kv, dmk, pv.para_2d());
         restored = &restored_storage;
     }
-    if (source_A == nullptr)
+    std::vector<const std::vector<T> *> matrices;
+    if (source_A == nullptr && mix_density)
     {
         this->mix_DMk_2D.mix(*restored, restart);
-        std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
-            ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv.para_2d(), nspin,
-            this->exx_spacegroup_symmetry);
+        matrices = this->mix_DMk_2D.get_DMk_out();
+    }
+    else
+    {
+        matrices.reserve(restored->size());
+        for (const std::vector<T> &block : *restored)
+        {
+            matrices.push_back(&block);
+        }
+    }
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
+        ucell, *this->exx_ptr->p_kv, matrices, pv.para_2d(), nspin, this->exx_spacegroup_symmetry);
+    if (source_A == nullptr)
+    {
         if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
         {
-            if (this->exx_spacegroup_symmetry)
+            if (mix_density && this->exx_spacegroup_symmetry)
             {
                 throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh");
             }
@@ -165,16 +246,11 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
             RI_2D_Comm::unfold_hybrid_images(density, physical_period,
                                             this->exx_ptr->hybrid_images_period(), mesh_origin, input_phase);
         }
-        return density;
     }
-    std::vector<const std::vector<T>*> raw;
-    for (const std::vector<T>& block : *restored)
+    else if (mix_density)
     {
-        raw.push_back(&block);
+        this->mix_common_density(density, ucell, *source_A, restart);
     }
-    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
-        ucell, *this->exx_ptr->p_kv, raw, pv.para_2d(), nspin, this->exx_spacegroup_symmetry);
-    this->mix_common_density(density, ucell, *source_A, restart);
     return density;
 }
 
@@ -203,7 +279,7 @@ void Exx_LRI_Interface<T, Tdata>::refresh_symmetry(
             ucell.symm, ucell.atoms,
             ucell.nat, ucell.ntype, ucell.iat2it, ucell.iat2ia,
             RI_Util::get_Born_von_Karmen_cells(period), period, ucell.lat, PARAM.globalv.global_out_dir);
-        this->symrot_.set_abfs_Lmax(Exx_Abfs::Construct_Orbs::get_Lmax(this->exx_ptr->abfs));
+        this->symrot_.set_abfs_Lmax(this->exx_ptr->abfs_Lmax());
         this->symrot_.cal_Ms(kv, ucell.symm, ucell.atoms, ucell.latvec, ucell.lmax,
             ucell.nat, ucell.iat2it, ucell.iat2ia, pv, PARAM.inp.nspin);
     }
@@ -336,9 +412,9 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
             {
                 source_A = use_left_density ? &field->A_left_ha() : &field->A_right_ha();
             }
-            const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
-                this->prepare_exx_density(source_density.get_dmk_vec(), ucell, kv, pv,
-                                          PARAM.inp.nspin, flag_restart, source_A);
+            const bool mix_density = true;
+            const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds = this->prepare_exx_density(
+                source_density.get_dmk_vec(), ucell, kv, pv, PARAM.inp.nspin, flag_restart, source_A, mix_density);
             if (this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                 { this->cal_exx_elec(Ds, ucell, pv, &this->symrot_); }
             else
@@ -527,8 +603,9 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
             {
                 source_A = &field->A_right_ha();
             }
+            const bool mix_density = true;
             const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
-                this->prepare_exx_density(dm.get_dmk_vec(), ucell, kv, pv, nspin, flag_restart, source_A);
+                this->prepare_exx_density(dm.get_dmk_vec(), ucell, kv, pv, nspin, flag_restart, source_A, mix_density);
             if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                 { this->cal_exx_elec(Ds, ucell, pv, &this->symrot_); }
             else

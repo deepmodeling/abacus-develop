@@ -1,6 +1,7 @@
 #include "socket_driver.h"
 
 #include "source_esolver/esolver.h"
+#include "source_estate/electronic_control.h"
 #include "source_relax/socket_handlers.h"
 
 bool Socket_Driver::socket_driver(
@@ -20,7 +21,7 @@ bool Socket_Driver::socket_driver(
     const System_para &system,
     std::ofstream &log)
 {
-    SocketCP::ElectronicSlot *slot = dynamic_cast<SocketCP::ElectronicSlot *>(solver);
+    elecstate::ElectronicSlot *slot = dynamic_cast<elecstate::ElectronicSlot *>(solver);
     elecstate::ElectronicStep **electronic_slot = nullptr;
     if (slot != nullptr)
     {

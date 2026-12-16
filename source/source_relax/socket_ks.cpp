@@ -14,12 +14,24 @@
 #endif
 #endif
 
+#include <stdexcept>
+
 namespace
 {
+void validate_electronic_step_exx(int functional_type, bool cal_exx)
+{
+    // Separate-loop SCAN0 starts as SCAN, before switching to hybrid meta-GGA.
+    // Hybrid meta-GGA is outside the validated constant-potential socket scope.
+    if (functional_type == 5 || (functional_type == 3 && cal_exx))
+    {
+        throw std::runtime_error("constant-potential PW hybrid meta-GGA is unsupported");
+    }
+}
+
 // Reuse the native solver lifecycle; only a bound electronic request changes
 // convergence handling or collects feedback after the native nuclear forces.
 template <typename Solver>
-class SocketKS : public Solver, public SocketCP::ElectronicSlot
+class SocketKS : public Solver, public elecstate::ElectronicSlot
 {
   public:
     void cal_force(BaseCell &basecell, ModuleBase::matrix &force) override
@@ -55,15 +67,13 @@ class SocketPW : public SocketKS<ModuleESolver::ESolver_KS_PW<std::complex<doubl
   protected:
     void before_scf(UnitCell &cell, const int istep) override
     {
-        const bool active = this->electronic_step != nullptr;
-        if (active)
+        if (this->electronic_step != nullptr)
         {
             this->conv_esolver = false;
             const int functional_type = XC_Functional::get_func_type();
             validate_electronic_step_exx(functional_type, this->general_exx_info_.cal_exx);
             elecstate::prepare_electronic_step(cell, this->pelec, *this->electronic_step, *this->inp_);
         }
-        this->exx_helper->begin_electronic_step(active);
         ModuleESolver::ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::before_scf(cell, istep);
     }
 };
