@@ -2,7 +2,7 @@
 Date: 2021-08-21 13:28:51
 LastEditors: jiyuyang
 LastEditTime: 2022-01-03 17:08:06
-Mail: jiyuyang@mail.ustc.edu.cn, 1041176461@qq.com
+Mail: jiyuyang@mail.ustc.edu.cn
 '''
 
 from setuptools import setup, find_packages

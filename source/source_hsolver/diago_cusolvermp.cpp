@@ -6,7 +6,7 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
-#include "cusolvermp_context.h"
+#include "kernels/cusolvermp_context.h"
 #include "source_base/module_device/device_check.h"
 #include "source_base/parallel_reduce.h"
 #include <complex>
@@ -24,6 +24,10 @@ namespace hsolver
 {
 namespace
 {
+#ifdef __CUBLASMP
+CublasmpContext* active_cublasmp_context = nullptr;
+#endif
+
 template <typename T>
 struct SolverContext
 {
@@ -86,17 +90,33 @@ struct CusolvermpContextScope::State
 {
     SolverContext<double> real;
     SolverContext<complex> complex_values;
+#ifdef __CUBLASMP
+    CublasmpContext distributed_algebra;
+#endif
 };
+
+#ifdef __CUBLASMP
+CublasmpContext* cublasmp_context()
+{
+    return active_cublasmp_context;
+}
+#endif
 
 CusolvermpContextScope::CusolvermpContextScope()
 {
     state_.reset(new State());
+#ifdef __CUBLASMP
+    active_cublasmp_context = &state_->distributed_algebra;
+#endif
     cached_context<double>() = &state_->real;
     cached_context<complex>() = &state_->complex_values;
 }
 
 CusolvermpContextScope::~CusolvermpContextScope()
 {
+#ifdef __CUBLASMP
+    active_cublasmp_context = nullptr;
+#endif
     release_cusolvermp_contexts();
     cached_context<double>() = nullptr;
     cached_context<complex>() = nullptr;
@@ -133,6 +153,12 @@ void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
                               Real* eigenvalue_in)
 {
     ModuleBase::TITLE("DiagoCusolverMP", "diag");
+#ifdef __CUBLASMP
+    if (active_cublasmp_context)
+    {
+        active_cublasmp_context->release();
+    }
+#endif
 
     std::vector<Real> eigen(this->nlocal, 0.0);
     std::vector<T> eigenvectors(h_mat.row * h_mat.col);

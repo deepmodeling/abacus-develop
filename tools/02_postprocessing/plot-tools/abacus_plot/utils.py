@@ -2,7 +2,7 @@
 Date: 2021-08-18 11:05:39
 LastEditors: jiyuyang
 LastEditTime: 2021-11-08 15:16:35
-Mail: jiyuyang@mail.ustc.edu.cn, 1041176461@qq.com
+Mail: jiyuyang@mail.ustc.edu.cn
 '''
 
 import json

@@ -1,5 +1,13 @@
-Check the reader-v1 structure export for a compact SOC calculation with
-symmetry enabled. The manifest verifies the spatial and spin symmetry tables;
-the test does not compare energies between symmetry settings.
-The symmetry runner also creates a shifted magnetic variant to exercise the
-antiunitary k-point mesh filter.
+Check the reader-v1 structure export of a compact SOC calculation with
+symmetry enabled: `stru_out.txt` lists the spatial and spin symmetry
+operations and `bz_sample.txt` the symmetry-reduced k points.
+
+The case runs on four MPI ranks. Each `ref<file>` file of this directory is
+compared with `<file>` of the RPA output directory: text files by their
+numbers, the reader-v1 binary files value by value with an absolute tolerance
+of 1e-7. `refKPT.info` is compared with `KPT.info` of `OUT.autotest`.
+
+The KS wavefunction file and the velocity matrix are not compared with a
+stored reference: for spinors the direction of the magnetization and the
+eigenvectors of nearly degenerate bands change from run to run while the
+total energy stays the same.

@@ -298,16 +298,24 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
 
     if (inp.deepks_pair)
     {
-        const DeePKS_domain::PairLabelStep step{-1, istep, conv_esolver, true};
+        const DeePKS_domain::PairLabelStep step{-1, istep, conv_esolver, true, -1};
         deepks_interface.out_deepks_pair_labels(ucell, orb, pv, gd, kv, inp, step, GlobalV::MY_RANK, ofs_running);
     }
     else
     {
+        int exx_outer_step = -1;
+#ifdef __EXX
+        if (exx_info.info_global.cal_exx && inp.calculation != "nscf")
+        {
+            exx_outer_step =
+                exx_info.info_ri.real_number ? exx_nao.exd->get_two_level_step() : exx_nao.exc->get_two_level_step();
+        }
+#endif
         deepks_interface.out_deepks_labels(
             pelec->f_en.etot, kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk, ucell, orb,
             gd, &pv, *psi, dm, p_ham_deepks,
             -1, // -1 when called in after scf
-            istep, conv_esolver, GlobalV::MY_RANK, ofs_running);
+            istep, exx_outer_step, conv_esolver, GlobalV::MY_RANK, ofs_running);
     }
 #endif
 
@@ -326,6 +334,23 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                             out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
                             global_mat_dir, pelec->eferm,
                             ofs_running);
+    }
+
+    //------------------------------------------------------------------
+    //! 7a.0) Output compact H(R) in text CSR format for DeepH
+    //------------------------------------------------------------------
+    if (inp.out_hsr[0] == 4)
+    {
+        // Mode-2 MAT/ subdirectory is created lazily at write time.
+        ModuleBase::ensure_directory(global_mat_dir);
+        const int precision = inp.out_hsr[1];
+        std::vector<hamilt::HContainer<TR>*> hr_vec = p_hamilt->getHR_vector();
+        const hamilt::HContainer<TR>* sr = p_hamilt->getSR();
+
+        ModuleIO::write_hsr_compact(hr_vec, sr, &ucell, precision,
+                                    my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
+                                    global_mat_dir, pelec->eferm,
+                                    ofs_running);
     }
 
     //------------------------------------------------------------------

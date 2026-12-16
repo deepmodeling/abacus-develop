@@ -2,6 +2,7 @@ list(
   APPEND
   objects
   hamilt_pw.cpp
+  exx_helper.cpp
   pw_hybrid_nscf.cpp
   pw_hybrid_source.cpp
   op_pw_ekin.cpp
@@ -39,6 +40,10 @@ list(
   yukawa_screening.cpp
   setup_pot.cpp
   setup_estate_pw.cpp
+  elecstate_pw.cpp
+  uspp_density.cpp
+  elecstate_pw_sdft.cpp
+  elecstate_pw_cal_tau.cpp
   setup_pwrho.cpp
   setup_pwwfc.cpp
   uspp_support.cpp

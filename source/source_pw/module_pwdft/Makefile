@@ -15,9 +15,9 @@ GPU = OFF
 DEBUG = OFF
 # ON:   use gnu compiler and check segmental defaults
 # OFF:  nothing
-FFTW_DIR = /home/qianrui/gnucompile/fftw_3.3.8
+FFTW_DIR ?= /usr/local
 # directory of fftw package. only used when INTEL = OFF
-OPENBLAS_LIB_DIR   = /home/qianrui/gnucompile/openblas/lib
+OPENBLAS_LIB_DIR   ?= /usr/local/lib
 # directory of librefblas.a and liblapack.a. Only used when INTEL = OFF
 #======================================================================
 
@@ -132,7 +132,7 @@ ${OBJ_DIR}/%.o:%.cpp
 
 # rules of .cu files
 ${OBJ_DIR}/%.o:%.cu
-	${CUDA_COMPILE} ${OPTS_CUDA} ${LIBS} -I/home/haosen/intel/compilers_and_libraries_2017.8.262/linux/mpi/intel64/include -c ${HONG} $< -o $@
+	${CUDA_COMPILE} ${OPTS_CUDA} ${LIBS} $(if ${MPI_INCLUDE_DIR},-I${MPI_INCLUDE_DIR},$(if ${I_MPI_ROOT},-I${I_MPI_ROOT}/include -I${I_MPI_ROOT}/intel64/include,)) -c ${HONG} $< -o $@
 
 	
 
