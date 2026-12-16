@@ -88,7 +88,8 @@ TEST_F(BFGSBasicTest, UpdateInverseHessianCase2)
     Ions_Move_Basic::dim = 3;
     double lat0 = 1.0;
     bfgs.allocate_basic_for_testing();
-    bfgs.get_pos()[0] = 2.0;
+    bfgs.get_pos()[0] = 1.0;
+    bfgs.get_move_p()[0] = 1.0;
     bfgs.get_grad()[0] = 2.0;
 
     std::ofstream ofs("test_log_update_inverse_hessian_case2.log");
@@ -137,6 +138,66 @@ TEST_F(BFGSBasicTest, CheckWolfeConditions)
 
     EXPECT_EQ(bfgs.get_wolfe_flag(), false);
     EXPECT_EQ(expected_output, output);
+}
+
+TEST_F(BFGSBasicTest, StrongWolfeUsesCompleteDisplacement)
+{
+    Ions_Move_Basic::dim = 3;
+    bfgs.allocate_basic_for_testing();
+    const double saved_w1 = BFGS_Basic::relax_bfgs_w1;
+    const double saved_w2 = BFGS_Basic::relax_bfgs_w2;
+    BFGS_Basic::relax_bfgs_w1 = 0.1;
+    BFGS_Basic::relax_bfgs_w2 = 0.5;
+    bfgs.get_move_p()[0] = 0.25;
+    bfgs.get_grad_p()[0] = -2.0;
+    bfgs.get_grad()[0] = -0.5;
+    std::vector<double> etot_info = {0.9, 1.0};
+    const std::string log_path = testing::TempDir() + "bfgs_strong_wolfe.log";
+    std::ofstream ofs(log_path);
+
+    bfgs.check_wolfe_conditions_for_testing(ofs, etot_info);
+    EXPECT_TRUE(bfgs.get_wolfe_flag());
+
+    bfgs.get_grad()[0] = -1.5;
+    bfgs.check_wolfe_conditions_for_testing(ofs, etot_info);
+    EXPECT_FALSE(bfgs.get_wolfe_flag());
+
+    bfgs.get_grad()[0] = -0.5;
+    etot_info[0] = 0.99;
+    bfgs.check_wolfe_conditions_for_testing(ofs, etot_info);
+    EXPECT_FALSE(bfgs.get_wolfe_flag());
+
+    BFGS_Basic::relax_bfgs_w1 = saved_w1;
+    BFGS_Basic::relax_bfgs_w2 = saved_w2;
+    ofs.close();
+    std::remove(log_path.c_str());
+}
+
+TEST_F(BFGSBasicTest, InverseHessianSatisfiesCartesianSecantEquation)
+{
+    Ions_Move_Basic::dim = 3;
+    bfgs.allocate_basic_for_testing();
+    bfgs.reset_hessian_for_testing();
+    bfgs.get_move_p()[0] = 0.8;
+    bfgs.get_move_p()[1] = 0.4;
+    bfgs.get_grad()[0] = 1.6;
+    bfgs.get_grad()[1] = 1.2;
+    const double lat0 = 10.0;
+    const std::string log_path = testing::TempDir() + "bfgs_cartesian_secant.log";
+    std::ofstream ofs(log_path);
+    bfgs.update_inverse_hessian_for_testing(lat0, ofs);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        double hy = 0.0;
+        for (int j = 0; j < 3; ++j)
+        {
+            hy += bfgs.get_inv_hess()(i, j) * bfgs.get_grad()[j];
+        }
+        EXPECT_NEAR(hy, bfgs.get_move_p()[i], 1e-12);
+    }
+    ofs.close();
+    std::remove(log_path.c_str());
 }
 
 // Test function reset_hessian()
@@ -355,4 +416,103 @@ TEST_F(BFGSBasicTest, ComputeTrustRadiusWarningQuit)
         bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method), ::testing::ExitedWithCode(1), "");
     std::string output = testing::internal::GetCapturedStdout();
     EXPECT_THAT(output, testing::HasSubstr("bfgs history already reset at previous step, we got trapped!"));
+}
+
+TEST_F(BFGSBasicTest, InitialRadiusPreservesShortNewtonStep)
+{
+    const double saved_init = Ions_Move_Basic::relax_bfgs_init;
+    const double saved_best = Ions_Move_Basic::best_xxx;
+    const double saved_largest_grad = Ions_Move_Basic::largest_grad;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    Ions_Move_Basic::dim = 2;
+    Ions_Move_Basic::relax_bfgs_init = 0.3;
+    Ions_Move_Basic::best_xxx = 1.0;
+    Ions_Move_Basic::largest_grad = 0.1;
+    bfgs.allocate_basic_for_testing();
+    bfgs.reset_hessian_for_testing();
+    bfgs.get_grad()[0] = 0.006;
+    bfgs.get_grad()[1] = 0.008;
+    int update_iter = 0;
+    const double lat0 = 10.0;
+    std::vector<double> etot_info(2, 0.0);
+    const std::string log_path = testing::TempDir() + "bfgs_initial_step_limit.log";
+    std::ofstream ofs(log_path);
+
+    bfgs.new_step_for_testing(lat0, update_iter, ofs, etot_info, test_relax_method);
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.01, 1e-14);
+
+    // A longer Newton vector is still limited by the initial radius.
+    bfgs.get_grad()[0] = 0.6;
+    bfgs.get_grad()[1] = 0.8;
+    update_iter = 0;
+    bfgs.new_step_for_testing(lat0, update_iter, ofs, etot_info, test_relax_method);
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 0.3);
+
+    // The length must be measured after replacing an uphill direction.
+    bfgs.get_inv_hess() *= -100.0;
+    bfgs.get_grad()[0] = 0.006;
+    bfgs.get_grad()[1] = 0.008;
+    update_iter = 0;
+    bfgs.new_step_for_testing(lat0, update_iter, ofs, etot_info, test_relax_method);
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.01, 1e-14);
+
+    Ions_Move_Basic::relax_bfgs_init = saved_init;
+    Ions_Move_Basic::best_xxx = saved_best;
+    Ions_Move_Basic::largest_grad = saved_largest_grad;
+    Ions_Move_Basic::trust_radius = saved_radius;
+    ofs.close();
+    std::remove(log_path.c_str());
+}
+
+TEST_F(BFGSBasicTest, RadiusLimitsNewtonStepWithAndWithoutWolfe)
+{
+    const double saved_w1 = BFGS_Basic::relax_bfgs_w1;
+    const double saved_rmin = Ions_Move_Basic::relax_bfgs_rmin;
+    const double saved_rmax = Ions_Move_Basic::relax_bfgs_rmax;
+    const double saved_old_radius = Ions_Move_Basic::trust_radius_old;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    Ions_Move_Basic::dim = 2;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
+    Ions_Move_Basic::relax_bfgs_rmax = 10.0;
+    Ions_Move_Basic::trust_radius_old = 0.1;
+    BFGS_Basic::relax_bfgs_w1 = 0.01;
+    bfgs.allocate_basic_for_testing();
+    bfgs.get_grad_p()[0] = -1.0;
+    bfgs.get_move_p()[0] = 0.1;
+    bfgs.get_move()[0] = 0.006;
+    bfgs.get_move()[1] = 0.008;
+    std::vector<double> etot_info = {0.8, 1.0};
+    const std::string log_path = testing::TempDir() + "bfgs_wolfe_step_limit.log";
+    std::ofstream ofs(log_path);
+
+    for (const bool wolfe : {false, true})
+    {
+        bfgs.get_wolfe_flag() = wolfe;
+        bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
+        EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.01, 1e-14);
+    }
+
+    // Preserve the existing growth factors when the new vector is long enough.
+    Ions_Move_Basic::trust_radius_old = 1.0;
+    bfgs.get_move_p()[0] = 1.0;
+    bfgs.get_move()[0] = 4.0;
+    bfgs.get_move()[1] = 0.0;
+    bfgs.get_wolfe_flag() = false;
+    bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 1.5);
+    bfgs.get_wolfe_flag() = true;
+    bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 3.0);
+
+    Ions_Move_Basic::relax_bfgs_rmax = 0.8;
+    bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 0.8);
+
+    BFGS_Basic::relax_bfgs_w1 = saved_w1;
+    Ions_Move_Basic::relax_bfgs_rmin = saved_rmin;
+    Ions_Move_Basic::relax_bfgs_rmax = saved_rmax;
+    Ions_Move_Basic::trust_radius_old = saved_old_radius;
+    Ions_Move_Basic::trust_radius = saved_radius;
+    ofs.close();
+    std::remove(log_path.c_str());
 }

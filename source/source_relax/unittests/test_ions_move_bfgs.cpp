@@ -7,6 +7,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include <cmath>
+
 /************************************************
  *  unit tests of class Ions_Move_BFGS
  ***********************************************/
@@ -177,16 +179,72 @@ TEST_F(IonsMoveBFGSTest, RestartBfgsCase1)
     ifs.close();
     std::remove("test_restart_bfgs_case1.log");
 
-    std::string expected_output = "                  trust_radius_old (bohr) = 2.44949\n";
+    std::string expected_output = "                  trust_radius_old (bohr) = 5.56776\n";
 
     EXPECT_THAT(output, testing::HasSubstr(expected_output));
-    EXPECT_NEAR(Ions_Move_Basic::trust_radius_old, 2.4494897427831779, 1e-12);
-    EXPECT_DOUBLE_EQ(bfgs.get_move_p()[0], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_move_p()[1], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_move_p()[2], 0.0);
-    EXPECT_NEAR(bfgs.get_move_p()[3], -0.40824829046386307, 1e-12);
-    EXPECT_NEAR(bfgs.get_move_p()[4], -0.81649658092772615, 1e-12);
-    EXPECT_NEAR(bfgs.get_move_p()[5], -1.2247448713915892, 1e-12);
+    const double expected_radius = std::sqrt(31.0);
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius_old, expected_radius, 1e-12);
+    for (int i = 0; i < Ions_Move_Basic::dim; ++i)
+    {
+        const double expected_move = 1.0 - i;
+        EXPECT_DOUBLE_EQ(bfgs.get_move_p()[i], expected_move);
+    }
+}
+
+TEST_F(IonsMoveBFGSTest, QuadraticBacktrackingAcrossSkewCellBoundary)
+{
+    const double saved_init = Ions_Move_Basic::relax_bfgs_init;
+    const double saved_best = Ions_Move_Basic::best_xxx;
+    const double saved_rmin = Ions_Move_Basic::relax_bfgs_rmin;
+    const double saved_rmax = Ions_Move_Basic::relax_bfgs_rmax;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    const double saved_old_radius = Ions_Move_Basic::trust_radius_old;
+    const double saved_largest_grad = Ions_Move_Basic::largest_grad;
+    UnitCell ucell;
+    ucell.lat0 = 5.0;
+    ucell.latvec = ModuleBase::Matrix3(2.0, 0.0, 0.0, 0.5, 1.5, 0.0, 0.0, 0.0, 1.0);
+    ucell.GT = ucell.latvec.Inverse();
+    ucell.atoms[0].tau[0] = ModuleBase::Vector3<double>(1.8, 0.0, 0.0);
+    ucell.atoms[0].tau[1] = ModuleBase::Vector3<double>(0.4, 0.2, 0.3);
+    Ions_Move_Basic::relax_bfgs_init = 3.0;
+    Ions_Move_Basic::best_xxx = 3.0;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-6;
+    Ions_Move_Basic::relax_bfgs_rmax = 4.0;
+    criteria.force_thr = 1e-6;
+    bfgs.allocate();
+    ModuleBase::matrix force(2, 3);
+    std::vector<double> etot_info(2, 0.0);
+    const std::string log_path = testing::TempDir() + "bfgs_periodic_quadratic.log";
+    std::ofstream ofs(log_path);
+
+    // E(x) = 2 * (x - 10)^2; the initial Newton vector exceeds the three-Bohr radius.
+    force(0, 0) = 4.0;
+    bool converged = bfgs.start(ucell, force, 2.0, 1, update_iter, ofs, etot_info, criteria);
+    EXPECT_FALSE(converged);
+    EXPECT_NEAR(bfgs.get_pos()[0], 12.0, 1e-12);
+    EXPECT_NEAR(ucell.atoms[0].tau[0].x, 0.4, 1e-12);
+
+    // The three-Bohr trial overshoots; the quadratic minimum is one Bohr away.
+    force(0, 0) = -8.0;
+    converged = bfgs.start(ucell, force, 8.0, 2, update_iter, ofs, etot_info, criteria);
+    EXPECT_FALSE(converged);
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius_old, 3.0, 1e-12);
+    EXPECT_NEAR(bfgs.get_move()[0], 1.0, 1e-12);
+    EXPECT_NEAR(bfgs.get_pos()[0], 10.0, 1e-12);
+    EXPECT_NEAR(bfgs.get_grad_p()[0], -4.0, 1e-12);
+
+    force(0, 0) = 0.0;
+    converged = bfgs.start(ucell, force, 0.0, 3, update_iter, ofs, etot_info, criteria);
+    EXPECT_TRUE(converged);
+    Ions_Move_Basic::relax_bfgs_init = saved_init;
+    Ions_Move_Basic::best_xxx = saved_best;
+    Ions_Move_Basic::relax_bfgs_rmin = saved_rmin;
+    Ions_Move_Basic::relax_bfgs_rmax = saved_rmax;
+    Ions_Move_Basic::trust_radius = saved_radius;
+    Ions_Move_Basic::trust_radius_old = saved_old_radius;
+    Ions_Move_Basic::largest_grad = saved_largest_grad;
+    ofs.close();
+    std::remove(log_path.c_str());
 }
 
 // Test the restart_bfgs() function case 2

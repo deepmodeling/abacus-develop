@@ -166,6 +166,8 @@ TEST_F(IonsMoveCGTest, TestStartSd)
     EXPECT_EQ(update_iter, 5);
     EXPECT_EQ(relax_method, "bfgs_trad");
     EXPECT_DOUBLE_EQ(Ions_Move_Basic::largest_grad, 0.01);
+    // CG stores Cartesian gradients in Ry/Bohr even when lat0 is 10.
+    EXPECT_DOUBLE_EQ(get_grad0()[0], -0.01);
     EXPECT_DOUBLE_EQ(Ions_Move_Basic::best_xxx, -1.0);
     EXPECT_DOUBLE_EQ(Ions_Move_Basic::relax_bfgs_init, 1.0);
 }
