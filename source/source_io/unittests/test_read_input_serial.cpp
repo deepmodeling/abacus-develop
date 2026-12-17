@@ -533,7 +533,13 @@ TEST_F(InputTest, ValidateDeepksPairSelection)
         assign("init_chg", "dmr");
         EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
         assign("init_chg", "dmk");
+        param.set_pal_param(0, 4, 1);
         EXPECT_NO_THROW(fixed.check_value(fixed, param));
+        assign("diago_proc", "2");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("diago_proc", "4");
+        EXPECT_NO_THROW(fixed.check_value(fixed, param));
+        assign("diago_proc", "0");
         for (const std::string key : {"cal_force", "cal_stress", "deepks_out_freq_elec", "deepks_out_freq_exx"})
         {
             assign(key, "1");

@@ -33,7 +33,8 @@ void validate_pair_density(
     const int nr = pv.nrloc();
     const int nc = pv.ncloc();
     const int nk = kv.get_nks();
-    if (n <= 0 || n > std::numeric_limits<int>::max() / n || nk <= 0 || static_cast<std::size_t>(nk) != dmk.size())
+    if (n <= 0 || n > std::numeric_limits<int>::max() / n || pv.ncglb() != n || nk <= 0 ||
+        static_cast<std::size_t>(nk) != dmk.size() || kv.wk.size() < dmk.size() || kv.kvec_d.size() < dmk.size())
     {
         ModuleBase::WARNING_QUIT("validate_pair_density", "Invalid DM(k) dimensions");
     }
@@ -42,6 +43,10 @@ void validate_pair_density(
     double reversal_error = 0.0;
     for (int ik = 0; ik < nk; ++ik)
     {
+        if (dmk[ik].size() != pv.size())
+        {
+            ModuleBase::WARNING_QUIT("validate_pair_density", "Invalid local DM(k) dimensions");
+        }
         if (!std::isfinite(kv.wk[ik]) || kv.wk[ik] <= 0.0)
         {
             ModuleBase::WARNING_QUIT("validate_pair_density", "Fixed DM(k) requires positive k-point weights");
@@ -74,8 +79,11 @@ void validate_pair_density(
                 s[pv.irglb(i) * n + pv.icglb(j)] = sk[i * nc + j];
             }
         }
-        Parallel_Reduce::reduce_all(d.data(), size);
-        Parallel_Reduce::reduce_all(s.data(), size);
+        if (!pv.is_serial())
+        {
+            Parallel_Reduce::reduce_all(d.data(), size);
+            Parallel_Reduce::reduce_all(s.data(), size);
+        }
         const torch::Tensor density = torch::from_blob(d.data(), {n, n}, torch::kComplexDouble);
         const torch::Tensor overlap = torch::from_blob(s.data(), {n, n}, torch::kComplexDouble);
         const torch::Tensor adjoint = density.mH();
@@ -101,7 +109,10 @@ void validate_pair_density(
             ModuleBase::WARNING_QUIT("validate_pair_density", error.what());
         }
     }
-    Parallel_Reduce::reduce_max(reversal_error);
+    if (!pv.is_serial())
+    {
+        Parallel_Reduce::reduce_max(reversal_error);
+    }
     if (reversal_error > 1e-8)
     {
         ModuleBase::WARNING_QUIT("validate_pair_density", "DM(k) violates time-reversal symmetry");

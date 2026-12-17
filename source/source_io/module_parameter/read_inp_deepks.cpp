@@ -299,6 +299,7 @@ void ReadInput::item_deepks()
             "and k mesh as the source calculation. Set init_chg=dmk and symmetry=0 or -1. "
             "DM(R) input is planned for a future release. "
             "Use out_dmk 1 17 to preserve the matrix precision. "
+            "Leave diago_proc at 0 or set it to the total number of MPI processes. "
             "Requires nspin=1, kpar=bndpar=1, deepks_scf=0, cal_force=cal_stress=0 and "
             "deepks_out_freq_elec=deepks_out_freq_exx=0.";
         item.default_value = "False";
@@ -328,6 +329,12 @@ void ReadInput::item_deepks()
             if ((inp.symmetry != "0" && inp.symmetry != "-1") || inp.kpar != 1 || inp.bndpar != 1)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair_fixed_dm requires symmetry=0 or -1, kpar=bndpar=1");
+            }
+            if (inp.diago_proc != 0 && inp.diago_proc != para.sys.nproc)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "deepks_pair_fixed_dm requires one diagonalization group. "
+                                 "Set diago_proc to 0 or the total number of MPI processes.");
             }
             if (inp.cal_force || inp.cal_stress || inp.deepks_out_freq_elec || inp.deepks_out_freq_exx)
             {

@@ -22,7 +22,7 @@
 #include "source_lcao/module_deepks/deepks_pair.h"
 #include "source_lcao/module_deepks/lcao_deepks_io.h"
 #endif
-#ifdef __EXX
+#if defined(__EXX) && defined(__MLALGO)
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
 
@@ -139,16 +139,18 @@ void ESolver_DoubleXC<TK, TR>::after_all_runners(BaseCell &basecell)
     if (!this->inp_->deepks_pair_fixed_dm)
     {
         ESolver_KS_LCAO<TK, TR>::after_all_runners(basecell);
-        return;
     }
-#ifdef __EXX
-    if (this->exx_nao.exd)
+#if defined(__EXX) && defined(__MLALGO)
+    for (const DeePKS_domain::PairExx<TK> &pair : this->pair_exx_)
     {
-        this->exx_nao.exd->exx_ptr->finish_cuda_pool();
-    }
-    if (this->exx_nao.exc)
-    {
-        this->exx_nao.exc->exx_ptr->finish_cuda_pool();
+        if (pair.evaluator.exd)
+        {
+            pair.evaluator.exd->exx_ptr->finish_cuda_pool();
+        }
+        if (pair.evaluator.exc)
+        {
+            pair.evaluator.exc->exx_ptr->finish_cuda_pool();
+        }
     }
 #endif
 }
