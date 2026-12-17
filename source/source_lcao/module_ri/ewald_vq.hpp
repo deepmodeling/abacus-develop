@@ -61,6 +61,31 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
                                                         this->coulomb_param,
                                                         this->ccp_rmesh_times);
     this->multipole = Exx_Abfs::Construct_Orbs::get_multipole(abfs_in);
+    this->s_second_moment.clear();
+    this->s_second_moment.resize(abfs_in.size());
+    for (std::size_t type = 0; type != abfs_in.size(); ++type)
+    {
+        if (abfs_in[type].empty())
+        {
+            continue;
+        }
+        this->s_second_moment[type].resize(abfs_in[type][0].size(), 0.0);
+        for (std::size_t n = 0; n != abfs_in[type][0].size(); ++n)
+        {
+            const Numerical_Orbital_Lm& orb_lm = abfs_in[type][0][n];
+            const int nr = orb_lm.getNr();
+            std::vector<double> integrand(static_cast<std::size_t>(nr), 0.0);
+            for (int ir = 0; ir != nr; ++ir)
+            {
+                const double r = orb_lm.getRadial(ir);
+                integrand[static_cast<std::size_t>(ir)] = orb_lm.getPsi(ir) * r * r * r * r;
+            }
+            ModuleBase::Integral::Simpson_Integral(nr,
+                                                   integrand.data(),
+                                                   orb_lm.getRab(),
+                                                   this->s_second_moment[type][n]);
+        }
+    }
     this->lcaos_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(lcaos_in);
     this->g_lcaos_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->g_lcaos);
     this->g_abfs_ccp_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->g_abfs_ccp);
@@ -785,6 +810,7 @@ auto Ewald_Vq<Tdata>::set_Vq_dVq(const UnitCell& ucell,
                 }
             }
 
+            this->apply_gamma_g0_correction(ucell, it0, it1, ik, data);
 #pragma omp critical(Ewald_Vq_set_Vq_dVq)
             if (LRI_CV_Tools::exist(Vq_dVq_minus_gauss.at(list_A0_pair_k[i0]).at(re_index)))
                 Vq_dVq[list_A0_pair_k[i0]][re_index] = Vq_dVq_minus_gauss.at(list_A0_pair_k[i0]).at(re_index) + data;

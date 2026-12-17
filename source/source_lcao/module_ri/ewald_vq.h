@@ -9,6 +9,7 @@
 #include "lri_cv.h"
 #include "gaussian_abfs.h"
 #include "source_base/element_basis_index.h"
+#include "source_base/math_integral.h"
 #include "source_cell/klist.h"
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_lcao/module_ri/conv_coulomb_pot_k.h"
@@ -94,6 +95,9 @@ class Ewald_Vq
     const double ewald_lambda = 1.0;
 
     std::vector<std::vector<std::vector<double>>> multipole;
+    /// Second radial moment of the s auxiliary functions,
+    /// the integral of r^4 psi(r) dr, for each atom type and radial function.
+    std::vector<std::vector<double>> s_second_moment;
     ModuleBase::Element_Basis_Index::IndexLNM index_abfs;
 
     std::vector<double> lcaos_rcut;
@@ -223,9 +227,25 @@ class Ewald_Vq
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> init_gauss(
         std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& orb_in);
 
+    /// Removes the monopole and dipole terms from the block V(q = 0).
+    inline void apply_gamma_g0_correction(const UnitCell& ucell,
+                                           const int it0,
+                                           const int it1,
+                                           const int ik,
+                                           RI::Tensor<std::complex<double>>& data) const;
+    /// The terms do not depend on the distance between the atoms, so the
+    /// derivative is not corrected.
+    inline void apply_gamma_g0_correction(
+        const UnitCell& ucell,
+        const int it0,
+        const int it1,
+        const int ik,
+        std::array<RI::Tensor<std::complex<double>>, Ndim>& data) const;
+
     inline double cal_V_Rcut(const int it0, const int it1);
     inline double get_Rcut_max(const int it0, const int it1);
 };
 #include "ewald_vq.hpp"
+#include "ewald_vq_gamma_g0.hpp"
 
 #endif
