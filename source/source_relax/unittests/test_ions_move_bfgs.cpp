@@ -538,3 +538,50 @@ TEST_F(IonsMoveBFGSTest, BfgsRoutineWarningQuit2)
     std::remove("test_bfgs_routine_warning_quit2.log");
     EXPECT_THAT(output, testing::HasSubstr("BFGS: move-length unreasonably short"));
 }
+
+TEST_F(IonsMoveBFGSTest, StiffQuadraticTakesNewtonStepBelowMinimum)
+{
+    const double saved_rmin = Ions_Move_Basic::relax_bfgs_rmin;
+    const double saved_rmax = Ions_Move_Basic::relax_bfgs_rmax;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    const double saved_old_radius = Ions_Move_Basic::trust_radius_old;
+    const double saved_w1 = BFGS_Basic::relax_bfgs_w1;
+    const double saved_w2 = BFGS_Basic::relax_bfgs_w2;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
+    Ions_Move_Basic::relax_bfgs_rmax = 0.8;
+    Ions_Move_Basic::trust_radius_old = 8e-6;
+    BFGS_Basic::relax_bfgs_w1 = 0.01;
+    BFGS_Basic::relax_bfgs_w2 = 0.5;
+    bfgs.allocate();
+    bfgs.reset_hessian_for_testing();
+    bfgs.get_tr_min_hit() = false;
+    bfgs.get_pos()[0] = 4e-6;
+    bfgs.get_pos_p()[0] = 12e-6;
+    bfgs.get_grad()[0] = 8e-6;
+    bfgs.get_grad_p()[0] = 24e-6;
+    bfgs.get_move_p()[0] = -8e-6;
+    update_iter = 1;
+    const double lat0 = 10.0;
+    const int istep = 2;
+    std::vector<double> etot_info = {16e-12, 144e-12};
+    const std::string log_path = testing::TempDir() + "bfgs_stiff_quadratic.log";
+    std::ofstream ofs(log_path);
+
+    // E(x) = x^2: the accepted secant pair gives H^-1 = 1/2 and reaches x = 0.
+    bfgs.bfgs_routine_for_testing(lat0, istep, update_iter, ofs, etot_info,
+                                 criteria.out_level, criteria.test_relax_method);
+    EXPECT_NEAR(bfgs.get_inv_hess()(0, 0), 0.5, 1e-14);
+    EXPECT_NEAR(bfgs.get_move()[0], -4e-6, 1e-18);
+    const double next_x = bfgs.get_pos()[0] + bfgs.get_move()[0];
+    EXPECT_NEAR(next_x, 0.0, 1e-18);
+    EXPECT_FALSE(bfgs.get_tr_min_hit());
+
+    Ions_Move_Basic::relax_bfgs_rmin = saved_rmin;
+    Ions_Move_Basic::relax_bfgs_rmax = saved_rmax;
+    Ions_Move_Basic::trust_radius = saved_radius;
+    Ions_Move_Basic::trust_radius_old = saved_old_radius;
+    BFGS_Basic::relax_bfgs_w1 = saved_w1;
+    BFGS_Basic::relax_bfgs_w2 = saved_w2;
+    ofs.close();
+    std::remove(log_path.c_str());
+}
