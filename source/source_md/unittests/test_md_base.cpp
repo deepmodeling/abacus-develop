@@ -348,7 +348,7 @@ TEST_F(MdBoundaryTest, RestartedSetupDoesNotAdvancePositionUpdateState)
     ASSERT_EQ(solver.observed_position_updates.size(), 1u);
     EXPECT_FALSE(solver.observed_position_updates[0]);
     // The solver still receives the local step so that its istep == 0
-    // initialization branches (init_chg dm/hr, init_wfc file) fire on the
+    // initialization branches (init_chg dmk/dmr/hr, init_wfc file) fire on the
     // first force evaluation of a restarted run.
     ASSERT_EQ(solver.observed_steps.size(), 1u);
     EXPECT_EQ(solver.observed_steps[0], 0);

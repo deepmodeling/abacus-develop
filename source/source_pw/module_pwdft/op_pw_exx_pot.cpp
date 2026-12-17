@@ -59,15 +59,15 @@ extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_GP
 
 template <typename Real, typename Device>
 void get_exx_potential(
-    const K_Vectors *kv,
+    const int *nmp,
     const ModulePW::PW_Basis_K *wfcpw,
     ModulePW::PW_Basis *rhopw_dev,
     Real *pot,
     double tpiba,
     bool gamma_extrapolation,
-    double ucell_omega,
     int ik,
-    int iq,
+    const ModuleBase::Vector3<double> &q_c,
+    const ModuleBase::Vector3<double> &q_d,
     bool is_stress,
     const CoulombParam &coulomb_param_in,
     const std::vector<std::vector<double>> &fock_div,
@@ -75,27 +75,14 @@ void get_exx_potential(
 {
     using syncmem_real_c2d_op = base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>;
 
-    Real nqs_half1 = 0.5 * kv->nmp[0];
-    Real nqs_half2 = 0.5 * kv->nmp[1];
-    Real nqs_half3 = 0.5 * kv->nmp[2];
+    Real nqs_half1 = 0.5 * nmp[0];
+    Real nqs_half2 = 0.5 * nmp[1];
+    Real nqs_half3 = 0.5 * nmp[2];
 
-    int nks = wfcpw->nks;
     int npw = rhopw_dev->npw;
     double tpiba2 = tpiba * tpiba;
-    std::vector<ModuleBase::Vector3<double>> qvec_c, qvec_d;
-#ifdef __MPI
-    kv->para_k.gatherkvec(kv->kvec_c, qvec_c);
-    kv->para_k.gatherkvec(kv->kvec_d, qvec_d);
-#else
-    qvec_c = kv->kvec_c;
-    qvec_d = kv->kvec_d;
-#endif
-
-    if (ik >= nks)
-    {
-        return;
-    }
-
+    const ModuleBase::Vector3<double> &k_c = wfcpw->kvec_c[ik];
+    const ModuleBase::Vector3<double> &k_d = wfcpw->kvec_d[ik];
     std::vector<Real> pot_cpu(npw, 0);
 
     // calculate Fock pot
@@ -108,11 +95,6 @@ void get_exx_potential(
             std::map<std::string, std::string> param = it_fock->second[i];
             const double exx_div = fock_div[ik][i];
             double alpha = std::stod(param["alpha"]);
-            const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
-            const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
-            const ModuleBase::Vector3<double> q_c = qvec_c[iq];
-            const ModuleBase::Vector3<double> q_d = qvec_d[iq];
-
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -142,9 +124,6 @@ void get_exx_potential(
                         grid_factor = extrapolate_grid;
                     }
                 }
-
-                const int nk_fac = kv->get_spin_mult();
-                const int nk = nks / nk_fac;
 
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
                 // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
@@ -175,11 +154,6 @@ void get_exx_potential(
             double erfc_omega2 = erfc_omega * erfc_omega;
             double alpha = std::stod(param["alpha"]);
             const double exx_div = erfc_div[ik][i];
-            const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
-            const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
-            const ModuleBase::Vector3<double> q_c = qvec_c[iq];
-            const ModuleBase::Vector3<double> q_d = qvec_d[iq];
-
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -209,9 +183,6 @@ void get_exx_potential(
                         grid_factor = extrapolate_grid;
                     }
                 }
-
-                const int nk_fac = kv->get_spin_mult();
-                const int nk = nks / nk_fac;
 
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
 
@@ -506,6 +477,8 @@ double exx_divergence(
 void cal_exx_divs(
     const CoulombParam &coulomb_param,
     const K_Vectors &source_points,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_c,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_d,
     const ModulePW::PW_Basis_K &target_basis,
     const ModulePW::PW_Basis &rho_basis,
     const double &source_cutoff,
@@ -514,37 +487,29 @@ void cal_exx_divs(
     const double &omega,
     const int &nspin,
     const int &my_rank,
-    const int &my_pool,
     std::vector<std::vector<double>> *fock_div,
     std::vector<std::vector<double>> *erfc_div)
 {
-    std::vector<ModuleBase::Vector3<double>> qvec_c;
-    std::vector<ModuleBase::Vector3<double>> qvec_d;
     const int nq = source_points.get_nkstot_nospin();
     const int spin_mult = source_points.get_spin_mult();
     const int nq_local = source_points.get_nks() / spin_mult;
     const double spin_deg = nspin == 1 ? 2.0 : 1.0;
     std::vector<double> weights(nq, 0.0);
-#ifdef __MPI
-    source_points.para_k.gatherkvec(source_points.kvec_c, qvec_c);
-    source_points.para_k.gatherkvec(source_points.kvec_d, qvec_d);
-    if (my_rank == source_points.para_k.get_startpro_pool(my_pool))
+    // A frozen source already contains the full q mesh in every target pool.
+    const Parallel_Kpoints &pools = source_points.para_k;
+    const bool distributed = pools.kpar > 1;
+    if (!distributed || my_rank == pools.get_startpro_pool(pools.my_pool))
     {
-        const int start = source_points.para_k.startk_pool[my_pool];
+        const int start = distributed ? pools.startk_pool[pools.my_pool] : 0;
         for (int iq = 0; iq < nq_local; ++iq)
         {
             weights[start + iq] = source_points.wk[iq] / spin_deg;
         }
     }
-    Parallel_Reduce::reduce_all(weights.data(), nq);
-#else
-    qvec_c = source_points.kvec_c;
-    qvec_d = source_points.kvec_d;
-    for (int iq = 0; iq < nq_local; ++iq)
+    if (distributed)
     {
-        weights[iq] = source_points.wk[iq] / spin_deg;
+        Parallel_Reduce::reduce_all(weights.data(), nq);
     }
-#endif
     fock_div->assign(target_basis.nks, std::vector<double>());
     erfc_div->assign(target_basis.nks, std::vector<double>());
     for (const CoulombParam::value_type &component : coulomb_param)
@@ -573,29 +538,29 @@ void cal_exx_divs(
     }
 }
 template void get_exx_potential<float, base_device::DEVICE_CPU>(
-    const K_Vectors *,
+    const int *,
     const ModulePW::PW_Basis_K *,
     ModulePW::PW_Basis *,
     float *,
     double,
     bool,
-    double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
     const std::vector<std::vector<double>> &);
 template void get_exx_potential<double, base_device::DEVICE_CPU>(
-    const K_Vectors *,
+    const int *,
     const ModulePW::PW_Basis_K *,
     ModulePW::PW_Basis *,
     double *,
     double,
     bool,
-    double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
@@ -624,29 +589,29 @@ template void get_exx_stress_potential<double, base_device::DEVICE_CPU>(
     const CoulombParam &);
 #if ((defined __CUDA) || (defined __ROCM))
 template void get_exx_potential<float, base_device::DEVICE_GPU>(
-    const K_Vectors *,
+    const int *,
     const ModulePW::PW_Basis_K *,
     ModulePW::PW_Basis *,
     float *,
     double,
     bool,
-    double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
     const std::vector<std::vector<double>> &);
 template void get_exx_potential<double, base_device::DEVICE_GPU>(
-    const K_Vectors *,
+    const int *,
     const ModulePW::PW_Basis_K *,
     ModulePW::PW_Basis *,
     double *,
     double,
     bool,
-    double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
