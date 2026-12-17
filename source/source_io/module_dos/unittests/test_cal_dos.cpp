@@ -60,7 +60,7 @@ TEST_F(DosTest,Dos)
 			istep,
 			out_app_flag,
 			precision,
-			bndpar, nullptr);
+			bndpar, 1, nullptr);
 
 #ifdef __MPI
 	if(GlobalV::MY_RANK==0)
@@ -143,7 +143,8 @@ TEST_F(DosTest, CapturesSpectrumWithoutTextOutput)
     ModuleIO::DosSpectrum spectrum;
     const bool calculated = ModuleIO::cal_dos(0, text_path, step, 0.5, 0.0, sigma,
                                               1, 1, {1.0}, {0}, 1, eigenvalues, occupations,
-                                              /*istep=*/-1, /*out_app_flag=*/0, /*precision=*/6, /*bndpar=*/1, &spectrum);
+                                              /*istep=*/-1, /*out_app_flag=*/0, /*precision=*/6, /*bndpar=*/1,
+                                              /*kpar=*/1, &spectrum);
     ASSERT_TRUE(calculated);
     const std::ifstream text_output(text_path);
     EXPECT_FALSE(text_output.is_open());
@@ -196,7 +197,7 @@ TEST_F(DosTest,DosW1)
 			istep,
 			out_app_flag,
 			precision,
-			bndpar, nullptr));
+			bndpar, 1, nullptr));
 	GlobalV::ofs_warning.close();
 #ifdef __MPI
 	if(GlobalV::MY_RANK==0)
@@ -245,7 +246,7 @@ TEST_F(DosTest,DosW2)
 			istep,
 			out_app_flag,
 			precision,
-			bndpar, nullptr));
+			bndpar, 1, nullptr));
 
 	GlobalV::ofs_warning.close();
 #ifdef __MPI
@@ -284,12 +285,12 @@ TEST_F(DosTest, Mode1Appends)
     ModuleIO::cal_dos(dosp.is, dosp.fa, dosp.de_ev, dosp.emax_ev, dosp.emin_ev,
                       dosp.bcoeff, dosp.nks, dosp.nkstot, dosp.wk, dosp.isk,
                       dosp.nbands, dosp.ekb, dosp.wg,
-                      /*istep=*/0, out_app_flag, precision, bndpar, nullptr);
+                      /*istep=*/0, out_app_flag, precision, bndpar, 1, nullptr);
     // Second call: istep=1 -> "# Ionic_Step 2", appended.
     ModuleIO::cal_dos(dosp.is, dosp.fa, dosp.de_ev, dosp.emax_ev, dosp.emin_ev,
                       dosp.bcoeff, dosp.nks, dosp.nkstot, dosp.wk, dosp.isk,
                       dosp.nbands, dosp.ekb, dosp.wg,
-                      /*istep=*/1, out_app_flag, precision, bndpar, nullptr);
+                      /*istep=*/1, out_app_flag, precision, bndpar, 1, nullptr);
 
 #ifdef __MPI
     if (GlobalV::MY_RANK == 0)
@@ -327,11 +328,11 @@ TEST_F(DosTest, Mode2Overwrites)
     ModuleIO::cal_dos(dosp.is, dosp.fa, dosp.de_ev, dosp.emax_ev, dosp.emin_ev,
                       dosp.bcoeff, dosp.nks, dosp.nkstot, dosp.wk, dosp.isk,
                       dosp.nbands, dosp.ekb, dosp.wg,
-                      /*istep=*/0, out_app_flag, precision, bndpar, nullptr);
+                      /*istep=*/0, out_app_flag, precision, bndpar, 1, nullptr);
     ModuleIO::cal_dos(dosp.is, dosp.fa, dosp.de_ev, dosp.emax_ev, dosp.emin_ev,
                       dosp.bcoeff, dosp.nks, dosp.nkstot, dosp.wk, dosp.isk,
                       dosp.nbands, dosp.ekb, dosp.wg,
-                      /*istep=*/1, out_app_flag, precision, bndpar, nullptr);
+                      /*istep=*/1, out_app_flag, precision, bndpar, 1, nullptr);
 
 #ifdef __MPI
     if (GlobalV::MY_RANK == 0)
@@ -372,7 +373,7 @@ TEST_F(DosTest, PrecisionControlsDecimals)
     ModuleIO::cal_dos(dosp.is, dosp.fa, dosp.de_ev, dosp.emax_ev, dosp.emin_ev,
                       dosp.bcoeff, dosp.nks, dosp.nkstot, dosp.wk, dosp.isk,
                       dosp.nbands, dosp.ekb, dosp.wg,
-                      istep, out_app_flag, precision, bndpar, nullptr);
+                      istep, out_app_flag, precision, bndpar, 1, nullptr);
 
     std::ifstream ifs(fname);
     ASSERT_TRUE(ifs.is_open());
