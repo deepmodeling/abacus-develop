@@ -366,7 +366,7 @@ TEST_F(BFGSBasicTest, ComputeTrustRadiusCase2)
     test_relax_method = 1;
     bfgs.allocate_basic_for_testing();
     bfgs.get_grad_p()[0] = 1.0;
-    bfgs.get_move()[1] = 200.0;
+    bfgs.get_move()[1] = 2.0;
     bfgs.get_move_p()[0] = 2.0;
     bfgs.get_inv_hess()(0, 0) = -3.0;
     bfgs.get_inv_hess()(0, 1) = -4.0;
@@ -399,7 +399,7 @@ TEST_F(BFGSBasicTest, ComputeTrustRadiusWarningQuit)
     test_relax_method = 1;
     bfgs.allocate_basic_for_testing();
     bfgs.get_grad_p()[0] = 1.0;
-    bfgs.get_move()[1] = 200.0;
+    bfgs.get_move()[1] = 2.0;
     bfgs.get_move_p()[0] = 2.0;
     bfgs.get_inv_hess()(0, 0) = -3.0;
     bfgs.get_inv_hess()(0, 1) = -4.0;
@@ -513,53 +513,6 @@ TEST_F(BFGSBasicTest, RadiusLimitsNewtonStepWithAndWithoutWolfe)
     Ions_Move_Basic::relax_bfgs_rmax = saved_rmax;
     Ions_Move_Basic::trust_radius_old = saved_old_radius;
     Ions_Move_Basic::trust_radius = saved_radius;
-    ofs.close();
-    std::remove(log_path.c_str());
-}
-
-TEST_F(BFGSBasicTest, InteriorNewtonStepBelowMinimumPreservesHistory)
-{
-    const double saved_rmin = Ions_Move_Basic::relax_bfgs_rmin;
-    const double saved_rmax = Ions_Move_Basic::relax_bfgs_rmax;
-    const double saved_old_radius = Ions_Move_Basic::trust_radius_old;
-    const double saved_radius = Ions_Move_Basic::trust_radius;
-    const double saved_w1 = BFGS_Basic::relax_bfgs_w1;
-    Ions_Move_Basic::dim = 2;
-    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
-    Ions_Move_Basic::relax_bfgs_rmax = 0.8;
-    BFGS_Basic::relax_bfgs_w1 = 0.01;
-    bfgs.allocate_basic_for_testing();
-    bfgs.reset_hessian_for_testing();
-    bfgs.get_inv_hess()(0, 0) = 0.5;
-    bfgs.get_grad()[0] = 8e-6;
-    bfgs.get_grad_p()[0] = 24e-6;
-    bfgs.get_move_p()[0] = -8e-6;
-    bfgs.get_move()[0] = -4e-6;
-    std::vector<double> etot_info = {16e-12, 144e-12};
-    const std::string log_path = testing::TempDir() + "bfgs_small_interior.log";
-    std::ofstream ofs(log_path);
-
-    for (const double old_radius : {0.1, 8e-6, 2e-6})
-    {
-        Ions_Move_Basic::trust_radius_old = old_radius;
-        for (const bool wolfe : {false, true})
-        {
-            bfgs.get_wolfe_flag() = wolfe;
-            bfgs.get_tr_min_hit() = true;
-            bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
-            EXPECT_GT(Ions_Move_Basic::trust_radius, 0.0);
-            EXPECT_LE(Ions_Move_Basic::trust_radius, 4e-6);
-            EXPECT_DOUBLE_EQ(bfgs.get_move()[0], -4e-6);
-            EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(0, 0), 0.5);
-            EXPECT_FALSE(bfgs.get_tr_min_hit());
-        }
-    }
-
-    Ions_Move_Basic::relax_bfgs_rmin = saved_rmin;
-    Ions_Move_Basic::relax_bfgs_rmax = saved_rmax;
-    Ions_Move_Basic::trust_radius_old = saved_old_radius;
-    Ions_Move_Basic::trust_radius = saved_radius;
-    BFGS_Basic::relax_bfgs_w1 = saved_w1;
     ofs.close();
     std::remove(log_path.c_str());
 }

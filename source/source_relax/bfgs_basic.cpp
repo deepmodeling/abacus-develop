@@ -323,8 +323,7 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
         ModuleBase::GlobalFunc::OUT(ofs, "Trust_radius (Bohr)", trust_radius);
     }
 
-    // A short Newton vector is not evidence of a trapped search.
-    if (trust_radius < relax_bfgs_rmin && norm_move >= relax_bfgs_rmin)
+    if (trust_radius < relax_bfgs_rmin)
     {
         // the history should be reset, we got trapped
         if (tr_min_hit)
