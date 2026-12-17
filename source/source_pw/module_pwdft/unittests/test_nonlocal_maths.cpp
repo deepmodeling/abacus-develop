@@ -1,0 +1,272 @@
+#include "source_base/constants.h"
+#include "source_base/math_ylmreal.h"
+#include "source_pw/module_pwdft/nonlocal_maths.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <gtest/gtest.h>
+#include <vector>
+
+namespace
+{
+
+void eval_ylm_cpu(const int nylm, const int ngy, const std::vector<double> &gk, std::vector<double> &ylm)
+{
+    base_device::DEVICE_CPU *cpu = {};
+    ModuleBase::YlmReal::Ylm_Real(cpu, nylm, ngy, gk.data(), ylm.data());
+}
+
+} // namespace
+
+TEST(NonlocalMathsDylmr2Test, MatchesClosedFormLowOrderHarmonics)
+{
+    const int lmax = 2;
+    const int nylm = (lmax + 1) * (lmax + 1);
+    const std::vector<double> gk = {
+        1.2, -0.7, 2.1,
+        0.0, 0.0, 3.5,
+        0.0, 0.0, -2.0,
+        -1.5, 2.3, 0.0,
+    };
+    const int ngy = static_cast<int>(gk.size() / 3);
+    const std::size_t out_size = static_cast<std::size_t>(nylm * ngy);
+
+    std::vector<double> dx(out_size, 0.0);
+    std::vector<double> dy(out_size, 0.0);
+    std::vector<double> dz(out_size, 0.0);
+
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dx.data(), 0);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dy.data(), 1);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dz.data(), 2);
+
+    const double c1_rad = 3.0 / ModuleBase::FOUR_PI;
+    const double c20_rad = 5.0 / (16.0 * ModuleBase::PI);
+    const double c21_rad = 15.0 / ModuleBase::FOUR_PI;
+    const double c22_rad = 15.0 / (16.0 * ModuleBase::PI);
+    const double c1 = std::sqrt(c1_rad);
+    const double c20 = std::sqrt(c20_rad);
+    const double c21 = std::sqrt(c21_rad);
+    const double c22 = std::sqrt(c22_rad);
+    const double tol = 1.0e-14;
+
+    for (int ig = 0; ig < ngy; ++ig)
+    {
+        const std::size_t base = static_cast<std::size_t>(ig) * 3;
+        const double x = gk[base];
+        const double y = gk[base + 1];
+        const double z = gk[base + 2];
+        const double r2 = x * x + y * y + z * z;
+        const double r = std::sqrt(r2);
+        const double inv_r3 = 1.0 / (r2 * r);
+        const double inv_r4 = 1.0 / (r2 * r2);
+
+        const std::size_t col = static_cast<std::size_t>(ig);
+        const std::size_t stride = static_cast<std::size_t>(ngy);
+
+        // l = 0: Y_00 is constant
+        const std::size_t idx0 = col;
+        EXPECT_NEAR(dx[idx0], 0.0, tol);
+        EXPECT_NEAR(dy[idx0], 0.0, tol);
+        EXPECT_NEAR(dz[idx0], 0.0, tol);
+
+        // l = 1: Y_{1,0} = c1 * z/r, Y_{1,+1} = -c1 * x/r, Y_{1,-1} = -c1 * y/r
+        const std::size_t idx1 = 1 * stride + col;
+        const double exp_10_x = c1 * (-z * x) * inv_r3;
+        const double exp_10_y = c1 * (-z * y) * inv_r3;
+        const double exp_10_z = c1 * (r2 - z * z) * inv_r3;
+        EXPECT_NEAR(dx[idx1], exp_10_x, tol);
+        EXPECT_NEAR(dy[idx1], exp_10_y, tol);
+        EXPECT_NEAR(dz[idx1], exp_10_z, tol);
+
+        const std::size_t idx2 = 2 * stride + col;
+        const double exp_1p1_x = -c1 * (r2 - x * x) * inv_r3;
+        const double exp_1p1_y = -c1 * (-x * y) * inv_r3;
+        const double exp_1p1_z = -c1 * (-x * z) * inv_r3;
+        EXPECT_NEAR(dx[idx2], exp_1p1_x, tol);
+        EXPECT_NEAR(dy[idx2], exp_1p1_y, tol);
+        EXPECT_NEAR(dz[idx2], exp_1p1_z, tol);
+
+        const std::size_t idx3 = 3 * stride + col;
+        const double exp_1m1_x = -c1 * (-y * x) * inv_r3;
+        const double exp_1m1_y = -c1 * (r2 - y * y) * inv_r3;
+        const double exp_1m1_z = -c1 * (-y * z) * inv_r3;
+        EXPECT_NEAR(dx[idx3], exp_1m1_x, tol);
+        EXPECT_NEAR(dy[idx3], exp_1m1_y, tol);
+        EXPECT_NEAR(dz[idx3], exp_1m1_z, tol);
+
+        // l = 2:
+        // lm = 4: Y_{2,0}  = c20 * (3 z^2 - r^2) / r^2
+        const std::size_t idx4 = 4 * stride + col;
+        const double exp_20_x = c20 * (-6.0 * z * z * x) * inv_r4;
+        const double exp_20_y = c20 * (-6.0 * z * z * y) * inv_r4;
+        const double exp_20_z = c20 * (6.0 * z * (x * x + y * y)) * inv_r4;
+        EXPECT_NEAR(dx[idx4], exp_20_x, tol);
+        EXPECT_NEAR(dy[idx4], exp_20_y, tol);
+        EXPECT_NEAR(dz[idx4], exp_20_z, tol);
+
+        // lm = 5: Y_{2,+1} = -c21 * x z / r^2
+        const std::size_t idx5 = 5 * stride + col;
+        const double exp_2p1_x = -c21 * (z * r2 - 2.0 * x * x * z) * inv_r4;
+        const double exp_2p1_y = -c21 * (-2.0 * x * y * z) * inv_r4;
+        const double exp_2p1_z = -c21 * (x * r2 - 2.0 * x * z * z) * inv_r4;
+        EXPECT_NEAR(dx[idx5], exp_2p1_x, tol);
+        EXPECT_NEAR(dy[idx5], exp_2p1_y, tol);
+        EXPECT_NEAR(dz[idx5], exp_2p1_z, tol);
+
+        // lm = 6: Y_{2,-1} = -c21 * y z / r^2
+        const std::size_t idx6 = 6 * stride + col;
+        const double exp_2m1_x = -c21 * (-2.0 * x * y * z) * inv_r4;
+        const double exp_2m1_y = -c21 * (z * r2 - 2.0 * y * y * z) * inv_r4;
+        const double exp_2m1_z = -c21 * (y * r2 - 2.0 * y * z * z) * inv_r4;
+        EXPECT_NEAR(dx[idx6], exp_2m1_x, tol);
+        EXPECT_NEAR(dy[idx6], exp_2m1_y, tol);
+        EXPECT_NEAR(dz[idx6], exp_2m1_z, tol);
+
+        // lm = 7: Y_{2,+2} = c22 * (x^2 - y^2) / r^2
+        const std::size_t idx7 = 7 * stride + col;
+        const double exp_2p2_x = c22 * (2.0 * x * (r2 - (x * x - y * y))) * inv_r4;
+        const double exp_2p2_y = c22 * (-2.0 * y * (r2 + (x * x - y * y))) * inv_r4;
+        const double exp_2p2_z = c22 * (-2.0 * z * (x * x - y * y)) * inv_r4;
+        EXPECT_NEAR(dx[idx7], exp_2p2_x, tol);
+        EXPECT_NEAR(dy[idx7], exp_2p2_y, tol);
+        EXPECT_NEAR(dz[idx7], exp_2p2_z, tol);
+
+        // lm = 8: Y_{2,-2} = c22 * (2 x y) / r^2
+        const std::size_t idx8 = 8 * stride + col;
+        const double exp_2m2_x = c22 * (2.0 * y * (r2 - 2.0 * x * x)) * inv_r4;
+        const double exp_2m2_y = c22 * (2.0 * x * (r2 - 2.0 * y * y)) * inv_r4;
+        const double exp_2m2_z = c22 * (-4.0 * x * y * z) * inv_r4;
+        EXPECT_NEAR(dx[idx8], exp_2m2_x, tol);
+        EXPECT_NEAR(dy[idx8], exp_2m2_y, tol);
+        EXPECT_NEAR(dz[idx8], exp_2m2_z, tol);
+    }
+}
+
+TEST(NonlocalMathsDylmr2Test, MatchesHighOrderFiniteDifferenceAndEulerIdentityUpToL8)
+{
+    const int lmax = 8;
+    const int nylm = (lmax + 1) * (lmax + 1);
+    const std::vector<double> gk = {
+        0.37, -1.13, 0.89,
+        -2.41, 0.52, -0.77,
+        4.10, 3.20, -1.90,
+        -0.15, -0.25, 0.95,
+        1.0e-3, -2.0e-3, 1.5e-3,
+        1.0e3, -2.0e3, 3.0e3,
+    };
+    const int ngy = static_cast<int>(gk.size() / 3);
+    const std::size_t out_size = static_cast<std::size_t>(nylm * ngy);
+    const std::size_t stride = static_cast<std::size_t>(ngy);
+
+    std::vector<double> dylm_x(out_size, 0.0);
+    std::vector<double> dylm_y(out_size, 0.0);
+    std::vector<double> dylm_z(out_size, 0.0);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm_x.data(), 0);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm_y.data(), 1);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm_z.data(), 2);
+
+    // 1. Euler's theorem for degree-0 homogeneous functions: g . grad Y_lm(g) = 0
+    for (int lm = 0; lm < nylm; ++lm)
+    {
+        const std::size_t row = static_cast<std::size_t>(lm);
+        for (int ig = 0; ig < ngy; ++ig)
+        {
+            const std::size_t g_base = static_cast<std::size_t>(ig) * 3;
+            const std::size_t idx = row * stride + static_cast<std::size_t>(ig);
+            const double dot = gk[g_base] * dylm_x[idx] + gk[g_base + 1] * dylm_y[idx] + gk[g_base + 2] * dylm_z[idx];
+            EXPECT_NEAR(dot, 0.0, 1.0e-12);
+        }
+    }
+
+    // 2. Compare against 4th-order central finite difference of YlmReal::Ylm_Real
+    const double rel_step = 1.0e-4;
+    std::vector<double> gp1(gk.size(), 0.0);
+    std::vector<double> gm1(gk.size(), 0.0);
+    std::vector<double> gp2(gk.size(), 0.0);
+    std::vector<double> gm2(gk.size(), 0.0);
+    std::vector<double> yp1(out_size, 0.0);
+    std::vector<double> ym1(out_size, 0.0);
+    std::vector<double> yp2(out_size, 0.0);
+    std::vector<double> ym2(out_size, 0.0);
+
+    for (int ipol = 0; ipol < 3; ++ipol)
+    {
+        const std::vector<double> *analytic = &dylm_x;
+        if (ipol == 1)
+        {
+            analytic = &dylm_y;
+        }
+        else if (ipol == 2)
+        {
+            analytic = &dylm_z;
+        }
+
+        std::vector<double> steps(stride, 0.0);
+        gp1 = gk;
+        gm1 = gk;
+        gp2 = gk;
+        gm2 = gk;
+        for (int ig = 0; ig < ngy; ++ig)
+        {
+            const std::size_t g_base = static_cast<std::size_t>(ig) * 3;
+            const double gx = gk[g_base];
+            const double gy = gk[g_base + 1];
+            const double gz = gk[g_base + 2];
+            const double g2 = gx * gx + gy * gy + gz * gz;
+            const double h = rel_step * std::sqrt(g2);
+            steps[static_cast<std::size_t>(ig)] = h;
+            const std::size_t comp = g_base + static_cast<std::size_t>(ipol);
+            gp1[comp] = gk[comp] + h;
+            gm1[comp] = gk[comp] - h;
+            gp2[comp] = gk[comp] + 2.0 * h;
+            gm2[comp] = gk[comp] - 2.0 * h;
+        }
+
+        eval_ylm_cpu(nylm, ngy, gp1, yp1);
+        eval_ylm_cpu(nylm, ngy, gm1, ym1);
+        eval_ylm_cpu(nylm, ngy, gp2, yp2);
+        eval_ylm_cpu(nylm, ngy, gm2, ym2);
+
+        for (int lm = 0; lm < nylm; ++lm)
+        {
+            const std::size_t row = static_cast<std::size_t>(lm);
+            for (int ig = 0; ig < ngy; ++ig)
+            {
+                const std::size_t col = static_cast<std::size_t>(ig);
+                const std::size_t idx = row * stride + col;
+                const double h = steps[col];
+                const double fd4 = (-yp2[idx] + 8.0 * yp1[idx] - 8.0 * ym1[idx] + ym2[idx]) / (12.0 * h);
+                const double abs_fd4 = std::abs(fd4);
+                const double scale = std::max(1.0, abs_fd4);
+                const double fd_tol = 1.0e-9 * scale;
+                EXPECT_NEAR((*analytic)[idx], fd4, fd_tol);
+            }
+        }
+    }
+}
+
+TEST(NonlocalMathsDylmr2Test, ZeroVectorAndEmptyInputReturnZeroSafely)
+{
+    const int nylm = 16;
+    const std::vector<double> gk = {
+        0.0, 0.0, 0.0,
+        1.0e-12, -2.0e-12, 3.0e-12,
+    };
+    const int ngy = 2;
+    const std::size_t out_size = static_cast<std::size_t>(nylm * ngy);
+    std::vector<double> dylm(out_size, 99.0);
+
+    for (int ipol = 0; ipol < 3; ++ipol)
+    {
+        hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm.data(), ipol);
+        for (std::size_t i = 0; i < out_size; ++i)
+        {
+            EXPECT_DOUBLE_EQ(dylm[i], 0.0);
+        }
+    }
+
+    double sentinel = 123.0;
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, 0, gk.data(), &sentinel, 0);
+    EXPECT_DOUBLE_EQ(sentinel, 123.0);
+}
