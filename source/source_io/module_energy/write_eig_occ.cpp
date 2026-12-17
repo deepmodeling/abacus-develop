@@ -198,7 +198,8 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
         const int nspin,
         const std::string& out_dir,
         const int istep,
-        const int out_app_flag)
+        const int out_app_flag,
+        const int iter)
 {
     ModuleBase::TITLE("ModuleIO","write_eig_file");
     ModuleBase::timer::start("ModuleIO", "write_eig_file");
@@ -260,6 +261,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
         }
        
         ofs_eig0 << ModuleIO::prov_step(istep_one_based, time_stamp);
+        ofs_eig0 << "# Iteration " << iter << '\n';
         ofs_eig0 << " Electronic state energy (eV) and occupations" << std::endl;
         ofs_eig0 << " Spin number " << nspin << std::endl;
         ofs_eig0.close();

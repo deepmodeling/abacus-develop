@@ -1,19 +1,45 @@
-#include "source_base/macros.h"
-
 #ifndef CAL_DENSITY_REAL_OP_H
 #define CAL_DENSITY_REAL_OP_H
+
+#include "source_base/module_device/types.h"
+
+#include <cstddef>
+
 namespace hamilt
 {
+//! Contract the periodic target and conjugated source at each grid point.
+//! spin_stride is the full target component offset in elements, zero for scalar orbitals.
 template <typename T, typename Device>
-struct cal_density_real_op
+class cal_density_real_op
 {
-    using Real = typename GetTypeReal<T>::type;
+  public:
     void operator()(
-        const T *psi1,
-        const T *psi2,
-        T *out,
-        double omega,
-        int nrxx);
+        const int count,
+        const int nrxx,
+        const std::size_t spin_stride,
+        const T *target,
+        const T *source,
+        const std::size_t source_stride,
+        const typename T::value_type inv_volume,
+        T *density) const;
 };
+
+#if defined(__CUDA) || defined(__ROCM)
+template <typename T>
+class cal_density_real_op<T, base_device::DEVICE_GPU>
+{
+  public:
+    void operator()(
+        const int count,
+        const int nrxx,
+        const std::size_t spin_stride,
+        const T *target,
+        const T *source,
+        const std::size_t source_stride,
+        const typename T::value_type inv_volume,
+        T *density) const;
+};
+#endif
 } // namespace hamilt
+
 #endif // CAL_DENSITY_REAL_OP_H
