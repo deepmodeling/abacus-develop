@@ -156,25 +156,33 @@ void Input_Conv::Convert()
             ModuleSymmetry::Symmetry::symm_flag = -1;
         }
 
-        if (inp.nspin != 1 && inp.nspin != 2)
+        // PW EXX does not exchange source orbitals between band groups.
+        if (inp.bndpar > 1)
         {
-            ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW works only with nspin=1 and 2");
+            ModuleBase::WARNING_QUIT("Input_Conv", "PW exact exchange requires bndpar = 1");
+        }
+        // Only NSCF replicates the complete frozen source in each target pool.
+        if (!inp.exxace && inp.calculation != "nscf" && inp.kpar > 1)
+        {
+            ModuleBase::WARNING_QUIT("Input_Conv", "Direct PW exchange requires kpar = 1 outside NSCF");
         }
 
         if (inp.cal_stress)
         {
-            // Stress_PW::stress_exx only sums same-pool (ik, iq) pairs without
-            // the same-spin restriction used in the EXX energy, so the result
-            // is wrong for nspin = 2 or kpar > 1.
+            // Stress_PW::stress_exx includes opposite-spin pairs for nspin = 2
+            // and uses only the first spinor component for nspin = 4.
             if (inp.nspin != 1)
             {
                 ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress supports only nspin = 1");
             }
+            // Both k and q loops run over local k-points, so pairs belonging
+            // to different pools are missing from the stress sum.
             if (inp.kpar != 1)
             {
                 ModuleBase::WARNING_QUIT("Input_Conv",
                                          "EXX PW stress does not support k-point parallelism (kpar > 1)");
             }
+            // The stress kernel accesses device memory directly from host loops.
             if (inp.device == "gpu")
             {
                 ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress is not supported on GPU");

@@ -1,5 +1,7 @@
 #include "source_pw/module_pwdft/kernels/exx_batch_op.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <fftw3.h>
 
 namespace hamilt
@@ -11,101 +13,62 @@ namespace hamilt
 // instantiations below exist only to satisfy the linker (the ROCm GPU path
 // never activates the batched path, so they are never executed).
 
-template <typename T, typename Device>
-void exx_batch_density_real(
-    const int nbands,
-    const int nrxx,
-    const T *nk_real_all,
-    const T *mq_real,
-    const double omega,
-    T *out)
-{
-    using Real = typename T::value_type;
-    const Real omega_inv = static_cast<Real>(1.0 / omega);
-    for (int n = 0; n < nbands; n++)
-    {
-        const T *nk_real = nk_real_all + n * nrxx;
-        T *out_n = out + n * nrxx;
-        for (int i = 0; i < nrxx; i++)
-        {
-            out_n[i] = nk_real[i] * std::conj(mq_real[i]) * omega_inv;
-        }
-    }
-}
-
-template <typename T, typename Device>
-void exx_batch_gather_pw(
-    const int nbands,
+// Reuse one band's scratch across the batch. Gather and weight in one pass.
+template <typename T>
+void exx_compact_pot(
+    const int count,
+    const int grid,
     const int npw,
-    const int nxyz,
-    const int *box_map,
-    const T *box,
-    T *pw)
-{
-    using Real = typename T::value_type;
-    const Real nxyz_inv = static_cast<Real>(1.0) / static_cast<Real>(nxyz);
-    for (int n = 0; n < nbands; n++)
-    {
-        const T *box_n = box + n * nxyz;
-        T *pw_n = pw + n * npw;
-        for (int ig = 0; ig < npw; ig++)
-        {
-            pw_n[ig] = box_n[box_map[ig]] * nxyz_inv;
-        }
-    }
-}
-
-template <typename T, typename Real, typename Device>
-void exx_batch_mul_pot(
-    const int nbands,
-    const int npw,
-    const Real *pot,
-    T *pw)
-{
-    for (int n = 0; n < nbands; n++)
-    {
-        T *pw_n = pw + n * npw;
-        for (int ig = 0; ig < npw; ig++)
-        {
-            pw_n[ig] *= pot[ig];
-        }
-    }
-}
-
-template <typename T, typename Device>
-void exx_batch_scatter_pw(
-    const int nbands,
-    const int npw,
-    const int nxyz,
-    const int *box_map,
-    const T *pw,
+    const int *map,
+    const typename T::value_type *pot,
+    T *scratch,
     T *box)
 {
-    for (int n = 0; n < nbands; n++)
+    using Real = typename T::value_type;
+    const Real scale = Real(1) / grid;
+    for (int ib = 0; ib < count; ++ib)
     {
-        const T *pw_n = pw + n * npw;
-        T *box_n = box + n * nxyz;
-        for (int ig = 0; ig < npw; ig++)
+        T *band = box + static_cast<std::size_t>(ib) * grid;
+        for (int ig = 0; ig < npw; ++ig)
         {
-            box_n[box_map[ig]] = pw_n[ig];
+            scratch[ig] = band[map[ig]] * (scale * pot[ig]);
+        }
+        std::fill_n(band, grid, T(0));
+        for (int ig = 0; ig < npw; ++ig)
+        {
+            band[map[ig]] = scratch[ig];
         }
     }
 }
 
-template <typename T, typename Device>
-void exx_batch_mul_real(
-    const int nbands,
-    const int nrxx,
-    const T *mq_real,
-    T *data)
+template void exx_compact_pot<std::complex<float>>(
+    int,
+    int,
+    int,
+    const int *,
+    const float *,
+    std::complex<float> *,
+    std::complex<float> *);
+template void exx_compact_pot<std::complex<double>>(
+    int,
+    int,
+    int,
+    const int *,
+    const double *,
+    std::complex<double> *,
+    std::complex<double> *);
+
+template <typename Real, typename Device>
+void exx_expand_pot(
+    const int npw,
+    const int *map,
+    const Real *pot,
+    const Real scale,
+    Real *box)
 {
-    for (int n = 0; n < nbands; n++)
+    for (int ig = 0; ig < npw; ++ig)
     {
-        T *data_n = data + n * nrxx;
-        for (int i = 0; i < nrxx; i++)
-        {
-            data_n[i] *= mq_real[i];
-        }
+        box[map[ig]] = pot[ig] * scale;
     }
 }
 
@@ -123,8 +86,8 @@ void exx_batch_gather_accum(
     const Real factor_scaled = factor / static_cast<Real>(nxyz);
     for (int n = 0; n < nbands; n++)
     {
-        const T *box_n = box + n * nxyz;
-        T *out_n = out + n * out_stride;
+        const T *box_n = box + static_cast<std::size_t>(n) * nxyz;
+        T *out_n = out + static_cast<std::size_t>(n) * out_stride;
         for (int ig = 0; ig < npwk; ig++)
         {
             out_n[ig] += factor_scaled * box_n[box_map[ig]];
@@ -144,8 +107,8 @@ void exx_batch_scatter_wfc(
 {
     for (int n = 0; n < nbands; n++)
     {
-        const T *psi_n = psi + n * psi_stride;
-        T *box_n = box + n * nxyz;
+        const T *psi_n = psi + static_cast<std::size_t>(n) * psi_stride;
+        T *box_n = box + static_cast<std::size_t>(n) * nxyz;
         for (int ig = 0; ig < npwk; ig++)
         {
             box_n[map[ig]] = psi_n[ig];
@@ -154,11 +117,7 @@ void exx_batch_scatter_wfc(
 }
 
 #define EXX_BATCH_INSTANTIATE(T, Real, DEV)                                                                            \
-    template void exx_batch_density_real<T, DEV>(int, int, const T *, const T *, double, T *);                         \
-    template void exx_batch_gather_pw<T, DEV>(int, int, int, const int *, const T *, T *);                             \
-    template void exx_batch_mul_pot<T, Real, DEV>(int, int, const Real *, T *);                                        \
-    template void exx_batch_scatter_pw<T, DEV>(int, int, int, const int *, const T *, T *);                            \
-    template void exx_batch_mul_real<T, DEV>(int, int, const T *, T *);                                                \
+    template void exx_expand_pot<Real, DEV>(int, const int *, const Real *, Real, Real *);                             \
     template void exx_batch_gather_accum<T, Real, DEV>(int, int, int, const int *, const T *, Real, T *, int);         \
     template void exx_batch_scatter_wfc<T, DEV>(int, int, int, const int *, const T *, int, T *);
 
