@@ -15,7 +15,6 @@ class PW_Basis;
 namespace elecstate
 {
 class Potential;
-struct PotentialWindow;
 double electrostatic_reference(
     const UnitCell &cell,
     ModulePW::PW_Basis &basis,
@@ -23,7 +22,9 @@ double electrostatic_reference(
     const Potential &pot,
     const surchem &solvent,
     const Input_para &input,
-    const PotentialWindow &window);
+    int axis,
+    double minimum_A,
+    double maximum_A);
 
 // Same local electrostatic reference for cube output and electronic observables.
 std::vector<double> electrostatic_potential(

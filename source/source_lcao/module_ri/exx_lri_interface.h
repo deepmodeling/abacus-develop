@@ -156,8 +156,6 @@ public:
         const bool update_symmetry,
         const bool use_gpu);
 
-    void begin_electronic_step(bool active) { strict_electronic_step_ = active; }
-
     /// @brief in eachiterinit:  do DM mixing and calculate Hexx when entering 2nd SCF
     void exx_eachiterinit(const int istep,
                           const UnitCell& ucell,
@@ -209,7 +207,6 @@ public:
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
 
 private:
-    bool strict_electronic_step_ = false;
 
     Mix_DMk_2D<T> mix_DMk_2D;
     Mix_DMk_2D<std::complex<double>> mix_common_density_;

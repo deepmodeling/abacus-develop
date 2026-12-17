@@ -4,6 +4,7 @@
 #include "electronic_occupations.h"
 #include "module_pot/elpot.h"
 #include "param_update.h"
+#include "source_base/tool_quit.h"
 #include "source_io/module_parameter/input_parameter.h"
 
 #include <cmath>
@@ -30,18 +31,17 @@ void prepare_electronic_step(
         throw std::runtime_error("electronic request has already been applied");
     }
 
-    if (step.window.axis >= 0)
+    if (step.axis >= 0)
     {
         if (!state->charge->rhopw)
         {
             throw std::runtime_error("electrostatic window requires the density FFT grid");
         }
-        potential_window_planes(
-            cell, *state->charge->rhopw, step.window.axis, step.window.minimum_A, step.window.maximum_A);
+        potential_window_planes(cell, *state->charge->rhopw, step.axis, step.minimum_A, step.maximum_A);
     }
 
-    ParamUpdater::update_electron_count(step.control.nelect, *step.parameters);
-    update_electron_count(*state, step.control.nelect, input.nspin, input.nupdown, step.two_fermi);
+    ParamUpdater::update_electron_count(step.requested_nelect, *step.parameters);
+    update_electron_count(*state, step.requested_nelect, input.nspin, input.nupdown, step.two_fermi);
     step.request_applied = true;
 }
 
@@ -63,16 +63,19 @@ void complete_electronic_step(
         throw std::runtime_error("electronic observables have already been collected");
     }
 
-    ElectronicObservables result;
     const int npool = input.kpar * input.bndpar;
-    result.nelect = checked_occupation_electron_count(state->wg, step.control.nelect, npool, basis->poolnproc);
-    result.fermi_ry = electronic_chemical_potential(state->eferm, step.two_fermi);
-    if (step.window.axis >= 0)
+    const std::string error =
+        check_occupations(state->wg, step.requested_nelect, npool, basis->poolnproc, step.occupied_nelect);
+    if (!error.empty())
     {
-        result.reference_ry =
-            electrostatic_reference(cell, *basis, *state->charge, *state->pot, solvent, input, step.window);
+        ModuleBase::WARNING_QUIT("check_occupations", error);
     }
-    step.result = result;
+    step.fermi_ry = electronic_chemical_potential(state->eferm, step.two_fermi);
+    if (step.axis >= 0)
+    {
+        step.reference_ry = electrostatic_reference(
+            cell, *basis, *state->charge, *state->pot, solvent, input, step.axis, step.minimum_A, step.maximum_A);
+    }
     step.result_ready = true;
 }
 

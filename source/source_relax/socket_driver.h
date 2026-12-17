@@ -35,7 +35,7 @@ class Socket_Driver
         const System_para &system,
         std::ofstream &log);
 
-    bool socket_driver(
+    void socket_driver(
         ModuleESolver::ESolver *p_esolver,
         UnitCell &ucell,
         const Input_para &inp,

@@ -11,6 +11,7 @@
 #include "source_estate/elecstate.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/electronic_control.h"
+#include "source_estate/electronic_occupations.h"
 #include "source_estate/module_pot/elpot.h"
 #include "source_estate/occupy.h"
 #include "source_io/module_parameter/parameter.h"
@@ -40,7 +41,9 @@ int main(int argc, char** argv)
 
 namespace
 {
-elecstate::PotentialWindow reference_window;
+int reference_axis = -1;
+double reference_minimum_A = 0.0;
+double reference_maximum_A = 0.0;
 int reference_calls = 0;
 bool reference_available = false;
 constexpr double reference_value = -0.375;
@@ -66,10 +69,14 @@ double electrostatic_reference(
     const Potential &,
     const surchem &,
     const Input_para &,
-    const PotentialWindow &window)
+    int axis,
+    double minimum_A,
+    double maximum_A)
 {
     // Real grid/reference calculations have their own MPI unit and client tests.
-    reference_window = window;
+    reference_axis = axis;
+    reference_minimum_A = minimum_A;
+    reference_maximum_A = maximum_A;
     ++reference_calls;
     if (!reference_available)
     {
@@ -239,7 +246,9 @@ class ElecStateTest : public ::testing::Test
     {
         elecstate = new elecstate::ElecState;
         TestParameters::reset();
-        reference_window = elecstate::PotentialWindow{};
+        reference_axis = -1;
+        reference_minimum_A = 0.0;
+        reference_maximum_A = 0.0;
         reference_calls = 0;
         reference_available = false;
         GlobalV::KPAR = 1;
@@ -295,7 +304,7 @@ TEST_F(ElecStateTest, ElectronicStepChecksInitializationBeforeUpdatingParameters
     input.nupdown = 0.5;
     elecstate::ElectronicStep step;
     step.parameters = &parameters;
-    step.control.nelect = 8.25;
+    step.requested_nelect = 8.25;
     step.two_fermi = true;
     EXPECT_THROW(elecstate::prepare_electronic_step(ucell, elecstate, step, input), std::runtime_error);
     EXPECT_DOUBLE_EQ(0.0, parameters.inp.nelec);
@@ -304,7 +313,7 @@ TEST_F(ElecStateTest, ElectronicStepChecksInitializationBeforeUpdatingParameters
     Charge charge;
     elecstate->charge = &charge;
     elecstate->pot = new elecstate::Potential;
-    step.window.axis = 2;
+    step.axis = 2;
     EXPECT_THROW(elecstate::prepare_electronic_step(ucell, elecstate, step, input), std::runtime_error);
     ModulePW::PW_Basis basis;
     charge.rhopw = &basis;
@@ -313,7 +322,7 @@ TEST_F(ElecStateTest, ElectronicStepChecksInitializationBeforeUpdatingParameters
     EXPECT_FALSE(step.request_applied);
     EXPECT_FALSE(step.result_ready);
     EXPECT_TRUE(elecstate->nelec_spin.empty());
-    step.window.axis = -1;
+    step.axis = -1;
     elecstate::prepare_electronic_step(ucell, elecstate, step, input);
     EXPECT_DOUBLE_EQ(8.25, parameters.inp.nelec);
     EXPECT_TRUE(step.request_applied);
@@ -321,7 +330,7 @@ TEST_F(ElecStateTest, ElectronicStepChecksInitializationBeforeUpdatingParameters
     ASSERT_EQ(2u, elecstate->nelec_spin.size());
     EXPECT_DOUBLE_EQ(4.375, elecstate->nelec_spin[0]);
     EXPECT_DOUBLE_EQ(3.875, elecstate->nelec_spin[1]);
-    step.control.nelect = 7.75;
+    step.requested_nelect = 7.75;
     EXPECT_THROW(elecstate::prepare_electronic_step(ucell, elecstate, step, input), std::runtime_error);
     EXPECT_DOUBLE_EQ(8.25, parameters.inp.nelec);
 }
@@ -342,7 +351,7 @@ TEST_F(ElecStateTest, ElectronicResultRequiresConvergenceAndMatchingOccupations)
     input.kpar = 1;
     input.bndpar = 1;
     elecstate::ElectronicStep step;
-    step.control.nelect = 8.25;
+    step.requested_nelect = 8.25;
     EXPECT_THROW(
         elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, true, step), std::runtime_error);
     step.request_applied = true;
@@ -350,21 +359,22 @@ TEST_F(ElecStateTest, ElectronicResultRequiresConvergenceAndMatchingOccupations)
         elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, false, step), std::runtime_error);
     EXPECT_FALSE(step.result_ready);
     elecstate->wg(0, 1) = 4.0;
-    EXPECT_THROW(
-        elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, true, step), std::runtime_error);
-    EXPECT_FALSE(step.result_ready);
+    const std::string error =
+        elecstate::check_occupations(elecstate->wg, step.requested_nelect, 1, 1, step.occupied_nelect);
+    EXPECT_NE(std::string::npos, error.find("occupation electron count mismatch"));
+    EXPECT_DOUBLE_EQ(8.125, step.occupied_nelect);
     elecstate->wg(0, 1) = 4.125;
-    step.window.axis = 2;
+    step.axis = 2;
     EXPECT_THROW(
         elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, true, step), std::runtime_error);
     EXPECT_FALSE(step.result_ready);
     EXPECT_EQ(1, reference_calls);
-    step.window.axis = -1;
+    step.axis = -1;
     elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, true, step);
     EXPECT_TRUE(step.result_ready);
-    EXPECT_DOUBLE_EQ(8.25, step.result.nelect);
-    EXPECT_DOUBLE_EQ(-0.125, step.result.fermi_ry);
-    EXPECT_DOUBLE_EQ(0.0, step.result.reference_ry);
+    EXPECT_DOUBLE_EQ(8.25, step.occupied_nelect);
+    EXPECT_DOUBLE_EQ(-0.125, step.fermi_ry);
+    EXPECT_DOUBLE_EQ(0.0, step.reference_ry);
     EXPECT_EQ(1, reference_calls);
     EXPECT_THROW(
         elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, true, step), std::runtime_error);
@@ -389,21 +399,21 @@ TEST_F(ElecStateTest, ElectronicResultForwardsPotentialWindow)
     for (int axis = 0; axis < 3; ++axis)
     {
         elecstate::ElectronicStep step;
-        step.control.nelect = 8.25;
+        step.requested_nelect = 8.25;
         step.request_applied = true;
-        step.window.axis = axis;
-        step.window.minimum_A = 3.5 + axis;
-        step.window.maximum_A = 6.25 + axis;
+        step.axis = axis;
+        step.minimum_A = 3.5 + axis;
+        step.maximum_A = 6.25 + axis;
         elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, true, step);
 
         EXPECT_EQ(axis + 1, reference_calls);
-        EXPECT_EQ(axis, reference_window.axis);
-        EXPECT_DOUBLE_EQ(step.window.minimum_A, reference_window.minimum_A);
-        EXPECT_DOUBLE_EQ(step.window.maximum_A, reference_window.maximum_A);
+        EXPECT_EQ(axis, reference_axis);
+        EXPECT_DOUBLE_EQ(step.minimum_A, reference_minimum_A);
+        EXPECT_DOUBLE_EQ(step.maximum_A, reference_maximum_A);
         EXPECT_TRUE(step.result_ready);
-        EXPECT_DOUBLE_EQ(reference_value, step.result.reference_ry);
-        EXPECT_DOUBLE_EQ(8.25, step.result.nelect);
-        EXPECT_DOUBLE_EQ(-0.125, step.result.fermi_ry);
+        EXPECT_DOUBLE_EQ(reference_value, step.reference_ry);
+        EXPECT_DOUBLE_EQ(8.25, step.occupied_nelect);
+        EXPECT_DOUBLE_EQ(-0.125, step.fermi_ry);
         EXPECT_THROW(
             elecstate::complete_electronic_step(ucell, elecstate, &basis, solvent, input, true, step),
             std::runtime_error);

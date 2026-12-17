@@ -15,44 +15,27 @@ namespace elecstate
 class ElecState;
 struct Efermi;
 
-// Physical requests and results; no socket or serialization dependencies.
-struct ElectronicControl
-{
-    double nelect = 0.0;
-};
-
-struct PotentialWindow
-{
-    int axis = -1;
-    double minimum_A = 0.0;
-    double maximum_A = 0.0;
-};
-
-struct ElectronicObservables
-{
-    double nelect = 0.0;
-    double fermi_ry = 0.0;
-    double reference_ry = 0.0;
-};
-
-// Owned by the caller for one evaluation; all referenced objects outlive it.
-// Each MPI rank has its own step. Only a completed result may be published.
+// One rank-local evaluation. The driver owns the step and publishes it only
+// after the solver has applied the request and collected the physical result.
 struct ElectronicStep
 {
     Parameter *parameters = nullptr;
-    ElectronicControl control;
-    PotentialWindow window;
+    double requested_nelect = 0.0;
     bool two_fermi = false;
-    ElectronicObservables result;
+    int axis = -1;
+    double minimum_A = 0.0;
+    double maximum_A = 0.0;
+
+    double occupied_nelect = 0.0;
+    double fermi_ry = 0.0;
+    double reference_ry = 0.0;
     bool request_applied = false;
     bool result_ready = false;
 };
 
-// Implemented only by socket KS adapters. The outer driver owns each request
-// and binds this rank-local, non-owning slot for one evaluation.
+// Only socket KS adapters borrow a step. Ordinary frames leave this empty.
 struct ElectronicSlot
 {
-    virtual ~ElectronicSlot() = default;
     ElectronicStep *electronic_step = nullptr;
 };
 

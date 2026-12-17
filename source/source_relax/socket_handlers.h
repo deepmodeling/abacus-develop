@@ -27,7 +27,7 @@ struct DriverContext
     const Input_para *inp = nullptr;
     Parameter *parameters = nullptr;
     const System_para *system = nullptr;
-    elecstate::ElectronicStep **electronic_slot = nullptr;
+    elecstate::ElectronicSlot *electronic_slot = nullptr;
     SocketUtils::DriverState state = SocketUtils::DriverState::NeedInit;
     int istep = 0;
     int nat_return = 0;
@@ -35,7 +35,7 @@ struct DriverContext
     std::vector<double> reference_cell;
     bool checked_initial_positions = false;
     SocketCP::Configuration cp;
-    elecstate::ElectronicControl pending_control;
+    double pending_nelect = 0.0;
     bool charge_pending = false;
     std::vector<double> cp_wire_cell;
 };
@@ -47,7 +47,7 @@ bool run_socket_driver(
     const Input_para &input,
     Parameter *parameters,
     const System_para *system,
-    elecstate::ElectronicStep **electronic_slot,
+    elecstate::ElectronicSlot *electronic_slot,
     std::ofstream &log);
 
 // Reads the next i-PI header on the root rank and broadcasts it to all ranks.

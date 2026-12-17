@@ -5,18 +5,18 @@
 #include <cmath>
 #include <iomanip>
 #include <sstream>
-#include <stdexcept>
 
 namespace elecstate
 {
-double checked_occupation_electron_count(
+std::string check_occupations(
     const ModuleBase::matrix &weights,
     double requested_nelect,
     int npool,
-    int ranks_per_pool)
+    int ranks_per_pool,
+    double &occupied)
 {
     int invalid = !std::isfinite(requested_nelect) || requested_nelect <= 0.0 || npool <= 0 || ranks_per_pool <= 0;
-    double occupied = 0.0;
+    occupied = 0.0;
     double compensation = 0.0;
     for (int ik = 0; ik < weights.nr; ++ik)
     {
@@ -44,9 +44,8 @@ double checked_occupation_electron_count(
     Parallel_Reduce::reduce_all(invalid);
     if (invalid)
     {
-        throw std::runtime_error(
-            "constant-potential electron count requires finite occupations "
-            "and a valid target/occupation partition");
+        return "constant-potential electron count requires finite occupations "
+               "and a valid target/occupation partition";
     }
 
     // Same distribution as the native band-energy sum: remove the replicated
@@ -62,8 +61,8 @@ double checked_occupation_electron_count(
         message << std::setprecision(17)
                 << "constant-potential occupation electron count mismatch: requested=" << requested_nelect
                 << ", occupied=" << occupied << ", absolute tolerance=" << tolerance;
-        throw std::runtime_error(message.str());
+        return message.str();
     }
-    return occupied;
+    return {};
 }
 } // namespace elecstate

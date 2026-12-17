@@ -17,7 +17,9 @@ namespace SocketCP
 struct Configuration
 {
     bool enabled = false;
-    elecstate::PotentialWindow window;
+    int axis = -1;
+    double minimum_A = 0.0;
+    double maximum_A = 0.0;
 };
 
 struct Observables
@@ -33,13 +35,13 @@ struct Observables
 class ScopedElectronicStep
 {
   public:
-    ScopedElectronicStep(elecstate::ElectronicStep **slot, elecstate::ElectronicStep *step);
+    ScopedElectronicStep(elecstate::ElectronicSlot *slot, elecstate::ElectronicStep *step);
     ~ScopedElectronicStep();
     ScopedElectronicStep(const ScopedElectronicStep &) = delete;
     ScopedElectronicStep &operator=(const ScopedElectronicStep &) = delete;
 
   private:
-    elecstate::ElectronicStep **slot_;
+    elecstate::ElectronicSlot *slot_;
 };
 
 // Apply one external electron-number request and evaluate the current geometry.
@@ -53,7 +55,7 @@ void run_electronic_step(
     int istep);
 
 Configuration parse_init(const std::string &parameters);
-elecstate::ElectronicControl make_control(const Configuration &config, double nelect, int flags);
+double checked_nelect(const Configuration &config, double nelect, int flags);
 // Converts only the physical result completed after this frame's force calculation.
 Observables collect_observables(const Configuration &config, const elecstate::ElectronicStep &step);
 // Serializes only the completed frame, without calling the solver or MPI.

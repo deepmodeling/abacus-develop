@@ -17,15 +17,15 @@ TEST(SocketConstantPotentialTest, OrdinaryInitDoesNotEnableElectronControl)
 {
     EXPECT_FALSE(SocketCP::parse_init("").enabled);
     EXPECT_FALSE(SocketCP::parse_init("label:ordinary,unused:123").enabled);
-    EXPECT_THROW(SocketCP::make_control(SocketCP::Configuration(), 8.0, 1), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(SocketCP::Configuration(), 8.0, 1), std::runtime_error);
 }
 
 TEST(SocketConstantPotentialTest, FractionalElectronRequestIsPreserved)
 {
     const SocketCP::Configuration config = SocketCP::parse_init(metadata);
-    const elecstate::ElectronicControl control = SocketCP::make_control(config, 8.3125, 0);
+    const double nelect = SocketCP::checked_nelect(config, 8.3125, 0);
     EXPECT_TRUE(config.enabled);
-    EXPECT_DOUBLE_EQ(8.3125, control.nelect);
+    EXPECT_DOUBLE_EQ(8.3125, nelect);
 }
 
 TEST(SocketConstantPotentialTest, ConstantPotentialInitRequiresCompleteMetadata)
@@ -51,9 +51,9 @@ TEST(SocketConstantPotentialTest, PotentialWindowsSupportEachCartesianAxis)
         const SocketCP::Configuration config = SocketCP::parse_init(
             metadata + ",potential_average_axis:" + std::string(1, 'x' + axis) +
             ",potential_average_min_A:12.5,potential_average_max_A:15");
-        EXPECT_EQ(axis, config.window.axis);
-        EXPECT_DOUBLE_EQ(12.5, config.window.minimum_A);
-        EXPECT_DOUBLE_EQ(15.0, config.window.maximum_A);
+        EXPECT_EQ(axis, config.axis);
+        EXPECT_DOUBLE_EQ(12.5, config.minimum_A);
+        EXPECT_DOUBLE_EQ(15.0, config.maximum_A);
     }
 }
 
@@ -81,20 +81,20 @@ TEST(SocketConstantPotentialTest, RejectsRemovedStrideEvenForOrdinaryInit)
 TEST(SocketConstantPotentialTest, RejectsNeElectrodeAndUnknownFlags)
 {
     const SocketCP::Configuration config = SocketCP::parse_init(metadata);
-    EXPECT_THROW(SocketCP::make_control(config, 8.0, 1), std::runtime_error);
-    EXPECT_THROW(SocketCP::make_control(config, 8.0, 2), std::runtime_error);
-    EXPECT_THROW(SocketCP::make_control(config, 8.0, 3), std::runtime_error);
-    EXPECT_THROW(SocketCP::make_control(config, 8.0, 4), std::runtime_error);
-    EXPECT_THROW(SocketCP::make_control(config, 8.0, -1), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, 1), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, 2), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, 3), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, 4), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, -1), std::runtime_error);
 }
 
 TEST(SocketConstantPotentialTest, RejectsInvalidElectronRequests)
 {
     const SocketCP::Configuration config = SocketCP::parse_init(metadata);
-    EXPECT_THROW(SocketCP::make_control(config, 0.0, 0), std::runtime_error);
-    EXPECT_THROW(SocketCP::make_control(config, -1.0, 0), std::runtime_error);
-    EXPECT_THROW(SocketCP::make_control(config, std::numeric_limits<double>::quiet_NaN(), 0), std::runtime_error);
-    EXPECT_THROW(SocketCP::make_control(config, std::numeric_limits<double>::infinity(), 0), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, 0.0, 0), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, -1.0, 0), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, std::numeric_limits<double>::quiet_NaN(), 0), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(config, std::numeric_limits<double>::infinity(), 0), std::runtime_error);
 }
 
 TEST(SocketConstantPotentialTest, SerializesTheExistingElectronicExtrasKeys)
@@ -134,17 +134,17 @@ TEST(SocketConstantPotentialTest, JsonNumbersIgnoreTheGlobalDecimalSeparator)
 
 TEST(SocketElectronicFrameTest, BindingIsScopedAndRejectsNestedRequests)
 {
-    elecstate::ElectronicStep *slot = nullptr;
+    elecstate::ElectronicSlot slot;
     elecstate::ElectronicStep first;
     elecstate::ElectronicStep second;
-    EXPECT_EQ(nullptr, slot);
+    EXPECT_EQ(nullptr, slot.electronic_step);
     {
         SocketCP::ScopedElectronicStep binding(&slot, &first);
-        EXPECT_EQ(&first, slot);
+        EXPECT_EQ(&first, slot.electronic_step);
         EXPECT_THROW(SocketCP::ScopedElectronicStep nested(&slot, &second), std::runtime_error);
-        EXPECT_EQ(&first, slot);
+        EXPECT_EQ(&first, slot.electronic_step);
     }
-    EXPECT_EQ(nullptr, slot);
+    EXPECT_EQ(nullptr, slot.electronic_step);
     try
     {
         SocketCP::ScopedElectronicStep binding(&slot, &second);
@@ -152,7 +152,7 @@ TEST(SocketElectronicFrameTest, BindingIsScopedAndRejectsNestedRequests)
     }
     catch (const std::runtime_error &)
     {
-        EXPECT_EQ(nullptr, slot);
+        EXPECT_EQ(nullptr, slot.electronic_step);
     }
 }
 
@@ -165,22 +165,22 @@ TEST(SocketElectronicFrameTest, MissingSlotOnlyAcceptsOrdinaryEvaluation)
 
 TEST(SocketElectronicFrameTest, SeparateSolversDoNotShareRequestState)
 {
-    elecstate::ElectronicStep *first_slot = nullptr;
-    elecstate::ElectronicStep *second_slot = nullptr;
+    elecstate::ElectronicSlot first_slot;
+    elecstate::ElectronicSlot second_slot;
     elecstate::ElectronicStep first;
     elecstate::ElectronicStep second;
-    first.control.nelect = 8.25;
-    second.control.nelect = 7.75;
+    first.requested_nelect = 8.25;
+    second.requested_nelect = 7.75;
     SocketCP::ScopedElectronicStep first_binding(&first_slot, &first);
     {
         SocketCP::ScopedElectronicStep second_binding(&second_slot, &second);
-        first_slot->request_applied = true;
-        EXPECT_FALSE(second_slot->request_applied);
-        EXPECT_DOUBLE_EQ(8.25, first_slot->control.nelect);
-        EXPECT_DOUBLE_EQ(7.75, second_slot->control.nelect);
+        first_slot.electronic_step->request_applied = true;
+        EXPECT_FALSE(second_slot.electronic_step->request_applied);
+        EXPECT_DOUBLE_EQ(8.25, first_slot.electronic_step->requested_nelect);
+        EXPECT_DOUBLE_EQ(7.75, second_slot.electronic_step->requested_nelect);
     }
-    EXPECT_EQ(nullptr, second_slot);
-    EXPECT_EQ(&first, first_slot);
+    EXPECT_EQ(nullptr, second_slot.electronic_step);
+    EXPECT_EQ(&first, first_slot.electronic_step);
 }
 
 TEST(SocketElectronicFrameTest, CollectionConvertsPhysicalUnitsAndKeepsZeroFermi)
@@ -188,12 +188,11 @@ TEST(SocketElectronicFrameTest, CollectionConvertsPhysicalUnitsAndKeepsZeroFermi
     elecstate::ElectronicStep step;
     step.request_applied = true;
     step.result_ready = true;
-    step.result.nelect = 8.125;
-    step.result.fermi_ry = 0.0;
-    step.result.reference_ry = 0.25;
+    step.occupied_nelect = 8.125;
+    step.fermi_ry = 0.0;
+    step.reference_ry = 0.25;
     const SocketCP::Configuration config = SocketCP::parse_init(
         "NELECT:8,neutral_electrons:8,potential_average_axis:y,potential_average_min_A:2,potential_average_max_A:3");
-    step.window = config.window;
     const SocketCP::Observables values = SocketCP::collect_observables(config, step);
     EXPECT_DOUBLE_EQ(0.0, values.fermi_eV);
     EXPECT_DOUBLE_EQ(8.125, values.nelect);
@@ -212,9 +211,9 @@ TEST(SocketElectronicFrameTest, CollectionRejectsMissingOrInvalidPhysicalObserva
     step.result_ready = true;
     EXPECT_THROW(SocketCP::collect_observables(config, step), std::runtime_error);
     step.request_applied = true;
-    step.result.nelect = 0.0;
+    step.occupied_nelect = 0.0;
     EXPECT_THROW(SocketCP::collect_observables(config, step), std::runtime_error);
-    step.result.nelect = 8.0;
-    step.result.fermi_ry = std::numeric_limits<double>::quiet_NaN();
+    step.occupied_nelect = 8.0;
+    step.fermi_ry = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(SocketCP::collect_observables(config, step), std::runtime_error);
 }

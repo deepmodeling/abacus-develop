@@ -4,7 +4,6 @@
 #include "potential_new.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/module_parallel/para_world.h"
-#include "source_estate/electronic_control.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_hamilt/module_surchem/surchem.h"
 #include "source_io/module_parameter/input_parameter.h"
@@ -43,14 +42,16 @@ double electrostatic_reference(
     const Potential &pot,
     const surchem &solvent,
     const Input_para &input,
-    const PotentialWindow &window)
+    int axis,
+    double minimum_A,
+    double maximum_A)
 {
     const double *fixed = basis.nrxx > 0 ? pot.get_fixed_v() : nullptr;
     const std::vector<double> *pcc_potential = pot.pcc_electron_potential();
     const std::vector<double> *solvent_potential = pot.find_sol_pot();
     const std::vector<double> potential =
         electrostatic_potential(cell, basis, charge, fixed, solvent, input, pcc_potential, solvent_potential);
-    return planar_potential_average(cell, basis, potential, window.axis, window.minimum_A, window.maximum_A);
+    return planar_potential_average(cell, basis, potential, axis, minimum_A, maximum_A);
 }
 
 std::vector<double> electrostatic_potential(

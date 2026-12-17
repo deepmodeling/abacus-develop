@@ -1,6 +1,7 @@
 #include "socket_handlers.h"
 
 #include "source_base/global_function.h"
+#include "source_base/parallel_common.h"
 #include "source_base/timer.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver.h"
@@ -92,7 +93,7 @@ bool run_socket_driver(
     const Input_para &inp,
     Parameter *parameters,
     const System_para *system,
-    elecstate::ElectronicStep **electronic_slot,
+    elecstate::ElectronicSlot *electronic_slot,
     std::ofstream &ofs_running)
 {
     ModuleBase::TITLE("Socket_Driver", "run_socket_driver");
@@ -184,6 +185,10 @@ std::string read_header_bcast(IpiSocket &socket, const DriverContext &context)
         try
         {
             header = socket.read_header();
+            if (context.cp.enabled && header.empty())
+            {
+                throw std::runtime_error("blank i-PI header in constant-potential session");
+            }
         }
         catch (const IpiSocketClosed &)
         {
@@ -300,9 +305,9 @@ void handle_init(IpiSocket &socket, DriverContext &context, std::ofstream &ofs_r
                 "constant-potential socket requires runtime parameters, "
                 "cal_force=1, cal_stress=0 and symmetry=0/-1");
         }
-        if (context.cp.window.axis >= 0)
+        if (context.cp.axis >= 0)
         {
-            const elecstate::PotentialWindow &window = context.cp.window;
+            const SocketCP::Configuration &window = context.cp;
             elecstate::checked_window_height(*context.ucell, window.axis, window.minimum_A, window.maximum_A);
         }
     }
@@ -321,7 +326,6 @@ void handle_init(IpiSocket &socket, DriverContext &context, std::ofstream &ofs_r
 
 void handle_chgdata(IpiSocket &socket, DriverContext &context, std::ofstream &ofs_running)
 {
-    std::vector<double> charge(1, 0.0);
     std::int32_t flags = 0;
     int io_failed = 0;
     std::string io_message;
@@ -333,8 +337,9 @@ void handle_chgdata(IpiSocket &socket, DriverContext &context, std::ofstream &of
             {
                 throw std::runtime_error("CHGDATA requires READY with no pending charge or force result");
             }
-            charge[0] = socket.read_double();
+            const double nelect = socket.read_double();
             flags = socket.read_int32();
+            context.pending_nelect = SocketCP::checked_nelect(context.cp, nelect, flags);
         }
         catch (const std::exception &exc)
         {
@@ -343,25 +348,12 @@ void handle_chgdata(IpiSocket &socket, DriverContext &context, std::ofstream &of
         }
     }
     quit_if_root_failed(io_failed, io_message);
-    bcast_double_vector(charge);
-    bcast_int32(flags);
-    int local_failed = 0;
-    std::string local_message;
-    try
-    {
-        context.pending_control = SocketCP::make_control(context.cp, charge[0], flags);
-    }
-    catch (const std::exception &exc)
-    {
-        local_failed = 1;
-        local_message = exc.what();
-    }
-    throw_if_any_rank_failed(local_failed, local_message);
+    Parallel_Common::bcast_double(context.pending_nelect);
     context.charge_pending = true;
     if (is_root())
     {
         const std::streamsize previous_precision = ofs_running.precision(17);
-        ofs_running << " @IPI DRIVER: CHGDATA nelect=" << charge[0] << " flag=" << flags << std::endl;
+        ofs_running << " @IPI DRIVER: CHGDATA nelect=" << context.pending_nelect << " flag=" << flags << std::endl;
         ofs_running.precision(previous_precision);
     }
 }
@@ -657,8 +649,10 @@ void handle_posdata(IpiSocket &socket, DriverContext &context, std::ofstream &of
     if (context.cp.enabled)
     {
         step.parameters = context.parameters;
-        step.control = context.pending_control;
-        step.window = context.cp.window;
+        step.requested_nelect = context.pending_nelect;
+        step.axis = context.cp.axis;
+        step.minimum_A = context.cp.minimum_A;
+        step.maximum_A = context.cp.maximum_A;
         step.two_fermi = context.system->two_fermi;
         active_step = &step;
     }

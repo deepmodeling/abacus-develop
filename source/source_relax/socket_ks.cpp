@@ -1,6 +1,8 @@
 #include "socket_driver.h"
 
+#include "source_base/constants.h"
 #include "source_base/parallel_grid.h"
+#include "source_base/tool_quit.h"
 #include "source_cell/stru_fac.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver_ks_pw.h"
@@ -14,7 +16,7 @@
 #endif
 #endif
 
-#include <stdexcept>
+#include <cmath>
 
 namespace
 {
@@ -24,7 +26,7 @@ void validate_electronic_step_exx(int functional_type, bool cal_exx)
     // Hybrid meta-GGA is outside the validated constant-potential socket scope.
     if (functional_type == 5 || (functional_type == 3 && cal_exx))
     {
-        throw std::runtime_error("constant-potential PW hybrid meta-GGA is unsupported");
+        ModuleBase::WARNING_QUIT("SocketPW", "constant-potential PW hybrid meta-GGA is unsupported");
     }
 }
 
@@ -55,10 +57,15 @@ class SocketKS : public Solver, public elecstate::ElectronicSlot
         bool &converged) override
     {
         Solver::iter_finish(cell, istep, iter, converged);
-        if (this->electronic_step != nullptr && this->oscillate_esolver)
+        if (this->electronic_step == nullptr || !converged)
         {
-            converged = false;
+            return;
         }
+        // Single-loop EXX can start with the previous frame's occupations.
+        // Diagonalize once with exchange updated from this frame before accepting it.
+        const General_Exx_Info &exx = this->general_exx_info_;
+        const bool needs_exchange_diagonalization = iter == 1 && exx.cal_exx && !exx.separate_loop;
+        converged = !this->oscillate_esolver && !needs_exchange_diagonalization;
     }
 };
 
@@ -85,24 +92,50 @@ class SocketLCAO : public SocketKS<ModuleESolver::ESolver_KS_LCAO<TK, double>>
   protected:
     void before_scf(UnitCell &cell, const int istep) override
     {
-        const bool active = this->electronic_step != nullptr;
-        if (active)
+        if (this->electronic_step != nullptr)
         {
             this->conv_esolver = false;
             elecstate::prepare_electronic_step(cell, this->pelec, *this->electronic_step, *this->inp_);
         }
-#ifdef __EXX
-        if (this->exx_nao.exd)
-        {
-            this->exx_nao.exd->begin_electronic_step(active);
-        }
-        if (this->exx_nao.exc)
-        {
-            this->exx_nao.exc->begin_electronic_step(active);
-        }
-#endif
         ModuleESolver::ESolver_KS_LCAO<TK, double>::before_scf(cell, istep);
     }
+
+#ifdef __EXX
+    void iter_finish(
+        UnitCell &cell,
+        const int istep,
+        int &iter,
+        bool &converged) override
+    {
+        SocketKS<ModuleESolver::ESolver_KS_LCAO<TK, double>>::iter_finish(cell, istep, iter, converged);
+        const Exx_Info_Global &exx = this->exx_info_.info_global;
+        if (this->electronic_step && converged && exx.cal_exx && exx.separate_loop)
+        {
+            if (this->exx_info_.info_ri.real_number)
+            {
+                check_outer_loop(*this->exx_nao.exd, iter);
+            }
+            else
+            {
+                check_outer_loop(*this->exx_nao.exc, iter);
+            }
+        }
+    }
+
+  private:
+    // Native LCAO also stops at the iteration limit. Only publish a frame
+    // when the density or energy criterion was met, including on the last step.
+    template <typename Tdata>
+    void check_outer_loop(const Exx_LRI_Interface<TK, Tdata> &exx, int iter) const
+    {
+        const double ediff = std::abs(this->pelec->f_en.etot - exx.etot_last_outer_loop) * ModuleBase::Ry_to_eV;
+        if (exx.two_level_step == 0 || (iter != 1 && !(ediff < this->scf_ene_thr)))
+        {
+            ModuleBase::WARNING_QUIT(
+                "SocketLCAO", "constant-potential EXX outer loop did not converge; increase exx_hybrid_step");
+        }
+    }
+#endif
 };
 #endif
 } // namespace

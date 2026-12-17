@@ -5,7 +5,7 @@
 #include "gtest/gtest.h"
 
 #include <limits>
-#include <stdexcept>
+#include <string>
 
 namespace
 {
@@ -23,18 +23,41 @@ ModuleBase::matrix fractional_weights()
     return weights;
 }
 
+double verified_count(
+    const ModuleBase::matrix &weights,
+    double requested,
+    int pools,
+    int ranks_per_pool)
+{
+    double occupied = 0.0;
+    const std::string error = elecstate::check_occupations(weights, requested, pools, ranks_per_pool, occupied);
+    EXPECT_TRUE(error.empty()) << error;
+    return occupied;
+}
+
+void expect_rejected(
+    const ModuleBase::matrix &weights,
+    double requested,
+    int pools,
+    int ranks_per_pool)
+{
+    double occupied = 0.0;
+    const std::string error = elecstate::check_occupations(weights, requested, pools, ranks_per_pool, occupied);
+    EXPECT_FALSE(error.empty());
+}
+
 TEST(ElectronicOccupations, FractionalPopulationIncludesEveryLocalRowAndBand)
 {
     // Every rank holds the same single-pool population; count its replicas only once.
     const ModuleBase::matrix weights = fractional_weights();
-    EXPECT_NEAR(8.2, elecstate::checked_occupation_electron_count(weights, 8.2, 1, process_count), 1e-14);
+    EXPECT_NEAR(8.2, verified_count(weights, 8.2, 1, process_count), 1e-14);
 }
 
 TEST(ElectronicOccupations, ReturnsOccupationSumInsteadOfEchoingNearbyRequest)
 {
     const ModuleBase::matrix weights = fractional_weights();
     const double requested = 8.2 + 5e-9;
-    const double actual = elecstate::checked_occupation_electron_count(weights, requested, 1, process_count);
+    const double actual = verified_count(weights, requested, 1, process_count);
     EXPECT_NEAR(8.2, actual, 1e-14);
     EXPECT_GT(requested - actual, 4e-9);
 }
@@ -42,18 +65,18 @@ TEST(ElectronicOccupations, ReturnsOccupationSumInsteadOfEchoingNearbyRequest)
 TEST(ElectronicOccupations, RejectsPopulationMismatchOnEitherSide)
 {
     const ModuleBase::matrix weights = fractional_weights();
-    EXPECT_THROW(
-        elecstate::checked_occupation_electron_count(weights, 8.2 + 2e-8, 1, process_count), std::runtime_error);
-    EXPECT_THROW(
-        elecstate::checked_occupation_electron_count(weights, 8.2 - 2e-8, 1, process_count), std::runtime_error);
+    const double above = 8.2 + 2e-8;
+    expect_rejected(weights, above, 1, process_count);
+    const double below = 8.2 - 2e-8;
+    expect_rejected(weights, below, 1, process_count);
 }
 
 TEST(ElectronicOccupations, ToleranceIsAbsoluteEvenForLargeElectronCounts)
 {
     ModuleBase::matrix weights(1, 1);
     weights(0, 0) = 1e6;
-    EXPECT_THROW(
-        elecstate::checked_occupation_electron_count(weights, 1e6 + 1e-6, 1, process_count), std::runtime_error);
+    const double requested = 1e6 + 1e-6;
+    expect_rejected(weights, requested, 1, process_count);
 }
 
 TEST(ElectronicOccupations, GeneralizedSmearingCanContainNegativeWeights)
@@ -62,7 +85,7 @@ TEST(ElectronicOccupations, GeneralizedSmearingCanContainNegativeWeights)
     weights(0, 0) = 2.125;
     weights(0, 1) = -0.25;
     weights(0, 2) = 0.125;
-    EXPECT_DOUBLE_EQ(2.0, elecstate::checked_occupation_electron_count(weights, 2.0, 1, process_count));
+    EXPECT_DOUBLE_EQ(2.0, verified_count(weights, 2.0, 1, process_count));
 }
 
 TEST(ElectronicOccupations, RejectsNaNOnLastRankTogether)
@@ -72,7 +95,7 @@ TEST(ElectronicOccupations, RejectsNaNOnLastRankTogether)
     {
         weights(1, 2) = std::numeric_limits<double>::quiet_NaN();
     }
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, 1, process_count), std::runtime_error);
+    expect_rejected(weights, 8.2, 1, process_count);
 }
 
 TEST(ElectronicOccupations, RejectsInfinityOnLastRankTogether)
@@ -82,7 +105,7 @@ TEST(ElectronicOccupations, RejectsInfinityOnLastRankTogether)
     {
         weights(1, 2) = std::numeric_limits<double>::infinity();
     }
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, 1, process_count), std::runtime_error);
+    expect_rejected(weights, 8.2, 1, process_count);
 }
 
 TEST(ElectronicOccupations, RejectsLocalOverflowBeforePoolReduction)
@@ -90,23 +113,22 @@ TEST(ElectronicOccupations, RejectsLocalOverflowBeforePoolReduction)
     ModuleBase::matrix weights(1, 2);
     weights(0, 0) = std::numeric_limits<double>::max();
     weights(0, 1) = std::numeric_limits<double>::max();
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, process_count, 1), std::runtime_error);
+    expect_rejected(weights, 8.2, process_count, 1);
 }
 
 TEST(ElectronicOccupations, RejectsInvalidRequestOnLastRankTogether)
 {
     const ModuleBase::matrix weights = fractional_weights();
     const double requested = process_rank == process_count - 1 ? std::numeric_limits<double>::quiet_NaN() : 8.2;
-    EXPECT_THROW(
-        elecstate::checked_occupation_electron_count(weights, requested, 1, process_count), std::runtime_error);
+    expect_rejected(weights, requested, 1, process_count);
 }
 
 TEST(ElectronicOccupations, RejectsInvalidPartitionOnLastRankTogether)
 {
     const ModuleBase::matrix weights = fractional_weights();
     const int local_size = process_rank == process_count - 1 ? 0 : process_count;
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, 1, local_size), std::runtime_error);
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, 0, process_count), std::runtime_error);
+    expect_rejected(weights, 8.2, 1, local_size);
+    expect_rejected(weights, 8.2, 0, process_count);
 }
 
 TEST(ElectronicOccupations, SinglePoolMismatchOnOneReplicaFailsEveryRank)
@@ -116,7 +138,7 @@ TEST(ElectronicOccupations, SinglePoolMismatchOnOneReplicaFailsEveryRank)
     {
         weights(1, 1) += 0.125;
     }
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, 1, process_count), std::runtime_error);
+    expect_rejected(weights, 8.2, 1, process_count);
 }
 
 TEST(ElectronicOccupations, KPointPoolsCombineDistinctRowsAndRemovePoolReplicas)
@@ -128,7 +150,7 @@ TEST(ElectronicOccupations, KPointPoolsCombineDistinctRowsAndRemovePoolReplicas)
     const double population = pools == 1 ? 8.2 : (pool == 0 ? 2.2 : 6.0);
     weights(0, 0) = 0.25 * population;
     weights(0, 1) = 0.75 * population;
-    EXPECT_NEAR(8.2, elecstate::checked_occupation_electron_count(weights, 8.2, pools, ranks_per_pool), 1e-14);
+    EXPECT_NEAR(8.2, verified_count(weights, 8.2, pools, ranks_per_pool), 1e-14);
 }
 
 TEST(ElectronicOccupations, BandShardsUseLocalColumnCount)
@@ -142,7 +164,7 @@ TEST(ElectronicOccupations, BandShardsUseLocalColumnCount)
         weights(0, band) = 3.0 / total_bands;
         weights(1, band) = 5.2 / total_bands;
     }
-    EXPECT_NEAR(8.2, elecstate::checked_occupation_electron_count(weights, 8.2, process_count, 1), 1e-14);
+    EXPECT_NEAR(8.2, verified_count(weights, 8.2, process_count, 1), 1e-14);
 }
 
 TEST(ElectronicOccupations, EmptyLocalBlocksStillParticipateInCollectives)
@@ -152,13 +174,13 @@ TEST(ElectronicOccupations, EmptyLocalBlocksStillParticipateInCollectives)
     {
         weights = fractional_weights();
     }
-    EXPECT_NEAR(8.2, elecstate::checked_occupation_electron_count(weights, 8.2, process_count, 1), 1e-14);
+    EXPECT_NEAR(8.2, verified_count(weights, 8.2, process_count, 1), 1e-14);
 }
 
 TEST(ElectronicOccupations, EmptyPopulationCannotSatisfyPositiveRequest)
 {
     const ModuleBase::matrix weights;
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, process_count, 1), std::runtime_error);
+    expect_rejected(weights, 8.2, process_count, 1);
 }
 
 TEST(ElectronicOccupations, UnequalPoolSizesRemoveTheirOwnReplicaCounts)
@@ -168,7 +190,7 @@ TEST(ElectronicOccupations, UnequalPoolSizesRemoveTheirOwnReplicaCounts)
     const int ranks_per_pool = process_rank == 0 ? 1 : process_count - 1;
     ModuleBase::matrix weights(1, 1);
     weights(0, 0) = pools == 1 ? 8.2 : (process_rank == 0 ? 2.2 : 6.0);
-    EXPECT_NEAR(8.2, elecstate::checked_occupation_electron_count(weights, 8.2, pools, ranks_per_pool), 1e-14);
+    EXPECT_NEAR(8.2, verified_count(weights, 8.2, pools, ranks_per_pool), 1e-14);
 }
 
 TEST(ElectronicOccupations, RemoteInvalidEntryCannotBeHiddenByAnEmptyRootBlock)
@@ -179,7 +201,7 @@ TEST(ElectronicOccupations, RemoteInvalidEntryCannotBeHiddenByAnEmptyRootBlock)
         weights.create(1, 1);
         weights(0, 0) = -std::numeric_limits<double>::infinity();
     }
-    EXPECT_THROW(elecstate::checked_occupation_electron_count(weights, 8.2, process_count, 1), std::runtime_error);
+    expect_rejected(weights, 8.2, process_count, 1);
 }
 } // namespace
 

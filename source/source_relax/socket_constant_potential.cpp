@@ -1,5 +1,6 @@
 #include "socket_constant_potential.h"
 #include "source_base/constants.h"
+#include "source_base/tool_quit.h"
 #include "source_esolver/esolver.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
@@ -24,7 +25,7 @@ std::string trim(const std::string &text)
     return text.substr(begin, length);
 }
 
-double number(const std::map<std::string, std::string> &tokens, const std::string &key)
+double parse_init_number(const std::map<std::string, std::string> &tokens, const std::string &key)
 {
     const std::map<std::string, std::string>::const_iterator found = tokens.find(key);
     if (found == tokens.end())
@@ -52,7 +53,7 @@ double number(const std::map<std::string, std::string> &tokens, const std::strin
 
 namespace SocketCP
 {
-ScopedElectronicStep::ScopedElectronicStep(elecstate::ElectronicStep **slot, elecstate::ElectronicStep *step)
+ScopedElectronicStep::ScopedElectronicStep(elecstate::ElectronicSlot *slot, elecstate::ElectronicStep *step)
     : slot_(slot)
 {
     if (slot_ == nullptr)
@@ -63,18 +64,18 @@ ScopedElectronicStep::ScopedElectronicStep(elecstate::ElectronicStep **slot, ele
         }
         return;
     }
-    if (*slot_ != nullptr)
+    if (slot_->electronic_step != nullptr)
     {
         throw std::runtime_error("an electronic step is already bound to this solver");
     }
-    *slot_ = step;
+    slot_->electronic_step = step;
 }
 
 ScopedElectronicStep::~ScopedElectronicStep()
 {
     if (slot_ != nullptr)
     {
-        *slot_ = nullptr;
+        slot_->electronic_step = nullptr;
     }
 }
 
@@ -91,79 +92,87 @@ void run_electronic_step(
     {
         throw std::runtime_error("electron control requires a fresh bound electronic step");
     }
-    const elecstate::ElectronicControl &control = step.control;
+    const double nelect = step.requested_nelect;
     if (inp.assume_isolated == "makov-payne")
     {
-        throw std::runtime_error(
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step",
             "constant-potential electron control is incompatible with the energy-only Makov-Payne correction");
     }
     if (inp.esolver_type != "ksdft" || (inp.basis_type != "pw" && inp.basis_type != "lcao") || inp.device != "cpu" ||
         inp.precision != "double" || system.use_uspp || inp.sc_mag_switch || inp.deepks_scf || inp.rpa || inp.rdmft ||
         inp.dft_plus_dmft)
     {
-        throw std::runtime_error(
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step",
             "constant-potential control requires CPU double-precision PW/LCAO KSDFT with "
             "norm-conserving pseudopotentials; specialized solver corrections are not supported");
     }
     if (inp.basis_type == "lcao" &&
         (inp.dm_to_rho || inp.ks_solver == "pexsi" || inp.ks_solver == "cusolver" || inp.ks_solver == "cusolvermp"))
     {
-        throw std::runtime_error(
-            "constant-potential LCAO requires dm_to_rho=0 and a CPU eigensolver "
-            "that computes band occupations and the Fermi level");
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "constant-potential LCAO requires dm_to_rho=0 and a CPU eigensolver "
+                                   "that computes band occupations and the Fermi level");
     }
     if (functional_type < 1 || functional_type > 5)
     {
-        throw std::runtime_error("constant-potential control requires a supported KS exchange-correlation functional");
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step",
+            "constant-potential control requires a supported KS exchange-correlation functional");
     }
     if (inp.dft_plus_u != 0 && inp.dft_plus_u != 1)
     {
-        throw std::runtime_error(
-            "constant-potential forces require dft_plus_u=1; "
-            "the legacy dft_plus_u=2 force implementation is unavailable");
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "constant-potential forces require dft_plus_u=1; "
+                                   "the legacy dft_plus_u=2 force implementation is unavailable");
     }
     if (inp.dft_plus_u &&
         (inp.init_occ_mat < 0 || inp.init_occ_mat > 1 || inp.yukawa_potential || system.uramping > 0.0))
     {
-        throw std::runtime_error(
-            "constant-potential DFT+U requires fixed Hubbard U and self-consistent occupations "
-            "(init_occ_mat=0/1, yukawa_potential=false, uramping disabled)");
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "constant-potential DFT+U requires fixed Hubbard U and self-consistent occupations "
+                                   "(init_occ_mat=0/1, yukawa_potential=false, uramping disabled)");
     }
     if (inp.init_chg == "dm_no_renormalize")
     {
-        throw std::runtime_error("electron-number control requires charge-density renormalization");
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "electron-number control requires charge-density renormalization");
     }
     if (inp.nspin != 1 && inp.nspin != 2)
     {
-        throw std::runtime_error("constant-potential control supports only nspin=1 or 2");
+        ModuleBase::WARNING_QUIT("run_electronic_step", "constant-potential control supports only nspin=1 or 2");
     }
-    if (inp.ocp || inp.nbands <= 0 || !std::isfinite(control.nelect) || control.nelect <= 0.0)
+    if (inp.ocp || inp.nbands <= 0 || !std::isfinite(nelect) || nelect <= 0.0)
     {
-        throw std::runtime_error("invalid total electron number, band capacity, or fixed occupation array");
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "invalid total electron number, band capacity, or fixed occupation array");
     }
     const bool two_fermi = system.two_fermi;
     if (two_fermi && inp.nspin != 2)
     {
-        throw std::runtime_error("two_fermi electron control requires nspin=2");
+        ModuleBase::WARNING_QUIT("run_electronic_step", "two_fermi electron control requires nspin=2");
     }
-    const double up = 0.5 * (control.nelect + inp.nupdown);
-    const double down = 0.5 * (control.nelect - inp.nupdown);
+    const double up = 0.5 * (nelect + inp.nupdown);
+    const double down = 0.5 * (nelect - inp.nupdown);
     if ((two_fermi &&
             (!std::isfinite(inp.nupdown) || up <= 0.0 || down <= 0.0 || up > inp.nbands || down > inp.nbands)) ||
-        control.nelect > 2.0 * inp.nbands)
+        nelect > 2.0 * inp.nbands)
     {
-        throw std::runtime_error(
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step",
             "electron number exceeds band capacity or gives invalid spin populations; increase nbands");
     }
     if (inp.smearing_method == "fixed")
     {
         // Native iweights fills paired bands for a shared Fermi level and single bands per spin otherwise.
-        const double paired = 0.5 * control.nelect;
+        const double paired = 0.5 * nelect;
         const bool full_bands =
             two_fermi ? up == std::floor(up) && down == std::floor(down) : paired == std::floor(paired);
         if (!full_bands)
         {
-            throw std::runtime_error(
+            ModuleBase::WARNING_QUIT(
+                "run_electronic_step",
                 "fractional electron populations per occupied band require a smearing occupation method");
         }
     }
@@ -213,11 +222,11 @@ Configuration parse_init(const std::string &parameters)
         return config;
     }
     config.enabled = true;
-    if (number(tokens, "NELECT") <= 0.0)
+    if (parse_init_number(tokens, "NELECT") <= 0.0)
     {
         throw std::runtime_error("INIT NELECT must be positive");
     }
-    if (number(tokens, "neutral_electrons") <= 0.0)
+    if (parse_init_number(tokens, "neutral_electrons") <= 0.0)
     {
         throw std::runtime_error("INIT neutral_electrons must be positive");
     }
@@ -229,10 +238,10 @@ Configuration parse_init(const std::string &parameters)
         {
             throw std::runtime_error("INIT potential_average_axis must be x, y or z");
         }
-        config.window.axis = axis[0] - 'x';
-        config.window.minimum_A = number(tokens, "potential_average_min_A");
-        config.window.maximum_A = number(tokens, "potential_average_max_A");
-        if (config.window.minimum_A < 0.0 || config.window.maximum_A <= config.window.minimum_A)
+        config.axis = axis[0] - 'x';
+        config.minimum_A = parse_init_number(tokens, "potential_average_min_A");
+        config.maximum_A = parse_init_number(tokens, "potential_average_max_A");
+        if (config.minimum_A < 0.0 || config.maximum_A <= config.minimum_A)
         {
             throw std::runtime_error("INIT potential window must satisfy 0 <= min < max");
         }
@@ -240,7 +249,7 @@ Configuration parse_init(const std::string &parameters)
     return config;
 }
 
-elecstate::ElectronicControl make_control(const Configuration &config, double nelect, int flags)
+double checked_nelect(const Configuration &config, double nelect, int flags)
 {
     if (!config.enabled)
     {
@@ -258,9 +267,7 @@ elecstate::ElectronicControl make_control(const Configuration &config, double ne
     {
         throw std::runtime_error("ABACUS Ne-electrode CHGDATA is not supported");
     }
-    elecstate::ElectronicControl control;
-    control.nelect = nelect;
-    return control;
+    return nelect;
 }
 
 Observables collect_observables(const Configuration &config, const elecstate::ElectronicStep &step)
@@ -273,18 +280,17 @@ Observables collect_observables(const Configuration &config, const elecstate::El
     {
         throw std::runtime_error("ESolver did not complete this frame's electronic observables");
     }
-    const elecstate::ElectronicObservables &physical = step.result;
     Observables result;
-    result.fermi_eV = physical.fermi_ry * ModuleBase::Ry_to_eV;
-    result.nelect = physical.nelect;
+    result.fermi_eV = step.fermi_ry * ModuleBase::Ry_to_eV;
+    result.nelect = step.occupied_nelect;
     if (!std::isfinite(result.fermi_eV) || !std::isfinite(result.nelect) || result.nelect <= 0.0)
     {
         throw std::runtime_error("invalid constant-potential electronic observables");
     }
-    result.has_workfunction = config.window.axis >= 0;
+    result.has_workfunction = config.axis >= 0;
     if (result.has_workfunction)
     {
-        result.reference_eV = physical.reference_ry * ModuleBase::Ry_to_eV;
+        result.reference_eV = step.reference_ry * ModuleBase::Ry_to_eV;
         result.workfunction_eV = result.reference_eV - result.fermi_eV;
         if (!std::isfinite(result.reference_eV) || !std::isfinite(result.workfunction_eV))
         {

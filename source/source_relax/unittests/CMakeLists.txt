@@ -11,9 +11,10 @@ addtest(TARGET MODULE_RELAX_socket_frame_test
         SOURCES test_socket_frame.cpp ../socket_frame.cpp
                 ../socket_frame_utils.cpp)
 
-addtest(TARGET MODULE_RELAX_socket_constant_potential_test
-        SOURCES test_socket_constant_potential.cpp
-                ../socket_constant_potential.cpp)
+addtest(
+  TARGET MODULE_RELAX_socket_constant_potential_test
+  LIBS base device
+  SOURCES test_socket_constant_potential.cpp ../socket_constant_potential.cpp)
 
 set(socket_json_sources)
 if(ENABLE_JSON)

@@ -1,10 +1,10 @@
 #include "source_pw/module_pwdft/exx_helper.h"
 #include "source_base/global_variable.h"
+#include "source_base/tool_quit.h"
 
 #include <chrono>
 #include <cmath>
 #include <iostream>
-#include <stdexcept>
 
 template <typename T, typename Device>
 void Exx_Helper<T, Device>::before_scf(
@@ -68,7 +68,8 @@ bool Exx_Helper<T, Device>::iter_finish(
         {
             if (require_exx_convergence)
             {
-                throw std::runtime_error(
+                ModuleBase::WARNING_QUIT(
+                    "Exx_Helper::iter_finish",
                     "constant-potential EXX outer loop did not converge; increase exx_hybrid_step");
             }
             GlobalV::ofs_running << " !!EXX IS NOT CONVERGED!!" << std::endl;
