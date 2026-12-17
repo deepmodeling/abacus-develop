@@ -13,9 +13,10 @@ authors = [
   { name = "Chenxu Bai", email = "chenxu.bai@stu.pku.edu.cn" },
 ]
 requires-python = ">=3.8"
+license = { text = "LGPL-3.0-only" }
 classifiers = [
   "Development Status :: 4 - Beta",
-  "License :: OSI Approved :: MIT License",
+  "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.8",
   "Programming Language :: Python :: 3.9",

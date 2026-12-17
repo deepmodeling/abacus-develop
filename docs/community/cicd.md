@@ -17,7 +17,7 @@ The following CI actions are triggered on pull request (PR) creation or update (
 
 After the PR merges into the main branch, the following actions are triggered:
 
-- Building Docker images (`devcontainer.yml`): This action builds the Docker images with latest codes and executables. The images are tagged as `abacus-gnu:latest`, `abacus-intel:latest`, and `abacus-cuda:latest`, and then pushed to the GitHub Container Registry (`ghcr.io/deepmodeling`) and AliCloud Container Registry (`registry.dp.tech/deepmodeling`, recommended for one having issue connecting to GitHub). For example: `docker pull ghcr.io/deepmodeling/abacus-intel:latest`.
+- Building Docker images (`devcontainer.yml`): This action builds the Docker images tagged as `abacus-gnu:latest`, `abacus-intel:latest`, and `abacus-cuda:latest` (`abacus-gnu` and `abacus-intel` include prebuilt executables, while `abacus-cuda` provides the CUDA build/CI environment without distributing a prebuilt FFTW3+CUDA binary), and pushes them to the GitHub Container Registry (`ghcr.io/deepmodeling`) and AliCloud Container Registry (`registry.dp.tech/deepmodeling`, recommended for one having issue connecting to GitHub). For example: `docker pull ghcr.io/deepmodeling/abacus-intel:latest`.
 - Generate doxygen site (`doxygen.yml`): This action generates the Doxygen site for the project. The site is published on [GitHub Pages](https://deepmodeling.github.io/abacus-develop/).
 - Mirror the repo to Gitee (`mirror.yml`): This action mirrors the repo to [Gitee](https://gitee.com/deepmodeling/abacus-develop).
 

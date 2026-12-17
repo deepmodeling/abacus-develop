@@ -7,12 +7,19 @@
 # Docker images are aimed for evaluating ABACUS.
 # For production use, please compile ABACUS from source code and run in bare-metal for a better performace.
 
+# License note: ABACUS source code is licensed under LGPL-3.0, while the
+# prebuilt binary in this image links GPL-2.0-or-later FFTW3 (and CeCILL-C
+# PT-SCOTCH via libscotchparmetis-dev rather than non-free ParMETIS), so the
+# combined binary distributed in this image is governed by GPL-3.0-or-later.
+# The full ABACUS source tree and both LICENSE (LGPL-3.0) and COPYING (GPL-3.0)
+# are retained in the image.
+
 FROM ubuntu:24.04
 RUN apt update && apt install -y --no-install-recommends \
     libopenblas-openmp-dev liblapack-dev libscalapack-mpi-dev libelpa-dev libfftw3-dev libcereal-dev \
     libxc-dev libgtest-dev libgmock-dev libbenchmark-dev python3-numpy nlohmann-json3-dev \
     bc cmake git g++ make time sudo unzip vim wget gfortran ca-certificates \
-    libmetis-dev libparmetis-dev && \
+    libmetis-dev libscotchparmetis-dev && \
     rm -rf /var/lib/apt/lists/*
     # If you wish to use the LLVM compiler, replace 'g++' above with 'clang libomp-dev'.
 
@@ -30,19 +37,20 @@ RUN wget https://download.pytorch.org/libtorch/cpu/libtorch-cxx11-abi-shared-wit
 
 ENV CMAKE_PREFIX_PATH=/opt/libtorch/share/cmake
 
-# SuperLU_dist
+# SuperLU_dist (built against CeCILL-C PT-SCOTCH ParMETIS wrapper instead of non-free ParMETIS)
 ARG SuperLU_DIST_VERSION=7.2.0
 RUN wget --quiet https://github.com/xiaoyeli/superlu_dist/archive/refs/tags/v${SuperLU_DIST_VERSION}.tar.gz \
         -O /tmp/superlu_dist.tar.gz && \
     mkdir -p /tmp/superlu_dist && \
     tar -xzf /tmp/superlu_dist.tar.gz -C /tmp/superlu_dist --strip-components=1 && \
+    MULTIARCH="$(gcc -print-multiarch)" && \
     cmake -S /tmp/superlu_dist -B /tmp/superlu_dist/build \
         -Denable_openmp=ON \
         -Denable_tests=OFF \
         -Denable_examples=OFF \
         -DTPL_ENABLE_INTERNAL_BLASLIB=OFF \
-        -DTPL_PARMETIS_LIBRARIES="/usr/lib/libparmetis.so" \
-        -DTPL_PARMETIS_INCLUDE_DIRS="/usr/include" && \
+        -DTPL_PARMETIS_LIBRARIES="/usr/lib/${MULTIARCH}/libparmetis.so;/usr/lib/${MULTIARCH}/libmetis.so" \
+        -DTPL_PARMETIS_INCLUDE_DIRS="/usr/include/parmetis;/usr/include" && \
     cmake --build /tmp/superlu_dist/build --target install -j $(nproc) && \
     rm -rf /tmp/superlu_dist
 
@@ -53,7 +61,8 @@ RUN wget --quiet https://github.com/HPC-AI-Team/pexsi/archive/refs/tags/v${PEXSI
     mkdir -p /tmp/pexsi && \
     tar -xzf /tmp/pexsi.tar.gz -C /tmp/pexsi --strip-components=1 && \
     cmake -S /tmp/pexsi -B /tmp/pexsi/build \
-        -DPEXSI_ENABLE_OPENMP=ON && \
+        -DPEXSI_ENABLE_OPENMP=ON \
+        -DParMETIS_INCLUDE_DIR="/usr/include/parmetis" && \
     cmake --build /tmp/pexsi/build --target install -j $(nproc) && \
     rm -rf /tmp/pexsi
 
@@ -66,5 +75,7 @@ RUN git clone https://github.com/deepmodeling/abacus-develop.git --depth 1 && \
     cmake -B build -DENABLE_MLALGO=ON -DENABLE_PEXSI=ON -DENABLE_LIBXC=ON -DENABLE_LIBRI=ON -DENABLE_JSON=ON && \
     cmake --build build -j $(nproc) && \
     cmake --install build && \
+    mkdir -p /usr/local/share/licenses/abacus && \
+    for f in LICENSE COPYING; do [ -f "$f" ] && cp "$f" /usr/local/share/licenses/abacus/; done && \
     rm -rf build
     #&& rm -rf abacus-develop

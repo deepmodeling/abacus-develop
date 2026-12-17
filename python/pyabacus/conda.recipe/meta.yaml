@@ -36,4 +36,10 @@ test:
 
 about:
   summary: An example pyabacus project built with pybind11 and scikit-build.
-  license_file: LICENSE
+  # pyabacus compiles LGPL-3.0 ABACUS sources (effective binary license becomes
+  # GPL-3.0-or-later when built against GPL-2.0-or-later FFTW3 instead of MKL).
+  license: LGPL-3.0-only
+  license_family: LGPL
+  license_file:
+    - ../../../LICENSE
+    - ../../../COPYING

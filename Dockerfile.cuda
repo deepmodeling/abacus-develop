@@ -25,13 +25,11 @@ RUN cd /tmp && \
     ln -s /usr/local/include/elpa_openmp-$ELPA_VER/elpa /usr/local/include/ && \
     cd /tmp && rm -rf elpa-$ELPA_VER
 
-ADD https://api.github.com/repos/deepmodeling/abacus-develop/git/refs/heads/develop /dev/null
-
-RUN git clone https://github.com/deepmodeling/abacus-develop.git --depth 1 && \
-    cd abacus-develop && \
-    cmake -B build -DUSE_CUDA=ON -DENABLE_JSON=ON && \
-    cmake --build build -j $(nproc) && \
-    cmake --install build && \
-    rm -rf build && \
-    cd .. 
-    #&& rm -rf abacus-develop
+# This published image intentionally provides the CUDA build/CI environment
+# without a pre-installed `abacus` binary, to avoid distributing a compiled
+# binary that links GPL-2.0-or-later FFTW3 together with proprietary NVIDIA
+# CUDA libraries. To build ABACUS locally inside this container:
+#   git clone https://github.com/deepmodeling/abacus-develop.git --depth 1 && \
+#   cd abacus-develop && \
+#   cmake -B build -DUSE_CUDA=ON -DENABLE_JSON=ON && \
+#   cmake --build build -j $(nproc) && cmake --install build

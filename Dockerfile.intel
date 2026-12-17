@@ -39,6 +39,8 @@ RUN cd /tmp && git clone https://github.com/deepmodeling/abacus-develop.git --de
         -DCMAKE_BUILD_TYPE=Release && \
     cmake --build build -j $(nproc) && \
     cmake --install build && \
+    mkdir -p /usr/local/share/licenses/abacus && \
+    for f in LICENSE COPYING; do [ -f "$f" ] && cp "$f" /usr/local/share/licenses/abacus/; done && \
     (/usr/local/bin/abacus --version || echo "ABACUS installed but version check failed") && \
     rm -rf /tmp/abacus-develop
         # -DMKL_SYCL=OFF \

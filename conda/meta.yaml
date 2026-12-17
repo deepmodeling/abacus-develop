@@ -75,9 +75,13 @@ about:
   home: http://abacus.ustc.edu.cn/
   doc_url: https://abacus.deepmodeling.com/
   dev_url: https://github.com/deepmodeling/abacus-develop
-  license: LGPL-3.0
-  license_family: LGPL
-  license_file: LICENSE
+  # ABACUS source code is LGPL-3.0; this Conda binary links GPL-2.0-or-later FFTW3,
+  # so the distributed binary package is governed by GPL-3.0-or-later.
+  license: GPL-3.0-or-later
+  license_family: GPL
+  license_file:
+    - LICENSE
+    - COPYING
   summary: An electronic structure package based on plane wave and numerical atomic basis sets.
   description: >
     ABACUS (Atomic-orbital Based Ab-initio Computation at UStc) is an open-source package based on density functional theory (DFT).
