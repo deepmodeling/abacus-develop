@@ -36,7 +36,7 @@ void ModuleIO::write_eig_iter(const ModuleBase::matrix &ekb,
     const int nk_fac = nspin == 2 ? 2 : 1;
     const int nks_np = nks / nk_fac;
     const int nkstot_np = nkstot / nk_fac;
-    const int kpar = GlobalV::KPAR;
+    const int kpar = PARAM.inp.kpar;
 
     for (int is = 0; is < nk_fac; ++is)
     {
@@ -270,7 +270,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
     const int nk_fac = (nspin == 2) ? 2 : 1;
     const int nks_np = nks / nk_fac;
     const int nkstot_np = nkstot / nk_fac;
-    const int kpar = GlobalV::KPAR;
+    const int kpar = PARAM.inp.kpar;
 
     for (int is = 0; is < nk_fac; ++is)
     {

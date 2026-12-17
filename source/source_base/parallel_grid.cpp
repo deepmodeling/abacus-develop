@@ -313,7 +313,7 @@ void Parallel_Grid::zpiece_distribute(double* zpiece, const int& iz, double* rho
             {
                 rho[ir * nczp + znow] = zpiece[ir];
             }
-            for (int ipool = 1; ipool < GlobalV::KPAR; ipool++)
+            for (int ipool = 1; ipool < static_cast<int>(this->nproc_in_pool.size()); ipool++)
             {
                 MPI_Send(zpiece, ncxy, MPI_DOUBLE, this->whichpro[ipool][iz], iz, comm);
             }
@@ -335,7 +335,7 @@ void Parallel_Grid::zpiece_distribute(double* zpiece, const int& iz, double* rho
         // the only tag to distinguish them is iz.
         else if (GlobalV::RANK_IN_POOL == 0)
         {
-            for (int ipool = 0; ipool < GlobalV::KPAR; ipool++)
+            for (int ipool = 0; ipool < static_cast<int>(this->nproc_in_pool.size()); ipool++)
             {
                 MPI_Send(zpiece, ncxy, MPI_DOUBLE, this->whichpro[ipool][iz], iz, comm);
             }
