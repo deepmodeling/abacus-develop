@@ -91,9 +91,16 @@ void OperatorEXXPW<T, Device>::init_source_grid()
 #endif
     const std::vector<ModuleBase::Vector3<double>> &qvec_c = multi_pool ? qvec_c_ : source_points_->kvec_c;
     const std::vector<ModuleBase::Vector3<double>> &qvec_d = multi_pool ? qvec_d_ : source_points_->kvec_d;
+    build_tr_partners(
+        *source_points_, ucell->latvec, ucell->G, nspin_, qvec_d, &has_tr_, &q_tr_c_, &q_tr_d_, &tr_shift_);
+    has_tr_any_ = std::any_of(has_tr_.begin(), has_tr_.end(), [](bool value) { return value; });
+    if (has_tr_any_)
+    {
+        pot_tr_.resize({rhopw_dev_->npw});
+    }
     cal_exx_divs(
-        coulomb_param_, *source_points_, qvec_c, qvec_d, *wfcpw, *rhopw_dev_, source_basis_->gk_ecut, ecut_exx_,
-        gamma_extrapolation, ucell->omega, nspin_, my_rank_, &fock_div_, &erfc_div_);
+        coulomb_param_, *source_points_, qvec_c, qvec_d, has_tr_, q_tr_c_, q_tr_d_, *wfcpw, *rhopw_dev_,
+        source_basis_->gk_ecut, ecut_exx_, gamma_extrapolation, ucell->omega, nspin_, my_rank_, &fock_div_, &erfc_div_);
 }
 
 template <typename T, typename Device>
@@ -244,6 +251,8 @@ bool OperatorEXXPW<T, Device>::for_each_q(
     const Action &action) const
 {
     const int nq = source_basis_->nks / (nspin_ == 2 ? 2 : 1);
+    const bool distributed_source = source_basis_ == wfcpw && source_points_->para_k.kpar > 1;
+    const int start_q = distributed_source ? source_points_->para_k.startk_pool[source_points_->para_k.my_pool] : 0;
     std::vector<int> bands;
     bands.reserve(source_wg_.nc);
     bool has_source = false;
@@ -271,10 +280,17 @@ bool OperatorEXXPW<T, Device>::for_each_q(
             has_source = true;
         }
         const int q = iq % nq;
+        const int global_q = start_q + q;
         get_exx_potential<Real, Device>(
             source_points_->nmp, wfcpw, rhopw_dev_.get(), pot, tpiba, gamma_extrapolation, ik,
             source_points_->kvec_c[q], source_points_->kvec_d[q], false, coulomb_param_, fock_div_, erfc_div_);
-        action(iq, bands);
+        if (tr_partner(global_q))
+        {
+            get_exx_potential<Real, Device>(
+                source_points_->nmp, wfcpw, rhopw_dev_.get(), pot_tr_.data<Real>(), tpiba, gamma_extrapolation, ik,
+                q_tr_c_[global_q], q_tr_d_[global_q], false, coulomb_param_, fock_div_, erfc_div_);
+        }
+        action(iq, global_q, bands);
     }
     return has_source;
 }
@@ -296,21 +312,49 @@ void OperatorEXXPW<T, Device>::act_op(
     const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
     const bool has_source = for_each_q(
         ik, nbands, nbasis, tmpsi_in,
-        [&](const int iq, const std::vector<int> &bands)
+        [&](const int iq, const int global_q, const std::vector<int> &bands)
         {
-            prepare_kernel();
+            const bool split = tr_partner(global_q);
+            const Real factor = split ? Real(0.5) : Real(1.0);
+            prepare_kernel(pot, &box_pot_);
+            const Real *box_pot_ptr = box_pot_.NumElements() > 0 ? box_pot_.data<Real>() : nullptr;
+            const Real *box_pot_tr_ptr = nullptr;
+            if (split)
+            {
+                prepare_kernel(pot_tr_.data<Real>(), &box_pot_tr_);
+                if (box_pot_tr_.NumElements() > 0)
+                {
+                    box_pot_tr_ptr = box_pot_tr_.data<Real>();
+                }
+            }
             // At k=q the ACE construction states are the cached targets.
             if (exxace_ && iq == ik)
             {
-                add_same_k(ik, bands, spin_deg);
+                add_same_k(ik, bands, spin_deg, factor);
+                if (split)
+                {
+                    for (const int ib : bands)
+                    {
+                        const std::size_t offset = static_cast<std::size_t>(ib) * grid;
+                        syncmem_complex_op()(psi_mq_real, targets_.data<T>() + offset, grid);
+                        conjugate_source(tr_shift_[global_q]);
+                        const Real weight = factor * static_cast<Real>(source_wg_(iq, ib) / spin_deg);
+                        add_source(nbands, weight, pot_tr_.data<Real>(), box_pot_tr_ptr);
+                    }
+                }
                 return;
             }
             for (const int ib : bands)
             {
                 const T *source = get_pw(iq, ib);
                 wfc_to_real_exx(source, iq);
-                const Real weight = source_wg_(iq, ib) / spin_deg;
-                add_source(nbands, weight);
+                const Real weight = factor * static_cast<Real>(source_wg_(iq, ib) / spin_deg);
+                add_source(nbands, weight, pot, box_pot_ptr);
+                if (split)
+                {
+                    conjugate_source(tr_shift_[global_q]);
+                    add_source(nbands, weight, pot_tr_.data<Real>(), box_pot_tr_ptr);
+                }
             }
         });
     if (has_source)
@@ -376,15 +420,45 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
         const int owner = pools.whichpool[iq];
         const int local_q = iq - pools.startk_pool[owner] + spin * pools.nks_np;
         const bool owns_q = owner == pools.my_pool;
+        const bool split = tr_partner(iq);
+        const Real factor = split ? Real(0.5) : Real(1.0);
+        const Real *box_pot_ptr = nullptr;
+        const Real *box_pot_tr_ptr = nullptr;
         if (active)
         {
             get_exx_potential<Real, Device>(
                 source_points_->nmp, wfcpw, rhopw_dev_.get(), pot, tpiba, gamma_extrapolation, ik, qvec_c_[iq],
                 qvec_d_[iq], false, coulomb_param_, fock_div_, erfc_div_);
-            prepare_kernel();
+            prepare_kernel(pot, &box_pot_);
+            if (box_pot_.NumElements() > 0)
+            {
+                box_pot_ptr = box_pot_.data<Real>();
+            }
+            if (split)
+            {
+                get_exx_potential<Real, Device>(
+                    source_points_->nmp, wfcpw, rhopw_dev_.get(), pot_tr_.data<Real>(), tpiba, gamma_extrapolation, ik,
+                    q_tr_c_[iq], q_tr_d_[iq], false, coulomb_param_, fock_div_, erfc_div_);
+                prepare_kernel(pot_tr_.data<Real>(), &box_pot_tr_);
+                if (box_pot_tr_.NumElements() > 0)
+                {
+                    box_pot_tr_ptr = box_pot_tr_.data<Real>();
+                }
+            }
             if (owns_q && local_q == ik)
             {
-                add_same_k(ik, bands[iq], spin_deg);
+                add_same_k(ik, bands[iq], spin_deg, factor);
+                if (split)
+                {
+                    for (const int ib : bands[iq])
+                    {
+                        const std::size_t offset = static_cast<std::size_t>(ib) * grid;
+                        syncmem_complex_op()(psi_mq_real, targets_.data<T>() + offset, grid);
+                        conjugate_source(tr_shift_[iq]);
+                        const Real weight = factor * static_cast<Real>(weights(iq, ib) / spin_deg);
+                        add_source(m, weight, pot_tr_.data<Real>(), box_pot_tr_ptr);
+                    }
+                }
                 continue;
             }
         }
@@ -400,8 +474,13 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
 #endif
             if (active)
             {
-                const Real weight = weights(iq, ib) / spin_deg;
-                add_source(m, weight);
+                const Real weight = factor * static_cast<Real>(weights(iq, ib) / spin_deg);
+                add_source(m, weight, pot, box_pot_ptr);
+                if (split)
+                {
+                    conjugate_source(tr_shift_[iq]);
+                    add_source(m, weight, pot_tr_.data<Real>(), box_pot_tr_ptr);
+                }
             }
         }
     }
@@ -413,7 +492,11 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::add_same_k(const int ik, const std::vector<int> &bands, const double spin_deg) const
+void OperatorEXXPW<T, Device>::add_same_k(
+    const int ik,
+    const std::vector<int> &bands,
+    const double spin_deg,
+    const Real pair_scale) const
 {
     const int m = source_wg_.nc;
     const int chunk = exx_band_chunk(m);
@@ -431,7 +514,7 @@ void OperatorEXXPW<T, Device>::add_same_k(const int ik, const std::vector<int> &
     }
     for (const int ib : bands)
     {
-        weights[ib] = source_wg_(ik, ib) / spin_deg;
+        weights[ib] = static_cast<Real>(source_wg_(ik, ib) / spin_deg) * pair_scale;
     }
     if (device_ == ct::DeviceType::GpuDevice)
     {
@@ -558,20 +641,31 @@ double OperatorEXXPW<T, Device>::direct_energy(
         const double norm = local ? 1.0 / grid / grid : 1.0;
         for_each_q(
             ik, count, nbasis, occupied,
-            [&](const int iq, const std::vector<int> &bands)
+            [&](const int iq, const int global_q, const std::vector<int> &bands)
             {
+                const bool split = tr_partner(global_q);
+                const double factor = split ? 0.5 : 1.0;
+                const int passes = split ? 2 : 1;
                 for (const int ib : bands)
                 {
                     const T *source = get_pw(iq, ib);
                     wfc_to_real_exx(source, iq);
-                    const double scale = source_wg_(iq, ib) / spin_deg * norm;
-                    for (int start = 0; start < count; start += chunk)
+                    const double scale = factor * source_wg_(iq, ib) / spin_deg * norm;
+                    for (int pass = 0; pass < passes; ++pass)
                     {
-                        const int size = std::min(chunk, count - start);
-                        const T *rho = pair_densities(start, size, spin_stride, psi_mq_real, grid);
-                        double *batch_energy = band + start;
-                        exx_cal_energy_op<Real, Device>()(
-                            size, rhopw_dev_->npw, stride, map, rho, pot, scale, batch_energy);
+                        if (pass == 1)
+                        {
+                            conjugate_source(tr_shift_[global_q]);
+                        }
+                        const Real *kernel = pass == 0 ? pot : pot_tr_.data<Real>();
+                        for (int start = 0; start < count; start += chunk)
+                        {
+                            const int size = std::min(chunk, count - start);
+                            const T *rho = pair_densities(start, size, spin_stride, psi_mq_real, grid);
+                            double *batch_energy = band + start;
+                            exx_cal_energy_op<Real, Device>()(
+                                size, rhopw_dev_->npw, stride, map, rho, kernel, scale, batch_energy);
+                        }
                     }
                 }
             });

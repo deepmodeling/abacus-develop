@@ -1,7 +1,10 @@
 #include "op_pw_exx.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
+#include "source_cell/reciprocal_grid.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -235,7 +238,8 @@ void get_exx_stress_potential(
     bool gamma_extrapolation,
     double ucell_omega,
     int ik,
-    int iq,
+    const ModuleBase::Vector3<double> &q_c,
+    const ModuleBase::Vector3<double> &q_d,
     const CoulombParam &coulomb_param_in)
 {
     using syncmem_real_c2d_op = base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>;
@@ -244,7 +248,6 @@ void get_exx_stress_potential(
     Real nqs_half2 = 0.5 * kv->nmp[1];
     Real nqs_half3 = 0.5 * kv->nmp[2];
 
-    int nks = wfcpw->nks;
     int npw = rhopw_dev->npw;
     double tpiba2 = tpiba * tpiba;
     std::vector<Real> pot_cpu(npw, 0);
@@ -260,8 +263,6 @@ void get_exx_stress_potential(
 
             const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
             const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
-            const ModuleBase::Vector3<double> q_c = wfcpw->kvec_c[iq];
-            const ModuleBase::Vector3<double> q_d = wfcpw->kvec_d[iq];
 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -293,14 +294,10 @@ void get_exx_stress_potential(
                     }
                 }
 
-                const int nk_fac = kv->get_spin_mult();
-                const int nk = nks / nk_fac;
-
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
                 // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
                 if (gg >= 1e-8)
                 {
-                    Real fac = -ModuleBase::FOUR_PI * ModuleBase::e2 / gg;
                     pot_cpu[ig] += 1.0 / gg * grid_factor * alpha;
                 }
             }
@@ -320,8 +317,6 @@ void get_exx_stress_potential(
 
             const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
             const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
-            const ModuleBase::Vector3<double> q_c = wfcpw->kvec_c[iq];
-            const ModuleBase::Vector3<double> q_d = wfcpw->kvec_d[iq];
 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -353,14 +348,10 @@ void get_exx_stress_potential(
                     }
                 }
 
-                const int nk_fac = kv->get_spin_mult();
-                const int nk = nks / nk_fac;
-
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
                 // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
                 if (gg >= 1e-8)
                 {
-                    Real fac = -ModuleBase::FOUR_PI * ModuleBase::e2 / gg;
                     pot_cpu[ig] += (1.0 - (1.0 + gg / 4.0 / erfc_omega2) * std::exp(-gg / 4.0 / erfc_omega2)) /
                                    (1.0 - std::exp(-gg / 4.0 / erfc_omega2)) / gg * grid_factor * alpha;
                 }
@@ -474,11 +465,96 @@ double exx_divergence(
     return div / zero_weight;
 }
 
+void build_tr_partners(
+    const K_Vectors &source_points,
+    const ModuleBase::Matrix3 &latvec,
+    const ModuleBase::Matrix3 &G,
+    const int nspin,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_d,
+    std::vector<bool> *has_tr,
+    std::vector<ModuleBase::Vector3<double>> *q_tr_c,
+    std::vector<ModuleBase::Vector3<double>> *q_tr_d,
+    std::vector<std::array<int, 3>> *tr_shift)
+{
+    const int spin_mult = source_points.get_spin_mult();
+    const int nq = source_points.get_nkstot() / spin_mult;
+    has_tr->assign(nq, false);
+    q_tr_c->assign(nq, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+    q_tr_d->assign(nq, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+    tr_shift->assign(nq, {{0, 0, 0}});
+    const std::size_t nfull = source_points.kvec_c_full.size();
+    if (nspin == 4 || nfull <= static_cast<std::size_t>(nq))
+    {
+        return;
+    }
+
+    constexpr double kpt_tol = 1.0e-6;
+    const ModuleBase::Matrix3 latvec_t = latvec.Transpose();
+    std::vector<ModuleBase::Vector3<double>> full_d(nfull);
+    for (std::size_t i = 0; i < nfull; ++i)
+    {
+        full_d[i] = source_points.kvec_c_full[i] * latvec_t;
+    }
+
+    std::vector<bool> matched(nfull, false);
+    std::size_t matched_count = 0;
+    for (int q = 0; q < nq; ++q)
+    {
+        const ModuleBase::Vector3<double> &qd = qvec_d[q];
+        const bool is_trim = ModuleCell::kpoints_equivalent(qd, -qd, kpt_tol);
+        bool found_pos = false;
+        bool found_neg = false;
+        for (std::size_t i = 0; i < nfull; ++i)
+        {
+            if (matched[i])
+            {
+                continue;
+            }
+            if (ModuleCell::kpoints_equivalent(full_d[i], qd, kpt_tol))
+            {
+                matched[i] = true;
+                ++matched_count;
+                found_pos = true;
+            }
+            else if (!is_trim && ModuleCell::kpoints_equivalent(full_d[i], -qd, kpt_tol))
+            {
+                matched[i] = true;
+                ++matched_count;
+                found_neg = true;
+            }
+        }
+        if (!found_pos)
+        {
+            ModuleBase::WARNING_QUIT(
+                "OperatorEXXPW", "IBZ source k-point does not match the unreduced k-point mesh");
+        }
+        if (found_neg)
+        {
+            (*has_tr)[q] = true;
+            ModuleBase::Vector3<double> partner_d = -qd;
+            ModuleCell::restrict_kpt(partner_d, kpt_tol);
+            (*q_tr_d)[q] = partner_d;
+            (*q_tr_c)[q] = partner_d * G;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                (*tr_shift)[q][axis] = static_cast<int>(std::lround(partner_d[axis] + qd[axis]));
+            }
+        }
+    }
+    if (matched_count != nfull)
+    {
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", "PW EXX supports only symmetry = 0 or -1");
+    }
+}
+
 void cal_exx_divs(
     const CoulombParam &coulomb_param,
     const K_Vectors &source_points,
     const std::vector<ModuleBase::Vector3<double>> &qvec_c,
     const std::vector<ModuleBase::Vector3<double>> &qvec_d,
+    const std::vector<bool> &has_tr,
+    const std::vector<ModuleBase::Vector3<double>> &q_tr_c,
+    const std::vector<ModuleBase::Vector3<double>> &q_tr_d,
     const ModulePW::PW_Basis_K &target_basis,
     const ModulePW::PW_Basis &rho_basis,
     const double &source_cutoff,
@@ -490,8 +566,8 @@ void cal_exx_divs(
     std::vector<std::vector<double>> *fock_div,
     std::vector<std::vector<double>> *erfc_div)
 {
-    const int nq = source_points.get_nkstot_nospin();
     const int spin_mult = source_points.get_spin_mult();
+    const int nq = source_points.get_nkstot() / spin_mult;
     const int nq_local = source_points.get_nks() / spin_mult;
     const double spin_deg = nspin == 1 ? 2.0 : 1.0;
     std::vector<double> weights(nq, 0.0);
@@ -509,6 +585,29 @@ void cal_exx_divs(
     if (distributed)
     {
         Parallel_Reduce::reduce_all(weights.data(), nq);
+    }
+    std::vector<ModuleBase::Vector3<double>> div_qc;
+    std::vector<ModuleBase::Vector3<double>> div_qd;
+    std::vector<double> div_weights;
+    const std::size_t reserve_n = source_points.kvec_c_full.empty()
+                                      ? static_cast<std::size_t>(nq)
+                                      : source_points.kvec_c_full.size();
+    div_qc.reserve(reserve_n);
+    div_qd.reserve(reserve_n);
+    div_weights.reserve(reserve_n);
+    for (int iq = 0; iq < nq; ++iq)
+    {
+        const bool split = static_cast<std::size_t>(iq) < has_tr.size() && has_tr[iq];
+        const double w = split ? 0.5 * weights[iq] : weights[iq];
+        div_qc.push_back(qvec_c[iq]);
+        div_qd.push_back(qvec_d[iq]);
+        div_weights.push_back(w);
+        if (split)
+        {
+            div_qc.push_back(q_tr_c[iq]);
+            div_qd.push_back(q_tr_d[iq]);
+            div_weights.push_back(w);
+        }
     }
     fock_div->assign(target_basis.nks, std::vector<double>());
     erfc_div->assign(target_basis.nks, std::vector<double>());
@@ -529,8 +628,8 @@ void cal_exx_divs(
                 {
                     const double screening = screened ? std::stod(param.at("omega")) : 0.0;
                     correction = exx_divergence(
-                        screening, qvec_c, qvec_d, weights, target_basis.kvec_c[ik], target_basis.kvec_d[ik], rho_basis,
-                        source_cutoff, exchange_cutoff, source_points.nmp, gamma_extrapolation, omega);
+                        screening, div_qc, div_qd, div_weights, target_basis.kvec_c[ik], target_basis.kvec_d[ik],
+                        rho_basis, source_cutoff, exchange_cutoff, source_points.nmp, gamma_extrapolation, omega);
                 }
                 corrections[ik].push_back(correction);
             }
@@ -574,7 +673,8 @@ template void get_exx_stress_potential<float, base_device::DEVICE_CPU>(
     bool,
     double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     const CoulombParam &);
 template void get_exx_stress_potential<double, base_device::DEVICE_CPU>(
     const K_Vectors *,
@@ -585,7 +685,8 @@ template void get_exx_stress_potential<double, base_device::DEVICE_CPU>(
     bool,
     double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     const CoulombParam &);
 #if ((defined __CUDA) || (defined __ROCM))
 template void get_exx_potential<float, base_device::DEVICE_GPU>(
@@ -625,7 +726,8 @@ template void get_exx_stress_potential<float, base_device::DEVICE_GPU>(
     bool,
     double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     const CoulombParam &);
 template void get_exx_stress_potential<double, base_device::DEVICE_GPU>(
     const K_Vectors *,
@@ -636,7 +738,8 @@ template void get_exx_stress_potential<double, base_device::DEVICE_GPU>(
     bool,
     double,
     int,
-    int,
+    const ModuleBase::Vector3<double> &,
+    const ModuleBase::Vector3<double> &,
     const CoulombParam &);
 #endif
 } // namespace hamilt

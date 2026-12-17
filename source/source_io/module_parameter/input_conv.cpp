@@ -150,10 +150,18 @@ void Input_Conv::Convert()
 
     if (cal_exx && inp.basis_type == "pw")
     {
-        if (ModuleSymmetry::Symmetry::symm_flag != -1)
+        if (inp.nspin == 4)
         {
-            ModuleBase::WARNING("Input_Conv", "EXX PW works only with symmetry=-1");
-            ModuleSymmetry::Symmetry::symm_flag = -1;
+            if (ModuleSymmetry::Symmetry::symm_flag != -1)
+            {
+                ModuleBase::WARNING("Input_Conv", "EXX PW with nspin=4 works only with symmetry=-1");
+                ModuleSymmetry::Symmetry::symm_flag = -1;
+            }
+        }
+        else if (ModuleSymmetry::Symmetry::symm_flag == 1)
+        {
+            ModuleBase::WARNING("Input_Conv", "EXX PW works only with symmetry=0 or -1");
+            ModuleSymmetry::Symmetry::symm_flag = 0;
         }
 
         // PW EXX does not exchange source orbitals between band groups.

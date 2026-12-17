@@ -17,6 +17,7 @@
 #include "source_pw/module_pwdft/exx_slab.h"
 #endif
 
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -82,6 +83,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Global source coordinates for multi-pool ACE, shared by both spin channels.
     std::vector<ModuleBase::Vector3<double>> qvec_c_;
     std::vector<ModuleBase::Vector3<double>> qvec_d_;
+    //! Time-reversal (-q) unfolding metadata for symmetry=0 (collinear spins only).
+    std::vector<bool> has_tr_;
+    std::vector<ModuleBase::Vector3<double>> q_tr_c_;
+    std::vector<ModuleBase::Vector3<double>> q_tr_d_;
+    std::vector<std::array<int, 3>> tr_shift_;
+    bool has_tr_any_ = false;
 #ifdef __MPI
     std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
     mutable std::vector<T> bcast_host_; //!< Host staging for one orbital when MPI needs it.
@@ -167,6 +174,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const T *target,
         const Action &action) const;
 
+    //! Whether global IBZ source point q carries a distinct time-reversal partner -q.
+    bool tr_partner(const int q) const { return static_cast<std::size_t>(q) < has_tr_.size() && has_tr_[q]; }
+
     //! Evaluate direct exchange from pair densities in reciprocal space.
     double direct_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
 
@@ -209,6 +219,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     mutable ct::Tensor targets_{dtype_, device_, {0, 0, 0}};
     mutable ct::Tensor fock_real_{dtype_, device_, {0, 0, 0}};
     mutable ct::Tensor box_pot_{ct::DataTypeToEnum<Real>::value, device_, {0}};
+    mutable ct::Tensor pot_tr_{ct::DataTypeToEnum<Real>::value, device_, {0}};
+    mutable ct::Tensor box_pot_tr_{ct::DataTypeToEnum<Real>::value, device_, {0}};
 
     // ---- EXX FFT grid + band-batch layer ----
     // Both EXX PW application paths (act_op and act_op_kpar)
@@ -235,10 +247,20 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const T *target) const;
     //! Transform one source band using its own plane-wave stride.
     void wfc_to_real_exx(const T *source, const int iq) const;
+    //! Conjugate psi_mq_real in-place (with optional reciprocal shift G0) to form u_{m,-q+G0}.
+    void conjugate_source(const std::array<int, 3> &shift) const;
     //! Accumulate one weighted source into all real-space target bands.
-    void add_source(const int nbands, const Real weight) const;
+    void add_source(
+        const int nbands,
+        const Real weight,
+        const Real *pot_in,
+        const Real *box_pot_in) const;
     //! Reuse the construction states and accumulate both directions of each same-k pair.
-    void add_same_k(const int ik, const std::vector<int> &bands, const double spin_deg) const;
+    void add_same_k(
+        const int ik,
+        const std::vector<int> &bands,
+        const double spin_deg,
+        const Real pair_scale) const;
     //! Convolve one cached source with the target bands in [begin, end).
     void add_pair_range(
         const int j,
@@ -248,13 +270,15 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Use compact products on sparse CPU grids.
     bool compact_kernel() const;
     //! Expand the kernel once per k-point pair on dense local grids.
-    void prepare_kernel() const;
+    void prepare_kernel(const Real *pot_in, ct::Tensor *box_pot_out) const;
     const T *pair_potential(
         const int start,
         const int count,
         const std::size_t spin_stride,
         const T *source,
-        const std::size_t source_stride) const;
+        const std::size_t source_stride,
+        const Real *pot_in,
+        const Real *box_pot_in) const;
     //! Project each component once after summing over all sources.
     void project_fock(
         const int ik,
@@ -352,8 +376,23 @@ void get_exx_stress_potential(
     bool gamma_extrapolation,
     double ucell_omega,
     int ik,
-    int iq,
+    const ModuleBase::Vector3<double> &q_c,
+    const ModuleBase::Vector3<double> &q_d,
     const CoulombParam &coulomb_param_in);
+
+/**
+ * @brief Detect time-reversal (-q) partners folded into IBZ source points (symmetry=0).
+ */
+void build_tr_partners(
+    const K_Vectors &source_points,
+    const ModuleBase::Matrix3 &latvec,
+    const ModuleBase::Matrix3 &G,
+    const int nspin,
+    const std::vector<ModuleBase::Vector3<double>> &qvec_d,
+    std::vector<bool> *has_tr,
+    std::vector<ModuleBase::Vector3<double>> *q_tr_c,
+    std::vector<ModuleBase::Vector3<double>> *q_tr_d,
+    std::vector<std::array<int, 3>> *tr_shift);
 
 /**
  * @brief Calculate weighted auxiliary corrections for each local target k point.
@@ -365,6 +404,9 @@ void cal_exx_divs(
     const K_Vectors &source_points,
     const std::vector<ModuleBase::Vector3<double>> &qvec_c,
     const std::vector<ModuleBase::Vector3<double>> &qvec_d,
+    const std::vector<bool> &has_tr,
+    const std::vector<ModuleBase::Vector3<double>> &q_tr_c,
+    const std::vector<ModuleBase::Vector3<double>> &q_tr_d,
     const ModulePW::PW_Basis_K &target_basis,
     const ModulePW::PW_Basis &rho_basis,
     const double &source_cutoff,

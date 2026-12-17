@@ -280,7 +280,7 @@ bool OperatorEXXPW<T, Device>::gather_bands(
 {
     const Parallel_Kpoints &pools = source_points_->para_k;
     const int m = source_wg_.nc;
-    const int nq = source_points_->get_nkstot_nospin();
+    const int nq = source_points_->get_nkstot() / source_points_->get_spin_mult();
     weights->create(nq, m, false);
     bands->resize(nq);
     // Each pool owns a contiguous block of geometric q points within this spin channel.

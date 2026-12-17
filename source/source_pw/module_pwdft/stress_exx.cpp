@@ -4,7 +4,11 @@
 #include "source_base/parallel_common.h"
 #include "source_base/parallel_reduce.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
+#include "source_pw/module_pwdft/kernels/exx_batch_op.h"
 #include "stress_pw.h"
+
+#include <array>
+#include <vector>
 
 template <typename FPTYPE, typename Device>
 void Stress_PW<FPTYPE, Device>::stress_exx(
@@ -52,11 +56,27 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     const int nspin = p_kv->para_k.nspin;
     const double spin_deg = nspin == 1 ? 2.0 : 1.0;
     const int my_rank = ModuleBase::world_comm_domain().rank();
+    std::vector<bool> has_tr;
+    std::vector<ModuleBase::Vector3<double>> q_tr_c;
+    std::vector<ModuleBase::Vector3<double>> q_tr_d;
+    std::vector<std::array<int, 3>> tr_shift;
+    hamilt::build_tr_partners(
+        *p_kv, ucell.latvec, ucell.G, nspin, p_kv->kvec_d, &has_tr, &q_tr_c, &q_tr_d, &tr_shift);
+    bool has_tr_any = false;
+    for (const bool tr : has_tr)
+    {
+        if (tr)
+        {
+            has_tr_any = true;
+            break;
+        }
+    }
+
     std::vector<std::vector<double>> fock_div;
     std::vector<std::vector<double>> erfc_div;
     hamilt::cal_exx_divs(
-        exx_info.coulomb_param, *p_kv, p_kv->kvec_c, p_kv->kvec_d, *wfcpw, *rhopw, wfcpw->gk_ecut, exx_info.ecut_exx,
-        gamma_extrapolation, omega, nspin, my_rank, &fock_div, &erfc_div);
+        exx_info.coulomb_param, *p_kv, p_kv->kvec_c, p_kv->kvec_d, has_tr, q_tr_c, q_tr_d, *wfcpw, *rhopw,
+        wfcpw->gk_ecut, exx_info.ecut_exx, gamma_extrapolation, omega, nspin, my_rank, &fock_div, &erfc_div);
 
     // allocate space
     T *psi_nk_real = nullptr;
@@ -65,6 +85,8 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     T *density_recip = nullptr;
     Real *pot = nullptr; // This factor is 2x of the potential in 10.1103/PhysRevB.73.125120
     Real *pot_stress = nullptr;
+    Real *pot_tr = nullptr;
+    Real *pot_stress_tr = nullptr;
 
     resmem_complex_op()(psi_nk_real, wfcpw->nrxx);
     resmem_complex_op()(psi_mq_real, wfcpw->nrxx);
@@ -72,6 +94,11 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     resmem_complex_op()(density_recip, rhopw->npw);
     resmem_real_op()(pot, rhopw->npw);
     resmem_real_op()(pot_stress, rhopw->npw);
+    if (has_tr_any)
+    {
+        resmem_real_op()(pot_tr, rhopw->npw);
+        resmem_real_op()(pot_stress_tr, rhopw->npw);
+    }
 
     for (int ik = 0; ik < nks; ik++)
     {
@@ -88,11 +115,24 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
 
             for (int iq = 0; iq < nqs; iq++)
             {
+                const bool split = has_tr[iq];
+                const double tr_factor = split ? 0.5 : 1.0;
+                const int passes = split ? 2 : 1;
                 hamilt::get_exx_potential<Real, Device>(
                     p_kv->nmp, wfcpw, rhopw, pot, tpiba, gamma_extrapolation, ik, p_kv->kvec_c[iq], p_kv->kvec_d[iq],
                     true, exx_info.coulomb_param, fock_div, erfc_div);
                 hamilt::get_exx_stress_potential<Real, Device>(
-                    p_kv, wfcpw, rhopw, pot_stress, tpiba, gamma_extrapolation, omega, ik, iq, exx_info.coulomb_param);
+                    p_kv, wfcpw, rhopw, pot_stress, tpiba, gamma_extrapolation, omega, ik, p_kv->kvec_c[iq],
+                    p_kv->kvec_d[iq], exx_info.coulomb_param);
+                if (split)
+                {
+                    hamilt::get_exx_potential<Real, Device>(
+                        p_kv->nmp, wfcpw, rhopw, pot_tr, tpiba, gamma_extrapolation, ik, q_tr_c[iq], q_tr_d[iq],
+                        true, exx_info.coulomb_param, fock_div, erfc_div);
+                    hamilt::get_exx_stress_potential<Real, Device>(
+                        p_kv, wfcpw, rhopw, pot_stress_tr, tpiba, gamma_extrapolation, omega, ik, q_tr_c[iq],
+                        q_tr_d[iq], exx_info.coulomb_param);
+                }
                 for (int mband = 0; mband < d_psi_in->get_nbands(); mband++)
                 {
                     if (hamilt::skip_exx_band(wg(iq, mband)))
@@ -103,50 +143,60 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
                     d_psi_in->fix_kb(iq, mband);
                     T *psi_mq = d_psi_in->get_pointer();
                     wfcpw->recip2real(psi_mq, psi_mq_real, iq);
+                    const double exx_weight = tr_factor * wg(ik, nband) * wg(iq, mband) / spin_deg;
 
-                    // overlap density in real space
-                    setmem_complex_op()(density_real, 0.0, rhopw->nrxx);
-                    for (int ig = 0; ig < rhopw->nrxx; ig++)
+                    for (int pass = 0; pass < passes; ++pass)
                     {
-                        density_real[ig] = psi_nk_real[ig] * std::conj(psi_mq_real[ig]) * omega_inv;
-                    }
-
-                    // density in reciprocal space
-                    rhopw->real2recip(density_real, density_recip);
-
-                    // really calculate the stress
-
-                    // for alpha beta
-                    for (int alpha = 0; alpha < 3; alpha++)
-                    {
-                        for (int beta = alpha; beta < 3; beta++)
+                        if (pass == 1)
                         {
-                            int delta_ab = (alpha == beta) ? 1 : 0;
-                            double sigma_ab_loc = 0.0;
+                            hamilt::exx_conjugate_source<T, Device>(
+                                rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->startz_current,
+                                tr_shift[iq][0], tr_shift[iq][1], tr_shift[iq][2], psi_mq_real);
+                        }
+                        const ModuleBase::Vector3<double> &q_curr = pass == 0 ? wfcpw->kvec_c[iq] : q_tr_c[iq];
+                        const Real *pot_curr = pass == 0 ? pot : pot_tr;
+                        const Real *pot_stress_curr = pass == 0 ? pot_stress : pot_stress_tr;
+
+                        // overlap density in real space
+                        setmem_complex_op()(density_real, 0.0, rhopw->nrxx);
+                        for (int ig = 0; ig < rhopw->nrxx; ig++)
+                        {
+                            density_real[ig] = psi_nk_real[ig] * std::conj(psi_mq_real[ig]) * omega_inv;
+                        }
+
+                        // density in reciprocal space
+                        rhopw->real2recip(density_real, density_recip);
+
+                        // for alpha beta
+                        for (int alpha = 0; alpha < 3; alpha++)
+                        {
+                            for (int beta = alpha; beta < 3; beta++)
+                            {
+                                int delta_ab = (alpha == beta) ? 1 : 0;
+                                double sigma_ab_loc = 0.0;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(+ : sigma_ab_loc)
 #endif
-                            for (int ig = 0; ig < rhopw->npw; ig++)
-                            {
-                                if (rhopw->gg[ig] > ggecut_exx)
+                                for (int ig = 0; ig < rhopw->npw; ig++)
                                 {
-                                    continue; // outside the ecut_exx sphere, see above
+                                    if (rhopw->gg[ig] > ggecut_exx)
+                                    {
+                                        continue; // outside the ecut_exx sphere, see above
+                                    }
+                                    const ModuleBase::Vector3<double> kqg =
+                                        wfcpw->kvec_c[ik] - q_curr + rhopw->gcar[ig];
+                                    double kqg_alpha = kqg[alpha] * tpiba;
+                                    double kqg_beta = kqg[beta] * tpiba;
+                                    // equation 10 of 10.1103/PhysRevB.73.125120
+                                    double density_recip2 = std::real(density_recip[ig] * std::conj(density_recip[ig]));
+                                    double pot_local = pot_curr[ig];
+                                    double pot_stress_local = pot_stress_curr[ig];
+                                    sigma_ab_loc +=
+                                        density_recip2 * pot_local * (kqg_alpha * kqg_beta * pot_stress_local - delta_ab);
                                 }
-                                const ModuleBase::Vector3<double> kqg =
-                                    wfcpw->kvec_c[ik] - wfcpw->kvec_c[iq] + rhopw->gcar[ig];
-                                double kqg_alpha = kqg[alpha] * tpiba;
-                                double kqg_beta = kqg[beta] * tpiba;
-                                // equation 10 of 10.1103/PhysRevB.73.125120
-                                double density_recip2 = std::real(density_recip[ig] * std::conj(density_recip[ig]));
-                                const int idx = ig;
-                                double pot_local = pot[idx];
-                                double pot_stress_local = pot_stress[idx];
-                                sigma_ab_loc +=
-                                    density_recip2 * pot_local * (kqg_alpha * kqg_beta * pot_stress_local - delta_ab);
-                            }
 
-                            const double exx_weight = wg(ik, nband) * wg(iq, mband) / spin_deg;
-                            sigma(alpha, beta) -= exx_info.hybrid_alpha * 0.25 * sigma_ab_loc * exx_weight;
+                                sigma(alpha, beta) -= exx_info.hybrid_alpha * 0.25 * sigma_ab_loc * exx_weight;
+                            }
                         }
                     }
                 }
@@ -170,6 +220,11 @@ void Stress_PW<FPTYPE, Device>::stress_exx(
     delmem_complex_op()(density_recip);
     delmem_real_op()(pot);
     delmem_real_op()(pot_stress);
+    if (has_tr_any)
+    {
+        delmem_real_op()(pot_tr);
+        delmem_real_op()(pot_stress_tr);
+    }
 }
 
 template class Stress_PW<double, base_device::DEVICE_CPU>;

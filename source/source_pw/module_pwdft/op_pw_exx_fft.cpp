@@ -8,11 +8,13 @@
 #include "source_pw/module_pwdft/kernels/vec_mul_cx_op.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <iostream>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace hamilt
 {
@@ -38,10 +40,20 @@ int fft_dim(const int minimum)
     }
 }
 
-void include_wfc(const ModulePW::PW_Basis_K &wfc, int *gmin, int *gmax)
+void include_wfc(
+    const ModulePW::PW_Basis_K &wfc,
+    const int startk,
+    const int spin_mult,
+    const std::vector<bool> &has_tr,
+    const std::vector<std::array<int, 3>> &tr_shift,
+    int *gmin,
+    int *gmax)
 {
+    const int nq_local = std::max(1, wfc.nks / spin_mult);
     for (int ik = 0; ik < wfc.nks; ++ik)
     {
+        const int q_global = startk + (ik % nq_local);
+        const bool tr = static_cast<std::size_t>(q_global) < has_tr.size() && has_tr[q_global];
         for (int ig = 0; ig < wfc.npwk[ik]; ++ig)
         {
             const ModuleBase::Vector3<double> g = wfc.getgdirect(ik, ig);
@@ -50,6 +62,12 @@ void include_wfc(const ModulePW::PW_Basis_K &wfc, int *gmin, int *gmax)
                 const int h = static_cast<int>(std::lround(g[axis]));
                 gmin[axis] = std::min(gmin[axis], h);
                 gmax[axis] = std::max(gmax[axis], h);
+                if (tr)
+                {
+                    const int h_tr = -h - tr_shift[q_global][axis];
+                    gmin[axis] = std::min(gmin[axis], h_tr);
+                    gmax[axis] = std::max(gmax[axis], h_tr);
+                }
             }
         }
     }
@@ -60,15 +78,25 @@ void grid_shape(
     const ModulePW::PW_Basis_K &source,
     const ModulePW::PW_Basis &rho,
     const bool shared,
+    const int spin_mult,
+    const int startk,
+    const std::vector<bool> &has_tr,
+    const std::vector<std::array<int, 3>> &tr_shift,
     int *shape)
 {
     int gmin[3] = {0, 0, 0};
     int gmax[3] = {0, 0, 0};
     int hmax[3] = {0, 0, 0};
-    include_wfc(target, gmin, gmax);
-    if (&source != &target)
+    if (&source == &target)
     {
-        include_wfc(source, gmin, gmax);
+        include_wfc(source, startk, spin_mult, has_tr, tr_shift, gmin, gmax);
+    }
+    else
+    {
+        const std::vector<bool> no_tr;
+        const std::vector<std::array<int, 3>> no_shift;
+        include_wfc(target, 0, 1, no_tr, no_shift, gmin, gmax);
+        include_wfc(source, startk, spin_mult, has_tr, tr_shift, gmin, gmax);
     }
     for (int ig = 0; ig < rho.npw; ++ig)
     {
@@ -247,6 +275,18 @@ void OperatorEXXPW<T, Device>::wfc_to_real_exx(const T *source, const int iq) co
 }
 
 template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::conjugate_source(const std::array<int, 3> &shift) const
+{
+    const bool local = exx_grid_active();
+    const int nx = local && exx_sg_ok ? sg_nx : wfcpw->nx;
+    const int ny = local && exx_sg_ok ? sg_ny : wfcpw->ny;
+    const int nz = local && exx_sg_ok ? sg_nz : wfcpw->nz;
+    const int nplane = local ? nz : wfcpw->nplane;
+    const int startz = local ? 0 : wfcpw->startz_current;
+    exx_conjugate_source<T, Device>(nx, ny, nz, nplane, startz, shift[0], shift[1], shift[2], psi_mq_real);
+}
+
+template <typename T, typename Device>
 T *OperatorEXXPW<T, Device>::pair_densities(
     const int start,
     const int count,
@@ -276,19 +316,19 @@ bool OperatorEXXPW<T, Device>::compact_kernel() const
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::prepare_kernel() const
+void OperatorEXXPW<T, Device>::prepare_kernel(const Real *pot_in, ct::Tensor *box_pot_out) const
 {
     if (exx_grid_active() && !compact_kernel())
     {
         const int grid = exx_grid_size();
         // The map is immutable. Only the retained G entries change with k and q.
-        if (box_pot_.NumElements() == 0)
+        if (box_pot_out->NumElements() == 0)
         {
-            box_pot_.resize({grid});
-            box_pot_.zero();
+            box_pot_out->resize({grid});
+            box_pot_out->zero();
         }
         const Real scale = Real(1) / grid;
-        exx_expand_pot<Real, Device>(rhopw_dev_->npw, active_map_rho(), pot, scale, box_pot_.data<Real>());
+        exx_expand_pot<Real, Device>(rhopw_dev_->npw, active_map_rho(), pot_in, scale, box_pot_out->data<Real>());
     }
 }
 
@@ -298,30 +338,36 @@ const T *OperatorEXXPW<T, Device>::pair_potential(
     const int count,
     const std::size_t spin_stride,
     const T *source,
-    const std::size_t source_stride) const
+    const std::size_t source_stride,
+    const Real *pot_in,
+    const Real *box_pot_in) const
 {
     T *rho = pair_densities(start, count, spin_stride, source, source_stride);
     if (!exx_grid_active())
     {
-        mul_potential_op<T, Device>()(count, rhopw_dev_->npw, pot, rho);
+        mul_potential_op<T, Device>()(count, rhopw_dev_->npw, pot_in, rho);
         rhopw_dev_->recip_to_real<T, T, Device>(rho, density_real);
         return density_real;
     }
     const int grid = exx_grid_size();
     if (compact_kernel())
     {
-        exx_compact_pot(count, grid, rhopw_dev_->npw, active_map_rho(), pot, density_recip, rho);
+        exx_compact_pot(count, grid, rhopw_dev_->npw, active_map_rho(), pot_in, density_recip, rho);
     }
     else
     {
-        mul_potential_op<T, Device>()(count, grid, box_pot_.data<Real>(), rho);
+        mul_potential_op<T, Device>()(count, grid, box_pot_in, rho);
     }
     exx_batch_fft_exec<T, Device>(batch_plan(count), rho, false);
     return rho;
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::add_source(const int nbands, const Real weight) const
+void OperatorEXXPW<T, Device>::add_source(
+    const int nbands,
+    const Real weight,
+    const Real *pot_in,
+    const Real *box_pot_in) const
 {
     const int grid = exx_grid_size();
     const int chunk = exx_band_chunk(nbands);
@@ -329,7 +375,7 @@ void OperatorEXXPW<T, Device>::add_source(const int nbands, const Real weight) c
     for (int start = 0; start < nbands; start += chunk)
     {
         const int count = std::min(chunk, nbands - start);
-        const T *potential = pair_potential(start, count, spin_stride, psi_mq_real, grid);
+        const T *potential = pair_potential(start, count, spin_stride, psi_mq_real, grid, pot_in, box_pot_in);
         T *out = fock_real_.data<T>() + static_cast<std::size_t>(start) * grid;
         exx_accum_op<T, Device>()(count, grid, spin_stride, potential, psi_mq_real, weight, out);
     }
@@ -348,6 +394,7 @@ void OperatorEXXPW<T, Device>::add_pair_range(
     const T *states = targets_.data<T>();
     const T *source = states + static_cast<std::size_t>(j) * grid;
     const Real *weights = pair_weights_.data<Real>();
+    const Real *box_pot_ptr = box_pot_.NumElements() > 0 ? box_pot_.data<Real>() : nullptr;
     T *images = fock_real_.data<T>();
     for (int start = begin; start < end;)
     {
@@ -361,7 +408,7 @@ void OperatorEXXPW<T, Device>::add_pair_range(
                 count *= 2;
             }
         }
-        const T *potential = pair_potential(start, count, spin_stride, source, pitch);
+        const T *potential = pair_potential(start, count, spin_stride, source, pitch, pot, box_pot_ptr);
         exx_accum_op<T, Device>().add_pairs(count, grid, spin_stride, start, j, weights, potential, states, images);
         start += count;
     }
@@ -435,7 +482,9 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     // ecut_exx selects the exchange basis; products determine the FFT size.
     int shape[3] = {0, 0, 0};
     const bool shared = source_points_->para_k.kpar > 1;
-    exx_grid::grid_shape(*wfcpw, *source_basis_, *rhopw_dev_, shared, shape);
+    const int startk = (source_basis_ == wfcpw && shared) ? source_points_->para_k.startk_pool[source_points_->para_k.my_pool] : 0;
+    exx_grid::grid_shape(
+        *wfcpw, *source_basis_, *rhopw_dev_, shared, source_points_->get_spin_mult(), startk, has_tr_, tr_shift_, shape);
     // The small grid must be strictly smaller than the wavefunction box:
     // psi_mq_real holds wfcpw->nrxx entries. Compare the box volumes.
     const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];
