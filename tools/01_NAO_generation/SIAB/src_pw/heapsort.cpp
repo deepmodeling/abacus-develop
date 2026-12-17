@@ -2,6 +2,11 @@
 
 #include "../src_spillage/common.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
 void heapAjust(
     double *r,
     int *ind,
@@ -71,35 +76,19 @@ void heapsort(const int n, double *r, int *ind)
     return;
 }
 
-/*--------------------------------------------------------------------
-      subroutine  hpsort(n,ra,ind)
-c---------------------------------------------------------------------
-c sort an array ra(1:n) into ascending order using heapsort algorithm.
-c n is input, ra is replaced on output by its sorted rearrangement.
-c create an index table (ind) by making an exchange in the index array
-c whenever an exchange is made on the sorted data array (ra).
-c in case of equal values in the data array (ra) the values in the
-c index array (ind) are used to order the entries.
-c if on input ind(1)  = 0 then indices are initialized in the routine,
-c if on input ind(1) != 0 then indices are assumed to have been
-c    initialized before entering the routine and these
-c    indices are carried around during the sorting process
-c
-c no work space needed !
-c free us from machine-dependent sorting-routines !
-c
-c adapted from Numerical Recipes pg. 329 (new edition)
-*********************************************************************/
-
-// from hpsort.f90
+// Sort 1-based arrays ra[1..n] in ascending order while carrying ind[1..n] along.
+// Equal keys in ra are ordered by ascending ind.
+// If ind[1] == 0 on entry, ind[1..n] is initialized to 1..n before sorting.
 void hpsort(int n, double *ra, int *ind)
 {
-    int i, ir, j, k, iind;
-    double rra;
+    if (n <= 0)
+    {
+        return;
+    }
 
     if (ind[1] == 0)
     {
-        for (i = 1; i <= n; i++)
+        for (int i = 1; i <= n; ++i)
         {
             ind[i] = i;
         }
@@ -107,87 +96,23 @@ void hpsort(int n, double *ra, int *ind)
 
     if (n < 2)
     {
-        return; // nothing to order
+        return;
     }
 
-    k = n / 2 + 1;
-
-    ir = n;
-
-    while (true)
+    const std::size_t count = static_cast<std::size_t>(n);
+    std::vector<std::pair<double, int>> entries(count);
+    for (int i = 1; i <= n; ++i)
     {
-        if (k > 1) // still in hiring phase
-        {
-            k = k - 1;
-            rra = ra[k];
-            iind = ind[k];
-        }
-        else // in retirement-promotion phase.
-        {
-            rra = ra[ir];     // clear a space at the end of the array
-            iind = ind[ir];   //
-            ra[ir] = ra[1];   // retire the top of the heap into it
-            ind[ir] = ind[1]; //
-            ir = ir - 1;      // decrease the size of the corporation
+        const std::size_t pos = static_cast<std::size_t>(i - 1);
+        entries[pos] = std::make_pair(ra[i], ind[i]);
+    }
 
-            if (ir == 1) // done with the last promotion
-            {
-                ra[1] = rra;   // the least competent worker at all //
-                ind[1] = iind; //
-                return;
-            }
-        }
+    std::sort(entries.begin(), entries.end());
 
-        i = k; // wheter in hiring or promotion phase, we
-
-        j = k + k; // set up to place rra in its proper level
-
-        while (j <= ir)
-        {
-            if (j < ir)
-            {
-                if (ra[j] < ra[j + 1]) // compare to better underling
-                {
-                    j = j + 1;
-                }
-                else if (ra[j] == ra[j + 1])
-                {
-                    if (ind[j] < ind[j + 1])
-                    {
-                        j = j + 1;
-                    }
-                }
-            }
-
-            if (rra < ra[j]) // demote rra
-            {
-                ra[i] = ra[j];
-                ind[i] = ind[j];
-                i = j;
-                j = j + j;
-            }
-            else if (rra == ra[j])
-            {
-                if (iind < ind[j]) // demote rra
-                {
-                    ra[i] = ra[j];
-                    ind[i] = ind[j];
-                    i = j;
-                    j = j + j;
-                }
-                else
-                {
-                    j = ir + 1; // set j to terminate do-while loop
-                }
-            }
-            else // this is the right place for rra
-            {
-                j = ir + 1; // set j to terminate do-while loop
-            }
-        }
-
-        ra[i] = rra;
-
-        ind[i] = iind;
+    for (int i = 1; i <= n; ++i)
+    {
+        const std::size_t pos = static_cast<std::size_t>(i - 1);
+        ra[i] = entries[pos].first;
+        ind[i] = entries[pos].second;
     }
 }
