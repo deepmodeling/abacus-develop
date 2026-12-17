@@ -616,8 +616,8 @@ namespace LR_Util
         const int nocc,
         std::vector<T> &full)
     {
-        const std::size_t pairs = static_cast<std::size_t>(nvirt) * nocc;
-        const std::size_t count = nk * pairs;
+        const int pairs = nvirt * nocc;
+        const int count = nk * pairs;
         const T zero = T();
         full.assign(count, zero);
         for (int ik = 0; ik < nk; ++ik)

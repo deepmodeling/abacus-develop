@@ -166,7 +166,7 @@ bool write_slice_data(const UnitCell& ucell,
                       const bool has_hole,
                       const std::array<double, 3>& r_h_fix)
 {
-    const std::size_t expected = static_cast<std::size_t>(geom.nu) * geom.nv;
+    const std::size_t expected = geom.nu * geom.nv;
     if (density.size() != expected || !std::isfinite(energy_ry))
     {
         return false;
@@ -220,7 +220,7 @@ bool write_slice_data(const UnitCell& ucell,
     {
         for (int iv = 0; iv < geom.nv; ++iv)
         {
-            ofs << density[static_cast<std::size_t>(iu) * geom.nv + iv] << (iv + 1 < geom.nv ? " " : "");
+            ofs << density[iu * geom.nv + iv] << (iv + 1 < geom.nv ? " " : "");
         }
         ofs << "\n";
     }
@@ -407,7 +407,7 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole()
         const T *const bands = this->psi_ks.get_pointer(0);
         T* const dmk = result[ik].data<T>();
         ModuleBase::GlobalFunc::ZEROS(dmk, this->naos * this->naos);
-        const T *const xk = this->X.data() + static_cast<std::size_t>(ik) * nocc * nvirt;
+        const T *const xk = this->X.data() + ik * nocc * nvirt;
 
         // Step 1: M_k = X_k^H * X_k → nocc x nocc Hermitian
         container::Tensor M_k(data_type, DEV::CpuDevice, {nocc, nocc});
@@ -455,7 +455,7 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec()
         const T *const bands = this->psi_ks.get_pointer(nocc);
         T* const dmk = result[ik].data<T>();
         ModuleBase::GlobalFunc::ZEROS(dmk, this->naos * this->naos);
-        const T *const xk = this->X.data() + static_cast<std::size_t>(ik) * nocc * nvirt;
+        const T *const xk = this->X.data() + ik * nocc * nvirt;
 
         // Step 1: N_k = X_k * X_k^H  →  nvirt x nvirt Hermitian
         container::Tensor N_k(data_type, DEV::CpuDevice, {nvirt, nvirt});
@@ -583,8 +583,8 @@ void ExcitonPlotter<T>::plot_average_slice(const int istate,
         const double dv = (geom.v_end - geom.v_start) / (geom.nv - 1);
         const int cell_res = geom.res;
 
-        const std::size_t points = static_cast<std::size_t>(geom.nu) * geom.nv;
-        const std::size_t cache_size = static_cast<std::size_t>(cell_res) * cell_res;
+        const int points = geom.nu * geom.nv;
+        const int cache_size = cell_res * cell_res;
         std::vector<double> density(points, 0.0);
         std::vector<double> rho_cache(cache_size, 0.0);
         std::vector<bool> cache_valid(cache_size, false);
@@ -610,7 +610,7 @@ void ExcitonPlotter<T>::plot_average_slice(const int istate,
                     vc_idx -= cell_res;
                 }
 
-                const std::size_t cache_idx = static_cast<std::size_t>(uc_idx) * cell_res + vc_idx;
+                const int cache_idx = uc_idx * cell_res + vc_idx;
                 if (!cache_valid[cache_idx])
                 {
                     const Vec3 position = geom.perp_offset + geom.u_vec * u_cell + geom.v_vec * v_cell;
@@ -626,7 +626,7 @@ void ExcitonPlotter<T>::plot_average_slice(const int istate,
                     rho_cache[cache_idx] = rho;
                     cache_valid[cache_idx] = true;
                 }
-                density[static_cast<std::size_t>(iu) * geom.nv + iv] = rho_cache[cache_idx];
+                density[iu * geom.nv + iv] = rho_cache[cache_idx];
             }
         }
 
@@ -654,7 +654,7 @@ std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditio
     std::vector<std::vector<Complex>> mixing(this->nk, std::vector<Complex>(nmix, Complex(0.0, 0.0)));
     for (int ik = 0; ik < this->nk; ++ik)
     {
-        const std::size_t x_start = static_cast<std::size_t>(ik) * nocc * nvirt;
+        const int x_start = ik * nocc * nvirt;
         if (plot_electron)
         {
             for (int io = 0; io < nocc; ++io)
@@ -752,8 +752,8 @@ void ExcitonPlotter<T>::plot_cond_slice(const int istate,
         }
 
         const int cell_res = geom.res;
-        const std::size_t points = static_cast<std::size_t>(geom.nu) * geom.nv;
-        const std::size_t cache_size = static_cast<std::size_t>(cell_res) * cell_res;
+        const int points = geom.nu * geom.nv;
+        const int cache_size = cell_res * cell_res;
         std::vector<double> density(points, 0.0);
         std::vector<Complex> phi_bloch(this->naos);
         const std::vector<Complex> empty_cell(this->nk);
@@ -782,7 +782,7 @@ void ExcitonPlotter<T>::plot_cond_slice(const int istate,
                     vc_idx -= cell_res;
                 }
 
-                const std::size_t cache_index = static_cast<std::size_t>(uc_idx) * cell_res + vc_idx;
+                const int cache_index = uc_idx * cell_res + vc_idx;
                 if (!cache_valid[cache_index])
                 {
                     const Vec3 home_position = geom.perp_offset + geom.u_vec * u_cell + geom.v_vec * v_cell;
@@ -822,7 +822,7 @@ void ExcitonPlotter<T>::plot_cond_slice(const int istate,
                     const Complex phase(std::cos(phase_arg), std::sin(phase_arg));
                     conditional_wfc += phase * psi_cache[cache_index][ik];
                 }
-                density[static_cast<std::size_t>(iu) * geom.nv + iv] = std::norm(conditional_wfc);
+                density[iu * geom.nv + iv] = std::norm(conditional_wfc);
             }
         }
 
