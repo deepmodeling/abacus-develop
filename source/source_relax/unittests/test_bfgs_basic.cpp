@@ -5,6 +5,7 @@
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <algorithm>
 /************************************************
  *  unit tests of class BFGS_Basic
  ***********************************************/
@@ -366,7 +367,7 @@ TEST_F(BFGSBasicTest, ComputeTrustRadiusCase2)
     test_relax_method = 1;
     bfgs.allocate_basic_for_testing();
     bfgs.get_grad_p()[0] = 1.0;
-    bfgs.get_move()[1] = 2.0;
+    bfgs.get_move()[1] = 200.0;
     bfgs.get_move_p()[0] = 2.0;
     bfgs.get_inv_hess()(0, 0) = -3.0;
     bfgs.get_inv_hess()(0, 1) = -4.0;
@@ -381,13 +382,91 @@ TEST_F(BFGSBasicTest, ComputeTrustRadiusCase2)
     bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
 
     EXPECT_EQ(bfgs.get_tr_min_hit(), true);
-    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 100.0);
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 0.0);
     EXPECT_DOUBLE_EQ(bfgs.get_move()[0], 0.0);
     EXPECT_DOUBLE_EQ(bfgs.get_move()[1], 0.0);
     EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(0, 0), 1.0);
     EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(0, 1), 0.0);
     EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(1, 0), 0.0);
     EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(1, 1), 1.0);
+}
+
+TEST_F(BFGSBasicTest, ResetRadiusUsesNewDirectionLength)
+{
+    const double saved_min = Ions_Move_Basic::relax_bfgs_rmin;
+    const double saved_max = Ions_Move_Basic::relax_bfgs_rmax;
+    const double saved_old = Ions_Move_Basic::trust_radius_old;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    Ions_Move_Basic::dim = 2;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
+    Ions_Move_Basic::relax_bfgs_rmax = 0.8;
+    Ions_Move_Basic::trust_radius_old = 0.0;
+    bfgs.allocate_basic_for_testing();
+    std::vector<double> etot_info = {0.0, 0.0};
+    const std::string log_path = testing::TempDir() + "bfgs_reset_radius.log";
+    std::ofstream ofs(log_path);
+
+    for (const double gradient : {8e-6, 2e-5})
+    {
+        bfgs.get_grad()[0] = gradient;
+        bfgs.get_move()[0] = -2e-5;
+        bfgs.get_inv_hess()(0, 0) = 0.5;
+        bfgs.get_tr_min_hit() = false;
+        bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
+        const double expected_radius = std::min(1e-5, gradient);
+        EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, expected_radius);
+        EXPECT_DOUBLE_EQ(bfgs.get_move()[0], -gradient);
+        EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(0, 0), 1.0);
+        EXPECT_TRUE(bfgs.get_tr_min_hit());
+    }
+
+    ofs.close();
+    std::remove(log_path.c_str());
+    Ions_Move_Basic::relax_bfgs_rmin = saved_min;
+    Ions_Move_Basic::relax_bfgs_rmax = saved_max;
+    Ions_Move_Basic::trust_radius_old = saved_old;
+    Ions_Move_Basic::trust_radius = saved_radius;
+}
+
+TEST_F(BFGSBasicTest, ShortNewtonStepPreservesHistory)
+{
+    const double saved_min = Ions_Move_Basic::relax_bfgs_rmin;
+    const double saved_max = Ions_Move_Basic::relax_bfgs_rmax;
+    const double saved_old = Ions_Move_Basic::trust_radius_old;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    Ions_Move_Basic::dim = 1;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
+    Ions_Move_Basic::relax_bfgs_rmax = 0.8;
+    bfgs.allocate_basic_for_testing();
+    bfgs.get_move()[0] = -4e-6;
+    bfgs.get_grad()[0] = 8e-6;
+    bfgs.get_inv_hess()(0, 0) = 0.5;
+    std::vector<double> etot_info = {0.0, 0.0};
+    const std::string log_path = testing::TempDir() + "bfgs_short_newton.log";
+    std::ofstream ofs(log_path);
+
+    for (const double old_radius : {0.1, 2e-6})
+    {
+        Ions_Move_Basic::trust_radius_old = old_radius;
+        for (const bool wolfe : {false, true})
+        {
+            bfgs.get_wolfe_flag() = wolfe;
+            bfgs.get_tr_min_hit() = true;
+            bfgs.compute_trust_radius_for_testing(ofs, etot_info, test_relax_method);
+            EXPECT_GT(Ions_Move_Basic::trust_radius, 0.0);
+            EXPECT_LE(Ions_Move_Basic::trust_radius, 4e-6);
+            EXPECT_DOUBLE_EQ(bfgs.get_move()[0], -4e-6);
+            EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(0, 0), 0.5);
+            EXPECT_FALSE(bfgs.get_tr_min_hit());
+        }
+    }
+
+    ofs.close();
+    std::remove(log_path.c_str());
+    Ions_Move_Basic::relax_bfgs_rmin = saved_min;
+    Ions_Move_Basic::relax_bfgs_rmax = saved_max;
+    Ions_Move_Basic::trust_radius_old = saved_old;
+    Ions_Move_Basic::trust_radius = saved_radius;
 }
 
 // Test function compute_trust_radius() warning_quit
@@ -399,7 +478,7 @@ TEST_F(BFGSBasicTest, ComputeTrustRadiusWarningQuit)
     test_relax_method = 1;
     bfgs.allocate_basic_for_testing();
     bfgs.get_grad_p()[0] = 1.0;
-    bfgs.get_move()[1] = 2.0;
+    bfgs.get_move()[1] = 200.0;
     bfgs.get_move_p()[0] = 2.0;
     bfgs.get_inv_hess()(0, 0) = -3.0;
     bfgs.get_inv_hess()(0, 1) = -4.0;

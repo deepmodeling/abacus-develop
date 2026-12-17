@@ -7,6 +7,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 
 /************************************************
@@ -290,6 +291,102 @@ TEST_F(IonsMoveBFGSTest, RestartBfgsCase2)
     }
 }
 
+TEST_F(IonsMoveBFGSTest, ShortNewtonStepReachesHarmonicMinimum)
+{
+    const double saved_min = Ions_Move_Basic::relax_bfgs_rmin;
+    const double saved_max = Ions_Move_Basic::relax_bfgs_rmax;
+    const double saved_old = Ions_Move_Basic::trust_radius_old;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    const double saved_w1 = BFGS_Basic::relax_bfgs_w1;
+    const double saved_w2 = BFGS_Basic::relax_bfgs_w2;
+    Ions_Move_Basic::dim = 1;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
+    Ions_Move_Basic::relax_bfgs_rmax = 0.8;
+    Ions_Move_Basic::trust_radius_old = 96e-6;
+    BFGS_Basic::relax_bfgs_w1 = 0.01;
+    BFGS_Basic::relax_bfgs_w2 = 0.05;
+    bfgs.allocate();
+    bfgs.get_pos()[0] = 4e-6;
+    bfgs.get_pos_p()[0] = 100e-6;
+    bfgs.get_grad()[0] = 8e-6;
+    bfgs.get_grad_p()[0] = 200e-6;
+    bfgs.get_move_p()[0] = -96e-6;
+    bfgs.get_inv_hess()(0, 0) = 0.5;
+    bfgs.get_tr_min_hit() = true;
+    update_iter = 1;
+    std::vector<double> etot_info = {16e-12, 1e-8};
+    const double lat0 = 1.0;
+    const int istep = 2;
+    const std::string out_level = "m";
+    const std::string log_path = testing::TempDir() + "bfgs_harmonic_minimum.log";
+    std::ofstream ofs(log_path);
+
+    bfgs.bfgs_routine_for_testing(
+        lat0, istep, update_iter, ofs, etot_info, out_level, criteria.test_relax_method);
+    const double new_position = bfgs.get_pos()[0] + bfgs.get_move()[0];
+    const double new_gradient = 2.0 * new_position;
+    const double new_energy = new_position * new_position;
+    EXPECT_TRUE(bfgs.get_wolfe_flag());
+    EXPECT_FALSE(bfgs.get_tr_min_hit());
+    EXPECT_NEAR(bfgs.get_inv_hess()(0, 0), 0.5, 1e-14);
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 4e-6, 1e-18);
+    EXPECT_NEAR(new_gradient, 0.0, 1e-18);
+    EXPECT_LT(new_energy, etot_info[0]);
+
+    ofs.close();
+    std::remove(log_path.c_str());
+    Ions_Move_Basic::relax_bfgs_rmin = saved_min;
+    Ions_Move_Basic::relax_bfgs_rmax = saved_max;
+    Ions_Move_Basic::trust_radius_old = saved_old;
+    Ions_Move_Basic::trust_radius = saved_radius;
+    BFGS_Basic::relax_bfgs_w1 = saved_w1;
+    BFGS_Basic::relax_bfgs_w2 = saved_w2;
+}
+
+TEST_F(IonsMoveBFGSTest, BacktrackingResetLimitsNewDirectionByInitialRadius)
+{
+    const double saved_min = Ions_Move_Basic::relax_bfgs_rmin;
+    const double saved_init = Ions_Move_Basic::relax_bfgs_init;
+    const double saved_old = Ions_Move_Basic::trust_radius_old;
+    const double saved_radius = Ions_Move_Basic::trust_radius;
+    Ions_Move_Basic::dim = 1;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
+    Ions_Move_Basic::relax_bfgs_init = 0.3;
+    Ions_Move_Basic::trust_radius_old = 1e-6;
+    bfgs.allocate();
+    const double lat0 = 1.0;
+    const int istep = 1;
+    const std::string out_level = "m";
+    const std::string log_path = testing::TempDir() + "bfgs_backtracking_reset.log";
+    std::ofstream ofs(log_path);
+
+    for (const double gradient : {8e-6, 0.6})
+    {
+        std::vector<double> etot_info = {1.0, 0.9};
+        bfgs.get_grad_p()[0] = gradient;
+        bfgs.get_grad()[0] = -gradient;
+        bfgs.get_pos_p()[0] = 0.0;
+        bfgs.get_move_p()[0] = -1e-6;
+        bfgs.get_tr_min_hit() = false;
+        bfgs.bfgs_routine_for_testing(
+            lat0, istep, update_iter, ofs, etot_info, out_level, criteria.test_relax_method);
+        const double expected_radius = std::min(0.3, gradient);
+        EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, expected_radius);
+        EXPECT_NEAR(bfgs.get_move()[0], -expected_radius, 1e-15);
+        EXPECT_DOUBLE_EQ(bfgs.get_grad()[0], gradient);
+        EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(0, 0), 1.0);
+        EXPECT_DOUBLE_EQ(etot_info[0], 0.9);
+        EXPECT_TRUE(bfgs.get_tr_min_hit());
+    }
+
+    ofs.close();
+    std::remove(log_path.c_str());
+    Ions_Move_Basic::relax_bfgs_rmin = saved_min;
+    Ions_Move_Basic::relax_bfgs_init = saved_init;
+    Ions_Move_Basic::trust_radius_old = saved_old;
+    Ions_Move_Basic::trust_radius = saved_radius;
+}
+
 // Test the bfgs_routine() function case 1
 TEST_F(IonsMoveBFGSTest, BfgsRoutineCase1)
 {
@@ -303,6 +400,8 @@ TEST_F(IonsMoveBFGSTest, BfgsRoutineCase1)
     const int istep = 1;
     std::vector<double> etot_info = {1.0, 0.9, 0.1};
     Ions_Move_Basic::relax_bfgs_rmin = 1.0;
+    const double saved_init = Ions_Move_Basic::relax_bfgs_init;
+    Ions_Move_Basic::relax_bfgs_init = 1.0;
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
     {
         bfgs.get_move_p()[i] = 0.0;
@@ -342,6 +441,7 @@ TEST_F(IonsMoveBFGSTest, BfgsRoutineCase1)
     EXPECT_NEAR(bfgs.get_move()[3], -0.40451991747794525, 1e-12);
     EXPECT_NEAR(bfgs.get_move()[4], -0.5393598899705937, 1e-12);
     EXPECT_NEAR(bfgs.get_move()[5], -0.67419986246324215, 1e-12);
+    Ions_Move_Basic::relax_bfgs_init = saved_init;
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
     {
         EXPECT_DOUBLE_EQ(bfgs.get_pos()[i], i);

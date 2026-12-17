@@ -323,7 +323,7 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
         ModuleBase::GlobalFunc::OUT(ofs, "Trust_radius (Bohr)", trust_radius);
     }
 
-    if (trust_radius < relax_bfgs_rmin)
+    if (trust_radius < relax_bfgs_rmin && norm_move >= relax_bfgs_rmin)
     {
         // the history should be reset, we got trapped
         if (tr_min_hit)
@@ -338,7 +338,9 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
         {
             move[i] = -grad[i];
         }
-        trust_radius = relax_bfgs_rmin;
+        norm_move = dot_func(move.data(), move.data(), dim);
+        norm_move = std::sqrt(norm_move);
+        trust_radius = std::min(relax_bfgs_rmin, norm_move);
         tr_min_hit = true;
     }
     else

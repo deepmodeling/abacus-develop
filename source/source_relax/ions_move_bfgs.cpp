@@ -240,7 +240,9 @@ void Ions_Move_BFGS::bfgs_routine(
                 this->move[i] = -grad[i];
             }
 
-            trust_radius = relax_bfgs_rmin;
+            double norm_move = dot_func(move.data(), move.data(), dim);
+            norm_move = std::sqrt(norm_move);
+            trust_radius = std::min(relax_bfgs_init, norm_move);
             tr_min_hit = true;
         }
         else if (trust_radius >= relax_bfgs_rmin)
