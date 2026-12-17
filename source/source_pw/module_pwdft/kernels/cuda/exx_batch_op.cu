@@ -172,6 +172,59 @@ static inline int nblocks(const long long n)
 }
 
 template <typename T>
+static void exx_conjugate_source_gpu(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    T *data)
+{
+    using FPTYPE = typename T::value_type;
+    const long long n = static_cast<long long>(nx) * ny * nplane;
+    const int num_blocks = nblocks(n);
+    thrust::complex<FPTYPE> *ptr = reinterpret_cast<thrust::complex<FPTYPE> *>(data);
+    conjugate_source_kernel<FPTYPE><<<num_blocks, THREADS_PER_BLOCK>>>(
+        n, ny, nz, nplane, startz, nx, shift_x, shift_y, shift_z, ptr);
+    CHECK_LAST_CUDA_ERROR("conjugate_source_kernel");
+}
+
+template <>
+void exx_conjugate_source<std::complex<double>, base_device::DEVICE_GPU>(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    std::complex<double> *data)
+{
+    exx_conjugate_source_gpu<std::complex<double>>(
+        nx, ny, nz, nplane, startz, shift_x, shift_y, shift_z, data);
+}
+
+template <>
+void exx_conjugate_source<std::complex<float>, base_device::DEVICE_GPU>(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    std::complex<float> *data)
+{
+    exx_conjugate_source_gpu<std::complex<float>>(
+        nx, ny, nz, nplane, startz, shift_x, shift_y, shift_z, data);
+}
+
+template <typename T>
 static void exx_batch_scatter_wfc_gpu(
     const int nbands,
     const int npwk,
@@ -209,17 +262,6 @@ static void exx_batch_gather_accum_gpu(
 // DEVICE_GPU explicit specializations of the API declared in exx_batch_op.h,
 // forwarding to the CUDA implementations above.
 #define EXX_BATCH_GPU_SPEC(T, Real)                                                                                    \
-    template <>                                                                                                        \
-    void exx_conjugate_source<T, base_device::DEVICE_GPU>(                                                             \
-        const int nx, const int ny, const int nz, const int nplane, const int startz, const int shift_x,               \
-        const int shift_y, const int shift_z, T *data)                                                                 \
-    {                                                                                                                  \
-        const long long n = static_cast<long long>(nx) * ny * nplane;                                                  \
-        conjugate_source_kernel<Real><<<nblocks(n), THREADS_PER_BLOCK>>>(                                              \
-            n, ny, nz, nplane, startz, nx, shift_x, shift_y, shift_z,                                                  \
-            reinterpret_cast<thrust::complex<Real> *>(data));                                                          \
-        CHECK_LAST_CUDA_ERROR("conjugate_source_kernel");                                                              \
-    }                                                                                                                  \
     template <>                                                                                                        \
     void exx_expand_pot<Real, base_device::DEVICE_GPU>(                                                                \
         const int npw, const int *map, const Real *pot, const Real scale, Real *box)                                   \

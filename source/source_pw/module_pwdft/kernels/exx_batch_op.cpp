@@ -123,6 +123,17 @@ void exx_conjugate_source(
     }
 }
 
+template void exx_conjugate_source<std::complex<double>, base_device::DEVICE_CPU>(
+    int, int, int, int, int, int, int, int, std::complex<double> *);
+template void exx_conjugate_source<std::complex<float>, base_device::DEVICE_CPU>(
+    int, int, int, int, int, int, int, int, std::complex<float> *);
+#if !defined(__CUDA)
+template void exx_conjugate_source<std::complex<double>, base_device::DEVICE_GPU>(
+    int, int, int, int, int, int, int, int, std::complex<double> *);
+template void exx_conjugate_source<std::complex<float>, base_device::DEVICE_GPU>(
+    int, int, int, int, int, int, int, int, std::complex<float> *);
+#endif
+
 template <typename Real, typename Device>
 void exx_expand_pot(
     const int npw,
@@ -182,7 +193,6 @@ void exx_batch_scatter_wfc(
 }
 
 #define EXX_BATCH_INSTANTIATE(T, Real, DEV)                                                                            \
-    template void exx_conjugate_source<T, DEV>(int, int, int, int, int, int, int, int, T *);                           \
     template void exx_expand_pot<Real, DEV>(int, const int *, const Real *, Real, Real *);                             \
     template void exx_batch_gather_accum<T, Real, DEV>(int, int, int, const int *, const T *, Real, T *, int);         \
     template void exx_batch_scatter_wfc<T, DEV>(int, int, int, const int *, const T *, int, T *);
