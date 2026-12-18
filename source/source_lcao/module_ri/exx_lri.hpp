@@ -122,6 +122,15 @@ void Exx_LRI<Tdata>::refresh_coulomb(
     ModuleBase::TITLE("Exx_LRI", "refresh_coulomb");
     ModuleBase::timer::start("Exx_LRI", "refresh_coulomb");
     ion_signature_.clear();
+    rebuild_coulomb(ucell, orb, settings, use_gpu);
+    this->coulomb_settings = settings;
+    ModuleBase::timer::end("Exx_LRI", "refresh_coulomb");
+}
+
+template<typename Tdata>
+void Exx_LRI<Tdata>::rebuild_coulomb(const UnitCell& ucell, const LCAO_Orbitals& orb,
+                                     const CoulombSettings& settings, bool use_gpu)
+{
 #ifdef __MPI
     const Parallel_Common::SharedMemoryContext sharing(this->mpi_comm);
 #else
@@ -177,9 +186,6 @@ void Exx_LRI<Tdata>::refresh_coulomb(
                             this->info.kmesh_times, evq_abfs_Lmax);
         }
     }
-    this->coulomb_settings = settings;
-
-    ModuleBase::timer::end("Exx_LRI", "refresh_coulomb");
 }
 
 template <typename Tdata>
@@ -258,10 +264,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
                                   const bool write_cv)
 {
     const Input_para& input = PARAM.inp;
-    std::vector<double> signature = ExxLriDetail::ion_signature(ucell, *p_kv, input.nspin,
-                                                               input.cal_force, input.cal_stress);
     const bool unfolded_td = this->info.unfold_hybrid_images && input.esolver_type == "tddft";
-    signature.push_back(unfolded_td);
+    std::vector<double> signature = ExxLriDetail::ion_signature(ucell, *p_kv, input.nspin,
+                                                               input.cal_force, input.cal_stress, unfolded_td);
     // Fixed-ion RT-TDDFT steps reuse the same distributed integrals exactly.
     // Writing CVs needs the original maps which are released after distribution.
     int reuse = !geometry_exposed_ && !write_cv && signature == ion_signature_;

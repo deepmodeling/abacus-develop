@@ -28,6 +28,17 @@ if(ENABLE_LCAO)
   target_compile_options(MODULE_RI_exx_workspace PRIVATE -ffunction-sections
                                                          -fdata-sections)
   target_link_options(MODULE_RI_exx_workspace PRIVATE -Wl,--gc-sections)
+  addtest(
+    TARGET MODULE_RI_ion_cache
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_ion_cache.cpp ../exx_lri_detail.cpp ../lri_cv.cpp
+            ../../../source_basis/module_ao/orb_atomic_lm.cpp
+            ../../../source_cell/test/support/mock_unitcell.cpp
+            ../../../source_cell/magnetism.cpp ../../../source_cell/atom_spec.cpp
+            ../../../source_cell/atom_pseudo.cpp ../../../source_cell/pseudo.cpp)
+  target_compile_options(MODULE_RI_ion_cache PRIVATE -ffunction-sections
+                                                    -fdata-sections)
+  target_link_options(MODULE_RI_ion_cache PRIVATE -Wl,--gc-sections)
 endif()
 addtest(
   TARGET MODULE_RI_dm_mixing_test

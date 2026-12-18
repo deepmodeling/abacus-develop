@@ -167,6 +167,9 @@ public:
     const std::array<int, 3>& hybrid_images_period() const { return hybrid_images_period_; }
 
 private:
+    friend class IonCacheTest;
+    void rebuild_coulomb(const UnitCell& ucell, const LCAO_Orbitals& orb,
+                         const CoulombSettings& settings, bool use_gpu);
     // The RI thresholds, radial mesh, real/complex and unfolded-image modes
     // are fixed for this instance. Basis/kernel initialization invalidates the snapshot.
     const Exx_Info_RI info;

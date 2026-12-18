@@ -18,12 +18,12 @@ namespace ExxLriDetail
 {
 
 std::vector<double> ion_signature(const UnitCell& ucell, const K_Vectors& kv, int nspin,
-                                  bool calculate_force, bool calculate_stress)
+                                  bool calculate_force, bool calculate_stress, bool unfolded_td)
 {
     const ModuleBase::Matrix3& lat = ucell.latvec;
     std::vector<double> values{ucell.lat0, ucell.omega, lat.e11, lat.e12, lat.e13,
                                lat.e21, lat.e22, lat.e23, lat.e31, lat.e32, lat.e33,
-                               double(nspin), double(calculate_force), double(calculate_stress),
+                               double(nspin), double(calculate_force), double(calculate_stress), double(unfolded_td),
                                double(kv.nmp[0]), double(kv.nmp[1]), double(kv.nmp[2]), double(ucell.nat)};
     const std::size_t size = values.size() + 4 * ucell.nat + 3 * kv.kvec_c_full.size();
     values.reserve(size);
