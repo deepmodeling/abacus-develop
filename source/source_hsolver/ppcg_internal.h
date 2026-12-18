@@ -29,30 +29,10 @@ enum
 };
 #endif
 
-} // namespace
-} // namespace hsolver
-
-namespace hsolver
-{
-namespace
-{
-
-template <typename Value>
-void reduce_pool_values(Value &value)
-{
-    Parallel_Reduce::reduce_pool(value);
-}
-
-template <typename Value>
-void reduce_pool_values(Value *value, const int n)
-{
-    Parallel_Reduce::reduce_pool(value, n);
-}
-
 inline bool all_pool_operations_succeeded(const bool local_success)
 {
     int failure_count = local_success ? 0 : 1;
-    reduce_pool_values(&failure_count, 1);
+    Parallel_Reduce::reduce_pool(&failure_count, 1);
     return failure_count == 0;
 }
 
@@ -73,7 +53,7 @@ Real max_generalized_residual(
     PPCGVectorOps<T, Device>::residual(n_dim, ld, ncol, hpsi, spsi, values.data(), residual.data());
     std::vector<double> nrm2_all(ncol, 0.0);
     PPCGVectorOps<T, Device>::column_products(n_dim, ld, ncol, residual.data(), residual.data(), nrm2_all.data());
-    reduce_pool_values(nrm2_all.data(), ncol);
+    Parallel_Reduce::reduce_pool(nrm2_all.data(), ncol);
     Real max_res = 0;
     for (int j = 0; j < ncol; ++j)
     {
@@ -122,14 +102,6 @@ typename PPCGWorkspaceType<T, Device>::type upload_values(const T *values, const
     return result;
 }
 
-} // anonymous namespace
-} // namespace hsolver
-
-namespace hsolver
-{
-namespace
-{
-
 template <typename Scalar>
 struct HermitianLapack
 {
@@ -147,14 +119,6 @@ struct HermitianLapack
         std::copy(eigenvectors.begin(), eigenvectors.end(), a);
     }
 };
-
-} // anonymous namespace
-} // namespace hsolver
-
-namespace hsolver
-{
-namespace
-{
 
 inline bool ppcg_contiguous_cols(const std::vector<int> &cols, int &first)
 {
@@ -174,8 +138,7 @@ inline bool ppcg_contiguous_cols(const std::vector<int> &cols, int &first)
     return true;
 }
 
-} // anonymous namespace
-
+} // namespace
 } // namespace hsolver
 
 #endif

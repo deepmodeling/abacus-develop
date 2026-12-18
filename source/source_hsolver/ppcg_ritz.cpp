@@ -100,7 +100,7 @@ void DiagoPPCG<T, Device>::update_one_block(
     double *new_norms = norms.data() + direction_count;
     PPCGVectorOps<T, Device>::column_products(
         n_dim_, ld_psi_, l, subspace.p_new.data(), subspace.p_new.data(), new_norms);
-    reduce_pool_values(norms.data(), dim);
+    Parallel_Reduce::reduce_pool(norms.data(), dim);
     std::vector<int> refresh;
     for (int column = 0; column < l; ++column)
     {
@@ -197,10 +197,6 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
             'N', 'N', n_dim_, n_band_, n_band_, &one, hw_.data(), ld_psi_, device_coeff.data(), n_band_, &zero,
             hpsi_.data(), ld_psi_);
 
-        for (int j = 0; j < n_band_; ++j)
-        {
-            eigenvalue[j] = rr_eval_[j];
-        }
         // Keep each conjugate direction attached to the same Ritz column
         // when the global solve mixes or permutes the retained states.
         const std::function<void(Workspace &)> rotate_direction = [&](Workspace &values)
@@ -215,15 +211,7 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
         rotate_direction(sp_);
         rotate_direction(hp_);
     }
-    else
-    {
-        // No rotation: just update eigenvalues with Rayleigh quotients.
-        for (int j = 0; j < n_band_; ++j)
-        {
-            eigenvalue[j] = rr_eval_[j];
-        }
-    }
-
+    std::copy_n(rr_eval_.data(), n_band_, eigenvalue);
     compute_eigenpair_residual(eigenvalue);
 
     if (sygvd_ok)
@@ -263,13 +251,7 @@ bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
     {
         return false;
     }
-    for (int j = 0; j < n_band_; ++j)
-    {
-        for (int i = j + 1; i < n_band_; ++i)
-        {
-            rr_ssub_[i + j * n_band_] = T(0);
-        }
-    }
+    container::kernels::set_matrix<T, container::DEVICE_CPU>()('L', rr_ssub_.data(), n_band_);
     // X^H SX = R^H R. Right multiplication by the upper triangular R^{-1}
     // keeps a previously locked prefix independent of the active columns.
     const int coefficient_count = n_band_ * n_band_;

@@ -118,7 +118,7 @@ void DiagoPPCG<T, Device>::project_search_directions(
     double *projected_norms = norms.data() + n_band_;
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, n_band_, p_.data(), p_.data(), projected_norms);
     const int norm_count = int(norms.size());
-    reduce_pool_values(norms.data(), norm_count);
+    Parallel_Reduce::reduce_pool(norms.data(), norm_count);
     std::vector<int> refresh_cols;
     for (int j = 0; j < nactive; ++j)
     {
@@ -167,7 +167,7 @@ void DiagoPPCG<T, Device>::scale_to_unit_snorm(
     const Real minimum_snorm = Real(1.0e-15);
     std::vector<double> inverse_snorm(ncols, 0.0);
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncols, x.data(), sx.data(), inverse_snorm.data());
-    reduce_pool_values(inverse_snorm.data(), ncols);
+    Parallel_Reduce::reduce_pool(inverse_snorm.data(), ncols);
     for (int j = 0; j < ncols; ++j)
     {
         const Real snorm = std::sqrt(std::max(Real(inverse_snorm[j]), squared_snorm_floor));
@@ -206,14 +206,9 @@ void DiagoPPCG<T, Device>::insert_startup_gram_block(
     std::vector<T> &workspace) const
 {
     gram(left, right, row_count, column_count, workspace, row_count);
-    for (int j = 0; j < column_count; ++j)
-    {
-        for (int i = 0; i < row_count; ++i)
-        {
-            const int matrix_index = row_offset + i + (column_offset + j) * matrix_dim;
-            matrix[matrix_index] = workspace[i + j * row_count];
-        }
-    }
+    T *destination = matrix.data() + row_offset + column_offset * matrix_dim;
+    ModuleBase::matrixCopy<T, base_device::DEVICE_CPU>()(
+        column_count, row_count, workspace.data(), row_count, destination, matrix_dim);
 }
 
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_against(

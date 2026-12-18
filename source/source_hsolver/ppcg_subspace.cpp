@@ -238,28 +238,14 @@ int DiagoPPCG<T, Device>::solve_small_generalized(const int dim, const int nstat
             ModuleBase::gemm_op<T, base_device::DEVICE_CPU>()(
                 'C', 'N', retained_dim, retained_dim, dim, &one, retained_basis.data(), dim,
                 projected_hamiltonian.data(), dim, &zero, reduced_hamiltonian.data(), retained_dim);
-            for (int j = 0; j < retained_dim; ++j)
-            {
-                const Real diagonal_value = std::real(reduced_hamiltonian[j + j * retained_dim]);
-                reduced_hamiltonian[j + j * retained_dim] = T(diagonal_value, Real(0));
-                for (int i = 0; i < j; ++i)
-                {
-                    const T value = Real(0.5) * (reduced_hamiltonian[i + j * retained_dim] +
-                                                    std::conj(reduced_hamiltonian[j + i * retained_dim]));
-                    reduced_hamiltonian[i + j * retained_dim] = value;
-                    reduced_hamiltonian[j + i * retained_dim] = std::conj(value);
-                }
-            }
+            hermitize_projected(reduced_hamiltonian, retained_dim);
 
             std::vector<Real> reduced_eigenvalues(retained_dim);
             container::kernels::lapack_heevd<T, container::DEVICE_CPU>()(
                 retained_dim, reduced_hamiltonian.data(), retained_dim, reduced_eigenvalues.data());
 
             std::fill(subspace.k.begin(), subspace.k.end(), T(0));
-            for (int state = 0; state < retained_dim; ++state)
-            {
-                subspace.eval[state] = reduced_eigenvalues[state];
-            }
+            std::copy_n(reduced_eigenvalues.data(), retained_dim, subspace.eval.data());
             ModuleBase::gemm_op<T, base_device::DEVICE_CPU>()(
                 'N', 'N', dim, retained_dim, retained_dim, &one, retained_basis.data(), dim, reduced_hamiltonian.data(),
                 retained_dim, &zero, subspace.k.data(), dim);

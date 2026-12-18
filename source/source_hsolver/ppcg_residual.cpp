@@ -13,7 +13,7 @@ void DiagoPPCG<T, Device>::lock_epairs(
     std::vector<double> nrm2_all(n_band_, 0.0);
     PPCGVectorOps<T, Device>::column_products(
         n_dim_, ld_psi_, n_band_, residual.data(), residual.data(), nrm2_all.data());
-    reduce_pool_values(nrm2_all.data(), n_band_);
+    Parallel_Reduce::reduce_pool(nrm2_all.data(), n_band_);
     bool found_unconverged = false;
     max_residual_ = Real(0);
     for (int j = 0; j < n_band_; ++j)
@@ -53,7 +53,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     const int sz = ld_psi_ * ncol;
     std::vector<double> old_norms(ncol, 0);
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncol, w_.data(), w_.data(), old_norms.data());
-    reduce_pool_values(old_norms.data(), ncol);
+    Parallel_Reduce::reduce_pool(old_norms.data(), ncol);
     int selected = -1;
     double largest_relative_residual = 1.0;
     for (int band = 0; band < ncol; ++band)
@@ -91,7 +91,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
         PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncol, w_.data(), spsi_.data(), value_moments.data());
         PPCGVectorOps<T, Device>::column_products(
             n_dim_, ld_psi_, ncol, spsi_.data(), spsi_.data(), value_overlap_norms);
-        reduce_pool_values(value_moments.data(), value_moment_count);
+        Parallel_Reduce::reduce_pool(value_moments.data(), value_moment_count);
         const double value_overlap_norm = value_overlap_norms[selected];
         if (value_overlap_norm > 0.0 && std::isfinite(value_overlap_norm))
         {
@@ -107,7 +107,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
                 std::vector<double> value_residual_norms(ncol, 0.0);
                 PPCGVectorOps<T, Device>::column_products(
                     n_dim_, ld_psi_, ncol, w_.data(), w_.data(), value_residual_norms.data());
-                reduce_pool_values(value_residual_norms.data(), ncol);
+                Parallel_Reduce::reduce_pool(value_residual_norms.data(), ncol);
                 if (std::isfinite(value_residual_norms[selected]) &&
                     value_residual_norms[selected] < old_norms[selected])
                 {
@@ -142,7 +142,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncol, w_.data(), spsi_.data(), residual_overlaps);
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncol, response.data(), spsi_.data(), response_overlaps);
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncol, spsi_.data(), spsi_.data(), overlap_norms);
-    reduce_pool_values(moments.data(), moment_count);
+    Parallel_Reduce::reduce_pool(moments.data(), moment_count);
     std::vector<double> steps(ncol, 0);
     const double ss = overlap_norms[selected];
     const double vs = response_overlaps[selected];
@@ -188,7 +188,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
         n_dim_, ld_psi_, ncol, spsi_.data(), response.data(), candidate_residual_overlaps);
     PPCGVectorOps<T, Device>::column_products(
         n_dim_, ld_psi_, ncol, spsi_.data(), spsi_.data(), candidate_overlap_norms);
-    reduce_pool_values(normalization.data(), normalization_count);
+    Parallel_Reduce::reduce_pool(normalization.data(), normalization_count);
     std::vector<double> scales(ncol, 1);
     const double snorm = state_norms[selected];
     const double overlap_image_norm = candidate_overlap_norms[selected];
@@ -209,7 +209,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     compute_eigenpair_residual(eigenvalue_in);
     std::vector<double> new_norms(ncol, 0);
     PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncol, w_.data(), w_.data(), new_norms.data());
-    reduce_pool_values(new_norms.data(), ncol);
+    Parallel_Reduce::reduce_pool(new_norms.data(), ncol);
     bool ordered = true;
     if (selected > 0)
     {

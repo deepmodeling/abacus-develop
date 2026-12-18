@@ -61,7 +61,7 @@ void DiagoPPCG<T, Device>::project_candidate_complement(
     PPCGVectorOps<T, Device>::column_products(
         n_dim_, ld_psi_, count, candidates.vectors.data(), candidates.vectors.data(), projected_norms);
     const int norm_count = int(norms.size());
-    reduce_pool_values(norms.data(), norm_count);
+    Parallel_Reduce::reduce_pool(norms.data(), norm_count);
     const Real precision_floor = Real(10) * std::numeric_limits<Real>::epsilon();
     const Real minimum_retained_norm_ratio = Real(1.0e-8);
     const Real rank_threshold = std::max(minimum_retained_norm_ratio, precision_floor);
@@ -150,7 +150,7 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     PPCGVectorOps<T, Device>::column_products(
         n_dim_, ld_psi_, count, candidates.vectors.data(), candidates.hvectors.data(), energies);
     const int moment_count = int(moments.size());
-    reduce_pool_values(moments.data(), moment_count);
+    Parallel_Reduce::reduce_pool(moments.data(), moment_count);
     const Real scale = std::max(Real(1), std::abs(upper_bound));
     const Real margin = Real(32) * std::numeric_limits<Real>::epsilon() * scale;
     std::vector<int> competing;

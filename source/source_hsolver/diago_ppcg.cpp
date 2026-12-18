@@ -112,7 +112,7 @@ double DiagoPPCG<T, Device>::diag(
             std::vector<double> residual_norms(ncol, 0.0);
             PPCGVectorOps<T, Device>::column_products(
                 n_dim_, ld_psi_, ncol, w_.data(), w_.data(), residual_norms.data());
-            reduce_pool_values(residual_norms.data(), ncol);
+            Parallel_Reduce::reduce_pool(residual_norms.data(), ncol);
             near_band_thresholds = true;
             for (int band = 0; band < ncol; ++band)
             {

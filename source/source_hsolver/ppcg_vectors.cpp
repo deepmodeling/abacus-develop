@@ -148,14 +148,6 @@ void DiagoPPCG<T, Device>::apply_s(
 }
 
 template <typename T, typename Device>
-typename DiagoPPCG<T, Device>::Real DiagoPPCG<T, Device>::gamma_dot(const T *x, const T *y) const
-{
-    Real result = ModuleBase::dot_real_op<T, Device>()(n_dim_, x, y, false);
-    reduce_pool_values(result);
-    return result;
-}
-
-template <typename T, typename Device>
 void DiagoPPCG<T, Device>::gram(
     const T *mat_a,
     const T *mat_b,
@@ -173,7 +165,7 @@ void DiagoPPCG<T, Device>::gram(
         'C', 'N', ncol_a, ncol_b, n_dim_, &one, mat_a, ld_psi_, mat_b, ld_psi_, &zero, projected.data(), ld_out);
     base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(
         out.data(), projected.data(), reduction_count);
-    reduce_pool_values(out.data(), reduction_count);
+    Parallel_Reduce::reduce_pool(out.data(), reduction_count);
 }
 
 template <typename T, typename Device>
@@ -268,8 +260,6 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::apply_s(
     std::complex<float> *psi_in,
     std::complex<float> *spsi_out,
     int ncol) const;
-template float DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::gamma_dot(
-    const std::complex<float> *x, const std::complex<float> *y) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::gram(
     const std::complex<float> *mat_a,
     const std::complex<float> *mat_b,
@@ -303,8 +293,6 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::apply_s(
     std::complex<double> *psi_in,
     std::complex<double> *spsi_out,
     int ncol) const;
-template double DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::gamma_dot(
-    const std::complex<double> *x, const std::complex<double> *y) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::gram(
     const std::complex<double> *mat_a,
     const std::complex<double> *mat_b,
@@ -339,8 +327,6 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::apply_s(
     std::complex<float> *psi_in,
     std::complex<float> *spsi_out,
     int ncol) const;
-template float DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::gamma_dot(
-    const std::complex<float> *x, const std::complex<float> *y) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::gram(
     const std::complex<float> *mat_a,
     const std::complex<float> *mat_b,
@@ -374,8 +360,6 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::apply_s(
     std::complex<double> *psi_in,
     std::complex<double> *spsi_out,
     int ncol) const;
-template double DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::gamma_dot(
-    const std::complex<double> *x, const std::complex<double> *y) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::gram(
     const std::complex<double> *mat_a,
     const std::complex<double> *mat_b,

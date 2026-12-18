@@ -2,10 +2,10 @@
 #define DIAGO_PPCG_H
 
 #include "ppcg_workspace.h"
+#include "source_base/macros.h"
 #include "source_base/module_device/types.h"
 
 #include <complex>
-#include <type_traits>
 #include <vector>
 
 namespace hsolver
@@ -41,7 +41,7 @@ class DiagoPPCG
     // -------------------------------------------------------------------------
     // Type aliases
     // -------------------------------------------------------------------------
-    using Real = typename std::conditional<std::is_same<T, std::complex<double>>::value, double, float>::type;
+    using Real = typename GetTypeReal<T>::type;
 
     using Workspace = typename PPCGWorkspaceType<T, Device>::type;
 
@@ -128,8 +128,6 @@ class DiagoPPCG
     // -------------------------------------------------------------------------
     // Internal helpers
     // -------------------------------------------------------------------------
-    static int idx(int row, int col, int ld) { return row + col * ld; }
-
     void validate_input(
         const T *psi_in,
         const Real *eigenvalue_in,
@@ -147,9 +145,6 @@ class DiagoPPCG
         T *psi_in,
         T *spsi_out,
         int ncol) const;
-
-    // Inner product <x|y> (real part only).
-    Real gamma_dot(const T *x, const T *y) const;
 
     // Gram matrix: out[i, j] = <a_i | b_j>.
     void gram(
