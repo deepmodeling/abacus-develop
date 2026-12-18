@@ -104,7 +104,7 @@ namespace LR
         std::complex<double>* CoXT)
     {
         char transa = 'N';
-        char transb = 'T';
+        char transb = 'C';
         const std::complex<double> alpha(1.0, 0.0);
         const std::complex<double> beta(0.0, 0.0);
         BlasConnector::gemm_cm(transa,
@@ -199,7 +199,7 @@ namespace LR
             const int start = iks * nocc * nvirt;
             // 1. C_virt * X
             CvX(c.get_pointer(), X_istate + start, naos, nocc, nvirt, cvx.data<T>());
-            // 2. C_occ * X^T
+            // 2. C_occ * X^H
             CoXT(c.get_pointer(), X_istate + start, naos, nocc, nvirt, coxt.data<T>());
             // 3. cvx*cvx^H - coxt*coxt^H
             AAT(cvx.data<T>(), naos, nocc, dm_diff[iks].data<T>(), false, renorm_k ? (T)(1.0 / (double)nk) : (T)1.0);
@@ -251,11 +251,13 @@ namespace LR
                                                      * X_istate[start + i * nvirt + b];
                                 dm_diff[iks].data<T>()[nu * naos + mu] += virtual_mu * get_conj(virtual_nu);
                             }
-                            const T occupied_mu = c.get_pointer()[i * naos + mu] * X_istate[start + i * nvirt + a];
+                            const T occupied_mu = c.get_pointer()[i * naos + mu]
+                                                  * get_conj(X_istate[start + i * nvirt + a]);
                             for (int j = 0; j < nocc; ++j)
                             {
-                                const T occupied_nu = c.get_pointer()[j * naos + nu] * X_istate[start + j * nvirt + a];
-                                dm_diff[iks].data<T>()[nu * naos + mu] -= occupied_mu * get_conj(occupied_nu);
+                                const T occupied_nu_conj = get_conj(c.get_pointer()[j * naos + nu])
+                                                           * X_istate[start + j * nvirt + a];
+                                dm_diff[iks].data<T>()[nu * naos + mu] -= occupied_mu * occupied_nu_conj;
                             }
                         }
                     if (renorm_k)

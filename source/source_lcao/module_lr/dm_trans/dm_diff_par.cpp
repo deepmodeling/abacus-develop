@@ -131,7 +131,7 @@ namespace LR
     {
         const int i1 = 1;
         char transa = 'N';
-        char transb = 'T';
+        char transb = 'C';
         const std::complex<double> alpha(1.0, 0.0);
         const std::complex<double> beta(0.0, 0.0);
         ScalapackConnector::gemm(transa,
@@ -261,13 +261,13 @@ namespace LR
             const int start = iks * px.size();
             // 1. C_virt * X
             CvX(c.get_pointer(), pc, x_data + start, px, naos, nocc, nvirt, cvx.data<T>(), pcx);
-            // 2. C_occ * X^T
+            // 2. C_occ * X^H
             CoXT(c.get_pointer(), pc, x_data + start, px, naos, nocc, nvirt, coxt.data<T>(), pcxt);
             // print_colfirst(c.get_pointer(), "c_pblas", naos, nocc + nvirt);
             // print_colfirst(X_istate.get_pointer(), "X_pblas", nvirt, nocc);
             // print_colfirst(cvx.data<T>(), "cvx_pblas", naos, nocc);
             // print_colfirst(coxt.data<T>(), "coxt_pblas", naos, nvirt);
-            // 3. cvx*cvx^T - coxt*coxt^T
+            // 3. cvx*cvx^H - coxt*coxt^H
             AAT(cvx.data<T>(), pcx, naos, nocc, dm_diff[iks].data<T>(), pmat, false, renorm_k ? (T)(1.0 / (double)nk) : (T)1.0);
             // print_colfirst(dm_diff[iks].data<T>(), "dm_diff_1_pblas", naos, naos);
             AAT(coxt.data<T>(), pcxt, naos, nvirt, dm_diff[iks].data<T>(), pmat, true, renorm_k ? (T)(-1.0 / (double)nk) : (T)(-1.0));
