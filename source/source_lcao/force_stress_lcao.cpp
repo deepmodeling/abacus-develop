@@ -33,6 +33,9 @@
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/pulay_fs.h"
 #include "source_lcao/module_rt/force_rt_overlap.h"
+#include "source_lcao/module_rt/td_moving_gauge.h"
+
+#include <cmath>
 
 
 // mohan add 2025-11-04
@@ -306,6 +309,36 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         if(td_stype != 2)
         {
             tmp_overlap.cal_force_stress(isforce, isstress, edmR, parts.foverlap, sparts.soverlap);
+            if (isforce && td_stype == 0 && td_info != nullptr && td_info->moving_gauge() != nullptr)
+            {
+                std::vector<std::vector<double>>* real_dm = nullptr;
+                std::vector<std::vector<std::complex<double>>>* complex_dm = nullptr;
+                assign_dmk_ptr(dmat.dm, real_dm, complex_dm);
+                if (complex_dm == nullptr)
+                {
+                    ModuleBase::WARNING_QUIT("Force_Stress_LCAO", "Moving-basis forces require complex DMK.");
+                }
+                ModuleBase::matrix dynamic(ucell.nat, 3);
+                for (int ik = 0; ik < kv.get_nks(); ++ik)
+                {
+                    p_hamilt->updateHk(ik);
+                    hamilt::MatrixBlock<std::complex<double>> hk;
+                    hamilt::MatrixBlock<std::complex<double>> sk;
+                    p_hamilt->matrix(hk, sk);
+                    td_info->moving_gauge()->add_force_k(
+                        ucell, kv.kvec_d[ik], pv.para_2d(), sk.p, (*complex_dm)[ik].data(), dynamic);
+                }
+                // The ordinary overlap force was already reduced by the operator.
+                Parallel_Reduce::reduce_all(dynamic.c, dynamic.nr * dynamic.nc);
+                for (int i = 0; i < dynamic.nr * dynamic.nc; ++i)
+                {
+                    if (!std::isfinite(dynamic.c[i]))
+                    {
+                        ModuleBase::WARNING_QUIT("Force_Stress_LCAO", "Non-finite moving-basis force.");
+                    }
+                }
+                parts.foverlap += dynamic;
+            }
         }
 
         // Calculate nonlocal force/stress (uses DM)

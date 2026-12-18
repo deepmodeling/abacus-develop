@@ -1,6 +1,7 @@
 #include "evolve_elec.h"
 
 #include "evolve_psi.h"
+#include "td_moving_gauge.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/timer.h"
 #ifdef __CUBLASMP
@@ -38,10 +39,9 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                                     const int propagator,
                                     const bool use_tensor,
                                     const bool use_lapack,
-                                    module_rt::TD_MovingGauge* td_mg,
+                                    const TD_info& td_info,
                                     const UnitCell* ucell,
-                                    const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                    const bool use_td_moving_gauge)
+                                    const std::vector<ModuleBase::Vector3<double>>& kvec_d)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -89,9 +89,13 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
         {
             // Construct the local P_k matrix for moving spatial gauge, CPU only for now
             std::vector<std::complex<double>> P_k_local(matrix_layout.size(), {0.0, 0.0});
-            if (use_td_moving_gauge && td_mg != nullptr)
+            const TD_MovingGauge* td_mg = td_info.moving_gauge();
+            const bool use_td_moving_gauge = td_mg != nullptr;
+            if (use_td_moving_gauge)
             {
-                td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), matrix_layout.size(), matrix_layout.nrloc());
+                const TD_MovingGauge::HybridPhase phase{td_info.endpoint_A(), td_info.get_phase_hybrid()};
+                const TD_MovingGauge::HybridPhase* hybrid = td_info.field().gauge() == 2 ? &phase : nullptr;
+                td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), matrix_layout.size(), matrix_layout.nrloc(), hybrid);
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : matrix_layout.size();

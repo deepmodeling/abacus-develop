@@ -5,8 +5,10 @@
 #include "source_base/global_function.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/tool_quit.h"
 
-#include <iostream>
+#include <string>
+#include <vector>
 
 namespace module_rt
 {
@@ -90,8 +92,6 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                        const std::complex<double>* psi_k_laststep,
                        std::complex<double>* psi_k)
 {
-    // Print message for debugging, should be removed later
-    std::cout << "Entering solve_propagation with moving gauge P_k..." << std::endl;
     // (1) init A, B and compute HPtmp = Htmp + P_k
     std::complex<double>* operator_A = new std::complex<double>[matrix_layout.size()];
     std::complex<double>* operator_B = new std::complex<double>[matrix_layout.size()];
@@ -139,18 +139,22 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                             1,
                              wfc_layout.desc());
 
-    // get ipiv
-    int* ipiv = new int[matrix_layout.size()];
+    std::vector<int> ipiv(matrix_layout.nrloc() + matrix_layout.nb());
     int info = 0;
 
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), ipiv, tmp_b, 1, 1, wfc_layout.desc(), &info);
+    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(),
+                             ipiv.data(), tmp_b, 1, 1, wfc_layout.desc(), &info);
+    if (info != 0)
+    {
+        const std::string message = "Moving-basis propagation failed, PZGESV info=" + std::to_string(info);
+        ModuleBase::WARNING_QUIT("solve_propagation", message);
+    }
 
     //copy solution to psi_k
     BlasConnector::copy(wfc_layout.size(), tmp_b, 1, psi_k, 1);
 
     delete []tmp_b;
-    delete []ipiv;
     delete []operator_A;
     delete []operator_B;
 }

@@ -94,8 +94,6 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     //! Solver-owned TD context for field-dependent LCAO operators and observables.
     TD_info *td_p = nullptr;
 
-    //! Moving spatial gauge for Ehrenfest dynamics, to calculate the correction term arising from the movement of basis
-    bool use_td_moving_gauge = false;
     //! Moving-basis correction matrices, allocated when the moving spatial gauge is enabled.
     std::unique_ptr<module_rt::TD_MovingGauge> td_mg_;
 

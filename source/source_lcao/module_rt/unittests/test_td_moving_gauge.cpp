@@ -1,0 +1,125 @@
+#include "source_lcao/module_rt/td_moving_gauge.h"
+
+#include "source_base/parallel_cell.h"
+#include "source_base/sph_bessel_tf.h"
+#include "source_base/ylm.h"
+#include "source_hamilt/module_hcontainer/unittests/tmp_mocks.h"
+
+#include <gtest/gtest.h>
+
+namespace
+{
+using Complex = std::complex<double>;
+using Vector = ModuleBase::Vector3<double>;
+
+TEST(MovingGauge, TwoCentreForceAndHybridPhase)
+{
+    ModuleBase::Ylm::set_coefficients();
+    const std::string file = "carbon.orb";
+    ModuleBase::SphericalBesselTransformer sbt;
+    RadialCollection orbitals;
+    orbitals.build(1, &file, 'o');
+    orbitals.set_transformer(sbt);
+    const double rmax = 2 * orbitals.rcut_max();
+    const int nr = static_cast<int>(rmax / 0.01) + 1;
+    orbitals.set_uniform_grid(true, nr, rmax, 'i', true);
+    TwoCenterIntegrator integrator;
+    integrator.tabulate(orbitals, orbitals, 'S', nr, rmax);
+
+    // One s orbital on each centre and unequal velocities distinguish bra and ket.
+    Atom atoms[1];
+    UnitCell cell;
+    cell.nat = 2;
+    cell.ntype = 1;
+    cell.namax = 2;
+    cell.atoms = atoms;
+    atoms[0].na = 2;
+    atoms[0].tau = {Vector(), Vector(1.5, 0, 0)};
+    atoms[0].vel = {Vector(0.7, 0, 0), Vector(-0.3, 0, 0)};
+    cell.lat0 = 1;
+    cell.a1 = Vector(3, 0, 0);
+    cell.set_iat2itia();
+    const ModuleBase::Element_Basis_Index::Range range = {{{1, 1}}};
+    const BasisFlattenedIndexing basis(ModuleBase::Element_Basis_Index::construct_index(range), {0, 0}, 1);
+    const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
+    Parallel_Blkcyclic layout;
+    ASSERT_EQ(layout.init(2, 2, 1, world.communicator(), false), 0);
+    hamilt::HContainer<double> sr(basis, layout, nullptr);
+    sr.insert_pair(0, 1);
+    sr.insert_pair(1, 0);
+    module_rt::TD_MovingGauge gauge;
+    gauge.init_DR(&sr, &cell, basis, layout, &integrator, true);
+
+    // S has unit diagonal and off-diagonal s. DMK(0,1) = i*eta.
+    const double s = 0.25;
+    const double eta = 0.4;
+    std::vector<Complex> overlap(layout.size());
+    std::vector<Complex> dmk(layout.size());
+    for (int col = 0; col < layout.ncloc(); ++col)
+    {
+        for (int row = 0; row < layout.nrloc(); ++row)
+        {
+            const int i = layout.irglb(row);
+            const int j = layout.icglb(col);
+            const int index = row + col * layout.nrloc();
+            overlap[index] = i == j ? 1.0 : s;
+            dmk[index] = i == j ? Complex(1, 0) : Complex(0, (j - i) * eta);
+        }
+    }
+    const Vector gamma;
+    ModuleBase::matrix force(2, 3);
+    gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), force);
+    world.sum(force.c, 6);
+    double gradient[3];
+    double hessian[9];
+    integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, atoms[0].tau[1], nullptr, gradient, hessian);
+    // Explicit inverse of the 2x2 overlap gives the BB term. C uses the opposite centre's velocity.
+    const double bb = s * gradient[0] * gradient[0] / (1.0 - s * s);
+    const double scale = 4.0 * eta * (bb + hessian[0]);
+    EXPECT_GT(std::abs(bb), 1e-6);
+    EXPECT_GT(std::abs(hessian[0]), 1e-6);
+    EXPECT_NEAR(force(0, 0), -0.3 * scale, 1e-11);
+    EXPECT_NEAR(force(1, 0), -0.7 * scale, 1e-11);
+    for (const double factor : {-1.0, 0.0})
+    {
+        atoms[0].vel[0].x = 0.7 * factor;
+        atoms[0].vel[1].x = -0.3 * factor;
+        gauge.init_DR(&sr, &cell, basis, layout, &integrator, true);
+        ModuleBase::matrix changed(2, 3);
+        gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), changed);
+        world.sum(changed.c, 6);
+        for (int i = 0; i < 6; ++i)
+        {
+            EXPECT_NEAR(changed.c[i], factor * force.c[i], 1e-11);
+        }
+    }
+
+    // Replace the topology with a single periodic image. Only the ket velocity
+    // enters P, and the hybrid phase multiplies the ordinary Bloch phase once.
+    hamilt::HContainer<double> periodic(basis, layout, nullptr);
+    atoms[0].vel[1].x = -0.3;
+    const ModuleBase::Vector3<int> image(1, 0, 0);
+    periodic.insert_pair(0, 1, image);
+    gauge.init_DR(&periodic, &cell, basis, layout, &integrator, false);
+    const Vector a(0.2, 0, 0);
+    const Complex phase = std::polar(1.0, a.x * cell.a1.x);
+    const std::map<ModuleBase::Vector3<int>, Complex> phases = {{image, phase}};
+    const module_rt::TD_MovingGauge::HybridPhase hybrid{a, phases};
+    const Vector k(0.25, 0, 0);
+    std::vector<Complex> p(layout.size());
+    gauge.get_P_k(&cell, k, p.data(), p.size(), layout.nrloc(), &hybrid);
+    const Vector separation = atoms[0].tau[1] + cell.a1;
+    integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, separation, nullptr, gradient);
+    const Complex expected = -0.6 * gradient[0] * phase;
+    EXPECT_GT(std::abs(expected), 1e-6);
+    for (int col = 0; col < layout.ncloc(); ++col)
+    {
+        for (int row = 0; row < layout.nrloc(); ++row)
+        {
+            const bool pair = layout.irglb(row) == 0 && layout.icglb(col) == 1;
+            const Complex reference = pair ? expected : Complex{};
+            EXPECT_NEAR(std::abs(p[row + col * layout.nrloc()] - reference), 0, 1e-12);
+        }
+    }
+}
+} // namespace

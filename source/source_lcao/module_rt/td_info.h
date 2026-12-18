@@ -12,6 +12,10 @@
 
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
+namespace module_rt
+{
+class TD_MovingGauge;
+}
 
 // Class to store TDDFT infos, mainly for periodic system.
 class TD_info
@@ -21,7 +25,8 @@ class TD_info
             const BasisFlattenedIndexing& basis,
             const Parallel_Blkcyclic& layout,
             const LCAO_Orbitals& orb,
-            const elecstate::TDFieldManager& field_manager);
+            const elecstate::TDFieldManager& field_manager,
+            const module_rt::TD_MovingGauge* moving_gauge);
     ~TD_info();
 
     /// @brief switch to control the output of HR
@@ -38,6 +43,8 @@ class TD_info
 
     /** @brief Read the solver-owned field state without copying or publishing it. */
     const elecstate::TDFieldManager& field() const { return field_manager_; }
+    /// Solver-owned overlap derivatives shared by propagation and force evaluation.
+    const module_rt::TD_MovingGauge* moving_gauge() const { return moving_gauge_; }
 
     const BasisFlattenedIndexing& basis() const { return basis_; }
     const Parallel_Blkcyclic& layout() const { return layout_; }
@@ -95,6 +102,7 @@ class TD_info
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& layout_;
     const elecstate::TDFieldManager& field_manager_;
+    const module_rt::TD_MovingGauge* const moving_gauge_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge
     ModuleBase::Vector3<double> a1, a2, a3;
     double lat0;

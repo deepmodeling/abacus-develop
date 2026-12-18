@@ -2,12 +2,16 @@
 #define TD_MOVING_GAUGE_H
 
 #include "source_base/basis_flattened_indexing.h"
+#include "source_base/matrix.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/vector3.h"
 #include "source_basis/module_nao/two_center_integrator.h"
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
+#include <array>
+#include <complex>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -20,10 +24,18 @@ class TD_MovingGauge
     TD_MovingGauge() = default;
     ~TD_MovingGauge() = default;
 
+    /// Borrow the same endpoint and translation phases as the hybrid Hamiltonian.
+    struct HybridPhase
+    {
+        const ModuleBase::Vector3<double> &a;
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>> &values;
+    };
+
     /**
      * @brief Rebuild the R-space overlap derivatives for the current geometry.
      * Replaces all atom pairs and periodic images with those in sR_template,
      * then evaluates derivatives with respect to the ket atom's Cartesian position.
+     * Request Hessian contractions only for the ordinary-gauge force.
      */
     template <typename T_sR>
     void init_DR(
@@ -31,7 +43,8 @@ class TD_MovingGauge
         const UnitCell *ucell,
         const BasisFlattenedIndexing &basis,
         const Parallel_Blkcyclic &layout,
-        TwoCenterIntegrator *intor);
+        TwoCenterIntegrator *intor,
+        bool need_force);
 
     /**
      * @brief Accumulate Fourier-transformed derivatives in column-major D(k) matrices.
@@ -45,7 +58,8 @@ class TD_MovingGauge
         TK *Dk_x,
         TK *Dk_y,
         TK *Dk_z,
-        int hk_ld) const;
+        int hk_ld,
+        const HybridPhase *hybrid) const;
 
     /**
      * @brief Accumulate the moving spatial gauge correction in P_k.
@@ -57,8 +71,18 @@ class TD_MovingGauge
         const UnitCell *ucell,
         const ModuleBase::Vector3<double> &kvec_d,
         TK *P_k,
-        int matrix_size,
-        int hk_ld) const;
+        std::size_t matrix_size,
+        int hk_ld,
+        const HybridPhase *hybrid) const;
+
+    /// Add this rank's BB and C contributions at one k point, in Ry/bohr.
+    void add_force_k(
+        const UnitCell &ucell,
+        const ModuleBase::Vector3<double> &kvec_d,
+        const Parallel_Blkcyclic &layout,
+        const std::complex<double> *overlap,
+        const std::complex<double> *dmk,
+        ModuleBase::matrix &force) const;
 
   private:
     int nat_ = 0;
@@ -66,6 +90,8 @@ class TD_MovingGauge
     std::vector<std::unique_ptr<hamilt::HContainer<double>>> dr_x_;
     std::vector<std::unique_ptr<hamilt::HContainer<double>>> dr_y_;
     std::vector<std::unique_ptr<hamilt::HContainer<double>>> dr_z_;
+    // The ket atom labels the force; the bra velocity contracts the Hessian.
+    std::array<std::vector<std::unique_ptr<hamilt::HContainer<double>>>, 3> cr_;
 };
 
 } // namespace module_rt

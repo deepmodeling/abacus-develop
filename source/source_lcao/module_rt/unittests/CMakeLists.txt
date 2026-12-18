@@ -1,3 +1,17 @@
+configure_file("${ABACUS_TEST_DIR}/PP_ORB/C_gga_8au_100Ry_2s2p1d.orb"
+               carbon.orb COPYONLY)
+addtest(
+  TARGET MODULE_LCAO_tddft_moving_gauge
+  LIBS parameter base device orb numerical_atomic_orbitals nao_smoothgen
+  SOURCES test_td_moving_gauge.cpp
+          ../td_moving_gauge.cpp
+          ../td_folding.cpp
+          ../../../source_base/test/mpi_test_main.cpp
+          ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+          ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+          ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+          ../../../source_hamilt/module_hcontainer/func_folding.cpp)
+
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 if(USE_CUDA)
   list(APPEND SNAP_PSIBETA_CUDA_TEST_SOURCES

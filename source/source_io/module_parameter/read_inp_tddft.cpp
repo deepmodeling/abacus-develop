@@ -538,6 +538,8 @@ For a nonorthogonal LCAO basis:
 * `2`: Enforced time-reversal symmetry (ETRS), $U(t+\Delta t,t)=\exp\left[-\mathrm{i}S^{-1}H(t+\Delta t)\Delta t/2\right]\exp\left[-\mathrm{i}S^{-1}H(t)\Delta t/2\right]$. Each exponential uses the fourth-order Taylor approximation from method `1` with a half time step.
 * `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly.
 
+For LCAO molecular dynamics with method `3`, `td_stype=0` includes the moving-basis connection in propagation and the velocity-dependent overlap force. With `td_stype=2`, only the propagation connection is added, using the hybrid phase. These paths require MPI, CPU and `nspin=1`.
+
 [NOTE] PW supports methods `0` and `2` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
         item.default_value = "0";
         item.unit = "";
