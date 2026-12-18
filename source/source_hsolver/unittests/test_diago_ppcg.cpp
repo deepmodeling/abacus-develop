@@ -42,6 +42,45 @@ TEST(DiagoPPCG, ReportsUnconvergedAndInvalidFinalStates)
     }
 }
 
+TEST(DiagoPPCG, RejectsCollapsedRitzVectors)
+{
+    const double scale = 1.0 / std::sqrt(2.0);
+    for (const double separation : {0.0, 1.0e-10, 1.0e-8, 1.0e-5})
+    {
+        SCOPED_TRACE(separation);
+        for (const int budget : {0, 50})
+        {
+            SCOPED_TRACE(budget);
+            Problem p(4, 2, 0);
+            const T first(scale, scale);
+            p.psi = {first, 0, 0, 0, first, separation, 0, 0};
+            p.thresholds.assign(p.bands, 1.0e-8);
+            Solver solver(1.0e-8, budget, 2, 1);
+            p.solve(solver);
+
+            // LAPACK may lose the second direction at the precision limit.
+            // Every accepted pair must span the two lowest states.
+            if (budget == 0)
+            {
+                EXPECT_EQ(solver.rayleigh_ritz_count(), 1);
+            }
+            if (budget > 0 && separation == 1.0e-5)
+            {
+                EXPECT_TRUE(solver.converged());
+            }
+            if (solver.converged())
+            {
+                EXPECT_GT(separation, 0.0);
+                p.check(1.01e-8, 1.0e-12);
+            }
+            else
+            {
+                EXPECT_GT(solver.active_band_count(), 0);
+            }
+        }
+    }
+}
+
 namespace ppcg_float_tests
 {
 using T = std::complex<float>;

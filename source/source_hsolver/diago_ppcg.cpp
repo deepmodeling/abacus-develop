@@ -1,4 +1,6 @@
+#include "module_linalg/orthonormal.h"
 #include "ppcg_internal.h"
+
 namespace hsolver
 {
 template <typename T, typename Device>
@@ -48,7 +50,9 @@ double DiagoPPCG<T, Device>::diag(
     int first_active = 0;
     // Initialize with Rayleigh-Ritz.
     bool last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, first_active, ethr_band);
-    const bool needs_startup_global_correction = first_active < ncol && sbsize_ < ncol;
+    // A failed initial solve can leave a rank-deficient basis. Rebuild it
+    // jointly with all residuals before considering discarded directions.
+    const bool needs_startup_global_correction = !last_rr_succeeded || sbsize_ < ncol;
     SmallSubspace subspace;
     bool use_p = false;                               // previous search direction becomes available after
                                                       // the first block update.
@@ -60,8 +64,8 @@ double DiagoPPCG<T, Device>::diag(
         // Near the floating-point cancellation scale, form a reliable
         // residual before using it as a new search direction. This safeguard
         // also covers cancellation in the W/P recurrence, not only in the
-        // explicit projection of P. The final fresh residual remains the
-        // convergence certificate; this scale is not an error bound.
+        // explicit projection of P. Final acceptance checks both the fresh
+        // residual and S-orthonormality independently of this scale.
         Real spectral_scale = Real(1);
         for (int ib = 0; ib < ncol; ++ib)
         {
@@ -306,14 +310,39 @@ double DiagoPPCG<T, Device>::diag(
         }
         ++iter;
     }
-    // Final consistency: ensure H|psi> and S|psi> match the returned vectors,
-    // then classify convergence from those final residuals rather than from a
-    // cached Rayleigh-Ritz state.
-    apply_h(op, psi_in, hpsi_.data(), ncol);
-    apply_s(op, psi_in, spsi_.data(), ncol);
-    compute_eigenpair_residual(eigenvalue_in);
-    const int prefix = converged_prefix(ethr_band);
-    first_active = last_rr_succeeded ? prefix : 0;
+    // A collapsed Ritz vector can have a tiny absolute residual for any
+    // eigenvalue. Check the full overlap with fresh operator images. Allow
+    // up to two improving Ritz corrections within the iteration budget.
+    const int max_repairs = 2;
+    double previous_error = std::numeric_limits<double>::infinity();
+    for (int repairs = 0; repairs <= max_repairs; ++repairs)
+    {
+        apply_h(op, psi_in, hpsi_.data(), ncol);
+        apply_s(op, psi_in, spsi_.data(), ncol);
+        compute_eigenpair_residual(eigenvalue_in);
+        const int prefix = converged_prefix(ethr_band);
+        first_active = last_rr_succeeded ? prefix : 0;
+        if (first_active < ncol)
+        {
+            break;
+        }
+
+        gram(psi_in, spsi_.data(), ncol, ncol, rr_ssub_, ncol);
+        const double error = orth_error(rr_ssub_, ncol);
+        if (error <= orth_tolerance<T>())
+        {
+            break;
+        }
+        first_active = 0;
+        if (repairs == max_repairs || iter > maxiter_ || error >= previous_error)
+        {
+            break;
+        }
+        previous_error = error;
+        last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, first_active, ethr_band);
+        avg_iter += 1.0;
+        ++iter;
+    }
     active_band_count_ = ncol - first_active;
     if (first_active < ncol)
     {
