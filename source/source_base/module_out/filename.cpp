@@ -1,4 +1,3 @@
-#include <cassert>
 #include <set>
 #include "source_base/module_out/filename.h"
 #include "source_base/tool_quit.h"
@@ -45,14 +44,30 @@ std::string filename_output(const std::string& directory, const std::string& pro
     {
         ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "component should be empty, re or im");
     }
-    assert(nspin > 0);
-    assert(nkstot > 0);
-    assert(ik_local >= -1);
+    if (nspin <= 0)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "nspin should be positive");
+    }
+    if (nkstot <= 0)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "nkstot should be positive");
+    }
+    if (ik_local < -1)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "ik_local should not be less than -1");
+    }
     if (ik_local >= 0)
     {
-        // mohan update 2025.05.07, if KPAR>1, "<" works
-        assert(ik2iktot.size() <= static_cast<size_t>(nkstot));
-        assert(ik_local < static_cast<int>(ik2iktot.size()));
+        // With kpar > 1 each pool only owns a slice of the global k points,
+        // so the mapping may be shorter than nkstot but must cover ik_local.
+        if (ik2iktot.size() > static_cast<size_t>(nkstot))
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "ik2iktot size should not exceed nkstot");
+        }
+        if (ik_local >= static_cast<int>(ik2iktot.size()))
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "ik_local exceeds the ik2iktot size");
+        }
     }
 
     // global 0-based k-point index
