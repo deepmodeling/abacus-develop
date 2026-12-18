@@ -1199,6 +1199,253 @@ class AgentGovernanceCheckTest(unittest.TestCase):
         result = self.run_checker("--staged")
         self.assert_blocked_by(result, "CMake test file preparation")
 
+    def test_blocks_added_auto_in_cpp_header_and_cu(self):
+        cases = (
+            ("source/source_base/demo.cpp", "int f() {\n    auto x = 1;\n    return x;\n}\n"),
+            (
+                "source/source_base/demo.h",
+                "inline int sum(const int* a) {\n    for (const auto& v : {1, 2}) {\n        return v + a[0];\n    }\n    return 0;\n}\n",
+            ),
+            ("source/source_base/demo.hpp", "inline auto compute(int n) -> int { return n; }\n"),
+            ("source/source_base/kernels/demo.cu", "__global__ void k() { auto i = 0; (void)i; }\n"),
+            ("source/source_base/sep.cpp", "int f() { int n = 1'000; auto y = n; return y; }\n"),
+            ("source/source_base/str.cpp", 'int f() { const char* s = "/*"; auto z = s; return z != 0; }\n'),
+            ("source/source_base/blk.cpp", "int f() { /* comment */ auto v = 0; return v; }\n"),
+        )
+        for path, content in cases:
+            with self.subTest(path=path):
+                self.write(path, content)
+                self.write(str(Path(path).parent / "CMakeLists.txt"), "# wired\n")
+                head = self.commit_change()
+
+                result = self.run_checker("--base", self.base, "--head", head)
+
+                self.assert_blocked_by(result, "Explicit types (no auto)")
+                self.git("reset", "--hard", self.base)
+
+    def test_allows_auto_in_comments_strings_identifiers_and_non_cpp_files(self):
+        self.write(
+            "source/source_base/clean.cpp",
+            "#include <auto_helper.h>\n"
+            "#pragma message(\"auto\")\n"
+            "// Do not use auto here.\n"
+            "/* Multi-line comment\n"
+            " * explaining why auto is forbidden.\n"
+            " */\n"
+            "int f() {\n"
+            '    const char* mode = "auto";\n'
+            '    const char* help = R"END(\n'
+            "auto mode\n"
+            ')END";\n'
+            "    int auto_count = 0;\n"
+            "    int my_auto = 1;\n"
+            "    return auto_count + my_auto + (mode != help);\n"
+            "}\n",
+        )
+        self.write("source/source_base/CMakeLists.txt", "add_library(clean clean.cpp)\n")
+        self.write("docs/notes.md", "```cpp\nauto x = 1;\n```\n")
+        self.write("tools/helper.py", 'msg = "auto x = 1;"\n')
+        head = self.commit_change()
+
+        result = self.run_checker("--base", self.base, "--head", head)
+
+        self.assertNotIn("Explicit types (no auto)", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_allows_existing_auto_on_unchanged_lines_and_multiline_comment_edits(self):
+        path = "source/source_base/legacy.cpp"
+        base = self.commit_baseline(
+            {
+                path: (
+                    "/*\n"
+                    " * existing note\n"
+                    " */\n"
+                    "int f() {\n"
+                    "    auto legacy = 1;\n"
+                    "    return legacy;\n"
+                    "}\n"
+                ),
+                "source/source_base/CMakeLists.txt": "add_library(legacy legacy.cpp)\n",
+            }
+        )
+        self.write(
+            path,
+            "/*\n"
+            " * existing note\n"
+            " * added comment mentioning auto\n"
+            " */\n"
+            "int f() {\n"
+            "    auto legacy = 1;\n"
+            "    int added = 2;\n"
+            "    return legacy + added;\n"
+            "}\n",
+        )
+        head = self.commit_change()
+
+        result = self.run_checker("--base", base, "--head", head)
+
+        self.assertNotIn("Explicit types (no auto)", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_staged_mode_auto_check_ignores_unstaged_worktree(self):
+        path = "source/source_base/staged_auto.cpp"
+        self.commit_baseline(
+            {
+                path: "int f() { return 0; }\n",
+                "source/source_base/CMakeLists.txt": "add_library(staged_auto staged_auto.cpp)\n",
+            }
+        )
+        self.write(path, "int f() { int x = 1; return x; }\n")
+        self.git("add", path)
+        self.write(path, "int f() { auto x = 1; return x; }\n")
+
+        result = self.run_checker("--staged")
+
+        self.assertNotIn("Explicit types (no auto)", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        self.write(path, "int f() { auto x = 1; return x; }\n")
+        self.git("add", path)
+        self.write(path, "int f() { int x = 1; return x; }\n")
+
+        result = self.run_checker("--staged")
+
+        self.assert_blocked_by(result, "Explicit types (no auto)")
+
+    def test_approved_exception_downgrades_no_auto_blocker(self):
+        self.write("source/source_base/demo.cpp", "int f() { auto x = 1; return x; }\n")
+        self.write("source/source_base/CMakeLists.txt", "add_library(demo demo.cpp)\n")
+        head = self.commit_change()
+        event = self.write_exception_event(
+            "Explicit types (no auto)", ["governance-exception-approved"]
+        )
+
+        result = self.run_checker("--base", self.base, "--head", head, "--event-path", str(event))
+
+        self.assert_warns_with_success(result, "Explicit types (no auto)")
+        self.assertIn("Downgraded from error by the approved governance exception", result.stdout)
+
+    def test_blocks_added_source_files_exceeding_500_lines(self):
+        content_501 = "int placeholder();\n" * 501
+        for path in (
+            "source/source_base/big.cpp",
+            "source/source_base/big.h",
+            "source/source_base/big.hpp",
+            "source/source_base/kernels/big.cu",
+        ):
+            with self.subTest(path=path):
+                self.write(path, content_501)
+                self.write(str(Path(path).parent / "CMakeLists.txt"), "# wired\n")
+                head = self.commit_change()
+
+                result = self.run_checker("--base", self.base, "--head", head)
+
+                self.assert_blocked_by(result, "Source file length limit")
+                self.assertIn("501 lines", result.stdout)
+                self.git("reset", "--hard", self.base)
+
+    def test_allows_source_files_at_500_lines(self):
+        content_500 = "int placeholder();\n" * 500
+        for path in (
+            "source/source_base/exact.cpp",
+            "source/source_base/exact.h",
+            "source/source_base/exact.hpp",
+            "source/source_base/kernels/exact.cu",
+        ):
+            with self.subTest(path=path):
+                self.write(path, content_500)
+                self.write(str(Path(path).parent / "CMakeLists.txt"), "# wired\n")
+                head = self.commit_change()
+
+                result = self.run_checker("--base", self.base, "--head", head)
+
+                self.assertNotIn("Source file length limit", result.stdout)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.git("reset", "--hard", self.base)
+
+    def test_blocks_modified_source_file_exceeding_500_lines_and_allows_shrinking_or_deletion(self):
+        path = "source/source_base/legacy_big.cpp"
+        base = self.commit_baseline(
+            {
+                path: "int placeholder();\n" * 520,
+                "source/source_base/CMakeLists.txt": "add_library(legacy_big legacy_big.cpp)\n",
+            }
+        )
+        # Modifying while still > 500 lines blocks.
+        self.write(path, "int placeholder();\n" * 505)
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assert_blocked_by(result, "Source file length limit")
+
+        # Shrinking to <= 500 lines passes.
+        self.write(path, "int placeholder();\n" * 500)
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assertNotIn("Source file length limit", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        # Deleting a > 500-line file passes.
+        (self.repo / path).unlink()
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assertNotIn("Source file length limit", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_ignores_file_length_limit_for_docs_scripts_and_other_extensions(self):
+        long_text = "# line\n" * 600
+        self.write("docs/long_guide.md", long_text)
+        self.write("tools/long_script.py", long_text)
+        self.write("tools/long_script.sh", long_text)
+        self.write("cmake/long_helper.cmake", long_text)
+        self.write("docs/long_notes.txt", long_text)
+        self.write("docs/long_config.yml", long_text)
+        self.write("source/source_base/kernels/long_header.cuh", "int x();\n" * 600)
+        self.write("source/source_base/kernels/CMakeLists.txt", "# wired\n")
+        head = self.commit_change()
+
+        result = self.run_checker("--base", self.base, "--head", head)
+
+        self.assertNotIn("Source file length limit", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_staged_mode_file_length_ignores_unstaged_worktree(self):
+        path = "source/source_base/staged_len.cpp"
+        self.commit_baseline(
+            {
+                path: "int placeholder();\n" * 10,
+                "source/source_base/CMakeLists.txt": "add_library(staged_len staged_len.cpp)\n",
+            }
+        )
+        self.write(path, "int placeholder();\n" * 400)
+        self.git("add", path)
+        self.write(path, "int placeholder();\n" * 600)
+
+        result = self.run_checker("--staged")
+
+        self.assertNotIn("Source file length limit", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        self.write(path, "int placeholder();\n" * 501)
+        self.git("add", path)
+        self.write(path, "int placeholder();\n" * 400)
+
+        result = self.run_checker("--staged")
+
+        self.assert_blocked_by(result, "Source file length limit")
+
+    def test_approved_exception_downgrades_file_length_blocker(self):
+        self.write("source/source_base/big.cpp", "int placeholder();\n" * 501)
+        self.write("source/source_base/CMakeLists.txt", "add_library(big big.cpp)\n")
+        head = self.commit_change()
+        event = self.write_exception_event(
+            "Source file length limit", ["governance-exception-approved"]
+        )
+
+        result = self.run_checker("--base", self.base, "--head", head, "--event-path", str(event))
+
+        self.assert_warns_with_success(result, "Source file length limit")
+        self.assertIn("Downgraded from error by the approved governance exception", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

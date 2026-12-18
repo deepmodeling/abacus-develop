@@ -41,6 +41,8 @@ TEXT_EXTENSIONS = {
 HEADER_EXTENSIONS = {".h", ".hh", ".hpp", ".hxx"}
 SOURCE_EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".cu"}
 SOURCE_REVIEW_EXTENSIONS = SOURCE_EXTENSIONS | HEADER_EXTENSIONS | {".cuh"}
+FILE_LENGTH_CHECK_EXTENSIONS = {".cpp", ".h", ".hpp", ".cu"}
+MAX_SOURCE_FILE_LINES = 500
 CODE_EXTENSIONS = SOURCE_EXTENSIONS | HEADER_EXTENSIONS | {".cuh", ".py", ".cmake"}
 WINDOWS_SCRIPT_EXTENSIONS = {".bat", ".cmd"}
 TEST_PATH_PREFIXES = ("tests/", "test/", "unit_test/", "examples/")
@@ -262,11 +264,23 @@ ACCESS_HACK_RE = re.compile(r"^\s*#\s*define\s+(?:private|protected)\s+public\b"
 # `#pragma once`. See AGENTS.md rule 15.
 PRAGMA_ONCE_RE = re.compile(r"^\s*#\s*pragma\s+once\b")
 
+# `auto` keyword in C++ declarations. See AGENTS.md rule 25.
+AUTO_KEYWORD_RE = re.compile(r"\bauto\b")
+CPP_PREPROC_SKIP_RE = re.compile(r"^\s*#\s*(?:include|error|warning|pragma)\b")
+CPP_RAW_STRING_OPEN_RE = re.compile(r'R"([^ ()\\\t\r\n]{0,16})\(')
+CPP_DIGIT_SEP_CHARS = frozenset("0123456789abcdefABCDEFuUlLbBxXoO.")
+
 
 def is_global_dependency_check_path(path: str) -> bool:
     if path.startswith("tools/03_code_analysis/"):
         return False
     return Path(path).suffix.lower() in CODE_EXTENSIONS
+
+
+def is_cpp_review_path(path: str) -> bool:
+    if path.startswith("tools/03_code_analysis/"):
+        return False
+    return Path(path).suffix.lower() in SOURCE_REVIEW_EXTENSIONS
 
 
 def is_access_hack_check_path(path: str) -> bool:
@@ -276,9 +290,7 @@ def is_access_hack_check_path(path: str) -> bool:
     docs/ counts against the budget, so documenting the anti-pattern would
     block CI and deleting that documentation would credit it.
     """
-    if path.startswith("tools/03_code_analysis/"):
-        return False
-    return Path(path).suffix.lower() in SOURCE_REVIEW_EXTENSIONS
+    return is_cpp_review_path(path)
 
 
 def global_dependency_hits(lines: Iterable[DiffLine]) -> List[Tuple[DiffLine, int]]:
@@ -397,6 +409,182 @@ def check_pragma_once(
                 "Adds `#pragma once` to a header file.",
                 "Use traditional `#ifndef`/`#define`/`#endif` include guards instead.",
                 allow_exception=False,
+            )
+
+
+def _is_cpp_ident_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _is_cpp_raw_string_start(content: str, index: int) -> bool:
+    if index + 1 >= len(content) or content[index] != "R" or content[index + 1] != '"':
+        return False
+    if index == 0 or not _is_cpp_ident_char(content[index - 1]):
+        return True
+    if content[index - 1] in {"u", "U", "L"} and (index == 1 or not _is_cpp_ident_char(content[index - 2])):
+        return True
+    if index >= 2 and content[index - 2:index] == "u8" and (index == 2 or not _is_cpp_ident_char(content[index - 3])):
+        return True
+    return False
+
+
+def _is_cpp_digit_separator(content: str, index: int) -> bool:
+    if index <= 0 or index + 1 >= len(content):
+        return False
+    return content[index - 1] in CPP_DIGIT_SEP_CHARS and content[index + 1] in CPP_DIGIT_SEP_CHARS
+
+
+def strip_cpp_comments_and_strings(content: str) -> str:
+    """Replace C/C++ comments and string/char literals with spaces, preserving line numbers."""
+    out: List[str] = []
+    i = 0
+    n = len(content)
+    while i < n:
+        ch = content[i]
+        nxt = content[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.append("  ")
+            i += 2
+            while i < n:
+                if content[i] == "\\" and i + 1 < n and content[i + 1] == "\n":
+                    out.append(" \n")
+                    i += 2
+                    continue
+                if content[i] == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            end = content.find("*/", i + 2)
+            stop = n if end < 0 else end + 2
+            out.append(re.sub(r"[^\n]", " ", content[i:stop]))
+            i = stop
+            continue
+        if _is_cpp_raw_string_start(content, i):
+            match = CPP_RAW_STRING_OPEN_RE.match(content, i)
+            if match:
+                closing = ")" + match.group(1) + '"'
+                end = content.find(closing, match.end())
+                stop = n if end < 0 else end + len(closing)
+                out.append(re.sub(r"[^\n]", " ", content[i:stop]))
+                i = stop
+                continue
+        if ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                c = content[i]
+                if c == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if content[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if c == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+            continue
+        if ch == "'" and not _is_cpp_digit_separator(content, i):
+            out.append(" ")
+            i += 1
+            while i < n:
+                c = content[i]
+                if c == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if content[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if c == "'":
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def check_no_auto(
+    findings: List[Finding],
+    root: Path,
+    args: argparse.Namespace,
+    added_lines: Iterable[DiffLine],
+) -> None:
+    """Block newly added `auto` type deduction in C/C++/CUDA files (AGENTS.md rule 25)."""
+    added_by_path: Dict[str, set] = {}
+    for line in added_lines:
+        if is_cpp_review_path(line.path) and line.line is not None:
+            added_by_path.setdefault(line.path, set()).add(line.line)
+    for path, added_line_nums in added_by_path.items():
+        try:
+            raw = read_changed_file_bytes(root, path, args)
+        except OSError:
+            continue
+        content = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        stripped = strip_cpp_comments_and_strings(content)
+        in_skipped_preproc = False
+        for lineno, text in enumerate(stripped.split("\n"), start=1):
+            if in_skipped_preproc:
+                in_skipped_preproc = text.rstrip().endswith("\\")
+                continue
+            if CPP_PREPROC_SKIP_RE.match(text):
+                in_skipped_preproc = text.rstrip().endswith("\\")
+                continue
+            if lineno in added_line_nums and AUTO_KEYWORD_RE.search(text):
+                add_finding(
+                    findings,
+                    "Explicit types (no auto)",
+                    BLOCK,
+                    path,
+                    lineno,
+                    "Added C++ line uses `auto` type deduction.",
+                    "Write the explicit type instead of `auto` (see AGENTS.md rule 25).",
+                )
+
+
+def is_file_length_check_path(path: str) -> bool:
+    return Path(path).suffix.lower() in FILE_LENGTH_CHECK_EXTENSIONS
+
+
+def check_file_length(
+    findings: List[Finding],
+    root: Path,
+    paths: Iterable[str],
+    statuses: Dict[str, str],
+    args: argparse.Namespace,
+) -> None:
+    """Block added or modified .cpp, .h, .hpp, and .cu files exceeding 500 lines."""
+    for path in paths:
+        if statuses.get(path, "").startswith("D") or not is_file_length_check_path(path):
+            continue
+        try:
+            content = read_changed_file_bytes(root, path, args)
+        except OSError:
+            continue
+        line_count = len(content.splitlines())
+        if line_count > MAX_SOURCE_FILE_LINES:
+            add_finding(
+                findings,
+                "Source file length limit",
+                BLOCK,
+                path,
+                None,
+                (
+                    f"Changed source file has {line_count} lines, exceeding the "
+                    f"{MAX_SOURCE_FILE_LINES}-line limit."
+                ),
+                (
+                    f"Split the file into smaller files of at most {MAX_SOURCE_FILE_LINES} "
+                    "lines, or request a maintainer-approved Governance Exception if "
+                    "splitting a legacy file is out of scope for this PR."
+                ),
             )
 
 
@@ -1237,6 +1425,8 @@ def collect_findings(root: Path, args: argparse.Namespace) -> List[Finding]:
     check_global_dependencies(findings, lines, removed_lines)
     check_access_hacks(findings, lines, removed_lines)
     check_pragma_once(findings, lines)
+    check_no_auto(findings, root, args, lines)
+    check_file_length(findings, root, changed, statuses, args)
     check_default_parameters(findings, lines)
     check_hpp_warnings(findings, statuses, lines)
     check_header_include_warnings(findings, lines)

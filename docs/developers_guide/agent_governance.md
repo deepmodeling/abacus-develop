@@ -61,7 +61,14 @@ focused cleanup.
   higher standard already selected by existing CMake configuration.
 - Do not use `auto` in C++ variable, loop, or return-type declarations; write
   explicit types instead so code stays self-documenting during review and
-  debugging.
+  debugging. Newly added `auto` usages in C/C++/CUDA files are mechanically
+  blocked by the governance checker.
+- Keep added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files at or below 500
+  lines. Changed files with those extensions exceeding 500 lines are
+  mechanically blocked by the governance checker (documentation, scripts, and
+  deleted files are exempt). Split oversized files into focused modules, or
+  request a maintainer-approved Governance Exception when splitting a legacy
+  file is out of scope.
 - Use LF line endings for text files. `.bat` and `.cmd` are the CRLF exception.
 - Place `ModuleBase::timer::start`/`end` at the beginning and end of a function,
   not around isolated statements inside the function body. Use the enclosing
@@ -106,7 +113,8 @@ decisions.
 | Basic text format | LF line endings | phase-one mechanical | hook + CI | medium | block | full changed text file | `.bat` and `.cmd` keep CRLF |
 | Header include guard | New `#pragma once` in a header | phase-one mechanical | hook + CI | high | block | added header lines (`.h`/`.hh`/`.hpp`/`.hxx`/`.cuh`) | Use `#ifndef`/`#define`/`#endif` guards; no exception allowed |
 | Language baseline | C++11 compatibility | build/toolchain | CI | high | block | build/static tooling | Actual compiler/toolchain result wins |
-| Explicit types (no `auto`) | No `auto` in C++ variable, loop, or return-type declarations | AI review | AI + human review | low | warn | added C++ lines | Write explicit types instead so declarations stay self-documenting during review and debugging |
+| Explicit types (no `auto`) | No `auto` in C++ variable, loop, or return-type declarations | phase-one mechanical | hook + CI | high | block | added C/C++/CUDA lines (excluding comments, string/char literals, and `#include`/`#error`/`#warning`/`#pragma`) | Write explicit types instead so declarations stay self-documenting during review and debugging |
+| Source file length limit | Added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files stay at or below 500 lines | phase-one mechanical | hook + CI | medium | block | added, modified, renamed, and copied `.cpp`/`.h`/`.hpp`/`.cu` files | Docs, scripts, other file extensions, and deletions are exempt; split oversized files or record a Governance Exception |
 | Global dependency budget | Net increase of `GlobalV`/`GlobalC`/`PARAM` references in code diff | phase-one mechanical + AI review | CI + AI review | high | block on net increase, warn on non-increasing added usage | added and removed code lines | Historical untouched usage and documentation mentions are not blocked; migration-neutral moves require reviewer rationale |
 | New default parameter | Header declaration adds a default argument | phase-one mechanical warning + AI review | CI + AI review | high | warn | header diff | High misuse risk; the single-line heuristic is not reliable enough to block, so AI and human review confirm |
 | `.hpp` propagation | New `.hpp` or header includes `.hpp` | phase-one mechanical warning | CI + AI review | medium | warn | new files and added includes | Exception can be recorded in PR |
