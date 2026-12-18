@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace hamilt
@@ -42,7 +43,9 @@ int resolve_lmax_from_nylm(const int nylm)
     const double root = std::sqrt(nylm_double);
     const double rounded = root + 0.5;
     const int lmax = static_cast<int>(std::floor(rounded)) - 1;
-    if (lmax < 0 || (lmax + 1) * (lmax + 1) != nylm)
+    const std::int64_t dim = static_cast<std::int64_t>(lmax) + 1;
+    const std::int64_t nylm64 = static_cast<std::int64_t>(nylm);
+    if (lmax < 0 || dim * dim != nylm64)
     {
         ModuleBase::WARNING_QUIT("Nonlocal_maths::dylmr2", "nylm must be a positive perfect square (lmax + 1)^2.");
     }

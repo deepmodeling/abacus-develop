@@ -152,6 +152,7 @@ TEST(NonlocalMathsDylmr2Test, MatchesHighOrderFiniteDifferenceAndEulerIdentityUp
         -2.41, 0.52, -0.77,
         4.10, 3.20, -1.90,
         -0.15, -0.25, 0.95,
+        0.0, -1.80, 0.90,
         1.0e-3, -2.0e-3, 1.5e-3,
         1.0e3, -2.0e3, 3.0e3,
     };
@@ -269,4 +270,88 @@ TEST(NonlocalMathsDylmr2Test, ZeroVectorAndEmptyInputReturnZeroSafely)
     double sentinel = 123.0;
     hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, 0, gk.data(), &sentinel, 0);
     EXPECT_DOUBLE_EQ(sentinel, 123.0);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(0, ngy, gk.data(), &sentinel, 0);
+    EXPECT_DOUBLE_EQ(sentinel, 123.0);
+
+    const std::vector<double> unit_g = {1.0, -2.0, 3.0};
+    double dylm_l0 = 42.0;
+    for (int ipol = 0; ipol < 3; ++ipol)
+    {
+        dylm_l0 = 42.0;
+        hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(1, 1, unit_g.data(), &dylm_l0, ipol);
+        EXPECT_DOUBLE_EQ(dylm_l0, 0.0);
+    }
+}
+
+TEST(NonlocalMathsDylmr2Test, MatchesClosedFormZAxisPolesUpToL6)
+{
+    const int lmax = 6;
+    const int nylm = (lmax + 1) * (lmax + 1);
+    const std::vector<double> gk = {
+        0.0, 0.0, 2.5,
+        0.0, 0.0, -1.7,
+    };
+    const int ngy = 2;
+    const std::size_t stride = static_cast<std::size_t>(ngy);
+    const std::size_t out_size = static_cast<std::size_t>(nylm * ngy);
+    const double tol = 1.0e-13;
+
+    std::vector<double> dx(out_size, 0.0);
+    std::vector<double> dy(out_size, 0.0);
+    std::vector<double> dz(out_size, 0.0);
+
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dx.data(), 0);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dy.data(), 1);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dz.data(), 2);
+
+    // At (0, 0, s * r) with s = +/- 1, only m = 1 derivatives are nonzero:
+    //   d_x Y_{l,+1} = d_y Y_{l,-1} = -(s^(l-1) / r) * sqrt((2l + 1) * l * (l + 1) / (8 * pi))
+    for (int ig = 0; ig < ngy; ++ig)
+    {
+        const std::size_t col = static_cast<std::size_t>(ig);
+        const double gz = gk[col * 3 + 2];
+        const double r = std::abs(gz);
+        const double s = (gz >= 0.0) ? 1.0 : -1.0;
+
+        for (int l = 0; l <= lmax; ++l)
+        {
+            const std::size_t base_lm = static_cast<std::size_t>(l * l);
+            const std::size_t idx_m0 = base_lm * stride + col;
+            EXPECT_NEAR(dx[idx_m0], 0.0, tol);
+            EXPECT_NEAR(dy[idx_m0], 0.0, tol);
+            EXPECT_NEAR(dz[idx_m0], 0.0, tol);
+
+            if (l == 0)
+            {
+                continue;
+            }
+
+            const double sign_pow = ((l - 1) % 2 == 0) ? 1.0 : s;
+            const double num = static_cast<double>((2 * l + 1) * l * (l + 1));
+            const double rad = num / (8.0 * ModuleBase::PI);
+            const double expected_m1 = -(sign_pow / r) * std::sqrt(rad);
+
+            const std::size_t idx_cos1 = (base_lm + 1) * stride + col;
+            const std::size_t idx_sin1 = (base_lm + 2) * stride + col;
+            EXPECT_NEAR(dx[idx_cos1], expected_m1, tol);
+            EXPECT_NEAR(dy[idx_cos1], 0.0, tol);
+            EXPECT_NEAR(dz[idx_cos1], 0.0, tol);
+            EXPECT_NEAR(dx[idx_sin1], 0.0, tol);
+            EXPECT_NEAR(dy[idx_sin1], expected_m1, tol);
+            EXPECT_NEAR(dz[idx_sin1], 0.0, tol);
+
+            for (int m = 2; m <= l; ++m)
+            {
+                const std::size_t lm_cos = base_lm + static_cast<std::size_t>(2 * m - 1);
+                const std::size_t idx_cos = lm_cos * stride + col;
+                const std::size_t idx_sin = (lm_cos + 1) * stride + col;
+                EXPECT_NEAR(dx[idx_cos], 0.0, tol);
+                EXPECT_NEAR(dy[idx_cos], 0.0, tol);
+                EXPECT_NEAR(dz[idx_cos], 0.0, tol);
+                EXPECT_NEAR(dx[idx_sin], 0.0, tol);
+                EXPECT_NEAR(dy[idx_sin], 0.0, tol);
+                EXPECT_NEAR(dz[idx_sin], 0.0, tol);
+            }
+        }
+    }
 }
