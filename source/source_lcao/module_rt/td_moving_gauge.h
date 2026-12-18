@@ -35,7 +35,7 @@ class TD_MovingGauge
      * @brief Rebuild the R-space overlap derivatives for the current geometry.
      * Replaces all atom pairs and periodic images with those in sR_template,
      * then evaluates derivatives with respect to the ket atom's Cartesian position.
-     * Request Hessian contractions only for the ordinary-gauge force.
+     * Request Hessian contractions only when computing forces.
      */
     template <typename T_sR>
     void init_DR(
@@ -76,12 +76,14 @@ class TD_MovingGauge
         const HybridPhase *hybrid) const;
 
     /// Add this rank's BB and C contributions at one k point, in Ry/bohr.
+    /// Use the same hybrid phase as the supplied overlap, or nullptr for ordinary folding.
     void add_force_k(
         const UnitCell &ucell,
         const ModuleBase::Vector3<double> &kvec_d,
         const Parallel_Blkcyclic &layout,
         const std::complex<double> *overlap,
         const std::complex<double> *dmk,
+        const HybridPhase *hybrid,
         ModuleBase::matrix &force) const;
 
   private:

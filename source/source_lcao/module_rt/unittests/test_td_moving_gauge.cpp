@@ -1,5 +1,6 @@
 #include "source_lcao/module_rt/td_moving_gauge.h"
 
+#include "source_base/constants.h"
 #include "source_base/parallel_cell.h"
 #include "source_base/sph_bessel_tf.h"
 #include "source_base/ylm.h"
@@ -68,7 +69,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     }
     const Vector gamma;
     ModuleBase::matrix force(2, 3);
-    gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), force);
+    gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), nullptr, force);
     world.sum(force.c, 6);
     double gradient[3];
     double hessian[9];
@@ -86,7 +87,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
         atoms[0].vel[1].x = -0.3 * factor;
         gauge.init_DR(&sr, &cell, basis, layout, &integrator, true);
         ModuleBase::matrix changed(2, 3);
-        gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), changed);
+        gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), nullptr, changed);
         world.sum(changed.c, 6);
         for (int i = 0; i < 6; ++i)
         {
@@ -119,6 +120,53 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
             const bool pair = layout.irglb(row) == 0 && layout.icglb(col) == 1;
             const Complex reference = pair ? expected : Complex{};
             EXPECT_NEAR(std::abs(p[row + col * layout.nrloc()] - reference), 0, 1e-12);
+        }
+    }
+
+    // Pair opposite images so the folded overlap is Hermitian. Unit overlap
+    // isolates C for these two orbitals, while finite off-diagonal overlap adds BB.
+    const ModuleBase::Vector3<int> reverse(-1, 0, 0);
+    periodic.insert_pair(1, 0, reverse);
+    atoms[0].vel[0].x = 0.7;
+    gauge.init_DR(&periodic, &cell, basis, layout, &integrator, true);
+    integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, separation, nullptr, gradient, hessian);
+    const Vector force_k(0.125, 0, 0);
+    for (const Vector &potential : {gamma, a})
+    {
+        const double angle = potential.x * cell.a1.x * cell.lat0;
+        const Complex shift = std::polar(1.0, angle);
+        const std::map<ModuleBase::Vector3<int>, Complex> translations = {{image, shift}, {reverse, std::conj(shift)}};
+        const module_rt::TD_MovingGauge::HybridPhase field{potential, translations};
+        // k is fractional, whereas A is Cartesian. The ordinary fold at k+A
+        // must match the hybrid fold at k for the same S and DMK.
+        const Vector shifted_k(force_k.x + angle / ModuleBase::TWO_PI, 0, 0);
+        const Complex bloch = std::polar(1.0, ModuleBase::TWO_PI * shifted_k.x);
+        for (const double offdiag : {0.0, s})
+        {
+            for (int col = 0; col < layout.ncloc(); ++col)
+            {
+                for (int row = 0; row < layout.nrloc(); ++row)
+                {
+                    const int i = layout.irglb(row);
+                    const int j = layout.icglb(col);
+                    const Complex element = i < j ? bloch : std::conj(bloch);
+                    overlap[row + col * layout.nrloc()] = i == j ? 1.0 : offdiag * element;
+                }
+            }
+            ModuleBase::matrix ordinary(2, 3);
+            ModuleBase::matrix folded(2, 3);
+            gauge.add_force_k(cell, shifted_k, layout, overlap.data(), dmk.data(), nullptr, ordinary);
+            gauge.add_force_k(cell, force_k, layout, overlap.data(), dmk.data(), &field, folded);
+            world.sum(ordinary.c, 6);
+            world.sum(folded.c, 6);
+            const double periodic_bb = offdiag * gradient[0] * gradient[0] / (1.0 - offdiag * offdiag);
+            const double periodic_scale = 4.0 * eta * bloch.real() * (periodic_bb + hessian[0]);
+            EXPECT_NEAR(folded(0, 0), -0.3 * periodic_scale, 1e-11);
+            EXPECT_NEAR(folded(1, 0), -0.7 * periodic_scale, 1e-11);
+            for (int i = 0; i < 6; ++i)
+            {
+                EXPECT_NEAR(folded.c[i], ordinary.c[i], 1e-11);
+            }
         }
     }
 }

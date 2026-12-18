@@ -61,6 +61,23 @@ LocalBasisBlock local_basis_block(
     return block;
 }
 
+// The propagation and force derivatives use the same translation phase as S(k).
+void fold_derivative(const hamilt::HContainer<double> &derivative,
+                     std::complex<double> *output,
+                     const ModuleBase::Vector3<double> &kvec_d,
+                     const int ld,
+                     const TD_MovingGauge::HybridPhase *hybrid)
+{
+    if (hybrid != nullptr)
+    {
+        folding_HR_td(derivative, output, kvec_d, hybrid->a, hybrid->values, ld, 1);
+    }
+    else
+    {
+        hamilt::folding_HR(derivative, output, kvec_d, ld, 1);
+    }
+}
+
 } // namespace
 
 template <typename T_sR>
@@ -198,16 +215,9 @@ void TD_MovingGauge::get_D_k(
     const int hk_ld,
     const HybridPhase *hybrid) const
 {
-    if (hybrid != nullptr)
-    {
-        folding_HR_td(*dr_x_[iat], Dk_x, kvec_d, hybrid->a, hybrid->values, hk_ld, 1);
-        folding_HR_td(*dr_y_[iat], Dk_y, kvec_d, hybrid->a, hybrid->values, hk_ld, 1);
-        folding_HR_td(*dr_z_[iat], Dk_z, kvec_d, hybrid->a, hybrid->values, hk_ld, 1);
-        return;
-    }
-    hamilt::folding_HR(*(dr_x_[iat]), Dk_x, kvec_d, hk_ld, 1);
-    hamilt::folding_HR(*(dr_y_[iat]), Dk_y, kvec_d, hk_ld, 1);
-    hamilt::folding_HR(*(dr_z_[iat]), Dk_z, kvec_d, hk_ld, 1);
+    fold_derivative(*dr_x_[iat], Dk_x, kvec_d, hk_ld, hybrid);
+    fold_derivative(*dr_y_[iat], Dk_y, kvec_d, hk_ld, hybrid);
+    fold_derivative(*dr_z_[iat], Dk_z, kvec_d, hk_ld, hybrid);
 }
 
 template <typename TK>
@@ -257,6 +267,7 @@ void TD_MovingGauge::add_force_k(
     const Parallel_Blkcyclic &layout,
     const std::complex<double> *overlap,
     const std::complex<double> *dmk,
+    const HybridPhase *hybrid,
     ModuleBase::matrix &force) const
 {
 #ifdef __MPI
@@ -271,7 +282,7 @@ void TD_MovingGauge::add_force_k(
     const std::size_t size = layout.size();
     std::vector<Complex> s(overlap, overlap + size);
     std::vector<Complex> q(size);
-    get_P_k(&ucell, kvec_d, q.data(), size, ld, nullptr);
+    get_P_k(&ucell, kvec_d, q.data(), size, ld, hybrid);
     // P_Ry = -2i B. Solve S Q = B once for all force components.
     for (Complex &value : q)
     {
@@ -300,8 +311,8 @@ void TD_MovingGauge::add_force_k(
         {
             std::fill(d.begin(), d.end(), Complex{});
             std::fill(c.begin(), c.end(), Complex{});
-            hamilt::folding_HR(*dr[dir], d.data(), kvec_d, ld, 1);
-            hamilt::folding_HR(*cr_[dir][iat], c.data(), kvec_d, ld, 1);
+            fold_derivative(*dr[dir], d.data(), kvec_d, ld, hybrid);
+            fold_derivative(*cr_[dir][iat], c.data(), kvec_d, ld, hybrid);
             Complex bb{};
             Complex cc{};
             for (std::size_t i = 0; i < size; ++i)

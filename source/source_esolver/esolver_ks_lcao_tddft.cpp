@@ -187,9 +187,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     if (td_mg_)
     {
         const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
-        const bool need_force = this->inp_->td_stype == 0 && this->inp_->cal_force;
         td_mg_->init_DR(sr, &ucell, *this->basis_index_, this->pv.para_2d(),
-                        this->two_center_bundle_.overlap_orb.get(), need_force);
+                        this->two_center_bundle_.overlap_orb.get(), this->inp_->cal_force);
         if (this->inp_->td_stype == 2)
         {
             td_p->initialize_phase_hybrid(ucell, sr);
