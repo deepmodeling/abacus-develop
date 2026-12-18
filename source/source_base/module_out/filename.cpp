@@ -1,5 +1,4 @@
 #include <cassert>
-#include <iostream>
 #include <set>
 #include "source_base/module_out/filename.h"
 #include "source_base/tool_quit.h"
@@ -155,8 +154,7 @@ std::string filename_output(const std::string& directory, const std::string& pro
     }
     else
     {
-        std::cout << "WARNING: the type of output wave function is not 1 or 2, so 1 is chosen." << std::endl;
-        fn_out += ".txt";
+        ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "out_type must be 1 (.txt), 2 (.dat) or 3 (.cube)");
     }
 
     return fn_out;
