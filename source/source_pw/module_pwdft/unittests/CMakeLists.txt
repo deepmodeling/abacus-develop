@@ -144,7 +144,9 @@ addtest(
           test_op_pw_exx_ace.cpp
           ../op_pw_exx.cpp
           ../op_pw_exx_ace.cpp
+          ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp
           ../../../source_hamilt/operator.cpp

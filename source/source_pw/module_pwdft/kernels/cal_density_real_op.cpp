@@ -1,29 +1,45 @@
 #include "source_pw/module_pwdft/kernels/cal_density_real_op.h"
-#include "source_psi/psi.h"
+
+#include <algorithm>
+#include <complex>
+
 namespace hamilt
 {
-template <typename T>
-struct cal_density_real_op<T, base_device::DEVICE_CPU>
+template <typename T, typename Device>
+void cal_density_real_op<T, Device>::operator()(
+    const int count,
+    const int nrxx,
+    const std::size_t spin_stride,
+    const T *target,
+    const T *source,
+    const std::size_t source_stride,
+    const typename T::value_type inv_volume,
+    T *density) const
 {
-    void operator()(
-        const T *in1,
-        const T *in2,
-        T *out,
-        double omega,
-        int nrxx)
-    {
+    // Keep the inner loop contiguous while sharing even a single band across threads.
+    constexpr int block = 1024;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for collapse(2) schedule(static)
 #endif
-        for (int ir = 0; ir < nrxx; ir++)
+    for (int ib = 0; ib < count; ++ib)
+    {
+        for (int begin = 0; begin < nrxx; begin += block)
         {
-            // assert(is_finite(psi_nk_real[ir]));
-            // assert(is_finite(psi_mq_real[ir]));
-            out[ir] = in1[ir] * std::conj(in2[ir]) / static_cast<T>(omega); // Phase e^(i(q-k)r)
+            const int end = std::min(begin + block, nrxx);
+            for (int ir = begin; ir < end; ++ir)
+            {
+                const std::size_t idx = static_cast<std::size_t>(ib) * nrxx + ir;
+                T pair = target[idx] * std::conj(source[ir]);
+                if (spin_stride != 0)
+                {
+                    pair += target[idx + spin_stride] * std::conj(source[ir + source_stride]);
+                }
+                density[idx] = pair * inv_volume;
+            }
         }
     }
-};
+}
 
-template struct cal_density_real_op<std::complex<float>, base_device::DEVICE_CPU>;
-template struct cal_density_real_op<std::complex<double>, base_device::DEVICE_CPU>;
+template class cal_density_real_op<std::complex<float>, base_device::DEVICE_CPU>;
+template class cal_density_real_op<std::complex<double>, base_device::DEVICE_CPU>;
 } // namespace hamilt

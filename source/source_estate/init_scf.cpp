@@ -21,11 +21,9 @@ void init_scf(
     module_charge::cal_core_rad(ucell, numeric, *pelec->charge->rhopw, &core_rad);
     module_charge::set_rho_core(ucell, strucfac, core_rad, pelec->charge->rho_core, pelec->charge->rhog_core, *pelec->charge->rhopw);
 
-    //! renormalize the charge density
-    if (PARAM.inp.init_chg != "dm_no_renormalize")
-    {
-        pelec->charge->renormalize_rho(inp.nelec, ucell.omega);
-    }
+    // For finite-difference checks of dH, temporarily skip this call if renormalization
+    // changes the density perturbation applied through the input density matrix.
+    pelec->charge->renormalize_rho(inp.nelec, ucell.omega);
 
     //! initialize the potential
     pelec->pot->init_pot(pelec->charge);

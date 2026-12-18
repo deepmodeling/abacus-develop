@@ -22,7 +22,7 @@ basis_type        lcao
 smearing_method   gauss
 smearing_sigma    0.002
 nspin             2
-init_chg          dm
+init_chg          dmr
 #out_dmr                 1 
 read_file_dir     ./
 

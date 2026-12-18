@@ -429,7 +429,9 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_ekin_td.o\
     ekinetic_op.o\
     op_pw_exx_ace.o\
+    op_pw_exx_fft.o\
     op_pw_exx_pot.o\
+    exx_slab.o\
     hpsi_norm_op.o\
     op_pw_veff.o\
     veff_op.o\

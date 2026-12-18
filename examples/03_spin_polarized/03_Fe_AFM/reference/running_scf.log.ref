@@ -108,7 +108,7 @@ taud_Fe2       0.5000000000     0.5000000000     0.5000000000 -5.0000     0.0000
  Read in pseudopotential file is Fe_ONCV_PBE-1.0.upf
                      pseudopotential type = NC
           exchange-correlation functional = PBE
-                 nonlocal core correction = 0
+                nonlinear core correction = 0
                         valence electrons = 16
                                      lmax = 2
                            number of zeta = 0

@@ -71,9 +71,8 @@ void init_dm_from_file(
     const Parallel_Orbitals* pv);
 
 /**
- * @brief initialize charge density from density matrix file (init_chg=dm)
- * This function reads DMR from file and converts it to charge density
- * @param readin_dir directory containing dmrs*_nao.csr files
+ * @brief Initialize the charge density from DM(R) or DM(k).
+ * @param readin_dir directory containing native density matrix files
  * @param nspin number of spin components (1 or 2)
  * @param dmat density matrix object
  * @param ucell unit cell
@@ -83,19 +82,21 @@ void init_dm_from_file(
  * @param istep ionic step of the DM(k) record to read
  * @param out_app_flag output mode used by the run that wrote DM(k)
  * @param ks_solver solver that determines the destination DM(k) storage order
+ * @param init_chg density matrix source (dmr or dmk)
  */
 template <typename TK>
 void init_chg_dm(
-    const std::string& readin_dir,
+    const std::string &readin_dir,
     const int nspin,
-    module_dm::Setup_DM<TK>& dmat,
-    const UnitCell& ucell,
-    const Parallel_Orbitals* pv,
-    Charge* chr,
-    const K_Vectors& kv,
+    module_dm::Setup_DM<TK> &dmat,
+    const UnitCell &ucell,
+    const Parallel_Orbitals *pv,
+    Charge *chr,
+    const K_Vectors &kv,
     const int istep,
     const int out_app_flag,
-    const std::string& ks_solver);
+    const std::string &ks_solver,
+    const std::string &init_chg);
 
 /**
  * @brief read in HR from file, and save it into hmat
