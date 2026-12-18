@@ -1,4 +1,6 @@
+#include "module_linalg/kernels/linear_op.h"
 #include "ppcg_internal.h"
+#include <type_traits>
 
 namespace hsolver
 {
@@ -169,51 +171,97 @@ void DiagoPPCG<T, Device>::gram(
 }
 
 template <typename T, typename Device>
-void DiagoPPCG<T, Device>::copy_cols(const T *src, const std::vector<int> &cols, Workspace &dst) const
+const int *DiagoPPCG<T, Device>::column_map(const int *columns, const int count)
 {
-    const int ncols = int(cols.size());
-    dst.resize(ld_psi_ * ncols);
-    if (ncols == 0)
+    // Both callers collect distinct columns in increasing order. A contiguous
+    // range needs only the first offset, with no index copy or gather kernel.
+    if (columns[count - 1] - columns[0] == count - 1)
     {
-        return;
+        return nullptr;
     }
-    int first = 0;
-    if (ppcg_contiguous_cols(cols, first))
+    if (std::is_same<Device, base_device::DEVICE_CPU>::value)
     {
-        const T *source = src + first * ld_psi_;
-        const int count = ld_psi_ * ncols;
-        copy_values<T, Device>(source, count, dst.data());
-        return;
+        return columns;
     }
-    for (int j = 0; j < ncols; ++j)
+    if (int(column_indices_.size()) < count)
     {
-        const T *source = src + cols[j] * ld_psi_;
-        T *destination = dst.data() + j * ld_psi_;
-        copy_values<T, Device>(source, ld_psi_, destination);
+        column_indices_.resize(count);
+    }
+    base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>()(
+        column_indices_.data(), columns, count);
+    return column_indices_.data();
+}
+
+template <typename T, typename Device>
+void DiagoPPCG<T, Device>::refresh_images(
+    const HSOperator<T, Device> &op,
+    Workspace &vectors,
+    Workspace &hvectors,
+    Workspace &svectors,
+    const std::vector<int> &columns)
+{
+    // Discarded candidates can outnumber the target bands. Bound each H/S batch.
+    const int total = int(columns.size());
+    OperatorBlock packed;
+    for (int start = 0; start < total; start += n_band_)
+    {
+        const int count = std::min(n_band_, total - start);
+        const int size = ld_psi_ * count;
+        const int *selected = columns.data() + start;
+        const int *map = column_map(selected, count);
+        if (map == nullptr)
+        {
+            const int offset = selected[0] * ld_psi_;
+            T *x = vectors.data() + offset;
+            T *hx = hvectors.data() + offset;
+            T *sx = svectors.data() + offset;
+            zero_values<T, Device>(hx, size);
+            zero_values<T, Device>(sx, size);
+            apply_h(op, x, hx, count);
+            apply_s(op, x, sx, count);
+            continue;
+        }
+
+        packed.vectors.resize(size);
+        packed.hvectors.assign(size, T(0));
+        packed.svectors.assign(size, T(0));
+        linear_op<T, Device> transfer;
+        transfer.gather(ld_psi_, ld_psi_, count, 1, 0, vectors.data(), packed.vectors.data(), map);
+        apply_h(op, packed.vectors.data(), packed.hvectors.data(), count);
+        apply_s(op, packed.vectors.data(), packed.svectors.data(), count);
+        transfer.scatter(ld_psi_, ld_psi_, count, packed.hvectors.data(), hvectors.data(), map);
+        transfer.scatter(ld_psi_, ld_psi_, count, packed.svectors.data(), svectors.data(), map);
     }
 }
 
 template <typename T, typename Device>
-void DiagoPPCG<T, Device>::scatter_cols(T *dst, const std::vector<int> &cols, const Workspace &src) const
+void DiagoPPCG<T, Device>::retain_columns(OperatorBlock &block, const std::vector<int> &columns)
 {
-    const int ncols = int(cols.size());
-    if (ncols == 0)
+    const int count = int(columns.size());
+    const int size = ld_psi_ * count;
+    if (size == int(block.vectors.size()))
     {
         return;
     }
-    int first = 0;
-    if (ppcg_contiguous_cols(cols, first))
+    if (count == 0)
     {
-        T *destination = dst + first * ld_psi_;
-        const int count = ld_psi_ * ncols;
-        copy_values<T, Device>(src.data(), count, destination);
+        block = OperatorBlock{};
         return;
     }
-    for (int j = 0; j < ncols; ++j)
+    const int *map = column_map(columns.data(), count);
+    for (Workspace *values : {&block.vectors, &block.hvectors, &block.svectors})
     {
-        const T *source = src.data() + j * ld_psi_;
-        T *destination = dst + cols[j] * ld_psi_;
-        copy_values<T, Device>(source, ld_psi_, destination);
+        Workspace selected(size, T(0));
+        if (map == nullptr)
+        {
+            const T *source = values->data() + columns.front() * ld_psi_;
+            copy_values<T, Device>(source, size, selected.data());
+        }
+        else
+        {
+            linear_op<T, Device>().gather(ld_psi_, ld_psi_, count, 1, 0, values->data(), selected.data(), map);
+        }
+        *values = std::move(selected);
     }
 }
 
@@ -244,10 +292,14 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::gram(
     int ncol_b,
     std::vector<std::complex<float>> &out,
     int ld_out) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::copy_cols(
-    const std::complex<float> *src, const std::vector<int> &cols, Workspace &dst) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::scatter_cols(
-    std::complex<float> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::refresh_images(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
+    Workspace &vectors,
+    Workspace &hvectors,
+    Workspace &svectors,
+    const std::vector<int> &columns);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::retain_columns(
+    OperatorBlock &block, const std::vector<int> &columns);
 template DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::DiagoPPCG(
     const double &diag_thr,
     const int &diag_iter_max,
@@ -275,10 +327,14 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::gram(
     int ncol_b,
     std::vector<std::complex<double>> &out,
     int ld_out) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::copy_cols(
-    const std::complex<double> *src, const std::vector<int> &cols, Workspace &dst) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::scatter_cols(
-    std::complex<double> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::refresh_images(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
+    Workspace &vectors,
+    Workspace &hvectors,
+    Workspace &svectors,
+    const std::vector<int> &columns);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::retain_columns(
+    OperatorBlock &block, const std::vector<int> &columns);
 #ifdef __CUDA
 template DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::DiagoPPCG(
     const float &diag_thr,
@@ -307,10 +363,14 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::gram(
     int ncol_b,
     std::vector<std::complex<float>> &out,
     int ld_out) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::copy_cols(
-    const std::complex<float> *src, const std::vector<int> &cols, Workspace &dst) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::scatter_cols(
-    std::complex<float> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::refresh_images(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
+    Workspace &vectors,
+    Workspace &hvectors,
+    Workspace &svectors,
+    const std::vector<int> &columns);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::retain_columns(
+    OperatorBlock &block, const std::vector<int> &columns);
 template DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::DiagoPPCG(
     const double &diag_thr,
     const int &diag_iter_max,
@@ -338,10 +398,14 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::gram(
     int ncol_b,
     std::vector<std::complex<double>> &out,
     int ld_out) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::copy_cols(
-    const std::complex<double> *src, const std::vector<int> &cols, Workspace &dst) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::scatter_cols(
-    std::complex<double> *dst, const std::vector<int> &cols, const Workspace &src) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::refresh_images(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
+    Workspace &vectors,
+    Workspace &hvectors,
+    Workspace &svectors,
+    const std::vector<int> &columns);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::retain_columns(
+    OperatorBlock &block, const std::vector<int> &columns);
 #endif
 
 #ifdef __ROCM

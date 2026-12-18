@@ -80,24 +80,6 @@ struct HermitianLapack
     }
 };
 
-inline bool ppcg_contiguous_cols(const std::vector<int> &cols, int &first)
-{
-    if (cols.empty())
-    {
-        return false;
-    }
-
-    first = cols.front();
-    for (int j = 0; j < int(cols.size()); ++j)
-    {
-        if (cols[j] != first + j)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 } // namespace
 } // namespace hsolver
 

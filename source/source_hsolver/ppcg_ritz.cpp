@@ -69,18 +69,7 @@ void DiagoPPCG<T, Device>::update_one_block(
             refresh.push_back(band);
         }
     }
-    if (!refresh.empty())
-    {
-        Workspace selected;
-        copy_cols(p_.data(), refresh, selected);
-        Workspace h_directions(selected.size(), T(0));
-        Workspace s_directions(selected.size(), T(0));
-        const int refresh_count = int(refresh.size());
-        apply_h(op, selected.data(), h_directions.data(), refresh_count);
-        apply_s(op, selected.data(), s_directions.data(), refresh_count);
-        scatter_cols(hp_.data(), refresh, h_directions);
-        scatter_cols(sp_.data(), refresh, s_directions);
-    }
+    refresh_images(op, p_, hp_, sp_, refresh);
 }
 
 template <typename T, typename Device>

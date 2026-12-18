@@ -74,18 +74,7 @@ void DiagoPPCG<T, Device>::project_search_directions(
             refresh_cols.push_back(column);
         }
     }
-    if (!refresh_cols.empty())
-    {
-        Workspace projected;
-        copy_cols(p_.data(), refresh_cols, projected);
-        Workspace hprojected(projected.size(), T(0));
-        Workspace sprojected(projected.size(), T(0));
-        const int refresh_count = int(refresh_cols.size());
-        apply_h(op, projected.data(), hprojected.data(), refresh_count);
-        apply_s(op, projected.data(), sprojected.data(), refresh_count);
-        scatter_cols(hp_.data(), refresh_cols, hprojected);
-        scatter_cols(sp_.data(), refresh_cols, sprojected);
-    }
+    refresh_images(op, p_, hp_, sp_, refresh_cols);
 }
 
 template <typename T, typename Device>

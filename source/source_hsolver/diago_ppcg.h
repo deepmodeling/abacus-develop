@@ -124,6 +124,7 @@ class DiagoPPCG
     std::vector<T> rr_ssub_;
     std::vector<Real> rr_eval_;
     typename PPCGWorkspaceType<Real, Device>::type device_prec_;
+    typename PPCGWorkspaceType<int, Device>::type column_indices_;
 
     // -------------------------------------------------------------------------
     // Internal helpers
@@ -155,10 +156,6 @@ class DiagoPPCG
         std::vector<T> &out,
         int ld_out) const;
 
-    // Gather / scatter columns.
-    void copy_cols(const T *src, const std::vector<int> &cols, Workspace &dst) const;
-    void scatter_cols(T *dst, const std::vector<int> &cols, const Workspace &src) const;
-
     // Project a contiguous block against all retained states.
     void project_against(
         const T *psi,
@@ -188,6 +185,17 @@ class DiagoPPCG
         Workspace hvectors;
         Workspace svectors;
     };
+
+    const int *column_map(const int *columns, int count);
+
+    void refresh_images(
+        const HSOperator<T, Device> &op,
+        Workspace &vectors,
+        Workspace &hvectors,
+        Workspace &svectors,
+        const std::vector<int> &columns);
+
+    void retain_columns(OperatorBlock &block, const std::vector<int> &columns);
 
     void scale_to_unit_snorm(
         T *x,
@@ -244,7 +252,7 @@ class DiagoPPCG
         int valid_count,
         OperatorBlock &candidates) const;
 
-    void project_candidate_complement(const HSOperator<T, Device> &op, const T *psi, OperatorBlock &candidates) const;
+    void project_candidate_complement(const HSOperator<T, Device> &op, const T *psi, OperatorBlock &candidates);
 
     bool recover_competing_ritz(
         const HSOperator<T, Device> &op,

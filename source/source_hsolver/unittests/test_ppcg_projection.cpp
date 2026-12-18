@@ -139,7 +139,48 @@ class DiagoPPCGProjectionTest : public ::testing::Test
         EXPECT_LT(relative_s_error, 1e-12);
         EXPECT_EQ(solver.p_[p.n], T(0));
     }
+    void check_partial_refresh()
+    {
+        Problem p(8, 4, 1);
+        std::fill(p.psi.begin(), p.psi.end(), T(0));
+        for (int j = 0; j < p.bands; ++j)
+        {
+            p.psi[j + j * p.ld] = T(1);
+        }
+        Solver solver(1e-12, 0, 2, 1);
+        p.solve(solver);
+        ASSERT_TRUE(solver.converged());
+
+        // Band 0 is locked. Projection cancels most of bands 1 and 3, while
+        // the direction for band 2 already lies outside the retained states.
+        solver.p_[0] = T(1);
+        solver.p_[p.ld + 1] = T(1);
+        solver.p_[p.ld + 5] = T(1e-10);
+        solver.p_[2 * p.ld + 6] = T(1);
+        solver.p_[3 * p.ld + 3] = T(1);
+        solver.p_[3 * p.ld + 7] = T(0, 2e-10);
+        p.hpsi(solver.p_.data(), solver.hp_.data(), p.ld, p.bands);
+        p.spsi(solver.p_.data(), solver.sp_.data(), p.ld, p.bands);
+        // These two stale entries must be replaced by a single H/S batch.
+        solver.hp_[p.ld + 5] = T(0);
+        solver.sp_[3 * p.ld + 7] = T(0);
+        const int expected_calls = p.h_calls + 1;
+        solver.project_search_directions(p, p.psi.data(), 1);
+        EXPECT_EQ(p.h_calls, expected_calls);
+        EXPECT_EQ(solver.p_[0], T(1));
+        EXPECT_EQ(solver.p_[2 * p.ld + 6], T(1));
+        EXPECT_EQ(solver.p_[p.ld + 5], T(1e-10));
+        EXPECT_EQ(solver.p_[3 * p.ld + 7], T(0, 2e-10));
+        std::vector<T> expected_h(p.psi.size(), T(0));
+        std::vector<T> expected_s(p.psi.size(), T(0));
+        p.hpsi(solver.p_.data(), expected_h.data(), p.ld, p.bands);
+        p.spsi(solver.p_.data(), expected_s.data(), p.ld, p.bands);
+        EXPECT_EQ(solver.hp_, expected_h);
+        EXPECT_EQ(solver.sp_, expected_s);
+    }
 };
+
+TEST_F(DiagoPPCGProjectionTest, RefreshesOnlySeparatedActiveDirections) { check_partial_refresh(); }
 
 TEST_F(DiagoPPCGProjectionTest, RefreshesImagesAfterDirectionCombinationCancellation)
 {

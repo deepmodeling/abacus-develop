@@ -39,7 +39,7 @@ void DiagoPPCG<T, Device>::collect_discarded_ritz(
 
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::project_candidate_complement(
-    const HSOperator<T, Device> &op, const T *psi, OperatorBlock &candidates) const
+    const HSOperator<T, Device> &op, const T *psi, OperatorBlock &candidates)
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "project_candidate_complement");
     const int count = int(candidates.vectors.size()) / ld_psi_;
@@ -75,26 +75,8 @@ void DiagoPPCG<T, Device>::project_candidate_complement(
             refresh.push_back(column);
         }
     }
-    // Bound each operator batch by the number of target bands.
-    for (int first = 0; first < int(refresh.size()); first += n_band_)
-    {
-        const int last = std::min(first + n_band_, int(refresh.size()));
-        const std::vector<int> columns(refresh.begin() + first, refresh.begin() + last);
-        Workspace vectors;
-        copy_cols(candidates.vectors.data(), columns, vectors);
-        Workspace hvectors(vectors.size(), T(0));
-        Workspace svectors(vectors.size(), T(0));
-        const int batch_count = int(columns.size());
-        apply_h(op, vectors.data(), hvectors.data(), batch_count);
-        apply_s(op, vectors.data(), svectors.data(), batch_count);
-        scatter_cols(candidates.hvectors.data(), columns, hvectors);
-        scatter_cols(candidates.svectors.data(), columns, svectors);
-    }
-    OperatorBlock projected;
-    copy_cols(candidates.vectors.data(), retained, projected.vectors);
-    copy_cols(candidates.hvectors.data(), retained, projected.hvectors);
-    copy_cols(candidates.svectors.data(), retained, projected.svectors);
-    candidates = std::move(projected);
+    refresh_images(op, candidates.vectors, candidates.hvectors, candidates.svectors, refresh);
+    retain_columns(candidates, retained);
 }
 
 template <typename T, typename Device>
@@ -167,13 +149,8 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     {
         return false;
     }
-    OperatorBlock selected;
-    copy_cols(candidates.vectors.data(), competing, selected.vectors);
-    copy_cols(candidates.hvectors.data(), competing, selected.hvectors);
-    copy_cols(candidates.svectors.data(), competing, selected.svectors);
-    // The selected copies own the surviving directions; release the larger
-    // candidate buffers before constructing their orthogonal basis.
-    candidates = OperatorBlock{};
+    retain_columns(candidates, competing);
+    OperatorBlock selected = std::move(candidates);
     const int selected_count = int(competing.size());
     scale_to_unit_snorm(selected.vectors.data(), selected.svectors.data(), selected.hvectors.data(), selected_count);
     std::vector<T> overlap;
@@ -273,7 +250,7 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::collect_d
     OperatorBlock &candidates) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_candidate_complement(
     const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op, const std::complex<float> *psi,
-    OperatorBlock &candidates) const;
+    OperatorBlock &candidates);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::recover_competing_ritz(
     const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
     std::complex<float> *psi,
@@ -289,7 +266,7 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::collect_
     OperatorBlock &candidates) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_candidate_complement(
     const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op, const std::complex<double> *psi,
-    OperatorBlock &candidates) const;
+    OperatorBlock &candidates);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::recover_competing_ritz(
     const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
     std::complex<double> *psi,
@@ -306,7 +283,7 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::collect_d
     OperatorBlock &candidates) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_candidate_complement(
     const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op, const std::complex<float> *psi,
-    OperatorBlock &candidates) const;
+    OperatorBlock &candidates);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::recover_competing_ritz(
     const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
     std::complex<float> *psi,
@@ -322,7 +299,7 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::collect_
     OperatorBlock &candidates) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_candidate_complement(
     const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op, const std::complex<double> *psi,
-    OperatorBlock &candidates) const;
+    OperatorBlock &candidates);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::recover_competing_ritz(
     const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
     std::complex<double> *psi,
