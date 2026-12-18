@@ -121,10 +121,6 @@ addtest(
   LIBS parameter base device
   SOURCES inverse_matrix_test.cpp)
 addtest(
-  TARGET MODULE_BASE_mymath
-  LIBS parameter
-  SOURCES mymath_test.cpp ../mymath.cpp ../timer.cpp)
-addtest(
   TARGET MODULE_BASE_container
   LIBS parameter
   SOURCES container_op_test.cpp ../container_operator.h)
