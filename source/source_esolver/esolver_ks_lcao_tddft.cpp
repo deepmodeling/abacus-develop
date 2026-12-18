@@ -160,9 +160,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     //----------------------------------------------------------------
     // Preserve the field endpoint used by the saved H/S/psi before advancing the field.
     ModuleBase::Vector3<double> boundary_A;
+    ModuleBase::Vector3<double> boundary_E;
     if (this->inp_->td_stype == 2)
     {
         boundary_A = td_p->endpoint_A();
+        boundary_E = td_p->field().efield_ha();
     }
     // Prepare the endpoint field before before_scf initializes the potential and constructs TD operators.
     const int first_estep = this->totstep + 1;
@@ -226,7 +228,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     // Update the last-step matrices and wave functions if any atom crosses the boundary
     // Apply a phase correction to H, S, and psi to keep consistency when atoms cross periodic boundaries
     module_rt::reset_matrix_boundary(
-        ucell, this->kv.kvec_d, boundary_A, *(this->basis_index_), this->pv.para_2d(), this->Hk_laststep,
+        ucell, this->kv.kvec_d, boundary_A, boundary_E, *(this->basis_index_), this->pv.para_2d(), this->Hk_laststep,
         this->Sk_laststep, this->psi_laststep);
 
     for (int estep = 0; estep < estep_max; estep++)
