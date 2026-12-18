@@ -245,7 +245,13 @@ addtest(
   TARGET MODULE_HSOLVER_ppcg
   LIBS parameter base psi device container
   SOURCES test_diago_ppcg.cpp
-          test_diago_ppcg_regression.cpp
+          test_ppcg_kernel_op.cpp
+          test_ppcg_projection.cpp
+          test_ppcg_recovery.cpp
+          test_ppcg_residual.cpp
+          test_ppcg_ritz.cpp
+          test_ppcg_subspace.cpp
+          test_ppcg_vectors.cpp
           ../diago_ppcg.cpp
           ../ppcg_vectors.cpp
           ../ppcg_projection.cpp
@@ -255,18 +261,34 @@ addtest(
           ../ppcg_residual.cpp
           ../../source_basis/module_pw/test/test_tool.cpp)
 
-addtest(
-  TARGET MODULE_HSOLVER_ppcg_float
-  LIBS parameter base psi device container
-  SOURCES test_diago_ppcg_float.cpp
-          ../diago_ppcg.cpp
-          ../ppcg_vectors.cpp
-          ../ppcg_projection.cpp
-          ../ppcg_subspace.cpp
-          ../ppcg_recovery.cpp
-          ../ppcg_ritz.cpp
-          ../ppcg_residual.cpp
-          ../../source_basis/module_pw/test/test_tool.cpp)
+# Keep the single-precision CTest entry without rebuilding the solver.
+set_tests_properties(
+  MODULE_HSOLVER_ppcg PROPERTIES ENVIRONMENT
+                                 "GTEST_FILTER=-DiagoPPCGFloatTest.*")
+add_test(NAME MODULE_HSOLVER_ppcg_float
+         COMMAND MODULE_HSOLVER_ppcg --gtest_filter=DiagoPPCGFloatTest.*)
+
+if(ENABLE_MPI)
+  foreach(ppcg_np IN ITEMS 2 3 4 6)
+    if(MPIEXEC_MAX_NUMPROCS AND ppcg_np GREATER MPIEXEC_MAX_NUMPROCS)
+      continue()
+    endif()
+    set(ppcg_pools 1)
+    if(ppcg_np EQUAL 4)
+      set(ppcg_pools 2)
+    endif()
+    add_test(
+      NAME MODULE_HSOLVER_ppcg_parallel_np${ppcg_np}
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ppcg_np}
+        ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_HSOLVER_ppcg>
+        ${MPIEXEC_POSTFLAGS} ${ppcg_pools} --gtest_filter=PPCGParallel.*)
+    set_tests_properties(
+      MODULE_HSOLVER_ppcg_parallel_np${ppcg_np}
+      PROPERTIES PROCESSORS ${ppcg_np} TIMEOUT 120 ENVIRONMENT
+                 "OMP_NUM_THREADS=1")
+  endforeach()
+endif()
 
 abacus_copy_test_files(
   H-KPoints-Si2.dat
@@ -284,7 +306,6 @@ abacus_copy_test_files(
   diago_cg_parallel_test.sh
   diago_david_parallel_test.sh
   diago_lcao_parallel_test.sh
-  diago_ppcg_parallel_test.sh
   PEXSI-H-GammaOnly-Si2.dat
   PEXSI-S-GammaOnly-Si2.dat
   PEXSI-DM-GammaOnly-Si2.dat
@@ -317,19 +338,6 @@ if(ENABLE_MPI)
     LIBS parameter base device MPI::MPI_CXX
     SOURCES test_para_lin_tf.cpp ../para_lin_tf.cpp)
 
-  addtest(
-    TARGET MODULE_HSOLVER_ppcg_parallel
-    LIBS parameter base psi device container MPI::MPI_CXX
-    SOURCES test_diago_ppcg_parallel.cpp
-            ../diago_ppcg.cpp
-            ../ppcg_vectors.cpp
-            ../ppcg_projection.cpp
-            ../ppcg_subspace.cpp
-            ../ppcg_recovery.cpp
-            ../ppcg_ritz.cpp
-            ../ppcg_residual.cpp
-            ../../source_basis/module_pw/test/test_tool.cpp)
-
   add_test(
     NAME MODULE_HSOLVER_para_linear_trans
     COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_HSOLVER_linear_trans>"
@@ -353,11 +361,6 @@ if(ENABLE_MPI)
     COMMAND
       ${BASH} diago_david_parallel_test.sh "$<TARGET_FILE:MODULE_HSOLVER_dav>"
       "$<TARGET_FILE:MODULE_HSOLVER_dav_float>"
-    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-  add_test(
-    NAME MODULE_HSOLVER_ppcg_parallel_test
-    COMMAND ${BASH} diago_ppcg_parallel_test.sh
-            "$<TARGET_FILE:MODULE_HSOLVER_ppcg_parallel>"
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
   if(ENABLE_LCAO)
     add_test(

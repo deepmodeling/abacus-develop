@@ -2,7 +2,11 @@
 #define DIAGO_PPCG_TEST_PROBLEM_H
 
 // Small analytical problems and regressions for the CPU PPCG solver.
-#include "diago_ppcg_test_operator.h"
+#include "test_ppcg_operator.h"
+#ifdef __MPI
+#include "source_base/parallel_cell.h"
+#include "source_base/parallel_comm.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -23,12 +27,22 @@ using Solver = hsolver::DiagoPPCG<T, CPU>;
 
 namespace ppcg_test
 {
+#ifdef __MPI
+inline ModuleBase::CommunicationDomain pool_domain()
+{
+    ModuleBase::CommunicationDomain pool;
+    pool.initialize(POOL_WORLD);
+    return pool;
+}
+#endif
+
 using T = std::complex<double>;
+template <typename Scalar>
 inline void dense_h_multiply(
-    const T *matrix,
+    const Scalar *matrix,
     int n,
-    const T *in,
-    T *out,
+    const Scalar *in,
+    Scalar *out,
     int ld,
     int count)
 {
@@ -36,7 +50,7 @@ inline void dense_h_multiply(
     {
         for (int row = 0; row < n; ++row)
         {
-            T sum(0);
+            Scalar sum(0);
             for (int col = 0; col < n; ++col)
             {
                 sum += matrix[row + col * n] * in[col + band * ld];

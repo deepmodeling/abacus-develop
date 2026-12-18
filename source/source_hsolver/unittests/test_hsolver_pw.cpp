@@ -1,5 +1,5 @@
 #include "hsolver_pw_sup.h"
-#include "hsolver_pw_test_fixture.h"
+#include "test_hsolver_pw_fixture.h"
 #include "hsolver_supplementary_mock.h"
 
 // Mock implementations for the template functions causing linking errors

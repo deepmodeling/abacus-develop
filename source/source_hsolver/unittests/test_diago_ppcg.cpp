@@ -1,100 +1,9 @@
-#include "diago_ppcg_test_problem.h"
+#include "test_ppcg_problem.h"
 #include <gtest/gtest.h>
-
-struct MatrixCase
-{
-    bool overlap;
-    bool repeated;
-    int block;
-    int ritz;
-};
-class DiagoPPCGMatrix : public ::testing::TestWithParam<MatrixCase>
-{
-};
-
-TEST_P(DiagoPPCGMatrix, LowestEigenpairsResidualAndOrthogonality)
-{
-    const MatrixCase options = GetParam();
-    Problem p(12, 4, 2);
-    p.dense_spectrum(options.overlap, options.repeated);
-    Solver solver(1e-12, 300, options.block, options.ritz);
-    p.solve(solver);
-    ASSERT_TRUE(solver.converged());
-    p.check(2e-10, 1e-10);
-}
-
-INSTANTIATE_TEST_SUITE_P(
-    Analytical, DiagoPPCGMatrix,
-    ::testing::Values(
-        MatrixCase{false, false, 1, 1}, MatrixCase{false, true, 3, 4}, MatrixCase{true, false, 2, 1},
-        MatrixCase{true, true, 3, 4}, MatrixCase{true, false, 10, 4}));
-
-TEST(DiagoPPCG, HonorsRitzInterval)
-{
-    int solves[2] = {};
-    for (int index = 0; index < 2; ++index)
-    {
-        Problem p(48, 8, 0);
-        std::fill(p.h.begin(), p.h.end(), T(0));
-        for (int row = 0; row < p.n; ++row)
-        {
-            p.h[row + row * p.n] = 2.0;
-            if (row > 0)
-            {
-                p.h[row - 1 + row * p.n] = -1.0;
-                p.h[row + (row - 1) * p.n] = -1.0;
-            }
-        }
-        p.thresholds.assign(p.bands, 1e-14);
-        const int interval = index == 0 ? 1 : 4;
-        Solver solver(1e-14, 10, 2, interval);
-        p.solve(solver);
-        EXPECT_TRUE(solver.iteration_limit_reached());
-        solves[index] = solver.rayleigh_ritz_count();
-    }
-    EXPECT_LT(solves[1], solves[0]);
-}
-
-TEST(DiagoPPCG, LaterCorrectionsRecoverMultipleComplexGeneralizedRoots)
-{
-    for (int block : {1, 2, 3})
-    {
-        for (int ritz : {1, 4})
-        {
-            SCOPED_TRACE(block);
-            SCOPED_TRACE(ritz);
-            Problem p(6, 3, 0);
-            p.exact = {1, 2, 3, 4, 5, 100};
-            const std::vector<double> weights = {1, 2, 4, 7, 3, 5};
-            p.rotate_spectrum(weights);
-            std::fill(p.psi.begin(), p.psi.end(), T(0));
-            p.thresholds.assign(p.bands, 1e-9);
-            const double pi = std::acos(-1.0);
-            for (int row = 0; row < p.n; ++row)
-            {
-                for (int k = 0; k < p.n; ++k)
-                {
-                    const double phase = 2.0 * pi * row * k / p.n;
-                    const T vector = T(std::cos(phase), std::sin(phase)) / std::sqrt(p.n * weights[k]);
-                    // Four components require recovery beyond the first [X,W] expansion;
-                    // the other initial columns are exact, but undesired, high states.
-                    if (k == 3 || k == 4)
-                    {
-                        p.psi[row + (k - 2) * p.ld] = vector;
-                    }
-                    else
-                    {
-                        p.psi[row] += 0.5 * vector;
-                    }
-                }
-            }
-            Solver solver(1e-9, 120, block, ritz);
-            p.solve(solver);
-            EXPECT_TRUE(solver.converged());
-            p.check(1e-9, 1e-11);
-        }
-    }
-}
+#ifdef __MPI
+#include "source_basis/module_pw/test/test_tool.h"
+#include <cstdlib>
+#endif
 
 TEST(DiagoPPCG, ReportsUnconvergedAndInvalidFinalStates)
 {
@@ -133,149 +42,299 @@ TEST(DiagoPPCG, ReportsUnconvergedAndInvalidFinalStates)
     }
 }
 
-TEST(DiagoPPCG, RejectsInvalidBuffersAndOversizedWorkspaces)
+namespace ppcg_float_tests
 {
-    Problem p(4, 2, 0);
-    Solver solver(1e-12, 1, 1, 1);
-    EXPECT_THROW(
-        solver.diag(p, p.ld, p.bands, p.n, nullptr, p.values.data(), p.thresholds, p.prec.data()),
-        std::invalid_argument);
-    p.thresholds[0] = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(p.solve(solver), std::invalid_argument);
-    p.thresholds[0] = 1e-10;
-    p.prec[0] = std::numeric_limits<double>::infinity();
-    EXPECT_THROW(p.solve(solver), std::invalid_argument);
-    const int maximum = std::numeric_limits<int>::max();
-    const int shapes[][2] = {{maximum / 2 + 1, 2}, {maximum / 3 + 1, 2}, {1, 32768}, {1, 20000}, {1, 12000}};
-    const std::vector<double> empty_thresholds;
-    for (const int (&shape)[2] : shapes)
-    {
-        try
-        {
-            solver.diag(p, shape[0], shape[1], 1, p.psi.data(), p.values.data(), empty_thresholds, p.prec.data());
-            FAIL() << "Oversized workspace accepted";
-        }
-        catch (const std::invalid_argument &error)
-        {
-            EXPECT_STREQ(error.what(), "PPCG: workspace dimensions exceed integer indexing or LAPACK limits.");
-        }
-    }
-    EXPECT_EQ(p.h_calls, 0);
-}
+using T = std::complex<float>;
+using Real = float;
 
-TEST(DiagoPPCG, RefinesOccupiedBandsWithUnequalThresholds)
+using ppcg_test::dense_h_multiply;
+
+// Orthonormalize columns of psi in-place (S = I).
+static void gram_schmidt(
+    std::vector<T> &psi,
+    int ld,
+    int n_dim,
+    int nband)
 {
-    for (double overlap : {1.0, 2.0})
+    for (int j = 0; j < nband; ++j)
     {
-        for (double tail_error : {1e-14, 1e-10})
+        for (int k = 0; k < j; ++k)
         {
-            Problem p(4, 2, 0);
-            std::fill(p.psi.begin(), p.psi.end(), T(0));
-            const double scale = 1.0 / std::sqrt(overlap);
-            p.psi[0] = p.psi[5] = scale;
-            p.psi[2] = 1e-14 * scale;
-            p.psi[7] = tail_error * scale;
-            for (T &value : p.h)
+            T dot = T(0.0f, 0.0f);
+            for (int i = 0; i < n_dim; ++i)
             {
-                value *= overlap;
+                dot += std::conj(psi[i + k * ld]) * psi[i + j * ld];
             }
-            for (T &value : p.s)
+            for (int i = 0; i < n_dim; ++i)
             {
-                value *= overlap;
+                psi[i + j * ld] -= dot * psi[i + k * ld];
             }
-            p.thresholds = {1e-14, tail_error > 1e-14 ? 1e-8 : 1e-14};
-            Solver solver(1e-14, 1, 2, 1);
-            p.solve(solver);
-            EXPECT_TRUE(solver.converged());
-            EXPECT_FALSE(solver.iteration_limit_reached());
-            for (int band = 0; band < p.bands; ++band)
-            {
-                double residual = 0;
-                for (int row = 0; row < p.n; ++row)
-                {
-                    const T r = overlap * (double(row + 1) - p.values[band]) * p.psi[row + band * p.ld];
-                    residual += std::norm(r);
-                }
-                EXPECT_LT(std::sqrt(residual), p.thresholds[band]);
-                EXPECT_NEAR(p.values[band], double(band + 1), 1e-14);
-            }
-            p.check(1e-8, 1e-14);
+        }
+        Real nrm = 0.0f;
+        for (int i = 0; i < n_dim; ++i)
+        {
+            nrm += std::norm(psi[i + j * ld]);
+        }
+        nrm = std::sqrt(nrm);
+        for (int i = 0; i < n_dim; ++i)
+        {
+            psi[i + j * ld] /= nrm;
         }
     }
 }
 
-#include "../kernels/ppcg_kernel_op.h"
-#include "../ppcg_workspace.h"
-
-#include <cmath>
-#include <complex>
-#include <gtest/gtest.h>
-#include <limits>
-
-namespace
+// -----------------------------------------------------------------------------
+// Diagonal matrix: H = diag(1, 2, 3).  All eigenvalues are computed (nband ==
+// n_dim), so there is no ambiguity about which end of the spectrum to converge
+// to; single-precision Rayleigh-Ritz can otherwise drift toward the upper
+// eigenvalues on some platforms.
+// -----------------------------------------------------------------------------
+TEST(DiagoPPCGFloatTest, DiagonalBlockSubspace)
 {
-using ResidualDevice = base_device::DEVICE_CPU;
+    const int n_dim = 3;
+    const int nband = 3;
+    const int ld = n_dim;
 
-template <typename Real>
-void check_residual_cancellation()
-{
-    using T = std::complex<Real>;
-    using Workspace = typename hsolver::PPCGWorkspaceType<T, ResidualDevice>::type;
-    using Values = typename hsolver::PPCGWorkspaceType<Real, ResidualDevice>::type;
-    const int exponent = -(std::numeric_limits<Real>::digits / 2 + 1);
-    const Real delta = std::ldexp(Real(1), exponent);
-    const Real eigenvalue = Real(1) + delta;
-    const Real imaginary_h = Real(1) + Real(2) * delta;
-    const Real real_s = Real(1) - delta;
-    const Real imaginary_s = Real(1) + delta;
-    const T h[2] = {T(1, imaginary_h), T(0)};
-    const T s[2] = {T(real_s, imaginary_s), T(0)};
-    const T padding(123, -45);
-    Workspace hx(2, T(0));
-    Workspace sx(2, T(0));
-    Workspace residual(2, T(0));
-    const T initial[2] = {padding, padding};
-    Values values(1, Real(0));
-    base_device::memory::synchronize_memory_op<T, ResidualDevice, base_device::DEVICE_CPU>()(hx.data(), h, 2);
-    base_device::memory::synchronize_memory_op<T, ResidualDevice, base_device::DEVICE_CPU>()(sx.data(), s, 2);
-    base_device::memory::synchronize_memory_op<T, ResidualDevice, base_device::DEVICE_CPU>()(
-        residual.data(), initial, 2);
-    base_device::memory::synchronize_memory_op<Real, ResidualDevice, base_device::DEVICE_CPU>()(
-        values.data(), &eigenvalue, 1);
-    hsolver::PPCGVectorOps<T, ResidualDevice>::residual(1, 2, 1, hx.data(), sx.data(), values.data(), residual.data());
-    T result[2];
-    base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, ResidualDevice>()(
-        result, residual.data(), 2);
-    // The exact residual is (+delta^2, -delta^2). Rounding the product
-    // before subtraction would incorrectly report zero in both components.
-    const Real square = delta * delta;
-    EXPECT_EQ(result[0], T(square, -square));
-    EXPECT_EQ(result[1], padding);
+    std::vector<T> H_mat(n_dim * n_dim, T(0.0f, 0.0f));
+    for (int i = 0; i < n_dim; ++i)
+    {
+        H_mat[i + i * n_dim] = T(Real(i + 1), 0.0f);
+    }
+
+    std::vector<Real> prec(n_dim);
+    for (int i = 0; i < n_dim; ++i)
+    {
+        prec[i] = Real(i + 1);
+    }
+
+    const Real exact[3] = {1.0f, 2.0f, 3.0f};
+    std::vector<double> ethr(nband, 1e-4);
+
+    std::mt19937 rng(42);
+    std::uniform_real_distribution<Real> dist(-1.0f, 1.0f);
+    std::vector<T> psi(ld * nband, T(0.0f, 0.0f));
+    for (int j = 0; j < nband; ++j)
+    {
+        for (int i = 0; i < n_dim; ++i)
+        {
+            psi[i + j * ld] = T(dist(rng), 0.0f);
+        }
+    }
+    gram_schmidt(psi, ld, n_dim, nband);
+
+    std::vector<T> psi_run = psi;
+    std::vector<Real> eval(nband, 0.0f);
+
+    hsolver::DiagoPPCG<T, hsolver::base_device::DEVICE_CPU> solver(
+        /* diag_thr = */ 1e-5f,
+        /* max_iter = */ 100,
+        /* sbsize   = */ 3,
+        /* rr_step  = */ 3);
+
+    ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld_in, int ncol)
+    { dense_h_multiply(H_mat.data(), n_dim, in, out, ld_in, ncol); };
+
+    double avg_iter =
+        ppcg_test::diagonalize(solver, h_op, nullptr, ld, nband, n_dim, psi_run.data(), eval.data(), ethr, prec.data());
+
+    for (int i = 0; i < nband; ++i)
+    {
+        EXPECT_NEAR(double(eval[i]), double(exact[i]), 1e-4)
+            << "Diagonal float BLOCK: eigenvalue[" << i << "] mismatch";
+    }
+    EXPECT_LE(avg_iter, 100.0) << "Diagonal float BLOCK: too many iterations";
 }
 
-TEST(PPCGResidualKernel, PreservesDoublePrecisionCancellationRemainder) { check_residual_cancellation<double>(); }
+// -----------------------------------------------------------------------------
+// Tridiagonal Laplacian: H[i,i]=2, H[i,i±1]=-1, exact λ_k = 2 - 2cos(kπ/(n+1))
+// -----------------------------------------------------------------------------
+TEST(DiagoPPCGFloatTest, TridiagonalBlockSubspace)
+{
+    const Real pi = 3.14159265358979323846F;
+    const int n_dim = 10;
+    const int nband = 3;
+    const int ld = n_dim;
 
-TEST(PPCGResidualKernel, PreservesFloatPrecisionCancellationRemainder) { check_residual_cancellation<float>(); }
-} // namespace
+    std::vector<T> H_mat(n_dim * n_dim, T(0.0f, 0.0f));
+    for (int i = 0; i < n_dim; ++i)
+    {
+        H_mat[i + i * n_dim] = T(2.0f, 0.0f);
+        if (i > 0)
+        {
+            H_mat[i + (i - 1) * n_dim] = T(-1.0f, 0.0f);
+        }
+        if (i < n_dim - 1)
+        {
+            H_mat[i + (i + 1) * n_dim] = T(-1.0f, 0.0f);
+        }
+    }
 
-#include <gtest/gtest.h>
+    std::vector<Real> prec(n_dim, 2.0f);
+    std::vector<Real> exact(nband);
+    for (int k = 0; k < nband; ++k)
+    {
+        exact[k] = 2.0f - 2.0f * std::cos(Real(k + 1) * pi / Real(n_dim + 1));
+    }
+    std::vector<double> ethr(nband, 1e-4);
+
+    std::mt19937 rng(42);
+    std::uniform_real_distribution<Real> dist(-1.0f, 1.0f);
+    std::vector<T> psi(ld * nband, T(0.0f, 0.0f));
+    for (int j = 0; j < nband; ++j)
+    {
+        for (int i = 0; i < n_dim; ++i)
+        {
+            psi[i + j * ld] = T(dist(rng), 0.0f);
+        }
+    }
+    gram_schmidt(psi, ld, n_dim, nband);
+
+    std::vector<T> psi_run = psi;
+    std::vector<Real> eval(nband, 0.0f);
+
+    hsolver::DiagoPPCG<T, hsolver::base_device::DEVICE_CPU> solver(
+        /* diag_thr = */ 1e-5f,
+        /* max_iter = */ 100,
+        /* sbsize   = */ 4,
+        /* rr_step  = */ 4);
+
+    ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld_in, int ncol)
+    { dense_h_multiply(H_mat.data(), n_dim, in, out, ld_in, ncol); };
+
+    double avg_iter =
+        ppcg_test::diagonalize(solver, h_op, nullptr, ld, nband, n_dim, psi_run.data(), eval.data(), ethr, prec.data());
+
+    for (int i = 0; i < nband; ++i)
+    {
+        EXPECT_NEAR(double(eval[i]), double(exact[i]), 1e-4)
+            << "Tridiagonal float BLOCK: eigenvalue[" << i << "] mismatch";
+    }
+    EXPECT_LE(avg_iter, 100.0) << "Tridiagonal float BLOCK: too many iterations";
+}
+
+TEST(DiagoPPCGFloatTest, RankDeficientStartupSubspace)
+{
+    const int n_dim = 4;
+    const int nband = 2;
+    const int ld = n_dim;
+    const Real inv_sqrt_two = Real(1) / std::sqrt(Real(2));
+    std::vector<T> h_mat(n_dim * n_dim, T(0));
+    std::vector<Real> prec(n_dim);
+    for (int i = 0; i < n_dim; ++i)
+    {
+        const Real value = Real(i + 1);
+        h_mat[i + i * n_dim] = T(value, 0);
+        prec[i] = value;
+    }
+
+    std::vector<T> psi(ld * nband, T(0));
+    psi[0] = T(inv_sqrt_two, 0);
+    psi[1] = T(inv_sqrt_two, 0);
+    psi[3 + ld] = T(1, 0);
+    std::vector<Real> eval(nband, Real(0));
+    const std::vector<double> ethr(nband, 1e-4);
+    const ppcg_test::CallbackHSOperator<T>::Function h_op = [&h_mat, n_dim](const T *in, T *out, int ld_in, int ncol)
+    { dense_h_multiply(h_mat.data(), n_dim, in, out, ld_in, ncol); };
+    hsolver::DiagoPPCG<T, hsolver::base_device::DEVICE_CPU> solver(
+        /* diag_thr = */ 1e-5f,
+        /* max_iter = */ 20,
+        /* sbsize   = */ 1,
+        /* rr_step  = */ 2);
+
+    ppcg_test::diagonalize(solver, h_op, nullptr, ld, nband, n_dim, psi.data(), eval.data(), ethr, prec.data());
+
+    EXPECT_NEAR(eval[0], Real(1), Real(2e-4));
+    EXPECT_NEAR(eval[1], Real(2), Real(2e-4));
+    EXPECT_TRUE(solver.converged());
+}
+
+} // namespace ppcg_float_tests
+
 #ifdef __MPI
-#include "source_basis/module_pw/test/test_tool.h"
+TEST(PPCGParallel, SolvesDistributedDiagonalProblem)
+{
+    const int rank_in_pool = ppcg_test::pool_domain().rank();
+    const int nband = 3;
+    const int n_local = 2 * nband; // each process owns this many rows
+
+    // Each process owns a contiguous slice of the global diagonal.
+    std::vector<Real> diag_local(n_local);
+    std::vector<Real> prec(n_local);
+    for (int i = 0; i < n_local; ++i)
+    {
+        diag_local[i] = Real(rank_in_pool * n_local + i + 1);
+        prec[i] = diag_local[i];
+    }
+
+    std::vector<double> ethr(nband, 1e-8);
+
+    // Random initial guess (fixed seed for reproducibility).
+    std::mt19937 rng(42);
+    std::uniform_real_distribution<Real> dist(-1.0, 1.0);
+    std::vector<T> psi(n_local * nband, T(0.0, 0.0));
+    for (int j = 0; j < nband; ++j)
+    {
+        for (int i = 0; i < n_local; ++i)
+        {
+            psi[i + j * n_local] = T(dist(rng), 0.0);
+        }
+    }
+
+    hsolver::DiagoPPCG<T, hsolver::base_device::DEVICE_CPU> solver(
+        /* diag_thr = */ 1e-12,
+        /* max_iter = */ 100,
+        /* sbsize   = */ 2,
+        /* rr_step  = */ nband);
+
+    ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld, int ncol)
+    {
+        for (int j = 0; j < ncol; ++j)
+        {
+            for (int i = 0; i < n_local; ++i)
+            {
+                out[i + j * ld] = diag_local[i] * in[i + j * ld];
+            }
+        }
+    };
+
+    std::vector<Real> eval(nband, 0.0);
+    ppcg_test::diagonalize(solver, h_op, nullptr, n_local, nband, n_local, psi.data(), eval.data(), ethr, prec.data());
+    EXPECT_TRUE(solver.converged());
+    EXPECT_EQ(solver.active_band_count(), 0);
+    EXPECT_FALSE(solver.iteration_limit_reached());
+    EXPECT_TRUE(std::isfinite(solver.max_residual()));
+    EXPECT_LE(solver.max_residual(), 1.0e-8);
+    for (int i = 0; i < nband; ++i)
+    {
+        EXPECT_NEAR(eval[i], Real(i + 1), 1e-6);
+    }
+}
 #endif
 
 int main(int argc, char **argv)
 {
+    testing::InitGoogleTest(&argc, argv);
 #ifdef __MPI
     int nproc = 1;
     int myrank = 0;
     setupmpi(argc, argv, nproc, myrank);
-    int nproc_in_pool = 1;
+    // Dense tests own a complete matrix per rank. Distributed runs pass the pool count.
     int kpar = nproc;
+    if (argc > 1)
+    {
+        char *end = nullptr;
+        const long pools = std::strtol(argv[1], &end, 10);
+        if (end != argv[1] && *end == '\0' && pools > 0 && pools <= nproc)
+        {
+            kpar = static_cast<int>(pools);
+        }
+    }
+    int nproc_in_pool = 1;
     int mypool = 0;
     int rank_in_pool = 0;
     divide_pools(nproc, myrank, nproc_in_pool, kpar, mypool, rank_in_pool);
+    BP_WORLD = MPI_COMM_WORLD;
 #endif
-    testing::InitGoogleTest(&argc, argv);
     const int result = RUN_ALL_TESTS();
 #ifdef __MPI
     finishmpi();
