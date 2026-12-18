@@ -1,6 +1,7 @@
 #include "source_pw/module_dfpt/dfpt_stern.h"
 
 #include "gtest/gtest.h"
+#include <bitset>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -406,16 +407,14 @@ TEST(DFPTSternTest, DegenerateRightHandSideInOccupiedSubspace)
     }
 }
 
-namespace
+TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
 {
-EigenbasisOperator certification_operator(std::vector<std::complex<double>> &rhs)
-{
-    // Exact dyadic SPD matrix: Hadamard eigenvectors and eigenvalues
-    // 1,...,32768. The recurrence can cross 1e-12 before the true residual.
+    // Hadamard eigenvectors and powers of two give an exact SPD matrix.
+    // The recurrence can cross the threshold before the true residual.
     const int n = 16;
     std::vector<std::vector<std::complex<double>>> basis(n, std::vector<std::complex<double>>(n));
     std::vector<double> eigenvalues(n);
-    rhs.resize(n);
+    std::vector<std::complex<double>> rhs(n);
     for (int i = 0; i < n; ++i)
     {
         eigenvalues[i] = std::ldexp(1.0, i);
@@ -426,64 +425,30 @@ EigenbasisOperator certification_operator(std::vector<std::complex<double>> &rhs
         rhs[i] = std::complex<double>(real, imag);
         for (int j = 0; j < n; ++j)
         {
-            unsigned mask = i & j;
-            double sign = 1.0;
-            while (mask != 0)
-            {
-                sign = -sign;
-                mask &= mask - 1;
-            }
-            basis[i][j] = sign * .25;
+            const unsigned mask = i & j;
+            const std::bitset<4> common_bits(mask);
+            basis[i][j] = common_bits.count() % 2 == 0 ? 0.25 : -0.25;
         }
     }
-    return EigenbasisOperator(basis, eigenvalues, 0.0);
-}
-} // namespace
 
-TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
-{
-    std::vector<std::complex<double>> rhs;
-    const EigenbasisOperator aop = certification_operator(rhs);
+    const EigenbasisOperator aop(basis, eigenvalues, 0.0);
     ModuleDFPT::DFPT_Stern solver;
-    const std::vector<std::vector<std::complex<double>>> occupied;
     const double threshold = 1e-12;
-    std::vector<std::complex<double>> solution;
     const int budget = 100;
-    const ModuleDFPT::DFPT_Stern::Result result = solver.solve_report(aop, occupied, rhs, budget, threshold, solution);
+    std::vector<std::complex<double>> solution;
+    const ModuleDFPT::DFPT_Stern::Result result = solver.solve_report(aop, {}, rhs, budget, threshold, solution);
     ASSERT_TRUE(ModuleDFPT::DFPT_Stern::is_converged(result));
     EXPECT_LE(result.iterations, budget);
+    ASSERT_EQ(solution.size(), rhs.size());
     std::vector<std::complex<double>> error(rhs.size());
     aop.apply(solution.data(), error.data());
-    for (size_t i = 0; i < rhs.size(); ++i)
+    for (int i = 0; i < n; ++i)
     {
         error[i] -= rhs[i];
     }
-    const double actual = std::sqrt(vdot(error, error) / vdot(rhs, rhs));
+    const double relative_error2 = vdot(error, error) / vdot(rhs, rhs);
+    const double actual = std::sqrt(relative_error2);
     EXPECT_LT(actual, threshold);
-    EXPECT_NEAR(result.residual, actual, 1e-15);
-}
-
-TEST(DFPTSternTest, ResidualCertificationRespectsTheIterationBudget)
-{
-    std::vector<std::complex<double>> rhs;
-    const EigenbasisOperator aop = certification_operator(rhs);
-    ModuleDFPT::DFPT_Stern solver;
-    const std::vector<std::vector<std::complex<double>>> occupied;
-    const double threshold = 1e-12;
-    std::vector<std::complex<double>> solution;
-    const int budget = 1;
-    const ModuleDFPT::DFPT_Stern::Result result = solver.solve_report(aop, occupied, rhs, budget, threshold, solution);
-    EXPECT_EQ(result.status, ModuleDFPT::DFPT_Stern::Status::IterationLimit);
-    EXPECT_EQ(result.iterations, budget);
-    ASSERT_TRUE(result.residual_available);
-    std::vector<std::complex<double>> error(rhs.size());
-    aop.apply(solution.data(), error.data());
-    for (size_t i = 0; i < rhs.size(); ++i)
-    {
-        error[i] -= rhs[i];
-    }
-    const double actual = std::sqrt(vdot(error, error) / vdot(rhs, rhs));
-    EXPECT_GT(actual, threshold);
     EXPECT_NEAR(result.residual, actual, 1e-15);
 }
 
@@ -558,6 +523,13 @@ TEST(DFPTSternStatus, IterationLimitReportsTrueResidual)
     EXPECT_EQ(r.iterations, 1);
     EXPECT_TRUE(r.residual_available);
     EXPECT_NEAR(r.residual, 0.6, 1e-14);
+    // For diag(1, 4) and b = (1, 1), the first CG step gives x = (2/5, 2/5).
+    ASSERT_EQ(solution.size(), rhs.size());
+    for (const std::complex<double> &value : solution)
+    {
+        const double error = std::abs(value - 0.4);
+        EXPECT_LT(error, 1e-15);
+    }
 }
 
 TEST(DFPTSternStatus, HomogeneousProjectionIsLegitimateZeroStepSuccess)
