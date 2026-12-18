@@ -301,16 +301,8 @@ bool OperatorEXXPW<T, Device>::gather_bands(
     bool occupied = false;
     for (int iq = 0; iq < nq; ++iq)
     {
-        std::vector<int> &indices = (*bands)[iq];
-        indices.clear();
-        for (int ib = 0; ib < m; ++ib)
-        {
-            if (!skip_exx_band((*weights)(iq, ib)))
-            {
-                indices.push_back(ib);
-                occupied = true;
-            }
-        }
+        active_bands(*weights, iq, &(*bands)[iq]);
+        occupied = occupied || !(*bands)[iq].empty();
     }
     return occupied;
 }
