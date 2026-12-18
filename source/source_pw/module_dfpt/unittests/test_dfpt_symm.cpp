@@ -7,9 +7,12 @@
 
 #include "gtest/gtest.h"
 
+#include <map>
+
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <map>
 #include <numeric>
 #include <sstream>
 #include <vector>
@@ -444,4 +447,31 @@ TEST(DFPTLittleGroup, HexagonalLittleGroups)
     EXPECT_EQ(ModuleDFPT::little_group_of_q(hex_latvec(), gm.data(), gm.size(), qm).size(), 4u);
     const ModuleBase::Vector3<double> qk = recip * ModuleBase::Vector3<double>(1.0 / 3.0, 1.0 / 3.0, 0.0);
     EXPECT_EQ(ModuleDFPT::little_group_of_q(hex_latvec(), gm.data(), gm.size(), qk).size(), 12u);
+}
+
+TEST(DFPTGammaSampling, DistinguishesTimeReversalFromSpatialReduction)
+{
+    typedef std::map<int, ModuleBase::Vector3<double>> KStar;
+    std::vector<KStar> stars;
+    const bool tr_only = ModuleDFPT::has_gamma_tr_reduction(0, 0, 27, 14, stars);
+    const bool full_mesh = ModuleDFPT::has_gamma_tr_reduction(0, 0, 8, 8, stars);
+    const bool explicit_full = ModuleDFPT::has_gamma_tr_reduction(0, 0, 0, 27, stars);
+    EXPECT_TRUE(tr_only);
+    EXPECT_FALSE(full_mesh);
+    EXPECT_FALSE(explicit_full);
+
+    stars.resize(1);
+    stars[0][0] = ModuleBase::Vector3<double>(0.125, 0.25, 0.0);
+    stars[0][1] = ModuleBase::Vector3<double>(-0.125, -0.25, 0.0);
+    const bool c1_tr = ModuleDFPT::has_gamma_tr_reduction(1, 1, 27, 14, stars);
+    const bool spatial_only = ModuleDFPT::has_gamma_tr_reduction(1, 2, 27, 14, stars);
+    const bool disabled = ModuleDFPT::has_gamma_tr_reduction(-1, 1, 27, 14, stars);
+    EXPECT_TRUE(c1_tr);
+    EXPECT_FALSE(spatial_only);
+    EXPECT_FALSE(disabled);
+
+    stars[0].erase(1);
+    stars[0][0] = ModuleBase::Vector3<double>(0.5, 0.0, 0.0);
+    const bool self_inverse = ModuleDFPT::has_gamma_tr_reduction(1, 1, 1, 1, stars);
+    EXPECT_FALSE(self_inverse);
 }
