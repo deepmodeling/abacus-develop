@@ -12,6 +12,7 @@
 
 #include "deepks_vdelta.h"
 #include "source_base/global_function.h"
+#include "source_base/kernels/math_kernel_op.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -115,7 +116,10 @@ void DeePKS_domain::collect_h_mat(const Parallel_Orbitals& pv,
             for (int j = i; j < nlocal; j++)
             {
                 h_out[k](i, j) = lineH[j - i];
-                h_out[k](j, i) = h_out[k](i, j); // H is a symmetric matrix
+                if (j != i)
+                {
+                    h_out[k](j, i) = ModuleBase::get_conj(h_out[k](i, j));
+                }
             }
         }
 #else
@@ -124,7 +128,10 @@ void DeePKS_domain::collect_h_mat(const Parallel_Orbitals& pv,
             for (int j = i; j < nlocal; j++)
             {
                 h_out[k](i, j) = h_in[k][i * nlocal + j];
-                h_out[k](j, i) = h_out[k](i, j); // H is a symmetric matrix
+                if (j != i)
+                {
+                    h_out[k](j, i) = ModuleBase::get_conj(h_out[k](i, j));
+                }
             }
         }
 #endif
