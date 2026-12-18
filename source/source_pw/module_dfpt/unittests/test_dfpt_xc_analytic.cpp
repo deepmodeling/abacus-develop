@@ -10,6 +10,7 @@
 #include "source_hamilt/module_xc/libxc_host.h"
 #include <xc_funcs.h>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -431,6 +432,67 @@ TEST(DFPTXcAnalytic, UniformDensityKeepsLocalGgaResponse)
         max_err = std::max(max_err, std::abs(dvxc[ir] - expect));
     }
     EXPECT_LT(max_err / std::abs(k_rr), 1.0e-10);
+}
+
+TEST(DFPTXcAnalytic, ResponseBasisRetainsHarmonicsOutsideTheGroundStateSphere)
+{
+    const double lat0 = 1.8897261255;
+    const ModuleBase::Matrix3 lattice(6, 0, 0, 0, 6, 0, 0, 0, 6);
+    ModulePW::PW_Basis ground;
+    ground.initgrids(lat0, lattice, 16, 16, 16);
+    ground.initparameters(false, 2.0);
+    ground.fft_bundle.initfftmode(0);
+    ground.setuptransform();
+    ground.collect_local_pw();
+    ModulePW::PW_Basis response;
+    response.setfullpw(true, 0);
+    response.initgrids(lat0, lattice, 16, 16, 16);
+    response.initparameters(false, 2.0);
+    response.fft_bundle.initfftmode(0);
+    response.setuptransform();
+    response.collect_local_pw();
+    ASSERT_GT(response.npw, ground.npw);
+    std::vector<double> rho0(ground.nrxx);
+    std::vector<std::complex<double>> amplitude(ground.nrxx);
+    for (int x = 0; x < ground.nx; ++x)
+    {
+        const double angle = ModuleBase::TWO_PI * x / ground.nx;
+        const double phase = 6.0 * angle;
+        for (int y = 0; y < ground.ny; ++y)
+        {
+            for (int z = 0; z < ground.nz; ++z)
+            {
+                const int ir = (x * ground.ny + y) * ground.nz + z;
+                rho0[ir] = 0.15 + 0.02 * std::cos(angle);
+                amplitude[ir] = std::polar(0.01, phase);
+            }
+        }
+    }
+    // The GS density has only G=0,+-1, so its kernel fields are the
+    // same in either basis. The G=6 response is outside the GS sphere.
+    const std::vector<int> functionals = {XC_GGA_X_PBE, XC_GGA_C_PBE};
+    ModuleDFPT::XC_First_Order_Analytic kernel(functionals, 2, rho0, &ground);
+    ModuleDFPT::XC_First_Order_Analytic full_kernel(functionals, 2, rho0, &response);
+    const ModuleBase::Vector3<double> q(0.17, 0.11, 0.03);
+    kernel.set_context(q);
+    full_kernel.set_context(q);
+    std::vector<std::complex<double>> actual;
+    std::vector<std::complex<double>> expected;
+    std::vector<std::complex<double>> truncated;
+    kernel.apply_in_basis(amplitude, actual, &response);
+    full_kernel.apply(amplitude, expected);
+    kernel.apply(amplitude, truncated);
+    double error = 0;
+    double missing = 0;
+    for (int ir = 0; ir < ground.nrxx; ++ir)
+    {
+        const double difference = std::abs(actual[ir] - expected[ir]);
+        error = std::max(error, difference);
+        const double truncation = std::abs(actual[ir] - truncated[ir]);
+        missing = std::max(missing, truncation);
+    }
+    EXPECT_LT(error, 1e-10);
+    EXPECT_GT(missing, 1e-5);
 }
 
 TEST(DFPTXcAnalytic, ConfiguredExtParamsDifferentiateTheConfiguredFunctional)

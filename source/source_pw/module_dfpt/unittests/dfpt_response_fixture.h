@@ -180,8 +180,8 @@ class DFPTResponseTest : public ::testing::Test
         ModuleSymmetry::Symmetry::symm_flag = 1;
     }
 
-    DFPT_PW::ResponseResult run_displacement_pass() { return impl().run_displacement_irrep_pass(0, 0); }
-    DFPT_PW::ResponseResult run_field_orbit() { return impl().solve_response_orbit(0, true); }
+    DFPT_PW::ResponseResult run_displacement_pass() { return impl().run_displacement_irrep_pass(0, 0, nullptr); }
+    DFPT_PW::ResponseResult run_field_orbit() { return impl().solve_response_orbit(0, true, nullptr); }
 
     void expect_failure(const DFPT_PW::ResponseResult &result, const std::string &reason)
     {

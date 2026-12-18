@@ -55,6 +55,17 @@ class XC_First_Order
     /// overwritten.
     virtual void apply(
         const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const = 0;
+
+    /// Evaluate on an explicitly supplied spectral basis of the SAME real
+    /// grid. Local/amplitude kernels use apply; analytic gradient kernels
+    /// override this to retain q-shifted harmonics outside the GS rho ball.
+    virtual void apply_in_basis(
+        const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r,
+        ModulePW::PW_Basis *basis) const
+    {
+        (void)basis;
+        apply(drho_r, dvxc_r);
+    }
 };
 
 /**
