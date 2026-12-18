@@ -25,7 +25,7 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
     Structure_Factor *p_sf,
     K_Vectors *p_kv,
     ModulePW::PW_Basis_K *wfc_basis,
-    const ModuleBase::matrix &sigmaexx,
+    const ModuleBase::matrix *sigmaexx,
     const psi::Psi<std::complex<FPTYPE>, Device> *d_psi_in)
 {
     ModuleBase::TITLE("Stress_PW", "cal_stress");
@@ -140,7 +140,7 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
             sigmatot(ipol, jpol) = sigmakin(ipol, jpol) + sigmahar(ipol, jpol) + sigmanl(ipol, jpol) +
                                    sigmaxc(ipol, jpol) + sigmaxcc(ipol, jpol) + sigmaewa(ipol, jpol) +
                                    sigmaloc(ipol, jpol) + sigmavdw(ipol, jpol) + sigmaonsite(ipol, jpol) +
-                                   (sigmaexx.nr > 0 ? sigmaexx(ipol, jpol) : 0.0);
+                                   (sigmaexx != nullptr ? (*sigmaexx)(ipol, jpol) : 0.0);
         }
     }
 
@@ -170,9 +170,9 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
         {
             ModuleIO::print_stress("ONSITE    STRESS", sigmaonsite, screen, ry, GlobalV::ofs_running);
         }
-        if (sigmaexx.nr > 0)
+        if (sigmaexx != nullptr)
         {
-            ModuleIO::print_stress("EXX    STRESS", sigmaexx, screen, ry, GlobalV::ofs_running);
+            ModuleIO::print_stress("EXX    STRESS", *sigmaexx, screen, ry, GlobalV::ofs_running);
         }
         ModuleIO::print_stress("TOTAL    STRESS", sigmatot, screen, ry, GlobalV::ofs_running);
     }

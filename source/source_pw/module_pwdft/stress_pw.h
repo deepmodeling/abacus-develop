@@ -34,7 +34,7 @@ class Stress_PW : public Stress_Func<FPTYPE, Device>
         Structure_Factor *p_sf,
         K_Vectors *p_kv,
         ModulePW::PW_Basis_K *wfc_basis,
-        const ModuleBase::matrix &sigmaexx,
+        const ModuleBase::matrix *sigmaexx,
         const psi::Psi<std::complex<FPTYPE>, Device> *d_psi_in = nullptr);
 
   protected:
