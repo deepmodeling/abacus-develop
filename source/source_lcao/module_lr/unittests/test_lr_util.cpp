@@ -342,14 +342,26 @@ void check_plot_state(const Parallel_Blkcyclic &grid, const int nvirt, const int
     const double inf = std::numeric_limits<double>::infinity();
     const PlotValue bad_real(inf, 0.0);
     const PlotValue bad_imag(0.0, nan);
-    for (const PlotValue bad : {bad_real, bad_imag})
+    const int row_off = nvirt > 1 ? 1 : 0;
+    const int col_off = nocc > 1 ? 1 : 0;
+    for (const int off : {0, 1})
     {
-        if (px.in_this_processor(0, 0))
+        const int row = off * row_off;
+        const int col = off * col_off;
+        const bool owner = px.in_this_processor(row, col);
+        const std::size_t index = owner ? last * nloc + px.icloc(col) * px.nrloc() + px.irloc(row) : 0;
+        for (const PlotValue bad : {bad_real, bad_imag, PlotValue(-inf, 0.0)})
         {
-            local[last * nloc] = bad;
+            if (owner)
+            {
+                local[index] = bad;
+            }
+            EXPECT_FALSE(LR_Util::select_plot_state(src, last, nloc, selected));
+            if (owner)
+            {
+                local[index] = reference[last * stride + col * nvirt + row];
+            }
         }
-        const bool ok = LR_Util::select_plot_state(src, last, nloc, selected);
-        EXPECT_FALSE(ok);
     }
 }
 
@@ -357,7 +369,13 @@ void check_plot_state(const Parallel_Blkcyclic &grid, const int nvirt, const int
 // Independent factorization for the reference D^T = conj(B) B^T.
 // B_h = C_occ X^H and B_e = C_virt X.
 template <typename T>
-std::vector<T> plot_factors(const T *x, const T *c, const int naos, const int nocc, const int nvirt, const bool hole)
+std::vector<T> plot_factors(
+    const T *x,
+    const T *c,
+    const int naos,
+    const int nocc,
+    const int nvirt,
+    const bool hole)
 {
     const int columns = hole ? nvirt : nocc;
     const int count = naos * columns;
@@ -384,7 +402,11 @@ std::vector<T> plot_factors(const T *x, const T *c, const int naos, const int no
 }
 
 template <typename T>
-void check_plot_dmk(Parallel_Orbitals &pmat, const int nvirt, const int nocc, const T imaginary_unit)
+void check_plot_dmk(
+    Parallel_Orbitals &pmat,
+    const int nvirt,
+    const int nocc,
+    const T imaginary_unit)
 {
     const Parallel_Blkcyclic &pa = pmat.para_2d();
     const int naos = pa.nrglb();

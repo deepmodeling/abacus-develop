@@ -128,10 +128,9 @@ class ExcitonPlotter
                    const int rank,
                    const LCAO_Orbitals* orb,
                    std::ofstream& running_log)
-        : naos(naos), nocc(occupied), nvirt(virtuals), nk(nk), state_(state), my_rank_(rank), eig(eig),
-          px_(px), kv(kv_in), psi_ks(psi_ks_in), ucell(ucell_in), orb_cutoff_(orb_cutoff_in), gd_(gd_in),
-          Pgrid(Pgrid_in), rho_basis(rho_basis_in), output_dir_(output_dir_in), pmat(pmat_in), orb_(orb),
-          running_log_(running_log)
+        : naos(naos), nocc(occupied), nvirt(virtuals), nk(nk), state_(state), my_rank_(rank), eig(eig), px_(px),
+          kv(kv_in), psi_ks(psi_ks_in), ucell(ucell_in), orb_cutoff_(orb_cutoff_in), gd_(gd_in), Pgrid(Pgrid_in),
+          rho_basis(rho_basis_in), output_dir_(output_dir_in), pmat(pmat_in), orb_(orb), running_log_(running_log)
     {
         if (!select_plot_state(local_x, state, nloc, local_x_))
         {
@@ -156,7 +155,7 @@ class ExcitonPlotter
     /// @param istate BSE state index
     /// @param type "hole" for average hole density, "elec" for average electron density
     /// @param local_psi KS orbitals in the block-cyclic wavefunction layout
-    void plot_average_density(const int istate, const std::string& type, const psi::Psi<T>& local_psi);
+    void plot_average_density(const int istate, const std::string &type, const psi::Psi<T> &local_psi);
 
     /// @brief Plot average hole or electron density on a 2D cross-section
     /// Evaluates the Hermitian effective density matrix directly on the requested
@@ -226,8 +225,8 @@ class ExcitonPlotter
     const int my_rank_;
     const double* eig;                      ///< excitation energies (Ry)
     const Parallel_Blkcyclic &px_;
-    const T *local_x_ = nullptr;           ///< borrowed local blocks of the selected state
-    std::vector<T> X;                      ///< dense amplitudes for slices and serial BLAS
+    const T *local_x_ = nullptr; ///< borrowed local blocks of the selected state
+    std::vector<T> X;            ///< dense amplitudes for slices and serial BLAS
     const K_Vectors &kv;
     const psi::Psi<T> &psi_ks;              ///< replicated KS wavefunctions
     const UnitCell& ucell;                  ///< unit cell

@@ -153,7 +153,7 @@ double density_from_dmk(const TK* dmk, const std::vector<std::complex<double>>& 
         rho += phi[mu] * row_sum;
     }
     const double value = rho.real();
-    return std::max(value, 0.0);
+    return std::isfinite(value) ? std::max(value, 0.0) : value;
 }
 
 bool write_slice_data(const UnitCell& ucell,
@@ -524,6 +524,7 @@ void ExcitonPlotter<T>::plot_average_density(const int istate, const std::string
     const T *bands = local_psi.get_pointer();
     cal_plot_dmk_pblas(local_x_, px_, bands, pmat.wfc_layout(), pmat.para_2d(), hole, dm.get_dmk_vec());
 #else
+    (void)local_psi;
     const std::vector<container::Tensor> dmk = type == "hole" ? cal_effective_dmk_hole() : cal_effective_dmk_elec();
     for (int ik = 0; ik < this->nk; ++ik)
     {
