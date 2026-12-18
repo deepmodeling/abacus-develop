@@ -5,38 +5,41 @@ namespace hsolver
 {
 
 template <typename T, typename Device>
-void DiagoPPCG<T, Device>::lock_epairs(
-    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols)
+int DiagoPPCG<T, Device>::converged_prefix(const std::vector<double> &ethr_band)
 {
-    active_cols.clear();
-    active_cols.reserve(n_band_);
     std::vector<double> nrm2_all(n_band_, 0.0);
-    PPCGVectorOps<T, Device>::column_products(
-        n_dim_, ld_psi_, n_band_, residual.data(), residual.data(), nrm2_all.data());
+    PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, n_band_, w_.data(), w_.data(), nrm2_all.data());
     Parallel_Reduce::reduce_pool(nrm2_all.data(), n_band_);
-    bool found_unconverged = false;
+    int prefix = 0;
     max_residual_ = Real(0);
     for (int j = 0; j < n_band_; ++j)
     {
         const Real rnrm = std::sqrt(std::max(Real(nrm2_all[j]), Real(0)));
-        const Real thr = std::max(Real(ethr_band[j]), diag_thr_);
-        if (std::isfinite(rnrm))
-        {
-            max_residual_ = std::max(max_residual_, rnrm);
-        }
-        else
+        if (!std::isfinite(rnrm))
         {
             max_residual_ = std::numeric_limits<Real>::infinity();
+            continue;
         }
-        if (!std::isfinite(rnrm) || rnrm > thr)
+        max_residual_ = std::max(max_residual_, rnrm);
+        const Real thr = std::max(Real(ethr_band[j]), diag_thr_);
+        if (j == prefix && rnrm <= thr)
         {
-            found_unconverged = true;
-        }
-        if (found_unconverged)
-        {
-            active_cols.push_back(j);
+            ++prefix;
         }
     }
+    return prefix;
+}
+
+template <typename T, typename Device>
+void DiagoPPCG<T, Device>::update_active_bands(
+    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols)
+{
+    // Always measure the fresh residuals. Only an ordered Ritz basis can lock a prefix.
+    const int prefix = converged_prefix(ethr_band);
+    const int first = ordered_ritz ? prefix : 0;
+    const int count = n_band_ - first;
+    active_cols.resize(count);
+    std::iota(active_cols.begin(), active_cols.end(), first);
 }
 
 template <typename T, typename Device>
@@ -263,14 +266,12 @@ bool DiagoPPCG<T, Device>::update_block_gradient(const T *psi, Real *eigenvalue,
     ModuleBase::gemm_op<T, Device>()(
         'N', 'N', n_dim_, n_band_, n_band_, &minus_one, spsi_.data(), ld_psi_, device_coeff.data(), n_band_, &one,
         w_.data(), ld_psi_);
-    std::vector<int> candidates;
-    lock_epairs(w_, ethr_band, candidates);
-    // Do not change the actual locked prefix without a successful Ritz solve.
-    return candidates.empty();
+    // Check the gradient without changing the locked prefix between Ritz solves.
+    return converged_prefix(ethr_band) == n_band_;
 }
 
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::lock_epairs(
-    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_active_bands(
+    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::refine_stalled_residual(
     const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
     std::complex<float> *psi_in,
@@ -282,8 +283,8 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::compute_e
     const float *eigenvalue);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_block_gradient(
     const std::complex<float> *psi, float *eigenvalue, const std::vector<double> &ethr_band);
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::lock_epairs(
-    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_active_bands(
+    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::refine_stalled_residual(
     const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
     std::complex<double> *psi_in,
@@ -296,8 +297,8 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::compute_
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_block_gradient(
     const std::complex<double> *psi, double *eigenvalue, const std::vector<double> &ethr_band);
 #ifdef __CUDA
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::lock_epairs(
-    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_active_bands(
+    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::refine_stalled_residual(
     const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
     std::complex<float> *psi_in,
@@ -309,8 +310,8 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::compute_e
     const float *eigenvalue);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_block_gradient(
     const std::complex<float> *psi, float *eigenvalue, const std::vector<double> &ethr_band);
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::lock_epairs(
-    const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_active_bands(
+    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::refine_stalled_residual(
     const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
     std::complex<double> *psi_in,

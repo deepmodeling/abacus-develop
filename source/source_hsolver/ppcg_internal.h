@@ -36,37 +36,6 @@ inline bool all_pool_operations_succeeded(const bool local_success)
     return failure_count == 0;
 }
 
-template <typename T, typename Device, typename Real>
-Real max_generalized_residual(
-    const T *hpsi,
-    const T *spsi,
-    const Real *eigenvalue,
-    int ld,
-    int n_dim,
-    int ncol)
-{
-    const ModuleBase::timer::Scope timer("DiagoPPCG", "max_generalized_residual");
-    typename PPCGWorkspaceType<T, Device>::type residual(ld * ncol, T(0));
-    typename PPCGWorkspaceType<Real, Device>::type values(ncol, Real(0));
-    base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>()(
-        values.data(), eigenvalue, ncol);
-    PPCGVectorOps<T, Device>::residual(n_dim, ld, ncol, hpsi, spsi, values.data(), residual.data());
-    std::vector<double> nrm2_all(ncol, 0.0);
-    PPCGVectorOps<T, Device>::column_products(n_dim, ld, ncol, residual.data(), residual.data(), nrm2_all.data());
-    Parallel_Reduce::reduce_pool(nrm2_all.data(), ncol);
-    Real max_res = 0;
-    for (int j = 0; j < ncol; ++j)
-    {
-        const Real residual_norm = std::sqrt(Real(nrm2_all[j]));
-        if (!std::isfinite(residual_norm))
-        {
-            return std::numeric_limits<Real>::infinity();
-        }
-        max_res = std::max(max_res, residual_norm);
-    }
-    return max_res;
-}
-
 template <typename T, typename Device>
 void copy_values(const T *source, const int count, T *destination)
 {

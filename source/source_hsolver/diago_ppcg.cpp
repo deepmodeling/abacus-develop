@@ -131,7 +131,7 @@ double DiagoPPCG<T, Device>::diag(
             const int refinement_band = final_refinement_window ? -1 : iter % ncol;
             bool accepted = refine_stalled_residual(op, psi_in, eigenvalue_in, ethr_band, all_cols, refinement_band);
             int refinement_attempts = 1;
-            lock_epairs(w_, ethr_band, active_cols);
+            update_active_bands(ethr_band, last_rr_succeeded, active_cols);
             if (final_refinement_window)
             {
                 // Like a block update, one outer sweep can visit every retained
@@ -142,7 +142,7 @@ double DiagoPPCG<T, Device>::diag(
                     const bool improved = refine_stalled_residual(op, psi_in, eigenvalue_in, ethr_band, all_cols, band);
                     accepted = accepted || improved;
                     ++refinement_attempts;
-                    lock_epairs(w_, ethr_band, active_cols);
+                    update_active_bands(ethr_band, last_rr_succeeded, active_cols);
                 }
             }
             set_zero<T, Device>(p_);
@@ -277,7 +277,7 @@ double DiagoPPCG<T, Device>::diag(
             apply_h(op, psi_in, hpsi_.data(), ncol);
             apply_s(op, psi_in, spsi_.data(), ncol);
             compute_eigenpair_residual(eigenvalue_in);
-            lock_epairs(w_, ethr_band, active_cols);
+            update_active_bands(ethr_band, last_rr_succeeded, active_cols);
             if (!active_cols.empty())
             {
                 set_zero<T, Device>(p_);
@@ -321,16 +321,7 @@ double DiagoPPCG<T, Device>::diag(
     apply_h(op, psi_in, hpsi_.data(), ncol);
     apply_s(op, psi_in, spsi_.data(), ncol);
     compute_eigenpair_residual(eigenvalue_in);
-    if (last_rr_succeeded)
-    {
-        lock_epairs(w_, ethr_band, active_cols);
-    }
-    else
-    {
-        active_cols = all_cols;
-        max_residual_ =
-            max_generalized_residual<T, Device>(hpsi_.data(), spsi_.data(), eigenvalue_in, ld_psi_, n_dim_, ncol);
-    }
+    update_active_bands(ethr_band, last_rr_succeeded, active_cols);
     active_band_count_ = int(active_cols.size());
     if (!active_cols.empty())
     {

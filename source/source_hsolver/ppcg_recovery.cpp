@@ -259,12 +259,12 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     }
     update_startup_global_subspace(
         psi, orthogonal.vectors, orthogonal.svectors, orthogonal.hvectors, retained_count, expanded);
-    std::copy(expanded.eval.begin(), expanded.eval.begin() + n_band_, eigenvalue);
+    std::copy_n(expanded.eval.data(), n_band_, eigenvalue);
     set_zero<T, Device>(p_);
     set_zero<T, Device>(sp_);
     set_zero<T, Device>(hp_);
     compute_eigenpair_residual(eigenvalue);
-    lock_epairs(w_, ethr_band, active_cols);
+    update_active_bands(ethr_band, true, active_cols);
     ++rayleigh_ritz_count_;
     ++root_recovery_count_;
     return true;

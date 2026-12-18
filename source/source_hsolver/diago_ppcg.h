@@ -251,7 +251,9 @@ class DiagoPPCG
         int active_count,
         const SmallSubspace &subspace);
 
-    void lock_epairs(const Workspace &residual, const std::vector<double> &ethr_band, std::vector<int> &active_cols);
+    int converged_prefix(const std::vector<double> &ethr_band);
+
+    void update_active_bands(const std::vector<double> &ethr_band, bool ordered_ritz, std::vector<int> &active_cols);
 
     void build_small_subspace(
         const T *psi,
@@ -303,6 +305,8 @@ class DiagoPPCG
         int band_hint);
 
     void compute_eigenpair_residual(const Real *eigenvalue);
+
+    void rotate_basis(T *psi, const std::vector<T> &coefficients);
 
     bool orthonormalize(T *psi);
 

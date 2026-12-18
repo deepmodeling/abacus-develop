@@ -171,63 +171,13 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
                            std::max(Real(std::real(rr_ssub_[ii + ii * n_band_])), minimum_overlap);
         }
     }
-
-    if (sygvd_ok)
+    else
     {
-        const int coefficient_count = n_band_ * n_band_;
-        Workspace device_coeff = upload_values<T, Device>(rr_hsub_.data(), coefficient_count);
-        const int sz = ld_psi_ * n_band_;
-        copy_values<T, Device>(psi, sz, w_.data());
-        copy_values<T, Device>(spsi_.data(), int(spsi_.size()), sw_.data());
-        copy_values<T, Device>(hpsi_.data(), int(hpsi_.size()), hw_.data());
-
-        zero_values<T, Device>(psi, sz);
-        set_zero<T, Device>(spsi_);
-        set_zero<T, Device>(hpsi_);
-
-        const T one = T(1);
-        const T zero = T(0);
-        ModuleBase::gemm_op<T, Device>()(
-            'N', 'N', n_dim_, n_band_, n_band_, &one, w_.data(), ld_psi_, device_coeff.data(), n_band_, &zero, psi,
-            ld_psi_);
-        ModuleBase::gemm_op<T, Device>()(
-            'N', 'N', n_dim_, n_band_, n_band_, &one, sw_.data(), ld_psi_, device_coeff.data(), n_band_, &zero,
-            spsi_.data(), ld_psi_);
-        ModuleBase::gemm_op<T, Device>()(
-            'N', 'N', n_dim_, n_band_, n_band_, &one, hw_.data(), ld_psi_, device_coeff.data(), n_band_, &zero,
-            hpsi_.data(), ld_psi_);
-
-        // Keep each conjugate direction attached to the same Ritz column
-        // when the global solve mixes or permutes the retained states.
-        const std::function<void(Workspace &)> rotate_direction = [&](Workspace &values)
-        {
-            copy_values<T, Device>(values.data(), int(values.size()), w_.data());
-            set_zero<T, Device>(values);
-            ModuleBase::gemm_op<T, Device>()(
-                'N', 'N', n_dim_, n_band_, n_band_, &one, w_.data(), ld_psi_, device_coeff.data(), n_band_, &zero,
-                values.data(), ld_psi_);
-        };
-        rotate_direction(p_);
-        rotate_direction(sp_);
-        rotate_direction(hp_);
+        rotate_basis(psi, rr_hsub_);
     }
     std::copy_n(rr_eval_.data(), n_band_, eigenvalue);
     compute_eigenpair_residual(eigenvalue);
-
-    if (sygvd_ok)
-    {
-        lock_epairs(w_, ethr_band, active_cols);
-    }
-    else
-    {
-        // Without a successful global Rayleigh-Ritz solve, the columns are
-        // not known to be ordered by eigenvalue.  Do not hard-lock an
-        // arbitrary column based on its residual alone.
-        active_cols.resize(n_band_);
-        std::iota(active_cols.begin(), active_cols.end(), 0);
-        max_residual_ =
-            max_generalized_residual<T, Device>(hpsi_.data(), spsi_.data(), eigenvalue, ld_psi_, n_dim_, n_band_);
-    }
+    update_active_bands(ethr_band, sygvd_ok, active_cols);
     return sygvd_ok;
 }
 
@@ -254,8 +204,15 @@ bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
     container::kernels::set_matrix<T, container::DEVICE_CPU>()('L', rr_ssub_.data(), n_band_);
     // X^H SX = R^H R. Right multiplication by the upper triangular R^{-1}
     // keeps a previously locked prefix independent of the active columns.
+    rotate_basis(psi, rr_ssub_);
+    return true;
+}
+
+template <typename T, typename Device>
+void DiagoPPCG<T, Device>::rotate_basis(T *psi, const std::vector<T> &coefficients)
+{
     const int coefficient_count = n_band_ * n_band_;
-    Workspace device_coeff = upload_values<T, Device>(rr_ssub_.data(), coefficient_count);
+    Workspace device_coeff = upload_values<T, Device>(coefficients.data(), coefficient_count);
     const int size = ld_psi_ * n_band_;
     const T one = T(1);
     const T zero = T(0);
@@ -270,12 +227,10 @@ bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
     rotate(psi);
     rotate(hpsi_.data());
     rotate(spsi_.data());
-    // The non-Ritz sweep changes the column basis too. Transform the
-    // conjugate directions and both cached images with the same coefficients.
+    // Keep the directions and their operator images in the same basis as the states.
     rotate(p_.data());
     rotate(sp_.data());
     rotate(hp_.data());
-    return true;
 }
 
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_one_block(
