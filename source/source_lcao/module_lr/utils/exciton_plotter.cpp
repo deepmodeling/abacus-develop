@@ -141,16 +141,16 @@ template <typename TK>
 double density_from_dmk(const TK* dmk, const std::vector<std::complex<double>>& phi, const int naos)
 {
     std::complex<double> rho(0.0, 0.0);
-    for (int mu = 0; mu < naos; ++mu)
+    // Contract phi^T P conj(phi) one contiguous column of P at a time.
+    for (int nu = 0; nu < naos; ++nu)
     {
-        std::complex<double> row_sum(0.0, 0.0);
-        for (int nu = 0; nu < naos; ++nu)
+        const std::size_t offset = static_cast<std::size_t>(nu) * naos;
+        std::complex<double> column_sum(0.0, 0.0);
+        for (int mu = 0; mu < naos; ++mu)
         {
-            // cal_effective_dmk_* stores D^T for DensityMatrix; recover D(mu, nu)
-            // when contracting the matrix directly in real space.
-            row_sum += to_complex(dmk[nu + mu * naos]) * std::conj(phi[nu]);
+            column_sum += phi[mu] * to_complex(dmk[offset + mu]);
         }
-        rho += phi[mu] * row_sum;
+        rho += column_sum * std::conj(phi[nu]);
     }
     const double value = rho.real();
     return std::isfinite(value) ? std::max(value, 0.0) : value;
@@ -399,7 +399,6 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole()
     const T beta(0.0);
     char adjoint = adjoint_flag(static_cast<const T*>(nullptr));
     char normal = 'N';
-    char transpose = 'T';
 
     for (int ik = 0; ik < this->nk; ++ik)
     {
@@ -425,11 +424,10 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole()
                                bands, this->naos,
                                beta, temp_data, nocc);
 
-        // Step 3: dmk = temp^T * C_occ^T = (C_occ * M_k * C_occ^H)^T.
-        // DensityMatrix expects the AO indices in this transposed order.
-        BlasConnector::gemm_cm(transpose, transpose, this->naos, this->naos, nocc,
-                               alpha, temp_data, nocc,
-                               bands, this->naos,
+        // P = C M_k C^H in column-major AO order.
+        BlasConnector::gemm_cm(normal, normal, this->naos, this->naos, nocc,
+                               alpha, bands, this->naos,
+                               temp_data, nocc,
                                beta, dmk, this->naos);
     }
     ModuleBase::GlobalFunc::DONE(running_log_, "cal effective dmk hole");
@@ -447,7 +445,6 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec()
     const T beta(0.0);
     char adjoint = adjoint_flag(static_cast<const T*>(nullptr));
     char normal = 'N';
-    char transpose = 'T';
 
     for (int ik = 0; ik < this->nk; ++ik)
     {
@@ -473,11 +470,10 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec()
                                bands, this->naos,
                                beta, temp_data, nvirt);
 
-        // Step 3: dmk = temp^T * C_virt^T = (C_virt * N_k * C_virt^H)^T.
-        // DensityMatrix expects the AO indices in this transposed order.
-        BlasConnector::gemm_cm(transpose, transpose, this->naos, this->naos, nvirt,
-                               alpha, temp_data, nvirt,
-                               bands, this->naos,
+        // P = C N_k C^H in column-major AO order.
+        BlasConnector::gemm_cm(normal, normal, this->naos, this->naos, nvirt,
+                               alpha, bands, this->naos,
+                               temp_data, nvirt,
                                beta, dmk, this->naos);
     }
     ModuleBase::GlobalFunc::DONE(running_log_, "cal effective dmk elec");

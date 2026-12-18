@@ -93,6 +93,9 @@ addtest(
 
 # LR/DM adapter regressions belong to LR; estate must not depend on this module.
 set(lr_dm_test_sources
+    test_dm_diff.cpp
+    ../dm_trans/dm_diff_ser.cpp
+    ../exx_proj.cpp
     test_lr_util.cpp
     ../utils/lr_util.cpp
     ../utils/lr_sparse.cpp
@@ -123,7 +126,7 @@ if(ENABLE_MPI)
 endif()
 addtest(
   TARGET MODULE_LR_dm_regressions
-  LIBS parameter base device symmetry container
+  LIBS parameter base device symmetry container psi
   SOURCES ${lr_dm_test_sources})
 
 if(ENABLE_MPI)

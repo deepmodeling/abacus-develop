@@ -40,7 +40,7 @@ std::vector<double> reference(const std::vector<double>& h,
                 for (int nu = 0; nu < naos; ++nu)
                 {
                     const double density = left[io * naos + mu] * right[iv * naos + nu];
-                    result[io * nright + iv] += factor * density * h[nu * naos + mu];
+                    result[io * nright + iv] += factor * density * h[mu * naos + nu];
                 }
             }
         }
@@ -265,7 +265,7 @@ TEST(ExxProjection, BenchmarkMappedIndicesPreserveProbeContraction)
                 {
                     const int row = basis_index[mu];
                     const int col = basis_index[nu];
-                    expected += factor * co[io * naos + row] * cv[iv * naos + col]
+                    expected += factor * cv[iv * naos + row] * co[io * naos + col]
                               * original[nu * naos + mu];
                     const Complex probe = cv_complex[iv * naos + row]
                                         * std::conj(co_complex[io * naos + col]);
@@ -312,7 +312,7 @@ TEST(ExxProjection, TransposedResponseMatchesSwappedCxcOProbe)
                 for (int nu = 0; nu < naos; ++nu)
                 {
                     expected += factor * coxt[iv * naos + mu] * co[io * naos + nu]
-                              * h[nu * naos + mu];
+                              * h[mu * naos + nu];
                 }
             }
             const int index = io * nvirt + iv;
