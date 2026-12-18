@@ -8,7 +8,7 @@
 
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
 #include "source_io/module_energy/td_eij_io.h"
-#include "source_lcao/module_rt/kernels/cublasmp_context.h"
+#include "source_hsolver/kernels/cublasmp_context.h"
 
 #include <complex>
 

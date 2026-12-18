@@ -73,8 +73,6 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
                                           const vdw::VdwResult* vdw_result,
                                           const bool isforce,
                                           const bool isstress,
-                                          const bool istestf,
-                                          const bool istests,
                                           const Grid_Driver& gd,
                                           Parallel_Orbitals& pv,
                                           const BasisFlattenedIndexing& basis,
@@ -117,8 +115,8 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
 
     // part of total force / stress, grouped so the assembly helpers can take a
     // single container reference.
-    LCAOForceParts parts;
-    LCAOStressParts sparts;
+    this->parts = LCAOForceParts();
+    this->sparts = LCAOStressParts();
 
     parts.fvl_dphi.create(nat, 3); // must do it now, update it later, noted by zhengdy
 
@@ -213,25 +211,40 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     // EXX force/stress
     const bool is_rt = td_info != nullptr;
     LCAO_domain::cal_exx_fs(ucell, isforce, isstress, is_rt, exx_info, exx_nao, parts, sparts);
-    //--------------------------------
-    // begin calculate and output force
-    //--------------------------------
     if (isforce)
     {
         const bool dipole_gauge = td_field != nullptr && td_field->gauge() == 3;
-        LCAO_domain::assemble_print_force(ucell, istestf, vdw_result, exx_info, symm, deepks.dpks_out_type, parts,
-                                          dipole_gauge, force_invalid_threshold_ev, fcs);
-    } // end of force calculation
-    //---------------------------------
-    // begin calculate and output stress
-    //---------------------------------
+        LCAO_domain::assemble_force(ucell, vdw_result, exx_info, symm, parts, dipole_gauge, fcs, net_force);
+    }
     if (isstress)
     {
-        LCAO_domain::assemble_print_stress(ucell, istests, vdw_result, exx_info, symm, deepks.dpks_out_type, sparts, scs);
-    } // end of stress calculation
+        LCAO_domain::assemble_stress(ucell, vdw_result, exx_info, symm, sparts, scs, raw_stress);
+    }
 
     ModuleBase::timer::end("Force_Stress_LCAO", "getForceStress");
     return;
+}
+
+template <typename T>
+void Force_Stress_LCAO<T>::printForceStress(
+    const UnitCell &ucell,
+    const vdw::VdwResult *vdw_result,
+    const bool isforce,
+    const bool isstress,
+    const bool istestf,
+    const bool istests,
+    const Exx_Info &exx_info,
+    const DeePKSForceStressLabels &labels,
+    ModuleBase::matrix &fcs) const
+{
+    if (isforce)
+    {
+        LCAO_domain::print_force(ucell, istestf, vdw_result, parts, labels, force_invalid_threshold_ev, net_force, fcs);
+    }
+    if (isstress)
+    {
+        LCAO_domain::print_stress(ucell, istests, vdw_result, exx_info, sparts, labels, raw_stress);
+    }
 }
 
 // Operator-based force/stress terms: kinetic, overlap, nonlocal,

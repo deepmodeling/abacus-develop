@@ -28,12 +28,9 @@ void dm_from_psi(const Parallel_Orbitals* ParaV,
  * @brief Calculate the k-point density matrix from wavefunctions for the multi-k case
  *
  * For every k-point block of the wavefunction this computes
- *     dmk(iw1, iw2) = sum_ib wg(ik, ib) * conj(wfc(ib, iw1)) * wfc(ib, iw2).
- * The conjugation is applied to the FIRST basis index ("conj-first" storage):
- * the stored block is the transpose of the physical one-body density matrix
- * P = C diag(wg) C^H. cal_dmr(), SOC magnetization and Mulliken analysis all
- * rely on this convention, see dm_tools.cpp and
- * unittests/test_soc_magnetization_roundtrip.cpp.
+ *     P(iw1, iw2;k) = sum_ib wg(ik, ib) * C(iw1,ib) * conj(C(iw2,ib)).
+ * The band weights include k-point weights. P uses the same AO row and
+ * column convention as H(k), with the second coefficient conjugated.
  *
  * @tparam TR real type of the real-space density matrix of DM
  * @param ParaV 2D block-cyclic distribution descriptor of the orbitals
@@ -70,8 +67,8 @@ void dmk_from_psi(const Parallel_Orbitals* ParaV,
 /**
  * @brief Calculate one k-point block of the density matrix (multi-k case)
  *
- * Single-k-point worker behind dm_from_psi(), using the conj-first convention
- * dmk(iw1, iw2) = sum_ib wg(ik, ib) * conj(wfc(ib, iw1)) * wfc(ib, iw2).
+ * Single-k-point worker behind dm_from_psi(), using the same outer product
+ * dmk(iw1, iw2) = sum_ib wg(ik, ib) * wfc(ib, iw1) * conj(wfc(ib, iw2)).
  *
  * @param ParaV 2D block-cyclic distribution descriptor of the orbitals
  * @param wg band weights, wg(ik, ib_global) for the global band index

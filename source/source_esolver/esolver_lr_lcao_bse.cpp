@@ -88,7 +88,7 @@ void ESolver_BSE<T, TR>::before_all_runners(BaseCell &basecell, const Input_para
 
     this->pgrid().init(
         this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz, this->pw_rho->nplane, this->pw_rho->nrxx,
-        this->pw_big->nbz, this->pw_big->bz, GlobalV::NPROC);
+        this->pw_big->nbz, this->pw_big->bz, GlobalV::NPROC, inp.kpar);
 
     // search adjacent atoms and init Gint
     double search_radius = -1.0;
@@ -366,14 +366,29 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
 
     if (this->inp_->lr_solver == "plot")
     {
+        const int state = this->inp_->plot_istate;
+        const int nstates = this->lr_.dim.nstates;
+        if (state < 0 || state >= nstates)
+        {
+            ModuleBase::WARNING_QUIT("ESolver_BSE", "plot_istate must be a zero-based index below nstates.");
+        }
+        if (this->lr_.dim.openshell || this->lr_.amp.x.empty())
+        {
+            ModuleBase::WARNING_QUIT("ESolver_BSE", "Exciton plotting requires closed-shell TDA amplitudes.");
+        }
+        const Grid_Driver &grid_driver = this->gd();
+        const Parallel_Grid &grid = this->pgrid();
         for (int is = 0; is < this->lr_.amp.x.size(); ++is)
         {
-            std::cout << "plot BSE exciton wavefunction for state: " << this->inp_->plot_istate
+            std::cout << "plot BSE exciton wavefunction for state: " << state
                       << ", spin type: " << this->inp_->bse_spin_types[is] << std::endl;
+            const double *energies = &this->tda_ene[is * nstates];
+            const T *local_x = this->lr_.amp.x[is].template data<T>();
             LR_Util::ExcitonPlotter<T> eplot(
-                this->lr_.dim.nspin, this->lr_.dim.nbasis, this->lr_.dim.nocc, this->lr_.dim.nvirt, *this->lr_.gs.psi, *this->ucell_, this->kv, this->gd(),
-                this->orb_cutoff_, this->pgrid(), *this->pw_rho, this->lr_.amp.para_x, this->lr_.amp.para_c, this->lr_.gs.para_mat, output_dir,
-                &this->tda_ene[is * this->lr_.dim.nstates], this->lr_.amp.x[is].template data<T>(), false /*openshell*/, &this->orb_);
+                this->lr_.dim.nk, this->lr_.dim.nbasis, this->lr_.dim.nocc[0], this->lr_.dim.nvirt[0],
+                *this->psi_ks_global, ucell, this->kv, grid_driver, this->orb_cutoff_, grid, *this->pw_rho,
+                this->lr_.amp.para_x[0], this->lr_.gs.para_mat, output_dir, energies, local_x, state,
+                this->lr_.amp.nloc, this->my_rank_, &this->orb_, this->ofs_running_);
             const std::string plot_type = LR_Util::tolower(this->inp_->exciton_plot_type);
             const std::string plot_format = LR_Util::tolower(this->inp_->exciton_plot_format);
             const bool write_slice = (plot_format == "slice" || plot_format == "both");
@@ -402,10 +417,10 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                 const std::array<double, 3> r_e_fix = {this->inp_->exciton_fixed_coordinate[3],
                     this->inp_->exciton_fixed_coordinate[4], this->inp_->exciton_fixed_coordinate[5]};
                 eplot.plot_cond_slice(
-                    this->inp_->plot_istate, r_h_fix, this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
+                    state, r_h_fix, this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
                     this->inp_->exciton_slice_npoints, this->inp_->exciton_slice_range, "elec");
                 eplot.plot_cond_slice(
-                    this->inp_->plot_istate, r_e_fix, this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
+                    state, r_e_fix, this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
                     this->inp_->exciton_slice_npoints, this->inp_->exciton_slice_range, "hole");
             }
             else if (plot_type == "average")
@@ -413,17 +428,17 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                 if (write_cube)
                 {
                     // Average hole density: integrates out the electron coordinate
-                    eplot.plot_average_density(this->inp_->plot_istate, "hole");
+                    eplot.plot_average_density(state, "hole", *this->lr_.gs.psi);
                     // Average electron density: integrates out the hole coordinate
-                    eplot.plot_average_density(this->inp_->plot_istate, "elec");
+                    eplot.plot_average_density(state, "elec", *this->lr_.gs.psi);
                 }
                 if (write_slice)
                 {
                     eplot.plot_average_slice(
-                        this->inp_->plot_istate, "hole", this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
+                        state, "hole", this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
                         this->inp_->exciton_slice_npoints, this->inp_->exciton_slice_range);
                     eplot.plot_average_slice(
-                        this->inp_->plot_istate, "elec", this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
+                        state, "elec", this->inp_->exciton_slice_plane, this->inp_->exciton_slice_pos,
                         this->inp_->exciton_slice_npoints, this->inp_->exciton_slice_range);
                 }
             }

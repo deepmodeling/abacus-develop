@@ -61,7 +61,7 @@ class DFPTWriteDynTest : public ::testing::Test
         qlist_.nkstot = static_cast<int>(qvecs.size());
     }
 
-    /// a distinguishable 6x6 raw matrix: dm(row, col) = (row + 1) + col
+    /// A Hermitian matrix whose conjugate has the same phonon spectrum.
     ModuleBase::ComplexMatrix make_raw() const
     {
         ModuleBase::ComplexMatrix dm(6, 6);
@@ -69,7 +69,9 @@ class DFPTWriteDynTest : public ::testing::Test
         {
             for (int c = 0; c < 6; ++c)
             {
-                dm(r, c) = std::complex<double>(r + 1, c);
+                const double real = r + c + 1;
+                const double imag = c - r;
+                dm(r, c) = std::complex<double>(real, imag);
             }
         }
         return dm;
@@ -82,6 +84,7 @@ class DFPTWriteDynTest : public ::testing::Test
         {
             eps(i, i) = 2.5;
         }
+        eps(0, 1) = -0.25;
         data_.set_dielectric(eps);
         for (int ia = 0; ia < 2; ++ia)
         {
@@ -89,7 +92,23 @@ class DFPTWriteDynTest : public ::testing::Test
             zstar(0, 0) = 1.0 + ia;
             zstar(1, 1) = 1.0 + ia;
             zstar(2, 2) = 1.0 + ia;
+            zstar(0, 1) = -3.0 - ia;
             data_.set_born(ia, zstar);
+        }
+    }
+
+    void expect_values(const std::string &text, const std::string &header, const std::vector<double> &expected) const
+    {
+        const size_t pos = text.find(header);
+        ASSERT_NE(pos, std::string::npos) << header;
+        const size_t first = pos + header.size();
+        const std::string values = text.substr(first);
+        std::istringstream input(values);
+        for (double value : expected)
+        {
+            double actual = 0.0;
+            ASSERT_TRUE(input >> actual) << header;
+            EXPECT_DOUBLE_EQ(actual, value) << header;
         }
     }
 
@@ -113,7 +132,7 @@ TEST_F(DFPTWriteDynTest, GammaOnlyPolarRecordsAndInjectedLog)
 
     const std::string dir = testing::TempDir();
     std::ostringstream running_log;
-    DFPT_Write_Dyn(ucell_, data_, 2, dir, 0, &running_log);
+    EXPECT_TRUE(DFPT_Write_Dyn(ucell_, data_, 2, dir, 0, &running_log));
 
     const std::string dyn0 = read_file(dir + "/dyn.q0");
     const std::string dyn1 = read_file(dir + "/dyn.q1");
@@ -125,9 +144,12 @@ TEST_F(DFPTWriteDynTest, GammaOnlyPolarRecordsAndInjectedLog)
     EXPECT_EQ(dyn1.find("Dielectric Tensor"), std::string::npos);
     EXPECT_EQ(dyn1.find("Effective Charges E-U"), std::string::npos);
 
-    // the raw snapshot is exported (dm(0,0) = 1+0i, masses 12 and 12 for
-    // the (1,1) block: Phi = sqrt(12*12) * 1 = 12)
-    EXPECT_NE(dyn0.find("1.2000000000e+01"), std::string::npos);
+    // The first pair has mass 12. Conjugation flips the two imaginary entries.
+    expect_values(dyn0, "\n  1  1\n", {12, 0, 24, 12, 36, 24, 24, -12});
+    // Different xy and yx components expose transposition in either tensor.
+    expect_values(dyn0, "Dielectric Tensor:", {2.5, -0.25, 0, 0});
+    expect_values(dyn0, "atom #  1", {1, -3, 0, 0});
+    expect_values(dyn0, "atom #  2", {2, -4, 0, 0});
 
     // both created-file confirmations land in the injected log stream
     EXPECT_NE(running_log.str().find("DFPT_Write_Dyn: wrote " + dir + "/dyn.q0"), std::string::npos);
@@ -201,4 +223,12 @@ TEST_F(DFPTWriteDynTest, ArbitraryOrderingAllowedWhenComputeQ0Off)
         {ModuleBase::Vector3<double>(0.0, 0.0, 0.0), ModuleBase::Vector3<double>(0.5, 0.0, 0.0),
             ModuleBase::Vector3<double>(0.0, 0.0, 0.0)});
     EXPECT_NO_THROW(ModuleDFPT::validate_q_ordering(qlist_, false));
+}
+
+TEST_F(DFPTWriteDynTest, MissingMatrixReportsFailure)
+{
+    set_qvecs({ModuleBase::Vector3<double>(0.0, 0.0, 0.0)});
+    std::ostringstream running_log;
+    const bool written = DFPT_Write_Dyn(ucell_, data_, 1, testing::TempDir(), 0, &running_log);
+    EXPECT_FALSE(written);
 }

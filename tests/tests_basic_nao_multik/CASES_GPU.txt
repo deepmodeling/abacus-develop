@@ -19,6 +19,7 @@ scf_0atoms
 scf_symm_prec
 scf_smallg_spin1
 scf_smallg_spin2
+scf_in_dmk
 scf_in_dmr_GaAs
 scf_in_dmr_Si
 scf_in_restart
@@ -71,6 +72,7 @@ get_wf
 get_wf0
 get_pchg
 get_pchg_k
+get_pchg_spin4
 get_s
 scf_bisecuo
 scf_deltaspin2

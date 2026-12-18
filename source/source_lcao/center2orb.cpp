@@ -27,6 +27,14 @@ int Center2_Orb::get_rmesh(const double& R1, const double& R2, const double dr)
     return rmesh;
 }
 
+// The radial tables of an orbital pair with ranges R1 and R2 are evaluated on
+// get_rmesh(R1, R2, dr) points, and the longest one belongs to the pair with
+// R1 + R2 == rmax. The table must have at least that many points.
+int Center2_Orb::get_bessel_table_length(const double& rmax, const double& dr)
+{
+    return get_rmesh(rmax, 0.0, dr);
+}
+
 // Peize Lin update 2016-01-26
 void Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
                                               const double dr,

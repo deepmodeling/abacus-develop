@@ -5,7 +5,7 @@
 #include "source_base/module_parallel/para_bridge.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/module_charge/chg_symm.h"
-#include "source_estate/uspp_density.h"
+#include "source_pw/module_pwdft/uspp_density.h"
 #include "source_io/module_output/cube_io.h"
 
 #include <algorithm>
@@ -119,7 +119,8 @@ void Get_pchg_pw<T, Device>::begin(UnitCell* ucell,
                                    const bool noncolin,
                                    const int istep,
                                    const int out_app_flag,
-                                   std::ofstream& ofs_running) const
+                                   std::ofstream& ofs_running,
+                                   const int kpar) const
 {
     // Resolve global band ownership collectively before validating the selection.
     const Parallel::ParaBandOutput band_output(psi_.get_nbands(), global_nbands_, Parallel::make_band_world());
@@ -148,7 +149,7 @@ void Get_pchg_pw<T, Device>::begin(UnitCell* ucell,
         }
         else
         {
-            write_summed(band, ucell, pgrid, kv, global_out_dir, noncolin, istep, out_app_flag, band_output, ofs_running, &work);
+            write_summed(band, ucell, pgrid, kv, global_out_dir, noncolin, istep, out_app_flag, band_output, ofs_running, &work, kpar);
         }
     }
 }
@@ -280,7 +281,8 @@ void Get_pchg_pw<T, Device>::write_summed(const int band,
                                           const int out_app_flag,
                                           const Parallel::ParaBandOutput& band_output,
                                           std::ofstream& ofs_running,
-                                          Workspace* work) const
+                                          Workspace* work,
+                                          const int kpar) const
 {
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
@@ -293,7 +295,7 @@ void Get_pchg_pw<T, Device>::write_summed(const int band,
     // Form rho_soft + rho_aug in each pool, then sum over k pools.
     // Symmetry must act on this complete density so both contributions receive the same transformation.
     add_augmentation(*ucell, work);
-    sum_pools(pgrid, work);
+    sum_pools(pgrid, kpar, work);
     symmetrize(ucell, work);
     for (int is = 0; is < nspin_; ++is)
     {
@@ -424,12 +426,12 @@ void Get_pchg_pw<T, Device>::add_augmentation(const UnitCell& ucell, Workspace* 
 }
 
 template <typename T, typename Device>
-void Get_pchg_pw<T, Device>::sum_pools(const Parallel_Grid& pgrid, Workspace* work) const
+void Get_pchg_pw<T, Device>::sum_pools(const Parallel_Grid& pgrid, const int kpar, Workspace* work) const
 {
     // Complete the k sum before applying symmetry, without summing band replicas.
     for (int is = 0; is < nspin_; ++is)
     {
-        pgrid.reduce_across_pools(work->density[is].data());
+        pgrid.reduce_across_pools(work->density[is].data(), kpar);
     }
 }
 

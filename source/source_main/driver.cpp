@@ -180,7 +180,7 @@ void Driver::reading(const ModuleIO::CommandLineArgs& cli)
     Parallel_Global::init_pools(GlobalV::NPROC,
                                 GlobalV::MY_RANK,
                                 PARAM.inp.bndpar,
-                                GlobalV::KPAR,
+                                PARAM.inp.kpar,
                                 GlobalV::NPROC_IN_BNDGROUP,
                                 GlobalV::RANK_IN_BPGROUP,
                                 GlobalV::MY_BNDGROUP,

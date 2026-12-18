@@ -41,12 +41,8 @@ void xyz_to_updown<double>(
 {
     dmr_mat[icol + spin_stride[0]] = spin_block[0].real() + spin_block[3].real();  // rho_0 = (rho_upup + rho_downdown).real()
     dmr_mat[icol + spin_stride[1]] = spin_block[1].real() + spin_block[2].real();  // rho_x = (rho_updown + rho_downup).real()
-    // rho_y: the stored DM block is the complex conjugate of the physical 1-RDM P (dm_from_psi builds
-    // DM_{ab}=sum conj(c_a) c_b = conj(P), so spin_block[1]=DM_{ud}=conj(P_{ud})). Extracting m_y from the
-    // CONJUGATED block therefore carries the opposite sign of the bare-textbook formula; m_x/m_z read
-    // Re() and are conjugation-invariant. Using the bare formula (PR #7664) sign-flips m_y and quenches
-    // in-plane non-collinear moments (e.g. Mn3Sn 120-deg AFM); see issue #7831.
-    dmr_mat[icol + spin_stride[2]] = spin_block[1].imag() - spin_block[2].imag();  // rho_y = Im(P_updown) - Im(P_downup)
+    // Tr(P sigma_y) = i (P_up,down - P_down,up).
+    dmr_mat[icol + spin_stride[2]] = spin_block[2].imag() - spin_block[1].imag();
     dmr_mat[icol + spin_stride[3]] = spin_block[0].real() - spin_block[3].real();  // rho_z = (rho_upup - rho_downdown).real()
 }
 
@@ -59,8 +55,7 @@ void xyz_to_updown<std::complex<double>>(
 {
     dmr_mat[icol + spin_stride[0]] = spin_block[0] + spin_block[3];  // rho_0 = (rho_upup + rho_downdown)
     dmr_mat[icol + spin_stride[1]] = spin_block[1] + spin_block[2];  // rho_x = (rho_updown + rho_downup)
-    // rho_y sign accounts for the conjugated stored DM block (conj(P)); see the <double> specialization above.
-    dmr_mat[icol + spin_stride[2]] = -ModuleBase::IMAG_UNIT * (spin_block[1] - spin_block[2]);  // rho_y = -i*(rho_updown - rho_downup)
+    dmr_mat[icol + spin_stride[2]] = ModuleBase::IMAG_UNIT * (spin_block[1] - spin_block[2]);
     dmr_mat[icol + spin_stride[3]] = spin_block[0] - spin_block[3];  // rho_z = (rho_upup - rho_downdown)
 }
 
@@ -109,10 +104,10 @@ void build_kphase(
             double sinp;
             double cosp;
             ModuleBase::libm::sincos(arg, &sinp, &cosp);
-            kphase_vec[ik][iR] = TK(cosp, sinp);
+            kphase_vec[ik][iR] = TK(cosp, -sinp);
             if (!phase_hybrid.empty())
             {
-                kphase_vec[ik][iR] *= phase_hybrid.at(R_index);
+                kphase_vec[ik][iR] *= std::conj(phase_hybrid.at(R_index));
             }
         }
     }
@@ -130,7 +125,7 @@ void transpose_dmk_block(
         for (int irow = 0; irow < block.nrows; ++irow)
         {
             // ld_hk is the global row stride; keep the offset in size_t.
-            dmk_row[irow * block.ncols + icol] = dmk_col_major[dmk_index(icol, irow, ld_hk)];
+            dmk_row[irow * block.ncols + icol] = dmk_col_major[dmk_index(irow, icol, ld_hk)];
         }
     }
 }
@@ -150,7 +145,7 @@ void add_dmr_real(
     if (ik_in >= 0)
     {
         // single k-point
-        const TK* const dmk_col = dm.dmk[ik_in + ik_begin].data() + dmk_index(block.col0, block.row0, ld_hk);
+        const TK* const dmk_col = dm.dmk[ik_in + ik_begin].data() + dmk_index(block.row0, block.col0, ld_hk);
         transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
         for (int iR = 0; iR < R_size; ++iR)
         {
@@ -162,7 +157,7 @@ void add_dmr_real(
         // all k-points
         for (int ik = 0; ik < dm._nk; ++ik)
         {
-            const TK* const dmk_col = dm.dmk[ik + ik_begin].data() + dmk_index(block.col0, block.row0, ld_hk);
+            const TK* const dmk_col = dm.dmk[ik + ik_begin].data() + dmk_index(block.row0, block.col0, ld_hk);
             transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
             for (int iR = 0; iR < R_size; ++iR)
             {
@@ -192,7 +187,7 @@ void add_dmr_soc(
     if (ik_in >= 0)
     {
         // single k-point
-        const TK* const dmk_col = dm.dmk[ik_in + ik_begin].data() + dmk_index(block.col0, block.row0, ld_hk);
+        const TK* const dmk_col = dm.dmk[ik_in + ik_begin].data() + dmk_index(block.row0, block.col0, ld_hk);
         transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
         for (int iR = 0; iR < R_size; ++iR)
         {
@@ -209,7 +204,7 @@ void add_dmr_soc(
         // all k-points
         for (int ik = 0; ik < dm._nk; ++ik)
         {
-            const TK* const dmk_col = dm.dmk[ik + ik_begin].data() + dmk_index(block.col0, block.row0, ld_hk);
+            const TK* const dmk_col = dm.dmk[ik + ik_begin].data() + dmk_index(block.row0, block.col0, ld_hk);
             transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
             for (int iR = 0; iR < R_size; ++iR)
             {

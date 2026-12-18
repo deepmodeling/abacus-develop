@@ -246,12 +246,12 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     if (istep == 0) // at the first SCF step, initialize from files when requested
     {
         // calculate or read in the density matrix DMR
-        if (this->inp_->init_chg == "dm" || this->inp_->init_chg == "dm_no_renormalize")
+        if (this->inp_->init_chg == "dmk" || this->inp_->init_chg == "dmr")
         {
             //! 11.1) init charge density from density matrix file
             LCAO_domain::init_chg_dm<TK>(
                 PARAM.globalv.global_readin_dir, this->inp_->nspin, this->dmat, ucell, &(this->pv), this->pelec->charge,
-                this->kv, istep, this->inp_->out_app_flag, this->inp_->ks_solver);
+                this->kv, istep, this->inp_->out_app_flag, this->inp_->ks_solver, this->inp_->init_chg);
         }
         if (this->inp_->init_chg == "hr")
         {
@@ -306,18 +306,20 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
 
     Force_Stress_LCAO<TK> fsl(this->RA, ucell.nat);
 
-    deepks.dpks_out_type = "tot"; // for deepks method
-
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h, this->inp_->sc_mag_switch,
         this->inp_->device, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         PARAM.globalv.gamma_only_pw, this->inp_->imp_sol};
 
+    const vdw::VdwResult *vdw_result = this->get_vdw_result();
     fsl.getForceStress(
-        ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
-        this->inp_->test_stress, this->gd, this->pv, *(this->basis_index_), this->pelec, this->dmat, this->psi,
-        two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv, this->pw_rho, this->solvent,
-        *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg, this->get_td_info(),
-        static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+        ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv, *(this->basis_index_),
+        this->pelec, this->dmat, this->psi, two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv,
+        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg,
+        this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+
+    fsl.printForceStress(
+        ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
+        this->inp_->test_stress, this->exx_info_, this->deepks.force_stress_labels(), force);
 
     // Release the adjacency records after the force/stress calculation.
     this->RA.delete_grid();

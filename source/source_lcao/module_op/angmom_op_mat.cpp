@@ -31,8 +31,6 @@
  * ---------
  * Switch to support the solid spherical harmonics to keep consistent with
  * implementations of other parts.
- * Formulation (in Chinese):
- * https://my.feishu.cn/wiki/D0enwcUKfiJgtSkJ5scc9Dagntc
  */
 
 namespace

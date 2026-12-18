@@ -47,6 +47,9 @@ addtest(
   TARGET MODULE_RI_abfs_vector3_order
   LIBS parameter
   SOURCES test_abfs_vector3_order.cpp)
+addtest(
+  TARGET MODULE_RI_ewald_gamma_g0
+  SOURCES test_ewald_gamma_g0.cpp)
 abacus_copy_test_files(support)
 
 addtest(

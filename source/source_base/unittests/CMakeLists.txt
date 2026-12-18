@@ -102,12 +102,30 @@ if(ENABLE_MPI)
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 endif()
 
+AddTest(
+  TARGET MODULE_BASE_parallel_domain_grid
+  SOURCES test_parallel_domain_grid.cpp ../test/mpi_test_main.cpp
+  LIBS parameter MPI::MPI_CXX base device
+  KEEP_FEATURE_DEFINITIONS __MPI)
+
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_BASE_parallel_domain_grid_parallel
+    COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_BASE_parallel_domain_grid>"
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
+
 addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)
 
 addtest(
   TARGET MODULE_BASE_math_sphbes
   LIBS parameter
   SOURCES test_math_sphbes.cpp ../math_sphbes.cpp)
+
+addtest(
+  TARGET MODULE_BASE_mymath
+  LIBS parameter
+  SOURCES test_mymath.cpp ../mymath.cpp ../timer.cpp)
 
 if(ENABLE_GOOGLEBENCH)
   addtest(

@@ -1,15 +1,12 @@
-Check reader-v1 RPA producer output, including shrink LRI, Coulomb, and GW
-preprocessor input (`KPT.info`, `eband_vxc.txt`, and text LCAO wavefunctions),
-for a compact two-atom H `1x1x2` solid.
+Check the reader-v1 RPA producer output of a compact two-atom H `1x1x2`
+solid with shrink LRI coefficients, including the Coulomb integrals and the
+GW preprocessor input (`KPT.info` and `eband_vxc.txt`).
 
-For symmetry-reduced grids, reader-v1 appends the actual full-to-SCF mapping
-to bz_sample.txt and writes spatial operations in stru_out.txt. These fixed
-references use the full grid; temporary variants check symmetry 0 and 1.
-The established `velocity_matrix.txt` protocol name is retained
-for both versions, including its exception to the new 15-character naming
-preference.
+The case runs on four MPI ranks. Each `ref<file>` file of this directory is
+compared with `<file>` of the RPA output directory: text files by their
+numbers, the reader-v1 binary files value by value with an absolute tolerance
+of 1e-7. `refKPT.info` is compared with `KPT.info` of `OUT.autotest`.
 
-The serial run compares stable producer references. The two-rank test checks
-rank-owned output and compares KS binary assembly with independent text
-wavefunctions from the same run, avoiding gauge-dependent historical data.
-It also injects root-only and non-root file-open failures to check MPI abort.
+The KS wavefunction file and the velocity matrix are not compared with a
+stored reference: the eigenvectors of nearly degenerate bands depend on the
+eigensolver, the number of ranks and the number of threads.

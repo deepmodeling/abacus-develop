@@ -3,6 +3,7 @@
 #include "source_base/memory_recorder.h"
 #include "source_base/timer.h"
 #include "source_cell/cal_nelec_nband.h"
+#include <cassert>
 #include <cmath>
 #include <map>
 
@@ -134,9 +135,8 @@ void GintInfo::init_atoms_(int ntype, const Atom *atoms, const Numerical_Orbital
                         // get the unitcell idx of the big grid
                         const Vec3i ucell_idx_bgrid = unitcell_info_->get_unitcell_idx(ext_bgrid_idx);
 
-                        // The index of the unitcell containing the biggrid relative to the unitcell containing the
-                        // atom.
-                        const Vec3i ucell_idx_rel = ucell_idx_bgrid - ucell_idx_atom;
+                        // Folding the grid into cell zero shifts the atom image by the same lattice translation.
+                        const Vec3i ucell_idx_rel = ucell_idx_atom - ucell_idx_bgrid;
                         std::map<ModuleBase::Vector3<int>, ModuleGint::GintAtom>::iterator it = r_to_atom.find(ucell_idx_rel);
                         // if the gint_atom is not in the map,
                         // it means this is the first time we find this atom may affect some biggrids,
@@ -147,6 +147,7 @@ void GintInfo::init_atoms_(int ntype, const Atom *atoms, const Numerical_Orbital
                                 atom_bgrid_idx.x - ucell_idx_bgrid.x * unitcell_info_->get_nbx(),
                                 atom_bgrid_idx.y - ucell_idx_bgrid.y * unitcell_info_->get_nby(),
                                 atom_bgrid_idx.z - ucell_idx_bgrid.z * unitcell_info_->get_nbz());
+                            assert(unitcell_info_->get_unitcell_idx(ext_atom_bgrid_idx) == ucell_idx_rel);
                             r_to_atom.insert(
                                 std::make_pair(
                                     ucell_idx_rel, GintAtom(
