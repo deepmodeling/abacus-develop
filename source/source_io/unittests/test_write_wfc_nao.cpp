@@ -110,18 +110,21 @@ TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
     const bool gamma_only = false;
     const int istep = 3;
 
-    // catch the screen output
-    testing::internal::CaptureStdout();
+#ifdef __MPI
+    int my_rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
+    if (my_rank != 0)
+    {
+        return;
+    }
+#endif
 
-    std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
-        nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
-
-    std::string output = testing::internal::GetCapturedStdout();
-
-    // a .txt is chosen if out_type is not 1, 2 or 3
-    std::string expected_output = "wfk3_nao.txt";
-    EXPECT_EQ(result, expected_output);
+    // An unsupported out_type must abort instead of falling back to .txt.
+    EXPECT_EXIT(ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+                nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0),
+                ::testing::ExitedWithCode(1),
+                "");
 }
 
 // ---------------------------------------------------------------------------
