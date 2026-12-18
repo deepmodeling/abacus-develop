@@ -62,7 +62,7 @@ void ElecStatePW<T, Device>::cal_tau(const psi::Psi<T, Device>& psi)
     this->tau_to_dense();
 #ifdef __MPI
     module_charge::kin_r_mpi(*this->charge,
-                             GlobalV::KPAR,
+                             PARAM.inp.kpar,
                              PARAM.globalv.all_ks_run,
                              PARAM.inp.bndpar,
                              PARAM.inp.nspin);

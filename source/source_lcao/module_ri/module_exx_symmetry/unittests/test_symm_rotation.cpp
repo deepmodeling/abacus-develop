@@ -21,7 +21,7 @@ namespace
 {
 using Complex = std::complex<double>;
 
-// Independent dense product in the stored (transposed density) convention.
+// Independent dense product for P(gk) = M^H P(k) M.
 std::vector<Complex> rotate_reference(const std::vector<Complex>& density,
                                       const std::vector<Complex>& rotation,
                                       const int n)
@@ -35,8 +35,8 @@ std::vector<Complex> rotate_reference(const std::vector<Complex>& density,
             {
                 for (int b = 0; b < n; ++b)
                 {
-                    result[i + j * n] += rotation[a + i * n] * density[a + b * n]
-                                         * std::conj(rotation[b + j * n]);
+                    result[i + j * n] += std::conj(rotation[a + i * n]) * density[a + b * n]
+                                         * rotation[b + j * n];
                 }
             }
         }
@@ -141,6 +141,42 @@ TEST(SymmetryDensityRestoration, LittleGroupAndStarWeight)
 TEST(SymmetryDensityRestoration, IndependentSpinChannels)
 {
     check_little_group_restoration(2);
+}
+
+TEST(SymmetryDensityRestoration, ScalarTimeReversalConjugatesBlochPhases)
+{
+    // M = diag(1, i) models two orbitals with different return-lattice phases.
+    // The star has weight 1/2, so the (0,1) entry is conj(i * P_01) / 2.
+    const Complex phase[2][2] = {{1.0, 0.0}, {0.0, Complex(0.0, 1.0)}};
+    const Complex input[2][2] = {{0.5, Complex(0.25, 0.125)}, {Complex(0.25, -0.125), 0.5}};
+    const Complex expected[2][2] = {{0.25, Complex(-0.0625, -0.125)}, {Complex(-0.0625, 0.125), 0.25}};
+
+    Parallel_Blkcyclic pv;
+    pv.init(2, 2, 1, MPI_COMM_WORLD, false);
+    std::vector<Complex> rotation(pv.size());
+    std::vector<Complex> density(pv.size());
+    std::vector<Complex> reference(pv.size());
+    for (int j = 0; j < pv.ncloc(); ++j)
+    {
+        const int col = pv.icglb(j);
+        for (int i = 0; i < pv.nrloc(); ++i)
+        {
+            const int row = pv.irglb(i);
+            const int index = i + j * pv.nrloc();
+            rotation[index] = phase[row][col];
+            density[index] = input[row][col];
+            reference[index] = expected[row][col];
+        }
+    }
+
+    ModuleSymmetry::Symmetry_rotation symmetry;
+    symmetry.set_density_rotations_for_testing({{{0, rotation}}}, {{0}}, 1, 1);
+    const std::vector<Complex> result = symmetry.rot_matrix_ao(density, 0, 2, 0, pv, true);
+    ASSERT_EQ(result.size(), reference.size());
+    for (std::size_t i = 0; i < result.size(); ++i)
+    {
+        EXPECT_NEAR(std::abs(result[i] - reference[i]), 0.0, 1e-12);
+    }
 }
 
 TEST(SymmetryDensityRestoration, SpinorDensity)

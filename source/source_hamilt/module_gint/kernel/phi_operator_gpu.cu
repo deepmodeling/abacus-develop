@@ -122,7 +122,7 @@ void PhiOperatorGpu<Real>::set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_b
                 p.phi_len_mgrid = phi_len_mgrid;
                 p.iat_1 = atom_1->get_iat();
                 p.iat_2 = atom_2->get_iat();
-                p.r_diff = atom_1->get_R() - atom_2->get_R();
+                p.r_diff = atom_2->get_R() - atom_1->get_R();
                 p.nw1 = static_cast<uint16_t>(atom_1->get_nw());
                 p.nw2 = static_cast<uint16_t>(atom_2->get_nw());
                 // The shape key (nw1 * nw_stride_ + nw2) indexes a dense

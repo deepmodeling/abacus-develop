@@ -3,6 +3,7 @@
 #ifdef __MLALGO
 
 #include "deepks_orbital.h"
+#include "source_base/global_function.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/tool_title.h"
 #include "source_base/timer.h"
@@ -18,6 +19,8 @@ void DeePKS_domain::cal_o_delta(const std::vector<TH>& dm_hl,
     ModuleBase::TITLE("DeePKS_domain", "cal_o_delta");
     ModuleBase::timer::start("DeePKS_domain", "cal_o_delta");
 
+    // Use the same potential layout as DeePKS::contributeHk. The DMK buffer is always column-major.
+    const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver);
     for (int ik = 0; ik < nks / nspin; ik++)
     {
         TK o_delta_tmp = TK(0.0);
@@ -30,19 +33,13 @@ void DeePKS_domain::cal_o_delta(const std::vector<TH>& dm_hl,
 
                 if (mu >= 0 && nu >= 0)
                 {
-                    int iic = 0;
-                    if (PARAM.inp.ks_solver == "genelpa" || PARAM.inp.ks_solver == "scalapack_gvx"
-                        || PARAM.inp.ks_solver == "pexsi") // save the matrix as column major format
-                    {
-                        iic = mu + nu * pv.para_2d().nrloc();
-                    }
-                    else
-                    {
-                        iic = mu * pv.para_2d().ncloc() + nu;
-                    }
+                    const int iic = column_major ? mu + nu * pv.para_2d().nrloc()
+                                                 : mu * pv.para_2d().ncloc() + nu;
                     for (int is = 0; is < nspin; is++)
                     {
-                        o_delta_tmp += dm_hl[ik + is * nks / nspin](nu, mu) * h_delta[ik][iic];
+                        const int iks = ik + is * nks / nspin;
+                        const std::complex<double> term = std::conj(dm_hl[iks](nu, mu)) * h_delta[ik][iic];
+                        o_delta_tmp += term.real();
                     }
                 }
             }

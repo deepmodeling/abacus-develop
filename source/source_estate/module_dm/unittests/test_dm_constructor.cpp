@@ -108,7 +108,7 @@ TEST_F(DMTest, DmkElementCountUsesSizeT)
 
 TEST_F(DMTest, DmkIndexUsesSizeT)
 {
-    const std::size_t index = module_dm::dmk_index(100000, 200000, 377884);
+    const std::size_t index = module_dm::dmk_index(200000, 100000, 377884);
     const std::size_t expected = static_cast<std::size_t>(100000) * 377884 + 200000;
     EXPECT_EQ(index, expected);
 }
@@ -184,8 +184,8 @@ TEST_F(DMTest, DMConstructor_nspin1)
             {
                 for (int j = 0; j < paraV->para_2d().ncloc(); j++)
                 {
-                    // std::cout << ptr[i*paraV->ncol+j] << " ";
-                    EXPECT_EQ(ptr[i * paraV->para_2d().ncloc() + j], is + ik * i + j);
+                    // Column-major storage of P(i,j).
+                    EXPECT_EQ(ptr[j * paraV->para_2d().nrloc() + i], is + ik * i + j);
                 }
             }
         }
@@ -251,8 +251,8 @@ TEST_F(DMTest, DMConstructor_nspin2)
             {
                 for (int j = 0; j < paraV->para_2d().ncloc(); j++)
                 {
-                    // std::cout << ptr[i*paraV->ncol+j] << " ";
-                    EXPECT_EQ(ptr[i * paraV->para_2d().ncloc() + j], ik * i + j);
+                    // Column-major storage of P(i,j).
+                    EXPECT_EQ(ptr[j * paraV->para_2d().nrloc() + i], ik * i + j);
                 }
             }
         }
