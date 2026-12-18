@@ -65,6 +65,8 @@ assert_invalid_input_fails() {
 
 assert_invalid_input_fails "invalid package version" "Invalid package version format" --dry-run --package-version bad:wrong
 assert_invalid_input_fails "invalid gpu version" "Invalid GPU version" --dry-run --gpu-ver bad
+assert_invalid_input_fails "CUDA MPI without CUDA" "--enable-cuda-mpi requires --enable-cuda" --dry-run --enable-cuda-mpi --with-openmpi=install
+assert_invalid_input_fails "UCX with external MPI" "--with-ucx requires" --dry-run --enable-cuda --gpu-ver=80 --enable-cuda-mpi --with-openmpi=system --with-ucx=/opt/ucx
 
 if [[ "$FAILURES" -ne 0 ]]; then
   printf '%s installer argument failure test(s) failed\n' "$FAILURES" >&2

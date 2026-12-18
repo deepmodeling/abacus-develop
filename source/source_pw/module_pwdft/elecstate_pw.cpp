@@ -215,7 +215,7 @@ void ElecStatePW<T, Device>::parallelK()
 {
 #ifdef __MPI
     module_charge::rho_mpi(*this->charge,
-                           GlobalV::KPAR,
+                           PARAM.inp.kpar,
                            PARAM.globalv.all_ks_run,
                            PARAM.inp.bndpar,
                            PARAM.inp.nspin);

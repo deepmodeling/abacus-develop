@@ -92,7 +92,7 @@ namespace ModuleSymmetry
 
         /// (nspin=4) time-reversal on the spin density matrix: D(k) = sigma_y D^*(-k) sigma_y,
         /// realized distribution-safely as scale * Sigma_y * conj(X) * Sigma_y (X is the already
-        /// space-group-rotated D(-k) stored in the transposed 2d-block convention).
+        /// space-group-rotated D(-k) stored in column-major AO blocks).
         std::vector<std::complex<double>> trs_spin_rotate(const std::vector<std::complex<double>>& X,
             const std::vector<std::complex<double>>& sigma_y, const Parallel_Blkcyclic& pv, const double scale) const;
 

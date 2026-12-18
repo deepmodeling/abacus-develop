@@ -31,8 +31,8 @@ inline bool gs_is_hybrid(const std::string& dft_functional)
         /// @brief type of molecular orbital to atomic orbital transformation:
         /// CC_vo: MO = C_v^* AO  C_o;
         /// CC_oo: MO = C_o^* AO  C_o;
-        /// CXC: MO = C_v^* AO X C_v- C_o^* X^* AO C_o
-        /// CXC_o: MO = C_o^* X^* AO C_o
+        /// CXC: MO = (C_v^H AO C_v) X - X (C_o^H AO C_o)
+        /// CXC_o: MO = X (C_o^H AO C_o)
         enum class MO_TO_AO_TYPE { CC_vo, CC_oo, CXC, CXC_o };
 
         // alpha is the exchange weight; dm_pq_in selects the MO contraction.
@@ -133,7 +133,7 @@ inline bool gs_is_hybrid(const std::string& dft_functional)
         /// Gamma and complex Bloch matrix projection, including benchmark indices.
         void project_k(const T* psi_in, T* hpsi) const;
 
-        void cal_coxt_cvx(const T* x_istate, psi::Psi<T>& coxt_full, psi::Psi<T>& cvx_full) const   // C_o X^T, C_v X (only for gradients)
+        void cal_coxt_cvx(const T* x_istate, psi::Psi<T>& coxt_full, psi::Psi<T>& cvx_full) const   // C_o X^H, C_v X (only for gradients)
         {
             ModuleBase::TITLE("OperatorLREXX", "cal_coxt_cvx");
             const auto& c = this->psi_ks;
