@@ -29,7 +29,7 @@ namespace ModuleIO
  * falling back to a default.
  *
  * @param directory output directory, normally ending with '/'
- * @param property wf, chg, hk, sk, t, tk, vxc, vxcmo, vxck, vlk, vnlk, vhk or vexxk
+ * @param property wf, chg, hk, sk, t, tk, vxc, vxcmo, vxck, vlk, vnlk, vhk, vexxk or dos
  * @param basis "pw", "nao" or ""
  * @param ik_local index of the k point within each pool, starting from 0; -1 omits the k block
  * @param ik2iktot map from the pool-local k index to the global k index

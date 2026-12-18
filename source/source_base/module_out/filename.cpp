@@ -13,7 +13,8 @@ std::string filename_output(const std::string& directory, const std::string& pro
                             const std::string& component, const int band_group,
                             const std::string& variant, const int spin)
 {
-    std::set<std::string> valid_properties = { "wf", "chg", "hk", "sk", "t", "tk", "vxc", "vxcmo", "vxck", "vlk", "vnlk", "vhk", "vexxk", "dos" };
+    static const std::set<std::string> valid_properties = {
+        "wf", "chg", "hk", "sk", "t", "tk", "vxc", "vxcmo", "vxck", "vlk", "vnlk", "vhk", "vexxk", "dos"};
     if (valid_properties.find(property) == valid_properties.end())
     {
         ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "unknown property in filename function");
@@ -21,7 +22,7 @@ std::string filename_output(const std::string& directory, const std::string& pro
 
     if (!basis.empty())
     {
-        std::set<std::string> valid_basis = {"pw", "nao"};
+        static const std::set<std::string> valid_basis = {"pw", "nao"};
         if (valid_basis.find(basis) == valid_basis.end())
         {
             ModuleBase::WARNING_QUIT("ModuleIO::filename_output", "unknown basis in filename function");
