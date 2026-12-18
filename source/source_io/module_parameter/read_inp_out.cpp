@@ -375,13 +375,12 @@ For format 2, the files are named dmrs{spin index}_nao.npz, where the spin index
         item.type = "Integer";
         item.description = R"(Controls whether plane-wave wavefunction coefficients are written to `OUT.${suffix}/`.
 For `esolver_type=ksdft` the Kohn-Sham coefficients are written. For `esolver_type=sdft` this
-parameter switches on the same writer for the SDFT/MDFT orbitals, once, at the first ionic step:
-at most four deterministic (Kohn-Sham) orbitals (`wf_ks...`), at most four raw stochastic
-orbitals (`wf_sto...`), at most four occupation-filtered stochastic orbitals (`wf_shchi...`, the
-ones that enter the charge density without a separate diagonalization) and at most two stochastic
-orbitals orthogonalized against the Kohn-Sham subspace (`wf_chiortho...`). The two last sets are
-written on CPU and GPU builds; with `bndpar > 1` every band group
-writes its own `bg<i>` files (a band group without orbitals writes a header-only file).
+parameter switches on the same writer for the SDFT/MDFT orbitals, once, at the first ionic step.
+A single set of stochastic orbitals is written as `wfk{k}[s{spin}][b{band group}]_pw.dat`: with
+`nbands > 0` at most two orbitals orthogonalized against the Kohn-Sham subspace are written,
+with `nbands = 0` at most four raw stochastic orbitals. The suffix is `.txt` for
+`out_wfc_pw=1`; the `b{band group}` label is present only for `bndpar > 1` and counts from 1
+(a band group without orbitals writes a header-only file).
 
 Available values are:
 * `0`: Do not write wavefunction coefficients.

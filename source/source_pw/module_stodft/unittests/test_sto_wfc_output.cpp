@@ -184,8 +184,6 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
     basis.collect_local_pw();
     kv.kvec_c = {basis.kvec_c[0], basis.kvec_c[1]};
     kv.ngk = {basis.npwk[0], basis.npwk[1]};
-    psi::Psi<std::complex<double>, Device> ks(2, 6, basis.npwk_max, kv.ngk, true);
-    fill_wavefunction(ks);
     for (int empty = 0; empty < 2; ++empty)
     {
         const int rows = empty && group == 0 ? 0 : 6;
@@ -206,31 +204,33 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
         const std::string directory = testing::TempDir() + "abacus_sto_wfc_" + std::to_string(group) + "/";
         std::ofstream log;
         const ModuleIO::OutputContext output{directory, log, world.rank(), 0, group};
-        for (int format = 1; format <= 2; ++format)
+        // nbands > 0 dumps the orbitals orthogonalized against the KS
+        // subspace, nbands == 0 the raw stochastic orbitals.
+        const int nband_values[2] = {6, 0};
+        for (int i = 0; i < 2; ++i)
         {
-            input.out_wfc_pw = format;
-            ModuleIO::write_sto_wfc(output, input, kv, basis, ks, stochastic);
-            Parallel::barrier(pool);
-            if (pool.rank() == 0)
+            input.nbands = nband_values[i];
+            const int expected_rows = std::min(rows, input.nbands > 0 ? 2 : 4);
+            for (int format = 1; format <= 2; ++format)
             {
-                const std::string band_group = input.bndpar > 1 ? "b" + std::to_string(group + 1) : "";
-                const std::string extension = format == 1 ? ".txt" : ".dat";
-                const std::string kinds[] = {"ks", "sto", "shchi", "chiortho"};
-                const int expected_rows[] = {4, std::min(rows, 4), std::min(rows, 4), std::min(rows, 2)};
-                for (int kind = 0; kind < 4; ++kind)
+                input.out_wfc_pw = format;
+                ModuleIO::write_sto_wfc(output, input, kv, basis, stochastic);
+                Parallel::barrier(pool);
+                if (pool.rank() == 0)
                 {
+                    const std::string band_group = input.bndpar > 1 ? "b" + std::to_string(group + 1) : "";
+                    const std::string extension = format == 1 ? ".txt" : ".dat";
                     for (int ik = 0; ik < 2; ++ik)
                     {
                         const std::string path =
-                            directory + "wf" + "k" + std::to_string(ik + 1) + band_group + "_" +
-                            kinds[kind] + "_pw" + extension;
-                        check_file(path, format, expected_rows[kind], ik);
+                            directory + "wf" + "k" + std::to_string(ik + 1) + band_group + "_pw" + extension;
+                        check_file(path, format, expected_rows, ik);
                         std::remove(path.c_str());
                     }
+                    rmdir(directory.c_str());
                 }
-                rmdir(directory.c_str());
+                Parallel::barrier(pool);
             }
-            Parallel::barrier(pool);
         }
     }
 }

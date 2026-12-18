@@ -143,8 +143,7 @@ void ESolver_SDFT_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, con
         const ModuleIO::OutputContext output{PARAM.globalv.global_psi_dir,
                                              GlobalV::ofs_running, GlobalV::MY_RANK,
                                              GlobalV::MY_POOL, GlobalV::MY_BNDGROUP};
-        const psi::Psi<T, Device>* ks = this->stp.template get_psi_t<T, Device>();
-        ModuleIO::write_sto_wfc(output, *this->inp_, this->kv, *this->pw_wfc, *ks, this->stowf);
+        ModuleIO::write_sto_wfc(output, *this->inp_, this->kv, *this->pw_wfc, this->stowf);
     }
 
 
