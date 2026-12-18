@@ -3,7 +3,7 @@
 
 #include <string>
 #ifdef __CUSOLVERMP
-#include "source_hsolver/cusolvermp_context.h"
+#include "source_hsolver/kernels/cusolvermp_context.h"
 #include <memory>
 #endif
 

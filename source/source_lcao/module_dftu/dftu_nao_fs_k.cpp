@@ -519,7 +519,6 @@ void run_k_loop(const DftuFsEnv& env,
     const int nlocal = pv.para_2d().nrglb();
 
     const char transN = 'N';
-    const char transT = 'T';
     const int one_int = 1;
     const std::complex<double> alpha(1.0, 0.0);
     const std::complex<double> beta(0.0, 0.0);
@@ -534,7 +533,7 @@ void run_k_loop(const DftuFsEnv& env,
         cal_pot_onsite(dftu, ucell, &pv, spin, false, pot_onsite.data());
 
 #ifdef __MPI
-        ScalapackConnector::gemm(transT, transN, nlocal, nlocal, nlocal,
+        ScalapackConnector::gemm(transN, transN, nlocal, nlocal, nlocal,
                 alpha, (*dmk_c)[ik].data(), one_int, one_int,
                 pv.para_2d().desc(), pot_onsite.data(), one_int, one_int, pv.para_2d().desc(), beta,
                 rho_pot_onsite.data(), one_int, one_int, pv.para_2d().desc());

@@ -463,9 +463,8 @@ TEST_F(DFTUTest, FullDcConjugateKDensityAndHamiltonian)
         {
             const int gi = layout.irglb(i);
             const int index = j * rows + i;
-            // Stored DMK is conjugated physical D and already includes the
-            // k weight (1/2) and nonmagnetic spin degeneracy (2).
-            dmk[0][index] = std::conj(coefficients[gi]) * coefficients[gj];
+            // P_ij = c_i conj(c_j). The k weight (1/2) cancels the spin degeneracy (2).
+            dmk[0][index] = coefficients[gi] * std::conj(coefficients[gj]);
             dmk[1][index] = std::conj(dmk[0][index]);
         }
     }
@@ -553,7 +552,8 @@ TEST_F(DFTUTest, FullDcConjugateKDensityAndHamiltonian)
                         const Complex residual = hk[index] - expected_h;
                         const double error = std::abs(residual);
                         EXPECT_LT(error, 1e-11);
-                        const Complex term = dmk[ik][index] * hk[index];
+                        // For Hermitian P, Tr(P H) = sum_ij conj(P_ij) H_ij.
+                        const Complex term = std::conj(dmk[ik][index]) * hk[index];
                         band_trace += term.real();
                     }
                 }

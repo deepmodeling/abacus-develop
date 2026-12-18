@@ -23,6 +23,7 @@ struct PairLabelStep
     int ionic_step;
     bool converged;
     bool after_scf;
+    int exx_outer_step;
 };
 
 // Same-density Hamiltonian and force/stress operators for deepks_pair.

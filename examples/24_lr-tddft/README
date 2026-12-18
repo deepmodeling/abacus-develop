@@ -52,7 +52,7 @@ The INPUT files include specific parameters for LR-TDDFT calculations:
 
 1. Navigate to the example directory:
    ```bash
-   cd /home/510Group/2_abacus/abacus-mc/examples/24_lr-tddft/01_lcao_Si2
+   cd examples/24_lr-tddft/01_lcao_Si2
    ```
 
 2. Run ABACUS:

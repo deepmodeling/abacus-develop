@@ -19,7 +19,7 @@ scf_nmax          100
 basis_type        lcao
 ks_solver         scalapack_gvx
 #out_dmr             1
-init_chg          dm
+init_chg          dmr
 read_file_dir     ./
 
 cal_force         1

@@ -9,7 +9,7 @@
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
-#include "source_lcao/module_rt/kernels/cublasmp_context.h"
+#include "source_hsolver/kernels/cublasmp_context.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_psi/psi.h"
 

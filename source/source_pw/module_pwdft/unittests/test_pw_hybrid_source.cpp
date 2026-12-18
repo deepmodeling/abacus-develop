@@ -4,6 +4,7 @@
 #include "gtest/gtest.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -26,10 +27,15 @@ std::vector<pw::ExxSourceHeader> source_headers(int nspin)
         header.kvec_c[0] = 0.123456789123456 * (iq % 2);
         header.weight = nspin == 1 ? 1.0 : 0.5;
     }
+    if (nspin == 4)
+    {
+        headers[0].weight = 0.25;
+        headers[1].weight = 0.75;
+    }
     return headers;
 }
 
-std::string eig_occ(int nspin)
+std::string eig_occ(int nspin, double second_occ)
 {
     const std::vector<pw::ExxSourceHeader> headers = source_headers(nspin);
     std::ostringstream out;
@@ -40,7 +46,7 @@ std::string eig_occ(int nspin)
         const pw::ExxSourceHeader &header = headers[iq];
         out << " spin=" << iq / 2 + 1 << " k-point=" << iq % 2 + 1 << "/2 Cartesian=" << std::setprecision(8)
             << header.kvec_c[0] << " 0 0 (100 plane wave)\n";
-        out << "1 -1 " << header.weight << "\n2 0 " << header.weight * 0.125 << "\n3 1 0\n\n";
+        out << "1 -1 " << header.weight << "\n2 0 " << header.weight * second_occ << "\n3 1 0\n\n";
     }
     return out.str();
 }
@@ -51,59 +57,82 @@ TEST(PWHybridSource, ReadsExistingWeightedOccupationsForBothSpins)
     for (int nspin = 1; nspin <= 2; ++nspin)
     {
         const std::vector<pw::ExxSourceHeader> headers = source_headers(nspin);
-        std::istringstream in(eig_occ(nspin));
+        std::istringstream in(eig_occ(nspin, 0.125));
         ModuleBase::matrix weights;
-        pw::read_exx_source_occupations(in, headers, nspin, weights);
+        pw::read_exx_source_occupations(in, headers, nspin, "fixed", weights);
         EXPECT_EQ(weights.nr, headers.size());
         EXPECT_EQ(weights.nc, 3);
         EXPECT_DOUBLE_EQ(weights(1, 1), headers[1].weight * 0.125);
     }
 }
 
+TEST(PWHybridSource, SpinorOccupations)
+{
+    std::vector<pw::ExxSourceHeader> headers = source_headers(4);
+    ModuleBase::matrix weights;
+    std::istringstream fixed(eig_occ(4, 0.125));
+    pw::read_exx_source_occupations(fixed, headers, 4, "fixed", weights);
+    ASSERT_EQ(weights.nr, 2);
+    ASSERT_EQ(weights.nc, 3);
+    EXPECT_DOUBLE_EQ(weights(0, 1), 0.25 * 0.125);
+    EXPECT_DOUBLE_EQ(weights(1, 1), 0.75 * 0.125);
+
+    // The frozen operator must use the signed, k-weighted values without clipping.
+    for (const char *method : {"mp", "mp2"})
+    {
+        SCOPED_TRACE(method);
+        std::istringstream negative(eig_occ(4, -0.03125));
+        pw::read_exx_source_occupations(negative, headers, 4, method, weights);
+        EXPECT_DOUBLE_EQ(weights(1, 1), -0.75 * 0.03125);
+    }
+    for (const char *method : {"mp", "mp2", "mv", "cold"})
+    {
+        SCOPED_TRACE(method);
+        std::istringstream source(eig_occ(4, 1.03125));
+        pw::read_exx_source_occupations(source, headers, 4, method, weights);
+        EXPECT_DOUBLE_EQ(weights(1, 1), 0.75 * 1.03125);
+    }
+
+    std::istringstream negative(eig_occ(4, -0.03125));
+    EXPECT_THROW(pw::read_exx_source_occupations(negative, headers, 4, "mv", weights), std::runtime_error);
+    std::istringstream excess(eig_occ(4, 1.03125));
+    EXPECT_THROW(pw::read_exx_source_occupations(excess, headers, 4, "fixed", weights), std::runtime_error);
+    headers[1].weight = 0.8;
+    std::istringstream unnormalized(eig_occ(4, 0.125));
+    EXPECT_THROW(pw::read_exx_source_occupations(unnormalized, headers, 4, "fixed", weights), std::runtime_error);
+}
+
 TEST(PWHybridSource, RejectsInvalidExistingOccupationFiles)
 {
     const std::vector<pw::ExxSourceHeader> headers = source_headers(1);
     ModuleBase::matrix weights;
-    const std::string saved = eig_occ(1);
+    const std::string saved = eig_occ(1, 0.125);
     std::istringstream truncated(saved.substr(0, saved.size() - 6));
-    EXPECT_THROW(pw::read_exx_source_occupations(truncated, headers, 1, weights), std::runtime_error);
+    EXPECT_THROW(pw::read_exx_source_occupations(truncated, headers, 1, "fixed", weights), std::runtime_error);
     std::istringstream trailing(saved + saved);
-    EXPECT_THROW(pw::read_exx_source_occupations(trailing, headers, 1, weights), std::runtime_error);
+    EXPECT_THROW(pw::read_exx_source_occupations(trailing, headers, 1, "fixed", weights), std::runtime_error);
     std::istringstream wrong_spin(saved);
-    EXPECT_THROW(pw::read_exx_source_occupations(wrong_spin, headers, 2, weights), std::runtime_error);
+    EXPECT_THROW(pw::read_exx_source_occupations(wrong_spin, headers, 2, "fixed", weights), std::runtime_error);
     std::vector<pw::ExxSourceHeader> changed = headers;
     changed[1].kvec_c[0] += 0.1;
     std::istringstream wrong_coordinates(saved);
-    EXPECT_THROW(pw::read_exx_source_occupations(wrong_coordinates, changed, 1, weights), std::runtime_error);
-    std::string invalid = saved;
-    invalid.replace(invalid.find("0.125"), 5, "-0.25");
-    std::istringstream negative(invalid);
-    try
-    {
-        // A negative occupation is what a Methfessel-Paxton source can produce; the
-        // diagnostic must name the unsupported smearing rather than report invalid data.
-        pw::read_exx_source_occupations(negative, headers, 1, weights);
-        FAIL() << "Expected std::runtime_error";
-    }
-    catch (const std::runtime_error &error)
-    {
-        EXPECT_NE(std::string(error.what()).find("Methfessel-Paxton"), std::string::npos);
-        EXPECT_NE(std::string(error.what()).find("smearing_method fixed"), std::string::npos);
-    }
+    EXPECT_THROW(pw::read_exx_source_occupations(wrong_coordinates, changed, 1, "fixed", weights), std::runtime_error);
+    std::istringstream negative(eig_occ(1, -0.25));
+    EXPECT_THROW(pw::read_exx_source_occupations(negative, headers, 1, "fixed", weights), std::runtime_error);
 }
 
 TEST(PWHybridSource, RejectsDifferentMeshesInSpinChannels)
 {
     std::vector<pw::ExxSourceHeader> headers = source_headers(2);
     headers[2].kvec_c[0] = 0.2;
-    std::string saved = eig_occ(2);
+    std::string saved = eig_occ(2, 0.125);
     const std::string original = "spin=2 k-point=1/2 Cartesian=0";
     const std::size_t location = saved.find(original);
     ASSERT_NE(location, std::string::npos);
     saved.replace(location, original.size(), "spin=2 k-point=1/2 Cartesian=0.2");
     std::istringstream in(saved);
     ModuleBase::matrix weights;
-    EXPECT_THROW(pw::read_exx_source_occupations(in, headers, 2, weights), std::runtime_error);
+    EXPECT_THROW(pw::read_exx_source_occupations(in, headers, 2, "fixed", weights), std::runtime_error);
 }
 
 TEST(PWHybridSource, ReadsExistingBinaryWavefunctionHeader)
@@ -137,125 +166,75 @@ TEST(PWHybridSource, ReadsExistingBinaryWavefunctionHeader)
     std::string saved = out.str();
     saved.resize(160 + 8 + 12 * npw + nbands * (8 + 16 * npw), '\0');
     std::istringstream in(saved, std::ios::binary);
-    const pw::ExxSourceHeader header = pw::read_exx_source_header(in);
+    const pw::ExxSourceHeader header = pw::read_exx_source_header(in, 1);
     EXPECT_EQ(header.nbands, 3);
     EXPECT_DOUBLE_EQ(header.kvec_c[0], coordinate);
     EXPECT_DOUBLE_EQ(header.weight, weight);
     std::istringstream truncated(saved.substr(0, saved.size() - 1), std::ios::binary);
-    EXPECT_THROW(pw::read_exx_source_header(truncated), std::runtime_error);
+    EXPECT_THROW(pw::read_exx_source_header(truncated, 1), std::runtime_error);
     saved[0] = 0;
     std::istringstream invalid(saved, std::ios::binary);
-    EXPECT_THROW(pw::read_exx_source_header(invalid), std::runtime_error);
+    EXPECT_THROW(pw::read_exx_source_header(invalid, 1), std::runtime_error);
 }
 
 namespace
 {
-/**
- * @brief Create an empty placeholder file for a resolver test.
- */
-void touch(const std::string &path)
+std::string occ_dir()
 {
-    std::ofstream out(path.c_str(), std::ios::binary);
-    out << "source";
+    std::string path = testing::TempDir() + "abacus-exx-XXXXXX";
+    if (::mkdtemp(&path[0]) == nullptr)
+    {
+        throw std::runtime_error("Could not create EXX test directory");
+    }
+    path += '/';
+    return path;
 }
-
-/**
- * @brief Resolve a name inside the gtest temporary directory.
- */
-std::string temp_path(const std::string &name) { return testing::TempDir() + name; }
 } // namespace
 
-TEST(PWHybridSource, ResolverPrefersFixedName)
+TEST(PWHybridSource, ReadsFixedNameForModeZero)
 {
-    const std::string fixed = temp_path("resolver_fixed.txt");
-    const std::string numbered = temp_path("resolver_fixedg2.txt");
-    touch(fixed);
-    touch(numbered);
-    const std::vector<std::string> directories(1, testing::TempDir());
-    EXPECT_EQ(pw::resolve_source_file(directories, "resolver_fixed.txt", ".txt", false), fixed);
-    std::remove(fixed.c_str());
-    std::remove(numbered.c_str());
+    const std::string dir = occ_dir();
+    std::ofstream(dir + "eig_occ.txt") << eig_occ(1, 0.125);
+    std::ofstream(dir + "eig_occg2.txt") << eig_occ(1, 0.125);
+    std::ifstream in;
+    EXPECT_EQ(pw::open_exx_occ(dir, 0, &in), 0);
+    std::remove((dir + "eig_occ.txt").c_str());
+    std::remove((dir + "eig_occg2.txt").c_str());
+    std::remove(dir.c_str());
 }
 
-TEST(PWHybridSource, ResolverSelectsLatestIonicStep)
+TEST(PWHybridSource, ReadsNumberedSourceForModeTwo)
 {
-    const std::vector<std::string> directories(1, testing::TempDir());
-    const std::string g1 = temp_path("resolver_stepg1.txt");
-    const std::string g3 = temp_path("resolver_stepg3.txt");
-    touch(g3);
-    touch(g1);
-    EXPECT_EQ(pw::resolve_source_file(directories, "resolver_step.txt", ".txt", false), g3);
-    std::remove(g1.c_str());
-    std::remove(g3.c_str());
+    const std::string dir = occ_dir();
+    std::ofstream(dir + "eig_occg12.txt") << "# Iteration 3\n" << eig_occ(1, 0.125);
+    std::ofstream(dir + "eig_occ.txt") << eig_occ(1, 0.125);
+    std::ifstream in;
+    EXPECT_EQ(pw::open_exx_occ(dir, 2, &in), 12);
+    EXPECT_EQ(pw::read_occ_iter(in), 3);
+    std::remove((dir + "eig_occ.txt").c_str());
+    std::remove((dir + "eig_occg12.txt").c_str());
+    std::remove(dir.c_str());
 }
 
-TEST(PWHybridSource, ResolverSelectsLatestElectronicStepWithinLatestIonicStep)
+TEST(PWHybridSource, RejectsMissingIteration)
 {
-    const std::vector<std::string> directories(1, testing::TempDir());
-    const std::string g1e7 = temp_path("resolver_wfg1e7_pw.dat");
-    const std::string g2e3 = temp_path("resolver_wfg2e3_pw.dat");
-    const std::string g2e5 = temp_path("resolver_wfg2e5_pw.dat");
-    touch(g1e7);
-    touch(g2e3);
-    touch(g2e5);
-    EXPECT_EQ(pw::resolve_source_file(directories, "resolver_wf_pw.dat", "_pw.dat", true), g2e5);
-    std::remove(g1e7.c_str());
-    std::remove(g2e3.c_str());
-    std::remove(g2e5.c_str());
+    std::istringstream in(eig_occ(1, 0.125));
+    EXPECT_THROW(pw::read_occ_iter(in), std::runtime_error);
 }
 
-TEST(PWHybridSource, ResolverReportsSnapshotTokens)
+TEST(PWHybridSource, RejectsZeroIteration)
 {
-    const std::vector<std::string> directories(1, testing::TempDir());
-    // Fixed (step-less) name reports -1/-1 so callers can lock any snapshot.
-    const std::string fixed = temp_path("resolver_snap.txt");
-    touch(fixed);
-    int ionic_step = 0;
-    int electronic_step = 0;
-    EXPECT_EQ(
-        pw::resolve_source_file(directories, "resolver_snap.txt", ".txt", false, &ionic_step, &electronic_step), fixed);
-    EXPECT_EQ(ionic_step, -1);
-    EXPECT_EQ(electronic_step, -1);
-    std::remove(fixed.c_str());
-    // g{step}e{iter} names report both tokens of the selected variant.
-    const std::string g2e5 = temp_path("resolver_snapg2e5_pw.dat");
-    const std::string g2e3 = temp_path("resolver_snapg2e3_pw.dat");
-    touch(g2e3);
-    touch(g2e5);
-    EXPECT_EQ(
-        pw::resolve_source_file(directories, "resolver_snap_pw.dat", "_pw.dat", true, &ionic_step, &electronic_step),
-        g2e5);
-    EXPECT_EQ(ionic_step, 2);
-    EXPECT_EQ(electronic_step, 5);
-    std::remove(g2e3.c_str());
-    std::remove(g2e5.c_str());
-    // Without an electronic suffix the electronic token stays -1.
-    const std::string g3 = temp_path("resolver_snapg3.txt");
-    touch(g3);
-    EXPECT_EQ(
-        pw::resolve_source_file(directories, "resolver_snap.txt", ".txt", false, &ionic_step, &electronic_step), g3);
-    EXPECT_EQ(ionic_step, 3);
-    EXPECT_EQ(electronic_step, -1);
-    std::remove(g3.c_str());
-    // Null outputs keep the previous call signature working.
-    EXPECT_THROW(pw::resolve_source_file(directories, "resolver_snap.txt", ".txt", false), std::runtime_error);
+    std::istringstream in("# Ionic_Step 3\n# Iteration 0\n" + eig_occ(1, 0.125));
+    EXPECT_THROW(pw::read_occ_iter(in), std::runtime_error);
 }
 
-TEST(PWHybridSource, ResolverFallsBackToTheSecondDirectory)
+TEST(PWHybridSource, RejectsMissingAndElectronicSuffix)
 {
-    const std::vector<std::string> directories = {temp_path("resolver_absent/"), testing::TempDir()};
-    const std::string g1 = temp_path("resolver_psig1.txt");
-    touch(g1);
-    EXPECT_EQ(pw::resolve_source_file(directories, "resolver_psi.txt", ".txt", false), g1);
-    std::remove(g1.c_str());
-}
-
-TEST(PWHybridSource, ResolverRejectsMissingAndElectronicSuffixWhenDisallowed)
-{
-    const std::vector<std::string> directories(1, testing::TempDir());
-    EXPECT_THROW(pw::resolve_source_file(directories, "resolver_missing.txt", ".txt", false), std::runtime_error);
-    const std::string electronic = temp_path("resolver_occeig_occg1e2.txt");
-    touch(electronic);
-    EXPECT_THROW(pw::resolve_source_file(directories, "resolver_occeig_occ.txt", ".txt", false), std::runtime_error);
-    std::remove(electronic.c_str());
+    const std::string dir = occ_dir();
+    std::ifstream in;
+    EXPECT_THROW(pw::open_exx_occ(dir, -1, &in), std::runtime_error);
+    std::ofstream(dir + "eig_occg1e2.txt") << eig_occ(1, 0.125);
+    EXPECT_THROW(pw::open_exx_occ(dir, -1, &in), std::runtime_error);
+    std::remove((dir + "eig_occg1e2.txt").c_str());
+    std::remove(dir.c_str());
 }

@@ -204,10 +204,10 @@ int DFPT_PW::Impl::occupied_band_count(int ik) const
     return nocc;
 }
 
-void DFPT_PW::Impl::build_occ_kq(int q_idx)
+DFPT_PW::ResponseResult DFPT_PW::Impl::build_occ_kq(int q_idx)
 {
     ModuleBase::TITLE("DFPT_PW", "build_occ_kq");
-    ModuleBase::timer::start("DFPT_PW", "build_occ_kq");
+    ModuleBase::timer::Scope timer("DFPT_PW", "build_occ_kq");
     const int nk = pw_wfc_->nks;
     occ_kq_.assign(nk, std::vector<std::vector<std::complex<double>>>());
     eig_kq_.assign(nk, std::vector<double>());
@@ -296,17 +296,19 @@ void DFPT_PW::Impl::build_occ_kq(int q_idx)
         if (it != 0)
         {
             std::ostringstream oss;
-            oss << "the nscf diagonalization at k index " << ik << " did not reach the eigenvalue "
+            oss << "stage=projector q_index=" << q_idx << " the nscf diagonalization at k index " << ik
+                << " did not reach the eigenvalue "
                 << "residual target within " << lin_max << " outer iterations (last pass " << it
                 << "); raise dfpt_conv_thr precision handling or inspect the spectrum";
-            ModuleBase::WARNING_QUIT("DFPT_PW::build_occ_kq", oss.str());
+            const std::string reason = oss.str();
+            return ResponseResult::failure(reason);
         }
         occ_kq_[ik] = std::move(occ_ik);
         eig_kq_[ik] = std::move(eig_ik);
     }
     last_q_ = q_idx;
     last_ik_ = -1;
-    ModuleBase::timer::end("DFPT_PW", "build_occ_kq");
+    return ResponseResult::success();
 }
 
 } // namespace ModuleDFPT

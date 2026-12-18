@@ -66,7 +66,6 @@ TEST_F(ChargeMpiTest, reduce_diff_pools1)
     if (GlobalV::NPROC >= 2 && GlobalV::NPROC % 2 == 0)
     {
         const int kpar = 2;
-        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
         Parallel_Global::init_pools(GlobalV::NPROC,
                                     GlobalV::MY_RANK,
                                     PARAM.inp.bndpar,
@@ -116,7 +115,6 @@ TEST_F(ChargeMpiTest, reduce_diff_pools2)
     if (GlobalV::NPROC >= 3)
     {
         const int kpar = 3;
-        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
         Parallel_Global::divide_pools(GlobalV::NPROC,
                                       GlobalV::MY_RANK,
                                       PARAM.inp.bndpar,
@@ -175,7 +173,6 @@ TEST_F(ChargeMpiTest, rho_mpi)
     if (GlobalV::NPROC >= 2)
     {
         const int kpar = 2;
-        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
         Parallel_Global::divide_pools(GlobalV::NPROC,
                                       GlobalV::MY_RANK,
                                       PARAM.inp.bndpar,
@@ -217,7 +214,6 @@ TEST_F(ChargeMpiTest, rho_mpi)
     }
 
     const int kpar = 1;
-    GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
     module_charge::rho_mpi(*charge, kpar, PARAM.globalv.all_ks_run,
                            PARAM.inp.bndpar, PARAM.inp.nspin);
 }
@@ -229,7 +225,6 @@ TEST_F(ChargeMpiTest, kin_r_mpi)
         ASSERT_EQ(PARAM.inp.nspin, 1);
         ASSERT_EQ(PARAM.inp.bndpar, 1);
         const int kpar = 2;
-        GlobalV::KPAR = kpar;  // reduce_across_pools still reads the global
 
         Parallel_Global::divide_pools(GlobalV::NPROC,
                                       GlobalV::MY_RANK,

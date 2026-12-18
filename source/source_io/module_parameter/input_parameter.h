@@ -51,7 +51,7 @@ struct Input_para
     std::string init_wfc = "atomic";       ///< "file", "atomic", "random", etc.
     std::string init_wfc_file_format = ""; ///< normalized file format: "txt" or "binary"
     int pw_seed = 0;                       ///< random seed for initializing wave functions
-    std::string init_chg = "atomic";       ///< "file","atomic"
+    std::string init_chg = "atomic";       ///< initial charge density source
     std::string init_exx = "none";         ///< "none","file": read Hexx(R) and E_exx from read_file_dir
     bool dm_to_rho = false;                ///< read density matrix from npz format and calculate charge density
     std::string chg_extrap = "default";    ///< xiaohui modify 2015-02-01
@@ -296,6 +296,7 @@ struct Input_para
                                                   ///< descriptors for training, wenfei 2022-1-12
     int deepks_out_freq_elec = 0;                 ///< (need libnpy) frequency of electronic iteration to output
                                                   ///< descriptors and labels, default is 0, which means no output until convergence
+    int deepks_out_freq_exx = 0;                  ///< (need libnpy and libtorch) EXX outer-loop label frequency
     bool deepks_pair = false; ///< (need libnpy and libtorch) same-density paired labels, requires deepks_out_labels=1
     std::string deepks_pair_base = "none";        ///< (need libnpy and libtorch) base functional for paired labels
     std::string deepks_pair_target = "none";      ///< (need libnpy and libtorch) target functional for paired labels

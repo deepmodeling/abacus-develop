@@ -206,8 +206,8 @@ Read in pseudopotential file is Ce-sp.PD04.PBE.UPF
           exchange-correlation functional = PBE
 // Specifies that the Perdew-Burke-Ernzerhof (PBE) functional is used for exchange-correlation.
 
-                 nonlocal core correction = 1
-// Indicates that there is a nonlocal core correction included in the pseudopotential.
+                nonlinear core correction = 1
+// Indicates that there is a nonlinear core correction included in the pseudopotential.
 
                         valence electrons = 12
 // The number of valence electrons considered in the pseudopotential, which affects the accuracy and efficiency of the calculation.
@@ -236,8 +236,8 @@ Read in pseudopotential file is Al_ONCV_PBE-1.0.upf
           exchange-correlation functional = PBE
 // The PBE functional is used for exchange-correlation for Aluminum as well.
 
-                 nonlocal core correction = 0
-// Indicates that there is no nonlocal core correction for Aluminum.
+                nonlinear core correction = 0
+// Indicates that there is no nonlinear core correction for Aluminum.
 
                         valence electrons = 11
 // The number of valence electrons considered in the pseudopotential for Aluminum.

@@ -1,4 +1,7 @@
 #include "propagator.h"
+#ifdef __MPI
+#include <mpi.h>
+#endif
 
 #include "source_base/global_function.h"
 #include "source_base/module_container/ATen/kernels/blas.h"
