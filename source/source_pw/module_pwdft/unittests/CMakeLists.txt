@@ -123,6 +123,13 @@ addtest(
   SOURCES test_pw_hybrid_source.cpp ../pw_hybrid_source.cpp)
 
 addtest(
+  TARGET MODULE_PW_nonlocal_maths
+  LIBS parameter base device planewave
+  SOURCES test_nonlocal_maths.cpp ../nonlocal_maths.cpp)
+set_tests_properties(MODULE_PW_nonlocal_maths PROPERTIES ENVIRONMENT
+                                                         "OMP_NUM_THREADS=1")
+
+addtest(
   TARGET MODULE_PW_op_pw_meta
   LIBS parameter base device planewave_serial
   SOURCES test_op_pw_meta.cpp ../op_pw_meta.cpp ../op_pw.cpp
