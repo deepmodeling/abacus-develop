@@ -115,6 +115,9 @@ TEST_F(DFPTPhonSerialTest, DiagonalizeKnownMatrix)
     phon_.diagonalize(0, data_);
     const std::vector<double> freq = data_.get_phon_freq(0);
     ASSERT_EQ(freq.size(), 6u);
+    const std::string report = phon_.format_q_report(0, data_);
+    EXPECT_EQ(std::count(report.begin(), report.end(), '\n'), 7); // header and 3N modes
+    EXPECT_THAT(report, ::testing::HasSubstr("mode   5 : "));
     std::vector<double> expect;
     auto block = [&expect](double a, double b, std::complex<double> c)
     {
@@ -217,6 +220,9 @@ TEST_F(DFPTPhonSerialTest, DiagonalizeLotoClosedForm)
     const double expect = std::sqrt(13.0 / 12.0 * pref) * RyBohr2AmuToCm1();
     const std::vector<double> freq = data_.get_phon_freq_loto();
     ASSERT_EQ(freq.size(), static_cast<size_t>(6));
+    const std::string report = phon_.format_loto_report(data_);
+    EXPECT_EQ(std::count(report.begin(), report.end(), '\n'), 7);
+    EXPECT_THAT(report, ::testing::HasSubstr("mode   5 : "));
     // signed spectrum: one +expect, five zeros (sorted); the zeros carry
     // zheev roundoff of order sqrt(eps_mach * lambda_max) in frequency
     std::vector<double> sorted = freq;
