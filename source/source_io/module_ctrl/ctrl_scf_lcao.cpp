@@ -230,7 +230,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         const int precision = inp.out_dmk[1];
 
         ModuleIO::write_dmk(dm->get_dmk_vec(), kv, precision, efermis, &(ucell), pv.para_2d(),
-                            column_major_source, global_mat_dir, istep, out_app_flag, ofs_running);
+                            true /* DMK is column-major */, global_mat_dir, istep, out_app_flag, ofs_running);
     }
 
     //------------------------------------------------------------------
