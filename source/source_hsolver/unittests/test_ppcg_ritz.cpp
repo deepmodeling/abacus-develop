@@ -26,3 +26,21 @@ TEST(DiagoPPCG, HonorsRitzInterval)
     }
     EXPECT_LT(solves[1], solves[0]);
 }
+
+TEST(DiagoPPCG, FailedRitzSolveKeepsAllBandsActive)
+{
+    Problem p(3, 2, 1);
+    // A zero first column makes the overlap singular. Its residual is zero,
+    // but there is no ordered Ritz basis from which to lock a prefix.
+    std::fill(p.psi.begin(), p.psi.end(), T(0));
+    p.psi[p.ld] = T(1);
+    p.psi[p.ld + 1] = T(1);
+    Solver solver(1e-12, 0, 2, 1);
+    p.solve(solver);
+    EXPECT_FALSE(solver.converged());
+    EXPECT_EQ(solver.active_band_count(), p.bands);
+    EXPECT_EQ(solver.first_active_band(), 0);
+    EXPECT_DOUBLE_EQ(p.values[1], 1.5);
+    const double expected_norm = std::sqrt(0.5);
+    EXPECT_NEAR(solver.max_residual(), expected_norm, 1e-14);
+}
