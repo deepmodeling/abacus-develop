@@ -8,6 +8,7 @@ list(
   elecstate_exx.cpp
   elecstate_print.cpp
   elecstate_tools.cpp
+  band_window.cpp
   makov_payne.cpp
   charge_moments.cpp
   pcc_0d.cpp
