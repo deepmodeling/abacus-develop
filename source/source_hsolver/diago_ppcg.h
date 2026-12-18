@@ -288,7 +288,8 @@ class DiagoPPCG
 
     void rotate_basis(T *psi, const std::vector<T> &coefficients);
 
-    bool orthonormalize(T *psi);
+    // Consume the current X^H SX to build the Cholesky rotation in place.
+    bool orthonormalize(T *psi, std::vector<T> &overlap);
 
     // Between Ritz solves the columns need not be individual eigenvectors.
     // Use the block gradient, and request a Ritz solve before declaring them

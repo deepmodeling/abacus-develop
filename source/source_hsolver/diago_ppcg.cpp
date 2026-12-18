@@ -58,6 +58,7 @@ double DiagoPPCG<T, Device>::diag(
                                                       // the first block update.
     Real best_res = std::numeric_limits<Real>::max(); // best residual seen
     int no_improve = 0;                               // iterations since the residual last decreased
+    const Real roundoff_scale = std::sqrt(std::numeric_limits<Real>::epsilon());
     while (first_active < ncol && iter <= maxiter_)
     {
         OperatorBlock discarded;
@@ -71,7 +72,7 @@ double DiagoPPCG<T, Device>::diag(
         {
             spectral_scale = std::max(spectral_scale, std::abs(eigenvalue_in[ib]));
         }
-        const Real reliable_update_threshold = std::sqrt(std::numeric_limits<Real>::epsilon()) * spectral_scale;
+        const Real reliable_update_threshold = roundoff_scale * spectral_scale;
         const bool near_precision = max_residual_ <= reliable_update_threshold;
         if (near_precision)
         {
@@ -239,7 +240,8 @@ double DiagoPPCG<T, Device>::diag(
         bool perform_rr = scheduled_rr || startup_correction || iter == maxiter_;
         if (!perform_rr)
         {
-            perform_rr = !orthonormalize(psi_in);
+            gram(psi_in, spsi_.data(), ncol, ncol, rr_ssub_, ncol);
+            perform_rr = !orthonormalize(psi_in, rr_ssub_);
         }
         if (!perform_rr)
         {
@@ -312,7 +314,7 @@ double DiagoPPCG<T, Device>::diag(
     }
     // A collapsed Ritz vector can have a tiny absolute residual for any
     // eigenvalue. Check the full overlap with fresh operator images. Allow
-    // up to two improving Ritz corrections within the iteration budget.
+    // up to two corrections within the budget, rechecking both conditions.
     const int max_repairs = 2;
     double previous_error = std::numeric_limits<double>::infinity();
     for (int repairs = 0; repairs <= max_repairs; ++repairs)
@@ -339,7 +341,12 @@ double DiagoPPCG<T, Device>::diag(
             break;
         }
         previous_error = error;
-        last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, first_active, ethr_band);
+        // Correct small norm drift without perturbing the Ritz values.
+        // Larger errors can indicate a collapsed vector and require a new solve.
+        if (error > roundoff_scale || !orthonormalize(psi_in, rr_ssub_))
+        {
+            last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, first_active, ethr_band);
+        }
         avg_iter += 1.0;
         ++iter;
     }

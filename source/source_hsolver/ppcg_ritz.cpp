@@ -121,15 +121,14 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
 }
 
 template <typename T, typename Device>
-bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
+bool DiagoPPCG<T, Device>::orthonormalize(T *psi, std::vector<T> &overlap)
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "orthonormalize");
-    gram(psi, spsi_.data(), n_band_, n_band_, rr_ssub_, n_band_);
     bool local_success = false;
     try
     {
-        container::kernels::lapack_potrf<T, container::DEVICE_CPU>()('U', n_band_, rr_ssub_.data(), n_band_);
-        container::kernels::lapack_trtri<T, container::DEVICE_CPU>()('U', 'N', n_band_, rr_ssub_.data(), n_band_);
+        container::kernels::lapack_potrf<T, container::DEVICE_CPU>()('U', n_band_, overlap.data(), n_band_);
+        container::kernels::lapack_trtri<T, container::DEVICE_CPU>()('U', 'N', n_band_, overlap.data(), n_band_);
         local_success = true;
     }
     catch (const std::runtime_error &)
@@ -140,10 +139,10 @@ bool DiagoPPCG<T, Device>::orthonormalize(T *psi)
     {
         return false;
     }
-    container::kernels::set_matrix<T, container::DEVICE_CPU>()('L', rr_ssub_.data(), n_band_);
+    container::kernels::set_matrix<T, container::DEVICE_CPU>()('L', overlap.data(), n_band_);
     // X^H SX = R^H R. Right multiplication by the upper triangular R^{-1}
     // keeps a previously locked prefix independent of the active columns.
-    rotate_basis(psi, rr_ssub_);
+    rotate_basis(psi, overlap);
     return true;
 }
 
@@ -184,7 +183,8 @@ template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::rayleigh_
     float *eigenvalue,
     int &first_active,
     const std::vector<double> &ethr_band);
-template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::orthonormalize(std::complex<float> *psi);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::orthonormalize(
+    std::complex<float> *psi, std::vector<std::complex<float>> &overlap);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_one_block(
     const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
     std::complex<double> *psi,
@@ -197,7 +197,8 @@ template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::rayleigh
     double *eigenvalue,
     int &first_active,
     const std::vector<double> &ethr_band);
-template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::orthonormalize(std::complex<double> *psi);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::orthonormalize(
+    std::complex<double> *psi, std::vector<std::complex<double>> &overlap);
 #ifdef __CUDA
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_one_block(
     const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
@@ -211,7 +212,8 @@ template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::rayleigh_
     float *eigenvalue,
     int &first_active,
     const std::vector<double> &ethr_band);
-template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::orthonormalize(std::complex<float> *psi);
+template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::orthonormalize(
+    std::complex<float> *psi, std::vector<std::complex<float>> &overlap);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_one_block(
     const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
     std::complex<double> *psi,
@@ -224,7 +226,8 @@ template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::rayleigh
     double *eigenvalue,
     int &first_active,
     const std::vector<double> &ethr_band);
-template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::orthonormalize(std::complex<double> *psi);
+template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::orthonormalize(
+    std::complex<double> *psi, std::vector<std::complex<double>> &overlap);
 #endif
 
 } // namespace hsolver

@@ -251,6 +251,50 @@ TEST(DiagoPPCGFloatTest, TridiagonalBlockSubspace)
     EXPECT_LE(avg_iter, 100.0) << "Tridiagonal float BLOCK: too many iterations";
 }
 
+TEST(DiagoPPCGFloatTest, RestoresOrthonormalityOfFullRitzBasis)
+{
+    // The full-rank triangular input spans every eigenvector. In single
+    // precision another Ritz solve can leave the norm error above 1e-6.
+    const int n = 8;
+    std::vector<T> psi(n * n, T(0));
+    std::vector<T> h(n * n, T(0));
+    for (int j = 0; j < n; ++j)
+    {
+        h[j + j * n] = Real(j + 1) / Real(n);
+        for (int i = j; i < n; ++i)
+        {
+            psi[i + j * n] = 0.125f;
+        }
+        psi[j + j * n] += 1.0f;
+    }
+    const ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int ld, int count)
+    { dense_h_multiply(h.data(), n, in, out, ld, count); };
+    const std::vector<double> thresholds(n, 1.0e-4);
+    const std::vector<Real> prec(n, 1.0f);
+    std::vector<Real> values(n);
+    hsolver::DiagoPPCG<T, CPU> solver(1.0e-4f, 2, n, 1);
+    ppcg_test::diagonalize(solver, h_op, nullptr, n, n, n, psi.data(), values.data(), thresholds, prec.data());
+    ASSERT_TRUE(solver.converged());
+    for (int j = 0; j < n; ++j)
+    {
+        const Real expected = Real(j + 1) / Real(n);
+        EXPECT_NEAR(values[j], expected, 1.0e-5);
+        for (int k = 0; k < n; ++k)
+        {
+            std::complex<double> overlap(0);
+            for (int i = 0; i < n; ++i)
+            {
+                const std::complex<double> left = psi[i + j * n];
+                const std::complex<double> right = psi[i + k * n];
+                overlap += std::conj(left) * right;
+            }
+            const double target = j == k ? 1.0 : 0.0;
+            const double error = std::abs(overlap - target);
+            EXPECT_LE(error, 1.0e-6);
+        }
+    }
+}
+
 TEST(DiagoPPCGFloatTest, RankDeficientStartupSubspace)
 {
     const int n_dim = 4;
