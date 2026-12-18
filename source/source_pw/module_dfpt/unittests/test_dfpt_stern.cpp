@@ -406,6 +406,87 @@ TEST(DFPTSternTest, DegenerateRightHandSideInOccupiedSubspace)
     }
 }
 
+namespace
+{
+EigenbasisOperator certification_operator(std::vector<std::complex<double>> &rhs)
+{
+    // Exact dyadic SPD matrix: Hadamard eigenvectors and eigenvalues
+    // 1,...,32768. The recurrence can cross 1e-12 before the true residual.
+    const int n = 16;
+    std::vector<std::vector<std::complex<double>>> basis(n, std::vector<std::complex<double>>(n));
+    std::vector<double> eigenvalues(n);
+    rhs.resize(n);
+    for (int i = 0; i < n; ++i)
+    {
+        eigenvalues[i] = std::ldexp(1.0, i);
+        const double real_angle = (i + 1) * 19;
+        const double imag_angle = (i + 2) * 19;
+        const double real = std::sin(real_angle);
+        const double imag = std::cos(imag_angle);
+        rhs[i] = std::complex<double>(real, imag);
+        for (int j = 0; j < n; ++j)
+        {
+            unsigned mask = i & j;
+            double sign = 1.0;
+            while (mask != 0)
+            {
+                sign = -sign;
+                mask &= mask - 1;
+            }
+            basis[i][j] = sign * .25;
+        }
+    }
+    return EigenbasisOperator(basis, eigenvalues, 0.0);
+}
+} // namespace
+
+TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
+{
+    std::vector<std::complex<double>> rhs;
+    const EigenbasisOperator aop = certification_operator(rhs);
+    ModuleDFPT::DFPT_Stern solver;
+    const std::vector<std::vector<std::complex<double>>> occupied;
+    const double threshold = 1e-12;
+    std::vector<std::complex<double>> solution;
+    const int budget = 100;
+    const ModuleDFPT::DFPT_Stern::Result result = solver.solve_report(aop, occupied, rhs, budget, threshold, solution);
+    ASSERT_TRUE(ModuleDFPT::DFPT_Stern::is_converged(result));
+    EXPECT_LE(result.iterations, budget);
+    std::vector<std::complex<double>> error(rhs.size());
+    aop.apply(solution.data(), error.data());
+    for (size_t i = 0; i < rhs.size(); ++i)
+    {
+        error[i] -= rhs[i];
+    }
+    const double actual = std::sqrt(vdot(error, error) / vdot(rhs, rhs));
+    EXPECT_LT(actual, threshold);
+    EXPECT_NEAR(result.residual, actual, 1e-15);
+}
+
+TEST(DFPTSternTest, ResidualCertificationRespectsTheIterationBudget)
+{
+    std::vector<std::complex<double>> rhs;
+    const EigenbasisOperator aop = certification_operator(rhs);
+    ModuleDFPT::DFPT_Stern solver;
+    const std::vector<std::vector<std::complex<double>>> occupied;
+    const double threshold = 1e-12;
+    std::vector<std::complex<double>> solution;
+    const int budget = 1;
+    const ModuleDFPT::DFPT_Stern::Result result = solver.solve_report(aop, occupied, rhs, budget, threshold, solution);
+    EXPECT_EQ(result.status, ModuleDFPT::DFPT_Stern::Status::IterationLimit);
+    EXPECT_EQ(result.iterations, budget);
+    ASSERT_TRUE(result.residual_available);
+    std::vector<std::complex<double>> error(rhs.size());
+    aop.apply(solution.data(), error.data());
+    for (size_t i = 0; i < rhs.size(); ++i)
+    {
+        error[i] -= rhs[i];
+    }
+    const double actual = std::sqrt(vdot(error, error) / vdot(rhs, rhs));
+    EXPECT_GT(actual, threshold);
+    EXPECT_NEAR(result.residual, actual, 1e-15);
+}
+
 TEST(DFPTSternTest, ZeroRightHandSideReturnsImmediately)
 {
     DiagonalOperator aop(std::vector<double>(8, 1.0), 0.5);
