@@ -1,6 +1,7 @@
 #include "deepks_test_runner.h"
 
 #include "source_hamilt/hs_matrix_k.h"
+#include "source_lcao/module_deepks/deepks_vdelta.h"
 #include "source_lcao/module_operator_lcao/deepks_lcao.h"
 
 #include <complex>
@@ -35,3 +36,21 @@ void run_deepks_unit_e_deltabands(test_deepks<T> &test)
 
 template void run_deepks_unit_e_deltabands<double>(test_deepks<double> &test);
 template void run_deepks_unit_e_deltabands<std::complex<double>>(test_deepks<std::complex<double>> &test);
+
+TEST(DeePKSCollectHMat, ComplexHermitianTriangle)
+{
+    using Complex = std::complex<double>;
+    Parallel_Orbitals pv;
+    pv.para_2d().set_serial(2, 2);
+    const Complex offdiag(0.25, 0.75);
+    const std::vector<std::vector<Complex>> input = {{1.0, offdiag, std::conj(offdiag), 2.0}};
+    std::vector<ModuleBase::ComplexMatrix> output(1);
+    output[0].create(2, 2);
+
+    DeePKS_domain::collect_h_mat(pv, input, output, 2, 1);
+
+    EXPECT_EQ(output[0](0, 0), Complex(1.0, 0.0));
+    EXPECT_EQ(output[0](1, 1), Complex(2.0, 0.0));
+    EXPECT_DOUBLE_EQ(std::abs(output[0](0, 1).imag()), 0.75);
+    EXPECT_EQ(output[0](1, 0), std::conj(output[0](0, 1)));
+}
