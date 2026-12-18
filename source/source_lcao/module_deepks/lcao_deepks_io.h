@@ -38,13 +38,22 @@ namespace LCAO_deepks_io
 /// deepks-kit. Used in save_npy_e, save_npy_h and save_matrix2npy by default
 constexpr double Ry2Hartree = 0.5;
 
+// Select intermediate electronic samples and EXX checkpoints.
+bool is_sample_due(
+    const int electronic_step,
+    const int exx_outer_step,
+    const bool inner_converged,
+    const int frequency_elec,
+    const int frequency_exx);
+
 // Return a filename stem; iter=-1 selects final or unfinished output.
 std::string get_filename(
     const std::string &file_type,
     const std::string &directory,
     const int label_type,
     const int iter,
-    const bool unfinished);
+    const bool unfinished,
+    const int exx_outer_step);
 
 /// print density matrices
 template <typename TK>

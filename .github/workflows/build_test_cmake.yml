@@ -53,8 +53,14 @@ jobs:
             name: "abacus_pw_ser [compile, GNU, no MPI, no OpenMP]"
           - tag: gnu
             external_toolchain_args: ""
-            build_args: "-DENABLE_LCAO=OFF"
+            build_args: "-DENABLE_LCAO=OFF -DENABLE_LIBXC=ON"
+            # Keep this display name unchanged: branch protection registers
+            # "abacus_pw_para [compile, MPI, OpenMP]" as a required status
+            # check and matches it by exact string, so renaming it here
+            # leaves that required check waiting forever. This entry also
+            # builds with LIBXC and runs the OFDFT suite below.
             name: "abacus_pw_para [compile, MPI, OpenMP]"
+            run_ofdft: true
           - tag: cuda
             external_toolchain_args: ""
             build_args: "-DENABLE_LCAO=OFF -DUSE_CUDA=ON"
@@ -88,3 +94,19 @@ jobs:
           rm -rf build
           cmake -B build -G Ninja ${{ matrix.build_args }}
           cmake --build build -j $(nproc)
+
+      # Only CPU coverage for the OFDFT suite: the max build in test.yml no
+      # longer runs it, and cuda.yml covers the same cases on GPU only.
+      - name: Test tests_pw_ofdft
+        if: matrix.run_ofdft
+        env:
+          # A GitHub-hosted ubuntu-latest runner has 4 vCPUs laid out as 2
+          # physical cores times 2 SMT threads, and OpenMPI counts slots by
+          # physical cores. Two ranks with two threads each fill the runner
+          # without relying on OpenMPI-specific launcher flags.
+          OMP_NUM_THREADS: '2'
+        run: |
+          source toolchain/install/setup
+          cd tests/tests_pw_ofdft
+          bash ../integrate/Autotest.sh \
+            -a "${GITHUB_WORKSPACE}/build/abacus_pw_para" -n 2 -j 1

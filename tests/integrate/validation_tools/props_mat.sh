@@ -139,11 +139,7 @@ run_mat_props() {
     record_compare_result "$props_result_file" "CompareEIG_pass" "$eigref" "$eigcal" 8
   fi
 
-  #-------------------------------
-  # Total DOS
-  # echo total_dos
-  # echo $has_band
-  #-------------------------------
+  # Band energies
   if ! test -z "$has_band" && [ $has_band == 1 ]; then
     bandref=band.txt.ref
     bandcal=OUT.autotest/band.txt
@@ -156,8 +152,16 @@ run_mat_props() {
       echo "Error: can not find file $bandref or $bandcal"
       record_compare_status "$props_result_file" "CompareBand_pass" 1
     else
+      local -a band_args=(8)
+      if [ -f threshold ]; then
+        local band_tol
+        band_tol=$(get_input_key_value band_threshold threshold)
+        if [ -n "$band_tol" ]; then
+          band_args=(-tol "$band_tol")
+        fi
+      fi
       run_and_record_status "$props_result_file" "CompareBand_pass" \
-        python3 $COMPARE_SCRIPT <(sed '/^[[:space:]]*#/d' "$bandref") <(sed '/^[[:space:]]*#/d' "$bandcal") 8
+        python3 "$COMPARE_SCRIPT" <(sed '/^[[:space:]]*#/d' "$bandref") <(sed '/^[[:space:]]*#/d' "$bandcal") "${band_args[@]}"
     fi
   fi
 

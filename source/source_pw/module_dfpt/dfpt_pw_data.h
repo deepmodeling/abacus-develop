@@ -7,6 +7,7 @@
 #include "source_cell/qlist.h"
 #include "source_psi/psi.h"
 
+#include <cmath>
 #include <complex>
 #include <map>
 #include <utility>
@@ -161,7 +162,14 @@ class DFPT_PW_Data
     void set_lin_max_iter(int iter) { lin_max_iter_ = iter; }
     int get_lin_max_iter() const { return lin_max_iter_ > 0 ? lin_max_iter_ : max_iter_; }
     void set_lin_conv_thr(double thr) { lin_conv_thr_ = thr; }
-    double get_lin_conv_thr() const { return lin_conv_thr_ > 0.0 ? lin_conv_thr_ : conv_thr_; }
+    double get_lin_conv_thr() const
+    {
+        if (std::isfinite(lin_conv_thr_) && lin_conv_thr_ <= 0.0)
+        {
+            return conv_thr_;
+        }
+        return lin_conv_thr_;
+    }
 
     /// Per-(q, irrep) SCF convergence ledger (B4: sunk from the retired
     /// DFPT_IrrepData adapter). The irrep dimension is a stage-A slot:
@@ -192,6 +200,18 @@ class DFPT_PW_Data
     /// lazy allocation: unset / out-of-range reads return an empty vector.
     void set_docc(int q_idx, const std::vector<std::complex<double>> &occ);
     std::vector<std::complex<double>> get_docc(int q_idx) const;
+
+    /// Discard intermediate mode columns and invalidate their consumers
+    /// when a coupled response or a later stage fails.
+    void discard_responses()
+    {
+        converged_.clear();
+        vsc_r_.clear();
+        drho_disp_.clear();
+        dpsi_disp_.clear();
+        pos_resp_.clear();
+        dpsi_efield_.clear();
+    }
 
     /// converged screened response potential of displacement (atom, dir):
     /// the real-space q-shifted complex amplitude v_sc used by the last

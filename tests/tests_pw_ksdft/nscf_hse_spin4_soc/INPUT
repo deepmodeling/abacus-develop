@@ -1,0 +1,33 @@
+INPUT_PARAMETERS
+suffix             autotest
+calculation        nscf
+basis_type         pw
+pseudo_dir         ../../PP_ORB
+dft_functional     HSE
+symmetry           -1
+nspin              4
+noncolin           0
+lspinorb           1
+gga_grad           2
+
+ecutwfc            6
+ecutexx            6
+nbands             8
+ks_solver          dav_subspace
+init_wfc           random
+pw_seed            5
+smearing_method    fixed
+scf_thr            1e-6
+pw_diag_thr        1e-6
+init_chg           file
+read_file_dir      ./
+
+exxace             false
+exx_gamma_extra    false
+kpar               2
+
+cal_force          0
+cal_stress         0
+out_chg            0
+out_band           1 10
+out_wfc_pw         0

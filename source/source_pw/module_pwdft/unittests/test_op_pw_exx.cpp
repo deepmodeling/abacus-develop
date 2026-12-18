@@ -113,8 +113,8 @@ TEST(EXXPW, KShiftInvariantEnergy)
         ModuleBase::matrix weights(3, 2);
         ASSERT_NO_FATAL_FAILURE(exx_test::fill_orbitals(basis, &orbitals, &weights));
         hamilt::OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU> exchange(
-            points.isk.data(), &basis, &rho_basis, &points, &cell, exx_info, 1, 1, 0, 0);
-        exchange.update_source(orbitals, weights);
+            points.isk.data(), &basis, &rho_basis, &points, &cell, exx_info, 1, 0);
+        exchange.update_source(orbitals, weights, nullptr);
         energies[is] = exchange.cal_exx_energy(orbitals, weights);
         EXPECT_NEAR(energies[is], reference, tolerance);
     }

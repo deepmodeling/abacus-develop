@@ -476,15 +476,17 @@ The other way is only available when compiling with LIBXC, and it allows for sup
     {
         Input_Item item("nspin");
         item.domain.add_requirement("noncolin==true or lspinorb==true", "nspin==4");
-        item.annotation = "1: single spin; 2: up and down spin; 4: noncollinear spin";
+        item.annotation = "1: spin-degenerate; 2: collinear spin-polarized; 4: noncollinear or spin-orbit coupling (SOC)";
         item.category = "Electronic structure";
         item.type = "Integer";
-        item.description = R"(The number of spin components of wave functions.
-* 1: Spin degeneracy
-* 2: Collinear spin polarized.
-* 4: Noncollinear or spin-orbit calculations. Set nspin to 4 explicitly when noncolin or lspinorb is enabled.
-* Note: With nspin=2 and no initial magnetization in STRU, a moment of 1.0 is autoset for every atom, unless symmetry is 1.
-* Note: With nspin=4 no moment is ever autoset. The calculation starts from zero magnetic moment and a warning is printed; set 'mag' explicitly in STRU for the magnetic atoms if a magnetic ground state is expected.)";
+        item.description = R"(Number of density components. For `nspin=4`, these are the charge density and the three components of the magnetization density.
+* `1`: Spin-degenerate calculations.
+* `2`: Collinear spin-polarized calculations.
+* `4`: Noncollinear or spin-orbit coupling (SOC) calculations. Set `nspin` to `4` explicitly when `noncolin` or `lspinorb` is enabled.
+
+[NOTE] With `nspin=2`, if all initial magnetic moments in `STRU` are zero, a moment of `1.0` is automatically assigned to every atom unless `symmetry=1`.
+
+[NOTE] With `nspin=4`, no magnetic moment is assigned automatically. If all initial magnetic moments in `STRU` are zero, a warning is printed. Set `mag` explicitly in `STRU` for magnetic atoms if a magnetic ground state is expected.)";
         item.default_value = "1";
         item.unit = "";
         item.domain.set_choices({"1", "2", "4"});

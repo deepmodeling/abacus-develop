@@ -1,0 +1,11 @@
+# Electronic dielectric tensor at Gamma (dimensionless)
+# polarization_direction  field_direction  epsilon_infinity
+1 1 1.7302907846e+01
+1 2 -3.0736012786e-09
+1 3 2.1363194590e-08
+2 1 -3.0737313010e-09
+2 2 1.7302907873e+01
+2 3 -2.2339870739e-08
+3 1 2.1363878027e-08
+3 2 -2.2342670212e-08
+3 3 1.7302907882e+01

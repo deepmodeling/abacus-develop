@@ -22,7 +22,7 @@ class PW_Basis_K;
 namespace ModuleDFPT
 {
 class DFPT_PW_Data;
-}
+} // namespace ModuleDFPT
 
 namespace ModuleDFPT
 {
@@ -118,7 +118,24 @@ class DFPT_PW
     /// budget. Semantics are identical to the overload above.
     void init(const DFPT_PW_InitContext &ctx);
 
+    /// A failed response must never reach a consumer. The residual is
+    /// meaningful only for a successful solve, not for a validation step.
+    struct ResponseResult
+    {
+        bool ok;
+        double residual;
+        std::string message;
+
+        static ResponseResult success() { return {true, 0.0, {}}; }
+        static ResponseResult failure(const std::string &reason) { return {false, 0.0, reason}; }
+    };
+
+    /// The production driver handles failures before publishing any files.
+    ResponseResult run_report();
+    /// Existing callers without an output session still stop on failure.
     void run();
+    /// Check the response sources, spectra, matrices and requested polar products.
+    ResponseResult verify_response_qualification() const;
 
     /// DFT+U reservation accessors (U0): with_u() reports whether a DFT+U
     /// provider is wired (dft_plus_u enabled upstream); u_active() further
@@ -206,6 +223,7 @@ class DFPT_PW
     int get_myrank() const;
 
   private:
+    friend class DFPTResponseTest;
     std::unique_ptr<Impl> pimpl_;
 };
 

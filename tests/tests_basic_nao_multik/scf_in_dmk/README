@@ -1,0 +1,1 @@
+Restart an H2 calculation from dmk1_nao.txt with init_chg=dmk and check the first SCF step energy.
