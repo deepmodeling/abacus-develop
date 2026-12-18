@@ -26,6 +26,9 @@
 
 namespace hamilt
 {
+//! Squared physical momentum transfer below which exchange uses the zero mode.
+constexpr double exx_q2_tol = 1e-8;
+
 //! Skip negligible occupations while retaining the sign of all other weights.
 inline bool skip_exx_band(const double weight) { return std::abs(weight) < 1e-12; }
 
@@ -62,6 +65,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 
     //! Contract the installed exchange operator with target orbitals and weighted occupations.
     double cal_exx_energy(const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const;
+
+    //! Evaluate the symmetric exchange stress in Ry/bohr^3 from the current SCF orbitals.
+    ModuleBase::matrix cal_exx_stress(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg) const;
 
     //! Update the frozen source and rebuild ACE. Pass nullptr to skip the unscaled source exchange energy.
     void update_source(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, double *exx);
@@ -169,6 +175,17 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 
     //! Evaluate direct exchange from pair densities in reciprocal space.
     double direct_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
+
+    //! Sum occupation-weighted squared pair densities over both band indices for one k,q pair.
+    void pair_spectrum(
+        const int ik,
+        const int iq,
+        const int count,
+        const double *weights,
+        const T *source,
+        const int width,
+        const ModuleBase::matrix &wg,
+        double *spectrum) const;
 
     //! Trace the compressed operator over the target orbitals.
     double ace_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
@@ -337,23 +354,12 @@ void get_exx_potential(
     int ik,
     const ModuleBase::Vector3<double> &q_c,
     const ModuleBase::Vector3<double> &q_d,
-    bool is_stress,
     const CoulombParam &coulomb_param_in,
     const std::vector<std::vector<double>> &fock_div,
     const std::vector<std::vector<double>> &erfc_div);
 
-template <typename Real, typename Device>
-void get_exx_stress_potential(
-    const K_Vectors *kv,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    Real *pot,
-    double tpiba,
-    bool gamma_extrapolation,
-    double ucell_omega,
-    int ik,
-    int iq,
-    const CoulombParam &coulomb_param_in);
+//! Weight of a nonzero momentum transfer on the extrapolated exchange grid.
+double exx_grid_weight(const ModuleBase::Vector3<double> &q, const int *nmp);
 
 /**
  * @brief Calculate weighted auxiliary corrections for each local target k point.

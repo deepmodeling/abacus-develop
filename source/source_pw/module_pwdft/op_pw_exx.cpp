@@ -273,7 +273,7 @@ bool OperatorEXXPW<T, Device>::for_each_q(
         const int q = iq % nq;
         get_exx_potential<Real, Device>(
             source_points_->nmp, wfcpw, rhopw_dev_.get(), pot, tpiba, gamma_extrapolation, ik,
-            source_points_->kvec_c[q], source_points_->kvec_d[q], false, coulomb_param_, fock_div_, erfc_div_);
+            source_points_->kvec_c[q], source_points_->kvec_d[q], coulomb_param_, fock_div_, erfc_div_);
         action(iq, bands);
     }
     return has_source;
@@ -380,7 +380,7 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
         {
             get_exx_potential<Real, Device>(
                 source_points_->nmp, wfcpw, rhopw_dev_.get(), pot, tpiba, gamma_extrapolation, ik, qvec_c_[iq],
-                qvec_d_[iq], false, coulomb_param_, fock_div_, erfc_div_);
+                qvec_d_[iq], coulomb_param_, fock_div_, erfc_div_);
             prepare_kernel();
             if (owns_q && local_q == ik)
             {
