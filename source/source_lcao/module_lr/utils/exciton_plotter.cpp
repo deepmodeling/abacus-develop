@@ -485,11 +485,11 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec()
 }
 
 template <typename T>
-void ExcitonPlotter<T>::validate_plot(const int istate, const std::string &type, const bool slice) const
+void ExcitonPlotter<T>::prepare_plot(const int istate, const std::string &type, const bool slice)
 {
     if (istate != state_)
     {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Requested state differs from the gathered BSE state.");
+        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Requested state differs from the selected BSE state.");
     }
     if (slice && !this->orb_)
     {
@@ -500,21 +500,37 @@ void ExcitonPlotter<T>::validate_plot(const int istate, const std::string &type,
         const std::string message = "Unknown density type: " + type + ". Use hole or elec.";
         ModuleBase::WARNING_QUIT("ExcitonPlotter", message);
     }
+#ifdef __MPI
+    if (!slice)
+    {
+        return;
+    }
+#endif
+    if (X.empty())
+    {
+        gather_plot_state(local_x_, px_, nk, X);
+    }
 }
 
 template <typename T>
-void ExcitonPlotter<T>::plot_average_density(const int istate, const std::string &type)
+void ExcitonPlotter<T>::plot_average_density(const int istate, const std::string &type, const psi::Psi<T> &local_psi)
 {
     ModuleBase::TITLE("ExcitonPlotter", "plot_average_density");
-    validate_plot(istate, type, false);
-    const std::vector<container::Tensor> dmk = type == "hole" ? cal_effective_dmk_hole() : cal_effective_dmk_elec();
+    prepare_plot(istate, type, false);
     module_dm::DensityMatrix<T, double> dm(&this->pmat, this->nspin_x, this->kv.kvec_d, this->nk);
-    const Parallel_Blkcyclic &layout = this->pmat.para_2d();
+#ifdef __MPI
+    const bool hole = type == "hole";
+    local_psi.fix_k(0);
+    const T *bands = local_psi.get_pointer();
+    cal_plot_dmk_pblas(local_x_, px_, bands, pmat.wfc_layout(), pmat.para_2d(), hole, dm.get_dmk_vec());
+#else
+    const std::vector<container::Tensor> dmk = type == "hole" ? cal_effective_dmk_hole() : cal_effective_dmk_elec();
     for (int ik = 0; ik < this->nk; ++ik)
     {
         T *full = dmk[ik].template data<T>();
-        scatter_plot_dmk(layout, full, dm, ik);
+        dm.set_dmk_ptr(ik, full);
     }
+#endif
     LR_Util::initialize_DMR(dm, this->pmat, this->ucell, this->gd_, this->orb_cutoff_);
     dm.cal_dmr(-1);
 
@@ -572,7 +588,7 @@ void ExcitonPlotter<T>::plot_average_slice(const int istate,
                                            const std::vector<int>& range)
 {
     ModuleBase::TITLE("ExcitonPlotter", "plot_average_slice");
-    validate_plot(istate, type, true);
+    prepare_plot(istate, type, true);
     const SliceGeometry geom = make_slice_geometry(this->ucell, this->kv, plane, slice_pos, npoints, range);
     const std::string filename = this->output_dir_ + "exc_" + type + "_slice_st" + std::to_string(istate + 1) + ".dat";
     bool ok = true;
@@ -731,7 +747,7 @@ void ExcitonPlotter<T>::plot_cond_slice(const int istate,
 {
     using Complex = std::complex<double>;
     ModuleBase::TITLE("ExcitonPlotter", "plot_cond_slice");
-    validate_plot(istate, type, true);
+    prepare_plot(istate, type, true);
     const SliceGeometry geom = make_slice_geometry(this->ucell, this->kv, plane, slice_pos, npoints, range);
     const std::string filename =
         this->output_dir_ + "exc_cond_" + type + "_slice_st" + std::to_string(istate + 1) + ".dat";

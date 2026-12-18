@@ -428,9 +428,9 @@ void ESolver_BSE<T, TR>::after_all_runners(BaseCell &basecell)
                 if (write_cube)
                 {
                     // Average hole density: integrates out the electron coordinate
-                    eplot.plot_average_density(state, "hole");
+                    eplot.plot_average_density(state, "hole", *this->lr_.gs.psi);
                     // Average electron density: integrates out the hole coordinate
-                    eplot.plot_average_density(state, "elec");
+                    eplot.plot_average_density(state, "elec", *this->lr_.gs.psi);
                 }
                 if (write_slice)
                 {

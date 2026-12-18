@@ -104,7 +104,8 @@ class ExcitonPlotter
     /// conditional density (fixing the hole position and evaluating the coherent
     /// electron wavefunction).
     /// The caller validates the state and closed-shell layout on every rank.
-    /// psi_ks_in is replicated, local_x contains all states owned by this rank.
+    /// psi_ks_in is replicated for slices and serial BLAS. The local X buffers
+    /// and their block-cyclic layout must outlive the plotter.
   public:
     ExcitonPlotter(const int nk,
                    const int naos,
@@ -128,10 +129,11 @@ class ExcitonPlotter
                    const LCAO_Orbitals* orb,
                    std::ofstream& running_log)
         : naos(naos), nocc(occupied), nvirt(virtuals), nk(nk), state_(state), my_rank_(rank), eig(eig),
-          kv(kv_in), psi_ks(psi_ks_in), ucell(ucell_in), orb_cutoff_(orb_cutoff_in), gd_(gd_in), Pgrid(Pgrid_in),
-          rho_basis(rho_basis_in), output_dir_(output_dir_in), pmat(pmat_in), orb_(orb), running_log_(running_log)
+          px_(px), kv(kv_in), psi_ks(psi_ks_in), ucell(ucell_in), orb_cutoff_(orb_cutoff_in), gd_(gd_in),
+          Pgrid(Pgrid_in), rho_basis(rho_basis_in), output_dir_(output_dir_in), pmat(pmat_in), orb_(orb),
+          running_log_(running_log)
     {
-        if (!gather_plot_state(local_x, state, nloc, px, nk, nvirt, nocc, X))
+        if (!select_plot_state(local_x, state, nloc, local_x_))
         {
             ModuleBase::WARNING_QUIT("ExcitonPlotter", "Nonfinite BSE excitation amplitude.");
         }
@@ -148,26 +150,13 @@ class ExcitonPlotter
     // direct coherent real-space summation (conditional) to produce proper
     // non-negative densities.
 
-    /// @brief Compute effective DMK for average hole density
-    /// Produces D_hole(k)^T, where D_hole(k) = C_occ(k) * (X_k^H * X_k) * C_occ(k)^H,
-    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
-    /// Marginalizes over conduction bands: M_k[v,v'] = Sum_c A_{kvc} * conj(A_{kv'c}).
-    /// @return dmk_per_kpoint
-    std::vector<container::Tensor> cal_effective_dmk_hole();
-
-    /// @brief Compute effective DMK for average electron density
-    /// Produces D_elec(k)^T, where D_elec(k) = C_virt(k) * (X_k * X_k^H) * C_virt(k)^H,
-    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
-    /// Marginalizes over valence bands: N_k[c,c'] = Sum_v A_{kvc} * conj(A_{kvc'}).
-    /// @return dmk_per_kpoint
-    std::vector<container::Tensor> cal_effective_dmk_elec();
-
     /// @brief Plot average hole or electron density as a .cube file
     /// Integrates out the other particle coordinate. The effective DMK is Hermitian,
     /// so DMR's real part suffices for cal_gint_rho — no squaring needed.
     /// @param istate BSE state index
     /// @param type "hole" for average hole density, "elec" for average electron density
-    void plot_average_density(const int istate, const std::string& type);
+    /// @param local_psi KS orbitals in the block-cyclic wavefunction layout
+    void plot_average_density(const int istate, const std::string& type, const psi::Psi<T>& local_psi);
 
     /// @brief Plot average hole or electron density on a 2D cross-section
     /// Evaluates the Hermitian effective density matrix directly on the requested
@@ -206,7 +195,22 @@ class ExcitonPlotter
                          const std::string& type);
 
   private:
-    void validate_plot(const int istate, const std::string &type, const bool slice) const;
+    void prepare_plot(const int istate, const std::string &type, const bool slice);
+
+    // Dense helpers for serial cubes and rank-zero slices after prepare_plot().
+    /// @brief Compute effective DMK for average hole density
+    /// Produces D_hole(k)^T, where D_hole(k) = C_occ(k) * (X_k^H * X_k) * C_occ(k)^H,
+    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
+    /// Marginalizes over conduction bands: M_k[v,v'] = Sum_c A_{kvc} * conj(A_{kv'c}).
+    /// @return dmk_per_kpoint
+    std::vector<container::Tensor> cal_effective_dmk_hole();
+
+    /// @brief Compute effective DMK for average electron density
+    /// Produces D_elec(k)^T, where D_elec(k) = C_virt(k) * (X_k * X_k^H) * C_virt(k)^H,
+    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
+    /// Marginalizes over valence bands: N_k[c,c'] = Sum_v A_{kvc} * conj(A_{kvc'}).
+    /// @return dmk_per_kpoint
+    std::vector<container::Tensor> cal_effective_dmk_elec();
 
     /// @brief Build one effective AO coefficient vector per k-point for a
     /// conditional electron or hole wavefunction.
@@ -221,7 +225,9 @@ class ExcitonPlotter
     const int state_;
     const int my_rank_;
     const double* eig;                      ///< excitation energies (Ry)
-    std::vector<T> X;                       ///< selected amplitudes [k][occupied][virtual]
+    const Parallel_Blkcyclic &px_;
+    const T *local_x_ = nullptr;           ///< borrowed local blocks of the selected state
+    std::vector<T> X;                      ///< dense amplitudes for slices and serial BLAS
     const K_Vectors &kv;
     const psi::Psi<T> &psi_ks;              ///< replicated KS wavefunctions
     const UnitCell& ucell;                  ///< unit cell

@@ -4,6 +4,7 @@
 #include "lr_util.h"
 #include "source_cell/unitcell.h"
 #include "source_base/constants.h"
+#include "source_base/parallel_reduce.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
@@ -604,63 +605,108 @@ namespace LR_Util
                     submat[j * pv.nrloc() + i] = fullmat[pv.icglb(j) * global_nrow + pv.irglb(i)];
     }
 #endif
-    // Each rank contributes only its owned (virtual, occupied) pairs to the sum.
+    // Validate the selected state collectively, even when a rank owns no pairs.
     template <typename T>
-    bool gather_plot_state(
-        const T *local,
-        const int state,
-        const std::size_t nloc,
-        const Parallel_Blkcyclic &px,
-        const int nk,
-        const int nvirt,
-        const int nocc,
-        std::vector<T> &full)
+    bool select_plot_state(const T *local, const int state, const std::size_t nloc, const T *&selected)
     {
-        const int pairs = nvirt * nocc;
-        const int count = nk * pairs;
-        const T zero = T();
-        full.assign(count, zero);
-        for (int ik = 0; ik < nk; ++ik)
+        selected = nloc == 0 ? nullptr : local + state * nloc;
+        int invalid = 0;
+        for (std::size_t i = 0; i < nloc; ++i)
         {
-            const T *src = nullptr;
-            if (nloc != 0)
-            {
-                src = local + state * nloc + ik * px.size();
-            }
-            T *dst = full.data() + ik * pairs;
-#ifdef __MPI
-            gather_2d_to_full(px, src, dst, false, nvirt, nocc);
-#else
-            std::copy_n(src, pairs, dst);
-#endif
-        }
-        for (const T &value : full)
-        {
-            const double real = std::real(value);
-            const double imag = std::imag(value);
+            const double real = std::real(selected[i]);
+            const double imag = std::imag(selected[i]);
             if (!std::isfinite(real) || !std::isfinite(imag))
             {
-                return false;
+                invalid = 1;
+                break;
             }
         }
-        return true;
+        Parallel_Reduce::reduce_all(invalid);
+        return invalid == 0;
     }
 
-    // The effective AO matrix already contains D^T in column-major order.
-    template <typename T, typename DensityMatrix>
-    void scatter_plot_dmk(
-        const Parallel_Blkcyclic &layout,
-        T *full,
-        DensityMatrix &dm,
-        const int ik)
+    // Dense amplitudes are needed only for slices and the serial BLAS path.
+    template <typename T>
+    void gather_plot_state(const T *selected, const Parallel_Blkcyclic &px, const int nk, std::vector<T> &full)
     {
+        const int nvirt = px.nrglb();
+        const int nocc = px.ncglb();
+        const std::size_t pairs = static_cast<std::size_t>(nvirt) * nocc;
+        const std::size_t count = nk * pairs;
+        const T zero = T();
+        full.assign(count, zero);
 #ifdef __MPI
-        T *local = dm.get_dmk_ptr(ik);
-        scatter_full_to_2d(layout, full, local, false);
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const T *src = selected == nullptr ? nullptr : selected + ik * px.size();
+            T *dst = full.data() + ik * pairs;
+            gather_2d_to_full(px, src, dst, false, nvirt, nocc);
+        }
 #else
-        dm.set_dmk_ptr(ik, full);
+        std::copy_n(selected, count, full.data());
 #endif
     }
+
+#ifdef __MPI
+    // X and C are k-major arrays of local column-major blocks. Write D(k)^T
+    // directly into the AO blocks consumed by DensityMatrix::cal_dmr().
+    template <typename T>
+    void cal_plot_dmk_pblas(const T *x,
+                            const Parallel_Blkcyclic &px,
+                            const T *c,
+                            const Parallel_Blkcyclic &pc,
+                            const Parallel_Blkcyclic &pa,
+                            const bool hole,
+                            std::vector<std::vector<T>> &dmk)
+    {
+        assert(px.ictxt() == pc.ictxt());
+        assert(pc.ictxt() == pa.ictxt());
+        const int naos = pa.nrglb();
+        const int nocc = px.ncglb();
+        const int nvirt = px.nrglb();
+        assert(pc.nrglb() == naos);
+        assert(pc.ncglb() >= nocc + nvirt);
+        assert(pa.ncglb() == naos);
+        const int bands = hole ? nocc : nvirt;
+        const int contracted = hole ? nvirt : nocc;
+        const int first_band = hole ? 1 : nocc + 1;
+        const char left = hole ? 'C' : 'N';
+        const char right = hole ? 'N' : 'C';
+        const int block_size = pa.nb();
+        const int context = pa.ictxt();
+        Parallel_Blkcyclic pm;
+        Parallel_Blkcyclic pt;
+        pm.set(bands, bands, block_size, context);
+        pt.set(bands, naos, block_size, context);
+
+        // PBLAS still needs valid addresses on ranks with empty blocks.
+        const std::size_t m_size = std::max<std::size_t>(1, pm.size());
+        const std::size_t t_size = std::max<std::size_t>(1, pt.size());
+        std::vector<T> m(m_size);
+        std::vector<T> temp(t_size);
+        const T one(1.0);
+        const T zero(0.0);
+        T empty_output = T();
+        for (std::size_t ik = 0; ik < dmk.size(); ++ik)
+        {
+            assert(dmk[ik].size() == pa.size());
+            const T *xk = px.size() == 0 ? &zero : x + ik * px.size();
+            const T *ck = pc.size() == 0 ? &zero : c + ik * pc.size();
+            T *dk = dmk[ik].empty() ? &empty_output : dmk[ik].data();
+            // M = X^H X (hole) or X X^H (electron), then temp = M C_band^H.
+            ScalapackConnector::gemm(left, right, bands, bands, contracted, one,
+                                     xk, 1, 1, px.desc(), xk, 1, 1, px.desc(),
+                                     zero, m.data(), 1, 1, pm.desc());
+            ScalapackConnector::gemm('N', 'C', bands, naos, bands, one,
+                                     m.data(), 1, 1, pm.desc(), ck, 1, first_band, pc.desc(),
+                                     zero, temp.data(), 1, 1, pt.desc());
+            // The final transposes are plain transposes, including for complex k points.
+            ScalapackConnector::gemm('T', 'T', naos, naos, bands, one,
+                                     temp.data(), 1, 1, pt.desc(), ck, 1, first_band, pc.desc(),
+                                     zero, dk, 1, 1, pa.desc());
+        }
+    }
+#endif
 }
 
 #endif // ABACUS_SOURCE_LCAO_MODULE_LR_UTILS_LR_UTIL_HPP
