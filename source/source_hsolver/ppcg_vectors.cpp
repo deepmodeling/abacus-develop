@@ -217,29 +217,6 @@ void DiagoPPCG<T, Device>::scatter_cols(T *dst, const std::vector<int> &cols, co
     }
 }
 
-template <typename T, typename Device>
-void DiagoPPCG<T, Device>::divide_by_preconditioner(
-    const std::vector<int> &active_cols, const Real *prec, Workspace &x) const
-{
-    const int ncols = int(active_cols.size());
-    if (ncols == 0)
-    {
-        return;
-    }
-    int first = 0;
-    if (ppcg_contiguous_cols(active_cols, first))
-    {
-        T *values = x.data() + first * ld_psi_;
-        PPCGVectorOps<T, Device>::precondition(n_dim_, ld_psi_, ncols, prec, values);
-        return;
-    }
-    for (const int column : active_cols)
-    {
-        T *values = x.data() + column * ld_psi_;
-        PPCGVectorOps<T, Device>::precondition(n_dim_, ld_psi_, 1, prec, values);
-    }
-}
-
 template DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::DiagoPPCG(
     const float &diag_thr,
     const int &diag_iter_max,
@@ -271,8 +248,6 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::copy_cols
     const std::complex<float> *src, const std::vector<int> &cols, Workspace &dst) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::scatter_cols(
     std::complex<float> *dst, const std::vector<int> &cols, const Workspace &src) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::divide_by_preconditioner(
-    const std::vector<int> &active_cols, const float *prec, Workspace &x) const;
 template DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::DiagoPPCG(
     const double &diag_thr,
     const int &diag_iter_max,
@@ -304,8 +279,6 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::copy_col
     const std::complex<double> *src, const std::vector<int> &cols, Workspace &dst) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::scatter_cols(
     std::complex<double> *dst, const std::vector<int> &cols, const Workspace &src) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::divide_by_preconditioner(
-    const std::vector<int> &active_cols, const double *prec, Workspace &x) const;
 #ifdef __CUDA
 template DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::DiagoPPCG(
     const float &diag_thr,
@@ -338,8 +311,6 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::copy_cols
     const std::complex<float> *src, const std::vector<int> &cols, Workspace &dst) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::scatter_cols(
     std::complex<float> *dst, const std::vector<int> &cols, const Workspace &src) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::divide_by_preconditioner(
-    const std::vector<int> &active_cols, const float *prec, Workspace &x) const;
 template DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::DiagoPPCG(
     const double &diag_thr,
     const int &diag_iter_max,
@@ -371,8 +342,6 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::copy_col
     const std::complex<double> *src, const std::vector<int> &cols, Workspace &dst) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::scatter_cols(
     std::complex<double> *dst, const std::vector<int> &cols, const Workspace &src) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::divide_by_preconditioner(
-    const std::vector<int> &active_cols, const double *prec, Workspace &x) const;
 #endif
 
 #ifdef __ROCM

@@ -159,25 +159,15 @@ class DiagoPPCG
     void copy_cols(const T *src, const std::vector<int> &cols, Workspace &dst) const;
     void scatter_cols(T *dst, const std::vector<int> &cols, const Workspace &src) const;
 
-    // Project x onto vectors orthogonal to the S-orthonormal basis.
+    // Project a contiguous block against all retained states.
     void project_against(
-        const T *basis,
-        const T *sbasis,
-        const T *hbasis,
-        const std::vector<int> &basis_cols,
-        Workspace &x,
-        Workspace &sx,
-        Workspace *hx,
-        const std::vector<int> &x_cols) const;
-
-    void project_search_directions(
-        const HSOperator<T, Device> &op,
         const T *psi,
-        const std::vector<int> &all_cols,
-        const std::vector<int> &active_cols);
+        T *x,
+        T *sx,
+        T *hx,
+        int count) const;
 
-    // x[c] /= max(prec, eps)  for each active column c.
-    void divide_by_preconditioner(const std::vector<int> &active_cols, const Real *prec, Workspace &x) const;
+    void project_search_directions(const HSOperator<T, Device> &op, const T *psi, int first_active);
 
     // -------------------------------------------------------------------------
     // Block-subspace helpers
@@ -220,23 +210,22 @@ class DiagoPPCG
 
     void build_startup_global_subspace(
         const T *psi,
-        Workspace &w_active,
-        Workspace &sw_active,
-        Workspace &hw_active,
+        T *w_active,
+        T *sw_active,
+        T *hw_active,
         int active_count,
         SmallSubspace &subspace);
 
     void update_startup_global_subspace(
         T *psi,
-        const Workspace &w_active,
-        const Workspace &sw_active,
-        const Workspace &hw_active,
+        const T *w_active,
+        const T *sw_active,
+        const T *hw_active,
         int active_count,
         const SmallSubspace &subspace);
 
+    // Measure the maximum norm of w_ and count consecutive converged bands from the start.
     int converged_prefix(const std::vector<double> &ethr_band);
-
-    void update_active_bands(const std::vector<double> &ethr_band, bool ordered_ritz, std::vector<int> &active_cols);
 
     void build_small_subspace(
         const T *psi,
@@ -262,7 +251,7 @@ class DiagoPPCG
         T *psi,
         Real *eigenvalue,
         bool ordered_ritz,
-        std::vector<int> &active_cols,
+        int &first_active,
         const std::vector<double> &ethr_band,
         OperatorBlock &candidates);
 
@@ -277,7 +266,7 @@ class DiagoPPCG
     bool rayleigh_ritz(
         T *psi,
         Real *eigenvalue,
-        std::vector<int> &active_cols,
+        int &first_active,
         const std::vector<double> &ethr_band);
 
     bool refine_stalled_residual(
@@ -285,7 +274,6 @@ class DiagoPPCG
         T *psi,
         Real *eigenvalue,
         const std::vector<double> &ethr_band,
-        const std::vector<int> &all_cols,
         int band_hint);
 
     void compute_eigenpair_residual(const Real *eigenvalue);

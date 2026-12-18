@@ -31,24 +31,11 @@ int DiagoPPCG<T, Device>::converged_prefix(const std::vector<double> &ethr_band)
 }
 
 template <typename T, typename Device>
-void DiagoPPCG<T, Device>::update_active_bands(
-    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols)
-{
-    // Always measure the fresh residuals. Only an ordered Ritz basis can lock a prefix.
-    const int prefix = converged_prefix(ethr_band);
-    const int first = ordered_ritz ? prefix : 0;
-    const int count = n_band_ - first;
-    active_cols.resize(count);
-    std::iota(active_cols.begin(), active_cols.end(), first);
-}
-
-template <typename T, typename Device>
 bool DiagoPPCG<T, Device>::refine_stalled_residual(
     const HSOperator<T, Device> &op,
     T *psi_in,
     Real *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const std::vector<int> &all_cols,
     const int band_hint)
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "refine_stalled_residual");
@@ -77,9 +64,10 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     {
         return false;
     }
-    const std::vector<int> selected_cols(1, selected);
-    Workspace original;
-    copy_cols(psi_in, selected_cols, original);
+    Workspace original(ld_psi_, T(0));
+    const int selected_offset = selected * ld_psi_;
+    T *selected_state = psi_in + selected_offset;
+    copy_values<T, Device>(selected_state, ld_psi_, original.data());
     const Real original_value = eigenvalue_in[selected];
     const Real value_magnitude = std::abs(original_value);
     const Real value_scale = std::max(Real(1), value_magnitude);
@@ -124,12 +112,12 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     };
     Workspace direction(sz, T(0));
     copy_values<T, Device>(w_.data(), sz, direction.data());
-    divide_by_preconditioner(all_cols, device_prec_.data(), direction);
+    PPCGVectorOps<T, Device>::precondition(n_dim_, ld_psi_, ncol, device_prec_.data(), direction.data());
     Workspace h_direction(sz, T(0));
     Workspace s_direction(sz, T(0));
     Workspace response(sz, T(0));
     apply_s(op, direction.data(), s_direction.data(), ncol);
-    project_against(psi_in, spsi_.data(), nullptr, all_cols, direction, s_direction, nullptr, all_cols);
+    project_against(psi_in, direction.data(), s_direction.data(), nullptr, ncol);
     apply_h(op, direction.data(), h_direction.data(), ncol);
     typename PPCGWorkspaceType<Real, Device>::type device_values = upload_values<Real, Device>(eigenvalue_in, ncol);
     PPCGVectorOps<T, Device>::residual(
@@ -170,9 +158,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
     PPCGVectorOps<T, Device>::scale_columns(
         n_dim_, ld_psi_, ncol, device_steps.data(), direction.data(), s_direction.data(), h_direction.data());
     const T one(1);
-    const int selected_offset = selected * ld_psi_;
     const T *selected_direction = direction.data() + selected_offset;
-    T *selected_state = psi_in + selected_offset;
     ModuleBase::axpy_op<T, Device>()(ld_psi_, &one, selected_direction, 1, selected_state, 1);
     apply_h(op, psi_in, hpsi_.data(), ncol);
     apply_s(op, psi_in, spsi_.data(), ncol);
@@ -228,7 +214,7 @@ bool DiagoPPCG<T, Device>::refine_stalled_residual(
                           candidate_energy <= original_value + margin;
     if (!accepted)
     {
-        scatter_cols(psi_in, selected_cols, original);
+        copy_values<T, Device>(original.data(), ld_psi_, selected_state);
         eigenvalue_in[selected] = original_value;
         apply_h(op, psi_in, hpsi_.data(), ncol);
         apply_s(op, psi_in, spsi_.data(), ncol);
@@ -270,54 +256,50 @@ bool DiagoPPCG<T, Device>::update_block_gradient(const T *psi, Real *eigenvalue,
     return converged_prefix(ethr_band) == n_band_;
 }
 
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_active_bands(
-    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
+template int DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::converged_prefix(
+    const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::refine_stalled_residual(
     const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
     std::complex<float> *psi_in,
     float *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const std::vector<int> &all_cols,
     const int band_hint);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::compute_eigenpair_residual(
     const float *eigenvalue);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_block_gradient(
     const std::complex<float> *psi, float *eigenvalue, const std::vector<double> &ethr_band);
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_active_bands(
-    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
+template int DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::converged_prefix(
+    const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::refine_stalled_residual(
     const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
     std::complex<double> *psi_in,
     double *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const std::vector<int> &all_cols,
     const int band_hint);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::compute_eigenpair_residual(
     const double *eigenvalue);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_block_gradient(
     const std::complex<double> *psi, double *eigenvalue, const std::vector<double> &ethr_band);
 #ifdef __CUDA
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_active_bands(
-    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
+template int DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::converged_prefix(
+    const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::refine_stalled_residual(
     const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
     std::complex<float> *psi_in,
     float *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const std::vector<int> &all_cols,
     const int band_hint);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::compute_eigenpair_residual(
     const float *eigenvalue);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_block_gradient(
     const std::complex<float> *psi, float *eigenvalue, const std::vector<double> &ethr_band);
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_active_bands(
-    const std::vector<double> &ethr_band, const bool ordered_ritz, std::vector<int> &active_cols);
+template int DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::converged_prefix(
+    const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::refine_stalled_residual(
     const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
     std::complex<double> *psi_in,
     double *eigenvalue_in,
     const std::vector<double> &ethr_band,
-    const std::vector<int> &all_cols,
     const int band_hint);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::compute_eigenpair_residual(
     const double *eigenvalue);

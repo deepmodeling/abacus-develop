@@ -7,13 +7,13 @@ namespace hsolver
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::build_startup_global_subspace(
     const T *psi,
-    Workspace &w_active,
-    Workspace &sw_active,
-    Workspace &hw_active,
+    T *w_active,
+    T *sw_active,
+    T *hw_active,
     const int active_count,
     SmallSubspace &subspace)
 {
-    scale_to_unit_snorm(w_active.data(), sw_active.data(), hw_active.data(), active_count);
+    scale_to_unit_snorm(w_active, sw_active, hw_active, active_count);
 
     const int state_count = n_band_;
     const int correction_offset = state_count;
@@ -26,22 +26,20 @@ void DiagoPPCG<T, Device>::build_startup_global_subspace(
 
     insert_startup_gram_block(psi, hpsi_.data(), state_count, state_count, 0, 0, local_dim, subspace.k, gram_workspace);
     insert_startup_gram_block(
-        psi, hw_active.data(), state_count, active_count, 0, correction_offset, local_dim, subspace.k, gram_workspace);
+        psi, hw_active, state_count, active_count, 0, correction_offset, local_dim, subspace.k, gram_workspace);
     insert_startup_gram_block(
-        w_active.data(), hpsi_.data(), active_count, state_count, correction_offset, 0, local_dim, subspace.k,
+        w_active, hpsi_.data(), active_count, state_count, correction_offset, 0, local_dim, subspace.k, gram_workspace);
+    insert_startup_gram_block(
+        w_active, hw_active, active_count, active_count, correction_offset, correction_offset, local_dim, subspace.k,
         gram_workspace);
-    insert_startup_gram_block(
-        w_active.data(), hw_active.data(), active_count, active_count, correction_offset, correction_offset, local_dim,
-        subspace.k, gram_workspace);
     insert_startup_gram_block(psi, spsi_.data(), state_count, state_count, 0, 0, local_dim, subspace.m, gram_workspace);
     insert_startup_gram_block(
-        psi, sw_active.data(), state_count, active_count, 0, correction_offset, local_dim, subspace.m, gram_workspace);
+        psi, sw_active, state_count, active_count, 0, correction_offset, local_dim, subspace.m, gram_workspace);
     insert_startup_gram_block(
-        w_active.data(), spsi_.data(), active_count, state_count, correction_offset, 0, local_dim, subspace.m,
+        w_active, spsi_.data(), active_count, state_count, correction_offset, 0, local_dim, subspace.m, gram_workspace);
+    insert_startup_gram_block(
+        w_active, sw_active, active_count, active_count, correction_offset, correction_offset, local_dim, subspace.m,
         gram_workspace);
-    insert_startup_gram_block(
-        w_active.data(), sw_active.data(), active_count, active_count, correction_offset, correction_offset, local_dim,
-        subspace.m, gram_workspace);
 
     hermitize_projected(subspace.k, local_dim);
     hermitize_projected(subspace.m, local_dim);
@@ -50,9 +48,9 @@ void DiagoPPCG<T, Device>::build_startup_global_subspace(
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::update_startup_global_subspace(
     T *psi,
-    const Workspace &w_active,
-    const Workspace &sw_active,
-    const Workspace &hw_active,
+    const T *w_active,
+    const T *sw_active,
+    const T *hw_active,
     const int active_count,
     const SmallSubspace &subspace)
 {
@@ -64,39 +62,27 @@ void DiagoPPCG<T, Device>::update_startup_global_subspace(
     const T one = T(1);
     const T zero = T(0);
 
-    set_zero<T, Device>(w_);
-    set_zero<T, Device>(sw_);
-    set_zero<T, Device>(hw_);
-    set_zero<T, Device>(p_);
-    set_zero<T, Device>(sp_);
-    set_zero<T, Device>(hp_);
-
-    std::function<void(const T *, const T *, T *)> combine_state = [&](const T *state, const T *correction, T *output)
+    // Corrections can alias the solver's W buffers. Keep each input intact
+    // until both products are complete, then reuse the same output storage.
+    const int size = ld_psi_ * n_band_;
+    Workspace updated(size, T(0));
+    const std::function<void(T *, const T *, T *)> combine = [&](T *state, const T *correction, T *direction)
     {
         ModuleBase::gemm_op<T, Device>()(
-            'N', 'N', n_dim_, n_band_, n_band_, &one, state, ld_psi_, state_coefficients, local_dim, &zero, output,
-            ld_psi_);
+            'N', 'N', n_dim_, n_band_, n_band_, &one, state, ld_psi_, state_coefficients, local_dim, &zero,
+            updated.data(), ld_psi_);
         ModuleBase::gemm_op<T, Device>()(
             'N', 'N', n_dim_, n_band_, active_count, &one, correction, ld_psi_, correction_coefficients, local_dim,
-            &one, output, ld_psi_);
-    };
-    std::function<void(const T *, T *)> combine_direction = [&](const T *correction, T *output)
-    {
+            &one, updated.data(), ld_psi_);
+        zero_values<T, Device>(direction, size);
         ModuleBase::gemm_op<T, Device>()(
             'N', 'N', n_dim_, n_band_, active_count, &one, correction, ld_psi_, correction_coefficients, local_dim,
-            &zero, output, ld_psi_);
+            &zero, direction, ld_psi_);
+        copy_values<T, Device>(updated.data(), size, state);
     };
-
-    combine_state(psi, w_active.data(), w_.data());
-    combine_state(spsi_.data(), sw_active.data(), sw_.data());
-    combine_state(hpsi_.data(), hw_active.data(), hw_.data());
-    combine_direction(w_active.data(), p_.data());
-    combine_direction(sw_active.data(), sp_.data());
-    combine_direction(hw_active.data(), hp_.data());
-
-    copy_values<T, Device>(w_.data(), int(w_.size()), psi);
-    copy_values<T, Device>(sw_.data(), int(sw_.size()), spsi_.data());
-    copy_values<T, Device>(hw_.data(), int(hw_.size()), hpsi_.data());
+    combine(psi, w_active, p_.data());
+    combine(spsi_.data(), sw_active, sp_.data());
+    combine(hpsi_.data(), hw_active, hp_.data());
 }
 
 template <typename T, typename Device>
@@ -281,16 +267,16 @@ int DiagoPPCG<T, Device>::solve_small_generalized(const int dim, const int nstat
 
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::build_startup_global_subspace(
     const std::complex<float> *psi,
-    Workspace &w_active,
-    Workspace &sw_active,
-    Workspace &hw_active,
+    std::complex<float> *w_active,
+    std::complex<float> *sw_active,
+    std::complex<float> *hw_active,
     const int active_count,
     SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_startup_global_subspace(
     std::complex<float> *psi,
-    const Workspace &w_active,
-    const Workspace &sw_active,
-    const Workspace &hw_active,
+    const std::complex<float> *w_active,
+    const std::complex<float> *sw_active,
+    const std::complex<float> *hw_active,
     const int active_count,
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::build_small_subspace(
@@ -303,16 +289,16 @@ template int DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::solve_smal
     const int dim, const int nstates, SmallSubspace &subspace) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::build_startup_global_subspace(
     const std::complex<double> *psi,
-    Workspace &w_active,
-    Workspace &sw_active,
-    Workspace &hw_active,
+    std::complex<double> *w_active,
+    std::complex<double> *sw_active,
+    std::complex<double> *hw_active,
     const int active_count,
     SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_startup_global_subspace(
     std::complex<double> *psi,
-    const Workspace &w_active,
-    const Workspace &sw_active,
-    const Workspace &hw_active,
+    const std::complex<double> *w_active,
+    const std::complex<double> *sw_active,
+    const std::complex<double> *hw_active,
     const int active_count,
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::build_small_subspace(
@@ -326,16 +312,16 @@ template int DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::solve_sma
 #ifdef __CUDA
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::build_startup_global_subspace(
     const std::complex<float> *psi,
-    Workspace &w_active,
-    Workspace &sw_active,
-    Workspace &hw_active,
+    std::complex<float> *w_active,
+    std::complex<float> *sw_active,
+    std::complex<float> *hw_active,
     const int active_count,
     SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_startup_global_subspace(
     std::complex<float> *psi,
-    const Workspace &w_active,
-    const Workspace &sw_active,
-    const Workspace &hw_active,
+    const std::complex<float> *w_active,
+    const std::complex<float> *sw_active,
+    const std::complex<float> *hw_active,
     const int active_count,
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::build_small_subspace(
@@ -348,16 +334,16 @@ template int DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::solve_smal
     const int dim, const int nstates, SmallSubspace &subspace) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::build_startup_global_subspace(
     const std::complex<double> *psi,
-    Workspace &w_active,
-    Workspace &sw_active,
-    Workspace &hw_active,
+    std::complex<double> *w_active,
+    std::complex<double> *sw_active,
+    std::complex<double> *hw_active,
     const int active_count,
     SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_startup_global_subspace(
     std::complex<double> *psi,
-    const Workspace &w_active,
-    const Workspace &sw_active,
-    const Workspace &hw_active,
+    const std::complex<double> *w_active,
+    const std::complex<double> *sw_active,
+    const std::complex<double> *hw_active,
     const int active_count,
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::build_small_subspace(

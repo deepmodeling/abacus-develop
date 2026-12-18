@@ -1,131 +1,63 @@
 #include "ppcg_internal.h"
+#include <functional>
 
 namespace hsolver
 {
 
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::project_against(
-    const T *basis,
-    const T *sbasis,
-    const T *hbasis,
-    const std::vector<int> &basis_cols,
-    Workspace &x,
-    Workspace &sx,
-    Workspace *hx,
-    const std::vector<int> &x_cols) const
+    const T *psi,
+    T *x,
+    T *sx,
+    T *hx,
+    const int count) const
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "project_against");
-    if (basis_cols.empty() || x_cols.empty())
-    {
-        return;
-    }
-
-    const int nbasis = int(basis_cols.size());
-    const int nx = int(x_cols.size());
-
-    int x_first = 0;
-    const bool contiguous_x = ppcg_contiguous_cols(x_cols, x_first);
-
-    Workspace x_l;
-    Workspace sx_l;
-    Workspace hx_l;
-    T *x_data = x.data() + x_first * ld_psi_;
-    T *sx_data = sx.data() + x_first * ld_psi_;
-    T *hx_data = hx == nullptr ? nullptr : hx->data() + x_first * ld_psi_;
-    if (!contiguous_x)
-    {
-        x_l.reserve(ld_psi_ * nx);
-        sx_l.reserve(ld_psi_ * nx);
-        copy_cols(x.data(), x_cols, x_l);
-        copy_cols(sx.data(), x_cols, sx_l);
-        x_data = x_l.data();
-        sx_data = sx_l.data();
-        if (hx != nullptr)
-        {
-            copy_cols(hx->data(), x_cols, hx_l);
-            hx_data = hx_l.data();
-        }
-    }
-
-    int basis_first = 0;
-    const bool contiguous_basis = ppcg_contiguous_cols(basis_cols, basis_first);
-
-    Workspace basis_l;
-    Workspace sbasis_l;
-    Workspace hbasis_l;
-    const T *basis_data = basis + basis_first * ld_psi_;
-    const T *sbasis_data = sbasis + basis_first * ld_psi_;
-    const T *hbasis_data = hbasis == nullptr ? nullptr : hbasis + basis_first * ld_psi_;
-    if (!contiguous_basis)
-    {
-        basis_l.reserve(ld_psi_ * nbasis);
-        sbasis_l.reserve(ld_psi_ * nbasis);
-        copy_cols(basis, basis_cols, basis_l);
-        copy_cols(sbasis, basis_cols, sbasis_l);
-        basis_data = basis_l.data();
-        sbasis_data = sbasis_l.data();
-        if (hx != nullptr)
-        {
-            copy_cols(hbasis, basis_cols, hbasis_l);
-            hbasis_data = hbasis_l.data();
-        }
-    }
-
-    std::vector<T> coeff(nbasis * nx, T(0));
-    gram(basis_data, sx_data, nbasis, nx, coeff, nbasis);
-
-    const int coefficient_count = nbasis * nx;
+    std::vector<T> coeff;
+    gram(psi, sx, n_band_, count, coeff, n_band_);
+    const int coefficient_count = n_band_ * count;
     Workspace device_coeff = upload_values<T, Device>(coeff.data(), coefficient_count);
     const T minus_one = T(-1);
     const T one = T(1);
-    ModuleBase::gemm_op<T, Device>()(
-        'N', 'N', n_dim_, nx, nbasis, &minus_one, basis_data, ld_psi_, device_coeff.data(), nbasis, &one, x_data,
-        ld_psi_);
-    ModuleBase::gemm_op<T, Device>()(
-        'N', 'N', n_dim_, nx, nbasis, &minus_one, sbasis_data, ld_psi_, device_coeff.data(), nbasis, &one, sx_data,
-        ld_psi_);
+    const std::function<void(const T *, T *)> subtract = [&](const T *basis, T *values)
+    {
+        ModuleBase::gemm_op<T, Device>()(
+            'N', 'N', n_dim_, count, n_band_, &minus_one, basis, ld_psi_, device_coeff.data(), n_band_, &one, values,
+            ld_psi_);
+    };
+    subtract(psi, x);
+    subtract(spsi_.data(), sx);
     if (hx != nullptr)
     {
-        // H(x-X*C) = Hx-HX*C; the same coefficients update all three images.
-        ModuleBase::gemm_op<T, Device>()(
-            'N', 'N', n_dim_, nx, nbasis, &minus_one, hbasis_data, ld_psi_, device_coeff.data(), nbasis, &one, hx_data,
-            ld_psi_);
-    }
-
-    if (!contiguous_x)
-    {
-        scatter_cols(x.data(), x_cols, x_l);
-        scatter_cols(sx.data(), x_cols, sx_l);
-        if (hx != nullptr)
-        {
-            scatter_cols(hx->data(), x_cols, hx_l);
-        }
+        // H(x-X*C) = Hx-HX*C, with the same coefficients as for x and Sx.
+        subtract(hpsi_.data(), hx);
     }
 }
 
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::project_search_directions(
-    const HSOperator<T, Device> &op,
-    const T *psi,
-    const std::vector<int> &all_cols,
-    const std::vector<int> &active_cols)
+    const HSOperator<T, Device> &op, const T *psi, const int first_active)
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "project_search_directions");
-    const int nactive = int(active_cols.size());
-    std::vector<double> norms(2 * n_band_, 0.0);
-    PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, n_band_, p_.data(), p_.data(), norms.data());
-    project_against(psi, spsi_.data(), hpsi_.data(), all_cols, p_, sp_, &hp_, active_cols);
-    double *projected_norms = norms.data() + n_band_;
-    PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, n_band_, p_.data(), p_.data(), projected_norms);
-    const int norm_count = int(norms.size());
+    const int nactive = n_band_ - first_active;
+    const int start = first_active * ld_psi_;
+    T *directions = p_.data() + start;
+    T *s_directions = sp_.data() + start;
+    T *h_directions = hp_.data() + start;
+    const int norm_count = 2 * nactive;
+    std::vector<double> norms(norm_count, 0.0);
+    PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, nactive, directions, directions, norms.data());
+    project_against(psi, directions, s_directions, h_directions, nactive);
+    double *projected_norms = norms.data() + nactive;
+    PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, nactive, directions, directions, projected_norms);
     Parallel_Reduce::reduce_pool(norms.data(), norm_count);
     std::vector<int> refresh_cols;
     for (int j = 0; j < nactive; ++j)
     {
-        const int column = active_cols[j];
-        if (norms[column] == 0.0 || norms[n_band_ + column] == 0.0)
+        const int column = first_active + j;
+        if (norms[j] == 0.0 || projected_norms[j] == 0.0)
         {
-            const int offset = active_cols[j] * ld_psi_;
+            const int offset = column * ld_psi_;
             T *p_column = p_.data() + offset;
             zero_values<T, Device>(p_column, ld_psi_);
             T *sp_column = sp_.data() + offset;
@@ -137,9 +69,9 @@ void DiagoPPCG<T, Device>::project_search_directions(
         // A strongly reduced P suffers cancellation in HP-HX*C and SP-SX*C.
         // Normalizing that tiny P would amplify the absolute image error.
         // Refresh only these columns; reduction gives every rank one selection.
-        if (norms[n_band_ + column] < 0.5 * norms[column])
+        if (projected_norms[j] < 0.5 * norms[j])
         {
-            refresh_cols.push_back(active_cols[j]);
+            refresh_cols.push_back(column);
         }
     }
     if (!refresh_cols.empty())
@@ -212,19 +144,14 @@ void DiagoPPCG<T, Device>::insert_startup_gram_block(
 }
 
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_against(
-    const std::complex<float> *basis,
-    const std::complex<float> *sbasis,
-    const std::complex<float> *hbasis,
-    const std::vector<int> &basis_cols,
-    Workspace &x,
-    Workspace &sx,
-    Workspace *hx,
-    const std::vector<int> &x_cols) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_search_directions(
-    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op,
     const std::complex<float> *psi,
-    const std::vector<int> &all_cols,
-    const std::vector<int> &active_cols);
+    std::complex<float> *x,
+    std::complex<float> *sx,
+    std::complex<float> *hx,
+    const int count) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_search_directions(
+    const HSOperator<std::complex<float>, base_device::DEVICE_CPU> &op, const std::complex<float> *psi,
+    const int first_active);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::scale_to_unit_snorm(
     std::complex<float> *x,
     std::complex<float> *sx,
@@ -243,19 +170,14 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::insert_st
     std::vector<std::complex<float>> &matrix,
     std::vector<std::complex<float>> &workspace) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_against(
-    const std::complex<double> *basis,
-    const std::complex<double> *sbasis,
-    const std::complex<double> *hbasis,
-    const std::vector<int> &basis_cols,
-    Workspace &x,
-    Workspace &sx,
-    Workspace *hx,
-    const std::vector<int> &x_cols) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_search_directions(
-    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op,
     const std::complex<double> *psi,
-    const std::vector<int> &all_cols,
-    const std::vector<int> &active_cols);
+    std::complex<double> *x,
+    std::complex<double> *sx,
+    std::complex<double> *hx,
+    const int count) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_search_directions(
+    const HSOperator<std::complex<double>, base_device::DEVICE_CPU> &op, const std::complex<double> *psi,
+    const int first_active);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::scale_to_unit_snorm(
     std::complex<double> *x,
     std::complex<double> *sx,
@@ -275,19 +197,14 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::insert_s
     std::vector<std::complex<double>> &workspace) const;
 #ifdef __CUDA
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_against(
-    const std::complex<float> *basis,
-    const std::complex<float> *sbasis,
-    const std::complex<float> *hbasis,
-    const std::vector<int> &basis_cols,
-    Workspace &x,
-    Workspace &sx,
-    Workspace *hx,
-    const std::vector<int> &x_cols) const;
-template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_search_directions(
-    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op,
     const std::complex<float> *psi,
-    const std::vector<int> &all_cols,
-    const std::vector<int> &active_cols);
+    std::complex<float> *x,
+    std::complex<float> *sx,
+    std::complex<float> *hx,
+    const int count) const;
+template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_search_directions(
+    const HSOperator<std::complex<float>, base_device::DEVICE_GPU> &op, const std::complex<float> *psi,
+    const int first_active);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::scale_to_unit_snorm(
     std::complex<float> *x,
     std::complex<float> *sx,
@@ -306,19 +223,14 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::insert_st
     std::vector<std::complex<float>> &matrix,
     std::vector<std::complex<float>> &workspace) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_against(
-    const std::complex<double> *basis,
-    const std::complex<double> *sbasis,
-    const std::complex<double> *hbasis,
-    const std::vector<int> &basis_cols,
-    Workspace &x,
-    Workspace &sx,
-    Workspace *hx,
-    const std::vector<int> &x_cols) const;
-template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_search_directions(
-    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op,
     const std::complex<double> *psi,
-    const std::vector<int> &all_cols,
-    const std::vector<int> &active_cols);
+    std::complex<double> *x,
+    std::complex<double> *sx,
+    std::complex<double> *hx,
+    const int count) const;
+template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_search_directions(
+    const HSOperator<std::complex<double>, base_device::DEVICE_GPU> &op, const std::complex<double> *psi,
+    const int first_active);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::scale_to_unit_snorm(
     std::complex<double> *x,
     std::complex<double> *sx,

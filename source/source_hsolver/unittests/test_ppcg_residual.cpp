@@ -60,10 +60,8 @@ class DiagoPPCGRefinementTest : public ::testing::Test
         const std::vector<T> original = vectors;
         const std::vector<double> original_values = values;
         const double original_residual = solver.max_residual();
-        const std::vector<int> columns = {0, 1};
         applications_until_failure = invalid_application;
-        const bool accepted =
-            solver.refine_stalled_residual(op, vectors.data(), values.data(), thresholds, columns, band_hint);
+        const bool accepted = solver.refine_stalled_residual(op, vectors.data(), values.data(), thresholds, band_hint);
         const bool expected_acceptance = !exact && invalid_application == 0;
         EXPECT_EQ(accepted, expected_acceptance);
         if (!expected_acceptance)
@@ -135,9 +133,7 @@ class DiagoPPCGRefinementTest : public ::testing::Test
         }
         const double perturbed_value = p.values[1];
         solver.compute_eigenpair_residual(p.values.data());
-        const std::vector<int> columns = {0, 1};
-        const bool accepted =
-            solver.refine_stalled_residual(p, p.psi.data(), p.values.data(), p.thresholds, columns, 1);
+        const bool accepted = solver.refine_stalled_residual(p, p.psi.data(), p.values.data(), p.thresholds, 1);
         EXPECT_TRUE(accepted);
         EXPECT_EQ(p.psi, original_vectors);
         EXPECT_EQ(p.values[0], neighboring_value);

@@ -40,27 +40,21 @@ double DiagoPPCG<T, Device>::diag(
     rr_hsub_.resize(ncol * ncol);
     rr_ssub_.resize(ncol * ncol);
     rr_eval_.resize(ncol);
-    std::vector<int> all_cols(ncol);
-    std::iota(all_cols.begin(), all_cols.end(), 0);
     apply_h(op, psi_in, hpsi_.data(), ncol);
     apply_s(op, psi_in, spsi_.data(), ncol);
     double avg_iter = 1.0;
     int iter = 1;
-    std::vector<int> active_cols;
-    active_cols.reserve(ncol);
+    // The active bands form the suffix [first_active, ncol).
+    int first_active = 0;
     // Initialize with Rayleigh-Ritz.
-    bool last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, active_cols, ethr_band);
-    const bool needs_startup_global_correction = !active_cols.empty() && sbsize_ < ncol;
-    // The Ritz transformation updates X, HX and SX with identical coefficients.
-    Workspace active_vector;
-    Workspace s_active_vector;
-    Workspace h_active_vector;
+    bool last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, first_active, ethr_band);
+    const bool needs_startup_global_correction = first_active < ncol && sbsize_ < ncol;
     SmallSubspace subspace;
     bool use_p = false;                               // previous search direction becomes available after
                                                       // the first block update.
     Real best_res = std::numeric_limits<Real>::max(); // best residual seen
     int no_improve = 0;                               // iterations since the residual last decreased
-    while (!active_cols.empty() && iter <= maxiter_)
+    while (first_active < ncol && iter <= maxiter_)
     {
         OperatorBlock discarded;
         // Near the floating-point cancellation scale, form a reliable
@@ -127,20 +121,20 @@ double DiagoPPCG<T, Device>::diag(
             // Cycle through the retained states: errors in an already locked
             // neighbor can limit the attainable residual of the remaining pair.
             const int refinement_band = final_refinement_window ? -1 : iter % ncol;
-            bool accepted = refine_stalled_residual(op, psi_in, eigenvalue_in, ethr_band, all_cols, refinement_band);
+            bool accepted = refine_stalled_residual(op, psi_in, eigenvalue_in, ethr_band, refinement_band);
             int refinement_attempts = 1;
-            update_active_bands(ethr_band, last_rr_succeeded, active_cols);
+            first_active = converged_prefix(ethr_band);
             if (final_refinement_window)
             {
                 // Like a block update, one outer sweep can visit every retained
                 // band. Spending an outer iteration on each neighbor can use
                 // the entire remaining budget without returning to block work.
-                for (int band = 0; band < ncol && !active_cols.empty(); ++band)
+                for (int band = 0; band < ncol && first_active < ncol; ++band)
                 {
-                    const bool improved = refine_stalled_residual(op, psi_in, eigenvalue_in, ethr_band, all_cols, band);
+                    const bool improved = refine_stalled_residual(op, psi_in, eigenvalue_in, ethr_band, band);
                     accepted = accepted || improved;
                     ++refinement_attempts;
-                    update_active_bands(ethr_band, last_rr_succeeded, active_cols);
+                    first_active = converged_prefix(ethr_band);
                 }
             }
             set_zero<T, Device>(p_);
@@ -148,7 +142,7 @@ double DiagoPPCG<T, Device>::diag(
             set_zero<T, Device>(hp_);
             use_p = false;
             avg_iter += double(refinement_attempts) / double(ncol);
-            if (accepted || active_cols.empty())
+            if (accepted || first_active == ncol)
             {
                 ++iter;
                 continue;
@@ -157,7 +151,7 @@ double DiagoPPCG<T, Device>::diag(
             // than retrying identical corrections until the budget expires.
             no_improve = 0;
         }
-        const int nact = int(active_cols.size());
+        const int nact = ncol - first_active;
         const int nsb = 1 + (nact - 1) / sbsize_;
         // Keep the same number of local blocks and the same size limit, but
         // distribute the remainder evenly.  When the limit permits it, this
@@ -165,25 +159,24 @@ double DiagoPPCG<T, Device>::diag(
         // directions with a neighboring degenerate Ritz vector.
         const int base_block_size = nact / nsb;
         const int larger_block_count = nact % nsb;
-        // Precondition the residual.
-        divide_by_preconditioner(active_cols, device_prec_.data(), w_);
-        copy_cols(w_.data(), active_cols, active_vector);
-        s_active_vector.assign(ld_psi_ * nact, T(0));
-        apply_s(op, active_vector.data(), s_active_vector.data(), nact);
-        scatter_cols(sw_.data(), active_cols, s_active_vector);
-        project_against(psi_in, spsi_.data(), nullptr, all_cols, w_, sw_, nullptr, active_cols);
-        // Apply H to the search direction.
-        copy_cols(w_.data(), active_cols, active_vector);
-        h_active_vector.assign(ld_psi_ * nact, T(0));
-        copy_cols(sw_.data(), active_cols, s_active_vector);
-        apply_h(op, active_vector.data(), h_active_vector.data(), nact);
-        scatter_cols(hw_.data(), active_cols, h_active_vector);
+        // The active suffix is contiguous, so the operators can use it in place.
+        const int offset = first_active * ld_psi_;
+        const int active_size = nact * ld_psi_;
+        T *active_vector = w_.data() + offset;
+        T *s_active_vector = sw_.data() + offset;
+        T *h_active_vector = hw_.data() + offset;
+        PPCGVectorOps<T, Device>::precondition(n_dim_, ld_psi_, nact, device_prec_.data(), active_vector);
+        zero_values<T, Device>(s_active_vector, active_size);
+        apply_s(op, active_vector, s_active_vector, nact);
+        project_against(psi_in, active_vector, s_active_vector, nullptr, nact);
+        zero_values<T, Device>(h_active_vector, active_size);
+        apply_h(op, active_vector, h_active_vector, nact);
         // Project the cached P, SP and HP together. Linearity preserves their
         // consistency without another Hamiltonian/overlap application except
         // when strong cancellation requires a fresh image of selected columns.
         if (use_p)
         {
-            project_search_directions(op, psi_in, all_cols, active_cols);
+            project_search_directions(op, psi_in, first_active);
         }
         avg_iter += double(nact) / double(ncol);
         // LOBPCG-style block subspace.  On the first sweep only [psi, w] is
@@ -206,7 +199,7 @@ double DiagoPPCG<T, Device>::diag(
         {
             const int nblk = use_p ? 3 : 2;
             // Locking removes a prefix, so every local block is a contiguous range.
-            int first = active_cols.front();
+            int first = first_active;
             for (int isb = 0; isb < nsb; ++isb)
             {
                 int l = base_block_size;
@@ -251,15 +244,15 @@ double DiagoPPCG<T, Device>::diag(
         last_rr_succeeded = false;
         if (perform_rr)
         {
-            last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, active_cols, ethr_band);
+            last_rr_succeeded = rayleigh_ritz(psi_in, eigenvalue_in, first_active, ethr_band);
         }
         // A residual only certifies the retained eigenpairs, not that no lower
         // state was discarded by another local block. Inspect those available
         // directions before accepting a newly converged set of columns.
         if (!perform_rr || last_rr_succeeded)
         {
-            const bool recovered =
-                recover_competing_ritz(op, psi_in, eigenvalue_in, last_rr_succeeded, active_cols, ethr_band, discarded);
+            const bool recovered = recover_competing_ritz(
+                op, psi_in, eigenvalue_in, last_rr_succeeded, first_active, ethr_band, discarded);
             if (recovered)
             {
                 last_rr_succeeded = true;
@@ -267,7 +260,7 @@ double DiagoPPCG<T, Device>::diag(
                 use_p = false;
             }
         }
-        if (last_rr_succeeded && active_cols.empty())
+        if (last_rr_succeeded && first_active == ncol)
         {
             // A small cached residual is only tentative. Refresh the
             // operator images before stopping, and keep iterating if
@@ -275,8 +268,8 @@ double DiagoPPCG<T, Device>::diag(
             apply_h(op, psi_in, hpsi_.data(), ncol);
             apply_s(op, psi_in, spsi_.data(), ncol);
             compute_eigenpair_residual(eigenvalue_in);
-            update_active_bands(ethr_band, last_rr_succeeded, active_cols);
-            if (!active_cols.empty())
+            first_active = converged_prefix(ethr_band);
+            if (first_active < ncol)
             {
                 set_zero<T, Device>(p_);
                 set_zero<T, Device>(sp_);
@@ -319,14 +312,15 @@ double DiagoPPCG<T, Device>::diag(
     apply_h(op, psi_in, hpsi_.data(), ncol);
     apply_s(op, psi_in, spsi_.data(), ncol);
     compute_eigenpair_residual(eigenvalue_in);
-    update_active_bands(ethr_band, last_rr_succeeded, active_cols);
-    active_band_count_ = int(active_cols.size());
-    if (!active_cols.empty())
+    const int prefix = converged_prefix(ethr_band);
+    first_active = last_rr_succeeded ? prefix : 0;
+    active_band_count_ = ncol - first_active;
+    if (first_active < ncol)
     {
-        first_active_band_ = active_cols.front();
-        first_active_threshold_ = std::max(Real(ethr_band[first_active_band_]), diag_thr_);
+        first_active_band_ = first_active;
+        first_active_threshold_ = std::max(Real(ethr_band[first_active]), diag_thr_);
     }
-    converged_ = last_rr_succeeded && active_cols.empty();
+    converged_ = last_rr_succeeded && first_active == ncol;
     iteration_limit_reached_ = !converged_ && iter > maxiter_;
     return avg_iter;
 }

@@ -43,19 +43,13 @@ void DiagoPPCG<T, Device>::project_candidate_complement(
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "project_candidate_complement");
     const int count = int(candidates.vectors.size()) / ld_psi_;
-    std::vector<int> basis_cols(n_band_);
-    std::iota(basis_cols.begin(), basis_cols.end(), 0);
-    std::vector<int> candidate_cols(count);
-    std::iota(candidate_cols.begin(), candidate_cols.end(), 0);
     std::vector<double> norms(2 * count, 0.0);
     PPCGVectorOps<T, Device>::column_products(
         n_dim_, ld_psi_, count, candidates.vectors.data(), candidates.vectors.data(), norms.data());
     // Two passes suppress overlap left by cancellation against the retained X.
     for (int pass = 0; pass < 2; ++pass)
     {
-        project_against(
-            psi, spsi_.data(), hpsi_.data(), basis_cols, candidates.vectors, candidates.svectors, &candidates.hvectors,
-            candidate_cols);
+        project_against(psi, candidates.vectors.data(), candidates.svectors.data(), candidates.hvectors.data(), count);
     }
     double *projected_norms = norms.data() + count;
     PPCGVectorOps<T, Device>::column_products(
@@ -109,7 +103,7 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     T *psi,
     Real *eigenvalue,
     const bool ordered_ritz,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band,
     OperatorBlock &candidates)
 {
@@ -240,7 +234,8 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     selected = OperatorBlock{};
     SmallSubspace expanded;
     build_startup_global_subspace(
-        psi, orthogonal.vectors, orthogonal.svectors, orthogonal.hvectors, retained_count, expanded);
+        psi, orthogonal.vectors.data(), orthogonal.svectors.data(), orthogonal.hvectors.data(), retained_count,
+        expanded);
     const int expanded_dim = n_band_ + retained_count;
     local_success = false;
     try
@@ -258,13 +253,14 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
         throw std::runtime_error("PPCG: competing-direction Rayleigh-Ritz solve failed.");
     }
     update_startup_global_subspace(
-        psi, orthogonal.vectors, orthogonal.svectors, orthogonal.hvectors, retained_count, expanded);
+        psi, orthogonal.vectors.data(), orthogonal.svectors.data(), orthogonal.hvectors.data(), retained_count,
+        expanded);
     std::copy_n(expanded.eval.data(), n_band_, eigenvalue);
     set_zero<T, Device>(p_);
     set_zero<T, Device>(sp_);
     set_zero<T, Device>(hp_);
     compute_eigenpair_residual(eigenvalue);
-    update_active_bands(ethr_band, true, active_cols);
+    first_active = converged_prefix(ethr_band);
     ++rayleigh_ritz_count_;
     ++root_recovery_count_;
     return true;
@@ -283,7 +279,7 @@ template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::recover_c
     std::complex<float> *psi,
     float *eigenvalue,
     const bool ordered_ritz,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band,
     OperatorBlock &candidates);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::collect_discarded_ritz(
@@ -299,7 +295,7 @@ template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::recover_
     std::complex<double> *psi,
     double *eigenvalue,
     const bool ordered_ritz,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band,
     OperatorBlock &candidates);
 #ifdef __CUDA
@@ -316,7 +312,7 @@ template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::recover_c
     std::complex<float> *psi,
     float *eigenvalue,
     const bool ordered_ritz,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band,
     OperatorBlock &candidates);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::collect_discarded_ritz(
@@ -332,7 +328,7 @@ template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::recover_
     std::complex<double> *psi,
     double *eigenvalue,
     const bool ordered_ritz,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band,
     OperatorBlock &candidates);
 #endif

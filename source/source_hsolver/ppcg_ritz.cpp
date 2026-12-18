@@ -87,7 +87,7 @@ template <typename T, typename Device>
 bool DiagoPPCG<T, Device>::rayleigh_ritz(
     T *psi,
     Real *eigenvalue,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band)
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "rayleigh_ritz");
@@ -125,7 +125,9 @@ bool DiagoPPCG<T, Device>::rayleigh_ritz(
     }
     std::copy_n(rr_eval_.data(), n_band_, eigenvalue);
     compute_eigenpair_residual(eigenvalue);
-    update_active_bands(ethr_band, sygvd_ok, active_cols);
+    // Measure every residual, but a failed solve cannot certify the order of the states.
+    const int prefix = converged_prefix(ethr_band);
+    first_active = sygvd_ok ? prefix : 0;
     return sygvd_ok;
 }
 
@@ -191,7 +193,7 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_on
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::rayleigh_ritz(
     std::complex<float> *psi,
     float *eigenvalue,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::orthonormalize(std::complex<float> *psi);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_one_block(
@@ -204,7 +206,7 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_o
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::rayleigh_ritz(
     std::complex<double> *psi,
     double *eigenvalue,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::orthonormalize(std::complex<double> *psi);
 #ifdef __CUDA
@@ -218,7 +220,7 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_on
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::rayleigh_ritz(
     std::complex<float> *psi,
     float *eigenvalue,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::orthonormalize(std::complex<float> *psi);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_one_block(
@@ -231,7 +233,7 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_o
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::rayleigh_ritz(
     std::complex<double> *psi,
     double *eigenvalue,
-    std::vector<int> &active_cols,
+    int &first_active,
     const std::vector<double> &ethr_band);
 template bool DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::orthonormalize(std::complex<double> *psi);
 #endif

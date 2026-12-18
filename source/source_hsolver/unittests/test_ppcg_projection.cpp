@@ -57,11 +57,10 @@ class DiagoPPCGProjectionTest : public ::testing::Test
         subspace.k[0] = T(1);
         subspace.k[1] = T(1);
         subspace.k[2] = T(-1);
-        const std::vector<int> columns(1, 0);
         const ppcg_test::CallbackHSOperator<T> op(h_op, s_op);
         std::vector<T> x(ld, T(0));
         solver.update_one_block(op, x.data(), 0, bands, blocks, subspace);
-        solver.project_search_directions(op, x.data(), columns, columns);
+        solver.project_search_directions(op, x.data(), 0);
         std::vector<T> expected_h(ld, T(0));
         std::vector<T> expected_s(ld, T(0));
         h_op(solver.p_.data(), expected_h.data(), ld, bands);
@@ -114,8 +113,7 @@ class DiagoPPCGProjectionTest : public ::testing::Test
         p.spsi(p.psi.data(), solver.spsi_.data(), p.ld, p.bands);
         p.hpsi(solver.p_.data(), solver.hp_.data(), p.ld, p.bands);
         p.spsi(solver.p_.data(), solver.sp_.data(), p.ld, p.bands);
-        const std::vector<int> columns(1, 0);
-        solver.project_search_directions(p, p.psi.data(), columns, columns);
+        solver.project_search_directions(p, p.psi.data(), 0);
         std::vector<T> fresh_h(p.ld, T(0));
         std::vector<T> fresh_s(p.ld, T(0));
         p.hpsi(solver.p_.data(), fresh_h.data(), p.ld, p.bands);
