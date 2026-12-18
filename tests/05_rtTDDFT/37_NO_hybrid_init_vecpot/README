@@ -1,0 +1,5 @@
+Check the first E_KohnSham of a fixed H2 chain initialized from a wavefunction.
+The coefficients are from a Gamma-point SCF calculation using the same cell,
+basis and grid. Only the k header was shifted to match KPT. With kz = 1/4
+and Az = -2*pi/(4*6) bohr^-1, k+A is zero. The initial energy must match
+the Gamma, zero-A run. Later SCF iterations mask the initial phase error.
