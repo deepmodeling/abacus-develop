@@ -165,6 +165,7 @@ class TestParameters
         PARAM.input.esolver_type = "ksdft";
         PARAM.input.lspinorb = false;
         PARAM.input.basis_type = "pw";
+        PARAM.input.kpar = 1;
     }
 
     static void set_nspin(const int nspin)
@@ -180,6 +181,11 @@ class TestParameters
     static void set_two_fermi(const bool two_fermi)
     {
         PARAM.sys.two_fermi = two_fermi;
+    }
+
+    static void set_kpar(const int kpar)
+    {
+        PARAM.input.kpar = kpar;
     }
 };
 
@@ -371,7 +377,7 @@ TEST_F(ElecStateTest, CalEBand)
             elecstate->wg(ik, ib) = 2.0;
         }
     }
-    GlobalV::KPAR = 2;
+    TestParameters::set_kpar(2);
     elecstate::calEBand(elecstate->ekb, elecstate->wg, elecstate->f_en);
     EXPECT_DOUBLE_EQ(elecstate->f_en.eband, 60.0);
 }

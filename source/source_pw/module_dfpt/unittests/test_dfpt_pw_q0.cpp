@@ -42,8 +42,11 @@ TEST_F(DFPTResponseTest, JointElectricFieldConvergesWithAdequateBudgets)
 {
     ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     prepare_joint_response();
+    testing::internal::CaptureStdout();
     const DFPT_PW::ResponseResult result = run_field_orbit();
+    const std::string trace = testing::internal::GetCapturedStdout();
     ASSERT_TRUE(result.ok) << result.message;
+    EXPECT_NE(trace.find("DFPT efield orbit iter=1 residual="), std::string::npos);
     EXPECT_LT(result.residual, 1e-6);
 }
 

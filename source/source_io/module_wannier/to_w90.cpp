@@ -39,7 +39,7 @@ toW90::toW90(const bool& out_wannier_mmn,
     this->dq_ = dq;
     this->npol_ = npol;
 
-    if (GlobalV::KPAR != 1)
+    if (PARAM.inp.kpar != 1)
     {
         ModuleBase::WARNING_QUIT("toW90", "The wannier90 interface does not currently support kpar groups");
     }

@@ -16,8 +16,11 @@ TEST_F(DFPTResponseTest, DisplacementConvergesAndCachesAResponse)
 TEST_F(DFPTResponseTest, JointDisplacementPassConvergesThroughTheRealDispatch)
 {
     prepare_joint_response();
+    testing::internal::CaptureStdout();
     const DFPT_PW::ResponseResult result = run_displacement_pass();
+    const std::string trace = testing::internal::GetCapturedStdout();
     ASSERT_TRUE(result.ok) << result.message;
+    EXPECT_NE(trace.find("DFPT displacement orbit iter=1 residual="), std::string::npos);
     EXPECT_LT(result.residual, 1e-6);
     EXPECT_TRUE(data().get_converged(0, 0));
 }
