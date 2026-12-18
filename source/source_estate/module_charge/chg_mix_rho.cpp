@@ -243,7 +243,8 @@ void Charge_Mixing::mix_rho_recip(Charge* chr)
     {
         module_charge::detail::mix_tau_recip(chr, nspin, cfg_.double_grid,
                       this->rhopw, this->rhodpw,
-                      this->mixing.get(), this->tau_mdata, this->mixing_highf.get());
+                      this->mixing.get(), this->tau_mdata, this->mixing_highf.get(),
+                      cfg_.mixing_beta, cfg_.mixing_beta_mag);
     }
 
     ModuleBase::timer::end("Charge_Mixing", "mix_rho_recip");
@@ -365,7 +366,14 @@ void Charge_Mixing::mix_rho_real(Charge* chr)
         taur_out = chr->kin_r[0];
         // Note: there is no kerker modification for tau because I'm not sure
         // if we should have it. If necessary we can try it in the future.
-        this->mixing->push_data(this->tau_mdata, taur_in, taur_out, nullptr, false);
+        if (!chr->tb09_core_tau.empty() && nspin > 1)
+        {
+            const auto step = module_charge::detail::tau_spin_step<double>(
+                nspin, this->rhopw->nrxx, cfg_.mixing_beta, cfg_.mixing_beta_mag);
+            this->mixing->push_data(this->tau_mdata, taur_in, taur_out, nullptr, step, false);
+        }
+        else
+            this->mixing->push_data(this->tau_mdata, taur_in, taur_out, nullptr, false);
 
         this->mixing->mix_data(this->tau_mdata, taur_out);
     }

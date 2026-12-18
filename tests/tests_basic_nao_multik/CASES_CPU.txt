@@ -81,3 +81,6 @@ scf_deltaspin4
 scf_nspin4_nsoc_hr
 scf_nspin4_soc_hr
 scf_sccs_pcc2d
+# TB09 requires Libxc, LCAO and MPI.
+scf_tb09_auto
+scf_tb09_fit

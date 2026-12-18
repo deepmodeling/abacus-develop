@@ -30,6 +30,7 @@ struct InitRhoCfg
     bool domag_z = false;          ///< whether to compute z-only magnetization (PARAM.globalv.domag_z)
     bool meta_gga = false;         ///< whether the functional is meta-GGA (XC_Functional::get_ked_flag())
     int npol = 1;                  ///< number of polarization components (PARAM.globalv.npol)
+    bool strict_density_restart = false; ///< require matching binary charge and kinetic-energy densities for file input
 };
 
 /**

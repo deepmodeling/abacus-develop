@@ -158,11 +158,12 @@ LcaoOpsBundle<TK, TR> build_gamma_ops(const UnitCell& ucell,
     // in general case, target HR is hR, while target HK is hsk->get_hk()
     if (inp.vnl_in_h)
     {
-        Operator<TK>* nonlocal = new Nonlocal<OperatorLCAO<TK, TR>>(hsk,
+        auto* nonlocal = new Nonlocal<OperatorLCAO<TK, TR>>(hsk,
                                                                     kv->kvec_d, hR,
                                                                     &ucell, orb.cutoffs(), &grid_d,
                                                                     two_center_bundle.overlap_orb_beta.get());
         ops->add(nonlocal);
+        bundle.nonlocal = nonlocal;
     }
 
     // Effective potential term (\sum_r <psi(r)|Veff(r)|psi(r)>)
@@ -281,7 +282,7 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
     // correction on its own, so the original non-local potential term should be skipped then
     if (inp.vnl_in_h)
     {
-        Operator<TK>* nonlocal = new Nonlocal<OperatorLCAO<TK, TR>>(hsk,
+        auto* nonlocal = new Nonlocal<OperatorLCAO<TK, TR>>(hsk,
                                                                     kv->kvec_d, hR,
                                                                     &ucell, orb.cutoffs(), &grid_d,
                                                                     two_center_bundle.overlap_orb_beta.get());
@@ -293,6 +294,7 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
         if (inp.esolver_type != "tddft" || inp.td_stype != 1)
         {
             ops->add(nonlocal);
+            bundle.nonlocal = nonlocal;
         }
         else
         {

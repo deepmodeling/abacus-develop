@@ -5,6 +5,7 @@
 #include "source_cell/print_cell.h"
 #include "source_main/version.h"
 
+#include <cmath>
 #include <ctime>
 
 namespace relax_stru_io
@@ -24,12 +25,10 @@ std::string build_stru_header(
 
     const char *final_tag = is_final ? " (FINAL)" : "";
     const double etot_ev = etot * ModuleBase::Ry_to_eV;
-    // Line 3 is labeled with an energy value only when that energy belongs
-    // to the geometry written below. When the optimizer proposed the final
-    // geometry but it was never evaluated, etot is stale, so print N/A to
-    // keep the energy label and the coordinates on the same frame.
+    // Label the geometry with energy only when the solver evaluated it and
+    // supplies a total energy.
     std::string header;
-    if (geometry_evaluated)
+    if (geometry_evaluated && std::isfinite(etot_ev))
     {
         header = FmtCore::format(
             "# ABACUS version: %s\n# Written at %s\n# Ionic_Step %d%s, Energy: %.8f eV\n", VERSION, time_buf, istep + 1,

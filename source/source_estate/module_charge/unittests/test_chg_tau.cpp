@@ -63,7 +63,7 @@ TEST_F(ChgTauTest, NullChrAborts)
     Base_Mixing::Plain_Mixing mixing;
     Base_Mixing::Mixing_Data mdata;
     EXPECT_DEATH(module_charge::detail::mix_tau_recip(
-                     nullptr, 1, false, &pw_basis, &pw_basis, &mixing, mdata, nullptr),
+                     nullptr, 1, false, &pw_basis, &pw_basis, &mixing, mdata, nullptr, 0.5, 0.5),
                  "");
 }
 
@@ -73,7 +73,7 @@ TEST_F(ChgTauTest, NullGridAborts)
     Base_Mixing::Plain_Mixing mixing;
     Base_Mixing::Mixing_Data mdata;
     EXPECT_DEATH(module_charge::detail::mix_tau_recip(
-                     &charge, 1, false, nullptr, &pw_basis, &mixing, mdata, nullptr),
+                     &charge, 1, false, nullptr, &pw_basis, &mixing, mdata, nullptr, 0.5, 0.5),
                  "");
 }
 
@@ -82,7 +82,7 @@ TEST_F(ChgTauTest, NullMixingAborts)
     setup_charge(1);
     Base_Mixing::Mixing_Data mdata;
     EXPECT_DEATH(module_charge::detail::mix_tau_recip(
-                     &charge, 1, false, &pw_basis, &pw_basis, nullptr, mdata, nullptr),
+                     &charge, 1, false, &pw_basis, &pw_basis, nullptr, mdata, nullptr, 0.5, 0.5),
                  "");
 }
 
@@ -92,7 +92,7 @@ TEST_F(ChgTauTest, BadNspinAborts)
     Base_Mixing::Plain_Mixing mixing;
     Base_Mixing::Mixing_Data mdata;
     EXPECT_DEATH(module_charge::detail::mix_tau_recip(
-                     &charge, 0, false, &pw_basis, &pw_basis, &mixing, mdata, nullptr),
+                     &charge, 0, false, &pw_basis, &pw_basis, &mixing, mdata, nullptr, 0.5, 0.5),
                  "");
 }
 
@@ -102,7 +102,7 @@ TEST_F(ChgTauTest, DoubleGridWithoutHighfAborts)
     Base_Mixing::Plain_Mixing mixing;
     Base_Mixing::Mixing_Data mdata;
     EXPECT_DEATH(module_charge::detail::mix_tau_recip(
-                     &charge, 1, true, &pw_basis, &pw_basis, &mixing, mdata, nullptr),
+                     &charge, 1, true, &pw_basis, &pw_basis, &mixing, mdata, nullptr, 0.5, 0.5),
                  "");
 }
 
@@ -122,7 +122,7 @@ TEST_F(ChgTauTest, NonDoubleGridPlainMixingValue)
     }
 
     module_charge::detail::mix_tau_recip(
-        &charge, nspin, false, &pw_basis, &pw_basis, &mixing, mdata, nullptr);
+        &charge, nspin, false, &pw_basis, &pw_basis, &mixing, mdata, nullptr, 0.5, 0.5);
 
     // after plain mixing: out = in + beta * (out - in) = 2 + 0.5*(3-2) = 2.5
     for (int ir = 0; ir < pw_basis.nrxx; ++ir)

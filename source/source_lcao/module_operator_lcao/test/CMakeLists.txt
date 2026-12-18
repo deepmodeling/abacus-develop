@@ -112,10 +112,20 @@ if(ENABLE_LCAO)
             tmp_mocks.cpp
             ../../../source_hamilt/operator.cpp)
 
+  set(nonlocal_aug_sources ../tb09_augmentation.cpp ../tb09_spin_projectors.cpp)
+  set(nonlocal_aug_libs symmetry)
+  if(ENABLE_LIBXC)
+    list(APPEND nonlocal_aug_sources ../tb09_sphere.cpp
+         ../../../source_hamilt/module_xc/libxc_tb09.cpp
+         ../../../source_hamilt/module_xc/xc_ncgga_radial.cpp)
+    list(APPEND nonlocal_aug_libs Libxc::xc)
+  endif()
+
   addtest(
     TARGET MODULE_LCAO_operator_nonlocal_test
-    LIBS parameter psi base device container
+    LIBS parameter psi base device container ${nonlocal_aug_libs}
     SOURCES test_nonlocal.cpp
+            ${nonlocal_aug_sources}
             ../nonlocal.cpp
             ../nonlocal_fs.cpp
             ../nonlocal_dh.cpp
@@ -131,8 +141,9 @@ if(ENABLE_LCAO)
 
   addtest(
     TARGET MODULE_LCAO_operator_T_NL_cd_test
-    LIBS parameter psi base device container
+    LIBS parameter psi base device container ${nonlocal_aug_libs}
     SOURCES test_t_nl_cd.cpp
+            ${nonlocal_aug_sources}
             ../nonlocal.cpp
             ../nonlocal_fs.cpp
             ../nonlocal_dh.cpp

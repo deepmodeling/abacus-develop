@@ -21,6 +21,7 @@ class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
 namespace hamilt
 {
+template <typename T> class Nonlocal;
 
 /**
  * @brief products of the LCAO operator-chain factory.
@@ -34,6 +35,7 @@ struct LcaoOpsBundle
 {
     OperatorLCAO<TK, TR>* ops = nullptr;   ///< built operator-chain head
     HContainer<TR>* v_delta_R = nullptr;   ///< DeePKS V_delta(R), MLALGO only
+    Nonlocal<OperatorLCAO<TK, TR>>* nonlocal = nullptr; ///< chain-owned nonlocal operator
 };
 
 /**

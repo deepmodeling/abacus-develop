@@ -1,4 +1,5 @@
 #include "esolver_fp.h"
+#include "source_io/module_parameter/tb09_augmentation_mode.h"
 
 #include "source_base/tool_quit.h"
 #include "source_basis/module_pw/pw_basis_big.h" // use PW_Basis_Big
@@ -105,7 +106,9 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SETUP UNITCELL");
 
     //! 7) setup k points in the Brillouin zone according to symmetry.
-    const bool use_ibz = !inp.berry_phase && ModuleSymmetry::Symmetry::symm_flag != -1;
+    // Onsite DMR contraction needs every k point, even when magnetic real-space symmetry is used.
+    const bool use_ibz = !inp.berry_phase && !TB09::has_one_center(inp.tb09_augmentation)
+                      && ModuleSymmetry::Symmetry::symm_flag != -1;
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {this->inp_->kspacing[0], this->inp_->kspacing[1], this->inp_->kspacing[2]};
     const double koffset[3] = {this->inp_->koffset[0], this->inp_->koffset[1], this->inp_->koffset[2]};
@@ -141,11 +144,23 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 {
     ModuleBase::TITLE("ESolver_FP", "after_scf");
 
-    //! Output convergence information
-    ModuleIO::output_convergence_after_scf(conv_esolver, this->pelec->f_en.etot, GlobalV::ofs_running);
-
-    //! Write Fermi energy
-    ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, GlobalV::ofs_running);
+    auto& running_log = GlobalV::ofs_running;
+    if (XC_Functional::is_tb09())
+    {
+        if (this->inp_->calculation == "scf")
+        {
+            const char* status = conv_esolver ? "TB09 SCF converged." : "TB09 SCF did not converge.";
+            std::cout << ' ' << status << '\n';
+            running_log << ' ' << status << '\n';
+            ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, running_log);
+        }
+    }
+    else
+    {
+        //! Output convergence information and Fermi energy.
+        ModuleIO::output_convergence_after_scf(conv_esolver, this->pelec->f_en.etot, running_log);
+        ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, running_log);
+    }
 
     //! Update delta_rho for charge extrapolation
     const module_charge::AtomicRhoCfg atomic_rho_cfg_after{
@@ -155,7 +170,7 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
     //! print out charge density, potential, elf, etc.
     ModuleIO::ctrl_output_fp(
         ucell, *this->inp_, this->pelec, this->pw_big, this->pw_rhod, this->chr, this->solvent, this->Pgrid, istep,
-        GlobalV::ofs_running);
+        running_log);
 }
 
 void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
@@ -271,6 +286,11 @@ void ESolver_FP::after_all_runners(BaseCell &basecell)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &ucell = static_cast<UnitCell &>(basecell);
+
+    if (XC_Functional::is_tb09())
+    {
+        return;
+    }
 
     // print out the final total energy
     GlobalV::ofs_running << "\n --------------------------------------------" << std::endl;

@@ -83,6 +83,13 @@ class Charge
   public:
 
     double *rho_core = nullptr;
+    //! Smooth frozen-core kinetic density in the Hartree convention used by Libxc.
+    std::vector<double> tb09_core_tau;
+    //! The c of the currently assembled smooth XC potential, also used by the one-center term.
+    mutable double tb09_applied_c = 0.0;
+    double tb09_projector_residual = 0.0;
+    //! Cell sum of the AE minus pseudo one-center integrals of |grad n|/n, in bohr^2.
+    double tb09_one_center_gradient = 0.0;
     std::complex<double> *rhog_core = nullptr;
 
     void set_rhopw(ModulePW::PW_Basis* rhopw_in);
