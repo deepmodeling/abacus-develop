@@ -57,6 +57,20 @@ extern template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU
 extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>;
 #endif
 
+double exx_grid_weight(const ModuleBase::Vector3<double> &q, const int *nmp)
+{
+    // The coarse subgrid is omitted, leaving 7/8 of the original grid.
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const double coordinate = q[axis] * nmp[axis] * 0.5;
+        if (std::abs(coordinate - std::round(coordinate)) >= 1e-6)
+        {
+            return 8.0 / 7.0;
+        }
+    }
+    return 0.0;
+}
+
 template <typename Real, typename Device>
 void get_exx_potential(
     const int *nmp,
@@ -68,16 +82,11 @@ void get_exx_potential(
     int ik,
     const ModuleBase::Vector3<double> &q_c,
     const ModuleBase::Vector3<double> &q_d,
-    bool is_stress,
     const CoulombParam &coulomb_param_in,
     const std::vector<std::vector<double>> &fock_div,
     const std::vector<std::vector<double>> &erfc_div)
 {
     using syncmem_real_c2d_op = base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>;
-
-    Real nqs_half1 = 0.5 * nmp[0];
-    Real nqs_half2 = 0.5 * nmp[1];
-    Real nqs_half3 = 0.5 * nmp[2];
 
     int npw = rhopw_dev->npw;
     double tpiba2 = tpiba * tpiba;
@@ -102,42 +111,17 @@ void get_exx_potential(
             {
                 const ModuleBase::Vector3<double> g_d = rhopw_dev->gdirect[ig];
                 const ModuleBase::Vector3<double> kqg_d = k_d - q_d + g_d;
-                // For gamma_extrapolation (https://doi.org/10.1103/PhysRevB.79.205114)
-                // 7/8 of the points in the grid are "activated" and 1/8 are disabled.
-                // grid_factor is designed for the 7/8 of the grid to function like all of the points
-                Real grid_factor = 1;
-                double extrapolate_grid = 8.0 / 7.0;
-                if (gamma_extrapolation)
-                {
-                    // if isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3)
-                    auto isint = [](double x)
-                    {
-                        double epsilon = 1e-6; // this follows the isint judgement in q-e
-                        return std::abs(x - std::round(x)) < epsilon;
-                    };
-                    if (isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3))
-                    {
-                        grid_factor = 0;
-                    }
-                    else
-                    {
-                        grid_factor = extrapolate_grid;
-                    }
-                }
-
+                const double grid_factor = gamma_extrapolation ? exx_grid_weight(kqg_d, nmp) : 1.0;
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
-                // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
-                if (gg >= 1e-8)
+                if (gg >= exx_q2_tol)
                 {
                     Real fac = -ModuleBase::FOUR_PI * ModuleBase::e2 / gg;
                     pot_cpu[ig] += fac * grid_factor * alpha;
                 }
-                // }
                 else
                 {
                     pot_cpu[ig] += exx_div * alpha;
                 }
-                // assert(is_finite(density_recip[ig]));
             }
         }
     }
@@ -161,216 +145,18 @@ void get_exx_potential(
             {
                 const ModuleBase::Vector3<double> g_d = rhopw_dev->gdirect[ig];
                 const ModuleBase::Vector3<double> kqg_d = k_d - q_d + g_d;
-                // For gamma_extrapolation (https://doi.org/10.1103/PhysRevB.79.205114)
-                // 7/8 of the points in the grid are "activated" and 1/8 are disabled.
-                // grid_factor is designed for the 7/8 of the grid to function like all of the points
-                Real grid_factor = 1;
-                double extrapolate_grid = 8.0 / 7.0;
-                if (gamma_extrapolation)
-                {
-                    // if isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3)
-                    auto isint = [](double x)
-                    {
-                        double epsilon = 1e-6; // this follows the isint judgement in q-e
-                        return std::abs(x - std::round(x)) < epsilon;
-                    };
-                    if (isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3))
-                    {
-                        grid_factor = 0;
-                    }
-                    else
-                    {
-                        grid_factor = extrapolate_grid;
-                    }
-                }
-
+                const double grid_factor = gamma_extrapolation ? exx_grid_weight(kqg_d, nmp) : 1.0;
                 Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
 
-                // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
-                if (gg >= 1e-8)
+                if (gg >= exx_q2_tol)
                 {
                     Real fac = -ModuleBase::FOUR_PI * ModuleBase::e2 / gg;
                     pot_cpu[ig] += fac * (1.0 - std::exp(-gg / 4.0 / erfc_omega2)) * grid_factor * alpha;
                 }
-                // }
                 else
                 {
-                    if (!gamma_extrapolation)
-                    {
-                        if (is_stress)
-                        {
-                            pot_cpu[ig] += (-ModuleBase::PI * ModuleBase::e2 / erfc_omega2) * alpha;
-                        }
-                        else
-                        {
-                            pot_cpu[ig] += (exx_div - ModuleBase::PI * ModuleBase::e2 / erfc_omega2) * alpha;
-                        }
-                    }
-                    else
-                    {
-                        pot_cpu[ig] += exx_div * alpha;
-                    }
-                }
-            }
-        }
-    }
-
-    // copy the potential to the device memory
-    Real *pot_cpu_data = pot_cpu.data();
-#ifdef __CUDA
-    const bool use_gpu = PARAM.inp.device == "gpu";
-    const std::size_t bytes = sizeof(Real) * npw;
-    CudaHostRegistration registration(pot_cpu_data, bytes, use_gpu);
-#endif
-    syncmem_real_c2d_op()(pot, pot_cpu_data, npw);
-}
-
-template <typename Real, typename Device>
-void get_exx_stress_potential(
-    const K_Vectors *kv,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    Real *pot,
-    double tpiba,
-    bool gamma_extrapolation,
-    double ucell_omega,
-    int ik,
-    int iq,
-    const CoulombParam &coulomb_param_in)
-{
-    using syncmem_real_c2d_op = base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>;
-
-    Real nqs_half1 = 0.5 * kv->nmp[0];
-    Real nqs_half2 = 0.5 * kv->nmp[1];
-    Real nqs_half3 = 0.5 * kv->nmp[2];
-
-    int nks = wfcpw->nks;
-    int npw = rhopw_dev->npw;
-    double tpiba2 = tpiba * tpiba;
-    std::vector<Real> pot_cpu(npw, 0);
-
-    // calculate Fock pot
-    std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string, std::string>>>::const_iterator
-        it_fock = coulomb_param_in.find(Conv_Coulomb_Pot_K::Coulomb_Type::Fock);
-    if (it_fock != coulomb_param_in.end())
-    {
-        for (std::map<std::string, std::string> param : it_fock->second)
-        {
-            double alpha = std::stod(param["alpha"]);
-
-            const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
-            const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
-            const ModuleBase::Vector3<double> q_c = wfcpw->kvec_c[iq];
-            const ModuleBase::Vector3<double> q_d = wfcpw->kvec_d[iq];
-
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-            for (int ig = 0; ig < rhopw_dev->npw; ig++)
-            {
-                const ModuleBase::Vector3<double> g_d = rhopw_dev->gdirect[ig];
-                const ModuleBase::Vector3<double> kqg_d = k_d - q_d + g_d;
-                // For gamma_extrapolation (https://doi.org/10.1103/PhysRevB.79.205114)
-                // 7/8 of the points in the grid are "activated" and 1/8 are disabled.
-                // grid_factor is designed for the 7/8 of the grid to function like all of the points
-                Real grid_factor = 1;
-                double extrapolate_grid = 8.0 / 7.0;
-                if (gamma_extrapolation)
-                {
-                    // if isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3)
-                    auto isint = [](double x)
-                    {
-                        double epsilon = 1e-6; // this follows the isint judgement in q-e
-                        return std::abs(x - std::round(x)) < epsilon;
-                    };
-                    if (isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3))
-                    {
-                        grid_factor = 0;
-                    }
-                    else
-                    {
-                        grid_factor = extrapolate_grid;
-                    }
-                }
-
-                const int nk_fac = kv->get_spin_mult();
-                const int nk = nks / nk_fac;
-
-                Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
-                // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
-                if (gg >= 1e-8)
-                {
-                    Real fac = -ModuleBase::FOUR_PI * ModuleBase::e2 / gg;
-                    pot_cpu[ig] += 1.0 / gg * grid_factor * alpha;
-                }
-            }
-        }
-    }
-
-    // calculate erfc pot
-    std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string, std::string>>>::const_iterator
-        it_erfc = coulomb_param_in.find(Conv_Coulomb_Pot_K::Coulomb_Type::Erfc);
-    if (it_erfc != coulomb_param_in.end())
-    {
-        for (std::map<std::string, std::string> param : it_erfc->second)
-        {
-            double erfc_omega = std::stod(param["omega"]);
-            double erfc_omega2 = erfc_omega * erfc_omega;
-            double alpha = std::stod(param["alpha"]);
-
-            const ModuleBase::Vector3<double> k_c = wfcpw->kvec_c[ik];
-            const ModuleBase::Vector3<double> k_d = wfcpw->kvec_d[ik];
-            const ModuleBase::Vector3<double> q_c = wfcpw->kvec_c[iq];
-            const ModuleBase::Vector3<double> q_d = wfcpw->kvec_d[iq];
-
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-            for (int ig = 0; ig < rhopw_dev->npw; ig++)
-            {
-                const ModuleBase::Vector3<double> g_d = rhopw_dev->gdirect[ig];
-                const ModuleBase::Vector3<double> kqg_d = k_d - q_d + g_d;
-                // For gamma_extrapolation (https://doi.org/10.1103/PhysRevB.79.205114)
-                // 7/8 of the points in the grid are "activated" and 1/8 are disabled.
-                // grid_factor is designed for the 7/8 of the grid to function like all of the points
-                Real grid_factor = 1;
-                double extrapolate_grid = 8.0 / 7.0;
-                if (gamma_extrapolation)
-                {
-                    // if isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3)
-                    auto isint = [](double x)
-                    {
-                        double epsilon = 1e-6; // this follows the isint judgement in q-e
-                        return std::abs(x - std::round(x)) < epsilon;
-                    };
-                    if (isint(kqg_d[0] * nqs_half1) && isint(kqg_d[1] * nqs_half2) && isint(kqg_d[2] * nqs_half3))
-                    {
-                        grid_factor = 0;
-                    }
-                    else
-                    {
-                        grid_factor = extrapolate_grid;
-                    }
-                }
-
-                const int nk_fac = kv->get_spin_mult();
-                const int nk = nks / nk_fac;
-
-                Real gg = (k_c - q_c + rhopw_dev->gcar[ig]).norm2() * tpiba2;
-                // if (kqgcar2 > 1e-12) // vasp uses 1/40 of the smallest (k spacing)**2
-                if (gg >= 1e-8)
-                {
-                    Real fac = -ModuleBase::FOUR_PI * ModuleBase::e2 / gg;
-                    pot_cpu[ig] += (1.0 - (1.0 + gg / 4.0 / erfc_omega2) * std::exp(-gg / 4.0 / erfc_omega2)) /
-                                   (1.0 - std::exp(-gg / 4.0 / erfc_omega2)) / gg * grid_factor * alpha;
-                }
-                // }
-                else
-                {
-                    if (!gamma_extrapolation)
-                    {
-                        pot_cpu[ig] += 1.0 / 4.0 / erfc_omega2 * alpha;
-                    }
+                    const double limit = gamma_extrapolation ? 0.0 : ModuleBase::PI * ModuleBase::e2 / erfc_omega2;
+                    pot_cpu[ig] += (exx_div - limit) * alpha;
                 }
             }
         }
@@ -425,22 +211,12 @@ double exx_divergence(
             const ModuleBase::Vector3<double> q_c = k_c - qvec_c[iq] + rho_basis.gcar[ig];
             const ModuleBase::Vector3<double> q_d = k_d - qvec_d[iq] + rho_basis.gdirect[ig];
             const double qq = q_c.norm2();
-            if (qq * tpiba2 < 1e-8)
+            if (qq * tpiba2 < exx_q2_tol)
             {
                 zero_weight += weights[iq];
                 continue;
             }
-            double grid_factor = 1.0;
-            if (gamma_extrapolation)
-            {
-                bool coarse_point = true;
-                for (int axis = 0; axis < 3; ++axis)
-                {
-                    const double coordinate = q_d[axis] * nmp[axis] * 0.5;
-                    coarse_point = coarse_point && std::abs(coordinate - std::round(coordinate)) < 1e-6;
-                }
-                grid_factor = coarse_point ? 0.0 : 8.0 / 7.0;
-            }
+            const double grid_factor = gamma_extrapolation ? exx_grid_weight(q_d, nmp) : 1.0;
             double value = std::exp(-alpha * qq) / qq;
             if (erfc_omega > 0.0)
             {
@@ -547,7 +323,6 @@ template void get_exx_potential<float, base_device::DEVICE_CPU>(
     int,
     const ModuleBase::Vector3<double> &,
     const ModuleBase::Vector3<double> &,
-    bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
     const std::vector<std::vector<double>> &);
@@ -561,32 +336,9 @@ template void get_exx_potential<double, base_device::DEVICE_CPU>(
     int,
     const ModuleBase::Vector3<double> &,
     const ModuleBase::Vector3<double> &,
-    bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
     const std::vector<std::vector<double>> &);
-template void get_exx_stress_potential<float, base_device::DEVICE_CPU>(
-    const K_Vectors *,
-    const ModulePW::PW_Basis_K *,
-    ModulePW::PW_Basis *,
-    float *,
-    double,
-    bool,
-    double,
-    int,
-    int,
-    const CoulombParam &);
-template void get_exx_stress_potential<double, base_device::DEVICE_CPU>(
-    const K_Vectors *,
-    const ModulePW::PW_Basis_K *,
-    ModulePW::PW_Basis *,
-    double *,
-    double,
-    bool,
-    double,
-    int,
-    int,
-    const CoulombParam &);
 #if ((defined __CUDA) || (defined __ROCM))
 template void get_exx_potential<float, base_device::DEVICE_GPU>(
     const int *,
@@ -598,7 +350,6 @@ template void get_exx_potential<float, base_device::DEVICE_GPU>(
     int,
     const ModuleBase::Vector3<double> &,
     const ModuleBase::Vector3<double> &,
-    bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
     const std::vector<std::vector<double>> &);
@@ -612,31 +363,8 @@ template void get_exx_potential<double, base_device::DEVICE_GPU>(
     int,
     const ModuleBase::Vector3<double> &,
     const ModuleBase::Vector3<double> &,
-    bool,
     const CoulombParam &,
     const std::vector<std::vector<double>> &,
     const std::vector<std::vector<double>> &);
-template void get_exx_stress_potential<float, base_device::DEVICE_GPU>(
-    const K_Vectors *,
-    const ModulePW::PW_Basis_K *,
-    ModulePW::PW_Basis *,
-    float *,
-    double,
-    bool,
-    double,
-    int,
-    int,
-    const CoulombParam &);
-template void get_exx_stress_potential<double, base_device::DEVICE_GPU>(
-    const K_Vectors *,
-    const ModulePW::PW_Basis_K *,
-    ModulePW::PW_Basis *,
-    double *,
-    double,
-    bool,
-    double,
-    int,
-    int,
-    const CoulombParam &);
 #endif
 } // namespace hamilt
