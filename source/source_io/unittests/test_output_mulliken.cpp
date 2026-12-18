@@ -196,13 +196,7 @@ class OutputMullikenNspin4Test
 } // namespace ModuleIO
 
 // Regression test for the nspin=4 Mulliken M_y sign.
-// The stored DM is conj-first (DM_{ab} = conj(c_a) c_b, see dm_from_psi.h), so
-// the physical Pauli components of mud = DM*S^T (S = 1 here) are
-//   Mx = Re(mud_{up,down} + mud_{down,up})
-//   My = Im(mud_{up,down} - mud_{down,up})
-//   Mz = Re(mud_{up,up} - mud_{down,down}).
-// The pre-fix code accumulated -Im(mud_{up,down}) + Im(mud_{down,up}) = -My,
-// so this test fails before the fix and passes after it.
+// Compare the production extraction from P S with the spinor Pauli expectation.
 TEST(OutputMullikenSpinTest, Nspin4MyFollowsPauliConvention)
 {
     const double dirs[4][3] = {
@@ -217,14 +211,14 @@ TEST(OutputMullikenSpinTest, Nspin4MyFollowsPauliConvention)
         cd c[2];
         spinor_from_direction(mhat, c);
 
-        // DM in the conj-first storage convention of dm_from_psi
+        // P = |c><c| in row-major spin order.
         cd dm[4];
-        dm[0] = std::conj(c[0]) * c[0];
-        dm[1] = std::conj(c[0]) * c[1];
-        dm[2] = std::conj(c[1]) * c[0];
-        dm[3] = std::conj(c[1]) * c[1];
+        dm[0] = c[0] * std::conj(c[0]);
+        dm[1] = c[0] * std::conj(c[1]);
+        dm[2] = c[1] * std::conj(c[0]);
+        dm[3] = c[1] * std::conj(c[1]);
 
-        // one spatial orbital, one k-point, overlap S = 1: mud = DM * S^T = DM.
+        // one spatial orbital, one k-point, overlap S = 1: mud = P * S = P.
         // mud is a ScaLAPACK column-major buffer; collect_MW_nspin4 accesses
         // mud(ic, ir) as the (ir, ic) element of the logical matrix.
         const int nw = 2;
@@ -251,7 +245,7 @@ TEST(OutputMullikenSpinTest, Nspin4MyFollowsPauliConvention)
         EXPECT_NEAR(MecMulP(1, 0), expected_mx, 1e-12)
             << "Mx wrong for direction (" << mhat[0] << "," << mhat[1] << "," << mhat[2] << ")";
         EXPECT_NEAR(MecMulP(2, 0), expected_my, 1e-12)
-            << "My sign/value wrong (conj-first DM) for direction (" << mhat[0] << "," << mhat[1] << ","
+            << "My sign/value wrong for direction (" << mhat[0] << "," << mhat[1] << ","
             << mhat[2] << ")";
         EXPECT_NEAR(MecMulP(3, 0), expected_mz, 1e-12)
             << "Mz wrong for direction (" << mhat[0] << "," << mhat[1] << "," << mhat[2] << ")";
@@ -279,10 +273,10 @@ TEST(OutputMullikenSpinTest, Nspin4ProductionPathPreservesMySign)
     spinor_from_direction(direction, spinor);
 
     ModuleBase::ComplexMatrix mud(nw, nw, true);
-    mud(0, 0) = std::conj(spinor[0]) * spinor[0];
-    mud(1, 0) = std::conj(spinor[0]) * spinor[1];
-    mud(0, 1) = std::conj(spinor[1]) * spinor[0];
-    mud(1, 1) = std::conj(spinor[1]) * spinor[1];
+    mud(0, 0) = spinor[0] * std::conj(spinor[0]);
+    mud(1, 0) = spinor[0] * std::conj(spinor[1]);
+    mud(0, 1) = spinor[1] * std::conj(spinor[0]);
+    mud(1, 1) = spinor[1] * std::conj(spinor[1]);
 
     ModuleBase::matrix values(nspin, nw / 2, true);
     ModuleIO::OutputMullikenNspin4Test::collect(mulliken, values, mud, nw, 0);
