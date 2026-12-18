@@ -198,7 +198,7 @@ namespace ModuleSymmetry
                     {    // antiunitary elements: Theta * (spatial operation)
                         // D(Theta*g k_ibz) = sigma_y [D(g k_ibz)]^* sigma_y with D(g k_ibz) = M^dagger D M.
                         // For nspin=4, first do the (non-conjugated) spatial rotation, then the spin flip;
-                        // for nspin<4 (Theta=K) the original TRS_conj path already gives the conjugate.
+                        // for nspin<4 (Theta=K), conjugate the spatially rotated matrix.
                         //
                         // Which spatial operation the index denotes depends on the regime, matching
                         // how the k-reduction filled kgmatrix[] (see K_Vectors::reduce_by_symmetry):
@@ -492,26 +492,29 @@ namespace ModuleSymmetry
         const int nbasis = pv.nrglb();
         const int i1 = 1;
         const std::vector<std::complex<double>>& rotation = this->Ms_[ik_ibz].at(isym);
-        // In column-major AO order the spatial rotation is M^H P M.
-        // For scalar TRS the existing input conjugation gives M^H P* M:
-        // form (P^T M)^H M so the rotation itself keeps its Bloch phase.
-        const char input_op = TRS_conj ? 'T' : 'C';
-        const char product_op = TRS_conj ? 'C' : 'N';
-        const std::complex<double>* left = TRS_conj ? DMkibz.data() : rotation.data();
-        const std::complex<double>* right = TRS_conj ? rotation.data() : DMkibz.data();
+        // First apply the spatial rotation M^H P M for both kinds of star member.
+        const char dagger = 'C';
 #ifdef __MPI
-        ScalapackConnector::gemm(input_op, notrans, nbasis, nbasis, nbasis,
-            one, left, i1, i1, pv.desc(), right, i1, i1, pv.desc(),
+        ScalapackConnector::gemm(dagger, notrans, nbasis, nbasis, nbasis,
+            one, rotation.data(), i1, i1, pv.desc(), DMkibz.data(), i1, i1, pv.desc(),
             zero, DMkibz_M.data(), i1, i1, pv.desc());
-        ScalapackConnector::gemm(product_op, notrans, nbasis, nbasis, nbasis,
+        ScalapackConnector::gemm(notrans, notrans, nbasis, nbasis, nbasis,
             weight, DMkibz_M.data(), i1, i1, pv.desc(), rotation.data(), i1, i1, pv.desc(),
             zero, DMk.data(), i1, i1, pv.desc());
 #else
-        BlasConnector::gemm_cm(input_op, notrans, nbasis, nbasis, nbasis,
-            one, left, nbasis, right, nbasis, zero, DMkibz_M.data(), nbasis);
-        BlasConnector::gemm_cm(product_op, notrans, nbasis, nbasis, nbasis,
+        BlasConnector::gemm_cm(dagger, notrans, nbasis, nbasis, nbasis,
+            one, rotation.data(), nbasis, DMkibz.data(), nbasis, zero, DMkibz_M.data(), nbasis);
+        BlasConnector::gemm_cm(notrans, notrans, nbasis, nbasis, nbasis,
             weight, DMkibz_M.data(), nbasis, rotation.data(), nbasis, zero, DMk.data(), nbasis);
 #endif
+        // Scalar time reversal also conjugates the atom-dependent Bloch phases in M.
+        if (TRS_conj)
+        {
+            for (std::complex<double>& value : DMk)
+            {
+                value = std::conj(value);
+            }
+        }
         return DMk;
     }
 
