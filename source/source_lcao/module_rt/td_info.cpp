@@ -1,4 +1,5 @@
 #include "td_info.h"
+#include "td_moving_gauge.h"
 
 #include "source_base/atom_basis_view.h"
 #include "source_base/basis_flattened_indexing.h"
@@ -126,6 +127,11 @@ void TD_info::destroy_HS_R_td_sparse(void)
     std::map<Abfs::Vector3_Order<int>, std::map<size_t, std::map<size_t, std::complex<double>>>> empty_HR_sparse_td_vel_down;
     HR_sparse_td_vel[0].swap(empty_HR_sparse_td_vel_up);
     HR_sparse_td_vel[1].swap(empty_HR_sparse_td_vel_down);
+}
+
+const hamilt::HContainer<double>& TD_info::get_grad_overlap(const int dir) const
+{
+    return moving_gauge_ ? moving_gauge_->gradient(dir) : *grad_overlap[dir];
 }
 
 void TD_info::calculate_grad_overlap(const UnitCell& ucell,

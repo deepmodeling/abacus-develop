@@ -89,65 +89,49 @@ void TD_MovingGauge::init_DR(
     TwoCenterIntegrator *intor,
     const bool need_force)
 {
-    nat_ = ucell->nat;
-    dr_x_.resize(nat_);
-    dr_y_.resize(nat_);
-    dr_z_.resize(nat_);
-    const int force_atoms = need_force ? nat_ : 0;
-    for (int dir = 0; dir < 3; ++dir)
-    {
-        cr_[dir].resize(force_atoms);
-    }
     const int npol = basis.npol();
-    std::vector<LocalBasisBlock> rows(nat_);
-    std::vector<LocalBasisBlock> columns(nat_);
-
-    // Prepare the derivative containers and local basis blocks for each atom.
-    for (int iat = 0; iat < nat_; ++iat)
+    column_atom_.resize(layout.ncloc());
+    for (int col = 0; col < layout.ncloc(); ++col)
     {
-        dr_x_[iat].reset(new hamilt::HContainer<double>(basis, layout, nullptr));
-        dr_y_[iat].reset(new hamilt::HContainer<double>(basis, layout, nullptr));
-        dr_z_[iat].reset(new hamilt::HContainer<double>(basis, layout, nullptr));
+        const int global_col = layout.icglb(col);
+        column_atom_[col] = basis.atom_of(global_col);
+    }
+    std::vector<LocalBasisBlock> rows(ucell->nat);
+    std::vector<LocalBasisBlock> columns(ucell->nat);
+    for (int iat = 0; iat < ucell->nat; ++iat)
+    {
         rows[iat] = local_basis_block(basis, layout, iat, BasisAxis::Row);
         columns[iat] = local_basis_block(basis, layout, iat, BasisAxis::Column);
     }
 
-    // Each derivative belongs to the atom carrying the ket orbital.
+    // Build the local overlap topology once. Copies preserve pair/image order
+    // and allocate independent zeroed values, including off-diagonal spin blocks.
+    dr_[0].reset(new hamilt::HContainer<double>(basis, layout, nullptr));
     for (int iap = 0; iap < sR_template->size_atom_pairs(); ++iap)
     {
         const hamilt::AtomPair<T_sR> &ap = sR_template->get_atom_pair(iap);
-        const int iat1 = ap.get_atom_i();
-        const int iat2 = ap.get_atom_j();
-
         for (int ir = 0; ir < ap.get_R_size(); ++ir)
         {
-            const ModuleBase::Vector3<int> R_index = ap.get_R_index(ir);
-            dr_x_[iat2]->insert_pair(iat1, iat2, R_index);
-            dr_y_[iat2]->insert_pair(iat1, iat2, R_index);
-            dr_z_[iat2]->insert_pair(iat1, iat2, R_index);
+            dr_[0]->insert_pair(ap.get_atom_i(), ap.get_atom_j(), ap.get_R_index(ir));
         }
     }
-
-    // Allocate zeroed storage, including the off-diagonal spin blocks.
-    for (int iat = 0; iat < nat_; ++iat)
+    dr_[0]->allocate(nullptr, true);
+    for (int dir = 0; dir < 3; ++dir)
     {
-        dr_x_[iat]->allocate(nullptr, true);
-        dr_y_[iat]->allocate(nullptr, true);
-        dr_z_[iat]->allocate(nullptr, true);
+        if (dir != 0)
+        {
+            dr_[dir].reset(new hamilt::HContainer<double>(*dr_[0]));
+        }
+        cr_[dir].reset();
         if (need_force)
         {
-            // HContainer's copy constructor reproduces the sparsity with fresh storage.
-            for (int dir = 0; dir < 3; ++dir)
-            {
-                cr_[dir][iat].reset(new hamilt::HContainer<double>(*dr_x_[iat]));
-            }
+            cr_[dir].reset(new hamilt::HContainer<double>(*dr_[0]));
         }
     }
 
-    // Evaluate the overlap derivatives in the rebuilt sparsity pattern.
-    for (int iap = 0; iap < sR_template->size_atom_pairs(); ++iap)
+    for (int iap = 0; iap < dr_[0]->size_atom_pairs(); ++iap)
     {
-        const hamilt::AtomPair<T_sR> &ap = sR_template->get_atom_pair(iap);
+        const hamilt::AtomPair<double> &ap = dr_[0]->get_atom_pair(iap);
         const int iat1 = ap.get_atom_i();
         const int iat2 = ap.get_atom_j();
         const LocalBasisBlock &atom_rows = rows[iat1];
@@ -158,16 +142,14 @@ void TD_MovingGauge::init_DR(
         {
             const ModuleBase::Vector3<int> R_index = ap.get_R_index(ir);
             const ModuleBase::Vector3<double> dtau = ucell->cal_dtau(iat1, iat2, R_index) * ucell->lat0;
-            int R_arr[3] = {R_index.x, R_index.y, R_index.z};
-            double *dx = dr_x_[iat2]->data(iat1, iat2, R_arr);
-            double *dy = dr_y_[iat2]->data(iat1, iat2, R_arr);
-            double *dz = dr_z_[iat2]->data(iat1, iat2, R_arr);
+            double *d[3] = {};
             double *c[3] = {};
-            if (need_force)
+            for (int dir = 0; dir < 3; ++dir)
             {
-                for (int dir = 0; dir < 3; ++dir)
+                d[dir] = dr_[dir]->get_atom_pair(iap).get_pointer(ir);
+                if (need_force)
                 {
-                    c[dir] = cr_[dir][iat2]->data(iat1, iat2, R_arr);
+                    c[dir] = cr_[dir]->get_atom_pair(iap).get_pointer(ir);
                 }
             }
 
@@ -187,14 +169,12 @@ void TD_MovingGauge::init_DR(
                         const int local_row = row.offset + spin;
                         const int local_column = column.offset + spin;
                         const int linear_index = local_row * atom_columns.size + local_column;
-                        dx[linear_index] = olm[1];
-                        dy[linear_index] = olm[2];
-                        dz[linear_index] = olm[3];
-                        if (need_force)
+                        for (int dir = 0; dir < 3; ++dir)
                         {
-                            // The integral displacement is R_ket - R_bra.
-                            for (int dir = 0; dir < 3; ++dir)
+                            d[dir][linear_index] = olm[dir + 1];
+                            if (need_force)
                             {
+                                // The integral displacement is R_ket - R_bra.
                                 c[dir][linear_index] = -(v.x * hess[dir] + v.y * hess[3 + dir] + v.z * hess[6 + dir]);
                             }
                         }
@@ -205,60 +185,45 @@ void TD_MovingGauge::init_DR(
     }
 }
 
-template <typename TK>
-void TD_MovingGauge::get_D_k(
-    const int iat,
-    const ModuleBase::Vector3<double> &kvec_d,
-    TK *Dk_x,
-    TK *Dk_y,
-    TK *Dk_z,
-    const int hk_ld,
-    const HybridPhase *hybrid) const
+void TD_MovingGauge::fold_connection(const UnitCell &ucell,
+                                     const ModuleBase::Vector3<double> &kvec_d,
+                                     const HybridPhase *hybrid,
+                                     const std::size_t size,
+                                     const int ld,
+                                     FoldedGradients &gradients,
+                                     std::complex<double> *P_k) const
 {
-    fold_derivative(*dr_x_[iat], Dk_x, kvec_d, hk_ld, hybrid);
-    fold_derivative(*dr_y_[iat], Dk_y, kvec_d, hk_ld, hybrid);
-    fold_derivative(*dr_z_[iat], Dk_z, kvec_d, hk_ld, hybrid);
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        gradients[dir].assign(size, std::complex<double>{});
+        fold_derivative(*dr_[dir], gradients[dir].data(), kvec_d, ld, hybrid);
+    }
+    // P_Ry = -2i B. The ket velocity weights all rows of its column.
+    for (std::size_t col = 0; col < column_atom_.size(); ++col)
+    {
+        const int iat = column_atom_[col];
+        const ModuleBase::Vector3<double> &v = ucell.atoms[ucell.iat2it[iat]].vel[ucell.iat2ia[iat]];
+        const std::complex<double> vx(0.0, -2.0 * v.x);
+        const std::complex<double> vy(0.0, -2.0 * v.y);
+        const std::complex<double> vz(0.0, -2.0 * v.z);
+        for (int row = 0; row < ld; ++row)
+        {
+            const std::size_t i = col * ld + row;
+            P_k[i] += vx * gradients[0][i] + vy * gradients[1][i] + vz * gradients[2][i];
+        }
+    }
 }
 
-template <typename TK>
 void TD_MovingGauge::get_P_k(
     const UnitCell *ucell,
     const ModuleBase::Vector3<double> &kvec_d,
-    TK *P_k,
+    std::complex<double> *P_k,
     std::size_t matrix_size,
     int hk_ld,
     const HybridPhase *hybrid) const
 {
-    std::vector<TK> Dk_x(matrix_size, TK(0.0, 0.0));
-    std::vector<TK> Dk_y(matrix_size, TK(0.0, 0.0));
-    std::vector<TK> Dk_z(matrix_size, TK(0.0, 0.0));
-
-    for (int iat = 0; iat < nat_; ++iat)
-    {
-        std::fill(Dk_x.begin(), Dk_x.end(), TK(0.0, 0.0));
-        std::fill(Dk_y.begin(), Dk_y.end(), TK(0.0, 0.0));
-        std::fill(Dk_z.begin(), Dk_z.end(), TK(0.0, 0.0));
-
-        this->get_D_k(iat, kvec_d, Dk_x.data(), Dk_y.data(), Dk_z.data(), hk_ld, hybrid);
-
-        // Obtain the real-time velocity of atom iat from the UnitCell (in Hartree atomic units).
-        const int it = ucell->iat2it[iat];
-        const int ia = ucell->iat2ia[iat];
-        const double vx = ucell->atoms[it].vel[ia].x;
-        const double vy = ucell->atoms[it].vel[ia].y;
-        const double vz = ucell->atoms[it].vel[ia].z;
-
-        // Convert Hartree atomic velocities to the Rydberg convention used by P_k.
-        const TK coef_x(0.0, -2.0 * vx);
-        const TK coef_y(0.0, -2.0 * vy);
-        const TK coef_z(0.0, -2.0 * vz);
-
-        // Accumulate the contribution from atom iat to the P_k matrix.
-        for (std::size_t i = 0; i < matrix_size; ++i)
-        {
-            P_k[i] += coef_x * Dk_x[i] + coef_y * Dk_y[i] + coef_z * Dk_z[i];
-        }
-    }
+    FoldedGradients gradients;
+    fold_connection(*ucell, kvec_d, hybrid, matrix_size, hk_ld, gradients, P_k);
 }
 
 void TD_MovingGauge::add_force_k(
@@ -272,7 +237,7 @@ void TD_MovingGauge::add_force_k(
 {
 #ifdef __MPI
     using Complex = std::complex<double>;
-    if (cr_[0].empty())
+    if (!cr_[0])
     {
         ModuleBase::WARNING_QUIT("TD_MovingGauge::add_force_k", "Missing moving-basis force derivatives.");
     }
@@ -282,7 +247,8 @@ void TD_MovingGauge::add_force_k(
     const std::size_t size = layout.size();
     std::vector<Complex> s(overlap, overlap + size);
     std::vector<Complex> q(size);
-    get_P_k(&ucell, kvec_d, q.data(), size, ld, hybrid);
+    FoldedGradients gradients;
+    fold_connection(ucell, kvec_d, hybrid, size, ld, gradients, q.data());
     // P_Ry = -2i B. Solve S Q = B once for all force components.
     for (Complex &value : q)
     {
@@ -302,22 +268,22 @@ void TD_MovingGauge::add_force_k(
     std::vector<Complex> q_rho(size);
     ScalapackConnector::gemm('N', 'T', n, n, n, 1.0, q.data(), 1, 1, desc, dmk, 1, 1, desc,
                              0.0, q_rho.data(), 1, 1, desc);
-    std::vector<Complex> d(size);
-    std::vector<Complex> c(size);
-    for (int iat = 0; iat < nat_; ++iat)
+    // Reuse the solve workspace for C. The BB trace needs the same folded
+    // gradient as propagation. Only columns belonging to atom I enter F_I.
+    std::vector<Complex> &c = s;
+    for (int dir = 0; dir < 3; ++dir)
     {
-        const hamilt::HContainer<double> *dr[] = {dr_x_[iat].get(), dr_y_[iat].get(), dr_z_[iat].get()};
-        for (int dir = 0; dir < 3; ++dir)
+        std::fill(c.begin(), c.end(), Complex{});
+        fold_derivative(*cr_[dir], c.data(), kvec_d, ld, hybrid);
+        for (std::size_t col = 0; col < column_atom_.size(); ++col)
         {
-            std::fill(d.begin(), d.end(), Complex{});
-            std::fill(c.begin(), c.end(), Complex{});
-            fold_derivative(*dr[dir], d.data(), kvec_d, ld, hybrid);
-            fold_derivative(*cr_[dir][iat], c.data(), kvec_d, ld, hybrid);
+            const int iat = column_atom_[col];
             Complex bb{};
             Complex cc{};
-            for (std::size_t i = 0; i < size; ++i)
+            for (int row = 0; row < ld; ++row)
             {
-                bb += std::conj(d[i]) * q_rho[i];
+                const std::size_t i = col * ld + row;
+                bb += std::conj(gradients[dir][i]) * q_rho[i];
                 cc += dmk[i] * c[i];
             }
             // Twice the imaginary part for each antisymmetric pair, then Ha -> Ry.
@@ -342,22 +308,5 @@ template void TD_MovingGauge::init_DR<std::complex<double>>(
     const Parallel_Blkcyclic &layout,
     TwoCenterIntegrator *intor,
     bool need_force);
-
-template void TD_MovingGauge::get_D_k<std::complex<double>>(
-    int iat,
-    const ModuleBase::Vector3<double> &kvec_d,
-    std::complex<double> *Dk_x,
-    std::complex<double> *Dk_y,
-    std::complex<double> *Dk_z,
-    int hk_ld,
-    const TD_MovingGauge::HybridPhase *hybrid) const;
-
-template void TD_MovingGauge::get_P_k<std::complex<double>>(
-    const UnitCell *ucell,
-    const ModuleBase::Vector3<double> &kvec_d,
-    std::complex<double> *P_k,
-    std::size_t matrix_size,
-    int hk_ld,
-    const TD_MovingGauge::HybridPhase *hybrid) const;
 
 } // namespace module_rt

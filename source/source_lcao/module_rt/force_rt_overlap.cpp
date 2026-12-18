@@ -22,8 +22,6 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
     assert(nlocal >= 0);
 
     TD_info* td_info = &td_state;
-    // get dS/dR_{x,y,z}
-    std::vector<hamilt::HContainer<double>*> dsxr = td_info->get_grad_overlap();
     // allocate matrix
     const std::size_t nloc = layout.size();
     const int nrow = layout.nrloc();
@@ -151,9 +149,10 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
             ModuleBase::GlobalFunc::ZEROS(dsxk.data(), nloc);
             ModuleBase::GlobalFunc::ZEROS(pdsxk.data(), nloc);
             ModuleBase::GlobalFunc::ZEROS(tmp3.data(), nloc);
-            module_rt::folding_HR_td(*dsxr[dir], dsxk.data(), kv.kvec_d[ik], td_info->endpoint_A(), td_info->get_phase_hybrid(), nrow, 1);
+            const hamilt::HContainer<double>& gradient = td_info->get_grad_overlap(dir);
+            module_rt::folding_HR_td(gradient, dsxk.data(), kv.kvec_d[ik], td_info->endpoint_A(), td_info->get_phase_hybrid(), nrow, 1);
             const ModuleBase::Vector3<double> electric_field_ry = td_info->field().efield_ha() * 2.0;
-            module_rt::folding_partial_dot(*dsxr[dir],
+            module_rt::folding_partial_dot(gradient,
                                            pdsxk.data(),
                                            kv.kvec_d[ik],
                                            nrow,

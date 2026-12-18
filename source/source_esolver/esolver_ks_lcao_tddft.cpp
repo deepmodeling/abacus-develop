@@ -184,7 +184,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     td_p->initialize_phase_hybrid(ucell, hamilt_lcao->getHR());
     // Refresh existing entries too: phase initialization updates geometry but only creates missing keys.
     td_p->update_field();
-    td_p->calculate_grad_overlap(ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
     // Geometry and half-step velocities are fixed throughout the electronic iterations.
     if (td_mg_)
     {
@@ -195,6 +194,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         {
             td_p->initialize_phase_hybrid(ucell, sr);
         }
+    }
+    else if (this->inp_->td_stype == 2)
+    {
+        // Without moving-basis propagation, the hybrid overlap force needs its own gradients.
+        td_p->calculate_grad_overlap(ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
     }
 
     if (this->inp_->td_stype == 2)

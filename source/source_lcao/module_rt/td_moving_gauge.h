@@ -46,31 +46,18 @@ class TD_MovingGauge
         TwoCenterIntegrator *intor,
         bool need_force);
 
-    /**
-     * @brief Accumulate Fourier-transformed derivatives in column-major D(k) matrices.
-     * @param hk_ld Leading dimension, equal to the local row count.
-     * @note Zero the output matrices before computing a fresh transform.
-     */
-    template <typename TK>
-    void get_D_k(
-        int iat,
-        const ModuleBase::Vector3<double> &kvec_d,
-        TK *Dk_x,
-        TK *Dk_y,
-        TK *Dk_z,
-        int hk_ld,
-        const HybridPhase *hybrid) const;
+    /// All ket derivatives in one direction, also used by the hybrid overlap force.
+    const hamilt::HContainer<double> &gradient(int dir) const { return *dr_[dir]; }
 
     /**
      * @brief Accumulate the moving spatial gauge correction in P_k.
      * Uses UnitCell velocities in Hartree atomic units and returns the correction
      * in Rydberg units through P_k, including the factor of two in the conversion.
      */
-    template <typename TK>
     void get_P_k(
         const UnitCell *ucell,
         const ModuleBase::Vector3<double> &kvec_d,
-        TK *P_k,
+        std::complex<double> *P_k,
         std::size_t matrix_size,
         int hk_ld,
         const HybridPhase *hybrid) const;
@@ -87,13 +74,21 @@ class TD_MovingGauge
         ModuleBase::matrix &force) const;
 
   private:
-    int nat_ = 0;
+    using FoldedGradients = std::array<std::vector<std::complex<double>>, 3>;
+    void fold_connection(const UnitCell &ucell,
+                         const ModuleBase::Vector3<double> &kvec_d,
+                         const HybridPhase *hybrid,
+                         std::size_t size,
+                         int ld,
+                         FoldedGradients &gradients,
+                         std::complex<double> *P_k) const;
 
-    std::vector<std::unique_ptr<hamilt::HContainer<double>>> dr_x_;
-    std::vector<std::unique_ptr<hamilt::HContainer<double>>> dr_y_;
-    std::vector<std::unique_ptr<hamilt::HContainer<double>>> dr_z_;
-    // The ket atom labels the force; the bra velocity contracts the Hessian.
-    std::array<std::vector<std::unique_ptr<hamilt::HContainer<double>>>, 3> cr_;
+    // One common sparse topology per direction. Each local column belongs to
+    // exactly one ket atom, including all periodic images of that atom.
+    std::vector<int> column_atom_;
+    std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> dr_;
+    // The bra velocity contracts the Hessian. Only allocated for forces.
+    std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> cr_;
 };
 
 } // namespace module_rt

@@ -169,5 +169,59 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
             }
         }
     }
+
+    // Two s orbitals per atom distribute columns of the same atom over ranks.
+    // At unit overlap the BB trace is real for this two-centre topology.
+    // Off-diagonal imaginary DMK elements select two independent C contributions.
+    const ModuleBase::Element_Basis_Index::Range two_s = {{{2, 1}}};
+    const BasisFlattenedIndexing multi(ModuleBase::Element_Basis_Index::construct_index(two_s), {0, 0}, 1);
+    Parallel_Blkcyclic distributed;
+    ASSERT_EQ(distributed.init(4, 4, 1, world.communicator(), false), 0);
+    hamilt::HContainer<double> pairs(multi, distributed, nullptr);
+    pairs.insert_pair(0, 1);
+    pairs.insert_pair(1, 0);
+    gauge.init_DR(&pairs, &cell, multi, distributed, &integrator, true);
+    const int ld = distributed.nrloc();
+    std::vector<Complex> identity(distributed.size());
+    std::vector<Complex> density(distributed.size());
+    std::vector<Complex> connection(distributed.size());
+    gauge.get_P_k(&cell, gamma, connection.data(), connection.size(), ld, nullptr);
+    double sum = 0.0;
+    for (int orbital = 0; orbital < 2; ++orbital)
+    {
+        integrator.calculate(0, 0, orbital, 0, 0, 0, orbital, 0, atoms[0].tau[1], nullptr, gradient, hessian);
+        const double weight = eta / (orbital + 1);
+        EXPECT_GT(std::abs(hessian[0]), 1e-6);
+        sum += weight * hessian[0];
+        for (int iat = 0; iat < 2; ++iat)
+        {
+            const int global_col = 2 * iat + orbital;
+            const int col = distributed.icloc(global_col);
+            if (col < 0)
+            {
+                continue;
+            }
+            const int diag = distributed.irloc(global_col);
+            if (diag >= 0)
+            {
+                identity[diag + col * ld] = 1.0;
+                density[diag + col * ld] = 1.0;
+            }
+            const int row = distributed.irloc(2 * (1 - iat) + orbital);
+            if (row >= 0)
+            {
+                const double sign = iat == 1 ? 1.0 : -1.0;
+                const int index = row + col * ld;
+                density[index] = Complex(0, sign * weight);
+                const double vx = atoms[0].vel[iat].x;
+                EXPECT_NEAR(connection[index].imag(), -2.0 * vx * sign * gradient[0], 1e-12);
+            }
+        }
+    }
+    ModuleBase::matrix combined(2, 3);
+    gauge.add_force_k(cell, gamma, distributed, identity.data(), density.data(), nullptr, combined);
+    world.sum(combined.c, 6);
+    EXPECT_NEAR(combined(0, 0), -0.3 * 4.0 * sum, 1e-11);
+    EXPECT_NEAR(combined(1, 0), -0.7 * 4.0 * sum, 1e-11);
 }
 } // namespace

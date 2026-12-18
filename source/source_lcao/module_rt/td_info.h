@@ -78,10 +78,8 @@ class TD_info
                                 const Grid_Driver& GridD,
                                 const std::vector<double>& orb_cutoff,
                                 const TwoCenterIntegrator* intor);
-    std::vector<hamilt::HContainer<double>*> get_grad_overlap() const
-    {
-        return this->grad_overlap;
-    }
+    /// Reuse the solver's moving-basis gradients when available.
+    const hamilt::HContainer<double>& get_grad_overlap(int dir) const;
     // set velocity HR.
     void set_velocity_HR(hamilt::HContainer<std::complex<double>>* HR)
     {
