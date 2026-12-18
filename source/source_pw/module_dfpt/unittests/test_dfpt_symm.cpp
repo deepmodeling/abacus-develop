@@ -7,8 +7,6 @@
 
 #include "gtest/gtest.h"
 
-#include <map>
-
 #include <algorithm>
 #include <cmath>
 #include <iomanip>

@@ -255,28 +255,23 @@ TEST(DFPTGammaMatrix, ThreeAtomCycleKeepsTheForwardModeAction)
 
 TEST(DFPTGammaMatrix, TimeReversalOnlyPreservesOrbitAndSelfPointWeights)
 {
-    const std::complex<double> representatives[3][3] = {
-        {{1, 0}, {-2, 0}, {3, 0}}, {{1, 2}, {-3, 1}, {2, -1}}, {{-2, 1}, {1, -1}, {4, 2}}};
-    const int orbit_sizes[3] = {1, 2, 4};
+    // Gamma is self-paired. The representative k carries both k and -k.
+    const double gamma[3] = {1, -2, 3};
+    const std::complex<double> k[3] = {{1, 2}, {-3, 1}, {2, -1}};
     ModuleBase::ComplexMatrix reduced(3, 3, true);
     ModuleBase::ComplexMatrix full(3, 3, true);
-    for (int orbit = 0; orbit < 3; ++orbit)
+    for (int row = 0; row < 3; ++row)
     {
-        const double weight = orbit_sizes[orbit] / 7.0;
-        for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
         {
-            for (int col = 0; col < 3; ++col)
-            {
-                const std::complex<double> value = representatives[orbit][row] * std::conj(representatives[orbit][col]);
-                reduced(row, col) += weight * value;
-                for (int member = 0; member < orbit_sizes[orbit]; ++member)
-                {
-                    const std::complex<double> partner = member % 2 == 0 ? value : std::conj(value);
-                    full(row, col) += partner / 7.0;
-                }
-            }
+            const double self = gamma[row] * gamma[col];
+            const std::complex<double> k_term = k[row] * std::conj(k[col]);
+            reduced(row, col) = (self + 2.0 * k_term) / 3.0;
+            full(row, col) = (self + k_term + std::conj(k_term)) / 3.0;
         }
     }
+    ASSERT_NE(reduced(0, 1).imag(), 0.0);
+
     std::vector<ModuleDFPT::ModeOpImage> identity(1);
     identity[0].image_atom = {0};
     ModuleDFPT::reconstruct_gamma_matrix(identity, reduced);
