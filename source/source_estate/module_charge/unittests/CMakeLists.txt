@@ -46,11 +46,6 @@ if(ENABLE_MPI)
     SOURCES test_chg_uspp.cpp ../chg_uspp.cpp)
 
   addtest(
-    TARGET MODULE_CHARGE_dmr
-    LIBS base device
-    SOURCES test_chg_dmr.cpp ../chg_dmr.cpp)
-
-  addtest(
     TARGET MODULE_CHARGE_precond
     LIBS base device planewave_serial
     SOURCES test_chg_precond.cpp ../chg_precond.cpp)
@@ -73,7 +68,6 @@ if(ENABLE_MPI)
             ../../../source_cell/magnetism.cpp
             ../chg_mix.cpp
             ../chg_mix_rho.cpp
-            ../chg_dmr.cpp
             ../chg_drho.cpp
             ../chg_drho_inner.cpp
             ../chg_precond.cpp
@@ -88,7 +82,6 @@ if(ENABLE_MPI)
     SOURCES test_chg_mix.cpp
             ../chg_mix.cpp
             ../chg_mix_rho.cpp
-            ../chg_dmr.cpp
             ../chg_drho.cpp
             ../chg_drho_inner.cpp
             ../chg_precond.cpp
@@ -125,15 +118,15 @@ if(ENABLE_MPI)
             ../chg_tools.cpp)
 
   # MODULE_CHARGE_routine is temporarily disabled: chg_routine.cpp couples to
-  # heavy external symbols (Plus_U_Base from source_pw/module_pwdft, elecstate
-  # ::update_pot / ElecState::cal_energies) whose transitive dependencies are
+  # heavy external symbols (elecstate::update_pot / ElecState::cal_energies)
+  # whose transitive dependencies are
   # hard to satisfy in this test; chg_mix_rho.cpp also calls
   # module_charge::detail::mix_tau_recip so chg_tau.cpp must be linked too.
   # TODO: untangle this deep coupling later before re-enabling.
   # AddTest(
   #   TARGET MODULE_CHARGE_routine
   #   LIBS parameter base psi device planewave_serial cell_info
-  #   SOURCES test_chg_routine.cpp ../chg_routine.cpp ../chg_dmr.cpp ../charge.cpp ../chg_tools.cpp
+  #   SOURCES test_chg_routine.cpp ../chg_routine.cpp ../charge.cpp ../chg_tools.cpp
   #   ../chg_mix.cpp ../chg_mix_rho.cpp ../chg_drho.cpp ../chg_drho_inner.cpp ../chg_precond.cpp ../chg_uspp.cpp
   # )
 

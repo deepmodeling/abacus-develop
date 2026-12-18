@@ -11,6 +11,9 @@ class Plus_U_Base; // mohan add 2025-11-06
 namespace DFTU_BASE
 {
 
+/// Initialize occupation history after charge mixing is initialized for an SCF pass.
+void prepare_mixing_dftu_pw(int iter, Plus_U_Base &dftu, Charge_Mixing &chgmix);
+
 void iter_init_dftu_pw(
     const int iter,
     const int istep,

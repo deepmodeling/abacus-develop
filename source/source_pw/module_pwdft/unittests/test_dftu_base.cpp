@@ -1,4 +1,5 @@
 #include "dftu_base_test_fixture.h"
+#include "source_base/constants.h"
 #include "source_cell/atom_spec.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_pw/module_pwdft/dftu_pw_tools.h"
@@ -162,6 +163,118 @@ TEST_F(DFTUBaseTest, InitBaseSeedsURampingState)
     EXPECT_FALSE(dftu.u_converged());
 }
 
+// PW can restart charge mixing while DeltaSpin still blocks U advancement.
+// LCAO and unconstrained PW use the same stage interface with permission true.
+TEST_F(DFTUBaseTest, URampingStageSeparatesRestartPermissionAndActualAdvance)
+{
+    Plus_U_Base dftu;
+    const std::vector<int> channels = {2};
+    const std::vector<double> target = {0.005};
+    dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
+                   target, 0.002, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
+    std::ostringstream notice;
+    EXPECT_FALSE(dftu.u_converged());
+
+    const Plus_U_Base::URampingStatus blocked = dftu.update_uramping_stage(true, false, notice);
+    EXPECT_TRUE(blocked.active);
+    EXPECT_FALSE(blocked.advanced);
+    EXPECT_FALSE(blocked.at_target);
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
+    EXPECT_TRUE(notice.str().empty());
+
+    const Plus_U_Base::URampingStatus ordinary = dftu.update_uramping_stage(false, true, notice);
+    EXPECT_TRUE(ordinary.active);
+    EXPECT_FALSE(ordinary.advanced);
+    EXPECT_FALSE(ordinary.at_target);
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
+    EXPECT_TRUE(notice.str().empty());
+
+    const Plus_U_Base::URampingStatus first = dftu.update_uramping_stage(true, true, notice);
+    EXPECT_TRUE(first.advanced);
+    EXPECT_FALSE(first.at_target);
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.002);
+    const std::string first_notice = notice.str();
+    EXPECT_NE(first_notice.find(" U-Ramping! Current U = "), std::string::npos);
+
+    const Plus_U_Base::URampingStatus paused = dftu.update_uramping_stage(true, false, notice);
+    EXPECT_FALSE(paused.advanced);
+    EXPECT_FALSE(paused.at_target);
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.002);
+    EXPECT_EQ(notice.str(), first_notice);
+
+    const Plus_U_Base::URampingStatus second = dftu.update_uramping_stage(true, true, notice);
+    EXPECT_TRUE(second.advanced);
+    EXPECT_FALSE(second.at_target);
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.004);
+    EXPECT_FALSE(dftu.u_converged());
+    const Plus_U_Base::URampingStatus final = dftu.update_uramping_stage(true, true, notice);
+    EXPECT_TRUE(final.advanced);
+    EXPECT_TRUE(final.at_target);
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
+    EXPECT_TRUE(dftu.u_converged());
+    const Plus_U_Base::URampingStatus unchanged = dftu.update_uramping_stage(true, true, notice);
+    EXPECT_FALSE(unchanged.advanced);
+    EXPECT_TRUE(unchanged.at_target);
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
+}
+
+TEST_F(DFTUBaseTest, PrepareURampingPrintsActualPassStateAndReportsRearming)
+{
+    Plus_U_Base dftu;
+    const std::vector<int> channels = {2};
+    const double target_u = 5.0 / ModuleBase::Ry_to_eV;
+    const double increment = 2.0 / ModuleBase::Ry_to_eV;
+    const std::vector<double> target = {target_u};
+    dftu.init_base(
+        ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu", target, increment, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
+    std::ostringstream notice;
+    EXPECT_FALSE(dftu.prepare_uramping(1, false, true, notice));
+    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 0  eV \n");
+    EXPECT_FALSE(dftu.prepare_uramping(2, false, true, notice));
+    EXPECT_TRUE(dftu.prepare_uramping(3, true, false, notice)); // DeltaSpin blocks U, not rearming.
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
+    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 0  eV \n");
+    EXPECT_TRUE(dftu.prepare_uramping(4, true, true, notice));
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), increment);
+    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 0  eV \n U-Ramping! Current U = 2  eV \n");
+
+    notice.str("");
+    EXPECT_FALSE(dftu.prepare_uramping(1, false, true, notice)); // New SCF pass retains actual U.
+    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 2  eV \n");
+    EXPECT_TRUE(dftu.prepare_uramping(2, true, true, notice));
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 2.0 * increment);
+    EXPECT_FALSE(dftu.prepare_uramping(3, true, true, notice)); // Clamp and stop rearming at target.
+    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), target_u);
+    EXPECT_TRUE(dftu.u_converged());
+    EXPECT_EQ(
+        notice.str(),
+        " U-Ramping! Current U = 2  eV \n U-Ramping! Current U = 4  eV \n U-Ramping! Current U = 5  eV \n");
+    notice.str("");
+    EXPECT_FALSE(dftu.prepare_uramping(1, false, true, notice));
+    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 5  eV \n");
+}
+
+TEST_F(DFTUBaseTest, DisabledURampingStageNeverUpdatesOrPrints)
+{
+    const std::vector<int> channels = {2};
+    const std::vector<double> target = {0.005};
+    for (const double increment : {0.0, -1.0})
+    {
+        Plus_U_Base dftu;
+        dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
+                       target, increment, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
+        std::ostringstream notice;
+        EXPECT_FALSE(dftu.prepare_uramping(1, true, true, notice));
+        dftu.write_uramping(notice);
+        const Plus_U_Base::URampingStatus status = dftu.update_uramping_stage(true, true, notice);
+        EXPECT_FALSE(status.active);
+        EXPECT_FALSE(status.advanced);
+        EXPECT_TRUE(status.at_target);
+        EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
+        EXPECT_TRUE(notice.str().empty());
+    }
+}
+
 /// init_base owns the flat potential offsets used by PW and the occupation
 /// mixer. Check the real layout for unequal orbital sizes and all spin modes.
 TEST_F(DFTUBaseTest, InitBaseComputesMixedOrbitalOffsetsForSpinModes)
@@ -209,6 +322,44 @@ TEST_F(DFTUBaseTest, InitBaseComputesMixedOrbitalOffsetsForSpinModes)
         EXPECT_EQ(index[1], second_offset);
         EXPECT_EQ(index[2], third_offset);
         EXPECT_EQ(dftu.get_uterm_mat().size(), static_cast<size_t>(total_size));
+    }
+}
+
+/// Charge-file initialization must neither require nor inspect an occupation file.
+TEST_F(DFTUBaseTest, InitOccMatZeroIgnoresChargeFileAndOccupationFiles)
+{
+    DFTUTestDirectory temp_dir;
+    const std::string dir = temp_dir.path();
+    const std::vector<int> l_channel = {2};
+    const std::vector<double> hubbard_u = {4.0};
+    for (const bool existing_file : {false, true})
+    {
+        if (existing_file)
+        {
+            const std::string filename = temp_dir.file("occ_mat.txt");
+            std::ofstream output(filename);
+            ASSERT_TRUE(output.is_open());
+            output << "An occupation file that must never be parsed.\n";
+        }
+        for (const int nspin : {1, 2, 4})
+        {
+            const int npol = nspin == 4 ? 2 : 1;
+            Plus_U_Base dftu;
+            dftu.init_base(
+                ucell, npol, nspin, l_channel, false, 0.5, dir, "", "file", "cpu", hubbard_u, 0.0, 0, 1,
+                DFTU_BASE::SOC_LAYOUT_PAULI);
+            EXPECT_FALSE(dftu.is_occmat_ready());
+            ASSERT_TRUE(dftu.has_occ_mixer());
+            dftu.occ_mixer().collect(dftu.occmat());
+            for (const double value : dftu.occ_mixer().uom())
+            {
+                EXPECT_DOUBLE_EQ(value, 0.0);
+            }
+            for (const double value : dftu.occ_mixer().uom_save())
+            {
+                EXPECT_DOUBLE_EQ(value, 0.0);
+            }
+        }
     }
 }
 
@@ -272,10 +423,16 @@ TEST_F(DFTUBaseTest, InitOccMat1BuildsPotentialFromFile)
         hubbard_u,
         0.0, // uramping
         1,   // init_occ_mat
-        0,   // mixing_dftu
+        1,   // mixing_dftu
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());
+    ASSERT_TRUE(dftu.has_occ_mixer());
+    std::vector<double> saved(dftu.occ_mixer().flat_size());
+    dftu.occmat().write_save_to_flat(ucell, l_channel, dftu.get_uterm_mat_index(), saved);
+    EXPECT_EQ(saved, dftu.occ_mixer().uom_save());
+    dftu.occ_mixer().collect(dftu.occmat());
+    EXPECT_EQ(saved, dftu.occ_mixer().uom());
     EXPECT_NEAR(dftu.occmat().get(0, 2, 0, 0, 0), occ_up, 1e-12);
     EXPECT_NEAR(dftu.occmat().get(0, 2, 1, 4, 4), occ_dn, 1e-12);
 
@@ -382,7 +539,7 @@ TEST_F(DFTUBaseTest, InitOccMat2BuildsPotentialFromFileAndIsStable)
         hubbard_u,
         0.0, // uramping
         2,   // init_occ_mat — mode 2: fixed matrix
-        0,   // mixing_dftu
+        1,   // mixing_dftu
         DFTU_BASE::SOC_LAYOUT_PAULI);
 
     ASSERT_TRUE(dftu.is_occmat_ready());

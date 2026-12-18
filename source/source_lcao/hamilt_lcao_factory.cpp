@@ -51,14 +51,26 @@ void add_dftu_op(Operator<TK>*& ops,
     if (inp.dft_plus_u == 1)
     {
         // radius-adjustable localized projections (with onsite_radius)
-        plus_u = new DFTU_onsite<OperatorLCAO<TK, TR>>(hsk,
+        DFTU_onsite<OperatorLCAO<TK, TR>>* onsite = new DFTU_onsite<OperatorLCAO<TK, TR>>(hsk,
                                                 kv->kvec_d, hR,
                                                 ucell, &grid_d,
                                                 two_center_bundle.overlap_orb_onsite.get(),
                                                 orb.cutoffs(), p_dftu,
                                                 inp.nspin, inp.onsite_radius, DM_in,
                                                 inp.dftu_dc, inp.dftu_alpha);
-        static_cast<DFTU_onsite<OperatorLCAO<TK, TR>>*>(plus_u)->set_kv(kv);
+        onsite->set_kv(kv);
+        if (inp.mixing_dftu)
+        {
+            const int occupation_spins = inp.nspin == 2 ? 2 : 1;
+            const std::size_t blocks = ucell.nat * occupation_spins;
+            if (p_dftu->onsite_occ_initialized().size() != blocks)
+            {
+                ModuleBase::WARNING_QUIT("add_dftu_op", "Onsite occupation mixing flags are not initialized");
+            }
+            onsite->set_occupation_linear_mixing(inp.mixing_beta,
+                                                p_dftu->onsite_occ_initialized());
+        }
+        plus_u = onsite;
     }
     else if (inp.dft_plus_u == 2)
     {

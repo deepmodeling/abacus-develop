@@ -1,5 +1,5 @@
-#ifndef CHG_DMR_H
-#define CHG_DMR_H
+#ifndef DMR_MIXING_H
+#define DMR_MIXING_H
 
 // Stateless real-space density-matrix (DMR) mixing kernels extracted from
 // Charge_Mixing. The mixing history (Mixing_Data) and the Mixing strategy
@@ -11,7 +11,7 @@
 
 #include <vector>
 
-#include "chg_mix_cfg.h"
+#include "source_estate/module_charge/chg_mix_cfg.h"
 
 namespace Base_Mixing
 {
@@ -19,7 +19,7 @@ class Mixing;
 class Mixing_Data;
 } // namespace Base_Mixing
 
-namespace module_charge
+namespace module_dm
 {
 
 /**
@@ -63,6 +63,6 @@ void mix_dmr(const std::vector<double*>& dmr_out,
              Base_Mixing::Mixing_Data& mdata,
              const MixingConfig& cfg);
 
-} // namespace module_charge
+} // namespace module_dm
 
-#endif // CHG_DMR_H
+#endif // DMR_MIXING_H

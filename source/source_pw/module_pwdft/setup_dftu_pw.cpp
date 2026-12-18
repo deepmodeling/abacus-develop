@@ -6,6 +6,14 @@
 namespace DFTU_BASE
 {
 
+void prepare_mixing_dftu_pw(const int iter, Plus_U_Base &dftu, Charge_Mixing &chgmix)
+{
+    if (iter == 1 && dftu.has_occ_mixer())
+    {
+        dftu.occ_mixer().allocate_mixing_history(chgmix.get_mixing(), chgmix.get_uom_mdata());
+    }
+}
+
 void iter_init_dftu_pw(
     const int iter,
     const int istep,
