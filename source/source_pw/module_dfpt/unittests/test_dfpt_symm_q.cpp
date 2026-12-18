@@ -1,3 +1,4 @@
+#include "dfpt_diamond.h"
 #include "source_base/constants.h"
 #include "source_pw/module_dfpt/dfpt_symm_q.h"
 
@@ -11,47 +12,6 @@
 namespace
 {
 typedef std::vector<std::vector<std::complex<double>>> Modes;
-
-bool integer_vector(const ModuleBase::Vector3<double> &value)
-{
-    return std::abs(value.x - std::round(value.x)) < 1e-10 && std::abs(value.y - std::round(value.y)) < 1e-10 &&
-           std::abs(value.z - std::round(value.z)) < 1e-10;
-}
-
-std::vector<ModuleDFPT::ModeOpImage> diamond_group(const ModuleBase::Matrix3 &lat)
-{
-    const ModuleBase::Matrix3 inverse = lat.Inverse();
-    const ModuleBase::Vector3<double> tau(0.25, 0.25, 0.25);
-    const int permutations[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {1, 0, 2}, {2, 1, 0}};
-    std::vector<ModuleBase::Matrix3> direct;
-    std::vector<ModuleBase::Vector3<double>> translations;
-    std::vector<std::vector<int>> images;
-    for (int p = 0; p < 6; ++p)
-    {
-        for (int signs = 0; signs < 8; ++signs)
-        {
-            double entries[9] = {};
-            for (int row = 0; row < 3; ++row)
-            {
-                entries[3 * row + permutations[p][row]] = signs & (1 << row) ? -1.0 : 1.0;
-            }
-            const ModuleBase::Matrix3 rotation(
-                entries[0], entries[1], entries[2], entries[3], entries[4], entries[5], entries[6], entries[7],
-                entries[8]);
-            const ModuleBase::Matrix3 operation = lat * rotation.Transpose() * inverse;
-            const ModuleBase::Vector3<double> difference = tau * operation - tau;
-            const bool fixed = integer_vector(difference);
-            direct.push_back(operation);
-            const ModuleBase::Vector3<double> translation = fixed ? ModuleBase::Vector3<double>() : tau;
-            translations.push_back(translation);
-            const std::vector<int> permutation = fixed ? std::vector<int>{0, 1} : std::vector<int>{1, 0};
-            images.push_back(permutation);
-        }
-    }
-    const int nops = static_cast<int>(direct.size());
-    const int nat = 2;
-    return ModuleDFPT::build_mode_images(lat, direct.data(), translations.data(), images, nops, nat);
-}
 
 std::vector<ModuleBase::Vector3<int>> harmonics(const ModuleBase::Matrix3 &lat, const ModuleBase::Vector3<double> &q)
 {
@@ -122,19 +82,18 @@ void expect_same(const Modes &left, const Modes &right)
 
 TEST(DFPTQSymmetry, DiamondBoundaryGaussianOracleAndIdempotence)
 {
-    const ModuleBase::Matrix3 lat(0, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 0);
-    const std::vector<ModuleDFPT::ModeOpImage> group = diamond_group(lat);
-    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {0.25, 0.25, 0.25}};
-    const std::vector<ModuleBase::Vector3<double>> qpoints = {{0.5, 0, 0}, {0, 0.5, 0.5}, {0.173, 0.277, 0.311}};
+    const dfpt_test::Diamond diamond;
+    const std::vector<ModuleDFPT::ModeOpImage> group = diamond.mode_images();
     ASSERT_EQ(group.size(), 48u);
+    const std::vector<ModuleBase::Vector3<double>> qpoints = {{0.5, 0, 0}, {0, 0.5, 0.5}, {0.173, 0.277, 0.311}};
     for (const ModuleBase::Vector3<double> &q : qpoints)
     {
-        std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
-        const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
+        std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, diamond.positions, q);
+        const std::vector<ModuleBase::Vector3<int>> millers = harmonics(diamond.lattice, q);
         ASSERT_FALSE(ops.empty());
         const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, millers);
         ASSERT_TRUE(closed);
-        const Modes exact = gaussian_derivatives(lat, q, positions, millers);
+        const Modes exact = gaussian_derivatives(diamond.lattice, q, diamond.positions, millers);
         Modes projected;
         ModuleDFPT::project_q_drho_modes(exact, ops, projected);
         expect_same(exact, projected);
@@ -257,18 +216,19 @@ TEST(DFPTQSymmetry, BilinearKeepsComplexCrossBlocksAndBothAtomPhases)
 
 TEST(DFPTQSymmetry, MissingHarmonicsAndInvalidAtomImagesAreRejected)
 {
-    const ModuleBase::Matrix3 lat(0, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 0);
-    const std::vector<ModuleDFPT::ModeOpImage> group = diamond_group(lat);
-    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {0.25, 0.25, 0.25}};
+    const dfpt_test::Diamond diamond;
+    const std::vector<ModuleDFPT::ModeOpImage> group = diamond.mode_images();
+    ASSERT_EQ(group.size(), 48u);
     const ModuleBase::Vector3<double> q(0.5, 0, 0);
-    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, positions, q);
+    std::vector<ModuleDFPT::QModeOp> ops = ModuleDFPT::build_q_mode_images(group, diamond.positions, q);
+    ASSERT_EQ(ops.size(), 12u);
     const std::vector<ModuleBase::Vector3<int>> incomplete = {{0, 0, 0}};
     const bool closed = ModuleDFPT::build_q_harmonic_maps(ops, q, incomplete);
     EXPECT_FALSE(closed);
     std::vector<ModuleDFPT::ModeOpImage> invalid(1, group[0]);
     invalid[0].image_atom = {0, 0};
     const ModuleBase::Vector3<double> gamma;
-    const std::vector<ModuleDFPT::QModeOp> bad = ModuleDFPT::build_q_mode_images(invalid, positions, gamma);
+    const std::vector<ModuleDFPT::QModeOp> bad = ModuleDFPT::build_q_mode_images(invalid, diamond.positions, gamma);
     EXPECT_TRUE(bad.empty());
 }
 

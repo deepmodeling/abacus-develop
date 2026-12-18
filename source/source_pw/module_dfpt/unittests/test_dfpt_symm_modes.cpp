@@ -1,21 +1,16 @@
-// Atom-image mapping and Gamma matrix-completion tests, split from
-// test_dfpt_symm.cpp to keep every file under 500 lines. These suites
-// exercise build_mode_images and the Gamma bilinear completion in
-// module_dfpt/dfpt_symm.cpp.
-#include "source_basis/module_pw/pw_basis.h"
-#include "source_cell/module_symmetry/symmetry.h"
-#include "source_pw/module_dfpt/dfpt_symm.h"
-
+#include "dfpt_diamond.h"
+#include "source_base/complexmatrix.h"
 #include "source_base/constants.h"
 #include "source_base/matrix3.h"
+#include "source_base/vector3.h"
+#include "source_pw/module_dfpt/dfpt_symm.h"
 
 #include "gtest/gtest.h"
 
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
+#include <complex>
 #include <numeric>
-#include <sstream>
 #include <vector>
 
 namespace
@@ -31,18 +26,13 @@ bool lattice_translation(const ModuleBase::Vector3<double> &value)
 
 } // namespace
 
-TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
+// Each signed Cartesian permutation fixes both sites or exchanges them
+// after a translation by the second site's fractional position.
+std::vector<ModuleDFPT::ModeOpImage> dfpt_test::Diamond::mode_images() const
 {
-    // Independent oracle: translate a spherical Gaussian at each diamond
-    // site and differentiate its Fourier coefficients with respect to a
-    // CARTESIAN atomic displacement. This exercises the production row
-    // convention x' = x*S+t on a nonorthogonal lattice, all atom swaps,
-    // fractional translations and non-self-inverse rotations together.
-    const ModuleBase::Matrix3 lat(0.0, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0);
-    const ModuleBase::Matrix3 inv_lat = lat.Inverse();
-    const ModuleBase::Matrix3 reciprocal = inv_lat.Transpose();
-    const ModuleBase::Vector3<double> tau(0.25, 0.25, 0.25);
-    const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
+    const ModuleBase::Matrix3 inv_lat = lattice.Inverse();
+    const ModuleBase::Vector3<double> &zero = positions[0];
+    const ModuleBase::Vector3<double> &tau = positions[1];
     const int permutations[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
     std::vector<ModuleBase::Matrix3> rotations;
     std::vector<ModuleBase::Vector3<double>> translations;
@@ -59,7 +49,7 @@ TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
             const ModuleBase::Matrix3 cart(
                 entries[0], entries[1], entries[2], entries[3], entries[4], entries[5], entries[6], entries[7],
                 entries[8]);
-            const ModuleBase::Matrix3 direct = lat * cart.Transpose() * inv_lat;
+            const ModuleBase::Matrix3 direct = lattice * cart.Transpose() * inv_lat;
             const ModuleBase::Vector3<double> rotated_tau = tau * direct;
             const ModuleBase::Vector3<double> first_difference = rotated_tau - tau;
             const bool preserves_atoms = lattice_translation(first_difference);
@@ -75,9 +65,22 @@ TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
         }
     }
     const int nops = static_cast<int>(rotations.size());
-    const int nat = 2;
-    const std::vector<ModuleDFPT::ModeOpImage> ops =
-        ModuleDFPT::build_mode_images(lat, rotations.data(), translations.data(), atom_images, nops, nat);
+    const int nat = static_cast<int>(positions.size());
+    return ModuleDFPT::build_mode_images(lattice, rotations.data(), translations.data(), atom_images, nops, nat);
+}
+
+TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
+{
+    // Independent oracle: translate a spherical Gaussian at each diamond
+    // site and differentiate its Fourier coefficients with respect to a
+    // CARTESIAN atomic displacement. This exercises the production row
+    // convention x' = x*S+t on a nonorthogonal lattice, all atom swaps,
+    // fractional translations and non-self-inverse rotations together.
+    const dfpt_test::Diamond diamond;
+    const ModuleBase::Matrix3 reciprocal = diamond.lattice.Inverse().Transpose();
+    const ModuleBase::Vector3<double> &tau = diamond.positions[1];
+    const int nat = static_cast<int>(diamond.positions.size());
+    const std::vector<ModuleDFPT::ModeOpImage> ops = diamond.mode_images();
     ASSERT_EQ(ops.size(), 48u);
     const int n = 9;
     const int ngrid = n * n * n;
