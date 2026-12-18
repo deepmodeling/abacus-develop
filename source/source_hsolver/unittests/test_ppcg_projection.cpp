@@ -37,29 +37,20 @@ class DiagoPPCGProjectionTest : public ::testing::Test
         solver.hp_.assign(ld, T(0));
         solver.sp_.assign(ld, T(0));
         DiagoPPCG<T, base_device::DEVICE_CPU>::SmallSubspace subspace;
-        subspace.psi_l.assign(ld, T(0));
-        subspace.w_l.assign(ld, T(0));
-        subspace.p_l.assign(ld, T(0));
-        subspace.psi_l[0] = T(1);
-        subspace.w_l[1] = T(1);
-        subspace.w_l[2] = T(perturbation);
-        subspace.p_l[1] = T(1);
+        const int basis_size = ld * blocks;
+        subspace.basis.assign(basis_size, T(0));
+        subspace.basis[0] = T(1);
+        subspace.basis[ld + 1] = T(1);
+        subspace.basis[ld + 2] = T(perturbation);
+        subspace.basis[2 * ld + 1] = T(1);
         const ppcg_test::CallbackHSOperator<T>::Function h_op = [&](const T *in, T *out, int leading, int count)
         { dense_h_multiply(h.data(), dimension, in, out, leading, count); };
         const ppcg_test::CallbackHSOperator<T>::Function s_op = [&](const T *in, T *out, int leading, int count)
         { dense_h_multiply(s.data(), dimension, in, out, leading, count); };
-        subspace.hpsi_l.assign(ld, T(0));
-        subspace.spsi_l.assign(ld, T(0));
-        subspace.hw_l.assign(ld, T(0));
-        subspace.sw_l.assign(ld, T(0));
-        subspace.hp_l.assign(ld, T(0));
-        subspace.sp_l.assign(ld, T(0));
-        h_op(subspace.psi_l.data(), subspace.hpsi_l.data(), ld, bands);
-        s_op(subspace.psi_l.data(), subspace.spsi_l.data(), ld, bands);
-        h_op(subspace.w_l.data(), subspace.hw_l.data(), ld, bands);
-        s_op(subspace.w_l.data(), subspace.sw_l.data(), ld, bands);
-        h_op(subspace.p_l.data(), subspace.hp_l.data(), ld, bands);
-        s_op(subspace.p_l.data(), subspace.sp_l.data(), ld, bands);
+        subspace.hbasis.assign(basis_size, T(0));
+        subspace.sbasis.assign(basis_size, T(0));
+        h_op(subspace.basis.data(), subspace.hbasis.data(), ld, blocks);
+        s_op(subspace.basis.data(), subspace.sbasis.data(), ld, blocks);
         // W and P nearly cancel when forming the new direction. The result
         // is already transverse to X, so projection cancellation cannot detect it.
         subspace.k.assign(blocks * blocks, T(0));
@@ -69,7 +60,7 @@ class DiagoPPCGProjectionTest : public ::testing::Test
         const std::vector<int> columns(1, 0);
         const ppcg_test::CallbackHSOperator<T> op(h_op, s_op);
         std::vector<T> x(ld, T(0));
-        solver.update_one_block(op, x.data(), columns, bands, blocks, subspace);
+        solver.update_one_block(op, x.data(), 0, bands, blocks, subspace);
         solver.project_search_directions(op, x.data(), columns, columns);
         std::vector<T> expected_h(ld, T(0));
         std::vector<T> expected_s(ld, T(0));

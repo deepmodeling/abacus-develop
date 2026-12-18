@@ -187,26 +187,9 @@ class DiagoPPCG
         std::vector<T> k;       // K matrix (projected H)
         std::vector<T> m;       // M matrix (projected S)
         std::vector<Real> eval; // eigenvalues
-        Workspace psi_l;
-        Workspace spsi_l;
-        Workspace hpsi_l;
-        Workspace w_l;
-        Workspace sw_l;
-        Workspace hw_l;
-        Workspace p_l;
-        Workspace sp_l;
-        Workspace hp_l;
-        Workspace basis;
+        Workspace basis;        // Packed [X, W] or [X, W, P] for both projection and update
         Workspace hbasis;
         Workspace sbasis;
-        std::vector<T> coeff_state;
-        std::vector<T> coeff_p;
-        Workspace psi_new;
-        Workspace spsi_new;
-        Workspace hpsi_new;
-        Workspace p_new;
-        Workspace sp_new;
-        Workspace hp_new;
     };
 
     struct OperatorBlock
@@ -217,9 +200,9 @@ class DiagoPPCG
     };
 
     void scale_to_unit_snorm(
-        Workspace &x,
-        Workspace &sx,
-        Workspace &hx,
+        T *x,
+        T *sx,
+        T *hx,
         int ncols) const;
 
     void hermitize_projected(std::vector<T> &matrix, int dim) const;
@@ -257,7 +240,8 @@ class DiagoPPCG
 
     void build_small_subspace(
         const T *psi,
-        const std::vector<int> &cols,
+        int first,
+        int count,
         int nblk,
         SmallSubspace &subspace) const;
 
@@ -285,10 +269,10 @@ class DiagoPPCG
     void update_one_block(
         const HSOperator<T, Device> &op,
         T *psi,
-        const std::vector<int> &cols,
-        int l,
+        int first,
+        int count,
         int nblk,
-        SmallSubspace &subspace);
+        const SmallSubspace &subspace);
 
     bool rayleigh_ritz(
         T *psi,

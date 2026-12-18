@@ -55,8 +55,6 @@ double DiagoPPCG<T, Device>::diag(
     Workspace active_vector;
     Workspace s_active_vector;
     Workspace h_active_vector;
-    std::vector<int> cols;
-    cols.reserve(std::min(sbsize_, ncol));
     SmallSubspace subspace;
     bool use_p = false;                               // previous search direction becomes available after
                                                       // the first block update.
@@ -207,7 +205,8 @@ double DiagoPPCG<T, Device>::diag(
         else
         {
             const int nblk = use_p ? 3 : 2;
-            int i0 = 0;
+            // Locking removes a prefix, so every local block is a contiguous range.
+            int first = active_cols.front();
             for (int isb = 0; isb < nsb; ++isb)
             {
                 int l = base_block_size;
@@ -215,13 +214,12 @@ double DiagoPPCG<T, Device>::diag(
                 {
                     ++l;
                 }
-                cols.assign(active_cols.begin() + i0, active_cols.begin() + i0 + l);
-                build_small_subspace(psi_in, cols, nblk, subspace);
+                build_small_subspace(psi_in, first, l, nblk, subspace);
                 const int local_dim = nblk * l;
                 const int valid_ritz_count = solve_small_generalized(local_dim, l, subspace);
                 collect_discarded_ritz(subspace, l, valid_ritz_count, discarded);
-                update_one_block(op, psi_in, cols, l, nblk, subspace);
-                i0 += l;
+                update_one_block(op, psi_in, first, l, nblk, subspace);
+                first += l;
             }
         }
         use_p = true;

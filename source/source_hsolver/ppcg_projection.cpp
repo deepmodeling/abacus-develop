@@ -158,15 +158,15 @@ void DiagoPPCG<T, Device>::project_search_directions(
 
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::scale_to_unit_snorm(
-    Workspace &x,
-    Workspace &sx,
-    Workspace &hx,
+    T *x,
+    T *sx,
+    T *hx,
     const int ncols) const
 {
     const Real squared_snorm_floor = Real(1.0e-30);
     const Real minimum_snorm = Real(1.0e-15);
     std::vector<double> inverse_snorm(ncols, 0.0);
-    PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncols, x.data(), sx.data(), inverse_snorm.data());
+    PPCGVectorOps<T, Device>::column_products(n_dim_, ld_psi_, ncols, x, sx, inverse_snorm.data());
     Parallel_Reduce::reduce_pool(inverse_snorm.data(), ncols);
     for (int j = 0; j < ncols; ++j)
     {
@@ -175,7 +175,7 @@ void DiagoPPCG<T, Device>::scale_to_unit_snorm(
     }
     typename PPCGWorkspaceType<double, Device>::type scales =
         upload_values<double, Device>(inverse_snorm.data(), ncols);
-    PPCGVectorOps<T, Device>::scale_columns(n_dim_, ld_psi_, ncols, scales.data(), x.data(), sx.data(), hx.data());
+    PPCGVectorOps<T, Device>::scale_columns(n_dim_, ld_psi_, ncols, scales.data(), x, sx, hx);
 }
 
 template <typename T, typename Device>
@@ -226,9 +226,9 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::project_s
     const std::vector<int> &all_cols,
     const std::vector<int> &active_cols);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::scale_to_unit_snorm(
-    Workspace &x,
-    Workspace &sx,
-    Workspace &hx,
+    std::complex<float> *x,
+    std::complex<float> *sx,
+    std::complex<float> *hx,
     const int ncols) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::hermitize_projected(
     std::vector<std::complex<float>> &matrix, const int dim) const;
@@ -257,9 +257,9 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::project_
     const std::vector<int> &all_cols,
     const std::vector<int> &active_cols);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::scale_to_unit_snorm(
-    Workspace &x,
-    Workspace &sx,
-    Workspace &hx,
+    std::complex<double> *x,
+    std::complex<double> *sx,
+    std::complex<double> *hx,
     const int ncols) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::hermitize_projected(
     std::vector<std::complex<double>> &matrix, const int dim) const;
@@ -289,9 +289,9 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::project_s
     const std::vector<int> &all_cols,
     const std::vector<int> &active_cols);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::scale_to_unit_snorm(
-    Workspace &x,
-    Workspace &sx,
-    Workspace &hx,
+    std::complex<float> *x,
+    std::complex<float> *sx,
+    std::complex<float> *hx,
     const int ncols) const;
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::hermitize_projected(
     std::vector<std::complex<float>> &matrix, const int dim) const;
@@ -320,9 +320,9 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::project_
     const std::vector<int> &all_cols,
     const std::vector<int> &active_cols);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::scale_to_unit_snorm(
-    Workspace &x,
-    Workspace &sx,
-    Workspace &hx,
+    std::complex<double> *x,
+    std::complex<double> *sx,
+    std::complex<double> *hx,
     const int ncols) const;
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::hermitize_projected(
     std::vector<std::complex<double>> &matrix, const int dim) const;

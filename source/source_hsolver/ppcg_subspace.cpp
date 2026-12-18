@@ -13,7 +13,7 @@ void DiagoPPCG<T, Device>::build_startup_global_subspace(
     const int active_count,
     SmallSubspace &subspace)
 {
-    scale_to_unit_snorm(w_active, sw_active, hw_active, active_count);
+    scale_to_unit_snorm(w_active.data(), sw_active.data(), hw_active.data(), active_count);
 
     const int state_count = n_band_;
     const int correction_offset = state_count;
@@ -102,71 +102,48 @@ void DiagoPPCG<T, Device>::update_startup_global_subspace(
 template <typename T, typename Device>
 void DiagoPPCG<T, Device>::build_small_subspace(
     const T *psi,
-    const std::vector<int> &cols,
-    int nblk,
+    const int first,
+    const int count,
+    const int nblk,
     SmallSubspace &subspace) const
 {
     const ModuleBase::timer::Scope timer("DiagoPPCG", "build_small_subspace");
-    const int l = int(cols.size());
-    const int dim = nblk * l;
-    subspace.k.resize(dim * dim);
-    subspace.m.resize(dim * dim);
+    const int dim = nblk * count;
+    const int matrix_size = dim * dim;
+    subspace.k.resize(matrix_size);
+    subspace.m.resize(matrix_size);
     subspace.eval.resize(dim);
 
-    copy_cols(psi, cols, subspace.psi_l);
-    copy_cols(spsi_.data(), cols, subspace.spsi_l);
-    copy_cols(hpsi_.data(), cols, subspace.hpsi_l);
-    copy_cols(w_.data(), cols, subspace.w_l);
-    copy_cols(sw_.data(), cols, subspace.sw_l);
-    copy_cols(hw_.data(), cols, subspace.hw_l);
-    if (nblk >= 3)
+    const int offset = first * ld_psi_;
+    const int block_size = count * ld_psi_;
+    const int basis_size = dim * ld_psi_;
+    const std::function<void(const T *, const Workspace &, const Workspace &, Workspace &)> pack =
+        [&](const T *states, const Workspace &residuals, const Workspace &directions, Workspace &basis)
     {
-        copy_cols(p_.data(), cols, subspace.p_l);
-        copy_cols(sp_.data(), cols, subspace.sp_l);
-        copy_cols(hp_.data(), cols, subspace.hp_l);
-    }
-
-    // ---------------------------------------------------------------------------
-    // Normalize w columns to unit S-norm for numerical stability.
-    //
-    // The w block of the Gram matrix M has entries O(||w||^2) which become
-    // tiny when residuals are small, making M nearly singular and causing
-    // sygvd to produce garbage eigenvectors.
-    //
-    // Scaling to unit S-norm keeps M well-conditioned (diagonal ~1) without
-    // changing the subspace. The same scaled basis is reused in update_one_block.
-    // ---------------------------------------------------------------------------
-    scale_to_unit_snorm(subspace.w_l, subspace.sw_l, subspace.hw_l, l);
-    if (nblk >= 3)
-    {
-        scale_to_unit_snorm(subspace.p_l, subspace.sp_l, subspace.hp_l, l);
-    }
-
-    std::function<void(const Workspace &, int, Workspace &)> copy_block =
-        [&](const Workspace &src, const int col0, Workspace &dst)
-    {
-        T *destination = dst.data() + col0 * ld_psi_;
-        const int count = ld_psi_ * l;
-        copy_values<T, Device>(src.data(), count, destination);
+        basis.resize(basis_size);
+        const T *state = states + offset;
+        const T *residual = residuals.data() + offset;
+        T *correction = basis.data() + block_size;
+        copy_values<T, Device>(state, block_size, basis.data());
+        copy_values<T, Device>(residual, block_size, correction);
+        if (nblk == 3)
+        {
+            const T *direction = directions.data() + offset;
+            T *previous = correction + block_size;
+            copy_values<T, Device>(direction, block_size, previous);
+        }
     };
+    pack(psi, w_, p_, subspace.basis);
+    pack(hpsi_.data(), hw_, hp_, subspace.hbasis);
+    pack(spsi_.data(), sw_, sp_, subspace.sbasis);
 
-    const int basis_size = ld_psi_ * dim;
-    subspace.basis.resize(basis_size);
-    subspace.hbasis.resize(basis_size);
-    subspace.sbasis.resize(basis_size);
-    copy_block(subspace.psi_l, 0, subspace.basis);
-    copy_block(subspace.hpsi_l, 0, subspace.hbasis);
-    copy_block(subspace.spsi_l, 0, subspace.sbasis);
-    copy_block(subspace.w_l, l, subspace.basis);
-    copy_block(subspace.hw_l, l, subspace.hbasis);
-    copy_block(subspace.sw_l, l, subspace.sbasis);
-    if (nblk >= 3)
-    {
-        const int p_block_offset = 2 * l;
-        copy_block(subspace.p_l, p_block_offset, subspace.basis);
-        copy_block(subspace.hp_l, p_block_offset, subspace.hbasis);
-        copy_block(subspace.sp_l, p_block_offset, subspace.sbasis);
-    }
+    // Small residuals make the projected overlap nearly singular. Normalize
+    // the packed W and P columns in place, leaving the state block unchanged.
+    const int direction_count = dim - count;
+    T *directions = subspace.basis.data() + block_size;
+    T *s_directions = subspace.sbasis.data() + block_size;
+    T *h_directions = subspace.hbasis.data() + block_size;
+    scale_to_unit_snorm(directions, s_directions, h_directions, direction_count);
 
     gram(subspace.basis.data(), subspace.hbasis.data(), dim, dim, subspace.k, dim);
     gram(subspace.basis.data(), subspace.sbasis.data(), dim, dim, subspace.m, dim);
@@ -318,8 +295,9 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::update_st
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::build_small_subspace(
     const std::complex<float> *psi,
-    const std::vector<int> &cols,
-    int nblk,
+    const int first,
+    const int count,
+    const int nblk,
     SmallSubspace &subspace) const;
 template int DiagoPPCG<std::complex<float>, base_device::DEVICE_CPU>::solve_small_generalized(
     const int dim, const int nstates, SmallSubspace &subspace) const;
@@ -339,8 +317,9 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::update_s
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::build_small_subspace(
     const std::complex<double> *psi,
-    const std::vector<int> &cols,
-    int nblk,
+    const int first,
+    const int count,
+    const int nblk,
     SmallSubspace &subspace) const;
 template int DiagoPPCG<std::complex<double>, base_device::DEVICE_CPU>::solve_small_generalized(
     const int dim, const int nstates, SmallSubspace &subspace) const;
@@ -361,8 +340,9 @@ template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::update_st
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::build_small_subspace(
     const std::complex<float> *psi,
-    const std::vector<int> &cols,
-    int nblk,
+    const int first,
+    const int count,
+    const int nblk,
     SmallSubspace &subspace) const;
 template int DiagoPPCG<std::complex<float>, base_device::DEVICE_GPU>::solve_small_generalized(
     const int dim, const int nstates, SmallSubspace &subspace) const;
@@ -382,8 +362,9 @@ template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::update_s
     const SmallSubspace &subspace);
 template void DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::build_small_subspace(
     const std::complex<double> *psi,
-    const std::vector<int> &cols,
-    int nblk,
+    const int first,
+    const int count,
+    const int nblk,
     SmallSubspace &subspace) const;
 template int DiagoPPCG<std::complex<double>, base_device::DEVICE_GPU>::solve_small_generalized(
     const int dim, const int nstates, SmallSubspace &subspace) const;

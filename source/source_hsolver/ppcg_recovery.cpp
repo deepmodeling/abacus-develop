@@ -181,7 +181,7 @@ bool DiagoPPCG<T, Device>::recover_competing_ritz(
     // candidate buffers before constructing their orthogonal basis.
     candidates = OperatorBlock{};
     const int selected_count = int(competing.size());
-    scale_to_unit_snorm(selected.vectors, selected.svectors, selected.hvectors, selected_count);
+    scale_to_unit_snorm(selected.vectors.data(), selected.svectors.data(), selected.hvectors.data(), selected_count);
     std::vector<T> overlap;
     gram(selected.vectors.data(), selected.svectors.data(), selected_count, selected_count, overlap, selected_count);
     hermitize_projected(overlap, selected_count);

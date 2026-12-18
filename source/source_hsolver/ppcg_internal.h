@@ -21,14 +21,6 @@ namespace hsolver
 namespace
 {
 
-#ifdef _OPENMP
-// Shared scheduling cutoff; an enumerator has no mutable or allocated storage.
-enum
-{
-    openmp_work_threshold = 4096
-};
-#endif
-
 inline bool all_pool_operations_succeeded(const bool local_success)
 {
     int failure_count = local_success ? 0 : 1;
