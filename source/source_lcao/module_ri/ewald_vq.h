@@ -9,7 +9,6 @@
 #include "lri_cv.h"
 #include "gaussian_abfs.h"
 #include "source_base/element_basis_index.h"
-#include "source_base/math_integral.h"
 #include "source_cell/klist.h"
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_lcao/module_ri/conv_coulomb_pot_k.h"
@@ -246,6 +245,5 @@ class Ewald_Vq
     inline double get_Rcut_max(const int it0, const int it1);
 };
 #include "ewald_vq.hpp"
-#include "ewald_vq_gamma_g0.hpp"
 
 #endif

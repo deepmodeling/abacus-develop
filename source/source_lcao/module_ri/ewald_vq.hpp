@@ -15,15 +15,18 @@
 #include "ri_2d_comm.h"
 #include "ri_util.h"
 #include "conv_coulomb_pot_k.h"
+#include "ewald_gamma_g0.h"
 #include "exx_abfs_ctor_orbs.h"
 #include "gaussian_abfs.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_base/element_basis_index.h"
+#include "source_base/math_integral.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "singular_value.h"
 
 #include <cmath>
+#include <limits>
 
 template<typename Tdata>
 Ewald_Vq<Tdata>::Ewald_Vq(){}
@@ -973,6 +976,39 @@ std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> Ewald_Vq<Tdata>::ini
     }
 
     return gauss;
+}
+
+template<typename Tdata>
+void Ewald_Vq<Tdata>::apply_gamma_g0_correction(const UnitCell& ucell,
+                                                 const int it0,
+                                                 const int it1,
+                                                 const int ik,
+                                                 RI::Tensor<std::complex<double>>& data) const
+{
+    const double alpha = EwaldVqDetail::fock_alpha_sum(this->coulomb_param);
+    if (!EwaldVqDetail::gamma_g0_correction_applies(this->kvec_c.at(static_cast<std::size_t>(ik)).norm(), alpha))
+    {
+        return;
+    }
+    data += EwaldVqDetail::gamma_g0_correction(ucell.omega,
+                                               alpha,
+                                               this->multipole.at(it0),
+                                               this->s_second_moment.at(it0),
+                                               this->index_abfs.at(it0),
+                                               this->multipole.at(it1),
+                                               this->s_second_moment.at(it1),
+                                               this->index_abfs.at(it1));
+}
+
+template<typename Tdata>
+void Ewald_Vq<Tdata>::apply_gamma_g0_correction(const UnitCell&,
+                                                 const int,
+                                                 const int,
+                                                 const int,
+                                                 std::array<RI::Tensor<std::complex<double>>, Ndim>&) const
+{
+    // The terms do not depend on the distance between the atoms, so their
+    // derivative vanishes.
 }
 
 #endif

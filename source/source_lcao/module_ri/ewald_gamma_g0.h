@@ -14,7 +14,10 @@
 
 #include <RI/global/Tensor.h>
 
+#include <cmath>
 #include <complex>
+#include <cstddef>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -25,22 +28,28 @@ template<typename CoulombParam>
 inline double fock_alpha_sum(const CoulombParam& coulomb_param)
 {
     double alpha = 0.0;
-    const auto fock = coulomb_param.find(Conv_Coulomb_Pot_K::Coulomb_Type::Fock);
+    const typename CoulombParam::const_iterator fock = coulomb_param.find(Conv_Coulomb_Pot_K::Coulomb_Type::Fock);
     if (fock == coulomb_param.end())
     {
         return alpha;
     }
+    for (const std::map<std::string, std::string>& param : fock->second)
     {
-        for (const auto& param : fock->second)
+        const std::map<std::string, std::string>::const_iterator alpha_param = param.find("alpha");
+        if (alpha_param != param.end() && !alpha_param->second.empty())
         {
-            const auto alpha_param = param.find("alpha");
-            if (alpha_param != param.end() && !alpha_param->second.empty())
-            {
-                alpha += std::stod(alpha_param->second);
-            }
+            alpha += std::stod(alpha_param->second);
         }
     }
     return alpha;
+}
+
+/// The correction is applied at Gamma only, and when the Coulomb kernel has
+/// a long-range part: kvec_norm is the length of the k point and alpha is the
+/// sum of the Fock mixing parameters.
+inline bool gamma_g0_correction_applies(const double& kvec_norm, const double& alpha)
+{
+    return kvec_norm < 1e-10 && std::abs(alpha) > std::numeric_limits<double>::epsilon();
 }
 
 /// The monopole and dipole terms of the Gamma-point block for two atom types.
