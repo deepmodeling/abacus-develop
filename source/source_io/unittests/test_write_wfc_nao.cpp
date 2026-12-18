@@ -40,12 +40,12 @@ TEST(GenWfcLcaoFnameTest, OutType1GammaOnlyOutAppFlagTrue)
     // if out_app_flag = 1 (append), then the 'g' label will not show up
     const int istep = 0;
 
-	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
-			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+    std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+        nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     // output .txt file when out_type=1
-	std::string expected_output = "wf_nao.txt";
+    std::string expected_output = "wf_nao.txt";
 
     EXPECT_EQ(result, expected_output);
 }
@@ -65,9 +65,9 @@ TEST(GenWfcLcaoFnameTest, OutType2GammaOnlyOutAppFlagFalse)
     // if out_app_flag = 0 (overwrite a fixed file), the 'g' label never appears
     const int istep = 2;
 
-	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
-			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+    std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+        nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     // output .dat file when out_type=2
     std::string expected_output = "wfs2_nao.dat";
@@ -88,9 +88,9 @@ TEST(GenWfcLcaoFnameTest, OutType3Cube)
     const bool gamma_only = false;
     const int istep = 3;
 
-	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
-			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+    std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+        nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     std::string expected_output = "wfk3_nao.cube";
     EXPECT_EQ(result, expected_output);
@@ -113,9 +113,9 @@ TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
     // catch the screen output
     testing::internal::CaptureStdout();
 
-	std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
-			nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-			/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+    std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
+        nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
     std::string output = testing::internal::GetCapturedStdout();
 
@@ -276,18 +276,18 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcao)
 
     psi::Psi<double> my_psi(psi_local_double.data(), nk, nbands_local, nbasis_local, nbasis_local, true);
 
-	ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c, 
-			ik2iktot, nkstot, pv, nspin, ofs_running, istep);
+    ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c,
+        ik2iktot, nkstot, pv, nspin, ofs_running, istep);
 
     // check the output file
     if (GlobalV::MY_RANK == 0)
     {
         for (int ik = 0; ik < nk; ik++)
-		{
-			std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
-					ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-					/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
-					/*spin=*/0);
+        {
+            std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                /*spin=*/0);
 
             std::ifstream file1(fname);
             EXPECT_TRUE(file1.good());
@@ -320,18 +320,18 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcaoComplex)
 
     psi::Psi<std::complex<double>> my_psi(psi_local_complex.data(), nk, nbands_local, nbasis_local, true);
 
-	ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c, 
-			ik2iktot, nkstot, pv, nspin, ofs_running, istep);
+    ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c,
+        ik2iktot, nkstot, pv, nspin, ofs_running, istep);
 
     // check the output file
     if (GlobalV::MY_RANK == 0)
     {
         for (int ik = 0; ik < nk; ik++)
         {
-			std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
-					ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-					/*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
-					/*spin=*/0);
+            std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                /*spin=*/0);
 
             std::ifstream file1(fname);
             EXPECT_TRUE(file1.good());
