@@ -1,18 +1,18 @@
-#include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
+#include "source_base/parallel_common.h"
 #include "source_cell/klist.h"
 #include "source_cell/unitcell.h"
-#include <gtest/gtest.h>
+#include "source_estate/module_pot/td_field_manager.h"
+#include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
 #include <algorithm>
 #include <complex>
-#include <limits>
-#include <map>
-#include <vector>
 #include <cstdio>
 #include <fstream>
+#include <gtest/gtest.h>
+#include <limits>
+#include <map>
 #include <sstream>
 #include <unistd.h>
-#include "source_base/parallel_common.h"
-#include "source_estate/module_pot/td_field_manager.h"
+#include <vector>
 
 namespace
 {
@@ -366,7 +366,7 @@ void check_plot_state(const Parallel_Blkcyclic &grid, const int nvirt, const int
 }
 
 #ifdef __MPI
-// Independent factorization for the reference D^T = conj(B) B^T.
+// Independent factorization for the reference P = B B^H.
 // B_h = C_occ X^H and B_e = C_virt X.
 template <typename T>
 std::vector<T> plot_factors(
@@ -469,8 +469,8 @@ void check_plot_dmk(
                     T expected = T();
                     for (int l = 0; l < columns; ++l)
                     {
-                        const T left = b[pa.irglb(i) * columns + l];
-                        expected += LR_Util::get_conj(left) * b[pa.icglb(j) * columns + l];
+                        const T right = b[pa.icglb(j) * columns + l];
+                        expected += b[pa.irglb(i) * columns + l] * LR_Util::get_conj(right);
                     }
                     const double error = std::abs(dk[j * pa.nrloc() + i] - expected);
                     EXPECT_LT(error, 1.e-12) << "hole=" << hole << " k=" << k << " i=" << i << " j=" << j;
@@ -489,6 +489,7 @@ void check_plot_grid(const int rows, const int cols, const bool swap_grid)
 #ifdef __MPI
     grid.init(naos, naos, 1, MPI_COMM_WORLD, swap_grid);
 #else
+    (void)swap_grid;
     grid.set_serial(naos, naos);
 #endif
     ASSERT_EQ(grid.nrproc(), rows);
@@ -505,7 +506,7 @@ void check_plot_grid(const int rows, const int cols, const bool swap_grid)
     check_plot_dmk(pmat, 3, 2, 0.0);
 #endif
 
-    // The one-rank D^T reference is deliberately neither symmetric nor Hermitian.
+    // The one-rank DMK reference is deliberately neither symmetric nor Hermitian.
     const int count = naos * naos;
     std::vector<PlotValue> full(count);
     for (int i = 0; i < count; ++i)

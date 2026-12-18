@@ -657,7 +657,7 @@ namespace LR_Util
     }
 
 #ifdef __MPI
-    // X and C are k-major arrays of local column-major blocks. Write D(k)^T
+    // X and C are k-major arrays of local column-major blocks. Write P(k) = C M C^H
     // directly into the AO blocks consumed by DensityMatrix::cal_dmr().
     template <typename T>
     void cal_plot_dmk_pblas(
@@ -710,9 +710,9 @@ namespace LR_Util
             ScalapackConnector::gemm(
                 'N', 'C', bands, naos, bands, one, m.data(), 1, 1, pm.desc(), ck, 1, first_band, pc.desc(), zero,
                 temp.data(), 1, 1, pt.desc());
-            // The final transposes are plain transposes, including for complex k points.
+            // P = C_band * temp = C_band * M * C_band^H in column-major AO order.
             ScalapackConnector::gemm(
-                'T', 'T', naos, naos, bands, one, temp.data(), 1, 1, pt.desc(), ck, 1, first_band, pc.desc(), zero, dk,
+                'N', 'N', naos, naos, bands, one, ck, 1, first_band, pc.desc(), temp.data(), 1, 1, pt.desc(), zero, dk,
                 1, 1, pa.desc());
         }
     }

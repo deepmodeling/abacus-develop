@@ -156,15 +156,16 @@ double density_from_dmk(const TK* dmk, const std::vector<std::complex<double>>& 
     return std::isfinite(value) ? std::max(value, 0.0) : value;
 }
 
-bool write_slice_data(const UnitCell& ucell,
-                      const SliceGeometry& geom,
-                      const std::vector<double>& density,
-                      const std::string& filename,
-                      const int istate,
-                      const double energy_ry,
-                      const std::string& density_kind,
-                      const bool has_hole,
-                      const std::array<double, 3>& r_h_fix)
+bool write_slice_data(
+    const UnitCell &ucell,
+    const SliceGeometry &geom,
+    const std::vector<double> &density,
+    const std::string &filename,
+    const int istate,
+    const double energy_ry,
+    const std::string &density_kind,
+    const bool has_hole,
+    const std::array<double, 3> &r_h_fix)
 {
     const std::size_t expected = geom.nu * geom.nv;
     if (density.size() != expected || !std::isfinite(energy_ry))
@@ -419,16 +420,13 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole()
         // Step 2: temp = M_k * C_occ^H  →  nocc x naos
         container::Tensor temp(data_type, DEV::CpuDevice, {nocc, this->naos});
         T* const temp_data = temp.data<T>();
-        BlasConnector::gemm_cm(normal, adjoint, nocc, this->naos, nocc,
-                               alpha, M_k_data, nocc,
-                               bands, this->naos,
-                               beta, temp_data, nocc);
+        BlasConnector::gemm_cm(
+            normal, adjoint, nocc, this->naos, nocc, alpha, M_k_data, nocc, bands, this->naos, beta, temp_data, nocc);
 
         // P = C M_k C^H in column-major AO order.
-        BlasConnector::gemm_cm(normal, normal, this->naos, this->naos, nocc,
-                               alpha, bands, this->naos,
-                               temp_data, nocc,
-                               beta, dmk, this->naos);
+        BlasConnector::gemm_cm(
+            normal, normal, this->naos, this->naos, nocc, alpha, bands, this->naos, temp_data, nocc, beta, dmk,
+            this->naos);
     }
     ModuleBase::GlobalFunc::DONE(running_log_, "cal effective dmk hole");
     return result;
@@ -465,16 +463,14 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec()
         // Step 2: temp = N_k * C_virt^H  →  nvirt x naos
         container::Tensor temp(data_type, DEV::CpuDevice, {nvirt, this->naos});
         T* const temp_data = temp.data<T>();
-        BlasConnector::gemm_cm(normal, adjoint, nvirt, this->naos, nvirt,
-                               alpha, N_k_data, nvirt,
-                               bands, this->naos,
-                               beta, temp_data, nvirt);
+        BlasConnector::gemm_cm(
+            normal, adjoint, nvirt, this->naos, nvirt, alpha, N_k_data, nvirt, bands, this->naos, beta, temp_data,
+            nvirt);
 
         // P = C N_k C^H in column-major AO order.
-        BlasConnector::gemm_cm(normal, normal, this->naos, this->naos, nvirt,
-                               alpha, bands, this->naos,
-                               temp_data, nvirt,
-                               beta, dmk, this->naos);
+        BlasConnector::gemm_cm(
+            normal, normal, this->naos, this->naos, nvirt, alpha, bands, this->naos, temp_data, nvirt, beta, dmk,
+            this->naos);
     }
     ModuleBase::GlobalFunc::DONE(running_log_, "cal effective dmk elec");
     return result;
@@ -557,21 +553,10 @@ void ExcitonPlotter<T>::plot_average_density(const int istate, const std::string
         }
         const std::string filename = this->output_dir_ + "exc_" + type + "_st" + std::to_string(istate + 1)
                                      + "_s" + std::to_string(is + 1) + ".cube";
-        ModuleIO::write_vdata_palgrid(this->Pgrid,
-                                      rho_result[is],
-                                      is,
-                                      this->nspin_x,
-                                      0,
-                                      filename,
-                                      this->eig[istate],
-                                      &this->ucell,
-                                      8,
-                                      0,
-                                      false, /*two_fermi*/
-                                      false,
-                                      false,
-                                      running_log_,
-                                      "exciton density");
+        ModuleIO::write_vdata_palgrid(
+            this->Pgrid, rho_result[is], is, this->nspin_x, 0, filename, this->eig[istate], &this->ucell, 8, 0,
+            false, /*two_fermi*/
+            false, false, running_log_, "exciton density");
     }
     LR_Util::_deallocate_2order_nested_ptr(rho_result, this->nspin_x);
 }
@@ -672,9 +657,8 @@ std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditio
         {
             for (int io = 0; io < nocc; ++io)
             {
-                const Complex fixed_wfc = std::conj(
-                    this->orb_eval_
-                        .template eval_wfc_bloch<T>(r_fix, ik, io, this->psi_ks, this->ucell, this->kv.kvec_d[ik]));
+                const Complex fixed_wfc = std::conj(this->orb_eval_.template eval_wfc_bloch<T>(
+                    r_fix, ik, io, this->psi_ks, this->ucell, this->kv.kvec_d[ik]));
                 for (int iv = 0; iv < nvirt; ++iv)
                 {
                     mixing[ik][iv] += this->X[x_start + iv + io * nvirt] * fixed_wfc;
@@ -686,12 +670,8 @@ std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditio
             for (int iv = 0; iv < nvirt; ++iv)
             {
                 const int band = nocc + iv;
-                const Complex fixed_wfc = this->orb_eval_.template eval_wfc_bloch<T>(r_fix,
-                                                                                      ik,
-                                                                                      band,
-                                                                                      this->psi_ks,
-                                                                                      this->ucell,
-                                                                                      this->kv.kvec_d[ik]);
+                const Complex fixed_wfc = this->orb_eval_.template eval_wfc_bloch<T>(
+                    r_fix, ik, band, this->psi_ks, this->ucell, this->kv.kvec_d[ik]);
                 for (int io = 0; io < nocc; ++io)
                 {
                     mixing[ik][io] += this->X[x_start + iv + io * nvirt] * fixed_wfc;
