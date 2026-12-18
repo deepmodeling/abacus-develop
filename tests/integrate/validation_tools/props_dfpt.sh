@@ -119,4 +119,126 @@ run_dfpt_props() {
       return 1
     fi
   fi
+
+  # Old frequency-only cases have neither component files nor comparison keys.
+  if ! compgen -G 'dfpt_*.q*.ref' >/dev/null && ! grep -qs '^CompareDFPT' result.ref; then
+    return 0
+  fi
+
+  # Extract the ordered dyn blocks. CompareFile checks the signed components.
+  python3 - "$dfpt_log" "$props_result_file" <<'PY' || return 1
+from collections import Counter
+from pathlib import Path
+import re
+import sys
+
+out = Path('OUT.autotest')
+log, props = (Path(arg).read_text() for arg in sys.argv[1:])
+ref = Path('result.ref').read_text() if Path('result.ref').exists() else ''
+inputs = dict(re.findall(r'^\s*(\w+)[ \t]+([^#\s]+)', Path('INPUT').read_text().lower(), re.M))
+polar = inputs.get('dfpt_compute_q0') in ('true', '1', 't')
+loto = inputs.get('dfpt_loto') in ('true', '1', 't')
+
+def require(ok, reason):
+    if not ok:
+        sys.exit('ERROR: DFPT components: ' + reason)
+
+# Autotest checks the exit code. Match the manifest to this run and its spectrum.
+modes = Counter(re.findall(r'^dfpt_freq_q(\d+)_m\d+ ', props, re.M))
+run = re.findall(r'^\s*DFPT run_id=(\S+) state=Running$', log, re.M)
+require(len(run) == 1, 'missing or ambiguous run ID')
+manifest = ['ABACUS DFPT session 1', 'run_id ' + run[0], 'state Complete', f'product_count {len(modes)}']
+manifest.extend(f'product dyn.q{q}' for q in sorted(modes, key=int))
+status = out / 'dfpt.status'
+require(status.is_file() and not status.is_symlink() and status.read_text().splitlines() == manifest,
+        'incomplete, stale or unexpected DFPT products')
+
+if inputs.get('symmetry') == '1' or 'nksibzref ' in ref:
+    running = (out / 'running_scf.log').read_text()
+    total = re.search(r'nkstot\s*=\s*(\d+)', running)
+    ibz = re.search(r'Number of irreducible k-points\s*=\s*(\d+)', running)
+    require(ibz and total and 0 < int(ibz[1]) < int(total[1]), 'missing k-point reduction')
+
+refs = set(Path('.').glob('dfpt_*.q*.ref'))
+require(set(re.findall(r'^CompareDFPT\w+_q(\d+)_pass', ref, re.M)) <= modes.keys(), 'missing q point')
+
+def collect(path, iq, nmodes):
+    require(path.is_file() and not path.is_symlink(), f'invalid product {path}')
+    lines = (' '.join(s.split()) for s in path.read_text().splitlines() if s.strip())
+
+    def take(label=None):
+        line = next(lines, '')
+        require(line and (not label or line == label), f'{path}: expected {label or "data row"}')
+        return line
+
+    def tensor(indices, width=1):
+        for i in range(1, 4):
+            row = take().split()
+            require(len(row) == 3 * width, f'{path}: malformed tensor row {i}')
+            for j in range(3):
+                yield indices.format(i, j + 1) + ' ' + ' '.join(row[j * width:(j + 1) * width])
+
+    take('Dynamical matrix file')
+    take('ABACUS DFPT output')
+    nt, na, cell, alat, *rest = take().split()
+    require(cell == '0' and float(alat) > 0 and len(rest) == 5 and not any(map(float, rest)),
+            f'{path}: expected explicit cell')
+    require(0 < int(nt) <= int(na) and nmodes == 3 * int(na), f'{path}: dyn and spectrum dimensions differ')
+    atoms = range(1, int(na) + 1)
+    take('Basis vectors')
+    geometry = ['ntype ' + nt, 'nat ' + na, 'alat_bohr ' + alat]
+    geometry.extend(f'lattice {i} ' + take() for i in range(1, 4))
+    geometry.extend('species ' + take().replace("'", '') for _ in range(int(nt)))
+    geometry.extend('atom ' + take() for _ in atoms)
+    take('Dynamical Matrix in cartesian axes')
+    q = re.fullmatch(r'q\s*=\s*\(([^)]+)\)', take())
+    require(q and len(q[1].split()) == 3, f'{path}: invalid Cartesian q')
+    geometry.append('q_2pi_over_alat ' + q[1].strip())
+    data = dict(geometry=geometry, force_constants=[])
+    for a in atoms:
+        for b in atoms:
+            take(f'{a} {b}')
+            data['force_constants'].extend(tensor(f'{a} {{}} {b} {{}}', width=2))
+
+    gamma = max(abs(float(v)) for v in q[1].split()) < 1e-8
+    require(not (gamma and loto) or f'dfpt_loto_q{iq}_m0 ' in props, f'{path}: missing LO-TO spectrum')
+    section = next(lines, '')
+    if section or (gamma and (polar or loto)) or re.search(fr'^CompareDFPT(Dielectric|Born)_q{iq}_', ref, re.M):
+        require(section == 'Dielectric Tensor:', f'{path}: missing dielectric tensor')
+        data.update(dielectric=list(tensor('{} {}')), born=[])
+        take('Effective Charges E-U: Z_{alpha}{s,beta}')
+        for a in atoms:
+            take(f'atom # {a}')
+            data['born'].extend(tensor(f'{a} {{}} {{}}'))
+        require(not next(lines, ''), f'{path}: unexpected trailing data')
+
+    for kind, rows in data.items():
+        table = Path(f'dfpt_{kind}.q{iq}.ref')
+        require(table in refs, f'missing {table}')
+        refs.remove(table)
+        comments = [s for s in table.read_text().splitlines() if s.startswith('#')]
+        (out / (table.stem + '.out')).write_text('\n'.join(comments + rows) + '\n')
+
+for iq, count in sorted(modes.items()):
+    path = out / f'dyn.q{iq}'
+    try:
+        collect(path, iq, count)
+    except (OSError, ValueError) as error:
+        sys.exit(f'{path}: {error}')
+require(not refs, f'unexpected references: {sorted(map(str, refs))}')
+PY
+
+  local ref stem
+  local -a comparison
+  for ref in dfpt_*.q*.ref; do
+    stem=${ref%.ref}
+    case "$stem" in
+      dfpt_geometry.*) comparison=(Geometry) ;;
+      dfpt_force_constants.*) comparison=(Matrix -col-tol 5 2e-7 1e-7 -col-tol 6 2e-7 1e-7) ;;
+      dfpt_dielectric.*) comparison=(Dielectric -col-tol 3 2e-6 1e-6) ;;
+      dfpt_born.*) comparison=(Born -col-tol 4 2e-6 1e-6) ;;
+    esac
+    record_compare_result "$props_result_file" "CompareDFPT${comparison[0]}_${stem##*.}_pass" \
+      "$ref" "OUT.autotest/$stem.out" 8 0 1 "" "${comparison[@]:1}"
+  done
 }

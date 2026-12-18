@@ -139,11 +139,7 @@ run_mat_props() {
     record_compare_result "$props_result_file" "CompareEIG_pass" "$eigref" "$eigcal" 8
   fi
 
-  #-------------------------------
-  # Total DOS
-  # echo total_dos
-  # echo $has_band
-  #-------------------------------
+  # Band energies
   if ! test -z "$has_band" && [ $has_band == 1 ]; then
     bandref=band.txt.ref
     bandcal=OUT.autotest/band.txt
@@ -156,8 +152,16 @@ run_mat_props() {
       echo "Error: can not find file $bandref or $bandcal"
       record_compare_status "$props_result_file" "CompareBand_pass" 1
     else
+      local -a band_args=(8)
+      if [ -f threshold ]; then
+        local band_tol
+        band_tol=$(get_input_key_value band_threshold threshold)
+        if [ -n "$band_tol" ]; then
+          band_args=(-tol "$band_tol")
+        fi
+      fi
       run_and_record_status "$props_result_file" "CompareBand_pass" \
-        python3 $COMPARE_SCRIPT <(sed '/^[[:space:]]*#/d' "$bandref") <(sed '/^[[:space:]]*#/d' "$bandcal") 8
+        python3 "$COMPARE_SCRIPT" <(sed '/^[[:space:]]*#/d' "$bandref") <(sed '/^[[:space:]]*#/d' "$bandcal") "${band_args[@]}"
     fi
   fi
 
@@ -258,10 +262,29 @@ run_mat_props() {
     fi
     oeref=eband_vxc.ref
     oecal=OUT.autotest/eband_vxc.txt
-    run_and_record_status "$props_result_file" "CompareVXC_pass" \
-      python3 $COMPARE_SCRIPT $xcref $xccal 4
+    # Spin-polarised and spinor runs write one matrix per spin channel
+    # (vxcmok2s1_nao.txt, vxcmok2s2_nao.txt, vxcmok2s4_nao.txt) and no file
+    # without the spin suffix. Each channel is compared with the reference
+    # of the same name.
+    local xc_spin
+    local xc_spin_ref
+    local xc_has_spin=false
+    for xc_spin in "${xccal%_nao.txt}"s*_nao.txt; do
+      [[ -f "$xc_spin" ]] && xc_has_spin=true
+    done
+    if [[ -f "$xccal" || "$xc_has_spin" == false ]]; then
+      run_and_record_status "$props_result_file" "CompareVXC_pass" \
+        python3 $COMPARE_SCRIPT $xcref $xccal 4
+    fi
     run_and_record_status "$props_result_file" "CompareOrbXC_pass" \
       compare_eband_energy $oeref $oecal 5
+    for xc_spin in "${xccal%_nao.txt}"s*_nao.txt; do
+      [[ -f "$xc_spin" ]] || continue
+      xc_spin_ref=$(basename "$xc_spin").ref
+      run_and_record_status "$props_result_file" \
+        "CompareVXC_$(sanitize_result_key "$(basename "$xc_spin" .txt)")_pass" \
+        python3 $COMPARE_SCRIPT "$xc_spin_ref" "$xc_spin" 4
+    done
   fi
 
   #--------------------------------
@@ -311,6 +334,15 @@ run_mat_props() {
     fi
     run_and_record_status "$props_result_file" "CompareSR_pass" python3 "$HSR_BINARY_COMPARE" \
       OUT.autotest/sr_nao.dat sr_nao.csr.ref real 4
+  elif ! test -z "$has_hs2" && [ "$has_hs2" == 4 ]; then
+    run_and_record_status "$props_result_file" "CompareHR_pass" \
+      compare_hr_csr hrs1_comp_nao.csr.ref OUT.autotest/hrs1_comp_nao.csr
+    if ! test -z "$nspin" && [ "$nspin" -eq 2 ]; then
+      run_and_record_status "$props_result_file" "CompareHR2_pass" \
+        compare_hr_csr hrs2_comp_nao.csr.ref OUT.autotest/hrs2_comp_nao.csr
+    fi
+    record_compare_result "$props_result_file" "CompareSR_pass" \
+      "sr_nao.csr.ref" "OUT.autotest/sr_nao.csr" 8
   fi
 
   #-----------------------------------

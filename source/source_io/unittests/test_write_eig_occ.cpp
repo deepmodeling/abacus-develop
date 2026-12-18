@@ -103,8 +103,8 @@ TEST_F(IstateInfoTest, OutIstateInfoS1)
     }
 
     // A new calculation truncates stale output, then later ionic steps append.
-    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 0, 1);
-    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 1, 1);
+    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 0, 1, 7);
+    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 1, 1, 3);
 
     // check the output files
     std::ifstream ifs;
@@ -116,28 +116,28 @@ TEST_F(IstateInfoTest, OutIstateInfoS1)
     EXPECT_THAT(str, testing::Not(testing::HasSubstr("stale calculation")));
     EXPECT_THAT(str, testing::HasSubstr("# ABACUS version:"));
     EXPECT_THAT(str, testing::HasSubstr("# Written at "));
-    EXPECT_THAT(str, testing::HasSubstr("# Ionic_Step 1"));
-    EXPECT_THAT(str, testing::HasSubstr("# Ionic_Step 2"));
+    EXPECT_THAT(str, testing::HasSubstr("# Ionic_Step 1\n# Iteration 7\n"));
+    EXPECT_THAT(str, testing::HasSubstr("# Ionic_Step 2\n# Iteration 3\n"));
     ifs.close();
 
     remove(fixed_file.c_str());
 
     // Mode 0: every write truncates the fixed file, so only the last frame remains.
-    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 0, 0);
-    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 1, 0);
+    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 0, 0, 1);
+    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 1, 0, 1);
     ifs.open(fixed_file);
     std::string mode0((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    EXPECT_THAT(mode0, testing::HasSubstr("# Ionic_Step 2"));
+    EXPECT_THAT(mode0, testing::HasSubstr("# Ionic_Step 2\n# Iteration 1\n"));
     EXPECT_THAT(mode0, testing::Not(testing::HasSubstr("# Ionic_Step 1")));
     ifs.close();
     remove(fixed_file.c_str());
 
     // Mode 2: one g{step} file per written step.
-    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 1, 2);
+    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 1, 2, 1);
     ifs.open(step2_file);
     ASSERT_TRUE(ifs.is_open());
     std::string mode2((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    EXPECT_THAT(mode2, testing::HasSubstr("# Ionic_Step 2"));
+    EXPECT_THAT(mode2, testing::HasSubstr("# Ionic_Step 2\n# Iteration 1\n"));
     ifs.close();
     remove(step2_file.c_str());
 }

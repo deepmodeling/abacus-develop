@@ -189,7 +189,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             return true;
         };
 
-        if (PARAM.inp.init_chg == "dm" || PARAM.inp.init_chg == "dm_no_renormalize")
+        if (PARAM.inp.init_chg == "dmr")
         {
             // 1. cal Cs, Vs
             if (exx_info_ptr->info_ri.real_number)

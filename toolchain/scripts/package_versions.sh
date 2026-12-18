@@ -36,6 +36,11 @@ openmpi_main_sha256="0acecc4fc218e5debdbcb8a41d182c6b0f1d29393015ed763b2a91d5d73
 openmpi_alt_ver="4.1.8"
 openmpi_alt_sha256="466f68e3132a1dc02710cc2011fafced8336d98359fa2dae4dddcfd5719f12a9"
 
+# UCX for self-built CUDA-aware Open MPI
+ucx_ver="1.20.0"
+ucx_sha256="7c8a6093cada179aa1d851b83625e3b25ed5658966e309de5118c27a038c7ef9"
+ucx_url="https://github.com/openucx/ucx/releases/download/v${ucx_ver}/ucx-${ucx_ver}.tar.gz"
+
 # MPICH (supports dual versions) - main=5.0.1, alt=4.3.2
 mpich_main_ver="5.0.1"
 mpich_main_sha256="8c1832a13ddacf071685069f5fadfd1f2877a29e1a628652892c65211b1f3327"

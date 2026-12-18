@@ -2,6 +2,7 @@ list(
   APPEND
   objects
   hamilt_pw.cpp
+  exx_helper.cpp
   pw_hybrid_nscf.cpp
   pw_hybrid_source.cpp
   op_pw_ekin.cpp
@@ -18,7 +19,9 @@ list(
   op_pw_proj.cpp
   op_pw_exx.cpp
   op_pw_exx_ace.cpp
+  op_pw_exx_fft.cpp
   op_pw_exx_pot.cpp
+  exx_slab.cpp
   kernels/exx_batch_op.cpp)
 
 if(ENABLE_FLOAT_FFTW)
@@ -39,6 +42,10 @@ list(
   yukawa_screening.cpp
   setup_pot.cpp
   setup_estate_pw.cpp
+  elecstate_pw.cpp
+  uspp_density.cpp
+  elecstate_pw_sdft.cpp
+  elecstate_pw_cal_tau.cpp
   setup_pwrho.cpp
   setup_pwwfc.cpp
   uspp_support.cpp

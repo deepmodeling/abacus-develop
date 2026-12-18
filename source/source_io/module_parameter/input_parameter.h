@@ -51,7 +51,7 @@ struct Input_para
     std::string init_wfc = "atomic";       ///< "file", "atomic", "random", etc.
     std::string init_wfc_file_format = ""; ///< normalized file format: "txt" or "binary"
     int pw_seed = 0;                       ///< random seed for initializing wave functions
-    std::string init_chg = "atomic";       ///< "file","atomic"
+    std::string init_chg = "atomic";       ///< initial charge density source
     std::string init_exx = "none";         ///< "none","file": read Hexx(R) and E_exx from read_file_dir
     bool dm_to_rho = false;                ///< read density matrix from npz format and calculate charge density
     std::string chg_extrap = "default";    ///< xiaohui modify 2015-02-01
@@ -296,7 +296,10 @@ struct Input_para
                                                   ///< descriptors for training, wenfei 2022-1-12
     int deepks_out_freq_elec = 0;                 ///< (need libnpy) frequency of electronic iteration to output
                                                   ///< descriptors and labels, default is 0, which means no output until convergence
-    std::string deepks_out_base = "none";         ///< (need libnpy) base functional for output files
+    int deepks_out_freq_exx = 0;                  ///< (need libnpy and libtorch) EXX outer-loop label frequency
+    bool deepks_pair = false; ///< (need libnpy and libtorch) same-density paired labels, requires deepks_out_labels=1
+    std::string deepks_pair_base = "none";        ///< (need libnpy and libtorch) base functional for paired labels
+    std::string deepks_pair_target = "none";      ///< (need libnpy and libtorch) target functional for paired labels
     bool deepks_scf = false;                      ///< (need libnpy and libtorch) if set to true, a trained model
                                                   ///< would be needed to calculate V_delta and F_delta
     int deepks_bandgap = 0;                       ///< for bandgap label. QO added 2021-12-15
@@ -530,7 +533,7 @@ struct Input_para
     std::vector<int> cal_symm_repr = {0, 3}; ///< output the symmetry representation matrix
     bool rpa = false;                        ///< rpa calculation
     bool rpa_out_vel = false;                ///< whether to output velocity matrix for librpa
-    std::string rpa_outdir = "OUT.librpa";   ///< output directory for librpa
+    std::string rpa_outdir = "";              ///< output directory for librpa; empty means OUT.<suffix>/librpa/
     std::vector<int> out_pchg = {};          ///< specify the bands to be calculated for partial charge
     std::vector<int> out_wfc_norm = {};      ///< specify the bands to be calculated for norm of wfc
     std::vector<int> out_wfc_re_im = {};     ///< specify the bands to be calculated for real and imaginary parts of wfc

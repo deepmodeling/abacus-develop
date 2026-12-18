@@ -2,7 +2,7 @@
 #define CAL_LDOS_H
 
 #include "source_estate/elecstate_lcao.h"
-#include "source_estate/elecstate_pw.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 
 #include "source_estate/fp_energy.h" // eferm
 #include "source_estate/module_charge/charge.h" // chr

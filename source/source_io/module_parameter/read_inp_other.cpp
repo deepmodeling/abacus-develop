@@ -817,18 +817,18 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.annotation = "whether to perform ace calculation in exxpw";
         item.category = "Exact Exchange (PW)";
         item.type = "Boolean";
-        item.description = R"(Whether to use the ACE method (https://doi.org/10.1021/acs.jctc.6b00092) to accelerate the calculation the Fock exchange matrix. Should be set to true most of the time.
+        item.description = R"(Whether to use adaptively compressed exchange (ACE, https://doi.org/10.1021/acs.jctc.6b00092) to accelerate the plane-wave Fock exchange operator.
 * True: Use the ACE method to calculate the Fock exchange operator.
 * False: Use the traditional method to calculate the Fock exchange operator.
 
-ACE relies on a negative semidefinite exchange operator. Negative occupations can violate this property and cause the Cholesky factorization to fail, so `smearing_method=mp` and `smearing_method=mp2` are incompatible with ACE.)";
+ACE requires a negative semidefinite exchange operator. Negative occupations can violate this condition, so `smearing_method=mp` and `smearing_method=mp2` are incompatible with ACE.)";
         item.default_value = "True";
         item.unit = "";
-        item.set_availability("exx_separate_loop==true");
+        item.set_availability("basis_type==pw");
         read_sync_bool(input.exxace);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& input = para.inp;
-            if (input.basis_type != "pw" || !input.exxace || !input.exx_separate_loop)
+            if (input.basis_type != "pw" || !input.exxace)
             {
                 return;
             }
@@ -860,7 +860,11 @@ ACE relies on a negative semidefinite exchange operator. Negative occupations ca
         item.annotation = "energy cutoff for exx calculation, Ry";
         item.category = "Exact Exchange (PW)";
         item.type = "Real";
-        item.description = "The energy cutoff for EXX (Fock) exchange operator in plane wave basis calculations. The pair-density G-sphere of the exchange operator, the EXX energy, and the EXX stress are all truncated at this value. If ecutexx yields a smaller FFT box and every |k+G|^2 of the wavefunctions fits inside it (i.e. ecutexx should not be smaller than ecutwfc), all EXX FFTs run on that smaller grid (QE ecutfock-style), which can significantly accelerate EXX computations. If the small grid is not usable (box not smaller, wavefunctions do not fit, or the FFT box is distributed over MPI), a warning is printed and the full grid is used. Reducing ecutexx below ecutrho reduces the numerical accuracy of the exchange contribution.";
+        item.description = R"(Energy cutoff for the Fourier components of orbital products used in PW exact exchange. It controls the components retained in the exchange operator, energy, and stress.
+
+The exchange FFT grid is chosen large enough to compute the retained components correctly, accounting for orbital multiplication and projection onto the wavefunction basis. A smaller FFT grid is used when it meets these requirements and the execution mode supports it.
+
+Lowering `ecutexx` below `ecutrho` discards more Fourier components and can reduce the cost of exchange calculations. Check convergence with respect to this cutoff. A value of `0` uses `ecutrho`; values above `ecutrho` are reduced to `ecutrho`.)";
         item.default_value = "same as ecutrho";
         item.unit = "Ry";
         read_sync_double(input.ecutexx);

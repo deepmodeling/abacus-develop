@@ -84,7 +84,7 @@ void ModuleIO::ctrl_iter_pw(const int istep,
         ModuleIO::write_wfc_pw(istep_in,
                                iter_in,
                                append_step,
-                               GlobalV::KPAR,
+                               inp.kpar,
                                GlobalV::MY_POOL,
                                GlobalV::MY_RANK,
                                inp.nbands,
@@ -217,7 +217,7 @@ void ModuleIO::ctrl_scf_pw(const int istep,
         // Use the solver's native wavefunction precision for FFT and projector overlaps.
         ModuleIO::Get_pchg_pw<T, Device>
             output(*stp.template get_psi_t<T, Device>(), *pw_wfc, *pw_rho, *pw_rhod, ppcell, inp.nspin, inp.nbands);
-        output.begin(&ucell, para_grid, kv, inp.out_pchg, global_chg_dir, inp.if_separate_k, inp.noncolin, istep, inp.out_app_flag, ofs_running);
+        output.begin(&ucell, para_grid, kv, inp.out_pchg, global_chg_dir, inp.if_separate_k, inp.noncolin, istep, inp.out_app_flag, ofs_running, inp.kpar);
     }
 
     if ((inp.out_wfc_norm.size() > 0 || inp.out_wfc_re_im.size() > 0) && selected_step)

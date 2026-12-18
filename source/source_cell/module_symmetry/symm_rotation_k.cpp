@@ -235,8 +235,9 @@ namespace ModuleSymmetry
     // calculate Wigner D matrix
     double Symmetry_rotation_k::wigner_d(const double beta, const int l, const int m1, const int m2) const
     {
-        auto factorial = [](int n) -> int {
-            int result = 1;
+        // The four-factorial product overflows int for l >= 5, so evaluate in double.
+        auto factorial = [](int n) -> double {
+            double result = 1;
             for (int i = 1;i <= n;++i) { result *= i;
 }
             return result;
@@ -280,7 +281,6 @@ namespace ModuleSymmetry
         return 0.0;
     }
 
-    // reference: https://github.com/minyez/abf_trans/blob/f9e68e68069a94610d89e077bfe6e8ffac0b097d/src/rotate.cpp#L118
     // because the atom position here is row vector, the original gmatrix(eular angle) is transposed.
     // gmatc: the rotation matrix under the basis of cartesian coordinates
     // gmatc should be a rotation matrix, i.e. det(gmatc)=1

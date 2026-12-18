@@ -18,6 +18,7 @@ from ase.stress import full_3x3_to_voigt_6_stress
 # some output formats are not updated,
 # for these cases, we import from the legacyio module
 from abacuslite.io.legacyio import (
+    _read_log_source,
     read_kpoints_from_running_log,
     read_energies_from_running_log,
     read_traj_from_md_dump,
@@ -25,6 +26,7 @@ from abacuslite.io.legacyio import (
     is_invalid_arr,
     find_final_info_with_iter_header
 )
+from abacuslite.io.generalio import _energy_without_entropy_metadata, _running_log_geometry
 
 
 def read_traj_from_md_stru(directory: Path,
@@ -341,8 +343,8 @@ def read_band_from_eig_occ(src: str | Path | List[str]) \
     k = k.reshape((nframe, nspin, nk, 3))
 
     ekbpat  = r'\d+\s+'
-    ekbpat += r'(-?\d+(\.\d+)?(e[+-]\d+)?)\s+'
-    ekbpat += r'(\d+(\.\d+)?(e[+-]\d+)?)'
+    ekbpat += r'(-?\d+(\.\d+)?([eE][+-]?\d+)?)\s+'
+    ekbpat += r'(-?\d+(\.\d+)?([eE][+-]?\d+)?)'
     iekb = [i for i, l in enumerate(raw) if re.match(ekbpat, l)]
     assert len(iekb) > 0, f'No band energy found'
     assert len(iekb) % (nspin*nk) == 0
@@ -679,21 +681,18 @@ def read_abacus_out(fileobj,
     -> read_results()
     -> read_abacus_out() *here*
 
-    To use this function as a standalone one, the fileobj should be
-    the return of the open() function, which is a TextIOWrapper object:
-    >>> with open(fn) as fileobj:
-    ...     read_abacus_out(fileobj)
+    Supply a path or a named text stream so companion files can be located:
+    >>> read_abacus_out(Path("OUT.ABACUS/running_scf.log"), index=-1)
 
     Parameters
     ----------
-    fileobj : str | Path | TextIOWrapper
-        The file object to read.
-    index : slice
+    fileobj : str | Path | text stream
+        Running-log path or open text stream with a filesystem name.
+        Streams remain owned by the caller and are not closed here.
+    index : int or slice
         The index of the frames to read.
     results_required : bool
-        Whether the results are required. If True, the results will be
-        returned. If False, the results will not be returned. This parameter
-        is not used.
+        Retained for compatibility; currently has no effect.
     sort_atoms_with: Optional[List[int]]
         The sort order of the atoms. If not None, the atoms will be sorted
         according to the order in the list.
@@ -701,54 +700,53 @@ def read_abacus_out(fileobj,
     Returns
     -------
     atoms : Atoms | List[Atoms]
-        The atoms object, whose calculator is the `SinglePointDFTCalculator`.
+        Standard ASE geometry: Cartesian positions and cell in Angstrom, with
+        the periodic ABACUS simulation box. The attached calculator is a
+        `SinglePointDFTCalculator`.
     '''
-    assert isinstance(fileobj, Path)
-    # it is required that the running log file is passed as the Path object
-    # so that the band structure file ``eig_occ.txt`` can be located as the
-    # one in the same folder, otherwise the reading of elecstate will be
-    # invalid and cause the failure
-    with open(fileobj) as f:
-        abacus_lines = f.readlines()
-    if fileobj.name == 'running_md.log':
+    log_path, abacus_lines = _read_log_source(fileobj)
+    output_dir = log_path.parent
+    md_calculation = log_path.name == 'running_md.log'
+    if md_calculation:
         restart_markers = [index for index, line in enumerate(abacus_lines)
                            if re.search(r'Read file: .*[/\\]STRU(?:_restart|_MD_\d+|\d+)?\s*$', line)]
         if restart_markers:
             abacus_lines = abacus_lines[restart_markers[-1]:]
-    
+
     # read the esolver type
     eslvtyp = read_esolver_type_from_running_log(abacus_lines)
     # FIXME: implement read_ksdft_esolver_out instead of read_abacus_out to
     # make flexible esolver support
 
-    # New MD output uses STRU frames. Keep the legacy reader for existing
+    # New MD output uses STRU or CIF frames. Keep MD_dump for existing
     # calculation directories written by older ABACUS versions.
-    announced_structure = any(re.search(r'Write file: .*[/\\]STRU(?:_FINAL|[0-9]+)?(?:\.cif)?\s*$', line)
-                              for line in abacus_lines)
-    has_stru_files = ((fileobj.parent / 'STRU').is_file()
-                      or (fileobj.parent / 'STRU' / 'STRU').is_file()
-                      or (fileobj.parent / 'STRU_FINAL').is_file()
-                      or (fileobj.parent / 'STRUC' / 'STRU_FINAL').is_file()
-                      or (fileobj.parent / 'STRU.cif').is_file()
-                      or (fileobj.parent / 'STRU_FINAL.cif').is_file()
-                      or (fileobj.parent / 'STRUC' / 'STRU_FINAL.cif').is_file()
-                      or any((fileobj.parent / 'STRUC').glob('STRU[0-9]*')))
-    new_md_output = (fileobj.name == 'running_md.log' and
-                     (announced_structure or (has_stru_files and not (fileobj.parent / 'MD_dump').is_file())))
+    new_md_output = False
+    if md_calculation:
+        announced_structure = any(re.search(r'Write file: .*[/\\]STRU(?:_FINAL|[0-9]+)?(?:\.cif)?\s*$', line)
+                                  for line in abacus_lines)
+        has_stru_files = ((output_dir / 'STRU').is_file()
+                          or (output_dir / 'STRU' / 'STRU').is_file()
+                          or (output_dir / 'STRU_FINAL').is_file()
+                          or (output_dir / 'STRUC' / 'STRU_FINAL').is_file()
+                          or (output_dir / 'STRU.cif').is_file()
+                          or (output_dir / 'STRU_FINAL.cif').is_file()
+                          or (output_dir / 'STRUC' / 'STRU_FINAL.cif').is_file()
+                          or any((output_dir / 'STRUC').glob('STRU[0-9]*')))
+        new_md_output = announced_structure or (has_stru_files and not (output_dir / 'MD_dump').is_file())
     if new_md_output:
         cif_output = any(re.search(r'Write file: .*[/\\]STRU(?:_FINAL|[0-9]+)?\.cif\s*$', line)
                          for line in abacus_lines)
-        if cif_output or (fileobj.parent / 'STRU_FINAL.cif').is_file():
-            trajectory = read_traj_from_md_cif(fileobj.parent, abacus_lines)
+        if cif_output or (output_dir / 'STRU_FINAL.cif').is_file():
+            trajectory = read_traj_from_md_cif(output_dir, abacus_lines)
         else:
-            trajectory = read_traj_from_md_stru(fileobj.parent, abacus_lines)
-    elif fileobj.name == 'running_md.log':
-        trajectory = read_traj_from_md_dump(fileobj.parent / 'MD_dump')
+            trajectory = read_traj_from_md_stru(output_dir, abacus_lines)
+    elif md_calculation:
+        trajectory = read_traj_from_md_dump(output_dir / 'MD_dump')
     else:
         trajectory = read_traj_from_running_log(abacus_lines)
 
     # read the eigenvalues (nframe, nk, nbnd) written by the current run
-    eig_files = find_eig_occ_files(fileobj.parent, abacus_lines)
+    eig_files = find_eig_occ_files(output_dir, abacus_lines)
     elecstate = read_band_from_eig_occ_files(eig_files)
 
     # Associate eigenvalue frames with ionic steps.  The running log carries
@@ -810,7 +808,7 @@ def read_abacus_out(fileobj,
         energies = [energies[i] for i in selected]
         if len(forces) == len(log_steps):
             forces = [forces[i] for i in selected]
-        stress_by_step = read_md_virial_by_step(abacus_lines, fileobj.parent / 'INPUT.info', eslvtyp)
+        stress_by_step = read_md_virial_by_step(abacus_lines, output_dir / 'INPUT.info', eslvtyp)
         stress = [stress_by_step.get(step) for step in step_ids]
         if len(magmom) == len(log_steps):
             magmom = [magmom[i] for i in selected]
@@ -839,24 +837,35 @@ def read_abacus_out(fileobj,
         trajectory, elecstate, magmom, forces, stress, energies):
         # for each frame, a structure can be defined
         ind = ind or list(range(len(frame['elem'])))
+        if new_md_output:
+            cell = frame['cell']
+            positions = frame['coords']
+        elif md_calculation:
+            # MD_dump lattice vectors use alat; positions are already Angstrom.
+            cell = frame['cell'] * frame['alat_in_angstrom']
+            positions = frame['coords']
+        else:
+            positions, cell = _running_log_geometry(frame)
         atoms = Atoms(symbols=np.array(frame['elem'])[ind].tolist(), 
-                      positions=frame['coords'][ind], 
-                      cell=frame['cell'],
+                      positions=positions[ind],
+                      cell=cell,
+                      pbc=True,  # ABACUS uses a periodic simulation cell for every run.
                       magmoms=mag[ind])
         # from result, a calculator can be assembled
         # however, sometimes the force and stress is not calculated
         # in this case, we set them to None
         frs  = None if is_invalid_arr(frs)  else frs[ind]
         strs = None if is_invalid_arr(strs) else full_3x3_to_voigt_6_stress(strs)
+        atoms.info.update(_energy_without_entropy_metadata(ener))
         calc = SinglePointDFTCalculator(atoms=atoms, energy=ener['E_KohnSham'],
                                         free_energy=ener['E_KohnSham'],
                                         forces=frs, stress=strs,
-                                        magmoms=mag[ind], efermi=ener['E_Fermi'],
+                                        magmoms=mag[ind], efermi=ener.get('E_Fermi'),
                                         ibzkpts=kvecd, dipole=None)
-        # import the eigenvalues and occupations kpoint-by-kpoint; a step
-        # without a written eigenvalue frame keeps an empty k-point list
-        calc.kpts = []
+        # Leave kpts as None when no spectrum was written. ASE interprets
+        # an empty list as zero spin channels rather than missing data.
         if estat is not None:
+            calc.kpts = []
             for ispn, (ekb, occ) in enumerate(zip(estat['e'], estat['occ'])): # loop over the spin
                 calc.kpts += [SinglePointKPoint(weight=wk[ik],
                                                 s=ispn,
@@ -944,16 +953,22 @@ class TestLatestIO(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
-            log = (self.testfiles / 'pw-symm0-nspin4-gamma-md').read_text()
-            log = log.replace('STEP OF MOLECULAR DYNAMICS: 1',
-                              'STEP OF MOLECULAR DYNAMICS: 6\n MD STEP: 6\n'
-                              ' VIRIAL (kbar):\n 1 0 0\n 0 2 0\n 0 0 3')
+            original_log = (self.testfiles / 'pw-symm0-nspin4-gamma-md').read_text()
+            log = original_log.replace('STEP OF MOLECULAR DYNAMICS: 1',
+                                       'STEP OF MOLECULAR DYNAMICS: 6\n MD STEP: 6\n'
+                                       ' VIRIAL (kbar):\n 1 0 0\n 0 2 0\n 0 0 3')
             log = log.replace('STEP OF MOLECULAR DYNAMICS: 2',
                               'STEP OF MOLECULAR DYNAMICS: 7\n MD STEP: 7\n'
                               ' VIRIAL (kbar):\n 4 0 0\n 0 5 0\n 0 0 6')
-            (directory / 'running_md.log').write_text(log)
+            announcement = ' Write eigenvalues and occupations to file: OUT.ABACUS/eig_occ.txt'
+            log = log.replace(announcement, '', 1).replace(
+                announcement, announcement.replace('eig_occ.txt', 'eig_occg2.txt'))
+            running_log = directory / 'running_md.log'
+            running_log.write_text(original_log + '\n Read file: ./STRU_restart\n' + log)
             (directory / 'INPUT.info').write_text('press1 10\npress2 20\npress3 30\n')
-            shutil.copy(self.testfiles / 'nspin4-gamma-eigocc', directory / 'eig_occ.txt')
+            spectrum = (self.testfiles / 'nspin4-gamma-eigocc').read_text()
+            (directory / 'eig_occ.txt').write_text(spectrum)
+            (directory / 'eig_occg2.txt').write_text(spectrum[spectrum.index('# Ionic_Step 2'):])
             header = ('ATOMIC_SPECIES\nAs 1 auto auto\nGa 1 auto auto\n'
                       'LATTICE_CONSTANT\n1.8897270000\nLATTICE_VECTORS\n'
                       '4 0 0\n0 4 0\n0 0 4\nATOMIC_POSITIONS\nCartesian_angstrom\n')
@@ -963,8 +978,14 @@ class TestLatestIO(unittest.TestCase):
                         + f'Ga\n0.0\n1\n0 0 0 m 1 1 1 v 0 0 0 f {-force} 0 0\n')
             (directory / 'STRU').write_text(frame(6, 1.0) + frame(7, 2.0))
             (directory / 'STRU_FINAL').write_text(frame(7, 2.0))
-            images = read_abacus_out(directory / 'running_md.log')
+            with running_log.open() as stream:
+                images = read_abacus_out(stream)
+                self.assertFalse(stream.closed)
         self.assertEqual(len(images), 2)
+        self.assertIsNone(images[0].calc.kpts)
+        self.assertEqual(len(images[1].calc.get_eigenvalues()), 35)
+        np.testing.assert_allclose([atoms.get_potential_energy() for atoms in images],
+                                   [-1940.6273962477, -1940.6311063727], rtol=0, atol=1e-8)
         self.assertTrue(np.allclose(images[0].get_forces(), [[1, 0, 0], [-1, 0, 0]]))
         self.assertTrue(np.allclose(images[1].get_forces(), [[2, 0, 0], [-2, 0, 0]]))
         expected = -0.1 * GPa * np.diag([14, 25, 36])
@@ -980,14 +1001,21 @@ class TestLatestIO(unittest.TestCase):
             numbered.mkdir()
             (numbered / 'STRU1.cif').write_text('stale CIF')
             final = directory / 'STRU_FINAL.cif'
-            write_cif(final, Atoms('He', positions=[[0, 0, 0]], cell=np.eye(3) * 4,
+            write_cif(final, Atoms('AsGa', positions=[[1, 0, 0], [2, 0, 0]], cell=np.eye(3) * 4,
                                    pbc=True), format='cif')
             final.write_text('# MD step 2\n' + final.read_text())
             self.assertEqual(read_traj_from_md_stru(directory), [])
             announcements = [f'Write file: {directory / "STRU_FINAL.cif"}']
             frames = read_traj_from_md_cif(directory, announcements)
             self.assertEqual([frame['step'] for frame in frames], [2])
-            self.assertEqual(frames[0]['elem'], ['He'])
+            self.assertEqual(frames[0]['elem'], ['As', 'Ga'])
+            running_log = directory / 'running_md.log'
+            log = (self.testfiles / 'pw-symm0-nspin4-gamma-md').read_text()
+            running_log.write_text(log + '\n' + announcements[0] + '\n')
+            atoms = read_abacus_out(str(running_log), index=-1)
+            np.testing.assert_allclose(atoms.positions, [[1, 0, 0], [2, 0, 0]])
+            np.testing.assert_allclose(atoms.cell, np.eye(3) * 4)
+            self.assertAlmostEqual(atoms.get_potential_energy(), -1940.6311063727)
 
     def test_read_abacus_out_reorders_calculator_magmoms(self):
         import tempfile
@@ -999,6 +1027,8 @@ class TestLatestIO(unittest.TestCase):
                                 [1.0, 0.0, 0.0],
                                 [2.0, 0.0, 0.0]]),
             'cell': np.eye(3),
+            'coordinate': 'Cartesian',
+            'alat_in_angstrom': 1.0,
         }
         elecstate = [{
             'k': np.zeros((1, 1, 3)),
@@ -1271,10 +1301,9 @@ class TestLatestIO(unittest.TestCase):
             self.assertTrue(np.allclose(s, -0.1 * GPa * ref))
 
     def test_read_abacus_out_string(self):
-        fn = self.testfiles / 'pw-symm0-nspin4-gamma-md'
-        # the case that does not give the instance of Path
-        with self.assertRaises(AssertionError):
-            read_abacus_out(str(fn))
+        fn = self.testfiles / 'lcao-symm1-nspin1-multik-scf'
+        atoms = read_abacus_out(str(fn), index=-1)
+        self.assertAlmostEqual(atoms.get_potential_energy(), -1935.8941500616)
 
     def test_read_pw_symm0_nspin4_gamma_md(self):
         # make files ready

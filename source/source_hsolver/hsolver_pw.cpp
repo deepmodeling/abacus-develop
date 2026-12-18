@@ -3,7 +3,6 @@
 #include "source_base/parallel_comm.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
-#include "source_estate/elecstate_pw.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_hsolver/diag_comm_info.h"
 #include "source_hsolver/diago_bpcg.h"
@@ -212,7 +211,7 @@ void HSolverPW<T, Device>::solve(HSOperator<T, Device>& op,
     {
         if (this->use_uspp)
         {
-            reinterpret_cast<elecstate::ElecStatePW<T, Device>*>(pes)->cal_becsum(psi);
+            pes->cal_becsum(psi);
         }
     }
     else
