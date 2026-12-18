@@ -30,5 +30,5 @@ cal_force         1
 cal_stress        1
 
 mixing_type       broyden
-mixing_beta       0.4
+mixing_beta       1.0
 mixing_gg0        1.5
