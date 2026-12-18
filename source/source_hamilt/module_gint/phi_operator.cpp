@@ -182,11 +182,9 @@ void PhiOperator::cal_env_k(
     {
         const GintAtom* const atom = biggrid_->get_atom(i);
         const int iw_start = atom->get_start_iw();
-        // GintAtom::get_R() stores R_Gint = I_bgrid - I_atom, which is the negative
-        // of the actual AO-image translation R_AO. The Bloch sum requires
-        // exp(+i 2pi k_d dot R_AO), so this is exp(-i 2pi k_d dot R_Gint).
-        const Vec3d r_gint(atom->get_R());
-        const double arg = -(kvec_d[ik] * r_gint) * ModuleBase::TWO_PI;
+        // The Bloch sum weights the orbital image at tau_I + R by exp(+i 2pi k_d dot R).
+        const Vec3d r_image(atom->get_R());
+        const double arg = (kvec_d[ik] * r_image) * ModuleBase::TWO_PI;
         const std::complex<double> kphase = std::complex<double>(cos(arg), sin(arg));
         const int start_idx = atoms_startidx_[i];
         for (int j = 0; j < biggrid_->get_mgrids_num(); ++j)
@@ -329,7 +327,7 @@ void PhiOperator::phi_mul_dm(
         {
             const GintAtom* const atom_j = biggrid_->get_atom(j);
             const Vec3i r_j = atom_j->get_R();
-            const hamilt::BaseMatrix<Tin>* const dm_mat = dm.find_matrix(atom_i->get_iat(), atom_j->get_iat(), r_i - r_j);
+            const hamilt::BaseMatrix<Tin>* const dm_mat = dm.find_matrix(atom_i->get_iat(), atom_j->get_iat(), r_j - r_i);
 
             if (dm_mat == nullptr)
             {
@@ -407,7 +405,7 @@ void PhiOperator::phi_mul_phi(
                 continue;
             }
 
-            hamilt::BaseMatrix<double>* const result = hr.find_matrix(iat_i, iat_j, r_i - r_j);
+            hamilt::BaseMatrix<double>* const result = hr.find_matrix(iat_i, iat_j, r_j - r_i);
 
             if (result == nullptr)
             {
