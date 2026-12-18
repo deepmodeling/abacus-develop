@@ -104,7 +104,7 @@ addtest(
 addtest(
   TARGET MODULE_DFPT_pert_serial
   LIBS dfpt_ut_pert ${serial_basis} ${fft_libs}
-  SOURCES test_dfpt_pert.cpp)
+  SOURCES test_dfpt_pert.cpp test_dfpt_pert_vkb.cpp)
 
 addtest(
   TARGET MODULE_DFPT_rho_serial
