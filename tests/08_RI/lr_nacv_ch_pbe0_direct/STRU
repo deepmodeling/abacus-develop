@@ -4,7 +4,7 @@ H 1.008 H_ONCV_PBE-1.0.upf
 
 NUMERICAL_ORBITAL
 C_gga_8au_100Ry_1s1p.orb
-H_gga_6au_60Ry_2s1p.orb
+H_gga_6au_60Ry_1s.orb
 
 LATTICE_CONSTANT
 1.8897268777743552

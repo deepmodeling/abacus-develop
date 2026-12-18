@@ -22,7 +22,7 @@ nelec 4
 nspin 2
 nupdown 2
 ks_solver scalapack_gvx
-nbands 9
+nbands 5
 nocc 0
 nvirt 0
 lr_nstates 3
