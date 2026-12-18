@@ -67,9 +67,9 @@ void DeePKS_domain::cal_gdmx(const int nks,
             int dRz = 0;
             if (std::is_same<TK, std::complex<double>>::value)
             {
-                dRx = (dR1 - dR2).x;
-                dRy = (dR1 - dR2).y;
-                dRz = (dR1 - dR2).z;
+                dRx = (dR2 - dR1).x;
+                dRy = (dR2 - dR1).y;
+                dRz = (dR2 - dR1).z;
             }
             ModuleBase::Vector3<double> dR(dRx, dRy, dRz);
             const double* dm_current = dmr->find_matrix(ibt1, ibt2, dR.x, dR.y, dR.z)->get_pointer();

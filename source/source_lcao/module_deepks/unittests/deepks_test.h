@@ -23,6 +23,19 @@
 namespace Test_Deepks
 {
 extern Grid_Driver GridD;
+
+class ScopedLayout
+{
+  public:
+    ScopedLayout(const std::string& solver, int nlocal);
+    ~ScopedLayout();
+    ScopedLayout(const ScopedLayout&) = delete;
+    ScopedLayout& operator=(const ScopedLayout&) = delete;
+
+  private:
+    std::string solver_;
+    int nlocal_;
+};
 }
 
 template <typename T>
