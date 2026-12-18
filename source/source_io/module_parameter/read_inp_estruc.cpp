@@ -1137,10 +1137,9 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.annotation = "PPCG full Rayleigh-Ritz interval";
         item.category = "Plane wave related variables";
         item.type = "Integer";
-        item.description = "Number of PPCG block sweeps between scheduled full Rayleigh-Ritz solves. The conservative "
-                           "default of 1 performs a full solve each sweep. Larger values reduce global subspace work "
-                           "but may require more iterations; tune with accuracy and timing checks for the system of "
-                           "interest.";
+        item.description = "Number of PPCG block sweeps between scheduled full Rayleigh-Ritz solves. The default of 1 "
+                           "schedules a full solve each sweep. Larger intervals schedule these solves less frequently "
+                           "but may increase the iteration count. Check accuracy and total runtime for your system.";
         item.default_value = "1";
         item.set_availability("basis_type==pw and ks_solver==ppcg");
         read_sync_int(input.ppcg_rr_step);
