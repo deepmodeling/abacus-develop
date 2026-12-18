@@ -36,7 +36,8 @@ void check_file(
     const std::string &path,
     const int format,
     const int rows,
-    const int ik)
+    const int ik,
+    const double offset)
 {
     std::ifstream stream(path, std::ios::binary);
     ASSERT_TRUE(stream.good()) << path;
@@ -71,7 +72,7 @@ void check_file(
     ASSERT_EQ(nbands, rows);
     for (int band = 0; band < rows; ++band)
     {
-        const std::complex<double> expected(10 * ik + band + 1, 0.25);
+        const std::complex<double> expected(10 * ik + band + 1 + offset, 0.25);
         if (format == 1)
         {
             const std::string tag = "< Band " + std::to_string(band + 1) + " >";
@@ -109,7 +110,7 @@ void check_file(
 }
 
 template <typename Device>
-void fill_wavefunction(psi::Psi<std::complex<double>, Device> &wavefunction)
+void fill_wavefunction(psi::Psi<std::complex<double>, Device> &wavefunction, const double offset)
 {
     const int stride = wavefunction.get_nbasis();
     const int bands = wavefunction.get_nbands();
@@ -120,7 +121,7 @@ void fill_wavefunction(psi::Psi<std::complex<double>, Device> &wavefunction)
         {
             for (int ig = 0; ig < stride; ++ig)
             {
-                host[(ik * bands + band) * stride + ig] = std::complex<double>(10 * ik + band + 1, 0.25);
+                host[(ik * bands + band) * stride + ig] = std::complex<double>(10 * ik + band + 1 + offset, 0.25);
             }
         }
     }
@@ -198,9 +199,11 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
         }
         stochastic.shchi = new psi::Psi<std::complex<double>, Device>(2, rows, basis.npwk_max, kv.ngk, true);
         stochastic.chiortho = new psi::Psi<std::complex<double>, Device>(2, rows, basis.npwk_max, kv.ngk, true);
-        fill_wavefunction(*stochastic.chi0);
-        fill_wavefunction(*stochastic.shchi);
-        fill_wavefunction(*stochastic.chiortho);
+        // chi0 and chiortho carry different values, so the test notices if the
+        // writer dumps the wrong buffer for the selected nbands branch.
+        fill_wavefunction(*stochastic.chi0, 0.0);
+        fill_wavefunction(*stochastic.shchi, 0.0);
+        fill_wavefunction(*stochastic.chiortho, 1000.0);
         const std::string directory = testing::TempDir() + "abacus_sto_wfc_" + std::to_string(group) + "/";
         std::ofstream log;
         const ModuleIO::OutputContext output{directory, log, world.rank(), 0, group};
@@ -224,7 +227,7 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
                     {
                         const std::string path =
                             directory + "wf" + "k" + std::to_string(ik + 1) + band_group + "_pw" + extension;
-                        check_file(path, format, expected_rows, ik);
+                        check_file(path, format, expected_rows, ik, input.nbands > 0 ? 1000.0 : 0.0);
                         std::remove(path.c_str());
                     }
                     rmdir(directory.c_str());

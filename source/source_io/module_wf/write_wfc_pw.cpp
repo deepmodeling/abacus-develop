@@ -245,11 +245,11 @@ void ModuleIO::write_wfc_pw(
                             if (out_wfc_pw == 1)
                             {
                                 std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
-                            if (!ofs2)
-                            {
-                                const std::string message = "Cannot open " + wfilename[ik];
-                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
-                            }
+                                if (!ofs2)
+                                {
+                                    const std::string message = "Cannot open " + wfilename[ik];
+                                    ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                }
                                 if (id == 0)
                                 {
                                     ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
@@ -268,11 +268,11 @@ void ModuleIO::write_wfc_pw(
                                     ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
                                 }
                                 ofs2.close();
-                            if (!ofs2)
-                            {
-                                const std::string message = "Cannot write " + wfilename[ik];
-                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
-                            }
+                                if (!ofs2)
+                                {
+                                    const std::string message = "Cannot write " + wfilename[ik];
+                                    ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                }
                             }
                             else if (out_wfc_pw == 2)
                             {
@@ -309,11 +309,11 @@ void ModuleIO::write_wfc_pw(
                                 if (out_wfc_pw == 1)
                                 {
                                     std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
-                            if (!ofs2)
-                            {
-                                const std::string message = "Cannot open " + wfilename[ik];
-                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
-                            }
+                                    if (!ofs2)
+                                    {
+                                        const std::string message = "Cannot open " + wfilename[ik];
+                                        ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                    }
 
                                     ofs2 << std::scientific;
                                     for (int ig = 0; ig < ng; ig++)
@@ -330,11 +330,11 @@ void ModuleIO::write_wfc_pw(
                                         ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
                                     }
                                     ofs2.close();
-                            if (!ofs2)
-                            {
-                                const std::string message = "Cannot write " + wfilename[ik];
-                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
-                            }
+                                    if (!ofs2)
+                                    {
+                                        const std::string message = "Cannot write " + wfilename[ik];
+                                        ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                    }
                                 }
                                 else if (out_wfc_pw == 2)
                                 {

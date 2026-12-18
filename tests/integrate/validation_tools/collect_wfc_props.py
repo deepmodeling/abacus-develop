@@ -69,8 +69,10 @@ def pw_fingerprint(stream):
     if columns[6:8] != ["ngtot", "nband"] or len(values) != len(columns):
         raise ValueError("invalid PW wavefunction header")
     ng, nbands = map(int, values[6:8])
-    if ng <= 0 or nbands <= 0:
+    if ng <= 0 or nbands < 0:
         raise ValueError(f"invalid dimensions: ngtot={ng}, nband={nbands}")
+    # An empty band group still writes the header and G vectors, so
+    # nbands == 0 is valid and simply yields no band metrics.
 
     read_block(lines, "<Reciprocal Lattice Vector>")
     g_vectors = []

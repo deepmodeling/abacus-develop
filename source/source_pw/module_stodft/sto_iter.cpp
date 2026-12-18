@@ -760,7 +760,10 @@ void Stochastic_Iter<T, Device>::calTnchi_ik(const int& ik, Stochastic_WF<T, Dev
 {
     // This is a local projection; no output rows or collectives exist here
     // for an empty stochastic group.
-    if (nchip[ik] == 0) { return; }
+    if (nchip[ik] == 0)
+    {
+        return;
+    }
     const int npw = stowf.ngk[ik];
     const int npwx = stowf.npwx;
     stowf.shchi->fix_k(ik);

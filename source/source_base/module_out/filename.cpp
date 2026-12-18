@@ -133,7 +133,9 @@ std::string filename_output(const std::string& directory, const std::string& pro
         fn_out += "g" + std::to_string(istep + 1); // istep starts from 0
     }
 
-    // only mode 2 writes each electronic iteration to a separate e{iter} file
+    // only mode 2 writes each electronic iteration to a separate e{iter} file;
+    // iter is already 1-based (the first SCF iteration is e1), so it is
+    // embedded as is instead of adding one like istep below.
     if (iter >= 0 && out_app_flag == 2)
     {
         fn_out += "e" + std::to_string(iter);

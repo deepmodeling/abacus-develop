@@ -110,11 +110,36 @@ run_cube_props() {
   #--------------------------------------------
   if ! test -z "$has_wfc_pw" && [ $has_wfc_pw == 1 ]; then
     if [ "$esolver_type" = sdft ]; then
+      # SDFT writes one PW text file per band group:
+      # wfk{k}[s{spin}][b{band group}]_pw.txt. Keep only names matching the
+      # layout selected by the current INPUT, so files left by an earlier run
+      # (older naming or another bndpar) cannot leak into result.out.
+      bndpar=$(get_input_key_value "bndpar" "INPUT")
+      expect_band_group=0
+      if [ ! -z "$bndpar" ] && [ "$bndpar" -gt 1 ]; then
+        expect_band_group=1
+      fi
+      wfc_count=0
       for full_path in OUT.autotest/wf*_pw.txt; do
-        wfc_properties=$(python3 "$PROPS_TOOLS_DIR/collect_wfc_props.py" "$full_path") || exit 1
+        [ -f "$full_path" ] || continue
         wfc_name=$(basename "$full_path" .txt)
+        if [[ ! $wfc_name =~ ^wfk[0-9]+(s[1-4])?(b[0-9]+)?_pw$ ]]; then
+          continue
+        fi
+        if [ "$expect_band_group" = 1 ] && [[ ! $wfc_name =~ b[0-9]+_pw$ ]]; then
+          continue
+        fi
+        if [ "$expect_band_group" = 0 ] && [[ $wfc_name =~ b[0-9]+_pw$ ]]; then
+          continue
+        fi
+        wfc_properties=$(python3 "$PROPS_TOOLS_DIR/collect_wfc_props.py" "$full_path") || exit 1
         printf '%s\n' "$wfc_properties" | awk -v prefix="$wfc_name" '{print prefix "_" $0}' >> "$props_result_file"
+        wfc_count=$((wfc_count + 1))
       done
+      if [ "$wfc_count" -eq 0 ]; then
+        echo "Can't find any OUT.autotest/wf*_pw.txt matching the bndpar layout in INPUT"
+        exit 1
+      fi
     else
     # according to nspin value
     if [ "$nspin" -eq 1 ]; then

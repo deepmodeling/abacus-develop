@@ -375,12 +375,13 @@ For format 2, the files are named dmrs{spin index}_nao.npz, where the spin index
         item.type = "Integer";
         item.description = R"(Controls whether plane-wave wavefunction coefficients are written to `OUT.${suffix}/`.
 For `esolver_type=ksdft` the Kohn-Sham coefficients are written. For `esolver_type=sdft` this
-parameter switches on the same writer for the SDFT/MDFT orbitals, once, at the first ionic step.
-A single set of stochastic orbitals is written as `wfk{k}[s{spin}][b{band group}]_pw.dat`: with
-`nbands > 0` at most two orbitals orthogonalized against the Kohn-Sham subspace are written,
-with `nbands = 0` at most four raw stochastic orbitals. The suffix is `.txt` for
-`out_wfc_pw=1`; the `b{band group}` label is present only for `bndpar > 1` and counts from 1
-(a band group without orbitals writes a header-only file).
+parameter switches on the same writer for the SDFT/MDFT orbitals, once, at the first ionic step
+(`out_freq_ion` does not apply and no `g`/`e` block is added). A single set of stochastic orbitals
+is written as `wfk{k}[s{spin}][b{band group}]_pw.dat`: with `nbands > 0` at most two orbitals
+orthogonalized against the Kohn-Sham subspace are written, with `nbands = 0` at most four raw
+stochastic orbitals. The suffix is `.txt` for `out_wfc_pw=1`; the `b{band group}` label is present
+only for `bndpar > 1` and counts from 1 (a band group without orbitals writes a header-only file).
+With `out_app_flag = 2` the SDFT files are placed in the `PSI/` subdirectory.
 
 Available values are:
 * `0`: Do not write wavefunction coefficients.
@@ -439,7 +440,7 @@ Also controled by out_freq_ion and out_app_flag.
  * With out_app_flag = 1: the same fixed-name files are reused; the first written step truncates them and later steps append one record per step (prefixed with a `# Ionic_Step N` header, one-based).
  * With out_app_flag = 2: per-step files are named `doss{s}g{geom}.txt` and `pdoss{s}g{geom}.txt` where `{geom}` is the one-based geometry index (e.g. `doss1g3.txt` for the third ionic step).
  * nspin=1 or 4: one spin channel (`s1`). nspin=2: two channels (`s1`, `s2`). PW and LCAO use the same naming.
- * SDFT (`esolver_type = sdft`): the stochastic DOS is written once at the end of the calculation as `dos_sdft.txt`, or `dos_sdftg{geom}.txt` when `out_app_flag = 2`, in the same DOS directory. It is a single combined channel and is not written per ionic step.
+ * SDFT (`esolver_type = sdft`): the stochastic DOS is written once at the end of the calculation as `dos_sdft.txt`, or `dosg{geom}_sdft.txt` when `out_app_flag = 2`, in the same DOS directory. It is a single combined channel and is not written per ionic step.
 * 2: write total DOS (`dos.npy`) and projected DOS (`pdos.npy`) as NumPy arrays for a single-point LCAO KSDFT SCF or NSCF calculation. Both spin channels for nspin=2 share the same files.
     NumPy output preserves double-precision (`float64`) spectral values.
     For large PDOS datasets, NumPy output can also reduce write time and file size.

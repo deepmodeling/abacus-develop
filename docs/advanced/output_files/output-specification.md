@@ -48,7 +48,10 @@ All output file naming conventions can be found in the online documentation (wit
 | `s1`, `s2`, `s3`, `s4` | Spin channel (1, 2 for collinear; 1, 2, 3, 4 for non-collinear with SOC) |
 | `s12` | Non-collinear spin calculation |
 | `k#` | k-point index (e.g., `k1`, `k2`) |
+| `i#` | Band index for real-space wavefunction cubes (e.g., `i1`, `i2`) |
 | `g#` | Ionic step index for relax/md (e.g., `g1`, `g2`) |
+| `e#` | Electronic iteration index when `out_app_flag = 2` (e.g., `e1`, `e2`) |
+| `b#` | Band group index for PW wavefunctions when `bndpar > 1` |
 | `ini` | Initial state (before electronic iteration), used before or after `g#` |
 
 **Important:**
@@ -96,7 +99,7 @@ All output file naming conventions can be found in the online documentation (wit
 | `elftotg1.cube` | ELF, total, ionic step 1, out_app_flag=2 (nspin=2) |
 | `eig_occ.txt` | Eigenvalues and occupations |
 | `doss1g1.txt` | DOS, spin 1, ionic step 1, out_app_flag=2 |
-| `wfk{k}_pw.dat` | Wavefunction, plane wave basis |
+| `wfk1_pw.dat` | Wavefunction, plane wave basis (binary; `.txt` for text output) |
 | `sr.csr` | Overlap matrix in real space (no spin index) |
 
 ### 2.3 Common Output Files

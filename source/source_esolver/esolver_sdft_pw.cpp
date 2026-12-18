@@ -146,7 +146,6 @@ void ESolver_SDFT_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, con
         ModuleIO::write_sto_wfc(output, *this->inp_, this->kv, *this->pw_wfc, this->stowf);
     }
 
-
     ModuleBase::timer::end("ESolver_SDFT_PW", "after_scf");
 }
 

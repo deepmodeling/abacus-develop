@@ -40,7 +40,8 @@ namespace ModuleIO
  *                     2=per-step name carrying the g{step} and e{iter} blocks
  * @param gamma_only gamma_only algorithm or not
  * @param istep index of the ionic step starting from 0; only mode 2 embeds it
- * @param iter index of the electronic step starting from 0; only mode 2 embeds it
+ * @param iter index of the electronic step, already 1-based like the SCF loop
+ *             (the first iteration is e1); only mode 2 embeds it
  * @param band 1-based band index; 0 omits the band block
  * @param component "re" or "im" for the real/imaginary part; "" omits it
  * @param band_group 1-based band group; 0 omits the band-group block
