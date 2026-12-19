@@ -30,6 +30,8 @@
 #include "source_lcao/module_lr/lr_sforce.h"
 #include "source_lcao/module_lr/lr_spectrum.h"
 #include "source_lcao/module_lr/lr_zeq.h"
+#include "source_lcao/module_lr/nacv.h"
+#include "source_lcao/module_lr/nacv_tools.h"
 #include "source_lcao/module_lr/operator_casida/operator_lr_diag.h"
 #include "source_lcao/module_lr/utils/lr_util.h"
 #include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
@@ -40,6 +42,7 @@
 #include <algorithm>
 #include <cassert>
 #include <complex>
+#include <functional>
 #include <iostream>
 
 namespace LR
@@ -228,9 +231,16 @@ void Core<T>::setup_file_layout(const K_Vectors& kv, const UnitCell& ucell, cons
 }
 
 template <typename T>
-void Core<T>::solve(double* ekb, const int istep)
+std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
 {
     const Input_para& inp = *this->refs.inp;
+    const bool nac_requested = !inp.lr_nac_pairs.empty();
+    const int geometry_index = istep + 1;
+    std::vector<std::vector<double>> residuals;
+    if (nac_requested)
+    {
+        residuals.resize(this->dim.nspin);
+    }
     // set once here rather than inside the solver branches: the open-shell `spectrum` branch used
     // to leave it empty, and both the output path and the gradient index it
     this->amp.spin_types =
@@ -257,9 +267,16 @@ void Core<T>::solve(double* ekb, const int istep)
     }
     else if (inp.lr_solver != "spectrum")
     {
-        auto write_states = [this, &efile_out, &vfile_out](
-                                const std::string& label, const Real<T>* e, const T* v, int dim, int nst)
+        const std::function<void(const std::string&, const Real<T>*, const T*, int, int)> write_states
+            = [this, &efile_out, &vfile_out, &step_suffix, nac_requested](
+                  const std::string& label, const Real<T>* e, const T* v, int dim, int nst)
         {
+            if (nac_requested)
+            {
+                LR::write_nac_states(*this->refs.out_dir, label, step_suffix, this->refs.my_rank, e, v, dim, nst,
+                                     *this->refs.log);
+                return;
+            }
             if (this->refs.my_rank == 0)
             {
                 const std::string energy_file = efile_out(label);
@@ -303,12 +320,20 @@ void Core<T>::solve(double* ekb, const int istep)
                 *this->refs.exx_lri, this->refs.hybrid_alpha,
 #endif
                 this->pot.pot, *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat);
+            double* const energies = ekb;
             LR::HSolver::solve(hulr, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates,
-                               this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, ekb, inp.lr_solver,
+                               this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, energies, inp.lr_solver,
                                inp.lr_thr, precondition, true);
+            if (nac_requested)
+            {
+                residuals[0] = LR::collect_nac_eigenpairs(
+                    hulr, this->amp.x[0].template data<T>(), energies,
+                    this->amp.nloc, this->dim.nstates, true, geometry_index, this->amp.spin_types[0],
+                    this->refs.my_rank, *this->refs.log);
+            }
             if (inp.out_wfc_lr)
             {
-                write_states("openshell", ekb, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates);
+                write_states("openshell", energies, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates);
             }
         }
         else
@@ -332,12 +357,20 @@ void Core<T>::solve(double* ekb, const int istep)
                     this->pot.pot[is], *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat,
                     spin_types[is], *this->refs.in_dir, *this->refs.out_dir, inp.ri_hartree_benchmark,
                     (inp.ri_hartree_benchmark == "aims" ? inp.aims_nbasis : std::vector<int>({})));
+                double* const energies = ekb + is * this->dim.nstates;
                 LR::HSolver::solve(hlr, this->amp.x[is].template data<T>(), this->amp.nloc, this->dim.nstates,
                                    this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x,
-                                   ekb + is * this->dim.nstates, inp.lr_solver, inp.lr_thr, precondition, true);
+                                   energies, inp.lr_solver, inp.lr_thr, precondition, true);
+                if (nac_requested)
+                {
+                    residuals[is] = LR::collect_nac_eigenpairs(
+                        hlr, this->amp.x[is].template data<T>(), energies,
+                        this->amp.nloc, this->dim.nstates, true, geometry_index, this->amp.spin_types[is],
+                        this->refs.my_rank, *this->refs.log);
+                }
                 if (inp.out_wfc_lr)
                 {
-                    write_states(spin_types[is], ekb + is * this->dim.nstates, this->amp.x[is].template data<T>(),
+                    write_states(spin_types[is], energies, this->amp.x[is].template data<T>(),
                                  this->amp.nloc, this->dim.nstates);
                 }
             }
@@ -398,6 +431,22 @@ void Core<T>::solve(double* ekb, const int istep)
             }
         }
     }
+    return residuals;
+}
+
+template <typename T>
+void Core<T>::run_nac(const ModuleBase::matrix& ekb, const std::vector<std::vector<double>>& residuals,
+                      const int geometry_index) const
+{
+    const Input_para& inp = *this->refs.inp;
+    const NacvRequest request{inp.lr_nac_pairs, inp.lr_nac_spin, inp.lr_grad_solver, inp.vl_in_h, inp.vh_in_h,
+                              inp.lr_grad_thr, inp.lr_grad_maxiter};
+    const GradientInputs<T> gradient = this->gradient_inputs();
+    const module_dm::DensityMatrix<T, double> density = this->cal_dm_gs();
+    const NacvInputs<T> inputs{gradient, this->amp.x, this->amp.para_x, this->dim.nvirt, this->amp.nloc,
+                               ekb, residuals, density, this->gs.wg_all, *this->refs.rhod, *this->refs.rho,
+                               *this->refs.vloc, *this->refs.sfac, *this->refs.tcb, this->dim.openshell, request};
+    run_nac_requests(inputs, geometry_index);
 }
 
 template <typename T>
@@ -832,8 +881,10 @@ template void Core<std::complex<double>>::setup_ks_layout(const Parallel_Orbital
                                                           const Input_para&);
 template void Core<double>::setup_file_layout(const K_Vectors&, const UnitCell&, const Input_para&);
 template void Core<std::complex<double>>::setup_file_layout(const K_Vectors&, const UnitCell&, const Input_para&);
-template void Core<double>::solve(double*, int);
-template void Core<std::complex<double>>::solve(double*, int);
+template std::vector<std::vector<double>> Core<double>::solve(double*, int);
+template void Core<double>::run_nac(const ModuleBase::matrix&, const std::vector<std::vector<double>>&, int) const;
+template std::vector<std::vector<double>> Core<std::complex<double>>::solve(double*, int);
+template void Core<std::complex<double>>::run_nac(const ModuleBase::matrix&, const std::vector<std::vector<double>>&, int) const;
 template void Core<double>::output(const ModuleBase::matrix&, const OpticalMatricesR&, int);
 template void Core<std::complex<double>>::output(const ModuleBase::matrix&, const OpticalMatricesR&, int);
 template void Core<double>::setup_x();

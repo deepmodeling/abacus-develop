@@ -13,6 +13,28 @@
 namespace LR
 {
 
+inline const module_dm::DensityMatrix<double, double>& real_part_dm(
+    const module_dm::DensityMatrix<double, double>& dm,
+    std::unique_ptr<module_dm::DensityMatrix<double, double>>& /*storage*/,
+    const GradientInputs<double>& /*inputs*/,
+    int /*nspin_dm*/)
+{
+    return dm;
+}
+
+inline const module_dm::DensityMatrix<std::complex<double>, double>& real_part_dm(
+    const module_dm::DensityMatrix<std::complex<double>, std::complex<double>>& dm,
+    std::unique_ptr<module_dm::DensityMatrix<std::complex<double>, double>>& storage,
+    const GradientInputs<std::complex<double>>& inputs,
+    int nspin_dm)
+{
+    storage = LR_Util::make_unique<module_dm::DensityMatrix<std::complex<double>, double>>(
+        &inputs.pmat, nspin_dm, inputs.kv.kvec_d, inputs.nk);
+    LR_Util::initialize_DMR(*storage, inputs.pmat, inputs.ucell, inputs.gd, inputs.orb_cutoff);
+    LR_Util::get_DMR_real_imag_part(dm, *storage, 'R');
+    return *storage;
+}
+
     // $X_{\mu i}=\sum_a c_{\mu a} X_{ai}$
     template <typename T>
     void cal_X_ao_occ(const T* const X, const Parallel_Blkcyclic& px,
@@ -104,7 +126,7 @@ namespace LR
         const Parallel_Blkcyclic& p_occ_occ,
         const Parallel_Blkcyclic& p_virt_occ,
         const Parallel_Blkcyclic& pc,
-        const Parallel_Orbitals& pmat)
+        const Parallel_Orbitals& pmat, bool include_transition_terms)
     {
         const int& naos = pmat.para_2d().ncglb();
         const int& nocc = p_occ_occ.ncglb();
@@ -139,7 +161,11 @@ namespace LR
         }
 #endif
 
-        //3. c * K_cvcx * c
+        if (!include_transition_terms)
+        {
+            return cWc + cZc;
+        }
+
         // $\sum_{kl}K_{kl}[D^X](c_{\kappa k}X_{\lambda l}+X_{\kappa k}c_{\lambda l})$.
         // `K_cvcx` already carries the factor 2 of $W^X_{ij}=2K_{ij}[D^X]$ (see `op_K_cvcx` above),
         // `matsym` then supplies the 1/2 that turns $2\,X_\kappa K c_\lambda$ into the symmetric pair above.
@@ -185,7 +211,7 @@ namespace LR
         const psi::Psi<T>& c, // preserve the caller's single-spin view
         std::weak_ptr<PotHxcLR> pot,
         const std::string& spin_type,
-        const std::vector<ct::Tensor>& relaxed_density)
+        const std::vector<ct::Tensor>& relaxed_density, bool include_transition_terms)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;
@@ -217,11 +243,17 @@ namespace LR
             );
         }
         std::vector<T> W(p_occ_occ[0].size() * nk, 0.0);
-        cal_W_from_Z(inputs, W.data(), relaxed_density, X, eig_ext_istate, eig_ks, c, p_occ_occ, spin_type);
+        cal_W_from_Z(inputs, W.data(), relaxed_density, X, eig_ext_istate, eig_ks, c, p_occ_occ, spin_type, include_transition_terms);
         // std::cout << "W: " << std::endl;
         // LR_Util::print_value(W.data(), nk, p_occ_occ[0].ncloc(), p_occ_occ[0].nrloc());
 
         // 2. build K_cvcx (nvirt*nocc) = \sum_i X_{ia} K_{ij} = \sum_i X_{ia} \sum_{\mu\nu} c_{\mu i} c_{\nu j} K_{\mu\nu}[D^X]
+        if (!include_transition_terms)
+        {
+            const T* const no_k = nullptr;
+            return cal_edm_terms_from_XZWK(
+                X, Z, W.data(), no_k, eig_ext_istate, eig_ks, c, nspin, test_force, p_occ_occ[0], px[0], pc, pmat, include_transition_terms);
+        }
         // $2\sum_i X_{ai} K_{ij}[D_X]$ (D_X is symmetrized)
         OperatorLRHxc<T> op_K_cvcx(nspin, naos, nocc, nvirt, c,
             dm_trans, pot, ucell, orb_cutoff, gd, kv, px, pc, pmat,
@@ -240,7 +272,7 @@ namespace LR
             op_K_exx.act(/*nbands=*/1, ld_vo, /*npol=*/1, X, K_cvcx.data());
 #endif
 
-        return cal_edm_terms_from_XZWK(X, Z, W.data(), K_cvcx.data(), eig_ext_istate, eig_ks, c, nspin, test_force, p_occ_occ[0], px[0], pc, pmat);
+        return cal_edm_terms_from_XZWK(X, Z, W.data(), K_cvcx.data(), eig_ext_istate, eig_ks, c, nspin, test_force, p_occ_occ[0], px[0], pc, pmat, include_transition_terms);
     }
 
     /// @brief Open-shell (spin-unrestricted) counterpart of `cal_edm_from_XZ_istate`.
@@ -256,9 +288,8 @@ namespace LR
         const T* const Z,
         const double eig_ext_istate,
         const double* const eig_ks,
-        const module_dm::DensityMatrix<T, T>& dm_trans, // retained for signature symmetry
         std::weak_ptr<PotHxcLR> pot,
-        const std::vector<std::vector<ct::Tensor>>& relaxed_density)
+        const std::vector<std::vector<ct::Tensor>>& relaxed_density, bool include_transition_terms)
     {
         const int& nspin = inputs.nspin;
         const int& naos = inputs.nbasis;
@@ -299,11 +330,31 @@ namespace LR
             );
         }
         std::vector<std::vector<T>> W;
-        cal_W_from_Z_openshell(inputs, W, relaxed_density, X, eig_ext_istate, eig_ks, p_occ_occ);
+        cal_W_from_Z_openshell(inputs, W, relaxed_density, X, eig_ext_istate, eig_ks, p_occ_occ, include_transition_terms);
 
         // 2. $W^X_{ai\sigma}=2\sum_j X_{aj\sigma}K_{ji\sigma}[D^X]$.
         //    The free spin sits on X (hence `psi_in = X + off_x[sl]`, laid out over `px[sl]`),
         //    the summed spin sits on $D^X$.
+        std::vector<psi::Psi<T>> psi_ks_spin;
+        for (int is: {0, 1})
+        {
+            psi_ks_spin.push_back(LR_Util::get_psi_spin(psi_ks, is, nk));
+        }
+        if (!include_transition_terms)
+        {
+            std::vector<std::vector<ct::Tensor>> edm(2);
+            const T* const no_k = nullptr;
+            for (int is : {0, 1})
+            {
+                const T* const x_spin = X + off_x[is];
+                const T* const z_spin = Z + off_x[is];
+                const double* const energies = eig_ks + is * nk * nband_window;
+                edm[is] = cal_edm_terms_from_XZWK(x_spin, z_spin, W[is].data(), no_k,
+                    eig_ext_istate, energies, psi_ks_spin[is], nspin, test_force,
+                    p_occ_occ[is], px[is], pc, pmat, include_transition_terms);
+            }
+            return edm;
+        }
         std::vector<std::vector<T>> K_cvcx(2);
         for (int is: {0, 1})
         {
@@ -321,11 +372,6 @@ namespace LR
                     DM_trans, pot, ucell, orb_cutoff, gd, kv, px, pc, pmat,
                     std::vector<int>({ sl, sr }), T(2.0), ATYPE::CXC_o, hamilt::calculation_type::lr_dmtrans_hxc);
             }
-        }
-        std::vector<psi::Psi<T>> psi_ks_spin;
-        for (int is: {0, 1})
-        {
-            psi_ks_spin.push_back(LR_Util::get_psi_spin(psi_ks, is, nk));
         }
 #ifdef __EXX
         const std::vector<int> no_aims_probe;
@@ -394,9 +440,12 @@ namespace LR
         std::vector<std::vector<ct::Tensor>> edm(2);
         for (int is : {0, 1})
         {
-            edm[is] = cal_edm_terms_from_XZWK(X + off_x[is], Z + off_x[is], W[is].data(), K_cvcx[is].data(),
-                eig_ext_istate, eig_ks + is * nk * nband_window, psi_ks_spin[is], nspin, test_force,
-                p_occ_occ[is], px[is], pc, pmat);
+            const T* const x_spin = X + off_x[is];
+            const T* const z_spin = Z + off_x[is];
+            const double* const energies = eig_ks + is * nk * nband_window;
+            edm[is] = cal_edm_terms_from_XZWK(x_spin, z_spin, W[is].data(), K_cvcx[is].data(),
+                eig_ext_istate, energies, psi_ks_spin[is], nspin, test_force,
+                p_occ_occ[is], px[is], pc, pmat, include_transition_terms);
         }
         return edm;
     }

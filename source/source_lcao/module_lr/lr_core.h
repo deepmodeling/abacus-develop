@@ -172,8 +172,16 @@ struct Core
     /// Set up the same distributions for the standalone path, where the ground state comes from files.
     void setup_file_layout(const K_Vectors& kv, const UnitCell& ucell, const Input_para& inp);
     /// Solve the TDA eigenproblem, or read its states from file under `lr_solver = spectrum`.
-    /// The `nspin x nstates` eigenvalues are written to `ekb`.
-    void solve(double* ekb, int istep);
+    /// @param[out] ekb Eigenvalues in Ry, arranged as nspin rows of nstates roots.
+    /// @param[in] istep Zero-based ionic step.
+    /// @return Per-channel root residuals in Ry when NACs are requested, empty otherwise.
+    std::vector<std::vector<double>> solve(double* ekb, int istep);
+    /// Evaluate the requested NAC pairs for the solved geometry.
+    /// @param[in] ekb Excitation energies in Ry by spin channel and root.
+    /// @param[in] residuals Per-channel residuals from the same solve, in Ry.
+    /// @param[in] geometry_index One-based geometry number written to the running log.
+    void run_nac(const ModuleBase::matrix& ekb, const std::vector<std::vector<double>>& residuals,
+                 int geometry_index) const;
     /// Electron-hole densities, the absorption spectrum and the per-state gradients after the run.
     void output(const ModuleBase::matrix& ekb, const OpticalMatricesR& optical_matrices, int ionic_step);
     /// Allocate the excitation amplitudes and fill their initial guess.

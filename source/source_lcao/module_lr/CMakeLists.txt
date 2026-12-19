@@ -49,6 +49,11 @@ if(ENABLE_LCAO)
     hamilt_casida.cpp
     potentials/xc_kernel.cpp
     potentials/xc_kxc.cpp
+    nacv.cpp
+    nacv_ao.cpp
+    nacv_response.cpp
+    nacv_solver.cpp
+    nacv_tools.cpp
     gradient_output.cpp
     window_response.cpp
     window_response_math.cpp
