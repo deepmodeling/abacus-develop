@@ -74,8 +74,8 @@ void validate_pair_density(
         {
             for (int j = 0; j < nc; ++j)
             {
-                // Native DM(k) uses conj(c_i) c_j and column-major storage.
-                d[pv.icglb(j) * n + pv.irglb(i)] = dmk[ik][j * nr + i];
+                // Copy the column-major DM(k) into the row-major tensor without transposing it.
+                d[pv.irglb(i) * n + pv.icglb(j)] = dmk[ik][j * nr + i];
                 s[pv.irglb(i) * n + pv.icglb(j)] = sk[i * nc + j];
             }
         }
