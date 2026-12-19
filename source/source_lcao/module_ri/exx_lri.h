@@ -12,6 +12,7 @@
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include "source_base/matrix.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include <RI/physics/Exx.h>
 
 #include <vector>
@@ -111,7 +112,7 @@ public:
                       const K_Vectors& kv_in,
                       const LCAO_Orbitals& orb,
                       const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_in = {});
-    void cal_exx_ions(const UnitCell& ucell, const bool write_cv = false);
+    void cal_exx_ions(const UnitCell& ucell, const Input_para& input, const bool write_cv);
     void cal_cut_coulomb_cs(
         std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_cut_IJR,
         std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Cs,

@@ -52,12 +52,13 @@ class IonCacheTest : public testing::Test
 
     void check(int expected)
     {
-        engine.cal_exx_ions(cell);
+        engine.cal_exx_ions(cell, input, false);
         EXPECT_EQ(expected, rebuilds);
-        engine.cal_exx_ions(cell);
+        engine.cal_exx_ions(cell, input, false);
         EXPECT_EQ(expected, rebuilds);
     }
 
+    Input_para input{};
     Atom atom;
     UnitCell cell;
     K_Vectors kv;
@@ -109,9 +110,9 @@ TEST_F(IonCacheTest, WritableAccessOnOneRank)
     {
         engine.get();
     }
-    engine.cal_exx_ions(cell);
+    engine.cal_exx_ions(cell, input, false);
     EXPECT_EQ(2, rebuilds);
-    engine.cal_exx_ions(cell);
+    engine.cal_exx_ions(cell, input, false);
     EXPECT_EQ(3, rebuilds);
 }
 

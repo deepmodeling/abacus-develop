@@ -261,9 +261,9 @@ void Exx_LRI<Tdata>::init_spencer(
 
 template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
+                                  const Input_para& input,
                                   const bool write_cv)
 {
-    const Input_para& input = PARAM.inp;
     const bool unfolded_td = this->info.unfold_hybrid_images && input.esolver_type == "tddft";
     std::vector<double> signature = ExxLriDetail::ion_signature(ucell, *p_kv, input.nspin,
                                                                input.cal_force, input.cal_stress, unfolded_td);
