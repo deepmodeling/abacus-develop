@@ -512,12 +512,46 @@ TEST_F(InputTest, ValidateDeepksPairSelection)
         }
         FAIL() << "Unregistered parameter: " << key;
     };
+    EXPECT_FALSE(param.inp.deepks_pair_fixed_dm);
     EXPECT_FALSE(param.inp.deepks_pair);
     assign("deepks_pair", "1");
     assign("deepks_out_labels", "1");
     assign("dft_functional", "PBE");
     assign("deepks_pair_base", "LDA");
     assign("deepks_pair_target", "pBe");
+    for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
+    {
+        if (entry.first != "deepks_pair_fixed_dm")
+        {
+            continue;
+        }
+        const ModuleIO::Input_Item &fixed = entry.second;
+        assign("deepks_pair_fixed_dm", "1");
+        assign("basis_type", "lcao");
+        assign("symmetry", "0");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("init_chg", "dmr");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("init_chg", "dmk");
+        param.set_pal_param(0, 4, 1);
+        EXPECT_NO_THROW(fixed.check_value(fixed, param));
+        assign("diago_proc", "2");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("diago_proc", "4");
+        EXPECT_NO_THROW(fixed.check_value(fixed, param));
+        assign("diago_proc", "0");
+        for (const std::string key : {"cal_force", "cal_stress", "deepks_out_freq_elec", "deepks_out_freq_exx"})
+        {
+            assign(key, "1");
+            EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+            assign(key, "0");
+        }
+        assign("deepks_pair", "0");
+        EXPECT_THROW(fixed.check_value(fixed, param), std::runtime_error);
+        assign("deepks_pair", "1");
+        assign("deepks_pair_fixed_dm", "0");
+        assign("init_chg", "atomic");
+    }
     for (const std::pair<std::string, ModuleIO::Input_Item> &entry : reader.get_input_lists())
     {
         if (entry.first != "deepks_pair")
@@ -762,6 +796,39 @@ TEST_F(InputTest, Check)
     std::string output = testing::internal::GetCapturedStdout();
     EXPECT_THAT(output, testing::HasSubstr("INPUT parameters have been successfully checked!"));
     EXPECT_TRUE(std::remove("./INPUT.ref") == 0);
+}
+
+TEST_F(InputTest, InitChgLcaoRestart)
+{
+    const std::string filename = testing::TempDir() + "init_chg_lcao_INPUT";
+    for (const std::string mode : {"dmk", "dmr", "hr"})
+    {
+        const std::string input = "basis_type lcao\ninit_chg " + mode + "\n";
+        for (const std::string settings :
+            {"calculation scf\ndft_functional HSE\n", "calculation nscf\ndft_functional pbe\n"})
+        {
+            Parameter param;
+            const std::string allowed = input + settings;
+            ASSERT_NO_THROW(read_parameters(filename, allowed, param));
+            EXPECT_EQ(param.inp.init_chg, mode);
+        }
+        const std::string pw = "basis_type pw\ninit_chg " + mode + "\n";
+        expect_invalid_input(filename, pw, "basis_type");
+        const std::string omitted_basis = "init_chg " + mode + "\n";
+        expect_invalid_input(filename, omitted_basis, "basis_type");
+    }
+
+    const std::string hybrid = "basis_type lcao\ncalculation nscf\ndft_functional HSE\n";
+    const std::string dmr = hybrid + "init_chg dmr\n";
+    Parameter restart;
+    ASSERT_NO_THROW(read_parameters(filename, dmr, restart));
+    EXPECT_EQ(restart.inp.init_chg, "dmr");
+    const std::string dmk = hybrid + "init_chg dmk\n";
+    expect_invalid_input(filename, dmk, "EXX NSCF cannot use init_chg=dmk");
+
+    expect_invalid_input(filename, "basis_type lcao\ninit_chg dm\n", "init_chg");
+    expect_invalid_input(filename, "basis_type lcao\ncalculation nscf\ninit_chg dm_no_renormalize\n", "init_chg");
+    expect_invalid_input(filename, "basis_type lcao\ninit_dm_type dmk\n", "init_dm_type");
 }
 
 TEST_F(InputTest, OutAppFlagParsing)

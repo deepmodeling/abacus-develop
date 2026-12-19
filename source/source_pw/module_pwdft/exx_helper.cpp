@@ -13,7 +13,7 @@ void Exx_Helper<T, Device>::before_scf(
     exx_iter_ = 0;
     if (!preconverging_)
     {
-        op_exx->update_source(psi, wg);
+        op_exx->update_source(psi, wg, nullptr);
     }
 }
 
@@ -32,7 +32,7 @@ bool Exx_Helper<T, Device>::iter_finish(
 {
     if (!separate_loop)
     {
-        op_exx->update_source(psi, wg);
+        op_exx->update_source(psi, wg, nullptr);
         return false;
     }
     if (!scf_converged)
@@ -50,8 +50,9 @@ bool Exx_Helper<T, Device>::iter_finish(
     bool converged = thr_type == "density" && iter == 1;
     if (check_energy)
     {
-        op_exx->update_source(psi, wg);
-        converged = std::abs(old_exx - op_exx->cal_exx_energy(psi, wg)) < ene_thr;
+        double new_exx = 0.0;
+        op_exx->update_source(psi, wg, &new_exx);
+        converged = std::abs(old_exx - new_exx) < ene_thr;
     }
 
     // The semilocal solution always starts a first hybrid SCF.
@@ -72,7 +73,7 @@ bool Exx_Helper<T, Device>::iter_finish(
 
     if (!check_energy)
     {
-        op_exx->update_source(psi, wg);
+        op_exx->update_source(psi, wg, nullptr);
     }
     ++exx_iter_;
     const Clock::duration duration = Clock::now() - start;

@@ -183,8 +183,7 @@ HamiltPW<T, Device>::HamiltPW(
     if (exx_info && exx_info->cal_exx)
     {
         op_exx_ = new OperatorEXXPW<T, Device>(
-            isk, wfc_basis, pot_in->get_rho_basis(), pkv, ucell, *exx_info, PARAM.inp.nspin, GlobalV::KPAR,
-            GlobalV::MY_RANK, GlobalV::MY_POOL);
+            isk, wfc_basis, pot_in->get_rho_basis(), pkv, ucell, *exx_info, PARAM.inp.nspin, GlobalV::MY_RANK);
         if (this->ops == nullptr)
         {
             this->ops = op_exx_;

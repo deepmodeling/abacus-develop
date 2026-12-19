@@ -59,7 +59,7 @@ void MD_base::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &deco
     }
     // The electronic solver interprets the step index as the local step of
     // this run: istep == 0 enables its initialization branches (init_chg
-    // dm/hr, init_wfc file, PW need_subspace), so pass the local step here.
+    // dmk/dmr/hr, init_wfc file, PW need_subspace), so pass the local step here.
     // The initial force evaluation of a run has no preceding MD drift, so it
     // must not advance the charge-extrapolation history -- even on restart
     // (step_rst_ > 0), where the extrapolation state starts degenerate.

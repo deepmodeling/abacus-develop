@@ -15,27 +15,7 @@ namespace module_dm
 namespace
 {
 /**
- * @brief Conjugation wrapper with an exact TK return type
- *
- * std::conj(double) is an additional overload whose availability/return type
- * differs across standard libraries; these helpers guarantee that the Gamma-only
- * (TK = double) instantiation stays real instead of promoting to complex.
- */
-inline double conj_value(const double x)
-{
-    return x;
-}
-
-inline std::complex<double> conj_value(const std::complex<double> x)
-{
-    return std::conj(x);
-}
-
-/**
- * @brief Build the weighted (and conjugated) left factor of the DM GEMM for one k-point
- *
- * wg_wfc(ib, iw) = factor_ib * conj(wfc(ib, iw)); for TK = double std::conj is
- * the identity, so the same template covers the Gamma-only case.
+ * @brief Build the weighted left factor C W of the density matrix.
  *
  * The local-to-global band mapping is taken verbatim from the historical
  * cal_dm implementation: ib_global advances monotonically while scanning
@@ -77,7 +57,7 @@ void fill_weighted_wfc(const Parallel_Orbitals* ParaV,
         }
     }
 
-    // Fuse the copy, the conjugation (complex case) and the weighting into one pass.
+    // Copy and weight the selected wavefunction block in one pass.
     // get_pointer() addresses the block selected by the caller's fix_k(); using the
     // three-argument operator() here would always address k-point block 0.
     const TK* wfc_block = wfc.get_pointer();
@@ -94,23 +74,13 @@ void fill_weighted_wfc(const Parallel_Orbitals* ParaV,
         const double factor_ib = factor[ib_local];
         for (int iw = 0; iw < nbasis_local; ++iw)
         {
-            wg_wfc_block[offset + iw] = factor_ib * conj_value(wfc_block[offset + iw]);
+            wg_wfc_block[offset + iw] = factor_ib * wfc_block[offset + iw];
         }
     }
 }
 
 #ifdef __MPI
-/**
- * @brief Distributed GEMM: dmk = wg_wfc * wfc^T (column-major perspective)
- *
- * The row-major wavefunction wfc(ib, iw) is seen by the column-major BLAS as
- * its transpose. Using 'N' on the pre-conjugated wg_wfc and 'T' on wfc yields
- *     dmk(iw1, iw2) = sum_ib wg_wfc(ib, iw1) * wfc(ib, iw2),
- * i.e. the conjugation lives on the first index. 'C' must not be substituted
- * for 'T': 'T' and 'C' give identical operand dimensions, but 'C' additionally
- * conjugates the transposed operand, moving the conjugation to the second
- * index and producing the transpose of the stored conj-first DM block.
- */
+// The column-major wavefunction has basis rows and band columns: P = (C W) C^H.
 void gemm_dm(const psi::Psi<double>& psi1,
              const psi::Psi<double>& psi2,
              double* dm_out,
@@ -158,11 +128,11 @@ void gemm_dm(const psi::Psi<std::complex<double>>& psi1,
     const std::complex<double> zero_complex = {0.0, 0.0};
     const int one_int = 1;
     const char n_char = 'N';
-    const char t_char = 'T';
+    const char c_char = 'C';
     const int nlocal = desc_dm[2];
     const int nbands = desc_psi[3];
     ScalapackConnector::gemm(n_char,
-                             t_char,
+                             c_char,
                              nlocal,
                              nlocal,
                              nbands,
@@ -184,7 +154,7 @@ void gemm_dm(const psi::Psi<std::complex<double>>& psi1,
 }
 #else
 /**
- * @brief Serial GEMM: dmk = wg_wfc * wfc^T, see the MPI overload for the 'T' rationale
+ * @brief Serial column-major density-matrix product.
  */
 void gemm_dm(const psi::Psi<double>& psi1, const psi::Psi<double>& psi2, double* dm_out)
 {
@@ -218,11 +188,11 @@ void gemm_dm(const psi::Psi<std::complex<double>>& psi1,
     const std::complex<double> zero_complex = {0.0, 0.0};
     const int one_int = 1;
     const char n_char = 'N';
-    const char t_char = 'T';
+    const char c_char = 'C';
     const int nlocal = psi1.get_nbasis();
     const int nbands = psi1.get_nbands();
     BlasConnector::gemm_cm(n_char,
-                           t_char,
+                           c_char,
                            nlocal,
                            nlocal,
                            nbands,

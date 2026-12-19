@@ -72,7 +72,7 @@ namespace LR
                     for (size_t p = 0;p < nmo1;++p)
                     {
                         for (size_t q = 0; q < nmo2;++q)
-                            dm_trans[isk].data<std::complex<double>>()[nu * naos + mu] +=
+                            dm_trans[isk].data<std::complex<double>>()[mu * naos + nu] +=
                             std::conj(c(imo1 + p, mu)) * X_istate[x_start + p * nmo2 + q] * c(imo2 + q, nu) * factor;
                     }
                 }
@@ -142,29 +142,14 @@ namespace LR
             const std::complex<double> alpha(1.0, 0.0);
             const std::complex<double> beta(0.0, 0.0);
 
-            // ============== C_virt * X * C_occ^\dagger=============
-            // 1. [X*C_occ^\dagger]^\dagger=C_occ*X^\dagger
-            // container::Tensor Xc(DAT::DT_COMPLEX_DOUBLE, DEV::CpuDevice, { nvirt, naos });
-            // zgemm_(&transa, &transb, &naos, &nvirt, &nocc, &alpha,
-            //     c.get_pointer(), &naos, X_istate.get_pointer(), &nvirt,
-            //     &beta, Xc.data<std::complex<double>>(), &naos);
-            // // 2. C_virt*[X*C_occ^\dagger]
-            // alpha = 1.0 / static_cast<double>(nks);
-            // zgemm_(&transa, &transb, &naos, &naos, &nvirt, &alpha,
-            //     c.get_pointer(nocc), &naos, Xc.data<std::complex<double>>(), &naos, &beta,
-            //  dm_trans[isk].data<std::complex<double>>(), & naos);
-
-            // ============== [C_virt * X * C_occ^\dagger]^T=============
-            // ============== = [C_occ^* * X^T * C_virt^T]^T=============
             // 1. X*C_occ^\dagger
             container::Tensor Xc(DAT::DT_COMPLEX_DOUBLE, DEV::CpuDevice, { naos, nmo2 });
             BlasConnector::gemm_cm(transa, transb, nmo2, naos, nmo1, alpha,
                 X_istate + x_start, nmo2, c.get_pointer(imo1), naos,
                 beta, Xc.data<std::complex<double>>(), nmo2);
-            // 2. [X*C_occ^\dagger]^TC_virt^T
-            transa = transb = 'T';
-            BlasConnector::gemm_cm(transa, transb, naos, naos, nmo2, factor,
-                Xc.data<std::complex<double>>(), nmo2, c.get_pointer(imo2), naos, beta,
+            // P = C_virt (X C_occ^H), including the complex transition amplitude.
+            BlasConnector::gemm_cm('N', 'N', naos, naos, nmo2, factor,
+                c.get_pointer(imo2), naos, Xc.data<std::complex<double>>(), nmo2, beta,
                 dm_trans[isk].data<std::complex<double>>(), naos);
         }
         return dm_trans;

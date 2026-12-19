@@ -65,7 +65,7 @@ void projectors::OnsiteProjector<T, Device>::cal_occupations(
             proj_p, wg_ik, nbands, npol, this->tot_nproj, nspin_in, isk, this->iat_nh.data(), nat, occs.data());
     }
     // reduce mag from all k-pools
-    const int npool = GlobalV::KPAR * PARAM.inp.bndpar;
+    const int npool = PARAM.inp.kpar * PARAM.inp.bndpar;
     Parallel_Reduce::reduce_double_allpool(npool, GlobalV::NPROC_IN_POOL, (double *)(&(occs[0])), occs.size() * 2);
     // occ has been reduced and calculate mag
     // Print orbital charge analysis

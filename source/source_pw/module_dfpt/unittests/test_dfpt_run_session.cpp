@@ -101,7 +101,14 @@ TEST_F(DFPTSessionTest, ArchivesOnlyOwnedProductsBeforeComputation)
 TEST_F(DFPTSessionTest, CompleteFollowsAllProductPublication)
 {
     ModuleDFPT::DFPT_RunSession session;
-    ASSERT_TRUE(session.begin(root, 0, &log, error)) << error;
+    testing::internal::CaptureStdout();
+    const bool started = session.begin(root, 0, &log, error);
+    const std::string trace = testing::internal::GetCapturedStdout();
+    ASSERT_TRUE(started) << error;
+    const std::string id = session.run_id();
+    ASSERT_FALSE(id.empty());
+    const std::string start = "DFPT run_id=" + id + " state=Running";
+    EXPECT_NE(trace.find(start), std::string::npos);
     write_text(session.staging_directory() + "/dyn.q0", dyn);
     write_text(session.staging_directory() + "/dyn.q1", dyn);
     ASSERT_TRUE(session.verify(error)) << error;
@@ -113,8 +120,9 @@ TEST_F(DFPTSessionTest, CompleteFollowsAllProductPublication)
     ASSERT_TRUE(published) << error;
     EXPECT_NE(messages.str().find("DFPT_Write_Dyn: wrote " + root + "/dyn.q0"), std::string::npos);
     EXPECT_NE(messages.str().find("DFPT_Write_Dyn: wrote " + root + "/dyn.q1"), std::string::npos);
-    EXPECT_NE(status().find("state Complete"), std::string::npos);
-    EXPECT_NE(status().find("product_count 2"), std::string::npos);
+    const std::string manifest =
+        "ABACUS DFPT session 1\nrun_id " + id + "\nstate Complete\nproduct_count 2\nproduct dyn.q0\nproduct dyn.q1\n";
+    EXPECT_EQ(status(), manifest);
     EXPECT_EQ(read_text(root + "/dyn.q0"), dyn);
     EXPECT_EQ(read_text(root + "/dyn.q1"), dyn);
 }

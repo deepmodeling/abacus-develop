@@ -99,11 +99,11 @@ class BFGS_Basic
 
     std::vector<double> pos;  // std::vector containing 3N coordinates of the system ( x )
     std::vector<double> grad; // std::vector containing 3N components of ( grad( V(x) ) )
-    std::vector<double> move; // pos = pos_p + move.
+    std::vector<double> move; // Search vector, then proposed displacement (Bohr).
 
     std::vector<double> pos_p;  // p: previous
     std::vector<double> grad_p; // p: previous
-    std::vector<double> move_p;
+    std::vector<double> move_p; // Previous full displacement (Bohr).
 
   public:
     static double relax_bfgs_w1; // fixed: parameters for Wolfe conditions.
@@ -113,9 +113,6 @@ class BFGS_Basic
     bool save_flag = false;
     bool tr_min_hit = false; //.TRUE. if the trust_radius has already been set
                              // to the minimum value at the previous step
-
-    // mohan add 2010-07-27
-    double check_move(const double &lat0, const double &pos, const double &pos_p);
 
   private:
     bool wolfe_flag = false;

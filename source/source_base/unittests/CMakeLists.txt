@@ -124,6 +124,11 @@ addtest(
   LIBS parameter
   SOURCES test_math_sphbes.cpp ../math_sphbes.cpp)
 
+addtest(
+  TARGET MODULE_BASE_mymath
+  LIBS parameter
+  SOURCES test_mymath.cpp ../mymath.cpp ../timer.cpp)
+
 if(ENABLE_GOOGLEBENCH)
   addtest(
     TARGET MODULE_BASE_perf_sphbes

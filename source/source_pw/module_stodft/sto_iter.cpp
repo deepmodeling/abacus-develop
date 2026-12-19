@@ -669,13 +669,13 @@ void Stochastic_Iter<T, Device>::cal_storho(const UnitCell& ucell,
 
     delmem_complex_op()(porter);
 #ifdef __MPI
-    if(GlobalV::KPAR * PARAM.inp.bndpar > 1)
+    if(PARAM.inp.kpar * PARAM.inp.bndpar > 1)
     {
         for (int is = 0; is < nspin; ++is)
         {
             module_charge::reduce_diff_pools(sto_rho[is],
                                              *pes->charge,
-                                             GlobalV::KPAR,
+                                             PARAM.inp.kpar,
                                              PARAM.globalv.all_ks_run,
                                              PARAM.inp.bndpar);
             if (!PARAM.globalv.all_ks_run && PARAM.inp.bndpar > 1)
