@@ -17,7 +17,11 @@ The two `Input_Item` methods fill omitted values from fixed scalar equalities
 validate; `domain.add_requirement` is always validation-only.
 Register a rule on the parameter that directly triggers it: an MD restart
 requirement belongs to `md_restart`, with `calculation==md` as its scope.
-Keep controlling parameters before defaults that depend on their requirements.
+For parameters with a staged `default_rule`, all incoming filling requirements
+are collected at the target before it is finalized. The declaring item's
+registration order does not determine execution order. For `reset_value`
+callbacks, keep controlling parameters before defaults that depend on their
+requirements.
 Use `ReadInput::is_explicit(label)` to query keyword presence, including explicit
 `0` and `false`.
 
@@ -37,6 +41,65 @@ Return input errors to `read_parameters` so all MPI ranks receive the same
 diagnostic. Shared validation reports the offending value, the expected values
 or rule, and a link to the parameter manual.
 
+## Staged default declarations
+
+Declare a scalar default on `Input_Item::default_rule`, using its typed
+`InputDomain` binding to read and assign the field. A staged item must have a
+writable binding and no `reset_value` callback. Choose a stage according to the
+information the default requires:
+
+| `InputStage` | Meaning |
+| --- | --- |
+| `Environment` | Choices constrained by compilation, hardware and execution resources |
+| `Calculation` | Calculation type and solver family |
+| `Algorithm` | Algorithms and their options |
+| `Numerical` | Values that depend on the resolved choices and algorithms |
+
+`InputContext` carries MPI/GPU compilation facts, GPU visibility on the
+INPUT-reading rank, and the process count supplied through
+`Parameter::set_pal_param`. These facts do not select a default by themselves.
+Declare a constant with `InputDefault(stage, value)`, a parameter reference with
+`InputDefault::from_parameter(stage, name)`, or the execution process count with
+`InputDefault::process_count(stage)`. The process-count expression also accepts
+explicit zero as its documented automatic option. For example, the declaration
+for `md_plast` inherits the resolved pressure when omitted:
+
+```cpp
+item.default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
+```
+
+The reader parses all explicit tokens before resolution. The graph checks its
+schema and resolves stages in the order above, visiting dependencies before
+consumers within each stage. At the environment boundary it checks the resolved
+device against compilation and visibility facts before any later-stage rule
+runs. This check does not read a basis choice. Evaluation commits the completed
+values and provenance only when the entire graph succeeds; a failure leaves
+already parsed requests intact but writes no staged defaults. File writes and
+device initialization belong outside default evaluation.
+
+A referenced parameter or filling-requirement condition must itself have a
+staged declaration in the same or an earlier stage. Cycles, missing declarations,
+reverse-stage dependencies and type mismatches are errors. Filling requirements
+for staged targets must be fixed scalar equalities, optionally joined with
+`and`; use `domain.add_requirement` for validation-only ranges or disjunctions.
+These rules reuse `AvailabilityExpr`, including when the requirement is declared
+on a different item. Applicable requirements are gathered before the target is
+resolved; conflicting requirements or explicit values produce an error.
+Callbacks and alias normalization must not overwrite finalized staged values;
+the reader checks these writes.
+
+Use the const `ReadInput::resolutions()` observer on the INPUT-reading rank to
+inspect a parameter's raw tokens, typed request, final value, stage, origin and
+explanation. Origins distinguish explicit input, equivalent scalar spelling,
+default rules, requirement filling and a documented automatic option.
+`is_explicit` answers presence, not readiness. `clear()` discards old requests
+and provenance.
+
+When adding a declaration, include every referenced default and requirement
+condition in its dependency graph. Add real-reader tests for omitted and
+explicit values, same-stage dependencies, conflicting requirements and
+registration/INPUT-line permutations of the affected declarations.
+
 ## Documentation and defaults
 
 Declare values that users may supply. Keep internal markers for missing values
@@ -44,4 +107,14 @@ out of the list of choices. Apply defaults only to omitted parameters and
 preserve explicit values such as `0` or `false`.
 
 Built-in help and the generated INPUT manual use the same declarations.
-Update the C++ registration when a constraint changes.
+The reader derives staged `default_value` text from `default_rule` and incoming
+requirements, including the stage. Update the C++ declaration when a constraint
+or default changes; do not duplicate its description or edit generated files.
+Generate and check the manual with:
+
+```sh
+cmake --build build --target abacus_input_yaml
+build/source/source_io/abacus_input_yaml > docs/parameters.yaml
+python docs/generate_input_main.py docs/parameters.yaml
+python -m unittest discover -s docs -p 'test_generate_input_main.py'
+```

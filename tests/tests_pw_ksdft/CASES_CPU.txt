@@ -60,6 +60,7 @@ relax_cell_vdw3
 md_msst
 md_msst2
 #md_npt  # DISABLED: uses ref_cell_factor=1.05 which is currently blocked
+md_npt_pressure_defaults
 md_nvt
 scf_pbe0_afm
 scf_pbe0_spin1
