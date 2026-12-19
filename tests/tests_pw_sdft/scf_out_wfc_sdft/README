@@ -1,0 +1,6 @@
+Pure SDFT (nbands = 0) wavefunction output.
+Writes the raw stochastic orbitals as wfk{k}b{group}g{step}_sto_pw.txt with
+out_app_flag = 2 and one ionic step. The MDFT layouts (plain KS name plus
+_sto_ortho) are covered by scf_out_wfc and scf_out_wfc_appflag2.
+initsto_ecut = ecutwfc keeps the stochastic orbitals independent of the
+process count.
