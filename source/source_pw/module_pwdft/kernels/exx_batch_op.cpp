@@ -1,8 +1,12 @@
 #include "source_pw/module_pwdft/kernels/exx_batch_op.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <fftw3.h>
+#include <vector>
+
+#include "source_base/constants.h"
 
 namespace hamilt
 {
@@ -57,6 +61,78 @@ template void exx_compact_pot<std::complex<double>>(
     const double *,
     std::complex<double> *,
     std::complex<double> *);
+
+template <typename T, typename Device>
+void exx_conjugate_source(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    T *data)
+{
+    const std::size_t n = static_cast<std::size_t>(nx) * ny * nplane;
+    if (shift_x == 0 && shift_y == 0 && shift_z == 0)
+    {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (std::size_t ir = 0; ir < n; ++ir)
+        {
+            data[ir] = std::conj(data[ir]);
+        }
+        return;
+    }
+    using Real = typename T::value_type;
+    const Real two_pi = static_cast<Real>(ModuleBase::TWO_PI);
+    std::vector<T> phase_x(nx);
+    std::vector<T> phase_y(ny);
+    std::vector<T> phase_z(nplane);
+    for (int ix = 0; ix < nx; ++ix)
+    {
+        const Real angle = -two_pi * static_cast<Real>(shift_x * ix) / static_cast<Real>(nx);
+        phase_x[ix] = T(std::cos(angle), std::sin(angle));
+    }
+    for (int iy = 0; iy < ny; ++iy)
+    {
+        const Real angle = -two_pi * static_cast<Real>(shift_y * iy) / static_cast<Real>(ny);
+        phase_y[iy] = T(std::cos(angle), std::sin(angle));
+    }
+    for (int iz = 0; iz < nplane; ++iz)
+    {
+        const Real angle = -two_pi * static_cast<Real>(shift_z * (startz + iz)) / static_cast<Real>(nz);
+        phase_z[iz] = T(std::cos(angle), std::sin(angle));
+    }
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) schedule(static)
+#endif
+    for (int ix = 0; ix < nx; ++ix)
+    {
+        for (int iy = 0; iy < ny; ++iy)
+        {
+            const T pxy = phase_x[ix] * phase_y[iy];
+            T *line = data + (static_cast<std::size_t>(ix) * ny + iy) * nplane;
+            for (int iz = 0; iz < nplane; ++iz)
+            {
+                line[iz] = pxy * phase_z[iz] * std::conj(line[iz]);
+            }
+        }
+    }
+}
+
+template void exx_conjugate_source<std::complex<double>, base_device::DEVICE_CPU>(
+    int, int, int, int, int, int, int, int, std::complex<double> *);
+template void exx_conjugate_source<std::complex<float>, base_device::DEVICE_CPU>(
+    int, int, int, int, int, int, int, int, std::complex<float> *);
+#if !defined(__CUDA)
+template void exx_conjugate_source<std::complex<double>, base_device::DEVICE_GPU>(
+    int, int, int, int, int, int, int, int, std::complex<double> *);
+template void exx_conjugate_source<std::complex<float>, base_device::DEVICE_GPU>(
+    int, int, int, int, int, int, int, int, std::complex<float> *);
+#endif
 
 template <typename Real, typename Device>
 void exx_expand_pot(

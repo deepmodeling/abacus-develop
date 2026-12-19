@@ -3,6 +3,8 @@
 #include <base/macros/macros.h>
 #include <cuda_runtime.h>
 #include <cufft.h>
+#include <math.h>
+#include <source_base/constants.h>
 #include <source_base/module_device/device_check.h>
 #include <thrust/complex.h>
 
@@ -72,6 +74,44 @@ static void exx_batch_fft_plan_destroy_gpu(void **plan)
     }
 }
 
+template <typename FPTYPE>
+__global__ void conjugate_source_kernel(
+    const long long n,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int nx,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    thrust::complex<FPTYPE> *data)
+{
+    const long long ir = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (ir >= n)
+    {
+        return;
+    }
+    const thrust::complex<FPTYPE> value = thrust::conj(data[ir]);
+    if (shift_x == 0 && shift_y == 0 && shift_z == 0)
+    {
+        data[ir] = value;
+        return;
+    }
+    const int iz_loc = static_cast<int>(ir % nplane);
+    const long long xy = ir / nplane;
+    const int iy = static_cast<int>(xy % ny);
+    const int ix = static_cast<int>(xy / ny);
+    const FPTYPE two_pi = static_cast<FPTYPE>(ModuleBase::TWO_PI);
+    const FPTYPE angle = -two_pi * (static_cast<FPTYPE>(shift_x * ix) / static_cast<FPTYPE>(nx)
+                                    + static_cast<FPTYPE>(shift_y * iy) / static_cast<FPTYPE>(ny)
+                                    + static_cast<FPTYPE>(shift_z * (startz + iz_loc)) / static_cast<FPTYPE>(nz));
+    FPTYPE sin_val = 0;
+    FPTYPE cos_val = 0;
+    sincos(angle, &sin_val, &cos_val);
+    data[ir] = thrust::complex<FPTYPE>(cos_val, sin_val) * value;
+}
+
 template <typename Real>
 __global__ void expand_pot(
     const int npw,
@@ -129,6 +169,59 @@ __global__ void batch_scatter_wfc(
 static inline int nblocks(const long long n)
 {
     return static_cast<int>((n + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK);
+}
+
+template <typename T>
+static void exx_conjugate_source_gpu(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    T *data)
+{
+    using FPTYPE = typename T::value_type;
+    const long long n = static_cast<long long>(nx) * ny * nplane;
+    const int num_blocks = nblocks(n);
+    thrust::complex<FPTYPE> *ptr = reinterpret_cast<thrust::complex<FPTYPE> *>(data);
+    conjugate_source_kernel<FPTYPE><<<num_blocks, THREADS_PER_BLOCK>>>(
+        n, ny, nz, nplane, startz, nx, shift_x, shift_y, shift_z, ptr);
+    CHECK_LAST_CUDA_ERROR("conjugate_source_kernel");
+}
+
+template <>
+void exx_conjugate_source<std::complex<double>, base_device::DEVICE_GPU>(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    std::complex<double> *data)
+{
+    exx_conjugate_source_gpu<std::complex<double>>(
+        nx, ny, nz, nplane, startz, shift_x, shift_y, shift_z, data);
+}
+
+template <>
+void exx_conjugate_source<std::complex<float>, base_device::DEVICE_GPU>(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    std::complex<float> *data)
+{
+    exx_conjugate_source_gpu<std::complex<float>>(
+        nx, ny, nz, nplane, startz, shift_x, shift_y, shift_z, data);
 }
 
 template <typename T>

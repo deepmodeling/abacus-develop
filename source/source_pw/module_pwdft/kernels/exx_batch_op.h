@@ -17,6 +17,20 @@ namespace hamilt
 // the GPU with kernels and cuFFT. Instantiated for std::complex<float> and
 // std::complex<double>.
 
+//! Transform a periodic real-space orbital u_{mq}(r) into its time-reversed partner
+//! u_{m,-q+G0}(r) = exp(-i G0 . r) conj(u_{mq}(r)) in-place.
+template <typename T, typename Device>
+void exx_conjugate_source(
+    const int nx,
+    const int ny,
+    const int nz,
+    const int nplane,
+    const int startz,
+    const int shift_x,
+    const int shift_y,
+    const int shift_z,
+    T *data);
+
 //! Scatter the Coulomb kernel once per (k, q), including forward FFT normalization.
 template <typename Real, typename Device>
 void exx_expand_pot(
