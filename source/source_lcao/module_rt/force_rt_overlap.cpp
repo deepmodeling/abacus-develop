@@ -27,14 +27,14 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
     // allocate matrix
     const std::size_t nloc = layout.size();
     const int nrow = layout.nrloc();
+    const int ncol = layout.ncloc();
     std::vector<std::complex<double>> Htmp(nloc);
     std::vector<std::complex<double>> Sinv(nloc);
     std::vector<std::complex<double>> dsxk(nloc);
     std::vector<std::complex<double>> pdsxk(nloc);
     std::vector<std::complex<double>> tmp1(nloc);
     std::vector<std::complex<double>> tmp2(nloc);
-    std::vector<std::complex<double>> tmp3(nloc);
-    std::vector<std::vector<std::complex<double>>> tmp_out(3, std::vector<std::complex<double>>(nloc, 0.0));
+    std::vector<std::vector<double>> diagonal(3, std::vector<double>(ncol, 0.0));
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
         p_hamilt->updateHk(ik);
@@ -59,8 +59,6 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
         int info = 0;
         const int one_int = 1;
         const std::complex<double> one_complex = {1.0, 0.0};
-        const std::complex<double> two_complex = {2.0, 0.0};
-        const std::complex<double> mone_complex = {-1.0, 0.0};
         const std::complex<double> zero_complex = {0.0, 0.0};
 
         ScalapackConnector::getrf(nlocal, nlocal, Sinv.data(), one_int, one_int, layout.desc(), ipiv.data(), &info);
@@ -104,10 +102,12 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                   &info);
 
         const char N_char = 'N';
-        const char T_char = 'T';
         const char C_char = 'C';
 
-        ScalapackConnector::gemm(T_char,
+        // The slow-ion hybrid-gauge overlap force contains
+        // 2 Re Tr[P H_HG^H S^-1 D_I]. P = C W C^H is already in AO
+        // order. H_HG generally is not Hermitian in an electric field.
+        ScalapackConnector::gemm(N_char,
                                  C_char,
                                  nlocal,
                                  nlocal,
@@ -146,11 +146,25 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                  one_int,
                                  one_int,
                                  layout.desc());
-        for (int dir = 0; dir < 3; dir++)
+
+        // M = P H_HG^H Sinv. Reuse tmp1 for M^H so its columns align with the folded derivatives.
+        ScalapackConnector::tranc(nlocal,
+                                  nlocal,
+                                  one_complex,
+                                  tmp2.data(),
+                                  one_int,
+                                  one_int,
+                                  layout.desc(),
+                                  zero_complex,
+                                  tmp1.data(),
+                                  one_int,
+                                  one_int,
+                                  layout.desc());
+
+        for (int dir = 0; dir < 3; ++dir)
         {
             ModuleBase::GlobalFunc::ZEROS(dsxk.data(), nloc);
             ModuleBase::GlobalFunc::ZEROS(pdsxk.data(), nloc);
-            ModuleBase::GlobalFunc::ZEROS(tmp3.data(), nloc);
             module_rt::folding_HR_td(*dsxr[dir], dsxk.data(), kv.kvec_d[ik], td_info->endpoint_A(), td_info->get_phase_hybrid(), nrow, 1);
             const ModuleBase::Vector3<double> electric_field_ry = td_info->field().efield_ha() * 2.0;
             module_rt::folding_partial_dot(*dsxr[dir],
@@ -162,98 +176,47 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                                            td_info->get_phase_hybrid(),
                                            td_info->endpoint_A(),
                                            electric_field_ry);
-            ScalapackConnector::gemm(N_char,
-                                     N_char,
-                                     nlocal,
-                                     nlocal,
-                                     nlocal,
-                                     two_complex,
-                                     tmp2.data(),
-                                     one_int,
-                                     one_int,
-                                     layout.desc(),
-                                     dsxk.data(),
-                                     one_int,
-                                     one_int,
-                                     layout.desc(),
-                                     one_complex,
-                                     tmp_out[dir].data(),
-                                     one_int,
-                                     one_int,
-                                     layout.desc());
 
-            ScalapackConnector::gemm(T_char,
-                                     N_char,
-                                     nlocal,
-                                     nlocal,
-                                     nlocal,
-                                     mone_complex,
-                                     tmp_dmk,
-                                     one_int,
-                                     one_int,
-                                     layout.desc(),
-                                     pdsxk.data(),
-                                     one_int,
-                                     one_int,
-                                     layout.desc(),
-                                     one_complex,
-                                     tmp3.data(),
-                                     one_int,
-                                     one_int,
-                                     layout.desc());
-
-            ScalapackConnector::geadd(N_char,
-                                      nlocal,
-                                      nlocal,
-                                      one_complex,
-                                      tmp3.data(),
-                                      one_int,
-                                      one_int,
-                                      layout.desc(),
-                                      one_complex,
-                                      tmp_out[dir].data(),
-                                      one_int,
-                                      one_int,
-                                      layout.desc());
+            // Only Re diag(2 M D - P B) enters the force. P is Hermitian.
+            // Each process row contributes part of the inner product for column i.
+#pragma omp parallel for
+            for (int col = 0; col < ncol; ++col)
+            {
+                const std::size_t offset = static_cast<std::size_t>(col) * nrow;
+                double main_term = 0.0;
+                double field_term = 0.0;
+                for (int row = 0; row < nrow; ++row)
+                {
+                    const std::size_t index = offset + row;
+                    const std::complex<double>& mh = tmp1[index];
+                    const std::complex<double>& d = dsxk[index];
+                    const std::complex<double>& p = tmp_dmk[index];
+                    const std::complex<double>& b = pdsxk[index];
+                    main_term += mh.real() * d.real() + mh.imag() * d.imag();
+                    field_term += p.real() * b.real() + p.imag() * b.imag();
+                }
+                diagonal[dir][col] += 2.0 * main_term - field_term;
+            }
         }
     }
 #pragma omp parallel for
-    for (int iat = 0; iat < ucell.nat; iat++)
+    for (int iat = 0; iat < ucell.nat; ++iat)
     {
-        double* force_tmp1 = &foverlap(iat, 0);
         const BasisRange range = basis.range(iat);
-        std::vector<int> row_positions;
-        std::vector<int> col_positions;
         for (int iglb = static_cast<int>(range.ibas0); iglb < static_cast<int>(range.ibas1); ++iglb)
         {
-            const int irloc = layout.irloc(iglb);
-            if (irloc >= 0)
+            const int col = layout.icloc(iglb);
+            if (col >= 0)
             {
-                row_positions.push_back(irloc);
-            }
-            const int icloc = layout.icloc(iglb);
-            if (icloc >= 0)
-            {
-                col_positions.push_back(icloc);
-            }
-        }
-        for (const int irloc : row_positions)
-        {
-            for (const int icloc : col_positions)
-            {
-                if (layout.irglb(irloc) == layout.icglb(icloc))
+                for (int dir = 0; dir < 3; ++dir)
                 {
-                    const std::size_t index = static_cast<std::size_t>(irloc)
-                                              + static_cast<std::size_t>(icloc) * static_cast<std::size_t>(nrow);
-                    for (int dir = 0; dir < 3; dir++)
-                    {
-                        force_tmp1[dir] += (tmp_out[dir][index]).real();
-                    }
+                    foverlap(iat, dir) += diagonal[dir][col];
                 }
             }
         }
     }
-    Parallel_Reduce::reduce_all(foverlap.c, foverlap.nr * foverlap.nc);
+    const int force_size = foverlap.nr * foverlap.nc;
+    Parallel_Reduce::reduce_all(foverlap.c, force_size);
     return;
 #endif
 }

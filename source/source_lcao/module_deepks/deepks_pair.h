@@ -6,6 +6,7 @@
 #include "lcao_deepks.h"
 #include "source_basis/module_ao/orb_read.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_cell/klist.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
@@ -17,6 +18,14 @@
 
 namespace DeePKS_domain
 {
+template <typename TK, typename TR>
+void validate_pair_density(
+    const std::vector<std::vector<TK>> &dmk,
+    const hamilt::HContainer<TR> &sr,
+    const Parallel_Blkcyclic &pv,
+    const K_Vectors &kv,
+    const double nelec);
+
 struct PairLabelStep
 {
     int electronic_step;

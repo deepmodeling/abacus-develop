@@ -43,6 +43,7 @@ class GintAtom
         return ucell_->itiaiw2iwt(it_, ia_, 0);
     } // get the start index of global atomic orbitals
     const Vec3i &get_bgrid_idx() const { return biggrid_idx_; }
+    // Both accessors return the cell R of the orbital image centered at tau_I + R.
     const Vec3i &get_unitcell_idx() const { return unitcell_idx_; }
     const Vec3i &get_R() const { return unitcell_idx_; }
     const Vec3d &get_tau_in_bgrid() const { return tau_in_biggrid_; }
