@@ -1,2 +1,7 @@
-MDFT wavefunction output compared by the shared PW text collector.
-GPU, binary records, selected rows and empty groups are covered by MODULE_PW_sto_wfc_output.
+MDFT wavefunction output in the default mode.
+Writes the plain-named KS orbitals (wfk1_pw.txt, bndpar must stay 1) and the
+stochastic orbitals orthogonalized against them (wfk1_sto_ortho_pw.txt).
+initsto_ecut = ecutwfc enables the layout-invariant orbital initialization,
+so the stochastic sample does not depend on the number of processes.
+GPU, binary records, selected rows and empty groups are covered by
+MODULE_PW_sto_wfc_output.

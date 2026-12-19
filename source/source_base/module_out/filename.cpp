@@ -127,6 +127,13 @@ std::string filename_output(const std::string& directory, const std::string& pro
 
     fn_out += spin_block;
 
+    // Band groups come before the step blocks, so a grouped file reads
+    // wfk1b1g2 instead of wfk1g2b1.
+    if (band_group > 0)
+    {
+        fn_out += "b" + std::to_string(band_group);
+    }
+
     // only mode 2 writes each ionic step to a separate g{step} file
     if (istep >= 0 && out_app_flag == 2)
     {
@@ -141,10 +148,6 @@ std::string filename_output(const std::string& directory, const std::string& pro
         fn_out += "e" + std::to_string(iter);
     }
 
-    if (band_group > 0)
-    {
-        fn_out += "b" + std::to_string(band_group);
-    }
     if (!variant.empty())
     {
         fn_out += "_" + variant;

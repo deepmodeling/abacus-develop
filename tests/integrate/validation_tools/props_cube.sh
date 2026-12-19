@@ -109,6 +109,11 @@ run_cube_props() {
   # echo "$has_wfc_pw" ## test out_wfc_pw > 0
   #--------------------------------------------
   if ! test -z "$has_wfc_pw" && [ $has_wfc_pw == 1 ]; then
+    # Mode 2 routes PW wavefunctions into OUT.autotest/PSI/.
+    psi_dir="OUT.autotest"
+    if [ ! -z "$out_app_flag" ] && [ "$out_app_flag" -eq 2 ]; then
+      psi_dir="OUT.autotest/PSI"
+    fi
     if [ "$esolver_type" = sdft ]; then
       # SDFT writes one PW text file per band group:
       # wfk{k}[s{spin}][b{band group}]_pw.txt. Keep only names matching the
@@ -120,16 +125,18 @@ run_cube_props() {
         expect_band_group=1
       fi
       wfc_count=0
-      for full_path in OUT.autotest/wf*_pw.txt; do
+      for full_path in "$psi_dir"/wf*_pw.txt; do
         [ -f "$full_path" ] || continue
         wfc_name=$(basename "$full_path" .txt)
-        if [[ ! $wfc_name =~ ^wfk[0-9]+(s[1-4])?(b[0-9]+)?_pw$ ]]; then
-          continue
-        fi
-        if [ "$expect_band_group" = 1 ] && [[ ! $wfc_name =~ b[0-9]+_pw$ ]]; then
-          continue
-        fi
-        if [ "$expect_band_group" = 0 ] && [[ $wfc_name =~ b[0-9]+_pw$ ]]; then
+        if [[ $wfc_name =~ ^wfk[0-9]+(s[1-4])?(b[0-9]+)?(g[0-9]+)?_sto(_ortho)?_pw$ ]]; then
+          if [ "$expect_band_group" = 1 ] && [[ ! $wfc_name =~ b[0-9]+ ]]; then
+            continue
+          fi
+          if [ "$expect_band_group" = 0 ] && [[ $wfc_name =~ b[0-9]+ ]]; then
+            continue
+          fi
+        elif [[ ! $wfc_name =~ ^wfk[0-9]+(s[1-4])?(g[0-9]+)?_pw$ ]]; then
+          # KS orbitals keep the plain KSDFT name (no band-group block).
           continue
         fi
         wfc_properties=$(python3 "$PROPS_TOOLS_DIR/collect_wfc_props.py" "$full_path") || exit 1
@@ -137,7 +144,7 @@ run_cube_props() {
         wfc_count=$((wfc_count + 1))
       done
       if [ "$wfc_count" -eq 0 ]; then
-        echo "Can't find any OUT.autotest/wf*_pw.txt matching the bndpar layout in INPUT"
+        echo "Can't find any $psi_dir/wf*_pw.txt matching the bndpar layout in INPUT"
         exit 1
       fi
     else
@@ -152,7 +159,7 @@ run_cube_props() {
       exit 1
     fi
 
-    full_path="OUT.autotest/$filename"
+    full_path="$psi_dir/$filename"
 
     if [[ ! -f "$full_path" ]]; then
       echo "Can't find file $full_path"

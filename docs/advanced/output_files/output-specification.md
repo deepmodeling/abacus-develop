@@ -51,7 +51,8 @@ All output file naming conventions can be found in the online documentation (wit
 | `i#` | Band index for real-space wavefunction cubes (e.g., `i1`, `i2`) |
 | `g#` | Ionic step index for relax/md (e.g., `g1`, `g2`) |
 | `e#` | Electronic iteration index when `out_app_flag = 2` (e.g., `e1`, `e2`) |
-| `b#` | Band group index for PW wavefunctions when `bndpar > 1` |
+| `b#` | Band group index for PW stochastic orbitals when `bndpar > 1` |
+| `sto` / `sto_ortho` | Stochastic orbital of SDFT / orthogonalized against the KS subspace in MDFT |
 | `ini` | Initial state (before electronic iteration), used before or after `g#` |
 
 **Important:**

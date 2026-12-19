@@ -375,13 +375,16 @@ For format 2, the files are named dmrs{spin index}_nao.npz, where the spin index
         item.type = "Integer";
         item.description = R"(Controls whether plane-wave wavefunction coefficients are written to `OUT.${suffix}/`.
 For `esolver_type=ksdft` the Kohn-Sham coefficients are written. For `esolver_type=sdft` this
-parameter switches on the same writer for the SDFT/MDFT orbitals, once, at the first ionic step
-(`out_freq_ion` does not apply and no `g`/`e` block is added). A single set of stochastic orbitals
-is written as `wfk{k}[s{spin}][b{band group}]_pw.dat`: with `nbands > 0` at most two orbitals
-orthogonalized against the Kohn-Sham subspace are written, with `nbands = 0` at most four raw
-stochastic orbitals. The suffix is `.txt` for `out_wfc_pw=1`; the `b{band group}` label is present
-only for `bndpar > 1` and counts from 1 (a band group without orbitals writes a header-only file).
-With `out_app_flag = 2` the SDFT files are placed in the `PSI/` subdirectory.
+parameter switches on the same writer for the SDFT/MDFT orbitals, once per selected ionic step
+after the last electronic iteration (`out_freq_elec` has no effect and no `e` block is added).
+In MDFT (`nbands > 0`) the KS orbitals keep the plain KSDFT name,
+`wfk{k}[s{spin}][g{ionic step}]_pw.dat`, and are written only when `bndpar = 1`; the stochastic
+orbitals orthogonalized against the KS subspace are
+`wfk{k}[s{spin}][b{band group}][g{ionic step}]_sto_ortho_pw.dat`. In pure SDFT (`nbands = 0`) the
+raw stochastic orbitals are `wfk{k}[s{spin}][b{band group}][g{ionic step}]_sto_pw.dat`. The
+suffix is `.txt` for `out_wfc_pw=1`; the `b{band group}` label is present only for `bndpar > 1`
+and counts from 1 (a band group without orbitals writes a header-only file). With
+`out_app_flag = 2` the SDFT files are placed in the `PSI/` subdirectory.
 
 Available values are:
 * `0`: Do not write wavefunction coefficients.

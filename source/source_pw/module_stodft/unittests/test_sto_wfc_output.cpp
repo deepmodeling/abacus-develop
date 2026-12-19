@@ -162,7 +162,9 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
     const int group = world.rank() / pool.size();
     Input_para input;
     input.kpar = 1;
-    input.bndpar = world.size() / pool.size();
+    // Band-group naming is covered by the integration cases; the KS dump is
+    // only available with bndpar = 1, so the unit test keeps one band group.
+    input.bndpar = 1;
     input.nspin = 1;
     input.ecutwfc = 8;
     input.nbands = 6;
@@ -185,6 +187,8 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
     basis.collect_local_pw();
     kv.kvec_c = {basis.kvec_c[0], basis.kvec_c[1]};
     kv.ngk = {basis.npwk[0], basis.npwk[1]};
+    psi::Psi<std::complex<double>, Device> ks(2, 6, basis.npwk_max, kv.ngk, true);
+    fill_wavefunction(ks, 2000.0);
     for (int empty = 0; empty < 2; ++empty)
     {
         const int rows = empty && group == 0 ? 0 : 6;
@@ -207,32 +211,54 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
         const std::string directory = testing::TempDir() + "abacus_sto_wfc_" + std::to_string(group) + "/";
         std::ofstream log;
         const ModuleIO::OutputContext output{directory, log, world.rank(), 0, group};
-        // nbands > 0 dumps the orbitals orthogonalized against the KS
-        // subspace, nbands == 0 the raw stochastic orbitals.
+        // nbands > 0 writes the plain KS orbitals plus the stochastic
+        // orbitals orthogonalized against them, nbands == 0 only the raw
+        // stochastic orbitals.
         const int nband_values[2] = {6, 0};
         for (int i = 0; i < 2; ++i)
         {
             input.nbands = nband_values[i];
             const int expected_rows = std::min(rows, input.nbands > 0 ? 2 : 4);
+            const double expected_offset = (input.nbands > 0) ? 1000.0 : 0.0;
             for (int format = 1; format <= 2; ++format)
             {
-                input.out_wfc_pw = format;
-                ModuleIO::write_sto_wfc(output, input, kv, basis, stochastic);
-                Parallel::barrier(pool);
-                if (pool.rank() == 0)
+                // out_app_flag = 2 embeds the one-based ionic step; SDFT never
+                // writes an electronic-step block.
+                for (int app_flag = 0; app_flag <= 2; app_flag += 2)
                 {
-                    const std::string band_group = input.bndpar > 1 ? "b" + std::to_string(group + 1) : "";
-                    const std::string extension = format == 1 ? ".txt" : ".dat";
-                    for (int ik = 0; ik < 2; ++ik)
+                    input.out_wfc_pw = format;
+                    input.out_app_flag = app_flag;
+                    const int istep = (app_flag == 2) ? 2 : -1;
+                    const int append_step = (app_flag == 2) ? 2 : -1;
+                    ModuleIO::write_sto_wfc(output, input, kv, basis, ks, stochastic, istep, append_step);
+                    Parallel::barrier(pool);
+                    if (pool.rank() == 0)
                     {
-                        const std::string path =
-                            directory + "wf" + "k" + std::to_string(ik + 1) + band_group + "_pw" + extension;
-                        check_file(path, format, expected_rows, ik, input.nbands > 0 ? 1000.0 : 0.0);
-                        std::remove(path.c_str());
+                        const std::string step = (app_flag == 2) ? "g3" : "";
+                        const std::string extension = format == 1 ? ".txt" : ".dat";
+                        for (int ik = 0; ik < 2; ++ik)
+                        {
+                            const std::string ktag = directory + "wf" + "k" + std::to_string(ik + 1) + step;
+                            if (input.nbands > 0)
+                            {
+                                const std::string ks_path = ktag + "_pw" + extension;
+                                check_file(ks_path, format, ks.get_nbands(), ik, 2000.0);
+                                std::remove(ks_path.c_str());
+                                const std::string sto_path = ktag + "_sto_ortho_pw" + extension;
+                                check_file(sto_path, format, expected_rows, ik, expected_offset);
+                                std::remove(sto_path.c_str());
+                            }
+                            else
+                            {
+                                const std::string sto_path = ktag + "_sto_pw" + extension;
+                                check_file(sto_path, format, expected_rows, ik, expected_offset);
+                                std::remove(sto_path.c_str());
+                            }
+                        }
+                        rmdir(directory.c_str());
                     }
-                    rmdir(directory.c_str());
+                    Parallel::barrier(pool);
                 }
-                Parallel::barrier(pool);
             }
         }
     }
