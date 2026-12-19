@@ -103,6 +103,30 @@ void make_nc_atom(UnitCell &ucell)
     p.dion(1, 1) = 1.1;
 }
 
+void make_nc_atom_with_f(UnitCell &ucell)
+{
+    make_nc_atom(ucell);
+    pseudo &p = ucell.atoms[0].ncpp;
+    p.nbeta = 5;
+    p.lll = {0, 1, 2, 3, 3};
+    p.nh = 23;
+    p.betar.create(p.nbeta, p.kkbeta);
+    p.dion.create(p.nbeta, p.nbeta);
+    for (int ib = 0; ib < p.nbeta; ++ib)
+    {
+        p.dion(ib, ib) = 0.7 + 0.2 * ib;
+        const int power = p.lll[ib] + 1;
+        for (int ir = 0; ir < p.kkbeta; ++ir)
+        {
+            const double r = p.r[ir];
+            const double exponent = -(1 + 0.1 * ib) * r * r;
+            p.betar(ib, ir) = std::pow(r, power) * std::exp(exponent);
+        }
+    }
+    p.dion(3, 4) = 0.23;
+    p.dion(4, 3) = 0.23;
+}
+
 void make_two_atom_cell(UnitCell &ucell)
 {
     ucell.ntype = 2;

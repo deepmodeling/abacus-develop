@@ -78,8 +78,9 @@ class DFPT_Pert
     /// Build the beta-projector array (in the ABACUS vkb convention) for a
     /// single atom on an arbitrary k-shifted reciprocal vector list:
     ///   vkb[mu][ielem] = (-i)^l * Ylm(Ghat) * (4pi/sqrt(Omega) *
-    ///                        integral beta(r) j_l(g r) r dr) * exp(i G.tau)
-    /// with G in 2*pi/lat0 units, g = |G| * tpiba (bohr^-1), tau in bohr.
+    ///                        integral beta(r) j_l(g r) r dr) * exp(-i 2pi G.tau)
+    /// with G in 2*pi/lat0 units, g = |G| * tpiba (bohr^-1), and tau
+    /// in the structure-factor coordinate convention. Supports l=0..3.
     /// Usable for both the incoming k basis (G = k+G') and the outgoing DFPT
     /// k+q basis (G = k+q+G''), so the atomic phase is correct on either side.
     /// Public since C6: DFPT_Q0 reuses it for the velocity operator.
@@ -91,10 +92,10 @@ class DFPT_Pert
 
     /// C6: analytic derivative of the beta projector with respect to the
     /// list shift k_dir (the same shift build_vkb is evaluated at), three
-    /// terms: the atomic phase (i 2pi tau_dir), the radial chain rule
-    /// (vq'(g) * tpiba * Ghat_dir, central finite difference of radial_vq)
-    /// and the real-harmonic direction derivative (grad_real_ylm chain
-    /// (e_dir - ghat ghat_dir)/|G|). Feeds the dV_nl/dk part of the
+    /// terms: the atomic phase (-i 2pi tau_dir), the analytic radial
+    /// chain rule, and the real-harmonic direction derivative. The full
+    /// projector's regular limit retains the nonzero p gradient at G=0.
+    /// Feeds the dV_nl/dk part of the
     /// velocity operator in DFPT_Q0::pos_matrix.
     void build_vkb_dk(
         int it,
@@ -171,16 +172,6 @@ class DFPT_Pert
     double vloc_at_g(int it, double g2) const;
     /// linear atom index -> (type, picture) of ucell_.
     void atom_index(int atom_idx, int &it, int &ia) const;
-
-    /// real spherical harmonic Y_{l,m}(g_hat), orthonormal convention, l<=2.
-    double real_ylm(int l, int m, const ModuleBase::Vector3<double> &ghat) const;
-    /// gradient of real_ylm with respect to the unit vector ghat, l<=2
-    /// (dY/dghat returned per cartesian component).
-    void grad_real_ylm(
-        int l,
-        int m,
-        const ModuleBase::Vector3<double> &ghat,
-        double grad[3]) const;
 
     /// General (nonlocal and local) part of apply_dv for the compartments that
     /// live in real space (local potential); the |psi> product requires the
