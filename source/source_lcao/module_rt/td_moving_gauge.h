@@ -8,6 +8,7 @@
 #include "source_basis/module_nao/two_center_integrator.h"
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include "td_overlap_derivatives.h"
 
 #include <array>
 #include <complex>
@@ -47,7 +48,7 @@ class TD_MovingGauge
         bool need_force);
 
     /// All ket derivatives in one direction, also used by the hybrid overlap force.
-    const hamilt::HContainer<double> &gradient(int dir) const { return *dr_[dir]; }
+    const hamilt::HContainer<double> &gradient(int dir) const { return derivatives_.gradient(dir); }
 
     /**
      * @brief Accumulate the moving spatial gauge correction in P_k.
@@ -86,9 +87,9 @@ class TD_MovingGauge
     // One common sparse topology per direction. Each local column belongs to
     // exactly one ket atom, including all periodic images of that atom.
     std::vector<int> column_atom_;
-    std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> dr_;
+    TD_OverlapDerivatives derivatives_;
     // The bra velocity contracts the Hessian. Only allocated for forces.
-    std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> cr_;
+    TD_OverlapDerivatives::Components cr_;
 };
 
 } // namespace module_rt

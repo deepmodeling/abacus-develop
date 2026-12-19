@@ -4,6 +4,7 @@ addtest(
   TARGET MODULE_LCAO_tddft_moving_gauge
   LIBS parameter base device orb numerical_atomic_orbitals nao_smoothgen
   SOURCES test_td_moving_gauge.cpp
+          ../td_overlap_derivatives.cpp
           ../td_moving_gauge.cpp
           ../td_folding.cpp
           ../../../source_base/test/mpi_test_main.cpp

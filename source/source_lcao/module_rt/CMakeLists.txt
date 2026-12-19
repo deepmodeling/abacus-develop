@@ -20,6 +20,7 @@ if(ENABLE_LCAO)
     td_folding.cpp
     solve_propagation.cpp
     boundary_fix.cpp
+    td_overlap_derivatives.cpp
     td_moving_gauge.cpp
     force_rt_overlap.cpp)
 

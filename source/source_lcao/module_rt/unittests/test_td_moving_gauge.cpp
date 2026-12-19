@@ -1,4 +1,5 @@
 #include "source_lcao/module_rt/td_moving_gauge.h"
+#include "source_lcao/module_rt/td_overlap_derivatives.h"
 
 #include "source_base/constants.h"
 #include "source_base/parallel_cell.h"
@@ -36,7 +37,6 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     cell.atoms = atoms;
     atoms[0].na = 2;
     atoms[0].tau = {Vector(), Vector(1.5, 0, 0)};
-    atoms[0].vel = {Vector(0.7, 0, 0), Vector(-0.3, 0, 0)};
     cell.lat0 = 1;
     cell.a1 = Vector(3, 0, 0);
     cell.set_iat2itia();
@@ -48,6 +48,26 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     hamilt::HContainer<double> sr(basis, layout, nullptr);
     sr.insert_pair(0, 1);
     sr.insert_pair(1, 0);
+    // Hybrid overlap forces also need ket gradients without moving-basis
+    // propagation. This path must not read velocities or require a Hessian.
+    module_rt::TD_OverlapDerivatives derivatives;
+    derivatives.build(sr, cell, basis, layout, integrator, nullptr);
+    double reference_gradient[3];
+    integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, atoms[0].tau[1], nullptr, reference_gradient);
+    EXPECT_GT(std::abs(reference_gradient[0]), 1e-6);
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        const hamilt::HContainer<double> &gradient = derivatives.gradient(dir);
+        ASSERT_EQ(gradient.size_atom_pairs(), sr.size_atom_pairs());
+        for (int iap = 0; iap < gradient.size_atom_pairs(); ++iap)
+        {
+            const hamilt::AtomPair<double> &pair = gradient.get_atom_pair(iap);
+            const int sign = pair.get_atom_j() - pair.get_atom_i();
+            EXPECT_NEAR(pair.get_pointer(0)[0], sign * reference_gradient[dir], 1e-12);
+        }
+    }
+
+    atoms[0].vel = {Vector(0.7, 0, 0), Vector(-0.3, 0, 0)};
     module_rt::TD_MovingGauge gauge;
     gauge.init_DR(&sr, &cell, basis, layout, &integrator, true);
 
