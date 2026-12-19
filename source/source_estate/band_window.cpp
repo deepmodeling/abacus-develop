@@ -360,16 +360,23 @@ void report_band_window(const ElecState* pelec,
                         std::ostream& warning_log,
                         std::ostream& screen_log)
 {
-    if (pelec == nullptr || pelec->klist == nullptr || input.nbands <= 0)
+    const bool scf_calculation = input.calculation == "scf" || input.calculation == "relax"
+                                 || input.calculation == "cell-relax" || input.calculation == "md";
+    if (!scf_calculation || input.esolver_type != "ksdft" || input.smearing_method == "fixed")
+    {
+        return;
+    }
+    if (pelec == nullptr || input.nbands <= 0)
     {
         ModuleBase::WARNING_QUIT("report_band_window", "invalid band-window diagnostic input");
     }
-    const bool scf_calculation = input.calculation == "scf" || input.calculation == "relax"
-                                 || input.calculation == "cell-relax" || input.calculation == "md";
-    if (!scf_calculation || input.esolver_type != "ksdft" || input.smearing_method == "fixed"
-        || pelec->skip_weights)
+    if (pelec->skip_weights)
     {
         return;
+    }
+    if (pelec->klist == nullptr)
+    {
+        ModuleBase::WARNING_QUIT("report_band_window", "invalid band-window diagnostic input");
     }
 
     BandWindowConfig config;
