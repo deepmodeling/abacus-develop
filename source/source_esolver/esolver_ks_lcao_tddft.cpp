@@ -84,7 +84,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
         {
             ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Moving basis propagation requires CPU and nspin=1.");
         }
-        td_mg_.reset(new module_rt::TD_MovingGauge());
+        td_mg_.reset(new module_rt::TD_MovingGauge(overlap_derivatives_));
 #else
         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Moving basis propagation requires MPI.");
 #endif
@@ -124,7 +124,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
-    td_p = new TD_info(&ucell, *(this->basis_index_), this->pv.para_2d(), this->orb_, *td_field_manager_, td_mg_.get());
+    td_p = new TD_info(&ucell, *this->basis_index_, this->pv.para_2d(), this->orb_,
+                       *td_field_manager_, overlap_derivatives_, td_mg_.get());
     totstep += restart_step_;
 
     if (this->inp_->init_wfc == "file")
@@ -181,27 +182,29 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     this->before_scf(ucell, istep, first_estep); // From ESolver_KS_LCAO
     hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
         dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
-    td_p->initialize_phase_hybrid(ucell, hamilt_lcao->getHR());
-    // Refresh existing entries too: phase initialization updates geometry but only creates missing keys.
-    td_p->update_field();
-    // Geometry and half-step velocities are fixed throughout the electronic iterations.
-    if (td_mg_)
+    const bool hybrid = this->inp_->td_stype == 2;
+    const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
+    if (hybrid)
     {
-        const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
-        td_mg_->init_DR(sr, &ucell, *this->basis_index_, this->pv.para_2d(),
-                        this->two_center_bundle_.overlap_orb.get(), this->inp_->cal_force);
-        if (this->inp_->td_stype == 2)
-        {
-            td_p->initialize_phase_hybrid(ucell, sr);
-        }
-    }
-    else if (this->inp_->td_stype == 2)
-    {
-        // Without moving-basis propagation, the hybrid overlap force needs its own gradients.
-        td_p->calculate_grad_overlap(ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
+        // Register all translations before refreshing existing phases for this geometry.
+        td_p->initialize_phase_hybrid(ucell, hamilt_lcao->getHR());
+        td_p->initialize_phase_hybrid(ucell, sr);
+        td_p->update_field();
     }
 
-    if (this->inp_->td_stype == 2)
+    // Geometry and half-step velocities are fixed throughout the electronic iterations.
+    if (td_mg_ || hybrid)
+    {
+        module_rt::TD_OverlapDerivatives::Components *contracted_hessian = nullptr;
+        if (td_mg_)
+        {
+            contracted_hessian = td_mg_->prepare(*this->basis_index_, this->pv.para_2d(), this->inp_->cal_force);
+        }
+        overlap_derivatives_.build(*sr, ucell, *this->basis_index_, this->pv.para_2d(),
+                                   *this->two_center_bundle_.overlap_orb, contracted_hessian);
+    }
+
+    if (hybrid)
     {
         this->dmat.dm->cal_dmr_td(td_p->get_phase_hybrid(), td_p->endpoint_A(), -1);
     }

@@ -48,6 +48,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     hamilt::HContainer<double> sr(basis, layout, nullptr);
     sr.insert_pair(0, 1);
     sr.insert_pair(1, 0);
+
     // Hybrid overlap forces also need ket gradients without moving-basis
     // propagation. This path must not read velocities or require a Hessian.
     module_rt::TD_OverlapDerivatives derivatives;
@@ -67,9 +68,35 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
         }
     }
 
+    // A block size of one splits spinor components across a 2x2 process grid.
+    // Only same-spin entries may receive the spatial gradient.
+    const BasisFlattenedIndexing spinor(ModuleBase::Element_Basis_Index::construct_index(range), {0, 0}, 2);
+    Parallel_Blkcyclic spin_layout;
+    ASSERT_EQ(spin_layout.init(4, 4, 1, world.communicator(), false), 0);
+    hamilt::HContainer<Complex> spin_sr(spinor, spin_layout, nullptr);
+    spin_sr.insert_pair(0, 1);
+    derivatives.build(spin_sr, cell, spinor, spin_layout, integrator, nullptr);
+    const hamilt::HContainer<double> &spin_gradient = derivatives.gradient(0);
+    ASSERT_EQ(spin_gradient.size_atom_pairs(), 1);
+    const double *block = spin_gradient.get_atom_pair(0).get_pointer(0);
+    int entry = 0;
+    for (int row = 0; row < 2; ++row)
+    {
+        for (int col = 0; col < 2; ++col)
+        {
+            if (spin_layout.irloc(row) >= 0 && spin_layout.icloc(2 + col) >= 0)
+            {
+                const double expected_value = row == col ? reference_gradient[0] : 0.0;
+                EXPECT_NEAR(block[entry], expected_value, 1e-12);
+                ++entry;
+            }
+        }
+    }
+
     atoms[0].vel = {Vector(0.7, 0, 0), Vector(-0.3, 0, 0)};
-    module_rt::TD_MovingGauge gauge;
-    gauge.init_DR(&sr, &cell, basis, layout, &integrator, true);
+    module_rt::TD_MovingGauge gauge(derivatives);
+    module_rt::TD_OverlapDerivatives::Components *output = gauge.prepare(basis, layout, true);
+    derivatives.build(sr, cell, basis, layout, integrator, output);
 
     // S has unit diagonal and off-diagonal s. DMK(0,1) = i*eta.
     const double s = 0.25;
@@ -105,7 +132,8 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     {
         atoms[0].vel[0].x = 0.7 * factor;
         atoms[0].vel[1].x = -0.3 * factor;
-        gauge.init_DR(&sr, &cell, basis, layout, &integrator, true);
+        output = gauge.prepare(basis, layout, true);
+        derivatives.build(sr, cell, basis, layout, integrator, output);
         ModuleBase::matrix changed(2, 3);
         gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), nullptr, changed);
         world.sum(changed.c, 6);
@@ -121,7 +149,9 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     atoms[0].vel[1].x = -0.3;
     const ModuleBase::Vector3<int> image(1, 0, 0);
     periodic.insert_pair(0, 1, image);
-    gauge.init_DR(&periodic, &cell, basis, layout, &integrator, false);
+    output = gauge.prepare(basis, layout, false);
+    EXPECT_EQ(output, nullptr);
+    derivatives.build(periodic, cell, basis, layout, integrator, output);
     const Vector a(0.2, 0, 0);
     const Complex phase = std::polar(1.0, a.x * cell.a1.x);
     const std::map<ModuleBase::Vector3<int>, Complex> phases = {{image, phase}};
@@ -148,7 +178,8 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     const ModuleBase::Vector3<int> reverse(-1, 0, 0);
     periodic.insert_pair(1, 0, reverse);
     atoms[0].vel[0].x = 0.7;
-    gauge.init_DR(&periodic, &cell, basis, layout, &integrator, true);
+    output = gauge.prepare(basis, layout, true);
+    derivatives.build(periodic, cell, basis, layout, integrator, output);
     integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, separation, nullptr, gradient, hessian);
     const Vector force_k(0.125, 0, 0);
     for (const Vector &potential : {gamma, a})
@@ -200,7 +231,8 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     hamilt::HContainer<double> pairs(multi, distributed, nullptr);
     pairs.insert_pair(0, 1);
     pairs.insert_pair(1, 0);
-    gauge.init_DR(&pairs, &cell, multi, distributed, &integrator, true);
+    output = gauge.prepare(multi, distributed, true);
+    derivatives.build(pairs, cell, multi, distributed, integrator, output);
     const int ld = distributed.nrloc();
     std::vector<Complex> identity(distributed.size());
     std::vector<Complex> density(distributed.size());

@@ -35,14 +35,9 @@ void fold_derivative(const hamilt::HContainer<double> &derivative,
 
 } // namespace
 
-template <typename T_sR>
-void TD_MovingGauge::init_DR(
-    const hamilt::HContainer<T_sR> *sR_template,
-    const UnitCell *ucell,
-    const BasisFlattenedIndexing &basis,
-    const Parallel_Blkcyclic &layout,
-    TwoCenterIntegrator *intor,
-    const bool need_force)
+TD_OverlapDerivatives::Components *TD_MovingGauge::prepare(const BasisFlattenedIndexing &basis,
+                                                         const Parallel_Blkcyclic &layout,
+                                                         const bool need_force)
 {
     column_atom_.resize(layout.ncloc());
     for (int col = 0; col < layout.ncloc(); ++col)
@@ -51,8 +46,7 @@ void TD_MovingGauge::init_DR(
         column_atom_[col] = basis.atom_of(global_col);
     }
     cr_ = {};
-    TD_OverlapDerivatives::Components *output = need_force ? &cr_ : nullptr;
-    derivatives_.build(*sR_template, *ucell, basis, layout, *intor, output);
+    return need_force ? &cr_ : nullptr;
 }
 
 void TD_MovingGauge::fold_connection(const UnitCell &ucell,
@@ -162,21 +156,5 @@ void TD_MovingGauge::add_force_k(
     }
 #endif
 }
-
-template void TD_MovingGauge::init_DR<double>(
-    const hamilt::HContainer<double> *sR_template,
-    const UnitCell *ucell,
-    const BasisFlattenedIndexing &basis,
-    const Parallel_Blkcyclic &layout,
-    TwoCenterIntegrator *intor,
-    bool need_force);
-
-template void TD_MovingGauge::init_DR<std::complex<double>>(
-    const hamilt::HContainer<std::complex<double>> *sR_template,
-    const UnitCell *ucell,
-    const BasisFlattenedIndexing &basis,
-    const Parallel_Blkcyclic &layout,
-    TwoCenterIntegrator *intor,
-    bool need_force);
 
 } // namespace module_rt

@@ -1,5 +1,6 @@
 #include "td_overlap_derivatives.h"
 
+#include <algorithm>
 #include <complex>
 #include <cstddef>
 #include <vector>
@@ -14,6 +15,8 @@ struct LocalBasis
 {
     const BasisLabel *label;
     int offset;
+    int first_spin;
+    int end_spin;
 };
 
 struct LocalBasisBlock
@@ -36,21 +39,26 @@ LocalBasisBlock local_basis_block(
 {
     LocalBasisBlock block;
     const BasisRange basis_range = basis.range(iat);
-    for (std::size_t ibas = basis_range.ibas0; ibas < basis_range.ibas1; ++ibas)
+    const int npol = basis.npol();
+    for (std::size_t ibas = basis_range.ibas0; ibas < basis_range.ibas1; ibas += npol)
     {
-        const int iloc =
-            axis == BasisAxis::Row ? layout.irloc(static_cast<int>(ibas)) : layout.icloc(static_cast<int>(ibas));
-        if (iloc < 0)
+        // A block boundary can split the two components of a spinor between ranks.
+        LocalBasis orbital = {&basis.label(ibas), block.size, npol, 0};
+        for (int spin = 0; spin < npol; ++spin)
         {
-            continue;
+            const int global = static_cast<int>(ibas) + spin;
+            const int local = axis == BasisAxis::Row ? layout.irloc(global) : layout.icloc(global);
+            if (local >= 0)
+            {
+                orbital.first_spin = std::min(orbital.first_spin, spin);
+                orbital.end_spin = spin + 1;
+                ++block.size;
+            }
         }
-        const BasisLabel &label = basis.label(ibas);
-        if (label.spin == 0)
+        if (orbital.end_spin > 0)
         {
-            const LocalBasis local_basis = {&label, block.size};
-            block.spatial.push_back(local_basis);
+            block.spatial.push_back(orbital);
         }
-        ++block.size;
     }
     return block;
 }
@@ -65,7 +73,6 @@ void TD_OverlapDerivatives::build(const hamilt::HContainer<TR> &sr,
                                   const TwoCenterIntegrator &intor,
                                   Components *contracted_hessian)
 {
-    const int npol = basis.npol();
     std::vector<LocalBasisBlock> rows(ucell.nat);
     std::vector<LocalBasisBlock> columns(ucell.nat);
     for (int iat = 0; iat < ucell.nat; ++iat)
@@ -134,6 +141,12 @@ void TD_OverlapDerivatives::build(const hamilt::HContainer<TR> &sr,
             {
                 for (const LocalBasis &column : atom_columns.spatial)
                 {
+                    const int first_spin = std::max(row.first_spin, column.first_spin);
+                    const int end_spin = std::min(row.end_spin, column.end_spin);
+                    if (first_spin >= end_spin)
+                    {
+                        continue;
+                    }
                     double gradient[3] = {};
                     double hess[9];
                     double *hessian = contracted_hessian ? hess : nullptr;
@@ -141,10 +154,10 @@ void TD_OverlapDerivatives::build(const hamilt::HContainer<TR> &sr,
                         row.label->itype, row.label->l, row.label->izeta, row.label->m, column.label->itype,
                         column.label->l, column.label->izeta, column.label->m, dtau, nullptr, gradient, hessian);
 
-                    for (int spin = 0; spin < npol; ++spin)
+                    for (int spin = first_spin; spin < end_spin; ++spin)
                     {
-                        const int local_row = row.offset + spin;
-                        const int local_column = column.offset + spin;
+                        const int local_row = row.offset + spin - row.first_spin;
+                        const int local_column = column.offset + spin - column.first_spin;
                         const int linear_index = local_row * atom_columns.size + local_column;
                         for (int dir = 0; dir < 3; ++dir)
                         {

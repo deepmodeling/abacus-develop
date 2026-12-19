@@ -5,15 +5,12 @@
 #include "source_base/matrix.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/vector3.h"
-#include "source_basis/module_nao/two_center_integrator.h"
 #include "source_cell/unitcell.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "td_overlap_derivatives.h"
 
 #include <array>
 #include <complex>
 #include <map>
-#include <memory>
 #include <vector>
 
 namespace module_rt
@@ -22,8 +19,7 @@ namespace module_rt
 class TD_MovingGauge
 {
   public:
-    TD_MovingGauge() = default;
-    ~TD_MovingGauge() = default;
+    explicit TD_MovingGauge(const TD_OverlapDerivatives &derivatives) : derivatives_(derivatives) {}
 
     /// Borrow the same endpoint and translation phases as the hybrid Hamiltonian.
     struct HybridPhase
@@ -32,23 +28,11 @@ class TD_MovingGauge
         const std::map<ModuleBase::Vector3<int>, std::complex<double>> &values;
     };
 
-    /**
-     * @brief Rebuild the R-space overlap derivatives for the current geometry.
-     * Replaces all atom pairs and periodic images with those in sR_template,
-     * then evaluates derivatives with respect to the ket atom's Cartesian position.
-     * Request Hessian contractions only when computing forces.
-     */
-    template <typename T_sR>
-    void init_DR(
-        const hamilt::HContainer<T_sR> *sR_template,
-        const UnitCell *ucell,
-        const BasisFlattenedIndexing &basis,
-        const Parallel_Blkcyclic &layout,
-        TwoCenterIntegrator *intor,
-        bool need_force);
-
-    /// All ket derivatives in one direction, also used by the hybrid overlap force.
-    const hamilt::HContainer<double> &gradient(int dir) const { return derivatives_.gradient(dir); }
+    /// Refresh the column ownership map. Return the optional C-force output
+    /// for the shared integral pass, releasing any previous contractions.
+    TD_OverlapDerivatives::Components *prepare(const BasisFlattenedIndexing &basis,
+                                               const Parallel_Blkcyclic &layout,
+                                               bool need_force);
 
     /**
      * @brief Accumulate the moving spatial gauge correction in P_k.
@@ -84,10 +68,9 @@ class TD_MovingGauge
                          FoldedGradients &gradients,
                          std::complex<double> *P_k) const;
 
-    // One common sparse topology per direction. Each local column belongs to
-    // exactly one ket atom, including all periodic images of that atom.
+    // Each column belongs to one ket atom, including all its periodic images.
     std::vector<int> column_atom_;
-    TD_OverlapDerivatives derivatives_;
+    const TD_OverlapDerivatives &derivatives_;
     // The bra velocity contracts the Hessian. Only allocated for forces.
     TD_OverlapDerivatives::Components cr_;
 };
