@@ -3,6 +3,7 @@
 #include "source_basis/module_pw/pw_basis_big.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_gint/gint_grid.h"
 #include "source_io/module_output/print_info.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/module_bse/hamilt_bse.h"
@@ -98,10 +99,10 @@ void ESolver_BSE<T, TR>::before_all_runners(BaseCell &basecell, const Input_para
     atom_arrange::search(
         PARAM.globalv.search_pbc, GlobalV::ofs_running, this->gd(), *this->ucell_, search_radius, inp.test_atom_input);
 
+    const ModuleGint::FFTGridView grid = ModuleGint::make_gint_grid(*this->pw_big);
     this->gint_info_.reset(new ModuleGint::GintInfo(
-        this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbz, this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz,
-        0, 0, this->pw_big->nbzp_start, this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbzp, this->orb_.Phi, ucell,
-        this->gd(), inp.nspin, PARAM.globalv.gamma_only_local, PARAM.globalv.domag, inp.device == "gpu", inp.nstream));
+        grid, this->ofs_running_, this->orb_.Phi, ucell, this->gd(), inp.nspin,
+        PARAM.globalv.gamma_only_local, PARAM.globalv.domag, inp.device == "gpu", inp.nstream));
     ModuleGint::Gint::set_gint_info(this->gint_info_.get());
 
     this->lr_.pot.pot.resize(this->lr_.dim.nspin, nullptr);
