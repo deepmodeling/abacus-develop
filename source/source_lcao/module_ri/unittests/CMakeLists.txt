@@ -28,6 +28,14 @@ if(ENABLE_LCAO)
   target_compile_options(MODULE_RI_exx_workspace PRIVATE -ffunction-sections
                                                          -fdata-sections)
   target_link_options(MODULE_RI_exx_workspace PRIVATE -Wl,--gc-sections)
+  addtest(
+    TARGET MODULE_RI_ri_util
+    LIBS base parameter device symmetry module_ri_libri_usage
+    SOURCES test_ri_util.cpp ../ri_util.cpp
+            ../../../source_cell/klist.cpp
+            ../../../source_cell/klist_io.cpp
+            ../../../source_cell/parallel_kpoints.cpp
+            ../../../source_cell/reciprocal_grid.cpp)
 endif()
 addtest(
   TARGET MODULE_RI_dm_mixing_test
