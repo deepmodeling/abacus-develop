@@ -71,7 +71,7 @@ struct DFPT_PW_InitContext
  * first-order XC kernel contract; run() then drives, per irreducible q, the
  * per-displacement self-consistent Sternheimer cycle
  *   build_dv (bare external)
- *   -> [ dv_sc = v_hartree_q(drho_in) + xc_->apply(drho_in)
+ *   -> [ dv_sc = v_hartree_q(drho_in) + delta V_xc(drho_in)
  *        -> Sternheimer solve of (H(k+q) - eps_n) P_c dpsi = -P_c (dV_ext
  *           + dV_sc)|psi_n> with the k+q occupied states as the projector
  *        -> compute_drho -> mix_drho ]*

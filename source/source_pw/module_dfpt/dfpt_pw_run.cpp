@@ -168,7 +168,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
                     }
                 }
                 xc_->set_context(q_cart);
-                xc_->apply_in_basis(a_r, dvxc_core[3 * iat + idir], pw_rho_);
+                const int mode = 3 * iat + idir;
+                xc_->compute_dvxc(*pw_rho_, a_r, dvxc_core[mode]);
             }
         }
         phon_.set_dvxc_core_table(&dvxc_core);

@@ -74,8 +74,10 @@ class XC_First_Order_FDM : public ModuleDFPT::XC_First_Order
         delete chg1_;
     }
 
-    void apply(
-        const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const override
+    // The finite-difference adapter acts on real-space amplitudes only.
+    void compute_dvxc(
+        const ModulePW::PW_Basis &, const std::vector<std::complex<double>> &drho_r,
+        std::vector<std::complex<double>> &dvxc_r) const override
     {
         const int nrxx = veff_1_.nc;
         if (static_cast<int>(drho_r.size()) != nrxx)
