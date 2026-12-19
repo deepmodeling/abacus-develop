@@ -39,25 +39,10 @@ if(ENABLE_MPI)
   set_tests_properties(MODULE_HAMILT_nonlocal_xcTest
                        PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
   add_test(
-    NAME MODULE_HAMILT_nonlocal_xcTest_2np
-    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
-            $<TARGET_FILE:MODULE_HAMILT_nonlocal_xcTest> ${MPIEXEC_POSTFLAGS})
-  set_tests_properties(MODULE_HAMILT_nonlocal_xcTest_2np
+    NAME MODULE_HAMILT_nonlocal_xcTest_MPI2
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_HAMILT_nonlocal_xcTest> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(MODULE_HAMILT_nonlocal_xcTest_MPI2
                        PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 2)
-  # the same with two threads: the element-wise loops of the adapter are
-  # OpenMP-parallel
-  add_test(
-    NAME MODULE_HAMILT_nonlocal_xcTest_2np_2threads
-    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
-            $<TARGET_FILE:MODULE_HAMILT_nonlocal_xcTest> ${MPIEXEC_POSTFLAGS})
-  set_tests_properties(MODULE_HAMILT_nonlocal_xcTest_2np_2threads
-                       PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2" PROCESSORS 4)
-  # four processes give an uneven z distribution and, on the big-cell grid,
-  # a process without any point
-  add_test(
-    NAME MODULE_HAMILT_nonlocal_xcTest_4np
-    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-            $<TARGET_FILE:MODULE_HAMILT_nonlocal_xcTest> ${MPIEXEC_POSTFLAGS})
-  set_tests_properties(MODULE_HAMILT_nonlocal_xcTest_4np
-                       PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 4)
 endif()

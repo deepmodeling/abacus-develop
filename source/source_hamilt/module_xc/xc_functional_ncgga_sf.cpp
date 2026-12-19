@@ -5,6 +5,7 @@
 #include "source_base/vector3.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_estate/module_charge/charge.h"
+#include "source_hamilt/module_vdw/nonlocal_xc.h"
 #include "ncgga_sf_gpu.h"
 #include "xc_functional.h"
 #include "xc_ncgga_radial.h"
@@ -230,6 +231,7 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(
 #endif
     etxc *= omega / rhopw->nxyz;
     vtxc *= omega / rhopw->nxyz;
+    vdw::add_rvv10(XC_Functional::get_runtime_parameters(), *chr, etxc, vtxc, v);
 
     ModuleBase::timer::end("XC_Functional", "v_xc_ncgga_sf_builtin");
     return std::make_tuple(etxc, vtxc, std::move(v));

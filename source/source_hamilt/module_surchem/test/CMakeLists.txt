@@ -1,6 +1,3 @@
-# These targets compile an XC evaluator without the plane-wave basis, so they take the empty rVV10 hooks.
-abacus_disable_feature_definitions(__RVV10)
-
 abacus_disable_feature_definitions(__LCAO)
 abacus_disable_feature_definitions(__LIBXC)
 abacus_copy_test_files(support)
@@ -49,7 +46,9 @@ addtest(
           ../../module_xc/xc_lda_corr.cpp
           ../../module_xc/xc_gga_exch.cpp
           ../../module_xc/xc_lda_exch.cpp
-          ../../module_xc/xc_hcth.cpp)
+          ../../module_xc/xc_hcth.cpp
+          ../../module_vdw/nonlocal_xc.cpp
+          ../../module_vdw/rvv10_kernel.cpp)
 
 addtest(
   TARGET MODULE_HAMILT_surchem_cal_vel
@@ -79,4 +78,6 @@ addtest(
           ../../module_xc/xc_lda_corr.cpp
           ../../module_xc/xc_gga_exch.cpp
           ../../module_xc/xc_lda_exch.cpp
-          ../../module_xc/xc_hcth.cpp)
+          ../../module_xc/xc_hcth.cpp
+          ../../module_vdw/nonlocal_xc.cpp
+          ../../module_vdw/rvv10_kernel.cpp)

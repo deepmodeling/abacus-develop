@@ -41,6 +41,10 @@ double rvv10_energy(
     std::vector<double> &dedsigma,
     double *stress);
 
+/// Frees the half-sphere basis that rvv10_energy keeps between calls; the next call sets it up again.
+/// Call it while FFTW is still initialised, e.g. at the end of a run.
+void release_rvv10_cache();
+
 } // namespace vdw
 
 #endif // RVV10_KERNEL_H

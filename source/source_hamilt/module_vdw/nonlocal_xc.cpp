@@ -1,21 +1,16 @@
 #include "nonlocal_xc.h"
 
-#ifdef __RVV10
-
 #include "rvv10_kernel.h"
 #include "source_base/constants.h"
 #include "source_base/matrix.h"
-#include "source_base/matrix3.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
-#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_base/vector3.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 
-#include <algorithm>
 #include <complex>
 #include <vector>
 
@@ -175,4 +170,3 @@ void add_rvv10_stress(const XCFunctionalParameters &parameters, const Charge &ch
 }
 
 } // namespace vdw
-#endif // __RVV10

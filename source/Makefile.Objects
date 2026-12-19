@@ -1157,6 +1157,8 @@ OBJS_SRCPW=h_ewald_pw.o\
     vsep_pw.o
 
 OBJS_VDW=vdw.o\
+    nonlocal_xc.o\
+    rvv10_kernel.o\
     vdwd2_parameters.o\
     vdwd3_parameters.o\
     vdwd2.o\

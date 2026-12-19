@@ -61,13 +61,7 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
     // Evaluate the regularized mapped-density local-collinear graph.
     if (nspin == 4 && (domag || domag_z) && gga_grad == 2)
     {
-        std::tuple<double, double, ModuleBase::matrix> etxc_vtxc_v =
-            ModuleXC::NCGGA_SF_Builtin::v_xc_ncgga_sf_builtin(nrxx, ucell->omega, ucell->tpiba, chr);
-        double &etxc = std::get<0>(etxc_vtxc_v);
-        double &vtxc = std::get<1>(etxc_vtxc_v);
-        ModuleBase::matrix &v = std::get<2>(etxc_vtxc_v);
-        vdw::add_rvv10(runtime_parameters, *chr, etxc, vtxc, v);
-        return etxc_vtxc_v;
+        return ModuleXC::NCGGA_SF_Builtin::v_xc_ncgga_sf_builtin(nrxx, ucell->omega, ucell->tpiba, chr);
     }
 
     ModuleBase::timer::start("XC_Functional", "v_xc");

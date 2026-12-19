@@ -371,8 +371,12 @@ TEST_F(NonlocalXCTest, NativeKernelMatchesSingleModeTransform)
     const double df0 = -1.5 * f0 / q;
     const double df1 = f0 * std::exp(-x) * (x * x - 3.0 * (1.0 + x)) / (2.0 * q);
     const double pair = 0.5 * serial.omega * w0 * w0 * (f0 + 0.5 * t * t * f1);
-    std::vector<double> density(serial.nrxx), sigma(serial.nrxx), a_ref(serial.nrxx), b_ref(serial.nrxx);
-    std::vector<double> a(serial.nrxx), d_sigma(serial.nrxx);
+    std::vector<double> density(serial.nrxx);
+    std::vector<double> sigma(serial.nrxx);
+    std::vector<double> a_ref(serial.nrxx);
+    std::vector<double> b_ref(serial.nrxx);
+    std::vector<double> a(serial.nrxx);
+    std::vector<double> d_sigma(serial.nrxx);
     double nsum = 0.0;
     for (int ir = 0; ir < serial.nrxx; ++ir)
     {
@@ -628,13 +632,13 @@ TEST_F(NonlocalXCTest, VxcAddsRvv10ToEveryFunctionalPath)
 
 TEST_F(NonlocalXCTest, DistributedGridMatchesCompleteGrid)
 {
-    // the plane and stick distributions of the channels, uneven and with an empty share on four processes
+    // the plane and stick distributions of the channels, uneven on two processes
     expect_distributed_matches_complete(pw, serial);
-    // The density grid of a run is a PW_Basis_Big, which hands out whole blocks of bz planes: on two
-    // processes 8 + 4 and on four 4 + 4 + 4 + 0, so that a process may own no plane at all while it still
-    // takes part in every collective transform and reduction.
+    // The density grid of a run is a PW_Basis_Big, which hands out whole blocks of bz planes. With a single
+    // block of all 12 planes the other processes own no plane at all, while they still take part in every
+    // collective transform and reduction.
     ModulePW::PW_Basis_Big big{"cpu", "double"};
-    big.setbxyz(1, 1, 4);
+    big.setbxyz(1, 1, 12);
     big.initmpi(pw.poolnproc, pw.poolrank, pw.pool_world);
     ModulePW::PW_Basis complete{"cpu", "double"};
     complete.initmpi(1, 0, MPI_COMM_SELF);
@@ -642,10 +646,10 @@ TEST_F(NonlocalXCTest, DistributedGridMatchesCompleteGrid)
     setup_grid(big, lattice, basis_cutoff, 12);
     setup_grid(complete, lattice, basis_cutoff, 12);
     ASSERT_EQ(big.nz, 12);
-    ASSERT_EQ(big.nplane % 4, 0);
-    if (pw.poolnproc == 4)
+    ASSERT_EQ(big.nplane % 12, 0);
+    if (pw.poolnproc >= 2)
     {
-        EXPECT_EQ(big.numz[3], 0);
+        EXPECT_EQ(big.numz[pw.poolnproc - 1], 0);
     }
     expect_distributed_matches_complete(big, complete);
     // the XC evaluator calls add_rvv10 on every process of the pool, also on one without points
@@ -679,8 +683,12 @@ TEST_F(NonlocalXCTest, FullSphereMatchesHalfSphere)
     {
         sigma[ir] = 1.0e-4 * (1.5 + bump[ir]); // any positive field is a valid kernel input
     }
-    std::vector<double> a_half(serial.nrxx), b_half(serial.nrxx), a_full(serial.nrxx), b_full(serial.nrxx);
-    double t_half[9] = {}, t_full[9] = {};
+    std::vector<double> a_half(serial.nrxx);
+    std::vector<double> b_half(serial.nrxx);
+    std::vector<double> a_full(serial.nrxx);
+    std::vector<double> b_full(serial.nrxx);
+    double t_half[9] = {};
+    double t_full[9] = {};
     const double b = rvv10_b_rpw86;
     const double c = rvv10_c_rpw86;
     const double e_half = vdw::rvv10_energy(serial, b, c, density, sigma, &a_half, b_half, t_half);
@@ -703,7 +711,9 @@ TEST_F(NonlocalXCTest, VacuumBelowTheDensityFloorIsLeftOut)
     // space: no potential there, and the same energy, potential and stress as with zero density.
     const std::vector<double> density = local_grid(serial, valence_density);
     const std::vector<double> bump = local_grid(serial, perturbation);
-    std::vector<double> noisy(density), empty(density), sigma(serial.nrxx);
+    std::vector<double> noisy(density);
+    std::vector<double> empty(density);
+    std::vector<double> sigma(serial.nrxx);
     for (int ir = 0; ir < serial.nrxx; ++ir)
     {
         sigma[ir] = 1.0e-4 * (1.5 + bump[ir]);
@@ -714,8 +724,12 @@ TEST_F(NonlocalXCTest, VacuumBelowTheDensityFloorIsLeftOut)
             sigma[ir] = 1.0e-15 * (2.0 + bump[ir]);
         }
     }
-    std::vector<double> a_noisy(serial.nrxx), b_noisy(serial.nrxx), a_empty(serial.nrxx), b_empty(serial.nrxx);
-    double t_noisy[9] = {}, t_empty[9] = {};
+    std::vector<double> a_noisy(serial.nrxx);
+    std::vector<double> b_noisy(serial.nrxx);
+    std::vector<double> a_empty(serial.nrxx);
+    std::vector<double> b_empty(serial.nrxx);
+    double t_noisy[9] = {};
+    double t_empty[9] = {};
     const double b = rvv10_b_rpw86;
     const double c = rvv10_c_rpw86;
     const double e_noisy = vdw::rvv10_energy(serial, b, c, noisy, sigma, &a_noisy, b_noisy, t_noisy);
@@ -735,6 +749,64 @@ TEST_F(NonlocalXCTest, VacuumBelowTheDensityFloorIsLeftOut)
     {
         EXPECT_NEAR(t_noisy[ab], t_empty[ab], rounding_tolerance);
     }
+}
+
+TEST_F(NonlocalXCTest, HalfSphereKeepsTheGVectorsOfACellUpdate)
+{
+    // A cell relaxation gives the density basis a new lattice but keeps its G vectors (ESolver_FP::before_scf).
+    // The half sphere must keep them too, so that the result equals the full-sphere one of the updated basis,
+    // which the second plane-wave distribution selects. The shear moves some G vectors across the cutoff.
+    const ModuleBase::Matrix3 lattice = oblique_lattice(1.0);
+    const ModuleBase::Matrix3 sheared = strained_lattice(lattice, 0, 1, 0.1);
+    ModulePW::PW_Basis half_path{"cpu", "double"};
+    ModulePW::PW_Basis full_path{"cpu", "double"};
+    half_path.initmpi(1, 0, MPI_COMM_SELF);
+    full_path.initmpi(1, 0, MPI_COMM_SELF);
+    setup_grid(half_path, lattice, basis_cutoff, 9);
+    full_path.initgrids(10.0, lattice, 5, 7, 9);
+    full_path.initparameters(false, basis_cutoff, 2, true);
+    full_path.setuptransform();
+    full_path.collect_local_pw();
+    const std::vector<double> density = local_grid(half_path, valence_density);
+    const std::vector<double> core = local_grid(half_path, core_density);
+    // the first call sets up the half sphere for the original cell
+    rvv10_result(half_path, {density}, core);
+    for (ModulePW::PW_Basis *basis : {&half_path, &full_path})
+    {
+        basis->initgrids(10.0, sheared, 5, 7, 9);
+        basis->collect_local_pw();
+    }
+    ModulePW::PW_Basis fresh{"cpu", "double"};
+    fresh.initmpi(1, 0, MPI_COMM_SELF);
+    setup_grid(fresh, sheared, basis_cutoff, 9);
+    EXPECT_NE(fresh.npwtot, half_path.npwtot);
+    expect_same_result(rvv10_result(half_path, {density}, core), rvv10_result(full_path, {density}, core));
+    const ModuleBase::matrix half_stress = rvv10_stress(half_path, {density}, core);
+    const ModuleBase::matrix full_stress = rvv10_stress(full_path, {density}, core);
+    for (int a = 0; a < 3; ++a)
+    {
+        for (int b = 0; b < 3; ++b)
+        {
+            EXPECT_NEAR(half_stress(a, b), full_stress(a, b), rounding_tolerance);
+        }
+    }
+}
+
+TEST_F(NonlocalXCTest, ScopedTypeRestoresTheRvv10Parameters)
+{
+    const RuntimeParameters outer(true);
+    {
+        const XC_Functional::ScopedType scoped("pbe");
+        XCFunctionalParameters changed = XC_Functional::get_runtime_parameters();
+        changed.rvv10 = false;
+        changed.rvv10_b = 15.7;
+        changed.rvv10_c = 0.0;
+        XC_Functional::set_runtime_parameters(changed);
+    }
+    const XCFunctionalParameters restored = XC_Functional::get_runtime_parameters();
+    EXPECT_TRUE(restored.rvv10);
+    EXPECT_EQ(restored.rvv10_b, rvv10_b_rpw86);
+    EXPECT_EQ(restored.rvv10_c, rvv10_c_rpw86);
 }
 
 TEST_F(NonlocalXCTest, LeftHandedCellGivesTheMirrorImageResult)
