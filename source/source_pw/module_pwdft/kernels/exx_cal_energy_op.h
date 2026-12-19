@@ -23,8 +23,8 @@ class exx_cal_energy_op
         const double weight,
         double *energy) const;
 
-    //! Accumulate the occupation-weighted pair density norms at each retained G.
-    void add_pair_norms(
+    //! Accumulate the occupation-weighted |rho_ij(G)|^2 at each retained G.
+    void add_batch_rho2(
         const int count,
         const int npw,
         const int stride,
@@ -32,7 +32,7 @@ class exx_cal_energy_op
         const std::complex<Real> *rho,
         const double *weights,
         const double source_weight,
-        double *spectrum) const;
+        double *rho2) const;
 
     //! Squared norm of each column of the ACE overlap matrix.
     void ace_norms(
@@ -57,8 +57,8 @@ class exx_cal_energy_op<Real, base_device::DEVICE_GPU>
         const double weight,
         double *energy) const;
 
-    //! Accumulate the occupation-weighted pair density norms at each retained G.
-    void add_pair_norms(
+    //! Accumulate the occupation-weighted |rho_ij(G)|^2 at each retained G.
+    void add_batch_rho2(
         const int count,
         const int npw,
         const int stride,
@@ -66,7 +66,7 @@ class exx_cal_energy_op<Real, base_device::DEVICE_GPU>
         const std::complex<Real> *rho,
         const double *weights,
         const double source_weight,
-        double *spectrum) const;
+        double *rho2) const;
 
     //! Squared norm of each column of the ACE overlap matrix.
     void ace_norms(

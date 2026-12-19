@@ -91,6 +91,11 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     rhopw_dev_->initparameters(rhopw->gamma_only, ecut_exx_, rhopw->distribution_type, rhopw->xprime);
     rhopw_dev_->setuptransform();
     rhopw_dev_->collect_local_pw();
+    // Stress can be evaluated before the first frozen ACE source is installed.
+    if (exxace_ && source_points_->para_k.kpar > 1)
+    {
+        init_pool_grid();
+    }
     resmem_complex_op()(density_recip, rhopw_dev_->npw);
     resmem_real_op()(pot, rhopw_dev_->npw);
     if (device_ == ct::DeviceType::GpuDevice)
@@ -104,20 +109,33 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::init_source_grid()
+void OperatorEXXPW<T, Device>::init_pool_grid()
 {
 #ifdef __MPI
-    if (source_points_->para_k.kpar > 1)
+    const K_Vectors &kv = *source_points_;
+    const Parallel_Kpoints &pools = kv.para_k;
+    if (KP_WORLD == MPI_COMM_NULL)
     {
-        if (KP_WORLD == MPI_COMM_NULL)
+        slabs_.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, pools));
+    }
+    pools.gatherkvec(kv.kvec_c, qvec_c_);
+    pools.gatherkvec(kv.kvec_d, qvec_d_);
+    if (std::any_of(terms_.begin(), terms_.end(), [](const CoulombTerm &term) { return term.gygi; }))
+    {
+        const int nq = kv.get_nkstot_nospin();
+        q_weights_.assign(nq, 0.0);
+        if (my_rank_ == pools.get_startpro_pool(pools.my_pool))
         {
-            slabs_.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, source_points_->para_k));
+            const int first = pools.startk_pool[pools.my_pool];
+            const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
+            for (int iq = 0; iq < pools.nks_np; ++iq)
+            {
+                q_weights_[first + iq] = kv.wk[iq] / spin_deg;
+            }
         }
-        source_points_->para_k.gatherkvec(source_points_->kvec_c, qvec_c_);
-        source_points_->para_k.gatherkvec(source_points_->kvec_d, qvec_d_);
+        Parallel_Reduce::reduce_all(q_weights_.data(), nq);
     }
 #endif
-    init_zero_pot();
 }
 
 template <typename T, typename Device>
@@ -219,7 +237,7 @@ void OperatorEXXPW<T, Device>::update_source(const psi::Psi<T, Device> &psi, con
 {
     if (!source_ready_)
     {
-        init_source_grid();
+        init_zero_pot();
     }
     source_wg_ = wg;
     copy_source_psi(psi);
@@ -262,7 +280,7 @@ void OperatorEXXPW<T, Device>::set_source(
     source_points_ = owned_source_points_.get();
     source_psi_ = std::move(source_psi);
     zero_source_pad();
-    init_source_grid();
+    init_zero_pot();
     source_ready_ = true;
 }
 

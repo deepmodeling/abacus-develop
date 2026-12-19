@@ -34,7 +34,7 @@ void exx_cal_energy_op<Real, Device>::operator()(
 }
 
 template <typename Real, typename Device>
-void exx_cal_energy_op<Real, Device>::add_pair_norms(
+void exx_cal_energy_op<Real, Device>::add_batch_rho2(
     const int count,
     const int npw,
     const int stride,
@@ -42,7 +42,7 @@ void exx_cal_energy_op<Real, Device>::add_pair_norms(
     const std::complex<Real> *rho,
     const double *weights,
     const double source_weight,
-    double *spectrum) const
+    double *rho2) const
 {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -58,7 +58,7 @@ void exx_cal_energy_op<Real, Device>::add_pair_norms(
             const double im = rho[offset].imag();
             sum += weights[ib] * (re * re + im * im);
         }
-        spectrum[ig] += source_weight * sum;
+        rho2[ig] += source_weight * sum;
     }
 }
 

@@ -92,9 +92,10 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     const Real hybrid_alpha_;
     const std::vector<CoulombTerm> terms_;
 
-    //! Global source coordinates for multi-pool ACE, shared by both spin channels.
+    //! Global geometric q mesh for multi-pool ACE, shared by both spin channels.
     std::vector<ModuleBase::Vector3<double>> qvec_c_;
     std::vector<ModuleBase::Vector3<double>> qvec_d_;
+    std::vector<double> q_weights_; //!< Gygi quadrature weights per spin.
 #ifdef __MPI
     std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
     mutable std::vector<T> bcast_host_; //!< Host staging for one orbital when MPI needs it.
@@ -144,8 +145,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     bool exxace_ = false;
     int my_rank_ = 0; //!< World rank for pool broadcasts and one-time reports.
 
-    //! Collect the source coordinates and compute the zero-mode corrections together.
-    void init_source_grid();
+    //! Initialize the common q mesh and inter-pool FFT redistribution.
+    void init_pool_grid();
 
     //! Evaluate the potential at Q=0 once per target geometry.
     void init_zero_pot();
@@ -156,12 +157,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 
     //! Return the sampled zero weight and accumulate the scalar or six stress components.
     template <bool Stress>
-    double gygi_sum(const int ik, const double *weights, double *sum) const;
+    double gygi_sum(const int ik, double *sum) const;
 
     //! Stress kernel at Q=0 without the common factor 4 pi e^2.
-    Tensor zero_tensor(const int ik) const;
+    Tensor stress_q0(const int ik) const;
 
-    //! Fill six contiguous columns for the contraction with the pair spectrum.
+    //! Fill six contiguous columns for the contraction with the weighted sum of |rho_ij(G)|^2.
     void stress_kernel(
         const int ik,
         const ModuleBase::Vector3<double> &q_c,
@@ -209,13 +210,33 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! View consecutive target orbitals directly and pack separated runs into packed_psi_.
     const T *active_targets(const T *psi_k, const int width, const std::vector<int> &bands) const;
 
-    //! Accumulate the weighted pair norms for a single real-space source orbital.
-    void add_pair_spectrum(
+    //! Accumulate the weighted |rho_ij(G)|^2 for a single real-space source orbital.
+    void add_pair_rho2(
         const int count,
         const double *weights,
         const T *orbital,
         const double source_weight,
-        double *spectrum) const;
+        double *rho2) const;
+
+    /**
+     * @brief Sum the occupation-weighted |rho_ij(G)|^2 for one same-spin (k, q) pair.
+     * @param local_q Source index on its owning pool, or -1 on other pools.
+     * @param send_pool Pool sending the orbital, or -1 for a local pair.
+     * @param psi_q Source orbitals on the owning pool, null on other pools.
+     * @param count Number of cached target bands, zero on idle pools.
+     * @param rho2 Pre-zeroed output on the target device.
+     */
+    void cal_kq_rho2(
+        const int ik,
+        const int local_q,
+        const int send_pool,
+        const T *psi_q,
+        const int width,
+        const std::vector<int> &bands,
+        const double *source_wg,
+        const int count,
+        const double *target_wg,
+        double *rho2) const;
 
     //! Trace the compressed operator over the target orbitals.
     double ace_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
@@ -227,8 +248,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const T *tmpsi_in,
         T *tmhpsi) const;
 
-    //! Collect one spin channel of source occupations once per ACE rebuild.
-    bool gather_bands(const int spin, ModuleBase::matrix *weights, std::vector<std::vector<int>> *bands) const;
+    //! Collect one spin channel of the supplied local occupations in geometric q order.
+    bool gather_bands(
+        const int spin,
+        const ModuleBase::matrix &wg,
+        ModuleBase::matrix *weights,
+        std::vector<std::vector<int>> *bands) const;
 
 #ifdef __MPI
     //! Transfer a single source orbital. Pitch is the distance between spin components.
