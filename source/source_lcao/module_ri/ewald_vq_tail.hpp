@@ -17,12 +17,14 @@
 #include "exx_rotate_abfs.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
 
 namespace EwaldVqDetail
 {
@@ -36,7 +38,21 @@ inline RI::Tensor<std::complex<double>> tensor_adjoint(const RI::Tensor<std::com
 {
     return tensor.dagger();
 }
+
+/// The block (key.atom_i, (key.atom_j, key.cell)) of a map of blocks,
+/// or a null pointer when the map has no such block.
+template<typename Tdata>
+const RI::Tensor<Tdata>* find_tensor(const std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>& tensor_map,
+                                    const TailKey& key)
+{
+    typename std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>::const_iterator outer = tensor_map.find(key.atom_i);
+    if (outer == tensor_map.end()) return nullptr;
+    const std::pair<int, std::array<int, 3>> jr{key.atom_j, key.cell};
+    typename std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>::const_iterator inner = outer->second.find(jr);
+    return inner == outer->second.end() ? nullptr : &inner->second;
+}
 } // namespace EwaldVqDetail
+
 
 template <typename Tdata>
 template <typename Tresult>
@@ -138,8 +154,8 @@ auto Ewald_Vq<Tdata>::cal_analytic_multipole_Vs(
     Moment_abfs<Tdata> moment_abfs(local_info);
     moment_abfs.cal_multipole(this->abfs);
     const std::vector<double> zero_cutoff(this->abfs.size(), 0.0);
-    const auto grouped = EwaldVqDetail::group_tail_keys_by_atom(keys);
-    for (typename std::map<int, std::vector<TAC>>::const_iterator grouped_it = grouped.begin();
+    const std::map<int, std::vector<std::pair<int, EwaldVqDetail::TailCell>>> grouped = EwaldVqDetail::group_tail_keys_by_atom(keys);
+    for (std::map<int, std::vector<std::pair<int, EwaldVqDetail::TailCell>>>::const_iterator grouped_it = grouped.begin();
          grouped_it != grouped.end();
          ++grouped_it)
     {
@@ -147,13 +163,13 @@ auto Ewald_Vq<Tdata>::cal_analytic_multipole_Vs(
         const int iat0 = grouped_it->first;
         const int it0 = ucell.iat2it[iat0];
         const int ia0 = ucell.iat2ia[iat0];
-        const auto tau0 = ucell.atoms[it0].tau[ia0];
+        const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
         for (const TAC& jr: grouped_it->second)
         {
             const int it1 = ucell.iat2it[jr.first];
             const int ia1 = ucell.iat2ia[jr.first];
-            const auto tau1 = ucell.atoms[it1].tau[ia1];
-            const auto delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
+            const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
+            const Abfs::Vector3_Order<double> delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
             if (delta.norm() * ucell.lat0 > 1e-12) nonzero_keys.push_back(jr);
         }
         if (nonzero_keys.empty()) continue;
@@ -190,16 +206,7 @@ auto Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_gauss_in)
     -> std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>
 {
-    const auto projected_gaussian = this->project_Vs_dVs_gauss(ucell, list_A0, list_A1, Vs_gauss_in);
-    const auto find_tensor = [](const auto& tensor_map, const EwaldVqDetail::TailKey& key)
-        -> const RI::Tensor<Tdata>*
-    {
-        const auto outer = tensor_map.find(key.atom_i);
-        if (outer == tensor_map.end()) return nullptr;
-        const TAC jr{key.atom_j, key.cell};
-        const auto inner = outer->second.find(jr);
-        return inner == outer->second.end() ? nullptr : &inner->second;
-    };
+    const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> projected_gaussian = this->project_Vs_dVs_gauss(ucell, list_A0, list_A1, Vs_gauss_in);
 
     std::vector<EwaldVqDetail::TailKey> multipole_keys;
     bool local_complete = true;
@@ -213,19 +220,19 @@ auto Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
     {
         const int it0 = ucell.iat2it[iat0];
         const int ia0 = ucell.iat2ia[iat0];
-        const auto tau0 = ucell.atoms[it0].tau[ia0];
+        const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
         for (const TAC& jr: list_A1)
         {
             const EwaldVqDetail::TailKey key{iat0, jr.first, jr.second};
             const int it1 = ucell.iat2it[jr.first];
             const int ia1 = ucell.iat2ia[jr.first];
-            const auto tau1 = ucell.atoms[it1].tau[ia1];
-            const auto delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
+            const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
+            const Abfs::Vector3_Order<double> delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
             const double distance = delta.norm() * ucell.lat0;
             const double bare_support = this->abfs_rcut[it0] + this->abfs_rcut[it1];
             const double gaussian_support = this->g_abfs_rcut[it0] + this->g_abfs_rcut[it1];
-            const auto plan = EwaldVqDetail::plan_tail_block(find_tensor(Vs_in, key) != nullptr,
-                                                             find_tensor(projected_gaussian, key) != nullptr,
+            const EwaldVqDetail::TailBlockPlan plan = EwaldVqDetail::plan_tail_block(EwaldVqDetail::find_tensor(Vs_in, key) != nullptr,
+                                                             EwaldVqDetail::find_tensor(projected_gaussian, key) != nullptr,
                                                              distance,
                                                              bare_support,
                                                              gaussian_support);
@@ -237,8 +244,8 @@ auto Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
                     first_incomplete_distance = distance;
                     first_incomplete_bare_support = bare_support;
                     first_incomplete_gaussian_support = gaussian_support;
-                    first_incomplete_has_bare = find_tensor(Vs_in, key) != nullptr;
-                    first_incomplete_has_gaussian = find_tensor(projected_gaussian, key) != nullptr;
+                    first_incomplete_has_bare = EwaldVqDetail::find_tensor(Vs_in, key) != nullptr;
+                    first_incomplete_has_gaussian = EwaldVqDetail::find_tensor(projected_gaussian, key) != nullptr;
                 }
                 local_complete = false;
             }
@@ -249,13 +256,12 @@ auto Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
         }
     }
     int complete = local_complete ? 1 : 0;
-    MPI_Allreduce(MPI_IN_PLACE, &complete, 1, MPI_INT, MPI_MIN, this->mpi_comm);
+    EwaldVqDetail::reduce_min_over_ranks(complete);
     if (complete == 0)
     {
         if (!local_complete)
         {
-            int mpi_rank = 0;
-            MPI_Comm_rank(this->mpi_comm, &mpi_rank);
+            const int mpi_rank = EwaldVqDetail::comm_rank();
             std::cerr << "Ewald candidate coverage failure on rank " << mpi_rank << ": I,J,R="
                       << first_incomplete_key.atom_i << ' ' << first_incomplete_key.atom_j << ' '
                       << first_incomplete_key.cell[0] << ' ' << first_incomplete_key.cell[1] << ' '
@@ -269,32 +275,32 @@ auto Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
         throw std::runtime_error("An Ewald candidate block is missing inside its compact support.");
     }
 
-    const auto multipole_blocks = this->cal_analytic_multipole_Vs(ucell, multipole_keys);
+    const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> multipole_blocks = this->cal_analytic_multipole_Vs(ucell, multipole_keys);
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> difference;
     for (const TA iat0: list_A0)
     {
         const int it0 = ucell.iat2it[iat0];
         const int ia0 = ucell.iat2ia[iat0];
-        const auto tau0 = ucell.atoms[it0].tau[ia0];
+        const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
         for (const TAC& jr: list_A1)
         {
             const EwaldVqDetail::TailKey key{iat0, jr.first, jr.second};
             const int it1 = ucell.iat2it[jr.first];
             const int ia1 = ucell.iat2ia[jr.first];
-            const auto tau1 = ucell.atoms[it1].tau[ia1];
-            const auto delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
+            const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
+            const Abfs::Vector3_Order<double> delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
             const double distance = delta.norm() * ucell.lat0;
             const double bare_support = this->abfs_rcut[it0] + this->abfs_rcut[it1];
             const double gaussian_support = this->g_abfs_rcut[it0] + this->g_abfs_rcut[it1];
-            const RI::Tensor<Tdata>* bare = find_tensor(Vs_in, key);
-            const RI::Tensor<Tdata>* gaussian = find_tensor(projected_gaussian, key);
-            const auto plan = EwaldVqDetail::plan_tail_block(bare != nullptr,
+            const RI::Tensor<Tdata>* bare = EwaldVqDetail::find_tensor(Vs_in, key);
+            const RI::Tensor<Tdata>* gaussian = EwaldVqDetail::find_tensor(projected_gaussian, key);
+            const EwaldVqDetail::TailBlockPlan plan = EwaldVqDetail::plan_tail_block(bare != nullptr,
                                                              gaussian != nullptr,
                                                              distance,
                                                              bare_support,
                                                              gaussian_support);
             if (plan.coverage == EwaldVqDetail::TailBlockCoverage::AnalyticCancellation) continue;
-            const RI::Tensor<Tdata>* analytic = find_tensor(multipole_blocks, key);
+            const RI::Tensor<Tdata>* analytic = EwaldVqDetail::find_tensor(multipole_blocks, key);
             if (plan.use_bare_multipole) bare = analytic;
             if (plan.use_gaussian_multipole) gaussian = analytic;
             if (bare == nullptr || gaussian == nullptr)
@@ -335,7 +341,7 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
     using TailBlockCoverage = EwaldVqDetail::TailBlockCoverage;
 
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> projected_gaussian;
-    const auto grouped = EwaldVqDetail::group_tail_keys_by_atom(local_keys);
+    const std::map<int, std::vector<std::pair<int, EwaldVqDetail::TailCell>>> grouped = EwaldVqDetail::group_tail_keys_by_atom(local_keys);
     for (typename std::map<int, std::vector<std::pair<int, EwaldVqDetail::TailCell>>>::const_iterator grouped_it
              = grouped.begin();
          grouped_it != grouped.end();
@@ -344,8 +350,8 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
         const int iat0 = grouped_it->first;
         const std::vector<std::pair<int, EwaldVqDetail::TailCell>>& list_A1 = grouped_it->second;
         const std::vector<TA> list_A0{iat0};
-        auto gaussian = this->cal_Vs_gauss(ucell, list_A0, list_A1);
-        auto projected = this->project_Vs_dVs_gauss(ucell, list_A0, list_A1, gaussian);
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> gaussian = this->cal_Vs_gauss(ucell, list_A0, list_A1);
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> projected = this->project_Vs_dVs_gauss(ucell, list_A0, list_A1, gaussian);
         for (typename std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>::const_iterator projected_it
                  = projected.begin();
              projected_it != projected.end();
@@ -356,15 +362,6 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
         }
     }
 
-    const auto find_tensor = [](const auto& tensor_map, const TailKey& key)
-        -> const RI::Tensor<Tdata>*
-    {
-        const auto outer = tensor_map.find(key.atom_i);
-        if (outer == tensor_map.end()) return nullptr;
-        const TAC jr{key.atom_j, key.cell};
-        const auto inner = outer->second.find(jr);
-        return inner == outer->second.end() ? nullptr : &inner->second;
-    };
 
     std::map<TailKey, EwaldVqDetail::TailBlockPlan> plans;
     std::vector<TailKey> multipole_keys;
@@ -374,16 +371,16 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
         const int ia0 = ucell.iat2ia[key.atom_i];
         const int it1 = ucell.iat2it[key.atom_j];
         const int ia1 = ucell.iat2ia[key.atom_j];
-        const auto tau0 = ucell.atoms[it0].tau[ia0];
-        const auto tau1 = ucell.atoms[it1].tau[ia1];
-        const auto delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(key.cell) * ucell.latvec);
+        const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
+        const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
+        const Abfs::Vector3_Order<double> delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(key.cell) * ucell.latvec);
         const double distance = delta.norm() * ucell.lat0;
         const double bare_support = this->abfs_rcut[it0] + this->abfs_rcut[it1];
         const double gaussian_support = this->g_abfs_rcut[it0] + this->g_abfs_rcut[it1];
 
-        const RI::Tensor<Tdata>* bare = find_tensor(Vs_bare, key);
-        const RI::Tensor<Tdata>* gaussian = find_tensor(projected_gaussian, key);
-        const auto plan = EwaldVqDetail::plan_tail_block(bare != nullptr,
+        const RI::Tensor<Tdata>* bare = EwaldVqDetail::find_tensor(Vs_bare, key);
+        const RI::Tensor<Tdata>* gaussian = EwaldVqDetail::find_tensor(projected_gaussian, key);
+        const EwaldVqDetail::TailBlockPlan plan = EwaldVqDetail::plan_tail_block(bare != nullptr,
                                                          gaussian != nullptr,
                                                          distance,
                                                          bare_support,
@@ -394,7 +391,7 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
             multipole_keys.push_back(key);
         }
     }
-    const auto multipole_blocks = this->cal_analytic_multipole_Vs(ucell, multipole_keys);
+    const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> multipole_blocks = this->cal_analytic_multipole_Vs(ucell, multipole_keys);
 
     EwaldVqDetail::TailStats local_stats;
     local_stats.production_blocks = local_production_blocks;
@@ -407,16 +404,16 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
         const int ia0 = ucell.iat2ia[key.atom_i];
         const int it1 = ucell.iat2it[key.atom_j];
         const int ia1 = ucell.iat2ia[key.atom_j];
-        const auto tau0 = ucell.atoms[it0].tau[ia0];
-        const auto tau1 = ucell.atoms[it1].tau[ia1];
-        const auto delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(key.cell) * ucell.latvec);
+        const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
+        const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
+        const Abfs::Vector3_Order<double> delta = -tau0 + tau1 + (RI_Util::array3_to_Vector3(key.cell) * ucell.latvec);
         const double distance = delta.norm() * ucell.lat0;
-        const auto plan = plans.at(key);
+        const EwaldVqDetail::TailBlockPlan plan = plans.at(key);
         coverage[key] = plan.coverage;
 
-        const RI::Tensor<Tdata>* bare = find_tensor(Vs_bare, key);
-        const RI::Tensor<Tdata>* gaussian = find_tensor(projected_gaussian, key);
-        const RI::Tensor<Tdata>* analytic = find_tensor(multipole_blocks, key);
+        const RI::Tensor<Tdata>* bare = EwaldVqDetail::find_tensor(Vs_bare, key);
+        const RI::Tensor<Tdata>* gaussian = EwaldVqDetail::find_tensor(projected_gaussian, key);
+        const RI::Tensor<Tdata>* analytic = EwaldVqDetail::find_tensor(multipole_blocks, key);
         if (plan.use_bare_multipole) bare = analytic;
         if (plan.use_gaussian_multipole) gaussian = analytic;
 
@@ -428,7 +425,7 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
 
         if (plan.coverage == TailBlockCoverage::Common && bare != nullptr && gaussian != nullptr)
         {
-            RI::Tensor<Tdata> difference = *bare - *gaussian;
+            const RI::Tensor<Tdata> difference(*bare - *gaussian);
             sample.difference_norm = difference.norm(2.0);
             differences.emplace(key, std::move(difference));
         }
@@ -452,7 +449,7 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
         const TailBlockCoverage block_coverage = coverage_it->second;
         if (!(EwaldVqDetail::canonical_hermitian_key(key) == key)) continue;
         const TailKey partner = EwaldVqDetail::hermitian_partner(key);
-        const auto partner_coverage = coverage.find(partner);
+        const typename std::map<TailKey, TailBlockCoverage>::const_iterator partner_coverage = coverage.find(partner);
         if (partner_coverage == coverage.end()
             || block_coverage == TailBlockCoverage::Incomplete
             || partner_coverage->second == TailBlockCoverage::Incomplete)
@@ -460,8 +457,8 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
             local_stats.coverage_complete = false;
             continue;
         }
-        const auto difference = differences.find(key);
-        const auto partner_difference = differences.find(partner);
+        const typename std::map<TailKey, RI::Tensor<Tdata>>::const_iterator difference = differences.find(key);
+        const typename std::map<TailKey, RI::Tensor<Tdata>>::const_iterator partner_difference = differences.find(partner);
         if (difference != differences.end() && partner_difference != differences.end())
         {
             const RI::Tensor<Tdata> partner_adjoint
@@ -481,7 +478,7 @@ auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
                 = std::max(local_stats.hermitian_residual, partner_difference->second.norm(2.0));
         }
     }
-    return EwaldVqDetail::reduce_tail_stats(this->mpi_comm, local_stats);
+    return EwaldVqDetail::reduce_tail_stats(local_stats);
 }
 
 #endif

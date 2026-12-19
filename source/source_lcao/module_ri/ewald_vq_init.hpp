@@ -30,7 +30,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include "ewald_mpi_utils.h"
 #include "ewald_tail_utils.h"
 
 template<typename Tdata>
@@ -152,7 +151,7 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const std::array<Tcell, N
     // below, so both are enumerated with the period of the bare Coulomb
     // interaction. Every common block then has the same owner on every rank.
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
-        = EwaldVqDetail::distribute_common_realspace_tasks(this->mpi_comm, this->atoms_vec, period_Vs_NAO);
+        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, this->atoms_vec, period_Vs_NAO, 2, false);
 
     this->list_A0 = list_As_Vs.first;
     this->list_A1 = list_As_Vs.second[0];

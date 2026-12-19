@@ -46,7 +46,8 @@ addtest(
   SOURCES test_ewald_gamma_g0.cpp)
 addtest(
   TARGET MODULE_RI_ewald_tail_utils
-  SOURCES test_ewald_tail_utils.cpp)
+  LIBS base device ${math_libs}
+  SOURCES test_ewald_tail_utils.cpp ../ewald_tail_utils.cpp ../ewald_mpi_utils.cpp)
 abacus_copy_test_files(support)
 
 addtest(

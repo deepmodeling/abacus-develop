@@ -6,6 +6,8 @@ if(ENABLE_LIBRI)
     APPEND
     objects
     invmat_ri.cpp
+    ewald_tail_utils.cpp
+    ewald_mpi_utils.cpp
     lri_cv_tools.cpp
     matrix_orbs11.cpp
     matrix_orbs21.cpp

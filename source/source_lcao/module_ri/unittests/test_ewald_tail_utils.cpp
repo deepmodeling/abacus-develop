@@ -25,26 +25,26 @@ TEST(EwaldTailUtils, PlanTailBlock)
     const double gaussian_support = 6.0;
 
     // Both blocks exist inside both ranges: they are subtracted directly.
-    const auto common = EwaldVqDetail::plan_tail_block(true, true, 3.0, bare_support, gaussian_support);
+    const EwaldVqDetail::TailBlockPlan common = EwaldVqDetail::plan_tail_block(true, true, 3.0, bare_support, gaussian_support);
     EXPECT_EQ(common.coverage, TailBlockCoverage::Common);
     EXPECT_FALSE(common.use_bare_multipole);
     EXPECT_FALSE(common.use_gaussian_multipole);
 
     // Only the Gaussian block exists, and the bare block is beyond its range
     // inside the Gaussian range: the bare block is replaced by its limit.
-    const auto bare_limit
+    const EwaldVqDetail::TailBlockPlan bare_limit
         = EwaldVqDetail::plan_tail_block(false, true, 5.0, bare_support, gaussian_support);
     EXPECT_EQ(bare_limit.coverage, TailBlockCoverage::Common);
     EXPECT_TRUE(bare_limit.use_bare_multipole);
     EXPECT_FALSE(bare_limit.use_gaussian_multipole);
 
     // The block lies beyond both ranges: the two limits cancel exactly.
-    const auto cancelled
+    const EwaldVqDetail::TailBlockPlan cancelled
         = EwaldVqDetail::plan_tail_block(false, false, 7.0, bare_support, gaussian_support);
     EXPECT_EQ(cancelled.coverage, TailBlockCoverage::AnalyticCancellation);
 
     // A block is missing inside its own range: the check cannot be completed.
-    const auto incomplete
+    const EwaldVqDetail::TailBlockPlan incomplete
         = EwaldVqDetail::plan_tail_block(true, false, 5.0, bare_support, gaussian_support);
     EXPECT_EQ(incomplete.coverage, TailBlockCoverage::Incomplete);
 }
@@ -99,10 +99,10 @@ TEST(EwaldTailUtils, ExpandOddPeriod)
 {
     const std::array<bool, 3> periodic{true, true, true};
     const EwaldVqDetail::TailCell period{3, 3, 3};
-    const auto expanded = EwaldVqDetail::expand_odd_period(period, periodic, 1);
+    const EwaldVqDetail::TailCell expanded = EwaldVqDetail::expand_odd_period(period, periodic, 1);
     EXPECT_EQ(expanded, (EwaldVqDetail::TailCell{5, 5, 5}));
     // A direction that is not periodic is not enlarged.
-    const auto mixed = EwaldVqDetail::expand_odd_period(period, std::array<bool, 3>{true, true, false}, 1);
+    const EwaldVqDetail::TailCell mixed = EwaldVqDetail::expand_odd_period(period, std::array<bool, 3>{true, true, false}, 1);
     EXPECT_EQ(mixed, (EwaldVqDetail::TailCell{5, 5, 3}));
     // An even period is not allowed.
     EXPECT_THROW(EwaldVqDetail::expand_odd_period(EwaldVqDetail::TailCell{4, 4, 4}, periodic, 1),

@@ -41,13 +41,13 @@ inline std::vector<std::pair<int, std::array<int, 3>>> filter_ewald_exact_near_p
     const int ia0 = ucell.iat2ia[iat0];
     const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
 
-    for (const auto& jr: list_A1_full)
+    for (const std::pair<int, std::array<int, 3>>& jr: list_A1_full)
     {
         const int iat1 = jr.first;
         const int it1 = ucell.iat2it[iat1];
         const int ia1 = ucell.iat2ia[iat1];
         const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
-        const auto delta_R = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
+        const Abfs::Vector3_Order<double> delta_R = -tau0 + tau1 + (RI_Util::array3_to_Vector3(jr.second) * ucell.latvec);
         const double exact_near_rcut = abfs_cutoff[it0] + abfs_cutoff[it1];
         if (delta_R.norm() * ucell.lat0 < exact_near_rcut)
         {
@@ -69,21 +69,21 @@ build_explicit_ewald_bare_coulomb(
 {
     std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> result;
     const std::vector<double> abfs_cutoff = Exx_Abfs::Construct_Orbs::get_Rcut(abfs);
-    const auto grouped = EwaldVqDetail::group_tail_keys_by_atom(keys);
-    for (const auto& grouped_it : grouped)
+    const std::map<int, std::vector<std::pair<int, EwaldVqDetail::TailCell>>> grouped = EwaldVqDetail::group_tail_keys_by_atom(keys);
+    for (const std::pair<const int, std::vector<std::pair<int, EwaldVqDetail::TailCell>>>& grouped_it : grouped)
     {
         const int iat0 = grouped_it.first;
-        const auto list_A1 = filter_ewald_exact_near_pairs_for_atom<Tdata>(
+        const std::vector<std::pair<int, std::array<int, 3>>> list_A1 = filter_ewald_exact_near_pairs_for_atom<Tdata>(
             ucell,
             iat0,
             grouped_it.second,
             abfs_cutoff);
         if (list_A1.empty()) continue;
-        const auto part = cv.cal_Vs(ucell,
+        const std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> part = cv.cal_Vs(ucell,
                                     std::vector<int>{iat0},
                                     list_A1,
                                     {{"writable_Vws", false}});
-        for (const auto& part_it : part)
+        for (const std::pair<const int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>& part_it : part)
         {
             result[part_it.first].insert(part_it.second.begin(), part_it.second.end());
         }
@@ -181,10 +181,8 @@ inline EwaldRealspaceRange<Tdata> select_ewald_realspace_range(
     const EwaldVqDetail::TailMode tail_mode = EwaldVqDetail::parse_tail_mode(settings.mode);
     const EwaldVqDetail::TailTolerances& tolerances = settings.tolerances;
     const std::array<bool, 3> periodic{true, true, true};
-    int mpi_rank = 0;
-    int mpi_size = 1;
-    MPI_Comm_rank(mpi_comm, &mpi_rank);
-    MPI_Comm_size(mpi_comm, &mpi_size);
+    const int mpi_rank = EwaldVqDetail::comm_rank();
+    const int mpi_size = EwaldVqDetail::comm_size();
 
     int expansions = 0;
     while (true)
@@ -209,7 +207,7 @@ inline EwaldRealspaceRange<Tdata> select_ewald_realspace_range(
 
         const bool truncate_analytic_tail = tail_mode == EwaldVqDetail::TailMode::Enlarge
                                             || tail_mode == EwaldVqDetail::TailMode::Strict;
-        const auto production_difference = evq.cal_realspace_difference(
+        const std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> production_difference = evq.cal_realspace_difference(
             ucell,
             selected.distribution.first,
             selected.distribution.second[0],
@@ -217,37 +215,37 @@ inline EwaldRealspaceRange<Tdata> select_ewald_realspace_range(
             truncate_analytic_tail);
         std::size_t local_production_blocks = 0;
         double local_reference_norm = 0.0;
-        for (const auto& blocks_i : production_difference)
+        for (const std::pair<const int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>& blocks_i : production_difference)
         {
             local_production_blocks += blocks_i.second.size();
-            for (const auto& block : blocks_i.second)
+            for (const std::pair<const std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>& block : blocks_i.second)
             {
                 local_reference_norm = std::max(local_reference_norm, block.second.norm(2.0));
             }
         }
 
-        const auto probe_period = EwaldVqDetail::expand_odd_period(
+        const EwaldVqDetail::TailCell probe_period = EwaldVqDetail::expand_odd_period(
             selected.period,
             periodic,
             settings.guard_cells);
-        const auto local_shell_keys = EwaldVqDetail::distribute_tail_shell_keys(
+        const std::vector<EwaldVqDetail::TailKey> local_shell_keys = EwaldVqDetail::distribute_tail_shell_keys(
             atoms,
             selected.period,
             probe_period,
             mpi_rank,
             mpi_size);
-        auto shell_bare = build_explicit_ewald_bare_coulomb<Tdata>(
+        std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> shell_bare = build_explicit_ewald_bare_coulomb<Tdata>(
             ucell,
             abfs,
             local_shell_keys,
             cv);
-        const auto stats = evq.cal_short_range_tail_stats(
+        const EwaldVqDetail::TailStats stats = evq.cal_short_range_tail_stats(
             ucell,
             local_shell_keys,
             shell_bare,
             local_production_blocks,
             local_reference_norm);
-        const auto decision = EwaldVqDetail::decide_tail(
+        const EwaldVqDetail::TailDecision decision = EwaldVqDetail::decide_tail(
             stats,
             tolerances,
             tail_mode,
