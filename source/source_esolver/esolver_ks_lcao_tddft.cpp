@@ -183,18 +183,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
         dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
     const bool hybrid = this->inp_->td_stype == 2;
-    const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
     if (hybrid)
     {
-        // Register all translations before refreshing existing phases for this geometry.
+        // TD_pot_hybrid already includes all overlap translations in HR.
         td_p->initialize_phase_hybrid(ucell, hamilt_lcao->getHR());
-        td_p->initialize_phase_hybrid(ucell, sr);
         td_p->update_field();
     }
 
     // Geometry and half-step velocities are fixed throughout the electronic iterations.
     if (td_mg_ || hybrid)
     {
+        const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
         module_rt::TD_OverlapDerivatives::Components *contracted_hessian = nullptr;
         if (td_mg_)
         {
