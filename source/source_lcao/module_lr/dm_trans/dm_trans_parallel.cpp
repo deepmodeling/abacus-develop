@@ -105,28 +105,6 @@ std::vector<container::Tensor> cal_dm_trans_pblas(const std::complex<double>* co
         c.fix_k(isk);
         const int x_start = isk * px.size();
 
-        // ============== C_virt * X * C_occ^\dagger=============
-        // char transa = 'N';
-        // char transb = 'C';
-        // // 1. [X*C_occ^\dagger]^\dagger=C_occ*X^\dagger
-        // Parallel_Blkcyclic pXc;
-        // LR_Util::setup_2d_division(pXc, px.nb(), naos, nvirt,px.blacs_ctxt);
-        // container::Tensor Xc(DAT::DT_COMPLEX_DOUBLE, DEV::CpuDevice, { pXc.ncloc(), pXc.nrloc()
-        // });//row is "inside"(memory contiguity) for pblas Xc.zero(); const std::complex<double> alpha(1.0, 0.0);
-        // const std::complex<double> beta(0.0, 0.0);
-        // pzgemm_(&transa, &transb, &naos, &nvirt, &nocc,
-        //     &alpha, c.get_pointer(), &i1, &i1, pc.desc,
-        //     X_istate_data + x_start, &i1, &i1, px.desc,
-        //     &beta, Xc.data<std::complex<double>>(), &i1, &i1, pXc.desc);
-
-        // // 2. C_virt*[X*C_occ^\dagger]
-        // pzgemm_(&transa, &transb, &naos, &naos, &nvirt,
-        //     &alpha, c.get_pointer(), &i1, &ivirt, pc.desc,
-        //     Xc.data<std::complex<double>>(), &i1, &i1, pXc.desc,
-        //     &beta, dm_trans[isk].data<std::complex<double>>(), &i1, &i1, pmat.desc);
-
-        // ============== [C_virt * X * C_occ^\dagger]^T=============
-        // ============== = [C_occ^* * X^T * C_virt^T]=============
         // 1. X*C_occ^\dagger
         char transa = 'N';
         char transb = 'C';
@@ -143,11 +121,10 @@ std::vector<container::Tensor> cal_dm_trans_pblas(const std::complex<double>* co
             c.get_pointer(), i1, imo1, pc.desc(),
             beta, Xc.data<std::complex<double>>(), i1, i1, pXc.desc());
 
-        // 2. [X*C_occ^\dagger]^TC_virt^T
-        transa = transb = 'T';
-        ScalapackConnector::gemm(transa, transb, naos, naos, nmo2,
-            factor, Xc.data<std::complex<double>>(), i1, i1, pXc.desc(),
-            c.get_pointer(), i1, imo2, pc.desc(),
+        // P = C_virt (X C_occ^H) in column-major AO blocks.
+        ScalapackConnector::gemm(transa, transa, naos, naos, nmo2,
+            factor, c.get_pointer(), i1, imo2, pc.desc(),
+            Xc.data<std::complex<double>>(), i1, i1, pXc.desc(),
             beta, dm_trans[isk].data<std::complex<double>>(), i1, i1, pmat.desc());
     }
     return dm_trans;

@@ -58,7 +58,7 @@ void DensityMatrix<double, double>::cal_dmr(const int ik_in)
             // col_ap * ld_hk exceeds INT_MAX for large LCAO bases.
             const TK* DMK_mat_ptr
                 = this->dmk[0 + ik_begin].data()
-                  + dmk_index(col_ap, row_ap, ld_hk);
+                  + dmk_index(row_ap, col_ap, ld_hk);
             // set DMR element
             TR* target_DMR_ptr = target_mat->get_pointer();
             for (int mu = 0; mu < row_size; ++mu)

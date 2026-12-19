@@ -93,6 +93,9 @@ addtest(
 
 # LR/DM adapter regressions belong to LR; estate must not depend on this module.
 set(lr_dm_test_sources
+    test_dm_diff.cpp
+    ../dm_trans/dm_diff_ser.cpp
+    ../exx_proj.cpp
     test_lr_util.cpp
     ../utils/lr_util.cpp
     ../utils/lr_sparse.cpp
@@ -123,7 +126,7 @@ if(ENABLE_MPI)
 endif()
 addtest(
   TARGET MODULE_LR_dm_regressions
-  LIBS parameter base device symmetry container
+  LIBS parameter base device symmetry container psi
   SOURCES ${lr_dm_test_sources})
 
 if(ENABLE_MPI)
@@ -135,6 +138,18 @@ if(ENABLE_MPI)
       --gtest_filter=LRDMTest.SparseWriterKeepsSpinFilesAndDisjointRankKeys)
   set_tests_properties(MODULE_LR_sparse_rank_keys PROPERTIES PROCESSORS 4
                                                              TIMEOUT 60)
+
+  foreach(np IN ITEMS 1 2 4)
+    add_test(
+      NAME MODULE_LR_plotter_wiring_np${np}
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np} ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_LR_dm_regressions> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=LRPlotterWiring.*)
+    set_tests_properties(
+      MODULE_LR_plotter_wiring_np${np}
+      PROPERTIES PROCESSORS ${np} TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=1")
+  endforeach()
 endif()
 
 if(ENABLE_MPI)
