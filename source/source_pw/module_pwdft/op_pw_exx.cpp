@@ -53,11 +53,12 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     const General_Exx_Info &exx_info,
     const int nspin_in,
     const int my_rank_in)
-    : hybrid_alpha_(exx_info.hybrid_alpha), terms_(coulomb_terms(exx_info.coulomb_param)), isk(isk_in), wfcpw(wfcpw_in),
-      source_basis_(wfcpw_in), source_points_(kv_in), rhopw(rhopw_in), ucell(ucell), nspin_(nspin_in),
-      ecut_exx_(exx_info.ecut_exx), ecutexx_user_set_(exx_info.ecutexx_user_set),
-      exx_batch_size_(exx_info.exx_batch_size), exxace_(exx_info.exxace), my_rank_(my_rank_in)
+    : hybrid_alpha_(exx_info.hybrid_alpha), isk(isk_in), wfcpw(wfcpw_in), source_basis_(wfcpw_in),
+      source_points_(kv_in), rhopw(rhopw_in), ucell(ucell), nspin_(nspin_in), ecut_exx_(exx_info.ecut_exx),
+      ecutexx_user_set_(exx_info.ecutexx_user_set), exx_batch_size_(exx_info.exx_batch_size), exxace_(exx_info.exxace),
+      my_rank_(my_rank_in)
 {
+    terms_ = coulomb_terms(exx_info.coulomb_param);
     npol_ = nspin_ == 4 ? 2 : 1;
     gamma_extrapolation = exx_info.gamma_extrapolation;
     bool is_mp = kv_in->get_is_mp();
@@ -98,14 +99,17 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     }
     resmem_complex_op()(density_recip, rhopw_dev_->npw);
     resmem_real_op()(pot, rhopw_dev_->npw);
+#if defined(__CUDA) || defined(__ROCM)
     if (device_ == ct::DeviceType::GpuDevice)
     {
+        const std::size_t pot_bytes = sizeof(Real) * rhopw_dev_->npw;
 #ifdef __CUDA
-        CHECK_CUDA(cudaMallocHost(&host_pot_, sizeof(Real) * rhopw_dev_->npw));
-#elif defined(__ROCM)
-        CHECK_CUDA(hipHostMalloc(&host_pot_, sizeof(Real) * rhopw_dev_->npw));
+        CHECK_CUDA(cudaMallocHost(&host_pot_, pot_bytes));
+#else
+        CHECK_CUDA(hipHostMalloc(&host_pot_, pot_bytes));
 #endif
     }
+#endif
 }
 
 template <typename T, typename Device>
@@ -536,7 +540,8 @@ void OperatorEXXPW<T, Device>::active_bands(const ModuleBase::matrix &wg, const 
     bands->reserve(wg.nc);
     for (int ib = 0; ib < wg.nc; ++ib)
     {
-        if (!skip_exx_band(wg(ik, ib)))
+        const double weight = wg(ik, ib);
+        if (!skip_exx_band(weight))
         {
             bands->push_back(ib);
         }
@@ -559,9 +564,10 @@ const T *OperatorEXXPW<T, Device>::active_targets(const T *psi_k, const int widt
             {
                 ++end;
             }
-            syncmem_complex_op()(
-                packed + static_cast<std::size_t>(start) * width,
-                psi_k + static_cast<std::size_t>(active[start]) * width, static_cast<std::size_t>(end - start) * width);
+            T *dest = packed + static_cast<std::size_t>(start) * width;
+            const T *src = psi_k + static_cast<std::size_t>(active[start]) * width;
+            const std::size_t size = static_cast<std::size_t>(end - start) * width;
+            syncmem_complex_op()(dest, src, size);
             start = end;
         }
         return packed;

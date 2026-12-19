@@ -435,10 +435,11 @@ void ESolver_KS_PW<T, Device>::cal_stress(BaseCell &basecell, ModuleBase::matrix
 
     this->stp.update_psi_d();
 
+    const ModuleBase::matrix *sigma_exx = op_exx != nullptr ? &exx_stress : nullptr;
     ss.cal_stress(
         this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         PARAM.globalv.gamma_only_pw, stress, ucell, this->get_vdw_result(), *this->dftu_, this->locpp, this->ppcell,
-        this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, op_exx != nullptr ? &exx_stress : nullptr,
+        this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, sigma_exx,
         this->stp.template get_psi_d<T, Device>());
 
     // external stress
