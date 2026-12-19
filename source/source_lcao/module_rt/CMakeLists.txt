@@ -22,6 +22,7 @@ if(ENABLE_LCAO)
     boundary_fix.cpp
     td_overlap_derivatives.cpp
     td_moving_gauge.cpp
+    force_rt_moving.cpp
     force_rt_overlap.cpp)
 
   if(USE_CUDA)

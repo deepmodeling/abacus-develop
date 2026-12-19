@@ -11,7 +11,6 @@
 #include "source_io/module_parameter/parameter.h"
 // new
 #include "source_base/timer.h"
-#include "source_base/tool_quit.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/module_pot/h_tddft_pw.h"       // Taoni add 2025-02-20
@@ -32,11 +31,8 @@
 #include "source_lcao/module_operator_lcao/overlap.h"
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/pulay_fs.h"
+#include "source_lcao/module_rt/force_rt_moving.h"
 #include "source_lcao/module_rt/force_rt_overlap.h"
-#include "source_lcao/module_rt/td_moving_gauge.h"
-
-#include <cmath>
-
 
 // mohan add 2025-11-04
 template <>
@@ -326,37 +322,9 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, basis, pv.para_2d(), ucell, *td_info);
         }
 
-        if (isforce && (td_stype == 0 || td_stype == 2) && td_info != nullptr && td_info->moving_gauge() != nullptr)
+        if (isforce && td_info != nullptr && td_info->moving_gauge() != nullptr)
         {
-            std::vector<std::vector<double>>* real_dm = nullptr;
-            std::vector<std::vector<std::complex<double>>>* complex_dm = nullptr;
-            assign_dmk_ptr(dmat.dm, real_dm, complex_dm);
-            if (complex_dm == nullptr)
-            {
-                ModuleBase::WARNING_QUIT("Force_Stress_LCAO", "Moving-basis forces require complex DMK.");
-            }
-            const module_rt::TD_MovingGauge::HybridPhase phase{td_info->endpoint_A(), td_info->get_phase_hybrid()};
-            const module_rt::TD_MovingGauge::HybridPhase* hybrid = td_stype == 2 ? &phase : nullptr;
-            ModuleBase::matrix dynamic(ucell.nat, 3);
-            for (int ik = 0; ik < kv.get_nks(); ++ik)
-            {
-                p_hamilt->updateHk(ik);
-                hamilt::MatrixBlock<std::complex<double>> hk;
-                hamilt::MatrixBlock<std::complex<double>> sk;
-                p_hamilt->matrix(hk, sk);
-                td_info->moving_gauge()->add_force_k(
-                    ucell, kv.kvec_d[ik], pv.para_2d(), sk.p, (*complex_dm)[ik].data(), hybrid, dynamic);
-            }
-            // Both overlap paths already reduced their forces. Reduce only the new BB and C terms.
-            Parallel_Reduce::reduce_all(dynamic.c, dynamic.nr * dynamic.nc);
-            for (int i = 0; i < dynamic.nr * dynamic.nc; ++i)
-            {
-                if (!std::isfinite(dynamic.c[i]))
-                {
-                    ModuleBase::WARNING_QUIT("Force_Stress_LCAO", "Non-finite moving-basis force.");
-                }
-            }
-            parts.foverlap += dynamic;
+            module_rt::cal_foverlap_moving(parts.foverlap, *dmat.dm, *p_hamilt, kv, ucell, *td_info);
         }
 
         // Switch back to spin channel 0
