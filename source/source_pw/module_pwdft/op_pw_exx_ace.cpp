@@ -276,32 +276,41 @@ void OperatorEXXPW<T, Device>::build_projectors(const int ik, double *trace)
 
 template <typename T, typename Device>
 bool OperatorEXXPW<T, Device>::gather_bands(
-    const int spin, ModuleBase::matrix *weights, std::vector<std::vector<int>> *bands) const
+    const int spin,
+    const ModuleBase::matrix &wg,
+    ModuleBase::matrix *weights,
+    std::vector<std::vector<int>> *bands) const
 {
     const Parallel_Kpoints &pools = source_points_->para_k;
-    const int m = source_wg_.nc;
-    const int nq = source_points_->get_nkstot_nospin();
-    weights->create(nq, m, false);
-    bands->resize(nq);
-    // Each pool owns a contiguous block of geometric q points within this spin channel.
-    for (int pool = 0; pool < pools.kpar; ++pool)
+    const int m = wg.nc;
+    const bool multi = pools.kpar > 1;
+    const int nq = multi ? source_points_->get_nkstot_nospin() : wg.nr / source_points_->get_spin_mult();
+    if (multi)
     {
-        const int root = pools.get_startpro_pool(pool);
-        const int count = pools.nks_pool[pool] * m;
-        double *block = weights->c + static_cast<std::size_t>(pools.startk_pool[pool]) * m;
-        if (my_rank_ == root)
+        weights->create(nq, m, false);
+        // Each pool owns a contiguous block of geometric q points within this spin channel.
+        for (int pool = 0; pool < pools.kpar; ++pool)
         {
-            const double *local = source_wg_.c + static_cast<std::size_t>(spin) * count;
-            std::copy_n(local, count, block);
-        }
+            const int root = pools.get_startpro_pool(pool);
+            const int count = pools.nks_pool[pool] * m;
+            double *block = weights->c + static_cast<std::size_t>(pools.startk_pool[pool]) * m;
+            if (my_rank_ == root)
+            {
+                const double *local = wg.c + static_cast<std::size_t>(spin) * count;
+                std::copy_n(local, count, block);
+            }
 #ifdef __MPI
-        Parallel_Common::bcast_data(block, count, MPI_COMM_WORLD, root);
+            Parallel_Common::bcast_data(block, count, MPI_COMM_WORLD, root);
 #endif
+        }
     }
+    bands->resize(nq);
+    const ModuleBase::matrix &occupations = multi ? *weights : wg;
+    const int offset = multi ? 0 : spin * nq;
     bool occupied = false;
     for (int iq = 0; iq < nq; ++iq)
     {
-        active_bands(*weights, iq, &(*bands)[iq]);
+        active_bands(occupations, offset + iq, &(*bands)[iq]);
         occupied = occupied || !(*bands)[iq].empty();
     }
     return occupied;
@@ -339,7 +348,7 @@ void OperatorEXXPW<T, Device>::construct_ace(double *exx)
         }
         else
         {
-            has_source = gather_bands(spin, &weights, &bands);
+            has_source = gather_bands(spin, source_wg_, &weights, &bands);
         }
         if (!has_source)
         {

@@ -52,7 +52,7 @@ __global__ void sum_pair_energy(
 
 // Each thread owns one G vector across all target bands in the batch.
 template <typename Real>
-__global__ void pair_norms(
+__global__ void accum_rho2(
     const int count,
     const int npw,
     const int stride,
@@ -60,7 +60,7 @@ __global__ void pair_norms(
     const thrust::complex<Real> *rho,
     const double *weights,
     const double source_weight,
-    double *spectrum)
+    double *rho2)
 {
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig < npw)
@@ -74,7 +74,7 @@ __global__ void pair_norms(
             const double im = rho[offset].imag();
             sum += weights[ib] * (re * re + im * im);
         }
-        spectrum[ig] += source_weight * sum;
+        rho2[ig] += source_weight * sum;
     }
 }
 
@@ -120,7 +120,7 @@ void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::operator()(
 }
 
 template <typename Real>
-void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::add_pair_norms(
+void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::add_batch_rho2(
     const int count,
     const int npw,
     const int stride,
@@ -128,13 +128,12 @@ void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::add_pair_norms(
     const std::complex<Real> *rho,
     const double *weights,
     const double source_weight,
-    double *spectrum) const
+    double *rho2) const
 {
     const int blocks = 1 + (npw - 1) / block_size;
-    pair_norms<<<blocks, block_size>>>(
-        count, npw, stride, map, reinterpret_cast<const thrust::complex<Real> *>(rho), weights, source_weight,
-        spectrum);
-    CHECK_LAST_CUDA_ERROR("pair_norms");
+    accum_rho2<<<blocks, block_size>>>(
+        count, npw, stride, map, reinterpret_cast<const thrust::complex<Real> *>(rho), weights, source_weight, rho2);
+    CHECK_LAST_CUDA_ERROR("accum_rho2");
 }
 
 template <typename Real>

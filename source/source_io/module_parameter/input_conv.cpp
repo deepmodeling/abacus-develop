@@ -167,19 +167,9 @@ void Input_Conv::Convert()
             ModuleBase::WARNING_QUIT("Input_Conv", "Direct PW exchange requires kpar = 1 outside NSCF");
         }
 
-        if (inp.cal_stress)
+        if (inp.cal_stress && inp.nspin != 1 && inp.nspin != 2)
         {
-            if (inp.nspin != 1 && inp.nspin != 2)
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress requires nspin = 1 or 2");
-            }
-            // Both k and q loops run over local k-points, so pairs belonging
-            // to different pools are missing from the stress sum.
-            if (inp.kpar != 1)
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv",
-                                         "EXX PW stress does not support k-point parallelism (kpar > 1)");
-            }
+            ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress requires nspin = 1 or 2");
         }
     }
 
