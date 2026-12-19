@@ -1,0 +1,3 @@
+Tests energy, forces and stress for CPU/CUDA PPCG on USPP Fe with 20 bands, two spin channels and uniform residual thresholds.
+References use two MPI ranks with CPU CG, scf_thr=1e-13 and pw_diag_thr=1e-10.
+The search-direction cancellation regression is checked directly in test_ppcg_projection.cpp.
