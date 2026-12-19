@@ -17,6 +17,8 @@ set(SOURCES
     dfpt_run_session.cpp
     dfpt_stern.cpp
     dfpt_symm.cpp
+    dfpt_symm_modes.cpp
+    dfpt_symm_rotate.cpp
     dfpt_symm_q.cpp
     dfpt_response_mesh.cpp
     dfpt_validation.cpp

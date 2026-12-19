@@ -467,6 +467,8 @@ OBJS_HAMILT_OF=kedf_tf.o\
     evolve_ofdft.o\
 
 OBJS_DFPT=dfpt_symm.o\
+    dfpt_symm_modes.o\
+    dfpt_symm_rotate.o\
     dfpt_symm_q.o\
     dfpt_response_mesh.o\
     dfpt_hamilt_shift.o\

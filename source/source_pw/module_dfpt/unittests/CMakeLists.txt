@@ -50,7 +50,9 @@ dfpt_test_objects(dfpt_ut_validation ../dfpt_validation.cpp)
 dfpt_test_objects(dfpt_ut_phon ${phon_sources})
 dfpt_test_objects(dfpt_ut_q0 ${q0_sources})
 dfpt_test_objects(dfpt_ut_session ../dfpt_run_session.cpp)
-set(symm_sources ../dfpt_symm.cpp ../dfpt_symm_q.cpp ../dfpt_response_mesh.cpp)
+set(symm_sources
+    ../dfpt_symm.cpp ../dfpt_symm_modes.cpp ../dfpt_symm_rotate.cpp
+    ../dfpt_symm_q.cpp ../dfpt_response_mesh.cpp)
 dfpt_test_objects(dfpt_ut_symm ${symm_sources})
 set(serial_kernels dfpt_ut_pert dfpt_ut_rho dfpt_ut_phon dfpt_ut_q0
                    dfpt_ut_session dfpt_ut_symm)
