@@ -1,0 +1,2 @@
+Tests energy, nonzero forces, stress and symmetry for CPU/CUDA PPCG on displaced Si with a norm-conserving pseudopotential.
+References use two MPI ranks with CPU CG, mixing_beta=0.4, scf_thr=1e-14 and pw_diag_thr=1e-14.
