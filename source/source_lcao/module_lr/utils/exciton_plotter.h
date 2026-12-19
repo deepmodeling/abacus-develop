@@ -103,31 +103,14 @@ class ExcitonPlotter
     /// Supports average density (integrating out one particle coordinate) and
     /// conditional density (fixing the hole position and evaluating the coherent
     /// electron wavefunction).
-    /// @param nspin_global global number of spin channels
-    /// @param naos number of atomic-orbital basis functions
-    /// @param nocc number of occupied bands per spin
-    /// @param nvirt number of virtual bands per spin
-    /// @param psi_ks_in Kohn-Sham wavefunction coefficients
-    /// @param ucell_in unit cell
-    /// @param kv_in k-point list
-    /// @param gd_in grid driver for neighbor-list search
-    /// @param orb_cutoff_in orbital cutoff radii per atom type
-    /// @param Pgrid_in parallel grid for real-space decomposition
-    /// @param rho_basis_in plane-wave basis for the real-space grid
-    /// @param pX_in 2D block-cyclic distribution for X matrix
-    /// @param pc_in 2D block-cyclic distribution for KS orbitals (reserved for distributed plotting)
-    /// @param pmat_in parallel distribution for AO matrices
-    /// @param output_dir_in output directory for generated density files
-    /// @param two_fermi_in whether spin channels use separate Fermi energies
-    /// @param eig excitation energies in Ry
-    /// @param X BSE eigenvector amplitudes (TDA)
-    /// @param openshell true for spin-unrestricted (nspin_x=2)
-    /// @param orb optional LCAO_Orbitals pointer (required for conditional density)
+    /// The caller validates the state and closed-shell layout on every rank.
+    /// psi_ks_in is replicated for slices and serial BLAS. The local X buffers
+    /// and their block-cyclic layout must outlive the plotter.
   public:
-    ExcitonPlotter(const int nspin_global,
+    ExcitonPlotter(const int nk,
                    const int naos,
-                   const std::vector<int>& nocc,
-                   const std::vector<int>& nvirt,
+                   const int occupied,
+                   const int virtuals,
                    const psi::Psi<T>& psi_ks_in,
                    const UnitCell& ucell_in,
                    const K_Vectors& kv_in,
@@ -135,23 +118,23 @@ class ExcitonPlotter
                    const std::vector<double>& orb_cutoff_in,
                    const Parallel_Grid& Pgrid_in,
                    const ModulePW::PW_Basis& rho_basis_in,
-                   const std::vector<Parallel_Blkcyclic>& pX_in,
-                   const Parallel_Blkcyclic& pc_in,
+                   const Parallel_Blkcyclic& px,
                    const Parallel_Orbitals& pmat_in,
                    const std::string& output_dir_in,
                    const double* eig,
-                   const T* X,
-                   const bool openshell,
-                   const LCAO_Orbitals* orb)
-        : nspin_x(openshell ? 2 : 1), naos(naos), nocc(nocc), nvirt(nvirt),
-          nk(nspin_global == 2 ? kv_in.get_nks() / 2 : kv_in.get_nks()),
-          ldim(nk * (nspin_x == 2 ? pX_in[0].size() + pX_in[1].size() : pX_in[0].size())),
-          eig(eig), X(X), kv(kv_in), ucell(ucell_in), orb_cutoff_(orb_cutoff_in), gd_(gd_in), Pgrid(Pgrid_in),
-          rho_basis(rho_basis_in), output_dir_(output_dir_in), pc(pc_in), pmat(pmat_in), orb_(orb)
+                   const T* local_x,
+                   const int state,
+                   const int nloc,
+                   const int rank,
+                   const LCAO_Orbitals* orb,
+                   std::ofstream& running_log)
+        : naos(naos), nocc(occupied), nvirt(virtuals), nk(nk), state_(state), my_rank_(rank), eig(eig), px_(px),
+          kv(kv_in), psi_ks(psi_ks_in), ucell(ucell_in), orb_cutoff_(orb_cutoff_in), gd_(gd_in), Pgrid(Pgrid_in),
+          rho_basis(rho_basis_in), output_dir_(output_dir_in), pmat(pmat_in), orb_(orb), running_log_(running_log)
     {
-        for (int is = 0; is < nspin_global; ++is)
+        if (!select_plot_state(local_x, state, nloc, local_x_))
         {
-            psi_ks_vec.emplace_back(LR_Util::get_psi_spin(psi_ks_in, is, nk));
+            ModuleBase::WARNING_QUIT("ExcitonPlotter", "Nonfinite BSE excitation amplitude.");
         }
         if (orb)
         {
@@ -166,28 +149,13 @@ class ExcitonPlotter
     // direct coherent real-space summation (conditional) to produce proper
     // non-negative densities.
 
-    /// @brief Compute effective DMK for average hole density
-    /// Produces D_hole(k)^T, where D_hole(k) = C_occ(k) * (X_k^H * X_k) * C_occ(k)^H,
-    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
-    /// Marginalizes over conduction bands: M_k[v,v'] = Sum_c A_{kvc} * conj(A_{kv'c}).
-    /// @param istate BSE state index
-    /// @return dmk_per_kpoint
-    std::vector<container::Tensor> cal_effective_dmk_hole(const int istate);
-
-    /// @brief Compute effective DMK for average electron density
-    /// Produces D_elec(k)^T, where D_elec(k) = C_virt(k) * (X_k * X_k^H) * C_virt(k)^H,
-    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
-    /// Marginalizes over valence bands: N_k[c,c'] = Sum_v A_{kvc} * conj(A_{kvc'}).
-    /// @param istate BSE state index
-    /// @return dmk_per_kpoint
-    std::vector<container::Tensor> cal_effective_dmk_elec(const int istate);
-
     /// @brief Plot average hole or electron density as a .cube file
     /// Integrates out the other particle coordinate. The effective DMK is Hermitian,
     /// so DMR's real part suffices for cal_gint_rho — no squaring needed.
     /// @param istate BSE state index
     /// @param type "hole" for average hole density, "elec" for average electron density
-    void plot_average_density(const int istate, const std::string& type);
+    /// @param local_psi KS orbitals in the block-cyclic wavefunction layout
+    void plot_average_density(const int istate, const std::string &type, const psi::Psi<T> &local_psi);
 
     /// @brief Plot average hole or electron density on a 2D cross-section
     /// Evaluates the Hermitian effective density matrix directly on the requested
@@ -226,22 +194,41 @@ class ExcitonPlotter
                          const std::string& type);
 
   private:
+    void prepare_plot(const int istate, const std::string &type, const bool slice);
+
+    // Dense helpers for serial cubes and rank-zero slices after prepare_plot().
+    /// @brief Compute effective DMK for average hole density
+    /// Produces P_hole(k) = C_occ(k) * (X_k^H * X_k) * C_occ(k)^H,
+    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
+    /// Marginalizes over conduction bands: M_k[v,v'] = Sum_c conj(A_{kvc}) * A_{kv'c}.
+    /// @return dmk_per_kpoint
+    std::vector<container::Tensor> cal_effective_dmk_hole();
+
+    /// @brief Compute effective DMK for average electron density
+    /// Produces P_elec(k) = C_virt(k) * (X_k * X_k^H) * C_virt(k)^H,
+    /// matching the AO-index order expected by DensityMatrix::cal_dmr().
+    /// Marginalizes over valence bands: N_k[c,c'] = Sum_v A_{kvc} * conj(A_{kvc'}).
+    /// @return dmk_per_kpoint
+    std::vector<container::Tensor> cal_effective_dmk_elec();
+
     /// @brief Build one effective AO coefficient vector per k-point for a
     /// conditional electron or hole wavefunction.
-    std::vector<std::vector<std::complex<double>>> build_conditional_coefficients(int istate,
-                                                                                  const std::array<double, 3>& r_fix,
-                                                                                  bool plot_electron);
+    std::vector<std::vector<std::complex<double>>> build_conditional_coefficients(
+        const std::array<double, 3> &r_fix, bool plot_electron);
 
-    const int nspin_x = 1;                  ///< 1 for singlet/triplet, 2 for up/down (open-shell)
-    const int naos;                         ///< number of atomic-orbital basis functions
-    const std::vector<int>& nocc;           ///< number of occupied bands per spin
-    const std::vector<int>& nvirt;          ///< number of virtual bands per spin
-    const int nk;                           ///< number of k-points
-    const int ldim;                         ///< local leading dimension of X (data size per state)
+    const int nspin_x = 1;
+    const int naos;
+    const int nocc;
+    const int nvirt;
+    const int nk;
+    const int state_;
+    const int my_rank_;
     const double* eig;                      ///< excitation energies (Ry)
-    const T* X;                             ///< BSE eigenvector amplitudes
-    const K_Vectors& kv;                    ///< k-point list
-    std::vector<psi::Psi<T>> psi_ks_vec;    ///< KS wavefunction per spin
+    const Parallel_Blkcyclic &px_;
+    const T *local_x_ = nullptr; ///< borrowed local blocks of the selected state
+    std::vector<T> X;            ///< dense amplitudes for slices and serial BLAS
+    const K_Vectors &kv;
+    const psi::Psi<T> &psi_ks;              ///< replicated KS wavefunctions
     const UnitCell& ucell;                  ///< unit cell
     const std::vector<double>& orb_cutoff_; ///< orbital cutoff radii
     const Grid_Driver& gd_;                 ///< grid driver for neighbor search
@@ -249,9 +236,9 @@ class ExcitonPlotter
     const ModulePW::PW_Basis& rho_basis;    ///< plane-wave basis for density grid
     const std::string output_dir_;          ///< output directory for density files
 
-    const Parallel_Blkcyclic& pc;               ///< KS-orbital distribution reserved for MPI plotting
     const Parallel_Orbitals& pmat;       ///< parallel distribution for AO matrices
     const LCAO_Orbitals* orb_ = nullptr; ///< orbital data for single-point evaluation
+    std::ofstream &running_log_;
     OrbitalEvaluator orb_eval_;          ///< single-point NAO evaluator (initialized if orb_ != nullptr)
 };
 
