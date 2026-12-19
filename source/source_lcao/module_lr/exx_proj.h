@@ -6,7 +6,7 @@
 namespace LR
 {
 /// Project a real, generally nonsymmetric AO matrix against two sets of columns.
-/// All matrices are column major. result(right,left) += factor * left^T H right.
+/// All matrices are column major. result(right,left) += factor * right^T H left.
 /// The caller owns the naos*nleft scratch buffer; inputs and outputs cannot alias.
 void project_exx(const double* h,
                  const double* left,

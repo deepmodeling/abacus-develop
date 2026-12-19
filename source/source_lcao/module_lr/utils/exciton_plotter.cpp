@@ -3,13 +3,13 @@
 #include "source_base/constants.h"
 #include "source_base/matrix3.h"
 #include "source_base/module_external/blas_connector.h"
-#include "source_base/parallel_global.h"
+#include "source_base/parallel_common.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/ylm.h"
 #include "source_cell/atom_spec.h"
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -141,39 +141,49 @@ template <typename TK>
 double density_from_dmk(const TK* dmk, const std::vector<std::complex<double>>& phi, const int naos)
 {
     std::complex<double> rho(0.0, 0.0);
-    for (int mu = 0; mu < naos; ++mu)
+    // Contract phi^T P conj(phi) one contiguous column of P at a time.
+    for (int nu = 0; nu < naos; ++nu)
     {
-        std::complex<double> row_sum(0.0, 0.0);
-        for (int nu = 0; nu < naos; ++nu)
+        const std::size_t offset = static_cast<std::size_t>(nu) * naos;
+        std::complex<double> column_sum(0.0, 0.0);
+        for (int mu = 0; mu < naos; ++mu)
         {
-            // cal_effective_dmk_* stores D^T for DensityMatrix; recover D(mu, nu)
-            // when contracting the matrix directly in real space.
-            row_sum += to_complex(dmk[nu + mu * naos]) * std::conj(phi[nu]);
+            column_sum += phi[mu] * to_complex(dmk[offset + mu]);
         }
-        rho += phi[mu] * row_sum;
+        rho += column_sum * std::conj(phi[nu]);
     }
-    return std::max(0.0, rho.real());
+    const double value = rho.real();
+    return std::isfinite(value) ? std::max(value, 0.0) : value;
 }
 
-void write_slice_data(const UnitCell& ucell,
-                      const SliceGeometry& geom,
-                      const std::vector<double>& density,
-                      const std::string& filename,
-                      const int istate,
-                      const double energy_ry,
-                      const std::string& density_kind,
-                      const bool has_hole,
-                      const std::array<double, 3>& r_h_fix)
+bool write_slice_data(
+    const UnitCell &ucell,
+    const SliceGeometry &geom,
+    const std::vector<double> &density,
+    const std::string &filename,
+    const int istate,
+    const double energy_ry,
+    const std::string &density_kind,
+    const bool has_hole,
+    const std::array<double, 3> &r_h_fix)
 {
-    if (density.size() != static_cast<std::size_t>(geom.nu * geom.nv))
+    const std::size_t expected = geom.nu * geom.nv;
+    if (density.size() != expected || !std::isfinite(energy_ry))
     {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Invalid slice density dimensions.");
+        return false;
+    }
+    for (const double value : density)
+    {
+        if (!std::isfinite(value))
+        {
+            return false;
+        }
     }
 
     std::ofstream ofs(filename);
     if (!ofs)
     {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Cannot open slice file: " + filename);
+        return false;
     }
 
     ofs << std::setprecision(12);
@@ -214,6 +224,18 @@ void write_slice_data(const UnitCell& ucell,
             ofs << density[iu * geom.nv + iv] << (iv + 1 < geom.nv ? " " : "");
         }
         ofs << "\n";
+    }
+    ofs.close();
+    return !ofs.fail();
+}
+
+void check_slice_write(bool ok, const std::string &filename)
+{
+    Parallel_Common::bcast_bool(ok);
+    if (!ok)
+    {
+        const std::string message = "Invalid slice data or failed to write " + filename;
+        ModuleBase::WARNING_QUIT("ExcitonPlotter", message);
     }
 }
 } // namespace
@@ -368,13 +390,9 @@ namespace LR_Util
 {
 
 template <typename T>
-std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole(const int istate)
+std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole()
 {
     ModuleBase::TITLE("ExcitonPlotter", "cal_effective_dmk_hole");
-    assert(this->nspin_x == 1);
-    const int offset_b = istate * this->ldim;
-    const int nocc = this->nocc[0];
-    const int nvirt = this->nvirt[0];
     const container::DataType data_type = container::DataTypeToEnum<T>::value;
     std::vector<container::Tensor> result(this->nk,
                                           container::Tensor(data_type, DEV::CpuDevice, {this->naos, this->naos}));
@@ -382,14 +400,14 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole(const i
     const T beta(0.0);
     char adjoint = adjoint_flag(static_cast<const T*>(nullptr));
     char normal = 'N';
-    char transpose = 'T';
 
     for (int ik = 0; ik < this->nk; ++ik)
     {
-        this->psi_ks_vec[0].fix_k(ik);
+        this->psi_ks.fix_k(ik);
+        const T *const bands = this->psi_ks.get_pointer(0);
         T* const dmk = result[ik].data<T>();
         ModuleBase::GlobalFunc::ZEROS(dmk, this->naos * this->naos);
-        const T* const xk = this->X + offset_b + ik * (this->ldim / this->nk);
+        const T *const xk = this->X.data() + ik * nocc * nvirt;
 
         // Step 1: M_k = X_k^H * X_k → nocc x nocc Hermitian
         container::Tensor M_k(data_type, DEV::CpuDevice, {nocc, nocc});
@@ -402,30 +420,22 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_hole(const i
         // Step 2: temp = M_k * C_occ^H  →  nocc x naos
         container::Tensor temp(data_type, DEV::CpuDevice, {nocc, this->naos});
         T* const temp_data = temp.data<T>();
-        BlasConnector::gemm_cm(normal, adjoint, nocc, this->naos, nocc,
-                               alpha, M_k_data, nocc,
-                               this->psi_ks_vec[0].get_pointer(0), this->naos,
-                               beta, temp_data, nocc);
+        BlasConnector::gemm_cm(
+            normal, adjoint, nocc, this->naos, nocc, alpha, M_k_data, nocc, bands, this->naos, beta, temp_data, nocc);
 
-        // Step 3: dmk = temp^T * C_occ^T = (C_occ * M_k * C_occ^H)^T.
-        // DensityMatrix expects the AO indices in this transposed order.
-        BlasConnector::gemm_cm(transpose, transpose, this->naos, this->naos, nocc,
-                               alpha, temp_data, nocc,
-                               this->psi_ks_vec[0].get_pointer(0), this->naos,
-                               beta, dmk, this->naos);
+        // P = C M_k C^H in column-major AO order.
+        BlasConnector::gemm_cm(
+            normal, normal, this->naos, this->naos, nocc, alpha, bands, this->naos, temp_data, nocc, beta, dmk,
+            this->naos);
     }
-    ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "cal effective dmk hole");
+    ModuleBase::GlobalFunc::DONE(running_log_, "cal effective dmk hole");
     return result;
 }
 
 template <typename T>
-std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec(const int istate)
+std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec()
 {
     ModuleBase::TITLE("ExcitonPlotter", "cal_effective_dmk_elec");
-    assert(this->nspin_x == 1);
-    const int offset_b = istate * this->ldim;
-    const int nocc = this->nocc[0];
-    const int nvirt = this->nvirt[0];
     const container::DataType data_type = container::DataTypeToEnum<T>::value;
     std::vector<container::Tensor> result(this->nk,
                                           container::Tensor(data_type, DEV::CpuDevice, {this->naos, this->naos}));
@@ -433,14 +443,14 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec(const i
     const T beta(0.0);
     char adjoint = adjoint_flag(static_cast<const T*>(nullptr));
     char normal = 'N';
-    char transpose = 'T';
 
     for (int ik = 0; ik < this->nk; ++ik)
     {
-        this->psi_ks_vec[0].fix_k(ik);
+        this->psi_ks.fix_k(ik);
+        const T *const bands = this->psi_ks.get_pointer(nocc);
         T* const dmk = result[ik].data<T>();
         ModuleBase::GlobalFunc::ZEROS(dmk, this->naos * this->naos);
-        const T* const xk = this->X + offset_b + ik * (this->ldim / this->nk);
+        const T *const xk = this->X.data() + ik * nocc * nvirt;
 
         // Step 1: N_k = X_k * X_k^H  →  nvirt x nvirt Hermitian
         container::Tensor N_k(data_type, DEV::CpuDevice, {nvirt, nvirt});
@@ -453,36 +463,67 @@ std::vector<container::Tensor> ExcitonPlotter<T>::cal_effective_dmk_elec(const i
         // Step 2: temp = N_k * C_virt^H  →  nvirt x naos
         container::Tensor temp(data_type, DEV::CpuDevice, {nvirt, this->naos});
         T* const temp_data = temp.data<T>();
-        BlasConnector::gemm_cm(normal, adjoint, nvirt, this->naos, nvirt,
-                               alpha, N_k_data, nvirt,
-                               this->psi_ks_vec[0].get_pointer(nocc), this->naos,
-                               beta, temp_data, nvirt);
+        BlasConnector::gemm_cm(
+            normal, adjoint, nvirt, this->naos, nvirt, alpha, N_k_data, nvirt, bands, this->naos, beta, temp_data,
+            nvirt);
 
-        // Step 3: dmk = temp^T * C_virt^T = (C_virt * N_k * C_virt^H)^T.
-        // DensityMatrix expects the AO indices in this transposed order.
-        BlasConnector::gemm_cm(transpose, transpose, this->naos, this->naos, nvirt,
-                               alpha, temp_data, nvirt,
-                               this->psi_ks_vec[0].get_pointer(nocc), this->naos,
-                               beta, dmk, this->naos);
+        // P = C N_k C^H in column-major AO order.
+        BlasConnector::gemm_cm(
+            normal, normal, this->naos, this->naos, nvirt, alpha, bands, this->naos, temp_data, nvirt, beta, dmk,
+            this->naos);
     }
-    ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "cal effective dmk elec");
+    ModuleBase::GlobalFunc::DONE(running_log_, "cal effective dmk elec");
     return result;
 }
 
 template <typename T>
-void ExcitonPlotter<T>::plot_average_density(const int istate, const std::string& type)
+void ExcitonPlotter<T>::prepare_plot(const int istate, const std::string &type, const bool slice)
 {
-    ModuleBase::TITLE("ExcitonPlotter", "plot_average_density");
+    if (istate != state_)
+    {
+        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Requested state differs from the selected BSE state.");
+    }
+    if (slice && !this->orb_)
+    {
+        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Exciton slices require LCAO_Orbitals.");
+    }
     if (type != "hole" && type != "elec")
     {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Unknown average density type: " + type + ". Use hole or elec.");
+        const std::string message = "Unknown density type: " + type + ". Use hole or elec.";
+        ModuleBase::WARNING_QUIT("ExcitonPlotter", message);
     }
-    const std::vector<container::Tensor> dmk = type == "hole" ? cal_effective_dmk_hole(istate) : cal_effective_dmk_elec(istate);
+#ifdef __MPI
+    if (!slice)
+    {
+        return;
+    }
+#endif
+    if (X.empty())
+    {
+        gather_plot_state(local_x_, px_, nk, X);
+    }
+}
+
+template <typename T>
+void ExcitonPlotter<T>::plot_average_density(const int istate, const std::string &type, const psi::Psi<T> &local_psi)
+{
+    ModuleBase::TITLE("ExcitonPlotter", "plot_average_density");
+    prepare_plot(istate, type, false);
     module_dm::DensityMatrix<T, double> dm(&this->pmat, this->nspin_x, this->kv.kvec_d, this->nk);
+#ifdef __MPI
+    const bool hole = type == "hole";
+    local_psi.fix_k(0);
+    const T *bands = local_psi.get_pointer();
+    cal_plot_dmk_pblas(local_x_, px_, bands, pmat.wfc_layout(), pmat.para_2d(), hole, dm.get_dmk_vec());
+#else
+    (void)local_psi;
+    const std::vector<container::Tensor> dmk = type == "hole" ? cal_effective_dmk_hole() : cal_effective_dmk_elec();
     for (int ik = 0; ik < this->nk; ++ik)
     {
-        dm.set_dmk_ptr(ik, dmk[ik].template data<T>());
+        T *full = dmk[ik].template data<T>();
+        dm.set_dmk_ptr(ik, full);
     }
+#endif
     LR_Util::initialize_DMR(dm, this->pmat, this->ucell, this->gd_, this->orb_cutoff_);
     dm.cal_dmr(-1);
 
@@ -496,23 +537,26 @@ void ExcitonPlotter<T>::plot_average_density(const int istate, const std::string
 
     for (int is = 0; is < this->nspin_x; ++is)
     {
+        int invalid = 0;
+        for (int ir = 0; ir < this->rho_basis.nrxx; ++ir)
+        {
+            if (!std::isfinite(rho_result[is][ir]))
+            {
+                invalid = 1;
+                break;
+            }
+        }
+        Parallel_Reduce::reduce_all(invalid);
+        if (invalid != 0)
+        {
+            ModuleBase::WARNING_QUIT("ExcitonPlotter", "Nonfinite exciton cube density.");
+        }
         const std::string filename = this->output_dir_ + "exc_" + type + "_st" + std::to_string(istate + 1)
                                      + "_s" + std::to_string(is + 1) + ".cube";
-        ModuleIO::write_vdata_palgrid(this->Pgrid,
-                                      rho_result[is],
-                                      is,
-                                      this->nspin_x,
-                                      0,
-                                      filename,
-                                      this->eig[istate],
-                                      &this->ucell,
-                                      8,
-                                      0,
-                                      false, /*two_fermi*/
-                                      false,
-                                      false,
-                                      GlobalV::ofs_running,
-                                      "exciton density");
+        ModuleIO::write_vdata_palgrid(
+            this->Pgrid, rho_result[is], is, this->nspin_x, 0, filename, this->eig[istate], &this->ucell, 8, 0,
+            false, /*two_fermi*/
+            false, false, running_log_, "exciton density");
     }
     LR_Util::_deallocate_2order_nested_ptr(rho_result, this->nspin_x);
 }
@@ -526,96 +570,84 @@ void ExcitonPlotter<T>::plot_average_slice(const int istate,
                                            const std::vector<int>& range)
 {
     ModuleBase::TITLE("ExcitonPlotter", "plot_average_slice");
-    assert(this->nspin_x == 1);
-    if (!this->orb_)
-    {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter",
-                                 "plot_average_slice requires LCAO_Orbitals; pass orb to constructor.");
-    }
-    if (type != "hole" && type != "elec")
-    {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Unknown average density type: " + type + ". Use hole or elec.");
-    }
-
-    const std::vector<container::Tensor> dmk = type == "hole" ? cal_effective_dmk_hole(istate) : cal_effective_dmk_elec(istate);
+    prepare_plot(istate, type, true);
     const SliceGeometry geom = make_slice_geometry(this->ucell, this->kv, plane, slice_pos, npoints, range);
-    const double du = (geom.u_end - geom.u_start) / (geom.nu - 1);
-    const double dv = (geom.v_end - geom.v_start) / (geom.nv - 1);
-    const int cell_res = geom.res;
-
-    std::vector<double> density(geom.nu * geom.nv, 0.0);
-    std::vector<double> rho_cache(cell_res * cell_res, 0.0);
-    std::vector<bool> cache_valid(cell_res * cell_res, false);
-    std::vector<std::complex<double>> phi_bloch(this->naos);
-
-    for (int iu = 0; iu < geom.nu; ++iu)
+    const std::string filename = this->output_dir_ + "exc_" + type + "_slice_st" + std::to_string(istate + 1) + ".dat";
+    bool ok = true;
+    if (my_rank_ == 0)
     {
-        const double u_frac = geom.u_start + du * iu;
-        const double u_cell = u_frac - std::floor(u_frac);
-        int uc_idx = static_cast<int>(std::round(u_cell * cell_res));
-        if (uc_idx >= cell_res)
+        const std::vector<container::Tensor> dmk = type == "hole" ? cal_effective_dmk_hole() : cal_effective_dmk_elec();
+        const double du = (geom.u_end - geom.u_start) / (geom.nu - 1);
+        const double dv = (geom.v_end - geom.v_start) / (geom.nv - 1);
+        const int cell_res = geom.res;
+
+        const int points = geom.nu * geom.nv;
+        const int cache_size = cell_res * cell_res;
+        std::vector<double> density(points, 0.0);
+        std::vector<double> rho_cache(cache_size, 0.0);
+        std::vector<bool> cache_valid(cache_size, false);
+        std::vector<std::complex<double>> phi_bloch(this->naos);
+
+        for (int iu = 0; iu < geom.nu; ++iu)
         {
-            uc_idx -= cell_res;
+            const double u_frac = geom.u_start + du * iu;
+            const double u_cell = u_frac - std::floor(u_frac);
+            int uc_idx = static_cast<int>(std::round(u_cell * cell_res));
+            if (uc_idx >= cell_res)
+            {
+                uc_idx -= cell_res;
+            }
+
+            for (int iv = 0; iv < geom.nv; ++iv)
+            {
+                const double v_frac = geom.v_start + dv * iv;
+                const double v_cell = v_frac - std::floor(v_frac);
+                int vc_idx = static_cast<int>(std::round(v_cell * cell_res));
+                if (vc_idx >= cell_res)
+                {
+                    vc_idx -= cell_res;
+                }
+
+                const int cache_idx = uc_idx * cell_res + vc_idx;
+                if (!cache_valid[cache_idx])
+                {
+                    const Vec3 position = geom.perp_offset + geom.u_vec * u_cell + geom.v_vec * v_cell;
+                    double rho = 0.0;
+                    for (int ik = 0; ik < this->nk; ++ik)
+                    {
+                        std::fill(phi_bloch.begin(), phi_bloch.end(), std::complex<double>(0.0, 0.0));
+                        const Vec3 kvec_d =
+                            ik < static_cast<int>(this->kv.kvec_d.size()) ? this->kv.kvec_d[ik] : Vec3(0.0, 0.0, 0.0);
+                        this->orb_eval_.eval_phi_all_bloch(position, this->ucell, phi_bloch.data(), kvec_d);
+                        rho += density_from_dmk(dmk[ik].template data<T>(), phi_bloch, this->naos);
+                    }
+                    rho_cache[cache_idx] = rho;
+                    cache_valid[cache_idx] = true;
+                }
+                density[iu * geom.nv + iv] = rho_cache[cache_idx];
+            }
         }
 
-        for (int iv = 0; iv < geom.nv; ++iv)
+        const std::array<double, 3> origin = {0.0, 0.0, 0.0};
+        const std::string kind = "average_" + type;
+        ok = write_slice_data(this->ucell, geom, density, filename, istate, this->eig[istate], kind, false, origin);
+        if (ok)
         {
-            const double v_frac = geom.v_start + dv * iv;
-            const double v_cell = v_frac - std::floor(v_frac);
-            int vc_idx = static_cast<int>(std::round(v_cell * cell_res));
-            if (vc_idx >= cell_res)
-            {
-                vc_idx -= cell_res;
-            }
-
-            const int cache_idx = uc_idx * cell_res + vc_idx;
-            if (!cache_valid[cache_idx])
-            {
-                const Vec3 position = geom.perp_offset + geom.u_vec * u_cell + geom.v_vec * v_cell;
-                double rho = 0.0;
-                for (int ik = 0; ik < this->nk; ++ik)
-                {
-                    std::fill(phi_bloch.begin(), phi_bloch.end(), std::complex<double>(0.0, 0.0));
-                    const Vec3 kvec_d
-                        = ik < static_cast<int>(this->kv.kvec_d.size()) ? this->kv.kvec_d[ik] : Vec3(0.0, 0.0, 0.0);
-                    this->orb_eval_.eval_phi_all_bloch(position, this->ucell, phi_bloch.data(), kvec_d);
-                    rho += density_from_dmk(dmk[ik].template data<T>(), phi_bloch, this->naos);
-                }
-                rho_cache[cache_idx] = rho;
-                cache_valid[cache_idx] = true;
-            }
-            density[iu * geom.nv + iv] = rho_cache[cache_idx];
+            running_log_ << "Wrote exciton slice " << filename << std::endl;
+            std::cout << "Wrote exciton slice " << filename << std::endl;
         }
     }
-
-    const std::string filename
-        = this->output_dir_ + "exc_" + type + "_slice_st" + std::to_string(istate + 1) + ".dat";
-    write_slice_data(this->ucell,
-                     geom,
-                     density,
-                     filename,
-                     istate,
-                     this->eig[istate],
-                     "average_" + type,
-                     false,
-                     {0.0, 0.0, 0.0});
-    std::cout << "Average " << type << " density slice written to " << filename << " (" << geom.nu << "x" << geom.nv
-              << ", range [" << geom.u_start_cells << ", " << geom.u_end_cells << "] x [" << geom.v_start_cells
-              << ", " << geom.v_end_cells << "], " << geom.res << " pts/cell)" << std::endl;
+    check_slice_write(ok, filename);
 }
 
 template <typename T>
 std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditional_coefficients(
-    const int istate,
     const std::array<double, 3>& r_fix_in,
     const bool plot_electron)
 {
     using Complex = std::complex<double>;
     const Vec3 r_fix(r_fix_in[0], r_fix_in[1], r_fix_in[2]);
-    const int nocc = this->nocc[0];
-    const int nvirt = this->nvirt[0];
     const int nmix = plot_electron ? nvirt : nocc;
-    const int offset_b = istate * this->ldim;
 
     std::vector<std::vector<Complex>> mixing(this->nk, std::vector<Complex>(nmix, Complex(0.0, 0.0)));
     for (int ik = 0; ik < this->nk; ++ik)
@@ -625,12 +657,11 @@ std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditio
         {
             for (int io = 0; io < nocc; ++io)
             {
-                const Complex fixed_wfc = std::conj(
-                    this->orb_eval_
-                        .template eval_wfc_bloch<T>(r_fix, ik, io, this->psi_ks_vec[0], this->ucell, this->kv.kvec_d[ik]));
+                const Complex fixed_wfc = std::conj(this->orb_eval_.template eval_wfc_bloch<T>(
+                    r_fix, ik, io, this->psi_ks, this->ucell, this->kv.kvec_d[ik]));
                 for (int iv = 0; iv < nvirt; ++iv)
                 {
-                    mixing[ik][iv] += this->X[offset_b + x_start + iv + io * nvirt] * fixed_wfc;
+                    mixing[ik][iv] += this->X[x_start + iv + io * nvirt] * fixed_wfc;
                 }
             }
         }
@@ -638,15 +669,12 @@ std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditio
         {
             for (int iv = 0; iv < nvirt; ++iv)
             {
-                const Complex fixed_wfc = this->orb_eval_.template eval_wfc_bloch<T>(r_fix,
-                                                                                      ik,
-                                                                                      nocc + iv,
-                                                                                      this->psi_ks_vec[0],
-                                                                                      this->ucell,
-                                                                                      this->kv.kvec_d[ik]);
+                const int band = nocc + iv;
+                const Complex fixed_wfc = this->orb_eval_.template eval_wfc_bloch<T>(
+                    r_fix, ik, band, this->psi_ks, this->ucell, this->kv.kvec_d[ik]);
                 for (int io = 0; io < nocc; ++io)
                 {
-                    mixing[ik][io] += this->X[offset_b + x_start + iv + io * nvirt] * fixed_wfc;
+                    mixing[ik][io] += this->X[x_start + iv + io * nvirt] * fixed_wfc;
                 }
             }
         }
@@ -655,13 +683,14 @@ std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditio
     std::vector<std::vector<Complex>> coefficients(this->nk, std::vector<Complex>(this->naos, Complex(0.0, 0.0)));
     for (int ik = 0; ik < this->nk; ++ik)
     {
-        this->psi_ks_vec[0].fix_k(ik);
+        this->psi_ks.fix_k(ik);
         const int band_start = plot_electron ? nocc : 0;
         if (plot_electron)
         {
             for (int ib = 0; ib < nmix; ++ib)
             {
-                const T* const band = this->psi_ks_vec[0].get_pointer(band_start + ib);
+                const int index = band_start + ib;
+                const T *const band = this->psi_ks.get_pointer(index);
                 for (int mu = 0; mu < this->naos; ++mu)
                 {
                     coefficients[ik][mu] += band[mu] * mixing[ik][ib];
@@ -672,7 +701,8 @@ std::vector<std::vector<std::complex<double>>> ExcitonPlotter<T>::build_conditio
         {
             for (int ib = 0; ib < nmix; ++ib)
             {
-                const T* const band = this->psi_ks_vec[0].get_pointer(band_start + ib);
+                const int index = band_start + ib;
+                const T *const band = this->psi_ks.get_pointer(index);
                 for (int mu = 0; mu < this->naos; ++mu)
                 {
                     coefficients[ik][mu] += std::conj(band[mu]) * mixing[ik][ib];
@@ -694,119 +724,112 @@ void ExcitonPlotter<T>::plot_cond_slice(const int istate,
 {
     using Complex = std::complex<double>;
     ModuleBase::TITLE("ExcitonPlotter", "plot_cond_slice");
-    assert(this->nspin_x == 1);
-    if (!this->orb_)
-    {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter", "plot_cond_slice requires LCAO_Orbitals; pass orb to constructor.");
-    }
-    const bool plot_electron = type == "elec";
-    if (!plot_electron && type != "hole")
-    {
-        ModuleBase::WARNING_QUIT("ExcitonPlotter", "Unknown conditional slice type: " + type + ". Use elec or hole.");
-    }
-    const std::vector<std::vector<std::complex<double>>> coefficients = build_conditional_coefficients(istate, r_fix_in, plot_electron);
+    prepare_plot(istate, type, true);
     const SliceGeometry geom = make_slice_geometry(this->ucell, this->kv, plane, slice_pos, npoints, range);
-    const double du = (geom.u_end - geom.u_start) / (geom.nu - 1);
-    const double dv = (geom.v_end - geom.v_start) / (geom.nv - 1);
-
-    std::vector<double> phase_u(this->nk);
-    std::vector<double> phase_v(this->nk);
-    for (int ik = 0; ik < this->nk; ++ik)
+    const std::string filename =
+        this->output_dir_ + "exc_cond_" + type + "_slice_st" + std::to_string(istate + 1) + ".dat";
+    bool ok = true;
+    if (my_rank_ == 0)
     {
-        phase_u[ik] = bloch_phase_arg_axis(this->kv.kvec_d[ik], geom.u_axis, 1);
-        phase_v[ik] = bloch_phase_arg_axis(this->kv.kvec_d[ik], geom.v_axis, 1);
-    }
+        const bool plot_electron = type == "elec";
+        const std::vector<std::vector<Complex>> coefficients = build_conditional_coefficients(r_fix_in, plot_electron);
+        const double du = (geom.u_end - geom.u_start) / (geom.nu - 1);
+        const double dv = (geom.v_end - geom.v_start) / (geom.nv - 1);
 
-    const int cell_res = geom.res;
-    std::vector<double> density(geom.nu * geom.nv, 0.0);
-    std::vector<Complex> phi_bloch(this->naos);
-    std::vector<std::vector<Complex>> psi_cache(cell_res * cell_res, std::vector<Complex>(this->nk, Complex(0.0, 0.0)));
-    std::vector<bool> cache_valid(cell_res * cell_res, false);
-
-    for (int iu = 0; iu < geom.nu; ++iu)
-    {
-        const double u_frac = geom.u_start + du * iu;
-        const double u_cell = u_frac - std::floor(u_frac);
-        const int u_translation = static_cast<int>(std::floor(u_frac));
-        int uc_idx = static_cast<int>(std::round(u_cell * cell_res));
-        if (uc_idx >= cell_res)
+        std::vector<double> phase_u(this->nk);
+        std::vector<double> phase_v(this->nk);
+        for (int ik = 0; ik < this->nk; ++ik)
         {
-            uc_idx -= cell_res;
+            phase_u[ik] = bloch_phase_arg_axis(this->kv.kvec_d[ik], geom.u_axis, 1);
+            phase_v[ik] = bloch_phase_arg_axis(this->kv.kvec_d[ik], geom.v_axis, 1);
         }
 
-        for (int iv = 0; iv < geom.nv; ++iv)
+        const int cell_res = geom.res;
+        const int points = geom.nu * geom.nv;
+        const int cache_size = cell_res * cell_res;
+        std::vector<double> density(points, 0.0);
+        std::vector<Complex> phi_bloch(this->naos);
+        const std::vector<Complex> empty_cell(this->nk);
+        std::vector<std::vector<Complex>> psi_cache(cache_size, empty_cell);
+        std::vector<bool> cache_valid(cache_size, false);
+
+        for (int iu = 0; iu < geom.nu; ++iu)
         {
-            const double v_frac = geom.v_start + dv * iv;
-            const double v_cell = v_frac - std::floor(v_frac);
-            const int v_translation = static_cast<int>(std::floor(v_frac));
-            int vc_idx = static_cast<int>(std::round(v_cell * cell_res));
-            if (vc_idx >= cell_res)
+            const double u_frac = geom.u_start + du * iu;
+            const double u_cell = u_frac - std::floor(u_frac);
+            const int u_translation = static_cast<int>(std::floor(u_frac));
+            int uc_idx = static_cast<int>(std::round(u_cell * cell_res));
+            if (uc_idx >= cell_res)
             {
-                vc_idx -= cell_res;
+                uc_idx -= cell_res;
             }
 
-            const int cache_index = uc_idx * cell_res + vc_idx;
-            if (!cache_valid[cache_index])
+            for (int iv = 0; iv < geom.nv; ++iv)
             {
-                const Vec3 home_position = geom.perp_offset + geom.u_vec * u_cell + geom.v_vec * v_cell;
+                const double v_frac = geom.v_start + dv * iv;
+                const double v_cell = v_frac - std::floor(v_frac);
+                const int v_translation = static_cast<int>(std::floor(v_frac));
+                int vc_idx = static_cast<int>(std::round(v_cell * cell_res));
+                if (vc_idx >= cell_res)
+                {
+                    vc_idx -= cell_res;
+                }
+
+                const int cache_index = uc_idx * cell_res + vc_idx;
+                if (!cache_valid[cache_index])
+                {
+                    const Vec3 home_position = geom.perp_offset + geom.u_vec * u_cell + geom.v_vec * v_cell;
+                    for (int ik = 0; ik < this->nk; ++ik)
+                    {
+                        std::fill(phi_bloch.begin(), phi_bloch.end(), Complex(0.0, 0.0));
+                        this->orb_eval_.eval_phi_all_bloch(
+                            home_position, this->ucell, phi_bloch.data(), this->kv.kvec_d[ik]);
+                        Complex wfc_k(0.0, 0.0);
+                        if (plot_electron)
+                        {
+                            for (int mu = 0; mu < this->naos; ++mu)
+                            {
+                                wfc_k += coefficients[ik][mu] * phi_bloch[mu];
+                            }
+                        }
+                        else
+                        {
+                            for (int mu = 0; mu < this->naos; ++mu)
+                            {
+                                wfc_k += coefficients[ik][mu] * std::conj(phi_bloch[mu]);
+                            }
+                        }
+                        psi_cache[cache_index][ik] = wfc_k;
+                    }
+                    cache_valid[cache_index] = true;
+                }
+
+                Complex conditional_wfc(0.0, 0.0);
                 for (int ik = 0; ik < this->nk; ++ik)
                 {
-                    std::fill(phi_bloch.begin(), phi_bloch.end(), Complex(0.0, 0.0));
-                    this->orb_eval_.eval_phi_all_bloch(home_position,
-                                                       this->ucell,
-                                                       phi_bloch.data(),
-                                                       this->kv.kvec_d[ik]);
-                    Complex wfc_k(0.0, 0.0);
-                    if (plot_electron)
+                    double phase_arg = phase_u[ik] * u_translation + phase_v[ik] * v_translation;
+                    if (!plot_electron)
                     {
-                        for (int mu = 0; mu < this->naos; ++mu)
-                        {
-                            wfc_k += coefficients[ik][mu] * phi_bloch[mu];
-                        }
+                        phase_arg = -phase_arg;
                     }
-                    else
-                    {
-                        for (int mu = 0; mu < this->naos; ++mu)
-                        {
-                            wfc_k += coefficients[ik][mu] * std::conj(phi_bloch[mu]);
-                        }
-                    }
-                    psi_cache[cache_index][ik] = wfc_k;
+                    const Complex phase(std::cos(phase_arg), std::sin(phase_arg));
+                    conditional_wfc += phase * psi_cache[cache_index][ik];
                 }
-                cache_valid[cache_index] = true;
+                density[iu * geom.nv + iv] = std::norm(conditional_wfc);
             }
+        }
 
-            Complex conditional_wfc(0.0, 0.0);
-            for (int ik = 0; ik < this->nk; ++ik)
-            {
-                double phase_arg = phase_u[ik] * u_translation + phase_v[ik] * v_translation;
-                if (!plot_electron)
-                {
-                    phase_arg = -phase_arg;
-                }
-                const Complex phase(std::cos(phase_arg), std::sin(phase_arg));
-                conditional_wfc += phase * psi_cache[cache_index][ik];
-            }
-            density[iu * geom.nv + iv] = std::norm(conditional_wfc);
+        std::cout << "Bloch-sum evaluation complete (cached " << cell_res << "x" << cell_res << " home-cell positions)."
+                  << std::endl;
+        const std::string kind = "conditional_" + type;
+        ok = write_slice_data(this->ucell, geom, density, filename, istate, this->eig[istate], kind, true, r_fix_in);
+        if (ok)
+        {
+            running_log_ << "Wrote exciton slice " << filename << std::endl;
+            std::cout << "Wrote exciton slice " << filename << std::endl;
         }
     }
-
-    std::cout << "Bloch-sum evaluation complete (cached " << cell_res << "x" << cell_res << " home-cell positions)."
-              << std::endl;
-    const std::string filename
-        = this->output_dir_ + "exc_cond_" + type + "_slice_st" + std::to_string(istate + 1) + ".dat";
-    write_slice_data(this->ucell,
-                     geom,
-                     density,
-                     filename,
-                     istate,
-                     this->eig[istate],
-                     "conditional_" + type,
-                     true,
-                     r_fix_in);
-    std::cout << "Conditional density slice written to " << filename << " (" << geom.nu << "x" << geom.nv << ", range "
-              << "[" << geom.u_start_cells << ", " << geom.u_end_cells << "] x [" << geom.v_start_cells << ", "
-              << geom.v_end_cells << "], " << geom.res << " pts/cell)" << std::endl;
+    check_slice_write(ok, filename);
 }
 
 template class ExcitonPlotter<double>;

@@ -1,7 +1,263 @@
 #include "nonlocal_maths.h"
 
+#include "source_base/constants.h"
+#include "source_base/tool_quit.h"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
 namespace hamilt
 {
+
+namespace
+{
+
+struct SolidHarmonicTables
+{
+    std::size_t num_l = 0;
+    std::vector<double> norm0;
+    std::vector<double> normm;
+    std::vector<double> diag_pi;
+    std::vector<double> sub_coeff;
+    std::vector<double> a_coeff;
+    std::vector<double> b_coeff;
+};
+
+struct SolidHarmonicPoint
+{
+    int ig = 0;
+    int ngy = 0;
+    double inv_r = 0.0;
+    double u_ipol = 0.0;
+    double c_cur = 1.0;
+    double s_cur = 0.0;
+    double dc = 0.0;
+    double ds = 0.0;
+};
+
+int resolve_lmax_from_nylm(const int nylm)
+{
+    const double nylm_double = static_cast<double>(nylm);
+    const double root = std::sqrt(nylm_double);
+    const double rounded = root + 0.5;
+    const int lmax = static_cast<int>(std::floor(rounded)) - 1;
+    const std::int64_t dim = static_cast<std::int64_t>(lmax) + 1;
+    const std::int64_t nylm64 = static_cast<std::int64_t>(nylm);
+    if (lmax < 0 || dim * dim != nylm64)
+    {
+        ModuleBase::WARNING_QUIT("Nonlocal_maths::dylmr2", "nylm must be a positive perfect square (lmax + 1)^2.");
+    }
+    return lmax;
+}
+
+SolidHarmonicTables build_solid_harmonic_tables(const int lmax)
+{
+    SolidHarmonicTables tables;
+    const std::size_t num_l = static_cast<std::size_t>(lmax + 1);
+    const std::size_t coeff_size = num_l * num_l;
+    tables.num_l = num_l;
+    tables.norm0.assign(num_l, 0.0);
+    tables.normm.assign(num_l, 0.0);
+    tables.diag_pi.assign(num_l, 0.0);
+    tables.sub_coeff.assign(num_l, 0.0);
+    tables.a_coeff.assign(coeff_size, 0.0);
+    tables.b_coeff.assign(coeff_size, 0.0);
+
+    for (int l = 0; l <= lmax; ++l)
+    {
+        const std::size_t idx = static_cast<std::size_t>(l);
+        const double two_l_plus_1 = static_cast<double>(2 * l + 1);
+        const double ratio0 = two_l_plus_1 / ModuleBase::FOUR_PI;
+        const double ratiom = two_l_plus_1 / ModuleBase::TWO_PI;
+        tables.norm0[idx] = std::sqrt(ratio0);
+        tables.normm[idx] = std::sqrt(ratiom);
+        tables.sub_coeff[idx] = std::sqrt(two_l_plus_1);
+    }
+
+    tables.diag_pi[0] = 1.0;
+    for (int m = 1; m <= lmax; ++m)
+    {
+        const std::size_t cur = static_cast<std::size_t>(m);
+        const std::size_t prev = cur - 1;
+        const double ratio = static_cast<double>(2 * m - 1) / static_cast<double>(2 * m);
+        tables.diag_pi[cur] = -std::sqrt(ratio) * tables.diag_pi[prev];
+    }
+
+    for (int m = 0; m <= lmax; ++m)
+    {
+        for (int l = m + 2; l <= lmax; ++l)
+        {
+            const std::size_t pos = static_cast<std::size_t>(l) * num_l + static_cast<std::size_t>(m);
+            const double denom = static_cast<double>((l - m) * (l + m));
+            const double num_b = static_cast<double>((l - m - 1) * (l + m - 1));
+            const double b_ratio = num_b / denom;
+            tables.a_coeff[pos] = static_cast<double>(2 * l - 1) / std::sqrt(denom);
+            tables.b_coeff[pos] = std::sqrt(b_ratio);
+        }
+    }
+
+    return tables;
+}
+
+void advance_azimuthal_harmonics(
+    const int m,
+    const int ipol,
+    const double ux,
+    const double uy,
+    SolidHarmonicPoint &pt)
+{
+    const double c_prev = pt.c_cur;
+    const double s_prev = pt.s_cur;
+    pt.c_cur = ux * c_prev - uy * s_prev;
+    pt.s_cur = uy * c_prev + ux * s_prev;
+
+    const double m_double = static_cast<double>(m);
+    if (ipol == 0)
+    {
+        pt.dc = m_double * c_prev;
+        pt.ds = m_double * s_prev;
+    }
+    else if (ipol == 1)
+    {
+        pt.dc = -m_double * s_prev;
+        pt.ds = m_double * c_prev;
+    }
+    else
+    {
+        pt.dc = 0.0;
+        pt.ds = 0.0;
+    }
+}
+
+template <typename FPTYPE>
+void store_solid_harmonic_derivative(
+    const int l,
+    const int m,
+    const double pi_val,
+    const double dpi_val,
+    const SolidHarmonicTables &tables,
+    const SolidHarmonicPoint &pt,
+    FPTYPE *dylm)
+{
+    const std::size_t stride = static_cast<std::size_t>(pt.ngy);
+    const std::size_t col = static_cast<std::size_t>(pt.ig);
+    const std::size_t l_idx = static_cast<std::size_t>(l);
+    const double l_double = static_cast<double>(l);
+    const std::size_t base_lm = static_cast<std::size_t>(l * l);
+
+    if (m == 0)
+    {
+        const double norm0_l = tables.norm0[l_idx];
+        const double y_val = norm0_l * pi_val;
+        const double dr_val = norm0_l * dpi_val;
+        const double dy_val = pt.inv_r * (dr_val - l_double * pt.u_ipol * y_val);
+        dylm[base_lm * stride + col] = static_cast<FPTYPE>(dy_val);
+        return;
+    }
+
+    const double normm_l = tables.normm[l_idx];
+    const std::size_t lm_cos = base_lm + static_cast<std::size_t>(2 * m - 1);
+    const std::size_t lm_sin = lm_cos + 1;
+
+    const double y_cos = normm_l * pi_val * pt.c_cur;
+    const double dr_cos = normm_l * (dpi_val * pt.c_cur + pi_val * pt.dc);
+    const double dy_cos = pt.inv_r * (dr_cos - l_double * pt.u_ipol * y_cos);
+    dylm[lm_cos * stride + col] = static_cast<FPTYPE>(dy_cos);
+
+    const double y_sin = normm_l * pi_val * pt.s_cur;
+    const double dr_sin = normm_l * (dpi_val * pt.s_cur + pi_val * pt.ds);
+    const double dy_sin = pt.inv_r * (dr_sin - l_double * pt.u_ipol * y_sin);
+    dylm[lm_sin * stride + col] = static_cast<FPTYPE>(dy_sin);
+}
+
+template <typename FPTYPE>
+void eval_dylmr2_at_point(
+    const int ig,
+    const int ngy,
+    const int lmax,
+    const int ipol,
+    const SolidHarmonicTables &tables,
+    const FPTYPE *gk,
+    FPTYPE *dylm)
+{
+    const double zero_norm_threshold = 1.0e-9;
+    const std::size_t g_base = static_cast<std::size_t>(ig) * 3;
+    const double gx = static_cast<double>(gk[g_base]);
+    const double gy = static_cast<double>(gk[g_base + 1]);
+    const double gz = static_cast<double>(gk[g_base + 2]);
+    const double norm2 = gx * gx + gy * gy + gz * gz;
+    const double norm = std::sqrt(norm2);
+
+    if (norm <= zero_norm_threshold)
+    {
+        const std::size_t stride = static_cast<std::size_t>(ngy);
+        const std::size_t col = static_cast<std::size_t>(ig);
+        const int nylm = (lmax + 1) * (lmax + 1);
+        for (int lm = 0; lm < nylm; ++lm)
+        {
+            const std::size_t row = static_cast<std::size_t>(lm);
+            dylm[row * stride + col] = static_cast<FPTYPE>(0.0);
+        }
+        return;
+    }
+
+    const double inv_r = 1.0 / norm;
+    const double ux = gx * inv_r;
+    const double uy = gy * inv_r;
+    const double uz = gz * inv_r;
+    const double u_vec[3] = {ux, uy, uz};
+    const double dz_mask = (ipol == 2) ? 1.0 : 0.0;
+
+    SolidHarmonicPoint pt;
+    pt.ig = ig;
+    pt.ngy = ngy;
+    pt.inv_r = inv_r;
+    pt.u_ipol = u_vec[ipol];
+
+    for (int m = 0; m <= lmax; ++m)
+    {
+        if (m > 0)
+        {
+            advance_azimuthal_harmonics(m, ipol, ux, uy, pt);
+        }
+
+        const std::size_t m_idx = static_cast<std::size_t>(m);
+        double pi_prev2 = tables.diag_pi[m_idx];
+        double dpi_prev2 = 0.0;
+        store_solid_harmonic_derivative(m, m, pi_prev2, dpi_prev2, tables, pt, dylm);
+
+        if (m + 1 > lmax)
+        {
+            continue;
+        }
+
+        const int l1 = m + 1;
+        double pi_prev1 = tables.sub_coeff[m_idx] * uz * pi_prev2;
+        double dpi_prev1 = dz_mask * tables.sub_coeff[m_idx] * pi_prev2;
+        store_solid_harmonic_derivative(l1, m, pi_prev1, dpi_prev1, tables, pt, dylm);
+
+        for (int l = m + 2; l <= lmax; ++l)
+        {
+            const std::size_t pos = static_cast<std::size_t>(l) * tables.num_l + m_idx;
+            const double a_lm = tables.a_coeff[pos];
+            const double b_lm = tables.b_coeff[pos];
+            const double pi_cur = a_lm * uz * pi_prev1 - b_lm * pi_prev2;
+            const double dpi_cur =
+                a_lm * (dz_mask * pi_prev1 + uz * dpi_prev1) - b_lm * (2.0 * pt.u_ipol * pi_prev2 + dpi_prev2);
+
+            store_solid_harmonic_derivative(l, m, pi_cur, dpi_cur, tables, pt, dylm);
+
+            pi_prev2 = pi_prev1;
+            pi_prev1 = pi_cur;
+            dpi_prev2 = dpi_prev1;
+            dpi_prev1 = dpi_cur;
+        }
+    }
+}
+
+} // namespace
 
 template <typename FPTYPE, typename Device>
 Nonlocal_maths<FPTYPE, Device>::Nonlocal_maths(const pseudopot_cell_vnl *nlpp_in, const UnitCell *ucell_in)
@@ -76,7 +332,7 @@ void Nonlocal_maths<FPTYPE, Device>::cal_ylm(
     return;
 }
 
-// this function calculate the numerical derivate of the spherical harmonic functions respect to the G vector...
+// Compute the Cartesian derivatives of real spherical harmonics with respect to the G vector.
 // maybe called eval_dylmdq_cpu2gpu?
 template <typename FPTYPE, typename Device>
 void Nonlocal_maths<FPTYPE, Device>::cal_ylm_deri(
@@ -300,121 +556,31 @@ void Nonlocal_maths<FPTYPE, Device>::dylmr2(
     FPTYPE *dylm,
     const int ipol)
 {
-    // A 1e-6 finite difference loses significant digits when evaluated in float.
-    // Keep the difference in double, then store the derivative in the requested type.
-    if (sizeof(FPTYPE) < sizeof(double))
+    if (ngy <= 0 || nylm <= 0)
     {
-        const std::vector<double> q(gk, gk + 3 * ngy);
-        std::vector<double> derivative(nylm * ngy);
-        Nonlocal_maths<double, Device>::dylmr2(nylm, ngy, q.data(), derivative.data(), ipol);
-        for (int i = 0; i < nylm * ngy; ++i)
-        {
-            dylm[i] = static_cast<FPTYPE>(derivative[i]);
-        }
         return;
     }
-    //-----------------------------------------------------------------------
-    //
-    //     compute \partial Y_lm(G) \over \partial (G)_ipol
-    //     using simple numerical derivation (SdG)
-    //     The spherical harmonics are calculated in ylmr2
-    //
-    // int nylm, ngy, ipol;
-    // number of spherical harmonics
-    // the number of g vectors to compute
-    // desired polarization
-    // FPTYPE g (3, ngy), gg (ngy), dylm (ngy, nylm)
-    // the coordinates of g vectors
-    // the moduli of g vectors
-    // the spherical harmonics
-    // the spherical harmonics derivatives
-    //
-    const FPTYPE delta = 1e-6;
-    const FPTYPE small = 1e-15;
+    if (ipol < 0 || ipol >= 3)
+    {
+        ModuleBase::WARNING_QUIT("Nonlocal_maths::dylmr2", "ipol must be 0, 1, or 2.");
+    }
 
-    ModuleBase::matrix ylmaux;
-    // dg is the finite increment for numerical derivation:
-    // dg = delta |G| = delta * sqrt(gg)
-    // dgi= 1 /(delta * sqrt(gg))
-    // gx = g +/- dg
-
-    std::vector<FPTYPE> gx(ngy * 3);
-
-    std::vector<FPTYPE> dg(ngy);
-    std::vector<FPTYPE> dgi(ngy);
-
-    ylmaux.create(nylm, ngy);
-
-    ModuleBase::GlobalFunc::ZEROS(dylm, nylm * ngy);
-    ylmaux.zero_out();
+    // Analytic Cartesian derivative of real spherical harmonics Y_lm(g / |g|)
+    // via regular solid harmonics R_lm(g) = |g|^l Y_lm(g / |g|):
+    //   dY_lm / dg_a = (1 / |g|) * (dR_lm / du_a|_{u = g/|g|} - l * u_a * Y_lm(u))
+    // Evaluating the scaled solid Legendre recurrence and harmonic (x + i y)^m
+    // polynomials directly in Cartesian coordinates avoids spherical-coordinate
+    // pole singularities along the z-axis and finite-difference truncation error.
+    const int lmax = resolve_lmax_from_nylm(nylm);
+    const SolidHarmonicTables tables = build_solid_harmonic_tables(lmax);
 
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
-    for (int ig = 0; ig < 3 * ngy; ig++)
+    for (int ig = 0; ig < ngy; ++ig)
     {
-        gx[ig] = gk[ig];
+        eval_dylmr2_at_point(ig, ngy, lmax, ipol, tables, gk, dylm);
     }
-    //$OMP PARALLEL DO DEFAULT(SHARED) PRIVATE(ig)
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif
-    for (int ig = 0; ig < ngy; ig++)
-    {
-        const int igx = ig * 3, igy = ig * 3 + 1, igz = ig * 3 + 2;
-        FPTYPE norm2 = gx[igx] * gx[igx] + gx[igy] * gx[igy] + gx[igz] * gx[igz];
-        dg[ig] = delta * sqrt(norm2);
-        if (dg[ig] > small)
-        {
-            dgi[ig] = 1.0 / dg[ig];
-        }
-        else
-        {
-            dgi[ig] = 0.0;
-        }
-    }
-    //$OMP END PARALLEL DO
-
-    //$OMP PARALLEL DO DEFAULT(SHARED) PRIVATE(ig)
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif
-    for (int ig = 0; ig < ngy; ig++)
-    {
-        const int index = ig * 3 + ipol;
-        gx[index] = gk[index] + dg[ig];
-    }
-    //$OMP END PARALLEL DO
-
-    base_device::DEVICE_CPU *cpu = {};
-    ModuleBase::YlmReal::Ylm_Real(cpu, nylm, ngy, gx.data(), dylm);
-    //$OMP PARALLEL DO DEFAULT(SHARED) PRIVATE(ig)
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif
-    for (int ig = 0; ig < ngy; ig++)
-    {
-        const int index = ig * 3 + ipol;
-        gx[index] = gk[index] - dg[ig];
-    }
-    //$OMP END PARALLEL DO
-
-    ModuleBase::YlmReal::Ylm_Real(cpu, nylm, ngy, gx.data(), ylmaux.c);
-
-    //  zaxpy ( - 1.0, ylmaux, 1, dylm, 1);
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2)
-#endif
-    for (int lm = 0; lm < nylm; lm++)
-    {
-        for (int ig = 0; ig < ngy; ig++)
-        {
-            dylm[lm * ngy + ig] -= ylmaux(lm, ig);
-            dylm[lm * ngy + ig] *= 0.5 * dgi[ig];
-        }
-    }
-
-    return;
 }
 
 template <typename FPTYPE, typename Device>

@@ -266,13 +266,13 @@ inline void Nonlocal<OperatorLCAO<std::complex<double>, std::complex<double>>>::
                     nlm_tmp[is*3+2] += nlm1[p1 + length * 3] * nlm2[p2] * (*tmp_d);
                 }
             }
-            // calculate the force, transfer nlm_tmp to pauli matrix
+            // Contract the full spinor block as Re sum_ij conj(P_ij(R)) dV_ij(R).
             for(int i = 0; i < 3; i++)
             {
-                double tmp = (dm_pointer[step_trace[0]] * nlm_tmp[i] 
-                        + dm_pointer[step_trace[1]] * nlm_tmp[i+3]
-                        + dm_pointer[step_trace[2]] * nlm_tmp[i+6]
-                        + dm_pointer[step_trace[3]] * nlm_tmp[i+9]).real();
+                double tmp = (std::conj(dm_pointer[step_trace[0]]) * nlm_tmp[i]
+                        + std::conj(dm_pointer[step_trace[1]]) * nlm_tmp[i+3]
+                        + std::conj(dm_pointer[step_trace[2]]) * nlm_tmp[i+6]
+                        + std::conj(dm_pointer[step_trace[3]]) * nlm_tmp[i+9]).real();
                 force1[i] += tmp;
                 force2[i] -= tmp;
             }
@@ -336,13 +336,13 @@ inline void Nonlocal<OperatorLCAO<std::complex<double>, std::complex<double>>>::
                     nlm_tmp[is*6+5] += (nlm1[p1 + length * 3] * dis1.z * nlm2[p2] + nlm1[p1] * nlm2[p2 + length * 3] * dis2.z) * (*tmp_d);
                 }
             }
-            // calculate the force, transfer nlm_tmp to pauli matrix
+            // Contract the full spinor block as Re sum_ij conj(P_ij(R)) dV_ij(R).
             for(int i = 0; i < 6; i++)
             {
-                stress[i] += (dm_pointer[step_trace[0]] * nlm_tmp[i] 
-                        + dm_pointer[step_trace[1]] * nlm_tmp[i+6]
-                        + dm_pointer[step_trace[2]] * nlm_tmp[i+12]
-                        + dm_pointer[step_trace[3]] * nlm_tmp[i+18]).real();
+                stress[i] += (std::conj(dm_pointer[step_trace[0]]) * nlm_tmp[i]
+                        + std::conj(dm_pointer[step_trace[1]]) * nlm_tmp[i+6]
+                        + std::conj(dm_pointer[step_trace[2]]) * nlm_tmp[i+12]
+                        + std::conj(dm_pointer[step_trace[3]]) * nlm_tmp[i+18]).real();
             }
             dm_pointer += npol;
         }
