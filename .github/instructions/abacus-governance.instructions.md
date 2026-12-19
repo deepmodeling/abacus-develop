@@ -38,11 +38,13 @@ Apply these instructions when reviewing or changing ABACUS code:
 - Flag new `auto` type-deduction usages in C++ variable, loop, or return-type
   declarations as a blocker-level governance issue (enforced by the governance
   checker); require explicit types instead.
-- Flag added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files exceeding 500
-  lines as a blocker-level governance issue (enforced by the governance
-  checker; documentation, scripts, and deleted files are exempt). Recommend
-  splitting oversized files or requesting a Governance Exception when splitting
-  a legacy file is out of scope.
+- Flag newly added `.cpp`, `.h`, `.hpp`, and `.cu` files exceeding 500 lines,
+  existing files crossing 500 lines, and net line-count growth in legacy
+  oversized files as a blocker-level governance issue (enforced by the
+  governance checker as a ratchet; non-growing legacy edits warn, while
+  shrinking edits, deletions, documentation, scripts, and other file extensions
+  are exempt). Recommend splitting oversized files or requesting a Governance
+  Exception when growth is unavoidable.
 - Ask for focused tests or explicit test rationale for feature changes, bug
   fixes, INPUT behavior changes, heterogeneous kernels, and core-module
   refactors.

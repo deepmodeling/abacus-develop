@@ -1209,6 +1209,14 @@ class AgentGovernanceCheckTest(unittest.TestCase):
             ("source/source_base/demo.hpp", "inline auto compute(int n) -> int { return n; }\n"),
             ("source/source_base/kernels/demo.cu", "__global__ void k() { auto i = 0; (void)i; }\n"),
             ("source/source_base/sep.cpp", "int f() { int n = 1'000; auto y = n; return y; }\n"),
+            (
+                "source/source_base/sep_variants.cpp",
+                "int f() { int a = 0xdead'beef; int b = 0b1010'0101; double c = .5'0 + 1.0e+1'0; auto y = a + b + c; return y != 0; }\n",
+            ),
+            ("source/source_base/prefixed_char_l0.cpp", "int f() {\n    wchar_t w = L'0';\n    auto x = w;\n    return x != 0;\n}\n"),
+            ("source/source_base/prefixed_char_u8.cpp", "int f() {\n    char c = u8'0';\n    auto x = c;\n    return x != 0;\n}\n"),
+            ("source/source_base/case_char.cpp", "int f(char c) {\n    switch (c) { case'0': break; }\n    auto x = c;\n    return x != 0;\n}\n"),
+            ("source/source_base/preproc_apos.cpp", "#warning don't rely on default behavior\nint f() {\n    auto x = 1;\n    return x;\n}\n"),
             ("source/source_base/str.cpp", 'int f() { const char* s = "/*"; auto z = s; return z != 0; }\n'),
             ("source/source_base/blk.cpp", "int f() { /* comment */ auto v = 0; return v; }\n"),
         )
@@ -1239,7 +1247,13 @@ class AgentGovernanceCheckTest(unittest.TestCase):
             ')END";\n'
             "    int auto_count = 0;\n"
             "    int my_auto = 1;\n"
-            "    return auto_count + my_auto + (mode != help);\n"
+            "    wchar_t w = L'a'; // don't use auto\n"
+            "    char16_t u16 = u'a'; // don't use auto\n"
+            "    char32_t u32 = U'f'; // don't use auto\n"
+            "    char c8 = u8'0'; // don't use auto\n"
+            "    switch (c8) { case'0': break; } // don't use auto\n"
+            "#warning don't use auto here\n"
+            "    return auto_count + my_auto + (mode != help) + (w != 0) + (u16 != 0) + (u32 != 0);\n"
             "}\n",
         )
         self.write("source/source_base/CMakeLists.txt", "add_library(clean clean.cpp)\n")
@@ -1316,14 +1330,16 @@ class AgentGovernanceCheckTest(unittest.TestCase):
         self.write("source/source_base/demo.cpp", "int f() { auto x = 1; return x; }\n")
         self.write("source/source_base/CMakeLists.txt", "add_library(demo demo.cpp)\n")
         head = self.commit_change()
-        event = self.write_exception_event(
-            "Explicit types (no auto)", ["governance-exception-approved"]
-        )
+        for rule_name in ("Explicit types (no auto)", "Explicit types (no `auto`)"):
+            with self.subTest(rule_name=rule_name):
+                event = self.write_exception_event(
+                    rule_name, ["governance-exception-approved"]
+                )
 
-        result = self.run_checker("--base", self.base, "--head", head, "--event-path", str(event))
+                result = self.run_checker("--base", self.base, "--head", head, "--event-path", str(event))
 
-        self.assert_warns_with_success(result, "Explicit types (no auto)")
-        self.assertIn("Downgraded from error by the approved governance exception", result.stdout)
+                self.assert_warns_with_success(result, "Explicit types (no auto)")
+                self.assertIn("Downgraded from error by the approved governance exception", result.stdout)
 
     def test_blocks_added_source_files_exceeding_500_lines(self):
         content_501 = "int placeholder();\n" * 501
@@ -1363,19 +1379,52 @@ class AgentGovernanceCheckTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.git("reset", "--hard", self.base)
 
-    def test_blocks_modified_source_file_exceeding_500_lines_and_allows_shrinking_or_deletion(self):
+    def test_file_length_ratchet_for_legacy_crossing_growing_shrinking_and_deletion(self):
         path = "source/source_base/legacy_big.cpp"
+        small_path = "source/source_base/small.cpp"
         base = self.commit_baseline(
             {
                 path: "int placeholder();\n" * 520,
-                "source/source_base/CMakeLists.txt": "add_library(legacy_big legacy_big.cpp)\n",
+                small_path: "int placeholder();\n" * 490,
+                "source/source_base/CMakeLists.txt": "add_library(legacy_big legacy_big.cpp small.cpp)\n",
             }
         )
-        # Modifying while still > 500 lines blocks.
-        self.write(path, "int placeholder();\n" * 505)
+        # Existing <= 500-line file crossing 500 blocks.
+        self.write(small_path, "int placeholder();\n" * 505)
         head = self.commit_change()
         result = self.run_checker("--base", base, "--head", head)
         self.assert_blocked_by(result, "Source file length limit")
+        self.git("reset", "--hard", base)
+
+        # Legacy > 500-line file with net growth blocks.
+        self.write(path, "int placeholder();\n" * 525)
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assert_blocked_by(result, "Source file length limit")
+        self.git("reset", "--hard", base)
+
+        # Legacy > 500-line file with same line count warns (does not block).
+        self.write(path, "int updated();\n" + "int placeholder();\n" * 519)
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assert_warns_with_success(result, "Source file length limit")
+        self.git("reset", "--hard", base)
+
+        # Legacy > 500-line file shrinking (even while still > 500) passes cleanly.
+        self.write(path, "int placeholder();\n" * 505)
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assertNotIn("Source file length limit", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.git("reset", "--hard", base)
+
+        # Renaming a legacy > 500-line file without growing warns instead of blocking as new.
+        renamed = "source/source_base/legacy_big_renamed.cpp"
+        self.git("mv", path, renamed)
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assert_warns_with_success(result, "Source file length limit")
+        self.git("reset", "--hard", base)
 
         # Shrinking to <= 500 lines passes.
         self.write(path, "int placeholder();\n" * 500)
@@ -1383,6 +1432,7 @@ class AgentGovernanceCheckTest(unittest.TestCase):
         result = self.run_checker("--base", base, "--head", head)
         self.assertNotIn("Source file length limit", result.stdout)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.git("reset", "--hard", base)
 
         # Deleting a > 500-line file passes.
         (self.repo / path).unlink()
@@ -1428,6 +1478,29 @@ class AgentGovernanceCheckTest(unittest.TestCase):
         self.write(path, "int placeholder();\n" * 501)
         self.git("add", path)
         self.write(path, "int placeholder();\n" * 400)
+
+        result = self.run_checker("--staged")
+
+        self.assert_blocked_by(result, "Source file length limit")
+
+    def test_staged_mode_allows_shrinking_legacy_oversized_file(self):
+        path = "source/source_base/staged_legacy.cpp"
+        self.commit_baseline(
+            {
+                path: "int placeholder();\n" * 520,
+                "source/source_base/CMakeLists.txt": "add_library(staged_legacy staged_legacy.cpp)\n",
+            }
+        )
+        self.write(path, "int placeholder();\n" * 510)
+        self.git("add", path)
+
+        result = self.run_checker("--staged")
+
+        self.assertNotIn("Source file length limit", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        self.write(path, "int placeholder();\n" * 525)
+        self.git("add", path)
 
         result = self.run_checker("--staged")
 

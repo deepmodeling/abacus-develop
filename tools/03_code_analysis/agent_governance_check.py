@@ -110,9 +110,10 @@ def repo_root() -> Path:
     return Path(result.stdout.strip())
 
 
-def parse_name_status(output: str) -> Tuple[Dict[str, str], List[str]]:
+def parse_name_status_details(output: str) -> Tuple[Dict[str, str], List[str], Dict[str, str]]:
     statuses: Dict[str, str] = {}
     changed: List[str] = []
+    rename_sources: Dict[str, str] = {}
     for raw in output.splitlines():
         if not raw:
             continue
@@ -121,17 +122,32 @@ def parse_name_status(output: str) -> Tuple[Dict[str, str], List[str]]:
         path = parts[-1]
         statuses[path] = status
         changed.append(path)
+        if status.startswith("R") and len(parts) >= 3:
+            rename_sources[path] = parts[1]
+    return statuses, changed, rename_sources
+
+
+def parse_name_status(output: str) -> Tuple[Dict[str, str], List[str]]:
+    statuses, changed, _ = parse_name_status_details(output)
     return statuses, changed
 
 
-def changed_paths(root: Path, args: argparse.Namespace) -> Tuple[Dict[str, str], List[str]]:
+def changed_paths_details(
+    root: Path,
+    args: argparse.Namespace,
+) -> Tuple[Dict[str, str], List[str], Dict[str, str]]:
     if args.staged:
         output = git(["diff", "--cached", "--name-status"], root).stdout
     elif args.base and args.head:
         output = git(["diff", "--name-status", args.base, args.head], root).stdout
     else:
         output = ""
-    return parse_name_status(output)
+    return parse_name_status_details(output)
+
+
+def changed_paths(root: Path, args: argparse.Namespace) -> Tuple[Dict[str, str], List[str]]:
+    statuses, changed, _ = changed_paths_details(root, args)
+    return statuses, changed
 
 
 def parse_changed_lines(diff_text: str) -> Tuple[List[DiffLine], List[DiffLine]]:
@@ -205,6 +221,24 @@ def read_changed_file_bytes(root: Path, path: str, args: argparse.Namespace) -> 
         return handle.read()
 
 
+def read_base_file_bytes(root: Path, path: str, args: argparse.Namespace) -> Optional[bytes]:
+    if args.staged:
+        ref = "HEAD"
+    elif args.base:
+        ref = args.base
+    else:
+        return None
+    result = subprocess.run(
+        ["git", "show", f"{ref}:{path}"],
+        cwd=str(root),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode == 0:
+        return result.stdout
+    return None
+
+
 def is_text_path(path: str) -> bool:
     suffix = Path(path).suffix.lower()
     if suffix in WINDOWS_SCRIPT_EXTENSIONS:
@@ -268,7 +302,7 @@ PRAGMA_ONCE_RE = re.compile(r"^\s*#\s*pragma\s+once\b")
 AUTO_KEYWORD_RE = re.compile(r"\bauto\b")
 CPP_PREPROC_SKIP_RE = re.compile(r"^\s*#\s*(?:include|error|warning|pragma)\b")
 CPP_RAW_STRING_OPEN_RE = re.compile(r'R"([^ ()\\\t\r\n]{0,16})\(')
-CPP_DIGIT_SEP_CHARS = frozenset("0123456789abcdefABCDEFuUlLbBxXoO.")
+CPP_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 
 def is_global_dependency_check_path(path: str) -> bool:
@@ -429,9 +463,20 @@ def _is_cpp_raw_string_start(content: str, index: int) -> bool:
 
 
 def _is_cpp_digit_separator(content: str, index: int) -> bool:
+    """Return True only when `'` at `index` is a C++14+ numeric digit separator."""
     if index <= 0 or index + 1 >= len(content):
         return False
-    return content[index - 1] in CPP_DIGIT_SEP_CHARS and content[index + 1] in CPP_DIGIT_SEP_CHARS
+    if content[index - 1] not in CPP_HEX_DIGITS or content[index + 1] not in CPP_HEX_DIGITS:
+        return False
+    j = index - 1
+    while j >= 0 and (_is_cpp_ident_char(content[j]) or content[j] in {"'", "."}):
+        j -= 1
+    start = j + 1
+    if content[start].isdigit():
+        return True
+    if content[start] == "." and start + 1 < index and content[start + 1].isdigit():
+        return True
+    return False
 
 
 def strip_cpp_comments_and_strings(content: str) -> str:
@@ -486,7 +531,11 @@ def strip_cpp_comments_and_strings(content: str) -> str:
                     out.append(" ")
                     i += 1
                     break
-                out.append("\n" if c == "\n" else " ")
+                if c == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                out.append(" ")
                 i += 1
             continue
         if ch == "'" and not _is_cpp_digit_separator(content, i):
@@ -503,7 +552,11 @@ def strip_cpp_comments_and_strings(content: str) -> str:
                     out.append(" ")
                     i += 1
                     break
-                out.append("\n" if c == "\n" else " ")
+                if c == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                out.append(" ")
                 i += 1
             continue
         out.append(ch)
@@ -558,18 +611,34 @@ def check_file_length(
     root: Path,
     paths: Iterable[str],
     statuses: Dict[str, str],
+    rename_sources: Dict[str, str],
     args: argparse.Namespace,
 ) -> None:
-    """Block added or modified .cpp, .h, .hpp, and .cu files exceeding 500 lines."""
+    """Enforce a 500-line ratchet on added or modified .cpp, .h, .hpp, and .cu files.
+
+    Blocks newly added/copied files exceeding 500 lines, existing files crossing
+    500 lines, and net line-count growth in legacy files already exceeding 500
+    lines. Non-growing edits to legacy oversized files warn; shrinking edits and
+    deletions are allowed.
+    """
     for path in paths:
-        if statuses.get(path, "").startswith("D") or not is_file_length_check_path(path):
+        status = statuses.get(path, "")
+        if status.startswith("D") or not is_file_length_check_path(path):
             continue
         try:
             content = read_changed_file_bytes(root, path, args)
         except OSError:
             continue
         line_count = len(content.splitlines())
-        if line_count > MAX_SOURCE_FILE_LINES:
+        if line_count <= MAX_SOURCE_FILE_LINES:
+            continue
+        base_line_count: Optional[int] = None
+        if not status.startswith("A") and not status.startswith("C"):
+            base_path = rename_sources.get(path, path)
+            base_content = read_base_file_bytes(root, base_path, args)
+            if base_content is not None:
+                base_line_count = len(base_content.splitlines())
+        if base_line_count is None:
             add_finding(
                 findings,
                 "Source file length limit",
@@ -577,13 +646,60 @@ def check_file_length(
                 path,
                 None,
                 (
-                    f"Changed source file has {line_count} lines, exceeding the "
+                    f"Added source file has {line_count} lines, exceeding the "
                     f"{MAX_SOURCE_FILE_LINES}-line limit."
                 ),
                 (
                     f"Split the file into smaller files of at most {MAX_SOURCE_FILE_LINES} "
-                    "lines, or request a maintainer-approved Governance Exception if "
-                    "splitting a legacy file is out of scope for this PR."
+                    "lines, or request a maintainer-approved Governance Exception."
+                ),
+            )
+        elif base_line_count <= MAX_SOURCE_FILE_LINES:
+            add_finding(
+                findings,
+                "Source file length limit",
+                BLOCK,
+                path,
+                None,
+                (
+                    f"Modified source file grew from {base_line_count} to {line_count} lines, "
+                    f"exceeding the {MAX_SOURCE_FILE_LINES}-line limit."
+                ),
+                (
+                    f"Keep the file at or below {MAX_SOURCE_FILE_LINES} lines by splitting "
+                    "logic into focused modules, or request a maintainer-approved Governance Exception."
+                ),
+            )
+        elif line_count > base_line_count:
+            add_finding(
+                findings,
+                "Source file length limit",
+                BLOCK,
+                path,
+                None,
+                (
+                    f"Legacy oversized source file grew from {base_line_count} to {line_count} "
+                    f"lines (limit: {MAX_SOURCE_FILE_LINES})."
+                ),
+                (
+                    "Extract new logic into a separate file or trim existing lines so the file "
+                    "does not grow, or request a maintainer-approved Governance Exception."
+                ),
+            )
+        elif line_count == base_line_count:
+            add_finding(
+                findings,
+                "Source file length limit",
+                WARN,
+                path,
+                None,
+                (
+                    f"Legacy oversized source file remains at {line_count} lines "
+                    f"(limit: {MAX_SOURCE_FILE_LINES}) with no net line growth."
+                ),
+                (
+                    f"Consider splitting the file toward the {MAX_SOURCE_FILE_LINES}-line target "
+                    "in a follow-up refactor."
                 ),
             )
 
@@ -1403,11 +1519,11 @@ def apply_governance_exception(
             f"A maintainer approves the exception by applying the `{EXCEPTION_APPROVED_LABEL}` label.",
         )
         return
-    excepted_rules = fields["rule"].lower()
+    excepted_rules = fields["rule"].replace("`", "").lower()
     for finding in findings:
         if finding.severity != BLOCK or not finding.allow_exception:
             continue
-        if finding.rule.lower() not in excepted_rules:
+        if finding.rule.replace("`", "").lower() not in excepted_rules:
             continue
         finding.severity = WARN
         finding.reason += " Downgraded from error by the approved governance exception."
@@ -1415,7 +1531,7 @@ def apply_governance_exception(
 
 def collect_findings(root: Path, args: argparse.Namespace) -> List[Finding]:
     findings: List[Finding] = []
-    statuses, changed = changed_paths(root, args)
+    statuses, changed, rename_sources = changed_paths_details(root, args)
     lines, removed_lines = changed_lines(root, args)
     body = read_pr_body(args.event_path)
     labels = read_pr_labels(args.event_path)
@@ -1426,7 +1542,7 @@ def collect_findings(root: Path, args: argparse.Namespace) -> List[Finding]:
     check_access_hacks(findings, lines, removed_lines)
     check_pragma_once(findings, lines)
     check_no_auto(findings, root, args, lines)
-    check_file_length(findings, root, changed, statuses, args)
+    check_file_length(findings, root, changed, statuses, rename_sources, args)
     check_default_parameters(findings, lines)
     check_hpp_warnings(findings, statuses, lines)
     check_header_include_warnings(findings, lines)
