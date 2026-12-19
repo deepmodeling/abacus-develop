@@ -301,6 +301,7 @@ struct Input_para
                                                   ///< descriptors and labels, default is 0, which means no output until convergence
     int deepks_out_freq_exx = 0;                  ///< (need libnpy and libtorch) EXX outer-loop label frequency
     bool deepks_pair = false; ///< (need libnpy and libtorch) same-density paired labels, requires deepks_out_labels=1
+    bool deepks_pair_fixed_dm = false; ///< (need libnpy and libtorch) evaluate paired labels from native DM(k) files
     std::string deepks_pair_base = "none";        ///< (need libnpy and libtorch) base functional for paired labels
     std::string deepks_pair_target = "none";      ///< (need libnpy and libtorch) target functional for paired labels
     bool deepks_scf = false;                      ///< (need libnpy and libtorch) if set to true, a trained model
