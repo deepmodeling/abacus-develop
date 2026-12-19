@@ -13,22 +13,8 @@
  *   encoded in the density matrix must be recovered, with the CORRECT SIGN
  *   in ALL THREE cartesian components, by xyz_to_updown().
  *
- * Why this test exists (regression for the #7664 nspin=4 m_y sign flip):
- *   ABACUS builds the k-space DM as  DM_{ab} = sum_n w_n conj(c_{n,a}) c_{n,b}
- *   (dm_from_psi.cpp: the conj() is applied to the FIRST index a). Hence the
- *   stored DM block is the complex conjugate of the physical 1-RDM P:
- *       DM_{up,dn} = conj(c_up) c_dn = conj(P_{up,dn}).
- *   Since m_x, m_z read Re() (conjugation-invariant) but m_y reads Im(),
- *   ONLY m_y is sensitive to this conjugation. xyz_to_updown() must be
- *   consistent with that stored convention. PR #7664 set the m_y extraction
- *   to the "bare" textbook formula (valid for P, not for conj(P)), which
- *   flips m_y for in-plane moments and quenches non-collinear order
- *   (e.g. Mn3Sn 120-degree AFM). This test pins m_y down.
- *
- * The helper build_DM_block_as_dm_from_psi() MUST mirror dm_from_psi.cpp. If
- * that convention is ever changed (e.g. the "upstream" fix that makes the DM
- * hold the physical P), update the helper in the SAME commit so this test
- * keeps asserting the physical invariant.
+ * Use an independently specified pure spinor; its Pauli expectation is
+ * the observable recovered from the physical density kernel.
  ************************************************************************/
 
 namespace
@@ -45,15 +31,13 @@ void spinor_from_direction(const double mhat[3], cd c[2])
     c[1] = std::sin(0.5 * th) * cd(std::cos(ph), std::sin(ph));
 }
 
-// Build the 4 spinor-block DM elements EXACTLY as dm_from_psi.cpp stores them:
-//   DM_{a,b} = sum_occ w * conj(c_a) * c_b     (conj on the first index)
-// layout tmp = {uu, ud, du, dd}
+// P = w |c><c|, in row-major spin order {uu, ud, du, dd}.
 void build_DM_block_as_dm_from_psi(const cd c[2], double w, cd tmp[4])
 {
-    tmp[0] = w * std::conj(c[0]) * c[0]; // uu
-    tmp[1] = w * std::conj(c[0]) * c[1]; // ud
-    tmp[2] = w * std::conj(c[1]) * c[0]; // du
-    tmp[3] = w * std::conj(c[1]) * c[1]; // dd
+    tmp[0] = w * c[0] * std::conj(c[0]); // uu
+    tmp[1] = w * c[0] * std::conj(c[1]); // ud
+    tmp[2] = w * c[1] * std::conj(c[0]); // du
+    tmp[3] = w * c[1] * std::conj(c[1]); // dd
 }
 
 // physical magnetization of a normalized spinor: m_i = <c| sigma_i |c>

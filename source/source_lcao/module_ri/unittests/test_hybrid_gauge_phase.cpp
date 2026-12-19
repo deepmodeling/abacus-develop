@@ -130,7 +130,7 @@ TEST(HybridGaugePhase, EqualPhysicalDensityAcrossTwoSourceFrames)
 
 TEST(HybridGaugePhase, ImageRelabelCommutesWithOrdinaryFrameConversion)
 {
-    // Check the conj-first DMK and RI transpose conventions.
+    // Check the physical density kernel and its inverse Bloch phase.
     const ModuleBase::Matrix3 lattice(2.0, 0.5, 0.0,
                                      0.0, 3.0, 0.2,
                                      0.1, 0.0, 4.0);
@@ -156,17 +156,19 @@ TEST(HybridGaugePhase, ImageRelabelCommutesWithOrdinaryFrameConversion)
     const std::complex<double> cj(-0.1, 0.6);
     const std::complex<double> ui = coefficient_phase(bi);
     const std::complex<double> uj = coefficient_phase(bj);
-    // dm_from_psi stores conj(C_i)*C_j; RI's row-major tensor view
-    // transposes its column-major buffer before Fourier conversion.
-    const std::complex<double> stored_old = std::conj(ci) * cj;
-    const std::complex<double> stored_new = std::conj(ui * ci) * (uj * cj);
-    EXPECT_NEAR(std::abs(stored_new - std::conj(ui) * stored_old * uj), 0.0, 1e-14);
-    EXPECT_GT(std::abs(stored_new - ui * stored_old * std::conj(uj)), 1e-3);
+    // The canonical AO kernel transforms as u_i conj(u_j).
+    const std::complex<double> stored_old = ci * std::conj(cj);
+    const std::complex<double> shifted_j = uj * cj;
+    const std::complex<double> stored_new = (ui * ci) * std::conj(shifted_j);
+    const std::complex<double> phase_error = stored_new - ui * stored_old * std::conj(uj);
+    const std::complex<double> reversed_error = stored_new - std::conj(ui) * stored_old * uj;
+    EXPECT_NEAR(std::abs(phase_error), 0.0, 1e-14);
+    EXPECT_GT(std::abs(reversed_error), 1e-3);
 
     const double k_delta = k_phase.x * delta.x + k_phase.y * delta.y + k_phase.z * delta.z;
-    const std::complex<double> transposed_new_ratio = ui * std::conj(uj);
+    const std::complex<double> density_ratio = ui * std::conj(uj);
     const std::complex<double> fourier_relabel = std::exp(std::complex<double>(0.0, -k_delta));
-    const std::complex<double> raw_ri_ratio = transposed_new_ratio * fourier_relabel;
+    const std::complex<double> raw_ri_ratio = density_ratio * fourier_relabel;
     EXPECT_NEAR(std::abs(raw_ri_ratio - std::exp(std::complex<double>(0.0, a * cartesian(delta)))),
                 0.0, 1e-14);
 

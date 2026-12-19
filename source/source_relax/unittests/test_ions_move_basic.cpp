@@ -5,6 +5,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
+
 /************************************************
  *  unit tests of namespace Ions_Move_Basic
  ***********************************************/
@@ -52,12 +54,52 @@ TEST_F(IonsMoveBasicTest, SetupGradient)
     EXPECT_DOUBLE_EQ(pos[3], 30.0);
     EXPECT_DOUBLE_EQ(pos[4], 40.0);
     EXPECT_DOUBLE_EQ(pos[5], 50.0);
-    EXPECT_DOUBLE_EQ(grad[0], -10.0);
-    EXPECT_DOUBLE_EQ(grad[1], -20.0);
-    EXPECT_DOUBLE_EQ(grad[2], -30.0);
-    EXPECT_DOUBLE_EQ(grad[3], -40.0);
-    EXPECT_DOUBLE_EQ(grad[4], -50.0);
-    EXPECT_DOUBLE_EQ(grad[5], -60.0);
+    EXPECT_DOUBLE_EQ(grad[0], -1.0);
+    EXPECT_DOUBLE_EQ(grad[1], -2.0);
+    EXPECT_DOUBLE_EQ(grad[2], -3.0);
+    EXPECT_DOUBLE_EQ(grad[3], -4.0);
+    EXPECT_DOUBLE_EQ(grad[4], -5.0);
+    EXPECT_DOUBLE_EQ(grad[5], -6.0);
+}
+
+TEST_F(IonsMoveBasicTest, GradientAndConvergenceUsePhysicalForceUnits)
+{
+    Ions_Move_Basic::dim = 6;
+    ucell.atoms[0].mbl[0].y = 0;
+    const std::string log_path = testing::TempDir() + "ions_gradient_units.log";
+    std::ofstream ofs(log_path);
+    std::vector<double> etot_info(2, 0.0);
+    const double force_thr = 5.0;
+    const double force_thr_ev = 0.0;
+    const std::string out_level = "m";
+    const int verbosity = 0;
+    int update_iter = 0;
+
+    Ions_Move_Basic::setup_gradient(ucell, force, pos, grad, ofs);
+    EXPECT_DOUBLE_EQ(grad[1], 0.0);
+    EXPECT_DOUBLE_EQ(grad[5], -6.0);
+    bool converged = Ions_Move_Basic::check_converged(
+        ucell, grad, update_iter, ofs, etot_info, force_thr, force_thr_ev, out_level, verbosity);
+    EXPECT_FALSE(converged);
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::largest_grad, 6.0);
+
+    // Re-express the same Cartesian positions with a different lat0.
+    ucell.lat0 *= 2.0;
+    for (int ia = 0; ia < ucell.atoms[0].na; ++ia)
+    {
+        ucell.atoms[0].tau[ia] *= 0.5;
+    }
+    Ions_Move_Basic::setup_gradient(ucell, force, pos, grad, ofs);
+    EXPECT_DOUBLE_EQ(pos[5], 50.0);
+    EXPECT_DOUBLE_EQ(grad[1], 0.0);
+    EXPECT_DOUBLE_EQ(grad[5], -6.0);
+    converged = Ions_Move_Basic::check_converged(
+        ucell, grad, update_iter, ofs, etot_info, force_thr, force_thr_ev, out_level, verbosity);
+    EXPECT_FALSE(converged);
+    EXPECT_EQ(update_iter, 0);
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::largest_grad, 6.0);
+    ofs.close();
+    std::remove(log_path.c_str());
 }
 
 // Test the move_atoms() function
@@ -150,7 +192,8 @@ TEST_F(IonsMoveBasicTest, CheckConvergedCase2)
     const std::string out_level = "ie";
     const double force_thr = 1.0;
     const double force_thr_ev = -1; // Input_para default; this test never set it
-    grad[0] = 1.0;
+    std::fill_n(grad, 6, 0.0);
+    grad[0] = 0.1;
 
     // Call the function being tested
     std::ofstream ofs("test_check_converged_case2.log");
@@ -189,7 +232,8 @@ TEST_F(IonsMoveBasicTest, CheckConvergedCase3)
     const std::string out_level = "ie";
     const double force_thr = 1.0;
     const double force_thr_ev = -1; // Input_para default; this test never set it
-    grad[0] = 1.0;
+    std::fill_n(grad, 6, 0.0);
+    grad[0] = 0.1;
 
     // Call the function being tested
     std::ofstream ofs("test_check_converged_case3.log");

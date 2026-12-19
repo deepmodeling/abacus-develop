@@ -48,11 +48,11 @@ TEST_F(FcoefTest, Create)
 
 TEST_F(FcoefTest, CreateWarning)
 {
-    fcoef.create(0, 2, 2);
-    EXPECT_EQ(fcoef.ind1, 1);
-    EXPECT_EQ(fcoef.ind4, 1);
-    EXPECT_EQ(fcoef.ind5, 1);
-    EXPECT_EQ(fcoef.p, nullptr);
+    // non-positive dimensions are rejected with WARNING_QUIT
+    testing::internal::CaptureStdout();
+    EXPECT_EXIT(fcoef.create(0, 2, 2), ::testing::ExitedWithCode(1), "");
+    output = testing::internal::GetCapturedStdout();
+    EXPECT_THAT(output, testing::HasSubstr("Fcoef dimensions must be positive"));
 }
 
 class SocTest : public testing::Test

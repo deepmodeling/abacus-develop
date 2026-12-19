@@ -7,8 +7,8 @@ multiplet cut by fixed integer occupations. The gap floor is 1e-10 Ry when
 computed empty bands are available; a band set containing only occupied
 states remains supported. The symmetry-reduced response
 solver described here is activated at Gamma for `symmetry 1` with a
-nontrivial analyzed point group (`nrotk > 1`). Time-reversal-only and trivial
-space-group paths remain separate validation work; use `symmetry -1` as their
+nontrivial analyzed point group (`nrotk > 1`). Gamma assembly also completes
+time-reversal-only and trivial space-group sampling. Use `symmetry -1` as the
 full-mesh reference. For non-Gamma calculations, use
 the per-q response paths described below.
 
@@ -26,6 +26,13 @@ basis because some q-shifted harmonics can fall outside the GS sphere.
 Use `symmetry 0` for a full-list check with the same response support.
 
 ## Gamma response
+
+Actual GS sampling facts are passed explicitly during initialization.
+For symmetry 0, compare the original and stored MP counts. For symmetry 1,
+inspect the appended TR k-star members. Complete omitted conjugate partners
+without doubling self-paired points. Density and electric-field solvers
+keep their existing real/Hermitian partners. This repair is independent
+of finite-q response infrastructure.
 
 The ground-state IBZ k weights count complete stars, but a Cartesian
 perturbation breaks the symmetry of each representative response. Multiplying

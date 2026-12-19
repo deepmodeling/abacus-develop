@@ -8,7 +8,8 @@
 namespace module_dm
 {
 // Compute one k point from host matrices in the supplied block-cyclic layout.
-// H, S and DMK are borrowed, read-only inputs; EDM keeps the DMK storage convention.
+// Both kernels require Hermitian H, S and DMK. The caller excludes hybrid gauge.
+// Inputs are read-only. EDM keeps the DMK storage convention.
 void edm_tddft(const Parallel_Blkcyclic& layout,
               const ModuleBase::MatrixBlock<std::complex<double>>& h_mat,
               const ModuleBase::MatrixBlock<std::complex<double>>& s_mat,

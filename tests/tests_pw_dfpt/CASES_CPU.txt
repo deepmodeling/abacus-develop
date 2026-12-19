@@ -1,3 +1,5 @@
+gamma_sic_tr
+gamma_sic_c1
 gamma_si_full
 gamma_si_aniso_full
 gamma_si_aniso_reduced
