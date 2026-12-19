@@ -129,8 +129,10 @@ bool ModuleIO::read_wfc_nao_spin_populations(const std::string& readin_dir,
         const int read_type = binary ? 2 : 1;
         for (int ik = 0; ik < nkstot && success; ++ik)
         {
-            const std::string file = ModuleIO::filename_output(readin_dir, "wf", "nao",
-                ik, ik2iktot, nspin, nkstot, read_type, false, gamma_only, -1);
+            const std::string file = ModuleIO::filename_output(readin_dir, "wf", "nao", ik,
+                    ik2iktot, nspin, nkstot, read_type, 0, gamma_only, -1, -1,
+                    /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                    /*spin=*/0);
             const std::ios_base::openmode mode = binary ? std::ios::in | std::ios::binary : std::ios::in;
             std::ifstream ifs(file.c_str(), mode);
             if (!binary)
@@ -450,111 +452,33 @@ bool ModuleIO::read_wfc_nao(
             //   non-restart TDDFT). Try the step-suffixed g1 layout first,
             //   then fall back to the append-mode fixed-name file.
             // - istep < 0: default read. Append-mode fixed-name file only.
+            const auto make_name = [&](const std::string& directory, const int out_app_flag) {
+                return ModuleIO::filename_output(directory, "wf", "nao", ik, ik2iktot, nspin,
+                        nkstot, read_type, out_app_flag, gamma_only, istep, -1,
+                        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                        /*spin=*/0);
+            };
             std::vector<std::string> candidates;
             if (istep > 0)
             {
-                const int suffix_app_flag = 2;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string psi_dir = global_readin_dir + "PSI/";
-                candidates.push_back(ModuleIO::filename_output(psi_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string legacy_dir = global_readin_dir + "WFC/";
-                candidates.push_back(ModuleIO::filename_output(legacy_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
+                candidates.push_back(make_name(global_readin_dir, 2));
+                candidates.push_back(make_name(psi_dir, 2));
+                candidates.push_back(make_name(legacy_dir, 2));
             }
             else if (istep == 0)
             {
-                const int suffix_app_flag = 2;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string psi_dir = global_readin_dir + "PSI/";
-                candidates.push_back(ModuleIO::filename_output(psi_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string legacy_dir = global_readin_dir + "WFC/";
-                candidates.push_back(ModuleIO::filename_output(legacy_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
-                const int append_app_flag = 1;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        append_app_flag,
-                        gamma_only,
-                        istep));
+                candidates.push_back(make_name(global_readin_dir, 2));
+                candidates.push_back(make_name(psi_dir, 2));
+                candidates.push_back(make_name(legacy_dir, 2));
+                candidates.push_back(make_name(global_readin_dir, 1));
             }
             else
             {
-                const int append_app_flag = 1;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        append_app_flag,
-                        gamma_only,
-                        istep));
+                candidates.push_back(make_name(global_readin_dir, 1));
             }
 
             for (size_t ic = 0; ic < candidates.size(); ++ic)

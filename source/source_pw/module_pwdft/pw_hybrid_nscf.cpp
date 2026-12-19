@@ -306,10 +306,12 @@ void prepare_exx_nscf(
         if (step > 0 && source_freq < 0)
         {
             // Without the source settings exactly one of the two names must exist.
-            const std::string fixed =
-                ModuleIO::filename_output(dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, 0, false);
-            const std::string numbered =
-                ModuleIO::filename_output(dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, 2, false, step - 1, iter);
+            const std::string fixed = ModuleIO::filename_output(
+                dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, 0, false, -1, -1, /*band=*/0,
+                /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+            const std::string numbered = ModuleIO::filename_output(
+                dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, 2, false, step - 1, iter, /*band=*/0,
+                /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
             indexed = std::ifstream(numbered).is_open();
             if (indexed == std::ifstream(fixed).is_open())
             {
@@ -321,7 +323,8 @@ void prepare_exx_nscf(
         // The first filename only needs the spin multiplicity. Its header gives the full mesh size.
         wfc_files.push_back(
             ModuleIO::filename_output(
-                dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, out_app_flag, false, step - 1, iter));
+                dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, out_app_flag, false, step - 1, iter, /*band=*/0,
+                /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0));
         std::ifstream first(wfc_files.front(), std::ios::binary);
         headers.push_back(read_exx_source_header(first, npol));
         const int nks = headers.front().nks;
@@ -332,7 +335,8 @@ void prepare_exx_nscf(
         {
             wfc_files.push_back(
                 ModuleIO::filename_output(
-                    dir, "wf", "pw", iq, indices, inp.nspin, nks, 2, out_app_flag, false, step - 1, iter));
+                    dir, "wf", "pw", iq, indices, inp.nspin, nks, 2, out_app_flag, false, step - 1, iter, /*band=*/0,
+                    /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0));
             std::ifstream in(wfc_files.back(), std::ios::binary);
             headers.push_back(read_exx_source_header(in, npol));
         }

@@ -301,6 +301,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
     const int istep = -1; // -1 means ionic iteration number will not appear in file name
     const int iter = -1;  // -1 means electronic iteration number will not appear in file name
     const int append_step = -1; // single-point write: truncate, do not append
+    const std::string property_tag; // empty: plain wavefunction file name
 
     ModuleIO::write_wfc_pw(istep,
                            iter,
@@ -320,7 +321,9 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
                            *psi,
                            *kv,
                            wfcpw,
-                           running_log);
+                           running_log,
+                           property_tag,
+                           /*band_group=*/0);
 
     ModuleIO::read_wf2rho_pw(wfcpw,
                              symm,
@@ -450,6 +453,7 @@ TEST_F(ReadWfcRhoTest, WriteWfcAppendMode)
     const int istep = -1;   // filename sentinel: no step suffix
     const int iter = -1;
     const int out_app_flag = 1; // append mode
+    const std::string property_tag; // empty: plain wavefunction file name
 
     auto write_once = [&](const int append_step) {
         ModuleIO::write_wfc_pw(istep,
@@ -470,7 +474,9 @@ TEST_F(ReadWfcRhoTest, WriteWfcAppendMode)
                                *psi,
                                *kv,
                                wfcpw,
-                               running_log);
+                               running_log,
+                               property_tag,
+                               /*band_group=*/0);
     };
 
     write_once(0); // fresh first step: truncate
