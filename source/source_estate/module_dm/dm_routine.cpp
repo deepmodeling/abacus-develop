@@ -23,7 +23,7 @@ void module_dm::init_dm(UnitCell& ucell,
         elecstate::calEBand(pelec->ekb, pelec->wg, pelec->f_en);
 
         module_dm::dm_from_psi(&pv, pelec->wg, *psi, *dmat.dm);
-        if (cfg.esolver_type != "tddft" && cfg.td_stype == 2)
+        if (cfg.esolver_type == "tddft" && cfg.td_stype == 2)
         {
             dmat.dm->cal_dmr_td(*cfg.td_phase_hybrid, cfg.td_cart_At, -1);
         }

@@ -24,7 +24,7 @@ struct Init_DM_Config
     int td_stype;
     int nspin;
     double nelec;
-    // RT-TDDFT (td_stype==2, esolver_type!="tddft") parameters, passed explicitly
+    // RT-TDDFT (td_stype==2, esolver_type=="tddft") parameters, passed explicitly
     // to avoid a reverse dependency of source_estate on source_lcao/module_rt.
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>* td_phase_hybrid = nullptr;
     ModuleBase::Vector3<double> td_cart_At;
