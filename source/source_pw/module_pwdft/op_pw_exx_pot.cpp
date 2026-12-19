@@ -18,13 +18,15 @@ using Vector = ModuleBase::Vector3<double>;
 // All PW exchange paths use physical reciprocal coordinates in double precision.
 constexpr double exx_q2_tol = 1e-8;
 
-double exx_grid_weight(const Vector &q, const int *nmp)
+double exx_grid_weight(const Vector &dd, const Vector &g, const int *nmp)
 {
+    const Vector q = dd + g;
     // The coarse subgrid is omitted, leaving 7/8 of the original grid.
     for (int axis = 0; axis < 3; ++axis)
     {
         const double coordinate = q[axis] * nmp[axis] * 0.5;
-        if (std::abs(coordinate - std::round(coordinate)) >= 1e-6)
+        const double residual = coordinate - std::round(coordinate);
+        if (std::abs(residual) >= 1e-6)
         {
             return 8.0 / 7.0;
         }
@@ -53,8 +55,8 @@ double radial_kernel(
             continue;
         }
         // Differentiate the numerator before dividing the weighted sum by Q^2.
-        const double x = term.range2 * qq;
-        const double numerator = -std::expm1(-x);
+        const double exponent = -(term.range2 * qq);
+        const double numerator = -std::expm1(exponent);
         value += term.weight * numerator;
         if (deriv != nullptr)
         {
@@ -68,7 +70,8 @@ double radial_kernel(
     }
     if (beta > 0.0)
     {
-        const double gaussian = std::exp(-beta * qq);
+        const double exponent = -beta * qq;
+        const double gaussian = std::exp(exponent);
         if (deriv != nullptr)
         {
             *deriv = gaussian * (*deriv - beta * value);
@@ -135,7 +138,7 @@ void OperatorEXXPW<T, Device>::get_exx_potential(const int ik, const Vector &q_c
             continue;
         }
         const double gamma_weight =
-            gamma_extrapolation ? exx_grid_weight(dd + rho.gdirect[ig], source_points_->nmp) : 1.0;
+            gamma_extrapolation ? exx_grid_weight(dd, rho.gdirect[ig], source_points_->nmp) : 1.0;
         values[ig] = gamma_weight == 0.0
                          ? Real(0)
                          : static_cast<Real>(scale * gamma_weight * radial_kernel(terms_, qq, 0.0, nullptr));
@@ -178,7 +181,7 @@ double OperatorEXXPW<T, Device>::gygi_sum(const int ik, double *sum) const
                 sums[count] += weight;
                 continue;
             }
-            const double gamma_weight = gamma_extrapolation ? exx_grid_weight(dd + rho.gdirect[ig], kv.nmp) : 1.0;
+            const double gamma_weight = gamma_extrapolation ? exx_grid_weight(dd, rho.gdirect[ig], kv.nmp) : 1.0;
             if (gamma_weight == 0.0)
             {
                 continue;
@@ -209,7 +212,8 @@ void OperatorEXXPW<T, Device>::init_zero_pot()
     const double beta = 10.0 / (source_basis_->gk_ecut * rhopw_dev_->tpiba2);
     const double limit = zero_limit(terms_, beta, gamma_extrapolation);
     const int nk = wfcpw->nks / kv.get_spin_mult();
-    zero_pot_.assign(nk, -ModuleBase::FOUR_PI * ModuleBase::e2 * limit);
+    const double limit_pot = -ModuleBase::FOUR_PI * ModuleBase::e2 * limit;
+    zero_pot_.assign(nk, limit_pot);
     bool gygi = false;
     double integral = 0.0;
     for (const CoulombTerm &term : terms_)
@@ -217,8 +221,14 @@ void OperatorEXXPW<T, Device>::init_zero_pot()
         if (term.gygi)
         {
             gygi = true;
-            const double full = 1.0 / std::sqrt(ModuleBase::PI * beta);
-            const double tail = term.range2 == 0.0 ? 0.0 : 1.0 / std::sqrt(ModuleBase::PI * (beta + term.range2));
+            const double pi_beta = ModuleBase::PI * beta;
+            const double full = 1.0 / std::sqrt(pi_beta);
+            double tail = 0.0;
+            if (term.range2 != 0.0)
+            {
+                const double pi_beta_tail = ModuleBase::PI * (beta + term.range2);
+                tail = 1.0 / std::sqrt(pi_beta_tail);
+            }
             integral += term.weight * (full - tail);
         }
     }
@@ -279,7 +289,7 @@ void OperatorEXXPW<T, Device>::stress_kernel(
         const double qq = q.norm2();
         const bool origin = qq < exx_q2_tol;
         const double gamma_weight =
-            gamma_extrapolation && !origin ? exx_grid_weight(dd + rho.gdirect[ig], source_points_->nmp) : 1.0;
+            gamma_extrapolation && !origin ? exx_grid_weight(dd, rho.gdirect[ig], source_points_->nmp) : 1.0;
         const Tensor tensor = origin ? zero : (gamma_weight == 0.0 ? Tensor{} : radial_tensor(terms_, q, qq, 0.0));
         for (int i = 0; i < 6; ++i)
         {

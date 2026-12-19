@@ -90,7 +90,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! A zero-occupation source is ready and contributes zero exchange.
     bool source_ready_ = false;
     const Real hybrid_alpha_;
-    const std::vector<CoulombTerm> terms_;
+    std::vector<CoulombTerm> terms_;
 
     //! Global geometric q mesh for multi-pool ACE, shared by both spin channels.
     std::vector<ModuleBase::Vector3<double>> qvec_c_;

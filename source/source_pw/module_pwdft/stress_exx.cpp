@@ -65,10 +65,11 @@ void OperatorEXXPW<T, Device>::add_pair_rho2(
     const int *map = local ? active_map_rho() : nullptr;
     for (int start = 0; start < count; start += chunk)
     {
-        const int size = std::min(chunk, count - start);
+        const int remaining = count - start;
+        const int size = std::min(chunk, remaining);
         const T *rho = pair_densities(start, size, 0, orbital, grid);
-        exx_cal_energy_op<Real, Device>().add_batch_rho2(
-            size, npw, stride, map, rho, weights + start, source_weight, rho2);
+        const double *batch_wg = weights + start;
+        exx_cal_energy_op<Real, Device>().add_batch_rho2(size, npw, stride, map, rho, batch_wg, source_weight, rho2);
     }
 }
 
@@ -97,7 +98,8 @@ void OperatorEXXPW<T, Device>::cal_kq_rho2(
         }
         else if (local_q >= 0)
         {
-            wfc_to_real_exx(psi_q + static_cast<std::size_t>(jb) * width, local_q);
+            const T *source = psi_q + static_cast<std::size_t>(jb) * width;
+            wfc_to_real_exx(source, local_q);
         }
 #ifdef __MPI
         if (send_pool >= 0)
@@ -149,7 +151,8 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
     double *stress_dev = stress.data<double>();
     double *kernel_dev = kernel.data<double>();
     const bool gpu = device_ == ct::DeviceType::GpuDevice;
-    std::vector<double> host_kernel(gpu ? kernel.NumElements() : 0);
+    const std::size_t kernel_size = gpu ? kernel.NumElements() : 0;
+    std::vector<double> host_kernel(kernel_size);
     double *host = gpu ? host_kernel.data() : kernel_dev;
     std::vector<Tensor> stress_q0_cache(nk);
     std::vector<bool> q0_ready(nk, false);
@@ -157,7 +160,8 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
     ct::Tensor weights(ct::DataType::DT_DOUBLE, device_, {nbands});
     double *rho2_dev = rho2.data<double>();
     double *weights_dev = weights.data<double>();
-    std::vector<double> occupied(gpu ? nbands : 0);
+    const int host_nbands = gpu ? nbands : 0;
+    std::vector<double> occupied(host_nbands);
     double *target_wg = gpu ? occupied.data() : weights_dev;
     ModuleBase::matrix global_wg;
     std::vector<std::vector<int>> bands;
@@ -191,7 +195,8 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
             {
                 const std::vector<int> &active = bands[first + round];
                 const T *psi_k = orbitals + ik * k_stride;
-                cache_targets(ik, count, width, active_targets(psi_k, width, active));
+                const T *target = active_targets(psi_k, width, active);
+                cache_targets(ik, count, width, target);
                 for (int i = 0; i < count; ++i)
                 {
                     target_wg[i] = wg(ik, active[i]);
@@ -225,9 +230,10 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
                     rho2.zero();
                 }
                 const T *psi_q = owns_q ? orbitals + local_q * k_stride : nullptr;
-                const double *wg_q = &source_wg(multi ? iq : local_q, 0);
-                cal_kq_rho2(
-                    ik, local_q, transfer ? owner : -1, psi_q, width, bands[iq], wg_q, count, weights_dev, rho2_dev);
+                const int wg_idx = multi ? iq : local_q;
+                const double *wg_q = &source_wg(wg_idx, 0);
+                const int send_pool = transfer ? owner : -1;
+                cal_kq_rho2(ik, local_q, send_pool, psi_q, width, bands[iq], wg_q, count, weights_dev, rho2_dev);
                 if (count == 0)
                 {
                     continue;
@@ -242,7 +248,7 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
                 stress_kernel(ik, qc[iq], qd[iq], stress_q0_cache[round], host);
                 if (gpu)
                 {
-                    Copy()(kernel_dev, host, host_kernel.size());
+                    Copy()(kernel_dev, host, kernel_size);
                 }
                 ModuleBase::gemv_op<double, Device>()(
                     'T', npw, 6, &scale, kernel_dev, npw, rho2_dev, 1, &one, stress_dev, 1);

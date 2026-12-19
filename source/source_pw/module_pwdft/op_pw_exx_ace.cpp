@@ -310,7 +310,8 @@ bool OperatorEXXPW<T, Device>::gather_bands(
     bool occupied = false;
     for (int iq = 0; iq < nq; ++iq)
     {
-        active_bands(occupations, offset + iq, &(*bands)[iq]);
+        const int wg_idx = offset + iq;
+        active_bands(occupations, wg_idx, &(*bands)[iq]);
         occupied = occupied || !(*bands)[iq].empty();
     }
     return occupied;
