@@ -6,6 +6,7 @@
 #include "string.h"
 
 #include "gtest/gtest.h"
+#include <cmath>
 #include <vector>
 #ifdef __ELPA
 #include "source_hsolver/diago_elpa.h"
@@ -155,6 +156,79 @@ template <class T> class DiagoPrepare
         e_lapack.resize(nlocal, 1.0);
 
         return ok;
+    }
+
+    /// Build H = Q D Q^T and S = I on every rank. D holds `cluster_size` eigenvalues 1e-5 apart from index
+    /// `cluster_begin` on, far closer than the p?stein clustering tolerance (ORFAC = 1e-3 times the norm of
+    /// the tridiagonal matrix), and eigenvalues 0.1 apart elsewhere. Q is a product of nlocal Householder
+    /// reflections, so that H is dense while its eigenvalues stay known.
+    void produce_clustered_HS(const int cluster_begin, const int cluster_size)
+    {
+        const int matrix_size = nlocal * nlocal;
+        std::vector<double> dense(matrix_size, 0.0);
+        for (int i = 0; i < nlocal; ++i)
+        {
+            const bool in_cluster = (i >= cluster_begin) && (i < cluster_begin + cluster_size);
+            const double cluster_level = 0.1 * cluster_begin + 1.0e-5 * (i - cluster_begin);
+            const double level = in_cluster ? cluster_level : 0.1 * i;
+            dense[i * nlocal + i] = level;
+        }
+        for (int reflection = 0; reflection < nlocal; ++reflection)
+        {
+            std::vector<double> direction(nlocal, 0.0);
+            for (int i = 0; i < nlocal; ++i)
+            {
+                const double phase = 0.7 * (reflection + 1.0) * (i + 1.0) + 0.3 * reflection;
+                direction[i] = std::sin(phase);
+            }
+            reflect_both_sides(dense, direction);
+        }
+        const T zero(0.0);
+        h.assign(matrix_size, zero);
+        s.assign(matrix_size, zero);
+        for (int i = 0; i < matrix_size; ++i)
+        {
+            h[i] = T(dense[i]);
+        }
+        for (int i = 0; i < nlocal; ++i)
+        {
+            s[i * nlocal + i] = T(1.0);
+        }
+        e_solver.resize(nlocal, 0.0);
+        e_lapack.resize(nlocal, 1.0);
+    }
+
+    /// Replace the symmetric matrix A by P A P with P = I - 2 v v^T / (v^T v).
+    void reflect_both_sides(std::vector<double>& matrix, const std::vector<double>& direction) const
+    {
+        double norm_squared = 0.0;
+        for (int i = 0; i < nlocal; ++i)
+        {
+            norm_squared += direction[i] * direction[i];
+        }
+        std::vector<double> product(nlocal, 0.0);
+        for (int i = 0; i < nlocal; ++i)
+        {
+            for (int j = 0; j < nlocal; ++j)
+            {
+                product[i] += matrix[i * nlocal + j] * direction[j];
+            }
+        }
+        double projection = 0.0;
+        for (int i = 0; i < nlocal; ++i)
+        {
+            projection += direction[i] * product[i];
+        }
+        const double scale = 2.0 / norm_squared;
+        const double outer_scale = 4.0 * projection / (norm_squared * norm_squared);
+        for (int i = 0; i < nlocal; ++i)
+        {
+            for (int j = 0; j < nlocal; ++j)
+            {
+                matrix[i * nlocal + j] += -scale * (direction[i] * product[j] + product[i] * direction[j])
+                                          + outer_scale * direction[i] * direction[j];
+            }
+        }
     }
 
 #ifdef __ELPA
@@ -494,6 +568,38 @@ INSTANTIATE_TEST_SUITE_P(
         DiagoPrepare<std::complex<double>>(0, 0, 1, 0, "lapack", "H-KPoints-Si2.dat", "S-KPoints-Si2.dat"),
         DiagoPrepare<std::complex<double>>(0, 0, 1, 0, "scalapack_gvx", "H-KPoints-Si2.dat", "S-KPoints-Si2.dat"),
         DiagoPrepare<std::complex<double>>(0, 0, 32, 0, "scalapack_gvx", "H-KPoints-Si64.dat", "S-KPoints-Si64.dat")));
+
+/// 180 close eigenvalues among the 200 requested bands of a 400 x 400 problem. On a
+/// process grid of 2 x 2 or larger, the eigenvector workspace that p?sygvx reports in
+/// its query, plus the default reorthogonalization room of DiagoScalapack
+/// (degeneracy_max = 12), holds fewer vectors per process than the cluster, so p?sygvx
+/// returns info = 2 and the solver must retry with more workspace. With 1 to 3
+/// processes the query already leaves room for the cluster, and the test passes
+/// without a retry.
+template <class T> void check_clustered_eigenvalues(const std::string& label)
+{
+    std::stringstream out_info;
+    DiagoPrepare<T> dp(400, 200, 1, 0, "scalapack_gvx", label, "identity");
+    dp.produce_clustered_HS(10, 180);
+    EXPECT_NO_THROW(dp.diago());
+    if (dp.myrank == 0)
+    {
+        dp.diago_lapack();
+        const bool pass = dp.compare_eigen(out_info);
+        EXPECT_TRUE(pass) << out_info.str();
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+}
+
+TEST(DiagoScalapackClusterTest, GammaOnlyRetriesWithMoreWorkspace)
+{
+    check_clustered_eigenvalues<double>("clustered-real");
+}
+
+TEST(DiagoScalapackClusterTest, KPointsRetriesWithMoreWorkspace)
+{
+    check_clustered_eigenvalues<std::complex<double>>("clustered-complex");
+}
 
 #ifdef __ELPA
 class DiagoElpaNativeUpperTest : public ::testing::TestWithParam<int>
