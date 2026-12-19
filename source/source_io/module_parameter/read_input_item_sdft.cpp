@@ -151,12 +151,14 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("initsto_freq");
-        item.annotation = "frequency to generate new stochastic orbitals when running md";
+        item.annotation = "regenerate the stochastic orbitals every initsto_freq ionic steps";
         item.category = "Electronic structure (SDFT)";
         item.type = "Integer";
-        item.description = R"(Frequency (once each initsto_freq steps) to generate new stochastic orbitals when running md.
-* positive integer: Update stochastic orbitals
-* 0: Never change stochastic orbitals.)";
+        item.description = R"(Regenerate the stochastic orbitals every initsto_freq ionic steps. The refresh
+happens in before_scf of the selected ionic step, so it applies to any run with more than one ionic
+step (md, relax and cell-relax), not only to md.
+* positive integer N: generate new stochastic orbitals at ionic steps N, 2N, 3N, ...
+* 0: never regenerate the stochastic orbitals.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("esolver_type==sdft");
