@@ -8,7 +8,7 @@ Ionic_Step 1
  0 0 0 # k point coordinate (direct)
  0.66666666666666663 # weight of this k point
  -0.185168 # Fermi energy in Ry
-# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j
+# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)
  2 # number of localized basis
  2 2 # size of this matrix
 
