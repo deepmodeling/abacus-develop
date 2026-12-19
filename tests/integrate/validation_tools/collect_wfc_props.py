@@ -5,11 +5,7 @@ import math
 from pathlib import Path
 
 
-# Cube fingerprints keep eight projections; their references and the contract
-# in cube_tool.py are defined for that count. PW text references use four to
-# keep the collected files compact.
 FINGERPRINT_SKETCHES = 8
-PW_FINGERPRINT_SKETCHES = 4
 UINT64_MASK = (1 << 64) - 1
 SPLITMIX_GOLDEN = 0x9E3779B97F4A7C15
 SPLITMIX_MIX1 = 0xBF58476D1CE4E5B9
@@ -24,7 +20,7 @@ def splitmix64(value):
     return value ^ (value >> 31)
 
 
-def wfc_projections(components, sketches=FINGERPRINT_SKETCHES):
+def wfc_projections(components):
     """Return the raw squared norm and the phase-invariant projection products."""
     norm2 = sum(
         value.real * value.real + value.imag * value.imag
@@ -34,11 +30,11 @@ def wfc_projections(components, sketches=FINGERPRINT_SKETCHES):
     if not math.isfinite(norm2) or norm2 == 0.0:
         raise ValueError("wavefunction has zero or non-finite norm")
 
-    projections = [0.0j] * sketches
+    projections = [0.0j] * FINGERPRINT_SKETCHES
     flat_index = 0
     for component in components:
         for value in component:
-            for sketch in range(sketches):
+            for sketch in range(FINGERPRINT_SKETCHES):
                 weight_index = splitmix64(flat_index + sketch * SPLITMIX_GOLDEN) & 3
                 projections[sketch] += FINGERPRINT_WEIGHTS[weight_index] * value
             flat_index += 1
@@ -47,7 +43,7 @@ def wfc_projections(components, sketches=FINGERPRINT_SKETCHES):
     normalized = [projection / norm for projection in projections]
     metrics = [(f"power_{j}", abs(q) ** 2) for j, q in enumerate(normalized)]
     for j, q in enumerate(normalized):
-        cross = q * normalized[(j + 1) % sketches].conjugate()
+        cross = q * normalized[(j + 1) % FINGERPRINT_SKETCHES].conjugate()
         metrics.append((f"cross_{j}_re", cross.real))
         metrics.append((f"cross_{j}_im", cross.imag))
     return norm2, metrics
@@ -73,10 +69,8 @@ def pw_fingerprint(stream):
     if columns[6:8] != ["ngtot", "nband"] or len(values) != len(columns):
         raise ValueError("invalid PW wavefunction header")
     ng, nbands = map(int, values[6:8])
-    if ng <= 0 or nbands < 0:
+    if ng <= 0 or nbands <= 0:
         raise ValueError(f"invalid dimensions: ngtot={ng}, nband={nbands}")
-    # An empty band group still writes the header and G vectors, so
-    # nbands == 0 is valid and simply yields no band metrics.
 
     read_block(lines, "<Reciprocal Lattice Vector>")
     g_vectors = []
@@ -94,7 +88,7 @@ def pw_fingerprint(stream):
         if len(fields) != 2 * ng:
             raise ValueError(f"band {band}: expected {ng} real/imaginary pairs")
         coeffs = [complex(fields[2 * i], fields[2 * i + 1]) for i in order]
-        norm2, products = wfc_projections([coeffs], PW_FINGERPRINT_SKETCHES)
+        norm2, products = wfc_projections([coeffs])
         prefix = f"band{band}_wfc_fp_"
         metrics.append((prefix + "norm2", norm2))
         metrics.extend((prefix + key, value) for key, value in products)
