@@ -4,30 +4,19 @@
 #include <bitset>
 #include <cmath>
 #include <complex>
+#include <iostream>
+#include <limits>
+#include <numeric>
 #include <vector>
 
-/************************************************
- *  unit test of DFPT_Stern (C2)
- ***********************************************/
-
-/**
- * - Tested Functions:
- *   - DFPT_Stern::solve - projected conjugate-gradient solution of the
- *     Sternheimer equation (H(k+q)-eps) P_c |dpsi> = -P_c |dV psi>.
- *   - apply_pv (implicitly) - the occupied-subspace projection.
- *
- * References are fully analytic:
- *   1. a diagonal (plane-wave-kinetic-like) operator with an exact
- *      closed-form complement solution;
- *   2. a dense Hermitian operator built from its known eigenbasis
- *      H = U D U^dagger (rotations x phases), the matrix analogue of a
- *      harmonic-oscillator Sternheimer problem in its eigenbasis, solved
- *      against the analytic spectral expansion;
- *   3. projection properties and degenerate right-hand sides.
- */
-
+// Projected Sternheimer CG on diagonal and dense Hermitian systems.
+// Check analytic solutions, orthogonality, stopping criteria and failures.
 namespace
 {
+
+using State = std::vector<std::complex<double>>;
+using States = std::vector<State>;
+using Status = ModuleDFPT::DFPT_Stern::Status;
 
 unsigned g_seed = 20260814u;
 double test_rand()
@@ -36,24 +25,46 @@ double test_rand()
     return ((g_seed >> 8) & 0xffffff) / 16777216.0 * 2.0 - 1.0;
 }
 
-std::complex<double> crand() { return std::complex<double>(test_rand(), test_rand()); }
-
-// Re <a|b>
-double vdot(const std::vector<std::complex<double>> &a, const std::vector<std::complex<double>> &b)
+State random_state(int n)
 {
-    double s = 0.0;
+    State values(n);
+    for (std::complex<double> &value : values)
+    {
+        const double imag = test_rand();
+        const double real = test_rand();
+        value = std::complex<double>(real, imag);
+    }
+    return values;
+}
+
+States coordinate_basis(int count, int n)
+{
+    const State zero(n);
+    States basis(count, zero);
+    for (int i = 0; i < count; ++i)
+    {
+        basis[i][i] = 1.0;
+    }
+    return basis;
+}
+
+std::complex<double> overlap(const State &a, const State &b)
+{
+    std::complex<double> sum(0.0, 0.0);
     for (size_t i = 0; i < a.size(); ++i)
     {
-        s += a[i].real() * b[i].real() + a[i].imag() * b[i].imag();
+        sum += std::conj(a[i]) * b[i];
     }
-    return s;
+    return sum;
 }
+
+double norm2(const State &a) { return overlap(a, a).real(); }
 
 // diagonal shifted operator: y_i = (d_i - eps) x_i
 class DiagonalOperator : public ModuleDFPT::DFPT_Stern::LinearOperator
 {
   public:
-    DiagonalOperator(std::vector<double> d, double eps) : d_(std::move(d)), eps_(eps) {}
+    DiagonalOperator(const std::vector<double> &d, double eps) : d_(d), eps_(eps) {}
     int dimension() const override { return static_cast<int>(d_.size()); }
     void apply(const std::complex<double> *x, std::complex<double> *y) const override
     {
@@ -68,33 +79,30 @@ class DiagonalOperator : public ModuleDFPT::DFPT_Stern::LinearOperator
     double eps_;
 };
 
-// dense Hermitian operator with a known eigenbasis: apply (H - eps I),
-// H = U D U^dagger
-class EigenbasisOperator : public ModuleDFPT::DFPT_Stern::LinearOperator
+// A diag(weights) A^dagger - eps I, including Gram matrices for nonunitary A.
+class DenseOperator : public ModuleDFPT::DFPT_Stern::LinearOperator
 {
   public:
-    EigenbasisOperator(
-        const std::vector<std::vector<std::complex<double>>> &u, const std::vector<double> &lambda, double eps)
-        : lambda_(lambda), eps_(eps)
+    DenseOperator(const States &a, const std::vector<double> &weights, double eps) : eps_(eps)
     {
-        const int n = static_cast<int>(lambda.size());
-        h_.assign(n, std::vector<std::complex<double>>(n, std::complex<double>(0.0, 0.0)));
+        const int n = static_cast<int>(weights.size());
+        const State zero(n);
+        h_.assign(n, zero);
         for (int j = 0; j < n; ++j)
         {
             for (int i = 0; i < n; ++i)
             {
                 for (int k = 0; k < n; ++k)
                 {
-                    // H(i,k) += lambda_j u(i,j) conj(u(k,j))
-                    h_[i][k] += lambda_[j] * u[i][j] * std::conj(u[k][j]);
+                    h_[i][k] += weights[j] * a[i][j] * std::conj(a[k][j]);
                 }
             }
         }
     }
-    int dimension() const override { return static_cast<int>(lambda_.size()); }
+    int dimension() const override { return static_cast<int>(h_.size()); }
     void apply(const std::complex<double> *x, std::complex<double> *y) const override
     {
-        const int n = static_cast<int>(lambda_.size());
+        const int n = static_cast<int>(h_.size());
         for (int i = 0; i < n; ++i)
         {
             std::complex<double> s(0.0, 0.0);
@@ -107,10 +115,22 @@ class EigenbasisOperator : public ModuleDFPT::DFPT_Stern::LinearOperator
     }
 
   private:
-    std::vector<std::vector<std::complex<double>>> h_;
-    std::vector<double> lambda_;
+    States h_;
     double eps_;
 };
+
+void expect_solution(const State &solution, const State &reference, double tolerance)
+{
+    ASSERT_EQ(solution.size(), reference.size());
+    double err2 = 0.0;
+    for (size_t i = 0; i < solution.size(); ++i)
+    {
+        err2 += std::norm(solution[i] - reference[i]);
+    }
+    const double relative_error2 = err2 / norm2(reference);
+    const double error = std::sqrt(relative_error2);
+    EXPECT_LT(error, tolerance);
+}
 
 } // namespace
 
@@ -126,52 +146,21 @@ TEST(DFPTSternTest, SolvesDiagonalSystemExactlyOnTheComplement)
     const double eps = 2.0; // below every complement eigenvalue d_i - eps > 0
     DiagonalOperator aop(d, eps);
 
-    std::vector<std::vector<std::complex<double>>> occ(nocc, std::vector<std::complex<double>>(n));
-    for (int m = 0; m < nocc; ++m)
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            occ[m][i] = (i == m) ? std::complex<double>(1.0, 0.0) : std::complex<double>(0.0, 0.0);
-        }
-    }
-    std::vector<std::complex<double>> b(n);
-    for (int i = 0; i < n; ++i)
-    {
-        b[i] = crand();
-    }
-    // analytic reference: x_i = (P_c b)_i / (d_i - eps), zero inside the occ space
-    std::vector<std::complex<double>> ref = b;
-    for (int m = 0; m < nocc; ++m)
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            ref[i] -= occ[m][i] * std::conj(occ[m][i]) * b[i];
-        }
-    }
-    for (int i = 0; i < nocc; ++i)
-    {
-        ref[i] = std::complex<double>(0.0, 0.0);
-    }
+    const States occ = coordinate_basis(nocc, n);
+    const State b = random_state(n);
+    State ref(n);
     for (int i = nocc; i < n; ++i)
     {
-        ref[i] /= (d[i] - eps);
+        ref[i] = b[i] / (d[i] - eps);
     }
 
     ModuleDFPT::DFPT_Stern stern;
-    std::vector<std::complex<double>> dpsi;
+    State dpsi;
     double residual = 1.0;
     const int used = stern.solve(aop, occ, b, 200, 1.0e-10, dpsi, residual);
     EXPECT_GT(used, 0);
     EXPECT_LT(residual, 1.0e-10);
-    ASSERT_EQ(dpsi.size(), static_cast<size_t>(n));
-    double err2 = 0.0;
-    double ref2 = 0.0;
-    for (int i = 0; i < n; ++i)
-    {
-        err2 += std::norm(dpsi[i] - ref[i]);
-        ref2 += std::norm(ref[i]);
-    }
-    EXPECT_LT(std::sqrt(err2 / ref2), 1.0e-8);
+    expect_solution(dpsi, ref, 1.0e-8);
 }
 
 TEST(DFPTSternTest, SolvesDenseHermitianSystemAgainstSpectralReference)
@@ -179,21 +168,11 @@ TEST(DFPTSternTest, SolvesDenseHermitianSystemAgainstSpectralReference)
     const int n = 24;
     const int nocc = 4;
     // unitary U = (Givens rotations) * diag(phases)
-    std::vector<std::vector<std::complex<double>>> u(n, std::vector<std::complex<double>>(n));
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            u[i][j] = (i == j) ? std::complex<double>(1.0, 0.0) : std::complex<double>(0.0, 0.0);
-        }
-    }
+    States u = coordinate_basis(n, n);
     for (int j = 0; j < n; ++j)
     {
-        const std::complex<double> ph = std::polar(1.0, 0.31 * j + 0.11);
-        for (int i = 0; i < n; ++i)
-        {
-            u[i][j] *= ph;
-        }
+        const double angle = 0.31 * j + 0.11;
+        u[j][j] = std::polar(1.0, angle);
     }
     for (int j = 0; j + 1 < n; ++j)
     {
@@ -215,10 +194,11 @@ TEST(DFPTSternTest, SolvesDenseHermitianSystemAgainstSpectralReference)
         lambda[j] = 1.5 + 0.4 * j;
     }
     const double eps = 1.7; // inside the occ spectrum: indefinite/null directions
-    EigenbasisOperator aop(u, lambda, eps);
+    DenseOperator aop(u, lambda, eps);
 
     // occupied set = first nocc eigen-columns (machine-orthonormal)
-    std::vector<std::vector<std::complex<double>>> occ(nocc, std::vector<std::complex<double>>(n));
+    const State zero(n);
+    States occ(nocc, zero);
     for (int m = 0; m < nocc; ++m)
     {
         for (int i = 0; i < n; ++i)
@@ -226,13 +206,9 @@ TEST(DFPTSternTest, SolvesDenseHermitianSystemAgainstSpectralReference)
             occ[m][i] = u[i][m];
         }
     }
-    std::vector<std::complex<double>> b(n);
-    for (int i = 0; i < n; ++i)
-    {
-        b[i] = crand();
-    }
+    const State b = random_state(n);
     // spectral reference: x = sum_{j >= nocc} u_j (u_j^dag b) / (lambda_j - eps)
-    std::vector<std::complex<double>> ref(n, std::complex<double>(0.0, 0.0));
+    State ref(n);
     for (int j = nocc; j < n; ++j)
     {
         std::complex<double> c(0.0, 0.0);
@@ -247,47 +223,33 @@ TEST(DFPTSternTest, SolvesDenseHermitianSystemAgainstSpectralReference)
     }
 
     ModuleDFPT::DFPT_Stern stern;
-    std::vector<std::complex<double>> dpsi;
+    State dpsi;
     double residual = 1.0;
     const int used = stern.solve(aop, occ, b, 500, 1.0e-11, dpsi, residual);
     EXPECT_GT(used, 0);
     EXPECT_LT(residual, 1.0e-10);
-    double err2 = 0.0;
-    double ref2 = 0.0;
-    for (int i = 0; i < n; ++i)
-    {
-        err2 += std::norm(dpsi[i] - ref[i]);
-        ref2 += std::norm(ref[i]);
-    }
-    EXPECT_LT(std::sqrt(err2 / ref2), 1.0e-7);
+    expect_solution(dpsi, ref, 1.0e-7);
 }
 
 TEST(DFPTSternTest, SolutionStaysOrthogonalToOccupiedStates)
 {
     const int n = 32;
     const int nocc = 6;
-    std::vector<std::vector<std::complex<double>>> occ;
+    States occ;
     for (int m = 0; m < nocc; ++m)
     {
-        std::vector<std::complex<double>> v(n);
-        for (int i = 0; i < n; ++i)
-        {
-            v[i] = crand();
-        }
+        State v = random_state(n);
         // orthonormalize against the previous ones
         for (size_t k = 0; k < occ.size(); ++k)
         {
-            std::complex<double> c(0.0, 0.0);
-            for (int i = 0; i < n; ++i)
-            {
-                c += std::conj(occ[k][i]) * v[i];
-            }
+            const std::complex<double> c = overlap(occ[k], v);
             for (int i = 0; i < n; ++i)
             {
                 v[i] -= c * occ[k][i];
             }
         }
-        const double nrm = std::sqrt(vdot(v, v));
+        const double squared_norm = norm2(v);
+        const double nrm = std::sqrt(squared_norm);
         for (int i = 0; i < n; ++i)
         {
             v[i] /= nrm;
@@ -295,62 +257,18 @@ TEST(DFPTSternTest, SolutionStaysOrthogonalToOccupiedStates)
         occ.push_back(v);
     }
     // random Hermitian positive definite operator H = A A^dag / n + I
-    std::vector<std::vector<std::complex<double>>> a(n, std::vector<std::complex<double>>(n));
-    for (int i = 0; i < n; ++i)
+    States a(n);
+    for (State &row : a)
     {
-        for (int j = 0; j < n; ++j)
-        {
-            a[i][j] = crand() / std::sqrt(static_cast<double>(n));
-        }
+        row = random_state(n);
     }
-    class PDOperator : public ModuleDFPT::DFPT_Stern::LinearOperator
-    {
-      public:
-        explicit PDOperator(std::vector<std::vector<std::complex<double>>> a) : a_(std::move(a))
-        {
-            const int n = static_cast<int>(a_.size());
-            h_.assign(n, std::vector<std::complex<double>>(n));
-            for (int i = 0; i < n; ++i)
-            {
-                for (int k = 0; k < n; ++k)
-                {
-                    std::complex<double> s(0.0, 0.0);
-                    for (int j = 0; j < n; ++j)
-                    {
-                        s += a_[i][j] * std::conj(a_[k][j]);
-                    }
-                    h_[i][k] = s + ((i == k) ? std::complex<double>(1.0, 0.0) : std::complex<double>(0.0, 0.0));
-                }
-            }
-        }
-        int dimension() const override { return static_cast<int>(a_.size()); }
-        void apply(const std::complex<double> *x, std::complex<double> *y) const override
-        {
-            const int n = static_cast<int>(a_.size());
-            for (int i = 0; i < n; ++i)
-            {
-                std::complex<double> s(0.0, 0.0);
-                for (int k = 0; k < n; ++k)
-                {
-                    s += h_[i][k] * x[k];
-                }
-                y[i] = s;
-            }
-        }
+    const double scale = 1.0 / n;
+    const std::vector<double> weights(n, scale);
+    const DenseOperator aop(a, weights, -1.0);
 
-      private:
-        std::vector<std::vector<std::complex<double>>> a_;
-        std::vector<std::vector<std::complex<double>>> h_;
-    };
-    PDOperator aop(a);
-
-    std::vector<std::complex<double>> b(n);
-    for (int i = 0; i < n; ++i)
-    {
-        b[i] = crand();
-    }
+    const State b = random_state(n);
     ModuleDFPT::DFPT_Stern stern;
-    std::vector<std::complex<double>> dpsi;
+    State dpsi;
     double residual = 1.0;
     const int used = stern.solve(aop, occ, b, 500, 1.0e-10, dpsi, residual);
     EXPECT_GT(used, 0);
@@ -358,12 +276,9 @@ TEST(DFPTSternTest, SolutionStaysOrthogonalToOccupiedStates)
     ASSERT_EQ(dpsi.size(), static_cast<size_t>(n));
     for (int m = 0; m < nocc; ++m)
     {
-        std::complex<double> c(0.0, 0.0);
-        for (int i = 0; i < n; ++i)
-        {
-            c += std::conj(occ[m][i]) * dpsi[i];
-        }
-        EXPECT_LT(std::abs(c), 1.0e-9);
+        const std::complex<double> projection = overlap(occ[m], dpsi);
+        const double amplitude = std::abs(projection);
+        EXPECT_LT(amplitude, 1.0e-9);
     }
 }
 
@@ -372,39 +287,23 @@ TEST(DFPTSternTest, DegenerateRightHandSideInOccupiedSubspace)
     // b fully inside the occ subspace: dpsi must be exactly zero
     const int n = 16;
     const int nocc = 3;
-    std::vector<std::vector<std::complex<double>>> occ(nocc, std::vector<std::complex<double>>(n));
-    for (int m = 0; m < nocc; ++m)
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            occ[m][i] = (i == m) ? std::complex<double>(1.0, 0.0) : std::complex<double>(0.0, 0.0);
-        }
-    }
+    const States occ = coordinate_basis(nocc, n);
     std::vector<double> d(n);
-    for (int i = 0; i < n; ++i)
-    {
-        d[i] = 1.0 + i;
-    }
+    std::iota(d.begin(), d.end(), 1.0);
     DiagonalOperator aop(d, 2.5);
-    std::vector<std::complex<double>> b(n, std::complex<double>(0.0, 0.0));
+    State b(n);
     for (int m = 0; m < nocc; ++m)
     {
-        for (int i = 0; i < n; ++i)
-        {
-            b[i] += (0.3 * m + 0.1) * occ[m][i];
-        }
+        b[m] = 0.3 * m + 0.1;
     }
     ModuleDFPT::DFPT_Stern stern;
-    std::vector<std::complex<double>> dpsi;
+    State dpsi;
     double residual = 1.0;
     const int used = stern.solve(aop, occ, b, 100, 1.0e-10, dpsi, residual);
     EXPECT_EQ(used, 0);
     EXPECT_EQ(residual, 0.0);
-    ASSERT_EQ(dpsi.size(), static_cast<size_t>(n));
-    for (int i = 0; i < n; ++i)
-    {
-        EXPECT_EQ(dpsi[i], std::complex<double>(0.0, 0.0));
-    }
+    const State zero(n);
+    EXPECT_EQ(dpsi, zero);
 }
 
 TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
@@ -412,7 +311,8 @@ TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
     // Hadamard eigenvectors and powers of two give an exact SPD matrix.
     // The recurrence can cross the threshold before the true residual.
     const int n = 16;
-    std::vector<std::vector<std::complex<double>>> basis(n, std::vector<std::complex<double>>(n));
+    const State zero(n);
+    States basis(n, zero);
     std::vector<double> eigenvalues(n);
     std::vector<std::complex<double>> rhs(n);
     for (int i = 0; i < n; ++i)
@@ -431,7 +331,7 @@ TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
         }
     }
 
-    const EigenbasisOperator aop(basis, eigenvalues, 0.0);
+    const DenseOperator aop(basis, eigenvalues, 0.0);
     ModuleDFPT::DFPT_Stern solver;
     const double threshold = 1e-12;
     const int budget = 100;
@@ -446,7 +346,7 @@ TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
     {
         error[i] -= rhs[i];
     }
-    const double relative_error2 = vdot(error, error) / vdot(rhs, rhs);
+    const double relative_error2 = norm2(error) / norm2(rhs);
     const double actual = std::sqrt(relative_error2);
     EXPECT_LT(actual, threshold);
     EXPECT_NEAR(result.residual, actual, 1e-15);
@@ -454,52 +354,21 @@ TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
 
 TEST(DFPTSternTest, ZeroRightHandSideReturnsImmediately)
 {
-    DiagonalOperator aop(std::vector<double>(8, 1.0), 0.5);
-    std::vector<std::complex<double>> b(8, std::complex<double>(0.0, 0.0));
+    const std::vector<double> diagonal(8, 1.0);
+    const DiagonalOperator aop(diagonal, 0.5);
+    const State zero(8);
     ModuleDFPT::DFPT_Stern stern;
-    std::vector<std::complex<double>> dpsi;
+    State dpsi;
     double residual = 1.0;
-    const int used = stern.solve(aop, std::vector<std::vector<std::complex<double>>>(), b, 50, 1.0e-8, dpsi, residual);
+    const int used = stern.solve(aop, {}, zero, 50, 1.0e-8, dpsi, residual);
     EXPECT_EQ(used, 0);
     EXPECT_EQ(residual, 0.0);
-    ASSERT_EQ(dpsi.size(), 8u);
-    for (int i = 0; i < 8; ++i)
-    {
-        EXPECT_EQ(dpsi[i], std::complex<double>(0.0, 0.0));
-    }
+    EXPECT_EQ(dpsi, zero);
 }
-
-// Merged from test_dfpt_stern_status.cpp per the source-to-test naming rule:
-// both files exercise dfpt_stern.cpp.
-namespace
-{
-class StatusOperator : public ModuleDFPT::DFPT_Stern::LinearOperator
-{
-  public:
-    StatusOperator(int dimension, double first, double second) : dimension_(dimension), first_(first), second_(second)
-    {
-    }
-    int dimension() const override { return dimension_; }
-    void apply(const std::complex<double> *x, std::complex<double> *y) const override
-    {
-        for (int i = 0; i < dimension_; ++i)
-        {
-            const double coefficient = i == 0 ? first_ : second_;
-            y[i] = coefficient * x[i];
-        }
-    }
-
-  private:
-    int dimension_;
-    double first_;
-    double second_;
-};
-using Status = ModuleDFPT::DFPT_Stern::Status;
-} // namespace
 
 TEST(DFPTSternStatus, SuccessOnFinalAllowedIteration)
 {
-    StatusOperator op(2, 2.0, 2.0);
+    const DiagonalOperator op({2.0, 2.0}, 0.0);
     ModuleDFPT::DFPT_Stern solver;
     std::vector<std::complex<double>> solution;
     const std::vector<std::complex<double>> rhs{1.0, 2.0};
@@ -514,7 +383,7 @@ TEST(DFPTSternStatus, SuccessOnFinalAllowedIteration)
 
 TEST(DFPTSternStatus, IterationLimitReportsTrueResidual)
 {
-    StatusOperator op(2, 1.0, 4.0);
+    const DiagonalOperator op({1.0, 4.0}, 0.0);
     ModuleDFPT::DFPT_Stern solver;
     std::vector<std::complex<double>> solution;
     const std::vector<std::complex<double>> rhs{1.0, 1.0};
@@ -534,7 +403,7 @@ TEST(DFPTSternStatus, IterationLimitReportsTrueResidual)
 
 TEST(DFPTSternStatus, HomogeneousProjectionIsLegitimateZeroStepSuccess)
 {
-    StatusOperator op(2, 1.0, 4.0);
+    const DiagonalOperator op({1.0, 4.0}, 0.0);
     ModuleDFPT::DFPT_Stern solver;
     std::vector<std::complex<double>> solution;
     const std::vector<std::vector<std::complex<double>>> occupied{{1.0, 0.0}};
@@ -551,15 +420,28 @@ TEST(DFPTSternStatus, RejectsDimensionsAndEffectiveParametersBeforeAllocation)
     ModuleDFPT::DFPT_Stern solver;
     std::vector<std::complex<double>> solution{42.0};
     const std::vector<std::complex<double>> rhs{1.0, 1.0};
+    class InvalidDimension : public ModuleDFPT::DFPT_Stern::LinearOperator
+    {
+      public:
+        explicit InvalidDimension(int n) : n_(n) {}
+        int dimension() const override { return n_; }
+        void apply(const std::complex<double> *, std::complex<double> *) const override
+        {
+            ADD_FAILURE() << "An invalid system must be rejected before applying the operator";
+        }
+
+      private:
+        int n_;
+    };
     for (const int dimension : {-1, 0, 3})
     {
-        StatusOperator op(dimension, 1.0, 2.0);
+        const InvalidDimension op(dimension);
         const ModuleDFPT::DFPT_Stern::Result r = solver.solve_report(op, {}, rhs, 1, 1e-8, solution);
         EXPECT_EQ(r.status, Status::InvalidInput);
         EXPECT_FALSE(r.residual_available);
         EXPECT_TRUE(solution.empty());
     }
-    StatusOperator op(2, 1.0, 2.0);
+    const DiagonalOperator op({1.0, 2.0}, 0.0);
     EXPECT_EQ(solver.solve_report(op, {}, rhs, 0, 1e-8, solution).status, Status::InvalidInput);
     for (const double threshold : {0.0, -1.0, std::numeric_limits<double>::infinity()})
     {
@@ -574,14 +456,14 @@ TEST(DFPTSternStatus, DistinguishesBreakdownAndNonFinite)
     ModuleDFPT::DFPT_Stern solver;
     std::vector<std::complex<double>> solution;
     const std::vector<std::complex<double>> rhs{1.0, 1.0};
-    StatusOperator negative(2, -1.0, -1.0);
+    const DiagonalOperator negative({-1.0, -1.0}, 0.0);
     const ModuleDFPT::DFPT_Stern::Result broken = solver.solve_report(negative, {}, rhs, 2, 1e-8, solution);
     EXPECT_EQ(broken.status, Status::Breakdown);
     EXPECT_DOUBLE_EQ(broken.residual, 1.0);
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    StatusOperator invalid(2, nan, 1.0);
+    const DiagonalOperator invalid({nan, 1.0}, 0.0);
     EXPECT_EQ(solver.solve_report(invalid, {}, rhs, 2, 1e-8, solution).status, Status::NonFinite);
-    StatusOperator normal(2, 1.0, 2.0);
+    const DiagonalOperator normal({1.0, 2.0}, 0.0);
     const std::vector<std::complex<double>> bad_rhs{nan, 1.0};
     EXPECT_EQ(solver.solve_report(normal, {}, bad_rhs, 2, 1e-8, solution).status, Status::NonFinite);
 }
@@ -592,7 +474,7 @@ TEST(DFPTSternStatus, AdapterCannotLoseFailureStatus)
     EXPECT_EXIT(
         {
             std::cout.rdbuf(std::cerr.rdbuf());
-            StatusOperator op(2, 1.0, 4.0);
+            const DiagonalOperator op({1.0, 4.0}, 0.0);
             ModuleDFPT::DFPT_Stern solver;
             std::vector<std::complex<double>> solution;
             double residual = 0.0;
@@ -604,7 +486,7 @@ TEST(DFPTSternStatus, AdapterCannotLoseFailureStatus)
 
 TEST(DFPTSternStatus, SquaredNormUnderflowIsNotHomogeneousSuccess)
 {
-    StatusOperator op(2, 1.0, 1.0);
+    const DiagonalOperator op({1.0, 1.0}, 0.0);
     ModuleDFPT::DFPT_Stern solver;
     std::vector<std::complex<double>> solution;
     const std::vector<std::complex<double>> rhs{1e-200, 0.0};
