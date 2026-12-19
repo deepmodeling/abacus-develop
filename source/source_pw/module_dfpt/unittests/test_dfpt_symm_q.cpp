@@ -1,4 +1,4 @@
-#include "dfpt_diamond.h"
+#include "dfpt_test_tool.h"
 #include "source_base/constants.h"
 #include "source_pw/module_dfpt/dfpt_symm_q.h"
 

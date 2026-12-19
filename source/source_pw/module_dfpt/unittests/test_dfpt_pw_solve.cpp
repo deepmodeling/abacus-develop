@@ -1,4 +1,5 @@
-#include "dfpt_response_fixture.h"
+#include "dfpt_test_tool.h"
+#include "source_pw/module_dfpt/dfpt_pw_impl.h"
 
 #include <iostream>
 
