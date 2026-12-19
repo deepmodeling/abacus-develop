@@ -80,7 +80,7 @@ void Exx_LRI_Interface<T, Tdata>::prepare_exx_geometry(
                 "Exx_LRI_Interface", "Ewald integrals are already periodized. Use exx_singularity_correction spencer "
                                      "for image-resolved exact exchange.");
         }
-        this->cal_exx_ions(ucell);
+        this->cal_exx_ions(ucell, PARAM.inp, false);
     }
     this->flag_finish.elec = false;
     this->flag_finish.force = false;
@@ -89,12 +89,14 @@ void Exx_LRI_Interface<T, Tdata>::prepare_exx_geometry(
 }
 
 template<typename T, typename Tdata>
-void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv)
+void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell,
+                                               const Input_para& input,
+                                               const bool write_cv)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","cal_exx_ions");
     if(!this->flag_finish.init)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
-    this->exx_ptr->cal_exx_ions(ucell, write_cv);
+    this->exx_ptr->cal_exx_ions(ucell, input, write_cv);
     this->flag_finish.ions = true;
 }
 
@@ -305,9 +307,10 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
             this->refresh_symmetry(kv, ucell, pv);
         }
 
+        const Input_para& input = PARAM.inp;
         if ((this->hexx_loaded_ && !this->restart_exx_)
             || (istep > 0)
-            || (PARAM.inp.init_wfc == "file"))
+            || (input.init_wfc == "file"))
         {
             XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
         }
@@ -332,7 +335,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
                 use_gpu);
         }
 
-        this->cal_exx_ions(ucell,PARAM.inp.out_ri_cv);
+        this->cal_exx_ions(ucell, input, input.out_ri_cv);
     }
 
     // set initial parameter for mix_DMk_2D

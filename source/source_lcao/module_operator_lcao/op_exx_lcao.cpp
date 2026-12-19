@@ -189,20 +189,21 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             return true;
         };
 
-        if (PARAM.inp.init_chg == "dmr")
+        const Input_para& input = PARAM.inp;
+        if (input.init_chg == "dmr")
         {
             // 1. cal Cs, Vs
             if (exx_info_ptr->info_ri.real_number)
             {
-                this->exd->cal_exx_ions(ucell, PARAM.inp.out_ri_cv);
+                this->exd->cal_exx_ions(ucell, input, input.out_ri_cv);
             }
             else
             {
-                this->exc->cal_exx_ions(ucell, PARAM.inp.out_ri_cv);
+                this->exc->cal_exx_ions(ucell, input, input.out_ri_cv);
             }
 
             // 2. read DM
-            const int nspin_dm = (PARAM.inp.nspin == 2) ? 2 : 1;
+            const int nspin_dm = (input.nspin == 2) ? 2 : 1;
             // dmR_owner owns the HContainers (RAII); dmR_vec is a non-owning view
             // passed to dm_container_to_Ds which expects raw pointers.
             std::vector<std::unique_ptr<hamilt::HContainer<double>>> dmR_owner(nspin_dm);
