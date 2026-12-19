@@ -20,6 +20,10 @@
 #include <string>
 #include <utility>
 
+#ifdef __CUDA
+#include <cuda_runtime.h>
+#endif
+
 namespace hamilt
 {
 namespace
