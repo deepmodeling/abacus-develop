@@ -36,6 +36,9 @@ class XC_First_Order;
 /// each field.
 struct DFPT_PW_InitContext
 {
+    /// Sampling metadata from the actual GS reduction, not a response switch.
+    /// No default member initializer: retain C++11 aggregate initialization.
+    bool gs_time_reversal_reduced;
     UnitCell *ucell;
     const psi::Psi<std::complex<double>> *psi;
     ModulePW::PW_Basis *pw_rho;
@@ -109,7 +112,7 @@ class DFPT_PW
         int myrank)
     {
         const DFPT_PW_InitContext ctx{
-            &ucell, &psi, pw_rho, pw_wfc, sf, &veff_r, &wg, &eig, xc, nelec, ecutwfc, dftu, myrank, nullptr};
+            false, &ucell, &psi, pw_rho, pw_wfc, sf, &veff_r, &wg, &eig, xc, nelec, ecutwfc, dftu, myrank, nullptr};
         init(ctx);
     }
 

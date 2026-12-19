@@ -101,3 +101,5 @@ nscf_deltaspin4_dftu
 #nscf_hse_same
 #nscf_hse_path
 nscf_hse_spin4_soc
+scf_ppcg_si
+scf_ppcg_uspp_fe_20bands

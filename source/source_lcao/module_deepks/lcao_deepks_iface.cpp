@@ -928,7 +928,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
     DeePKS_domain::PairLabelSample state = DeePKS_domain::build_pair_label_sample<TK, double>(
         nlocal, ucell.nat, kv.kvec_d, ucell, orb, pv, grid, dm, *ld, dot_target, dot_base, inp.deepks_grad);
     const double energy = (ld->pair_energy[1] - ld->pair_energy[0]) * LCAO_deepks_io::Ry2Hartree;
-    const bool unfinished = step.after_scf && !step.converged;
+    const bool unfinished = step.after_scf && !step.converged && !inp.deepks_pair_fixed_dm;
     const int iter = step.after_scf ? -1 : step.electronic_step;
     const std::string &output_dir =
         step.after_scf ? PARAM.globalv.global_out_dir : PARAM.globalv.global_deepks_label_elec_dir;
