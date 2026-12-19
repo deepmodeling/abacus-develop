@@ -30,13 +30,13 @@ void check_lr_parameters(const Input_para&, const std::string& xc_kernel, int ns
 /// Share the ground-state Exx_LRI as an LR workspace (the KS solver keeps using the original).
 template <typename T>
 inline std::shared_ptr<Exx_LRI<T>> make_lr_exx(const std::shared_ptr<Exx_LRI<T>>& exx_ks, const UnitCell& ucell,
-                                               const K_Vectors& kv)
+                                               const K_Vectors& kv, const bool use_gpu)
 {
-    return exx_ks->make_lr_workspace(ucell, kv);
+    return exx_ks->make_lr_workspace(ucell, kv, use_gpu);
 }
 /// Mismatched Exx_LRI types cannot back this LR solver.
 template <typename T, typename U, typename std::enable_if<!std::is_same<T, U>::value, int>::type = 0>
-inline std::shared_ptr<Exx_LRI<T>> make_lr_exx(const std::shared_ptr<Exx_LRI<U>>&, const UnitCell&, const K_Vectors&)
+inline std::shared_ptr<Exx_LRI<T>> make_lr_exx(const std::shared_ptr<Exx_LRI<U>>&, const UnitCell&, const K_Vectors&, bool)
 {
     throw std::runtime_error("LR::make_lr_exx: cannot share different Exx_LRI types");
 }

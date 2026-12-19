@@ -21,8 +21,14 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_workspace
     LIBS base parameter device module_ri_libri_usage ${math_libs}
+    KEEP_FEATURE_DEFINITIONS __CUDA
     SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../lri_cv.cpp
             ../../../source_basis/module_ao/orb_atomic_lm.cpp)
+  if(ENABLE_LIBRI_GPU)
+    target_link_libraries(
+      MODULE_RI_exx_workspace PRIVATE cell domain_decomposition neighbor
+                                      neighbor_search symmetry)
+  endif()
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out
   # of this focused geometry-sharing test.
   target_compile_options(MODULE_RI_exx_workspace PRIVATE -ffunction-sections

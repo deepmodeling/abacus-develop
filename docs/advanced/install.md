@@ -100,9 +100,8 @@ The latter requires GPU RI to be compiled in. GPU contractions support
 `symmetry 1`, including real-space EXX reduction with
 `exx_symmetry_realspace 1`.
 
-The selector applies to the LCAO Kohn-Sham exchange engine. LR and RDMFT exchange
-engines retain CPU contractions, including when LR reuses Kohn-Sham exchange
-geometry.
+The selector applies to the LCAO Kohn-Sham exchange engine and LR-TDDFT
+workspaces (`ks-lr` and `lr`). RDMFT uses CPU exchange contractions.
 
 All MPI ranks on a node must see the same allocated
 GPU list, with at least as many visible GPUs as local ranks. Giving each rank its
