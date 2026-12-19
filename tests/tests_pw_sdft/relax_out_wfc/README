@@ -1,7 +1,3 @@
-MDFT wavefunction output during a two-step relaxation.
-out_freq_ion = 1 and out_app_flag = 2 make every ionic step write its own
-files: wfk1g1_pw.txt / wfk1g1_sto_ortho_pw.txt and wfk1g2_pw.txt /
-wfk1g2_sto_ortho_pw.txt. There is no electronic-step block. force_thr is set
-very small so the relaxation really performs two ionic steps. The single-point
-default mode is covered by scf_out_wfc. initsto_ecut = ecutwfc makes the
-stochastic orbitals independent of the process count.
+Test `out_wfc_pw` with `out_freq_ion=1` and `out_app_flag=2` over a two-step relaxation, one KS and two stochastic orbitals per ionic step.
+System Si; calculation=relax, esolver_type=sdft, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, nbands=1, nbands_sto=2, method_sto=1, seed_sto=1, out_wfc_pw=1, out_freq_ion=1, out_app_flag=2, initsto_ecut=20.
+Files - refs: result.ref.
