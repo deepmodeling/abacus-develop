@@ -118,7 +118,16 @@ rules. Read the complete governance documents before making or reviewing changes
       external dependencies.
   25. Do not use `auto` in C++ variable, loop, or return-type declarations;
       write explicit types instead so code stays self-documenting during
-      review and debugging.
+      review and debugging. The governance checker **blocks** newly added
+      `auto` keywords in C/C++/CUDA files.
+  26. Keep added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files at or below
+      500 lines; the governance checker enforces a ratchet that **blocks**
+      newly added files exceeding 500 lines, existing files crossing 500 lines,
+      and net line-count growth in legacy files already exceeding 500 lines.
+      Non-growing edits to legacy oversized files warn; shrinking edits,
+      deletions, documentation, scripts, and other file extensions are exempt.
+      Split oversized files into smaller focused modules, or record a
+      maintainer-approved Governance Exception when growth is unavoidable.
 - Use LF line endings for text files. Only `.bat` and `.cmd` files may use CRLF.
 - Keep source file additions deterministic: update the relevant `CMakeLists.txt`
   or explain why the file is generated or included indirectly.
