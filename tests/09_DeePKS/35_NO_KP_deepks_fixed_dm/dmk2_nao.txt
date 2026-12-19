@@ -1,0 +1,27 @@
+Ionic_Step 1
+ 1 # number of spin directions
+ 1 # spin index
+ 3 # total k points
+ 2 # total k points after symmetrized (if open)
+ 2 # k-point index
+ 0.078738588560742021 0 0 # k point coordinate (Cartesian)
+ 0.33333333333332987 0 0 # k point coordinate (direct)
+ 1.3333333333333333 # weight of this k point
+ -0.185168 # Fermi energy in Ry
+# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)
+ 2 # number of localized basis
+ 2 2 # size of this matrix
+
+ user_defined_lattice
+ 1
+ 4.23342 0 0
+ 0 6.35013 0
+ 0 0 6.35013
+ H
+ 2
+ Direct
+ 0.392499999999927 0.482500000000073 0.4950000000008
+ 0.607500000000073 0.517499999999927 0.5049999999992
+
+ (4.01567872623819655e-01,1.38378271398229669e-18) (4.21991499363532307e-01,-1.19816711383061800e-02)
+(4.21991499363532363e-01,1.19816711383061783e-02) (4.43811365719741557e-01,2.34449711274197955e-18)

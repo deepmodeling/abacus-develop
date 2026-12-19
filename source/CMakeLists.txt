@@ -654,6 +654,7 @@ list(
   source_basis/module_pw/kernels/pw_op.cpp
   source_hsolver/kernels/hegvd_op.cpp
   source_hsolver/kernels/bpcg_kernel_op.cpp
+  source_hsolver/kernels/ppcg_kernel_op.cpp
   source_hsolver/module_linalg/kernels/linear_op.cpp
   source_estate/kernels/elecstate_op.cpp
   source_base/module_device/device.cpp
@@ -692,6 +693,7 @@ if(USE_CUDA)
     source_hsolver/kernels/cuda/hegvd_op.cu
     source_hsolver/kernels/cuda/fixed_overlap.cu
     source_hsolver/kernels/cuda/bpcg_kernel_op.cu
+    source_hsolver/kernels/cuda/ppcg_kernel_op.cu
     source_hsolver/module_linalg/kernels/cuda/linear_op.cu
     source_estate/kernels/cuda/elecstate_op.cu
     source_estate/kernels/cuda/hartree_op.cu
