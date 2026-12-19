@@ -10,6 +10,7 @@
 #ifdef __EXX
 #include "source_hamilt/module_xc/exx_info.h"
 #endif
+#include "source_hamilt/module_vdw/nonlocal_xc.h"
 
 #include <xc.h>
 
@@ -537,6 +538,8 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional_Libxc::v_xc_libxc( 
 
     etxc *= omega / chr->rhopw->nxyz;
     vtxc *= omega / chr->rhopw->nxyz;
+    const XCFunctionalParameters &xc_parameters = XC_Functional::get_runtime_parameters();
+    vdw::add_rvv10(xc_parameters, *chr, etxc, vtxc, v);
 
     XC_Functional_Libxc::finish_func(funcs);
 
@@ -851,6 +854,8 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
 
     etxc *= omega / chr->rhopw->nxyz;
     vtxc *= omega / chr->rhopw->nxyz;
+    const XCFunctionalParameters &xc_parameters = XC_Functional::get_runtime_parameters();
+    vdw::add_rvv10(xc_parameters, *chr, etxc, vtxc, v);
 
     XC_Functional_Libxc::finish_func(funcs);
 

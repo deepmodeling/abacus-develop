@@ -55,3 +55,11 @@ The following references are required to be cited when using ABACUS. Specificall
     Eike Caldeweyher, Jan-Michael Mewes, Sebastian Ehlert, and Stefan Grimme. "Extension and evaluation of the D4 London-dispersion model for periodic systems." Physical Chemistry Chemical Physics 22, 8499-8512 (2020). DOI: 10.1039/D0CP00502A.
 
     Nikolay V. Tkachenko, Linus B. Dittmer, Rebecca Tomann, and Martin Head-Gordon. "Smooth D4S model." The Journal of Physical Chemistry Letters 15, 10629-10637 (2024). DOI: 10.1021/acs.jpclett.4c02653.
+
+- **If the rVV10 nonlocal correlation (`vdw_method rvv10`) is used:**
+
+    O. A. Vydrov and T. Van Voorhis. "Nonlocal van der Waals density functional: The simpler the better." The Journal of Chemical Physics 133, 244103 (2010). DOI: 10.1063/1.3521275.
+
+    R. Sabatini, T. Gorni, and S. de Gironcoli. "Nonlocal van der Waals density functional made simple and efficient." Physical Review B 87, 041108(R) (2013). DOI: 10.1103/PhysRevB.87.041108.
+
+    G. Román-Pérez and J. M. Soler. "Efficient implementation of a van der Waals density functional: Application to double-wall carbon nanotubes." Physical Review Letters 103, 096102 (2009). DOI: 10.1103/PhysRevLett.103.096102.
