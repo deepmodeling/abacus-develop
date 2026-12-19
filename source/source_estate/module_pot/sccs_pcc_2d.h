@@ -26,7 +26,7 @@ namespace elecstate
 {
 struct Pcc2dParameters;
 
-// Slab PCC cell with the mass-weighted ionic origin along the normal, with
+// Slab PCC cell with the midpoint of the unwrapped ionic span along the normal, with
 // the PotPcc alignment tolerance; a tilted open axis stops the run.
 void pcc_2d_geometry(const UnitCell& cell,
                      const std::vector<unitcell::AtomData>& atoms,
@@ -40,7 +40,7 @@ void pcc_2d_project(const unitcell::SlabCell& geometry,
                     std::vector<ModuleBase::Vector3<double>>& positions);
 
 // Assemble an SCCS grid-charge operator using the existing cell geometry and
-// mass-weighted ionic origin, on the Cartesian grid coordinates grid_positions
+// midpoint of the unwrapped ionic span, on the Cartesian grid coordinates grid_positions
 // (e.g. from SccsFixedSources). An unsupported cell stops the run.
 void pcc_2d_operator(const UnitCell& cell,
                      const ModulePW::PW_Basis& basis,
