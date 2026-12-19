@@ -41,26 +41,15 @@ ct::Tensor pair_density_ao(
     orbitals.fix_k(0);
     Parallel_Blkcyclic particle_layout;
     Parallel_Blkcyclic hole_layout;
-    LR_Util::setup_2d_division(
-        particle_layout,
-        px.nb(),
-        naos,
-        nocc
+    const int block_size = px.nb();
 #ifdef __MPI
-        ,
-        px.ictxt()
+    const int context = px.ictxt();
+    LR_Util::setup_2d_division(particle_layout, block_size, naos, nocc, context);
+    LR_Util::setup_2d_division(hole_layout, block_size, naos, nvirt, context);
+#else
+    LR_Util::setup_2d_division(particle_layout, block_size, naos, nocc);
+    LR_Util::setup_2d_division(hole_layout, block_size, naos, nvirt);
 #endif
-    );
-    LR_Util::setup_2d_division(
-        hole_layout,
-        px.nb(),
-        naos,
-        nvirt
-#ifdef __MPI
-        ,
-        px.ictxt()
-#endif
-    );
     const std::size_t particle_size = std::max<std::int64_t>(1, particle_layout.size());
     const std::size_t hole_size = std::max<std::int64_t>(1, hole_layout.size());
     const std::size_t ao_size = std::max<std::int64_t>(1, inputs.pmat.para_2d().size());
@@ -78,91 +67,21 @@ ct::Tensor pair_density_ao(
         ket_data = &empty;
     }
 #ifdef __MPI
-    LR::CvX(
-        orbitals.get_pointer(),
-        inputs.pc,
-        bra_data,
-        px,
-        naos,
-        nocc,
-        nvirt,
-        particle_bra.data(),
-        particle_layout);
-    LR::CvX(
-        orbitals.get_pointer(),
-        inputs.pc,
-        ket_data,
-        px,
-        naos,
-        nocc,
-        nvirt,
-        particle_ket.data(),
-        particle_layout);
-    LR::CoXT(
-        orbitals.get_pointer(),
-        inputs.pc,
-        bra_data,
-        px,
-        naos,
-        nocc,
-        nvirt,
-        hole_bra.data(),
-        hole_layout);
-    LR::CoXT(
-        orbitals.get_pointer(),
-        inputs.pc,
-        ket_data,
-        px,
-        naos,
-        nocc,
-        nvirt,
-        hole_ket.data(),
-        hole_layout);
+    LR::CvX(orbitals.get_pointer(), inputs.pc, bra_data, px, naos, nocc, nvirt, particle_bra.data(), particle_layout);
+    LR::CvX(orbitals.get_pointer(), inputs.pc, ket_data, px, naos, nocc, nvirt, particle_ket.data(), particle_layout);
+    LR::CoXT(orbitals.get_pointer(), inputs.pc, bra_data, px, naos, nocc, nvirt, hole_bra.data(), hole_layout);
+    LR::CoXT(orbitals.get_pointer(), inputs.pc, ket_data, px, naos, nocc, nvirt, hole_ket.data(), hole_layout);
 #else
-    LR::CvX(
-        orbitals.get_pointer(),
-        bra_data,
-        naos,
-        nocc,
-        nvirt,
-        particle_bra.data());
-    LR::CvX(
-        orbitals.get_pointer(),
-        ket_data,
-        naos,
-        nocc,
-        nvirt,
-        particle_ket.data());
-    LR::CoXT(
-        orbitals.get_pointer(),
-        bra_data,
-        naos,
-        nocc,
-        nvirt,
-        hole_bra.data());
-    LR::CoXT(
-        orbitals.get_pointer(),
-        ket_data,
-        naos,
-        nocc,
-        nvirt,
-        hole_ket.data());
+    LR::CvX(orbitals.get_pointer(), bra_data, naos, nocc, nvirt, particle_bra.data());
+    LR::CvX(orbitals.get_pointer(), ket_data, naos, nocc, nvirt, particle_ket.data());
+    LR::CoXT(orbitals.get_pointer(), bra_data, naos, nocc, nvirt, hole_bra.data());
+    LR::CoXT(orbitals.get_pointer(), ket_data, naos, nocc, nvirt, hole_ket.data());
 #endif
     // D(p,q)=<bra|a_q^dagger a_p|ket>: particle=ket*bra^T, hole=-bra*ket^T.
     ct::Tensor density = LR_Util::newTensor<double>({inputs.pmat.para_2d().ncloc(), inputs.pmat.para_2d().nrloc()});
     double *density_data = inputs.pmat.para_2d().size() > 0 ? density.data<double>() : &empty;
-    LR::matdot(
-        particle_ket.data(),
-        particle_bra.data(),
-        particle_layout,
-        density_data,
-        inputs.pmat.para_2d());
-    LR::matdot(
-        hole_bra.data(),
-        hole_ket.data(),
-        hole_layout,
-        hole.data(),
-        inputs.pmat.para_2d());
+    LR::matdot(particle_ket.data(), particle_bra.data(), particle_layout, density_data, inputs.pmat.para_2d());
+    LR::matdot(hole_bra.data(), hole_ket.data(), hole_layout, hole.data(), inputs.pmat.para_2d());
     for (std::int64_t index = 0; index < inputs.pmat.para_2d().size(); ++index)
     {
         density.data<double>()[index] -= hole[index];
@@ -198,20 +117,9 @@ ct::Tensor ground_density_ao(
     }
 #ifdef __MPI
     std::vector<ct::Tensor> density = LR::cal_dm_trans_pblas(
-        amplitudes,
-        inputs.px[spin_channel],
-        orbitals,
-        inputs.pc,
-        inputs.nbasis,
-        nocc,
-        nvirt,
-        inputs.pmat.para_2d());
+        amplitudes, inputs.px[spin_channel], orbitals, inputs.pc, inputs.nbasis, nocc, nvirt, inputs.pmat.para_2d());
 #else
-    std::vector<ct::Tensor> density = LR::cal_dm_trans_blas(
-        amplitudes,
-        orbitals,
-        nocc,
-        nvirt);
+    std::vector<ct::Tensor> density = LR::cal_dm_trans_blas(amplitudes, orbitals, nocc, nvirt);
 #endif
     for (std::int64_t index = 0; index < inputs.pmat.para_2d().size(); ++index)
     {
@@ -265,21 +173,11 @@ ct::Tensor nac_density_ao(
             {
                 factor = std::sqrt(2.0);
             }
-            contribution = ground_density_ao(
-                inputs,
-                window,
-                orbital_spin,
-                ket_spin,
-                factor);
+            contribution = ground_density_ao(inputs, window, orbital_spin, ket_spin, factor);
         }
         else
         {
-            contribution = pair_density_ao(
-                inputs,
-                window,
-                orbital_spin,
-                bra_spin,
-                ket_spin);
+            contribution = pair_density_ao(inputs, window, orbital_spin, bra_spin, ket_spin);
         }
         for (std::int64_t index = 0; index < inputs.pmat.para_2d().size(); ++index)
         {
@@ -294,19 +192,11 @@ module_dm::DensityMatrix<double, double> sparse_density(
 {
     const std::vector<ct::Tensor> blocks{matrix};
     return LR_Util::build_dm_from_dmk<double, double>(
-        blocks,
-        inputs.pmat,
-        inputs.nk,
-        inputs.kv.kvec_d,
-        inputs.ucell,
-        inputs.gd,
-        inputs.orb_cutoff,
-        symmetrize);
+        blocks, inputs.pmat, inputs.nk, inputs.kv.kvec_d, inputs.ucell, inputs.gd, inputs.orb_cutoff, symmetrize);
 }
 
 ModuleBase::matrix antisymmetric_ao_connection(
-    const GradientInputs<double> &inputs,
-    const ct::Tensor &density,
+    const GradientInputs<double> &inputs, const ct::Tensor &density,
     const std::vector<hamilt::HContainer<double>> &overlap_derivatives)
 {
     const std::int64_t size = inputs.pmat.para_2d().size();
@@ -339,10 +229,6 @@ ModuleBase::matrix antisymmetric_ao_connection(
     // The Pulay contraction contributes 2*factor*D*dHS. Thus -1/4 gives
     // Gamma : (B-B^T)/2 from D-D^T, with Gamma=D^T. No symmetric metric term is added here.
     const double contraction_factor = -0.25;
-    return PulayForceStress::cal_pulay_fs(
-        dm,
-        inputs.ucell,
-        overlap_derivatives,
-        contraction_factor);
+    return PulayForceStress::cal_pulay_fs(dm, inputs.ucell, overlap_derivatives, contraction_factor);
 }
 } // namespace LR

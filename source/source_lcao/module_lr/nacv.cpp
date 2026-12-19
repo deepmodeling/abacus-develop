@@ -2,49 +2,28 @@
  * @brief Evaluate geometry-local NAC batches with reusable response and force operators.
  */
 #include "nacv.h"
-#include "nacv_ao.h"
-#include "nacv_response.h"
 #include "cal_edm.h"
 #include "gradient_inputs.h"
 #include "hamilt_casida.h"
 #include "hamilt_ulr.h"
 #include "lr_amp.h"
 #include "lr_force.h"
+#include "nacv_ao.h"
+#include "nacv_response.h"
 #include "nacv_tools.h"
-#include "window_response.h"
 #include "source_base/parallel_reduce.h"
-#include "source_base/timer.h"
+#include "source_base/tool_quit.h"
+#include "window_response.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdint>
-#include <limits>
-#include <memory>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace
 {
-/** @brief Measure the complete analytic evaluation, including spin-zero and rejected-input paths. */
-class NacvTimer
-{
-  public:
-    NacvTimer() { ModuleBase::timer::start("LR", "evaluate_aux_tda_nac"); }
-    ~NacvTimer() { ModuleBase::timer::end("LR", "evaluate_aux_tda_nac"); }
-};
-
-/**
- * @brief Identify the explicit collinear unrestricted LR channel.
- * @param[in] inputs Borrowed LR channel labels and spin layout.
- * @return True for the single concatenated up/down amplitude channel.
- */
-bool unrestricted_nac(const LR::GradientInputs<double> &inputs)
-{
-    return inputs.spin_types.size() == 1 && inputs.spin_types[0] == "updown";
-}
-
 /**
  * @brief Solve the GS A+B adjoint for a reference-to-excited auxiliary NAC.
  * @param[in] inputs Validated singlet geometry, orbitals, kernels and distributions.
@@ -52,7 +31,7 @@ bool unrestricted_nac(const LR::GradientInputs<double> &inputs)
  * @param[in] energy Positive ket excitation energy in Ry.
  * @param[in,out] context Geometry-local orbital-response operators and direct factors.
  * @param[in] open_shell True for the concatenated alpha/beta orbital response.
- * @return Owned dimensionless local adjoint tensor of shape1-by-inputs.nloc.
+ * @return Owned dimensionless local adjoint tensor of shape 1-by-inputs.nloc.
  * @details The RHS is energy*ket for unrestricted spin orbitals and
  * sqrt(2)*energy*ket for a closed-shell singlet, in Ry. The existing
  * response solver checks its residual before the contraction uses the result.
@@ -120,7 +99,7 @@ NacvResult evaluate_aux_tda_nac(
     double gap_resolution_ry,
     NacvResponse &response_context)
 {
-    const NacvTimer timer;
+    const NacvTimerScope timer("LR", "evaluate_aux_tda_nac");
     NacvResult result;
     result.gap_rydberg = ket_energy_ry - bra_energy_ry;
     result.raw.create(inputs.ucell.nat, 3);
@@ -128,7 +107,7 @@ NacvResult evaluate_aux_tda_nac(
     result.ao_connection.create(inputs.ucell.nat, 3);
     result.numerator_raw.create(inputs.ucell.nat, 3);
     result.numerator_etf.create(inputs.ucell.nat, 3);
-    const bool open_shell = unrestricted_nac(inputs);
+    const bool open_shell = inputs.spin_types.size() == 1 && inputs.spin_types[0] == "updown";
     if (bra_ground && !open_shell && inputs.spin_types[spin_channel] == "triplet")
     {
         result.gap_resolved = std::abs(result.gap_rydberg) > gap_resolution_ry;
@@ -138,22 +117,10 @@ NacvResult evaluate_aux_tda_nac(
     const WindowResponse<double> full_window{};
     const bool emit_state_forces = false;
     ModuleBase::matrix pair_force(inputs.ucell.nat, 3);
-    ct::Tensor density;
+    const ct::Tensor density = nac_density_ao(inputs, bra_ground, open_shell, bra, ket, spin_channel);
     if (bra_ground)
     {
-        density = nac_density_ao(
-            inputs,
-            true,
-            open_shell,
-            bra,
-            ket,
-            spin_channel);
-        const ct::Tensor response = ground_adjoint(
-            inputs,
-            ket,
-            ket_energy_ry,
-            open_shell,
-            response_context);
+        const ct::Tensor response = ground_adjoint(inputs, ket, ket_energy_ry, open_shell, response_context);
         force_terms.prepare_force_batch(ground_density);
         ct::Tensor zero_amplitudes = LR_Util::newTensor<double>({1, inputs.nloc});
         zero_amplitudes.zero();
@@ -163,31 +130,14 @@ NacvResult evaluate_aux_tda_nac(
         if (open_shell)
         {
             linear_force = evaluate_open_shell_force(
-                inputs,
-                force_terms,
-                ground_density,
-                zero_amplitudes,
-                response,
-                energy,
-                0,
-                full_window,
-                emit_state_forces,
-                include_transition_terms);
+                inputs, force_terms, ground_density, zero_amplitudes, response, energy, 0, full_window,
+                emit_state_forces, include_transition_terms);
         }
         else
         {
             linear_force = evaluate_closed_shell_force(
-                inputs,
-                force_terms,
-                ground_density,
-                zero_amplitudes,
-                response,
-                energy,
-                0,
-                spin_channel,
-                full_window,
-                emit_state_forces,
-                include_transition_terms);
+                inputs, force_terms, ground_density, zero_amplitudes, response, energy, 0, spin_channel, full_window,
+                emit_state_forces, include_transition_terms);
         }
         pair_force = linear_force[0];
         ct::Tensor correction =
@@ -202,13 +152,6 @@ NacvResult evaluate_aux_tda_nac(
     }
     else
     {
-        density = nac_density_ao(
-            inputs,
-            false,
-            open_shell,
-            bra,
-            ket,
-            spin_channel);
         ct::Tensor combinations = LR_Util::newTensor<double>({2, inputs.nloc});
         const double inverse_sqrt_two = 1.0 / std::sqrt(2.0);
         for (int index = 0; index < inputs.nloc; ++index)
@@ -229,31 +172,14 @@ NacvResult evaluate_aux_tda_nac(
         if (open_shell)
         {
             forces = evaluate_open_shell_force(
-                inputs,
-                force_terms,
-                ground_density,
-                combinations,
-                response,
-                energies,
-                0,
-                full_window,
-                emit_state_forces,
-                include_transition_terms);
+                inputs, force_terms, ground_density, combinations, response, energies, 0, full_window,
+                emit_state_forces, include_transition_terms);
         }
         else
         {
             forces = evaluate_closed_shell_force(
-                inputs,
-                force_terms,
-                ground_density,
-                combinations,
-                response,
-                energies,
-                0,
-                spin_channel,
-                full_window,
-                emit_state_forces,
-                include_transition_terms);
+                inputs, force_terms, ground_density, combinations, response, energies, 0, spin_channel, full_window,
+                emit_state_forces, include_transition_terms);
         }
         pair_force = (forces[0] - forces[1]) * 0.5;
     }
@@ -261,142 +187,6 @@ NacvResult evaluate_aux_tda_nac(
     result.ao_connection = antisymmetric_ao_connection(inputs, density, overlap_derivatives);
     assemble_nacv_result(result, pair_force, gap_resolution_ry);
     return result;
-}
-
-} // namespace LR
-
-namespace LR
-{
-namespace
-{
-/** @brief Scope the full geometry-local NAC batch, including exception paths. */
-class NacWorkflowTimer
-{
-  public:
-    NacWorkflowTimer() { ModuleBase::timer::start("LR", "run_nac_requests"); }
-    ~NacWorkflowTimer() { ModuleBase::timer::end("LR", "run_nac_requests"); }
-    NacWorkflowTimer(const NacWorkflowTimer &) = delete;
-    NacWorkflowTimer &operator=(const NacWorkflowTimer &) = delete;
-};
-template <typename T, typename THamilt>
-std::vector<double> nac_eigenpair_residuals(
-    const THamilt &,
-    const T *,
-    const double *,
-    int,
-    int);
-NacvResult evaluate_nac_pair(
-    const NacvInputs<double> &,
-    int,
-    int,
-    int,
-    LR_Force<double> &,
-    NacvResponse &);
-void validate_nac_data(const NacvInputs<double> &);
-} // namespace
-
-template <typename T, typename THamilt>
-std::vector<double> collect_nac_eigenpairs(
-    const THamilt &hamiltonian,
-    const T *amplitudes,
-    const double *energies,
-    int local_size,
-    int state_count,
-    bool requested,
-    int ionic_step,
-    const std::string &spin_name,
-    int rank,
-    std::ostream &output)
-{
-    if (!requested)
-    {
-        return {};
-    }
-    std::vector<double> residuals = nac_eigenpair_residuals(
-        hamiltonian,
-        amplitudes,
-        energies,
-        local_size,
-        state_count);
-    if (rank == 0)
-    {
-        print_nac_eigenpairs(
-            output,
-            ionic_step,
-            spin_name,
-            energies,
-            residuals);
-    }
-    return residuals;
-}
-
-template <typename T> void run_nac_requests(const NacvInputs<T> &data, int)
-{
-    if (!data.request.pairs.empty())
-    {
-        throw std::logic_error("Analytic auxiliary TDA NAC is implemented for real Gamma orbitals only");
-    }
-}
-
-template <> void run_nac_requests<double>(const NacvInputs<double> &data, int ionic_step)
-{
-    const NacWorkflowTimer timer;
-    validate_nac_data(data);
-    const NacvRequest &request = data.request;
-    const int channel = request.spin_name == "triplet" ? 1 : 0;
-    const ForceSettings settings{data.gradient.nspin,
-        data.gradient.test_force,
-        request.local_potential,
-        request.hartree_potential,
-        data.gradient.dft_functional};
-    LR_Force<double> force_terms(
-        data.gradient.ucell,
-        data.gradient.kv.kvec_d,
-        data.gradient.pmat,
-        data.density_basis,
-        data.smooth_basis,
-        data.local_potential,
-        data.structure_factor,
-        data.gradient.gd,
-        data.two_center_bundle,
-        settings,
-        data.gradient.ofs
-#ifdef __EXX
-        ,
-        data.gradient.exx_lri,
-        data.gradient.hybrid_alpha
-#endif
-    );
-    const NacvResponseControls controls{request.response_tolerance, request.response_max_iterations};
-    NacvResponse response_context(
-        data.gradient,
-        channel,
-        data.open_shell,
-        request.response_solver,
-        controls);
-
-    for (std::size_t pair = 0; pair < request.pairs.size(); pair += 2)
-    {
-        const int bra = request.pairs[pair];
-        const int ket = request.pairs[pair + 1];
-        const NacvResult coupling = evaluate_nac_pair(
-            data,
-            bra,
-            ket,
-            channel,
-            force_terms,
-            response_context);
-        if (data.gradient.my_rank == 0)
-        {
-            print_nac_result(
-                data.gradient.ofs,
-                coupling,
-                ionic_step,
-                bra,
-                ket,
-                request.spin_name);
-        }
-    }
 }
 
 namespace
@@ -419,16 +209,12 @@ std::vector<double> nac_eigenpair_residuals(
     int local_size,
     int state_count)
 {
-    ModuleBase::timer::start("LR", "nac_eigenpair_residuals");
+    const NacvTimerScope timer("LR", "nac_eigenpair_residuals");
     const std::size_t total_size = static_cast<std::size_t>(local_size) * state_count;
     const std::size_t storage_size = std::max<std::size_t>(1, total_size);
     const T zero = T(0);
     std::vector<T> applied(storage_size, zero);
-    hm.hPsi(
-        amplitudes,
-        applied.data(),
-        local_size,
-        state_count);
+    hm.hPsi(amplitudes, applied.data(), local_size, state_count);
     std::vector<double> residuals(state_count);
     const int reduction_count = 2 * state_count;
     std::vector<double> norm_sums(static_cast<std::size_t>(std::max(1, reduction_count)), 0.0);
@@ -458,13 +244,11 @@ std::vector<double> nac_eigenpair_residuals(
         const double norm_square = norm_sums[2 * state + 1];
         if (!std::isfinite(residual_square) || !std::isfinite(norm_square) || norm_square <= 0.0)
         {
-            ModuleBase::timer::end("LR", "nac_eigenpair_residuals");
             throw std::runtime_error("Invalid LR eigenpair residual for analytic NAC");
         }
         const double normalized_square = residual_square / norm_square;
         residuals[state] = std::sqrt(normalized_square);
     }
-    ModuleBase::timer::end("LR", "nac_eigenpair_residuals");
     return residuals;
 }
 
@@ -479,18 +263,8 @@ ct::Tensor pad_nac_state(const NacvInputs<double> &data, int channel, int state)
 {
     const GradientInputs<double> &inputs = data.gradient;
     return pad_amplitudes<double>(
-        data.amplitudes,
-        data.open_shell,
-        data.amplitude_layouts,
-        inputs.px,
-        inputs.nocc,
-        data.virtuals,
-        inputs.nk,
-        data.local_amplitude_size,
-        inputs.nloc,
-        channel,
-        state,
-        1);
+        data.amplitudes, data.open_shell, data.amplitude_layouts, inputs.px, inputs.nocc, data.virtuals, inputs.nk,
+        data.local_amplitude_size, inputs.nloc, channel, state, 1);
 }
 
 /**
@@ -529,25 +303,13 @@ NacvResult evaluate_nac_pair(
         bra_residual = residuals.at(bra_index);
     }
     const double ket_energy = data.energies(spin_channel, ket_index);
-    const double gap_resolution = LR::nacv_gap_resolution(
-        bra_energy,
-        ket_energy,
-        bra_residual,
-        residuals.at(ket_index));
+    const double gap_resolution =
+        LR::nacv_gap_resolution(bra_energy, ket_energy, bra_residual, residuals.at(ket_index));
     const LR::GradientInputs<double> &inputs = data.gradient;
     const module_dm::DensityMatrix<double, double> &ground_density = data.ground_density;
     LR::NacvResult result = LR::evaluate_aux_tda_nac(
-        inputs,
-        force_terms,
-        ground_density,
-        spin_channel,
-        ground_bra,
-        bra_pointer,
-        ket.data<double>(),
-        bra_energy,
-        ket_energy,
-        gap_resolution,
-        response_context);
+        inputs, force_terms, ground_density, spin_channel, ground_bra, bra_pointer, ket.data<double>(), bra_energy,
+        ket_energy, gap_resolution, response_context);
     if (reverse)
     {
         LR::reverse_nac_pair(result);
@@ -588,11 +350,7 @@ void validate_nac_data(const NacvInputs<double> &data)
             throw std::invalid_argument("Spin-adapted analytic NAC requires a closed-shell reference");
         }
         validate_nac_window(inputs.nocc[channel], data.virtuals[channel], inputs.nbasis);
-        validate_nac_occupations(
-            data.occupations,
-            inputs.nocc[channel],
-            inputs.nbasis,
-            inputs.nspin);
+        validate_nac_occupations(data.occupations, inputs.nocc[channel], inputs.nbasis, inputs.nspin);
     }
     std::string reference_xc = inputs.dft_functional;
     if (reference_xc == "default")
@@ -604,11 +362,81 @@ void validate_nac_data(const NacvInputs<double> &data)
     {
         if (state > 0 && !(data.energies(channel, state - 1) > 0.0))
         {
-            throw std::invalid_argument("Analytic NAC requires positive requested excitation energies");
+            ModuleBase::WARNING_QUIT(
+                "LR::run_nac_requests", "Analytic NAC requires positive requested excitation energies");
         }
     }
 }
 } // namespace
+
+template <typename T, typename THamilt>
+std::vector<double> collect_nac_eigenpairs(
+    const THamilt &hamiltonian,
+    const T *amplitudes,
+    const double *energies,
+    int local_size,
+    int state_count,
+    bool requested,
+    int ionic_step,
+    const std::string &spin_name,
+    int rank,
+    std::ostream &output)
+{
+    if (!requested)
+    {
+        return {};
+    }
+    std::vector<double> residuals = nac_eigenpair_residuals(hamiltonian, amplitudes, energies, local_size, state_count);
+    if (rank == 0)
+    {
+        print_nac_eigenpairs(output, ionic_step, spin_name, energies, residuals);
+    }
+    return residuals;
+}
+
+template <typename T>
+void run_nac_requests(const NacvInputs<T> &data, int)
+{
+    if (!data.request.pairs.empty())
+    {
+        ModuleBase::WARNING_QUIT(
+            "LR::run_nac_requests", "Analytic auxiliary TDA NAC is implemented for real Gamma orbitals only");
+    }
+}
+
+template <>
+void run_nac_requests<double>(const NacvInputs<double> &data, int ionic_step)
+{
+    const NacvTimerScope timer("LR", "run_nac_requests");
+    validate_nac_data(data);
+    const NacvRequest &request = data.request;
+    const int channel = request.spin_name == "triplet" ? 1 : 0;
+    const GradientInputs<double> &g = data.gradient;
+    const ForceSettings settings{
+        g.nspin, g.test_force, request.local_potential, request.hartree_potential, g.dft_functional};
+#ifdef __EXX
+    LR_Force<double> force_terms(
+        g.ucell, g.kv.kvec_d, g.pmat, data.density_basis, data.smooth_basis, data.local_potential,
+        data.structure_factor, g.gd, data.two_center_bundle, settings, g.ofs, g.exx_lri, g.hybrid_alpha);
+#else
+    LR_Force<double> force_terms(
+        g.ucell, g.kv.kvec_d, g.pmat, data.density_basis, data.smooth_basis, data.local_potential,
+        data.structure_factor, g.gd, data.two_center_bundle, settings, g.ofs);
+#endif
+    const NacvResponseControls controls{request.response_tolerance, request.response_max_iterations};
+    NacvResponse response_context(g, channel, data.open_shell, request.response_solver, controls);
+
+    for (std::size_t pair = 0; pair < request.pairs.size(); pair += 2)
+    {
+        const int bra = request.pairs[pair];
+        const int ket = request.pairs[pair + 1];
+        const NacvResult coupling = evaluate_nac_pair(data, bra, ket, channel, force_terms, response_context);
+        if (g.my_rank == 0)
+        {
+            print_nac_result(g.ofs, coupling, ionic_step, bra, ket, request.spin_name);
+        }
+    }
+}
 
 template void run_nac_requests<std::complex<double>>(const NacvInputs<std::complex<double>> &, int);
 

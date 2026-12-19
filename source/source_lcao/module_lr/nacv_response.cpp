@@ -4,14 +4,14 @@
 #include "nacv_response.h"
 #include "ao_to_mo_transformer/ao_to_mo.h"
 #include "dm_trans/dm_trans.h"
-#include "source_hamilt/module_gint/gint_interface.h"
-#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
-#include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
 #include "gradient_inputs.h"
 #include "hamilt_zeq_l.h"
 #include "hamilt_zeq_r.h"
 #include "nacv_solver.h"
 #include "nacv_tools.h"
+#include "source_hamilt/module_gint/gint_interface.h"
+#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
+#include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
 #include "zeq_solver.h"
 #include <algorithm>
 #include <cstddef>
@@ -104,8 +104,7 @@ struct NacvResponse::Impl
         {
             fused_psi_spin.push_back(LR_Util::get_psi_spin(g.psi_ks, spin, g.nk));
         }
-        fused_dm_trans = LR_Util::make_unique<module_dm::DensityMatrix<double, double>>(
-            &g.pmat, 1, g.kv.kvec_d, g.nk);
+        fused_dm_trans = LR_Util::make_unique<module_dm::DensityMatrix<double, double>>(&g.pmat, 1, g.kv.kvec_d, g.nk);
         LR_Util::initialize_DMR(*fused_dm_trans, g.pmat, g.ucell, g.gd, g.orb_cutoff);
         fused_hr = LR_Util::make_unique<hamilt::HContainer<double>>(g.ucell, &g.pmat);
         LR_Util::initialize_HR<double, double>(*fused_hr, g.ucell, g.gd, g.orb_cutoff);
@@ -129,24 +128,12 @@ struct NacvResponse::Impl
             const bool cal_force = true;
             for (int spin = 0; spin < 2; ++spin)
             {
-                fused_exx_ops.push_back(LR_Util::make_unique<OperatorLREXX<double>>(
-                    g.nspin,
-                    g.nbasis,
-                    g.nocc[spin],
-                    g.nvirt[spin],
-                    g.ucell,
-                    fused_psi_spin[spin],
-                    *fused_dm_trans,
-                    g.exx_lri,
-                    g.kv,
-                    g.px[spin],
-                    g.pc,
-                    g.pmat,
-                    cal_force,
-                    exx_factor,
-                    OperatorLREXX<double>::MO_TO_AO_TYPE::CC_vo,
-                    no_aims,
-                    hamilt::calculation_type::lr_dmtrans_exx));
+                fused_exx_ops.push_back(
+                    LR_Util::make_unique<OperatorLREXX<double>>(
+                        g.nspin, g.nbasis, g.nocc[spin], g.nvirt[spin], g.ucell, fused_psi_spin[spin], *fused_dm_trans,
+                        g.exx_lri, g.kv, g.px[spin], g.pc, g.pmat, cal_force, exx_factor,
+                        OperatorLREXX<double>::MO_TO_AO_TYPE::CC_vo, no_aims,
+                        hamilt::calculation_type::lr_dmtrans_exx));
             }
         }
 #endif
@@ -174,21 +161,13 @@ struct NacvResponse::Impl
             const double *in_sr = ld_spin[sr] > 0 ? (in + off_spin[sr]) : &empty;
 #ifdef __MPI
             std::vector<ct::Tensor> dm_2d = cal_dm_trans_pblas(
-                in_sr,
-                g.px[sr],
-                fused_psi_spin[sr],
-                g.pc,
-                g.nbasis,
-                g.nocc[sr],
-                g.nvirt[sr],
-                g.pmat.para_2d());
+                in_sr, g.px[sr], fused_psi_spin[sr], g.pc, g.nbasis, g.nocc[sr], g.nvirt[sr], g.pmat.para_2d());
             for (ct::Tensor &block : dm_2d)
             {
                 LR_Util::matsym(block.data<double>(), g.nbasis, g.pmat.para_2d());
             }
 #else
-            std::vector<ct::Tensor> dm_2d =
-                cal_dm_trans_blas(in_sr, fused_psi_spin[sr], g.nocc[sr], g.nvirt[sr]);
+            std::vector<ct::Tensor> dm_2d = cal_dm_trans_blas(in_sr, fused_psi_spin[sr], g.nocc[sr], g.nvirt[sr]);
             for (ct::Tensor &block : dm_2d)
             {
                 LR_Util::matsym(block.data<double>(), g.nbasis);
@@ -232,30 +211,35 @@ struct NacvResponse::Impl
             double *out_sl = ld_spin[sl] > 0 ? (out + off_spin[sl]) : &empty;
 #ifdef __MPI
             ao_to_mo_pblas(
-                fused_v_ao,
-                g.pmat.para_2d(),
-                fused_psi_spin[sl],
-                g.pc,
-                g.nbasis,
-                g.nocc[sl],
-                g.nvirt[sl],
-                g.px[sl],
-                out_sl,
-                add_on,
-                LR_Util::MO_TYPE::VO,
-                hxc_factor);
+                fused_v_ao, g.pmat.para_2d(), fused_psi_spin[sl], g.pc, g.nbasis, g.nocc[sl], g.nvirt[sl], g.px[sl],
+                out_sl, add_on, LR_Util::MO_TYPE::VO, hxc_factor);
 #else
             ao_to_mo_blas(
-                fused_v_ao,
-                fused_psi_spin[sl],
-                g.nocc[sl],
-                g.nvirt[sl],
-                out_sl,
-                add_on,
-                LR_Util::MO_TYPE::VO,
+                fused_v_ao, fused_psi_spin[sl], g.nocc[sl], g.nvirt[sl], out_sl, add_on, LR_Util::MO_TYPE::VO,
                 hxc_factor);
 #endif
         }
+    }
+
+    // All four Z operators share the orbital data and, in LibRI builds, the exchange inputs.
+    template <typename Operator, typename... Args>
+    std::unique_ptr<Operator> make_z_operator(const Args &...args) const
+    {
+        const GradientInputs<double> &g = inputs;
+#ifdef __EXX
+        return LR_Util::make_unique<Operator>(
+            g.xc_kernel, g.nspin, g.nbasis, g.nocc, g.nvirt, g.ucell, g.orb_cutoff, g.gd, g.psi_ks, g.eig_ks, g.exx_lri,
+            g.hybrid_alpha, args...);
+#else
+        return LR_Util::make_unique<Operator>(
+            g.xc_kernel, g.nspin, g.nbasis, g.nocc, g.nvirt, g.ucell, g.orb_cutoff, g.gd, g.psi_ks, g.eig_ks, args...);
+#endif
+    }
+
+    int open_dimension() const
+    {
+        const GradientInputs<double> &g = inputs;
+        return g.nk * (g.nocc[0] * g.nvirt[0] + g.nocc[1] * g.nvirt[1]);
     }
 
     void prepare_left()
@@ -264,67 +248,15 @@ struct NacvResponse::Impl
         const GradientInputs<double> &g = inputs;
         if (open_shell)
         {
-            if (open_left)
-            {
-                return;
-            }
-            const int dimension = g.nk * (g.nocc[0] * g.nvirt[0] + g.nocc[1] * g.nvirt[1]);
-            open_left.reset(new Z_vector_UL<double>(
-                g.xc_kernel,
-                g.nspin,
-                g.nbasis,
-                g.nocc,
-                g.nvirt,
-                g.ucell,
-                g.orb_cutoff,
-                g.gd,
-                g.psi_ks,
-                g.eig_ks,
-#ifdef __EXX
-                g.exx_lri,
-                g.hybrid_alpha,
-#endif
-                g.pot_hxc_gs,
-                g.kv,
-                g.px,
-                g.pc,
-                g.pmat,
-                g.dft_functional,
-                g.nk,
-                g.nloc,
-                dimension));
+            const int dimension = open_dimension();
+            open_left = make_z_operator<Z_vector_UL<double>>(
+                g.pot_hxc_gs, g.kv, g.px, g.pc, g.pmat, g.dft_functional, g.nk, g.nloc, dimension);
         }
         else
         {
-            if (closed_left)
-            {
-                return;
-            }
             const std::string &spin = g.spin_types[channel];
-            closed_left.reset(new Z_vector_L<double>(
-                g.xc_kernel,
-                g.nspin,
-                g.nbasis,
-                g.nocc,
-                g.nvirt,
-                g.ucell,
-                g.orb_cutoff,
-                g.gd,
-                g.psi_ks,
-                g.eig_ks,
-#ifdef __EXX
-                g.exx_lri,
-                g.hybrid_alpha,
-#endif
-                g.pot_hxc_gs,
-                g.kv,
-                g.px,
-                g.pc,
-                g.pmat,
-                spin,
-                input_directory,
-                g.out_dir,
-                g.dft_functional));
+            closed_left = make_z_operator<Z_vector_L<double>>(
+                g.pot_hxc_gs, g.kv, g.px, g.pc, g.pmat, spin, input_directory, g.out_dir, g.dft_functional);
         }
     }
 
@@ -332,77 +264,24 @@ struct NacvResponse::Impl
     {
         const NacvTimerScope timer("NacvResponse", "prepare_right");
         const GradientInputs<double> &g = inputs;
-        const std::string &spin = g.spin_types[channel];
         const std::weak_ptr<PotHxcLR> potential = g.pot[channel];
         if (open_shell)
         {
-            if (open_right)
-            {
-                return;
-            }
-            const int dimension = g.nk * (g.nocc[0] * g.nvirt[0] + g.nocc[1] * g.nvirt[1]);
-            open_right.reset(new Z_vector_UR<double>(
-                g.xc_kernel,
-                g.nspin,
-                g.nbasis,
-                g.nocc,
-                g.nvirt,
-                g.ucell,
-                g.orb_cutoff,
-                g.gd,
-                g.psi_ks,
-                g.eig_ks,
-#ifdef __EXX
-                g.exx_lri,
-                g.hybrid_alpha,
-#endif
-                potential,
-                g.pot_hxc_gs,
-                g.kv,
-                g.px,
-                g.pc,
-                g.pmat,
-                g.ks_solver,
-                g.dft_functional,
-                g.nk,
-                g.nloc,
-                dimension));
+            const int dimension = open_dimension();
+            open_right = make_z_operator<Z_vector_UR<double>>(
+                potential, g.pot_hxc_gs, g.kv, g.px, g.pc, g.pmat, g.ks_solver, g.dft_functional, g.nk, g.nloc,
+                dimension);
         }
         else
         {
-            if (closed_right)
-            {
-                return;
-            }
-            closed_right.reset(new Z_vector_R<double>(
-                g.xc_kernel,
-                g.nspin,
-                g.nbasis,
-                g.nocc,
-                g.nvirt,
-                g.ucell,
-                g.orb_cutoff,
-                g.gd,
-                g.psi_ks,
-                g.eig_ks,
-#ifdef __EXX
-                g.exx_lri,
-                g.hybrid_alpha,
-#endif
-                potential,
-                g.pot_hxc_gs,
-                g.kv,
-                g.px,
-                g.pc,
-                g.pmat,
-                input_directory,
-                g.out_dir,
-                g.dft_functional,
-                spin));
+            const std::string &spin = g.spin_types[channel];
+            closed_right = make_z_operator<Z_vector_R<double>>(
+                potential, g.pot_hxc_gs, g.kv, g.px, g.pc, g.pmat, input_directory, g.out_dir, g.dft_functional, spin);
         }
     }
 
-    template <typename Operator> void prepare_matrix(Operator &left, int spin_count)
+    template <typename Operator>
+    void prepare_matrix(Operator &left, int spin_count)
     {
         const NacvTimerScope timer("NacvResponse", "prepare_matrix");
         const int dimension = zvec_global_dim(left, spin_count);
@@ -421,17 +300,8 @@ struct NacvResponse::Impl
             const int local_dimension = dimension / process_dimension;
             const int bounded_dimension = std::min(32, local_dimension);
             const int block = std::max(1, bounded_dimension);
-            LR_Util::setup_2d_division(
-                matrix_layout,
-                block,
-                dimension,
-                dimension,
-                px.ictxt());
-            std::vector<double> matrix = zvec_hessian_2d<double>(
-                left,
-                spin_count,
-                inputs.nloc,
-                matrix_layout);
+            LR_Util::setup_2d_division(matrix_layout, block, dimension, dimension, px.ictxt());
+            std::vector<double> matrix = zvec_hessian_2d<double>(left, spin_count, inputs.nloc, matrix_layout);
             const bool cholesky = solver == "scalapack_chol";
             factorization.reset(new NacvFactorization(std::move(matrix), matrix_layout, cholesky));
         }
@@ -456,22 +326,9 @@ struct NacvResponse::Impl
         {
             prepare_diagonal();
             std::function<void(const double *, double *)> apply = [&left, ld](const double *in, double *out)
-            {
-                left.hPsi(
-                    in,
-                    out,
-                    ld,
-                    1);
-            };
+            { left.hPsi(in, out, ld, 1); };
             solve_nac_cg(
-                solution,
-                rhs,
-                diagonal_gaps.data(),
-                ld,
-                count,
-                std::move(apply),
-                inputs.test_force,
-                controls.tolerance,
+                solution, rhs, diagonal_gaps.data(), ld, count, std::move(apply), inputs.test_force, controls.tolerance,
                 controls.max_iterations);
             return;
         }
@@ -487,11 +344,7 @@ struct NacvResponse::Impl
             double *target = full.data() + static_cast<std::size_t>(state) * dimension;
             const double *source = rhs + state * ld;
 #ifdef __MPI
-            zvec_local_to_full(
-                left,
-                spin_count,
-                source,
-                target);
+            zvec_local_to_full(left, spin_count, source, target);
 #else
             std::copy_n(source, dimension, target);
 #endif
@@ -504,12 +357,7 @@ struct NacvResponse::Impl
         else
         {
             Parallel_Blkcyclic rhs_layout;
-            LR_Util::setup_2d_division(
-                rhs_layout,
-                matrix_layout.nb(),
-                dimension,
-                count,
-                matrix_layout.ictxt());
+            LR_Util::setup_2d_division(rhs_layout, matrix_layout.nb(), dimension, count, matrix_layout.ictxt());
             const std::size_t storage = std::max<std::size_t>(1, rhs_layout.size());
             std::vector<double> local(storage, 0.0);
             for (int col = 0; col < rhs_layout.ncloc(); ++col)
@@ -522,13 +370,7 @@ struct NacvResponse::Impl
             }
             factorization->solve(local, rhs_layout);
             std::fill(full.begin(), full.end(), 0.0);
-            LR_Util::gather_2d_to_full(
-                rhs_layout,
-                local.data(),
-                full.data(),
-                false,
-                dimension,
-                count);
+            LR_Util::gather_2d_to_full(rhs_layout, local.data(), full.data(), false, dimension, count);
         }
 #endif
         for (int state = 0; state < count; ++state)
@@ -536,11 +378,7 @@ struct NacvResponse::Impl
             const double *source = full.data() + static_cast<std::size_t>(state) * dimension;
             double *target = solution + state * ld;
 #ifdef __MPI
-            zvec_full_to_local(
-                left,
-                spin_count,
-                source,
-                target);
+            zvec_full_to_local(left, spin_count, source, target);
 #else
             std::copy_n(source, dimension, target);
 #endif
@@ -559,12 +397,7 @@ NacvResponse::NacvResponse(
     const std::string &solver,
     const NacvResponseControls &controls)
 {
-    impl_.reset(new Impl(
-        inputs,
-        channel,
-        open_shell,
-        solver,
-        controls));
+    impl_.reset(new Impl(inputs, channel, open_shell, solver, controls));
 }
 NacvResponse::~NacvResponse() = default;
 
@@ -578,18 +411,9 @@ void NacvResponse::solve(double *rhs, double *solution, int count)
         const int ld = impl_->inputs.nloc;
         const double *diag_ptr = impl_->diagonal_gaps.empty() ? nullptr : impl_->diagonal_gaps.data();
         const std::function<void(const double *, double *)> apply = [this](const double *in, double *out)
-        {
-            impl_->apply_fused_open_left(in, out);
-        };
+        { impl_->apply_fused_open_left(in, out); };
         solve_nac_cg(
-            solution,
-            rhs,
-            diag_ptr,
-            ld,
-            count,
-            apply,
-            impl_->inputs.test_force,
-            impl_->controls.tolerance,
+            solution, rhs, diag_ptr, ld, count, apply, impl_->inputs.test_force, impl_->controls.tolerance,
             impl_->controls.max_iterations);
         return;
     }
@@ -599,21 +423,11 @@ void NacvResponse::solve(double *rhs, double *solution, int count)
     }
     if (impl_->open_shell)
     {
-        impl_->solve_with(
-            *impl_->open_left,
-            rhs,
-            solution,
-            count,
-            2);
+        impl_->solve_with(*impl_->open_left, rhs, solution, count, 2);
     }
     else
     {
-        impl_->solve_with(
-            *impl_->closed_left,
-            rhs,
-            solution,
-            count,
-            1);
+        impl_->solve_with(*impl_->closed_left, rhs, solution, count, 1);
     }
 }
 void NacvResponse::solve_polarized(const double *amplitudes, double *solution)
@@ -629,19 +443,11 @@ void NacvResponse::solve_polarized(const double *amplitudes, double *solution)
     rhs.zero();
     if (impl_->open_shell)
     {
-        impl_->open_right->hPsi(
-            amplitudes,
-            rhs.data<double>(),
-            ld,
-            count);
+        impl_->open_right->hPsi(amplitudes, rhs.data<double>(), ld, count);
     }
     else
     {
-        impl_->closed_right->hPsi(
-            amplitudes,
-            rhs.data<double>(),
-            ld,
-            count);
+        impl_->closed_right->hPsi(amplitudes, rhs.data<double>(), ld, count);
     }
     if (impl_->inputs.test_force)
     {

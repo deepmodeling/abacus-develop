@@ -8,7 +8,6 @@
 #include "source_base/opt_cg.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/parallel_cell.h"
-#include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "utils/lr_util.h"
 #include <algorithm>
@@ -27,14 +26,6 @@ namespace LR
 {
 namespace
 {
-/** @brief Time the complete CG solve, including failed operator applications. */
-class ZVectorCgTimer
-{
-  public:
-    ZVectorCgTimer() { ModuleBase::timer::start("Z_vector", "solve_nac_cg"); }
-    ~ZVectorCgTimer() { ModuleBase::timer::end("Z_vector", "solve_nac_cg"); }
-};
-
 /**
  * @brief Form the correction RHS from the explicitly reapplied linear operator.
  * @param[in] product Local LZ values for the accumulated solution.
@@ -88,7 +79,7 @@ void solve_nac_cg(
     const int max_iterations)
 {
     ModuleBase::TITLE("Z_vector", "solve_nac_cg");
-    const ZVectorCgTimer timer;
+    const NacvTimerScope timer("Z_vector", "solve_nac_cg");
     const int maxiter = max_iterations;
     const double tol = tolerance;
     const int size = nstates * ld;
@@ -117,11 +108,7 @@ void solve_nac_cg(
         if (residual < tol && !correction_update_pending)
         {
             f_LZ(Z, LP.data<double>());
-            residual = response_residual(
-                LP.data<double>(),
-                R,
-                correction.data(),
-                size);
+            residual = response_residual(LP.data<double>(), R, correction.data(), size);
             if (residual < tol)
             {
                 true_residual_ready = true;
@@ -162,11 +149,7 @@ void solve_nac_cg(
     if (!true_residual_ready)
     {
         f_LZ(Z, LP.data<double>());
-        residual = response_residual(
-            LP.data<double>(),
-            R,
-            correction.data(),
-            size);
+        residual = response_residual(LP.data<double>(), R, correction.data(), size);
     }
     std::cout << "Z-vector CG true residual=" << residual << " tolerance=" << tol << std::endl;
     if (!(residual < tol))
@@ -195,7 +178,7 @@ void solve_nac_cg(
     const int max_iterations)
 {
     ModuleBase::TITLE("Z_vector", "solve_nac_cg");
-    const ZVectorCgTimer timer;
+    const NacvTimerScope timer("Z_vector", "solve_nac_cg");
     if (nstates <= 0)
     {
         return;
@@ -364,10 +347,6 @@ void solve_nac_cg(
     throw std::runtime_error("complex Z-vector solver is not implemented yet");
 }
 
-} // namespace LR
-
-namespace LR
-{
 namespace
 {
 /** @brief Report numerical factorization/solve failures without accepting a response. */
@@ -385,13 +364,7 @@ NacvFactorization::NacvFactorization(std::vector<double> matrix, int dimension) 
     factors_ = std::move(matrix);
     pivots_.resize(dimension_);
     int info = 0;
-    container::lapackConnector::getrf(
-        dimension_,
-        dimension_,
-        factors_.data(),
-        dimension_,
-        pivots_.data(),
-        info);
+    container::lapackConnector::getrf(dimension_, dimension_, factors_.data(), dimension_, pivots_.data(), info);
     require_success(info, "dgetrf");
 }
 void NacvFactorization::solve(std::vector<double> &rhs, int count)
@@ -399,15 +372,7 @@ void NacvFactorization::solve(std::vector<double> &rhs, int count)
     const NacvTimerScope timer("NacvFactorization", "solve");
     int info = 0;
     container::lapackConnector::getrs(
-        'N',
-        dimension_,
-        count,
-        factors_.data(),
-        dimension_,
-        pivots_.data(),
-        rhs.data(),
-        dimension_,
-        info);
+        'N', dimension_, count, factors_.data(), dimension_, pivots_.data(), rhs.data(), dimension_, info);
     require_success(info, "dgetrs");
 }
 #ifdef __MPI
@@ -424,17 +389,7 @@ NacvFactorization::NacvFactorization(std::vector<double> matrix, const Parallel_
         const std::size_t storage = std::max<std::size_t>(1, layout.size());
         std::vector<double> transposed(storage, 0.0);
         ScalapackConnector::tranc(
-            dimension_,
-            dimension_,
-            1.0,
-            factors_.data(),
-            1,
-            1,
-            layout.desc(),
-            0.0,
-            transposed.data(),
-            1,
-            1,
+            dimension_, dimension_, 1.0, factors_.data(), 1, 1, layout.desc(), 0.0, transposed.data(), 1, 1,
             layout.desc());
         for (std::size_t i = 0; i < layout.size(); ++i)
         {
@@ -442,11 +397,7 @@ NacvFactorization::NacvFactorization(std::vector<double> matrix, const Parallel_
         }
         int descriptor[9];
         std::copy(layout.desc(), layout.desc() + 9, descriptor);
-        const int info = ScalapackConnector::potrf(
-            'U',
-            dimension_,
-            factors_.data(),
-            descriptor);
+        const int info = ScalapackConnector::potrf('U', dimension_, factors_.data(), descriptor);
         require_success(info, "pdpotrf (positive-definite Hessian required)");
     }
     else
@@ -454,15 +405,7 @@ NacvFactorization::NacvFactorization(std::vector<double> matrix, const Parallel_
         const int pivot_count = layout.nrloc() + layout.nb();
         pivots_.resize(pivot_count);
         int info = 0;
-        ScalapackConnector::getrf(
-            dimension_,
-            dimension_,
-            factors_.data(),
-            1,
-            1,
-            layout.desc(),
-            pivots_.data(),
-            &info);
+        ScalapackConnector::getrf(dimension_, dimension_, factors_.data(), 1, 1, layout.desc(), pivots_.data(), &info);
         require_success(info, "pdgetrf");
     }
 }
@@ -474,35 +417,13 @@ void NacvFactorization::solve(std::vector<double> &rhs, const Parallel_Blkcyclic
     if (cholesky_)
     {
         ScalapackConnector::potrs(
-            'U',
-            dimension_,
-            count,
-            factors_.data(),
-            1,
-            1,
-            layout_->desc(),
-            rhs.data(),
-            1,
-            1,
-            layout.desc(),
-            &info);
+            'U', dimension_, count, factors_.data(), 1, 1, layout_->desc(), rhs.data(), 1, 1, layout.desc(), &info);
     }
     else
     {
         ScalapackConnector::getrs(
-            'N',
-            dimension_,
-            count,
-            factors_.data(),
-            1,
-            1,
-            layout_->desc(),
-            pivots_.data(),
-            rhs.data(),
-            1,
-            1,
-            layout.desc(),
-            &info);
+            'N', dimension_, count, factors_.data(), 1, 1, layout_->desc(), pivots_.data(), rhs.data(), 1, 1,
+            layout.desc(), &info);
     }
     require_success(info, "distributed triangular solve");
 }

@@ -106,7 +106,7 @@ std::vector<double> collect_nac_eigenpairs(
  * @brief Evaluate and log a complete real-Gamma NAC batch in input pair order.
  * @param[in] data Borrowed geometry-local inputs; numerical contractions are unchanged.
  * @param[in] ionic_step One-based index written to the existing running log.
- * @throw std::logic_error For orbitals other than real Gamma.
+ * @pre Requested pairs require real Gamma orbitals and positive excitation energies.
  * @details Response operators and force geometry terms are reused within the batch.
  * Ground density remains read-only throughout the geometry.
  */

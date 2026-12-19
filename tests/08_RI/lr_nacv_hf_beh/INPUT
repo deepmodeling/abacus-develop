@@ -5,7 +5,6 @@ esolver_type ks-lr
 basis_type lcao
 pseudo_dir ../../PP_ORB
 orbital_dir ../../PP_ORB
-ntype 2
 nelec 4
 nspin 1
 gamma_only 1

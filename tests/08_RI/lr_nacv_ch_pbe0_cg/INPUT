@@ -1,7 +1,6 @@
 INPUT_PARAMETERS
 suffix autotest
 basis_type lcao
-ntype 2
 symmetry -1
 kpar 1
 nb2d 1
