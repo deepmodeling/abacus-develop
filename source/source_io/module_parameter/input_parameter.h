@@ -96,8 +96,11 @@ struct Input_para
                                             ///< use mesh, which is used in QE.
     int nspin = 1;                          ///< LDA ; LSDA ; non-linear spin
     int pw_diag_nmax = 50;
-    double pw_diag_thr = 0.01;      ///< used in cg method
+    /// Initial PW diagonalization threshold for cg, dav, dav_subspace,
+    /// bpcg, ppcg and lobpcg; updated during SCF.
+    double pw_diag_thr = 0.01;
     bool diago_smooth_ethr = false; ///< smooth ethr for iter methods
+    int ppcg_rr_step = 1;           ///< full PPCG Rayleigh-Ritz interval
     int pw_diag_ndim = 4;           ///< dimension of workspace for Davidson diagonalization
     std::string lobpcg_locking = "hard"; ///< hard freezes converged vectors; soft keeps them in RR
     int diago_cg_prec = 1;          ///< mohan add 2012-03-31
@@ -298,6 +301,7 @@ struct Input_para
                                                   ///< descriptors and labels, default is 0, which means no output until convergence
     int deepks_out_freq_exx = 0;                  ///< (need libnpy and libtorch) EXX outer-loop label frequency
     bool deepks_pair = false; ///< (need libnpy and libtorch) same-density paired labels, requires deepks_out_labels=1
+    bool deepks_pair_fixed_dm = false; ///< (need libnpy and libtorch) evaluate paired labels from native DM(k) files
     std::string deepks_pair_base = "none";        ///< (need libnpy and libtorch) base functional for paired labels
     std::string deepks_pair_target = "none";      ///< (need libnpy and libtorch) target functional for paired labels
     bool deepks_scf = false;                      ///< (need libnpy and libtorch) if set to true, a trained model
