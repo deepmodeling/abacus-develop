@@ -686,6 +686,7 @@ struct Input_para
     int exx_hybrid_step = 100;                              ///< the maximal electronic iteration number in
                                                             ///< the evaluation of Fock exchange
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
+    double exx_ewald_lambda = 1.0;               ///< Gaussian decay coefficient for Ewald full Coulomb in RI-EXX
     std::string exx_real_number = "default";                ///< exx calculated in real or complex
     std::string device_exx = "cpu";                        ///< computing device for LCAO EXX tensor contractions
     double exx_pca_threshold = 0.0001;                      ///< threshold to screen on-site ABFs in exx
