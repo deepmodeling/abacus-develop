@@ -169,7 +169,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     //! 1) print out density of states (DOS)
     //------------------------------------------------------------------
-    if (inp.out_dos[0] != 0)
+    if (!inp.deepks_pair_fixed_dm && inp.out_dos[0] != 0)
     {
         const std::string global_dos_dir = PARAM.globalv.global_dos_dir;
         // Mode-2 DOS/ subdirectory is created lazily at write time.
@@ -230,14 +230,14 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         const int precision = inp.out_dmk[1];
 
         ModuleIO::write_dmk(dm->get_dmk_vec(), kv, precision, efermis, &(ucell), pv.para_2d(),
-                            column_major_source, global_mat_dir, istep, out_app_flag, ofs_running);
+                            true /* DMK is column-major */, global_mat_dir, istep, out_app_flag, ofs_running);
     }
 
     //------------------------------------------------------------------
     // 4) Output H(k) and S(k) matrices for each k-point
     //------------------------------------------------------------------
     const int hsk_out_type = inp.out_hsk[0];
-    if (hsk_out_type == 1 || hsk_out_type == 2)
+    if (!inp.deepks_pair_fixed_dm && (hsk_out_type == 1 || hsk_out_type == 2))
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
@@ -272,7 +272,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     //! 5) Output electronic wavefunctions Psi(k)
     //------------------------------------------------------------------
-    if (elecstate::ElecStateLCAO<TK>::out_wfc_lcao)
+    if (!inp.deepks_pair_fixed_dm && elecstate::ElecStateLCAO<TK>::out_wfc_lcao)
     {
         ModuleIO::write_wfc_nao(elecstate::ElecStateLCAO<TK>::out_wfc_lcao,
                                 out_app_flag,
@@ -300,6 +300,12 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     {
         const DeePKS_domain::PairLabelStep step{-1, istep, conv_esolver, true, -1};
         deepks_interface.out_deepks_pair_labels(ucell, orb, pv, gd, kv, inp, step, GlobalV::MY_RANK, ofs_running);
+        if (inp.deepks_pair_fixed_dm)
+        {
+            ofs_running << " DeePKS paired labels evaluated at the supplied DM(k) without SCF iterations." << std::endl;
+            ModuleBase::timer::end("ModuleIO", "ctrl_scf_lcao");
+            return;
+        }
     }
     else
     {

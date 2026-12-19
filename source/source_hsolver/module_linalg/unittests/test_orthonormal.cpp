@@ -79,6 +79,18 @@ class OrthonormalTest : public testing::Test
 using Precisions = testing::Types<double, float>;
 TYPED_TEST_SUITE(OrthonormalTest, Precisions);
 
+TYPED_TEST(OrthonormalTest, MeasuresNativeGramErrorAndRejectsNonfiniteEntries)
+{
+    using T = std::complex<TypeParam>;
+    std::vector<T> gram = {T(1), T(0), T(0), T(1)};
+    EXPECT_EQ(hsolver::orth_error(gram, bands), 0.0);
+    gram[0] = T(0.875);
+    gram[1] = T(0, 0.25);
+    EXPECT_EQ(hsolver::orth_error(gram, bands), 0.25);
+    gram[2] = T(std::numeric_limits<TypeParam>::quiet_NaN());
+    EXPECT_EQ(hsolver::orth_error(gram, bands), std::numeric_limits<double>::infinity());
+}
+
 TYPED_TEST(OrthonormalTest, CorrectsComplexOverlapsWithoutFallback)
 {
     using T = std::complex<TypeParam>;
