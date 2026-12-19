@@ -3,6 +3,7 @@
 #include "source_pw/module_pwdft/force_result.h"
 #include "source_pw/module_pwdft/pw_hybrid_nscf.h"
 
+#include "source_estate/electronic_control.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/update_pot.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
@@ -310,9 +311,22 @@ void ESolver_KS_PW<T, Device>::iter_finish(
         this->ppcell.cal_effective_D(veff, this->pw_rhod, ucell);
     }
 
-    if (pw_exx && exx_helper_.iter_finish(
-                      *this->stp.template get_psi_t<T, Device>(), this->pelec->wg, exx, iter, conv_esolver,
-                      inp.exx_separate_loop, inp.exx_thr_type, inp.exx_ene_thr, inp.exx_hybrid_step, op_exx))
+    bool restart_exx = false;
+    if (pw_exx)
+    {
+        // Ordinary socket frames have no bound electronic request.
+        bool require_exx_convergence = false;
+        if (inp.socket_driver && inp.exx_separate_loop && conv_esolver)
+        {
+            const elecstate::ElectronicSlot *slot = dynamic_cast<const elecstate::ElectronicSlot *>(this);
+            require_exx_convergence = slot != nullptr && slot->electronic_step != nullptr;
+        }
+        const psi::Psi<T, Device> &psi = *this->stp.template get_psi_t<T, Device>();
+        restart_exx = exx_helper_.iter_finish(
+            psi, this->pelec->wg, exx, iter, conv_esolver, inp.exx_separate_loop, inp.exx_thr_type, inp.exx_ene_thr,
+            inp.exx_hybrid_step, require_exx_convergence, op_exx);
+    }
+    if (restart_exx)
     {
         // Refresh the potential before restarting the inner SCF at iteration one.
         conv_esolver = false;

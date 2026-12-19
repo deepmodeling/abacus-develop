@@ -26,6 +26,18 @@ addtest(
 
 if(ENABLE_MPI)
 
+  addtest(
+    TARGET MODULE_ESTATE_electronic_occupations_test
+    LIBS base device
+    KEEP_FEATURE_DEFINITIONS __MPI
+    SOURCES test_electronic_occupations.cpp ../electronic_occupations.cpp)
+
+  addtest(
+    TARGET MODULE_ESTATE_elpot_test
+    LIBS parameter base device planewave
+    KEEP_FEATURE_DEFINITIONS __MPI
+    SOURCES test_elpot.cpp ../module_pot/elpot.cpp)
+
   set(pcc_test_sources
       ../module_pot/sccs_output.cpp
       ../module_pot/pot_pcc.cpp
@@ -86,6 +98,9 @@ if(ENABLE_MPI)
     SOURCES test_elecstate.cpp
             ../elecstate.cpp
             ../elecstate_tools.cpp
+            ../electronic_control.cpp
+            ../param_update.cpp
+            ../electronic_occupations.cpp
             ../occupy.cpp
             ../../source_psi/psi.cpp
             ../../source_base/module_fft/fft_bundle.cpp
