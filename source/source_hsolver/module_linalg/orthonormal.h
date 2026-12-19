@@ -3,9 +3,13 @@
 
 #include "source_hsolver/module_linalg/linear_algebra.h"
 
+#include <algorithm>
+#include <cmath>
+#include <complex>
 #include <limits>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 namespace hsolver
 {
@@ -65,7 +69,27 @@ struct OrthResult
 };
 
 /** @brief Maximum elementwise distance from the identity, including nonfinite detection. */
-double orth_error(const std::vector<std::complex<double>>& gram, int bands);
+template <typename Real>
+double orth_error(const std::vector<std::complex<Real>> &gram, int bands)
+{
+    double error = 0.0;
+    for (int j = 0; j < bands; ++j)
+    {
+        for (int i = 0; i < bands; ++i)
+        {
+            const double target = i == j ? 1.0 : 0.0;
+            const std::complex<double> difference = std::complex<double>(gram[i + j * bands]) - target;
+            const double value = std::abs(difference);
+            if (!std::isfinite(value))
+            {
+                return std::numeric_limits<double>::infinity();
+            }
+            error = std::max(error, value);
+        }
+    }
+    return error;
+}
+
 /** @brief Construct one correction; the caller validates candidates and chooses fallbacks. */
 bool orth_transform(const std::vector<std::complex<double>>& gram,
                     int bands,

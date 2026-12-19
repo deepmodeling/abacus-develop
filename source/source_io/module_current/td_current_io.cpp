@@ -15,6 +15,15 @@
 #include "source_lcao/lcao_domain.h"
 
 #ifdef __LCAO
+namespace
+{
+// Compute Re[conj(P) v] without forming the unused imaginary part of the product.
+inline double real_conj_product(const std::complex<double>& density, const std::complex<double>& velocity)
+{
+    return density.real() * velocity.real() + density.imag() * velocity.imag();
+}
+} // namespace
+
 template <typename TR>
 void ModuleIO::write_current(
     const UnitCell &ucell,
@@ -152,9 +161,9 @@ void ModuleIO::write_current(
                         // std::cout<<"mu: "<< mu <<" nu: "<< nu << std::endl;
                         //  std::cout<<"dm2d1_real: "<< dm2d1_real << " dm2d1_imag: "<< dm2d1_imag << std::endl;
                         // std::cout<<"rvz: "<< rvz.real() << " " << rvz.imag() << std::endl;
-                        local_current[0] -= dm2d1.real() * rvx.real() - dm2d1.imag() * rvx.imag();
-                        local_current[1] -= dm2d1.real() * rvy.real() - dm2d1.imag() * rvy.imag();
-                        local_current[2] -= dm2d1.real() * rvz.real() - dm2d1.imag() * rvz.imag();
+                        local_current[0] -= real_conj_product(dm2d1, rvx);
+                        local_current[1] -= real_conj_product(dm2d1, rvy);
+                        local_current[2] -= real_conj_product(dm2d1, rvz);
                     } // end kk
                 } // end jj
             } // end cb
@@ -349,9 +358,9 @@ void ModuleIO::write_current_eachk(
                                 // std::cout<<"mu: "<< mu <<" nu: "<< nu << std::endl;
                                 // std::cout<<"dm2d1_real: "<< dm2d1_real << " dm2d1_imag: "<< dm2d1_imag << std::endl;
                                 // std::cout<<"rvz: "<< rvz.real() << " " << rvz.imag() << std::endl;
-                                local_current_ik[0] -= dm2d1.real() * rvx.real() - dm2d1.imag() * rvx.imag();
-                                local_current_ik[1] -= dm2d1.real() * rvy.real() - dm2d1.imag() * rvy.imag();
-                                local_current_ik[2] -= dm2d1.real() * rvz.real() - dm2d1.imag() * rvz.imag();
+                                local_current_ik[0] -= real_conj_product(dm2d1, rvx);
+                                local_current_ik[1] -= real_conj_product(dm2d1, rvy);
+                                local_current_ik[2] -= real_conj_product(dm2d1, rvz);
                             } // end kk
                         } // end jj
                     } // end cb
