@@ -1,7 +1,6 @@
 #include "sto_wfc_output.h"
 
 #include "source_base/fs_compat.h"
-#include "source_base/global_variable.h"
 #include "source_base/tool_quit.h"
 #include "source_io/module_wf/write_wfc_pw.h"
 #include <algorithm>
@@ -89,9 +88,9 @@ void write_sto_wfc(const OutputContext& output, const Input_para& input,
         }
         else if (output.rank == 0)
         {
-            GlobalV::ofs_warning << "KS orbitals in MDFT are written only when bndpar = 1; "
-                                    "skipping the KS dump, the orthogonalized stochastic orbitals are still written."
-                                 << std::endl;
+            output.log << "KS orbitals in MDFT are written only when bndpar = 1; "
+                          "skipping the KS dump, the orthogonalized stochastic orbitals are still written."
+                       << std::endl;
         }
         const int rows = std::min(stochastic_rows, 2);
         write_selected(output, input, kv, basis, *stochastic.chiortho, rows, istep, append_step,
