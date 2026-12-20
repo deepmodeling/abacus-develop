@@ -96,11 +96,6 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     rhopw_dev_->initparameters(rhopw->gamma_only, ecut_exx_, rhopw->distribution_type, rhopw->xprime);
     rhopw_dev_->setuptransform();
     rhopw_dev_->collect_local_pw();
-    // Stress can be evaluated before the first frozen ACE source is installed.
-    if (exxace_ && source_points_->para_k.kpar > 1)
-    {
-        init_pool_grid();
-    }
     resmem_complex_op()(density_recip, rhopw_dev_->npw);
     resmem_real_op()(pot, rhopw_dev_->npw);
 #if defined(__CUDA) || defined(__ROCM)
@@ -117,11 +112,16 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::init_pool_grid()
+void OperatorEXXPW<T, Device>::init_pool_grid() const
 {
 #ifdef __MPI
     const K_Vectors &kv = *source_points_;
     const Parallel_Kpoints &pools = kv.para_k;
+    // NSCF installs the complete frozen source in each target pool after construction.
+    if (pools.kpar == 1 || !qvec_c_.empty())
+    {
+        return;
+    }
     if (KP_WORLD == MPI_COMM_NULL)
     {
         slabs_.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, pools));

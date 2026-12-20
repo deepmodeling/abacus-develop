@@ -208,6 +208,7 @@ double OperatorEXXPW<T, Device>::gygi_sum(const int ik, double *sum) const
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::init_zero_pot()
 {
+    init_pool_grid();
     const K_Vectors &kv = *source_points_;
     const double beta = 10.0 / (source_basis_->gk_ecut * rhopw_dev_->tpiba2);
     const double limit = zero_limit(terms_, beta, gamma_extrapolation);

@@ -9,7 +9,6 @@
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/klist.h"
-#include "source_hamilt/module_xc/coulomb_config.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_psi/psi.h"
 #include "source_pw/module_pwdft/op_pw.h"
@@ -92,12 +91,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     const Real hybrid_alpha_;
     std::vector<CoulombTerm> terms_;
 
-    //! Global geometric q mesh for multi-pool ACE, shared by both spin channels.
-    std::vector<ModuleBase::Vector3<double>> qvec_c_;
-    std::vector<ModuleBase::Vector3<double>> qvec_d_;
-    std::vector<double> q_weights_; //!< Gygi quadrature weights per spin.
+    //! Global q mesh cached for distributed sources, shared by both spin channels.
+    mutable std::vector<ModuleBase::Vector3<double>> qvec_c_;
+    mutable std::vector<ModuleBase::Vector3<double>> qvec_d_;
+    mutable std::vector<double> q_weights_; //!< Gygi quadrature weights per spin.
 #ifdef __MPI
-    std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
+    mutable std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
     mutable std::vector<T> bcast_host_; //!< Host staging for one orbital when MPI needs it.
 #endif
     //! Signed reciprocal kernel at Q=0 in Ry bohr^3, shared by both spins at a local k point.
@@ -145,8 +144,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     bool exxace_ = false;
     int my_rank_ = 0; //!< World rank for pool broadcasts and one-time reports.
 
-    //! Initialize the common q mesh and inter-pool FFT redistribution.
-    void init_pool_grid();
+    //! Set up the global q mesh and inter-pool FFT redistribution on first use.
+    void init_pool_grid() const;
 
     //! Evaluate the potential at Q=0 once per target geometry.
     void init_zero_pot();
