@@ -7,7 +7,6 @@
 
 #include "gtest/gtest.h"
 
-#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <numeric>
@@ -22,60 +21,61 @@ TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
     // fractional translations and non-self-inverse rotations together.
     const dfpt_test::Diamond diamond;
     const ModuleBase::Matrix3 reciprocal = diamond.lattice.Inverse().Transpose();
-    const ModuleBase::Vector3<double> &tau = diamond.positions[1];
     const int nat = static_cast<int>(diamond.positions.size());
     const std::vector<ModuleDFPT::ModeOpImage> ops = diamond.mode_images();
     ASSERT_EQ(ops.size(), 48u);
     const int n = 9;
     const int ngrid = n * n * n;
-    std::vector<int> mapping(ngrid);
-    std::iota(mapping.begin(), mapping.end(), 0);
-    std::vector<std::vector<std::complex<double>>> response(6, std::vector<std::complex<double>>(ngrid));
-    for (int ix = 0; ix < n; ++ix)
+    const int nmodes = 3 * nat;
+    const int first_pw = 0;
+    std::vector<int> fft_to_pw(ngrid);
+    std::iota(fft_to_pw.begin(), fft_to_pw.end(), first_pw);
+    const std::vector<std::complex<double>> zero_g(ngrid);
+    std::vector<std::vector<std::complex<double>>> drho_g(nmodes, zero_g);
+    const double cutoff2 = 12.0;
+    for (int ig = 0; ig < ngrid; ++ig)
     {
+        const int ix = ig / (n * n);
+        const int iy = ig / n % n;
+        const int iz = ig % n;
         const int gx = ix <= n / 2 ? ix : ix - n;
-        for (int iy = 0; iy < n; ++iy)
+        const int gy = iy <= n / 2 ? iy : iy - n;
+        const int gz = iz <= n / 2 ? iz : iz - n;
+        const ModuleBase::Vector3<double> miller(gx, gy, gz);
+        const ModuleBase::Vector3<double> g_cart = miller * reciprocal;
+        const double g2 = g_cart.norm2();
+        if (g2 > cutoff2)
         {
-            const int gy = iy <= n / 2 ? iy : iy - n;
-            for (int iz = 0; iz < n; ++iz)
+            continue;
+        }
+        const double exponent = -0.2 * g2;
+        const double radial = std::exp(exponent);
+        for (int atom = 0; atom < nat; ++atom)
+        {
+            const double phase = -ModuleBase::TWO_PI * (miller * diamond.positions[atom]);
+            const std::complex<double> gaussian = std::polar(radial, phase);
+            for (int axis = 0; axis < 3; ++axis)
             {
-                const int gz = iz <= n / 2 ? iz : iz - n;
-                const ModuleBase::Vector3<double> miller(gx, gy, gz);
-                const ModuleBase::Vector3<double> gcart = miller * reciprocal;
-                const double g2 = gcart.norm2();
-                if (g2 > 12.0)
-                {
-                    continue;
-                }
-                const int index = (ix * n + iy) * n + iz;
-                for (int atom = 0; atom < nat; ++atom)
-                {
-                    const double argument = -ModuleBase::TWO_PI * atom * (miller * tau);
-                    const double exponent = -0.2 * g2;
-                    const double radial = std::exp(exponent);
-                    const std::complex<double> gaussian = std::polar(radial, argument);
-                    for (int direction = 0; direction < 3; ++direction)
-                    {
-                        response[3 * atom + direction][index] = std::complex<double>(0.0, -gcart[direction]) * gaussian;
-                    }
-                }
+                drho_g[3 * atom + axis][ig] = std::complex<double>(0.0, -g_cart[axis]) * gaussian;
             }
         }
     }
     std::vector<std::vector<std::complex<double>>> projected;
-    ModuleDFPT::project_drho_modes(response, ops, projected, mapping.data(), n, n, n, n, n, n);
-    ASSERT_EQ(projected.size(), response.size());
-    double error = 0.0;
-    for (int mode = 0; mode < 6; ++mode)
+    int *grid_map = fft_to_pw.data();
+    ModuleDFPT::project_drho_modes(drho_g, ops, projected, grid_map, n, n, n, n, n, n);
+    ASSERT_EQ(projected.size(), drho_g.size());
+    for (int mode = 0; mode < nmodes; ++mode)
     {
+        ASSERT_EQ(projected[mode].size(), drho_g[mode].size());
         for (int ig = 0; ig < ngrid; ++ig)
         {
-            const double difference = std::abs(projected[mode][ig] - response[mode][ig]);
-            error = std::max(error, difference);
+            const std::complex<double> diff = projected[mode][ig] - drho_g[mode][ig];
+            const double error = std::abs(diff);
+            ASSERT_LT(error, 1.0e-12) << "mode " << mode << ", FFT slot " << ig;
         }
     }
-    EXPECT_LT(error, 1.0e-12);
 }
+
 TEST(DFPTModeImages, IncompleteAtomMapIsRejected)
 {
     const ModuleBase::Matrix3 identity;
@@ -113,7 +113,6 @@ TEST(DFPTGammaMatrix, CompletesTheCyclicKStarAndTimeReversal)
         }
     }
     std::vector<ModuleDFPT::ModeOpImage> ops(3);
-    ops[0].rot_cart = ModuleBase::Matrix3();
     ops[1].rot_cart = cyclic;
     ops[2].rot_cart = cyclic * cyclic;
     for (ModuleDFPT::ModeOpImage &op : ops)
@@ -143,7 +142,6 @@ TEST(DFPTGammaMatrix, AtomExchangeCreditsBothDisplacementIndices)
         matrix(direction + 3, direction) = 1.0;
     }
     std::vector<ModuleDFPT::ModeOpImage> ops(2);
-    ops[0].rot_cart = ModuleBase::Matrix3();
     ops[0].image_atom = {0, 1};
     ops[1].rot_cart = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, -1);
     ops[1].image_atom = {1, 0};
@@ -183,7 +181,6 @@ TEST(DFPTGammaMatrix, ThreeAtomCycleKeepsTheForwardModeAction)
     const ModuleBase::ComplexMatrix reference = matrix;
     const ModuleBase::Matrix3 forward(0, 0, 1, 1, 0, 0, 0, 1, 0);
     std::vector<ModuleDFPT::ModeOpImage> ops(3);
-    ops[0].rot_cart = ModuleBase::Matrix3();
     ops[1].rot_cart = forward;
     ops[2].rot_cart = forward * forward;
     ops[0].image_atom = {0, 1, 2};
