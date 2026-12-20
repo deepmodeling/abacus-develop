@@ -146,8 +146,8 @@ addtest(
   TARGET MODULE_DFPT_response_serial
   LIBS ${serial_driver_libs} ${serial_kernels} ${serial_basis} ${core_libs}
        planewave_serial
-  SOURCES test_dfpt_pw.cpp test_dfpt_pw_solve.cpp test_dfpt_pw_q0.cpp
-          ${serial_driver_sources})
+  SOURCES test_dfpt_pw_fixture.cpp test_dfpt_pw.cpp test_dfpt_pw_solve.cpp
+          test_dfpt_pw_q0.cpp ${serial_driver_sources})
 
 addtest(
   TARGET MODULE_DFPT_symm_serial
