@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "ewald_gamma_g0.h"
 #include "ewald_tail_utils.h"
 
 template<typename Tdata>
@@ -65,19 +66,7 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
     this->abfs = abfs_in;
     this->abfs_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(abfs_in);
     // The sum of the Fock alpha scales the analytic multipole blocks.
-    this->bare_multipole_scale = 0.0;
-    const auto fock_params = this->coulomb_param.find(Conv_Coulomb_Pot_K::Coulomb_Type::Fock);
-    if (fock_params != this->coulomb_param.end())
-    {
-        for (const auto& param : fock_params->second)
-        {
-            const auto alpha = param.find("alpha");
-            if (alpha != param.end() && !alpha->second.empty())
-            {
-                this->bare_multipole_scale += std::stod(alpha->second);
-            }
-        }
-    }
+    this->bare_multipole_scale = EwaldVqDetail::fock_alpha_sum(this->coulomb_param);
 
     this->g_lcaos = this->init_gauss(lcaos_in);
     this->g_abfs = this->init_gauss(abfs_in);

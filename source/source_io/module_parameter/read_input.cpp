@@ -198,7 +198,6 @@ ReadInput::ReadInput(const int& rank)
 {
     this->rank = rank;
 
-    // add items
     this->item_system();
     this->item_elec_stru();
     this->item_relax();
@@ -215,6 +214,7 @@ ReadInput::ReadInput(const int& rank)
     this->item_postprocess();
     this->item_model();
     this->item_exx();
+    this->item_ewald();
     this->item_dftu();
     this->item_others();
 

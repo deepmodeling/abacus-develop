@@ -336,7 +336,7 @@ void Moment_abfs<Tdata>::cal_VR(
             }
             // I must contain all atoms in unit cell
             if (!allow_insert) continue;
-            auto& target_inner = Vs_cut[iat0];
+            std::map<TAC, RI::Tensor<Tdata>>& target_inner = Vs_cut[iat0];
             if (target_inner.find(JR) == target_inner.end())
             {
                 target_inner.emplace(JR, tmp_tensor);

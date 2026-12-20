@@ -779,10 +779,7 @@ void Exx_LRI<Tdata>::cal_cut_coulomb_cs(
     ModuleBase::timer::start("Exx_LRI", "cal_cut_coulomb_cs");
 
     std::vector<TA> atoms(ucell.nat);
-    for (int iat = 0; iat < ucell.nat; ++iat)
-    {
-        atoms[iat] = iat;
-    }
+    for (int iat = 0; iat < ucell.nat; ++iat) { atoms[iat] = iat; }
     std::map<TA, TatomR> atoms_pos;
     for (int iat = 0; iat < ucell.nat; ++iat)
     {
@@ -856,10 +853,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     ModuleBase::timer::start("Exx_LRI", "cal_ewald_coulomb");
 
     std::vector<TA> atoms(ucell.nat);
-    for (int iat = 0; iat < ucell.nat; ++iat)
-    {
-        atoms[iat] = iat;
-    }
+    for (int iat = 0; iat < ucell.nat; ++iat) { atoms[iat] = iat; }
     std::map<TA, TatomR> atoms_pos;
     for (int iat = 0; iat < ucell.nat; ++iat)
     {
@@ -873,49 +867,28 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
 
     this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, period);
 
-    std::array<Tcell, Ndim> period_Vs
+    const std::array<Tcell, Ndim> period_Vs
         = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->info.ccp_rmesh_times, ucell, orb_cutoff_);
-    std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
+    const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
         = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
-
-    // For the Ewald method the real-space range is selected by the tail check,
-    // and the bare Coulomb blocks are built with the same distribution.
-    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> ewald_bare;
-    const auto ewald_object = this->exx_objs.find(Conv_Coulomb_Pot_K::Coulomb_Method::Ewald);
-    if (ewald_object != this->exx_objs.end())
-    {
-        auto selected = ExxLriDetail::select_ewald_realspace_range<Tdata>(this->info,
-                                                                           ucell,
-                                                                           this->abfs,
-                                                                           atoms,
-                                                                           period_Vs,
-                                                                           this->mpi_comm,
-                                                                           ewald_object->second.cv,
-                                                                           ewald_object->second.evq);
-        period_Vs = selected.period;
-        list_As_Vs = std::move(selected.distribution);
-        ewald_bare = std::move(selected.bare_coulomb);
-    }
 
     for (const auto& settings_list : this->coulomb_settings)
     {
-        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_temp;
-        if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
-        {
-            Vs_temp = ewald_bare;
-        }
-        else
-        {
-            Vs_temp = this->exx_objs[settings_list.first].cv.cal_Vs(
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_temp
+            = this->exx_objs[settings_list.first].cv.cal_Vs(
                 ucell,
                 list_As_Vs.first,
                 list_As_Vs.second[0],
                 {{"writable_Vws", true}});
-        }
         this->exx_objs[settings_list.first].cv.Vws = LRI_CV_Tools::get_CVws(ucell, Vs_temp);
 
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
+            Ewald_Vq<Tdata>& evq = this->exx_objs[settings_list.first].evq;
+            evq.init_ions(ucell, period_Vs);
+            // The size of the difference outside the real-space range is reported.
+            ExxLriDetail::check_ewald_realspace_tail<Tdata>(this->info, ucell, this->abfs, atoms, period_Vs, list_As_Vs, Vs_temp,
+                                                            this->exx_objs[settings_list.first].cv, evq);
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for (const auto& param_list : settings_list.second.second)
             {

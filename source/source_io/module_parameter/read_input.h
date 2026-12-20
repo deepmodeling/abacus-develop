@@ -184,6 +184,7 @@ class ReadInput
     void item_sccs();
     // items for exx
     void item_exx();
+    void item_ewald();
     // items for dft+u
     void item_dftu();
     // items for other

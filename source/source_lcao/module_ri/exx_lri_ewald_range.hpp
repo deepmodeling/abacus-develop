@@ -14,16 +14,13 @@
 #include "lri_cv.h"
 #include "source_base/element_basis_index.h"
 
-#include <RI/distribute/Distribute_Equally.h>
 
 #include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
-#include <mpi.h>
 #include <stdexcept>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -91,26 +88,12 @@ build_explicit_ewald_bare_coulomb(
     return result;
 }
 
-template<typename Tdata>
-struct EwaldRealspaceRange
-{
-    using TailDistribution
-        = std::pair<std::vector<int>, std::vector<std::vector<std::pair<int, std::array<int, 3>>>>>;
-    using TensorMap
-        = std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>;
-
-    std::array<int, 3> period{};
-    TailDistribution distribution;
-    TensorMap bare_coulomb;
-};
-
 inline void print_ewald_tail_report(const Exx_Info_RI& info,
                                     const EwaldVqDetail::TailMode mode,
                                     const std::array<int, 3>& production_period,
                                     const std::array<int, 3>& probe_period,
                                     const EwaldVqDetail::TailStats& stats,
-                                    const EwaldVqDetail::TailDecision decision,
-                                    const int expansion)
+                                    const EwaldVqDetail::TailDecision decision)
 {
     const std::ios::fmtflags saved_flags = std::cout.flags();
     const std::streamsize saved_precision = std::cout.precision();
@@ -135,7 +118,6 @@ inline void print_ewald_tail_report(const Exx_Info_RI& info,
               << "  worst distance/bare/Gaussian: " << stats.worst_distance << ' '
               << stats.worst_bare_norm << ' ' << stats.worst_gaussian_norm << '\n'
               << "  coverage complete: " << (stats.coverage_complete ? "true" : "false") << '\n'
-              << "  expansion: " << expansion << '\n'
               << "  decision: " << EwaldVqDetail::tail_decision_name(decision) << std::endl;
     std::cout.flags(saved_flags);
     std::cout.precision(saved_precision);
@@ -164,118 +146,80 @@ inline typename Ewald_Vq<T>::Ewald_Options make_ewald_options(
     return options;
 }
 
+/// Reports the size of the bare-minus-Gaussian difference in the shells
+/// outside the real-space range of the Ewald sums. period and list_As_Vs
+/// define the range and the distribution of the real-space blocks, and
+/// bare_coulomb holds the bare Coulomb blocks computed with them. The range
+/// is not changed. The program stops when the check cannot be completed.
 template<typename Tdata>
-inline EwaldRealspaceRange<Tdata> select_ewald_realspace_range(
+inline void check_ewald_realspace_tail(
     const Exx_Info_RI& info,
     const UnitCell& ucell,
     const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs,
     const std::vector<int>& atoms,
-    const std::array<int, 3>& requested_period,
-    const MPI_Comm mpi_comm,
+    const std::array<int, 3>& period,
+    const std::pair<std::vector<int>, std::vector<std::vector<std::pair<int, std::array<int, 3>>>>>& list_As_Vs,
+    std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>& bare_coulomb,
     LRI_CV<Tdata>& cv,
     Ewald_Vq<Tdata>& evq)
 {
-    EwaldRealspaceRange<Tdata> selected;
-    selected.period = requested_period;
     const EwaldVqDetail::TailSettings& settings = EwaldVqDetail::tail_settings();
     const EwaldVqDetail::TailMode tail_mode = EwaldVqDetail::parse_tail_mode(settings.mode);
-    const EwaldVqDetail::TailTolerances& tolerances = settings.tolerances;
+    if (tail_mode == EwaldVqDetail::TailMode::Off)
+    {
+        return;
+    }
     const std::array<bool, 3> periodic{true, true, true};
     const int mpi_rank = EwaldVqDetail::comm_rank();
     const int mpi_size = EwaldVqDetail::comm_size();
 
-    int expansions = 0;
-    while (true)
+    const std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> production_difference
+        = evq.cal_realspace_difference(ucell,
+                                       list_As_Vs.first,
+                                       list_As_Vs.second[0],
+                                       bare_coulomb,
+                                       false);
+    std::size_t local_production_blocks = 0;
+    double local_reference_norm = 0.0;
+    for (const std::pair<const int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>& blocks_i : production_difference)
     {
-        selected.distribution = RI::Distribute_Equally::distribute_atoms_periods(
-            mpi_comm,
-            atoms,
-            selected.period,
-            2,
-            false);
-        selected.bare_coulomb = cv.cal_Vs(ucell,
-                                           selected.distribution.first,
-                                           selected.distribution.second[0],
-                                           {{"writable_Vws", true}});
-        cv.Vws = LRI_CV_Tools::get_CVws(ucell, selected.bare_coulomb);
-        evq.init_ions(ucell, selected.period);
-
-        if (tail_mode == EwaldVqDetail::TailMode::Off)
+        local_production_blocks += blocks_i.second.size();
+        for (const std::pair<const std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>& block : blocks_i.second)
         {
-            break;
+            local_reference_norm = std::max(local_reference_norm, block.second.norm(2.0));
         }
-
-        const bool truncate_analytic_tail = tail_mode == EwaldVqDetail::TailMode::Enlarge
-                                            || tail_mode == EwaldVqDetail::TailMode::Strict;
-        const std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> production_difference = evq.cal_realspace_difference(
-            ucell,
-            selected.distribution.first,
-            selected.distribution.second[0],
-            selected.bare_coulomb,
-            truncate_analytic_tail);
-        std::size_t local_production_blocks = 0;
-        double local_reference_norm = 0.0;
-        for (const std::pair<const int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>& blocks_i : production_difference)
-        {
-            local_production_blocks += blocks_i.second.size();
-            for (const std::pair<const std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>& block : blocks_i.second)
-            {
-                local_reference_norm = std::max(local_reference_norm, block.second.norm(2.0));
-            }
-        }
-
-        const EwaldVqDetail::TailCell probe_period = EwaldVqDetail::expand_odd_period(
-            selected.period,
-            periodic,
-            settings.guard_cells);
-        const std::vector<EwaldVqDetail::TailKey> local_shell_keys = EwaldVqDetail::distribute_tail_shell_keys(
-            atoms,
-            selected.period,
-            probe_period,
-            mpi_rank,
-            mpi_size);
-        std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> shell_bare = build_explicit_ewald_bare_coulomb<Tdata>(
-            ucell,
-            abfs,
-            local_shell_keys,
-            cv);
-        const EwaldVqDetail::TailStats stats = evq.cal_short_range_tail_stats(
-            ucell,
-            local_shell_keys,
-            shell_bare,
-            local_production_blocks,
-            local_reference_norm);
-        const EwaldVqDetail::TailDecision decision = EwaldVqDetail::decide_tail(
-            stats,
-            tolerances,
-            tail_mode,
-            expansions,
-            settings.max_expansions);
-        if (mpi_rank == 0)
-        {
-            print_ewald_tail_report(info,
-                                    tail_mode,
-                                    selected.period,
-                                    probe_period,
-                                    stats,
-                                    decision,
-                                    expansions);
-        }
-
-        if (decision == EwaldVqDetail::TailDecision::Expand)
-        {
-            selected.period = probe_period;
-            ++expansions;
-            continue;
-        }
-        if (decision == EwaldVqDetail::TailDecision::Fail)
-        {
-            throw std::runtime_error(
-                "Ewald short-range tail did not converge within the configured expansion limit");
-        }
-        break;
     }
-    return selected;
+
+    const EwaldVqDetail::TailCell probe_period
+        = EwaldVqDetail::expand_odd_period(period, periodic, settings.guard_cells);
+    const std::vector<EwaldVqDetail::TailKey> local_shell_keys = EwaldVqDetail::distribute_tail_shell_keys(
+        atoms,
+        period,
+        probe_period,
+        mpi_rank,
+        mpi_size);
+    std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> shell_bare
+        = build_explicit_ewald_bare_coulomb<Tdata>(ucell, abfs, local_shell_keys, cv);
+    const EwaldVqDetail::TailStats stats = evq.cal_short_range_tail_stats(ucell,
+                                                                           local_shell_keys,
+                                                                           shell_bare,
+                                                                           local_production_blocks,
+                                                                           local_reference_norm);
+    // The range is not enlarged, so the number of enlargements is zero.
+    const EwaldVqDetail::TailDecision decision = EwaldVqDetail::decide_tail(stats,
+                                                                            settings.tolerances,
+                                                                            tail_mode,
+                                                                            0,
+                                                                            settings.max_expansions);
+    if (mpi_rank == 0)
+    {
+        print_ewald_tail_report(info, tail_mode, period, probe_period, stats, decision);
+    }
+    if (decision == EwaldVqDetail::TailDecision::Fail)
+    {
+        throw std::runtime_error("The check of the real-space range of the Ewald sums cannot be completed: "
+                                 "some bare or Gaussian blocks are missing inside their range");
+    }
 }
 } // namespace ExxLriDetail
 

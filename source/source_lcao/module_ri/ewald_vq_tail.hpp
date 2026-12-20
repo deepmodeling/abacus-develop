@@ -56,11 +56,10 @@ const RI::Tensor<Tdata>* find_tensor(const std::map<int, std::map<std::pair<int,
 
 template <typename Tdata>
 template <typename Tresult>
-auto Ewald_Vq<Tdata>::project_Vs_dVs_gauss(const UnitCell& ucell,
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, Tresult>> Ewald_Vq<Tdata>::project_Vs_dVs_gauss(const UnitCell& ucell,
                                            const std::vector<TA>& list_A0,
                                            const std::vector<TAC>& list_A1,
                                            std::map<TA, std::map<TAC, Tresult>>& Vs_dVs_gauss_in)
-    -> std::map<TA, std::map<TAC, Tresult>>
 {
     using Tin_convert = typename LRI_CV_Tools::TinType<Tresult>::type;
     std::map<TA, std::map<TAC, Tresult>> pVs_dVs_gauss;
@@ -132,10 +131,9 @@ auto Ewald_Vq<Tdata>::project_Vs_dVs_gauss(const UnitCell& ucell,
 }
 
 template <typename Tdata>
-auto Ewald_Vq<Tdata>::cal_analytic_multipole_Vs(
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> Ewald_Vq<Tdata>::cal_analytic_multipole_Vs(
     const UnitCell& ucell,
     const std::vector<EwaldVqDetail::TailKey>& keys)
-    -> std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>
 {
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> multipole_blocks;
     if (keys.empty()) return multipole_blocks;
@@ -198,13 +196,12 @@ auto Ewald_Vq<Tdata>::cal_analytic_multipole_Vs(
 }
 
 template <typename Tdata>
-auto Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
     const UnitCell& ucell,
     const std::vector<TA>& list_A0,
     const std::vector<TAC>& list_A1,
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_gauss_in)
-    -> std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>
 {
     const std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> projected_gaussian = this->project_Vs_dVs_gauss(ucell, list_A0, list_A1, Vs_gauss_in);
 
@@ -314,13 +311,12 @@ auto Ewald_Vq<Tdata>::set_Vs_minus_gauss_common_candidates(
 }
 
 template <typename Tdata>
-auto Ewald_Vq<Tdata>::cal_realspace_difference(
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> Ewald_Vq<Tdata>::cal_realspace_difference(
     const UnitCell& ucell,
     const std::vector<TA>& list_A0,
     const std::vector<TAC>& list_A1,
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
     const bool truncate_analytic_tail)
-    -> std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>
 {
     return this->cal_Vs_minus_gauss(ucell,
                                     list_A0,
@@ -330,12 +326,12 @@ auto Ewald_Vq<Tdata>::cal_realspace_difference(
 }
 
 template <typename Tdata>
-auto Ewald_Vq<Tdata>::cal_short_range_tail_stats(
+EwaldVqDetail::TailStats Ewald_Vq<Tdata>::cal_short_range_tail_stats(
     const UnitCell& ucell,
     const std::vector<EwaldVqDetail::TailKey>& local_keys,
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_bare,
     const std::size_t local_production_blocks,
-    const double local_reference_norm) -> EwaldVqDetail::TailStats
+    const double local_reference_norm)
 {
     using TailKey = EwaldVqDetail::TailKey;
     using TailBlockCoverage = EwaldVqDetail::TailBlockCoverage;

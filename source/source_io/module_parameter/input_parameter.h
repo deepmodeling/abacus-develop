@@ -671,8 +671,7 @@ struct Input_para
     std::string vdw_d4_model = "d4";                        ///< DFT-D4 dispersion model (d4 or d4s)
     ModuleBase::Vector3<int> vdw_cutoff_period = {3, 3, 3}; ///< periods of periodic structure
 
-    // ==============   #Parameters (15.exx) ====================
-    // ==========================================================
+    // =================   #Parameters (15.exx)  =================
     //  exx
     //  Peize Lin add 2018-06-20
     // ==========================================================

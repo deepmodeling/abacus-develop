@@ -74,9 +74,9 @@ auto Ewald_Vq<Tdata>::set_Vs_dVs_minus_gauss(const UnitCell& ucell,
 
             // A block of the difference is missing when the bare block lies
             // outside the range of the bare interaction.
-            const auto bare_blocks = Vs_dVs_in.find(iat0);
+            const typename std::map<TA, std::map<TAC, Tresult>>::const_iterator bare_blocks = Vs_dVs_in.find(iat0);
             if (bare_blocks == Vs_dVs_in.end()) continue;
-            const auto bare_block = bare_blocks->second.find(list_A1[i1]);
+            const typename std::map<TAC, Tresult>::const_iterator bare_block = bare_blocks->second.find(list_A1[i1]);
             if (bare_block == bare_blocks->second.end()) continue;
             const Abfs::Vector3_Order<double> R_delta
                 = -tau0 + tau1 + (RI_Util::array3_to_Vector3(cell1) * ucell.latvec);
