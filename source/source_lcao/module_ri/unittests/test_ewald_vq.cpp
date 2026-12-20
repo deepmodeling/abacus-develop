@@ -13,7 +13,7 @@
 int world_rank;
 int world_size;
 
-class EwaldDerivativeTest : public testing::Test
+class EwaldVqTest : public testing::Test
 {
   protected:
     using Vec = ModuleBase::Vector3<double>;
@@ -208,9 +208,9 @@ class EwaldDerivativeTest : public testing::Test
     void check();
 };
 
-TEST_F(EwaldDerivativeTest, OrderedBlocks) { check(); }
+TEST_F(EwaldVqTest, OrderedBlocks) { check(); }
 
-void EwaldDerivativeTest::check()
+void EwaldVqTest::check()
 {
     prepare(offset, {});
     Blocks<Gradient<Tensor>> raw = dv;

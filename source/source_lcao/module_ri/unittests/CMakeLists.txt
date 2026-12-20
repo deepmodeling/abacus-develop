@@ -30,9 +30,9 @@ if(ENABLE_LCAO)
   target_link_options(MODULE_RI_exx_workspace PRIVATE -Wl,--gc-sections)
 
   addtest(
-    TARGET MODULE_RI_ewald_derivative
+    TARGET MODULE_RI_ewald_vq
     LIBS base parameter device module_ri_libri_usage
-    SOURCES test_ewald_derivative.cpp
+    SOURCES test_ewald_vq.cpp
             ../gaussian_abfs.cpp
             ../lri_cv.cpp
             ../lri_cv_tools.cpp
@@ -50,9 +50,9 @@ if(ENABLE_LCAO)
             ../../../source_cell/sep.cpp
             ../../center2orb.cpp
             ../../../source_basis/module_ao/elem_basis_idx_orb.cpp)
-  target_compile_options(MODULE_RI_ewald_derivative PRIVATE -ffunction-sections
-                                                            -fdata-sections)
-  target_link_options(MODULE_RI_ewald_derivative PRIVATE -Wl,--gc-sections)
+  target_compile_options(MODULE_RI_ewald_vq PRIVATE -ffunction-sections
+                                                    -fdata-sections)
+  target_link_options(MODULE_RI_ewald_vq PRIVATE -Wl,--gc-sections)
 endif()
 addtest(
   TARGET MODULE_RI_dm_mixing_test
