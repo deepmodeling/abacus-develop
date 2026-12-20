@@ -1,5 +1,6 @@
 #include "dfpt_test_tool.h"
 #include "source_base/constants.h"
+#include "source_cell/module_symmetry/symmetry.h"
 #include "source_pw/module_dfpt/dfpt_symm_q.h"
 
 #include "gtest/gtest.h"
@@ -61,6 +62,26 @@ Modes gaussian_derivatives(
         }
     }
     return result;
+}
+
+ModuleBase::Matrix3 hex_lattice()
+{
+    const double basal_y = 0.5 * std::sqrt(3.0);
+    const double c_over_a = 1.3;
+    return {1, 0, 0, -0.5, basal_y, 0, 0, 0, c_over_a};
+}
+
+// Both sublattices are fixed modulo lattice translations. The q-dependent
+// phase of a translated site is determined from its fractional position.
+std::vector<ModuleDFPT::ModeOpImage> hex_modes(
+    const ModuleBase::Matrix3 &lattice, ModuleBase::Matrix3 generator, const std::vector<int> &fixed_sites)
+{
+    const int ngen = 1;
+    const int nat = static_cast<int>(fixed_sites.size());
+    ModuleSymmetry::Symmetry hex;
+    hex.matrigen(&generator, ngen, hex.gmatrix, hex.nrotk);
+    const std::vector<std::vector<int>> atom_images(hex.nrotk, fixed_sites);
+    return ModuleDFPT::build_mode_images(lattice, hex.gmatrix, hex.gtrans, atom_images, hex.nrotk, nat);
 }
 
 void expect_same(const Modes &left, const Modes &right)
@@ -152,24 +173,11 @@ TEST(DFPTQSymmetry, HalfTranslationCombinesCarrierAndAtomCellPhases)
 
 TEST(DFPTQSymmetry, HexagonalKUsesMillerRatherThanCartesianRotations)
 {
-    const double root_three = std::sqrt(3.0);
-    const ModuleBase::Matrix3 lat(1, 0, 0, -0.5, 0.5 * root_three, 0, 0, 0, 1.3);
-    const ModuleBase::Matrix3 inverse = lat.Inverse();
-    std::vector<ModuleBase::Matrix3> direct;
-    std::vector<ModuleBase::Vector3<double>> translations(6);
-    const std::vector<std::vector<int>> images(6, std::vector<int>{0});
-    for (int turn = 0; turn < 6; ++turn)
-    {
-        const double angle = ModuleBase::TWO_PI * turn / 6;
-        const double cosine = std::cos(angle);
-        const double sine = std::sin(angle);
-        const ModuleBase::Matrix3 cartesian(cosine, -sine, 0, sine, cosine, 0, 0, 0, 1);
-        direct.push_back(lat * cartesian.Transpose() * inverse);
-    }
-    const int nops = 6;
-    const int nat = 1;
-    const std::vector<ModuleDFPT::ModeOpImage> group =
-        ModuleDFPT::build_mode_images(lat, direct.data(), translations.data(), images, nops, nat);
+    const ModuleBase::Matrix3 lat = hex_lattice();
+    const ModuleBase::Matrix3 sixfold = dfpt_test::hex_c6();
+    const std::vector<int> fixed_sites{0};
+    const std::vector<ModuleDFPT::ModeOpImage> group = hex_modes(lat, sixfold, fixed_sites);
+    ASSERT_EQ(group.size(), 6u);
     const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}};
     const ModuleBase::Vector3<double> q(1.0 / 3, 1.0 / 3, 0);
     const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);
@@ -234,24 +242,12 @@ TEST(DFPTQSymmetry, MissingHarmonicsAndInvalidAtomImagesAreRejected)
 
 TEST(DFPTQSymmetry, HoneycombKIncludesComplexCellPhasesOnTheSecondAtom)
 {
-    const double root_three = std::sqrt(3.0);
-    const ModuleBase::Matrix3 lat(1, 0, 0, -0.5, 0.5 * root_three, 0, 0, 0, 1.3);
-    const ModuleBase::Matrix3 inverse = lat.Inverse();
-    std::vector<ModuleBase::Matrix3> direct;
-    const std::vector<ModuleBase::Vector3<double>> translations(3);
-    const std::vector<std::vector<int>> images(3, std::vector<int>{0, 1});
-    for (int turn = 0; turn < 3; ++turn)
-    {
-        const double angle = ModuleBase::TWO_PI * turn / 3;
-        const double cosine = std::cos(angle);
-        const double sine = std::sin(angle);
-        const ModuleBase::Matrix3 cartesian(cosine, -sine, 0, sine, cosine, 0, 0, 0, 1);
-        direct.push_back(lat * cartesian.Transpose() * inverse);
-    }
-    const int nops = 3;
-    const int nat = 2;
-    const std::vector<ModuleDFPT::ModeOpImage> group =
-        ModuleDFPT::build_mode_images(lat, direct.data(), translations.data(), images, nops, nat);
+    const ModuleBase::Matrix3 lat = hex_lattice();
+    const ModuleBase::Matrix3 sixfold = dfpt_test::hex_c6();
+    const ModuleBase::Matrix3 threefold = sixfold * sixfold;
+    const std::vector<int> fixed_sites{0, 1};
+    const std::vector<ModuleDFPT::ModeOpImage> group = hex_modes(lat, threefold, fixed_sites);
+    ASSERT_EQ(group.size(), 3u);
     const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {1.0 / 3, 2.0 / 3, 0}};
     const ModuleBase::Vector3<double> q(1.0 / 3, 1.0 / 3, 0);
     const std::vector<ModuleBase::Vector3<int>> millers = harmonics(lat, q);

@@ -58,6 +58,9 @@ namespace dfpt_test
 // Direct fractional operations of the primitive FCC lattice, without a basis.
 std::vector<ModuleBase::Matrix3> fcc_gmatrices();
 
+// Sixfold rotation about c in fractional row coordinates, gamma = 120 degrees.
+ModuleBase::Matrix3 hex_c6();
+
 // Primitive diamond cell with unit cubic lattice constant.
 struct Diamond
 {
