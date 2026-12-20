@@ -29,17 +29,17 @@
 #endif
 #include "source_estate/module_charge/chg_routine.h" // use charge mixing, mohan add 20251006
 #include "source_estate/module_dm/dm_routine.h"      // init dm from electronic wave functions
-#include "source_io/module_ctrl/ctrl_iter_lcao.h"    // use ctrl_iter_lcao()
-#include "source_io/module_ctrl/ctrl_runner_lcao.h"  // use ctrl_runner_lcao()
-#include "source_io/module_ctrl/ctrl_scf_lcao.h"     // use ctrl_scf_lcao()
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_io/module_ctrl/ctrl_iter_lcao.h"   // use ctrl_iter_lcao()
+#include "source_io/module_ctrl/ctrl_runner_lcao.h" // use ctrl_runner_lcao()
+#include "source_io/module_ctrl/ctrl_scf_lcao.h"    // use ctrl_scf_lcao()
 #include "source_io/module_output/print_info.h"
 #include "source_io/module_output/write_orb_info.h"
 #include "source_io/module_parameter/input_parameter.h"
-#include "source_lcao/lcao_set.h"             // mohan add 20251111
+#include "source_lcao/lcao_set.h" // mohan add 20251111
 #include "source_lcao/module_operator_lcao/tb09_augmentation.h"
 #include "source_lcao/module_rdmft/rdmft.h"
 #include "source_lcao/module_rt/td_info.h" // TD_info for init_dm config
-#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_lcao/rho_tau_lcao.h"      // mohan add 20251024
 #include "source_psi/setup_psi.h"          // use Setup_Psi for deallocate_psi
 
@@ -200,7 +200,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     // 5) For each atom, record the adjacent atoms in different cells
     // and determine the local real-space matrix layout for multi-k calculations.
     this->RA.for_2d(ucell, this->gd, this->pv, PARAM.globalv.gamma_only_local, PARAM.globalv.npol, orb_.cutoffs());
-    auto& running_log = GlobalV::ofs_running;
+    std::ofstream &running_log = GlobalV::ofs_running;
     if (this->inp_->out_level != "m" && !PARAM.globalv.gamma_only_local)
     {
         ModuleBase::GlobalFunc::OUT(running_log, "ParaV.nnr", this->pv.nnr);
@@ -240,7 +240,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     this->exx_nao.before_scf(ucell, this->kv, orb_, this->pv, this->p_chgmix, istep, *this->inp_, this->exx_info_);
 
     // 10) initialize DM(R) with the sparsity pattern of H(R)
-    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR> *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
     if (!hamilt_lcao)
     {
@@ -277,8 +277,8 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     if (tb09)
     {
         hamilt_lcao->setup_tb09_augmentation(*this->inp_, this->chr, running_log);
-        const hamilt::HContainer<double>& density = *this->dmat.dm->get_dmr_ptr(1);
-        const hamilt::HContainer<double>* down_density =
+        const hamilt::HContainer<double> &density = *this->dmat.dm->get_dmr_ptr(1);
+        const hamilt::HContainer<double> *down_density =
             this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr;
         hamilt_lcao->update_tb09_density(density, down_density, 1.0, 1.0, false);
         module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
@@ -383,7 +383,7 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
 
     ESolver_KS::after_all_runners(ucell);
 
-    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR> *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
     if (!hamilt_lcao)
     {
         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO::after_all_runners", "p_hamilt does not exist");
@@ -395,8 +395,14 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
         this->locpp.vloc, this->exx_nao, this->exx_info_, this->solvent, GlobalV::ofs_running);
 
 #ifdef __EXX
-    if (this->exx_nao.exd) this->exx_nao.exd->exx_ptr->finish_cuda_pool();
-    if (this->exx_nao.exc) this->exx_nao.exc->exx_ptr->finish_cuda_pool();
+    if (this->exx_nao.exd)
+    {
+        this->exx_nao.exd->exx_ptr->finish_cuda_pool();
+    }
+    if (this->exx_nao.exc)
+    {
+        this->exx_nao.exc->exx_ptr->finish_cuda_pool();
+    }
 #endif
     ModuleBase::timer::end("ESolver_KS_LCAO", "after_all_runners");
 }
@@ -553,8 +559,8 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
         // the eigensolvers only ever ask the Hamiltonian for H(k) and S(k)
         hamilt::HamiltHSMatrix<TK> hs(static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
         hsolver_lcao_obj.solve(
-            hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega,
-            skip_charge, &LCAO_domain::dm2rho);
+            hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, skip_charge,
+            &LCAO_domain::dm2rho);
     }
     else
     {
@@ -615,12 +621,12 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
 
     if (XC_Functional::is_tb09() && this->inp_->calculation == "nscf")
     {
-        const char* source = this->inp_->init_chg == "file" ? "charge and kinetic-energy densities" : "density matrix";
+        const char *source = this->inp_->init_chg == "file" ? "charge and kinetic-energy densities" : "density matrix";
         std::cout << " TB09 NSCF diagonalization completed with the frozen " << source << ".\n";
         return;
     }
 
-    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR> *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
     if (!hamilt_lcao)
     {
@@ -656,7 +662,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     cal_mi_lcao_wrapper<TK>(iter, *this->inp_);
     if (this->inp_->sc_mag_switch)
     {
-        spinconstrain::SpinConstrain<TK>& sc = spinconstrain::SpinConstrain<TK>::getScInstance();
+        spinconstrain::SpinConstrain<TK> &sc = spinconstrain::SpinConstrain<TK>::getScInstance();
         const double escon = sc.cal_escon();
         this->pelec->set_spin_constrain_energy(escon);
     }
@@ -669,23 +675,22 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     std::function<void()> mix_projectors;
     if (TB09::has_one_center(this->inp_->tb09_augmentation))
     {
-        const MixingConfig& mixing = this->p_chgmix->get_mixing_config();
+        const MixingConfig &mixing = this->p_chgmix->get_mixing_config();
         const bool use_history = mixing.mixing_mode != "plain";
         const bool shared_history = this->inp_->nspin == 2 && use_history;
-        const hamilt::HContainer<double>& density = *this->dmat.dm->get_dmr_ptr(1);
-        const hamilt::HContainer<double>* down_density =
+        const hamilt::HContainer<double> &density = *this->dmat.dm->get_dmr_ptr(1);
+        const hamilt::HContainer<double> *down_density =
             this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr;
         const double onsite_beta = shared_history ? 0.0 : mixing.mixing_beta;
         const double onsite_beta_mag = shared_history ? 0.0 : mixing.mixing_beta_mag;
         const bool use_onsite_history = use_history && !shared_history;
-        hamilt::TB09Augmentation* augmentation = hamilt_lcao->update_tb09_density(
-            density, down_density, onsite_beta, onsite_beta_mag, use_onsite_history);
+        hamilt::TB09Augmentation *augmentation =
+            hamilt_lcao->update_tb09_density(density, down_density, onsite_beta, onsite_beta_mag, use_onsite_history);
         if (shared_history && augmentation)
         {
             const int history = this->p_chgmix->charge_history_length();
-            mix_projectors = [this, augmentation, history] {
-                augmentation->mix_collinear_density(*this->p_chgmix, history);
-            };
+            mix_projectors = [this, augmentation, history]
+            { augmentation->mix_collinear_density(*this->p_chgmix, history); };
         }
     }
     this->finish_density_iteration(ucell, istep, iter, conv_esolver, mix_projectors);
@@ -749,7 +754,7 @@ void ESolver_KS_LCAO<TK, TR>::after_scf(UnitCell &ucell, const int istep, const 
     ModuleBase::timer::start("ESolver_KS_LCAO", "after_scf");
     this->istep_ = istep;
 
-    hamilt::HamiltLCAO<TK, TR>* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::HamiltLCAO<TK, TR> *hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
 
     if (!hamilt_lcao)
     {

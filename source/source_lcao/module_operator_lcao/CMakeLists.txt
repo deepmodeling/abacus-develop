@@ -14,7 +14,9 @@ add_library(
   nonlocal.cpp
   tb09_augmentation.cpp
   tb09_sphere.cpp
+  tb09_spin_sphere_correction.cpp
   tb09_spin_projectors.cpp
+  tb09_spin_symmetry.cpp
   nonlocal_dh.cpp
   nonlocal_fs.cpp
   td_ekinetic_lcao.cpp

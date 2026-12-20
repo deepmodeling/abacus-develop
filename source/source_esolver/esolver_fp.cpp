@@ -107,8 +107,8 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
 
     //! 7) setup k points in the Brillouin zone according to symmetry.
     // Onsite DMR contraction needs every k point, even when magnetic real-space symmetry is used.
-    const bool use_ibz = !inp.berry_phase && !TB09::has_one_center(inp.tb09_augmentation)
-                      && ModuleSymmetry::Symmetry::symm_flag != -1;
+    const bool use_ibz =
+        !inp.berry_phase && !TB09::has_one_center(inp.tb09_augmentation) && ModuleSymmetry::Symmetry::symm_flag != -1;
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {this->inp_->kspacing[0], this->inp_->kspacing[1], this->inp_->kspacing[2]};
     const double koffset[3] = {this->inp_->koffset[0], this->inp_->koffset[1], this->inp_->koffset[2]};
@@ -144,12 +144,12 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 {
     ModuleBase::TITLE("ESolver_FP", "after_scf");
 
-    auto& running_log = GlobalV::ofs_running;
+    std::ofstream &running_log = GlobalV::ofs_running;
     if (XC_Functional::is_tb09())
     {
         if (this->inp_->calculation == "scf")
         {
-            const char* status = conv_esolver ? "TB09 SCF converged." : "TB09 SCF did not converge.";
+            const char *status = conv_esolver ? "TB09 SCF converged." : "TB09 SCF did not converge.";
             std::cout << ' ' << status << '\n';
             running_log << ' ' << status << '\n';
             ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, running_log);

@@ -202,14 +202,14 @@ class Tb09CollectionTest(unittest.TestCase):
                 encoding="utf-8",
             )
             (case / "log.txt").write_text(log, encoding="utf-8")
-            out = case / "OUT.autotest"
-            out.mkdir()
-            (out / "running_scf.log").write_text(
-                " TOTAL ATOM NUMBER = 2\n TB09 SCF converged.\nDriver atomic_world 0.01\n",
-                encoding="utf-8",
+            (case / "running.log").write_text(" TB09 SCF converged.\n", encoding="utf-8")
+            command = (
+                'source "$1"; source "$2"; calculation=scf; has_scan=mBJ; '
+                'running_path=running.log; props_result_file=result.out; run_basic_props'
             )
             result = subprocess.run(
-                ["bash", "-e", str(TOOLS / "catch_properties.sh"), "result.out"],
+                ["bash", "-c", command, "tb09-test", str(TOOLS / "props_common.sh"),
+                 str(TOOLS / "props_basic.sh")],
                 cwd=case, capture_output=True, text=True, check=False,
             )
             output = case / "result.out"

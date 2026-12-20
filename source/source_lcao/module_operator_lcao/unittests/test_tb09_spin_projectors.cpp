@@ -30,7 +30,7 @@ const std::vector<Neighbor> neighbors = {
 };
 
 template <typename T>
-void insert_blocks(HContainer<T>& container)
+void insert_blocks(HContainer<T> &container)
 {
     AtomPair<T> pair(0, 0);
     pair.set_size(2, 2);
@@ -56,20 +56,21 @@ TEST(Tb09SpinProjectors, ContractsPauliComponentsWithSeparateSpinMasks)
         {
             density.allocate();
         }
-        BaseMatrix<double>* block = density.find_matrix(0, 0, image);
+        BaseMatrix<double> *block = density.find_matrix(0, 0, image);
         ASSERT_NE(block, nullptr);
-        double* values = block->get_pointer();
+        double *values = block->get_pointer();
         std::copy(dm.begin(), dm.end(), values);
-        const double* wrapper = density.get_wrapper();
+        const double *wrapper = density.get_wrapper();
         const std::ptrdiff_t offset = wrapper ? values - wrapper : 0;
         if (contiguous)
         {
             ASSERT_GT(offset, 0);
         }
-        const std::vector<std::vector<PairEntry>> plan = {{{1, offset}}, {}};
+        const std::vector<std::vector<PairEntry>> pairs_by_row_neighbor = {{{1, offset}}, {}};
         std::array<double, 4> projected = {};
-        std::vector<double> work;
-        hamilt::tb09::project_pauli(density, neighbors, nprojectors, plan, projected.data(), work);
+        std::vector<double> row_projection_workspace;
+        hamilt::tb09::project_pauli(
+            density, neighbors, nprojectors, pairs_by_row_neighbor, projected.data(), row_projection_workspace);
         for (std::size_t i = 0; i < expected.size(); ++i)
         {
             EXPECT_DOUBLE_EQ(projected[i], expected[i]) << "Pauli component " << i;
@@ -82,9 +83,9 @@ TEST(Tb09SpinProjectors, ScattersTheComplexSpinorCorrectionToTheImageBlock)
     using Complex = std::complex<double>;
     HContainer<Complex> hamiltonian(1);
     insert_blocks(hamiltonian);
-    BaseMatrix<Complex>* block = hamiltonian.find_matrix(0, 0, image);
+    BaseMatrix<Complex> *block = hamiltonian.find_matrix(0, 0, image);
     ASSERT_NE(block, nullptr);
-    Complex* values = block->get_pointer();
+    Complex *values = block->get_pointer();
     const Complex initial(0.5, -0.125);
     std::fill_n(values, 4, initial);
 
@@ -92,15 +93,14 @@ TEST(Tb09SpinProjectors, ScattersTheComplexSpinorCorrectionToTheImageBlock)
     const std::array<double, 4> correction = {{1.5, -0.25, 0.75, 0.5}};
     // v0 +/- vz on same-spin elements, vx +/- i*vy on spin-flip elements,
     // scaled by the row and column overlaps above.
-    const std::array<Complex, 4> expected = {{
-        Complex(-2.5, 7.5), Complex(14.0, 0.0), Complex(30.0, 0.0), Complex(-5.25, -15.75)
-    }};
+    const std::array<Complex, 4> expected = {
+        {Complex(-2.5, 7.5), Complex(14.0, 0.0), Complex(30.0, 0.0), Complex(-5.25, -15.75)}};
     hamilt::tb09::add_spinor_matrix(neighbors, correction.data(), nprojectors, hamiltonian);
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
         EXPECT_EQ(values[i], initial + expected[i]) << "Spinor element " << i;
     }
-    const BaseMatrix<Complex>* untouched = hamiltonian.find_matrix(0, 0, origin);
+    const BaseMatrix<Complex> *untouched = hamiltonian.find_matrix(0, 0, origin);
     ASSERT_NE(untouched, nullptr);
     for (int i = 0; i < 4; ++i)
     {

@@ -28,17 +28,19 @@ struct PairEntry
     std::ptrdiff_t offset;
 };
 
-void project_pauli(const HContainer<double>& density,
-                   const std::vector<Neighbor>& neighbors,
-                   int np,
-                   const std::vector<std::vector<PairEntry>>& plan,
-                   double* result,
-                   std::vector<double>& work);
+void project_pauli(
+    const HContainer<double> &density,
+    const std::vector<Neighbor> &neighbors,
+    int projector_count,
+    const std::vector<std::vector<PairEntry>> &pairs_by_row_neighbor,
+    double *projected_pauli_density,
+    std::vector<double> &row_projection_workspace);
 
-void add_spinor_matrix(const std::vector<Neighbor>& neighbors,
-                       const double* hcenter,
-                       int np,
-                       HContainer<std::complex<double>>& hamiltonian);
+void add_spinor_matrix(
+    const std::vector<Neighbor> &neighbors,
+    const double *projector_pauli_potential,
+    int projector_count,
+    HContainer<std::complex<double>> &hamiltonian);
 } // namespace tb09
 } // namespace hamilt
 

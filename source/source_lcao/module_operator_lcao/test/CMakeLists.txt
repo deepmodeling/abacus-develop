@@ -112,10 +112,10 @@ if(ENABLE_LCAO)
             tmp_mocks.cpp
             ../../../source_hamilt/operator.cpp)
 
-  set(nonlocal_aug_sources ../tb09_augmentation.cpp ../tb09_spin_projectors.cpp)
+  set(nonlocal_aug_sources ../tb09_augmentation.cpp ../tb09_spin_projectors.cpp ../tb09_spin_symmetry.cpp)
   set(nonlocal_aug_libs symmetry)
   if(ENABLE_LIBXC)
-    list(APPEND nonlocal_aug_sources ../tb09_sphere.cpp
+    list(APPEND nonlocal_aug_sources ../tb09_sphere.cpp ../tb09_spin_sphere_correction.cpp
          ../../../source_hamilt/module_xc/libxc_tb09.cpp
          ../../../source_hamilt/module_xc/xc_ncgga_radial.cpp)
     list(APPEND nonlocal_aug_libs Libxc::xc)

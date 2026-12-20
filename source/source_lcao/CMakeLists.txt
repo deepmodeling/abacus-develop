@@ -30,7 +30,9 @@ if(ENABLE_LCAO)
     module_operator_lcao/nonlocal.cpp
     module_operator_lcao/tb09_augmentation.cpp
     module_operator_lcao/tb09_sphere.cpp
+    module_operator_lcao/tb09_spin_sphere_correction.cpp
     module_operator_lcao/tb09_spin_projectors.cpp
+    module_operator_lcao/tb09_spin_symmetry.cpp
     module_operator_lcao/nonlocal_dh.cpp
     module_operator_lcao/nonlocal_fs.cpp
     module_operator_lcao/td_ekinetic_lcao.cpp

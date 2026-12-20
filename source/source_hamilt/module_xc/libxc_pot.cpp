@@ -16,10 +16,11 @@
 
 #include <xc.h>
 
+#include <array>
 #include <cmath>
-#include <stdexcept>
 #include <complex>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 void XC_Functional_Libxc::xc_cuda_exc_vxc(
@@ -631,12 +632,12 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
             const double core = chr->tb09_core_tau[ir];
             if (nspin == 2)
             {
-                kin_r[2*ir] += 0.5 * core;
-                kin_r[2*ir + 1] += 0.5 * core;
+                kin_r[2 * ir] += 0.5 * core;
+                kin_r[2 * ir + 1] += 0.5 * core;
             }
             else
             {
-                kin_r[nspin*ir] += core;
+                kin_r[nspin * ir] += core;
             }
         }
     }
@@ -645,7 +646,8 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
     std::vector<std::array<double, 3>> spin_direction;
     if (tb09_spinor)
     {
-        auto channels = XC_Functional_Libxc::make_tb09_spin_channels(rho, gdr, lapl, kin_r);
+        XC_Functional_Libxc::Tb09SpinChannels channels =
+            XC_Functional_Libxc::make_tb09_spin_channels(rho, gdr, lapl, kin_r);
         rho = std::move(channels.rho);
         sigma = std::move(channels.sigma);
         lapl = std::move(channels.lapl);
@@ -659,25 +661,31 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
 
     if (tb09)
     {
-        const auto& params = XC_Functional::get_runtime_parameters().xc_exch_ext;
+        const std::vector<double> &params = XC_Functional::get_runtime_parameters().xc_exch_ext;
         double c = 0.0;
         if (params.empty())
         {
-            double sum = XC_Functional_Libxc::tb09_gradient_sum(density_spins, rho, sigma);
+            double gradient_ratio_sum = XC_Functional_Libxc::tb09_gradient_sum(density_spins, rho, sigma);
 #ifdef __MPI
-            Parallel_Reduce::reduce_pool(sum);
+            Parallel_Reduce::reduce_pool(gradient_ratio_sum);
 #endif
             // Every FFT point represents the same volume, including points with zero integrand.
-            const double smooth = sum / chr->rhopw->nxyz;
-            const double one_center = chr->tb09_one_center_gradient / omega;
-            const double average = smooth + one_center;
-            if (!std::isfinite(average) || average < 0.0)
+            const double grid_gradient_mean = gradient_ratio_sum / chr->rhopw->nxyz;
+            const double one_center_gradient_mean = chr->tb09_one_center_gradient / omega;
+            const double mean_gradient_ratio = grid_gradient_mean + one_center_gradient_mean;
+            if (!std::isfinite(mean_gradient_ratio) || mean_gradient_ratio < 0.0)
             {
-                throw std::runtime_error(FmtCore::format("Invalid automatic TB09 c integral: grid %.12g, one-center %+.12g (bohr^-1)", smooth, one_center));
+                throw std::runtime_error(
+                    FmtCore::format(
+                        "Invalid automatic TB09 c integral: grid %.12g, one-center %+.12g (bohr^-1)",
+                        grid_gradient_mean, one_center_gradient_mean));
             }
-            c = XC_Functional_Libxc::tb09_c_from_gradient(average);
-            std::cout << FmtCore::format(" TB09 c (auto) = %.12g  mean |grad rho|/rho (bohr^-1) = %.12g\n", c, average);
-            std::cout << FmtCore::format(" TB09 mean gradient terms (bohr^-1): grid %.12g  one-center %+.12g\n", smooth, one_center);
+            c = XC_Functional_Libxc::tb09_c_from_gradient(mean_gradient_ratio);
+            std::cout << FmtCore::format(
+                " TB09 c (auto) = %.12g  mean |grad rho|/rho (bohr^-1) = %.12g\n", c, mean_gradient_ratio);
+            std::cout << FmtCore::format(
+                " TB09 mean gradient terms (bohr^-1): grid %.12g  one-center %+.12g\n", grid_gradient_mean,
+                one_center_gradient_mean);
         }
         else
         {
@@ -692,7 +700,8 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
             {
                 const double v_up = local_potential[ir * density_spins];
                 const double v_down = local_potential[ir * density_spins + 1];
-                const auto pauli = XC_Functional_Libxc::tb09_pauli_potential(v_up, v_down, spin_direction[ir]);
+                const std::array<double, 4> pauli =
+                    XC_Functional_Libxc::tb09_pauli_potential(v_up, v_down, spin_direction[ir]);
                 for (int is = 0; is < nspin; ++is)
                 {
                     v(is, ir) = pauli[is];

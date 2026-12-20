@@ -8,105 +8,119 @@ namespace tb09
 {
 // DMR spinor blocks already contain the real Pauli densities (0,x;y,z).
 // Independent spin and orbital masks are needed for a distributed AO layout.
-void project_pauli(const HContainer<double>& density,
-                   const std::vector<Neighbor>& neighbors,
-                   int np,
-                   const std::vector<std::vector<PairEntry>>& plan,
-                   double* result,
-                   std::vector<double>& work)
+void project_pauli(
+    const HContainer<double> &density,
+    const std::vector<Neighbor> &neighbors,
+    int projector_count,
+    const std::vector<std::vector<PairEntry>> &pairs_by_row_neighbor,
+    double *projected_pauli_density,
+    std::vector<double> &row_projection_workspace)
 {
-    const double* wrapper = density.get_wrapper();
-    std::vector<double> component;
-    for (std::size_t i = 0; i < plan.size(); ++i)
+    const double *density_storage = density.get_wrapper();
+    std::vector<double> masked_density_block;
+    for (std::size_t row_neighbor_index = 0; row_neighbor_index < pairs_by_row_neighbor.size(); ++row_neighbor_index)
     {
-        if (plan[i].empty())
+        if (pairs_by_row_neighbor[row_neighbor_index].empty())
         {
             continue;
         }
-        const Neighbor& row = neighbors[i];
-        const int nr = row.row_spin.size();
-        for (int a = 0; a < 4; ++a)
+        const Neighbor &row_neighbor = neighbors[row_neighbor_index];
+        const int row_count = row_neighbor.row_spin.size();
+        for (int pauli_index = 0; pauli_index < 4; ++pauli_index)
         {
-            work.assign(nr * np, 0.0);
-            for (const PairEntry& entry : plan[i])
+            row_projection_workspace.assign(row_count * projector_count, 0.0);
+            for (const PairEntry &pair : pairs_by_row_neighbor[row_neighbor_index])
             {
-                const Neighbor& col = neighbors[entry.col];
-                const int nc = col.col_spin.size();
-                const ModuleBase::Vector3<int> translation = col.cell - row.cell;
-                const double* data = wrapper ? wrapper + entry.offset
-                                             : density.find_matrix(row.atom, col.atom, translation)->get_pointer();
-                component.assign(nr * nc, 0.0);
-                for (int r = 0; r < nr; ++r)
+                const Neighbor &column_neighbor = neighbors[pair.col];
+                const int column_count = column_neighbor.col_spin.size();
+                const ModuleBase::Vector3<int> translation = column_neighbor.cell - row_neighbor.cell;
+                const double *density_block =
+                    density_storage
+                        ? density_storage + pair.offset
+                        : density.find_matrix(row_neighbor.atom, column_neighbor.atom, translation)->get_pointer();
+                masked_density_block.assign(row_count * column_count, 0.0);
+                for (int row_index = 0; row_index < row_count; ++row_index)
                 {
-                    if (row.row_spin[r] != a / 2)
+                    if (row_neighbor.row_spin[row_index] != pauli_index / 2)
                     {
                         continue;
                     }
-                    for (int c = 0; c < nc; ++c)
+                    for (int column_index = 0; column_index < column_count; ++column_index)
                     {
-                        if (col.col_spin[c] == a % 2)
+                        if (column_neighbor.col_spin[column_index] == pauli_index % 2)
                         {
-                            component[r * nc + c] = data[r * nc + c];
+                            masked_density_block[row_index * column_count + column_index] =
+                                density_block[row_index * column_count + column_index];
                         }
                     }
                 }
-                BlasConnector::gemm('N', 'N', nr, np, nc, 1.0, component.data(), nc, col.col.data(), np,
-                                    1.0, work.data(), np);
+                BlasConnector::gemm(
+                    'N', 'N', row_count, projector_count, column_count, 1.0, masked_density_block.data(), column_count,
+                    column_neighbor.col.data(), projector_count, 1.0, row_projection_workspace.data(), projector_count);
             }
-            double* projected = result + a * np * np;
-            BlasConnector::gemm('T', 'N', np, np, nr, 1.0, row.row.data(), np, work.data(), np, 1.0, projected, np);
+            double *projected_component = projected_pauli_density + pauli_index * projector_count * projector_count;
+            BlasConnector::gemm(
+                'T', 'N', projector_count, projector_count, row_count, 1.0, row_neighbor.row.data(), projector_count,
+                row_projection_workspace.data(), projector_count, 1.0, projected_component, projector_count);
         }
     }
 }
 
 // H = v0*I + vx*sigma_x + vy*sigma_y + vz*sigma_z, in the grid operator's convention.
-void add_spinor_matrix(const std::vector<Neighbor>& neighbors,
-                       const double* hcenter,
-                       int np,
-                       HContainer<std::complex<double>>& hamiltonian)
+void add_spinor_matrix(
+    const std::vector<Neighbor> &neighbors,
+    const double *projector_pauli_potential,
+    int projector_count,
+    HContainer<std::complex<double>> &hamiltonian)
 {
-    std::vector<double> left;
-    std::vector<double> block;
-    const std::complex<double> coefficients[4][4] = {
-        {{1, 0}, {0, 0}, {0, 0}, {1, 0}},
-        {{0, 0}, {1, 0}, {1, 0}, {0, 0}},
-        {{0, 0}, {0, -1}, {0, 1}, {0, 0}},
-        {{1, 0}, {0, 0}, {0, 0}, {-1, 0}}
-    };
-    for (const Neighbor& row : neighbors)
+    std::vector<double> row_projected_potential;
+    std::vector<double> orbital_potential_block;
+    const std::complex<double> pauli_coefficients[4][4] = {{{1, 0}, {0, 0}, {0, 0}, {1, 0}},
+        {{0, 0}, {1, 0}, {1, 0}, {0, 0}}, {{0, 0}, {0, -1}, {0, 1}, {0, 0}}, {{1, 0}, {0, 0}, {0, 0}, {-1, 0}}};
+    for (const Neighbor &row_neighbor : neighbors)
     {
-        const int nr = row.row_spin.size();
-        if (!nr)
+        const int row_count = row_neighbor.row_spin.size();
+        if (!row_count)
         {
             continue;
         }
-        left.resize(nr * np);
-        for (int a = 0; a < 4; ++a)
+        row_projected_potential.resize(row_count * projector_count);
+        for (int pauli_index = 0; pauli_index < 4; ++pauli_index)
         {
-            const double* correction = hcenter + a * np * np;
-            BlasConnector::gemm('N', 'N', nr, np, np, 1.0, row.row.data(), np, correction, np, 0.0, left.data(), np);
-            for (const Neighbor& col : neighbors)
+            const double *projector_potential_component =
+                projector_pauli_potential + pauli_index * projector_count * projector_count;
+            BlasConnector::gemm(
+                'N', 'N', row_count, projector_count, projector_count, 1.0, row_neighbor.row.data(), projector_count,
+                projector_potential_component, projector_count, 0.0, row_projected_potential.data(), projector_count);
+            for (const Neighbor &column_neighbor : neighbors)
             {
-                const int nc = col.col_spin.size();
-                if (!nc)
+                const int column_count = column_neighbor.col_spin.size();
+                if (!column_count)
                 {
                     continue;
                 }
-                const ModuleBase::Vector3<int> translation = col.cell - row.cell;
-                BaseMatrix<std::complex<double>>* target = hamiltonian.find_matrix(row.atom, col.atom, translation);
-                if (!target)
+                const ModuleBase::Vector3<int> translation = column_neighbor.cell - row_neighbor.cell;
+                BaseMatrix<std::complex<double>> *hamiltonian_block =
+                    hamiltonian.find_matrix(row_neighbor.atom, column_neighbor.atom, translation);
+                if (!hamiltonian_block)
                 {
                     continue;
                 }
-                block.resize(nr * nc);
-                BlasConnector::gemm('N', 'T', nr, nc, np, 1.0, left.data(), np, col.col.data(), np,
-                                    0.0, block.data(), nc);
-                std::complex<double>* data = target->get_pointer();
-                for (int r = 0; r < nr; ++r)
+                orbital_potential_block.resize(row_count * column_count);
+                BlasConnector::gemm(
+                    'N', 'T', row_count, column_count, projector_count, 1.0, row_projected_potential.data(),
+                    projector_count, column_neighbor.col.data(), projector_count, 0.0, orbital_potential_block.data(),
+                    column_count);
+                std::complex<double> *hamiltonian_values = hamiltonian_block->get_pointer();
+                for (int row_index = 0; row_index < row_count; ++row_index)
                 {
-                    for (int c = 0; c < nc; ++c)
+                    for (int column_index = 0; column_index < column_count; ++column_index)
                     {
-                        data[r * nc + c] += coefficients[a][2 * row.row_spin[r] + col.col_spin[c]] * block[r * nc + c];
+                        hamiltonian_values[row_index * column_count + column_index] +=
+                            pauli_coefficients[pauli_index]
+                                              [2 * row_neighbor.row_spin[row_index] +
+                                                  column_neighbor.col_spin[column_index]] *
+                            orbital_potential_block[row_index * column_count + column_index];
                     }
                 }
             }

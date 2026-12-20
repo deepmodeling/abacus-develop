@@ -3,19 +3,25 @@
 
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
+#include <complex>
+#include <functional>
 
-namespace module_charge {
-namespace detail {
+namespace module_charge
+{
+namespace detail
+{
 
-void mix_tau_recip(Charge* chr,
-                   const int nspin,
-                   const bool double_grid,
-                   ModulePW::PW_Basis* rhopw,
-                   ModulePW::PW_Basis* rhodpw,
-                   Base_Mixing::Mixing* mixing,
-                   Base_Mixing::Mixing_Data& tau_mdata,
-                   Base_Mixing::Plain_Mixing* mixing_highf,
-                   double beta, double beta_mag)
+void mix_tau_recip(
+    Charge *chr,
+    const int nspin,
+    const bool double_grid,
+    ModulePW::PW_Basis *rhopw,
+    ModulePW::PW_Basis *rhodpw,
+    Base_Mixing::Mixing *mixing,
+    Base_Mixing::Mixing_Data &tau_mdata,
+    Base_Mixing::Plain_Mixing *mixing_highf,
+    double beta,
+    double beta_mag)
 {
     ModuleBase::TITLE("module_charge", "mix_tau_recip");
     ModuleBase::timer::start("module_charge", "mix_tau_recip");
@@ -58,10 +64,10 @@ void mix_tau_recip(Charge* chr,
     std::vector<std::complex<double>> tau_sg_out;
     std::vector<std::complex<double>> tau_hf_in;
     std::vector<std::complex<double>> tau_hf_out;
-    std::complex<double>* taugs_in = nullptr;
-    std::complex<double>* taugs_out = nullptr;
-    std::complex<double>* taughf_in = nullptr;
-    std::complex<double>* taughf_out = nullptr;
+    std::complex<double> *taugs_in = nullptr;
+    std::complex<double> *taugs_out = nullptr;
+    std::complex<double> *taughf_in = nullptr;
+    std::complex<double> *taughf_out = nullptr;
 
     if (double_grid)
     {
@@ -71,10 +77,8 @@ void mix_tau_recip(Charge* chr,
         tau_hf_in.resize(nspin * (npw_dense - npw_smooth));
         tau_sg_out.resize(nspin * npw_smooth);
         tau_hf_out.resize(nspin * (npw_dense - npw_smooth));
-        module_charge::split_dgrid(kin_g_save.data(), tau_sg_in, tau_hf_in,
-                                   nspin, npw_smooth, npw_dense);
-        module_charge::split_dgrid(kin_g.data(), tau_sg_out, tau_hf_out,
-                                   nspin, npw_smooth, npw_dense);
+        module_charge::split_dgrid(kin_g_save.data(), tau_sg_in, tau_hf_in, nspin, npw_smooth, npw_dense);
+        module_charge::split_dgrid(kin_g.data(), tau_sg_out, tau_hf_out, nspin, npw_smooth, npw_dense);
         taugs_in = tau_sg_in.data();
         taughf_in = tau_hf_in.data();
         taugs_out = tau_sg_out.data();
@@ -91,11 +95,14 @@ void mix_tau_recip(Charge* chr,
     const bool spin_tb09 = !chr->tb09_core_tau.empty() && nspin > 1;
     if (spin_tb09)
     {
-        const auto step = tau_spin_step<std::complex<double>>(nspin, rhopw->npw, beta, beta_mag);
+        const std::function<void(std::complex<double> *, const std::complex<double> *, const std::complex<double> *)>
+            step = tau_spin_step<std::complex<double>>(nspin, rhopw->npw, beta, beta_mag);
         mixing->push_data(tau_mdata, taugs_in, taugs_out, nullptr, step, false);
     }
     else
+    {
         mixing->push_data(tau_mdata, taugs_in, taugs_out, nullptr, false);
+    }
     mixing->mix_data(tau_mdata, taugs_out);
 
     if (double_grid)
@@ -105,17 +112,23 @@ void mix_tau_recip(Charge* chr,
         if (spin_tb09)
         {
             std::vector<std::complex<double>> residual(ndimhf);
-            for (int i=0; i<ndimhf; ++i) residual[i] = taughf_out[i] - taughf_in[i];
-            const int plane = ndimhf / nspin;
-            const auto step = tau_spin_step<std::complex<double>>(nspin, plane, beta, beta_mag);
+            for (int i = 0; i < ndimhf; ++i)
+            {
+                residual[i] = taughf_out[i] - taughf_in[i];
+            }
+            const int high_frequency_size_per_spin = ndimhf / nspin;
+            const std::function<void(
+                std::complex<double> *, const std::complex<double> *, const std::complex<double> *)>
+                step = tau_spin_step<std::complex<double>>(nspin, high_frequency_size_per_spin, beta, beta_mag);
             step(taughf_out, taughf_in, residual.data());
         }
         else
+        {
             mixing_highf->plain_mix(taughf_out, taughf_in, taughf_out, ndimhf, nullptr);
+        }
 
         // combine smooth part and high_frequency part
-        module_charge::merge_dgrid(kin_g.data(), tau_sg_out, tau_hf_out,
-                                   nspin, rhopw->npw, rhodpw->npw);
+        module_charge::merge_dgrid(kin_g.data(), tau_sg_out, tau_hf_out, nspin, rhopw->npw, rhodpw->npw);
     }
 
     // kin_g to kin_r

@@ -6,8 +6,10 @@
 #include "xc_ncgga_radial.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 #include <xc.h>
 #include <xc_funcs.h>
 
@@ -27,7 +29,7 @@ std::size_t check_grid(int nspin, std::size_t rho_size, std::size_t sigma_size)
     }
     return ngrid;
 }
-}
+} // namespace
 
 double XC_Functional_Libxc::tb09_gradient_ratio(double total_density, double gradient_squared)
 {
@@ -35,15 +37,14 @@ double XC_Functional_Libxc::tb09_gradient_ratio(double total_density, double gra
     return total_density > density_floor ? std::sqrt(std::max(0.0, gradient_squared)) / total_density : 0.0;
 }
 
-double XC_Functional_Libxc::tb09_gradient_sum(int nspin,
-                                            const std::vector<double>& rho,
-                                            const std::vector<double>& sigma)
+double XC_Functional_Libxc::tb09_gradient_sum(
+    int nspin, const std::vector<double> &rho, const std::vector<double> &sigma)
 {
     const std::size_t ngrid = check_grid(nspin, rho.size(), sigma.size());
     const std::size_t nsigma = nspin == 1 ? 1 : 3;
-    double sum = 0.0;
+    double gradient_ratio_sum = 0.0;
 #ifdef _OPENMP
-#pragma omp parallel for reduction(+:sum) schedule(static)
+#pragma omp parallel for reduction(+ : gradient_ratio_sum) schedule(static)
 #endif
     for (std::size_t ir = 0; ir < ngrid; ++ir)
     {
@@ -54,9 +55,9 @@ double XC_Functional_Libxc::tb09_gradient_sum(int nspin,
             density += rho[2 * ir + 1];
             gradient_squared += 2.0 * sigma[3 * ir + 1] + sigma[3 * ir + 2];
         }
-        sum += tb09_gradient_ratio(density, gradient_squared);
+        gradient_ratio_sum += tb09_gradient_ratio(density, gradient_squared);
     }
-    return sum;
+    return gradient_ratio_sum;
 }
 
 double XC_Functional_Libxc::tb09_c_from_gradient(double average_gradient)
@@ -67,20 +68,20 @@ double XC_Functional_Libxc::tb09_c_from_gradient(double average_gradient)
 }
 
 XC_Functional_Libxc::Tb09SpinChannels XC_Functional_Libxc::make_tb09_spin_channels(
-    const std::vector<double>& rho,
-    const std::vector<std::vector<ModuleBase::Vector3<double>>>& gradient,
-    const std::vector<double>& lapl,
-    const std::vector<double>& tau)
+    const std::vector<double> &rho,
+    const std::vector<std::vector<ModuleBase::Vector3<double>>> &gradient,
+    const std::vector<double> &lapl,
+    const std::vector<double> &tau)
 {
     constexpr int npauli = 4;
     constexpr int nspin = 2;
     const std::size_t ngrid = rho.size() / npauli;
-    if (gradient.size() != npauli || rho.size() != npauli * ngrid || lapl.size() != rho.size()
-        || tau.size() != rho.size())
+    if (gradient.size() != npauli || rho.size() != npauli * ngrid || lapl.size() != rho.size() ||
+        tau.size() != rho.size())
     {
         throw std::invalid_argument("TB09 spinor inputs must contain four Pauli components on the same grid");
     }
-    for (const auto& component : gradient)
+    for (const std::vector<ModuleBase::Vector3<double>> &component : gradient)
     {
         if (component.size() != ngrid)
         {
@@ -105,8 +106,8 @@ XC_Functional_Libxc::Tb09SpinChannels XC_Functional_Libxc::make_tb09_spin_channe
     {
         const std::size_t offset = npauli * ir;
         const std::array<double, 3> magnetization = {{rho[offset + 1], rho[offset + 2], rho[offset + 3]}};
-        const auto radial = ModuleXC::make_ncgga_radial_point(magnetization, magnetization_eta);
-        const auto spin_map = ModuleXC::make_ncgga_spin_map_point(rho[offset], radial);
+        const ModuleXC::NcggaRadialPoint radial = ModuleXC::make_ncgga_radial_point(magnetization, magnetization_eta);
+        const ModuleXC::NcggaSpinMapPoint spin_map = ModuleXC::make_ncgga_spin_map_point(rho[offset], radial);
         std::copy_n(radial.direction, channels.direction[ir].size(), channels.direction[ir].begin());
 
         // Chain rule for the Laplacian of the locally diagonal densities.
@@ -162,9 +163,8 @@ XC_Functional_Libxc::Tb09SpinChannels XC_Functional_Libxc::make_tb09_spin_channe
     return channels;
 }
 
-std::array<double, 4> XC_Functional_Libxc::tb09_pauli_potential(double v_up,
-                                                              double v_down,
-                                                              const std::array<double, 3>& direction)
+std::array<double, 4> XC_Functional_Libxc::tb09_pauli_potential(
+    double v_up, double v_down, const std::array<double, 3> &direction)
 {
     const double scalar = 0.5 * (v_up + v_down);
     const double spin = 0.5 * (v_up - v_down);
@@ -184,12 +184,13 @@ double XC_Functional_Libxc::tb09_kinetic_density(double density, double gradient
     return std::max(tau, lower_bound);
 }
 
-std::vector<double> XC_Functional_Libxc::v_xc_tb09(int nspin,
-                                                 const std::vector<double>& rho,
-                                                 const std::vector<double>& sigma,
-                                                 const std::vector<double>& lapl,
-                                                 const std::vector<double>& tau,
-                                                 double c)
+std::vector<double> XC_Functional_Libxc::v_xc_tb09(
+    int nspin,
+    const std::vector<double> &rho,
+    const std::vector<double> &sigma,
+    const std::vector<double> &lapl,
+    const std::vector<double> &tau,
+    double c)
 {
     const std::size_t ngrid = check_grid(nspin, rho.size(), sigma.size());
     if (lapl.size() != rho.size() || tau.size() != rho.size())
@@ -228,30 +229,24 @@ std::vector<double> XC_Functional_Libxc::v_xc_tb09(int nspin,
     {
         for (int spin = 0; spin < nspin; ++spin)
         {
-            const std::size_t i = ir * nspin + spin;
-            const std::size_t ii = ir * nsigma + 2 * spin;
-            const double effective = tb09_kinetic_density(rho[i], sigma[ii], tau[i]);
-            if (effective > tau[i])
+            const std::size_t density_index = ir * nspin + spin;
+            const std::size_t sigma_index = ir * nsigma + 2 * spin;
+            const double bounded_tau_value =
+                tb09_kinetic_density(rho[density_index], sigma[sigma_index], tau[density_index]);
+            if (bounded_tau_value > tau[density_index])
             {
                 if (bounded_tau.empty())
                 {
                     bounded_tau = tau;
                 }
-                bounded_tau[i] = effective;
+                bounded_tau[density_index] = bounded_tau_value;
             }
         }
     }
-    const double* exchange_tau = bounded_tau.empty() ? tau.data() : bounded_tau.data();
-    xc_mgga_vxc(&exchange,
-                ngrid,
-                rho.data(),
-                sigma.data(),
-                lapl.data(),
-                exchange_tau,
-                potential.data(),
-                vsigma.data(),
-                vlapl.data(),
-                vtau.data());
+    const double *exchange_tau = bounded_tau.empty() ? tau.data() : bounded_tau.data();
+    xc_mgga_vxc(
+        &exchange, ngrid, rho.data(), sigma.data(), lapl.data(), exchange_tau, potential.data(), vsigma.data(),
+        vlapl.data(), vtau.data());
     xc_func_end(&exchange);
 
     xc_func_type correlation;
