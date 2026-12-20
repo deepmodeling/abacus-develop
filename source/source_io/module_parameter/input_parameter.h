@@ -1,6 +1,7 @@
 #ifndef INPUT_PARAMETER_H
 #define INPUT_PARAMETER_H
 #include "md_parameter.h"
+#include "xc_parameter.h"
 #include "source_base/vector3.h"
 
 #include <cmath>
@@ -9,7 +10,7 @@
 
 // It stores all input parameters both defined in INPUT file and not defined in
 // INPUT file
-struct Input_para
+struct Input_para : XC_Input_para
 {
     // ---------------------------------------------------------------
     // --------------       INPUT  Parameters         ----------------
@@ -51,7 +52,7 @@ struct Input_para
     std::string init_wfc = "atomic";       ///< "file", "atomic", "random", etc.
     std::string init_wfc_file_format = ""; ///< normalized file format: "txt" or "binary"
     int pw_seed = 0;                       ///< random seed for initializing wave functions
-    std::string init_chg = "atomic";       ///< "file","atomic"
+    std::string init_chg = "atomic";       ///< initial charge density source
     std::string init_exx = "none";         ///< "none","file": read Hexx(R) and E_exx from read_file_dir
     bool dm_to_rho = false;                ///< read density matrix from npz format and calculate charge density
     std::string chg_extrap = "default";    ///< xiaohui modify 2015-02-01
@@ -87,17 +88,17 @@ struct Input_para
     double nelec = 0.0;                ///< total number of electrons
     double nelec_delta = 0.0;          ///< change in the number of total electrons
     double nupdown = 0.0;
-    std::string dft_functional = "default"; ///< input DFT functional.
-    std::string device_xc = "cpu"; ///< Device for Libxc LDA/GGA potential evaluation.
     int gga_grad = 0; ///< Noncollinear GGA: 0 original, 1 local axis, 2 regularized mapped-density LCA.
-    double xc_temperature = 0.0;            ///< only relevant if finite temperature functional is used
     double pseudo_rcut = 15.0;              ///< cut-off radius for calculating msh
     bool pseudo_mesh = false;               ///< 0: use msh to normalize radial wave functions; 1:
                                             ///< use mesh, which is used in QE.
     int nspin = 1;                          ///< LDA ; LSDA ; non-linear spin
     int pw_diag_nmax = 50;
-    double pw_diag_thr = 0.01;      ///< used in cg method
+    /// Initial PW diagonalization threshold for cg, dav, dav_subspace,
+    /// bpcg, ppcg and lobpcg; updated during SCF.
+    double pw_diag_thr = 0.01;
     bool diago_smooth_ethr = false; ///< smooth ethr for iter methods
+    int ppcg_rr_step = 1;           ///< full PPCG Rayleigh-Ritz interval
     int pw_diag_ndim = 4;           ///< dimension of workspace for Davidson diagonalization
     std::string lobpcg_locking = "hard"; ///< hard freezes converged vectors; soft keeps them in RR
     int diago_cg_prec = 1;          ///< mohan add 2012-03-31
@@ -296,7 +297,11 @@ struct Input_para
                                                   ///< descriptors for training, wenfei 2022-1-12
     int deepks_out_freq_elec = 0;                 ///< (need libnpy) frequency of electronic iteration to output
                                                   ///< descriptors and labels, default is 0, which means no output until convergence
-    std::string deepks_out_base = "none";         ///< (need libnpy) base functional for output files
+    int deepks_out_freq_exx = 0;                  ///< (need libnpy and libtorch) EXX outer-loop label frequency
+    bool deepks_pair = false; ///< (need libnpy and libtorch) same-density paired labels, requires deepks_out_labels=1
+    bool deepks_pair_fixed_dm = false; ///< (need libnpy and libtorch) evaluate paired labels from native DM(k) files
+    std::string deepks_pair_base = "none";        ///< (need libnpy and libtorch) base functional for paired labels
+    std::string deepks_pair_target = "none";      ///< (need libnpy and libtorch) target functional for paired labels
     bool deepks_scf = false;                      ///< (need libnpy and libtorch) if set to true, a trained model
                                                   ///< would be needed to calculate V_delta and F_delta
     int deepks_bandgap = 0;                       ///< for bandgap label. QO added 2021-12-15
@@ -460,8 +465,7 @@ struct Input_para
     int dfpt_broyden_ndim = 8;                  ///< Broyden history depth (broyden variants)
 
     // ==============   #Parameters (11.Output) ===========================
-    int out_stru = 1;                         ///< 0: none, 1: ABACUS STRU, 2: CIF geometry
-                                              ///< 0: no output, 1: STRU format, 2: CIF format
+    std::vector<int> out_stru = {1, 1};       ///< output mode and optional MD structure-frame cadence
     int out_freq_elec = 0;                    ///< the frequency of electronic iter to output charge and wavefunction
     int out_freq_ion = 0;                     ///< the frequency ( >= 0 ) of ionic step to output charge density;
                                               ///< 0: output only when ion steps are finished
@@ -531,7 +535,7 @@ struct Input_para
     std::vector<int> cal_symm_repr = {0, 3}; ///< output the symmetry representation matrix
     bool rpa = false;                        ///< rpa calculation
     bool rpa_out_vel = false;                ///< whether to output velocity matrix for librpa
-    std::string rpa_outdir = "OUT.librpa";   ///< output directory for librpa
+    std::string rpa_outdir = "";              ///< output directory for librpa; empty means OUT.<suffix>/librpa/
     std::vector<int> out_pchg = {};          ///< specify the bands to be calculated for partial charge
     std::vector<int> out_wfc_norm = {};      ///< specify the bands to be calculated for norm of wfc
     std::vector<int> out_wfc_re_im = {};     ///< specify the bands to be calculated for real and imaginary parts of wfc
@@ -828,35 +832,6 @@ struct Input_para
     double exx_ene_thr = 1e-5;            ///< threshold when exx_thr_type = energy
     double ecutexx = 0.0;                 ///< energy cutoff for exx calculation, Ry
     int exx_batch_size = 0;               ///< band chunk width of the EXX batched path, 0 = all bands
-
-    // ====   #Parameters (23.XC external parameterization) ========
-    /*
-     * the following two sets of parameters are for the XC parameterization.
-     * The first element should be the LibXC id, to assign the analytical
-     * form of the eXchange and Correlation part of the functional.
-     *
-     * Starting from the second parameter, the parameters are the coefficients
-     * of the functional. For example the M06-L functional, one should refer
-     * to the source file (source code of LibXC)
-     *
-     * src/mgga_x_m06l.c
-     *
-     * the implementation can be found in the file
-     *
-     * src/maple2c/mgga_exc/mgga_x_m06l.c.
-     *
-     * There are 18 parameters for the exchange part, so the whole length of
-     * the xc_exch_ext should be 19. (MGGA_X_M06L, id = 203)
-     *
-     * Likewise, the correlation part can be found in corresponding files.
-     *
-     * These vectors are empty unless the user explicitly requests an
-     * override. This leaves the version-specific default parameters under
-     * Libxc's control.
-     */
-    std::vector<double> xc_exch_ext = {};
-    std::vector<double> xc_corr_ext = {};
-    std::string tb09_augmentation = "off";
 
     // ==============   #Parameters (24.td-ofdft) ===========================
     bool of_cd = false;        ///< add CD potential or not

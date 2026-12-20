@@ -103,7 +103,7 @@
  Read in pseudopotential file is Si_ONCV_PBE_FR-1.1.upf
                      pseudopotential type = NC
           exchange-correlation functional = PBE
-                 nonlocal core correction = 0
+                nonlinear core correction = 0
                         valence electrons = 4
                                      lmax = 1
                            number of zeta = 0

@@ -1,9 +1,6 @@
 #include "pw_hybrid_source.h"
 
-#include "source_base/matrix.h"
-
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <dirent.h>
@@ -26,7 +23,7 @@ void read_binary(std::istream &in, T &value)
 }
 } // namespace
 
-pw::ExxSourceHeader pw::read_exx_source_header(std::istream &in)
+pw::ExxSourceHeader pw::read_exx_source_header(std::istream &in, int npol)
 {
     ExxSourceHeader header{};
     int record = 0;
@@ -60,7 +57,7 @@ pw::ExxSourceHeader pw::read_exx_source_header(std::istream &in)
         throw std::runtime_error("Invalid EXX source wavefunction dimensions or metadata");
     }
     // Two 72-byte records, a Miller-index record, and complex<double> band records.
-    const long long expected_bytes = 160LL + 8 + 12LL * header.npw + header.nbands * (8LL + 16LL * header.npw);
+    const long long expected_bytes = 160LL + 8 + 12LL * header.npw + header.nbands * (8LL + 16LL * npol * header.npw);
     in.seekg(0, std::ios::end);
     if (!in || in.tellg() != expected_bytes)
     {
@@ -73,11 +70,12 @@ void pw::read_exx_source_occupations(
     std::istream &in,
     const std::vector<ExxSourceHeader> &headers,
     int nspin,
+    const std::string &smearing,
     ModuleBase::matrix &weights)
 {
     const int spin_mult = nspin == 2 ? 2 : 1;
     const int nks = headers.size();
-    if ((nspin != 1 && nspin != 2) || nks == 0 || nks % spin_mult != 0)
+    if (nks == 0 || nks % spin_mult != 0)
     {
         throw std::runtime_error("Invalid EXX source spin dimensions");
     }
@@ -109,7 +107,10 @@ void pw::read_exx_source_occupations(
         throw std::runtime_error("Missing or incompatible EXX source eig_occ.txt");
     }
     weights.create(nks, nbands);
-    const double expected_weight = nspin == 1 ? 2.0 / nq : 1.0 / nq;
+    // Methfessel-Paxton can overshoot both limits. Cold smearing can overshoot only the upper one.
+    const bool mp = smearing == "mp" || smearing == "mp2";
+    const bool cold = smearing == "mv" || smearing == "cold" || smearing == "marzari-vanderbilt";
+    double total_weight = 0.0;
     for (int iq = 0; iq < nks; ++iq)
     {
         const pw::ExxSourceHeader &header = headers[iq];
@@ -129,17 +130,24 @@ void pw::read_exx_source_occupations(
             line.c_str(), " spin=%d k-point=%d/%d Cartesian=%lf %lf %lf (%d plane wave)", &spin, &index, &total, &q[0],
             &q[1], &q[2], &npw);
         if (fields != 7 || spin != iq / nq + 1 || index != iq % nq + 1 || total != nq || npw != header.npw ||
-            header.ik != iq + 1 || header.nks != nks || header.nbands != nbands ||
-            std::abs(header.weight - expected_weight) > 1e-10)
+            header.ik != iq + 1 || header.nks != nks || header.nbands != nbands)
         {
-            throw std::runtime_error("EXX source requires matching eig_occ.txt and a complete uniform q mesh");
+            throw std::runtime_error("EXX source wavefunctions and eig_occ.txt dimensions differ");
+        }
+        if (iq < nq)
+        {
+            total_weight += header.weight;
+        }
+        else
+        {
+            const ExxSourceHeader &up = headers[iq - nq];
+            if (header.weight != up.weight || !std::equal(header.kvec_c, header.kvec_c + 3, up.kvec_c))
+            {
+                throw std::runtime_error("EXX source spin channels must use the same q points and weights");
+            }
         }
         for (int axis = 0; axis < 3; ++axis)
         {
-            if (nspin == 2 && iq >= nq && header.kvec_c[axis] != headers[iq - nq].kvec_c[axis])
-            {
-                throw std::runtime_error("EXX source spin channels must use the same q mesh");
-            }
             // eig_occ.txt prints Cartesian coordinates with at least eight significant digits.
             const double tolerance = 5e-8 * std::max(1.0, std::abs(header.kvec_c[axis]));
             if (!std::isfinite(q[axis]) || std::abs(q[axis] - header.kvec_c[axis]) > tolerance)
@@ -160,18 +168,17 @@ void pw::read_exx_source_occupations(
             {
                 throw std::runtime_error("Invalid EXX source occupation in eig_occ.txt");
             }
-            if (weights(iq, ib) < 0 || weights(iq, ib) > expected_weight + 1e-10)
+            if (!mp && (weights(iq, ib) < 0 || (!cold && weights(iq, ib) > header.weight + 1e-10)))
             {
-                // Methfessel-Paxton smearing can write occupations below zero or above
-                // the k-point weight, and the EXX operator silently drops wg < 1e-12;
-                // only non-negative occupation schemes are supported.
                 throw std::runtime_error(
-                    "EXX source eig_occ.txt occupation is outside [0, k-point weight]; "
-                    "Methfessel-Paxton smearing (mp/mp2/mp3) can produce such occupations, "
-                    "which hybrid NSCF does not support. Rerun the SCF source with "
-                    "smearing_method fixed, gauss, mv or fd");
+                    "Invalid EXX source occupation at k point " + std::to_string(iq + 1) + ", band " +
+                    std::to_string(ib + 1) + ". Check smearing_method in the source INPUT.info.");
             }
         }
+    }
+    if (std::abs(total_weight - (nspin == 1 ? 2.0 : 1.0)) > 1e-10)
+    {
+        throw std::runtime_error("EXX source k-point weights are not normalized");
     }
     in >> std::ws;
     if (!in.eof())
@@ -180,181 +187,64 @@ void pw::read_exx_source_occupations(
     }
 }
 
-namespace
+int pw::open_exx_occ(const std::string &directory, int out_app_flag, std::ifstream *in)
 {
-/**
- * @brief Parse the optional "g{step}" and "e{iter}" tokens between the file
- *        stem and the fixed suffix.
- * @param tokens Candidate token string, e.g. "g2" or "g2e17".
- * @param ionic_step Parsed one-based ionic step, or -1.
- * @param electronic_step Parsed one-based electronic iteration, or -1.
- * @return True when the token string is a valid g/e combination.
- */
-bool parse_step_tokens(const std::string &tokens, int &ionic_step, int &electronic_step)
-{
-    ionic_step = -1;
-    electronic_step = -1;
-    if (tokens.empty() || tokens[0] != 'g')
+    int selected = 0;
+    std::string filename;
+    if (out_app_flag == 0 || out_app_flag == 1)
     {
-        return false;
+        filename = "eig_occ.txt";
     }
-    size_t position = 1;
-    const size_t ionic_begin = position;
-    while (position < tokens.size() && std::isdigit(static_cast<unsigned char>(tokens[position])) != 0)
+    else
     {
-        ++position;
+        DIR *dir = opendir(directory.c_str());
+        if (dir == nullptr)
+        {
+            throw std::runtime_error("Cannot open EXX source directory " + directory);
+        }
+        while (const dirent *entry = readdir(dir))
+        {
+            int step = 0;
+            const std::string name = entry->d_name;
+            const bool fixed = out_app_flag < 0 && name == "eig_occ.txt";
+            if (!fixed && (std::sscanf(entry->d_name, "eig_occg%d", &step) != 1 || step <= 0 ||
+                              name != "eig_occg" + std::to_string(step) + ".txt"))
+            {
+                continue;
+            }
+            if (!filename.empty())
+            {
+                closedir(dir);
+                throw std::runtime_error(
+                    "Ambiguous EXX source occupations in " + directory + ". Keep only one source configuration.");
+            }
+            filename = name;
+            selected = step;
+        }
+        closedir(dir);
+        if (filename.empty())
+        {
+            throw std::runtime_error("Missing EXX source occupations in " + directory);
+        }
     }
-    if (position == ionic_begin)
+    in->open(directory + filename);
+    if (!in->is_open())
     {
-        return false;
+        throw std::runtime_error("Cannot open EXX source occupations " + directory + filename);
     }
-    ionic_step = std::stoi(tokens.substr(ionic_begin, position - ionic_begin));
-    if (position == tokens.size())
-    {
-        return true;
-    }
-    if (tokens[position] != 'e')
-    {
-        return false;
-    }
-    ++position;
-    const size_t electronic_begin = position;
-    while (position < tokens.size() && std::isdigit(static_cast<unsigned char>(tokens[position])) != 0)
-    {
-        ++position;
-    }
-    if (position == electronic_begin || position != tokens.size())
-    {
-        return false;
-    }
-    electronic_step = std::stoi(tokens.substr(electronic_begin, position - electronic_begin));
-    return true;
+    return selected;
 }
 
-/**
- * @brief Find one source file inside a single directory.
- * @return Full path, or an empty string when no candidate exists.
- */
-std::string find_in_directory(
-    const std::string &directory,
-    const std::string &fixed_name,
-    const std::string &tail,
-    const bool allow_electronic_suffix,
-    int *ionic_step,
-    int *electronic_step)
+int pw::read_occ_iter(std::istream &in)
 {
-    const std::string fixed_path = directory + fixed_name;
-    std::ifstream fixed_stream(fixed_path.c_str(), std::ios::binary);
-    if (fixed_stream.is_open())
+    std::string line;
+    while (in.peek() == '#' && std::getline(in, line))
     {
-        if (ionic_step != nullptr)
+        int iter = 0;
+        if (std::sscanf(line.c_str(), "# Iteration %d", &iter) == 1 && iter > 0)
         {
-            *ionic_step = -1;
-        }
-        if (electronic_step != nullptr)
-        {
-            *electronic_step = -1;
-        }
-        return fixed_path;
-    }
-
-    const std::string stem = fixed_name.substr(0, fixed_name.size() - tail.size());
-    DIR *directory_stream = opendir(directory.c_str());
-    if (directory_stream == nullptr)
-    {
-        return std::string();
-    }
-
-    std::string best_name;
-    int best_ionic_step = -1;
-    int best_electronic_step = -1;
-    while (const dirent *entry = readdir(directory_stream))
-    {
-        const std::string name(entry->d_name);
-        const size_t minimum_size = stem.size() + tail.size() + 2; // at least "g1"
-        if (name.size() < minimum_size)
-        {
-            continue;
-        }
-        if (name.compare(0, stem.size(), stem) != 0)
-        {
-            continue;
-        }
-        if (name.compare(name.size() - tail.size(), tail.size(), tail) != 0)
-        {
-            continue;
-        }
-        const std::string tokens = name.substr(stem.size(), name.size() - stem.size() - tail.size());
-        int ionic_step = -1;
-        int electronic_step = -1;
-        if (!parse_step_tokens(tokens, ionic_step, electronic_step))
-        {
-            continue;
-        }
-        if (ionic_step < 1)
-        {
-            continue;
-        }
-        if (!allow_electronic_suffix && electronic_step >= 0)
-        {
-            continue;
-        }
-        if (ionic_step > best_ionic_step || (ionic_step == best_ionic_step && electronic_step > best_electronic_step))
-        {
-            best_ionic_step = ionic_step;
-            best_electronic_step = electronic_step;
-            best_name = name;
+            return iter;
         }
     }
-    closedir(directory_stream);
-
-    if (best_name.empty())
-    {
-        return std::string();
-    }
-    if (ionic_step != nullptr)
-    {
-        *ionic_step = best_ionic_step;
-    }
-    if (electronic_step != nullptr)
-    {
-        *electronic_step = best_electronic_step;
-    }
-    return directory + best_name;
-}
-} // namespace
-
-std::string pw::resolve_source_file(
-    const std::vector<std::string> &directories,
-    const std::string &fixed_name,
-    const std::string &tail,
-    const bool allow_electronic_suffix,
-    int *ionic_step,
-    int *electronic_step)
-{
-    if (directories.empty() || fixed_name.empty() || tail.empty())
-    {
-        throw std::runtime_error("Invalid EXX source file request");
-    }
-    if (fixed_name.size() <= tail.size() || fixed_name.compare(fixed_name.size() - tail.size(), tail.size(), tail) != 0)
-    {
-        throw std::runtime_error("EXX source fixed name does not end with the expected suffix");
-    }
-
-    for (const std::string &directory : directories)
-    {
-        if (directory.empty())
-        {
-            continue;
-        }
-        const std::string found =
-            find_in_directory(directory, fixed_name, tail, allow_electronic_suffix, ionic_step, electronic_step);
-        if (!found.empty())
-        {
-            return found;
-        }
-    }
-
-    throw std::runtime_error(
-        "Missing or incompatible EXX source file: " + fixed_name + " (expected the fixed name or a g{step} variant)");
+    throw std::runtime_error("Missing or invalid # Iteration in numbered EXX occupation file");
 }

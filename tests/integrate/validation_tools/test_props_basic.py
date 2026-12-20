@@ -13,7 +13,7 @@ TOOLS = Path(__file__).resolve().parent
 INTEGRATE = TOOLS.parent
 
 
-class ForceCollectionTest(unittest.TestCase):
+class BasicCollectionTest(unittest.TestCase):
     def run_collector(self, calculation, atom_count, stru=None, log_force="", mode2=False,
                       stale_stru=None, log_stress="", has_force=1, has_stress=0,
                       input_text="INPUT_PARAMETERS\n"):
@@ -43,6 +43,19 @@ class ForceCollectionTest(unittest.TestCase):
             )
             output = (case / "result.out").read_text(encoding="utf-8") if (case / "result.out").exists() else ""
             return result, output
+
+    def test_fixed_dm_skips_total_energy_collection(self):
+        for fixed_dm in ("1", "TrUe", "0", "False"):
+            with self.subTest(fixed_dm=fixed_dm):
+                result, output = self.run_collector(
+                    "scf", 2, has_force=0,
+                    input_text=f"INPUT_PARAMETERS\ndeepks_pair_fixed_dm {fixed_dm}\n",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if fixed_dm in ("1", "TrUe"):
+                    self.assertEqual(output, "")
+                else:
+                    self.assertEqual(output, "etotref 1.0\netotperatomref 0.5000000000\n")
 
     def test_md_stress_uses_virial_and_restores_external_pressure(self):
         virial = " MD STEP: 5\n VIRIAL (kbar):\n 1 2 3\n 4 5 6\n 7 8 9\n"

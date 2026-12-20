@@ -392,7 +392,7 @@ void init_rho(Charge& chr,
     {
         ModuleBase::WARNING_QUIT("Charge::init_rho",
                                  "TB09 file initialization requires matching binary charge and "
-                                 "kinetic-energy density restarts. Set init_chg dm to start from PBE.");
+                                 "kinetic-energy density restarts. Set init_chg dmr to start from PBE.");
     }
 
     const AtomicRhoCfg atomic_rho_cfg{

@@ -7,8 +7,8 @@ multiplet cut by fixed integer occupations. The gap floor is 1e-10 Ry when
 computed empty bands are available; a band set containing only occupied
 states remains supported. The symmetry-reduced response
 solver described here is activated at Gamma for `symmetry 1` with a
-nontrivial analyzed point group (`nrotk > 1`). Time-reversal-only and trivial
-space-group paths remain separate validation work; use `symmetry -1` as their
+nontrivial analyzed point group (`nrotk > 1`). Gamma assembly also completes
+time-reversal-only and trivial space-group sampling. Use `symmetry -1` as the
 full-mesh reference. For non-Gamma calculations, use
 `symmetry -1` until the per-q k-pair list and the small-group response phases
 are connected together. Non-Gamma INPUTs with `symmetry 0` or `symmetry 1`
@@ -16,6 +16,13 @@ are rejected explicitly; skipping the projection while retaining an IBZ
 list is not a full-mesh fallback.
 
 ## Gamma response
+
+Actual GS sampling facts are passed explicitly during initialization.
+For symmetry 0, compare the original and stored MP counts. For symmetry 1,
+inspect the appended TR k-star members. Complete omitted conjugate partners
+without doubling self-paired points. Density and electric-field solvers
+keep their existing real/Hermitian partners. This repair is independent
+of finite-q response infrastructure.
 
 The ground-state IBZ k weights count complete stars, but a Cartesian
 perturbation breaks the symmetry of each representative response. Multiplying
@@ -82,3 +89,26 @@ and linear-response thresholds. A finite real-space XC grid may break
 fractional-translation equivalence even in the full-mesh reference; retain
 that residual and test a compatible finer grid instead of hiding it behind
 ASR or relaxing an existing reference.
+
+## Error reporting and output generation
+
+`DFPT_PW::run_report()` returns the first failed solve and its diagnostic
+before any dependent response or matrix assembly. The ESolver checks this
+result and verifies the data before publication. For a known failure it
+asks the active session to mark the run as `Failed`, then reports the
+reason through the standard two-argument `ModuleBase::WARNING_QUIT`
+(exit status 1). Direct callers of `DFPT_PW::run()` retain the same
+fatal behavior on a failed solve.
+
+`DFPT_RunSession` stages the matrices and writes `Complete` last. It
+reports I/O errors to the caller and never terminates the process.
+Recording `Failed` is best effort. A direct exit elsewhere or an I/O
+failure can leave `Running` or `Verified`. Only a successful invocation
+with a matching `run_id` and `Complete` qualifies its listed products.
+
+### Governance Exception
+
+Generation directories, product ownership and the status file are local
+to DFPT, their only current consumer. If another module needs the same
+protocol, move the shared bookkeeping to the OUT.* write layer to avoid
+duplicating it. Process termination stays with the existing ABACUS API.

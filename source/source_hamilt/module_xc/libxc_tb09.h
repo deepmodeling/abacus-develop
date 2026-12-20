@@ -12,7 +12,7 @@ namespace XC_Functional_Libxc
 double tb09_gradient_ratio(double total_density, double gradient_squared);
 
 // Sum |grad(n_up + n_down)| / (n_up + n_down) on this rank's grid.
-double tb09_gradient_sum(int nspin, const std::vector<double>& rho, const std::vector<double>& sigma);
+double tb09_gradient_sum(int nspin, const std::vector<double> &rho, const std::vector<double> &sigma);
 
 // Apply the original Tran-Blaha coefficients to the whole-cell average (bohr^-1).
 double tb09_c_from_gradient(double average_gradient);
@@ -27,12 +27,13 @@ double tb09_kinetic_density(double density, double gradient_squared, double tau)
 // the up/up, up/down, and down/down gradient products, in that order.
 // tau is one half the occupied orbital gradient norm squared summed at each point.
 // The caller supplies the dimensionless c. The returned potential is in Ry.
-std::vector<double> v_xc_tb09(int nspin,
-                             const std::vector<double>& rho,
-                             const std::vector<double>& sigma,
-                             const std::vector<double>& lapl,
-                             const std::vector<double>& tau,
-                             double c);
+std::vector<double> v_xc_tb09(
+    int nspin,
+    const std::vector<double> &rho,
+    const std::vector<double> &sigma,
+    const std::vector<double> &lapl,
+    const std::vector<double> &tau,
+    double c);
 
 struct Tb09SpinChannels
 {
@@ -45,15 +46,14 @@ struct Tb09SpinChannels
 
 // Rho, lapl, and tau interleave the Pauli components (0, x, y, z).
 // Gradient components each contain the same real-space grid.
-Tb09SpinChannels make_tb09_spin_channels(const std::vector<double>& rho,
-                                        const std::vector<std::vector<ModuleBase::Vector3<double>>>& gradient,
-                                        const std::vector<double>& lapl,
-                                        const std::vector<double>& tau);
+Tb09SpinChannels make_tb09_spin_channels(
+    const std::vector<double> &rho,
+    const std::vector<std::vector<ModuleBase::Vector3<double>>> &gradient,
+    const std::vector<double> &lapl,
+    const std::vector<double> &tau);
 
-std::array<double, 4> tb09_pauli_potential(double v_up,
-                                         double v_down,
-                                         const std::array<double, 3>& direction);
-}
+std::array<double, 4> tb09_pauli_potential(double v_up, double v_down, const std::array<double, 3> &direction);
+} // namespace XC_Functional_Libxc
 #endif
 
 #endif

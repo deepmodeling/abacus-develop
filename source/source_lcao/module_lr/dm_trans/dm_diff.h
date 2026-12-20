@@ -6,7 +6,7 @@
 #include "source_lcao/module_lr/utils/lr_util.h"
 namespace LR
 {
-    /// Orbital-amplitude contractions C_v X and C_o X^T, shared with the EXX operator.
+    /// Orbital-amplitude contractions C_v X and C_o X^H, shared with the EXX operator.
     void CvX(
         const double* C,
         const double* X,
@@ -79,8 +79,8 @@ namespace LR
 #endif
     // use templates in the future.
 #ifdef __MPI
-/// @brief calculate the 2d-block difference density matrix in AO basis using p?gemm
-/// \f[ T=(C_v*X) * (C_v * X)^\dagger + (C_o*X^T) * (C_o*X^T)^\dagger \f]
+    /// @brief Calculate the distributed difference density matrix in the AO basis.
+    /// \f[ T=C_v X X^\dagger C_v^\dagger - C_o X^\dagger X C_o^\dagger \f]
     template<typename T>
     std::vector<container::Tensor> cal_dm_diff_pblas(
         const T* const X_istate,
@@ -95,7 +95,7 @@ namespace LR
         const int nspin = 1);
 #endif
 
-    /// @brief calculate the 2d-block transition density matrix in AO basis using ?gemm
+    /// @brief Calculate the difference density matrix in the AO basis using BLAS.
     template<typename T>
     std::vector<container::Tensor> cal_dm_diff_blas(
         const T* const X_istate,
@@ -107,7 +107,7 @@ namespace LR
         const int nspin = 1);
 
     // for test
-    /// @brief calculate the 2d-block transition density matrix in AO basis using for loop (for test)
+    /// @brief Calculate the difference density matrix by explicit summation.
     template<typename T>
     std::vector<container::Tensor> cal_dm_diff_forloop(
         const T* const X_istate,

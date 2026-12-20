@@ -151,6 +151,8 @@ class ReadInput
     void item_system();
     // items for electronic structure
     void item_elec_stru();
+    void item_xc();
+    static std::string tb09_input_errors(const Input_para& inp);
     // items for lcao
     void item_lcao();
     // items for relax
@@ -177,6 +179,7 @@ class ReadInput
     void item_dfpt();
     // items for output
     void item_output();
+    void item_band_energy_output();
     // items for postprocess
     void item_postprocess();
     // items for some models

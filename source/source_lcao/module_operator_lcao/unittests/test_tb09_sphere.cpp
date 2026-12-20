@@ -73,7 +73,7 @@ std::vector<double> occupation(int nspin)
 
 class Functional
 {
-public:
+  public:
     Functional(int id, int polarization)
     {
         if (xc_func_init(&value, id, polarization) != 0)
@@ -81,12 +81,9 @@ public:
             throw std::runtime_error("Libxc could not initialize the sphere test reference");
         }
     }
-    Functional(const Functional&) = delete;
-    Functional& operator=(const Functional&) = delete;
-    ~Functional()
-    {
-        xc_func_end(&value);
-    }
+    Functional(const Functional &) = delete;
+    Functional &operator=(const Functional &) = delete;
+    ~Functional() { xc_func_end(&value); }
     xc_func_type value{};
 };
 
@@ -97,18 +94,19 @@ struct Density
     std::array<double, 2> lapl;
     std::array<double, 2> tau;
 
-    std::array<double, 3> sigma() const
-    {
-        return {{dx[0] * dx[0], dx[0] * dx[1], dx[1] * dx[1]}};
-    }
+    std::array<double, 3> sigma() const { return {{dx[0] * dx[0], dx[0] * dx[1], dx[1] * dx[1]}}; }
 };
 
-Density reconstruct(const Sphere& sphere, std::size_t point, const std::vector<double>& dm, int channels)
+Density reconstruct(
+    const Sphere &sphere,
+    std::size_t point,
+    const std::vector<double> &dm,
+    int channels)
 {
     Density density{};
-    const Sample& core = sphere.core[point];
+    const Sample &core = sphere.core[point];
     const std::size_t offset = point * nproj;
-    const double* phi = sphere.phi.data() + offset;
+    const double *phi = sphere.phi.data() + offset;
     for (int s = 0; s < channels; ++s)
     {
         density.rho[s] = core.rho / channels;
@@ -124,8 +122,8 @@ Density reconstruct(const Sphere& sphere, std::size_t point, const std::vector<d
                 const double dq = sphere.grad[offset + q].x;
                 density.rho[s] += d * phi[p] * phi[q];
                 density.dx[s] += d * (dp * phi[q] + phi[p] * dq);
-                density.lapl[s] += d * (sphere.lapl[offset + p] * phi[q]
-                                       + 2.0 * dp * dq + phi[p] * sphere.lapl[offset + q]);
+                density.lapl[s] +=
+                    d * (sphere.lapl[offset + p] * phi[q] + 2.0 * dp * dq + phi[p] * sphere.lapl[offset + q]);
                 density.tau[s] += 0.5 * d * dp * dq;
             }
         }
@@ -133,7 +131,7 @@ Density reconstruct(const Sphere& sphere, std::size_t point, const std::vector<d
     return density;
 }
 
-double pbe_energy_density(const Functional& exchange, const Functional& correlation, const Density& density)
+double pbe_energy_density(const Functional &exchange, const Functional &correlation, const Density &density)
 {
     const std::array<double, 3> sigma = density.sigma();
     double ex = 0.0;
@@ -143,7 +141,7 @@ double pbe_energy_density(const Functional& exchange, const Functional& correlat
     return (density.rho[0] + density.rho[1]) * (ex + ec);
 }
 
-std::vector<double> reference_matrix(const Sphere& sphere, int channels)
+std::vector<double> reference_matrix(const Sphere &sphere, int channels)
 {
     const int polarization = channels == 1 ? XC_UNPOLARIZED : XC_POLARIZED;
     Functional tb09(XC_MGGA_X_TB09, polarization);
@@ -169,8 +167,9 @@ std::vector<double> reference_matrix(const Sphere& sphere, int channels)
         double vsigma[3] = {};
         double vlapl[2] = {};
         double vtau[2] = {};
-        xc_mgga_vxc(&tb09.value, 1, density.rho.data(), sigma.data(), density.lapl.data(),
-                    density.tau.data(), vx, vsigma, vlapl, vtau);
+        xc_mgga_vxc(
+            &tb09.value, 1, density.rho.data(), sigma.data(), density.lapl.data(), density.tau.data(), vx, vsigma,
+            vlapl, vtau);
         xc_lda_vxc(&pw92.value, 1, density.rho.data(), vc);
 
         // Differentiate the PBE energy along the density variation from one
@@ -185,8 +184,7 @@ std::vector<double> reference_matrix(const Sphere& sphere, int channels)
                     const double phi_p = sphere.phi[offset + p];
                     const double phi_q = sphere.phi[offset + q];
                     const double product = phi_p * phi_q;
-                    const double product_dx = sphere.grad[offset + p].x * phi_q
-                                              + phi_p * sphere.grad[offset + q].x;
+                    const double product_dx = sphere.grad[offset + p].x * phi_q + phi_p * sphere.grad[offset + q].x;
                     Density plus = density;
                     Density minus = density;
                     plus.rho[s] += step * product;
@@ -196,8 +194,8 @@ std::vector<double> reference_matrix(const Sphere& sphere, int channels)
                     const double pbe_plus = pbe_energy_density(pbe_x, pbe_c, plus);
                     const double pbe_minus = pbe_energy_density(pbe_x, pbe_c, minus);
                     const double pbe_derivative = (pbe_plus - pbe_minus) / (2.0 * step);
-                    reference[s * matrix_size + p * nproj + q] += hartree_to_ry * sphere.core[point].weight
-                                                               * ((vx[s] + vc[s]) * product - pbe_derivative);
+                    reference[s * matrix_size + p * nproj + q] +=
+                        hartree_to_ry * sphere.core[point].weight * ((vx[s] + vc[s]) * product - pbe_derivative);
                 }
             }
         }
@@ -206,7 +204,8 @@ std::vector<double> reference_matrix(const Sphere& sphere, int channels)
 }
 
 class TB09Sphere : public testing::TestWithParam<int>
-{};
+{
+};
 
 TEST_P(TB09Sphere, IdenticalAEAndPSCancel)
 {
@@ -262,7 +261,8 @@ TEST_P(TB09Sphere, DifferentAEAndPSMatchIndependentReference)
         EXPECT_NEAR(correction[i], expected[i], 2e-9) << "matrix entry " << i;
         max_error = std::max(max_error, std::abs(correction[i] - expected[i]));
     }
-    RecordProperty("off_diagonal_reference_Ry", (testing::Message() << std::setprecision(16) << expected[1]).GetString());
+    RecordProperty(
+        "off_diagonal_reference_Ry", (testing::Message() << std::setprecision(16) << expected[1]).GetString());
     RecordProperty("max_reference_error_Ry", (testing::Message() << std::setprecision(6) << max_error).GetString());
 }
 

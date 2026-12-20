@@ -23,7 +23,7 @@ out_hsr                  1 14
 out_dmr                  1 14
 out_chg                  0
 read_file_dir            ../pbe/OUT.PBE
-init_chg                 dm
+init_chg                 dmr
 out_freq_elec            200
 tb09_augmentation        fit
 noncolin                 0

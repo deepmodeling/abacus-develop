@@ -6,6 +6,13 @@ list(
   diago_david.cpp
   diago_dav_subspace.cpp
   diago_bpcg.cpp
+  diago_ppcg.cpp
+  ppcg_vectors.cpp
+  ppcg_projection.cpp
+  ppcg_subspace.cpp
+  ppcg_recovery.cpp
+  ppcg_ritz.cpp
+  ppcg_residual.cpp
   diago_lobpcg.cpp
   lobpcg_subspace.cpp
   lobpcg_recovery.cpp
@@ -42,6 +49,9 @@ if(ENABLE_LCAO)
       list(APPEND cuda_objects ./kernels/cuda/diag_cusolvermp.cu
            diago_cusolvermp.cpp diago_cusolvermp.h)
     endif()
+    if(ENABLE_CUBLASMP)
+      list(APPEND cuda_objects ./kernels/cublasmp_context.cpp)
+    endif()
     add_library(diag_cusolver OBJECT ${cuda_objects})
     if(ENABLE_COVERAGE)
       add_coverage(diag_cusolver)
@@ -73,6 +83,7 @@ endif()
 
 if(BUILD_TESTING)
   add_subdirectory(unittests)
+  add_subdirectory(kernels/unittests)
   if(ENABLE_MPI)
     add_subdirectory(kernels/test)
   endif()

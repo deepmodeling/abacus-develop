@@ -5,10 +5,7 @@
 
 namespace TB09
 {
-inline bool has_one_center(const std::string& mode)
-{
-    return mode == "full" || mode == "atom" || mode == "fit";
-}
-}
+inline bool has_one_center(const std::string &mode) { return mode == "full" || mode == "atom" || mode == "fit"; }
+} // namespace TB09
 
 #endif

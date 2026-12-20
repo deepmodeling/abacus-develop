@@ -6,6 +6,8 @@
 #include "source_cell/unitcell.h"
 
 #include <cassert>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 // basic functions support
@@ -17,6 +19,55 @@
 #ifdef __MPI
 #include "source_base/parallel_reduce.h"
 #endif
+
+namespace
+{
+// Counter-based (hash) random number generation for wavefunction
+// initialization: the value of each coefficient is a pure function of
+// (random_seed, global k-point index, band, polarization, G-vector integer
+// coordinates). The initialized wavefunction is therefore bitwise identical
+// for any kpar / processor count, and no communication is needed.
+
+// splitmix64 finalizer (Stafford's variant 13; Steele, Lea & Flood,
+// "Fast Splittable Pseudorandom Number Generators", OOPSLA 2014).
+// 0x9E3779B97F4A7C15 is the golden-ratio Weyl increment floor(2^64 / phi);
+// 0xBF58476D1CE4E5B9 and 0x94D049BB133111EB are the two avalanche
+// multipliers selected by Stafford's search for near-perfect bit diffusion.
+// Every step is bijective, so distinct keys can never collide.
+inline uint64_t pw_init_mix64(uint64_t key)
+{
+    key += 0x9E3779B97F4A7C15ULL;
+    key = (key ^ (key >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    key = (key ^ (key >> 27)) * 0x94D049BB133111EBULL;
+    return key ^ (key >> 31);
+}
+
+// hash-combine all fields with the golden-ratio multiplier
+// (boost::hash_combine style); the result is passed through pw_init_mix64
+inline uint64_t pw_init_key(const int seed,
+                            const int iktot,
+                            const int iw,
+                            const int ipol,
+                            const int ix,
+                            const int iy,
+                            const int iz)
+{
+    uint64_t key = static_cast<uint32_t>(seed);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iktot);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iw);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(ipol);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(ix);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iy);
+    key = key * 0x9E3779B97F4A7C15ULL + static_cast<uint32_t>(iz);
+    return key;
+}
+
+// map the mixed 64-bit key to a uniform deviate in [0, 1) with 53-bit precision
+inline double pw_init_uniform01(const uint64_t key)
+{
+    return static_cast<double>(pw_init_mix64(key) >> 11) * (1.0 / 9007199254740992.0);
+}
+} // namespace
 
 template <typename T>
 void psi_base<T>::initialize(const Structure_Factor* sf,
@@ -46,10 +97,13 @@ void psi_base<T>::random_t(T* psi, const int iw_start, const int iw_end, const i
     const int npwk_max = this->pw_wfc_->npwk_max;
     const int npol = this->npol_;
 
-    // If random seed is specified, then generate random wavefunction satisfying that
-    // it can generate the same results using different number of processors.
-    if (this->random_seed_ > 0) // qianrui add 2021-8-13
+    if (this->random_seed_ > 0)
     {
+        // Legacy seeded generator (qianrui add 2021-8-13), kept unchanged so
+        // that existing calculations with an explicit pw_seed reproduce their
+        // previous results bit-by-bit: rank 0 of each pool generates whole
+        // sticks serially and distributes them, which is already independent
+        // of the processor layout but slow and communication-bound.
 #ifdef __MPI
         srand(unsigned(this->random_seed_ + this->ik2iktot_[ik]));
 #else
@@ -136,53 +190,90 @@ void psi_base<T>::random_t(T* psi, const int iw_start, const int iw_end, const i
                 psi_slice += npwk_max; // move to the next polarization
             }
         }
-    }
-    // If random seed is not specified, then generate random wavefunction directly
-    // It does not guarantee the same results using different number of processors.
-    else
-    {
-        for (int iw = iw_start; iw < iw_end; iw++)
+        if (mode == 1)
         {
-            T* psi_slice = &(psi[iw * npwk_max * npol]); // get the memory to write directly. For nspin 4, nbasis*2
-            // donot use openmp here, because the random number generator is not thread-safe
-            for (int ig = 0; ig < ng; ig++)
+            for (int iw = iw_start; iw < iw_end; iw++)
             {
-                const double rr = std::rand() / double(RAND_MAX);
-                const double arg = ModuleBase::TWO_PI * std::rand() / double(RAND_MAX);
-                const double gk2 = this->pw_wfc_->getgk2(ik, ig);
-                psi_slice[ig] = this->template cast_to_T<T>(
-                    std::complex<double>(rr * cos(arg) / (gk2 + 1.0), rr * sin(arg) / (gk2 + 1.0)));
-            }
-            if (npol == 2)
-            {
-                for (int ig = npwk_max; ig < npwk_max + ng; ig++)
+                T* psi_slice = &(psi[iw * npwk_max * npol]);
+                for (int ipol = 0; ipol < npol; ipol++)
                 {
-                    const double rr = std::rand() / double(RAND_MAX);
-                    const double arg = ModuleBase::TWO_PI * std::rand() / double(RAND_MAX);
-                    const double gk2 = this->pw_wfc_->getgk2(ik, ig - npwk_max);
-                    psi_slice[ig] = this->template cast_to_T<T>(
-                        std::complex<double>(rr * cos(arg) / (gk2 + 1.0), rr * sin(arg) / (gk2 + 1.0)));
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                    for (int ig = 0; ig < ng; ig++)
+                    {
+                        const double gk2 = this->pw_wfc_->getgk2(ik, ig);
+                        const Real inv_gk2 = 1.0 / (gk2 + 1.0);
+                        psi_slice[ig] *= inv_gk2;
+                    }
+                    psi_slice += npwk_max;
                 }
             }
         }
     }
-    if (mode == 1)
+    else
     {
+        // Default path (pw_seed = 0). The pre-2026 implementation let every
+        // rank fill its own local G-vector slice with an unseeded std::rand()
+        // sequence, so the initial wavefunctions - and occasionally even the
+        // converged state - depended on the kpar / processor layout. The
+        // counter-based hash below makes every coefficient a pure function of
+        // (pw_seed, global k-point, band, polarization, G-vector), which is
+        // bitwise identical for any layout and needs no communication.
         for (int iw = iw_start; iw < iw_end; iw++)
         {
+            // get the starting memory address of iw band
             T* psi_slice = &(psi[iw * npwk_max * npol]);
-            for (int ipol = 0; ipol < npol; ipol++)
+            for (int ipol = 0; ipol < npol; ++ipol)
             {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
                 for (int ig = 0; ig < ng; ig++)
                 {
-                    const double gk2 = this->pw_wfc_->getgk2(ik, ig);
-                    const Real inv_gk2 = 1.0 / (gk2 + 1.0);
-                    psi_slice[ig] *= inv_gk2;
+                    // decode the global integer coordinates (ix, iy, iz) of this
+                    // plane wave, mirroring PW_Basis_K::collect_local_pw
+                    const int isz = this->pw_wfc_->getigl2isz(ik, ig);
+                    int iz = isz % this->pw_wfc_->nz;
+                    const int is = isz / this->pw_wfc_->nz;
+                    const int ixy = this->pw_wfc_->is2fftixy[is];
+                    int ix = ixy / this->pw_wfc_->fftny;
+                    int iy = ixy % this->pw_wfc_->fftny;
+                    if (ix >= int(this->pw_wfc_->nx / 2) + 1)
+                    {
+                        ix -= this->pw_wfc_->nx;
+                    }
+                    if (iy >= int(this->pw_wfc_->ny / 2) + 1)
+                    {
+                        iy -= this->pw_wfc_->ny;
+                    }
+                    if (iz >= int(this->pw_wfc_->nz / 2) + 1)
+                    {
+                        iz -= this->pw_wfc_->nz;
+                    }
+                    const uint64_t key = pw_init_key(this->random_seed_, this->ik2iktot_[ik], iw, ipol, ix, iy, iz);
+                    const double rr = pw_init_uniform01(key); // amplitude
+                    // Derive an independent stream for the phase by xor-ing the
+                    // key with another splitmix64 Weyl constant, so the phase and
+                    // amplitude draws stay decorrelated.
+                    const uint64_t phase_key = key ^ 0xA0761D6478BD642FULL;
+                    const double arg = ModuleBase::TWO_PI * pw_init_uniform01(phase_key); // phase
+                    double factor = 1.0;
+                    if (mode == 1)
+                    {
+                        factor = 1.0 / (this->pw_wfc_->getgk2(ik, ig) + 1.0);
+                    }
+                    const std::complex<double> coeff(rr * cos(arg) * factor, rr * sin(arg) * factor);
+                    psi_slice[ig] = this->template cast_to_T<T>(coeff);
                 }
-                psi_slice += npwk_max;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (int ig = ng; ig < npwk_max; ++ig)
+                {
+                    psi_slice[ig] = static_cast<T>(0.0);
+                }
+                psi_slice += npwk_max; // move to the next polarization
             }
         }
     }

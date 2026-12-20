@@ -175,7 +175,8 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_NEAR(param.inp.scf_ene_thr, 1.0e-6, 1.0e-15);
     EXPECT_EQ(param.inp.scf_nmax, 50);
     EXPECT_EQ(param.inp.relax_nmax, 1);
-    EXPECT_EQ(param.inp.out_stru, 0);
+    EXPECT_EQ(param.inp.out_stru[0], 0);
+    EXPECT_EQ(param.inp.out_stru[1], 1);
     EXPECT_EQ(param.inp.smearing_method, "gauss");
     EXPECT_DOUBLE_EQ(param.inp.smearing_sigma, 0.002);
     EXPECT_EQ(param.inp.mixing_mode, "broyden");
@@ -367,7 +368,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_FALSE(param.inp.dft_plus_dmft);
     EXPECT_FALSE(param.inp.rpa);
     EXPECT_FALSE(param.inp.rpa_out_vel);
-    EXPECT_EQ(param.inp.rpa_outdir, "OUT.librpa/");
+    EXPECT_EQ(param.inp.rpa_outdir, "OUT." + param.inp.suffix + "/librpa/");
     EXPECT_EQ(param.inp.imp_sol, 0);
     EXPECT_DOUBLE_EQ(param.inp.eb_k, 80.0);
     EXPECT_DOUBLE_EQ(param.inp.tau, 1.0798 * 1e-5);

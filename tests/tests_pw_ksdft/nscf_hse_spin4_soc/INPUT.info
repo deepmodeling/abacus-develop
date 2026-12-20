@@ -1,0 +1,15 @@
+# Source SCF settings used when loading the frozen exchange operator.
+dft_functional              HSE
+nspin                       4
+lspinorb                    1
+noncolin                    0
+gga_grad                    2
+smearing_method             fixed
+exx_fock_alpha
+exx_erfc_alpha              0.25
+exx_erfc_omega              0.11
+exx_singularity_correction  limits
+exx_gamma_extra             0
+ecutexx                     6
+out_app_flag                2
+out_freq_ion                1

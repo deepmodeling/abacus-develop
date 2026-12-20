@@ -4,11 +4,9 @@
 #EXE_mpi      mpijob 
 EXE_mpi      /opt/hpcx/2.9.0/ompi-icc/2019.update5/bin/mpirun -np 8
 
-#EXE_pw       /home/nic/wszhang/eclipse_project/abacus-NewGit/ABACUS.1.0.0/bin/20190930.fix0621.ABACUS.mpi
-EXE_pw       /gpfs/home/nic/wszhang/abacus/wszhang@github/abacus-develop/bin/ABACUS.mpi
+EXE_pw       /path/to/abacus
 
-#EXE_orbital   /home/nic/wszhang/eclipse_project/abacus-NewGit/ABACUS.1.0.0/tools/SIAB/SimulatedAnnealing/source/SIA_s.exe
-EXE_orbital  /home/nic/wszhang/abacus/wszhang@github/abacus-develop/tools/SIAB/SimulatedAnnealing/source/SIA_s.exe
+EXE_orbital  /path/to/SIAB/SimulatedAnnealing/source/SIA_s.exe
 
 #--------------------------------------------------------------------------------
 #( In this part, the direction of the two used exe is provided )
@@ -21,8 +19,7 @@ ref_bands   4.0 # reference bands
 nbands      8.0 # num of bands for calculate
 Ecut        100  # cutoff energy (in Ry)
 Rcut        6  # cutoff radius (in a.u.)
-#Pseudo_dir  /home/nic/wszhang/eclipse_project/delta_dft/CIF_POT/SG15_ONCV_PBE-1.0/
-Pseudo_dir  /gpfs/home/nic/wszhang/abacus/CIF_POT/SG15_ONCV_PBE-1.0
+Pseudo_dir  /path/to/SG15_ONCV_PBE-1.0
 Pseudo      Si_ONCV_PBE-1.0.upf
 smearing_sigma       0.01          # energy range for gauss smearing (in Ry) 
 #--------------------------------------------------------------------------------

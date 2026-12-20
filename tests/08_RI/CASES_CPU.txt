@@ -31,3 +31,6 @@ nscf_hse_multik
 
 lr_relax_lda_beh2
 lr_relax_lda_ch4
+60_LIBRPA_RPA_READER_V1
+63_librpa_soc_symmetry
+64_LIBRPA_NSPIN2

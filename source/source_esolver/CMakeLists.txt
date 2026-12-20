@@ -3,6 +3,7 @@ list(
   objects
   esolver_factory.cpp
   esolver_ks.cpp
+  esolver_ks_iter.cpp
   esolver_fp.cpp
   esolver_ks_pw.cpp
   esolver_ks_pw_tddft.cpp
@@ -22,6 +23,7 @@ if(ENABLE_LCAO)
     APPEND
     objects
     esolver_ks_lcao.cpp
+    esolver_ks_lcao_iter.cpp
     esolver_ks_lcao_tddft.cpp
     esolver_lr.cpp
     esolver_gets.cpp
@@ -33,8 +35,7 @@ if(ENABLE_LCAO)
   endif()
 endif()
 
-add_library(esolver OBJECT ${objects} ../source_pw/module_pwdft/exx_helper.cpp
-                           ../source_pw/module_pwdft/exx_helper.h)
+add_library(esolver OBJECT ${objects})
 
 if(ENABLE_COVERAGE)
   add_coverage(esolver)

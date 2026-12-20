@@ -41,6 +41,8 @@ TEXT_EXTENSIONS = {
 HEADER_EXTENSIONS = {".h", ".hh", ".hpp", ".hxx"}
 SOURCE_EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".cu"}
 SOURCE_REVIEW_EXTENSIONS = SOURCE_EXTENSIONS | HEADER_EXTENSIONS | {".cuh"}
+FILE_LENGTH_CHECK_EXTENSIONS = {".cpp", ".h", ".hpp", ".cu"}
+MAX_SOURCE_FILE_LINES = 500
 CODE_EXTENSIONS = SOURCE_EXTENSIONS | HEADER_EXTENSIONS | {".cuh", ".py", ".cmake"}
 WINDOWS_SCRIPT_EXTENSIONS = {".bat", ".cmd"}
 TEST_PATH_PREFIXES = ("tests/", "test/", "unit_test/", "examples/")
@@ -108,9 +110,10 @@ def repo_root() -> Path:
     return Path(result.stdout.strip())
 
 
-def parse_name_status(output: str) -> Tuple[Dict[str, str], List[str]]:
+def parse_name_status_details(output: str) -> Tuple[Dict[str, str], List[str], Dict[str, str]]:
     statuses: Dict[str, str] = {}
     changed: List[str] = []
+    rename_sources: Dict[str, str] = {}
     for raw in output.splitlines():
         if not raw:
             continue
@@ -119,17 +122,32 @@ def parse_name_status(output: str) -> Tuple[Dict[str, str], List[str]]:
         path = parts[-1]
         statuses[path] = status
         changed.append(path)
+        if status.startswith("R") and len(parts) >= 3:
+            rename_sources[path] = parts[1]
+    return statuses, changed, rename_sources
+
+
+def parse_name_status(output: str) -> Tuple[Dict[str, str], List[str]]:
+    statuses, changed, _ = parse_name_status_details(output)
     return statuses, changed
 
 
-def changed_paths(root: Path, args: argparse.Namespace) -> Tuple[Dict[str, str], List[str]]:
+def changed_paths_details(
+    root: Path,
+    args: argparse.Namespace,
+) -> Tuple[Dict[str, str], List[str], Dict[str, str]]:
     if args.staged:
         output = git(["diff", "--cached", "--name-status"], root).stdout
     elif args.base and args.head:
         output = git(["diff", "--name-status", args.base, args.head], root).stdout
     else:
         output = ""
-    return parse_name_status(output)
+    return parse_name_status_details(output)
+
+
+def changed_paths(root: Path, args: argparse.Namespace) -> Tuple[Dict[str, str], List[str]]:
+    statuses, changed, _ = changed_paths_details(root, args)
+    return statuses, changed
 
 
 def parse_changed_lines(diff_text: str) -> Tuple[List[DiffLine], List[DiffLine]]:
@@ -203,6 +221,24 @@ def read_changed_file_bytes(root: Path, path: str, args: argparse.Namespace) -> 
         return handle.read()
 
 
+def read_base_file_bytes(root: Path, path: str, args: argparse.Namespace) -> Optional[bytes]:
+    if args.staged:
+        ref = "HEAD"
+    elif args.base:
+        ref = args.base
+    else:
+        return None
+    result = subprocess.run(
+        ["git", "show", f"{ref}:{path}"],
+        cwd=str(root),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode == 0:
+        return result.stdout
+    return None
+
+
 def is_text_path(path: str) -> bool:
     suffix = Path(path).suffix.lower()
     if suffix in WINDOWS_SCRIPT_EXTENSIONS:
@@ -262,11 +298,23 @@ ACCESS_HACK_RE = re.compile(r"^\s*#\s*define\s+(?:private|protected)\s+public\b"
 # `#pragma once`. See AGENTS.md rule 15.
 PRAGMA_ONCE_RE = re.compile(r"^\s*#\s*pragma\s+once\b")
 
+# `auto` keyword in C++ declarations. See AGENTS.md rule 25.
+AUTO_KEYWORD_RE = re.compile(r"\bauto\b")
+CPP_PREPROC_SKIP_RE = re.compile(r"^\s*#\s*(?:include|error|warning|pragma)\b")
+CPP_RAW_STRING_OPEN_RE = re.compile(r'R"([^ ()\\\t\r\n]{0,16})\(')
+CPP_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+
 
 def is_global_dependency_check_path(path: str) -> bool:
     if path.startswith("tools/03_code_analysis/"):
         return False
     return Path(path).suffix.lower() in CODE_EXTENSIONS
+
+
+def is_cpp_review_path(path: str) -> bool:
+    if path.startswith("tools/03_code_analysis/"):
+        return False
+    return Path(path).suffix.lower() in SOURCE_REVIEW_EXTENSIONS
 
 
 def is_access_hack_check_path(path: str) -> bool:
@@ -276,9 +324,7 @@ def is_access_hack_check_path(path: str) -> bool:
     docs/ counts against the budget, so documenting the anti-pattern would
     block CI and deleting that documentation would credit it.
     """
-    if path.startswith("tools/03_code_analysis/"):
-        return False
-    return Path(path).suffix.lower() in SOURCE_REVIEW_EXTENSIONS
+    return is_cpp_review_path(path)
 
 
 def global_dependency_hits(lines: Iterable[DiffLine]) -> List[Tuple[DiffLine, int]]:
@@ -397,6 +443,264 @@ def check_pragma_once(
                 "Adds `#pragma once` to a header file.",
                 "Use traditional `#ifndef`/`#define`/`#endif` include guards instead.",
                 allow_exception=False,
+            )
+
+
+def _is_cpp_ident_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _is_cpp_raw_string_start(content: str, index: int) -> bool:
+    if index + 1 >= len(content) or content[index] != "R" or content[index + 1] != '"':
+        return False
+    if index == 0 or not _is_cpp_ident_char(content[index - 1]):
+        return True
+    if content[index - 1] in {"u", "U", "L"} and (index == 1 or not _is_cpp_ident_char(content[index - 2])):
+        return True
+    if index >= 2 and content[index - 2:index] == "u8" and (index == 2 or not _is_cpp_ident_char(content[index - 3])):
+        return True
+    return False
+
+
+def _is_cpp_digit_separator(content: str, index: int) -> bool:
+    """Return True only when `'` at `index` is a C++14+ numeric digit separator."""
+    if index <= 0 or index + 1 >= len(content):
+        return False
+    if content[index - 1] not in CPP_HEX_DIGITS or content[index + 1] not in CPP_HEX_DIGITS:
+        return False
+    j = index - 1
+    while j >= 0 and (_is_cpp_ident_char(content[j]) or content[j] in {"'", "."}):
+        j -= 1
+    start = j + 1
+    if content[start].isdigit():
+        return True
+    if content[start] == "." and start + 1 < index and content[start + 1].isdigit():
+        return True
+    return False
+
+
+def strip_cpp_comments_and_strings(content: str) -> str:
+    """Replace C/C++ comments and string/char literals with spaces, preserving line numbers."""
+    out: List[str] = []
+    i = 0
+    n = len(content)
+    while i < n:
+        ch = content[i]
+        nxt = content[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.append("  ")
+            i += 2
+            while i < n:
+                if content[i] == "\\" and i + 1 < n and content[i + 1] == "\n":
+                    out.append(" \n")
+                    i += 2
+                    continue
+                if content[i] == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            end = content.find("*/", i + 2)
+            stop = n if end < 0 else end + 2
+            out.append(re.sub(r"[^\n]", " ", content[i:stop]))
+            i = stop
+            continue
+        if _is_cpp_raw_string_start(content, i):
+            match = CPP_RAW_STRING_OPEN_RE.match(content, i)
+            if match:
+                closing = ")" + match.group(1) + '"'
+                end = content.find(closing, match.end())
+                stop = n if end < 0 else end + len(closing)
+                out.append(re.sub(r"[^\n]", " ", content[i:stop]))
+                i = stop
+                continue
+        if ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                c = content[i]
+                if c == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if content[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if c == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                if c == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "'" and not _is_cpp_digit_separator(content, i):
+            out.append(" ")
+            i += 1
+            while i < n:
+                c = content[i]
+                if c == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if content[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if c == "'":
+                    out.append(" ")
+                    i += 1
+                    break
+                if c == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                out.append(" ")
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def check_no_auto(
+    findings: List[Finding],
+    root: Path,
+    args: argparse.Namespace,
+    added_lines: Iterable[DiffLine],
+) -> None:
+    """Block newly added `auto` type deduction in C/C++/CUDA files (AGENTS.md rule 25)."""
+    added_by_path: Dict[str, set] = {}
+    for line in added_lines:
+        if is_cpp_review_path(line.path) and line.line is not None:
+            added_by_path.setdefault(line.path, set()).add(line.line)
+    for path, added_line_nums in added_by_path.items():
+        try:
+            raw = read_changed_file_bytes(root, path, args)
+        except OSError:
+            continue
+        content = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        stripped = strip_cpp_comments_and_strings(content)
+        in_skipped_preproc = False
+        for lineno, text in enumerate(stripped.split("\n"), start=1):
+            if in_skipped_preproc:
+                in_skipped_preproc = text.rstrip().endswith("\\")
+                continue
+            if CPP_PREPROC_SKIP_RE.match(text):
+                in_skipped_preproc = text.rstrip().endswith("\\")
+                continue
+            if lineno in added_line_nums and AUTO_KEYWORD_RE.search(text):
+                add_finding(
+                    findings,
+                    "Explicit types (no auto)",
+                    BLOCK,
+                    path,
+                    lineno,
+                    "Added C++ line uses `auto` type deduction.",
+                    "Write the explicit type instead of `auto` (see AGENTS.md rule 25).",
+                )
+
+
+def is_file_length_check_path(path: str) -> bool:
+    return Path(path).suffix.lower() in FILE_LENGTH_CHECK_EXTENSIONS
+
+
+def check_file_length(
+    findings: List[Finding],
+    root: Path,
+    paths: Iterable[str],
+    statuses: Dict[str, str],
+    rename_sources: Dict[str, str],
+    args: argparse.Namespace,
+) -> None:
+    """Enforce a 500-line ratchet on added or modified .cpp, .h, .hpp, and .cu files.
+
+    Blocks newly added/copied files exceeding 500 lines, existing files crossing
+    500 lines, and net line-count growth in legacy files already exceeding 500
+    lines. Non-growing edits to legacy oversized files warn; shrinking edits and
+    deletions are allowed.
+    """
+    for path in paths:
+        status = statuses.get(path, "")
+        if status.startswith("D") or not is_file_length_check_path(path):
+            continue
+        try:
+            content = read_changed_file_bytes(root, path, args)
+        except OSError:
+            continue
+        line_count = len(content.splitlines())
+        if line_count <= MAX_SOURCE_FILE_LINES:
+            continue
+        base_line_count: Optional[int] = None
+        if not status.startswith("A") and not status.startswith("C"):
+            base_path = rename_sources.get(path, path)
+            base_content = read_base_file_bytes(root, base_path, args)
+            if base_content is not None:
+                base_line_count = len(base_content.splitlines())
+        if base_line_count is None:
+            add_finding(
+                findings,
+                "Source file length limit",
+                BLOCK,
+                path,
+                None,
+                (
+                    f"Added source file has {line_count} lines, exceeding the "
+                    f"{MAX_SOURCE_FILE_LINES}-line limit."
+                ),
+                (
+                    f"Split the file into smaller files of at most {MAX_SOURCE_FILE_LINES} "
+                    "lines, or request a maintainer-approved Governance Exception."
+                ),
+            )
+        elif base_line_count <= MAX_SOURCE_FILE_LINES:
+            add_finding(
+                findings,
+                "Source file length limit",
+                BLOCK,
+                path,
+                None,
+                (
+                    f"Modified source file grew from {base_line_count} to {line_count} lines, "
+                    f"exceeding the {MAX_SOURCE_FILE_LINES}-line limit."
+                ),
+                (
+                    f"Keep the file at or below {MAX_SOURCE_FILE_LINES} lines by splitting "
+                    "logic into focused modules, or request a maintainer-approved Governance Exception."
+                ),
+            )
+        elif line_count > base_line_count:
+            add_finding(
+                findings,
+                "Source file length limit",
+                BLOCK,
+                path,
+                None,
+                (
+                    f"Legacy oversized source file grew from {base_line_count} to {line_count} "
+                    f"lines (limit: {MAX_SOURCE_FILE_LINES})."
+                ),
+                (
+                    "Extract new logic into a separate file or trim existing lines so the file "
+                    "does not grow, or request a maintainer-approved Governance Exception."
+                ),
+            )
+        elif line_count == base_line_count:
+            add_finding(
+                findings,
+                "Source file length limit",
+                WARN,
+                path,
+                None,
+                (
+                    f"Legacy oversized source file remains at {line_count} lines "
+                    f"(limit: {MAX_SOURCE_FILE_LINES}) with no net line growth."
+                ),
+                (
+                    f"Consider splitting the file toward the {MAX_SOURCE_FILE_LINES}-line target "
+                    "in a follow-up refactor."
+                ),
             )
 
 
@@ -1215,11 +1519,11 @@ def apply_governance_exception(
             f"A maintainer approves the exception by applying the `{EXCEPTION_APPROVED_LABEL}` label.",
         )
         return
-    excepted_rules = fields["rule"].lower()
+    excepted_rules = fields["rule"].replace("`", "").lower()
     for finding in findings:
         if finding.severity != BLOCK or not finding.allow_exception:
             continue
-        if finding.rule.lower() not in excepted_rules:
+        if finding.rule.replace("`", "").lower() not in excepted_rules:
             continue
         finding.severity = WARN
         finding.reason += " Downgraded from error by the approved governance exception."
@@ -1227,7 +1531,7 @@ def apply_governance_exception(
 
 def collect_findings(root: Path, args: argparse.Namespace) -> List[Finding]:
     findings: List[Finding] = []
-    statuses, changed = changed_paths(root, args)
+    statuses, changed, rename_sources = changed_paths_details(root, args)
     lines, removed_lines = changed_lines(root, args)
     body = read_pr_body(args.event_path)
     labels = read_pr_labels(args.event_path)
@@ -1237,6 +1541,8 @@ def collect_findings(root: Path, args: argparse.Namespace) -> List[Finding]:
     check_global_dependencies(findings, lines, removed_lines)
     check_access_hacks(findings, lines, removed_lines)
     check_pragma_once(findings, lines)
+    check_no_auto(findings, root, args, lines)
+    check_file_length(findings, root, changed, statuses, rename_sources, args)
     check_default_parameters(findings, lines)
     check_hpp_warnings(findings, statuses, lines)
     check_header_include_warnings(findings, lines)

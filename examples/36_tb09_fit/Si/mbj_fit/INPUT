@@ -23,7 +23,7 @@ out_hsr                  1 14
 out_dmr                  1 14
 out_chg                  0
 out_freq_elec            180
-init_chg                 dm
+init_chg                 dmr
 tb09_augmentation        fit
 read_file_dir            ../pbe/OUT.PBE
 device                   cpu

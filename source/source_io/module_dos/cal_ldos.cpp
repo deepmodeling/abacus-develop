@@ -56,12 +56,10 @@ void Cal_ldos<T>::cal_ldos_lcao(
             }
         }
 
-        // calculate dm-like for ldos
+        // Spinors use one k block and require all four Pauli components in real space.
         const int nspin_dm = nspin == 2 ? 2 : 1;
-        module_dm::DensityMatrix<T, double> dm_ldos(&pv,
-                                                    nspin_dm,
-                                                    kv.kvec_d,
-                                                    kv.get_nks() / nspin_dm);
+        const int nk = kv.get_nks() / nspin_dm;
+        module_dm::DensityMatrix<T, double> dm_ldos(&pv, nspin_dm, kv.kvec_d, nk, nspin);
 
         module_dm::dm_from_psi(&pv, weight, psi, dm_ldos);
         dm_ldos.init_dmr(&grid_driver, &ucell);

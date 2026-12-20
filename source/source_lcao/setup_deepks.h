@@ -1,21 +1,20 @@
 #ifndef SETUP_DEEPKS_H
 #define SETUP_DEEPKS_H
 
-#include "source_cell/unitcell.h" // use unitcell
-#include "source_io/module_parameter/input_parameter.h" // Input_para
-#include "source_basis/module_ao/parallel_orbitals.h" // parallel orbitals
-#include "source_basis/module_ao/orb_read.h" // orb
-#include "source_basis/module_nao/two_center_integrator.h" // overlap_orb_alpha 
-#include "source_cell/module_neighbor/sltk_grid_driver.h" // grid driver
-#include "source_cell/klist.h" // k-points
-#include "source_cell/unitcell.h" // use unitcell
-#include "source_basis/module_ao/orb_read.h" // LCAO_Orbitals
-#include "source_estate/fp_energy.h" // fp energy
+#include "source_basis/module_ao/orb_read.h"               // orb
+#include "source_basis/module_ao/parallel_orbitals.h"      // parallel orbitals
+#include "source_basis/module_nao/two_center_integrator.h" // overlap_orb_alpha
+#include "source_cell/klist.h"                             // k-points
+#include "source_cell/module_neighbor/sltk_grid_driver.h"  // grid driver
+#include "source_cell/unitcell.h"                          // use unitcell
+#include "source_estate/fp_energy.h"                       // fp energy
+#include "source_io/module_parameter/input_parameter.h"    // Input_para
 
+#include <ostream>
+#include <string>
+#include <vector>
 
-#ifdef __MLALGO
 #include "source_lcao/module_deepks/lcao_deepks.h" // deepks
-#endif
 
 
 template <typename TK>
@@ -28,9 +27,9 @@ class Setup_DeePKS
 
 #ifdef __MLALGO
     LCAO_Deepks<TK> ld;
+#else
+    DeePKSForceStressLabels fs_labels;
 #endif
-
-    std::string dpks_out_type;
 
     void before_runner(
             const UnitCell &ucell, // unitcell
@@ -57,28 +56,36 @@ class Setup_DeePKS
         elecstate::fenergy &f_en,
         const Input_para &inp);
 
+    DeePKSForceStressLabels &force_stress_labels()
+    {
+#ifdef __MLALGO
+        return ld.fs_labels;
+#else
+        return fs_labels;
+#endif
+    }
 };
 
-// Free functions that write the DeePKS force/stress labels to .npy files.
-// They are independent of the electronic type TK, so they live outside
-// Setup_DeePKS and only need the output-type selector dpks_out_type.
 namespace DeePKS_domain
 {
-
 void write_forces(
     const ModuleBase::matrix &fcs,
     const ModuleBase::matrix &fvnl_dalpha,
-    const std::string &dpks_out_type,
-    const Input_para &inp);
+    const DeePKSForceStressLabels &labels,
+    const Input_para &inp,
+    const std::string &directory,
+    const int rank,
+    std::ostream &ofs_running);
 
 void write_stress(
     const ModuleBase::matrix &scs,
     const ModuleBase::matrix &svnl_dalpha,
     const double &omega,
-    const std::string &dpks_out_type,
-    const Input_para &inp);
-
+    const DeePKSForceStressLabels &labels,
+    const Input_para &inp,
+    const std::string &directory,
+    const int rank,
+    std::ostream &ofs_running);
 } // namespace DeePKS_domain
-
 
 #endif

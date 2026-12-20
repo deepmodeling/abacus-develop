@@ -52,7 +52,8 @@ class Get_pchg_pw
                const bool noncolin,
                const int istep,
                const int out_app_flag,
-               std::ofstream& ofs_running) const;
+               std::ofstream& ofs_running,
+               const int kpar) const;
 
   private:
     const psi::Psi<T, Device>& psi_;
@@ -96,7 +97,8 @@ class Get_pchg_pw
                       const int out_app_flag,
                       const Parallel::ParaBandOutput& band_output,
                       std::ofstream& ofs_running,
-                      Workspace* work) const;
+                      Workspace* work,
+                      const int kpar) const;
 
     void calc_density(const int spin_index, const double weight, const bool noncolin, const bool accumulate, Workspace* work) const;
     void accumulate_uspp(const int band,
@@ -106,7 +108,7 @@ class Get_pchg_pw
                          const Parallel::ParaBandOutput& band_output,
                          Workspace* work) const;
     void add_augmentation(const UnitCell& ucell, Workspace* work) const;
-    void sum_pools(const Parallel_Grid& pgrid, Workspace* work) const;
+    void sum_pools(const Parallel_Grid& pgrid, const int kpar, Workspace* work) const;
     void symmetrize(UnitCell* ucell, Workspace* work) const;
 
     void write_cube(const int band,

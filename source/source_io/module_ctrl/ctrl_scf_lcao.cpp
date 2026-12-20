@@ -53,7 +53,6 @@
 #endif
 #include "../module_qo/to_qo.h"                // use toQO
 #include "source_lcao/module_rdmft/rdmft.h" // use RDMFT codes
-#include "source_lcao/rho_tau_lcao.h"       // mohan add 2025-10-24
 #include "source_lcao/module_operator_lcao/overlap.h" // use hamilt::Overlap for NAMD
 
 #ifdef __EXX
@@ -171,7 +170,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     //! 1) print out density of states (DOS)
     //------------------------------------------------------------------
-    if (inp.out_dos[0] != 0)
+    if (!inp.deepks_pair_fixed_dm && inp.out_dos[0] != 0)
     {
         const std::string global_dos_dir = PARAM.globalv.global_dos_dir;
         // Mode-2 DOS/ subdirectory is created lazily at write time.
@@ -232,14 +231,14 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         const int precision = inp.out_dmk[1];
 
         ModuleIO::write_dmk(dm->get_dmk_vec(), kv, precision, efermis, &(ucell), pv.para_2d(),
-                            column_major_source, global_mat_dir, istep, out_app_flag, ofs_running);
+                            true /* DMK is column-major */, global_mat_dir, istep, out_app_flag, ofs_running);
     }
 
     //------------------------------------------------------------------
     // 4) Output H(k) and S(k) matrices for each k-point
     //------------------------------------------------------------------
     const int hsk_out_type = inp.out_hsk[0];
-    if (hsk_out_type == 1 || hsk_out_type == 2)
+    if (!inp.deepks_pair_fixed_dm && (hsk_out_type == 1 || hsk_out_type == 2))
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
@@ -274,7 +273,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     //! 5) Output electronic wavefunctions Psi(k)
     //------------------------------------------------------------------
-    if (elecstate::ElecStateLCAO<TK>::out_wfc_lcao)
+    if (!inp.deepks_pair_fixed_dm && elecstate::ElecStateLCAO<TK>::out_wfc_lcao)
     {
         ModuleIO::write_wfc_nao(elecstate::ElecStateLCAO<TK>::out_wfc_lcao,
                                 out_app_flag,
@@ -298,25 +297,33 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     hamilt::HamiltLCAO<TK, TR>* p_ham_deepks = p_hamilt;
     LCAO_Deepks_Interface<TK, TR> deepks_interface(&deepks.ld);
 
-    deepks_interface.out_deepks_labels(pelec->f_en.etot,
-                                       kv.get_nks(),
-                                       ucell.nat,
-                                       PARAM.globalv.nlocal,
-                                       pelec->ekb,
-                                       kv.kvec_d,
-                                       kv.isk,
-                                       ucell,
-                                       orb,
-                                       gd,
-                                       &pv,
-                                       *psi,
-                                       dm,
-                                       p_ham_deepks,
-                                       -1,   // -1 when called in after scf
-                                       istep,
-                                       conv_esolver,
-                                       GlobalV::MY_RANK,
-                                       ofs_running);
+    if (inp.deepks_pair)
+    {
+        const DeePKS_domain::PairLabelStep step{-1, istep, conv_esolver, true, -1};
+        deepks_interface.out_deepks_pair_labels(ucell, orb, pv, gd, kv, inp, step, GlobalV::MY_RANK, ofs_running);
+        if (inp.deepks_pair_fixed_dm)
+        {
+            ofs_running << " DeePKS paired labels evaluated at the supplied DM(k) without SCF iterations." << std::endl;
+            ModuleBase::timer::end("ModuleIO", "ctrl_scf_lcao");
+            return;
+        }
+    }
+    else
+    {
+        int exx_outer_step = -1;
+#ifdef __EXX
+        if (exx_info.info_global.cal_exx && inp.calculation != "nscf")
+        {
+            exx_outer_step =
+                exx_info.info_ri.real_number ? exx_nao.exd->get_two_level_step() : exx_nao.exc->get_two_level_step();
+        }
+#endif
+        deepks_interface.out_deepks_labels(
+            pelec->f_en.etot, kv.get_nks(), ucell.nat, PARAM.globalv.nlocal, pelec->ekb, kv.kvec_d, kv.isk, ucell, orb,
+            gd, &pv, *psi, dm, p_ham_deepks,
+            -1, // -1 when called in after scf
+            istep, exx_outer_step, conv_esolver, GlobalV::MY_RANK, ofs_running);
+    }
 #endif
 
     //------------------------------------------------------------------
@@ -334,6 +341,23 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                             out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
                             global_mat_dir, pelec->eferm,
                             ofs_running);
+    }
+
+    //------------------------------------------------------------------
+    //! 7a.0) Output compact H(R) in text CSR format for DeepH
+    //------------------------------------------------------------------
+    if (inp.out_hsr[0] == 4)
+    {
+        // Mode-2 MAT/ subdirectory is created lazily at write time.
+        ModuleBase::ensure_directory(global_mat_dir);
+        const int precision = inp.out_hsr[1];
+        std::vector<hamilt::HContainer<TR>*> hr_vec = p_hamilt->getHR_vector();
+        const hamilt::HContainer<TR>* sr = p_hamilt->getSR();
+
+        ModuleIO::write_hsr_compact(hr_vec, sr, &ucell, precision,
+                                    my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
+                                    global_mat_dir, pelec->eferm,
+                                    ofs_running);
     }
 
     //------------------------------------------------------------------
@@ -907,13 +931,6 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         }
         std::cout << FmtCore::format(" >> Finish %s.\n * * * * * *\n", "Wave function to Wannier90");
     }
-
-    // 14) calculate the kinetic energy density tau
-    // mohan add 2025-10-24
-    //    if (inp.out_elf[0] > 0)
-    //	{
-    //		LCAO_domain::dm2tau(pelec->DM->get_dmr_vec(), inp.nspin, pelec->charge);
-    //	}
 
 #ifdef __EXX
 

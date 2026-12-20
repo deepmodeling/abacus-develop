@@ -29,19 +29,21 @@ struct Sphere
 
 #ifdef __LIBXC
 // Integrated AE minus PS correction to the relative density gradient for auto c.
-double sphere_gradient_correction(const Sphere& ae,
-                                  const Sphere& ps,
-                                  const std::vector<double>& total_occupation,
-                                  int nproj);
+double sphere_gradient_correction(
+    const Sphere &ae,
+    const Sphere &ps,
+    const std::vector<double> &total_occupation,
+    int nproj);
 
 // Accumulate the AE minus PS XC matrix into the spin-major projector blocks.
-void add_sphere_correction(const Sphere& ae,
-                           const Sphere& ps,
-                           const std::vector<double>& occupation,
-                           int nproj,
-                           int nspin,
-                           double c,
-                           std::vector<double>& matrix);
+void add_sphere_correction(
+    const Sphere &ae,
+    const Sphere &ps,
+    const std::vector<double> &occupation,
+    int nproj,
+    int nspin,
+    double c,
+    std::vector<double> &matrix);
 #endif
 } // namespace tb09
 } // namespace hamilt

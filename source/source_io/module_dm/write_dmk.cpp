@@ -429,6 +429,15 @@ bool ModuleIO::read_dmk(const int nspin,
                         read_success = false;
                         break;
                     }
+                    // Older DM(k) headers stored only six significant figures.
+                    double weight = 0.0;
+                    if (ik >= kv.wk.size() || !parse_leading_double(header[7], weight) || !std::isfinite(weight) ||
+                        std::abs(weight - kv.wk[ik]) > 5e-6 * std::abs(kv.wk[ik]))
+                    {
+                        ofs_running << " k-point weight mismatch in density matrix file " << fn << std::endl;
+                        read_success = false;
+                        break;
+                    }
                     if (nlocal_file != nlocal || nrow_file != nlocal || ncol_file != nlocal)
                     {
                         ofs_running << " Basis size mismatch in density matrix file " << fn << ": file says "
@@ -632,18 +641,19 @@ void ModuleIO::write_dmk(const std::vector<std::vector<T>>& dmk,
                 ofs << " " << kv.get_nkstot_nospin() << " # total k points " << std::endl;
                 ofs << " " << kv.get_nkstot() << " # total k points after symmetrized (if open) " << std::endl;
                 ofs << " " << ik+1 << " # k-point index " << std::endl;
+                const std::streamsize header_precision = ofs.precision();
+                if (precision > header_precision)
+                {
+                    ofs.precision(precision);
+                }
                 ofs << " " << kv.kvec_c[ik].x << " " << kv.kvec_c[ik].y << " " << kv.kvec_c[ik].z
                     << " # k point coordinate (Cartesian) " << std::endl;
                 ofs << " " << kv.kvec_d[ik].x << " " << kv.kvec_d[ik].y << " " << kv.kvec_d[ik].z
                     << " # k point coordinate (direct) " << std::endl;
                 ofs << " " << kv.wk[ik] << " # weight of this k point" << std::endl;
+                ofs.precision(header_precision);
                 ofs << " " << efs[ispin] << " # Fermi energy in Ry " << std::endl;
-                // State the element convention in the file itself: dm_from_psi
-                // builds DM = sum_n w_n conj(c_n) c_n^T (conj on the first
-                // index), i.e. the complex conjugate of the physical one-body
-                // density matrix. This line lives inside the header block so
-                // read_data_line (which skips '#' lines) absorbs it.
-                ofs << "# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j" << std::endl;
+                ofs << "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)" << std::endl;
                 ofs << " " << nlocal << " # number of localized basis " << std::endl;
                 ofs << " " << nlocal << " " << nlocal << " # size of this matrix " << std::endl;
                 ofs << std::endl;

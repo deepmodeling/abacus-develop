@@ -13,6 +13,9 @@ add_library(
   ekinetic_dh.cpp
   nonlocal.cpp
   tb09_augmentation.cpp
+  tb09_augmentation_mixing.cpp
+  tb09_augmentation_projection.cpp
+  tb09_radial_data.cpp
   tb09_sphere.cpp
   tb09_spin_sphere_correction.cpp
   tb09_spin_projectors.cpp

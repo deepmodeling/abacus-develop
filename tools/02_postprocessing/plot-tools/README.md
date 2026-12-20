@@ -2,7 +2,7 @@
  * @Date: 2021-08-21 21:58:06
  * @LastEditors: jiyuyang
  * @LastEditTime: 2022-01-03 17:21:08
- * @Mail: jiyuyang@mail.ustc.edu.cn, 1041176461@qq.com
+ * @Mail: jiyuyang@mail.ustc.edu.cn
 -->
 
 # Plotting tool for ABACUS

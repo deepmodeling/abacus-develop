@@ -124,6 +124,7 @@ add_library(
   io_input OBJECT
   module_parameter/read_inp_sys.cpp
   module_parameter/read_inp_estruc.cpp
+  module_parameter/read_inp_xc.cpp
   module_parameter/read_inp_relax.cpp
   module_parameter/read_input_item_md.cpp
   module_parameter/read_inp_ofdft.cpp
@@ -141,6 +142,7 @@ add_library(
   ../source_lcao/module_dftu/dftu_dc_check.cpp
   module_parameter/read_inp_other.cpp
   module_parameter/read_inp_out.cpp
+  module_parameter/read_inp_band_energy.cpp
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
   module_parameter/input_domain.cpp

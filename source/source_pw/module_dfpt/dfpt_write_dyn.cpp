@@ -36,7 +36,7 @@ namespace ModuleDFPT
 /// where AMU_RY = AMU_AU / 2 = 911.444... (constants.f90 line 57)
 static double amu_to_ry(double mass_amu) { return mass_amu * 911.4442431045; }
 
-void DFPT_Write_Dyn(
+bool DFPT_Write_Dyn(
     const UnitCell &ucell,
     const DFPT_PW_Data &data,
     int nq,
@@ -52,7 +52,7 @@ void DFPT_Write_Dyn(
     if (my_rank != 0)
     {
         ModuleBase::timer::end("ModuleDFPT", "DFPT_Write_Dyn");
-        return;
+        return true;
     }
 
     const int nat = ucell.nat;
@@ -62,9 +62,11 @@ void DFPT_Write_Dyn(
     for (int q = 0; q < nq; ++q)
     {
         const ModuleBase::ComplexMatrix dm = data.has_dynmat_raw(q) ? data.get_dynmat_raw(q) : data.get_dynmat(q);
-        if (dm.nr != nat3)
+        if (dm.nr != nat3 || dm.nc != nat3)
         {
-            continue;
+            ModuleBase::WARNING("DFPT_Write_Dyn", "missing complete dynamical matrix");
+            ModuleBase::timer::end("ModuleDFPT", "DFPT_Write_Dyn");
+            return false;
         }
 
         std::ostringstream name;
@@ -72,11 +74,12 @@ void DFPT_Write_Dyn(
         std::ofstream out(name.str());
         if (!out.is_open())
         {
-            // report the full failed path and skip this q
+            // Report the failure; a caller must not commit this output set.
             std::ostringstream err;
-            err << "DFPT_Write_Dyn: cannot open " << name.str() << " for writing; skipping q=" << q;
+            err << "DFPT_Write_Dyn: cannot open " << name.str() << " for writing; q=" << q;
             ModuleBase::WARNING("DFPT_Write_Dyn", err.str());
-            continue;
+            ModuleBase::timer::end("ModuleDFPT", "DFPT_Write_Dyn");
+            return false;
         }
         out << std::setprecision(10) << std::scientific;
 
@@ -210,24 +213,19 @@ void DFPT_Write_Dyn(
             std::ostringstream err;
             err << "DFPT_Write_Dyn: write error on " << name.str();
             ModuleBase::WARNING("DFPT_Write_Dyn", err.str());
+            ModuleBase::timer::end("ModuleDFPT", "DFPT_Write_Dyn");
+            return false;
         }
-        else
+        std::ostringstream ok;
+        ok << "DFPT_Write_Dyn: wrote " << name.str() << std::endl;
+        if (running_log != nullptr)
         {
-            // log the created file path (AGENTS rule 16): the running log
-            // receives the record through the explicit running_log
-            // dependency (serial runs open a separate running log stream
-            // in global_file.cpp, so stdout alone does not reach it);
-            // stdout keeps a terminal echo
-            std::ostringstream ok;
-            ok << "DFPT_Write_Dyn: wrote " << name.str() << std::endl;
-            if (running_log != nullptr)
-            {
-                (*running_log) << " " << ok.str();
-            }
-            std::cout << " " << ok.str();
+            (*running_log) << " " << ok.str();
         }
+        std::cout << " " << ok.str();
     }
     ModuleBase::timer::end("ModuleDFPT", "DFPT_Write_Dyn");
+    return true;
 }
 
 } // namespace ModuleDFPT

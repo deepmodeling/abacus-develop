@@ -17,51 +17,25 @@ namespace hamilt
 // the GPU with kernels and cuFFT. Instantiated for std::complex<float> and
 // std::complex<double>.
 
-// out[n*nrxx + i] = nk_real_all[n*nrxx + i] * conj(mq_real[i]) / omega
-template <typename T, typename Device>
-void exx_batch_density_real(
-    const int nbands,
-    const int nrxx,
-    const T *nk_real_all,
-    const T *mq_real,
-    const double omega,
-    T *out);
-
-// pw[n*npw + ig] = box[n*nxyz + box_map[ig]] / nxyz   (real -> recip, gather)
-template <typename T, typename Device>
-void exx_batch_gather_pw(
-    const int nbands,
+//! Scatter the Coulomb kernel once per (k, q), including forward FFT normalization.
+template <typename Real, typename Device>
+void exx_expand_pot(
     const int npw,
-    const int nxyz,
-    const int *box_map,
-    const T *box,
-    T *pw);
-
-// pw[n*npw + ig] *= pot[ig]
-template <typename T, typename Real, typename Device>
-void exx_batch_mul_pot(
-    const int nbands,
-    const int npw,
+    const int *map,
     const Real *pot,
-    T *pw);
+    const Real scale,
+    Real *box);
 
-// box[n*nxyz + box_map[ig]] = pw[n*npw + ig]   (recip -> real, scatter; box pre-zeroed)
-template <typename T, typename Device>
-void exx_batch_scatter_pw(
-    const int nbands,
+//! Apply a sparse kernel on the CPU using one band of compact scratch space.
+template <typename T>
+void exx_compact_pot(
+    const int count,
+    const int grid,
     const int npw,
-    const int nxyz,
-    const int *box_map,
-    const T *pw,
+    const int *map,
+    const typename T::value_type *pot,
+    T *scratch,
     T *box);
-
-// data[n*nrxx + i] *= mq_real[i]
-template <typename T, typename Device>
-void exx_batch_mul_real(
-    const int nbands,
-    const int nrxx,
-    const T *mq_real,
-    T *data);
 
 // out[n*out_stride + ig] += factor / nxyz * box[n*nxyz + box_map[ig]]   (real -> recip, gather + accumulate)
 template <typename T, typename Real, typename Device>

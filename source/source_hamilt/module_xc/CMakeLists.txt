@@ -20,6 +20,7 @@ add_library(
   libxc_setup.cpp
   libxc_tools.cpp
   libxc_pot.cpp
+  libxc_mgga_pot.cpp
   libxc_lda_wrap.cpp
   libxc_gga_wrap.cpp
   libxc_mgga_wrap.cpp

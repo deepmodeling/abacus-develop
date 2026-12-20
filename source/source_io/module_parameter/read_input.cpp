@@ -1,6 +1,5 @@
 #include "read_input.h"
 #include "availability_validator.h"
-#include "tb09_augmentation_mode.h"
 #ifdef __MPI
 #include "source_base/parallel_common.h"
 #endif
@@ -338,23 +337,15 @@ void ReadInput::create_directory(const Parameter& param)
     {
         out_wfc_dir = true;
     }
+    const bool out_deepks_dir = param.input.deepks_out_freq_elec > 0 || param.input.deepks_out_freq_exx > 0;
     // NOTE: "make_dir_out" must be called by all processes!!!
     //       Maybe it is not good, because only rank 0 can create the directory.
-    ModuleBase::Global_File::make_dir_out(param.input.suffix,
-                                          param.input.calculation,
-                                          out_dir,
-                                          out_wfc_dir,
-                                          this->rank,
-                                          param.input.mdp.md_restart,
-                                          param.input.out_alllog,
-                                          param.globalv.global_out_dir,
-                                          param.globalv.global_matrix_dir,
-                                          param.globalv.global_wfc_dir,
-                                          param.globalv.global_mlkedf_descriptor_dir,
-                                          param.globalv.global_deepks_label_elec_dir,
-                                          param.globalv.log_file,
-                                          param.input.of_ml_gene_data,
-                                          param.input.deepks_out_freq_elec > 0); // xiaohui add 2013-09-01
+    ModuleBase::Global_File::make_dir_out(
+        param.input.suffix, param.input.calculation, out_dir, out_wfc_dir, this->rank, param.input.mdp.md_restart,
+        param.input.out_alllog, param.globalv.global_out_dir, param.globalv.global_matrix_dir,
+        param.globalv.global_wfc_dir, param.globalv.global_mlkedf_descriptor_dir,
+        param.globalv.global_deepks_label_elec_dir, param.globalv.log_file, param.input.of_ml_gene_data,
+        out_deepks_dir); // xiaohui add 2013-09-01
 
     if (this->rank == 0 && param.input.calculation == "md" && param.mdp.md_restart
         && !param.globalv.global_in_stru.empty())
@@ -501,15 +492,16 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos, out_mat_xc, out_mat_p and out_mat_exx take one or two tokens.
-    // Their vector domains skip the whole-token validation of the scalar
-    // readers, so check that every supplied token is a complete value before
-    // any read hook runs.
+    // out_dos, out_mat_xc, out_mat_p, out_mat_exx, and out_stru take one or two
+    // tokens. Their vector domains skip the whole-token validation of the scalar
+    // readers, so check that every supplied token is a complete value before any
+    // read hook runs.
     for (const ModuleIO::Input_Item* item : this->readvalue_items)
     {
         const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p"
             || item->label == "out_mat_exx";
-        if (!starts_with_boolean && item->label != "out_dos")
+        const bool is_out_stru = item->label == "out_stru";
+        if (!starts_with_boolean && item->label != "out_dos" && !is_out_stru)
         {
             continue;
         }
@@ -517,7 +509,9 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (valid)
         {
             valid = starts_with_boolean ? is_boolean_token(item->str_values[0])
-                                        : is_integer_token(item->str_values[0]);
+                                        : (is_out_stru
+                                               ? is_boolean_token(item->str_values[0]) || is_integer_token(item->str_values[0])
+                                               : is_integer_token(item->str_values[0]));
         }
         if (valid && item->str_values.size() == 2)
         {
@@ -525,9 +519,23 @@ std::string ReadInput::prepare_input(Parameter& param)
         }
         if (!valid)
         {
-            errors += input_diagnostic(item->label, longstring(item->str_values), "supplied",
-                                       starts_with_boolean ? "Expected a Boolean and an optional Integer."
-                                                           : "Expected one Integer and an optional precision Integer.");
+            std::string expected_format_text;
+            if (starts_with_boolean)
+            {
+                expected_format_text = "Expected a Boolean and an optional Integer.";
+            }
+            else if (is_out_stru)
+            {
+                expected_format_text = "Expected 0, 1, 2 (or a Boolean) and an optional nonnegative Integer.";
+            }
+            else
+            {
+                expected_format_text = "Expected one Integer and an optional precision Integer.";
+            }
+            const std::string expected_format = expected_format_text;
+            const std::string diagnostic
+                = input_diagnostic(item->label, longstring(item->str_values), "supplied", expected_format);
+            errors += diagnostic;
         }
     }
 
@@ -600,22 +608,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     this->normalize_td_output_frequency(param);
     this->normalize_dm_output_options(param);
 
-    const Input_para& inp = param.input;
-    if (FmtCore::upper(inp.dft_functional) == "TB09")
-    {
-        if (inp.ks_solver == "pexsi" && inp.gamma_only && inp.nspin == 2)
-        {
-            errors += "TB09 does not support ks_solver pexsi with gamma_only 1 and nspin 2. "
-                      "Choose a diagonalization solver.\n";
-        }
-        if (TB09::has_one_center(inp.tb09_augmentation)
-            && (inp.out_mat_xc[0] || inp.out_eband || inp.out_mat_vxck[0] || inp.out_mat_xc2[0]))
-        {
-            errors += "One-center TB09 cannot export a complete XC matrix or band decomposition with "
-                      "out_mat_xc, out_eband, out_mat_vxck or out_mat_xc2. "
-                      "Use out_hsr to export the full Hamiltonian and overlap.\n";
-        }
-    }
+    errors += tb09_input_errors(param.input);
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
@@ -648,6 +641,10 @@ std::string ReadInput::prepare_input(Parameter& param)
     if (param.input.out_mat_tk[1] <= 0)
     {
         errors += "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.\n";
+    }
+    if (param.input.out_stru[1] < 0)
+    {
+        errors += "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0.\n";
     }
 
     snapshot_values();
@@ -791,34 +788,6 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     merge_alias("out_mat_vhk", "out_mat_h_vh", param.input.out_mat_vhk, param.input.out_mat_h_vh);
     merge_alias("out_mat_vxck", "out_mat_h_vxc", param.input.out_mat_vxck, param.input.out_mat_h_vxc);
     merge_alias("out_mat_exxk", "out_mat_h_exx", param.input.out_mat_exxk, param.input.out_mat_h_exx);
-}
-
-void ReadInput::normalize_out_eband_alias(Parameter& param)
-{
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    // out_eband_terms is the legacy spelling of out_eband. Accepting it keeps
-    // existing INPUT files working instead of aborting on an unknown keyword;
-    // the canonical out_eband wins when both are present.
-    const bool out_eband_is_read = item_is_read("out_eband");
-    const bool out_eband_terms_is_read = item_is_read("out_eband_terms");
-    if (out_eband_is_read)
-    {
-        if (out_eband_terms_is_read)
-        {
-            ModuleBase::WARNING("ReadInput", "both out_eband and out_eband_terms are set; out_eband takes precedence");
-        }
-    }
-    else if (out_eband_terms_is_read)
-    {
-        param.input.out_eband = param.input.out_eband_terms_compat;
-    }
 }
 
 void ReadInput::normalize_td_output_frequency(Parameter& param)

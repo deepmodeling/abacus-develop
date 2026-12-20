@@ -19,7 +19,7 @@ class Parallel_Grid
 
     void init(const int &ncx, const int &ncy, const int &ncz,
         const int &nczp, const int &nrxx, const int &nbz, const int &bz,
-        const int nprocgroup);
+        const int nprocgroup, const int kpar);
 
     /**
      * @brief Sum a distributed real-space grid across k-point pools.
@@ -28,8 +28,9 @@ class Parallel_Grid
      * pools, reconstructs a common global layout before the cross-pool sum.
      *
      * @param data Local real-space grid data ordered as [x][y][z].
+     * @param kpar Number of k-point pools.
      */
-    void reduce_across_pools(double* data) const;
+    void reduce_across_pools(double* data, const int kpar) const;
 
 #ifdef __MPI
     /// @brief  Broadcast data from root to all processors. The index order is [x][y][z].
@@ -56,7 +57,7 @@ class Parallel_Grid
                      const int& bz_in);
 
 #ifdef __MPI
-    void init_parallel(const int nprocgroup);
+    void init_parallel(const int nprocgroup, const int kpar);
 #endif
 
 #ifdef __MPI

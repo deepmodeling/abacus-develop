@@ -67,6 +67,12 @@ void XC_Functional::set_runtime_parameters(const XCFunctionalParameters &paramet
     runtime_parameters = parameters;
 }
 
+double XC_Functional::get_weight(const int id)
+{
+    const std::map<int, double>::const_iterator it = scaling_factor_xc.find(id);
+    return it != scaling_factor_xc.end() ? it->second : 1.0;
+}
+
 bool XC_Functional::is_tb09()
 {
 #ifdef __LIBXC
@@ -75,6 +81,11 @@ bool XC_Functional::is_tb09()
 #else
     return false;
 #endif
+}
+
+bool XC_Functional::has_kinetic_potential()
+{
+    return get_ked_flag() && !is_tb09();
 }
 
 void XC_Functional::set_xc_first_loop(const UnitCell &ucell)

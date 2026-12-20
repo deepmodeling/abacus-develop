@@ -7,7 +7,7 @@
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_cell/cell_tools.h"
-#include "source_estate/elecstate_pw.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_hamilt/hamilt_hs_adapter.h"

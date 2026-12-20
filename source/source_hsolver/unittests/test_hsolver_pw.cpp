@@ -1,45 +1,6 @@
-#include <gtest/gtest.h>
-#include <iostream>
-#include <sstream>
-#include <vector>
-
 #include "hsolver_pw_sup.h"
+#include "test_hsolver_pw_fixture.h"
 #include "hsolver_supplementary_mock.h"
-#include "source_hsolver/diag_comm_info.h"
-#include "source_base/parallel_global.h"
-#include "source_hsolver/hs_operator.h"
-#include "source_hsolver/hsolver_lcaopw.h"
-#include "source_hsolver/hsolver_pw.h"
-#include "source_hsolver/diago_params.h"
-#include "source_hsolver/diago_lobpcg.h"
-
-#include <algorithm>
-#include <complex>
-#include <cmath>
-#include <cstdlib>
-
-/// H = S = identity: the simplest operator the solvers can be handed
-template <typename T> class IdentityHSOperator : public hsolver::HSOperator<T, base_device::DEVICE_CPU>
-{
-  public:
-    void update_k(const int ik) override {}
-    void hpsi(
-        const T *x,
-        T *hx,
-        const int ld,
-        const int nvec) const override
-    {
-        std::copy(x, x + static_cast<size_t>(ld) * nvec, hx);
-    }
-    void spsi(
-        const T *x,
-        T *sx,
-        const int ld,
-        const int nvec) const override
-    {
-        std::copy(x, x + static_cast<size_t>(ld) * nvec, sx);
-    }
-};
 
 // Mock implementations for the template functions causing linking errors
 namespace ModulePW
@@ -186,254 +147,6 @@ template void diago_hs_para<std::complex<float>>(
 
 } // namespace hsolver
 
-class TestHSolverPW : public ::testing::Test
-{
-  public:
-    void SetUp() override
-    {
-        // WARNING_QUIT is exercised after OpenMP/runtime state has been initialized
-        // by earlier tests; re-exec death tests avoid inheriting those threads.
-        ::testing::FLAGS_gtest_death_test_style = "threadsafe";
-    }
-
-    // HSolverPW declares this fixture a friend, but a TEST_F body lives in a
-    // class derived from it and friendship is not inherited, so the call into
-    // the protected hamiltSolvePsiK() is routed through here.
-    template <typename T, typename Device>
-    static void hamiltSolvePsiK(
-        hsolver::HSolverPW<T, Device> &hs,
-        const hsolver::HSOperator<T, Device> &op,
-        psi::Psi<T, Device> &ps,
-        std::vector<typename GetTypeReal<T>::type> &pre,
-        typename GetTypeReal<T>::type *eig,
-        const int ntry)
-    {
-        hs.hamiltSolvePsiK(
-            op,
-            ps,
-            pre,
-            eig,
-            ntry);
-    }
-
-    ModulePW::PW_Basis_K pwbk;
-    using Assist = hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_CPU>;
-    hsolver::HSolverPW<std::complex<float>, base_device::DEVICE_CPU> hs_f{
-        &pwbk, "scf", "pw", "cg", false, 1, Assist::SCF_ITER, Assist::PW_DIAG_NMAX,
-        Assist::PW_DIAG_THR, Assist::need_subspace, 0, false, 4, "hard", 0, 0};
-    hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_CPU> hs_d{
-        &pwbk, "scf", "pw", "cg", false, 1, Assist::SCF_ITER, Assist::PW_DIAG_NMAX,
-        Assist::PW_DIAG_THR, Assist::need_subspace, 0, false, 4, "hard", 0, 0};
-
-    IdentityHSOperator<std::complex<double>> hamilt_test_d;
-    IdentityHSOperator<std::complex<float>> hamilt_test_f;
-
-    psi::Psi<std::complex<double>> psi_test_cd;
-    psi::Psi<std::complex<float>> psi_test_cf;
-
-    elecstate::ElecState elecstate_test;
-
-    std::string method_test = "cg";
-
-    std::vector<float> ekb_f;
-
-    std::ofstream temp_ofs;
-
-    void run_lobpcg_entry(const int dim, const int block, const int backend)
-    {
-        std::cout.rdbuf(std::cerr.rdbuf());
-        int size = 1;
-        int threads = 1;
-        int rank = 0;
-        Parallel_Global::read_pal_param(0, nullptr, size, threads, rank);
-        const hsolver::diag_comm_info comm(MPI_COMM_SELF, 0, 1);
-        const hsolver::LobpcgBasisLayout layout = {dim, 1};
-        std::vector<double> prec(dim, 1);
-        std::vector<double> values(4);
-        std::vector<std::complex<double>> x(dim * 4, 0);
-        for (int i = 0; i < 4; ++i) { x[i + i * dim] = 1; }
-        hsolver::dense::ParallelDenseEigensolver parallel;
-        hsolver::dense::GpuDenseEigensolver gpu;
-        hsolver::DiagoLOBPCG<std::complex<double>> solver(
-            prec.data(), 4, dim, block, layout, comm, backend, 0, false,
-            hsolver::LobpcgLocking::Hard, parallel, gpu);
-        solver.diag(hamilt_test_d, x.data(), dim, values.data(), 1e-8, 50, {});
-    }
-
-    void run_lobpcg_case(const std::string& calculation, const bool dependent)
-    {
-        std::cout.rdbuf(std::cerr.rdbuf());
-#ifdef __MPI
-        int size = 1;
-        int threads = 1;
-        int rank = 0;
-        Parallel_Global::read_pal_param(0, nullptr, size, threads, rank);
-        POOL_WORLD = MPI_COMM_SELF;
-#endif
-        using C = std::complex<double>;
-        class DiagonalOperator : public IdentityHSOperator<C>
-        {
-          public:
-            void hpsi(const C* x, C* hx, const int ld, const int count) const override
-            {
-                for (int j = 0; j < count; ++j)
-                {
-                    for (int i = 0; i < ld; ++i) { hx[i + j * ld] = double(i + 1) * x[i + j * ld]; }
-                }
-            }
-        } diagonal;
-        psi::Psi<C> ps;
-        ps.resize(1, 4, 40);
-        for (int j = 0; j < 4; ++j)
-        {
-            for (int i = 0; i < 40; ++i)
-            {
-                ps.get_pointer()[i + j * 40] = dependent ? C(.3, .1) : C(std::sin(.17 * (i + 1) * (j + 2)), .1);
-            }
-        }
-        std::vector<double> prec(40, 1);
-        std::vector<double> eig(4);
-        const hsolver::HSOperator<C>& op = dependent ? hamilt_test_d : diagonal;
-        hsolver::HSolverPW<C> solver(&pwbk, calculation, "pw", "lobpcg", false,
-                                    1, 1, 1, 1e-12, false, 4, false, 4, "hard", 0, 0);
-        hamiltSolvePsiK(solver, op, ps, prec, eig.data(), 1);
-        std::exit(0);
-    }
-
-};
-
-// TEST_F(TestHSolverPW, solve) {
-//     // initial memory and data
-//     elecstate_test.ekb.create(1, 2);
-//     elecstate_test.pot = new elecstate::Potential;
-//     this->ekb_f.resize(2);
-//     psi_test_cf.resize(1, 2, 3);
-//     psi_test_cd.resize(1, 2, 3);
-//     const double nelec = 1.0;
-
-//     // check solve()
-//     EXPECT_EQ(this->hs_f.initialed_psi, false);
-//     EXPECT_EQ(this->hs_d.initialed_psi, false);
-
-//     this->hs_f.solve(&hamilt_test_f,
-//                      psi_test_cf,
-//                      &elecstate_test,
-//                      elecstate_test.ekb.c,
-
-//                      0,
-//                      1,
-
-//                      true);
-//     // EXPECT_EQ(this->hs_f.initialed_psi, true);
-//     for (int i = 0; i < psi_test_cf.size(); i++) {
-//         EXPECT_DOUBLE_EQ(psi_test_cf.get_pointer()[i].real(), i + 3);
-//     }
-//     EXPECT_DOUBLE_EQ(elecstate_test.ekb.c[0], 4.0);
-//     EXPECT_DOUBLE_EQ(elecstate_test.ekb.c[1], 7.0);
-//     EXPECT_DOUBLE_EQ(hsolver::DiagoIterAssist<std::complex<float>>::avg_iter,
-//                      0.0);
-
-//     this->hs_d.solve(&hamilt_test_d,
-//                      psi_test_cd,
-//                      &elecstate_test,
-//                      elecstate_test.ekb.c,
-
-//                      0,
-//                      1,
-
-//                      true);
-
-//     // EXPECT_EQ(this->hs_d.initialed_psi, true);
-//     EXPECT_DOUBLE_EQ(hsolver::DiagoIterAssist<std::complex<double>>::avg_iter,
-//                      0.0);
-//     for (int i = 0; i < psi_test_cd.size(); i++) {
-//         EXPECT_DOUBLE_EQ(psi_test_cd.get_pointer()[i].real(), i + 3);
-//     }
-//     EXPECT_DOUBLE_EQ(elecstate_test.ekb.c[0], 4.0);
-//     EXPECT_DOUBLE_EQ(elecstate_test.ekb.c[1], 7.0);
-
-//     // // check hamiltSolvePsiK()
-//     // this->hs_f.hamiltSolvePsiK(&hamilt_test_f, psi_test_cf, this->hs_f.precondition, ekb_f.data());
-//     // this->hs_d.hamiltSolvePsiK(&hamilt_test_d,
-//     //                            psi_test_cd,
-//     //                            this->hs_f.precondition,
-//     //                            elecstate_test.ekb.c);
-//     // for (int i = 0; i < psi_test_cf.size(); i++) {
-//     //     EXPECT_DOUBLE_EQ(psi_test_cf.get_pointer()[i].real(), i + 4);
-//     // }
-//     // for (int i = 0; i < psi_test_cd.size(); i++) {
-//     //     EXPECT_DOUBLE_EQ(psi_test_cf.get_pointer()[i].real(), i + 4);
-//     // }
-//     // EXPECT_DOUBLE_EQ(ekb_f[0], 5.0);
-//     // EXPECT_DOUBLE_EQ(elecstate_test.ekb.c[0], 5.0);
-//     // EXPECT_DOUBLE_EQ(ekb_f[1], 8.0);
-//     // EXPECT_DOUBLE_EQ(elecstate_test.ekb.c[1], 8.0);
-
-//     // // check endDiagH()
-//     // this->hs_f.initialed_psi = true;
-//     // this->hs_d.initialed_psi = true;
-//     // this->hs_f.endDiagh();
-//     // this->hs_d.endDiagh();
-//     // // will change state of initialed_psi in endDiagh
-//     // EXPECT_EQ(this->hs_f.initialed_psi, true);
-//     // EXPECT_EQ(this->hs_d.initialed_psi, true);
-
-//     // // check updatePsiK()
-//     // // skip initializing Psi, Psi will not change
-//     // this->hs_f.updatePsiK(&hamilt_test_f, psi_test_cf, 0);
-//     // this->hs_d.updatePsiK(&hamilt_test_d, psi_test_cd, 0);
-//     // for (int i = 0; i < psi_test_cf.size(); i++) {
-//     //     EXPECT_DOUBLE_EQ(psi_test_cf.get_pointer()[i].real(), i + 4);
-//     // }
-//     // for (int i = 0; i < psi_test_cd.size(); i++) {
-//     //     EXPECT_DOUBLE_EQ(psi_test_cd.get_pointer()[i].real(), i + 4);
-//     // }
-//     // // check update_precondition()
-//     // this->hs_f.update_precondition(this->hs_f.precondition,
-//     //                                0,
-//     //                                psi_test_cf.get_nbasis());
-//     // this->hs_d.update_precondition(this->hs_d.precondition,
-//     //                                0,
-//     //                                psi_test_cd.get_nbasis());
-//     // EXPECT_NEAR(this->hs_f.precondition[0], 2.414213657, 1e-8);
-//     // EXPECT_NEAR(this->hs_f.precondition[1], 3.618033886, 1e-8);
-//     // EXPECT_NEAR(this->hs_f.precondition[2], 6.236067772, 1e-8);
-//     // EXPECT_NEAR(this->hs_d.precondition[0], 2.414213562, 1e-8);
-//     // EXPECT_NEAR(this->hs_d.precondition[1], 3.618033989, 1e-8);
-//     // EXPECT_NEAR(this->hs_d.precondition[2], 6.236067977, 1e-8);
-
-//     // // check diago_ethr
-//     // init_chg = "atomic";
-//     // diag_thr = 1e-7;
-//     // calculation = "scf";
-//     // float test_diagethr = hs_f.set_diagethr(hs_f.diag_ethr, 0, 1, 1.0);
-//     // EXPECT_NEAR(hs_f.diag_ethr, 0.01, 1.0e-7);
-//     // EXPECT_NEAR(test_diagethr, 0.01, 1.0e-7);
-//     // calculation = "md";
-//     // init_chg = "file";
-//     // test_diagethr = hs_f.set_diagethr(hs_f.diag_ethr, 0, 1, 1.0);
-//     // EXPECT_NEAR(test_diagethr, 1e-5, 1.0e-7);
-//     // test_diagethr = hs_f.set_diagethr(hs_f.diag_ethr, 0, 2, 1.0);
-//     // EXPECT_NEAR(test_diagethr, 0.01, 1.0e-7);
-//     // test_diagethr = hs_f.set_diagethr(hs_f.diag_ethr, 0, 3, 1.0e-3);
-//     // EXPECT_NEAR(test_diagethr, 0.0001, 1.0e-7);
-
-//     // init_chg = "atomic";
-//     // diag_thr = 1e-7;
-//     // calculation = "scf";
-//     // double test_diagethr_d = hs_d.set_diagethr(hs_d.diag_ethr, 0, 1, 1.0);
-//     // EXPECT_EQ(hs_d.diag_ethr, 0.01);
-//     // EXPECT_EQ(test_diagethr_d, 0.01);
-//     // calculation = "md";
-//     // init_chg = "file";
-//     // test_diagethr_d = hs_d.set_diagethr(hs_d.diag_ethr, 0, 1, 1.0);
-//     // EXPECT_EQ(test_diagethr_d, 1e-5);
-//     // test_diagethr_d = hs_d.set_diagethr(hs_d.diag_ethr, 0, 2, 1.0);
-//     // EXPECT_EQ(test_diagethr_d, 0.01);
-//     // test_diagethr_d = hs_d.set_diagethr(hs_d.diag_ethr, 0, 3, 1.0e-3);
-//     // EXPECT_EQ(test_diagethr_d, 0.0001);
-// }
-
 TEST_F(TestHSolverPW, SolveLcaoInPW)
 {
     pwbk.nks = 1;
@@ -493,32 +206,17 @@ TEST_F(TestHSolverPW, SolveLcaoInPW)
     elecstate_test.ekb.c[0] = 1.0;
     elecstate_test.ekb.c[1] = 2.0;
 
-    hsolver::HSolverLIP<std::complex<float>> hs_f_lip = hsolver::HSolverLIP<std::complex<float>>(
-        &pwbk,
-        false,
-        "pw",
-        "scf",
-        elecstate_test.ekb.nc);
-    hsolver::HSolverLIP<std::complex<double>> hs_d_lip = hsolver::HSolverLIP<std::complex<double>>(
-        &pwbk,
-        false,
-        "pw",
-        "scf",
-        elecstate_test.ekb.nc);
+    hsolver::HSolverLIP<std::complex<float>> hs_f_lip =
+        hsolver::HSolverLIP<std::complex<float>>(&pwbk, false, "pw", "scf", elecstate_test.ekb.nc);
+    hsolver::HSolverLIP<std::complex<double>> hs_d_lip =
+        hsolver::HSolverLIP<std::complex<double>>(&pwbk, false, "pw", "scf", elecstate_test.ekb.nc);
 #ifdef __MPI
     const hsolver::diag_comm_info diag_comm(MPI_COMM_SELF, 0, 1);
 #else
     const hsolver::diag_comm_info diag_comm(0, 1);
 #endif
     std::ostringstream log;
-    hs_f_lip.solve(
-        hamilt_test_f,
-        psi_test_cf,
-        &elecstate_test,
-        transform_test_cf,
-        diag_comm,
-        log,
-        true);
+    hs_f_lip.solve(hamilt_test_f, psi_test_cf, &elecstate_test, transform_test_cf, diag_comm, log, true);
     EXPECT_NE(log.str().find("Average iterative diagonalization steps"), std::string::npos);
     EXPECT_DOUBLE_EQ(hsolver::DiagoIterAssist<std::complex<float>>::avg_iter, 0.0);
     check_orthonormal(psi_test_cf, 1e-5);
@@ -527,14 +225,7 @@ TEST_F(TestHSolverPW, SolveLcaoInPW)
 
     elecstate_test.ekb.c[0] = 1.0;
     elecstate_test.ekb.c[1] = 2.0;
-    hs_d_lip.solve(
-        hamilt_test_d,
-        psi_test_cd,
-        &elecstate_test,
-        transform_test_cd,
-        diag_comm,
-        log,
-        true);
+    hs_d_lip.solve(hamilt_test_d, psi_test_cd, &elecstate_test, transform_test_cd, diag_comm, log, true);
     EXPECT_DOUBLE_EQ(hsolver::DiagoIterAssist<std::complex<double>>::avg_iter, 0.0);
     check_orthonormal(psi_test_cd, 1e-10);
     EXPECT_NEAR(elecstate_test.ekb.c[0], 1.0, 1e-10);
@@ -549,46 +240,72 @@ TEST_F(TestHSolverPW, NpwxLessThanNbandsDeath)
     psi_test_cd.resize(1, 5, 3);
     std::vector<double> precond(3, 0.0);
     std::vector<double> eigenvalues(5, 0.0);
+    std::ostringstream log;
     // Expect death from WARNING_QUIT due to npwx < nbands
     EXPECT_EXIT(
-        hamiltSolvePsiK(
-            hs_d,
-            hamilt_test_d,
-            psi_test_cd,
-            precond,
-            eigenvalues.data(),
-            1),
-        ::testing::ExitedWithCode(1), ".*");
+        hamiltSolvePsiK(hs_d, hamilt_test_d, psi_test_cd, precond, eigenvalues.data(), 1), ::testing::ExitedWithCode(1),
+        ".*");
+}
+
+TEST_F(TestHSolverPW, PPCGStopsWhenIterationBudgetIsExhausted)
+{
+    for (const char *calculation : {"scf", "nscf"})
+    {
+        SCOPED_TRACE(calculation);
+        EXPECT_EXIT(run_ppcg_failure(calculation), ::testing::ExitedWithCode(1), "PPCG did not converge");
+    }
+}
+
+TEST_F(TestHSolverPW, PPCGConvergesForScfAndNscf)
+{
+    for (const char *calculation : {"scf", "nscf"})
+    {
+        for (const bool generalized : {false, true})
+        {
+            SCOPED_TRACE(calculation);
+            SCOPED_TRACE(generalized);
+            const std::vector<double> eigenvalues = run_ppcg_dispatch(calculation, false, 50, generalized);
+            EXPECT_NEAR(eigenvalues[0], 1.0, 1.0e-12);
+            EXPECT_NEAR(eigenvalues[1], 2.0, 1.0e-12);
+        }
+    }
+}
+
+TEST_F(TestHSolverPW, PPCGAcceptsExactNscfEigenvectors)
+{
+    const std::vector<double> eigenvalues = run_ppcg_dispatch("nscf", true, 0, false);
+    EXPECT_NEAR(eigenvalues[0], 1.0, 1.0e-12);
+    EXPECT_NEAR(eigenvalues[1], 2.0, 1.0e-12);
 }
 
 TEST_F(TestHSolverPW, LobpcgBlockMustContainRequestedBands)
 {
-    EXPECT_EXIT(run_lobpcg_entry(40, 3, 0), testing::ExitedWithCode(1),
-                "LOBPCG block must contain all requested bands");
+    EXPECT_EXIT(
+        run_lobpcg_entry(40, 3, 0), testing::ExitedWithCode(1), "LOBPCG block must contain all requested bands");
 }
 
 TEST_F(TestHSolverPW, LobpcgNeedsFullRankSearchSpace)
 {
-    EXPECT_EXIT(run_lobpcg_entry(8, 4, 0), testing::ExitedWithCode(1),
-                "The requested bands cannot form a full-rank LOBPCG space");
+    EXPECT_EXIT(
+        run_lobpcg_entry(8, 4, 0), testing::ExitedWithCode(1),
+        "The requested bands cannot form a full-rank LOBPCG space");
 }
 
 TEST_F(TestHSolverPW, LobpcgRejectsUnsupportedBackend)
 {
-    EXPECT_EXIT(run_lobpcg_entry(40, 4, 1), testing::ExitedWithCode(1),
-                "LOBPCG supports diag_subspace=0 or 2");
+    EXPECT_EXIT(run_lobpcg_entry(40, 4, 1), testing::ExitedWithCode(1), "LOBPCG supports diag_subspace=0 or 2");
 }
 
 // Exercise the actual caller: NSCF budget exhaustion and a failed initial GV.
 TEST_F(TestHSolverPW, LobpcgNscfBudgetReportsError)
 {
-    EXPECT_EXIT(run_lobpcg_case("nscf", false), ::testing::ExitedWithCode(1),
-                "LOBPCG iteration budget exhausted in NSCF");
+    EXPECT_EXIT(
+        run_lobpcg_case("nscf", false), ::testing::ExitedWithCode(1), "LOBPCG iteration budget exhausted in NSCF");
 }
 
 TEST_F(TestHSolverPW, LobpcgBudgetContinuesOuterLoops)
 {
-    for (const char* calculation : {"scf", "relax", "cell-relax", "md"})
+    for (const char *calculation : {"scf", "relax", "cell-relax", "md"})
     {
         EXPECT_EXIT(run_lobpcg_case(calculation, false), ::testing::ExitedWithCode(0), ".*");
     }
@@ -604,10 +321,10 @@ TEST_F(TestHSolverPW, PwUsesInputIterationBudget)
     Input_para input;
     input.pw_diag_nmax = 37;
     const int previous = Assist::PW_DIAG_NMAX;
-    for (const char* calculation : {"scf", "nscf", "relax", "cell-relax", "md"})
+    for (const char *calculation : {"scf", "nscf", "relax", "cell-relax", "md"})
     {
         input.calculation = calculation;
-        for (const char* method : {"cg", "dav", "dav_subspace", "bpcg", "lobpcg"})
+        for (const char *method : {"cg", "dav", "dav_subspace", "bpcg", "ppcg", "lobpcg"})
         {
             input.ks_solver = method;
             Assist::PW_DIAG_NMAX = 30;
@@ -616,4 +333,97 @@ TEST_F(TestHSolverPW, PwUsesInputIterationBudget)
         }
     }
     Assist::PW_DIAG_NMAX = previous;
+}
+
+TEST_F(TestHSolverPW, SkipChargeUsppDispatchesVirtualCalBecsum)
+{
+    class SpyElecState : public elecstate::ElecState
+    {
+      public:
+        int becsum_double_calls = 0;
+        int becsum_float_calls = 0;
+        int rho_double_calls = 0;
+        int rho_float_calls = 0;
+
+        void cal_becsum(const psi::Psi<std::complex<double>> & /*psi*/) override { ++becsum_double_calls; }
+        void cal_becsum(const psi::Psi<std::complex<float>> & /*psi*/) override { ++becsum_float_calls; }
+        void psiToRho(const psi::Psi<std::complex<double>> & /*psi*/) override { ++rho_double_calls; }
+        void psiToRho(const psi::Psi<std::complex<float>> & /*psi*/) override { ++rho_float_calls; }
+    };
+
+    K_Vectors klist;
+    SpyElecState spy;
+    spy.ekb.create(1, 2);
+    spy.wg.create(1, 2);
+    spy.klist = &klist;
+    spy.skip_weights = true;
+    spy.pot = new elecstate::Potential;
+
+    // 1. HSolverPW::solve with nks = 0 exercises post-diagonalization dispatch
+    // without requiring k-point kinetic-energy tables.
+    pwbk.nks = 0;
+    psi_test_cd.resize(1, 2, 3);
+    std::ostringstream log_pw;
+    hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_CPU> hs_pw_uspp(
+        &pwbk, "nscf", "pw", "cg", true, 1, Assist::SCF_ITER, Assist::PW_DIAG_NMAX, Assist::PW_DIAG_THR,
+        Assist::need_subspace, 0, false, 4, 1, "hard", 0, 0);
+    hs_pw_uspp.solve(hamilt_test_d, psi_test_cd, &spy, spy.ekb.c, 0, 1, log_pw, true);
+    EXPECT_EQ(spy.becsum_double_calls, 1);
+    EXPECT_EQ(spy.rho_double_calls, 0);
+
+    hsolver::HSolverPW<std::complex<double>, base_device::DEVICE_CPU> hs_pw_ncpp(
+        &pwbk, "nscf", "pw", "cg", false, 1, Assist::SCF_ITER, Assist::PW_DIAG_NMAX, Assist::PW_DIAG_THR,
+        Assist::need_subspace, 0, false, 4, 1, "hard", 0, 0);
+    hs_pw_ncpp.solve(hamilt_test_d, psi_test_cd, &spy, spy.ekb.c, 0, 1, log_pw, true);
+    EXPECT_EQ(spy.becsum_double_calls, 1);
+    EXPECT_EQ(spy.rho_double_calls, 0);
+
+    hs_pw_ncpp.solve(hamilt_test_d, psi_test_cd, &spy, spy.ekb.c, 0, 1, log_pw, false);
+    EXPECT_EQ(spy.becsum_double_calls, 1);
+    EXPECT_EQ(spy.rho_double_calls, 1);
+
+    // 2. HSolverLIP::solve with use_uspp=true and skip_charge=true dispatches cal_becsum.
+    pwbk.nks = 1;
+    psi_test_cf.resize(1, 2, 3);
+    psi::Psi<std::complex<float>> transform_cf;
+    transform_cf.resize(1, 3, 3);
+    for (int iband = 0; iband < transform_cf.get_nbands(); ++iband)
+    {
+        for (int ibasis = 0; ibasis < transform_cf.get_nbasis(); ++ibasis)
+        {
+            const float diag_shift = (iband == ibasis) ? 10.0f : 0.0f;
+            const float value = static_cast<float>(iband * transform_cf.get_nbasis() + ibasis + 1) + diag_shift;
+            transform_cf.get_pointer()[iband * transform_cf.get_nbasis() + ibasis] = std::complex<float>(value, 0.0f);
+        }
+    }
+#ifdef __MPI
+    const hsolver::diag_comm_info diag_comm(MPI_COMM_SELF, 0, 1);
+#else
+    const hsolver::diag_comm_info diag_comm(0, 1);
+#endif
+    std::ostringstream log_lip;
+    hsolver::HSolverLIP<std::complex<float>> hs_lip_uspp(&pwbk, true, "pw", "nscf", spy.ekb.nc);
+    hs_lip_uspp.solve(hamilt_test_f, psi_test_cf, &spy, transform_cf, diag_comm, log_lip, true);
+    EXPECT_EQ(spy.becsum_float_calls, 1);
+    EXPECT_EQ(spy.rho_float_calls, 0);
+}
+
+int main(int argc, char **argv)
+{
+    ::testing::InitGoogleTest(&argc, argv);
+#ifdef __MPI
+    int nproc = 1;
+    int myrank = 0;
+    setupmpi(argc, argv, nproc, myrank);
+    int nproc_in_pool = 1;
+    int kpar = nproc;
+    int mypool = 0;
+    int rank_in_pool = 0;
+    divide_pools(nproc, myrank, nproc_in_pool, kpar, mypool, rank_in_pool);
+#endif
+    const int result = RUN_ALL_TESTS();
+#ifdef __MPI
+    finishmpi();
+#endif
+    return result;
 }

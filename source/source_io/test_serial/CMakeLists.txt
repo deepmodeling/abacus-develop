@@ -7,6 +7,7 @@ add_library(
   io_input_serial OBJECT
   ../module_parameter/read_inp_sys.cpp
   ../module_parameter/read_inp_estruc.cpp
+  ../module_parameter/read_inp_xc.cpp
   ../module_parameter/read_inp_relax.cpp
   ../module_parameter/read_input_item_md.cpp
   ../module_parameter/read_inp_ofdft.cpp
@@ -23,6 +24,7 @@ add_library(
   ../../source_lcao/module_dftu/dftu_dc_check.cpp
   ../module_parameter/read_inp_other.cpp
   ../module_parameter/read_inp_out.cpp
+  ../module_parameter/read_inp_band_energy.cpp
   ../module_parameter/read_input.cpp
   ../module_parameter/read_set_globalv.cpp
   ../module_parameter/availability.cpp

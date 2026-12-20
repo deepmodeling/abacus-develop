@@ -124,6 +124,7 @@ addtest(
           ../xc_functional_ncgga_sf.cpp
           ../xc_ncgga_radial.cpp
           ../libxc_pot.cpp
+          ../libxc_mgga_pot.cpp
           ../libxc_tb09.cpp
           ../libxc_tools.cpp
           ../../../source_base/module_external/blas_connector_base.cpp
