@@ -26,13 +26,23 @@
 
 namespace hamilt
 {
+//! Treatment of the zero-momentum term in PW exchange.
+enum class Singularity
+{
+    Gygi,
+    Limits
+};
+
 //! One weighted PW interaction, with range2 = 1/(4 mu^2) for erfc and zero for Fock.
 struct CoulombTerm
 {
     double weight;
     double range2;
-    bool gygi;
+    Singularity correction;
 };
+
+//! Whether this term contributes to the Gygi auxiliary-function sum.
+inline bool uses_gygi(const CoulombTerm &term) { return term.correction == Singularity::Gygi; }
 
 //! Skip negligible occupations while retaining the sign of all other weights.
 inline bool skip_exx_band(const double weight) { return std::abs(weight) < 1e-12; }

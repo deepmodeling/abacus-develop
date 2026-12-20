@@ -38,9 +38,10 @@ std::vector<CoulombTerm> coulomb_terms(const CoulombParam &params)
         {
             const double mu = screened ? std::stod(param.at("omega")) : 0.0;
             const double range2 = screened ? 0.25 / (mu * mu) : 0.0;
-            const bool gygi = !screened || param.at("singularity_correction") == "gygi";
+            const Singularity correction =
+                !screened || param.at("singularity_correction") == "gygi" ? Singularity::Gygi : Singularity::Limits;
             const double weight = std::stod(param.at("alpha"));
-            terms.push_back({weight, range2, gygi});
+            terms.push_back({weight, range2, correction});
         }
     }
     return terms;
@@ -77,7 +78,6 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
     this->classname = "OperatorEXXPW";
     this->cal_type = hamilt::calculation_type::pw_exx;
 
-    // allocate real space memory
     const std::size_t source_size = static_cast<std::size_t>(npol_) * wfcpw->nrxx;
     resmem_complex_op()(psi_mq_real, source_size);
     resmem_complex_op()(density_real, rhopw->nrxx);
@@ -128,7 +128,7 @@ void OperatorEXXPW<T, Device>::init_pool_grid() const
     }
     pools.gatherkvec(kv.kvec_c, qvec_c_);
     pools.gatherkvec(kv.kvec_d, qvec_d_);
-    if (std::any_of(terms_.begin(), terms_.end(), [](const CoulombTerm &term) { return term.gygi; }))
+    if (std::any_of(terms_.begin(), terms_.end(), uses_gygi))
     {
         const int nq = kv.get_nkstot_nospin();
         q_weights_.assign(nq, 0.0);

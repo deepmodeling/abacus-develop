@@ -45,7 +45,7 @@ double radial_kernel(
     double slope = 0.0;
     for (const CoulombTerm &term : terms)
     {
-        if (beta > 0.0 && !term.gygi)
+        if (beta > 0.0 && !uses_gygi(term))
         {
             continue;
         }
@@ -102,11 +102,11 @@ double zero_limit(const std::vector<CoulombTerm> &terms, const double beta, cons
     {
         for (const CoulombTerm &term : terms)
         {
-            if (!term.gygi)
+            if (term.correction == Singularity::Limits)
             {
                 limit += term.weight * term.range2;
             }
-            else if (term.range2 == 0.0)
+            else if (uses_gygi(term) && term.range2 == 0.0)
             {
                 limit += term.weight * beta;
             }
@@ -215,13 +215,13 @@ void OperatorEXXPW<T, Device>::init_zero_pot()
     const int nk = wfcpw->nks / kv.get_spin_mult();
     const double limit_pot = -ModuleBase::FOUR_PI * ModuleBase::e2 * limit;
     zero_pot_.assign(nk, limit_pot);
-    bool gygi = false;
+    bool has_gygi = false;
     double integral = 0.0;
     for (const CoulombTerm &term : terms_)
     {
-        if (term.gygi)
+        if (uses_gygi(term))
         {
-            gygi = true;
+            has_gygi = true;
             const double pi_beta = ModuleBase::PI * beta;
             const double full = 1.0 / std::sqrt(pi_beta);
             double tail = 0.0;
@@ -233,7 +233,7 @@ void OperatorEXXPW<T, Device>::init_zero_pot()
             integral += term.weight * (full - tail);
         }
     }
-    if (!gygi)
+    if (!has_gygi)
     {
         return;
     }
@@ -254,7 +254,7 @@ typename OperatorEXXPW<T, Device>::Tensor OperatorEXXPW<T, Device>::stress_q0(co
     const double beta = 10.0 / (source_basis_->gk_ecut * rhopw_dev_->tpiba2);
     const double limit = zero_limit(terms_, beta, gamma_extrapolation);
     Tensor zero = {{limit, 0.0, 0.0, limit, 0.0, limit}};
-    if (std::any_of(terms_.begin(), terms_.end(), [](const CoulombTerm &term) { return term.gygi; }))
+    if (std::any_of(terms_.begin(), terms_.end(), uses_gygi))
     {
         // The analytic integral cancels its own volume derivative in the stress.
         Tensor sum = {};
