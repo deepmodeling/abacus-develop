@@ -425,37 +425,20 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_ks_(UnitCell &ucell, cons
     orb_cutoff_ = ks_sol.orb_.cutoffs();
 
 #ifdef __EXX
-    // Two independent reasons to need an Exx_LRI: the LR exchange kernel, and the ground-state
-    // EXX terms of the gradient (the H_gs[T+Z] and W multipliers, gated on gs_is_hybrid).
-    // `initialize_from_unitcell_` has always covered both; this path used to test only the first,
-    // so a local kernel on top of a hybrid ground state had no exx_lri at all when asked for forces.
-    if (exx_kernel_list().count(xc_kernel) || (this->inp_->cal_force && gs_is_hybrid(this->inp_->dft_functional)))
+    // A hybrid ground state also needs EXX for the force terms H_gs[T+Z] and W with a local LR kernel.
+    if (exx_kernel_list().count(xc_kernel) || (inp.cal_force && gs_is_hybrid(inp.dft_functional)))
     {
-        std::string dft_functional = LR_Util::tolower(this->inp_->dft_functional);
-        // Either object would be built from the same `info_ri.coulomb_param`, which `input_conv`
-        // derives from dft_functional alone -- so whenever the ground-state solver has one of the
-        // right type its geometry tensors are already up to date. Share those tensors in a
-        // separate LR electronic workspace, skipping a `cal_exx_ions` per ionic step.
+        const std::string dft_functional = LR_Util::tolower(inp.dft_functional);
+        warn_if_kernel_differs_from_gs(xc_kernel, dft_functional, this->ofs_running_);
+        // Both engines use the ground-state Coulomb operator. A matching KS engine can supply
+        // the geometry tensors to a separate LR electronic workspace in refresh_from_ks_.
         const bool share = (ks_sol.exx_nao.exd && std::is_same<T, double>::value) ||
                            (ks_sol.exx_nao.exc && std::is_same<T, std::complex<double>>::value);
-        warn_if_kernel_differs_from_gs(xc_kernel, dft_functional, this->ofs_running_);
-        if (share)
+        this->exx_owned_ = !share;
+        if (this->exx_owned_)
         {
-            this->exx_owned_ = false;
-        } // `refresh_from_ks_` refreshes the geometry snapshot
-        else // construct C, V from scratch
-        {
-            // `input_conv` already filled `info_ri.coulomb_param` from INPUT.
-            exx_info.sync_from_global();
-            // populate ABFs/JLE file lists from UnitCell; keep in sync with Exx_NAO::init
-            exx_info.info_ri.files_abfs = ucell.abfs_orbital_files;
-            exx_info.info_opt_abfs.files_abfs = ucell.abfs_orbital_files;
-            exx_info.info_opt_abfs.files_jles = ucell.jle_orbital_files;
-            this->exx_lri = std::make_shared<Exx_LRI<T>>(exx_info.info_ri);
             const bool use_gpu = inp.device_exx == "gpu";
-            this->exx_lri->configure_lr_contractions(use_gpu);
-            this->exx_lri->init(MPI_COMM_WORLD, ucell, this->kv, ks_sol.orb_);
-            this->exx_owned_ = true; // the position-dependent `cal_exx_ions` is left to `refresh_from_ks_`
+            this->exx_lri = LR::make_owned_lr_exx<T>(this->exx_info, ucell, this->kv, ks_sol.orb_, use_gpu);
         }
     }
 #endif
@@ -608,30 +591,17 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
         this->gd(), this->inp_->nspin, PARAM.globalv.gamma_only_local, PARAM.globalv.domag, this->inp_->device == "gpu",
         this->inp_->nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
-    // if EXX from scratch, init 2-center integral and calculate Cs, Vs
-    // when:
-    // 1. EXX xc_kernel
-    // 2. cal_force with ground state with EXX functional
 #ifdef __EXX
-    if (((exx_kernel_list().count(xc_kernel)) && this->inp_->lr_solver != "spectrum") ||
-        (this->inp_->cal_force && gs_is_hybrid(this->inp_->dft_functional)))
+    const bool kernel_needs_exx = exx_kernel_list().count(xc_kernel) && inp.lr_solver != "spectrum";
+    if (kernel_needs_exx || (inp.cal_force && gs_is_hybrid(inp.dft_functional)))
     {
-        warn_if_kernel_differs_from_gs(xc_kernel, LR_Util::tolower(this->inp_->dft_functional), this->ofs_running_);
-        // `input_conv` already filled `info_ri.coulomb_param` from INPUT.
-        exx_info.sync_from_global();
-        // populate ABFs/JLE file lists from UnitCell; keep in sync with Exx_NAO::init
-        exx_info.info_ri.files_abfs = ucell.abfs_orbital_files;
-        exx_info.info_opt_abfs.files_abfs = ucell.abfs_orbital_files;
-        exx_info.info_opt_abfs.files_jles = ucell.jle_orbital_files;
-        this->exx_lri = std::make_shared<Exx_LRI<T>>(exx_info.info_ri);
+        const std::string dft_functional = LR_Util::tolower(inp.dft_functional);
+        warn_if_kernel_differs_from_gs(xc_kernel, dft_functional, this->ofs_running_);
         const bool use_gpu = inp.device_exx == "gpu";
-        this->exx_lri->configure_lr_contractions(use_gpu);
-        this->exx_lri->init(MPI_COMM_WORLD, ucell, this->kv, orb);
-        this->exx_lri->cal_exx_ions(ucell, this->inp_->out_ri_cv);
+        this->exx_lri = LR::make_owned_lr_exx<T>(this->exx_info, ucell, this->kv, orb, use_gpu);
+        this->exx_lri->cal_exx_ions(ucell, inp.out_ri_cv);
     }
-    // else
 #endif
-    // ModuleBase::Ylm::set_coefficients() is deprecated
 }
 
 template class ModuleESolver::ESolver_LR<double, double>;

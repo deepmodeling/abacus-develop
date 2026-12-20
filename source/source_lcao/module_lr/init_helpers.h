@@ -17,6 +17,7 @@ class UnitCell;
 template <typename T>
 class Exx_LRI;
 class K_Vectors;
+struct Exx_Info;
 #endif
 namespace LR
 {
@@ -27,6 +28,11 @@ void setup_2center_table(TwoCenterBundle&, UnitCell&, const Input_para&);
 /// Validate LR solver, functional, spin count and optical gauge without global input access.
 void check_lr_parameters(const Input_para&, const std::string& xc_kernel, int nspin);
 #ifdef __EXX
+/// Initialize independent LR exchange tables. The caller owns info for the lifetime of the engine.
+template <typename T>
+std::shared_ptr<Exx_LRI<T>> make_owned_lr_exx(Exx_Info& info, const UnitCell& ucell, const K_Vectors& kv,
+                                               const LCAO_Orbitals& orb, bool use_gpu);
+
 /// Share the ground-state Exx_LRI as an LR workspace (the KS solver keeps using the original).
 template <typename T>
 inline std::shared_ptr<Exx_LRI<T>> make_lr_exx(const std::shared_ptr<Exx_LRI<T>>& exx_ks, const UnitCell& ucell,
