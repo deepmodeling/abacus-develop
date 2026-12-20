@@ -190,25 +190,7 @@ if(ENABLE_MPI)
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS dfpt_ut_config_shift dfpt_ut_config_kq ${config_libs} planewave
     SOURCES test_dfpt_hamilt_shift.cpp)
-  foreach(ranks IN ITEMS 1 2 4)
-    set(entry ${shift_test})
-    if(ranks GREATER 1)
-      set(entry ${shift_test}_mpi_${ranks})
-      add_test(
-        NAME ${entry}
-        COMMAND
-          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks}
-          ${MPIEXEC_PREFLAGS} $<TARGET_FILE:${shift_test}> ${MPIEXEC_POSTFLAGS})
-    endif()
-    set_tests_properties(
-      ${entry}
-      PROPERTIES
-        PROCESSORS
-        ${ranks}
-        ENVIRONMENT
-        "DFPT_TEST_RANKS=${ranks};OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1"
-    )
-  endforeach()
+  pw_mpi_tests(${shift_test} DFPT_TEST_RANKS)
 endif()
 
 addtest(
