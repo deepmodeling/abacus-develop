@@ -90,13 +90,14 @@ bool build_q_harmonic_maps(
     {
         return false;
     }
-    typedef std::array<int, 3> Key;
-    std::map<Key, int> indices;
+    typedef std::array<int, 3> MillerIndex;
+    std::map<MillerIndex, int> g_indices;
     const int size = static_cast<int>(millers.size());
     for (int ig = 0; ig < size; ++ig)
     {
-        const Key key = {{millers[ig].x, millers[ig].y, millers[ig].z}};
-        if (!indices.insert(std::make_pair(key, ig)).second)
+        const MillerIndex g_hkl = {{millers[ig].x, millers[ig].y, millers[ig].z}};
+        const bool new_g = g_indices.emplace(g_hkl, ig).second;
+        if (!new_g)
         {
             return false;
         }
@@ -116,10 +117,11 @@ bool build_q_harmonic_maps(
                 complete = false;
                 continue;
             }
-            const Key key = {{static_cast<int>(std::lround(image.x)), static_cast<int>(std::lround(image.y)),
-                static_cast<int>(std::lround(image.z))}};
-            const std::map<Key, int>::const_iterator found = indices.find(key);
-            if (found == indices.end() || seen[found->second])
+            const MillerIndex image_hkl = {{static_cast<int>(std::lround(image.x)),
+                static_cast<int>(std::lround(image.y)), static_cast<int>(std::lround(image.z))}};
+            const std::map<MillerIndex, int>::const_iterator found = g_indices.find(image_hkl);
+            const bool valid_image = found != g_indices.end() && !seen[found->second];
+            if (!valid_image)
             {
                 complete = false;
                 continue;
@@ -135,28 +137,30 @@ bool build_q_harmonic_maps(
 }
 
 void project_q_drho_modes(
-    const std::vector<std::vector<std::complex<double>>> &input, const std::vector<QModeOp> &ops,
-    std::vector<std::vector<std::complex<double>>> &output)
+    const std::vector<std::vector<std::complex<double>>> &drho_g, const std::vector<QModeOp> &ops,
+    std::vector<std::vector<std::complex<double>>> &sym_drho_g)
 {
-    if (ops.empty() || input.empty())
+    const bool missing_drho = ops.empty() || drho_g.empty();
+    if (missing_drho)
     {
         ModuleBase::WARNING_QUIT("project_q_drho_modes", "missing finite-q mode-action table or response");
     }
     const int nat = static_cast<int>(ops[0].spatial.image_atom.size());
-    const int size = static_cast<int>(input[0].size());
-    if (static_cast<int>(input.size()) != 3 * nat)
+    const int size = static_cast<int>(drho_g[0].size());
+    const int nmodes = 3 * nat;
+    if (static_cast<int>(drho_g.size()) != nmodes)
     {
         ModuleBase::WARNING_QUIT("project_q_drho_modes", "response does not contain all Cartesian modes");
     }
-    for (const std::vector<std::complex<double>> &mode : input)
+    for (const std::vector<std::complex<double>> &mode_drho : drho_g)
     {
-        if (static_cast<int>(mode.size()) != size)
+        if (static_cast<int>(mode_drho.size()) != size)
         {
             ModuleBase::WARNING_QUIT("project_q_drho_modes", "inconsistent response harmonic dimensions");
         }
     }
     const std::vector<std::complex<double>> zero(size);
-    output.assign(3 * nat, zero);
+    sym_drho_g.assign(nmodes, zero);
     const double weight = 1.0 / ops.size();
     for (const QModeOp &op : ops)
     {
@@ -182,8 +186,10 @@ void project_q_drho_modes(
                 {
                     for (int source_direction = 0; source_direction < 3; ++source_direction)
                     {
-                        output[3 * target_atom + direction][image] +=
-                            rotation[direction][source_direction] * phase * input[3 * atom + source_direction][ig];
+                        const int dest_mode = 3 * target_atom + direction;
+                        const int src_mode = 3 * atom + source_direction;
+                        sym_drho_g[dest_mode][image] +=
+                            rotation[direction][source_direction] * phase * drho_g[src_mode][ig];
                     }
                 }
             }

@@ -39,8 +39,8 @@ bool build_q_harmonic_maps(
 /// Joint response projection: F -> average T_g F U_g^dagger. The mode
 /// and harmonic tables must be complete and describe the same group.
 void project_q_drho_modes(
-    const std::vector<std::vector<std::complex<double>>> &input, const std::vector<QModeOp> &ops,
-    std::vector<std::vector<std::complex<double>>> &output);
+    const std::vector<std::vector<std::complex<double>>> &drho_g, const std::vector<QModeOp> &ops,
+    std::vector<std::vector<std::complex<double>>> &sym_drho_g);
 
 /// Complete the bilinear as average U_g M U_g^dagger, retaining its
 /// complex entries. The displacement action is the CONJUGATE of the

@@ -70,8 +70,8 @@ bool mesh_closed(const QResponseGeometry &geometry, const std::vector<QModeOp> &
 
 QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
 {
-    QResponsePlan plan;
-    plan.full_mesh_size = static_cast<int>(geometry.full_mesh.size());
+    QResponsePlan kq_orbits;
+    kq_orbits.full_mesh_size = static_cast<int>(geometry.full_mesh.size());
     for (const ModuleBase::Vector3<double> &point : geometry.full_mesh)
     {
         KQPair pair;
@@ -79,34 +79,35 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
         const ModuleBase::Vector3<double> shifted = point + geometry.q;
         pair.kq_frac = wrap(shifted);
         pair.orbit_size = 1;
-        plan.pairs.push_back(pair);
+        kq_orbits.pairs.push_back(pair);
     }
     std::vector<QModeOp> ops = build_q_mode_images(geometry.space_group, geometry.positions, geometry.q);
     if (ops.empty())
     {
-        plan.fallback_reason = "no valid unitary mode-action table";
-        return plan;
+        kq_orbits.fallback_reason = "no valid unitary mode-action table";
+        return kq_orbits;
     }
     if (ops.size() == 1)
     {
-        plan.fallback_reason = "trivial unitary little group";
-        return plan;
+        kq_orbits.fallback_reason = "trivial unitary little group";
+        return kq_orbits;
     }
     if (!mesh_closed(geometry, ops))
     {
-        plan.fallback_reason = "k mesh or FFT grid is not closed under the little group";
-        return plan;
+        kq_orbits.fallback_reason = "k mesh or FFT grid is not closed under the little group";
+        return kq_orbits;
     }
-    typedef std::array<int, 3> Key;
-    std::map<Key, int> rho_index;
+    typedef std::array<int, 3> MillerIndex;
+    std::map<MillerIndex, int> rho_index;
     const int nrho = static_cast<int>(geometry.rho_millers.size());
     for (int ig = 0; ig < nrho; ++ig)
     {
         const ModuleBase::Vector3<int> &m = geometry.rho_millers[ig];
-        const Key key = {{m.x, m.y, m.z}};
-        rho_index[key] = ig;
+        const MillerIndex g_hkl = {{m.x, m.y, m.z}};
+        rho_index[g_hkl] = ig;
     }
-    const ModuleBase::Matrix3 reciprocal = geometry.lattice.Inverse().Transpose();
+    const ModuleBase::Matrix3 inv_lattice = geometry.lattice.Inverse();
+    const ModuleBase::Matrix3 reciprocal = inv_lattice.Transpose();
     const ModuleBase::Vector3<double> rows[3] = {{geometry.lattice.e11, geometry.lattice.e12, geometry.lattice.e13},
         {geometry.lattice.e21, geometry.lattice.e22, geometry.lattice.e23},
         {geometry.lattice.e31, geometry.lattice.e32, geometry.lattice.e33}};
@@ -117,8 +118,8 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
                         std::sqrt(geometry.valence_response_cutoff * rows[i].norm2()) + std::abs(geometry.q[i]))) +
                     1;
     }
-    std::vector<ModuleBase::Vector3<int>> support;
-    std::vector<int> active;
+    std::vector<ModuleBase::Vector3<int>> g_millers;
+    std::vector<int> rho_g_indices;
     for (int x = -bounds[0]; x <= bounds[0]; ++x)
     {
         for (int y = -bounds[1]; y <= bounds[1]; ++y)
@@ -131,23 +132,24 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
                 {
                     continue;
                 }
-                const Key key = {{x, y, z}};
-                const std::map<Key, int>::const_iterator found = rho_index.find(key);
+                const MillerIndex g_hkl = {{x, y, z}};
+                const std::map<MillerIndex, int>::const_iterator found = rho_index.find(g_hkl);
                 if (found == rho_index.end())
                 {
-                    plan.fallback_reason = "rho basis cannot carry the closed q-shifted valence support";
-                    return plan;
+                    kq_orbits.fallback_reason = "rho basis cannot carry the closed q-shifted valence support";
+                    return kq_orbits;
                 }
-                support.push_back(ModuleBase::Vector3<int>(x, y, z));
-                active.push_back(found->second);
+                const ModuleBase::Vector3<int> g_miller(x, y, z);
+                g_millers.push_back(g_miller);
+                rho_g_indices.push_back(found->second);
             }
         }
     }
-    const bool closed = build_q_harmonic_maps(ops, geometry.q, support);
+    const bool closed = build_q_harmonic_maps(ops, geometry.q, g_millers);
     if (!closed)
     {
-        plan.fallback_reason = "q-shifted harmonic support is not a permutation";
-        return plan;
+        kq_orbits.fallback_reason = "q-shifted harmonic support is not a permutation";
+        return kq_orbits;
     }
     std::vector<ModuleBase::Matrix3> direct;
     for (const QModeOp &op : ops)
@@ -157,50 +159,58 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry)
         direct.push_back(direct_rotation);
     }
     const int nops = static_cast<int>(direct.size());
-    plan.pairs = kq_pair_reps(geometry.lattice, direct.data(), nops, geometry.q, geometry.full_mesh);
-    plan.ops = ops;
-    plan.active_rho_indices = active;
-    return plan;
+    const ModuleBase::Matrix3 *const rotations = direct.data();
+    kq_orbits.pairs = kq_pair_reps(geometry.lattice, rotations, nops, geometry.q, geometry.full_mesh);
+    kq_orbits.ops = ops;
+    kq_orbits.rho_g_indices = rho_g_indices;
+    return kq_orbits;
 }
 
 void project_q_response(
-    const std::vector<std::vector<std::complex<double>>> &input, const QResponsePlan &plan,
-    std::vector<std::vector<std::complex<double>>> &output)
+    const std::vector<std::vector<std::complex<double>>> &drho_g, const QResponsePlan &kq_orbits,
+    std::vector<std::vector<std::complex<double>>> &sym_drho_g)
 {
-    if (plan.ops.empty())
+    if (kq_orbits.ops.empty())
     {
-        output = input;
+        sym_drho_g = drho_g;
         return;
     }
-    const int size = static_cast<int>(plan.active_rho_indices.size());
-    std::vector<std::vector<std::complex<double>>> active(input.size(), std::vector<std::complex<double>>(size));
-    double total = 0.0;
-    double retained = 0.0;
-    for (size_t mode = 0; mode < input.size(); ++mode)
+    const size_t nmodes = drho_g.size();
+    const size_t ng_closed = kq_orbits.rho_g_indices.size();
+    const std::vector<std::complex<double>> zero_gq(ng_closed);
+    std::vector<std::vector<std::complex<double>>> drho_gq(nmodes, zero_gq);
+    double drho_norm2 = 0.0;
+    double kept_norm2 = 0.0;
+    for (size_t mode = 0; mode < nmodes; ++mode)
     {
-        for (const std::complex<double> &value : input[mode])
+        for (const std::complex<double> &drho_coeff : drho_g[mode])
         {
-            total += std::norm(value);
+            drho_norm2 += std::norm(drho_coeff);
         }
-        for (int ig = 0; ig < size; ++ig)
+        for (size_t ig = 0; ig < ng_closed; ++ig)
         {
-            active[mode][ig] = input[mode][plan.active_rho_indices[ig]];
-            retained += std::norm(active[mode][ig]);
+            drho_gq[mode][ig] = drho_g[mode][kq_orbits.rho_g_indices[ig]];
+            kept_norm2 += std::norm(drho_gq[mode][ig]);
         }
     }
-    if (!std::isfinite(total) || total - retained > 1e-12 * total + 1e-28)
+    const double rel_tol = 1e-12;
+    const double abs_tol = 1e-28;
+    const double norm2_tol = rel_tol * drho_norm2 + abs_tol;
+    const bool bad_support = !std::isfinite(drho_norm2) || drho_norm2 - kept_norm2 > norm2_tol;
+    if (bad_support)
     {
         ModuleBase::WARNING_QUIT("project_q_response", "response has physical weight outside the closed support");
     }
-    std::vector<std::vector<std::complex<double>>> projected;
-    project_q_drho_modes(active, plan.ops, projected);
-    const std::vector<std::complex<double>> zero(input[0].size());
-    output.assign(input.size(), zero);
-    for (size_t mode = 0; mode < input.size(); ++mode)
+    std::vector<std::vector<std::complex<double>>> sym_drho_gq;
+    project_q_drho_modes(drho_gq, kq_orbits.ops, sym_drho_gq);
+    const size_t ng_rho = drho_g[0].size();
+    const std::vector<std::complex<double>> zero_g(ng_rho);
+    sym_drho_g.assign(nmodes, zero_g);
+    for (size_t mode = 0; mode < nmodes; ++mode)
     {
-        for (int ig = 0; ig < size; ++ig)
+        for (size_t ig = 0; ig < ng_closed; ++ig)
         {
-            output[mode][plan.active_rho_indices[ig]] = projected[mode][ig];
+            sym_drho_g[mode][kq_orbits.rho_g_indices[ig]] = sym_drho_gq[mode][ig];
         }
     }
 }

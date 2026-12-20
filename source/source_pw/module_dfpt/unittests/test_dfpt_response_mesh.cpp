@@ -7,25 +7,26 @@
 
 namespace
 {
-ModuleDFPT::QResponseGeometry geometry()
+ModuleDFPT::QResponseGeometry c4_geometry()
 {
-    ModuleDFPT::QResponseGeometry result;
-    result.lattice = ModuleBase::Matrix3();
-    result.q = ModuleBase::Vector3<double>(0, 0, 0.5);
-    result.positions = {{0, 0, 0}};
-    result.fft_grid[0] = 8;
-    result.fft_grid[1] = 8;
-    result.fft_grid[2] = 8;
-    result.valence_response_cutoff = 4;
-    const ModuleBase::Matrix3 quarter(0, -1, 0, 1, 0, 0, 0, 0, 1);
+    ModuleDFPT::QResponseGeometry q_geometry;
+    q_geometry.lattice = ModuleBase::Matrix3();
+    q_geometry.q = {0, 0, 0.5};
+    q_geometry.positions = {{0, 0, 0}};
+    q_geometry.fft_grid[0] = 8;
+    q_geometry.fft_grid[1] = 8;
+    q_geometry.fft_grid[2] = 8;
+    q_geometry.valence_response_cutoff = 4;
+    const ModuleBase::Matrix3 quarter{0, -1, 0, 1, 0, 0, 0, 0, 1};
     ModuleBase::Matrix3 direct;
     for (int turn = 0; turn < 4; ++turn)
     {
         ModuleDFPT::ModeOpImage op;
         op.rot_cart = direct.Transpose();
-        op.kg = direct.Inverse().Transpose();
+        const ModuleBase::Matrix3 inverse = direct.Inverse();
+        op.kg = inverse.Transpose();
         op.image_atom = {0};
-        result.space_group.push_back(op);
+        q_geometry.space_group.push_back(op);
         direct = direct * quarter;
     }
     for (int x = 0; x < 3; ++x)
@@ -34,7 +35,8 @@ ModuleDFPT::QResponseGeometry geometry()
         {
             for (int z = 0; z < 3; ++z)
             {
-                result.full_mesh.push_back(ModuleBase::Vector3<double>(x / 3.0, y / 3.0, z / 3.0));
+                const ModuleBase::Vector3<double> k_frac{x / 3.0, y / 3.0, z / 3.0};
+                q_geometry.full_mesh.push_back(k_frac);
             }
         }
     }
@@ -44,90 +46,96 @@ ModuleDFPT::QResponseGeometry geometry()
         {
             for (int z = -4; z <= 4; ++z)
             {
-                result.rho_millers.push_back(ModuleBase::Vector3<int>(x, y, z));
+                q_geometry.rho_millers.emplace_back(x, y, z);
             }
         }
     }
-    return result;
+    return q_geometry;
 }
 } // namespace
 
 TEST(DFPTResponseMesh, UsesTheSameLittleGroupForListAndProjection)
 {
-    const ModuleDFPT::QResponseGeometry input = geometry();
-    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input);
-    EXPECT_TRUE(plan.fallback_reason.empty());
-    EXPECT_EQ(plan.full_mesh_size, 27);
-    EXPECT_EQ(plan.ops.size(), 4u);
-    EXPECT_EQ(plan.pairs.size(), 9u);
-    int total = 0;
-    for (const ModuleDFPT::KQPair &pair : plan.pairs)
+    const ModuleDFPT::QResponseGeometry q_geometry = c4_geometry();
+    const ModuleDFPT::QResponsePlan kq_orbits = ModuleDFPT::make_q_response_plan(q_geometry);
+    EXPECT_TRUE(kq_orbits.fallback_reason.empty());
+    EXPECT_EQ(kq_orbits.full_mesh_size, 27);
+    EXPECT_EQ(kq_orbits.ops.size(), 4u);
+    EXPECT_EQ(kq_orbits.pairs.size(), 9u);
+    int nk_in_orbits = 0;
+    for (const ModuleDFPT::KQPair &pair : kq_orbits.pairs)
     {
-        total += pair.orbit_size;
+        nk_in_orbits += pair.orbit_size;
     }
-    EXPECT_EQ(total, 27);
-    ASSERT_FALSE(plan.active_rho_indices.empty());
-    std::vector<std::vector<std::complex<double>>> values(
-        3, std::vector<std::complex<double>>(input.rho_millers.size()));
-    for (size_t ig = 0; ig < plan.active_rho_indices.size(); ++ig)
+    EXPECT_EQ(nk_in_orbits, 27);
+    ASSERT_FALSE(kq_orbits.rho_g_indices.empty());
+    const int nmodes = 3;
+    const size_t ng_rho = q_geometry.rho_millers.size();
+    const std::vector<std::complex<double>> zero_g(ng_rho);
+    std::vector<std::vector<std::complex<double>>> drho_g(nmodes, zero_g);
+    for (size_t ig = 0; ig < kq_orbits.rho_g_indices.size(); ++ig)
     {
-        const int target = plan.active_rho_indices[ig];
-        values[0][target] = std::complex<double>(ig + 0.5, ig - 0.25);
+        const int ig_rho = kq_orbits.rho_g_indices[ig];
+        const double real_part = ig + 0.5;
+        const double imag_part = ig - 0.25;
+        drho_g[0][ig_rho] = std::complex<double>(real_part, imag_part);
     }
-    std::vector<std::vector<std::complex<double>>> once;
-    std::vector<std::vector<std::complex<double>>> twice;
-    ModuleDFPT::project_q_response(values, plan, once);
-    ModuleDFPT::project_q_response(once, plan, twice);
-    for (int mode = 0; mode < 3; ++mode)
+    std::vector<std::vector<std::complex<double>>> sym_drho_g;
+    std::vector<std::vector<std::complex<double>>> resym_drho_g;
+    ModuleDFPT::project_q_response(drho_g, kq_orbits, sym_drho_g);
+    ModuleDFPT::project_q_response(sym_drho_g, kq_orbits, resym_drho_g);
+    for (int mode = 0; mode < nmodes; ++mode)
     {
-        for (size_t ig = 0; ig < input.rho_millers.size(); ++ig)
+        for (size_t ig = 0; ig < ng_rho; ++ig)
         {
-            EXPECT_NEAR(std::abs(once[mode][ig] - twice[mode][ig]), 0, 1e-12);
+            const std::complex<double> diff_g = sym_drho_g[mode][ig] - resym_drho_g[mode][ig];
+            const double proj_error = std::abs(diff_g);
+            EXPECT_NEAR(proj_error, 0, 1e-12);
         }
     }
 }
 
 TEST(DFPTResponseMesh, MissingRhoSupportChoosesActualFullList)
 {
-    ModuleDFPT::QResponseGeometry input = geometry();
-    input.rho_millers.clear();
-    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input);
-    EXPECT_FALSE(plan.fallback_reason.empty());
-    EXPECT_TRUE(plan.ops.empty());
-    EXPECT_TRUE(plan.active_rho_indices.empty());
-    ASSERT_EQ(plan.pairs.size(), input.full_mesh.size());
-    for (size_t k = 0; k < plan.pairs.size(); ++k)
+    ModuleDFPT::QResponseGeometry q_geometry = c4_geometry();
+    q_geometry.rho_millers.clear();
+    const ModuleDFPT::QResponsePlan kq_orbits = ModuleDFPT::make_q_response_plan(q_geometry);
+    EXPECT_FALSE(kq_orbits.fallback_reason.empty());
+    EXPECT_TRUE(kq_orbits.ops.empty());
+    EXPECT_TRUE(kq_orbits.rho_g_indices.empty());
+    ASSERT_EQ(kq_orbits.pairs.size(), q_geometry.full_mesh.size());
+    for (size_t k = 0; k < kq_orbits.pairs.size(); ++k)
     {
-        EXPECT_EQ(plan.pairs[k].orbit_size, 1);
-        EXPECT_DOUBLE_EQ(plan.pairs[k].k_frac.x, input.full_mesh[k].x);
-        EXPECT_DOUBLE_EQ(plan.pairs[k].k_frac.y, input.full_mesh[k].y);
-        EXPECT_DOUBLE_EQ(plan.pairs[k].k_frac.z, input.full_mesh[k].z);
+        EXPECT_EQ(kq_orbits.pairs[k].orbit_size, 1);
+        EXPECT_DOUBLE_EQ(kq_orbits.pairs[k].k_frac.x, q_geometry.full_mesh[k].x);
+        EXPECT_DOUBLE_EQ(kq_orbits.pairs[k].k_frac.y, q_geometry.full_mesh[k].y);
+        EXPECT_DOUBLE_EQ(kq_orbits.pairs[k].k_frac.z, q_geometry.full_mesh[k].z);
     }
 }
 
 TEST(DFPTResponseMesh, IncompatibleFftOrKMeshChoosesFullList)
 {
-    ModuleDFPT::QResponseGeometry input = geometry();
-    input.fft_grid[0] = 10;
-    const ModuleDFPT::QResponsePlan fft = ModuleDFPT::make_q_response_plan(input);
-    EXPECT_TRUE(fft.ops.empty());
-    EXPECT_EQ(fft.pairs.size(), 27u);
-    input = geometry();
-    input.full_mesh.pop_back();
-    const ModuleDFPT::QResponsePlan k = ModuleDFPT::make_q_response_plan(input);
-    EXPECT_TRUE(k.ops.empty());
-    EXPECT_EQ(k.pairs.size(), 26u);
+    ModuleDFPT::QResponseGeometry q_geometry = c4_geometry();
+    q_geometry.fft_grid[0] = 10;
+    const ModuleDFPT::QResponsePlan bad_fft_grid = ModuleDFPT::make_q_response_plan(q_geometry);
+    EXPECT_TRUE(bad_fft_grid.ops.empty());
+    EXPECT_EQ(bad_fft_grid.pairs.size(), 27u);
+    q_geometry = c4_geometry();
+    q_geometry.full_mesh.pop_back();
+    const ModuleDFPT::QResponsePlan open_k_mesh = ModuleDFPT::make_q_response_plan(q_geometry);
+    EXPECT_TRUE(open_k_mesh.ops.empty());
+    EXPECT_EQ(open_k_mesh.pairs.size(), 26u);
 }
 
 TEST(DFPTResponseMesh, GenericQDoesNotImplicitlyReduceWithTimeReversal)
 {
-    ModuleDFPT::QResponseGeometry input = geometry();
-    input.q = ModuleBase::Vector3<double>(0.173, 0.277, 0.311);
-    const ModuleDFPT::QResponsePlan plan = ModuleDFPT::make_q_response_plan(input);
-    EXPECT_EQ(plan.pairs.size(), 27u);
-    EXPECT_TRUE(plan.ops.empty());
-    const std::vector<std::vector<std::complex<double>>> values = {{{1, 2}}, {{3, 4}}, {{5, 6}}};
-    std::vector<std::vector<std::complex<double>>> projected;
-    ModuleDFPT::project_q_response(values, plan, projected);
-    EXPECT_EQ(values, projected);
+    ModuleDFPT::QResponseGeometry q_geometry = c4_geometry();
+    q_geometry.q = ModuleBase::Vector3<double>(0.173, 0.277, 0.311);
+    const ModuleDFPT::QResponsePlan kq_orbits = ModuleDFPT::make_q_response_plan(q_geometry);
+    EXPECT_EQ(kq_orbits.pairs.size(), 27u);
+    EXPECT_TRUE(kq_orbits.ops.empty());
+    const std::vector<std::vector<std::complex<double>>> drho_g = {{{1, 2}}, {{3, 4}}, {{5, 6}}};
+    std::vector<std::vector<std::complex<double>>> sym_drho_g;
+    ModuleDFPT::project_q_response(drho_g, kq_orbits, sym_drho_g);
+    EXPECT_EQ(drho_g, sym_drho_g);
 }

@@ -29,7 +29,7 @@ struct QResponsePlan
 {
     std::vector<KQPair> pairs;
     std::vector<QModeOp> ops;
-    std::vector<int> active_rho_indices;
+    std::vector<int> rho_g_indices; ///< closed G+q support mapped to the full density basis
     std::string fallback_reason;
     int full_mesh_size;
 };
@@ -39,7 +39,7 @@ QResponsePlan make_q_response_plan(const QResponseGeometry &geometry);
 /// Embed/project the closed active support without discarding a physical
 /// coefficient outside it. Empty/trivial operation sets return the input.
 void project_q_response(
-    const std::vector<std::vector<std::complex<double>>> &input, const QResponsePlan &plan,
-    std::vector<std::vector<std::complex<double>>> &output);
+    const std::vector<std::vector<std::complex<double>>> &drho_g, const QResponsePlan &kq_orbits,
+    std::vector<std::vector<std::complex<double>>> &sym_drho_g);
 } // namespace ModuleDFPT
 #endif // DFPT_RESPONSE_MESH_H
