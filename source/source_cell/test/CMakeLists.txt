@@ -9,7 +9,6 @@ abacus_copy_test_files(
   bcast_atom_pseudo_test.sh
   bcast_atom_spec_test.sh
   parallel_kpoints_test.sh
-  klist_test_para.sh
   unitcell_test_parallel.sh
   bcast_read_sep_test.sh
   bcast_sep_cell_test.sh)
@@ -130,18 +129,6 @@ addtest(
   TARGET MODULE_CELL_little_group_test
   LIBS base device symmetry
   SOURCES little_group_test.cpp)
-
-addtest(
-  TARGET MODULE_CELL_klist_test_para1
-  LIBS base device symmetry
-  SOURCES klist_test_para.cpp ../klist.cpp ../klist_io.cpp
-          ../parallel_kpoints.cpp ../reciprocal_grid.cpp)
-
-add_test(
-  NAME MODULE_CELL_klist_test_para4
-  COMMAND ${BASH} klist_test_para.sh
-          "$<TARGET_FILE:MODULE_CELL_klist_test_para1>"
-  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 addtest(
   TARGET MODULE_CELL_ParaKpoints

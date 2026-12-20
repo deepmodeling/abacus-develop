@@ -42,6 +42,7 @@ public:
      * @param symm The symmetry of the system.
      * @param k_file_name The name of the file containing the k-points.
      * @param nspin_in The number of spins.
+     * @param kpar The number of k-point pools for distributing k-points.
      * @param reciprocal_vec The reciprocal vector of the system.
      * @param latvec The lattice vector of the system.
      * @param use_ibz Whether to reduce k-points to the irreducible Brillouin zone.
@@ -66,7 +67,8 @@ public:
         const bool gamma_only_local,
         const double kspacing[3],
         const std::string& kmesh_type,
-        const double koffset[3]);
+        const double koffset[3],
+        const int kpar);
 
     int get_nks() const
     {

@@ -23,7 +23,8 @@ void K_Vectors::set(const UnitCell& ucell,
                     const bool gamma_only_local,
                     const double kspacing[3],
                     const std::string& kmesh_type,
-                    const double koffset[3])
+                    const double koffset[3],
+                    const int kpar)
 {
     ModuleBase::TITLE("K_Vectors", "set");
 
@@ -136,12 +137,8 @@ void K_Vectors::set(const UnitCell& ucell,
     // It's very important in parallel case,
     // firstly do the mpi_k() and then
     // do set_kup_and_kdw()
-    this->para_k.kinfo(nkstot,
-                       GlobalV::KPAR,
-                       my_pool,
-                       GlobalV::RANK_IN_POOL,
-                       GlobalV::NPROC,
-                       nspin_in); // assign k points to several process pools
+    // assign k points to several process pools
+    this->para_k.kinfo(nkstot, kpar, my_pool, GlobalV::RANK_IN_POOL, GlobalV::NPROC, nspin_in);
 #ifdef __MPI
     // distribute K point data to the corresponding process
     this->mpi_k(ofs, my_rank, my_pool);

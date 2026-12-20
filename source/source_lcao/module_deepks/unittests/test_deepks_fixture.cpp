@@ -307,10 +307,11 @@ void test_deepks<T>::setup_kpt()
     const std::string kmesh_type = "gamma";
     const double koffset[3] = {0.0, 0.0, 0.0};
     const std::string kpoint_file = "KPT";
+    const int kpar = 1;
 
     this->kv.set(
         ucell, ucell.symm, kpoint_file, this->nspin, ucell.G, ucell.latvec, GlobalV::ofs_running, GlobalV::ofs_warning,
-        use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset);
+        use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, kpar);
 }
 
 template class test_deepks<double>;
