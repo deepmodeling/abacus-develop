@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace pw
 {
@@ -353,8 +354,9 @@ void TDSpinPW<Real, Device>::cal_onsite_mag(
         onsite_projector_.reset(new projectors::OnsiteProjector<double, Device>());
         q_bound_ = td_momentum_bound(basis, cell.tpiba);
         const int nq = static_cast<int>(std::ceil(q_bound_ / dq)) + 4;
+        const std::vector<int> no_hubbard;
         onsite_projector_->init(
-            orbital_dir_, &cell, *onsite_psi_, kv, basis, sf, onsite_radius_, nq, dq, state.wg, state.ekb);
+            orbital_dir_, no_hubbard, &cell, *onsite_psi_, kv, basis, sf, onsite_radius_, nq, dq, state.wg, state.ekb);
     }
     projectors::OnsiteProjector<double, Device> *projector = onsite_projector_.get();
     if (onsite_psi_->get_nbands() != nbands || onsite_psi_->get_nbasis() != ld_psi)

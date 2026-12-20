@@ -70,6 +70,8 @@ scf_hse_ace_loop0_kpar
 scf_hse_spin4_nc_kpar
 md_hse_ace
 scf_pp_sg15_soc_off
+scf_dftu_h_1s
+scf_dftu_highest_f
 scf_dftu_soc
 nscf_wannier90
 md_chg_extrap_first
