@@ -16,128 +16,161 @@ namespace ModuleDFPT
 {
 namespace
 {
+constexpr int max_l = 3;
+constexpr int n_ylm = (max_l + 1) * (max_l + 1);
+constexpr int n_cart = 3;
+
 struct RadialProjector
 {
-    double value = 0.0;
-    double derivative = 0.0;
-    double regular = 0.0;       // v_l(p)/p^l, including the Fourier prefactor
-    double regular_slope = 0.0; // (d/dp [v_l(p)/p^l])/p
+    double vl = 0.0;
+    double dvl_dp = 0.0;
+    double scaled_vl = 0.0;    // v_l(p)/p^l, including the Fourier prefactor
+    double scaled_slope = 0.0; // (d/dp [v_l(p)/p^l])/p
     bool near_zero = false;
 };
 
 void check_l(int l)
 {
-    if (l < 0 || l > 3)
+    const bool supported_l = l >= 0 && l <= max_l;
+    if (!supported_l)
     {
         ModuleBase::WARNING_QUIT("DFPT_Pert", "DFPT NC projectors support s/p/d/f (l<=3) only.");
     }
 }
 
-RadialProjector radial_projector(
+double radial_integral(const pseudo &pp, const std::vector<double> &integrand, double sqrt_volume)
+{
+    const int mesh = static_cast<int>(integrand.size());
+    const double *beta_kernel = integrand.data();
+    const double *rab = pp.rab.data();
+    double integral = 0.0;
+    ModuleBase::Integral::Simpson_Integral(mesh, beta_kernel, rab, integral);
+    return integral * ModuleBase::FOUR_PI / sqrt_volume;
+}
+
+// p is the physical wave number |k+G| in bohr^-1.
+RadialProjector radial_vkb(
     const pseudo &pp,
     int ib,
     double p,
     double sqrt_volume,
-    bool derivative)
+    bool need_dvkb)
 {
     const int l = pp.lll[ib];
     check_l(l);
     int mesh = pp.kkbeta;
-    if (mesh > 0 && mesh % 2 == 0)
-    {
-        --mesh;
-    }
-    if (mesh < 1 || p < 0.0 || !std::isfinite(p))
+    const bool valid_p = std::isfinite(p) && p >= 0.0;
+    if (mesh < 1 || !valid_p)
     {
         ModuleBase::WARNING_QUIT("DFPT_Pert", "invalid NC projector radial mesh or momentum");
     }
-    RadialProjector result;
-    std::vector<double> integrand(mesh), slope(mesh);
+    if (mesh % 2 == 0)
+    {
+        --mesh;
+    }
+    RadialProjector radial;
+    std::vector<double> beta_jl(mesh);
+    std::vector<double> beta_djl(mesh);
     // Retain the regular j_l(x)/x^l series through x^6. Even for l=0,
     // the first omitted term at x=0.05 is below 1.1e-16.
-    result.near_zero = p * pp.r[mesh - 1] < 0.05;
-    if (result.near_zero)
+    constexpr double series_max_pr = 0.05;
+    radial.near_zero = p * pp.r[mesh - 1] < series_max_pr;
+    if (radial.near_zero)
     {
-        double factorial = 1.0;
+        double odd_factorial = 1.0;
         for (int n = 1; n <= 2 * l + 1; n += 2)
         {
-            factorial *= n;
+            odd_factorial *= n;
         }
-        const double a = 2 * l + 3, b = a + 2, c = b + 2;
+        const int l_plus_one = l + 1;
+        const double two_l_plus_3 = 2 * l + 3;
+        const double two_l_plus_5 = 2 * l + 5;
+        const double two_l_plus_7 = 2 * l + 7;
         for (int ir = 0; ir < mesh; ++ir)
         {
             const double r = pp.r[ir];
             const double x2 = p * p * r * r;
-            const double weight = pp.betar(ib, ir) * std::pow(r, l + 1) / factorial;
-            integrand[ir] = weight * (1.0 - x2 / (2 * a) + x2 * x2 / (8 * a * b) - x2 * x2 * x2 / (48 * a * b * c));
-            slope[ir] = weight * r * r * (-1.0 / a + x2 / (2 * a * b) - x2 * x2 / (8 * a * b * c));
+            const double x4 = x2 * x2;
+            const double x6 = x4 * x2;
+            const double weight = pp.betar(ib, ir) * std::pow(r, l_plus_one) / odd_factorial;
+            beta_jl[ir] = weight * (1.0 - x2 / (2 * two_l_plus_3) + x4 / (8 * two_l_plus_3 * two_l_plus_5) -
+                                       x6 / (48 * two_l_plus_3 * two_l_plus_5 * two_l_plus_7));
+            beta_djl[ir] = weight * r * r *
+                           (-1.0 / two_l_plus_3 + x2 / (2 * two_l_plus_3 * two_l_plus_5) -
+                               x4 / (8 * two_l_plus_3 * two_l_plus_5 * two_l_plus_7));
         }
-        ModuleBase::Integral::Simpson_Integral(mesh, integrand.data(), pp.rab.data(), result.regular);
-        ModuleBase::Integral::Simpson_Integral(mesh, slope.data(), pp.rab.data(), result.regular_slope);
-        result.regular = result.regular * ModuleBase::FOUR_PI / sqrt_volume;
-        result.regular_slope = result.regular_slope * ModuleBase::FOUR_PI / sqrt_volume;
-        result.value = result.regular * std::pow(p, l);
-        result.derivative = result.regular_slope * std::pow(p, l + 1);
+        radial.scaled_vl = radial_integral(pp, beta_jl, sqrt_volume);
+        radial.scaled_slope = radial_integral(pp, beta_djl, sqrt_volume);
+        radial.vl = radial.scaled_vl * std::pow(p, l);
+        radial.dvl_dp = radial.scaled_slope * std::pow(p, l_plus_one);
         if (l > 0)
         {
-            result.derivative += l * result.regular * std::pow(p, l - 1);
+            const int l_minus_one = l - 1;
+            radial.dvl_dp += l * radial.scaled_vl * std::pow(p, l_minus_one);
         }
-        return result;
+        return radial;
     }
     std::vector<double> jl(mesh);
-    ModuleBase::Sphbes::sphbesj(mesh, pp.r.data(), p, l, jl.data());
+    const double *r_grid = pp.r.data();
+    double *jl_grid = jl.data();
+    ModuleBase::Sphbes::sphbesj(mesh, r_grid, p, l, jl_grid);
     for (int ir = 0; ir < mesh; ++ir)
     {
         const double r = pp.r[ir];
-        integrand[ir] = pp.betar(ib, ir) * jl[ir] * r;
-        if (derivative)
+        beta_jl[ir] = pp.betar(ib, ir) * jl[ir] * r;
+        if (need_dvkb)
         {
-            slope[ir] = pp.betar(ib, ir) * r * r * ModuleBase::Sphbes::dsphbesj(l, p * r);
+            const double pr = p * r;
+            beta_djl[ir] = pp.betar(ib, ir) * r * r * ModuleBase::Sphbes::dsphbesj(l, pr);
         }
     }
-    ModuleBase::Integral::Simpson_Integral(mesh, integrand.data(), pp.rab.data(), result.value);
-    result.value = result.value * ModuleBase::FOUR_PI / sqrt_volume;
-    if (derivative)
+    radial.vl = radial_integral(pp, beta_jl, sqrt_volume);
+    if (need_dvkb)
     {
-        ModuleBase::Integral::Simpson_Integral(mesh, slope.data(), pp.rab.data(), result.derivative);
-        result.derivative = result.derivative * ModuleBase::FOUR_PI / sqrt_volume;
+        radial.dvl_dp = radial_integral(pp, beta_djl, sqrt_volume);
     }
-    return result;
+    return radial;
 }
 
 std::complex<double> atom_phase(const ModuleBase::Vector3<double> &g, const ModuleBase::Vector3<double> &tau)
 {
-    const double arg = -ModuleBase::TWO_PI * (g * tau);
-    return {std::cos(arg), std::sin(arg)};
+    const double angle = -ModuleBase::TWO_PI * (g * tau);
+    const double phase_re = std::cos(angle);
+    const double phase_im = std::sin(angle);
+    return {phase_re, phase_im};
 }
 
-void angular(
+// Evaluate solid harmonics on the physical momentum near zero, otherwise on its unit vector.
+void projector_ylm(
     int l,
     const ModuleBase::Vector3<double> &g,
     bool solid,
-    double *values,
-    double *gradient)
+    double *ylm,
+    double *grad_ylm)
 {
-    ModuleBase::Ylm::grad_rl_sph_harm(l, g.x, g.y, g.z, values, gradient);
+    ModuleBase::Ylm::grad_rl_sph_harm(l, g.x, g.y, g.z, ylm, grad_ylm);
     // The low-order closed forms use the same channel ordering as the
     // solid-harmonic gradients and the f-channel values.
-    const double pi = ModuleBase::PI;
-    values[0] = .5 * std::sqrt(1.0 / pi);
+    ylm[0] = ModuleBase::SQRT_INVERSE_FOUR_PI;
     if (l == 1)
     {
-        const double c = .5 * std::sqrt(3.0 / pi);
-        values[1] = c * g.z;
-        values[2] = -c * g.x;
-        values[3] = -c * g.y;
+        const double three_over_pi = 3.0 / ModuleBase::PI;
+        const double p_norm = .5 * std::sqrt(three_over_pi);
+        ylm[1] = p_norm * g.z;
+        ylm[2] = -p_norm * g.x;
+        ylm[3] = -p_norm * g.y;
     }
     else if (l == 2)
     {
-        const double c = .5 * std::sqrt(15.0 / pi);
-        values[4] = .25 * std::sqrt(5.0 / pi) * (3.0 * g.z * g.z - (solid ? g * g : 1.0));
-        values[5] = -c * g.z * g.x;
-        values[6] = -c * g.z * g.y;
-        values[7] = .25 * std::sqrt(15.0 / pi) * (g.x * g.x - g.y * g.y);
-        values[8] = c * g.x * g.y;
+        const double five_over_pi = 5.0 / ModuleBase::PI;
+        const double fifteen_over_pi = 15.0 / ModuleBase::PI;
+        const double d_norm = .5 * std::sqrt(fifteen_over_pi);
+        const double g2 = solid ? g * g : 1.0;
+        ylm[4] = .25 * std::sqrt(five_over_pi) * (3.0 * g.z * g.z - g2);
+        ylm[5] = -d_norm * g.z * g.x;
+        ylm[6] = -d_norm * g.z * g.y;
+        ylm[7] = .5 * d_norm * (g.x * g.x - g.y * g.y);
+        ylm[8] = d_norm * g.x * g.y;
     }
 }
 } // namespace
@@ -146,9 +179,11 @@ double DFPT_Pert::radial_vq(int it, int ib, double g) const
 {
     ModuleBase::TITLE("DFPT_Pert", "radial_vq");
     ModuleBase::timer::start("DFPT_Pert", "radial_vq");
-    const RadialProjector result = radial_projector(ucell_->atoms[it].ncpp, ib, g, std::sqrt(ucell_->omega), false);
+    const double sqrt_volume = std::sqrt(ucell_->omega);
+    constexpr bool need_dvkb = false;
+    const RadialProjector radial = radial_vkb(ucell_->atoms[it].ncpp, ib, g, sqrt_volume, need_dvkb);
     ModuleBase::timer::end("DFPT_Pert", "radial_vq");
-    return result.value;
+    return radial.vl;
 }
 
 void DFPT_Pert::build_vkb(
@@ -161,28 +196,32 @@ void DFPT_Pert::build_vkb(
     ModuleBase::timer::start("DFPT_Pert", "build_vkb");
     const pseudo &pp = ucell_->atoms[it].ncpp;
     const ModuleBase::Vector3<double> &tau = ucell_->atoms[it].tau[ia];
-    vkb.assign(pp.nh, std::vector<std::complex<double>>(gk.size(), 0.0));
-    const double normalization = std::sqrt(ucell_->omega);
+    const size_t npw = gk.size();
+    const std::vector<std::complex<double>> zero_channel(npw);
+    vkb.assign(pp.nh, zero_channel);
+    const double sqrt_volume = std::sqrt(ucell_->omega);
+    constexpr bool need_dvkb = false;
     int offset = 0;
     for (int ib = 0; ib < pp.nbeta; ++ib)
     {
         const int l = pp.lll[ib];
         check_l(l);
-        const std::complex<double> prefactor = std::pow(std::complex<double>(0.0, -1.0), l);
-        for (int ig = 0; ig < static_cast<int>(gk.size()); ++ig)
+        const std::complex<double> phase_l = std::pow(ModuleBase::NEG_IMAG_UNIT, l);
+        for (size_t ig = 0; ig < npw; ++ig)
         {
             const ModuleBase::Vector3<double> &g = gk[ig];
-            const RadialProjector radial = radial_projector(pp, ib, g.norm() * ucell_->tpiba, normalization, false);
-            const double norm = g.norm();
-            const ModuleBase::Vector3<double> vector =
-                radial.near_zero ? g * ucell_->tpiba : ModuleBase::Vector3<double>(g.x / norm, g.y / norm, g.z / norm);
-            double harmonics[16], gradient[48];
-            angular(l, vector, radial.near_zero, harmonics, gradient);
+            const double gnorm = g.norm();
+            const double p = gnorm * ucell_->tpiba;
+            const RadialProjector radial = radial_vkb(pp, ib, p, sqrt_volume, need_dvkb);
+            const ModuleBase::Vector3<double> ylm_arg = radial.near_zero ? g * ucell_->tpiba : g / gnorm;
+            double ylm[n_ylm];
+            double grad_ylm[n_cart * n_ylm];
+            projector_ylm(l, ylm_arg, radial.near_zero, ylm, grad_ylm);
             const std::complex<double> phase = atom_phase(g, tau);
+            const double radial_part = radial.near_zero ? radial.scaled_vl : radial.vl;
             for (int m = 0; m < 2 * l + 1; ++m)
             {
-                vkb[offset + m][ig] =
-                    prefactor * harmonics[l * l + m] * (radial.near_zero ? radial.regular : radial.value) * phase;
+                vkb[offset + m][ig] = phase_l * ylm[l * l + m] * radial_part * phase;
             }
         }
         offset += 2 * l + 1;
@@ -201,48 +240,54 @@ void DFPT_Pert::build_vkb_dk(
     ModuleBase::TITLE("DFPT_Pert", "build_vkb_dk");
     ModuleBase::timer::start("DFPT_Pert", "build_vkb_dk");
     const pseudo &pp = ucell_->atoms[it].ncpp;
-    if (dir < 0 || dir > 2 || static_cast<int>(vkb.size()) != pp.nh)
+    const bool valid_dir = dir >= 0 && dir < n_cart;
+    const int nproj = static_cast<int>(vkb.size());
+    if (!valid_dir || nproj != pp.nh)
     {
         ModuleBase::WARNING_QUIT("DFPT_Pert::build_vkb_dk", "invalid direction or projector dimensions");
     }
-    for (const std::vector<std::complex<double>> &row : vkb)
+    const size_t npw = gk.size();
+    for (const std::vector<std::complex<double>> &channel : vkb)
     {
-        if (row.size() != gk.size())
+        if (channel.size() != npw)
         {
             ModuleBase::WARNING_QUIT("DFPT_Pert::build_vkb_dk", "vkb must be built on the same gk list first");
         }
     }
-    dvkb.assign(pp.nh, std::vector<std::complex<double>>(gk.size(), 0.0));
+    const std::vector<std::complex<double>> zero_channel(npw);
+    dvkb.assign(pp.nh, zero_channel);
     const ModuleBase::Vector3<double> &tau = ucell_->atoms[it].tau[ia];
-    const double normalization = std::sqrt(ucell_->omega);
+    const double phase_slope = ModuleBase::TWO_PI * tau[dir];
+    const std::complex<double> i_phase_slope(0.0, phase_slope);
+    const double sqrt_volume = std::sqrt(ucell_->omega);
+    constexpr bool need_dvkb = true;
     int offset = 0;
     for (int ib = 0; ib < pp.nbeta; ++ib)
     {
         const int l = pp.lll[ib];
         check_l(l);
-        const std::complex<double> prefactor = std::pow(std::complex<double>(0.0, -1.0), l);
-        for (int ig = 0; ig < static_cast<int>(gk.size()); ++ig)
+        const std::complex<double> phase_l = std::pow(ModuleBase::NEG_IMAG_UNIT, l);
+        for (size_t ig = 0; ig < npw; ++ig)
         {
             const ModuleBase::Vector3<double> &g = gk[ig];
             const double gnorm = g.norm();
-            const RadialProjector radial = radial_projector(pp, ib, gnorm * ucell_->tpiba, normalization, true);
-            const ModuleBase::Vector3<double> vector =
-                radial.near_zero ? g * ucell_->tpiba
-                                 : ModuleBase::Vector3<double>(g.x / gnorm, g.y / gnorm, g.z / gnorm);
-            double harmonics[16], gradient[48];
-            angular(l, vector, radial.near_zero, harmonics, gradient);
-            const std::complex<double> factor = prefactor * atom_phase(g, tau);
+            const double p = gnorm * ucell_->tpiba;
+            const RadialProjector radial = radial_vkb(pp, ib, p, sqrt_volume, need_dvkb);
+            const ModuleBase::Vector3<double> ylm_arg = radial.near_zero ? g * ucell_->tpiba : g / gnorm;
+            double ylm[n_ylm];
+            double grad_ylm[n_cart * n_ylm];
+            projector_ylm(l, ylm_arg, radial.near_zero, ylm, grad_ylm);
+            const std::complex<double> phase = phase_l * atom_phase(g, tau);
             for (int m = 0; m < 2 * l + 1; ++m)
             {
                 const int lm = l * l + m;
-                const double y = harmonics[lm];
-                const double derivative = radial.near_zero
-                                              ? ucell_->tpiba * (radial.regular * gradient[3 * lm + dir] +
-                                                                    radial.regular_slope * vector[dir] * y)
-                                              : radial.value * (gradient[3 * lm + dir] - l * y * vector[dir]) / gnorm +
-                                                    radial.derivative * ucell_->tpiba * vector[dir] * y;
-                dvkb[offset + m][ig] = factor * derivative -
-                                       std::complex<double>(0.0, ModuleBase::TWO_PI * tau[dir]) * vkb[offset + m][ig];
+                const double dylm = grad_ylm[n_cart * lm + dir];
+                const double radial_ang_dk =
+                    radial.near_zero
+                        ? ucell_->tpiba * (radial.scaled_vl * dylm + radial.scaled_slope * ylm_arg[dir] * ylm[lm])
+                        : radial.vl * (dylm - l * ylm[lm] * ylm_arg[dir]) / gnorm +
+                              radial.dvl_dp * ucell_->tpiba * ylm_arg[dir] * ylm[lm];
+                dvkb[offset + m][ig] = phase * radial_ang_dk - i_phase_slope * vkb[offset + m][ig];
             }
         }
         offset += 2 * l + 1;

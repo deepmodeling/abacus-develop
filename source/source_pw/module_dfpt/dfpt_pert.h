@@ -83,20 +83,17 @@ class DFPT_Pert
     /// in the structure-factor coordinate convention. Supports l=0..3.
     /// Usable for both the incoming k basis (G = k+G') and the outgoing DFPT
     /// k+q basis (G = k+q+G''), so the atomic phase is correct on either side.
-    /// Public since C6: DFPT_Q0 reuses it for the velocity operator.
+    /// DFPT_Q0 reuses the same projectors for the velocity operator.
     void build_vkb(
         int it,
         int ia,
         const std::vector<ModuleBase::Vector3<double>> &gk,
         std::vector<std::vector<std::complex<double>>> &vkb) const;
 
-    /// C6: analytic derivative of the beta projector with respect to the
-    /// list shift k_dir (the same shift build_vkb is evaluated at), three
-    /// terms: the atomic phase (-i 2pi tau_dir), the analytic radial
-    /// chain rule, and the real-harmonic direction derivative. The full
-    /// projector's regular limit retains the nonzero p gradient at G=0.
-    /// Feeds the dV_nl/dk part of the
-    /// velocity operator in DFPT_Q0::pos_matrix.
+    /// Differentiate the beta projector with respect to k_dir in 2*pi/lat0 units.
+    /// Include the atomic phase (-i 2pi tau_dir), the radial chain rule
+    /// and the real-harmonic direction derivative. The regular limit retains
+    /// the nonzero p gradient at G=0 for the velocity in DFPT_Q0::pos_matrix.
     void build_vkb_dk(
         int it,
         int ia,
