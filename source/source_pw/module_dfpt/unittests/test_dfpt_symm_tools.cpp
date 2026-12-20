@@ -15,6 +15,31 @@ std::vector<ModuleBase::Matrix3> dfpt_test::fcc_gmatrices()
 
 ModuleBase::Matrix3 dfpt_test::hex_c6() { return {1, 1, 0, -1, 0, 0, 0, 0, 1}; }
 
+ModuleBase::Matrix3 dfpt_test::hex_lattice(double c_over_a)
+{
+    const double basal_y = 0.5 * std::sqrt(3.0);
+    return {1, 0, 0, -0.5, basal_y, 0, 0, 0, c_over_a};
+}
+
+std::vector<ModuleBase::Vector3<double>> dfpt_test::gamma_mesh(int nx, int ny, int nz)
+{
+    std::vector<ModuleBase::Vector3<double>> mesh;
+    for (int ix = 0; ix < nx; ++ix)
+    {
+        const double kx = static_cast<double>(ix) / nx;
+        for (int iy = 0; iy < ny; ++iy)
+        {
+            const double ky = static_cast<double>(iy) / ny;
+            for (int iz = 0; iz < nz; ++iz)
+            {
+                const double kz = static_cast<double>(iz) / nz;
+                mesh.emplace_back(kx, ky, kz);
+            }
+        }
+    }
+    return mesh;
+}
+
 namespace
 {
 

@@ -1,3 +1,4 @@
+#include "dfpt_test_tool.h"
 #include "source_cell/module_symmetry/symmetry.h"
 #include "source_pw/module_dfpt/dfpt_response_mesh.h"
 #include "source_pw/module_dfpt/dfpt_symm.h"
@@ -29,17 +30,8 @@ ModuleDFPT::QResponseGeometry c4_geometry()
     const std::vector<std::vector<int>> atom_images(c4.nrotk, fixed_origin);
     q_geometry.space_group =
         ModuleDFPT::build_mode_images(q_geometry.lattice, c4.gmatrix, c4.gtrans, atom_images, c4.nrotk, nat);
-    for (int x = 0; x < 3; ++x)
-    {
-        for (int y = 0; y < 3; ++y)
-        {
-            for (int z = 0; z < 3; ++z)
-            {
-                const ModuleBase::Vector3<double> k_frac{x / 3.0, y / 3.0, z / 3.0};
-                q_geometry.full_mesh.push_back(k_frac);
-            }
-        }
-    }
+    const int k_side = 3;
+    q_geometry.full_mesh = dfpt_test::gamma_mesh(k_side, k_side, k_side);
     for (int x = -4; x <= 4; ++x)
     {
         for (int y = -4; y <= 4; ++y)

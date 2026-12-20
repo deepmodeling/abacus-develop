@@ -64,13 +64,6 @@ Modes gaussian_derivatives(
     return result;
 }
 
-ModuleBase::Matrix3 hex_lattice()
-{
-    const double basal_y = 0.5 * std::sqrt(3.0);
-    const double c_over_a = 1.3;
-    return {1, 0, 0, -0.5, basal_y, 0, 0, 0, c_over_a};
-}
-
 // Both sublattices are fixed modulo lattice translations. The q-dependent
 // phase of a translated site is determined from its fractional position.
 std::vector<ModuleDFPT::ModeOpImage> hex_modes(
@@ -173,7 +166,8 @@ TEST(DFPTQSymmetry, HalfTranslationCombinesCarrierAndAtomCellPhases)
 
 TEST(DFPTQSymmetry, HexagonalKUsesMillerRatherThanCartesianRotations)
 {
-    const ModuleBase::Matrix3 lat = hex_lattice();
+    const double c_over_a = 1.3;
+    const ModuleBase::Matrix3 lat = dfpt_test::hex_lattice(c_over_a);
     const ModuleBase::Matrix3 sixfold = dfpt_test::hex_c6();
     const std::vector<int> fixed_sites{0};
     const std::vector<ModuleDFPT::ModeOpImage> group = hex_modes(lat, sixfold, fixed_sites);
@@ -242,7 +236,8 @@ TEST(DFPTQSymmetry, MissingHarmonicsAndInvalidAtomImagesAreRejected)
 
 TEST(DFPTQSymmetry, HoneycombKIncludesComplexCellPhasesOnTheSecondAtom)
 {
-    const ModuleBase::Matrix3 lat = hex_lattice();
+    const double c_over_a = 1.3;
+    const ModuleBase::Matrix3 lat = dfpt_test::hex_lattice(c_over_a);
     const ModuleBase::Matrix3 sixfold = dfpt_test::hex_c6();
     const ModuleBase::Matrix3 threefold = sixfold * sixfold;
     const std::vector<int> fixed_sites{0, 1};

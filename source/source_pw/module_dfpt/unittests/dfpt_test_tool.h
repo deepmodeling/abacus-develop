@@ -60,6 +60,10 @@ std::vector<ModuleBase::Matrix3> fcc_gmatrices();
 
 // Sixfold rotation about c in fractional row coordinates, gamma = 120 degrees.
 ModuleBase::Matrix3 hex_c6();
+ModuleBase::Matrix3 hex_lattice(double c_over_a);
+
+// Fractional coordinates in lexicographic order, with kz varying fastest.
+std::vector<ModuleBase::Vector3<double>> gamma_mesh(int nx, int ny, int nz);
 
 // Primitive diamond cell with unit cubic lattice constant.
 struct Diamond
