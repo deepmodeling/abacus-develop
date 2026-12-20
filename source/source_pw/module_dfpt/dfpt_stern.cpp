@@ -239,12 +239,15 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
     std::vector<std::complex<double>> p = pb;
     std::vector<std::complex<double>> ap(n);
     std::vector<std::complex<double>> pap(n);
-    std::vector<std::complex<double>> tmp(n);
+    std::vector<std::complex<double>> proj_dpsi(n);
     double rnorm2 = real_vdot(r, r);
     for (int iter = 0; iter < max_iter; ++iter)
     {
         result.iterations = iter + 1;
-        aop.apply(p.data(), ap.data());
+        const bool has_steps = result.iterations < max_iter;
+        const std::complex<double> *p_ptr = p.data();
+        std::complex<double> *ap_ptr = ap.data();
+        aop.apply(p_ptr, ap_ptr);
         apply_pv(occ_kq, ap, pap);
         double pAp = real_vdot(p, pap);
         if (!std::isfinite(pAp))
@@ -254,7 +257,8 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
         if (pAp <= 0.0)
         {
             p = r;
-            aop.apply(p.data(), ap.data());
+            p_ptr = p.data();
+            aop.apply(p_ptr, ap_ptr);
             apply_pv(occ_kq, ap, pap);
             pAp = real_vdot(p, pap);
             if (!std::isfinite(pAp))
@@ -276,11 +280,17 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
                 r[i] -= alpha * pap[i];
             }
             const double rnew2 = real_vdot(r, r);
-            if (!std::isfinite(rnew2) || !finite_vector(dpsi))
+            if (!std::isfinite(rnew2))
             {
                 return result;
             }
-            if (std::sqrt(rnew2) / bnorm >= conv_thr && result.iterations < max_iter)
+            if (!finite_vector(dpsi))
+            {
+                return result;
+            }
+            const double rel_rec_res = std::sqrt(rnew2) / bnorm;
+            const bool keep_cg = has_steps && rel_rec_res >= conv_thr;
+            if (keep_cg)
             {
                 const double beta = rnew2 / rnorm2;
                 if (!std::isfinite(beta))
@@ -299,31 +309,39 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
 
         // Certify a candidate, including the final step and a curvature
         // breakdown, with the residual of the projected solution.
-        apply_pv(occ_kq, dpsi, tmp);
-        dpsi.swap(tmp);
-        aop.apply(dpsi.data(), ap.data());
+        apply_pv(occ_kq, dpsi, proj_dpsi);
+        dpsi.swap(proj_dpsi);
+        const std::complex<double> *dpsi_ptr = dpsi.data();
+        std::complex<double> *adpsi_ptr = ap.data();
+        aop.apply(dpsi_ptr, adpsi_ptr);
         apply_pv(occ_kq, ap, pap);
         for (int i = 0; i < n; ++i)
         {
             r[i] = pb[i] - pap[i];
         }
         rnorm2 = real_vdot(r, r);
-        const double actual = std::sqrt(rnorm2) / bnorm;
-        if (!std::isfinite(actual) || !finite_vector(dpsi))
+        const double rel_true_res = std::sqrt(rnorm2) / bnorm;
+        if (!std::isfinite(rel_true_res))
         {
             return result;
         }
-        if (actual >= conv_thr && !breakdown && result.iterations < max_iter)
+        if (!finite_vector(dpsi))
+        {
+            return result;
+        }
+        const bool converged = rel_true_res < conv_thr;
+        const bool can_restart = has_steps && !breakdown;
+        if (!converged && can_restart)
         {
             // Roundoff made the recurrence optimistic. Restart from the
             // true residual without resetting the iteration budget.
             p = r;
             continue;
         }
-        result.residual = actual;
+        result.residual = rel_true_res;
         result.residual_available = true;
         result.status = breakdown ? Status::Breakdown : Status::IterationLimit;
-        if (actual < conv_thr)
+        if (converged)
         {
             result.status = Status::Converged;
         }
