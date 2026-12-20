@@ -45,11 +45,11 @@ class DFPTResponseTest : public ::testing::Test
     DFPT_PW::Impl &impl();
     DFPT_PW_Data &data();
     void prepare_joint_response();
-    DFPT_PW::ResponseResult run_displacement_pass();
-    DFPT_PW::ResponseResult run_field_orbit();
+    DFPT_PW::ResponseResult run_gamma_disp();
+    DFPT_PW::ResponseResult run_gamma_field();
     void expect_failure(const DFPT_PW::ResponseResult &result, const std::string &reason);
     void set_q_complete(int iq);
-    void set_complete_results();
+    void seed_q_results();
 };
 } // namespace ModuleDFPT
 

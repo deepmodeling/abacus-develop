@@ -172,13 +172,13 @@ void DFPTResponseTest::prepare_joint_response()
     ModuleSymmetry::Symmetry::symm_flag = 1;
 }
 
-DFPT_PW::ResponseResult DFPTResponseTest::run_displacement_pass()
+DFPT_PW::ResponseResult DFPTResponseTest::run_gamma_disp()
 {
     const int gamma_q = 0;
     const int first_irrep = 0;
     return impl().run_displacement_irrep_pass(gamma_q, first_irrep, nullptr);
 }
-DFPT_PW::ResponseResult DFPTResponseTest::run_field_orbit()
+DFPT_PW::ResponseResult DFPTResponseTest::run_gamma_field()
 {
     const int gamma_q = 0;
     const bool electric_field = true;
@@ -202,7 +202,7 @@ void DFPTResponseTest::set_q_complete(int iq)
     data().set_phon_freq(iq, {0.0, 1.0, 2.0});
 }
 
-void DFPTResponseTest::set_complete_results()
+void DFPTResponseTest::seed_q_results()
 {
     const int gamma_q = 0;
     const int finite_q = 1;
