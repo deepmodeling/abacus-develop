@@ -55,6 +55,9 @@ class DFPTResponseTest : public ::testing::Test
 
 namespace dfpt_test
 {
+// Direct fractional operations of the primitive FCC lattice, without a basis.
+std::vector<ModuleBase::Matrix3> fcc_gmatrices();
+
 // Primitive diamond cell with unit cubic lattice constant.
 struct Diamond
 {

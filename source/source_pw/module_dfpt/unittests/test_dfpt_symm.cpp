@@ -1,4 +1,4 @@
-#include "source_basis/module_pw/pw_basis.h"
+#include "dfpt_test_tool.h"
 #include "source_cell/module_symmetry/symmetry.h"
 #include "source_pw/module_dfpt/dfpt_symm.h"
 
@@ -15,54 +15,22 @@
 #include <sstream>
 #include <vector>
 
+std::vector<ModuleBase::Matrix3> dfpt_test::fcc_gmatrices()
+{
+    const int fcc_bravais = 3;
+    ModuleSymmetry::Symmetry fcc;
+    fcc.setgroup(fcc.symop, fcc.nop, fcc_bravais, nullptr);
+    ModuleBase::Matrix3 *const end_ops = fcc.symop + fcc.nop;
+    return std::vector<ModuleBase::Matrix3>(fcc.symop, end_ops);
+}
+
 namespace
 {
+using dfpt_test::fcc_gmatrices;
 
 /// fcc primitive lattice with cubic side a = 1 (lat0 = 1 units), the
 /// diamond-structure cell of the production Si cases
 ModuleBase::Matrix3 fcc_latvec() { return ModuleBase::Matrix3(0.0, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0); }
-
-/// the 48 signed-permutation cartesian rotations (the Oh point group)
-std::vector<ModuleBase::Matrix3> cubic_cartesian_ops()
-{
-    std::vector<ModuleBase::Matrix3> ops;
-    const int rows[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
-    for (int p = 0; p < 6; ++p)
-    {
-        for (int sx = 1; sx >= -1; sx -= 2)
-        {
-            for (int sy = 1; sy >= -1; sy -= 2)
-            {
-                for (int sz = 1; sz >= -1; sz -= 2)
-                {
-                    const int signs[3] = {sx, sy, sz};
-                    double m[9] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-                    for (int i = 0; i < 3; ++i)
-                    {
-                        m[i * 3 + rows[p][i]] = signs[i];
-                    }
-                    ops.push_back(ModuleBase::Matrix3(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]));
-                }
-            }
-        }
-    }
-    return ops;
-}
-
-/// the Oh rotations expressed in the fcc primitive fractional basis
-/// (integer matrices, the gmatrix convention of the symmetry module)
-std::vector<ModuleBase::Matrix3> fcc_gmatrices()
-{
-    const ModuleBase::Matrix3 lat = fcc_latvec();
-    const ModuleBase::Matrix3 inv_lat = lat.Inverse();
-    const std::vector<ModuleBase::Matrix3> ops = cubic_cartesian_ops();
-    std::vector<ModuleBase::Matrix3> gm;
-    for (const ModuleBase::Matrix3 &r : ops)
-    {
-        gm.push_back(lat * r * inv_lat);
-    }
-    return gm;
-}
 
 } // namespace
 TEST(DFPTLittleGroup, GammaKeepsAllOperations)
@@ -70,6 +38,7 @@ TEST(DFPTLittleGroup, GammaKeepsAllOperations)
     const std::vector<ModuleBase::Matrix3> gm = fcc_gmatrices();
     const ModuleBase::Vector3<double> q(0.0, 0.0, 0.0);
     const std::vector<int> group = ModuleDFPT::little_group_of_q(fcc_latvec(), gm.data(), gm.size(), q);
+    ASSERT_EQ(gm.size(), 48u);
     EXPECT_EQ(group.size(), gm.size());
 }
 

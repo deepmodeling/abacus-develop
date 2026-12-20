@@ -16,57 +16,49 @@
 namespace
 {
 
-bool lattice_translation(const ModuleBase::Vector3<double> &value)
+bool is_cell_shift(const ModuleBase::Vector3<double> &shift)
 {
-    const double dx = value.x - std::round(value.x);
-    const double dy = value.y - std::round(value.y);
-    const double dz = value.z - std::round(value.z);
-    return std::abs(dx) < 1.0e-12 && std::abs(dy) < 1.0e-12 && std::abs(dz) < 1.0e-12;
+    const double tolerance = 1.0e-12;
+    const double dx = shift.x - std::round(shift.x);
+    const double dy = shift.y - std::round(shift.y);
+    const double dz = shift.z - std::round(shift.z);
+    const bool cell_x = std::abs(dx) < tolerance;
+    const bool cell_y = std::abs(dy) < tolerance;
+    const bool cell_z = std::abs(dz) < tolerance;
+    return cell_x && cell_y && cell_z;
 }
 
 } // namespace
 
-// Each signed Cartesian permutation fixes both sites or exchanges them
-// after a translation by the second site's fractional position.
 std::vector<ModuleDFPT::ModeOpImage> dfpt_test::Diamond::mode_images() const
 {
-    const ModuleBase::Matrix3 inv_lat = lattice.Inverse();
-    const ModuleBase::Vector3<double> &zero = positions[0];
-    const ModuleBase::Vector3<double> &tau = positions[1];
-    const int permutations[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
-    std::vector<ModuleBase::Matrix3> rotations;
-    std::vector<ModuleBase::Vector3<double>> translations;
-    std::vector<std::vector<int>> atom_images;
-    for (int p = 0; p < 6; ++p)
-    {
-        for (int signs = 0; signs < 8; ++signs)
-        {
-            double entries[9] = {};
-            for (int row = 0; row < 3; ++row)
-            {
-                entries[3 * row + permutations[p][row]] = (signs & (1 << row)) ? -1.0 : 1.0;
-            }
-            const ModuleBase::Matrix3 cart(
-                entries[0], entries[1], entries[2], entries[3], entries[4], entries[5], entries[6], entries[7],
-                entries[8]);
-            const ModuleBase::Matrix3 direct = lattice * cart.Transpose() * inv_lat;
-            const ModuleBase::Vector3<double> rotated_tau = tau * direct;
-            const ModuleBase::Vector3<double> first_difference = rotated_tau - tau;
-            const bool preserves_atoms = lattice_translation(first_difference);
-            const ModuleBase::Vector3<double> translation = preserves_atoms ? zero : tau;
-            const ModuleBase::Vector3<double> second_image = rotated_tau + translation;
-            const ModuleBase::Vector3<double> expected_second = preserves_atoms ? tau : zero;
-            const ModuleBase::Vector3<double> second_difference = second_image - expected_second;
-            EXPECT_TRUE(lattice_translation(second_difference));
-            rotations.push_back(direct);
-            translations.push_back(translation);
-            const std::vector<int> images = preserves_atoms ? std::vector<int>{0, 1} : std::vector<int>{1, 0};
-            atom_images.push_back(images);
-        }
-    }
+    const std::vector<ModuleBase::Matrix3> rotations = fcc_gmatrices();
     const int nops = static_cast<int>(rotations.size());
     const int nat = static_cast<int>(positions.size());
-    return ModuleDFPT::build_mode_images(lattice, rotations.data(), translations.data(), atom_images, nops, nat);
+    const ModuleBase::Vector3<double> &tau = positions[1];
+    const std::vector<int> fixed_sites{0, 1};
+    std::vector<std::vector<int>> atom_images(nops, fixed_sites);
+    std::vector<ModuleBase::Vector3<double>> translations(nops);
+    int swap_count = 0;
+    for (int iop = 0; iop < nops; ++iop)
+    {
+        // In diamond, tau S is either tau or -tau modulo the FCC lattice.
+        const ModuleBase::Vector3<double> rotated_tau = tau * rotations[iop];
+        const ModuleBase::Vector3<double> site_shift = rotated_tau - tau;
+        if (!is_cell_shift(site_shift))
+        {
+            const ModuleBase::Vector3<double> swap_shift = rotated_tau + tau;
+            const bool swaps_sites = is_cell_shift(swap_shift);
+            EXPECT_TRUE(swaps_sites);
+            translations[iop] = tau;
+            atom_images[iop] = {1, 0};
+            ++swap_count;
+        }
+    }
+    EXPECT_EQ(swap_count, 24);
+    const ModuleBase::Matrix3 *direct_ops = rotations.data();
+    const ModuleBase::Vector3<double> *shifts = translations.data();
+    return ModuleDFPT::build_mode_images(lattice, direct_ops, shifts, atom_images, nops, nat);
 }
 
 TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
