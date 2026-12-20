@@ -20,6 +20,7 @@
 //#include "source_pw/hamilt_pwdft/global.h"
 
 #include <RI/global/Global_Func-1.h>
+#include <type_traits>
 
 void Gaussian_Abfs::init(const UnitCell& ucell,
                          const int& Lmax,
@@ -214,7 +215,8 @@ auto Gaussian_Abfs::DPcal_Vq_dVq(const double& omega,
         Coulomb interaction.  While terms of this order are in principle
         neglected, we make one exception here.  Without this, the final result
         would (slightly) depend on the Ewald lambda.*/
-    if (qvec.norm() < 1e-10)
+    // The Gamma correction is independent of the atomic positions.
+    if (std::is_same<Tin, std::complex<double>>::value && qvec.norm() < 1e-10)
     {
         std::complex<double> val = chi - exponent;
         std::complex<double> frac = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
