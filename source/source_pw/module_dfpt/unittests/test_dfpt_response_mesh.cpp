@@ -1,4 +1,6 @@
+#include "source_cell/module_symmetry/symmetry.h"
 #include "source_pw/module_dfpt/dfpt_response_mesh.h"
+#include "source_pw/module_dfpt/dfpt_symm.h"
 
 #include "gtest/gtest.h"
 
@@ -17,18 +19,16 @@ ModuleDFPT::QResponseGeometry c4_geometry()
     q_geometry.fft_grid[1] = 8;
     q_geometry.fft_grid[2] = 8;
     q_geometry.valence_response_cutoff = 4;
-    const ModuleBase::Matrix3 quarter{0, -1, 0, 1, 0, 0, 0, 0, 1};
-    ModuleBase::Matrix3 direct;
-    for (int turn = 0; turn < 4; ++turn)
-    {
-        ModuleDFPT::ModeOpImage op;
-        op.rot_cart = direct.Transpose();
-        const ModuleBase::Matrix3 inverse = direct.Inverse();
-        op.kg = inverse.Transpose();
-        op.image_atom = {0};
-        q_geometry.space_group.push_back(op);
-        direct = direct * quarter;
-    }
+    // C4 alone gives one fixed point and two four-point orbits per k_z plane.
+    const int ngen = 1;
+    ModuleBase::Matrix3 c4z[ngen] = {{0, -1, 0, 1, 0, 0, 0, 0, 1}};
+    ModuleSymmetry::Symmetry c4;
+    c4.matrigen(c4z, ngen, c4.gmatrix, c4.nrotk);
+    const int nat = 1;
+    const std::vector<int> fixed_origin{0};
+    const std::vector<std::vector<int>> atom_images(c4.nrotk, fixed_origin);
+    q_geometry.space_group =
+        ModuleDFPT::build_mode_images(q_geometry.lattice, c4.gmatrix, c4.gtrans, atom_images, c4.nrotk, nat);
     for (int x = 0; x < 3; ++x)
     {
         for (int y = 0; y < 3; ++y)
