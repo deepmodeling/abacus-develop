@@ -6,6 +6,9 @@
 
 #include "exx_lri_detail.h"
 #include "smooth_cut_coulomb.h"
+#ifdef __MPI
+#include <RI/global/MPI_Wrapper.h>
+#endif
 #include <iostream>
 #include <sstream>
 
@@ -17,7 +20,18 @@
 namespace ExxLriDetail
 {
 
-std::vector<double> ion_signature(const UnitCell& ucell, const K_Vectors& kv, int nspin,
+bool IonCache::reusable(const std::vector<double>& candidate, bool write_cv, MPI_Comm comm) const
+{
+    // Writing CVs needs the original maps released after distribution.
+    int reuse = !exposed_ && !write_cv && candidate == signature_;
+#ifdef __MPI
+    // Redistribution is collective even if only one rank invalidated its packs.
+    RI::MPI_Wrapper::mpi_allreduce(reuse, MPI_MIN, comm);
+#endif
+    return reuse != 0;
+}
+
+std::vector<double> IonCache::signature(const UnitCell& ucell, const K_Vectors& kv, int nspin,
                                   bool calculate_force, bool calculate_stress, bool unfolded_td)
 {
     const ModuleBase::Matrix3& lat = ucell.latvec;

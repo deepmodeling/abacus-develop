@@ -89,9 +89,7 @@ void Exx_LRI_Interface<T, Tdata>::prepare_exx_geometry(
 }
 
 template<typename T, typename Tdata>
-void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell,
-                                               const Input_para& input,
-                                               const bool write_cv)
+void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Input_para& input, const bool write_cv)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","cal_exx_ions");
     if(!this->flag_finish.init)
@@ -307,10 +305,9 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
             this->refresh_symmetry(kv, ucell, pv);
         }
 
-        const Input_para& input = PARAM.inp;
         if ((this->hexx_loaded_ && !this->restart_exx_)
             || (istep > 0)
-            || (input.init_wfc == "file"))
+            || (PARAM.inp.init_wfc == "file"))
         {
             XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
         }
@@ -335,7 +332,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
                 use_gpu);
         }
 
-        this->cal_exx_ions(ucell, input, input.out_ri_cv);
+        this->cal_exx_ions(ucell, PARAM.inp);
     }
 
     // set initial parameter for mix_DMk_2D

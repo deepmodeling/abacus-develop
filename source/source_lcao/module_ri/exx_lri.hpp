@@ -62,7 +62,7 @@ void Exx_LRI<Tdata>::init(
     ModuleBase::TITLE("Exx_LRI","init");
     ModuleBase::timer::start("Exx_LRI", "init");
 
-    ion_signature_.clear();
+    ion_cache_.clear();
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
@@ -110,21 +110,6 @@ void Exx_LRI<Tdata>::init(
     std::cout << " Bessel table workspace released (bytes): " << workspace_bytes << std::endl;
 
     ModuleBase::timer::end("Exx_LRI", "init");
-}
-
-template <typename Tdata>
-void Exx_LRI<Tdata>::refresh_coulomb(
-    const UnitCell &ucell,
-    const LCAO_Orbitals &orb,
-    const CoulombSettings &settings,
-    const bool use_gpu)
-{
-    ModuleBase::TITLE("Exx_LRI", "refresh_coulomb");
-    ModuleBase::timer::start("Exx_LRI", "refresh_coulomb");
-    ion_signature_.clear();
-    rebuild_coulomb(ucell, orb, settings, use_gpu);
-    this->coulomb_settings = settings;
-    ModuleBase::timer::end("Exx_LRI", "refresh_coulomb");
 }
 
 template<typename Tdata>
@@ -199,7 +184,7 @@ void Exx_LRI<Tdata>::init_spencer(
     ModuleBase::TITLE("Exx_LRI", "init_spencer");
     ModuleBase::timer::start("Exx_LRI", "init_spencer");
 
-    ion_signature_.clear();
+    ion_cache_.clear();
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
@@ -260,33 +245,12 @@ void Exx_LRI<Tdata>::init_spencer(
 
 
 template<typename Tdata>
-void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
-                                  const Input_para& input,
-                                  const bool write_cv)
-{
-    const bool unfolded_td = this->info.unfold_hybrid_images && input.esolver_type == "tddft";
-    std::vector<double> signature = ExxLriDetail::ion_signature(ucell, *p_kv, input.nspin,
-                                                               input.cal_force, input.cal_stress, unfolded_td);
-    // Fixed-ion RT-TDDFT steps reuse the same distributed integrals exactly.
-    // Writing CVs needs the original maps which are released after distribution.
-    int reuse = !geometry_exposed_ && !write_cv && signature == ion_signature_;
-    // Tensor redistribution is collective, even if one rank invalidated its packs.
-    RI::MPI_Wrapper::mpi_allreduce(reuse, MPI_MIN, mpi_comm);
-    if (reuse)
-    {
-        return;
-    }
-    ion_signature_.clear();
-    cal_exx_ions(ucell, write_cv, input.cal_force, input.cal_stress, unfolded_td);
-    ion_signature_.swap(signature);
-}
-
-template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
                                   const bool calculate_force, const bool calculate_stress, const bool unfolded_td)
 {
     ModuleBase::TITLE("Exx_LRI","cal_exx_ions");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_ions");
+    const std::string& output_dir = PARAM.globalv.global_out_dir;
 
     // init_radial_table_ions( cal_atom_centres_core(atom_pairs_core_origin), atom_pairs_core_origin );
 
@@ -383,7 +347,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
     {
-        LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs");
+        LRI_CV_Tools::write_Vs_abf(Vs, output_dir + "Vs");
     }
     if (!use_retained_images)
     {
@@ -432,7 +396,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
     {
-        LRI_CV_Tools::write_Cs_ao(Cs, PARAM.globalv.global_out_dir + "Cs");
+        LRI_CV_Tools::write_Cs_ao(Cs, output_dir + "Cs");
     }
     if (use_retained_images)
     {
@@ -804,7 +768,7 @@ void Exx_LRI<Tdata>::cal_cut_coulomb_cs(
     ModuleBase::TITLE("Exx_LRI", "cal_cut_coulomb_cs");
     ModuleBase::timer::start("Exx_LRI", "cal_cut_coulomb_cs");
 
-    ion_signature_.clear();
+    ion_cache_.clear();
     std::vector<TA> atoms(ucell.nat);
     for (int iat = 0; iat < ucell.nat; ++iat)
     {
@@ -882,7 +846,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     ModuleBase::TITLE("Exx_LRI", "cal_ewald_coulomb");
     ModuleBase::timer::start("Exx_LRI", "cal_ewald_coulomb");
 
-    ion_signature_.clear();
+    ion_cache_.clear();
     std::vector<TA> atoms(ucell.nat);
     for (int iat = 0; iat < ucell.nat; ++iat)
     {

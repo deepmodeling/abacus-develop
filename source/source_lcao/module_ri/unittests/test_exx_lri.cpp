@@ -76,8 +76,8 @@ TEST_F(IonCacheTest, DisplacementAndReturn)
 
 TEST_F(IonCacheTest, UnfoldedImages)
 {
-    EXPECT_NE(ExxLriDetail::ion_signature(cell, kv, 1, false, false, false),
-              ExxLriDetail::ion_signature(cell, kv, 1, false, false, true));
+    EXPECT_NE(ExxLriDetail::IonCache::signature(cell, kv, 1, false, false, false),
+              ExxLriDetail::IonCache::signature(cell, kv, 1, false, false, true));
 }
 
 TEST_F(IonCacheTest, CoulombRefresh)
