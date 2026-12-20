@@ -528,9 +528,7 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional_Libxc::v_xc_libxc( 
         }
     }
 
-//-------------------------------------------------
 // for MPI, reduce the exchange-correlation energy
-//-------------------------------------------------
 #ifdef __MPI
     Parallel_Reduce::reduce_pool(etxc);
     Parallel_Reduce::reduce_pool(vtxc);
@@ -538,8 +536,7 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional_Libxc::v_xc_libxc( 
 
     etxc *= omega / chr->rhopw->nxyz;
     vtxc *= omega / chr->rhopw->nxyz;
-    const XCFunctionalParameters &xc_parameters = XC_Functional::get_runtime_parameters();
-    vdw::add_rvv10(xc_parameters, *chr, etxc, vtxc, v);
+    vdw::add_rvv10(XC_Functional::get_runtime_parameters(), *chr, etxc, vtxc, v);
 
     XC_Functional_Libxc::finish_func(funcs);
 
@@ -844,9 +841,7 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
         }
     }
 
-    //-------------------------------------------------
     // for MPI, reduce the exchange-correlation energy
-    //-------------------------------------------------
 #ifdef __MPI
     Parallel_Reduce::reduce_pool(etxc);
     Parallel_Reduce::reduce_pool(vtxc);
@@ -854,8 +849,7 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
 
     etxc *= omega / chr->rhopw->nxyz;
     vtxc *= omega / chr->rhopw->nxyz;
-    const XCFunctionalParameters &xc_parameters = XC_Functional::get_runtime_parameters();
-    vdw::add_rvv10(xc_parameters, *chr, etxc, vtxc, v);
+    vdw::add_rvv10(XC_Functional::get_runtime_parameters(), *chr, etxc, vtxc, v);
 
     XC_Functional_Libxc::finish_func(funcs);
 

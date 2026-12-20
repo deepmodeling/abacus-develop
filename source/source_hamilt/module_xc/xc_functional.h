@@ -38,10 +38,9 @@ struct XCFunctionalParameters
     std::vector<std::string> exx_erfc_alpha = {"default"};
     std::vector<double> xc_exch_ext;
     std::vector<double> xc_corr_ext;
-    /// rVV10 nonlocal correlation (vdw_method rvv10) added to any functional, and its parameters b and C
-    bool rvv10 = false;
-    double rvv10_b = 0.0;
-    double rvv10_c = 0.0;
+    bool rvv10 = false;   ///< add the rVV10 nonlocal correlation (vdw_method rvv10) to the functional
+    double rvv10_b = 0.0; ///< rVV10 parameter b
+    double rvv10_c = 0.0; ///< rVV10 parameter C
 };
 
 class XC_Functional
@@ -548,9 +547,6 @@ class XC_Functional
         double &v1cup,
         double &v1cdw,
         double &v2c);
-
-    // static void ggac_spin(double rho, double zeta, double grho, double &sc,
-    //   double &v1cup, double &v1cdw, double &v2c);
 
     static void pbec_spin(
         double rho,

@@ -872,6 +872,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_inp_deepks.o\
     module_parameter/read_inp_model.o\
     module_parameter/read_inp_sccs.o\
+    module_parameter/read_inp_vdw.o\
     module_parameter/sccs_inp_check.o\
     module_parameter/read_inp_postproc.o\
     module_parameter/read_inp_exx_dftu.o\
@@ -1167,6 +1168,8 @@ OBJS_SRCPW=h_ewald_pw.o\
 OBJS_VDW=vdw.o\
     nonlocal_xc.o\
     rvv10_kernel.o\
+    rvv10_table.o\
+    rvv10_half_sphere.o\
     vdwd2_parameters.o\
     vdwd3_parameters.o\
     vdwd2.o\

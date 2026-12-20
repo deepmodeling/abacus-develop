@@ -131,10 +131,10 @@ addtest(
     ../../source_cell/stru_frame_io.cpp)
 
 addtest(
-  TARGET MODULE_IO_test_read_inp_model
+  TARGET MODULE_IO_test_read_inp_vdw
   LIBS parameter base device io_input
   SOURCES
-    test_read_inp_model.cpp
+    test_read_inp_vdw.cpp
     ../../source_base/test/mpi_test_main.cpp
     # io_input references stru_frame_io::extract_last_frame without linking cell.
     ../../source_cell/stru_frame_io.cpp)

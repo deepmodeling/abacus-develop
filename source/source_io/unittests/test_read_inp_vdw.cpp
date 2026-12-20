@@ -1,4 +1,4 @@
-// read_inp_model.cpp: the rVV10 INPUT items. vdw_method accepts rvv10 and declares the unsupported DFPT and
+// read_inp_vdw.cpp: the rVV10 INPUT items. vdw_method accepts rvv10 and declares the unsupported DFPT and
 // LR-TDDFT force calculations; rvv10_b and rvv10_c have defaults and domains. Complete INPUT files are read
 // for valid input; invalid values are checked on the declared domains, because a rejected INPUT ends the
 // process in an MPI build.
@@ -68,7 +68,7 @@ void read_input(const std::string &parameters, Parameter &param)
 
 } // namespace
 
-TEST(ReadInpModelRvv10, ReadsTheParameters)
+TEST(ReadInpVdwRvv10, ReadsTheParameters)
 {
     Parameter param;
     read_input("vdw_method rvv10\ndft_functional scan\nrvv10_b 15.7\ncalculation cell-relax\n", param);
@@ -81,7 +81,7 @@ TEST(ReadInpModelRvv10, ReadsTheParameters)
     EXPECT_DOUBLE_EQ(defaults.inp.rvv10_c, 0.0093);
 }
 
-TEST(ReadInpModelRvv10, DeclaresTheUnsupportedCalculationsAndTheDomains)
+TEST(ReadInpVdwRvv10, DeclaresTheUnsupportedCalculationsAndTheDomains)
 {
     const std::map<std::string, ModuleIO::Input_Item> items = input_items();
     const ModuleIO::Input_Item &method = items.at("vdw_method");

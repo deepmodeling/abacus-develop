@@ -182,6 +182,8 @@ class ReadInput
     // items for some models
     void item_model();
     void item_sccs();
+    // vdw_method and the rVV10 items
+    void item_vdw();
     // items for exx
     void item_exx();
     // items for dft+u

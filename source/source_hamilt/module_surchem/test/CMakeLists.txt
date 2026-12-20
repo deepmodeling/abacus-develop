@@ -48,7 +48,9 @@ addtest(
           ../../module_xc/xc_lda_exch.cpp
           ../../module_xc/xc_hcth.cpp
           ../../module_vdw/nonlocal_xc.cpp
-          ../../module_vdw/rvv10_kernel.cpp)
+          ../../module_vdw/rvv10_kernel.cpp
+          ../../module_vdw/rvv10_table.cpp
+          ../../module_vdw/rvv10_half_sphere.cpp)
 
 addtest(
   TARGET MODULE_HAMILT_surchem_cal_vel
@@ -80,4 +82,6 @@ addtest(
           ../../module_xc/xc_lda_exch.cpp
           ../../module_xc/xc_hcth.cpp
           ../../module_vdw/nonlocal_xc.cpp
-          ../../module_vdw/rvv10_kernel.cpp)
+          ../../module_vdw/rvv10_kernel.cpp
+          ../../module_vdw/rvv10_table.cpp
+          ../../module_vdw/rvv10_half_sphere.cpp)
