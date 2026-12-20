@@ -15,17 +15,6 @@
 #include <sstream>
 #include <vector>
 
-std::vector<ModuleBase::Matrix3> dfpt_test::fcc_gmatrices()
-{
-    const int fcc_bravais = 3;
-    ModuleSymmetry::Symmetry fcc;
-    fcc.setgroup(fcc.symop, fcc.nop, fcc_bravais, nullptr);
-    ModuleBase::Matrix3 *const end_ops = fcc.symop + fcc.nop;
-    return std::vector<ModuleBase::Matrix3>(fcc.symop, end_ops);
-}
-
-ModuleBase::Matrix3 dfpt_test::hex_c6() { return {1, 1, 0, -1, 0, 0, 0, 0, 1}; }
-
 namespace
 {
 using dfpt_test::fcc_gmatrices;

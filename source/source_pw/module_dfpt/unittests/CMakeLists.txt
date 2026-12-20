@@ -152,8 +152,9 @@ addtest(
 addtest(
   TARGET MODULE_DFPT_symm_serial
   LIBS dfpt_ut_symm ${fft_libs}
-  SOURCES test_dfpt_symm.cpp test_dfpt_symm_rotate.cpp test_dfpt_symm_modes.cpp
-          test_dfpt_symm_q.cpp test_dfpt_response_mesh.cpp)
+  SOURCES test_dfpt_symm_tools.cpp test_dfpt_symm.cpp test_dfpt_symm_rotate.cpp
+          test_dfpt_symm_modes.cpp test_dfpt_symm_q.cpp
+          test_dfpt_response_mesh.cpp)
 
 # These single-process tests follow the configured planewave ABI.
 set(config_libs dfpt_ut_config_mocks ${core_libs})
