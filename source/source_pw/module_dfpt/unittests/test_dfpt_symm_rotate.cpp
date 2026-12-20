@@ -138,144 +138,144 @@ TEST(DFPTRhogRotate, GaussianDensityMapsToTheRotatedCenter)
     }
 }
 
+namespace
+{
+// On a unit cubic lattice, the direct fractional row action is the
+// transpose of the Cartesian column rotation. Include the identity once.
+std::vector<ModuleDFPT::ModeOpImage> mode_pair(const ModuleBase::Matrix3 &rotation, const std::vector<int> &atom_map)
+{
+    const int nops = 2;
+    const int nat = static_cast<int>(atom_map.size());
+    const ModuleBase::Matrix3 cubic;
+    const ModuleBase::Matrix3 direct_rot = rotation.Transpose();
+    const ModuleBase::Matrix3 rotations[nops] = {{}, direct_rot};
+    const ModuleBase::Vector3<double> translations[nops];
+    std::vector<int> fixed_sites(nat);
+    const int first_atom = 0;
+    std::iota(fixed_sites.begin(), fixed_sites.end(), first_atom);
+    const std::vector<std::vector<int>> atom_images = {fixed_sites, atom_map};
+    return ModuleDFPT::build_mode_images(cubic, rotations, translations, atom_images, nops, nat);
+}
+
+void expect_modes(const ModeDensities &projected, const ModeDensities &expected)
+{
+    ASSERT_EQ(projected.size(), expected.size());
+    for (size_t mode = 0; mode < expected.size(); ++mode)
+    {
+        ASSERT_EQ(projected[mode].size(), expected[mode].size());
+        for (size_t ig = 0; ig < expected[mode].size(); ++ig)
+        {
+            EXPECT_NEAR(projected[mode][ig].real(), expected[mode][ig].real(), 1.0e-9);
+            EXPECT_NEAR(projected[mode][ig].imag(), expected[mode][ig].imag(), 1.0e-9);
+        }
+    }
+}
+} // namespace
+
 TEST(DFPTModeProjection, IdentityOperationReproducesTheInput)
 {
-    // the identity op (identity gmatrix, zero gtrans, identity atom map)
-    // projects every mode to itself: the joint projection degenerates to
-    // the plain copy
     RhoGrid grid;
-    const int npw = static_cast<int>(grid.millers.size());
-    const int nmodes = 6;
-    std::vector<std::vector<std::complex<double>>> modes_in(nmodes);
-    for (int m = 0; m < nmodes; ++m)
+    const size_t npw = grid.millers.size();
+    const int nmodes = 6; // Two sites, three displacements each.
+    ModeDensities drho_g(nmodes);
+    for (int mode = 0; mode < nmodes; ++mode)
     {
-        const std::complex<double> mode_offset{0.1 * m + 0.3, 0.05 * m - 0.1};
-        modes_in[m].assign(npw, mode_offset);
-        for (int ig = 0; ig < npw; ++ig)
+        const std::complex<double> mode_offset{0.1 * mode + 0.3, 0.05 * mode - 0.1};
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            modes_in[m][ig] += std::complex<double>(0.01 * ig, -0.02 * ig);
+            const std::complex<double> g_offset{0.01 * ig, -0.02 * ig};
+            const std::complex<double> coefficient = mode_offset + g_offset;
+            drho_g[mode].push_back(coefficient);
         }
     }
     ModuleDFPT::ModeOpImage identity;
-    identity.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    identity.kg = identity.rot_cart.Transpose();
-    identity.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
     identity.image_atom = {0, 1};
-    const ModeDensities modes_out = grid.project_modes(modes_in, {identity});
-    ASSERT_EQ(modes_out.size(), nmodes);
-    for (int m = 0; m < nmodes; ++m)
+    const ModeDensities projected = grid.project_modes(drho_g, {identity});
+    ASSERT_EQ(projected.size(), nmodes);
+    for (int mode = 0; mode < nmodes; ++mode)
     {
-        for (int ig = 0; ig < npw; ++ig)
+        ASSERT_EQ(projected[mode].size(), npw);
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            EXPECT_DOUBLE_EQ(modes_out[m][ig].real(), modes_in[m][ig].real());
-            EXPECT_DOUBLE_EQ(modes_out[m][ig].imag(), modes_in[m][ig].imag());
+            EXPECT_DOUBLE_EQ(projected[mode][ig].real(), drho_g[mode][ig].real());
+            EXPECT_DOUBLE_EQ(projected[mode][ig].imag(), drho_g[mode][ig].imag());
         }
     }
 }
 
 TEST(DFPTModeProjection, GroupCovariantVectorIsAFixedPoint)
 {
-    // the covariance condition f_{g(i)} = g . f_i links the mode orbit to
-    // the density rotation. Construct fx as a strictly C2z-odd G-space
-    // array (coefficient antisymmetric under G -> -G), fy as its C4z
-    // image through the same rhog_rotate_one machinery; the joint
-    // projection then has the pair as a fixed point: F_x = (fx + (-1)
-    // C4z fy)/2 = (fx + (-1) C2z fx)/2 = (fx + fx)/2.
     RhoGrid grid;
-    const int npw = static_cast<int>(grid.millers.size());
-    RhoG fx(npw);
-    for (int ig = 0; ig < npw; ++ig)
+    const size_t npw = grid.millers.size();
+    const RhoG zero_g(npw);
+    const int nmodes = 3;
+    const int in_plane = 2;
+    ModeDensities drho_g(nmodes, zero_g);
+    // C4z maps sign(Gx) to sign(Gy) and sign(Gy) to -sign(Gx).
+    // Specify both components independently of the density rotation routine.
+    for (size_t ig = 0; ig < npw; ++ig)
     {
         const MillerIndex &miller = grid.millers[ig];
-        if (miller.x <= 0)
-        {
-            continue;
-        }
         const MillerIndex opposite = -miller;
         const int ig_minus = grid.pw_index(opposite);
         ASSERT_GE(ig_minus, 0);
         const int miller2 = miller.norm2();
-        const double radius = std::sqrt(miller2);
-        const double exponent = -0.1 * radius;
-        fx[ig] = std::complex<double>(0.3, 0.1) * std::exp(exponent);
-        fx[ig_minus] = -fx[ig];
-    }
-    const ModuleBase::Matrix3 c4_rot(0, -1, 0, 1, 0, 0, 0, 0, 1);
-    const ModuleBase::Matrix3 kg = c4_rot.Transpose();
-    const ModuleBase::Vector3<double> translation;
-    const RhoG fy = rotate_rho(fx, grid.fft_to_pw, kg, translation);
-    // the z mode: R e_z = e_z under C4z, so the covariant partner is the
-    // projection of fx onto the z-invariant subspace; the C2z-odd base
-    // has zero z component, so fz = 0 completes the 3N basis
-    const RhoG fz(npw);
-    std::vector<std::vector<std::complex<double>>> modes_in = {fx, fy, fz};
-    ModuleDFPT::ModeOpImage eye;
-    eye.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    eye.kg = eye.rot_cart;
-    eye.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    eye.image_atom = {0};
-    ModuleDFPT::ModeOpImage c4z;
-    c4z.rot_cart = c4_rot;
-    c4z.kg = c4z.rot_cart.Transpose();
-    c4z.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    c4z.image_atom = {0};
-    const ModeDensities modes_out = grid.project_modes(modes_in, {eye, c4z});
-    for (int m = 0; m < 2; ++m)
-    {
-        for (int ig = 0; ig < npw; ++ig)
+        const double exponent = -0.1 * std::sqrt(miller2);
+        const std::complex<double> radial = std::complex<double>(0.3, 0.1) * std::exp(exponent);
+        for (int axis = 0; axis < in_plane; ++axis)
         {
-            EXPECT_NEAR(modes_out[m][ig].real(), modes_in[m][ig].real(), 1.0e-9);
-            EXPECT_NEAR(modes_out[m][ig].imag(), modes_in[m][ig].imag(), 1.0e-9);
+            if (miller[axis] != 0)
+            {
+                drho_g[axis][ig] = miller[axis] > 0 ? radial : -radial;
+            }
         }
     }
+    const ModuleBase::Matrix3 c4z(0, -1, 0, 1, 0, 0, 0, 0, 1);
+    const std::vector<ModuleDFPT::ModeOpImage> ops = mode_pair(c4z, {0});
+    ASSERT_EQ(ops.size(), 2u);
+    const ModeDensities projected = grid.project_modes(drho_g, ops);
+    expect_modes(projected, drho_g);
 }
 
 TEST(DFPTModeProjection, ProjectionIsIdempotent)
 {
-    // the group projection is idempotent: P(P(A)) = P(A) for any input.
-    // A violation means the operator is not a projection (a wrong mode
-    // table or weight structure), which would make the outer fixed-point
-    // iteration diverge regardless of the mixing -- the diagnostic for
-    // the 83% |P(A)-A| with non-decaying residuals.
     RhoGrid grid;
-    const int npw = static_cast<int>(grid.millers.size());
-    const int nmodes = 6; // two atoms, full 3N basis
-    // random-ish input
-    std::vector<std::vector<std::complex<double>>> modes_in(nmodes);
-    for (int m = 0; m < nmodes; ++m)
+    const size_t npw = grid.millers.size();
+    const int nmodes = 6; // Two sites, three displacements each.
+    ModeDensities drho_g(nmodes);
+    for (int mode = 0; mode < nmodes; ++mode)
     {
-        modes_in[m].resize(npw);
-        for (int ig = 0; ig < npw; ++ig)
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            modes_in[m][ig] =
-                std::complex<double>(0.3 * std::sin(0.7 * m + 0.11 * ig), 0.2 * std::cos(0.5 * m + 0.23 * ig));
+            const double real_phase = 0.7 * mode + 0.11 * ig;
+            const double imag_phase = 0.5 * mode + 0.23 * ig;
+            const double real_part = 0.3 * std::sin(real_phase);
+            const double imag_part = 0.2 * std::cos(imag_phase);
+            drho_g[mode].emplace_back(real_part, imag_part);
         }
     }
-    // the cubic group: identity + C4z + C2z + C4z^3 + 2 face rotations,
-    // atom swap under the two-fold (diamond-like 2-atom table)
-    std::vector<ModuleDFPT::ModeOpImage> ops;
-    ModuleDFPT::ModeOpImage eye;
-    eye.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    eye.kg = eye.rot_cart;
-    eye.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    eye.image_atom = {0, 1};
-    ops.push_back(eye);
-    ModuleDFPT::ModeOpImage c2swap;
-    c2swap.rot_cart = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, 1);
-    c2swap.kg = c2swap.rot_cart.Transpose();
-    c2swap.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    c2swap.image_atom = {1, 0};
-    ops.push_back(c2swap);
-    const ModeDensities projected = grid.project_modes(modes_in, ops);
+    const ModuleBase::Matrix3 c2z(-1, 0, 0, 0, -1, 0, 0, 0, 1);
+    const std::vector<ModuleDFPT::ModeOpImage> ops = mode_pair(c2z, {1, 0});
+    ASSERT_EQ(ops.size(), 2u);
+    const ModeDensities projected = grid.project_modes(drho_g, ops);
+    ASSERT_EQ(projected.size(), nmodes);
+    for (const RhoG &mode_rho : projected)
+    {
+        ASSERT_EQ(mode_rho.size(), npw);
+    }
     const ModeDensities reprojected = grid.project_modes(projected, ops);
-    for (int m = 0; m < nmodes; ++m)
-    {
-        for (int ig = 0; ig < npw; ++ig)
-        {
-            EXPECT_NEAR(reprojected[m][ig].real(), projected[m][ig].real(), 1.0e-9);
-            EXPECT_NEAR(reprojected[m][ig].imag(), projected[m][ig].imag(), 1.0e-9);
-        }
-    }
+    expect_modes(reprojected, projected);
+
+    // At G = 0 the twofold rotation swaps sites and reverses x. An
+    // average that ignores the site exchange can still be idempotent.
+    const MillerIndex origin;
+    const int ig0 = grid.pw_index(origin);
+    ASSERT_GE(ig0, 0);
+    const int first_x = 0;
+    const int second_x = 3;
+    const std::complex<double> expected = 0.5 * (drho_g[first_x][ig0] - drho_g[second_x][ig0]);
+    EXPECT_NEAR(projected[first_x][ig0].real(), expected.real(), 1.0e-9);
+    EXPECT_NEAR(projected[first_x][ig0].imag(), expected.imag(), 1.0e-9);
 }
 
 TEST(DFPTRhogRotate, NegativeEdgeHarmonicUsesItsSignedMillerIndex)
