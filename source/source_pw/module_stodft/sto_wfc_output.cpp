@@ -13,11 +13,6 @@ namespace
 // iteration, so the e block never enters the file name.
 const int no_elec_step = -1;
 
-// The dump is an inspection sample, not the full stochastic basis: both the raw
-// orbitals of pure SDFT and the orthogonalized orbitals of MDFT keep the same
-// row cap, so neither mode silently writes a larger sample than the other.
-const int max_dumped_rows = 2;
-
 void write_selected(const OutputContext& output, const Input_para& input,
                     const K_Vectors& kv, const ModulePW::PW_Basis_K& basis,
                     const psi::Psi<std::complex<double>>& source, const int rows,
@@ -41,7 +36,7 @@ void write_selected(const OutputContext& output, const Input_para& input,
     const int nks = kv.get_nks();
     const int stride = source.get_nbasis();
     psi::Psi<std::complex<double>> host(nks, rows, stride, kv.ngk, true);
-    // Transfer only the selected rows. Empty groups still enter the shared
+    // Stage the dumped rows on the host. Empty groups still enter the shared
     // writer's collectives and produce a zero-band header.
     if (rows > 0)
     {
@@ -80,7 +75,10 @@ void write_sto_wfc(const OutputContext& output, const Input_para& input,
     // Only bndpar > 1 splits the stochastic orbitals into band groups; the
     // band group is 1-based in the file name (b1, b2, ...).
     const int band_group = (input.bndpar > 1) ? output.band_group + 1 : 0;
-    const int rows = std::min(stochastic_rows, max_dumped_rows);
+    // Every stochastic orbital of the band group is written; users who want a
+    // smaller sample can reduce nbands_sto. nchip is per k point and the shared
+    // writer takes one common band count, so use the smallest valid count.
+    const int rows = stochastic_rows;
     if (input.nbands > 0)
     {
         // KS orbitals keep the plain KSDFT name, which has no band-group

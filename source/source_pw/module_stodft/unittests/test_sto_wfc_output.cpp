@@ -218,7 +218,7 @@ TYPED_TEST(StoWfcOutputTest, SelectedRowsTextBinaryAndEmptyGroups)
         for (int i = 0; i < 2; ++i)
         {
             input.nbands = nband_values[i];
-            const int expected_rows = std::min(rows, 2);
+            const int expected_rows = rows;
             const double expected_offset = (input.nbands > 0) ? 1000.0 : 0.0;
             for (int format = 1; format <= 2; ++format)
             {
