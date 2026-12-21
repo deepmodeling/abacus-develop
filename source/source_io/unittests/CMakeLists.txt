@@ -360,8 +360,12 @@ endif()
 addtest(
   TARGET MODULE_IO_read_wfc_nao_test
   LIBS parameter base device
-  SOURCES test_read_wfc_nao.cpp ../module_wf/read_wfc_nao.cpp
-          ../module_wf/write_wfc_nao.cpp ../../source_psi/psi.cpp
+  SOURCES test_read_wfc_nao.cpp
+          test_read_wfc_nao_kvec.cpp
+          ../module_wf/read_wfc_nao.cpp
+          ../module_wf/read_wfc_nao_kvec.cpp
+          ../module_wf/write_wfc_nao.cpp
+          ../../source_psi/psi.cpp
           ../../source_basis/module_ao/parallel_orbitals.cpp)
 
 add_test(

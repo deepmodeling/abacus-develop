@@ -81,6 +81,7 @@ if(ENABLE_LCAO)
     module_chgpot/get_pchg_lcao.cpp
     module_wf/get_wf_lcao.cpp
     module_wf/read_wfc_nao.cpp
+    module_wf/read_wfc_nao_kvec.cpp
     module_wf/write_wfc_nao.cpp
     module_dm/write_dmk.cpp
     module_dm/write_dmr.cpp
