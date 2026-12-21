@@ -1,4 +1,5 @@
 #include "write_wfc_pw.h"
+#include "source_base/tool_quit.h"
 
 #ifdef __MPI
 #include "mpi.h"
@@ -31,7 +32,9 @@ void ModuleIO::write_wfc_pw(
         const psi::Psi<std::complex<double>>& psi,
         const K_Vectors& kv,
         const ModulePW::PW_Basis_K* wfcpw,
-        std::ofstream &ofs_running)
+        std::ofstream &ofs_running,
+        const std::string& property_tag,
+        const int band_group)
 {
     ModuleBase::TITLE("ModuleIO", "write_wfc_pw");
 
@@ -56,9 +59,16 @@ void ModuleIO::write_wfc_pw(
 
         for (int ik_local = 0; ik_local < kv.get_nks(); ik_local++)
         {
-            std::string fn = filename_output(global_out_dir,"wf","pw",
-                    ik_local,kv.ik2iktot,nspin,nkstot,
-                    out_wfc_pw,out_app_flag,gamma_only,istep,iter);
+            // The wavefunction file holds every band and both real and
+            // imaginary parts, and its spin block is derived from nspin and the
+            // k index, so the optional blocks are switched off explicitly.
+            const int band = 0;
+            const std::string component = "";
+            const std::string variant = property_tag;
+            const int spin = 0;
+            std::string fn = ModuleIO::filename_output(global_out_dir, "wf", "pw", ik_local,
+                    kv.ik2iktot, nspin, nkstot, out_wfc_pw, out_app_flag, gamma_only,
+                    istep, iter, band, component, band_group, variant, spin);
 
             ModuleIO::write_notice(ofs_running, "G-space wave functions", fn);
 
@@ -79,7 +89,17 @@ void ModuleIO::write_wfc_pw(
                     if (out_wfc_pw == 1)
                     {
                         std::ofstream ofs(fn.c_str()); // clear all wavefunc files.
+                        if (!ofs)
+                        {
+                            const std::string message = "Cannot open " + fn;
+                            ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                        }
                         ofs.close();
+                        if (!ofs)
+                        {
+                            const std::string message = "Cannot write " + fn;
+                            ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                        }
                     }
                     else if (out_wfc_pw == 2)
                     {
@@ -130,6 +150,11 @@ void ModuleIO::write_wfc_pw(
                         if (out_wfc_pw == 1)
                         {
                             std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
+                            if (!ofs2)
+                            {
+                                const std::string message = "Cannot open " + wfilename[ik];
+                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                            }
                             if (id == 0)
                             {
                                 ofs2 << std::setprecision(6);
@@ -169,6 +194,11 @@ void ModuleIO::write_wfc_pw(
                                 ofs2 << "<G vectors>\n" << std::endl;
                             }
                             ofs2.close();
+                            if (!ofs2)
+                            {
+                                const std::string message = "Cannot write " + wfilename[ik];
+                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                            }
                         }
                         else if (out_wfc_pw == 2)
                         {
@@ -221,6 +251,11 @@ void ModuleIO::write_wfc_pw(
                             if (out_wfc_pw == 1)
                             {
                                 std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
+                                if (!ofs2)
+                                {
+                                    const std::string message = "Cannot open " + wfilename[ik];
+                                    ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                }
                                 if (id == 0)
                                 {
                                     ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
@@ -239,6 +274,11 @@ void ModuleIO::write_wfc_pw(
                                     ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
                                 }
                                 ofs2.close();
+                                if (!ofs2)
+                                {
+                                    const std::string message = "Cannot write " + wfilename[ik];
+                                    ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                }
                             }
                             else if (out_wfc_pw == 2)
                             {
@@ -275,6 +315,11 @@ void ModuleIO::write_wfc_pw(
                                 if (out_wfc_pw == 1)
                                 {
                                     std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
+                                    if (!ofs2)
+                                    {
+                                        const std::string message = "Cannot open " + wfilename[ik];
+                                        ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                    }
 
                                     ofs2 << std::scientific;
                                     for (int ig = 0; ig < ng; ig++)
@@ -291,6 +336,11 @@ void ModuleIO::write_wfc_pw(
                                         ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
                                     }
                                     ofs2.close();
+                                    if (!ofs2)
+                                    {
+                                        const std::string message = "Cannot write " + wfilename[ik];
+                                        ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                    }
                                 }
                                 else if (out_wfc_pw == 2)
                                 {
