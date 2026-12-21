@@ -270,11 +270,12 @@ void ModuleIO::ctrl_runner_pw(
         // Mode-2 DOS/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_dos_dir);
         stp.update_psi_d();
+        const ModuleIO::Ldos_Pw_State state = {chr, *pw_wfc, kv, pelec->ekb, pelec->wg, pelec->eferm};
         ModuleIO::cal_ldos_pw(
-            static_cast<elecstate::ElecStatePW<std::complex<double>> *>(pelec), *stp.template get_psi_d<T, Device>(),
-            ctx, para_grid, ucell, inp.out_ldos, inp.stm_bias, inp.nspin, istep, global_dos_dir,
-            PARAM.globalv.two_fermi, inp.nbands, inp.dos_edelta_ev, inp.dos_scale, PARAM.globalv.dos_setemax,
-            inp.dos_emax_ev, PARAM.globalv.dos_setemin, inp.dos_emin_ev, inp.dos_sigma, inp.ldos_line, ofs_running);
+            state, *stp.template get_psi_d<T, Device>(), ctx, para_grid, ucell, inp.out_ldos, inp.stm_bias, inp.nspin,
+            istep, global_dos_dir, PARAM.globalv.two_fermi, inp.nbands, inp.dos_edelta_ev, inp.dos_scale,
+            PARAM.globalv.dos_setemax, inp.dos_emax_ev, PARAM.globalv.dos_setemin, inp.dos_emin_ev, inp.dos_sigma,
+            inp.ldos_line, ofs_running);
     }
 
     //----------------------------------------------------------
