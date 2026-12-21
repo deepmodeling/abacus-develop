@@ -5,7 +5,6 @@
 #include <limits>
 #include <memory>
 #include <numeric>
-#include <vector>
 
 #include "source_base/constants.h"
 #include "source_base/cubic_spline.h"
@@ -154,28 +153,29 @@ void NumericalRadial::build(const int l,
     set_icut(for_r_space, !for_r_space);
 }
 
-void NumericalRadial::to_numerical_orbital_lm(
-    Numerical_Orbital_Lm &orbital_lm,
-    const int nk_legacy,
-    const double lcao_dk,
-    const bool out_element_info,
-    const bool cal_force,
-    const double min_cutoff) const
+void NumericalRadial::to_numerical_orbital_lm(Numerical_Orbital_Lm& orbital_lm,
+                                              const int nk_legacy,
+                                              const double lcao_dk,
+                                              const bool out_element_info,
+                                              const bool cal_force) const
 {
 #ifdef __DEBUG
     assert(rgrid_);
     assert(rgrid_[0] == 0.0);
     assert(is_uniform(nr_, rgrid_, 1e-14));
+
     // Numerical_Orbital_Lm does not support extra exponent in the real space value
     assert(pr_ == 0);
 #endif
 
-    const double cutoff = std::max(rcut(), min_cutoff);
-    const int nr = std::upper_bound(rgrid_, rgrid_ + nr_, cutoff) - rgrid_;
-    const std::vector<double> rab(nr, rgrid_[1] - rgrid_[0]);
-    orbital_lm.set_orbital_info(
-        symbol_, itype_, l_, izeta_, nr, rab.data(), rgrid_, Numerical_Orbital_Lm::Psi_Type::Psi, rvalue_, nk_legacy,
-        lcao_dk, 0.001 /* dr_uniform */, out_element_info, true, cal_force);
+    double dr = rgrid_[1] - rgrid_[0];
+    double* rab = new double[nr_];
+    std::fill(rab, rab + nr_, dr);
+
+    orbital_lm.set_orbital_info(symbol_, itype_, l_, izeta_, std::min(nr_, ircut_+1), rab, rgrid_,
+            Numerical_Orbital_Lm::Psi_Type::Psi, rvalue_, nk_legacy, lcao_dk,
+            0.001 /* dr_uniform */, out_element_info, true, cal_force);
+    delete[] rab;
 }
 
 void NumericalRadial::set_transformer(ModuleBase::SphericalBesselTransformer sbt, int update)
