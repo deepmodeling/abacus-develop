@@ -50,10 +50,10 @@ class ReadInputStageTest : public testing::Test
         throw std::invalid_argument("Missing fixture parameter: " + name);
     }
 
+    void initialize_metadata(ReadInput& reader) { reader.initialize_default_metadata(); }
     void reverse_staged_registration(ReadInput& reader)
     {
-        // Keep the documented legacy boundary: only migrated registration slots
-        // can be arbitrarily permuted; legacy resets still retain their order.
+        // Only staged slots may move. Legacy resets retain their order.
         std::vector<Input_Item> staged;
         for (const std::pair<std::string, Input_Item>& entry : reader.input_lists)
         {
@@ -200,6 +200,8 @@ TEST_F(ReadInputStageTest, MissingAndUnmigratedDependenciesAreDiagnosed)
     {
         ReadInput reader(0);
         item(reader, "md_plast").default_rule = InputDefault::from_parameter(InputStage::Numerical, dependency);
+        ASSERT_NO_THROW(initialize_metadata(reader));
+        item(reader, "md_plast").default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
         write("");
         const std::string error = reject(reader);
         EXPECT_NE(error.find("Missing or unmigrated INPUT dependency: md_plast -> " + dependency), std::string::npos);
@@ -458,8 +460,7 @@ TEST_F(ReadInputStageTest, DeclarationsCoverExactlyTheDocumentedSlice)
 {
     ReadInput reader(0);
     std::map<InputStage, int> counts;
-    const int registered = static_cast<int>(reader.get_input_lists().size());
-    RecordProperty("registered_parameters", registered);
+    RecordProperty("registered_parameters", static_cast<int>(reader.get_input_lists().size()));
     for (const std::pair<std::string, Input_Item>& entry : reader.get_input_lists())
     {
         const InputStage stage = entry.second.default_rule.stage;
@@ -467,7 +468,7 @@ TEST_F(ReadInputStageTest, DeclarationsCoverExactlyTheDocumentedSlice)
         ++counts[stage];
         EXPECT_FALSE(static_cast<bool>(entry.second.reset_value));
         EXPECT_TRUE(entry.second.domain.writable());
-        EXPECT_NE(entry.second.default_value.find("Resolution stage: " + input_stage_name(stage)), std::string::npos);
+        EXPECT_EQ(entry.second.default_value.find("Resolution stage:"), std::string::npos);
         const ParameterMetadata metadata = ParameterHelp::get_metadata(entry.first);
         EXPECT_EQ(metadata.default_value, entry.second.default_value);
     }
@@ -475,10 +476,10 @@ TEST_F(ReadInputStageTest, DeclarationsCoverExactlyTheDocumentedSlice)
     EXPECT_EQ(counts[InputStage::Calculation], 2);
     EXPECT_EQ(counts[InputStage::Algorithm], 3);
     EXPECT_EQ(counts[InputStage::Numerical], 6);
-    ParameterHelp help;
     std::ostringstream yaml;
-    help.generate_yaml(yaml);
-    EXPECT_NE(yaml.str().find("resolved md_pfirst. Resolution stage: numerical."), std::string::npos);
+    ParameterHelp::generate_yaml(yaml);
+    EXPECT_EQ(ParameterHelp::get_metadata("md_plast").default_value, "resolved md_pfirst");
+    EXPECT_NE(yaml.str().find("resolution_stage: numerical"), std::string::npos);
     EXPECT_NE(yaml.str().find("requires md_pcouple==xyz when md_pmode==iso"), std::string::npos);
 }
 

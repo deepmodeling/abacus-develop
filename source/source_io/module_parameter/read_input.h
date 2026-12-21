@@ -76,6 +76,7 @@ class ReadInput
     std::string check_finalized_defaults(const Parameter& param, const std::string& writer) const;
     InputContext context_;
     InputResolutions resolutions_;
+    std::string default_metadata_error_;
     /**
      * @brief read INPUT file of txt format
      *

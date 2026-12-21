@@ -86,6 +86,8 @@ for staged targets must be fixed scalar equalities, optionally joined with
 These rules reuse `AvailabilityExpr`, including when the requirement is declared
 on a different item. Applicable requirements are gathered before the target is
 resolved; conflicting requirements or explicit values produce an error.
+For example, `calculation md` with `cal_force 0` fails during resolution, before
+the legacy final-value check. Omit `cal_force` or set it to `1`.
 Callbacks and alias normalization must not overwrite finalized staged values;
 the reader checks these writes.
 
@@ -109,7 +111,8 @@ preserve explicit values such as `0` or `false`.
 
 Built-in help and the generated INPUT manual use the same declarations.
 The reader derives staged `default_value` text from `default_rule` and incoming
-requirements, including the stage. Update the C++ declaration when a constraint
+requirements. YAML exposes the stage separately as `resolution_stage`.
+Update the C++ declaration when a constraint
 or default changes; do not duplicate its description or edit generated files.
 Generate and check the manual with:
 

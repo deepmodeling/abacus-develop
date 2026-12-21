@@ -176,7 +176,6 @@ class DefaultGraph
         {
             text += "; requires " + rule.required.to_string() + " when " + rule.when.to_string();
         }
-        text += ". Resolution stage: " + input_stage_name(node.item->default_rule.stage) + ".";
         return text;
     }
 
@@ -400,15 +399,27 @@ class DefaultGraph
 
 void ReadInput::initialize_default_metadata()
 {
-    const DefaultGraph graph(input_lists);
-    for (std::pair<std::string, Input_Item>& entry : input_lists)
+    try
     {
-        if (entry.second.default_rule.stage != InputStage::Legacy) { entry.second.default_value = graph.description(entry.first); }
+        const DefaultGraph graph(input_lists);
+        for (std::pair<std::string, Input_Item>& entry : input_lists)
+        {
+            if (entry.second.default_rule.stage != InputStage::Legacy)
+            {
+                entry.second.default_value = graph.description(entry.first);
+            }
+        }
+    }
+    catch (const std::invalid_argument& error)
+    {
+        // Defer declaration errors to the shared INPUT diagnostic path.
+        default_metadata_error_ = std::string(error.what()) + "\n";
     }
 }
 
 std::string ReadInput::resolve_staged_defaults(Parameter& param)
 {
+    if (!default_metadata_error_.empty()) { return default_metadata_error_; }
     try
     {
         const DefaultGraph graph(input_lists);
