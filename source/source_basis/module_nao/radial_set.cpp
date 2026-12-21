@@ -93,9 +93,10 @@ void RadialSet::to_numerical_orbital(Numerical_Orbital& no,
 {
     no.chi().clear();
     no.chi().resize(nchi_);
+    // Numerical_Orbital requires a common cutoff for all channels.
     for (int i = 0; i < nchi_; i++)
     {
-        chi_[i].to_numerical_orbital_lm(no.chi()[i], nk_legacy, lcao_dk, out_element_info, cal_force);
+        chi_[i].to_numerical_orbital_lm(no.chi()[i], nk_legacy, lcao_dk, out_element_info, cal_force, rcut_max_);
     }
 
     no.set_orbital_info(itype_, symbol_, lmax_, nzeta_, nchi_);
