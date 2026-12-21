@@ -5,6 +5,8 @@ list(
   sto_hsolver_pw.cpp
   sto_iter.cpp
   sto_iter_check.cpp
+  sto_sumband.cpp
+  sto_calrho.cpp
   sto_che.cpp
   sto_wf.cpp
   sto_func.cpp

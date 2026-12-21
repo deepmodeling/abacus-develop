@@ -1,4 +1,7 @@
 #include "sto_iter.h"
+#include "sto_calrho.h"
+#include "sto_iter_check.h"
+#include "sto_sumband.h"
 
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/para_gemm.h"
@@ -212,7 +215,7 @@ void Stochastic_Iter<T, Device>::itermu(const int iter, elecstate::ElecState* pe
     }
     pes->eferm.ef = this->stofunc.mu = mu0 = mu3;
     GlobalV::ofs_running << "Converge fermi energy = " << mu3 << " Ry in " << count << " steps." << std::endl;
-    this->check_precision(targetne, 10 * PARAM.inp.scf_thr, "Ne");
+    check_precision(targetne, 10 * PARAM.inp.scf_thr, "Ne", method, p_che, spolyv);
 
     // Set wf.wg
     if (PARAM.globalv.nbands_l > 0)
@@ -374,249 +377,22 @@ void Stochastic_Iter<T, Device>::calHsqrtchi(Stochastic_WF<T, Device>& stowf)
 
 template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::sum_stoeband(Stochastic_WF<T, Device>& stowf,
-                                             elecstate::ElecStatePW<T, Device>* pes,
-                                             hamilt::Hamilt<T, Device>* pHamilt,
-                                             ModulePW::PW_Basis_K* wfc_basis)
+                                              elecstate::ElecStatePW<T, Device>* pes,
+                                              hamilt::Hamilt<T, Device>* pHamilt,
+                                              ModulePW::PW_Basis_K* wfc_basis)
 {
-    ModuleBase::TITLE("Stochastic_Iter", "sum_stoeband");
-    ModuleBase::timer::start("Stochastic_Iter", "sum_stoeband");
-    const int npwx = wfc_basis->npwk_max;
-    const int norder = p_che->norder;
-
-    //---------------cal demet-----------------------
-    Real stodemet;
-    if (this->method == 1)
-    {
-        auto nfdlnfd = std::bind(&Sto_Func<double>::nfdlnfd, &this->stofunc, std::placeholders::_1);
-        p_che->calcoef_real(nfdlnfd);
-        this->dot(norder, p_che->coef_real, 1, spolyv, 1, stodemet);
-    }
-    else
-    {
-        auto nroot_fdlnfd = std::bind(&Sto_Func<double>::n_root_fdlnfd, &this->stofunc, std::placeholders::_1);
-        p_che->calcoef_real(nroot_fdlnfd);
-        stodemet = -vTMv<Real, Device>(p_che->coef_real, spolyv, norder);
-    }
-
-    if (PARAM.globalv.nbands_l > 0)
-    {
-        for (int ikk = 0; ikk < this->pkv->get_nks(); ++ikk)
-        {
-            double* enb = &pes->ekb(ikk, 0);
-            // number of electrons in KS orbitals
-            for (int iksb = 0; iksb < PARAM.globalv.nbands_l; ++iksb)
-            {
-                pes->f_en.demet += stofunc.fdlnfd(enb[iksb]) * this->pkv->wk[ikk];
-            }
-        }
-    }
-    pes->f_en.demet /= GlobalV::NPROC_IN_POOL;
-#ifdef __MPI
-    MPI_Allreduce(MPI_IN_PLACE, &pes->f_en.demet, 1, MPI_DOUBLE, MPI_SUM, INT_BGROUP);
-    if(PARAM.globalv.all_ks_run)
-    {
-        MPI_Allreduce(MPI_IN_PLACE, &pes->f_en.demet, 1, MPI_DOUBLE, MPI_SUM, BP_WORLD);
-    }
-    Parallel_Reduce::reduce_all(stodemet);
-#endif
-    pes->f_en.demet += stodemet;
-    this->check_precision(pes->f_en.demet, 1e-4, "TS");
-    pes->f_en.demet *= Occupy::gaussian_parameter;
-
-    //--------------------cal eband------------------------
-    double sto_eband = 0;
-    if (this->method == 1)
-    {
-        auto nxfd = std::bind(&Sto_Func<double>::nxfd, &this->stofunc, std::placeholders::_1);
-        p_che->calcoef_real(nxfd);
-        this->dot(norder, p_che->coef_real, 1, spolyv, 1, sto_eband);
-    }
-    else
-    {
-        for (int ik = 0; ik < this->pkv->get_nks(); ++ik)
-        {
-            const int nchip_ik = nchip[ik];
-            if (this->pkv->get_nks() > 1)
-            {
-                pHamilt->updateHk(ik); // can be merged with calTnchi_ik, but it does not nearly cost time.
-                stowf.shchi->fix_k(ik);
-            }
-            const int npw = this->pkv->ngk[ik];
-            const double kweight = this->pkv->wk[ik];
-            T* hshchi = nullptr;
-            resmem_complex_op()(hshchi, nchip_ik * npwx);
-            T* tmpin = stowf.shchi->get_pointer();
-            T* tmpout = hshchi;
-            p_hamilt_sto->hPsi(tmpin, tmpout, nchip_ik);
-            for (int ichi = 0; ichi < nchip_ik; ++ichi)
-            {
-                sto_eband += kweight * p_che->ddot_real(tmpin, tmpout, npw);
-                tmpin += npwx;
-                tmpout += npwx;
-            }
-            delmem_complex_op()(hshchi);
-        }
-    }
-#ifdef __MPI
-    Parallel_Reduce::reduce_all(sto_eband);
-#endif
-    pes->f_en.eband += sto_eband;
-    ModuleBase::timer::end("Stochastic_Iter", "sum_stoeband");
+    ::sum_stoeband(stowf, pes, pHamilt, wfc_basis, pkv, nchip, p_che, stofunc, method, spolyv, p_hamilt_sto);
 }
 
 template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::cal_storho(const UnitCell& ucell,
-                                             Stochastic_WF<T, Device>& stowf,
-                                             elecstate::ElecStatePW<T, Device>* pes,
-                                             ModulePW::PW_Basis_K* wfc_basis)
+                                            Stochastic_WF<T, Device>& stowf,
+                                            elecstate::ElecStatePW<T, Device>* pes,
+                                            ModulePW::PW_Basis_K* wfc_basis)
 {
-    ModuleBase::TITLE("Stochastic_Iter", "cal_storho");
-    ModuleBase::timer::start("Stochastic_Iter", "cal_storho");
-    //---------------------cal rho-------------------------
-    const int nrxx = wfc_basis->nrxx;
-    const int npwx = wfc_basis->npwk_max;
-    const int nspin = PARAM.inp.nspin;
-
-    T* porter = nullptr;
-    resmem_complex_op()(porter, nrxx);
-
-    std::vector<double*> sto_rho(nspin);
-    std::vector<double> _tmprho;
-    if (PARAM.globalv.nbands_l > 0)
-    {
-        // If there are KS orbitals, we need to allocate another memory for sto_rho
-        _tmprho.resize(nrxx * nspin);
-        for(int is = 0; is < nspin; ++is)
-        {
-            sto_rho[is] = _tmprho.data() + is * nrxx;
-        }
-    }
-    else
-    {
-        for (int is = 0; is < nspin; ++is)
-        {
-            sto_rho[is] = pes->charge->rho[is];
-        }
-    }
-
-    // pes->rho is a device memory, and when using cpu and double, we donot need to allocate memory for pes->rho 
-    if (PARAM.inp.device != "gpu" && PARAM.inp.precision != "single") {
-        pes->rho = reinterpret_cast<Real **>(sto_rho.data());
-    }
-    for (int is = 0; is < nspin; is++)
-    {
-        setmem_var_op()(pes->rho[is], 0, nrxx);
-    }
-    for (int ik = 0; ik < this->pkv->get_nks(); ++ik)
-    {
-        const int nchip_ik = nchip[ik];
-        int current_spin = 0;
-        if (nspin == 2)
-        {
-            current_spin = this->pkv->isk[ik];
-        }
-        stowf.shchi->fix_k(ik);
-        T* tmpout = stowf.shchi->get_pointer();
-        for (int ichi = 0; ichi < nchip_ik; ++ichi)
-        {
-            wfc_basis->recip_to_real(this->ctx, tmpout, porter, ik);
-            const Real w1 = static_cast<Real>(this->pkv->wk[ik]);
-            elecstate::elecstate_pw_op<Real, Device>()(this->ctx, current_spin, nrxx, pes->charge->nrxx, w1, pes->rho, porter);
-            // for (int ir = 0; ir < nrxx; ++ir)
-            // {
-            //     pes->charge->rho[0][ir] += norm(porter[ir]) * this->pkv->wk[ik];
-            // }
-            tmpout += npwx;
-        }
-    }
-    if (PARAM.inp.device == "gpu" || PARAM.inp.precision == "single") {
-        for(int is = 0; is < nspin; ++is)
-        {
-            castmem_var_d2h_op()(sto_rho[is], pes->rho[is], nrxx);
-        }
-    }
-    else
-    {
-        // We need to set pes->rho back to the original value
-        pes->rho = reinterpret_cast<Real **>(pes->charge->rho);
-    }
-
-    delmem_complex_op()(porter);
-#ifdef __MPI
-    if(PARAM.inp.kpar * PARAM.inp.bndpar > 1)
-    {
-        for (int is = 0; is < nspin; ++is)
-        {
-            module_charge::reduce_diff_pools(sto_rho[is],
-                                             *pes->charge,
-                                             PARAM.inp.kpar,
-                                             PARAM.globalv.all_ks_run,
-                                             PARAM.inp.bndpar);
-            if (!PARAM.globalv.all_ks_run && PARAM.inp.bndpar > 1)
-            {
-                MPI_Allreduce(MPI_IN_PLACE, sto_rho[is], nrxx, MPI_DOUBLE, MPI_SUM, BP_WORLD);
-            }
-        }
-    }
-#endif
-
-    double sto_ne = 0;
-    for(int is = 0; is < nspin; ++is)
-    {
-#ifdef _OPENMP
-#pragma omp parallel for reduction(+ : sto_ne)
-#endif
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            sto_rho[is][ir] /= ucell.omega;
-            sto_ne += sto_rho[is][ir];
-        }
-    }
-
-    sto_ne *= ucell.omega / wfc_basis->nxyz;
-
-#ifdef __MPI
-    Parallel_Reduce::reduce_pool(sto_ne);
-#endif
-    double factor = targetne / (KS_ne + sto_ne);
-    if (std::abs(factor - 1) > 1e-10)
-    {
-        GlobalV::ofs_running << "Renormalize rho from ne = " << sto_ne + KS_ne << " to targetne = " << targetne
-                             << std::endl;
-    }
-    else
-    {
-        factor = 1;
-    }
-
-    for (int is = 0; is < 1; ++is)
-    {
-        if (PARAM.globalv.nbands_l > 0)
-        {
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif
-            for (int ir = 0; ir < nrxx; ++ir)
-            {
-                pes->charge->rho[is][ir] += sto_rho[is][ir];
-                pes->charge->rho[is][ir] *= factor;
-            }
-        }
-        else
-        {
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif
-            for (int ir = 0; ir < nrxx; ++ir)
-            {
-                pes->charge->rho[is][ir] *= factor;
-            }
-        }
-    }
-
-    ModuleBase::timer::end("Stochastic_Iter", "cal_storho");
-    return;
+    ::cal_storho(ucell, stowf, pes, wfc_basis, pkv, nchip, ctx, targetne, KS_ne);
 }
+
 
 template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::calTnchi_ik(const int& ik, Stochastic_WF<T, Device>& stowf)

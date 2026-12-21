@@ -8,7 +8,6 @@
 #include "sto_che.h"
 #include "sto_func.h"
 #include "sto_wf.h"
-
 //----------------------------------------------
 // Solve for the new electron density and iterate
 // until SCF loop converges (mu, epsilon, rho)
@@ -112,7 +111,6 @@ class Stochastic_Iter
      * @param thr threshold
      * @param info information
      */
-    void check_precision(const double ref, const double thr, const std::string info);
 
     ModuleBase::Chebyshev<double, Device>* p_che = nullptr;
 

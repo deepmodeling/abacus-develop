@@ -1,4 +1,4 @@
-#include "sto_iter.h"
+#include "sto_iter_check.h"
 
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/parallel_reduce.h"
@@ -93,14 +93,21 @@ void Stochastic_Iter<T, Device>::checkemm(const int& ik,
     ModuleBase::timer::end("Stochastic_Iter", "checkemm");
 }
 
-template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::check_precision(const double ref, const double thr, const std::string info)
+template <typename Device>
+void check_precision(const double ref,
+                     const double thr,
+                     const std::string info,
+                     const int method,
+                     ModuleBase::Chebyshev<double, Device>* p_che,
+                     const double* spolyv)
 {
+    using Real = double;
+    using syncmem_var_d2h_op = base_device::memory::synchronize_memory_op<Real, base_device::DEVICE_CPU, Device>;
     //==============================
     // precision check
     //==============================
     double error = 0;
-    if (this->method == 1)
+    if (method == 1)
     {
         Real last_coef = 0;
         Real last_spolyv = 0;
@@ -118,8 +125,8 @@ void Stochastic_Iter<T, Device>::check_precision(const double ref, const double 
         syncmem_var_d2h_op()(&last_coef, &p_che->coef_real[norder - 1], 1);
         syncmem_var_d2h_op()(&last_spolyv, &spolyv[norder * norder - 1], 1);
         Real dot1 = 0, dot2 = 0;
-        this->dot(norder, p_che->coef_real, 1, spolyv + norder * (norder - 1), 1, dot1);
-        this->dot(norder, p_che->coef_real, 1, spolyv + norder - 1, norder, dot2);
+        dot1 = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv + norder * (norder - 1), 1);
+        dot2 = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv + norder - 1, norder);
         error = last_coef * (dot1 + dot2 - last_coef * last_spolyv);
     }
 
@@ -152,9 +159,13 @@ template void Stochastic_Iter<std::complex<double>, base_device::DEVICE_CPU>::ch
     const int iter,
     Stochastic_WF<std::complex<double>, base_device::DEVICE_CPU>& stowf);
 
-template void Stochastic_Iter<std::complex<double>, base_device::DEVICE_CPU>::check_precision(const double ref,
-                                                                                             const double thr,
-                                                                                             const std::string info);
+template void check_precision<base_device::DEVICE_CPU>(
+    const double ref,
+    const double thr,
+    const std::string info,
+    const int method,
+    ModuleBase::Chebyshev<double, base_device::DEVICE_CPU>* p_che,
+    const double* spolyv);
 
 #if defined(__CUDA) || defined(__ROCM)
 template void Stochastic_Iter<std::complex<double>, base_device::DEVICE_GPU>::checkemm(
@@ -163,7 +174,11 @@ template void Stochastic_Iter<std::complex<double>, base_device::DEVICE_GPU>::ch
     const int iter,
     Stochastic_WF<std::complex<double>, base_device::DEVICE_GPU>& stowf);
 
-template void Stochastic_Iter<std::complex<double>, base_device::DEVICE_GPU>::check_precision(const double ref,
-                                                                                             const double thr,
-                                                                                             const std::string info);
+template void check_precision<base_device::DEVICE_GPU>(
+    const double ref,
+    const double thr,
+    const std::string info,
+    const int method,
+    ModuleBase::Chebyshev<double, base_device::DEVICE_GPU>* p_che,
+    const double* spolyv);
 #endif
