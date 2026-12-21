@@ -63,6 +63,29 @@ TEST(DeePKSBasic, DescriptorGradientPreservesOpenMPTeam)
     }
 }
 
+TEST(DeePKSBasic, BatchedDescriptorGradientsMatchAutograd)
+{
+    DeePKS_Param param;
+    param.inlmax = 2;
+    param.inl2l = {1, 1};
+    std::vector<torch::Tensor> pdm{torch::tensor({{2., 0.5, 0.1}, {0.5, 3., 0.3}, {0.1, 0.3, 5.}}, torch::kFloat64),
+        torch::tensor({{4., 0.1, 0.4}, {0.1, 2., 0.2}, {0.4, 0.2, 3.}}, torch::kFloat64)};
+    std::vector<torch::Tensor> gevdm;
+    DeePKS_domain::cal_gevdm(2, param, pdm, gevdm);
+    ASSERT_EQ(gevdm.size(), 1);
+    EXPECT_FALSE(gevdm[0].requires_grad());
+    for (int iat = 0; iat < 2; ++iat)
+    {
+        pdm[iat].requires_grad_(true);
+        const torch::Tensor values = std::get<0>(torch::linalg_eigh(pdm[iat], "U"));
+        for (int v = 0; v < 3; ++v)
+        {
+            const torch::Tensor expected = torch::autograd::grad({values[v]}, {pdm[iat]}, {}, true)[0];
+            EXPECT_TRUE(torch::allclose(gevdm[0][iat][v], expected, 1e-12, 1e-14));
+        }
+    }
+}
+
 TEST(DeePKSBasic, SampledModelGradientPreservesDescriptor)
 {
     torch::jit::script::Module model("quadratic");

@@ -536,9 +536,17 @@ endif()
 # "major.minor" if required.
 if(ENABLE_MLALGO OR DEFINED Torch_DIR)
   find_package(Torch REQUIRED)
-  if(NOT Torch_VERSION VERSION_LESS "2.1.0")
+  # LibTorch 1.8.0 introduced linalg_eigh, linalg_cholesky and linalg_eigvalsh.
+  if(NOT Torch_VERSION
+     OR Torch_VERSION VERSION_LESS "1.8.0"
+     OR Torch_VERSION VERSION_GREATER_EQUAL "2.12.0")
+    message(
+      FATAL_ERROR
+        "ABACUS requires 1.8.0 <= LibTorch < 2.12.0 (found ${Torch_VERSION}).")
+  endif()
+  if(Torch_VERSION VERSION_GREATER_EQUAL "2.1.0")
     set_if_higher(CMAKE_CXX_STANDARD 17)
-  elseif(NOT Torch_VERSION VERSION_LESS "1.5.0")
+  else()
     set_if_higher(CMAKE_CXX_STANDARD 14)
   endif()
   set(ABACUS_TORCH_CXX_FLAGS "${TORCH_CXX_FLAGS}")
@@ -546,7 +554,9 @@ endif()
 
 if(ENABLE_CNPY)
   # Allow user to specify a local CNPY installation root (containing include/ and lib/).
-  set(CNPY_DIR "" CACHE PATH "Path to local CNPY installation root")
+  set(CNPY_DIR
+      ""
+      CACHE PATH "Path to local CNPY installation root")
   find_path(cnpy_SOURCE_DIR cnpy.h HINTS ${CNPY_DIR}/include)
   if(NOT cnpy_SOURCE_DIR)
     include(FetchContent)
@@ -561,14 +571,20 @@ if(ENABLE_CNPY)
   # (i.e. the find_path branch above found a pre-built library), create an
   # imported target so that downstream linking works without FetchContent.
   if(CNPY_DIR AND NOT TARGET cnpy)
-    find_library(cnpy_LIBRARY NAMES cnpy HINTS ${CNPY_DIR}/lib)
+    find_library(
+      cnpy_LIBRARY
+      NAMES cnpy
+      HINTS ${CNPY_DIR}/lib)
     if(NOT cnpy_LIBRARY)
-      message(FATAL_ERROR "CNPY_DIR is set to '${CNPY_DIR}' but no libcnpy was found under its lib directory.")
+      message(
+        FATAL_ERROR
+          "CNPY_DIR is set to '${CNPY_DIR}' but no libcnpy was found under its lib directory."
+      )
     endif()
     add_library(cnpy UNKNOWN IMPORTED)
-    set_target_properties(cnpy PROPERTIES
-      IMPORTED_LOCATION "${cnpy_LIBRARY}"
-      INTERFACE_INCLUDE_DIRECTORIES "${cnpy_SOURCE_DIR}")
+    set_target_properties(
+      cnpy PROPERTIES IMPORTED_LOCATION "${cnpy_LIBRARY}"
+                      INTERFACE_INCLUDE_DIRECTORIES "${cnpy_SOURCE_DIR}")
   endif()
 
   # find ZLIB and link

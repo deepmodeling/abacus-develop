@@ -9,7 +9,6 @@
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/klist.h"
-#include "source_hamilt/module_xc/coulomb_config.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_psi/psi.h"
 #include "source_pw/module_pwdft/op_pw.h"
@@ -17,6 +16,7 @@
 #include "source_pw/module_pwdft/exx_slab.h"
 #endif
 
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -26,6 +26,24 @@
 
 namespace hamilt
 {
+//! Treatment of the zero-momentum term in PW exchange.
+enum class Singularity
+{
+    Gygi,
+    Limits
+};
+
+//! One weighted PW interaction, with range2 = 1/(4 mu^2) for erfc and zero for Fock.
+struct CoulombTerm
+{
+    double weight;
+    double range2;
+    Singularity correction;
+};
+
+//! Whether this term contributes to the Gygi auxiliary-function sum.
+inline bool uses_gygi(const CoulombTerm &term) { return term.correction == Singularity::Gygi; }
+
 //! Skip negligible occupations while retaining the sign of all other weights.
 inline bool skip_exx_band(const double weight) { return std::abs(weight) < 1e-12; }
 
@@ -34,6 +52,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 {
   private:
     using Real = typename GetTypeReal<T>::type;
+    using Tensor = std::array<double, 6>; //!< xx, xy, xz, yy, yz, zz
     using ct_Device = typename ct::PsiToContainer<Device>::type;
     static constexpr ct::DataType dtype_ = ct::DataTypeToEnum<T>::value;
     static constexpr ct::DeviceType device_ = ct::DeviceTypeToEnum<ct_Device>::value;
@@ -63,6 +82,9 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Contract the installed exchange operator with target orbitals and weighted occupations.
     double cal_exx_energy(const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const;
 
+    //! Evaluate the symmetric exchange stress in Ry/bohr^3 from the current SCF orbitals.
+    ModuleBase::matrix cal_exx_stress(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg) const;
+
     //! Update the frozen source and rebuild ACE. Pass nullptr to skip the unscaled source exchange energy.
     void update_source(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, double *exx);
 
@@ -77,18 +99,18 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! A zero-occupation source is ready and contributes zero exchange.
     bool source_ready_ = false;
     const Real hybrid_alpha_;
-    const CoulombParam coulomb_param_;
+    std::vector<CoulombTerm> terms_;
 
-    //! Global source coordinates for multi-pool ACE, shared by both spin channels.
-    std::vector<ModuleBase::Vector3<double>> qvec_c_;
-    std::vector<ModuleBase::Vector3<double>> qvec_d_;
+    //! Global q mesh cached for distributed sources, shared by both spin channels.
+    mutable std::vector<ModuleBase::Vector3<double>> qvec_c_;
+    mutable std::vector<ModuleBase::Vector3<double>> qvec_d_;
+    mutable std::vector<double> q_weights_; //!< Gygi quadrature weights per spin.
 #ifdef __MPI
-    std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
+    mutable std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
     mutable std::vector<T> bcast_host_; //!< Host staging for one orbital when MPI needs it.
 #endif
-    //! Auxiliary corrections indexed by local target k point and Coulomb component.
-    std::vector<std::vector<double>> fock_div_;
-    std::vector<std::vector<double>> erfc_div_;
+    //! Signed reciprocal kernel at Q=0 in Ry bohr^3, shared by both spins at a local k point.
+    std::vector<double> zero_pot_;
     const int *isk = nullptr;
     const ModulePW::PW_Basis_K *wfcpw = nullptr;
     const ModulePW::PW_Basis_K *source_basis_ = nullptr;
@@ -121,7 +143,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     const ModulePW::PW_Basis *rhopw = nullptr;
     std::unique_ptr<ModulePW::PW_Basis> rhopw_dev_;
     const UnitCell *ucell = nullptr;
-    Real tpiba = 0;
 
     // INPUT/runtime configuration snapshotted at construction, so the
     // operator never touches the global parameter objects itself
@@ -133,8 +154,30 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     bool exxace_ = false;
     int my_rank_ = 0; //!< World rank for pool broadcasts and one-time reports.
 
-    //! Collect the source coordinates and compute the zero-mode corrections together.
-    void init_source_grid();
+    //! Set up the global q mesh and inter-pool FFT redistribution on first use.
+    void init_pool_grid() const;
+
+    //! Evaluate the potential at Q=0 once per target geometry.
+    void init_zero_pot();
+
+    //! Fill the signed exchange potential for one target and one source point.
+    void get_exx_potential(
+        const int ik, const ModuleBase::Vector3<double> &q_c, const ModuleBase::Vector3<double> &q_d) const;
+
+    //! Return the sampled zero weight and accumulate the scalar or six stress components.
+    template <bool Stress>
+    double gygi_sum(const int ik, double *sum) const;
+
+    //! Stress kernel at Q=0 without the common factor 4 pi e^2.
+    Tensor stress_q0(const int ik) const;
+
+    //! Fill six contiguous columns for the contraction with the weighted sum of |rho_ij(G)|^2.
+    void stress_kernel(
+        const int ik,
+        const ModuleBase::Vector3<double> &q_c,
+        const ModuleBase::Vector3<double> &q_d,
+        const Tensor &zero,
+        double *kernel) const;
 
     //! Copy SCF orbitals before the eigensolver updates them.
     void copy_source_psi(const psi::Psi<T, Device> &source_psi);
@@ -170,6 +213,40 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Evaluate direct exchange from pair densities in reciprocal space.
     double direct_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
 
+    //! Collect non-negligible band indices in their original order.
+    static void active_bands(const ModuleBase::matrix &wg, const int ik, std::vector<int> *bands);
+
+    //! View consecutive target orbitals directly and pack separated runs into packed_psi_.
+    const T *active_targets(const T *psi_k, const int width, const std::vector<int> &bands) const;
+
+    //! Accumulate the weighted |rho_ij(G)|^2 for a single real-space source orbital.
+    void add_pair_rho2(
+        const int count,
+        const double *weights,
+        const T *orbital,
+        const double source_weight,
+        double *rho2) const;
+
+    /**
+     * @brief Sum the occupation-weighted |rho_ij(G)|^2 for one same-spin (k, q) pair.
+     * @param local_q Source index on its owning pool, or -1 on other pools.
+     * @param send_pool Pool sending the orbital, or -1 for a local pair.
+     * @param psi_q Source orbitals on the owning pool, null on other pools.
+     * @param count Number of cached target bands, zero on idle pools.
+     * @param rho2 Pre-zeroed output on the target device.
+     */
+    void cal_kq_rho2(
+        const int ik,
+        const int local_q,
+        const int send_pool,
+        const T *psi_q,
+        const int width,
+        const std::vector<int> &bands,
+        const double *source_wg,
+        const int count,
+        const double *target_wg,
+        double *rho2) const;
+
     //! Trace the compressed operator over the target orbitals.
     double ace_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
 
@@ -180,8 +257,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const T *tmpsi_in,
         T *tmhpsi) const;
 
-    //! Collect one spin channel of source occupations once per ACE rebuild.
-    bool gather_bands(const int spin, ModuleBase::matrix *weights, std::vector<std::vector<int>> *bands) const;
+    //! Collect one spin channel of the supplied local occupations in geometric q order.
+    bool gather_bands(
+        const int spin,
+        const ModuleBase::matrix &wg,
+        ModuleBase::matrix *weights,
+        std::vector<std::vector<int>> *bands) const;
 
 #ifdef __MPI
     //! Transfer a single source orbital. Pitch is the distance between spin components.
@@ -303,6 +384,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // density recip space memory
     T *density_recip = nullptr;
     Real *pot = nullptr;
+    Real *host_pot_ = nullptr; //!< Reusable pinned host buffer for GPU potential transfers.
 
     Device *ctx = nullptr;
 
@@ -325,56 +407,6 @@ extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_CP
 extern template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>;
 extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>;
 #endif
-
-template <typename Real, typename Device>
-void get_exx_potential(
-    const int *nmp,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    Real *pot,
-    double tpiba,
-    bool gamma_extrapolation,
-    int ik,
-    const ModuleBase::Vector3<double> &q_c,
-    const ModuleBase::Vector3<double> &q_d,
-    bool is_stress,
-    const CoulombParam &coulomb_param_in,
-    const std::vector<std::vector<double>> &fock_div,
-    const std::vector<std::vector<double>> &erfc_div);
-
-template <typename Real, typename Device>
-void get_exx_stress_potential(
-    const K_Vectors *kv,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    Real *pot,
-    double tpiba,
-    bool gamma_extrapolation,
-    double ucell_omega,
-    int ik,
-    int iq,
-    const CoulombParam &coulomb_param_in);
-
-/**
- * @brief Calculate weighted auxiliary corrections for each local target k point.
- * @param source_cutoff Wavefunction cutoff in units of tpiba squared (PW_Basis_K::gk_ecut).
- * @param exchange_cutoff Pair-density cutoff in Ry.
- */
-void cal_exx_divs(
-    const CoulombParam &coulomb_param,
-    const K_Vectors &source_points,
-    const std::vector<ModuleBase::Vector3<double>> &qvec_c,
-    const std::vector<ModuleBase::Vector3<double>> &qvec_d,
-    const ModulePW::PW_Basis_K &target_basis,
-    const ModulePW::PW_Basis &rho_basis,
-    const double &source_cutoff,
-    const double &exchange_cutoff,
-    const bool &gamma_extrapolation,
-    const double &omega,
-    const int &nspin,
-    const int &my_rank,
-    std::vector<std::vector<double>> *fock_div,
-    std::vector<std::vector<double>> *erfc_div);
 
 } // namespace hamilt
 

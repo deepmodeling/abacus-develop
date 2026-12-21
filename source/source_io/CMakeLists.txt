@@ -81,6 +81,7 @@ if(ENABLE_LCAO)
     module_chgpot/get_pchg_lcao.cpp
     module_wf/get_wf_lcao.cpp
     module_wf/read_wfc_nao.cpp
+    module_wf/read_wfc_nao_kvec.cpp
     module_wf/write_wfc_nao.cpp
     module_dm/write_dmk.cpp
     module_dm/write_dmr.cpp
@@ -143,6 +144,7 @@ add_library(
   module_parameter/read_inp_out.cpp
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
+  module_parameter/input_default.cpp
   module_parameter/input_domain.cpp
   module_parameter/read_input.cpp
   module_parameter/read_set_globalv.cpp)
