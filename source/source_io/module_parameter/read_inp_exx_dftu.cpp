@@ -696,15 +696,14 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("orbital_corr");
-        item.annotation = "which correlated orbitals need corrected ; d:2 "
-                          ",f:3, do not need correction:-1";
+        item.annotation = "correlated shell per species (-1: none, 0: s, 1: p, 2: d, 3: f)";
         item.category = "DFT+U correction";
         item.type = "Vector of Integer (n values where n is the number of atomic types)";
-        item.description = R"(Specifies which orbits need plus U correction for each atom type ( for atom type 1, 2, 3, respectively).
-* -1: The plus U correction will not be calculated for this atom.
-* 1: For p-electron orbits, the plus U correction is needed.
-* 2: For d-electron orbits, the plus U correction is needed.
-* 3: For f-electron orbits, the plus U correction is needed.)";
+        item.description = R"(Selects the Hubbard shell for each atomic species in STRU order.
+* -1: Disable the correction for this species.
+* 0, 1, 2, 3: Apply the correction to s, p, d, or f, respectively.
+The PW onsite projector requires a radial function for the selected shell
+and every lower angular momentum. A higher polarization shell is optional.)";
         item.default_value = "-1";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {

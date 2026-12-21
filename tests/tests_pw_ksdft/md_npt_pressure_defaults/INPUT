@@ -1,0 +1,24 @@
+INPUT_PARAMETERS
+suffix autotest
+calculation md
+basis_type pw
+pseudo_dir ../../PP_ORB
+ks_solver cg
+nbands 8
+ecutwfc 20
+scf_nmax 20
+init_wfc random
+pw_seed 1
+mixing_type broyden
+mixing_beta 0.7
+md_type npt
+md_pmode iso
+md_nstep 2
+md_dt 1
+md_tchain 4
+md_tfreq 0.1
+md_tfirst 10
+md_pfirst -0.5
+init_vel 1
+# Omitted: cal_force, cal_stress, md_pcouple, md_plast, diago_proc.
+# The NPT pressure target must use md_pfirst, including its negative value.
