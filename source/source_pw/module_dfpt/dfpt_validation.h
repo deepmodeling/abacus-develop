@@ -4,6 +4,9 @@
 #include "source_base/matrix.h"
 #include "source_base/vector3.h"
 
+#include <string>
+#include <vector>
+
 namespace ModuleDFPT
 {
 
@@ -15,8 +18,17 @@ void validate_scf_convergence(bool converged);
 /// allowed: its conduction complement can contain uncomputed PW states.
 void validate_insulating_occupations(const ModuleBase::matrix &weights, const ModuleBase::matrix &eigenvalues);
 
-/// Non-Gamma response requires a full k mesh until per-q list reduction
-/// and small-group response phases are activated together.
+/// Retain requested bands up to the actual basis capacity, including all
+/// occupied states. Empty eigenstates are useful but are not mandatory.
+/// Return zero if the occupied manifold does not fit.
+int response_band_count(int requested, int occupied, int capacity);
+
+/// Return an empty string for a valid joint k and k+q spectrum.
+/// Each row contains only computed bands; no padded eigenvalues are used.
+std::string response_spectrum_error(const std::vector<std::vector<double>> &spectra, int occupied);
+
+/// Guard for callers without the original full uniform mesh. Such an IBZ
+/// list cannot seed a per-q response list or a genuine full-mesh fallback.
 void validate_response_symmetry(const ModuleBase::Vector3<double> &q_fractional, bool ibz_requested);
 
 } // namespace ModuleDFPT
