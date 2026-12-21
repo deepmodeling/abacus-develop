@@ -190,7 +190,8 @@ addtest(
   TARGET MODULE_IO_write_wfc_nao
   LIBS parameter base psi device
   SOURCES test_write_wfc_nao.cpp ../module_wf/write_wfc_nao.cpp
-          ../../source_basis/module_ao/parallel_orbitals.cpp)
+          ../../source_basis/module_ao/parallel_orbitals.cpp
+          test_write_wfc_nao_fname.cpp)
 
 abacus_copy_test_files(write_wfc_nao_para.sh)
 find_program(BASH bash)
