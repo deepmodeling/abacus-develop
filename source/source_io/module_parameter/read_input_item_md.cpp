@@ -103,7 +103,7 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
 Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
-        item.default_value = "No default";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(-1.0));
         item.unit = "K";
         read_sync_double(input.mdp.md_tfirst);
         this->add_item(item);
@@ -120,14 +120,9 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
 Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
-        item.default_value = "No default";
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "md_tfirst");
+        item.default_rule.automatic = InputDefault::Automatic::Negative;
         item.unit = "K";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.mdp.md_tlast < 0)
-            {
-                para.input.mdp.md_tlast = para.mdp.md_tfirst;
-            }
-        };
         read_sync_double(input.mdp.md_tlast);
         this->add_item(item);
     }
@@ -336,7 +331,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
-        item.default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "md_pfirst");
         item.unit = "kbar";
 
         read_sync_double(input.mdp.md_plast);

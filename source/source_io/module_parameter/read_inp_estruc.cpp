@@ -668,7 +668,7 @@ If SCF convergence is difficult with spin polarization (nspin=2 or nspin=4), try
         item.description = R"(It indicates the mixing dimensions in Pulay or Broyden. Pulay and Broyden method use the density from previous mixing_ndim steps and do a charge mixing based on this density.
 
 For systems that are difficult to converge, one could try increasing the value of 'mixing_ndim' to enhance the stability of the self-consistent field (SCF) calculation.)";
-        item.default_value = "8";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(8));
         item.unit = "";
         read_sync_int(input.mixing_ndim);
         this->add_item(item);
@@ -952,15 +952,10 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.category = "Electronic structure";
         item.type = "Integer";
         item.description = "To determine the number of old iterations' drho used in slope calculations.";
-        item.default_value = "mixing_ndim";
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "mixing_ndim");
+        item.default_rule.automatic = InputDefault::Automatic::NonPositive;
         item.unit = "";
         read_sync_int(input.scf_os_ndim);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.scf_os_ndim <= 0) // default value
-            {
-                para.input.scf_os_ndim = para.input.mixing_ndim;
-            }
-        };
         this->add_item(item);
     }
     {

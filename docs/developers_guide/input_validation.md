@@ -59,15 +59,29 @@ information the default requires:
 INPUT-reading rank (probed lazily when `device` resolves to `gpu`), and the
 process count supplied through `Parameter::set_pal_param`. These facts do not
 select a default by themselves.
-Declare a constant with `InputDefault(stage, value)`, a parameter reference with
-`InputDefault::from_parameter(stage, name)`, or the execution process count with
-`InputDefault::process_count(stage)`. The process-count expression also accepts
-explicit zero as its documented automatic option. For example, the declaration
-for `md_plast` inherits the resolved pressure when omitted:
+Declare a typed constant with `InputDefault(stage, value)`. Use a formula for
+a scalar reference or arithmetic. The registration supplies the dependency
+edges, evaluation order within a formula and the default shown in help, YAML
+and the manual. Users still supply scalar values in INPUT.
 
 ```cpp
-item.default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
+// md_plast
+item.default_rule = InputDefault::formula(InputStage::Numerical, "md_pfirst");
+// ecutrho
+item.default_rule = InputDefault::formula(InputStage::Numerical, "4 * ecutwfc");
 ```
+
+References preserve their scalar type. Arithmetic on numeric parameters,
+decimal literals and `process_count` produces a real value. The operators
+`+`, `-`, `*` and `/` follow normal precedence and support parentheses.
+Division by zero and non-finite results fail resolution. The separate
+`process_count(stage)` policy for `diago_proc` also accepts explicit zero
+and checks the process limit. Negative `md_tlast` and nonpositive
+`out_freq_elec` and `scf_os_ndim` request their respective defaults.
+
+For `ecutwfc`, the reverse conversion uses only an explicitly supplied
+`ecutrho`. Otherwise the requested basis determines the cutoff. This keeps
+the graph acyclic even when both cutoffs are omitted.
 
 The reader parses all explicit tokens before resolution. The graph checks its
 schema and resolves stages in the order above, visiting dependencies before

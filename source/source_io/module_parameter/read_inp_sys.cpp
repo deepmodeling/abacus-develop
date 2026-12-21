@@ -1179,26 +1179,9 @@ updates structures smoothly enough for second-order extrapolation.)";
                           "and the related force are calculated from plane wave basis set.\n"
                           "[NOTE] ecutwfc and ecutrho can be set simultaneously. If only one parameter is set, "
                           "abacus will automatically set another parameter based on the 4-time relationship.";
-        item.default_value = "50 for PW basis, 100 for LCAO basis";
+        item.default_rule = InputDefault::wave_cutoff();
         item.unit = "Ry";
         read_sync_double(input.ecutwfc);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.ecutwfc == 0)
-            { // 0 means no input value
-                if (para.input.ecutrho > 0)
-                {
-                    para.input.ecutwfc = para.input.ecutrho / 4.0;
-                }
-                else if (para.input.basis_type == "lcao")
-                {
-                    para.input.ecutwfc = 100;
-                }
-                else
-                {
-                    para.input.ecutwfc = 50;
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -1212,20 +1195,9 @@ updates structures smoothly enough for second-order extrapolation.)";
                            "With explicit `nx`, `ny`, `nz`, a denser `ndx`, `ndy`, `ndz` grid is required to use `ecutrho`; "
                            "otherwise the density basis uses `4*ecutwfc`, limited by the FFT grid. "
                            "For OFDFT, see `of_full_pw`.";
-        item.default_value = "4*ecutwfc";
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "4 * ecutwfc");
         item.unit = "Ry";
         read_sync_double(input.ecutrho);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            Input_para& input = para.input;
-            if (input.ecutrho <= 0.0)
-            {
-                input.ecutrho = 4.0 * input.ecutwfc;
-            }
-            if (input.nx * input.ny * input.nz == 0 && input.ecutrho / input.ecutwfc > 4 + 1e-8)
-            {
-                para.sys.double_grid = true;
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.ecutrho / para.input.ecutwfc < 4 - 1e-8)
             {
@@ -1248,6 +1220,14 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.default_value = "0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.nx = intvalue;
+        };
+        item.reset_value = [](const Input_Item&, Parameter& para) {
+            const Input_para& input = para.inp;
+            const bool automatic_grid = input.nx == 0 || input.ny == 0 || input.nz == 0;
+            if (automatic_grid && input.ecutrho / input.ecutwfc > 4 + 1e-8)
+            {
+                para.sys.double_grid = true;
+            }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.nx * para.input.ny * para.input.nz == 0 && para.input.nx != 0)

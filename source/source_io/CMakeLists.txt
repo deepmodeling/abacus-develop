@@ -145,6 +145,7 @@ add_library(
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
   module_parameter/input_default.cpp
+  module_parameter/input_default_expr.cpp
   module_parameter/input_domain.cpp
   module_parameter/read_input.cpp
   module_parameter/read_set_globalv.cpp)
