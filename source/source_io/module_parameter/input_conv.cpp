@@ -167,33 +167,15 @@ void Input_Conv::Convert()
             ModuleBase::WARNING_QUIT("Input_Conv", "Direct PW exchange requires kpar = 1 outside NSCF");
         }
 
-        if (inp.cal_stress)
+        if (inp.cal_stress && inp.nspin != 1 && inp.nspin != 2)
         {
-            // Stress_PW::stress_exx includes opposite-spin pairs for nspin = 2
-            // and uses only the first spinor component for nspin = 4.
-            if (inp.nspin != 1)
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress supports only nspin = 1");
-            }
-            // Both k and q loops run over local k-points, so pairs belonging
-            // to different pools are missing from the stress sum.
-            if (inp.kpar != 1)
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv",
-                                         "EXX PW stress does not support k-point parallelism (kpar > 1)");
-            }
-            // The stress kernel accesses device memory directly from host loops.
-            if (inp.device == "gpu")
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress is not supported on GPU");
-            }
+            ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress requires nspin = 1 or 2");
         }
     }
 
     if (cal_exx && inp.basis_type == "lcao_in_pw" && inp.cal_stress)
     {
-        // For lcao_in_pw the EXX energy comes from Exx_Lip, but Stress_PW
-        // would evaluate the EXX stress with the pure PW formula.
+        // The LCAO-in-PW exchange energy comes from Exx_Lip, which has no PW exchange operator.
         ModuleBase::WARNING_QUIT("Input_Conv", "EXX stress is not supported for basis_type = lcao_in_pw");
     }
 
