@@ -16,6 +16,31 @@
 
 namespace ModuleIO
 {
+namespace
+{
+// Real-space wavefunction cubes write one fixed-name .cube frame: no ionic or
+// electronic step block, no band group and no variant.
+std::string wfc_cube_name(const std::string& directory,
+                          const int ik,
+                          const std::vector<int>& ik2iktot,
+                          const int nspin,
+                          const int nkstot,
+                          const int band,
+                          const std::string& component,
+                          const int spin)
+{
+    const int out_type = 3;
+    const int out_app_flag = 0;
+    const bool gamma_only = false;
+    const int istep = -1;
+    const int iter = -1;
+    const int band_group = 0;
+    const std::string variant = "";
+    return ModuleIO::filename_output(directory, "wf", "", ik, ik2iktot, nspin, nkstot,
+                                     out_type, out_app_flag, gamma_only, istep, iter, band,
+                                     component, band_group, variant, spin);
+}
+}
 // This nested class owns scratch storage for one begin() call and can access the output object's private data.
 template <typename T, typename Device>
 class Get_wf_pw<T, Device>::Workspace
@@ -332,10 +357,9 @@ void Get_wf_pw<T, Device>::write_cube(const int band,
     // follow the common spin rule (omitted for nspin=1, derived from the k
     // index for nspin=2).
     const int spin = (nspin_ == 4) ? component + 1 : 0;
-    const std::string filename = ModuleIO::filename_output(
-        out_dir, "wf", "", ik, kv.ik2iktot, nspin_, kv.get_nkstot(),
-        /*out_type=*/3, out_app_flag, /*gamma_only=*/false, istep, /*iter=*/-1,
-        band + 1, part, /*band_group=*/0, /*variant=*/"", spin);
+    const int filename_band = band + 1;
+    const std::string filename = wfc_cube_name(
+        out_dir, ik, kv.ik2iktot, nspin_, kv.get_nkstot(), filename_band, part, spin);
 
     std::string data_desc;
     if (part == "re")

@@ -10,6 +10,32 @@
 #include <cassert>
 #include <cmath>
 
+namespace
+{
+// Real-space wavefunction cubes write one fixed-name .cube frame: no ionic or
+// electronic step block, no band group and no variant.
+std::string wfc_cube_name(const std::string& directory,
+                          const int ik,
+                          const std::vector<int>& ik2iktot,
+                          const int nspin,
+                          const int nkstot,
+                          const int band,
+                          const std::string& component,
+                          const int spin)
+{
+    const int out_type = 3;
+    const int out_app_flag = 0;
+    const bool gamma_only = false;
+    const int istep = -1;
+    const int iter = -1;
+    const int band_group = 0;
+    const std::string variant = "";
+    return ModuleIO::filename_output(directory, "wf", "", ik, ik2iktot, nspin, nkstot,
+                                     out_type, out_app_flag, gamma_only, istep, iter, band,
+                                     component, band_group, variant, spin);
+}
+}
+
 Get_wf_lcao::Get_wf_lcao(const psi::Psi<double>& psi, const Parallel_Orbitals& para_orb, const int nspin)
     : psi_gamma_(&psi), psi_k_(nullptr), para_orb_(para_orb), nspin_(nspin), nbands_(para_orb.get_wfc_global_nbands())
 {
@@ -73,12 +99,9 @@ void Get_wf_lcao::begin_gamma(const UnitCell& ucell,
 
                 const std::vector<int> k_index = {0};
                 const int spin = (nspin_ == 1) ? 0 : is + 1;
+                const int filename_band = ib + 1;
                 std::stringstream ss_out;
-                ss_out << ModuleIO::filename_output(global_out_dir, "wf", "", 0, k_index,
-                                                    nspin_, 1, /*out_type=*/3, /*out_app_flag=*/0,
-                                                    /*gamma_only=*/false, /*istep=*/-1, /*iter=*/-1,
-                                                    ib + 1, /*component=*/"", /*band_group=*/0,
-                                                    /*variant=*/"", spin);
+                ss_out << wfc_cube_name(global_out_dir, 0, k_index, nspin_, 1, filename_band, "", spin);
 
                 ModuleIO::write_vdata_palgrid(pgrid, wfc_norm.data(), is, nspin_, 0, ss_out.str(), 0.0, &ucell, precision, 0, false, false, false, ofs_running, desc_wfc_norm);
             }
@@ -87,12 +110,9 @@ void Get_wf_lcao::begin_gamma(const UnitCell& ucell,
             {
                 const std::vector<int> k_index = {0};
                 const int spin = (nspin_ == 1) ? 0 : is + 1;
+                const int filename_band = ib + 1;
                 std::stringstream ss_real;
-                ss_real << ModuleIO::filename_output(global_out_dir, "wf", "", 0, k_index,
-                                                     nspin_, 1, /*out_type=*/3, /*out_app_flag=*/0,
-                                                     /*gamma_only=*/false, /*istep=*/-1, /*iter=*/-1,
-                                                     ib + 1, /*component=*/"re", /*band_group=*/0,
-                                                     /*variant=*/"", spin);
+                ss_real << wfc_cube_name(global_out_dir, 0, k_index, nspin_, 1, filename_band, "re", spin);
                 ModuleIO::write_vdata_palgrid(pgrid,
                                               wfc_gamma.data(),
                                               is,
@@ -110,11 +130,7 @@ void Get_wf_lcao::begin_gamma(const UnitCell& ucell,
                                               desc_wfc_real);
 
                 std::stringstream ss_imag;
-                ss_imag << ModuleIO::filename_output(global_out_dir, "wf", "", 0, k_index,
-                                                     nspin_, 1, /*out_type=*/3, /*out_app_flag=*/0,
-                                                     /*gamma_only=*/false, /*istep=*/-1, /*iter=*/-1,
-                                                     ib + 1, /*component=*/"im", /*band_group=*/0,
-                                                     /*variant=*/"", spin);
+                ss_imag << wfc_cube_name(global_out_dir, 0, k_index, nspin_, 1, filename_band, "im", spin);
                 ModuleIO::write_vdata_palgrid(pgrid,
                                               wfc_imag.data(),
                                               is,
@@ -191,13 +207,10 @@ void Get_wf_lcao::begin_k(const UnitCell& ucell,
                 }
 
                 const int spin = (nspin_ == 4) ? spin_index + 1 : 0;
+                const int filename_band = ib + 1;
                 std::stringstream ss_out;
-                ss_out << ModuleIO::filename_output(global_out_dir, "wf", "", ik, kv.ik2iktot,
-                                                    nspin_, kv.get_nkstot(), /*out_type=*/3,
-                                                    /*out_app_flag=*/0, /*gamma_only=*/false,
-                                                    /*istep=*/-1, /*iter=*/-1, ib + 1,
-                                                    /*component=*/"", /*band_group=*/0,
-                                                    /*variant=*/"", spin);
+                ss_out << wfc_cube_name(global_out_dir, ik, kv.ik2iktot, nspin_, kv.get_nkstot(),
+                                        filename_band, "", spin);
 
                 // Only collinear (nspin==2) runs get a spin tag; nspin==4 writes the spinor modulus.
                 const std::string desc_wfc_norm = "wave function (norm)" + ModuleIO::make_spin_tag(spin_index, nspin_);
@@ -237,13 +250,10 @@ void Get_wf_lcao::begin_k(const UnitCell& ucell,
                     }
 
                     const int spin = (nspin_ == 4) ? component_index + 1 : 0;
+                    const int filename_band = ib + 1;
                     std::stringstream ss_real;
-                    ss_real << ModuleIO::filename_output(global_out_dir, "wf", "", ik, kv.ik2iktot,
-                                                         nspin_, kv.get_nkstot(), /*out_type=*/3,
-                                                         /*out_app_flag=*/0, /*gamma_only=*/false,
-                                                         /*istep=*/-1, /*iter=*/-1, ib + 1,
-                                                         /*component=*/"re", /*band_group=*/0,
-                                                         /*variant=*/"", spin);
+                    ss_real << wfc_cube_name(global_out_dir, ik, kv.ik2iktot, nspin_,
+                                             kv.get_nkstot(), filename_band, "re", spin);
 
                     ModuleIO::write_vdata_palgrid(pgrid,
                                                   wfc_real.data(),
@@ -262,12 +272,8 @@ void Get_wf_lcao::begin_k(const UnitCell& ucell,
                                                   desc_wfc_real);
 
                     std::stringstream ss_imag;
-                    ss_imag << ModuleIO::filename_output(global_out_dir, "wf", "", ik, kv.ik2iktot,
-                                                         nspin_, kv.get_nkstot(), /*out_type=*/3,
-                                                         /*out_app_flag=*/0, /*gamma_only=*/false,
-                                                         /*istep=*/-1, /*iter=*/-1, ib + 1,
-                                                         /*component=*/"im", /*band_group=*/0,
-                                                         /*variant=*/"", spin);
+                    ss_imag << wfc_cube_name(global_out_dir, ik, kv.ik2iktot, nspin_,
+                                             kv.get_nkstot(), filename_band, "im", spin);
                     ModuleIO::write_vdata_palgrid(pgrid,
                                                   wfc_imag.data(),
                                                   component_index,
