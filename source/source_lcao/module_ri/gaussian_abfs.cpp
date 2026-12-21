@@ -22,6 +22,11 @@
 #include <RI/global/Global_Func-1.h>
 #include <type_traits>
 
+namespace
+{
+constexpr double gamma_q_norm_tolerance = 1e-10;
+}
+
 void Gaussian_Abfs::init(const UnitCell& ucell,
                          const int& Lmax,
                          const std::vector<ModuleBase::Vector3<double>>& kvec_c,
@@ -205,8 +210,7 @@ auto Gaussian_Abfs::DPcal_Vq_dVq(const double& omega,
     {
         const double power = -2.0 + 2 * i_add_ksq;
         const int this_Lmax = Lmax - 2 * i_add_ksq;                         // calculate Lmax at current lp+lq
-        const bool exclude_Gamma = (qvec.norm() < 1e-10 && i_add_ksq == 0); // only Gamma point and lq+lp-2>0 need to be
-                                                                            // corrected
+        const bool exclude_Gamma = (qvec.norm() < gamma_q_norm_tolerance && i_add_ksq == 0);
         lattice_sum[i_add_ksq] = func_DPcal_lattice_sum(power, exponent, exclude_Gamma, this_Lmax);
     }
 
@@ -216,7 +220,7 @@ auto Gaussian_Abfs::DPcal_Vq_dVq(const double& omega,
         neglected, we make one exception here.  Without this, the final result
         would (slightly) depend on the Ewald lambda.*/
     // The Gamma correction is independent of the atomic positions.
-    if (std::is_same<Tin, std::complex<double>>::value && qvec.norm() < 1e-10)
+    if (std::is_same<Tin, std::complex<double>>::value && qvec.norm() < gamma_q_norm_tolerance)
     {
         std::complex<double> val = chi - exponent;
         std::complex<double> frac = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
@@ -371,7 +375,7 @@ auto Gaussian_Abfs::DPcal_lattice_sum(
     const int& lmax,           // Maximum angular momentum the sum is needed for.
     const T_func_DPcal_phase<Tresult>& func_DPcal_phase) -> std::vector<Tresult>
 {
-    if (power < 0.0 && !exclude_Gamma && this->kvec_c[ik].norm() < 1e-10)
+    if (power < 0.0 && !exclude_Gamma && this->kvec_c[ik].norm() < gamma_q_norm_tolerance)
         ModuleBase::WARNING_QUIT("Gaussian_Abfs::lattice_sum", "Gamma point for power<0.0 cannot be evaluated!");
 
     using namespace RI::Array_Operator;
