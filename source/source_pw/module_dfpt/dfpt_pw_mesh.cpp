@@ -101,9 +101,9 @@ void DFPT_PW::Impl::init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_B
     mp_basis.initmpi(pw_rho_->poolnproc, pw_rho_->poolrank, pw_rho_->pool_world);
 #endif
     std::vector<ModuleBase::Vector3<double>> k_frac;
-    for (const KQPair &pair : kq_orbits.pairs)
+    for (const KQPair &kq_pair : kq_orbits.pairs)
     {
-        ModuleBase::Vector3<double> folded_k = pair.k_frac;
+        ModuleBase::Vector3<double> folded_k = kq_pair.k_frac;
         for (int direction = 0; direction < 3; ++direction)
         {
             const double shifted_k = folded_k[direction] + 0.5;
@@ -152,10 +152,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
     const int nk = pw_wfc_->nks;
     const int npwk = pw_wfc_->npwk_max;
     constexpr bool k_first = true;
-    psi::Psi<std::complex<double>> states(nk, nbands, npwk, npw_by_k, k_first);
-    states.zero_out();
+    psi::Psi<std::complex<double>> psi_k_g(nk, nbands, npwk, npw_by_k, k_first);
+    psi_k_g.zero_out();
     constexpr bool zero_init = true;
-    ModuleBase::matrix energies(nk, nbands, zero_init);
+    ModuleBase::matrix eig_k_ry(nk, nbands, zero_init);
     std::vector<std::vector<double>> response_spectra;
     occ_kq_.assign(nk, std::vector<std::vector<std::complex<double>>>());
     eig_kq_.assign(nk, std::vector<double>());
@@ -181,10 +181,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
         const int computed_k = static_cast<int>(eigenvalues.size());
         for (int band = 0; band < computed_k; ++band)
         {
-            energies(ik, band) = eigenvalues[band];
+            eig_k_ry(ik, band) = eigenvalues[band];
             for (int ig = 0; ig < pw_wfc_->npwk[ik]; ++ig)
             {
-                states(ik, band, ig) = occupied[band][ig];
+                psi_k_g(ik, band, ig) = occupied[band][ig];
             }
         }
         hamilt_->set_context(q_cart, ik);
@@ -211,7 +211,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
             "DFPT response failure: stage=spectrum q_index=" + std::to_string(q_idx) + " " + error;
         return ResponseResult::failure(reason);
     }
-    gs_psi_ = states;
+    gs_psi_ = psi_k_g;
     if (kq_orbits != nullptr)
     {
         wg_.create(nk, nbands, zero_init);
@@ -225,7 +225,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
             }
         }
     }
-    eig_ = energies;
+    eig_ = eig_k_ry;
     last_q_ = q_idx;
     last_ik_ = -1;
     return ResponseResult::success();
@@ -283,10 +283,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
     const int *const npw_begin = wfc_basis->npwk;
     const int *const npw_end = npw_begin + wfc_basis->nks;
     const std::vector<int> npw_by_k(npw_begin, npw_end);
-    ResponseResult result = build_response_states(q_idx, mesh_orbits, nbands, nocc, npw_by_k);
-    if (result.ok)
+    ResponseResult q_status = build_response_states(q_idx, mesh_orbits, nbands, nocc, npw_by_k);
+    if (q_status.ok)
     {
-        result = run_prepared_q(q_idx, mesh_orbits);
+        q_status = run_prepared_q(q_idx, mesh_orbits);
     }
     // Restore every borrowed ground-state object before the per-q basis expires.
     gs_psi_ = original_states;
@@ -294,6 +294,6 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
     eig_ = original_energies;
     pw_rho_ = original_rho;
     bind_response_basis(original_basis);
-    return result;
+    return q_status;
 }
 } // namespace ModuleDFPT

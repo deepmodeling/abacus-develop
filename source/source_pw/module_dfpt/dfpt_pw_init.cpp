@@ -254,7 +254,7 @@ void DFPT_PW::Impl::proj_gamma_occ(int q_idx)
             {
                 continue;
             }
-            std::vector<std::complex<double>> state(npwk);
+            std::vector<std::complex<double>> psi_occ_g(npwk);
             for (int igl = 0; igl < npwk; ++igl)
             {
                 const ModuleBase::Vector3<double> g_cart = kq.get_gcar(igl);
@@ -262,10 +262,10 @@ void DFPT_PW::Impl::proj_gamma_occ(int q_idx)
                 const std::map<MillerIndex, int>::const_iterator gs_pw = ig_by_hkl.find(g_hkl);
                 if (gs_pw != ig_by_hkl.end())
                 {
-                    state[igl] = gs_psi_(ik, m, gs_pw->second);
+                    psi_occ_g[igl] = gs_psi_(ik, m, gs_pw->second);
                 }
             }
-            occ_kq_[ik].push_back(std::move(state));
+            occ_kq_[ik].push_back(std::move(psi_occ_g));
             eig_kq_[ik].push_back(eig_(ik, m));
         }
     }
