@@ -365,4 +365,3 @@ void ModuleIO::write_wfc_pw(
     delete[] wfilename;
     return;
 }
-
