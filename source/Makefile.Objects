@@ -468,6 +468,10 @@ OBJS_HAMILT_OF=kedf_tf.o\
     evolve_ofdft.o\
 
 OBJS_DFPT=dfpt_symm.o\
+    dfpt_symm_modes.o\
+    dfpt_symm_rotate.o\
+    dfpt_symm_q.o\
+    dfpt_response_mesh.o\
     dfpt_hamilt_shift.o\
     dfpt_kq_basis.o\
     dfpt_metal.o\
@@ -487,6 +491,7 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_pw_q0.o\
     dfpt_pw_run.o\
     dfpt_pw_orbit.o\
+    dfpt_pw_mesh.o\
     dfpt_pw_solve.o\
     dfpt_q0.o\
     dfpt_q0_pos.o\
@@ -899,6 +904,7 @@ OBJS_IO_LCAO=module_op/pos_op_mat.o\
       module_dm/write_dmk.o\
       module_unk/unk_overlap_lcao.o\
       module_wf/read_wfc_nao.o\
+      module_wf/read_wfc_nao_kvec.o\
       module_wf/write_wfc_nao.o\
       module_hs/hs_dense_io.o\
       module_hs/hs_sparse_io.o\

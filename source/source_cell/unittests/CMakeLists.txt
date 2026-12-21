@@ -1,3 +1,8 @@
+addtest(
+  TARGET MODULE_CELL_cell_geometry
+  LIBS base device
+  SOURCES test_cell_geometry.cpp ../cell_geometry.cpp)
+
 set(_adapter_test_main)
 if(ENABLE_MPI)
   list(APPEND _adapter_test_main ../../source_base/test/mpi_test_main.cpp)
