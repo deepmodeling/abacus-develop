@@ -174,6 +174,7 @@ set_tests_properties(MODULE_PW_op_pw_exx PROPERTIES ENVIRONMENT
 
 addtest(
   TARGET MODULE_PW_stress_exx
+  KEEP_FEATURE_DEFINITIONS __CUDA __ROCM
   LIBS parameter
        base
        device
