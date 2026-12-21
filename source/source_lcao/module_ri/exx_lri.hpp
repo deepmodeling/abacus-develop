@@ -63,6 +63,7 @@ void Exx_LRI<Tdata>::init(
     ModuleBase::TITLE("Exx_LRI","init");
     ModuleBase::timer::start("Exx_LRI", "init");
 
+    ion_cache_.clear();
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
@@ -112,15 +113,10 @@ void Exx_LRI<Tdata>::init(
     ModuleBase::timer::end("Exx_LRI", "init");
 }
 
-template <typename Tdata>
-void Exx_LRI<Tdata>::refresh_coulomb(
-    const UnitCell &ucell,
-    const LCAO_Orbitals &orb,
-    const CoulombSettings &settings,
-    const bool use_gpu)
+template<typename Tdata>
+void Exx_LRI<Tdata>::rebuild_coulomb(const UnitCell& ucell, const LCAO_Orbitals& orb,
+                                     const CoulombSettings& settings, bool use_gpu)
 {
-    ModuleBase::TITLE("Exx_LRI", "refresh_coulomb");
-    ModuleBase::timer::start("Exx_LRI", "refresh_coulomb");
 #ifdef __MPI
     const Parallel_Common::SharedMemoryContext sharing(this->mpi_comm);
 #else
@@ -177,9 +173,6 @@ void Exx_LRI<Tdata>::refresh_coulomb(
                             ExxLriDetail::make_ewald_options<Tdata>(this->info, this->lcaos, this->abfs));
         }
     }
-    this->coulomb_settings = settings;
-
-    ModuleBase::timer::end("Exx_LRI", "refresh_coulomb");
 }
 
 template <typename Tdata>
@@ -193,6 +186,7 @@ void Exx_LRI<Tdata>::init_spencer(
     ModuleBase::TITLE("Exx_LRI", "init_spencer");
     ModuleBase::timer::start("Exx_LRI", "init_spencer");
 
+    ion_cache_.clear();
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
@@ -253,11 +247,12 @@ void Exx_LRI<Tdata>::init_spencer(
 
 
 template<typename Tdata>
-void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
-                                  const bool write_cv)
+void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
+                                  const bool calculate_force, const bool calculate_stress, const bool unfolded_td)
 {
     ModuleBase::TITLE("Exx_LRI","cal_exx_ions");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_ions");
+    const std::string& output_dir = PARAM.globalv.global_out_dir;
 
     // init_radial_table_ions( cal_atom_centres_core(atom_pairs_core_origin), atom_pairs_core_origin );
 
@@ -279,10 +274,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     // std::max(3) for gamma_only, list_A2 should contain cell {-1,0,1}. In the future distribute will be neighbour.
     const std::array<Tcell,Ndim> period_Vs = LRI_CV_Tools::cal_latvec_range<Tcell>(1+this->info.ccp_rmesh_times, ucell, orb_cutoff_);
     const std::array<Tcell, Ndim> period_Cs = LRI_CV_Tools::cal_latvec_range<Tcell>(2, ucell, orb_cutoff_);
-    const Input_para &inp = PARAM.inp;
-    const bool calculate_stress = inp.cal_stress;
-    const bool unfolded_td = this->info.unfold_hybrid_images && inp.esolver_type == "tddft";
-    const bool cal_dCV = (inp.cal_force || calculate_stress) && !unfolded_td;
+    const bool cal_dCV = (calculate_force || calculate_stress) && !unfolded_td;
     if (unfolded_td && calculate_stress)
     {
         throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
@@ -357,7 +349,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
     {
-        LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs");
+        LRI_CV_Tools::write_Vs_abf(Vs, output_dir + "Vs");
     }
     if (!use_retained_images)
     {
@@ -406,7 +398,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
     {
-        LRI_CV_Tools::write_Cs_ao(Cs, PARAM.globalv.global_out_dir + "Cs");
+        LRI_CV_Tools::write_Cs_ao(Cs, output_dir + "Cs");
     }
     if (use_retained_images)
     {
@@ -778,6 +770,7 @@ void Exx_LRI<Tdata>::cal_cut_coulomb_cs(
     ModuleBase::TITLE("Exx_LRI", "cal_cut_coulomb_cs");
     ModuleBase::timer::start("Exx_LRI", "cal_cut_coulomb_cs");
 
+    ion_cache_.clear();
     std::vector<TA> atoms(ucell.nat);
     for (int iat = 0; iat < ucell.nat; ++iat) { atoms[iat] = iat; }
     std::map<TA, TatomR> atoms_pos;
@@ -852,6 +845,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     ModuleBase::TITLE("Exx_LRI", "cal_ewald_coulomb");
     ModuleBase::timer::start("Exx_LRI", "cal_ewald_coulomb");
 
+    ion_cache_.clear();
     std::vector<TA> atoms(ucell.nat);
     for (int iat = 0; iat < ucell.nat; ++iat) { atoms[iat] = iat; }
     std::map<TA, TatomR> atoms_pos;
