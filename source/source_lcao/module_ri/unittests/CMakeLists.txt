@@ -9,6 +9,8 @@ if(ENABLE_LCAO)
   # interface target instead.
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
+  addtest(TARGET MODULE_RI_exx_spin_pair LIBS module_ri_libri_usage
+          SOURCES test_exx_spin_pair.cpp)
   addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage

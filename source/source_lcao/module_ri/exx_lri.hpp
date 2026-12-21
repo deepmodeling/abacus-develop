@@ -8,6 +8,7 @@
 
 #include "lri_cv_tools.h"
 #include "exx_lri.h"
+#include "exx_spin_pair.h"
 #include "hybrid_image_domain.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/sph_bessel_recursive.h"
@@ -942,7 +943,8 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
 
     // (nspin=4) the spinor H(R) rotation mixes the 4 spin channels, so they cannot be rotated
     // independently in the per-spin loop below; hand off to the SOC implementation.
-    if (p_symrot && PARAM.inp.nspin == 4)
+    const Input_para& input = PARAM.inp;
+    if (p_symrot && input.nspin == 4)
     {
         this->cal_exx_elec_soc(Ds, ucell, judge, p_symrot);
         this->exx_lri.set_symmetry(false, {});
@@ -950,14 +952,25 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         return;
     }
 
-    this->Hexxs.resize(PARAM.inp.nspin);
+    this->Hexxs.resize(input.nspin);
     this->Eexx = 0;
-    for(int is=0; is<PARAM.inp.nspin; ++is)
+    const bool pair_spins = input.nspin == 4 && !this->info.unfold_hybrid_images
+        && !input.cal_force && !input.cal_stress && input.esolver_type == "ksdft";
+    for(int is=0; is<input.nspin; ++is)
     {
-        const std::string suffix = ((PARAM.inp.cal_force || PARAM.inp.cal_stress) ? std::to_string(is) : "");
+        if (pair_spins && is == 2) { continue; }
+        const std::string suffix = ((input.cal_force || input.cal_stress) ? std::to_string(is) : "");
 
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
         this->exx_lri.cal_Hs({ "","",suffix });
+        if (pair_spins && is == 1)
+        {
+            const TC period = {p_kv->nmp[0], p_kv->nmp[1], p_kv->nmp[2]};
+            // Reverse partial blocks before MPI reduction, since channel 2 has different owners.
+            this->Hexxs[2] = RI::Communicate_Tensors_Map_Judge::comm_map2_first(
+                mpi_comm, ExxSpinPair::adjoint(exx_lri.Hs, period), std::get<0>(judge[2]), std::get<1>(judge[2]));
+            post_process_Hexx(this->Hexxs[2]);
+        }
 
         if (this->info.unfold_hybrid_images)
         {
@@ -983,7 +996,7 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
             this->Hexxs[is] = RI::Communicate_Tensors_Map_Judge::comm_map2_first(
                 this->mpi_comm, std::move(Hs_a2D), std::get<0>(judge[is]), std::get<1>(judge[is]));
         }
-        this->Eexx += std::real(this->exx_lri.energy);
+        this->Eexx += (pair_spins && is == 1 ? 2 : 1) * std::real(this->exx_lri.energy);
         post_process_Hexx(this->Hexxs[is]);
     }
     this->Eexx = post_process_Eexx(this->Eexx);
@@ -1051,23 +1064,6 @@ double Exx_LRI<Tdata>::post_process_Eexx(const double& Eexx_in) const
     const double frac = -SPIN_multiple;
     return frac * Eexx_in;
 }
-
-/*
-post_process_old
-{
-    // D
-    const std::map<int,double> SPIN_multiple = {{1,0.5}, {2,1}, {4,1}};							// ???
-    DR *= SPIN_multiple.at(NSPIN);
-
-    // H
-    HR *= -2;
-
-    // E
-    const std::map<int,double> SPIN_multiple = {{1,2}, {2,1}, {4,1}};							// ???
-    energy *= SPIN_multiple.at(PARAM.inp.nspin);			// ?
-    energy /= 2;					// /2 for Ry
-}
-*/
 
 template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_force(const int& nat)
