@@ -236,13 +236,11 @@ void ModuleIO::ctrl_runner_pw(
     elecstate::ElecState *pelec,
     ModulePW::PW_Basis_K *pw_wfc,
     ModulePW::PW_Basis *pw_rho,
-    ModulePW::PW_Basis *pw_rhod,
     Charge &chr,
     K_Vectors &kv,
     Setup_Psi_pw &stp,
     Structure_Factor &sf,
     pseudopot_cell_vnl &ppcell,
-    surchem &solvent,
     Parallel_Grid &para_grid,
     const int istep,
     const Input_para &inp,
@@ -332,7 +330,7 @@ void ModuleIO::ctrl_runner_pw(
 
 // complex<float> + CPU
 template void ModuleIO::ctrl_scf_pw<std::complex<float>, base_device::DEVICE_CPU>(
-    const int nstep,
+    const int istep,
     UnitCell &ucell,
     const ModuleBase::matrix &ekb,
     const ModuleBase::matrix &wg,
@@ -350,7 +348,7 @@ template void ModuleIO::ctrl_scf_pw<std::complex<float>, base_device::DEVICE_CPU
 
 // complex<double> + CPU
 template void ModuleIO::ctrl_scf_pw<std::complex<double>, base_device::DEVICE_CPU>(
-    const int nstep,
+    const int istep,
     UnitCell &ucell,
     const ModuleBase::matrix &ekb,
     const ModuleBase::matrix &wg,
@@ -369,7 +367,7 @@ template void ModuleIO::ctrl_scf_pw<std::complex<double>, base_device::DEVICE_CP
 #if ((defined __CUDA) || (defined __ROCM))
 // complex<float> + GPU
 template void ModuleIO::ctrl_scf_pw<std::complex<float>, base_device::DEVICE_GPU>(
-    const int nstep,
+    const int istep,
     UnitCell &ucell,
     const ModuleBase::matrix &ekb,
     const ModuleBase::matrix &wg,
@@ -387,7 +385,7 @@ template void ModuleIO::ctrl_scf_pw<std::complex<float>, base_device::DEVICE_GPU
 
 // complex<double> + GPU
 template void ModuleIO::ctrl_scf_pw<std::complex<double>, base_device::DEVICE_GPU>(
-    const int nstep,
+    const int istep,
     UnitCell &ucell,
     const ModuleBase::matrix &ekb,
     const ModuleBase::matrix &wg,
@@ -410,13 +408,11 @@ template void ModuleIO::ctrl_runner_pw<std::complex<float>, base_device::DEVICE_
     elecstate::ElecState *pelec,
     ModulePW::PW_Basis_K *pw_wfc,
     ModulePW::PW_Basis *pw_rho,
-    ModulePW::PW_Basis *pw_rhod,
     Charge &chr,
     K_Vectors &kv,
     Setup_Psi_pw &stp,
     Structure_Factor &sf,
     pseudopot_cell_vnl &ppcell,
-    surchem &solvent,
     Parallel_Grid &para_grid,
     const int istep,
     const Input_para &inp,
@@ -428,13 +424,11 @@ template void ModuleIO::ctrl_runner_pw<std::complex<double>, base_device::DEVICE
     elecstate::ElecState *pelec,
     ModulePW::PW_Basis_K *pw_wfc,
     ModulePW::PW_Basis *pw_rho,
-    ModulePW::PW_Basis *pw_rhod,
     Charge &chr,
     K_Vectors &kv,
     Setup_Psi_pw &stp,
     Structure_Factor &sf,
     pseudopot_cell_vnl &ppcell,
-    surchem &solvent,
     Parallel_Grid &para_grid,
     const int istep,
     const Input_para &inp,
@@ -447,13 +441,11 @@ template void ModuleIO::ctrl_runner_pw<std::complex<float>, base_device::DEVICE_
     elecstate::ElecState *pelec,
     ModulePW::PW_Basis_K *pw_wfc,
     ModulePW::PW_Basis *pw_rho,
-    ModulePW::PW_Basis *pw_rhod,
     Charge &chr,
     K_Vectors &kv,
     Setup_Psi_pw &stp,
     Structure_Factor &sf,
     pseudopot_cell_vnl &ppcell,
-    surchem &solvent,
     Parallel_Grid &para_grid,
     const int istep,
     const Input_para &inp,
@@ -465,13 +457,11 @@ template void ModuleIO::ctrl_runner_pw<std::complex<double>, base_device::DEVICE
     elecstate::ElecState *pelec,
     ModulePW::PW_Basis_K *pw_wfc,
     ModulePW::PW_Basis *pw_rho,
-    ModulePW::PW_Basis *pw_rhod,
     Charge &chr,
     K_Vectors &kv,
     Setup_Psi_pw &stp,
     Structure_Factor &sf,
     pseudopot_cell_vnl &ppcell,
-    surchem &solvent,
     Parallel_Grid &para_grid,
     const int istep,
     const Input_para &inp,

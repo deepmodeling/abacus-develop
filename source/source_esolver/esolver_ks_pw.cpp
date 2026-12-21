@@ -451,8 +451,8 @@ void ESolver_KS_PW<T, Device>::after_all_runners(BaseCell &basecell)
     ESolver_KS::after_all_runners(ucell);
 
     ModuleIO::ctrl_runner_pw<T, Device>(
-        ucell, this->pelec, this->pw_wfc, this->pw_rho, this->pw_rhod, this->chr, this->kv, this->stp, this->sf,
-        this->ppcell, this->solvent, this->Pgrid, this->istep_, *this->inp_, GlobalV::ofs_running);
+        ucell, this->pelec, this->pw_wfc, this->pw_rho, this->chr, this->kv, this->stp, this->sf, this->ppcell,
+        this->Pgrid, this->istep_, *this->inp_, GlobalV::ofs_running);
 
     elecstate::teardown_estate_pw(this->pelec, this->vsep_cell);
 }
