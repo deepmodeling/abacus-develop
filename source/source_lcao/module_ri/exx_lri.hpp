@@ -941,8 +941,7 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
     else
         { this->exx_lri.set_symmetry(false, {}); }
 
-    // (nspin=4) the spinor H(R) rotation mixes the 4 spin channels, so they cannot be rotated
-    // independently in the per-spin loop below; hand off to the SOC implementation.
+    // Spinor rotation mixes all four channels before reconstruction.
     const Input_para& input = PARAM.inp;
     if (p_symrot && input.nspin == 4)
     {
@@ -954,7 +953,7 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
 
     this->Hexxs.resize(input.nspin);
     this->Eexx = 0;
-    const bool pair_spins = input.nspin == 4 && !this->info.unfold_hybrid_images
+    bool pair_spins = input.nspin == 4 && !this->info.unfold_hybrid_images
         && !input.cal_force && !input.cal_stress && input.esolver_type == "ksdft";
     for(int is=0; is<input.nspin; ++is)
     {
@@ -962,10 +961,16 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         const std::string suffix = ((input.cal_force || input.cal_stress) ? std::to_string(is) : "");
 
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
+        const TC period = {p_kv->nmp[0], p_kv->nmp[1], p_kv->nmp[2]};
+        if (pair_spins && is == 1)
+        {
+            pair_spins = ExxSpinPair::matching_support(exx_lri.post_2D.saves.at("Ds_"), Ds[2],
+                exx_lri.lri.data_pool.at("Vs_").Ds_ab, exx_lri.post_2D, period, info.dm_threshold);
+            MPI_Allreduce(MPI_IN_PLACE, &pair_spins, 1, MPI_C_BOOL, MPI_LAND, mpi_comm);
+        }
         this->exx_lri.cal_Hs({ "","",suffix });
         if (pair_spins && is == 1)
         {
-            const TC period = {p_kv->nmp[0], p_kv->nmp[1], p_kv->nmp[2]};
             // Reverse partial blocks before MPI reduction, since channel 2 has different owners.
             this->Hexxs[2] = RI::Communicate_Tensors_Map_Judge::comm_map2_first(
                 mpi_comm, ExxSpinPair::adjoint(exx_lri.Hs, period), std::get<0>(judge[2]), std::get<1>(judge[2]));
@@ -984,7 +989,6 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         }
         else
         {
-            // reduce but not repeat
             auto Hs_a2D = this->exx_lri.post_2D.set_tensors_map2(this->exx_lri.Hs);
             // rotate locally without repeat
             Hs_a2D = p_symrot->restore_HR(ucell.symm, ucell.atoms, ucell.iat2it, 'H', Hs_a2D);

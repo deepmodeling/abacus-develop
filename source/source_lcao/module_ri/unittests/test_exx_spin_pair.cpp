@@ -18,3 +18,20 @@ TEST(ExxSpinPair, EmptyRank)
 {
     EXPECT_TRUE(ExxSpinPair::adjoint<double>({}, {1, 1, 1}).empty());
 }
+
+TEST(ExxSpinPair, IndependentScreening)
+{
+    const double cutoff = 1e-4;
+    ExxSpinPair::Blocks<double> left;
+    ExxSpinPair::Blocks<double> right;
+    RI::Tensor<double> a({1, 1});
+    RI::Tensor<double> b({1, 1});
+    a(0, 0) = cutoff;
+    b(0, 0) = std::nextafter(cutoff, 1.0);
+    left[1][{2, {0, 0, 0}}] = a;
+    right[1][{2, {0, 0, 0}}] = b;
+    EXPECT_FALSE(ExxSpinPair::compatible(left, right, cutoff));
+    EXPECT_TRUE(ExxSpinPair::compatible(left, right, 0.0));
+    right.clear();
+    EXPECT_FALSE(ExxSpinPair::compatible(left, right, 0.0));
+}
