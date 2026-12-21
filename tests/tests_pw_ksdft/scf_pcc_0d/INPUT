@@ -4,7 +4,6 @@ calculation scf
 basis_type pw
 ks_solver cg
 pseudo_dir ../../PP_ORB
-ntype 2
 nbands 8
 ecutwfc 20
 scf_thr 1e-12

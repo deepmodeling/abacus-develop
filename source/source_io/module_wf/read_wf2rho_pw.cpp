@@ -137,8 +137,17 @@ void ModuleIO::read_wf2rho_pw_impl(const ModulePW::PW_Basis_K* pw_wfc,
         const int out_app_flag = 0;
         const bool gamma_only = false;
         const int istep = -1;
+        // The wavefunction file holds every band and both components, so the
+        // optional blocks are switched off explicitly.
+        const int band = 0;
+        const std::string component = "";
+        const int band_group = 0;
+        const std::string variant = "";
+        const int spin = 0;
 
-        std::string fn = filename_output(readin_dir, "wf", "pw", ik, ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep);
+        std::string fn = filename_output(readin_dir, "wf", "pw", ik, ik2iktot, nspin, nkstot,
+                                         out_type, out_app_flag, gamma_only, istep, -1,
+                                         band, component, band_group, variant, spin);
 
         ofs_running << " Reading wave function from file: " << fn << std::endl;
 
