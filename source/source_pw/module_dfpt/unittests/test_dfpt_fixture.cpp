@@ -103,6 +103,38 @@ void make_nc_atom(UnitCell &ucell)
     p.dion(1, 1) = 1.1;
 }
 
+void make_spdf_atom(UnitCell &ucell)
+{
+    make_nc_atom(ucell);
+    pseudo &pp = ucell.atoms[0].ncpp;
+    pp.lll = {0, 1, 2, 3, 3};
+    pp.nbeta = static_cast<int>(pp.lll.size());
+    pp.nh = 0;
+    pp.betar.create(pp.nbeta, pp.kkbeta);
+    pp.dion.create(pp.nbeta, pp.nbeta);
+    constexpr double diag_start = 0.7;
+    constexpr double diag_step = 0.2;
+    constexpr double decay_step = 0.1;
+    for (int ib = 0; ib < pp.nbeta; ++ib)
+    {
+        pp.nh += 2 * pp.lll[ib] + 1;
+        pp.dion(ib, ib) = diag_start + diag_step * ib;
+        const int r_power = pp.lll[ib] + 1;
+        const double decay = 1.0 + decay_step * ib;
+        for (int ir = 0; ir < pp.kkbeta; ++ir)
+        {
+            const double r = pp.r[ir];
+            const double exponent = -decay * r * r;
+            pp.betar(ib, ir) = std::pow(r, r_power) * std::exp(exponent);
+        }
+    }
+    constexpr int first_f = 3;
+    constexpr int second_f = 4;
+    constexpr double f_coupling = 0.23;
+    pp.dion(first_f, second_f) = f_coupling;
+    pp.dion(second_f, first_f) = f_coupling;
+}
+
 void make_two_atom_cell(UnitCell &ucell)
 {
     ucell.ntype = 2;
