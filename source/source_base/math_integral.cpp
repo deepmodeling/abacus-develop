@@ -1,229 +1,137 @@
 #include "math_integral.h"
-#include <stddef.h> // use size_t
-#include <cassert>
-#include <algorithm>
-#include <functional>
-#include <cmath>
+
 #include "constants.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
 
 namespace ModuleBase
 {
 
-Integral::Integral(){}
-
-Integral::~Integral(){}
-
-
-// Peize Lin accelerate 2017-10-02
-/*
-void Integral::Simpson_Integral
-(
-    const int mesh,
-    const double *func,
-    const double *rab,
-    double &asum
-)
+namespace
 {
-    //     simpson's rule integration. On input:
-    //     mesh = mhe number of grid points (should be odd)
-    //     func(i)= function to be integrated
-    //     rab(i) = r(i) * dr(i)/di * di
-    //     For the logarithmic grid not including r=0 :
-    //     r(i) = r_0*exp((i-1)*dx) ==> rab(i)=r(i)*dx
-    //     For the logarithmic grid including r=0 :
-    //     r(i) = a(exp((i-1)*dx)-1) ==> rab(i)=(r(i)+a)*dx
-    //     Output in asum = \sum_i c_i f(i)*rab(i) = \int_0^\infty f(r) dr
-    //     where c_i are alternativaly 2/3, 4/3 except c_1 = c_mesh = 1/3
-    
-    //  simpson's rule integrator for function stored on the
-    //  radial logarithmic mesh
-    //    routine assumes that mesh is an odd number so run check
-    if (mesh % 2 == 0)
+
+void eval_legendre_and_derivative(const int n, const double z, double &p_val, double &dp_val)
+{
+    double p_prev = 0.0;
+    double p_cur = 1.0;
+    for (int j = 1; j <= n; ++j)
     {
-        std::cout << "\n error in subroutine simpson ";
-        std::cout << "\n routine assumes mesh is odd but mesh = "
-             << mesh << std::endl;
+        const double p_older = p_prev;
+        p_prev = p_cur;
+        const double j_double = static_cast<double>(j);
+        p_cur = ((2.0 * j_double - 1.0) * z * p_prev - (j_double - 1.0) * p_older) / j_double;
+    }
+    p_val = p_cur;
+    dp_val = static_cast<double>(n) * (p_prev - z * p_cur) / (1.0 - z * z);
+}
+
+} // namespace
+
+Integral::Integral() {}
+
+Integral::~Integral() {}
+
+// Composite Simpson's 1/3 rule on an odd-length radial grid with Jacobian weights rab[i] = dr/di.
+void Integral::Simpson_Integral(
+    const int mesh,
+    const double *const func,
+    const double *const rab,
+    double &asum)
+{
+    assert(mesh >= 1 && (mesh & 1) != 0);
+
+    asum = 0.0;
+    if (mesh == 1)
+    {
         return;
     }
 
-    asum = 0.00;
-    const double r12 = 1.00 / 12.00;
-    double f3 = func [0] * rab [0] * r12;
-    for (int i = 1;i < mesh;i += 2)
+    const std::size_t last_odd = static_cast<std::size_t>(mesh - 2);
+    for (std::size_t i = 1; i < last_odd; i += 2)
     {
-        const double f1 = f3;
-        const double f2 = func [i] * rab [i] * r12;
-        f3 = func [i + 1] * rab [i + 1] * r12;
-        asum += 4.00 * f1 + 16.00 * f2 + 4.00 * f3;
+        const double weighted_odd = func[i] * rab[i];
+        asum += weighted_odd + weighted_odd + func[i + 1] * rab[i + 1];
     }
-    return;
-}// end subroutine simpson
-*/
-
-
-// Peize Lin accelerate 2017-10-02
-void Integral::Simpson_Integral
-(
-    const int mesh,
-    const double * const func,
-    const double * const rab,
-    double &asum
-)
-{
-    /*     simpson's rule integration. On input:
-    !      mesh = the number of grid points (should be positive and odd)
-    !      func(i)= function to be integrated
-    !      rab(i) = dr(i)/di * Delta_i
-    !      Indices are zero-based; the index spacing Delta_i is 1.
-    !      For the logarithmic grid not including r=0 :
-    !      r(i) = r_0*exp(i*dx) ==> rab(i)=r(i)*dx*Delta_i
-    !      For the logarithmic grid including r=0 :
-    !      r(i) = a*(exp(i*dx)-1) ==> rab(i)=(r(i)+a)*dx*Delta_i
-    !      Output in asum = \sum_i c_i f(i)*rab(i) \approx \int_{r[0]}^{r[mesh-1]} f(r) dr
-    !      for mesh >= 3, c_i are 4/3 (odd i), 2/3 (even i), except c_0 = c_{mesh-1} = 1/3
-    */
-    //  simpson's rule integrator for function stored on the
-    //  radial logarithmic mesh
-    //    routine assumes that mesh is an odd number so run check
-    assert(mesh >= 1 && (mesh & 1));
-
-    asum = 0.00;
-    if (mesh == 1) return;
-    const size_t end = mesh-2;
-    for( size_t i=1; i!=end; i+=2 )
-    {
-        const double f1 = func[i]*rab[i];
-        asum += f1 + f1 + func[i+1]*rab[i+1];
-    }
-    const double f1 = func[mesh-2]*rab[mesh-2];
-    asum += f1+f1;
+    const double trailing_odd = func[last_odd] * rab[last_odd];
+    asum += trailing_odd + trailing_odd;
     asum += asum;
-    asum += func[0]*rab[0] + func[mesh-1]*rab[mesh-1];
+    asum += func[0] * rab[0] + func[mesh - 1] * rab[mesh - 1];
     asum /= 3.0;
-    return;
-}// end subroutine simpson
-
-
-// Peize Lin accelerate 2017-10-02
-void Integral::Simpson_Integral
-(
-    const int mesh,
-    const double * const func,
-    const double dr,
-    double &asum
-)
-{
-    /*     simpson's rule integration. On input:
-    !      mesh = the number of grid points (should be positive and odd)
-    !      func(i)= function to be integrated
-    !      dr = constant radial spacing, r[i] = r[0] + i*dr
-    !      Output in asum = dr*\sum_i c_i f(i) \approx \int_{r[0]}^{r[mesh-1]} f(r) dr
-    !      for mesh >= 3, c_i are 4/3 (odd i), 2/3 (even i), except c_0 = c_{mesh-1} = 1/3
-    */
-    //  simpson's rule integrator for function stored on the
-    //  uniform radial mesh
-    //    routine assumes that mesh is an odd number so run check
-    assert(mesh >= 1 && (mesh & 1));
-
-    asum = 0.00;
-    if (mesh == 1) return;
-    const size_t end = mesh-2;
-    for(size_t i=1; i!=end; i+=2 )
-    {
-        const double f1 = func[i];
-        asum += f1 + f1 + func[i+1];
-    }
-    const double f1 = func[mesh-2];
-    asum += f1+f1;
-    asum += asum;
-    asum += func[0] + func[mesh-1];
-    asum *= dr/3.0;
-    return;
-}// end subroutine simpson
-
-
-// Peize Lin add 2016-02-14
-void Integral::Simpson_Integral_0toall
-(
-    const int mesh,
-    const double * const func,
-    const double * const rab,
-    double * const asum
-)
-{
-    // asum[i] \approx \int_{r[0]}^{r[i]} f(r) dr.
-
-    assert(mesh >= 1);
-    const double r2=1.00/2.00, r3=1.00/3.00;
-    asum[0] = 0.00;
-    double f3 = func [0] * rab [0];
-    for( int i=1; i<mesh; i+=2)
-    {
-        const double f1 = f3;
-        const double f2 = func[i] * rab[i] ;
-        asum[i] = asum[i-1] + r2*( f1 + f2);
-        if(i+1<mesh)
-        {
-            f3 = func[i+1] * rab[i+1];
-            asum[i+1] = asum[i-1] + r3*( f1 + 4.00*f2 + f3 );
-        }
-    }
-    return;
 }
 
-
-// Peize Lin add 2016-02-14
-// faster but still have bug
-/*void Integral::Simpson_Integral_alltoinf
-(
+// Composite Simpson's 1/3 rule on an odd-length uniform grid with constant spacing dr.
+void Integral::Simpson_Integral(
     const int mesh,
-    const double *func,
-    const double *rab,
-    double *asum
-)
+    const double *const func,
+    const double dr,
+    double &asum)
 {
-    // asum(r) = \int_{r'=r}^{+\infty} dr' f(r') 
-    //         = \inf_{r'=r}^{mesh} dr' f(r')
+    assert(mesh >= 1 && (mesh & 1) != 0);
 
-    const double r2=1.00/2.00, r3=1.00/3.00;
-    asum[mesh-1] = 0.00;
-    const int odd_mesh = (mesh-1)^~1;
-    double f1 = func[odd_mesh] * rab[odd_mesh];
-    for( size_t i=(mesh-3)|1; i>0; i-=2)
+    asum = 0.0;
+    if (mesh == 1)
     {
-        const double f3 = f1;   
-        if( i+3==mesh )
+        return;
+    }
+
+    const std::size_t last_odd = static_cast<std::size_t>(mesh - 2);
+    for (std::size_t i = 1; i < last_odd; i += 2)
+    {
+        const double odd_val = func[i];
+        asum += odd_val + odd_val + func[i + 1];
+    }
+    const double trailing_odd = func[last_odd];
+    asum += trailing_odd + trailing_odd;
+    asum += asum;
+    asum += func[0] + func[mesh - 1];
+    asum *= dr / 3.0;
+}
+
+// Cumulative integral asum[i] = \int_{r[0]}^{r[i]} f(r) dr.
+// Even indices use composite Simpson's 1/3; odd indices append one trapezoidal panel.
+void Integral::Simpson_Integral_0toall(
+    const int mesh,
+    const double *const func,
+    const double *const rab,
+    double *const asum)
+{
+    assert(mesh >= 1);
+
+    const double half = 0.5;
+    const double third = 1.0 / 3.0;
+    asum[0] = 0.0;
+    double g_prev = func[0] * rab[0];
+
+    for (int i = 1; i < mesh; i += 2)
+    {
+        const double g_mid = func[i] * rab[i];
+        asum[i] = asum[i - 1] + half * (g_prev + g_mid);
+        if (i + 1 < mesh)
         {
-            const double f4 = func[mesh-1] * rab[mesh-1];
-            asum[mesh-2] = r2*(f3 + f4);
+            const double g_next = func[i + 1] * rab[i + 1];
+            asum[i + 1] = asum[i - 1] + third * (g_prev + 4.0 * g_mid + g_next);
+            g_prev = g_next;
         }
-        const double f2 = func[i] * rab[i] ;
-        f1 = func[i-1] * rab[i-1] ;
-        asum[i-1] = asum[i+1] + r3*( f1 + 4.00*f2 + f3 );
-        asum[i] = asum[i-1] - r2*( f1 + f2);
     }
-    return;
-}*/
+}
 
-
-// Peize Lin add 2016-06-11
-// a little lower
-void Integral::Simpson_Integral_alltoinf
-(
+// Tail integral asum[i] = \int_{r[i]}^{r[mesh-1]} f(r) dr computed as total minus prefix.
+void Integral::Simpson_Integral_alltoinf(
     const int mesh,
-    const double * const func,
-    const double * const rab,
-    double * const asum
-)
+    const double *const func,
+    const double *const rab,
+    double *const asum)
 {
-    Integral::Simpson_Integral_0toall( mesh, func, rab, asum );
+    Integral::Simpson_Integral_0toall(mesh, func, rab, asum);
 
-    const double asum_all = asum[mesh-1];
-    for (int i = 0;i < mesh; ++i)
+    const double total = asum[mesh - 1];
+    for (int i = 0; i < mesh; ++i)
     {
-        asum[i] = asum_all - asum[i];
+        asum[i] = total - asum[i];
     }
-    return;
 }
 
 double Integral::simpson(const int n, const double* const f, const double dx) 
@@ -297,113 +205,65 @@ double Integral::simpson(const int n, const double* const f, const double* const
 
 void Integral::Gauss_Legendre_grid_and_weight(const int n, double *x, double *weights)
 {
-    assert( n >= 1 );
+    assert(n >= 1);
 
-    double z = 0.0;
-    double z1 = 0.0;
-    double p1 = 1.0;
-    double p2 = 0.0;
-    double p3 = 0.0;
-    double pp = 0.0;
+    const int half_count = (n + 1) / 2;
+    const int max_newton_iters = 32;
+    const double newton_tol = 1.0e-15;
 
-    int half_grid_num = static_cast<int>((n+1)/2);
-    for(int i = 1; i <= half_grid_num; i++)
+    for (int i = 1; i <= half_count; ++i)
     {
-        z = cos(ModuleBase::PI * (i - 0.25) / (n + 0.5));
-
-        while(true)
+        double z = 0.0;
+        if (2 * i - 1 != n)
         {
-            p1 = 1.0;
-            p2 = 0.0;
-
-            for(int j = 1; j <= n; j++)
+            const double angle = ModuleBase::PI * (static_cast<double>(i) - 0.25) / (static_cast<double>(n) + 0.5);
+            z = std::cos(angle);
+            for (int iter = 0; iter < max_newton_iters; ++iter)
             {
-                p3 = p2;
-                p2 = p1;
-                p1 = ((2.0 * j - 1.0) * z * p2 - (j - 1.0) * p3) / j;
+                double p_val = 0.0;
+                double dp_val = 0.0;
+                eval_legendre_and_derivative(n, z, p_val, dp_val);
+                const double step = p_val / dp_val;
+                z -= step;
+                const double abs_step = std::abs(step);
+                if (abs_step < newton_tol)
+                {
+                    break;
+                }
             }
-
-            pp = n * (p2 - z * p1) / (1.0 - z*z);
-            z1 = z;
-            z = z1 - p1 / pp;
-
-            if (std::abs(z - z1) < 1e-13) break;
         }
 
-        // The last Newton step changes z after pp was evaluated.
-        p1 = 1.0;
-        p2 = 0.0;
-        for (int j = 1; j <= n; ++j)
-        {
-            p3 = p2;
-            p2 = p1;
-            p1 = ((2.0 * j - 1.0) * z * p2 - (j - 1.0) * p3) / j;
-        }
-        pp = n * (p2 - z * p1) / (1.0 - z * z);
+        // Evaluate P_n'(z) at the converged node so weights match the returned abscissae.
+        double p_final = 0.0;
+        double dp_final = 0.0;
+        eval_legendre_and_derivative(n, z, p_final, dp_final);
 
-        x[i-1] = -z;
-        x[n-i] = z;
-        weights[i-1] = 2.0 / ((1.0 - z * z) * pp * pp);
-        weights[n-i] = weights[i-1];
+        const double weight = 2.0 / ((1.0 - z * z) * dp_final * dp_final);
+        x[i - 1] = -z;
+        x[n - i] = z;
+        weights[i - 1] = weight;
+        weights[n - i] = weight;
     }
-
 }
 
-void Integral::Gauss_Legendre_grid_and_weight(const double xmin, const double xmax, const int n, double *x, double *weights)
+void Integral::Gauss_Legendre_grid_and_weight(
+    const double xmin,
+    const double xmax,
+    const int n,
+    double *x,
+    double *weights)
 {
-    assert( n >= 1 );
+    assert(n >= 1);
 
-    double xl = (xmax - xmin) * 0.5;
-    double xmean = (xmax + xmin) * 0.5;
+    Gauss_Legendre_grid_and_weight(n, x, weights);
 
-    double z = 0.0;
-    double z1 = 0.0;
-    double p1 = 1.0;
-    double p2 = 0.0;
-    double p3 = 0.0;
-    double pp = 0.0;
-
-    int half_grid_num = static_cast<int>((n+1)/2);
-    for(int i = 1; i <= half_grid_num; i++)
+    const double half_len = 0.5 * (xmax - xmin);
+    const double midpoint = 0.5 * (xmax + xmin);
+    for (int i = 0; i < n; ++i)
     {
-        z = cos(ModuleBase::PI * (i - 0.25) / (n + 0.5));
-
-        while(true)
-        {
-            p1 = 1.0;
-            p2 = 0.0;
-
-            for(int j = 1; j <= n; j++)
-            {
-                p3 = p2;
-                p2 = p1;
-                p1 = ((2.0 * j - 1.0) * z * p2 - (j - 1.0) * p3) / j;
-            }
-
-            pp = n * (p2 - z * p1) / (1.0 - z*z);
-            z1 = z;
-            z = z1 - p1 / pp;
-
-            if (std::abs(z - z1) < 1e-13) break;
-        }
-
-        // Evaluate the weight at the returned node, not the preceding iterate.
-        p1 = 1.0;
-        p2 = 0.0;
-        for (int j = 1; j <= n; ++j)
-        {
-            p3 = p2;
-            p2 = p1;
-            p1 = ((2.0 * j - 1.0) * z * p2 - (j - 1.0) * p3) / j;
-        }
-        pp = n * (p2 - z * p1) / (1.0 - z * z);
-
-        x[i-1] = xmean - xl * z;
-        x[n-i] = xmean + xl * z;
-        weights[i-1] = 2.0 * xl / ((1.0 - z * z) * pp * pp);
-        weights[n-i] = weights[i-1];
+        x[i] = midpoint + half_len * x[i];
+        weights[i] *= half_len;
     }
-
 }
 
 const double Integral::Lebedev_Laikov_grid110_x[110] = {
