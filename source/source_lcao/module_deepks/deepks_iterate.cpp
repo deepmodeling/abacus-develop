@@ -2,7 +2,38 @@
 
 #ifdef __MLALGO
 #include "deepks_iterate.h"
-#include "source_io/module_parameter/parameter.h"
+
+std::vector<int> DeePKS_domain::get_adjacent_atoms(
+    const UnitCell &ucell,
+    const Grid_Driver &GridD,
+    const LCAO_Orbitals &orb,
+    const int iat,
+    AdjacentAtomInfo &adjs,
+    std::vector<int> &atoms)
+{
+    const int T0 = ucell.iat2it[iat];
+    const int I0 = ucell.iat2ia[iat];
+    const ModuleBase::Vector3<double> &tau0 = ucell.get_tau(iat);
+    const double Rcut_Alpha = orb.Alpha[0].getRcut();
+    GridD.Find_atom(ucell, T0, I0, &adjs);
+
+    std::vector<int> adjacent;
+    const int nadj = adjs.adj_num + 1;
+    adjacent.reserve(nadj);
+    atoms.resize(nadj);
+    for (int ad = 0; ad < nadj; ++ad)
+    {
+        const int T1 = adjs.ntype[ad];
+        const double Rcut_AO1 = orb.Phi[T1].getRcut();
+        const double dist1 = (adjs.adjacent_tau[ad] - tau0).norm() * ucell.lat0;
+        if (dist1 < Rcut_Alpha + Rcut_AO1)
+        {
+            atoms[ad] = ucell.itia2iat(T1, adjs.natom[ad]);
+            adjacent.push_back(ad);
+        }
+    }
+    return adjacent;
+}
 
 void DeePKS_domain::iterate_ad1(const UnitCell& ucell,
                                 const Grid_Driver& GridD,
@@ -16,35 +47,19 @@ void DeePKS_domain::iterate_ad1(const UnitCell& ucell,
                                                    const int /*nw1_tot*/,
                                                    ModuleBase::Vector3<int> /*dR*/)> callback)
 {
-    const double Rcut_Alpha = orb.Alpha[0].getRcut();
-    for (int iat = 0; iat < ucell.nat; iat++)
+    const int *start = ucell.get_iat2iwt();
+    const int npol = ucell.get_npol();
+    AdjacentAtomInfo adjs;
+    std::vector<int> atoms;
+    for (int iat = 0; iat < ucell.nat; ++iat)
     {
-        const int T0 = ucell.iat2it[iat];
-        const int I0 = ucell.iat2ia[iat];
-        Atom* atom0 = &ucell.atoms[T0];
-        const ModuleBase::Vector3<double> tau0 = atom0->tau[I0];
-        GridD.Find_atom(ucell, tau0, T0, I0);
-        for (int ad = 0; ad < GridD.getAdjacentNum() + 1; ++ad)
+        const ModuleBase::Vector3<double> &tau0 = ucell.get_tau(iat);
+        const std::vector<int> adjacent = get_adjacent_atoms(ucell, GridD, orb, iat, adjs, atoms);
+        for (const int ad : adjacent)
         {
-            const int T1 = GridD.getType(ad);
-            const int I1 = GridD.getNatom(ad);
-            const int ibt = ucell.itia2iat(T1, I1);
-            const int start = ucell.itiaiw2iwt(T1, I1, 0);
-
-            const ModuleBase::Vector3<double> tau1 = GridD.getAdjacentTau(ad);
-            const Atom* atom1 = &ucell.atoms[T1];
-            const int nw1_tot = atom1->nw * PARAM.globalv.npol;
-            const double Rcut_AO1 = orb.Phi[T1].getRcut();
-            const double dist1 = (tau1 - tau0).norm() * ucell.lat0;
-
-            if (dist1 > Rcut_Alpha + Rcut_AO1)
-            {
-                continue;
-            }
-
-            ModuleBase::Vector3<int> dR(GridD.getBox(ad).x, GridD.getBox(ad).y, GridD.getBox(ad).z);
-
-            callback(iat, tau0, ibt, tau1, start, nw1_tot, dR);
+            const int ibt = atoms[ad];
+            const int nw1_tot = ucell.atoms[adjs.ntype[ad]].nw * npol;
+            callback(iat, tau0, ibt, adjs.adjacent_tau[ad], start[ibt], nw1_tot, adjs.box[ad]);
         }
     }
 }
@@ -139,42 +154,28 @@ void DeePKS_domain::iterate_ad2(const UnitCell& ucell,
                                                    const int /*nw2_tot*/,
                                                    ModuleBase::Vector3<int> /*dR2*/)> callback)
 {
-    const double Rcut_Alpha = orb.Alpha[0].getRcut();
-    DeePKS_domain::iterate_ad1(
-        ucell,
-        GridD,
-        orb,
-        with_trace,
-        [&](const int iat,
-            const ModuleBase::Vector3<double>& tau0,
-            const int ibt1,
-            const ModuleBase::Vector3<double>& tau1,
-            const int start1,
-            const int nw1_tot,
-            ModuleBase::Vector3<int> dR1) {
-            for (int ad = 0; ad < GridD.getAdjacentNum() + 1; ++ad)
+    const int *start = ucell.get_iat2iwt();
+    const int npol = ucell.get_npol();
+    AdjacentAtomInfo adjs;
+    std::vector<int> atoms;
+    for (int iat = 0; iat < ucell.nat; ++iat)
+    {
+        const ModuleBase::Vector3<double> &tau0 = ucell.get_tau(iat);
+        const std::vector<int> adjacent = get_adjacent_atoms(ucell, GridD, orb, iat, adjs, atoms);
+        for (const int ad1 : adjacent)
+        {
+            const int ibt1 = atoms[ad1];
+            const int nw1_tot = ucell.atoms[adjs.ntype[ad1]].nw * npol;
+            for (const int ad2 : adjacent)
             {
-                const int T2 = GridD.getType(ad);
-                const int I2 = GridD.getNatom(ad);
-                const int start2 = ucell.itiaiw2iwt(T2, I2, 0);
-                const int ibt2 = ucell.itia2iat(T2, I2);
-                const ModuleBase::Vector3<double> tau2 = GridD.getAdjacentTau(ad);
-                const Atom* atom2 = &ucell.atoms[T2];
-                const int nw2_tot = atom2->nw * PARAM.globalv.npol;
-                ModuleBase::Vector3<int> dR2(GridD.getBox(ad).x, GridD.getBox(ad).y, GridD.getBox(ad).z);
-
-                const double Rcut_AO2 = orb.Phi[T2].getRcut();
-                const double dist2 = (tau2 - tau0).norm() * ucell.lat0;
-
-                if (dist2 >= Rcut_Alpha + Rcut_AO2)
-                {
-                    continue;
-                }
-
-                callback(iat, tau0, ibt1, tau1, start1, nw1_tot, dR1, ibt2, tau2, start2, nw2_tot, dR2);
+                const int ibt2 = atoms[ad2];
+                const int nw2_tot = ucell.atoms[adjs.ntype[ad2]].nw * npol;
+                callback(
+                    iat, tau0, ibt1, adjs.adjacent_tau[ad1], start[ibt1], nw1_tot, adjs.box[ad1], ibt2,
+                    adjs.adjacent_tau[ad2], start[ibt2], nw2_tot, adjs.box[ad2]);
             }
         }
-    );
+    }
 }
 
 #endif

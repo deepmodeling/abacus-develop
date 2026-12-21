@@ -5,26 +5,13 @@
 #include "source_io/module_wf/write_wfc_nao.h"
 #include "source_base/module_out/filename.h"
 #include "source_base/global_function.h"
-#include "source_base/module_parallel/para_mpi_func.h"
-#include "source_base/module_parallel/para_world.h"
+#include "read_wfc_nao_fixture.h"
 
 #include <cstdio>
 
 /************************************************
  *  unit test of functions in read_wfc_nao.cpp
  ***********************************************/
-
-namespace
-{
-// Domain-aware barrier wrapper (no direct MPI calls in tests); no-op in serial builds.
-void world_barrier()
-{
-#ifdef __MPI
-    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("test_read_wfc_nao", MPI_COMM_WORLD);
-    Parallel::barrier(world);
-#endif
-}
-} // namespace
 
 /**
  * - Tested Functions:
@@ -33,53 +20,6 @@ void world_barrier()
  *   - read_wfc_nao()
  *     - read wave functions from file.
  */
-
-class ReadWfcNaoTest : public ::testing::Test
-{
-protected:
-    int my_rank = 0;
-    int nproc = 1;
-    std::string binary_test_dir;
-
-    void SetUp() override
-    {
-#ifdef __MPI
-        MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nproc);
-#endif
-        binary_test_dir = "./read_wfc_nao_binary_np" + std::to_string(nproc) + "/";
-        ModuleBase::GlobalFunc::MAKE_DIR(binary_test_dir);
-        world_barrier();
-    }
-
-    void TearDown() override
-    {
-        world_barrier();
-        if (my_rank == 0)
-        {
-            std::remove((binary_test_dir + "wf_nao.dat").c_str());
-            std::remove((binary_test_dir + "wf_nao.txt").c_str());
-            std::remove((binary_test_dir + "wfk1_nao.dat").c_str());
-            std::remove(binary_test_dir.substr(0, binary_test_dir.size() - 1).c_str());
-        }
-        world_barrier();
-    }
-
-    void initialize_parallel_orbitals(Parallel_Orbitals& para, const int nlocal, const int nbands)
-    {
-#ifdef __MPI
-        std::ofstream ofs_running, ofs_warning;
-        para.para_2d().init(nlocal, nlocal, 1, MPI_COMM_WORLD, false);
-        para.set_wfc_and_mo_sizes(nbands, ofs_running, ofs_warning);
-        para.set_wfc_and_mo_layouts(nlocal, nbands);
-#else
-        para.para_2d().set_serial(nlocal, nlocal);
-        para.nrow_bands = nlocal;
-        para.ncol_bands = nbands;
-#endif
-    }
-};
-
 
 TEST_F(ReadWfcNaoTest,ReadWfcNao)
 {
@@ -115,7 +55,7 @@ TEST_F(ReadWfcNaoTest,ReadWfcNao)
 
       // Act
 	  ModuleIO::read_wfc_nao(readin_dir, ParaV, psid,
-			  ekb, wg, ik2iktot, nkstot, nspin, false);
+			  ekb, wg, ik2iktot, nkstot, nspin, false, no_kpoints, strict_kvec);
       // Assert
       EXPECT_NEAR(ekb(0,1),0.31482195194888534794941393,1e-5);
       EXPECT_NEAR(wg(0,1),0.0,1e-5);
@@ -161,7 +101,7 @@ TEST_F(ReadWfcNaoTest, ReadWfcNaoPart)
 
 	// Act
 	ModuleIO::read_wfc_nao(readin_dir, ParaV, psid,
-			ekb, wg, ik2iktot, nkstot, nspin, false, skip_band, nstep);
+			ekb, wg, ik2iktot, nkstot, nspin, false, no_kpoints, strict_kvec, skip_band, nstep);
 
     // Assert
     EXPECT_NEAR(ekb(0, 1), 7.4141254894954844445464914e-01, 1e-5);
@@ -211,7 +151,7 @@ TEST_F(ReadWfcNaoTest, ReadBinaryGamma)
                                        ik2iktot,
                                        1,
                                        1,
-                                       true));
+                                       true, no_kpoints, strict_kvec));
     EXPECT_DOUBLE_EQ(ekb(0, 0), ekb_source(0, 0));
     EXPECT_DOUBLE_EQ(ekb(0, 1), ekb_source(0, 1));
     EXPECT_DOUBLE_EQ(wg(0, 0), wg_source(0, 0));
@@ -267,7 +207,7 @@ TEST_F(ReadWfcNaoTest, ReadTextWithCommentHeader)
                                        ik2iktot,
                                        1,
                                        1,
-                                       false));
+                                       false, no_kpoints, strict_kvec));
     EXPECT_DOUBLE_EQ(ekb(0, 0), ekb_source(0, 0));
     EXPECT_DOUBLE_EQ(ekb(0, 1), ekb_source(0, 1));
     EXPECT_DOUBLE_EQ(wg(0, 0), wg_source(0, 0));
@@ -318,7 +258,7 @@ TEST_F(ReadWfcNaoTest, ReadBinaryGammaFloat)
                                        ik2iktot,
                                        1,
                                        1,
-                                       true));
+                                       true, no_kpoints, strict_kvec));
     EXPECT_DOUBLE_EQ(ekb(0, 0), ekb_source(0, 0));
     EXPECT_DOUBLE_EQ(ekb(0, 1), ekb_source(0, 1));
     EXPECT_DOUBLE_EQ(wg(0, 0), wg_source(0, 0));
@@ -344,13 +284,14 @@ TEST_F(ReadWfcNaoTest, ReadBinaryComplex)
     ekb_source(0, 1) = 0.8;
     wg_source(0, 0) = 1.0;
     wg_source(0, 1) = 0.0;
+    const std::vector<ModuleBase::Vector3<double>> kpoints = {{0.25, 0.0, 0.0}};
     if (my_rank == 0)
     {
         ModuleIO::wfc_nao_write2file_complex(binary_test_dir + "wfk1_nao.dat",
                                              coefficients.data(),
                                              nlocal,
                                              0,
-                                             ModuleBase::Vector3<double>(0.25, 0.0, 0.0),
+                                             kpoints[0],
                                              ekb_source,
                                              wg_source,
                                              true,
@@ -371,7 +312,7 @@ TEST_F(ReadWfcNaoTest, ReadBinaryComplex)
                                        ik2iktot,
                                        1,
                                        1,
-                                       true));
+                                       true, kpoints, strict_kvec));
     EXPECT_DOUBLE_EQ(ekb(0, 0), ekb_source(0, 0));
     EXPECT_DOUBLE_EQ(ekb(0, 1), ekb_source(0, 1));
     EXPECT_DOUBLE_EQ(wg(0, 0), wg_source(0, 0));
@@ -427,7 +368,7 @@ TEST_F(ReadWfcNaoTest, ReadBinaryPart)
                                        ik2iktot,
                                        1,
                                        1,
-                                       true,
+                                       true, no_kpoints, strict_kvec,
                                        skip_band));
     EXPECT_DOUBLE_EQ(ekb(0, 0), ekb_source(0, 1));
     EXPECT_DOUBLE_EQ(ekb(0, 1), ekb_source(0, 2));
@@ -475,7 +416,7 @@ TEST_F(ReadWfcNaoTest, BinaryDoesNotFallBackToText)
                                         ik2iktot,
                                         1,
                                         1,
-                                        true));
+                                        true, no_kpoints, strict_kvec));
 }
 
 TEST_F(ReadWfcNaoTest, RejectTruncatedBinary)
@@ -505,7 +446,7 @@ TEST_F(ReadWfcNaoTest, RejectTruncatedBinary)
                                         ik2iktot,
                                         1,
                                         1,
-                                        true));
+                                        true, no_kpoints, strict_kvec));
 }
 
 TEST_F(ReadWfcNaoTest, ReadPsiDirectoryLayout)
@@ -540,17 +481,9 @@ TEST_F(ReadWfcNaoTest, ReadPsiDirectoryLayout)
     // The real-valued reader builds candidate names through the gamma-only
     // branch of filename_output, so the snapshot must use the same naming.
     const bool gamma_only_for_name = true;
-    const std::string snapshot = ModuleIO::filename_output(psi_dir,
-                                                           "wf",
-                                                           "nao",
-                                                           0,
-                                                           ik2iktot,
-                                                           1,
-                                                           1,
-                                                           read_type,
-                                                           suffix_app_flag,
-                                                           gamma_only_for_name,
-                                                           istep);
+    const std::string snapshot = ModuleIO::filename_output(psi_dir, "wf", "nao", 0, ik2iktot,
+            1, 1, read_type, suffix_app_flag, gamma_only_for_name, istep, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     if (my_rank == 0)
     {
         ModuleIO::wfc_nao_write2file(snapshot,
@@ -576,7 +509,7 @@ TEST_F(ReadWfcNaoTest, ReadPsiDirectoryLayout)
                                        ik2iktot,
                                        1,
                                        1,
-                                       true,
+                                       true, no_kpoints, strict_kvec,
                                        0,
                                        istep));
     EXPECT_DOUBLE_EQ(ekb(0, 0), ekb_source(0, 0));
@@ -641,8 +574,10 @@ TEST_F(ReadWfcNaoTest, CompleteSpinPopulations)
             std::vector<std::string> files;
             for (int ik = 0; ik < 2; ++ik)
             {
-                const std::string file = ModuleIO::filename_output(binary_test_dir, "wf", "nao",
-                    ik, ik2iktot, nspin, 2, file_type, false, gamma_only, -1);
+                const std::string file = ModuleIO::filename_output(binary_test_dir, "wf",
+                        "nao", ik, ik2iktot, nspin, 2, file_type, 0, gamma_only, -1, -1,
+                        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                        /*spin=*/0);
                 files.push_back(file);
                 if (my_rank == 0)
                 {
@@ -691,8 +626,9 @@ TEST_F(ReadWfcNaoTest, CompleteGlobalKPointPopulations)
             const int occupied = ik < 2 ? 3 : 1;
             occupations(ik, ib) = ib < occupied ? 0.5 : 0.0;
         }
-        const std::string file = ModuleIO::filename_output(binary_test_dir, "wf", "nao",
-            ik, global_indices, 2, nks, 1, false, false, -1);
+        const std::string file = ModuleIO::filename_output(binary_test_dir, "wf", "nao", ik,
+                global_indices, 2, nks, 1, 0, false, -1, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
         files.push_back(file);
         if (my_rank == 0)
         {
@@ -741,17 +677,9 @@ TEST_F(ReadWfcNaoTest, PositiveStepRejectsCumulativeFile)
     const int read_type = 2;
     const int append_app_flag = 1; // fixed name without the step suffix
     const bool gamma_only_for_name = true;
-    const std::string cumulative = ModuleIO::filename_output(binary_test_dir,
-                                                             "wf",
-                                                             "nao",
-                                                             0,
-                                                             ik2iktot,
-                                                             1,
-                                                             1,
-                                                             read_type,
-                                                             append_app_flag,
-                                                             gamma_only_for_name,
-                                                             -1);
+    const std::string cumulative = ModuleIO::filename_output(binary_test_dir, "wf", "nao", 0,
+            ik2iktot, 1, 1, read_type, append_app_flag, gamma_only_for_name, -1, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     if (my_rank == 0)
     {
         ModuleIO::wfc_nao_write2file(cumulative,
@@ -778,7 +706,7 @@ TEST_F(ReadWfcNaoTest, PositiveStepRejectsCumulativeFile)
                                         ik2iktot,
                                         1,
                                         1,
-                                        true,
+                                        true, no_kpoints, strict_kvec,
                                         0,
                                         restart_istep));
     if (my_rank == 0)
@@ -811,17 +739,9 @@ TEST_F(ReadWfcNaoTest, ZeroStepFallsBackToCumulativeFile)
     const int read_type = 2;
     const int append_app_flag = 1; // fixed name without the step suffix
     const bool gamma_only_for_name = true;
-    const std::string cumulative = ModuleIO::filename_output(binary_test_dir,
-                                                             "wf",
-                                                             "nao",
-                                                             0,
-                                                             ik2iktot,
-                                                             1,
-                                                             1,
-                                                             read_type,
-                                                             append_app_flag,
-                                                             gamma_only_for_name,
-                                                             -1);
+    const std::string cumulative = ModuleIO::filename_output(binary_test_dir, "wf", "nao", 0,
+            ik2iktot, 1, 1, read_type, append_app_flag, gamma_only_for_name, -1, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     if (my_rank == 0)
     {
         ModuleIO::wfc_nao_write2file(cumulative,
@@ -848,7 +768,7 @@ TEST_F(ReadWfcNaoTest, ZeroStepFallsBackToCumulativeFile)
                                        ik2iktot,
                                        1,
                                        1,
-                                       true,
+                                       true, no_kpoints, strict_kvec,
                                        0,
                                        init_istep));
     EXPECT_DOUBLE_EQ(ekb(0, 0), ekb_source(0, 0));

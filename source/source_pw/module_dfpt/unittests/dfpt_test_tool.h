@@ -94,6 +94,9 @@ void make_coulomb_atom(UnitCell &ucell);
 // (analytic Bessel projectors, no nlcc).
 void make_nc_atom(UnitCell &ucell);
 
+// Add d and two coupled f channels for value, gradient and displacement checks.
+void make_spdf_atom(UnitCell &ucell);
+
 // Reconfigure the cell as a two-atom Z=4/Z=2 crystal breaking all
 // symmetry (masses 12/4), the second atom at the anti-blind-spot tau
 // (0.25, 0.31, 0.17).

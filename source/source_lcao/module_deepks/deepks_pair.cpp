@@ -86,7 +86,7 @@ void validate_pair_density(
         }
         const torch::Tensor density = torch::from_blob(d.data(), {n, n}, torch::kComplexDouble);
         const torch::Tensor overlap = torch::from_blob(s.data(), {n, n}, torch::kComplexDouble);
-        const torch::Tensor adjoint = density.mH();
+        const torch::Tensor adjoint = density.conj().transpose(0, 1);
         if (!torch::isfinite(density).all().item<bool>() || !torch::allclose(density, adjoint, 1e-9, 1e-10))
         {
             ModuleBase::WARNING_QUIT("validate_pair_density", "DM(k) must be finite and Hermitian");
@@ -95,7 +95,7 @@ void validate_pair_density(
         try
         {
             const torch::Tensor lower = torch::linalg_cholesky(overlap);
-            const torch::Tensor orthogonal = lower.mH().mm(density).mm(lower);
+            const torch::Tensor orthogonal = lower.conj().transpose(0, 1).mm(density).mm(lower);
             const torch::Tensor occ = torch::linalg_eigvalsh(orthogonal);
             electrons += occ.sum().item<double>();
             const double scale = weight / kv.wk[ik];
@@ -149,35 +149,27 @@ DeePKS_domain::ForceStressLabelOperators DeePKS_domain::build_force_stress_opera
     const LCAO_Orbitals &orb,
     const Parallel_Orbitals &pv,
     const Grid_Driver &grid,
-    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
     const LCAO_Deepks<TK> &ld,
     const std::vector<torch::Tensor> &gevdm,
     const bool force,
     const bool stress,
     const int rank)
 {
+    torch::Tensor gdmx;
+    torch::Tensor gdmepsl;
+    cal_pdm_gradients<TK>(ucell, orb, pv, grid, ld.deepks_param, ld.phialpha, *ld.dm_r, force, stress, gdmx, gdmepsl);
     ForceStressLabelOperators result;
-    if (force)
+    if (rank == 0 && force)
     {
-        const int nks = kvec_d.size();
-        torch::Tensor gdmx;
-        const torch::Tensor gvx = cal_force_precalc<TK>(
-            nks, ucell, orb, pv, grid, kvec_d, ld.deepks_param, ld.phialpha, ld.dm_r, gevdm, gdmx, rank);
-        if (rank == 0)
-        {
-            result.force = -gvx.reshape({3 * ucell.nat, -1});
-        }
+        torch::Tensor gvx;
+        cal_gvx(ucell.nat, ld.deepks_param, gevdm, gdmx, gvx, rank);
+        result.force = -gvx.reshape({3 * ucell.nat, -1});
     }
-    if (stress)
+    if (rank == 0 && stress)
     {
-        const int nks = kvec_d.size();
-        torch::Tensor gdmepsl;
-        const torch::Tensor gvepsl = cal_stress_precalc<TK>(
-            nks, ucell, orb, pv, grid, kvec_d, ld.deepks_param, ld.phialpha, ld.dm_r, gevdm, gdmepsl, rank);
-        if (rank == 0)
-        {
-            result.stress = gvepsl.reshape({6, -1});
-        }
+        torch::Tensor gvepsl;
+        cal_gvepsl(ucell.nat, ld.deepks_param, gevdm, gdmepsl, gvepsl, rank);
+        result.stress = gvepsl.reshape({6, -1});
     }
     return result;
 }
@@ -217,7 +209,6 @@ template DeePKS_domain::ForceStressLabelOperators DeePKS_domain::build_force_str
     const LCAO_Orbitals &,
     const Parallel_Orbitals &,
     const Grid_Driver &,
-    const std::vector<ModuleBase::Vector3<double>> &,
     const LCAO_Deepks<double> &,
     const std::vector<torch::Tensor> &,
     const bool,
@@ -228,7 +219,6 @@ template DeePKS_domain::ForceStressLabelOperators DeePKS_domain::build_force_str
     const LCAO_Orbitals &,
     const Parallel_Orbitals &,
     const Grid_Driver &,
-    const std::vector<ModuleBase::Vector3<double>> &,
     const LCAO_Deepks<std::complex<double>> &,
     const std::vector<torch::Tensor> &,
     const bool,
@@ -250,7 +240,8 @@ DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample(
     LCAO_Deepks<TK> &ld,
     const torch::Tensor &dot_phialpha_hamilt_target,
     const torch::Tensor &dot_phialpha_hamilt_base,
-    const bool gradient_labels)
+    const bool gradient_labels,
+    const bool need_gevdm)
 {
     ModuleBase::TITLE("DeePKS_domain", "build_pair_label_sample");
     ModuleBase::timer::start("DeePKS_domain", "build_pair_label_sample");
@@ -269,12 +260,12 @@ DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample(
     DeePKS_domain::cal_descriptor(nat, deepks_param, pdm, descriptor);
     torch::Tensor descriptor_out = torch::cat(descriptor).reshape({nat, deepks_param.des_per_atom});
 
-    std::vector<torch::Tensor> gevdm;
-    DeePKS_domain::cal_gevdm(nat, deepks_param, pdm, gevdm);
-
     PairLabelSample state;
     state.descriptor = descriptor_out.detach().contiguous();
-    state.gevdm = gevdm;
+    if (gradient_labels || need_gevdm)
+    {
+        DeePKS_domain::cal_gevdm(nat, deepks_param, pdm, state.gevdm);
+    }
     for (const torch::Tensor &block : pdm)
     {
         state.pdm.push_back(block.detach());
@@ -290,7 +281,7 @@ DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample(
     }
 
     cal_hr_label_precalc(
-        nlocal, nat, deepks_param, phialpha, gevdm, ucell, orb, pv, GridD, dot_phialpha_hamilt_target,
+        nlocal, nat, deepks_param, phialpha, state.gevdm, ucell, orb, pv, GridD, dot_phialpha_hamilt_target,
         dot_phialpha_hamilt_base, state.metric, state.projection);
 
     ModuleBase::timer::end("DeePKS_domain", "build_pair_label_sample");
@@ -309,6 +300,7 @@ template DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample<d
     LCAO_Deepks<double> &,
     const torch::Tensor &,
     const torch::Tensor &,
+    const bool,
     const bool);
 
 template DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample<std::complex<double>, double>(
@@ -323,6 +315,7 @@ template DeePKS_domain::PairLabelSample DeePKS_domain::build_pair_label_sample<s
     LCAO_Deepks<std::complex<double>> &,
     const torch::Tensor &,
     const torch::Tensor &,
+    const bool,
     const bool);
 
 template DeePKS_domain::PairLabelSample
@@ -338,6 +331,7 @@ DeePKS_domain::build_pair_label_sample<std::complex<double>, std::complex<double
     LCAO_Deepks<std::complex<double>> &,
     const torch::Tensor &,
     const torch::Tensor &,
+    const bool,
     const bool);
 
 #endif
