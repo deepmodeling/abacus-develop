@@ -381,8 +381,10 @@ In MDFT (`nbands > 0`) the KS orbitals keep the plain KSDFT name,
 `wfk{k}[s{spin}][g{ionic step}]_pw.dat`, and are written only when `bndpar = 1`; the stochastic
 orbitals orthogonalized against the KS subspace are
 `wfk{k}[s{spin}][b{band group}][g{ionic step}]_sto_ortho_pw.dat`. In pure SDFT (`nbands = 0`) the
-raw stochastic orbitals are `wfk{k}[s{spin}][b{band group}][g{ionic step}]_sto_pw.dat`. The
-suffix is `.txt` for `out_wfc_pw=1`; the `b{band group}` label is present only for `bndpar > 1`
+raw stochastic orbitals are `wfk{k}[s{spin}][b{band group}][g{ionic step}]_sto_pw.dat`. Both
+stochastic sets are inspection samples: at most two stochastic rows per band group are written,
+while the MDFT KS file keeps every KS band. The suffix is `.txt` for `out_wfc_pw=1`; the
+`b{band group}` label is present only for `bndpar > 1`
 and counts from 1 (a band group without orbitals writes a header-only file). With
 `out_app_flag = 2` the SDFT files are placed in the `PSI/` subdirectory.
 

@@ -13,6 +13,11 @@ namespace
 // iteration, so the e block never enters the file name.
 const int no_elec_step = -1;
 
+// The dump is an inspection sample, not the full stochastic basis: both the raw
+// orbitals of pure SDFT and the orthogonalized orbitals of MDFT keep the same
+// row cap, so neither mode silently writes a larger sample than the other.
+const int max_dumped_rows = 2;
+
 void write_selected(const OutputContext& output, const Input_para& input,
                     const K_Vectors& kv, const ModulePW::PW_Basis_K& basis,
                     const psi::Psi<std::complex<double>>& source, const int rows,
@@ -75,6 +80,7 @@ void write_sto_wfc(const OutputContext& output, const Input_para& input,
     // Only bndpar > 1 splits the stochastic orbitals into band groups; the
     // band group is 1-based in the file name (b1, b2, ...).
     const int band_group = (input.bndpar > 1) ? output.band_group + 1 : 0;
+    const int rows = std::min(stochastic_rows, max_dumped_rows);
     if (input.nbands > 0)
     {
         // KS orbitals keep the plain KSDFT name, which has no band-group
@@ -92,13 +98,11 @@ void write_sto_wfc(const OutputContext& output, const Input_para& input,
                           "skipping the KS dump, the orthogonalized stochastic orbitals are still written."
                        << std::endl;
         }
-        const int rows = std::min(stochastic_rows, 2);
         write_selected(output, input, kv, basis, *stochastic.chiortho, rows, istep, append_step,
                        band_group, "sto_ortho");
     }
     else
     {
-        const int rows = std::min(stochastic_rows, 4);
         write_selected(output, input, kv, basis, *stochastic.chi0, rows, istep, append_step,
                        band_group, "sto");
     }
