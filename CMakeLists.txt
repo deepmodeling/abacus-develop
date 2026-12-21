@@ -516,7 +516,16 @@ if(ENABLE_ASAN)
 endif()
 
 if(ENABLE_MLALGO)
-  find_path(libnpy_SOURCE_DIR npy.hpp HINTS ${libnpy_INCLUDE_DIR})
+  # Only a user-provided include directory is trusted here. Searching the
+  # default system paths may silently pick up an incompatible npy.hpp, for
+  # example the upstream master branch, which dropped the
+  # SaveArrayAsNumpy/LoadArrayFromNumpy wrappers still used by ABACUS.
+  if(libnpy_INCLUDE_DIR)
+    find_path(
+      libnpy_SOURCE_DIR npy.hpp
+      HINTS ${libnpy_INCLUDE_DIR}
+      NO_DEFAULT_PATH)
+  endif()
   if(NOT libnpy_SOURCE_DIR)
     include(FetchContent)
     FetchContent_Declare(
@@ -526,8 +535,6 @@ if(ENABLE_MLALGO)
       GIT_SHALLOW TRUE
       GIT_PROGRESS TRUE)
     FetchContent_MakeAvailable(libnpy)
-  else()
-
   endif()
 endif()
 
