@@ -1,0 +1,3 @@
+Test `out_wfc_pw` in the default mode: plain KS names plus stochastic orbitals orthogonalized against them, with `initsto_ecut` making the sample independent of the process count.
+System C; calculation=scf, esolver_type=sdft, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, nbands=1, nbands_sto=2, method_sto=2, seed_sto=1, out_wfc_pw=1, initsto_ecut=20.
+Files - refs: result.ref.

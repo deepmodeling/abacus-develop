@@ -1,1 +1,3 @@
-test stochastic DOS with 10 KS + 10 stochastic orbitals, 2*1*1 kpoint
+Stochastic DOS with 10 KS and 10 stochastic orbitals using `method_sto=2` (4 MPI ranks).
+System Si; calculation=scf, esolver_type=sdft, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, nbands=10, nbands_sto=10, method_sto=2, bndpar=2, out_dos=1, dos_sigma=4.
+Files - refs: result.ref.

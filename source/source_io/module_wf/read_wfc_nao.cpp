@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace
@@ -131,10 +132,18 @@ bool ModuleIO::read_wfc_nao_spin_populations(const std::string& readin_dir,
     {
         const int nk = nkstot / nspin;
         const int read_type = binary ? 2 : 1;
+        // The name carries no band, component, band-group, variant or explicit
+        // spin block.
+        const int band = 0;
+        const std::string component = "";
+        const int band_group = 0;
+        const std::string variant = "";
+        const int spin = 0;
         for (int ik = 0; ik < nkstot && success; ++ik)
         {
-            const std::string file = ModuleIO::filename_output(readin_dir, "wf", "nao",
-                ik, ik2iktot, nspin, nkstot, read_type, false, gamma_only, -1);
+            const std::string file = ModuleIO::filename_output(readin_dir, "wf", "nao", ik,
+                    ik2iktot, nspin, nkstot, read_type, 0, gamma_only, -1, -1,
+                    band, component, band_group, variant, spin);
             const std::ios_base::openmode mode = binary ? std::ios::in | std::ios::binary : std::ios::in;
             std::ifstream ifs(file.c_str(), mode);
             if (!binary)
@@ -474,60 +483,48 @@ bool ModuleIO::read_wfc_nao(
             //   non-restart TDDFT). Try the step-suffixed g1 layout first,
             //   then fall back to the append-mode fixed-name file.
             // - istep < 0: default read. Append-mode fixed-name file only.
-            std::vector<std::string> candidates;
-            if (istep >= 0)
+
+            // The candidates differ only in the directory and the out_app_flag
+            // used to build the name, so collect those pairs first and build
+            // every name at a single call site.
+            std::vector<std::pair<std::string, int>> specs;
+            if (istep > 0)
             {
-                const int suffix_app_flag = 2;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string psi_dir = global_readin_dir + "PSI/";
-                candidates.push_back(ModuleIO::filename_output(psi_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string legacy_dir = global_readin_dir + "WFC/";
-                candidates.push_back(ModuleIO::filename_output(legacy_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
+                specs.push_back(std::make_pair(global_readin_dir, 2));
+                specs.push_back(std::make_pair(psi_dir, 2));
+                specs.push_back(std::make_pair(legacy_dir, 2));
             }
-            if (istep <= 0)
+            else if (istep == 0)
             {
-                const int append_app_flag = 1;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        append_app_flag,
-                        gamma_only,
-                        istep));
+                const std::string psi_dir = global_readin_dir + "PSI/";
+                const std::string legacy_dir = global_readin_dir + "WFC/";
+                specs.push_back(std::make_pair(global_readin_dir, 2));
+                specs.push_back(std::make_pair(psi_dir, 2));
+                specs.push_back(std::make_pair(legacy_dir, 2));
+                specs.push_back(std::make_pair(global_readin_dir, 1));
+            }
+            else
+            {
+                specs.push_back(std::make_pair(global_readin_dir, 1));
+            }
+
+            std::vector<std::string> candidates(specs.size());
+            // The name carries no band, component, band-group, variant or
+            // explicit spin block.
+            const int band = 0;
+            const std::string component = "";
+            const int band_group = 0;
+            const std::string variant = "";
+            const int spin = 0;
+            for (size_t ic = 0; ic < specs.size(); ++ic)
+            {
+                const std::string& directory = specs[ic].first;
+                const int out_app_flag = specs[ic].second;
+                candidates[ic] = ModuleIO::filename_output(directory, "wf", "nao", ik, ik2iktot,
+                        nspin, nkstot, read_type, out_app_flag, gamma_only, istep, -1,
+                        band, component, band_group, variant, spin);
             }
 
             for (size_t ic = 0; ic < candidates.size(); ++ic)

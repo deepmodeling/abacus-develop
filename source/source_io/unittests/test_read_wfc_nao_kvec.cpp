@@ -66,16 +66,18 @@ class CartesianWfcTest : public ReadWfcNaoTest
             const int count = nlocal * stored_bands;
             std::vector<std::complex<double>> coefficients(count);
             coefficients[nlocal] = value;
-            const std::string fixed =
-                ModuleIO::filename_output(binary_test_dir, "wf", "nao", ik, indices, nspin, nk, type, 1, false, 0);
+            const std::string fixed = ModuleIO::filename_output(binary_test_dir, "wf", "nao", ik,
+                    indices, nspin, nk, type, 1, false, 0, -1,
+                    /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
             paths.push_back(fixed);
             std::string selected = fixed;
             if (record == Record::StaleAlternate)
             {
                 ModuleIO::wfc_nao_write2file_complex(
                     fixed, coefficients.data(), nlocal, index, expected[ik], energies, weights, binary, false, "");
-                selected =
-                    ModuleIO::filename_output(binary_test_dir, "wf", "nao", ik, indices, nspin, nk, type, 2, false, 0);
+                selected = ModuleIO::filename_output(binary_test_dir, "wf", "nao", ik, indices, nspin,
+                        nk, type, 2, false, 0, -1,
+                        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
                 paths.push_back(selected);
             }
             ModuleIO::wfc_nao_write2file_complex(
