@@ -9,6 +9,7 @@
 #include "../module_wf/write_wfc_pw.h"   // use write_wfc_pw
 #include "source_base/formatter.h"
 #include "source_base/fs_compat.h" // use ModuleBase::ensure_directory
+#include "source_base/tool_quit.h" // use ModuleBase::WARNING_QUIT
 #include "source_io/module_chgpot/get_pchg_pw.h"
 #include "source_io/module_wf/get_wf_pw.h"
 #include "source_lcao/module_deltaspin/deltaspin_pw_mi.h"
@@ -20,6 +21,8 @@
 #ifdef __MLALGO
 #include "../module_ml/write_mlkedf_desc.h"
 #endif
+
+#include <type_traits>
 
 void ModuleIO::ctrl_iter_pw(
     const int istep,
@@ -257,16 +260,21 @@ void ModuleIO::ctrl_runner_pw(
     //----------------------------------------------------------
     if (inp.out_ldos[0])
     {
+        // The LDOS/STM writers consume the double-precision wavefunction, so
+        // asking for them from a single-precision run is a user error.
+        if (!std::is_same<T, std::complex<double>>::value)
+        {
+            ModuleBase::WARNING_QUIT("ctrl_runner_pw", "out_ldos requires double-precision wavefunctions");
+        }
         const std::string global_dos_dir = PARAM.globalv.global_dos_dir;
         // Mode-2 DOS/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_dos_dir);
         stp.update_psi_d();
         ModuleIO::cal_ldos_pw(
-            reinterpret_cast<elecstate::ElecStatePW<std::complex<double>> *>(pelec),
-            *stp.template get_psi_d<T, Device>(), ctx, para_grid, ucell, inp.out_ldos, inp.stm_bias, inp.nspin, istep,
-            global_dos_dir, PARAM.globalv.two_fermi, inp.nbands, inp.dos_edelta_ev, inp.dos_scale,
-            PARAM.globalv.dos_setemax, inp.dos_emax_ev, PARAM.globalv.dos_setemin, inp.dos_emin_ev, inp.dos_sigma,
-            inp.ldos_line, ofs_running);
+            static_cast<elecstate::ElecStatePW<std::complex<double>> *>(pelec), *stp.template get_psi_d<T, Device>(),
+            ctx, para_grid, ucell, inp.out_ldos, inp.stm_bias, inp.nspin, istep, global_dos_dir,
+            PARAM.globalv.two_fermi, inp.nbands, inp.dos_edelta_ev, inp.dos_scale, PARAM.globalv.dos_setemax,
+            inp.dos_emax_ev, PARAM.globalv.dos_setemin, inp.dos_emin_ev, inp.dos_sigma, inp.ldos_line, ofs_running);
     }
 
     //----------------------------------------------------------
