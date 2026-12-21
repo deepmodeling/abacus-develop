@@ -10,9 +10,11 @@
 #include "source_base/parallel_reduce.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_estate/occupy.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <memory>
 #include <vector>
 
 //------------------------------------------------------------------
@@ -57,7 +59,8 @@ void EleCond<FPTYPE, Device>::KG(
     const double &dt_in,
     const bool &nonlocal,
     const bool &mgga_vel,
-    ModuleBase::matrix &wg)
+    ModuleBase::matrix &wg,
+    const hamilt::OperatorEXXPW<std::complex<FPTYPE>, Device> *exx_op)
 {
     //-----------------------------------------------------------
     //               KS conductivity
@@ -111,10 +114,65 @@ void EleCond<FPTYPE, Device>::KG(
         this->p_wfcpw, this->p_kv->isk.data(), this->p_ppcell, this->p_ucell, nonlocal, vtau_ptr, vtau_col, vtau_row);
     double decut = (wcut + fwhmin) / ModuleBase::Ry_to_eV;
     std::cout << "Recommended dt: " << 0.25 * M_PI / decut << " a.u." << std::endl;
-    for (int ik = 0; ik < nk; ++ik)
+    const bool multi_pool = exx_op != nullptr && this->p_kv->para_k.kpar > 1;
+    if (multi_pool)
     {
-        velop.init(ik);
-        jjresponse_ks(ik, nt, dt, decut, wg, velop, ct11.data(), ct12.data(), ct22.data());
+        const int nbands = PARAM.inp.nbands;
+        const int npol = PARAM.globalv.npol;
+        const int n_npwx = nbands * npol;
+        const int npwk_max = this->p_wfcpw->npwk_max;
+        const int nbasis = npol * npwk_max;
+        const int spins = this->p_kv->get_spin_mult();
+        const int nks_local = this->p_kv->para_k.nks_np;
+        const int rounds = this->p_kv->para_k.get_max_nks_pool();
+        ModuleBase::matrix weights;
+        std::vector<std::vector<int>> bands;
+        for (int spin = 0; spin < spins; ++spin)
+        {
+            if (!exx_op->gather_velocity_bands(spin, wg, &weights, &bands))
+            {
+                for (int round = 0; round < rounds; ++round)
+                {
+                    if (round < nks_local)
+                    {
+                        const int ik = spin * nks_local + round;
+                        velop.init(ik);
+                        jjresponse_ks(ik, nt, dt, decut, wg, velop, nullptr, ct11.data(), ct12.data(), ct22.data());
+                    }
+                }
+                continue;
+            }
+            for (int round = 0; round < rounds; ++round)
+            {
+                const bool has_k = round < nks_local;
+                const int ik = has_k ? spin * nks_local + round : -1;
+                const bool active = has_k && nbands > 0 && (wg(ik, 0) - wg(ik, nbands - 1) >= 1e-8);
+                if (active)
+                {
+                    const int npw = this->p_kv->ngk[ik];
+                    std::complex<FPTYPE> *levc = &(this->p_psi[0](ik, 0, 0));
+                    psi::Psi<std::complex<FPTYPE>, Device> v_psi(1, 3 * n_npwx, npwk_max, npw, true);
+                    velop.init(ik);
+                    velop.act(this->p_psi, n_npwx, levc, v_psi.get_pointer());
+                    exx_op->act_velocity_kpar(
+                        ik, spin, true, nbands, nbasis, npol, levc, v_psi.get_pointer(), npwk_max, weights, bands);
+                    accumulate_jjresponse(ik, nt, dt, decut, wg, v_psi, ct11.data(), ct12.data(), ct22.data());
+                }
+                else
+                {
+                    exx_op->act_velocity_kpar(
+                        -1, spin, false, nbands, nbasis, npol, nullptr, nullptr, npwk_max, weights, bands);
+                }
+            }
+        }
+    }
+    else
+    {
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            velop.init(ik);
+            jjresponse_ks(ik, nt, dt, decut, wg, velop, exx_op, ct11.data(), ct12.data(), ct22.data());
+        }
     }
 #ifdef __MPI
     Parallel_Reduce::reduce_all(ct11.data(), nt);
@@ -138,6 +196,7 @@ void EleCond<FPTYPE, Device>::jjresponse_ks(
     const double decut,
     ModuleBase::matrix &wg,
     hamilt::Velocity<FPTYPE, Device> &velop,
+    const hamilt::OperatorEXXPW<std::complex<FPTYPE>, Device> *exx_op,
     double *ct11,
     double *ct12,
     double *ct22)
@@ -148,25 +207,55 @@ void EleCond<FPTYPE, Device>::jjresponse_ks(
         return;
     }
     const int ndim = 3;
+    const int npol = PARAM.globalv.npol;
+    const int n_npwx = nbands * npol;
     const int npwk_max = this->p_wfcpw->npwk_max;
+    const int nbasis = npol * npwk_max;
+    const int npw = this->p_kv->ngk[ik];
+    std::complex<FPTYPE> *levc = &(this->p_psi[0](ik, 0, 0));
+    psi::Psi<std::complex<FPTYPE>, Device> v_psi(1, ndim * n_npwx, npwk_max, npw, true);
+    // px|right>
+    velop.act(this->p_psi, n_npwx, levc, v_psi.get_pointer());
+    if (exx_op != nullptr)
+    {
+        exx_op->act_velocity(ik, nbands, nbasis, npol, levc, v_psi.get_pointer(), npwk_max);
+    }
+    accumulate_jjresponse(ik, nt, dt, decut, wg, v_psi, ct11, ct12, ct22);
+}
+
+template <typename FPTYPE, typename Device>
+void EleCond<FPTYPE, Device>::accumulate_jjresponse(
+    const int ik,
+    const int nt,
+    const double dt,
+    const double decut,
+    ModuleBase::matrix &wg,
+    const psi::Psi<std::complex<FPTYPE>, Device> &v_psi,
+    double *ct11,
+    double *ct12,
+    double *ct22)
+{
+    const int nbands = PARAM.inp.nbands;
+    const int ndim = 3;
+    const int npwk_max = this->p_wfcpw->npwk_max;
+    const int npol = PARAM.globalv.npol;
+    const int n_npwx = nbands * npol;
     const double ef = this->p_elec->eferm.ef;
     const int npw = this->p_kv->ngk[ik];
     const int reducenb2 = (nbands - 1) * nbands / 2;
     const bool gamma_only = false; // ABACUS do not support gamma_only yet.
-    std::complex<FPTYPE> *levc = &(this->p_psi[0](ik, 0, 0));
-    psi::Psi<std::complex<FPTYPE>, Device> v_psi(1, ndim * nbands, npwk_max, npw, true);
+    const std::complex<FPTYPE> *levc = &(this->p_psi[0](ik, 0, 0));
     std::complex<FPTYPE> *pij_d = nullptr;
     resmem_complex_op()(pij_d, nbands * nbands);
 
     std::vector<double> pij2(reducenb2, 0);
-    // px|right>
-    velop.act(this->p_psi, nbands * PARAM.globalv.npol, levc, v_psi.get_pointer());
     std::complex<FPTYPE> one = 1.0;
     std::complex<FPTYPE> zero = 0.0;
+    const std::size_t dir_stride = static_cast<std::size_t>(npwk_max) * n_npwx;
     for (int id = 0; id < ndim; ++id)
     {
         ModuleBase::gemm_op<std::complex<FPTYPE>, Device>()(
-            'C', 'N', nbands, nbands, npw, &one, levc, npwk_max, v_psi.get_pointer() + id * npwk_max * nbands, npwk_max,
+            'C', 'N', nbands, nbands, npw, &one, levc, npwk_max, v_psi.get_pointer() + id * dir_stride, npwk_max,
             &zero, pij_d, nbands);
 
         std::complex<FPTYPE> *pij_c = nullptr;
@@ -347,4 +436,48 @@ template class EleCond<float, base_device::DEVICE_CPU>;
 #if ((defined __CUDA) || (defined __ROCM))
 template class EleCond<double, base_device::DEVICE_GPU>;
 template class EleCond<float, base_device::DEVICE_GPU>;
+#endif
+
+template <typename T, typename Device>
+void run_elecond_pw(
+    UnitCell &ucell,
+    K_Vectors &kv,
+    elecstate::ElecState *pelec,
+    ModulePW::PW_Basis_K *pw_wfc,
+    ModulePW::PW_Basis *pw_rho,
+    psi::Psi<T, Device> *psi_in,
+    pseudopot_cell_vnl *ppcell,
+    const Input_para &inp)
+{
+    using Real = typename GetTypeReal<T>::type;
+    General_Exx_Info exx_info;
+    init_general_exx_info(exx_info, inp);
+    std::unique_ptr<hamilt::OperatorEXXPW<std::complex<Real>, Device>> exx_op;
+    if (exx_info.cal_exx && exx_info.hybrid_alpha > 0.0)
+    {
+        // act_velocity reads the frozen source orbitals directly; skip ACE construction.
+        exx_info.exxace = false;
+        exx_op.reset(new hamilt::OperatorEXXPW<std::complex<Real>, Device>(
+            kv.isk.data(), pw_wfc, pw_rho, &kv, &ucell, exx_info, inp.nspin, GlobalV::MY_RANK));
+        exx_op->update_source(*psi_in, pelec->wg, nullptr);
+    }
+    EleCond<Real, Device> elec_cond(&ucell, &kv, pelec, pw_wfc, psi_in, ppcell);
+    elec_cond.KG(
+        inp.cond_smear, inp.cond_fwhm, inp.cond_wcut, inp.cond_dw, inp.cond_dt, inp.cond_nonlocal, inp.cond_mgga_vel,
+        pelec->wg, exx_op.get());
+}
+
+template void run_elecond_pw<std::complex<double>, base_device::DEVICE_CPU>(UnitCell &, K_Vectors &,
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
+    psi::Psi<std::complex<double>, base_device::DEVICE_CPU> *, pseudopot_cell_vnl *, const Input_para &);
+template void run_elecond_pw<std::complex<float>, base_device::DEVICE_CPU>(UnitCell &, K_Vectors &,
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
+    psi::Psi<std::complex<float>, base_device::DEVICE_CPU> *, pseudopot_cell_vnl *, const Input_para &);
+#if ((defined __CUDA) || (defined __ROCM))
+template void run_elecond_pw<std::complex<double>, base_device::DEVICE_GPU>(UnitCell &, K_Vectors &,
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
+    psi::Psi<std::complex<double>, base_device::DEVICE_GPU> *, pseudopot_cell_vnl *, const Input_para &);
+template void run_elecond_pw<std::complex<float>, base_device::DEVICE_GPU>(UnitCell &, K_Vectors &,
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
+    psi::Psi<std::complex<float>, base_device::DEVICE_GPU> *, pseudopot_cell_vnl *, const Input_para &);
 #endif

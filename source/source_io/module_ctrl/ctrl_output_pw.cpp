@@ -376,10 +376,7 @@ void ModuleIO::ctrl_runner_pw(UnitCell& ucell,
     //----------------------------------------------------------
     if (inp.cal_cond)
     {
-        using Real = typename GetTypeReal<T>::type;
-        EleCond<Real, Device> elec_cond(&ucell, &kv, pelec, pw_wfc, stp.template get_psi_t<T, Device>(), &ppcell);
-        elec_cond
-            .KG(inp.cond_smear, inp.cond_fwhm, inp.cond_wcut, inp.cond_dw, inp.cond_dt, inp.cond_nonlocal, inp.cond_mgga_vel, pelec->wg);
+        run_elecond_pw<T, Device>(ucell, kv, pelec, pw_wfc, pw_rho, stp.template get_psi_t<T, Device>(), &ppcell, inp);
     }
 
 #ifdef __MLALGO
