@@ -41,13 +41,14 @@ CoulombParam make_erfc_param(const double alpha, const double omega, const std::
 CoulombParam make_mixed_param(const double fock_alpha, const double erfc_alpha, const double omega)
 {
     CoulombParam param = make_fock_param(fock_alpha, "gygi");
-    param[Conv_Coulomb_Pot_K::Coulomb_Type::Erfc] = make_erfc_param(erfc_alpha, omega, "gygi")[Conv_Coulomb_Pot_K::Coulomb_Type::Erfc];
+    param[Conv_Coulomb_Pot_K::Coulomb_Type::Erfc] =
+        make_erfc_param(erfc_alpha, omega, "gygi")[Conv_Coulomb_Pot_K::Coulomb_Type::Erfc];
     return param;
 }
 
 // Prescribe plane-wave coefficients on a fixed low-G Miller-index support so the
 // orbitals can be frozen exactly across strained lattices (the support stays
-// inside the wavefunction sphere for the small FD strain).
+// inside the wavefunction sphere for the small FD strain and k shifts).
 void fill_orbitals(
     const ModulePW::PW_Basis_K& basis,
     const int nspin,
@@ -62,18 +63,16 @@ void fill_orbitals(
         const int ks = ik % spatial;
         for (int ib = 0; ib < 2; ++ib)
         {
-            const std::array<ModuleBase::Vector3<double>, 4> support = {
+            const std::array<ModuleBase::Vector3<double>, 3> support = {
                 ModuleBase::Vector3<double>(0.0, ib, 0.0),
                 ModuleBase::Vector3<double>(1.0, ib, 0.0),
-                ModuleBase::Vector3<double>(0.0, ib, 1.0),
-                ModuleBase::Vector3<double>(1.0, ib, 1.0)};
+                ModuleBase::Vector3<double>(0.0, ib, 1.0)};
             const double theta = 0.3 + 0.13 * ks + 0.09 * ib;
             const double phase = 0.17 + 0.21 * ks;
-            const std::array<T, 4> amplitude = {
+            const std::array<T, 3> amplitude = {
                 std::cos(theta),
                 std::polar(std::sin(theta), phase),
-                T(0.30, 0.10 * ib),
-                std::polar(0.20, 0.9 + 0.07 * ks)};
+                std::polar(0.30, 0.5 + 0.10 * ib)};
             for (std::size_t s = 0; s < support.size(); ++s)
             {
                 int ig = -1;
@@ -95,12 +94,14 @@ void fill_orbitals(
     }
 }
 
-// Build a complete EXX setup at the given lattice, freeze the prescribed
-// orbitals, and return the operator's exchange energy (Ry) and stress (Ry/bohr^3).
+// Build a complete EXX setup at the given lattice on a uniform 2x2x2 Monkhorst-Pack
+// mesh (is_mp and nmp set so gamma extrapolation is genuinely active), freeze the
+// prescribed orbitals, and return the exchange energy (Ry) and stress (Ry/bohr^3).
 void evaluate(
     const ModuleBase::Matrix3& latvec,
     const General_Exx_Info& exx_info,
     const int nspin,
+    const double shift,
     double* energy,
     ModuleBase::matrix* stress)
 {
@@ -120,25 +121,32 @@ void evaluate(
     rho_basis.setuptransform();
     rho_basis.collect_local_pw();
 
-    const int spatial = 3;
+    const int nmp[3] = {2, 2, 2};
+    const int spatial = nmp[0] * nmp[1] * nmp[2];
     const int nks = spatial * nspin;
-    const double shift = 1.0 / 6.0;
-    const std::array<ModuleBase::Vector3<double>, 3> mesh = {
-        ModuleBase::Vector3<double>(shift, 0.0, 0.0),
-        ModuleBase::Vector3<double>(1.0 / 3.0 + shift, 0.0, 0.0),
-        ModuleBase::Vector3<double>(-1.0 / 3.0 + shift, 0.0, 0.0)};
 
     K_Vectors points;
     points.set_nks(nks);
     points.set_nkstot(nks);
     points.set_nkstot_nospin(spatial);
     points.set_spin_mult(nspin);
+    points.nmp[0] = nmp[0];
+    points.nmp[1] = nmp[1];
+    points.nmp[2] = nmp[2];
+    points.is_mp = true;
     points.kvec_d.resize(nks);
     points.isk.assign(nks, 0);
     points.wk.assign(nks, 2.0 / nks);
     for (int ik = 0; ik < nks; ++ik)
     {
-        points.kvec_d[ik] = mesh[ik % spatial];
+        const int qs = ik % spatial;
+        const int i0 = qs / (nmp[1] * nmp[2]);
+        const int i1 = (qs / nmp[2]) % nmp[1];
+        const int i2 = qs % nmp[2];
+        const double d0 = static_cast<double>(i0) / nmp[0] + shift;
+        const double d1 = static_cast<double>(i1) / nmp[1] + shift;
+        const double d2 = static_cast<double>(i2) / nmp[2] + shift;
+        points.kvec_d[ik] = ModuleBase::Vector3<double>(d0, d1, d2);
         points.isk[ik] = ik / spatial;
     }
     points.para_k.kinfo(points.nkstot, 1, 0, 0, 1, 1);
@@ -148,7 +156,7 @@ void evaluate(
     basis.initmpi(1, 0, POOL_WORLD);
 #endif
     basis.initgrids(cell.lat0, cell.latvec, 12, 12, 12);
-    basis.initparameters(false, 6.0, nks, points.kvec_d.data());
+    basis.initparameters(false, 8.0, nks, points.kvec_d.data());
     basis.setuptransform();
     basis.collect_local_pw();
     // Keep source q coordinates in the same Cartesian convention as the target
@@ -167,14 +175,14 @@ void evaluate(
 }
 
 // Central finite difference of the frozen-orbital exchange energy under a
-// symmetric strain, compared with the analytic stress in Ry/bohr^3.
-void verify_fd(const General_Exx_Info& exx_info, const int nspin)
+// single-component strain, compared with the analytic stress in Ry/bohr^3.
+void verify_fd(const General_Exx_Info& exx_info, const int nspin, const double shift)
 {
     const double identity[9] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
     const ModuleBase::Matrix3 lat0(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
     double energy0 = 0.0;
     ModuleBase::matrix stress0;
-    ASSERT_NO_FATAL_FAILURE(evaluate(lat0, exx_info, nspin, &energy0, &stress0));
+    ASSERT_NO_FATAL_FAILURE(evaluate(lat0, exx_info, nspin, shift, &energy0, &stress0));
     const double omega0 = 216.0;
     const double h = 1.0e-4;
     const double tolerance = 2.0e-6;
@@ -203,13 +211,13 @@ void verify_fd(const General_Exx_Info& exx_info, const int nspin)
             double energy_minus = 0.0;
             ModuleBase::matrix sp;
             ModuleBase::matrix sm;
-            ASSERT_NO_FATAL_FAILURE(evaluate(lat_plus, exx_info, nspin, &energy_plus, &sp));
-            ASSERT_NO_FATAL_FAILURE(evaluate(lat_minus, exx_info, nspin, &energy_minus, &sm));
+            ASSERT_NO_FATAL_FAILURE(evaluate(lat_plus, exx_info, nspin, shift, &energy_plus, &sp));
+            ASSERT_NO_FATAL_FAILURE(evaluate(lat_minus, exx_info, nspin, shift, &energy_minus, &sm));
             const double derivative = (energy_plus - energy_minus) / (2.0 * h);
             // cal_exx_energy returns the unscaled (alpha=1) exchange energy, while
             // cal_exx_stress carries hybrid_alpha, so scale the derivative to match.
             const double fd = -exx_info.hybrid_alpha * derivative / omega0;
-            SCOPED_TRACE(testing::Message() << "component (" << a << "," << b << ")");
+            SCOPED_TRACE(testing::Message() << "component (" << a << "," << b << ") shift " << shift);
             EXPECT_NEAR(stress0(a, b), fd, tolerance);
         }
     }
@@ -231,39 +239,64 @@ TEST(StressExx, FockGygiMatchesFiniteDifference)
 {
     const CoulombParam param = exx_stress_test::make_fock_param(1.0, "gygi");
     const General_Exx_Info no_gamma = exx_stress_test::make_info(param, 1.0, false, 24.0);
-    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(no_gamma, 1));
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(no_gamma, 1, 0.0));
     const General_Exx_Info gamma = exx_stress_test::make_info(param, 1.0, true, 24.0);
-    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(gamma, 1));
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(gamma, 1, 0.0));
 }
 
-TEST(StressExx, ErfcGygiMatchesFiniteDifference)
+TEST(StressExx, ErfcLimitsAndGygiMatchFiniteDifference)
 {
-    const CoulombParam param = exx_stress_test::make_erfc_param(1.0, 0.11, "gygi");
-    const General_Exx_Info gamma = exx_stress_test::make_info(param, 1.0, true, 24.0);
-    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(gamma, 1));
-    const General_Exx_Info no_gamma = exx_stress_test::make_info(param, 1.0, false, 24.0);
-    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(no_gamma, 1));
+    const CoulombParam limits = exx_stress_test::make_erfc_param(1.0, 0.11, "limits");
+    const General_Exx_Info no_gamma = exx_stress_test::make_info(limits, 1.0, false, 24.0);
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(no_gamma, 1, 0.0));
+    const CoulombParam gygi = exx_stress_test::make_erfc_param(1.0, 0.11, "gygi");
+    const General_Exx_Info gamma = exx_stress_test::make_info(gygi, 1.0, true, 24.0);
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(gamma, 1, 0.0));
 }
 
 TEST(StressExx, MultiKernelTruncatedEcutexxMatchesFiniteDifference)
 {
     const CoulombParam param = exx_stress_test::make_mixed_param(0.5, 0.75, 0.2);
     const General_Exx_Info info = exx_stress_test::make_info(param, 0.4, true, 16.0);
-    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(info, 1));
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(info, 1, 0.0));
 }
 
 TEST(StressExx, SpinPolarizedFockMatchesFiniteDifference)
 {
     const CoulombParam param = exx_stress_test::make_fock_param(1.0, "gygi");
     const General_Exx_Info info = exx_stress_test::make_info(param, 1.0, true, 24.0);
-    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(info, 2));
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(info, 2, 0.0));
 }
 
 TEST(StressExx, SpinPolarizedMixedMatchesFiniteDifference)
 {
     const CoulombParam param = exx_stress_test::make_mixed_param(0.5, 0.75, 0.2);
     const General_Exx_Info info = exx_stress_test::make_info(param, 0.4, true, 24.0);
-    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(info, 2));
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::verify_fd(info, 2, 0.0));
+}
+
+// A uniform k shift leaves every k-q transfer unchanged, so the stress (like the
+// energy) must be shift invariant; this guards the shared zero-mode correction.
+TEST(StressExx, StressIsInvariantUnderKShift)
+{
+    const ModuleBase::Matrix3 lat0(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+    const CoulombParam param = exx_stress_test::make_fock_param(1.0, "gygi");
+    const General_Exx_Info gamma = exx_stress_test::make_info(param, 1.0, true, 24.0);
+    double energy_centered = 0.0;
+    double energy_shifted = 0.0;
+    ModuleBase::matrix stress_centered;
+    ModuleBase::matrix stress_shifted;
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::evaluate(lat0, gamma, 1, 0.0, &energy_centered, &stress_centered));
+    ASSERT_NO_FATAL_FAILURE(exx_stress_test::evaluate(lat0, gamma, 1, 0.25, &energy_shifted, &stress_shifted));
+    const double tolerance = 1.0e-9;
+    for (int a = 0; a < 3; ++a)
+    {
+        for (int b = 0; b < 3; ++b)
+        {
+            SCOPED_TRACE(testing::Message() << "component (" << a << "," << b << ")");
+            EXPECT_NEAR(stress_centered(a, b), stress_shifted(a, b), tolerance);
+        }
+    }
 }
 
 int main(int argc, char** argv)
