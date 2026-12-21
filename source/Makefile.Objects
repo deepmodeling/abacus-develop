@@ -351,7 +351,6 @@ OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
 
 OBJS_ESOLVER=esolver_factory.o\
     esolver_ks.o\
-    esolver_ks_iter.o\
     esolver_fp.o\
     esolver_ks_pw.o\
     esolver_ks_pw_tddft.o\
@@ -508,12 +507,10 @@ OBJS_HAMILT_LCAO=hamilt_lcao.o\
     nonlocal.o\
     tb09_augmentation.o\
     tb09_augmentation_mixing.o\
-    tb09_augmentation_projection.o\
     tb09_radial_data.o\
     tb09_sphere.o\
     tb09_spin_sphere_correction.o\
     tb09_spin_projectors.o\
-    tb09_spin_symmetry.o\
     nonlocal_dh.o\
     nonlocal_fs.o\
     overlap.o\

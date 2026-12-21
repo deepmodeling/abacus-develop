@@ -56,6 +56,16 @@ void chgmixing_ks(const int iter,
         ScfMixingCtx& ctx,
         const Input_para& inp);
 
+/// Mix a TB09 iterate and return its kinetic-density residual before mixing.
+double chgmixing_tb09(
+    int iter,
+    UnitCell &ucell,
+    elecstate::ElecState *pelec,
+    Charge &chr,
+    Charge_Mixing *p_chgmix,
+    ScfMixingCtx &ctx,
+    const Input_para &inp);
+
 void chgmixing_ks_pw(const int iter,
         const int iter_limit,
         Charge_Mixing* p_chgmix,

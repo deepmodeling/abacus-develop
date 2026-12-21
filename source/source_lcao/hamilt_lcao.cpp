@@ -188,6 +188,23 @@ TB09Augmentation* HamiltLCAO<TK, TR>::update_tb09_density(const HContainer<doubl
 }
 
 template <typename TK, typename TR>
+TB09Augmentation *HamiltLCAO<TK, TR>::prepare_tb09_density_mixing(
+    const module_dm::DensityMatrix<TK, double> &density, const MixingConfig &mixing)
+{
+    const bool use_history = mixing.mixing_mode != "plain";
+    const bool collinear_spin = this->nspin == 2;
+    const bool shared_history = collinear_spin && use_history;
+    const HContainer<double> &up_density = *density.get_dmr_ptr(1);
+    const HContainer<double> *down_density = collinear_spin ? density.get_dmr_ptr(2) : nullptr;
+    const double onsite_beta = shared_history ? 0.0 : mixing.mixing_beta;
+    const double onsite_beta_mag = shared_history ? 0.0 : mixing.mixing_beta_mag;
+    const bool use_onsite_history = use_history && !shared_history;
+    TB09Augmentation *augmentation =
+        this->update_tb09_density(up_density, down_density, onsite_beta, onsite_beta_mag, use_onsite_history);
+    return shared_history ? augmentation : nullptr;
+}
+
+template <typename TK, typename TR>
 std::vector<HContainer<TR>*> HamiltLCAO<TK, TR>::getHR_vector()
 {
     if (this->nspin == 2)

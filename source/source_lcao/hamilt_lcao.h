@@ -4,10 +4,11 @@
 #include "source_basis/module_nao/two_center_bundle.h"
 #include "source_cell/klist.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
+#include "source_estate/module_charge/chg_mix_cfg.h"
 #include "source_hamilt/hamilt.h"
-#include "source_lcao/module_rt/td_info.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include "source_lcao/module_rt/td_info.h"
 
 #include <memory>
 #include <iosfwd>
@@ -178,6 +179,9 @@ class HamiltLCAO : public Hamilt<TK>
 
     void setup_tb09_augmentation(const Input_para& inp, Charge& charge, std::ostream& log);
     TB09Augmentation* update_tb09_density(const HContainer<double>& density, const HContainer<double>* down, double mixing, double magnetic_mixing, bool use_history);
+    /// Return the correction when collinear projectors need the charge-mixing coefficients.
+    TB09Augmentation *prepare_tb09_density_mixing(
+        const module_dm::DensityMatrix<TK, double> &density, const MixingConfig &mixing);
 
   private:
 

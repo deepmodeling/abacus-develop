@@ -1,9 +1,12 @@
 #include "esolver_ks_lcao.h"
 
 #include "source_base/global_variable.h"
+#include "source_base/module_parallel/para_bridge.h"
+#include "source_base/timer_wrapper.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_estate/module_charge/chg_dmr.h"
+#include "source_estate/module_charge/chg_rhog_io.h"
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/module_dm/dm_routine.h"
@@ -27,7 +30,6 @@
 #endif
 
 #include <complex>
-#include <functional>
 #include <iostream>
 
 namespace ModuleESolver
@@ -81,11 +83,11 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
         }
 #endif
         module_dm::Init_DM_Config init_dm_cfg;
-        init_dm_cfg.esolver_type = PARAM.inp.esolver_type;
+        init_dm_cfg.esolver_type = this->inp_->esolver_type;
         TD_info *td_info = this->get_td_info();
         init_dm_cfg.td_stype = td_info != nullptr ? td_info->field().gauge() : 0;
-        init_dm_cfg.nspin = PARAM.inp.nspin;
-        init_dm_cfg.nelec = PARAM.inp.nelec;
+        init_dm_cfg.nspin = this->inp_->nspin;
+        init_dm_cfg.nelec = this->inp_->nelec;
         init_dm_cfg.td_phase_hybrid =
             (init_dm_cfg.td_stype == 2 && init_dm_cfg.esolver_type != "tddft") ? &td_info->get_phase_hybrid() : nullptr;
         init_dm_cfg.td_cart_At = (init_dm_cfg.td_stype == 2 && init_dm_cfg.esolver_type != "tddft")
@@ -293,37 +295,90 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         this->pelec->set_spin_constrain_energy(escon);
     }
 
-    // call iter_finish() of ESolver_KS, where the band gap is calculated,
-    // eig and occ are printed, magnetization is calculated,
-    // charge mixing is performed, potential is updated,
-    // Harris-Foulkes and Kohn-Sham energies are computed, and meta-GGA terms,
-    // JSON output and density restart files are handled
-    std::function<void()> mix_projectors;
-    if (TB09::has_one_center(this->inp_->tb09_augmentation))
+    if (XC_Functional::is_tb09())
     {
-        const MixingConfig &mixing = this->p_chgmix->get_mixing_config();
-        const bool use_history = mixing.mixing_mode != "plain";
-        const bool shared_history = this->inp_->nspin == 2 && use_history;
-        const hamilt::HContainer<double> &density = *this->dmat.dm->get_dmr_ptr(1);
-        const hamilt::HContainer<double> *down_density =
-            this->inp_->nspin == 2 ? this->dmat.dm->get_dmr_ptr(2) : nullptr;
-        const double onsite_beta = shared_history ? 0.0 : mixing.mixing_beta;
-        const double onsite_beta_mag = shared_history ? 0.0 : mixing.mixing_beta_mag;
-        const bool use_onsite_history = use_history && !shared_history;
-        hamilt::TB09Augmentation *augmentation =
-            hamilt_lcao->update_tb09_density(density, down_density, onsite_beta, onsite_beta_mag, use_onsite_history);
-        if (shared_history && augmentation)
+        const Input_para &inp = *this->inp_;
+        const System_para &system = PARAM.globalv;
+        const bool one_center = TB09::has_one_center(inp.tb09_augmentation);
+        Charge_Mixing &charge_mixing = *this->p_chgmix;
+        hamilt::TB09Augmentation *augmentation_with_shared_history = nullptr;
+        if (one_center)
         {
-            const int history = this->p_chgmix->charge_history_length();
-            mix_projectors = [this, augmentation, history]
-            { augmentation->mix_collinear_density(*this->p_chgmix, history); };
+            augmentation_with_shared_history =
+                hamilt_lcao->prepare_tb09_density_mixing(*this->dmat.dm, charge_mixing.get_mixing_config());
         }
+        const int history_size = charge_mixing.charge_history_length();
+
+        module_charge::ScfMixingCtx ctx;
+        ctx.iter_limit = iter_limit;
+        ctx.hsolver_error = this->hsolver_error;
+        ctx.scf_thr = this->scf_thr;
+        ctx.scf_ene_thr = this->scf_ene_thr;
+        ctx.converged_u = true;
+        ctx.ks_run = system.ks_run;
+        ctx.model_changed =
+            module_charge::update_pot_model(iter, this->drho, this->kv, *this->pelec->pot, &charge_mixing);
+        ctx.drho = this->drho;
+        ctx.oscillate_esolver = this->oscillate_esolver;
+        ctx.conv_esolver = conv_esolver;
+
+        if (system.two_fermi)
+        {
+            this->pelec->cal_bandgap_updw();
+        }
+        else
+        {
+            this->pelec->cal_bandgap();
+        }
+        const bool output = iter % inp.out_freq_elec == 0 || iter == iter_limit;
+        const bool defer_output = this->defer_iter_output(istep);
+        if (!defer_output && (output || conv_esolver))
+        {
+            this->write_iter_bands();
+        }
+        ucell.magnet.compute_mag(
+            ucell.omega, this->chr.nrxx, this->chr.nxyz, this->chr.rho, inp.nspin, system.two_fermi, inp.nelec,
+            this->pelec->nelec_spin.data());
+
+        const double dkin =
+            module_charge::chgmixing_tb09(iter, ucell, this->pelec, this->chr, &charge_mixing, ctx, inp);
+        this->drho = ctx.drho;
+        this->oscillate_esolver = ctx.oscillate_esolver;
+        conv_esolver = ctx.conv_esolver;
+        if (augmentation_with_shared_history != nullptr)
+        {
+            augmentation_with_shared_history->mix_collinear_density(charge_mixing, history_size);
+        }
+        if (!conv_esolver && !this->oscillate_esolver && iter < iter_limit)
+        {
+            this->pelec->pot->update_from_charge(&this->chr, &ucell);
+        }
+        if (!defer_output && (output || conv_esolver) && inp.out_chg[0] != -1)
+        {
+            const bool write_tau = XC_Functional::get_ked_flag();
+            const bool writer_pool = GlobalV::MY_POOL == 0;
+            const bool log_write = (conv_esolver || iter == iter_limit) && GlobalV::MY_RANK == 0;
+            const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
+            module_charge::write_density_restart(
+                &this->chr, this->pw_rhod, ucell.GT, system.global_out_dir, inp.suffix, inp.nspin, system.gamma_only_pw,
+                write_tau, writer_pool, pw_world, log_write, &GlobalV::ofs_warning, &GlobalV::ofs_running);
+        }
+
+        const double duration = ModuleBase::get_duration(iter_time, ModuleBase::get_time());
+        std::cout << " TB09 ITER " << iter << "  DRHO " << this->drho << "  DKIN " << dkin;
+        if (one_center)
+        {
+            std::cout << "  DPROJ " << this->chr.tb09_projector_residual;
+        }
+        std::cout << "  TIME(s) " << duration << '\n';
     }
-    this->finish_density_iteration(ucell, istep, iter, conv_esolver, mix_projectors);
+    else
+    {
+        ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
+    }
 
     // overwrite occ_mat.txt with the latest occupation matrix and the
-    // actual charge-density residual; ESolver_KS::iter_finish() above has
-    // computed drho for this electronic step.
+    // actual charge-density residual computed by the iteration completion above.
     const DFTU_BASE::OccmatStepInfo occmat_step{istep, iter, this->scf_thr, this->drho};
     const DFTU_BASE::OccmatSocLayout occmat_soc_layout = DFTU_BASE::lcao_soc_layout(this->inp_->dft_plus_u);
     DFTU_BASE::write_latest_occmat(*this->dftu_, ucell, global_out_dir, occmat_step, occmat_cfg, occmat_soc_layout);

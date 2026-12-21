@@ -3,22 +3,23 @@
 #include <algorithm>
 
 #include "charge.h"
-#include "chg_init.h"
 #include "chg_atomic.h"
+#include "chg_init.h"
+#include "chg_rhog_io.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
 #include "source_base/libm/libm.h"
-#include "source_base/timer.h"
-#include "source_cell/magnetism.h"
-#include "source_base/parallel_grid.h"
-#include "source_io/module_output/cube_io.h"
-#include "chg_rhog_io.h"
-#include "source_io/module_wf/read_wf2rho_pw.h"
-#include "source_cell/klist.h"
-#include "source_base/module_parallel/para_world.h"
-#include "source_base/module_parallel/para_tag.h"
 #include "source_base/module_parallel/para_bridge.h"
+#include "source_base/module_parallel/para_tag.h"
+#include "source_base/module_parallel/para_world.h"
 #include "source_base/parallel_common.h"
+#include "source_base/parallel_grid.h"
+#include "source_base/timer.h"
+#include "source_cell/klist.h"
+#include "source_cell/magnetism.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_io/module_output/cube_io.h"
+#include "source_io/module_wf/read_wf2rho_pw.h"
 
 // ---------------------------------------------------------------------------
 // Thin member wrapper: Charge::init_rho delegates to the free function in
@@ -355,12 +356,13 @@ void init_rho(Charge& chr,
     const int rank = (cfg.esolver_type == "sdft" ? GlobalV::RANK_IN_BPGROUP : GlobalV::MY_RANK);
 
     const bool meta_gga = cfg.meta_gga;
+    const bool strict_density_restart = XC_Functional::is_tb09();
     bool read_error = false;
     bool read_kin_error = false;
     if (init_chg == "file" || init_chg == "auto")
     {
-        const ReadCfg read_cfg{suffix, readin_dir, rank, GlobalV::ofs_running, GlobalV::ofs_warning,
-                               cfg.strict_density_restart};
+        const ReadCfg read_cfg{
+            suffix, readin_dir, rank, GlobalV::ofs_running, GlobalV::ofs_warning, strict_density_restart};
         read_error = !read_rho_file(chr, rhopw, ucell, pgrid, read_cfg);
 
         if (read_error)
@@ -388,7 +390,7 @@ void init_rho(Charge& chr,
         }
     }
 
-    if (cfg.strict_density_restart && read_kin_error)
+    if (strict_density_restart && read_kin_error)
     {
         ModuleBase::WARNING_QUIT("Charge::init_rho",
                                  "TB09 file initialization requires matching binary charge and "

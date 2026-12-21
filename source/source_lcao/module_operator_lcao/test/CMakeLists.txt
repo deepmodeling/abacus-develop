@@ -114,8 +114,7 @@ if(ENABLE_LCAO)
 
   set(nonlocal_aug_sources
       ../tb09_augmentation.cpp ../tb09_augmentation_mixing.cpp
-      ../tb09_augmentation_projection.cpp ../tb09_radial_data.cpp
-      ../tb09_spin_projectors.cpp ../tb09_spin_symmetry.cpp)
+      ../tb09_radial_data.cpp ../tb09_spin_projectors.cpp)
   set(nonlocal_aug_libs symmetry)
   if(ENABLE_LIBXC)
     list(

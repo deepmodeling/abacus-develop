@@ -14,7 +14,7 @@ scf_nmax 180
 smearing_method gaussian
 smearing_sigma 0.01
 mixing_type broyden
-mixing_beta 0.2
+mixing_beta 0.08
 init_chg dmr
 read_file_dir ./
 pseudo_dir ../../PP_ORB/tb09_si_fit
