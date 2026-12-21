@@ -43,7 +43,9 @@ TEST_F(DFPTResponseTest, FiniteQConvergesWithAdequateBudgets)
     ASSERT_TRUE(q_status.ok) << q_status.message;
     const std::vector<double> irrep_residuals = data().get_residuals(finite_q_idx, first_irrep);
     ASSERT_FALSE(irrep_residuals.empty());
-    EXPECT_LT(irrep_residuals.back(), data().get_conv_thr());
+    const double final_residual = irrep_residuals.back();
+    const double dfpt_conv_thr = data().get_conv_thr();
+    EXPECT_LT(final_residual, dfpt_conv_thr);
     EXPECT_TRUE(data().get_converged(finite_q_idx, first_irrep));
 
     // The final solve is the z displacement. Its occupied response is still in the work slot.

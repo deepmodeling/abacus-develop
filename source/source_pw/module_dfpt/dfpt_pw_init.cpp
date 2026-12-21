@@ -266,7 +266,8 @@ void DFPT_PW::Impl::proj_gamma_occ(int q_idx)
                 }
             }
             occ_kq_[ik].push_back(std::move(psi_occ_g));
-            eig_kq_[ik].push_back(eig_(ik, m));
+            const double eig_band_ry = eig_(ik, m);
+            eig_kq_[ik].push_back(eig_band_ry);
         }
     }
     last_q_ = q_idx;
