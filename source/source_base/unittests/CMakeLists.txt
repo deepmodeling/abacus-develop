@@ -16,7 +16,7 @@ if(ENABLE_MPI)
   addtest(
     TARGET MODULE_BASE_integral
     LIBS parameter base device
-    SOURCES test_math_integral.cpp)
+    SOURCES test_math_integral.cpp test_math_integral_quadrature.cpp)
 
   addtest(
     TARGET MODULE_BASE_net_force
