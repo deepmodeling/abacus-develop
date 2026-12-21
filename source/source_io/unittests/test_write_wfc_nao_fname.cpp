@@ -24,9 +24,15 @@ TEST(GenWfcLcaoFnameTest, OutType1GammaOnlyOutAppFlagTrue)
     // if out_app_flag = 1 (append), then the 'g' label will not show up
     const int istep = 0;
 
+    // A plain LCAO wavefunction file carries none of the optional blocks.
+    const int band = 0;
+    const std::string component = "";
+    const int band_group = 0;
+    const std::string variant = "";
+    const int spin = 0;
     std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
         nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+        band, component, band_group, variant, spin);
 
     // output .txt file when out_type=1
     std::string expected_output = "wf_nao.txt";
@@ -49,9 +55,15 @@ TEST(GenWfcLcaoFnameTest, OutType2GammaOnlyOutAppFlagFalse)
     // if out_app_flag = 0 (overwrite a fixed file), the 'g' label never appears
     const int istep = 2;
 
+    // A plain LCAO wavefunction file carries none of the optional blocks.
+    const int band = 0;
+    const std::string component = "";
+    const int band_group = 0;
+    const std::string variant = "";
+    const int spin = 0;
     std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
         nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+        band, component, band_group, variant, spin);
 
     // output .dat file when out_type=2
     std::string expected_output = "wfs2_nao.dat";
@@ -72,9 +84,15 @@ TEST(GenWfcLcaoFnameTest, OutType3Cube)
     const bool gamma_only = false;
     const int istep = 3;
 
+    // A plain LCAO wavefunction file carries none of the optional blocks.
+    const int band = 0;
+    const std::string component = "";
+    const int band_group = 0;
+    const std::string variant = "";
+    const int spin = 0;
     std::string result = ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
         nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+        band, component, band_group, variant, spin);
 
     std::string expected_output = "wfk3_nao.cube";
     EXPECT_EQ(result, expected_output);
@@ -104,9 +122,15 @@ TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
 #endif
 
     // An unsupported out_type must abort instead of falling back to .txt.
+    // A plain LCAO wavefunction file carries none of the optional blocks.
+    const int band = 0;
+    const std::string component = "";
+    const int band_group = 0;
+    const std::string variant = "";
+    const int spin = 0;
     EXPECT_EXIT(ModuleIO::filename_output(directory, property, basis, ik, ik2iktot,
                 nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
-                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0),
+                band, component, band_group, variant, spin),
                 ::testing::ExitedWithCode(1),
                 "");
 }
@@ -130,10 +154,16 @@ TEST(GenWfcLcaoFnameTest, OutAppFlagMode2EmbedsStep)
     const bool gamma_only = true;
     const int istep = 2;
 
+    // A plain LCAO wavefunction file carries none of the optional blocks.
+    const int band = 0;
+    const std::string component = "";
+    const int band_group = 0;
+    const std::string variant = "";
+    const int spin = 0;
     std::string result = ModuleIO::filename_output(
         directory, property, basis, ik, ik2iktot, nspin, nkstot,
         out_type, out_app_flag, gamma_only, istep, -1,
-        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+        band, component, band_group, variant, spin);
 
     // Same g-suffixed naming as mode 0.
     std::string expected_output = "wfs2g3_nao.dat";

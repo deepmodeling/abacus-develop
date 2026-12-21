@@ -86,11 +86,11 @@ void ModuleIO::ctrl_iter_pw(
         // accumulating frames even when the filename carries no step.
         const int append_step = istep;
         const std::string property_tag; // empty: plain KS wavefunction file name
+        const int band_group = 0;       // the KS file holds a single band group
         ModuleIO::write_wfc_pw(
             istep_in, iter_in, append_step, inp.kpar, GlobalV::MY_POOL, GlobalV::MY_RANK, inp.nbands, inp.nspin,
             PARAM.globalv.npol, GlobalV::RANK_IN_POOL, GlobalV::NPROC_IN_POOL, inp.out_wfc_pw, inp.out_app_flag,
-            inp.ecutwfc, global_psi_dir, stp.psi_cpu[0], kv, pw_wfc, ofs_running, property_tag,
-            /*band_group=*/0);
+            inp.ecutwfc, global_psi_dir, stp.psi_cpu[0], kv, pw_wfc, ofs_running, property_tag, band_group);
     }
 
     ModuleBase::timer::end("ModuleIO", "ctrl_iter_pw");
