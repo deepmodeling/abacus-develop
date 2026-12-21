@@ -377,8 +377,8 @@ void ESolver_KS_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, const
 
     // Output quantities
     ModuleIO::ctrl_scf_pw<T, Device>(
-        istep, ucell, this->pelec, this->chr, this->ppcell, this->kv, this->pw_wfc, this->pw_rho, this->pw_rhod,
-        this->pw_big, this->stp, this->Pgrid, *this->inp_, GlobalV::ofs_running);
+        istep, ucell, this->pelec->ekb, this->pelec->wg, this->pelec->eferm, this->ppcell, this->kv, this->pw_wfc,
+        this->pw_rho, this->pw_rhod, this->pw_big, this->stp, this->Pgrid, *this->inp_, GlobalV::ofs_running);
 
     ModuleBase::timer::end("ESolver_KS_PW", "after_scf");
 }
