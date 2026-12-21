@@ -218,12 +218,13 @@ void Stochastic_Iter<T, Device>::itermu(const int iter, elecstate::ElecState* pe
     check_precision(targetne, 10 * PARAM.inp.scf_thr, "Ne", method, p_che, spolyv);
 
     // Set wf.wg
-    if (PARAM.globalv.nbands_l > 0)
+    const int nbands_l = PARAM.globalv.nbands_l;
+    if (nbands_l > 0)
     {
         for (int ikk = 0; ikk < this->pkv->get_nks(); ++ikk)
         {
             double* en = &pes->ekb(ikk, 0);
-            for (int iksb = 0; iksb < PARAM.globalv.nbands_l; ++iksb)
+            for (int iksb = 0; iksb < nbands_l; ++iksb)
             {
                 pes->wg(ikk, iksb) = stofunc.fd(en[iksb]) * this->pkv->wk[ikk];
             }
@@ -335,12 +336,13 @@ double Stochastic_Iter<T, Device>::calne(elecstate::ElecState* pes)
         p_che->calcoef_real(nroot_fd);
         sto_ne = vTMv<Real, Device>(p_che->coef_real, spolyv, norder);
     }
-    if (PARAM.globalv.nbands_l > 0)
+    const int nbands_l = PARAM.globalv.nbands_l;
+    if (nbands_l > 0)
     {
         for (int ikk = 0; ikk < this->pkv->get_nks(); ++ikk)
         {
             double* en = &pes->ekb(ikk, 0);
-            for (int iksb = 0; iksb < PARAM.globalv.nbands_l; ++iksb)
+            for (int iksb = 0; iksb < nbands_l; ++iksb)
             {
                 KS_ne += stofunc.fd(en[iksb]) * this->pkv->wk[ikk];
             }

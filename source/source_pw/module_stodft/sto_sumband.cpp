@@ -62,13 +62,14 @@ void sum_stoeband(
         stodemet = -vTMv<Real, Device>(p_che->coef_real, spolyv, norder);
     }
 
-    if (PARAM.globalv.nbands_l > 0)
+    const int nbands_l = PARAM.globalv.nbands_l;
+    if (nbands_l > 0)
     {
         for (int ikk = 0; ikk < pkv->get_nks(); ++ikk)
         {
             double *enb = &pes->ekb(ikk, 0);
             // number of electrons in KS orbitals
-            for (int iksb = 0; iksb < PARAM.globalv.nbands_l; ++iksb)
+            for (int iksb = 0; iksb < nbands_l; ++iksb)
             {
                 pes->f_en.demet += stofunc.fdlnfd(enb[iksb]) * pkv->wk[ikk];
             }

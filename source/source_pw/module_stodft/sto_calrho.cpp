@@ -1,4 +1,6 @@
-#include "sto_calrho.h"
+#include <complex>
+#include <type_traits>
+
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/para_gemm.h"
 #include "source_base/parallel_comm.h"
@@ -11,6 +13,7 @@
 #include "source_estate/occupy.h"
 #include "source_hsolver/para_lin_tf.h"
 #include "source_io/module_parameter/parameter.h"
+#include "sto_calrho.h"
 /**
  * @brief Accumulate the stochastic charge density into the elecstate.
  *
@@ -46,13 +49,17 @@ void cal_storho(
     const int nrxx = wfc_basis->nrxx;
     const int npwx = wfc_basis->npwk_max;
     const int nspin = PARAM.inp.nspin;
+    const bool has_ks = PARAM.globalv.nbands_l > 0;
+    // "cpu and double" is decided by the instantiation itself, not by re-reading the input
+    const bool cpu_double =
+        std::is_same<Device, base_device::DEVICE_CPU>::value && std::is_same<T, std::complex<double>>::value;
 
     T *porter = nullptr;
     resmem_complex_op()(porter, nrxx);
 
     std::vector<double *> sto_rho(nspin);
     std::vector<double> _tmprho;
-    if (PARAM.globalv.nbands_l > 0)
+    if (has_ks)
     {
         // If there are KS orbitals, we need to allocate another memory for sto_rho
         _tmprho.resize(nrxx * nspin);
@@ -70,7 +77,7 @@ void cal_storho(
     }
 
     // pes->rho is a device memory, and when using cpu and double, we donot need to allocate memory for pes->rho
-    if (PARAM.inp.device != "gpu" && PARAM.inp.precision != "single")
+    if (cpu_double)
     {
         pes->rho = reinterpret_cast<Real **>(sto_rho.data());
     }
@@ -101,7 +108,7 @@ void cal_storho(
             tmpout += npwx;
         }
     }
-    if (PARAM.inp.device == "gpu" || PARAM.inp.precision == "single")
+    if (!cpu_double)
     {
         for (int is = 0; is < nspin; ++is)
         {
@@ -116,13 +123,15 @@ void cal_storho(
 
     delmem_complex_op()(porter);
 #ifdef __MPI
-    if (PARAM.inp.kpar * PARAM.inp.bndpar > 1)
+    const int kpar = PARAM.inp.kpar;
+    const int bndpar = PARAM.inp.bndpar;
+    const bool all_ks_run = PARAM.globalv.all_ks_run;
+    if (kpar * bndpar > 1)
     {
         for (int is = 0; is < nspin; ++is)
         {
-            module_charge::reduce_diff_pools(
-                sto_rho[is], *pes->charge, PARAM.inp.kpar, PARAM.globalv.all_ks_run, PARAM.inp.bndpar);
-            if (!PARAM.globalv.all_ks_run && PARAM.inp.bndpar > 1)
+            module_charge::reduce_diff_pools(sto_rho[is], *pes->charge, kpar, all_ks_run, bndpar);
+            if (!all_ks_run && bndpar > 1)
             {
                 MPI_Allreduce(MPI_IN_PLACE, sto_rho[is], nrxx, MPI_DOUBLE, MPI_SUM, BP_WORLD);
             }
@@ -161,7 +170,7 @@ void cal_storho(
 
     for (int is = 0; is < 1; ++is)
     {
-        if (PARAM.globalv.nbands_l > 0)
+        if (has_ks)
         {
 #ifdef _OPENMP
 #pragma omp parallel for
