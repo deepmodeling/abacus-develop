@@ -8,15 +8,6 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__UT_USE_ROCM)
 abacus_disable_feature_definitions(__MLALGO)
 
-# Only sources shared by tests with the same PW ABI need an object library.
-# AddTest supplies the test framework and numerical libraries at link time.
-function(dfpt_test_objects target)
-  add_library(${target} OBJECT ${ARGN})
-  if(ENABLE_COVERAGE)
-    add_coverage(${target})
-  endif()
-endfunction()
-
 set(data_sources
     ../dfpt_pw_data.cpp ../dfpt_pw_data_resp.cpp ../../../source_cell/qlist.cpp
     ../../../source_cell/reciprocal_grid.cpp ../../../source_psi/psi.cpp)
@@ -63,40 +54,18 @@ dfpt_test_objects(dfpt_ut_config_stern ../dfpt_stern.cpp)
 # The shared fixture header exposes a GoogleTest base class.
 dfpt_test_objects(dfpt_ut_fixture test_dfpt_fixture.cpp)
 target_link_libraries(dfpt_ut_fixture PUBLIC GTest::gtest)
-if(ENABLE_MPI)
-  dfpt_test_objects(dfpt_ut_serial_data ${data_sources} test_dfpt_mocks.cpp)
-  dfpt_test_objects(dfpt_ut_serial_kq ../dfpt_kq_basis.cpp)
-  dfpt_test_objects(dfpt_ut_config_data ${data_sources} ../dfpt_validation.cpp
-                    test_dfpt_stru_fixture.cpp)
-  set_property(
-    TARGET dfpt_ut_config_data dfpt_ut_config_mocks dfpt_ut_config_kq
-           dfpt_ut_config_stern PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS __MPI)
-  set(serial_data dfpt_ut_serial_data dfpt_ut_fixture)
-  set(serial_basis ${serial_data} dfpt_ut_serial_kq)
-  set(config_data dfpt_ut_config_data)
 
-  # Only one executable per ABI needs these remaining sources.
-  set(serial_driver_libs dfpt_ut_validation)
-  set(serial_driver_sources ${driver_sources} ../dfpt_stern.cpp)
-  set(config_driver_sources
-      ${driver_sources}
-      ${pert_sources}
-      ${rho_sources}
-      ${phon_sources}
-      ${q0_sources}
-      ../dfpt_run_session.cpp
-      ${symm_sources})
-else()
-  # Both sets of tests can share implementations, but use distinct fixtures.
-  dfpt_test_objects(dfpt_ut_data ${data_sources})
-  dfpt_test_objects(dfpt_ut_driver ${driver_sources})
-  dfpt_test_objects(dfpt_ut_stru_fixture test_dfpt_stru_fixture.cpp)
-  set(serial_data dfpt_ut_data dfpt_ut_config_mocks dfpt_ut_fixture)
-  set(serial_basis ${serial_data} dfpt_ut_config_kq)
-  set(config_data dfpt_ut_data dfpt_ut_validation dfpt_ut_stru_fixture)
-  set(serial_driver_libs dfpt_ut_driver dfpt_ut_validation dfpt_ut_config_stern)
-  set(config_driver_libs dfpt_ut_driver ${serial_kernels})
-endif()
+set(shift_sources ../dfpt_hamilt_shift.cpp ../dfpt_pert_vkb.cpp)
+set(run_sources
+    ${driver_sources}
+    ${pert_sources}
+    ${rho_sources}
+    ${phon_sources}
+    ${q0_sources}
+    ../dfpt_run_session.cpp
+    ${symm_sources})
+dfpt_pw_objects("${data_sources}" "${driver_sources}" "${run_sources}"
+                "${shift_sources}" "${serial_kernels}")
 
 set(core_libs parameter base device symmetry)
 set(fft_libs parameter planewave_serial device base symmetry)
@@ -176,24 +145,9 @@ addtest(
   LIBS dfpt_ut_config_stern ${config_libs}
   SOURCES test_dfpt_stern.cpp)
 
-if(ENABLE_MPI)
-  # Share the MPI objects with the driver test. The serial FFT targets use a
-  # different PW_Basis layout and must retain their own copies.
-  set(shift_sources ../dfpt_hamilt_shift.cpp ../dfpt_pert_vkb.cpp)
-  dfpt_test_objects(dfpt_ut_config_shift ${shift_sources})
-  set_property(TARGET dfpt_ut_config_shift
-               PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS __MPI)
-  list(REMOVE_ITEM config_driver_sources ${shift_sources})
-  set(config_driver_libs dfpt_ut_config_shift)
-
-  set(shift_test MODULE_DFPT_hamilt_shift_test)
-  addtest(
-    TARGET ${shift_test}
-    KEEP_FEATURE_DEFINITIONS __MPI
-    LIBS dfpt_ut_config_shift dfpt_ut_config_kq ${config_libs} planewave
-    SOURCES test_dfpt_hamilt_shift.cpp)
-  pw_mpi_tests(${shift_test} DFPT_TEST_RANKS)
-endif()
+set(shift_libs dfpt_ut_config_shift dfpt_ut_config_kq ${config_libs} planewave)
+dfpt_mpi_test(MODULE_DFPT_hamilt_shift_test LIBS ${shift_libs} SOURCES
+              test_dfpt_hamilt_shift.cpp)
 
 addtest(
   TARGET MODULE_DFPT_pw_run_test
