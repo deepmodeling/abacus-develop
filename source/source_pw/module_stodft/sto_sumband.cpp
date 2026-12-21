@@ -1,4 +1,5 @@
-#include "sto_sumband.h"
+#include <functional>
+
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/para_gemm.h"
 #include "source_base/parallel_comm.h"
@@ -12,6 +13,7 @@
 #include "source_hsolver/para_lin_tf.h"
 #include "source_io/module_parameter/parameter.h"
 #include "sto_iter_check.h"
+#include "sto_sumband.h"
 /**
  * @brief Sum the stochastic contribution of demet and eband.
  *
@@ -56,13 +58,14 @@ void sum_stoeband(
     Real stodemet;
     if (method == 1)
     {
-        auto nfdlnfd = std::bind(&Sto_Func<double>::nfdlnfd, &stofunc, std::placeholders::_1);
+        std::function<double(double)> nfdlnfd = std::bind(&Sto_Func<double>::nfdlnfd, &stofunc, std::placeholders::_1);
         p_che->calcoef_real(nfdlnfd);
         stodemet = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv, 1);
     }
     else
     {
-        auto nroot_fdlnfd = std::bind(&Sto_Func<double>::n_root_fdlnfd, &stofunc, std::placeholders::_1);
+        std::function<double(double)> nroot_fdlnfd =
+            std::bind(&Sto_Func<double>::n_root_fdlnfd, &stofunc, std::placeholders::_1);
         p_che->calcoef_real(nroot_fdlnfd);
         stodemet = -vTMv<Real, Device>(p_che->coef_real, spolyv, norder);
     }
@@ -96,7 +99,7 @@ void sum_stoeband(
     double sto_eband = 0;
     if (method == 1)
     {
-        auto nxfd = std::bind(&Sto_Func<double>::nxfd, &stofunc, std::placeholders::_1);
+        std::function<double(double)> nxfd = std::bind(&Sto_Func<double>::nxfd, &stofunc, std::placeholders::_1);
         p_che->calcoef_real(nxfd);
         sto_eband = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv, 1);
     }

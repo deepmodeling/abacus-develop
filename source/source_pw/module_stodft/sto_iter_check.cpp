@@ -1,3 +1,5 @@
+#include <functional>
+
 #include "sto_iter_check.h"
 
 #include "source_base/kernels/math_kernel_op.h"
@@ -59,7 +61,7 @@ void Stochastic_Iter<T, Device>::checkemm(
         while (true)
         {
             bool converge;
-            auto hchi_norm = std::bind(
+            std::function<void(T *, T *, const int)> hchi_norm = std::bind(
                 &StoHamiltPW<T, Device>::hPsi_norm, p_hamilt_sto, std::placeholders::_1, std::placeholders::_2,
                 std::placeholders::_3);
             converge =
