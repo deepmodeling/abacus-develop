@@ -31,7 +31,8 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_ri_util
     LIBS base parameter device symmetry module_ri_libri_usage
-    SOURCES test_ri_util.cpp ../ri_util.cpp
+    SOURCES test_ri_util.cpp
+            ../ri_util.cpp
             ../../../source_cell/klist.cpp
             ../../../source_cell/klist_io.cpp
             ../../../source_cell/parallel_kpoints.cpp
