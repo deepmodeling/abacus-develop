@@ -16,9 +16,19 @@ With `out_freq_ion=0`, files are written only when the electronic calculation co
 
 The [`init_wfc file binary`](../scf/initialization.md#wavefunction) path reads only unindexed binary `wf*_pw.dat` files from `read_file_dir`, starting from the first frame. Such directly reusable files are normally generated with `out_wfc_pw=2` and `out_freq_ion=0`; multi-frame files accumulated under `out_app_flag=1` are trajectories and only their first frame is visible to the reader. Text `wf*_pw.txt` files and files containing `g*` or `e*` indices are not matched automatically.
 
-For `basis_type=lcao`, [`out_wfc_lcao`](https://abacus-rtd.readthedocs.io/en/latest/advanced/input_files/input-main.html#out-wfc-lcao) controls the output of numerical-atomic-orbital coefficients: `1` writes text files with the `.txt` suffix and `2` writes binary files with the `.dat` suffix. Multi-k calculations generate `wfs{spin}k{k-point}_nao.txt` or `.dat`, while Gamma-only calculations generate `wfs{spin}_nao.txt` or `.dat`.
+## LCAO Wave Function Coefficients
 
-To reuse LCAO coefficients, point `read_file_dir` to the coefficient files and set `init_wfc file txt` for text input or `init_wfc file binary` for binary input. The selected extension is required; there is no automatic format fallback. Only independent files without geometry-step indices are supported, not files accumulated with `out_app_flag=1`.
+For `basis_type=lcao`, [`out_wfc_lcao`](https://abacus-rtd.readthedocs.io/en/latest/advanced/input_files/input-main.html#out-wfc-lcao) writes text (`1`, `.txt`) or binary (`2`, `.dat`) coefficients in `OUT.${suffix}/`. The k-point index `{k}` starts at 1 in each spin channel. A complex calculation at Gamma still uses `k1` when `gamma_only=0`.
+
+| `nspin` | Multi-k (`gamma_only=0`) | Gamma-only (`gamma_only=1`) |
+| --- | --- | --- |
+| 1 | `wfk{k}_nao.{txt,dat}` | `wf_nao.{txt,dat}` |
+| 2 | `wfk{k}s1_nao.{txt,dat}` or `wfk{k}s2_nao.{txt,dat}` | `wfs1_nao.{txt,dat}` or `wfs2_nao.{txt,dat}` |
+| 4 | `wfk{k}s4_nao.{txt,dat}` | `wfs4_nao.{txt,dat}` |
+
+For example, the first k point of a spin-polarized binary calculation uses `wfk1s1_nao.dat` and `wfk1s2_nao.dat`. With `out_app_flag=0`, each write replaces the previous coefficients. Mode `1` appends frames. Mode `2` writes separate files under `PSI/` and inserts `g{istep+1}` before `_nao`. The number after `g` is the 1-based ionic-step index, so `istep=2` gives `PSI/wfk1s2g3_nao.dat`.
+
+For `get_wf` and `get_pchg`, set `read_file_dir` to the directory containing the unindexed files. The reader takes the first frame. Select `init_wfc file txt` or `init_wfc file binary` to match the SCF format. These calculations normally default to `symmetry 0`, while SCF normally defaults to `symmetry 1`. Explicitly match the SCF `symmetry` (including `-1` when used), `KPT`, k-point order, basis and spin settings. A Cartesian k-vector mismatch stops these calculations and real-time TDDFT restarts. For an initial guess it produces a warning.
 
 ## Wave Function in Real Space
 
