@@ -4,6 +4,9 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_psi/psi.h"
 #include "source_base/matrix.h"
+#include "source_base/vector3.h"
+
+#include <vector>
 
 // mohan add 2010-09-09
 namespace ModuleIO
@@ -46,6 +49,8 @@ void read_wfc_nao_one_data(std::ifstream& ifs, std::complex<double>& data);
  * @param psid The Psi object to store the wavefunction coefficients.
  * @param pelec Pointer to the ElecState object.
  * @param binary Whether to read the binary format instead of the text format.
+ * @param kvec_c Cartesian k points in local file order, including both spin channels.
+ * @param strict_kvec Reject a coordinate mismatch instead of warning for a file guess.
  * @param skip_band From which band to start reading.
  * @return True if the wavefunction coefficients are successfully read, false otherwise.
  */
@@ -60,6 +65,8 @@ bool read_wfc_nao(
     const int nkstot,
     const int nspin,
     const bool binary,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_c,
+    const bool strict_kvec,
     const int skip_band = 0,
     const int istep = -1);
 

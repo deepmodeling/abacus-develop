@@ -397,21 +397,19 @@ With `init_wfc file binary`, ABACUS reads only unindexed binary `wf*_pw.dat` fil
         Input_Item item("out_wfc_lcao");
         item.domain.set_choices({"0", "1", "2"});
         item.domain.add_requirement("out_wfc_lcao!=0", "basis_type==lcao");
-        item.annotation = "ouput LCAO wave functions, 0, no output 1: text, 2: binary";
+        item.annotation = "output LCAO wavefunction coefficients (0 off, 1 text, 2 binary)";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = R"(Whether to output the electronic wavefunction coefficients into files and store them in the folder OUT.${suffix} (or its PSI/ subdirectory when out_app_flag is 2). The files are named as wf{s}{spin index}{k(optional)}{k-point index}{g(optional)}{geometry index1}{_nao} + {".txt"/".dat"}. Here, 's' refers to spin, where s1 means spin up channel while s2 means spin down channel, and 's12' refer to spinor wave functions that contains both spin channels with spin-orbital coupling or noncollinear calculations enabled. In addition, if 'gamma_only' is set to 0, then the optinoal k-point sampling index appears with the k-point index attached to the electronic wave function file names. Finally, only out_app_flag = 2 adds the optional 'g' index for each ionic step that may have different geometries, and the wave function files are saved into the PSI/ subdirectory of OUT.${suffix}; with out_app_flag = 0 the fixed file is truncated and overwritten at every write, and with out_app_flag = 1 the wave functions accumulate during ionic steps.
-* 0: no output
-* 1: (txt format)
- * gamma-only: wfs1_nao.txt or wfs2_nao.txt, ...;
- * non-gamma-only: wfs1k1_nao.txt or wfs1k2_nao.txt, ...;
-* 2: (binary format)
- * gamma-only: wfs1_nao.dat or wfs2_nao.dat, ...;
- * non-gamma-only: wfs1k1_nao.dat or wfs1k2_nao.dat, ....
+        item.description =
+            R"(Write LCAO wavefunction coefficients to `OUT.${suffix}/`. Choose 0 for no output, 1 for text (`.txt`) or 2 for binary (`.dat`). The k-point index `{k}` starts at 1 within each spin channel. With `gamma_only=0`, even a single Gamma point uses `k1`.
 
-The corresponding sequence of the orbitals can be seen in Basis Set.
+* `nspin=1` uses `wfk{k}_nao.{txt,dat}` for multi-k and `wf_nao.{txt,dat}` for Gamma-only.
+* `nspin=2` uses `wfk{k}s{1|2}_nao.{txt,dat}` for multi-k and `wfs{1|2}_nao.{txt,dat}` for Gamma-only. For example, the first k point uses `wfk1s1_nao.dat` and `wfk1s2_nao.dat` in binary format.
+* `nspin=4` uses `wfk{k}s4_nao.{txt,dat}` for multi-k and `wfs4_nao.{txt,dat}` for Gamma-only.
 
-Also controled by out_freq_ion and out_app_flag.
+`out_freq_ion` controls the output frequency. With `out_app_flag=0` each write overwrites the fixed file. Mode 1 appends frames. Mode 2 writes separate files under `PSI/` and inserts `g{istep+1}` before `_nao`. The number after `g` is the 1-based ionic-step index, so `istep=2` gives `PSI/wfk1s2g3_nao.dat`.
+
+See Basis Set for the orbital order.
 
 [NOTE] In the 3.10-LTS version, the file names are WFC_NAO_GAMMA1_ION1.txt and WFC_NAO_K1_ION1.txt, etc.)";
         item.default_value = "0";
