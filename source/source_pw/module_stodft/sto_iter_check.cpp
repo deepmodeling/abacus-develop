@@ -128,8 +128,8 @@ void check_precision(
         syncmem_var_d2h_op()(&last_coef, &p_che->coef_real[norder - 1], 1);
         syncmem_var_d2h_op()(&last_spolyv, &spolyv[norder * norder - 1], 1);
         Real dot1 = 0, dot2 = 0;
-        dot1 = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv + norder * (norder - 1), 1);
-        dot2 = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv + norder - 1, norder);
+        dot1 = sto_dot<Device>(norder, p_che->coef_real, 1, spolyv + norder * (norder - 1), 1);
+        dot2 = sto_dot<Device>(norder, p_che->coef_real, 1, spolyv + norder - 1, norder);
         error = last_coef * (dot1 + dot2 - last_coef * last_spolyv);
     }
 

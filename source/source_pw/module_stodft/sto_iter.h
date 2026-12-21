@@ -16,6 +16,25 @@
 // rho: charge density
 //----------------------------------------------
 
+/**
+ * @brief Dot product of two Device vectors, with the result returned on the
+ * host.
+ *
+ * The pointers are Device pointers, so the product must run on the Device
+ * backend: a host BLAS call would read device memory directly and crash on GPU
+ * builds. Callers use this instead of BlasConnector::dot, which defaults to the
+ * host backend.
+ *
+ * @param n    number of elements
+ * @param x    [Device] first vector
+ * @param incx stride of x
+ * @param y    [Device] second vector
+ * @param incy stride of y
+ * @return dot product on the host
+ */
+template <typename Device>
+double sto_dot(const int n, const double *x, const int incx, const double *y, const int incy);
+
 template <typename T, typename Device = base_device::DEVICE_CPU>
 class Stochastic_Iter
 {

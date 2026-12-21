@@ -29,14 +29,32 @@ Stochastic_Iter<T, Device>::~Stochastic_Iter()
 {
 }
 
+template <typename Device>
+double sto_dot(const int n, const double *x, const int incx, const double *y, const int incy)
+{
+    using Real = double;
+    using ct_Device = typename container::PsiToContainer<Device>::type;
+#ifdef __DSP
+    using resmem_var_op = base_device::memory::resize_memory_op_mt<Real, Device>;
+    using delmem_var_op = base_device::memory::delete_memory_op_mt<Real, Device>;
+#else
+    using resmem_var_op = base_device::memory::resize_memory_op<Real, Device>;
+    using delmem_var_op = base_device::memory::delete_memory_op<Real, Device>;
+#endif
+    using syncmem_var_d2h_op = base_device::memory::synchronize_memory_op<Real, base_device::DEVICE_CPU, Device>;
+    Real *result_device = nullptr;
+    resmem_var_op()(result_device, 1);
+    container::kernels::blas_dot<Real, ct_Device>()(n, x, incx, y, incy, result_device);
+    double result = 0.0;
+    syncmem_var_d2h_op()(&result, result_device, 1);
+    delmem_var_op()(result_device);
+    return result;
+}
+
 template <typename T, typename Device>
 void Stochastic_Iter<T, Device>::dot(const int& n, const Real* x, const int& incx, const Real* y, const int& incy, Real& result)
 {
-    Real* result_device = nullptr;
-    resmem_var_op()(result_device, 1);
-    container::kernels::blas_dot<Real, ct_Device>()(n, p_che->coef_real, 1, spolyv, 1, result_device);
-    syncmem_var_d2h_op()(&result, result_device, 1);
-    delmem_var_op()(result_device);
+    result = sto_dot<Device>(n, x, incx, y, incy);
 }
 
 template <typename T, typename Device>
@@ -455,7 +473,10 @@ void Stochastic_Iter<T, Device>::calTnchi_ik(const int& ik, Stochastic_WF<T, Dev
     }
 }
 
+template double sto_dot<base_device::DEVICE_CPU>(const int n, const double *x, const int incx, const double *y, const int incy);
+
 template class Stochastic_Iter<std::complex<double>, base_device::DEVICE_CPU>;
 #if ((defined __CUDA) || (defined __ROCM))
+template double sto_dot<base_device::DEVICE_GPU>(const int n, const double *x, const int incx, const double *y, const int incy);
 template class Stochastic_Iter<std::complex<double>, base_device::DEVICE_GPU>;
 #endif

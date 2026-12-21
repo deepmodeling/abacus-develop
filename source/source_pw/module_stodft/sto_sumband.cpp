@@ -60,7 +60,7 @@ void sum_stoeband(
     {
         std::function<double(double)> nfdlnfd = std::bind(&Sto_Func<double>::nfdlnfd, &stofunc, std::placeholders::_1);
         p_che->calcoef_real(nfdlnfd);
-        stodemet = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv, 1);
+        stodemet = sto_dot<Device>(norder, p_che->coef_real, 1, spolyv, 1);
     }
     else
     {
@@ -101,7 +101,7 @@ void sum_stoeband(
     {
         std::function<double(double)> nxfd = std::bind(&Sto_Func<double>::nxfd, &stofunc, std::placeholders::_1);
         p_che->calcoef_real(nxfd);
-        sto_eband = BlasConnector::dot(norder, p_che->coef_real, 1, spolyv, 1);
+        sto_eband = sto_dot<Device>(norder, p_che->coef_real, 1, spolyv, 1);
     }
     else
     {
