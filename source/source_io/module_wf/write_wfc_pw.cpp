@@ -59,10 +59,16 @@ void ModuleIO::write_wfc_pw(
 
         for (int ik_local = 0; ik_local < kv.get_nks(); ik_local++)
         {
+            // The wavefunction file holds every band and both real and
+            // imaginary parts, and its spin block is derived from nspin and the
+            // k index, so the optional blocks are switched off explicitly.
+            const int band = 0;
+            const std::string component = "";
+            const std::string variant = property_tag;
+            const int spin = 0;
             std::string fn = ModuleIO::filename_output(global_out_dir, "wf", "pw", ik_local,
                     kv.ik2iktot, nspin, nkstot, out_wfc_pw, out_app_flag, gamma_only,
-                    istep, iter, /*band=*/0, /*component=*/"", band_group,
-                    /*variant=*/property_tag, /*spin=*/0);
+                    istep, iter, band, component, band_group, variant, spin);
 
             ModuleIO::write_notice(ofs_running, "G-space wave functions", fn);
 

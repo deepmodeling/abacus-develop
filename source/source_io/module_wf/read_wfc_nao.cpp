@@ -128,12 +128,18 @@ bool ModuleIO::read_wfc_nao_spin_populations(const std::string& readin_dir,
     {
         const int nk = nkstot / nspin;
         const int read_type = binary ? 2 : 1;
+        // The name carries no band, component, band-group, variant or explicit
+        // spin block.
+        const int band = 0;
+        const std::string component = "";
+        const int band_group = 0;
+        const std::string variant = "";
+        const int spin = 0;
         for (int ik = 0; ik < nkstot && success; ++ik)
         {
             const std::string file = ModuleIO::filename_output(readin_dir, "wf", "nao", ik,
                     ik2iktot, nspin, nkstot, read_type, 0, gamma_only, -1, -1,
-                    /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
-                    /*spin=*/0);
+                    band, component, band_group, variant, spin);
             const std::ios_base::openmode mode = binary ? std::ios::in | std::ios::binary : std::ios::in;
             std::ifstream ifs(file.c_str(), mode);
             if (!binary)
@@ -481,14 +487,20 @@ bool ModuleIO::read_wfc_nao(
             }
 
             std::vector<std::string> candidates(specs.size());
+            // The name carries no band, component, band-group, variant or
+            // explicit spin block.
+            const int band = 0;
+            const std::string component = "";
+            const int band_group = 0;
+            const std::string variant = "";
+            const int spin = 0;
             for (size_t ic = 0; ic < specs.size(); ++ic)
             {
                 const std::string& directory = specs[ic].first;
                 const int out_app_flag = specs[ic].second;
                 candidates[ic] = ModuleIO::filename_output(directory, "wf", "nao", ik, ik2iktot,
                         nspin, nkstot, read_type, out_app_flag, gamma_only, istep, -1,
-                        /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
-                        /*spin=*/0);
+                        band, component, band_group, variant, spin);
             }
 
             for (size_t ic = 0; ic < candidates.size(); ++ic)
