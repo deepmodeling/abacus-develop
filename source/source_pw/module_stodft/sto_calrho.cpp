@@ -30,7 +30,13 @@ void cal_storho(
     const int *nchip,
     const Device *ctx,
     const double targetne,
-    const double KS_ne)
+    const double KS_ne,
+    const int nspin,
+    const bool has_ks,
+    const int kpar,
+    const int bndpar,
+    const bool all_ks_run,
+    std::ofstream &ofs_running)
 {
     using Real = typename GetTypeReal<T>::type;
 #ifdef __DSP
@@ -48,8 +54,6 @@ void cal_storho(
     //---------------------cal rho-------------------------
     const int nrxx = wfc_basis->nrxx;
     const int npwx = wfc_basis->npwk_max;
-    const int nspin = PARAM.inp.nspin;
-    const bool has_ks = PARAM.globalv.nbands_l > 0;
     // "cpu and double" is decided by the instantiation itself, not by re-reading the input
     const bool cpu_double =
         std::is_same<Device, base_device::DEVICE_CPU>::value && std::is_same<T, std::complex<double>>::value;
@@ -123,9 +127,6 @@ void cal_storho(
 
     delmem_complex_op()(porter);
 #ifdef __MPI
-    const int kpar = PARAM.inp.kpar;
-    const int bndpar = PARAM.inp.bndpar;
-    const bool all_ks_run = PARAM.globalv.all_ks_run;
     if (kpar * bndpar > 1)
     {
         for (int is = 0; is < nspin; ++is)
@@ -160,8 +161,7 @@ void cal_storho(
     double factor = targetne / (KS_ne + sto_ne);
     if (std::abs(factor - 1) > 1e-10)
     {
-        GlobalV::ofs_running << "Renormalize rho from ne = " << sto_ne + KS_ne << " to targetne = " << targetne
-                             << std::endl;
+        ofs_running << "Renormalize rho from ne = " << sto_ne + KS_ne << " to targetne = " << targetne << std::endl;
     }
     else
     {
@@ -208,7 +208,13 @@ template void cal_storho<std::complex<double>, base_device::DEVICE_CPU>(
     const int *,
     const base_device::DEVICE_CPU *,
     const double,
-    const double);
+    const double,
+    const int,
+    const bool,
+    const int,
+    const int,
+    const bool,
+    std::ofstream &);
 
 #if defined(__CUDA) || defined(__ROCM)
 template void cal_storho<std::complex<double>, base_device::DEVICE_GPU>(
@@ -220,5 +226,11 @@ template void cal_storho<std::complex<double>, base_device::DEVICE_GPU>(
     const int *,
     const base_device::DEVICE_GPU *,
     const double,
-    const double);
+    const double,
+    const int,
+    const bool,
+    const int,
+    const int,
+    const bool,
+    std::ofstream &);
 #endif

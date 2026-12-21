@@ -3,6 +3,8 @@
 
 #include "sto_iter.h"
 
+#include <fstream>
+
 /**
  * @brief Accumulate the stochastic charge density into the elecstate.
  *
@@ -19,6 +21,12 @@ void cal_storho(
     const int *nchip,
     const Device *ctx,
     const double targetne,
-    const double KS_ne);
+    const double KS_ne,
+    const int nspin,
+    const bool has_ks,
+    const int kpar,
+    const int bndpar,
+    const bool all_ks_run,
+    std::ofstream &ofs_running);
 
 #endif // STO_CALRHO_H

@@ -3,6 +3,8 @@
 
 #include "sto_iter.h"
 
+#include <fstream>
+
 /**
  * @brief Sum the stochastic contribution of demet and eband.
  *
@@ -21,6 +23,11 @@ void sum_stoeband(
     const Sto_Func<double> &stofunc,
     const int method,
     const typename GetTypeReal<T>::type *spolyv,
-    StoHamiltPW<T, Device> *p_hamilt_sto);
+    StoHamiltPW<T, Device> *p_hamilt_sto,
+    const int nbands_l,
+    const bool all_ks_run,
+    const int nproc_in_pool,
+    const double gaussian_parameter,
+    std::ofstream &ofs_running);
 
 #endif // STO_SUMBAND_H

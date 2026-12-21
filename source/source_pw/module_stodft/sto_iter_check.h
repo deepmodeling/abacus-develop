@@ -3,6 +3,8 @@
 
 #include "sto_iter.h"
 
+#include <fstream>
+
 /**
  * @brief Report the relative error of the Chebyshev expansion.
  *
@@ -15,6 +17,7 @@ void check_precision(
     const std::string info,
     const int method,
     ModuleBase::Chebyshev<double, Device> *p_che,
-    const double *spolyv);
+    const double *spolyv,
+    std::ofstream &ofs_running);
 
 #endif // STO_ITER_CHECK_H

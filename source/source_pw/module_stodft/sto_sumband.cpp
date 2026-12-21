@@ -30,7 +30,12 @@ void sum_stoeband(
     const Sto_Func<double> &stofunc,
     const int method,
     const typename GetTypeReal<T>::type *spolyv,
-    StoHamiltPW<T, Device> *p_hamilt_sto)
+    StoHamiltPW<T, Device> *p_hamilt_sto,
+    const int nbands_l,
+    const bool all_ks_run,
+    const int nproc_in_pool,
+    const double gaussian_parameter,
+    std::ofstream &ofs_running)
 {
     using Real = typename GetTypeReal<T>::type;
 #ifdef __DSP
@@ -62,7 +67,6 @@ void sum_stoeband(
         stodemet = -vTMv<Real, Device>(p_che->coef_real, spolyv, norder);
     }
 
-    const int nbands_l = PARAM.globalv.nbands_l;
     if (nbands_l > 0)
     {
         for (int ikk = 0; ikk < pkv->get_nks(); ++ikk)
@@ -75,18 +79,18 @@ void sum_stoeband(
             }
         }
     }
-    pes->f_en.demet /= GlobalV::NPROC_IN_POOL;
+    pes->f_en.demet /= nproc_in_pool;
 #ifdef __MPI
     MPI_Allreduce(MPI_IN_PLACE, &pes->f_en.demet, 1, MPI_DOUBLE, MPI_SUM, INT_BGROUP);
-    if (PARAM.globalv.all_ks_run)
+    if (all_ks_run)
     {
         MPI_Allreduce(MPI_IN_PLACE, &pes->f_en.demet, 1, MPI_DOUBLE, MPI_SUM, BP_WORLD);
     }
     Parallel_Reduce::reduce_all(stodemet);
 #endif
     pes->f_en.demet += stodemet;
-    check_precision(pes->f_en.demet, 1e-4, "TS", method, p_che, spolyv);
-    pes->f_en.demet *= Occupy::gaussian_parameter;
+    check_precision(pes->f_en.demet, 1e-4, "TS", method, p_che, spolyv, ofs_running);
+    pes->f_en.demet *= gaussian_parameter;
 
     //--------------------cal eband------------------------
     double sto_eband = 0;
@@ -142,7 +146,12 @@ template void sum_stoeband<std::complex<double>, base_device::DEVICE_CPU>(
     const Sto_Func<double> &,
     const int,
     const double *,
-    StoHamiltPW<std::complex<double>, base_device::DEVICE_CPU> *);
+    StoHamiltPW<std::complex<double>, base_device::DEVICE_CPU> *,
+    const int,
+    const bool,
+    const int,
+    const double,
+    std::ofstream &);
 
 #if defined(__CUDA) || defined(__ROCM)
 template void sum_stoeband<std::complex<double>, base_device::DEVICE_GPU>(
@@ -156,5 +165,10 @@ template void sum_stoeband<std::complex<double>, base_device::DEVICE_GPU>(
     const Sto_Func<double> &,
     const int,
     const double *,
-    StoHamiltPW<std::complex<double>, base_device::DEVICE_GPU> *);
+    StoHamiltPW<std::complex<double>, base_device::DEVICE_GPU> *,
+    const int,
+    const bool,
+    const int,
+    const double,
+    std::ofstream &);
 #endif

@@ -215,7 +215,7 @@ void Stochastic_Iter<T, Device>::itermu(const int iter, elecstate::ElecState* pe
     }
     pes->eferm.ef = this->stofunc.mu = mu0 = mu3;
     GlobalV::ofs_running << "Converge fermi energy = " << mu3 << " Ry in " << count << " steps." << std::endl;
-    check_precision(targetne, 10 * PARAM.inp.scf_thr, "Ne", method, p_che, spolyv);
+    check_precision(targetne, 10 * PARAM.inp.scf_thr, "Ne", method, p_che, spolyv, GlobalV::ofs_running);
 
     // Set wf.wg
     const int nbands_l = PARAM.globalv.nbands_l;
@@ -383,7 +383,9 @@ void Stochastic_Iter<T, Device>::sum_stoeband(Stochastic_WF<T, Device>& stowf,
                                               hamilt::Hamilt<T, Device>* pHamilt,
                                               ModulePW::PW_Basis_K* wfc_basis)
 {
-    ::sum_stoeband(stowf, pes, pHamilt, wfc_basis, pkv, nchip, p_che, stofunc, method, spolyv, p_hamilt_sto);
+    ::sum_stoeband(stowf, pes, pHamilt, wfc_basis, pkv, nchip, p_che, stofunc, method, spolyv, p_hamilt_sto,
+                   PARAM.globalv.nbands_l, PARAM.globalv.all_ks_run, GlobalV::NPROC_IN_POOL,
+                   Occupy::gaussian_parameter, GlobalV::ofs_running);
 }
 
 template <typename T, typename Device>
@@ -392,7 +394,9 @@ void Stochastic_Iter<T, Device>::cal_storho(const UnitCell& ucell,
                                             elecstate::ElecStatePW<T, Device>* pes,
                                             ModulePW::PW_Basis_K* wfc_basis)
 {
-    ::cal_storho(ucell, stowf, pes, wfc_basis, pkv, nchip, ctx, targetne, KS_ne);
+    ::cal_storho(ucell, stowf, pes, wfc_basis, pkv, nchip, ctx, targetne, KS_ne, PARAM.inp.nspin,
+                 PARAM.globalv.nbands_l > 0, PARAM.inp.kpar, PARAM.inp.bndpar, PARAM.globalv.all_ks_run,
+                 GlobalV::ofs_running);
 }
 
 
