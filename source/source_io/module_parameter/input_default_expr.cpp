@@ -155,7 +155,7 @@ bool InputDefault::use_default(const InputValue& request) const
 
 std::string InputDefault::description() const
 {
-    if (wave_cutoff_) { return "explicit ecutrho / 4, otherwise 100 for LCAO or 50 for PW"; }
+    if (wave_cutoff_) { return "ecutrho / 4 (if ecutrho is set), otherwise 100 for LCAO or 50 for PW"; }
     return expression_.empty() ? literal_.format() : expression_;
 }
 

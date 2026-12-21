@@ -104,6 +104,8 @@ TEST(InputDefaultExpr, Metadata)
     std::ostringstream help;
     ASSERT_TRUE(ParameterHelp::show_parameter_help("md_plast", help));
     EXPECT_NE(help.str().find("Default:   md_pfirst\n"), std::string::npos);
+    EXPECT_EQ(ParameterHelp::get_metadata("ecutwfc").default_value,
+              "ecutrho / 4 (if ecutrho is set), otherwise 100 for LCAO or 50 for PW");
     EXPECT_EQ(ParameterHelp::get_metadata("ecutrho").default_value, "4 * ecutwfc");
     EXPECT_EQ(ParameterHelp::get_metadata("md_tlast").default_value, "md_tfirst");
 }

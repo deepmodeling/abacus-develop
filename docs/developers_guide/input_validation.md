@@ -59,29 +59,14 @@ information the default requires:
 INPUT-reading rank (probed lazily when `device` resolves to `gpu`), and the
 process count supplied through `Parameter::set_pal_param`. These facts do not
 select a default by themselves.
-Declare a typed constant with `InputDefault(stage, value)`. Use a formula for
-a scalar reference or arithmetic. The registration supplies the dependency
-edges, evaluation order within a formula and the default shown in help, YAML
-and the manual. Users still supply scalar values in INPUT.
-
-```cpp
-// md_plast
-item.default_rule = InputDefault::formula(InputStage::Numerical, "md_pfirst");
-// ecutrho
-item.default_rule = InputDefault::formula(InputStage::Numerical, "4 * ecutwfc");
-```
-
-References preserve their scalar type. Arithmetic on numeric parameters,
-decimal literals and `process_count` produces a real value. The operators
-`+`, `-`, `*` and `/` follow normal precedence and support parentheses.
-Division by zero and non-finite results fail resolution. The separate
-`process_count(stage)` policy for `diago_proc` also accepts explicit zero
-and checks the process limit. Negative `md_tlast` and nonpositive
-`out_freq_elec` and `scf_os_ndim` request their respective defaults.
-
-For `ecutwfc`, the reverse conversion uses only an explicitly supplied
-`ecutrho`. Otherwise the requested basis determines the cutoff. This keeps
-the graph acyclic even when both cutoffs are omitted.
+Declare constants with `InputDefault(stage, value)` and references or arithmetic
+with `InputDefault::formula(stage, expr)`. The same declaration drives dependency
+tracking, evaluation and the default shown in `--help`, YAML and the manual.
+INPUT accepts only scalar values for these parameters. References preserve their
+scalar type. Arithmetic supports `+`, `-`, `*`, `/` and parentheses and must yield
+a finite real number. Document any sentinel that requests an automatic default.
+When two parameters can be inferred from each other, read the reverse conversion
+from a snapshot of explicit requests to avoid a dependency cycle.
 
 The reader parses all explicit tokens before resolution. The graph checks its
 schema and resolves stages in the order above, visiting dependencies before
