@@ -1,5 +1,5 @@
 // Per-q response states are rebuilt on the chosen unitary little-group
-// representatives (or the actual full mesh). Gamma keeps the original GS.
+// representatives, the full mesh or the supplied weighted k list.
 #include "dfpt_pw_impl.h"
 
 #include "dfpt_nscf.h"
@@ -90,11 +90,36 @@ QResponsePlan DFPT_PW::Impl::make_response_plan(int q_idx) const
     QResponsePlan kq_orbits = make_q_response_plan(geometry);
     if (ModuleSymmetry::Symmetry::symm_flag != 1)
     {
-        geometry.space_group.clear();
-        kq_orbits = make_q_response_plan(geometry);
         kq_orbits.fallback_reason = "spatial response symmetry disabled; full response mesh";
     }
     return kq_orbits;
+}
+
+void DFPT_PW::Impl::init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_Basis_K &mp_basis) const
+{
+#ifdef __MPI
+    mp_basis.initmpi(pw_rho_->poolnproc, pw_rho_->poolrank, pw_rho_->pool_world);
+#endif
+    std::vector<ModuleBase::Vector3<double>> k_frac;
+    for (const KQPair &pair : kq_orbits.pairs)
+    {
+        ModuleBase::Vector3<double> folded_k = pair.k_frac;
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            const double shifted_k = folded_k[direction] + 0.5;
+            folded_k[direction] -= std::floor(shifted_k);
+        }
+        k_frac.push_back(folded_k);
+    }
+    const int nk = static_cast<int>(k_frac.size());
+    mp_basis.initgrids(ucell_->lat0, ucell_->latvec, pw_rho_->nx, pw_rho_->ny, pw_rho_->nz);
+    ModuleBase::Vector3<double> *const k_coords = k_frac.data();
+    constexpr bool gamma_only = false;
+    constexpr int fft_mode = 0;
+    mp_basis.initparameters(gamma_only, ecutwfc_, nk, k_coords);
+    mp_basis.fft_bundle.initfftmode(fft_mode);
+    mp_basis.setuptransform();
+    mp_basis.collect_local_pw();
 }
 
 void DFPT_PW::Impl::bind_response_basis(ModulePW::PW_Basis_K *basis)
@@ -119,17 +144,18 @@ void DFPT_PW::Impl::bind_response_basis(ModulePW::PW_Basis_K *basis)
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
     int q_idx,
-    const QResponsePlan &kq_orbits,
+    const QResponsePlan *kq_orbits,
     int nbands,
     int nocc,
-    const std::vector<int> &plane_wave_counts)
+    const std::vector<int> &npw_by_k)
 {
-    const int nk = static_cast<int>(kq_orbits.pairs.size());
+    const int nk = pw_wfc_->nks;
     const int npwk = pw_wfc_->npwk_max;
-    psi::Psi<std::complex<double>> states(nk, nbands, npwk, plane_wave_counts, true);
+    constexpr bool k_first = true;
+    psi::Psi<std::complex<double>> states(nk, nbands, npwk, npw_by_k, k_first);
     states.zero_out();
-    ModuleBase::matrix weights(nk, nbands, true);
-    ModuleBase::matrix energies(nk, nbands, true);
+    constexpr bool zero_init = true;
+    ModuleBase::matrix energies(nk, nbands, zero_init);
     std::vector<std::vector<double>> response_spectra;
     occ_kq_.assign(nk, std::vector<std::vector<std::complex<double>>>());
     eig_kq_.assign(nk, std::vector<double>());
@@ -156,10 +182,6 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
         for (int band = 0; band < computed_k; ++band)
         {
             energies(ik, band) = eigenvalues[band];
-            if (band < nocc)
-            {
-                weights(ik, band) = 2.0 * kq_orbits.pairs[ik].orbit_size / kq_orbits.full_mesh_size;
-            }
             for (int ig = 0; ig < pw_wfc_->npwk[ik]; ++ig)
             {
                 states(ik, band, ig) = occupied[band][ig];
@@ -190,7 +212,19 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
         return ResponseResult::failure(reason);
     }
     gs_psi_ = states;
-    wg_ = weights;
+    if (kq_orbits != nullptr)
+    {
+        wg_.create(nk, nbands, zero_init);
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            constexpr double spin_factor = 2.0;
+            const double band_weight = spin_factor * kq_orbits->pairs[ik].orbit_size / kq_orbits->full_mesh_size;
+            for (int band = 0; band < nocc; ++band)
+            {
+                wg_(ik, band) = band_weight;
+            }
+        }
+    }
     eig_ = energies;
     last_q_ = q_idx;
     last_ik_ = -1;
@@ -208,7 +242,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
     const int nocc = occupied_band_count(0);
     // The GS smooth rho sphere is fixed at 4*ecutwfc even if ecutrho is
     // larger. A q-shifted density sphere is not closed in it. Use the
-    // complete shared FFT grid only for the new non-Gamma response path.
+    // complete shared FFT grid for every finite-q response.
     ModulePW::PW_Basis response_rho;
 #ifdef __MPI
     response_rho.initmpi(original_rho->poolnproc, original_rho->poolrank, original_rho->pool_world);
@@ -221,46 +255,38 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
     response_rho.setuptransform();
     response_rho.collect_local_pw();
     pw_rho_ = &response_rho;
-    const QResponsePlan kq_orbits = make_response_plan(q_idx);
-    ModulePW::PW_Basis_K response_basis;
-#ifdef __MPI
-    response_basis.initmpi(pw_rho_->poolnproc, pw_rho_->poolrank, pw_rho_->pool_world);
-#endif
-    std::vector<ModuleBase::Vector3<double>> points;
-    for (const KQPair &pair : kq_orbits.pairs)
+    // Explicit lists keep their order, basis and supplied quadrature weights.
+    ModulePW::PW_Basis_K mp_basis;
+    ModulePW::PW_Basis_K *wfc_basis = original_basis;
+    QResponsePlan kq_orbits;
+    const QResponsePlan *mesh_orbits = nullptr;
+    if (!full_kmesh_fractional_.empty())
     {
-        ModuleBase::Vector3<double> point = pair.k_frac;
-        for (int direction = 0; direction < 3; ++direction)
+        kq_orbits = make_response_plan(q_idx);
+        if (kq_orbits.pairs.empty())
         {
-            point[direction] -= std::floor(point[direction] + 0.5);
+            pw_rho_ = original_rho;
+            return ResponseResult::failure("missing full uniform response k mesh");
         }
-        points.push_back(point);
+        init_mp_basis(kq_orbits, mp_basis);
+        wfc_basis = &mp_basis;
+        mesh_orbits = &kq_orbits;
+        std::cout << " DFPT response q #" << q_idx << ": " << wfc_basis->nks << "/" << kq_orbits.full_mesh_size
+                  << " k pairs, " << kq_orbits.ops.size() << " unitary operations" << std::endl;
+        if (!kq_orbits.fallback_reason.empty())
+        {
+            std::cout << " DFPT full response mesh: " << kq_orbits.fallback_reason << std::endl;
+        }
     }
-    if (points.empty())
-    {
-        pw_rho_ = original_rho;
-        return ResponseResult::failure("missing full uniform response k mesh");
-    }
-    const int nk = static_cast<int>(points.size());
-    response_basis.initgrids(ucell_->lat0, ucell_->latvec, pw_rho_->nx, pw_rho_->ny, pw_rho_->nz);
-    response_basis.initparameters(false, ecutwfc_, nk, points.data());
-    response_basis.fft_bundle.initfftmode(0);
-    response_basis.setuptransform();
-    response_basis.collect_local_pw();
-    // Psi keeps a pointer into these counts; retain them through run_q
-    // and restoration of the GS, not just the NSCF construction.
-    const std::vector<int> plane_wave_counts(response_basis.npwk, response_basis.npwk + nk);
-    bind_response_basis(&response_basis);
-    std::cout << " DFPT response q #" << q_idx << ": " << nk << "/" << kq_orbits.full_mesh_size << " k pairs, "
-              << kq_orbits.ops.size() << " unitary operations" << std::endl;
-    if (!kq_orbits.fallback_reason.empty())
-    {
-        std::cout << " DFPT full response mesh: " << kq_orbits.fallback_reason << std::endl;
-    }
-    ResponseResult result = build_response_states(q_idx, kq_orbits, nbands, nocc, plane_wave_counts);
+    bind_response_basis(wfc_basis);
+    // Psi borrows these counts until the original states have been restored.
+    const int *const npw_begin = wfc_basis->npwk;
+    const int *const npw_end = npw_begin + wfc_basis->nks;
+    const std::vector<int> npw_by_k(npw_begin, npw_end);
+    ResponseResult result = build_response_states(q_idx, mesh_orbits, nbands, nocc, npw_by_k);
     if (result.ok)
     {
-        result = run_q(q_idx, &kq_orbits);
+        result = run_prepared_q(q_idx, mesh_orbits);
     }
     // Restore every borrowed ground-state object before the per-q basis expires.
     gs_psi_ = original_states;

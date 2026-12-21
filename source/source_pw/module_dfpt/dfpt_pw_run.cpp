@@ -26,11 +26,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     }
     if (wired())
     {
-        const ResponseResult projector = build_occ_kq(q_idx);
-        if (!projector.ok)
-        {
-            return projector;
-        }
+        proj_gamma_occ(q_idx);
     }
     if (q_idx != 0 || !data_.get_compute_q0() || !wired())
     {
@@ -403,10 +399,10 @@ void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
     phon_.audit_asr("loto", q_idx, data_);
 }
 
-DFPT_PW::ResponseResult DFPT_PW::Impl::run_q(int q_idx, const QResponsePlan *kq_orbits)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponsePlan *kq_orbits)
 {
-    // A finite-q plan supplies both legs, including the occupied projector.
-    ResponseResult result = kq_orbits == nullptr ? run_q0_pre(q_idx) : ResponseResult::success();
+    // Explicit lists enter with both states prepared but no symmetry orbits.
+    ResponseResult result = ResponseResult::success();
     const int nirr = data_.get_nirr(q_idx);
     for (int irrep = 0; result.ok && irrep < nirr; ++irrep)
     {
@@ -435,9 +431,24 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        const ModuleBase::Vector3<double> q = pimpl_->data_.get_qvec(q_idx);
-        const bool rebuild = pimpl_->wired() && q.norm2() >= 1e-20 && ModuleSymmetry::Symmetry::symm_flag != -1;
-        const ResponseResult result = rebuild ? pimpl_->run_non_gamma(q_idx) : pimpl_->run_q(q_idx, nullptr);
+        constexpr double gamma_tol2 = 1.0e-20; // squared fractional q
+        const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
+        const bool wired = pimpl_->wired();
+        const bool finite_q = wired && q_frac.norm2() >= gamma_tol2;
+        ResponseResult result = ResponseResult::success();
+        if (finite_q)
+        {
+            result = pimpl_->run_non_gamma(q_idx);
+        }
+        else
+        {
+            result = pimpl_->run_q0_pre(q_idx);
+            if (result.ok)
+            {
+                const QResponsePlan *const no_kq_orbits = nullptr;
+                result = pimpl_->run_prepared_q(q_idx, no_kq_orbits);
+            }
+        }
         if (!result.ok)
         {
             pimpl_->data_.discard_responses();
