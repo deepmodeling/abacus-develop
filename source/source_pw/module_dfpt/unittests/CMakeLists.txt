@@ -176,6 +176,25 @@ addtest(
   LIBS dfpt_ut_config_stern ${config_libs}
   SOURCES test_dfpt_stern.cpp)
 
+if(ENABLE_MPI)
+  # Share the MPI objects with the driver test. The serial FFT targets use a
+  # different PW_Basis layout and must retain their own copies.
+  set(shift_sources ../dfpt_hamilt_shift.cpp ../dfpt_pert_vkb.cpp)
+  dfpt_test_objects(dfpt_ut_config_shift ${shift_sources})
+  set_property(TARGET dfpt_ut_config_shift
+               PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS __MPI)
+  list(REMOVE_ITEM config_driver_sources ${shift_sources})
+  set(config_driver_libs dfpt_ut_config_shift)
+
+  set(shift_test MODULE_DFPT_hamilt_shift_test)
+  addtest(
+    TARGET ${shift_test}
+    KEEP_FEATURE_DEFINITIONS __MPI
+    LIBS dfpt_ut_config_shift dfpt_ut_config_kq ${config_libs} planewave
+    SOURCES test_dfpt_hamilt_shift.cpp)
+  pw_mpi_tests(${shift_test} DFPT_TEST_RANKS)
+endif()
+
 addtest(
   TARGET MODULE_DFPT_pw_run_test
   KEEP_FEATURE_DEFINITIONS __MPI
