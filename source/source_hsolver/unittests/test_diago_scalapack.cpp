@@ -66,7 +66,7 @@ std::vector<double> lowest_eigenvalues()
 }
 
 /// Replace the symmetric matrix A by P A P with P = I - 2 v v^T / (v^T v).
-void reflect_both_sides(std::vector<double>& matrix, const std::vector<double>& direction)
+void reflect_both_sides(std::vector<double> &matrix, const std::vector<double> &direction)
 {
     double norm_squared = 0.0;
     for (int i = 0; i < matrix_dimension; ++i)
@@ -92,8 +92,8 @@ void reflect_both_sides(std::vector<double>& matrix, const std::vector<double>& 
     {
         for (int j = 0; j < matrix_dimension; ++j)
         {
-            matrix[i * matrix_dimension + j] += -scale * (direction[i] * product[j] + product[i] * direction[j])
-                                                + outer_scale * direction[i] * direction[j];
+            matrix[i * matrix_dimension + j] += -scale * (direction[i] * product[j] + product[i] * direction[j]) +
+                                                outer_scale * direction[i] * direction[j];
         }
     }
 }
@@ -120,7 +120,8 @@ std::vector<double> clustered_hamiltonian()
 }
 
 /// Distribute H and S = I block-cyclically (block size 1) over all processes and solve with DiagoScalapack.
-template <class T> std::vector<double> solve_with_scalapack(const std::vector<double>& dense)
+template <class T>
+std::vector<double> solve_with_scalapack(const std::vector<double> &dense)
 {
     int process_rows = 0;
     int process_cols = 0;
@@ -136,8 +137,9 @@ template <class T> std::vector<double> solve_with_scalapack(const std::vector<do
     int descriptor[9];
     const int source_process = 0;
     int info = 0;
-    ScalapackConnector::descinit(descriptor, dimension, dimension, block_size, block_size, source_process,
-                                 source_process, blacs_context, local_rows, info);
+    ScalapackConnector::descinit(
+        descriptor, dimension, dimension, block_size, block_size, source_process, source_process, blacs_context,
+        local_rows, info);
     if (info != 0)
     {
         throw std::runtime_error("descinit failed for the test matrix");
@@ -154,10 +156,10 @@ template <class T> std::vector<double> solve_with_scalapack(const std::vector<do
     const int local_size = local_rows * local_cols;
     std::vector<T> h_local(local_size, zero);
     std::vector<T> s_local(local_size, zero);
-    LCAO_DIAGO_TEST::distribute_data<T>(h_full.data(), h_local.data(), dimension, block_size, local_rows, local_cols,
-                                        blacs_context);
-    LCAO_DIAGO_TEST::distribute_data<T>(s_full.data(), s_local.data(), dimension, block_size, local_rows, local_cols,
-                                        blacs_context);
+    LCAO_DIAGO_TEST::distribute_data<T>(
+        h_full.data(), h_local.data(), dimension, block_size, local_rows, local_cols, blacs_context);
+    LCAO_DIAGO_TEST::distribute_data<T>(
+        s_full.data(), s_local.data(), dimension, block_size, local_rows, local_cols, blacs_context);
 
     const size_t row_count = local_rows;
     const size_t col_count = local_cols;
@@ -171,7 +173,8 @@ template <class T> std::vector<double> solve_with_scalapack(const std::vector<do
     return eigenvalues;
 }
 
-template <class T> void check_clustered_eigenvalues()
+template <class T>
+void check_clustered_eigenvalues()
 {
     const std::vector<double> dense = clustered_hamiltonian();
     const std::vector<double> expected = lowest_eigenvalues();
@@ -185,24 +188,21 @@ template <class T> void check_clustered_eigenvalues()
 
 } // namespace
 
-TEST(DiagoScalapackClusterTest, GammaOnlyRetriesWithMoreWorkspace)
-{
-    check_clustered_eigenvalues<double>();
-}
+TEST(DiagoScalapackClusterTest, GammaOnlyRetriesWithMoreWorkspace) { check_clustered_eigenvalues<double>(); }
 
 TEST(DiagoScalapackClusterTest, KPointsRetriesWithMoreWorkspace)
 {
     check_clustered_eigenvalues<std::complex<double>>();
 }
 
-int main(int argc, char** argv)
+int main(int argc, char **argv)
 {
     MPI_Init(&argc, &argv);
     int rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 
     testing::InitGoogleTest(&argc, argv);
-    ::testing::TestEventListeners& listeners = ::testing::UnitTest::GetInstance()->listeners();
+    ::testing::TestEventListeners &listeners = ::testing::UnitTest::GetInstance()->listeners();
     if (rank != 0)
     {
         delete listeners.Release(listeners.default_result_printer());
