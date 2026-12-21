@@ -423,13 +423,24 @@ void ESolver_KS_PW<T, Device>::cal_stress(BaseCell &basecell, ModuleBase::matrix
 
     Stress_PW<double, Device> ss(this->pelec);
 
-    // mohan add 2025-10-12
+    // Use the exchange operator's FFT grid and wavefunction precision before assembling the total stress.
+    ModuleBase::matrix exx_stress;
+    const hamilt::OperatorEXXPW<T, Device> *op_exx =
+        static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();
+    const bool use_exx = op_exx != nullptr && !exx_helper_.is_preconverging();
+    if (use_exx)
+    {
+        const psi::Psi<T, Device> &psi = *this->stp.template get_psi_t<T, Device>();
+        exx_stress = op_exx->cal_exx_stress(psi, this->pelec->wg);
+    }
+
     this->stp.update_psi_d();
 
+    const ModuleBase::matrix *sigma_exx = use_exx ? &exx_stress : nullptr;
     ss.cal_stress(
         this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         PARAM.globalv.gamma_only_pw, stress, ucell, this->get_vdw_result(), *this->dftu_, this->locpp, this->ppcell,
-        this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, this->general_exx_info_,
+        this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, sigma_exx,
         this->stp.template get_psi_d<T, Device>());
 
     // external stress
