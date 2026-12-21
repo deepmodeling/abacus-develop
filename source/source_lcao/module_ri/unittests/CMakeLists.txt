@@ -53,6 +53,18 @@ if(ENABLE_LCAO)
   target_compile_options(MODULE_RI_ewald_vq PRIVATE -ffunction-sections
                                                     -fdata-sections)
   target_link_options(MODULE_RI_ewald_vq PRIVATE -Wl,--gc-sections)
+
+  addtest(
+    TARGET MODULE_RI_exx_lri
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_lri.cpp ../exx_lri_detail.cpp ../lri_cv.cpp
+            ../../../source_basis/module_ao/orb_atomic_lm.cpp
+            ../../../source_cell/test/support/mock_unitcell.cpp
+            ../../../source_cell/magnetism.cpp ../../../source_cell/atom_spec.cpp
+            ../../../source_cell/atom_pseudo.cpp ../../../source_cell/pseudo.cpp)
+  target_compile_options(MODULE_RI_exx_lri PRIVATE -ffunction-sections
+                                                    -fdata-sections)
+  target_link_options(MODULE_RI_exx_lri PRIVATE -Wl,--gc-sections)
 endif()
 addtest(
   TARGET MODULE_RI_dm_mixing_test

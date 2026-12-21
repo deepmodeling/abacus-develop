@@ -149,9 +149,10 @@ void ReadInput::item_dfpt()
                            "cycle: the iteration stops when the relative residual of the "
                            "mixed variable drops below this value. With the ordinary "
                            "symmetry -1 solver the residual is checked per displacement. "
-                           "With the joint symmetry-1 Gamma solver the 3N displacement "
-                           "family (or the three field directions) share one residual and "
-                           "one history. With dfpt_mix_type = v_sc_plain or v_sc_broyden "
+                           "With the joint symmetry-1 Gamma solver or the symmetry 0/1 "
+                           "non-Gamma solver the 3N displacements share one residual "
+                           "and one history; Gamma field directions likewise share one "
+                           "residual. With dfpt_mix_type = v_sc_plain or v_sc_broyden "
                            "(the default) the residual is the screening-potential residual "
                            "||v_out - v_in|| / ||v_out||; with rho_plain, rho_kerker or "
                            "rho_broyden it is the first-order density residual "
@@ -180,9 +181,10 @@ void ReadInput::item_dfpt()
         item.type = "Integer";
         item.description = "Set the maximum number of self-consistent DFPT iterations. "
                            "With the ordinary symmetry -1 solver the limit applies per "
-                           "displacement; with the joint symmetry-1 Gamma solver the 3N "
-                           "displacement family (or the three field directions) share one "
-                           "joint history and one limit.";
+                           "displacement. With the joint symmetry-1 Gamma solver or the "
+                           "symmetry 0/1 non-Gamma solver, all 3N displacements share "
+                           "one joint history and one limit; the three Gamma field "
+                           "directions likewise share one limit.";
         item.default_value = "100";
         read_sync_int(input.dfpt_max_iter);
         item.description += " The same cap applies to each ordinary electric-field direction. "
