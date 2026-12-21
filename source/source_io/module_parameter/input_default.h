@@ -15,7 +15,9 @@ struct InputContext
     bool mpi_compiled = false;
     bool gpu_compiled = false;
     bool root_gpu_visible = false;
+    bool root_gpu_probed = false;
     int process_count = 1;
+    std::function<bool()> gpu_probe;
     static InputContext detect(int process_count);
 };
 

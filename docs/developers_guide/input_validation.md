@@ -56,8 +56,9 @@ information the default requires:
 | `Numerical` | Values that depend on the resolved choices and algorithms |
 
 `InputContext` carries MPI/GPU compilation facts, GPU visibility on the
-INPUT-reading rank, and the process count supplied through
-`Parameter::set_pal_param`. These facts do not select a default by themselves.
+INPUT-reading rank (probed lazily when `device` resolves to `gpu`), and the
+process count supplied through `Parameter::set_pal_param`. These facts do not
+select a default by themselves.
 Declare a constant with `InputDefault(stage, value)`, a parameter reference with
 `InputDefault::from_parameter(stage, name)`, or the execution process count with
 `InputDefault::process_count(stage)`. The process-count expression also accepts

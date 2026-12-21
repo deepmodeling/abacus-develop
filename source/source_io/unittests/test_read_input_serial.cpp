@@ -202,7 +202,8 @@ TEST_F(InputTest, Selfconsistent_Read)
 TEST_F(InputTest, EnvironmentFailureDoesNotCommitDefaults)
 {
     const ModuleIO::InputContext context = ModuleIO::InputContext::detect(1);
-    if (context.gpu_compiled && context.root_gpu_visible) { GTEST_SKIP() << "Requires an unavailable GPU."; }
+    const std::string expected = ModuleIO::validate_input_device_capability("gpu", context);
+    if (expected.empty()) { GTEST_SKIP() << "Requires an unavailable GPU."; }
     const std::string filename = testing::TempDir() + "environment_gate_INPUT";
     write_input(filename, "device gpu\ncalculation md\nmd_type npt\nmd_pfirst -2.5\n");
     ModuleIO::ReadInput reader(0);
@@ -211,7 +212,6 @@ TEST_F(InputTest, EnvironmentFailureDoesNotCommitDefaults)
     testing::internal::CaptureStdout();
     EXPECT_THROW(reader.read_parameters(param, filename), std::runtime_error);
     const std::string output = testing::internal::GetCapturedStdout();
-    const std::string expected = ModuleIO::validate_input_device_capability("gpu", context);
     EXPECT_THAT(output, testing::HasSubstr(expected));
     // Explicit parsing may populate requests; no omitted staged default or
     // resolution record may be committed after the environment gate fails.

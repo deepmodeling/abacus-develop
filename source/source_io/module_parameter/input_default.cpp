@@ -26,8 +26,8 @@ InputContext InputContext::detect(const int process_count)
     context.mpi_compiled = true;
 #endif
     context.gpu_compiled = base_device::information::gpu_support_compiled();
-    // Local, non-collective discovery only. This never selects a computing device.
-    context.root_gpu_visible = base_device::information::probe_gpu_availability();
+    // Defer the local CUDA/HIP probe until Environment resolution selects device=gpu.
+    if (context.gpu_compiled) { context.gpu_probe = base_device::information::probe_gpu_availability; }
     return context;
 }
 
@@ -36,7 +36,12 @@ std::string validate_input_device_capability(const std::string& device, const In
     if (device != "gpu") { return ""; }
     std::string expected;
     if (!context.gpu_compiled) { expected = "GPU support was not compiled into this executable."; }
-    else if (!context.root_gpu_visible) { expected = "No available GPU was found on the INPUT-reading rank."; }
+    else
+    {
+        bool visible = context.root_gpu_visible;
+        if (!visible && !context.root_gpu_probed && context.gpu_probe) { visible = context.gpu_probe(); }
+        if (!visible) { expected = "No available GPU was found on the INPUT-reading rank."; }
+    }
     if (expected.empty()) { return ""; }
     return input_diagnostic("device", device, "resolved", expected);
 }
@@ -114,6 +119,18 @@ struct RequirementCheck
     std::set<std::string> references;
 };
 
+std::string validate_environment_device(const std::string& device, InputContext& context)
+{
+    if (device == "gpu" && context.gpu_compiled && !context.root_gpu_visible
+        && !context.root_gpu_probed && context.gpu_probe)
+    {
+        // Local, non-collective discovery only. This never selects a computing device.
+        context.root_gpu_visible = context.gpu_probe();
+        context.root_gpu_probed = true;
+    }
+    return validate_input_device_capability(device, context);
+}
+
 // A per-read graph, not persistent mutable readiness flags on INPUT items.
 // All incoming requirements are collected before any node can be finalized.
 class DefaultGraph
@@ -163,7 +180,7 @@ class DefaultGraph
         return text;
     }
 
-    InputResolutions resolve(const InputContext& context) const
+    InputResolutions resolve(InputContext& context) const
     {
         if (context.process_count < 1) { throw std::invalid_argument("INPUT context requires a positive process count."); }
         InputValues values;
@@ -207,10 +224,10 @@ class DefaultGraph
             if (rule.source == InputDefault::Source::ProcessCount)
             {
                 const double count = result.value.numbers.at(0);
-                if (count < 0) { throw std::invalid_argument("diago_proc must not be negative."); }
+                if (count < 0) { throw std::invalid_argument(name + " must not be negative."); }
                 if (count > context.process_count)
                 {
-                    throw std::invalid_argument("diago_proc cannot exceed the number of MPI processes.");
+                    throw std::invalid_argument(name + " cannot exceed the number of MPI processes.");
                 }
             }
             values[name] = result.value;
@@ -225,7 +242,7 @@ class DefaultGraph
             if (stage_ends && rule.stage == InputStage::Environment)
             {
                 const std::string& device = values.at("device").strings.at(0);
-                const std::string error = validate_input_device_capability(device, context);
+                const std::string error = validate_environment_device(device, context);
                 if (!error.empty()) { throw std::invalid_argument(error); }
             }
         }

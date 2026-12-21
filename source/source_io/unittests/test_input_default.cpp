@@ -29,6 +29,9 @@ class ReadInputStageTest : public testing::Test
         reader.read_parameters(param, filename);
     }
 
+    std::string read_with_context(ReadInput& reader, const InputContext& context, Parameter& param)
+    { reader.context_ = context; return reader.read_txt_input(param, filename); }
+
     std::string reject(ReadInput& reader)
     {
         Parameter param;
@@ -273,7 +276,8 @@ TEST_F(ReadInputStageTest, ContextKeepsCompilationAndVisibilitySeparate)
 TEST_F(ReadInputStageTest, EnvironmentFailurePrecedesEveryLaterStage)
 {
     const InputContext context = InputContext::detect(1);
-    if (context.gpu_compiled && context.root_gpu_visible) { GTEST_SKIP() << "Requires an unavailable GPU."; }
+    const std::string expected = validate_input_device_capability("gpu", context);
+    if (expected.empty()) { GTEST_SKIP() << "Requires an unavailable GPU."; }
     const std::vector<std::string> conflicts = {
         "calculation md\n", "md_pcouple none\n", "calculation md\ncal_force false\n"};
     for (const std::string& fields : conflicts)
@@ -283,18 +287,39 @@ TEST_F(ReadInputStageTest, EnvironmentFailurePrecedesEveryLaterStage)
             ReadInput reader(0);
             // A valid requirement on a calculation-stage target proves that
             // even that first later stage is not evaluated before the gate.
-            if (fields == conflicts.front())
-            {
-                item(reader, "md_plast").add_requirement("device==gpu", "calculation==scf");
-            }
+            if (fields == conflicts.front()) { item(reader, "md_plast").add_requirement("device==gpu", "calculation==scf"); }
             if (reverse) { reverse_staged_registration(reader); }
             const std::string input = "device gpu\n" + fields;
             write(input);
             const std::string error = reject(reader);
-            const std::string expected = validate_input_device_capability("gpu", context);
             EXPECT_NE(error.find(expected), std::string::npos);
             EXPECT_EQ(error.find("Requires "), std::string::npos);
         }
+    }
+}
+
+TEST_F(ReadInputStageTest, GpuProbeRunsLazilyOnlyWhenDeviceIsGpu)
+{
+    const std::vector<std::pair<std::string, bool>> cases = {{"cpu", false}, {"gpu", false}, {"gpu", true}};
+    for (const std::pair<std::string, bool>& entry : cases)
+    {
+        int probe_calls = 0;
+        InputContext context;
+        context.gpu_compiled = true;
+        context.gpu_probe = [&probe_calls, &entry]() { ++probe_calls; return entry.second; };
+        const std::string fields = "device " + entry.first + "\n";
+        write(fields);
+        ReadInput reader(0);
+        Parameter param;
+        const std::string error = read_with_context(reader, context, param);
+        const bool expect_probe = entry.first == "gpu";
+        const int expected_calls = expect_probe ? 1 : 0;
+        const bool expected_visible = expect_probe && entry.second;
+        EXPECT_EQ(probe_calls, expected_calls);
+        EXPECT_EQ(reader.context().root_gpu_probed, expect_probe);
+        EXPECT_EQ(reader.context().root_gpu_visible, expected_visible);
+        if (!expect_probe || entry.second) { EXPECT_TRUE(error.empty()); EXPECT_EQ(param.inp.device, entry.first); }
+        else { EXPECT_NE(error.find("No available GPU"), std::string::npos); }
     }
 }
 
@@ -374,15 +399,25 @@ TEST_F(ReadInputStageTest, UnsatisfiedOrCannotChooseAnOmittedDefault)
 
 TEST_F(ReadInputStageTest, ProcessBoundsAreCheckedBeforeDependentRequirements)
 {
-    for (const std::string& count : {std::string("-1"), std::string("2")})
+    const std::vector<std::string> names = {"diago_proc", "scf_nmax"};
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"-1", " must not be negative."}, {"2", " cannot exceed the number of MPI processes."}};
+    for (const std::string& name : names)
     {
-        ReadInput reader(0);
-        item(reader, "md_plast").add_requirement("diago_proc!=1", "scf_nmax==7");
-        const std::string fields = "scf_nmax 8\ndiago_proc " + count + "\n";
-        write(fields);
-        const std::string error = reject(reader);
-        EXPECT_NE(error.find("diago_proc"), std::string::npos);
-        EXPECT_EQ(error.find("Requires scf_nmax"), std::string::npos);
+        for (const std::pair<std::string, std::string>& entry : cases)
+        {
+            ReadInput reader(0);
+            if (name == "diago_proc") { item(reader, "md_plast").add_requirement("diago_proc!=1", "scf_nmax==7"); }
+            else { item(reader, name).default_rule = InputDefault::process_count(InputStage::Numerical); }
+            const std::string prefix = name == "diago_proc" ? "scf_nmax 8\n" : "";
+            const std::string fields = prefix + name + " " + entry.first + "\n";
+            write(fields);
+            const std::string error = reject(reader);
+            const std::string expected = name + entry.second;
+            EXPECT_NE(error.find(expected), std::string::npos);
+            if (name == "diago_proc") { EXPECT_EQ(error.find("Requires scf_nmax"), std::string::npos); }
+            else { EXPECT_EQ(error.find("diago_proc"), std::string::npos); }
+        }
     }
 }
 
