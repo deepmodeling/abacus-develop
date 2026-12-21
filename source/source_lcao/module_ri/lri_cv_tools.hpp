@@ -11,6 +11,7 @@
 #include "lri_cv_tools.h"
 #include "ri_util.h"
 
+#include <RI/global/Array_Operator.h>
 #include <RI/global/Global_Func-1.h>
 #include <RI/global/Map_Operator.h>
 
@@ -505,25 +506,15 @@ std::array<RI::Tensor<Tout>, N>
 //     return result;
 // }
 
-// template <typename T, std::size_t N>
-// std::array<RI::Tensor<T>, N>
-//     LRI_CV_Tools::check_zero(std::array<RI::Tensor<T>, N>&& data) {
-//     std::array<RI::Tensor<T>, N> result;
-
-//     for (size_t i = 0; i != N; ++i)
-//         result[i] = LRI_CV_Tools::check_zero(std::move(data[i]));
-
-//     return result;
-// }
-
-
 // dMRs[ipos0][ipos1] = \nabla_{ipos0} M R_{ipos1}
 template<typename TA, typename TC, typename Tdata>
 std::array<std::array<std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>>,3>,3>
 LRI_CV_Tools::cal_dMRs(
     const UnitCell &ucell,
-    const std::array<std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>>,3> &dMs)
+    const std::array<std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>>,3> &dMs,
+    const TC& period)
 {
+    using RI::Array_Operator::operator%;
     auto get_R_delta = [&](const TA &iat0, const std::pair<TA,TC> &A1) -> std::array<Tdata,3>
     {
         const TA iat1 = A1.first;
@@ -551,7 +542,11 @@ LRI_CV_Tools::cal_dMRs(
                     const std::pair<TA,TC> A1 = dMs_B.first;
                     const RI::Tensor<Tdata> &dM = dMs_B.second;
                     const std::array<Tdata,3> R_delta = get_R_delta(iat0, A1);
-                    dMRs[ipos0][ipos1][iat0][A1] = dM * R_delta[ipos1];
+                    // Weight the original image in LibRI cal_period traversal order.
+                    // The setter receives canonical keys before communication and filtering.
+                    RI::Tensor<Tdata>& sum = dMRs[ipos0][ipos1][iat0][{A1.first, A1.second % period}];
+                    const RI::Tensor<Tdata> term = dM * R_delta[ipos1];
+                    sum = sum.empty() ? term : sum + term;
                 }
             }
         }

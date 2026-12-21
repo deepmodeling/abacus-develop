@@ -146,7 +146,8 @@ extern std::map<int, std::map<int, std::map<Abfs::Vector3_Order<double>, std::ar
 template <typename TA, typename TC, typename Tdata>
 extern std::array<std::array<std::map<TA, std::map<std::pair<TA, TC>, RI::Tensor<Tdata>>>, 3>, 3> cal_dMRs(
     const UnitCell& ucell,
-    const std::array<std::map<TA, std::map<std::pair<TA, TC>, RI::Tensor<Tdata>>>, 3>& dMs);
+    const std::array<std::map<TA, std::map<std::pair<TA, TC>, RI::Tensor<Tdata>>>, 3>& dMs,
+    const TC& period);
 
 using TC = std::array<int, 3>;
 using TAC = std::pair<int, TC>;

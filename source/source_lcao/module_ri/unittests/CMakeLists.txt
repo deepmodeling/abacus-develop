@@ -10,6 +10,14 @@ if(ENABLE_LCAO)
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
   addtest(
+    TARGET MODULE_RI_lri_cv_tools
+    LIBS base parameter device cell domain_decomposition neighbor symmetry
+         module_ri_libri_usage
+    SOURCES test_lri_cv_tools.cpp
+            ../../../source_cell/module_neighlist/neighbor_search.cpp
+            ../../../source_cell/module_neighlist/bin_manager.cpp
+            ../../../source_cell/module_neighlist/page_allocator.cpp)
+  addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_lri_cv.cpp ../lri_cv.cpp
@@ -20,7 +28,7 @@ if(ENABLE_LCAO)
   target_link_options(MODULE_RI_lri_cv PRIVATE -Wl,--gc-sections)
   addtest(
     TARGET MODULE_RI_exx_workspace
-    LIBS base parameter device module_ri_libri_usage ${math_libs}
+    LIBS base parameter device module_ri_libri_usage
     SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../lri_cv.cpp
             ../../../source_basis/module_ao/orb_atomic_lm.cpp)
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out
@@ -59,7 +67,7 @@ abacus_copy_test_files(support)
 
 addtest(
   TARGET MODULE_RI_invmat_ri
-  LIBS parameter base device ${math_libs}
+  LIBS parameter base device
   SOURCES test_invmat_ri.cpp ../invmat_ri.cpp ../lri_cv_tools.cpp
           ../abfs_construct_pca.cpp
           ../../../source_basis/module_ao/orb_atomic_lm.cpp)
