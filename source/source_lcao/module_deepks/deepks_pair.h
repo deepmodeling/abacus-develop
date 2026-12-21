@@ -58,7 +58,6 @@ ForceStressLabelOperators build_force_stress_operators(
     const LCAO_Orbitals &orb,
     const Parallel_Orbitals &pv,
     const Grid_Driver &grid,
-    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
     const LCAO_Deepks<TK> &ld,
     const std::vector<torch::Tensor> &gevdm,
     const bool force,
@@ -89,7 +88,8 @@ PairLabelSample build_pair_label_sample(
     LCAO_Deepks<TK> &ld,
     const torch::Tensor &dot_phialpha_hamilt_target,
     const torch::Tensor &dot_phialpha_hamilt_base,
-    const bool gradient_labels);
+    const bool gradient_labels,
+    const bool need_gevdm);
 
 } // namespace DeePKS_domain
 
