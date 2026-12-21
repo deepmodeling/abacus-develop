@@ -10,10 +10,20 @@ solver described here is activated at Gamma for `symmetry 1` with a
 nontrivial analyzed point group (`nrotk > 1`). Gamma assembly also completes
 time-reversal-only and trivial space-group sampling. Use `symmetry -1` as the
 full-mesh reference. For non-Gamma calculations, use
-`symmetry -1` until the per-q k-pair list and the small-group response phases
-are connected together. Non-Gamma INPUTs with `symmetry 0` or `symmetry 1`
-are rejected explicitly; skipping the projection while retaining an IBZ
-list is not a full-mesh fallback.
+the per-q response paths described below.
+
+Non-Gamma `symmetry 1` now uses a per-q unitary little-group response list
+on an original uniform Monkhorst-Pack mesh. `symmetry 0` uses the same new
+NSCF/FFT response pipeline on the full list and is its direct numerical
+reference. If the selected operations cannot act on the k mesh, FFT grid
+or harmonic support, the response list is rebuilt as the actual full mesh
+before NSCF. A supplied IBZ list without its original uniform mesh remains
+rejected. Antiunitary k reduction and q-star response rotation are follow-ups.
+
+`symmetry -1` retains the historical solver, state source and truncated
+rho basis. At low cutoff this need not match the new complete FFT response
+basis because some q-shifted harmonics can fall outside the GS sphere.
+Use `symmetry 0` for a full-list check with the same response support.
 
 ## Gamma response
 
@@ -77,18 +87,36 @@ the signed, unwrapped reciprocal image before FFT modulo indexing.
 
 ## Verification
 
-`MODULE_DFPT_symm_serial` covers fractional translations, negative-edge
-Fourier harmonics, skew-lattice coordinate conventions, an independent
-analytic diamond displacement density, atom exchange, and bilinear k-star
-completion including time reversal. `dfpt_si_g` remains the full-mesh
-regression anchor. `dfpt_si_g_symm` exercises the reduced Gamma solver.
+For NSCF residual targets below 1e-8, candidate directions are normalized
+before the linear-dependence test. An absolute cutoff would otherwise
+discard valid small residuals and prevent a tight solve from converging.
+The existing 1e-5 requests retain their previous arithmetic. A 200-dimensional
+analytic-spectrum test checks a 1e-12 target without a full-space Ritz solve.
 
-Compare same-input symmetry/full-mesh calculations before ASR as well as
-after it. Also examine dielectric and Born tensors and tighten ground-state
-and linear-response thresholds. A finite real-space XC grid may break
-fractional-translation equivalence even in the full-mesh reference; retain
-that residual and test a compatible finer grid instead of hiding it behind
-ASR or relaxing an existing reference.
+`dfpt_symm_q` selects the unitary little group and maps signed Miller
+rows as `G' = G*S^-T + (q*S^-T-q)`. The spatial carrier phase and atom
+cell-translation phases are paired: density columns transform as
+`T_g F U_g^dagger`, while complex bilinears transform as `U_g M U_g^dagger`.
+The active harmonic support must be closed under every selected operation;
+missing harmonics trigger a complete response list, with no modulo aliasing.
+Time reversal is not implicit in this table. Analytic tests cover boundary-q
+Gaussian derivatives, fractional translations modulo a lattice vector,
+hexagonal K with complex cell phases, and complex matrix cross blocks.
+
+`dfpt_pw_mesh` obtains both k and k+q states from the same per-q NSCF
+pipeline. It uses a complete FFT response basis on the existing real grid;
+the analytic GGA kernel accepts that basis explicitly while retaining its
+GS kernel fields. Gamma continues to use the original GS basis and band
+ordering. The `si_q_unitary` regression at the Si L point compares the
+four representative response pairs with an independent eight-pair solve
+using `symmetry 0`. Analytic GGA requires Libxc. The existing amplitude
+finite-difference fallback supports LDA.
+
+Each finite-q NSCF solve retains up to the requested ground-state band
+count within the actual basis capacity. All occupied states must fit.
+Only computed bands enter the insulating gap check over both k and k+q.
+A failed NSCF solve or invalid spectrum stops the calculation through
+the same response report used by the Gamma solver.
 
 ## Error reporting and output generation
 

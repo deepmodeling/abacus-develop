@@ -4,7 +4,6 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_vdw/vdw.h"
-#include "source_hamilt/module_xc/general_exx_info.h" // for General_Exx_Info type
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_output/output_log.h"
 
@@ -26,7 +25,7 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
     Structure_Factor *p_sf,
     K_Vectors *p_kv,
     ModulePW::PW_Basis_K *wfc_basis,
-    const General_Exx_Info &exx_info,
+    const ModuleBase::matrix *sigmaexx,
     const psi::Psi<std::complex<FPTYPE>, Device> *d_psi_in)
 {
     ModuleBase::TITLE("Stress_PW", "cal_stress");
@@ -61,9 +60,6 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
     // DFT+U and DeltaSpin stress
     ModuleBase::matrix sigmaonsite;
     sigmaonsite.create(3, 3);
-    // EXX PW stress
-    ModuleBase::matrix sigmaexx;
-    sigmaexx.create(3, 3);
 
     for (int i = 0; i < 3; i++)
     {
@@ -79,7 +75,6 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
             sigmaxcc(i, j) = 0.0;
             sigmavdw(i, j) = 0.0;
             sigmaonsite(i, j) = 0.0;
-            sigmaexx(i, j) = 0.0;
         }
     }
 
@@ -138,12 +133,6 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
         this->stress_onsite(sigmaonsite, this->pelec->wg, wfc_basis, ucell, dftu, d_psi_in, p_symm);
     }
 
-    // EXX PW stress
-    if (exx_info.cal_exx)
-    {
-        this->stress_exx(sigmaexx, this->pelec->wg, rho_basis, wfc_basis, p_kv, d_psi_in, ucell, exx_info);
-    }
-
     for (int ipol = 0; ipol < 3; ipol++)
     {
         for (int jpol = 0; jpol < 3; jpol++)
@@ -151,7 +140,7 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
             sigmatot(ipol, jpol) = sigmakin(ipol, jpol) + sigmahar(ipol, jpol) + sigmanl(ipol, jpol) +
                                    sigmaxc(ipol, jpol) + sigmaxcc(ipol, jpol) + sigmaewa(ipol, jpol) +
                                    sigmaloc(ipol, jpol) + sigmavdw(ipol, jpol) + sigmaonsite(ipol, jpol) +
-                                   sigmaexx(ipol, jpol);
+                                   (sigmaexx != nullptr ? (*sigmaexx)(ipol, jpol) : 0.0);
         }
     }
 
@@ -181,9 +170,9 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
         {
             ModuleIO::print_stress("ONSITE    STRESS", sigmaonsite, screen, ry, GlobalV::ofs_running);
         }
-        if (exx_info.cal_exx)
+        if (sigmaexx != nullptr)
         {
-            ModuleIO::print_stress("EXX    STRESS", sigmaexx, screen, ry, GlobalV::ofs_running);
+            ModuleIO::print_stress("EXX    STRESS", *sigmaexx, screen, ry, GlobalV::ofs_running);
         }
         ModuleIO::print_stress("TOTAL    STRESS", sigmatot, screen, ry, GlobalV::ofs_running);
     }
