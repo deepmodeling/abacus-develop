@@ -41,8 +41,7 @@ void Integral::Simpson_Integral(
     const double *const rab,
     double &asum)
 {
-    const bool valid_odd_mesh = (mesh >= 1) && ((mesh & 1) != 0);
-    assert(valid_odd_mesh);
+    assert(mesh >= 1 && (mesh & 1) != 0);
 
     asum = 0.0;
     if (mesh == 1)
@@ -50,20 +49,17 @@ void Integral::Simpson_Integral(
         return;
     }
 
-    const std::size_t last = static_cast<std::size_t>(mesh - 1);
-    double odd_sum = 0.0;
-    double even_sum = 0.0;
-    for (std::size_t i = 1; i < last; i += 2)
+    const std::size_t last_odd = static_cast<std::size_t>(mesh - 2);
+    for (std::size_t i = 1; i < last_odd; i += 2)
     {
-        odd_sum += func[i] * rab[i];
+        const double weighted_odd = func[i] * rab[i];
+        asum += weighted_odd + weighted_odd + func[i + 1] * rab[i + 1];
     }
-    for (std::size_t i = 2; i < last; i += 2)
-    {
-        even_sum += func[i] * rab[i];
-    }
-
-    const double endpoint_sum = func[0] * rab[0] + func[last] * rab[last];
-    asum = (endpoint_sum + 4.0 * odd_sum + 2.0 * even_sum) / 3.0;
+    const double trailing_odd = func[last_odd] * rab[last_odd];
+    asum += trailing_odd + trailing_odd;
+    asum += asum;
+    asum += func[0] * rab[0] + func[mesh - 1] * rab[mesh - 1];
+    asum /= 3.0;
 }
 
 // Composite Simpson's 1/3 rule on an odd-length uniform grid with constant spacing dr.
@@ -73,8 +69,7 @@ void Integral::Simpson_Integral(
     const double dr,
     double &asum)
 {
-    const bool valid_odd_mesh = (mesh >= 1) && ((mesh & 1) != 0);
-    assert(valid_odd_mesh);
+    assert(mesh >= 1 && (mesh & 1) != 0);
 
     asum = 0.0;
     if (mesh == 1)
@@ -82,20 +77,17 @@ void Integral::Simpson_Integral(
         return;
     }
 
-    const std::size_t last = static_cast<std::size_t>(mesh - 1);
-    double odd_sum = 0.0;
-    double even_sum = 0.0;
-    for (std::size_t i = 1; i < last; i += 2)
+    const std::size_t last_odd = static_cast<std::size_t>(mesh - 2);
+    for (std::size_t i = 1; i < last_odd; i += 2)
     {
-        odd_sum += func[i];
+        const double odd_val = func[i];
+        asum += odd_val + odd_val + func[i + 1];
     }
-    for (std::size_t i = 2; i < last; i += 2)
-    {
-        even_sum += func[i];
-    }
-
-    const double endpoint_sum = func[0] + func[last];
-    asum = (endpoint_sum + 4.0 * odd_sum + 2.0 * even_sum) * (dr / 3.0);
+    const double trailing_odd = func[last_odd];
+    asum += trailing_odd + trailing_odd;
+    asum += asum;
+    asum += func[0] + func[mesh - 1];
+    asum *= dr / 3.0;
 }
 
 // Cumulative integral asum[i] = \int_{r[0]}^{r[i]} f(r) dr.
