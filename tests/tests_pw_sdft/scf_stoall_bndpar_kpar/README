@@ -1,1 +1,3 @@
-test parallel method bndpar and kpar. Must be run by MPI with at least 4 cores, otherwise please ignore this test.
+Pure SDFT with a complete stochastic basis over kpar=2 and bndpar=2 (4 MPI ranks).
+System Si; calculation=scf, esolver_type=sdft, basis_type=pw, symmetry=0, ecutwfc=5, ks_solver=cg, nbands=0, nbands_sto=all, method_sto=1, kpar=2, bndpar=2, scf_thr=1e-7, cal_stress=1.
+Files - refs: result.ref.

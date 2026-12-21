@@ -3,6 +3,7 @@
 #include "source_base/constants.h"
 #include "source_base/module_container/ATen/core/tensor.h"
 #include "source_base/module_device/memory_op.h"
+#include "source_base/module_out/filename.h"
 #include "source_base/module_parallel/para_bridge.h"
 #include "source_base/tool_quit.h"
 #include "source_io/module_output/cube_io.h"
@@ -15,6 +16,31 @@
 
 namespace ModuleIO
 {
+namespace
+{
+// Real-space wavefunction cubes write one fixed-name .cube frame: no ionic or
+// electronic step block, no band group and no variant.
+std::string wfc_cube_name(const std::string& directory,
+                          const int ik,
+                          const std::vector<int>& ik2iktot,
+                          const int nspin,
+                          const int nkstot,
+                          const int band,
+                          const std::string& component,
+                          const int spin)
+{
+    const int out_type = 3;
+    const int out_app_flag = 0;
+    const bool gamma_only = false;
+    const int istep = -1;
+    const int iter = -1;
+    const int band_group = 0;
+    const std::string variant = "";
+    return ModuleIO::filename_output(directory, "wf", "", ik, ik2iktot, nspin, nkstot,
+                                     out_type, out_app_flag, gamma_only, istep, iter, band,
+                                     component, band_group, variant, spin);
+}
+}
 // This nested class owns scratch storage for one begin() call and can access the output object's private data.
 template <typename T, typename Device>
 class Get_wf_pw<T, Device>::Workspace
@@ -217,18 +243,15 @@ void Get_wf_pw<T, Device>::write_norm(const int band,
                                       std::ofstream& ofs_running,
                                       Workspace* work) const
 {
-    // Collinear spin channels share the same physical k-point numbering in file names.
-    const int nks_without_spin = nspin_ == 2 ? kv.get_nkstot() / 2 : kv.get_nkstot();
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
         const int spin_index = kv.isk[ik];
-        const int k_number = kv.ik2iktot[ik] % nks_without_spin + 1;
         transform_band(band, ik, band_output, work);
         // The solver supplies L2-normalized NC states or S-normalized USPP states.
         // Wavefunction amplitudes carry the inverse square root of the cell volume.
         const double scale = std::sqrt(1.0 / ucell.omega);
         calc_norm(spin_index, scale, work);
-        write_cube(band, spin_index, k_number, "", ucell, pgrid, out_dir, istep, out_app_flag, work->values[spin_index], ofs_running);
+        write_cube(band, spin_index, ik, "", ucell, pgrid, kv, out_dir, istep, out_app_flag, work->values[spin_index], ofs_running);
     }
 }
 
@@ -244,12 +267,9 @@ void Get_wf_pw<T, Device>::write_complex(const int band,
                                          std::ofstream& ofs_running,
                                          Workspace* work) const
 {
-    // Collinear spin channels share the same physical k-point numbering in file names.
-    const int nks_without_spin = nspin_ == 2 ? kv.get_nkstot() / 2 : kv.get_nkstot();
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
         const int spin_index = kv.isk[ik];
-        const int k_number = kv.ik2iktot[ik] % nks_without_spin + 1;
         transform_band(band, ik, band_output, work);
         // The solver supplies L2-normalized NC states or S-normalized USPP states.
         // Wavefunction amplitudes carry the inverse square root of the cell volume.
@@ -262,8 +282,8 @@ void Get_wf_pw<T, Device>::write_complex(const int band,
         {
             const int wfc_component = work->is_spinor && component == 1 ? 1 : 0;
             calc_component(work->wfcr[wfc_component], work->phase, scale, &work->values[component], &work->imag[component]);
-            write_cube(band, component, k_number, "re", ucell, pgrid, out_dir, istep, out_app_flag, work->values[component], ofs_running);
-            write_cube(band, component, k_number, "im", ucell, pgrid, out_dir, istep, out_app_flag, work->imag[component], ofs_running);
+            write_cube(band, component, ik, "re", ucell, pgrid, kv, out_dir, istep, out_app_flag, work->values[component], ofs_running);
+            write_cube(band, component, ik, "im", ucell, pgrid, kv, out_dir, istep, out_app_flag, work->imag[component], ofs_running);
         }
     }
 }
@@ -318,10 +338,11 @@ void Get_wf_pw<T, Device>::calc_component(const std::vector<std::complex<double>
 template <typename T, typename Device>
 void Get_wf_pw<T, Device>::write_cube(const int band,
                                       const int component,
-                                      const int k_number,
+                                      const int ik,
                                       const std::string& part,
                                       const UnitCell& ucell,
                                       const Parallel_Grid& pgrid,
+                                      const K_Vectors& kv,
                                       const std::string& out_dir,
                                       const int istep,
                                       const int out_app_flag,
@@ -332,13 +353,13 @@ void Get_wf_pw<T, Device>::write_cube(const int band,
     // one frame per written step); only mode 2 embeds the step index.
     const bool append = (out_app_flag == 1) && (istep > 0);
 
-    std::stringstream filename;
-    filename << out_dir << "wfi" << band + 1 << "s" << component + 1 << "k" << k_number << part;
-    if (out_app_flag == 2)
-    {
-        filename << "g" << istep + 1;
-    }
-    filename << ".cube";
+    // nspin=4 keeps one spin block per spinor component; nspin=1 and nspin=2
+    // follow the common spin rule (omitted for nspin=1, derived from the k
+    // index for nspin=2).
+    const int spin = (nspin_ == 4) ? component + 1 : 0;
+    const int filename_band = band + 1;
+    const std::string filename = wfc_cube_name(
+        out_dir, ik, kv.ik2iktot, nspin_, kv.get_nkstot(), filename_band, part, spin);
 
     std::string data_desc;
     if (part == "re")
@@ -355,7 +376,7 @@ void Get_wf_pw<T, Device>::write_cube(const int band,
     }
     // collinear spin channel (nspin=2); spinor components (nspin=4) are not spin channels
     data_desc += ModuleIO::make_spin_tag(component, nspin_);
-    ModuleIO::write_vdata_palgrid(pgrid, values.data(), component, nspin_, istep, filename.str(), 0.0, &ucell, 11, 0, false, true, append, ofs_running, data_desc);
+    ModuleIO::write_vdata_palgrid(pgrid, values.data(), component, nspin_, istep, filename, 0.0, &ucell, 11, 0, false, true, append, ofs_running, data_desc);
 }
 
 // Explicit instantiation emits both precisions for each supported device from this .cpp file.
