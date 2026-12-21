@@ -472,7 +472,7 @@ void ModuleESolver::ESolver_LR<T, TR>::refresh_from_ks_(UnitCell &ucell)
         const bool use_gpu = this->inp_->device_exx == "gpu";
         if (this->exx_owned_)
         { // Cs/Vs follow the atoms, so they are rebuilt for every geometry
-            this->exx_lri->cal_exx_ions(ucell, this->inp_->out_ri_cv);
+            this->exx_lri->cal_exx_ions(ucell, *this->inp_, this->inp_->out_ri_cv);
         }
         else if (ks_sol.exx_nao.exd)
         {
@@ -599,7 +599,7 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
         warn_if_kernel_differs_from_gs(xc_kernel, dft_functional, this->ofs_running_);
         const bool use_gpu = inp.device_exx == "gpu";
         this->exx_lri = LR::make_owned_lr_exx<T>(this->exx_info, ucell, this->kv, orb, use_gpu);
-        this->exx_lri->cal_exx_ions(ucell, inp.out_ri_cv);
+        this->exx_lri->cal_exx_ions(ucell, inp, inp.out_ri_cv);
     }
 #endif
 }
