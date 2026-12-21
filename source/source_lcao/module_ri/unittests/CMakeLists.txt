@@ -9,6 +9,15 @@ if(ENABLE_LCAO)
   # interface target instead.
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
+  addtest(TARGET MODULE_RI_exx_distribution
+          LIBS module_ri_libri_usage
+          SOURCES test_exx_distribution.cpp)
+  if(MPIEXEC_EXECUTABLE)
+    add_test(NAME MODULE_RI_exx_distribution_mpi
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4
+                     ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(MODULE_RI_exx_distribution_mpi PROPERTIES PROCESSORS 4)
+  endif()
   addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage
