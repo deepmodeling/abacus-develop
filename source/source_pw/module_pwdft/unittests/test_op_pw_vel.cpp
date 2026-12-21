@@ -6,7 +6,6 @@
 #include "source_cell/stru_fac.h"
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_xc/xc_functional.h"
-#include "source_io/module_parameter/parameter.h"
 #include "source_psi/psi.h"
 #include "source_pw/module_pwdft/op_pw_ekin.h"
 #include "source_pw/module_pwdft/op_pw_meta.h"
@@ -22,12 +21,6 @@
 
 int XC_Functional::func_type = 1;
 bool XC_Functional::ked_flag = false;
-
-class TestParameters
-{
-  public:
-    static void set_nspin(const int nspin) { PARAM.input.nspin = nspin; PARAM.input.lspinorb = false; }
-};
 
 namespace vel_test
 {
@@ -148,13 +141,13 @@ void init_wfc_basis(const UnitCell &cell, const Vector &k_d, ModulePW::PW_Basis_
 void setup_ppcell(UnitCell &cell, const ModulePW::PW_Basis &rho_basis, const ModulePW::PW_Basis_K &wfc_basis,
     Structure_Factor *sf, Parallel_Grid *pgrid, const int nspin, pseudopot_cell_vnl *ppcell)
 {
-    TestParameters::set_nspin(nspin);
     sf->set(&rho_basis, 0);
     sf->setup(&cell, *pgrid, &rho_basis, false);
     ppcell->init(cell, sf, &wfc_basis, true);
     ppcell->init_vnl(cell, &rho_basis);
     ppcell->multi_proj = true;
     const int nh = cell.atoms[0].ncpp.nh;
+    ppcell->deeq.create(nspin, cell.nat, nh, nh);
     for (int is = 0; is < nspin; ++is)
     {
         const double spin_scale = is == 0 ? 1.0 : -0.65;

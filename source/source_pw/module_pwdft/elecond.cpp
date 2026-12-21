@@ -117,8 +117,8 @@ void EleCond<FPTYPE, Device>::KG(
     const bool multi_pool = exx_op != nullptr && this->p_kv->para_k.kpar > 1;
     if (multi_pool)
     {
-        const int nbands = PARAM.inp.nbands;
-        const int npol = PARAM.globalv.npol;
+        const int nbands = wg.nc;
+        const int npol = this->p_psi->get_npol();
         const int n_npwx = nbands * npol;
         const int npwk_max = this->p_wfcpw->npwk_max;
         const int nbasis = npol * npwk_max;
@@ -207,7 +207,7 @@ void EleCond<FPTYPE, Device>::jjresponse_ks(
         return;
     }
     const int ndim = 3;
-    const int npol = PARAM.globalv.npol;
+    const int npol = this->p_psi->get_npol();
     const int n_npwx = nbands * npol;
     const int npwk_max = this->p_wfcpw->npwk_max;
     const int nbasis = npol * npwk_max;
@@ -235,10 +235,10 @@ void EleCond<FPTYPE, Device>::accumulate_jjresponse(
     double *ct12,
     double *ct22)
 {
-    const int nbands = PARAM.inp.nbands;
+    const int nbands = wg.nc;
     const int ndim = 3;
     const int npwk_max = this->p_wfcpw->npwk_max;
-    const int npol = PARAM.globalv.npol;
+    const int npol = this->p_psi->get_npol();
     const int n_npwx = nbands * npol;
     const double ef = this->p_elec->eferm.ef;
     const int npw = this->p_kv->ngk[ik];
@@ -457,8 +457,13 @@ void run_elecond_pw(
     {
         // act_velocity reads the frozen source orbitals directly; skip ACE construction.
         exx_info.exxace = false;
+#ifdef __MPI
+        const int my_rank = kv.para_k.get_startpro_pool(kv.para_k.my_pool) + kv.para_k.rank_in_pool;
+#else
+        const int my_rank = 0;
+#endif
         exx_op.reset(new hamilt::OperatorEXXPW<std::complex<Real>, Device>(
-            kv.isk.data(), pw_wfc, pw_rho, &kv, &ucell, exx_info, inp.nspin, GlobalV::MY_RANK));
+            kv.isk.data(), pw_wfc, pw_rho, &kv, &ucell, exx_info, inp.nspin, my_rank));
         exx_op->update_source(*psi_in, pelec->wg, nullptr);
     }
     EleCond<Real, Device> elec_cond(&ucell, &kv, pelec, pw_wfc, psi_in, ppcell);
