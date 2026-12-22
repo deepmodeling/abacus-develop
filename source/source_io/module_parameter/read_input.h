@@ -171,6 +171,8 @@ class ReadInput
     void item_sys_init();
     // system items for the cell geometry and file paths
     void item_sys_cell();
+    // system items for device, precision and parallel control
+    void item_sys_dev();
     // items for electronic structure
     void item_elec_stru();
     // electronic structure items, split by parameter domain.
