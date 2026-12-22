@@ -1,6 +1,6 @@
 #ifndef ABACUS_SOURCE_LCAO_MODULE_LR_CAL_HS_GRAD_H
 #define ABACUS_SOURCE_LCAO_MODULE_LR_CAL_HS_GRAD_H
-#include <cassert>
+#include <stdexcept>
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_cell/unitcell.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
@@ -68,84 +68,64 @@ inline std::vector<hamilt::HContainer<double>> cal_hs_grad(const char job,
     {
         throw std::invalid_argument("job must be 'S' or 'T'");
     }
-    // allocate dHS (better to use HContainer<Vector3<double>> for access continuity)
-    // hamilt::HContainer<std::array<double, 3>> dHS(&pv);
+    // The three components have the same atom pairs and cells in the same order.
     std::vector<hamilt::HContainer<double>> dHS(3, build_hcontainer_local_op<double>(ucell, gd, pv));
-    // std::vector<hamilt::HContainer<double>> dHS(3, build_hcontainer_local_op<double>(ucell, gd, pv));
-    std::vector<double> tmp_deriv(3);
+    const TwoCenterIntegrator& integrator
+        = (job == 'S') ? *two_center_bundle.overlap_orb : *two_center_bundle.kinetic_orb;
     const int npol = ucell.get_npol();
+    const int npairs = dHS[0].size_atom_pairs();
 
-    for (int ixyz = 0;ixyz < 3;++ixyz)
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int iap = 0;iap < npairs;++iap)
     {
-        // traverse ijR to calculate dHS
-        std::vector<int> ijr_info = dHS.at(ixyz).get_ijr_info();
-        // std::vector<int> ijr_info = dHS.at(0).get_ijr_info();
-        std::vector<int>::iterator it = ijr_info.begin();
-        const int npairs = *it++;
-        int npairs_count = 0;
-        while (it != ijr_info.end())
+        const hamilt::AtomPair<double>& pair = dHS[0].get_atom_pair(iap);
+        const int iat0 = pair.get_atom_i();
+        const int it0 = ucell.iat2it[iat0];
+        const Atom& atom0 = ucell.atoms[it0];
+        const std::vector<int> row_indexes = pv.get_indexes_row(iat0);
+
+        const int iat1 = pair.get_atom_j();
+        const int it1 = ucell.iat2it[iat1];
+        const Atom& atom1 = ucell.atoms[it1];
+        const std::vector<int> col_indexes = pv.get_indexes_col(iat1);
+
+        const ModuleBase::Vector3<double> tau01 = ucell.get_tau(iat1) - ucell.get_tau(iat0);
+
+        for (int iR = 0;iR < pair.get_R_size();++iR)
         {
-            ++npairs_count;
-            const int iat0 = *it++;
-            const int it0 = ucell.iat2it[iat0];
-            const Atom& atom0 = ucell.atoms[it0];
-            const ModuleBase::Vector3<double> tau0 = ucell.get_tau(iat0);
-            std::vector<int> row_indexes = pv.get_indexes_row(iat0);
+            const ModuleBase::Vector3<int> R_index = pair.get_R_index(iR);
+            const ModuleBase::Vector3<double> R(R_index.x, R_index.y, R_index.z);    // int to double
+            const ModuleBase::Vector3<double> relative_position = (tau01 + R * ucell.latvec) * ucell.lat0;
+            hamilt::BaseMatrix<double>* const dHS_blocks[3] = {&dHS[0].get_atom_pair(iap).get_HR_values(iR),
+                                                               &dHS[1].get_atom_pair(iap).get_HR_values(iR),
+                                                               &dHS[2].get_atom_pair(iap).get_HR_values(iR)};
 
-            const int iat1 = *it++;
-            const int it1 = ucell.iat2it[iat1];
-            const Atom& atom1 = ucell.atoms[it1];
-            const ModuleBase::Vector3<double> tau1 = ucell.get_tau(iat1);
-            std::vector<int> col_indexes = pv.get_indexes_col(iat1);
-
-            const int nR = *it++;
-
-            for (int iR = 0;iR < nR;++iR)
+            for (int lw0 = 0;lw0 < row_indexes.size();lw0 += npol)    // spin 1-3 of dHS is not needed at nspin=4
             {
-                // Read the three components in separate statements. The order in which function
-                // arguments are evaluated is UNSPECIFIED in C++, so `Vector3<double>(*it++, *it++, *it++)`
-                // may store the R triple permuted and silently corrupt periodic systems.
-                const int Rx = *it++;
-                const int Ry = *it++;
-                const int Rz = *it++;
-                const ModuleBase::Vector3<double> R(Rx, Ry, Rz);    // int to double
-                ModuleBase::Vector3<double> relative_position = (tau1 - tau0 + R * ucell.latvec) * ucell.lat0;
-                hamilt::BaseMatrix<double>* dHS_block = dHS[ixyz].find_matrix(iat0, iat1, R.x, R.y, R.z);
-                // `ijr_info` came from this very container, so a miss means the indices are wrong.
-                assert(dHS_block != nullptr);
-
-                // OMP can be used here
-                for (int lw0 = 0;lw0 < row_indexes.size();lw0 += npol)    // spin 1-3 of dHS is not needed at nspin=4
+                const int gw0 = row_indexes[lw0] / npol;
+                const int l0 = atom0.iw2l[gw0];
+                const int n0 = atom0.iw2n[gw0];
+                const int m0 = atom0.iw2m[gw0];
+                const int M0 = (m0 % 2 == 0) ? -m0 / 2 : (m0 + 1) / 2;      // convert m (0,1,...2l) to M (-l, -l+1, ..., l-1, l)
+                for (int lw1 = 0;lw1 < col_indexes.size();lw1 += npol)
                 {
-                    const int gw0 = row_indexes[lw0] / npol;
-                    const int l0 = atom0.iw2l[gw0];
-                    const int n0 = atom0.iw2n[gw0];
-                    const int m0 = atom0.iw2m[gw0];
-                    const int M0 = (m0 % 2 == 0) ? -m0 / 2 : (m0 + 1) / 2;      // convert m (0,1,...2l) to M (-l, -l+1, ..., l-1, l)
-                    for (int lw1 = 0;lw1 < col_indexes.size();lw1 += npol)
+                    const int gw1 = col_indexes[lw1] / npol;
+                    const int l1 = atom1.iw2l[gw1];
+                    const int n1 = atom1.iw2n[gw1];
+                    const int m1 = atom1.iw2m[gw1];
+                    const int M1 = (m1 % 2 == 0) ? -m1 / 2 : (m1 + 1) / 2;
+                    // one call gives the derivatives in all three directions
+                    double deriv[3] = {0.0, 0.0, 0.0};
+                    integrator.calculate(it0, l0, n0, M0, it1, l1, n1, M1, relative_position, nullptr, deriv);
+                    for (int ixyz = 0;ixyz < 3;++ixyz)
                     {
-                        const int& gw1 = col_indexes[lw1] / npol;
-                        const int l1 = atom1.iw2l[gw1];
-                        const int n1 = atom1.iw2n[gw1];
-                        const int m1 = atom1.iw2m[gw1];
-                        const int M1 = (m1 % 2 == 0) ? -m1 / 2 : (m1 + 1) / 2;
-                        switch (job)
-                        {
-                        case 'S':
-                            two_center_bundle.overlap_orb->calculate(it0, l0, n0, M0, it1, l1, n1, M1,
-                                relative_position, nullptr, tmp_deriv.data());
-                            break;
-                        case 'T':
-                            two_center_bundle.kinetic_orb->calculate(it0, l0, n0, M0, it1, l1, n1, M1,
-                                relative_position, nullptr, tmp_deriv.data());
-                            break;
-                        }
-                        dHS_block->get_value(lw0, lw1) = tmp_deriv[ixyz];
+                        dHS_blocks[ixyz]->get_value(lw0, lw1) = deriv[ixyz];
                     }
                 }
             }
         }
-        assert(npairs == npairs_count);
     }
     return dHS;
 }
