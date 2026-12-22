@@ -870,6 +870,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_input_tool.o\
     module_parameter/read_input_normalize.o\
     module_parameter/read_input_io.o\
+    module_parameter/read_input_validate.o\
     module_parameter/read_inp_sys.o\
     module_parameter/read_inp_estruc.o\
     module_parameter/read_inp_estruc_basis.o\

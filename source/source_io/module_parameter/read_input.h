@@ -85,6 +85,10 @@ class ReadInput
      * @return Empty on success, otherwise shared input-validation diagnostics.
      */
     std::string read_txt_input(Parameter& param, const std::string& filename);
+    /// Validate the raw tokens of every keyword supplied in the INPUT file.
+    std::string validate_explicit_tokens();
+    /// Validate the keywords that accept one or two tokens.
+    std::string validate_multitoken_values();
     /// Validate explicit domains, read values, resolve defaults and validate
     /// resolved domains. Return diagnostics before entering the calculation.
     std::string prepare_input(Parameter& param);
