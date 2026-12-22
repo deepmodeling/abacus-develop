@@ -31,6 +31,7 @@ add_library(
   ../../source_lcao/module_dftu/dftu_dc_check.cpp
   ../module_parameter/read_inp_other.cpp
   ../module_parameter/read_inp_out.cpp
+  ../module_parameter/read_inp_out_basic.cpp
   ../module_parameter/read_input.cpp
   ../module_parameter/read_input_tool.cpp
   ../module_parameter/read_input_normalize.cpp

@@ -150,6 +150,7 @@ add_library(
   ../source_lcao/module_dftu/dftu_dc_check.cpp
   module_parameter/read_inp_other.cpp
   module_parameter/read_inp_out.cpp
+  module_parameter/read_inp_out_basic.cpp
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
   module_parameter/input_default.cpp

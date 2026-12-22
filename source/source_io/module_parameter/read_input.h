@@ -202,6 +202,9 @@ class ReadInput
     void item_dfpt();
     // items for output
     void item_output();
+    // output items, split by parameter domain.
+    // item_output() calls them in the order documented there.
+    void item_output_basic();
     // items for postprocess
     void item_postprocess();
     // items for some models
