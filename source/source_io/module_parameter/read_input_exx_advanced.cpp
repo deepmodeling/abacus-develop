@@ -168,5 +168,111 @@ void ReadInput::item_exx_advanced()
         read_sync_double(input.shrink_LU_inv_thr);
         this->add_item(item);
     }
+    // EXX PW by rhx0820, 2025-03-10
+    {
+        Input_Item item("exxace");
+        item.annotation = "whether to perform ace calculation in exxpw";
+        item.category = "Exact Exchange (PW)";
+        item.type = "Boolean";
+        item.description = R"(Whether to use adaptively compressed exchange (ACE, https://doi.org/10.1021/acs.jctc.6b00092) to accelerate the plane-wave Fock exchange operator.
+* True: Use the ACE method to calculate the Fock exchange operator.
+* False: Use the traditional method to calculate the Fock exchange operator.
+
+ACE requires a negative semidefinite exchange operator. Negative occupations can violate this condition, so `smearing_method=mp` and `smearing_method=mp2` are incompatible with ACE.)";
+        item.default_value = "True";
+        item.unit = "";
+        item.set_availability("basis_type==pw");
+        read_sync_bool(input.exxace);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const Input_para& input = para.inp;
+            if (input.basis_type != "pw" || !input.exxace)
+            {
+                return;
+            }
+            std::string functional = input.dft_functional;
+            std::transform(functional.begin(), functional.end(), functional.begin(), [](unsigned char c) { return std::tolower(c); });
+            if (xc_uses_exact_exchange(functional) && (input.smearing_method == "mp" || input.smearing_method == "mp2"))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput",
+                    "PW ACE requires nonnegative occupations, smearing_method mp and mp2 are incompatible.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_gamma_extra");
+        item.annotation = "whether to perform gamma extrapolation in exxpw";
+        item.category = "Exact Exchange (PW)";
+        item.type = "Boolean";
+        item.description = "Whether to use the gamma point extrapolation method to calculate the Fock exchange operator. See https://doi.org/10.1103/PhysRevB.79.205114 for details. Defaults to false for PW exx_singularity_correction=limits (finite screened kernel), and true otherwise. Explicit true is incompatible with the PW limits scheme.";
+        item.default_value = "False for PW limits; True otherwise";
+        item.unit = "";
+        read_sync_bool(input.exx_gamma_extra);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("ecutexx");
+        item.domain.set_rule("value>=0");
+        item.annotation = "energy cutoff for exx calculation, Ry";
+        item.category = "Exact Exchange (PW)";
+        item.type = "Real";
+        item.description = R"(Energy cutoff for the Fourier components of orbital products used in PW exact exchange. It controls the components retained in the exchange operator, energy, and stress.
+
+The exchange FFT grid is chosen large enough to compute the retained components correctly, accounting for orbital multiplication and projection onto the wavefunction basis. A smaller FFT grid is used when it meets these requirements and the execution mode supports it.
+
+Lowering `ecutexx` below `ecutrho` discards more Fourier components and can reduce the cost of exchange calculations. Check convergence with respect to this cutoff. A value of `0` uses `ecutrho`; values above `ecutrho` are reduced to `ecutrho`.)";
+        item.default_value = "same as ecutrho";
+        item.unit = "Ry";
+        read_sync_double(input.ecutexx);
+        this->add_item(item);
+    }
+
+    {
+        Input_Item item("exx_batch_size");
+        item.domain.set_rule("value>=0");
+        item.annotation = "band chunk width of the EXX batched path, 0 = all bands";
+        item.category = "Exact Exchange (PW)";
+        item.type = "Integer";
+        item.description = "Number of bands processed per round of the EXX batched FFT path. 0 (the default) processes all bands in one round, which is fastest but needs nbands * nxyz work buffers; a positive value processes the bands in chunks of that width, trading some performance for a proportionally smaller memory footprint. The result is independent of the chunking.";
+        item.default_value = "0";
+        read_sync_int(input.exx_batch_size);
+        this->add_item(item);
+    }
+
+    {
+        Input_Item item("exx_thr_type");
+        item.annotation = "threshold type for exx outer loop, energy or density";
+        item.category = "Exact Exchange (PW)";
+        item.type = "String";
+        item.description = R"(The type of threshold used to judge whether the outer loop has converged in the separate loop EXX calculation.
+* energy: use the change of exact exchange energy to judge convergence.
+* density: if the change of charge density difference between two successive outer loop iterations is seen as converged according to scf_thr, then the outer loop is seen as converged.)";
+        item.default_value = "density";
+        item.unit = "";
+        read_sync_string(input.exx_thr_type);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            std::string thr_type = para.input.exx_thr_type;
+            std::transform(thr_type.begin(), thr_type.end(), thr_type.begin(), ::tolower);
+            if (thr_type != "energy" && thr_type != "density")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "exx_thr_type should be energy or density");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_ene_thr");
+        item.domain.set_rule("value>0");
+        item.annotation = "threshold for exx outer loop when exx_thr_type = energy";
+        item.category = "Exact Exchange (PW)";
+        item.type = "Real";
+        item.description = "The threshold for the change of exact exchange energy to judge convergence of the outer loop in the separate loop EXX calculation.";
+        item.default_value = "1e-5";
+        item.unit = "Ry";
+        item.set_availability("exx_thr_type==energy");
+        read_sync_double(input.exx_ene_thr);
+        this->add_item(item);
+    }
 }
 } // namespace ModuleIO
