@@ -718,6 +718,9 @@ if(USE_ROCM)
   hip_add_library(
     device_rocm
     STATIC
+    source_pw/module_pwdft/kernels/cuda/cal_density_real_op.cu
+    source_pw/module_pwdft/kernels/cuda/mul_potential_op.cu
+    source_pw/module_pwdft/kernels/cuda/vec_mul_vec_complex.cu
     source_pw/module_pwdft/kernels/cuda/exx_cal_energy_op.cu
     source_pw/module_pwdft/kernels/rocm/projector_gradient_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/nonlocal_op.hip.cu
@@ -735,7 +738,6 @@ if(USE_ROCM)
     source_hsolver/module_linalg/kernels/rocm/linear_op.hip.cu
     source_estate/kernels/rocm/elecstate_op.hip.cu
     source_base/module_device/rocm/memory_op.hip.cu
-    source_pw/module_pwdft/kernels/rocm/exx_pw_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/force_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/stress_op.hip.cu
     source_cell/kernels/rocm/wf_op.hip.cu
