@@ -228,8 +228,16 @@ class ReadInput
     void item_output_misc();
     // items for RPA-related outputs, called by item_output_misc()
     void item_output_rpa();
+    // items for band/wavefunction-related outputs, called by item_output_misc()
+    void item_output_bands_wfc();
     // items for postprocess
     void item_postprocess();
+    // items for DOS/STM post-processing, called by item_postprocess()
+    void item_dos_stm();
+    // items for electronic-conductivity post-processing, called by item_postprocess()
+    void item_cond();
+    // items for the wannier90 interface, called by item_postprocess()
+    void item_wannier();
     // items for some models
     void item_model();
     // items for the van der Waals correction

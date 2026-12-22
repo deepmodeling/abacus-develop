@@ -37,6 +37,9 @@ add_library(
   ../module_parameter/read_input_sccs.cpp
   ../module_parameter/read_input_sccs_check.cpp
   ../module_parameter/read_input_postproc.cpp
+  ../module_parameter/read_input_dos_stm.cpp
+  ../module_parameter/read_input_cond.cpp
+  ../module_parameter/read_input_wannier.cpp
   ../module_parameter/read_input_exx.cpp
   ../module_parameter/read_input_rpa.cpp
   ../module_parameter/read_input_dftu.cpp
@@ -52,6 +55,7 @@ add_library(
   ../module_parameter/read_input_out_mat_hs.cpp
   ../module_parameter/read_input_out_mat_core.cpp
   ../module_parameter/read_input_out_misc.cpp
+  ../module_parameter/read_input_out_bands_wfc.cpp
   ../module_parameter/read_input_out_rpa.cpp
   ../module_parameter/read_input.cpp
   ../module_parameter/read_input_tool.cpp
