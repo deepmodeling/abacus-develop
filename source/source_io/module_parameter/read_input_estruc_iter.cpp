@@ -139,7 +139,7 @@ void ReadInput::item_elec_stru_iter()
         item.annotation = "number of old iterations used for oscillation detection, for Spin-Constrained DFT";
         item.category = "Electronic structure";
         item.type = "Integer";
-        item.description = "To determine the number of old iterations to judge oscillation, it occured, more accurate lambda with DeltaSpin method would be calculated, only for PW base.";
+        item.description = "The number of previous iterations used to detect oscillation. When oscillation is detected, a more accurate lambda is computed with the DeltaSpin method. Only for PW base.";
         item.default_value = "5";
         item.unit = "";
         read_sync_int(input.sc_os_ndim);

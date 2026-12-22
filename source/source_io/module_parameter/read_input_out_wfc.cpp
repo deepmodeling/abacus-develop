@@ -53,7 +53,7 @@ void ReadInput::item_output_wfc()
         item.annotation = "output density matrix DM(R) in csr or npz format";
         item.category = "Output information";
         item.type = R"(Integer \[Integer\](optional))";
-        item.description = R"(Controls whether the density matrix with Bravias lattice vector R index is written to files in the folder OUT.${suffix}. The first value selects the output format:
+        item.description = R"(Controls whether the density matrix with Bravais lattice vector R index is written to files in the folder OUT.${suffix}. The first value selects the output format:
 * 0: do not write DM(R);
 * 1: write the sparse matrix in the csr text format; the optional second integer sets the text precision (default 8);
 * 2: write the dense matrix in the npz format (requires a build with -DENABLE_CNPY=1); no precision is applied.

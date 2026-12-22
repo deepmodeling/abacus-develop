@@ -15,7 +15,7 @@ void ReadInput::item_sys_cell()
         item.annotation = "the name of lattice name";
         item.category = "System variables";
         item.type = "String";
-        item.description = R"(Specifies the type of Bravias lattice. When set to none, the three lattice vectors are supplied explicitly in STRU file.
+        item.description = R"(Specifies the type of Bravais lattice. When set to none, the three lattice vectors are supplied explicitly in STRU file.
 
 Available options are:
 * none: free structure
