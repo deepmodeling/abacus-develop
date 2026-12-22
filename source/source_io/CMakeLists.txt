@@ -153,6 +153,7 @@ add_library(
   module_parameter/read_inp_out_basic.cpp
   module_parameter/read_inp_out_wfc.cpp
   module_parameter/read_inp_out_band.cpp
+  module_parameter/read_inp_out_mat_hs.cpp
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
   module_parameter/input_default.cpp
