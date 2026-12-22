@@ -149,6 +149,7 @@ add_library(
   module_parameter/read_input_bse.cpp
   module_parameter/read_input_dfpt.cpp
   module_parameter/read_input_deepks.cpp
+  module_parameter/read_input_deepks_bessel.cpp
   module_parameter/read_input_model.cpp
   module_parameter/read_input_vdw.cpp
   module_parameter/read_input_sccs.cpp

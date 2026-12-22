@@ -198,6 +198,8 @@ class ReadInput
     void item_sdft();
     // items for deepks
     void item_deepks();
+    // items for the spherical Bessel descriptor, called by item_deepks()
+    void item_deepks_bessel();
     // items for real time tddft
     void item_rt_tddft();
     void add_td_real_item(Input_Item& item, std::vector<double> Input_para::*field,
