@@ -124,6 +124,7 @@ endif()
 add_library(
   io_input OBJECT
   module_parameter/read_input_sys.cpp
+  module_parameter/read_input_symmetry.cpp
   module_parameter/read_input_sys_grid.cpp
   module_parameter/read_input_sys_init.cpp
   module_parameter/read_input_sys_cell.cpp
@@ -149,6 +150,7 @@ add_library(
   module_parameter/read_input_bse.cpp
   module_parameter/read_input_dfpt.cpp
   module_parameter/read_input_deepks.cpp
+  module_parameter/read_input_deepks_pair.cpp
   module_parameter/read_input_deepks_bessel.cpp
   module_parameter/read_input_model.cpp
   module_parameter/read_input_vdw.cpp
@@ -159,6 +161,7 @@ add_library(
   module_parameter/read_input_cond.cpp
   module_parameter/read_input_wannier.cpp
   module_parameter/read_input_exx.cpp
+  module_parameter/read_input_exx_advanced.cpp
   module_parameter/read_input_rpa.cpp
   module_parameter/read_input_dftu.cpp
   # DFT+U owns these checks; INPUT and documentation need them even without LCAO.

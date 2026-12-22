@@ -167,6 +167,8 @@ class ReadInput
     void item_system();
     // system items for the k-point and FFT grids
     void item_sys_grid();
+    // system items for lattice symmetry, called by item_system()
+    void item_symmetry();
     // system items for initial wavefunction / charge / velocity
     void item_sys_init();
     // system items for the cell geometry and file paths
@@ -200,6 +202,8 @@ class ReadInput
     void item_deepks();
     // items for the spherical Bessel descriptor, called by item_deepks()
     void item_deepks_bessel();
+    // items for the DeePKS pair training, called by item_deepks()
+    void item_deepks_pair();
     // items for real time tddft
     void item_rt_tddft();
     void add_td_real_item(Input_Item& item, std::vector<double> Input_para::*field,
@@ -245,6 +249,9 @@ class ReadInput
     void item_sccs();
     // items for exx
     void item_exx();
+    // items for the advanced / specialized EXX thresholds and auxiliary-basis
+    // controls, called by item_exx()
+    void item_exx_advanced();
     // items for the RPA correlation energy, called by item_exx()
     void item_rpa();
     // items for dft+u
