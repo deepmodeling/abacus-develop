@@ -149,6 +149,7 @@ add_library(
   module_parameter/read_input_dfpt.cpp
   module_parameter/read_input_deepks.cpp
   module_parameter/read_input_model.cpp
+  module_parameter/read_input_vdw.cpp
   module_parameter/read_input_sccs.cpp
   module_parameter/read_input_sccs_check.cpp
   module_parameter/read_input_postproc.cpp
