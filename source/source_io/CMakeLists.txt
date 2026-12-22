@@ -125,6 +125,7 @@ add_library(
   io_input OBJECT
   module_parameter/read_inp_sys.cpp
   module_parameter/read_inp_estruc.cpp
+  module_parameter/read_inp_estruc_basis.cpp
   module_parameter/read_inp_relax.cpp
   module_parameter/read_input_item_md.cpp
   module_parameter/read_inp_ofdft.cpp

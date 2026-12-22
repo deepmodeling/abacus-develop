@@ -163,6 +163,9 @@ class ReadInput
     void item_system();
     // items for electronic structure
     void item_elec_stru();
+    // electronic structure items, split by parameter domain.
+    // item_elec_stru() calls them in the order documented there.
+    void item_elec_stru_basis();
     // items for lcao
     void item_lcao();
     // items for relax
