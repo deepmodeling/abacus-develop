@@ -285,7 +285,6 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
         item.type = "Integer";
         item.description = "Maximum number of electronic self-consistency iterations per real-time propagation interval in PW and LCAO calculations. This parameter is independent of `scf_nmax`.";
         item.default_value = "100";
-        item.unit = "";
         item.set_availability("esolver_type==tddft");
         read_sync_int(input.td_scf_nmax);
         this->add_item(item);
@@ -459,7 +458,6 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         read_sync_int(input.estep_per_md);
         this->add_item(item);
     }
-    // real time TDDFT
     {
         Input_Item item("td_dt");
         item.domain.set_rule("value>0");
@@ -530,9 +528,15 @@ For a nonorthogonal LCAO basis:
 * `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly. See `td_moving_gauge` for optional moving-basis corrections in molecular dynamics.
 
 [NOTE] PW supports methods `0` and `2` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
-        item.default_value = "0";
-        item.unit = "";
+        item.default_value = "3 for LCAO on CPU, 0 otherwise";
         item.set_availability("esolver_type==tddft");
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            const Input_para& inp = para.inp;
+            if (!item.is_read() && inp.esolver_type == "tddft" && inp.basis_type == "lcao" && inp.device == "cpu")
+            {
+                para.input.propagator = 3;
+            }
+        };
         read_sync_int(input.propagator);
         this->add_item(item);
     }
@@ -681,7 +685,6 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `2`: Hybrid gauge, available only for LCAO. See J. Chem. Theory Comput. 2025, 21, 3335-3341 for more information.
 * `3`: Three-dimensionally periodic Gaussian dipoles, available for PW and LCAO. Supply one Cartesian position triplet and one width per `td_ttype` entry. `td_dipole_moment` supplies the signed moment in e*Bohr for each component along `td_vext_dire`.)";
         item.default_value = "0";
-        item.unit = "";
         read_sync_int(input.td_stype);
         this->add_item(item);
     }
@@ -751,7 +754,6 @@ The formulas below omit the component index $s$. An ordinary frequency $f$ gives
 
 For an electric field with supersine shape, the analytic vector potential along the selected direction is $A(t)=-E_0g(t)\sin\theta/\omega$ in Hartree atomic units, with $E=-\partial A/\partial t$.)";
         item.default_value = "0";
-        item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.td_ttype);
         };
@@ -767,7 +769,6 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.type = "Integer";
         item.description = R"(First active electronic-step index of the analytic electric-field or dipole-source waveforms. Index $n$ corresponds to time $n\Delta t$, where $\Delta t=\mathtt{td\_dt}$. The interval from `td_tstart` through `td_tend` includes both endpoints. In velocity and hybrid gauges, each active index $n$ selects the integration interval $[n\Delta t,(n+1)\Delta t]$; its result is used at the next endpoint. Applies when `init_vecpot=False`.)";
         item.default_value = "1";
-        item.unit = "";
         read_sync_int(input.td_tstart);
         this->add_item(item);
     }
@@ -779,7 +780,6 @@ For an electric field with supersine shape, the analytic vector potential along 
         item.type = "Integer";
         item.description = R"(Last active electronic-step index of the analytic electric-field or dipole-source waveforms, using the time convention defined by `td_tstart`. The interval includes both endpoints. In velocity and hybrid gauges, the last selected integration interval is $[\mathtt{td\_tend}\Delta t,(\mathtt{td\_tend}+1)\Delta t]$. Applies when `init_vecpot=False`.)";
         item.default_value = "1000";
-        item.unit = "";
         read_sync_int(input.td_tend);
         this->add_item(item);
     }

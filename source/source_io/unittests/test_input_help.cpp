@@ -48,6 +48,8 @@ TEST_F(ParameterHelpTest, GetMetadataKnownParameter) {
 }
 
 TEST_F(ParameterHelpTest, MovingGaugeModes) {
+    const ModuleIO::ParameterMetadata propagator = ModuleIO::ParameterHelp::get_metadata("td_propagator");
+    EXPECT_EQ(propagator.default_value, "3 for LCAO on CPU, 0 otherwise");
     const ModuleIO::ParameterMetadata meta = ModuleIO::ParameterHelp::get_metadata("td_moving_gauge");
     EXPECT_EQ(meta.type, "Integer");
     EXPECT_EQ(meta.default_value, "0");
