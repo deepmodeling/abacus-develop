@@ -110,19 +110,15 @@ std::vector<std::complex<double>> TDOrbOps<T, Device>::cal_eij(
     const int nband = current.get_nbands();
     const int ld = current.get_nbasis();
     const int npw = current.get_ngk(ik);
-    const int dim = npol_ == 2 ? ld : npw;
     prepare_buffers(nband, ld);
     op.update_k(ik);
     current.fix_k(ik);
     const OrbLayout layout{ld, npw, npol_, nband};
     const T *psi = clean_orbs<T, Device>(current.get_pointer(), layout, &clean_);
     T *hpsi = hpsi_.template data<T>();
-    op.hpsi(psi, hpsi, ld, nband);
-    if (npol_ == 2)
-    {
-        zero_pad<T, Device>(hpsi, layout);
-    }
-    std::vector<std::complex<double>> result = algebra_.cross(ld, dim, nband, nband, psi, hpsi);
+    const ct::Tensor energy = orbital_hmat(op, layout, algebra_, psi, hpsi);
+    const std::complex<double> *values = energy.data<std::complex<double>>();
+    std::vector<std::complex<double>> result(values, values + energy.NumElements());
     ModuleBase::timer::end("TDOrbOps", "cal_eij");
     return result;
 }

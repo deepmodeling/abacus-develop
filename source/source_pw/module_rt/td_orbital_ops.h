@@ -2,7 +2,9 @@
 #define HSOLVER_TD_ORBITAL_OPS_H
 #include "source_base/matrix.h"
 #include "source_hsolver/hs_operator.h"
+#include "source_hsolver/module_linalg/linear_algebra.h"
 #include "source_hsolver/module_linalg/linear_workspace.h"
+#include "source_hsolver/module_linalg/orb_buffer.h"
 #include "source_hsolver/module_linalg/orthonormal.h"
 #include "source_psi/psi.h"
 
@@ -10,6 +12,24 @@
 
 namespace hsolver
 {
+//! Compute the energy matrix of clean orbitals and retain H psi for projections and rotations.
+template <typename T, typename Device>
+ct::Tensor orbital_hmat(
+    const HSOperator<T, Device> &op,
+    const OrbLayout &layout,
+    LinearAlgebra<T, Device> &algebra,
+    const T *psi,
+    T *hpsi)
+{
+    op.hpsi(psi, hpsi, layout.ld, layout.bands);
+    if (layout.npol == 2)
+    {
+        zero_pad<T, Device>(hpsi, layout);
+    }
+    const int dim = layout.npol == 2 ? layout.ld : layout.npw;
+    return algebra.cross_tensor(layout.ld, dim, layout.bands, layout.bands, psi, hpsi);
+}
+
 /** @brief Independent orthogonality maxima over accepted trial iterations and local k points. */
 struct TDOrthStats
 {

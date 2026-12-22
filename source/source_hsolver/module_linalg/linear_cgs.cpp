@@ -1,26 +1,22 @@
 #include "source_hsolver/module_linalg/linear_cgs.h"
+#include "source_base/timer.h"
 
 #include <numeric>
 
 namespace hsolver
 {
 template <typename T, typename Device>
-LinearCGS<T, Device>::LinearCGS(const double tolerance, const diag_comm_info& comm) : tolerance_(tolerance), work_(comm, 9)
+LinearCGS<T, Device>::LinearCGS(const double tolerance, const diag_comm_info &comm)
+    : tolerance_(tolerance), work_(comm, 9)
 {
 }
 
 template <typename T, typename Device>
 void LinearCGS<T, Device>::retire_converged()
 {
-    work_.dot_pair(ld_,
-                   dim_,
-                   active_,
-                   work_.data(residual_slot),
-                   work_.data(residual_slot),
-                   work_.data(shadow_slot),
-                   work_.data(residual_slot),
-                   norm_.data(),
-                   rho_.data());
+    work_.dot_pair(
+        ld_, dim_, active_, work_.data(residual_slot), work_.data(residual_slot), work_.data(shadow_slot),
+        work_.data(residual_slot), norm_.data(), rho_.data());
     swaps_.clear();
     for (int band = active_ - 1; band >= 0; --band)
     {
@@ -37,52 +33,54 @@ void LinearCGS<T, Device>::retire_converged()
             std::swap(rho_[band], rho_[last]);
             std::swap(rho_prev_[band], rho_prev_[last]);
             std::swap(threshold_[band], threshold_[last]);
-            std::swap(original_[band], original_[last]);
+            std::swap(initial_col_idx_[band], initial_col_idx_[last]);
         }
     }
     work_.swap_columns(ld_, dim_, swaps_);
 }
 
 template <typename T, typename Device>
-bool LinearCGS<T, Device>::iterate(const LinearOperator<T, Device>& op,
-                                   const LinearOperator<T, Device>& preconditioner,
-                                   const bool first_iteration,
-                                   LinearSolveResult* result)
+bool LinearCGS<T, Device>::iterate(
+    const LinearOperator<T, Device> &op,
+    const LinearOperator<T, Device> &preconditioner,
+    const bool first_iteration,
+    LinearSolveResult *result)
 {
-    T* r = work_.data(residual_slot);
-    T* shadow = work_.data(shadow_slot);
-    T* p = work_.data(direction_slot);
-    T* q = work_.data(q_slot);
-    T* u = work_.data(u_slot);
-    T* v = work_.data(image_slot);
-    T* scratch = work_.data(scratch_slot);
-    T* direction = work_.data(update_slot);
-    T* solution = work_.data(solution_slot);
+    T *r = work_.data(residual_slot);
+    T *shadow = work_.data(shadow_slot);
+    T *p = work_.data(direction_slot);
+    T *q = work_.data(q_slot);
+    T *u = work_.data(u_slot);
+    T *v = work_.data(image_slot);
+    T *scratch = work_.data(scratch_slot);
+    T *direction = work_.data(update_slot);
+    T *solution = work_.data(solution_slot);
     const bool identity = preconditioner.is_identity();
     for (int band = 0; band < active_; ++band)
     {
         if (linear_bad_divisor(rho_[band]) || linear_bad_divisor(rho_prev_[band]))
         {
             result->status = LinearSolveStatus::breakdown;
-            result->failed_band = original_[band];
+            result->failed_band = initial_col_idx_[band];
             return false;
         }
         beta_[band] = first_iteration ? T(0) : rho_[band] / rho_prev_[band];
     }
     work_.cgs_direction(ld_, dim_, active_, p, u, r, q, beta_.data());
+    const int *initial_col_idx = initial_col_idx_.data();
     if (!identity)
     {
-        preconditioner.apply(p, scratch, ld_, active_);
+        preconditioner.apply(p, scratch, ld_, active_, initial_col_idx);
     }
-    const T* preconditioned_direction = identity ? p : scratch;
-    work_.apply(op, preconditioned_direction, v, ld_, active_);
+    const T *preconditioned_direction = identity ? p : scratch;
+    work_.apply(op, preconditioned_direction, v, ld_, active_, initial_col_idx);
     work_.dot(ld_, dim_, active_, shadow, v, denominator_.data());
     for (int band = 0; band < active_; ++band)
     {
         if (linear_bad_divisor(denominator_[band]))
         {
             result->status = LinearSolveStatus::breakdown;
-            result->failed_band = original_[band];
+            result->failed_band = initial_col_idx_[band];
             return false;
         }
         alpha_[band] = rho_[band] / denominator_[band];
@@ -90,27 +88,28 @@ bool LinearCGS<T, Device>::iterate(const LinearOperator<T, Device>& op,
     work_.cgs_alpha(ld_, dim_, active_, q, direction, u, v, alpha_.data());
     if (!identity)
     {
-        preconditioner.apply(direction, scratch, ld_, active_);
+        preconditioner.apply(direction, scratch, ld_, active_, initial_col_idx);
     }
-    const T* update = identity ? direction : scratch;
-    work_.apply(op, update, v, ld_, active_);
+    const T *update = identity ? direction : scratch;
+    work_.apply(op, update, v, ld_, active_, initial_col_idx);
     work_.cgs_finish(ld_, dim_, active_, solution, r, update, v);
     rho_prev_ = rho_;
     return true;
 }
 
 template <typename T, typename Device>
-LinearSolveResult LinearCGS<T, Device>::solve(const LinearOperator<T, Device>& op,
-                                              const LinearOperator<T, Device>& preconditioner,
-                                              int ld,
-                                              int nband,
-                                              int dim,
-                                              T* x,
-                                              const T* b,
-                                              const T* initial_residual,
-                                              const int max_iterations)
+LinearSolveResult LinearCGS<T, Device>::solve(
+    const LinearOperator<T, Device> &op,
+    const LinearOperator<T, Device> &preconditioner,
+    int ld,
+    int nband,
+    int dim,
+    T *x,
+    const T *b,
+    const T *initial_residual,
+    const int max_iterations)
 {
-    const LinearSolveTimer timer("LinearCGS");
+    ModuleBase::timer::Scope timer("LinearCGS", "solve");
     work_.prepare(ld, dim, nband, x, b, tolerance_, max_iterations);
     work_.reset_statistics();
     ld_ = ld;
@@ -122,7 +121,7 @@ LinearSolveResult LinearCGS<T, Device>::solve(const LinearOperator<T, Device>& o
     denominator_.resize(nband);
     norm_.resize(nband);
     threshold_.resize(nband);
-    original_.resize(nband);
+    initial_col_idx_.resize(nband);
     work_.dot(ld, dim, nband, b, b, norm_.data());
     for (int band = 0; band < nband; ++band)
     {
@@ -136,7 +135,7 @@ LinearSolveResult LinearCGS<T, Device>::solve(const LinearOperator<T, Device>& o
         work_.clear();
         active_ = nband;
         threshold_ = original_threshold;
-        std::iota(original_.begin(), original_.end(), 0);
+        std::iota(initial_col_idx_.begin(), initial_col_idx_.end(), 0);
         rho_prev_.assign(nband, T(1));
         work_.copy(ld, dim, nband, x, work_.data(solution_slot));
         if (initial_residual && result.restarts == 0)
@@ -164,18 +163,18 @@ LinearSolveResult LinearCGS<T, Device>::solve(const LinearOperator<T, Device>& o
                 retire_converged();
             }
         }
-        catch (const LinearPreconditionerError&)
+        catch (const LinearPreconditionerError &)
         {
             result.status = LinearSolveStatus::preconditioner_failure;
         }
-        work_.restore(ld, dim, nband, original_, work_.data(solution_slot), x);
+        work_.restore(ld, dim, nband, initial_col_idx_, work_.data(solution_slot), x);
         if (active_ == 0)
         {
             result.status = LinearSolveStatus::residual_mismatch;
         }
         work_.verify(op, ld, dim, nband, x, b, original_threshold, work_.data(residual_slot), &result);
-        if (result.status != LinearSolveStatus::residual_mismatch || result.iterations >= max_iterations || result.iterations == cycle_start
-            || !std::isfinite(result.max_residual))
+        if (result.status != LinearSolveStatus::residual_mismatch || result.iterations >= max_iterations ||
+            result.iterations == cycle_start || !std::isfinite(result.max_residual))
         {
             return result;
         }
