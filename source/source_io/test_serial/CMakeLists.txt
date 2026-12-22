@@ -52,6 +52,7 @@ add_library(
   ../module_parameter/read_input_out_mat_hs.cpp
   ../module_parameter/read_input_out_mat_core.cpp
   ../module_parameter/read_input_out_misc.cpp
+  ../module_parameter/read_input_out_rpa.cpp
   ../module_parameter/read_input.cpp
   ../module_parameter/read_input_tool.cpp
   ../module_parameter/read_input_normalize.cpp

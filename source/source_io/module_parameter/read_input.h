@@ -226,6 +226,8 @@ class ReadInput
     void item_output_mat_hs();
     void item_output_mat_core();
     void item_output_misc();
+    // items for RPA-related outputs, called by item_output_misc()
+    void item_output_rpa();
     // items for postprocess
     void item_postprocess();
     // items for some models
