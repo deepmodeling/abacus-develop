@@ -169,8 +169,7 @@ class ReadInput
     void item_elec_stru_occ();
     void item_elec_stru_mix();
     void item_elec_stru_iter();
-    // items for lcao
-    void item_lcao();
+    void item_elec_stru_lcao();
     // items for relax
     void item_relax();
     // items for md
