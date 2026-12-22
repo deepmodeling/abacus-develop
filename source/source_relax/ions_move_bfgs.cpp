@@ -9,7 +9,7 @@
 //============= MAP OF BFGS ===========================
 // (1) start() -> BFGS_Basic::check_converged()
 // -> restart_bfgs() -> bfgs_routine() -> save_bfgs()
-// (2) restart_bfgs -> restore full displacement or reset_hessian()
+// (2) restart_bfgs -> check_move() -> reset_hessian()
 // (3) bfgs_routine -> new_step() or interpolation
 //============= MAP OF BFGS ===========================
 
@@ -116,12 +116,12 @@ void Ions_Move_BFGS::restart_bfgs(
 
     if (this->save_flag)
     {
-        // pos and pos_p remain unwrapped Cartesian coordinates in Bohr.
-        // Keep the complete displacement for interpolation and Wolfe checks.
+        // (1) calculate the old trust radius
         trust_radius_old = 0.0;
         for (int i = 0; i < dim; i++)
         {
-            this->move_p[i] = pos[i] - pos_p[i];
+            // be careful! now the pos is *lat0 (Bohr)!!
+            // bug(periodic boundary) trust_radius_old += (pos[i] - pos_p[i])*(pos[i] - pos_p[i]);
             trust_radius_old += this->move_p[i] * this->move_p[i];
         }
         trust_radius_old = sqrt(trust_radius_old);
@@ -129,6 +129,17 @@ void Ions_Move_BFGS::restart_bfgs(
         if (test_relax_method)
         {
             ModuleBase::GlobalFunc::OUT(ofs, "trust_radius_old (bohr)", trust_radius_old);
+        }
+
+        // (2)
+        // normalize previous move, used in the case
+        // calculate the previous movement of atoms. why I don't save it ??????????
+        for (int i = 0; i < dim; i++)
+        {
+            // mohan add 2010-07-26.
+            // there must be one of the two has the correct sign and value.
+            this->move_p[i] = this->check_move(lat0, pos[i], pos_p[i]) / trust_radius_old;
+            // std::cout << " " << std::setw(20) << move_p[i] << std::setw(20) << dpmin << std::endl;
         }
     }
     else
@@ -240,9 +251,7 @@ void Ions_Move_BFGS::bfgs_routine(
                 this->move[i] = -grad[i];
             }
 
-            double norm_move = dot_func(move.data(), move.data(), dim);
-            norm_move = std::sqrt(norm_move);
-            trust_radius = std::min(relax_bfgs_init, norm_move);
+            trust_radius = relax_bfgs_rmin;
             tr_min_hit = true;
         }
         else if (trust_radius >= relax_bfgs_rmin)

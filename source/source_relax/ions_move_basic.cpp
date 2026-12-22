@@ -35,7 +35,7 @@ void Ions_Move_Basic::setup_gradient(
     // (1) init gradient
     // the unit of pos: Bohr.
     // the unit of force: Ry/Bohr.
-    // the unit of gradient: Ry/Bohr.
+    // the unit of gradient:
     int iat = 0;
     for (int it = 0; it < ucell.ntype; it++)
     {
@@ -47,7 +47,7 @@ void Ions_Move_Basic::setup_gradient(
                 pos[3 * iat + ik] = atom->tau[ia][ik] * ucell.lat0;
                 if (atom->mbl[ia][ik])
                 {
-                    grad[3 * iat + ik] = -force(iat, ik);
+                    grad[3 * iat + ik] = -force(iat, ik) * ucell.lat0;
                 }
             }
             ++iat;
@@ -143,6 +143,7 @@ bool Ions_Move_Basic::check_converged(
             Ions_Move_Basic::largest_grad = std::abs(grad[i]);
         }
     }
+    Ions_Move_Basic::largest_grad /= ucell.lat0;
 
     if (test_relax_method)
     {
