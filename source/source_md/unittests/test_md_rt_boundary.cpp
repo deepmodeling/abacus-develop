@@ -42,7 +42,7 @@ class MdRtBoundaryTest : public rt_test::BoundaryTest
             }
         }
         real_space.allocate(nullptr, true);
-        std::map<ModuleBase::Vector3<int>, Complex> phases;
+        module_rt::HybridPhaseMap phases;
         for (int index = 0; index < real_space.size_atom_pairs(); ++index)
         {
             hamilt::AtomPair<Complex> &pair = real_space.get_atom_pair(index);
@@ -199,7 +199,7 @@ TEST(TdFoldingTest, BlochAndHybridPhases)
     {
         const double field_angle = field * direct;
         const Complex field_exponent(0.0, field_angle);
-        const std::map<ModuleBase::Vector3<int>, Complex> phases = {{r, std::exp(field_exponent)}};
+        const module_rt::HybridPhaseMap phases = {{r, std::exp(field_exponent)}};
         Complex folded(0.0, 0.0);
         module_rt::folding_HR_td(hr, &folded, k, phases, 1, 1);
         const double angle = ModuleBase::TWO_PI * (k * direct) + field_angle;

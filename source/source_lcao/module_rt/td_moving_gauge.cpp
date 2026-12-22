@@ -21,7 +21,7 @@ void fold_derivative(const hamilt::HContainer<double> &derivative,
                      std::complex<double> *output,
                      const ModuleBase::Vector3<double> &kvec_d,
                      const int ld,
-                     const TD_MovingGauge::HybridPhaseMap *hybrid)
+                     const HybridPhaseMap *hybrid)
 {
     if (hybrid != nullptr)
     {

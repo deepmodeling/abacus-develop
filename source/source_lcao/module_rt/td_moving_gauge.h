@@ -6,11 +6,11 @@
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/vector3.h"
 #include "source_cell/unitcell.h"
+#include "td_folding.h"
 #include "td_overlap_derivatives.h"
 
 #include <array>
 #include <complex>
-#include <map>
 #include <vector>
 
 namespace module_rt
@@ -20,9 +20,6 @@ class TD_MovingGauge
 {
   public:
     explicit TD_MovingGauge(const TD_OverlapDerivatives &derivatives) : derivatives_(derivatives) {}
-
-    /// Borrow the precomputed translation phases; nullptr selects ordinary Bloch folding.
-    using HybridPhaseMap = std::map<ModuleBase::Vector3<int>, std::complex<double>>;
 
     /// Refresh the column ownership map. Return the optional C-force output
     /// for the shared integral pass, releasing any previous contractions.

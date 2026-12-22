@@ -64,14 +64,14 @@ void TD_info::update_field()
     // update hybrid gauge phase
     if (field_manager_.gauge() == 2)
     {
-        for (const std::pair<const ModuleBase::Vector3<int>, std::complex<double>>& phase_pair: phase_hybrid)
+        for (module_rt::HybridPhaseMap::value_type& phase_pair : phase_hybrid)
         {
             const ModuleBase::Vector3<int>& r_index = phase_pair.first;
             ModuleBase::Vector3<double> dR = double(r_index.x) * a1 + double(r_index.y) * a2 + double(r_index.z) * a3;
             const double arg_td = endpoint_A() * dR * lat0;
             double sinp, cosp;
             ModuleBase::libm::sincos(arg_td, &sinp, &cosp);
-            phase_hybrid[r_index] = std::complex<double>(cosp, sinp);
+            phase_pair.second = std::complex<double>(cosp, sinp);
         }
     }
 }

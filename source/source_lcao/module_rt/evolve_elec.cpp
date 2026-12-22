@@ -93,8 +93,7 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
             const bool use_td_moving_gauge = td_mg != nullptr;
             if (use_td_moving_gauge)
             {
-                const TD_MovingGauge::HybridPhaseMap* hybrid
-                    = td_info.field().gauge() == 2 ? &td_info.get_phase_hybrid() : nullptr;
+                const HybridPhaseMap* hybrid = td_info.hybrid_phase_ptr();
                 td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), matrix_layout.size(), matrix_layout.nrloc(), hybrid);
             }
 

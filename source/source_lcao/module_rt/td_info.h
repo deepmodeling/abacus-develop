@@ -6,6 +6,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_lcao/module_op/pos_op_mat.h"
 #include "source_lcao/module_ri/abfs_vector3_order.h"
+#include "td_folding.h"
 #include "td_overlap_derivatives.h"
 
 #include <map>
@@ -70,9 +71,15 @@ class TD_info
     template <typename TR>
     void initialize_phase_hybrid(const UnitCell& ucell, const hamilt::HContainer<TR>* hR);
 
-    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& get_phase_hybrid() const
+    const module_rt::HybridPhaseMap& get_phase_hybrid() const
     {
         return this->phase_hybrid;
+    }
+
+    /// Optional phase table for kernels supporting both ordinary and hybrid folding.
+    const module_rt::HybridPhaseMap* hybrid_phase_ptr() const
+    {
+        return field_manager_.gauge() == 2 ? &phase_hybrid : nullptr;
     }
 
     /// Read the same ket gradients as the propagator and the BB force.
@@ -107,7 +114,7 @@ class TD_info
     double lat0;
 
     /// @brief store time-dependent phase for hybrid gauge
-    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase_hybrid;
+    module_rt::HybridPhaseMap phase_hybrid;
 
     /// @brief destory HSR data stored
     void destroy_HS_R_td_sparse();

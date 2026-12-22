@@ -154,7 +154,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     derivatives.build(periodic, cell, basis, layout, integrator, output);
     const Vector a(0.2, 0, 0);
     const Complex phase = std::polar(1.0, a.x * cell.a1.x);
-    const std::map<ModuleBase::Vector3<int>, Complex> phases = {{image, phase}};
+    const module_rt::HybridPhaseMap phases = {{image, phase}};
     const Vector k(0.25, 0, 0);
     std::vector<Complex> p(layout.size());
     gauge.get_P_k(&cell, k, p.data(), p.size(), layout.nrloc(), &phases);
@@ -185,7 +185,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     {
         const double angle = potential.x * cell.a1.x * cell.lat0;
         const Complex shift = std::polar(1.0, angle);
-        const std::map<ModuleBase::Vector3<int>, Complex> translations = {{image, shift}, {reverse, std::conj(shift)}};
+        const module_rt::HybridPhaseMap translations = {{image, shift}, {reverse, std::conj(shift)}};
         // k is fractional, whereas A is Cartesian. The ordinary fold at k+A
         // must match the hybrid fold at k for the same S and DMK.
         const Vector shifted_k(force_k.x + angle / ModuleBase::TWO_PI, 0, 0);
