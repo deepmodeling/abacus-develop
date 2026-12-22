@@ -5,6 +5,7 @@ if(ENABLE_LIBRI)
   list(
     APPEND
     objects
+    rirs.cpp
     invmat_ri.cpp
     lri_cv_tools.cpp
     matrix_orbs11.cpp
