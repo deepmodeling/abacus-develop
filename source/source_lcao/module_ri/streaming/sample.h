@@ -6,16 +6,25 @@
 namespace rirs
 {
 template<class Basis>
-void evaluate(const Basis& basis, Point delta, double* out, int stride)
+void evaluate(const Basis& basis, Point delta, double* out, int stride,
+              Point* gradient=nullptr)
 {
     const double r = delta.norm();
     const int nl = basis.size();
     ModuleBase::matrix y(nl*nl,1);
-    ModuleBase::YlmReal::Ylm_Real(nl*nl,1,&delta,y);
+    ModuleBase::matrix dx,dy,dz;
+    if (gradient)
+    {
+        dx.create(nl*nl,1);
+        dy.create(nl*nl,1);
+        dz.create(nl*nl,1);
+        ModuleBase::YlmReal::grad_Ylm_Real(nl*nl,1,&delta,y,dx,dy,dz);
+    }
+    else ModuleBase::YlmReal::Ylm_Real(nl*nl,1,&delta,y);
     for (int l=0; l<nl; ++l)
         for (const auto& orbital : basis[l])
         {
-            double f = 0;
+            double f = 0,df=0;
             if (r < orbital.getRcut())
             {
                 const double h = orbital.getDruniform();
@@ -25,8 +34,16 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride)
                 const auto d = orbital.getDpsiuniform()+j;
                 f = (1-t)*(1-t)*((1+2*t)*a[0]+h*t*d[0])
                     + t*t*((3-2*t)*a[1]+h*(t-1)*d[1]);
+                df=6*t*(1-t)*(a[1]-a[0])/h+(1-t)*(1-3*t)*d[0]+t*(3*t-2)*d[1];
             }
-            for (int k=0; k<2*l+1; ++k, out+=stride) *out += f*y(l*l+k,0);
+            for (int k=0; k<2*l+1; ++k, out+=stride)
+            {
+                int j=l*l+k;
+                if (gradient)
+                    *gradient+=(f*Point(dx(j,0),dy(j,0),dz(j,0))
+                              + (r>0 ? df*y(j,0)/r : 0.)*delta)*(*out);
+                else *out+=f*y(j,0);
+            }
         }
 }
 

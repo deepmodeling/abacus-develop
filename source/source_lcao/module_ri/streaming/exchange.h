@@ -3,6 +3,25 @@
 
 namespace rirs
 {
+// Gradient of sum_liq Y_li (Y C)_liq (VZ)_ql with respect to Y = X D.
+// Folded C includes the factor two from the two RI centers.
+inline void cross_gradient(GPU& gpu,Row& gradient,const Row& y,const Row& folded,
+                           const Row& vz,int n,int m,int first,int w,int p)
+{
+    Row cy=gpu.multiply(n,w*p,m,y,folded);
+    #pragma omp parallel for
+    for(int i=0;i<w;++i)
+        for(int q=0;q<p;++q)
+            for(int l=0;l<n;++l)
+            {
+                const int j=l+n*(first+i),k=l+n*(i+w*q);
+                gradient[j]+=cy[k]*vz[q+p*l];
+                cy[k]=y[j]*vz[q+p*l];
+            }
+    auto other=gpu.multiply(n,m,w*p,cy,folded,true);
+    for(size_t i=0;i<other.size();++i) gradient[i]+=other[i];
+}
+
 // X has n grid rows and m AO columns. Local stores a transposed row slice.
 inline Row exchange(GPU& gpu, const Row& x, const Row& local, const Row& k,
                     const Row& d, int m, int n, int width)

@@ -1,6 +1,6 @@
 #include "exx_lri_interface.h"
 #ifdef __CUDA
-#include "streaming/benchmark.h"
+#include "streaming/derivative.h"
 #endif
 #include "hybrid_image_domain.h"
 #include "source_base/formatter.h"
@@ -97,6 +97,28 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
     ModuleBase::TITLE("Exx_LRI_Interface","cal_exx_ions");
     if(!this->flag_finish.init)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
+#ifdef __CUDA
+    if (std::getenv("ABACUS_POLARON"))
+    {
+        if (!std::is_same<Tdata,double>::value || input.nspin>2 || input.symmetry!="-1" ||
+            this->exx_ptr->p_kv->get_nkstot_nospin()!=1 || this->exx_ptr->p_kv->kvec_d[0].norm()>1e-12 ||
+            this->exx_ptr->exx_objs.size()!=1)
+            throw std::invalid_argument("expected real Gamma EXX without symmetry");
+        if (!polaron) polaron=std::make_shared<rirs::Kernel>();
+        const std::string mode=std::getenv("ABACUS_POLARON");
+        if(mode!="bilateral" && mode!="dunlap") throw std::invalid_argument("unknown polaron mode");
+        polaron->dunlap=mode=="dunlap";
+        polaron->cell=&ucell;
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag) {
+            auto& ex=static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
+            std::map<int,std::map<TAC,RI::Tensor<double>>> empty;
+            rirs::benchmark(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
+                            *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
+                            empty,ex.mpi_comm,polaron.get());
+        });
+    }
+    else
+#endif
     this->exx_ptr->cal_exx_ions(ucell, input, write_cv);
     this->flag_finish.ions = true;
 }
@@ -111,6 +133,14 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
     if(!this->flag_finish.init || !this->flag_finish.ions)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 
+#ifdef __CUDA
+    if (polaron)
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag) {
+            auto& ex=static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
+            rirs::update(*polaron,Ds,ex);
+        });
+    else
+#endif
     this->exx_ptr->cal_exx_elec(Ds, ucell, pv, p_symrot);
     this->flag_finish.elec = true;
 }
@@ -141,6 +171,15 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_force(const int& nat)
     if(!this->flag_finish.elec)
         { throw std::runtime_error("Exx Hamiltonian unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 
+#ifdef __CUDA
+    if(polaron)
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag) {
+            auto& ex=static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
+            rirs::differentiate(*polaron,ex.exx_objs.begin()->second.cv,*polaron->cell,
+                ex.lcaos,*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),ex);
+        });
+    else
+#endif
     this->exx_ptr->cal_exx_force(nat);
     this->flag_finish.force = true;
 }
@@ -154,6 +193,10 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_stress(const double& omega, const doub
     if(!this->flag_finish.elec)
         { throw std::runtime_error("Exx Hamiltonian unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 
+#ifdef __CUDA
+    if(polaron) this->cal_exx_force(polaron->cell->nat);
+    else
+#endif
     this->exx_ptr->cal_exx_stress(omega, lat0);
     this->flag_finish.stress = true;
 }

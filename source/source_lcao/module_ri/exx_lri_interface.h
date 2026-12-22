@@ -12,6 +12,7 @@
 #include <memory>
 
 class LCAO_Matrix;
+namespace rirs { struct Kernel; }
 class Charge_Mixing;
 namespace elecstate
 {
@@ -209,6 +210,7 @@ public:
     void set_hybrid_step(size_t s) { hybrid_step_ = s; }
 
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
+    std::shared_ptr<rirs::Kernel> polaron;
 
 private:
 
