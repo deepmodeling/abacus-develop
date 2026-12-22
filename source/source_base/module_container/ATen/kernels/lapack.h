@@ -241,10 +241,10 @@ struct lapack_hegvd {
      *
      * @param n The order of the matrices Mat_A and Mat_B. n >= 0.
      * @param lda The leading dimension of the arrays Mat_A and Mat_B. lda >= max(1, n).
-     * @param Mat_A On entry, the Hermitian matrix A. On exit, it may be overwritten.
-     * @param Mat_B On entry, the Hermitian positive definite matrix B. On exit, it may be overwritten.
+     * @param Mat_A Hermitian matrix A, preserved unless eigen_vec aliases Mat_A.
+     * @param Mat_B Hermitian positive definite matrix B, preserved during the solve.
      * @param eigen_val Array to store the computed eigenvalues in ascending order.
-     * @param eigen_vec If not nullptr, array to store the computed eigenvectors.
+     * @param eigen_vec Output storage for the eigenvectors. May be Mat_A, but must be separate from Mat_B.
      *
      * @note
      * See LAPACK ZHEGVD or CHEGVD documentation for more details.

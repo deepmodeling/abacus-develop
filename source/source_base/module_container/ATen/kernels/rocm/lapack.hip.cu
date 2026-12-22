@@ -1,3 +1,4 @@
+#include <memory>
 #include <vector>
 #include <ATen/kernels/lapack.h>
 #include <base/third_party/lapack.h>
@@ -134,6 +135,14 @@ struct lapack_heevx<T, DEVICE_GPU> {
 template <typename T>
 struct lapack_hegvd<T, DEVICE_GPU> {
     using Real = typename GetTypeReal<T>::type;
+    struct HipDeleter
+    {
+        void operator()(void* ptr) const noexcept
+        {
+            hipFree(ptr);
+        }
+    };
+
     void operator()(
         const int dim,
         const int lda,
@@ -145,13 +154,24 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         const int itype = 1;
         const char jobz = 'V';
         const char uplo = 'U';
-        hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, Mat_A, lda, Mat_B, lda, eigen_val);
+        const size_t matrix_elements = static_cast<size_t>(dim) * lda;
+        const size_t matrix_bytes = sizeof(T) * matrix_elements;
+
+        // Davidson reuses the leading block of A when expanding the subspace.
         if (eigen_vec != Mat_A)
         {
-            const size_t matrix_elements = static_cast<size_t>(dim) * lda;
-            const size_t matrix_bytes = sizeof(T) * matrix_elements;
-            hipErrcheck(hipMemcpy(eigen_vec, Mat_A, matrix_bytes, hipMemcpyDeviceToDevice));
+            const hipError_t copy_a = hipMemcpy(eigen_vec, Mat_A, matrix_bytes, hipMemcpyDeviceToDevice);
+            hipErrcheck(copy_a);
         }
+
+        // hipSOLVER overwrites B during Cholesky factorization.
+        T* b_work = nullptr;
+        const hipError_t allocation = hipMalloc(&b_work, matrix_bytes);
+        hipErrcheck(allocation);
+        const std::unique_ptr<T, HipDeleter> b_backup(b_work);
+        const hipError_t copy_b = hipMemcpy(b_work, Mat_B, matrix_bytes, hipMemcpyDeviceToDevice);
+        hipErrcheck(copy_b);
+        hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, eigen_vec, lda, b_work, lda, eigen_val);
     }
 };
 

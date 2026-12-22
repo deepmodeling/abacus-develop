@@ -106,6 +106,8 @@ TYPED_TEST(HegvdOutputTest, ReturnedVectorsSatisfyGeneralizedProblem)
                     norm_b_squared += std::norm(saved_b);
                 }
             }
+            const std::vector<T> saved_a(a_data, a_end);
+            const std::vector<T> saved_b(b_data, b_end);
             Tensor a = host_a.to_device<Device>();
             Tensor b = host_b.to_device<Device>();
             Tensor eigenvalues(DataTypeToEnum<Real>::value, eigenvalue_shape);
@@ -120,6 +122,15 @@ TYPED_TEST(HegvdOutputTest, ReturnedVectorsSatisfyGeneralizedProblem)
             Real* eigenvalue_work = device_eigenvalues.data<Real>();
             lapack_hegvd<T, Device> solve;
             solve(n, lda, a_work, b_work, eigenvalue_work, output);
+            if (!alias)
+            {
+                const Tensor after_a = a.to_device<DEVICE_CPU>();
+                const T* actual_a = after_a.data<T>();
+                EXPECT_TRUE(std::equal(saved_a.begin(), saved_a.end(), actual_a)) << "hegvd modified A";
+            }
+            const Tensor after_b = b.to_device<DEVICE_CPU>();
+            const T* actual_b = after_b.data<T>();
+            EXPECT_TRUE(std::equal(saved_b.begin(), saved_b.end(), actual_b)) << "hegvd modified B";
             const Tensor returned = alias ? a.to_device<DEVICE_CPU>() : device_vectors.to_device<DEVICE_CPU>();
             const Tensor values = device_eigenvalues.to_device<DEVICE_CPU>();
             const T* v = returned.data<T>();
