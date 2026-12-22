@@ -72,11 +72,15 @@ void Exx_LRI<Tdata>::init(
     const char* opt=std::getenv("ABACUS_TRACK_B");
     if(use_gpu && opt && (std::string(opt)=="6" || std::string(opt)=="8"))
     {
-        if (!std::is_same<Tdata,double>::value || PARAM.inp.nspin!=1 ||
+        if (!std::is_same<Tdata,double>::value || PARAM.inp.nspin>2 ||
+            Parallel_Common::comm_size(mpi_comm_in)!=1 ||
             kv_in.get_nkstot_nospin()!=1 || kv_in.kvec_d[0].norm()>1e-12 ||
             PARAM.inp.dft_functional!="hse" || PARAM.inp.calculation!="scf" ||
-            PARAM.inp.cal_force || PARAM.inp.cal_stress || fabs(std::stod(PARAM.inp.exx_erfc_omega.at(0))-.11)>1e-10)
-            throw std::invalid_argument("Track B needs real Gamma nspin=1 HSE06 energy SCF");
+            ((PARAM.inp.cal_force || PARAM.inp.cal_stress) &&
+             (!std::getenv("DERIVATIVES") || PARAM.inp.nspin!=1 || !std::getenv("NORMALIZE") ||
+              !std::getenv("DOMAIN") || !(std::atof(std::getenv("DOMAIN"))>0))) ||
+            fabs(std::stod(PARAM.inp.exx_erfc_omega.at(0))-.11)>1e-10)
+            throw std::invalid_argument("Track B requires single-rank real Gamma HSE06 SCF with nspin=1/2. Derivatives require nspin=1, DERIVATIVES, NORMALIZE and positive DOMAIN.");
         track_b=s2::prepare(ucell,orb,mpi_comm_in,std::atoi(opt));
         ModuleBase::timer::end("Exx_LRI","init");
         return;
@@ -944,13 +948,17 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
 #ifdef __GPU_RI
     if constexpr(std::is_same<Tdata,double>::value){
         if(track_b){
-            s2::Blocks K;
-            Eexx=post_process_Eexx(s2::compute(*track_b,Ds.at(0),K));
-            const auto judges=RI_2D_Comm::get_2D_judge(ucell,pv.para_2d());
-            Hexxs.resize(1);
-            Hexxs[0]=RI::Communicate_Tensors_Map_Judge::comm_map2_first(
-                mpi_comm,std::move(K),std::get<0>(judges[0]),std::get<1>(judges[0]));
-            post_process_Hexx(Hexxs[0]);
+            const decltype(RI_2D_Comm::get_2D_judge(ucell,pv.para_2d())) judges=RI_2D_Comm::get_2D_judge(ucell,pv.para_2d());
+            Hexxs.resize(Ds.size());
+            double sum=0;
+            for(size_t is=0;is<Ds.size();++is){
+                s2::Blocks K;
+                sum+=s2::compute(*track_b,Ds.at(is),K);
+                Hexxs[is]=RI::Communicate_Tensors_Map_Judge::comm_map2_first(
+                    mpi_comm,std::move(K),std::get<0>(judges[is]),std::get<1>(judges[is]));
+                post_process_Hexx(Hexxs[is]);
+            }
+            Eexx=post_process_Eexx(sum);
             ModuleBase::timer::end("Exx_LRI","cal_exx_elec");
             return;
         }
@@ -1142,6 +1150,14 @@ void Exx_LRI<Tdata>::cal_exx_force(const int& nat)
     ModuleBase::timer::start("Exx_LRI", "cal_exx_force");
 
     this->force_exx.create(nat, Ndim);
+#ifdef __GPU_RI
+    if(track_b){
+        const std::vector<double>& f=s2::derivatives(*track_b,false);
+        for(int i=0;i<nat;i++) for(int j=0;j<3;j++) force_exx(i,j)=2*f[3*i+j];
+        ModuleBase::timer::end("Exx_LRI","cal_exx_force");
+        return;
+    }
+#endif
     const int& nspin = PARAM.inp.nspin;
     for(int is=0; is<nspin; ++is)
     {
@@ -1168,6 +1184,14 @@ void Exx_LRI<Tdata>::cal_exx_stress(const double& omega, const double& lat0)
     ModuleBase::timer::start("Exx_LRI", "cal_exx_stress");
 
     this->stress_exx.create(Ndim, Ndim);
+#ifdef __GPU_RI
+    if(track_b){
+        const std::vector<double>& v=s2::derivatives(*track_b,true);
+        for(int i=0;i<3;i++) for(int j=0;j<3;j++) stress_exx(i,j)=(v[3*i+j]+v[3*j+i])/omega;
+        ModuleBase::timer::end("Exx_LRI","cal_exx_stress");
+        return;
+    }
+#endif
     for(int is=0; is<PARAM.inp.nspin; ++is)
     {
         this->exx_lri.cal_stress({"","",std::to_string(is),"",""});
