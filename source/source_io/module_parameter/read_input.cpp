@@ -46,6 +46,8 @@ ReadInput::ReadInput(const int& rank)
     this->item_sdft();
     this->item_deepks();
     this->item_rt_tddft();
+    this->item_td_efield();
+    this->item_td_waveform();
     this->item_tdofdft();
     this->item_lr_tddft();
     this->item_bse();

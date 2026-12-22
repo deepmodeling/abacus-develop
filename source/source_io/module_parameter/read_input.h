@@ -192,6 +192,10 @@ class ReadInput
     void item_rt_tddft();
     void add_td_real_item(Input_Item& item, std::vector<double> Input_para::*field,
                           const char* default_value, const char* unit, const char* availability);
+    // items for the tddft analytic external field and periodic dipoles
+    void item_td_efield();
+    // items for the tddft analytic waveform shapes and time window
+    void item_td_waveform();
     // items for td-ofdft
     void item_tdofdft();
     // items for linear response tddft
