@@ -124,6 +124,7 @@ endif()
 add_library(
   io_input OBJECT
   module_parameter/read_input_sys.cpp
+  module_parameter/read_input_sys_grid.cpp
   module_parameter/read_input_estruc.cpp
   module_parameter/read_input_estruc_basis.cpp
   module_parameter/read_input_estruc_occ.cpp

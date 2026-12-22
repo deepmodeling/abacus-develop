@@ -39,6 +39,7 @@ ReadInput::ReadInput(const int& rank)
 
     // add items
     this->item_system();
+    this->item_sys_grid();
     this->item_elec_stru();
     this->item_relax();
     this->item_md();

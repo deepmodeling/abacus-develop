@@ -165,6 +165,8 @@ class ReadInput
     void set_globalv(const Input_para& inp, System_para& sys);
     // system items
     void item_system();
+    // system items for the k-point and FFT grids
+    void item_sys_grid();
     // items for electronic structure
     void item_elec_stru();
     // electronic structure items, split by parameter domain.
