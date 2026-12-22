@@ -235,6 +235,8 @@ class ReadInput
     void item_sccs();
     // items for exx
     void item_exx();
+    // items for the RPA correlation energy, called by item_exx()
+    void item_rpa();
     // items for dft+u
     void item_dftu();
     // items for other
