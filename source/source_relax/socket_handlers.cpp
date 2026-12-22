@@ -1,11 +1,8 @@
 #include "socket_handlers.h"
 
 #include "source_base/global_function.h"
-#include "source_base/parallel_common.h"
-#include "source_base/timer.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver.h"
-#include "source_estate/module_pot/elpot.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
@@ -26,22 +23,17 @@
 
 namespace SocketHandlers
 {
-using SocketUtils::address;
 using SocketUtils::all_ranks_converged;
 using SocketUtils::bcast_double_vector;
-using SocketUtils::bcast_header;
 using SocketUtils::bcast_int32;
-using SocketUtils::bcast_string;
 using SocketUtils::ComputedFrame;
 using SocketUtils::DriverState;
 using SocketUtils::fail_during_collective_stage;
 using SocketUtils::flatten_forces_hartree_per_bohr;
-using SocketUtils::ipi_cell_bohr_from_unitcell;
 using SocketUtils::is_root;
 using SocketUtils::kInverseAbsoluteTolerance;
 using SocketUtils::kInverseRelativeTolerance;
 using SocketUtils::kMaxCellCondition;
-using SocketUtils::kMaxInitBytes;
 using SocketUtils::kRyToHartree;
 using SocketUtils::kStressAbsoluteTolerance;
 using SocketUtils::kStressRelativeTolerance;
@@ -54,309 +46,6 @@ using SocketUtils::set_positions_from_ipi_bohr;
 using SocketUtils::throw_if_any_rank_failed;
 using SocketUtils::unchanged_cell_tolerance;
 using SocketUtils::vector_from_matrix9;
-
-namespace
-{
-void connect_on_root(IpiSocket &socket, std::ofstream &ofs_running)
-{
-    int io_failed = 0;
-    std::string io_message;
-    if (is_root())
-    {
-        try
-        {
-            const std::string endpoint = address();
-            ofs_running << " ABACUS socket driver connecting to i-PI endpoint " << endpoint << std::endl;
-            socket.connect(endpoint);
-        }
-        catch (const std::exception &exc)
-        {
-            io_failed = 1;
-            io_message = exc.what();
-        }
-    }
-    quit_if_root_failed(io_failed, io_message);
-}
-
-void log_peer_closed(std::ofstream &ofs_running)
-{
-    if (is_root())
-    {
-        ofs_running << " ABACUS socket driver exiting after peer closed connection" << std::endl;
-    }
-}
-} // namespace
-
-bool run_socket_driver(
-    ModuleESolver::ESolver *p_esolver,
-    UnitCell &ucell,
-    const Input_para &inp,
-    Parameter *parameters,
-    const System_para *system,
-    elecstate::ElectronicSlot *electronic_slot,
-    std::ofstream &ofs_running)
-{
-    ModuleBase::TITLE("Socket_Driver", "run_socket_driver");
-    ModuleBase::timer::start("Socket_Driver", "run_socket_driver");
-
-    if (p_esolver == nullptr)
-    {
-        ModuleBase::WARNING_QUIT("ABACUS socket", "socket driver requires a valid ESolver.");
-    }
-    IpiSocket socket;
-    DriverContext context;
-
-    try
-    {
-        connect_on_root(socket, ofs_running);
-
-        context.esolver = p_esolver;
-        context.ucell = &ucell;
-        context.inp = &inp;
-        context.parameters = parameters;
-        context.system = system;
-        context.electronic_slot = electronic_slot;
-        context.state = DriverState::NeedInit;
-        context.nat_return = ucell.nat;
-        context.reference_cell = ipi_cell_bohr_from_unitcell(ucell);
-
-        while (true)
-        {
-            const std::string header = SocketHandlers::read_header_bcast(socket, context);
-            if (header.empty())
-            {
-                log_peer_closed(ofs_running);
-                break;
-            }
-            else if (header == "STATUS")
-            {
-                SocketHandlers::handle_status(socket, context.state);
-            }
-            else if (header == "INIT")
-            {
-                SocketHandlers::handle_init(socket, context, ofs_running);
-            }
-            else if (header == "POSDATA")
-            {
-                SocketHandlers::handle_posdata(socket, context, ofs_running);
-            }
-            else if (header == "CHGDATA")
-            {
-                SocketHandlers::handle_chgdata(socket, context, ofs_running);
-            }
-            else if (header == "GETFORCE")
-            {
-                SocketHandlers::handle_getforce(socket, context, ofs_running);
-            }
-            else if (header == "EXIT")
-            {
-                SocketHandlers::handle_exit(context, ofs_running);
-                break;
-            }
-            else
-            {
-                const int failed = is_root() ? 1 : 0;
-                const std::string message = is_root() ? "unknown i-PI header: " + header : "";
-                quit_if_root_failed(failed, message);
-            }
-        }
-    }
-    catch (const std::exception &exc)
-    {
-        ModuleBase::WARNING_QUIT("ABACUS socket", exc.what());
-    }
-
-    if (is_root())
-    {
-        socket.close();
-    }
-
-    ModuleBase::timer::end("Socket_Driver", "run_socket_driver");
-    return context.istep > 0;
-}
-
-std::string read_header_bcast(IpiSocket &socket, const DriverContext &context)
-{
-    std::string header;
-    int io_failed = 0;
-    std::string io_message;
-    if (is_root())
-    {
-        try
-        {
-            header = socket.read_header();
-            if (context.cp.enabled && header.empty())
-            {
-                throw std::runtime_error("blank i-PI header in constant-potential session");
-            }
-        }
-        catch (const IpiSocketClosed &)
-        {
-            if (context.state == DriverState::HasData || context.charge_pending)
-            {
-                io_failed = 1;
-                io_message = "i-PI peer closed while a computed frame was pending";
-            }
-        }
-        catch (const std::exception &exc)
-        {
-            io_failed = 1;
-            io_message = exc.what();
-        }
-    }
-    quit_if_root_failed(io_failed, io_message);
-    return bcast_header(header);
-}
-
-void handle_status(IpiSocket &socket, const DriverState state)
-{
-    int io_failed = 0;
-    std::string io_message;
-    if (is_root())
-    {
-        try
-        {
-            if (state == DriverState::HasData)
-            {
-                socket.write_header("HAVEDATA");
-            }
-            else if (state == DriverState::Ready)
-            {
-                socket.write_header("READY");
-            }
-            else
-            {
-                socket.write_header("NEEDINIT");
-            }
-        }
-        catch (const std::exception &exc)
-        {
-            io_failed = 1;
-            io_message = exc.what();
-        }
-    }
-    quit_if_root_failed(io_failed, io_message);
-}
-
-void handle_init(IpiSocket &socket, DriverContext &context, std::ofstream &ofs_running)
-{
-    std::int32_t rid = 0;
-    std::int32_t nbytes = 0;
-    std::string params;
-    int io_failed = 0;
-    std::string io_message;
-    if (is_root())
-    {
-        if (context.state != DriverState::NeedInit)
-        {
-            io_failed = 1;
-            io_message = "INIT requires NEEDINIT state";
-        }
-        else
-        {
-            try
-            {
-                rid = socket.read_int32();
-                nbytes = socket.read_int32();
-                if (nbytes < 0)
-                {
-                    io_failed = 1;
-                    io_message = "negative INIT payload length from i-PI socket";
-                }
-                else if (nbytes > kMaxInitBytes)
-                {
-                    io_failed = 1;
-                    io_message = "INIT payload exceeds the 1 MiB socket limit";
-                }
-                else if (nbytes > 0)
-                {
-                    params = socket.read_string(static_cast<std::size_t>(nbytes));
-                }
-            }
-            catch (const std::exception &exc)
-            {
-                io_failed = 1;
-                io_message = exc.what();
-            }
-        }
-    }
-    quit_if_root_failed(io_failed, io_message);
-    bcast_int32(rid);
-    bcast_int32(nbytes);
-    if (nbytes > 0 && is_root())
-    {
-        ofs_running << " ABACUS socket INIT params bytes " << nbytes << std::endl;
-    }
-    bcast_string(params);
-    int local_failed = 0;
-    std::string local_message;
-    try
-    {
-        context.cp = SocketCP::parse_init(params);
-        if (context.cp.enabled && context.electronic_slot == nullptr)
-        {
-            throw std::runtime_error("constant-potential socket requires an electronic request slot");
-        }
-        if (context.cp.enabled &&
-            (context.parameters == nullptr || context.system == nullptr || !context.inp->cal_force ||
-                context.inp->cal_stress || (context.inp->symmetry != "0" && context.inp->symmetry != "-1")))
-        {
-            throw std::runtime_error(
-                "constant-potential socket requires runtime parameters, "
-                "cal_force=1, cal_stress=0 and symmetry=0/-1");
-        }
-        if (context.cp.axis >= 0)
-        {
-            const SocketCP::Configuration &window = context.cp;
-            elecstate::checked_window_height(*context.ucell, window.axis, window.minimum_A, window.maximum_A);
-        }
-    }
-    catch (const std::exception &exc)
-    {
-        local_failed = 1;
-        local_message = exc.what();
-    }
-    throw_if_any_rank_failed(local_failed, local_message);
-    context.state = DriverState::Ready;
-    if (is_root())
-    {
-        ofs_running << " ABACUS socket INIT replica " << rid << std::endl;
-    }
-}
-
-void handle_chgdata(IpiSocket &socket, DriverContext &context, std::ofstream &ofs_running)
-{
-    std::int32_t flags = 0;
-    int io_failed = 0;
-    std::string io_message;
-    if (is_root())
-    {
-        try
-        {
-            if (context.state != DriverState::Ready || context.charge_pending)
-            {
-                throw std::runtime_error("CHGDATA requires READY with no pending charge or force result");
-            }
-            const double nelect = socket.read_double();
-            flags = socket.read_int32();
-            context.pending_nelect = SocketCP::checked_nelect(context.cp, nelect, flags);
-        }
-        catch (const std::exception &exc)
-        {
-            io_failed = 1;
-            io_message = exc.what();
-        }
-    }
-    quit_if_root_failed(io_failed, io_message);
-    Parallel_Common::bcast_double(context.pending_nelect);
-    context.charge_pending = true;
-    if (is_root())
-    {
-        const std::streamsize previous_precision = ofs_running.precision(17);
-        ofs_running << " @IPI DRIVER: CHGDATA nelect=" << context.pending_nelect << " flag=" << flags << std::endl;
-        ofs_running.precision(previous_precision);
-    }
-}
 
 namespace
 {
@@ -374,19 +63,19 @@ struct PosdataPayload
 // passes through the single quit_if_root_failed collective sequence below;
 // a root-only early quit outside would deadlock if any collective were
 // added ahead of it.
-PosdataPayload read_posdata(IpiSocket &socket, const DriverContext &context)
+PosdataPayload read_posdata(IpiSocket &socket, const SocketSession &session)
 {
     PosdataPayload payload;
     int io_failed = 0;
     std::string io_message;
     if (is_root())
     {
-        if (context.state != DriverState::Ready)
+        if (session.phase != DriverState::Ready)
         {
             io_failed = 1;
             io_message = "POSDATA requires READY state";
         }
-        else if (context.cp.enabled && !context.charge_pending)
+        else if (session.cp.enabled && !session.charge_pending)
         {
             io_failed = 1;
             io_message = "constant-potential POSDATA requires one fresh CHGDATA";
@@ -395,8 +84,9 @@ PosdataPayload read_posdata(IpiSocket &socket, const DriverContext &context)
         {
             try
             {
-                const std::vector<double> cell_values = socket.read_doubles(9);
-                const std::vector<double> inverse_values = socket.read_doubles(9);
+                const std::size_t cell_size = payload.cell.size();
+                const std::vector<double> cell_values = socket.read_doubles(cell_size);
+                const std::vector<double> inverse_values = socket.read_doubles(cell_size);
                 std::copy(cell_values.begin(), cell_values.end(), payload.cell.begin());
                 std::copy(inverse_values.begin(), inverse_values.end(), payload.inv_cell.begin());
                 payload.nat_socket = socket.read_int32();
@@ -410,7 +100,7 @@ PosdataPayload read_posdata(IpiSocket &socket, const DriverContext &context)
                 }
                 std::size_t coordinate_count = 0;
                 if (io_failed == 0 && !SocketFrame::checked_position_count(
-                                          payload.nat_socket, context.ucell->nat, coordinate_count, io_message))
+                                          payload.nat_socket, session.ucell->nat, coordinate_count, io_message))
                 {
                     io_failed = 1;
                 }
@@ -455,17 +145,17 @@ void bcast_posdata(PosdataPayload &payload)
     bcast_double_vector(payload.positions);
 }
 
-void check_posdata_geometry(DriverContext &context, const PosdataPayload &payload)
+void check_posdata_geometry(SocketSession &session, const PosdataPayload &payload)
 {
     const std::vector<double> wire_cell(payload.cell.begin(), payload.cell.end());
     const std::vector<double> &expected_cell =
-        context.cp.enabled && !context.cp_wire_cell.empty() ? context.cp_wire_cell : context.reference_cell;
+        session.cp.enabled && !session.cp_wire_cell.empty() ? session.cp_wire_cell : session.reference_cell;
     double cell_tolerance = unchanged_cell_tolerance(payload.cell);
-    if (context.cp.enabled && context.cp_wire_cell.empty())
+    if (session.cp.enabled && session.cp_wire_cell.empty())
     {
         // Allow the two applications' rounded length constants once; lock later wire cells.
         double scale = 1.0;
-        for (const double value : context.reference_cell)
+        for (const double value : session.reference_cell)
         {
             const double magnitude = std::abs(value);
             scale = std::max(scale, magnitude);
@@ -476,14 +166,14 @@ void check_posdata_geometry(DriverContext &context, const PosdataPayload &payloa
     {
         ModuleBase::WARNING_QUIT("ABACUS socket", "variable-cell socket updates are not supported yet.");
     }
-    if (context.cp.enabled && context.cp_wire_cell.empty())
+    if (session.cp.enabled && session.cp_wire_cell.empty())
     {
-        context.cp_wire_cell = wire_cell;
+        session.cp_wire_cell = wire_cell;
     }
-    if (!context.checked_initial_positions)
+    if (!session.checked_initial_positions)
     {
-        context.checked_initial_positions = true;
-        if (max_wrapped_direct_delta_from_unitcell(*context.ucell, payload.positions) > 1.0e-5 && is_root())
+        session.checked_initial_positions = true;
+        if (max_wrapped_direct_delta_from_unitcell(*session.ucell, payload.positions) > 1.0e-5 && is_root())
         {
             ModuleBase::WARNING(
                 "ABACUS socket", "first POSDATA positions are not PBC-equivalent to STRU atom order; "
@@ -494,11 +184,11 @@ void check_posdata_geometry(DriverContext &context, const PosdataPayload &payloa
 }
 
 void run_esolver_for_positions(
-    DriverContext &context, const std::vector<double> &positions, elecstate::ElectronicStep *step)
+    SocketSession &session, const std::vector<double> &positions, elecstate::ElectronicStep *step)
 {
     try
     {
-        set_positions_from_ipi_bohr(*context.ucell, positions, context.cp.enabled);
+        set_positions_from_ipi_bohr(*session.ucell, positions, session.cp.enabled);
     }
     catch (const std::exception &exc)
     {
@@ -510,16 +200,16 @@ void run_esolver_for_positions(
     }
     try
     {
-        if (context.cp.enabled)
+        if (session.cp.enabled)
         {
-            context.charge_pending = false;
+            session.charge_pending = false;
             const int functional_type = XC_Functional::get_func_type();
             SocketCP::run_electronic_step(
-                *context.esolver, *context.ucell, *step, *context.inp, *context.system, functional_type, context.istep);
+                *session.esolver, *session.ucell, *step, *session.inp, *session.system, functional_type, session.istep);
         }
         else
         {
-            context.esolver->runner(*context.ucell, context.istep);
+            session.esolver->runner(*session.ucell, session.istep);
         }
     }
     catch (const std::exception &exc)
@@ -616,8 +306,9 @@ void compute_stress(UnitCell &ucell, ModuleESolver::ESolver *esolver, ComputedFr
     std::string local_message;
     try
     {
+        const SocketFrame::Matrix9 stress_matrix = matrix9_from_stress(stress);
         const SocketFrame::VirialConversion virial = SocketFrame::make_ipi_virial(
-            matrix9_from_stress(stress), ucell.omega, kStressAbsoluteTolerance, kStressRelativeTolerance);
+            stress_matrix, ucell.omega, kStressAbsoluteTolerance, kStressRelativeTolerance);
         if (!virial.ok)
         {
             throw std::runtime_error(virial.message);
@@ -639,33 +330,32 @@ void compute_stress(UnitCell &ucell, ModuleESolver::ESolver *esolver, ComputedFr
 }
 } // namespace
 
-void handle_posdata(IpiSocket &socket, DriverContext &context, std::ofstream &ofs_running)
+void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &ofs_running)
 {
-    PosdataPayload payload = read_posdata(socket, context);
+    PosdataPayload payload = read_posdata(socket, session);
     bcast_posdata(payload);
-    check_posdata_geometry(context, payload);
+    check_posdata_geometry(session, payload);
     elecstate::ElectronicStep step;
     elecstate::ElectronicStep *active_step = nullptr;
-    if (context.cp.enabled)
+    if (session.cp.enabled)
     {
-        step.parameters = context.parameters;
-        step.requested_nelect = context.pending_nelect;
-        step.axis = context.cp.axis;
-        step.minimum_A = context.cp.minimum_A;
-        step.maximum_A = context.cp.maximum_A;
-        step.two_fermi = context.system->two_fermi;
+        step.requested_nelect = session.pending_nelect;
+        step.axis = session.cp.axis;
+        step.minimum_A = session.cp.minimum_A;
+        step.maximum_A = session.cp.maximum_A;
+        step.two_fermi = session.system->two_fermi;
         active_step = &step;
     }
-    const SocketCP::ScopedElectronicStep binding(context.electronic_slot, active_step);
+    const SocketCP::ScopedElectronicStep binding(session.electronic_slot, active_step);
 #ifdef __JSON
     // Each POSDATA frame is one electronic-structure output step.
     Json::init_output_array_obj();
 #endif
-    run_esolver_for_positions(context, payload.positions, active_step);
+    run_esolver_for_positions(session, payload.positions, active_step);
 
     ComputedFrame computed;
-    computed.scf_converged = all_ranks_converged(context.esolver->conv_esolver);
-    if (context.cp.enabled && !computed.scf_converged)
+    computed.scf_converged = all_ranks_converged(session.esolver->conv_esolver);
+    if (session.cp.enabled && !computed.scf_converged)
     {
         throw std::runtime_error("SCF did not converge; refusing to return constant-potential results");
     }
@@ -674,20 +364,20 @@ void handle_posdata(IpiSocket &socket, DriverContext &context, std::ofstream &of
         ModuleBase::WARNING(
             "ABACUS socket", "SCF did not converge; returning the available frame and marking it in i-PI extras.");
     }
-    compute_energy_hartree(context.esolver, computed, ofs_running);
-    if (context.inp->cal_force)
+    compute_energy_hartree(session.esolver, computed, ofs_running);
+    if (session.inp->cal_force)
     {
-        compute_forces(*context.ucell, context.esolver, computed);
+        compute_forces(*session.ucell, session.esolver, computed);
     }
-    if (context.inp->cal_stress)
+    if (session.inp->cal_stress)
     {
-        compute_stress(*context.ucell, context.esolver, computed);
+        compute_stress(*session.ucell, session.esolver, computed);
     }
-    if (context.cp.enabled)
+    if (session.cp.enabled)
     {
         try
         {
-            computed.electronic = SocketCP::collect_observables(context.cp, step);
+            computed.electronic = SocketCP::collect_observables(session.cp, step);
         }
         catch (const std::exception &exc)
         {
@@ -700,12 +390,12 @@ void handle_posdata(IpiSocket &socket, DriverContext &context, std::ofstream &of
         computed.electronic_present = true;
     }
     computed.valid = true;
-    context.published = computed;
-    ++context.istep;
-    context.state = DriverState::HasData;
+    session.published = computed;
+    ++session.istep;
+    session.phase = DriverState::HasData;
 }
 
-void handle_getforce(IpiSocket &socket, DriverContext &context, std::ofstream &ofs_running)
+void handle_getforce(IpiSocket &socket, SocketSession &session, std::ofstream &ofs_running)
 {
     int io_failed = 0;
     std::string io_message;
@@ -713,27 +403,29 @@ void handle_getforce(IpiSocket &socket, DriverContext &context, std::ofstream &o
     {
         try
         {
-            if (context.state != DriverState::HasData || !context.published.valid)
+            if (session.phase != DriverState::HasData || !session.published.valid)
             {
                 throw std::runtime_error("GETFORCE requires HAVEDATA state and a valid frame");
             }
             socket.write_header("FORCEREADY");
-            socket.write_double(context.published.energy_hartree);
-            socket.write_int32(static_cast<std::int32_t>(context.nat_return));
+            socket.write_double(session.published.energy_hartree);
+            socket.write_int32(session.nat_return);
             const std::vector<double> forces =
-                context.published.forces_present
-                    ? context.published.forces_hartree_per_bohr
-                    : std::vector<double>(static_cast<std::size_t>(3 * context.nat_return), 0.0);
+                session.published.forces_present
+                    ? session.published.forces_hartree_per_bohr
+                    : std::vector<double>(static_cast<std::size_t>(3 * session.nat_return), 0.0);
             socket.write_doubles(forces);
-            socket.write_doubles(vector_from_matrix9(context.published.virial_wire_hartree));
-            const std::string extra = properties_extra(context.published);
+            const std::vector<double> virial = vector_from_matrix9(session.published.virial_wire_hartree);
+            socket.write_doubles(virial);
+            const std::string extra = properties_extra(session.published);
             if (extra.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
             {
                 throw std::overflow_error("i-PI extras payload is larger than int32");
             }
-            socket.write_int32(static_cast<std::int32_t>(extra.size()));
+            const std::int32_t extra_size = static_cast<std::int32_t>(extra.size());
+            socket.write_int32(extra_size);
             socket.write_string(extra);
-            if (context.cp.enabled)
+            if (session.cp.enabled)
             {
                 ofs_running << " @IPI DRIVER: Sending extras JSON = " << extra << std::endl;
             }
@@ -745,15 +437,15 @@ void handle_getforce(IpiSocket &socket, DriverContext &context, std::ofstream &o
         }
     }
     quit_if_root_failed(io_failed, io_message);
-    context.published = ComputedFrame();
-    context.state = DriverState::Ready;
+    session.published = ComputedFrame();
+    session.phase = DriverState::Ready;
 }
 
-void handle_exit(const DriverContext &context, std::ofstream &ofs_running)
+void handle_exit(const SocketSession &session, std::ofstream &ofs_running)
 {
-    if (context.cp.enabled)
+    if (session.cp.enabled)
     {
-        const bool unfinished = context.state == DriverState::HasData || context.charge_pending;
+        const bool unfinished = session.phase == DriverState::HasData || session.charge_pending;
         throw_if_any_rank_failed(unfinished, "EXIT with an unfinished request/result");
     }
     if (is_root())

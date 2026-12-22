@@ -96,6 +96,7 @@ if(ENABLE_MPI)
     KEEP_FEATURE_DEFINITIONS __MPI
     LIBS parameter base device symmetry
     SOURCES test_elecstate.cpp
+            test_electronic_control.cpp
             ../elecstate.cpp
             ../elecstate_tools.cpp
             ../electronic_control.cpp

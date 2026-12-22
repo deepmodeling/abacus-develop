@@ -2,7 +2,7 @@
 #define ABACUS_SOURCE_RELAX_SOCKET_UTILS_H
 
 #include "source_base/matrix.h"
-#include "source_relax/socket_constant_potential.h"
+#include "source_relax/socket_cp.h"
 #include "source_relax/socket_frame.h"
 
 #include <cstdint>

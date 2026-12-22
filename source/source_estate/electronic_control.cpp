@@ -14,17 +14,13 @@ namespace elecstate
 {
 void prepare_electronic_step(
     const UnitCell &cell,
-    ElecState *state,
+    ElecState *electrons,
     ElectronicStep &step,
     const Input_para &input)
 {
-    if (!state || !state->charge || !state->pot)
+    if (!electrons || !electrons->charge || !electrons->pot)
     {
         throw std::runtime_error("electronic state is not initialized for electron control");
-    }
-    if (!step.parameters)
-    {
-        throw std::runtime_error("electronic request requires parameter storage");
     }
     if (step.request_applied || step.result_ready)
     {
@@ -33,28 +29,29 @@ void prepare_electronic_step(
 
     if (step.axis >= 0)
     {
-        if (!state->charge->rhopw)
+        if (!electrons->charge->rhopw)
         {
             throw std::runtime_error("electrostatic window requires the density FFT grid");
         }
-        potential_window_planes(cell, *state->charge->rhopw, step.axis, step.minimum_A, step.maximum_A);
+        potential_window_planes(cell, *electrons->charge->rhopw, step.axis, step.minimum_A, step.maximum_A);
     }
 
-    ParamUpdater::update_electron_count(step.requested_nelect, *step.parameters);
-    update_electron_count(*state, step.requested_nelect, input.nspin, input.nupdown, step.two_fermi);
+    ParamUpdater::update_nelect(step.requested_nelect);
+    update_electron_count(*electrons, step.requested_nelect, input.nspin, input.nupdown, step.two_fermi);
     step.request_applied = true;
 }
 
 void complete_electronic_step(
     const UnitCell &cell,
-    ElecState *state,
+    ElecState *electrons,
     ModulePW::PW_Basis *basis,
     const surchem &solvent,
     const Input_para &input,
     bool converged,
     ElectronicStep &step)
 {
-    if (!step.request_applied || !converged || !state || !state->charge || !state->pot || !basis)
+    const bool initialized = electrons && electrons->charge && electrons->pot && basis;
+    if (!step.request_applied || !converged || !initialized)
     {
         throw std::runtime_error("electronic observables require an applied request and a converged SCF state");
     }
@@ -65,29 +62,30 @@ void complete_electronic_step(
 
     const int npool = input.kpar * input.bndpar;
     const std::string error =
-        check_occupations(state->wg, step.requested_nelect, npool, basis->poolnproc, step.occupied_nelect);
+        check_occupations(electrons->wg, step.requested_nelect, npool, basis->poolnproc, step.occupied_nelect);
     if (!error.empty())
     {
         ModuleBase::WARNING_QUIT("check_occupations", error);
     }
-    step.fermi_ry = electronic_chemical_potential(state->eferm, step.two_fermi);
+    step.fermi_ry = electronic_chemical_potential(electrons->eferm, step.two_fermi);
     if (step.axis >= 0)
     {
         step.reference_ry = electrostatic_reference(
-            cell, *basis, *state->charge, *state->pot, solvent, input, step.axis, step.minimum_A, step.maximum_A);
+            cell, *basis, *electrons->charge, *electrons->pot, solvent, input, step.axis, step.minimum_A,
+            step.maximum_A);
     }
     step.result_ready = true;
 }
 
 void update_electron_count(
-    ElecState &state,
+    ElecState &electrons,
     double nelect,
     int nspin,
     double nupdown,
     bool two_fermi)
 {
-    state.eferm.two_efermi = two_fermi;
-    state.init_nelec_spin(nspin, nelect, nupdown);
+    electrons.eferm.two_efermi = two_fermi;
+    electrons.init_nelec_spin(nspin, nelect, nupdown);
 }
 
 double electronic_chemical_potential(const Efermi &fermi, bool two_fermi)

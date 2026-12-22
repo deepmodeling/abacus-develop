@@ -1,5 +1,5 @@
-#ifndef ABACUS_SOCKET_CONSTANT_POTENTIAL_H
-#define ABACUS_SOCKET_CONSTANT_POTENTIAL_H
+#ifndef ABACUS_SOCKET_CP_H
+#define ABACUS_SOCKET_CP_H
 
 #include "source_estate/electronic_control.h"
 #include <string>
@@ -54,12 +54,12 @@ void run_electronic_step(
     int functional_type,
     int istep);
 
-Configuration parse_init(const std::string &parameters);
+Configuration parse_init(const std::string &metadata);
 double checked_nelect(const Configuration &config, double nelect, int flags);
 // Converts only the physical result completed after this frame's force calculation.
 Observables collect_observables(const Configuration &config, const elecstate::ElectronicStep &step);
 // Serializes only the completed frame, without calling the solver or MPI.
-std::string serialize_observables(const Observables &result);
+std::string serialize_observables(const Observables &feedback);
 } // namespace SocketCP
 
 #endif

@@ -12,9 +12,9 @@ addtest(TARGET MODULE_RELAX_socket_frame_test
                 ../socket_frame_utils.cpp)
 
 addtest(
-  TARGET MODULE_RELAX_socket_constant_potential_test
+  TARGET MODULE_RELAX_socket_cp_test
   LIBS base device
-  SOURCES test_socket_constant_potential.cpp ../socket_constant_potential.cpp)
+  SOURCES test_socket_cp.cpp ../socket_cp.cpp)
 
 set(socket_json_sources)
 if(ENABLE_JSON)
@@ -27,10 +27,12 @@ addtest(
   LIBS MPI::MPI_CXX base device
   KEEP_FEATURE_DEFINITIONS __MPI
   SOURCES test_socket_driver.cpp
+          test_socket_handlers.cpp
+          test_socket_utils.cpp
           ../socket_driver.cpp
           ../socket_utils.cpp
           ../socket_handlers.cpp
-          ../socket_constant_potential.cpp
+          ../socket_cp.cpp
           ../socket_frame_utils.cpp
           ../socket_frame.cpp
           ../socket_ipi.cpp

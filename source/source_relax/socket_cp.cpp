@@ -1,4 +1,4 @@
-#include "socket_constant_potential.h"
+#include "socket_cp.h"
 #include "source_base/constants.h"
 #include "source_base/tool_quit.h"
 #include "source_esolver/esolver.h"
@@ -25,12 +25,12 @@ std::string trim(const std::string &text)
     return text.substr(begin, length);
 }
 
-double parse_init_number(const std::map<std::string, std::string> &tokens, const std::string &key)
+double parse_init_number(const std::map<std::string, std::string> &tokens, const std::string &field)
 {
-    const std::map<std::string, std::string>::const_iterator found = tokens.find(key);
+    const std::map<std::string, std::string>::const_iterator found = tokens.find(field);
     if (found == tokens.end())
     {
-        const std::string message = "constant-potential INIT requires " + key;
+        const std::string message = "constant-potential INIT requires " + field;
         throw std::runtime_error(message);
     }
     std::istringstream in(found->second);
@@ -38,13 +38,13 @@ double parse_init_number(const std::map<std::string, std::string> &tokens, const
     double value = 0.0;
     if (!(in >> value) || !std::isfinite(value))
     {
-        const std::string message = "INIT " + key + " must be finite and numerical";
+        const std::string message = "INIT " + field + " must be finite and numerical";
         throw std::runtime_error(message);
     }
     in >> std::ws;
     if (!in.eof())
     {
-        const std::string message = "invalid trailing data in INIT " + key;
+        const std::string message = "invalid trailing data in INIT " + field;
         throw std::runtime_error(message);
     }
     return value;
@@ -88,7 +88,7 @@ void run_electronic_step(
     int functional_type,
     int istep)
 {
-    if (step.parameters == nullptr || step.request_applied || step.result_ready)
+    if (step.request_applied || step.result_ready)
     {
         throw std::runtime_error("electron control requires a fresh bound electronic step");
     }
@@ -99,9 +99,10 @@ void run_electronic_step(
             "run_electronic_step",
             "constant-potential electron control is incompatible with the energy-only Makov-Payne correction");
     }
-    if (inp.esolver_type != "ksdft" || (inp.basis_type != "pw" && inp.basis_type != "lcao") || inp.device != "cpu" ||
-        inp.precision != "double" || system.use_uspp || inp.sc_mag_switch || inp.deepks_scf || inp.rpa || inp.rdmft ||
-        inp.dft_plus_dmft)
+    const bool ks_basis = inp.esolver_type == "ksdft" && (inp.basis_type == "pw" || inp.basis_type == "lcao");
+    const bool cpu_double = inp.device == "cpu" && inp.precision == "double";
+    const bool extra_terms = inp.sc_mag_switch || inp.deepks_scf || inp.rpa || inp.rdmft || inp.dft_plus_dmft;
+    if (!ks_basis || !cpu_double || system.use_uspp || extra_terms)
     {
         ModuleBase::WARNING_QUIT(
             "run_electronic_step",
@@ -155,9 +156,8 @@ void run_electronic_step(
     }
     const double up = 0.5 * (nelect + inp.nupdown);
     const double down = 0.5 * (nelect - inp.nupdown);
-    if ((two_fermi &&
-            (!std::isfinite(inp.nupdown) || up <= 0.0 || down <= 0.0 || up > inp.nbands || down > inp.nbands)) ||
-        nelect > 2.0 * inp.nbands)
+    const bool valid_spin = up > 0.0 && down > 0.0 && up <= inp.nbands && down <= inp.nbands;
+    if ((two_fermi && !valid_spin) || nelect > 2.0 * inp.nbands)
     {
         ModuleBase::WARNING_QUIT(
             "run_electronic_step",
@@ -183,37 +183,37 @@ void run_electronic_step(
     }
 }
 
-Configuration parse_init(const std::string &parameters)
+Configuration parse_init(const std::string &metadata)
 {
-    const std::string keys[] = {
+    const std::string init_fields[] = {
         "NELECT", "neutral_electrons", "potential_average_axis", "potential_average_min_A", "potential_average_max_A"};
     std::map<std::string, std::string> tokens;
-    std::istringstream input(parameters);
+    std::istringstream input(metadata);
     std::string token;
     while (std::getline(input, token, ','))
     {
         token = trim(token);
         const std::string::size_type colon = token.find(':');
-        const std::string key_text = token.substr(0, colon);
-        const std::string key = trim(key_text);
-        if (key == "solvation_update_stride")
+        const std::string field_text = token.substr(0, colon);
+        const std::string field = trim(field_text);
+        if (field == "solvation_update_stride")
         {
             throw std::runtime_error("INIT solvation_update_stride has been removed");
         }
-        for (const std::string &known : keys)
+        for (const std::string &known : init_fields)
         {
-            if (key != known)
+            if (field != known)
             {
                 continue;
             }
-            if (colon == std::string::npos || tokens.count(key))
+            if (colon == std::string::npos || tokens.count(field))
             {
-                const std::string message = "missing separator or duplicate constant-potential INIT token: " + key;
+                const std::string message = "missing separator or duplicate constant-potential INIT token: " + field;
                 throw std::runtime_error(message);
             }
             const std::string::size_type value_begin = colon + 1;
             const std::string value_text = token.substr(value_begin);
-            tokens[key] = trim(value_text);
+            tokens[field] = trim(value_text);
         }
     }
     Configuration config;
@@ -259,11 +259,12 @@ double checked_nelect(const Configuration &config, double nelect, int flags)
     {
         throw std::runtime_error("CHGDATA total electron number must be finite and positive");
     }
-    if (flags != 0 && flags != 2)
+    constexpr int ne_electrode = 2;
+    if (flags != 0 && flags != ne_electrode)
     {
         throw std::runtime_error("CHGDATA flags must be 0 or 2; bit 0 is reserved");
     }
-    if (flags & 2)
+    if (flags & ne_electrode)
     {
         throw std::runtime_error("ABACUS Ne-electrode CHGDATA is not supported");
     }
@@ -280,35 +281,35 @@ Observables collect_observables(const Configuration &config, const elecstate::El
     {
         throw std::runtime_error("ESolver did not complete this frame's electronic observables");
     }
-    Observables result;
-    result.fermi_eV = step.fermi_ry * ModuleBase::Ry_to_eV;
-    result.nelect = step.occupied_nelect;
-    if (!std::isfinite(result.fermi_eV) || !std::isfinite(result.nelect) || result.nelect <= 0.0)
+    Observables feedback;
+    feedback.fermi_eV = step.fermi_ry * ModuleBase::Ry_to_eV;
+    feedback.nelect = step.occupied_nelect;
+    if (!std::isfinite(feedback.fermi_eV) || !std::isfinite(feedback.nelect) || feedback.nelect <= 0.0)
     {
         throw std::runtime_error("invalid constant-potential electronic observables");
     }
-    result.has_workfunction = config.axis >= 0;
-    if (result.has_workfunction)
+    feedback.has_workfunction = config.axis >= 0;
+    if (feedback.has_workfunction)
     {
-        result.reference_eV = step.reference_ry * ModuleBase::Ry_to_eV;
-        result.workfunction_eV = result.reference_eV - result.fermi_eV;
-        if (!std::isfinite(result.reference_eV) || !std::isfinite(result.workfunction_eV))
+        feedback.reference_eV = step.reference_ry * ModuleBase::Ry_to_eV;
+        feedback.workfunction_eV = feedback.reference_eV - feedback.fermi_eV;
+        if (!std::isfinite(feedback.reference_eV) || !std::isfinite(feedback.workfunction_eV))
         {
             throw std::runtime_error("non-finite workfunction");
         }
     }
-    return result;
+    return feedback;
 }
 
-std::string serialize_observables(const Observables &result)
+std::string serialize_observables(const Observables &feedback)
 {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out << std::setprecision(17) << "{\"fermi_level_eV\":" << result.fermi_eV << ",\"nelect\":" << result.nelect;
-    if (result.has_workfunction)
+    out << std::setprecision(17) << "{\"fermi_level_eV\":" << feedback.fermi_eV << ",\"nelect\":" << feedback.nelect;
+    if (feedback.has_workfunction)
     {
-        out << ",\"workfunction_eV\":" << result.workfunction_eV
-            << ",\"electrostatic_reference_eV\":" << result.reference_eV;
+        out << ",\"workfunction_eV\":" << feedback.workfunction_eV
+            << ",\"electrostatic_reference_eV\":" << feedback.reference_eV;
     }
     out << "}";
     return out.str();

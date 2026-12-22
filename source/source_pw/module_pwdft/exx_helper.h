@@ -35,7 +35,7 @@ class Exx_Helper
         const std::string &thr_type,
         const double ene_thr,
         const int hybrid_step,
-        const bool require_exx_convergence,
+        const bool strict_exx,
         hamilt::OperatorEXXPW<T, Device> *op_exx);
 
   private:

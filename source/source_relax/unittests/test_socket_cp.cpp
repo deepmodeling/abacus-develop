@@ -1,5 +1,5 @@
 #include "source_base/constants.h"
-#include "source_relax/socket_constant_potential.h"
+#include "source_relax/socket_cp.h"
 
 #include "gtest/gtest.h"
 

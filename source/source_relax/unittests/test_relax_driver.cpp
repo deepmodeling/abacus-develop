@@ -116,7 +116,6 @@ int socket_frame_count = 0;
 bool Socket_Driver::socket_driver(
     ModuleESolver::ESolver *solver,
     UnitCell &cell,
-    Parameter &,
     const Input_para &,
     const System_para &,
     std::ofstream &)
@@ -185,10 +184,21 @@ class DriverTestESolver : public ModuleESolver::ESolver
 class RelaxDriverTest : public ::testing::Test
 {
   protected:
-    void SetUp() override
+    void SetUp() override { log_file_ = testing::TempDir() + "running.log"; }
+
+    void check_socket(int frames, int finalizations)
     {
-        log_file_ = testing::TempDir() + "running.log";
-        socket_frame_count = 0;
+        Input_para inp;
+        inp.socket_driver = true;
+        socket_frame_count = frames;
+        UnitCell cell;
+        make_cell(cell);
+        DriverTestESolver solver(0.0);
+        std::ofstream output(log_file_);
+        Relax_Driver driver;
+        driver.relax_driver(&solver, cell, inp, output);
+        EXPECT_EQ(solver.runner_count, frames);
+        EXPECT_EQ(solver.after_all_count, finalizations);
     }
 
     static void make_cell(UnitCell &ucell)
@@ -477,33 +487,7 @@ TEST_F(RelaxDriverTest, ExitStopsBeforeSimultaneousRelaxStep)
     EXPECT_THAT(read_running_log(), testing::HasSubstr("stopped by EXIT after 1 ionic step(s)"));
 }
 
+TEST_F(RelaxDriverTest, SocketWithoutCompletedFrameSkipsFinalization) { check_socket(0, 0); }
+
+TEST_F(RelaxDriverTest, SocketCompletedFramesFinalizeOnce) { check_socket(2, 1); }
 } // namespace
-
-TEST_F(RelaxDriverTest, SocketWithoutCompletedFrameSkipsFinalization)
-{
-    Input_para inp;
-    inp.socket_driver = true;
-    UnitCell cell;
-    make_cell(cell);
-    DriverTestESolver solver(0.0);
-    std::ofstream output(log_file_);
-    Relax_Driver driver;
-    driver.relax_driver(&solver, cell, inp, output);
-    EXPECT_EQ(solver.runner_count, 0);
-    EXPECT_EQ(solver.after_all_count, 0);
-}
-
-TEST_F(RelaxDriverTest, SocketCompletedFramesFinalizeOnce)
-{
-    Input_para inp;
-    inp.socket_driver = true;
-    socket_frame_count = 2;
-    UnitCell cell;
-    make_cell(cell);
-    DriverTestESolver solver(0.0);
-    std::ofstream output(log_file_);
-    Relax_Driver driver;
-    driver.relax_driver(&solver, cell, inp, output);
-    EXPECT_EQ(solver.runner_count, 2);
-    EXPECT_EQ(solver.after_all_count, 1);
-}

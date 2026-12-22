@@ -29,7 +29,7 @@ bool Exx_Helper<T, Device>::iter_finish(
     const std::string &thr_type,
     const double ene_thr,
     const int hybrid_step,
-    const bool require_exx_convergence,
+    const bool strict_exx,
     hamilt::OperatorEXXPW<T, Device> *op_exx)
 {
     if (!separate_loop)
@@ -60,13 +60,13 @@ bool Exx_Helper<T, Device>::iter_finish(
     if (!was_preconverging)
     {
         // A warm start can still carry occupations from the previous frame.
-        if (converged && (!require_exx_convergence || exx_iter_ > 0))
+        if (converged && (!strict_exx || exx_iter_ > 0))
         {
             return false;
         }
         if (exx_iter_ >= hybrid_step)
         {
-            if (require_exx_convergence)
+            if (strict_exx)
             {
                 ModuleBase::WARNING_QUIT(
                     "Exx_Helper::iter_finish",

@@ -5,7 +5,7 @@ namespace elecstate {
 
 void ParamUpdater::update_from_atoms_info(const AtomsInfoResult& atoms_info)
 {
-    PARAM.input.nelec = atoms_info.nelec;
+    update_nelect(atoms_info.nelec);
     PARAM.input.nbands = atoms_info.nbands;
     PARAM.input.nupdown = atoms_info.nupdown;
     PARAM.sys.nlocal = atoms_info.nlocal;
@@ -14,6 +14,6 @@ void ParamUpdater::update_from_atoms_info(const AtomsInfoResult& atoms_info)
     PARAM.sys.ks_run = atoms_info.ks_run;
 }
 
-void ParamUpdater::update_electron_count(double nelect, Parameter &parameters) { parameters.input.nelec = nelect; }
+void ParamUpdater::update_nelect(double nelect) { PARAM.input.nelec = nelect; }
 
 } // namespace elecstate

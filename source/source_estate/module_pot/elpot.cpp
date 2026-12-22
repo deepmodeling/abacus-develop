@@ -129,7 +129,8 @@ double checked_window_height(
         volume += lattice[axis][i] * cross[i];
     }
     const double height_A = cell.lat0_angstrom * std::abs(volume) / std::sqrt(area2);
-    if (!std::isfinite(height_A) || height_A <= 0.0 || maximum_A > height_A + 1.0e-10)
+    constexpr double tolerance_A = 1.0e-10;
+    if (!std::isfinite(height_A) || height_A <= 0.0 || maximum_A > height_A + tolerance_A)
     {
         throw std::runtime_error("electrostatic averaging window lies outside the cell height");
     }

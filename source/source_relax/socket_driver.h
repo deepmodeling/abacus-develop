@@ -4,7 +4,6 @@
 #include <iosfwd>
 
 class UnitCell;
-class Parameter;
 struct Input_para;
 struct System_para;
 
@@ -30,7 +29,6 @@ class Socket_Driver
     bool socket_driver(
         ModuleESolver::ESolver *solver,
         UnitCell &cell,
-        Parameter &parameters,
         const Input_para &input,
         const System_para &system,
         std::ofstream &log);

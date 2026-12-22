@@ -15,7 +15,8 @@ std::string check_occupations(
     int ranks_per_pool,
     double &occupied)
 {
-    int invalid = !std::isfinite(requested_nelect) || requested_nelect <= 0.0 || npool <= 0 || ranks_per_pool <= 0;
+    const bool valid_target = std::isfinite(requested_nelect) && requested_nelect > 0.0;
+    int invalid = !valid_target || npool <= 0 || ranks_per_pool <= 0;
     occupied = 0.0;
     double compensation = 0.0;
     for (int ik = 0; ik < weights.nr; ++ik)
@@ -52,8 +53,8 @@ std::string check_occupations(
     // copies inside each pool before combining KPAR and BNDPAR contributions.
     Parallel_Reduce::reduce_double_allpool(npool, ranks_per_pool, occupied);
     const double tolerance = 1.0e-8;
-    const double electron_difference = occupied - requested_nelect;
-    int mismatch = !std::isfinite(occupied) || occupied <= 0.0 || std::abs(electron_difference) > tolerance;
+    const double delta_ne = occupied - requested_nelect;
+    int mismatch = !std::isfinite(occupied) || occupied <= 0.0 || std::abs(delta_ne) > tolerance;
     Parallel_Reduce::reduce_all(mismatch);
     if (mismatch)
     {

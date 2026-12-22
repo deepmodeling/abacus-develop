@@ -47,17 +47,10 @@ void write_elecstat_pot(
     //-------------------------------------------
     //! Get the vacuum level of the system
     //-------------------------------------------
-    ModuleIO::output_vacuum_level(ucell,
-                                  chr->rho,
-                                  v_elecstat.data(),
-                                  rho_basis->nx,
-                                  rho_basis->ny,
-                                  rho_basis->nz,
-                                  rho_basis->nxyz,
-                                  rho_basis->nrxx,
-                                  rho_basis->nplane,
-                                  rho_basis->startz_current,
-                                  ofs_running);
+    const double *potential = v_elecstat.data();
+    ModuleIO::output_vacuum_level(
+        ucell, chr->rho, potential, rho_basis->nx, rho_basis->ny, rho_basis->nz, rho_basis->nxyz, rho_basis->nrxx,
+        rho_basis->nplane, rho_basis->startz_current, ofs_running);
 
     //-------------------------------------------
     //! Write down the electrostatic potential
@@ -66,9 +59,10 @@ void write_elecstat_pot(
     double ef_tmp = 0.0;
     int out_fermi = 0;
 
+    const bool reduce_all_pool = false;
     ModuleIO::write_vdata_palgrid(
-        *chr->pgrid, v_elecstat.data(), is, PARAM.inp.nspin, istep, fn, ef_tmp, ucell, precision, out_fermi,
-        PARAM.globalv.two_fermi, false, append, ofs_running, "electrostatic potential");
+        *chr->pgrid, potential, is, PARAM.inp.nspin, istep, fn, ef_tmp, ucell, precision, out_fermi,
+        PARAM.globalv.two_fermi, reduce_all_pool, append, ofs_running, "electrostatic potential");
 
     ModuleBase::timer::end("ModuleIO", "write_elecstat_pot");
     return;

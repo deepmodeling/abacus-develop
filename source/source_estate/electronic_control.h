@@ -1,7 +1,6 @@
 #ifndef ABACUS_ELECTRONIC_CONTROL_H
 #define ABACUS_ELECTRONIC_CONTROL_H
 
-class Parameter;
 class UnitCell;
 class surchem;
 struct Input_para;
@@ -19,7 +18,6 @@ struct Efermi;
 // after the solver has applied the request and collected the physical result.
 struct ElectronicStep
 {
-    Parameter *parameters = nullptr;
     double requested_nelect = 0.0;
     bool two_fermi = false;
     int axis = -1;
@@ -41,13 +39,13 @@ struct ElectronicSlot
 
 void prepare_electronic_step(
     const UnitCell &cell,
-    ElecState *state,
+    ElecState *electrons,
     ElectronicStep &step,
     const Input_para &input);
 // Call after nuclear forces: constructing the reference updates electric-field state.
 void complete_electronic_step(
     const UnitCell &cell,
-    ElecState *state,
+    ElecState *electrons,
     ModulePW::PW_Basis *basis,
     const surchem &solvent,
     const Input_para &input,
@@ -55,7 +53,7 @@ void complete_electronic_step(
     ElectronicStep &step);
 
 void update_electron_count(
-    ElecState &state,
+    ElecState &electrons,
     double nelect,
     int nspin,
     double nupdown,

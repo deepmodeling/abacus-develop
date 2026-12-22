@@ -308,20 +308,16 @@ ESolver *init_esolver(const Input_para &inp)
         }
         else
         {
+            if (socket_ks)
+            {
+                return SocketCP::create_lcao_socket_solver(gamma_only);
+            }
             if (gamma_only)
             {
-                if (socket_ks)
-                {
-                    return SocketCP::create_lcao_socket_solver(true);
-                }
                 return new ESolver_KS_LCAO<double, double>();
             }
             else if (inp.nspin < 4)
             {
-                if (socket_ks)
-                {
-                    return SocketCP::create_lcao_socket_solver(false);
-                }
                 return new ESolver_KS_LCAO<std::complex<double>, double>();
             }
             else

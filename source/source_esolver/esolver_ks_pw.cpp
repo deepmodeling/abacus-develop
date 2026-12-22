@@ -315,16 +315,16 @@ void ESolver_KS_PW<T, Device>::iter_finish(
     if (pw_exx)
     {
         // Ordinary socket frames have no bound electronic request.
-        bool require_exx_convergence = false;
+        bool strict_exx = false;
         if (inp.socket_driver && inp.exx_separate_loop && conv_esolver)
         {
             const elecstate::ElectronicSlot *slot = dynamic_cast<const elecstate::ElectronicSlot *>(this);
-            require_exx_convergence = slot != nullptr && slot->electronic_step != nullptr;
+            strict_exx = slot != nullptr && slot->electronic_step != nullptr;
         }
         const psi::Psi<T, Device> &psi = *this->stp.template get_psi_t<T, Device>();
         restart_exx = exx_helper_.iter_finish(
             psi, this->pelec->wg, exx, iter, conv_esolver, inp.exx_separate_loop, inp.exx_thr_type, inp.exx_ene_thr,
-            inp.exx_hybrid_step, require_exx_convergence, op_exx);
+            inp.exx_hybrid_step, strict_exx, op_exx);
     }
     if (restart_exx)
     {
