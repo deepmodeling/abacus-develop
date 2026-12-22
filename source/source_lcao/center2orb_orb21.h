@@ -27,6 +27,9 @@ class Center2_Orb::Orb21
           const ORB_gaunt_table& MGT_in);
 
     void init_radial_table();
+
+    static void prepare_origin(const std::vector<Orb21*>& orbitals);
+    std::vector<double> overlap_at_origin() const;
     /// Selective calls retain previously populated entries for the same orbitals.
     void init_radial_table(const std::set<size_t>& radials); // unit: Bohr/MOT.dr
 

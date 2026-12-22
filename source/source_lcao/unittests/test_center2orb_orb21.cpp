@@ -5,6 +5,28 @@
 
 namespace
 {
+TEST(Center2Orb21, OriginMatchesFullTable)
+{
+    ORB_gaunt_table gaunt;
+    gaunt.init_Gaunt_CH(4);
+    gaunt.init_Gaunt(4);
+    ModuleBase::Sph_Bessel_Recursive::D2 bessel;
+    bessel.set_dx(0.001);
+    bessel.cal_jlx(9, 405, 65);
+    const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
+    const Numerical_Orbital_Lm left = SharedRadialTablesTest::make_orbital(2, 0, 101);
+    const Numerical_Orbital_Lm middle = SharedRadialTablesTest::make_orbital(1, 1, 101);
+    for (int l = 0; l <= 3; ++l)
+    {
+        const Numerical_Orbital_Lm right = SharedRadialTablesTest::make_orbital(l, 2, 81);
+        Center2_Orb::Orb21 pair(left, middle, right, &bessel, gaunt);
+        Center2_Orb::Orb21::prepare_origin({&pair});
+        const std::vector<double> values = pair.overlap_at_origin();
+        pair.init_radial_table();
+        EXPECT_EQ(values, pair.cal_overlap(origin, origin));
+    }
+}
+
 void compare_orb21(const bool require_shared, const bool use_gpu)
 {
 #ifdef __CUDA
