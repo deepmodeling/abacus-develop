@@ -44,6 +44,11 @@ if(ENABLE_LCAO)
     LIBS base parameter device symmetry module_ri_libri_usage
     SOURCES test_ri_util.cpp
             ../ri_util.cpp
+            ../../../source_cell/test/support/mock_unitcell.cpp
+            ../../../source_cell/magnetism.cpp
+            ../../../source_cell/atom_spec.cpp
+            ../../../source_cell/atom_pseudo.cpp
+            ../../../source_cell/pseudo.cpp
             ../../../source_cell/klist.cpp
             ../../../source_cell/klist_io.cpp
             ../../../source_cell/parallel_kpoints.cpp
