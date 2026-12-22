@@ -881,6 +881,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_inp_relax.o\
     module_parameter/read_input_item_md.o\
     module_parameter/read_input_item_md_core.o\
+    module_parameter/read_input_item_md_cell.o\
     module_parameter/read_inp_ofdft.o\
     module_parameter/read_input_item_sdft.o\
     module_parameter/read_inp_tddft.o\
