@@ -871,6 +871,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_inp_estruc.o\
     module_parameter/read_inp_estruc_basis.o\
     module_parameter/read_inp_estruc_occ.o\
+    module_parameter/read_inp_estruc_mix.o\
     module_parameter/read_inp_relax.o\
     module_parameter/read_input_item_md.o\
     module_parameter/read_inp_ofdft.o\

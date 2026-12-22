@@ -167,6 +167,7 @@ class ReadInput
     // item_elec_stru() calls them in the order documented there.
     void item_elec_stru_basis();
     void item_elec_stru_occ();
+    void item_elec_stru_mix();
     // items for lcao
     void item_lcao();
     // items for relax
