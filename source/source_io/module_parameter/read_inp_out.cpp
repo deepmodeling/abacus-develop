@@ -373,7 +373,20 @@ For format 2, the files are named dmrs{spin index}_nao.npz, where the spin index
         item.annotation = "output wave functions";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = R"(Controls whether plane-wave Kohn-Sham wavefunction coefficients are written to `OUT.${suffix}/`.
+        item.description = R"(Controls whether plane-wave wavefunction coefficients are written to `OUT.${suffix}/`.
+For `esolver_type=ksdft` the Kohn-Sham coefficients are written. For `esolver_type=sdft` this
+parameter switches on the same writer for the SDFT/MDFT orbitals, once per selected ionic step
+after the last electronic iteration (`out_freq_elec` has no effect and no `e` block is added).
+In MDFT (`nbands > 0`) the KS orbitals keep the plain KSDFT name,
+`wfk{k}[s{spin}][g{ionic step}]_pw.dat`, and are written only when `bndpar = 1`; the stochastic
+orbitals orthogonalized against the KS subspace are
+`wfk{k}[s{spin}][b{band group}][g{ionic step}]_sto_ortho_pw.dat`. In pure SDFT (`nbands = 0`) the
+raw stochastic orbitals are `wfk{k}[s{spin}][b{band group}][g{ionic step}]_sto_pw.dat`. Every
+stochastic orbital of a band group is written, so reduce `nbands_sto` to dump fewer; the MDFT KS
+file keeps every KS band. The suffix is `.txt` for `out_wfc_pw=1`; the
+`b{band group}` label is present only for `bndpar > 1`
+and counts from 1 (a band group without orbitals writes a header-only file). With
+`out_app_flag = 2` the SDFT files are placed in the `PSI/` subdirectory.
 
 Available values are:
 * `0`: Do not write wavefunction coefficients.
@@ -382,14 +395,14 @@ Available values are:
 
 The file-name pattern is `wfk{k}[s{spin}][g{geometry step}][e{electronic iteration}]_pw.txt` for `out_wfc_pw=1` and `wfk{k}[s{spin}][g{geometry step}][e{electronic iteration}]_pw.dat` for `out_wfc_pw=2`. All PW output files include a `k*` label, including Gamma-only calculations. Without geometry-step or electronic-iteration indices, representative names are `wfk1_pw.txt` or `wfk1_pw.dat` for `nspin=1`, `wfk1s1_pw.txt` and `wfk1s2_pw.txt` or their `.dat` equivalents for `nspin=2`, and `wfk1s4_pw.txt` or `wfk1s4_pw.dat` for `nspin=4`.
 
-With `out_freq_ion=0`, files are written only when the electronic calculation converges or reaches `scf_nmax`; no `g*` or `e*` index is added. During structural relaxation or molecular dynamics with `out_app_flag=1`, the first written step truncates the unindexed files and later ionic steps append one frame per step (mirroring `out_wfc_lcao`); with `out_app_flag=0` the unindexed files are overwritten each step. With `out_freq_ion` > 0, output is restricted to the ionic steps selected by `out_freq_ion`. For `out_app_flag=0` or `2`, output is written when the electronic iteration is a multiple of `out_freq_elec`, when the calculation converges, or when it reaches `scf_nmax`; for `out_app_flag=1` only the last electronic iteration of each selected ionic step is written (out_freq_elec is ignored), so the appended file holds exactly one frame per step. Both `g*` and `e*` indices are then added only when `out_app_flag=2`; with `out_app_flag=0` the fixed files are truncated and overwritten at every write, and with `out_app_flag=1` they accumulate one frame per written step.
+For KSDFT, with `out_freq_ion=0`, files are written only when the electronic calculation converges or reaches `scf_nmax`; no `g*` or `e*` index is added. During structural relaxation or molecular dynamics with `out_app_flag=1`, the first written step truncates the unindexed files and later ionic steps append one frame per step (mirroring `out_wfc_lcao`); with `out_app_flag=0` the unindexed files are overwritten each step. With `out_freq_ion` > 0, output is restricted to the ionic steps selected by `out_freq_ion`. For `out_app_flag=0` or `2`, output is written when the electronic iteration is a multiple of `out_freq_elec`, when the calculation converges, or when it reaches `scf_nmax`; for `out_app_flag=1` only the last electronic iteration of each selected ionic step is written (out_freq_elec is ignored), so the appended file holds exactly one frame per step. Both `g*` and `e*` indices are then added only when `out_app_flag=2`; with `out_app_flag=0` the fixed files are truncated and overwritten at every write, and with `out_app_flag=1` they accumulate one frame per written step.
 
-With `init_wfc file binary`, ABACUS reads only unindexed binary `wf*_pw.dat` files from `read_file_dir`, starting from the first frame. Such directly reusable files are normally generated with `out_wfc_pw=2` and `out_freq_ion=0`; multi-frame files accumulated under `out_app_flag=1` are trajectories and only their first frame is visible to the reader. Text `wf*_pw.txt` files and files containing `g*` or `e*` indices are not matched automatically.
+For KSDFT, with `init_wfc file binary`, ABACUS reads only unindexed binary `wf*_pw.dat` files from `read_file_dir`, starting from the first frame. Such directly reusable files are normally generated with `out_wfc_pw=2` and `out_freq_ion=0`; multi-frame files accumulated under `out_app_flag=1` are trajectories and only their first frame is visible to the reader. Text `wf*_pw.txt` files and files containing `g*` or `e*` indices are not matched automatically.
 
 [NOTE] In the 3.10-LTS version, the binary files are named `WAVEFUNC1.dat`, `WAVEFUNC2.dat`, etc.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type==pw and esolver_type==ksdft");
+        item.set_availability("basis_type==pw and (esolver_type==ksdft or esolver_type==sdft)");
         read_sync_int(input.out_wfc_pw);
         this->add_item(item);
     }
@@ -397,21 +410,19 @@ With `init_wfc file binary`, ABACUS reads only unindexed binary `wf*_pw.dat` fil
         Input_Item item("out_wfc_lcao");
         item.domain.set_choices({"0", "1", "2"});
         item.domain.add_requirement("out_wfc_lcao!=0", "basis_type==lcao");
-        item.annotation = "ouput LCAO wave functions, 0, no output 1: text, 2: binary";
+        item.annotation = "output LCAO wavefunction coefficients (0 off, 1 text, 2 binary)";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = R"(Whether to output the electronic wavefunction coefficients into files and store them in the folder OUT.${suffix} (or its PSI/ subdirectory when out_app_flag is 2). The files are named as wf{s}{spin index}{k(optional)}{k-point index}{g(optional)}{geometry index1}{_nao} + {".txt"/".dat"}. Here, 's' refers to spin, where s1 means spin up channel while s2 means spin down channel, and 's12' refer to spinor wave functions that contains both spin channels with spin-orbital coupling or noncollinear calculations enabled. In addition, if 'gamma_only' is set to 0, then the optinoal k-point sampling index appears with the k-point index attached to the electronic wave function file names. Finally, only out_app_flag = 2 adds the optional 'g' index for each ionic step that may have different geometries, and the wave function files are saved into the PSI/ subdirectory of OUT.${suffix}; with out_app_flag = 0 the fixed file is truncated and overwritten at every write, and with out_app_flag = 1 the wave functions accumulate during ionic steps.
-* 0: no output
-* 1: (txt format)
- * gamma-only: wfs1_nao.txt or wfs2_nao.txt, ...;
- * non-gamma-only: wfs1k1_nao.txt or wfs1k2_nao.txt, ...;
-* 2: (binary format)
- * gamma-only: wfs1_nao.dat or wfs2_nao.dat, ...;
- * non-gamma-only: wfs1k1_nao.dat or wfs1k2_nao.dat, ....
+        item.description =
+            R"(Write LCAO wavefunction coefficients to `OUT.${suffix}/`. Choose 0 for no output, 1 for text (`.txt`) or 2 for binary (`.dat`). The k-point index `{k}` starts at 1 within each spin channel. With `gamma_only=0`, even a single Gamma point uses `k1`.
 
-The corresponding sequence of the orbitals can be seen in Basis Set.
+* `nspin=1` uses `wfk{k}_nao.{txt,dat}` for multi-k and `wf_nao.{txt,dat}` for Gamma-only.
+* `nspin=2` uses `wfk{k}s{1|2}_nao.{txt,dat}` for multi-k and `wfs{1|2}_nao.{txt,dat}` for Gamma-only. For example, the first k point uses `wfk1s1_nao.dat` and `wfk1s2_nao.dat` in binary format.
+* `nspin=4` uses `wfk{k}s4_nao.{txt,dat}` for multi-k and `wfs4_nao.{txt,dat}` for Gamma-only.
 
-Also controled by out_freq_ion and out_app_flag.
+`out_freq_ion` controls the output frequency. With `out_app_flag=0` each write overwrites the fixed file. Mode 1 appends frames. Mode 2 writes separate files under `PSI/` and inserts `g{istep+1}` before `_nao`. The number after `g` is the 1-based ionic-step index, so `istep=2` gives `PSI/wfk1s2g3_nao.dat`.
+
+See Basis Set for the orbital order.
 
 [NOTE] In the 3.10-LTS version, the file names are WFC_NAO_GAMMA1_ION1.txt and WFC_NAO_K1_ION1.txt, etc.)";
         item.default_value = "0";
@@ -432,7 +443,7 @@ Also controled by out_freq_ion and out_app_flag.
  * With out_app_flag = 1: the same fixed-name files are reused; the first written step truncates them and later steps append one record per step (prefixed with a `# Ionic_Step N` header, one-based).
  * With out_app_flag = 2: per-step files are named `doss{s}g{geom}.txt` and `pdoss{s}g{geom}.txt` where `{geom}` is the one-based geometry index (e.g. `doss1g3.txt` for the third ionic step).
  * nspin=1 or 4: one spin channel (`s1`). nspin=2: two channels (`s1`, `s2`). PW and LCAO use the same naming.
- * SDFT (`esolver_type = sdft`): the stochastic DOS is written once at the end of the calculation as `dos_sdft.txt`, or `dos_sdftg{geom}.txt` when `out_app_flag = 2`, in the same DOS directory. It is a single combined channel and is not written per ionic step.
+ * SDFT (`esolver_type = sdft`): the stochastic DOS is written once at the end of the calculation as `dos_sdft.txt`, or `dosg{geom}_sdft.txt` when `out_app_flag = 2`, in the same DOS directory. It is a single combined channel and is not written per ionic step.
 * 2: write total DOS (`dos.npy`) and projected DOS (`pdos.npy`) as NumPy arrays for a single-point LCAO KSDFT SCF or NSCF calculation. Both spin channels for nspin=2 share the same files.
     NumPy output preserves double-precision (`float64`) spectral values.
     For large PDOS datasets, NumPy output can also reduce write time and file size.
@@ -1878,7 +1889,7 @@ Here $\tilde{\psi}$ is the pseudo-wavefunction, $\beta_i^I$ are the atomic proje
         item.annotation = "specify the bands to be calculated for the norm of wavefunctions";
         item.category = "Output information";
         item.type = "String";
-        item.description = R"(Selects electronic states for real-space wavefunction-modulus output using the selection syntax of `out_pchg`. Each output contains single-particle wavefunction amplitudes. In PW calculations, norm-conserving pseudo-wavefunctions satisfy $\Braket{\psi_{n\boldsymbol{k}} | \psi_{n\boldsymbol{k}}}=1$, while USPP pseudo-wavefunctions satisfy $\Braket{\tilde{\psi}_{n\boldsymbol{k}} | \hat{S} | \tilde{\psi}_{n\boldsymbol{k}}}=1$, where $\hat{S}=1+\sum_{Iij}q_{ij}^I\Ket{\beta_i^I}\Bra{\beta_j^I}$ is the USPP overlap operator, $q_{ij}^I=\int Q_{ij}^I(\boldsymbol{r})\,\mathrm{d}\boldsymbol{r}$, and $\beta_i^I$ are the atomic projectors. For `nspin=1`, `s1` contains the wavefunction modulus. For `nspin=2`, `s1` and `s2` contain the spin-up and spin-down wavefunction moduli, respectively. For `nspin=4`, `s1` contains the total spinor modulus. Files are named `wfi[state]s[spin]k[kpoint].cube`. In PW calculations each write follows `out_freq_ion` (in RT-TDDFT the counter is the completed electronic step). `out_app_flag=0` overwrites the fixed filename, `1` appends one complete cube frame per written step, and `2` adds a `g[step]` suffix, for example `wfi1s1k1g2.cube`.)";
+        item.description = R"(Selects electronic states for real-space wavefunction-modulus output using the selection syntax of `out_pchg`. Each output contains single-particle wavefunction amplitudes. In PW calculations, norm-conserving pseudo-wavefunctions satisfy $\Braket{\psi_{n\boldsymbol{k}} | \psi_{n\boldsymbol{k}}}=1$, while USPP pseudo-wavefunctions satisfy $\Braket{\tilde{\psi}_{n\boldsymbol{k}} | \hat{S} | \tilde{\psi}_{n\boldsymbol{k}}}=1$, where $\hat{S}=1+\sum_{Iij}q_{ij}^I\Ket{\beta_i^I}\Bra{\beta_j^I}$ is the USPP overlap operator, $q_{ij}^I=\int Q_{ij}^I(\boldsymbol{r})\,\mathrm{d}\boldsymbol{r}$, and $\beta_i^I$ are the atomic projectors. For `nspin=1`, `s1` contains the wavefunction modulus. For `nspin=2`, `s1` and `s2` contain the spin-up and spin-down wavefunction moduli, respectively. For `nspin=4`, `s1` contains the total spinor modulus. Files are named `wfi[band]k[kpoint][s[spin]][g[step]].cube`, where the `s[spin]` block is omitted for `nspin=1`. In PW calculations each write follows `out_freq_ion` (in RT-TDDFT the counter is the completed electronic step). `out_app_flag=0` overwrites the fixed filename, `1` appends one complete cube frame per written step, and `2` adds a `g[step]` suffix, for example `wfi1k1s1g2.cube`.)";
         item.default_value = "none";
         item.unit = "";
         item.set_availability("basis_type==pw or (basis_type==lcao and calculation==get_wf)");
@@ -1908,7 +1919,7 @@ Here $\tilde{\psi}$ is the pseudo-wavefunction, $\beta_i^I$ are the atomic proje
         item.annotation = "specify the bands to be calculated for the real and imaginary parts of wavefunctions";
         item.category = "Output information";
         item.type = "String";
-        item.description = R"(Selects electronic states for real-space wavefunction real- and imaginary-part output using the selection syntax of `out_pchg`. Each output contains single-particle wavefunction amplitudes. In PW calculations, norm-conserving pseudo-wavefunctions satisfy $\Braket{\psi_{n\boldsymbol{k}} | \psi_{n\boldsymbol{k}}}=1$, while USPP pseudo-wavefunctions satisfy $\Braket{\tilde{\psi}_{n\boldsymbol{k}} | \hat{S} | \tilde{\psi}_{n\boldsymbol{k}}}=1$, where $\hat{S}=1+\sum_{Iij}q_{ij}^I\Ket{\beta_i^I}\Bra{\beta_j^I}$ is the USPP overlap operator, $q_{ij}^I=\int Q_{ij}^I(\boldsymbol{r})\,\mathrm{d}\boldsymbol{r}$, and $\beta_i^I$ are the atomic projectors. For `nspin=1`, `s1` contains the wavefunction. For `nspin=2`, `s1` and `s2` contain the spin-up and spin-down wavefunctions, respectively. For `nspin=4`, `s1` and `s2` contain the upper and lower spinor components, respectively. Files are named `wfi[state]s[spin]k[kpoint][re/im].cube`. In PW calculations each write follows `out_freq_ion` (in RT-TDDFT the counter is the completed electronic step). `out_app_flag=0` overwrites the fixed filename, `1` appends one complete cube frame per written step, and `2` adds a `g[step]` suffix, for example `wfi1s1k1reg2.cube`.)";
+        item.description = R"(Selects electronic states for real-space wavefunction real- and imaginary-part output using the selection syntax of `out_pchg`. Each output contains single-particle wavefunction amplitudes. In PW calculations, norm-conserving pseudo-wavefunctions satisfy $\Braket{\psi_{n\boldsymbol{k}} | \psi_{n\boldsymbol{k}}}=1$, while USPP pseudo-wavefunctions satisfy $\Braket{\tilde{\psi}_{n\boldsymbol{k}} | \hat{S} | \tilde{\psi}_{n\boldsymbol{k}}}=1$, where $\hat{S}=1+\sum_{Iij}q_{ij}^I\Ket{\beta_i^I}\Bra{\beta_j^I}$ is the USPP overlap operator, $q_{ij}^I=\int Q_{ij}^I(\boldsymbol{r})\,\mathrm{d}\boldsymbol{r}$, and $\beta_i^I$ are the atomic projectors. For `nspin=1`, `s1` contains the wavefunction. For `nspin=2`, `s1` and `s2` contain the spin-up and spin-down wavefunctions, respectively. For `nspin=4`, `s1` and `s2` contain the upper and lower spinor components, respectively. Files are named `wfi[band]k[kpoint][s[spin]][g[step]][_re|_im].cube`, where the `s[spin]` block is omitted for `nspin=1`. In PW calculations each write follows `out_freq_ion` (in RT-TDDFT the counter is the completed electronic step). `out_app_flag=0` overwrites the fixed filename, `1` appends one complete cube frame per written step, and `2` adds a `g[step]` suffix, for example `wfi1k1s1g2_re.cube`.)";
         item.default_value = "none";
         item.unit = "";
         item.set_availability("basis_type==pw or (basis_type==lcao and calculation==get_wf)");

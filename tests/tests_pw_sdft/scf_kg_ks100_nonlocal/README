@@ -1,1 +1,3 @@
-test Kubo-Greenwood with nonlocal effects and 100 KS, 2*2*1 kpoint
+Kubo-Greenwood conductivity with the nonlocal commutator (`cond_nonlocal=1`) and `cond_smear=2` on a 100-band KS SCF run (4 MPI ranks).
+System Si; calculation=scf, basis_type=pw, symmetry=1, ecutwfc=20, ks_solver=cg, nbands=100, kpar=2, smearing_method=fd, cal_cond=1, cond_nonlocal=1, cond_smear=2.
+Files - refs: refOnsager.txt, result.ref.

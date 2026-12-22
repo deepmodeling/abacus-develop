@@ -116,7 +116,11 @@ public:
         const bool use_gpu_tables);
 
     /// @brief: in cal_exx_ions: Exx_LRI::cal_exx_ions()
-    void cal_exx_ions(const UnitCell& ucell, const bool write_cv = false);
+    void cal_exx_ions(const UnitCell& ucell, const Input_para& input)
+    {
+        cal_exx_ions(ucell, input, input.out_ri_cv);
+    }
+    void cal_exx_ions(const UnitCell& ucell, const Input_para& input, const bool write_cv);
 
     /// @brief: in cal_exx_elec: Exx_LRI::cal_exx_elec()
     void cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& Ds,
