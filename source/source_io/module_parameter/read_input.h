@@ -227,6 +227,12 @@ class ReadInput
 
 // convert string vector to a long string
 std::string longstring(const std::vector<std::string>& str_values);
+// whether the token is a complete integer, without any trailing characters
+bool is_integer_token(const std::string& token);
+// whether the token is a complete boolean literal
+bool is_boolean_token(const std::string& token);
+// split the stream into tokens separated by any character in delimiters
+void read_information(std::stringstream& ifs, std::vector<std::string>& output, const std::string& delimiters);
 // convert string to bool
 bool assume_as_boolean(const std::string& val);
 // convert to directory format
