@@ -70,6 +70,15 @@ TEST(ExxDistribution, MixedSpecies)
         MPI_Comm_size(MPI_COMM_WORLD, &size);
         if (size == 4)
         {
+            std::array<int, 8> local_images{};
+            for (const std::pair<int, std::array<int, 3>>& j : lists.second.front())
+            {
+                ++local_images.at(j.first);
+            }
+            for (int count : local_images)
+            {
+                EXPECT_TRUE(count == 0 || count == n);
+            }
             const ExxDistribution::Lists original =
                 RI::Distribute_Equally::distribute_atoms_periods(MPI_COMM_WORLD, atoms, period, 2, false);
             const double reference = variance(original);

@@ -349,7 +349,8 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     }
     if (!use_retained_images)
     {
-        this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
+        this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+        Vs.clear();
     }
 
     if (cal_dCV)
@@ -416,8 +417,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->hybrid_images_period_ = image_period;
         this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
         this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+        Vs.clear();
     }
-    this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
+    this->exx_lri.set_Cs(Cs, this->info.C_threshold);
 
     if (cal_dCV)
     {

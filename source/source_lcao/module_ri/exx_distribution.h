@@ -43,10 +43,13 @@ class ExxDistribution
     Lists split(const MPI_Comm& comm, const std::array<int, 3>& period) const
     {
 #if __has_include(<RI/parallel/Parallel_LRI_Equally_Weighted.h>)
-        return RI::Distribute_Equally_Weighted::distribute_atoms_periods(comm, atoms, period, 2, false, weights);
-#else
-        return RI::Distribute_Equally::distribute_atoms_periods(comm, atoms, period, 2, false);
+        // Keep periodic images together so equivalent pairs share the local CV cache.
+        if (!weights.empty() && atoms.size() >= static_cast<std::size_t>(RI::MPI_Wrapper::mpi_get_size(comm)))
+        {
+            return RI::Distribute_Equally_Weighted::distribute_atoms(comm, atoms, period, 2, false, weights);
+        }
 #endif
+        return RI::Distribute_Equally::distribute_atoms_periods(comm, atoms, period, 2, false);
     }
 
   private:
