@@ -32,6 +32,7 @@ add_library(
   ../module_parameter/read_inp_other.cpp
   ../module_parameter/read_inp_out.cpp
   ../module_parameter/read_inp_out_basic.cpp
+  ../module_parameter/read_inp_out_wfc.cpp
   ../module_parameter/read_input.cpp
   ../module_parameter/read_input_tool.cpp
   ../module_parameter/read_input_normalize.cpp

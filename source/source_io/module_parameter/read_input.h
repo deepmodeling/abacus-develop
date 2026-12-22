@@ -205,6 +205,7 @@ class ReadInput
     // output items, split by parameter domain.
     // item_output() calls them in the order documented there.
     void item_output_basic();
+    void item_output_wfc();
     // items for postprocess
     void item_postprocess();
     // items for some models
