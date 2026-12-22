@@ -1,4 +1,4 @@
-#include "source_io/module_parameter/read_inp_sccs.h"
+#include "source_io/module_parameter/read_input_sccs.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include <gtest/gtest.h>
 

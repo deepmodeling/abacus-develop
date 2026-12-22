@@ -1,4 +1,4 @@
-#include "read_inp_sccs.h"
+#include "read_input_sccs.h"
 #include "read_input.h"
 #include "read_input_tool.h"
 #include "source_base/tool_quit.h"

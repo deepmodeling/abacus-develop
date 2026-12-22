@@ -1,6 +1,6 @@
 // Parsing and validation of the SCCS INPUT keys; the keys themselves are
-// registered in read_inp_sccs.cpp.
-#include "read_inp_sccs.h"
+// registered in read_input_sccs.cpp.
+#include "read_input_sccs.h"
 #include "input_parameter.h"
 
 #include <algorithm>

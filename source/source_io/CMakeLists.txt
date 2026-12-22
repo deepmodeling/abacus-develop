@@ -123,39 +123,39 @@ endif()
 
 add_library(
   io_input OBJECT
-  module_parameter/read_inp_sys.cpp
-  module_parameter/read_inp_estruc.cpp
-  module_parameter/read_inp_estruc_basis.cpp
-  module_parameter/read_inp_estruc_occ.cpp
-  module_parameter/read_inp_estruc_mix.cpp
-  module_parameter/read_inp_estruc_iter.cpp
-  module_parameter/read_inp_estruc_lcao.cpp
-  module_parameter/read_inp_relax.cpp
+  module_parameter/read_input_sys.cpp
+  module_parameter/read_input_estruc.cpp
+  module_parameter/read_input_estruc_basis.cpp
+  module_parameter/read_input_estruc_occ.cpp
+  module_parameter/read_input_estruc_mix.cpp
+  module_parameter/read_input_estruc_iter.cpp
+  module_parameter/read_input_estruc_lcao.cpp
+  module_parameter/read_input_relax.cpp
   module_parameter/read_input_item_md.cpp
   module_parameter/read_input_item_md_core.cpp
   module_parameter/read_input_item_md_cell.cpp
   module_parameter/read_input_item_md_ext.cpp
-  module_parameter/read_inp_ofdft.cpp
+  module_parameter/read_input_ofdft.cpp
   module_parameter/read_input_item_sdft.cpp
-  module_parameter/read_inp_tddft.cpp
-  module_parameter/read_inp_bse.cpp
-  module_parameter/read_inp_dfpt.cpp
-  module_parameter/read_inp_deepks.cpp
-  module_parameter/read_inp_model.cpp
-  module_parameter/read_inp_sccs.cpp
-  module_parameter/sccs_inp_check.cpp
-  module_parameter/read_inp_postproc.cpp
-  module_parameter/read_inp_exx_dftu.cpp
+  module_parameter/read_input_tddft.cpp
+  module_parameter/read_input_bse.cpp
+  module_parameter/read_input_dfpt.cpp
+  module_parameter/read_input_deepks.cpp
+  module_parameter/read_input_model.cpp
+  module_parameter/read_input_sccs.cpp
+  module_parameter/read_input_sccs_check.cpp
+  module_parameter/read_input_postproc.cpp
+  module_parameter/read_input_exx_dftu.cpp
   # DFT+U owns these checks; INPUT and documentation need them even without LCAO.
   ../source_lcao/module_dftu/dftu_dc_check.cpp
-  module_parameter/read_inp_other.cpp
-  module_parameter/read_inp_out.cpp
-  module_parameter/read_inp_out_basic.cpp
-  module_parameter/read_inp_out_wfc.cpp
-  module_parameter/read_inp_out_band.cpp
-  module_parameter/read_inp_out_mat_hs.cpp
-  module_parameter/read_inp_out_mat_core.cpp
-  module_parameter/read_inp_out_misc.cpp
+  module_parameter/read_input_other.cpp
+  module_parameter/read_input_out.cpp
+  module_parameter/read_input_out_basic.cpp
+  module_parameter/read_input_out_wfc.cpp
+  module_parameter/read_input_out_band.cpp
+  module_parameter/read_input_out_mat_hs.cpp
+  module_parameter/read_input_out_mat_core.cpp
+  module_parameter/read_input_out_misc.cpp
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
   module_parameter/input_default.cpp
