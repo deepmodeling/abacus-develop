@@ -20,6 +20,7 @@ add_library(
   ../module_parameter/read_input_ofdft.cpp
   ../module_parameter/read_input_item_sdft.cpp
   ../module_parameter/read_input_tddft.cpp
+  ../module_parameter/read_input_tddft_efield.cpp
   ../module_parameter/read_input_bse.cpp
   ../module_parameter/read_input_dfpt.cpp
   ../module_parameter/read_input_deepks.cpp
