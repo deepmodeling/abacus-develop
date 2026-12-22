@@ -760,8 +760,11 @@ add_library(device OBJECT ${device_srcs})
 if(USE_CUDA)
   target_link_libraries(device PRIVATE cusolver cublas cufft)
 elseif(USE_ROCM)
-  target_link_libraries(device PRIVATE device_rocm hip::host hip::hipfft
-                                       roc::hipblas roc::hipsolver)
+  # Some hipSOLVER builds export host LAPACK symbols such as spotrf_.
+  # Resolve these from the selected CPU libraries before loading hipSOLVER.
+  target_link_libraries(
+    device PRIVATE device_rocm hip::host hip::hipfft roc::hipblas
+                   abacus::linalg_libs roc::hipsolver)
 endif()
 
 # base uses symbols from device (memory_op and math_ylm_op).
