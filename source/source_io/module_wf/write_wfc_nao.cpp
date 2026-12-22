@@ -111,10 +111,8 @@ void wfc_nao_write2file(const std::string& name,
             ofs << ekb(ik, i);
             ofs << wg(ik, i);
 
-            for (int j = 0; j < nlocal; j++)
-            {
-                ofs << ctot[i * nlocal + j];
-            }
+            // Binstream flushes on every call, so write the whole band at once.
+            ofs.write(ctot + i * nlocal, nlocal);
         }
         ofs.close();
     }
@@ -212,10 +210,8 @@ void wfc_nao_write2file_complex(const std::string& name,
             ofs << ekb(ik, i);
             ofs << wg(ik, i);
 
-            for (int j = 0; j < nlocal; j++)
-            {
-                ofs << ctot[i * nlocal + j].real() << ctot[i * nlocal + j].imag();
-            }
+            // Binstream flushes on every call, so write the whole band at once.
+            ofs.write(ctot + i * nlocal, nlocal);
         }
         ofs.close();
     }
