@@ -11,7 +11,7 @@ if(ENABLE_LCAO)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
   addtest(TARGET MODULE_RI_exx_distribution
           LIBS module_ri_libri_usage
-          SOURCES test_exx_distribution.cpp)
+          SOURCES test_exx_distribution.cpp ../exx_distribution.cpp)
   if(MPIEXEC_EXECUTABLE)
     add_test(NAME MODULE_RI_exx_distribution_mpi
              COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4

@@ -1,4 +1,5 @@
 #include "../exx_distribution.h"
+#include <RI/distribute/Distribute_Equally.h>
 #include <gtest/gtest.h>
 
 namespace

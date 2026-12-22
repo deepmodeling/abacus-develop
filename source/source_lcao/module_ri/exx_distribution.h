@@ -1,11 +1,8 @@
 #ifndef EXX_DISTRIBUTION_H
 #define EXX_DISTRIBUTION_H
 
-#include <RI/distribute/Distribute_Equally.h>
 #include <RI/physics/Exx.h>
-#if __has_include(<RI/parallel/Parallel_LRI_Equally_Weighted.h>)
-#include <RI/parallel/Parallel_LRI_Equally_Weighted.h>
-#endif
+#include <algorithm>
 #include <numeric>
 
 class ExxDistribution
@@ -34,25 +31,18 @@ class ExxDistribution
                 weights.emplace(i, sizes[cell.iat2it[i]]);
             }
         }
-        exx.lri.parallel = std::make_shared<RI::Parallel_LRI_Equally_Weighted<int, int, 3, T>>(weights);
+        configure(exx);
 #endif
     }
 
     using Lists = std::pair<std::vector<int>, std::vector<std::vector<std::pair<int, std::array<int, 3>>>>>;
 
-    Lists split(const MPI_Comm& comm, const std::array<int, 3>& period) const
-    {
-#if __has_include(<RI/parallel/Parallel_LRI_Equally_Weighted.h>)
-        // Keep periodic images together so equivalent pairs share the local CV cache.
-        if (!weights.empty() && atoms.size() >= static_cast<std::size_t>(RI::MPI_Wrapper::mpi_get_size(comm)))
-        {
-            return RI::Distribute_Equally_Weighted::distribute_atoms(comm, atoms, period, 2, false, weights);
-        }
-#endif
-        return RI::Distribute_Equally::distribute_atoms_periods(comm, atoms, period, 2, false);
-    }
+    Lists split(const MPI_Comm& comm, const std::array<int, 3>& period) const;
 
   private:
+    template <class T>
+    void configure(RI::Exx<int, int, 3, T>& exx) const;
+
     std::vector<int> atoms;
     std::map<int, std::size_t> weights;
 };
