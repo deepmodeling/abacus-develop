@@ -901,6 +901,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_inp_out_wfc.o\
     module_parameter/read_inp_out_band.o\
     module_parameter/read_inp_out_mat_hs.o\
+    module_parameter/read_inp_out_mat_core.o\
     module_parameter/read_set_globalv.o\
     module_op/angmom_op_mat.o\
 

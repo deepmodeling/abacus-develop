@@ -208,6 +208,7 @@ class ReadInput
     void item_output_wfc();
     void item_output_band();
     void item_output_mat_hs();
+    void item_output_mat_core();
     // items for postprocess
     void item_postprocess();
     // items for some models
