@@ -8,6 +8,7 @@ add_library(
   ../module_parameter/read_input_sys.cpp
   ../module_parameter/read_input_sys_grid.cpp
   ../module_parameter/read_input_sys_init.cpp
+  ../module_parameter/read_input_sys_cell.cpp
   ../module_parameter/read_input_estruc.cpp
   ../module_parameter/read_input_estruc_basis.cpp
   ../module_parameter/read_input_estruc_occ.cpp
