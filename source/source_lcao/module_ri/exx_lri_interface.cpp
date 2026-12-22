@@ -1,4 +1,7 @@
 #include "exx_lri_interface.h"
+#ifdef __CUDA
+#include "streaming/benchmark.h"
+#endif
 #include "hybrid_image_domain.h"
 #include "source_base/formatter.h"
 #include "source_base/module_out/csr_reader.h"
@@ -332,7 +335,19 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
                 use_gpu);
         }
 
-        this->cal_exx_ions(ucell, PARAM.inp);
+#ifdef __CUDA
+        if (std::getenv("ABACUS_RIRS135"))
+        {
+            if (!std::is_same<Tdata,double>::value || !this->info_global.separate_loop ||
+                kv.get_nks()!=1 || kv.kvec_d[0].norm()>1e-12 || PARAM.inp.nspin!=1 ||
+                ucell.nat!=135 || this->exx_ptr->exx_objs.size()!=1 || istep!=0)
+                throw std::invalid_argument("RI-RS benchmark requires real Gamma BTO135");
+        }
+        else
+#endif
+        {
+            this->cal_exx_ions(ucell, PARAM.inp);
+        }
     }
 
     // set initial parameter for mix_DMk_2D
@@ -533,8 +548,42 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     const elecstate::TDFieldManager* field)
 {   // only called if (this->info_global.cal_exx)
     ModuleBase::TITLE("Exx_LRI_Interface","exx_after_converge");
-    auto restart_reset = [this]()
+#ifdef __CUDA
+    if (std::getenv("ABACUS_RIRS135"))
+    {
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto) {
+            auto& ex=*this->exx_ptr;
+            auto ds=this->prepare_exx_density(dm.get_dmk_vec(),ucell,kv,pv,nspin,true,nullptr,false);
+            rirs::benchmark(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
+                            *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
+                            ds[0],ex.mpi_comm);
+        });
+        return true;
+    }
+#endif
+    auto restart_reset = [&]()
     { // avoid calling restart related procedure in the subsequent ion steps
+#ifdef __CUDA
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto)
+        {
+            if (std::getenv("ABACUS_RIRS_SCREEN"))
+            {
+                auto& ex = *this->exx_ptr;
+                if (nspin!=1 || kv.get_nks()!=1 || kv.kvec_d[0].norm()>1e-12
+                    || ex.exx_objs.size()!=1)
+                    throw std::invalid_argument("RI-RS screening requires one Gamma kernel");
+                auto ds = this->prepare_exx_density(dm.get_dmk_vec(),ucell,kv,pv,nspin,true,nullptr,false);
+                this->cal_exx_elec(ds,ucell,pv);
+                if (std::getenv("RIRS_GRID_SOCKET"))
+                    rirs::sweep(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
+                             *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
+                             ds[0],ex.mpi_comm,ex.Eexx);
+                else rirs::screen(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
+                             *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
+                             ds[0],ex.mpi_comm,ex.Eexx);
+            }
+        });
+#endif
         this->restart_exx_ = true;
         // Keep the energy paired with Hexxs until cal_exx_elec replaces both.
         // Clearing only Eexx makes the next ionic step use an exchange

@@ -1,0 +1,15 @@
+foreach(component IN ITEMS grid fit)
+  add_executable(rirs_${component} test_${component}.cpp)
+  target_include_directories(rirs_${component} PRIVATE ../../..)
+  target_compile_options(rirs_${component} PRIVATE -UNDEBUG)
+  add_test(NAME rirs_${component} COMMAND rirs_${component})
+endforeach()
+
+target_sources(rirs_grid PRIVATE ../../../source_base/math_lebedev_laikov.cpp)
+target_link_libraries(rirs_fit PRIVATE abacus_linalg_libs)
+
+if(TARGET CUDA::cublas)
+  add_executable(rirs_gpu EXCLUDE_FROM_ALL test_gpu.cpp)
+  target_compile_options(rirs_gpu PRIVATE -UNDEBUG)
+  target_link_libraries(rirs_gpu PRIVATE abacus::compile_requirements CUDA::cudart CUDA::cublas abacus_linalg_libs)
+endif()
