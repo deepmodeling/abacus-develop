@@ -4,7 +4,9 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
 # Keep the existing serial INPUT target and its compile definitions.
-target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
+target_sources(
+  MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp
+                                      test_input_device_compatibility.cpp)
 target_sources(MODULE_IO_read_item_serial PRIVATE test_read_input_exx.cpp
                                                   test_read_input_dftu.cpp)
 

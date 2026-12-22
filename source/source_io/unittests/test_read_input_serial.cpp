@@ -1,3 +1,4 @@
+#include "input_test_fixture.h"
 #include "source_io/module_parameter/read_input.h"
 
 #include "source_base/module_device/device.h"
@@ -66,95 +67,48 @@ void make_dir_out(const std::string& suffix,
  *     - check_mode = true
  */
 
-class InputTest : public testing::Test
+static bool compare_two_files(const std::string& filename1, const std::string& filename2)
 {
-  protected:
-    void TearDown() override
-    {
-        set_nproc(1);
-    }
+    std::ifstream file1(filename1.c_str());
+    std::ifstream file2(filename2.c_str());
+    EXPECT_TRUE(file1.is_open());
+    EXPECT_TRUE(file2.is_open());
 
-    void set_nproc(const int nproc)
+    std::string line1;
+    std::string line2;
+    int lineNumber = 1;
+    bool allpass = true;
+    while (std::getline(file1, line1) && std::getline(file2, line2))
     {
-        GlobalV::NPROC = nproc;
-    }
+        std::istringstream iss1(line1);
+        std::istringstream iss2(line2);
 
-    void write_input(const std::string& filename, const std::string& parameters)
-    {
-        std::ofstream input(filename.c_str());
-        input << "INPUT_PARAMETERS\n" << parameters;
-    }
+        std::string col1_file1;
+        std::string col2_file1;
+        std::string col1_file2;
+        std::string col2_file2;
 
-    void read_parameters(const std::string& filename, const std::string& parameters, Parameter& param)
-    {
-        param.set_pal_param(0, GlobalV::NPROC, 1);
-        write_input(filename, parameters);
-        ModuleIO::ReadInput readinput(0);
-        readinput.check_ntype_flag = false;
-        try
+        // read two columns from each file
+        iss1 >> col1_file1 >> col2_file1;
+        iss2 >> col1_file2 >> col2_file2;
+
+        // compare two columns
+        if (col1_file1 != col1_file2 || col2_file1 != col2_file2)
         {
-            readinput.read_parameters(param, filename);
-        }
-        catch (...)
-        {
-            std::remove(filename.c_str());
-            throw;
-        }
-        EXPECT_EQ(std::remove(filename.c_str()), 0);
-    }
-
-    void expect_invalid_input(const std::string& filename,
-                              const std::string& parameters,
-                              const std::string& reason)
-    {
-        Parameter param;
-        testing::internal::CaptureStdout();
-        EXPECT_THROW(read_parameters(filename, parameters, param), std::runtime_error);
-        const std::string output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr(reason));
-    }
-
-    bool compare_two_files(const std::string& filename1, const std::string& filename2)
-    {
-        std::ifstream file1(filename1.c_str());
-        std::ifstream file2(filename2.c_str());
-        EXPECT_TRUE(file1.is_open());
-        EXPECT_TRUE(file2.is_open());
-
-        std::string line1, line2;
-        int lineNumber = 1;
-        bool allpass = true;
-        while (std::getline(file1, line1) && std::getline(file2, line2))
-        {
-            std::istringstream iss1(line1);
-            std::istringstream iss2(line2);
-
-            std::string col1_file1, col2_file1;
-            std::string col1_file2, col2_file2;
-
-            // read two columns from each file
-            iss1 >> col1_file1 >> col2_file1;
-            iss2 >> col1_file2 >> col2_file2;
-
-            // compare two columns
-            // compare two columns
-            if (col1_file1 != col1_file2 || col2_file1 != col2_file2)
-            {
-                std::cout << "Mismatch found at line " << lineNumber << " in files " << filename1 << " and "
-                          << filename2 << std::endl;
-                std::cout << "File1: " << col1_file1 << " " << col2_file1 << std::endl;
-                std::cout << "File2: " << col1_file2 << " " << col2_file2 << std::endl;
-                allpass = false;
-            }
-
-            lineNumber++;
+            std::cout << "Mismatch found at line " << lineNumber << " in files " << filename1 << " and "
+                      << filename2 << std::endl;
+            std::cout << "File1: " << col1_file1 << " " << col2_file1 << std::endl;
+            std::cout << "File2: " << col1_file2 << " " << col2_file2 << std::endl;
+            allpass = false;
         }
 
-        file1.close();
-        file2.close();
-        return allpass;
+        lineNumber++;
     }
-};
+
+    file1.close();
+    file2.close();
+    return allpass;
+}
 
 TEST_F(InputTest, Selfconsistent_Read)
 {
@@ -931,37 +885,4 @@ TEST_F(InputTest, ExplicitNoccSurvivesUnresolvedElectronNumber)
     EXPECT_EQ(parameters.inp.nelec, 0.0);
     EXPECT_EQ(parameters.inp.nbands, 0);
     EXPECT_EQ(parameters.inp.nocc, 4);
-}
-
-TEST_F(InputTest, RejectsUnsupportedElpaGpuBeforeDeviceProbe)
-{
-    const std::string filename = testing::TempDir() + "elpa_gpu_compatibility_INPUT";
-    const std::string parameters = "basis_type lcao\nks_solver elpa\ndevice gpu\nntype 1\n";
-    const std::string reason = "device gpu with ks_solver elpa requires";
-    expect_invalid_input(filename, parameters, reason);
-}
-
-TEST_F(InputTest, ElpaCpuSelectionIsUnchanged)
-{
-    const std::string filename = testing::TempDir() + "elpa_cpu_compatibility_INPUT";
-    const std::string parameters = "basis_type lcao\nks_solver elpa\ndevice cpu\nntype 1\n";
-#ifdef __ELPA
-    Parameter param;
-    read_parameters(filename, parameters, param);
-    EXPECT_EQ(param.inp.device, "cpu");
-    EXPECT_EQ(param.inp.ks_solver, "elpa");
-#else
-    const std::string reason = "Can not use elpa if abacus is not compiled with ELPA";
-    expect_invalid_input(filename, parameters, reason);
-#endif
-}
-
-TEST_F(InputTest, OtherCpuSolverIsUnchanged)
-{
-    const std::string filename = testing::TempDir() + "lapack_cpu_compatibility_INPUT";
-    const std::string parameters = "basis_type lcao\nks_solver lapack\ndevice cpu\nntype 1\n";
-    Parameter param;
-    read_parameters(filename, parameters, param);
-    EXPECT_EQ(param.inp.device, "cpu");
-    EXPECT_EQ(param.inp.ks_solver, "lapack");
 }
