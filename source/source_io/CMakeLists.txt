@@ -135,12 +135,12 @@ add_library(
   module_parameter/read_input_estruc_iter.cpp
   module_parameter/read_input_estruc_lcao.cpp
   module_parameter/read_input_relax.cpp
-  module_parameter/read_input_item_md.cpp
-  module_parameter/read_input_item_md_core.cpp
-  module_parameter/read_input_item_md_cell.cpp
-  module_parameter/read_input_item_md_ext.cpp
+  module_parameter/read_input_md.cpp
+  module_parameter/read_input_md_core.cpp
+  module_parameter/read_input_md_cell.cpp
+  module_parameter/read_input_md_ext.cpp
   module_parameter/read_input_ofdft.cpp
-  module_parameter/read_input_item_sdft.cpp
+  module_parameter/read_input_sdft.cpp
   module_parameter/read_input_tddft.cpp
   module_parameter/read_input_tddft_efield.cpp
   module_parameter/read_input_tddft_waveform.cpp
