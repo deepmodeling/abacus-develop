@@ -30,7 +30,7 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_workspace
     LIBS base parameter device module_ri_libri_usage ${math_libs}
-    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../lri_cv.cpp
+    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp ../lri_cv.cpp
             ../../../source_basis/module_ao/orb_atomic_lm.cpp)
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out
   # of this focused geometry-sharing test.
