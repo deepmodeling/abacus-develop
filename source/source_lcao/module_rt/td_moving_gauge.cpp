@@ -21,11 +21,11 @@ void fold_derivative(const hamilt::HContainer<double> &derivative,
                      std::complex<double> *output,
                      const ModuleBase::Vector3<double> &kvec_d,
                      const int ld,
-                     const TD_MovingGauge::HybridPhase *hybrid)
+                     const TD_MovingGauge::HybridPhaseMap *hybrid)
 {
     if (hybrid != nullptr)
     {
-        folding_HR_td(derivative, output, kvec_d, hybrid->a, hybrid->values, ld, 1);
+        folding_HR_td(derivative, output, kvec_d, *hybrid, ld, 1);
     }
     else
     {
@@ -51,7 +51,7 @@ TD_OverlapDerivatives::Components *TD_MovingGauge::prepare(const BasisFlattenedI
 
 void TD_MovingGauge::fold_connection(const UnitCell &ucell,
                                      const ModuleBase::Vector3<double> &kvec_d,
-                                     const HybridPhase *hybrid,
+                                     const HybridPhaseMap *hybrid,
                                      const std::size_t size,
                                      const int ld,
                                      FoldedGradients &gradients,
@@ -84,7 +84,7 @@ void TD_MovingGauge::get_P_k(
     std::complex<double> *P_k,
     std::size_t matrix_size,
     int hk_ld,
-    const HybridPhase *hybrid) const
+    const HybridPhaseMap *hybrid) const
 {
     FoldedGradients gradients;
     fold_connection(*ucell, kvec_d, hybrid, matrix_size, hk_ld, gradients, P_k);
@@ -96,7 +96,7 @@ void TD_MovingGauge::add_force_k(
     const Parallel_Blkcyclic &layout,
     const std::complex<double> *overlap,
     const std::complex<double> *dmk,
-    const HybridPhase *hybrid,
+    const HybridPhaseMap *hybrid,
     ModuleBase::matrix &force) const
 {
 #ifdef __MPI

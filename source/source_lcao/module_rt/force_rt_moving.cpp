@@ -17,8 +17,8 @@ void cal_foverlap_moving(ModuleBase::matrix& foverlap,
                          const TD_info& td_info)
 {
     const TD_MovingGauge& moving = *td_info.moving_gauge();
-    const TD_MovingGauge::HybridPhase phase{td_info.endpoint_A(), td_info.get_phase_hybrid()};
-    const TD_MovingGauge::HybridPhase* hybrid = td_info.field().gauge() == 2 ? &phase : nullptr;
+    const TD_MovingGauge::HybridPhaseMap* hybrid
+        = td_info.field().gauge() == 2 ? &td_info.get_phase_hybrid() : nullptr;
     ModuleBase::matrix dynamic(ucell.nat, 3);
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {

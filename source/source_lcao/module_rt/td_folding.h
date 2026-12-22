@@ -8,7 +8,6 @@ template<typename TR>
 void folding_HR_td(const hamilt::HContainer<TR>& hR,
                 std::complex<double>* hk,
                 const ModuleBase::Vector3<double>& kvec_d_in,
-                const ModuleBase::Vector3<double>& At,
                 const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
                 const int ncol,
                 const int hk_type);

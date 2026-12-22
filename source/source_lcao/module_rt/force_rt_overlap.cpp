@@ -150,7 +150,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
             ModuleBase::GlobalFunc::ZEROS(pdsxk.data(), nloc);
             ModuleBase::GlobalFunc::ZEROS(tmp3.data(), nloc);
             const hamilt::HContainer<double>& gradient = td_info->get_grad_overlap(dir);
-            module_rt::folding_HR_td(gradient, dsxk.data(), kv.kvec_d[ik], td_info->endpoint_A(), td_info->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(gradient, dsxk.data(), kv.kvec_d[ik], td_info->get_phase_hybrid(), nrow, 1);
             const ModuleBase::Vector3<double> electric_field_ry = td_info->field().efield_ha() * 2.0;
             module_rt::folding_partial_dot(gradient,
                                            pdsxk.data(),

@@ -21,12 +21,8 @@ class TD_MovingGauge
   public:
     explicit TD_MovingGauge(const TD_OverlapDerivatives &derivatives) : derivatives_(derivatives) {}
 
-    /// Borrow the same endpoint and translation phases as the hybrid Hamiltonian.
-    struct HybridPhase
-    {
-        const ModuleBase::Vector3<double> &a;
-        const std::map<ModuleBase::Vector3<int>, std::complex<double>> &values;
-    };
+    /// Borrow the precomputed translation phases; nullptr selects ordinary Bloch folding.
+    using HybridPhaseMap = std::map<ModuleBase::Vector3<int>, std::complex<double>>;
 
     /// Refresh the column ownership map. Return the optional C-force output
     /// for the shared integral pass, releasing any previous contractions.
@@ -45,7 +41,7 @@ class TD_MovingGauge
         std::complex<double> *P_k,
         std::size_t matrix_size,
         int hk_ld,
-        const HybridPhase *hybrid) const;
+        const HybridPhaseMap *hybrid) const;
 
     /// Add this rank's BB and C contributions at one k point, in Ry/bohr.
     /// Use the same hybrid phase as the supplied overlap, or nullptr for ordinary folding.
@@ -55,14 +51,14 @@ class TD_MovingGauge
         const Parallel_Blkcyclic &layout,
         const std::complex<double> *overlap,
         const std::complex<double> *dmk,
-        const HybridPhase *hybrid,
+        const HybridPhaseMap *hybrid,
         ModuleBase::matrix &force) const;
 
   private:
     using FoldedGradients = std::array<std::vector<std::complex<double>>, 3>;
     void fold_connection(const UnitCell &ucell,
                          const ModuleBase::Vector3<double> &kvec_d,
-                         const HybridPhase *hybrid,
+                         const HybridPhaseMap *hybrid,
                          std::size_t size,
                          int ld,
                          FoldedGradients &gradients,

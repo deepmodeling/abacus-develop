@@ -5,7 +5,6 @@ template<typename TR>
 void folding_HR_td(const hamilt::HContainer<TR>& hR,
                 std::complex<double>* hk,
                 const ModuleBase::Vector3<double>& kvec_d_in,
-                const ModuleBase::Vector3<double>& cart_At,
                 const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
                 const int ncol,
                 const int hk_type)
@@ -138,7 +137,6 @@ template
 void folding_HR_td<double>(const hamilt::HContainer<double>& hR,
                         std::complex<double>* hk,
                         const ModuleBase::Vector3<double>& kvec_d_in,
-                        const ModuleBase::Vector3<double>& At,
                         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
                         const int ncol,
                         const int hk_type);
@@ -146,7 +144,6 @@ template
 void folding_HR_td<std::complex<double>>(const hamilt::HContainer<std::complex<double>>& hR,
                                         std::complex<double>* hk,
                                         const ModuleBase::Vector3<double>& kvec_d_in,
-                                        const ModuleBase::Vector3<double>& At,
                                         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
                                         const int ncol,
                                         const int hk_type);

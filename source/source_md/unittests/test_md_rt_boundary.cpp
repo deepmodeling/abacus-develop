@@ -58,7 +58,7 @@ class MdRtBoundaryTest : public rt_test::BoundaryTest
         }
         std::vector<Complex> folded(orbitals.para_2d().size(), Complex(0.0, 0.0));
         const int rows = orbitals.para_2d().nrloc();
-        module_rt::folding_HR_td(real_space, folded.data(), kpoint, vector_potential, phases, rows, 1);
+        module_rt::folding_HR_td(real_space, folded.data(), kpoint, phases, rows, 1);
         return folded;
     }
 
@@ -201,7 +201,7 @@ TEST(TdFoldingTest, BlochAndHybridPhases)
         const Complex field_exponent(0.0, field_angle);
         const std::map<ModuleBase::Vector3<int>, Complex> phases = {{r, std::exp(field_exponent)}};
         Complex folded(0.0, 0.0);
-        module_rt::folding_HR_td(hr, &folded, k, field, phases, 1, 1);
+        module_rt::folding_HR_td(hr, &folded, k, phases, 1, 1);
         const double angle = ModuleBase::TWO_PI * (k * direct) + field_angle;
         const Complex exponent(0.0, angle);
         const Complex expected = value * std::exp(exponent);

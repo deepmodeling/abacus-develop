@@ -155,10 +155,9 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     const Vector a(0.2, 0, 0);
     const Complex phase = std::polar(1.0, a.x * cell.a1.x);
     const std::map<ModuleBase::Vector3<int>, Complex> phases = {{image, phase}};
-    const module_rt::TD_MovingGauge::HybridPhase hybrid{a, phases};
     const Vector k(0.25, 0, 0);
     std::vector<Complex> p(layout.size());
-    gauge.get_P_k(&cell, k, p.data(), p.size(), layout.nrloc(), &hybrid);
+    gauge.get_P_k(&cell, k, p.data(), p.size(), layout.nrloc(), &phases);
     const Vector separation = atoms[0].tau[1] + cell.a1;
     integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, separation, nullptr, gradient);
     const Complex expected = -0.6 * gradient[0] * phase;
@@ -187,7 +186,6 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
         const double angle = potential.x * cell.a1.x * cell.lat0;
         const Complex shift = std::polar(1.0, angle);
         const std::map<ModuleBase::Vector3<int>, Complex> translations = {{image, shift}, {reverse, std::conj(shift)}};
-        const module_rt::TD_MovingGauge::HybridPhase field{potential, translations};
         // k is fractional, whereas A is Cartesian. The ordinary fold at k+A
         // must match the hybrid fold at k for the same S and DMK.
         const Vector shifted_k(force_k.x + angle / ModuleBase::TWO_PI, 0, 0);
@@ -207,7 +205,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
             ModuleBase::matrix ordinary(2, 3);
             ModuleBase::matrix folded(2, 3);
             gauge.add_force_k(cell, shifted_k, layout, overlap.data(), dmk.data(), nullptr, ordinary);
-            gauge.add_force_k(cell, force_k, layout, overlap.data(), dmk.data(), &field, folded);
+            gauge.add_force_k(cell, force_k, layout, overlap.data(), dmk.data(), &translations, folded);
             world.sum(ordinary.c, 6);
             world.sum(folded.c, 6);
             const double periodic_bb = offdiag * gradient[0] * gradient[0] / (1.0 - offdiag * offdiag);

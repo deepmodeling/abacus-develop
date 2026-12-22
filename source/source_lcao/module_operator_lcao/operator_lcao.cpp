@@ -286,7 +286,7 @@ void OperatorLCAO<TK, TR>::contributeHk(int ik) {
         const int nrow = this->hsk->get_pv()->para_2d().nrloc();
         if(this->td_info_ != nullptr && this->td_info_->field().gauge() == 2)
         {
-            module_rt::folding_HR_td(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], this->td_info_->endpoint_A(), this->td_info_->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], this->td_info_->get_phase_hybrid(), nrow, 1);
         }
         else
         {
@@ -298,7 +298,7 @@ void OperatorLCAO<TK, TR>::contributeHk(int ik) {
         const int ncol = this->hsk->get_pv()->para_2d().ncloc();
         if(this->td_info_ != nullptr && this->td_info_->field().gauge() == 2)
         {
-            module_rt::folding_HR_td(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], this->td_info_->endpoint_A(), this->td_info_->get_phase_hybrid(), ncol, 0);
+            module_rt::folding_HR_td(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], this->td_info_->get_phase_hybrid(), ncol, 0);
         }
         else
         {
