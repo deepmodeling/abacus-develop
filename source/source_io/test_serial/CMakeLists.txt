@@ -22,6 +22,7 @@ add_library(
   ../module_parameter/read_input_md_cell.cpp
   ../module_parameter/read_input_md_ext.cpp
   ../module_parameter/read_input_ofdft.cpp
+  ../module_parameter/read_input_ofdft_ml.cpp
   ../module_parameter/read_input_sdft.cpp
   ../module_parameter/read_input_tddft.cpp
   ../module_parameter/read_input_tddft_efield.cpp

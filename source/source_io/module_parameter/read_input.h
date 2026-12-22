@@ -192,6 +192,8 @@ class ReadInput
     void item_md_ext();
     // items for ofdft
     void item_ofdft();
+    // items for the ML-based kinetic energy density functional in ofdft
+    void item_ofdft_ml();
     // items for sdft
     void item_sdft();
     // items for deepks
