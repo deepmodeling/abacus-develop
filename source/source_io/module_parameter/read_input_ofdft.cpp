@@ -813,4 +813,38 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         this->add_item(item);
     }
 }
+
+void ReadInput::item_tdofdft()
+{
+    // NOTE: The order of add_item() calls below determines the parameter order
+    // in the generated documentation (docs/advanced/input_files/input-main.md).
+    // Please preserve this ordering when adding new parameters.
+    // TD-OFDFT
+    {
+        Input_Item item("of_cd");
+        item.annotation = "add CD Potential or not";
+        item.category = "TDOFDFT: time dependent orbital free density functional theory";
+        item.type = "Boolean";
+        item.description = R"(Added the current dependent(CD) potential. (https://doi.org/10.1103/PhysRevB.98.144302)
+* True: Added the CD potential.
+* False: Not added the CD potential.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("esolver_type==tdofdft");
+        read_sync_bool(input.of_cd);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("of_mcd_alpha");
+        item.annotation = "parameter of modified CD Potential";
+        item.category = "TDOFDFT: time dependent orbital free density functional theory";
+        item.type = "Real";
+        item.description = "The value of the parameter alpha in modified CD potential method. mCDPotential=alpha*CDPotential (proposed in paper PhysRevB.98.144302)";
+        item.default_value = "1.0";
+        item.unit = "";
+        item.set_availability("esolver_type==tdofdft");
+        read_sync_double(input.of_mCD_alpha);
+        this->add_item(item);
+    }
+}
 } // namespace ModuleIO
