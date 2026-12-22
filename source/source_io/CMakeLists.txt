@@ -159,6 +159,9 @@ add_library(
   # DFT+U owns these checks; INPUT and documentation need them even without LCAO.
   ../source_lcao/module_dftu/dftu_dc_check.cpp
   module_parameter/read_input_other.cpp
+  module_parameter/read_input_deltaspin.cpp
+  module_parameter/read_input_qo.cpp
+  module_parameter/read_input_pexsi.cpp
   module_parameter/read_input_out.cpp
   module_parameter/read_input_out_basic.cpp
   module_parameter/read_input_out_wfc.cpp

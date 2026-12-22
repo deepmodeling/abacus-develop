@@ -40,6 +40,9 @@ add_library(
   ../module_parameter/read_input_dftu.cpp
   ../../source_lcao/module_dftu/dftu_dc_check.cpp
   ../module_parameter/read_input_other.cpp
+  ../module_parameter/read_input_deltaspin.cpp
+  ../module_parameter/read_input_qo.cpp
+  ../module_parameter/read_input_pexsi.cpp
   ../module_parameter/read_input_out.cpp
   ../module_parameter/read_input_out_basic.cpp
   ../module_parameter/read_input_out_wfc.cpp

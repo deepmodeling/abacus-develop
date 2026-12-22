@@ -237,6 +237,12 @@ class ReadInput
     void item_dftu();
     // items for other
     void item_others();
+    // spin-constrained DFT items, called by item_others()
+    void item_deltaspin();
+    // quasiatomic orbital analysis items, called by item_others()
+    void item_qo();
+    // PEXSI solver items, called by item_others()
+    void item_pexsi();
 
   private:
     int rank = 0; ///< rank of MPI
