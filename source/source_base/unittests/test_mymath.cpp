@@ -13,12 +13,38 @@ TEST(MymathTest, Heapsort)
 
     ModuleBase::heapsort(number, rr.data(), index.data());
 
-    for (std::size_t i = 0; i + 1 < rr.size(); ++i)
-    {
-        EXPECT_LT(rr[i], rr[i + 1]);
-    }
-    EXPECT_EQ(index[0], 4);
-    EXPECT_EQ(index[4], 0);
+    const std::vector<double> expected_rr = {6.0, 7.0, 8.0, 9.0, 10.0};
+    const std::vector<int> expected_index = {4, 3, 2, 1, 0};
+    EXPECT_EQ(rr, expected_rr);
+    EXPECT_EQ(index, expected_index);
+}
+
+TEST(MymathTest, HeapsortPreservesCallerIndicesAndBreaksTiesByIndex)
+{
+    const int number = 6;
+    std::vector<double> rr = {3.0, 1.0, 3.0, 2.0, 1.0, 3.0};
+    std::vector<int> index = {40, 20, 10, 50, 30, 5};
+
+    ModuleBase::heapsort(number, rr.data(), index.data());
+
+    const std::vector<double> expected_rr = {1.0, 1.0, 2.0, 3.0, 3.0, 3.0};
+    const std::vector<int> expected_index = {20, 30, 50, 5, 10, 40};
+    EXPECT_EQ(rr, expected_rr);
+    EXPECT_EQ(index, expected_index);
+}
+
+TEST(MymathTest, HeapsortAndHpsortEdgeAndNullNonPositiveCases)
+{
+    std::vector<double> single_rr = {42.0};
+    std::vector<int> single_index = {0};
+    ModuleBase::heapsort(1, single_rr.data(), single_index.data());
+    EXPECT_DOUBLE_EQ(single_rr[0], 42.0);
+    EXPECT_EQ(single_index[0], 0);
+
+    ModuleBase::heapsort(0, nullptr, nullptr);
+    ModuleBase::heapsort(-3, nullptr, nullptr);
+    ModuleBase::hpsort(0, nullptr, nullptr);
+    ModuleBase::hpsort(-3, nullptr, nullptr);
 }
 
 TEST(MymathTest, HpsortAutoInitIndices)

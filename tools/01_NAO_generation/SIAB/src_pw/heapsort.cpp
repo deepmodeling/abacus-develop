@@ -7,73 +7,38 @@
 #include <utility>
 #include <vector>
 
-void heapAjust(
-    double *r,
-    int *ind,
-    int s,
-    int m)
-{
-    int j, ic;
-    double rc;
-    rc = r[s];
-    ic = ind[s];
-
-    for (j = 2 * s; j <= m; j *= 2)
-    {
-        if (j < m && (r[j] < r[j + 1]))
-        {
-            j++;
-        }
-
-        if (!(rc < r[j]))
-        {
-            break;
-        }
-
-        r[s] = r[j];
-
-        ind[s] = ind[j];
-
-        s = j;
-    }
-
-    r[s] = rc;
-
-    ind[s] = ic;
-    return;
-}
-
+// Sort 0-based arrays r[0..n-1] in ascending order while carrying ind[0..n-1] along.
+// Equal values in r are ordered by ascending ind.
+// If ind[0] == 0 on entry, ind[0..n-1] is initialized to 0..n-1 before sorting.
 void heapsort(const int n, double *r, int *ind)
 {
     timer::tick("mymath", "heapsort");
-    int i, ic;
-    double rc;
-
-    if (ind[0] == 0)
+    if (n > 0)
     {
-        for (i = 0; i < n; i++)
+        if (ind[0] == 0)
         {
-            ind[i] = i;
+            for (int i = 0; i < n; ++i)
+            {
+                ind[i] = i;
+            }
+        }
+        if (n >= 2)
+        {
+            const std::size_t count = static_cast<std::size_t>(n);
+            std::vector<std::pair<double, int>> indexed_values(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                indexed_values[i] = std::make_pair(r[i], ind[i]);
+            }
+            std::sort(indexed_values.begin(), indexed_values.end());
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                r[i] = indexed_values[i].first;
+                ind[i] = indexed_values[i].second;
+            }
         }
     }
-
-    for (i = n / 2; i >= 0; i--)
-    {
-        heapAjust(r, ind, i, n - 1);
-    }
-
-    for (i = n - 1; i > 0; i--)
-    {
-        rc = r[0];
-        r[0] = r[i];
-        r[i] = rc;
-        ic = ind[0];
-        ind[0] = ind[i];
-        ind[i] = ic;
-        heapAjust(r, ind, 0, i - 1);
-    }
     timer::tick("mymath", "heapsort");
-    return;
 }
 
 // Sort 1-based arrays ra[1..n] in ascending order while carrying ind[1..n] along.
