@@ -154,6 +154,7 @@ add_library(
   module_parameter/read_input.cpp
   module_parameter/read_input_tool.cpp
   module_parameter/read_input_normalize.cpp
+  module_parameter/read_input_io.cpp
   module_parameter/read_set_globalv.cpp)
 
 # Prints docs/parameters.yaml for the documentation build. It links only the
