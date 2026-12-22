@@ -8,23 +8,23 @@ namespace ModuleBase {
 
 template <typename FPTYPE, typename Device>
 struct cal_ylm_real_op {
-    /// @brief YLM_REAL::Real spherical harmonics ylm(G) up to l=lmax
-    /// Use Numerical recursive algorithm as given in Numerical Recipes
+    /// @brief Evaluate real spherical harmonics Y_lm(g / |g|) up to l = lmax
+    /// via Cartesian regular solid-harmonic recurrence (Condon-Shortley phase).
     ///
     /// Input Parameters
-    /// @param ctx - which device this function runs on
-    /// @param ng - number of problem size
-    /// @param lmax - determined by lmax2
-    /// @param SQRT2 - ModuleBase::SQRT2
-    /// @param PI - ModuleBase::PI
-    /// @param PI_HALF - ModuleBase::PI_HALF
-    /// @param FOUR_PI - ModuleBase::FOUR_PI,
-    /// @param SQRT_INVERSE_FOUR_PI - ModuleBase::SQRT_INVERSE_FOUR_PI,
-    /// @param g - input array with size npw * 3, wf.get_1qvec_cartesian
-    /// @param p - intermediate array
+    /// @param ctx - device context
+    /// @param ng - number of input vectors
+    /// @param lmax - maximum angular momentum
+    /// @param SQRT2 - ModuleBase::SQRT2 (retained for interface compatibility)
+    /// @param PI - ModuleBase::PI (retained for interface compatibility)
+    /// @param PI_HALF - ModuleBase::PI_HALF (retained for interface compatibility)
+    /// @param FOUR_PI - ModuleBase::FOUR_PI
+    /// @param SQRT_INVERSE_FOUR_PI - ModuleBase::SQRT_INVERSE_FOUR_PI
+    /// @param g - packed Cartesian vectors of length ng * 3
+    /// @param p - unused legacy scratch pointer (may be nullptr)
     ///
     /// Output Parameters
-    /// @param ylm - output array
+    /// @param ylm - output array of shape [(lmax + 1)^2, ng] in row-major order
     void operator() (
         const Device *ctx,
         const int &ng,
@@ -58,4 +58,4 @@ struct cal_ylm_real_op<FPTYPE, base_device::DEVICE_GPU>
 
 #endif // __CUDA || __UT_USE_CUDA || __ROCM || __UT_USE_ROCM
 }  // namespace ModuleBase
-#endif //MODULE_BASE_MATH_MULTI_DEVICE_H
+#endif // MODULE_BASE_MATH_MULTI_DEVICE_H
