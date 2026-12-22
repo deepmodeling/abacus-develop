@@ -34,7 +34,8 @@ add_library(
   ../module_parameter/read_input_sccs.cpp
   ../module_parameter/read_input_sccs_check.cpp
   ../module_parameter/read_input_postproc.cpp
-  ../module_parameter/read_input_exx_dftu.cpp
+  ../module_parameter/read_input_exx.cpp
+  ../module_parameter/read_input_dftu.cpp
   ../../source_lcao/module_dftu/dftu_dc_check.cpp
   ../module_parameter/read_input_other.cpp
   ../module_parameter/read_input_out.cpp
