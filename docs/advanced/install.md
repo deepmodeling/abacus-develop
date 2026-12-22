@@ -11,6 +11,12 @@ The [ELPA](https://elpa.mpcdf.mpg.de/) library provides highly efficient and hig
 
 To build ABACUS with ELPA support, pass `-DENABLE_ELPA=ON` to CMake.
 
+For multi-threaded CPU ELPA2 calculations, use ELPA 2026.02.002 or later.
+The [ELPA release notes](https://gitlab.mpcdf.mpg.de/elpa/elpa/-/releases)
+describe an OpenMP performance regression introduced in 2025.06.001 and
+fixed in 2026.02.002. This affects LCAO `genelpa` and PW `dav_subspace`
+with `diag_subspace 1`. Native LCAO `elpa` uses the one-stage solver.
+
 For AMD GPUs and DCUs, build ELPA 2024.03.001 or later with `--enable-amd-gpu`
 and make its pkg-config directory available through `PKG_CONFIG_PATH`. Configure ABACUS
 with `-DENABLE_MPI=ON -DENABLE_LCAO=ON -DENABLE_ELPA=ON -DUSE_ROCM=ON`.

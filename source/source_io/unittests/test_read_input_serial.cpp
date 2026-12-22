@@ -10,9 +10,6 @@
 #include <fstream>
 #include <functional>
 #include <stdexcept>
-#if defined(__ELPA) && defined(_OPENMP)
-#include <omp.h>
-#endif
 
 // mock
 namespace GlobalV
@@ -968,38 +965,3 @@ TEST_F(InputTest, OtherCpuSolverIsUnchanged)
     EXPECT_EQ(param.inp.device, "cpu");
     EXPECT_EQ(param.inp.ks_solver, "lapack");
 }
-
-#if defined(__ELPA) && defined(_OPENMP)
-TEST_F(InputTest, CpuElpa2OpenmpVersionAdvisory)
-{
-    const int original_threads = omp_get_max_threads();
-    const std::string filename = testing::TempDir() + "elpa_openmp_advisory_INPUT";
-    const std::string configurations[] = {
-        "basis_type lcao\nks_solver genelpa\ndevice cpu\nntype 1\n",
-        "basis_type lcao\nks_solver elpa\ndevice cpu\nntype 1\n",
-        "basis_type lcao\nks_solver lapack\ndevice cpu\nntype 1\n",
-        "basis_type pw\nks_solver dav_subspace\ndiag_subspace 1\ndevice cpu\nntype 1\n",
-        "basis_type pw\nks_solver dav_subspace\ndiag_subspace 0\ndevice cpu\nntype 1\n"};
-    for (int threads = 1; threads <= 2; ++threads)
-    {
-        omp_set_num_threads(threads);
-        for (int backend = 0; backend < 5; ++backend)
-        {
-            Parameter param;
-            const std::string& parameters = configurations[backend];
-            testing::internal::CaptureStdout();
-            EXPECT_NO_THROW(read_parameters(filename, parameters, param));
-            const std::string output = testing::internal::GetCapturedStdout();
-            const bool should_warn = threads > 1 && (backend == 0 || backend == 3);
-            const bool warned = output.find("CPU ELPA2 OpenMP advisory") != std::string::npos;
-            EXPECT_EQ(warned, should_warn) << output;
-            if (should_warn)
-            {
-                EXPECT_THAT(output, testing::HasSubstr("avoid ELPA 2026.02.001"));
-                EXPECT_THAT(output, testing::HasSubstr("fixed in 2026.02.002"));
-            }
-        }
-    }
-    omp_set_num_threads(original_threads);
-}
-#endif
