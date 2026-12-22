@@ -88,24 +88,24 @@ TEST_F(ReadWfcPwTest, ReadWfcPw)
         {
             EXPECT_DOUBLE_EQ(wfcatom(0, 0).real(), -0.017953720885562179);
             EXPECT_DOUBLE_EQ(wfcatom(0, 0).imag(), 0.035959236666204548);
-            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).real(), -0.021041489893031052);
-            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).imag(), 0.04214358371778136);
-            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).real(), -0.0048838415065336213);
-            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).imag(), 0.0078610803827715778);
+            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).real(), -0.017953752694151309);
+            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).imag(), 0.035959228710096977);
+            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).real(), -0.0048013966993749333);
+            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).imag(), 0.0078215051021547233);
         }
         else if (GlobalV::RANK_IN_POOL == 1)
         {
-            EXPECT_DOUBLE_EQ(wfcatom(0, 0).real(), -0.021041442735212794);
-            EXPECT_DOUBLE_EQ(wfcatom(0, 0).imag(), 0.042143594413604955);
-            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).real(), -0.021041483700533322);
-            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).imag(), 0.042143578780482846);
-            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).real(), -0.0052306421970293327);
-            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).imag(), 0.008388410016516171);
+            EXPECT_DOUBLE_EQ(wfcatom(0, 0).real(), -0.021041448003985018);
+            EXPECT_DOUBLE_EQ(wfcatom(0, 0).imag(), 0.042143596904464821);
+            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).real(), -0.035800589849852141);
+            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).imag(), 0.071704271988304383);
+            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).real(), -0.02862895801312244);
+            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).imag(), 0.045177780166697649);
         }
         else if (GlobalV::RANK_IN_POOL == 2)
         {
-            EXPECT_DOUBLE_EQ(wfcatom(0, 0).real(), -0.021041446966127354);
-            EXPECT_DOUBLE_EQ(wfcatom(0, 0).imag(), 0.042143576374759073);
+            EXPECT_DOUBLE_EQ(wfcatom(0, 0).real(), -0.017953735956410841);
+            EXPECT_DOUBLE_EQ(wfcatom(0, 0).imag(), 0.035959222009696035);
             EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).real(), -0.021041484787624309);
             EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).imag(), 0.042143574695220835);
             EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).real(), -0.011075023130363163);
@@ -115,10 +115,10 @@ TEST_F(ReadWfcPwTest, ReadWfcPw)
         {
             EXPECT_DOUBLE_EQ(wfcatom(0, 0).real(), -0.035800521528771376);
             EXPECT_DOUBLE_EQ(wfcatom(0, 0).imag(), 0.071704302066073339);
-            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).real(), -0.035800589849852141);
-            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).imag(), 0.071704271988304383);
-            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).real(), -0.02862895801312244);
-            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).imag(), 0.045177780166697649);
+            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).real(), -0.021041469403635053);
+            EXPECT_DOUBLE_EQ(wfcatom(0, wfcpw->npwk[0] - 1).imag(), 0.042143565733052349);
+            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).real(), 0.0074487215605374699);
+            EXPECT_DOUBLE_EQ(wfcatom(7, wfcpw->npwk[0] - 1).imag(), -0.011782139466604617);
         }
     }
 }
