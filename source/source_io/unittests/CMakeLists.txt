@@ -70,6 +70,12 @@ foreach(
         md_force_conflict
         bse_requirement_conflict
         md_force_default
+        stage_defaults
+        stage_explicit
+        stage_pressure_conflict
+        stage_process_conflict
+        stage_no_gpu
+        stage_no_gpu_conflict
         unsupported_libxc_cuda
         dftu_default
         dftu_fll
@@ -94,6 +100,9 @@ foreach(
         out_mat_exx_extra_token
         valid)
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
+    continue()
+  endif()
+  if(input_case MATCHES "^stage_no_gpu" AND (USE_CUDA OR USE_ROCM))
     continue()
   endif()
   add_test(
@@ -190,7 +199,8 @@ addtest(
   TARGET MODULE_IO_write_wfc_nao
   LIBS parameter base psi device
   SOURCES test_write_wfc_nao.cpp ../module_wf/write_wfc_nao.cpp
-          ../../source_basis/module_ao/parallel_orbitals.cpp)
+          ../../source_basis/module_ao/parallel_orbitals.cpp
+          test_write_wfc_nao_fname.cpp)
 
 abacus_copy_test_files(write_wfc_nao_para.sh)
 find_program(BASH bash)
@@ -360,8 +370,12 @@ endif()
 addtest(
   TARGET MODULE_IO_read_wfc_nao_test
   LIBS parameter base device
-  SOURCES test_read_wfc_nao.cpp ../module_wf/read_wfc_nao.cpp
-          ../module_wf/write_wfc_nao.cpp ../../source_psi/psi.cpp
+  SOURCES test_read_wfc_nao.cpp
+          test_read_wfc_nao_kvec.cpp
+          ../module_wf/read_wfc_nao.cpp
+          ../module_wf/read_wfc_nao_kvec.cpp
+          ../module_wf/write_wfc_nao.cpp
+          ../../source_psi/psi.cpp
           ../../source_basis/module_ao/parallel_orbitals.cpp)
 
 add_test(

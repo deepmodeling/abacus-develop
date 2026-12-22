@@ -16,7 +16,7 @@ namespace DeePKS_domain
 
 // The file contains 2 subroutines:
 // 1. load_model : loads model for applying V_delta
-// 2. cal_gevdm : d(des)/d(pdm), calculated using torch::autograd::grad
+// 2. cal_gevdm : d(des)/d(pdm) from the eigenvectors of each PDM block
 // 3. cal_edelta_gedm : calculates E_delta and d(E_delta)/d(pdm)
 //       this is the term V(D) that enters the expression V_delta = |alpha>V(D)<alpha|
 //       caculated using torch::autograd::grad

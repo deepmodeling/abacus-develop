@@ -32,13 +32,14 @@ void RDMFT<TK, TR>::update_ion(UnitCell& ucell_in,
 #ifdef __EXX
     if( this->exx_info_->info_global.cal_exx )
     {
+        const Input_para& input = PARAM.inp;
         if (this->exx_info_->info_ri.real_number)
         {
-            Vxc_fromRI_d->cal_exx_ions(ucell_in);
+            Vxc_fromRI_d->cal_exx_ions(ucell_in, input, false);
         }
         else
         {
-            Vxc_fromRI_c->cal_exx_ions(ucell_in);
+            Vxc_fromRI_c->cal_exx_ions(ucell_in, input, false);
         }
     }
 #endif
