@@ -127,10 +127,9 @@ void TD_MovingGauge::add_force_k(
         ModuleBase::WARNING_QUIT("TD_MovingGauge::add_force_k", message);
     }
 
-    // DMK stores rho^T. For Hermitian rho and S the two BB traces are
-    // conjugates. Contract D_j^dagger with Q rho locally, without a GEMM per atom.
+    // DMK is P = C W C^H in AO order. Form Q P once for all BB contractions.
     std::vector<Complex> q_rho(size);
-    ScalapackConnector::gemm('N', 'T', n, n, n, 1.0, q.data(), 1, 1, desc, dmk, 1, 1, desc,
+    ScalapackConnector::gemm('N', 'N', n, n, n, 1.0, q.data(), 1, 1, desc, dmk, 1, 1, desc,
                              0.0, q_rho.data(), 1, 1, desc);
     // Reuse the solve workspace for C. The BB trace needs the same folded
     // gradient as propagation. Only columns belonging to atom I enter F_I.
@@ -148,7 +147,8 @@ void TD_MovingGauge::add_force_k(
             {
                 const std::size_t i = col * ld + row;
                 bb += std::conj(gradients[dir][i]) * q_rho[i];
-                cc += dmk[i] * c[i];
+                // Tr(P C_I) needs P(col,row) = conj(P(row,col)) for Hermitian P.
+                cc += std::conj(dmk[i]) * c[i];
             }
             // Twice the imaginary part for each antisymmetric pair, then Ha -> Ry.
             force(iat, dir) += 4.0 * (bb.imag() + cc.imag());

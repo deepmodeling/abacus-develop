@@ -43,20 +43,13 @@ ESolver_KS_LCAO_TDDFT<TR, Device>::ESolver_KS_LCAO_TDDFT()
 template <typename TR, typename Device>
 ESolver_KS_LCAO_TDDFT<TR, Device>::~ESolver_KS_LCAO_TDDFT()
 {
-    if (psi_laststep != nullptr)
-    {
-        delete psi_laststep;
-        psi_laststep = nullptr;
-    }
+    delete psi_laststep;
 
     // Destroy operators before the TD context they reference.
     delete this->p_hamilt;
     this->p_hamilt = nullptr;
 
-    if (td_p != nullptr)
-    {
-        delete td_p;
-    }
+    delete td_p;
 }
 
 template <typename TR, typename Device>
@@ -132,8 +125,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     {
         if (!ModuleIO::read_wfc_nao(
                 PARAM.globalv.global_readin_dir, this->pv, *(this->psi), this->pelec->ekb, this->pelec->wg,
-                this->kv.ik2iktot, this->kv.get_nkstot(), this->inp_->nspin,
-                this->inp_->init_wfc_file_format == "binary", 0, restart_step_))
+                this->kv.ik2iktot, this->kv.get_nkstot(), inp.nspin, inp.init_wfc_file_format == "binary",
+                this->kv.kvec_c, inp.mdp.md_restart, 0, restart_step_))
         {
             ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Read electronic wavefunction from file failed!");
         }
@@ -156,13 +149,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     ModuleBase::TITLE("ESolver_KS_LCAO_TDDFT", "runner");
     ModuleBase::timer::start(this->classname, "runner");
 
-    //----------------------------------------------------------------
-    // 1) before_scf (preparation before the electronic-step loop)
-    //----------------------------------------------------------------
     // Preserve the field endpoint used by the saved H/S/psi before advancing the field.
+    const bool hybrid = this->inp_->td_stype == 2;
     ModuleBase::Vector3<double> boundary_A;
     ModuleBase::Vector3<double> boundary_E;
-    if (this->inp_->td_stype == 2)
+    if (hybrid)
     {
         boundary_A = td_p->endpoint_A();
         boundary_E = td_p->field().efield_ha();
@@ -182,7 +173,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     this->before_scf(ucell, istep, first_estep); // From ESolver_KS_LCAO
     hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
         dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
-    const bool hybrid = this->inp_->td_stype == 2;
     if (hybrid)
     {
         // TD_pot_hybrid already includes all overlap translations in HR.
@@ -231,8 +221,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         estep_max = this->inp_->estep_per_md + 1;
     }
 
-    // Update the last-step matrices and wave functions if any atom crosses the boundary
-    // Apply a phase correction to H, S, and psi to keep consistency when atoms cross periodic boundaries
+    // Transform the saved H, S and coefficients with their own field endpoint after wrapping.
     module_rt::reset_matrix_boundary(
         ucell, this->kv.kvec_d, boundary_A, boundary_E, *(this->basis_index_), this->pv.para_2d(), this->Hk_laststep,
         this->Sk_laststep, this->psi_laststep);
@@ -400,17 +389,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
         }
     }
 
-    if (this->inp_->init_wfc == "file")
+    // A loaded endpoint only needs its density rebuilt before propagation resumes.
+    if (this->inp_->init_wfc == "file" && istep <= restart_step_)
     {
-        if (istep >= restart_step_ + 1)
-        {
-            module_rt::Evolve_elec<Device>::solve_psi(
-                eij_output, this->inp_->nbands, PARAM.globalv.nlocal, this->kv.get_nks(),
-                static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
-                this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
-                this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor,
-                use_lapack, *td_p, &ucell, this->kv.kvec_d);
-        }
         this->weight_dm_rho(ucell);
     }
     else if (istep >= 1)

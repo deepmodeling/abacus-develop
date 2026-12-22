@@ -98,7 +98,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     module_rt::TD_OverlapDerivatives::Components *output = gauge.prepare(basis, layout, true);
     derivatives.build(sr, cell, basis, layout, integrator, output);
 
-    // S has unit diagonal and off-diagonal s. DMK(0,1) = i*eta.
+    // S has unit diagonal and off-diagonal s. In AO order P(0,1) = -i*eta.
     const double s = 0.25;
     const double eta = 0.4;
     std::vector<Complex> overlap(layout.size());
@@ -111,7 +111,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
             const int j = layout.icglb(col);
             const int index = row + col * layout.nrloc();
             overlap[index] = i == j ? 1.0 : s;
-            dmk[index] = i == j ? Complex(1, 0) : Complex(0, (j - i) * eta);
+            dmk[index] = i == j ? Complex(1, 0) : Complex(0, (i - j) * eta);
         }
     }
     const Vector gamma;
@@ -262,7 +262,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
             {
                 const double sign = iat == 1 ? 1.0 : -1.0;
                 const int index = row + col * ld;
-                density[index] = Complex(0, sign * weight);
+                density[index] = Complex(0, -sign * weight);
                 const double vx = atoms[0].vel[iat].x;
                 EXPECT_NEAR(connection[index].imag(), -2.0 * vx * sign * gradient[0], 1e-12);
             }

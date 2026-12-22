@@ -61,7 +61,16 @@ focused cleanup.
   higher standard already selected by existing CMake configuration.
 - Do not use `auto` in C++ variable, loop, or return-type declarations; write
   explicit types instead so code stays self-documenting during review and
-  debugging.
+  debugging. Newly added `auto` usages in C/C++/CUDA files are mechanically
+  blocked by the governance checker.
+- Keep added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files at or below 500
+  lines. The governance checker enforces a ratchet that mechanically blocks
+  newly added files exceeding 500 lines, existing files crossing 500 lines, and
+  net line-count growth in legacy files already exceeding 500 lines; non-growing
+  edits to legacy oversized files warn, while shrinking edits, deletions,
+  documentation, scripts, and other file extensions are exempt. Split oversized
+  files into focused modules, or request a maintainer-approved Governance
+  Exception when growth is unavoidable.
 - Use LF line endings for text files. `.bat` and `.cmd` are the CRLF exception.
 - Place `ModuleBase::timer::start`/`end` at the beginning and end of a function,
   not around isolated statements inside the function body. Use the enclosing
@@ -69,14 +78,54 @@ focused cleanup.
   the whole unit of work.
 - Do not use `#pragma once` in header files; use traditional
   `#ifndef`/`#define`/`#endif` include guards instead.
-- Put unit tests under `source/` in a flat `unittests/` directory and name each
-  test source `test_<file under test>.cpp` (`.cu` likewise). Headers there are
-  free-named; subdirectories of `unittests/` hold test data only and contain no
+- Put unit tests under `source/` in a flat `unittests/` directory. Map
+  `<source>.cpp` one-to-one to `unittests/test_<source>.cpp` (e.g.,
+  `rhog_io.cpp` to `unittests/test_rhog_io.cpp`). Do not invent topic names
+  without a matching source file. Apply the same convention to `.cu` files.
+  Header names (`.h`/`.hpp`/`.cuh`) are unchecked. Prefer keeping fixtures in
+  `test_<source>.cpp`. Create a helper or fixture header only when multiple
+  test files share it. Subdirectories of `unittests/` hold test data only and
+  contain no
   `.c`/`.cc`/`.cpp`/`.cxx`/`.cu`/`.h`/`.hh`/`.hpp`/`.hxx`/`.cuh` files. Legacy
   test directories (`test/`, `tests/`, `test_serial/`, `test_parallel/`,
   `test_gpu/`, ...) accept no new files, and a test source modified there must
   be migrated into `unittests/`; deleting files, and editing a legacy
   `CMakeLists.txt`, header, or data file, stays allowed.
+- **Domain/physics-specific naming:** Use domain- or physics-specific names
+  for classes, functions, and variables; avoid generic placeholders such as
+  `apply`, `work`, `result`, `plan`, `key`, `layout`, `active`, or `data`.
+  Preserve established physical names (e.g., `vr_eff`, `nspin`) instead of
+  renaming them or changing integer types (e.g., `int` to `size_t`) without
+  need, and do not leak upper-layer module names into lower-layer utilities.
+- **Clean signatures and statements:** Do not place `#ifdef` preprocessor
+  branches inside function parameter lists (declarations, definitions, or call
+  sites), and do not pack multiple logical operations into a single statement.
+  Use standard `.cpp`/`.h` extensions rather than `.inc` for C++ source
+  fragments.
+- **Runtime error exit:** Prefer `ModuleBase::WARNING_QUIT` over raw `throw
+  std::runtime_error` or local `abort` in new or modified runtime error paths,
+  so MPI runs terminate cleanly instead of hanging other ranks.
+- **Minimal unit-test CMake and renames:** Keep `unittests/CMakeLists.txt`
+  minimal: declare only test targets, sources, and required dependencies,
+  without hardcoded MPI process counts, OpenMP/MPI guards, `TIMEOUT` limits,
+  or unnecessary `PRIVATE` qualifiers so top-level CMake controls execution
+  uniformly. Use `git mv` rather than delete-and-add when renaming or moving
+  test files.
+- **Compact test assets and references:** Reuse existing pseudopotentials
+  (`.upf`) and numerical atomic orbitals (`.orb`) under `tests/PP_ORB/`
+  instead of adding new large assets. Keep new integration cases fast and
+  compact (small `ecutwfc`, minimal k-mesh, compact reference outputs without
+  redundant columns or excessive precision). Use `.txt` for plain-text
+  reference files (reserve `.dat` for binary) and add `#`-prefixed
+  header/column comments to tabular references.
+- **Integration test layout and tooling boundaries:** Register integration
+  cases only in `CASES_CPU.txt` and `CASES_GPU.txt` (do not create
+  method-specific case lists). Do not prefix new case directory names with
+  digits or append `_gpu` when the same case can run on both CPU and GPU; keep
+  each case `README` to at most three lines, and drop obsolete `INPUT`
+  keywords (e.g., `ntype`). Do not add algorithm-specific helper scripts or
+  private fixtures under `tests/integrate/`,
+  `tests/integrate/validation_tools/`, or `tools/`.
 - Follow `docs/developers_guide/cmake_guidelines.md` for CMake edits: format
   changed CMake files with `cmake-format`; do not reintroduce removed legacy
   symbols (`${math_libs}`, `USE_LIBXC`, `ENABLE_RAPIDJSON`, `ENABLE_LIBCOMM`)
@@ -106,7 +155,8 @@ decisions.
 | Basic text format | LF line endings | phase-one mechanical | hook + CI | medium | block | full changed text file | `.bat` and `.cmd` keep CRLF |
 | Header include guard | New `#pragma once` in a header | phase-one mechanical | hook + CI | high | block | added header lines (`.h`/`.hh`/`.hpp`/`.hxx`/`.cuh`) | Use `#ifndef`/`#define`/`#endif` guards; no exception allowed |
 | Language baseline | C++11 compatibility | build/toolchain | CI | high | block | build/static tooling | Actual compiler/toolchain result wins |
-| Explicit types (no `auto`) | No `auto` in C++ variable, loop, or return-type declarations | AI review | AI + human review | low | warn | added C++ lines | Write explicit types instead so declarations stay self-documenting during review and debugging |
+| Explicit types (no `auto`) | No `auto` in C++ variable, loop, or return-type declarations | phase-one mechanical | hook + CI | high | block | added C/C++/CUDA lines (excluding comments, string/char literals, and `#include`/`#error`/`#warning`/`#pragma`) | Write explicit types instead so declarations stay self-documenting during review and debugging |
+| Source file length limit | Added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files stay at or below 500 lines (ratchet on legacy files) | phase-one mechanical | hook + CI | medium | block on new/crossing/growing >500-line files, warn on same-line-count legacy edits | added, modified, renamed, and copied `.cpp`/`.h`/`.hpp`/`.cu` files | Shrinking edits, deletions, docs, scripts, and other file extensions are exempt; split oversized files or record a Governance Exception |
 | Global dependency budget | Net increase of `GlobalV`/`GlobalC`/`PARAM` references in code diff | phase-one mechanical + AI review | CI + AI review | high | block on net increase, warn on non-increasing added usage | added and removed code lines | Historical untouched usage and documentation mentions are not blocked; migration-neutral moves require reviewer rationale |
 | New default parameter | Header declaration adds a default argument | phase-one mechanical warning + AI review | CI + AI review | high | warn | header diff | High misuse risk; the single-line heuristic is not reliable enough to block, so AI and human review confirm |
 | `.hpp` propagation | New `.hpp` or header includes `.hpp` | phase-one mechanical warning | CI + AI review | medium | warn | new files and added includes | Exception can be recorded in PR |
@@ -120,7 +170,13 @@ decisions.
 | CMake test file preparation | Unit-test CMake files use `abacus_copy_test_files()`, not `install()` or `file(COPY ...)` | phase-one mechanical | hook + CI | medium | block | added non-comment lines in unit-test CMake files under `source/` | Configure-time staging keeps tests runnable without `make install` |
 | CMake option and dependency sync | New root `option`/`cmake_dependent_option` or `cmake/modules/` module updates `cmake/CollectBuildInfoVars.cmake` | phase-one mechanical warning + AI review | hook + CI + AI review | medium | warn | root `CMakeLists.txt` diff and new `cmake/modules/*.cmake` files | Reviewers also check `_abacus_feature_definitions` (`__XXX`) and `abacus_add_target_compile_requirements()` in `source/CMakeLists.txt` |
 | Unit test directory layout | New unit tests go in a flat `unittests/`; legacy test directories accept no new files | phase-one mechanical | hook + CI | high | block | added, renamed, copied, and modified paths under `source/` | Added files in legacy test directories block; modified `.c`/`.cc`/`.cpp`/`.cxx`/`.cu` there block; code files in `unittests/` subdirectories block; deletions never block |
-| Unit test file naming | Sources in `unittests/` start with `test_` | phase-one mechanical + AI review | hook + CI + AI review | medium | block | added, renamed, copied, and modified sources directly in `unittests/` | Headers are exempt; reviewers confirm the rest of the name matches the file under test |
+| Unit test file naming | Sources in `unittests/` start with `test_` | phase-one mechanical + AI review | hook + CI + AI review | medium | block | added, renamed, copied, and modified sources directly in `unittests/` | Only the prefix is checked. Reviewers confirm one-to-one source mapping and prefer fixtures in the matching test file unless shared across files. Header names are exempt. |
+| Domain/physics-specific naming | Preserve domain names and types | review-only | human confirmation | medium | warn | names and types | No mechanical blocker |
+| Clean signatures and statements | Keep signatures and operations clear | review-only | human confirmation | medium | warn | C++ changes | No mechanical blocker |
+| Runtime error exit | Prefer `ModuleBase::WARNING_QUIT` | review-only | human confirmation | medium | warn | runtime errors | No mechanical blocker |
+| Minimal unit-test CMake and renames | Leave execution settings to top-level CMake and use `git mv` | review-only | human confirmation | medium | warn | unit tests | No mechanical blocker |
+| Compact test assets and references | Reuse assets and minimize references | review-only | human confirmation | medium | warn | integration assets | No mechanical blocker |
+| Integration test layout and tooling boundaries | Use shared case lists and keep tooling generic | review-only | human confirmation | medium | warn | integration cases and tools | No mechanical blocker |
 | Module semantic ownership | Best module/submodule placement | AI review + human confirmation | AI + human review | medium | human confirmation | semantic review | Final call belongs to maintainers |
 | Heterogeneous code linkage | CUDA/ROCM/kernel source and `CMakeLists.txt` linkage | phase-one mechanical | CI + AI review | medium | block | new heterogeneous files and linkage | Mechanical path/linkage only |
 | Heterogeneous test evidence | CUDA/ROCM/kernel change has test evidence or reason | phase-one mechanical warning + AI review | CI + AI review | high | warn | changed paths and PR body | Sufficiency is human-reviewed |

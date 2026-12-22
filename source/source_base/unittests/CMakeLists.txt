@@ -16,7 +16,7 @@ if(ENABLE_MPI)
   addtest(
     TARGET MODULE_BASE_integral
     LIBS parameter base device
-    SOURCES test_math_integral.cpp)
+    SOURCES test_math_integral.cpp test_math_integral_quadrature.cpp)
 
   addtest(
     TARGET MODULE_BASE_net_force
@@ -68,7 +68,7 @@ if(ENABLE_MPI)
       --gtest_filter=*RequiredShared*)
   set_tests_properties(
     MODULE_BASE_parallel_shared_memory_mpi
-    PROPERTIES  ENVIRONMENT
+    PROPERTIES ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 
   addtest(
@@ -85,32 +85,30 @@ if(ENABLE_MPI)
 
   add_test(
     NAME MODULE_BASE_parallel_reduce_mpi
-    COMMAND
-      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-      $<TARGET_FILE:MODULE_BASE_parallel_reduce> ${MPIEXEC_POSTFLAGS})
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_BASE_parallel_reduce> ${MPIEXEC_POSTFLAGS})
   set_tests_properties(
     MODULE_BASE_parallel_reduce_mpi
-    PROPERTIES  ENVIRONMENT
+    PROPERTIES ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 
   add_test(
     NAME MODULE_BASE_parallel_common_mpi
-    COMMAND
-      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
-      $<TARGET_FILE:MODULE_BASE_parallel_common> ${MPIEXEC_POSTFLAGS})
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_BASE_parallel_common> ${MPIEXEC_POSTFLAGS})
   set_tests_properties(
     MODULE_BASE_parallel_common_mpi
-    PROPERTIES  ENVIRONMENT
+    PROPERTIES ENVIRONMENT
                "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1")
 endif()
 
-AddTest(
-  TARGET MODULE_BASE_parallel_domain_grid
-  SOURCES test_parallel_domain_grid.cpp ../test/mpi_test_main.cpp
-  LIBS parameter MPI::MPI_CXX base device
-  KEEP_FEATURE_DEFINITIONS __MPI)
-
 if(ENABLE_MPI)
+  addtest(
+    TARGET MODULE_BASE_parallel_domain_grid
+    SOURCES test_parallel_domain_grid.cpp ../test/mpi_test_main.cpp
+    LIBS parameter MPI::MPI_CXX base device
+    KEEP_FEATURE_DEFINITIONS __MPI)
+
   add_test(
     NAME MODULE_BASE_parallel_domain_grid_parallel
     COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_BASE_parallel_domain_grid>"

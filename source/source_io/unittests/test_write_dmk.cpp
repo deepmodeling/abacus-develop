@@ -607,7 +607,9 @@ TEST_F(DMKTest, ReadDMKRoundTripComplex) {
 
     std::vector<double> efs(nspin, 0.0);
     K_Vectors kv;
-    init_kv(kv, 1.0);
+    const double weight = 2.0 / 3.0;
+    init_kv(kv, weight);
+    kv.kvec_d[0].x = 1.0 / 3.0;
 
     const std::string out_dir = testing::TempDir();
     std::ofstream ofs_log;
@@ -621,7 +623,13 @@ TEST_F(DMKTest, ReadDMKRoundTripComplex) {
 
     if (on_io_rank())
     {
-        remove((out_dir + "dmk1_nao.txt").c_str());
+        const std::string name = out_dir + "dmk1_nao.txt";
+        std::ifstream stream(name);
+        const std::string header((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        EXPECT_NE(header.find("0.333333333333 0 0 # k point coordinate (direct)"), std::string::npos);
+        EXPECT_NE(header.find("0.666666666667 # weight"), std::string::npos);
+        stream.close();
+        remove(name.c_str());
     }
 }
 
@@ -1108,6 +1116,11 @@ TEST_F(DMKTest, ReadDMKRejectsKVecMismatch) {
     EXPECT_FALSE(ModuleIO::read_dmk(nspin, nk, kv_swapped, pv, /*column_major=*/true,
                                     out_dir, /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
 
+    kv_swapped.kvec_d = kv.kvec_d;
+    kv_swapped.wk[0] = 0.25;
+    kv_swapped.wk[1] = 0.75;
+    EXPECT_FALSE(ModuleIO::read_dmk(nspin, nk, kv_swapped, pv, true, out_dir, 0, 0, dmk_read, ofs_log));
+
     // A mesh shifted by a fractional amount with the same count and indices
     // must also be rejected.
     K_Vectors kv_shifted;
@@ -1432,17 +1445,15 @@ TEST_F(DMKTest, DenseBufferIndexSelectsLayout) {
     EXPECT_EQ(ModuleIO::dense_buffer_index(1, 2, 3, /*column_major=*/true), 7u);
 }
 
-// The header must state the conj-first element convention, and read_dmk must
-// transparently skip that comment line when the file is read back.
-TEST_F(DMKTest, HeaderStatesConjFirstConvention) {
+// Check the coefficient order in the header and round-trip the matrix unchanged.
+TEST_F(DMKTest, HeaderStatesConjLastConvention) {
     const int nspin = 1;
     const int nk = 1;
     const int nlocal = 2;
     Parallel_Blkcyclic pv;
     init_pv(nlocal, pv);
 
-    // Non-symmetric complex probe: a conj-last (i.e. transposed) read of the
-    // Hermitian-interpreted body would flip the off-diagonal imaginary signs.
+    // A nonsymmetric probe distinguishes transposition from element-wise conjugation.
     const std::vector<std::complex<double>> probe
         = {std::complex<double>(1.0, 0.0), std::complex<double>(2.0, 3.0),
            std::complex<double>(4.0, 5.0), std::complex<double>(6.0, 0.0)};
@@ -1466,7 +1477,7 @@ TEST_F(DMKTest, HeaderStatesConjFirstConvention) {
                               std::istreambuf_iterator<char>());
         ifs.close();
         EXPECT_THAT(str, testing::HasSubstr(
-            "# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j"));
+            "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)"));
     }
 
     // The '#' comment line inside the header must not disturb the round trip.

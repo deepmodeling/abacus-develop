@@ -41,9 +41,12 @@ void LCAO_domain::set_psi_occ_dm_chg(
     //! 2) read psi from file
     if (inp.init_wfc == "file" && inp.esolver_type != "tddft")
     {
+        const int nkstot = kv.get_nkstot();
+        const bool binary = inp.init_wfc_file_format == "binary";
+        const bool strict_kvec = inp.calculation == "get_wf" || inp.calculation == "get_pchg";
         if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
              pv, *psi, pelec->ekb, pelec->wg, kv.ik2iktot,
-             kv.get_nkstot(), inp.nspin, inp.init_wfc_file_format == "binary"))
+             nkstot, inp.nspin, binary, kv.kvec_c, strict_kvec))
         {
             ModuleBase::WARNING_QUIT("set_psi_occ_dm_chg", "read electronic wave functions failed");
         }
@@ -200,14 +203,13 @@ void LCAO_domain::init_chg_dm(
     {
         const int nspin_dm = (nspin == 2) ? 2 : 1;
         const int nk = kv.get_nks() / nspin_dm;
-        const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(ks_solver);
         const std::string dmk_dir = (out_app_flag == 2) ? readin_dir + "MAT/" : readin_dir;
         std::vector<std::vector<TK>>& dmk = dmat.dm->get_dmk_vec();
         const bool read_success = ModuleIO::read_dmk(nspin_dm,
                                                      nk,
                                                      kv,
                                                      pv->para_2d(),
-                                                     column_major,
+                                                     true /* DMK is column-major */,
                                                      dmk_dir,
                                                      istep,
                                                      out_app_flag,
