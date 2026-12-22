@@ -181,6 +181,7 @@ class ReadInput
     // molecular dynamics items, split by parameter domain
     void item_md_core();
     void item_md_cell();
+    void item_md_ext();
     // items for ofdft
     void item_ofdft();
     // items for sdft

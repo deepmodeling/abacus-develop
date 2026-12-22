@@ -134,6 +134,7 @@ add_library(
   module_parameter/read_input_item_md.cpp
   module_parameter/read_input_item_md_core.cpp
   module_parameter/read_input_item_md_cell.cpp
+  module_parameter/read_input_item_md_ext.cpp
   module_parameter/read_inp_ofdft.cpp
   module_parameter/read_input_item_sdft.cpp
   module_parameter/read_inp_tddft.cpp
