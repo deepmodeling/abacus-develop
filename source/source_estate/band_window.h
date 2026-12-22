@@ -2,18 +2,16 @@
 #define ELECSTATE_BAND_WINDOW_H
 
 #include "source_base/matrix.h"
+#include "source_estate/elecstate.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <array>
 #include <ostream>
 #include <string>
 #include <vector>
 
-struct Input_para;
-
 namespace elecstate
 {
-
-class ElecState;
 
 struct BandWindowKPoint
 {

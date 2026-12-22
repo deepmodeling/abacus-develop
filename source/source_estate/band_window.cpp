@@ -92,21 +92,19 @@ BandWindowReport analyze_band_window(const ModuleBase::matrix& ekb,
     BandWindowReport report;
     const double degeneracy_tolerance =
         std::max(1.0e-4 / ModuleBase::Ry_to_eV, 0.1 * config.smearing_sigma);
-    const double energy_margin = 5.0 * config.smearing_sigma;
 
     for (int ik = 0; ik < ekb.nr; ++ik)
     {
         const BandWindowKPoint& kpoint = kpoints[ik];
         if (kpoint.weight <= 0.0)
         {
-            ModuleBase::WARNING_QUIT("analyze_band_window", "k-point weights must be positive");
+            continue;
         }
 
         const int top = ekb.nc - 1;
         // K_Vectors::wk already includes the spin-degeneracy normalization.
         const double normalized_occupation = wg(ik, top) / kpoint.weight;
-        if (normalized_occupation <= config.empty_occupation_tolerance
-            || ekb(ik, top) >= kpoint.fermi_energy + energy_margin)
+        if (normalized_occupation <= config.empty_occupation_tolerance)
         {
             continue;
         }
@@ -124,6 +122,10 @@ BandWindowReport analyze_band_window(const ModuleBase::matrix& ekb,
         BandWindowFinding finding;
         finding.spin = kpoint.spin;
         finding.kpoint = kpoint.index;
+        if (config.nspin == 2 && kpoint.spin == 1)
+        {
+            finding.kpoint = kpoint.index - ekb.nr / 2;
+        }
         finding.direct = kpoint.direct;
         finding.highest_band = top + 1;
         finding.first_band_in_group = first + 1;
@@ -272,8 +274,7 @@ std::vector<double> gather_band_window_records(const ModuleBase::matrix& ekb,
 BandWindowData unpack_band_window_records(const std::vector<double>& records,
                                           const K_Vectors* klist,
                                           const Efermi& efermi,
-                                          const int global_nbands,
-                                          const int nspin)
+                                          const int global_nbands)
 {
     const int nkstot = klist->get_nkstot();
     const int record_size = 6 + 2 * global_nbands;
@@ -298,10 +299,6 @@ BandWindowData unpack_band_window_records(const std::vector<double>& records,
         kpoint.direct[2] = records[cursor++];
         kpoint.spin = static_cast<int>(records[cursor++]);
         kpoint.index = global_k + 1;
-        if (nspin == 2 && kpoint.spin == 1)
-        {
-            kpoint.index = global_k - klist->get_nkstot_nospin() + 1;
-        }
         if (efermi.two_efermi)
         {
             kpoint.fermi_energy = kpoint.spin == 0 ? efermi.ef_up : efermi.ef_dw;
@@ -386,13 +383,12 @@ void report_band_window(const ElecState* pelec,
     bool is_root = false;
     const std::vector<double> records = gather_band_window_records(pelec->ekb, pelec->wg, pelec->klist,
                                                                     input.nbands, is_root);
+    const BandWindowData data = unpack_band_window_records(records, pelec->klist, pelec->eferm, input.nbands);
+    const BandWindowReport report = analyze_band_window(data.ekb, data.wg, data.kpoints, config);
     if (!is_root)
     {
         return;
     }
-    const BandWindowData data = unpack_band_window_records(records, pelec->klist, pelec->eferm,
-                                                            input.nbands, config.nspin);
-    const BandWindowReport report = analyze_band_window(data.ekb, data.wg, data.kpoints, config);
     write_band_window_report(report, config, running_log, warning_log, screen_log);
 }
 } // namespace elecstate

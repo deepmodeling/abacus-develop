@@ -177,6 +177,74 @@ TEST(BandWindow, SpinPolarizedOccupationUsesOneElectronFullScale)
     EXPECT_DOUBLE_EQ(report.warnings[0].normalized_occupation, 0.5);
 }
 
+TEST(BandWindow, ZeroWeightKPointIsSilent)
+{
+    ModuleBase::matrix ekb(1, 2);
+    ModuleBase::matrix wg(1, 2);
+    ekb(0, 0) = 0.1;
+    ekb(0, 1) = 0.9;
+    wg(0, 0) = 0.0;
+    wg(0, 1) = 0.0;
+    BandWindowConfig config;
+    config.converged = false;
+    config.smearing_sigma = 0.0074;
+
+    const BandWindowReport report = analyze_band_window(ekb, wg, {make_kpoint(0.0, 1.0)}, config);
+    EXPECT_TRUE(report.warnings.empty());
+    EXPECT_TRUE(report.infos.empty());
+}
+
+TEST(BandWindow, FermiDiracTailBeyondFiveSigmaWarns)
+{
+    ModuleBase::matrix ekb(1, 2);
+    ModuleBase::matrix wg(1, 2);
+    const double weight = 0.25;
+    const double fd_occupation = 0.0066928509242848554;
+    ekb(0, 0) = 0.9;
+    ekb(0, 1) = 1.1;
+    wg(0, 0) = weight;
+    wg(0, 1) = weight * fd_occupation;
+    BandWindowConfig config;
+    config.converged = true;
+    config.smearing_sigma = 0.02;
+
+    const BandWindowReport report = analyze_band_window(ekb, wg, {make_kpoint(weight, 1.0)}, config);
+    ASSERT_EQ(report.warnings.size(), 1);
+    EXPECT_TRUE(report.warnings[0].partial);
+    EXPECT_DOUBLE_EQ(report.warnings[0].normalized_occupation, fd_occupation);
+}
+
+TEST(BandWindow, SpinDownIndexUsesReducedSpinChannelCount)
+{
+    const int spin_kpoints = 10;
+    const int nkstot = 2 * spin_kpoints;
+    ModuleBase::matrix ekb(nkstot, 2);
+    ModuleBase::matrix wg(nkstot, 2);
+    std::vector<BandWindowKPoint> kpoints;
+    kpoints.reserve(nkstot);
+    for (int ik = 0; ik < nkstot; ++ik)
+    {
+        ekb(ik, 0) = 0.1;
+        ekb(ik, 1) = 0.9;
+        wg(ik, 0) = 0.125;
+        wg(ik, 1) = 0.125;
+        BandWindowKPoint kpoint = make_kpoint(0.125, 1.0);
+        kpoint.index = ik + 1;
+        kpoint.spin = ik / spin_kpoints;
+        kpoints.push_back(kpoint);
+    }
+    BandWindowConfig config;
+    config.converged = false;
+    config.nspin = 2;
+    config.smearing_sigma = 0.0074;
+
+    const BandWindowReport report = analyze_band_window(ekb, wg, kpoints, config);
+    ASSERT_EQ(report.warnings.size(), nkstot);
+    EXPECT_EQ(report.warnings[10].kpoint, 1);
+    EXPECT_EQ(report.warnings[15].kpoint, 6);
+    EXPECT_EQ(report.warnings[19].kpoint, 10);
+}
+
 TEST(BandWindow, ReportLimitsDetailedKPointList)
 {
     ModuleBase::matrix ekb(6, 2);
