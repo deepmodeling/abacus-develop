@@ -178,6 +178,8 @@ class ReadInput
     void item_relax();
     // items for md
     void item_md();
+    // molecular dynamics items, split by parameter domain
+    void item_md_core();
     // items for ofdft
     void item_ofdft();
     // items for sdft
