@@ -359,7 +359,6 @@ Components are ordered $xx,xy,xz,yx,yy,yz,zx,zy,zz$, with flow direction first a
 
 The initial ground-state diagonalization is controlled by `ks_solver`.)";
         item.default_value = "gmres";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_string(input.lin_solver);
         this->add_item(item);
@@ -378,7 +377,6 @@ The initial ground-state diagonalization is controlled by `ks_solver`.)";
 
 Preconditioning changes the convergence rate, while `lin_thr` still controls the residual of the original equation.)";
         item.default_value = "kinetic_recycle";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_string(input.lin_precond);
         this->add_item(item);
@@ -395,7 +393,6 @@ Preconditioning changes the convergence rate, while `lin_thr` still controls the
 
 All methods check the residual at the end of the linear solve, before orthonormalization. GMRES can use explicit residual reconstruction with periodic independent checks when `lin_reconstruct` is enabled. Subsequent orthonormalization uses a separate orthogonality tolerance and does not guarantee that the corrected wavefunctions satisfy the same linear residual tolerance.)";
         item.default_value = "0";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_double(input.lin_thr);
         this->add_item(item);
@@ -408,7 +405,6 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.type = "Integer";
         item.description = "Positive maximum number of iterations for each PW real-time linear solve. Failure to converge stops the calculation. Initial-state self-consistency uses `scf_nmax`; real-time self-consistency uses `td_scf_nmax`.";
         item.default_value = "500";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_int(input.lin_maxiter);
         this->add_item(item);
@@ -421,7 +417,6 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.type = "Integer";
         item.description = "Positive maximum Arnoldi dimension per GMRES cycle. `lin_maxiter` limits the total iterations across all cycles.";
         item.default_value = "20";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
         read_sync_int(input.lin_gmres_restart);
         this->add_item(item);
@@ -433,7 +428,6 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.type = "Boolean";
         item.description = R"(Project the Crank-Nicolson equation $\boldsymbol{L}\boldsymbol{x}=\boldsymbol{b}$ onto the previous-time wavefunction subspace to initialize the first propagation solve of each time step. With those wavefunctions as the columns of $\boldsymbol{U}$, the projected initial guess is $\boldsymbol{x}_0=\boldsymbol{U}(\boldsymbol{U}^{\dagger}\boldsymbol{L}\boldsymbol{U})^{-1}\boldsymbol{U}^{\dagger}\boldsymbol{b}$. Evaluate and reuse the initial residual $\boldsymbol{r}_0=\boldsymbol{b}-\boldsymbol{L}\boldsymbol{x}_0$ using the stored subspace operator images $\boldsymbol{L}\boldsymbol{U}$, without an additional Hamiltonian application. Available with all linear solvers and preconditioners; later self-consistency iterations retain their current wavefunction guess.)";
         item.default_value = "true";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_bool(input.td_cn_init);
         this->add_item(item);
@@ -449,7 +443,6 @@ Use an internal tolerance of 0.8 times the effective `lin_thr` and independently
 
 Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.default_value = "true";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
         read_sync_bool(input.lin_reconstruct);
         this->add_item(item);
@@ -462,7 +455,6 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.type = "Integer";
         item.description = "The number of electronic propagation steps between two ionic steps.";
         item.default_value = "1";
-        item.unit = "";
         item.set_availability("esolver_type==tddft");
         read_sync_int(input.estep_per_md);
         this->add_item(item);
@@ -499,7 +491,6 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
 * `0`: Use $\mathrm{EDM}_{\boldsymbol{k}}=\frac{1}{2}\left(S_{\boldsymbol{k}}^{-1}H_{\boldsymbol{k}}\rho_{\boldsymbol{k}}+\rho_{\boldsymbol{k}}H_{\boldsymbol{k}}S_{\boldsymbol{k}}^{-1}\right)$.
 * `1`: Use the ground-state eigenvalue-weighted expression $\mathrm{EDM}_{\mu\nu,\boldsymbol{k}}=\sum_i w_{i\boldsymbol{k}}\epsilon_{i\boldsymbol{k}}C_{\mu i,\boldsymbol{k}}C_{\nu i,\boldsymbol{k}}^*$. This expression is deprecated for RT-TDDFT and is generally not valid when the propagated wave functions are not Hamiltonian eigenstates.)";
         item.default_value = "0";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==lcao");
         read_sync_int(input.td_edm);
         this->add_item(item);
@@ -536,13 +527,30 @@ For a nonorthogonal LCAO basis:
 * `0`: Crank-Nicolson, $U=\left[S+\mathrm{i}H\Delta t/2\right]^{-1}\left[S-\mathrm{i}H\Delta t/2\right]$. The evolution matrix is constructed explicitly and applied to the wavefunctions.
 * `1`: Fourth-order Taylor approximation to the exponential. With $\mathcal{A}=-\mathrm{i}S^{-1}H\Delta t$, $U=I+\mathcal{A}+\mathcal{A}^2/2+\mathcal{A}^3/6+\mathcal{A}^4/24$.
 * `2`: Enforced time-reversal symmetry (ETRS), $U(t+\Delta t,t)=\exp\left[-\mathrm{i}S^{-1}H(t+\Delta t)\Delta t/2\right]\exp\left[-\mathrm{i}S^{-1}H(t)\Delta t/2\right]$. Each exponential uses the fourth-order Taylor approximation from method `1` with a half time step.
-* `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly. For LCAO molecular dynamics with method `3`, both `td_stype=0` and `td_stype=2` include the moving-basis connection in propagation and the velocity-dependent overlap force. With `td_stype=2`, both use the hybrid phase. These paths require MPI, CPU and `nspin=1`.
+* `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly. See `td_moving_gauge` for optional moving-basis corrections in molecular dynamics.
 
 [NOTE] PW supports methods `0` and `2` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("esolver_type==tddft");
         read_sync_int(input.propagator);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_moving_gauge");
+        item.domain.set_choices({"0", "1", "2"});
+        item.domain.add_requirement("td_moving_gauge>0", "esolver_type==tddft and basis_type==lcao and calculation==md "
+                                    "and td_propagator==3 and td_stype in [0, 2] and device==cpu and nspin==1");
+        item.annotation = "moving-basis corrections for LCAO Ehrenfest dynamics";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Integer";
+        item.description = R"(Controls the moving-basis connection in LCAO molecular dynamics. Nonzero values require MPI, CPU, `nspin=1`, `td_propagator=3` and `td_stype=0` (field-free or length gauge) or `td_stype=2` (hybrid gauge).
+* `0`: Disable moving-basis corrections.
+* `1`: Include the connection in electronic propagation only.
+* `2`: Also include the velocity-dependent BB and C terms in the overlap force.)";
+        item.default_value = "0";
+        item.set_availability("esolver_type==tddft and basis_type==lcao and calculation==md");
+        read_sync_int(input.td_moving_gauge);
         this->add_item(item);
     }
     {
@@ -555,7 +563,6 @@ For a nonorthogonal LCAO basis:
 * `lanczos`: Adaptive Lanczos approximation with automatic reorthogonalization when needed. The estimated error relative to the input wavefunction norm is controlled by `td_exp_thr`, and the maximum Krylov dimension by `td_exp_krylov_dim`. The half-step and full-step predictor share a Krylov basis. If the error target cannot be met within the maximum dimension, the frozen-Hamiltonian interval is subdivided internally.
 * `taylor`: Fixed-order Taylor approximation, $\exp(-\mathrm{i}\tau\boldsymbol{H})\boldsymbol{\psi}\approx\sum_{k=0}^{p}(-\mathrm{i}\tau\boldsymbol{H})^k\boldsymbol{\psi}/k!$, where the order $p$ is specified by `td_exp_order`.)";
         item.default_value = "lanczos";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2");
         read_sync_string(input.td_exp_method);
         this->add_item(item);
@@ -568,7 +575,6 @@ For a nonorthogonal LCAO basis:
         item.type = "Integer";
         item.description = "Taylor polynomial order $p$ used by `td_exp_method=taylor`. Must be an integer of at least 2.";
         item.default_value = "4";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==taylor");
         read_sync_int(input.td_exp_order);
         this->add_item(item);
@@ -581,7 +587,6 @@ For a nonorthogonal LCAO basis:
         item.type = "Real";
         item.description = R"(Target for the estimated error in each Lanczos exponential calculation, relative to the input wavefunction norm. Must be nonnegative and finite. Zero selects $\max(10^{-10},100\epsilon)$, where $\epsilon$ is machine epsilon for the wavefunction precision, giving `1e-10` in double precision and approximately `1.19209e-5` in single precision. A positive value specifies the target directly.)";
         item.default_value = "0";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==lanczos");
         read_sync_double(input.td_exp_thr);
         this->add_item(item);
@@ -594,7 +599,6 @@ For a nonorthogonal LCAO basis:
         item.type = "Integer";
         item.description = "Maximum number of Krylov basis vectors used in each Lanczos exponential calculation. Must be an integer of at least 2. Larger values increase wavefunction storage and orthogonalization work.";
         item.default_value = "32";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==lanczos");
         read_sync_int(input.td_exp_krylov_dim);
         this->add_item(item);
@@ -613,7 +617,6 @@ This setting applies in both length and velocity gauges, as well as without an e
 
 See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), for more information.)";
         item.default_value = "True";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_bool(input.td_nl_motion);
         this->add_item(item);
@@ -630,7 +633,6 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `1`: Include the shift in the Hamiltonian and omit it in the ionic position force.
 * `2`: Include the shift in both, giving the complete electromagnetic coupling.)";
         item.default_value = "2";
-        item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_stype==1");
         read_sync_int(input.td_vg_nl);
         this->add_item(item);
@@ -645,7 +647,6 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `True`: Enable the analytic electric field or dipole sources.
 * `False`: Disable the analytic electric field or dipole sources.)";
         item.default_value = "False";
-        item.unit = "";
         read_sync_bool(input.td_vext);
         this->add_item(item);
     }
@@ -660,7 +661,6 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `2`: Cartesian y.
 * `3`: Cartesian z.)";
         item.default_value = "1";
-        item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.td_vext_dire);
         };

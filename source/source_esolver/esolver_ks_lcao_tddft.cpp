@@ -70,22 +70,22 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
         }
     }
 
-    if (inp.calculation == "md" && inp.propagator == 3 && (inp.td_stype == 0 || inp.td_stype == 2))
+    if (inp.td_moving_gauge > 0)
     {
 #ifdef __MPI
         if (inp.nspin != 1 || use_tensor)
         {
             ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Moving basis propagation requires CPU and nspin=1.");
         }
-        td_mg_.reset(new module_rt::TD_MovingGauge(overlap_derivatives_));
+        const bool include_force = inp.td_moving_gauge == 2 && inp.cal_force;
+        td_mg_.reset(new module_rt::TD_MovingGauge(overlap_derivatives_, include_force));
 #else
         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Moving basis propagation requires MPI.");
 #endif
     }
 
-    // Build the shared field state before the base ESolver registers potential
-    // components. Both propagation gauges and the length-gauge potential must
-    // observe the same electronic-step counter.
+    // Build the shared field state before the base ESolver registers potential components.
+    // All gauges must observe the same electronic-step counter.
     td_field_manager_ = elecstate::create_td_field_manager(inp);
     if (inp.init_vecpot)
     {
@@ -187,7 +187,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         module_rt::TD_OverlapDerivatives::Components *contracted_hessian = nullptr;
         if (td_mg_)
         {
-            contracted_hessian = td_mg_->prepare(*this->basis_index_, this->pv.para_2d(), this->inp_->cal_force);
+            contracted_hessian = td_mg_->prepare(*this->basis_index_, this->pv.para_2d());
         }
         overlap_derivatives_.build(*sr, ucell, *this->basis_index_, this->pv.para_2d(),
                                    *this->two_center_bundle_.overlap_orb, contracted_hessian);

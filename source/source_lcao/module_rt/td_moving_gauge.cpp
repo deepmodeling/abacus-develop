@@ -36,8 +36,7 @@ void fold_derivative(const hamilt::HContainer<double> &derivative,
 } // namespace
 
 TD_OverlapDerivatives::Components *TD_MovingGauge::prepare(const BasisFlattenedIndexing &basis,
-                                                         const Parallel_Blkcyclic &layout,
-                                                         const bool need_force)
+                                                         const Parallel_Blkcyclic &layout)
 {
     column_atom_.resize(layout.ncloc());
     for (int col = 0; col < layout.ncloc(); ++col)
@@ -46,7 +45,7 @@ TD_OverlapDerivatives::Components *TD_MovingGauge::prepare(const BasisFlattenedI
         column_atom_[col] = basis.atom_of(global_col);
     }
     cr_ = {};
-    return need_force ? &cr_ : nullptr;
+    return include_force_ ? &cr_ : nullptr;
 }
 
 void TD_MovingGauge::fold_connection(const UnitCell &ucell,

@@ -19,13 +19,15 @@ namespace module_rt
 class TD_MovingGauge
 {
   public:
-    explicit TD_MovingGauge(const TD_OverlapDerivatives &derivatives) : derivatives_(derivatives) {}
+    TD_MovingGauge(const TD_OverlapDerivatives &derivatives, bool include_force)
+        : derivatives_(derivatives), include_force_(include_force) {}
+
+    bool includes_force() const { return include_force_; }
 
     /// Refresh the column ownership map. Return the optional C-force output
     /// for the shared integral pass, releasing any previous contractions.
     TD_OverlapDerivatives::Components *prepare(const BasisFlattenedIndexing &basis,
-                                               const Parallel_Blkcyclic &layout,
-                                               bool need_force);
+                                               const Parallel_Blkcyclic &layout);
 
     /**
      * @brief Accumulate the moving spatial gauge correction in P_k.
@@ -64,6 +66,7 @@ class TD_MovingGauge
     // Each column belongs to one ket atom, including all its periodic images.
     std::vector<int> column_atom_;
     const TD_OverlapDerivatives &derivatives_;
+    const bool include_force_;
     // The bra velocity contracts the Hessian. Only allocated for forces.
     TD_OverlapDerivatives::Components cr_;
 };
