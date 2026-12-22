@@ -739,6 +739,8 @@ if(USE_ROCM)
     source_estate/kernels/rocm/elecstate_op.hip.cu
     source_base/module_device/rocm/memory_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/force_op.hip.cu
+    source_pw/module_pwdft/kernels/rocm/force_loc_ew_op.hip.cu
+    source_pw/module_pwdft/kernels/rocm/force_npw_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/stress_op.hip.cu
     source_cell/kernels/rocm/wf_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/vnl_op.hip.cu
