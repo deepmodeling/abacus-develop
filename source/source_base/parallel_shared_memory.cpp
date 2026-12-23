@@ -33,34 +33,45 @@ std::shared_ptr<const SharedDoubleBuffer> SharedMemoryContext::build(
     const std::uint64_t layout,
     const std::function<void(double*)>& initialize) const
 {
+    return build_parallel(count, layout, [&initialize](double* data, int rank, int)
+    {
+        if (rank == 0)
+        {
+            initialize(data);
+        }
+    });
+}
+
+std::shared_ptr<const SharedDoubleBuffer> SharedMemoryContext::build_parallel(
+    const std::size_t count,
+    const std::uint64_t layout,
+    const std::function<void(double*, int, int)>& initialize) const
+{
     const std::shared_ptr<SharedDoubleBuffer> storage = allocate(count, layout);
     if (!storage)
     {
-        initialize(nullptr);
+        initialize(nullptr, 0, 1);
         return nullptr;
     }
-    if (storage->node_rank() == 0)
+    try
     {
-        try
-        {
-            initialize(storage->data_);
-        }
-        catch (const std::exception& error)
-        {
-            std::cerr << "Shared buffer initializer failed: " << error.what() << std::endl;
+        initialize(storage->data_, storage->node_rank(), storage->node_size());
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Shared buffer initializer failed: " << error.what() << std::endl;
 #ifdef __MPI
-            MPI_Abort(parent_, MPI_ERR_OTHER);
+        MPI_Abort(parent_, MPI_ERR_OTHER);
 #endif
-            std::abort();
-        }
-        catch (...)
-        {
-            std::cerr << "Shared buffer initializer failed with an unknown exception" << std::endl;
+        std::abort();
+    }
+    catch (...)
+    {
+        std::cerr << "Shared buffer initializer failed with an unknown exception" << std::endl;
 #ifdef __MPI
-            MPI_Abort(parent_, MPI_ERR_OTHER);
+        MPI_Abort(parent_, MPI_ERR_OTHER);
 #endif
-            std::abort();
-        }
+        std::abort();
     }
     storage->publish();
     return storage;
