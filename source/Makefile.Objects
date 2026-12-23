@@ -353,6 +353,7 @@ OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
 
 OBJS_ESOLVER=esolver_factory.o\
     esolver_ks.o\
+    esolver_ks_iter.o\
     esolver_fp.o\
     esolver_ks_pw.o\
     esolver_ks_pw_tddft.o\
@@ -1239,7 +1240,8 @@ OBJS_DFTU=dftu_nao_fs_k.o\
       dftu_nao_energy.o\
       dftu_nao_op_legacy.o\
       dftu_nao_adj.o\
-      dftu_nao_occ_legacy.o
+      dftu_nao_occ_legacy.o\
+      dftu_nao_occ_legacy_mix.o
 
 OBJS_DELTASPIN=basic_funcs.o\
       cal_mw_from_lambda.o\
