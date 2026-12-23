@@ -7,18 +7,27 @@ namespace
 {
 TEST(Center2Orb21, OriginMatchesFullTable)
 {
+    constexpr int gaunt_lmax = 4;
+    constexpr int bessel_lmax = 9;
+    constexpr double bessel_step = 0.001;
+    constexpr int radial_points = 405;
+    constexpr int k_points = 65;
+    constexpr int product_points = 101;
+    constexpr int right_points = 81;
+    constexpr int left_l = 2;
+    constexpr int middle_l = 1;
     ORB_gaunt_table gaunt;
-    gaunt.init_Gaunt_CH(4);
-    gaunt.init_Gaunt(4);
+    gaunt.init_Gaunt_CH(gaunt_lmax);
+    gaunt.init_Gaunt(gaunt_lmax);
     ModuleBase::Sph_Bessel_Recursive::D2 bessel;
-    bessel.set_dx(0.001);
-    bessel.cal_jlx(9, 405, 65);
+    bessel.set_dx(bessel_step);
+    bessel.cal_jlx(bessel_lmax, radial_points, k_points);
     const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
-    const Numerical_Orbital_Lm left = SharedRadialTablesTest::make_orbital(2, 0, 101);
-    const Numerical_Orbital_Lm middle = SharedRadialTablesTest::make_orbital(1, 1, 101);
-    for (int l = 0; l <= 3; ++l)
+    const Numerical_Orbital_Lm left = SharedRadialTablesTest::make_orbital(left_l, 0, product_points);
+    const Numerical_Orbital_Lm middle = SharedRadialTablesTest::make_orbital(middle_l, 1, product_points);
+    for (int l = 0; l <= left_l + middle_l; ++l)
     {
-        const Numerical_Orbital_Lm right = SharedRadialTablesTest::make_orbital(l, 2, 81);
+        const Numerical_Orbital_Lm right = SharedRadialTablesTest::make_orbital(l, 2, right_points);
         Center2_Orb::Orb21 pair(left, middle, right, &bessel, gaunt);
         Center2_Orb::Orb21::prepare_origin({&pair});
         const std::vector<double> values = pair.overlap_at_origin();

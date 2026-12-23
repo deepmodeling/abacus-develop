@@ -66,6 +66,8 @@ void Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
 
 namespace
 {
+constexpr int overlap_job = 1;
+constexpr int kinetic_job = 2;
 std::vector<double> radial_product(const int job, const Numerical_Orbital_Lm& n1, const Numerical_Orbital_Lm& n2);
 }
 
@@ -187,7 +189,7 @@ std::vector<double> radial_product(const int job, const Numerical_Orbital_Lm& n1
     std::vector<double> k1_dot_k2(kmesh);
     switch (job)
     {
-    case 1: // calculate overlap
+    case overlap_job:
         if (!n1.get_psif().empty() && !n2.get_psi_k2().empty())
         {
             for (int ik = 0; ik < kmesh; ik++)
@@ -211,7 +213,7 @@ std::vector<double> radial_product(const int job, const Numerical_Orbital_Lm& n1
         }
         break;
 
-    case 2: // calculate kinetic energy
+    case kinetic_job:
         for (int ik = 0; ik < kmesh; ik++)
         {
             k1_dot_k2[ik] = n1.getPsi_k2(ik) * n2.getPsi_k2(ik);
@@ -226,7 +228,7 @@ std::vector<double> radial_product(const int job, const Numerical_Orbital_Lm& n1
 double Center2_Orb::overlap_at_origin(const Numerical_Orbital_Lm& left, const Numerical_Orbital_Lm& right)
 {
     // At R = 0 only the monopole survives and j0(0) = 1.
-    std::vector<double> product = radial_product(1, left, right);
+    std::vector<double> product = radial_product(overlap_job, left, right);
     double integral = 0.0;
     ModuleBase::Integral::Simpson_Integral(left.getNk(), product.data(), left.getDk(), integral);
     return integral * ModuleBase::FOUR_PI;
