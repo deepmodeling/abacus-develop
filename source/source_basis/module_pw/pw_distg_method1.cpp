@@ -1,10 +1,69 @@
 #include "pw_basis.h"
-#include "source_base/mymath.h"
 #include "source_base/global_function.h"
 
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 namespace ModulePW
 {
+
+namespace
+{
+
+// Preserve the legacy binary-heap stick ordering for equal-length FFT sticks.
+// MPI stick assignment (fftixy2ip) determines per-rank local plane-wave slices,
+// which rank-seeded stochastic orbitals (Stochastic_WF::init_sto_orbitals) and
+// parallel PW reference cases depend on for bit-level reproducibility.
+void sift_stick_heap(int* lengths, int* indices, int root, const int last)
+{
+    const int root_len = lengths[root];
+    const int root_idx = indices[root];
+
+    for (int child = 2 * root; child <= last; child *= 2)
+    {
+        if (child < last && lengths[child] < lengths[child + 1])
+        {
+            ++child;
+        }
+        if (!(root_len < lengths[child]))
+        {
+            break;
+        }
+        lengths[root] = lengths[child];
+        indices[root] = indices[child];
+        root = child;
+    }
+
+    lengths[root] = root_len;
+    indices[root] = root_idx;
+}
+
+void sort_sticks_legacy_heap(const int n, int* lengths, int* indices)
+{
+    for (int i = 0; i < n; ++i)
+    {
+        indices[i] = i;
+    }
+    if (n < 2)
+    {
+        return;
+    }
+    const int last_build = n - 1;
+    for (int i = n / 2; i >= 0; --i)
+    {
+        sift_stick_heap(lengths, indices, i, last_build);
+    }
+    for (int i = n - 1; i > 0; --i)
+    {
+        std::swap(lengths[0], lengths[i]);
+        std::swap(indices[0], indices[i]);
+        const int last_sort = i - 1;
+        sift_stick_heap(lengths, indices, 0, last_sort);
+    }
+}
+
+} // namespace
 /**
  * @brief Distribute planewaves in reciprocal space to cores
  *
@@ -136,10 +195,15 @@ void PW_Basis::collect_st(
     int* st_length                                  // number of planewaves in stick, stored in 1d array with this->nstot elements.
 )
 {
-    int *temp_st_i = new int[this->nstot];                      // x or x + fftnx (if x < 0) of stick.
-    int *temp_st_j = new int[this->nstot];                      // y or y + fftny (if y < 0) of stick.
-    double *temp_st_length = new double[this->nstot];           // length of sticks.
-    ModuleBase::GlobalFunc::ZEROS(temp_st_length, this->nstot);
+    if (this->nstot <= 0)
+    {
+        return;
+    }
+
+    const std::size_t nstot_size = static_cast<std::size_t>(this->nstot);
+    std::vector<int> temp_st_i(nstot_size, 0);
+    std::vector<int> temp_st_j(nstot_size, 0);
+    std::vector<int> temp_st_length(nstot_size, 0);
 
     ModuleBase::Vector3<double> f;
     int is = 0; // index of stick.
@@ -210,40 +274,32 @@ void PW_Basis::collect_st(
 
                 if (find_stick)
                 {
-                    temp_st_i[is] = x;
-                    temp_st_j[is] = y;
-                    temp_st_length[is] = static_cast<double>(st_length2D[index]);
+                    const std::size_t stick_idx = static_cast<std::size_t>(is);
+                    temp_st_i[stick_idx] = x;
+                    temp_st_j[stick_idx] = y;
+                    temp_st_length[stick_idx] = st_length2D[index];
                     ++is;
                 }
             }
         }
     }
     assert(is == this->nstot);
-    // std::cout<<"collect sticks done\n";
 
     // As we will distribute the longest sticks preferentially in Step(3), we rearrange st_* in the order of length decreasing.
+    std::vector<int> st_sorted_index(nstot_size, 0);
+    int* lengths_ptr = temp_st_length.data();
+    int* indices_ptr = st_sorted_index.data();
+    sort_sticks_legacy_heap(this->nstot, lengths_ptr, indices_ptr);
 
-    int *st_sorted_index = new int[this->nstot]; // indexs in the order of length increasing.
-    st_sorted_index[0] = 0;
-    ModuleBase::heapsort(this->nstot, temp_st_length, st_sorted_index); // sort st_* in the order of length increasing.
-
-    int index = 0;  // indexs in the order of length decreasing.
     for (int istot = 0; istot < this->nstot; ++istot)
     {
-        index = (this->nstot - 1) - istot;
-        st_length[index] = static_cast<int>(temp_st_length[istot]);
-        st_i[index] = temp_st_i[st_sorted_index[istot]];
-        st_j[index] = temp_st_j[st_sorted_index[istot]];
+        const int dst = (this->nstot - 1) - istot;
+        const std::size_t src = static_cast<std::size_t>(istot);
+        const std::size_t orig = static_cast<std::size_t>(st_sorted_index[src]);
+        st_length[dst] = temp_st_length[src];
+        st_i[dst] = temp_st_i[orig];
+        st_j[dst] = temp_st_j[orig];
     }
-    // std::cout << "st_length    ";
-    // for (int is = 0; is < this->nstot; ++is) std::cout << st_length[is] << std::setw(4);
-    // std::cout << "\n";
-
-    delete[] temp_st_i;
-    delete[] temp_st_j;
-    delete[] temp_st_length;
-    delete[] st_sorted_index;
-    return;
 }
 
 

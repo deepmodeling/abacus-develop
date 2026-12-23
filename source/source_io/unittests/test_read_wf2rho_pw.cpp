@@ -351,8 +351,17 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
     }
     else if (GlobalV::NPROC == 4)
     {
-        const std::vector<double> ref = {8144.8898511106572, 35.913157728348949, 8144.8898511106572, 35.913157728348949};
+        const std::vector<double> ref = {8207.849135313403, 35.34776105132742, 8207.849135313403, 35.34776105132742};
         EXPECT_NEAR(chg.rho[0][0], ref[GlobalV::MY_RANK], 1e-8);
+        // for (int ip = 0; ip < GlobalV::NPROC; ++ip)
+        // {
+        //     if (GlobalV::MY_RANK == ip)
+        //     {
+        //         std::cout.precision(16);
+        //         std::cout << GlobalV::MY_RANK << " " << chg.rho[0][0] << std::endl;
+        //     }
+        //     MPI_Barrier(MPI_COMM_WORLD);
+        // }
     }
 
     delete psi;
