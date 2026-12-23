@@ -75,8 +75,6 @@ target_link_libraries(${MODULE_NAME} PUBLIC base cell psi elecstate
                                             module_pwdft)
 
 if(BUILD_TESTING)
-  # Only sources shared by tests with the same PW ABI need an object library.
-  # AddTest supplies the test framework and numerical libraries at link time.
   function(dfpt_test_objects target)
     add_library(${target} OBJECT ${ARGN})
     if(ENABLE_COVERAGE)
@@ -84,76 +82,25 @@ if(BUILD_TESTING)
     endif()
   endfunction()
 
-  # Build these objects in the test directory so they inherit its feature
-  # definitions. Only compatible PW_Basis layouts can share FFT objects.
-  function(dfpt_pw_objects data_sources driver_sources run_sources
-           shift_sources serial_kernels)
+  # PW_Basis changes layout under __MPI. Build each group once per layout.
+  function(dfpt_pw_objects group)
+    set(serial dfpt_ut_${group})
+    set(config dfpt_ut_config_${group})
+    dfpt_test_objects(${serial} ${ARGN})
     if(ENABLE_MPI)
-      dfpt_test_objects(dfpt_ut_serial_data ${data_sources} test_dfpt_mocks.cpp)
-      dfpt_test_objects(dfpt_ut_serial_kq ../dfpt_kq_basis.cpp)
-      dfpt_test_objects(dfpt_ut_config_data ${data_sources}
-                        ../dfpt_validation.cpp test_dfpt_stru_fixture.cpp)
-      dfpt_test_objects(dfpt_ut_config_shift ${shift_sources})
-      set_property(
-        TARGET dfpt_ut_config_data dfpt_ut_config_mocks dfpt_ut_config_kq
-               dfpt_ut_config_stern dfpt_ut_config_shift
-        PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS __MPI)
-
-      set(serial_data dfpt_ut_serial_data dfpt_ut_fixture)
-      set(serial_kq dfpt_ut_serial_kq)
-      set(config_data
-          dfpt_ut_config_data
-          PARENT_SCOPE)
-      set(serial_driver_libs
-          dfpt_ut_validation
-          PARENT_SCOPE)
-      set(serial_driver_sources
-          ${driver_sources} ../dfpt_stern.cpp
-          PARENT_SCOPE)
-
-      # Both the driver and the shift test link the MPI objects exactly once.
-      list(REMOVE_ITEM run_sources ${shift_sources})
-      set(config_driver_sources
-          ${run_sources}
-          PARENT_SCOPE)
-      set(config_driver_libs
-          dfpt_ut_config_shift
-          PARENT_SCOPE)
+      dfpt_test_objects(${config} ${ARGN})
+      set_property(TARGET ${config} PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS
+                                             __MPI)
     else()
-      dfpt_test_objects(dfpt_ut_data ${data_sources})
-      dfpt_test_objects(dfpt_ut_driver ${driver_sources})
-      dfpt_test_objects(dfpt_ut_stru_fixture test_dfpt_stru_fixture.cpp)
-      set(serial_data dfpt_ut_data dfpt_ut_config_mocks dfpt_ut_fixture)
-      set(serial_kq dfpt_ut_config_kq)
-      set(config_data
-          dfpt_ut_data dfpt_ut_validation dfpt_ut_stru_fixture
-          PARENT_SCOPE)
-      set(serial_driver_libs
-          dfpt_ut_driver dfpt_ut_validation dfpt_ut_config_stern
-          PARENT_SCOPE)
-      set(config_driver_libs
-          dfpt_ut_driver ${serial_kernels}
-          PARENT_SCOPE)
-      set(serial_driver_sources
-          ""
-          PARENT_SCOPE)
-      set(config_driver_sources
-          ""
-          PARENT_SCOPE)
+      add_library(${config} ALIAS ${serial})
     endif()
-    set(serial_data
-        ${serial_data}
-        PARENT_SCOPE)
-    set(serial_basis
-        ${serial_data} ${serial_kq}
-        PARENT_SCOPE)
   endfunction()
 
-  # AddTest already registers the direct run in the unit test directory.
   function(dfpt_mpi_test target)
     if(NOT ENABLE_MPI)
       return()
     endif()
+    # AddTest registers the single-rank run. Reuse that executable under MPI.
     addtest(TARGET ${target} KEEP_FEATURE_DEFINITIONS __MPI ${ARGN})
     foreach(np IN ITEMS 1 2 4)
       set(entry ${target})
@@ -173,8 +120,7 @@ if(BUILD_TESTING)
       set_property(
         TEST ${entry}
         APPEND
-        PROPERTY ENVIRONMENT "DFPT_TEST_RANKS=${np}" "OMP_NUM_THREADS=1"
-                 "OPENBLAS_NUM_THREADS=1" "MKL_NUM_THREADS=1")
+        PROPERTY ENVIRONMENT "DFPT_TEST_RANKS=${np}")
     endforeach()
   endfunction()
 
