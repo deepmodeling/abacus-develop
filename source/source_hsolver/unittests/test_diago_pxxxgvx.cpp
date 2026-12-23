@@ -2,7 +2,7 @@
 #include "source_base/macros.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_hsolver/diago_pxxxgvx.h"
-#include "source_hsolver/unittests/clustered_eigenproblem.h"
+#include "source_hsolver/unittests/diago_elpa_utils.h"
 
 #include "gtest/gtest.h"
 
@@ -19,7 +19,7 @@
  *  - hsolver::pxxxgvx_diag for double, std::complex<double>, float and std::complex<float>
  *
  * The eigenproblem has a cluster of 180 close eigenvalues, see
- * clustered_eigenproblem.h. When the cluster outgrows the workspace of the first
+ * ClusteredEigenproblem in diago_elpa_utils.h. When the cluster outgrows the workspace of the first
  * attempt, p?sygvx returns info = 2 with eigenvectors that are not
  * reorthogonalized, and the solver must retry with more workspace.
  */
@@ -27,24 +27,21 @@
 namespace
 {
 
-using namespace CLUSTERED_EIGENPROBLEM;
-
 template <class T, class Accumulator>
 void check_clustered_eigenproblem(const double eigenvalue_tolerance, const double orthogonality_tolerance)
 {
-    CyclicGrid grid;
-    const std::vector<double> hamiltonian = clustered_hamiltonian();
-    const std::vector<double> overlap = identity_overlap();
-    const std::vector<T> h_local = grid.local_part<T>(hamiltonian);
-    const std::vector<T> s_local = grid.local_part<T>(overlap);
+    LCAO_DIAGO_TEST::ClusteredEigenproblem problem;
+    std::vector<T> h_local;
+    std::vector<T> s_local;
+    problem.fill_local(h_local, s_local);
     std::vector<T> eigenvectors(h_local.size());
-    std::vector<typename GetTypeReal<T>::type> eigenvalues(matrix_dimension, 0.0);
+    std::vector<typename GetTypeReal<T>::type> eigenvalues(problem.dimension, 0.0);
     ASSERT_NO_THROW(
         hsolver::pxxxgvx_diag(
-            grid.descriptor, grid.local_cols, grid.local_rows, band_count, h_local.data(), s_local.data(),
-            eigenvalues.data(), eigenvectors.data()));
-    expect_known_eigenvalues(eigenvalues, eigenvalue_tolerance);
-    expect_orthonormal<Accumulator>(grid, eigenvectors.data(), orthogonality_tolerance);
+            problem.descriptor, problem.local_cols, problem.local_rows, problem.band_count, h_local.data(),
+            s_local.data(), eigenvalues.data(), eigenvectors.data()));
+    problem.expect_eigenvalues(eigenvalues, eigenvalue_tolerance);
+    problem.expect_orthonormal<Accumulator>(eigenvectors.data(), orthogonality_tolerance);
 }
 
 /// With an explicit ORFAC below the single-precision epsilon (__KML builds), p?stein misses most of the cluster.
