@@ -13,6 +13,7 @@ if(ENABLE_LCAO)
     dftu_nao_occ_legacy.cpp
     dftu_nao_energy.cpp
     dftu_nao_op.cpp
+    dftu_nao_op_occ.cpp
     dftu_nao_adj.cpp
     dftu_nao_fs_r.cpp
     dftu_nao_fs_reduce.cpp

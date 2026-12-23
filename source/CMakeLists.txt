@@ -908,3 +908,16 @@ endif()
 if(ENABLE_COVERAGE)
   coverage_evaluate()
 endif()
+
+# Distributed DFT+U regressions use block-cyclic matrices owned by four ranks.
+if(BUILD_TESTING AND TARGET MODULE_DFTU_op)
+  add_test(
+    NAME MODULE_DFTU_op_mpi4
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_DFTU_op> ${MPIEXEC_POSTFLAGS}
+      --gtest_filter=DFTUTest.FullDcConjugateKDensityAndHamiltonian:DFTUTest.LinearOccupationFeedsHamiltonianAcrossReconstruction
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:MODULE_DFTU_op>)
+  set_tests_properties(MODULE_DFTU_op_mpi4 PROPERTIES PROCESSORS 4 ENVIRONMENT
+                                                      "OMP_NUM_THREADS=1")
+endif()

@@ -524,6 +524,7 @@ OBJS_HAMILT_LCAO=hamilt_lcao.o\
     veff_dh.o\
     meta_lcao.o\
     dftu_nao_op.o\
+    dftu_nao_op_occ.o\
     deepks_lcao.o\
     op_exx_lcao.o\
     dspin_lcao.o\
