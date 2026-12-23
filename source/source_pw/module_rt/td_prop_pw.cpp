@@ -3,7 +3,6 @@
 #include "source_pw/module_rt/prop_cn_pw.h"
 #include "source_pw/module_rt/prop_etrs_pw.h"
 
-#include "source_base/global_variable.h"
 #include "source_base/parallel_reduce.h"
 
 namespace pw
@@ -32,7 +31,7 @@ TDPropPW<T, Device>::TDPropPW(
     const std::vector<int> &global_k,
     const hsolver::diag_comm_info &comm,
     std::ostream &log)
-    : npol_(npol), comm_(comm),
+    : npol_(npol), kpar_(input.kpar), comm_(comm),
       orb_ops_(npol, hsolver::parse_orth_method(input.td_orthonormal), input.td_out_stat, global_k, comm, log)
 {
 }
@@ -90,7 +89,7 @@ bool TDPropPW<T, Device>::accept_endpoint(
 
     int changed = orb_ops_.correct(current, totstep, scf_iter, log_detail);
     // Density construction is collective. An unconverged endpoint always needs a fresh density.
-    if (converged && orb_ops_.orth_enabled() && GlobalV::KPAR > 1)
+    if (converged && orb_ops_.orth_enabled() && kpar_ > 1)
     {
         Parallel_Reduce::reduce_all(changed);
     }

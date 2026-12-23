@@ -47,6 +47,7 @@ class TDPropPW
 {
   private:
     const int npol_;
+    const int kpar_;
     const hsolver::diag_comm_info comm_;
     hsolver::TDOrbOps<T, Device> orb_ops_;
     std::unique_ptr<PWProp<T, Device>> prop_;

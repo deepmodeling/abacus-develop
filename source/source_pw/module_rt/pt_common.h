@@ -27,7 +27,7 @@ void eigensystem(
     double *values);
 } // namespace pt
 
-//! Replace H psi by the parallel-transport derivative factor H psi - psi E at either endpoint.
+//! Replace H psi by the parallel transport derivative factor H psi - psi E at either endpoint.
 template <typename T, typename Device>
 void pt_project(
     LinearAlgebra<T, Device> &algebra,

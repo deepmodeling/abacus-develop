@@ -10,7 +10,7 @@
 
 namespace hsolver
 {
-//! Parallel-transport Crank-Nicolson equations for scalar orbitals or spinors with given endpoint Hamiltonians.
+//! Parallel transport Crank-Nicolson equations for scalar orbitals or spinors with given endpoint Hamiltonians.
 template <typename T, typename Device>
 class PTCNSolverPW
 {
