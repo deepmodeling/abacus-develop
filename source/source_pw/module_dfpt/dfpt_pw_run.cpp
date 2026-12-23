@@ -431,7 +431,7 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        constexpr double gamma_tol2 = 1.0e-20; // squared fractional q
+        const double gamma_tol2 = 1.0e-20; // squared fractional q
         const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
         const bool has_pw_bases = pimpl_->wired();
         const bool use_finite_q = has_pw_bases && q_frac.norm2() >= gamma_tol2;

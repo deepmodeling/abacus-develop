@@ -237,7 +237,7 @@ void DFPT_PW::Impl::proj_gamma_occ(int q_idx)
     for (int ik = 0; ik < nk; ++ik)
     {
         hamilt_->set_context(q_cart, ik);
-        constexpr double zero_shift_ry = 0.0;
+        const double zero_shift_ry = 0.0;
         hamilt_->set_shift(zero_shift_ry);
         const DFPT_KQ_Basis &kq = hamilt_->basis();
         const int npwk = kq.get_npwk();

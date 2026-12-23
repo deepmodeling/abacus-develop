@@ -5,20 +5,20 @@ namespace ModuleDFPT
 {
 namespace
 {
-constexpr int finite_q_idx = 1;
-constexpr int gamma_k = 0;
-constexpr int occ_band = 0;
-constexpr int first_atom = 0;
-constexpr int x_dir = 0;
-constexpr int first_irrep = 0;
-constexpr int one_step = 1;
+const int finite_q_idx = 1;
+const int gamma_k = 0;
+const int occ_band = 0;
+const int first_atom = 0;
+const int x_dir = 0;
+const int first_irrep = 0;
+const int one_step = 1;
 } // namespace
 
 DFPT_PW::ResponseResult DFPTResponseTest::run_finite_q()
 {
     DFPT_PW::Impl &pw_solver = impl();
     // Distinguish the original spectrum from the recomputed incoming state.
-    constexpr double offset_ry = 0.25;
+    const double offset_ry = 0.25;
     const double gs_eig_ry = energies_(gamma_k, occ_band) - offset_ry;
     pw_solver.eig_(gamma_k, occ_band) = gs_eig_ry;
     const int *const gs_npw_by_k = pw_solver.gs_psi_.get_ngk_pointer();
@@ -49,7 +49,7 @@ TEST_F(DFPTResponseTest, FiniteQConvergesWithAdequateBudgets)
     EXPECT_TRUE(data().get_converged(finite_q_idx, first_irrep));
 
     // The final solve is the z displacement. Its occupied response is still in the work slot.
-    constexpr int z_dir = 2;
+    const int z_dir = 2;
     const std::vector<std::vector<std::vector<std::complex<double>>>> dpsi_z = data().get_dpsi_disp(first_atom, z_dir);
     ASSERT_FALSE(dpsi_z.empty());
     ASSERT_FALSE(dpsi_z[gamma_k].empty());

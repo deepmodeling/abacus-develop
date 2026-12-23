@@ -114,8 +114,8 @@ void DFPT_PW::Impl::init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_B
     const int nk = static_cast<int>(k_frac.size());
     mp_basis.initgrids(ucell_->lat0, ucell_->latvec, pw_rho_->nx, pw_rho_->ny, pw_rho_->nz);
     ModuleBase::Vector3<double> *const k_coords = k_frac.data();
-    constexpr bool gamma_only = false;
-    constexpr int fft_mode = 0;
+    const bool gamma_only = false;
+    const int fft_mode = 0;
     mp_basis.initparameters(gamma_only, ecutwfc_, nk, k_coords);
     mp_basis.fft_bundle.initfftmode(fft_mode);
     mp_basis.setuptransform();
@@ -151,10 +151,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
 {
     const int nk = pw_wfc_->nks;
     const int npwk = pw_wfc_->npwk_max;
-    constexpr bool k_first = true;
+    const bool k_first = true;
     psi::Psi<std::complex<double>> psi_k_g(nk, nbands, npwk, npw_by_k, k_first);
     psi_k_g.zero_out();
-    constexpr bool zero_init = true;
+    const bool zero_init = true;
     ModuleBase::matrix eig_k_ry(nk, nbands, zero_init);
     std::vector<std::vector<double>> response_spectra;
     occ_kq_.assign(nk, std::vector<std::vector<std::complex<double>>>());
@@ -217,7 +217,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
         wg_.create(nk, nbands, zero_init);
         for (int ik = 0; ik < nk; ++ik)
         {
-            constexpr double spin_factor = 2.0;
+            const double spin_factor = 2.0;
             const double band_weight = spin_factor * kq_orbits->pairs[ik].orbit_size / kq_orbits->full_mesh_size;
             for (int band = 0; band < nocc; ++band)
             {
