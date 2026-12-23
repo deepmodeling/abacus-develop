@@ -110,17 +110,17 @@ void check_binary_file(const int npol)
         ng_pool += ng_ranks[ip];
     }
 
-    const int nmiller = 3 * ng_pool;
-    std::vector<int> miller(nmiller, 0);
+    const int nfftixyz = 3 * ng_pool;
+    std::vector<int> fftixyz(nfftixyz, 0);
     for (int ig = 0; ig < ng; ++ig)
     {
         const int isz = wfcpw.igl2isz_k[ig];
         const int ixy = wfcpw.is2fftixy[isz / wfcpw.nz];
-        miller[3 * (ng_before + ig)] = ixy / wfcpw.fftny;
-        miller[3 * (ng_before + ig) + 1] = ixy % wfcpw.fftny;
-        miller[3 * (ng_before + ig) + 2] = isz % wfcpw.nz;
+        fftixyz[3 * (ng_before + ig)] = ixy / wfcpw.fftny;
+        fftixyz[3 * (ng_before + ig) + 1] = ixy % wfcpw.fftny;
+        fftixyz[3 * (ng_before + ig) + 2] = isz % wfcpw.nz;
     }
-    Parallel_Reduce::reduce_all(miller.data(), nmiller);
+    Parallel_Reduce::reduce_all(fftixyz.data(), nfftixyz);
 
     // Entries behind the plane waves of a component must not reach the file.
     const int npwk_max = wfcpw.npwk_max;
@@ -192,13 +192,13 @@ void check_binary_file(const int npol)
         append_bytes(expected, element);
     }
     append_bytes(expected, 72);
-    const int miller_bytes = 4 * nmiller;
-    append_bytes(expected, miller_bytes);
-    for (const int index: miller)
+    const int fftixyz_bytes = 4 * nfftixyz;
+    append_bytes(expected, fftixyz_bytes);
+    for (const int index: fftixyz)
     {
         append_bytes(expected, index);
     }
-    append_bytes(expected, miller_bytes);
+    append_bytes(expected, fftixyz_bytes);
     const int band_bytes = 16 * npol * ng_pool;
     for (int ib = 0; ib < nbands; ++ib)
     {

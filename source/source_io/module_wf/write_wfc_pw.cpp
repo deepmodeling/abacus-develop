@@ -218,9 +218,11 @@ void ModuleIO::write_wfc_pw(
                             {
                                 wfs2 << ikngtot * 4 * 3;
                             }
-                            const int nmiller = 3 * wfcpw->npwk[ik];
-                            std::vector<int> miller;
-                            miller.reserve(nmiller);
+                            // The format stores the FFT-grid coordinates (ix, iy, iz) of
+                            // each G vector, not the signed Miller indices of gdirect[ig].
+                            const int nfftixyz = 3 * wfcpw->npwk[ik];
+                            std::vector<int> fftixyz;
+                            fftixyz.reserve(nfftixyz);
                             for (int igl = 0; igl < wfcpw->npwk[ik]; ++igl)
                             {
                                 int isz = wfcpw->igl2isz_k[ik * wfcpw->npwk_max + igl];
@@ -230,12 +232,12 @@ void ModuleIO::write_wfc_pw(
                                 int ix = ixy / wfcpw->fftny;
                                 int iy = ixy % wfcpw->fftny;
 
-                                miller.push_back(ix);
-                                miller.push_back(iy);
-                                miller.push_back(iz);
+                                fftixyz.push_back(ix);
+                                fftixyz.push_back(iy);
+                                fftixyz.push_back(iz);
                             }
                             // Binstream flushes on every call, so write all indices at once.
-                            wfs2.write(miller.data(), nmiller);
+                            wfs2.write(fftixyz.data(), nfftixyz);
                             if (id == nproc_in_pool - 1)
                             {
                                 wfs2 << ikngtot * 4 * 3;
