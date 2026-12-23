@@ -457,28 +457,3 @@ TEST(OpPwExxVel, AccumulatesAndIsHermitian)
         EXPECT_NEAR(m01.imag(), -m10.imag(), 1.0e-12);
     }
 }
-
-int main(int argc, char **argv)
-{
-    int nproc = 1;
-    int rank = 0;
-    int threads = 1;
-    Parallel_Global::read_pal_param(argc, argv, nproc, threads, rank);
-#ifdef __MPI
-    int bsize = 1;
-    int brank = 0;
-    int bgrp = 0;
-    int psize = 1;
-    int prank = 0;
-    int pool = 0;
-    Parallel_Global::init_pools(nproc, rank, 1, 1, bsize, brank, bgrp, psize, prank, pool);
-    GRID_WORLD = MPI_COMM_NULL;
-    DIAG_WORLD = MPI_COMM_NULL;
-#endif
-    testing::InitGoogleTest(&argc, argv);
-    const int result = RUN_ALL_TESTS();
-#ifdef __MPI
-    Parallel_Global::finalize_mpi();
-#endif
-    return result;
-}

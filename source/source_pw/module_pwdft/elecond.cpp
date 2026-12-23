@@ -1,4 +1,5 @@
 #include "elecond.h"
+#include "elecond_contract.h"
 
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
@@ -247,21 +248,12 @@ void EleCond<FPTYPE, Device>::accumulate_jjresponse(
     resmem_complex_op()(pij_d, nbands * nbands);
 
     std::vector<double> pij2(reducenb2, 0);
-    std::complex<FPTYPE> one = 1.0;
-    std::complex<FPTYPE> zero = 0.0;
     const int nbasis = npol * npwk_max;
     const std::size_t dir_stride = static_cast<std::size_t>(nbasis) * nbands;
     for (int id = 0; id < ndim; ++id)
     {
-        for (int s = 0; s < npol; ++s)
-        {
-            const std::size_t offset = static_cast<std::size_t>(s) * npwk_max;
-            const std::complex<FPTYPE> *bra = levc + offset;
-            const std::complex<FPTYPE> *ket = v_psi.get_pointer() + id * dir_stride + offset;
-            const std::complex<FPTYPE> *beta = s == 0 ? &zero : &one;
-            ModuleBase::gemm_op<std::complex<FPTYPE>, Device>()(
-                'C', 'N', nbands, nbands, npw, &one, bra, nbasis, ket, nbasis, beta, pij_d, nbands);
-        }
+        const std::complex<FPTYPE> *v_psi_dir = v_psi.get_pointer() + id * dir_stride;
+        elecond::contract_velocity_direction<FPTYPE, Device>(nbands, npol, npw, npwk_max, levc, v_psi_dir, pij_d);
 
         std::complex<FPTYPE> *pij_c = nullptr;
         std::vector<std::complex<FPTYPE>> pij_h_;
