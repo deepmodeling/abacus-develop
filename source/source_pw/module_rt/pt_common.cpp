@@ -100,7 +100,7 @@ void pt_project(
     }
     const int64_t elements = projection.NumElements();
     const T *c = algebra.prepare_coefficients(data, elements);
-    algebra.expand_prepared(layout.ld, layout.npw, bands, bands, psi, c, hpsi, T(1));
+    algebra.expand_prepared(layout.ld, orb_dim(layout), bands, bands, psi, c, hpsi, T(1));
 }
 
 template <typename Device>

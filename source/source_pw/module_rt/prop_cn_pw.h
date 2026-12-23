@@ -47,6 +47,7 @@ class PTCNPropPW final : public PWProp<T, Device>
     PTCNPropPW(
         const ModulePW::PW_Basis_K &basis,
         const hsolver::CNControls &cn_ctrl,
+        int npol,
         const ModuleBase::matrix &wg,
         const std::vector<int> &global_k,
         const hsolver::diag_comm_info &comm,

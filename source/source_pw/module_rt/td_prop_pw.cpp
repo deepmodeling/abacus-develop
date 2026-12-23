@@ -64,7 +64,7 @@ void TDPropPW<T, Device>::make_td_prop(
         break;
     }
     case 4:
-        prop_.reset(new PTCNPropPW<T, Device>(basis, parse_cn_controls(input), wg, global_k, comm_, log));
+        prop_.reset(new PTCNPropPW<T, Device>(basis, parse_cn_controls(input), npol_, wg, global_k, comm_, log));
         break;
     }
 }

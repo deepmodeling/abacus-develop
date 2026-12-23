@@ -217,7 +217,7 @@ void PTSpace<T, Device>::prepare_subspace(
     set_groups(layout, groups, coeff, Projection::galerkin);
     const int bands = layout_.bands;
     const int ld = layout_.ld;
-    const int dim = layout_.npw;
+    const int dim = orb_dim(layout_);
     const ct::Tensor overlap = algebra.gram_tensor(ld, dim, bands, psi);
     const int64_t elements = static_cast<int64_t>(bands) * bands;
     ct::reserve_buffer<Wide, CPU>(&transform_, elements);
@@ -273,7 +273,7 @@ void PTSpace<T, Device>::save_changes(
     PTDirections *history)
 {
     const int ld = layout_.ld;
-    const int dim = layout_.npw;
+    const int dim = orb_dim(layout_);
     const int bands = layout_.bands;
     const int64_t size = static_cast<int64_t>(ld) * bands;
     ct::reserve_buffer<T, Device>(&delta_, size);
@@ -351,7 +351,7 @@ void PTSpace<T, Device>::center_images(
     }
     relative_.upload();
     const T *c = algebra.prepare_coefficients(centers, rank_);
-    linear_op<T, Device>().batch(layout_.ld, layout_.npw, rank_, hz, hz, z, T(1), T(-1), nullptr, c, nullptr);
+    linear_op<T, Device>().batch(layout_.ld, orb_dim(layout_), rank_, hz, hz, z, T(1), T(-1), nullptr, c, nullptr);
 }
 
 template <typename T, typename Device>
@@ -442,21 +442,22 @@ void PTSpace<T, Device>::prepare_recycle(
     }
     const int ld = layout_.ld;
     const int twice = 2 * rank_;
-    const int64_t size = static_cast<int64_t>(ld) * twice;
-    ct::reserve_buffer<T, Device>(&basis_, size);
+    const int64_t size = static_cast<int64_t>(ld) * rank_;
+    ct::reserve_buffer<T, Device>(&basis_, 2 * size);
     T *z = basis_.data<T>();
-    T *hz = z + ld * rank_;
-    if (layout_.npw > 0)
+    T *hz = z + size;
+    const int dim = orb_dim(layout_);
+    if (dim > 0)
     {
-        base_device::memory::synchronize_memory_2d_op<T, Device, Device>()(
-            z, ld, history.z.data<T>(), ld, layout_.npw, rank_);
+        base_device::memory::synchronize_memory_2d_op<T, Device, Device>()(z, ld, history.z.data<T>(), ld, dim, rank_);
     }
-    const OrbLayout directions{ld, layout_.npw, 1, rank_};
+    const OrbLayout directions{ld, layout_.npw, layout_.npol, rank_};
     zero_pad<T, Device>(z, directions);
     op.hpsi(z, hz, ld, rank_);
+    zero_pad<T, Device>(hz, directions);
     const double *values = shifts.host();
     center_images(algebra, groups, values, z, hz);
-    const ct::Tensor gram = algebra.gram_tensor(ld, layout_.npw, twice, z);
+    const ct::Tensor gram = algebra.gram_tensor(ld, dim, twice, z);
     schur_.resize(groups.size());
     active_cols_.resize(groups.size());
     std::vector<int> indices;
@@ -547,7 +548,7 @@ const T *PTSpace<T, Device>::weights(
     Wide *c = weights_.data<Wide>();
     std::fill_n(c, elements, Wide(0));
     // High-dimensional projection and reduction use T. Solve for the small coefficients in FP64.
-    algebra.project_into(layout_.ld, layout_.npw, rows, nvec, basis_.data<T>(), v, dots);
+    algebra.project_into(layout_.ld, orb_dim(layout_), rows, nvec, basis_.data<T>(), v, dots);
     if (recycle)
     {
         recycle_weights(shifts, nvec, initial_col_idx, dots, c);
@@ -581,12 +582,12 @@ void PTSpace<T, Device>::project(
     T *residual) const
 {
     const int ld = layout_.ld;
-    const int dim = layout_.npw;
+    const int dim = orb_dim(layout_);
     const PTShifts<Device> &energies = projection_ == Projection::least_squares ? relative_ : spectrum;
     const double *values = energies.host();
     const T *c = weights(algebra, values, v, nvec, initial_col_idx);
     const T *z = basis_.data<T>();
-    const T *hz = z + ld * rank_;
+    const T *hz = z + static_cast<int64_t>(ld) * rank_;
     algebra.expand_prepared(ld, dim, rank_, nvec, z, c, u, T(0));
     algebra.expand_prepared(ld, dim, rank_, nvec, hz, c, residual, T(0));
     const int *cols = spectrum.indices(initial_col_idx, nvec);

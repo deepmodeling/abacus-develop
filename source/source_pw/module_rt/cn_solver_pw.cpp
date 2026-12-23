@@ -117,7 +117,7 @@ void CNSolverPW<T, Device>::solve_kpoint(
 {
     const CNControls &ctrl = batch_.controls();
     const OrbLayout &layout = op.layout;
-    const int dim = npol_ == 2 ? layout.ld : layout.npw;
+    const int dim = orb_dim(layout);
     const T *rhs = rhs_.template data<T>();
     const bool need_projection = (ctrl.cn_init && iteration == 1) ||
                                  ctrl.preconditioner == PWPreconditioner::kinetic_recycle ||
@@ -199,9 +199,8 @@ void CNSolverPW<T, Device>::solve(
         current->fix_k(ik);
         previous.fix_k(ik);
         const int npw = current->get_ngk(ik);
-        // A spinor spans both npwx-strided blocks, including their explicitly zeroed padding.
-        const int dim = npol_ == 2 ? ld : npw;
         const OrbLayout layout{ld, npw, npol_, bands};
+        const int dim = orb_dim(layout);
         const ShiftedHOperator<T, Device> rhs_op(op, rhs_coefficient, layout, nullptr);
         const ShiftedHOperator<T, Device> lhs_op(op, coefficient, layout, nullptr);
         const T *previous_data = clean_orbs<T, Device>(previous.get_pointer(), layout, &clean_);

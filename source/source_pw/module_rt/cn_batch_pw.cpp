@@ -84,7 +84,7 @@ void ShiftedHOperator<T, Device>::apply(
         const OrbLayout active{ld, layout.npw, layout.npol, nvec};
         zero_pad<T, Device>(y, active);
     }
-    const int dim = layout.npol == 2 ? ld : layout.npw;
+    const int dim = orb_dim(layout);
     if (shifts_)
     {
         const int *indices = shifts_->indices(initial_col_idx, nvec);
@@ -206,7 +206,7 @@ CNSolveResult CNBatchPW<T, Device>::solve_batch(
     Audit &audit = audits_.at(ik);
     const bool force_check = require_audit(step, &audit);
     const int ld = op.layout.ld;
-    const int dim = op.layout.npol == 2 ? ld : op.layout.npw;
+    const int dim = orb_dim(op.layout);
     const int bands = op.layout.bands;
     const int limit = ctrl_.linear.max_iterations;
     LinearSolveResult &first = details.linear;

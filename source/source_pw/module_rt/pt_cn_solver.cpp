@@ -8,6 +8,7 @@
 #include "source_pw/module_rt/td_orbital_ops.h"
 
 #include <algorithm>
+#include <type_traits>
 
 namespace hsolver
 {
@@ -15,12 +16,13 @@ template <typename T, typename Device>
 PTCNSolverPW<T, Device>::PTCNSolverPW(
     const ModulePW::PW_Basis_K &basis,
     const CNControls &ctrl,
+    int npol,
     const ModuleBase::matrix &wg,
     const std::vector<int> &global_k,
     const diag_comm_info &comm,
     std::ostream &log)
-    : basis_(basis), comm_(comm), batch_(ctrl, global_k, comm, log), algebra_(comm), groups_(wg.nr), known_(wg.nr),
-      history_(wg.nr), space_(comm)
+    : basis_(basis), npol_(npol), comm_(comm), batch_(ctrl, global_k, comm, log), algebra_(comm), groups_(wg.nr),
+      known_(wg.nr), history_(wg.nr), space_(comm)
 {
     for (int ik = 0; ik < wg.nr; ++ik)
     {
@@ -44,6 +46,8 @@ void PTCNSolverPW<T, Device>::predict(
     const int ld = previous.get_nbasis();
     const int64_t size = static_cast<int64_t>(ld) * bands;
     ct::reserve_buffer<T, Device>(&hpsi_, size);
+    // Reuse the right-hand side buffer to clean the immutable left spinors before the first correction.
+    ct::reserve_buffer<T, Device>(&rhs_, size);
     T *image = hpsi_.data<T>();
     for (int ik = 0; ik < previous.get_nk(); ++ik)
     {
@@ -51,9 +55,9 @@ void PTCNSolverPW<T, Device>::predict(
         left.update_k(ik);
         previous.fix_k(ik);
         current->fix_k(ik);
-        const int dim = previous.get_ngk(ik);
-        const OrbLayout layout{ld, dim, 1, bands};
-        const T *psi = previous.get_pointer();
+        const OrbLayout layout{ld, previous.get_ngk(ik), npol_, bands};
+        const int dim = orb_dim(layout);
+        const T *psi = clean_orbs<T, Device>(previous.get_pointer(), layout, &rhs_);
         T *prediction = current->get_pointer();
         const ct::Tensor energy = orbital_hmat(left, layout, algebra_, psi, image);
         pt_project(algebra_, layout, groups_[ik], energy, psi, image);
@@ -76,7 +80,6 @@ void PTCNSolverPW<T, Device>::prepare_rhs(
     const int ld = layout.ld;
     const int64_t size = static_cast<int64_t>(ld) * bands;
     const int64_t elements = static_cast<int64_t>(bands) * bands;
-    ct::reserve_buffer<T, Device>(&rhs_, size);
     ct::reserve_buffer<T, Device>(&rotated_, size);
     ct::reserve_buffer<T, base_device::DEVICE_CPU>(&host_rotation_, elements);
     T *host = host_rotation_.data<T>();
@@ -107,26 +110,45 @@ void PTCNSolverPW<T, Device>::prepare_rhs(
     const T *known = known_[ik].data<T>();
     T *rhs = rhs_.data<T>();
     T *guess = rotated_.data<T>();
-    algebra_.expand_prepared(ld, layout.npw, bands, bands, known, c, rhs, T(0));
-    algebra_.expand_prepared(ld, layout.npw, bands, bands, psi, c, guess, T(0));
+    const int dim = orb_dim(layout);
+    algebra_.expand_prepared(ld, dim, bands, bands, known, c, rhs, T(0));
+    algebra_.expand_prepared(ld, dim, bands, bands, psi, c, guess, T(0));
 }
 
 template <typename T, typename Device>
-void PTCNSolverPW<T, Device>::prep_kinetic(int ik, int dim, const ModuleBase::Vector3<double> &vecpot)
+const double *PTCNSolverPW<T, Device>::prep_kinetic(
+    int ik, const OrbLayout &layout, const ModuleBase::Vector3<double> &vecpot)
 {
+    if (batch_.controls().preconditioner == PWPreconditioner::none)
+    {
+        return nullptr;
+    }
+    const int dim = orb_dim(layout);
     ct::reserve_buffer<double, base_device::DEVICE_CPU>(&host_kinetic_, dim);
     double *energy = host_kinetic_.data<double>();
     const bool enabled = batch_.controls().kinetic_enabled;
-    for (int ig = 0; ig < dim; ++ig)
+    for (int ig = 0; ig < layout.npw; ++ig)
     {
         energy[ig] = enabled ? ModulePW::shifted_kinetic(basis_, ik, ig, vecpot) : 0.0;
     }
-    ct::reserve_buffer<double, Device>(&kinetic_, dim);
+    if (layout.npol == 2)
+    {
+        // Both spin components share the same kinetic diagonal and padding.
+        const int stride = layout.ld / 2;
+        std::fill(energy + layout.npw, energy + stride, 0.0);
+        std::copy_n(energy, stride, energy + stride);
+    }
+    if (std::is_same<Device, base_device::DEVICE_CPU>::value)
+    {
+        return energy;
+    }
+    ct::reserve_buffer<double, Device>(&device_kinetic_, dim);
+    double *diagonal = device_kinetic_.data<double>();
     if (dim > 0)
     {
-        base_device::memory::synchronize_memory_op<double, Device, base_device::DEVICE_CPU>()(
-            kinetic_.data<double>(), energy, dim);
+        base_device::memory::synchronize_memory_op<double, Device, base_device::DEVICE_CPU>()(diagonal, energy, dim);
     }
+    return diagonal;
 }
 
 template <typename T, typename Device>
@@ -135,6 +157,7 @@ void PTCNSolverPW<T, Device>::solve_shifted(
     const OrbLayout &layout,
     const T *psi,
     const ct::Tensor &energy,
+    const double *diagonal,
     int ik,
     int step,
     int scf_iter,
@@ -175,12 +198,11 @@ void PTCNSolverPW<T, Device>::solve_shifted(
     const PTSpace<T, Device> *space = rank > 0 ? &space_ : nullptr;
     const T coeff = static_cast<T>(coeff_);
     const ShiftedHOperator<T, Device> lhs(op, coeff, layout, &shifts_);
-    const bool none = ctrl.preconditioner == PWPreconditioner::none;
-    const double *diagonal = none ? nullptr : kinetic_.data<double>();
-    const PTPrecond<T, Device> kinetic(algebra_, diagonal, layout.npw, shifts_, coeff, nullptr, nullptr);
+    const int dim = orb_dim(layout);
+    const PTPrecond<T, Device> kinetic(algebra_, diagonal, dim, shifts_, coeff, nullptr, nullptr);
     // The initial residual remains valid for the entire solve, including restarts.
     T *scratch = rank > 0 ? hpsi_.data<T>() : nullptr;
-    const PTPrecond<T, Device> precond(algebra_, diagonal, layout.npw, shifts_, coeff, space, scratch);
+    const PTPrecond<T, Device> precond(algebra_, diagonal, dim, shifts_, coeff, space, scratch);
     const bool projected = initialize || rank > 0;
     const CNSolveResult result = batch_.solve_batch(
         lhs, precond, kinetic, rhs, initial, x, rank, projected, ik, step, scf_iter, detailed_output);
@@ -216,17 +238,14 @@ void PTCNSolverPW<T, Device>::correct(
     {
         right.update_k(ik);
         current->fix_k(ik);
-        const int dim = current->get_ngk(ik);
-        const OrbLayout layout{ld, dim, 1, bands};
+        const OrbLayout layout{ld, current->get_ngk(ik), npol_, bands};
+        const int dim = orb_dim(layout);
         T *psi = current->get_pointer();
         T *image = hpsi_.data<T>();
         const ct::Tensor energy = orbital_hmat(right, layout, algebra_, psi, image);
         prepare_rhs(energy, layout, ik, psi);
-        if (batch_.controls().preconditioner != PWPreconditioner::none)
-        {
-            prep_kinetic(ik, dim, vecpot);
-        }
-        solve_shifted(right, layout, psi, energy, ik, step, scf_iter, detailed_output);
+        const double *diagonal = prep_kinetic(ik, layout, vecpot);
+        solve_shifted(right, layout, psi, energy, diagonal, ik, step, scf_iter, detailed_output);
         if (dim > 0)
         {
             const T *solution = rotated_.data<T>();

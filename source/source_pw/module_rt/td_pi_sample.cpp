@@ -3,6 +3,7 @@
 #include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "source_base/timer.h"
 #include "source_cell/ionic_state.h"
+#include "source_hsolver/module_linalg/orb_buffer.h"
 #include "source_pw/module_rt/td_pw.h"
 
 namespace pw
@@ -133,7 +134,7 @@ const PiDerivs &TDPiSamplePW<Real, Device>::cal_pi(
             hamilt->hpsi(wave, hp, psi.get_nbasis(), bands);
             if (energies != nullptr)
             {
-                const int dim = npol == 2 ? psi.get_nbasis() : npw;
+                const int dim = hsolver::orb_dim({psi.get_nbasis(), npw, npol, bands});
                 double *values = energies->c + ik * energies->nc;
                 orbitals->cal_band_dot(wave, hp, psi.get_nbasis(), dim, bands, values);
             }

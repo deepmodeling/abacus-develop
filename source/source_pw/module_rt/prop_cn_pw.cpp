@@ -64,11 +64,12 @@ template <typename T, typename Device>
 PTCNPropPW<T, Device>::PTCNPropPW(
     const ModulePW::PW_Basis_K &basis,
     const hsolver::CNControls &cn_ctrl,
+    int npol,
     const ModuleBase::matrix &wg,
     const std::vector<int> &global_k,
     const hsolver::diag_comm_info &comm,
     std::ostream &log)
-    : solver_(basis, cn_ctrl, wg, global_k, comm, log)
+    : solver_(basis, cn_ctrl, npol, wg, global_k, comm, log)
 {
     log << " PW RT-TDDFT propagator: PT-CN\n";
 }

@@ -57,7 +57,7 @@ bool TDOrbOps<T, Device>::correct(
     for (int ik = 0; ik < current->get_nk(); ++ik)
     {
         current->fix_k(ik);
-        const int dim = npol_ == 2 ? ld : current->get_ngk(ik);
+        const int dim = orb_dim({ld, current->get_ngk(ik), npol_, bands});
         ModuleBase::timer::Scope timer("TDOrbOps", "correct_orbitals");
         const OrthResult result = orthonormal_.apply(current->get_pointer(), ld, dim, bands, orth_method_, out_stat_);
         record_orth(result, ik, step, iter);
@@ -90,8 +90,8 @@ void TDOrbOps<T, Device>::cal_band_energy(
         op.update_k(ik);
         current.fix_k(ik);
         const int npw = current.get_ngk(ik);
-        const int dim = npol_ == 2 ? ld : npw;
         const OrbLayout layout{ld, npw, npol_, nband};
+        const int dim = orb_dim(layout);
         const T *data = clean_orbs<T, Device>(current.get_pointer(), layout, &clean_);
         op.hpsi(data, hpsi, ld, nband);
         if (npol_ == 2)
@@ -291,8 +291,8 @@ void TDOrbOps<T, Device>::check_initial(const psi::Psi<T, Device> &current, int 
     {
         current.fix_k(ik);
         const int npw = current.get_ngk(ik);
-        const int dim = npol_ == 2 ? ld : npw;
         const OrbLayout layout{ld, npw, npol_, bands};
+        const int dim = orb_dim(layout);
         const T *data = clean_orbs<T, Device>(current.get_pointer(), layout, &clean_);
         const OrthResult result =
             orthonormal_.inspect(data, current.get_nbasis(), dim, current.get_nbands(), full_gram, out_stat_);

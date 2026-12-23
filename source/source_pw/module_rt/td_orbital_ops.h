@@ -26,7 +26,7 @@ ct::Tensor orbital_hmat(
     {
         zero_pad<T, Device>(hpsi, layout);
     }
-    const int dim = layout.npol == 2 ? layout.ld : layout.npw;
+    const int dim = orb_dim(layout);
     return algebra.cross_tensor(layout.ld, dim, layout.bands, layout.bands, psi, hpsi);
 }
 

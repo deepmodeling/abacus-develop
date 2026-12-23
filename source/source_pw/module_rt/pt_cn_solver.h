@@ -10,7 +10,7 @@
 
 namespace hsolver
 {
-//! Parallel-transport Crank-Nicolson equations for scalar orbitals and given endpoint Hamiltonians.
+//! Parallel-transport Crank-Nicolson equations for scalar orbitals or spinors with given endpoint Hamiltonians.
 template <typename T, typename Device>
 class PTCNSolverPW
 {
@@ -19,6 +19,7 @@ class PTCNSolverPW
     PTCNSolverPW(
         const ModulePW::PW_Basis_K &basis,
         const CNControls &ctrl,
+        int npol,
         const ModuleBase::matrix &wg,
         const std::vector<int> &global_k,
         const diag_comm_info &comm,
@@ -47,6 +48,7 @@ class PTCNSolverPW
 
   private:
     const ModulePW::PW_Basis_K &basis_;
+    const int npol_;
     const diag_comm_info comm_;
     CNBatchPW<T, Device> batch_;
     LinearAlgebra<T, Device> algebra_;
@@ -59,7 +61,7 @@ class PTCNSolverPW
     ct::Tensor rotated_;
     ct::Tensor residual_;
     ct::Tensor seed_;
-    ct::Tensor kinetic_;
+    ct::Tensor device_kinetic_;
     ct::Tensor host_kinetic_;
     ct::Tensor host_rotation_;
     ct::Tensor rotation_;
@@ -71,12 +73,13 @@ class PTCNSolverPW
         const OrbLayout &layout,
         int ik,
         const T *psi);
-    void prep_kinetic(int ik, int dim, const ModuleBase::Vector3<double> &vecpot);
+    const double *prep_kinetic(int ik, const OrbLayout &layout, const ModuleBase::Vector3<double> &vecpot);
     void solve_shifted(
         const HSOperator<T, Device> &op,
         const OrbLayout &layout,
         const T *psi,
         const ct::Tensor &energy,
+        const double *diagonal,
         int ik,
         int step,
         int scf_iter,
