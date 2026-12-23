@@ -6,6 +6,7 @@
 #ifndef EWALD_VQ_H
 #define EWALD_VQ_H
 
+#include "exx_distribution.h"
 #include "lri_cv.h"
 #include "gaussian_abfs.h"
 #include "source_base/element_basis_index.h"
@@ -60,7 +61,7 @@ class Ewald_Vq
               const double &kmesh_times_in,
               const int abfs_Lmax_in);
 
-    void init_ions(const UnitCell& ucell, const std::array<Tcell, Ndim>& period_Vs_NAO);
+    void init_ions(const UnitCell& ucell, const TC& period_Vs_NAO, const ExxDistribution::Lists& partition);
 
     double get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list, const double& qdiv);
 
@@ -115,7 +116,7 @@ class Ewald_Vq
     /*
   MPI distribute
     distribute_atoms_periods:
-      - list_A0 / list_A1 : {ia0, {ia1, R}} ; range -> [-Rmax, Rmax)
+      - list_A0 / list_A1 : {ia0, {ia1, R}} from the local Coulomb table
       - list_A0_k / list_A1_k : {ia0, {ia1, ik}} ; range -> [-Nk/2, Nk/2)
 
     distribute_atoms:
