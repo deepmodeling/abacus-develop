@@ -73,10 +73,58 @@ TEST(MathYlmRealTest, MatchesHerglotzSolidHarmonicsAndFloatOverloadUpToL12)
         for (int ig = 0; ig < ng; ++ig)
         {
             const std::size_t flat_idx = static_cast<std::size_t>(lm * ng + ig);
-            EXPECT_DOUBLE_EQ(ylm_mat(lm, ig), ylm_ptr_d[flat_idx]);
-            EXPECT_NEAR(ylm_mat(lm, ig), ylm_herglotz(lm, ig), 1.0e-12);
+            const double mat_val = ylm_mat(lm, ig);
+            const double herglotz_val = ylm_herglotz(lm, ig);
+            const double ptr_d_val = ylm_ptr_d[flat_idx];
             const double float_val = static_cast<double>(ylm_ptr_f[flat_idx]);
-            EXPECT_NEAR(float_val, ylm_mat(lm, ig), 2.0e-5);
+            EXPECT_DOUBLE_EQ(mat_val, ptr_d_val);
+            EXPECT_NEAR(mat_val, herglotz_val, 1.0e-12);
+            EXPECT_NEAR(float_val, mat_val, 2.0e-5);
+        }
+    }
+}
+
+TEST(MathYlmRealTest, MatrixOverloadHonorsLargerRowStrideAndPreservesPadding)
+{
+    const int lmax = 4;
+    const int nylm = (lmax + 1) * (lmax + 1);
+    const std::vector<ModuleBase::Vector3<double>> vecs = {
+        ModuleBase::Vector3<double>(1.1, -0.8, 1.9),
+        ModuleBase::Vector3<double>(-0.5, 2.2, -0.7),
+        ModuleBase::Vector3<double>(1.0e-8, -2.0e-8, 1.0),
+    };
+    const int ng = static_cast<int>(vecs.size());
+    const int padded_rows = nylm + 2;
+    const int padded_cols = ng + 4;
+    const double sentinel = -99.5;
+
+    ModuleBase::matrix ylm_exact(nylm, ng);
+    ModuleBase::matrix ylm_padded(padded_rows, padded_cols);
+    for (int r = 0; r < padded_rows; ++r)
+    {
+        for (int c = 0; c < padded_cols; ++c)
+        {
+            ylm_padded(r, c) = sentinel;
+        }
+    }
+
+    ModuleBase::YlmReal::Ylm_Real(nylm, ng, vecs.data(), ylm_exact);
+    ModuleBase::YlmReal::Ylm_Real(nylm, ng, vecs.data(), ylm_padded);
+
+    for (int r = 0; r < padded_rows; ++r)
+    {
+        for (int c = 0; c < padded_cols; ++c)
+        {
+            const double actual = ylm_padded(r, c);
+            if (r < nylm && c < ng)
+            {
+                const double expected = ylm_exact(r, c);
+                EXPECT_DOUBLE_EQ(actual, expected);
+            }
+            else
+            {
+                EXPECT_DOUBLE_EQ(actual, sentinel);
+            }
         }
     }
 }
@@ -122,19 +170,46 @@ TEST(MathYlmRealTest, AdditionTheoremHoldsUpToL15)
 TEST(MathYlmRealTest, ZeroVectorLmaxZeroAndEmptyInputsAreHandledSafely)
 {
     base_device::DEVICE_CPU *cpu = {};
-    const std::vector<ModuleBase::Vector3<double>> zero_and_y = {
+    const std::vector<ModuleBase::Vector3<double>> special_vecs = {
         ModuleBase::Vector3<double>(0.0, 0.0, 0.0),
         ModuleBase::Vector3<double>(0.0, 2.5, 0.0),
+        ModuleBase::Vector3<double>(0.0, -1.0e-12, 0.0),
+        ModuleBase::Vector3<double>(0.0, -2.5, 0.0),
     };
     const int nylm = 9;
-    ModuleBase::matrix ylm(nylm, 2);
-    ModuleBase::YlmReal::Ylm_Real(nylm, 2, zero_and_y.data(), ylm);
+    ModuleBase::matrix ylm(nylm, 4);
+    ModuleBase::YlmReal::Ylm_Real(nylm, 4, special_vecs.data(), ylm);
 
-    // Legacy contract: zero vector defaults to the +y direction (cost = 0, phi = +pi/2).
+    const double c1_rad = 3.0 / ModuleBase::FOUR_PI;
+    const double expected_y1_neg1_pos_y = -std::sqrt(c1_rad);
+    const double expected_y1_neg1_neg_y = std::sqrt(c1_rad);
+    const double y00_col0 = ylm(0, 0);
+    const double y1m1_col0 = ylm(3, 0);
+    const double y1m1_col2 = ylm(3, 2);
+    EXPECT_DOUBLE_EQ(y00_col0, ModuleBase::SQRT_INVERSE_FOUR_PI);
+    EXPECT_DOUBLE_EQ(y1m1_col0, expected_y1_neg1_pos_y);
+    EXPECT_DOUBLE_EQ(y1m1_col2, expected_y1_neg1_neg_y);
+
+    // Legacy contract: zero/sub-threshold vectors default to +-y according to gy sign.
     for (int lm = 0; lm < nylm; ++lm)
     {
-        EXPECT_DOUBLE_EQ(ylm(lm, 0), ylm(lm, 1));
+        const double v0 = ylm(lm, 0);
+        const double v1 = ylm(lm, 1);
+        const double v2 = ylm(lm, 2);
+        const double v3 = ylm(lm, 3);
+        EXPECT_DOUBLE_EQ(v0, v1);
+        EXPECT_DOUBLE_EQ(v2, v3);
     }
+
+    const ModuleBase::Vector3<double> *null_vec3 = nullptr;
+    ModuleBase::matrix ylm_l0(1, 3);
+    ModuleBase::YlmReal::Ylm_Real(1, 2, null_vec3, ylm_l0);
+    const double l0_col0 = ylm_l0(0, 0);
+    const double l0_col1 = ylm_l0(0, 1);
+    const double l0_col2 = ylm_l0(0, 2);
+    EXPECT_DOUBLE_EQ(l0_col0, ModuleBase::SQRT_INVERSE_FOUR_PI);
+    EXPECT_DOUBLE_EQ(l0_col1, ModuleBase::SQRT_INVERSE_FOUR_PI);
+    EXPECT_DOUBLE_EQ(l0_col2, 0.0);
 
     const std::vector<double> g_single = {3.0, -4.0, 5.0};
     double y00 = 0.0;

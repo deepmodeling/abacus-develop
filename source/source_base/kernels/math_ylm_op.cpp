@@ -107,18 +107,16 @@ void store_ylm_channel(
 }
 
 template <typename FPTYPE>
-void eval_ylm_at_point(
+void eval_ylm_from_coords(
     const int ig,
-    const int ng,
+    const std::int64_t row_stride,
     const int lmax,
     const SolidHarmonicYlmTables &tables,
-    const FPTYPE *g,
+    const double gx,
+    const double gy,
+    const double gz,
     FPTYPE *ylm)
 {
-    const std::int64_t g_offset = static_cast<std::int64_t>(ig) * 3;
-    const double gx = static_cast<double>(g[g_offset]);
-    const double gy = static_cast<double>(g[g_offset + 1]);
-    const double gz = static_cast<double>(g[g_offset + 2]);
     const double norm2 = gx * gx + gy * gy + gz * gz;
     const double norm = std::sqrt(norm2);
 
@@ -135,7 +133,7 @@ void eval_ylm_at_point(
 
     YlmPointContext pt;
     pt.ig = static_cast<std::int64_t>(ig);
-    pt.stride = static_cast<std::int64_t>(ng);
+    pt.stride = row_stride;
 
     for (int m = 0; m <= lmax; ++m)
     {
@@ -172,6 +170,46 @@ void eval_ylm_at_point(
 }
 
 } // namespace
+
+void eval_ylm_real_cpu_vec3(
+    const int ng,
+    const int lmax,
+    const std::int64_t row_stride,
+    const double four_pi,
+    const double sqrt_inverse_four_pi,
+    const Vector3<double> *g,
+    double *ylm)
+{
+    if (ng <= 0 || lmax < 0)
+    {
+        return;
+    }
+
+    if (lmax == 0)
+    {
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int ig = 0; ig < ng; ++ig)
+        {
+            ylm[ig] = sqrt_inverse_four_pi;
+        }
+        return;
+    }
+
+    const SolidHarmonicYlmTables tables = build_ylm_tables(lmax, four_pi);
+
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+    for (int ig = 0; ig < ng; ++ig)
+    {
+        const double gx = g[ig].x;
+        const double gy = g[ig].y;
+        const double gz = g[ig].z;
+        eval_ylm_from_coords(ig, row_stride, lmax, tables, gx, gy, gz, ylm);
+    }
+}
 
 template <typename FPTYPE>
 struct cal_ylm_real_op<FPTYPE, base_device::DEVICE_CPU>
@@ -214,13 +252,18 @@ struct cal_ylm_real_op<FPTYPE, base_device::DEVICE_CPU>
 
         const double four_pi = static_cast<double>(FOUR_PI);
         const SolidHarmonicYlmTables tables = build_ylm_tables(lmax, four_pi);
+        const std::int64_t row_stride = static_cast<std::int64_t>(ng);
 
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
         for (int ig = 0; ig < ng; ++ig)
         {
-            eval_ylm_at_point(ig, ng, lmax, tables, g, ylm);
+            const std::int64_t g_offset = static_cast<std::int64_t>(ig) * 3;
+            const double gx = static_cast<double>(g[g_offset]);
+            const double gy = static_cast<double>(g[g_offset + 1]);
+            const double gz = static_cast<double>(g[g_offset + 2]);
+            eval_ylm_from_coords(ig, row_stride, lmax, tables, gx, gy, gz, ylm);
         }
     }
 };

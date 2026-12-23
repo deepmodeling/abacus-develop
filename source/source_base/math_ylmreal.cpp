@@ -272,6 +272,19 @@ void YlmReal::Ylm_Real2(
     }
 
     const int lmax = resolve_lmax_from_lmax2(lmax2);
+    if (lmax > 19)
+    {
+        ModuleBase::WARNING_QUIT("YLM_REAL", "Ylm_Real2 supports at most lmax = 19.");
+    }
+    if (ylm.c == nullptr || ylm.nr < lmax2 || ylm.nc < ng)
+    {
+        ModuleBase::WARNING_QUIT("YLM_REAL", "output matrix dimensions are smaller than (lmax2, ng).");
+    }
+    if (g == nullptr)
+    {
+        ModuleBase::WARNING_QUIT("YLM_REAL", "input vector pointer g is null.");
+    }
+
     std::vector<double> rly(lmax2);
     for (int ig = 0; ig < ng; ig++)
     {
@@ -293,16 +306,26 @@ void YlmReal::Ylm_Real(Device *ctx, const int lmax2, const int ng, const FPTYPE 
     }
 
     const int lmax = resolve_lmax_from_lmax2(lmax2);
+    if (ylm == nullptr || (lmax > 0 && g == nullptr))
+    {
+        ModuleBase::WARNING_QUIT("YLM_REAL", "null input or output pointer in Ylm_Real.");
+    }
+
     FPTYPE *unused_scratch = nullptr;
+    const FPTYPE sqrt2_val = static_cast<FPTYPE>(ModuleBase::SQRT2);
+    const FPTYPE pi_val = static_cast<FPTYPE>(ModuleBase::PI);
+    const FPTYPE pi_half_val = static_cast<FPTYPE>(ModuleBase::PI_HALF);
+    const FPTYPE four_pi_val = static_cast<FPTYPE>(ModuleBase::FOUR_PI);
+    const FPTYPE inv_sqrt_four_pi = static_cast<FPTYPE>(ModuleBase::SQRT_INVERSE_FOUR_PI);
     ModuleBase::cal_ylm_real_op<FPTYPE, Device>()(
         ctx,
         ng,
         lmax,
-        static_cast<FPTYPE>(ModuleBase::SQRT2),
-        static_cast<FPTYPE>(ModuleBase::PI),
-        static_cast<FPTYPE>(ModuleBase::PI_HALF),
-        static_cast<FPTYPE>(ModuleBase::FOUR_PI),
-        static_cast<FPTYPE>(ModuleBase::SQRT_INVERSE_FOUR_PI),
+        sqrt2_val,
+        pi_val,
+        pi_half_val,
+        four_pi_val,
+        inv_sqrt_four_pi,
         g,
         unused_scratch,
         ylm);
@@ -320,8 +343,25 @@ void YlmReal::Ylm_Real(
         return;
     }
 
-    base_device::DEVICE_CPU *cpu_ctx = {};
-    YlmReal::Ylm_Real(cpu_ctx, lmax2, ng, &g[0].x, ylm.c);
+    const int lmax = resolve_lmax_from_lmax2(lmax2);
+    if (ylm.c == nullptr || ylm.nr < lmax2 || ylm.nc < ng)
+    {
+        ModuleBase::WARNING_QUIT("YLM_REAL", "output matrix dimensions are smaller than (lmax2, ng).");
+    }
+    if (lmax > 0 && g == nullptr)
+    {
+        ModuleBase::WARNING_QUIT("YLM_REAL", "input vector pointer g is null.");
+    }
+
+    const std::int64_t row_stride = static_cast<std::int64_t>(ylm.nc);
+    eval_ylm_real_cpu_vec3(
+        ng,
+        lmax,
+        row_stride,
+        ModuleBase::FOUR_PI,
+        ModuleBase::SQRT_INVERSE_FOUR_PI,
+        g,
+        ylm.c);
 }
 
 void YlmReal::grad_Ylm_Real
