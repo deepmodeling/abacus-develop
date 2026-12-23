@@ -24,7 +24,7 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_parameter/parameter.h"
 
-#include <RI/distribute/Distribute_Equally.h>
+#include "exx_distribution.h"
 #include <RI/global/Map_Operator-3.h>
 
 #include <fstream>
@@ -258,9 +258,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     // this->m_abfsabfs.init_radial_table(Rradial);
     // this->m_abfslcaos_lcaos.init_radial_table(Rradial);
 
-    std::vector<TA> atoms(ucell.nat);
-    for(int iat=0; iat<ucell.nat; ++iat)
-        { atoms[iat] = iat; }
+    const ExxDistribution distribution(ucell, this->abfs, this->exx_lri);
     std::map<TA,TatomR> atoms_pos;
     for(int iat=0; iat<ucell.nat; ++iat)
         { atoms_pos[iat] = RI_Util::Vector3_to_array3( ucell.atoms[ ucell.iat2it[iat] ].tau[ ucell.iat2ia[iat] ] ); }
@@ -297,7 +295,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, period);
     }
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA,std::array<Tcell,Ndim>>>>>
-        list_As_Vs = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
+        list_As_Vs = distribution.split(this->mpi_comm, period_Vs);
 
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> Vs;
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
@@ -310,7 +308,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_objs[settings_list.first].cv.Vws = LRI_CV_Tools::get_CVws(ucell,Vs_temp);
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
-            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs);
+            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
             const auto &coulomb_param = settings_list.second.second;
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for(const auto &param_list : coulomb_param)
@@ -352,7 +350,8 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     }
     if (!use_retained_images)
     {
-        this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
+        this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+        Vs.clear();
     }
 
     if (cal_dCV)
@@ -368,7 +367,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     }
 
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA,std::array<Tcell,Ndim>>>>>
-        list_As_Cs = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Cs, 2, false);
+        list_As_Cs = distribution.split(this->mpi_comm, period_Cs);
 
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> Cs;
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, 3>>> dCs;
@@ -419,8 +418,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->hybrid_images_period_ = image_period;
         this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
         this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+        Vs.clear();
     }
-    this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
+    this->exx_lri.set_Cs(Cs, this->info.C_threshold);
 
     if (cal_dCV)
     {
@@ -453,9 +453,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     ModuleBase::TITLE("Exx_LRI", "cal_cut_coulomb_cs");
     ModuleBase::timer::start("Exx_LRI", "cal_cut_coulomb_cs");
 
-    std::vector<TA> atoms(ucell.nat);
-    for(int iat=0; iat<ucell.nat; ++iat)
-        atoms[iat] = iat;
+    const ExxDistribution distribution(ucell, this->abfs, this->exx_lri);
     std::map<TA,TatomR> atoms_pos;
     for(int iat=0; iat<ucell.nat; ++iat)
         atoms_pos[iat] = RI_Util::Vector3_to_array3( ucell.atoms[ucell.iat2it[iat]].tau[ucell.iat2ia[iat]] );
@@ -471,7 +469,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
     const std::array<Tcell, Ndim> period_Vs
         = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->info.ccp_rmesh_times, ucell, orb_cutoff_);
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA,std::array<Tcell,Ndim>>>>>
-        list_As_Vs = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
+        list_As_Vs = distribution.split(this->mpi_comm, period_Vs);
 
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
     for(const auto &settings_list : this->coulomb_settings)
@@ -573,7 +571,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
 
     const std::array<Tcell,Ndim> period_Cs = LRI_CV_Tools::cal_latvec_range<Tcell>(2, ucell,orb_cutoff_);
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA,std::array<Tcell,Ndim>>>>>
-        list_As_Cs = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Cs, 2, false);
+        list_As_Cs = distribution.split(this->mpi_comm, period_Cs);
     std::pair<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,
               std::map<TA,std::map<TAC,std::array<RI::Tensor<Tdata>,3>>>>
         Cs_dCs = this->exx_objs[coulomb_method].cv.cal_Cs_dCs(ucell,
@@ -618,9 +616,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     ModuleBase::TITLE("Exx_LRI", "cal_ewald_coulomb");
     ModuleBase::timer::start("Exx_LRI", "cal_ewald_coulomb");
 
-    std::vector<TA> atoms(ucell.nat);
-    for (int iat = 0; iat < ucell.nat; ++iat)
-        atoms[iat] = iat;
+    const ExxDistribution distribution(ucell, this->abfs, this->exx_lri);
     std::map<TA, TatomR> atoms_pos;
     for (int iat = 0; iat < ucell.nat; ++iat)
         atoms_pos[iat] = RI_Util::Vector3_to_array3(ucell.atoms[ucell.iat2it[iat]].tau[ucell.iat2ia[iat]]);
@@ -636,7 +632,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     const std::array<Tcell, Ndim> period_Vs
         = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->info.ccp_rmesh_times, ucell, orb_cutoff_);
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
-        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
+        = distribution.split(this->mpi_comm, period_Vs);
 
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
     for (const auto& settings_list: this->coulomb_settings)
@@ -703,7 +699,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
 
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
-            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs);
+            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
             const auto& coulomb_param = settings_list.second.second;
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for (const auto& param_list: coulomb_param)
@@ -738,7 +734,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
 
     // const std::array<Tcell,Ndim> period_Cs = LRI_CV_Tools::cal_latvec_range<Tcell>(2, ucell,orb_cutoff_);
     // const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA,std::array<Tcell,Ndim>>>>>
-    // 	list_As_Cs = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Cs, 2, false);
+    // 	list_As_Cs = distribution.split(this->mpi_comm, period_Cs);
     // std::pair<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,
     // 		  std::map<TA,std::map<TAC,std::array<RI::Tensor<Tdata>,3>>>>
     // 	Cs_dCs = this->exx_objs[coulomb_method].cv.cal_Cs_dCs(ucell,
@@ -770,11 +766,7 @@ void Exx_LRI<Tdata>::cal_cut_coulomb_cs(
     ModuleBase::timer::start("Exx_LRI", "cal_cut_coulomb_cs");
 
     ion_cache_.clear();
-    std::vector<TA> atoms(ucell.nat);
-    for (int iat = 0; iat < ucell.nat; ++iat)
-    {
-        atoms[iat] = iat;
-    }
+    const ExxDistribution distribution(ucell, this->abfs, this->exx_lri);
     std::map<TA, TatomR> atoms_pos;
     for (int iat = 0; iat < ucell.nat; ++iat)
     {
@@ -798,7 +790,7 @@ void Exx_LRI<Tdata>::cal_cut_coulomb_cs(
     const std::array<Tcell, Ndim> period_Vs
         = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->info.ccp_rmesh_times, ucell, orb_cutoff_);
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
-        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
+        = distribution.split(this->mpi_comm, period_Vs);
 
     Vs_cut = center2_obj_it->second.cv.cal_Vs(
         ucell,
@@ -814,7 +806,7 @@ void Exx_LRI<Tdata>::cal_cut_coulomb_cs(
 
     const std::array<Tcell, Ndim> period_Cs = LRI_CV_Tools::cal_latvec_range<Tcell>(2, ucell, orb_cutoff_);
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Cs
-        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Cs, 2, false);
+        = distribution.split(this->mpi_comm, period_Cs);
     std::pair<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>,
               std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, 3>>>>
         Cs_dCs = center2_obj_it->second.cv.cal_Cs_dCs(
@@ -848,11 +840,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     ModuleBase::timer::start("Exx_LRI", "cal_ewald_coulomb");
 
     ion_cache_.clear();
-    std::vector<TA> atoms(ucell.nat);
-    for (int iat = 0; iat < ucell.nat; ++iat)
-    {
-        atoms[iat] = iat;
-    }
+    const ExxDistribution distribution(ucell, this->abfs, this->exx_lri);
     std::map<TA, TatomR> atoms_pos;
     for (int iat = 0; iat < ucell.nat; ++iat)
     {
@@ -869,7 +857,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     const std::array<Tcell, Ndim> period_Vs
         = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->info.ccp_rmesh_times, ucell, orb_cutoff_);
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
-        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, atoms, period_Vs, 2, false);
+        = distribution.split(this->mpi_comm, period_Vs);
 
     for (const auto& settings_list : this->coulomb_settings)
     {
@@ -883,7 +871,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
 
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
-            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs);
+            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for (const auto& param_list : settings_list.second.second)
             {
