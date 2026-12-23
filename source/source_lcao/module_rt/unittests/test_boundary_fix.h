@@ -1,5 +1,5 @@
-#ifndef ABACUS_RT_BOUNDARY_TEST_H
-#define ABACUS_RT_BOUNDARY_TEST_H
+#ifndef ABACUS_RT_TEST_BOUNDARY_FIX_H
+#define ABACUS_RT_TEST_BOUNDARY_FIX_H
 
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/constants.h"
