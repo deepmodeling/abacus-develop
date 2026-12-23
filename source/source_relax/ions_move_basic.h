@@ -25,8 +25,8 @@ static double &largest_grad = Relax_Data::largest_grad; ///< Largest gradient co
 // Ions-specific parameters (not shared with lattice change)
 extern double trust_radius;     ///< Current trust radius
 extern double trust_radius_old; ///< Previous trust radius
-extern double relax_bfgs_rmax;  ///< Maximum trust radius (default: 0.8 Bohr)
-extern double relax_bfgs_rmin;  ///< Minimum trust radius (default: 1e-5 Bohr)
+extern double relax_bfgs_rmax;  ///< Maximum trust radius (default: 0.2 Bohr)
+extern double relax_bfgs_rmin;  ///< BFGS backtracking reset threshold (default: 1e-5 Bohr)
 extern double relax_bfgs_init;  ///< Initial trust radius (default: 0.5 Bohr)
 extern double best_xxx;         ///< Last step length from CG, used as BFGS initial guess
 

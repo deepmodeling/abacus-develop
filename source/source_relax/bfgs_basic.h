@@ -51,7 +51,7 @@ class BFGS_Basic
     std::vector<double> &get_move_p() { return move_p; }
     /// @brief whether a bfgs state has been saved
     bool &get_save_flag() { return save_flag; }
-    /// @brief whether the trust radius already hit its minimum last step
+    /// @brief whether the last rejected trial triggered a reset
     bool &get_tr_min_hit() { return tr_min_hit; }
     /// @brief whether the Wolfe conditions were satisfied
     bool &get_wolfe_flag() { return wolfe_flag; }
@@ -111,8 +111,7 @@ class BFGS_Basic
 
   protected:
     bool save_flag = false;
-    bool tr_min_hit = false; //.TRUE. if the trust_radius has already been set
-                             // to the minimum value at the previous step
+    bool tr_min_hit = false; // A rejected trial triggered a backtracking reset.
 
   private:
     bool wolfe_flag = false;
