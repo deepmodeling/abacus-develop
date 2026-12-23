@@ -1,7 +1,13 @@
 add_library(tddft_test_lib tddft_test.cpp)
 target_link_libraries(tddft_test_lib PRIVATE Threads::Threads GTest::gtest_main
                                              GTest::gmock_main)
-#target_include_directories(tddft_test_lib PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${GTEST_INCLUDE_DIRS}>)
+if(ENABLE_CUBLASMP)
+  target_sources(tddft_test_lib PRIVATE ../kernels/cuda/norm_psi_kernel.cu
+                                        ../kernels/cuda/band_energy_kernel.cu)
+  target_link_libraries(
+    tddft_test_lib PUBLIC cublasMp::cublasMp cusolverMp::cusolverMp
+                          CUDA::cudart)
+endif()
 
 # This regression exercises CPU and CPU Tensor-LAPACK propagation. A cuBLASMp
 # target also needs its GPU kernels and distributed-library link dependencies.

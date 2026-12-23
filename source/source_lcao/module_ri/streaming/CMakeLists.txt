@@ -28,10 +28,12 @@ if(USE_CUDA
     rirs_gpu PRIVATE abacus::compile_requirements CUDA::cudart CUDA::cublas
                      CUDA::cusolver abacus_linalg_libs)
   if(ENABLE_CUSOLVERMP AND ENABLE_CUBLASMP)
-    add_executable(rirs_fit_check unittests/test_distributed_fit.cpp)
+    add_executable(rirs_fit_check unittests/test_distributed_fit.cpp
+                                  ../../../source_base/test/mpi_test_main.cpp)
     target_link_libraries(
       rirs_fit_check
-      PRIVATE "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>")
+      PRIVATE GTest::gtest
+              "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>")
     set_target_properties(rirs_fit_check PROPERTIES RUNTIME_OUTPUT_DIRECTORY
                                                     "${PROJECT_BINARY_DIR}")
   endif()

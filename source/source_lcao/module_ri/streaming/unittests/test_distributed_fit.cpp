@@ -1,7 +1,7 @@
 #include "../distributed_fit.h"
 #include <cmath>
 #include <cstdio>
-#include "source_base/parallel_global.h"
+#include <gtest/gtest.h>
 
 namespace
 {
@@ -132,15 +132,15 @@ void verify(int rank, int size)
 }
 }
 
-int main(int argc, char** argv)
+TEST(DistributedFit, WhiteningAndAdjointWithPartialPanels)
 {
-    int threads;
     int rank;
     int size;
-    Parallel_Global::read_pal_param(argc, argv, size, threads, rank);
+    BlacsConnector::pinfo(rank, size);
     int devices = 0;
     check(cudaGetDeviceCount(&devices), "GPU count");
-    check(cudaSetDevice(rank % devices), "GPU assignment");
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    check(cudaSetDevice(device), "GPU assignment");
     verify(rank, size);
-    Parallel_Global::finalize_mpi();
 }
