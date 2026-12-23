@@ -48,7 +48,7 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
                            const double &ccp_rmesh_times_in,
                            const double &kmesh_times_in,
                            const int abfs_Lmax_in,
-                           const Ewald_Options& options)
+                           const Exx_Info_RI& info)
 {
     ModuleBase::TITLE("Ewald_Vq", "init");
     ModuleBase::timer::start("Ewald_Vq", "init");
@@ -60,9 +60,11 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
     this->ccp_rmesh_times = ccp_rmesh_times_in;
     this->abfs_Lmax = abfs_Lmax_in;
     this->coulomb_param = coulomb_param_in;
-    this->ewald_lambda = options.lambda;
-    this->tail_mode_ = EwaldVqDetail::parse_tail_mode(options.tail_check);
-    this->p_info_ri = options.exx_info_ri;
+    // The width of the Gaussian and the mode of the tail check are set by the
+    // exchange term and by the fixed settings of the check.
+    this->ewald_lambda = info.ewald_lambda;
+    this->tail_mode_ = EwaldVqDetail::parse_tail_mode(EwaldVqDetail::tail_settings().mode);
+    this->p_info_ri = &info;
     this->abfs = abfs_in;
     this->abfs_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(abfs_in);
     // The sum of the Fock alpha scales the analytic multipole blocks.
@@ -70,10 +72,18 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
 
     this->g_lcaos = this->init_gauss(lcaos_in);
     this->g_abfs = this->init_gauss(abfs_in);
+    // In the adaptive modes the exact radial mesh of the auxiliary basis is
+    // enlarged so that the bare and the Gaussian pair ranges coincide.
+    double exact_ccp_rmesh_times = this->ccp_rmesh_times;
+    if (EwaldVqDetail::uses_adaptive_realspace_range(this->tail_mode_))
+    {
+        exact_ccp_rmesh_times = EwaldVqDetail::adaptive_exact_rmesh_times(this->ccp_rmesh_times,
+                                                                           Exx_Abfs::Construct_Orbs::get_Rcut(lcaos_in),
+                                                                           Exx_Abfs::Construct_Orbs::get_Rcut(abfs_in));
+    }
     this->g_abfs_ccp = Conv_Coulomb_Pot_K::cal_orbs_ccp(this->g_abfs,
                                                         this->coulomb_param,
-                                                        options.exact_ccp_rmesh_times > 0.0
-                                                            ? options.exact_ccp_rmesh_times : this->ccp_rmesh_times);
+                                                        exact_ccp_rmesh_times);
     this->multipole = Exx_Abfs::Construct_Orbs::get_multipole(abfs_in);
     this->s_second_moment.clear();
     this->s_second_moment.resize(abfs_in.size());
@@ -131,19 +141,13 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
 }
 
 template <typename Tdata>
-void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const std::array<Tcell, Ndim>& period_Vs_NAO)
+void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
+                               const ExxDistribution::Lists& partition)
 {
     ModuleBase::TITLE("Ewald_Vq", "init_ions");
     ModuleBase::timer::start("Ewald_Vq", "init_ions");
 
-    // The bare and the Gaussian real-space maps are subtracted block by block
-    // below, so both are enumerated with the period of the bare Coulomb
-    // interaction. Every common block then has the same owner on every rank.
-    const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
-        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, this->atoms_vec, period_Vs_NAO, 2, false);
-
-    this->list_A0 = list_As_Vs.first;
-    this->list_A1 = list_As_Vs.second[0];
+    ExxDistribution::assign_ewald(partition, this->list_A0, this->list_A1);
 
     const std::array<int, 1> Nks = {this->nks0};
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, TK>>>> list_As_Vq

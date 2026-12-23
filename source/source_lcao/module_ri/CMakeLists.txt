@@ -33,6 +33,7 @@ if(ENABLE_LIBRI)
       gaussian_abfs.cpp
       singular_value.cpp
       exx_lri_interface.cpp
+      exx_distribution.cpp
       exx_lri_detail.cpp
       exx_workspace.cpp
       ri_util.cpp)

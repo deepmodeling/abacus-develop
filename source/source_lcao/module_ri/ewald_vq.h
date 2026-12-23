@@ -6,6 +6,7 @@
 #ifndef EWALD_VQ_H
 #define EWALD_VQ_H
 
+#include "exx_distribution.h"
 #include "lri_cv.h"
 #include "gaussian_abfs.h"
 #include "source_base/element_basis_index.h"
@@ -50,20 +51,6 @@ class Ewald_Vq
     using TAK = std::pair<TA, TK>;
 
   public:
-    /// Options of the Ewald sums. The default values reproduce the fixed
-    /// behaviour of earlier versions.
-    struct Ewald_Options
-    {
-        double lambda = 1.0;               ///< width of the Gaussian that is subtracted
-        std::string tail_check = "warn";   ///< off | warn | enlarge | strict
-        /// Radial mesh factor of the auxiliary basis. Zero keeps the factor of
-        /// the Coulomb kernel.
-        double exact_ccp_rmesh_times = 0.0;
-        /// The settings of the exchange term. The analytic multipole blocks
-        /// need the angular momentum data of the auxiliary basis.
-        const Exx_Info_RI* exx_info_ri = nullptr;
-    };
-
     void init(const UnitCell& ucell,
               const LCAO_Orbitals& orb,
               const MPI_Comm& mpi_comm_in,
@@ -75,9 +62,9 @@ class Ewald_Vq
               const double &ccp_rmesh_times_in,
               const double &kmesh_times_in,
               const int abfs_Lmax_in,
-              const Ewald_Options& options);
+              const Exx_Info_RI& info);
 
-    void init_ions(const UnitCell& ucell, const std::array<Tcell, Ndim>& period_Vs_NAO);
+    void init_ions(const UnitCell& ucell, const TC& period_Vs_NAO, const ExxDistribution::Lists& partition);
 
     double get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list, const double& qdiv);
 
@@ -175,7 +162,7 @@ class Ewald_Vq
     /*
   MPI distribute
     distribute_atoms_periods:
-      - list_A0 / list_A1 : {ia0, {ia1, R}} ; range -> [-Rmax, Rmax)
+      - list_A0 / list_A1 : {ia0, {ia1, R}} from the local Coulomb table
       - list_A0_k / list_A1_k : {ia0, {ia1, ik}} ; range -> [-Nk/2, Nk/2)
 
     distribute_atoms:

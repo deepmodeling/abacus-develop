@@ -20,6 +20,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -123,46 +124,26 @@ inline void print_ewald_tail_report(const Exx_Info_RI& info,
     std::cout.precision(saved_precision);
 }
 
-/// Options of the Ewald sums that belong to the exchange term. In the
-/// adaptive modes the exact radial mesh of the auxiliary basis is enlarged so
-/// that the bare and the Gaussian pair ranges coincide.
-template<typename T>
-inline typename Ewald_Vq<T>::Ewald_Options make_ewald_options(
-    const Exx_Info_RI& info,
-    const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& lcaos,
-    const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs)
-{
-    typename Ewald_Vq<T>::Ewald_Options options;
-    options.lambda = info.ewald_lambda;
-    options.tail_check = EwaldVqDetail::tail_settings().mode;
-    options.exx_info_ri = &info;
-    if (EwaldVqDetail::uses_adaptive_realspace_range(EwaldVqDetail::parse_tail_mode(options.tail_check)))
-    {
-        options.exact_ccp_rmesh_times = EwaldVqDetail::adaptive_exact_rmesh_times(
-            info.ccp_rmesh_times,
-            Exx_Abfs::Construct_Orbs::get_Rcut(lcaos),
-            Exx_Abfs::Construct_Orbs::get_Rcut(abfs));
-    }
-    return options;
-}
 
 /// Reports the size of the bare-minus-Gaussian difference in the shells
 /// outside the real-space range of the Ewald sums. period and list_As_Vs
 /// define the range and the distribution of the real-space blocks, and
-/// bare_coulomb holds the bare Coulomb blocks computed with them. The range
-/// is not changed. The program stops when the check cannot be completed.
+/// bare_coulomb holds the bare Coulomb blocks computed with it; it is not
+/// changed. object holds the Ewald sums and their coefficients. The range is
+/// not changed. The program stops when the check cannot be completed.
 template<typename Tdata>
 inline void check_ewald_realspace_tail(
     const Exx_Info_RI& info,
     const UnitCell& ucell,
     const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs,
-    const std::vector<int>& atoms,
     const std::array<int, 3>& period,
     const std::pair<std::vector<int>, std::vector<std::vector<std::pair<int, std::array<int, 3>>>>>& list_As_Vs,
     std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>& bare_coulomb,
-    LRI_CV<Tdata>& cv,
-    Ewald_Vq<Tdata>& evq)
+    Exx_Obj<Tdata>& object)
 {
+    Ewald_Vq<Tdata>& evq = object.evq;
+    std::vector<int> atoms(ucell.nat);
+    std::iota(atoms.begin(), atoms.end(), 0);
     const EwaldVqDetail::TailSettings& settings = EwaldVqDetail::tail_settings();
     const EwaldVqDetail::TailMode tail_mode = EwaldVqDetail::parse_tail_mode(settings.mode);
     if (tail_mode == EwaldVqDetail::TailMode::Off)
@@ -199,7 +180,7 @@ inline void check_ewald_realspace_tail(
         mpi_rank,
         mpi_size);
     std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> shell_bare
-        = build_explicit_ewald_bare_coulomb<Tdata>(ucell, abfs, local_shell_keys, cv);
+        = build_explicit_ewald_bare_coulomb<Tdata>(ucell, abfs, local_shell_keys, object.cv);
     const EwaldVqDetail::TailStats stats = evq.cal_short_range_tail_stats(ucell,
                                                                            local_shell_keys,
                                                                            shell_bare,
