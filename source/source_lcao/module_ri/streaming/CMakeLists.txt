@@ -8,7 +8,7 @@ endforeach()
 target_sources(rirs_grid PRIVATE ../../../source_base/math_lebedev_laikov.cpp)
 
 add_executable(rirs_sample_rows unittests/test_sample_rows.cpp)
-target_include_directories(rirs_sample_rows PRIVATE ../../..)
+target_link_libraries(rirs_sample_rows PRIVATE abacus::linalg_libs)
 target_compile_options(rirs_sample_rows PRIVATE -UNDEBUG)
 add_test(NAME rirs_sample_rows COMMAND rirs_sample_rows)
 
