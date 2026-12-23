@@ -140,10 +140,11 @@ addtest(
 # Match planewave_serial's class layout without changing MPI-enabled sibling tests.
 target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
 
-# The estate driver test uses the PW preparation boundary with a projection spy.
-if(TARGET MODULE_ESTATE_mixing_driver)
-  target_sources(MODULE_ESTATE_mixing_driver PRIVATE test_setup_dftu_pw.cpp)
-endif()
+addtest(
+  TARGET MODULE_PW_setup_dftu_pw
+  KEEP_FEATURE_DEFINITIONS __MPI
+  LIBS mixing_test_support
+  SOURCES test_setup_dftu_pw.cpp ../../../source_base/test/mpi_test_main.cpp)
 addtest(
   TARGET MODULE_PW_op_pw_exx
   KEEP_FEATURE_DEFINITIONS __CUDA __ROCM

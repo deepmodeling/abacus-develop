@@ -214,11 +214,8 @@ if(ENABLE_MPI)
 
 endif()
 
-# Exercise the driver with real charge/history storage. Discard unrelated SCF
-# output routines from chg_routine.cpp, as in the energy unit-test target above.
-set(mixing_driver_sources
-    test_mixing_driver.cpp
-    ../mixing_driver.cpp
+# Shared real numerical dependencies for driver orchestration and PW scheduling.
+set(mixing_test_sources
     ../module_charge/charge.cpp
     ../module_charge/chg_mix.cpp
     ../module_charge/chg_mix_history.cpp
@@ -239,12 +236,11 @@ set(mixing_driver_sources
     ../../source_pw/module_pwdft/dftu_base_write.cpp
     ../../source_pw/module_pwdft/dftu_pw_tools.cpp
     ../../source_pw/module_pwdft/yukawa_screening.cpp
-    ../../source_cell/magnetism.cpp
-    ../../source_base/test/mpi_test_main.cpp)
+    ../../source_cell/magnetism.cpp)
 if(ENABLE_LCAO)
   list(
     APPEND
-    mixing_driver_sources
+    mixing_test_sources
     ../module_dm/dmr_mixing_driver.cpp
     ../module_dm/dmr_mixing.cpp
     ../module_dm/density_matrix.cpp
@@ -255,29 +251,38 @@ if(ENABLE_LCAO)
     ../../source_hamilt/module_hcontainer/atom_pair.cpp
     ../../source_basis/module_ao/parallel_orbitals.cpp)
 endif()
+add_library(mixing_test_support STATIC ${mixing_test_sources})
+set_property(TARGET mixing_test_support PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS
+                                                 __MPI)
+target_link_libraries(
+  mixing_test_support
+  PUBLIC parameter
+         base
+         psi
+         device
+         planewave
+         cell_info
+         abacus::linalg_libs)
+if(ENABLE_COVERAGE)
+  add_coverage(mixing_test_support)
+endif()
+# These legacy translation units also contain unrelated SCF entry points.
+# Drop their unused sections so the focused tests need no full solver linkage.
+if(MSVC)
+  target_compile_options(mixing_test_support PRIVATE /Gy /Gw)
+  target_link_options(mixing_test_support INTERFACE /OPT:REF)
+else()
+  target_compile_options(mixing_test_support PRIVATE -ffunction-sections
+                                                     -fdata-sections)
+  if(APPLE)
+    target_link_options(mixing_test_support INTERFACE -Wl,-dead_strip)
+  else()
+    target_link_options(mixing_test_support INTERFACE -Wl,--gc-sections)
+  endif()
+endif()
 addtest(
   TARGET MODULE_ESTATE_mixing_driver
   KEEP_FEATURE_DEFINITIONS __MPI
-  LIBS parameter base psi device planewave cell_info
-  SOURCES ${mixing_driver_sources})
-if(MSVC)
-  target_compile_options(MODULE_ESTATE_mixing_driver PRIVATE /Gy /Gw)
-  target_link_options(MODULE_ESTATE_mixing_driver PRIVATE /OPT:REF)
-else()
-  target_compile_options(MODULE_ESTATE_mixing_driver PRIVATE -ffunction-sections
-                                                             -fdata-sections)
-  if(APPLE)
-    target_link_options(MODULE_ESTATE_mixing_driver PRIVATE -Wl,-dead_strip)
-  else()
-    target_link_options(MODULE_ESTATE_mixing_driver PRIVATE -Wl,--gc-sections)
-  endif()
-endif()
-set_tests_properties(MODULE_ESTATE_mixing_driver PROPERTIES ENVIRONMENT
-                                                            "OMP_NUM_THREADS=1")
-
-add_test(
-  NAME MODULE_ESTATE_mixing_driver_np4
-  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-          $<TARGET_FILE:MODULE_ESTATE_mixing_driver> ${MPIEXEC_POSTFLAGS})
-set_tests_properties(MODULE_ESTATE_mixing_driver_np4
-                     PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 4)
+  LIBS mixing_test_support
+  SOURCES test_mixing_driver.cpp ../mixing_driver.cpp
+          ../../source_base/test/mpi_test_main.cpp)

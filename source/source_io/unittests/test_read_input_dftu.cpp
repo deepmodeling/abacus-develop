@@ -2,18 +2,14 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_parameter/read_input.h"
 
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-#include <algorithm>
 #include <cmath>
+#include <exception>
 #include <iomanip>
 #include <limits>
 #include <sstream>
-#include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
 
 using ReadInputTest::item_named;
 using ReadInputTest::read_value;
@@ -110,7 +106,7 @@ TEST(ReadInputDftu, URampingRestrictions)
     const ModuleIO::Input_Item ramp = item_named(readinput, "uramping");
     using ReadInputTest::check_item;
     Parameter param;
-    Input_para& inp = TestParameters::input(param);
+    Input_para &inp = TestParameters::input(param);
     inp.basis_type = "lcao";
     inp.dft_plus_u = 1;
     inp.scf_thr = 1e-8;

@@ -1,5 +1,4 @@
 #include "dftu_base_test_fixture.h"
-#include "source_base/constants.h"
 #include "source_cell/atom_spec.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_pw/module_pwdft/dftu_pw_tools.h"
@@ -11,7 +10,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
@@ -220,6 +218,9 @@ TEST_F(DFTUBaseTest, InitOccMatZeroIgnoresChargeFileAndOccupationFiles)
     const std::string dir = temp_dir.path();
     const std::vector<int> l_channel = {2};
     const std::vector<double> hubbard_u = {4.0};
+    // Spin layouts are covered by InitBaseComputesMixedOrbitalOffsetsForSpinModes.
+    const int nspin = 2;
+    const int npol = 1;
     for (const bool existing_file : {false, true})
     {
         if (existing_file)
@@ -229,24 +230,20 @@ TEST_F(DFTUBaseTest, InitOccMatZeroIgnoresChargeFileAndOccupationFiles)
             ASSERT_TRUE(output.is_open());
             output << "An occupation file that must never be parsed.\n";
         }
-        for (const int nspin : {1, 2, 4})
+        Plus_U_Base dftu;
+        dftu.init_base(
+            ucell, npol, nspin, l_channel, false, 0.5, dir, "", "file", "cpu", hubbard_u, 0.0, 0, 1,
+            DFTU_BASE::SOC_LAYOUT_PAULI);
+        EXPECT_FALSE(dftu.is_occmat_ready());
+        ASSERT_TRUE(dftu.has_occ_mixer());
+        dftu.occ_mixer().collect(dftu.occmat());
+        for (const double value : dftu.occ_mixer().uom())
         {
-            const int npol = nspin == 4 ? 2 : 1;
-            Plus_U_Base dftu;
-            dftu.init_base(
-                ucell, npol, nspin, l_channel, false, 0.5, dir, "", "file", "cpu", hubbard_u, 0.0, 0, 1,
-                DFTU_BASE::SOC_LAYOUT_PAULI);
-            EXPECT_FALSE(dftu.is_occmat_ready());
-            ASSERT_TRUE(dftu.has_occ_mixer());
-            dftu.occ_mixer().collect(dftu.occmat());
-            for (const double value : dftu.occ_mixer().uom())
-            {
-                EXPECT_DOUBLE_EQ(value, 0.0);
-            }
-            for (const double value : dftu.occ_mixer().uom_save())
-            {
-                EXPECT_DOUBLE_EQ(value, 0.0);
-            }
+            EXPECT_DOUBLE_EQ(value, 0.0);
+        }
+        for (const double value : dftu.occ_mixer().uom_save())
+        {
+            EXPECT_DOUBLE_EQ(value, 0.0);
         }
     }
 }
@@ -312,8 +309,8 @@ TEST_F(DFTUBaseTest, InitOccMat1BuildsPotentialFromFile)
             "none", // init_chg
             "cpu",  // device
             hubbard_u,
-            0.0, // uramping
-            1,   // init_occ_mat
+            0.0,         // uramping
+            1,           // init_occ_mat
             mixing_dftu, // mixing_dftu
             DFTU_BASE::SOC_LAYOUT_PAULI);
 
@@ -435,8 +432,8 @@ TEST_F(DFTUBaseTest, InitOccMat2BuildsPotentialFromFileAndIsStable)
             "none", // init_chg
             "cpu",  // device
             hubbard_u,
-            0.0, // uramping
-            2,   // init_occ_mat — mode 2: fixed matrix
+            0.0,         // uramping
+            2,           // init_occ_mat — mode 2: fixed matrix
             mixing_dftu, // mixing_dftu
             DFTU_BASE::SOC_LAYOUT_PAULI);
 
