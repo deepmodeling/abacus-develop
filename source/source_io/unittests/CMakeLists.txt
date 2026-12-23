@@ -5,7 +5,7 @@ abacus_disable_feature_definitions(__EXX)
 
 # Keep the existing serial INPUT target and its compile definitions.
 target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
-target_sources(MODULE_IO_read_item_serial PRIVATE test_read_inp_exx_dftu.cpp)
+target_sources(MODULE_IO_read_item_serial PRIVATE test_read_input_exx.cpp test_read_input_dftu.cpp)
 
 if(ENABLE_LIBRI_GPU)
   # Exercise the real device probe while keeping DeviceContext free of MPI.
@@ -221,9 +221,9 @@ addtest(
           ../parse_command_line.cpp ../../source_cell/stru_frame_io.cpp)
 
 addtest(
-  TARGET MODULE_IO_test_read_inp_sys
+  TARGET MODULE_IO_test_read_input_sys
   LIBS base device
-  SOURCES test_read_inp_sys.cpp)
+  SOURCES test_read_input_sys.cpp)
 
 addtest(
   TARGET MODULE_IO_input_help_test

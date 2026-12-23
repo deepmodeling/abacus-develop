@@ -1,5 +1,5 @@
-#ifndef READ_INP_SCCS_H
-#define READ_INP_SCCS_H
+#ifndef READ_INPUT_SCCS_H
+#define READ_INPUT_SCCS_H
 #include <string>
 #include <vector>
 struct Input_para;

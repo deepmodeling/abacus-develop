@@ -1,0 +1,346 @@
+#include "source_base/global_function.h"
+#include "source_base/tool_quit.h"
+#include "read_input.h"
+#include "read_input_tool.h"
+
+namespace ModuleIO
+{
+void ReadInput::item_elec_stru_iter()
+{
+    {
+        Input_Item item("scf_nmax");
+        item.annotation = "number of electron iterations";
+        item.category = "Electronic structure";
+        item.type = "Integer";
+        item.description = "Maximum number of electronic self-consistency iterations. In PW and LCAO RT-TDDFT, this controls initial-state calculations; real-time propagation uses the independent `td_scf_nmax` limit.";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(100));
+        item.unit = "";
+        read_sync_int(input.scf_nmax);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("scf_thr");
+        item.domain.set_rule("value>=0");
+        item.annotation = "charge density error";
+        item.category = "Electronic structure";
+        item.type = "Real";
+        item.description = "It's the density threshold for electronic iteration. It represents the charge density error between two sequential densities from electronic iterations. Usually for local orbitals, usually 1e-6 may be accurate enough. In non-self-consistent (nscf) calculations with the plane-wave basis, scf_thr also sets the diagonalization (eigenvalue) convergence threshold: diag_ethr is taken as 0.1*scf_thr/nelec, clamped to the range [1e-13, 1e-2]. A loose scf_thr can therefore leave the band eigenvalues under-converged; tighten scf_thr (e.g. to 1e-9 or smaller) when converged band energies are required.";
+        item.default_value = "1.0e-9 (plane-wave basis), or 1.0e-7 (localized atomic orbital basis).";
+        item.unit = "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2";
+        read_sync_double(input.scf_thr);
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (para.input.scf_thr == -1.0)
+            {
+                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
+                {
+                    para.input.scf_thr = 1.0e-7;
+                }
+                else if (para.input.basis_type == "pw" && para.input.calculation != "nscf")
+                {
+                    para.input.scf_thr = 1.0e-9;
+                }
+                else if (para.input.basis_type == "pw" && para.input.calculation == "nscf")
+                {
+                    para.input.scf_thr = 1.0e-6;
+                    // In NSCF calculation, the diagonalization threshold is set
+                    // to 0.1*scf/nelec. In other words, the scf_thr is used to
+                    // control diagonalization convergence threthod in NSCF. In
+                    // this case, the default 1.0e-9 is too strict. renxi
+                    // 20230908
+                }
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("scf_ene_thr");
+        item.annotation = "total energy error threshold";
+        item.category = "Electronic structure";
+        item.type = "Real";
+        item.description = "It's the energy threshold for electronic iteration. It represents the total energy error between two sequential densities from electronic iterations.";
+        item.default_value = "-1.0. If the user does not set this parameter, it will not take effect.";
+        item.unit = "eV";
+        read_sync_double(input.scf_ene_thr);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("scf_thr_type");
+        item.domain.set_choices({"1", "2"});
+        item.annotation = "type of the criterion of scf_thr, 1: reci drho for "
+                          "pw, 2: real drho for lcao";
+        item.category = "Electronic structure";
+        item.type = "Integer";
+        item.description = R"(Choose the calculation method of convergence criterion.
+* 1: the criterion is defined in reciprocal space, which is used in SCF of PW basis with unit Ry.
+* 2: the criterion is defined in real space, where is the number of electron, which is used in SCF of LCAO with unit dimensionless.)";
+        item.default_value = "1 (plane-wave basis), or 2 (localized atomic orbital basis).";
+        item.unit = "";
+        read_sync_int(input.scf_thr_type);
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (para.input.scf_thr_type == -1)
+            {
+                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
+                {
+                    para.input.scf_thr_type = 2;
+                }
+                else if (para.input.basis_type == "pw")
+                {
+                    para.input.scf_thr_type = 1;
+                }
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("scf_os_stop");
+        item.annotation = "whether to stop scf when oscillation is detected";
+        item.category = "Electronic structure";
+        item.type = "Boolean";
+        item.description = R"(For systems that are difficult to converge, the SCF process may exhibit oscillations in charge density, preventing further progress toward the specified convergence criteria and resulting in continuous oscillation until the maximum number of steps is reached; this greatly wastes computational resources. To address this issue, this function allows ABACUS to terminate the SCF process early upon detecting oscillations, thus reducing subsequent meaningless calculations. The detection of oscillations is based on the slope of the logarithm of historical drho values. To this end, Least Squares Method is used to calculate the slope of the logarithmically taken drho for the previous scf_os_ndim iterations. If the calculated slope is larger than scf_os_thr, stop the SCF.
+
+* 0: The SCF will continue to run regardless of whether there is oscillation or not.
+* 1: If the calculated slope is larger than scf_os_thr, stop the SCF.)";
+        item.default_value = "false";
+        item.unit = "";
+        read_sync_bool(input.scf_os_stop);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("scf_os_thr");
+        item.domain.set_rule("value<0");
+        item.annotation = "charge density threshold for oscillation";
+        item.category = "Electronic structure";
+        item.type = "Real";
+        item.description = "The slope threshold to determine if the SCF is stuck in a charge density oscillation. If the calculated slope is larger than scf_os_thr, stop the SCF.";
+        item.default_value = "-0.01";
+        item.unit = "";
+        read_sync_double(input.scf_os_thr);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("scf_os_ndim");
+        item.annotation = "number of old iterations used for oscillation detection";
+        item.category = "Electronic structure";
+        item.type = "Integer";
+        item.description = "To determine the number of old iterations' drho used in slope calculations.";
+        item.default_value = "mixing_ndim";
+        item.unit = "";
+        read_sync_int(input.scf_os_ndim);
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (para.input.scf_os_ndim <= 0) // default value
+            {
+                para.input.scf_os_ndim = para.input.mixing_ndim;
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("sc_os_ndim");
+        item.annotation = "number of old iterations used for oscillation detection, for Spin-Constrained DFT";
+        item.category = "Electronic structure";
+        item.type = "Integer";
+        item.description = "The number of previous iterations used to detect oscillation. When oscillation is detected, a more accurate lambda is computed with the DeltaSpin method. Only for PW base.";
+        item.default_value = "5";
+        item.unit = "";
+        read_sync_int(input.sc_os_ndim);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("lspinorb");
+        item.annotation = "consider the spin-orbit interaction";
+        item.category = "Electronic structure";
+        item.type = "Boolean";
+        item.description = R"(Whether to consider spin-orbit coupling (SOC) effect in the calculation.
+* True: Consider spin-orbit coupling effect. When enabled:
+  * nspin must be explicitly set to 4 (noncollinear spin representation)
+  * Symmetry is automatically disabled (SOC breaks inversion symmetry)
+  * Requires full-relativistic pseudopotentials with has_so=true in the UPF header
+* False: Do not consider spin-orbit coupling effect.
+* Common Error: "no soc upf used for lspinorb calculation" - ensure you are using full-relativistic pseudopotentials)";
+        item.default_value = "False";
+        item.unit = "";
+        read_sync_bool(input.lspinorb);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("noncolin");
+        item.annotation = "using non-collinear-spin";
+        item.category = "Electronic structure";
+        item.type = "Boolean";
+        item.description = R"(Whether to allow non-collinear magnetic moments, where magnetization can point in arbitrary directions (x, y, z components) rather than being constrained to the z-axis.
+* True: Allow non-collinear polarization. When enabled:
+  * nspin must be explicitly set to 4
+  * Wave function dimension is doubled (npol=2), and the number of occupied states is doubled
+  * Charge density has 4 components (Pauli spin matrices)
+  * Cannot be used with gamma_only=true
+  * Can be combined with lspinorb=true for SOC effects with non-collinear magnetism
+* False: Do not allow non-collinear polarization (magnetization constrained to z-axis).
+* Relationship with lspinorb:
+  * noncolin=0, lspinorb=1: SOC with z-axis magnetism only (for non-magnetic materials with SOC)
+  * noncolin=1, lspinorb=0: Non-collinear magnetism without SOC
+  * noncolin=1, lspinorb=1: Both non-collinear magnetism and SOC
+* Note: When nspin=4 and noncolin=0, only the z component of the initial magnetization in STRU is used; x/y components are ignored and a warning is printed.
+* Note: When nspin=4 and no initial magnetization is set in STRU, the calculation starts from zero magnetic moment; no automatic magnetization is assigned.)";
+        item.default_value = "False";
+        item.unit = "";
+        read_sync_bool(input.noncolin);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("soc_lambda");
+        item.annotation = "The fraction of SOC based on scalar relativity (SR) of the pseudopotential";
+        item.category = "Electronic structure";
+        item.type = "Real";
+        item.description = R"(Modulates the strength of spin-orbit coupling effect. Sometimes, for some real materials, both scalar-relativistic and full-relativistic pseudopotentials cannot describe the exact spin-orbit coupling. Artificial modulation may help in such cases.
+
+soc_lambda, which has value range [0.0, 1.0], is used to modulate SOC effect:
+* soc_lambda 0.0: Scalar-relativistic case (no SOC)
+* soc_lambda 1.0: Full-relativistic case (full SOC)
+* Intermediate values: Partial-relativistic SOC (interpolation between scalar and full)
+
+Use case: When experimental or high-level theoretical results suggest that the SOC effect is weaker or stronger than what full-relativistic pseudopotentials predict, you can adjust this parameter to match the target behavior.)";
+        item.default_value = "1.0";
+        item.unit = "";
+        item.set_availability("lspinorb==true");
+        read_sync_double(input.soc_lambda);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("dfthalf_type");
+        item.domain.set_choices({"0", "1"});
+        item.annotation = "DFT-1/2 type, 0:off; 1:shell DFT-1/2";
+        item.category = "Electronic structure";
+        item.type = "Integer";
+        item.description = "DFT-1/2 type:\n* 0: DFT-1/2 is off.\n* 1: Shell DFT-1/2 method is used.";
+        item.default_value = "0";
+        item.unit = "";
+        read_sync_int(input.dfthalf_type);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("pw_diag_thr");
+        item.annotation = "threshold for iterative PW diagonalization";
+        item.category = "Plane wave related variables";
+        item.type = "Real";
+        item.description =
+            "Only used when you use ks_solver = cg/dav/dav_subspace/bpcg/ppcg/lobpcg. It indicates the threshold for "
+            "the "
+            "first electronic iteration, from the second iteration the pw_diag_thr will be updated automatically. The "
+            "stopping criterion is solver-dependent: CG and Davidson methods compare eigenvalue changes against the "
+            "threshold, whereas PPCG requires the norm of H psi - epsilon S psi to be at most max(ethr_band, ethr, "
+            "1e-14). The same numerical threshold therefore does not imply the same accuracy or cost across these "
+            "methods. PPCG uses a direct residual tolerance; it does not convert an eigenvalue-difference tolerance by "
+            "taking its square root. Validate total energies, forces and stresses for the system and SCF settings of "
+            "interest. For nscf calculations with planewave basis set, pw_diag_thr should be <= 1e-3.";
+        item.default_value = "0.01";
+        item.unit = "";
+        read_sync_double(input.pw_diag_thr);
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (para.input.calculation == "get_s" && para.input.basis_type == "pw")
+            {
+                if (para.input.pw_diag_thr > 1.0e-3)
+                {
+                    para.input.pw_diag_thr = 1.0e-5;
+                }
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("diago_smooth_ethr");
+        item.annotation = "smooth ethr for iter methods";
+        item.category = "Plane wave related variables";
+        item.type = "Boolean";
+        item.description = "If TRUE, relax diagonalization thresholds for nearly empty bands to reduce work in ground-state SCF. If FALSE, use the same threshold for all bands.";
+        item.default_value = "false";
+        item.unit = "";
+        read_sync_bool(input.diago_smooth_ethr);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("use_k_continuity");
+        item.domain.add_requirement("use_k_continuity==true", "basis_type==pw and calculation!=nscf and kpar==1 and nspin!=2 and esolver_type!=sdft");
+        item.annotation = "whether to use k-point continuity for initializing wave functions";
+        item.category = "Plane wave related variables";
+        item.type = "Boolean";
+        item.description = "If TRUE, the wavefunctions at k-point will be initialized from the converged wavefunctions at the nearest k-point, which can speed up the SCF convergence. Only works for PW basis.";
+        item.default_value = "false";
+        item.unit = "";
+        item.set_availability("basis_type==pw");
+        read_sync_bool(input.use_k_continuity);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("pw_diag_nmax");
+        item.annotation = "maximum iteration count for iterative PW diagonalization";
+        item.category = "Plane wave related variables";
+        item.type = "Integer";
+        item.description =
+            "Sets the maximum number of iterations for the selected iterative PW diagonalization method. It is used by "
+            "CG, Davidson, Davidson-subspace, LOBPCG, and PPCG; the value is a solver-specific iteration limit and "
+            "does not "
+            "define a common number of operator applications or a convergence tolerance. Increasing it does not "
+            "guarantee convergence. BPCG currently does not use this parameter.";
+        item.default_value = "50";
+        item.domain.set_rule("value>0");
+        item.unit = "";
+        item.set_availability("basis_type==pw and ks_solver in [cg, dav, dav_subspace, bpcg, ppcg, lobpcg]");
+        read_sync_int(input.pw_diag_nmax);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("pw_diag_ndim");
+        item.annotation = "dimension of workspace for iterative PW diagonalization";
+        item.category = "Plane wave related variables";
+        item.type = "Integer";
+        item.description =
+            "Only useful when you use ks_solver = dav, dav_subspace, or ppcg. It indicates dimension of "
+            "workspace(number of wavefunction packets, at least 2 needed) for the Davidson method, and the block size "
+            "for the PPCG method. A larger value may yield a smaller number of iterations in the algorithm but uses "
+            "more memory and more CPU time in subspace diagonalization.";
+        item.default_value = "4";
+        item.unit = "";
+        item.set_availability("basis_type==pw and ks_solver in [dav, dav_subspace, ppcg]");
+        read_sync_int(input.pw_diag_ndim);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("ppcg_rr_step");
+        item.domain.set_rule("value>=1");
+        item.annotation = "PPCG full Rayleigh-Ritz interval";
+        item.category = "Plane wave related variables";
+        item.type = "Integer";
+        item.description = "Number of PPCG block sweeps between scheduled full Rayleigh-Ritz solves. The default of 1 "
+                           "schedules a full solve each sweep. Larger intervals schedule these solves less frequently "
+                           "but may increase the iteration count. Check accuracy and total runtime for your system.";
+        item.default_value = "1";
+        item.set_availability("basis_type==pw and ks_solver==ppcg");
+        read_sync_int(input.ppcg_rr_step);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("lobpcg_locking");
+        item.domain.set_choices({"hard", "soft"});
+        item.annotation = "locking policy for LOBPCG";
+        item.category = "Plane wave related variables";
+        item.type = "String";
+        item.description = R"(The default hard keeps converged bands fixed to reduce computation. With soft, these bands continue to be refined, which can help when closely spaced bands converge slowly, with more work per iteration.)";
+        item.default_value = "hard";
+        item.unit = "";
+        item.set_availability("basis_type==pw and ks_solver==lobpcg");
+        read_sync_string(input.lobpcg_locking);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("diago_cg_prec");
+        item.annotation = "diago_cg_prec";
+        item.category = "Plane wave related variables";
+        item.type = "Integer";
+        item.description = "Preconditioner type for conjugate gradient diagonalization method.";
+        item.default_value = "1";
+        item.unit = "";
+        read_sync_int(input.diago_cg_prec);
+        this->add_item(item);
+    }
+}
+} // namespace ModuleIO
