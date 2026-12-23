@@ -227,12 +227,11 @@ void Numerical_Basis::output_overlap_Sq(const std::string& name, std::ofstream& 
                     for (int i = 0; i < size; i++)
                     {
                         if (count % 2 == 0) {
-                            ofs << std::endl;
+                            ofs << "\n";
                         }
                         ofs << " " << overlap_Sq[ik_now].ptr[i].real() << " " << overlap_Sq[ik_now].ptr[i].imag();
                         ++count;
                     }
-                    ofs.flush();
                     ofs.close();
                 }
 #ifdef __MPI
