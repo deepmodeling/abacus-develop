@@ -67,7 +67,7 @@ void compare_orb11(const bool require_shared, const bool use_gpu)
             const double cutoff = left.getRcut() + right.getRcut();
             const int ma_count = 2 * left.getL() + 1;
             const int mb_count = 2 * right.getL() + 1;
-            const std::vector<ModuleBase::Vector3<double>> points = SharedRadialTablesTest::positions(cutoff);
+            const std::vector<ModuleBase::Vector3<double>> points = SharedRadialTablesTest::partition_positions(cutoff);
             for (const ModuleBase::Vector3<double> &position : points)
             {
                 const std::vector<double> shared_values = shared_tables[i]->cal_overlap(origin, position);
