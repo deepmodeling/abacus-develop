@@ -1,9 +1,7 @@
 #include "read_input.h"
 #include "read_input_tool.h"
-#include "read_input_deepks.h"
 #include "source_base/constants.h"
 #include "source_base/tool_quit.h"
-#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_io/module_parameter/parameter.h"
 
 namespace ModuleIO

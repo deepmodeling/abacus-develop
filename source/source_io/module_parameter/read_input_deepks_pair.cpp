@@ -1,10 +1,29 @@
 #include "read_input.h"
 #include "read_input_tool.h"
-#include "read_input_deepks.h"
 #include "source_base/tool_quit.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
+
+#include <algorithm>
+#include <cctype>
+#include <string>
 
 namespace ModuleIO
 {
+
+namespace
+{
+// Normalize a functional name to lowercase for comparison.
+std::string functional_name(std::string name)
+{
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+    return name;
+}
+// Whether the named functional uses exact exchange (hybrid functional).
+bool hybrid_functional(const std::string& name)
+{
+    return xc_uses_exact_exchange(name) || name.find("hyb_") != std::string::npos;
+}
+} // namespace
 
 void ReadInput::item_deepks_pair()
 {
@@ -48,9 +67,9 @@ void ReadInput::item_deepks_pair()
             }
             std::string &base = para.input.deepks_pair_base;
             std::string &target = para.input.deepks_pair_target;
-            base = deepks::functional_name(base);
-            target = deepks::functional_name(target);
-            const std::string active = deepks::functional_name(para.input.dft_functional);
+            base = functional_name(base);
+            target = functional_name(target);
+            const std::string active = functional_name(para.input.dft_functional);
             if (base == "none" && target != "none")
             {
                 base = active;
@@ -82,16 +101,16 @@ void ReadInput::item_deepks_pair()
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair currently supports nspin 1 only");
             }
-            const std::string base = deepks::functional_name(para.input.deepks_pair_base);
-            const std::string target = deepks::functional_name(para.input.deepks_pair_target);
-            const std::string active = deepks::functional_name(para.input.dft_functional);
-            if (deepks::hybrid_functional(active) || deepks::hybrid_functional(base) || deepks::hybrid_functional(target))
+            const std::string base = functional_name(para.input.deepks_pair_base);
+            const std::string target = functional_name(para.input.deepks_pair_target);
+            const std::string active = functional_name(para.input.dft_functional);
+            if (hybrid_functional(active) || hybrid_functional(base) || hybrid_functional(target))
             {
 #ifndef __EXX
                 ModuleBase::WARNING_QUIT("ReadInput", "hybrid deepks_pair requires LibRI support");
 #else
-                if ((deepks::hybrid_functional(base) && !xc_uses_exact_exchange(base)) ||
-                    (deepks::hybrid_functional(target) && !xc_uses_exact_exchange(target)))
+                if ((hybrid_functional(base) && !xc_uses_exact_exchange(base)) ||
+                    (hybrid_functional(target) && !xc_uses_exact_exchange(target)))
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "deepks_pair requires supported named hybrid functionals");
                 }
