@@ -48,7 +48,7 @@ void toW90_PW::cal_Mmn(
                                  << Mmn(m, n).imag()
                                  // jingan test
                                  // << "    " << std::setw(12) << std::setprecision(9) << std::abs(Mmn(m, n))
-                                 << std::endl;
+                                 << "\n";
                     } 
                 }
             }
@@ -100,7 +100,7 @@ void toW90_PW::cal_Amn(
                             << Amn(ib_w, iw).imag()
                             // jingan test
                             //<< "   " << std::setw(18) << std::setprecision(13) << std::abs(Amn(ib_w, iw))
-                            << std::endl;
+                            << "\n";
                 }
             }
         }
