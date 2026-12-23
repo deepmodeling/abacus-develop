@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <sstream>
 
 template <typename TK>
 class OutputMullikenTest : public testing::Test
@@ -285,6 +286,27 @@ TEST(OutputMullikenSpinTest, Nspin4ProductionPathPreservesMySign)
     EXPECT_NEAR(values(1, 0), 0.0, 1e-12);
     EXPECT_NEAR(values(2, 0), 1.0, 1e-12);
     EXPECT_NEAR(values(3, 0), 0.0, 1e-12);
+}
+
+TEST(OutputMullikenSpinTest, Nspin4ZeroMomentPrintsZeroAngles)
+{
+    const int nspin = 4;
+    const int nw = 52;
+    Parallel_Orbitals paraV;
+    ASSERT_EQ(paraV.para_2d().init(nw, nw, 1, MPI_COMM_WORLD, 0), 0);
+    CellIndex cell_index({"Si"}, {2}, {{2, 2, 1}}, nspin);
+    ModuleIO::Output_Sk<std::complex<double>> output_sk(nullptr, &paraV, nspin, 1);
+    ModuleIO::Output_DMK<std::complex<double>> output_dmk(nullptr, &paraV, nspin, 1);
+    ModuleIO::Output_Mulliken<std::complex<double>> mulliken(
+        &output_sk, &output_dmk, &paraV, &cell_index, {0}, nspin);
+
+    // charge, Mx, My, Mz: the first atom has no moment, the second one points along -z
+    const std::vector<std::vector<double>> atom_chg = {{4.0, 0.0, 0.0, 0.0}, {4.0, 0.0, 0.0, -1.0}};
+    std::ostringstream os;
+    mulliken.print_atom_mag(atom_chg, os);
+
+    EXPECT_THAT(os.str(), testing::Not(testing::HasSubstr("nan")));
+    EXPECT_THAT(os.str(), testing::HasSubstr("180.0000000000"));
 }
 
 #include "mpi.h"

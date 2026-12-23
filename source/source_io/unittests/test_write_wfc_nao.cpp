@@ -386,8 +386,7 @@ TEST(ModuleIOTest, WriteWfcNaoBinary)
         // Check the output file
         Binstream wfc(filename, "r");
         int nbands, nlocal;
-        wfc >> nbands;
-        wfc >> nlocal;
+        wfc >> nbands >> nlocal;
         EXPECT_EQ(nbands, 2);
         EXPECT_EQ(nlocal, 2);
         for (int i = 0; i < nbands; i++)
@@ -407,6 +406,7 @@ TEST(ModuleIOTest, WriteWfcNaoBinary)
                 EXPECT_DOUBLE_EQ(ctot, 0.1 + i * 0.2 + j * 0.1);
             }
         }
+        EXPECT_EQ(fgetc(wfc.fileptr), EOF); // nothing after the last band
         wfc.close();
 
         // clean up
@@ -532,8 +532,7 @@ TEST(ModuleIOTest, WriteWfcNaoComplexBinary)
         wfc >> kx;
         wfc >> ky;
         wfc >> kz;
-        wfc >> nbands;
-        wfc >> nlocal;
+        wfc >> nbands >> nlocal;
         EXPECT_EQ(ik1, 1);
         EXPECT_DOUBLE_EQ(kx, 0.0);
         EXPECT_DOUBLE_EQ(ky, 0.0);
@@ -558,6 +557,7 @@ TEST(ModuleIOTest, WriteWfcNaoComplexBinary)
                 EXPECT_DOUBLE_EQ(ctot.imag(), 0.0 + i * 4.0 + j * 2.0);
             }
         }
+        EXPECT_EQ(fgetc(wfc.fileptr), EOF); // nothing after the last band
         wfc.close();
         // Clean up
         std::remove(name.c_str());
