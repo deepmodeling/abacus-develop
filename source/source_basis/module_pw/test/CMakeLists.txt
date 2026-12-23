@@ -60,8 +60,7 @@ addtest(
           test8_3_2.cpp
           test_tool.cpp
           test_big.cpp
-          test_other.cpp
-          test_sup.cpp)
+          test_other.cpp)
 
 add_test(
   NAME MODULE_PW_pw_test_parallel

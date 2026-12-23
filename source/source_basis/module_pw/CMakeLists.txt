@@ -42,6 +42,7 @@ if(ENABLE_COVERAGE)
 endif()
 
 if(BUILD_TESTING)
+  add_subdirectory(unittests)
   add_subdirectory(test_serial)
   if(ENABLE_MPI)
     add_subdirectory(test)
