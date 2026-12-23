@@ -289,6 +289,17 @@ addtest(
           ../../source_cell/parallel_kpoints.cpp
           ../../source_cell/reciprocal_grid.cpp)
 
+addtest(
+  TARGET MODULE_IO_write_wfc_pw_test
+  LIBS parameter base device planewave psi symmetry
+  SOURCES test_write_wfc_pw.cpp
+          ../module_wf/write_wfc_pw.cpp
+          ../../source_basis/module_pw/test/test_tool.cpp
+          ../../source_cell/klist.cpp
+          ../../source_cell/klist_io.cpp
+          ../../source_cell/parallel_kpoints.cpp
+          ../../source_cell/reciprocal_grid.cpp)
+
 add_test(
   NAME MODULE_IO_read_wf2rho_pw_parallel
   COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_IO_read_wf2rho_pw_test>"
