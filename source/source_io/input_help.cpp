@@ -548,6 +548,10 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
         }
 
         os << "    default_value: " << yaml_quote_if_needed(item.default_value) << "\n";
+        if (item.default_rule.stage != InputStage::Legacy)
+        {
+            os << "    resolution_stage: " << input_stage_name(item.default_rule.stage) << "\n";
+        }
         os << "    unit: " << yaml_quote_if_needed(item.unit) << "\n";
         os << "    availability: " << yaml_quote_if_needed(item.get_availability()) << "\n";
     }

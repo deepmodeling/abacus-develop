@@ -48,7 +48,11 @@ All output file naming conventions can be found in the online documentation (wit
 | `s1`, `s2`, `s3`, `s4` | Spin channel (1, 2 for collinear; 1, 2, 3, 4 for non-collinear with SOC) |
 | `s12` | Non-collinear spin calculation |
 | `k#` | k-point index (e.g., `k1`, `k2`) |
+| `i#` | Band index for real-space wavefunction cubes (e.g., `i1`, `i2`) |
 | `g#` | Ionic step index for relax/md (e.g., `g1`, `g2`) |
+| `e#` | Electronic iteration index when `out_app_flag = 2` (e.g., `e1`, `e2`) |
+| `b#` | Band group index for PW stochastic orbitals when `bndpar > 1` |
+| `sto` / `sto_ortho` | Stochastic orbital of SDFT / orthogonalized against the KS subspace in MDFT |
 | `ini` | Initial state (before electronic iteration), used before or after `g#` |
 
 **Important:**
@@ -80,23 +84,23 @@ All output file naming conventions can be found in the online documentation (wit
 | `chgs3.cube` | Charge density, spin 3 (non-collinear with SOC) |
 | `chg_ini.cube` | Initial charge density (out_freq_ion=0, nspin=1) |
 | `chgs1_ini.cube` | Initial charge density (out_freq_ion=0, spin 1, nspin=2/4) |
-| `chgg1_ini.cube` | Initial charge density, geometry step 1, out_app_flag=2 (nspin=1) |
-| `chgs1g1_ini.cube` | Initial charge density, spin 1, geometry step 1, out_app_flag=2 (nspin=2/4) |
+| `chgg1_ini.cube` | Initial charge density, ionic step 1, out_app_flag=2 (nspin=1) |
+| `chgs1g1_ini.cube` | Initial charge density, spin 1, ionic step 1, out_app_flag=2 (nspin=2/4) |
 | `pot_ini.cube` | Initial potential (out_freq_ion=0, nspin=1) |
 | `pots1_ini.cube` | Initial potential (out_freq_ion=0, spin 1, nspin=2/4) |
-| `potg1_ini.cube` | Initial potential, geometry step 1, out_app_flag=2 (nspin=1) |
-| `pots1g1_ini.cube` | Initial potential, spin 1, geometry step 1, out_app_flag=2 (nspin=2/4) |
+| `potg1_ini.cube` | Initial potential, ionic step 1, out_app_flag=2 (nspin=1) |
+| `pots1g1_ini.cube` | Initial potential, spin 1, ionic step 1, out_app_flag=2 (nspin=2/4) |
 | `pots1.cube` | Local potential, spin 1 |
 | `elftot.cube` | ELF, total (nspin=1/4) |
 | `elfs1.cube` | ELF, spin 1 (nspin=2) |
 | `elfs2.cube` | ELF, spin 2 (nspin=2) |
 | `elftot.cube` | ELF, total (nspin=2) |
-| `elftotg1.cube` | ELF, total, geometry step 1, out_app_flag=2 (nspin=1/4) |
-| `elfs1g1.cube` | ELF, spin 1, geometry step 1, out_app_flag=2 (nspin=2) |
-| `elftotg1.cube` | ELF, total, geometry step 1, out_app_flag=2 (nspin=2) |
+| `elftotg1.cube` | ELF, total, ionic step 1, out_app_flag=2 (nspin=1/4) |
+| `elfs1g1.cube` | ELF, spin 1, ionic step 1, out_app_flag=2 (nspin=2) |
+| `elftotg1.cube` | ELF, total, ionic step 1, out_app_flag=2 (nspin=2) |
 | `eig_occ.txt` | Eigenvalues and occupations |
-| `doss1g1.txt` | DOS, spin 1, geometry step 1, out_app_flag=2 |
-| `wf_pw.dat` | Wavefunction, plane wave basis |
+| `doss1g1.txt` | DOS, spin 1, ionic step 1, out_app_flag=2 |
+| `wfk1_pw.dat` | Wavefunction, plane wave basis (binary; `.txt` for text output) |
 | `sr.csr` | Overlap matrix in real space (no spin index) |
 
 ### 2.3 Common Output Files
@@ -104,7 +108,7 @@ All output file naming conventions can be found in the online documentation (wit
 | File Name | Description |
 |-----------|-------------|
 | `running_scf.log` | SCF iteration log |
-| `doss1g1.txt` | Density of states, spin 1, geometry step 1, out_app_flag=2 |
+| `doss1g1.txt` | Density of states, spin 1, ionic step 1, out_app_flag=2 |
 | `eig_occ.txt` | Eigenvalues and occupations |
 | `mulliken.txt` | Mulliken population analysis |
 | `band.txt` | Band structure (nspin=1/4); `bands1.txt`/`bands2.txt` when nspin=2 |
@@ -113,43 +117,43 @@ All output file naming conventions can be found in the online documentation (wit
 | Initial charge density (out_chg=2) | |
 | `chg_ini.cube` | Initial charge density (out_freq_ion=0, nspin=1) |
 | `chgs{#}_ini.cube` | Initial charge density (out_freq_ion=0, spin {#}, nspin=2/4) |
-| `chgg{#}_ini.cube` | Initial charge density (geometry step {#}, nspin=1, out_app_flag=2) |
-| `chgs{#}g{#}_ini.cube` | Initial charge density (spin {#}, geometry step {#}, nspin=2/4, out_app_flag=2) |
+| `chgg{#}_ini.cube` | Initial charge density (ionic step {#}, nspin=1, out_app_flag=2) |
+| `chgs{#}g{#}_ini.cube` | Initial charge density (spin {#}, ionic step {#}, nspin=2/4, out_app_flag=2) |
 | Initial potential (out_pot=3) | |
 | `pot_ini.cube` | Initial potential (out_freq_ion=0, nspin=1) |
 | `pots{#}_ini.cube` | Initial potential (out_freq_ion=0, spin {#}, nspin=2/4) |
-| `potg{#}_ini.cube` | Initial potential (geometry step {#}, nspin=1, out_app_flag=2) |
-| `pots{#}g{#}_ini.cube` | Initial potential (spin {#}, geometry step {#}, nspin=2/4, out_app_flag=2) |
+| `potg{#}_ini.cube` | Initial potential (ionic step {#}, nspin=1, out_app_flag=2) |
+| `pots{#}g{#}_ini.cube` | Initial potential (spin {#}, ionic step {#}, nspin=2/4, out_app_flag=2) |
 | `taus1.cube`, `taus2.cube` | Kinetic energy density (tau) |
 | `pots1.cube`, `pots2.cube` | Local potential |
 | ELF (out_elf) | |
 | `elftot.cube` | ELF, total (nspin=1/4) |
 | `elfs1.cube`, `elfs2.cube` | ELF, spin 1/2 (nspin=2) |
 | `elftot.cube` | ELF, total (nspin=2) |
-| `elftotg{#}.cube` | ELF, total, geometry step {#}, out_app_flag=2 (nspin=1/4) |
-| `elfs{#}g{#}.cube` | ELF, spin {#}, geometry step {#}, out_app_flag=2 (nspin=2) |
-| `elftotg{#}.cube` | ELF, total, geometry step {#}, out_app_flag=2 (nspin=2) |
+| `elftotg{#}.cube` | ELF, total, ionic step {#}, out_app_flag=2 (nspin=1/4) |
+| `elfs{#}g{#}.cube` | ELF, spin {#}, ionic step {#}, out_app_flag=2 (nspin=2) |
+| `elftotg{#}.cube` | ELF, total, ionic step {#}, out_app_flag=2 (nspin=2) |
 | Partial charge (out_pchg, PW) | |
-| `pchgi{state}s{component}.cube` | k-summed partial charge (modes 0/1) |
-| `pchgi{state}s{component}k{kpoint}.cube` | per-k partial charge (`if_separate_k=True`) |
-| `pchgi{state}s{component}[k{kpoint}]g{step}.cube` | `out_app_flag=2` adds the one-based step suffix |
+| `pchgi{band}s{spin}.cube` | k-summed partial charge (modes 0/1) |
+| `pchgi{band}s{spin}k{kpoint}.cube` | per-k partial charge (`if_separate_k=True`) |
+| `pchgi{band}s{spin}[k{kpoint}]g{ionic_step}.cube` | `out_app_flag=2` adds the one-based ionic-step suffix |
 | Real-space wavefunction (out_wfc_norm / out_wfc_re_im, PW) | |
-| `wfi{state}s{component}k{kpoint}.cube` | wavefunction norm |
-| `wfi{state}s{component}k{kpoint}re.cube`, `...im.cube` | wavefunction real / imaginary part |
-| `wfi{state}s{component}k{kpoint}[re\|im]g{step}.cube` | `out_app_flag=2` adds the one-based step suffix |
+| `wfi{band}k{kpoint}[s{spin}].cube` | wavefunction norm; `s*` appears for `nspin=2/4` |
+| `wfi{band}k{kpoint}[s{spin}]_re.cube`, `..._im.cube` | wavefunction real (`_re`) / imaginary (`_im`) part |
+| `wfi{band}k{kpoint}[s{spin}]g{ionic_step}[_re\|_im].cube` | `out_app_flag=2` adds the one-based ionic-step suffix |
 | Dipole (out_dipole) | |
 | `dipole_s{spin}.txt` | fixed name; mode 0 truncates, mode 1 appends one record per written step |
-| `dipole_s{spin}g{step}.txt` | non-RT-TDDFT calculations with `out_app_flag=2` |
+| `dipole_s{spin}g{ionic_step}.txt` | non-RT-TDDFT calculations with `out_app_flag=2` |
 | `DIP/dipole_s{spin}.txt` | RT-TDDFT time series; `DIP/` is also used with `out_app_flag=2` |
 | SDFT DOS / conductivity (esolver_type=sdft) | |
 | `dos_sdft.txt` | final stochastic DOS (modes 0/1) |
-| `dos_sdftg{step}.txt` | final stochastic DOS with `out_app_flag=2` |
+| `dosg{ionic_step}_sdft.txt` | final stochastic DOS with `out_app_flag=2` |
 | `Chebycoef.txt` | Chebyshev coefficient error report, written once at the end |
 
 `out_pchg`, `out_wfc_norm` and `out_wfc_re_im` are per-step snapshot outputs in
 PW calculations: a positive `out_freq_ion` selects the ionic steps (electronic
 steps in RT-TDDFT), mode 0 truncates the fixed cube file, mode 1 appends one
-complete cube frame per written step, and mode 2 adds the `g{step}` suffix.
+complete cube frame per written step, and mode 2 adds the `g{ionic_step}` suffix.
 
 RT-TDDFT time-series files (`current_tot.txt`, `current_s{spin}k{kpoint}.txt`,
 `efield_total.txt`, `efield_{index}.txt`, `vector_pot.txt`, and the

@@ -1,0 +1,3 @@
+Test PW DFT+U for cross-atom occupation leakage between the Fe f and Ni d channels (#8208).
+System FeNi; calculation=scf, basis_type=pw, nspin=2, orbital_corr=3 2, ecutwfc=25.
+Files - refs: result.ref, onsite_occupations.ref.

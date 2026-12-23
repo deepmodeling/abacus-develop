@@ -377,8 +377,8 @@ void ESolver_KS_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, const
 
     // Output quantities
     ModuleIO::ctrl_scf_pw<T, Device>(
-        istep, ucell, this->pelec, this->chr, this->ppcell, this->kv, this->pw_wfc, this->pw_rho, this->pw_rhod,
-        this->pw_big, this->stp, this->Pgrid, *this->inp_, GlobalV::ofs_running);
+        istep, ucell, this->pelec->ekb, this->pelec->wg, this->pelec->eferm, this->ppcell, this->kv, this->pw_wfc,
+        this->pw_rho, this->pw_rhod, this->pw_big, this->stp, this->Pgrid, *this->inp_, GlobalV::ofs_running);
 
     ModuleBase::timer::end("ESolver_KS_PW", "after_scf");
 }
@@ -467,8 +467,8 @@ void ESolver_KS_PW<T, Device>::after_all_runners(BaseCell &basecell)
         op_exx = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();
     }
     ModuleIO::ctrl_runner_pw<T, Device>(
-        ucell, this->pelec, this->pw_wfc, this->pw_rho, this->pw_rhod, this->chr, this->kv, this->stp, this->sf,
-        this->ppcell, this->solvent, this->Pgrid, this->istep_, op_exx, *this->inp_, GlobalV::ofs_running);
+        ucell, this->pelec, this->pw_wfc, this->pw_rho, this->chr, this->kv, this->stp, this->sf, this->ppcell,
+        this->Pgrid, this->istep_, op_exx, *this->inp_, GlobalV::ofs_running);
 
     elecstate::teardown_estate_pw(this->pelec, this->vsep_cell);
 }
