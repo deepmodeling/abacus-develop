@@ -1,5 +1,5 @@
-#ifndef TD_OVERLAP_DERIVATIVES_H
-#define TD_OVERLAP_DERIVATIVES_H
+#ifndef TD_OVERLAP_GRAD_H
+#define TD_OVERLAP_GRAD_H
 
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/parallel_blkcyc.h"
@@ -13,8 +13,10 @@
 namespace module_rt
 {
 
-/// Real-space ket gradients shared by RT propagation and the hybrid overlap force.
-class TD_OverlapDerivatives
+/// Real-space overlap gradients shared by propagation and forces.
+/// Each column stores only the derivative of its ket orbital with respect
+/// to its center. The full overlap derivative also includes the bra term.
+class TD_OverlapGrad
 {
   public:
     using Components = std::array<std::unique_ptr<hamilt::HContainer<double>>, 3>;
@@ -38,4 +40,4 @@ class TD_OverlapDerivatives
 
 } // namespace module_rt
 
-#endif // TD_OVERLAP_DERIVATIVES_H
+#endif // TD_OVERLAP_GRAD_H

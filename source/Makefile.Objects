@@ -930,7 +930,7 @@ OBJS_IO_LCAO=module_op/pos_op_mat.o\
 OBJS_LCAO=evolve_elec.o\
       force_rt_moving.o\
       force_rt_overlap.o\
-      td_overlap_derivatives.o\
+      td_overlap_grad.o\
       td_moving_gauge.o\
       evolve_psi.o\
       band_energy.o\

@@ -70,19 +70,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
         }
     }
 
-    if (inp.td_moving_gauge > 0)
-    {
-#ifdef __MPI
-        if (inp.nspin != 1 || use_tensor)
-        {
-            ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Moving basis propagation requires CPU and nspin=1.");
-        }
-        const bool include_force = inp.td_moving_gauge == 2 && inp.cal_force;
-        td_mg_.reset(new module_rt::TD_MovingGauge(overlap_derivatives_, include_force));
-#else
-        ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Moving basis propagation requires MPI.");
-#endif
-    }
+    td_mg_ = module_rt::TD_MovingGauge::create(inp, dsr_, use_tensor);
 
     // Build the shared field state before the base ESolver registers potential components.
     // All gauges must observe the same electronic-step counter.
@@ -118,7 +106,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
 
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, *this->basis_index_, this->pv.para_2d(), this->orb_,
-                       *td_field_manager_, overlap_derivatives_, td_mg_.get());
+                       *td_field_manager_, dsr_, td_mg_.get());
     totstep += restart_step_;
 
     if (this->inp_->init_wfc == "file")
@@ -184,13 +172,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     if (td_mg_ || hybrid)
     {
         const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
-        module_rt::TD_OverlapDerivatives::Components *contracted_hessian = nullptr;
+        module_rt::TD_OverlapGrad::Components *contracted_hessian = nullptr;
         if (td_mg_)
         {
             contracted_hessian = td_mg_->prepare(*this->basis_index_, this->pv.para_2d());
         }
-        overlap_derivatives_.build(*sr, ucell, *this->basis_index_, this->pv.para_2d(),
-                                   *this->two_center_bundle_.overlap_orb, contracted_hessian);
+        dsr_.build(*sr, ucell, *this->basis_index_, this->pv.para_2d(),
+                   *this->two_center_bundle_.overlap_orb, contracted_hessian);
     }
 
     if (hybrid)

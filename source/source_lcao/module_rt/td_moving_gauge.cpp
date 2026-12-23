@@ -3,6 +3,7 @@
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "td_folding.h"
 
 #include <algorithm>
@@ -35,8 +36,28 @@ void fold_derivative(const hamilt::HContainer<double> &derivative,
 
 } // namespace
 
-TD_OverlapDerivatives::Components *TD_MovingGauge::prepare(const BasisFlattenedIndexing &basis,
-                                                         const Parallel_Blkcyclic &layout)
+std::unique_ptr<TD_MovingGauge> TD_MovingGauge::create(const Input_para &inp,
+                                                       const TD_OverlapGrad &dsr,
+                                                       const bool use_tensor)
+{
+    if (inp.td_moving_gauge == 0)
+    {
+        return nullptr;
+    }
+#ifdef __MPI
+    if (inp.nspin != 1 || use_tensor)
+    {
+        ModuleBase::WARNING_QUIT("TD_MovingGauge::create", "Moving basis propagation requires CPU and nspin=1.");
+    }
+    const bool include_force = inp.td_moving_gauge == 2 && inp.cal_force;
+    return std::unique_ptr<TD_MovingGauge>(new TD_MovingGauge(dsr, include_force));
+#else
+    ModuleBase::WARNING_QUIT("TD_MovingGauge::create", "Moving basis propagation requires MPI.");
+#endif
+}
+
+TD_OverlapGrad::Components *TD_MovingGauge::prepare(const BasisFlattenedIndexing &basis,
+                                                    const Parallel_Blkcyclic &layout)
 {
     column_atom_.resize(layout.ncloc());
     for (int col = 0; col < layout.ncloc(); ++col)
@@ -59,7 +80,7 @@ void TD_MovingGauge::fold_connection(const UnitCell &ucell,
     for (int dir = 0; dir < 3; ++dir)
     {
         gradients[dir].assign(size, std::complex<double>{});
-        fold_derivative(derivatives_.gradient(dir), gradients[dir].data(), kvec_d, ld, hybrid);
+        fold_derivative(dsr_.gradient(dir), gradients[dir].data(), kvec_d, ld, hybrid);
     }
     // P_Ry = -2i B. The ket velocity weights all rows of its column.
     for (std::size_t col = 0; col < column_atom_.size(); ++col)

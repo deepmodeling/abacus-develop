@@ -1,11 +1,12 @@
 #include "source_lcao/module_rt/td_moving_gauge.h"
-#include "source_lcao/module_rt/td_overlap_derivatives.h"
+#include "source_lcao/module_rt/td_overlap_grad.h"
 
 #include "source_base/constants.h"
 #include "source_base/parallel_cell.h"
 #include "source_base/sph_bessel_tf.h"
 #include "source_base/ylm.h"
 #include "source_hamilt/module_hcontainer/unittests/tmp_mocks.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <gtest/gtest.h>
 
@@ -13,6 +14,19 @@ namespace
 {
 using Complex = std::complex<double>;
 using Vector = ModuleBase::Vector3<double>;
+
+TEST(MovingGauge, SelectsPropagationAndForce)
+{
+    Input_para inp;
+    module_rt::TD_OverlapGrad dsr;
+    EXPECT_EQ(module_rt::TD_MovingGauge::create(inp, dsr, false), nullptr);
+
+    inp.td_moving_gauge = 2;
+    inp.cal_force = false;
+    const std::unique_ptr<module_rt::TD_MovingGauge> gauge = module_rt::TD_MovingGauge::create(inp, dsr, false);
+    ASSERT_NE(gauge, nullptr);
+    EXPECT_FALSE(gauge->includes_force());
+}
 
 TEST(MovingGauge, TwoCentreForceAndHybridPhase)
 {
@@ -51,14 +65,14 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
 
     // Hybrid overlap forces also need ket gradients without moving-basis
     // propagation. This path must not read velocities or require a Hessian.
-    module_rt::TD_OverlapDerivatives derivatives;
-    derivatives.build(sr, cell, basis, layout, integrator, nullptr);
+    module_rt::TD_OverlapGrad dsr;
+    dsr.build(sr, cell, basis, layout, integrator, nullptr);
     double reference_gradient[3];
     integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, atoms[0].tau[1], nullptr, reference_gradient);
     EXPECT_GT(std::abs(reference_gradient[0]), 1e-6);
     for (int dir = 0; dir < 3; ++dir)
     {
-        const hamilt::HContainer<double> &gradient = derivatives.gradient(dir);
+        const hamilt::HContainer<double> &gradient = dsr.gradient(dir);
         ASSERT_EQ(gradient.size_atom_pairs(), sr.size_atom_pairs());
         for (int iap = 0; iap < gradient.size_atom_pairs(); ++iap)
         {
@@ -75,8 +89,8 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     ASSERT_EQ(spin_layout.init(4, 4, 1, world.communicator(), false), 0);
     hamilt::HContainer<Complex> spin_sr(spinor, spin_layout, nullptr);
     spin_sr.insert_pair(0, 1);
-    derivatives.build(spin_sr, cell, spinor, spin_layout, integrator, nullptr);
-    const hamilt::HContainer<double> &spin_gradient = derivatives.gradient(0);
+    dsr.build(spin_sr, cell, spinor, spin_layout, integrator, nullptr);
+    const hamilt::HContainer<double> &spin_gradient = dsr.gradient(0);
     ASSERT_EQ(spin_gradient.size_atom_pairs(), 1);
     const double *block = spin_gradient.get_atom_pair(0).get_pointer(0);
     int entry = 0;
@@ -94,11 +108,15 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     }
 
     atoms[0].vel = {Vector(0.7, 0, 0), Vector(-0.3, 0, 0)};
-    module_rt::TD_MovingGauge gauge(derivatives, true);
-    EXPECT_TRUE(gauge.includes_force());
-    module_rt::TD_OverlapDerivatives::Components *output = gauge.prepare(basis, layout);
+    Input_para inp;
+    inp.td_moving_gauge = 2;
+    inp.cal_force = true;
+    const std::unique_ptr<module_rt::TD_MovingGauge> gauge = module_rt::TD_MovingGauge::create(inp, dsr, false);
+    ASSERT_NE(gauge, nullptr);
+    EXPECT_TRUE(gauge->includes_force());
+    module_rt::TD_OverlapGrad::Components *output = gauge->prepare(basis, layout);
     ASSERT_NE(output, nullptr);
-    derivatives.build(sr, cell, basis, layout, integrator, output);
+    dsr.build(sr, cell, basis, layout, integrator, output);
 
     // S has unit diagonal and off-diagonal s. In AO order P(0,1) = -i*eta.
     const double s = 0.25;
@@ -118,7 +136,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     }
     const Vector gamma;
     ModuleBase::matrix force(2, 3);
-    gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), nullptr, force);
+    gauge->add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), nullptr, force);
     world.sum(force.c, 6);
     double gradient[3];
     double hessian[9];
@@ -134,10 +152,10 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     {
         atoms[0].vel[0].x = 0.7 * factor;
         atoms[0].vel[1].x = -0.3 * factor;
-        output = gauge.prepare(basis, layout);
-        derivatives.build(sr, cell, basis, layout, integrator, output);
+        output = gauge->prepare(basis, layout);
+        dsr.build(sr, cell, basis, layout, integrator, output);
         ModuleBase::matrix changed(2, 3);
-        gauge.add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), nullptr, changed);
+        gauge->add_force_k(cell, gamma, layout, overlap.data(), dmk.data(), nullptr, changed);
         world.sum(changed.c, 6);
         for (int i = 0; i < 6; ++i)
         {
@@ -151,17 +169,20 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     atoms[0].vel[1].x = -0.3;
     const ModuleBase::Vector3<int> image(1, 0, 0);
     periodic.insert_pair(0, 1, image);
-    module_rt::TD_MovingGauge propagation_only(derivatives, false);
-    EXPECT_FALSE(propagation_only.includes_force());
-    output = propagation_only.prepare(basis, layout);
+    inp.td_moving_gauge = 1;
+    const std::unique_ptr<module_rt::TD_MovingGauge> propagation_only
+        = module_rt::TD_MovingGauge::create(inp, dsr, false);
+    ASSERT_NE(propagation_only, nullptr);
+    EXPECT_FALSE(propagation_only->includes_force());
+    output = propagation_only->prepare(basis, layout);
     EXPECT_EQ(output, nullptr);
-    derivatives.build(periodic, cell, basis, layout, integrator, output);
+    dsr.build(periodic, cell, basis, layout, integrator, output);
     const Vector a(0.2, 0, 0);
     const Complex phase = std::polar(1.0, a.x * cell.a1.x);
     const module_rt::HybridPhaseMap phases = {{image, phase}};
     const Vector k(0.25, 0, 0);
     std::vector<Complex> p(layout.size());
-    propagation_only.get_P_k(&cell, k, p.data(), p.size(), layout.nrloc(), &phases);
+    propagation_only->get_P_k(&cell, k, p.data(), p.size(), layout.nrloc(), &phases);
     const Vector separation = atoms[0].tau[1] + cell.a1;
     integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, separation, nullptr, gradient);
     const Complex expected = -0.6 * gradient[0] * phase;
@@ -177,10 +198,10 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     }
 
     // Requesting force derivatives must leave the propagation matrix unchanged.
-    output = gauge.prepare(basis, layout);
-    derivatives.build(periodic, cell, basis, layout, integrator, output);
+    output = gauge->prepare(basis, layout);
+    dsr.build(periodic, cell, basis, layout, integrator, output);
     std::vector<Complex> with_force(layout.size());
-    gauge.get_P_k(&cell, k, with_force.data(), with_force.size(), layout.nrloc(), &phases);
+    gauge->get_P_k(&cell, k, with_force.data(), with_force.size(), layout.nrloc(), &phases);
     EXPECT_EQ(with_force, p);
 
     // Pair opposite images so the folded overlap is Hermitian. Unit overlap
@@ -188,8 +209,8 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     const ModuleBase::Vector3<int> reverse(-1, 0, 0);
     periodic.insert_pair(1, 0, reverse);
     atoms[0].vel[0].x = 0.7;
-    output = gauge.prepare(basis, layout);
-    derivatives.build(periodic, cell, basis, layout, integrator, output);
+    output = gauge->prepare(basis, layout);
+    dsr.build(periodic, cell, basis, layout, integrator, output);
     integrator.calculate(0, 0, 0, 0, 0, 0, 0, 0, separation, nullptr, gradient, hessian);
     const Vector force_k(0.125, 0, 0);
     for (const Vector &potential : {gamma, a})
@@ -215,8 +236,8 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
             }
             ModuleBase::matrix ordinary(2, 3);
             ModuleBase::matrix folded(2, 3);
-            gauge.add_force_k(cell, shifted_k, layout, overlap.data(), dmk.data(), nullptr, ordinary);
-            gauge.add_force_k(cell, force_k, layout, overlap.data(), dmk.data(), &translations, folded);
+            gauge->add_force_k(cell, shifted_k, layout, overlap.data(), dmk.data(), nullptr, ordinary);
+            gauge->add_force_k(cell, force_k, layout, overlap.data(), dmk.data(), &translations, folded);
             world.sum(ordinary.c, 6);
             world.sum(folded.c, 6);
             const double periodic_bb = offdiag * gradient[0] * gradient[0] / (1.0 - offdiag * offdiag);
@@ -240,13 +261,13 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
     hamilt::HContainer<double> pairs(multi, distributed, nullptr);
     pairs.insert_pair(0, 1);
     pairs.insert_pair(1, 0);
-    output = gauge.prepare(multi, distributed);
-    derivatives.build(pairs, cell, multi, distributed, integrator, output);
+    output = gauge->prepare(multi, distributed);
+    dsr.build(pairs, cell, multi, distributed, integrator, output);
     const int ld = distributed.nrloc();
     std::vector<Complex> identity(distributed.size());
     std::vector<Complex> density(distributed.size());
     std::vector<Complex> connection(distributed.size());
-    gauge.get_P_k(&cell, gamma, connection.data(), connection.size(), ld, nullptr);
+    gauge->get_P_k(&cell, gamma, connection.data(), connection.size(), ld, nullptr);
     double sum = 0.0;
     for (int orbital = 0; orbital < 2; ++orbital)
     {
@@ -280,7 +301,7 @@ TEST(MovingGauge, TwoCentreForceAndHybridPhase)
         }
     }
     ModuleBase::matrix combined(2, 3);
-    gauge.add_force_k(cell, gamma, distributed, identity.data(), density.data(), nullptr, combined);
+    gauge->add_force_k(cell, gamma, distributed, identity.data(), density.data(), nullptr, combined);
     world.sum(combined.c, 6);
     EXPECT_NEAR(combined(0, 0), -0.3 * 4.0 * sum, 1e-11);
     EXPECT_NEAR(combined(1, 0), -0.7 * 4.0 * sum, 1e-11);

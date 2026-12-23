@@ -5,7 +5,7 @@
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
-#include "source_lcao/module_rt/td_overlap_derivatives.h"
+#include "source_lcao/module_rt/td_overlap_grad.h"
 #include "source_lcao/module_op/velocity_op.h"
 
 #include <memory>
@@ -96,7 +96,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     TD_info *td_p = nullptr;
 
     //! Both TD_info and the optional moving gauge borrow these per-geometry gradients.
-    module_rt::TD_OverlapDerivatives overlap_derivatives_;
+    module_rt::TD_OverlapGrad dsr_;
 
     //! Present only when propagation includes the moving-basis connection.
     std::unique_ptr<module_rt::TD_MovingGauge> td_mg_;

@@ -1,4 +1,4 @@
-#include "td_overlap_derivatives.h"
+#include "td_overlap_grad.h"
 
 #include <algorithm>
 #include <complex>
@@ -66,12 +66,12 @@ LocalBasisBlock local_basis_block(
 } // namespace
 
 template <typename TR>
-void TD_OverlapDerivatives::build(const hamilt::HContainer<TR> &sr,
-                                  const UnitCell &ucell,
-                                  const BasisFlattenedIndexing &basis,
-                                  const Parallel_Blkcyclic &layout,
-                                  const TwoCenterIntegrator &intor,
-                                  Components *contracted_hessian)
+void TD_OverlapGrad::build(const hamilt::HContainer<TR> &sr,
+                           const UnitCell &ucell,
+                           const BasisFlattenedIndexing &basis,
+                           const Parallel_Blkcyclic &layout,
+                           const TwoCenterIntegrator &intor,
+                           Components *contracted_hessian)
 {
     std::vector<LocalBasisBlock> rows(ucell.nat);
     std::vector<LocalBasisBlock> columns(ucell.nat);
@@ -175,20 +175,20 @@ void TD_OverlapDerivatives::build(const hamilt::HContainer<TR> &sr,
     }
 }
 
-template void TD_OverlapDerivatives::build<double>(
+template void TD_OverlapGrad::build<double>(
     const hamilt::HContainer<double> &,
     const UnitCell &,
     const BasisFlattenedIndexing &,
     const Parallel_Blkcyclic &,
     const TwoCenterIntegrator &,
-    TD_OverlapDerivatives::Components *);
+    TD_OverlapGrad::Components *);
 
-template void TD_OverlapDerivatives::build<std::complex<double>>(
+template void TD_OverlapGrad::build<std::complex<double>>(
     const hamilt::HContainer<std::complex<double>> &,
     const UnitCell &,
     const BasisFlattenedIndexing &,
     const Parallel_Blkcyclic &,
     const TwoCenterIntegrator &,
-    TD_OverlapDerivatives::Components *);
+    TD_OverlapGrad::Components *);
 
 } // namespace module_rt

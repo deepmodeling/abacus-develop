@@ -7,7 +7,7 @@
 #include "source_lcao/module_op/pos_op_mat.h"
 #include "source_lcao/module_ri/abfs_vector3_order.h"
 #include "td_folding.h"
-#include "td_overlap_derivatives.h"
+#include "td_overlap_grad.h"
 
 #include <map>
 
@@ -27,7 +27,7 @@ class TD_info
             const Parallel_Blkcyclic& layout,
             const LCAO_Orbitals& orb,
             const elecstate::TDFieldManager& field_manager,
-            const module_rt::TD_OverlapDerivatives& overlap_derivatives,
+            const module_rt::TD_OverlapGrad& dsr,
             const module_rt::TD_MovingGauge* moving_gauge);
     ~TD_info();
 
@@ -85,7 +85,7 @@ class TD_info
     /// Read the same ket gradients as the propagator and the BB force.
     const hamilt::HContainer<double>& get_grad_overlap(int dir) const
     {
-        return overlap_derivatives_.gradient(dir);
+        return dsr_.gradient(dir);
     }
     // set velocity HR.
     void set_velocity_HR(hamilt::HContainer<std::complex<double>>* HR)
@@ -107,7 +107,7 @@ class TD_info
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& layout_;
     const elecstate::TDFieldManager& field_manager_;
-    const module_rt::TD_OverlapDerivatives& overlap_derivatives_;
+    const module_rt::TD_OverlapGrad& dsr_;
     const module_rt::TD_MovingGauge* const moving_gauge_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge
     ModuleBase::Vector3<double> a1, a2, a3;

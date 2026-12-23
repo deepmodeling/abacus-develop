@@ -7,11 +7,14 @@
 #include "source_base/vector3.h"
 #include "source_cell/unitcell.h"
 #include "td_folding.h"
-#include "td_overlap_derivatives.h"
+#include "td_overlap_grad.h"
 
 #include <array>
 #include <complex>
+#include <memory>
 #include <vector>
+
+struct Input_para; // Defined in source_io/module_parameter/input_parameter.h
 
 namespace module_rt
 {
@@ -19,15 +22,17 @@ namespace module_rt
 class TD_MovingGauge
 {
   public:
-    TD_MovingGauge(const TD_OverlapDerivatives &derivatives, bool include_force)
-        : derivatives_(derivatives), include_force_(include_force) {}
+    /// Return nullptr when the moving-basis connection is disabled.
+    static std::unique_ptr<TD_MovingGauge> create(const Input_para &inp,
+                                                  const TD_OverlapGrad &dsr,
+                                                  bool use_tensor);
 
     bool includes_force() const { return include_force_; }
 
     /// Refresh the column ownership map. Return the optional C-force output
     /// for the shared integral pass, releasing any previous contractions.
-    TD_OverlapDerivatives::Components *prepare(const BasisFlattenedIndexing &basis,
-                                               const Parallel_Blkcyclic &layout);
+    TD_OverlapGrad::Components *prepare(const BasisFlattenedIndexing &basis,
+                                        const Parallel_Blkcyclic &layout);
 
     /**
      * @brief Accumulate the moving spatial gauge correction in P_k.
@@ -54,6 +59,9 @@ class TD_MovingGauge
         ModuleBase::matrix &force) const;
 
   private:
+    TD_MovingGauge(const TD_OverlapGrad &dsr, bool include_force)
+        : dsr_(dsr), include_force_(include_force) {}
+
     using FoldedGradients = std::array<std::vector<std::complex<double>>, 3>;
     void fold_connection(const UnitCell &ucell,
                          const ModuleBase::Vector3<double> &kvec_d,
@@ -65,10 +73,10 @@ class TD_MovingGauge
 
     // Each column belongs to one ket atom, including all its periodic images.
     std::vector<int> column_atom_;
-    const TD_OverlapDerivatives &derivatives_;
+    const TD_OverlapGrad &dsr_;
     const bool include_force_;
     // The bra velocity contracts the Hessian. Only allocated for forces.
-    TD_OverlapDerivatives::Components cr_;
+    TD_OverlapGrad::Components cr_;
 };
 
 } // namespace module_rt

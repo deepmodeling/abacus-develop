@@ -16,10 +16,10 @@ TD_info::TD_info(const UnitCell* ucell_in,
                  const Parallel_Blkcyclic& layout,
                  const LCAO_Orbitals& orb,
                  const elecstate::TDFieldManager& field_manager,
-                 const module_rt::TD_OverlapDerivatives& overlap_derivatives,
+                 const module_rt::TD_OverlapGrad& dsr,
                  const module_rt::TD_MovingGauge* moving_gauge)
     : basis_(basis), layout_(layout), field_manager_(field_manager),
-      overlap_derivatives_(overlap_derivatives), moving_gauge_(moving_gauge)
+      dsr_(dsr), moving_gauge_(moving_gauge)
 {
     if (out_current == 2 || field_manager_.gauge() == 2)
     {
