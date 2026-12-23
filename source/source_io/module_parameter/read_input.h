@@ -175,10 +175,8 @@ class ReadInput
     void item_sys_cell();
     // system items for device, precision and parallel control
     void item_sys_dev();
-    // items for electronic structure
-    void item_elec_stru();
-    // electronic structure items, split by parameter domain.
-    // item_elec_stru() calls them in the order documented there.
+    // electronic structure items, split by parameter domain. The constructor
+    // calls them in the order basis -> occ -> mix -> iter -> lcao.
     void item_elec_stru_basis();
     void item_elec_stru_occ();
     void item_elec_stru_mix();
@@ -186,9 +184,8 @@ class ReadInput
     void item_elec_stru_lcao();
     // items for relax
     void item_relax();
-    // items for md
-    void item_md();
-    // molecular dynamics items, split by parameter domain
+    // molecular dynamics items, split by parameter domain. The constructor
+    // calls them in the order core -> cell -> ext.
     void item_md_core();
     void item_md_cell();
     void item_md_ext();
@@ -220,10 +217,8 @@ class ReadInput
     void item_bse();
     // items for density functional perturbation theory
     void item_dfpt();
-    // items for output
-    void item_output();
-    // output items, split by parameter domain.
-    // item_output() calls them in the order documented there.
+    // output items, split by parameter domain. The constructor calls them in
+    // the order basic -> wfc -> band -> mat_hs -> mat_core -> misc.
     void item_output_basic();
     void item_output_wfc();
     void item_output_band();

@@ -129,14 +129,12 @@ add_library(
   module_parameter/read_input_sys_init.cpp
   module_parameter/read_input_sys_cell.cpp
   module_parameter/read_input_sys_dev.cpp
-  module_parameter/read_input_estruc.cpp
   module_parameter/read_input_estruc_basis.cpp
   module_parameter/read_input_estruc_occ.cpp
   module_parameter/read_input_estruc_mix.cpp
   module_parameter/read_input_estruc_iter.cpp
   module_parameter/read_input_estruc_lcao.cpp
   module_parameter/read_input_relax.cpp
-  module_parameter/read_input_md.cpp
   module_parameter/read_input_md_core.cpp
   module_parameter/read_input_md_cell.cpp
   module_parameter/read_input_md_ext.cpp
@@ -170,7 +168,6 @@ add_library(
   module_parameter/read_input_deltaspin.cpp
   module_parameter/read_input_qo.cpp
   module_parameter/read_input_pexsi.cpp
-  module_parameter/read_input_out.cpp
   module_parameter/read_input_out_basic.cpp
   module_parameter/read_input_out_wfc.cpp
   module_parameter/read_input_out_band.cpp

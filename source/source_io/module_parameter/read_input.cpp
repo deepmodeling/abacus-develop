@@ -40,9 +40,23 @@ ReadInput::ReadInput(const int& rank)
     this->item_sys_init();
     this->item_sys_cell();
     this->item_sys_dev();
-    this->item_elec_stru();
+    // The order of the item_elec_stru_* calls below determines the parameter
+    // order in the generated documentation
+    // (docs/advanced/input_files/input-main.md), so it must stay
+    // basis -> occ -> mix -> iter -> lcao. Preserve this ordering when adding
+    // new parameters.
+    this->item_elec_stru_basis();
+    this->item_elec_stru_occ();
+    this->item_elec_stru_mix();
+    this->item_elec_stru_iter();
+    this->item_elec_stru_lcao();
     this->item_relax();
-    this->item_md();
+    // The order of the item_md_* calls below determines the parameter order in
+    // the generated documentation. Preserve this ordering when adding new
+    // parameters.
+    this->item_md_core();
+    this->item_md_cell();
+    this->item_md_ext();
     this->item_ofdft();
     this->item_sdft();
     this->item_deepks();
@@ -53,7 +67,16 @@ ReadInput::ReadInput(const int& rank)
     this->item_lr_tddft();
     this->item_bse();
     this->item_dfpt();
-    this->item_output();
+    // The order of the item_output_* calls below determines the parameter order
+    // in the generated documentation, so it must stay
+    // basic -> wfc -> band -> mat_hs -> mat_core -> misc. Preserve this
+    // ordering when adding new parameters.
+    this->item_output_basic();
+    this->item_output_wfc();
+    this->item_output_band();
+    this->item_output_mat_hs();
+    this->item_output_mat_core();
+    this->item_output_misc();
     this->item_postprocess();
     this->item_model();
     this->item_exx();
