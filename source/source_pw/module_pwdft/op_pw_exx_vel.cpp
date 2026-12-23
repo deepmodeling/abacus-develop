@@ -34,8 +34,11 @@ void OperatorEXXPW<T, Device>::prepare_velocity_kernel(const ct::Tensor &vel_ker
     }
     const int grid = exx_grid_size();
     const int npw = rhopw_dev_->npw;
-    box_vel_kernel->resize({3, grid});
-    box_vel_kernel->zero();
+    if (box_vel_kernel->NumElements() == 0)
+    {
+        box_vel_kernel->resize({3, grid});
+        box_vel_kernel->zero();
+    }
     const Real scale = Real(1) / grid;
     const int *map = active_map_rho();
     const Real *pot_data = vel_kernel_dev.data<Real>();
@@ -175,9 +178,10 @@ void OperatorEXXPW<T, Device>::act_velocity(
     {
         ModuleBase::WARNING_QUIT("OperatorEXXPW::act_velocity", "Incompatible EXX velocity output layout");
     }
-    if (source_points_->para_k.kpar > 1)
+    if (source_distributed())
     {
-        ModuleBase::WARNING_QUIT("OperatorEXXPW::act_velocity", "Use act_velocity_kpar when kpar > 1");
+        ModuleBase::WARNING_QUIT(
+            "OperatorEXXPW::act_velocity", "Use act_velocity_kpar when the EXX source is distributed across pools");
     }
 
     maybe_setup_exx_grid();
@@ -256,6 +260,11 @@ void OperatorEXXPW<T, Device>::act_velocity_kpar(
     if (active && (npol != npol_ || nbasis != npol_ * vpsi_ld))
     {
         ModuleBase::WARNING_QUIT("OperatorEXXPW::act_velocity_kpar", "Incompatible EXX velocity output layout");
+    }
+    if (!source_distributed())
+    {
+        ModuleBase::WARNING_QUIT(
+            "OperatorEXXPW::act_velocity_kpar", "Use act_velocity when the EXX source is replicated in each pool");
     }
 
     maybe_setup_exx_grid();

@@ -85,8 +85,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Evaluate the symmetric exchange stress in Ry/bohr^3 from the current SCF orbitals.
     ModuleBase::matrix cal_exx_stress(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg) const;
 
+    //! Whether the installed source k mesh is distributed across multiple MPI pools.
+    bool source_distributed() const { return source_points_->para_k.kpar > 1; }
+
     //! Accumulate the Hartree-unit EXX velocity (0.5 * dH_EXX,Ry / dk) in Cartesian direction blocks.
-    //! For kpar > 1 use act_velocity_kpar so all pools exchange source orbitals in lockstep.
+    //! For distributed sources use act_velocity_kpar so all pools exchange source orbitals in lockstep.
     void act_velocity(
         const int ik,
         const int nbands,

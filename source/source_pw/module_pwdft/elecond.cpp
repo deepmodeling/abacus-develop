@@ -10,11 +10,9 @@
 #include "source_base/parallel_reduce.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_estate/occupy.h"
-#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 
-#include <memory>
 #include <vector>
 
 //------------------------------------------------------------------
@@ -114,7 +112,7 @@ void EleCond<FPTYPE, Device>::KG(
         this->p_wfcpw, this->p_kv->isk.data(), this->p_ppcell, this->p_ucell, nonlocal, vtau_ptr, vtau_col, vtau_row);
     double decut = (wcut + fwhmin) / ModuleBase::Ry_to_eV;
     std::cout << "Recommended dt: " << 0.25 * M_PI / decut << " a.u." << std::endl;
-    const bool multi_pool = exx_op != nullptr && this->p_kv->para_k.kpar > 1;
+    const bool multi_pool = exx_op != nullptr && exx_op->source_distributed();
     if (multi_pool)
     {
         const int nbands = wg.nc;
@@ -201,8 +199,8 @@ void EleCond<FPTYPE, Device>::jjresponse_ks(
     double *ct12,
     double *ct22)
 {
-    const int nbands = PARAM.inp.nbands;
-    if (wg(ik, 0) - wg(ik, nbands - 1) < 1e-8 || nbands == 0)
+    const int nbands = wg.nc;
+    if (nbands == 0 || wg(ik, 0) - wg(ik, nbands - 1) < 1e-8)
     {
         return;
     }
@@ -251,12 +249,19 @@ void EleCond<FPTYPE, Device>::accumulate_jjresponse(
     std::vector<double> pij2(reducenb2, 0);
     std::complex<FPTYPE> one = 1.0;
     std::complex<FPTYPE> zero = 0.0;
-    const std::size_t dir_stride = static_cast<std::size_t>(npwk_max) * n_npwx;
+    const int nbasis = npol * npwk_max;
+    const std::size_t dir_stride = static_cast<std::size_t>(nbasis) * nbands;
     for (int id = 0; id < ndim; ++id)
     {
-        ModuleBase::gemm_op<std::complex<FPTYPE>, Device>()(
-            'C', 'N', nbands, nbands, npw, &one, levc, npwk_max, v_psi.get_pointer() + id * dir_stride, npwk_max,
-            &zero, pij_d, nbands);
+        for (int s = 0; s < npol; ++s)
+        {
+            const std::size_t offset = static_cast<std::size_t>(s) * npwk_max;
+            const std::complex<FPTYPE> *bra = levc + offset;
+            const std::complex<FPTYPE> *ket = v_psi.get_pointer() + id * dir_stride + offset;
+            const std::complex<FPTYPE> *beta = s == 0 ? &zero : &one;
+            ModuleBase::gemm_op<std::complex<FPTYPE>, Device>()(
+                'C', 'N', nbands, nbands, npw, &one, bra, nbasis, ket, nbasis, beta, pij_d, nbands);
+        }
 
         std::complex<FPTYPE> *pij_c = nullptr;
         std::vector<std::complex<FPTYPE>> pij_h_;
@@ -444,45 +449,29 @@ void run_elecond_pw(
     K_Vectors &kv,
     elecstate::ElecState *pelec,
     ModulePW::PW_Basis_K *pw_wfc,
-    ModulePW::PW_Basis *pw_rho,
     psi::Psi<T, Device> *psi_in,
     pseudopot_cell_vnl *ppcell,
+    const hamilt::OperatorEXXPW<std::complex<typename GetTypeReal<T>::type>, Device> *exx_op,
     const Input_para &inp)
 {
     using Real = typename GetTypeReal<T>::type;
-    General_Exx_Info exx_info;
-    init_general_exx_info(exx_info, inp);
-    std::unique_ptr<hamilt::OperatorEXXPW<std::complex<Real>, Device>> exx_op;
-    if (exx_info.cal_exx && exx_info.hybrid_alpha > 0.0)
-    {
-        // act_velocity reads the frozen source orbitals directly; skip ACE construction.
-        exx_info.exxace = false;
-#ifdef __MPI
-        const int my_rank = kv.para_k.get_startpro_pool(kv.para_k.my_pool) + kv.para_k.rank_in_pool;
-#else
-        const int my_rank = 0;
-#endif
-        exx_op.reset(new hamilt::OperatorEXXPW<std::complex<Real>, Device>(
-            kv.isk.data(), pw_wfc, pw_rho, &kv, &ucell, exx_info, inp.nspin, my_rank));
-        exx_op->update_source(*psi_in, pelec->wg, nullptr);
-    }
     EleCond<Real, Device> elec_cond(&ucell, &kv, pelec, pw_wfc, psi_in, ppcell);
     elec_cond.KG(
         inp.cond_smear, inp.cond_fwhm, inp.cond_wcut, inp.cond_dw, inp.cond_dt, inp.cond_nonlocal, inp.cond_mgga_vel,
-        pelec->wg, exx_op.get());
+        pelec->wg, exx_op);
 }
 
 template void run_elecond_pw<std::complex<double>, base_device::DEVICE_CPU>(UnitCell &, K_Vectors &,
-    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
-    psi::Psi<std::complex<double>, base_device::DEVICE_CPU> *, pseudopot_cell_vnl *, const Input_para &);
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, psi::Psi<std::complex<double>, base_device::DEVICE_CPU> *,
+    pseudopot_cell_vnl *, const hamilt::OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU> *, const Input_para &);
 template void run_elecond_pw<std::complex<float>, base_device::DEVICE_CPU>(UnitCell &, K_Vectors &,
-    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
-    psi::Psi<std::complex<float>, base_device::DEVICE_CPU> *, pseudopot_cell_vnl *, const Input_para &);
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, psi::Psi<std::complex<float>, base_device::DEVICE_CPU> *,
+    pseudopot_cell_vnl *, const hamilt::OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU> *, const Input_para &);
 #if ((defined __CUDA) || (defined __ROCM))
 template void run_elecond_pw<std::complex<double>, base_device::DEVICE_GPU>(UnitCell &, K_Vectors &,
-    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
-    psi::Psi<std::complex<double>, base_device::DEVICE_GPU> *, pseudopot_cell_vnl *, const Input_para &);
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, psi::Psi<std::complex<double>, base_device::DEVICE_GPU> *,
+    pseudopot_cell_vnl *, const hamilt::OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU> *, const Input_para &);
 template void run_elecond_pw<std::complex<float>, base_device::DEVICE_GPU>(UnitCell &, K_Vectors &,
-    elecstate::ElecState *, ModulePW::PW_Basis_K *, ModulePW::PW_Basis *,
-    psi::Psi<std::complex<float>, base_device::DEVICE_GPU> *, pseudopot_cell_vnl *, const Input_para &);
+    elecstate::ElecState *, ModulePW::PW_Basis_K *, psi::Psi<std::complex<float>, base_device::DEVICE_GPU> *,
+    pseudopot_cell_vnl *, const hamilt::OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU> *, const Input_para &);
 #endif

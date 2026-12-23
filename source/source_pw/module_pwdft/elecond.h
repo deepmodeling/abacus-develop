@@ -122,16 +122,16 @@ class EleCond
         double *ct22);
 };
 
-//! Build an optional EXX velocity operator from input settings and run PW Kubo-Greenwood conductivity.
+//! Run PW Kubo-Greenwood conductivity with an optional pre-initialized EXX operator.
 template <typename T, typename Device>
 void run_elecond_pw(
     UnitCell &ucell,
     K_Vectors &kv,
     elecstate::ElecState *pelec,
     ModulePW::PW_Basis_K *pw_wfc,
-    ModulePW::PW_Basis *pw_rho,
     psi::Psi<T, Device> *psi_in,
     pseudopot_cell_vnl *ppcell,
+    const hamilt::OperatorEXXPW<std::complex<typename GetTypeReal<T>::type>, Device> *exx_op,
     const Input_para &inp);
 
 #endif // ELECOND_H

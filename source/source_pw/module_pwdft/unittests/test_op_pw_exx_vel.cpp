@@ -217,7 +217,8 @@ void init_target_basis(const UnitCell &cell, const Vector &k_d, const int nspin,
     {
         target_points->isk[s] = s;
     }
-    target_points->wk.assign(spin_channels, nspin == 1 ? 2.0 : 1.0);
+    const double deg = nspin == 1 ? 2.0 : 1.0;
+    target_points->wk.assign(spin_channels, deg);
     int nq_one = 1;
     target_points->para_k.kinfo(nq_one, 1, 0, 0, 1, nspin);
 
@@ -286,8 +287,8 @@ void verify_exx_fd(const General_Exx_Info &info, const int nspin, const Vector &
     for (int target_spin = 0; target_spin < spin_channels; ++target_spin)
     {
         ModulePW::PW_Basis_K b0("cpu", "double");
-    std::vector<Complex> v_analytic;
-    ASSERT_NO_FATAL_FAILURE(eval_exx_at_k(cell, &rho_basis, info, nspin, nbands, k0_d, target_spin, true, &b0, &v_analytic, nullptr));
+        std::vector<Complex> v_analytic;
+        ASSERT_NO_FATAL_FAILURE(eval_exx_at_k(cell, &rho_basis, info, nspin, nbands, k0_d, target_spin, true, &b0, &v_analytic, nullptr));
         const int nbasis0 = npol * b0.npwk_max;
         const Vector k0_c = b0.kvec_c[target_spin];
 
@@ -424,6 +425,7 @@ TEST(OpPwExxVel, AccumulatesAndIsHermitian)
 
     exx_vel_test::Operator op(tpoints.isk.data(), &b0, &rho_basis, &tpoints, &cell, info, 1, 0);
     op.set_source(std::move(src_basis), std::move(src_points), std::move(src_tensor), src_wg);
+    EXPECT_FALSE(op.source_distributed());
 
     const std::size_t total = static_cast<std::size_t>(3) * nbands * nbasis;
     const exx_vel_test::Complex seed(0.7, -0.3);

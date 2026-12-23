@@ -306,7 +306,7 @@ void ModuleIO::ctrl_runner_pw(UnitCell& ucell,
                               pseudopot_cell_vnl& ppcell,
                               surchem& solvent,
                               Parallel_Grid& para_grid,
-                              const int istep,
+                              const int istep, const hamilt::OperatorEXXPW<T, Device>* op_exx,
                               const Input_para& inp,
                               std::ofstream& ofs_running)
 {
@@ -376,7 +376,7 @@ void ModuleIO::ctrl_runner_pw(UnitCell& ucell,
     //----------------------------------------------------------
     if (inp.cal_cond)
     {
-        run_elecond_pw<T, Device>(ucell, kv, pelec, pw_wfc, pw_rho, stp.template get_psi_t<T, Device>(), &ppcell, inp);
+        run_elecond_pw<T, Device>(ucell, kv, pelec, pw_wfc, stp.template get_psi_t<T, Device>(), &ppcell, op_exx, inp);
     }
 
 #ifdef __MLALGO
@@ -499,7 +499,7 @@ template void ModuleIO::ctrl_runner_pw<std::complex<float>, base_device::DEVICE_
                                                                                      pseudopot_cell_vnl& ppcell,
                                                                                      surchem& solvent,
                                                                                      Parallel_Grid& para_grid,
-                                                                                     const int istep,
+                                                                                     const int istep, const hamilt::OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>* op_exx,
                                                                                      const Input_para& inp,
                                                                                      std::ofstream& ofs_running);
 
@@ -516,7 +516,7 @@ template void ModuleIO::ctrl_runner_pw<std::complex<double>, base_device::DEVICE
                                                                                       pseudopot_cell_vnl& ppcell,
                                                                                       surchem& solvent,
                                                                                       Parallel_Grid& para_grid,
-                                                                                      const int istep,
+                                                                                      const int istep, const hamilt::OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>* op_exx,
                                                                                       const Input_para& inp,
                                                                                       std::ofstream& ofs_running);
 
@@ -534,7 +534,7 @@ template void ModuleIO::ctrl_runner_pw<std::complex<float>, base_device::DEVICE_
                                                                                      pseudopot_cell_vnl& ppcell,
                                                                                      surchem& solvent,
                                                                                      Parallel_Grid& para_grid,
-                                                                                     const int istep,
+                                                                                     const int istep, const hamilt::OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>* op_exx,
                                                                                      const Input_para& inp,
                                                                                      std::ofstream& ofs_running);
 
@@ -551,7 +551,7 @@ template void ModuleIO::ctrl_runner_pw<std::complex<double>, base_device::DEVICE
                                                                                       pseudopot_cell_vnl& ppcell,
                                                                                       surchem& solvent,
                                                                                       Parallel_Grid& para_grid,
-                                                                                      const int istep,
+                                                                                      const int istep, const hamilt::OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>* op_exx,
                                                                                       const Input_para& inp,
                                                                                       std::ofstream& ofs_running);
 #endif
