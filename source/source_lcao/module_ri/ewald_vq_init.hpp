@@ -128,7 +128,7 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
     ModuleBase::TITLE("Ewald_Vq", "init_ions");
     ModuleBase::timer::start("Ewald_Vq", "init_ions");
 
-    this->real_space.assign(partition);
+    ExxDistribution::assign_ewald(partition, this->list_A0, this->list_A1);
 
     const std::array<int, 1> Nks = {this->nks0};
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, TK>>>> list_As_Vq

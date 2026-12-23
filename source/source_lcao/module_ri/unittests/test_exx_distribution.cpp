@@ -67,14 +67,15 @@ TEST(ExxDistribution, MixedSpecies)
     RI::Exx<int, int, 3, double> exx;
     const ExxDistribution plan(Cell{}, basis, exx);
     check_ownership(exx, plan.split(MPI_COMM_WORLD, {1, 1, 1}));
-    EwaldRealSpace gaussian;
+    std::vector<int> gaussian_atoms;
+    std::vector<std::pair<int, std::array<int, 3>>> gaussian_images;
     for (int n : {1, 3})
     {
         const std::array<int, 3> period = {n, 1, 1};
         const ExxDistribution::Lists lists = plan.split(MPI_COMM_WORLD, period);
-        gaussian.assign(lists);
-        EXPECT_EQ(gaussian.atoms, lists.first);
-        EXPECT_EQ(gaussian.images, lists.second.front());
+        ExxDistribution::assign_ewald(lists, gaussian_atoms, gaussian_images);
+        EXPECT_EQ(gaussian_atoms, lists.first);
+        EXPECT_EQ(gaussian_images, lists.second.front());
         std::vector<int> counts(64 * n);
         for (int i : lists.first)
         {

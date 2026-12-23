@@ -39,6 +39,15 @@ class ExxDistribution
 
     Lists split(const MPI_Comm& comm, const std::array<int, 3>& period) const;
 
+    // Ewald subtracts the Gaussian contribution locally, before pair redistribution.
+    static void assign_ewald(const Lists& partition,
+                             std::vector<int>& local_atoms,
+                             std::vector<std::pair<int, std::array<int, 3>>>& images)
+    {
+        local_atoms = partition.first;
+        images = partition.second.at(0);
+    }
+
   private:
     template <class T>
     void configure(RI::Exx<int, int, 3, T>& exx) const;
@@ -47,16 +56,4 @@ class ExxDistribution
     std::map<int, std::size_t> weights;
 };
 
-// Ewald subtracts the Gaussian contribution locally, before pair redistribution.
-struct EwaldRealSpace
-{
-    std::vector<int> atoms;
-    std::vector<std::pair<int, std::array<int, 3>>> images;
-
-    void assign(const ExxDistribution::Lists& partition)
-    {
-        atoms = partition.first;
-        images = partition.second.at(0);
-    }
-};
 #endif

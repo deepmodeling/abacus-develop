@@ -115,7 +115,7 @@ class Ewald_Vq
     /*
   MPI distribute
     distribute_atoms_periods:
-      - real_space : {ia0, {ia1, R}} from the local Coulomb table
+      - list_A0 / list_A1 : {ia0, {ia1, R}} from the local Coulomb table
       - list_A0_k / list_A1_k : {ia0, {ia1, ik}} ; range -> [-Nk/2, Nk/2)
 
     distribute_atoms:
@@ -126,7 +126,8 @@ class Ewald_Vq
       - list_A0_pair_R_period / list_A1_pair_R_period : {ia0, ia1} for R ; range
   -> match with kmesh
   */
-    EwaldRealSpace real_space;
+    std::vector<TA> list_A0;
+    std::vector<TAC> list_A1;
     std::vector<TA> list_A0_k;
     std::vector<TAK> list_A1_k;
     std::vector<TA> list_A0_pair_R;
