@@ -416,7 +416,7 @@ masking is unsupported.)";
 * limits: use the finite screened Coulomb-kernel limit, without an auxiliary correction. Default for HSE and cwp22 in both PW and LCAO. PW requires screened exchange and exx_gamma_extra=false; the latter defaults to false for this scheme.
 * gygi: retain the historical PW Gygi-Baldereschi auxiliary-function correction. PW only; default for unscreened PW hybrids. For independent-k screened hybrid NSCF this can cause discontinuities at source k points.
 * spencer: LCAO spherical truncation, Phys. Rev. B 77, 193110 (2008).
-* revised_spencer: LCAO, Phys. Rev. Mater. 5, 013807 (2021).
+* revised_spencer: LCAO spherical truncation at half the shortest edge of the Born-von Karman supercell, Phys. Rev. Mater. 5, 013807 (2021). Up to v3.11.0-beta15 the radius missed the factor LATTICE_CONSTANT, so results change for structures where LATTICE_CONSTANT is not 1.
 * massidda / carrier: LCAO auxiliary singularity corrections.
 Use the same scheme for consistent SCF and NSCF bands. A source configuration mismatch produces a warning and does not prevent reading the existing SCF files.)";
         item.default_value = "default";
