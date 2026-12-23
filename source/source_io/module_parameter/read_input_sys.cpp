@@ -1,0 +1,450 @@
+#include "read_input.h"
+#include "read_input_tool.h"
+#include "source_base/formatter.h"
+#include "source_base/global_function.h"
+#include "source_base/module_device/device.h"
+#include "source_base/tool_quit.h"
+
+#include <unistd.h>
+#include <algorithm>
+#include <iostream>
+
+namespace ModuleIO
+{
+
+// There are some examples:
+// Generallly:
+// {
+//      Input_Item item("suffix");
+//      item.annotation = "the name of main output directory";
+//      read_sync_string(input.suffix);
+//      this->add_item(item);
+// }
+//
+// Specially:
+// {
+//      Input_Item item("kspacing");
+//      item.annotation = "unit in 1/bohr, should be > 0, default is 0 which
+//      means read KPT file";
+//
+//      item.read_value = [](const Input_Item& item, Parameter& para) {
+//          para.input.kspacing[0] = std::stod(item.str_values[0]);
+//          para.input.kspacing[1] = std::stod(item.str_values[1]);
+//          para.input.kspacing[2] = std::stod(item.str_values[2]);
+//      };
+//
+//      item.reset_value = [](const Input_Item& item, Parameter& para) {
+//          if(para.input.kspacing[0] <= 0) para.input.kspacing[0] = 1;
+//      };
+//
+//      item.check_value = [](const Input_Item& item, const Parameter& para)
+//      {assert(para.input.kspacing[0]>0);};
+//
+//      item.get_final_value = [](Input_Item& item, const Parameter& para) {
+//          item.final_value << para.input.kspacing[0] << " " <<
+//          para.input.kspacing[1] << " " << para.input.kspacing[2];
+//      };
+//
+//      add_doublevec_bcast(&Parameter::PARAMETER, N);
+//      this->add_item(item);
+//  }
+void ReadInput::item_system()
+{
+    // NOTE: The order of add_item() calls below determines the parameter order
+    // in the generated documentation (docs/advanced/input_files/input-main.md).
+    // Please preserve this ordering when adding new parameters.
+    {
+        Input_Item item("suffix");
+        item.annotation = "the name of main output directory";
+        item.category = "System variables";
+        item.type = "String";
+        item.description = "In each run, ABACUS will generate a subdirectory in the working directory. "
+                          "This subdirectory contains all the information of the run. "
+                          "The subdirectory name has the format: OUT.suffix, where the suffix is the name you can pick up for your convenience.";
+        item.default_value = "ABACUS";
+        read_sync_string(input.suffix);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("ntype");
+        item.annotation = "atom species number";
+        item.category = "System variables";
+        item.type = "Integer";
+        item.description = "Number of different atom species in the calculation.";
+        item.default_value = "0";
+        // check of ntype is done in check_ntype
+        read_sync_int(input.ntype);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("cell_replica");
+        item.annotation = "replicate the input structure along the three lattice vectors";
+        item.category = "System variables";
+        item.type = "Three Integers";
+        item.description = "Replicate the input STRU by Na, Nb, and Nc along its lattice vectors for "
+                           "distributed MDCell workflows. This parameter is only used for classical potentials "
+                           "or machine-learned interatomic potentials. The default is 1 1 1, which preserves "
+                           "the input structure.";
+        item.default_value = "1 1 1";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            if (item.str_values.size() != 3)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "cell_replica requires exactly three integers.");
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                para.input.cell_replica[i] = std::stoi(item.str_values[i]);
+            }
+        };
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            for (int i = 0; i < 3; ++i)
+            {
+                if (para.input.cell_replica[i] <= 0)
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "cell_replica values must all be positive.");
+                }
+            }
+        };
+        sync_intvec(input.cell_replica, 3, 1);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("calculation");
+        item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
+        item.add_choice_requirement({"md", "relax", "cell-relax"}, "cal_force==true");
+        item.add_choice_requirement({"get_wf", "get_pchg", "get_s"}, "cal_force==false");
+        item.add_choice_requirement({"cell-relax"}, "cal_stress==true");
+        item.add_choice_requirement({"nscf"}, "scf_nmax==1");
+        item.add_choice_requirement({"get_wf", "get_pchg"},
+                                    "init_chg==atomic and chg_extrap==atomic and out_proj_band==false");
+        item.add_choice_requirement({"get_wf"}, "bx==1 and by==1 and bz==1");
+        item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
+        item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
+        item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
+        item.category = "System variables";
+        item.type = "String";
+        item.description = R"(Specify the type of calculation.
+
+* scf: perform self-consistent electronic structure calculations
+* nscf: perform non-self-consistent electronic structure calculations using a saved charge density. PW screened hybrids also require SCF binary wavefunctions and eig_occ.txt; see [hybrid NSCF](../elec_properties/hybrid_nscf.md).
+* relax: perform structure relaxation calculations, the relax_nmax parameter depicts the maximal number of ionic iterations
+* cell-relax: perform cell relaxation calculations
+* md: perform molecular dynamics simulations
+* get_pchg: obtain partial (band-decomposed) charge densities (for LCAO basis only). See out_pchg for more information
+* get_wf: obtain real space wave functions (for LCAO basis only). See out_wfc_norm and out_wfc_re_im. For both get_wf and get_pchg, match the SCF KPT, k-point order, symmetry, basis, spin and file format.
+* get_s: obtain the overlap matrix formed by localized orbitals (for LCAO basis with multiple k points). The file name is OUT.${suffix}/sr_nao.csr, with the same file format as generated by out_hsr 1. When out_mat_l is enabled, the angular momentum matrices lrx_nao.csr, lry_nao.csr and lrz_nao.csr are also written, because they are built from the orbital tables and do not require an SCF cycle. When out_mat_p is enabled, the momentum operator matrices prx_nao.csr, pry_nao.csr and prz_nao.csr are also written; these include the gradient and nonlocal-pseudopotential commutator terms and likewise require no SCF cycle
+* gen_bessel: generates projectors, i.e., a series of Bessel functions, for the DeePKS method (for LCAO basis only)
+* gen_opt_abfs: generate opt-ABFs as discussed in this article
+* test_memory: obtain a rough estimation of memory consumption for the calculation
+* test_neighbour: obtain information of neighboring atoms (for LCAO basis only), please specify a positive search_radius manually)";
+        item.default_rule = InputDefault(InputStage::Calculation, InputValue(std::string("scf")));
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.calculation = strvalue;
+            std::string& calculation = para.input.calculation;
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const std::string& calculation = para.input.calculation;
+            std::vector<std::string> callist = {"scf",
+                                                "relax",
+                                                "md",
+                                                "cell-relax",
+                                                "nscf",
+                                                "get_s",
+                                                "get_wf",
+                                                "get_pchg",
+                                                "gen_bessel",
+                                                "gen_opt_abfs",
+                                                "test_memory",
+                                                "test_neighbour"};
+            if (std::find(callist.begin(), callist.end(), calculation) == callist.end())
+            {
+                const std::string warningstr = nofound_str(callist, "calculation");
+                ModuleBase::WARNING_QUIT("ReadInput", warningstr);
+            }
+            if (calculation == "get_pchg" || calculation == "get_wf")
+            {
+                if (para.input.basis_type == "pw") // xiaohui add 2013-09-01
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput",
+                                             "calculate = get_pchg or get_wf "
+                                             "is only availble for LCAO.");
+                }
+            }
+            else if (calculation == "gen_bessel")
+            {
+                if (para.input.basis_type != "pw")
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "to generate descriptors, please use pw basis");
+                }
+            }
+        };
+        sync_string(input.calculation);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("socket_driver");
+        item.annotation = "run as a socket client for external drivers using the i-PI protocol";
+        item.category = "System variables";
+        item.type = "Boolean";
+        item.description = R"(If set to True, ABACUS keeps the calculation type as scf and receives atomic positions from an external driver through the i-PI socket protocol.
+
+[NOTE] Use calculation = scf with socket_driver = True. ABACUS connects to the external i-PI server selected by ABACUS_SOCKET_ADDRESS. If ABACUS_SOCKET_ADDRESS is unset, ABACUS uses localhost:31415. The value can use one of two forms:
+* host:port, for example localhost:31415 or 127.0.0.1:31415, opens a TCP connection to that host and port. Use this when the i-PI server listens on a TCP port.
+* path:UNIX, for example /tmp/ipi_abacus_si:UNIX, opens a Unix-domain socket at the given filesystem path. The :UNIX suffix tells ABACUS that the preceding value is a local socket path rather than a TCP host name. This form only works on the same machine.
+When using the ASE AbacusSocketIO interface, this environment variable is set automatically from the port or unixsocket calculator argument.)";
+        item.description += R"(
+
+Socket mode always computes energy. Force and stress extraction follows cal_force and cal_stress independently; disabled properties are sent as protocol padding and marked absent in the ABACUS i-PI extras metadata, not reported as physical zero values. This metadata extension is required for safe optional-property handling: a legacy response with empty extras is accepted only for energy-only use, while a generic client that ignores extras cannot distinguish padding from a computed zero. A non-converged SCF step is returned with scf_converged=false metadata so an external driver can choose its policy.)";
+        item.default_value = "False";
+        read_sync_bool(input.socket_driver);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.socket_driver && para.input.calculation != "scf")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "socket_driver is only supported with calculation = scf.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("esolver_type");
+        item.add_choice_requirement({"tddft"}, "exx_separate_loop==false");
+        item.add_requirement("esolver_type in [lj, dp] and calculation==md", "cal_stress==true");
+        item.domain.add_requirement("esolver_type==tddft", "calculation==md and basis_type in [pw, lcao]");
+        item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
+        item.category = "System variables";
+        item.type = "String";
+        item.description = R"(Choose the energy solver.
+* `ksdft`: Kohn-Sham density functional theory.
+* `ofdft`: Orbital-free density functional theory.
+* `tdofdft`: Time-dependent orbital-free density functional theory.
+* `sdft`: Stochastic density functional theory.
+* `tddft`: Real-time time-dependent density functional theory (RT-TDDFT). Requires `calculation=md`.
+* `lj`: Lennard-Jones potential.
+* `dp`: Deep Potential (DP) model.
+* `nep`: Neuroevolution potential (NEP).
+* `snap`: Spectral Neighbor Analysis Potential (SNAP).
+* `ks-lr`: Kohn-Sham density functional theory followed by linear-response time-dependent density functional theory (LR-TDDFT; under development).
+* `lr`: Linear-response time-dependent density functional theory (LR-TDDFT) using precomputed Kohn-Sham orbitals (under development).
+* `dfpt`: Density functional perturbation theory (DFPT; under development).
+
+[NOTE] Excited-state forces (`cal_force = 1`) and atomic relaxation with `ks-lr` or `lr` currently require `gamma_only = 1` and pseudopotentials without nonlinear core correction (NLCC). NLCC core-density response-force and XC-kernel derivative terms are not implemented; these force requests are rejected after reading the pseudopotentials, before force evaluation. Multi-k spectra and spectra with NLCC pseudopotentials remain available with `cal_force = 0`. Ground-state forces are unaffected by this LR restriction.)";
+        item.default_rule = InputDefault(InputStage::Calculation, InputValue(std::string("ksdft")));
+        read_sync_string(input.esolver_type);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const std::vector<std::string> esolver_types = { "ksdft", "sdft", "ofdft", "tdofdft", "tddft", "lj", "dp", "nep", "snap", "lr", "ks-lr", "dfpt" };
+            if (std::find(esolver_types.begin(), esolver_types.end(), para.input.esolver_type) == esolver_types.end())
+            {
+                const std::string warningstr = nofound_str(esolver_types, "esolver_type");
+                ModuleBase::WARNING_QUIT("ReadInput", warningstr);
+            }
+            if (para.input.esolver_type == "dp" || para.input.esolver_type == "nep"
+                || para.input.esolver_type == "snap")
+            {
+                if (access(para.input.mdp.pot_file.c_str(), 0) == -1)
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "Can not find `pot_file` !");
+                }
+                if (para.input.esolver_type == "snap" && access(para.input.mdp.snap_param_file.c_str(), 0) == -1)
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "Can not find `snap_param_file` !");
+                }
+            }
+            // LR reads the ground state wave function from a separate SCF run,
+            // so it cannot be combined with a self-consistent calculation.
+            if (para.input.esolver_type == "lr" && para.input.calculation == "scf")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                    "esolver_type=lr requires calculation=nscf (it reads the ground state "
+                    "wave function computed by a separate SCF run); please set calculation=nscf.");
+            }
+            const bool is_lr = (para.input.esolver_type == "lr" || para.input.esolver_type == "ks-lr");
+            const bool requests_lr_force = para.input.cal_force || para.input.calculation == "relax";
+            if (is_lr && requests_lr_force && !para.input.gamma_only)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                    "LR-TDDFT excited-state forces and relaxation currently require gamma_only=1; "
+                    "complex/multi-k gradients are not implemented. Use cal_force=0 for multi-k spectra.");
+            }
+            if (is_lr && para.input.calculation == "cell-relax")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                    "LR-TDDFT has no excited-state stress, so calculation=cell-relax cannot be driven by it. "
+                    "Use calculation=relax to relax the atomic positions at fixed cell.");
+            }
+            if (is_lr && para.input.calculation == "md")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                    "excited-state MD is not supported: the non-adiabatic couplings between excited states "
+                    "are not implemented, so a trajectory cannot switch surfaces at a crossing, and a "
+                    "single-surface run would silently follow a fixed state index straight through one. "
+                    "Use calculation=relax instead.");
+            }
+            if (para.input.esolver_type == "lr" && para.input.calculation == "relax")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                    "esolver_type=lr reads a ground state from disk that belongs to one fixed geometry, "
+                    "so it cannot follow moving ions. Use esolver_type=ks-lr, which runs the SCF itself "
+                    "at every ionic step.");
+            }
+            if (para.input.esolver_type == "ks-lr" && para.input.calculation == "relax"
+                && para.input.lr_solver == "spectrum")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                    "lr_solver=spectrum only reads previously written excitation amplitudes; it solves "
+                    "nothing, so it cannot produce gradients for a relaxation.");
+            }
+        };
+        this->add_item(item);
+    }
+    this->item_symmetry();
+    {
+        Input_Item item("cal_force");
+        item.annotation = "if calculate the force at the end of the electronic iteration";
+        item.category = "System variables";
+        item.type = "Boolean";
+        item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
+See calculation requirements for the value required by each calculation type.
+If omitted, the required value is used; an explicit conflicting value is rejected.
+In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
+        item.default_rule = InputDefault(InputStage::Numerical, InputValue(false));
+        read_sync_bool(input.cal_force);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("kpar");
+        item.annotation = "devide all processors into kpar groups and k points "
+                          "will be distributed among";
+        item.category = "System variables";
+        item.type = "Integer";
+        item.description = R"(Controls k-point parallelism. The value must be positive and should not exceed either the number of k-points or the number of MPI processes.
+* For PW calculations, divide all MPI processes into persistent k-point pools. Each pool stores and processes a subset of the k-points.
+* For LCAO calculations with lapack, genelpa, elpa, or scalapack_gvx, divide the diagonalization work into temporary k-point pools. After diagonalization, the eigenvalues and distributed wavefunctions are restored for all k-points before occupations, density matrices, and output are evaluated.
+* Multi-process LCAO cusolver uses its own active-GPU distribution and does not use this value to define its k-point layout. Other LCAO eigensolvers do not use the temporary k-point-pool implementation.
+* On DSP builds, the mtblas/C_PACK libraries require kpar (kpar_lcao for LCAO) times bndpar to equal the number of MPI processes exactly; ABACUS aborts at startup otherwise.)";
+        item.default_value = "1";
+        item.unit = "";
+        read_sync_int(input.kpar);
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+#ifdef __LCAO
+            if (para.inp.basis_type == "lcao")
+            {
+                para.sys.kpar_lcao = para.inp.kpar;
+                para.input.kpar = 1;
+            }
+#endif
+            // GPU + PW: validate kpar against total processors
+            // Moved from base_device::information::get_device_kpar()
+#if defined(__CUDA) || defined(__ROCM)
+            if (para.input.device == "gpu" && para.input.basis_type == "pw" && para.input.bndpar > 0)
+            {
+                if (GlobalV::NPROC != para.input.kpar * para.input.bndpar)
+                {
+                    para.input.kpar = GlobalV::NPROC / para.input.bndpar;
+                    ModuleBase::WARNING("ReadInput",
+                        "kpar is not compatible with the number of processors, auto set kpar value.");
+                }
+            }
+#endif
+        };
+#ifdef __DSP
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            // The mtblas/C_PACK libraries on DSP hardware require exactly one
+            // process per k-point pool: the effective pool count (kpar for PW,
+            // kpar_lcao for LCAO, the other being 1) times bndpar must equal
+            // the number of MPI processes. Other configurations make the vendor
+            // routines return inconsistent results across ranks and the SCF
+            // silently diverges, so reject them at input time. See issue #8228.
+            //
+            // Skip conditions:
+            //  1) bndpar <= 0 is rejected by the bndpar input check; skipping
+            //     here avoids a division by zero in the diagnostic below.
+            //  2) esolver_type = dp / nep never runs an eigensolver and never
+            //     touches mtblas/C_PACK, so the kpar/bndpar layout is not
+            //     consumed and must not trigger a diagnostic. See issue #8228.
+            if (para.input.bndpar <= 0)
+            {
+                return;
+            }
+            if (!ModuleIO::dsp_layout_check_needed(para.input.esolver_type))
+            {
+                return;
+            }
+            const int nproc = para.sys.nproc;
+            const bool layout_valid = ModuleIO::dsp_kpar_layout_valid(
+                nproc,
+                para.input.basis_type,
+                para.input.kpar,
+                para.sys.kpar_lcao,
+                para.input.bndpar,
+                para.input.esolver_type);
+            if (!layout_valid)
+            {
+                const int kpar_eff = ModuleIO::dsp_effective_kpar(
+                    para.input.basis_type, para.input.kpar, para.sys.kpar_lcao);
+                const std::string basis_str
+                    = (para.input.basis_type == "lcao") ? "kpar_lcao" : "kpar";
+                const std::string msg
+                    = "On DSP hardware with esolver_type=" + para.input.esolver_type
+                    + " and basis_type=" + para.input.basis_type
+                    + ", the mtblas/C_PACK libraries require " + basis_str
+                    + " * bndpar to equal the number of MPI processes, but got"
+                    + " NPROC=" + std::to_string(nproc)
+                    + ", " + basis_str + "=" + std::to_string(kpar_eff)
+                    + ", bndpar=" + std::to_string(para.input.bndpar)
+                    + ". Please set " + basis_str + "="
+                    + std::to_string(nproc / para.input.bndpar)
+                    + " or adjust the process count.";
+                std::cout << " === Note: kpar * bndpar != NPROC ===" << std::endl;
+                std::cout << msg << std::endl;
+                std::cout << "=== end ===" << std::endl;
+            }
+        };
+#endif
+        this->add_item(item);
+        add_int_bcast(sys.kpar_lcao);
+    }
+    {
+        Input_Item item("bndpar");
+        item.annotation = "divide each k-point pool into band-parallel groups";
+        item.category = "System variables";
+        item.type = "Integer";
+        item.description = R"(Controls band-group parallelism for PW SDFT and PW KSDFT calculations using the BPCG eigensolver.
+* Within each k-point pool, divide the MPI processes into bndpar band groups. Each group contains NPROC / (kpar * bndpar) processes when bndpar is greater than 1.
+* With BPCG, distribute contiguous ranges of global Kohn-Sham bands among the band groups. nbands does not need to be divisible by bndpar, but bndpar cannot exceed a positive nbands. Groups with lower indices receive one additional band when necessary.
+* In SDFT, distribute stochastic orbitals among the band groups. When the deterministic Kohn-Sham eigensolver is not BPCG, band group 0 calculates the deterministic orbitals and broadcasts them to the other groups.
+* bndpar must be positive and no greater than the number of MPI processes. When bndpar is greater than 1, kpar * bndpar must divide the number of MPI processes exactly.
+[NOTE] For PW calculations on GPU, if the input kpar * bndpar differs from the number of MPI processes, ABACUS automatically sets the effective kpar to NPROC / bndpar.)";
+        item.default_value = "1";
+        item.unit = "";
+        item.set_availability("(basis_type==pw and esolver_type==sdft) or "
+                              "(basis_type==pw and esolver_type==ksdft and ks_solver==bpcg)");
+        read_sync_int(input.bndpar);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.bndpar <= 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "bndpar must be greater than 0");
+            }
+            if (para.input.bndpar > GlobalV::NPROC)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "bndpar can not exceed the number of MPI processes");
+            }
+            if (para.input.bndpar > 1 && para.input.esolver_type != "sdft" && para.input.ks_solver != "bpcg")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "bndpar > 1 requires esolver_type=sdft or ks_solver=bpcg");
+            }
+            if (GlobalV::NPROC % para.input.bndpar != 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "The number of processors can not be divided by bndpar");
+            }
+            if (para.input.bndpar > 1
+                && (para.input.kpar <= 0 || (GlobalV::NPROC / para.input.bndpar) % para.input.kpar != 0))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "The number of processors can not be divided by kpar * bndpar");
+            }
+        };
+        this->add_item(item);
+    }
+}
+
+} // namespace ModuleIO

@@ -39,11 +39,12 @@ rules. Read the complete governance documents before making or reviewing changes
       arguments (see `Relax_Criteria` and `K_Vectors::read_kpoints`). Where the
       test genuinely needs internal state, add a public `const` observer, or an
       explicit `friend class XxxTest;` on the class under test.
-  11. Unit tests under `source/` live in a directory named `unittests/`, and
-      their source files are named `test_<module_name>.cpp`, matching the
-      source file they exercise. For example, the test for `rhog_io.cpp`
-      shall be `unittests/test_rhog_io.cpp`. The governance checker
-      **blocks**:
+  11. Put unit tests under `source/` in a flat `unittests/` directory. Map
+      `<source>.cpp` one-to-one to `unittests/test_<source>.cpp` (e.g.,
+      `rhog_io.cpp` to `unittests/test_rhog_io.cpp`). Do not invent topic
+      names without a matching source file. Prefer keeping fixtures in
+      `test_<source>.cpp`. Create a helper or fixture header only when
+      multiple test files share it. The governance checker **blocks**:
       - adding any file (tests, headers, data, `CMakeLists.txt`) to a legacy
         test directory such as `test/`, `tests/`, `test_serial/`,
         `test_parallel/`, `test_gpu/`; modifying a `.cpp`/`.cu` there blocks
@@ -52,8 +53,7 @@ rules. Read the complete governance documents before making or reviewing changes
         file stays allowed, so legacy directories can shrink;
       - a `.c`/`.cc`/`.cpp`/`.cxx`/`.cu` file added or modified directly in
         `unittests/` whose name does not start with `test_`. Headers
-        (`.h`/`.hpp`/`.cuh`) are free-named, so mocks and shared helpers go
-        into headers;
+        (`.h`/`.hpp`/`.cuh`) are exempt from this naming check;
       - any code file (sources or headers) in a subdirectory of `unittests/`.
         Subdirectories, with any name and depth, hold test data only.
       Whether the name after `test_` matches the file under test is checked

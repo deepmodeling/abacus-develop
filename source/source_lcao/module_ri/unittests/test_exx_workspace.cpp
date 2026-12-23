@@ -245,7 +245,11 @@ class ExxLRWorkspaceTest : public ::testing::Test
   protected:
     static void init_ground_state(Exx_LRI<Complex>& ground_state)
     {
-        // The fixture supplies packed integrals directly and only needs the communicator from init().
+        // Match the packed C blocks (one s auxiliary function and two AOs per atom)
+        // so the LR workspace can reproduce the ground-state distribution.
+        ground_state.abfs.resize(1);
+        ground_state.abfs[0].resize(1);
+        ground_state.abfs[0][0].resize(1);
         ground_state.mpi_comm = MPI_COMM_SELF;
         ground_state.get().set_parallel(MPI_COMM_SELF, positions, lattice, period);
     }
@@ -263,6 +267,7 @@ TEST_F(ExxLRWorkspaceTest, ComplexGpuHamiltonianAndForceMatchCpu)
 
     Atom species;
     species.na = num_atoms;
+    species.nw = 2;
     for (const PositionMap::value_type& atom : positions)
     {
         const std::array<double, 3>& tau = atom.second;
