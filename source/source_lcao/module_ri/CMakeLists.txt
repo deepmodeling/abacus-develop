@@ -39,8 +39,8 @@ if(ENABLE_LIBRI)
 
   if(BUILD_TESTING)
     if(ENABLE_MPI)
-      add_subdirectory(unittests)
       add_subdirectory(streaming)
+      add_subdirectory(unittests)
     endif()
   endif()
 

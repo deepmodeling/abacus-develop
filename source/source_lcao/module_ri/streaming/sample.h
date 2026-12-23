@@ -22,7 +22,7 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride,
     }
     else ModuleBase::YlmReal::Ylm_Real(nl*nl,1,&delta,y);
     for (int l=0; l<nl; ++l)
-        for (const auto& orbital : basis[l])
+        for (const typename Basis::value_type::value_type& orbital : basis[l])
         {
             double f = 0,df=0;
             if (r < orbital.getRcut())
@@ -30,8 +30,8 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride,
                 const double h = orbital.getDruniform();
                 const int j = r/h;
                 const double t = r/h-j;
-                const auto a = orbital.getPsiuniform()+j;
-                const auto d = orbital.getDpsiuniform()+j;
+                const double* const a = orbital.getPsiuniform()+j;
+                const double* const d = orbital.getDpsiuniform()+j;
                 f = (1-t)*(1-t)*((1+2*t)*a[0]+h*t*d[0])
                     + t*t*((3-2*t)*a[1]+h*(t-1)*d[1]);
                 df=6*t*(1-t)*(a[1]-a[0])/h+(1-t)*(1-3*t)*d[0]+t*(3*t-2)*d[1];

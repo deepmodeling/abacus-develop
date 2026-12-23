@@ -5,6 +5,43 @@ addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
+  addtest(TARGET rirs_grid SOURCES test_grid.cpp
+                                   ../../../source_base/math_lebedev_laikov.cpp)
+  addtest(TARGET rirs_becke SOURCES test_becke_response.cpp)
+  addtest(TARGET rirs_sample_rows SOURCES test_sample_rows.cpp)
+  foreach(component IN ITEMS grid becke sample_rows)
+    target_compile_options(rirs_${component} PRIVATE -UNDEBUG)
+  endforeach()
+
+  if(TARGET rirs_quadrature)
+    addtest(
+      TARGET rirs_gpu
+      LIBS CUDA::cudart CUDA::cublas CUDA::cusolver
+      SOURCES test_gpu.cpp
+      KEEP_FEATURE_DEFINITIONS __CUDA)
+    target_compile_options(rirs_gpu PRIVATE -UNDEBUG)
+
+    if(ENABLE_CUSOLVERMP AND ENABLE_CUBLASMP)
+      add_executable(rirs_fit_check test_distributed_fit.cpp
+                                    ../../../source_base/test/mpi_test_main.cpp)
+      target_link_libraries(
+        rirs_fit_check
+        PRIVATE GTest::gtest
+                "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>")
+      set_target_properties(
+        rirs_fit_check
+        PROPERTIES ABACUS_KEPT_FEATURE_DEFINITIONS __CUDA
+                   RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+      # The distributed grid supports only four or eight MPI ranks.
+      add_test(
+        NAME rirs_fit_check
+        COMMAND
+          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:rirs_fit_check> ${MPIEXEC_POSTFLAGS})
+      set_tests_properties(rirs_fit_check PROPERTIES PROCESSORS 4)
+    endif()
+  endif()
+
   # CMake 4.3 rejects imported targets that are linked directly to an
   # executable here, so forward the LibRI usage requirements through a local
   # interface target instead.

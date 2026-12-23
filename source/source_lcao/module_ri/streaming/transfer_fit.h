@@ -1,6 +1,6 @@
 #ifndef ABACUS_RIRS_TRANSFER_FIT_H
 #define ABACUS_RIRS_TRANSFER_FIT_H
-#include "benchmark.h"
+#include "kernel.h"
 #include "bloch_grid.h"
 
 namespace rirs

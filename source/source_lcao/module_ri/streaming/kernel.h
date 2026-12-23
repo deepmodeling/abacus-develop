@@ -1,5 +1,5 @@
-#ifndef ABACUS_RIRS_BENCHMARK_H
-#define ABACUS_RIRS_BENCHMARK_H
+#ifndef ABACUS_RIRS_KERNEL_H
+#define ABACUS_RIRS_KERNEL_H
 #include "fine.h"
 #include "fourier.h"
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
@@ -59,6 +59,11 @@ struct Kernel
     int metric_width=0;
 };
 
+inline void require_atoms(int nat)
+{
+    if (nat<=0) throw std::invalid_argument("RI-RS requires at least one atom");
+}
+
 template<class CV, class Cell, class Orbitals>
 void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cutoff,
              MPI_Comm comm, Kernel& k)
@@ -67,10 +72,10 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     const int rank=world.rank();
     const int size=world.size();
     const int nat=cell.nat;
+    require_atoms(nat);
     const char* density=std::getenv("RIRS_ALPHA");
     const bool blocked=std::getenv("RIRS_DISTRIBUTED");
-    if (!density || (nat!=40 && nat!=135 && !(blocked && (nat==320 || nat==500))))
-        throw std::invalid_argument("expected Gamma BTO with RIRS_ALPHA and distributed fitting for 320/500 atoms");
+    if (!density) throw std::invalid_argument("RI-RS requires RIRS_ALPHA");
     if (blocked && k.strain)
         throw std::invalid_argument("RIRS_DISTRIBUTED does not implement stress");
 #if !defined(__CUBLASMP) || !defined(__CUSOLVERMP)

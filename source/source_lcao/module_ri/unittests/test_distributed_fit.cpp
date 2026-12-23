@@ -1,4 +1,4 @@
-#include "../distributed_fit.h"
+#include "source_lcao/module_ri/streaming/distributed_fit.h"
 #include <cmath>
 #include <cstdio>
 #include <gtest/gtest.h>

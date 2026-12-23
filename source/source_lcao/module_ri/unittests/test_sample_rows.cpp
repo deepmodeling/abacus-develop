@@ -1,4 +1,4 @@
-#include "../sample_rows.h"
+#include "source_lcao/module_ri/streaming/sample_rows.h"
 #include <cassert>
 #include <numeric>
 

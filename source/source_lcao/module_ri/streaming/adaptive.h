@@ -1,6 +1,6 @@
 #ifndef ABACUS_RIRS_ADAPTIVE_H
 #define ABACUS_RIRS_ADAPTIVE_H
-#include "benchmark.h"
+#include "kernel.h"
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 #include "distributed_fit.h"
 #endif

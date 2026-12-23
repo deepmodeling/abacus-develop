@@ -1,5 +1,5 @@
-#include "becke_response.h"
-#include "sample.h"
+#include "source_lcao/module_ri/streaming/becke_response.h"
+#include "source_lcao/module_ri/streaming/sample.h"
 #include <cassert>
 #include <cmath>
 

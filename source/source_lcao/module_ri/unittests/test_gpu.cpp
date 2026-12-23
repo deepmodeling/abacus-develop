@@ -1,4 +1,4 @@
-#include "sphere_fit.h"
+#include "source_lcao/module_ri/streaming/sphere_fit.h"
 #include <cassert>
 #include <cmath>
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -54,7 +55,7 @@ Points select(const Points& images, size_t atom, const Points& points, size_t co
 {
     const Point a = images.at(atom);
     double nearest = std::numeric_limits<double>::infinity();
-    for (const auto& b : images)
+    for (const Point& b : images)
         if ((a-b).norm2() > 0) nearest = std::min(nearest, (a-b).norm());
     std::vector<size_t> cluster;
     for (size_t i = 0; i < images.size(); ++i)
@@ -63,7 +64,7 @@ Points select(const Points& images, size_t atom, const Points& points, size_t co
     std::vector<Row> phi;
     std::vector<bool> owned;
     Row residual;
-    for (const auto& p : points)
+    for (const Point& p : points)
     {
         owned.push_back(owns_point(images,atom,p));
         phi.push_back(evaluate(p, cluster));
@@ -78,7 +79,7 @@ Points select(const Points& images, size_t atom, const Points& points, size_t co
     Points result;
     std::vector<Row> columns;
     Row distance(points.size(), std::numeric_limits<double>::infinity());
-    auto take = [&](size_t k) {
+    const std::function<void(size_t)> take = [&](size_t k) {
         result.push_back(points[k]);
         owned[k] = false;
         for (size_t i = 0; i < points.size(); ++i)
@@ -96,7 +97,7 @@ Points select(const Points& images, size_t atom, const Points& points, size_t co
         {
             double dot = std::inner_product(phi[i].begin(), phi[i].end(), phi[k].begin(), 0.);
             double v = dot*dot;
-            for (const auto& prev : columns) v -= prev[i]*prev[k];
+            for (const Row& prev : columns) v -= prev[i]*prev[k];
             col[i] = v / scale;
             residual[i] -= col[i]*col[i];
         }

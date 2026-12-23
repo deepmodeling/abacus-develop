@@ -21,13 +21,14 @@ bool enabled(const Input& input,size_t kernels)
 
 inline bool use_gamma(const K_Vectors& kv,bool real,int nat)
 {
+    require_atoms(nat);
     const CellIndex period=RI_Util::get_Born_vonKarmen_period(kv);
     const CellIndex one={1,1,1};
     const bool distributed=std::getenv("RIRS_DISTRIBUTED");
     const bool gamma=real && period==one && kv.kvec_d.front().norm()<1.e-12;
     if (!gamma && (distributed || std::getenv("RIRS_MIX_OPERATOR")))
         throw std::invalid_argument("distributed fitting and operator mixing require real Gamma RI-RS");
-    return gamma && (nat==40 || nat==135 || distributed);
+    return gamma;
 }
 
 template<class Input>
