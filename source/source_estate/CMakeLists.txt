@@ -8,10 +8,6 @@ list(
   elecstate_exx.cpp
   elecstate_print.cpp
   elecstate_tools.cpp
-  elecstate_pw.cpp
-  uspp_density.cpp
-  elecstate_pw_sdft.cpp
-  elecstate_pw_cal_tau.cpp
   makov_payne.cpp
   charge_moments.cpp
   pcc_0d.cpp
@@ -91,6 +87,11 @@ if(ENABLE_LCAO)
     module_dm/dm_from_psi.cpp
     module_dm/edm_tddft.cpp
     module_dm/edm_tddft_lapack.cpp)
+endif()
+
+if(ENABLE_MLALGO)
+  list(APPEND objects module_ml/ml_base.cpp module_ml/ml_base_pot.cpp
+       module_ml/nn_of.cpp)
 endif()
 
 add_library(elecstate OBJECT ${objects})

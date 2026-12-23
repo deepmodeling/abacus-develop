@@ -37,52 +37,32 @@ void DeePKS_domain::cal_f_delta(const UnitCell& ucell,
     f_delta.zero_out();
 
     const int lmaxd = orb.get_lmax_d();
-    const double Rcut_Alpha = orb.Alpha[0].getRcut();
 
 #pragma omp parallel
 {
     ModuleBase::matrix f_delta_local(f_delta.nr, f_delta.nc);
     ModuleBase::matrix svnl_dalpha_local(svnl_dalpha.nr, svnl_dalpha.nc);
+    AdjacentAtomInfo adjs;
+    std::vector<int> atoms;
 #pragma omp for schedule(dynamic)
     for (int iat = 0; iat < ucell.nat; iat++)
     {
         const int T0 = ucell.iat2it[iat];
         const int I0 = ucell.iat2ia[iat];
-        Atom* atom0 = &ucell.atoms[T0];
-        const ModuleBase::Vector3<double> tau0 = atom0->tau[I0];
-        AdjacentAtomInfo adjs;
-        GridD.Find_atom(ucell, atom0->tau[I0], T0, I0, &adjs);
+        const ModuleBase::Vector3<double> &tau0 = ucell.get_tau(iat);
+        const std::vector<int> adjacent = get_adjacent_atoms(ucell, GridD, orb, iat, adjs, atoms);
 
-        for (int ad1 = 0; ad1 < adjs.adj_num + 1; ++ad1)
+        for (const int ad1 : adjacent)
         {
-            const int T1 = adjs.ntype[ad1];
-            const int I1 = adjs.natom[ad1];
-            const int ibt1 = ucell.itia2iat(T1, I1);
-            const ModuleBase::Vector3<double> tau1 = adjs.adjacent_tau[ad1];
-            const Atom* atom1 = &ucell.atoms[T1];
-            const int nw1_tot = atom1->nw * PARAM.globalv.npol;
-            const double Rcut_AO1 = orb.Phi[T1].getRcut();
+            const int ibt1 = atoms[ad1];
+            const ModuleBase::Vector3<double> &tau1 = adjs.adjacent_tau[ad1];
+            const ModuleBase::Vector3<int> &dR1 = adjs.box[ad1];
 
-            ModuleBase::Vector3<int> dR1(adjs.box[ad1].x, adjs.box[ad1].y, adjs.box[ad1].z);
-
-            for (int ad2 = 0; ad2 < adjs.adj_num + 1; ad2++)
+            for (const int ad2 : adjacent)
             {
-                const int T2 = adjs.ntype[ad2];
-                const int I2 = adjs.natom[ad2];
-                const int ibt2 = ucell.itia2iat(T2, I2);
-                const ModuleBase::Vector3<double> tau2 = adjs.adjacent_tau[ad2];
-                const Atom* atom2 = &ucell.atoms[T2];
-                const int nw2_tot = atom2->nw * PARAM.globalv.npol;
-                ModuleBase::Vector3<int> dR2(adjs.box[ad2].x, adjs.box[ad2].y, adjs.box[ad2].z);
-
-                const double Rcut_AO2 = orb.Phi[T2].getRcut();
-                const double dist1 = (tau1 - tau0).norm() * ucell.lat0;
-                const double dist2 = (tau2 - tau0).norm() * ucell.lat0;
-
-                if (dist1 > Rcut_Alpha + Rcut_AO1 || dist2 > Rcut_Alpha + Rcut_AO2)
-                {
-                    continue;
-                }
+                const int ibt2 = atoms[ad2];
+                const ModuleBase::Vector3<double> &tau2 = adjs.adjacent_tau[ad2];
+                const ModuleBase::Vector3<int> &dR2 = adjs.box[ad2];
 
                 double r1[3]{};
                 double r2[3]{};
@@ -109,9 +89,9 @@ void DeePKS_domain::cal_f_delta(const UnitCell& ucell,
                 int dRz = 0;
                 if (std::is_same<TK, std::complex<double>>::value) // for multi-k
                 {
-                    dRx = dR1.x - dR2.x;
-                    dRy = dR1.y - dR2.y;
-                    dRz = dR1.z - dR2.z;
+                    dRx = dR2.x - dR1.x;
+                    dRy = dR2.y - dR1.y;
+                    dRz = dR2.z - dR1.z;
                 }
                 ModuleBase::Vector3<double> dR(dRx, dRy, dRz);
                 const double* dm_current = dmr->find_matrix(ibt1, ibt2, dR.x, dR.y, dR.z)->get_pointer();

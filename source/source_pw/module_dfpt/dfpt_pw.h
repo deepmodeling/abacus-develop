@@ -22,7 +22,7 @@ class PW_Basis_K;
 namespace ModuleDFPT
 {
 class DFPT_PW_Data;
-}
+} // namespace ModuleDFPT
 
 namespace ModuleDFPT
 {
@@ -36,6 +36,9 @@ class XC_First_Order;
 /// each field.
 struct DFPT_PW_InitContext
 {
+    /// Sampling metadata from the actual GS reduction, not a response switch.
+    /// No default member initializer: retain C++11 aggregate initialization.
+    bool gs_time_reversal_reduced;
     UnitCell *ucell;
     const psi::Psi<std::complex<double>> *psi;
     ModulePW::PW_Basis *pw_rho;
@@ -58,6 +61,9 @@ struct DFPT_PW_InitContext
     /// the nlcc diagonal 2n+1 term (QE dynmatcc). Null disables that term.
     /// No default member initializer: C++11 aggregate rules require it.
     const std::vector<double> *vxc_r;
+    /// Full uniform mesh before GS IBZ reduction, in Cartesian 2pi/lat0
+    /// units. Null retains the existing guarded behavior.
+    const std::vector<ModuleBase::Vector3<double>> *full_kmesh_cartesian;
 };
 
 /**
@@ -68,7 +74,7 @@ struct DFPT_PW_InitContext
  * first-order XC kernel contract; run() then drives, per irreducible q, the
  * per-displacement self-consistent Sternheimer cycle
  *   build_dv (bare external)
- *   -> [ dv_sc = v_hartree_q(drho_in) + xc_->apply(drho_in)
+ *   -> [ dv_sc = v_hartree_q(drho_in) + delta V_xc(drho_in)
  *        -> Sternheimer solve of (H(k+q) - eps_n) P_c dpsi = -P_c (dV_ext
  *           + dV_sc)|psi_n> with the k+q occupied states as the projector
  *        -> compute_drho -> mix_drho ]*
@@ -109,7 +115,7 @@ class DFPT_PW
         int myrank)
     {
         const DFPT_PW_InitContext ctx{
-            &ucell, &psi, pw_rho, pw_wfc, sf, &veff_r, &wg, &eig, xc, nelec, ecutwfc, dftu, myrank, nullptr};
+            false, &ucell, &psi, pw_rho, pw_wfc, sf, &veff_r, &wg, &eig, xc, nelec, ecutwfc, dftu, myrank, nullptr};
         init(ctx);
     }
 
@@ -118,7 +124,24 @@ class DFPT_PW
     /// budget. Semantics are identical to the overload above.
     void init(const DFPT_PW_InitContext &ctx);
 
+    /// A failed response must never reach a consumer. The residual is
+    /// meaningful only for a successful solve, not for a validation step.
+    struct ResponseResult
+    {
+        bool ok;
+        double residual;
+        std::string message;
+
+        static ResponseResult success() { return {true, 0.0, {}}; }
+        static ResponseResult failure(const std::string &reason) { return {false, 0.0, reason}; }
+    };
+
+    /// The production driver handles failures before publishing any files.
+    ResponseResult run_report();
+    /// Existing callers without an output session still stop on failure.
     void run();
+    /// Check the response sources, spectra, matrices and requested polar products.
+    ResponseResult verify_response_qualification() const;
 
     /// DFT+U reservation accessors (U0): with_u() reports whether a DFT+U
     /// provider is wired (dft_plus_u enabled upstream); u_active() further
@@ -206,6 +229,7 @@ class DFPT_PW
     int get_myrank() const;
 
   private:
+    friend class DFPTResponseTest;
     std::unique_ptr<Impl> pimpl_;
 };
 

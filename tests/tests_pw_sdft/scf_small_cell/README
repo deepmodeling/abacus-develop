@@ -1,0 +1,3 @@
+SDFT SCF on a very small 4-atom deuterium cell with `ecutwfc=500` and 96 stochastic orbitals (4 MPI ranks).
+System D; calculation=scf, esolver_type=sdft, basis_type=pw, symmetry=1, ecutwfc=500, ks_solver=cg, nbands=0, nbands_sto=96, nche_sto=50, method_sto=2, smearing_sigma=25.33454852, cal_stress=1.
+Files - refs: result.ref.

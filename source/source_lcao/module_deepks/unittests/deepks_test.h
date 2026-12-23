@@ -23,6 +23,19 @@
 namespace Test_Deepks
 {
 extern Grid_Driver GridD;
+
+class ScopedLayout
+{
+  public:
+    ScopedLayout(const std::string& solver, int nlocal);
+    ~ScopedLayout();
+    ScopedLayout(const ScopedLayout&) = delete;
+    ScopedLayout& operator=(const ScopedLayout&) = delete;
+
+  private:
+    std::string solver_;
+    int nlocal_;
+};
 }
 
 template <typename T>
@@ -99,8 +112,11 @@ class test_deepks
     void prepare_pdm();
     void prepare_descriptor(std::vector<torch::Tensor> &descriptor);
     void prepare_edelta(std::vector<torch::Tensor> &descriptor);
-    void prepare_gdmx(torch::Tensor &gdmx);
-    void prepare_gdmepsl(torch::Tensor &gdmepsl);
+    void prepare_pdm_gradients(
+        bool force,
+        bool stress,
+        torch::Tensor &gdmx,
+        torch::Tensor &gdmepsl);
 
     // checking
     void check_phialpha();
@@ -110,9 +126,6 @@ class test_deepks
 
     void check_pdm();
     void check_descriptor(std::vector<torch::Tensor> &descriptor);
-
-    void check_gdmx(torch::Tensor &gdmx);
-    void check_gdmepsl(torch::Tensor &gdmepsl);
 
     void check_gvx(torch::Tensor &gdmx);
     void check_gvepsl(torch::Tensor &gdmepsl);

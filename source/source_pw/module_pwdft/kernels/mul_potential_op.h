@@ -1,35 +1,34 @@
 #ifndef MUL_POTENTIAL_OP_H
 #define MUL_POTENTIAL_OP_H
-#include "source_base/macros.h"
+
+#include "source_base/module_device/types.h"
 
 namespace hamilt
 {
-
+//! Multiply each pair density by the same real kernel on the local reciprocal grid.
 template <typename T, typename Device>
-struct mul_potential_op
+class mul_potential_op
 {
-    //     int npw = rhopw_dev->npw;
-    //     int nks = wfcpw->nks;
-    //     int nk_fac = PARAM.inp.nspin == 2 ? 2 : 1;
-    //     int nk = nks / nk_fac;
-    //
-    // #ifdef _OPENMP
-    // #pragma omp parallel for schedule(static)
-    // #endif
-    //     for (int ig = 0; ig < npw; ig++)
-    //     {
-    //         int ig_kq = ik * nks * npw + iq * npw + ig;
-    //         density_recip[ig] *= pot[ig_kq];
-    //     }
-    using FPTYPE = typename GetTypeReal<T>::type;
+  public:
     void operator()(
-        const FPTYPE *pot,
-        T *density_recip,
-        int npw,
-        int nks,
-        int ik,
-        int iq);
+        const int count,
+        const int size,
+        const typename T::value_type *pot,
+        T *rho) const;
 };
+
+#if defined(__CUDA) || defined(__ROCM)
+template <typename T>
+class mul_potential_op<T, base_device::DEVICE_GPU>
+{
+  public:
+    void operator()(
+        const int count,
+        const int size,
+        const typename T::value_type *pot,
+        T *rho) const;
+};
+#endif
 
 } // namespace hamilt
 

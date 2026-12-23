@@ -2,8 +2,12 @@
 
 #include "evolve_psi.h"
 #include "source_base/parallel_blkcyc.h"
-#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#ifdef __CUBLASMP
+#include "source_base/module_device/device.h"
+#include "source_base/module_device/device_check.h"
+#include "source_hsolver/kernels/cusolvermp_context.h"
+#endif
 
 namespace module_rt
 {
@@ -46,10 +50,32 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     const int print_matrix = 0;
 
     // Multi-GPU support
-    CublasMpResources cublas_res;
+    CublasMpResources local_resources;
+    CublasMpResources* resources = &local_resources;
 #ifdef __CUBLASMP
-    init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, matrix_layout.desc());
+    hsolver::release_cusolvermp_contexts();
+    const bool use_cublasmp = use_tensor && !use_lapack;
+    hsolver::CublasmpContext* context = hsolver::cublasmp_context();
+    const bool reuse = use_cublasmp && context;
+    if (context && !reuse)
+    {
+        context->release();
+    }
+    if (use_cublasmp)
+    {
+        const int device = base_device::DeviceContext::instance().get_device_id();
+        const int* desc = matrix_layout.desc();
+        if (reuse)
+        {
+            resources = &context->acquire(device, desc, ofs_running);
+        }
+        else
+        {
+            init_cublasmp_resources(local_resources, device, desc, ofs_running);
+        }
+    }
 #endif
+    CublasMpResources& cublas_res = *resources;
 
     for (int ik = 0; ik < nks; ik++)
     {
@@ -248,7 +274,17 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     } // end k
 
 #ifdef __CUBLASMP
-    finalize_cublasmp_resources(cublas_res);
+    if (use_cublasmp)
+    {
+        if (reuse)
+        {
+            CHECK_CUDA(cudaStreamSynchronize(cublas_res.stream));
+        }
+        else
+        {
+            finalize_cublasmp_resources(local_resources);
+        }
+    }
 #endif
 
     ModuleBase::timer::end("Evolve_elec", "solve_psi");

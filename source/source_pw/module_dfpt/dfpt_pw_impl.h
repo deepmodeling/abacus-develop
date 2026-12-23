@@ -9,6 +9,7 @@
 #include "dfpt_pw.h"
 #include "dfpt_pw_data.h"
 #include "dfpt_q0.h"
+#include "dfpt_response_mesh.h"
 #include "dfpt_rho.h"
 #include "dfpt_stern.h"
 #include "dfpt_symm.h"
@@ -52,29 +53,29 @@ class DFPT_PW::Impl
     /// (nscf path: the k+q states come from a block-Davidson
     /// diagonalization of the full H(k+q) on the k+q ball, QE run_nscf
     /// alignment)
-    void build_occ_kq(int q_idx);
+    ResponseResult build_occ_kq(int q_idx);
 
     /// one self-consistent Sternheimer cycle for the displacement
     /// (iat, idir) at q; returns the achieved density residual (zero
     /// when unwired)
-    double solve_displacement(int q_idx, int iat, int idir);
+    ResponseResult solve_displacement(int q_idx, int iat, int idir);
 
     /// Same, with an optional seed for the screening potential (the
     /// symmetry-reduced response path restarts each displacement from
     /// the projected orbit-averaged potential of the previous outer
     /// pass; the default empty seed keeps the zero start, so the nosym
     /// path is bit-identical).
-    double solve_displacement(
+    ResponseResult solve_displacement(
         int q_idx,
         int iat,
         int idir,
         const std::vector<std::complex<double>> &v_sc_seed);
 
     /// position legs Y^a_{k,v} = P_c x_a|psi_{k,v}> of the q = 0 mesh
-    void solve_pos_resp(int q_idx);
+    ResponseResult solve_pos_resp(int q_idx);
 
     /// E-field SCF response dpsi^E,a of the q = 0 mesh
-    void solve_efield_resp(int q_idx);
+    ResponseResult solve_efield_resp(int q_idx);
 
     /// per-iteration assembly of the screened response potential
     /// v_sc^q = v_Hartree(drho_in) + xc(drho_in) on the shared grid;
@@ -88,6 +89,7 @@ class DFPT_PW::Impl
 
   private:
     friend class DFPT_PW;
+    friend class DFPTResponseTest;
 
     // ----- initialisation helpers (dfpt_pw_init.cpp) -----
     void setup_q_list(UnitCell &ucell);
@@ -104,19 +106,29 @@ class DFPT_PW::Impl
     int occupied_band_count(int ik) const;
 
     // ----- run() dispatch helpers (dfpt_pw_run.cpp) -----
-    void run_q0_pre(int q_idx);
-    double run_displacement_irrep_pass(int q_idx, int irrep);
+    ResponseResult run_q(int q_idx, const QResponsePlan *kq_orbits);
+    ResponseResult run_q0_pre(int q_idx);
+    ResponseResult run_displacement_irrep_pass(int q_idx, int irrep, const QResponsePlan *kq_orbits);
+    QResponsePlan make_response_plan(int q_idx) const;
+    ResponseResult run_non_gamma(int q_idx);
+    void bind_response_basis(ModulePW::PW_Basis_K *basis);
+    ResponseResult build_response_states(
+        int q_idx,
+        const QResponsePlan &kq_orbits,
+        int nbands,
+        int nocc,
+        const std::vector<int> &plane_wave_counts);
 
     /// lazily built on the first symmetry-reduced displacement pass:
     /// the mode-image table of the crystal operations and the FFT-grid
     /// to G-list map the joint projection consumes
     bool init_orbit_projection();
 
-    // Joint Gamma SCF with projected densities and one common history;
-    // the mode family is explicit and never changes max_iter_.
-    double solve_response_orbit(int q_idx, bool electric_field);
+    // A null kq_orbits keeps the Gamma path. Finite q uses the same
+    // k-pair representatives and projector throughout the joint SCF.
+    ResponseResult solve_response_orbit(int q_idx, bool electric_field, const QResponsePlan *kq_orbits);
     void prepare_orbit_mode(int q_idx, int mode, bool electric_field);
-    void solve_orbit_mode(
+    ResponseResult solve_orbit_mode(
         int q_idx,
         int mode,
         bool electric_field,
@@ -133,10 +145,26 @@ class DFPT_PW::Impl
     /// dielec/symmatrix parity). No-op under nosym: the raw tensors stay
     /// visible as the audit channel for cross-code comparisons.
     void symmetrize_q0_tensors();
-    void run_assemble(int q_idx);
+    void run_assemble(int q_idx, const QResponsePlan *kq_orbits);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
-    double sternheimer_per_band(
+    ResponseResult require_q_converged(int q_idx) const;
+    ResponseResult require_projector(int q_idx, int ik) const;
+    std::string response_context(
+        const char *stage,
+        int ik,
+        int ib,
+        int direction) const;
+    ResponseResult solve_linear_response(
+        const char *stage,
+        int ik,
+        int ib,
+        int direction,
+        int lin_max,
+        double lin_thr,
+        const std::vector<std::complex<double>> &rhs,
+        std::vector<std::complex<double>> &solution);
+    ResponseResult sternheimer_per_band(
         int ik,
         int ib,
         const std::vector<std::vector<std::complex<double>>> &dv_sc,
@@ -165,14 +193,14 @@ class DFPT_PW::Impl
         int nbands,
         const std::vector<ModuleBase::Vector3<double>> &gk,
         std::vector<std::vector<std::complex<double>>> &vel);
-    void pos_per_band_solve(
+    ResponseResult pos_per_band_solve(
         int ik,
         int a,
         int nbands,
         int lin_max,
         double lin_thr,
         std::vector<std::vector<std::vector<std::complex<double>>>> &yvec);
-    void efield_per_band_solve(
+    ResponseResult efield_per_band_solve(
         int ik,
         int a,
         int nbands,
@@ -199,9 +227,12 @@ class DFPT_PW::Impl
     std::unique_ptr<DFPT_HamiltShift> hamilt_;
 
     psi::Psi<std::complex<double>> gs_psi_;
+    /// Set once per init from GS sampling; only Gamma bilinear completion reads it.
+    bool gs_time_reversal_reduced_ = false;
     UnitCell *ucell_ = nullptr;
     ModulePW::PW_Basis *pw_rho_ = nullptr;
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;
+    std::vector<ModuleBase::Vector3<double>> full_kmesh_fractional_;
     Structure_Factor *sf_ = nullptr;
     std::vector<double> veff_r_;
     /// ground-state XC potential (valence + core input), copied from the

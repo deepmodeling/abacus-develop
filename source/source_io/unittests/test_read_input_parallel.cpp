@@ -35,8 +35,10 @@ class InputParaTest : public testing::Test
 // #ifdef __MPI
 TEST_F(InputParaTest, ParaRead)
 {
-    ModuleIO::ReadInput readinput(GlobalV::MY_RANK);
+    const MPICommGroup world(MPI_COMM_WORLD);
+    ModuleIO::ReadInput readinput(world.grank);
     Parameter param;
+    param.set_pal_param(world.grank, world.gsize, 1);
     readinput.read_parameters(param, "./support/INPUT");
     EXPECT_EQ(param.inp.suffix, "autotest");
     EXPECT_EQ(param.inp.stru_file, "./support/STRU");
@@ -152,7 +154,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.ndx, 0);
     EXPECT_EQ(param.inp.ndy, 0);
     EXPECT_EQ(param.inp.ndz, 0);
-    EXPECT_EQ(param.inp.diago_proc, GlobalV::NPROC);
+    EXPECT_EQ(param.inp.diago_proc, world.gsize);
     EXPECT_EQ(param.inp.pw_diag_nmax, 50);
     EXPECT_EQ(param.inp.diago_cg_prec, 1);
     EXPECT_EQ(param.inp.pw_diag_ndim, 4);
@@ -175,7 +177,8 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_NEAR(param.inp.scf_ene_thr, 1.0e-6, 1.0e-15);
     EXPECT_EQ(param.inp.scf_nmax, 50);
     EXPECT_EQ(param.inp.relax_nmax, 1);
-    EXPECT_EQ(param.inp.out_stru, 0);
+    EXPECT_EQ(param.inp.out_stru[0], 0);
+    EXPECT_EQ(param.inp.out_stru[1], 1);
     EXPECT_EQ(param.inp.smearing_method, "gauss");
     EXPECT_DOUBLE_EQ(param.inp.smearing_sigma, 0.002);
     EXPECT_EQ(param.inp.mixing_mode, "broyden");
@@ -367,7 +370,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_FALSE(param.inp.dft_plus_dmft);
     EXPECT_FALSE(param.inp.rpa);
     EXPECT_FALSE(param.inp.rpa_out_vel);
-    EXPECT_EQ(param.inp.rpa_outdir, "OUT.librpa/");
+    EXPECT_EQ(param.inp.rpa_outdir, "OUT." + param.inp.suffix + "/librpa/");
     EXPECT_EQ(param.inp.imp_sol, 0);
     EXPECT_DOUBLE_EQ(param.inp.eb_k, 80.0);
     EXPECT_DOUBLE_EQ(param.inp.tau, 1.0798 * 1e-5);
@@ -702,14 +705,14 @@ TEST_F(InputParaTest, ParaReadPlumed)
 
 TEST_F(InputParaTest, DiagoProc)
 {
-    int rank = 0;
-    int nproc = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &nproc);
+    const MPICommGroup world(MPI_COMM_WORLD);
+    const int rank = world.grank;
+    const int nproc = world.gsize;
 
     ModuleIO::ReadInput readinput(rank);
     readinput.check_ntype_flag = false;
     Parameter full_param;
+    full_param.set_pal_param(rank, nproc, 1);
     readinput.read_parameters(full_param, "./support/INPUT.diago_proc_full");
     EXPECT_EQ(full_param.inp.diago_proc, nproc);
 
@@ -718,6 +721,7 @@ TEST_F(InputParaTest, DiagoProc)
         ModuleIO::ReadInput subset_readinput(rank);
         subset_readinput.check_ntype_flag = false;
         Parameter subset_param;
+        subset_param.set_pal_param(rank, nproc, 1);
         subset_readinput.read_parameters(subset_param, "./support/INPUT.diago_proc_subset");
         EXPECT_EQ(subset_param.inp.diago_proc, 2);
     }

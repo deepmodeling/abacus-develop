@@ -9,6 +9,7 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_pw/module_stodft/sto_dos.h"
+#include "source_pw/module_stodft/sto_wfc_output.h"
 #include "source_pw/module_stodft/sto_elecond.h"
 #include "source_pw/module_stodft/sto_forces.h"
 #include "source_pw/module_stodft/sto_hsolver_pw.h"
@@ -126,6 +127,23 @@ void ESolver_SDFT_PW<T, Device>::iter_finish(
         this->pelec->set_spin_constrain_energy(escon);
     }
     ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
+
+    // SDFT/MDFT dumps the orbitals once per selected ionic step, after the
+    // last electronic iteration. No electronic-step block enters the name.
+    const int output_frequency = this->inp_->out_freq_ion;
+    const bool selected_step = (output_frequency == 0) || (istep % output_frequency == 0);
+    const bool last_elec_iter = (iter == this->inp_->scf_nmax || conv_esolver);
+    if (selected_step && last_elec_iter
+        && (this->inp_->out_wfc_pw == 1 || this->inp_->out_wfc_pw == 2))
+    {
+        const int istep_in = (output_frequency > 0) ? istep : -1;
+        const ModuleIO::OutputContext output{PARAM.globalv.global_psi_dir,
+                                             GlobalV::ofs_running, GlobalV::MY_RANK,
+                                             GlobalV::MY_POOL, GlobalV::MY_BNDGROUP};
+        const psi::Psi<T, Device>* ks = this->stp.template get_psi_t<T, Device>();
+        ModuleIO::write_sto_wfc(output, *this->inp_, this->kv, *this->pw_wfc, *ks, this->stowf,
+                                istep_in, istep);
+    }
 }
 
 template <typename T, typename Device>

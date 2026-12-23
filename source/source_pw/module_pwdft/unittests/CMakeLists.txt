@@ -123,6 +123,13 @@ addtest(
   SOURCES test_pw_hybrid_source.cpp ../pw_hybrid_source.cpp)
 
 addtest(
+  TARGET MODULE_PW_nonlocal_maths
+  LIBS parameter base device planewave
+  SOURCES test_nonlocal_maths.cpp ../nonlocal_maths.cpp)
+set_tests_properties(MODULE_PW_nonlocal_maths PROPERTIES ENVIRONMENT
+                                                         "OMP_NUM_THREADS=1")
+
+addtest(
   TARGET MODULE_PW_op_pw_meta
   LIBS parameter base device planewave_serial
   SOURCES test_op_pw_meta.cpp ../op_pw_meta.cpp ../op_pw.cpp
@@ -134,3 +141,72 @@ target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
 if(TARGET MODULE_ESTATE_mixing_driver)
   target_sources(MODULE_ESTATE_mixing_driver PRIVATE test_setup_dftu_pw.cpp)
 endif()
+addtest(
+  TARGET MODULE_PW_op_pw_exx
+  KEEP_FEATURE_DEFINITIONS __CUDA __ROCM
+  LIBS parameter
+       base
+       device
+       planewave
+       cell_info
+       symmetry
+       container
+  SOURCES test_op_pw_exx.cpp
+          test_op_pw_exx_ace.cpp
+          ../op_pw_exx.cpp
+          ../op_pw_exx_ace.cpp
+          ../op_pw_exx_fft.cpp
+          ../op_pw_exx_pot.cpp
+          ../exx_slab.cpp
+          ../op_pw.cpp
+          ../kernels/exx_batch_op.cpp
+          ../../../source_hamilt/operator.cpp
+          ../../../source_psi/psi.cpp
+          ../../../source_cell/klist.cpp
+          ../../../source_cell/klist_io.cpp
+          ../../../source_cell/magnetism.cpp
+          ../../../source_cell/parallel_kpoints.cpp
+          ../../../source_cell/reciprocal_grid.cpp)
+if(ENABLE_FLOAT_FFTW)
+  target_sources(MODULE_PW_op_pw_exx PRIVATE ../kernels/exx_batch_op_float.cpp)
+else()
+  target_sources(MODULE_PW_op_pw_exx
+                 PRIVATE ../kernels/exx_batch_op_float_stub.cpp)
+endif()
+set_tests_properties(MODULE_PW_op_pw_exx PROPERTIES ENVIRONMENT
+                                                    "OMP_NUM_THREADS=1")
+
+addtest(
+  TARGET MODULE_PW_stress_exx
+  KEEP_FEATURE_DEFINITIONS __CUDA __ROCM
+  LIBS parameter
+       base
+       device
+       planewave
+       cell_info
+       symmetry
+       container
+  SOURCES test_stress_exx.cpp
+          ../stress_exx.cpp
+          ../op_pw_exx.cpp
+          ../op_pw_exx_ace.cpp
+          ../op_pw_exx_fft.cpp
+          ../op_pw_exx_pot.cpp
+          ../exx_slab.cpp
+          ../op_pw.cpp
+          ../kernels/exx_batch_op.cpp
+          ../../../source_hamilt/operator.cpp
+          ../../../source_psi/psi.cpp
+          ../../../source_cell/klist.cpp
+          ../../../source_cell/klist_io.cpp
+          ../../../source_cell/magnetism.cpp
+          ../../../source_cell/parallel_kpoints.cpp
+          ../../../source_cell/reciprocal_grid.cpp)
+if(ENABLE_FLOAT_FFTW)
+  target_sources(MODULE_PW_stress_exx PRIVATE ../kernels/exx_batch_op_float.cpp)
+else()
+  target_sources(MODULE_PW_stress_exx
+                 PRIVATE ../kernels/exx_batch_op_float_stub.cpp)
+endif()
+set_tests_properties(MODULE_PW_stress_exx PROPERTIES ENVIRONMENT
+                                                     "OMP_NUM_THREADS=1")

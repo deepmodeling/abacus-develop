@@ -5,6 +5,7 @@ set(SOURCES
     dfpt_pw_init.cpp
     dfpt_pw_run.cpp
     dfpt_pw_orbit.cpp
+    dfpt_pw_mesh.cpp
     dfpt_pw_solve.cpp
     dfpt_pw_q0.cpp
     dfpt_pw_data.cpp
@@ -13,8 +14,13 @@ set(SOURCES
     dfpt_pert.cpp
     dfpt_pert_vkb.cpp
     dfpt_pert_nl.cpp
+    dfpt_run_session.cpp
     dfpt_stern.cpp
     dfpt_symm.cpp
+    dfpt_symm_modes.cpp
+    dfpt_symm_rotate.cpp
+    dfpt_symm_q.cpp
+    dfpt_response_mesh.cpp
     dfpt_validation.cpp
     dfpt_nscf.cpp
     dfpt_rho.cpp
@@ -34,8 +40,12 @@ set(HEADERS
     dfpt_pw_data.h
     dfpt_kq_basis.h
     dfpt_pert.h
+    dfpt_convergence.h
+    dfpt_run_session.h
     dfpt_stern.h
     dfpt_nscf.h
+    dfpt_symm_q.h
+    dfpt_response_mesh.h
     dfpt_rho.h
     dfpt_phon.h
     dfpt_q0.h
@@ -54,15 +64,16 @@ if(ENABLE_LIBXC)
   target_link_libraries(${MODULE_NAME} PUBLIC Libxc::xc)
 endif()
 
+# ground-state extraction helpers (veff, XC guard, nlcc vxc); the non-libxc
+# build_xc_first_order path returns null (the ESolver layer constructs the
+# FDM kernel), so this file is always compiled
+target_sources(${MODULE_NAME} PRIVATE dfpt_gs_extract.cpp)
+
 target_include_directories(${MODULE_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(${MODULE_NAME} PUBLIC base cell psi elecstate
                                             module_pwdft)
 
 if(BUILD_TESTING)
-  if(ENABLE_MPI)
-    # All targets (serial and MPI) live in unittests/; the serial ones are
-    # built inside ENABLE_MPI so the shared prebuilt test libs stay available
-    add_subdirectory(unittests)
-  endif()
+  add_subdirectory(unittests)
 endif()

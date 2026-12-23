@@ -14,6 +14,7 @@ reviews:
         Apply the ABACUS agent governance rules before general style feedback.
         Focus on newly introduced GlobalV/GlobalC/PARAM dependencies, default
         parameters in headers, `auto` type deduction in C++ declarations,
+        oversized `.cpp`/`.h`/`.hpp`/`.cu` files exceeding 500 lines,
         module placement, CMakeLists.txt linkage, C++11 compatibility, and
         focused tests for behavior changes.
         During the legacy global-state migration period, treat a net increase in

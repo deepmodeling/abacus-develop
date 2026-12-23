@@ -318,22 +318,41 @@ void bcast_data(float* object, const int& n, const MPI_Comm& comm, int root)
 {
     MPI_Bcast(object, n, MPI_FLOAT, root, comm);
 }
+void bcast_data(int* object, const int& n, const MPI_Comm& comm, int root)
+{
+    MPI_Bcast(object, n, MPI_INT, root, comm);
+}
 void reduce_data(std::complex<double>* object, const int& n, const MPI_Comm& comm)
 {
     MPI_Allreduce(MPI_IN_PLACE, object, n * 2, MPI_DOUBLE, MPI_SUM, comm);
 }
-void reduce_data_to_root(std::complex<double>* object, const int n, const MPI_Comm& comm, const int root)
+namespace
+{
+void sum_to_root(void* object, const int n, const MPI_Datatype type, const MPI_Comm& comm, const int root)
 {
     int rank = 0;
     MPI_Comm_rank(comm, &rank);
     if (rank == root)
     {
-        MPI_Reduce(MPI_IN_PLACE, object, n, MPI_DOUBLE_COMPLEX, MPI_SUM, root, comm);
+        MPI_Reduce(MPI_IN_PLACE, object, n, type, MPI_SUM, root, comm);
     }
     else
     {
-        MPI_Reduce(object, nullptr, n, MPI_DOUBLE_COMPLEX, MPI_SUM, root, comm);
+        MPI_Reduce(object, nullptr, n, type, MPI_SUM, root, comm);
     }
+}
+} // namespace
+void reduce_data_to_root(double* object, const int n, const MPI_Comm& comm, const int root)
+{
+    sum_to_root(object, n, MPI_DOUBLE, comm, root);
+}
+void reduce_data_to_root(std::complex<double>* object, const int n, const MPI_Comm& comm, const int root)
+{
+    sum_to_root(object, n, MPI_DOUBLE_COMPLEX, comm, root);
+}
+void reduce_data_to_root(std::complex<float>* object, const int n, const MPI_Comm& comm, const int root)
+{
+    sum_to_root(object, n, MPI_C_FLOAT_COMPLEX, comm, root);
 }
 void reduce_data(std::complex<float>* object, const int& n, const MPI_Comm& comm)
 {
@@ -362,6 +381,20 @@ void gatherv_data(const float* sendbuf, int sendcount, float* recvbuf, const int
 void gatherv_data(const std::complex<float>* sendbuf, int sendcount, std::complex<float>* recvbuf, const int* recvcounts, const int* displs, MPI_Comm& comm)
 {
     MPI_Allgatherv(sendbuf, sendcount, MPI_COMPLEX, recvbuf, recvcounts, displs, MPI_COMPLEX, comm);
+}
+
+void alltoallv_data(const std::complex<double>* sendbuf, const int* sendcounts, const int* senddispls,
+                    std::complex<double>* recvbuf, const int* recvcounts, const int* recvdispls, const MPI_Comm& comm)
+{
+    MPI_Alltoallv(sendbuf, sendcounts, senddispls, MPI_DOUBLE_COMPLEX,
+                  recvbuf, recvcounts, recvdispls, MPI_DOUBLE_COMPLEX, comm);
+}
+
+void alltoallv_data(const std::complex<float>* sendbuf, const int* sendcounts, const int* senddispls,
+                    std::complex<float>* recvbuf, const int* recvcounts, const int* recvdispls, const MPI_Comm& comm)
+{
+    MPI_Alltoallv(sendbuf, sendcounts, senddispls, MPI_COMPLEX,
+                  recvbuf, recvcounts, recvdispls, MPI_COMPLEX, comm);
 }
 
 #ifndef __CUDA_MPI

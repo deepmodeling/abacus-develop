@@ -1,0 +1,3 @@
+Stochastic Kubo-Greenwood conductivity with a complete stochastic basis at the Gamma point (4 MPI ranks).
+System Si; calculation=scf, esolver_type=sdft, basis_type=pw, symmetry=1, ecutwfc=5, ks_solver=cg, nbands=0, nbands_sto=all, method_sto=1, bndpar=2, cal_cond=1.
+Files - refs: refOnsager.txt, result.ref.

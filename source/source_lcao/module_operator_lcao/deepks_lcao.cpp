@@ -4,11 +4,12 @@
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
-#include "source_lcao/module_deepks/lcao_deepks.h"
-#include "source_lcao/module_deepks/deepks_descriptor.h"
-#include "source_lcao/module_deepks/deepks_pdm.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_lcao/module_deepks/deepks_descriptor.h"
+#include "source_lcao/module_deepks/deepks_iterate.h"
+#include "source_lcao/module_deepks/deepks_pdm.h"
+#include "source_lcao/module_deepks/lcao_deepks.h"
 #ifdef _OPENMP
 #include <unordered_set>
 #endif
@@ -72,62 +73,33 @@ void hamilt::DeePKS<hamilt::OperatorLCAO<TK, TR>>::initialize_HR(const Grid_Driv
     this->adjs_all.clear();
     this->adjs_all.reserve(this->ucell->nat);
 
+    AdjacentAtomInfo adjs;
+    std::vector<int> atoms;
     for (int iat0 = 0; iat0 < ucell->nat; iat0++)
     {
-        ModuleBase::Vector3<double> tau0 = ucell->get_tau(iat0);
-        int T0 = 0;
-        int I0 = 0;
-        ucell->iat2iait(iat0, &I0, &T0);
-        AdjacentAtomInfo adjs;
-        GridD->Find_atom(*ucell, tau0, T0, I0, &adjs);
-        std::vector<bool> is_adj(adjs.adj_num + 1, false);
-        for (int ad1 = 0; ad1 < adjs.adj_num + 1; ++ad1)
+        const std::vector<int> adjacent =
+            DeePKS_domain::get_adjacent_atoms(*ucell, *GridD, *ptr_orb_, iat0, adjs, atoms);
+        const int nadj = adjs.adj_num + 1;
+        std::vector<bool> is_adj(nadj, false);
+        for (const int ad1 : adjacent)
         {
-            const int T1 = adjs.ntype[ad1];
-            const int I1 = adjs.natom[ad1];
-            const int iat1 = ucell->itia2iat(T1, I1);
-            const ModuleBase::Vector3<double>& tau1 = adjs.adjacent_tau[ad1];
-            const ModuleBase::Vector3<int>& R_index1 = adjs.box[ad1];
-            // choose the real adjacent atoms
-            // Note: the distance of atoms should less than the cutoff radius,
-            // When equal, the theoretical value of matrix element is zero,
-            // but the calculated value is not zero due to the numerical error, which would lead to result changes.
-            if (this->ucell->cal_dtau(iat0, iat1, R_index1).norm() * this->ucell->lat0
-                < ptr_orb_->Phi[T1].getRcut() + ptr_orb_->Alpha[0].getRcut())
+            is_adj[ad1] = true;
+            const int iat1 = atoms[ad1];
+            const ModuleBase::Vector3<int> &R_index1 = adjs.box[ad1];
+            for (const int ad2 : adjacent)
             {
-                is_adj[ad1] = true;
-            }
-        }
-        filter_adjs(is_adj, adjs);
-        this->adjs_all.push_back(adjs);
-        for (int ad1 = 0; ad1 < adjs.adj_num + 1; ++ad1)
-        {
-            const int T1 = adjs.ntype[ad1];
-            const int I1 = adjs.natom[ad1];
-            const int iat1 = ucell->itia2iat(T1, I1);
-            const ModuleBase::Vector3<int>& R_index1 = adjs.box[ad1];
-            for (int ad2 = 0; ad2 < adjs.adj_num + 1; ++ad2)
-            {
-                const int T2 = adjs.ntype[ad2];
-                const int I2 = adjs.natom[ad2];
-                const int iat2 = ucell->itia2iat(T2, I2);
-                ModuleBase::Vector3<int>& R_index2 = adjs.box[ad2];
+                const int iat2 = atoms[ad2];
                 if (paraV->is_invalid_atom_pair(iat1, iat2))
                 {
                     continue;
                 }
-                hamilt::AtomPair<TR> tmp(iat1,
-                                         iat2,
-                                         R_index2.x - R_index1.x,
-                                         R_index2.y - R_index1.y,
-                                         R_index2.z - R_index1.z,
-                                         paraV);
-                // if (std::is_same<TK, double>::value)
-                // {
+                const ModuleBase::Vector3<int> dR = adjs.box[ad2] - R_index1;
+                hamilt::AtomPair<TR> tmp(iat1, iat2, dR.x, dR.y, dR.z, paraV);
                 this->V_delta_R->insert_pair(tmp);
-                // }
             }
         }
+        filter_adjs(is_adj, adjs);
+        this->adjs_all.push_back(adjs);
     }
     // allocate the memory of BaseMatrix in HR, and set the new values to zero
     // if (std::is_same<TK, double>::value)
@@ -202,16 +174,9 @@ void hamilt::DeePKS<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         }
         else // traditional version (descriptor_mag is empty for nspin=1 -> single channel)
         {
-            DeePKS_domain::cal_edelta_gedm(this->ucell->nat,
-                                           this->ld->deepks_param,
-                                           this->ld->model_deepks,
-                                           this->ld->E_delta,
-                                           descriptor,
-                                           this->ld->pdm,
-                                           this->ld->gedm,
-                                           descriptor_mag,
-                                           this->ld->pdm_mag,
-                                           this->ld->gedm_mag);
+            DeePKS_domain::cal_edelta_gedm(
+                this->ucell->nat, this->ld->deepks_param, this->ld->model_deepks, this->ld->E_delta, descriptor,
+                this->ld->pdm, this->ld->gedm, {}, {}, descriptor_mag, this->ld->pdm_mag, this->ld->gedm_mag);
         }
 
         // For nspin=1 (and the equivariant version) V_delta_R is spin-independent;

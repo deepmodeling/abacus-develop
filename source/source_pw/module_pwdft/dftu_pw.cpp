@@ -49,6 +49,11 @@ void accumulate_occ_one_k(
             }
             const int m_begin = target_l * target_l;
             const int tlp1 = 2 * target_l + 1;
+            // A global buffer bound cannot detect reads into the next atom.
+            if (target_l < 0 || m_begin + tlp1 > nh)
+            {
+                ModuleBase::WARNING_QUIT("DFT+U", "Hubbard shell exceeds the atom's onsite projector block.");
+            }
             if (nspin == 4)
             {
                 pw::accumulate_occ_spinor(

@@ -5,7 +5,7 @@ abacus_disable_feature_definitions(__EXX)
 
 # Keep the existing serial INPUT target and its compile definitions.
 target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
-target_sources(MODULE_IO_read_item_serial PRIVATE test_read_inp_exx_dftu.cpp)
+target_sources(MODULE_IO_read_item_serial PRIVATE test_read_input_exx.cpp test_read_input_dftu.cpp)
 
 if(ENABLE_LIBRI_GPU)
   # Exercise the real device probe while keeping DeviceContext free of MPI.
@@ -70,6 +70,12 @@ foreach(
         md_force_conflict
         bse_requirement_conflict
         md_force_default
+        stage_defaults
+        stage_explicit
+        stage_pressure_conflict
+        stage_process_conflict
+        stage_no_gpu
+        stage_no_gpu_conflict
         unsupported_libxc_cuda
         dftu_default
         dftu_fll
@@ -84,6 +90,7 @@ foreach(
         out_dmk_zero_precision
         out_hsk_zero_precision
         out_mat_tk_zero_precision
+        out_stru_negative_frequency
         out_mat_p_invalid_boolean
         out_mat_p_invalid_precision
         out_mat_p_extra_token
@@ -93,6 +100,9 @@ foreach(
         out_mat_exx_extra_token
         valid)
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
+    continue()
+  endif()
+  if(input_case MATCHES "^stage_no_gpu" AND (USE_CUDA OR USE_ROCM))
     continue()
   endif()
   add_test(
@@ -189,7 +199,8 @@ addtest(
   TARGET MODULE_IO_write_wfc_nao
   LIBS parameter base psi device
   SOURCES test_write_wfc_nao.cpp ../module_wf/write_wfc_nao.cpp
-          ../../source_basis/module_ao/parallel_orbitals.cpp)
+          ../../source_basis/module_ao/parallel_orbitals.cpp
+          test_write_wfc_nao_fname.cpp)
 
 abacus_copy_test_files(write_wfc_nao_para.sh)
 find_program(BASH bash)
@@ -210,9 +221,9 @@ addtest(
           ../parse_command_line.cpp ../../source_cell/stru_frame_io.cpp)
 
 addtest(
-  TARGET MODULE_IO_test_read_inp_sys
+  TARGET MODULE_IO_test_read_input_sys
   LIBS base device
-  SOURCES test_read_inp_sys.cpp)
+  SOURCES test_read_input_sys.cpp)
 
 addtest(
   TARGET MODULE_IO_input_help_test
@@ -273,6 +284,17 @@ addtest(
           ../../source_estate/module_charge/chg_tools.cpp
           ../../source_estate/module_charge/chg_parallel.cpp
           ../module_wf/write_wfc_pw.cpp
+          ../../source_cell/klist.cpp
+          ../../source_cell/klist_io.cpp
+          ../../source_cell/parallel_kpoints.cpp
+          ../../source_cell/reciprocal_grid.cpp)
+
+addtest(
+  TARGET MODULE_IO_write_wfc_pw_test
+  LIBS parameter base device planewave psi symmetry
+  SOURCES test_write_wfc_pw.cpp
+          ../module_wf/write_wfc_pw.cpp
+          ../../source_basis/module_pw/test/test_tool.cpp
           ../../source_cell/klist.cpp
           ../../source_cell/klist_io.cpp
           ../../source_cell/parallel_kpoints.cpp
@@ -359,8 +381,12 @@ endif()
 addtest(
   TARGET MODULE_IO_read_wfc_nao_test
   LIBS parameter base device
-  SOURCES test_read_wfc_nao.cpp ../module_wf/read_wfc_nao.cpp
-          ../module_wf/write_wfc_nao.cpp ../../source_psi/psi.cpp
+  SOURCES test_read_wfc_nao.cpp
+          test_read_wfc_nao_kvec.cpp
+          ../module_wf/read_wfc_nao.cpp
+          ../module_wf/read_wfc_nao_kvec.cpp
+          ../module_wf/write_wfc_nao.cpp
+          ../../source_psi/psi.cpp
           ../../source_basis/module_ao/parallel_orbitals.cpp)
 
 add_test(

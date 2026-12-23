@@ -1,22 +1,27 @@
 #include "hsolver_pw.h"
 
+#include "source_base/module_device/memory_op.h"
 #include "source_base/parallel_comm.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
-#include "source_estate/elecstate_pw.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_hsolver/diag_comm_info.h"
 #include "source_hsolver/diago_bpcg.h"
 #include "source_hsolver/diago_cg.h"
 #include "source_hsolver/diago_dav_subspace.h"
 #include "source_hsolver/diago_david.h"
-#include "source_hsolver/diago_lobpcg.h"
 #include "source_hsolver/diago_iter_assist.h"
+#include "source_hsolver/diago_lobpcg.h"
+#include "source_hsolver/diago_ppcg.h"
 #include "source_psi/psi.h"
 
 #include <algorithm>
-#include <ostream>
+#include <cmath>
+#include <exception>
+#include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace hsolver
@@ -81,7 +86,7 @@ void HSolverPW<T, Device>::solve(HSOperator<T, Device>& op,
     this->nproc_in_pool = nproc_in_pool_in;
 
     // report if the specified diagonalization method is not supported
-    const std::initializer_list<std::string> _methods = {"cg", "dav", "dav_subspace", "bpcg", "lobpcg"};
+    const std::initializer_list<std::string> _methods = {"cg", "dav", "dav_subspace", "bpcg", "ppcg", "lobpcg"};
     if (std::find(std::begin(_methods), std::end(_methods), this->method) == std::end(_methods))
     {
         ModuleBase::WARNING_QUIT("HSolverPW::solve", "This type of eigensolver is not supported!");
@@ -133,7 +138,8 @@ void HSolverPW<T, Device>::solve(HSOperator<T, Device>& op,
 
 
             // solve eigenvector and eigenvalue for H(k)
-            this->hamiltSolvePsiK(op, psi, precondition, eigenvalues.data() + ik * psi.get_nbands(), this->wfc_basis->nks);
+            Real *k_eigenvalues = eigenvalues.data() + ik * psi.get_nbands();
+            this->hamiltSolvePsiK(op, psi, precondition, k_eigenvalues, this->wfc_basis->nks);
 
             if (skip_charge)
             {
@@ -171,7 +177,8 @@ void HSolverPW<T, Device>::solve(HSOperator<T, Device>& op,
 
 
             // solve eigenvector and eigenvalue for H(k)
-            this->hamiltSolvePsiK(op, psi, precondition, eigenvalues.data() + ik * psi.get_nbands(), this->wfc_basis->nks);
+            Real *k_eigenvalues = eigenvalues.data() + ik * psi.get_nbands();
+            this->hamiltSolvePsiK(op, psi, precondition, k_eigenvalues, this->wfc_basis->nks);
 
             // output iteration information and reset avg_iter
             if (skip_charge)
@@ -212,7 +219,7 @@ void HSolverPW<T, Device>::solve(HSOperator<T, Device>& op,
     {
         if (this->use_uspp)
         {
-            reinterpret_cast<elecstate::ElecStatePW<T, Device>*>(pes)->cal_becsum(psi);
+            pes->cal_becsum(psi);
         }
     }
     else
@@ -225,11 +232,12 @@ void HSolverPW<T, Device>::solve(HSOperator<T, Device>& op,
 }
 
 template <typename T, typename Device>
-void HSolverPW<T, Device>::hamiltSolvePsiK(const HSOperator<T, Device>& op,
-                                           psi::Psi<T, Device>& psi,
-                                           std::vector<Real>& pre_condition,
-                                           Real* eigenvalue,
-                                           const int& nk_nums)
+void HSolverPW<T, Device>::hamiltSolvePsiK(
+    const HSOperator<T, Device> &op,
+    psi::Psi<T, Device> &psi,
+    std::vector<Real> &pre_condition,
+    Real *eigenvalue,
+    const int &nk_nums)
 {
     ModuleBase::timer::start("HSolverPW", "solve_psik");
 #ifdef __MPI
@@ -348,6 +356,33 @@ void HSolverPW<T, Device>::hamiltSolvePsiK(const HSOperator<T, Device>& op,
                         david_maxiter,
                         ntry_max,
                         notconv_max));
+    }
+    else if (this->method == "ppcg")
+    {
+        const int ld_psi = psi.get_nbasis();
+        const int nband = psi.get_nbands();
+        const int dim = psi.get_current_ngk();
+        const int sbsize = std::min(nband, this->pw_diag_ndim);
+        const Real tolerance = static_cast<Real>(this->diag_thr);
+        DiagoPPCG<T, Device> ppcg(tolerance, this->diag_iter_max, sbsize, this->ppcg_rr_step);
+        try
+        {
+            DiagoIterAssist<T, Device>::avg_iter += ppcg.diag(
+                op, ld_psi, nband, dim, psi.get_pointer(), eigenvalue, this->ethr_band, pre_condition.data());
+            if (!ppcg.converged())
+            {
+                std::ostringstream message;
+                message << "PPCG did not converge: active bands=" << ppcg.active_band_count()
+                        << ", max residual=" << ppcg.max_residual()
+                        << ", pw_diag_nmax=" << this->diag_iter_max;
+                ModuleBase::WARNING_QUIT("HSolverPW::hamiltSolvePsiK", message.str());
+            }
+        }
+        catch (const std::exception &error)
+        {
+            const std::string message = std::string("PPCG diagonalization failed: ") + error.what();
+            ModuleBase::WARNING_QUIT("HSolverPW::hamiltSolvePsiK", message);
+        }
     }
     else if (this->method == "lobpcg")
     {

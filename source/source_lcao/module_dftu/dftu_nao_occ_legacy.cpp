@@ -382,7 +382,6 @@ void cal_occ_mat_k(const Parallel_Orbitals* pv,
     //=================Part 1======================
     // call SCALAPACK routine to calculate the product of the S and density matrix
     const char transN = 'N';
-    const char transT = 'T';
     const int one_int = 1;
     const std::complex<double> beta(0.0,0.0), alpha(1.0,0.0);
 
@@ -425,7 +424,7 @@ void cal_occ_mat_k(const Parallel_Orbitals* pv,
 
 #ifdef __MPI
         ScalapackConnector::gemm(transN,
-            transT,
+            transN,
             nlocal,
             nlocal,
             nlocal,

@@ -20,19 +20,20 @@ The purposes for this test directory are:
 | `tests_basic_nao_multik` | KSDFT calculations in NAO basis with multiple k-point setting. |
 | `04_FF` | Force fields, including Lennard-Jones potentials, Deep Potentials and Neuroevolution Potential. |
 | `05_rtTDDFT` | Real-time TDDFT tests in LCAO and PW bases. |
-| `06_SDFT` | Stochastic DFT tests. |
-| `07_OFDFT` | Orbital-free DFT tests. |
+| `tests_pw_sdft` | Stochastic DFT tests. |
+| `tests_pw_ofdft` | Orbital-free DFT tests. |
 | `08_RI` | Resolution-of-identity (RI) based tests, including hybrid functionals, LR-TDDFT, RPA and BSE. |
 | `09_DeePKS` | DeePKS tests. |
 | `10_others` | Other tests such as LCAO in pw. |
-| `11_PW_GPU` | KSDFT calculations in PW basis with multiple k-point setting using GPU. |
-| `16_SDFT_GPU` | Integrate tests for stochastic DFT running on GPU. |
 | `CMakeLists.txt` | CMake file for this directory. |
 | `integrate` | Stores scripts for integrate tests. |
-| `libxc` | Examples related to LibXC, will be refactored soon. |
-| `performance` | Examples related to performance of ABACUS, will be refactored soon. |
 | `PP_ORB` | Collection of all the used pseudopotentials and numerical atomic orbitals. |
 | `README.md` | This file. |
+
+`tests_pw_ofdft` is only registered when the build has `ENABLE_LCAO=OFF` and
+`ENABLE_LIBXC=ON` (CI: the `abacus_pw_para` job), so `ctest -R tests_pw_ofdft`
+finds no test in other builds. GPU coverage runs the suite directly through
+`tests/integrate/Autotest.sh` in `cuda.yml`.
 
 ## `CASES_CPU.txt` / `CASES_GPU.txt`
 
@@ -46,7 +47,8 @@ names (the test directories) to run, one per line:
 `Autotest.sh` reads the list from the file given by `-f <file>` (default
 `CASES_CPU.txt` in the current working directory) and runs each named case.
 Ctest invokes `Autotest.sh` per category directory with the appropriate `-f`
-file, e.g. `tests/11_PW_GPU/CMakeLists.txt` uses `-f CASES_GPU.txt`.
+file, e.g. `tests/tests_pw_ksdft/CMakeLists.txt` uses `-f CASES_CPU.txt` by
+default, while GPU cases are selected with `-f CASES_GPU.txt`.
 
 When you add/rename a test case, add/remove its directory name in the relevant
 `CASES_*.txt` of its category, otherwise it will not be picked up.
@@ -201,7 +203,10 @@ When merging or renaming a test case:
 
 1. Move/rename the directory: `git mv <old_dir> <new_dir>`
 2. Update the INPUT file with new parameters (keep the original style)
-3. Update the case README to describe the new test purpose
+3. Update the case README with the three-line format: a purpose line, a
+   `System <element>; calculation=..., <key INPUT parameters>` line, and a
+   `Files - refs: <reference files>.` line; keep every parameter value
+   identical to the case INPUT (see `tests_pw_ksdft` for examples)
 4. Update `CASES_CPU.txt` and `CASES_GPU.txt`: remove old name, add new name
 5. Remove the old directory: `git rm -rf <old_dir>`
 6. Regenerate `result.ref`: `OMP_NUM_THREADS=1 ../../integrate/Single_job.sh ref`

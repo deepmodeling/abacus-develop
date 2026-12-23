@@ -86,16 +86,16 @@ void cal_rhog_symm(const int& spin_now,
 }
 } // namespace module_charge
 
-void cal_ik2iktot(std::vector<int>& ik2iktot, const int& nks, const int& nkstot)
+void cal_ik2iktot(std::vector<int>& ik2iktot, const int& nks, const int& nkstot, const int kpar)
 {
-    if (TestParameters::input().kpar == 1)
+    if (kpar == 1)
     {
         for (int ik = 0; ik < nks; ++ik)
         {
             ik2iktot[ik] = ik;
         }
     }
-    else if (TestParameters::input().kpar == 2)
+    else if (kpar == 2)
     {
         if (GlobalV::MY_POOL == 0)
         {
@@ -154,13 +154,13 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
 {
     // kpar=1, if nproc=1
     // kpar=2, if nproc>1
-    const int kpar = GlobalV::KPAR;
+    const int kpar = (world_size > 1) ? 2 : 1;
     const int nspin = 1;
     const int nbands = 4;
     const int my_pool = GlobalV::MY_POOL;
     const int my_rank = GlobalV::MY_RANK;
     const int nks = 2;
-    const int nkstot = GlobalV::KPAR * nks;
+    const int nkstot = kpar * nks;
 
     //-------------------------
     // Initialize the k-points
@@ -171,7 +171,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
     const double shift = my_pool * 0.1;
     kv->kvec_d = {ModuleBase::Vector3<double>(shift, shift, shift), ModuleBase::Vector3<double>(0.5 + shift, 0.5 + shift, 0.5 + shift)};
     kv->ik2iktot.resize(nks);
-    cal_ik2iktot(kv->ik2iktot, nks, nkstot);
+    cal_ik2iktot(kv->ik2iktot, nks, nkstot, kpar);
 
     //-------------------------
     // Initialize the pw basis
@@ -184,7 +184,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
     rhopw->initparameters(false, 80);
     rhopw->setuptransform();
     rhopw->collect_local_pw();
-    pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size);
+    pgrid.init(rhopw->nx, rhopw->ny, rhopw->nz, rhopw->nplane, rhopw->nrxx, rhopw->nz, 1, world_size, kpar);
 
     wfcpw->initgrids(5.3233, ModuleBase::Matrix3(-0.5, 0.0, 0.5, 0.0, 0.5, 0.5, -0.5, 0.5, 0.0), 80);
     wfcpw->initparameters(false, 20, nks, kv->kvec_d.data());
@@ -279,7 +279,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
     }
 
 #ifdef __MPI
-    module_charge::reduce_diff_pools(chg_ref.rho[0], chg_ref, GlobalV::KPAR,
+    module_charge::reduce_diff_pools(chg_ref.rho[0], chg_ref, kpar,
                                      PARAM.globalv.all_ks_run, PARAM.inp.bndpar);
 #endif
 
@@ -320,7 +320,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
                            *psi,
                            *kv,
                            wfcpw,
-                           running_log);
+                           running_log, "", /*band_group=*/0);
 
     ModuleIO::read_wf2rho_pw(wfcpw,
                              symm,
@@ -372,7 +372,7 @@ TEST_F(ReadWfcRhoTest, ReadWfcRho)
         remove("eig.txt");
         remove("wfs1k1_pw.dat");
         remove("wfs1k2_pw.dat");
-        if (GlobalV::KPAR == 2)
+        if (kpar == 2)
         {
             remove("wfs1k3_pw.dat");
             remove("wfs1k4_pw.dat");
@@ -401,7 +401,7 @@ static long file_size_bytes(const std::string& path)
 // second write never grew the file.
 TEST_F(ReadWfcRhoTest, WriteWfcAppendMode)
 {
-    const int kpar = GlobalV::KPAR;
+    const int kpar = (world_size > 1) ? 2 : 1;
     const int nspin = 1;
     const int nbands = 4;
     const int my_pool = GlobalV::MY_POOL;
@@ -418,7 +418,7 @@ TEST_F(ReadWfcRhoTest, WriteWfcAppendMode)
     const double shift = my_pool * 0.1;
     kv->kvec_d = {ModuleBase::Vector3<double>(shift, shift, shift), ModuleBase::Vector3<double>(0.5 + shift, 0.5 + shift, 0.5 + shift)};
     kv->ik2iktot.resize(nks);
-    cal_ik2iktot(kv->ik2iktot, nks, nkstot);
+    cal_ik2iktot(kv->ik2iktot, nks, nkstot, kpar);
 
 #ifdef __MPI
     wfcpw->initmpi(nproc_in_pool, rank_in_pool, POOL_WORLD);
@@ -470,7 +470,7 @@ TEST_F(ReadWfcRhoTest, WriteWfcAppendMode)
                                *psi,
                                *kv,
                                wfcpw,
-                               running_log);
+                               running_log, "", /*band_group=*/0);
     };
 
     write_once(0); // fresh first step: truncate
@@ -514,13 +514,13 @@ int main(int argc, char** argv)
     setupmpi(argc, argv, GlobalV::NPROC, GlobalV::MY_RANK);
 
     // when kpar == 2, nspin == 2
-    TestParameters::input().kpar = (GlobalV::NPROC > 1) ? 2 : 1;
-    GlobalV::KPAR = TestParameters::input().kpar;
+    MPICommGroup world_group(MPI_COMM_WORLD);
+    const int kpar = (world_group.gsize > 1) ? 2 : 1;
     TestParameters::input().bndpar = 1;
     Parallel_Global::divide_pools(GlobalV::NPROC,
                                   GlobalV::MY_RANK,
                                   TestParameters::input().bndpar,
-                                  GlobalV::KPAR,
+                                  kpar,
                                   GlobalV::NPROC_IN_BNDGROUP,
                                   GlobalV::RANK_IN_BPGROUP,
                                   GlobalV::MY_BNDGROUP,

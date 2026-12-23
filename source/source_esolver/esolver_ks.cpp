@@ -205,8 +205,6 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
     this->scf_rerun_ = false;        // clear any stale rerun request before the loop
     this->oscillate_esolver = false; // clear any stale oscillation flag before the loop
     int iter = 1;
-    int rerun_count = 0;
-    const int max_rerun = 100; // safety net: EXX rerun should never exceed this
     while (iter <= iter_limit)
     {
         if (iter == iter_limit)
@@ -234,21 +232,9 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
             break;
         }
 
-        // 7) SCF rerun hook. A subclass (e.g. ESolver_KS_PW via EXX) may set
-        //    scf_rerun_ to request a brand-new SCF run starting at iter=1,
-        //    typically after SCF converged but a post-SCF step (EXX exact
-        //    exchange) needs another full SCF. When set, clear the flag and
-        //    restart the loop with iter=1 so every iter-based guard
-        //    (DFT+U occupation-matrix writers, frequency-gated IO, etc.) sees
-        //    a valid 1-based iter. This replaces the old "iter=0 restart
-        //    signal" trick that wrote 0 into the iter reference.
+        // The outer loop controls how many times the inner SCF restarts.
         if (this->scf_rerun_)
         {
-            if (++rerun_count > max_rerun)
-            {
-                std::cout << " WARNING: SCF rerun limit (" << max_rerun << ") reached, stopping." << std::endl;
-                break;
-            }
             this->scf_rerun_ = false;
             iter = 1;
             continue;
@@ -508,7 +494,7 @@ void ESolver_KS::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
     {
         ModuleIO::write_eig_file(
             this->pelec->ekb, this->pelec->wg, this->kv, this->inp_->nbands, this->inp_->nspin,
-            PARAM.globalv.global_out_dir, istep, this->inp_->out_app_flag);
+            PARAM.globalv.global_out_dir, istep, this->inp_->out_app_flag, this->niter);
     }
 
     // 4) write band information to band.txt

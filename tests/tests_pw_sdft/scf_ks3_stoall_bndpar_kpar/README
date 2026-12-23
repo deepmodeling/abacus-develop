@@ -1,0 +1,3 @@
+SDFT mixing 3 KS bands into a complete stochastic basis over kpar=2 (4 MPI ranks).
+System Si; calculation=scf, esolver_type=sdft, basis_type=pw, symmetry=0, ecutwfc=5, ks_solver=cg, nbands=3, nbands_sto=all, method_sto=1, kpar=2, cal_stress=1.
+Files - refs: result.ref.

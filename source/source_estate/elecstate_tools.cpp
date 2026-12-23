@@ -29,7 +29,7 @@ void calEBand(const ModuleBase::matrix &ekb, const ModuleBase::matrix &wg, fener
 
 #ifdef __MPI
     // Combine contributions distributed by both KPAR and BNDPAR.
-    const int npool = GlobalV::KPAR * PARAM.inp.bndpar;
+    const int npool = PARAM.inp.kpar * PARAM.inp.bndpar;
     Parallel_Reduce::reduce_double_allpool(npool, GlobalV::NPROC_IN_POOL, f_en.eband);
 #endif
     return;
@@ -103,7 +103,7 @@ void calculate_weights(
         }
 #ifdef __MPI
         // demet is accumulated independently on every k-point and band partition.
-        const int npool = GlobalV::KPAR * PARAM.inp.bndpar;
+        const int npool = PARAM.inp.kpar * PARAM.inp.bndpar;
         Parallel_Reduce::reduce_double_allpool(npool, GlobalV::NPROC_IN_POOL, f_en.demet);
 #endif
     }

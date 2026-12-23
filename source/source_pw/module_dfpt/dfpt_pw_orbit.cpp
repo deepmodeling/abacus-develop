@@ -1,11 +1,10 @@
-// Coupled Gamma response solve. The density vector of ALL Cartesian
+// Coupled Cartesian response solve. The density vector of ALL Cartesian
 // perturbations is projected before constructing the next screening
-// potential; the wavefunctions remain in their ground-state band gauge.
+// potential. Gamma keeps the GS gauge; finite q uses its per-q NSCF plan.
 #include "dfpt_pw_impl.h"
 
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
-#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 
 #include <algorithm>
@@ -24,14 +23,14 @@ namespace
 {
 using Complex = std::complex<double>;
 
-double orbit_defect(const std::vector<Complex> &input, const std::vector<Complex> &output)
+double orbit_defect(const std::vector<Complex> &scf_seed, const std::vector<Complex> &scf_response)
 {
     double change = 0.0;
     double norm = 0.0;
-    for (size_t i = 0; i < input.size(); ++i)
+    for (size_t i = 0; i < scf_seed.size(); ++i)
     {
-        change += std::norm(output[i] - input[i]);
-        norm += std::norm(output[i]);
+        change += std::norm(scf_response[i] - scf_seed[i]);
+        norm += std::norm(scf_response[i]);
     }
 #ifdef __MPI
     Parallel_Reduce::reduce_pool(change);
@@ -51,13 +50,13 @@ double orbit_defect(const std::vector<Complex> &input, const std::vector<Complex
 void mix_orbit(
     Base_Mixing::Broyden_Mixing &mixer,
     Base_Mixing::Mixing_Data &history,
-    const std::vector<Complex> &output,
+    const std::vector<Complex> &scf_response,
     const std::vector<double> &weights,
     double beta,
     bool broyden,
-    std::vector<Complex> &input)
+    std::vector<Complex> &scf_seed)
 {
-    const int size = static_cast<int>(input.size());
+    const int size = static_cast<int>(scf_seed.size());
     const std::function<void(Complex *, const Complex *, const Complex *)> combine =
         [size, beta, &weights](Complex *mixed, const Complex *previous, const Complex *residual)
     {
@@ -81,15 +80,18 @@ void mix_orbit(
 #endif
             return dot;
         };
-        mixer.push_data(history, input.data(), output.data(), screen, combine, true);
+        Complex *const seed_ptr = scf_seed.data();
+        const Complex *const response_ptr = scf_response.data();
+        const bool fit_broyden = true;
+        mixer.push_data(history, seed_ptr, response_ptr, screen, combine, fit_broyden);
         mixer.cal_coef(history, inner);
-        mixer.mix_data(history, input.data());
+        mixer.mix_data(history, seed_ptr);
     }
     else
     {
         for (int i = 0; i < size; ++i)
         {
-            input[i] += beta * weights[i] * (output[i] - input[i]);
+            scf_seed[i] += beta * weights[i] * (scf_response[i] - scf_seed[i]);
         }
     }
 }
@@ -111,7 +113,7 @@ void DFPT_PW::Impl::prepare_orbit_mode(int q_idx, int mode, bool electric_field)
     }
 }
 
-void DFPT_PW::Impl::solve_orbit_mode(
+DFPT_PW::ResponseResult DFPT_PW::Impl::solve_orbit_mode(
     int q_idx,
     int mode,
     bool electric_field,
@@ -128,12 +130,17 @@ void DFPT_PW::Impl::solve_orbit_mode(
         position = data_.get_pos_resp(mode);
         if (static_cast<int>(position.size()) != nk)
         {
-            ModuleBase::WARNING_QUIT("DFPT_PW::solve_orbit_mode", "missing position-response legs");
+            return ResponseResult::failure("missing position-response legs");
         }
     }
     for (int ik = 0; ik < nk; ++ik)
     {
-        if (occ_kq_[ik].empty())
+        const ResponseResult projector = require_projector(q_idx, ik);
+        if (!projector.ok)
+        {
+            return projector;
+        }
+        if (ik >= static_cast<int>(occ_kq_.size()) || occ_kq_[ik].empty())
         {
             continue;
         }
@@ -147,14 +154,22 @@ void DFPT_PW::Impl::solve_orbit_mode(
         pert_.apply_vr(q_idx, ik, potential, gs_psi_, q_cart, induced);
         if (electric_field)
         {
-            efield_per_band_solve(ik, mode, nbands, lin_max, lin_thr, position, induced);
+            const ResponseResult field = efield_per_band_solve(ik, mode, nbands, lin_max, lin_thr, position, induced);
+            if (!field.ok)
+            {
+                return field;
+            }
         }
         else
         {
             pert_.apply_dv(q_idx, ik, gs_psi_, data_);
             for (int ib = 0; ib < nbands; ++ib)
             {
-                sternheimer_per_band(ik, ib, induced, nbands, lin_max, lin_thr);
+                const ResponseResult band = sternheimer_per_band(ik, ib, induced, nbands, lin_max, lin_thr);
+                if (!band.ok)
+                {
+                    return band;
+                }
             }
         }
     }
@@ -169,15 +184,18 @@ void DFPT_PW::Impl::solve_orbit_mode(
         const int direction = mode % 3;
         stash_converged_disp_response(q_idx, atom, direction, potential, nk, nbands);
     }
+    return ResponseResult::success();
 }
 
-double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
+DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
+    int q_idx, bool electric_field, const QResponsePlan *kq_orbits)
 {
     ModuleBase::TITLE("DFPT_PW", "solve_response_orbit");
-    ModuleBase::timer::start("DFPT_PW", "solve_response_orbit");
-    if (!init_orbit_projection())
+    ModuleBase::timer::Scope timer("DFPT_PW", "solve_response_orbit");
+    const bool gamma_orbit = kq_orbits == nullptr;
+    if (gamma_orbit && !init_orbit_projection())
     {
-        ModuleBase::WARNING_QUIT("DFPT_PW::solve_response_orbit", "cannot project the symmetry-reduced response");
+        return ResponseResult::failure("cannot project the symmetry-reduced response");
     }
     bool nlcc_any = false;
     for (int it = 0; it < ucell_->ntype; ++it)
@@ -200,8 +218,9 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
     const int stride = potential_mixing ? nrxx : npw;
     const int size = nmodes * stride;
     const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
-    std::vector<Complex> input(size);
-    std::vector<Complex> output(size);
+    // Each SCF vector holds either drho(G) or the screened potential dv(r).
+    std::vector<Complex> scf_seed(size);
+    std::vector<Complex> scf_response(size);
     std::vector<double> weights(size, 1.0);
     if (mix_type_ == "rho_kerker")
     {
@@ -209,7 +228,8 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
         {
             for (int ig = 0; ig < npw; ++ig)
             {
-                const double g2 = pw_rho_->gcar[ig].norm2();
+                const ModuleBase::Vector3<double> wave = pw_rho_->gcar[ig] + q_cart;
+                const double g2 = gamma_orbit ? pw_rho_->gcar[ig].norm2() : wave.norm2();
                 weights[mode * stride + ig] = g2 == 0.0 ? 0.0 : g2 / (g2 + kerker_a2_);
             }
         }
@@ -224,12 +244,12 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
     double residual = std::numeric_limits<double>::max();
     for (int iter = 0; iter < max_iter_; ++iter)
     {
-        std::vector<std::vector<Complex>> densities(nmodes);
+        std::vector<std::vector<Complex>> drho_g(nmodes);
         for (int mode = 0; mode < nmodes; ++mode)
         {
             prepare_orbit_mode(q_idx, mode, electric_field);
             const int offset = mode * stride;
-            const std::vector<Complex>::const_iterator seed_begin = input.cbegin() + offset;
+            const std::vector<Complex>::const_iterator seed_begin = scf_seed.cbegin() + offset;
             const std::vector<Complex>::const_iterator seed_end = seed_begin + stride;
             const std::vector<Complex> seed(seed_begin, seed_end);
             std::vector<Complex> potential;
@@ -241,16 +261,29 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
             {
                 assemble_v_sc(q_idx, q_cart, seed, potential);
             }
-            solve_orbit_mode(q_idx, mode, electric_field, potential);
-            densities[mode] = data_.get_drho_g(q_idx, 0);
+            const ResponseResult result = solve_orbit_mode(q_idx, mode, electric_field, potential);
+            if (!result.ok)
+            {
+                data_.discard_responses();
+                return result;
+            }
+            drho_g[mode] = data_.get_drho_g(q_idx, 0);
         }
-        std::vector<std::vector<Complex>> projected;
-        project_drho_modes(
-            densities, ops, projected, orbit_ixyz2ipw_.data(), pw_rho_->nx, pw_rho_->ny, pw_rho_->nz, pw_rho_->fftnx,
-            pw_rho_->fftny, pw_rho_->fftnz);
+        std::vector<std::vector<Complex>> sym_drho_g;
+        if (!gamma_orbit)
+        {
+            project_q_response(drho_g, *kq_orbits, sym_drho_g);
+        }
+        else
+        {
+            int *const fft_to_g = orbit_ixyz2ipw_.data();
+            project_drho_modes(
+                drho_g, ops, sym_drho_g, fft_to_g, pw_rho_->nx, pw_rho_->ny, pw_rho_->nz, pw_rho_->fftnx,
+                pw_rho_->fftny, pw_rho_->fftnz);
+        }
         for (int mode = 0; mode < nmodes; ++mode)
         {
-            std::vector<Complex> next = projected[mode];
+            std::vector<Complex> next = sym_drho_g[mode];
             if (!electric_field && nlcc_any)
             {
                 const int atom = mode / 3;
@@ -260,27 +293,30 @@ double DFPT_PW::Impl::solve_response_orbit(int q_idx, bool electric_field)
             if (potential_mixing)
             {
                 prepare_orbit_mode(q_idx, mode, electric_field);
-                assemble_v_sc(q_idx, q_cart, projected[mode], next);
+                assemble_v_sc(q_idx, q_cart, sym_drho_g[mode], next);
             }
             const int offset = mode * stride;
-            const std::vector<Complex>::iterator destination = output.begin() + offset;
+            const std::vector<Complex>::iterator destination = scf_response.begin() + offset;
             std::copy(next.begin(), next.end(), destination);
         }
-        residual = orbit_defect(input, output);
+        residual = orbit_defect(scf_seed, scf_response);
         std::ostringstream trace;
         trace << "DFPT " << (electric_field ? "efield" : "displacement") << " orbit iter=" << iter + 1
               << " residual=" << std::scientific << std::setprecision(6) << residual << std::endl;
         std::cout << trace.str();
         if (residual < conv_thr_)
         {
-            ModuleBase::timer::end("DFPT_PW", "solve_response_orbit");
-            return residual;
+            return {true, residual, {}};
         }
-        mix_orbit(mixer, history, output, weights, mix_beta_, broyden, input);
+        mix_orbit(mixer, history, scf_response, weights, mix_beta_, broyden, scf_seed);
     }
-    ModuleBase::WARNING_QUIT(
-        "DFPT_PW::solve_response_orbit", "the joint response did not converge within dfpt_max_iter");
-    ModuleBase::timer::end("DFPT_PW", "solve_response_orbit");
-    return residual;
+    data_.discard_responses();
+    const char *stage = electric_field ? "efield" : "displacement";
+    std::ostringstream message;
+    message << "DFPT response failure: stage=" << stage << " q_index=" << q_idx
+            << " joint response did not converge within dfpt_max_iter=" << max_iter_ << " residual=" << residual
+            << " threshold=" << conv_thr_;
+    const std::string reason = message.str();
+    return ResponseResult::failure(reason);
 }
 } // namespace ModuleDFPT

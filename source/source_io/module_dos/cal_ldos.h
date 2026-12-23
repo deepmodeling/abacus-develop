@@ -2,7 +2,7 @@
 #define CAL_LDOS_H
 
 #include "source_estate/elecstate_lcao.h"
-#include "source_estate/elecstate_pw.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 
 #include "source_estate/fp_energy.h" // eferm
 #include "source_estate/module_charge/charge.h" // chr
@@ -44,8 +44,25 @@ class Cal_ldos
 
 }; // namespace Cal_ldos
 
+/**
+ * @brief Read-only view of the KS-PW state consumed by the LDOS/STM writers.
+ *
+ * The writers only read these arrays, so they are passed explicitly instead of
+ * through an elecstate::ElecStatePW pointer. This also removes the need to
+ * downcast a base ElecState pointer to a concrete precision/device type.
+ */
+struct Ldos_Pw_State
+{
+    const Charge& chr;             ///< charge density on the real-space grid
+    ModulePW::PW_Basis_K& basis;   ///< plane-wave basis; its FFT scratch space is reused
+    const K_Vectors& kv;           ///< k points, weights and spin indices
+    const ModuleBase::matrix& ekb; ///< band energies
+    const ModuleBase::matrix& wg;  ///< band occupations
+    const elecstate::Efermi& eferm; ///< Fermi energies
+};
+
 template <typename Device>
-void cal_ldos_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+void cal_ldos_pw(const Ldos_Pw_State& state,
                  const psi::Psi<std::complex<double>, Device>& psi,
                  const Device* ctx,
                  const Parallel_Grid& pgrid,
@@ -68,7 +85,7 @@ void cal_ldos_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
                  std::ofstream& ofs_running);
 
 template <typename Device>
-void stm_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+void stm_mode_pw(const Ldos_Pw_State& state,
                  const psi::Psi<std::complex<double>, Device>& psi,
                  const Device* ctx,
                  const Parallel_Grid& pgrid,
@@ -82,7 +99,7 @@ void stm_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
                  std::ofstream& ofs_running);
 
 template <typename Device>
-void ldos_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+void ldos_mode_pw(const Ldos_Pw_State& state,
                   const psi::Psi<std::complex<double>, Device>& psi,
                   const Device* ctx,
                   const Parallel_Grid& pgrid,

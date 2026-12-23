@@ -93,8 +93,8 @@ void check_diagonal_overlap(const MPI_Comm comm)
             const double real = i + j + 1;
             const double imag = i - j;
             h[index] = Complex(real, imag);
-            // S = 2I, D = diag(1,2,3,4): E_ij = H_ji * (D_ii + D_jj) / 4.
-            expected[index] = std::conj(h[index]) * (i + j + 2.0) / 4.0;
+            // S = 2I, D = diag(1,2,3,4): E_ij = H_ij * (D_ii + D_jj) / 4.
+            expected[index] = h[index] * (i + j + 2.0) / 4.0;
             if (i == j)
             {
                 s[index] = 2.0;
@@ -128,12 +128,12 @@ void check_noncommuting_overlap(const MPI_Comm comm)
         {0, 0}, {1, 0}, {0, 1}, {7, 0}
     }};
     // Independently expanded with the analytic inverse above:
-    // 6E = (H*M)^T*D + D*(M*H)^T, M = 3*S^-1; T is not an adjoint.
+    // 6E = M H P + P H M, where M = 3 S^-1.
     Matrix expected = {{
-        {20, 0}, {56, 1}, {90, 44}, {134, 53},
-        {56, -1}, {66, 0}, {116, 39}, {164, 70},
-        {90, -44}, {116, -39}, {192, 0}, {258, 9},
-        {134, -53}, {164, -70}, {258, -9}, {318, 0}
+        {24, 0}, {48, 11}, {98, 0}, {146, -37},
+        {48, -11}, {62, 0}, {120, -43}, {136, -106},
+        {98, 0}, {120, 43}, {204, 0}, {258, -81},
+        {146, 37}, {136, 106}, {258, 81}, {330, 0}
     }};
     for (Complex& value : expected)
     {

@@ -1,0 +1,3 @@
+Pure SDFT on Al with 10 stochastic orbitals and a negative `seed_sto` (4 MPI ranks).
+System Al; calculation=scf, esolver_type=sdft, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, nbands_sto=10, seed_sto=-20000, method_sto=1, cal_stress=1.
+Files - refs: result.ref.

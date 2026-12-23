@@ -156,36 +156,26 @@ void Input_Conv::Convert()
             ModuleSymmetry::Symmetry::symm_flag = -1;
         }
 
-        if (inp.nspin != 1 && inp.nspin != 2)
+        // PW EXX does not exchange source orbitals between band groups.
+        if (inp.bndpar > 1)
         {
-            ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW works only with nspin=1 and 2");
+            ModuleBase::WARNING_QUIT("Input_Conv", "PW exact exchange requires bndpar = 1");
+        }
+        // Only NSCF replicates the complete frozen source in each target pool.
+        if (!inp.exxace && inp.calculation != "nscf" && inp.kpar > 1)
+        {
+            ModuleBase::WARNING_QUIT("Input_Conv", "Direct PW exchange requires kpar = 1 outside NSCF");
         }
 
-        if (inp.cal_stress)
+        if (inp.cal_stress && inp.nspin != 1 && inp.nspin != 2)
         {
-            // Stress_PW::stress_exx only sums same-pool (ik, iq) pairs without
-            // the same-spin restriction used in the EXX energy, so the result
-            // is wrong for nspin = 2 or kpar > 1.
-            if (inp.nspin != 1)
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress supports only nspin = 1");
-            }
-            if (inp.kpar != 1)
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv",
-                                         "EXX PW stress does not support k-point parallelism (kpar > 1)");
-            }
-            if (inp.device == "gpu")
-            {
-                ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress is not supported on GPU");
-            }
+            ModuleBase::WARNING_QUIT("Input_Conv", "EXX PW stress requires nspin = 1 or 2");
         }
     }
 
     if (cal_exx && inp.basis_type == "lcao_in_pw" && inp.cal_stress)
     {
-        // For lcao_in_pw the EXX energy comes from Exx_Lip, but Stress_PW
-        // would evaluate the EXX stress with the pure PW formula.
+        // The LCAO-in-PW exchange energy comes from Exx_Lip, which has no PW exchange operator.
         ModuleBase::WARNING_QUIT("Input_Conv", "EXX stress is not supported for basis_type = lcao_in_pw");
     }
 

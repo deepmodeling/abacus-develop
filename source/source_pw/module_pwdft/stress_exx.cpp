@@ -1,174 +1,271 @@
+#include "source_pw/module_pwdft/op_pw_exx.h"
 
-#include "op_pw_exx.h"
-#include "source_base/parallel_common.h"
+#include "source_base/constants.h"
 #include "source_base/parallel_reduce.h"
-#include "source_hamilt/module_xc/general_exx_info.h"
-#include "stress_pw.h"
+#include "source_base/timer.h"
+#include "source_cell/parallel_kpoints.h"
+#include "source_pw/module_pwdft/kernels/exx_cal_energy_op.h"
 
-template <typename FPTYPE, typename Device>
-void Stress_PW<FPTYPE, Device>::stress_exx(
-    ModuleBase::matrix &sigma,
-    const ModuleBase::matrix &wg,
-    ModulePW::PW_Basis *rhopw,
-    ModulePW::PW_Basis_K *wfcpw,
-    const K_Vectors *p_kv,
-    const psi::Psi<std::complex<FPTYPE>, Device> *d_psi_in,
-    const UnitCell &ucell,
-    const General_Exx_Info &exx_info)
+#include <algorithm>
+#include <complex>
+#include <cstddef>
+#include <vector>
+
+namespace hamilt
 {
-    bool gamma_extrapolation = exx_info.gamma_extrapolation;
-    bool is_mp = p_kv->get_is_mp();
-#ifdef __MPI
-    Parallel_Common::bcast_bool(is_mp);
-#endif
-    if (!is_mp)
+namespace
+{
+// All pools know the same occupation table, so this schedule needs no collective.
+void target_pools(
+    const Parallel_Kpoints &pools,
+    const std::vector<std::vector<int>> &bands,
+    const int round,
+    std::vector<int> *receivers)
+{
+    receivers->clear();
+    for (int pool = 0; pool < pools.kpar; ++pool)
     {
-        gamma_extrapolation = false;
-    }
-
-    // T is complex of FPTYPE, if FPTYPE is double, T is std::complex<double>
-    // but if FPTYPE is std::complex<double>, T is still std::complex<double>
-    using T = std::complex<FPTYPE>;
-    using Real = FPTYPE;
-    using setmem_complex_op = base_device::memory::set_memory_op<T, Device>;
-    using resmem_complex_op = base_device::memory::resize_memory_op<T, Device>;
-    using resmem_real_op = base_device::memory::resize_memory_op<Real, Device>;
-    using delmem_complex_op = base_device::memory::delete_memory_op<T, Device>;
-    using delmem_real_op = base_device::memory::delete_memory_op<Real, Device>;
-    using syncmem_complex_op = base_device::memory::synchronize_memory_op<T, Device, Device>;
-
-    int nks = wfcpw->nks;
-    int nqs = wfcpw->nks; // currently q-points downsampling is not supported
-    double omega = ucell.omega;
-    double tpiba = ucell.tpiba;
-    double tpiba2 = ucell.tpiba2;
-    double omega_inv = 1.0 / omega;
-
-    // Consistent with OperatorEXXPW: the EXX pair density only carries the
-    // ecut_exx G-sphere (rhopw_dev there), so truncate the stress sum to the
-    // same sphere. gg is in lat0^-2 units and ggecut = ecut / tpiba2.
-    // exx_info.ecut_exx is already resolved: ecutexx when set, else ecutrho.
-    const double ggecut_exx = exx_info.ecut_exx / tpiba2;
-
-    // allocate space
-    T *psi_nk_real = nullptr;
-    T *psi_mq_real = nullptr;
-    T *density_real = nullptr;
-    T *density_recip = nullptr;
-    Real *pot = nullptr; // This factor is 2x of the potential in 10.1103/PhysRevB.73.125120
-    Real *pot_stress = nullptr;
-
-    resmem_complex_op()(psi_nk_real, wfcpw->nrxx);
-    resmem_complex_op()(psi_mq_real, wfcpw->nrxx);
-    resmem_complex_op()(density_real, rhopw->nrxx);
-    resmem_complex_op()(density_recip, rhopw->npw);
-    resmem_real_op()(pot, rhopw->npw);
-    resmem_real_op()(pot_stress, rhopw->npw);
-
-    // hamilt::get_exx_potential<Real, Device>(p_kv, wfcpw, rhopw, pot, tpiba, gamma_extrapolation, omega);
-    // hamilt::get_exx_stress_potential<Real, Device>(p_kv, wfcpw, rhopw, pot_stress, tpiba, gamma_extrapolation,
-    // omega);
-
-    // calculate the stress
-
-    // for nk, mq
-    for (int ik = 0; ik < nks; ik++)
-    {
-        for (int nband = 0; nband < d_psi_in->get_nbands(); nband++)
+        if (round < pools.nks_pool[pool] && !bands[pools.startk_pool[pool] + round].empty())
         {
-            if (wg(ik, nband) < 1e-12)
+            receivers->push_back(pool);
+        }
+    }
+}
+
+ModuleBase::matrix reduce_stress(double *sum)
+{
+    Parallel_Reduce::reduce_all(sum, 6);
+    ModuleBase::matrix sigma(3, 3);
+    int index = 0;
+    for (int a = 0; a < 3; ++a)
+    {
+        for (int b = a; b < 3; ++b)
+        {
+            sigma(a, b) = sigma(b, a) = sum[index];
+            ++index;
+        }
+    }
+    return sigma;
+}
+} // namespace
+
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::add_pair_rho2(
+    const int count,
+    const double *weights,
+    const T *orbital,
+    const double source_weight,
+    double *rho2) const
+{
+    const int npw = rhopw_dev_->npw;
+    const int grid = exx_grid_size();
+    const int chunk = exx_band_chunk(count);
+    const bool local = exx_grid_active();
+    const int stride = local ? grid : npw;
+    const int *map = local ? active_map_rho() : nullptr;
+    for (int start = 0; start < count; start += chunk)
+    {
+        const int remaining = count - start;
+        const int size = std::min(chunk, remaining);
+        const T *rho = pair_densities(start, size, 0, orbital, grid);
+        const double *batch_wg = weights + start;
+        exx_cal_energy_op<Real, Device>().add_batch_rho2(size, npw, stride, map, rho, batch_wg, source_weight, rho2);
+    }
+}
+
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::cal_kq_rho2(
+    const int ik,
+    const int local_q,
+    const int send_pool,
+    const T *psi_q,
+    const int width,
+    const std::vector<int> &bands,
+    const double *source_wg,
+    const int count,
+    const double *target_wg,
+    double *rho2) const
+{
+    const int grid = exx_grid_size();
+    const bool cached = local_q >= 0 && local_q == ik;
+    for (std::size_t j = 0; j < bands.size(); ++j)
+    {
+        const int jb = bands[j];
+        T *orbital = psi_mq_real;
+        if (cached)
+        {
+            orbital = targets_.data<T>() + j * grid;
+        }
+        else if (local_q >= 0)
+        {
+            const T *source = psi_q + static_cast<std::size_t>(jb) * width;
+            wfc_to_real_exx(source, local_q);
+        }
+#ifdef __MPI
+        if (send_pool >= 0)
+        {
+            transfer_source(send_pool, orbital, grid);
+        }
+#endif
+        if (count > 0)
+        {
+            add_pair_rho2(count, target_wg, orbital, source_wg[jb], rho2);
+        }
+    }
+}
+
+template <typename T, typename Device>
+ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
+    const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg) const
+{
+    ModuleBase::timer::start("OperatorEXXPW", "cal_exx_stress");
+    using Cpu = base_device::DEVICE_CPU;
+    using Copy = base_device::memory::synchronize_memory_op<double, Device, Cpu>;
+    maybe_setup_exx_grid();
+    const int npw = rhopw_dev_->npw;
+    const int grid = exx_grid_size();
+    const bool local = exx_grid_active();
+    // Pair densities already include 1/Omega. Local batch FFTs also need 1/N per amplitude.
+    const double norm = local ? 1.0 / grid / grid : 1.0;
+    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
+    const double scale = -0.5 * hybrid_alpha_ * ModuleBase::FOUR_PI * ModuleBase::e2 * norm / spin_deg;
+    const double one = 1.0;
+
+    const K_Vectors &kv = *source_points_;
+    const Parallel_Kpoints &pools = kv.para_k;
+    const bool multi = pools.kpar > 1;
+    const int nk = wfcpw->nks / kv.get_spin_mult();
+    const int nq = multi ? kv.get_nkstot_nospin() : nk;
+    const int first = multi ? pools.startk_pool[pools.my_pool] : 0;
+    const int rounds = multi ? pools.get_max_nks_pool() : nk;
+    const int nbands = psi.get_nbands();
+    const int width = psi.get_nbasis();
+    const T *orbitals = psi.get_pointer() - psi.get_psi_bias();
+    const std::size_t k_stride = static_cast<std::size_t>(nbands) * width;
+    const std::vector<ModuleBase::Vector3<double>> &qc = multi ? qvec_c_ : kv.kvec_c;
+    const std::vector<ModuleBase::Vector3<double>> &qd = multi ? qvec_d_ : kv.kvec_d;
+
+    ct::Tensor stress(ct::DataType::DT_DOUBLE, device_, {6});
+    stress.zero();
+    ct::Tensor kernel(ct::DataType::DT_DOUBLE, device_, {6, npw});
+    double *stress_dev = stress.data<double>();
+    double *kernel_dev = kernel.data<double>();
+    const bool gpu = device_ == ct::DeviceType::GpuDevice;
+    const std::size_t kernel_size = gpu ? kernel.NumElements() : 0;
+    std::vector<double> host_kernel(kernel_size);
+    double *host = gpu ? host_kernel.data() : kernel_dev;
+    std::vector<Tensor> stress_q0_cache(nk);
+    std::vector<bool> q0_ready(nk, false);
+    ct::Tensor rho2(ct::DataType::DT_DOUBLE, device_, {npw});
+    ct::Tensor weights(ct::DataType::DT_DOUBLE, device_, {nbands});
+    double *rho2_dev = rho2.data<double>();
+    double *weights_dev = weights.data<double>();
+    const int host_nbands = gpu ? nbands : 0;
+    std::vector<double> occupied(host_nbands);
+    double *target_wg = gpu ? occupied.data() : weights_dev;
+    ModuleBase::matrix global_wg;
+    std::vector<std::vector<int>> bands;
+    std::vector<int> receivers;
+    if (multi)
+    {
+        receivers.reserve(pools.kpar);
+    }
+    for (int spin = 0; spin < kv.get_spin_mult(); ++spin)
+    {
+        // Both sides of the stress use the current SCF state, including when ACE is active.
+        if (!gather_bands(spin, wg, &global_wg, &bands))
+        {
+            continue;
+        }
+        const int offset = spin * nk;
+        const ModuleBase::matrix &source_wg = multi ? global_wg : wg;
+        for (int round = 0; round < rounds; ++round)
+        {
+            if (multi)
+            {
+                target_pools(pools, bands, round, &receivers);
+                if (receivers.empty())
+                {
+                    continue;
+                }
+            }
+            const int count = round < nk ? static_cast<int>(bands[first + round].size()) : 0;
+            const int ik = count > 0 ? offset + round : -1;
+            if (count > 0)
+            {
+                const std::vector<int> &active = bands[first + round];
+                const T *psi_k = orbitals + ik * k_stride;
+                const T *target = active_targets(psi_k, width, active);
+                cache_targets(ik, count, width, target);
+                for (int i = 0; i < count; ++i)
+                {
+                    target_wg[i] = wg(ik, active[i]);
+                }
+                if (gpu)
+                {
+                    Copy()(weights_dev, target_wg, count);
+                }
+            }
+            else if (!multi)
             {
                 continue;
             }
-            // psi_nk in real space
-            d_psi_in->fix_kb(ik, nband);
-            T *psi_nk = d_psi_in->get_pointer();
-            wfcpw->recip2real(psi_nk, psi_nk_real, ik);
-
-            for (int iq = 0; iq < nqs; iq++)
+            // Idle pools participate whenever another pool needs a remote source.
+            for (int iq = 0; iq < nq; ++iq)
             {
-                hamilt::get_exx_potential<Real, Device>(
-                    p_kv, wfcpw, rhopw, pot, tpiba, gamma_extrapolation, omega, ik, iq, true, exx_info.coulomb_param);
-                hamilt::get_exx_stress_potential<Real, Device>(
-                    p_kv, wfcpw, rhopw, pot_stress, tpiba, gamma_extrapolation, omega, ik, iq, exx_info.coulomb_param);
-                for (int mband = 0; mband < d_psi_in->get_nbands(); mband++)
+                if (bands[iq].empty())
                 {
-                    // psi_mq in real space
-                    d_psi_in->fix_kb(iq, mband);
-                    T *psi_mq = d_psi_in->get_pointer();
-                    wfcpw->recip2real(psi_mq, psi_mq_real, iq);
-
-                    // overlap density in real space
-                    setmem_complex_op()(density_real, 0.0, rhopw->nrxx);
-                    for (int ig = 0; ig < rhopw->nrxx; ig++)
-                    {
-                        density_real[ig] = psi_nk_real[ig] * std::conj(psi_mq_real[ig]) * omega_inv;
-                    }
-
-                    // density in reciprocal space
-                    rhopw->real2recip(density_real, density_recip);
-
-                    // really calculate the stress
-
-                    // for alpha beta
-                    for (int alpha = 0; alpha < 3; alpha++)
-                    {
-                        for (int beta = alpha; beta < 3; beta++)
-                        {
-                            int delta_ab = (alpha == beta) ? 1 : 0;
-                            double sigma_ab_loc = 0.0;
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) reduction(+ : sigma_ab_loc)
-#endif
-                            for (int ig = 0; ig < rhopw->npw; ig++)
-                            {
-                                if (rhopw->gg[ig] > ggecut_exx)
-                                {
-                                    continue; // outside the ecut_exx sphere, see above
-                                }
-                                const ModuleBase::Vector3<double> kqg =
-                                    wfcpw->kvec_c[ik] - wfcpw->kvec_c[iq] + rhopw->gcar[ig];
-                                double kqg_alpha = kqg[alpha] * tpiba;
-                                double kqg_beta = kqg[beta] * tpiba;
-                                // equation 10 of 10.1103/PhysRevB.73.125120
-                                double density_recip2 = std::real(density_recip[ig] * std::conj(density_recip[ig]));
-                                const int idx = ig;
-                                double pot_local = pot[idx];
-                                double pot_stress_local = pot_stress[idx];
-                                sigma_ab_loc +=
-                                    density_recip2 * pot_local * (kqg_alpha * kqg_beta * pot_stress_local - delta_ab);
-                            }
-
-                            // pure occupations f = wg / wk; divide by the q-mesh
-                            // size nqs to apply the uniform q-point BZ weight,
-                            // and by wk[ik] to convert wg(ik) into the occupation.
-                            const double exx_weight = wg(ik, nband) * wg(iq, mband) / nqs / p_kv->wk[ik];
-                            sigma(alpha, beta) -= exx_info.hybrid_alpha * 0.25 * sigma_ab_loc * exx_weight;
-                        }
-                    }
+                    continue;
                 }
+                const int owner = multi ? pools.whichpool[iq] : 0;
+                const bool owns_q = !multi || owner == pools.my_pool;
+                const int local_q = owns_q ? offset + iq - first : -1;
+                const bool transfer = multi && (receivers.size() > 1 || receivers.front() != owner);
+                if (count == 0 && !transfer)
+                {
+                    continue;
+                }
+                if (count > 0)
+                {
+                    rho2.zero();
+                }
+                const T *psi_q = owns_q ? orbitals + local_q * k_stride : nullptr;
+                const int wg_idx = multi ? iq : local_q;
+                const double *wg_q = &source_wg(wg_idx, 0);
+                const int send_pool = transfer ? owner : -1;
+                cal_kq_rho2(ik, local_q, send_pool, psi_q, width, bands[iq], wg_q, count, weights_dev, rho2_dev);
+                if (count == 0)
+                {
+                    continue;
+                }
+
+                // Overlap the shared zero-mode sum with the first pair density on the GPU.
+                if (!q0_ready[round])
+                {
+                    stress_q0_cache[round] = stress_q0(round);
+                    q0_ready[round] = true;
+                }
+                stress_kernel(ik, qc[iq], qd[iq], stress_q0_cache[round], host);
+                if (gpu)
+                {
+                    Copy()(kernel_dev, host, kernel_size);
+                }
+                ModuleBase::gemv_op<double, Device>()(
+                    'T', npw, 6, &scale, kernel_dev, npw, rho2_dev, 1, &one, stress_dev, 1);
             }
         }
     }
-
-    for (int l = 0; l < 3; l++)
-    {
-        for (int m = l + 1; m < 3; m++)
-        {
-            sigma(m, l) = sigma(l, m);
-        }
-    }
-
-    Parallel_Reduce::reduce_all(sigma.c, sigma.nr * sigma.nc);
-
-    delmem_complex_op()(psi_nk_real);
-    delmem_complex_op()(psi_mq_real);
-    delmem_complex_op()(density_real);
-    delmem_complex_op()(density_recip);
-    delmem_real_op()(pot);
+    Tensor sum = {};
+    base_device::memory::synchronize_memory_op<double, Cpu, Device>()(sum.data(), stress_dev, 6);
+    ModuleBase::matrix sigma = reduce_stress(sum.data());
+    ModuleBase::timer::end("OperatorEXXPW", "cal_exx_stress");
+    return sigma;
 }
 
-template class Stress_PW<double, base_device::DEVICE_CPU>;
-#if ((defined __CUDA) || (defined __ROCM))
-template class Stress_PW<double, base_device::DEVICE_GPU>;
+template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>;
+template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>;
+#if defined(__CUDA) || defined(__ROCM)
+template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>;
+template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>;
 #endif
+} // namespace hamilt

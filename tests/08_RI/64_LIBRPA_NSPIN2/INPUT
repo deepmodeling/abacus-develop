@@ -3,7 +3,6 @@ suffix            autotest
 pseudo_dir        ../../PP_ORB
 orbital_dir       ../../PP_ORB
 calculation       scf
-ntype             1
 nbands            2
 ecutwfc           20
 smearing_method   gaussian
@@ -14,7 +13,6 @@ dft_functional    pbe
 rpa               1
 rpa_out_vel       1
 out_mat_xc        1
-out_wfc_lcao      1
 out_librpa_ver 1
 nspin             2
 symmetry          -1

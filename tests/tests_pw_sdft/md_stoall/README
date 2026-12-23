@@ -1,0 +1,3 @@
+Pure SDFT molecular dynamics of Si with a complete stochastic basis over 3 ionic steps, orbitals split over bndpar=2 (4 MPI ranks).
+System Si; calculation=md, esolver_type=sdft, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, nbands=0, nbands_sto=all, nche_sto=90, method_sto=1, bndpar=2, md_nstep=3, cal_stress=1.
+Files - refs: result.ref.

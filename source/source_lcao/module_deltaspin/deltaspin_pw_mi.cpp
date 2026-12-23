@@ -37,7 +37,6 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hsolver/hsolver_pw.h"
 #include "source_estate/elecstate.h"
-#include "source_estate/elecstate_pw.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_psi/psi.h"
 
@@ -463,14 +462,9 @@ void update_psi_charge_pw_cpu(ScState& state,
             hsolver::DiagoIterAssist<std::complex<double>>::SCF_ITER,
             hsolver::DiagoIterAssist<std::complex<double>>::PW_DIAG_NMAX,
             hsolver::DiagoIterAssist<std::complex<double>>::PW_DIAG_THR,
-            hsolver::DiagoIterAssist<std::complex<double>>::need_subspace,
-            solver_input.nbands,
-            solver_input.diago_smooth_ethr,
-            solver_input.pw_diag_ndim,
-            solver_input.lobpcg_locking,
-            solver_input.diag_subspace,
-            solver_input.nb2d,
-            solver_input.use_k_continuity);
+            hsolver::DiagoIterAssist<std::complex<double>>::need_subspace, solver_input.nbands,
+            solver_input.diago_smooth_ethr, solver_input.pw_diag_ndim, solver_input.ppcg_rr_step,
+            solver_input.lobpcg_locking, solver_input.diag_subspace, solver_input.nb2d, solver_input.use_k_continuity);
 
         hamilt::HamiltHSOperator<std::complex<double>, base_device::DEVICE_CPU> op(hamilt_t, pw_wfc);
         hsolver_pw_obj.solve(op,
@@ -494,7 +488,7 @@ void update_psi_charge_pw_cpu(ScState& state,
                                      PARAM.inp.nbands,
                                      pelec->skip_weights);
         elecstate::calEBand(pelec->ekb, pelec->wg, pelec->f_en);
-        reinterpret_cast<elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU>*>(pelec)->psiToRho(*psi_t);
+        pelec->psiToRho(*psi_t);
     }
     ModuleBase::timer::end("spinconstrain::SpinConstrain", "update_psi_charge_pw_cpu");
 }
@@ -600,14 +594,9 @@ void update_psi_charge_pw_gpu(ScState& state,
             hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::SCF_ITER,
             hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::PW_DIAG_NMAX,
             hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::PW_DIAG_THR,
-            hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::need_subspace,
-            solver_input.nbands,
-            solver_input.diago_smooth_ethr,
-            solver_input.pw_diag_ndim,
-            solver_input.lobpcg_locking,
-            solver_input.diag_subspace,
-            solver_input.nb2d,
-            solver_input.use_k_continuity);
+            hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::need_subspace, solver_input.nbands,
+            solver_input.diago_smooth_ethr, solver_input.pw_diag_ndim, solver_input.ppcg_rr_step,
+            solver_input.lobpcg_locking, solver_input.diag_subspace, solver_input.nb2d, solver_input.use_k_continuity);
 
         hamilt::HamiltHSOperator<std::complex<double>, base_device::DEVICE_GPU> op(hamilt_t, pw_wfc);
         hsolver_pw_obj.solve(op,
@@ -630,7 +619,7 @@ void update_psi_charge_pw_gpu(ScState& state,
                                      PARAM.inp.nbands,
                                      pelec->skip_weights);
         elecstate::calEBand(pelec->ekb, pelec->wg, pelec->f_en);
-        reinterpret_cast<elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_GPU>*>(pelec)->psiToRho(*psi_t);
+        pelec->psiToRho(*psi_t);
     }
     ModuleBase::timer::end("spinconstrain::SpinConstrain", "update_psi_charge_pw_gpu");
 }

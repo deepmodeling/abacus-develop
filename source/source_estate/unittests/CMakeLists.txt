@@ -99,9 +99,9 @@ if(ENABLE_MPI)
     TARGET MODULE_ESTATE_elecstate_pw
     LIBS parameter planewave_serial base device symmetry
     SOURCES test_elecstate_pw.cpp
-            ../elecstate_pw.cpp
-            ../uspp_density.cpp
-            ../elecstate_pw_cal_tau.cpp
+            ../../source_pw/module_pwdft/elecstate_pw.cpp
+            ../../source_pw/module_pwdft/uspp_density.cpp
+            ../../source_pw/module_pwdft/elecstate_pw_cal_tau.cpp
             ../elecstate.cpp
             ../occupy.cpp
             ../module_charge/chg_parallel.cpp

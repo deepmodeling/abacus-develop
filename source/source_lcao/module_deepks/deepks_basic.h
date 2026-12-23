@@ -16,7 +16,7 @@ namespace DeePKS_domain
 
 // The file contains 2 subroutines:
 // 1. load_model : loads model for applying V_delta
-// 2. cal_gevdm : d(des)/d(pdm), calculated using torch::autograd::grad
+// 2. cal_gevdm : d(des)/d(pdm) from the eigenvectors of each PDM block
 // 3. cal_edelta_gedm : calculates E_delta and d(E_delta)/d(pdm)
 //       this is the term V(D) that enters the expression V_delta = |alpha>V(D)<alpha|
 //       caculated using torch::autograd::grad
@@ -35,16 +35,19 @@ void cal_gevdm(const int nat,
                std::vector<torch::Tensor>& gevdm);
 
 /// calculate partial of energy correction to descriptors
-void cal_edelta_gedm(const int nat,
-                     const DeePKS_Param& deepks_param,
-                     torch::jit::script::Module& model_deepks,
-                     double& E_delta,
-                     const std::vector<torch::Tensor>& descriptor,
-                     const std::vector<torch::Tensor>& pdm,
-                     double** gedm,
-                     const std::vector<torch::Tensor>& descriptor_mag = {},
-                     const std::vector<torch::Tensor>& pdm_mag = {},
-                     double** gedm_mag = nullptr);
+void cal_edelta_gedm(
+    const int nat,
+    const DeePKS_Param &deepks_param,
+    torch::jit::script::Module &model_deepks,
+    double &E_delta,
+    const std::vector<torch::Tensor> &descriptor,
+    const std::vector<torch::Tensor> &pdm,
+    double **gedm,
+    const torch::Tensor &model_gradient,
+    const std::vector<torch::Tensor> &gevdm,
+    const std::vector<torch::Tensor> &descriptor_mag = {},
+    const std::vector<torch::Tensor> &pdm_mag = {},
+    double **gedm_mag = nullptr);
 void check_gedm(const DeePKS_Param& deepks_param, double** gedm);
 void cal_edelta_gedm_equiv(const int nat,
                            const DeePKS_Param& deepks_param,
@@ -56,6 +59,10 @@ void cal_edelta_gedm_equiv(const int nat,
 
 void prepare_atom(const UnitCell& ucell, torch::Tensor& atom_out);
 void prepare_box(const UnitCell& ucell, torch::Tensor& box_out);
+// Evaluate sampled model energy (Hartree) and dE/dd without modifying SCF gedm.
+double cal_model_gradient(
+    torch::jit::script::Module &model, const torch::Tensor &sample_descriptor, torch::Tensor &model_gradient);
+
 } // namespace DeePKS_domain
 #endif
 #endif
