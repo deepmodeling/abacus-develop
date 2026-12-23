@@ -117,17 +117,24 @@ std::pair<int, int> analyze_band_window(const std::vector<double>& records,
     const double degeneracy_thr = std::max(1.0e-4 / ModuleBase::Ry_to_eV, 0.1 * smearing_sigma);
     int warning_count = 0;
     int info_count = 0;
-    std::vector<bool> filled(nkstot, false);
-
+    std::vector<int> record_index(nkstot, -1);
     for (std::size_t record_start = 0; record_start < records.size(); record_start += record_size)
     {
         const int global_k = static_cast<int>(records[record_start]);
-        if (global_k < 0 || global_k >= nkstot || filled[global_k])
+        if (global_k < 0 || global_k >= nkstot || record_index[global_k] >= 0)
         {
             ModuleBase::WARNING_QUIT("analyze_band_window", "invalid or duplicate global k-point record");
         }
-        filled[global_k] = true;
+        record_index[global_k] = static_cast<int>(record_start / record_size);
+    }
+    if (std::find(record_index.begin(), record_index.end(), -1) != record_index.end())
+    {
+        ModuleBase::WARNING_QUIT("analyze_band_window", "incomplete distributed band-window data");
+    }
 
+    for (int global_k = 0; global_k < nkstot; ++global_k)
+    {
+        const std::size_t record_start = static_cast<std::size_t>(record_index[global_k]) * record_size;
         const double weight = records[record_start + 1];
         if (weight <= 0.0)
         {
@@ -230,10 +237,6 @@ std::pair<int, int> analyze_band_window(const std::vector<double>& records,
         *details << "\n";
     }
 
-    if (std::find(filled.begin(), filled.end(), false) != filled.end())
-    {
-        ModuleBase::WARNING_QUIT("analyze_band_window", "incomplete distributed band-window data");
-    }
     if (warning_count > max_reported_kpoints)
     {
         warning_details << warning_count - max_reported_kpoints

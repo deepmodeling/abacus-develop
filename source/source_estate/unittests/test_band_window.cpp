@@ -244,6 +244,37 @@ TEST(BandWindow, SpinDownIndexUsesReducedSpinChannelCount)
     EXPECT_EQ(warnings.str().find("spin=2, k-point=11,"), std::string::npos);
 }
 
+TEST(BandWindow, ReportsFollowGlobalKPointOrder)
+{
+    const int spin_kpoints = 4;
+    const int nkstot = 2 * spin_kpoints;
+    const int pool_order[nkstot] = {0, 4, 1, 5, 2, 6, 3, 7};
+    std::vector<double> records;
+    for (int order = 0; order < nkstot; ++order)
+    {
+        const int global_k = pool_order[order];
+        const int spin = global_k / spin_kpoints;
+        append_record(records, global_k, spin, 0.125, {0.1, 0.9}, {0.125, 0.125});
+    }
+    std::ostringstream warnings;
+    std::ostringstream infos;
+
+    const std::pair<int, int> counts = analyze_records(records, nkstot, 2, 2, false, 0.0074, 1.0, warnings, infos);
+    EXPECT_EQ(counts.first, nkstot);
+    EXPECT_EQ(counts.second, 0);
+    const std::string output = warnings.str();
+    const std::size_t first = output.find("spin=1, k-point=1,");
+    const std::size_t second = output.find("spin=1, k-point=2,");
+    const std::size_t third = output.find("spin=1, k-point=3,");
+    const std::size_t fourth = output.find("spin=1, k-point=4,");
+    EXPECT_LT(first, second);
+    EXPECT_LT(second, third);
+    EXPECT_LT(third, fourth);
+    EXPECT_NE(fourth, std::string::npos);
+    EXPECT_EQ(output.find("spin=2,"), std::string::npos);
+    EXPECT_NE(output.find("4 additional affected k-point(s)"), std::string::npos);
+}
+
 TEST(BandWindow, ReportLimitsDetailedKPointList)
 {
     std::vector<double> records;
