@@ -1,5 +1,5 @@
 #include "for_test.h"
-#include "source_io/module_parameter/parameter.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_relax/ions_move_basic.h"
 #include "source_relax/ions_move_bfgs.h"
 #include "source_relax/relax_criteria.h"
@@ -9,157 +9,140 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
 
-/************************************************
- *  unit tests of class Ions_Move_BFGS
- ***********************************************/
-
-// Define a fixture for the tests
 class IonsMoveBFGSTest : public ::testing::Test
 {
-  public:
-    Relax_Criteria criteria;
-
   protected:
     Ions_Move_BFGS bfgs;
-    int update_iter;
+    Relax_Criteria criteria;
+    int update_iter = 0;
+    std::vector<double> etot_info = {0.0, 0.0};
+    std::ostringstream log_output;
+    std::ofstream ofs;
+    UnitCell ucell;
+    std::unique_ptr<Atom[]> atoms;
+    ModuleBase::matrix force{2, 3};
 
-    virtual void SetUp()
+    void SetUp() override
     {
-        // Initialize variables before each test
+        // The mock UnitCell in for_test.h allocates atoms but has an empty destructor.
+        atoms.reset(ucell.atoms);
+        ucell.GT = ucell.latvec.Inverse();
+        atoms[0].tau[0] = {0.25, 0.25, 0.25};
+        atoms[0].tau[1] = {0.75, 0.75, 0.75};
+        criteria.force_thr = 1e-6;
+        criteria.out_level = "m";
+
+        std::ostream &log_stream = ofs;
+        std::streambuf *buffer = log_output.rdbuf();
+        log_stream.rdbuf(buffer);
+
+        const Input_para defaults;
         Ions_Move_Basic::dim = 6;
-        update_iter = 0;
+        Ions_Move_Basic::relax_bfgs_init = defaults.relax_bfgs_init;
+        Ions_Move_Basic::relax_bfgs_rmax = defaults.relax_bfgs_rmax;
+        Ions_Move_Basic::relax_bfgs_rmin = defaults.relax_bfgs_rmin;
+        Ions_Move_Basic::best_xxx = 1.0;
+        Ions_Move_Basic::trust_radius = 0.0;
+        Ions_Move_Basic::trust_radius_old = 0.0;
+        Ions_Move_Basic::largest_grad = 0.0;
+        BFGS_Basic::relax_bfgs_w1 = defaults.relax_bfgs_w1;
+        BFGS_Basic::relax_bfgs_w2 = defaults.relax_bfgs_w2;
     }
 
-    virtual void TearDown()
+    bool harmonic_step(const int istep, const double curvature)
     {
-        // Clean up after each test
+        const double x = (atoms[0].tau[0].x - 0.25) * ucell.lat0;
+        const double energy = 0.5 * curvature * x * x;
+        force(0, 0) = -curvature * x;
+        return bfgs.start(ucell, force, energy, istep, update_iter, ofs, etot_info, criteria);
+    }
+
+    void propose_step(const int istep)
+    {
+        bfgs.bfgs_routine_for_testing(
+            1.0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method);
+    }
+
+    void set_accepted_point()
+    {
+        for (int i = 0; i < Ions_Move_Basic::dim; ++i)
+        {
+            bfgs.get_grad_p()[i] = i;
+            bfgs.get_pos_p()[i] = i;
+        }
+    }
+
+    void expect_identity_hessian()
+    {
+        for (int i = 0; i < Ions_Move_Basic::dim; ++i)
+        {
+            for (int j = 0; j < Ions_Move_Basic::dim; ++j)
+            {
+                const double expected = i == j ? 1.0 : 0.0;
+                EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(i, j), expected);
+            }
+        }
     }
 };
 
-// Test the allocate() function case 1
 TEST_F(IonsMoveBFGSTest, AllocateCase1)
 {
-    // Initilize data
     bfgs.get_init_done() = true;
     bfgs.get_save_flag() = true;
-
-    // Call the function being tested
     bfgs.allocate();
-
-    // Check that the expected results
-    EXPECT_EQ(bfgs.get_init_done(), true);
-    EXPECT_EQ(bfgs.get_save_flag(), true);
+    EXPECT_TRUE(bfgs.get_init_done());
+    EXPECT_TRUE(bfgs.get_save_flag());
 }
 
-// Test the allocate() function case 2
 TEST_F(IonsMoveBFGSTest, AllocateCase2)
 {
-    // Initilize data
     bfgs.get_init_done() = false;
     bfgs.get_save_flag() = true;
-
-    // Call the function being tested
     bfgs.allocate();
-
-    // Check that the expected results
-    EXPECT_EQ(bfgs.get_init_done(), true);
-    EXPECT_EQ(bfgs.get_save_flag(), false);
+    EXPECT_TRUE(bfgs.get_init_done());
+    EXPECT_FALSE(bfgs.get_save_flag());
 }
 
-// Test the start() function case 1
 TEST_F(IonsMoveBFGSTest, StartCase1)
 {
-    // Initilize data
-    UnitCell ucell;
-    ModuleBase::matrix force(2, 3);
-    double energy_in = 0.0;
-    const int istep = 1;
-    bfgs.get_init_done() = false;
-    bfgs.get_save_flag() = true;
-    std::vector<double> etot_info(2, 0.0);
-
-    // Call the function being tested
     bfgs.allocate();
-    std::ofstream ofs("test_start_case1.log");
-    bfgs.start(ucell, force, energy_in, istep, update_iter, ofs, etot_info, criteria);
-    ofs.close();
-
-    // Check the results
-    std::ifstream ifs("test_start_case1.log");
-    std::string output((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    ifs.close();
-    std::remove("test_start_case1.log");
-
-    EXPECT_THAT(output, testing::HasSubstr("update iteration"));
+    const bool converged = bfgs.start(ucell, force, 0.0, 1, update_iter, ofs, etot_info, criteria);
+    EXPECT_TRUE(converged);
+    EXPECT_THAT(log_output.str(), testing::HasSubstr("update iteration"));
 }
 
-// Test the start() function case 2
-TEST_F(IonsMoveBFGSTest, StartCase2)
+TEST_F(IonsMoveBFGSTest, FirstStepLimitsTheFullDisplacementByRmax)
 {
-    // Initilize data
-    UnitCell ucell;
-    // Initialize UnitCell with 2 atoms
-    ucell.ntype = 1;
-    ucell.nat = 2;
-    ucell.atoms = new Atom[ucell.ntype];
-    ucell.atoms[0].na = 2;
-    ucell.atoms[0].tau = std::vector<ModuleBase::Vector3<double>>(2);
-    ucell.atoms[0].taud = std::vector<ModuleBase::Vector3<double>>(2);
-    ucell.atoms[0].mbl = std::vector<ModuleBase::Vector3<int>>(2, {1, 1, 1});
-    ucell.atoms[0].tau[0].x = 0.0;
-    ucell.atoms[0].tau[0].y = 0.0;
-    ucell.atoms[0].tau[0].z = 0.0;
-    ucell.atoms[0].tau[1].x = 1.0;
-    ucell.atoms[0].tau[1].y = 0.0;
-    ucell.atoms[0].tau[1].z = 0.0;
-    ucell.lat0 = 1.0;
-    ucell.set_atom_flag = true;
-
-    // Initialize PARAM
     criteria.force_thr = 1.0e-3;
     criteria.force_thr_ev = criteria.force_thr * 13.6058 / 0.529177;
     criteria.test_relax_method = 1;
     criteria.out_level = "ie";
-
-    // Initialize istep
-    const int istep = 1;
-
-    ModuleBase::matrix force(2, 3);
     force(0, 0) = 10.0;
-    double energy_in = 0.0;
-    bfgs.get_init_done() = false;
-    bfgs.get_save_flag() = true;
-    std::vector<double> etot_info(2, 0.0);
-
-    // Call the function being tested
+    force(1, 1) = 7.5;
     bfgs.allocate();
-    std::ofstream ofs("test_start_case2.log");
-    bfgs.start(ucell, force, energy_in, istep, update_iter, ofs, etot_info, criteria);
-    ofs.close();
-
-    // Check the results
-    std::ifstream ifs("test_start_case2.log");
-    std::string output((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    ifs.close();
-    std::remove("test_start_case2.log");
-
-    // Reporting moved to IonCellOptimizer::relax_step; check_converged no longer
-    // prints convergence info to the log. Assert state instead.
-    EXPECT_THAT(output, testing::Not(testing::HasSubstr("Ion relaxation is not converged yet")));
+    const bool converged = bfgs.start(ucell, force, 0.0, 1, update_iter, ofs, etot_info, criteria);
+    EXPECT_FALSE(converged);
+    EXPECT_THAT(log_output.str(), testing::Not(testing::HasSubstr("Ion relaxation is not converged yet")));
     EXPECT_DOUBLE_EQ(Ions_Move_Basic::largest_grad, 10.0);
 
-    // Clean up
-    delete[] ucell.atoms;
+    // Both atoms share the default 0.2 Bohr limit, even though init is 0.5 Bohr.
+    const double dx = (atoms[0].tau[0].x - 0.25) * ucell.lat0;
+    const double dy = (atoms[0].tau[1].y - 0.75) * ucell.lat0;
+    EXPECT_NEAR(bfgs.get_move()[0], 0.16, 1e-14);
+    EXPECT_NEAR(bfgs.get_move()[4], 0.12, 1e-14);
+    EXPECT_NEAR(dx, 0.16, 1e-14);
+    EXPECT_NEAR(dy, 0.12, 1e-14);
 }
 
-// Test the restart_bfgs() function case 1
 TEST_F(IonsMoveBFGSTest, RestartBfgsCase1)
 {
-    // Initilize data
-    bfgs.get_init_done() = false;
     criteria.test_relax_method = 1;
-    double lat0 = 1.0;
     bfgs.allocate();
     bfgs.get_save_flag() = true;
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
@@ -169,20 +152,9 @@ TEST_F(IonsMoveBFGSTest, RestartBfgsCase1)
         bfgs.get_pos_p()[i] = i;
     }
 
-    // Call the function being tested
-    std::ofstream ofs("test_restart_bfgs_case1.log");
-    bfgs.restart_bfgs_for_testing(lat0, update_iter, ofs, criteria.test_relax_method);
-    ofs.close();
+    bfgs.restart_bfgs_for_testing(1.0, update_iter, ofs, criteria.test_relax_method);
 
-    // Check the results
-    std::ifstream ifs("test_restart_bfgs_case1.log");
-    std::string output((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    ifs.close();
-    std::remove("test_restart_bfgs_case1.log");
-
-    std::string expected_output = "                  trust_radius_old (bohr) = 5.56776\n";
-
-    EXPECT_THAT(output, testing::HasSubstr(expected_output));
+    EXPECT_THAT(log_output.str(), testing::HasSubstr("                  trust_radius_old (bohr) = 5.56776\n"));
     const double expected_radius = std::sqrt(31.0);
     EXPECT_NEAR(Ions_Move_Basic::trust_radius_old, expected_radius, 1e-12);
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
@@ -194,14 +166,6 @@ TEST_F(IonsMoveBFGSTest, RestartBfgsCase1)
 
 TEST_F(IonsMoveBFGSTest, QuadraticBacktrackingAcrossSkewCellBoundary)
 {
-    const double saved_init = Ions_Move_Basic::relax_bfgs_init;
-    const double saved_best = Ions_Move_Basic::best_xxx;
-    const double saved_rmin = Ions_Move_Basic::relax_bfgs_rmin;
-    const double saved_rmax = Ions_Move_Basic::relax_bfgs_rmax;
-    const double saved_radius = Ions_Move_Basic::trust_radius;
-    const double saved_old_radius = Ions_Move_Basic::trust_radius_old;
-    const double saved_largest_grad = Ions_Move_Basic::largest_grad;
-    UnitCell ucell;
     ucell.lat0 = 5.0;
     ucell.latvec = ModuleBase::Matrix3(2.0, 0.0, 0.0, 0.5, 1.5, 0.0, 0.0, 0.0, 1.0);
     ucell.GT = ucell.latvec.Inverse();
@@ -211,21 +175,16 @@ TEST_F(IonsMoveBFGSTest, QuadraticBacktrackingAcrossSkewCellBoundary)
     Ions_Move_Basic::best_xxx = 3.0;
     Ions_Move_Basic::relax_bfgs_rmin = 1e-6;
     Ions_Move_Basic::relax_bfgs_rmax = 4.0;
-    criteria.force_thr = 1e-6;
     bfgs.allocate();
-    ModuleBase::matrix force(2, 3);
-    std::vector<double> etot_info(2, 0.0);
-    const std::string log_path = testing::TempDir() + "bfgs_periodic_quadratic.log";
-    std::ofstream ofs(log_path);
 
-    // E(x) = 2 * (x - 10)^2; the initial Newton vector exceeds the three-Bohr radius.
+    // For E(x) = 2 * (x - 10)^2 the initial Newton vector exceeds the three-Bohr radius.
     force(0, 0) = 4.0;
     bool converged = bfgs.start(ucell, force, 2.0, 1, update_iter, ofs, etot_info, criteria);
     EXPECT_FALSE(converged);
     EXPECT_NEAR(bfgs.get_pos()[0], 12.0, 1e-12);
     EXPECT_NEAR(ucell.atoms[0].tau[0].x, 0.4, 1e-12);
 
-    // The three-Bohr trial overshoots; the quadratic minimum is one Bohr away.
+    // The three-Bohr trial overshoots the minimum one Bohr away.
     force(0, 0) = -8.0;
     converged = bfgs.start(ucell, force, 8.0, 2, update_iter, ofs, etot_info, criteria);
     EXPECT_FALSE(converged);
@@ -237,25 +196,12 @@ TEST_F(IonsMoveBFGSTest, QuadraticBacktrackingAcrossSkewCellBoundary)
     force(0, 0) = 0.0;
     converged = bfgs.start(ucell, force, 0.0, 3, update_iter, ofs, etot_info, criteria);
     EXPECT_TRUE(converged);
-    Ions_Move_Basic::relax_bfgs_init = saved_init;
-    Ions_Move_Basic::best_xxx = saved_best;
-    Ions_Move_Basic::relax_bfgs_rmin = saved_rmin;
-    Ions_Move_Basic::relax_bfgs_rmax = saved_rmax;
-    Ions_Move_Basic::trust_radius = saved_radius;
-    Ions_Move_Basic::trust_radius_old = saved_old_radius;
-    Ions_Move_Basic::largest_grad = saved_largest_grad;
-    ofs.close();
-    std::remove(log_path.c_str());
 }
 
-// Test the restart_bfgs() function case 2
 TEST_F(IonsMoveBFGSTest, RestartBfgsCase2)
 {
-    // Initilize data
-    bfgs.get_init_done() = false;
     bfgs.allocate();
     criteria.test_relax_method = 1;
-    double lat0 = 1.0;
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
     {
         bfgs.get_move_p()[i] = 1.0;
@@ -263,44 +209,22 @@ TEST_F(IonsMoveBFGSTest, RestartBfgsCase2)
         bfgs.get_pos_p()[i] = i;
     }
 
-    // Call the function being tested
-    std::ofstream ofs("test_restart_bfgs_case2.log");
-    bfgs.restart_bfgs_for_testing(lat0, update_iter, ofs, criteria.test_relax_method);
-    ofs.close();
-    std::remove("test_restart_bfgs_case2.log");
+    bfgs.restart_bfgs_for_testing(1.0, update_iter, ofs, criteria.test_relax_method);
 
-    // Check the results
-    EXPECT_DOUBLE_EQ(update_iter, 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_tr_min_hit(), false);
+    EXPECT_EQ(update_iter, 0);
+    EXPECT_FALSE(bfgs.get_tr_min_hit());
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
     {
         EXPECT_DOUBLE_EQ(bfgs.get_pos_p()[i], 0.0);
         EXPECT_DOUBLE_EQ(bfgs.get_grad_p()[i], 0.0);
         EXPECT_DOUBLE_EQ(bfgs.get_move_p()[i], 0.0);
-        for (int j = 0; j < Ions_Move_Basic::dim; ++j)
-        {
-            if (i == j)
-            {
-                EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(i, j), 1.0);
-            }
-            else
-            {
-                EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(i, j), 0.0);
-            }
-        }
     }
+    expect_identity_hessian();
 }
 
 TEST_F(IonsMoveBFGSTest, ShortNewtonStepReachesHarmonicMinimum)
 {
-    const double saved_min = Ions_Move_Basic::relax_bfgs_rmin;
-    const double saved_max = Ions_Move_Basic::relax_bfgs_rmax;
-    const double saved_old = Ions_Move_Basic::trust_radius_old;
-    const double saved_radius = Ions_Move_Basic::trust_radius;
-    const double saved_w1 = BFGS_Basic::relax_bfgs_w1;
-    const double saved_w2 = BFGS_Basic::relax_bfgs_w2;
     Ions_Move_Basic::dim = 1;
-    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
     Ions_Move_Basic::relax_bfgs_rmax = 0.8;
     Ions_Move_Basic::trust_radius_old = 96e-6;
     BFGS_Basic::relax_bfgs_w1 = 0.01;
@@ -314,15 +238,9 @@ TEST_F(IonsMoveBFGSTest, ShortNewtonStepReachesHarmonicMinimum)
     bfgs.get_inv_hess()(0, 0) = 0.5;
     bfgs.get_tr_min_hit() = true;
     update_iter = 1;
-    std::vector<double> etot_info = {16e-12, 1e-8};
-    const double lat0 = 1.0;
-    const int istep = 2;
-    const std::string out_level = "m";
-    const std::string log_path = testing::TempDir() + "bfgs_harmonic_minimum.log";
-    std::ofstream ofs(log_path);
+    etot_info = {16e-12, 1e-8};
 
-    bfgs.bfgs_routine_for_testing(
-        lat0, istep, update_iter, ofs, etot_info, out_level, criteria.test_relax_method);
+    propose_step(2);
     const double new_position = bfgs.get_pos()[0] + bfgs.get_move()[0];
     const double new_gradient = 2.0 * new_position;
     const double new_energy = new_position * new_position;
@@ -332,45 +250,25 @@ TEST_F(IonsMoveBFGSTest, ShortNewtonStepReachesHarmonicMinimum)
     EXPECT_NEAR(Ions_Move_Basic::trust_radius, 4e-6, 1e-18);
     EXPECT_NEAR(new_gradient, 0.0, 1e-18);
     EXPECT_LT(new_energy, etot_info[0]);
-
-    ofs.close();
-    std::remove(log_path.c_str());
-    Ions_Move_Basic::relax_bfgs_rmin = saved_min;
-    Ions_Move_Basic::relax_bfgs_rmax = saved_max;
-    Ions_Move_Basic::trust_radius_old = saved_old;
-    Ions_Move_Basic::trust_radius = saved_radius;
-    BFGS_Basic::relax_bfgs_w1 = saved_w1;
-    BFGS_Basic::relax_bfgs_w2 = saved_w2;
 }
 
-TEST_F(IonsMoveBFGSTest, BacktrackingResetLimitsNewDirectionByInitialRadius)
+TEST_F(IonsMoveBFGSTest, BacktrackingResetShortensARejectedSubminimumStep)
 {
-    const double saved_min = Ions_Move_Basic::relax_bfgs_rmin;
-    const double saved_init = Ions_Move_Basic::relax_bfgs_init;
-    const double saved_old = Ions_Move_Basic::trust_radius_old;
-    const double saved_radius = Ions_Move_Basic::trust_radius;
     Ions_Move_Basic::dim = 1;
-    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
     Ions_Move_Basic::relax_bfgs_init = 0.3;
     Ions_Move_Basic::trust_radius_old = 1e-6;
     bfgs.allocate();
-    const double lat0 = 1.0;
-    const int istep = 1;
-    const std::string out_level = "m";
-    const std::string log_path = testing::TempDir() + "bfgs_backtracking_reset.log";
-    std::ofstream ofs(log_path);
 
-    for (const double gradient : {8e-6, 0.6})
+    for (const double gradient : {2e-7, 8e-6, 0.6})
     {
-        std::vector<double> etot_info = {1.0, 0.9};
+        etot_info = {1.0, 0.9};
         bfgs.get_grad_p()[0] = gradient;
         bfgs.get_grad()[0] = -gradient;
         bfgs.get_pos_p()[0] = 0.0;
         bfgs.get_move_p()[0] = -1e-6;
         bfgs.get_tr_min_hit() = false;
-        bfgs.bfgs_routine_for_testing(
-            lat0, istep, update_iter, ofs, etot_info, out_level, criteria.test_relax_method);
-        const double expected_radius = std::min(0.3, gradient);
+        propose_step(1);
+        const double expected_radius = std::min(0.5e-6, gradient);
         EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, expected_radius);
         EXPECT_NEAR(bfgs.get_move()[0], -expected_radius, 1e-15);
         EXPECT_DOUBLE_EQ(bfgs.get_grad()[0], gradient);
@@ -378,139 +276,109 @@ TEST_F(IonsMoveBFGSTest, BacktrackingResetLimitsNewDirectionByInitialRadius)
         EXPECT_DOUBLE_EQ(etot_info[0], 0.9);
         EXPECT_TRUE(bfgs.get_tr_min_hit());
     }
-
-    ofs.close();
-    std::remove(log_path.c_str());
-    Ions_Move_Basic::relax_bfgs_rmin = saved_min;
-    Ions_Move_Basic::relax_bfgs_init = saved_init;
-    Ions_Move_Basic::trust_radius_old = saved_old;
-    Ions_Move_Basic::trust_radius = saved_radius;
 }
 
-// Test the bfgs_routine() function case 1
+TEST_F(IonsMoveBFGSTest, RejectedTrialRestartsFromAcceptedPoint)
+{
+    // The interpolated minimum is 8e-6 Bohr from the accepted point, below rmin.
+    const double curvature = 5e4;
+    const double inverse_curvature = 1.0 / curvature;
+    atoms[0].tau[0].x += 8e-6 / ucell.lat0;
+    bfgs.allocate();
+    ASSERT_FALSE(harmonic_step(1, curvature));
+    const double initial_energy = etot_info[0];
+    ASSERT_FALSE(harmonic_step(2, curvature));
+    const double retry_position = (atoms[0].tau[0].x - 0.25) * ucell.lat0;
+    EXPECT_TRUE(bfgs.get_tr_min_hit());
+    EXPECT_EQ(update_iter, 1);
+    EXPECT_DOUBLE_EQ(etot_info[0], initial_energy);
+    EXPECT_NEAR(bfgs.get_grad_p()[0], 0.4, 1e-10);
+    EXPECT_NEAR(bfgs.get_move()[0], -1e-5, 1e-14);
+    EXPECT_NEAR(retry_position, -2e-6, 1e-14);
+
+    ASSERT_FALSE(harmonic_step(3, curvature));
+    EXPECT_FALSE(bfgs.get_tr_min_hit());
+    EXPECT_NEAR(bfgs.get_inv_hess()(0, 0), inverse_curvature, 1e-14);
+    EXPECT_TRUE(harmonic_step(4, curvature));
+}
+
+TEST_F(IonsMoveBFGSTest, ZeroSlopeBacktrackingHalvesTheTrial)
+{
+    Ions_Move_Basic::relax_bfgs_rmin = 0.0;
+    Ions_Move_Basic::trust_radius_old = 0.1;
+    bfgs.allocate();
+    bfgs.get_move_p()[0] = 0.1;
+    bfgs.get_grad_p()[1] = 0.2;
+    etot_info = {1.0, 0.9};
+
+    propose_step(2);
+    EXPECT_DOUBLE_EQ(bfgs.get_move()[0], 0.05);
+    EXPECT_FALSE(bfgs.get_tr_min_hit());
+}
+
 TEST_F(IonsMoveBFGSTest, BfgsRoutineCase1)
 {
-    // Initilize data
-    bfgs.get_init_done() = false;
     bfgs.allocate();
-    bfgs.get_tr_min_hit() = false;
     criteria.test_relax_method = 1;
     criteria.out_level = "ie";
-    double lat0 = 1.0;
-    const int istep = 1;
-    std::vector<double> etot_info = {1.0, 0.9, 0.1};
+    etot_info = {1.0, 0.9};
     Ions_Move_Basic::relax_bfgs_rmin = 1.0;
-    const double saved_init = Ions_Move_Basic::relax_bfgs_init;
     Ions_Move_Basic::relax_bfgs_init = 1.0;
-    for (int i = 0; i < Ions_Move_Basic::dim; ++i)
-    {
-        bfgs.get_move_p()[i] = 0.0;
-        bfgs.get_grad_p()[i] = i;
-        bfgs.get_pos_p()[i] = i;
-    }
+    Ions_Move_Basic::relax_bfgs_rmax = 2.0;
+    Ions_Move_Basic::trust_radius_old = 2.0;
+    set_accepted_point();
+    bfgs.get_move_p()[1] = -2.0;
 
-    // Call the function being tested
-    std::ofstream ofs("test_bfgs_routine_case1.log");
     testing::internal::CaptureStdout();
-    bfgs.bfgs_routine_for_testing(
-        lat0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method);
-    std::string std_outout = testing::internal::GetCapturedStdout();
-    ofs.close();
+    propose_step(1);
+    const std::string stdout_output = testing::internal::GetCapturedStdout();
+    const std::string ofs_output = log_output.str();
 
-    // Check the results
-    std::ifstream ifs("test_bfgs_routine_case1.log");
-    std::string ofs_output((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    ifs.close();
-    std::remove("test_bfgs_routine_case1.log");
-
-    std::string expected_ofs =
-        "                                     dE0s = 0\n                                      den = 0.1\n            "
-        "    interpolated trust radius = 0\ntrust_radius = 0\nrelax_bfgs_rmin = 1\nrelax_bfgs_rmax = -1\n "
-        "trust_radius < relax_bfgs_rmin, reset bfgs history.\n";
-    std::string expected_std = " BFGS TRUST (Bohr)    : 1\n";
-
-    EXPECT_THAT(ofs_output, ::testing::HasSubstr(expected_ofs));
-    EXPECT_EQ(expected_std, std_outout);
+    EXPECT_THAT(ofs_output, testing::HasSubstr("interpolated trust radius"));
+    EXPECT_THAT(ofs_output, testing::HasSubstr("trust_radius < relax_bfgs_rmin, reset bfgs history."));
+    EXPECT_EQ(stdout_output, " BFGS TRUST (Bohr)    : 1\n");
 
     EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 1.0);
     EXPECT_DOUBLE_EQ(etot_info[0], 0.9);
-    EXPECT_DOUBLE_EQ(bfgs.get_tr_min_hit(), true);
-    EXPECT_NEAR(bfgs.get_move()[0], 0.0, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[1], -0.13483997249264842, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[2], -0.26967994498529685, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[3], -0.40451991747794525, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[4], -0.5393598899705937, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[5], -0.67419986246324215, 1e-12);
-    Ions_Move_Basic::relax_bfgs_init = saved_init;
+    EXPECT_TRUE(bfgs.get_tr_min_hit());
+    const double gradient_norm = std::sqrt(55.0);
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
     {
+        const double expected_step = -i / gradient_norm;
+        EXPECT_NEAR(bfgs.get_move()[i], expected_step, 1e-12);
         EXPECT_DOUBLE_EQ(bfgs.get_pos()[i], i);
         EXPECT_DOUBLE_EQ(bfgs.get_grad()[i], i);
-        for (int j = 0; j < Ions_Move_Basic::dim; ++j)
-        {
-            if (i == j)
-            {
-                EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(i, j), 1.0);
-            }
-            else
-            {
-                EXPECT_DOUBLE_EQ(bfgs.get_inv_hess()(i, j), 0.0);
-            }
-        }
     }
+    expect_identity_hessian();
 }
 
-// Test the bfgs_routine() function case 2
 TEST_F(IonsMoveBFGSTest, BfgsRoutineCase2)
 {
-    // Initilize data
-    bfgs.get_init_done() = false;
     bfgs.allocate();
-    bfgs.get_tr_min_hit() = false;
-    criteria.test_relax_method = 0;
     criteria.out_level = "none";
-    double lat0 = 1.0;
-    const int istep = 1;
-    std::vector<double> etot_info = {1.0, 0.9, 0.1};
-    Ions_Move_Basic::relax_bfgs_rmin = -1.0;
-    for (int i = 0; i < Ions_Move_Basic::dim; ++i)
-    {
-        bfgs.get_move_p()[i] = i;
-        bfgs.get_grad_p()[i] = i;
-        bfgs.get_pos_p()[i] = i;
-    }
+    etot_info = {1.0, 0.9};
+    const double trial_length = std::sqrt(55.0);
+    Ions_Move_Basic::trust_radius_old = trial_length;
+    Ions_Move_Basic::relax_bfgs_rmax = 8.0;
+    set_accepted_point();
+    bfgs.get_move_p() = bfgs.get_grad_p();
 
-    // Call the function being tested
-    std::ofstream ofs("test_bfgs_routine_case2.log");
     testing::internal::CaptureStdout();
-    bfgs.bfgs_routine_for_testing(
-        lat0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method);
-    std::string std_outout = testing::internal::GetCapturedStdout();
-    ofs.close();
+    propose_step(1);
+    const std::string stdout_output = testing::internal::GetCapturedStdout();
+    const std::string ofs_output = log_output.str();
 
-    // Check the results
-    std::ifstream ifs("test_bfgs_routine_case2.log");
-    std::string ofs_output((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    ifs.close();
-    std::remove("test_bfgs_routine_case2.log");
+    EXPECT_THAT(ofs_output, testing::HasSubstr(" quadratic interpolation is impossible.\n"));
+    EXPECT_TRUE(stdout_output.empty());
 
-    std::string expected_ofs = " quadratic interpolation is impossible.\n";
-    std::string expected_std = "";
-
-    EXPECT_THAT(ofs_output, ::testing::HasSubstr(expected_ofs));
-    EXPECT_EQ(expected_std, std_outout);
-
-    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, -0.5);
+    const double half_step = 0.5 * trial_length;
+    EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, half_step);
     EXPECT_DOUBLE_EQ(etot_info[0], 0.9);
-    EXPECT_DOUBLE_EQ(bfgs.get_tr_min_hit(), false);
-    EXPECT_NEAR(bfgs.get_move()[0], 0.0, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[1], 0.067419986246324212, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[2], 0.13483997249264842, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[3], 0.20225995873897262, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[4], 0.26967994498529685, 1e-12);
-    EXPECT_NEAR(bfgs.get_move()[5], 0.33709993123162107, 1e-12);
+    EXPECT_FALSE(bfgs.get_tr_min_hit());
     for (int i = 0; i < Ions_Move_Basic::dim; ++i)
     {
+        const double expected_step = 0.5 * i;
+        EXPECT_NEAR(bfgs.get_move()[i], expected_step, 1e-12);
         EXPECT_DOUBLE_EQ(bfgs.get_pos()[i], i);
         EXPECT_DOUBLE_EQ(bfgs.get_grad()[i], i);
         for (int j = 0; j < Ions_Move_Basic::dim; ++j)
@@ -520,20 +388,12 @@ TEST_F(IonsMoveBFGSTest, BfgsRoutineCase2)
     }
 }
 
-// Test the bfgs_routine() function case 3
 TEST_F(IonsMoveBFGSTest, BfgsRoutineCase3)
 {
-    // Initilize data
-    double lat0 = 1.0;
-    const int istep = 1;
-    std::vector<double> etot_info = {0.9, 1.0, -0.1};
-    update_iter = 0;
-    Ions_Move_Basic::largest_grad = 0.0;
+    etot_info = {0.9, 1.0};
     Ions_Move_Basic::relax_bfgs_init = 0.3;
     Ions_Move_Basic::best_xxx = -0.4;
-    bfgs.get_init_done() = false;
     bfgs.allocate();
-    bfgs.get_bfgs_ndim() = 1;
     bfgs.get_grad()[0] = 1.0;
     bfgs.get_grad()[1] = 2.0;
     bfgs.get_inv_hess()(0, 0) = -3.0;
@@ -541,100 +401,52 @@ TEST_F(IonsMoveBFGSTest, BfgsRoutineCase3)
     bfgs.get_inv_hess()(1, 0) = -5.0;
     bfgs.get_inv_hess()(1, 1) = -6.0;
 
-    // Call the function being tested
-    std::ofstream ofs("test_bfgs_routine_case3.log");
-    bfgs.bfgs_routine_for_testing(
-        lat0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method);
-    ofs.close();
+    propose_step(1);
+    const std::string expected_ofs = " check the norm of new move 410 (Bohr)\n Uphill move : resetting bfgs history\n";
 
-    // Check the results
-    std::ifstream ifs("test_bfgs_routine_case3.log");
-    std::string ofs_output((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    ifs.close();
-    std::remove("test_bfgs_routine_case3.log");
-
-    std::string expected_ofs = " check the norm of new move 410 (Bohr)\n Uphill move : resetting bfgs history\n";
-
-    EXPECT_THAT(ofs_output, ::testing::HasSubstr(expected_ofs));
+    EXPECT_THAT(log_output.str(), testing::HasSubstr(expected_ofs));
     EXPECT_DOUBLE_EQ(Ions_Move_Basic::trust_radius, 0.2);
     EXPECT_DOUBLE_EQ(etot_info[0], 0.9);
-    EXPECT_DOUBLE_EQ(bfgs.get_tr_min_hit(), false);
+    EXPECT_FALSE(bfgs.get_tr_min_hit());
     EXPECT_NEAR(bfgs.get_move()[0], -0.089442719099991588, 1e-12);
     EXPECT_NEAR(bfgs.get_move()[1], -0.17888543819998318, 1e-12);
-    EXPECT_DOUBLE_EQ(bfgs.get_move()[2], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_move()[3], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_move()[4], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_move()[5], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_pos()[0], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_pos()[1], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_pos()[2], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_pos()[3], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_pos()[4], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_pos()[5], 0.0);
     EXPECT_DOUBLE_EQ(bfgs.get_grad()[0], 1.0);
     EXPECT_DOUBLE_EQ(bfgs.get_grad()[1], 2.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_grad()[2], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_grad()[3], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_grad()[4], 0.0);
-    EXPECT_DOUBLE_EQ(bfgs.get_grad()[5], 0.0);
+    ASSERT_EQ(bfgs.get_pos().size(), 6U);
+    EXPECT_THAT(bfgs.get_pos(), testing::Each(0.0));
+    for (int i = 2; i < Ions_Move_Basic::dim; ++i)
+    {
+        EXPECT_DOUBLE_EQ(bfgs.get_move()[i], 0.0);
+        EXPECT_DOUBLE_EQ(bfgs.get_grad()[i], 0.0);
+    }
 }
 
-// Test the bfgs_routine() function warning quit 1
 TEST_F(IonsMoveBFGSTest, BfgsRoutineWarningQuit1)
 {
-    // Initilize data
-    bfgs.get_init_done() = false;
     bfgs.allocate();
     bfgs.get_tr_min_hit() = true;
     criteria.test_relax_method = 1;
     criteria.out_level = "ie";
-    double lat0 = 1.0;
-    const int istep = 1;
-    std::vector<double> etot_info = {1.0, 0.9, 0.1};
+    etot_info = {1.0, 0.9};
     Ions_Move_Basic::relax_bfgs_rmin = 1.0;
-    for (int i = 0; i < Ions_Move_Basic::dim; ++i)
-    {
-        bfgs.get_move_p()[i] = 0.0;
-        bfgs.get_grad_p()[i] = i;
-        bfgs.get_pos_p()[i] = i;
-    }
+    set_accepted_point();
 
-    // Check the results
-    std::ofstream ofs("test_bfgs_routine_warning_quit1.log");
     testing::internal::CaptureStdout();
-    EXPECT_EXIT(
-        bfgs.bfgs_routine_for_testing(
-            lat0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method),
-        ::testing::ExitedWithCode(1), "");
-    std::string output = testing::internal::GetCapturedStdout();
-    ofs.close();
-    std::remove("test_bfgs_routine_warning_quit1.log");
+    EXPECT_EXIT(propose_step(1), testing::ExitedWithCode(1), "");
+    const std::string output = testing::internal::GetCapturedStdout();
     EXPECT_THAT(output, testing::HasSubstr("trust radius is too small! Break down."));
 }
 
-// Test the bfgs_routine() function warning quit 2
 TEST_F(IonsMoveBFGSTest, BfgsRoutineWarningQuit2)
 {
-    // Initilize data
-    bfgs.get_init_done() = false;
     bfgs.allocate();
-    bfgs.get_tr_min_hit() = false;
     criteria.test_relax_method = 1;
     criteria.out_level = "ie";
-    double lat0 = 1.0;
-    const int istep = 1;
-    std::vector<double> etot_info = {1.0, 0.9, 0.1};
+    etot_info = {1.0, 0.9};
     Ions_Move_Basic::relax_bfgs_rmin = 1.0;
 
-    // Check the results
-    std::ofstream ofs("test_bfgs_routine_warning_quit2.log");
     testing::internal::CaptureStdout();
-    EXPECT_EXIT(
-        bfgs.bfgs_routine_for_testing(
-            lat0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method),
-        ::testing::ExitedWithCode(1), "");
-    std::string output = testing::internal::GetCapturedStdout();
-    ofs.close();
-    std::remove("test_bfgs_routine_warning_quit2.log");
+    EXPECT_EXIT(propose_step(1), testing::ExitedWithCode(1), "");
+    const std::string output = testing::internal::GetCapturedStdout();
     EXPECT_THAT(output, testing::HasSubstr("BFGS: move-length unreasonably short"));
 }

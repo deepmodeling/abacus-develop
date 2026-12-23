@@ -197,7 +197,7 @@ void Ions_Move_BFGS::bfgs_routine(
 
         double den = etot_info[0] - etot_info[1] - dE0s;
 
-        if (den > 1.0e-16)
+        if (dE0s < 0.0 && den > 1.0e-16)
         {
             trust_radius = -0.5 * dE0s * trust_radius_old / den;
 
@@ -208,7 +208,7 @@ void Ions_Move_BFGS::bfgs_routine(
                 ModuleBase::GlobalFunc::OUT(ofs, "interpolated trust radius", trust_radius);
             }
         }
-        else if (den <= 1.0e-16)
+        else
         {
             trust_radius = 0.5 * trust_radius_old;
             ofs << " quadratic interpolation is impossible." << std::endl;
@@ -240,17 +240,17 @@ void Ions_Move_BFGS::bfgs_routine(
                 this->move[i] = -grad[i];
             }
 
-            double norm_move = dot_func(move.data(), move.data(), dim);
-            norm_move = std::sqrt(norm_move);
-            trust_radius = std::min(relax_bfgs_init, norm_move);
+            // Restart from the accepted point without repeating the rejected step.
+            const double step_squared = dot_func(move.data(), move.data(), dim);
+            const double norm_move = std::sqrt(step_squared);
+            const double half_step = 0.5 * trust_radius_old;
+            trust_radius = std::min({relax_bfgs_init, relax_bfgs_rmax, norm_move, relax_bfgs_rmin, half_step});
             tr_min_hit = true;
         }
-        else if (trust_radius >= relax_bfgs_rmin)
+        else
         {
-            for (int i = 0; i < dim; i++)
-            {
-                this->move[i] = this->move_p[i] / trust_radius_old;
-            }
+            // The common scaling below normalizes the full displacement once.
+            move = move_p;
             tr_min_hit = false;
         }
     }
@@ -271,7 +271,7 @@ void Ions_Move_BFGS::bfgs_routine(
     double norm = dot_func(this->move.data(), this->move.data(), dim);
     norm = sqrt(norm);
 
-    if (norm < 1.0e-16)
+    if (norm < 1.0e-16 || trust_radius <= 0.0)
     {
         ModuleBase::WARNING_QUIT("Ions_Move_BFGS", "BFGS: move-length unreasonably short");
     }
