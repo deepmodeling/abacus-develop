@@ -238,7 +238,6 @@ void EleCond<FPTYPE, Device>::accumulate_jjresponse(
     const int ndim = 3;
     const int npwk_max = this->p_wfcpw->npwk_max;
     const int npol = this->p_psi->get_npol();
-    const int n_npwx = nbands * npol;
     const double ef = this->p_elec->eferm.ef;
     const int npw = this->p_kv->ngk[ik];
     const int reducenb2 = (nbands - 1) * nbands / 2;
