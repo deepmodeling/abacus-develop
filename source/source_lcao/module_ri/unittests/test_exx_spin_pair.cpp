@@ -1,4 +1,5 @@
 #include "../exx_spin_pair.h"
+#include <complex>
 #include <gtest/gtest.h>
 
 TEST(ExxSpinPair, ReversePeriodicBlock)
@@ -19,19 +20,27 @@ TEST(ExxSpinPair, EmptyRank)
     EXPECT_TRUE(ExxSpinPair::adjoint<double>({}, {1, 1, 1}).empty());
 }
 
-TEST(ExxSpinPair, IndependentScreening)
+TEST(ExxSpinPair, DoubleAdjointRestoresBlock)
 {
-    const double cutoff = 1e-4;
-    ExxSpinPair::Blocks<double> left;
-    ExxSpinPair::Blocks<double> right;
-    RI::Tensor<double> a({1, 1});
-    RI::Tensor<double> b({1, 1});
-    a(0, 0) = cutoff;
-    b(0, 0) = std::nextafter(cutoff, 1.0);
-    left[1][{2, {0, 0, 0}}] = a;
-    right[1][{2, {0, 0, 0}}] = b;
-    EXPECT_FALSE(ExxSpinPair::compatible(left, right, cutoff));
-    EXPECT_TRUE(ExxSpinPair::compatible(left, right, 0.0));
-    right.clear();
-    EXPECT_FALSE(ExxSpinPair::compatible(left, right, 0.0));
+    using Complex = std::complex<double>;
+    const ExxSpinPair::Cell period = {4, 3, 1};
+    ExxSpinPair::Blocks<Complex> input;
+    RI::Tensor<Complex> block({2, 3});
+    block(0, 2) = Complex(3, -5);
+    block(1, 0) = Complex(-2, 7);
+    input[3][{8, {-2, 1, 0}}] = block;
+
+    const ExxSpinPair::Blocks<Complex> reversed = ExxSpinPair::adjoint(input, period);
+    const ExxSpinPair::Blocks<Complex> restored = ExxSpinPair::adjoint(reversed, period);
+    const RI::Tensor<Complex>& result = restored.at(3).at({8, {-2, 1, 0}});
+    ASSERT_EQ(result.shape.size(), 2u);
+    ASSERT_EQ(result.shape[0], 2u);
+    ASSERT_EQ(result.shape[1], 3u);
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            EXPECT_EQ(result(i, j), block(i, j));
+        }
+    }
 }
