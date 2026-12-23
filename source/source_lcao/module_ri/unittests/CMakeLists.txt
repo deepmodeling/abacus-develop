@@ -28,20 +28,42 @@ if(ENABLE_LCAO)
   target_compile_options(MODULE_RI_exx_workspace PRIVATE -ffunction-sections
                                                          -fdata-sections)
   target_link_options(MODULE_RI_exx_workspace PRIVATE -Wl,--gc-sections)
+
+  addtest(
+    TARGET MODULE_RI_ewald_vq
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_ewald_vq.cpp
+            ../gaussian_abfs.cpp
+            ../lri_cv.cpp
+            ../lri_cv_tools.cpp
+            ../matrix_orbs11.cpp
+            ../../../source_basis/module_ao/orb_atomic_lm.cpp
+            ../../../source_basis/module_ao/orb_gaunt_table.cpp
+            ../../../source_cell/unitcell.cpp
+            ../../../source_cell/basecell.cpp
+            ../../../source_cell/atom_spec.cpp
+            ../../../source_cell/atom_pseudo.cpp
+            ../../../source_cell/sep_cell.cpp
+            ../../../source_cell/magnetism.cpp
+            ../../../source_cell/pseudo.cpp
+            ../../center2orb_orb11.cpp
+            ../../../source_cell/sep.cpp
+            ../../center2orb.cpp
+            ../../../source_basis/module_ao/elem_basis_idx_orb.cpp)
+  target_compile_options(MODULE_RI_ewald_vq PRIVATE -ffunction-sections
+                                                    -fdata-sections)
+  target_link_options(MODULE_RI_ewald_vq PRIVATE -Wl,--gc-sections)
+
   addtest(
     TARGET MODULE_RI_exx_lri
     LIBS base parameter device module_ri_libri_usage
-    SOURCES test_exx_lri.cpp
-            ../exx_lri_detail.cpp
-            ../lri_cv.cpp
+    SOURCES test_exx_lri.cpp ../exx_lri_detail.cpp ../lri_cv.cpp
             ../../../source_basis/module_ao/orb_atomic_lm.cpp
             ../../../source_cell/test/support/mock_unitcell.cpp
-            ../../../source_cell/magnetism.cpp
-            ../../../source_cell/atom_spec.cpp
-            ../../../source_cell/atom_pseudo.cpp
-            ../../../source_cell/pseudo.cpp)
+            ../../../source_cell/magnetism.cpp ../../../source_cell/atom_spec.cpp
+            ../../../source_cell/atom_pseudo.cpp ../../../source_cell/pseudo.cpp)
   target_compile_options(MODULE_RI_exx_lri PRIVATE -ffunction-sections
-                                                   -fdata-sections)
+                                                    -fdata-sections)
   target_link_options(MODULE_RI_exx_lri PRIVATE -Wl,--gc-sections)
   addtest(
     TARGET MODULE_RI_ri_util
