@@ -101,7 +101,7 @@ TEST(PwBasisSupTest, DistributeDenseConsistentWithSmooth)
     std::vector<int> npw_per(static_cast<std::size_t>(g_nproc_in_pool), 0);
     npw_per[static_cast<std::size_t>(g_rank_in_pool)] = pwdense.npw;
 #ifdef __MPI
-    Parallel_Reduce::reduce_int_pool(npw_per.data(), g_nproc_in_pool);
+    Parallel_Reduce::reduce_pool(npw_per.data(), g_nproc_in_pool);
 #endif
     if (g_rank_in_pool == 0 && g_nproc_in_pool <= 12)
     {
@@ -117,7 +117,7 @@ TEST(PwBasisSupTest, DistributeDenseConsistentWithSmooth)
 
     int tot_npw = pwdense.npw;
 #ifdef __MPI
-    Parallel_Reduce::reduce_int_pool(tot_npw);
+    Parallel_Reduce::reduce_pool(&tot_npw, 1);
 #endif
     EXPECT_EQ(pwdense.nx, nx_ref);
     EXPECT_EQ(pwdense.ny, ny_ref);
@@ -156,9 +156,9 @@ TEST(PwBasisSupTest, DistributeDenseConsistentWithSmooth)
     }
 
 #ifdef __MPI
-    Parallel_Reduce::reduce_int_pool(tmpx.data(), pwdense.nxyz);
-    Parallel_Reduce::reduce_int_pool(tmpy.data(), pwdense.nxyz);
-    Parallel_Reduce::reduce_int_pool(tmpz.data(), pwdense.nxyz);
+    Parallel_Reduce::reduce_pool(tmpx.data(), pwdense.nxyz);
+    Parallel_Reduce::reduce_pool(tmpy.data(), pwdense.nxyz);
+    Parallel_Reduce::reduce_pool(tmpz.data(), pwdense.nxyz);
 #endif
 
     if (g_rank_in_pool == 0)
