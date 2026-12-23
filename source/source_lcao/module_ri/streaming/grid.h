@@ -1,6 +1,8 @@
-#pragma once
+#ifndef ABACUS_RIRS_GRID_H
+#define ABACUS_RIRS_GRID_H
 #include "source_base/math_lebedev_laikov.h"
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -32,6 +34,17 @@ inline Points candidates(Point center, int nao, int alpha, int la, int lp, doubl
     return points;
 }
 
+inline bool owns_point(const Points& images,size_t atom,Point p)
+{
+    const double d=(p-images[atom]).norm2();
+    for(size_t i=0;i<images.size();++i)
+    {
+        double delta=(p-images[i]).norm2()-d;
+        if(delta < -1e-12 || (std::abs(delta)<=1e-12 && i<atom)) return false;
+    }
+    return true;
+}
+
 // Images include the target and every competitor within twice the grid radius.
 template<class Evaluate>
 Points select(const Points& images, size_t atom, const Points& points, size_t count, Evaluate evaluate)
@@ -49,13 +62,7 @@ Points select(const Points& images, size_t atom, const Points& points, size_t co
     Row residual;
     for (const auto& p : points)
     {
-        bool owner = true;
-        for (size_t i = 0; i < images.size(); ++i)
-        {
-            double delta = (p-images[i]).norm2() - (p-a).norm2();
-            if (delta < -1e-12 || (std::abs(delta) <= 1e-12 && i < atom)) owner = false;
-        }
-        owned.push_back(owner);
+        owned.push_back(owns_point(images,atom,p));
         phi.push_back(evaluate(p, cluster));
         const Row& x = phi.back();
         if (x.size() != phi.front().size()) throw std::invalid_argument("AO width");
@@ -103,3 +110,4 @@ Points select(const Points& images, size_t atom, const Points& points, size_t co
     return result;
 }
 } // namespace rirs
+#endif

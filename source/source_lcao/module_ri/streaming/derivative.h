@@ -1,4 +1,5 @@
-#pragma once
+#ifndef ABACUS_RIRS_DERIVATIVE_H
+#define ABACUS_RIRS_DERIVATIVE_H
 #include "polaron.h"
 #include "adjoint.h"
 
@@ -33,6 +34,61 @@ template<class CV,class Cell,class Basis,class Ex>
 void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double cutoff,Ex& ex)
 {
     if(k.differentiated) return;
+    if(k.integrate)
+    {
+        const long long before=writes();
+        const double tic=barrier(k.comm);
+        const int rank=k.rank;
+        const int size=k.ranks;
+        Geometry g(cell,cv,60.);
+        GPU gpu;
+        const int n=k.points.size();
+        const int m=g.ao.back();
+        const int alpha=n/m;
+        Row sum(3*cell.nat);
+        for(const Row& d:k.densities)
+        {
+            IonicBars bars;
+            Row h;
+            adaptive(k,gpu,d,&h,&bars);
+            gpu.clear();
+            Row().swap(h);
+            Row force(3*cell.nat);
+            {
+                Row tmp;
+                fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,rank,size,tmp,nullptr,true,&force);
+            }
+            Row().swap(bars.xd);
+            for(int a=rank;a<cell.nat;a+=size)
+                for(size_t j=0;j<g.images.size();++j)
+                {
+                    int b=g.images[j].first;
+                    Point grad;
+                    for(int i=alpha*g.ao[a];i<alpha*g.ao[a+1];++i)
+                    {
+                        Point delta=k.points[i]-g.centers[j];
+                        if(delta.norm()<cutoff)
+                            evaluate(basis[g.type[b]],delta,bars.x.data()+i+n*g.ao[b],n,&grad);
+                    }
+                    force[3*b]+=grad.x; force[3*b+1]+=grad.y; force[3*b+2]+=grad.z;
+                    force[3*a]-=grad.x; force[3*a+1]-=grad.y; force[3*a+2]-=grad.z;
+                }
+            Row().swap(bars.x);
+            if(k.shared_fit)
+            {
+                bars.v.resize(size_t(k.metric_width)*k.metric_width);
+                Parallel_Common::bcast_data(bars.v.data(),bars.v.size(),k.comm);
+            }
+            Row dv=fourier(cv,cell,rank,size,&bars.v);
+            for(size_t i=0;i<sum.size();++i) sum[i]+=(k.densities.size()==1?-2.:-1.)*(force[i]-dv[i]);
+        }
+        Parallel_Common::reduce_data(sum.data(),sum.size(),k.comm);
+        ex.force_exx.create(cell.nat,3);
+        std::copy(sum.begin(),sum.end(),ex.force_exx.c);
+        k.differentiated=true;
+        std::printf("RIRS_IO,force,%d,%.9g,%lld\n",rank,barrier(k.comm)-tic,(long long)(writes()-before));
+        return;
+    }
     if(k.dunlap) throw std::invalid_argument("Dunlap derivatives unavailable");
     const double start=barrier(k.comm);
     const auto io=writes();
@@ -216,3 +272,4 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
     if(!rank) std::printf("POLARON derivative seconds=%.6f bytes=%lld\n",elapsed,writes()-io);
 }
 } // namespace rirs
+#endif

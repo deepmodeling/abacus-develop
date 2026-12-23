@@ -1,4 +1,5 @@
-#pragma once
+#ifndef ABACUS_RIRS_SAMPLE_H
+#define ABACUS_RIRS_SAMPLE_H
 #include "grid.h"
 #include "stream.h"
 #include "source_base/math_ylmreal.h"
@@ -99,6 +100,18 @@ struct Geometry
                 atoms.push_back(images[i].first);
             }
         auto pool = candidates(center,width(a),alpha,la,lp,radius);
+        for(int density=2*alpha;;density*=2)
+        {
+            int available=0;
+            for(const Point& point:pool)
+            {
+                if(owns_point(local,index,point)) ++available;
+                if(available>=alpha*width(a)) break;
+            }
+            if(available>=alpha*width(a)) break;
+            if(density>128) throw std::runtime_error("insufficient owned points after refinement");
+            pool=candidates(center,width(a),density,la,lp,radius);
+        }
         return select(local,index,pool,alpha*width(a),[&](Point p, const auto& cluster) {
             Row x;
             for (int i : cluster)
@@ -130,3 +143,4 @@ struct Geometry
     }
 };
 } // namespace rirs
+#endif

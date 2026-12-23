@@ -1,5 +1,7 @@
-#pragma once
+#ifndef ABACUS_RIRS_POLARON_H
+#define ABACUS_RIRS_POLARON_H
 #include "benchmark.h"
+#include "adaptive.h"
 
 namespace rirs
 {
@@ -29,7 +31,10 @@ void update(Kernel& k, const D& ds, Ex& ex)
                         d[k.ao[a]+i+m*(k.ao[b]+j)]+=right.second(i,j);
             }
         MPI_Allreduce(MPI_IN_PLACE,d.data(),d.size(),MPI_DOUBLE,MPI_SUM,k.comm);
-        Row h=exchange(gpu,k.x,k.local,k.kernel,d,m,n,w);
+        Row h;
+        double value=0;
+        if(k.integrate) value=adaptive(k,gpu,d,&h);
+        else h=exchange(gpu,k.x,k.local,k.kernel,d,m,n,w);
         if(k.dunlap)
         {
             auto y=gpu.multiply(n,m,m,k.x,d);
@@ -45,8 +50,10 @@ void update(Kernel& k, const D& ds, Ex& ex)
             auto cross=gpu.multiply(m,m,n,xt,grad);
             for(size_t i=0;i<h.size();++i) h[i]=cross[i]-h[i];
         }
-        MPI_Allreduce(MPI_IN_PLACE,h.data(),h.size(),MPI_DOUBLE,MPI_SUM,k.comm);
-        ex.Eexx-=(ds.size()==1?2.:1.)*std::inner_product(h.begin(),h.end(),d.begin(),0.);
+        if(!k.integrate) Parallel_Common::reduce_data(h.data(),h.size(),k.comm);
+        double trace=std::inner_product(h.begin(),h.end(),d.begin(),0.);
+        if(k.integrate && !rank) std::printf("EULER %.15g\n",trace-value);
+        ex.Eexx-=(ds.size()==1?2.:1.)*(k.integrate?value:trace);
         for (int a=0;a+1<int(k.ao.size());++a)
             for (int b=0;b+1<int(k.ao.size());++b)
             {
@@ -61,7 +68,9 @@ void update(Kernel& k, const D& ds, Ex& ex)
     }
     double elapsed=barrier(k.comm)-start;
     long long bytes=writes()-io;
+    if(k.integrate) std::printf("RIRS_IO,exchange,%d,%.9g,%lld\n",rank,elapsed,bytes);
     MPI_Allreduce(MPI_IN_PLACE,&bytes,1,MPI_LONG_LONG,MPI_SUM,k.comm);
     if (!rank) std::printf("POLARON spins=%zu seconds=%.6f raw_Ry=%.15g bytes=%lld\n",ds.size(),elapsed,ex.Eexx,bytes);
 }
 } // namespace rirs
+#endif

@@ -1,6 +1,12 @@
-#pragma once
+#ifndef ABACUS_RIRS_BENCHMARK_H
+#define ABACUS_RIRS_BENCHMARK_H
 #include "sweep.h"
 #include "exchange.h"
+#include "fine.h"
+#include "source_base/parallel_device.h"
+#include "raw_kernel.h"
+#include "fourier.h"
+#include <functional>
 
 namespace rirs
 {
@@ -18,6 +24,7 @@ inline double barrier(MPI_Comm comm)
 
 struct Kernel
 {
+    std::function<void(const Row&,Row&,bool)> integrate;
     const UnitCell* cell=nullptr;
     Row x,local,kernel;
     Points offsets,points;
@@ -27,6 +34,10 @@ struct Kernel
     MPI_Comm comm;
     bool differentiated=false;
     bool dunlap=false;
+    int rank=0;
+    int ranks=1;
+    bool shared_fit=false;
+    int metric_width=0;
 };
 
 template<class CV, class Cell, class Orbitals, class Density>
@@ -42,15 +53,24 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     const auto io=writes();
     const double start=barrier(comm);
     GPU gpu;
-    Geometry g(cell,cv,6*cutoff);
+    Geometry g(cell,cv,std::getenv("RIRS_FINE")?60.:6*cutoff);
     int la=0;
     for (const auto& t:basis) la=std::max(la,int(t.size())-1);
-    const int nat=cell.nat,m=g.ao.back(),n=10*m;
-    if (size!=4 || (nat!=135 && nat!=40 && nat!=5))
+    const bool raw=std::getenv("RIRS_RAW") && std::getenv("RIRS_ADAPT");
+    const bool paired=raw && std::getenv("RIRS_GRID_SOCKET");
+    const bool initial=paired && std::getenv("RIRS_IDEAL");
+    const int nat=cell.nat;
+    const int m=g.ao.back();
+    if(raw && (!cache || cache->dunlap || (nat!=40 && nat!=135) || !std::getenv("RIRS_ALPHA")))
+        throw std::invalid_argument("Expected adaptive Gamma BTO40 or BTO135 with RIRS_ALPHA");
+    const int alpha=raw?std::stoi(std::getenv("RIRS_ALPHA")):10;
+    if(alpha<=0) throw std::invalid_argument("Invalid RI-RS interpolation density");
+    const int n=alpha*m;
+    if (!raw && (size!=4 || (nat!=135 && nat!=40 && nat!=5)))
         throw std::invalid_argument("expected Gamma BTO on four ranks");
     Point periods=cell.lat0*Point(cell.latvec.e11,cell.latvec.e22,cell.latvec.e33);
     Geometry ideal=g;
-    for (Point& pt:ideal.centers)
+    if(!paired) for (Point& pt:ideal.centers)
         for (double* coord:{&pt.x,&pt.y,&pt.z})
             *coord=std::round(*coord/3.775)*3.775;
     std::vector<Tile> tile(nat);
@@ -69,14 +89,20 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     }
     Row x(size_t(n)*m);
     int owned=0;
+    if(paired && !initial)
+    {
+        if(!rank) transfer(offsets,false);
+        Parallel_Common::bcast_data(reinterpret_cast<double*>(offsets.data()),3*n,comm);
+    }
     for (int a=rank;a<nat;a+=size)
     {
-        const int first=10*g.ao[a],count=10*g.width(a);
+        const int first=alpha*g.ao[a];
+        const int count=alpha*g.width(a);
         ++owned;
         auto atom=std::find(g.images.begin(),g.images.end(),Image{a,{0,0,0}})-g.images.begin();
-        if (!reuse)
+        if (!reuse && (!paired || initial))
         {
-            auto ref=ideal.grid(a,10,la,lp,cutoff,basis);
+            Points ref=ideal.grid(a,alpha,la,lp,cutoff,basis);
             for (int i=0;i<count;++i) offsets[first+i]=ref[i]-ideal.centers[atom];
         }
         Points p(count);
@@ -87,9 +113,51 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
             std::copy_n(values.data()+count*j,count,x.data()+n*j+first);
     }
     for (int a=0;a<nat;++a)
-        MPI_Bcast(pts.data()+10*g.ao[a],30*g.width(a),MPI_DOUBLE,a%size,comm);
+        Parallel_Common::bcast_data(reinterpret_cast<double*>(pts.data()+alpha*g.ao[a]),3*alpha*g.width(a),comm,a%size);
     MPI_Allreduce(MPI_IN_PLACE,x.data(),x.size(),MPI_DOUBLE,MPI_SUM,comm);
     const double gridded=barrier(comm);
+    if(raw)
+    {
+        if(initial)
+        {
+            for(int a=0;a<nat;++a)
+                Parallel_Common::bcast_data(reinterpret_cast<double*>(offsets.data()+alpha*g.ao[a]),3*alpha*g.width(a),comm,a%size);
+            if(!rank) transfer(offsets,true);
+        }
+        cache->rank=rank;
+        cache->ranks=size;
+        cache->points=pts;
+        cache->shared_fit=std::getenv("RIRS_SHARED_FIT");
+        std::printf("FIT_OWNER,%d,%d,%d\n",rank,int(cache->shared_fit),int(!cache->shared_fit || !rank));
+        Row v=fourier(cv,cell,rank,size,nullptr);
+        if(cache->shared_fit)
+            Parallel_Common::reduce_data_to_root(v.data(),v.size(),comm,0);
+        else Parallel_Common::reduce_data(v.data(),v.size(),comm);
+        double v_done=barrier(comm);
+        Row ev;
+        int p=g.aux.back();
+        cache->metric_width=p;
+        if(!cache->shared_fit || !rank)
+        {
+            cache->kernel=metric_eigenvectors(std::move(v),p,ev);
+            if(ev.front()<=0) throw std::runtime_error("nonpositive V");
+            if(!rank) std::printf("V_FULL,%d,%.15g,%.15g\n",p,ev.front(),ev.back());
+            for(int j=0;j<p;++j) for(int i=0;i<p;++i)
+                cache->kernel[i+p*j]/=std::sqrt(ev[j]);
+        }
+        double inv_done=barrier(comm);
+        if(!rank) std::printf("GRID_BUILD,%.9g,%.9g,%.9g\n",gridded-start,v_done-gridded,inv_done-v_done);
+        std::vector<Row> points(nat);
+        cache->integrate=[&cv,&basis,g,n,rank,size,points](const Row& a,Row& b,bool back) mutable {
+            fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,&points,back,nullptr);
+        };
+        cache->comm=comm;
+        cache->ao=g.ao;
+        cache->x=std::move(x);
+        double elapsed=barrier(comm)-start;
+        std::printf("RAWBUILD rank=%d seconds=%.6f bytes=%lld\n",rank,elapsed,writes()-io);
+        return;
+    }
     int minpts=n,maxpts=0;
     {
     SphereFit solver;
@@ -237,3 +305,4 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     std::fflush(stdout);
 }
 } // namespace rirs
+#endif

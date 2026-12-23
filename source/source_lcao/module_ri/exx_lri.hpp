@@ -5,10 +5,10 @@
 
 #ifndef EXX_LRI_HPP
 #define EXX_LRI_HPP
-
 #include "lri_cv_tools.h"
 #include "exx_lri.h"
 #include "hybrid_image_domain.h"
+#include "source_base/parallel_common.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/sph_bessel_recursive.h"
 #include "source_cell/unitcell.h"

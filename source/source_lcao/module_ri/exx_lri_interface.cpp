@@ -192,8 +192,8 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_stress(const double& omega, const doub
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
     if(!this->flag_finish.elec)
         { throw std::runtime_error("Exx Hamiltonian unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
-
 #ifdef __CUDA
+    if (polaron && polaron->integrate) throw std::invalid_argument("Adaptive RI-RS stress unavailable");
     if(polaron) this->cal_exx_force(polaron->cell->nat);
     else
 #endif
