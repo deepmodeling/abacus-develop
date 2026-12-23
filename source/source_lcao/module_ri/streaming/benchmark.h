@@ -2,6 +2,9 @@
 #define ABACUS_RIRS_BENCHMARK_H
 #include "fine.h"
 #include "fourier.h"
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+#include "distributed_linalg.h"
+#endif
 #include "support.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/parallel_device.h"
