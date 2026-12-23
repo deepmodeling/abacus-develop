@@ -10,6 +10,7 @@
 #include "source_lcao/module_ri/mix_dmk_2d.h"
 #include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include <memory>
+#include <stdexcept>
 
 #ifdef __CUDA
 namespace rirs { struct Kernel; }
@@ -214,6 +215,7 @@ public:
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
 
 private:
+    void refresh_kernels(const UnitCell& ucell, const K_Vectors& kv, const LCAO_Orbitals& orb, bool use_gpu);
 #ifdef __CUDA
     std::shared_ptr<rirs::Kernel> polaron;
 #endif
@@ -262,6 +264,16 @@ private:
         bool elec = false;
         bool force = false;
         bool stress = false;
+
+        void require_ions() const
+        {
+            if (!init || !ions) throw std::runtime_error("Exx init unfinished");
+        }
+        void require_electrons() const
+        {
+            require_ions();
+            if (!elec) throw std::runtime_error("Exx Hamiltonian unfinished");
+        }
     };
     Flag_Finish flag_finish;
 };

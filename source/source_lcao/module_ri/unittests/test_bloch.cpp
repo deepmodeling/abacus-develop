@@ -1,6 +1,57 @@
 #include "source_lcao/module_ri/streaming/bloch.h"
 #include "source_lcao/module_ri/streaming/becke_response.h"
+#include "source_lcao/module_ri/streaming/sample.h"
 #include <gtest/gtest.h>
+
+TEST(BlochGrid, StrainSurvivesImageFolding)
+{
+    // The atom and its image share the same translation but not the same strain.
+    const rirs::Point separation(0.,3.,0.);
+    const rirs::Point grad(0.25,0.,0.);
+    rirs::Row response(6+9);
+    rirs::add_image_force(response,2,0,1,separation,grad);
+    rirs::Row folded(3+9);
+    rirs::fold_image_response(response,6,1,folded);
+    EXPECT_EQ(folded[0],0.);
+    EXPECT_EQ(folded[4],0.75);
+    rirs::add_image_force(folded,1,0,0,separation,grad);
+    EXPECT_EQ(folded[0],0.);
+    EXPECT_EQ(folded[4],1.5);
+    rirs::Row atomic(3);
+    response.resize(6);
+    rirs::fold_image_response(response,6,1,atomic);
+    EXPECT_EQ(atomic[0],0.);
+}
+
+TEST(BlochGrid, ComplexMetricStrainIncludesBothColumnsAndVolume)
+{
+    // A single complex chi, contracted with an arbitrary real adjoint of
+    // both columns. Only K_y and the volume vary under an x-row strain.
+    const rirs::Point k(2.,3.,0.);
+    double chi[4]={9.,0.,6.,0.};
+    rirs::Point dq[4];
+    dq[0].y=6.;
+    dq[2].y=2.;
+    rirs::conjugate_column(chi,1);
+    rirs::conjugate_column(dq,1);
+    const double back[4]={1.,2.,3.,4.};
+    rirs::Point change;
+    double volume=0.;
+    for (int j=0; j<4; ++j)
+    {
+        change+=back[j]*dq[j];
+        volume+=back[j]*chi[j];
+    }
+    double response[9]={};
+    rirs::add_reciprocal_strain(response,k,change,volume);
+    EXPECT_EQ(response[1],-128.);
+    EXPECT_EQ(response[0],-51.);
+    const rirs::Point zero;
+    double gamma[9]={};
+    rirs::add_reciprocal_strain(gamma,zero,zero,volume);
+    EXPECT_EQ(gamma[1],0.);
+    EXPECT_EQ(gamma[4],-51.);
+}
 
 TEST(BlochGrid, CompactPartitionDerivativeAndCutoff)
 {
@@ -111,24 +162,16 @@ TEST(BlochGrid, ValidatesEachSpinAndRestoresTimeReversedStars)
     EXPECT_THROW(twist.check_stars(k,weights,spin,4,2),std::invalid_argument);
 }
 
-TEST(BlochGrid, PreservesSupercellSitesAndTranslations)
+TEST(BlochGrid, RealGammaNeedsAnUnshiftedSinglePoint)
 {
-    const rirs::CellIndex axes={4,6,2};
-    for (int i=0; i<4; ++i)
-        for (int j=0; j<6; ++j)
-            for (int k=0; k<2; ++k)
-            {
-                const rirs::Point p(i/4.+0.01,j/6.-0.01,k/2.+0.02);
-                const rirs::Point ideal=rirs::ideal_site(p,axes);
-                EXPECT_DOUBLE_EQ(ideal.x,i/4.);
-                EXPECT_DOUBLE_EQ(ideal.y,j/6.);
-                EXPECT_DOUBLE_EQ(ideal.z,k/2.);
-                const rirs::Point image(1+p.x,p.y-2,p.z+1);
-                const rirs::Point ref=rirs::ideal_site(image,axes);
-                EXPECT_NEAR(ref.x-ideal.x,1,1.e-14);
-                EXPECT_NEAR(ref.y-ideal.y,-2,1.e-14);
-                EXPECT_NEAR(ref.z-ideal.z,1,1.e-14);
-            }
+    const rirs::CellIndex one={1,1,1};
+    const rirs::CellIndex many={1,1,2};
+    const rirs::Point origin;
+    const rirs::Point shift(0.,0.5,0.);
+    EXPECT_TRUE(rirs::gamma_real(one,origin,true));
+    EXPECT_FALSE(rirs::gamma_real(one,origin,false));
+    EXPECT_FALSE(rirs::gamma_real(one,shift,true));
+    EXPECT_FALSE(rirs::gamma_real(many,origin,true));
 }
 
 TEST(BlochGrid, ComplexLinearMapPreservesBothQuadratures)

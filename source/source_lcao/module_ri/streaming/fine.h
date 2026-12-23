@@ -8,6 +8,7 @@
 #include <memory>
 #include <type_traits>
 #include "grid_plan.h"
+#include "radial_shells.h"
 #include "sample_rows.h"
 #include "translations.h"
 namespace rirs {
@@ -88,7 +89,7 @@ inline void partition_neighbors(const Geometry& g,int a,Point center,Points& nei
     for(size_t j=0;j<g.images.size();++j)
     {
         const double d=(g.centers[j]-center).norm();
-        if(d>1e-8 && d<25)
+        if(d>1e-8 && d<g.partition_radius)
         {
             neighbors.push_back(g.centers[j]);
             owners.push_back(g.images[j].first);
@@ -116,7 +117,7 @@ inline void partition_force(int nat,int a,const Points& neighbors,const std::vec
             const Point q(t[0],t[1],t[2]);
             dist.clear();
             selected.clear();
-            const double bound=(q-center).norm()+5;
+            const double bound=(q-center).norm()+2*partition_width;
             for(size_t i=0;i<neighbors.size();++i)
             {
                 const double r=(q-neighbors[i]).norm();
@@ -157,6 +158,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const int m=columns.back();
     const int p=right.back();
     const int nat=g.type.size();
+    for (const int t:g.type)
+        if (basis[t].size()>11 || aux[t].size()>11)
+            throw std::invalid_argument("RI-RS CUDA quadrature supports angular momentum l <= 10");
     Row tables;
     std::vector<int> offsets;
     std::vector<int> counts;
@@ -225,10 +229,19 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const int ordinary_limit=n>10000 || (row_shard && p>10000)?4096:16384;
     // The force kernel needs one writable copy of both sample arrays.
     int limit=bloch_samples?std::min(ordinary_limit,std::max(1,33554432/(m+p))):ordinary_limit;
-    ModuleBase::Lebedev_laikov_grid leb(na);
-    leb.generate_grid_points();
     TranslationGrid folded;
     const bool translate=row_shard && local && translation_sites(g,folded);
+    std::vector<RadialShells> quadrature;
+    for (const std::string& element : g.species)
+    {
+        const double bragg=plan.pruned ? bragg_bohr(element) : 0.;
+        quadrature.emplace_back(nr,na,plan.map,g.grid_radius,bragg);
+        if (translate) folded.offsets.push_back(quadrature.back().offsets());
+    }
+    size_t generated=0;
+    size_t retained=0;
+    size_t direct=0;
+    size_t translated=0;
     if (row_shard)
     {
         Dl_info loaded{};
@@ -246,7 +259,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         std::printf("TRANSLATION_SHAPE,%d,%d,%d,%d,%d\n", rank, folded.nx, folded.ny, folded.nz, n);
         std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.aux.defects.size(),int(reverse));
         std::fflush(stdout);
-        translation_grid(g,basis,aux,offsets,counts,tables,plan,leb,folded);
+        translation_grid(g,basis,aux,offsets,counts,tables,folded);
     }
     dt.load(tables);
     if(forces && row_shard && (!translate || !folded.aux.defects.empty()))
@@ -272,18 +285,19 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         {
             Point c=g.centers[j];
             double d=(c-center).norm();
-            if(d>1e-8 && d<25) {neighbors.push_back(c);owners.push_back(g.images[j].first);}
+            if(d>1e-8 && d<g.partition_radius) {neighbors.push_back(c);owners.push_back(g.images[j].first);}
             int b=g.images[j].first;
             int t=g.type[b];
-            double radius=std::max(10.,aux[t][0][0].getRcut());
-            if(d<10+radius) atoms.push_back(b);
-            if(d<10+radius)
+            const double radius=std::max(g.ao_radius[t],g.aux_radius[t]);
+            if(d<g.grid_radius+radius) atoms.push_back(b);
+            if(d<g.grid_radius+radius)
                 images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
                     double(std::max(basis[t].size(),aux[t].size())-1),radius});
         }
         if(!local) di.load(images);
         Row temporary;
         Row& pts=cache?cache->at(a):temporary;
+        const RadialShells& shells=quadrature[g.type[a]];
         if(pts.empty())
         {
             std::vector<Row> rings(nr);
@@ -291,24 +305,19 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             for(int j=0;j<nr;++j)
             {
                 if (bloch_samples && j%size!=rank) continue;
-                double u=M_PI*(j+.5)/nr;
-                double r=5*(1-std::cos(u));
-                double dr=5*M_PI*std::sin(u)/nr;
-                if(plan.map==1)
+                const RadialShell& shell=shells[j];
+                const double r=shell.radius;
+                for(int k=0;k<shell.count;++k)
                 {
-                    double v=(j+.5)/nr;
-                    r=10*v*v;
-                    dr=20*v/nr;
-                }
-                for(int k=0;k<na;++k)
-                {
-                    Point q=center+r*leb.get_grid_coor()[k];
-                    double w=partition<iterations>(q,neighbors)*dr*r*r*leb.get_weight()[k];
+                    const Point q=center+r*shell.rule->get_grid_coor()[k];
+                    const double w=partition<iterations>(q,neighbors)*shell.dr*r*r*shell.rule->get_weight()[k];
                     if(std::abs(w)>plan.cut) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
                 }
             }
             for(const Row& ring:rings) pts.insert(pts.end(),ring.begin(),ring.end());
         }
+        generated+=shells.size();
+        retained+=pts.size()/4;
         if(translate && folded.family[a]>=0)
         {
             translation_site(folded,a,pts);
@@ -317,6 +326,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         for(int start=0;start<int(pts.size()/4);start+=limit)
         {
             int s=std::min(limit,int(pts.size()/4)-start);
+            direct+=s;
             dq.load(Row(pts.begin()+4*start,pts.begin()+4*(start+s)));
             Row mapping;
             Row batch_images;
@@ -335,8 +345,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     const int b=atoms[j];
                     double lower=(center-c).norm()-radius-1e-10;
                     if(lower>images[7*j+6]) continue;
-                    if(lower<=10.) used[b]=true;
-                    if(lower<=aux[g.type[b]][0][0].getRcut()) used_aux[b]=true;
+                    if(lower<=g.ao_radius[g.type[b]]) used[b]=true;
+                    if(lower<=g.aux_radius[g.type[b]]) used_aux[b]=true;
                     batch_images.insert(batch_images.end(),images.data()+7*j,images.data()+7*j+7);
                     batch_atoms.push_back(b);
                 }
@@ -430,19 +440,24 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         packed.clear();
         o.clear();
         for(Sublattice& group:folded.sublattices)
-            for(int i=0;i<nr*na;++i)
+        {
+            const int count=quadrature[group.type].size();
+            for(int i=0;i<count;++i)
                 for(const SiteSamples& site:group.sites)
                     if(!site.weights.empty() && site.weights[i])
                     {
                         group.kept.push_back(i);
                         break;
                     }
+            translated+=group.kept.size()*folded.cells;
+        }
         if(forces)
         {
-            using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*);
-            Grad gradient=reinterpret_cast<Grad>(dlsym(work.lib.get(),"periodic_forces"));
+            using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*,double*);
+            Grad gradient=reinterpret_cast<Grad>(dlsym(work.lib.get(),"periodic_response"));
             if(!gradient) throw std::runtime_error(dlerror());
-            gradient(work.handle,n,m,p,dx.data,dt.data,folded,forces->data());
+            double* strain=forces->size()>size_t(3*nat) ? forces->data()+3*nat : nullptr;
+            gradient(work.handle,n,m,p,dx.data,dt.data,folded,forces->data(),strain);
             for(const Sublattice& group:folded.sublattices)
                 for(const SiteSamples& site:group.sites) if(site.atom>=0)
                 {
@@ -454,7 +469,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     pts.reserve(4*group.kept.size());
                     for(int i:group.kept) if(site.weights[i])
                     {
-                        const double* q=folded.offsets.data()+3*i;
+                        const double* q=folded.offsets[group.type].data()+3*i;
                         pts.insert(pts.end(),{center.x+q[0],center.y+q[1],center.z+q[2],site.weights[i]});
                     }
                     partition_force<iterations>(nat,site.atom,neighbors,owners,pts.size()/4,pts.data(),nullptr,*forces);
@@ -470,6 +485,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     if(!resident && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
+    if (row_shard && std::getenv("RIRS_PROFILE"))
+        std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,direct,translated);
     if(local) std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
     if(local) std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",
                           forces?"ionic_grid":reverse?"reverse_grid":"grid",rank,

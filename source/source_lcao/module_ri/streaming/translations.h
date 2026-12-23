@@ -2,7 +2,6 @@
 #define RIRS_TRANSLATIONS_H
 
 #include "translation_data.h"
-#include "grid_plan.h"
 #include "sample.h"
 #include <limits>
 #include <map>
@@ -43,6 +42,7 @@ inline void translation_modes(TranslationGrid& grid)
 // Off-site centers and columns are integrated at their actual coordinates.
 inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
 {
+    if (!g.rectangular) return false;
     const int nat=g.type.size();
     std::map<int,int> population;
     for(int t:g.type) ++population[t];
@@ -50,14 +50,12 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
     for(const std::pair<const int,int>& item:population) count=std::min(count,item.second);
     if(count<2 || nat%count) return false;
     Points centers(nat);
-    Point shift;
     for(size_t j=0;j<g.images.size();++j)
     {
         const int atom=g.images[j].first;
         if(g.images[j]==Image{atom,{0,0,0}}) centers[atom]=g.centers[j];
-        if(g.images[j]==Image{0,{1,1,1}}) shift=g.centers[j];
     }
-    const Point periods=shift-centers[0];
+    const Point periods(g.lattice.e11,g.lattice.e22,g.lattice.e33);
     if(periods.x<=0 || periods.y<=0 || periods.z<=0) return false;
     const double unit=std::cbrt(periods.x*periods.y*periods.z/count);
     const int nx=std::lround(periods.x/unit);
@@ -105,6 +103,7 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
             families.emplace(label,next);
             grid.sublattices.emplace_back();
             Sublattice& family=grid.sublattices.back();
+            family.type=g.type[a];
             family.origin={hx*(x%2),hy*(y%2),hz*(z%2)};
             family.sites.resize(count);
             grid.aux.channels+=g.naux(a);
@@ -171,8 +170,6 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
         lengths[a]=(tables.size()-column[a])/5;
         defect+=ranges[a+1]-ranges[a];
     }
-    const int span=std::lround(std::cbrt(g.images.size()/nat));
-    const int mid=span/2;
     const double dx=grid.lx/grid.nx;
     const double dy=grid.ly/grid.ny;
     const double dz=grid.lz/grid.nz;
@@ -181,7 +178,7 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
         const int a=g.images[j].first;
         if(grid.family[a]>=0) continue;
         const Point p=g.centers[j];
-        const double radius=radii[a]+10+1e-10;
+        const double radius=radii[a]+g.grid_radius+1e-10;
         if(p.x<-radius || p.x>grid.lx+radius || p.y<-radius || p.y>grid.ly+radius ||
            p.z<-radius || p.z>grid.lz+radius) continue;
         basis.image_atoms.push_back(a);
@@ -198,9 +195,9 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
             const int shells=(tables.size()-base)/5;
             const Row& site=grid.sublattices[f].origin;
             start+=ranges[a+1]-ranges[a];
-            for(int x=-mid;x<=mid;++x)
-                for(int y=-mid;y<=mid;++y)
-                    for(int z=-mid;z<=mid;++z)
+            for(int x=-g.extent[0];x<=g.extent[0];++x)
+                for(int y=-g.extent[1];y<=g.extent[1];++y)
+                    for(int z=-g.extent[2];z<=g.extent[2];++z)
                     {
                         const Point p(site[0]+dx*(r%grid.nx)+grid.lx*x,
                                       site[1]+dy*(r/grid.nx%grid.ny)+grid.ly*y,
@@ -209,7 +206,7 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
                         {
                             const Sublattice& group=grid.sublattices[k];
                             const Point center(group.origin[0],group.origin[1],group.origin[2]);
-                            if((p-center).norm()>radii[a]+10+1e-10) continue;
+                            if((p-center).norm()>radii[a]+g.grid_radius+1e-10) continue;
                             basis.images[k].insert(basis.images[k].end(),
                                 {p.x,p.y,p.z,double(base),double(shells),order[a],radii[a]});
                         }
@@ -221,50 +218,38 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
 template<class Basis, class Aux>
 void translation_grid(const Geometry& g,const Basis& basis,const Aux& aux,
                       const std::vector<int>& offsets,const std::vector<int>& counts,
-                      Row& tables,const GridPlan& plan,ModuleBase::Lebedev_laikov_grid& leb,
-                      TranslationGrid& folded)
+                      Row& tables,TranslationGrid& folded)
 {
     const int nat=g.type.size();
-    const int nr=plan.nr;
-    const int na=plan.na;
     Row radii(nat);
     Row order(nat);
     for(int a=0;a<nat;++a)
     {
         const int t=g.type[a];
-        radii[a]=std::max(10.,aux[t][0][0].getRcut());
+        radii[a]=std::max(g.ao_radius[t],g.aux_radius[t]);
         order[a]=std::max(basis[t].size(),aux[t].size())-1;
     }
     translation_images(g,folded,offsets,counts,radii,order,tables,true);
     for(int a=0;a<nat;++a)
     {
-        radii[a]=10;
+        radii[a]=g.ao_radius[g.type[a]];
         order[a]=basis[g.type[a]].size()-1;
     }
     translation_images(g,folded,offsets,counts,radii,order,tables,false);
-    for(int j=0;j<nr;++j)
-    {
-        const double v=(j+.5)/nr;
-        const double u=M_PI*(j+.5)/nr;
-        const double r=plan.map==1 ? 10*v*v : 5*(1-std::cos(u));
-        for(int k=0;k<na;++k)
-        {
-            const Point q=r*leb.get_grid_coor()[k];
-            folded.offsets.insert(folded.offsets.end(),{q.x,q.y,q.z});
-        }
-    }
 }
 
 inline void translation_site(TranslationGrid& grid,int a,const Row& points)
 {
-    SiteSamples& site=grid.sublattices[grid.family[a]].sites[grid.cell[a]];
+    Sublattice& group=grid.sublattices[grid.family[a]];
+    SiteSamples& site=group.sites[grid.cell[a]];
+    const Row& offsets=grid.offsets[group.type];
     const Point c(site.center[0],site.center[1],site.center[2]);
-    const int n=grid.offsets.size()/3;
+    const int n=offsets.size()/3;
     site.weights.assign(n,0.);
     size_t cursor=0;
     for(int i=0;i<n && cursor<points.size();++i)
     {
-        const double* q=grid.offsets.data()+3*i;
+        const double* q=offsets.data()+3*i;
         const Point delta(q[0],q[1],q[2]);
         const Point p=delta+c;
         if(p.x==points[cursor] && p.y==points[cursor+1] && p.z==points[cursor+2])

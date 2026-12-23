@@ -1,6 +1,9 @@
 #ifndef ABACUS_RIRS_SUPPORT_H
 #define ABACUS_RIRS_SUPPORT_H
-#include "grid.h"
+#include "sample.h"
+#include "source_base/parallel_device.h"
+#include "source_base/matrix3.h"
+#include <sstream>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -44,5 +47,81 @@ inline void transfer(Points& offsets, bool send_grid)
     }
     close(fd);
 }
+// An EXX initialization owns one reference. Offsets are Cartesian so
+// neither a wrapped centre nor cell strain can stretch an atomic grid.
+struct ReferenceGrid
+{
+    Points offsets;
+    std::vector<int> first;
+    std::vector<int> species;
+    ModuleBase::Matrix3 lattice;
+
+    Points translated(const Points& centers) const
+    {
+        Points points(offsets.size());
+        for (size_t atom=0;atom<centers.size();++atom)
+            for (int i=first[atom];i<first[atom+1];++i)
+                points[i]=centers[atom]+offsets[i];
+        return points;
+    }
+
+    template<class Basis>
+    Points sample(const Geometry& g,const Basis& basis,int alpha,int lp,double cutoff,
+                  int rank,int size,MPI_Comm comm)
+    {
+        const int nat=g.type.size();
+        Points centers(nat);
+        for (size_t j=0;j<g.images.size();++j)
+        {
+            const Image& image=g.images[j];
+            if (image.second==std::array<int,3>{0,0,0}) centers[image.first]=g.centers[j];
+        }
+        std::vector<int> boundaries=g.ao;
+        for (int& i:boundaries) i*=alpha;
+        if (first==boundaries && species==g.type) return translated(centers);
+        species=g.type;
+        first.swap(boundaries);
+        offsets.assign(first.back(),Point());
+        lattice=g.lattice;
+        const bool paired=std::getenv("RIRS_GRID_SOCKET");
+        if (paired && !std::getenv("RIRS_IDEAL"))
+        {
+            if (!rank) transfer(offsets,false);
+            double* buffer=reinterpret_cast<double*>(offsets.data());
+            const int count=3*first.back();
+            Parallel_Common::bcast_data(buffer,count,comm);
+            // Cross-process strain tests may supply the centre lattice in bohr.
+            const char* reference=std::getenv("RIRS_REFERENCE_LATTICE");
+            if (reference)
+            {
+                std::istringstream rows(reference);
+                if (!(rows>>lattice.e11>>lattice.e12>>lattice.e13
+                          >>lattice.e21>>lattice.e22>>lattice.e23
+                          >>lattice.e31>>lattice.e32>>lattice.e33) || !(rows>>std::ws).eof())
+                    throw std::invalid_argument("expected nine entries for RIRS_REFERENCE_LATTICE");
+            }
+        }
+        else
+        {
+            int la=0;
+            for (const typename Basis::value_type& orbitals:basis)
+            {
+                const int l=int(orbitals.size())-1;
+                la=std::max(la,l);
+            }
+            for (int a=rank;a<nat;a+=size)
+            {
+                const Points samples=g.grid(a,alpha,la,lp,cutoff,basis);
+                for (size_t i=0;i<samples.size();++i)
+                    offsets[first[a]+i]=samples[i]-centers[a];
+            }
+            double* buffer=reinterpret_cast<double*>(offsets.data());
+            const int count=3*first.back();
+            Parallel_Common::reduce_data(buffer,count,comm);
+            if (paired && !rank) transfer(offsets,true);
+        }
+        return translated(centers);
+    }
+};
 } // namespace rirs
 #endif

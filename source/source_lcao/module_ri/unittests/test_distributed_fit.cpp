@@ -49,16 +49,21 @@ void check_whitening(Grid& grid, int n)
     check(!(error < 1e-12), "packed whitening");
 }
 
-void verify(int rank, int size)
+void verify(int rank, int size, int m, int p)
 {
     Grid grid(rank, size);
-    const int m = 2059;
     const int repeats = 1;
     const int n = repeats * m;
-    const int p = 2051;
+    EXPECT_TRUE(supports_grid(n,p,size));
     check_whitening(grid, p);
     const std::vector<int> rows = sampling_rows(n, rank, size);
     const size_t ld = rows.size();
+    if (!ld)
+    {
+        rirs::GPU gpu;
+        EXPECT_EQ(gpu.multiply(2, 2, 0, {}, {}, false, true), Row(4));
+        EXPECT_TRUE(gpu.multiply(0, 2, 2, {}, Row(4)).empty());
+    }
     Row t;
     {
         Matrix v(grid, p, p);
@@ -115,6 +120,7 @@ void verify(int rank, int size)
     }
     const int nr = local_count(p, grid.ir, grid.nr);
     const int nc = local_count(p, grid.ic, grid.nc);
+    EXPECT_EQ(dv.size(), size_t(nr) * nc);
     for (int j = 0; j < nc; ++j)
     {
         const double b = amplitude(global_index(j, grid.ic, grid.nc));
@@ -142,5 +148,6 @@ TEST(DistributedFit, WhiteningAndAdjointWithPartialPanels)
     ASSERT_GT(devices, 0);
     const int device = rank % devices;
     check(cudaSetDevice(device), "GPU assignment");
-    verify(rank, size);
+    verify(rank, size, 67, 53);
+    verify(rank, size, 2059, 2051);
 }

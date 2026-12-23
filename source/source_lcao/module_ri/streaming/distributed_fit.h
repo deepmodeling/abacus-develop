@@ -30,6 +30,7 @@ inline Row diagonals(const Matrix& layout, const Row& gram)
 // Without scaling the same panels give the unregularized energy metric.
 inline void square_gram(Matrix& a, const Row& gram, const Row* scale)
 {
+    if (!a.elements) return;
     Row panel(size_t(a.rows) * block);
     for (int first = 0; first < a.cols; first += block)
     {
@@ -104,6 +105,11 @@ inline void metric_response(const Row& kernel, Matrix& zth, Buffer& response)
     Matrix right(zth.grid, p, p);
     product(right, zth, t, CUBLAS_OP_N, CUBLAS_OP_T, 1., 0.);
     product(zth, t, right, CUBLAS_OP_N, CUBLAS_OP_N, -1., 0.);
+    if (!zth.elements)
+    {
+        response.clear();
+        return;
+    }
     std::swap(response.data, zth.storage.data);
     std::swap(response.capacity, zth.storage.capacity);
 }
@@ -182,7 +188,8 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
         product(adjoint, *b, t, CUBLAS_OP_N, CUBLAS_OP_T, 1., 0.);
         b.reset();
         xd.resize(local_n * (m + p));
-        adjoint.redistribute(xd.data() + x.size(), false);
+        double* tail = local_n ? xd.data() + x.size() : nullptr;
+        adjoint.redistribute(tail, false);
     }
     if (dv) metric_response(kernel, *zth, *dv);
     return energy;

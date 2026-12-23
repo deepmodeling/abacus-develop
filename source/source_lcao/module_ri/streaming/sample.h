@@ -1,7 +1,11 @@
 #ifndef ABACUS_RIRS_SAMPLE_H
 #define ABACUS_RIRS_SAMPLE_H
 #include "grid.h"
+#include "becke_response.h"
+#include "source_base/matrix3.h"
 #include "source_base/math_ylmreal.h"
+#include <cstdio>
+#include <string>
 
 namespace rirs
 {
@@ -62,6 +66,15 @@ inline void add_image_force(Row& forces, int nat, int a, int b, const Point& sep
     }
 }
 
+// Complete the real representation of the conjugate Fourier column and
+// its gradient with respect to G+q using exactly the same signs.
+template<class T>
+inline void conjugate_column(T* column,int width)
+{
+    column[width]=-1.*column[2*width];
+    column[3*width]=column[0];
+}
+
 // With fractional centres fixed, q.r stays constant. The Fourier columns
 // vary through q -> F^-T q and their inverse square root volume factor.
 inline void add_reciprocal_strain(double* strain, const Point& q, const Point& dq, double volume_term)
@@ -74,15 +87,60 @@ inline void add_reciprocal_strain(double* strain, const Point& q, const Point& d
     }
 }
 
+// Keep the unsymmetrized exchange derivative for directional strain checks.
+// The LCAO driver applies the hybrid fraction to the symmetric tensor.
+template<class Ex>
+void exchange_stress(Ex& ex,double* raw,double scale,int rank)
+{
+    for (int i=0;i<9;++i) raw[i]*=scale;
+    if (!rank)
+        std::printf("RIRS_STRESS_RAW_RY_BOHR3,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g\n",
+                    raw[0],raw[1],raw[2],raw[3],raw[4],raw[5],raw[6],raw[7],raw[8]);
+    ex.stress_exx.create(3,3);
+    for (int i=0;i<3;++i)
+        for (int j=0;j<3;++j)
+            ex.stress_exx(i,j)=0.5*(raw[3*i+j]+raw[3*j+i]);
+}
+
+template<class Basis>
+Row radial_extent(const Basis& basis)
+{
+    Row radii;
+    for (const typename Basis::value_type& type:basis)
+    {
+        double radius=0.;
+        for (const typename Basis::value_type::value_type& shell:type)
+            for (const typename Basis::value_type::value_type::value_type& f:shell)
+            {
+                const double cutoff=f.getRcut();
+                radius=std::max(radius,cutoff);
+            }
+        radii.push_back(radius);
+    }
+    return radii;
+}
+
 struct Geometry
 {
+    ModuleBase::Matrix3 lattice;
+    Row ao_radius;
+    Row aux_radius;
+    double grid_radius=0.;
+    double partition_radius=0.;
+    int extent[3]={};
+    bool rectangular=false;
     Points centers;
     std::vector<Image> images;
-    std::vector<int> ao{0}, aux{0}, type;
+    std::vector<int> ao{0};
+    std::vector<int> aux{0};
+    std::vector<int> type;
+    std::vector<std::string> species;
 
     template<class Cell, class CV>
-    Geometry(const Cell& cell, CV& cv, double radius)
+    Geometry(const Cell& cell, CV& cv)
     {
+        lattice=cell.lat0*cell.latvec;
+        rectangular=!(lattice.e12 || lattice.e13 || lattice.e21 || lattice.e23 || lattice.e31 || lattice.e32);
         for (int a=0; a<cell.nat; ++a)
         {
             int t = cell.iat2it[a];
@@ -90,15 +148,32 @@ struct Geometry
             ao.push_back(ao.back()+cell.atoms[t].nw);
             aux.push_back(aux.back()+cv.get_index_abfs_size(t));
         }
-        const decltype(cell.latvec.Inverse())& l = cell.latvec;
-        const decltype(cell.latvec.Inverse()) dual = l.Inverse().Transpose();
-        // Wrapped positions may span one extra translation in each direction.
-        const int nx = 1 + int(radius * (Point(1,0,0)*dual).norm() / cell.lat0);
-        const int ny = 1 + int(radius * (Point(0,1,0)*dual).norm() / cell.lat0);
-        const int nz = 1 + int(radius * (Point(0,0,1)*dual).norm() / cell.lat0);
-        for (int x=-nx; x<=nx; ++x)
-            for (int y=-ny; y<=ny; ++y)
-                for (int z=-nz; z<=nz; ++z)
+    }
+
+    template<class Cell,class CV,class Basis>
+    Geometry(const Cell& cell,CV& cv,const Basis& basis) : Geometry(cell,cv)
+    {
+        ao_radius=radial_extent(basis);
+        for (int t=0; t<cell.ntype; ++t) species.push_back(cell.atoms[t].label);
+        const Basis& auxiliary=cv.raw_basis(true);
+        aux_radius=radial_extent(auxiliary);
+        grid_radius=*std::max_element(ao_radius.begin(),ao_radius.end());
+        const double longest=*std::max_element(aux_radius.begin(),aux_radius.end());
+        partition_radius=2*(grid_radius+partition_width);
+        const double reach=grid_radius+longest;
+        const double radius=std::max(partition_radius,reach);
+        const ModuleBase::Matrix3& l=cell.latvec;
+        const ModuleBase::Matrix3 dual=lattice.Inverse().Transpose();
+        // A pair of wrapped fractional centres may differ by one more period.
+        for (int i=0;i<3;++i)
+        {
+            Point axis;
+            axis[i]=1.;
+            extent[i]=1+int(radius*(axis*dual).norm());
+        }
+        for (int x=-extent[0];x<=extent[0];++x)
+            for (int y=-extent[1];y<=extent[1];++y)
+                for (int z=-extent[2];z<=extent[2];++z)
                     for (int b=0; b<cell.nat; ++b)
                     {
                         images.push_back({b,{x,y,z}});

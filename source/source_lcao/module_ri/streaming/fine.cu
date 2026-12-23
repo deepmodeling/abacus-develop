@@ -164,6 +164,7 @@ inline void sample_potential(const std::vector<double>& images,int width,int s,d
     image_tile.upload(images);
     psi.clear(size_t(width)*s);
     const int count=images.size()/7;
+    if (!count) return;
     sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,image_tile.ptr,tables,nullptr,psi.ptr,nullptr);
 }
 
@@ -175,7 +176,7 @@ inline void site_points(const TranslationGrid& grid,const Sublattice& group,int 
     for(int j=0;j<s;++j)
     {
         const int index=group.kept[first+j];
-        const double* offset=grid.offsets.data()+3*index;
+        const double* offset=grid.offsets[group.type].data()+3*index;
         for(int i=0;i<3;++i) origin[4*j+i]=group.origin[i]+offset[i];
         for(int r=0;r<grid.cells;++r)
         {

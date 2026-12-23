@@ -36,15 +36,24 @@ void Exx_LRI_Interface<T, Tdata>::init(
     const bool use_gpu)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","init");
+#ifdef __CUDA
+    polaron.reset();
+#endif
     const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> abfs;
-    this->exx_ptr->init(
-        mpi_comm,
-        ucell,
-        kv,
-        orb,
-        abfs,
-        use_gpu);
+    this->exx_ptr->init(mpi_comm, ucell, kv, orb, abfs, use_gpu);
     this->flag_finish.init = true;
+}
+
+template <typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::refresh_kernels(const UnitCell& ucell, const K_Vectors& kv,
+                                                const LCAO_Orbitals& orb, bool use_gpu)
+{
+    // Spencer's cutoff changes with volume. Keep the basis and Gaunt table,
+    // but rebuild convolved orbitals and integral tables for changed kernels.
+    const typename Exx_LRI<Tdata>::CoulombSettings settings =
+        RI_Util::update_coulomb_settings(this->exx_ptr->get_info_ri().coulomb_param, ucell, &kv);
+    if (settings != this->exx_ptr->coulomb_settings)
+        this->exx_ptr->refresh_coulomb(ucell, orb, settings, use_gpu);
 }
 
 template <typename T, typename Tdata>
@@ -70,18 +79,9 @@ void Exx_LRI_Interface<T, Tdata>::prepare_exx_geometry(
     if (!share_geometry)
     {
         if (!this->flag_finish.init)
-        {
             this->init(MPI_COMM_WORLD, ucell, kv, orb, use_gpu_tables);
-        }
         else
-        {
-            const typename Exx_LRI<Tdata>::CoulombSettings settings =
-                RI_Util::update_coulomb_settings(this->exx_ptr->get_info_ri().coulomb_param, ucell, &kv);
-            if (settings != this->exx_ptr->coulomb_settings)
-            {
-                this->exx_ptr->refresh_coulomb(ucell, orb, settings, use_gpu_tables);
-            }
-        }
+            this->refresh_kernels(ucell, kv, orb, use_gpu_tables);
         if (unfold && this->exx_ptr->coulomb_settings.count(Conv_Coulomb_Pot_K::Coulomb_Method::Ewald))
         {
             ModuleBase::WARNING_QUIT(
@@ -107,21 +107,16 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
     {
         Exx_LRI<Tdata>& ex=*this->exx_ptr;
         rirs::check_operator_mixing(this->info_global);
-        polaron=std::make_shared<rirs::Kernel>(input.cal_stress,ucell);
+        const bool real=std::is_same<Tdata,double>::value;
+        const double omega=rirs::screening(ex.coulomb_settings);
         const double cutoff=*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end());
-        if (rirs::use_gamma(*ex.p_kv,std::is_same<Tdata,double>::value,ucell.nat))
-            rirs::prepare(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,cutoff,ex.mpi_comm,*polaron);
-        else
-        {
-            const double omega=rirs::screening(ex.coulomb_settings);
-            const rirs::Mesh mesh=rirs::exchange_mesh(*ex.p_kv,input,std::is_same<Tdata,double>::value);
-            polaron->bloch=std::make_shared<rirs::BlochExchange>(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,
-                ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh,omega,std::is_same<Tdata,double>::value,input.cal_force);
-        }
+        polaron=rirs::prepare_kernel(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,cutoff,
+                                     ex.mpi_comm,*ex.p_kv,omega,input,real,polaron);
     }
-    else
+    else polaron.reset();
+    if (!polaron)
 #endif
-    this->exx_ptr->cal_exx_ions(ucell, input, write_cv);
+        this->exx_ptr->cal_exx_ions(ucell, input, write_cv);
     this->flag_finish.ions = true;
 }
 
@@ -132,9 +127,7 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
                                                const ModuleSymmetry::Symmetry_rotation* p_symrot)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","cal_exx_elec");
-    if(!this->flag_finish.init || !this->flag_finish.ions)
-        { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
-
+    this->flag_finish.require_ions();
 #ifdef __CUDA
     if (polaron)
     {
@@ -169,17 +162,13 @@ template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::cal_exx_force(const int& nat)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","cal_exx_force");
-    if(!this->flag_finish.init || !this->flag_finish.ions)
-        { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
-    if(!this->flag_finish.elec)
-        { throw std::runtime_error("Exx Hamiltonian unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
-
+    this->flag_finish.require_electrons();
 #ifdef __CUDA
     if (polaron)
     {
         Exx_LRI<Tdata>& ex=*this->exx_ptr;
         const double cutoff=*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end());
-        if (polaron->bloch) polaron->bloch->differentiate(ex.exx_objs.begin()->second.cv,ex.lcaos,ex);
+        if (polaron->bloch) polaron->bloch->differentiate(ex.exx_objs.begin()->second.cv,ex.lcaos,polaron->strain,ex);
         else rirs::differentiate(*polaron,ex.exx_objs.begin()->second.cv,*polaron->cell,ex.lcaos,cutoff,ex);
     }
     else
@@ -192,10 +181,7 @@ template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::cal_exx_stress(const double& omega, const double& lat0)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","cal_exx_stress");
-    if(!this->flag_finish.init || !this->flag_finish.ions)
-        { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
-    if(!this->flag_finish.elec)
-        { throw std::runtime_error("Exx Hamiltonian unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
+    this->flag_finish.require_electrons();
 #ifdef __CUDA
     if (polaron) this->cal_exx_force(polaron->cell->nat);
     else
@@ -277,6 +263,9 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     {
         for (const std::vector<T> &block : *restored) matrices.push_back(&block);
     }
+#ifdef __CUDA
+    if (polaron) return RI_2D_Comm::split_m2D_ktoR_gamma<Tdata>(ucell,matrices,pv.para_2d(),nspin);
+#endif
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
         ucell, *this->exx_ptr->p_kv, matrices, pv.para_2d(), nspin, this->exx_spacegroup_symmetry);
     if (source_A == nullptr)
@@ -364,28 +353,9 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
             XC_Functional::set_xc_first_loop(ucell);
         }
 
-        // Spencer's cutoff depends on the current cell volume. Rebuild the
-        // convolved orbitals and their integral tables when its parameters
-        // change: the tables depend on abfs_ccp, not just on the unchanged
-        // atomic basis. Retain the basis and Gaunt table while invalidating
-        // interpolation and point-value caches belonging to changed kernels.
-        const auto coulomb_settings = RI_Util::update_coulomb_settings(
-            this->exx_ptr->get_info_ri().coulomb_param, ucell, &kv);
-        if (coulomb_settings != this->exx_ptr->coulomb_settings)
-        {
-            this->exx_ptr->refresh_coulomb(
-                ucell,
-                orb,
-                coulomb_settings,
-                use_gpu);
-        }
-
+        this->refresh_kernels(ucell, kv, orb, use_gpu);
         this->cal_exx_ions(ucell, PARAM.inp);
-    }
 
-    // set initial parameter for mix_DMk_2D
-    if(this->info_global.cal_exx)
-    {
         if (this->exx_spacegroup_symmetry)
             { this->mix_DMk_2D.set_nks(kv.get_nkstot_nospin() * (PARAM.inp.nspin == 2 ? 2 : 1)); }
         else
@@ -436,11 +406,8 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
         {
             bool flag_restart = (iter == 1) ? true : false;
 
-            // the non-separate-loop DM mixer borrows chgmix's mixing object; mixing_restart may
-            // have freed+reallocated it (Charge_Mixing::init_mixing), so re-borrow the live pointer.
-            // if it changed, the borrowed engine's history was wiped -> the DM mixer must also
-            // restart this iter (reset its per-k mixing_data), else fresh-engine + stale-history is
-            // inconsistent and the 2nd SCF diverges.
+            // Re-borrow after mixing_restart reallocates the engine. Restart
+            // the DM mixer too if the borrowed history has been discarded.
             if (!this->info_global.separate_loop && this->p_chgmix_ != nullptr)
             {
                 const void* cur_mixing = static_cast<const void*>(this->p_chgmix_->get_mixing());
@@ -475,11 +442,8 @@ template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::exx_hamilt2rho(elecstate::ElecState& elec, const Parallel_Orbitals& pv, const  int iter)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_hamilt2density");
-    // Peize Lin add 2020.04.04
     if (XC_Functional::get_func_type() == 4 || XC_Functional::get_func_type() == 5)
     {
-        // add exx
-        // Peize Lin add 2016-12-03
         if (this->hexx_loaded_ && !this->restart_exx_
             && this->two_level_step == 0 && iter == 1)
         {
@@ -548,21 +512,14 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
             elec.f_en.etot,
             scf_ene_thr, elec.pot->td_field_manager());
 
-        // On the 0->1 transition, exx_after_converge switches the XC functional (PBE->hybrid), 
-        // but v_eff was already set for this (converged) iteration under the OLD functional. 
-        // Without this refresh, the 1st iteration of the EXX loop builds H from the stale GGA v_eff 
-        // and then adds Hexx on top of it, double-counting exchange. 
-        // Usually only that one iteration is affected and the loop washes it out; 
-        // but when the 2nd loop converges immediately (density already exact, e.g. a minimal basis fixed by symmetry) 
-        // the polluted H is the final one -- it gets diagonalized and written out by out_mat_hs.
-        // cal_converged() is used rather than a bare update_from_charge() so that vnew (used
-        // by force_scc) and descf stay consistent with the refreshed v_eff.
+        // On the first hybrid step, rebuild v_eff to remove the previous
+        // GGA exchange before adding Hexx. Refresh vnew and descf together
+        // for force_scc, even when the second loop converges immediately.
         if (!conv_esolver && two_level_step_before == 0 && this->two_level_step == 1)
         {
             elec.cal_converged();
         }
     }
-    //else if ( PARAM.inp.rdmft && two_level_step ) { conv_esolver = true; }    // for RDMFT in the future to quit after the first iter of the exx-loop
 }
 
 template<typename T, typename Tdata>
@@ -586,10 +543,7 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     {
         this->hybrid_step_ = 1;
 
-        // in no_separate_loop case, scf loop only did twice
-        // in first scf loop, exx updated once in beginning,
-        // in second scf loop, exx updated every iter
-
+        // Switch to updating exchange at every iteration after the first SCF.
         if (this->two_level_step || istep > 0)
         {
             this->restart_exx_ = true;
@@ -657,9 +611,7 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
                 << std::defaultfloat << " (s)" << std::endl;
             return false;
         }
-    }   // if(this->info_global.separate_loop)
-    this->restart_exx_ = true;
-    return true;
+    }
 }
 
 template class Exx_LRI_Interface<double, double>;

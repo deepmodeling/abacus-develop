@@ -104,7 +104,8 @@ struct TransferFit
                 const Row tmp=gpu.multiply(n,p,n,g,zv);
                 Row bar=gpu.multiply(p,p,n,zv,tmp,false,true);
                 for (double& v:bar) v*=-weight;
-                const Row grad=fourier_block<true>(cv,cell,0,1,&bar,false,mesh.transfers[q],radial);
+                const bool strain=forces->size()>size_t(3*cell.nat);
+                const Row grad=fourier_block<true>(cv,cell,0,1,&bar,strain,mesh.transfers[q],radial);
                 for (size_t i=0; i<forces->size(); ++i) (*forces)[i]-=grad[i];
             }
         }

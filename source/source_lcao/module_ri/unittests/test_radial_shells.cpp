@@ -1,0 +1,84 @@
+#include "source_lcao/module_ri/streaming/radial_shells.h"
+#include <gtest/gtest.h>
+
+TEST(RadialShells, BraggRadiiUseBohrFromHydrogenThroughLawrencium)
+{
+    for (int z = 1; z <= 103; ++z)
+        EXPECT_GT(rirs::bragg_bohr(ModuleBase::element_name.at(z - 1)), 0.);
+    EXPECT_DOUBLE_EQ(rirs::bragg_bohr("H"), 0.35 / ModuleBase::BOHR_TO_A);
+    EXPECT_DOUBLE_EQ(rirs::bragg_bohr("Si"), 1.10 / ModuleBase::BOHR_TO_A);
+    EXPECT_DOUBLE_EQ(rirs::bragg_bohr("Au"), 1.35 / ModuleBase::BOHR_TO_A);
+    EXPECT_DOUBLE_EQ(rirs::bragg_bohr("Lr"), 1.75 / ModuleBase::BOHR_TO_A);
+    EXPECT_THROW(rirs::bragg_bohr("Rf"), std::invalid_argument);
+    EXPECT_THROW(rirs::bragg_bohr("X"), std::invalid_argument);
+}
+
+TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
+{
+    const int nr = 60;
+    const double extent = 8.;
+    for (const int peak : {974, 1202})
+    {
+        ModuleBase::Lebedev_laikov_grid original(peak);
+        original.generate_grid_points();
+        for (const int mapping : {0, 1})
+        {
+            const rirs::RadialShells shells(nr, peak, mapping, extent, 0.);
+            const std::vector<double> xyz = shells.offsets();
+            ASSERT_EQ(shells.size(), nr * peak);
+            ASSERT_EQ(xyz.size(), 3u * shells.size());
+            for (int j = 0; j < nr; ++j)
+            {
+                const rirs::RadialShell& shell = shells[j];
+                const double v = (j + .5) / nr;
+                const double u = M_PI * (j + .5) / nr;
+                const double radius = mapping ? extent * v * v : .5 * extent * (1 - std::cos(u));
+                const double dr = mapping ? 2 * extent * v / nr : .5 * extent * M_PI * std::sin(u) / nr;
+                ASSERT_EQ(shell.count, peak);
+                EXPECT_DOUBLE_EQ(shell.radius, radius);
+                EXPECT_DOUBLE_EQ(shell.dr, dr);
+                for (int k = 0; k < peak; ++k)
+                {
+                    const ModuleBase::Vector3<double> offset = radius * original.get_grid_coor()[k];
+                    const size_t start = 3 * (j * peak + k);
+                    for (int i = 0; i < 3; ++i) ASSERT_EQ(xyz[start+i], offset[i]);
+                    ASSERT_EQ(shell.rule->get_weight()[k], original.get_weight()[k]);
+                }
+            }
+        }
+    }
+}
+
+TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndTranslatedOffsets)
+{
+    using ModuleBase::Vector3;
+    const Vector3<double> center(1.5, 7.75, -2.);
+    const Vector3<double> shift(2.4, 0.2, 3.);
+    for (const int peak : {974, 1202})
+        for (const std::string element : {"H", "Si", "Ba", "Ti", "O", "Lr"})
+        {
+            const double bragg = rirs::bragg_bohr(element);
+            const rirs::RadialShells shells(60, peak, 0, 10., bragg);
+            const std::vector<double> xyz = shells.offsets();
+            ASSERT_LT(shells.size(), 60 * peak);
+            ASSERT_EQ(xyz.size(), 3u * shells.size());
+            int count = 0;
+            for (int j = 0; j < 60; ++j)
+            {
+                const rirs::RadialShell& shell = shells[j];
+                ASSERT_EQ(shell.first, count);
+                double weight = 0.;
+                for (int k = 0; k < shell.count; ++k)
+                {
+                    const double* q = xyz.data() + 3 * count;
+                    const Vector3<double> d(q[0], q[1], q[2]);
+                    const Vector3<double> moved = center + shift + shell.radius * shell.rule->get_grid_coor()[k];
+                    ASSERT_LT((moved - shift - (center + d)).norm(), 1.e-13);
+                    weight += shell.rule->get_weight()[k];
+                    ++count;
+                }
+                EXPECT_NEAR(weight, 4 * M_PI, 1.e-12);
+            }
+            EXPECT_EQ(count, shells.size());
+        }
+}

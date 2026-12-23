@@ -16,6 +16,11 @@ constexpr int block = 512;
 constexpr int sample_block = 128;
 constexpr int stripe = 2048;
 
+inline bool supports_grid(int n,int p,int ranks)
+{
+    return (ranks==4 || ranks==8) && n>0 && p>0;
+}
+
 inline int local_count(int n, int rank, int ranks)
 {
     const int zero = 0;
@@ -51,11 +56,13 @@ inline void check(int code, const char* operation)
 
 inline void upload(double* device, const double* host, size_t elements)
 {
+    if (!elements) return;
     check(cudaMemcpy(device, host, elements * sizeof(double), cudaMemcpyHostToDevice), "upload");
 }
 
 inline void download(double* host, const double* device, size_t elements)
 {
+    if (!elements) return;
     check(cudaMemcpy(host, device, elements * sizeof(double), cudaMemcpyDeviceToHost), "download");
 }
 
@@ -127,11 +134,14 @@ struct Matrix
         rows = local_count(m, g.ir, g.nr);
         cols = local_count(n, g.ic, g.nc);
         elements = size_t(rows) * cols;
-        storage.reserve(elements);
-        check(cublasMpMatrixDescriptorCreate(m, n, block, block, 0, 0, rows, CUDA_R_64F,
+        // Even an empty owner participates in the distributed operations.
+        const int ld = std::max(1, rows);
+        const size_t capacity = std::max<size_t>(1, elements);
+        storage.reserve(capacity);
+        check(cublasMpMatrixDescriptorCreate(m, n, block, block, 0, 0, ld, CUDA_R_64F,
                                              g.handles.cublasmp_grid, &blas), "BLAS descriptor");
         check(cusolverMpCreateMatrixDesc(&solver, g.handles.cusolvermp_grid, CUDA_R_64F,
-                                         m, n, block, block, 0, 0, rows), "solver descriptor");
+                                         m, n, block, block, 0, 0, ld), "solver descriptor");
     }
     ~Matrix()
     {
@@ -166,7 +176,12 @@ struct Matrix
         const int zero = 0;
         const int ld = numroc_(&m, &sample_block, &grid.rank, &zero, &grid.size);
         const int panel = stripe / grid.nc;
-        Row buffer(size_t(rows) * panel);
+        const size_t capacity = std::max<size_t>(1, size_t(rows) * panel);
+        Row buffer(capacity);
+        const int slab_ld = std::max(1, ld);
+        const int tile_ld = std::max(1, rows);
+        double empty = 0.;
+        if (!ld) sample = &empty;
         int info;
         int from[9];
         int to[9];
@@ -177,9 +192,9 @@ struct Matrix
             const size_t length = size_t(rows) * columns;
             double* slab = sample + size_t(first) * ld;
             double* tile = ptr() + size_t(first / grid.nc) * rows;
-            ScalapackConnector::descinit(from, m, count, sample_block, block, 0, 0, grid.slabs, ld, info);
+            ScalapackConnector::descinit(from, m, count, sample_block, block, 0, 0, grid.slabs, slab_ld, info);
             check(info, "row descriptor");
-            ScalapackConnector::descinit(to, m, count, block, block, 0, 0, grid.cyclic, rows, info);
+            ScalapackConnector::descinit(to, m, count, block, block, 0, 0, grid.cyclic, tile_ld, info);
             check(info, "block descriptor");
             if (to_device)
             {
@@ -198,6 +213,7 @@ struct Matrix
     template<class F>
     void transform(F operation) const
     {
+        if (!elements) return;
         Row panel(size_t(rows) * block);
         for (int j = 0; j < cols; j += block)
         {

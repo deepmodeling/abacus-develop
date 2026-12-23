@@ -61,7 +61,7 @@ inline double adaptive_blocks(Kernel& k, GPU& gpu, const Row& d, Row* gradient, 
 inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* bars)
 {
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-    if (!k.rows.empty()) return adaptive_blocks(k,gpu,d,gradient,bars);
+    if (k.blocked) return adaptive_blocks(k,gpu,d,gradient,bars);
 #endif
     const int rank=k.rank;
     const int m=k.ao.back();

@@ -43,7 +43,7 @@ inline double partition(Point q,const Points& centers)
     {
         dist.push_back((q-c).norm());
         nearest=std::min(nearest,dist.back());
-        if(own>=nearest+2.5) return 0;
+        if(own>=nearest+partition_width) return 0;
     }
     return partition_response<iterations>(dist,nullptr);
 }

@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_BLOCH_EXCHANGE_H
 #define ABACUS_RIRS_BLOCH_EXCHANGE_H
 #include "transfer_fit.h"
+#include "gamma_kernel.h"
 #include "source_lcao/module_ri/ri_2d_comm.h"
 #include <RI/global/Tensor.h>
 
@@ -16,16 +17,19 @@ bool enabled(const Input& input,size_t kernels)
         throw std::invalid_argument("RI-RS requires ABACUS_POLARON=bilateral, RIRS_RAW=II and RIRS_ADAPT");
     if (input.nspin>2 || input.symmetry=="1" || kernels!=1)
         throw std::invalid_argument("RI-RS requires collinear EXX without space-group reduction");
+    // Repeated input terms may have coalesced in the EXX settings map.
+    if (!input.exx_fock_alpha.empty() || input.exx_erfc_alpha.size()!=1 || input.exx_erfc_omega.size()!=1)
+        throw std::invalid_argument("RI-RS requires exactly one Erfc input term");
     return true;
 }
 
-inline bool use_gamma(const K_Vectors& kv,bool real,int nat)
+inline bool use_gamma(const K_Vectors& kv,bool real)
 {
-    require_atoms(nat);
-    const CellIndex period=RI_Util::get_Born_vonKarmen_period(kv);
-    const CellIndex one={1,1,1};
-    const bool distributed=std::getenv("RIRS_DISTRIBUTED");
-    const bool gamma=real && period==one && kv.kvec_d.front().norm()<1.e-12;
+    const CellIndex period=exchange_period(kv);
+    const Point& first=kv.kvec_d.front();
+    const bool gamma=gamma_real(period,first,real);
+    const char* setting=std::getenv("RIRS_DISTRIBUTED");
+    const bool distributed=fit_policy(setting)==FitPolicy::distributed;
     if (!gamma && (distributed || std::getenv("RIRS_MIX_OPERATOR")))
         throw std::invalid_argument("distributed fitting and operator mixing require real Gamma RI-RS");
     return gamma;
@@ -34,7 +38,6 @@ inline bool use_gamma(const K_Vectors& kv,bool real,int nat)
 template<class Input>
 Mesh exchange_mesh(const K_Vectors& kv,const Input& input,bool real)
 {
-    if (input.cal_stress) throw std::invalid_argument("Bloch RI-RS stress is not supported");
     const CellIndex period=exchange_period(kv);
     const Point& first=kv.kvec_d.front();
     const Mesh mesh(period,first);
@@ -48,16 +51,9 @@ Mesh exchange_mesh(const K_Vectors& kv,const Input& input,bool real)
 template<class Settings>
 double screening(const Settings& settings)
 {
-    using Type=Conv_Coulomb_Pot_K::Coulomb_Type;
-    const typename Settings::mapped_type::second_type& terms=settings.begin()->second.second;
-    if (terms.size()!=1 || !terms.count(Type::Erfc) || terms.at(Type::Erfc).size()!=1)
-        throw std::invalid_argument("Bloch RI-RS needs one screened Coulomb kernel");
-    const std::map<std::string,std::string>& param=terms.at(Type::Erfc).front();
-    const std::string& method=param.at("singularity_correction");
-    const double omega=std::stod(param.at("omega"));
-    if (!(omega>0) || method=="spencer" || method=="revised_spencer")
-        throw std::invalid_argument("Bloch RI-RS needs positive omega and an untruncated erfc kernel");
-    return omega;
+    if (settings.size()!=1)
+        throw std::invalid_argument("RI-RS needs one screened Coulomb kernel");
+    return gamma_omega(settings.begin()->second.second);
 }
 
 struct BlochExchange
@@ -81,12 +77,14 @@ struct BlochExchange
     const UnitCell* cell;
     bool differentiated=false;
 
-    template<class CV,class Basis>
+    template<class CV,class Basis,class Input>
     BlochExchange(CV& cv,const UnitCell& lattice,const Basis& basis,int lp,double radius,
-                  MPI_Comm comm,const Mesh& mesh_in,double omega,bool real_density,bool want_force)
-        : mesh(mesh_in), g(lattice,cv,60.), fine(g,mesh,cv.raw_basis(true),real_density), fit(comm),
-          keep_integrals(want_force), cutoff(radius), cell(&lattice)
+                  MPI_Comm comm,const Mesh& mesh_in,double omega,bool real_density,const Input& input,
+                  ReferenceGrid& reference)
+        : mesh(mesh_in), g(lattice,cv,basis), fine(g,mesh,real_density), fit(comm),
+          cutoff(radius), cell(&lattice)
     {
+        keep_integrals=input.cal_force || input.cal_stress;
         const long long before=writes();
         const double tic=barrier(comm);
         fit.radial.omega=omega;
@@ -96,48 +94,12 @@ struct BlochExchange
         const int m=g.ao.back();
         const int n=m*alpha;
         const int p=g.aux.back();
-        int la=0;
-        for (const typename Basis::value_type& t:basis)
-        {
-            const int l=int(t.size())-1;
-            la=std::max(la,l);
-        }
-        Geometry reference=g;
-        // Select on ideal fractional sites once per geometry so nearby
-        // distortions share offsets and only translate the atomic grids.
-        if (std::getenv("RIRS_IDEAL"))
-        {
-            const decltype(lattice.latvec.Inverse()) inverse=lattice.latvec.Inverse();
-            CellIndex sites={4,4,4};
-            if (lattice.nat==5 || lattice.nat==40 || lattice.nat==135)
-            {
-                const Point axes[]={lattice.a1,lattice.a2,lattice.a3};
-                for (int j=0; j<3; ++j)
-                {
-                    const int copies=std::lround(axes[j].norm()*lattice.lat0/7.55);
-                    sites[j]=2*std::max(1,copies);
-                }
-            }
-            for (Point& pt:reference.centers)
-            {
-                Point fractional=(pt/lattice.lat0)*inverse;
-                fractional=ideal_site(fractional,sites);
-                pt=lattice.lat0*(fractional*lattice.latvec);
-            }
-        }
+        points=reference.sample(g,basis,alpha,lp,cutoff,fit.rank,fit.size,comm);
+        fit.radial.sphere.reference=reference.lattice;
+        const typename std::decay<decltype(cv.raw_basis(false))>::type& aux=cv.raw_basis(false);
+        fit.radial.sphere.radius=reciprocal_cutoff(aux,omega);
+        if (!fit.rank) std::printf("RIRS_BLOCH,omega=%.12g,Gmax=%.12g\n",omega,fit.radial.sphere.radius);
         Matrix x(size_t(n)*m*mesh.count);
-        points.resize(n);
-        for (int a=fit.rank; a<lattice.nat; a+=fit.size)
-        {
-            const Image origin={a,{0,0,0}};
-            const size_t center=std::find(g.images.begin(),g.images.end(),origin)-g.images.begin();
-            const Points samples=reference.grid(a,alpha,la,lp,cutoff,basis);
-            const int first=alpha*g.ao[a];
-            for (size_t i=0; i<samples.size(); ++i)
-                points[first+i]=g.centers[center]+(samples[i]-reference.centers[center]);
-        }
-        const int coordinates=3*n;
-        Parallel_Common::reduce_data(reinterpret_cast<double*>(points.data()),coordinates,comm);
         sample(basis,x,nullptr);
         Parallel_Common::reduce_data(x.data(),x.size(),comm);
         GPU gpu;
@@ -163,6 +125,8 @@ struct BlochExchange
         const int m=g.ao.back();
         const int nat=g.type.size();
         for (int a=fit.rank; a<nat; a+=fit.size)
+        {
+            const Point center=cell->lat0*cell->atoms[g.type[a]].tau[cell->iat2ia[a]];
             for (size_t j=0; j<g.images.size(); ++j)
             {
                 const int b=g.images[j].first;
@@ -189,8 +153,14 @@ struct BlochExchange
                         for (int l=0; l<width; ++l) row[l*n]+=phase*values[l];
                     }
                 }
-                if (forces) add_image_force(*forces,nat,a,b,g.centers[j],grad);
+                if (forces)
+                {
+                    // The Cartesian offset follows a. Even b == a can have a nonzero translation.
+                    const Point separation=g.centers[j]-center;
+                    add_image_force(*forces,nat,a,b,separation,grad);
+                }
             }
+        }
     }
 
     template<class CV,class Basis>
@@ -322,20 +292,28 @@ struct BlochExchange
     }
 
     template<class CV,class Basis,class Ex>
-    void differentiate(CV& cv,const Basis& basis,Ex& ex)
+    void differentiate(CV& cv,const Basis& basis,bool strain,Ex& ex)
     {
         if (differentiated) return;
         const double tic=barrier(fit.comm);
         const long long before=writes();
         const int nat=g.type.size();
-        Row forces(3*nat);
+        const int nf=3*nat;
+        const int entries=nf+(strain?9:0);
+        Row forces(entries);
         GPU gpu;
         Matrix unused;
         for (SpinState& state:states) exchange(gpu,cv,basis,state,unused,&forces);
         Parallel_Common::reduce_data(forces.data(),forces.size(),fit.comm);
         const double factor=states.size()==1?-2.:-1.;
         ex.force_exx.create(nat,3);
-        for (size_t i=0; i<forces.size(); ++i) ex.force_exx.c[i]=factor*forces[i];
+        for (int i=0; i<nf; ++i) ex.force_exx.c[i]=factor*forces[i];
+        if (strain)
+        {
+            double* raw=forces.data()+nf;
+            const double scale=factor/cell->omega;
+            exchange_stress(ex,raw,scale,fit.rank);
+        }
         differentiated=true;
         const double elapsed=barrier(fit.comm)-tic;
         report("force",elapsed,before);
@@ -361,6 +339,25 @@ occupied_density(const BlochExchange& ex,const UnitCell& cell,const K_Vectors& k
     full=kv;
     for (int j=0; j<3; ++j) full.nmp[j]=ex.mesh.period[j];
     return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,full,matrices,distribution,nspin,false);
+}
+template<class CV,class Basis,class Input>
+std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& basis,int lp,double cutoff,
+                                      MPI_Comm comm,const K_Vectors& kv,double omega,const Input& input,
+                                      bool real,std::shared_ptr<Kernel>& previous)
+{
+    std::shared_ptr<Kernel> kernel=std::make_shared<Kernel>(input.cal_stress,cell);
+    if (previous && previous->cell==&cell) kernel->reference=std::move(previous->reference);
+    previous.reset();
+    kernel->radial.omega=omega;
+    if (use_gamma(kv,real))
+        prepare(cv,cell,basis,lp,cutoff,comm,*kernel);
+    else
+    {
+        const Mesh mesh=exchange_mesh(kv,input,real);
+        kernel->bloch=std::make_shared<BlochExchange>(cv,cell,basis,lp,cutoff,comm,mesh,omega,
+                                                       real,input,kernel->reference);
+    }
+    return kernel;
 }
 }
 #endif

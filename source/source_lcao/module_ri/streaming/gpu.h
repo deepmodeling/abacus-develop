@@ -32,6 +32,7 @@ struct Buffer
     }
     void load(const Row& x)
     {
+        if (x.empty()) return;
         reserve(x.size());
         if (cudaMemcpy(data,x.data(),x.size()*sizeof(double),cudaMemcpyHostToDevice)!=cudaSuccess)
             throw std::runtime_error("RI-RS GPU upload failed");
@@ -132,6 +133,7 @@ class GPU
     {
         if (left.size()!=size_t(m)*k || right.size()!=size_t(n)*k)
             throw std::invalid_argument("RI-RS GEMM shape");
+        if (!m || !n || !k) return Row(size_t(m)*n);
         a.load(left);
         b.load(right);
         Row out(size_t(m)*n);

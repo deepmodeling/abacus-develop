@@ -35,6 +35,7 @@ struct SiteSamples
 
 struct Sublattice
 {
+    int type=0;
     std::vector<double> origin;
     std::vector<SiteSamples> sites;
     std::vector<int> kept;
@@ -65,10 +66,30 @@ struct TranslationGrid
     std::vector<double> inverse;
     TranslationBasis ao;
     TranslationBasis aux;
-    std::vector<double> offsets;
+    std::vector<std::vector<double>> offsets;
     std::vector<Sublattice> sublattices;
     std::vector<int> family;
     std::vector<int> cell;
+};
+
+// The descriptor tile is reused for each basis. Its two image adjoints
+// coexist until the end of the current family, before folding the moments.
+struct ImageWorkspace
+{
+    size_t descriptors = 0;
+    size_t gradients = 0;
+
+    ImageWorkspace(const TranslationGrid& grid, bool strain)
+    {
+        descriptors = std::max(grid.ao.defect_images.size(), grid.aux.defect_images.size());
+        for (size_t k = 0; k < grid.sublattices.size(); ++k)
+        {
+            const size_t ao = grid.ao.images[k].size();
+            const size_t aux = grid.aux.images[k].size();
+            descriptors = std::max({descriptors, ao, aux});
+            if (strain) gradients = std::max(gradients, 3 * (ao / 7 + aux / 7));
+        }
+    }
 };
 }
 #endif

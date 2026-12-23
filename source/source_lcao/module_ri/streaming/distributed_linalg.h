@@ -122,6 +122,7 @@ inline size_t upper_elements(const Matrix& v)
 inline void load_whitening(Matrix& t, const Row& packed)
 {
     if (packed.size() != upper_elements(t)) throw std::invalid_argument("whitening shape");
+    if (!t.elements) return;
     Row buffer(size_t(t.rows) * block);
     size_t pos = 0;
     for (int first = 0; first < t.cols; first += block)
@@ -131,7 +132,7 @@ inline void load_whitening(Matrix& t, const Row& packed)
         {
             const int height = local_count(t.col(first + j) + 1, t.grid.ir, t.grid.nr);
             double* dst = buffer.data() + size_t(j) * t.rows;
-            std::copy_n(packed.data() + pos, height, dst);
+            if (height) std::copy_n(packed.data() + pos, height, dst);
             std::fill(dst + height, dst + t.rows, 0.);
             pos += height;
         }
@@ -176,7 +177,7 @@ inline void whiten(Matrix& v, Row& local)
     {
         const int count = std::min(width, v.n - first);
         const int cols = local_count(count, v.grid.ic, v.grid.nc);
-        for (int offset = 0; offset < cols; offset += block)
+        for (int offset = 0; t.rows && offset < cols; offset += block)
         {
             const int length = std::min(block, cols - offset);
             std::fill_n(buffer.data(), size_t(length) * t.rows, 0.);
@@ -198,14 +199,14 @@ inline void whiten(Matrix& v, Row& local)
                            t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, w.device.data, w.wd,
                            w.host.data(), w.wh), "metric TRSM");
         v.grid.sync();
-        for (int offset = 0; offset < cols; offset += block)
+        for (int offset = 0; t.rows && offset < cols; offset += block)
         {
             const int length = std::min(block, cols - offset);
             download(buffer.data(), t.ptr() + size_t(offset) * t.rows, size_t(length) * t.rows);
             for (int j = 0; j < length; ++j)
             {
                 const int height = local_count(first + t.col(offset + j) + 1, t.grid.ir, t.grid.nr);
-                std::copy_n(buffer.data() + size_t(j) * t.rows, height, local.data() + pos);
+                if (height) std::copy_n(buffer.data() + size_t(j) * t.rows, height, local.data() + pos);
                 pos += height;
             }
         }
@@ -236,7 +237,8 @@ inline void solve(const Matrix& a, Matrix& b, const Row& scale)
                                      b.ptr(), 1, 1, b.solver, CUDA_R_64F, &w.wd, &w.wh), "full POTRS size");
     const size_t full_bytes = w.wd;
     const bool full = full_bytes <= (size_t(1) << 30) && !std::getenv("RIRS_STRIPE_SOLVE");
-    const int width = full ? b.n : stripe;
+    int width = full ? b.n : std::min(b.n, stripe);
+    Parallel_Reduce::reduce_min(width);
     const double start = grid_seconds();
     for (int j = 0; j < b.n; j += width)
     {

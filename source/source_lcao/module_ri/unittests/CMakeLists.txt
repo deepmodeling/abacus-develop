@@ -5,6 +5,16 @@ addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
+  addtest(TARGET rirs_fit_policy SOURCES test_fit_policy.cpp)
+  addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
+  addtest(TARGET rirs_gamma_kernel SOURCES test_gamma_kernel.cpp)
+  foreach(component IN ITEMS reciprocal support gamma_waves sample
+                             radial_shells)
+    addtest(
+      TARGET rirs_${component}
+      LIBS base parameter device
+      SOURCES test_${component}.cpp)
+  endforeach()
   addtest(TARGET rirs_grid SOURCES test_grid.cpp
                                    ../../../source_base/math_lebedev_laikov.cpp)
   addtest(TARGET rirs_becke SOURCES test_becke_response.cpp)
@@ -14,6 +24,11 @@ if(ENABLE_LCAO)
   endforeach()
 
   if(TARGET rirs_quadrature)
+    addtest(
+      TARGET rirs_translation_data
+      LIBS CUDA::cudart
+      SOURCES test_translation_data.cpp
+      KEEP_FEATURE_DEFINITIONS __CUDA)
     addtest(
       TARGET rirs_gpu
       LIBS CUDA::cudart CUDA::cublas CUDA::cusolver
@@ -47,16 +62,21 @@ if(ENABLE_LCAO)
   # interface target instead.
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
-  addtest(TARGET MODULE_RI_exx_spin_pair LIBS module_ri_libri_usage
-          SOURCES test_exx_spin_pair.cpp)
-  addtest(TARGET MODULE_RI_exx_distribution
-          LIBS base parameter device module_ri_libri_usage
-          SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
-                  ../../../source_base/test/mpi_test_main.cpp)
+  addtest(
+    TARGET MODULE_RI_exx_spin_pair
+    LIBS module_ri_libri_usage
+    SOURCES test_exx_spin_pair.cpp)
+  addtest(
+    TARGET MODULE_RI_exx_distribution
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
+            ../../../source_base/test/mpi_test_main.cpp)
   if(MPIEXEC_EXECUTABLE)
-    add_test(NAME MODULE_RI_exx_distribution_mpi
-             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4
-                     ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
+    add_test(
+      NAME MODULE_RI_exx_distribution_mpi
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
     set_tests_properties(MODULE_RI_exx_distribution_mpi PROPERTIES PROCESSORS 4)
   endif()
   addtest(
@@ -70,9 +90,9 @@ if(ENABLE_LCAO)
   target_link_options(MODULE_RI_lri_cv PRIVATE -Wl,--gc-sections)
   addtest(
     TARGET MODULE_RI_exx_workspace
-    LIBS base parameter device module_ri_libri_usage ${math_libs}
-    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp ../lri_cv.cpp
-            ../../../source_basis/module_ao/orb_atomic_lm.cpp)
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp
+            ../lri_cv.cpp ../../../source_basis/module_ao/orb_atomic_lm.cpp)
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out
   # of this focused geometry-sharing test.
   target_compile_options(MODULE_RI_exx_workspace PRIVATE -ffunction-sections
@@ -151,7 +171,7 @@ abacus_copy_test_files(support)
 
 addtest(
   TARGET MODULE_RI_invmat_ri
-  LIBS parameter base device ${math_libs}
+  LIBS parameter base device
   SOURCES test_invmat_ri.cpp ../invmat_ri.cpp ../lri_cv_tools.cpp
           ../abfs_construct_pca.cpp
           ../../../source_basis/module_ao/orb_atomic_lm.cpp)

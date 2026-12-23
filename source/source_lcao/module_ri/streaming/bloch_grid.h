@@ -76,8 +76,7 @@ struct ImageGrid
     Samples samples;
     int components;
 
-    template<class Aux>
-    ImageGrid(const Geometry& g,const Mesh& mesh,const Aux& aux,bool real_density) : orbitals(g)
+    ImageGrid(const Geometry& g,const Mesh& mesh,bool real_density) : orbitals(g)
     {
         components=mesh.components(real_density);
         const int nat=g.type.size();
@@ -99,8 +98,8 @@ struct ImageGrid
             }
             const CellIndex& t=g.images[j].second;
             const int type=g.type[g.images[j].first];
-            const double reach=10.+aux[type][0][0].getRcut();
-            if (distance>=25. && distance>=reach) continue;
+            const double reach=g.grid_radius+g.aux_radius[type];
+            if (distance>=g.partition_radius && distance>=reach) continue;
             const Complex phase=Mesh::phase(mesh.origin,t);
             size_t block=0;
             while (block<shifts.size() && (mesh.index(t)!=mesh.index(shifts[block])
@@ -150,7 +149,10 @@ struct ImageGrid
         const int local_rank=rank/groups;
         const int local_size=1+(size-1-group)/groups;
         Matrix out(forces?0:size_t(n)*width*mesh.count);
-        Row response(3*orbitals.type.size());
+        const size_t image_dofs=3*orbitals.type.size();
+        const size_t strain_dofs=forces?forces->size()-3*nat:0;
+        const size_t entries=image_dofs+strain_dofs;
+        Row response(entries);
         Row* gradient=forces?&response:nullptr;
         const size_t input_width=bar?mw+pw:mw;
         RealTranslations device;
@@ -211,8 +213,7 @@ struct ImageGrid
             }
         }
         if (!forces && device.bytes) device.download(out);
-        if (forces)
-            for (size_t i=0; i<response.size(); ++i) (*forces)[i%(3*nat)]+=response[i];
+        if (forces) fold_image_response(response,image_dofs,nat,*forces);
         return out;
     }
 };
