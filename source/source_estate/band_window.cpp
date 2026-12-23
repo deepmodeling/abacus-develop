@@ -111,10 +111,10 @@ std::pair<int, int> analyze_band_window(const std::vector<double>& records,
         ModuleBase::WARNING_QUIT("analyze_band_window", "inconsistent band-window record size");
     }
 
-    const double empty_occupation_tolerance = 1.0e-4;
-    const double partial_occupation_threshold = 1.0e-3;
-    const double full_occupation_threshold = 0.99;
-    const double degeneracy_tolerance = std::max(1.0e-4 / ModuleBase::Ry_to_eV, 0.1 * smearing_sigma);
+    const double empty_occ_thr = 1.0e-4;
+    const double partial_occ_thr = 1.0e-3;
+    const double full_occ_thr = 0.99;
+    const double degeneracy_thr = std::max(1.0e-4 / ModuleBase::Ry_to_eV, 0.1 * smearing_sigma);
     int warning_count = 0;
     int info_count = 0;
     std::vector<bool> filled(nkstot, false);
@@ -138,19 +138,19 @@ std::pair<int, int> analyze_band_window(const std::vector<double>& records,
         const std::size_t top_occupation = top_energy + nbands;
         // K_Vectors::wk already includes the spin-degeneracy normalization.
         const double normalized_occupation = records[top_occupation] / weight;
-        if (normalized_occupation <= empty_occupation_tolerance)
+        if (normalized_occupation <= empty_occ_thr)
         {
             continue;
         }
 
-        const bool partial = normalized_occupation < full_occupation_threshold;
-        const bool warn = !converged || (normalized_occupation > partial_occupation_threshold && partial);
+        const bool partial = normalized_occupation < full_occ_thr;
+        const bool warn = !converged || (normalized_occupation > partial_occ_thr && partial);
         int first_band = nbands - 1;
         while (first_band > 0)
         {
             const std::size_t current_energy = record_start + record_metadata_size + first_band;
             const double splitting = std::abs(records[current_energy - 1] - records[current_energy]);
-            if (splitting > degeneracy_tolerance)
+            if (splitting > degeneracy_thr)
             {
                 break;
             }
