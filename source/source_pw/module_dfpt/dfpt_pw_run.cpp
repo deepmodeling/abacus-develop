@@ -26,11 +26,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     }
     if (wired())
     {
-        const ResponseResult projector = build_occ_kq(q_idx);
-        if (!projector.ok)
-        {
-            return projector;
-        }
+        proj_gamma_occ(q_idx);
     }
     if (q_idx != 0 || !data_.get_compute_q0() || !wired())
     {
@@ -403,25 +399,25 @@ void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
     phon_.audit_asr("loto", q_idx, data_);
 }
 
-DFPT_PW::ResponseResult DFPT_PW::Impl::run_q(int q_idx, const QResponsePlan *kq_orbits)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponsePlan *kq_orbits)
 {
-    // A finite-q plan supplies both legs, including the occupied projector.
-    ResponseResult result = kq_orbits == nullptr ? run_q0_pre(q_idx) : ResponseResult::success();
+    // Explicit lists enter with both states prepared but no symmetry orbits.
+    ResponseResult disp_status = ResponseResult::success();
     const int nirr = data_.get_nirr(q_idx);
-    for (int irrep = 0; result.ok && irrep < nirr; ++irrep)
+    for (int irrep = 0; disp_status.ok && irrep < nirr; ++irrep)
     {
         data_.set_converged(q_idx, irrep, false);
         data_.set_current_iter(q_idx, irrep, 0);
-        result = run_displacement_irrep_pass(q_idx, irrep, kq_orbits);
+        disp_status = run_displacement_irrep_pass(q_idx, irrep, kq_orbits);
         data_.set_current_iter(q_idx, irrep, 1);
     }
-    if (result.ok && wired())
+    if (disp_status.ok && wired())
     {
-        result = require_q_converged(q_idx);
+        disp_status = require_q_converged(q_idx);
     }
-    if (!result.ok)
+    if (!disp_status.ok)
     {
-        return result;
+        return disp_status;
     }
     run_q0_post(q_idx);
     run_assemble(q_idx, kq_orbits);
@@ -435,13 +431,28 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        const ModuleBase::Vector3<double> q = pimpl_->data_.get_qvec(q_idx);
-        const bool rebuild = pimpl_->wired() && q.norm2() >= 1e-20 && ModuleSymmetry::Symmetry::symm_flag != -1;
-        const ResponseResult result = rebuild ? pimpl_->run_non_gamma(q_idx) : pimpl_->run_q(q_idx, nullptr);
-        if (!result.ok)
+        constexpr double gamma_tol2 = 1.0e-20; // squared fractional q
+        const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
+        const bool has_pw_bases = pimpl_->wired();
+        const bool use_finite_q = has_pw_bases && q_frac.norm2() >= gamma_tol2;
+        ResponseResult q_status = ResponseResult::success();
+        if (use_finite_q)
+        {
+            q_status = pimpl_->run_non_gamma(q_idx);
+        }
+        else
+        {
+            q_status = pimpl_->run_q0_pre(q_idx);
+            if (q_status.ok)
+            {
+                const QResponsePlan *const no_kq_orbits = nullptr;
+                q_status = pimpl_->run_prepared_q(q_idx, no_kq_orbits);
+            }
+        }
+        if (!q_status.ok)
         {
             pimpl_->data_.discard_responses();
-            return result;
+            return q_status;
         }
     }
     return ResponseResult::success();
