@@ -9,6 +9,11 @@
 #include "source_lcao/module_ri/ri_2d_comm.h"
 
 #include <memory>
+#ifdef __CUDA
+#include <cstdlib>
+#include <type_traits>
+#include "source_lcao/module_ri/streaming/bloch.h"
+#endif
 
 namespace hamilt
 {
@@ -153,6 +158,11 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
 {
     this->exd = exd_in;
     this->exc = exc_in;
+#ifdef __CUDA
+    if (!std::is_same<TK,double>::value && std::getenv("ABACUS_POLARON")
+        && rirs::direct_exchange(kv_in,exx_info.info_ri.real_number))
+        this->add_hexx_type = Add_Hexx_Type::k;
+#endif
     const_cast<int&>(this->istep) = istep_in;
     this->restart = restart_in;
     ModuleBase::TITLE("OperatorEXX", "OperatorEXX");
@@ -326,51 +336,38 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
         }
 
         if (this->restart)
-        { ///  Now only Hexx depends on DM, so we can directly read Hexx to reduce the computational cost.
-            /// If other operators depends on DM, we can also read DM and then calculate the operators to save the
-            /// memory to store operator terms.
-
-            if (this->add_hexx_type == Add_Hexx_Type::R)
+        {
+            // Both real-space and direct k-space assembly consume the saved R blocks.
+            const std::string restart_HR_dir = PARAM.globalv.global_readin_dir;
+            int all_exist = 1;
+            for (int is = 0; is < PARAM.inp.nspin; ++is)
             {
-                // read in Hexx(R) from the directory specified by read_file_dir.
-                // Only the CSR format (with E_exx embedded in the header) is supported.
-                const std::string restart_HR_dir = PARAM.globalv.global_readin_dir;
-                int all_exist = 1;
-                for (int is = 0; is < PARAM.inp.nspin; ++is)
+                std::ifstream ifs(restart_HR_dir + ModuleIO::exx_csr_filename(is, false, -1));
+                if (!ifs)
                 {
-                    std::ifstream ifs(restart_HR_dir + ModuleIO::exx_csr_filename(is, false, -1));
-                    if (!ifs)
-                    {
-                        all_exist = 0;
-                        break;
-                    }
+                    all_exist = 0;
+                    break;
                 }
-                // Add MPI communication to synchronize all_exist across processes
+            }
+            // Add MPI communication to synchronize all_exist across processes
 #ifdef __MPI
-                Parallel_Reduce::reduce_min(all_exist);
+            Parallel_Reduce::reduce_min(all_exist);
 #endif
-                if (!all_exist)
-                {
-                    ModuleBase::WARNING_QUIT("OperatorEXX",
-                        "init_exx = file but hrs{is}_exx.csr is missing under " + restart_HR_dir);
-                }
-                double eexx_read = 0.0;
-                if (exx_info_ptr->info_ri.real_number)
-                {
-                    ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
-                    if (this->exd != nullptr)
-                    {
-                        this->exd->set_hexx_loaded(eexx_read);
-                    }
-                }
-                else
-                {
-                    ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
-                    if (this->exc != nullptr)
-                    {
-                        this->exc->set_hexx_loaded(eexx_read);
-                    }
-                }
+            if (!all_exist)
+            {
+                ModuleBase::WARNING_QUIT("OperatorEXX",
+                    "init_exx = file but hrs{is}_exx.csr is missing under " + restart_HR_dir);
+            }
+            double eexx_read = 0.0;
+            if (exx_info_ptr->info_ri.real_number)
+            {
+                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
+                if (this->exd != nullptr) this->exd->set_hexx_loaded(eexx_read);
+            }
+            else
+            {
+                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
+                if (this->exc != nullptr) this->exc->set_hexx_loaded(eexx_read);
             }
         }
     }
@@ -413,12 +410,7 @@ void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHR()
             return; // In the non-EXX loop, skip adding EXX contribution
         }
     }
-    // 3. For subsequent ionic steps (istep > 0), add EXX normally
-
-    if (this->add_hexx_type == Add_Hexx_Type::k)
-    {
-        return;
-    }
+    if (this->add_hexx_type == Add_Hexx_Type::k) return;
 
     if (XC_Functional::get_func_type() == 4 || XC_Functional::get_func_type() == 5)
     {
@@ -493,15 +485,8 @@ void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHR()
 template <typename TK, typename TR>
 void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHk(int ik)
 {
-    ModuleBase::TITLE("OperatorEXX", "constributeHk");
-
-    // The main LCAO path stores EXX in H(R) and lets the final base operator
-    // fold H(R) into H(k). Keep this override only for one-shot k-space EXX
-    // operators used by write_Vxc and RDMFT.
-    if (this->add_hexx_type == Add_Hexx_Type::R)
-    {
-        return;
-    }
+    if (this->add_hexx_type == Add_Hexx_Type::R) return;
+    ModuleBase::TITLE("OperatorEXX", "contributeHk");
 
     if (XC_Functional::get_func_type() == 4 || XC_Functional::get_func_type() == 5)
     {

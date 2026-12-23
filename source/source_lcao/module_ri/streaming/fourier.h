@@ -5,18 +5,102 @@
 #include <type_traits>
 #include "source_base/math_sphbes.h"
 #include "source_base/ylm.h"
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+#include "fourier_blocks.h"
+#endif
 namespace rirs
 {
-template<class CV,class Cell>
-Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain)
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+template<class CV, class Cell>
+Row distributed_fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint)
+{
+    const Geometry g(cell,cv,60.);
+    const decltype(cell.latvec)& lattice=cell.latvec;
+    if (lattice.e12 || lattice.e13 || lattice.e21 || lattice.e23 || lattice.e31 || lattice.e32)
+        throw std::invalid_argument("distributed Gamma requires orthogonal supercells");
+    // Express all three reciprocal axes in units of the common step.
+    // For 4 x 5 x 5 BTO, (5i,4j,4k) shares exactly the original cutoff.
+    int sx = 1;
+    int sy = 1;
+    int sz = 1;
+    if (lattice.e11 != lattice.e22 || lattice.e11 != lattice.e33)
+    {
+        if (lattice.e11 != 4 || lattice.e22 != 5 || lattice.e33 != 5)
+            throw std::invalid_argument("expected cubic or 4 x 5 x 5 BTO");
+        sx = 5;
+        sy = 4;
+        sz = 4;
+    }
+    const double side=lattice.e11*cell.lat0*sx;
+    const double step=2*M_PI/side;
+    const double omega=.11;
+    typedef typename std::decay<decltype(cv.raw_basis(false))>::type AuxBasis;
+    const AuxBasis& basis=cv.raw_basis(false);
+    Points centers;
+    for (int a=0;a<cell.nat;++a)
+        centers.push_back(cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]]);
+    const int limit=int(std::ceil(68*side/15.1-1e-10));
+    std::vector<Row> radial(limit*limit+1);
+    std::vector<unsigned char> present(radial.size());
+    int owned = 0;
+    std::vector<int> index;
+    Points dirs;
+    for(int i=0;i<=limit;i+=sx)
+        for(int j=-(limit/sy)*sy;j<=limit;j+=sy)
+            for(int k=-(limit/sz)*sz;k<=limit;k+=sz)
+            {
+                int s=i*i+j*j+k*k;
+                if(s>limit*limit || (!i && (j<0 || (!j && k<0)))) continue;
+                dirs.emplace_back(i,j,k);
+                index.push_back(s);
+                present[s] = 1;
+            }
+    for (unsigned char& in_sphere : present)
+        if (in_sphere) in_sphere = 1 + (owned++ % size);
+    #pragma omp parallel for schedule(dynamic)
+    for(int s=0;s<=limit*limit;++s)
+    {
+        if (!present[s] || present[s] != rank + 1) continue;
+        for(const typename AuxBasis::value_type& type:basis)
+            for(int l=0;l<int(type.size());++l)
+                for(const typename AuxBasis::value_type::value_type::value_type& f:type[l])
+                {
+                    double sum=0;
+                    for(int j=0;j<f.getNr();++j)
+                    {
+                        double r=f.getRadial(j);
+                        int weight=(j==0 || j==f.getNr()-1)?1:(j%2?4:2);
+                        sum+=weight*f.getRab(j)*r*r*f.getPsi(j)*
+                             ModuleBase::Sphbes::sphbesj(l,step*std::sqrt(s)*r);
+                    }
+                    radial[s].push_back(4*M_PI*sum/3);
+                }
+    }
+    for (unsigned char& owner : present)
+        if (owner) owner = 1;
+    distributed::share_radial(radial, present);
+    return distributed::fourier_blocks(basis, g, centers, dirs, index, radial, step, omega,
+                                        cell.omega, rank, size, adjoint, sx, sy, sz);
+}
+#endif
+struct RadialTable
+{
+    double omega=.11;
+    std::vector<Row> samples;
+};
+
+template<bool shifted, class CV,class Cell>
+Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain,
+                  const Point& transfer, RadialTable& table)
 {
     GPU gpu;
     Geometry g(cell,cv,60);
-    const int p=g.aux.back();
+    const int width=g.aux.back();
+    const int p=shifted?2*width:width;
     const int nf=3*cell.nat;
     Row gradient(nf+(strain?9:0));
     const decltype(cell.latvec.Inverse()) dual=cell.latvec.Inverse().Transpose();
-    const double omega=.11;
+    const double omega=table.omega;
     const double range=1/(4*omega*omega);
     ModuleBase::Ylm::set_coefficients();
     typedef typename std::decay<decltype(cv.raw_basis(false))>::type AuxBasis;
@@ -31,23 +115,31 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
     }
     // Freeze the integer sphere during strain. The undeformed BTO40
     // and BTO135 cells use radii 68 and 102, respectively.
-    const int limit=int(std::lround(34*std::cbrt(cell.nat/5.)));
+    const double radius=34*2*M_PI/7.55;
+    const double extent=std::max({cell.a1.norm(),cell.a2.norm(),cell.a3.norm()});
+    const int limit=shifted?int(std::ceil(radius*extent*cell.lat0/(2*M_PI)+0.5)):
+                            int(std::lround(34*std::cbrt(cell.nat/5.)));
     constexpr double spacing=.003;
     double qmax=0;
     Points dirs;
-    for(int i=0;i<=limit;++i)
+    const int begin=shifted?-limit:0;
+    for(int i=begin;i<=limit;++i)
         for(int j=-limit;j<=limit;++j)
             for(int k=-limit;k<=limit;++k)
             {
                 int s=i*i+j*j+k*k;
-                if(s>limit*limit || (!i && (j<0 || (!j && k<0)))) continue;
-                const Point q=(Point(i,j,k)*dual)*(2*M_PI/cell.lat0);
+                if(!shifted && (s>limit*limit || (!i && (j<0 || (!j && k<0))))) continue;
+                const Point q=((Point(i,j,k)+transfer)*dual)*(2*M_PI/cell.lat0);
+                if(shifted && q.norm()>radius) continue;
                 dirs.push_back(q);
                 qmax=std::max(qmax,q.norm());
             }
-    std::vector<Row> radial(int(qmax/spacing)+3);
+    std::vector<Row>& radial=table.samples;
+    const int previous=radial.size();
+    const int bins=int(qmax/spacing)+3;
+    if(bins>previous) radial.resize(bins);
     #pragma omp parallel for schedule(dynamic)
-    for(int s=0;s<int(radial.size());++s)
+    for(int s=previous;s<bins;++s)
     {
         for(const typename AuxBasis::value_type& type:basis)
             for(int l=0;l<int(type.size());++l)
@@ -87,7 +179,8 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
             double y[121];
             double gy[363];
             ModuleBase::Ylm::grad_rl_sph_harm(lmax,unit.x,unit.y,unit.z,y,gy);
-            const double scale=std::sqrt((norm?2.:1.)/cell.omega);
+            const double multiplicity=(!shifted && norm)?2.:1.;
+            const double scale=std::sqrt(multiplicity/cell.omega);
             const int bin=int(norm/spacing);
             const double v=norm/spacing-bin;
             const Row& lo=radial[bin];
@@ -125,6 +218,13 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
                                 const double z=u*y[lm];
                                 chi[pos]=z*c;
                                 chi[pos+p]=z*sn;
+                                // Rows of [Re chi, Im chi; -Im chi, Re chi] generate
+                                // the real representation of conj(chi_i) chi_j.
+                                if(shifted)
+                                {
+                                    chi[pos+width]=-chi[pos+p];
+                                    chi[pos+p+width]=chi[pos];
+                                }
                                 if(strain && norm)
                                 {
                                     const Point dy(gy[3*lm],gy[3*lm+1],gy[3*lm+2]);
@@ -165,6 +265,11 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
                     {
                         int j=i+2*p*k;
                         phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
+                        if(shifted)
+                        {
+                            j+=width;
+                            phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
+                        }
                     }
                     change+=2*phase*dirs[start+k];
                 }
@@ -203,6 +308,14 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
     if(adjoint) return gradient;
     if(!first) gpu.download(V);
     return V;
+}
+
+template<class CV,class Cell>
+Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain)
+{
+    RadialTable table;
+    const Point gamma;
+    return fourier_block<false>(cv,cell,rank,size,adjoint,strain,gamma,table);
 }
 }
 #endif

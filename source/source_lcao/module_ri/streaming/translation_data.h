@@ -1,0 +1,74 @@
+#ifndef RIRS_TRANSLATION_DATA_H
+#define RIRS_TRANSLATION_DATA_H
+
+#include <vector>
+#include <cstdio>
+#include <algorithm>
+#include <stdexcept>
+#include <cuda_runtime.h>
+
+namespace rirs
+{
+// Query after the caller's matrices and this pass's inputs are resident.
+// A retained reciprocal adjoint is already absent from the free count.
+inline int sampling_tile_points(size_t fixed,size_t per_point,int maximum)
+{
+    size_t free_bytes=0;
+    size_t total_bytes=0;
+    if(cudaMemGetInfo(&free_bytes,&total_bytes)!=cudaSuccess)
+        throw std::runtime_error("sampling memory query");
+    const size_t margin=std::min(total_bytes/16,size_t(512)<<20);
+    const size_t budget=free_bytes>margin ? (free_bytes-margin)/sizeof(double) : 0;
+    if(budget<fixed+per_point) throw std::bad_alloc();
+    const int points=std::min<size_t>(maximum,(budget-fixed)/per_point);
+    const int tile=points>=64 ? (points/64)*64 : points;
+    std::printf("POINT_MEMORY,%d,%zu,%zu,%zu,%zu,%d\n", maximum, free_bytes, fixed, per_point, margin, tile);
+    return tile;
+}
+
+struct SiteSamples
+{
+    int atom=-1;
+    std::vector<double> center;
+    std::vector<double> weights;
+};
+
+struct Sublattice
+{
+    std::vector<double> origin;
+    std::vector<SiteSamples> sites;
+    std::vector<int> kept;
+};
+
+struct TranslationBasis
+{
+    int channels=0;
+    std::vector<int> first;
+    std::vector<int> image_atoms;
+    std::vector<double> index;
+    std::vector<double> defects;
+    std::vector<double> defect_images;
+    std::vector<std::vector<double>> images;
+};
+
+struct TranslationGrid
+{
+    int cells=0;
+    int self_conjugate=0;
+    int nx=0;
+    int ny=0;
+    int nz=0;
+    double lx=0;
+    double ly=0;
+    double lz=0;
+    std::vector<double> transform;
+    std::vector<double> inverse;
+    TranslationBasis ao;
+    TranslationBasis aux;
+    std::vector<double> offsets;
+    std::vector<Sublattice> sublattices;
+    std::vector<int> family;
+    std::vector<int> cell;
+};
+}
+#endif

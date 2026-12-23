@@ -5,7 +5,10 @@
 #include <vector>
 
 namespace rirs {
-inline double compact_partition(const std::vector<double>& r, std::vector<double>* grad=nullptr)
+// Two compositions retain a C3 cutoff and a less steep angular transition
+// than the three-composition Gamma switch, at the same compact support.
+template<int iterations>
+inline double partition_response(const std::vector<double>& r, std::vector<double>* grad)
 {
     const double nearest=*std::min_element(r.begin(),r.end());
     if(grad) grad->assign(r.size(),0.);
@@ -15,7 +18,7 @@ inline double compact_partition(const std::vector<double>& r, std::vector<double
     double (*factor)(double,double&)=[](double difference,double& derivative){
         double u=difference/2.5;
         derivative=-.2;
-        for(int k=0;k<3;++k)
+        for(int k=0;k<iterations;++k)
         {
             derivative*=1.5*(1-u*u);
             u*=1.5-.5*u*u;
@@ -45,6 +48,11 @@ inline double compact_partition(const std::vector<double>& r, std::vector<double
         }
     }
     return own;
+}
+
+inline double compact_partition(const std::vector<double>& r, std::vector<double>* grad=nullptr)
+{
+    return partition_response<3>(r,grad);
 }
 }
 #endif

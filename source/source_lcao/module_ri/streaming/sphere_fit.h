@@ -56,6 +56,20 @@ class SphereFit
         return y;
     }
 
+    Row solve_transfer(Row mat,Row rhs,const Row& scale,int n,int p,double lambda)
+    {
+        for(int j=0;j<n;++j)
+        {
+            for(int i=0;i<=j;++i) mat[i+size_t(j)*n]*=scale[i]*scale[j];
+            mat[j+size_t(j)*n]+=lambda;
+        }
+        a.load(mat);
+        rescale(rhs,scale,n,p);
+        solve_device(rhs,n,p);
+        rescale(rhs,scale,n,p);
+        return rhs;
+    }
+
   private:
     static void rescale(Row& y,const Row& scale,int r,int p)
     {

@@ -2,15 +2,106 @@
 #define ABACUS_RIRS_POLARON_H
 #include "adaptive.h"
 #include <RI/global/Tensor.h>
+#include "source_base/module_mixing/broyden_mixing.h"
 
 namespace rirs
 {
+template<class Info>
+void check_operator_mixing(const Info& info)
+{
+    if (std::getenv("RIRS_MIX_OPERATOR") && (!info.separate_loop || info.mixing_beta_for_loop1 != 1.))
+        throw std::invalid_argument("operator mixing requires unmixed separate-loop densities");
+}
+
+// Confirm a successful extrapolated step with the physical exchange operator.
+inline bool confirm_exchange(Kernel& k,int iter,int step,int limit)
+{
+    if ((k.extrapolated && iter==1) || step+1==limit) k.confirm=true;
+    return k.extrapolated;
+}
+
+// Mix full spin operators together. The quadrature and adjoint always see
+// occupied, positive semidefinite densities from the preceding diagonalization.
+struct ExchangeHistory
+{
+    Base_Mixing::Broyden_Mixing mix{8};
+    Base_Mixing::Mixing_Data data;
+    Row input;
+
+    explicit ExchangeHistory(const Row& initial):input(initial)
+    {
+        mix.mixing_beta=1.;
+        mix.init_mixing_data(data,input.size(),sizeof(double));
+    }
+
+    void advance(Row& output)
+    {
+        Base_Mixing::Mixing& base=mix;
+        base.push_data(data,input.data(),output.data(),nullptr,true);
+        base.cal_coef(data,[this](double* a,double* b) {
+            return std::inner_product(a,a+input.size(),b,0.);
+        });
+        base.mix_data(data,output.data());
+        input=output;
+    }
+};
+
+template<class Ex>
+void mix_exchange(Kernel& k,Ex& ex,int rank)
+{
+    if(k.confirm)
+    {
+        k.exchange_history.reset();
+        k.extrapolated=false;
+        if(!rank) std::printf("EXCHANGE_OPERATOR physical\n");
+        return;
+    }
+    const int m=k.ao.back();
+    Row op(size_t(m)*m*ex.Hexxs.size());
+    const std::function<void(bool)> transfer=[&](bool pack) {
+        size_t at=0;
+        using Spin=typename decltype(ex.Hexxs)::value_type;
+        for(Spin& spin:ex.Hexxs)
+            for(typename Spin::value_type& row:spin)
+                for(typename Spin::mapped_type::value_type& col:row.second)
+                {
+                    RI::Tensor<double>& block=col.second;
+                    for(size_t i=0;i<block.shape[0];++i)
+                        for(size_t j=0;j<block.shape[1];++j,++at)
+                            if(pack) op[at]=block(i,j);
+                            else block(i,j)=op[at];
+                }
+        if(at!=op.size()) throw std::runtime_error("incomplete Gamma exchange");
+    };
+    int extrapolated=0;
+    if(!rank)
+    {
+        transfer(true);
+        if(!k.exchange_history)
+            k.exchange_history=std::make_shared<ExchangeHistory>(op);
+        else
+        {
+            k.exchange_history->advance(op);
+            extrapolated=1;
+        }
+        std::printf("EXCHANGE_OPERATOR %s\n",extrapolated?"mixed":"physical");
+    }
+    Parallel_Common::bcast_data(&extrapolated,1,k.comm,0);
+    k.extrapolated=extrapolated;
+    if(extrapolated)
+    {
+        Parallel_Common::bcast_data(op.data(),op.size(),k.comm);
+        transfer(false);
+    }
+}
+
 template<class D, class Ex>
 void update(Kernel& k, const D& ds, Ex& ex)
 {
     if (ds.size()!=1 && ds.size()!=2)
         throw std::invalid_argument("RI-RS requires one or two spin densities");
     const double start=barrier(k.comm);
+    release_ks_solver();
     const long long before=writes();
     const int m=k.ao.back();
     GPU gpu;
@@ -53,8 +144,19 @@ void update(Kernel& k, const D& ds, Ex& ex)
             }
         k.densities.push_back(std::move(d));
     }
+    if (std::getenv("RIRS_MIX_OPERATOR")) mix_exchange(k,ex,k.rank);
     const double elapsed=barrier(k.comm)-start;
     std::printf("RIRS_IO,exchange,%d,%.9g,%lld\n",k.rank,elapsed,writes()-before);
+}
+template<class D>
+void update_gamma(Kernel& k,const D& ds,Exx_LRI<double>& ex)
+{
+    update(k,ds,ex);
+}
+template<class D>
+void update_gamma(Kernel&,const D&,Exx_LRI<std::complex<double>>&)
+{
+    throw std::logic_error("complex density on the real Gamma path");
 }
 } // namespace rirs
 #endif

@@ -14,6 +14,7 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     if (k.differentiated) return;
     const long long before = writes();
     const double tic = barrier(k.comm);
+    release_ks_solver();
     Geometry g(cell,cv,60.);
     GPU gpu;
     const int n = k.points.size();
@@ -21,6 +22,16 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     const int nf = 3 * cell.nat;
     const double spin_factor = k.densities.size() == 1 ? -2. : -1.;
     Row sum(nf + (k.strain ? 9 : 0));
+    const bool blocked=!k.rows.empty();
+    const int local=blocked ? int(k.rows.size()) : n;
+    const int first=blocked ? 0 : k.rank;
+    const int stride=blocked ? 1 : k.ranks;
+    std::vector<int> positions(n,-1);
+    for (int i=0;i<local;++i)
+    {
+        const int row=blocked ? k.rows[i] : i;
+        positions[row]=i;
+    }
     for (const Row& d : k.densities)
     {
         IonicBars bars;
@@ -29,9 +40,9 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
 
         Row forces(sum.size());
         Row rhs;
-        fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,k.rank,k.ranks,rhs,nullptr,true,&forces);
+        k.integrate(bars.xd,rhs,true,&forces);
         Row().swap(bars.xd);
-        for (int a = k.rank; a < cell.nat; a += k.ranks)
+        for (int a = first; a < cell.nat; a += stride)
         {
             const Point center = cell.lat0 * cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
             for (size_t j = 0; j < g.images.size(); ++j)
@@ -40,11 +51,12 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
                 Point grad;
                 for (int i = alpha*g.ao[a]; i < alpha*g.ao[a+1]; ++i)
                 {
+                    if (positions[i]<0) continue;
                     const Point delta = k.points[i] - g.centers[j];
                     if (delta.norm() < cutoff)
                     {
-                        double* bar = bars.x.data() + i + n*g.ao[b];
-                        evaluate(basis[g.type[b]],delta,bar,n,&grad);
+                        double* bar = bars.x.data() + positions[i] + size_t(local)*g.ao[b];
+                        evaluate(basis[g.type[b]],delta,bar,local,&grad);
                     }
                 }
                 const Point separation = g.centers[j] - center;
@@ -59,7 +71,18 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
         }
         // The real-space accumulators contain forces. The reciprocal
         // contraction returns energy derivatives, hence the minus sign.
-        const Row dv = fourier(cv,cell,k.rank,k.ranks,&bars.v,k.strain);
+        Row dv;
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+        if (blocked)
+        {
+            bars.v.resize(bars.metric.capacity);
+            distributed::download(bars.v.data(),bars.metric.data,bars.v.size());
+            bars.metric.clear();
+            dv=distributed_fourier(cv,cell,k.rank,k.ranks,&bars.v);
+        }
+        else
+#endif
+        dv = fourier(cv,cell,k.rank,k.ranks,&bars.v,k.strain);
         for (size_t i = 0; i < sum.size(); ++i)
             sum[i] += spin_factor * (forces[i] - dv[i]);
     }

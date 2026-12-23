@@ -33,6 +33,7 @@ inline Row metric_eigenvectors(Row a,int p,Row& spectrum)
 
 // Periodic partition with a compact pair switch. Beyond 2.5 bohr
 // from the nearest distance a center loses its comparison to the nearest.
+template<int iterations>
 inline double partition(Point q,const Points& centers)
 {
     const double own=(q-centers[0]).norm();
@@ -44,7 +45,7 @@ inline double partition(Point q,const Points& centers)
         nearest=std::min(nearest,dist.back());
         if(own>=nearest+2.5) return 0;
     }
-    return compact_partition(dist);
+    return partition_response<iterations>(dist,nullptr);
 }
 
 }

@@ -15,6 +15,7 @@
 #include "source_lcao/module_rt/td_folding.h"
 
 #include <algorithm>
+#include <type_traits>
 
 namespace hamilt {
 
@@ -204,14 +205,18 @@ void OperatorLCAO<TK, TR>::init(const int ik_in) {
             break;
         }
         case calculation_type::lcao_exx:
+        {
+            if (!this->hr_done) this->contributeHR();
+            // A real Gamma-only Hamiltonian is always assembled via H(R).
+            if (!std::is_same<TK,double>::value) this->contributeHk(ik_in);
+            break;
+        }
         case calculation_type::lr_dmtrans_hxc:
         case calculation_type::lr_dmtrans_exx:
         case calculation_type::lr_dmdiff_hxc:
         case calculation_type::lr_dmdiff_exx:
         case calculation_type::lr_dmtrans_gxc:
         {
-            // EXX is accumulated in H(R); the last operator-chain node folds
-            // the complete H(R) into H(k), including the TD gauge phase.
             if (!this->hr_done)
             {
                 this->contributeHR();

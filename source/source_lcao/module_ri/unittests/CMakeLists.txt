@@ -4,6 +4,7 @@ abacus_disable_feature_definitions(__ROCM)
 addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)
+  addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
   # CMake 4.3 rejects imported targets that are linked directly to an
   # executable here, so forward the LibRI usage requirements through a local
   # interface target instead.
@@ -31,13 +32,17 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_lri
     LIBS base parameter device module_ri_libri_usage
-    SOURCES test_exx_lri.cpp ../exx_lri_detail.cpp ../lri_cv.cpp
+    SOURCES test_exx_lri.cpp
+            ../exx_lri_detail.cpp
+            ../lri_cv.cpp
             ../../../source_basis/module_ao/orb_atomic_lm.cpp
             ../../../source_cell/test/support/mock_unitcell.cpp
-            ../../../source_cell/magnetism.cpp ../../../source_cell/atom_spec.cpp
-            ../../../source_cell/atom_pseudo.cpp ../../../source_cell/pseudo.cpp)
+            ../../../source_cell/magnetism.cpp
+            ../../../source_cell/atom_spec.cpp
+            ../../../source_cell/atom_pseudo.cpp
+            ../../../source_cell/pseudo.cpp)
   target_compile_options(MODULE_RI_exx_lri PRIVATE -ffunction-sections
-                                                    -fdata-sections)
+                                                   -fdata-sections)
   target_link_options(MODULE_RI_exx_lri PRIVATE -Wl,--gc-sections)
 endif()
 addtest(
@@ -52,9 +57,7 @@ addtest(
   TARGET MODULE_RI_abfs_vector3_order
   LIBS parameter
   SOURCES test_abfs_vector3_order.cpp)
-addtest(
-  TARGET MODULE_RI_ewald_gamma_g0
-  SOURCES test_ewald_gamma_g0.cpp)
+addtest(TARGET MODULE_RI_ewald_gamma_g0 SOURCES test_ewald_gamma_g0.cpp)
 abacus_copy_test_files(support)
 
 addtest(

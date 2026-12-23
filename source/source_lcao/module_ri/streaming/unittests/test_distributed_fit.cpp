@@ -1,0 +1,146 @@
+#include "../distributed_fit.h"
+#include <cmath>
+#include <cstdio>
+#include "source_base/parallel_global.h"
+
+namespace
+{
+using rirs::Row;
+using namespace rirs::distributed;
+
+double amplitude(int i)
+{
+    return (1. + (i % 13)) / 13.;
+}
+
+// L = 2I + e_last e_first^T couples the final, short column panel to the first.
+void check_whitening(Grid& grid, int n)
+{
+    Matrix v(grid, n, n);
+    Row values(v.elements);
+    for (int j = 0; j < v.cols; ++j)
+    {
+        for (int i = 0; i < v.rows; ++i)
+        {
+            const int a = v.row(i);
+            const int b = v.col(j);
+            if (a == b) values[i + size_t(j) * v.rows] = a == n - 1 ? 5. : 4.;
+            if (std::abs(a - b) == n - 1) values[i + size_t(j) * v.rows] = 2.;
+        }
+    }
+    Row packed;
+    v.load(values);
+    whiten(v, packed);
+    load_whitening(v, packed);
+    v.save(values);
+    double error = 0.;
+    for (int j = 0; j < v.cols; ++j)
+    {
+        for (int i = 0; i < v.rows; ++i)
+        {
+            const int a = v.row(i);
+            const int b = v.col(j);
+            const double exact = a == b ? .5 : (b - a == n - 1 ? -.25 : 0.);
+            error = std::max(error, std::abs(values[i + size_t(j) * v.rows] - exact));
+        }
+    }
+    Parallel_Reduce::reduce_max(error);
+    if (!grid.rank) std::printf("packed whitening error %.15g\n", error);
+    check(!(error < 1e-12), "packed whitening");
+}
+
+void verify(int rank, int size)
+{
+    Grid grid(rank, size);
+    const int m = 2059;
+    const int repeats = 1;
+    const int n = repeats * m;
+    const int p = 2051;
+    check_whitening(grid, p);
+    const std::vector<int> rows = sampling_rows(n, rank, size);
+    const size_t ld = rows.size();
+    Row t;
+    {
+        Matrix v(grid, p, p);
+        Row block_values(v.elements);
+        for (int j = 0; j < v.cols; ++j)
+        {
+            for (int i = 0; i < v.rows; ++i)
+            {
+                if (v.row(i) == v.col(j)) block_values[i + size_t(j) * v.rows] = 4.;
+            }
+        }
+        v.load(block_values);
+        whiten(v, t);
+    }
+    Row x(ld * m);
+    Row xd(ld * m);
+    Row y(ld * p);
+    for (size_t i = 0; i < ld; ++i)
+    {
+        x[i + ld * (rows[i] % m)] = 1.;
+        xd[i + ld * (rows[i] % m)] = 2.;
+        for (int q = 0; q < p; ++q)
+        {
+            y[i + ld * q] = amplitude(rows[i] % m) * amplitude(q);
+        }
+    }
+    Row u;
+    rirs::Buffer response;
+    const double start = rirs::grid_seconds();
+    const double energy = fit(grid, n, m, p, t, x, xd, y, &u, &response);
+    const double elapsed = rirs::grid_seconds() - start;
+    Row dv(response.capacity);
+    download(dv.data(), response.data, dv.size());
+    double sn = 0.;
+    double sp = 0.;
+    for (int i = 0; i < m; ++i) sn += amplitude(i) * amplitude(i);
+    for (int i = 0; i < p; ++i) sp += amplitude(i) * amplitude(i);
+    const double factor = 1. / (8 * (repeats + lambda));
+    const double expected = 4 * repeats * repeats * factor * factor * sn * sp;
+    double error = std::abs(energy / expected - 1.);
+    for (size_t i = 0; i < ld; ++i)
+    {
+        const double a = amplitude(rows[i] % m);
+        for (int j = 0; j < m; ++j)
+        {
+            const double value = j == rows[i] % m ? -2 * repeats * a * a * factor * factor * sp : 0.;
+            error = std::max(error, std::abs(u[i + ld * j] - value));
+        }
+        for (int q = 0; q < p; ++q)
+        {
+            const double value = a * amplitude(q) * factor * repeats / (2 * (repeats + lambda));
+            error = std::max(error, std::abs(xd[i + ld * (m + q)] - value));
+        }
+    }
+    const int nr = local_count(p, grid.ir, grid.nr);
+    const int nc = local_count(p, grid.ic, grid.nc);
+    for (int j = 0; j < nc; ++j)
+    {
+        const double b = amplitude(global_index(j, grid.ic, grid.nc));
+        for (int i = 0; i < nr; ++i)
+        {
+            const double a = amplitude(global_index(i, grid.ir, grid.nr));
+            const double value = -a * b * factor * factor * sn * repeats * repeats;
+            error = std::max(error, std::abs(dv[i + size_t(j) * nr] - value));
+        }
+    }
+    Parallel_Reduce::reduce_max(error);
+    if (!rank) std::printf("distributed fit %d ranks, energy %.16g, max error %.16g\n", size, energy, error);
+    if (!rank) std::printf("fit and metric response seconds %.9g\n", elapsed);
+    check(!(error < 1e-10), "analytic distributed adjoint");
+}
+}
+
+int main(int argc, char** argv)
+{
+    int threads;
+    int rank;
+    int size;
+    Parallel_Global::read_pal_param(argc, argv, size, threads, rank);
+    int devices = 0;
+    check(cudaGetDeviceCount(&devices), "GPU count");
+    check(cudaSetDevice(rank % devices), "GPU assignment");
+    verify(rank, size);
+    Parallel_Global::finalize_mpi();
+}

@@ -1,0 +1,235 @@
+#ifndef RIRS_FOURIER_MODES_H
+#define RIRS_FOURIER_MODES_H
+
+#include "distributed_matrix.h"
+#include "translations.h"
+#include "grid_plan.h"
+#include <dlfcn.h>
+
+namespace rirs
+{
+namespace distributed
+{
+inline int periodic_index(int i, int j, int k, const TranslationGrid& grid)
+{
+    int (*mod)(int, int) = [](int v, int n) { return (v % n + n) % n; };
+    return mod(i, grid.nx) + grid.nx * (mod(j, grid.ny) + grid.ny * mod(k, grid.nz));
+}
+
+// A reciprocal wave changes by a constant phase under a lattice translation.
+// Its three residues identify the phase for every pair of primitive cells.
+struct FourierModes
+{
+    std::vector<int> offset;
+    std::vector<int> cell;
+    std::vector<int> modes;
+    std::vector<std::vector<int>> waves;
+    Row orbitals;
+    Row phase;
+    int channels = 0;
+
+    template<class Describe>
+    FourierModes(const Geometry& g, const Points& centers, const TranslationGrid& grid, const Points& dirs,
+                 int sx, int sy, int sz, int rank, int size, Describe describe)
+    {
+        offset.resize(centers.size());
+        cell = grid.cell;
+        std::vector<int> base(grid.sublattices.size(), -1);
+        for (int a = 0; a < int(cell.size()); ++a)
+        {
+            const int family = grid.family[a];
+            Point origin = centers[a];
+            if (family < 0) cell[a] = 0;
+            else
+            {
+                if (base[family] >= 0)
+                {
+                    offset[a] = base[family];
+                    continue;
+                }
+                base[family] = channels;
+                const Row& r = grid.sublattices[family].origin;
+                origin = Point(r[0], r[1], r[2]);
+            }
+            offset[a] = channels;
+            for (int l = 0; l < g.naux(a); ++l) describe(orbitals, origin, a, l);
+            channels += g.naux(a);
+        }
+        for (int q = rank; q < grid.cells; q += size) modes.push_back(q);
+        waves.resize(modes.size());
+        for (int i = 0; i < int(dirs.size()); ++i)
+        {
+            const Point& d = dirs[i];
+            const int q = periodic_index(int(d.x) / sx, int(d.y) / sy, int(d.z) / sz, grid);
+            if (q % size == rank) waves[q / size].push_back(i);
+        }
+        for (int r = 0; r < grid.cells; ++r)
+        {
+            for (int q : modes)
+            {
+                const double dot = double(q % grid.nx) * (r % grid.nx) / grid.nx
+                                   + double(q / grid.nx % grid.ny) * (r / grid.nx % grid.ny) / grid.ny
+                                   + double(q / (grid.nx * grid.ny)) * (r / (grid.nx * grid.ny)) / grid.nz;
+                phase.push_back(std::cos(2 * M_PI * dot));
+                phase.push_back(std::sin(2 * M_PI * dot));
+            }
+        }
+    }
+};
+
+struct OrbitalRange
+{
+    int begin;
+    int count;
+    int channel;
+};
+
+inline std::vector<std::vector<OrbitalRange>> orbital_ranges(const Geometry& g, const FourierModes& modes,
+                                                            int process, int processes)
+{
+    std::vector<std::vector<OrbitalRange>> result(g.type.size());
+    const int length = local_count(g.aux.back(), process, processes);
+    for (int first = 0; first < length;)
+    {
+        const int orbital = global_index(first, process, processes);
+        const int atom = std::upper_bound(g.aux.begin(), g.aux.end(), orbital) - g.aux.begin() - 1;
+        const int count = std::min(g.aux[atom + 1] - orbital, block - first % block);
+        result[atom].push_back({first, count, modes.offset[atom] + orbital - g.aux[atom]});
+        first += count;
+    }
+    return result;
+}
+
+// Keep the derivatives in the compressed translation basis. Contract each
+// local metric block immediately, before accepting another shift panel.
+inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
+                          cublasHandle_t handle, const Buffer& coefficients, int rank, int size, const Row* adjoint)
+{
+    const int nc = size / 2;
+    const int rows = local_count(g.aux.back(), rank / nc, 2);
+    const int cols = local_count(g.aux.back(), rank % nc, nc);
+    const int nat = g.type.size();
+    const int channels = modes.channels;
+    const int pairs = channels * channels;
+    const int width = 2 * modes.modes.size();
+    const int plane = grid.nx * grid.ny;
+    const std::vector<std::vector<OrbitalRange>> left = orbital_ranges(g, modes, rank / nc, 2);
+    const std::vector<std::vector<OrbitalRange>> right = orbital_ranges(g, modes, rank % nc, nc);
+    std::vector<int> shifts(size_t(nat) * nat);
+    for (int a = 0; a < nat; ++a)
+    {
+        for (int b = 0; b < nat; ++b)
+        {
+            const int x = modes.cell[a];
+            const int y = modes.cell[b];
+            shifts[a * nat + b] = periodic_index(x % grid.nx - y % grid.nx,
+                x / grid.nx % grid.ny - y / grid.nx % grid.ny, x / plane - y / plane, grid);
+        }
+    }
+    if (adjoint && adjoint->size() != size_t(rows) * cols)
+        throw std::invalid_argument("compressed Fourier adjoint shape");
+    Row result(adjoint ? 3 * nat : size_t(rows) * cols);
+    Buffer phase;
+    Buffer panel;
+    phase.load(modes.phase);
+    constexpr int tile = 4;
+    panel.reserve(size_t(tile) * pairs);
+    Row host(size_t(tile) * pairs);
+    const double one = 1.;
+    const double zero = 0.;
+    for (int axis = 0; axis < (adjoint ? 3 : 1); ++axis)
+    {
+        for (int first = 0; first < grid.cells; first += tile)
+        {
+            const int count = std::min(tile, grid.cells - first);
+            check(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, pairs, count, width, &one,
+                              coefficients.data + size_t(axis) * width * pairs, pairs, phase.data + first * width,
+                              width, &zero, panel.data, pairs), "Fourier translation");
+            download(host.data(), panel.data, size_t(count) * pairs);
+            Parallel_Reduce::reduce_all(host.data(), count * pairs);
+            #pragma omp parallel for schedule(dynamic)
+            for (int a = 0; a < nat; ++a)
+            {
+                if (left[a].empty()) continue;
+                double sum = 0.;
+                for (int b = 0; b < nat; ++b)
+                {
+                    const int shift = shifts[a * nat + b] - first;
+                    if (shift < 0 || shift >= count) continue;
+                    for (const OrbitalRange& u : left[a])
+                    {
+                        for (const OrbitalRange& v : right[b])
+                        {
+                            for (int j = 0; j < v.count; ++j)
+                            {
+                                const size_t position = u.begin + size_t(v.begin + j) * rows;
+                                const double* values = host.data() + size_t(shift) * pairs
+                                                       + u.channel + (v.channel + j) * channels;
+                                if (adjoint)
+                                {
+                                    for (int i = 0; i < u.count; ++i) sum += (*adjoint)[position + i] * values[i];
+                                }
+                                else std::copy_n(values, u.count, result.data() + position);
+                            }
+                        }
+                    }
+                }
+                if (adjoint) result[3 * a + axis] += 2 * sum;
+            }
+        }
+    }
+    return result;
+}
+
+template<class Pack>
+Row project_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
+                  void* library, cublasHandle_t handle, int rank, int size, int stride,
+                  const Row* adjoint, Pack pack)
+{
+    using Mode = void(*)(cublasHandle_t, int, int, int, const double*, const double*, double*, double*,
+                         double*, double*, size_t, bool);
+    Mode project = reinterpret_cast<Mode>(dlsym(library, "fourier_mode"));
+    if (!project) throw std::runtime_error(dlerror());
+    const int channels = modes.channels;
+    const size_t pairs = size_t(channels) * channels;
+    const size_t pitch = 2 * modes.modes.size() * pairs;
+    const int chunk = 2048;
+    Buffer chi;
+    Buffer quadrature;
+    Buffer derivative;
+    Buffer coefficients;
+    Buffer orbitals;
+    Buffer waves;
+    chi.reserve(size_t(2) * channels * chunk);
+    quadrature.reserve(size_t(2) * channels * chunk);
+    if (adjoint) derivative.reserve(size_t(2) * channels * chunk);
+    orbitals.load(modes.orbitals);
+    coefficients.reserve((adjoint ? 3 : 1) * pitch);
+    Row packet;
+    const double start = grid_seconds();
+    for (size_t q = 0; q < modes.modes.size(); ++q)
+    {
+        const std::vector<int>& indices = modes.waves[q];
+        if (indices.empty()) throw std::invalid_argument("unoccupied Fourier mode");
+        for (size_t first = 0; first < indices.size(); first += chunk)
+        {
+            const int count = std::min<size_t>(chunk, indices.size() - first);
+            packet.resize(size_t(count) * stride);
+            #pragma omp parallel for
+            for (int i = 0; i < count; ++i) pack(packet.data() + size_t(i) * stride, indices[first + i]);
+            waves.load(packet);
+            project(handle, channels, count, stride, waves.data, orbitals.data, chi.data, quadrature.data,
+                    derivative.data, coefficients.data + 2 * q * pairs, pitch, first == 0);
+        }
+    }
+    check(cudaDeviceSynchronize(), "Fourier projection");
+    const double projected = grid_seconds();
+    Row result = assemble_modes(g, grid, modes, handle, coefficients, rank, size, adjoint);
+    std::printf("FOURIER_MODES,%d,%d,%d,%d,%d,%d,%zu,%.9g,%.9g\n",
+                rank, int(adjoint != nullptr), grid.nx, grid.ny, grid.nz, channels, modes.modes.size(),
+                projected - start, grid_seconds() - projected);
+    return result;
+}
+}
+}
+#endif
