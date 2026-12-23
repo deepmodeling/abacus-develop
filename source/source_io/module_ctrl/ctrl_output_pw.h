@@ -1,6 +1,7 @@
 #ifndef CTRL_OUTPUT_PW_H
 #define CTRL_OUTPUT_PW_H
 
+#include "source_base/matrix.h"               // use ModuleBase::matrix
 #include "source_base/module_device/device.h" // use Device
 #include "source_estate/elecstate_lcao.h"     // use pelec
 #include "source_psi/psi.h"                   // define psi
@@ -28,8 +29,9 @@ void ctrl_iter_pw(const int istep,
 template <typename T, typename Device>
 void ctrl_scf_pw(const int istep,
                  UnitCell& ucell,
-                 elecstate::ElecState* pelec,
-                 const Charge& chr,
+                 const ModuleBase::matrix& ekb,
+                 const ModuleBase::matrix& wg,
+                 const elecstate::Efermi& eferm,
                  const pseudopot_cell_vnl& ppcell,
                  const K_Vectors& kv,
                  const ModulePW::PW_Basis_K* pw_wfc,
@@ -47,33 +49,13 @@ void ctrl_runner_pw(UnitCell& ucell,
                     elecstate::ElecState* pelec,
                     ModulePW::PW_Basis_K* pw_wfc,
                     ModulePW::PW_Basis* pw_rho,
-                    ModulePW::PW_Basis* pw_rhod,
                     Charge& chr,
                     K_Vectors& kv,
                     Setup_Psi_pw& stp,
                     Structure_Factor& sf,
                     pseudopot_cell_vnl& ppcell,
-                    surchem& solvent,
                     Parallel_Grid& para_grid,
                     const int istep,
-                    const Input_para& inp,
-                    std::ofstream& ofs_running);
-
-// print out information in 'after_all_runners' in ESolver_KS_PW (runtime version)
-template <typename T, typename Device>
-void ctrl_runner_pw(UnitCell& ucell,
-                    elecstate::ElecState* pelec,
-                    ModulePW::PW_Basis_K* pw_wfc,
-                    ModulePW::PW_Basis* pw_rho,
-                    ModulePW::PW_Basis* pw_rhod,
-                    Charge& chr,
-                    K_Vectors& kv,
-                    Setup_Psi_pw& stp,
-                    Structure_Factor& sf,
-                    pseudopot_cell_vnl& ppcell,
-                    surchem& solvent,
-                    const base_device::DeviceContext* ctx,
-                    Parallel_Grid& para_grid,
                     const Input_para& inp,
                     std::ofstream& ofs_running);
 

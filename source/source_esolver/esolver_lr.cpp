@@ -478,7 +478,7 @@ void ModuleESolver::ESolver_LR<T, TR>::refresh_from_ks_(UnitCell &ucell)
     {
         if (this->exx_owned_)
         { // Cs/Vs follow the atoms, so they are rebuilt for every geometry
-            this->exx_lri->cal_exx_ions(ucell, this->inp_->out_ri_cv);
+            this->exx_lri->cal_exx_ions(ucell, *this->inp_, this->inp_->out_ri_cv);
         }
         else if (ks_sol.exx_nao.exd)
         {
@@ -614,7 +614,7 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
         exx_info.info_opt_abfs.files_jles = ucell.jle_orbital_files;
         this->exx_lri = std::make_shared<Exx_LRI<T>>(exx_info.info_ri);
         this->exx_lri->init(MPI_COMM_WORLD, ucell, this->kv, orb);
-        this->exx_lri->cal_exx_ions(ucell, this->inp_->out_ri_cv);
+        this->exx_lri->cal_exx_ions(ucell, *this->inp_, this->inp_->out_ri_cv);
     }
     // else
 #endif

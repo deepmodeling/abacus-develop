@@ -98,7 +98,6 @@ class YlmReal
     private:
 
     static long double Fact(const int n);
-    static int Semi_Fact(const int n);
 
 };
 

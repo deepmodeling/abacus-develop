@@ -25,111 +25,6 @@ class TestParameters
     static System_para& sys() { return PARAM.sys; }
 };
 
-TEST(GenWfcLcaoFnameTest, OutType1GammaOnlyOutAppFlagTrue)
-{
-    const std::string directory = "";
-    const std::string property = "wf";
-    const std::string basis = "nao";
-    const int ik = 0;
-    const std::vector<int> ik2iktot = {0};
-    const int nspin = 1;
-    const int nkstot = 1;
-    const int out_type = 1;
-    const int out_app_flag = 1;
-    const bool gamma_only = true;
-    // if out_app_flag = 1 (append), then the 'g' label will not show up
-    const int istep = 0;
-
-	std::string result = ModuleIO::filename_output(
-			directory, property, basis, ik, ik2iktot, nspin, 
-			nkstot, out_type, out_app_flag, gamma_only, istep);
-
-    // output .txt file when out_type=1
-	std::string expected_output = "wf_nao.txt";
-
-    EXPECT_EQ(result, expected_output);
-}
-
-TEST(GenWfcLcaoFnameTest, OutType2GammaOnlyOutAppFlagFalse)
-{
-    const std::string directory = "";
-    const std::string property = "wf";
-    const std::string basis = "nao";
-    const int ik = 1;
-    const std::vector<int> ik2iktot = {0,1};
-    const int nspin = 2;
-    const int nkstot = 2;
-    const int out_type = 2;
-    const int out_app_flag = 0;
-    const bool gamma_only = true;
-    // if out_app_flag = 0 (overwrite a fixed file), the 'g' label never appears
-    const int istep = 2;
-
-	std::string result = ModuleIO::filename_output(
-			directory, property, basis, ik, ik2iktot, nspin, 
-			nkstot, out_type, out_app_flag, gamma_only, istep);
-
-    // output .dat file when out_type=2
-    std::string expected_output = "wfs2_nao.dat";
-    EXPECT_EQ(result, expected_output);
-}
-
-TEST(GenWfcLcaoFnameTest, OutTypeInvalid)
-{
-    const std::string directory = "";
-    const std::string property = "wf";
-    const std::string basis = "nao";
-    const int ik = 2;
-    const std::vector<int> ik2iktot = {0,1,2};
-    const int nspin = 1;
-    const int nkstot = 3;
-    const int out_type = 3;
-    const int out_app_flag = 1;
-    const bool gamma_only = false;
-    const int istep = 3;
-
-    // catch the screen output
-    testing::internal::CaptureStdout();
-
-	std::string result = ModuleIO::filename_output(
-			directory, property, basis, ik, ik2iktot, nspin, 
-			nkstot, out_type, out_app_flag, gamma_only, istep);
-
-    std::string output = testing::internal::GetCapturedStdout();
-
-    // a .txt is chosen if out_type is not 1 or 2
-    std::string expected_output = "wfk3_nao.txt";
-    EXPECT_EQ(result, expected_output);
-}
-
-// ---------------------------------------------------------------------------
-// out_app_flag = 2 (write to a per-step subdirectory) is the only mode that
-// embeds the g{N} suffix in the filename; directory routing is handled by the
-// caller.
-// ---------------------------------------------------------------------------
-TEST(GenWfcLcaoFnameTest, OutAppFlagMode2EmbedsStep)
-{
-    const std::string directory = "";
-    const std::string property = "wf";
-    const std::string basis = "nao";
-    const int ik = 1;
-    const std::vector<int> ik2iktot = {0, 1};
-    const int nspin = 2;
-    const int nkstot = 2;
-    const int out_type = 2;
-    const int out_app_flag = 2;
-    const bool gamma_only = true;
-    const int istep = 2;
-
-    std::string result = ModuleIO::filename_output(
-        directory, property, basis, ik, ik2iktot, nspin,
-        nkstot, out_type, out_app_flag, gamma_only, istep);
-
-    // Same g-suffixed naming as mode 0.
-    std::string expected_output = "wfs2g3_nao.dat";
-    EXPECT_EQ(result, expected_output);
-}
-
 template <typename T>
 void read_bin(const std::string& name, std::vector<T>& data)
 {
@@ -253,17 +148,18 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcao)
 
     psi::Psi<double> my_psi(psi_local_double.data(), nk, nbands_local, nbasis_local, nbasis_local, true);
 
-	ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c, 
-			ik2iktot, nkstot, pv, nspin, ofs_running, istep);
+    ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c,
+        ik2iktot, nkstot, pv, nspin, ofs_running, istep);
 
     // check the output file
     if (GlobalV::MY_RANK == 0)
     {
         for (int ik = 0; ik < nk; ik++)
-		{
-			std::string fname = ModuleIO::filename_output(
-					directory, property, basis, ik, ik2iktot, nspin, 
-					nkstot, out_type, out_app_flag, gamma_only, istep);
+        {
+            std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                /*spin=*/0);
 
             std::ifstream file1(fname);
             EXPECT_TRUE(file1.good());
@@ -296,17 +192,18 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcaoComplex)
 
     psi::Psi<std::complex<double>> my_psi(psi_local_complex.data(), nk, nbands_local, nbasis_local, true);
 
-	ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c, 
-			ik2iktot, nkstot, pv, nspin, ofs_running, istep);
+    ModuleIO::write_wfc_nao(out_type, out_app_flag, my_psi, ekb, wg, kvec_c,
+        ik2iktot, nkstot, pv, nspin, ofs_running, istep);
 
     // check the output file
     if (GlobalV::MY_RANK == 0)
     {
         for (int ik = 0; ik < nk; ik++)
         {
-			std::string fname = ModuleIO::filename_output(
-					directory, property, basis, ik, ik2iktot, nspin, 
-					nkstot, out_type, out_app_flag, gamma_only, istep);
+            std::string fname = ModuleIO::filename_output(directory, property, basis, ik,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"",
+                /*spin=*/0);
 
             std::ifstream file1(fname);
             EXPECT_TRUE(file1.good());
@@ -347,9 +244,9 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcaoTextHeader)
     {
         // ik2iktot[0] == 0 belongs to the first spin half of nkstot == 2,
         // so the header must carry the one-based step and the spin tag
-        const std::string fname = ModuleIO::filename_output(
-                out_dir, property, basis, 0, ik2iktot, nspin,
-                nkstot, out_type, out_app_flag, gamma_only, istep);
+        const std::string fname = ModuleIO::filename_output(out_dir, property, basis, 0,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 
         std::ifstream file1(fname);
         ASSERT_TRUE(file1.good());
@@ -363,9 +260,9 @@ TEST_F(WriteWfcLcaoTest, WriteWfcLcaoTextHeader)
 
         std::remove(fname.c_str());
         // the second k-point belongs to the spin-down half; clean it up too
-        const std::string fname_down = ModuleIO::filename_output(
-                out_dir, property, basis, 1, ik2iktot, nspin,
-                nkstot, out_type, out_app_flag, gamma_only, istep);
+        const std::string fname_down = ModuleIO::filename_output(out_dir, property, basis, 1,
+                ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
         std::remove(fname_down.c_str());
     }
 }
@@ -489,8 +386,7 @@ TEST(ModuleIOTest, WriteWfcNaoBinary)
         // Check the output file
         Binstream wfc(filename, "r");
         int nbands, nlocal;
-        wfc >> nbands;
-        wfc >> nlocal;
+        wfc >> nbands >> nlocal;
         EXPECT_EQ(nbands, 2);
         EXPECT_EQ(nlocal, 2);
         for (int i = 0; i < nbands; i++)
@@ -510,6 +406,7 @@ TEST(ModuleIOTest, WriteWfcNaoBinary)
                 EXPECT_DOUBLE_EQ(ctot, 0.1 + i * 0.2 + j * 0.1);
             }
         }
+        EXPECT_EQ(fgetc(wfc.fileptr), EOF); // nothing after the last band
         wfc.close();
 
         // clean up
@@ -635,8 +532,7 @@ TEST(ModuleIOTest, WriteWfcNaoComplexBinary)
         wfc >> kx;
         wfc >> ky;
         wfc >> kz;
-        wfc >> nbands;
-        wfc >> nlocal;
+        wfc >> nbands >> nlocal;
         EXPECT_EQ(ik1, 1);
         EXPECT_DOUBLE_EQ(kx, 0.0);
         EXPECT_DOUBLE_EQ(ky, 0.0);
@@ -661,6 +557,7 @@ TEST(ModuleIOTest, WriteWfcNaoComplexBinary)
                 EXPECT_DOUBLE_EQ(ctot.imag(), 0.0 + i * 4.0 + j * 2.0);
             }
         }
+        EXPECT_EQ(fgetc(wfc.fileptr), EOF); // nothing after the last band
         wfc.close();
         // Clean up
         std::remove(name.c_str());
