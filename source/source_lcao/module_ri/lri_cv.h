@@ -87,6 +87,7 @@ public:
 
 private:
     friend class LriCvSupportTest;
+    friend class EwaldVqTest;
 
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> lcaos;
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> abfs;

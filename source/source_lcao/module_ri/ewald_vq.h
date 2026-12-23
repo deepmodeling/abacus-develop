@@ -23,6 +23,7 @@
 template <typename Tdata>
 class Ewald_Vq
 {
+    friend class EwaldVqTest;
   public:
     Ewald_Vq();
     ~Ewald_Vq();
