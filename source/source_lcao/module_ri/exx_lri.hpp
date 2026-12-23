@@ -230,15 +230,14 @@ void Exx_LRI<Tdata>::init_spencer(
         center2_settings->second.second,
         this->info.ccp_rmesh_times);
     this->exx_objs[Conv_Coulomb_Pot_K::Coulomb_Method::Center2].cv.set_orbitals(
-        ucell,
-        orb,
-        this->lcaos,
-        this->abfs,
+        ucell, orb, this->lcaos, this->abfs,
         this->exx_objs[Conv_Coulomb_Pot_K::Coulomb_Method::Center2].abfs_ccp,
-        this->info.kmesh_times,
-        this->MGT,
-        center2_settings->second.first,
+        this->info.kmesh_times, this->MGT, center2_settings->second.first,
+#ifdef __MPI
+        false, Parallel_Common::SharedMemoryContext(this->mpi_comm), 0.0);
+#else
         false);
+#endif
     this->exx_objs[Conv_Coulomb_Pot_K::Coulomb_Method::Center2].cv.set_info_ri(&this->info);
 
     ModuleBase::timer::end("Exx_LRI", "init_spencer");
