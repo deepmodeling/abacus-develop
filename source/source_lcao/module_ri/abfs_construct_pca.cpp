@@ -7,6 +7,7 @@
 #include "source_lcao/center2orb_orb21.h"
 #include "source_lcao/module_ri/exx_abfs_ctor_orbs.h"
 
+#include <algorithm>
 #include <cassert>
 #include <limits>
 
@@ -202,7 +203,9 @@ RI::Tensor<double> get_column_mean0_matrix(const RI::Tensor<double>& m)
         = ModuleBase::Element_Basis_Index::construct_index(range_lcaos);
 
     ORB_gaunt_table gaunt;
-    const int lmax = Exx_Abfs::Construct_Orbs::get_Lmax(abfs) + Exx_Abfs::Construct_Orbs::get_Lmax(lcaos);
+    const int abf_lmax = Exx_Abfs::Construct_Orbs::get_Lmax(abfs);
+    const int lcao_lmax = Exx_Abfs::Construct_Orbs::get_Lmax(lcaos);
+    const int lmax = std::max(abf_lmax, lcao_lmax);
     gaunt.init_Gaunt_CH(lmax);
     gaunt.init_Gaunt(lmax);
     std::vector<std::vector<std::pair<std::vector<double>, RI::Tensor<double>>>> eig(abfs.size());

@@ -2,37 +2,77 @@
 #include "source_base/module_device/device.h"
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 
 namespace
 {
+TEST(Center2Orb21, OriginRequiresPreparedProducts)
+{
+    const Numerical_Orbital_Lm orbital = SharedRadialTablesTest::make_orbital(0, 0, 81);
+    ORB_gaunt_table gaunt;
+    gaunt.init_Gaunt_CH(0);
+    gaunt.init_Gaunt(0);
+    const Center2_Orb::Orb21 pair(orbital, orbital, orbital, nullptr, gaunt);
+    EXPECT_THROW(pair.overlap_at_origin(), std::logic_error);
+}
+
 TEST(Center2Orb21, OriginMatchesFullTable)
 {
-    constexpr int gaunt_lmax = 4;
     constexpr int bessel_lmax = 9;
     constexpr double bessel_step = 0.001;
     constexpr int radial_points = 405;
     constexpr int k_points = 65;
     constexpr int product_points = 101;
     constexpr int right_points = 81;
-    constexpr int left_l = 2;
-    constexpr int middle_l = 1;
-    ORB_gaunt_table gaunt;
-    gaunt.init_Gaunt_CH(gaunt_lmax);
-    gaunt.init_Gaunt(gaunt_lmax);
     ModuleBase::Sph_Bessel_Recursive::D2 bessel;
     bessel.set_dx(bessel_step);
     bessel.cal_jlx(bessel_lmax, radial_points, k_points);
     const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
-    const Numerical_Orbital_Lm left = SharedRadialTablesTest::make_orbital(left_l, 0, product_points);
-    const Numerical_Orbital_Lm middle = SharedRadialTablesTest::make_orbital(middle_l, 1, product_points);
-    for (int l = 0; l <= left_l + middle_l; ++l)
+    struct Channel
     {
-        const Numerical_Orbital_Lm right = SharedRadialTablesTest::make_orbital(l, 2, right_points);
-        Center2_Orb::Orb21 pair(left, middle, right, &bessel, gaunt);
-        Center2_Orb::Orb21::prepare_origin({&pair});
-        const std::vector<double> values = pair.overlap_at_origin();
-        pair.init_radial_table();
-        EXPECT_EQ(values, pair.cal_overlap(origin, origin));
+        int abf_l;
+        int left_l;
+        int right_l;
+        bool coupled;
+    };
+    const Channel channels[] = {
+        {2, 1, 0, false}, // Below the triangle bound
+        {2, 1, 1, true},  // Lower bound
+        {2, 1, 2, false}, // Odd parity
+        {2, 1, 3, true},  // Upper bound, right LCAO sets lmax
+        {1, 2, 1, true},  // Left LCAO sets lmax
+    };
+    for (const Channel& channel : channels)
+    {
+        SCOPED_TRACE(testing::Message() << channel.abf_l << ", " << channel.left_l << ", " << channel.right_l);
+        const int lcao_lmax = std::max(channel.left_l, channel.right_l);
+        const int origin_lmax = std::max(channel.abf_l, lcao_lmax);
+        const int full_lmax = channel.abf_l + lcao_lmax;
+        ORB_gaunt_table origin_gaunt;
+        origin_gaunt.init_Gaunt_CH(origin_lmax);
+        origin_gaunt.init_Gaunt(origin_lmax);
+        ORB_gaunt_table full_gaunt;
+        full_gaunt.init_Gaunt_CH(full_lmax);
+        full_gaunt.init_Gaunt(full_lmax);
+        ASSERT_LT(origin_gaunt.get_Lmax_Gaunt_Coefficients(), full_gaunt.get_Lmax_Gaunt_Coefficients());
+
+        const Numerical_Orbital_Lm abf = SharedRadialTablesTest::make_orbital(channel.abf_l, 0, product_points);
+        const Numerical_Orbital_Lm left = SharedRadialTablesTest::make_orbital(channel.left_l, 1, product_points);
+        const Numerical_Orbital_Lm right = SharedRadialTablesTest::make_orbital(channel.right_l, 2, right_points);
+        Center2_Orb::Orb21 direct(abf, left, right, nullptr, origin_gaunt);
+        Center2_Orb::Orb21 full(abf, left, right, &bessel, full_gaunt);
+        Center2_Orb::Orb21::prepare_origin({&direct});
+        full.init_radial_table();
+        const std::vector<double> values = direct.overlap_at_origin();
+        const std::vector<double> expected = full.cal_overlap(origin, origin);
+        ASSERT_EQ(values.size(), expected.size());
+        bool has_nonzero = false;
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            EXPECT_EQ(values[i], expected[i]) << "component " << i;
+            has_nonzero = has_nonzero || values[i] != 0.0;
+        }
+        EXPECT_EQ(has_nonzero, channel.coupled);
     }
 }
 

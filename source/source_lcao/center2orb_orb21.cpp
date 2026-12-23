@@ -9,6 +9,7 @@
 #include "source_base/ylm.h"
 
 #include <cmath>
+#include <stdexcept>
 
 Center2_Orb::Orb21::Orb21(const Numerical_Orbital_Lm& nA1_in,
                           const Numerical_Orbital_Lm& nA2_in,
@@ -81,6 +82,10 @@ void Center2_Orb::Orb21::prepare_origin(const std::vector<Orb21*>& orbitals)
 
 std::vector<double> Center2_Orb::Orb21::overlap_at_origin() const
 {
+    if (!nA)
+    {
+        throw std::logic_error("Orb21::overlap_at_origin() requires prepared products. Call prepare_origin() first.");
+    }
     const int l1 = nA1.getL();
     const int l2 = nA2.getL();
     const int l = nB.getL();
