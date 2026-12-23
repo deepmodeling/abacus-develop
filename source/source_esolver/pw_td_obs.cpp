@@ -9,6 +9,7 @@
 #include "source_hamilt/module_vdw/vdw.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_ctrl/ctrl_output_pw.h"
+#include "source_io/module_ctrl/ctrl_output_td_pw.h"
 #include "source_io/module_current/td_current_pw.h"
 #include "source_io/module_current/td_spin_pw_io.h"
 #include "source_io/module_energy/td_eij_io.h"
@@ -70,6 +71,10 @@ void ESolver_KS_PW_TDDFT<T, Device>::out_observables(
         return;
     }
     const double time_fs = totstep * field_->dt_ha() * ModuleBase::AU_to_FS;
+    if (endpoint_.has_orb_deriv)
+    {
+        ModuleIO::write_orb_deriv(directory, totstep, time_fs, endpoint_.orb_deriv, &log_);
+    }
     if (current_req_.charge_total)
     {
         const int nk = this->kv.get_nkstot() / (input.nspin == 2 ? 2 : 1);

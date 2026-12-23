@@ -2,11 +2,14 @@
 
 #include "source_base/constants.h"
 #include "source_base/formatter.h"
+#include "source_base/fs_compat.h"
 #include "source_base/global_function.h"
+#include "source_base/tool_quit.h"
 #include "source_io/module_efield/td_efield_io.h"
 #include "source_io/module_efield/td_vecpot_io.h"
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_output/td_conserv_io.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <iomanip>
 #include <sstream>
@@ -14,6 +17,42 @@
 
 namespace ModuleIO
 {
+void write_orb_deriv(
+    const std::string &directory,
+    int totstep,
+    double time_fs,
+    const std::array<double, 2> &deriv,
+    std::ofstream *log)
+{
+    const std::string path = directory + "pt_deriv.txt";
+    const std::ios::openmode mode = totstep == 0 ? std::ios::out : std::ios::app;
+    std::ofstream output(path.c_str(), mode);
+    if (!output)
+    {
+        ModuleBase::WARNING_QUIT("write_orb_deriv", "Cannot open " + path);
+    }
+    if (totstep == 0)
+    {
+        output << "# D_S  = sum_ik w_ik ||H_k psi_ik||^2\n"
+               << "# D_PT = sum_ik w_ik ||(1-P_k) H_k psi_ik||^2\n"
+               << "# w_ik is the weighted occupation of band i at k.\n"
+               << "# P_k projects onto bands at k with the same occupation as band i.\n"
+               << "# D_S and D_PT in Hartree_atomic_time^(-2)\n"
+               << std::left << std::setw(6) << "#step" << "  " << std::right << std::setw(10) << "time_fs"
+               << "  " << std::setw(19) << "D_S" << "  " << std::setw(19) << "D_PT" << '\n';
+        const std::string full_path = ModuleBase::absolute_path_for_log(path);
+        write_notice(*log, "orbital time derivative norms", full_path);
+    }
+    output << std::setw(6) << totstep + 1 << "  " << std::fixed << std::setprecision(6) << std::setw(10) << time_fs
+           << std::scientific << std::setprecision(12) << "  " << std::setw(19) << deriv[0] << "  " << std::setw(19)
+           << deriv[1] << '\n';
+    output.close();
+    if (!output)
+    {
+        ModuleBase::WARNING_QUIT("write_orb_deriv", "Failed to write " + path);
+    }
+}
+
 //! Format an interval in fs for substep and retry messages.
 std::string td_interval_text(const double &left, const double &right)
 {

@@ -125,7 +125,8 @@ TDEndpointResult TDEndpointPW<T, Device>::sample(
     const bool inertia = motion && need_force;
     const bool project = projectors != nullptr && (motion || currents_ || torque_ || need_force);
     const int order = inertia ? 2 : (motion || currents_ ? 1 : 0);
-    const bool need_hpsi = rebuild_energy || inertia;
+    result.has_orb_deriv = input_.propagator == 4;
+    const bool need_hpsi = rebuild_energy || inertia || result.has_orb_deriv;
     if (motion)
     {
         pi_.begin(cell, result.nl.velocities(), estate->wg, inertia);
@@ -134,7 +135,7 @@ TDEndpointResult TDEndpointPW<T, Device>::sample(
     const int old_k = wave.get_current_k();
     for (int ik = 0; ik < wave.get_nk(); ++ik)
     {
-        const T *image = nullptr;
+        T *image = nullptr;
         if (need_hpsi)
         {
             image = orbitals_.cal_band_k(op, wave, ik, rebuild_energy ? &estate->ekb : nullptr);
@@ -150,9 +151,18 @@ TDEndpointResult TDEndpointPW<T, Device>::sample(
                 pi_.accum_k(cell, spin, wave, image, result.nl, grad);
             }
         }
+        if (result.has_orb_deriv)
+        {
+            // Project in place only after the nuclear derivatives have consumed the full H psi.
+            orbitals_.accum_deriv_k(wave, estate->wg, image, &result.orb_deriv);
+        }
     }
     wave.fix_k(old_k);
 
+    if (result.has_orb_deriv)
+    {
+        Parallel_Reduce::reduce_all(result.orb_deriv.data(), 2);
+    }
     if (motion)
     {
         result.nuclear = pi_.reduce_pi(cell, op.nl_shift_rate(field_));

@@ -4,7 +4,9 @@
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
+#include "source_hsolver/module_linalg/kernels/linear_op.h"
 #include "source_hsolver/module_linalg/orb_buffer.h"
+#include "source_pw/module_rt/pt_common.h"
 
 #include <iomanip>
 #include <iostream>
@@ -89,7 +91,7 @@ void TDOrbOps<T, Device>::cal_band_energy(
 }
 
 template <typename T, typename Device>
-const T *TDOrbOps<T, Device>::cal_band_k(
+T *TDOrbOps<T, Device>::cal_band_k(
     HSOperator<T, Device> &op,
     const psi::Psi<T, Device> &current,
     int ik,
@@ -118,6 +120,43 @@ const T *TDOrbOps<T, Device>::cal_band_k(
         }
     }
     return image;
+}
+
+template <typename T, typename Device>
+void TDOrbOps<T, Device>::accum_deriv_k(
+    const psi::Psi<T, Device> &current,
+    const ModuleBase::matrix &wg,
+    T *image,
+    std::array<double, 2> *deriv)
+{
+    ModuleBase::timer::Scope timer("TDOrbOps", "accum_deriv_k");
+    const int ik = current.get_current_k();
+    const int ld = current.get_nbasis();
+    const int bands = current.get_nbands();
+    const OrbLayout layout{ld, current.get_ngk(ik), npol_, bands};
+    const int dim = orb_dim(layout);
+    const T *wave = clean_orbs<T, Device>(current.get_pointer(), layout, &clean_);
+
+    // Reduce only the energy matrix within the pool. Both norms still refer to local plane waves.
+    using Wide = std::complex<double>;
+    ct::reserve_buffer<Wide, Device>(&deriv_dots_, 2 * bands);
+    Wide *dots = deriv_dots_.data<Wide>();
+    linear_op<T, Device> kernels;
+    kernels.wide_dots(ld, dim, bands, 1, 0, image, image, dots);
+    const ct::Tensor energy = algebra_.cross_tensor(ld, dim, bands, bands, wave, image);
+    const pt::Groups groups = pt::group_bands(wg, ik);
+    pt_project(algebra_, layout, groups, energy, wave, image);
+    kernels.wide_dots(ld, dim, bands, 1, 0, image, image, dots + bands);
+
+    const ct::Tensor host = deriv_dots_.to_device<ct::DEVICE_CPU>();
+    const Wide *norms = host.data<Wide>();
+    for (int ib = 0; ib < bands; ++ib)
+    {
+        // H psi is in Ry, so its squared norm carries a factor of 1/4 in Hartree units.
+        const double weight = 0.25 * wg(ik, ib);
+        (*deriv)[0] += weight * norms[ib].real();
+        (*deriv)[1] += weight * norms[bands + ib].real();
+    }
 }
 
 template <typename T, typename Device>

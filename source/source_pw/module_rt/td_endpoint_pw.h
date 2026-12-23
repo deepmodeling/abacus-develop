@@ -11,6 +11,7 @@
 #include "source_pw/module_rt/td_obs_pw.h"
 #include "source_pw/module_rt/td_orbital_ops.h"
 
+#include <array>
 #include <complex>
 #include <functional>
 #include <vector>
@@ -48,6 +49,9 @@ struct TDEndpointResult
 {
     hamilt::NLOrbData nl;
     PiDerivs nuclear;
+    bool has_orb_deriv = false;
+    //! Occupation-weighted squared norms in Schrödinger and parallel transport gauges.
+    std::array<double, 2> orb_deriv{};
 };
 
 //! Evaluate retained orbitals using reusable workspaces. Each call produces an independent endpoint.

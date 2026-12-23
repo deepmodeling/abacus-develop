@@ -5,12 +5,21 @@
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_pw/module_rt/td_ion_accel.h"
 
+#include <array>
 #include <fstream>
 #include <ostream>
 #include <string>
 
 namespace ModuleIO
 {
+//! Write the two occupation-weighted orbital derivative norms on the output rank.
+void write_orb_deriv(
+    const std::string &directory,
+    int totstep,
+    double time_fs,
+    const std::array<double, 2> &deriv,
+    std::ofstream *log);
+
 //! Print accepted endpoint forces and optionally their effective-inertia residual.
 void out_ion_force(
     std::ofstream *log,

@@ -8,6 +8,7 @@
 #include "source_hsolver/module_linalg/orthonormal.h"
 #include "source_psi/psi.h"
 
+#include <array>
 #include <iosfwd>
 
 namespace hsolver
@@ -48,6 +49,7 @@ class TDOrbOps
     const std::vector<int> global_k_;
     ct::Tensor clean_;
     ct::Tensor hpsi_;
+    ct::Tensor deriv_dots_;
     LinearAlgebra<T, Device> algebra_;
     Orthonormal<T, Device> orthonormal_;
     TDOrthStats orth_stats_;
@@ -118,13 +120,22 @@ class TDOrbOps
     void cal_band_energy(HSOperator<T, Device> &op, const psi::Psi<T, Device> &current, ModuleBase::matrix *energies);
 
     /** @brief Apply H to one k point and optionally write its band energies.
-     * The returned Ry image is workspace valid until the next orbital operation.
+     * The caller may consume the returned Ry workspace before the next orbital operation.
      */
-    const T *cal_band_k(
+    T *cal_band_k(
         HSOperator<T, Device> &op,
         const psi::Psi<T, Device> &current,
         int ik,
         ModuleBase::matrix *energies);
+
+    /** @brief Accumulate local Schrödinger and parallel transport squared norms at the active k point.
+     * The image from cal_band_k is overwritten with the projected residual.
+     */
+    void accum_deriv_k(
+        const psi::Psi<T, Device> &current,
+        const ModuleBase::matrix &wg,
+        T *image,
+        std::array<double, 2> *deriv);
 
     /** @brief Return the pool-reduced, column-major Psi-adjoint H Psi for one local k point. */
     std::vector<std::complex<double>> cal_eij(
