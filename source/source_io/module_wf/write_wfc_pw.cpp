@@ -13,6 +13,8 @@
 #include "source_base/module_out/filename.h"
 #include "source_io/module_output/write_notice.h"
 
+#include <vector>
+
 void ModuleIO::write_wfc_pw(
         const int istep,
         const int iter,
@@ -216,6 +218,9 @@ void ModuleIO::write_wfc_pw(
                             {
                                 wfs2 << ikngtot * 4 * 3;
                             }
+                            const int nmiller = 3 * wfcpw->npwk[ik];
+                            std::vector<int> miller;
+                            miller.reserve(nmiller);
                             for (int igl = 0; igl < wfcpw->npwk[ik]; ++igl)
                             {
                                 int isz = wfcpw->igl2isz_k[ik * wfcpw->npwk_max + igl];
@@ -225,8 +230,12 @@ void ModuleIO::write_wfc_pw(
                                 int ix = ixy / wfcpw->fftny;
                                 int iy = ixy % wfcpw->fftny;
 
-                                wfs2 << ix << iy << iz;
+                                miller.push_back(ix);
+                                miller.push_back(iy);
+                                miller.push_back(iz);
                             }
+                            // Binstream flushes on every call, so write all indices at once.
+                            wfs2.write(miller.data(), nmiller);
                             if (id == nproc_in_pool - 1)
                             {
                                 wfs2 << ikngtot * 4 * 3;
@@ -287,10 +296,9 @@ void ModuleIO::write_wfc_pw(
                                 {
                                     wfs2 << ikngtot_npol * 16;
                                 }
-                                for (int ig = 0; ig < ng; ig++)
-                                {
-                                    wfs2 << psi(ib, ig).real() << psi(ib, ig).imag();
-                                }
+                                // Binstream flushes on every call, so write the whole band at once.
+                                const std::complex<double>* const band = psi.get_pointer(ib);
+                                wfs2.write(band, ng);
                                 if (id == nproc_in_pool - 1 && npol == 1)
                                 {
                                     wfs2 << ikngtot_npol * 16;
@@ -345,10 +353,8 @@ void ModuleIO::write_wfc_pw(
                                 else if (out_wfc_pw == 2)
                                 {
                                     Binstream wfs2(wfilename[ik], "a");
-                                    for (int ig = 0; ig < ng; ig++)
-                                    {
-                                        wfs2 << psi(ib, ig + ng_max).real() << psi(ib, ig + ng_max).imag();
-                                    }
+                                    const std::complex<double>* const band_down = psi.get_pointer(ib) + ng_max;
+                                    wfs2.write(band_down, ng);
                                     if (id == nproc_in_pool - 1)
                                     {
                                         wfs2 << ikngtot_npol * 16;
