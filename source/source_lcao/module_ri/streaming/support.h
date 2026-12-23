@@ -1,20 +1,15 @@
-#pragma once
+#ifndef ABACUS_RIRS_SUPPORT_H
+#define ABACUS_RIRS_SUPPORT_H
 #include "grid.h"
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <cstddef>
+#include <cstdlib>
 #include <cstring>
 
 namespace rirs
 {
-inline bool in_sphere(Point x, Point periods, double radius)
-{
-    x.x=std::remainder(x.x,periods.x);
-    x.y=std::remainder(x.y,periods.y);
-    x.z=std::remainder(x.z,periods.z);
-    return x.norm2() <= radius*radius;
-}
-
 // The parent of both MPI launches owns an abstract Linux socket.
 // Only rank zero exchanges unwrapped, per-atom Cartesian displacements.
 inline void transfer(Points& offsets, bool send_grid)
@@ -50,3 +45,4 @@ inline void transfer(Points& offsets, bool send_grid)
     close(fd);
 }
 } // namespace rirs
+#endif

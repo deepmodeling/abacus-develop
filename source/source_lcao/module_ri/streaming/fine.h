@@ -2,6 +2,7 @@
 #define ABACUS_RIRS_FINE_H
 #include <dlfcn.h>
 #include "contract.h"
+#include "sample.h"
 #include "raw_kernel.h"
 #include <map>
 #include <memory>
@@ -196,14 +197,17 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 Row bars(s+3*image_atoms.size());
                 if(cudaMemcpy(bars.data(),dr.data,bars.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
                     throw std::runtime_error("ionic adjoint");
-                for(size_t i=0;i<image_atoms.size();++i) for(int j=0;j<3;++j)
+                const Row& selected_images_data=local?batch_images:images;
+                for(size_t i=0;i<image_atoms.size();++i)
                 {
-                    (*forces)[3*image_atoms[i]+j]+=bars[s+3*i+j];
-                    (*forces)[3*a+j]-=bars[s+3*i+j];
+                    const double* c=selected_images_data.data()+7*i;
+                    const Point separation=Point(c[0],c[1],c[2])-center;
+                    const Point grad(bars[s+3*i],bars[s+3*i+1],bars[s+3*i+2]);
+                    add_image_force(*forces,nat,a,image_atoms[i],separation,grad);
                 }
                 #pragma omp parallel
                 {
-                    Row local(3*nat);
+                    Row partition_forces(forces->size());
                     Row dist;
                     Row grad;
                     std::vector<int> selected;
@@ -226,12 +230,12 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                             int j=selected[i];
                             int b=owners[j];
                             const Point v=(q-neighbors[j])*(bars[l]*t[3]*grad[i]/(part*dist[i]));
-                            local[3*b]+=v.x; local[3*b+1]+=v.y; local[3*b+2]+=v.z;
-                            local[3*a]-=v.x; local[3*a+1]-=v.y; local[3*a+2]-=v.z;
+                            const Point separation=neighbors[j]-center;
+                            add_image_force(partition_forces,nat,a,b,separation,v);
                         }
                     }
                     #pragma omp critical
-                    for(int i=0;i<3*nat;++i) (*forces)[i]+=local[i];
+                    for(size_t i=0;i<partition_forces.size();++i) (*forces)[i]+=partition_forces[i];
                 }
                 continue;
             }

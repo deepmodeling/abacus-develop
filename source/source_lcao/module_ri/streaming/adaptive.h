@@ -9,7 +9,7 @@ struct IonicBars
     Row v;
     Row xd;
 };
-inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* bars=nullptr)
+inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* bars)
 {
     const int rank=k.rank;
     const int m=k.ao.back();
@@ -39,47 +39,40 @@ inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* 
         long double value=0;
         for(size_t i=0;i<w.size();++i) value+=w[i]*a[i]*a[i];
         energy=value;
-        if(gradient)
+        Row squared=a;
+        for(double& t:squared) t*=t;
+        Row b=solve.solve_full(a,gpu.multiply(n,p,n,squared,z),n,p,lambda);
+        if(bars)
         {
-            Row squared=a;
-            for(double& t:squared) t*=t;
-            Row b=solve.solve_full(a,gpu.multiply(n,p,n,squared,z),n,p,lambda);
-            if(bars)
-            {
-                Row zv=gpu.multiply(n,p,p,z,k.kernel,true);
-                Row tmp=gpu.multiply(n,p,n,squared,zv);
-                bars->v=gpu.multiply(p,p,n,zv,tmp,false,true);
-                for(double& t:bars->v) t=-t;
-            }
-            Row().swap(squared);
-            Row bz=gpu.multiply(n,n,p,b,z,true);
-            for(int j=0;j<n;++j) for(int i=0;i<n;++i)
-            {
-                int l=i+j*n;
-                w[l]=a[l]*(w[l]-(bz[l]+bz[j+i*n])*(i==j?1+lambda:1));
-            }
-            Row().swap(bz);
-            Row().swap(z);
-            Row().swap(a);
-            b=gpu.multiply(n,p,p,b,k.kernel,true);
-            xd.insert(xd.end(),b.begin(),b.end());
-            u=gpu.multiply(n,m,n,w,k.x);
+            Row zv=gpu.multiply(n,p,p,z,k.kernel,true);
+            Row tmp=gpu.multiply(n,p,n,squared,zv);
+            bars->v=gpu.multiply(p,p,n,zv,tmp,false,true);
+            for(double& t:bars->v) t=-t;
         }
+        Row().swap(squared);
+        Row bz=gpu.multiply(n,n,p,b,z,true);
+        for(int j=0;j<n;++j) for(int i=0;i<n;++i)
+        {
+            int l=i+j*n;
+            w[l]=a[l]*(w[l]-(bz[l]+bz[j+i*n])*(i==j?1+lambda:1));
+        }
+        Row().swap(bz);
+        Row().swap(z);
+        Row().swap(a);
+        b=gpu.multiply(n,p,p,b,k.kernel,true);
+        xd.insert(xd.end(),b.begin(),b.end());
+        u=gpu.multiply(n,m,n,w,k.x);
     }
     else Row().swap(rhs);
     if(k.shared_fit)
     {
         gpu.clear();
         Parallel_Common::bcast_data(&energy,1,k.comm);
-        if(gradient)
-        {
-            xd.resize(size_t(n)*(m+p));
-            Parallel_Common::bcast_data(xd.data()+size_t(n)*m,size_t(n)*p,k.comm);
-            u.resize(size_t(n)*m);
-            Parallel_Common::bcast_data(u.data(),u.size(),k.comm);
-        }
+        xd.resize(size_t(n)*(m+p));
+        Parallel_Common::bcast_data(xd.data()+size_t(n)*m,size_t(n)*p,k.comm);
+        u.resize(size_t(n)*m);
+        Parallel_Common::bcast_data(u.data(),u.size(),k.comm);
     }
-    if(!gradient) return energy;
     Row back(size_t(n)*m);
     k.integrate(xd,back,true);
     Parallel_Common::reduce_data(back.data(),back.size(),k.comm);
@@ -90,11 +83,10 @@ inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* 
         for(size_t i=0;i<u.size();++i) dx[i]=4*(u[i]+back[i]);
         bars->x=gpu.multiply(n,m,m,dx,d);
         bars->xd=std::move(xd);
+        return energy;
     }
     for(size_t i=0;i<u.size();++i) u[i]+=2*back[i];
-    Row xt(size_t(m)*n);
-    for(int j=0;j<m;++j) for(int i=0;i<n;++i) xt[j+m*i]=k.x[i+n*j];
-    *gradient=gpu.multiply(m,m,n,xt,u);
+    *gradient=gpu.multiply(m,m,n,k.x,u,false,true);
 
     return energy;
 }

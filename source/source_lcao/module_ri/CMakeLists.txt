@@ -35,10 +35,6 @@ if(ENABLE_LIBRI)
       exx_workspace.cpp
       ri_util.cpp)
   endif()
-  if(ENABLE_LIBRI_GPU)
-    list(APPEND objects s2.cpp s2.cu)
-    set_source_files_properties(s2.cpp PROPERTIES COMPILE_OPTIONS "-O3")
-  endif()
   add_library(ri OBJECT ${objects})
 
   if(BUILD_TESTING)

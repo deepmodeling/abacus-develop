@@ -2,10 +2,12 @@
 #define ABACUS_RIRS_GRID_H
 #include "source_base/math_lebedev_laikov.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace rirs
@@ -13,6 +15,7 @@ namespace rirs
 using Point = ModuleBase::Vector3<double>;
 using Points = std::vector<Point>;
 using Row = std::vector<double>;
+using Image = std::pair<int,std::array<int,3>>;
 
 inline Points candidates(Point center, int nao, int alpha, int la, int lp, double cutoff)
 {

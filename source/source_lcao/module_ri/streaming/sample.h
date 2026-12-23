@@ -1,7 +1,6 @@
 #ifndef ABACUS_RIRS_SAMPLE_H
 #define ABACUS_RIRS_SAMPLE_H
 #include "grid.h"
-#include "stream.h"
 #include "source_base/math_ylmreal.h"
 
 namespace rirs
@@ -48,7 +47,33 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride,
         }
 }
 
-// The BTO supercells have orthogonal lattice vectors and wrapped positions.
+// An atom-centred point keeps its Cartesian offset. Its image separation
+// changes even when both centres belong to the same atom.
+inline void add_image_force(Row& forces, int nat, int a, int b, const Point& separation, const Point& grad)
+{
+    const int nf = 3 * nat;
+    for (int i = 0; i < 3; ++i)
+    {
+        forces[3*b+i] += grad[i];
+        forces[3*a+i] -= grad[i];
+        if (forces.size() > size_t(nf))
+            for (int j = 0; j < 3; ++j)
+                forces[nf+3*i+j] += grad[i] * separation[j];
+    }
+}
+
+// With fractional centres fixed, q.r stays constant. The Fourier columns
+// vary through q -> F^-T q and their inverse square root volume factor.
+inline void add_reciprocal_strain(double* strain, const Point& q, const Point& dq, double volume_term)
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+            strain[3*i+j] -= 2 * q[i] * dq[j];
+        strain[3*i+i] -= volume_term;
+    }
+}
+
 struct Geometry
 {
     Points centers;
@@ -65,14 +90,15 @@ struct Geometry
             ao.push_back(ao.back()+cell.atoms[t].nw);
             aux.push_back(aux.back()+cv.get_index_abfs_size(t));
         }
-        const auto& l = cell.latvec;
-        double side = cell.lat0*std::min({l.e11,l.e22,l.e33});
-        if (side<=0 || l.e12 || l.e13 || l.e21 || l.e23 || l.e31 || l.e32)
-            throw std::invalid_argument("RI-RS requires diagonal BTO lattice");
-        const int n = 1+int(radius/side);
-        for (int x=-n; x<=n; ++x)
-            for (int y=-n; y<=n; ++y)
-                for (int z=-n; z<=n; ++z)
+        const decltype(cell.latvec.Inverse())& l = cell.latvec;
+        const decltype(cell.latvec.Inverse()) dual = l.Inverse().Transpose();
+        // Wrapped positions may span one extra translation in each direction.
+        const int nx = 1 + int(radius * (Point(1,0,0)*dual).norm() / cell.lat0);
+        const int ny = 1 + int(radius * (Point(0,1,0)*dual).norm() / cell.lat0);
+        const int nz = 1 + int(radius * (Point(0,0,1)*dual).norm() / cell.lat0);
+        for (int x=-nx; x<=nx; ++x)
+            for (int y=-ny; y<=ny; ++y)
+                for (int z=-nz; z<=nz; ++z)
                     for (int b=0; b<cell.nat; ++b)
                     {
                         images.push_back({b,{x,y,z}});
@@ -87,7 +113,7 @@ struct Geometry
     template<class Orbitals>
     Points grid(int a, int alpha, int la, int lp, double radius, const Orbitals& orbitals) const
     {
-        auto origin = std::find(images.begin(),images.end(),Image{a,{0,0,0}})-images.begin();
+        const size_t origin = std::find(images.begin(),images.end(),Image{a,{0,0,0}})-images.begin();
         const Point center = centers[origin];
         Points local;
         std::vector<int> atoms;
@@ -99,7 +125,7 @@ struct Geometry
                 local.push_back(centers[i]);
                 atoms.push_back(images[i].first);
             }
-        auto pool = candidates(center,width(a),alpha,la,lp,radius);
+        Points pool = candidates(center,width(a),alpha,la,lp,radius);
         for(int density=2*alpha;;density*=2)
         {
             int available=0;
@@ -112,7 +138,7 @@ struct Geometry
             if(density>128) throw std::runtime_error("insufficient owned points after refinement");
             pool=candidates(center,width(a),density,la,lp,radius);
         }
-        return select(local,index,pool,alpha*width(a),[&](Point p, const auto& cluster) {
+        return select(local,index,pool,alpha*width(a),[&](Point p, const std::vector<size_t>& cluster) {
             Row x;
             for (int i : cluster)
             {

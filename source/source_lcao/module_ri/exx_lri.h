@@ -16,9 +16,6 @@
 #include "source_base/timer.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include <RI/physics/Exx.h>
-#ifdef __GPU_RI
-#include "s2.h"
-#endif
 
 #include <vector>
 #include <array>
@@ -57,10 +54,6 @@ class Exx_LRI
 {
 private:
     using TA = int;
-#ifdef __GPU_RI
-    std::shared_ptr<s2::Plan> track_b;
-    const LCAO_Orbitals* diag_orb=nullptr;
-#endif
     using Tcell = int;
     static constexpr std::size_t Ndim = 3;
     using TC = std::array<Tcell,Ndim>;
@@ -117,9 +110,6 @@ public:
         const CoulombSettings &settings,
         const bool use_gpu)
     {
-#ifdef __GPU_RI
-        if (track_b) return;
-#endif
         ModuleBase::TITLE("Exx_LRI", "refresh_coulomb");
         ModuleBase::timer::start("Exx_LRI", "refresh_coulomb");
         ion_cache_.clear();
@@ -134,9 +124,6 @@ public:
                       const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_in = {});
     void cal_exx_ions(const UnitCell& ucell, const Input_para& input, const bool write_cv)
     {
-#ifdef __GPU_RI
-        if (track_b) return;
-#endif
         const bool unfolded_td = this->info.unfold_hybrid_images && input.esolver_type == "tddft";
         std::vector<double> candidate = ExxLriDetail::IonCache::signature(
             ucell, *p_kv, input.nspin, input.cal_force, input.cal_stress, unfolded_td);

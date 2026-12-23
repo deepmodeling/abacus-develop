@@ -1,7 +1,6 @@
 #ifndef ABACUS_RIRS_SPHERE_FIT_H
 #define ABACUS_RIRS_SPHERE_FIT_H
 #include "gpu.h"
-#include "support.h"
 #include <cusolverDn.h>
 
 namespace rirs
@@ -32,48 +31,29 @@ class SphereFit
 
     // All columns in the density-dependent fit use the same full index set.
     // Scale the RHS in place to avoid a second n by p copy on the owning rank.
-    Row solve_full(const Row& gram,Row y,int n,int p,double lambda,
-                   const std::vector<int>* index=nullptr)
+    Row solve_full(const Row& gram,Row y,int n,int p,double lambda)
     {
-        const int r=index?index->size():n;
-        Row scale(r);
-        for(int i=0;i<r;++i) scale[i]=1/std::max(1e-15,gram[size_t(index?(*index)[i]:i)*(n+1)]);
+        Row scale(n);
+        for(int i=0;i<n;++i) scale[i]=1/std::max(1e-15,gram[size_t(i)*(n+1)]);
         {
-            Row mat(size_t(r)*r);
+            Row mat(size_t(n)*n);
             #pragma omp parallel for
-            for(int j=0;j<r;++j)
+            for(int j=0;j<n;++j)
             {
-                const size_t column=size_t(r)*j;
-                const size_t jg=index?(*index)[j]:j;
+                const size_t column=size_t(n)*j;
                 for(int i=0;i<=j;++i)
                 {
-                    const size_t ig=index?(*index)[i]:i;
-                    const double g=gram[ig+n*jg];
+                    const double g=gram[i+column];
                     mat[i+column]=g*g*scale[i]*scale[j];
                 }
                 mat[j+column]+=lambda;
             }
             a.load(mat);
         }
-        rescale(y,scale,r,p);
-        solve_device(y,r,p);
-        rescale(y,scale,r,p);
+        rescale(y,scale,n,p);
+        solve_device(y,n,p);
+        rescale(y,scale,n,p);
         return y;
-    }
-
-    // gram contains the AO overlap of sampled rows, before squaring.
-    Row solve(const Row& gram, const Row& rhs, const std::vector<int>& index, int n, int p,
-              double lambda=1e-8)
-    {
-        const int r=index.size();
-        Row y(size_t(r)*p);
-        for (int q=0;q<p;++q)
-            for (int i=0;i<r;++i) y[i+r*q]=rhs[index[i]+n*q];
-        y=solve_full(gram,std::move(y),n,p,lambda,&index);
-        Row result(size_t(n)*p);
-        for (int q=0;q<p;++q)
-            for (int i=0;i<r;++i) result[index[i]+n*q]=y[i+r*q];
-        return result;
     }
 
   private:

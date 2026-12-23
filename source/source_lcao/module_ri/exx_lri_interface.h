@@ -11,8 +11,10 @@
 #include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include <memory>
 
-class LCAO_Matrix;
+#ifdef __CUDA
 namespace rirs { struct Kernel; }
+#endif
+class LCAO_Matrix;
 class Charge_Mixing;
 namespace elecstate
 {
@@ -210,9 +212,11 @@ public:
     void set_hybrid_step(size_t s) { hybrid_step_ = s; }
 
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
-    std::shared_ptr<rirs::Kernel> polaron;
 
 private:
+#ifdef __CUDA
+    std::shared_ptr<rirs::Kernel> polaron;
+#endif
 
     Mix_DMk_2D<T> mix_DMk_2D;
     Mix_DMk_2D<std::complex<double>> mix_common_density_;

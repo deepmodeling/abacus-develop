@@ -5,10 +5,10 @@
 
 #ifndef EXX_LRI_HPP
 #define EXX_LRI_HPP
+
 #include "lri_cv_tools.h"
 #include "exx_lri.h"
 #include "hybrid_image_domain.h"
-#include "source_base/parallel_common.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/sph_bessel_recursive.h"
 #include "source_cell/unitcell.h"
@@ -66,26 +66,6 @@ void Exx_LRI<Tdata>::init(
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
-#ifdef __GPU_RI
-    track_b.reset();
-    if(use_gpu && std::getenv("S2_DIAG")) diag_orb=&orb;
-    const char* opt=std::getenv("ABACUS_TRACK_B");
-    if(use_gpu && opt && (std::string(opt)=="6" || std::string(opt)=="8"))
-    {
-        if (!std::is_same<Tdata,double>::value || PARAM.inp.nspin>2 ||
-            Parallel_Common::comm_size(mpi_comm_in)!=1 ||
-            kv_in.get_nkstot_nospin()!=1 || kv_in.kvec_d[0].norm()>1e-12 ||
-            PARAM.inp.dft_functional!="hse" || PARAM.inp.calculation!="scf" ||
-            ((PARAM.inp.cal_force || PARAM.inp.cal_stress) &&
-             (!std::getenv("DERIVATIVES") || PARAM.inp.nspin!=1 || !std::getenv("NORMALIZE") ||
-              !std::getenv("DOMAIN") || !(std::atof(std::getenv("DOMAIN"))>0))) ||
-            fabs(std::stod(PARAM.inp.exx_erfc_omega.at(0))-.11)>1e-10)
-            throw std::invalid_argument("Track B requires single-rank real Gamma HSE06 SCF with nspin=1/2. Derivatives require nspin=1, DERIVATIVES, NORMALIZE and positive DOMAIN.");
-        track_b=s2::prepare(ucell,orb,mpi_comm_in,std::atoi(opt));
-        ModuleBase::timer::end("Exx_LRI","init");
-        return;
-    }
-#endif
 
     this->lcaos = Exx_Abfs::Construct_Orbs::change_orbs( orb, this->info.kmesh_times );
     Exx_Abfs::Construct_Orbs::filter_empty_orbs(this->lcaos);
@@ -946,25 +926,6 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
     ModuleBase::TITLE("Exx_LRI","cal_exx_elec");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_elec");
 #ifdef __GPU_RI
-    if constexpr(std::is_same<Tdata,double>::value){
-        if(track_b){
-            const decltype(RI_2D_Comm::get_2D_judge(ucell,pv.para_2d())) judges=RI_2D_Comm::get_2D_judge(ucell,pv.para_2d());
-            Hexxs.resize(Ds.size());
-            double sum=0;
-            for(size_t is=0;is<Ds.size();++is){
-                s2::Blocks K;
-                sum+=s2::compute(*track_b,Ds.at(is),K);
-                Hexxs[is]=RI::Communicate_Tensors_Map_Judge::comm_map2_first(
-                    mpi_comm,std::move(K),std::get<0>(judges[is]),std::get<1>(judges[is]));
-                post_process_Hexx(Hexxs[is]);
-            }
-            Eexx=post_process_Eexx(sum);
-            ModuleBase::timer::end("Exx_LRI","cal_exx_elec");
-            return;
-        }
-    }
-#endif
-#ifdef __GPU_RI
     if (exx_lri.lri.cal_mode == RI::LRI_Cal_Mode::GPU)
     {
         cuda_pool_.retain();
@@ -996,13 +957,7 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         const std::string suffix = ((PARAM.inp.cal_force || PARAM.inp.cal_stress) ? std::to_string(is) : "");
 
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
-#ifdef __GPU_RI
-        nvtxRangePushA(exx_lri.lri.cal_mode == RI::LRI_Cal_Mode::GPU?"LibRI GPU cal_Hs":"LibRI CPU cal_Hs");
-#endif
         this->exx_lri.cal_Hs({ "","",suffix });
-#ifdef __GPU_RI
-        nvtxRangePop();
-#endif
 
         if (this->info.unfold_hybrid_images)
         {
@@ -1032,35 +987,6 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         post_process_Hexx(this->Hexxs[is]);
     }
     this->Eexx = post_process_Eexx(this->Eexx);
-#ifdef __GPU_RI
-    if constexpr(std::is_same<Tdata,double>::value){
-        if(diag_orb){
-            int count=0;
-            MPI_Comm_size(mpi_comm,&count);
-            if(count!=1) throw std::runtime_error("S2_DIAG requires one rank");
-            auto trace=[&](const s2::Blocks& K){
-                double value=0;
-                for(auto& row:K) for(auto& col:row.second){
-                    const auto& d=Ds[0].at(row.first).at(col.first);
-                    for(int i=0;i<d.shape[0];i++) for(int j=0;j<d.shape[1];j++)
-                        value+=d(i,j)*col.second(i,j);
-                }
-                return value;
-            };
-            std::printf("SAME_DM native Ry %.15g trace %.15g\n",Eexx,trace(Hexxs[0]));
-            for(int c:{6,8}){
-                auto diagnostic=s2::prepare(ucell,*diag_orb,mpi_comm,c);
-                s2::Blocks K;
-                double value=post_process_Eexx(s2::compute(*diagnostic,Ds[0],K));
-                post_process_Hexx(K);
-                std::printf("SAME_DM c %d Ry %.15g trace %.15g delta_mHa_atom %.12g\n",
-                            c,value,trace(K),(value-Eexx)*125/ucell.nat);
-                std::fflush(stdout);
-            }
-            diag_orb=nullptr;
-        }
-    }
-#endif
     this->exx_lri.set_symmetry(false, {});
     ModuleBase::timer::end("Exx_LRI", "cal_exx_elec");
 }
@@ -1150,14 +1076,6 @@ void Exx_LRI<Tdata>::cal_exx_force(const int& nat)
     ModuleBase::timer::start("Exx_LRI", "cal_exx_force");
 
     this->force_exx.create(nat, Ndim);
-#ifdef __GPU_RI
-    if(track_b){
-        const std::vector<double>& f=s2::derivatives(*track_b,false);
-        for(int i=0;i<nat;i++) for(int j=0;j<3;j++) force_exx(i,j)=2*f[3*i+j];
-        ModuleBase::timer::end("Exx_LRI","cal_exx_force");
-        return;
-    }
-#endif
     const int& nspin = PARAM.inp.nspin;
     for(int is=0; is<nspin; ++is)
     {
@@ -1184,14 +1102,6 @@ void Exx_LRI<Tdata>::cal_exx_stress(const double& omega, const double& lat0)
     ModuleBase::timer::start("Exx_LRI", "cal_exx_stress");
 
     this->stress_exx.create(Ndim, Ndim);
-#ifdef __GPU_RI
-    if(track_b){
-        const std::vector<double>& v=s2::derivatives(*track_b,true);
-        for(int i=0;i<3;i++) for(int j=0;j<3;j++) stress_exx(i,j)=(v[3*i+j]+v[3*j+i])/omega;
-        ModuleBase::timer::end("Exx_LRI","cal_exx_stress");
-        return;
-    }
-#endif
     for(int is=0; is<PARAM.inp.nspin; ++is)
     {
         this->exx_lri.cal_stress({"","",std::to_string(is),"",""});
