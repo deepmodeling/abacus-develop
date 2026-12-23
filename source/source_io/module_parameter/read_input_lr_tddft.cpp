@@ -4,6 +4,7 @@
 #include "source_hamilt/module_xc/general_exx_info.h"
 
 #include <fstream>
+#include <functional>
 
 namespace ModuleIO
 {
@@ -355,7 +356,7 @@ For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degener
         item.unit = "";
         item.domain.set_choices({"length", "velocity", "velocity_comm", "none"});
         read_sync_string(input.abs_gauge);
-        const auto supports_commutator = [](const Input_para& input) {
+        const std::function<bool(const Input_para&)> supports_commutator = [](const Input_para& input) {
 #ifdef __MPI
             const bool is_lr = input.esolver_type == "lr" || input.esolver_type == "ks-lr";
             return is_lr && input.xc_kernel != "bse" && input.basis_type == "lcao" && !input.gamma_only;
@@ -391,7 +392,7 @@ For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degener
                 const std::vector<std::string> files = para.inp.nspin == 2
                     ? std::vector<std::string>{"hrs1_nao.csr", "sr_nao.csr", "hrs2_nao.csr"}
                     : std::vector<std::string>{"hrs1_nao.csr", "sr_nao.csr"};
-                for (const auto& file : files)
+                for (const std::string& file : files)
                 {
                     const std::string path = para.globalv.global_readin_dir + file;
                     if (!std::ifstream(path))

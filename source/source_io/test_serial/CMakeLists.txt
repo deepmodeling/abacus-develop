@@ -89,7 +89,8 @@ addtest(
 addtest(
   TARGET MODULE_IO_read_item_serial
   LIBS parameter base device io_input_serial
-  SOURCES ../unittests/test_read_input_item.cpp test_read_input_sccs.cpp
+  SOURCES ../unittests/test_read_input_item.cpp
+          ../unittests/test_read_input_sccs_check.cpp
           ../module_parameter/unittests/test_read_input_estruc.cpp)
 
 addtest(

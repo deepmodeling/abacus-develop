@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 
 namespace ModuleIO
 {
@@ -157,7 +158,7 @@ void ReadInput::item_bse()
         item.set_availability("lr_solver==plot");
         read_sync_string(input.exciton_plot_format);
         item.check_value = [](const Input_Item&, const Parameter& para) {
-            const auto lower = [](std::string value) {
+            const std::function<std::string(std::string)> lower = [](std::string value) {
                 std::transform(value.begin(),
                                value.end(),
                                value.begin(),

@@ -8,6 +8,50 @@ namespace ModuleIO
 void ReadInput::item_output_misc()
 {
     {
+        Input_Item item("out_hsr_npz");
+        item.annotation = "legacy alias for H(R) and S(R) NPZ output";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, out_hsr takes precedence."
+                          "\n\nFor gamma-only calculations, the internal real-space contributions are folded into a single R = (0, 0, 0) block. This folded result cannot recover the original R-resolved contributions or interpolate arbitrary k points.";
+        item.default_value = "False";
+        item.unit = "Ry";
+        item.set_availability("basis_type==lcao");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_hsr_npz needs at least 1 value");
+            para.input.out_hsr_npz = assume_as_boolean(item.str_values[0]);
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_hsr_npz)
+            {
+#ifndef __CNPY
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "to write in npz format, please "
+                                         "recompile with -DENABLE_CNPY=1");
+#endif
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_dm_npz");
+        item.annotation = "deprecated alias for out_dmr 2 (DM(R) in npz format)";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = "Deprecated alias for writing DM(R) in npz format. Use out_dmr 2 instead. When out_dmr is not set explicitly, this flag is mapped to out_dmr with format 2; if both are present, out_dmr takes precedence. This feature does not work for gamma-only calculations.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and gamma_only==0");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dm_npz needs at least 1 value");
+            para.input.out_dm_npz_compat = assume_as_boolean(item.str_values[0]);
+        };
+        add_bool_bcast(input.out_dm_npz_compat);
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_xc_r");
         item.annotation = "if >=0, output the derivatives of exchange correlation in realspace, second parameter controls the precision";
         item.category = "Output information";

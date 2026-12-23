@@ -3,6 +3,9 @@
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 
+#include <algorithm>
+#include <cctype>
+
 namespace ModuleIO
 {
 

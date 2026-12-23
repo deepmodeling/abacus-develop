@@ -1,6 +1,7 @@
 #include "read_input.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 
 #include "source_base/tool_quit.h"
@@ -8,20 +9,25 @@
 namespace ModuleIO
 {
 
+namespace
+{
+/// Return true when the parameter `label` was explicitly set in the INPUT file.
+bool is_item_read(const std::vector<std::pair<std::string, Input_Item>>& input_lists, const std::string& label)
+{
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::const_iterator item = std::find_if(
+        input_lists.begin(),
+        input_lists.end(),
+        [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
+    return item != input_lists.end() && item->second.is_read();
+}
+} // namespace
+
 void ReadInput::normalize_occ_mat_options(Parameter& param)
 {
     // init_occ_mat is the current name of the former omc parameter; keep
     // accepting omc so that INPUT files written by older versions still work.
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool init_occ_mat_is_read = item_is_read("init_occ_mat");
-    const bool omc_is_read = item_is_read("omc");
+    const bool init_occ_mat_is_read = is_item_read(this->input_lists, "init_occ_mat");
+    const bool omc_is_read = is_item_read(this->input_lists, "omc");
     if (init_occ_mat_is_read)
     {
         if (omc_is_read)
@@ -37,16 +43,8 @@ void ReadInput::normalize_occ_mat_options(Parameter& param)
 
 void ReadInput::normalize_hs_output_options(Parameter& param)
 {
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool out_hsk_is_read = item_is_read("out_hsk");
-    const bool out_mat_hs_is_read = item_is_read("out_mat_hs");
+    const bool out_hsk_is_read = is_item_read(this->input_lists, "out_hsk");
+    const bool out_mat_hs_is_read = is_item_read(this->input_lists, "out_mat_hs");
     if (out_hsk_is_read)
     {
         if (out_mat_hs_is_read)
@@ -59,9 +57,9 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         param.input.out_hsk = param.input.out_mat_hs;
     }
 
-    const bool out_hsr_is_read = item_is_read("out_hsr");
-    const bool out_mat_hs2_is_read = item_is_read("out_mat_hs2");
-    const bool out_hsr_npz_is_read = item_is_read("out_hsr_npz");
+    const bool out_hsr_is_read = is_item_read(this->input_lists, "out_hsr");
+    const bool out_mat_hs2_is_read = is_item_read(this->input_lists, "out_mat_hs2");
+    const bool out_hsr_npz_is_read = is_item_read(this->input_lists, "out_hsr_npz");
     if (out_hsr_is_read)
     {
         if (out_mat_hs2_is_read || out_hsr_npz_is_read)
@@ -92,10 +90,11 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     // present the canonical new name takes precedence. out_mat_h_t is an alias
     // for out_mat_tk because both produce the T(k) NAO text matrices (the
     // former via the redundant write_h_t path, now removed).
-    const auto merge_alias = [&](const char* new_label, const char* old_label,
-                                 std::vector<int>& new_val, const std::vector<int>& old_val) {
-        const bool new_is_read = item_is_read(new_label);
-        const bool old_is_read = item_is_read(old_label);
+    const std::function<void(const char*, const char*, std::vector<int>&, const std::vector<int>&)> merge_alias =
+        [this](const char* new_label, const char* old_label,
+               std::vector<int>& new_val, const std::vector<int>& old_val) {
+        const bool new_is_read = is_item_read(this->input_lists, new_label);
+        const bool old_is_read = is_item_read(this->input_lists, old_label);
         if (new_is_read)
         {
             if (old_is_read)
@@ -121,19 +120,11 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
 
 void ReadInput::normalize_out_eband_alias(Parameter& param)
 {
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
     // out_eband_terms is the legacy spelling of out_eband. Accepting it keeps
     // existing INPUT files working instead of aborting on an unknown keyword;
     // the canonical out_eband wins when both are present.
-    const bool out_eband_is_read = item_is_read("out_eband");
-    const bool out_eband_terms_is_read = item_is_read("out_eband_terms");
+    const bool out_eband_is_read = is_item_read(this->input_lists, "out_eband");
+    const bool out_eband_terms_is_read = is_item_read(this->input_lists, "out_eband_terms");
     if (out_eband_is_read)
     {
         if (out_eband_terms_is_read)
@@ -149,18 +140,10 @@ void ReadInput::normalize_out_eband_alias(Parameter& param)
 
 void ReadInput::normalize_td_output_frequency(Parameter& param)
 {
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
     // out_freq_td is the legacy RT-TDDFT spelling of out_freq_ion. Both counted
     // completed electronic evolution steps, so the value can be forwarded
     // unchanged. The canonical out_freq_ion wins when both are present.
-    if (!item_is_read("out_freq_td"))
+    if (!is_item_read(this->input_lists, "out_freq_td"))
     {
         return;
     }
@@ -170,7 +153,7 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
         return;
     }
     ModuleBase::WARNING("ReadInput", "out_freq_td is deprecated; use out_freq_ion instead");
-    if (item_is_read("out_freq_ion"))
+    if (is_item_read(this->input_lists, "out_freq_ion"))
     {
         ModuleBase::WARNING("ReadInput", "both out_freq_ion and out_freq_td are set; out_freq_ion takes precedence");
         return;
@@ -183,23 +166,15 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
 
 void ReadInput::normalize_dm_output_options(Parameter& param)
 {
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
     // out_dm_npz is the legacy spelling of out_dmr with format 2. It is mapped
     // to the canonical parameter so that a single code path writes the npz
     // matrices; the canonical out_dmr wins when both are present.
-    if (!item_is_read("out_dm_npz"))
+    if (!is_item_read(this->input_lists, "out_dm_npz"))
     {
         return;
     }
     ModuleBase::WARNING("ReadInput", "out_dm_npz is deprecated; use out_dmr 2 instead");
-    if (item_is_read("out_dmr"))
+    if (is_item_read(this->input_lists, "out_dmr"))
     {
         ModuleBase::WARNING("ReadInput", "both out_dmr and out_dm_npz are set; out_dmr takes precedence");
         return;

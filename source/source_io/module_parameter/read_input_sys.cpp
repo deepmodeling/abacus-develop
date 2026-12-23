@@ -4,10 +4,10 @@
 #include "source_base/global_function.h"
 #include "source_base/module_device/device.h"
 #include "source_base/tool_quit.h"
-#include "source_hamilt/module_xc/general_exx_info.h"
 
 #include <unistd.h>
 #include <algorithm>
+#include <iostream>
 
 namespace ModuleIO
 {

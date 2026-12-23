@@ -1,6 +1,8 @@
+#include "read_input.h"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
+#include <cassert>
 #include <fstream>
 #include <sstream>
 #include <string>

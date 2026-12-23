@@ -366,6 +366,5 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         read_sync_bool(input.out_unshrinked_v);
         this->add_item(item);
     }
-    this->item_exx_advanced();
 }
 } // namespace ModuleIO

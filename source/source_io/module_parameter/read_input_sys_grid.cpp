@@ -3,6 +3,8 @@
 #include "source_base/global_function.h"
 #include "source_base/tool_quit.h"
 
+#include <iostream>
+
 namespace ModuleIO
 {
 

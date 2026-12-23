@@ -2,7 +2,6 @@
 #include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
-#include "read_input_sccs.h"
 namespace ModuleIO
 {
 void ReadInput::item_model()
@@ -182,8 +181,8 @@ void ReadInput::item_model()
         this->add_item(item);
     }
 
-    this->item_vdw();
     this->item_sccs();
+    this->item_vdw();
 
 }
 } // namespace ModuleIO
