@@ -318,7 +318,7 @@ std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> E
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
     const bool truncate_analytic_tail)
 {
-    return this->cal_Vs_minus_gauss(ucell,
+    return this->cal_Vs_minus_gauss_with_tail(ucell,
                                     list_A0,
                                     list_A1,
                                     Vs_in,

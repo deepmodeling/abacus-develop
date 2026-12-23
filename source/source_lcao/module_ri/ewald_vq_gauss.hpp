@@ -55,12 +55,21 @@ auto Ewald_Vq<Tdata>::cal_dVs_gauss(const UnitCell& ucell, const std::vector<TA>
 }
 
 template <typename Tdata>
-auto Ewald_Vq<Tdata>::cal_Vs_minus_gauss(const UnitCell& ucell,
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> Ewald_Vq<Tdata>::cal_Vs_minus_gauss(
+    const UnitCell& ucell,
+    const std::vector<TA>& list_A0,
+    const std::vector<TAC>& list_A1,
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in)
+{
+    return this->cal_Vs_minus_gauss_with_tail(ucell, list_A0, list_A1, Vs_in, false);
+}
+
+template <typename Tdata>
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> Ewald_Vq<Tdata>::cal_Vs_minus_gauss_with_tail(const UnitCell& ucell,
                                          const std::vector<TA>& list_A0,
                                          const std::vector<TAC>& list_A1,
                                          std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
                                          const bool truncate_analytic_tail)
-    -> std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>
 {
     ModuleBase::TITLE("Ewald_Vq", "cal_Vs_minus_gauss");
     ModuleBase::timer::start("Ewald_Vq", "cal_Vs_minus_gauss");

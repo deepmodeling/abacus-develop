@@ -210,13 +210,22 @@ class Ewald_Vq
         const UnitCell& ucell,
         const std::vector<TA>& list_A0,
         const std::vector<TAC>& list_A1,
-        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
-        const bool truncate_analytic_tail);
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in);
     inline std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> cal_dVs_minus_gauss(
         const UnitCell& ucell,
         const std::vector<TA>& list_A0,
         const std::vector<TAC>& list_A1,
         std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>& dVs_in);
+    /// Like cal_Vs_minus_gauss. With truncate_analytic_tail, blocks beyond
+    /// the range of both the bare and the Gaussian product are replaced by
+    /// their analytic multipole limit.
+    inline std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> cal_Vs_minus_gauss_with_tail(
+        const UnitCell& ucell,
+        const std::vector<TA>& list_A0,
+        const std::vector<TAC>& list_A1,
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
+        const bool truncate_analytic_tail);
+
     template <typename Tresult>
     std::map<TA, std::map<TAC, Tresult>> project_Vs_dVs_gauss(
         const UnitCell& ucell,

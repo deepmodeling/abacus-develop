@@ -171,7 +171,7 @@ auto Ewald_Vq<Tdata>::cal_Vq(const UnitCell& ucell,
     ModuleBase::TITLE("Ewald_Vq", "cal_Vq");
     ModuleBase::timer::start("Ewald_Vq", "cal_Vq");
 
-    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss = this->cal_Vs_minus_gauss(ucell,
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss = this->cal_Vs_minus_gauss_with_tail(ucell,
                                                                                              this->list_A0,
                                                                                              this->list_A1,
                                                                                              Vs_in,

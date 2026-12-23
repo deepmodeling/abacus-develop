@@ -34,11 +34,7 @@ double Ewald_Vq<Tdata>::get_Rcut_max(const int it0, const int it1)
 {
     double lcaos_rmax = this->lcaos_rcut.at(it0) * this->ccp_rmesh_times + this->lcaos_rcut.at(it1);
     double g_lcaos_rmax = this->g_lcaos_rcut.at(it0) * this->ccp_rmesh_times + this->g_lcaos_rcut.at(it1);
-    // The bare and the Gaussian products of the auxiliary basis end earlier
-    // than those of the local orbitals.
-    double abfs_rmax = this->abfs_rcut.at(it0) * this->ccp_rmesh_times + this->abfs_rcut.at(it1);
-    double g_abfs_rmax = this->g_abfs_ccp_rcut.at(it0) + this->g_abfs_ccp_rcut.at(it1);
-    return std::min({lcaos_rmax, g_lcaos_rmax, abfs_rmax, g_abfs_rmax});
+    return std::min(lcaos_rmax, g_lcaos_rmax);
 }
 
 template <typename Tdata>

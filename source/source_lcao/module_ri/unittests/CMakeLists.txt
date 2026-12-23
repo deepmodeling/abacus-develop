@@ -33,6 +33,8 @@ if(ENABLE_LCAO)
     TARGET MODULE_RI_ewald_vq
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_ewald_vq.cpp
+            ../ewald_tail_utils.cpp
+            ../ewald_mpi_utils.cpp
             ../gaussian_abfs.cpp
             ../lri_cv.cpp
             ../lri_cv_tools.cpp
