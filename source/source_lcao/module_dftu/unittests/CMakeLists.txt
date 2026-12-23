@@ -102,6 +102,7 @@ if(ENABLE_MPI)
         ../../../source_estate/module_dm/dmr_td.cpp
         ../../../source_estate/module_dm/dmr_full.cpp
         ../../../source_pw/module_pwdft/dftu_base.cpp
+        ../../../source_pw/module_pwdft/dftu_base_uramping.cpp
         ../../../source_pw/module_pwdft/dftu_base_io.cpp
         ../../../source_pw/module_pwdft/dftu_base_read.cpp
         ../../../source_pw/module_pwdft/dftu_base_write.cpp
@@ -168,6 +169,7 @@ if(ENABLE_MPI)
         ../../../source_estate/module_dm/dmr_td.cpp
         ../../../source_estate/module_dm/dmr_full.cpp
         ../../../source_pw/module_pwdft/dftu_base.cpp
+        ../../../source_pw/module_pwdft/dftu_base_uramping.cpp
         ../../../source_pw/module_pwdft/dftu_base_io.cpp
         ../../../source_pw/module_pwdft/dftu_base_read.cpp
         ../../../source_pw/module_pwdft/dftu_base_write.cpp

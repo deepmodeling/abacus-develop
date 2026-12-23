@@ -1139,6 +1139,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     uspp_support.o\
     update_cell_pw.o\
     dftu_base.o\
+    dftu_base_uramping.o\
     dftu_base_io.o\
     dftu_base_read.o\
     dftu_base_write.o\

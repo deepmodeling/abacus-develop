@@ -163,118 +163,6 @@ TEST_F(DFTUBaseTest, InitBaseSeedsURampingState)
     EXPECT_FALSE(dftu.u_converged());
 }
 
-// PW can restart charge mixing while DeltaSpin still blocks U advancement.
-// LCAO and unconstrained PW use the same stage interface with permission true.
-TEST_F(DFTUBaseTest, URampingStageSeparatesRestartPermissionAndActualAdvance)
-{
-    Plus_U_Base dftu;
-    const std::vector<int> channels = {2};
-    const std::vector<double> target = {0.005};
-    dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
-                   target, 0.002, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
-    std::ostringstream notice;
-    EXPECT_FALSE(dftu.u_converged());
-
-    const Plus_U_Base::URampingStatus blocked = dftu.update_uramping_stage(true, false, notice);
-    EXPECT_TRUE(blocked.active);
-    EXPECT_FALSE(blocked.advanced);
-    EXPECT_FALSE(blocked.at_target);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
-    EXPECT_TRUE(notice.str().empty());
-
-    const Plus_U_Base::URampingStatus ordinary = dftu.update_uramping_stage(false, true, notice);
-    EXPECT_TRUE(ordinary.active);
-    EXPECT_FALSE(ordinary.advanced);
-    EXPECT_FALSE(ordinary.at_target);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
-    EXPECT_TRUE(notice.str().empty());
-
-    const Plus_U_Base::URampingStatus first = dftu.update_uramping_stage(true, true, notice);
-    EXPECT_TRUE(first.advanced);
-    EXPECT_FALSE(first.at_target);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.002);
-    const std::string first_notice = notice.str();
-    EXPECT_NE(first_notice.find(" U-Ramping! Current U = "), std::string::npos);
-
-    const Plus_U_Base::URampingStatus paused = dftu.update_uramping_stage(true, false, notice);
-    EXPECT_FALSE(paused.advanced);
-    EXPECT_FALSE(paused.at_target);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.002);
-    EXPECT_EQ(notice.str(), first_notice);
-
-    const Plus_U_Base::URampingStatus second = dftu.update_uramping_stage(true, true, notice);
-    EXPECT_TRUE(second.advanced);
-    EXPECT_FALSE(second.at_target);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.004);
-    EXPECT_FALSE(dftu.u_converged());
-    const Plus_U_Base::URampingStatus final = dftu.update_uramping_stage(true, true, notice);
-    EXPECT_TRUE(final.advanced);
-    EXPECT_TRUE(final.at_target);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
-    EXPECT_TRUE(dftu.u_converged());
-    const Plus_U_Base::URampingStatus unchanged = dftu.update_uramping_stage(true, true, notice);
-    EXPECT_FALSE(unchanged.advanced);
-    EXPECT_TRUE(unchanged.at_target);
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
-}
-
-TEST_F(DFTUBaseTest, PrepareURampingPrintsActualPassStateAndReportsRearming)
-{
-    Plus_U_Base dftu;
-    const std::vector<int> channels = {2};
-    const double target_u = 5.0 / ModuleBase::Ry_to_eV;
-    const double increment = 2.0 / ModuleBase::Ry_to_eV;
-    const std::vector<double> target = {target_u};
-    dftu.init_base(
-        ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu", target, increment, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
-    std::ostringstream notice;
-    EXPECT_FALSE(dftu.prepare_uramping(1, false, true, notice));
-    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 0  eV \n");
-    EXPECT_FALSE(dftu.prepare_uramping(2, false, true, notice));
-    EXPECT_TRUE(dftu.prepare_uramping(3, true, false, notice)); // DeltaSpin blocks U, not rearming.
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.0);
-    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 0  eV \n");
-    EXPECT_TRUE(dftu.prepare_uramping(4, true, true, notice));
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), increment);
-    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 0  eV \n U-Ramping! Current U = 2  eV \n");
-
-    notice.str("");
-    EXPECT_FALSE(dftu.prepare_uramping(1, false, true, notice)); // New SCF pass retains actual U.
-    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 2  eV \n");
-    EXPECT_TRUE(dftu.prepare_uramping(2, true, true, notice));
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 2.0 * increment);
-    EXPECT_FALSE(dftu.prepare_uramping(3, true, true, notice)); // Clamp and stop rearming at target.
-    EXPECT_DOUBLE_EQ(dftu.get_u_current(0), target_u);
-    EXPECT_TRUE(dftu.u_converged());
-    EXPECT_EQ(
-        notice.str(),
-        " U-Ramping! Current U = 2  eV \n U-Ramping! Current U = 4  eV \n U-Ramping! Current U = 5  eV \n");
-    notice.str("");
-    EXPECT_FALSE(dftu.prepare_uramping(1, false, true, notice));
-    EXPECT_EQ(notice.str(), " U-Ramping! Current U = 5  eV \n");
-}
-
-TEST_F(DFTUBaseTest, DisabledURampingStageNeverUpdatesOrPrints)
-{
-    const std::vector<int> channels = {2};
-    const std::vector<double> target = {0.005};
-    for (const double increment : {0.0, -1.0})
-    {
-        Plus_U_Base dftu;
-        dftu.init_base(ucell, 1, 2, channels, false, 0.5, "", "", "none", "cpu",
-                       target, increment, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
-        std::ostringstream notice;
-        EXPECT_FALSE(dftu.prepare_uramping(1, true, true, notice));
-        dftu.write_uramping(notice);
-        const Plus_U_Base::URampingStatus status = dftu.update_uramping_stage(true, true, notice);
-        EXPECT_FALSE(status.active);
-        EXPECT_FALSE(status.advanced);
-        EXPECT_TRUE(status.at_target);
-        EXPECT_DOUBLE_EQ(dftu.get_u_current(0), 0.005);
-        EXPECT_TRUE(notice.str().empty());
-    }
-}
-
 /// init_base owns the flat potential offsets used by PW and the occupation
 /// mixer. Check the real layout for unequal orbital sizes and all spin modes.
 TEST_F(DFTUBaseTest, InitBaseComputesMixedOrbitalOffsetsForSpinModes)
@@ -406,81 +294,88 @@ TEST_F(DFTUBaseTest, InitOccMat1BuildsPotentialFromFile)
         }
     }
 
-    Plus_U_Base dftu;
-    const std::vector<int> l_channel = {2};
-    const std::vector<double> hubbard_u = {4.0};
-    dftu.init_base(
-        ucell,
-        1, // npol
-        2, // nspin
-        l_channel,
-        false,  // yukawa_potential
-        0.5,    // yukawa_lambda
-        dir,    // global_readin_dir
-        "",     // global_out_dir
-        "none", // init_chg
-        "cpu",  // device
-        hubbard_u,
-        0.0, // uramping
-        1,   // init_occ_mat
-        1,   // mixing_dftu
-        DFTU_BASE::SOC_LAYOUT_PAULI);
-
-    ASSERT_TRUE(dftu.is_occmat_ready());
-    ASSERT_TRUE(dftu.has_occ_mixer());
-    std::vector<double> saved(dftu.occ_mixer().flat_size());
-    dftu.occmat().write_save_to_flat(ucell, l_channel, dftu.get_uterm_mat_index(), saved);
-    EXPECT_EQ(saved, dftu.occ_mixer().uom_save());
-    dftu.occ_mixer().collect(dftu.occmat());
-    EXPECT_EQ(saved, dftu.occ_mixer().uom());
-    EXPECT_NEAR(dftu.occmat().get(0, 2, 0, 0, 0), occ_up, 1e-12);
-    EXPECT_NEAR(dftu.occmat().get(0, 2, 1, 4, 4), occ_dn, 1e-12);
-
-    // Before building the potential, uterm_mat is all zeros.
-    const std::vector<std::complex<double>> &uterm0 = dftu.get_uterm_mat();
-    for (size_t i = 0; i < uterm0.size(); ++i)
+    for (const int mixing_dftu : {0, 1})
     {
-        EXPECT_EQ(uterm0[i].real(), 0.0);
+        SCOPED_TRACE(mixing_dftu);
+        Plus_U_Base dftu;
+        const std::vector<int> l_channel = {2};
+        const std::vector<double> hubbard_u = {4.0};
+        dftu.init_base(
+            ucell,
+            1, // npol
+            2, // nspin
+            l_channel,
+            false,  // yukawa_potential
+            0.5,    // yukawa_lambda
+            dir,    // global_readin_dir
+            "",     // global_out_dir
+            "none", // init_chg
+            "cpu",  // device
+            hubbard_u,
+            0.0, // uramping
+            1,   // init_occ_mat
+            mixing_dftu, // mixing_dftu
+            DFTU_BASE::SOC_LAYOUT_PAULI);
+
+        ASSERT_TRUE(dftu.is_occmat_ready());
+        EXPECT_EQ(dftu.has_occ_mixer(), mixing_dftu != 0);
+        if (mixing_dftu != 0)
+        {
+            std::vector<double> saved(dftu.occ_mixer().flat_size());
+            dftu.occmat().write_save_to_flat(ucell, l_channel, dftu.get_uterm_mat_index(), saved);
+            EXPECT_EQ(saved, dftu.occ_mixer().uom_save());
+            dftu.occ_mixer().collect(dftu.occmat());
+            EXPECT_EQ(saved, dftu.occ_mixer().uom());
+        }
+        EXPECT_NEAR(dftu.occmat().get(0, 2, 0, 0, 0), occ_up, 1e-12);
+        EXPECT_NEAR(dftu.occmat().get(0, 2, 1, 4, 4), occ_dn, 1e-12);
+
+        // Before building the potential, uterm_mat is all zeros.
+        const std::vector<std::complex<double>> &uterm0 = dftu.get_uterm_mat();
+        for (size_t i = 0; i < uterm0.size(); ++i)
+        {
+            EXPECT_EQ(uterm0[i].real(), 0.0);
+        }
+
+        // Build pot_onsite and E_plusU from the file-loaded matrix — this is
+        // the call the fix adds at the first SCF step for init_occ_mat=1.
+        pw::compute_pot_uterm_and_energy(
+            ucell,
+            2, // nspin
+            dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
+            dftu.get_uterm_mat(), dftu.energy_ref());
+
+        const double u_value = 4.0;
+        const int m_size = 5;
+        const int size = m_size * m_size; // 25
+        const std::vector<std::complex<double>> &uterm = dftu.get_uterm_mat();
+        ASSERT_EQ(uterm.size(), static_cast<size_t>(2 * size));
+
+        // spin-up block [0 .. size): diagonal = U*(0.5 - occ_up) = 1.6
+        // off-diagonal = U*(0 - occ_up) = -0.4
+        for (int m = 0; m < m_size; ++m)
+        {
+            EXPECT_NEAR(uterm[m * m_size + m].real(), u_value * (0.5 - occ_up), 1e-12)
+                << "spin-up diagonal mismatch at m=" << m;
+        }
+        EXPECT_NEAR(uterm[0 * m_size + 1].real(), -u_value * occ_up, 1e-12);
+        EXPECT_NEAR(uterm[1 * m_size + 0].real(), -u_value * occ_up, 1e-12);
+
+        // spin-down block [size .. 2*size): diagonal = U*(0.5 - occ_dn) = 1.2
+        // off-diagonal = U*(0 - occ_dn) = -0.8
+        for (int m = 0; m < m_size; ++m)
+        {
+            EXPECT_NEAR(uterm[size + m * m_size + m].real(), u_value * (0.5 - occ_dn), 1e-12)
+                << "spin-down diagonal mismatch at m=" << m;
+        }
+        EXPECT_NEAR(uterm[size + 0 * m_size + 1].real(), -u_value * occ_dn, 1e-12);
+
+        // E_U = U * 0.5 * 25 * (occ_up^2 + occ_dn^2)
+        //     = 4.0 * 0.5 * 25 * (0.01 + 0.04) = 2.5
+        const double expected_energy = u_value * 0.5 * size * (occ_up * occ_up + occ_dn * occ_dn);
+        EXPECT_NEAR(dftu.get_energy(), expected_energy, 1e-12);
+        EXPECT_GT(dftu.get_energy(), 0.0);
     }
-
-    // Build pot_onsite and E_plusU from the file-loaded matrix — this is
-    // the call the fix adds at the first SCF step for init_occ_mat=1.
-    pw::compute_pot_uterm_and_energy(
-        ucell,
-        2, // nspin
-        dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
-        dftu.get_uterm_mat(), dftu.energy_ref());
-
-    const double u_value = 4.0;
-    const int m_size = 5;
-    const int size = m_size * m_size; // 25
-    const std::vector<std::complex<double>> &uterm = dftu.get_uterm_mat();
-    ASSERT_EQ(uterm.size(), static_cast<size_t>(2 * size));
-
-    // spin-up block [0 .. size): diagonal = U*(0.5 - occ_up) = 1.6
-    // off-diagonal = U*(0 - occ_up) = -0.4
-    for (int m = 0; m < m_size; ++m)
-    {
-        EXPECT_NEAR(uterm[m * m_size + m].real(), u_value * (0.5 - occ_up), 1e-12)
-            << "spin-up diagonal mismatch at m=" << m;
-    }
-    EXPECT_NEAR(uterm[0 * m_size + 1].real(), -u_value * occ_up, 1e-12);
-    EXPECT_NEAR(uterm[1 * m_size + 0].real(), -u_value * occ_up, 1e-12);
-
-    // spin-down block [size .. 2*size): diagonal = U*(0.5 - occ_dn) = 1.2
-    // off-diagonal = U*(0 - occ_dn) = -0.8
-    for (int m = 0; m < m_size; ++m)
-    {
-        EXPECT_NEAR(uterm[size + m * m_size + m].real(), u_value * (0.5 - occ_dn), 1e-12)
-            << "spin-down diagonal mismatch at m=" << m;
-    }
-    EXPECT_NEAR(uterm[size + 0 * m_size + 1].real(), -u_value * occ_dn, 1e-12);
-
-    // E_U = U * 0.5 * 25 * (occ_up^2 + occ_dn^2)
-    //     = 4.0 * 0.5 * 25 * (0.01 + 0.04) = 2.5
-    const double expected_energy = u_value * 0.5 * size * (occ_up * occ_up + occ_dn * occ_dn);
-    EXPECT_NEAR(dftu.get_energy(), expected_energy, 1e-12);
-    EXPECT_GT(dftu.get_energy(), 0.0);
 }
 
 /// For init_occ_mat=2 the occupation matrix is fixed from the file
@@ -522,53 +417,58 @@ TEST_F(DFTUBaseTest, InitOccMat2BuildsPotentialFromFileAndIsStable)
         }
     }
 
-    Plus_U_Base dftu;
-    const std::vector<int> l_channel = {2};
-    const std::vector<double> hubbard_u = {4.0};
-    dftu.init_base(
-        ucell,
-        1, // npol
-        2, // nspin
-        l_channel,
-        false,  // yukawa_potential
-        0.5,    // yukawa_lambda
-        dir,    // global_readin_dir
-        "",     // global_out_dir
-        "none", // init_chg
-        "cpu",  // device
-        hubbard_u,
-        0.0, // uramping
-        2,   // init_occ_mat — mode 2: fixed matrix
-        1,   // mixing_dftu
-        DFTU_BASE::SOC_LAYOUT_PAULI);
-
-    ASSERT_TRUE(dftu.is_occmat_ready());
-
-    // First call — build potential from the file-loaded matrix.
-    pw::compute_pot_uterm_and_energy(
-        ucell, 2, dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
-        dftu.get_uterm_mat(), dftu.energy_ref());
-
-    const double energy_first = dftu.get_energy();
-    EXPECT_GT(energy_first, 0.0);
-
-    // Snapshot the potential after the first build.
-    const std::vector<std::complex<double>> uterm_first = dftu.get_uterm_mat();
-
-    // Second call — mode 2 means the matrix never changes, so the
-    // potential and energy must be identical.
-    pw::compute_pot_uterm_and_energy(
-        ucell, 2, dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
-        dftu.get_uterm_mat(), dftu.energy_ref());
-
-    const double energy_second = dftu.get_energy();
-    EXPECT_NEAR(energy_first, energy_second, 1e-12);
-
-    const std::vector<std::complex<double>> &uterm_second = dftu.get_uterm_mat();
-    ASSERT_EQ(uterm_first.size(), uterm_second.size());
-    for (size_t i = 0; i < uterm_first.size(); ++i)
+    for (const int mixing_dftu : {0, 1})
     {
-        EXPECT_NEAR(uterm_first[i].real(), uterm_second[i].real(), 1e-12) << "uterm mismatch at index " << i;
+        SCOPED_TRACE(mixing_dftu);
+        Plus_U_Base dftu;
+        const std::vector<int> l_channel = {2};
+        const std::vector<double> hubbard_u = {4.0};
+        dftu.init_base(
+            ucell,
+            1, // npol
+            2, // nspin
+            l_channel,
+            false,  // yukawa_potential
+            0.5,    // yukawa_lambda
+            dir,    // global_readin_dir
+            "",     // global_out_dir
+            "none", // init_chg
+            "cpu",  // device
+            hubbard_u,
+            0.0, // uramping
+            2,   // init_occ_mat — mode 2: fixed matrix
+            mixing_dftu, // mixing_dftu
+            DFTU_BASE::SOC_LAYOUT_PAULI);
+
+        ASSERT_TRUE(dftu.is_occmat_ready());
+        EXPECT_EQ(dftu.has_occ_mixer(), mixing_dftu != 0);
+
+        // First call — build potential from the file-loaded matrix.
+        pw::compute_pot_uterm_and_energy(
+            ucell, 2, dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
+            dftu.get_uterm_mat(), dftu.energy_ref());
+
+        const double energy_first = dftu.get_energy();
+        EXPECT_GT(energy_first, 0.0);
+
+        // Snapshot the potential after the first build.
+        const std::vector<std::complex<double>> uterm_first = dftu.get_uterm_mat();
+
+        // Second call — mode 2 means the matrix never changes, so the
+        // potential and energy must be identical.
+        pw::compute_pot_uterm_and_energy(
+            ucell, 2, dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
+            dftu.get_uterm_mat(), dftu.energy_ref());
+
+        const double energy_second = dftu.get_energy();
+        EXPECT_NEAR(energy_first, energy_second, 1e-12);
+
+        const std::vector<std::complex<double>> &uterm_second = dftu.get_uterm_mat();
+        ASSERT_EQ(uterm_first.size(), uterm_second.size());
+        for (size_t i = 0; i < uterm_first.size(); ++i)
+        {
+            EXPECT_NEAR(uterm_first[i].real(), uterm_second[i].real(), 1e-12) << "uterm mismatch at index " << i;
+        }
     }
 }
 

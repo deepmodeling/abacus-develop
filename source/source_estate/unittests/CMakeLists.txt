@@ -232,6 +232,7 @@ set(mixing_driver_sources
     ../occ_mixer.cpp
     ../../source_pw/module_pwdft/setup_dftu_pw.cpp
     ../../source_pw/module_pwdft/dftu_base.cpp
+    ../../source_pw/module_pwdft/dftu_base_uramping.cpp
     ../../source_pw/module_pwdft/dftu_base_io.cpp
     ../../source_pw/module_pwdft/dftu_base_read.cpp
     ../../source_pw/module_pwdft/dftu_base_write.cpp
