@@ -46,4 +46,17 @@ class ExxDistribution
     std::vector<int> atoms;
     std::map<int, std::size_t> weights;
 };
+
+// Ewald subtracts the Gaussian contribution locally, before pair redistribution.
+struct EwaldRealSpace
+{
+    std::vector<int> atoms;
+    std::vector<std::pair<int, std::array<int, 3>>> images;
+
+    void assign(const ExxDistribution::Lists& partition)
+    {
+        atoms = partition.first;
+        images = partition.second.at(0);
+    }
+};
 #endif

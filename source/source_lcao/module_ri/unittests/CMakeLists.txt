@@ -10,8 +10,9 @@ if(ENABLE_LCAO)
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
   addtest(TARGET MODULE_RI_exx_distribution
-          LIBS module_ri_libri_usage
-          SOURCES test_exx_distribution.cpp ../exx_distribution.cpp)
+          LIBS base parameter device module_ri_libri_usage
+          SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
+                  ../../../source_base/test/mpi_test_main.cpp)
   if(MPIEXEC_EXECUTABLE)
     add_test(NAME MODULE_RI_exx_distribution_mpi
              COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4

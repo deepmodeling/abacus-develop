@@ -307,7 +307,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_objs[settings_list.first].cv.Vws = LRI_CV_Tools::get_CVws(ucell,Vs_temp);
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
-            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs);
+            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
             const auto &coulomb_param = settings_list.second.second;
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for(const auto &param_list : coulomb_param)
@@ -698,7 +698,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
 
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
-            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs);
+            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
             const auto& coulomb_param = settings_list.second.second;
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for (const auto& param_list: coulomb_param)
@@ -870,7 +870,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
 
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
-            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs);
+            this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for (const auto& param_list : settings_list.second.second)
             {

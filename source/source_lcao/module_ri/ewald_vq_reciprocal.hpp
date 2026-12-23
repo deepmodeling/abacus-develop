@@ -171,8 +171,8 @@ auto Ewald_Vq<Tdata>::cal_Vq(const UnitCell& ucell,
     ModuleBase::timer::start("Ewald_Vq", "cal_Vq");
 
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss = this->cal_Vs_minus_gauss(ucell,
-                                                                                             this->list_A0,
-                                                                                             this->list_A1,
+                                                                                             this->real_space.atoms,
+                                                                                             this->real_space.images,
                                                                                              Vs_in); //{ia0, {ia1, R}}
     const T_func_DPcal_Vq_dVq_minus_gauss<RI::Tensor<std::complex<double>>, RI::Tensor<Tdata>> func_cal_Vq_minus_gauss
         = std::bind(&Ewald_Vq<Tdata>::cal_Vq_minus_gauss,
@@ -212,8 +212,8 @@ auto Ewald_Vq<Tdata>::cal_dVq(const UnitCell& ucell,
 
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs_minus_gauss
         = this->cal_dVs_minus_gauss(ucell,
-                                    this->list_A0,
-                                    this->list_A1,
+                                    this->real_space.atoms,
+                                    this->real_space.images,
                                     dVs_in); //{ia0, {ia1, R}}
     const T_func_DPcal_Vq_dVq_minus_gauss<std::array<RI::Tensor<std::complex<double>>, Ndim>,
                                           std::array<RI::Tensor<Tdata>, Ndim>>

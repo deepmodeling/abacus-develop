@@ -1,4 +1,5 @@
 #include "../exx_distribution.h"
+#include "source_base/parallel_reduce.h"
 #include <RI/distribute/Distribute_Equally.h>
 #include <gtest/gtest.h>
 
@@ -19,6 +20,19 @@ struct Cell
 const std::vector<std::vector<std::vector<int>>> basis = {{{1, 2}}, {{1}}};
 const std::vector<int> atoms = {0, 1, 2, 3, 4, 5, 6, 7};
 
+void check_ownership(RI::Exx<int, int, 3, double>& exx, const ExxDistribution::Lists& expected)
+{
+    std::map<int, std::array<double, 3>> positions;
+    for (int i : atoms)
+    {
+        positions[i] = {double(i), 0, 0};
+    }
+    exx.set_parallel(MPI_COMM_WORLD, positions, {}, {1, 1, 1});
+    const RI::Label::Aab_Aab label = RI::Label::Aab_Aab::a01b01_a2b01;
+    EXPECT_EQ(exx.lri.parallel->list_A.at(label).a01, expected.first);
+    EXPECT_EQ(exx.lri.parallel->list_A.at(label).b01, expected.second.front());
+}
+
 TEST(ExxDistribution, SingleSpecies)
 {
     Cell cell;
@@ -29,6 +43,7 @@ TEST(ExxDistribution, SingleSpecies)
     const std::array<int, 3> period = {3, 1, 1};
     EXPECT_EQ(plan.split(MPI_COMM_WORLD, period),
               RI::Distribute_Equally::distribute_atoms_periods(MPI_COMM_WORLD, atoms, period, 2, false));
+    check_ownership(exx, plan.split(MPI_COMM_WORLD, {1, 1, 1}));
 }
 
 double variance(const ExxDistribution::Lists& lists)
@@ -42,9 +57,8 @@ double variance(const ExxDistribution::Lists& lists)
         }
     }
     double sums[] = {load, load * load};
-    MPI_Allreduce(MPI_IN_PLACE, sums, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    int size;
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    Parallel_Reduce::reduce_all(sums, 2);
+    const int size = RI::MPI_Wrapper::mpi_get_size(MPI_COMM_WORLD);
     return sums[1] / size - (sums[0] / size) * (sums[0] / size);
 }
 
@@ -52,10 +66,15 @@ TEST(ExxDistribution, MixedSpecies)
 {
     RI::Exx<int, int, 3, double> exx;
     const ExxDistribution plan(Cell{}, basis, exx);
+    check_ownership(exx, plan.split(MPI_COMM_WORLD, {1, 1, 1}));
+    EwaldRealSpace gaussian;
     for (int n : {1, 3})
     {
         const std::array<int, 3> period = {n, 1, 1};
         const ExxDistribution::Lists lists = plan.split(MPI_COMM_WORLD, period);
+        gaussian.assign(lists);
+        EXPECT_EQ(gaussian.atoms, lists.first);
+        EXPECT_EQ(gaussian.images, lists.second.front());
         std::vector<int> counts(64 * n);
         for (int i : lists.first)
         {
@@ -64,11 +83,10 @@ TEST(ExxDistribution, MixedSpecies)
                 ++counts.at((8 * i + j.first) * n + (j.second[0] + n) % n);
             }
         }
-        MPI_Allreduce(MPI_IN_PLACE, counts.data(), counts.size(), MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+        Parallel_Reduce::reduce_all(counts.data(), counts.size());
         EXPECT_EQ(counts, std::vector<int>(64 * n, 1));
 #if __has_include(<RI/parallel/Parallel_LRI_Equally_Weighted.h>)
-        int size;
-        MPI_Comm_size(MPI_COMM_WORLD, &size);
+        const int size = RI::MPI_Wrapper::mpi_get_size(MPI_COMM_WORLD);
         if (size == 4)
         {
             std::array<int, 8> local_images{};
@@ -88,13 +106,4 @@ TEST(ExxDistribution, MixedSpecies)
 #endif
     }
 }
-}
-
-int main(int argc, char** argv)
-{
-    MPI_Init(&argc, &argv);
-    testing::InitGoogleTest(&argc, argv);
-    const int status = RUN_ALL_TESTS();
-    MPI_Finalize();
-    return status;
 }
