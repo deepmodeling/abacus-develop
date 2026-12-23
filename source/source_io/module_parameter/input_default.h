@@ -35,6 +35,7 @@ struct InputDefault
     InputDefault(InputStage stage, const InputValue& value);
     static InputDefault formula(InputStage stage, const std::string& expression);
     static InputDefault process_count(InputStage stage);
+    static constexpr int density_cutoff_ratio = 4;
     static InputDefault wave_cutoff();
     bool use_default(const InputValue& request) const;
     std::vector<std::string> dependencies() const;

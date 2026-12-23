@@ -1,3 +1,4 @@
+// Parse registered INPUT default formulas and derive their dependencies, values and help text.
 #include "input_default.h"
 
 #include <cctype>
@@ -11,6 +12,7 @@ namespace ModuleIO
 namespace
 {
 using Kind = AvailabilityValueKind;
+constexpr double lcao_wave_cutoff_ry = 100.0;
 
 bool number(const std::string& token)
 {
@@ -29,12 +31,13 @@ class FormulaParser
     std::vector<std::string> parse(const std::string& text)
     {
         input_.str(text);
-        expression(0);
+        expression(Precedence::Sum);
         if (peek() != EOF) { fail(); }
         return tokens_;
     }
 
   private:
+    enum class Precedence { Sum, Product, Operand };
     std::istringstream input_;
     std::vector<std::string> tokens_;
 
@@ -49,15 +52,15 @@ class FormulaParser
         return input_.peek();
     }
 
-    void expression(int level)
+    void expression(Precedence level)
     {
-        if (level == 2)
+        if (level == Precedence::Operand)
         {
             operand();
             return;
         }
-        const std::string symbols = level == 0 ? "+-" : "*/";
-        const int next = level + 1;
+        const std::string symbols = level == Precedence::Sum ? "+-" : "*/";
+        const Precedence next = level == Precedence::Sum ? Precedence::Product : Precedence::Operand;
         expression(next);
         while (symbols.find(peek()) != std::string::npos)
         {
@@ -73,7 +76,7 @@ class FormulaParser
         if (first == '(')
         {
             input_.get();
-            expression(0);
+            expression(Precedence::Sum);
             if (peek() != ')') { fail(); }
             input_.get();
             return;
@@ -139,7 +142,8 @@ InputDefault InputDefault::process_count(InputStage stage)
 
 InputDefault InputDefault::wave_cutoff()
 {
-    InputDefault rule(InputStage::Numerical, InputValue(50.0));
+    const InputValue pw_wave_cutoff_ry(50.0);
+    InputDefault rule(InputStage::Numerical, pw_wave_cutoff_ry);
     rule.wave_cutoff_ = true;
     return rule;
 }
@@ -155,7 +159,12 @@ bool InputDefault::use_default(const InputValue& request) const
 
 std::string InputDefault::description() const
 {
-    if (wave_cutoff_) { return "ecutrho / 4 (if ecutrho is set), otherwise 100 for LCAO or 50 for PW"; }
+    if (wave_cutoff_)
+    {
+        const InputValue lcao_cutoff(lcao_wave_cutoff_ry);
+        return "ecutrho / " + std::to_string(density_cutoff_ratio) + " (if ecutrho is set), otherwise "
+               + lcao_cutoff.format() + " for LCAO or " + literal_.format() + " for PW";
+    }
     return expression_.empty() ? literal_.format() : expression_;
 }
 
@@ -196,11 +205,11 @@ InputValue InputDefault::evaluate(const InputValues& values, const InputContext&
         const InputValues::const_iterator density = requests.find("ecutrho");
         if (density != requests.end())
         {
-            const double cutoff = density->second.numbers.at(0) / 4.0;
+            const double cutoff = density->second.numbers.at(0) / density_cutoff_ratio;
             return InputValue(cutoff);
         }
         const InputValues::const_iterator basis = requests.find("basis_type");
-        if (basis != requests.end() && basis->second.strings.at(0) == "lcao") { return InputValue(100.0); }
+        if (basis != requests.end() && basis->second.strings.at(0) == "lcao") { return InputValue(lcao_wave_cutoff_ry); }
     }
     if (postfix_.empty()) { return literal_; }
     std::vector<InputValue> stack;

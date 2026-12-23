@@ -141,6 +141,7 @@ void write_dos_lcao(
                 out_app_flag,
                 precision,
                 bndpar,
+                kv.para_k.kpar,
                 spectrum);
 
         if (out_dos == 2 && !calculated)

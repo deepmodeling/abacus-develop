@@ -35,9 +35,10 @@ namespace RI_Util
                 }
                 else if(param.at("singularity_correction") == "revised_spencer")
                 {
-                    const double bvk_a1 = ucell.a1.norm() * p_kv->nmp[0];
-                    const double bvk_a2 = ucell.a2.norm() * p_kv->nmp[1];
-                    const double bvk_a3 = ucell.a3.norm() * p_kv->nmp[2];
+                    // a1, a2, a3 are in units of lat0; Rcut is in Bohr
+                    const double bvk_a1 = ucell.a1.norm() * ucell.lat0 * p_kv->nmp[0];
+                    const double bvk_a2 = ucell.a2.norm() * ucell.lat0 * p_kv->nmp[1];
+                    const double bvk_a3 = ucell.a3.norm() * ucell.lat0 * p_kv->nmp[2];
                     const double Rcut = 0.5 * std::min({bvk_a1, bvk_a2, bvk_a3});
                     param["Rcut"] = ModuleBase::GlobalFunc::TO_STRING(Rcut);
                 }
