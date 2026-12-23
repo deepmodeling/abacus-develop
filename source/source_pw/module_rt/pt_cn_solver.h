@@ -25,7 +25,7 @@ class PTCNSolverPW
         std::ostream &log);
 
     //! Save the known term and predict all orbitals for a new interval of length dt in Hartree atomic units.
-    void begin_trial(
+    void predict(
         HSOperator<T, Device> &left,
         const psi::Psi<T, Device> &previous,
         double dt,

@@ -19,11 +19,9 @@ PTCNSolverPW<T, Device>::PTCNSolverPW(
     const std::vector<int> &global_k,
     const diag_comm_info &comm,
     std::ostream &log)
-    : basis_(basis), comm_(comm), batch_(ctrl, global_k, comm, log), algebra_(comm), space_(comm)
+    : basis_(basis), comm_(comm), batch_(ctrl, global_k, comm, log), algebra_(comm), groups_(wg.nr), known_(wg.nr),
+      history_(wg.nr), space_(comm)
 {
-    groups_.resize(wg.nr);
-    known_.resize(wg.nr);
-    history_.resize(wg.nr);
     for (int ik = 0; ik < wg.nr; ++ik)
     {
         groups_[ik] = pt::group_bands(wg, ik);
@@ -31,13 +29,13 @@ PTCNSolverPW<T, Device>::PTCNSolverPW(
 }
 
 template <typename T, typename Device>
-void PTCNSolverPW<T, Device>::begin_trial(
+void PTCNSolverPW<T, Device>::predict(
     HSOperator<T, Device> &left,
     const psi::Psi<T, Device> &previous,
     double dt,
     psi::Psi<T, Device> *current)
 {
-    ModuleBase::timer::Scope timer("PTCNSolverPW", "begin_trial");
+    ModuleBase::timer::Scope timer("PTCNSolverPW", "predict");
     // Convert the Hamiltonian in Ry to Hartree for the half step.
     coeff_ = std::complex<double>(0.0, dt / 4.0);
     const T minus_coeff = static_cast<T>(-coeff_);

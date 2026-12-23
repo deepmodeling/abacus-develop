@@ -3,9 +3,9 @@
 #include "source_base/global_variable.h"
 #include "source_base/timer.h"
 #include "source_cell/cell_tools.h"
-#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_io/module_ctrl/ctrl_output_td_pw.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_pw/module_pwdft/force_pw.h"
 #include "source_pw/module_pwdft/hamilt_pw.h"
 #include "source_pw/module_rt/td_endpoint_pw.h"
@@ -23,7 +23,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::init_td(UnitCell *cell, const Input_para &i
     ion_ops_.reset(
         new pw::TDIonPW(cell, &this->sf, this->Pgrid, *this->pw_rhod, &this->chr, this->locpp.numeric, has_float));
 
-    // Attach the field to the potential and create the selected propagator and accepted-state storage.
+    // Attach the field to the potential and initialize orbital processing and accepted-state storage.
     this->pelec->pot->set_td_field_manager(this->field_);
 #ifdef __MPI
     const hsolver::diag_comm_info comm(this->pw_wfc->pool_world, this->pw_wfc->poolrank, this->pw_wfc->poolnproc);
@@ -31,7 +31,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::init_td(UnitCell *cell, const Input_para &i
     const hsolver::diag_comm_info comm(0, 1);
 #endif
     const int npol = cell->get_npol();
-    this->td_prop_ = pw::make_td_prop<T, Device>(*this->pw_wfc, inp, npol, this->kv.ik2iktot, comm, log_);
+    this->td_prop_.reset(new pw::TDPropPW<T, Device>(inp, npol, this->kv.ik2iktot, comm, log_));
     this->history_.prepare(*this->pelec->pot);
 }
 

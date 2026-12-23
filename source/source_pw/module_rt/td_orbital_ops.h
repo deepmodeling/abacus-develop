@@ -59,16 +59,6 @@ class TDOrbOps
 
     void prepare_buffers(int nbands, int nbasis);
 
-    void correct_orbitals(
-        T *current,
-        int ld,
-        int dim,
-        int bands,
-        int ik,
-        int istep,
-        int iter,
-        bool detailed_output);
-
     void record_orth(
         const OrthResult &result,
         int ik,
@@ -91,8 +81,11 @@ class TDOrbOps
         const diag_comm_info &comm,
         std::ostream &log);
 
-    /** @brief Apply common postprocessing to a completed predictor or corrector. */
-    void correct(
+    //! Whether orbitals may be modified by orthonormalization.
+    bool orth_enabled() const { return orth_method_ != OrthMethod::none; }
+
+    //! Clean padding and check all local k points. Return whether this pool changed any physical orbital.
+    bool correct(
         psi::Psi<T, Device> *current,
         int step,
         int iter,
@@ -106,10 +99,6 @@ class TDOrbOps
 
     /** @brief Clear spinor padding without changing physical coefficients or the k-point cursor; no communication. */
     void zero_padding(psi::Psi<T, Device> *current);
-
-    /** @brief Orthogonalize initial orbitals with clean padding; return whether this pool changed any physical orbital.
-     */
-    bool orth_initial(psi::Psi<T, Device> *current, int iter);
 
     /** @brief Check the converged initial state once; finite orthogonality errors are diagnostic only. */
     void check_initial(const psi::Psi<T, Device> &current, int iter);

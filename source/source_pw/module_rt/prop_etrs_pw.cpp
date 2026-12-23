@@ -3,7 +3,6 @@
 
 #include "source_base/parallel_device.h"
 #include "source_base/tool_quit.h"
-#include "source_pw/module_rt/td_ion_pw.h"
 
 #include <iostream>
 #include <sstream>
@@ -30,13 +29,6 @@ ETRSPropPW<T, Device>::ETRSPropPW(
         const double rel_tol = exponential_->rel_tol();
         log_ << "lanczos; tolerance=" << rel_tol << "; maximum dimension=" << exp_ctrl.krylov_max << '\n';
     }
-}
-
-template <typename T, typename Device>
-void ETRSPropPW<T, Device>::begin_trial()
-{
-    // Recompute the left half-step when a retry changes the interval duration or accepted starting state.
-    half_ready_ = false;
 }
 
 template <typename T, typename Device>
@@ -114,10 +106,6 @@ void ETRSPropPW<T, Device>::evolve(
     }
     else
     {
-        if (!half_ready_)
-        {
-            ModuleBase::WARNING_QUIT("ETRSPropPW", "Missing left half-step for the current trial.");
-        }
         const ModuleBase::Vector3<double> &right_field = field.A_right_ha();
         // Complete the cached left half-step using the current right-endpoint potential, field and ions.
         hamilt->bind_sample(veff, right_field, right);
@@ -146,7 +134,10 @@ void ETRSPropPW<T, Device>::evolve(
         }
         report(result, ik, totstep, scf_iter, log_detail);
     }
-    half_ready_ = true;
+    if (predictor)
+    {
+        hamilt->bind_sample(veff, field.A_right_ha(), right);
+    }
 }
 
 template class ETRSPropPW<std::complex<float>, base_device::DEVICE_CPU>;

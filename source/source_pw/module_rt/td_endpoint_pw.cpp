@@ -20,15 +20,17 @@ void orth_init_pw(
     const ModulePW::PW_Basis &rhod,
     int nspin,
     int nbands,
-    int iter,
-    bool do_orth)
+    int iter)
 {
     ModuleBase::timer::start("pw", "orth_init_pw");
     // Padding remains zero even when physical orbital corrections are disabled.
-    orbitals.zero_padding(&current);
-    if (do_orth)
+    if (!orbitals.orth_enabled())
     {
-        int changed = orbitals.orth_initial(&current, iter);
+        orbitals.zero_padding(&current);
+    }
+    else
+    {
+        int changed = orbitals.correct(&current, 0, iter, false);
         // Occupations and density construction contain collectives across pools.
         Parallel_Reduce::reduce_all(changed);
         if (changed > 0)
@@ -58,7 +60,7 @@ void prep_td_rho(
     const int &imp_sol)
 {
     ModuleBase::timer::start("pw", "prep_td_rho");
-    // Unconverged accepted trials recover density from the retained orbitals.
+    // Rebuild after orbital correction or acceptance of an unconverged trial.
     if (!rho_ready)
     {
         estate->psiToRho(current);
@@ -135,8 +137,7 @@ template void orth_init_pw(
     const ModulePW::PW_Basis &,
     int,
     int,
-    int,
-    bool);
+    int);
 template void prep_td_rho(
     const psi::Psi<std::complex<float>, base_device::DEVICE_CPU> &,
     elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_CPU> *,
@@ -175,8 +176,7 @@ template void orth_init_pw(
     const ModulePW::PW_Basis &,
     int,
     int,
-    int,
-    bool);
+    int);
 template void prep_td_rho(
     const psi::Psi<std::complex<double>, base_device::DEVICE_CPU> &,
     elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_CPU> *,
@@ -216,8 +216,7 @@ template void orth_init_pw(
     const ModulePW::PW_Basis &,
     int,
     int,
-    int,
-    bool);
+    int);
 template void prep_td_rho(
     const psi::Psi<std::complex<float>, base_device::DEVICE_GPU> &,
     elecstate::ElecStatePW<std::complex<float>, base_device::DEVICE_GPU> *,
@@ -256,8 +255,7 @@ template void orth_init_pw(
     const ModulePW::PW_Basis &,
     int,
     int,
-    int,
-    bool);
+    int);
 template void prep_td_rho(
     const psi::Psi<std::complex<double>, base_device::DEVICE_GPU> &,
     elecstate::ElecStatePW<std::complex<double>, base_device::DEVICE_GPU> *,

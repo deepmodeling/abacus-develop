@@ -35,7 +35,7 @@ void TDOrbOps<T, Device>::prepare_buffers(int nbands, int nbasis)
 }
 
 template <typename T, typename Device>
-void TDOrbOps<T, Device>::correct(
+bool TDOrbOps<T, Device>::correct(
     psi::Psi<T, Device> *current,
     int step,
     int iter,
@@ -43,18 +43,37 @@ void TDOrbOps<T, Device>::correct(
 {
     if (out_stat_)
     {
+        // Initial diagnostics describe only the latest SCF state.
+        if (step == 0)
+        {
+            orth_stats_ = TDOrthStats();
+        }
         orth_norms_.resize(current->get_nk());
     }
     zero_padding(current);
+    const int ld = current->get_nbasis();
+    const int bands = current->get_nbands();
+    bool changed = false;
     for (int ik = 0; ik < current->get_nk(); ++ik)
     {
         current->fix_k(ik);
-        const int ld = current->get_nbasis();
         const int dim = npol_ == 2 ? ld : current->get_ngk(ik);
-        const int bands = current->get_nbands();
-        T *data = current->get_pointer();
-        correct_orbitals(data, ld, dim, bands, ik, step, iter, detailed_output);
+        ModuleBase::timer::Scope timer("TDOrbOps", "correct_orbitals");
+        const OrthResult result = orthonormal_.apply(current->get_pointer(), ld, dim, bands, orth_method_, out_stat_);
+        record_orth(result, ik, step, iter);
+        changed = changed || result.status == OrthStatus::accepted;
+        if (detailed_output && result.gram_checked)
+        {
+            const int evolution_step = step + 1;
+            std::ostringstream record;
+            record << std::scientific << std::setprecision(6) << " PW RT-TDDFT orth: evolution_step=" << evolution_step
+                   << " scf_iter=" << iter << " global_k=" << global_k_.at(ik) + 1
+                   << " requested=" << orth_method_name(orth_method_) << " orth_before=" << result.before
+                   << " orth_after=" << result.after << '\n';
+            log_ << record.str();
+        }
     }
+    return changed;
 }
 
 template <typename T, typename Device>
@@ -131,33 +150,6 @@ void TDOrbOps<T, Device>::reset_orth_stats()
         orth_stats_ = TDOrthStats();
     }
     warned_events_ = 0;
-}
-
-template <typename T, typename Device>
-void TDOrbOps<T, Device>::correct_orbitals(
-    T *current,
-    int ld,
-    int dim,
-    int bands,
-    int ik,
-    int istep,
-    int iter,
-    bool detailed_output)
-{
-    ModuleBase::timer::start("TDOrbOps", "correct_orbitals");
-    const OrthResult result = orthonormal_.apply(current, ld, dim, bands, orth_method_, out_stat_);
-    record_orth(result, ik, istep, iter);
-    if (detailed_output && result.gram_checked)
-    {
-        const int evolution_step = istep + 1;
-        std::ostringstream record;
-        record << std::scientific << std::setprecision(6) << " PW RT-TDDFT orth: evolution_step=" << evolution_step
-               << " scf_iter=" << iter << " global_k=" << global_k_.at(ik) + 1
-               << " requested=" << orth_method_name(orth_method_) << " orth_before=" << result.before
-               << " orth_after=" << result.after << '\n';
-        log_ << record.str();
-    }
-    ModuleBase::timer::end("TDOrbOps", "correct_orbitals");
 }
 
 template <typename T, typename Device>
@@ -284,37 +276,10 @@ void TDOrbOps<T, Device>::zero_padding(psi::Psi<T, Device> *current)
 }
 
 template <typename T, typename Device>
-bool TDOrbOps<T, Device>::orth_initial(psi::Psi<T, Device> *current, int iter)
-{
-    ModuleBase::timer::start("TDOrbOps", "orth_initial");
-    bool changed = false;
-    if (orth_method_ != OrthMethod::none)
-    {
-        if (out_stat_)
-        {
-            // Initial diagnostics describe this SCF state, not earlier discarded iterates.
-            orth_stats_ = TDOrthStats();
-            orth_norms_.resize(current->get_nk());
-        }
-        for (int ik = 0; ik < current->get_nk(); ++ik)
-        {
-            current->fix_k(ik);
-            const int dim = npol_ == 2 ? current->get_nbasis() : current->get_ngk(ik);
-            const OrthResult result = orthonormal_.apply(
-                current->get_pointer(), current->get_nbasis(), dim, current->get_nbands(), orth_method_, out_stat_);
-            record_orth(result, ik, 0, iter);
-            changed = changed || result.status == OrthStatus::accepted;
-        }
-    }
-    ModuleBase::timer::end("TDOrbOps", "orth_initial");
-    return changed;
-}
-
-template <typename T, typename Device>
 void TDOrbOps<T, Device>::check_initial(const psi::Psi<T, Device> &current, int iter)
 {
     ModuleBase::timer::start("TDOrbOps", "check_initial");
-    const bool full_gram = orth_method_ != OrthMethod::none;
+    const bool full_gram = orth_enabled();
     const int ld = current.get_nbasis();
     const int bands = current.get_nbands();
     prepare_buffers(bands, ld);

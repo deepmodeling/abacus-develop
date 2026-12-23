@@ -1,10 +1,16 @@
 #ifndef PW_TD_PROP_PW_H
 #define PW_TD_PROP_PW_H
+#include "source_base/matrix.h"
+#include "source_basis/module_pw/pw_basis_k.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_pw/module_rt/td_hamilt_pw.h"
 #include "source_pw/module_rt/td_history_pw.h"
 #include "source_pw/module_rt/td_orbital_ops.h"
+
+#include <iosfwd>
+#include <memory>
+#include <vector>
 
 namespace pw
 {
@@ -15,10 +21,12 @@ class PWProp
   public:
     virtual ~PWProp() = default;
 
-    virtual void begin_trial() = 0;
+    //! Defer orbital correction until the interval is accepted.
+    virtual bool orth_at_endpoint() const { return false; }
 
     virtual double sample_time(double left, double right) const = 0;
 
+    //! Leave the Hamiltonian bound to the right endpoint for band energies.
     virtual void evolve(
         TDHamiltPW<T, Device> *hamilt,
         const TDHistoryPW<T, Device> &history,
@@ -37,18 +45,43 @@ class PWProp
 template <typename T, typename Device>
 class TDPropPW
 {
-  public:
-    /** @brief Take ownership of the initialized orbital service and propagator. */
-    TDPropPW(std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops, std::unique_ptr<PWProp<T, Device>> prop);
+  private:
+    const int npol_;
+    const hsolver::diag_comm_info comm_;
+    hsolver::TDOrbOps<T, Device> orb_ops_;
+    std::unique_ptr<PWProp<T, Device>> prop_;
 
-    void begin_trial();
+  public:
+    //! Initialize orbital processing before the ground-state SCF.
+    TDPropPW(
+        const Input_para &input,
+        int npol,
+        const std::vector<int> &global_k,
+        const hsolver::diag_comm_info &comm,
+        std::ostream &log);
+
+    //! Construct the requested propagator once the initial occupations are known.
+    void make_td_prop(
+        const ModulePW::PW_Basis_K &basis,
+        const Input_para &input,
+        const ModuleBase::matrix &wg,
+        const std::vector<int> &global_k,
+        std::ostream &log);
 
     double sample_time(double left, double right) const;
 
-    hsolver::TDOrbOps<T, Device> &orbitals() { return *orb_ops_; }
+    hsolver::TDOrbOps<T, Device> &orbitals() { return orb_ops_; }
+
+    //! Apply deferred orbital corrections and return whether the SCF density can be reused by all pools.
+    bool accept_endpoint(
+        psi::Psi<T, Device> *current,
+        int totstep,
+        int scf_iter,
+        bool log_detail,
+        bool converged);
 
     /** @brief Select endpoint operators before returning to density construction.
-     * totstep is the global electronic-step index; scf_iter counts corrector iterations within its trial interval.
+     * totstep is the global electronic-step index. scf_iter starts at 1 for the predictor of each trial.
      */
     void evolve(
         TDHamiltPW<T, Device> *hamilt,
@@ -62,20 +95,6 @@ class TDPropPW
         const int &totstep,
         const int &scf_iter,
         const bool &log_detail);
-
-  private:
-    std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops_;
-    std::unique_ptr<PWProp<T, Device>> prop_;
 };
-
-/** @brief Resolve input controls and construct only the selected propagation method. */
-template <typename T, typename Device>
-std::unique_ptr<TDPropPW<T, Device>> make_td_prop(
-    const ModulePW::PW_Basis_K &basis,
-    const Input_para &input,
-    int npol,
-    const std::vector<int> &global_k,
-    const hsolver::diag_comm_info &comm,
-    std::ostream &log);
 } // namespace pw
 #endif

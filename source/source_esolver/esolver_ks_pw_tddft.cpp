@@ -7,7 +7,6 @@
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "source_cell/cell_tools.h"
-#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
@@ -17,7 +16,9 @@
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_output/print_info.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_pw/module_pwdft/hamilt_pw.h"
+#include "source_pw/module_rt/td_conserv_pw.h"
 #include "source_pw/module_rt/td_endpoint_pw.h"
 #include "source_pw/module_rt/td_pw.h"
 
@@ -69,7 +70,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::before_all_runners(BaseCell &basecell, cons
     const int xc_type = XC_Functional::get_func_type();
     pw::check_td_input(inp, xc_type, this->general_exx_info_.cal_exx);
 
-    // 3) Prepare ionic operators, the propagator and accepted-state storage on the initialized PW grids.
+    // 3) Prepare ionic operators, orbital processing and accepted-state storage on the initialized PW grids.
     this->init_td(&ucell, inp);
 
     // 4) Initialize the requested endpoint observables.
@@ -193,7 +194,7 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
     this->field_->bind_field(trial);
 
     // 2) Locate the method's ionic sample and the right endpoint using times derived from the original step.
-    // CN uses midpoint ions; ETRS uses left-endpoint ions for its cached first half-step.
+    // CN samples the midpoint. ETRS and PT-CN use the left endpoint for the predictor.
     const double left_ha = (totstep - 1 + static_cast<double>(retry_index) / retry_parts) * full.dt;
     const double right_ha = (totstep - 1 + static_cast<double>(retry_index + 1) / retry_parts) * full.dt;
     const double sample_time = this->td_prop_->sample_time(left_ha, right_ha);
@@ -221,16 +222,15 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
     const double right_fs = right_ha * ModuleBase::AU_to_FS;
     ModuleIO::print_td_trial(left_fs, right_fs, retry_depth, &log_, &std::cout);
 
-    // 4) Reset trial caches and iterate the endpoint density through the common SCF loop.
-    // Each hamilt2rho_single call propagates from the accepted left state; iter_finish updates the endpoint potential.
+    // 4) Iterate the endpoint density through the common SCF loop.
+    // The predictor starts from the accepted left state. Each corrector uses the potential from iter_finish.
     const int iter_limit = this->scf_iter_limit(totstep);
-    this->td_prop_->begin_trial();
     const bool conv = this->scf_loop(*cell, totstep, iter_limit);
 
     // 5) Accept a converged trial or one at the subdivision limit; otherwise solve the two halves in order.
     const bool accept_trial = conv || retry_depth == this->inp_->td_max_halvings;
     ModuleIO::print_td_result(this->niter, this->drho, conv, accept_trial, &log_);
-    if (!conv && retry_depth < this->inp_->td_max_halvings)
+    if (!accept_trial)
     {
         ModuleIO::print_td_retry(left_fs, right_fs, &std::cout);
 
@@ -249,7 +249,9 @@ bool ESolver_KS_PW_TDDFT<T, Device>::advance_interval(
     // 6) Finalize each retained endpoint with its orbital density before saving it.
     const bool final_sample = retry_index + 1 == retry_parts;
     elecstate::ElecStatePW<T, Device> *estate = static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
-    pw::prep_td_rho(wave, estate, &this->chr, cell, *this->pw_rhod, conv, this->inp_->nspin, this->inp_->imp_sol);
+    const bool rho_ready =
+        this->td_prop_->accept_endpoint(&wave, totstep, this->niter, this->inp_->out_level == "ie", conv);
+    pw::prep_td_rho(wave, estate, &this->chr, cell, *this->pw_rhod, rho_ready, this->inp_->nspin, this->inp_->imp_sol);
     if (final_sample)
     {
         const bool need_products = this->inp_->vnl_in_h;
@@ -371,17 +373,15 @@ void ESolver_KS_PW_TDDFT<T, Device>::hamilt2rho_single(
         elecstate::ElecStatePW<T, Device> &estate = *static_cast<elecstate::ElecStatePW<T, Device> *>(this->pelec);
         hamilt::Hamilt<T, Device> *hamilt = static_cast<hamilt::Hamilt<T, Device> *>(this->p_hamilt);
         hamilt::HamiltHSOperator<T, Device> op(hamilt, this->pw_wfc);
-        const bool do_orth = this->inp_->td_orthonormal != "none";
         pw::orth_init_pw(
             this->td_prop_->orbitals(), op, current, estate, this->chr, ucell, *this->pw_rhod, this->inp_->nspin,
-            this->inp_->nbands, iter, do_orth);
+            this->inp_->nbands, iter);
 
         ModuleBase::timer::end("ESolver_KS_PW_TDDFT", "hamilt2rho_single");
         return;
     }
 
-    // 2) Propagate the accepted left state: CN correctors average endpoint potentials; ETRS correctors reuse the left
-    // half-step. The propagator performs the requested orbital correction and restores right-endpoint operators.
+    // 2) Predict or correct the endpoint orbitals and select the right-endpoint operators for the band energy.
     ModuleBase::TITLE("ESolver_KS_PW_TDDFT", "hamilt2rho_single (RT-TDDFT)");
     psi::Psi<T, Device> *current = this->stp.template get_psi_t<T, Device>();
     elecstate::Potential &potential = *this->pelec->pot;
@@ -421,7 +421,7 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int totste
     }
 
     // 2) Finalize the initial state's orthogonality check and rebuild its endpoint quantities if SCF is unconverged.
-    if (totstep == 0 && this->inp_->td_orthonormal == "none")
+    if (totstep == 0 && !this->td_prop_->orbitals().orth_enabled())
     {
         const psi::Psi<T, Device> *current = this->stp.template get_psi_t<T, Device>();
         this->td_prop_->orbitals().check_initial(*current, this->niter);
@@ -470,11 +470,12 @@ void ESolver_KS_PW_TDDFT<T, Device>::after_scf(UnitCell &ucell, const int totste
         out_dir, totstep, dt, energy.total, energy.total_field, energy.elec_field, energy.ion_field, energy.kinetic,
         energy.vel_corr, energy.potential, energy.smearing, this->inp_->td_out_stat, rank, &log_, &std::cout);
 
-    // 6) Seed initial history; after_prop saves subsequent physical endpoints.
+    // 6) Construct the propagator with the final occupations and seed the initial history.
     if (totstep == 0)
     {
         psi::Psi<T, Device> *current = this->stp.template get_psi_t<T, Device>();
         const unitcell::IonicState &initial_ions = ion_ops_->state();
+        this->td_prop_->make_td_prop(*this->pw_wfc, *this->inp_, this->pelec->wg, this->kv.ik2iktot, log_);
         this->history_.save(*current, *this->pelec, this->chr, initial_ions);
     }
 

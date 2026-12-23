@@ -20,8 +20,7 @@ void orth_init_pw(
     const ModulePW::PW_Basis &rhod,
     int nspin,
     int nbands,
-    int iter,
-    bool do_orth);
+    int iter);
 
 //! Prepare orbital density and its potential once for each retained electronic interval.
 template <typename T, typename Device>

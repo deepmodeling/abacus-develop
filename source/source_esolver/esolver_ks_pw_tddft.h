@@ -5,7 +5,6 @@
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_md/ion_endpoint.h"
 #include "source_pw/module_pwdft/nl_orb_data.h"
-#include "source_pw/module_rt/td_conserv_pw.h"
 #include "source_pw/module_rt/td_currents_pw.h"
 #include "source_pw/module_rt/td_history_pw.h"
 #include "source_pw/module_rt/td_ion_accel.h"
@@ -76,7 +75,7 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     //! Defer propagation iteration output until the full electronic-step endpoint is accepted.
     bool defer_iter_output(const int totstep) const override;
 
-    //! Finalize endpoint energy and observables and seed the accepted history after initial SCF.
+    //! Finalize observables and use the initial SCF state to construct the propagator and seed the history.
     void after_scf(UnitCell &ucell, const int totstep, const bool conv_esolver) override;
 
   private:
@@ -118,7 +117,7 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     double nrho0_ = 0.0;     // Initial density electron count used as the conservation reference.
     std::ofstream &log_;     // Running log shared with the driver.
 
-    //! Initialize ionic operators, the propagator and accepted-state storage on the common PW grids.
+    //! Initialize ionic operators, orbital processing and accepted-state storage on the common PW grids.
     void init_td(UnitCell *cell, const Input_para &inp);
 
     //! Initialize current and spin evaluators for the requested endpoint observables.
