@@ -1,3 +1,6 @@
+/// @file exx_spin_pair.h
+/// Reconstruct the lower off-diagonal EXX block when screening preserves Hermitian symmetry.
+/// For nspin=4, is=0, 1, 2, 3 denote up-up, up-down, down-up and down-down, respectively.
 #ifndef EXX_SPIN_PAIR_H
 #define EXX_SPIN_PAIR_H
 
@@ -15,6 +18,8 @@ using Cell = std::array<int, 3>;
 template <typename T>
 using Blocks = std::map<int, std::map<std::pair<int, Cell>, RI::Tensor<T>>>;
 
+/// Swap atoms A and B, wrap -R modulo the cell period and conjugate-transpose the orbital block.
+/// For X = D or H_exx, this gives X[2](B,A,-R) = X[1](A,B,R)^dagger.
 template <typename T>
 Blocks<T> adjoint(const Blocks<T>& input, const Cell& period)
 {
@@ -38,6 +43,8 @@ Blocks<T> adjoint(const Blocks<T>& input, const Cell& period)
     return result;
 }
 
+/// Require identical block keys and the same screening decision for each pair of blocks:
+/// max_ij |L_ij| > threshold if and only if max_ij |R_ij| > threshold.
 template <typename T>
 bool compatible(const Blocks<T>& left, const Blocks<T>& right, double threshold)
 {
@@ -58,6 +65,9 @@ bool compatible(const Blocks<T>& left, const Blocks<T>& right, double threshold)
     return true;
 }
 
+/// Compare D[1] with the redistributed adjoint of D[2] and check that every screened
+/// Coulomb block has a reverse partner. If any rank reports a mismatch, the caller
+/// contracts is=2 directly on all ranks.
 template <typename T, typename Distribution>
 bool matching_support(const Blocks<T>& density, const Blocks<T>& reverse, const Blocks<T>& coulomb,
                       const Distribution& post, const Cell& period, double threshold)
