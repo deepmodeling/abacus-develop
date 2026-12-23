@@ -37,8 +37,10 @@ if(ENABLE_LCAO)
     target_compile_options(rirs_gpu PRIVATE -UNDEBUG)
 
     if(ENABLE_CUSOLVERMP AND ENABLE_CUBLASMP)
-      add_executable(rirs_fit_check test_distributed_fit.cpp
-                                    ../../../source_base/test/mpi_test_main.cpp)
+      add_executable(
+        rirs_fit_check test_distributed_fit.cpp test_fourier_blocks.cpp
+                       ../../../source_base/test/mpi_test_main.cpp)
+      add_dependencies(rirs_fit_check rirs_quadrature)
       target_link_libraries(
         rirs_fit_check
         PRIVATE GTest::gtest
@@ -53,7 +55,9 @@ if(ENABLE_LCAO)
         COMMAND
           ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
           $<TARGET_FILE:rirs_fit_check> ${MPIEXEC_POSTFLAGS})
-      set_tests_properties(rirs_fit_check PROPERTIES PROCESSORS 4)
+      set_tests_properties(
+        rirs_fit_check PROPERTIES PROCESSORS 4 ENVIRONMENT
+                                  "RIRS_LIB=$<TARGET_FILE:rirs_quadrature>")
     endif()
   endif()
 

@@ -21,6 +21,16 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     const Points& dirs = pack.waves.vectors;
     const int nf = 3*centers.size();
     const int stride = pack.stride();
+    TranslationGrid grid;
+    const bool translated = !std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid) && grid.cells >= size;
+    if (adjoint && adjoint->size() != size_t(rows) * cols) throw std::invalid_argument("Fourier adjoint shape");
+    // Translated modes reduce across all ranks. Only a direct projection
+    // can skip empty tiles without dropping a collective.
+    if (!translated && (!rows || !cols))
+    {
+        const size_t entries = adjoint ? nf + (pack.strain ? 9 : 0) : 0;
+        return Row(entries);
+    }
     const double begin = grid_seconds();
     const std::function<void(Row&,const Point&,int,int)> describe = [&](Row& descriptors, const Point& c, int a, int l) {
         const int h = pack.initial[g.type[a]] + l;
@@ -31,8 +41,7 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     if (!library) throw std::runtime_error(dlerror());
     cublasHandle_t h;
     check(cublasCreate(&h), "Fourier cuBLAS");
-    TranslationGrid grid;
-    if (!std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid) && grid.cells >= size)
+    if (translated)
     {
         FourierModes modes(g, centers, grid, pack.waves.indices, rank, size, describe);
         Row result = project_modes(g, grid, modes, library, h, rank, size, stride, adjoint, pack);
@@ -72,7 +81,6 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     Row result;
     if (adjoint)
     {
-        if (adjoint->size() != size_t(rows) * cols) throw std::invalid_argument("Fourier adjoint shape");
         back.reserve(size_t(2) * chunk * rows);
         metric.load(*adjoint);
         result.resize(nf+(pack.strain ? 9 : 0));

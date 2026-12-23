@@ -9,7 +9,9 @@
 #include "source_estate/fp_energy.h"
 #include "source_io/module_parameter/parameter.h"
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
+#include <sstream>
 
 #ifdef __MPI
 #include <mpi.h>
