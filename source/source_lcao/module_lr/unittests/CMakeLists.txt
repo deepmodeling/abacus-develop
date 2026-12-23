@@ -97,6 +97,8 @@ set(lr_dm_test_sources
     ../dm_trans/dm_diff_ser.cpp
     ../exx_proj.cpp
     test_lr_util.cpp
+    test_lr_xc.cpp
+    ../utils/lr_xc.cpp
     ../utils/lr_util.cpp
     ../utils/lr_sparse.cpp
     ../../spar_hsr.cpp
@@ -201,6 +203,7 @@ if(ENABLE_LIBXC)
     SOURCES test_pot_hxc_lrtd.cpp
             ../potentials/pot_hxc_lrtd.cpp
             ../kernel_pots.cpp
+            ../utils/lr_xc.cpp
             ../potentials/pot_grad_xc.cpp
             ../potentials/xc_kernel.cpp
             ../potentials/xc_kxc.cpp
@@ -252,31 +255,41 @@ addtest(TARGET MODULE_LR_window_response SOURCES test_window_response_math.cpp
 addtest(
   TARGET MODULE_LR_nacv_tools
   LIBS base parameter device container psi
-  SOURCES test_nacv_tools.cpp test_nacv_solver.cpp ../nacv_tools.cpp
-          ../nacv_solver.cpp ../utils/lr_util.cpp ${lr_mpi_test_main})
+  SOURCES test_nacv_tools.cpp
+          test_lr_state_io.cpp
+          test_nacv_solver.cpp
+          test_nacv_factor.cpp
+          ../nacv_tools.cpp
+          ../lr_state_io.cpp
+          ../nacv_factor.cpp
+          ../utils/lr_xc.cpp
+          ../nacv_solver.cpp
+          ../utils/lr_util.cpp
+          ${lr_mpi_test_main})
 # Exercise the state writer with assertions disabled even in Debug test builds.
 set_property(
-  SOURCE ../nacv_tools.cpp
+  SOURCE ../lr_state_io.cpp
   APPEND
   PROPERTY COMPILE_DEFINITIONS NDEBUG)
 
 if(ENABLE_MPI)
-  add_test(
-    NAME MODULE_LR_nacv_tools_mpi2
-    COMMAND
-      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
-      $<TARGET_FILE:MODULE_LR_nacv_tools> ${MPIEXEC_POSTFLAGS}
-      --gtest_filter=ZeqCgPrecision.*:NacvFactorization.*:NacvIoMpi.*)
-  set_tests_properties(MODULE_LR_nacv_tools_mpi2 PROPERTIES PROCESSORS 2)
-  add_test(
-    NAME MODULE_LR_nacv_factorization_mpi4
-    COMMAND
-      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-      $<TARGET_FILE:MODULE_LR_nacv_tools> ${MPIEXEC_POSTFLAGS}
-      --gtest_filter=NacvFactorization.*)
-  set_tests_properties(MODULE_LR_nacv_factorization_mpi4 PROPERTIES PROCESSORS
-                                                                    4)
-  # Both invocations of NacvIoMpi use the same scratch filenames.
+  function(add_nacv_mpi_test name ranks filter)
+    add_test(
+      NAME ${name}
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks}
+        ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_LR_nacv_tools>
+        ${MPIEXEC_POSTFLAGS} --gtest_filter=${filter})
+    set_tests_properties(${name} PROPERTIES PROCESSORS ${ranks})
+  endfunction()
+
+  set(nacv_mpi2 "ZeqCgMpi.*:NacvIoMpi.*")
+  set(nacv_mpi4 "NacvFactorization.Distributed*")
+  set_tests_properties(
+    MODULE_LR_nacv_tools PROPERTIES ENVIRONMENT
+                                    "GTEST_FILTER=-${nacv_mpi2}:${nacv_mpi4}")
+  add_nacv_mpi_test(MODULE_LR_nacv_tools_mpi2 2 "${nacv_mpi2}")
+  add_nacv_mpi_test(MODULE_LR_nacv_factorization_mpi4 4 "${nacv_mpi4}")
   set_tests_properties(MODULE_LR_nacv_tools MODULE_LR_nacv_tools_mpi2
                        PROPERTIES RESOURCE_LOCK nacv_tools_scratch)
 endif()

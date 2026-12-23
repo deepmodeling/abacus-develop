@@ -31,7 +31,6 @@
 #include "source_lcao/module_lr/lr_spectrum.h"
 #include "source_lcao/module_lr/lr_zeq.h"
 #include "source_lcao/module_lr/nacv.h"
-#include "source_lcao/module_lr/nacv_tools.h"
 #include "source_lcao/module_lr/operator_casida/operator_lr_diag.h"
 #include "source_lcao/module_lr/utils/lr_util.h"
 #include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
@@ -42,7 +41,6 @@
 #include <algorithm>
 #include <cassert>
 #include <complex>
-#include <functional>
 #include <iostream>
 
 namespace LR
@@ -236,11 +234,8 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
     const Input_para& inp = *this->refs.inp;
     const bool nac_requested = !inp.lr_nac_pairs.empty();
     const int geometry_index = istep + 1;
-    std::vector<std::vector<double>> residuals;
-    if (nac_requested)
-    {
-        residuals.resize(this->dim.nspin);
-    }
+    const int nresid = nac_requested ? this->dim.nspin : 0;
+    std::vector<std::vector<double>> residuals(nresid);
     // set once here rather than inside the solver branches: the open-shell `spectrum` branch used
     // to leave it empty, and both the output path and the gradient index it
     this->amp.spin_types =
@@ -250,53 +245,13 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
         this->amp.spin_types = {inp.lr_target_spin};
     }
 
-    // a relaxation writes these once per ionic step; without the suffix every step would overwrite
-    // the last, and the trajectory would be impossible to inspect afterwards
-    const std::string step_suffix = this->relax.target.active() ? "_step" + std::to_string(istep) : "";
-    auto efile_out = [this, &step_suffix](const std::string& label) -> std::string
-    { return *this->refs.out_dir + "Excitation_Energy_" + label + step_suffix + ".dat"; };
-    auto vfile_out = [this, &step_suffix](const std::string& label) -> std::string
-    {
-        return *this->refs.out_dir + "Excitation_Amplitude_" + label + step_suffix + "_" +
-               std::to_string(this->refs.my_rank + 1) + ".dat";
-    };
-
     if (inp.lr_solver == "elpa")
     {
         ModuleBase::WARNING_QUIT("LR::Core::solve", "ESolver_LR doesn't support elpa now.");
     }
     else if (inp.lr_solver != "spectrum")
     {
-        const std::function<void(const std::string&, const Real<T>*, const T*, int, int)> write_states
-            = [this, &efile_out, &vfile_out, &step_suffix, nac_requested](
-                  const std::string& label, const Real<T>* e, const T* v, int dim, int nst)
-        {
-            if (nac_requested)
-            {
-                LR::write_nac_states(*this->refs.out_dir, label, step_suffix, this->refs.my_rank, e, v, dim, nst,
-                                     *this->refs.log);
-                return;
-            }
-            if (this->refs.my_rank == 0)
-            {
-                const std::string energy_file = efile_out(label);
-                if (!LR_Util::write_excitation_energy_file(energy_file, e, nst))
-                {
-                    const std::string message = "Failed to write " + energy_file;
-                    ModuleBase::WARNING_QUIT("LR::Core::solve", message);
-                }
-                *this->refs.log << " Write LR excitation energies to " << energy_file << '\n';
-            }
-            const std::string amplitude_file = vfile_out(label);
-            const int amplitude_digits = 8;
-            const int amplitudes_written = LR_Util::write_value(amplitude_file, amplitude_digits, v, nst, dim);
-            if (amplitudes_written != nst * dim)
-            {
-                const std::string message = "Failed to write " + amplitude_file;
-                ModuleBase::WARNING_QUIT("LR::Core::solve", message);
-            }
-            *this->refs.log << " Write LR excitation amplitudes to " << amplitude_file << '\n';
-        };
+        const std::string suffix = this->relax.target.active() ? "_step" + std::to_string(istep) : "";
         std::vector<double> precondition(inp.lr_solver == "lapack" ? 0 : this->amp.nloc, 1.0);
         // allocate and initialize A matrix and density matrix
         if (this->dim.openshell)
@@ -331,10 +286,7 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
                     this->amp.nloc, this->dim.nstates, true, geometry_index, this->amp.spin_types[0],
                     this->refs.my_rank, *this->refs.log);
             }
-            if (inp.out_wfc_lr)
-            {
-                write_states("openshell", energies, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates);
-            }
+            this->write_states(0, energies, suffix);
         }
         else
         {
@@ -368,11 +320,7 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
                         this->amp.nloc, this->dim.nstates, true, geometry_index, this->amp.spin_types[is],
                         this->refs.my_rank, *this->refs.log);
                 }
-                if (inp.out_wfc_lr)
-                {
-                    write_states(spin_types[is], energies, this->amp.x[is].template data<T>(),
-                                 this->amp.nloc, this->dim.nstates);
-                }
+                this->write_states(is, energies, suffix);
             }
         }
     }
@@ -441,12 +389,12 @@ void Core<T>::run_nac(const ModuleBase::matrix& ekb, const std::vector<std::vect
     const Input_para& inp = *this->refs.inp;
     const NacvRequest request{inp.lr_nac_pairs, inp.lr_nac_spin, inp.lr_grad_solver, inp.vl_in_h, inp.vh_in_h,
                               inp.lr_grad_thr, inp.lr_grad_maxiter};
-    const GradientInputs<T> gradient = this->gradient_inputs();
-    const module_dm::DensityMatrix<T, double> density = this->cal_dm_gs();
-    const NacvInputs<T> inputs{gradient, this->amp.x, this->amp.para_x, this->dim.nvirt, this->amp.nloc,
-                               ekb, residuals, density, this->gs.wg_all, *this->refs.rhod, *this->refs.rho,
-                               *this->refs.vloc, *this->refs.sfac, *this->refs.tcb, this->dim.openshell, request};
-    run_nac_requests(inputs, geometry_index);
+    const GradientInputs<T> lr_grad = this->gradient_inputs();
+    const module_dm::DensityMatrix<T, double> gs_dm = this->cal_dm_gs();
+    const NacvInputs<T> nac_batch{lr_grad, this->amp.x, this->amp.para_x, this->dim.nvirt, this->amp.nloc,
+                                  ekb, residuals, gs_dm, this->gs.wg_all, *this->refs.rhod, *this->refs.rho,
+                                  *this->refs.vloc, *this->refs.sfac, *this->refs.tcb, this->dim.openshell, request};
+    run_nac_requests(nac_batch, geometry_index);
 }
 
 template <typename T>

@@ -35,11 +35,11 @@ struct NacvResult
 /**
  * @brief Check deferred surface bounds after the LR root count is resolved.
  * @param[in] pairs INPUT-validated nonnegative surface indices; zero denotes S0.
- * @param[in] state_count Actual number of solved excited states.
+ * @param[in] nstates Actual number of solved excited states.
  * @throw std::invalid_argument If a requested root exceeds the solved window.
  * @details INPUT may leave lr_nstates nonpositive to request an automatic count.
  */
-void validate_nac_surfaces(const std::vector<int> &pairs, int state_count);
+void validate_nac_surfaces(const std::vector<int> &pairs, int nstates);
 
 /**
  * @brief Require the complete occupied/virtual orbital window for analytic NAC.
@@ -159,13 +159,13 @@ namespace LR
 /**
  * @brief Write existing LR eigenstate files with full double precision.
  * @param[in] directory Existing output directory including its trailing separator.
- * @param[in] label Spin label used by existing energy/amplitude filenames.
- * @param[in] suffix Existing optional ionic-step filename suffix.
+ * @param[in] spin_label Spin channel in both output filenames.
+ * @param[in] step_suffix Optional ionic step in both output filenames.
  * @param[in] rank Zero-based rank; energy output is restricted to rank zero.
- * @param[in] energies Excitation energies in Ry, one per state.
- * @param[in] amplitudes State-major local amplitude array.
- * @param[in] local_size Entries per state on this rank.
- * @param[in] state_count Number of states to write.
+ * @param[in] omega_ry One excitation energy per state in Ry.
+ * @param[in] tda_amp State-major local TDA amplitudes.
+ * @param[in] nloc Entries per state on this rank.
+ * @param[in] nstates Number of states to write.
  * @param[in,out] output Borrowed running log for successful absolute-path confirmations.
  * @throw std::runtime_error On all ranks if any state output file fails.
  * @pre All ranks in the LR world domain call this collectively; rank is the world rank.
@@ -175,13 +175,13 @@ namespace LR
 template <typename T>
 void write_nac_states(
     const std::string &directory,
-    const std::string &label,
-    const std::string &suffix,
+    const std::string &spin_label,
+    const std::string &step_suffix,
     int rank,
-    const double *energies,
-    const T *amplitudes,
-    int local_size,
-    int state_count,
+    const double *omega_ry,
+    const T *tda_amp,
+    int nloc,
+    int nstates,
     std::ostream &output);
 } // namespace LR
 

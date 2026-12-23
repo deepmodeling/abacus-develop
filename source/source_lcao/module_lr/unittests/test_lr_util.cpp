@@ -2,7 +2,6 @@
 #include "source_cell/klist.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/module_pot/td_field_manager.h"
-#include "source_lcao/module_lr/utils/lr_util.h"
 #include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
 #include <algorithm>
 #include <complex>
@@ -556,37 +555,4 @@ TEST(LRPlotterWiring, SelectedStateAndEffectiveDmk)
     }
 #endif
     check_plot_grid(1, 1, false);
-}
-
-TEST(XcKernelNames, CanonicalizesOnlyActualBuiltinAliases)
-{
-    EXPECT_EQ(LR_Util::canonical_xc_name("PZ"), "lda");
-    EXPECT_EQ(LR_Util::canonical_xc_name("SLAPZNOGXNOGC"), "lda");
-    EXPECT_EQ(LR_Util::canonical_xc_name("SLAPWPBXPBC"), "pbe");
-    EXPECT_EQ(LR_Util::canonical_xc_name("NOX+NOC"), "none");
-    EXPECT_EQ(LR_Util::canonical_xc_name("RPA"), "rpa");
-    EXPECT_EQ(LR_Util::canonical_xc_name("OPT_ORB"), "opt_orb");
-    EXPECT_EQ(LR_Util::canonical_xc_name("Unknown"), "unknown");
-}
-
-TEST(XcKernelNames, PreservesTheExistingCanonicalKernelCatalogue)
-{
-    EXPECT_TRUE(LR_Util::has_local_xc("lda"));
-    EXPECT_TRUE(LR_Util::has_local_xc("pwlda"));
-    EXPECT_TRUE(LR_Util::has_local_xc("pbe"));
-    EXPECT_EQ(LR_Util::hybrid_xc_list().size(), 9u);
-    for (const std::string &name : LR_Util::hybrid_xc_list())
-    {
-        EXPECT_EQ(LR_Util::has_local_xc(name), name != "hf");
-    }
-    for (const std::string &name : {"rpa",
-             "none",
-             "pz",
-             "pbesol",
-             "scan",
-             "blyp_lr",
-             "muller"})
-    {
-        EXPECT_FALSE(LR_Util::has_local_xc(name));
-    }
 }

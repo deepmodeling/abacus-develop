@@ -1267,6 +1267,7 @@ OBJS_TENSOR=tensor.o\
     refcount.o
 
     OBJS_LR=lr_util.o\
+    lr_xc.o\
     utils/lr_io.o\
     utils/lr_sparse.o\
     utils/exciton_plotter.o\
@@ -1300,6 +1301,7 @@ OBJS_TENSOR=tensor.o\
     lr_zeq.o\
     lr_sforce.o\
     lr_core.o\
+    lr_state_io.o\
     lr_gs_pot.o\
     esolver_lr.o\
 
@@ -1317,6 +1319,7 @@ OBJS_LR_GRAD=lr_force.o\
     nacv_ao.o\
     nacv_response.o\
     nacv_solver.o\
+    nacv_factor.o\
     nacv_tools.o\
     window_response.o\
     window_response_math.o\

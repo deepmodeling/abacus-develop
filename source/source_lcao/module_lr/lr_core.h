@@ -176,6 +176,11 @@ struct Core
     /// @param[in] istep Zero-based ionic step.
     /// @return Per-channel root residuals in Ry when NACs are requested, empty otherwise.
     std::vector<std::vector<double>> solve(double* ekb, int istep);
+    /// Write one spin channel if out_wfc_lr is enabled, preserving full precision for NAC.
+    /// @param[in] spin LR spin channel, zero for an unrestricted calculation.
+    /// @param[in] omega_ry Excitation energies for this channel in Ry.
+    /// @param[in] suffix Ionic-step suffix during relaxation, empty for a single geometry.
+    void write_states(int spin, const double* omega_ry, const std::string& suffix) const;
     /// Evaluate the requested NAC pairs for the solved geometry.
     /// @param[in] ekb Excitation energies in Ry by spin channel and root.
     /// @param[in] residuals Per-channel residuals from the same solve, in Ry.

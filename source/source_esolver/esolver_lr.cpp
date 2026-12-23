@@ -110,23 +110,14 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         // it the relaxation only reports a force, and whether E_gs + Omega actually goes down --
         // the thing being minimised -- cannot be read off the log at all.
         const double omega = this->lr_.relax.target.omega(this->pelec->ekb.c, this->lr_.dim.nstates);
-        auto max_abs = [](const ModuleBase::matrix &m) -> double
-        {
-            double v = 0.0;
-            for (int i = 0; i < m.nr * m.nc; ++i)
-            {
-                v = std::max(v, std::abs(m.c[i]));
-            }
-            return v;
-        };
         this->ofs_running_ << std::setprecision(8) << std::fixed << " EXCITED-STATE RELAX step " << istep
                            << ": E_gs = " << this->lr_.relax.etot_gs * ModuleBase::Ry_to_eV
                            << " eV, Omega = " << omega * ModuleBase::Ry_to_eV
                            << " eV, E_exc = " << (this->lr_.relax.etot_gs + omega) * ModuleBase::Ry_to_eV << " eV"
                            << std::setprecision(6) << " | |F_gs|max = "
-                           << max_abs(this->lr_.relax.force_gs) * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A
+                           << this->lr_.relax.force_gs.absmax() * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A
                            << ", |F_Omega|max = "
-                           << max_abs(this->lr_.relax.lr_force) * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A << " eV/Angstrom"
+                           << this->lr_.relax.lr_force.absmax() * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A << " eV/Angstrom"
                            << std::defaultfloat << std::endl;
     }
 

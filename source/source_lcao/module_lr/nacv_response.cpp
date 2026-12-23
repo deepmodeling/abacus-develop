@@ -24,7 +24,7 @@ namespace LR
 {
 struct NacvResponse::Impl
 {
-    const GradientInputs<double> &inputs;
+    const GradientInputs<double> &lr_grad;
     const int channel;
     const bool open_shell;
     const std::string solver;
@@ -48,23 +48,24 @@ struct NacvResponse::Impl
     std::unique_ptr<NacvFactorization> factorization;
 
     Impl(
-        const GradientInputs<double> &data,
+        const GradientInputs<double> &grad_ctx,
         int selected_channel,
         bool unrestricted,
         const std::string &selected_solver,
         const NacvResponseControls &settings)
-        : inputs(data), channel(selected_channel), open_shell(unrestricted), solver(selected_solver), controls(settings)
+        : lr_grad(grad_ctx), channel(selected_channel), open_shell(unrestricted), solver(selected_solver),
+          controls(settings)
     {
     }
 
     void prepare_diagonal()
     {
-        if (!diagonal_gaps.empty() || inputs.nloc == 0)
+        if (!diagonal_gaps.empty() || lr_grad.nloc == 0)
         {
             return;
         }
-        diagonal_gaps.assign(static_cast<std::size_t>(inputs.nloc), 1.0);
-        const GradientInputs<double> &g = inputs;
+        diagonal_gaps.assign(static_cast<std::size_t>(lr_grad.nloc), 1.0);
+        const GradientInputs<double> &g = lr_grad;
         const int nbands = g.nocc[0] + g.nvirt[0];
         const int spin_count = open_shell ? 2 : 1;
         int offset = 0;
@@ -99,7 +100,7 @@ struct NacvResponse::Impl
         {
             return;
         }
-        const GradientInputs<double> &g = inputs;
+        const GradientInputs<double> &g = lr_grad;
         for (int spin = 0; spin < 2; ++spin)
         {
             fused_psi_spin.push_back(LR_Util::get_psi_spin(g.psi_ks, spin, g.nk));
@@ -142,7 +143,7 @@ struct NacvResponse::Impl
     void apply_fused_open_left(const double *in, double *out)
     {
         const NacvTimerScope timer("NacvResponse", "apply_fused_open_left");
-        const GradientInputs<double> &g = inputs;
+        const GradientInputs<double> &g = lr_grad;
         for (int index = 0; index < g.nloc; ++index)
         {
             out[index] = diagonal_gaps[index] * in[index];
@@ -225,7 +226,7 @@ struct NacvResponse::Impl
     template <typename Operator, typename... Args>
     std::unique_ptr<Operator> make_z_operator(const Args &...args) const
     {
-        const GradientInputs<double> &g = inputs;
+        const GradientInputs<double> &g = lr_grad;
 #ifdef __EXX
         return LR_Util::make_unique<Operator>(
             g.xc_kernel, g.nspin, g.nbasis, g.nocc, g.nvirt, g.ucell, g.orb_cutoff, g.gd, g.psi_ks, g.eig_ks, g.exx_lri,
@@ -238,14 +239,14 @@ struct NacvResponse::Impl
 
     int open_dimension() const
     {
-        const GradientInputs<double> &g = inputs;
+        const GradientInputs<double> &g = lr_grad;
         return g.nk * (g.nocc[0] * g.nvirt[0] + g.nocc[1] * g.nvirt[1]);
     }
 
     void prepare_left()
     {
         const NacvTimerScope timer("NacvResponse", "prepare_left");
-        const GradientInputs<double> &g = inputs;
+        const GradientInputs<double> &g = lr_grad;
         if (open_shell)
         {
             const int dimension = open_dimension();
@@ -263,7 +264,7 @@ struct NacvResponse::Impl
     void prepare_right()
     {
         const NacvTimerScope timer("NacvResponse", "prepare_right");
-        const GradientInputs<double> &g = inputs;
+        const GradientInputs<double> &g = lr_grad;
         const std::weak_ptr<PotHxcLR> potential = g.pot[channel];
         if (open_shell)
         {
@@ -293,7 +294,7 @@ struct NacvResponse::Impl
 #ifdef __MPI
         else
         {
-            const Parallel_Blkcyclic &px = inputs.px[0];
+            const Parallel_Blkcyclic &px = lr_grad.px[0];
             const int process_rows = px.nrproc();
             const int process_columns = px.ncproc();
             const int process_dimension = std::max(process_rows, process_columns);
@@ -301,7 +302,7 @@ struct NacvResponse::Impl
             const int bounded_dimension = std::min(32, local_dimension);
             const int block = std::max(1, bounded_dimension);
             LR_Util::setup_2d_division(matrix_layout, block, dimension, dimension, px.ictxt());
-            std::vector<double> matrix = zvec_hessian_2d<double>(left, spin_count, inputs.nloc, matrix_layout);
+            std::vector<double> matrix = zvec_hessian_2d<double>(left, spin_count, lr_grad.nloc, matrix_layout);
             const bool cholesky = solver == "scalapack_chol";
             factorization.reset(new NacvFactorization(std::move(matrix), matrix_layout, cholesky));
         }
@@ -321,15 +322,15 @@ struct NacvResponse::Impl
         int count,
         int spin_count)
     {
-        const int ld = inputs.nloc;
+        const int ld = lr_grad.nloc;
         if (solver == "cg")
         {
             prepare_diagonal();
             std::function<void(const double *, double *)> apply = [&left, ld](const double *in, double *out)
             { left.hPsi(in, out, ld, 1); };
             solve_nac_cg(
-                solution, rhs, diagonal_gaps.data(), ld, count, std::move(apply), inputs.test_force, controls.tolerance,
-                controls.max_iterations);
+                solution, rhs, diagonal_gaps.data(), ld, count, std::move(apply), lr_grad.test_force,
+                controls.tolerance, controls.max_iterations);
             return;
         }
         if (!factorization)
@@ -383,7 +384,7 @@ struct NacvResponse::Impl
             std::copy_n(source, dimension, target);
 #endif
         }
-        if (inputs.test_force)
+        if (lr_grad.test_force)
         {
             LR_Util::print_value(solution, count, ld);
         }
@@ -391,13 +392,13 @@ struct NacvResponse::Impl
 };
 
 NacvResponse::NacvResponse(
-    const GradientInputs<double> &inputs,
+    const GradientInputs<double> &lr_grad,
     int channel,
     bool open_shell,
     const std::string &solver,
     const NacvResponseControls &controls)
 {
-    impl_.reset(new Impl(inputs, channel, open_shell, solver, controls));
+    impl_.reset(new Impl(lr_grad, channel, open_shell, solver, controls));
 }
 NacvResponse::~NacvResponse() = default;
 
@@ -408,12 +409,12 @@ void NacvResponse::solve(double *rhs, double *solution, int count)
     {
         impl_->prepare_diagonal();
         impl_->prepare_fused_open_left();
-        const int ld = impl_->inputs.nloc;
+        const int ld = impl_->lr_grad.nloc;
         const double *diag_ptr = impl_->diagonal_gaps.empty() ? nullptr : impl_->diagonal_gaps.data();
         const std::function<void(const double *, double *)> apply = [this](const double *in, double *out)
         { impl_->apply_fused_open_left(in, out); };
         solve_nac_cg(
-            solution, rhs, diag_ptr, ld, count, apply, impl_->inputs.test_force, impl_->controls.tolerance,
+            solution, rhs, diag_ptr, ld, count, apply, impl_->lr_grad.test_force, impl_->controls.tolerance,
             impl_->controls.max_iterations);
         return;
     }
@@ -430,7 +431,7 @@ void NacvResponse::solve(double *rhs, double *solution, int count)
         impl_->solve_with(*impl_->closed_left, rhs, solution, count, 1);
     }
 }
-void NacvResponse::solve_polarized(const double *amplitudes, double *solution)
+void NacvResponse::solve_polarized(const double *pol_amp, double *solution)
 {
     const NacvTimerScope timer("NacvResponse", "solve_polarized");
     if (!impl_->closed_right && !impl_->open_right)
@@ -438,18 +439,18 @@ void NacvResponse::solve_polarized(const double *amplitudes, double *solution)
         impl_->prepare_right();
     }
     const int count = 2;
-    const int ld = impl_->inputs.nloc;
+    const int ld = impl_->lr_grad.nloc;
     ct::Tensor rhs = LR_Util::newTensor<double>({count, ld});
     rhs.zero();
     if (impl_->open_shell)
     {
-        impl_->open_right->hPsi(amplitudes, rhs.data<double>(), ld, count);
+        impl_->open_right->hPsi(pol_amp, rhs.data<double>(), ld, count);
     }
     else
     {
-        impl_->closed_right->hPsi(amplitudes, rhs.data<double>(), ld, count);
+        impl_->closed_right->hPsi(pol_amp, rhs.data<double>(), ld, count);
     }
-    if (impl_->inputs.test_force)
+    if (impl_->lr_grad.test_force)
     {
         solve(rhs.data<double>(), solution, count);
         return;

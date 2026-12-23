@@ -6,7 +6,8 @@
 
 namespace LR
 {
-template <typename T> struct GradientInputs;
+template <typename T>
+struct GradientInputs;
 /** @brief INPUT-validated CG controls, with an absolute residual tolerance in Ry. */
 struct NacvResponseControls
 {
@@ -23,14 +24,14 @@ class NacvResponse
 {
   public:
     /**
-     * @param[in] inputs Borrowed converged reference; must outlive this object.
+     * @param[in] lr_grad Borrowed converged reference; must outlive this object.
      * @param[in] channel Selected singlet/triplet or unrestricted channel.
      * @param[in] open_shell Whether amplitudes concatenate alpha and beta blocks.
      * @param[in] solver Existing NAC response solver name.
      * @param[in] controls Existing accuracy settings, unchanged.
      */
     NacvResponse(
-        const GradientInputs<double> &inputs,
+        const GradientInputs<double> &lr_grad,
         int channel,
         bool open_shell,
         const std::string &solver,
@@ -38,16 +39,16 @@ class NacvResponse
     ~NacvResponse();
     /**
      * @param[in,out] rhs Packed local RHS in Ry, preserved by the solver.
-     * @param[out] solution Dimensionless local Z, with count rows of inputs.nloc.
+     * @param[out] solution Dimensionless local Z, with count rows of lr_grad.nloc.
      * @param[in] count Number of RHS rows.
      */
     void solve(double *rhs, double *solution, int count);
     /**
-     * @param[in] amplitudes Local state-major polarized TDA vectors.
+     * @param[in] pol_amp Local state-major polarized TDA vectors.
      * @param[out] solution Opposite half-difference Z rows. Force diagnostics retain
      * each individual Z row so the printed polarized forces keep their meaning.
      */
-    void solve_polarized(const double *amplitudes, double *solution);
+    void solve_polarized(const double *pol_amp, double *solution);
 
   private:
     struct Impl;
