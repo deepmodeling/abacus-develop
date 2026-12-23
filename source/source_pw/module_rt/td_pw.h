@@ -21,10 +21,7 @@ double td_momentum_bound(const ModulePW::PW_Basis_K &basis, const double tpiba);
 /** @brief Bound all sampled projector momenta; sample_vel enables the propagation and saved ionic velocities. */
 double td_sample_bound(
     const double &qmax,
-    const ModuleBase::Vector3<double> &a_left,
-    const ModuleBase::Vector3<double> &a_right,
-    const ModuleBase::Vector3<double> &a_prop,
-    const bool &shift_a,
+    double amax,
     const std::vector<ModuleBase::Vector3<double>> &vel,
     const unitcell::IonicState &prop,
     const unitcell::IonicState &left,

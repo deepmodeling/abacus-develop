@@ -1,5 +1,7 @@
 #ifndef PW_TD_ION_PI_PW_H
 #define PW_TD_ION_PI_PW_H
+#include "source_psi/psi.h"
+#include "source_pw/module_pwdft/nl_orb_data.h"
 #include "source_pw/module_pwdft/velocity_workspace.h"
 
 namespace pw
@@ -19,47 +21,35 @@ class TDIonPiPW
   public:
     using Complex = std::complex<Real>;
 
-    //! Initialize atom metadata and zero the requested derivative sums.
+    TDIonPiPW(const ModulePW::PW_Basis_K &basis, const pseudopot_cell_vnl &pp) : basis_(basis), pp_(pp) {}
+
+    //! Prepare the atomic offsets and derivative sums for a new set of orbitals.
     void begin(
         const UnitCell &cell,
         const std::vector<ModuleBase::Vector3<double>> &ion_vel,
         const ModuleBase::matrix &wg,
-        const bool &phase_rate,
-        const bool &need_inertia,
-        const bool &pool_root,
-        const int &ld,
-        const int &nkb,
-        const int &cols);
-    /** @brief Accumulate Pi and requested inertia derivatives for one k point; hp is in Hartree.
-     * @param[in,out] deriv_scratch Six momentum Hessians on entry, reused for translation-phase derivatives.
+        bool need_inertia);
+
+    /** @brief Accumulate the active k point. The Hamiltonian image is in Ry.
+     * @param[in,out] grad Three gradient blocks followed, for inertia, by six Hessian blocks
+     * reused internally for translation-phase derivatives.
      */
     void accum_k(
         const UnitCell &cell,
-        const ModulePW::PW_Basis_K &basis,
-        const pseudopot_cell_vnl &pp,
-        const int &ik,
-        const int &spin,
-        const int &cols,
-        const int &npol,
-        const bool &phase_rate,
-        const bool &need_inertia,
-        const Complex *wave,
+        int spin,
+        const psi::Psi<Complex, Device> &wave,
         const Complex *hp,
-        const Complex *sample_beta,
-        const Complex *grad,
-        Complex *deriv_scratch,
-        const Complex *coeff);
-    /** @brief Reduce the accumulated derivatives and include the external-field rate.
-     * @param[out] result Prepared storage: Pi is nat x 3; need_inertia also requires Hessian nat x 6 and rate nat x 3.
-     */
-    void reduce_pi(
-        const UnitCell &cell,
-        const ModuleBase::Vector3<double> &adot,
-        const bool &need_inertia,
-        const bool &pool_root,
-        PiDerivs *result);
+        const hamilt::NLOrbData &orbs,
+        Complex *grad);
+
+    //! Reduce nuclear derivatives and include the external-field rate.
+    PiDerivs reduce_pi(const UnitCell &cell, const ModuleBase::Vector3<double> &adot);
 
   private:
+    const ModulePW::PW_Basis_K &basis_;
+    const pseudopot_cell_vnl &pp_;
+    bool inertia_ = false;
+    bool phase_rate_ = false;
     ct::Tensor offsets_;
     ct::Tensor weights_;
     ct::Tensor sums_;

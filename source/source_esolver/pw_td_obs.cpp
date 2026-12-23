@@ -1,38 +1,25 @@
 #include "source_esolver/esolver_ks_pw_tddft.h"
 
+#include "source_base/constants.h"
 #include "source_base/global_variable.h"
 #include "source_base/module_parallel/para_bridge.h"
 #include "source_base/timer.h"
 #include "source_cell/cell_tools.h"
 #include "source_estate/module_charge/chg_rhog_io.h"
-#include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/module_vdw/vdw.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_ctrl/ctrl_output_pw.h"
-#include "source_io/module_ctrl/ctrl_output_td_pw.h"
-#include "source_io/module_energy/td_eij_pw.h"
+#include "source_io/module_current/td_current_pw.h"
+#include "source_io/module_current/td_spin_pw_io.h"
+#include "source_io/module_energy/td_eij_io.h"
 #include "source_io/module_output/td_conserv_io.h"
 #include "source_pw/module_pwdft/force_pw.h"
-#include "source_pw/module_pwdft/hamilt_pw.h"
-#include "source_pw/module_rt/td_pw.h"
 
-#include <iostream>
+#include <complex>
+#include <vector>
 
 namespace ModuleESolver
 {
-template <typename Device>
-const hamilt::NLOrbData<double, Device> *force_orbs(const hamilt::NLOrbData<double, Device> *orbs)
-{
-    return orbs;
-}
-
-template <typename Device>
-const hamilt::NLOrbData<double, Device> *force_orbs(const hamilt::NLOrbData<float, Device> *)
-{
-    // PW forces use double-precision orbitals and therefore require independent projections.
-    return nullptr;
-}
-
 template <typename T, typename Device>
 void ESolver_KS_PW_TDDFT<T, Device>::init_obs(const UnitCell &ucell, const Input_para &inp)
 {
@@ -41,6 +28,8 @@ void ESolver_KS_PW_TDDFT<T, Device>::init_obs(const UnitCell &ucell, const Input
     current_req_.charge_ions = current_req_.charge_total && unitcell::if_atoms_can_move(ucell.atoms, ucell.ntype);
     current_req_.charge_per_k = current_req_.charge_total && inp.out_current_k;
     current_req_.spin_current = inp.nspin == 4 && inp.td_out_spincur;
+    sampler_.reset(
+        new pw::TDEndpointPW<T, Device>(*this->pw_wfc, this->ppcell, *field_, td_prop_->orbitals(), inp, current_req_));
     vel_.initialize(ucell, *this->pw_wfc, this->kv, this->ppcell);
 
     if (inp.nspin == 4)
@@ -52,55 +41,58 @@ void ESolver_KS_PW_TDDFT<T, Device>::init_obs(const UnitCell &ucell, const Input
 }
 
 template <typename T, typename Device>
-const pw::PiDerivs &ESolver_KS_PW_TDDFT<T, Device>::prep_pi_derivs(const UnitCell &cell, const bool &need_inertia)
+void ESolver_KS_PW_TDDFT<T, Device>::out_observables(
+    const UnitCell &cell,
+    int totstep,
+    int rank,
+    const std::string &directory)
 {
-    const pw::PiDerivs *derivs = pi_sample_.pi_derivs(need_inertia);
-    if (derivs != nullptr)
-    {
-        return *derivs;
-    }
+    const Input_para &input = *this->inp_;
+    const bool mag = input.nspin == 4 && input.td_out_mag != "none";
+    const bool torque = input.nspin == 4 && input.td_out_torque;
     const psi::Psi<T, Device> &wave = *this->stp.template get_psi_t<T, Device>();
-    hamilt::HamiltPW<T, Device> *hamilt = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt);
-    pw::TDHamiltPW<T, Device> op(hamilt, *this->pw_wfc, this->inp_->td_nl_motion);
-    const Real *veff = this->pelec->pot->template get_veff_smooth_data<Real>();
-    const bool need_grad = current_req_.charge_total || current_req_.charge_per_k || current_req_.spin_current;
-    return pi_sample_.cal_pi(
-        cell, *this->pw_wfc, this->kv, &this->ppcell, wave, this->pelec->wg, *this->field_, this->inp_->td_vg_nl,
-        this->inp_->td_nl_motion, veff, need_inertia, need_grad, &op, &this->td_prop_->orbitals(), nullptr);
-}
+    const ModuleBase::Vector3<double> &a = field_->A_right_ha();
 
-template <typename T, typename Device>
-void ESolver_KS_PW_TDDFT<T, Device>::out_curr_spin(
-    const UnitCell &ucell,
-    const hamilt::NLOrbData<typename GetTypeReal<T>::type, Device> *nl_orbs,
-    const int &totstep,
-    const int &rank,
-    const std::string &output_dir)
-{
-    const psi::Psi<T, Device> &current = *this->stp.template get_psi_t<T, Device>();
-    const ModuleBase::Vector3<double> &vecpot = this->field_->A_right_ha();
-    ModuleBase::Vector3<double> nonlocal_a{0.0, 0.0, 0.0};
-    if (this->inp_->td_vg_nl != 0)
+    // Each pair of observables shares its numerical work on all ranks.
+    pw::TDCurrentResult currents;
+    if (pw::need_current(current_req_))
     {
-        nonlocal_a = vecpot;
+        currents = vel_.cal_current(wave, *this->pelec, a, current_req_, endpoint_.nl);
     }
-    // Evaluate observables with the accepted endpoint geometry, field and nuclear velocities.
-    const std::vector<ModuleBase::Vector3<double>> ion_vel = pw::td_ion_vel(ucell, this->inp_->td_nl_motion);
-    const pw::TDCurrentResult currents =
-        vel_.cal_current(current, *this->pelec, vecpot, nonlocal_a, ion_vel, current_req_, nl_orbs);
-
     pw::TDSpinResultPW moments;
-    if (this->inp_->nspin == 4 && (this->inp_->td_out_mag != "none" || this->inp_->td_out_torque))
+    if (mag || torque)
     {
-        moments = spin_.cal_mag_torque(current, *this->pelec, vecpot, nonlocal_a, ion_vel, nl_orbs);
+        moments = spin_.cal_mag_torque(wave, *this->pelec, a, endpoint_.nl);
     }
 
-    const double dt_ha = this->field_->dt_ha();
-    const int nkstot = this->kv.get_nkstot();
-    ModuleIO::out_curr_spin_pw(
-        currents, moments, current_req_, this->inp_->td_out_mag, this->inp_->orbital_dir, this->inp_->onsite_radius,
-        this->inp_->td_out_torque, ucell.orbital_fn, totstep, dt_ha, this->inp_->nspin, nkstot, rank, output_dir,
-        &log_);
+    if (rank != 0)
+    {
+        return;
+    }
+    const double time_fs = totstep * field_->dt_ha() * ModuleBase::AU_to_FS;
+    if (current_req_.charge_total)
+    {
+        const int nk = this->kv.get_nkstot() / (input.nspin == 2 ? 2 : 1);
+        ModuleIO::write_current_pw(currents, totstep, nk, current_req_.charge_per_k, directory, &log_);
+    }
+    if (current_req_.charge_ions)
+    {
+        ModuleIO::write_ion_current_pw(currents, totstep, directory, &log_);
+    }
+    if (mag)
+    {
+        ModuleIO::write_td_mag(
+            directory, totstep, time_fs, cell.orbital_fn, input.td_out_mag, input.orbital_dir, input.onsite_radius,
+            moments, &log_);
+    }
+    if (torque)
+    {
+        ModuleIO::write_td_torque(directory, totstep, time_fs, moments, &log_);
+    }
+    if (current_req_.spin_current)
+    {
+        ModuleIO::write_spin_cur(directory, totstep, time_fs, currents.spin, &log_);
+    }
 }
 
 template <typename T, typename Device>
@@ -108,9 +100,10 @@ void ESolver_KS_PW_TDDFT<T, Device>::out_conserv(const UnitCell &ucell, const in
 {
     if (this->inp_->td_out_stat)
     {
-        const double local_npsi = this->td_prop_->orbitals().wave_electrons(this->pelec->wg);
-        const hsolver::TDOrthStats &stats = this->td_prop_->orbitals().orth_stats();
-        const bool full_gram = this->inp_->td_orthonormal != "none";
+        const hsolver::TDOrbOps<T, Device> &orbitals = this->td_prop_->orbitals();
+        const double local_npsi = orbitals.wave_electrons(this->pelec->wg);
+        const hsolver::TDOrthStats &stats = totstep == 0 ? orbitals.orth_stats() : prop_stats_.orth;
+        const bool full_gram = orbitals.orth_enabled();
         const pw::TDConserv values = pw::cal_td_conserv(
             local_npsi, this->chr, ucell.omega, this->pw_wfc->poolrank, stats.before, stats.after, full_gram);
         if (totstep == 0)
@@ -128,12 +121,16 @@ void ESolver_KS_PW_TDDFT<T, Device>::out_eij(int totstep)
 {
     if (this->inp_->td_print_eij >= 0.0)
     {
-        psi::Psi<T, Device> &current = *this->stp.template get_psi_t<T, Device>();
-        hamilt::HamiltPW<T, Device> *hamilt = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt);
-        hamilt::HamiltHSOperator<T, Device> op(hamilt, this->pw_wfc);
-        ModuleIO::print_eij_pw(
-            op, this->td_prop_->orbitals(), current, this->kv, this->inp_->nspin, totstep, this->niter,
-            this->inp_->td_print_eij, log_);
+        const psi::Psi<T, Device> &current = *this->stp.template get_psi_t<T, Device>();
+        const int nband = current.get_nbands();
+        sampler_->for_each_eij(
+            this->td_hamilt(), current, this->kv,
+            [this, totstep, nband](int ik, int spin, const std::vector<std::complex<double>> &eij)
+            {
+                const ModuleIO::EijOutputInfo output{
+                    this->inp_->td_print_eij, totstep + 1, this->niter, ik + 1, this->inp_->nspin, spin + 1};
+                ModuleIO::print_eij(eij.data(), nband, nband, output, log_);
+            });
     }
 }
 
@@ -195,43 +192,11 @@ void ESolver_KS_PW_TDDFT<T, Device>::cal_force(BaseCell &basecell, ModuleBase::m
 }
 
 template <typename T, typename Device>
-const hamilt::NLOrbData<double, Device> *ESolver_KS_PW_TDDFT<T, Device>::force_proj(
-    ModuleBase::Vector3<double> *shift) const
-{
-    shift->set(0.0, 0.0, 0.0);
-    if (this->field_->gauge() == 1)
-    {
-        const ModuleBase::Vector3<double> &a = this->field_->A_right_ha();
-        if (this->inp_->td_vg_nl == 2)
-        {
-            *shift = a;
-        }
-        else if (this->inp_->td_vg_nl == 1 && a != *shift)
-        {
-            // The Hamiltonian uses shifted projectors while the force uses unshifted ones.
-            return nullptr;
-        }
-    }
-    if (!this->inp_->vnl_in_h || this->ppcell.nkb == 0)
-    {
-        return nullptr;
-    }
-    return force_orbs(&pi_sample_.orb_data());
-}
-
-template <typename T, typename Device>
 void ESolver_KS_PW_TDDFT<T, Device>::cal_ion_force(UnitCell &cell, pw::IonForce *force)
 {
     ModuleBase::timer::start("ESolver_KS_PW_TDDFT", "cal_ion_force");
 
-    // 1) Borrow finalized nuclear derivatives or prepare the initial endpoint.
-    const bool motion = this->inp_->td_nl_motion && this->inp_->vnl_in_h;
-    const pw::PiDerivs &derivs = this->prep_pi_derivs(cell, motion);
-
-    // 2) Evaluate position and direct field forces using matching endpoint overlaps.
-    ModuleBase::Vector3<double> shift{0.0, 0.0, 0.0};
-    const hamilt::NLOrbData<double, Device> *orbs = force_proj(&shift);
-    const std::vector<ModuleBase::Vector3<double>> vel = pw::td_ion_vel(cell, this->inp_->td_nl_motion);
+    // Evaluate position and direct field forces at the same endpoint as the nuclear derivatives.
     Forces<double, Device> ff(cell.nat);
 
     this->stp.update_psi_d();
@@ -241,12 +206,11 @@ void ESolver_KS_PW_TDDFT<T, Device>::cal_ion_force(UnitCell &cell, pw::IonForce 
     const bool use_onsite = this->inp_->dft_plus_u || this->inp_->sc_mag_switch;
 
     ff.cal_force(
-        orbs, this->inp_->esolver_type, shift, vel, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z,
+        endpoint_.nl, this->inp_->esolver_type, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z,
         this->inp_->gga_grad, use_onsite, cell, &force->position, vdw_result, *this->pelec, this->pw_rhod, &cell.symm,
         &this->sf, this->solvent, dftu, &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, wave);
 
-    // 3) Complete the constrained acceleration and physical force from the same endpoint derivatives.
-    pw::finish_ion_force(cell, derivs.hess, derivs.rate, motion, force);
+    pw::finish_ion_force(cell, endpoint_.nuclear, force);
 
     ModuleBase::timer::end("ESolver_KS_PW_TDDFT", "cal_ion_force");
 }
@@ -258,8 +222,15 @@ template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>:
     BaseCell &, ModuleBase::matrix &);
 template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::cal_ion_force(
     UnitCell &, pw::IonForce *);
-template const hamilt::NLOrbData<double, base_device::DEVICE_CPU> *
-ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::force_proj(ModuleBase::Vector3<double> *) const;
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::after_prop(UnitCell *, const int &);
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::out_observables(
+    const UnitCell &,
+    int,
+    int,
+    const std::string &);
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::out_conserv(
+    const UnitCell &, const int &);
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::out_eij(int);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::init_obs(
     const UnitCell &, const Input_para &);
 template double ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::cal_energy();
@@ -267,28 +238,11 @@ template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>
     BaseCell &, ModuleBase::matrix &);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::cal_ion_force(
     UnitCell &, pw::IonForce *);
-template const hamilt::NLOrbData<double, base_device::DEVICE_CPU> *
-ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::force_proj(ModuleBase::Vector3<double> *) const;
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::after_prop(UnitCell *, const int &);
-template const pw::PiDerivs &ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::prep_pi_derivs(
-    const UnitCell &, const bool &);
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::out_curr_spin(
-    const UnitCell &,
-    const hamilt::NLOrbData<float, base_device::DEVICE_CPU> *,
-    const int &,
-    const int &,
-    const std::string &);
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::out_conserv(
-    const UnitCell &, const int &);
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_CPU>::out_eij(int);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::after_prop(UnitCell *, const int &);
-template const pw::PiDerivs &ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::prep_pi_derivs(
-    const UnitCell &, const bool &);
-template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::out_curr_spin(
+template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::out_observables(
     const UnitCell &,
-    const hamilt::NLOrbData<double, base_device::DEVICE_CPU> *,
-    const int &,
-    const int &,
+    int,
+    int,
     const std::string &);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_CPU>::out_conserv(
     const UnitCell &, const int &);
@@ -301,8 +255,15 @@ template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>:
     BaseCell &, ModuleBase::matrix &);
 template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::cal_ion_force(
     UnitCell &, pw::IonForce *);
-template const hamilt::NLOrbData<double, base_device::DEVICE_GPU> *
-ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::force_proj(ModuleBase::Vector3<double> *) const;
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::after_prop(UnitCell *, const int &);
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::out_observables(
+    const UnitCell &,
+    int,
+    int,
+    const std::string &);
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::out_conserv(
+    const UnitCell &, const int &);
+template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::out_eij(int);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::init_obs(
     const UnitCell &, const Input_para &);
 template double ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::cal_energy();
@@ -310,28 +271,11 @@ template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>
     BaseCell &, ModuleBase::matrix &);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::cal_ion_force(
     UnitCell &, pw::IonForce *);
-template const hamilt::NLOrbData<double, base_device::DEVICE_GPU> *
-ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::force_proj(ModuleBase::Vector3<double> *) const;
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::after_prop(UnitCell *, const int &);
-template const pw::PiDerivs &ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::prep_pi_derivs(
-    const UnitCell &, const bool &);
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::out_curr_spin(
-    const UnitCell &,
-    const hamilt::NLOrbData<float, base_device::DEVICE_GPU> *,
-    const int &,
-    const int &,
-    const std::string &);
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::out_conserv(
-    const UnitCell &, const int &);
-template void ESolver_KS_PW_TDDFT<std::complex<float>, base_device::DEVICE_GPU>::out_eij(int);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::after_prop(UnitCell *, const int &);
-template const pw::PiDerivs &ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::prep_pi_derivs(
-    const UnitCell &, const bool &);
-template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::out_curr_spin(
+template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::out_observables(
     const UnitCell &,
-    const hamilt::NLOrbData<double, base_device::DEVICE_GPU> *,
-    const int &,
-    const int &,
+    int,
+    int,
     const std::string &);
 template void ESolver_KS_PW_TDDFT<std::complex<double>, base_device::DEVICE_GPU>::out_conserv(
     const UnitCell &, const int &);

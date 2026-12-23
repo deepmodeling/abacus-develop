@@ -2,6 +2,7 @@
 
 #include "source_pw/module_rt/prop_cn_pw.h"
 #include "source_pw/module_rt/prop_etrs_pw.h"
+#include "source_pw/module_rt/td_pw.h"
 
 #include "source_base/parallel_reduce.h"
 
@@ -26,19 +27,19 @@ hsolver::CNControls parse_cn_controls(const Input_para &input)
 
 template <typename T, typename Device>
 TDPropPW<T, Device>::TDPropPW(
+    const ModulePW::PW_Basis_K &basis,
     const Input_para &input,
     int npol,
     const std::vector<int> &global_k,
     const hsolver::diag_comm_info &comm,
     std::ostream &log)
-    : npol_(npol), kpar_(input.kpar), comm_(comm),
+    : basis_(basis), qmax_(td_momentum_bound(basis, basis.tpiba)), npol_(npol), kpar_(input.kpar), comm_(comm),
       orb_ops_(npol, hsolver::parse_orth_method(input.td_orthonormal), input.td_out_stat, global_k, comm, log)
 {
 }
 
 template <typename T, typename Device>
 void TDPropPW<T, Device>::make_td_prop(
-    const ModulePW::PW_Basis_K &basis,
     const Input_para &input,
     const ModuleBase::matrix &wg,
     const std::vector<int> &global_k,
@@ -47,7 +48,7 @@ void TDPropPW<T, Device>::make_td_prop(
     switch (input.propagator)
     {
     case 0:
-        prop_.reset(new CNPropPW<T, Device>(basis, parse_cn_controls(input), npol_, global_k, comm_, log));
+        prop_.reset(new CNPropPW<T, Device>(basis_, parse_cn_controls(input), npol_, global_k, comm_, log));
         break;
     case 2:
     {
@@ -63,7 +64,7 @@ void TDPropPW<T, Device>::make_td_prop(
         break;
     }
     case 4:
-        prop_.reset(new PTCNPropPW<T, Device>(basis, parse_cn_controls(input), npol_, wg, global_k, comm_, log));
+        prop_.reset(new PTCNPropPW<T, Device>(basis_, parse_cn_controls(input), npol_, wg, global_k, comm_, log));
         break;
     }
 }

@@ -46,6 +46,8 @@ template <typename T, typename Device>
 class TDPropPW
 {
   private:
+    const ModulePW::PW_Basis_K &basis_;
+    const double qmax_;
     const int npol_;
     const int kpar_;
     const hsolver::diag_comm_info comm_;
@@ -55,6 +57,7 @@ class TDPropPW
   public:
     //! Initialize orbital processing before the ground-state SCF.
     TDPropPW(
+        const ModulePW::PW_Basis_K &basis,
         const Input_para &input,
         int npol,
         const std::vector<int> &global_k,
@@ -63,11 +66,13 @@ class TDPropPW
 
     //! Construct the requested propagator once the initial occupations are known.
     void make_td_prop(
-        const ModulePW::PW_Basis_K &basis,
         const Input_para &input,
         const ModuleBase::matrix &wg,
         const std::vector<int> &global_k,
         std::ostream &log);
+
+    //! Global bound on unshifted |G+k| for the initialized basis.
+    double qmax() const { return qmax_; }
 
     double sample_time(double left, double right) const;
 

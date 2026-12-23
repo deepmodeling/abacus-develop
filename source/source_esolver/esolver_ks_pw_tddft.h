@@ -4,12 +4,13 @@
 #include "source_esolver/esolver_ks_pw.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_md/ion_endpoint.h"
-#include "source_pw/module_pwdft/nl_orb_data.h"
 #include "source_pw/module_rt/td_currents_pw.h"
+#include "source_pw/module_rt/td_endpoint_pw.h"
+#include "source_pw/module_rt/td_hamilt_pw.h"
 #include "source_pw/module_rt/td_history_pw.h"
 #include "source_pw/module_rt/td_ion_accel.h"
 #include "source_pw/module_rt/td_ion_pw.h"
-#include "source_pw/module_rt/td_pi_sample.h"
+#include "source_pw/module_rt/td_orbital_ops.h"
 #include "source_pw/module_rt/td_prop_pw.h"
 #include "source_pw/module_rt/td_spin_pw.h"
 
@@ -26,7 +27,7 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     ESolver_KS_PW_TDDFT();
     ~ESolver_KS_PW_TDDFT() override = default;
 
-    //! Initialize the field, propagation solver and accepted-state storage.
+    //! Initialize the field, orbital processing and endpoint observables.
     void before_all_runners(BaseCell &basecell, const Input_para &inp) override;
 
     //! Initialize once and propagate electrons along the MD path; istep is the ionic-step index.
@@ -84,8 +85,7 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     //! Accepted-subinterval statistics and elapsed time for one complete propagation interval.
     struct IntervalStats
     {
-        double before = 0.0;
-        double after = 0.0;
+        hsolver::TDOrthStats orth;
         double residual = 0.0;
         double duration = 0.0;
         int iters = 0;
@@ -101,14 +101,14 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     std::unique_ptr<pw::TDIonPW> ion_ops_; // Updates geometry-dependent PW operators from ionic samples.
     unitcell::IonicState prop_ions_;       // Ionic sample used by the propagation scheme's Hamiltonian.
     unitcell::IonicState right_ions_;      // Right-endpoint ionic sample used for density, energy and observables.
-    double qmax_ = 0.0;                    // Maximum unshifted |G+k| in inverse Bohr for radial-table bounds.
 
     // Observable evaluators and endpoint results.
     pw::CurrentRequest
         current_req_; // Enabled total charge current, per-k-point charge current and spin-current outputs.
-    pw::TDCurrentPW<Real, Device> vel_;            // Charge and spin-current evaluator for accepted endpoints.
-    pw::TDSpinPW<Real, Device> spin_;              // Endpoint magnetization and spin-torque evaluator.
-    pw::TDPiSamplePW<Real, Device> pi_sample_;     // Endpoint products and derivative workspace.
+    pw::TDCurrentPW<Real, Device> vel_;                    // Charge and spin-current evaluator for accepted endpoints.
+    pw::TDSpinPW<Real, Device> spin_;                      // Endpoint magnetization and spin-torque evaluator.
+    std::unique_ptr<pw::TDEndpointPW<T, Device>> sampler_; // Reusable endpoint workspaces.
+    pw::TDEndpointResult endpoint_;                        // Current physical sample shared by forces and observables.
     std::unique_ptr<pw::IonForce> endpoint_force_; // Current endpoint force, updated after MD completes its velocity.
 
     // Energy, conservation references and output.
@@ -117,17 +117,17 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
     double nrho0_ = 0.0;     // Initial density electron count used as the conservation reference.
     std::ofstream &log_;     // Running log shared with the driver.
 
-    //! Initialize ionic operators, orbital processing and accepted-state storage on the common PW grids.
+    //! Initialize ionic operators and orbital processing on the common PW grids.
     void init_td(UnitCell *cell, const Input_para &inp);
+
+    //! Borrow the operator from the currently installed PW Hamiltonian.
+    pw::TDHamiltPW<T, Device> &td_hamilt();
 
     //! Initialize current and spin evaluators for the requested endpoint observables.
     void init_obs(const UnitCell &cell, const Input_para &inp);
 
     //! Evaluate the current endpoint force using shared nuclear derivatives.
     void cal_ion_force(UnitCell &cell, pw::IonForce *force);
-
-    //! Select the nonlocal shift and compatible endpoint overlaps for the ionic position force.
-    const hamilt::NLOrbData<double, Device> *force_proj(ModuleBase::Vector3<double> *shift) const;
 
     //! Advance one electronic interval on the MD prediction, including internal retries.
     void prop_step(UnitCell *cell, const int &totstep, const bool &need_force);
@@ -143,26 +143,20 @@ class ESolver_KS_PW_TDDFT : public ESolver_KS_PW<T, Device>, public ModuleMD::Io
         const int &retry_depth,
         const elecstate::TDFieldState &full,
         const pw::TDIonPath &ions,
-        const bool &need_derivs,
         const double *right_ewald,
         IntervalStats *stats);
 
-    //! Evaluate endpoint energy and derivatives using the prepared density and potential.
-    void update_end_ks(UnitCell *cell, const bool &need_products, const bool &need_inertia);
+    //! Sample a physical endpoint, preserving eigenvalues for a converged initial state.
+    void sample_endpoint(UnitCell &cell, bool rebuild_energy, bool need_force);
 
     //! Save the accepted physical endpoint and report its electronic observables.
     void after_prop(UnitCell *cell, const int &totstep);
 
-    //! Prepare and borrow the requested endpoint derivatives and shared projections.
-    const pw::PiDerivs &prep_pi_derivs(const UnitCell &cell, const bool &need_inertia);
-
-    //! Evaluate and output currents and spin; nullptr selects independent nonlocal projection when no shared overlaps
-    //! exist.
-    void out_curr_spin(
+    //! Sample the enabled electronic observables at the final endpoint.
+    void out_observables(
         const UnitCell &cell,
-        const hamilt::NLOrbData<typename GetTypeReal<T>::type, Device> *nl_orbs,
-        const int &totstep,
-        const int &rank,
+        int totstep,
+        int rank,
         const std::string &out_dir);
 
     //! Establish initial electron-count references and print accepted endpoint conservation diagnostics.

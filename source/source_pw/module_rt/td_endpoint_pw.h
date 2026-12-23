@@ -1,10 +1,19 @@
 #ifndef TD_ENDPOINT_PW_H
 #define TD_ENDPOINT_PW_H
 
+#include "source_cell/klist.h"
+#include "source_estate/module_pot/td_field_manager.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_pw/module_pwdft/elecstate_pw.h"
+#include "source_pw/module_pwdft/nl_orb_data.h"
 #include "source_pw/module_rt/td_hamilt_pw.h"
+#include "source_pw/module_rt/td_ion_pi_pw.h"
+#include "source_pw/module_rt/td_obs_pw.h"
 #include "source_pw/module_rt/td_orbital_ops.h"
-#include "source_pw/module_rt/td_pi_sample.h"
+
+#include <complex>
+#include <functional>
+#include <vector>
 
 namespace pw
 {
@@ -34,35 +43,52 @@ void prep_td_rho(
     const int &nspin,
     const int &imp_sol);
 
-/** @brief Compute endpoint band and KS energies, sampling Pi derivatives when requested.
- * @param[in] current Retained endpoint orbitals, with fixed coefficients and occupations.
- * @param[in,out] estate Electronic density-dependent energies and effective potential.
- * @param[in] cell Endpoint geometry and nuclear velocities.
- * @param[in,out] hamilt Endpoint operator bindings and projector workspace.
- * @param[in,out] orbitals Band-energy workspace.
- * @param[in,out] pi_sample Shared nuclear Pi derivatives and orbital projections.
- * The density and effective potential must describe the retained orbitals.
- * This routine binds its endpoint operator before either energy or Pi evaluation.
- */
+//! Results for one set of orbitals, field and ionic velocities.
+struct TDEndpointResult
+{
+    hamilt::NLOrbData nl;
+    PiDerivs nuclear;
+};
+
+//! Evaluate retained orbitals using reusable workspaces. Each call produces an independent endpoint.
 template <typename T, typename Device>
-void cal_end_ks(
-    const psi::Psi<T, Device> &current,
-    elecstate::ElecStatePW<T, Device> *estate,
-    const UnitCell &cell,
-    TDHamiltPW<T, Device> *hamilt,
-    hsolver::TDOrbOps<T, Device> *orbitals,
-    const ModulePW::PW_Basis_K &basis,
-    const elecstate::TDFieldManager &field,
-    const int &vg_nl,
-    const bool &nl_motion,
-    TDPiSamplePW<typename GetTypeReal<T>::type, Device> *pi_sample,
-    const bool &need_products,
-    const bool &need_inertia,
-    const bool &need_grad,
-    pseudopot_cell_vnl *pp,
-    const int &imp_sol,
-    const bool &sc_mag,
-    const int &dft_u,
-    const std::string &assume_iso);
+class TDEndpointPW
+{
+  private:
+    using Real = typename T::value_type;
+    const elecstate::TDFieldManager &field_;
+    hsolver::TDOrbOps<T, Device> &orbitals_;
+    const Input_para &input_;
+    const bool currents_;
+    const bool torque_;
+    hamilt::NLOrbProjector<Real, Device> projector_;
+    TDIonPiPW<Real, Device> pi_;
+
+  public:
+    TDEndpointPW(
+        const ModulePW::PW_Basis_K &basis,
+        pseudopot_cell_vnl &pp,
+        const elecstate::TDFieldManager &field,
+        hsolver::TDOrbOps<T, Device> &orbitals,
+        const Input_para &input,
+        const CurrentRequest &currents);
+
+    //! Preserve the converged initial SCF spectrum unless the endpoint energy needs rebuilding.
+    TDEndpointResult sample(
+        const UnitCell &cell,
+        TDHamiltPW<T, Device> &op,
+        const psi::Psi<T, Device> &wave,
+        elecstate::ElecState *estate,
+        bool rebuild_energy,
+        bool need_force);
+
+    //! Deliver one matrix at a time on rank zero, in global order with zero-based k and spin indices.
+    void for_each_eij(
+        TDHamiltPW<T, Device> &op,
+        const psi::Psi<T, Device> &current,
+        const K_Vectors &kv,
+        const std::function<void(int, int, const std::vector<std::complex<double>> &)> &consume);
+};
+
 } // namespace pw
 #endif

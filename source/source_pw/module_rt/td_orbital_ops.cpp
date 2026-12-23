@@ -81,44 +81,43 @@ void TDOrbOps<T, Device>::cal_band_energy(
     HSOperator<T, Device> &op, const psi::Psi<T, Device> &current, ModuleBase::matrix *energies)
 {
     ModuleBase::timer::start("TDOrbOps", "cal_band_energy");
-    const int nband = current.get_nbands();
-    const int ld = current.get_nbasis();
-    prepare_buffers(nband, ld);
-    T *hpsi = hpsi_.template data<T>();
     for (int ik = 0; ik < current.get_nk(); ++ik)
     {
-        op.update_k(ik);
-        current.fix_k(ik);
-        const int npw = current.get_ngk(ik);
-        const OrbLayout layout{ld, npw, npol_, nband};
-        const int dim = orb_dim(layout);
-        const T *data = clean_orbs<T, Device>(current.get_pointer(), layout, &clean_);
-        op.hpsi(data, hpsi, ld, nband);
-        if (npol_ == 2)
-        {
-            zero_pad<T, Device>(hpsi, layout);
-        }
-        double *values = energies->c + ik * energies->nc;
-        cal_band_dot(data, hpsi, ld, dim, nband, values);
+        cal_band_k(op, current, ik, energies);
     }
     ModuleBase::timer::end("TDOrbOps", "cal_band_energy");
 }
 
 template <typename T, typename Device>
-void TDOrbOps<T, Device>::cal_band_dot(
-    const T *wave,
-    const T *hpsi,
-    const int &ld,
-    const int &dim,
-    const int &bands,
-    double *energies)
+const T *TDOrbOps<T, Device>::cal_band_k(
+    HSOperator<T, Device> &op,
+    const psi::Psi<T, Device> &current,
+    int ik,
+    ModuleBase::matrix *energies)
 {
-    band_dots_.resize(bands);
-    band_products_.dot(ld, dim, bands, wave, hpsi, band_dots_.data());
-    for (int band = 0; band < bands; ++band)
+    const int ld = current.get_nbasis();
+    const int bands = current.get_nbands();
+    const OrbLayout layout{ld, current.get_ngk(ik), npol_, bands};
+    prepare_buffers(bands, ld);
+    op.update_k(ik);
+    current.fix_k(ik);
+    const T *wave = clean_orbs<T, Device>(current.get_pointer(), layout, &clean_);
+    T *image = hpsi_.template data<T>();
+    op.hpsi(wave, image, ld, bands);
+    if (npol_ == 2)
     {
-        energies[band] = std::real(band_dots_[band]);
+        zero_pad<T, Device>(image, layout);
     }
+    if (energies != nullptr)
+    {
+        band_dots_.resize(bands);
+        band_products_.dot(ld, orb_dim(layout), bands, wave, image, band_dots_.data());
+        for (int band = 0; band < bands; ++band)
+        {
+            (*energies)(ik, band) = std::real(band_dots_[band]);
+        }
+    }
+    return image;
 }
 
 template <typename T, typename Device>
@@ -149,7 +148,6 @@ void TDOrbOps<T, Device>::reset_orth_stats()
     {
         orth_stats_ = TDOrthStats();
     }
-    warned_events_ = 0;
 }
 
 template <typename T, typename Device>
@@ -161,32 +159,7 @@ void TDOrbOps<T, Device>::record_orth(
 {
     if (result.status == OrthStatus::failed)
     {
-        const char *stage = istep == 0 ? "initialization" : "propagation";
-        std::ostringstream message;
-        const int evolution_step = istep + 1;
-        message << std::setprecision(16) << " PW RT-TDDFT orbital validation failed (" << stage
-                << "): evolution_step=" << evolution_step << " scf_iter=" << iter
-                << " global_k=" << global_k_.at(ik) + 1 << " requested=" << orth_method_name(orth_method_) << '\n'
-                << "   last_attempted=" << orth_method_name(result.actual) << " passes=" << result.passes
-                << " fallbacks=" << result.fallbacks << '\n'
-                << "   " << orth_failure_name(result.failure) << "; " << result.reason;
-        if (result.gram_checked)
-        {
-            message << '\n'
-                    << "   before=" << result.before << " after=" << result.after
-                    << " tolerance=" << orth_tolerance<T>();
-        }
-        // stdout is disabled on non-world-root ranks; a failing pool must still report its error.
-        if (comm_.rank == 0)
-        {
-            std::cerr << message.str() << std::endl;
-        }
-#ifdef __MPI
-        // Let the pool root flush its diagnostic before another rank's exit stops the MPI job.
-        double diagnostic_written = 1.0;
-        Parallel_Common::bcast_data(&diagnostic_written, 1, comm_.comm, 0);
-#endif
-        ModuleBase::WARNING_QUIT("TDOrbOps", message.str());
+        report_orth_failure(result, ik, istep, iter);
     }
     report_orth_warning(result, ik, istep, iter);
     if (out_stat_)
@@ -198,6 +171,41 @@ void TDOrbOps<T, Device>::record_orth(
             orth_stats_.after = std::max(orth_stats_.after, result.after);
         }
     }
+}
+
+template <typename T, typename Device>
+void TDOrbOps<T, Device>::report_orth_failure(
+    const OrthResult &result,
+    int ik,
+    int istep,
+    int iter) const
+{
+    const char *stage = istep == 0 ? "initialization" : "propagation";
+    std::ostringstream message;
+    const int evolution_step = istep + 1;
+    message << std::setprecision(16) << " PW RT-TDDFT orbital validation failed (" << stage
+            << "): evolution_step=" << evolution_step << " scf_iter=" << iter << " global_k=" << global_k_.at(ik) + 1
+            << " requested=" << orth_method_name(orth_method_) << '\n'
+            << "   last_attempted=" << orth_method_name(result.actual) << " passes=" << result.passes
+            << " fallbacks=" << result.fallbacks << '\n'
+            << "   " << orth_failure_name(result.failure) << "; " << result.reason;
+    if (result.gram_checked)
+    {
+        message << '\n'
+                << "   before=" << result.before << " after=" << result.after << " tolerance=" << orth_tolerance<T>();
+    }
+    // stdout is disabled on non-world-root ranks; a failing pool must still report its error.
+    const std::string text = message.str();
+    if (comm_.rank == 0)
+    {
+        std::cerr << text << std::endl;
+    }
+#ifdef __MPI
+    // Let the pool root flush its diagnostic before another rank's exit stops the MPI job.
+    double diagnostic_written = 1.0;
+    Parallel_Common::bcast_data(&diagnostic_written, 1, comm_.comm, 0);
+#endif
+    ModuleBase::WARNING_QUIT("TDOrbOps", text);
 }
 
 template <typename T, typename Device>

@@ -48,7 +48,9 @@ __global__ void deriv_kernel(
     int tiles,
     const int *offsets,
     const double *weight,
-    const thrust::complex<Real> *coeff,
+    const thrust::complex<Real> *grad_b,
+    const thrust::complex<Real> *dproj,
+    const thrust::complex<Real> *dgrad,
     const thrust::complex<Real> *hpsi,
     const thrust::complex<Real> *phase,
     const thrust::complex<Real> *hess,
@@ -61,7 +63,8 @@ __global__ void deriv_kernel(
     if (col < cols)
     {
         value = ion_deriv_col(
-            component / 9, component % 9, col, nkb, cols, npol, offsets, weight, coeff, hpsi, phase, hess);
+            component / 9, component % 9, col, nkb, cols, npol, offsets, weight, grad_b, dproj, dgrad, hpsi, phase,
+            hess);
     }
     using Reduce = cub::BlockReduce<double, pi_tile>;
     __shared__ typename Reduce::TempStorage storage;
@@ -128,7 +131,9 @@ void ion_deriv_op<Real, base_device::DEVICE_GPU>::operator()(
     int npol,
     const int *offsets,
     const double *weight,
-    const std::complex<Real> *coeff,
+    const std::complex<Real> *grad_b,
+    const std::complex<Real> *dproj,
+    const std::complex<Real> *dgrad,
     const std::complex<Real> *hpsi,
     const std::complex<Real> *phase,
     const std::complex<Real> *hess,
@@ -141,11 +146,13 @@ void ion_deriv_op<Real, base_device::DEVICE_GPU>::operator()(
     }
     const int tiles = (cols + pi_tile - 1) / pi_tile;
     const dim3 grid(9 * nat, tiles);
-    const thrust::complex<Real> *c = reinterpret_cast<const thrust::complex<Real> *>(coeff);
+    const thrust::complex<Real> *g = reinterpret_cast<const thrust::complex<Real> *>(grad_b);
+    const thrust::complex<Real> *b = reinterpret_cast<const thrust::complex<Real> *>(dproj);
+    const thrust::complex<Real> *dg = reinterpret_cast<const thrust::complex<Real> *>(dgrad);
     const thrust::complex<Real> *h = reinterpret_cast<const thrust::complex<Real> *>(hpsi);
     const thrust::complex<Real> *r = reinterpret_cast<const thrust::complex<Real> *>(phase);
     const thrust::complex<Real> *q = reinterpret_cast<const thrust::complex<Real> *>(hess);
-    deriv_kernel<<<grid, pi_tile>>>(nkb, cols, npol, tiles, offsets, weight, c, h, r, q, partial, sum);
+    deriv_kernel<<<grid, pi_tile>>>(nkb, cols, npol, tiles, offsets, weight, g, b, dg, h, r, q, partial, sum);
     if (tiles > 1)
     {
         deriv_sum<<<9 * nat, pi_tile>>>(tiles, partial, sum);

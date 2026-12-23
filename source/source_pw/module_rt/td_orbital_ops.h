@@ -65,6 +65,12 @@ class TDOrbOps
         int istep,
         int iter);
 
+    [[noreturn]] void report_orth_failure(
+        const OrthResult &result,
+        int ik,
+        int istep,
+        int iter) const;
+
     void report_orth_warning(
         const OrthResult &result,
         int ik,
@@ -91,11 +97,11 @@ class TDOrbOps
         int iter,
         bool detailed_output);
 
-    /** @brief Reset diagnostics without invalidating preconditioner history. */
+    //! Start a new interval attempt. Only accepted intervals contribute to the step statistics.
     void reset_orth_stats();
 
-    /** @brief Publish diagnostics accumulated over accepted trial intervals only. */
-    void set_orth_stats(const TDOrthStats &stats) { orth_stats_ = stats; }
+    //! Report each warning type once per pool across all retries of one electronic step.
+    void reset_orth_warnings() { warned_events_ = 0; }
 
     /** @brief Clear spinor padding without changing physical coefficients or the k-point cursor; no communication. */
     void zero_padding(psi::Psi<T, Device> *current);
@@ -111,14 +117,14 @@ class TDOrbOps
     /** @brief Evaluate band expectations after the caller restores the endpoint Hamiltonian. */
     void cal_band_energy(HSOperator<T, Device> &op, const psi::Psi<T, Device> &current, ModuleBase::matrix *energies);
 
-    /** @brief Contract one already evaluated Hpsi block with its endpoint orbitals. */
-    void cal_band_dot(
-        const T *wave,
-        const T *hpsi,
-        const int &ld,
-        const int &dim,
-        const int &bands,
-        double *energies);
+    /** @brief Apply H to one k point and optionally write its band energies.
+     * The returned Ry image is workspace valid until the next orbital operation.
+     */
+    const T *cal_band_k(
+        HSOperator<T, Device> &op,
+        const psi::Psi<T, Device> &current,
+        int ik,
+        ModuleBase::matrix *energies);
 
     /** @brief Return the pool-reduced, column-major Psi-adjoint H Psi for one local k point. */
     std::vector<std::complex<double>> cal_eij(

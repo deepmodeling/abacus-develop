@@ -39,11 +39,16 @@ void ETRSPropPW<T, Device>::report(
     int scf_iter,
     bool log_detail) const
 {
+    if (!log_detail && result.state == hsolver::ExpState::success)
+    {
+        return;
+    }
+
     std::ostringstream text;
-    text << " PW ETRS exponential: step=" << totstep << " scf_iter=" << scf_iter << " global_k=" << global_k_.at(ik) + 1
-         << " order_or_dimension=" << result.order_or_dim << " operator_calls=" << result.hpsi_calls
-         << " operator_columns=" << result.hpsi_cols << " subdivisions=" << result.bisect_count
-         << " reorthogonalizations=" << result.reorth_count;
+    text << " PW ETRS exponential: step=" << totstep + 1 << " scf_iter=" << scf_iter
+         << " global_k=" << global_k_.at(ik) + 1 << " order_or_dimension=" << result.order_or_dim
+         << " operator_calls=" << result.hpsi_calls << " operator_columns=" << result.hpsi_cols
+         << " subdivisions=" << result.bisect_count << " reorthogonalizations=" << result.reorth_count;
     if (result.has_err_est)
     {
         text << " estimated_error=" << result.rel_err_est;
