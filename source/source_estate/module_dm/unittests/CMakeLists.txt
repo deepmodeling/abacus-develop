@@ -124,6 +124,7 @@ if(ENABLE_LCAO AND ENABLE_MPI)
             ../dm_setter.cpp
             ../dm_getter.cpp
             ../../module_charge/chg_mix.cpp
+            ../../module_charge/chg_mix_history.cpp
             ../../module_charge/chg_mix_rho.cpp
             ../../module_charge/chg_drho.cpp
             ../../module_charge/chg_drho_inner.cpp

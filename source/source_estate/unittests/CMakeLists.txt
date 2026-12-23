@@ -221,6 +221,7 @@ set(mixing_driver_sources
     ../mixing_driver.cpp
     ../module_charge/charge.cpp
     ../module_charge/chg_mix.cpp
+    ../module_charge/chg_mix_history.cpp
     ../module_charge/chg_mix_rho.cpp
     ../module_charge/chg_drho.cpp
     ../module_charge/chg_drho_inner.cpp

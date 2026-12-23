@@ -67,6 +67,7 @@ if(ENABLE_MPI)
     SOURCES test_chg_mix_rho.cpp
             ../../../source_cell/magnetism.cpp
             ../chg_mix.cpp
+            ../chg_mix_history.cpp
             ../chg_mix_rho.cpp
             ../chg_drho.cpp
             ../chg_drho_inner.cpp
@@ -80,7 +81,10 @@ if(ENABLE_MPI)
     TARGET MODULE_CHARGE_mix
     LIBS parameter base psi device planewave_serial cell_info
     SOURCES test_chg_mix.cpp
+    SOURCES test_chg_mix_history.cpp
+            test_chg_mix_history.cpp
             ../chg_mix.cpp
+            ../chg_mix_history.cpp
             ../chg_mix_rho.cpp
             ../chg_drho.cpp
             ../chg_drho_inner.cpp

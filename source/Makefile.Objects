@@ -1116,6 +1116,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     chg_parallel.o\
     chg_extra.o\
     chg_mix.o\
+    chg_mix_history.o\
     chg_mix_rho.o\
     chg_drho.o\
     chg_drho_inner.o\
