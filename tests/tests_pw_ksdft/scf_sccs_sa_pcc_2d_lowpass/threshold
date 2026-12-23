@@ -1,3 +1,4 @@
-threshold 0.000001
+# V_FILLED/Bohr3 (~6.33e+01) is printed in %.7e (step 1e-6); allow 1-ULP rounding across MPI/toolchains.
+threshold 0.000002
 force_threshold 0.0001
 fatal_threshold 0.01
