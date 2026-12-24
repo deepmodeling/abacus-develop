@@ -75,6 +75,25 @@ keeping the final taper width at 0.4 / omega. The factor must exceed
 tail. Check forces and stresses against a longer table for the system
 and basis in use before selecting a smaller extent.
 
+## Range split
+
+Set `RIRS_GAMMA` (in bohr⁻¹, strictly greater than omega) to split the
+three-center Coulomb kernel into a short-range `erfc(gamma r)/r` real-space
+table and a smooth long-range Fourier complement
+`4 pi [exp(-G^2/(4 gamma^2)) - exp(-G^2/(4 omega^2))] / G^2`. The real-space
+support uses `:tail` scaled by `1 / gamma` (default `4.4 / gamma`, or
+`:tail=3.8` for `3.8 / gamma`), and cannot be combined with `:smooth`.
+The reciprocal complement defaults to `Gmax = 10 * gamma` and can be
+overridden with `RIRS_SPLIT_GMAX`. Periodic translation families and
+displaced integration sites reuse folded primitive-cell Fourier panels for
+both energies and analytic forces/stress.
+
+For untruncated bare Coulomb exchange (PBE0 or HF, `omega = 0`), set
+`RIRS_GAMMA > 0` with `exx_singularity_correction massidda`. The Born-von
+Karman `G = 0` mode is evaluated by Poisson summation with its analytic
+strain derivative, and `rirs_range_split` tests the screened interval,
+Madelung zero mode, and strain derivatives.
+
 Append `:smooth` to taper the screened auxiliary potential over the last
 0.5 bohr of its radial table. A C3 switch multiplies both the value and
 its Hermite slope, including the switch derivative. This removes a steep
