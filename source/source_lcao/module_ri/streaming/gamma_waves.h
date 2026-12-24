@@ -23,7 +23,9 @@ struct GammaRadials
     template<class Basis>
     void build(const Basis& basis, double cutoff)
     {
-        const int begin = table.size();
+        const int begin = dimension(table.size());
+        if (!(cutoff >= 0.) || cutoff/spacing > INT_MAX-3)
+            throw std::overflow_error("RI-RS reciprocal radial table exceeds INT_MAX bins");
         const int end = int(cutoff/spacing)+3;
         if (end<=begin) return;
         table.resize(end);
@@ -80,7 +82,8 @@ struct GammaProjector
         int shell = 0;
         for (const typename Basis::value_type& type:basis)
         {
-            initial.push_back(harmonics.size());
+            const int start = dimension(harmonics.size());
+            initial.push_back(start);
             lmax = std::max(lmax,int(type.size())-1);
             for (int l=0; l<int(type.size()); ++l)
                 for (size_t f=0; f<type[l].size(); ++f,++shell)
@@ -101,7 +104,7 @@ struct GammaProjector
         const Point unit = norm ? q*(1./norm) : Point(0,0,1);
         const int channels=(lmax+1)*(lmax+1);
         thread_local Row scratch;
-        scratch.resize(4*channels);
+        scratch.resize(size_t(4)*channels);
         double* y=scratch.data();
         double* dy=y+channels;
         ModuleBase::Ylm::grad_rl_sph_harm(lmax,unit.x,unit.y,unit.z,y,dy);

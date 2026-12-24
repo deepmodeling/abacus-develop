@@ -187,7 +187,7 @@ inline void sample_potential(const std::vector<double>& images,int width,int s,d
     sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,image_tile.ptr,tables,nullptr,psi.ptr,nullptr,count);
 }
 
-inline void site_points(const TranslationGrid& grid,const Sublattice& group,int first,int s,
+inline void site_points(const TranslationGrid& grid,const Sublattice& group,size_t first,int s,
                         DeviceTile& sample_points,DeviceTile& translated)
 {
     std::vector<double> origin(size_t(4)*s);
@@ -364,9 +364,9 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
     for(int k=0;k<int(grid.sublattices.size());++k)
     {
         const Sublattice& group=grid.sublattices[k];
-        for(int first=0;first<int(group.kept.size());first+=limit)
+        for(size_t first=0;first<group.kept.size();first+=limit)
         {
-            const int s=std::min(limit,int(group.kept.size())-first);
+            const int s=std::min<size_t>(limit,group.kept.size()-first);
             site_points(grid,group,first,s,op.points,op.translated);
             op.contract(h,n,s,cells,real,grid.ao,k,tables,density,projection.ptr,true);
             if(reverse) op.contract(h,n,s,cells,real,grid.aux,k,tables,potential,adjoint.ptr,true);

@@ -124,7 +124,7 @@ struct BlochExchange
         const int n=points.size();
         const int m=g.ao.back();
         const int nat=g.type.size();
-        for (int a=fit.rank; a<nat; a+=fit.size)
+        for (size_t a=fit.rank; a<size_t(nat); a+=fit.size)
         {
             const Point center=cell->lat0*cell->atoms[g.type[a]].tau[cell->iat2ia[a]];
             for (size_t j=0; j<g.images.size(); ++j)

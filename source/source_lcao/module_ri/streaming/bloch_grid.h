@@ -169,7 +169,7 @@ struct ImageGrid
         Row x(host_input);
         const size_t output_size=forces || device.bytes?0:size_t(n)*cols;
         Row rhs(output_size);
-        for (int l=group; l<mesh.count; l+=groups)
+        for (size_t l=group; l<mesh.cells.size(); l+=groups)
         {
             for (int part=0; part<components; ++part)
             {

@@ -153,7 +153,7 @@ inline void gradient_modes(cublasHandle_t h,int n,int s,int b,int cells,int real
     site_products(h,cells,n*s,scratch,n*s,weighted,n*s,-1.,sum+k*entries);
     // Contract contiguous columns in large tiles. Split the result at family
     // boundaries only for the final site sums, preserving separate owners.
-    for(int j=0;j<b;j+=width)
+    for(int j=0;j<b;)
     {
         const int w=std::min(width,b-j);
         if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,s,&one,weighted,n,size_t(n)*s,
@@ -176,6 +176,7 @@ inline void gradient_modes(cublasHandle_t h,int n,int s,int b,int cells,int real
                 site_products(h,cells,n*(end-begin),scratch+size_t(n)*(begin-j),n*w,
                               y.matrix+size_t(n)*begin,size_t(n)*b,1.,sum+f*entries);
         }
+        j+=w;
     }
 }
 
@@ -232,13 +233,13 @@ inline void ionic_projection(cublasHandle_t h,int n,int s,int k,int limit,const 
         if(cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,all,y.d,n,&one,values,n,y.defects.ptr,n,&zero,op.psi.ptr,all))
             throw std::runtime_error("off-site ionic adjoint");
         op.images.upload(basis.defect_images);
-        const int count=basis.image_atoms.size();
+        const int count=dimension(basis.image_atoms.size());
         if (count) ionic_sample<false><<<sampling_grid((size_t(all)+127)/128,count),128>>>(op.translated.ptr,all,op.images.ptr,
                                                                tables,nullptr,op.psi.ptr,displaced,nullptr,cells,s,count);
     }
     transform(h,n*s,cells,values,op.forward.ptr,op.modes.ptr,false);
     op.images.upload(basis.images[k]);
-    const int count=basis.images[k].size()/7;
+    const int count=dimension(basis.images[k].size()/7);
     if (!count) return;
     if (images)
     {
@@ -378,9 +379,9 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
         if (strain) image_gradients.clear(offset+3*(grid.aux.images[k].size()/7));
         double* auxiliary = image_gradients.ptr ? image_gradients.ptr + offset : nullptr;
         double* displaced=images ? offsite.ptr+size_t(3)*cells*grid.ao.image_atoms.size() : nullptr;
-        for(int first=0;first<int(group.kept.size());first+=limit)
+        for(size_t first=0;first<group.kept.size();first+=limit)
         {
-            const int s=std::min(limit,int(group.kept.size())-first);
+            const int s=std::min<size_t>(limit,group.kept.size()-first);
             const int all=cells*s;
             site_points(grid,group,first,s,op.points,op.translated);
             op.contract(h,n,s,cells,real,grid.ao,k,tables,density,ao.ptr,true);

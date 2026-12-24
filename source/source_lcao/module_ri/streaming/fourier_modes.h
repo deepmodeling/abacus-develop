@@ -14,7 +14,7 @@ namespace distributed
 {
 inline int periodic_index(int i, int j, int k, const TranslationGrid& grid)
 {
-    int (*mod)(int,int) = [](int v, int n) { return (v % n + n) % n; };
+    int (*mod)(int,int) = [](int v, int n) { const int r = v % n; return r < 0 ? r + n : r; };
     return mod(i, grid.nx) + grid.nx * (mod(j, grid.ny) + grid.ny * mod(k, grid.nz));
 }
 
@@ -57,7 +57,7 @@ struct FourierModes
             for (int l = 0; l < g.naux(a); ++l) describe(orbitals, origin, a, l);
             channels += g.naux(a);
         }
-        for (int q = rank; q < grid.cells; q += size) modes.push_back(q);
+        for (size_t q = rank; q < size_t(grid.cells); q += size) modes.push_back(q);
         waves.resize(modes.size());
         for (size_t i = 0; i < indices.size(); ++i)
         {
@@ -174,8 +174,9 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
     Row host(size_t(tile) * pairs);
     for (int axis = 0; axis < (adjoint ? 3+int(strain) : 1); ++axis)
     {
-        for (int first = 0; first < grid.cells; first += tile)
+        for (size_t offset = 0; offset < size_t(grid.cells); offset += tile)
         {
+            const int first = static_cast<int>(offset);
             const int count = std::min(tile, grid.cells - first);
             // Once the force is complete, transpose the shift projection
             // into its old workspace. A rank contributes just its own 2D

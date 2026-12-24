@@ -109,7 +109,7 @@ struct ReferenceGrid
                 const int l=int(orbitals.size())-1;
                 la=std::max(la,l);
             }
-            for (int a=rank;a<nat;a+=size)
+            for (size_t a=rank;a<size_t(nat);a+=size)
             {
                 const Points samples=g.grid(a,alpha,la,lp,cutoff,basis);
                 for (size_t i=0;i<samples.size();++i)

@@ -2,6 +2,7 @@
 #define RIRS_SAMPLE_ROWS_H
 
 #include "grid.h"
+#include "matrix_extent.h"
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
@@ -21,7 +22,7 @@ inline int sample_batch_count(size_t rows, int m, int p, size_t available)
     const size_t budget = available > margin ? (available - margin) / sizeof(double) : 0;
     if (budget < fixed + per_row) throw std::bad_alloc();
     const size_t limit = (budget - fixed) / per_row;
-    return int(1 + (rows - 1) / limit);
+    return dimension(1 + (rows - 1) / limit);
 }
 
 // Column-major XD has m columns on entry to the forward integral, and

@@ -26,13 +26,13 @@ struct TransferFit
     {
         const int p=dimension(size_t(2)*width);
         inverse.resize(mesh.count);
-        for (int q=rank; q<mesh.count; q+=size)
+        for (size_t q=rank; q<mesh.cells.size(); q+=size)
         {
             Row v=transfer_fourier(cv,cell,nullptr,false,mesh.transfers[q],radial);
             Row ev;
             Row& root=inverse[q];
             root=metric_eigenvectors(std::move(v),p,ev);
-            std::printf("RIRS_METRIC,q=%d,min=%g,max=%g\n",q,ev.front(),ev.back());
+            std::printf("RIRS_METRIC,q=%zu,min=%g,max=%g\n",q,ev.front(),ev.back());
             for (int j=0; j<p; ++j)
             {
                 if (!(ev[j]>0) || !std::isfinite(ev[j])) throw std::runtime_error("invalid Bloch Coulomb metric");
@@ -72,7 +72,7 @@ struct TransferFit
         double energy=0;
         SphereFit solver;
         const double weight=0.5/mesh.count;
-        for (int q=rank; q<mesh.count; q+=size)
+        for (size_t q=rank; q<mesh.cells.size(); q+=size)
         {
             const Complex* gq=gram.data()+nn*q;
             const Complex* bq=projected.data()+np*q;
@@ -85,7 +85,7 @@ struct TransferFit
             long double value=0;
             for (size_t i=0; i<zz.size(); ++i) value+=zz[i]*g[i];
             energy+=weight*value;
-            std::printf("RIRS_FIT,q=%d,g=%g,rhs=%g,energy=%Lg\n",q,g.front(),y.front(),weight*value);
+            std::printf("RIRS_FIT,q=%zu,g=%g,rhs=%g,energy=%Lg\n",q,g.front(),y.front(),weight*value);
             Row l=gpu.multiply(n,p,n,g,z);
             l=solver.solve_transfer(g,std::move(l),scale,n,p,lambda);
             const Row lz=gpu.multiply(n,n,p,l,z,true);
