@@ -17,7 +17,7 @@ namespace rirs {
 struct GridWorkspace
 {
     using Batch=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,
-                        double*,double*,int,double*,bool);
+                        double*,double*,int,double*,bool,bool);
     std::unique_ptr<void,decltype(&dlclose)> lib{nullptr,&dlclose};
     cublasHandle_t handle=nullptr;
     Batch batch=nullptr;
@@ -36,11 +36,11 @@ struct GridWorkspace
     {
         if (handle) return;
         const char* path=std::getenv("RIRS_LIB");
-        if (!path || !*path) throw std::invalid_argument("Missing fine_batch CUDA library path in RIRS_LIB");
+        if (!path || !*path) throw std::invalid_argument("Missing fine_batch_v2 CUDA library path in RIRS_LIB");
         lib.reset(dlopen(path,RTLD_NOW));
         if (!lib) throw std::runtime_error(dlerror());
-        batch=reinterpret_cast<Batch>(dlsym(lib.get(),"fine_batch"));
-        if (!batch) throw std::runtime_error("Missing fine_batch in RIRS_LIB");
+        batch=reinterpret_cast<Batch>(dlsym(lib.get(),"fine_batch_v2"));
+        if (!batch) throw std::runtime_error("Missing fine_batch_v2 in RIRS_LIB");
         if (cublasCreate(&handle)!=CUBLAS_STATUS_SUCCESS) throw std::runtime_error("cuBLAS init");
     }
     ~GridWorkspace() { if (handle) cublasDestroy(handle); }
@@ -65,7 +65,7 @@ struct Samples
         size_t total=0;
         if (cudaMemGetInfo(&available,&total)!=cudaSuccess)
             throw std::runtime_error("cannot query RI-RS sampling memory");
-        const size_t bytes=elements*sizeof(double);
+        const size_t bytes=checked_product(elements,sizeof(double));
         blocks.emplace_back();
         if (cached+bytes<=total/2 && available>bytes+total/3)
         {
@@ -113,7 +113,7 @@ inline void partition_force(int nat,int a,const Points& neighbors,const std::vec
         #pragma omp for schedule(dynamic,64)
         for(int l=0;l<s;++l)
         {
-            const double* t=points+4*l;
+            const double* t=points+size_t(4)*l;
             const Point q(t[0],t[1],t[2]);
             dist.clear();
             selected.clear();
@@ -161,7 +161,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         if (basis[t].size()>11 || aux[t].size()>11)
             throw std::invalid_argument("RI-RS CUDA quadrature supports angular momentum l <= 10");
     Row tables;
-    std::vector<int> offsets;
+    std::vector<size_t> offsets;
     std::vector<int> counts;
     std::map<int,std::vector<size_t>> samples;
     for(int a=0;a<nat;++a)
@@ -264,7 +264,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     if(forces && !bloch_samples && (!translate || !folded.aux.defects.empty()))
     {
         const size_t pack_size=local ? size_t(n)*m : 0;
-        limit=sampling_tile_points(pack_size,m+p+2*n+5,2048);
+        limit=sampling_tile_points(pack_size,size_t(m)+p+size_t(2)*n+5,2048);
         std::printf("IONIC_DIRECT,%d,%d,%d\n", rank, n, limit);
     }
     const int centers=bloch_samples?int(cache->size()):nat;
@@ -322,9 +322,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             translation_site(folded,a,pts);
             continue;
         }
-        for(int start=0;start<int(pts.size()/4);start+=limit)
+        for(size_t start=0;start<pts.size()/4;start+=limit)
         {
-            int s=std::min(limit,int(pts.size()/4)-start);
+            const int s=std::min<size_t>(limit,pts.size()/4-start);
             direct+=s;
             dq.load(Row(pts.begin()+4*start,pts.begin()+4*(start+s)));
             Row mapping;
@@ -386,12 +386,12 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     cudaMemcpy(psi.data,saved->psi.data,aux_bytes,cudaMemcpyDeviceToDevice)!=cudaSuccess)
                     throw std::runtime_error("cannot copy cached orbital samples");
             }
-            const size_t scratch=size_t(s)*(reverse?2*n:n);
+            const size_t scratch=size_t(s)*n*(reverse?2:1);
             o.reserve(scratch);
             const std::vector<int>& image_atoms=local?batch_atoms:atoms;
-            int image_count=image_atoms.size();
+            const int image_count=dimension(image_atoms.size());
             if(forces) dr.reserve(s+3*image_atoms.size());
-            const int mode=forces?-100000-n:reverse?-n:n;
+            const bool ionic=forces!=nullptr;
             const int count=sampled?-image_count:image_count;
             if (profile)
             {
@@ -411,8 +411,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     std::printf("RIRS_MEMORY,%s,%d,%zu,%zu,%zu,%zu\n",phase,rank,samples_gpu->cached,fields,other,used);
                 }
             }
-            work.batch(work.handle,mode,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,
-                       o.data,dr.data,map.data,active,packed.data,false);
+            work.batch(work.handle,n,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,
+                       o.data,dr.data,map.data,active,packed.data,reverse,ionic);
             if(forces)
             {
                 Row bars(s+3*image_atoms.size());
@@ -455,7 +455,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*,double*);
             Grad gradient=reinterpret_cast<Grad>(dlsym(work.lib.get(),"periodic_response"));
             if(!gradient) throw std::runtime_error(dlerror());
-            double* strain=forces->size()>size_t(3*nat) ? forces->data()+3*nat : nullptr;
+            double* strain=forces->size()>size_t(3)*nat ? forces->data()+size_t(3)*nat : nullptr;
             gradient(work.handle,n,m,p,dx.data,dt.data,folded,forces->data(),strain);
             for(const Sublattice& group:folded.sublattices)
                 for(const SiteSamples& site:group.sites) if(site.atom>=0)
@@ -468,7 +468,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     pts.reserve(4*group.kept.size());
                     for(int i:group.kept) if(site.weights[i])
                     {
-                        const double* q=folded.offsets[group.type].data()+3*i;
+                        const double* q=folded.offsets[group.type].data()+size_t(3)*i;
                         pts.insert(pts.end(),{center.x+q[0],center.y+q[1],center.z+q[2],site.weights[i]});
                     }
                     partition_force<iterations>(nat,site.atom,neighbors,owners,pts.size()/4,pts.data(),nullptr,*forces);
