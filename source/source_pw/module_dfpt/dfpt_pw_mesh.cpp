@@ -115,9 +115,7 @@ void DFPT_PW::Impl::init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_B
     mp_basis.initgrids(ucell_->lat0, ucell_->latvec, pw_rho_->nx, pw_rho_->ny, pw_rho_->nz);
     ModuleBase::Vector3<double> *const k_coords = k_frac.data();
     const bool gamma_only = false;
-    const int fft_mode = 0;
     mp_basis.initparameters(gamma_only, ecutwfc_, nk, k_coords);
-    mp_basis.fft_bundle.initfftmode(fft_mode);
     mp_basis.setuptransform();
     mp_basis.collect_local_pw();
 }
@@ -246,11 +244,11 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
 #ifdef __MPI
     response_rho.initmpi(original_rho->poolnproc, original_rho->poolrank, original_rho->pool_world);
 #endif
-    response_rho.setfullpw(true, 0);
+    const bool full_pw = true;
+    response_rho.setfullpw(full_pw);
     response_rho.initgrids(ucell_->lat0, ucell_->latvec, original_rho->nx, original_rho->ny, original_rho->nz);
     const double density_cutoff = 4.0 * ecutwfc_;
     response_rho.initparameters(false, density_cutoff);
-    response_rho.fft_bundle.initfftmode(0);
     response_rho.setuptransform();
     response_rho.collect_local_pw();
     pw_rho_ = &response_rho;
