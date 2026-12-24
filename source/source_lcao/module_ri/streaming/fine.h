@@ -184,11 +184,13 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     int limit=bloch_samples?std::min(ordinary_limit,std::max(1,int(33554432/(size_t(m)+p)))):ordinary_limit;
     TranslationGrid folded;
     using SplitGrid=void(*)(cublasHandle_t,const PotentialData&,int,int,int,double*,double*,double*,double*,
-                            double*,double*,int,int,const double*,Row*,int);
+                            double*,double*,int,int,const double*,Row*,int,const TranslationGrid&,
+                            std::shared_ptr<SitePotential>&);
+    std::shared_ptr<SitePotential> site_projection;
     SplitGrid split=nullptr;
     if (field.stride)
     {
-        split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid"));
+        split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid_v2"));
         if (!split) throw std::runtime_error("RIRS_GAMMA requires a matching rirs_quadrature build");
     }
     const bool translate=!bloch_samples && local && translation_sites(g,folded,plan.anchored);
@@ -359,7 +361,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             const double origin[3]={center.x,center.y,center.z};
             if (split && !sampled)
                 split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,
-                      map.data,m,a,origin,nullptr,nat);
+                      map.data,m,a,origin,nullptr,nat,folded,site_projection);
             const int count=sampled || split ? -image_count : image_count;
             if (profile)
             {
@@ -385,7 +387,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             {
                 if (split)
                     split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,phi.data,psi.data,
-                          map.data,m,a,origin,forces,nat);
+                          map.data,m,a,origin,forces,nat,folded,site_projection);
                 Row bars(s+3*image_atoms.size());
                 if(cudaMemcpy(bars.data(),dr.data,bars.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
                     throw std::runtime_error("ionic adjoint");
@@ -404,6 +406,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     if(translate)
     {
+        site_projection.reset();
         di.clear();
         phi.clear();
         psi.clear();

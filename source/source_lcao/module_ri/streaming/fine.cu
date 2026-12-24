@@ -409,10 +409,12 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
 
 #include "ionic.cuh"
 #include "potential.cuh"
+#include "potential_sites.cuh"
 
-extern "C" void split_grid(cublasHandle_t h,const rirs::PotentialData& field,int s,int p,int count,
+extern "C" void split_grid_v2(cublasHandle_t h,const rirs::PotentialData& field,int s,int p,int count,
                            double* points,double* images,double* tables,double* phi,double* psi,double* mapping,
-                           int m,int owner,const double* center,std::vector<double>* forces,int nat)
+                           int m,int owner,const double* center,std::vector<double>* forces,int nat,
+                           const rirs::TranslationGrid& grid,std::shared_ptr<rirs::SitePotential>& sites)
 {
     if (!forces)
     {
@@ -420,8 +422,19 @@ extern "C" void split_grid(cublasHandle_t h,const rirs::PotentialData& field,int
         cudaMemset(psi,0,sizeof(double)*s*p);
         sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count);
     }
-    rirs::Potential potential;
     const double3 origin=make_double3(center[0],center[1],center[2]);
+    if (grid.potential)
+    {
+        if (!sites)
+        {
+            sites=std::make_shared<rirs::SitePotential>();
+            const bool strain=!field.correction.empty();
+            sites->initialize(grid,strain);
+        }
+        sites->project(h,s,points,psi,owner,origin,forces);
+        return;
+    }
+    rirs::Potential potential;
     potential.project(h,field,s,points,p,psi,owner,origin,forces,nat);
 }
 
