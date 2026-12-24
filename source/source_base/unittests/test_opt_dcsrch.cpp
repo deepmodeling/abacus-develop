@@ -289,7 +289,15 @@ TEST(OptDCsrch, StageOneModifiedFunctionEnforcesArmijoAndCopySafety)
     search.dcSrch(f, g, step, task);
     ASSERT_EQ(task, "FG");
 
-    // Copy active search state mid-run to verify value semantics.
+    // First evaluation violates Armijo while decreasing f, triggering Stage 1 psi
+    // interpolation (exact psi minimizer 8/19, distinct from raw-f minimizer 10/19).
+    evaluate_shallow_armijo_trap(step, f, g);
+    search.dcSrch(f, g, step, task);
+    ASSERT_EQ(task, "FG");
+    const double expected_psi_step = 8.0 / 19.0;
+    EXPECT_NEAR(step, expected_psi_step, 1e-12);
+
+    // Copy active bracketed search state mid-run to verify value semantics.
     ModuleBase::Opt_DCsrch copied_search(search);
     ModuleBase::Opt_DCsrch assigned_search;
     assigned_search = copied_search;
@@ -313,6 +321,7 @@ TEST(OptDCsrch, StageOneModifiedFunctionEnforcesArmijoAndCopySafety)
     EXPECT_EQ(task, "CONVERGENCE");
     EXPECT_EQ(task_copy, "CONVERGENCE");
     EXPECT_DOUBLE_EQ(step, step_copy);
+    EXPECT_NEAR(step, expected_psi_step, 1e-12);
     const double armijo_rhs = f0 + step * ftol * g0;
     EXPECT_LE(f, armijo_rhs);
     const double abs_g = std::abs(g);

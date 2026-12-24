@@ -325,11 +325,11 @@ bool evaluate_termination(const bool bracketed,
     {
         rtask = "WARNING: ROUNDING ERRORS PREVENT PROGRESS";
     }
-    update_boundary_warnings(trial.step, trial.slope, armijo_satisfied, g_test, cfg, rtask);
     if (bracketed && (bounds.upper - bounds.lower <= cfg.xtol * bounds.upper))
     {
         rtask = "WARNING: XTOL TEST SATISFIED";
     }
+    update_boundary_warnings(trial.step, trial.slope, armijo_satisfied, g_test, cfg, rtask);
     if (armijo_satisfied && abs_g <= cfg.gtol * (-g_init))
     {
         rtask = "CONVERGENCE";
