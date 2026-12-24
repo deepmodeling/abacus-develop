@@ -6,6 +6,7 @@ if(USE_CUDA
     fine.cu
     fourier_blocks.cuh
     ionic.cuh
+    orbital_gradient.cuh
     becke_grid.cuh
     becke_grid.h
     potential.cuh

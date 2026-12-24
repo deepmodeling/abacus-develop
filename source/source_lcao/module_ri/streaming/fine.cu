@@ -478,7 +478,7 @@ extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int 
             if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,xd,n,&zero,phi,s) ||
                cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+size_t(n)*s,n,v,n,&zero,psi,s))
                 throw std::runtime_error("sample adjoint");
-            if (count) ionic_sample<false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,1,s,count);
+            if (count) ionic_sample<false,false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,1,s,count);
             sampling_check("RI-RS ionic samples");
             return;
         }

@@ -4,6 +4,7 @@
 #include "matrix_collective.h"
 #include "adaptive.h"
 #include "fine.h"
+#include "orbital_gradient.h"
 #include "fourier.h"
 #include "source_base/parallel_device.h"
 
@@ -19,18 +20,9 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     const Basis& auxiliary=k.screened(cv);
     const Geometry g(cell,cv,basis,auxiliary,k.tail_width);
     GPU gpu;
-    const int n = k.points.size();
-    const int alpha = n / g.ao.back();
     const size_t nf = size_t(3) * cell.nat;
     const double spin_factor = k.densities.size() == 1 ? -2. : -1.;
     Row sum(nf + (k.strain ? 9 : 0));
-    const int local=k.rows.size();
-    std::vector<int> positions(n,-1);
-    for (int i=0;i<local;++i)
-    {
-        const int row=k.rows[i];
-        positions[row]=i;
-    }
     for (const Row& d : k.densities)
     {
         IonicBars bars;
@@ -41,27 +33,7 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
         Row rhs;
         k.integrate(bars.xd,rhs,true,&forces);
         Row().swap(bars.xd);
-        for (int a = 0; a < cell.nat; ++a)
-        {
-            const Point center = cell.lat0 * cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
-            for (size_t j = 0; j < g.images.size(); ++j)
-            {
-                const int b = g.images[j].first;
-                Point grad;
-                for (int i = alpha*g.ao[a]; i < alpha*g.ao[a+1]; ++i)
-                {
-                    if (positions[i]<0) continue;
-                    const Point delta = k.points[i] - g.centers[j];
-                    if (delta.norm() < cutoff)
-                    {
-                        double* bar = bars.x.data() + positions[i] + size_t(local)*g.ao[b];
-                        evaluate(basis[g.type[b]],delta,bar,local,&grad);
-                    }
-                }
-                const Point separation = g.centers[j] - center;
-                add_image_force(forces,cell.nat,a,b,separation,grad);
-            }
-        }
+        sampling_gradient(k,cell,g,basis,cutoff,bars.x,forces);
         Row().swap(bars.x);
         // Reciprocal derivatives enter with the opposite sign to the real-space forces.
         Row metric(bars.metric.capacity);

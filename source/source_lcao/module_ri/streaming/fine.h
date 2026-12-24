@@ -5,12 +5,12 @@
 #include "quadrature_library.h"
 #include "sample.h"
 #include "raw_kernel.h"
-#include <map>
 #include <memory>
 #include <type_traits>
 #include "grid_plan.h"
 #include "partition.h"
 #include "becke_sampling.h"
+#include "orbital_tables.h"
 #include "radial_shells.h"
 #include "sample_rows.h"
 #include "translations.h"
@@ -104,46 +104,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     Row tables;
     std::vector<size_t> offsets;
     std::vector<int> counts;
-    std::map<int,std::vector<size_t>> samples;
-    for(int a=0;a<nat;++a)
-    {
-        int t=g.type[a];
-        std::vector<size_t>& radial=samples[t];
-        size_t shell=0;
-        Row desc;
-        for(int which=0;which<2;++which)
-        {
-            const bool auxiliary=which==1;
-            const typename Basis::value_type& shells=auxiliary?aux[t]:basis[t];
-            int start=auxiliary?right[a]:columns[a];
-            for(int l=0;l<int(shells.size());++l)
-                for(const typename Basis::value_type::value_type::value_type& f:shells[l])
-                {
-                    if(shell==radial.size())
-                    {
-                        radial.push_back(tables.size());
-                        for(int i=0;i<f.getNruniform();++i)
-                        {
-                            double value=f.getPsiuniform()[i];
-                            double slope=f.getDpsiuniform()[i];
-                            if (auxiliary && (plan.smooth_aux || g.tail_width))
-                            {
-                                const double gap=f.getRcut()-i*f.getDruniform();
-                                if (g.tail_width) taper_auxiliary(gap,g.tail_width,value,slope);
-                                else smooth_auxiliary(gap,value,slope);
-                            }
-                            tables.insert(tables.end(),{value,slope});
-                        }
-                    }
-                    desc.insert(desc.end(),{f.getRcut(),f.getDruniform(),double(l),
-                        double(radial[shell++]),double(auxiliary?-1-start:start)});
-                    start+=2*l+1;
-                }
-        }
-        offsets.push_back(tables.size());
-        counts.push_back(desc.size()/5);
-        tables.insert(tables.end(),desc.begin(),desc.end());
-    }
+    orbital_tables(basis,&aux,g,plan,tables,offsets,counts);
     Buffer& dt=work.dt;
     Buffer& di=work.di;
     Buffer& dq=work.dq;
