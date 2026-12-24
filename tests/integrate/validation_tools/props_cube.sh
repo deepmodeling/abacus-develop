@@ -109,7 +109,45 @@ run_cube_props() {
   # echo "$has_wfc_pw" ## test out_wfc_pw > 0
   #--------------------------------------------
   if ! test -z "$has_wfc_pw" && [ $has_wfc_pw == 1 ]; then
-
+    # Mode 2 routes PW wavefunctions into OUT.autotest/PSI/.
+    psi_dir="OUT.autotest"
+    if [ ! -z "$out_app_flag" ] && [ "$out_app_flag" -eq 2 ]; then
+      psi_dir="OUT.autotest/PSI"
+    fi
+    if [ "$esolver_type" = sdft ]; then
+      # SDFT writes one PW text file per band group:
+      # wfk{k}[s{spin}][b{band group}]_pw.txt. Keep only names matching the
+      # layout selected by the current INPUT, so files left by an earlier run
+      # (older naming or another bndpar) cannot leak into result.out.
+      bndpar=$(get_input_key_value "bndpar" "INPUT")
+      expect_band_group=0
+      if [ ! -z "$bndpar" ] && [ "$bndpar" -gt 1 ]; then
+        expect_band_group=1
+      fi
+      wfc_count=0
+      for full_path in "$psi_dir"/wf*_pw.txt; do
+        [ -f "$full_path" ] || continue
+        wfc_name=$(basename "$full_path" .txt)
+        if [[ $wfc_name =~ ^wfk[0-9]+(s[1-4])?(b[0-9]+)?(g[0-9]+)?_sto(_ortho)?_pw$ ]]; then
+          if [ "$expect_band_group" = 1 ] && [[ ! $wfc_name =~ b[0-9]+ ]]; then
+            continue
+          fi
+          if [ "$expect_band_group" = 0 ] && [[ $wfc_name =~ b[0-9]+ ]]; then
+            continue
+          fi
+        elif [[ ! $wfc_name =~ ^wfk[0-9]+(s[1-4])?(g[0-9]+)?_pw$ ]]; then
+          # KS orbitals keep the plain KSDFT name (no band-group block).
+          continue
+        fi
+        wfc_properties=$(python3 "$PROPS_TOOLS_DIR/collect_wfc_props.py" "$full_path") || exit 1
+        printf '%s\n' "$wfc_properties" | awk -v prefix="$wfc_name" '{print prefix "_" $0}' >> "$props_result_file"
+        wfc_count=$((wfc_count + 1))
+      done
+      if [ "$wfc_count" -eq 0 ]; then
+        echo "Can't find any $psi_dir/wf*_pw.txt matching the bndpar layout in INPUT"
+        exit 1
+      fi
+    else
     # according to nspin value
     if [ "$nspin" -eq 1 ]; then
       filename="wfk1_pw.txt"
@@ -121,13 +159,14 @@ run_cube_props() {
       exit 1
     fi
 
-    full_path="OUT.autotest/$filename"
+    full_path="$psi_dir/$filename"
 
     if [[ ! -f "$full_path" ]]; then
       echo "Can't find file $full_path"
       exit 1
     fi
     python3 "$PROPS_TOOLS_DIR/collect_wfc_props.py" "$full_path" >> "$props_result_file" || exit 1
+    fi
   fi
 
   #--------------------------------------------
@@ -282,11 +321,11 @@ run_cube_tail_props() {
       exit 1
     else
       for cube in $cubefiles; do
-        if [[ "$cube" =~ ^wfi[0-9]+s[0-9]+(k[0-9]+)?re[.]cube$ ]]; then
+        if [[ "$cube" =~ ^wfi[0-9]+k[0-9]+(s[0-9]+)?_re[.]cube$ ]]; then
           wavefunction_re_files+=("$cube")
           continue
         fi
-        if [[ "$cube" =~ ^wfi[0-9]+s[0-9]+(k[0-9]+)?im[.]cube$ ]]; then
+        if [[ "$cube" =~ ^wfi[0-9]+k[0-9]+(s[0-9]+)?_im[.]cube$ ]]; then
           continue
         fi
         total_chg=$(python3 "$CUBE_TOOL" integrate "OUT.autotest/$cube")
@@ -295,25 +334,25 @@ run_cube_tail_props() {
     fi
 
     for cube in "${wavefunction_re_files[@]}"; do
-      if [[ "$cube" =~ ^wfi([0-9]+)s([0-9]+)(k[0-9]+)?re[.]cube$ ]]; then
+      if [[ "$cube" =~ ^wfi([0-9]+)k([0-9]+)(s([0-9]+))?_re[.]cube$ ]]; then
         band=${BASH_REMATCH[1]}
-        spin=${BASH_REMATCH[2]}
-        kpoint=${BASH_REMATCH[3]}
-        state_prefix=${cube%re.cube}
+        kpoint=${BASH_REMATCH[2]}
+        spin=${BASH_REMATCH[4]:-1}
+        state_prefix=${cube%_re.cube}
         fingerprint_args=(
           "OUT.autotest/$cube"
-          "OUT.autotest/${state_prefix}im.cube"
+          "OUT.autotest/${state_prefix}_im.cube"
         )
         if [ "$nspin" = "4" ]; then
           if [ "$spin" != "1" ]; then
             continue
           fi
-          lower_prefix="wfi${band}s2${kpoint}"
+          lower_prefix="wfi${band}k${kpoint}s2"
           fingerprint_args+=(
-            "OUT.autotest/${lower_prefix}re.cube"
-            "OUT.autotest/${lower_prefix}im.cube"
+            "OUT.autotest/${lower_prefix}_re.cube"
+            "OUT.autotest/${lower_prefix}_im.cube"
           )
-          result_prefix="wfi${band}${kpoint}_spinor_wfc_fp"
+          result_prefix="wfi${band}k${kpoint}_spinor_wfc_fp"
         else
           result_prefix="${state_prefix}_wfc_fp"
         fi

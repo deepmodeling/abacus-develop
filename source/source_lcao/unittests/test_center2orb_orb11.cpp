@@ -67,7 +67,7 @@ void compare_orb11(const bool require_shared, const bool use_gpu)
             const double cutoff = left.getRcut() + right.getRcut();
             const int ma_count = 2 * left.getL() + 1;
             const int mb_count = 2 * right.getL() + 1;
-            const std::vector<ModuleBase::Vector3<double>> points = SharedRadialTablesTest::positions(cutoff);
+            const std::vector<ModuleBase::Vector3<double>> points = SharedRadialTablesTest::partition_positions(cutoff);
             for (const ModuleBase::Vector3<double> &position : points)
             {
                 const std::vector<double> shared_values = shared_tables[i]->cal_overlap(origin, position);
@@ -101,6 +101,102 @@ void compare_orb11(const bool require_shared, const bool use_gpu)
     }
 }
 } // namespace
+
+
+// The radial tables of an orbital pair are read from the table of the
+// spherical Bessel functions up to Center2_Orb::get_rmesh points. The Bessel
+// table that Matrix_Orbs11::init builds must be at least that long, also when
+// the integer part of rmax / dr is odd.
+TEST_F(SharedRadialTablesTest, BesselTableLengthCoversTheRadialTables)
+{
+    const double dr = 0.01;
+    const int kmesh = 65;
+    // An orbital on a grid with the step dr. Its range is (nr - 1) * dr.
+    const auto make = [dr, kmesh](const int l, const int nr) {
+        std::vector<double> radial(nr);
+        std::vector<double> rab(nr, dr);
+        std::vector<double> values(nr);
+        for (int ir = 0; ir < nr; ++ir)
+        {
+            const double r = ir * dr;
+            const double tail = (nr - 1 - ir) * dr;
+            radial[ir] = r;
+            values[ir] = std::pow(r, l) * tail * tail * std::exp(-0.8 * r);
+        }
+        Numerical_Orbital_Lm orbital;
+        orbital.set_orbital_info("X",
+                                 0,
+                                 l,
+                                 0,
+                                 nr,
+                                 rab.data(),
+                                 radial.data(),
+                                 Numerical_Orbital_Lm::Psi_Type::Psi,
+                                 values.data(),
+                                 kmesh,
+                                 0.1,
+                                 dr,
+                                 false,
+                                 true,
+                                 true);
+        return orbital;
+    };
+    const Numerical_Orbital_Lm a = make(0, 152); // range 1.51
+    const Numerical_Orbital_Lm b = make(1, 151); // range 1.50
+    const double rmax = a.getRcut() + b.getRcut();
+    // In this case the table used to be one point shorter than the radial tables.
+    ASSERT_EQ(static_cast<int>(rmax / dr) % 2, 1) << "The test needs an odd number of grid steps in rmax";
+    const int needed = Center2_Orb::get_rmesh(a.getRcut(), b.getRcut(), dr);
+    int former_length = static_cast<int>(rmax / dr) + 4;
+    former_length += 1 - former_length % 2;
+    EXPECT_LT(former_length, needed);
+    const int length = Center2_Orb::get_bessel_table_length(rmax, dr);
+    EXPECT_GE(length, needed);
+
+    // The radial tables are the same whether the Bessel table has exactly
+    // this length or a few points more.
+    ORB_gaunt_table gaunt;
+    gaunt.init_Gaunt_CH(4);
+    gaunt.init_Gaunt(4);
+    ModuleBase::Sph_Bessel_Recursive::D2 bessel;
+    bessel.set_dx(dr * a.getDk());
+    bessel.cal_jlx(3, length, kmesh);
+    ModuleBase::Sph_Bessel_Recursive::D2 longer;
+    longer.set_dx(dr * a.getDk());
+    longer.cal_jlx(3, length + 8, kmesh);
+    const std::vector<std::pair<const Numerical_Orbital_Lm*, const Numerical_Orbital_Lm*>> pairs{
+        {&a, &b}, {&b, &a}, {&a, &a}, {&b, &b}};
+    // Each table is allocated separately, so that its address does not change.
+    std::vector<std::unique_ptr<Center2_Orb::Orb11>> tables;
+    std::vector<std::unique_ptr<Center2_Orb::Orb11>> reference;
+    std::vector<Center2_Orb::Orb11*> tasks;
+    std::vector<Center2_Orb::Orb11*> reference_tasks;
+    for (const auto& pair : pairs)
+    {
+        tables.emplace_back(new Center2_Orb::Orb11(*pair.first, *pair.second, &bessel, gaunt));
+        reference.emplace_back(new Center2_Orb::Orb11(*pair.first, *pair.second, &longer, gaunt));
+        tasks.push_back(tables.back().get());
+        reference_tasks.push_back(reference.back().get());
+    }
+    Center2_Orb::Orb11::init_radial_table(tasks, false);
+    Center2_Orb::Orb11::init_radial_table(reference_tasks, false);
+    const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
+    for (std::size_t i = 0; i < pairs.size(); ++i)
+    {
+        SCOPED_TRACE(i);
+        const double cutoff = pairs[i].first->getRcut() + pairs[i].second->getRcut();
+        for (const ModuleBase::Vector3<double>& position : SharedRadialTablesTest::positions(cutoff))
+        {
+            const std::vector<double> values = tables[i]->cal_overlap(origin, position);
+            const std::vector<double> expected = reference[i]->cal_overlap(origin, position);
+            ASSERT_EQ(values.size(), expected.size());
+            for (std::size_t j = 0; j < values.size(); ++j)
+            {
+                SharedRadialTablesTest::compare(values.at(j), expected.at(j));
+            }
+        }
+    }
+}
 
 TEST_F(SharedRadialTablesTest, PrivateOrb11) { compare_orb11(false, false); }
 

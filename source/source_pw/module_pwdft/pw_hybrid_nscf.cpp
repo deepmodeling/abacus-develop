@@ -1,5 +1,6 @@
 #include "pw_hybrid_nscf.h"
 #include "pw_hybrid_source.h"
+#include "source_base/module_container/ATen/core/tensor.h"
 #include "source_base/module_out/filename.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
@@ -15,29 +16,34 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace pw
 {
 namespace
 {
 // Check the stored Miller mapping before delegating coefficient loading to the unchanged IO reader.
-void validate_source_grid(const std::string &filename, const ModulePW::PW_Basis_K &basis, int iq)
+void validate_source_grid(
+    const std::string &filename,
+    const ModulePW::PW_Basis_K &basis,
+    int iq,
+    int npw)
 {
     std::ifstream in(filename, std::ios::binary);
-    const ExxSourceHeader header = read_exx_source_header(in);
     in.seekg(160);
     int record = 0;
     in.read(reinterpret_cast<char *>(&record), sizeof(record));
-    if (record != 12LL * header.npw)
+    if (record != 12LL * npw)
     {
-        throw std::runtime_error("Invalid EXX source Miller record");
+        ModuleBase::WARNING_QUIT("PW_Hybrid_NSCF", "Invalid EXX source Miller record");
     }
     const int grid[3] = {basis.nx, basis.ny, basis.nz};
     std::set<long long> indices;
-    for (int ig = 0; ig < header.npw; ++ig)
+    for (int ig = 0; ig < npw; ++ig)
     {
         int miller[3] = {};
         ModuleBase::Vector3<double> direct_g;
@@ -46,7 +52,7 @@ void validate_source_grid(const std::string &filename, const ModulePW::PW_Basis_
             in.read(reinterpret_cast<char *>(&miller[axis]), sizeof(int));
             if (!in || miller[axis] < 0 || miller[axis] >= grid[axis])
             {
-                throw std::runtime_error("EXX source Miller index is incompatible with FFT grid");
+                ModuleBase::WARNING_QUIT("PW_Hybrid_NSCF", "EXX source Miller index is incompatible with FFT grid");
             }
             direct_g[axis] = miller[axis] <= grid[axis] / 2 ? miller[axis] : miller[axis] - grid[axis];
         }
@@ -54,9 +60,46 @@ void validate_source_grid(const std::string &filename, const ModulePW::PW_Basis_
         const long long index = (static_cast<long long>(miller[0]) * basis.ny + miller[1]) * basis.nz + miller[2];
         if (gk.norm2() > basis.gk_ecut * (1.0 + 1e-10) || !indices.insert(index).second)
         {
-            throw std::runtime_error("EXX source Miller mapping is incompatible with FFT basis");
+            ModuleBase::WARNING_QUIT("PW_Hybrid_NSCF", "EXX source Miller mapping is incompatible with FFT basis");
         }
     }
+}
+
+void init_source_points(
+    const std::vector<ExxSourceHeader> &headers,
+    const int spin_mult,
+    const Input_para &inp,
+    const UnitCell &ucell,
+    const ModulePW::PW_Basis_K &pw_wfc,
+    K_Vectors *points)
+{
+    const int nks = headers.size();
+    points->set_nks(nks);
+    points->set_nkstot(nks);
+    int nq = nks / spin_mult;
+    points->set_nkstot_nospin(nq);
+    points->set_spin_mult(spin_mult);
+    points->kvec_d.resize(nks);
+    points->kvec_c.resize(nks);
+    points->wk.resize(nks);
+    points->isk.resize(nks);
+    const ModuleBase::Matrix3 inverse_reciprocal = ucell.G.Inverse();
+    for (int iq = 0; iq < nks; ++iq)
+    {
+        const ExxSourceHeader &metadata = headers[iq];
+        if (metadata.ecutwfc != inp.ecutwfc)
+        {
+            ModuleBase::WARNING_QUIT("PW_Hybrid_NSCF", "EXX source wavefunction cutoff differs from the current basis");
+        }
+        ModuleBase::Vector3<double> &q = points->kvec_c[iq];
+        q.x = metadata.kvec_c[0];
+        q.y = metadata.kvec_c[1];
+        q.z = metadata.kvec_c[2];
+        points->kvec_d[iq] = q * inverse_reciprocal;
+        points->wk[iq] = metadata.weight;
+        points->isk[iq] = iq / nq;
+    }
+    points->para_k.kinfo(nq, 1, 0, pw_wfc.poolrank, pw_wfc.poolnproc, inp.nspin);
 }
 
 bool source_parameter_matches(const std::string &key, std::string source_value, std::string target_value)
@@ -90,7 +133,13 @@ bool source_parameter_matches(const std::string &key, std::string source_value, 
            std::abs(source_number - target_number) <= 5e-6 * scale;
 }
 
-void warn_source_configuration(const Input_para &inp, const std::string &readin_dir)
+// Read the source file layout and smearing while comparing the two Hamiltonians.
+void check_source_input(
+    const Input_para &inp,
+    const std::string &readin_dir,
+    int *out_app_flag,
+    int *out_freq_ion,
+    std::string *smearing)
 {
     std::map<std::string, std::string> expected;
     expected["dft_functional"] = inp.dft_functional;
@@ -115,32 +164,47 @@ void warn_source_configuration(const Input_para &inp, const std::string &readin_
     cutoff << inp.ecutexx;
     expected["ecutexx"] = cutoff.str();
     expected["exx_gamma_extra"] = inp.exx_gamma_extra ? "1" : "0";
+    if (inp.nspin == 4)
+    {
+        expected["lspinorb"] = inp.lspinorb ? "1" : "0";
+        expected["noncolin"] = inp.noncolin ? "1" : "0";
+        expected["gga_grad"] = std::to_string(inp.gga_grad);
+    }
     std::ifstream input(readin_dir + "INPUT.info");
     std::string line;
     std::map<std::string, std::string> saved;
     while (std::getline(input, line))
     {
-        line = line.substr(0, line.find('#'));
-        std::istringstream record(line);
+        std::istringstream record(line.substr(0, line.find('#')));
         std::string key;
         record >> key;
-        if (expected.count(key))
+        if (key == "out_app_flag")
+        {
+            record >> *out_app_flag;
+        }
+        else if (key == "out_freq_ion")
+        {
+            record >> *out_freq_ion;
+        }
+        else if (key == "smearing_method")
+        {
+            record >> *smearing;
+        }
+        else if (expected.count(key))
         {
             std::getline(record, saved[key]);
         }
     }
-    for (const std::pair<const std::string, std::string> &item : expected)
+    if (saved.size() != expected.size() || *out_app_flag < 0 || *out_freq_ion < 0 || smearing->empty())
     {
-        if (!saved.count(item.first))
-        {
-            ModuleBase::WARNING(
-                "PW_Hybrid_NSCF",
-                "EXX source configuration is incomplete or unavailable in INPUT.info; "
-                "continuing with existing wavefunctions and eig_occ.txt. Verify the source SCF settings.");
-            return;
-        }
-        std::istringstream original(saved[item.first]);
-        std::istringstream current(item.second);
+        ModuleBase::WARNING(
+            "PW_Hybrid_NSCF", "EXX source configuration is incomplete or unavailable in INPUT.info. "
+                              "Verify the source SCF settings.");
+    }
+    for (const std::pair<const std::string, std::string> &item : saved)
+    {
+        std::istringstream original(item.second);
+        std::istringstream current(expected.at(item.first));
         std::string source_value;
         std::string target_value;
         bool mismatch = false;
@@ -168,8 +232,7 @@ void warn_source_configuration(const Input_para &inp, const std::string &readin_
         if (mismatch)
         {
             const std::string message = "EXX source configuration differs for " + item.first +
-                                        "; continuing with the frozen SCF source and current NSCF exchange settings. "
-                                        "Use matching settings for consistent SCF/NSCF bands.";
+                                        ". Continuing with the frozen SCF source and current NSCF settings.";
             ModuleBase::WARNING("PW_Hybrid_NSCF", message);
         }
     }
@@ -202,16 +265,14 @@ void validate_hybrid_nscf(const Input_para &inp, const General_Exx_Info &info)
 #ifdef __CUDA
     compatible_device = compatible_device || inp.device == "gpu";
 #endif
-    const bool compatible_execution = compatible_device && inp.kpar == 1 && inp.bndpar == 1 && inp.nspin != 4;
     const bool compatible_exchange = !inp.exxace && !inp.exx_gamma_extra && !has_fock;
     const bool compatible_targets = inp.symmetry != "1" && inp.init_wfc != "file" && !inp.cal_force && !inp.cal_stress;
-    if (!compatible_execution || !compatible_exchange || !compatible_targets)
+    if (!compatible_device || !compatible_exchange || !compatible_targets)
     {
         ModuleBase::WARNING_QUIT(
-            "PW_Hybrid_NSCF",
-            "Hybrid NSCF currently requires CPU or CUDA GPU, kpar=bndpar=1, nspin=1/2, symmetry=-1/0, "
-            "exxace=false, exx_gamma_extra=false, screened exchange, "
-            "cal_force=cal_stress=false and fresh target wavefunctions");
+            "PW_Hybrid_NSCF", "Hybrid NSCF currently requires CPU or CUDA GPU, symmetry=-1/0, "
+                              "exxace=false, exx_gamma_extra=false, screened exchange, "
+                              "cal_force=cal_stress=false and fresh target wavefunctions");
     }
 }
 
@@ -226,166 +287,105 @@ void prepare_exx_nscf(
     ModuleBase::timer::start("PW_Hybrid_NSCF", "prepare_exx_nscf");
     std::unique_ptr<K_Vectors> source_points(new K_Vectors);
     ModuleBase::matrix source_weights;
-    warn_source_configuration(inp, readin_dir);
     const int spin_mult = inp.nspin == 2 ? 2 : 1;
-    const std::vector<int> first_index(1, 0);
-    // Mode-2 output splits the source across the flat directory (eig_occ) and
-    // PSI/ (wavefunctions), and appends g{step}/e{iter}. Resolve the latest
-    // written step so SCF outputs can feed the hybrid NSCF without renaming.
-    const std::vector<std::string> wfc_directories = {readin_dir, readin_dir + "PSI/"};
-    const std::vector<std::string> eig_occ_directories(1, readin_dir);
-    // Snapshot tokens parsed from the first resolved source file name. The
-    // resolver picks the latest g{step}/e{iter} variant independently per file,
-    // so lock the (ionic, electronic) pair here and require every other source
-    // file to match it; otherwise wavefunctions and occupations could come
-    // from different SCF snapshots and produce an inconsistent EXX operator.
-    // A step-less fixed name (mode 0/1) is reported as -1.
-    int snapshot_ionic = -2;
-    int snapshot_electronic = -2;
-    const auto check_snapshot =
-        [&](const std::string &label, const int ionic_step, const int electronic_step, const bool check_electronic)
-    {
-        if (ionic_step != snapshot_ionic ||
-            (check_electronic && snapshot_electronic >= 0 && electronic_step != snapshot_electronic))
-        {
-            throw std::runtime_error(
-                label + " belongs to a different SCF snapshot " + "(g" + std::to_string(ionic_step) +
-                (electronic_step >= 0 ? "e" + std::to_string(electronic_step) : std::string()) +
-                ") than the wavefunction snapshot (g" + std::to_string(snapshot_ionic) +
-                (snapshot_electronic >= 0 ? "e" + std::to_string(snapshot_electronic) : std::string()) +
-                "); rerun the SCF source so all EXX source files share one snapshot");
-        }
-    };
-    const auto resolve_wfc = [&](const int iq, const std::vector<int> &ik2iktot, const int nkstot)
-    {
-        const std::string fixed_name =
-            ModuleIO::filename_output("", "wf", "pw", iq, ik2iktot, inp.nspin, nkstot, 2, false, false, -1);
-        int ionic_step = -1;
-        int electronic_step = -1;
-        const std::string path =
-            resolve_source_file(wfc_directories, fixed_name, "_pw.dat", true, &ionic_step, &electronic_step);
-        if (snapshot_ionic == -2)
-        {
-            snapshot_ionic = ionic_step;
-            snapshot_electronic = electronic_step;
-        }
-        else
-        {
-            check_snapshot("EXX source wavefunction " + fixed_name, ionic_step, electronic_step, true);
-        }
-        return path;
-    };
+    const int npol = inp.nspin == 4 ? 2 : 1;
+    std::vector<std::string> wfc_files;
     std::vector<ExxSourceHeader> headers;
     try
     {
-        const std::string first_filename = resolve_wfc(0, first_index, spin_mult);
-        std::ifstream first(first_filename.c_str(), std::ios::binary);
-        const ExxSourceHeader header = read_exx_source_header(first);
-        const int nks = header.nks;
-        if (nks % spin_mult != 0)
+        int source_mode = -1;
+        int source_freq = -1;
+        std::string smearing;
+        check_source_input(inp, readin_dir, &source_mode, &source_freq, &smearing);
+        std::ifstream occupations;
+        const int step = open_exx_occ(readin_dir, source_mode, &occupations);
+        const int iter = step > 0 ? read_occ_iter(occupations) : 0;
+        const std::string dir = step > 0 ? readin_dir + "PSI/" : readin_dir;
+        // Mode 2 with out_freq_ion=0 writes fixed wavefunction names in PSI/.
+        bool indexed = step > 0 && source_freq > 0;
+        // The EXX source wavefunction files hold every band and both
+        // components, so the optional filename blocks are switched off.
+        const int band = 0;
+        const std::string component = "";
+        const int band_group = 0;
+        const std::string variant = "";
+        const int spin = 0;
+        if (step > 0 && source_freq < 0)
         {
-            throw std::runtime_error("Invalid EXX source spin dimensions");
-        }
-        source_points->set_nks(nks);
-        source_points->set_nkstot(nks);
-        const int nq = nks / spin_mult;
-        source_points->set_nkstot_nospin(nq);
-        source_points->set_spin_mult(spin_mult);
-        source_points->kvec_d.resize(nks);
-        source_points->kvec_c.resize(nks);
-        source_points->wk.resize(nks);
-        source_points->isk.resize(nks);
-        source_points->ngk.resize(nks);
-        source_points->ik2iktot.resize(nks);
-        for (int iq = 0; iq < nks; ++iq)
-        {
-            source_points->ik2iktot[iq] = iq;
-        }
-        const ModuleBase::Matrix3 inverse_reciprocal = ucell.G.Inverse();
-        for (int iq = 0; iq < nks; ++iq)
-        {
-            const std::string filename = resolve_wfc(iq, source_points->ik2iktot, nks);
-            std::ifstream in(filename, std::ios::binary);
-            const ExxSourceHeader metadata = read_exx_source_header(in);
-            if (metadata.ecutwfc != inp.ecutwfc)
+            // Without the source settings exactly one of the two names must exist.
+            const std::string fixed = ModuleIO::filename_output(
+                dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, 0, false, -1, -1, band, component, band_group,
+                variant, spin);
+            const std::string numbered = ModuleIO::filename_output(
+                dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, 2, false, step - 1, iter, band, component, band_group,
+                variant, spin);
+            indexed = std::ifstream(numbered).is_open();
+            if (indexed == std::ifstream(fixed).is_open())
             {
-                throw std::runtime_error("EXX source wavefunction cutoff differs from the current basis");
+                throw std::runtime_error("Expected exactly one EXX source file: " + fixed + " or " + numbered);
             }
-            headers.push_back(metadata);
-            ModuleBase::Vector3<double> &q = source_points->kvec_c[iq];
-            q.x = metadata.kvec_c[0];
-            q.y = metadata.kvec_c[1];
-            q.z = metadata.kvec_c[2];
-            source_points->kvec_d[iq] = q * inverse_reciprocal;
-            source_points->wk[iq] = metadata.weight;
-            source_points->isk[iq] = iq / nq;
         }
-        int occ_ionic_step = -1;
-        int occ_electronic_step = -1;
-        const std::string occupations_filename = resolve_source_file(
-            eig_occ_directories, "eig_occ.txt", ".txt", false, &occ_ionic_step, &occ_electronic_step);
-        // eig_occ.txt carries no electronic-iteration suffix, so only its ionic
-        // step can be verified against the wavefunction snapshot.
-        check_snapshot("EXX source eig_occ.txt", occ_ionic_step, occ_electronic_step, false);
-        std::ifstream occupations(occupations_filename.c_str());
-        read_exx_source_occupations(occupations, headers, inp.nspin, source_weights);
+        const int out_app_flag = indexed ? 2 : 0;
+
+        // The first filename only needs the spin multiplicity. Its header gives the full mesh size.
+        wfc_files.push_back(
+            ModuleIO::filename_output(
+                dir, "wf", "pw", 0, {0}, inp.nspin, spin_mult, 2, out_app_flag, false, step - 1, iter, band, component,
+                band_group, variant, spin));
+        std::ifstream first(wfc_files.front(), std::ios::binary);
+        headers.push_back(read_exx_source_header(first, npol));
+        const int nks = headers.front().nks;
+        std::vector<int> &indices = source_points->ik2iktot;
+        indices.resize(nks);
+        std::iota(indices.begin(), indices.end(), 0);
+        for (int iq = 1; iq < nks; ++iq)
+        {
+            wfc_files.push_back(
+                ModuleIO::filename_output(
+                    dir, "wf", "pw", iq, indices, inp.nspin, nks, 2, out_app_flag, false, step - 1, iter, band,
+                    component, band_group, variant, spin));
+            std::ifstream in(wfc_files.back(), std::ios::binary);
+            headers.push_back(read_exx_source_header(in, npol));
+        }
+        read_exx_source_occupations(occupations, headers, inp.nspin, smearing, source_weights);
     }
     catch (const std::exception &error)
     {
         ModuleBase::WARNING_QUIT("PW_Hybrid_NSCF", error.what());
     }
-    const int nqs = source_points->get_nks();
-    int nq = source_points->get_nkstot_nospin();
-    source_points->para_k.kinfo(nq, 1, 0, pw_wfc->poolrank, pw_wfc->poolnproc, inp.nspin);
+    const int nks = headers.size();
+    init_source_points(headers, spin_mult, inp, ucell, *pw_wfc, source_points.get());
     std::unique_ptr<ModulePW::PW_Basis_K> source_basis(new ModulePW::PW_Basis_K(inp.device, inp.precision));
 #ifdef __MPI
     source_basis->initmpi(pw_wfc->poolnproc, pw_wfc->poolrank, pw_wfc->pool_world);
 #endif
     source_basis->initgrids(ucell.lat0, ucell.latvec, pw_wfc->nx, pw_wfc->ny, pw_wfc->nz);
-    source_basis->initparameters(false, inp.ecutwfc, nqs, source_points->kvec_d.data());
+    source_basis->initparameters(false, inp.ecutwfc, nks, source_points->kvec_d.data());
     // Preserve the exact stored Cartesian coordinates expected by the existing reader.
-    for (int iq = 0; iq < nqs; ++iq)
+    for (int iq = 0; iq < nks; ++iq)
     {
         source_basis->kvec_c[iq] = source_points->kvec_c[iq];
     }
     source_basis->fft_bundle.initfftmode(inp.fft_mode);
     source_basis->setuptransform();
     source_basis->collect_local_pw(inp.erf_ecut, inp.erf_height, inp.erf_sigma);
-    for (int iq = 0; iq < nqs; ++iq)
-    {
-        source_points->ngk[iq] = source_basis->npwk[iq];
-    }
     const int nbands = source_weights.nc;
-    const int nbasis = source_basis->npwk_max;
-    std::unique_ptr<psi::Psi<T, Device>> source_psi(
-        new psi::Psi<T, Device>(nqs, nbands, nbasis, source_points->ngk, true));
-    for (int iq = 0; iq < nqs; ++iq)
+    const int nbasis = npol * source_basis->npwk_max;
+    using ContainerDevice = typename ct::PsiToContainer<Device>::type;
+    ct::Tensor source_psi(
+        ct::DataTypeToEnum<T>::value, ct::DeviceTypeToEnum<ContainerDevice>::value, {nks, nbands, nbasis});
+    T *orbitals = source_psi.data<T>();
+    ModuleBase::ComplexMatrix wfc(nbands, nbasis);
+    for (int iq = 0; iq < nks; ++iq)
     {
-        const std::string wfc_filename = resolve_wfc(iq, source_points->ik2iktot, nqs);
-        try
-        {
-            validate_source_grid(wfc_filename, *source_basis, iq);
-        }
-        catch (const std::exception &error)
-        {
-            ModuleBase::WARNING_QUIT("PW_Hybrid_NSCF", error.what());
-        }
-        ModuleBase::ComplexMatrix wfc(nbands, nbasis);
+        validate_source_grid(wfc_files[iq], *source_basis, iq, headers[iq].npw);
         ModuleIO::read_wfc_pw(
-            wfc_filename, source_basis.get(), pw_wfc->poolrank, pw_wfc->poolnproc, nbands, 1, iq, iq, nqs, wfc);
-        source_psi->fix_k(iq);
-        std::vector<T> coefficients(nbands * nbasis);
-        for (int ib = 0; ib < nbands; ++ib)
-        {
-            for (int ig = 0; ig < nbasis; ++ig)
-            {
-                coefficients[ib * nbasis + ig] = static_cast<T>(wfc(ib, ig));
-            }
-        }
-        base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(
-            source_psi->get_pointer(), coefficients.data(), coefficients.size());
+            wfc_files[iq], source_basis.get(), pw_wfc->poolrank, pw_wfc->poolnproc, nbands, npol, iq, iq, nks, wfc);
+        base_device::memory::cast_memory_op<T, std::complex<double>, Device, base_device::DEVICE_CPU>()(
+            orbitals + static_cast<std::size_t>(iq) * wfc.size, wfc.c, wfc.size);
     }
-    op_exx.set_source(std::move(source_basis), std::move(source_points), *source_psi, std::move(source_weights));
+    op_exx.set_source(
+        std::move(source_basis), std::move(source_points), std::move(source_psi), std::move(source_weights));
     ModuleBase::timer::end("PW_Hybrid_NSCF", "prepare_exx_nscf");
 }
 

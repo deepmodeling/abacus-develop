@@ -56,7 +56,10 @@ void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
         for (int iq = 0; iq < qlist_.get_nq(); ++iq)
         {
             const ModuleBase::Vector3<double> q_fractional = qlist_.get_q(iq);
-            validate_response_symmetry(q_fractional, ibz_requested);
+            if (full_kmesh_fractional_.empty())
+            {
+                validate_response_symmetry(q_fractional, ibz_requested);
+            }
         }
     }
 }
@@ -130,6 +133,7 @@ void DFPT_PW::init(const DFPT_PW_InitContext &ctx)
 
     pimpl_->ucell_ = ucell;
     pimpl_->gs_psi_ = *psi;
+    pimpl_->gs_time_reversal_reduced_ = ctx.gs_time_reversal_reduced;
     pimpl_->pw_rho_ = pw_rho;
     pimpl_->pw_wfc_ = pw_wfc;
     pimpl_->sf_ = sf;
@@ -146,6 +150,15 @@ void DFPT_PW::init(const DFPT_PW_InitContext &ctx)
     pimpl_->ecutwfc_ = ctx.ecutwfc;
     pimpl_->dftu_ = ctx.dftu;
     pimpl_->myrank_ = ctx.myrank;
+    pimpl_->full_kmesh_fractional_.clear();
+    if (ctx.full_kmesh_cartesian != nullptr)
+    {
+        const ModuleBase::Matrix3 inverse_reciprocal = ucell->G.Inverse();
+        for (const ModuleBase::Vector3<double> &point : *ctx.full_kmesh_cartesian)
+        {
+            pimpl_->full_kmesh_fractional_.push_back(point * inverse_reciprocal);
+        }
+    }
 
     validate_insulating_occupations(*ctx.wg, *ctx.eig);
 

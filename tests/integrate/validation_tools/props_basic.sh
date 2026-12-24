@@ -23,11 +23,30 @@ run_basic_props() {
   #----------------------------
   # total energy information
   #----------------------------
-  if [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ]; then
+  local fixed_dm
+  fixed_dm=$(get_input_key_value "deepks_pair_fixed_dm" "INPUT")
+  if [ $calculation != "get_wf" ] && [ $calculation != "get_pchg" ] && [ $calculation != "get_s" ] && [ $is_lr == 0 ] &&
+    [ "$fixed_dm" != "1" ] && [ "${fixed_dm,,}" != "true" ]; then
     etot=$(grep "ETOT_" "$running_path" | tail -1 | awk '{print $2}')
     etotperatom=$(awk 'BEGIN {x='$etot';y='$natom';printf "%.10f\n",x/y}')
     echo "etotref $etot" >> $props_result_file
     echo "etotperatomref $etotperatom" >> $props_result_file
+  fi
+
+  # Opt-in collinear DFT+U check. Use spin sums so a global spin flip
+  # does not change the reference. Each row is atom index, l, trace.
+  if [ -f onsite_occupations.ref ]; then
+    awk '
+        $2 == "Atom" && $4 == "L" {atom = $3; l = $5; up = ""}
+        $1 == "spin" && $2 == 1 && $3 == "nelec" {up = $4}
+        $1 == "spin" && $2 == 2 && $3 == "nelec" {
+            if (up == "" || atom == "") exit 1
+            printf "%d %d %.8f\n", atom, l, up + $4
+            atom = ""
+        }
+        END {if (atom != "") exit 1}
+    ' OUT.autotest/occ_mat.txt > OUT.autotest/onsite_occupations.out
+    record_compare_result "$props_result_file" "CompareOnsiteOccupations_pass" onsite_occupations.ref OUT.autotest/onsite_occupations.out 5
   fi
 
   # Opt-in collinear magnetic-state check. Comparing both moments distinguishes

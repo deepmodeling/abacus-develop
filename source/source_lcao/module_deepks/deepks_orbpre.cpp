@@ -6,13 +6,14 @@
 
 #include "deepks_orbpre.h"
 
+#include "deepks_iterate.h"
 #include "lcao_deepks_io.h" // mohan add 2024-07-22
 #include "source_base/constants.h"
 #include "source_base/libm/libm.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/parallel_reduce.h"
-#include "source_io/module_parameter/parameter.h"
 #include "source_hamilt/module_hcontainer/atom_pair.h"
+#include "source_io/module_parameter/parameter.h"
 
 // calculates orbital_precalc[nks,NAt,NDscrpt] = gevdm * orbital_pdm;
 // orbital_pdm[nks,Inl,nm,nm] = dm_hl * overlap * overlap;
@@ -33,13 +34,13 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
     ModuleBase::TITLE("DeePKS_domain", "cal_orbital_precalc");
     ModuleBase::timer::start("DeePKS_domain", "calc_orbital_precalc");
 
-    const double Rcut_Alpha = orb.Alpha[0].getRcut();
-
     torch::Tensor orbital_pdm
         = torch::zeros({nks, deepks_param.inlmax, (2 * deepks_param.lmaxd + 1), (2 * deepks_param.lmaxd + 1)},
                        torch::dtype(torch::kFloat64));
     at::TensorAccessor<double, 4> accessor = orbital_pdm.accessor<double, 4>();
 
+    AdjacentAtomInfo adjs;
+    std::vector<int> atoms;
     for (int T0 = 0; T0 < ucell.ntype; T0++)
     {
         Atom* atom0 = &ucell.atoms[T0];
@@ -47,8 +48,7 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
         for (int I0 = 0; I0 < atom0->na; I0++)
         {
             const int iat = ucell.itia2iat(T0, I0);
-            const ModuleBase::Vector3<double> tau0 = atom0->tau[I0];
-            GridD.Find_atom(ucell, atom0->tau[I0], T0, I0);
+            const std::vector<int> adjacent = get_adjacent_atoms(ucell, GridD, orb, iat, adjs, atoms);
 
             // trace alpha orbital
             std::vector<int> trace_alpha_row;
@@ -74,23 +74,10 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
             }
             const int trace_alpha_size = trace_alpha_row.size();
 
-            for (int ad1 = 0; ad1 < GridD.getAdjacentNum() + 1; ++ad1)
+            for (const int ad1 : adjacent)
             {
-                const int T1 = GridD.getType(ad1);
-                const int I1 = GridD.getNatom(ad1);
-                const int ibt1 = ucell.itia2iat(T1, I1);
-                const ModuleBase::Vector3<double> tau1 = GridD.getAdjacentTau(ad1);
-                const Atom* atom1 = &ucell.atoms[T1];
-                const int nw1_tot = atom1->nw * PARAM.globalv.npol;
-                const double Rcut_AO1 = orb.Phi[T1].getRcut();
-
-                const double dist1 = (tau1 - tau0).norm() * ucell.lat0;
-                if (dist1 >= Rcut_Alpha + Rcut_AO1)
-                {
-                    continue;
-                }
-
-                ModuleBase::Vector3<int> dR1(GridD.getBox(ad1).x, GridD.getBox(ad1).y, GridD.getBox(ad1).z);
+                const int ibt1 = atoms[ad1];
+                const ModuleBase::Vector3<int> &dR1 = adjs.box[ad1];
 
                 if (phialpha[0]->find_matrix(iat, ibt1, dR1.x, dR1.y, dR1.z) == nullptr)
                 {
@@ -119,29 +106,15 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
                     }
                 }
 
-                for (int ad2 = 0; ad2 < GridD.getAdjacentNum() + 1; ad2++)
+                for (const int ad2 : adjacent)
                 {
-                    const int T2 = GridD.getType(ad2);
-                    const int I2 = GridD.getNatom(ad2);
-                    const int ibt2 = ucell.itia2iat(T2, I2);
+                    const int ibt2 = atoms[ad2];
                     // skip if ibt1 > ibt2 and set gemm_alpha = 2.0 later, for performance
                     if (ibt1 > ibt2)
                     {
                         continue;
                     }
-                    const ModuleBase::Vector3<double> tau2 = GridD.getAdjacentTau(ad2);
-                    const Atom* atom2 = &ucell.atoms[T2];
-                    const int nw2_tot = atom2->nw * PARAM.globalv.npol;
-
-                    const double Rcut_AO2 = orb.Phi[T2].getRcut();
-                    const double dist2 = (tau2 - tau0).norm() * ucell.lat0;
-
-                    if (dist2 >= Rcut_Alpha + Rcut_AO2)
-                    {
-                        continue;
-                    }
-
-                    ModuleBase::Vector3<int> dR2(GridD.getBox(ad2).x, GridD.getBox(ad2).y, GridD.getBox(ad2).z);
+                    const ModuleBase::Vector3<int> &dR2 = adjs.box[ad2];
 
                     if (phialpha[0]->find_matrix(iat, ibt2, dR2.x, dR2.y, dR2.z) == nullptr)
                     {
@@ -174,9 +147,9 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
                     int dRz = 0;
                     if (std::is_same<TK, std::complex<double>>::value)
                     {
-                        dRx = dR1.x - dR2.x;
-                        dRy = dR1.y - dR2.y;
-                        dRz = dR1.z - dR2.z;
+                        dRx = dR2.x - dR1.x;
+                        dRy = dR2.y - dR1.y;
+                        dRz = dR2.z - dR1.z;
                     }
                     ModuleBase::Vector3<double> dR(dRx, dRy, dRz);
 
@@ -190,7 +163,7 @@ void DeePKS_domain::cal_orbital_precalc(const std::vector<TH>& dm_hl,
                         if (std::is_same<TK, std::complex<double>>::value)
                         {
                             const double arg
-                                = -(kvec_d[ik] * ModuleBase::Vector3<double>(dR1 - dR2)) * ModuleBase::TWO_PI;
+                                = -(kvec_d[ik] * ModuleBase::Vector3<double>(dR2 - dR1)) * ModuleBase::TWO_PI;
                             kphase = std::complex<double>(cos(arg), sin(arg));
                         }
                         TK* kphase_ptr = reinterpret_cast<TK*>(&kphase);

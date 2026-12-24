@@ -25,6 +25,11 @@ class Center2_Orb
 
     static int get_rmesh(const double& R1, const double& R2, const double dr);
 
+    /// Number of points of the table of spherical Bessel functions that
+    /// serves the radial tables of every orbital pair whose ranges add up to
+    /// at most rmax.
+    static int get_bessel_table_length(const double& rmax, const double& dr);
+
     static void init_Table_Spherical_Bessel(const int Lmax_used,
                                             const double dr,
                                             const double dk,
@@ -40,6 +45,10 @@ class Center2_Orb
                                std::vector<double> &rs,
                                std::vector<double> &drs,
                                const ModuleBase::Sph_Bessel_Recursive::D2* psb);
+
+    /// Evaluate the radial monopole directly at R = 0 for equal angular momenta.
+    /// Both orbitals must have compatible reciprocal-space data on the same odd-sized k mesh.
+    static double overlap_at_origin(const Numerical_Orbital_Lm& left, const Numerical_Orbital_Lm& right);
 
     // Peize Lin add 2017-10-13
     static void cal_ST_Phi12_R(const int& job,

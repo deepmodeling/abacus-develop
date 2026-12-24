@@ -1,17 +1,18 @@
-#include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
+#include "source_base/parallel_common.h"
 #include "source_cell/klist.h"
 #include "source_cell/unitcell.h"
-#include <gtest/gtest.h>
+#include "source_estate/module_pot/td_field_manager.h"
+#include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
 #include <algorithm>
 #include <complex>
-#include <map>
-#include <vector>
 #include <cstdio>
 #include <fstream>
+#include <gtest/gtest.h>
+#include <limits>
+#include <map>
 #include <sstream>
 #include <unistd.h>
-#include "source_base/parallel_common.h"
-#include "source_estate/module_pot/td_field_manager.h"
+#include <vector>
 
 namespace
 {
@@ -276,4 +277,282 @@ TEST_F(LRDMTest, SparseWriterKeepsSpinFilesAndDisjointRankKeys)
             EXPECT_NE(running_log.str().find(spin_file), std::string::npos);
         }
     }
+}
+
+namespace
+{
+using PlotValue = std::complex<double>;
+
+void check_plot_state(const Parallel_Blkcyclic &grid, const int nvirt, const int nocc)
+{
+    Parallel_Blkcyclic px;
+#ifdef __MPI
+    const int context = grid.ictxt();
+    px.set(nvirt, nocc, 1, context);
+#else
+    px.set_serial(nvirt, nocc);
+#endif
+    const int nk = 3;
+    const int nstates = 4;
+    const int last = nstates - 1;
+    const int stride = nk * nocc * nvirt;
+    const std::size_t nloc = nk * px.size();
+    const std::size_t local_size = nstates * nloc;
+    std::vector<PlotValue> local(local_size);
+    const int global_size = nstates * stride;
+    std::vector<PlotValue> reference(global_size);
+    for (int i = 0; i < global_size; ++i)
+    {
+        const double real = i + 1;
+        const double imag = 3 - 2 * i;
+        reference[i] = PlotValue(real, imag);
+    }
+    for (int block = 0; block < nstates * nk; ++block)
+    {
+        for (int lo = 0; lo < px.ncloc(); ++lo)
+        {
+            for (int lv = 0; lv < px.nrloc(); ++lv)
+            {
+                const int global = (block * nocc + px.icglb(lo)) * nvirt + px.irglb(lv);
+                local[block * px.size() + lo * px.nrloc() + lv] = reference[global];
+            }
+        }
+    }
+
+    const bool empty = grid.irproc() >= nvirt || grid.icproc() >= nocc;
+    EXPECT_EQ(local.empty(), empty);
+    const PlotValue *src = local.empty() ? nullptr : local.data();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const PlotValue poison(nan, nan);
+    std::vector<PlotValue> full(stride, poison);
+    const PlotValue *selected = nullptr;
+    for (const int state : {0, 1, last})
+    {
+        const bool ok = LR_Util::select_plot_state(src, state, nloc, selected);
+        ASSERT_TRUE(ok);
+        LR_Util::gather_plot_state(selected, px, nk, full);
+        ASSERT_EQ(full.size(), stride);
+        for (int i = 0; i < stride; ++i)
+        {
+            EXPECT_EQ(full[i], reference[state * stride + i]);
+        }
+    }
+
+    // Only the owner corrupts the last state. All ranks must reject it.
+    const double inf = std::numeric_limits<double>::infinity();
+    const PlotValue bad_real(inf, 0.0);
+    const PlotValue bad_imag(0.0, nan);
+    const int row_off = nvirt > 1 ? 1 : 0;
+    const int col_off = nocc > 1 ? 1 : 0;
+    for (const int off : {0, 1})
+    {
+        const int row = off * row_off;
+        const int col = off * col_off;
+        const bool owner = px.in_this_processor(row, col);
+        const std::size_t index = owner ? last * nloc + px.icloc(col) * px.nrloc() + px.irloc(row) : 0;
+        for (const PlotValue bad : {bad_real, bad_imag, PlotValue(-inf, 0.0)})
+        {
+            if (owner)
+            {
+                local[index] = bad;
+            }
+            EXPECT_FALSE(LR_Util::select_plot_state(src, last, nloc, selected));
+            if (owner)
+            {
+                local[index] = reference[last * stride + col * nvirt + row];
+            }
+        }
+    }
+}
+
+#ifdef __MPI
+// Independent factorization for the reference P = B B^H.
+// B_h = C_occ X^H and B_e = C_virt X.
+template <typename T>
+std::vector<T> plot_factors(
+    const T *x,
+    const T *c,
+    const int naos,
+    const int nocc,
+    const int nvirt,
+    const bool hole)
+{
+    const int columns = hole ? nvirt : nocc;
+    const int count = naos * columns;
+    std::vector<T> b(count);
+    for (int mu = 0; mu < naos; ++mu)
+    {
+        for (int i = 0; i < nocc; ++i)
+        {
+            for (int a = 0; a < nvirt; ++a)
+            {
+                const T value = x[i * nvirt + a];
+                if (hole)
+                {
+                    b[mu * columns + a] += c[i * naos + mu] * LR_Util::get_conj(value);
+                }
+                else
+                {
+                    b[mu * columns + i] += c[(nocc + a) * naos + mu] * value;
+                }
+            }
+        }
+    }
+    return b;
+}
+
+template <typename T>
+void check_plot_dmk(
+    Parallel_Orbitals &pmat,
+    const int nvirt,
+    const int nocc,
+    const T imaginary_unit)
+{
+    const Parallel_Blkcyclic &pa = pmat.para_2d();
+    const int naos = pa.nrglb();
+    const int nbands = nocc + nvirt;
+    const int nk = 3;
+    const int context = pa.ictxt();
+    const int block_size = pa.nb();
+    Parallel_Blkcyclic px;
+    px.set(nvirt, nocc, block_size, context);
+    pmat.set_wfc_and_mo_layouts(naos, nbands);
+    const Parallel_Blkcyclic &pc = pmat.wfc_layout();
+    const std::size_t nx = nk * px.size();
+    const std::size_t nc = nk * pc.size();
+    std::vector<T> x(nx);
+    std::vector<T> c(nc);
+    const int pairs = nvirt * nocc;
+    const int coeffs = naos * nbands;
+    const int total_pairs = nk * pairs;
+    const int total_coeffs = nk * coeffs;
+    std::vector<T> full_x(total_pairs);
+    std::vector<T> full_c(total_coeffs);
+    for (int i = 0; i < total_pairs; ++i)
+    {
+        full_x[i] = (1.0 + i % 7) / 8.0 + imaginary_unit * ((i % 5 - 2) / 4.0);
+    }
+    for (int i = 0; i < total_coeffs; ++i)
+    {
+        full_c[i] = (i % 11 - 5) / 8.0 + imaginary_unit * ((i % 13 - 6) / 16.0);
+    }
+    for (int k = 0; k < nk; ++k)
+    {
+        const T *xk = full_x.data() + k * pairs;
+        const T *ck = full_c.data() + k * coeffs;
+        T *local_c = c.data() + k * pc.size();
+        LR_Util::scatter_full_to_2d(pc, ck, local_c, false);
+        if (!x.empty())
+        {
+            T *block = x.data() + k * px.size();
+            LR_Util::scatter_full_to_2d(px, xk, block, false);
+        }
+    }
+
+    const std::vector<ModuleBase::Vector3<double>> kvec(nk);
+    module_dm::DensityMatrix<T, double> dm(&pmat, 1, kvec, nk);
+    const T *local_x = x.empty() ? nullptr : x.data();
+    for (const bool hole : {false, true})
+    {
+        LR_Util::cal_plot_dmk_pblas(local_x, px, c.data(), pc, pa, hole, dm.get_dmk_vec());
+        const int columns = hole ? nvirt : nocc;
+        for (int k = 0; k < nk; ++k)
+        {
+            const T *xk = full_x.data() + k * pairs;
+            const T *ck = full_c.data() + k * coeffs;
+            const std::vector<T> b = plot_factors(xk, ck, naos, nocc, nvirt, hole);
+            const T *dk = dm.get_dmk_ptr(k);
+            for (int j = 0; j < pa.ncloc(); ++j)
+            {
+                for (int i = 0; i < pa.nrloc(); ++i)
+                {
+                    T expected = T();
+                    for (int l = 0; l < columns; ++l)
+                    {
+                        const T right = b[pa.icglb(j) * columns + l];
+                        expected += b[pa.irglb(i) * columns + l] * LR_Util::get_conj(right);
+                    }
+                    const double error = std::abs(dk[j * pa.nrloc() + i] - expected);
+                    EXPECT_LT(error, 1.e-12) << "hole=" << hole << " k=" << k << " i=" << i << " j=" << j;
+                }
+            }
+        }
+    }
+}
+#endif
+
+void check_plot_grid(const int rows, const int cols, const bool swap_grid)
+{
+    const int naos = 7;
+    Parallel_Orbitals pmat;
+    Parallel_Blkcyclic &grid = pmat.para_2d();
+#ifdef __MPI
+    grid.init(naos, naos, 1, MPI_COMM_WORLD, swap_grid);
+#else
+    (void)swap_grid;
+    grid.set_serial(naos, naos);
+#endif
+    ASSERT_EQ(grid.nrproc(), rows);
+    ASSERT_EQ(grid.ncproc(), cols);
+    check_plot_state(grid, 5, 3);
+    check_plot_state(grid, 4, 1);
+    check_plot_state(grid, 1, 3);
+
+#ifdef __MPI
+    const PlotValue imaginary_unit(0.0, 1.0);
+    check_plot_dmk(pmat, 3, 2, imaginary_unit);
+    check_plot_dmk(pmat, 4, 1, imaginary_unit);
+    check_plot_dmk(pmat, 1, 3, imaginary_unit);
+    check_plot_dmk(pmat, 3, 2, 0.0);
+#endif
+
+    // The one-rank DMK reference is deliberately neither symmetric nor Hermitian.
+    const int count = naos * naos;
+    std::vector<PlotValue> full(count);
+    for (int i = 0; i < count; ++i)
+    {
+        const double imag = 100 - i;
+        full[i] = PlotValue(i, imag);
+    }
+    module_dm::DensityMatrix<PlotValue, double> dm(&pmat, 1);
+    PlotValue *data = full.data();
+#ifdef __MPI
+    PlotValue *block = dm.get_dmk_ptr(0);
+    LR_Util::scatter_full_to_2d(grid, data, block, false);
+#else
+    dm.set_dmk_ptr(0, data);
+#endif
+    const PlotValue *local = dm.get_dmk_ptr(0);
+    for (int j = 0; j < grid.ncloc(); ++j)
+    {
+        for (int i = 0; i < grid.nrloc(); ++i)
+        {
+            const int offset = grid.icglb(j) * naos + grid.irglb(i);
+            EXPECT_EQ(local[j * grid.nrloc() + i], full[offset]);
+        }
+    }
+}
+} // namespace
+
+TEST(LRPlotterWiring, SelectedStateAndEffectiveDmk)
+{
+#ifdef __MPI
+    const int np = Parallel_Common::comm_size(MPI_COMM_WORLD);
+    if (np == 2)
+    {
+        check_plot_grid(1, 2, false);
+        check_plot_grid(2, 1, true);
+        return;
+    }
+    if (np == 4)
+    {
+        check_plot_grid(2, 2, false);
+        return;
+    }
+    if (np != 1)
+    {
+        GTEST_SKIP() << "Plotter grids require one, two or four processes.";
+    }
+#endif
+    check_plot_grid(1, 1, false);
 }

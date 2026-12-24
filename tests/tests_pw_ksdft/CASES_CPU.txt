@@ -60,6 +60,7 @@ relax_cell_vdw3
 md_msst
 md_msst2
 #md_npt  # DISABLED: uses ref_cell_factor=1.05 which is currently blocked
+md_npt_pressure_defaults
 md_nvt
 scf_pbe0_afm
 scf_pbe0_spin1
@@ -67,8 +68,11 @@ scf_pbe0_spin2
 scf_pbe0_spin2_kpar
 scf_pbe0_afm_kpar
 scf_hse_ace_loop0_kpar
+scf_hse_spin4_nc_kpar
 md_hse_ace
 scf_pp_sg15_soc_off
+scf_dftu_h_1s
+scf_dftu_highest_f
 scf_dftu_soc
 nscf_wannier90
 md_chg_extrap_first
@@ -110,6 +114,7 @@ scf_deltaspin4
 nscf_deltaspin4_dftu
 nscf_hse_same
 nscf_hse_path
+nscf_hse_spin4_soc
 scf_pcc_0d
 scf_pcc_2d
 scf_sccs
@@ -122,3 +127,5 @@ scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
 dfpt_si_g
 dfpt_si_g_symm
+scf_ppcg_si
+scf_ppcg_uspp_fe_20bands

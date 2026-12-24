@@ -64,9 +64,9 @@ void pseudopot_cell_vnl::init_vnl(UnitCell &cell, const ModulePW::PW_Basis *rho_
 
     // In the spin-orbit case we need the unitary matrix u which rotates the
     // real spherical harmonics and yields the complex ones.
-    soc.fcoef.create(cell.ntype, this->nhm, this->nhm);
     if (PARAM.inp.lspinorb)
     {
+        soc.fcoef.create(cell.ntype, this->nhm, this->nhm);
         soc.rot_ylm(this->lmaxkb);
     }
 

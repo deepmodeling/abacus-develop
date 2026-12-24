@@ -292,17 +292,12 @@ static void write_hk_at_k(const hamilt::HContainer<double>& hR,
     hamilt::folding_HR(hR, hk_global.data(), kv.kvec_d[ik], nlocal, 0);
 
     const int out_label = 1; // text
-    const std::string fname = ModuleIO::filename_output(global_out_dir,
-                                                        prefix,
-                                                        "nao",
-                                                        ik,
-                                                        kv.ik2iktot,
-                                                        nspin_name,
-                                                        kv.get_nkstot(),
-                                                        out_label,
-                                                        out_app_flag,
-                                                        gamma_only,
-                                                        istep);
+    const std::string fname = ModuleIO::filename_output(global_out_dir, prefix, "nao", ik,
+                                                        kv.ik2iktot, nspin_name, kv.get_nkstot(),
+                                                        out_label, out_app_flag, gamma_only,
+                                                        istep, -1, /*band=*/0,
+                                                        /*component=*/"", /*band_group=*/0,
+                                                        /*variant=*/"", /*spin=*/0);
 
     const bool written = write_hk_text(fname, hk_global, kv, ik, ibz_ik, nlocal, precision, gamma_only,
                                        nspin, ispin, istep, ucell, term_name, append);

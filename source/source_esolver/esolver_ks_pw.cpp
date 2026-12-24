@@ -254,8 +254,8 @@ void ESolver_KS_PW<T, Device>::hamilt2rho_single(
             PARAM.globalv.use_uspp, this->inp_->nspin, hsolver::DiagoIterAssist<T, Device>::SCF_ITER,
             hsolver::DiagoIterAssist<T, Device>::PW_DIAG_NMAX, hsolver::DiagoIterAssist<T, Device>::PW_DIAG_THR,
             hsolver::DiagoIterAssist<T, Device>::need_subspace, this->inp_->nbands, this->inp_->diago_smooth_ethr,
-            this->inp_->pw_diag_ndim, this->inp_->lobpcg_locking, this->inp_->diag_subspace, this->inp_->nb2d,
-            this->inp_->use_k_continuity);
+            this->inp_->pw_diag_ndim, this->inp_->ppcg_rr_step, this->inp_->lobpcg_locking, this->inp_->diag_subspace,
+            this->inp_->nb2d, this->inp_->use_k_continuity);
 
         // the iterative eigensolvers see the Hamiltonian only through this operator
         hamilt::HamiltHSOperator<T, Device> op(static_cast<hamilt::Hamilt<T, Device> *>(this->p_hamilt), this->pw_wfc);
@@ -391,8 +391,8 @@ void ESolver_KS_PW<T, Device>::after_scf(UnitCell &ucell, const int istep, const
 
     // Output quantities
     ModuleIO::ctrl_scf_pw<T, Device>(
-        istep, ucell, this->pelec, this->chr, this->ppcell, this->kv, this->pw_wfc, this->pw_rho, this->pw_rhod,
-        this->pw_big, this->stp, this->Pgrid, *this->inp_, GlobalV::ofs_running);
+        istep, ucell, this->pelec->ekb, this->pelec->wg, this->pelec->eferm, this->ppcell, this->kv, this->pw_wfc,
+        this->pw_rho, this->pw_rhod, this->pw_big, this->stp, this->Pgrid, *this->inp_, GlobalV::ofs_running);
 
     ModuleBase::timer::end("ESolver_KS_PW", "after_scf");
 }
@@ -437,13 +437,24 @@ void ESolver_KS_PW<T, Device>::cal_stress(BaseCell &basecell, ModuleBase::matrix
 
     Stress_PW<double, Device> ss(this->pelec);
 
-    // mohan add 2025-10-12
+    // Use the exchange operator's FFT grid and wavefunction precision before assembling the total stress.
+    ModuleBase::matrix exx_stress;
+    const hamilt::OperatorEXXPW<T, Device> *op_exx =
+        static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();
+    const bool use_exx = op_exx != nullptr && !exx_helper_.is_preconverging();
+    if (use_exx)
+    {
+        const psi::Psi<T, Device> &psi = *this->stp.template get_psi_t<T, Device>();
+        exx_stress = op_exx->cal_exx_stress(psi, this->pelec->wg);
+    }
+
     this->stp.update_psi_d();
 
+    const ModuleBase::matrix *sigma_exx = use_exx ? &exx_stress : nullptr;
     ss.cal_stress(
         this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
         PARAM.globalv.gamma_only_pw, stress, ucell, this->get_vdw_result(), *this->dftu_, this->locpp, this->ppcell,
-        this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, this->general_exx_info_,
+        this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, sigma_exx,
         this->stp.template get_psi_d<T, Device>());
 
     // external stress
@@ -465,8 +476,8 @@ void ESolver_KS_PW<T, Device>::after_all_runners(BaseCell &basecell)
     ESolver_KS::after_all_runners(ucell);
 
     ModuleIO::ctrl_runner_pw<T, Device>(
-        ucell, this->pelec, this->pw_wfc, this->pw_rho, this->pw_rhod, this->chr, this->kv, this->stp, this->sf,
-        this->ppcell, this->solvent, this->Pgrid, this->istep_, *this->inp_, GlobalV::ofs_running);
+        ucell, this->pelec, this->pw_wfc, this->pw_rho, this->chr, this->kv, this->stp, this->sf, this->ppcell,
+        this->Pgrid, this->istep_, *this->inp_, GlobalV::ofs_running);
 
     elecstate::teardown_estate_pw(this->pelec, this->vsep_cell);
 }

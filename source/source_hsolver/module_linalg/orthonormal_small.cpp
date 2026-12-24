@@ -189,25 +189,6 @@ OrthMethod parse_orth_method(const std::string& name)
     throw std::invalid_argument("Unsupported orthonormalization method: " + name);
 }
 
-double orth_error(const std::vector<Wide>& g, int n)
-{
-    double error = 0.0;
-    for (int j = 0; j < n; ++j)
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            const Wide target = i == j ? Wide(1) : Wide(0);
-            const double value = std::abs(g[i + j * n] - target);
-            if (!std::isfinite(value))
-            {
-                return std::numeric_limits<double>::infinity();
-            }
-            error = std::max(error, value);
-        }
-    }
-    return error;
-}
-
 const char* orth_failure_name(OrthFailure failure)
 {
     switch (failure)

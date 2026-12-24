@@ -9,19 +9,42 @@
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/klist.h"
-#include "source_hamilt/module_xc/coulomb_config.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_psi/psi.h"
 #include "source_pw/module_pwdft/op_pw.h"
+#ifdef __MPI
+#include "source_pw/module_pwdft/exx_slab.h"
+#endif
 
+#include <array>
 #include <cmath>
 #include <complex>
+#include <cstddef>
+#include <map>
 #include <memory>
 #include <vector>
 
 namespace hamilt
 {
-//! Direct exchange retains the sign of Methfessel-Paxton occupations.
+//! Treatment of the zero-momentum term in PW exchange.
+enum class Singularity
+{
+    Gygi,
+    Limits
+};
+
+//! One weighted PW interaction, with range2 = 1/(4 mu^2) for erfc and zero for Fock.
+struct CoulombTerm
+{
+    double weight;
+    double range2;
+    Singularity correction;
+};
+
+//! Whether this term contributes to the Gygi auxiliary-function sum.
+inline bool uses_gygi(const CoulombTerm &term) { return term.correction == Singularity::Gygi; }
+
+//! Skip negligible occupations while retaining the sign of all other weights.
 inline bool skip_exx_band(const double weight) { return std::abs(weight) < 1e-12; }
 
 template <typename T, typename Device>
@@ -29,6 +52,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 {
   private:
     using Real = typename GetTypeReal<T>::type;
+    using Tensor = std::array<double, 6>; //!< xx, xy, xz, yy, yz, zz
     using ct_Device = typename ct::PsiToContainer<Device>::type;
     static constexpr ct::DataType dtype_ = ct::DataTypeToEnum<T>::value;
     static constexpr ct::DeviceType device_ = ct::DeviceTypeToEnum<ct_Device>::value;
@@ -38,13 +62,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int *isk_in,
         const ModulePW::PW_Basis_K *wfcpw_in,
         const ModulePW::PW_Basis *rhopw_in,
-        K_Vectors *kv_in,
+        const K_Vectors *kv_in,
         const UnitCell *ucell,
         const General_Exx_Info &exx_info,
         const int nspin_in,
-        const int kpar_in,
-        const int my_rank_in,
-        const int my_pool_in);
+        const int my_rank_in);
 
     virtual ~OperatorEXXPW();
 
@@ -60,38 +82,48 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Contract the installed exchange operator with target orbitals and weighted occupations.
     double cal_exx_energy(const psi::Psi<T, Device> &target_psi, const ModuleBase::matrix &target_wg) const;
 
-    //! Copy source orbitals and weighted occupations, then rebuild ACE when enabled.
-    void update_source(const psi::Psi<T, Device> &source_psi, const ModuleBase::matrix &source_wg);
+    //! Evaluate the symmetric exchange stress in Ry/bohr^3 from the current SCF orbitals.
+    ModuleBase::matrix cal_exx_stress(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg) const;
 
-    //! Install a frozen NSCF source and take ownership of its independent basis and k points.
+    //! Update the frozen source and rebuild ACE. Pass nullptr to skip the unscaled source exchange energy.
+    void update_source(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, double *exx);
+
+    //! Take ownership of the frozen NSCF orbitals, basis, k points and occupations.
     void set_source(
         std::unique_ptr<ModulePW::PW_Basis_K> source_basis,
         std::unique_ptr<K_Vectors> source_points,
-        const psi::Psi<T, Device> &source_psi,
+        ct::Tensor &&source_psi,
         ModuleBase::matrix source_weights);
 
   private:
     //! A zero-occupation source is ready and contributes zero exchange.
     bool source_ready_ = false;
     const Real hybrid_alpha_;
-    const CoulombParam coulomb_param_;
+    std::vector<CoulombTerm> terms_;
 
-    //! Auxiliary corrections indexed by local target k point and Coulomb component.
-    std::vector<std::vector<double>> fock_div_;
-    std::vector<std::vector<double>> erfc_div_;
+    //! Global q mesh cached for distributed sources, shared by both spin channels.
+    mutable std::vector<ModuleBase::Vector3<double>> qvec_c_;
+    mutable std::vector<ModuleBase::Vector3<double>> qvec_d_;
+    mutable std::vector<double> q_weights_; //!< Gygi quadrature weights per spin.
+#ifdef __MPI
+    mutable std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
+    mutable std::vector<T> bcast_host_; //!< Host staging for one orbital when MPI needs it.
+#endif
+    //! Signed reciprocal kernel at Q=0 in Ry bohr^3, shared by both spins at a local k point.
+    std::vector<double> zero_pot_;
     const int *isk = nullptr;
     const ModulePW::PW_Basis_K *wfcpw = nullptr;
     const ModulePW::PW_Basis_K *source_basis_ = nullptr;
     const K_Vectors *source_points_ = nullptr;
-    // Owned frozen SCF source for hybrid NSCF; null in ordinary SCF, where the
-    // observer pointers above alias wfcpw/kv instead.
+    //! Frozen orbitals for hybrid NSCF use their own basis and k points.
     std::unique_ptr<ModulePW::PW_Basis_K> owned_source_basis_;
     std::unique_ptr<K_Vectors> owned_source_points_;
     // Equation numbers refer to Lin Lin, J. Chem. Theory Comput. 12, 2242 (2016), DOI 10.1021/acs.jctc.6b00092.
     // For complex plane waves we use Hermitian conjugates. The last tensor index is contiguous.
     //! Frozen source wavefunctions Ψ_src. The band count can change
     //! with the plane-wave basis, FFT grid and k-point distribution fixed.
-    ct::Tensor source_psi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, source band, plane wave]
+    ct::Tensor source_psi_{
+        dtype_, device_, {0, 0, 0}}; //!< [local k point, source band, component * npwk_max + plane wave]
     //! Weighted occupations frozen together with the source orbitals.
     ModuleBase::matrix source_wg_;
     //! Contributions from all source bands, before weighting each target.
@@ -99,49 +131,121 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Compact targets only when occupied bands are separated by empty bands.
     mutable ct::Tensor packed_psi_{dtype_, device_, {0, 0}};
 
-    //! ACE builds H_EXX Ψ_src = W (Eq. 10). Its energy trace reuses this buffer for H_ACE Ψ_tgt.
-    mutable ct::Tensor hpsi_{dtype_, device_, {0, 0}};
-
-    //! ACE projector bras L^(-1) (H_EXX Ψ_src)† = Ξ† (Eq. 14).
-    ct::Tensor ace_xi_{dtype_, device_, {0, 0, 0}}; //!< [local k point, plane wave, source band]
-    //! Exchange matrix in the source orbital basis, Ψ_src† H_EXX Ψ_src = M (after Eq. 13).
+    //! Exchange images W and the construction matrix -M.
+    ct::Tensor hpsi_{dtype_, device_, {0, 0}};
     ct::Tensor ace_m_{dtype_, device_, {0, 0}};
-    //! Lower Cholesky factor of the negative exchange matrix, -M = L L†, then L^(-1) in place.
-    ct::Tensor ace_l_{dtype_, device_, {0, 0}};
-    //! Overlaps of ACE projectors with target wavefunctions, Ξ† Ψ_tgt.
-    mutable ct::Tensor xi_psi_{dtype_, device_, {0, 0}}; //!< [target band, source band]
+    //! Projector bras, laid out as [k, component * npwk_max + plane wave, projector].
+    ct::Tensor ace_xi_{dtype_, device_, {0, 0, 0}};
+    std::vector<int> ace_rank_;                          //!< Number of active projector rows at each k point.
+    mutable ct::Tensor xi_psi_{dtype_, device_, {0, 0}}; //!< [target band, active projector]
+    ct::Tensor eigenvalues_{ct::DataTypeToEnum<Real>::value, device_, {0}};
+    mutable ct::Tensor pair_weights_{ct::DataTypeToEnum<Real>::value, device_, {0}};
     const ModulePW::PW_Basis *rhopw = nullptr;
     std::unique_ptr<ModulePW::PW_Basis> rhopw_dev_;
     const UnitCell *ucell = nullptr;
-    Real tpiba = 0;
 
     // INPUT/runtime configuration snapshotted at construction, so the
     // operator never touches the global parameter objects itself
     int nspin_ = 1;
+    int npol_ = 1;                  //!< Spinor components per physical band.
     double ecut_exx_ = 0.0;         // resolved EXX cutoff (Ry)
     bool ecutexx_user_set_ = false; // gates the small-grid fallback warnings
     int exx_batch_size_ = 0;        // band chunk width, 0 = all bands
     bool exxace_ = false;
-    int my_rank_ = 0; // world rank, gates the one-time reports
-    int my_pool_ = 0; // k-point pool of this rank
+    int my_rank_ = 0; //!< World rank for pool broadcasts and one-time reports.
 
-    //! Check the source layout and copy all bands into operator-owned storage.
+    //! Set up the global q mesh and inter-pool FFT redistribution on first use.
+    void init_pool_grid() const;
+
+    //! Evaluate the potential at Q=0 once per target geometry.
+    void init_zero_pot();
+
+    //! Fill the signed exchange potential for one target and one source point.
+    void get_exx_potential(
+        const int ik, const ModuleBase::Vector3<double> &q_c, const ModuleBase::Vector3<double> &q_d) const;
+
+    //! Return the sampled zero weight and accumulate the scalar or six stress components.
+    template <bool Stress>
+    double gygi_sum(const int ik, double *sum) const;
+
+    //! Stress kernel at Q=0 without the common factor 4 pi e^2.
+    Tensor stress_q0(const int ik) const;
+
+    //! Fill six contiguous columns for the contraction with the weighted sum of |rho_ij(G)|^2.
+    void stress_kernel(
+        const int ik,
+        const ModuleBase::Vector3<double> &q_c,
+        const ModuleBase::Vector3<double> &q_d,
+        const Tensor &zero,
+        double *kernel) const;
+
+    //! Copy SCF orbitals before the eigensolver updates them.
     void copy_source_psi(const psi::Psi<T, Device> &source_psi);
 
-    //! Rebuild the ACE projectors from the current source orbitals and occupations.
-    void construct_ace();
+    //! Zero the unused plane-wave coefficients of each source spin component.
+    void zero_source_pad();
+
+    //! Build ACE projectors and optionally compute the exchange energy from the diagonal of M.
+    void construct_ace(double *exx);
+    //! Factor -M and form the projector bras for one k point.
+    void build_projectors(const int ik, double *trace);
+    //! Replace the positive eigenvectors by Q_+ times the inverse square roots of the eigenvalues.
+    int scale_eigenvectors(const int ik);
+    //! Compute the pool-summed overlaps for application or energy.
+    void ace_overlaps(
+        const int ik,
+        const int count,
+        const int width,
+        const T *target) const;
 
     //! Read a band of the frozen source in k-point-major order.
     const T *get_pw(const int iq, const int ib) const;
 
-    void multiply_potential(T *density_recip, int ik, int iq) const;
-
-    //! Prepare each occupied source and its Coulomb potential for the local target k point.
+    //! Visit each contributing q point with its Coulomb kernel and occupied band indices.
     template <typename Action>
-    void for_each_source(const int ik, const Action &action) const;
+    bool for_each_q(
+        const int ik,
+        const int nbands,
+        const int nbasis,
+        const T *target,
+        const Action &action) const;
 
     //! Evaluate direct exchange from pair densities in reciprocal space.
     double direct_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
+
+    //! Collect non-negligible band indices in their original order.
+    static void active_bands(const ModuleBase::matrix &wg, const int ik, std::vector<int> *bands);
+
+    //! View consecutive target orbitals directly and pack separated runs into packed_psi_.
+    const T *active_targets(const T *psi_k, const int width, const std::vector<int> &bands) const;
+
+    //! Accumulate the weighted |rho_ij(G)|^2 for a single real-space source orbital.
+    void add_pair_rho2(
+        const int count,
+        const double *weights,
+        const T *orbital,
+        const double source_weight,
+        double *rho2) const;
+
+    /**
+     * @brief Sum the occupation-weighted |rho_ij(G)|^2 for one same-spin (k, q) pair.
+     * @param local_q Source index on its owning pool, or -1 on other pools.
+     * @param send_pool Pool sending the orbital, or -1 for a local pair.
+     * @param psi_q Source orbitals on the owning pool, null on other pools.
+     * @param count Number of cached target bands, zero on idle pools.
+     * @param rho2 Pre-zeroed output on the target device.
+     */
+    void cal_kq_rho2(
+        const int ik,
+        const int local_q,
+        const int send_pool,
+        const T *psi_q,
+        const int width,
+        const std::vector<int> &bands,
+        const double *source_wg,
+        const int count,
+        const double *target_wg,
+        double *rho2) const;
 
     //! Trace the compressed operator over the target orbitals.
     double ace_energy(const psi::Psi<T, Device> &target, const ModuleBase::matrix &weights) const;
@@ -153,16 +257,25 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const T *tmpsi_in,
         T *tmhpsi) const;
 
-    // Both active and idle ACE pools join the same source-q broadcasts.
-    // has_kpoint identifies a local target k point in the current spin channel.
+    //! Collect one spin channel of the supplied local occupations in geometric q order.
+    bool gather_bands(
+        const int spin,
+        const ModuleBase::matrix &wg,
+        ModuleBase::matrix *weights,
+        std::vector<std::vector<int>> *bands) const;
+
+#ifdef __MPI
+    //! Transfer a single source orbital. Pitch is the distance between spin components.
+    void transfer_source(const int owner, T *orbital, const std::size_t pitch) const;
+#endif
+
+    //! All pools transfer sources in the same order, including pools without a target in this round.
     void act_op_kpar(
         const int ik,
-        const int nbands,
-        const int nbasis,
-        const T *tmpsi_in,
-        T *tmhpsi,
-        const int ispin,
-        const bool has_kpoint) const;
+        const int spin,
+        const bool active,
+        const ModuleBase::matrix &weights,
+        const std::vector<std::vector<int>> &bands);
 
     void act_op_ace(
         const int ik,
@@ -171,22 +284,12 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const T *tmpsi_in,
         T *tmhpsi) const;
 
-    void cal_density_recip(const T *psi_nk_real, const T *psi_mq_real, double omega) const;
-
-    void rho_recip2real(
-        const T *rho_recip,
-        T *rho_real,
-        bool add = false,
-        Real factor = 1.0) const;
-
-    // k vectors
-    K_Vectors *kv = nullptr;
-
     // real space memory
     T *psi_mq_real = nullptr;
-    // cache of psi_nk in real space for all bands on the active grid
-    mutable T *psi_nk_real_cache = nullptr;
-    mutable int psi_nk_cache_size = 0; // number of bands currently allocated in the cache
+    //! Real-space orbitals, indexed by component, physical band and local grid point.
+    mutable ct::Tensor targets_{dtype_, device_, {0, 0, 0}};
+    mutable ct::Tensor fock_real_{dtype_, device_, {0, 0, 0}};
+    mutable ct::Tensor box_pot_{ct::DataTypeToEnum<Real>::value, device_, {0}};
 
     // ---- EXX FFT grid + band-batch layer ----
     // Both EXX PW application paths (act_op and act_op_kpar)
@@ -199,37 +302,53 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // whether the map-based (batched-kernel) path can run at all: the small
     // grid is usable, or the full box is local to this rank
     bool exx_grid_active() const;
-    // band chunk width of one batched round, 1..nbands: the exx_batch_size
-    // INPUT (0 = all bands). Only meaningful when exx_grid_active(); the
-    // result is independent of the chunking.
+    //! Physical bands per FFT batch. Distributed transforms process one band at a time.
     int exx_band_chunk(const int nbands) const;
     int exx_grid_size() const { return exx_sg_ok ? sg_nxyz : wfcpw->nrxx; }
-    // G-vector -> active FFT box index maps, hiding the grid choice: the
-    // small-grid maps when exx_sg_ok, the basis's own ig2ixyz arrays on CUDA,
-    // and the host-built full-box maps (full_map_*) on CPU otherwise
+    //! Maps into the local FFT box. CUDA full grids reuse the basis maps.
     const int *active_map_rho() const;
-    const int *active_map_wfc(const int ik) const;
-    // fill psi_nk_real_cache: all bands of psi_in at k-point ik, real space on
-    // the active grid
-    void cache_psi_nk_real(
-        const int nbands,
-        const int nbasis,
-        const T *psi_in,
-        const int ik) const;
-    // psi_mq_real: single band psi_m at k-point iq, real space on the active
-    // grid (psi_m points to a band block with row stride psi_stride)
-    void wfc_to_real_exx(const T *psi_m, const int iq, const int psi_stride) const;
-    // tmhpsi += factor * V_x|psi> for all bands; needs psi_nk_real_cache and
-    // psi_mq_real filled, and `pot` holding the Coulomb kernel for (ik, iq)
-    void apply_fock_all_bands(
+    const int *active_map_wfc(const ModulePW::PW_Basis_K &basis, int ik) const;
+    //! Cache both components of all targets on the active grid.
+    void cache_targets(
         const int ik,
         const int nbands,
-        const int nbasis,
-        const int iq,
-        const Real factor,
-        T *tmhpsi) const;
-    //! Return one batch of Fourier coefficients of Ψ_target times conj(Ψ_source).
-    const T *pair_densities(const int start, const int count) const;
+        const int width,
+        const T *target) const;
+    //! Transform one source band using its own plane-wave stride.
+    void wfc_to_real_exx(const T *source, const int iq) const;
+    //! Accumulate one weighted source into all real-space target bands.
+    void add_source(const int nbands, const Real weight) const;
+    //! Reuse the construction states and accumulate both directions of each same-k pair.
+    void add_same_k(const int ik, const std::vector<int> &bands, const double spin_deg) const;
+    //! Convolve one cached source with the target bands in [begin, end).
+    void add_pair_range(
+        const int j,
+        const int begin,
+        const int end,
+        const int chunk) const;
+    //! Use compact products on sparse CPU grids.
+    bool compact_kernel() const;
+    //! Expand the kernel once per k-point pair on dense local grids.
+    void prepare_kernel() const;
+    const T *pair_potential(
+        const int start,
+        const int count,
+        const std::size_t spin_stride,
+        const T *source,
+        const std::size_t source_stride) const;
+    //! Project each component once after summing over all sources.
+    void project_fock(
+        const int ik,
+        const int nbands,
+        const int width,
+        T *output) const;
+    //! Form a scalar density per pair and transform it to the FFT box or distributed basis.
+    T *pair_densities(
+        const int start,
+        const int count,
+        const std::size_t spin_stride,
+        const T *source,
+        const std::size_t source_stride) const;
 
     // Small EXX FFT grid sized for the wavefunction products and projection
     // onto the retained exchange and wavefunction bases. ecut_exx controls
@@ -237,53 +356,35 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     // Available on CPU and CUDA; on ROCm the GPU path keeps the full grid
     // (exx_sg_ok stays false there).
     void setup_exx_small_grid() const;
-    // host-built full-box maps for the batched path on CPU when the small
-    // grid is not active (the GPU bases own these as ig2ixyz*)
-    void setup_full_grid_maps() const;
+    //! Map the retained exchange and orbital Miller indices to the selected box.
+    void setup_grid_maps() const;
+    //! Build the orbital map for one basis on the active FFT grid.
+    ct::Tensor build_wfc_map(
+        const ModulePW::PW_Basis_K &basis,
+        int nx,
+        int ny,
+        int nz) const;
     mutable bool exx_sg_init = false;
     mutable bool exx_sg_ok = false;
     mutable int sg_nx = 0, sg_ny = 0, sg_nz = 0, sg_nxyz = 0;
-    mutable int *sg_map_rho = nullptr;   // exchange G-vector ig -> small box index [rhopw_dev_->npw]
-    mutable int *sg_map_wfc = nullptr;   // wfcpw (G+k) ig -> small box index [npwk_max * nks]
-    mutable int *full_map_rho = nullptr; // exchange G-vector ig -> full box index (CPU only)
-    mutable int *full_map_wfc = nullptr; // wfcpw (G+k) ig -> full box index (CPU only)
+    mutable ct::Tensor rho_map_{ct::DataType::DT_INT, device_, {0}};
+    mutable ct::Tensor target_map_{ct::DataType::DT_INT, device_, {0}};
+    mutable ct::Tensor source_map_{ct::DataType::DT_INT, device_, {0}}; //!< Only for a distinct source basis.
 
-    // Batched n-band loop of act_op / act_op_kpar: all bands of one
-    // (iq, m_iband) pair are processed with batched FFTs and a handful of
-    // kernel launches instead of ~8 launches per band. Requires the psi_nk
-    // real-space cache and a local (non-distributed) FFT box. `factor` is the
-    // full accumulation weight (including hybrid_alpha and the k/q weights).
-    void apply_exx_nbatched(
-        const int ik,
-        const int nbands,
-        const int nbasis,
-        const T *psi_mq_real,
-        const Real factor,
-        T *tmhpsi) const;
-
-    // reciprocal-space density of bands [0, nbands) of the nk_real block
-    // in the exchange basis, stored in dens_pw_batch
-    void calc_density_pw_nbatched(const int nbands, const T *nk_real, const T *psi_mq_real) const;
-
-    // The active grid is fixed for the operator's lifetime. Retain the full and
-    // partial batch widths while traversing the source orbitals.
-    mutable void *exx_fft_plan1 = nullptr; //!< Single source or target band.
-    mutable void *exx_fft_plan = nullptr;
-    mutable void *tail_plan_ = nullptr;
-    mutable int plan_width_ = 0;
-    mutable int tail_width_ = 0;
+    //! The grid is fixed for the operator's lifetime, so only the batch width varies.
+    mutable std::map<int, void *> fft_plans_;
     mutable T *dens_box_batch = nullptr; // band-chunk * nxyz box buffer
-    mutable T *dens_pw_batch = nullptr;  // band-chunk * npw exchange plane-wave buffer
     mutable int exx_batch_alloc = 0;     // capacity of the shared work buffers in bands
 
-    //! Prepare all batch widths once per target k point.
+    //! Size the workspace and release obsolete plan widths once per target k point.
     void ensure_exx_batch(const int nbands) const;
-    //! Select the FFT plan matching this batch.
+    //! Create each FFT plan on first use.
     void *batch_plan(const int count) const;
     T *density_real = nullptr;
     // density recip space memory
     T *density_recip = nullptr;
     Real *pot = nullptr;
+    Real *host_pot_ = nullptr; //!< Reusable pinned host buffer for GPU potential transfers.
 
     Device *ctx = nullptr;
 
@@ -294,66 +395,11 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     using resmem_real_op = base_device::memory::resize_memory_op<Real, Device>;
     using delmem_real_op = base_device::memory::delete_memory_op<Real, Device>;
     using gemm_complex_op = ModuleBase::gemm_op<T, Device>;
-    using axpy_complex_op = ModuleBase::axpy_op<T, Device>;
-    using dot_op = ModuleBase::dot_real_op<T, Device>;
-    using resmem_int_op = base_device::memory::resize_memory_op<int, Device>;
-    using delmem_int_op = base_device::memory::delete_memory_op<int, Device>;
-    using syncmem_int_h2d_op = base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>;
-    using syncmem_int_d2h_op = base_device::memory::synchronize_memory_op<int, base_device::DEVICE_CPU, Device>;
     using lapack_potrf = container::kernels::lapack_potrf<T, ct_Device>;
     using lapack_trtri = container::kernels::lapack_trtri<T, ct_Device>;
 
     bool gamma_extrapolation = true;
 };
-
-// Explicit specializations must be declared before any implicit instantiation.
-// The extern template declarations below would otherwise instantiate the
-// generic cal_density_recip / rho_recip2real members.
-template <>
-void OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>::cal_density_recip(
-    const std::complex<double> *psi_nk_real, const std::complex<double> *psi_mq_real, double omega) const;
-
-template <>
-void OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>::cal_density_recip(
-    const std::complex<float> *psi_nk_real, const std::complex<float> *psi_mq_real, double omega) const;
-
-template <>
-void OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>::rho_recip2real(
-    const std::complex<double> *rho_recip,
-    std::complex<double> *rho_real,
-    bool add,
-    double factor) const;
-
-template <>
-void OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>::rho_recip2real(
-    const std::complex<float> *rho_recip,
-    std::complex<float> *rho_real,
-    bool add,
-    float factor) const;
-
-#if ((defined __CUDA) || (defined __ROCM))
-template <>
-void OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>::cal_density_recip(
-    const std::complex<double> *psi_nk_real, const std::complex<double> *psi_mq_real, double omega) const;
-
-template <>
-void OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>::cal_density_recip(
-    const std::complex<float> *psi_nk_real, const std::complex<float> *psi_mq_real, double omega) const;
-
-template <>
-void OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>::rho_recip2real(
-    const std::complex<double> *rho_recip,
-    std::complex<double> *rho_real,
-    bool add,
-    double factor) const;
-
-template <>
-void OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>::rho_recip2real(
-    const std::complex<float> *rho_recip,
-    std::complex<float> *rho_real,
-    bool add,
-    float factor) const;
-#endif
 
 extern template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>;
 extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>;
@@ -361,55 +407,6 @@ extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_CP
 extern template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_GPU>;
 extern template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_GPU>;
 #endif
-
-template <typename Real, typename Device>
-void get_exx_potential(
-    const K_Vectors *kv,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    Real *pot,
-    double tpiba,
-    bool gamma_extrapolation,
-    double ucell_omega,
-    int ik,
-    int iq,
-    bool is_stress,
-    const CoulombParam &coulomb_param_in,
-    const std::vector<std::vector<double>> &fock_div,
-    const std::vector<std::vector<double>> &erfc_div);
-
-template <typename Real, typename Device>
-void get_exx_stress_potential(
-    const K_Vectors *kv,
-    const ModulePW::PW_Basis_K *wfcpw,
-    ModulePW::PW_Basis *rhopw_dev,
-    Real *pot,
-    double tpiba,
-    bool gamma_extrapolation,
-    double ucell_omega,
-    int ik,
-    int iq,
-    const CoulombParam &coulomb_param_in);
-
-/**
- * @brief Calculate weighted auxiliary corrections for each local target k point.
- * @param source_cutoff Wavefunction cutoff in units of tpiba squared (PW_Basis_K::gk_ecut).
- * @param exchange_cutoff Pair-density cutoff in Ry.
- */
-void cal_exx_divs(
-    const CoulombParam &coulomb_param,
-    const K_Vectors &source_points,
-    const ModulePW::PW_Basis_K &target_basis,
-    const ModulePW::PW_Basis &rho_basis,
-    const double &source_cutoff,
-    const double &exchange_cutoff,
-    const bool &gamma_extrapolation,
-    const double &omega,
-    const int &nspin,
-    const int &my_rank,
-    const int &my_pool,
-    std::vector<std::vector<double>> *fock_div,
-    std::vector<std::vector<double>> *erfc_div);
 
 } // namespace hamilt
 

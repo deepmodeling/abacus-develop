@@ -33,7 +33,6 @@ void DensityMatrix<TK, TR>::set_dmk(const int ispin, const int ik, const int i, 
     assert(ispin > 0 && ispin <= this->spin_mult);
     assert(ik >= 0 && ik < this->_nk);
 #endif
-    // consider transpose col=>row
     this->dmk[ik + this->_nk * (ispin - 1)][dmk_index(i, j, this->pv->para_2d().nrloc())] = value;
 }
 

@@ -7,6 +7,7 @@
 
 namespace hamilt
 {
+//! A null map selects normalized compact densities. For FFT boxes weight includes 1/stride^2.
 //! Accumulate the G-space exchange energy of one source into each target band.
 template <typename Real, typename Device>
 class exx_cal_energy_op
@@ -15,10 +16,30 @@ class exx_cal_energy_op
     void operator()(
         const int nbands,
         const int npw,
+        const int stride,
+        const int *map,
         const std::complex<Real> *density,
         const Real *pot,
         const double weight,
         double *energy) const;
+
+    //! Accumulate the occupation-weighted |rho_ij(G)|^2 at each retained G.
+    void add_batch_rho2(
+        const int count,
+        const int npw,
+        const int stride,
+        const int *map,
+        const std::complex<Real> *rho,
+        const double *weights,
+        const double source_weight,
+        double *rho2) const;
+
+    //! Squared norm of each column of the ACE overlap matrix.
+    void ace_norms(
+        const int count,
+        const int rank,
+        const std::complex<Real> *c,
+        double *norms) const;
 };
 
 #if defined(__CUDA) || defined(__ROCM)
@@ -29,10 +50,30 @@ class exx_cal_energy_op<Real, base_device::DEVICE_GPU>
     void operator()(
         const int nbands,
         const int npw,
+        const int stride,
+        const int *map,
         const std::complex<Real> *density,
         const Real *pot,
         const double weight,
         double *energy) const;
+
+    //! Accumulate the occupation-weighted |rho_ij(G)|^2 at each retained G.
+    void add_batch_rho2(
+        const int count,
+        const int npw,
+        const int stride,
+        const int *map,
+        const std::complex<Real> *rho,
+        const double *weights,
+        const double source_weight,
+        double *rho2) const;
+
+    //! Squared norm of each column of the ACE overlap matrix.
+    void ace_norms(
+        const int count,
+        const int rank,
+        const std::complex<Real> *c,
+        double *norms) const;
 };
 #endif
 } // namespace hamilt

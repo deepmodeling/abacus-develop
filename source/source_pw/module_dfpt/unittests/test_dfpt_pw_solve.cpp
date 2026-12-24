@@ -1,4 +1,5 @@
-#include "dfpt_response_fixture.h"
+#include "dfpt_test_tool.h"
+#include "source_pw/module_dfpt/dfpt_pw_impl.h"
 
 #include <iostream>
 
@@ -16,8 +17,11 @@ TEST_F(DFPTResponseTest, DisplacementConvergesAndCachesAResponse)
 TEST_F(DFPTResponseTest, JointDisplacementPassConvergesThroughTheRealDispatch)
 {
     prepare_joint_response();
-    const DFPT_PW::ResponseResult result = run_displacement_pass();
+    testing::internal::CaptureStdout();
+    const DFPT_PW::ResponseResult result = run_gamma_disp();
+    const std::string trace = testing::internal::GetCapturedStdout();
     ASSERT_TRUE(result.ok) << result.message;
+    EXPECT_NE(trace.find("DFPT displacement orbit iter=1 residual="), std::string::npos);
     EXPECT_LT(result.residual, 1e-6);
     EXPECT_TRUE(data().get_converged(0, 0));
 }
@@ -26,7 +30,7 @@ TEST_F(DFPTResponseTest, JointDisplacementPassRejectsOuterBudgetExhaustion)
 {
     prepare_joint_response();
     driver_.set_max_iter(1);
-    const DFPT_PW::ResponseResult result = run_displacement_pass();
+    const DFPT_PW::ResponseResult result = run_gamma_disp();
     expect_failure(result, "joint response did not converge");
     EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
     EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
@@ -36,7 +40,7 @@ TEST_F(DFPTResponseTest, JointDisplacementPassRejectsInnerFailure)
 {
     prepare_joint_response();
     driver_.set_lin_max_iter(1);
-    const DFPT_PW::ResponseResult result = run_displacement_pass();
+    const DFPT_PW::ResponseResult result = run_gamma_disp();
     expect_failure(result, "stage=displacement_inner");
     EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
     EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
@@ -115,7 +119,7 @@ TEST_F(DFPTResponseTest, FailedRunStopsBeforeAssemblyAndTheNextQ)
 
 TEST_F(DFPTResponseTest, FailedInnerSolveCannotReusePreviouslyVerifiedResults)
 {
-    set_complete_results();
+    seed_q_results();
     driver_.set_lin_max_iter(1);
     const DFPT_PW::ResponseResult result = driver_.run_report();
     expect_failure(result, "stage=displacement_inner");

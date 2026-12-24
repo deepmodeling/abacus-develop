@@ -8,10 +8,17 @@
 #include "source_io/module_parameter/parameter.h"
 
 #include <gtest/gtest.h>
+#include <utility>
 
 class TestParameters
 {
   public:
+    static void swap_layout(std::string& solver, int& nlocal)
+    {
+        solver.swap(PARAM.input.ks_solver);
+        std::swap(nlocal, PARAM.sys.nlocal);
+    }
+
     static void init(
         int npol,
         bool gamma_only_local,
@@ -28,6 +35,17 @@ class TestParameters
         PARAM.input.deepks_equiv = false;
     }
 };
+
+Test_Deepks::ScopedLayout::ScopedLayout(const std::string& solver, int nlocal)
+    : solver_(solver), nlocal_(nlocal)
+{
+    TestParameters::swap_layout(solver_, nlocal_);
+}
+
+Test_Deepks::ScopedLayout::~ScopedLayout()
+{
+    TestParameters::swap_layout(solver_, nlocal_);
+}
 
 template <typename T>
 void test_deepks<T>::preparation(const bool use_modern_orbital_reader)
