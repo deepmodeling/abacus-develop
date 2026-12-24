@@ -248,7 +248,7 @@ void BFGS_Basic::new_step(
     {
         double norm_move = dot_func(move.data(), move.data(), dim);
         norm_move = std::sqrt(norm_move);
-        trust_radius = std::min(relax_bfgs_init, norm_move);
+        trust_radius = std::min({relax_bfgs_init, relax_bfgs_rmax, norm_move});
 
         this->tr_min_hit = false;
     }
@@ -323,30 +323,6 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
         ModuleBase::GlobalFunc::OUT(ofs, "Trust_radius (Bohr)", trust_radius);
     }
 
-    if (trust_radius < relax_bfgs_rmin && norm_move >= relax_bfgs_rmin)
-    {
-        // the history should be reset, we got trapped
-        if (tr_min_hit)
-        {
-            // the history has already been reset at the previous step
-            // something is going wrongsomething is going wrong
-            ModuleBase::WARNING_QUIT("bfgs", "bfgs history already reset at previous step, we got trapped!");
-        }
-        ofs << " Resetting BFGS history." << std::endl;
-        this->reset_hessian();
-        for (int i = 0; i < dim; i++)
-        {
-            move[i] = -grad[i];
-        }
-        norm_move = dot_func(move.data(), move.data(), dim);
-        norm_move = std::sqrt(norm_move);
-        trust_radius = std::min(relax_bfgs_rmin, norm_move);
-        tr_min_hit = true;
-    }
-    else
-    {
-        tr_min_hit = false;
-    }
-
-    return;
+    // An accepted step ends the run of rejected trials, regardless of its length.
+    tr_min_hit = false;
 }

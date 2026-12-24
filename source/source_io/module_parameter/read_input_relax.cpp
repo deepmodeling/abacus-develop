@@ -169,22 +169,27 @@ void ReadInput::item_relax()
         item.annotation = "maximal trust radius, unit: Bohr";
         item.category = "Geometry relaxation";
         item.type = "Real";
-        item.description = "Maximum allowed total displacement of all atoms during geometry optimization. The sum of atomic displacements can increase during optimization steps but cannot exceed this value.";
-        item.default_value = "0.8";
+        item.description = "Maximum step length. For relax_method = bfgs, this limits the Euclidean norm of the "
+                           "full Cartesian displacement of all atoms, including the first step and retries.";
+        item.default_value = "0.2";
         item.unit = "Bohr";
         item.set_availability("relax_method in [bfgs, bfgs_trad, cg_bfgs]");
+        item.domain.add_requirement("calculation in [relax, cell-relax] and relax_method==bfgs", "relax_bfgs_rmax>0");
         read_sync_double(input.relax_bfgs_rmax);
         this->add_item(item);
     }
     {
         Input_Item item("relax_bfgs_rmin");
-        item.annotation = "minimal trust radius, unit: Bohr";
+        item.annotation = "BFGS backtracking reset threshold, unit: Bohr";
         item.category = "Geometry relaxation";
         item.type = "Real";
-        item.description = "Minimum allowed total displacement of all atoms. When the total atomic displacement falls below this value and force convergence is not achieved, the calculation will terminate. Note: This parameter is not used in the default BFGS algorithm (relax_method = bfgs).";
+        item.description = "If backtracking after an energy increase gives a radius below this threshold, BFGS "
+                           "resets its inverse Hessian and retries with a shorter steepest-descent step. A second "
+                           "consecutive reset stops the calculation. Accepted steps may be shorter than this value.";
         item.default_value = "1e-5";
         item.unit = "Bohr";
-        item.set_availability("relax_method==bfgs_trad");
+        item.set_availability("relax_method==bfgs");
+        item.domain.add_requirement("calculation in [relax, cell-relax] and relax_method==bfgs", "relax_bfgs_rmin>=0");
         read_sync_double(input.relax_bfgs_rmin);
         this->add_item(item);
     }
@@ -193,10 +198,12 @@ void ReadInput::item_relax()
         item.annotation = "initial trust radius, unit: Bohr";
         item.category = "Geometry relaxation";
         item.type = "Real";
-        item.description = "Initial total displacement of all atoms in the first BFGS step. This sets the scale for the initial movement.";
+        item.description = "Initial step size. For relax_method = bfgs, this is an upper bound on the first step, "
+                           "which is also limited by relax_bfgs_rmax.";
         item.default_value = "0.5";
         item.unit = "Bohr";
         item.set_availability("relax_method in [bfgs, bfgs_trad, cg_bfgs]");
+        item.domain.add_requirement("calculation in [relax, cell-relax] and relax_method==bfgs", "relax_bfgs_init>0");
         read_sync_double(input.relax_bfgs_init);
         this->add_item(item);
     }
