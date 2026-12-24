@@ -12,6 +12,7 @@ constexpr double lambda = 1e-8;
 
 inline Row diagonals(const Matrix& layout, const Row& gram)
 {
+    const int block = layout.grid.block;
     Row scale(layout.m);
     for (int j = 0; j < layout.cols; ++j)
     {
@@ -31,8 +32,9 @@ inline Row diagonals(const Matrix& layout, const Row& gram)
 inline void square_gram(Matrix& a, const Row& gram, const Row* scale)
 {
     if (!a.elements) return;
+    const int block = a.grid.panel_width(a.cols);
     Row panel(size_t(a.rows) * block);
-    for (int first = 0; first < a.cols; first += block)
+    for (int first = 0; first < a.cols;)
     {
         const int width = std::min(block, a.cols - first);
         #pragma omp parallel for
@@ -53,6 +55,7 @@ inline void square_gram(Matrix& a, const Row& gram, const Row* scale)
             }
         }
         upload(a.ptr() + size_t(first) * a.rows, panel.data(), size_t(width) * a.rows);
+        first += width;
     }
 }
 
@@ -115,7 +118,7 @@ inline void metric_response(const Row& kernel, Matrix& zth, Buffer& response)
 }
 
 // On entry Y and XD have unique grid-row owners. On exit XD is followed
-// by the matching rows of B T^T. No process ever owns a full G, Y or V.
+// by the matching rows of B T^T. BLACS determines ownership of G, Y and V.
 inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
                   Row& xd, Row& y, Row* u, Buffer* dv)
 {
@@ -187,7 +190,7 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
         Matrix adjoint(grid, n, p);
         product(adjoint, *b, t, CUBLAS_OP_N, CUBLAS_OP_T, 1., 0.);
         b.reset();
-        xd.resize(local_n * (m + p));
+        xd.resize(local_n * (size_t(m) + p));
         double* tail = local_n ? xd.data() + x.size() : nullptr;
         adjoint.redistribute(tail, false);
     }

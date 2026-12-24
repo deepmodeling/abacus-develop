@@ -19,7 +19,7 @@ inline int sampling_tile_points(size_t fixed,size_t per_point,int maximum)
         throw std::runtime_error("sampling memory query");
     const size_t margin=std::min(total_bytes/16,size_t(512)<<20);
     const size_t budget=free_bytes>margin ? (free_bytes-margin)/sizeof(double) : 0;
-    if(budget<fixed+per_point) throw std::bad_alloc();
+    if(budget<fixed || !per_point || budget-fixed<per_point) throw std::bad_alloc();
     const int points=std::min<size_t>(maximum,(budget-fixed)/per_point);
     const int tile=points>=64 ? (points/64)*64 : points;
     std::printf("POINT_MEMORY,%d,%zu,%zu,%zu,%zu,%d\n", maximum, free_bytes, fixed, per_point, margin, tile);

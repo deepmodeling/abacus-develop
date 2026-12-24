@@ -1,7 +1,9 @@
 #ifndef ABACUS_RIRS_GPU_H
 #define ABACUS_RIRS_GPU_H
+#include "matrix_extent.h"
 #include "sample.h"
 #include "bloch.h"
+#include <cstdio>
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
 
@@ -27,7 +29,12 @@ struct Buffer
         cudaFree(data);
         data=nullptr;
         capacity=0;
-        if (cudaMalloc(&data,n*sizeof(double))!=cudaSuccess) throw std::bad_alloc();
+        const size_t bytes=checked_product(n,sizeof(double));
+        if (cudaMalloc(&data,bytes)!=cudaSuccess)
+        {
+            std::fprintf(stderr,"RI-RS CUDA allocation failed for %zu bytes per rank\n",bytes);
+            throw std::bad_alloc();
+        }
         capacity=n;
     }
     void load(const Row& x)
@@ -61,10 +68,13 @@ class GPU
         const size_t l=size_t(rows)*inner;
         const size_t r=size_t(inner)*cols;
         const size_t o=size_t(rows)*cols;
-        if (x.size()!=l*count || y.size()!=r*count) throw std::invalid_argument("Bloch GEMM shape");
+        const size_t left=checked_product(l,count);
+        const size_t right=checked_product(r,count);
+        const size_t output=checked_product(o,count);
+        if (x.size()!=left || y.size()!=right) throw std::invalid_argument("Bloch GEMM shape");
         a.reserve(2*x.size());
         b.reserve(2*y.size());
-        Matrix z(o*count);
+        Matrix z(output);
         c.reserve(2*z.size());
         const size_t xbytes=sizeof(Complex)*x.size();
         const size_t ybytes=sizeof(Complex)*y.size();
@@ -89,9 +99,24 @@ class GPU
 
     Matrix transform(const Mesh& mesh,const Matrix& x,bool inverse)
     {
-        const int elements=x.size()/mesh.count;
+        const size_t elements=x.size()/mesh.count;
         const double normalization=inverse?1./mesh.count:1.;
-        return product(elements,mesh.count,mesh.count,1,x,mesh.phases,false,inverse,normalization);
+        if (elements<=INT_MAX)
+        {
+            const int rows=static_cast<int>(elements);
+            return product(rows,mesh.count,mesh.count,1,x,mesh.phases,false,inverse,normalization);
+        }
+        // Keep the complete k sum when the flattened orbital axis exceeds BLAS int.
+        Matrix transformed(x.size());
+        matrix_chunks(elements,1,[&](size_t first,int rows) {
+            Matrix slab(size_t(rows)*mesh.count);
+            for (int q=0;q<mesh.count;++q)
+                std::copy_n(x.data()+q*elements+first,rows,slab.data()+size_t(q)*rows);
+            const Matrix values=product(rows,mesh.count,mesh.count,1,slab,mesh.phases,false,inverse,normalization);
+            for (int q=0;q<mesh.count;++q)
+                std::copy_n(values.data()+size_t(q)*rows,rows,transformed.data()+q*elements+first);
+        });
+        return transformed;
     }
 
     // Accumulate the reciprocal-space blocks without transferring p*p per block.

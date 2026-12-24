@@ -55,11 +55,11 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride,
 // changes even when both centres belong to the same atom.
 inline void add_image_force(Row& forces, int nat, int a, int b, const Point& separation, const Point& grad)
 {
-    const int nf = 3 * nat;
+    const size_t nf = size_t(3) * nat;
     for (int i = 0; i < 3; ++i)
     {
-        forces[3*b+i] += grad[i];
-        forces[3*a+i] -= grad[i];
+        forces[size_t(3)*b+i] += grad[i];
+        forces[size_t(3)*a+i] -= grad[i];
         if (forces.size() > size_t(nf))
             for (int j = 0; j < 3; ++j)
                 forces[nf+3*i+j] += grad[i] * separation[j];
@@ -71,8 +71,8 @@ inline void add_image_force(Row& forces, int nat, int a, int b, const Point& sep
 template<class T>
 inline void conjugate_column(T* column,int width)
 {
-    column[width]=-1.*column[2*width];
-    column[3*width]=column[0];
+    column[width]=-1.*column[size_t(2)*width];
+    column[size_t(3)*width]=column[0];
 }
 
 // With fractional centres fixed, q.r stays constant. The Fourier columns
@@ -145,8 +145,10 @@ struct Geometry
         {
             int t = cell.iat2it[a];
             type.push_back(t);
-            ao.push_back(ao.back()+cell.atoms[t].nw);
-            aux.push_back(aux.back()+cv.get_index_abfs_size(t));
+            const int next_ao=dimension(size_t(ao.back())+cell.atoms[t].nw);
+            ao.push_back(next_ao);
+            const int next_aux=dimension(size_t(aux.back())+cv.get_index_abfs_size(t));
+            aux.push_back(next_aux);
         }
     }
 
@@ -201,21 +203,22 @@ struct Geometry
                 atoms.push_back(images[i].first);
             }
         Points pool = candidates(center,width(a),alpha,la,lp,radius);
-        for(int density=2*alpha;;density*=2)
+        const int target=dimension(size_t(alpha)*width(a));
+        for(size_t density=size_t(2)*alpha;;density*=2)
         {
             int available=0;
             for(const Point& point:pool)
             {
                 if(owns_point(local,index,point)) ++available;
-                if(available>=alpha*width(a)) break;
+                if(available>=target) break;
             }
-            if(available>=alpha*width(a)) break;
+            if(available>=target) break;
             if(density>128) throw std::runtime_error("insufficient owned points after refinement");
             pool=candidates(center,width(a),density,la,lp,radius);
         }
-        return select(local,index,pool,alpha*width(a),[&](Point p, const std::vector<size_t>& cluster) {
+        return select(local,index,pool,target,[&](Point p, const std::vector<size_t>& cluster) {
             Row x;
-            for (int i : cluster)
+            for (size_t i : cluster)
             {
                 int b = atoms[i];
                 size_t start = x.size();
@@ -229,7 +232,8 @@ struct Geometry
     template<class Orbitals>
     Row samples(const Points& points, double cutoff, const Orbitals& orbitals) const
     {
-        Row values(points.size()*ao.back());
+        const int rows=dimension(points.size());
+        Row values(size_t(rows)*ao.back());
         for (size_t i=0; i<images.size(); ++i)
         {
             int b = images[i].first;
@@ -237,7 +241,7 @@ struct Geometry
             {
                 Point d = points[j]-centers[i];
                 if (d.norm() < cutoff)
-                    evaluate(orbitals[type[b]],d,&values[ao[b]*points.size()+j],points.size());
+                    evaluate(orbitals[type[b]],d,&values[ao[b]*points.size()+j],rows);
             }
         }
         return values;

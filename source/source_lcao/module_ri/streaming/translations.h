@@ -28,7 +28,8 @@ inline void translation_modes(TranslationGrid& grid)
             for(int imaginary=0;imaginary<=pass;++imaginary)
                 for(int r=0;r<count;++r)
                 {
-                    const int dot=i*(r%nx)*ny*nz+j*(r/nx%ny)*nx*nz+l*(r/(nx*ny))*nx*ny;
+                    const size_t dot=size_t(i)*(r%nx)*ny*nz+size_t(j)*(r/nx%ny)*nx*nz
+                                     +size_t(l)*(r/(nx*ny))*nx*ny;
                     const double phase=2*M_PI*(dot%count)/count;
                     const double value=imaginary ? std::sin(phase) : std::cos(phase);
                     grid.transform.push_back(value);
@@ -61,16 +62,17 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
     const int nx=std::lround(periods.x/unit);
     const int ny=std::lround(periods.y/unit);
     const int nz=std::lround(periods.z/unit);
-    if(nx*ny*nz!=count) return false;
+    if(nx<=0 || ny<=0 || nz<=0 || size_t(nx)*ny>size_t(count) || size_t(nx)*ny*nz!=size_t(count))
+        return false;
     grid.nx=nx;
     grid.ny=ny;
     grid.nz=nz;
     grid.lx=periods.x;
     grid.ly=periods.y;
     grid.lz=periods.z;
-    const double hx=periods.x/(2*nx);
-    const double hy=periods.y/(2*ny);
-    const double hz=periods.z/(2*nz);
+    const double hx=periods.x/(2.*nx);
+    const double hy=periods.y/(2.*ny);
+    const double hz=periods.z/(2.*nz);
     const double roundoff=16*std::numeric_limits<double>::epsilon()*std::max({periods.x,periods.y,periods.z});
     grid.cells=count;
     grid.family.assign(nat,-1);
@@ -89,7 +91,7 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
                             periods.y*std::fmod(10000.+y/(2.*ny),1.),
                             periods.z*std::fmod(10000.+z/(2.*nz),1.));
         if(((site-c).norm()>roundoff && (wrapped-c).norm()>roundoff) || x<0 || y<0 || z<0 ||
-           x>=2*nx || y>=2*ny || z>=2*nz)
+           x>=2L*nx || y>=2L*ny || z>=2L*nz)
         {
             for(int j=g.aux[a];j<g.aux[a+1];++j) grid.aux.defects.push_back(j);
             for(int j=g.ao[a];j<g.ao[a+1];++j) grid.ao.defects.push_back(j);
@@ -116,15 +118,15 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
         samples.atom=a;
         samples.center={c.x,c.y,c.z};
     }
-    if(families.size()*count!=size_t(nat) || count*grid.aux.channels!=g.aux.back() ||
-       count*grid.ao.channels!=g.ao.back() || grid.aux.defects.size()*5>size_t(g.aux.back())) return false;
+    if(families.size()*count!=size_t(nat) || size_t(count)*grid.aux.channels!=g.aux.back() ||
+       size_t(count)*grid.ao.channels!=g.ao.back() || grid.aux.defects.size()*5>size_t(g.aux.back())) return false;
     translation_modes(grid);
     return true;
 }
 
-inline int periodic_shells(Row& tables,int begin,int count,int first,bool auxiliary)
+inline size_t periodic_shells(Row& tables,size_t begin,int count,int first,bool auxiliary)
 {
-    const int start=tables.size();
+    const size_t start=tables.size();
     for(int i=0;i<count;++i,begin+=5)
     {
         if((tables[begin+4]<0)!=auxiliary) continue;
@@ -138,12 +140,12 @@ inline int periodic_shells(Row& tables,int begin,int count,int first,bool auxili
 // Fill vacancies with a virtual column for the convolution only. Its
 // real-space adjoint is zero, and its forward result is never scattered.
 inline void translation_images(const Geometry& g,TranslationGrid& grid,
-                               const std::vector<int>& offsets,const std::vector<int>& counts,
+                               const std::vector<size_t>& offsets,const std::vector<int>& counts,
                                const Row& radii,const Row& order,Row& tables,bool auxiliary)
 {
     const int ncell=grid.cells;
     const int nat=g.type.size();
-    std::vector<int> column(nat);
+    std::vector<size_t> column(nat);
     std::vector<int> prototype(grid.sublattices.size());
     TranslationBasis& basis=auxiliary ? grid.aux : grid.ao;
     const std::vector<int>& ranges=auxiliary ? g.aux : g.ao;
@@ -191,7 +193,7 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
         for(size_t f=0;f<prototype.size();++f)
         {
             const int a=prototype[f];
-            const int base=periodic_shells(tables,offsets[a],counts[a],start,auxiliary);
+            const size_t base=periodic_shells(tables,offsets[a],counts[a],start,auxiliary);
             const int shells=(tables.size()-base)/5;
             const Row& site=grid.sublattices[f].origin;
             start+=ranges[a+1]-ranges[a];
@@ -217,7 +219,7 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
 
 template<class Basis, class Aux>
 void translation_grid(const Geometry& g,const Basis& basis,const Aux& aux,
-                      const std::vector<int>& offsets,const std::vector<int>& counts,
+                      const std::vector<size_t>& offsets,const std::vector<int>& counts,
                       Row& tables,TranslationGrid& folded)
 {
     const int nat=g.type.size();
@@ -249,7 +251,7 @@ inline void translation_site(TranslationGrid& grid,int a,const Row& points)
     size_t cursor=0;
     for(int i=0;i<n && cursor<points.size();++i)
     {
-        const double* q=offsets.data()+3*i;
+        const double* q=offsets.data()+size_t(3)*i;
         const Point delta(q[0],q[1],q[2]);
         const Point p=delta+c;
         if(p.x==points[cursor] && p.y==points[cursor+1] && p.z==points[cursor+2])

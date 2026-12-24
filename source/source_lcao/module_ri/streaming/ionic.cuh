@@ -5,12 +5,13 @@
 template<bool sample>
 __global__ void ionic_sample(const double* points,int s,const double* images,
                              const double* tables,const double* phi,const double* psi,double* result,
-                             const double* mapping,int groups,int width)
+                             const double* mapping,int groups,size_t width,int count)
 {
     int k=blockIdx.x*blockDim.x+threadIdx.x;
-    if(k>=s) return;
-    const double* image=images+blockIdx.y*7;
-    const double* q=points+4*k;
+    const unsigned int site=sample_column();
+    if(k>=s || site>=count) return;
+    const double* image=images+size_t(site)*7;
+    const double* q=points+size_t(4)*k;
     double x=q[0]-image[0],y=q[1]-image[1],z=q[2]-image[2];
     double r=sqrt(x*x+y*y+z*z);
     if(r>=image[6] || r<1e-12) return;
@@ -43,7 +44,7 @@ __global__ void ionic_sample(const double* points,int s,const double* images,
         re=-(2*m+1)*(x*prev_re-y*prev_im);
         im=-(2*m+1)*(y*prev_re+x*prev_im);
     }
-    const double* tab=tables+int(image[3]);
+    const double* tab=tables+size_t(image[3]);
     double radial=0,gx=0,gy=0,gz=0;
     for(int i=0;i<int(image[4]);++i,tab+=5)
     {
@@ -51,7 +52,7 @@ __global__ void ionic_sample(const double* points,int s,const double* images,
         double h=tab[1];
         int j=int(r/h),l=int(tab[2]);
         double t=r/h-j;
-        const double* p=tables+int(tab[3])+2*j;
+        const double* p=tables+size_t(tab[3])+size_t(2)*j;
         double f=(1-t)*(1-t)*((1+2*t)*p[0]+h*t*p[1])+t*t*((3-2*t)*p[2]+h*(t-1)*p[3]);
         double df=6*t*(1-t)*(p[2]-p[0])/h+(1-t)*(1-3*t)*p[1]+t*(3*t-2)*p[3];
         int offset=int(tab[4]);
@@ -64,7 +65,7 @@ __global__ void ionic_sample(const double* points,int s,const double* images,
         for(int m=0;m<=2*l;++m)
         {
             int lm=l*l+m;
-            const int index=k+(first+m)*s;
+            const size_t index=k+size_t(first+m)*s;
             if(sample)
             {
                 const double dot=x*dx[lm]+y*dy[lm]+z*dz[lm];
@@ -81,7 +82,7 @@ __global__ void ionic_sample(const double* points,int s,const double* images,
     }
     if(sample) return;
     radial-=(x*gx+y*gy+z*gz)/r;
-    const int column=3*(blockIdx.y*groups+k/width);
+    const size_t column=3*(size_t(site)*groups+k/width);
     atomicAdd(result+column,gx/r+x*radial);
     atomicAdd(result+column+1,gy/r+y*radial);
     atomicAdd(result+column+2,gz/r+z*radial);
@@ -93,7 +94,7 @@ __global__ void ionic_pairs(double* o,double* back,const double* q,int n,double*
     double value=0;
     if(i<n)
     {
-        const int j=i+n*blockIdx.y;
+        const size_t j=i+size_t(n)*blockIdx.y;
         const double v=o[j];
         const double b=back[j];
         const double w=q[4*blockIdx.y+3];
@@ -113,10 +114,23 @@ namespace rirs
 // product is diag(U C_modes^T B_modes U^T), where U is the inverse real DFT.
 // Keep the full small matrix until reconstruction. A trace loses site forces.
 inline void site_products(cublasHandle_t h,int cells,int rows,double* left,int ld_left,
-                          double* right,int ld_right,double sign,double* sum)
+                          double* right,size_t ld_right,double sign,double* sum)
 {
     const double one=1;
-    if(cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,cells,cells,rows,&sign,left,ld_left,right,ld_right,&one,sum,cells))
+    if (ld_right > INT_MAX)
+    {
+        // Keep each complete dot product when only the inter-column stride is wide.
+        for (int j=0;j<cells;++j)
+        {
+            const double* column=right+size_t(j)*ld_right;
+            double* out=sum+size_t(j)*cells;
+            if (cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,cells,1,rows,&sign,left,ld_left,column,rows,&one,out,cells))
+                throw std::runtime_error("site force column product");
+        }
+        return;
+    }
+    const int ld=static_cast<int>(ld_right);
+    if(cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,cells,cells,rows,&sign,left,ld_left,right,ld,&one,sum,cells))
         throw std::runtime_error("site force product");
 }
 
@@ -127,31 +141,31 @@ inline void gradient_modes(cublasHandle_t h,int n,int s,int b,int cells,int real
     const double one=1;
     const double zero=0;
     const int pairs=(cells-real)/2;
-    const int entries=cells*cells;
-    const int mode_offset=n*s*real;
+    const size_t entries=size_t(cells)*cells;
+    const size_t mode_offset=size_t(n)*s*real;
     contract_modes(h,n,s,b,real,scratch,derivative,y.matrix,true);
     if(pairs)
     {
-        pack_modes<<<dim3((s*b+255)/256,pairs),256>>>(derivative+s*b*real,packed,s,b);
-        contract_modes(h,n,2*s,2*b,pairs,scratch+mode_offset,packed,y.matrix+n*b*real,true);
+        pack_modes<<<sampling_grid((size_t(s)*b+255)/256,pairs),256>>>(derivative+size_t(s)*b*real,packed,s,b,pairs);
+        contract_modes(h,n,2*s,2*b,pairs,scratch+mode_offset,packed,y.matrix+size_t(n)*b*real,true);
     }
     // Motion of each integration center, opposite sign to motion of a basis.
     site_products(h,cells,n*s,scratch,n*s,weighted,n*s,-1.,sum+k*entries);
     // Contract contiguous columns in large tiles. Split the result at family
     // boundaries only for the final site sums, preserving separate owners.
-    for(int j=0;j<b;j+=width)
+    for(int j=0;j<b;)
     {
         const int w=std::min(width,b-j);
-        if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,s,&one,weighted,n,n*s,
-                                     derivative+s*j,s,s*b,&zero,scratch,n,n*w,real))
+        if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,s,&one,weighted,n,size_t(n)*s,
+                                     derivative+size_t(s)*j,s,size_t(s)*b,&zero,scratch,n,size_t(n)*w,real))
             throw std::runtime_error("real force modes");
         if(pairs) for(int part=0;part<2;++part)
         {
-            double* block=packed+2*s*(j+b*part);
-            double* out=scratch+n*w*(real+part);
+            double* block=packed+size_t(2)*s*(j+size_t(b)*part);
+            double* out=scratch+size_t(n)*w*(real+part);
             if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,2*s,&one,
-                                         weighted+mode_offset,n,2*n*s,block,2*s,4*s*b,
-                                         &zero,out,n,2*n*w,pairs))
+                                         weighted+mode_offset,n,size_t(2)*n*s,block,2*s,size_t(4)*s*b,
+                                         &zero,out,n,size_t(2)*n*w,pairs))
                 throw std::runtime_error("paired force modes");
         }
         for(int f=0;f+1<int(basis.first.size());++f)
@@ -159,9 +173,10 @@ inline void gradient_modes(cublasHandle_t h,int n,int s,int b,int cells,int real
             const int begin=std::max(j,basis.first[f]);
             const int end=std::min(j+w,basis.first[f+1]);
             if(begin<end)
-                site_products(h,cells,n*(end-begin),scratch+n*(begin-j),n*w,
-                              y.matrix+n*begin,n*b,1.,sum+f*entries);
+                site_products(h,cells,n*(end-begin),scratch+size_t(n)*(begin-j),n*w,
+                              y.matrix+size_t(n)*begin,size_t(n)*b,1.,sum+f*entries);
         }
+        j+=w;
     }
 }
 
@@ -177,22 +192,22 @@ inline void strain_projection(cublasHandle_t h, int n, int s, int cells, int rea
     const double minus = -1.;
     const double* w = op.modes.ptr;
     double* c = op.transformed.ptr;
-    if (cublasDgemmStridedBatched(h,CUBLAS_OP_T,CUBLAS_OP_N,s,b,n,&one,w,n,n*s,
-                                  y,n,n*b,&zero,c,s,s*b,real))
+    if (cublasDgemmStridedBatched(h,CUBLAS_OP_T,CUBLAS_OP_N,s,b,n,&one,w,n,size_t(n)*s,
+                                  y,n,size_t(n)*b,&zero,c,s,size_t(s)*b,real))
         throw std::runtime_error("real strain modes");
     if (pairs)
     {
-        w += real*n*s;
-        y += real*n*b;
-        c += real*s*b;
+        w += size_t(real)*n*s;
+        y += size_t(real)*n*b;
+        c += size_t(real)*s*b;
         for (int part=0; part<2; ++part)
         {
             const double* sign = part ? &minus : &one;
-            double* out = c+part*s*b;
-            if (cublasDgemmStridedBatched(h,CUBLAS_OP_T,CUBLAS_OP_N,s,b,n,&one,w,n,2*n*s,
-                    y+part*n*b,n,2*n*b,&zero,out,s,2*s*b,pairs) ||
-                cublasDgemmStridedBatched(h,CUBLAS_OP_T,CUBLAS_OP_N,s,b,n,sign,w+n*s,n,2*n*s,
-                    y+(1-part)*n*b,n,2*n*b,&one,out,s,2*s*b,pairs))
+            double* out = c+size_t(part)*s*b;
+            if (cublasDgemmStridedBatched(h,CUBLAS_OP_T,CUBLAS_OP_N,s,b,n,&one,w,n,size_t(2)*n*s,
+                    y+size_t(part)*n*b,n,size_t(2)*n*b,&zero,out,s,size_t(2)*s*b,pairs) ||
+                cublasDgemmStridedBatched(h,CUBLAS_OP_T,CUBLAS_OP_N,s,b,n,sign,w+size_t(n)*s,n,size_t(2)*n*s,
+                    y+size_t(1-part)*n*b,n,size_t(2)*n*b,&one,out,s,size_t(2)*s*b,pairs))
                 throw std::runtime_error("paired strain modes");
         }
     }
@@ -207,8 +222,8 @@ inline void ionic_projection(cublasHandle_t h,int n,int s,int k,int limit,const 
     const int cells=grid.cells;
     const int all=cells*s;
     const int b=basis.channels;
-    const int stride=cells*cells*grid.sublattices.size();
-    const int block_size=b*cells*s;
+    const size_t stride=size_t(cells)*cells*grid.sublattices.size();
+    const size_t block_size=size_t(b)*cells*s;
     if(y.d)
     {
         // The off-lattice centers still have independent images. A block of
@@ -218,23 +233,23 @@ inline void ionic_projection(cublasHandle_t h,int n,int s,int k,int limit,const 
         if(cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,all,y.d,n,&one,values,n,y.defects.ptr,n,&zero,op.psi.ptr,all))
             throw std::runtime_error("off-site ionic adjoint");
         op.images.upload(basis.defect_images);
-        const int count=basis.image_atoms.size();
-        if (count) ionic_sample<false><<<dim3((all+127)/128,count),128>>>(op.translated.ptr,all,op.images.ptr,
-                                                               tables,nullptr,op.psi.ptr,displaced,nullptr,cells,s);
+        const int count=dimension(basis.image_atoms.size());
+        if (count) ionic_sample<false><<<sampling_grid((size_t(all)+127)/128,count),128>>>(op.translated.ptr,all,op.images.ptr,
+                                                               tables,nullptr,op.psi.ptr,displaced,nullptr,cells,s,count);
     }
     transform(h,n*s,cells,values,op.forward.ptr,op.modes.ptr,false);
     op.images.upload(basis.images[k]);
-    const int count=basis.images[k].size()/7;
+    const int count=dimension(basis.images[k].size()/7);
     if (!count) return;
     if (images)
     {
         strain_projection(h,n,s,cells,grid.self_conjugate,b,y.matrix,op);
-        ionic_sample<false><<<dim3((s+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,
-            tables,nullptr,op.psi.ptr,images,nullptr,1,s);
+        ionic_sample<false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,
+            tables,nullptr,op.psi.ptr,images,nullptr,1,s,count);
     }
     cudaMemset(gradients,0,3*block_size*sizeof(double));
-    ionic_sample<true><<<dim3((s+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,tables,
-                                                        nullptr,nullptr,gradients,nullptr,1,block_size);
+    ionic_sample<true><<<sampling_grid((size_t(s)+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,tables,
+                                                        nullptr,nullptr,gradients,nullptr,1,block_size,count);
     for(int axis=0;axis<3;++axis)
     {
         transform(h,b*s,cells,gradients+axis*block_size,op.forward.ptr,op.transformed.ptr,false);
@@ -280,8 +295,8 @@ inline void displaced_forces(const TranslationBasis& basis,const Sublattice& gro
             for(int axis=0;axis<3;++axis)
             {
                 const double value=host[3*(image*cells+t)+axis];
-                forces[3*basis.image_atoms[image]+axis]+=value;
-                forces[3*atom+axis]-=value;
+                forces[size_t(3)*basis.image_atoms[image]+axis]+=value;
+                forces[size_t(3)*atom+axis]-=value;
             }
         }
 }
@@ -290,13 +305,13 @@ inline void reconstruct_forces(const TranslationGrid& grid,double* moments,doubl
 {
     const int cells=grid.cells;
     const int families=grid.sublattices.size();
-    std::vector<double> host(3*families*cells*cells);
+    std::vector<double> host(size_t(3)*families*cells*cells);
     if(cudaMemcpy(host.data(),moments,host.size()*sizeof(double),cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("periodic force moments");
     for(int axis=0;axis<3;++axis)
         for(int k=0;k<families;++k)
         {
-            const double* sums=host.data()+(axis*families+k)*cells*cells;
+            const double* sums=host.data()+(size_t(axis)*families+k)*cells*cells;
             for(int t=0;t<cells;++t)
             {
                 const int atom=grid.sublattices[k].sites[t].atom;
@@ -304,8 +319,8 @@ inline void reconstruct_forces(const TranslationGrid& grid,double* moments,doubl
                 long double value=0;
                 for(int j=0;j<cells;++j)
                     for(int i=0;i<cells;++i)
-                        value+=sums[i+j*cells]*grid.inverse[t+i*cells]*grid.inverse[t+j*cells];
-                forces[3*atom+axis]+=value;
+                        value+=sums[i+size_t(j)*cells]*grid.inverse[t+size_t(i)*cells]*grid.inverse[t+size_t(j)*cells];
+                forces[size_t(3)*atom+axis]+=value;
             }
         }
 }
@@ -315,20 +330,20 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
 {
     const int cells=grid.cells;
     const int real=grid.self_conjugate;
-    const int width=std::min(n,128);
+    const int width=std::min({n,128,INT_MAX/std::max(m,p)});
     const int channels=std::max(m,p);
-    const int defects=grid.aux.defects.size()+grid.ao.defects.size();
+    const size_t defects=grid.aux.defects.size()+grid.ao.defects.size();
     const size_t images=grid.aux.image_atoms.size()+grid.ao.image_atoms.size();
-    const int max_columns=std::max({channels,int(grid.aux.defects.size())*cells,int(grid.ao.defects.size())*cells});
+    const size_t max_columns=std::max({size_t(channels),grid.aux.defects.size()*cells,grid.ao.defects.size()*cells});
     const ImageWorkspace workspace(grid, strain != nullptr);
     const size_t fixed=size_t(n)*defects+size_t(2)*width*channels+
                        grid.transform.size()+grid.inverse.size()+grid.ao.index.size()+grid.aux.index.size()+
                        defects+workspace.descriptors+workspace.gradients+
-                       3*cells*images+3*grid.sublattices.size()*cells*cells;
-    const size_t per_point=size_t(3)*n*cells+max_columns+6*channels+5*cells+4;
-    const int cap=std::min(128,65535/cells);
+                       size_t(3)*cells*images+3*grid.sublattices.size()*cells*cells;
+    const size_t per_point=size_t(3)*n*cells+max_columns+size_t(6)*channels+size_t(5)*cells+4;
+    const int cap=std::min({128,INT_MAX/n,INT_MAX/channels,INT_MAX/cells});
     const int limit=sampling_tile_points(fixed,per_point,cap);
-    std::printf("IONIC_TILE,%d,%d,%d,%d,%d\n", n, cells, defects, width, limit);
+    std::printf("IONIC_TILE,%d,%d,%zu,%d,%d\n", n, cells, defects, width, limit);
     std::printf("IONIC_IMAGES,%zu,%zu\n", workspace.descriptors, workspace.gradients);
     const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*channels);
     PeriodicProjection op;
@@ -359,20 +374,25 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     for(int k=0;k<int(grid.sublattices.size());++k)
     {
         Sublattice& group=grid.sublattices[k];
-        offsite.clear(3*cells*images);
+        offsite.clear(size_t(3)*cells*images);
         const size_t offset = 3*(grid.ao.images[k].size()/7);
         if (strain) image_gradients.clear(offset+3*(grid.aux.images[k].size()/7));
         double* auxiliary = image_gradients.ptr ? image_gradients.ptr + offset : nullptr;
-        double* displaced=images ? offsite.ptr+3*cells*grid.ao.image_atoms.size() : nullptr;
-        for(int first=0;first<int(group.kept.size());first+=limit)
+        double* displaced=images ? offsite.ptr+size_t(3)*cells*grid.ao.image_atoms.size() : nullptr;
+        for(size_t first=0;first<group.kept.size();first+=limit)
         {
-            const int s=std::min(limit,int(group.kept.size())-first);
+            const int s=std::min<size_t>(limit,group.kept.size()-first);
             const int all=cells*s;
             site_points(grid,group,first,s,op.points,op.translated);
             op.contract(h,n,s,cells,real,grid.ao,k,tables,density,ao.ptr,true);
             op.contract(h,n,s,cells,real,grid.aux,k,tables,potential,aux.ptr,true);
             weights.clear(all);
-            ionic_pairs<<<dim3((n+255)/256,all),256>>>(ao.ptr,aux.ptr,op.translated.ptr,n,weights.ptr);
+            for (size_t row=0;row<size_t(all);row+=65535)
+            {
+                const int count=std::min<size_t>(65535,all-row);
+                const dim3 tile((size_t(n)+255)/256,count);
+                ionic_pairs<<<tile,256>>>(ao.ptr+row*n,aux.ptr+row*n,op.translated.ptr+4*row,n,weights.ptr+row);
+            }
             ionic_projection(h,n,s,k,limit,grid,grid.ao,density,tables,op,ao.ptr,gradient.ptr,offsite.ptr,
                              moments.ptr,image_gradients.ptr);
             ionic_projection(h,n,s,k,limit,grid,grid.aux,potential,tables,op,aux.ptr,gradient.ptr,displaced,

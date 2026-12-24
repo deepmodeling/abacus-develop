@@ -1,7 +1,7 @@
 #ifndef ABACUS_RIRS_SUPPORT_H
 #define ABACUS_RIRS_SUPPORT_H
 #include "sample.h"
-#include "source_base/parallel_device.h"
+#include "matrix_collective.h"
 #include "source_base/matrix3.h"
 #include <sstream>
 #include <sys/socket.h>
@@ -77,7 +77,7 @@ struct ReferenceGrid
             if (image.second==std::array<int,3>{0,0,0}) centers[image.first]=g.centers[j];
         }
         std::vector<int> boundaries=g.ao;
-        for (int& i:boundaries) i*=alpha;
+        for (int& i:boundaries) i=dimension(size_t(i)*alpha);
         if (first==boundaries && species==g.type) return translated(centers);
         species=g.type;
         first.swap(boundaries);
@@ -88,8 +88,8 @@ struct ReferenceGrid
         {
             if (!rank) transfer(offsets,false);
             double* buffer=reinterpret_cast<double*>(offsets.data());
-            const int count=3*first.back();
-            Parallel_Common::bcast_data(buffer,count,comm);
+            const size_t count=size_t(3)*first.back();
+            broadcast_matrix(buffer,count,comm);
             // Cross-process strain tests may supply the centre lattice in bohr.
             const char* reference=std::getenv("RIRS_REFERENCE_LATTICE");
             if (reference)
@@ -109,15 +109,15 @@ struct ReferenceGrid
                 const int l=int(orbitals.size())-1;
                 la=std::max(la,l);
             }
-            for (int a=rank;a<nat;a+=size)
+            for (size_t a=rank;a<size_t(nat);a+=size)
             {
                 const Points samples=g.grid(a,alpha,la,lp,cutoff,basis);
                 for (size_t i=0;i<samples.size();++i)
                     offsets[first[a]+i]=samples[i]-centers[a];
             }
             double* buffer=reinterpret_cast<double*>(offsets.data());
-            const int count=3*first.back();
-            Parallel_Common::reduce_data(buffer,count,comm);
+            const size_t count=size_t(3)*first.back();
+            sum_matrix(buffer,count,comm);
             if (paired && !rank) transfer(offsets,true);
         }
         return translated(centers);

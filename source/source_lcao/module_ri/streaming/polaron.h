@@ -1,5 +1,6 @@
 #ifndef ABACUS_RIRS_POLARON_H
 #define ABACUS_RIRS_POLARON_H
+#include "matrix_collective.h"
 #include "adaptive.h"
 #include <RI/global/Tensor.h>
 #include "source_base/module_mixing/broyden_mixing.h"
@@ -31,7 +32,10 @@ struct ExchangeHistory
     explicit ExchangeHistory(const Row& initial):input(initial)
     {
         mix.mixing_beta=1.;
-        mix.init_mixing_data(data,input.size(),sizeof(double));
+        const size_t bytes=checked_product(input.size(),sizeof(double));
+        checked_product(bytes,mix.data_ndim);
+        data.resize(mix.data_ndim,input.size(),sizeof(double));
+        if (!data.data && bytes) throw std::bad_alloc();
     }
 
     void advance(Row& output)
@@ -57,7 +61,8 @@ void mix_exchange(Kernel& k,Ex& ex,int rank)
         return;
     }
     const int m=k.ao.back();
-    Row op(size_t(m)*m*ex.Hexxs.size());
+    const size_t entries=checked_product(size_t(m)*m,ex.Hexxs.size());
+    Row op(entries);
     const std::function<void(bool)> transfer=[&](bool pack) {
         size_t at=0;
         using Spin=typename decltype(ex.Hexxs)::value_type;
@@ -90,7 +95,7 @@ void mix_exchange(Kernel& k,Ex& ex,int rank)
     k.extrapolated=extrapolated;
     if(extrapolated)
     {
-        Parallel_Common::bcast_data(op.data(),op.size(),k.comm);
+        broadcast_matrix(op.data(),op.size(),k.comm);
         transfer(false);
     }
 }
@@ -120,9 +125,9 @@ void update(Kernel& k, const D& ds, Ex& ex)
                 const int b=right.first.first;
                 for (int i=0;i<k.ao[a+1]-k.ao[a];++i)
                     for (int j=0;j<k.ao[b+1]-k.ao[b];++j)
-                        d[k.ao[a]+i+m*(k.ao[b]+j)]+=right.second(i,j);
+                        d[k.ao[a]+i+size_t(m)*(k.ao[b]+j)]+=right.second(i,j);
             }
-        Parallel_Common::reduce_data(d.data(),d.size(),k.comm);
+        sum_matrix(d.data(),d.size(),k.comm);
         Row h;
         const double value=adaptive(k,gpu,d,&h,nullptr);
         if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
@@ -136,7 +141,7 @@ void update(Kernel& k, const D& ds, Ex& ex)
                 for (size_t i=0;i<na;++i)
                     for (size_t j=0;j<nb;++j)
                     {
-                        const double element=-h[k.ao[a]+i+m*(k.ao[b]+j)]-h[k.ao[b]+j+m*(k.ao[a]+i)];
+                        const double element=-h[k.ao[a]+i+size_t(m)*(k.ao[b]+j)]-h[k.ao[b]+j+size_t(m)*(k.ao[a]+i)];
                         if (!std::isfinite(element)) throw std::runtime_error("nonfinite RI-RS exchange matrix");
                         block(i,j)=element;
                     }

@@ -1,6 +1,7 @@
 #ifndef RIRS_GAMMA_WAVES_H
 #define RIRS_GAMMA_WAVES_H
 
+#include "matrix_extent.h"
 #include "reciprocal.h"
 #include "source_base/math_sphbes.h"
 #include "source_base/ylm.h"
@@ -22,7 +23,9 @@ struct GammaRadials
     template<class Basis>
     void build(const Basis& basis, double cutoff)
     {
-        const int begin = table.size();
+        const int begin = dimension(table.size());
+        if (!(cutoff >= 0.) || cutoff/spacing > INT_MAX-3)
+            throw std::overflow_error("RI-RS reciprocal radial table exceeds INT_MAX bins");
         const int end = int(cutoff/spacing)+3;
         if (end<=begin) return;
         table.resize(end);
@@ -79,7 +82,8 @@ struct GammaProjector
         int shell = 0;
         for (const typename Basis::value_type& type:basis)
         {
-            initial.push_back(harmonics.size());
+            const int start = dimension(harmonics.size());
+            initial.push_back(start);
             lmax = std::max(lmax,int(type.size())-1);
             for (int l=0; l<int(type.size()); ++l)
                 for (size_t f=0; f<type[l].size(); ++f,++shell)
@@ -89,7 +93,7 @@ struct GammaProjector
 
     }
 
-    int stride() const { return 3+(strain ? 4 : 1)*harmonics.size(); }
+    int stride() const { return dimension(3+(strain ? 4 : 1)*harmonics.size()); }
 
     // Pack G, screened amplitudes and optionally the three Cartesian
     // derivatives. G.R stays invariant at fixed fractional coordinates.
@@ -100,7 +104,7 @@ struct GammaProjector
         const Point unit = norm ? q*(1./norm) : Point(0,0,1);
         const int channels=(lmax+1)*(lmax+1);
         thread_local Row scratch;
-        scratch.resize(4*channels);
+        scratch.resize(size_t(4)*channels);
         double* y=scratch.data();
         double* dy=y+channels;
         ModuleBase::Ylm::grad_rl_sph_harm(lmax,unit.x,unit.y,unit.z,y,dy);
@@ -123,7 +127,7 @@ struct GammaProjector
             const Harmonic& f = harmonics[i];
             if (f.lm==f.l*f.l)
             {
-                const int j = 2*f.radial;
+                const size_t j = size_t(2)*f.radial;
                 u = scale*((1-v)*(1-v)*((1+2*v)*lo[j]+h*v*lo[j+1])
                            +v*v*((3-2*v)*hi[j]+h*(v-1)*hi[j+1]));
                 if (strain)
@@ -136,7 +140,7 @@ struct GammaProjector
             for (int axis=0; axis<3; ++axis)
             {
                 const double angular = dy[3*f.lm+axis]-f.l*y[f.lm]*unit[axis];
-                out[3+i+(axis+1)*width] = norm ? du*y[f.lm]*unit[axis]+u*angular/norm+value*logk*q[axis] : 0.;
+                out[3+i+size_t(axis+1)*width] = norm ? du*y[f.lm]*unit[axis]+u*angular/norm+value*logk*q[axis] : 0.;
             }
         }
     }

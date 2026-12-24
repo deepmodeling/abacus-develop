@@ -4,9 +4,7 @@
 #include "sample.h"
 #include "gamma_waves.h"
 #include <type_traits>
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 #include "fourier_blocks.h"
-#endif
 namespace rirs
 {
 struct RadialTable
@@ -31,9 +29,8 @@ struct RadialTable
     }
 };
 
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 template<class CV,class Cell>
-Row distributed_fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,
+Row distributed_fourier(CV& cv,const Cell& cell,const distributed::ProcessGrid& shape,const Row* adjoint,
                         bool strain,RadialTable& table)
 {
     Geometry g(cell,cv);
@@ -48,19 +45,18 @@ Row distributed_fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adj
         const Point center=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
         g.centers.push_back(center);
     }
-    return distributed::fourier_blocks(g,g.centers,pack,rank,size,adjoint);
+    return distributed::fourier_blocks(g,g.centers,pack,shape,adjoint);
 }
-#endif
 
-template<bool shifted, class CV,class Cell>
-Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain,
+template<class CV,class Cell>
+Row transfer_fourier(CV& cv,const Cell& cell,const Row* adjoint,bool strain,
                   const Point& transfer, RadialTable& table)
 {
     GPU gpu;
     const Geometry g(cell,cv);
     const int width=g.aux.back();
-    const int p=shifted?2*width:width;
-    const int nf=3*cell.nat;
+    const int p=dimension(size_t(2)*width);
+    const size_t nf=size_t(3)*cell.nat;
     Row gradient(nf+(strain?9:0));
     typedef typename std::decay<decltype(cv.raw_basis(false))>::type AuxBasis;
     const AuxBasis& basis=cv.raw_basis(false);
@@ -72,17 +68,17 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
         Point c=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
         centers.push_back(c);
     }
-    const bool half=!shifted;
+    const bool half=false;
     const GammaWaves waves=table.sample(basis,g.lattice,transfer,half);
     const Points& dirs=waves.vectors;
     const GammaProjector pack(waves,table.radial,cell.omega,table.omega,strain,half,basis);
     const int channels=pack.harmonics.size();
     bool first=true;
     if(adjoint) gpu.load_left(*adjoint);
-    for(int start=2048*rank;start<int(dirs.size());start+=2048*size)
+    for(size_t start=0;start<dirs.size();start+=2048)
     {
-        int n=std::min(2048,int(dirs.size())-start);
-        Row chi(p*2*n);
+        const int n=std::min<size_t>(2048,dirs.size()-start);
+        Row chi(size_t(p)*2*n);
         Points dq(strain?chi.size():0);
         #pragma omp parallel
         {
@@ -90,7 +86,7 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
             #pragma omp for
             for(int k=0;k<n;++k)
             {
-                const int index=start+k;
+                const size_t index=start+k;
                 pack(packet.data(),index);
                 const Point& d=dirs[index];
                 for (int a=0;a<cell.nat;++a)
@@ -111,18 +107,18 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                             sn=std::sin(angle);
                             last_l=l;
                         }
-                        const int pos=b+2*p*k;
+                        const size_t pos=b+size_t(2)*p*k;
                         const double value=packet[3+f];
                         chi[pos]=value*c;
                         chi[pos+p]=value*sn;
-                        if (shifted) conjugate_column(&chi[pos],width);
+                        conjugate_column(&chi[pos],width);
                         if (strain)
                         {
                             const Point derivative(packet[3+f+channels],packet[3+f+2*channels],
                                                    packet[3+f+3*channels]);
                             dq[pos]=derivative*c;
                             dq[pos+p]=derivative*sn;
-                            if (shifted) conjugate_column(&dq[pos],width);
+                            conjugate_column(&dq[pos],width);
                         }
                     }
                 }
@@ -140,19 +136,16 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                     double phase=0;
                     for(int i=g.aux[a];i<g.aux[a+1];++i)
                     {
-                        int j=i+2*p*k;
+                        size_t j=i+size_t(2)*p*k;
                         phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
-                        if(shifted)
-                        {
-                            j+=width;
-                            phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
-                        }
+                        j+=width;
+                        phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
                     }
                     change+=2*phase*dirs[start+k];
                 }
-                gradient[3*a]+=change.x;
-                gradient[3*a+1]+=change.y;
-                gradient[3*a+2]+=change.z;
+                gradient[size_t(3)*a]+=change.x;
+                gradient[size_t(3)*a+1]+=change.y;
+                gradient[size_t(3)*a+2]+=change.z;
             }
             if(strain)
             {
@@ -164,7 +157,7 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                     {
                         Point change;
                         double volume=0;
-                        for(int j=2*p*k;j<2*p*(k+1);++j)
+                        for(size_t j=size_t(2)*p*k;j<size_t(2)*p*(k+1);++j)
                         {
                             change+=back[j]*dq[j];
                             volume+=back[j]*chi[j];
@@ -187,11 +180,5 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
     return V;
 }
 
-template<class CV,class Cell>
-Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain,RadialTable& table)
-{
-    const Point gamma;
-    return fourier_block<false>(cv,cell,rank,size,adjoint,strain,gamma,table);
-}
-}
+} // namespace rirs
 #endif

@@ -1,6 +1,7 @@
 #ifndef RIRS_RADIAL_SHELLS_H
 #define RIRS_RADIAL_SHELLS_H
 
+#include "matrix_extent.h"
 #include "source_base/constants.h"
 #include "source_base/element_name.h"
 #include "source_base/math_lebedev_laikov.h"
@@ -89,7 +90,7 @@ class RadialShells
                 rule->generate_grid_points();
             }
             shells.push_back({r, dr, total, count, rule.get()});
-            total += count;
+            total = dimension(size_t(total) + count);
         }
     }
 
@@ -98,12 +99,12 @@ class RadialShells
 
     std::vector<double> offsets() const
     {
-        std::vector<double> xyz(3 * total);
+        std::vector<double> xyz(size_t(3) * total);
         for (const RadialShell& shell : shells)
             for (int k = 0; k < shell.count; ++k)
             {
                 const ModuleBase::Vector3<double> d = shell.radius * shell.rule->get_grid_coor()[k];
-                double* q = xyz.data() + 3 * (shell.first + k);
+                double* q = xyz.data() + size_t(3) * (shell.first + k);
                 q[0] = d.x;
                 q[1] = d.y;
                 q[2] = d.z;
