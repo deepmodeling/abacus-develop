@@ -1,5 +1,6 @@
 #ifndef ABACUS_RIRS_BECKE_RESPONSE_H
 #define ABACUS_RIRS_BECKE_RESPONSE_H
+#include "grid_plan.h"
 #include <algorithm>
 #include <cstddef>
 #include <vector>
@@ -54,6 +55,54 @@ inline double partition_response(const std::vector<double>& r, std::vector<doubl
 inline double compact_partition(const std::vector<double>& r, std::vector<double>* grad=nullptr)
 {
     return partition_response<3>(r,grad);
+}
+
+struct Switch
+{
+    double value;
+    double slope;
+};
+
+// Evaluate the small tail directly to keep both the value and slope
+// continuous near saturation. The SSF switch is also used for the taper.
+inline Switch smooth_switch(double u, Partition kind)
+{
+    const double x = std::abs(u);
+    if (x >= 1.) return {u < 0. ? 1. : 0., 0.};
+    double tail = 1. - x;
+    double slope = -.5;
+    if (kind == Partition::ssf)
+    {
+        const double v = 1. - x * x;
+        slope = -35. / 32. * v * v * v;
+        tail = tail * tail * tail * tail * (16 + x * (29 + x * (20 + 5 * x))) / 32;
+    }
+    else
+    {
+        const int iterations = kind == Partition::becke2 ? 2 : 3;
+        for (int k = 0; k < iterations; ++k)
+        {
+            slope *= 1.5 * tail * (2 - tail);
+            tail *= .5 * tail * (3 - tail);
+        }
+        tail *= .5;
+    }
+    return {u < 0. ? 1. - tail : tail, slope};
+}
+
+inline Switch pair_switch(double mu, double adjustment, Partition kind)
+{
+    const double width = kind == Partition::ssf ? .64 : 1.;
+    const double u = (mu + adjustment * (1 - mu * mu)) / width;
+    Switch factor = smooth_switch(u, kind);
+    factor.slope *= (1 - 2 * adjustment * mu) / width;
+    return factor;
+}
+
+inline double bragg_adjustment(double bi, double bj)
+{
+    const double a = .25 * (bj / bi - bi / bj);
+    return std::max(-.5, std::min(.5, a));
 }
 }
 #endif

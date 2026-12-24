@@ -8,7 +8,7 @@ if(ENABLE_LCAO)
   addtest(TARGET rirs_fit_policy SOURCES test_fit_policy.cpp)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
   addtest(TARGET rirs_gamma_kernel SOURCES test_gamma_kernel.cpp)
-  foreach(component IN ITEMS reciprocal support gamma_waves sample
+  foreach(component IN ITEMS reciprocal support gamma_waves sample partition
                              radial_shells)
     addtest(
       TARGET rirs_${component}

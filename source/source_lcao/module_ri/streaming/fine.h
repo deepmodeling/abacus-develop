@@ -8,6 +8,7 @@
 #include <memory>
 #include <type_traits>
 #include "grid_plan.h"
+#include "partition.h"
 #include "radial_shells.h"
 #include "sample_rows.h"
 #include "translations.h"
@@ -81,64 +82,6 @@ struct GridPass
     Samples& cache;
     size_t resident_bytes;
 };
-
-inline void partition_neighbors(const Geometry& g,int a,Point center,Points& neighbors,std::vector<int>& owners)
-{
-    neighbors.push_back(center);
-    owners.push_back(a);
-    for(size_t j=0;j<g.images.size();++j)
-    {
-        const double d=(g.centers[j]-center).norm();
-        if(d>1e-8 && d<g.partition_radius)
-        {
-            neighbors.push_back(g.centers[j]);
-            owners.push_back(g.images[j].first);
-        }
-    }
-}
-
-// The last coordinate contains the original weight, or the weight times
-// its adjoint when the periodic projection has already applied it.
-template<int iterations>
-inline void partition_force(int nat,int a,const Points& neighbors,const std::vector<int>& owners,
-                            int s,const double* points,const double* bars,Row& forces)
-{
-    const Point center=neighbors.front();
-    #pragma omp parallel
-    {
-        Row local(forces.size());
-        Row dist;
-        Row grad;
-        std::vector<int> selected;
-        #pragma omp for schedule(dynamic,64)
-        for(int l=0;l<s;++l)
-        {
-            const double* t=points+4*l;
-            const Point q(t[0],t[1],t[2]);
-            dist.clear();
-            selected.clear();
-            const double bound=(q-center).norm()+2*partition_width;
-            for(size_t i=0;i<neighbors.size();++i)
-            {
-                const double r=(q-neighbors[i]).norm();
-                if(r<bound) {dist.push_back(r);selected.push_back(i);}
-            }
-            const double part=partition_response<iterations>(dist,&grad);
-            if(!part) continue;
-            const double scale=bars ? bars[l]*t[3] : t[3];
-            for(size_t i=1;i<dist.size();++i) if(grad[i] && dist[i]>1e-14)
-            {
-                const int j=selected[i];
-                const int b=owners[j];
-                const Point v=(q-neighbors[j])*(scale*grad[i]/(part*dist[i]));
-                const Point separation=neighbors[j]-center;
-                add_image_force(local,nat,a,b,separation,v);
-            }
-        }
-        #pragma omp critical
-        for(size_t i=0;i<forces.size();++i) forces[i]+=local[i];
-    }
-}
 
 template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
@@ -278,15 +221,13 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
-        Points neighbors{center};
-        std::vector<int> owners{a};
+        const PartitionSites sites(g,a,center,plan.partition);
         std::vector<int> atoms;
         Row images;
         for(size_t j=0;j<g.images.size();++j)
         {
             Point c=g.centers[j];
             double d=(c-center).norm();
-            if(d>1e-8 && d<g.partition_radius) {neighbors.push_back(c);owners.push_back(g.images[j].first);}
             int b=g.images[j].first;
             int t=g.type[b];
             const double radius=std::max(g.ao_radius[t],g.aux_radius[t]);
@@ -308,10 +249,12 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 if (bloch_samples && j%size!=rank) continue;
                 const RadialShell& shell=shells[j];
                 const double r=shell.radius;
+                PartitionPoint sample;
                 for(int k=0;k<shell.count;++k)
                 {
                     const Point q=center+r*shell.rule->get_grid_coor()[k];
-                    const double w=partition<iterations>(q,neighbors)*shell.dr*r*r*shell.rule->get_weight()[k];
+                    const double part=sample.weight<iterations>(sites,q,nat,0.,nullptr);
+                    const double w=part*shell.dr*r*r*shell.rule->get_weight()[k];
                     if(std::abs(w)>plan.cut) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
                 }
             }
@@ -429,7 +372,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     add_image_force(*forces,nat,a,image_atoms[i],separation,grad);
                 }
                 const double* batch_points=pts.data()+4*start;
-                partition_force<iterations>(nat,a,neighbors,owners,s,batch_points,bars.data(),*forces);
+                partition_force<iterations>(nat,sites,s,batch_points,bars.data(),*forces);
             }
         }
     }
@@ -463,9 +406,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 for(const SiteSamples& site:group.sites) if(site.atom>=0)
                 {
                     const Point center(site.center[0],site.center[1],site.center[2]);
-                    Points neighbors;
-                    std::vector<int> owners;
-                    partition_neighbors(g,site.atom,center,neighbors,owners);
+                    const PartitionSites sites(g,site.atom,center,plan.partition);
                     Row pts;
                     pts.reserve(4*group.kept.size());
                     for(int i:group.kept) if(site.weights[i])
@@ -473,7 +414,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                         const double* q=folded.offsets[group.type].data()+3*i;
                         pts.insert(pts.end(),{center.x+q[0],center.y+q[1],center.z+q[2],site.weights[i]});
                     }
-                    partition_force<iterations>(nat,site.atom,neighbors,owners,pts.size()/4,pts.data(),nullptr,*forces);
+                    const int retained_points=pts.size()/4;
+                    partition_force<iterations>(nat,sites,retained_points,pts.data(),nullptr,*forces);
                 }
         }
         else
@@ -486,7 +428,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     if(!resident && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
-    if (row_shard && std::getenv("RIRS_PROFILE"))
+    if (std::getenv("RIRS_PROFILE"))
         std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,direct,translated);
     if(local) std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
     if(local) std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",
