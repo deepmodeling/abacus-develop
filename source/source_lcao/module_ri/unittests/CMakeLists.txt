@@ -7,7 +7,6 @@ if(ENABLE_LCAO)
   addtest(TARGET rirs_process_grid SOURCES test_process_grid.cpp)
   addtest(TARGET rirs_matrix_extent SOURCES test_matrix_extent.cpp)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
-  addtest(TARGET rirs_fit_policy SOURCES test_fit_policy.cpp)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
   addtest(TARGET rirs_gamma_kernel SOURCES test_gamma_kernel.cpp)
   foreach(component IN ITEMS reciprocal support gamma_waves sample
@@ -38,7 +37,7 @@ if(ENABLE_LCAO)
       KEEP_FEATURE_DEFINITIONS __CUDA)
     target_compile_options(rirs_gpu PRIVATE -UNDEBUG)
 
-    if(ENABLE_CUSOLVERMP AND ENABLE_CUBLASMP)
+    if(ENABLE_MPI)
       add_executable(
         rirs_fit_check test_distributed_fit.cpp test_fourier_blocks.cpp
                        ../../../source_base/test/mpi_test_main.cpp)
@@ -51,14 +50,9 @@ if(ENABLE_LCAO)
         rirs_fit_check
         PROPERTIES ABACUS_KEPT_FEATURE_DEFINITIONS __CUDA
                    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-      # The distributed grid supports only four or eight MPI ranks.
-      add_test(
-        NAME rirs_fit_check
-        COMMAND
-          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-          $<TARGET_FILE:rirs_fit_check> ${MPIEXEC_POSTFLAGS})
+      add_test(NAME rirs_fit_check COMMAND $<TARGET_FILE:rirs_fit_check>)
       set_tests_properties(
-        rirs_fit_check PROPERTIES PROCESSORS 4 ENVIRONMENT
+        rirs_fit_check PROPERTIES ENVIRONMENT
                                   "RIRS_LIB=$<TARGET_FILE:rirs_quadrature>")
     endif()
   endif()

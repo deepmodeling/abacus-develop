@@ -2,46 +2,25 @@
 #define RIRS_DISTRIBUTED_MATRIX_H
 
 #include "gpu.h"
+#include "process_grid.h"
+#include <cusolverDn.h>
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 #include "source_hsolver/kernels/cublasmp_context.h"
+#endif
 #include <sstream>
 
 namespace rirs
 {
 namespace distributed
 {
-constexpr int block = 512;
-constexpr int sample_block = 128;
-constexpr int stripe = 2048;
-
-inline bool supports_grid(int n,int p,int ranks)
-{
-    return (ranks==4 || ranks==8) && n>0 && p>0;
-}
-
-inline int local_count(int n, int rank, int ranks)
+// Use ScaLAPACK's exact local shape, including the last partial tile.
+inline int local_count(int n, int rank, int ranks, int block)
 {
     const int zero = 0;
     return numroc_(&n, &block, &rank, &zero, &ranks);
-}
-
-inline int global_index(int local, int rank, int ranks)
-{
-    return (local / block * ranks + rank) * block + local % block;
-}
-
-inline std::vector<int> sampling_rows(int n, int rank, int size)
-{
-    const int zero = 0;
-    const int count = numroc_(&n, &sample_block, &rank, &zero, &size);
-    std::vector<int> rows(count);
-    for (int i = 0; i < count; ++i)
-    {
-        rows[i] = (i / sample_block * size + rank) * sample_block + i % sample_block;
-    }
-    return rows;
 }
 
 inline void check(int code, const char* operation)
@@ -57,40 +36,44 @@ inline void check(int code, const char* operation)
 inline void upload(double* device, const double* host, size_t elements)
 {
     if (!elements) return;
-    check(cudaMemcpy(device, host, elements * sizeof(double), cudaMemcpyHostToDevice), "upload");
+    const size_t bytes = checked_product(elements, sizeof(double));
+    check(cudaMemcpy(device, host, bytes, cudaMemcpyHostToDevice), "upload");
 }
 
 inline void download(double* host, const double* device, size_t elements)
 {
     if (!elements) return;
-    check(cudaMemcpy(host, device, elements * sizeof(double), cudaMemcpyDeviceToHost), "download");
+    const size_t bytes = checked_product(elements, sizeof(double));
+    check(cudaMemcpy(host, device, bytes, cudaMemcpyDeviceToHost), "download");
 }
 
-struct Grid
+// Own either local handles or the ABACUS Mp context for one matrix grid.
+struct Grid : ProcessGrid
 {
-    int rank;
-    int size;
-    int nr;
-    int nc;
-    int ir;
-    int ic;
-    int cyclic;
-    int slabs;
+    int cyclic = -1;
+    int slabs = -1;
+    cublasHandle_t blas = nullptr;
+    cusolverDnHandle_t solver = nullptr;
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
     CublasMpResources handles;
+#endif
 
-    Grid(int process, int ranks) : rank(process), size(ranks)
+    explicit Grid(const ProcessGrid& shape) : Grid(shape, shape.size > 1) {}
+
+    Grid(const ProcessGrid& shape, bool use_mp) : ProcessGrid(shape)
     {
+        if (!use_mp && size == 1)
+        {
+            check(cublasCreate(&blas), "local cuBLAS");
+            check(cusolverDnCreate(&solver), "local cuSOLVER");
+            return;
+        }
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
         int world_rank;
         int world_size;
         BlacsConnector::pinfo(world_rank, world_size);
-        if (rank != world_rank || size != world_size || (size != 4 && size != 8))
-        {
-            throw std::invalid_argument("RI-RS distributed Gamma requires a 4 or 8 rank world grid");
-        }
-        nr = 2;
-        nc = size / nr;
-        ir = rank / nc;
-        ic = rank % nc;
+        if (rank != world_rank || size != world_size)
+            throw std::invalid_argument("RI-RS Mp requires the ABACUS world communicator");
         char order[] = "R";
         BlacsConnector::get(-1, 0, cyclic);
         BlacsConnector::get(-1, 0, slabs);
@@ -101,22 +84,36 @@ struct Grid
         int desc[9] = {1, cyclic, block, block, block, block, 0, 0, block};
         std::ostringstream log;
         init_cublasmp_resources(handles, device, desc, log);
+#else
+        throw std::invalid_argument("Multi-rank Gamma RI-RS requires ENABLE_CUBLASMP and ENABLE_CUSOLVERMP");
+#endif
     }
     Grid(const Grid&) = delete;
     Grid& operator=(const Grid&) = delete;
     ~Grid()
     {
+        if (blas)
+        {
+            cusolverDnDestroy(solver);
+            cublasDestroy(blas);
+            return;
+        }
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
         finalize_cublasmp_resources(handles);
         Cblacs_gridexit(slabs);
         Cblacs_gridexit(cyclic);
+#endif
     }
 
     void sync() const
     {
-        check(cudaStreamSynchronize(handles.stream), "distributed CUDA stream");
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+        if (!blas) check(cudaStreamSynchronize(handles.stream), "distributed CUDA stream");
+#endif
     }
 };
 
+// Column-major device tile with a non-null backing allocation for empty owners.
 struct Matrix
 {
     Grid& grid;
@@ -125,35 +122,43 @@ struct Matrix
     int rows;
     int cols;
     size_t elements;
-    cublasMpMatrixDescriptor_t blas;
-    cusolverMpMatrixDescriptor_t solver;
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+    cublasMpMatrixDescriptor_t blas = nullptr;
+    cusolverMpMatrixDescriptor_t solver = nullptr;
+#endif
     Buffer storage;
 
     Matrix(Grid& g, int height, int width) : grid(g), m(height), n(width)
     {
-        rows = local_count(m, g.ir, g.nr);
-        cols = local_count(n, g.ic, g.nc);
+        const int block = g.block;
+        rows = local_count(m, g.ir, g.nr, block);
+        cols = local_count(n, g.ic, g.nc, block);
         elements = size_t(rows) * cols;
         // Even an empty owner participates in the distributed operations.
         const int ld = std::max(1, rows);
-        const size_t capacity = std::max<size_t>(1, elements);
+        const size_t capacity = size_t(ld) * std::max(1, cols);
         storage.reserve(capacity);
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+        if (g.blas) return;
         check(cublasMpMatrixDescriptorCreate(m, n, block, block, 0, 0, ld, CUDA_R_64F,
                                              g.handles.cublasmp_grid, &blas), "BLAS descriptor");
         check(cusolverMpCreateMatrixDesc(&solver, g.handles.cusolvermp_grid, CUDA_R_64F,
                                          m, n, block, block, 0, 0, ld), "solver descriptor");
+#endif
     }
     ~Matrix()
     {
-        cublasMpMatrixDescriptorDestroy(blas);
-        cusolverMpDestroyMatrixDesc(solver);
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+        if (blas) cublasMpMatrixDescriptorDestroy(blas);
+        if (solver) cusolverMpDestroyMatrixDesc(solver);
+#endif
     }
     Matrix(const Matrix&) = delete;
     Matrix& operator=(const Matrix&) = delete;
 
     double* ptr() const { return storage.data; }
-    int row(int i) const { return global_index(i, grid.ir, grid.nr); }
-    int col(int j) const { return global_index(j, grid.ic, grid.nc); }
+    int row(int i) const { return grid.global(i, grid.ir, grid.nr); }
+    int col(int j) const { return grid.global(j, grid.ic, grid.nc); }
 
     void release() { storage.clear(); }
 
@@ -169,43 +174,57 @@ struct Matrix
         download(local.data(), ptr(), elements);
     }
 
-    // A stripe starts on both grids' block boundaries. Restarting descriptors
-    // for each stripe also bounds the int products inside the redistribution.
+    // Restart each LP64 redistribution with its actual source column. A stripe
+    // narrower than a block must end before ownership changes.
     void redistribute(double* sample, bool to_device) const
     {
-        const int zero = 0;
-        const int ld = numroc_(&m, &sample_block, &grid.rank, &zero, &grid.size);
-        const int panel = stripe / grid.nc;
-        const size_t capacity = std::max<size_t>(1, size_t(rows) * panel);
-        Row buffer(capacity);
+        if (grid.size == 1)
+        {
+            if (to_device) upload(ptr(), sample, elements);
+            else download(sample, ptr(), elements);
+            return;
+        }
+        const int block = grid.block;
+        const int ld = local_count(m, grid.rank, grid.size, grid.sample_block);
         const int slab_ld = std::max(1, ld);
         const int tile_ld = std::max(1, rows);
+        const int limit = std::min(grid.stripe(n), INT_MAX / m);
+        const int aligned = limit / block * block;
+        Row buffer;
         double empty = 0.;
         if (!ld) sample = &empty;
         int info;
         int from[9];
         int to[9];
-        for (int first = 0; first < n; first += stripe)
+        int offset = 0;
+        for (int first = 0; first < n;)
         {
-            const int count = std::min(stripe, n - first);
-            const int columns = local_count(count, grid.ic, grid.nc);
+            const int width = aligned ? aligned : std::min(limit, block - first % block);
+            const int count = std::min(width, n - first);
+            const int owner = first / block % grid.nc;
+            const int next = local_count(first + count, grid.ic, grid.nc, block);
+            const int columns = next - offset;
             const size_t length = size_t(rows) * columns;
+            const size_t capacity = size_t(tile_ld) * std::max(1, columns);
+            buffer.resize(capacity);
             double* slab = sample + size_t(first) * ld;
-            double* tile = ptr() + size_t(first / grid.nc) * rows;
-            ScalapackConnector::descinit(from, m, count, sample_block, block, 0, 0, grid.slabs, slab_ld, info);
+            double* tile = ptr() + size_t(offset) * rows;
+            ScalapackConnector::descinit(from, m, count, grid.sample_block, block, 0, 0, grid.slabs, slab_ld, info);
             check(info, "row descriptor");
-            ScalapackConnector::descinit(to, m, count, block, block, 0, 0, grid.cyclic, tile_ld, info);
+            ScalapackConnector::descinit(to, m, count, block, block, 0, owner, grid.cyclic, tile_ld, info);
             check(info, "block descriptor");
             if (to_device)
             {
                 Cpxgemr2d(m, count, slab, 1, 1, from, buffer.data(), 1, 1, to, grid.cyclic);
-                if (length) upload(tile, buffer.data(), length);
+                upload(tile, buffer.data(), length);
             }
             else
             {
-                if (length) download(buffer.data(), tile, length);
+                download(buffer.data(), tile, length);
                 Cpxgemr2d(m, count, buffer.data(), 1, 1, to, slab, 1, 1, from, grid.cyclic);
             }
+            offset = next;
+            first += count;
         }
     }
 
@@ -214,8 +233,9 @@ struct Matrix
     void transform(F operation) const
     {
         if (!elements) return;
+        const int block = std::min(grid.block, cols);
         Row panel(size_t(rows) * block);
-        for (int j = 0; j < cols; j += block)
+        for (int j = 0; j < cols;)
         {
             const int width = std::min(block, cols - j);
             const size_t offset = size_t(j) * rows;
@@ -223,6 +243,7 @@ struct Matrix
             download(panel.data(), ptr() + offset, length);
             operation(panel.data(), j, width);
             upload(ptr() + offset, panel.data(), length);
+            j += width;
         }
     }
 };

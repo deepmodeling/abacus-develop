@@ -12,14 +12,15 @@ namespace rirs
 namespace distributed
 {
 inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                          int rank, int size, const Row* adjoint)
+                          const ProcessGrid& shape, const Row* adjoint)
 {
     const int p = g.aux.back();
-    const int nc = size / 2;
-    const int rows = local_count(p, rank / nc, 2);
-    const int cols = local_count(p, rank % nc, nc);
+    const int rank = shape.rank;
+    const int size = shape.size;
+    const int rows = local_count(p, shape.ir, shape.nr, shape.block);
+    const int cols = local_count(p, shape.ic, shape.nc, shape.block);
     const Points& dirs = pack.waves.vectors;
-    const int nf = 3*centers.size();
+    const int nf = dimension(3*centers.size());
     const int stride = pack.stride();
     TranslationGrid grid;
     const bool translated = !std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid) && grid.cells >= size;
@@ -28,7 +29,7 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     // can skip empty tiles without dropping a collective.
     if (!translated && (!rows || !cols))
     {
-        const size_t entries = adjoint ? nf + (pack.strain ? 9 : 0) : 0;
+        const size_t entries = adjoint ? size_t(nf) + (pack.strain ? 9 : 0) : 0;
         return Row(entries);
     }
     const double begin = grid_seconds();
@@ -44,7 +45,7 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     if (translated)
     {
         FourierModes modes(g, centers, grid, pack.waves.indices, rank, size, describe);
-        Row result = project_modes(g, grid, modes, library, h, rank, size, stride, adjoint, pack);
+        Row result = project_modes(g, grid, modes, library, h, shape, stride, adjoint, pack);
         check(cublasDestroy(h), "Fourier handle");
         dlclose(library);
         return result;
@@ -55,11 +56,11 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     {
         Row descriptors;
         const int count = axis ? cols : rows;
-        const int process = axis ? rank % nc : rank / nc;
-        const int processes = axis ? nc : 2;
+        const int process = axis ? shape.ic : shape.ir;
+        const int processes = axis ? shape.nc : shape.nr;
         for (int i = 0; i < count; ++i)
         {
-            const int id = global_index(i, process, processes);
+            const int id = shape.global(i, process, processes);
             const int a = std::upper_bound(g.aux.begin(), g.aux.end(), id) - g.aux.begin() - 1;
             describe(descriptors, centers[a], a, id - g.aux[a]);
         }
@@ -83,7 +84,7 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     {
         back.reserve(size_t(2) * chunk * rows);
         metric.load(*adjoint);
-        result.resize(nf+(pack.strain ? 9 : 0));
+        result.resize(size_t(nf) + (pack.strain ? 9 : 0));
         gradient.load(result);
     }
     else metric.reserve(size_t(rows) * cols);

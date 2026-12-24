@@ -8,6 +8,37 @@ namespace
 using rirs::Row;
 using namespace rirs::distributed;
 
+// Exercise the original two-column primal/adjoint derivative on the common operators.
+Row solve_pair(Grid& grid, const Row& gram, const Row& rhs, int columns)
+{
+    Matrix a(grid, 2, 2);
+    Matrix b(grid, 2, columns);
+    Row local(a.elements);
+    for (int j = 0; j < a.cols; ++j)
+        for (int i = 0; i < a.rows; ++i) local[i + j * a.rows] = gram[a.row(i) + 2 * a.col(j)];
+    const Row scales = diagonals(a, local);
+    square_gram(a, local, &scales);
+    factor(a, "pair factorization");
+    Row values(b.elements);
+    for (int j = 0; j < b.cols; ++j)
+        for (int i = 0; i < b.rows; ++i) values[i + j * b.rows] = rhs[b.row(i) + 2 * b.col(j)];
+    b.load(values);
+    solve(a, b, scales);
+    b.save(values);
+    Row solution(rhs.size());
+    for (int j = 0; j < b.cols; ++j)
+        for (int i = 0; i < b.rows; ++i) solution[b.row(i) + 2 * b.col(j)] = values[i + j * b.rows];
+    const int length = solution.size();
+    Parallel_Reduce::reduce_all(solution.data(), length);
+    return solution;
+}
+
+double loss(Grid& grid, double t)
+{
+    const Row z = solve_pair(grid, {1,t,t,2}, {2,3}, 1);
+    return 4*z[0]+z[1];
+}
+
 double amplitude(int i)
 {
     return (1. + (i % 13)) / 13.;
@@ -49,14 +80,26 @@ void check_whitening(Grid& grid, int n)
     check(!(error < 1e-12), "packed whitening");
 }
 
-void verify(int rank, int size, int m, int p)
+void verify(int rank, int size, int m, int p, bool mp)
 {
-    Grid grid(rank, size);
+    const ProcessGrid shape(rank, size, m, p);
+    Grid grid(shape, mp);
     const int repeats = 1;
     const int n = repeats * m;
-    EXPECT_TRUE(supports_grid(n,p,size));
     check_whitening(grid, p);
-    const std::vector<int> rows = sampling_rows(n, rank, size);
+    if (m == 67)
+    {
+        const Row scaled = solve_pair(grid, {4,0,0,0.01}, {16,0.1}, 1);
+        EXPECT_NEAR(scaled[0]*(1+lambda), 1., 1e-10);
+        EXPECT_NEAR(scaled[1]*(1+lambda), 1000., 1e-10);
+        const double t = .5;
+        const double step = 1e-5;
+        const Row zu = solve_pair(grid, {1,t,t,2}, {2,3,4,1}, 2);
+        const double derivative = -2*t*(zu[2]*zu[1]+zu[3]*zu[0]);
+        const double difference = (loss(grid,t+step)-loss(grid,t-step))/(2*step);
+        EXPECT_NEAR(difference, derivative, 1e-7);
+    }
+    const std::vector<int> rows = grid.sampling_rows(n);
     const size_t ld = rows.size();
     if (!ld)
     {
@@ -118,15 +161,15 @@ void verify(int rank, int size, int m, int p)
             error = std::max(error, std::abs(xd[i + ld * (m + q)] - value));
         }
     }
-    const int nr = local_count(p, grid.ir, grid.nr);
-    const int nc = local_count(p, grid.ic, grid.nc);
+    const int nr = local_count(p, grid.ir, grid.nr, grid.block);
+    const int nc = local_count(p, grid.ic, grid.nc, grid.block);
     EXPECT_EQ(dv.size(), size_t(nr) * nc);
     for (int j = 0; j < nc; ++j)
     {
-        const double b = amplitude(global_index(j, grid.ic, grid.nc));
+        const double b = amplitude(grid.global(j, grid.ic, grid.nc));
         for (int i = 0; i < nr; ++i)
         {
-            const double a = amplitude(global_index(i, grid.ir, grid.nr));
+            const double a = amplitude(grid.global(i, grid.ir, grid.nr));
             const double value = -a * b * factor * factor * sn * repeats * repeats;
             error = std::max(error, std::abs(dv[i + size_t(j) * nr] - value));
         }
@@ -148,6 +191,10 @@ TEST(DistributedFit, WhiteningAndAdjointWithPartialPanels)
     ASSERT_GT(devices, 0);
     const int device = rank % devices;
     check(cudaSetDevice(device), "GPU assignment");
-    verify(rank, size, 67, 53);
-    verify(rank, size, 2059, 2051);
+    const bool mp = size > 1;
+    verify(rank, size, 67, 53, mp);
+    verify(rank, size, 2059, 2051, mp);
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+    if (size == 1) verify(rank, size, 67, 53, true);
+#endif
 }

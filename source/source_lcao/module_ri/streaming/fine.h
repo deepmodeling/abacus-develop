@@ -142,8 +142,7 @@ inline void partition_force(int nat,int a,const Points& neighbors,const std::vec
 
 template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
-              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,const GridPass* pass,
-              bool row_shard)
+              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,const GridPass* pass)
 {
     Samples* samples_gpu=pass?&pass->cache:nullptr;
     const size_t resident=pass?pass->resident_bytes:0;
@@ -226,11 +225,11 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const GridPlan& plan=grid_plan();
     const int nr=plan.nr;
     const int na=plan.na;
-    const int ordinary_limit=n>10000 || (row_shard && p>10000)?4096:16384;
+    const int ordinary_limit=n>10000 || (!bloch_samples && p>10000)?4096:16384;
     // The force kernel needs one writable copy of both sample arrays.
-    int limit=bloch_samples?std::min(ordinary_limit,std::max(1,33554432/(m+p))):ordinary_limit;
+    int limit=bloch_samples?std::min(ordinary_limit,std::max(1,int(33554432/(size_t(m)+p)))):ordinary_limit;
     TranslationGrid folded;
-    const bool translate=row_shard && local && translation_sites(g,folded);
+    const bool translate=!bloch_samples && local && translation_sites(g,folded);
     std::vector<RadialShells> quadrature;
     for (const std::string& element : g.species)
     {
@@ -242,7 +241,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     size_t retained=0;
     size_t direct=0;
     size_t translated=0;
-    if (row_shard)
+    if (!bloch_samples)
     {
         Dl_info loaded{};
         if (!dladdr(reinterpret_cast<void*>(work.batch), &loaded))
@@ -262,7 +261,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         translation_grid(g,basis,aux,offsets,counts,tables,folded);
     }
     dt.load(tables);
-    if(forces && row_shard && (!translate || !folded.aux.defects.empty()))
+    if(forces && !bloch_samples && (!translate || !folded.aux.defects.empty()))
     {
         const size_t pack_size=local ? size_t(n)*m : 0;
         limit=sampling_tile_points(pack_size,m+p+2*n+5,2048);
@@ -270,8 +269,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     const int centers=bloch_samples?int(cache->size()):nat;
     size_t block=0;
-    const int first=bloch_samples || row_shard?0:rank;
-    const int step=bloch_samples || row_shard?1:size;
+    const int first=0;
+    const int step=1;
     for(int a=first;a<centers;a+=step)
     {
         Point center;
@@ -485,7 +484,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     if(!resident && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
-    if (row_shard && std::getenv("RIRS_PROFILE"))
+    if (!bloch_samples && std::getenv("RIRS_PROFILE"))
         std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,direct,translated);
     if(local) std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
     if(local) std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",

@@ -29,10 +29,8 @@ inline bool use_gamma(const K_Vectors& kv,bool real)
     const CellIndex period=exchange_period(kv);
     const Point& first=kv.kvec_d.front();
     const bool gamma=gamma_real(period,first,real);
-    const char* setting=std::getenv("RIRS_DISTRIBUTED");
-    const bool distributed=fit_policy(setting)==FitPolicy::distributed;
-    if (!gamma && (distributed || std::getenv("RIRS_MIX_OPERATOR")))
-        throw std::invalid_argument("distributed fitting and operator mixing require real Gamma RI-RS");
+    if (!gamma && std::getenv("RIRS_MIX_OPERATOR"))
+        throw std::invalid_argument("operator mixing requires real Gamma RI-RS");
     return gamma;
 }
 

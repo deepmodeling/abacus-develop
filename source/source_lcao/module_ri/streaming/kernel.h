@@ -2,11 +2,8 @@
 #define ABACUS_RIRS_KERNEL_H
 #include "fine.h"
 #include "fourier.h"
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 #include "distributed_linalg.h"
-#endif
 #include "support.h"
-#include "fit_policy.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/parallel_device.h"
 #include <functional>
@@ -43,8 +40,12 @@ struct Kernel
     std::shared_ptr<ExchangeHistory> exchange_history;
     bool extrapolated=false;
     bool confirm=false;
-    // Every rank must enter distributed solves, even if it owns no samples.
-    bool blocked=false;
+    // Recreate the same immutable distribution after releasing GPU workspaces.
+    distributed::ProcessGrid grid() const
+    {
+        const int n=dimension(points.size());
+        return distributed::ProcessGrid(rank,ranks,n,metric_width);
+    }
     std::vector<int> rows;
     Kernel(bool strain_in,const UnitCell& lattice) : strain(strain_in), cell(&lattice) {}
 
@@ -60,7 +61,6 @@ struct Kernel
     bool differentiated=false;
     int rank=0;
     int ranks=1;
-    bool shared_fit=false;
     int metric_width=0;
 };
 
@@ -86,105 +86,48 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     const double start=barrier(comm);
     const Geometry g(cell,cv,basis);
     const int m=g.ao.back();
-    const int n=alpha*m;
+    const int n=dimension(size_t(alpha)*m);
     const int p=g.aux.back();
-    const char* setting=std::getenv("RIRS_DISTRIBUTED");
-    const FitPolicy policy=fit_policy(setting);
-    bool supported=false;
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-    supported=distributed::supports_grid(n,p,size);
-#endif
-    Row free_bytes(size);
-    if (policy==FitPolicy::automatic && supported)
-    {
-        size_t available=0;
-        size_t total=0;
-        if (cudaMemGetInfo(&available,&total)!=cudaSuccess)
-            throw std::runtime_error("RI-RS cannot query available device memory");
-        free_bytes[rank]=available;
-        Parallel_Common::reduce_data(free_bytes.data(),size,comm);
-    }
-    const double minimum=*std::min_element(free_bytes.begin(),free_bytes.end());
-    k.blocked=distributed_fit(policy,supported,n,p,minimum);
-    const bool blocked=k.blocked;
-    k.rows.clear();
+    const distributed::ProcessGrid shape(rank,size,n,p);
+    size_t available=0;
+    size_t total=0;
+    if (cudaMemGetInfo(&available,&total)!=cudaSuccess)
+        throw std::runtime_error("RI-RS cannot query available device memory");
     k.points=k.reference.sample(g,basis,alpha,lp,cutoff,rank,size,comm);
     k.radial.sphere.reference=k.reference.lattice;
     k.radial.sphere.radius=reciprocal_cutoff(cv.raw_basis(false),k.radial.omega);
     if (!rank)
-    {
-        const char* path=blocked ? "distributed" : "replicated";
-        std::printf("RIRS_GAMMA,%s,n=%d,p=%d,ranks=%d,free=%.0f,omega=%.12g,Gmax=%.12g\n",
-                    path,n,p,size,minimum,k.radial.omega,k.radial.sphere.radius);
-    }
-    if (!blocked) k.x.resize(size_t(n)*m);
-    for (int a=rank;!blocked && a<nat;a+=size)
-    {
-        const int first=alpha*g.ao[a];
-        const int count=alpha*g.width(a);
-        const Points samples(k.points.begin()+first,k.points.begin()+first+count);
-        const Row values=g.samples(samples,cutoff,basis);
-        for (int j=0;j<m;++j)
-            std::copy_n(values.data()+count*j,count,k.x.data()+size_t(n)*j+first);
-    }
-    if (!blocked) Parallel_Common::reduce_data(k.x.data(),k.x.size(),comm);
-
+        std::printf("RIRS_GAMMA,n=%d,p=%d,grid=%dx%d,block=%d,free=%zu,omega=%.12g,Gmax=%.12g\n",
+                    n,p,shape.nr,shape.nc,shape.block,available,k.radial.omega,k.radial.sphere.radius);
     k.comm=comm;
     k.rank=rank;
     k.ranks=size;
     k.ao=g.ao;
-    k.shared_fit=!blocked && std::getenv("RIRS_SHARED_FIT");
-    k.metric_width=g.aux.back();
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-    if (blocked)
+    k.metric_width=p;
+    k.rows=shape.sampling_rows(n);
     {
-        k.rows=distributed::sampling_rows(n,rank,size);
         const int local=k.rows.size();
         k.x.resize(size_t(local)*m);
         #pragma omp parallel for schedule(dynamic)
-        for (int start=0; start<local; start+=distributed::sample_block)
+        for (size_t start=0; start<size_t(local); start+=shape.sample_block)
         {
-            const int width=std::min(distributed::sample_block,local-start);
+            const int width=std::min<size_t>(shape.sample_block,local-start);
             const int offset=k.rows[start];
             const Points batch(k.points.begin()+offset,k.points.begin()+offset+width);
             const Row values=g.samples(batch,cutoff,basis);
             for (int j=0;j<m;++j)
                 std::copy_n(values.data()+size_t(j)*width,width,k.x.data()+size_t(j)*local+start);
         }
-        Row v=distributed_fourier(cv,cell,rank,size,nullptr,false,k.radial);
-        distributed::Grid grid(rank,size);
+        distributed::Grid grid(shape);
+        Row v=distributed_fourier(cv,cell,shape,nullptr,false,k.radial);
         distributed::Matrix metric(grid,k.metric_width,k.metric_width);
         metric.load(v);
         Row().swap(v);
         distributed::whiten(metric,k.kernel);
         std::printf("BLOCK_GRID,%d,%d,%d,%d,%d,%zu\n",rank,n,m,k.metric_width,local,metric.elements);
     }
-    else
-#endif
-    {
-        Row v=fourier(cv,cell,rank,size,nullptr,false,k.radial);
-        if (k.shared_fit)
-            Parallel_Common::reduce_data_to_root(v.data(),v.size(),comm,0);
-        else Parallel_Common::reduce_data(v.data(),v.size(),comm);
-        if (!k.shared_fit || !rank)
-        {
-            Row ev;
-            k.kernel=metric_eigenvectors(std::move(v),p,ev);
-            for (int j=0;j<p;++j)
-            {
-                if (!std::isfinite(ev[j]) || ev[j]<=0) throw std::runtime_error("invalid Coulomb metric");
-                const double scale=std::sqrt(ev[j]);
-                for (int i=0;i<p;++i) k.kernel[i+size_t(p)*j]/=scale;
-            }
-        }
-    }
     std::vector<Row> points(nat);
-    k.integrate=[&cv,&basis,&k,g,n,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
-        if (!k.blocked)
-        {
-            fine_rhs<false>(basis,cv.raw_basis(true),g,a,n,rank,size,b,&points,back,forces,nullptr,false);
-            return;
-        }
+    k.integrate=[&cv,&basis,&k,g,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
         size_t available=0;
         size_t total=0;
         if (cudaMemGetInfo(&available,&total)!=cudaSuccess)
@@ -192,7 +135,7 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         const int batches=sample_batch_count(k.rows.size(),g.ao.back(),g.aux.back(),available);
         sample_in_batches(a,k.rows,b,batches,[&](const Row& input,const std::vector<int>& rows,Row& output) {
             const int local=rows.size();
-            fine_rhs<false>(basis,cv.raw_basis(true),g,input,local,rank,size,output,&points,back,forces,nullptr,true);
+            fine_rhs<false>(basis,cv.raw_basis(true),g,input,local,rank,size,output,&points,back,forces,nullptr);
         });
     };
     const double elapsed=barrier(comm)-start;

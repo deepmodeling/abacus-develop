@@ -39,11 +39,12 @@ TEST(FourierBlocks, DirectProjectionWithEmptyOwners)
     const double omega = .2;
     const double volume = 100.;
     const rirs::GammaProjector pack(waves, radial, volume, omega, true, true, basis);
-    const rirs::Row metric = rirs::distributed::fourier_blocks(g, centers, pack, rank, ranks, nullptr);
+    const rirs::distributed::ProcessGrid shape(rank, ranks, 1, 1);
+    const rirs::Row metric = rirs::distributed::fourier_blocks(g, centers, pack, shape, nullptr);
     const size_t expected = rank == 0 ? 1 : 0;
     ASSERT_EQ(metric.size(), expected);
     const rirs::Row adjoint(expected, 1.);
-    const rirs::Row response = rirs::distributed::fourier_blocks(g, centers, pack, rank, ranks, &adjoint);
+    const rirs::Row response = rirs::distributed::fourier_blocks(g, centers, pack, shape, &adjoint);
     ASSERT_EQ(response.size(), 12u);
     if (rank == 0)
     {

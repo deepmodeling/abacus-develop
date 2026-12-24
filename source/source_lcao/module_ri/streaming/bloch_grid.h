@@ -199,7 +199,7 @@ struct ImageGrid
                 }
                 if (!device.bytes && magnitude==0) continue;
                 const bool reverse=bar!=nullptr;
-                fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&pass,false);
+                fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&pass);
                 if (forces) continue;
                 for (size_t j=0; j<shifts.size(); ++j)
                 {

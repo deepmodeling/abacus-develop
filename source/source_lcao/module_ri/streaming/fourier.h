@@ -4,9 +4,7 @@
 #include "sample.h"
 #include "gamma_waves.h"
 #include <type_traits>
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 #include "fourier_blocks.h"
-#endif
 namespace rirs
 {
 struct RadialTable
@@ -31,9 +29,8 @@ struct RadialTable
     }
 };
 
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 template<class CV,class Cell>
-Row distributed_fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,
+Row distributed_fourier(CV& cv,const Cell& cell,const distributed::ProcessGrid& shape,const Row* adjoint,
                         bool strain,RadialTable& table)
 {
     Geometry g(cell,cv);
@@ -48,9 +45,8 @@ Row distributed_fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adj
         const Point center=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
         g.centers.push_back(center);
     }
-    return distributed::fourier_blocks(g,g.centers,pack,rank,size,adjoint);
+    return distributed::fourier_blocks(g,g.centers,pack,shape,adjoint);
 }
-#endif
 
 template<bool shifted, class CV,class Cell>
 Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain,
@@ -187,11 +183,5 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
     return V;
 }
 
-template<class CV,class Cell>
-Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain,RadialTable& table)
-{
-    const Point gamma;
-    return fourier_block<false>(cv,cell,rank,size,adjoint,strain,gamma,table);
-}
-}
+} // namespace rirs
 #endif

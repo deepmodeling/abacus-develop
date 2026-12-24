@@ -2,6 +2,7 @@
 #define RIRS_FOURIER_MODES_H
 
 #include "distributed_matrix.h"
+#include "matrix_collective.h"
 #include "translations.h"
 #include "grid_plan.h"
 #include "gamma_waves.h"
@@ -86,13 +87,14 @@ struct OrbitalRange
 };
 
 inline std::vector<std::vector<OrbitalRange>> orbital_ranges(const Geometry& g, const FourierModes& modes,
-                                                            int process, int processes)
+                                                            int process, int processes, const ProcessGrid& shape)
 {
     std::vector<std::vector<OrbitalRange>> result(g.type.size());
-    const int length = local_count(g.aux.back(), process, processes);
+    const int block = shape.block;
+    const int length = local_count(g.aux.back(), process, processes, block);
     for (int first = 0; first < length;)
     {
-        const int orbital = global_index(first, process, processes);
+        const int orbital = shape.global(first, process, processes);
         const int atom = std::upper_bound(g.aux.begin(), g.aux.end(), orbital) - g.aux.begin() - 1;
         const int count = std::min(g.aux[atom + 1] - orbital, block - first % block);
         result[atom].push_back({first, count, modes.offset[atom] + orbital - g.aux[atom]});
@@ -104,19 +106,18 @@ inline std::vector<std::vector<OrbitalRange>> orbital_ranges(const Geometry& g, 
 // Keep the derivatives in the compressed translation basis. Contract each
 // local metric block immediately, before accepting another shift panel.
 inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
-                          cublasHandle_t handle, Buffer& coefficients, int rank, int size, const Row* adjoint,
+                          cublasHandle_t handle, Buffer& coefficients, const ProcessGrid& shape, const Row* adjoint,
                           bool strain)
 {
-    const int nc = size / 2;
-    const int rows = local_count(g.aux.back(), rank / nc, 2);
-    const int cols = local_count(g.aux.back(), rank % nc, nc);
+    const int rows = local_count(g.aux.back(), shape.ir, shape.nr, shape.block);
+    const int cols = local_count(g.aux.back(), shape.ic, shape.nc, shape.block);
     const int nat = g.type.size();
     const int channels = modes.channels;
     const int pairs = channels * channels;
     const int width = 2 * modes.modes.size();
     const int plane = grid.nx * grid.ny;
-    const std::vector<std::vector<OrbitalRange>> left = orbital_ranges(g, modes, rank / nc, 2);
-    const std::vector<std::vector<OrbitalRange>> right = orbital_ranges(g, modes, rank % nc, nc);
+    const std::vector<std::vector<OrbitalRange>> left = orbital_ranges(g, modes, shape.ir, shape.nr, shape);
+    const std::vector<std::vector<OrbitalRange>> right = orbital_ranges(g, modes, shape.ic, shape.nc, shape);
     std::vector<int> shifts(size_t(nat) * nat);
     for (int a = 0; a < nat; ++a)
     {
@@ -124,13 +125,13 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
         {
             const int x = modes.cell[a];
             const int y = modes.cell[b];
-            shifts[a * nat + b] = periodic_index(x % grid.nx - y % grid.nx,
+            shifts[size_t(a)*nat + b] = periodic_index(x % grid.nx - y % grid.nx,
                 x / grid.nx % grid.ny - y / grid.nx % grid.ny, x / plane - y / plane, grid);
         }
     }
     if (adjoint && adjoint->size() != size_t(rows) * cols)
         throw std::invalid_argument("compressed Fourier adjoint shape");
-    Row result(adjoint ? 3 * nat : size_t(rows) * cols);
+    Row result(adjoint ? size_t(3) * nat : size_t(rows) * cols);
     Buffer phase;
     Buffer panel;
     phase.load(modes.phase);
@@ -155,30 +156,30 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                     for (int a=0; a<nat; ++a)
                         for (int b=0; b<nat; ++b)
                         {
-                            if (shifts[a*nat+b]!=first+shift) continue;
+                            if (shifts[size_t(a)*nat+b]!=first+shift) continue;
                             for (const OrbitalRange& u:left[a])
                                 for (const OrbitalRange& v:right[b])
                                     for (int j=0; j<v.count; ++j)
                                     {
                                         const size_t pos = u.begin+size_t(v.begin+j)*rows;
                                         double* out = host.data()+size_t(shift)*pairs
-                                                      +u.channel+(v.channel+j)*channels;
+                                                      +u.channel+size_t(v.channel+j)*channels;
                                         for (int i=0; i<u.count; ++i) out[i] += (*adjoint)[pos+i];
                                     }
                         }
-                Parallel_Reduce::reduce_all(host.data(),count*pairs);
+                sum_blocks(host.data(),count*pairs);
                 upload(panel.data,host.data(),size_t(count)*pairs);
                 const double beta = first ? 1. : 0.;
                 check(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,pairs,width,count,&one,panel.data,
-                                  pairs,phase.data+first*width,width,&beta,coefficients.data,pairs),
+                                  pairs,phase.data + size_t(first)*width,width,&beta,coefficients.data,pairs),
                       "Fourier shift adjoint");
                 continue;
             }
             check(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, pairs, count, width, &one,
-                              coefficients.data + size_t(axis) * width * pairs, pairs, phase.data + first * width,
+                              coefficients.data + size_t(axis) * width * pairs, pairs, phase.data + size_t(first)*width,
                               width, &zero, panel.data, pairs), "Fourier translation");
             download(host.data(), panel.data, size_t(count) * pairs);
-            Parallel_Reduce::reduce_all(host.data(), count * pairs);
+            sum_blocks(host.data(), count * pairs);
             #pragma omp parallel for schedule(dynamic)
             for (int a = 0; a < nat; ++a)
             {
@@ -186,7 +187,7 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                 double sum = 0.;
                 for (int b = 0; b < nat; ++b)
                 {
-                    const int shift = shifts[a * nat + b] - first;
+                    const int shift = shifts[size_t(a)*nat + b] - first;
                     if (shift < 0 || shift >= count) continue;
                     for (const OrbitalRange& u : left[a])
                     {
@@ -196,7 +197,7 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                             {
                                 const size_t position = u.begin + size_t(v.begin + j) * rows;
                                 const double* values = host.data() + size_t(shift) * pairs
-                                                       + u.channel + (v.channel + j) * channels;
+                                                       + u.channel + size_t(v.channel+j)*channels;
                                 if (adjoint)
                                 {
                                     for (int i = 0; i < u.count; ++i) sum += (*adjoint)[position + i] * values[i];
@@ -206,7 +207,7 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                         }
                     }
                 }
-                if (adjoint) result[3 * a + axis] += 2 * sum;
+                if (adjoint) result[size_t(3) * a + axis] += 2 * sum;
             }
         }
     }
@@ -214,7 +215,7 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
 }
 
 inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
-                  void* library, cublasHandle_t handle, int rank, int size, int stride,
+                  void* library, cublasHandle_t handle, const ProcessGrid& shape, int stride,
                   const Row* adjoint, const GammaProjector& pack)
 {
     using Mode = void(*)(cublasHandle_t, int, int, int, const double*, const double*, double*, double*,
@@ -223,7 +224,7 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
     if (!project) throw std::runtime_error(dlerror());
     const int channels = modes.channels;
     const size_t pairs = size_t(channels) * channels;
-    const size_t pitch = 2 * modes.modes.size() * pairs;
+    const size_t pitch = checked_product(2 * modes.modes.size(), pairs);
     const int chunk = 2048;
     Buffer chi;
     Buffer quadrature;
@@ -235,7 +236,8 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
     quadrature.reserve(size_t(2) * channels * chunk);
     if (adjoint) derivative.reserve(size_t(2) * channels * chunk);
     orbitals.load(modes.orbitals);
-    coefficients.reserve((adjoint ? 3 : 1) * pitch);
+    const size_t entries = checked_product(adjoint ? 3 : 1, pitch);
+    coefficients.reserve(entries);
     Row packet;
     const double start = grid_seconds();
     for (size_t q = 0; q < modes.modes.size(); ++q)
@@ -255,7 +257,7 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
     }
     check(cudaDeviceSynchronize(), "Fourier projection");
     const double projected = grid_seconds();
-    Row result = assemble_modes(g,grid,modes,handle,coefficients,rank,size,adjoint,pack.strain);
+    Row result = assemble_modes(g,grid,modes,handle,coefficients,shape,adjoint,pack.strain);
     if (pack.strain)
     {
         using Strain = void(*)(cublasHandle_t,int,int,int,const double*,const double*,double*,double*,
@@ -283,7 +285,7 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
         download(result.data()+nf,stress.data,9);
     }
     std::printf("FOURIER_MODES,%d,%d,%d,%d,%d,%d,%zu,%.9g,%.9g\n",
-                rank, int(adjoint != nullptr), grid.nx, grid.ny, grid.nz, channels, modes.modes.size(),
+                shape.rank, int(adjoint != nullptr), grid.nx, grid.ny, grid.nz, channels, modes.modes.size(),
                 projected - start, grid_seconds() - projected);
     return result;
 }

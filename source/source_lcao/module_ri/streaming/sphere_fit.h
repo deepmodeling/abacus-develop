@@ -29,33 +29,6 @@ class SphereFit
     }
     ~SphereFit() { cusolverDnDestroy(handle); }
 
-    // All columns in the density-dependent fit use the same full index set.
-    // Scale the RHS in place to avoid a second n by p copy on the owning rank.
-    Row solve_full(const Row& gram,Row y,int n,int p,double lambda)
-    {
-        Row scale(n);
-        for(int i=0;i<n;++i) scale[i]=1/std::max(1e-15,gram[size_t(i)*(n+1)]);
-        {
-            Row mat(size_t(n)*n);
-            #pragma omp parallel for
-            for(int j=0;j<n;++j)
-            {
-                const size_t column=size_t(n)*j;
-                for(int i=0;i<=j;++i)
-                {
-                    const double g=gram[i+column];
-                    mat[i+column]=g*g*scale[i]*scale[j];
-                }
-                mat[j+column]+=lambda;
-            }
-            a.load(mat);
-        }
-        rescale(y,scale,n,p);
-        solve_device(y,n,p);
-        rescale(y,scale,n,p);
-        return y;
-    }
-
     Row solve_transfer(Row mat,Row rhs,const Row& scale,int n,int p,double lambda)
     {
         for(int j=0;j<n;++j)

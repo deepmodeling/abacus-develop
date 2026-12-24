@@ -23,14 +23,11 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     const size_t nf = size_t(3) * cell.nat;
     const double spin_factor = k.densities.size() == 1 ? -2. : -1.;
     Row sum(nf + (k.strain ? 9 : 0));
-    const bool blocked=k.blocked;
-    const int local=blocked ? int(k.rows.size()) : n;
-    const int first=blocked ? 0 : k.rank;
-    const int stride=blocked ? 1 : k.ranks;
+    const int local=k.rows.size();
     std::vector<int> positions(n,-1);
     for (int i=0;i<local;++i)
     {
-        const int row=blocked ? k.rows[i] : i;
+        const int row=k.rows[i];
         positions[row]=i;
     }
     for (const Row& d : k.densities)
@@ -43,7 +40,7 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
         Row rhs;
         k.integrate(bars.xd,rhs,true,&forces);
         Row().swap(bars.xd);
-        for (int a = first; a < cell.nat; a += stride)
+        for (int a = 0; a < cell.nat; ++a)
         {
             const Point center = cell.lat0 * cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
             for (size_t j = 0; j < g.images.size(); ++j)
@@ -65,25 +62,12 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
             }
         }
         Row().swap(bars.x);
-        if (k.shared_fit)
-        {
-            bars.v.resize(size_t(k.metric_width)*k.metric_width);
-            Parallel_Common::bcast_data(bars.v.data(),bars.v.size(),k.comm);
-        }
-        // The real-space accumulators contain forces. The reciprocal
-        // contraction returns energy derivatives, hence the minus sign.
-        Row dv;
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-        if (blocked)
-        {
-            bars.v.resize(bars.metric.capacity);
-            distributed::download(bars.v.data(),bars.metric.data,bars.v.size());
-            bars.metric.clear();
-            dv=distributed_fourier(cv,cell,k.rank,k.ranks,&bars.v,k.strain,k.radial);
-        }
-        else
-#endif
-        dv = fourier(cv,cell,k.rank,k.ranks,&bars.v,k.strain,k.radial);
+        // Reciprocal derivatives enter with the opposite sign to the real-space forces.
+        Row metric(bars.metric.capacity);
+        distributed::download(metric.data(),bars.metric.data,metric.size());
+        bars.metric.clear();
+        const distributed::ProcessGrid shape=k.grid();
+        const Row dv=distributed_fourier(cv,cell,shape,&metric,k.strain,k.radial);
         for (size_t i = 0; i < sum.size(); ++i)
             sum[i] += spin_factor * (forces[i] - dv[i]);
     }

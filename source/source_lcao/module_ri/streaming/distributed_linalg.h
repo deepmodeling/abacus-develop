@@ -19,7 +19,8 @@ struct Workspace
 
     void allocate()
     {
-        device.reserve((wd + 7) / 8);
+        const size_t doubles = wd / sizeof(double) + (wd % sizeof(double) != 0);
+        device.reserve(doubles);
         host.resize(wh);
     }
 
@@ -49,12 +50,20 @@ inline void product(Matrix& c, const Matrix& a, const Matrix& b,
     {
         throw std::invalid_argument("RI-RS distributed GEMM shape");
     }
+    if (c.grid.blas)
+    {
+        check(cublasDgemm(c.grid.blas, ta, tb, m, n, k, &alpha, a.ptr(), a.m,
+                          b.ptr(), b.m, &beta, c.ptr(), m), "local GEMM");
+        return;
+    }
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
     Workspace w;
     cublasMpHandle_t h = c.grid.handles.cublasmp_handle;
     // The transpose workspace grows with the output dimension of the
     // transposed operand. Split that dimension, retaining the complete dot.
     const bool by_row = ta != CUBLAS_OP_N;
     const int outer = by_row ? m : n;
+    const int stripe = c.grid.stripe(outer);
     const std::function<void(int, int)> query = [&](int first, int width) {
         const int i = by_row ? first + 1 : 1;
         const int j = by_row ? 1 : first + 1;
@@ -72,15 +81,14 @@ inline void product(Matrix& c, const Matrix& a, const Matrix& b,
         size_t total;
         check(cudaMemGetInfo(&available, &total), "GEMM memory");
         const size_t reserve = size_t(512) << 20;
-        if (std::getenv("RIRS_STRIPE_SOLVE")) width = std::min(width, stripe);
-        while (width > stripe && (available < w.wd + reserve || w.wd > (size_t(4) << 30)))
+        while (width > stripe && (available < reserve || available - reserve < w.wd || w.wd > (size_t(4) << 30)))
         {
-            width = std::max(stripe, width / (2 * stripe) * stripe);
+            width = std::max(stripe, width / 2 / stripe * stripe);
             query(0, width);
         }
         Parallel_Reduce::reduce_min(width);
     }
-    for (int first = 0; first < outer; first += width)
+    for (int first = 0; first < outer;)
     {
         const int extent = std::min(width, outer - first);
         const int i = by_row ? first + 1 : 1;
@@ -94,12 +102,27 @@ inline void product(Matrix& c, const Matrix& a, const Matrix& b,
                            &beta, c.ptr(), i, j, c.blas, CUBLAS_COMPUTE_64F,
                            w.device.data, w.wd, w.host.data(), w.wh), "GEMM");
         c.grid.sync();
+        first += extent;
     }
+#endif
 }
 
 inline void factor(Matrix& a, const char* operation)
 {
     Workspace w;
+    if (a.grid.solver)
+    {
+        int length = 0;
+        check(cusolverDnDpotrf_bufferSize(a.grid.solver, CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), a.m,
+                                         &length), "local POTRF size");
+        if (length < 0) throw std::overflow_error("RI-RS invalid cuSOLVER workspace");
+        w.device.reserve(length);
+        check(cusolverDnDpotrf(a.grid.solver, CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), a.m,
+                               w.device.data, length, w.status()), "local POTRF");
+        w.verify(a.grid, operation);
+        return;
+    }
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
     cusolverMpHandle_t h = a.grid.handles.cusolvermp_handle;
     check(cusolverMpPotrf_bufferSize(h, CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), 1, 1, a.solver,
                                      CUDA_R_64F, &w.wd, &w.wh), "POTRF size");
@@ -107,6 +130,7 @@ inline void factor(Matrix& a, const char* operation)
     check(cusolverMpPotrf(h, CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), 1, 1, a.solver,
                           CUDA_R_64F, w.device.data, w.wd, w.host.data(), w.wh, w.status()), "POTRF");
     w.verify(a.grid, operation);
+#endif
 }
 
 // Row ownership is cyclic, so every local column of the upper triangular
@@ -115,7 +139,7 @@ inline size_t upper_elements(const Matrix& v)
 {
     size_t result = 0;
     for (int j = 0; j < v.cols; ++j)
-        result += local_count(v.col(j) + 1, v.grid.ir, v.grid.nr);
+        result += local_count(v.col(j) + 1, v.grid.ir, v.grid.nr, v.grid.block);
     return result;
 }
 
@@ -123,20 +147,22 @@ inline void load_whitening(Matrix& t, const Row& packed)
 {
     if (packed.size() != upper_elements(t)) throw std::invalid_argument("whitening shape");
     if (!t.elements) return;
+    const int block = std::min(t.grid.block, t.cols);
     Row buffer(size_t(t.rows) * block);
     size_t pos = 0;
-    for (int first = 0; first < t.cols; first += block)
+    for (int first = 0; first < t.cols;)
     {
         const int count = std::min(block, t.cols - first);
         for (int j = 0; j < count; ++j)
         {
-            const int height = local_count(t.col(first + j) + 1, t.grid.ir, t.grid.nr);
+            const int height = local_count(t.col(first + j) + 1, t.grid.ir, t.grid.nr, t.grid.block);
             double* dst = buffer.data() + size_t(j) * t.rows;
             if (height) std::copy_n(packed.data() + pos, height, dst);
             std::fill(dst + height, dst + t.rows, 0.);
             pos += height;
         }
         upload(t.ptr() + size_t(first) * t.rows, buffer.data(), size_t(count) * t.rows);
+        first += count;
     }
 }
 
@@ -147,37 +173,48 @@ inline void whiten(Matrix& v, Row& local)
 {
     factor(v, "V is not positive definite");
     const double alpha = 1.;
-    cublasMpHandle_t h = v.grid.handles.cublasmp_handle;
+    const int block = v.grid.block;
+    const int stripe = v.grid.stripe(v.n);
     Workspace w;
+    size_t available;
+    size_t total;
+    check(cudaMemGetInfo(&available, &total), "TRSM available memory");
+    int width = v.n;
+    const size_t reserve = size_t(512) << 20;
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+    cublasMpHandle_t h = v.grid.handles.cublasmp_handle;
     const std::function<void(const Matrix&, int)> query = [&](const Matrix& rhs, int columns) {
         check(cublasMpTrsm_bufferSize(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
                                       CUBLAS_DIAG_NON_UNIT, v.m, columns, &alpha, v.ptr(), 1, 1, v.blas,
                                       rhs.ptr(), 1, 1, rhs.blas, CUBLAS_COMPUTE_64F, &w.wd, &w.wh),
               "metric TRSM size");
     };
-    query(v, v.n);
-    size_t available;
-    size_t total;
-    check(cudaMemGetInfo(&available, &total), "TRSM available memory");
-    const size_t reserved = w.wd + (size_t(512) << 20);
-    const size_t budget = available > reserved ? available - reserved : 0;
-    const size_t panel_bytes = size_t(v.rows) * (stripe / v.grid.nc) * sizeof(double);
-    int width = v.n;
-    if (budget < v.elements * sizeof(double)) width = int(budget / panel_bytes) * stripe;
-    if (std::getenv("RIRS_STRIPE_SOLVE")) width = std::min(width, stripe);
-    Parallel_Reduce::reduce_min(width);
-    if (width <= 0) throw std::bad_alloc();
+#endif
+    for (;;)
+    {
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+        if (!v.grid.blas) query(v, width);
+#endif
+        const int columns = local_count(width, v.grid.ic, v.grid.nc, block);
+        const size_t elements = size_t(std::max(1, v.rows)) * std::max(1, columns);
+        const size_t budget = available > reserve ? available - reserve : 0;
+        int fits = w.wd <= budget && elements <= (budget - w.wd) / sizeof(double);
+        if (v.grid.size > 1) Parallel_Reduce::reduce_min(fits);
+        if (fits) break;
+        if (width <= stripe) throw std::runtime_error("RI-RS metric TRSM panel exceeds available GPU memory");
+        width = std::max(stripe, width / 2 / stripe * stripe);
+    }
     Matrix t(v.grid, v.m, width);
     local.resize(upper_elements(v));
     size_t pos = 0;
     Row buffer(size_t(v.rows) * block);
     std::printf("V_CHOLESKY,%d,%zu,%zu,%zu,%d,%d,%zu\n",
                 v.m, v.elements, w.wd, w.wh, v.grid.rank, width, available);
-    for (int first = 0; first < v.n; first += width)
+    for (int first = 0; first < v.n;)
     {
         const int count = std::min(width, v.n - first);
-        const int cols = local_count(count, v.grid.ic, v.grid.nc);
-        for (int offset = 0; t.rows && offset < cols; offset += block)
+        const int cols = local_count(count, v.grid.ic, v.grid.nc, block);
+        for (int offset = 0; t.rows && offset < cols;)
         {
             const int length = std::min(block, cols - offset);
             std::fill_n(buffer.data(), size_t(length) * t.rows, 0.);
@@ -191,25 +228,38 @@ inline void whiten(Matrix& v, Row& local)
                 }
             }
             upload(t.ptr() + size_t(offset) * t.rows, buffer.data(), size_t(length) * t.rows);
+            offset += length;
         }
-        query(t, count);
-        w.allocate();
-        check(cublasMpTrsm(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
-                           CUBLAS_DIAG_NON_UNIT, v.m, count, &alpha, v.ptr(), 1, 1, v.blas,
-                           t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, w.device.data, w.wd,
-                           w.host.data(), w.wh), "metric TRSM");
-        v.grid.sync();
-        for (int offset = 0; t.rows && offset < cols; offset += block)
+        if (v.grid.blas)
+        {
+            check(cublasDtrsm(v.grid.blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
+                              CUBLAS_DIAG_NON_UNIT, v.m, count, &alpha, v.ptr(), v.m, t.ptr(), t.m), "local TRSM");
+        }
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+        else
+        {
+            query(t, count);
+            w.allocate();
+            check(cublasMpTrsm(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
+                               CUBLAS_DIAG_NON_UNIT, v.m, count, &alpha, v.ptr(), 1, 1, v.blas,
+                               t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, w.device.data, w.wd,
+                               w.host.data(), w.wh), "metric TRSM");
+            v.grid.sync();
+        }
+#endif
+        for (int offset = 0; t.rows && offset < cols;)
         {
             const int length = std::min(block, cols - offset);
             download(buffer.data(), t.ptr() + size_t(offset) * t.rows, size_t(length) * t.rows);
             for (int j = 0; j < length; ++j)
             {
-                const int height = local_count(first + t.col(offset + j) + 1, t.grid.ir, t.grid.nr);
+                const int height = local_count(first + t.col(offset + j) + 1, t.grid.ir, t.grid.nr, t.grid.block);
                 if (height) std::copy_n(buffer.data() + size_t(j) * t.rows, height, local.data() + pos);
                 pos += height;
             }
+            offset += length;
         }
+        first += count;
     }
     if (pos != local.size()) throw std::runtime_error("incomplete triangular factor");
 }
@@ -231,16 +281,25 @@ inline void rescale(Matrix& b, const Row& scale)
 inline void solve(const Matrix& a, Matrix& b, const Row& scale)
 {
     rescale(b, scale);
-    cusolverMpHandle_t h = a.grid.handles.cusolvermp_handle;
     Workspace w;
+    if (a.grid.solver)
+    {
+        check(cusolverDnDpotrs(a.grid.solver, CUBLAS_FILL_MODE_LOWER, a.m, b.n, a.ptr(), a.m,
+                               b.ptr(), b.m, w.status()), "local POTRS");
+        w.verify(a.grid, "RI-RS triangular solve");
+        rescale(b, scale);
+        return;
+    }
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+    cusolverMpHandle_t h = a.grid.handles.cusolvermp_handle;
     check(cusolverMpPotrs_bufferSize(h, CUBLAS_FILL_MODE_LOWER, a.m, b.n, a.ptr(), 1, 1, a.solver,
                                      b.ptr(), 1, 1, b.solver, CUDA_R_64F, &w.wd, &w.wh), "full POTRS size");
     const size_t full_bytes = w.wd;
-    const bool full = full_bytes <= (size_t(1) << 30) && !std::getenv("RIRS_STRIPE_SOLVE");
-    int width = full ? b.n : std::min(b.n, stripe);
+    const bool full = full_bytes <= (size_t(1) << 30);
+    int width = full ? b.n : b.grid.stripe(b.n);
     Parallel_Reduce::reduce_min(width);
     const double start = grid_seconds();
-    for (int j = 0; j < b.n; j += width)
+    for (int j = 0; j < b.n;)
     {
         const int nrhs = std::min(width, b.n - j);
         const int col = j + 1;
@@ -251,9 +310,11 @@ inline void solve(const Matrix& a, Matrix& b, const Row& scale)
                               b.ptr(), 1, col, b.solver, CUDA_R_64F, w.device.data, w.wd,
                               w.host.data(), w.wh, w.status()), "POTRS");
         w.verify(a.grid, "RI-RS triangular solve");
+        j += nrhs;
     }
     if (!a.grid.rank)
         std::printf("RI_POTRS,%d,%d,%d,%zu,%.9g\n", a.m, b.n, width, full_bytes, grid_seconds() - start);
+#endif
     rescale(b, scale);
 }
 }
