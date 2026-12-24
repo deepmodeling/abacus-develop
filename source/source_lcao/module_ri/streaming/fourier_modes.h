@@ -141,7 +141,7 @@ inline void project_pairs(cublasHandle_t handle, cublasOperation_t op, size_t pa
 // local metric block immediately, before accepting another shift panel.
 inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
                           cublasHandle_t handle, Buffer& coefficients, const ProcessGrid& shape, const Row* adjoint,
-                          bool strain)
+                          bool transpose, Buffer& panel)
 {
     const int rows = local_count(g.aux.back(), shape.ir, shape.nr, shape.block);
     const int cols = local_count(g.aux.back(), shape.ic, shape.nc, shape.block);
@@ -167,21 +167,21 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
         throw std::invalid_argument("compressed Fourier adjoint shape");
     Row result(adjoint ? size_t(3) * nat : size_t(rows) * cols);
     Buffer phase;
-    Buffer panel;
     phase.load(modes.phase);
     constexpr int tile = 4;
     panel.reserve(size_t(tile) * pairs);
     Row host(size_t(tile) * pairs);
-    for (int axis = 0; axis < (adjoint ? 3+int(strain) : 1); ++axis)
+    const int first_axis = transpose ? 3 : 0;
+    const int end_axis = transpose ? 4 : (adjoint ? 3 : 1);
+    for (int axis = first_axis; axis < end_axis; ++axis)
     {
         for (size_t offset = 0; offset < size_t(grid.cells); offset += tile)
         {
             const int first = static_cast<int>(offset);
             const int count = std::min(tile, grid.cells - first);
-            // Once the force is complete, transpose the shift projection
-            // into its old workspace. A rank contributes just its own 2D
-            // blocks before each mode owner processes its disjoint waves.
-            if (axis==3)
+            // Transpose the shift projection before processing the waves.
+            // Each rank contributes only its local 2D blocks.
+            if (transpose)
             {
                 std::fill_n(host.data(),size_t(count)*pairs,0.);
                 #pragma omp parallel for schedule(dynamic)
@@ -272,10 +272,31 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
     coefficients.reserve(entries);
     Row packet;
     const double start = grid_seconds();
+    using Strain = void(*)(cublasHandle_t,int,int,int,const double*,const double*,double*,double*,
+                           double*,const double*,double*);
+    Strain contract = nullptr;
+    Buffer panel;
+    Buffer stress;
+    if (adjoint && pack.strain)
+    {
+        contract = reinterpret_cast<Strain>(dlsym(library,"gamma_mode_strain"));
+        if (!contract) throw std::runtime_error(dlerror());
+        const Row zero(9);
+        stress.load(zero);
+        assemble_modes(g,grid,modes,handle,coefficients,shape,adjoint,true,panel);
+    }
     for (size_t q = 0; q < modes.modes.size(); ++q)
     {
         const std::vector<size_t>& indices = modes.waves[q];
         if (indices.empty()) throw std::invalid_argument("unoccupied Fourier mode");
+        // Preserve this mode's real/imaginary strain pair in the existing
+        // four-shift panel before the force projection overwrites axis 0.
+        double* mode = coefficients.data + 2 * q * pairs;
+        if (contract)
+        {
+            const size_t bytes = 2 * pairs * sizeof(double);
+            check(cudaMemcpy(panel.data,mode,bytes,cudaMemcpyDeviceToDevice),"strain mode");
+        }
         for (size_t first = 0; first < indices.size(); first += chunk)
         {
             const int count = std::min<size_t>(chunk, indices.size() - first);
@@ -283,35 +304,19 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
             #pragma omp parallel for
             for (int i = 0; i < count; ++i) pack(packet.data() + size_t(i) * stride, indices[first + i]);
             waves.load(packet);
+            const bool initial = first == 0;
             project(handle, channels, count, stride, waves.data, orbitals.data, chi.data, quadrature.data,
-                    derivative.data, coefficients.data + 2 * q * pairs, pitch, first == 0);
+                    derivative.data, mode, pitch, initial);
+            if (contract)
+                contract(handle,channels,count,stride,waves.data,orbitals.data,chi.data,quadrature.data,
+                         derivative.data,panel.data,stress.data);
         }
     }
     check(cudaDeviceSynchronize(), "Fourier projection");
     const double projected = grid_seconds();
-    Row result = assemble_modes(g,grid,modes,handle,coefficients,shape,adjoint,pack.strain);
-    if (adjoint && pack.strain)
+    Row result = assemble_modes(g,grid,modes,handle,coefficients,shape,adjoint,false,panel);
+    if (contract)
     {
-        using Strain = void(*)(cublasHandle_t,int,int,int,const double*,const double*,double*,double*,
-                               double*,const double*,double*);
-        Strain contract = reinterpret_cast<Strain>(dlsym(library,"gamma_mode_strain"));
-        if (!contract) throw std::runtime_error(dlerror());
-        Buffer stress;
-        stress.load(Row(9));
-        for (size_t q=0; q<modes.modes.size(); ++q)
-        {
-            const std::vector<size_t>& indices = modes.waves[q];
-            for (size_t first=0; first<indices.size(); first+=chunk)
-            {
-                const int count = std::min<size_t>(chunk,indices.size()-first);
-                packet.resize(size_t(count)*stride);
-                #pragma omp parallel for
-                for (int i=0; i<count; ++i) pack(packet.data()+size_t(i)*stride,indices[first+i]);
-                waves.load(packet);
-                contract(handle,channels,count,stride,waves.data,orbitals.data,chi.data,quadrature.data,
-                         derivative.data,coefficients.data+2*q*pairs,stress.data);
-            }
-        }
         const size_t nf = result.size();
         result.resize(nf+9);
         download(result.data()+nf,stress.data,9);
