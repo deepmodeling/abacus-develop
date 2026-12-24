@@ -18,19 +18,19 @@
 namespace
 {
 
-constexpr double wave_cutoff = 4.125; // Ry, with a cubic cell of side 2 pi bohr
-constexpr double charge_cutoff = 4 * wave_cutoff;
-constexpr double tolerance = 2.0e-12;
-constexpr int single_rank = 1;
-constexpr int one_owner = 1;
-constexpr int one_k = 1;
-constexpr int two_k = 2;
-constexpr int one_plane = 1;
-constexpr int even_nz = 12;
-constexpr int uneven_nz = 9;
-constexpr double v_mean = 0.7; // Potential components in Ry
-constexpr double v_cos = 0.6;
-constexpr double v_sin = 0.4;
+const double wave_cutoff = 4.125; // Ry, with a cubic cell of side 2 pi bohr
+const double charge_cutoff = 4 * wave_cutoff;
+const double tolerance = 2.0e-12;
+const int single_rank = 1;
+const int one_owner = 1;
+const int one_k = 1;
+const int two_k = 2;
+const int one_plane = 1;
+const int even_nz = 12;
+const int uneven_nz = 9;
+const double v_mean = 0.7; // Potential components in Ry
+const double v_cos = 0.6;
+const double v_sin = 0.4;
 const ModuleBase::Vector3<double> gamma;
 const ModuleBase::Vector3<double> g_mode(-1, 1, -1);
 
@@ -117,7 +117,7 @@ std::vector<std::complex<double>> coefficients(
 
 std::vector<std::complex<double>> local_phase(const ModulePW::PW_Basis &grid)
 {
-    constexpr double unit_modulus = 1.0;
+    const double unit_modulus = 1.0;
     std::vector<std::complex<double>> phase(grid.nrxx);
     for (int i = 0; i < grid.nrxx; ++i)
     {
@@ -185,7 +185,7 @@ void check_pw_fft(
     const std::complex<double> cross = std::conj(harmonic) * coupling * constant;
     const double expected = v_mean * (std::norm(constant) + std::norm(harmonic)) + 2.0 * cross.real();
     double v_expect = op.debug_v_wfc(wave);
-    constexpr int scalar_count = 1;
+    const int scalar_count = 1;
     pool.sum(&v_expect, scalar_count);
     EXPECT_NEAR(v_expect, expected, tolerance);
 }
@@ -217,9 +217,9 @@ void check_pw_slabs(int nz, int nk, int block_z)
         return;
     }
 
-    constexpr int grid_xy = 10;
-    constexpr int block_xy = 1;
-    constexpr bool gamma_only = false;
+    const int grid_xy = 10;
+    const int block_xy = 1;
+    const bool gamma_only = false;
     const ModuleBase::Matrix3 cell;
     ModulePW::PW_Basis_Big density("cpu", "double");
     ModulePW::PW_Basis_K_Big wfc("cpu", "double");
@@ -358,7 +358,7 @@ TEST(DFPTHamiltShift, GammaWithNonzeroElectronicKOnUnevenSlabs) { check_pw_slabs
 
 TEST(DFPTHamiltShift, ThreeBlocksLeaveOneRealSpaceSlabEmptyOnFourRanks)
 {
-    constexpr int block_z = 3;
+    const int block_z = 3;
     check_pw_slabs(uneven_nz, two_k, block_z);
 }
 } // namespace
@@ -375,8 +375,8 @@ int main(int argc, char **argv)
     int pool_size = 1;
     int pool_rank = 0;
     int pool = 0;
-    constexpr int bndpar = 1;
-    constexpr int kpar = 1;
+    const int bndpar = 1;
+    const int kpar = 1;
     Parallel_Global::init_pools(ranks, rank, bndpar, kpar, group_size, group_rank, group, pool_size, pool_rank, pool);
     GRID_WORLD = MPI_COMM_NULL;
     DIAG_WORLD = MPI_COMM_NULL;
