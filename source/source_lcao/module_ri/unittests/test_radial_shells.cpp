@@ -5,7 +5,12 @@ TEST(RadialShells, PhysicalErfcTailSurvivesOldMgBoundary)
 {
     const double omega = .11;
     const double width = .4 / omega;
-    const double ratio = rirs::screened_mesh_ratio(801, .01, omega);
+    const double ratio = rirs::screened_mesh_ratio(801, .01, omega, 4.4);
+    const double reduced = rirs::screened_mesh_ratio(801, .01, omega, 3.8);
+    const int reduced_mesh = static_cast<int>(801 * reduced) | 1;
+    const double intact = .01 * (reduced_mesh - 1) - width;
+    EXPECT_GE(intact, 8. + 3.4 / omega);
+    EXPECT_LT(intact, 8. + 3.4 / omega + .02);
     const int nr = static_cast<int>(801 * ratio) | 1;
     const double end = .01 * (nr - 1);
     EXPECT_NEAR(end, 48., 1.e-12);

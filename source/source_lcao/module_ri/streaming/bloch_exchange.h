@@ -351,11 +351,12 @@ std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& 
     previous.reset();
     const double omega=screening(settings);
     kernel->radial.omega=omega;
-    if (grid_plan().tail)
+    const double lengths=grid_plan().tail;
+    if (lengths>0.)
     {
         const Basis& bare=cv.raw_basis(false);
         const CoulombParam& terms=settings.begin()->second.second;
-        kernel->extend(bare,terms,omega);
+        kernel->extend(bare,terms,omega,lengths);
     }
     if (use_gamma(kv,real))
         prepare(cv,cell,basis,lp,cutoff,comm,*kernel);

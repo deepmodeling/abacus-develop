@@ -24,7 +24,7 @@ struct GridPlan
     bool pruned=false;
     bool anchored=false;
     bool smooth_aux=false;
-    bool tail=false;
+    double tail=0.;
     double radial_scale=1.;
     double band_scale=1.;
     double bragg_fraction=1.;
@@ -48,7 +48,12 @@ struct GridPlan
             if (option==":pruned" && !pruned) pruned=true;
             else if (option==":anchored" && !anchored) anchored=true;
             else if (option==":smooth" && !smooth_aux && !tail) smooth_aux=true;
-            else if (option==":tail" && !tail && !smooth_aux) tail=true;
+            else if (option==":tail" && !tail && !smooth_aux) tail=4.4;
+            else if (option.find(":tail=")==0 && !tail && !smooth_aux)
+            {
+                tail=factor(option);
+                if (tail<=.4) throw std::invalid_argument("screened extent must exceed taper width");
+            }
             else if (option.find(":scale=")==0 && !radial_set)
             {
                 radial_scale=factor(option);
@@ -81,7 +86,8 @@ struct GridPlan
   private:
     static double factor(const std::string& option)
     {
-        const std::string value=option.substr(7);
+        const size_t pos=option.find('=')+1;
+        const std::string value=option.substr(pos);
         size_t count=0;
         const double number=std::stod(value,&count);
         if (count!=value.size() || !std::isfinite(number) || number<=0.)

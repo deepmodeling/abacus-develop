@@ -52,7 +52,7 @@ struct Kernel
 
     // Own the extended tables for both integration passes and the ionic
     // adjoint. The LRI metric, image bounds and global input stay unchanged.
-    void extend(const Basis& bare, const CoulombParam& settings, double omega)
+    void extend(const Basis& bare, const CoulombParam& settings, double omega, double lengths)
     {
         tail_width=.4/omega;
         extended.resize(bare.size());
@@ -64,7 +64,7 @@ struct Kernel
                 {
                     const int nr=f.getNr();
                     const double dr=f.get_rab().back();
-                    const double ratio=screened_mesh_ratio(nr,dr,omega);
+                    const double ratio=screened_mesh_ratio(nr,dr,omega,lengths);
                     extended[t][l].push_back(Conv_Coulomb_Pot_K::cal_orbs_ccp(f,settings,ratio));
                 }
         }

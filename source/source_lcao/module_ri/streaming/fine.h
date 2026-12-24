@@ -230,25 +230,12 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
-        const PartitionSites sites(g,a,center,plan);
-        std::vector<int> atoms;
-        Row images;
-        for(size_t j=0;j<g.images.size();++j)
-        {
-            Point c=g.centers[j];
-            double d=(c-center).norm();
-            int b=g.images[j].first;
-            int t=g.type[b];
-            const double radius=std::max(g.ao_radius[t],g.aux_radius[t]);
-            if(d<g.grid_radius+radius) atoms.push_back(b);
-            if(d<g.grid_radius+radius)
-                images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
-                    double(std::max(basis[t].size(),aux[t].size())-1),radius});
-        }
-        if(!local) di.load(images);
         Row temporary;
         Row& pts=cache?cache->at(a):temporary;
         const RadialShells& shells=quadrature[g.type[a]];
+        const bool periodic=translate && folded.family[a]>=0;
+        std::unique_ptr<PartitionSites> sites;
+        if(pts.empty() || (forces && !periodic)) sites.reset(new PartitionSites(g,a,center,plan));
         if(pts.empty())
         {
             std::vector<Row> rings(nr);
@@ -262,7 +249,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 for(int k=0;k<shell.count;++k)
                 {
                     const Point q=center+r*shell.rule->get_grid_coor()[k];
-                    const double part=sample.weight<iterations>(sites,q,nat,0.,nullptr);
+                    const double part=sample.weight<iterations>(*sites,q,nat,0.,nullptr);
                     const double w=part*shell.dr*r*r*shell.rule->get_weight()[k];
                     if(std::abs(w)>plan.cut) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
                 }
@@ -271,11 +258,26 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         }
         generated+=shells.size();
         retained+=pts.size()/4;
-        if(translate && folded.family[a]>=0)
+        if(periodic)
         {
             translation_site(folded,a,pts);
             continue;
         }
+        std::vector<int> atoms;
+        Row images;
+        for(size_t j=0;j<g.images.size();++j)
+        {
+            Point c=g.centers[j];
+            double d=(c-center).norm();
+            int b=g.images[j].first;
+            int t=g.type[b];
+            const double radius=std::max(g.ao_radius[t],g.aux_radius[t]);
+            if(d>=g.grid_radius+radius) continue;
+            atoms.push_back(b);
+            images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
+                    double(std::max(basis[t].size(),aux[t].size())-1),radius});
+        }
+        if(!local) di.load(images);
         for(int start=0;start<int(pts.size()/4);start+=limit)
         {
             int s=std::min(limit,int(pts.size()/4)-start);
@@ -381,7 +383,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     add_image_force(*forces,nat,a,image_atoms[i],separation,grad);
                 }
                 const double* batch_points=pts.data()+4*start;
-                partition_force<iterations>(nat,sites,s,batch_points,bars.data(),*forces);
+                partition_force<iterations>(nat,*sites,s,batch_points,bars.data(),*forces);
             }
         }
     }

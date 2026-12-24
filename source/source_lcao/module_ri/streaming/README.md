@@ -30,6 +30,12 @@ The image lists and CUDA tables use this same support for Gamma and
 general k. The auxiliary fit, global LRI cutoff and grid defaults are
 unchanged. Do not combine this option with `:smooth`.
 
+To check support convergence, `:tail=3.8` replaces 4.4 by 3.8 while
+keeping the final taper width at 0.4 / omega. The factor must exceed
+0.4. Shorter support reduces image counts but can truncate a physical
+tail. Check forces and stresses against a longer table for the system
+and basis in use before selecting a smaller extent.
+
 Append `:smooth` to taper the screened auxiliary potential over the last
 0.5 bohr of its radial table. A C3 switch multiplies both the value and
 its Hermite slope, including the switch derivative. This removes a steep

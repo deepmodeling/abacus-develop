@@ -17,11 +17,11 @@
 namespace rirs
 {
 // The shortest separation from an extended source is r - R_source.
-// Keep at least four screening lengths intact, then remove the residual
-// high-k ripple over 0.4/omega. Match the odd Simpson grid of cal_orbs_ccp.
-inline double screened_mesh_ratio(int nr, double dr, double omega)
+// Include the taper within the requested number of screening lengths.
+// Match the odd Simpson grid of cal_orbs_ccp.
+inline double screened_mesh_ratio(int nr, double dr, double omega, double lengths)
 {
-    const double intervals = std::ceil(4.4 / (omega * dr));
+    const double intervals = std::ceil(lengths / (omega * dr));
     if (!(intervals > 0.) || intervals > 2147483645. - nr)
         throw std::invalid_argument("unrepresentable RI-RS screened radial extent");
     const int total = (nr + static_cast<int>(intervals)) | 1;
