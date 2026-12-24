@@ -8,6 +8,7 @@
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/module_parallel/para_mpi_func.h"
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 #include "source_hsolver/kernels/cublasmp_context.h"
 #endif
@@ -223,6 +224,10 @@ struct Matrix
             offset = next;
             first += count;
         }
+        // An empty owner can leave GEMR2D while peers still need MPI progress.
+        // Finish the world-grid transfer before any rank enters an Mp collective.
+        const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("rirs", MPI_COMM_WORLD);
+        Parallel::barrier(world);
     }
 
     // Keep host staging bounded when scaling or contracting distributed panels.
