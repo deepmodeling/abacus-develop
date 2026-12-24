@@ -188,8 +188,6 @@ struct Matrix
         const int ld = local_count(m, grid.rank, grid.size, grid.sample_block);
         const int slab_ld = std::max(1, ld);
         const int tile_ld = std::max(1, rows);
-        const int limit = std::min(grid.stripe(n), INT_MAX / m);
-        const int aligned = limit / block * block;
         Row buffer;
         double empty = 0.;
         if (!ld) sample = &empty;
@@ -199,8 +197,7 @@ struct Matrix
         int offset = 0;
         for (int first = 0; first < n;)
         {
-            const int width = aligned ? aligned : std::min(limit, block - first % block);
-            const int count = std::min(width, n - first);
+            const int count = grid.transfer_width(m, n, first);
             const int owner = first / block % grid.nc;
             const int next = local_count(first + count, grid.ic, grid.nc, block);
             const int columns = next - offset;

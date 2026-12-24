@@ -46,6 +46,15 @@ struct ProcessGrid
         return std::min<size_t>(columns, width);
     }
 
+    // Bound the LP64 redistributor by global area, even within an individual tile.
+    int transfer_width(int rows, int columns, int first) const
+    {
+        const int limit = std::min(stripe(columns), INT_MAX / rows);
+        const int aligned = limit / block * block;
+        const int width = aligned ? aligned : std::min(limit, block - first % block);
+        return std::min(width, columns - first);
+    }
+
     // Map a local tile coordinate back to the global orbital or sample axis.
     int global(int local, int process, int processes) const
     {

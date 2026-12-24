@@ -51,3 +51,24 @@ TEST(ProcessGrid, LargestLocalCoordinate)
     EXPECT_EQ(grid.prefix(INT_MAX, grid.block, 0, 1), INT_MAX);
     EXPECT_THROW(ProcessGrid(1, 1, 1, 1), std::invalid_argument);
 }
+
+TEST(ProcessGrid, RedistributionNeverOverflowsScalapack)
+{
+    for (int ranks : {1, 3, 6, 12, 16, 29})
+    {
+        for (int rows : {65537, 1100003, 50000003, INT_MAX})
+        {
+            const int cols = 4139;
+            const ProcessGrid grid(0, ranks, rows, cols);
+            for (int first = 0; first < cols;)
+            {
+                const int count = grid.transfer_width(rows, cols, first);
+                ASSERT_GT(count, 0);
+                ASSERT_LE(count, cols - first);
+                ASSERT_LE(size_t(count) * rows, size_t(INT_MAX));
+                if (first % grid.block) EXPECT_LE(count, grid.block - first % grid.block);
+                first += count;
+            }
+        }
+    }
+}

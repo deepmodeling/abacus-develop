@@ -107,6 +107,32 @@ void verify(int rank, int size, int m, int p, bool mp)
         EXPECT_EQ(gpu.multiply(2, 2, 0, {}, {}, false, true), Row(4));
         EXPECT_TRUE(gpu.multiply(0, 2, 2, {}, Row(4)).empty());
     }
+    // Compare every tile to global coordinates before reversing the redistribution.
+    {
+        const int columns = 2093;
+        Row sample(ld * columns);
+        for (int j = 0; j < columns; ++j)
+            for (size_t i = 0; i < ld; ++i) sample[i + ld * j] = rows[i] + size_t(n) * j;
+        Matrix tiles(grid, n, columns);
+        tiles.redistribute(sample.data(), true);
+        Row copied;
+        tiles.save(copied);
+        double difference = 0.;
+        for (int j = 0; j < tiles.cols; ++j)
+            for (int i = 0; i < tiles.rows; ++i)
+            {
+                const double value = tiles.row(i) + size_t(n) * tiles.col(j);
+                const double entry = copied[i + size_t(tiles.rows) * j];
+                difference = std::max(difference, std::abs(entry - value));
+            }
+        Row roundtrip(sample.size());
+        tiles.redistribute(roundtrip.data(), false);
+        for (size_t i = 0; i < sample.size(); ++i)
+            difference = std::max(difference, std::abs(roundtrip[i] - sample[i]));
+        Parallel_Reduce::reduce_max(difference);
+        if (!rank) std::printf("redistribution max error %.16g\n", difference);
+        EXPECT_EQ(difference, 0.);
+    }
     Row t;
     {
         Matrix v(grid, p, p);

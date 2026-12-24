@@ -289,7 +289,7 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
     check(cudaDeviceSynchronize(), "Fourier projection");
     const double projected = grid_seconds();
     Row result = assemble_modes(g,grid,modes,handle,coefficients,shape,adjoint,pack.strain);
-    if (pack.strain)
+    if (adjoint && pack.strain)
     {
         using Strain = void(*)(cublasHandle_t,int,int,int,const double*,const double*,double*,double*,
                                double*,const double*,double*);
