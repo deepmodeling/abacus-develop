@@ -1,6 +1,7 @@
 #ifndef RIRS_RADIAL_SHELLS_H
 #define RIRS_RADIAL_SHELLS_H
 
+#include "grid_plan.h"
 #include "source_base/constants.h"
 #include "source_base/element_name.h"
 #include "source_base/math_lebedev_laikov.h"
@@ -58,6 +59,80 @@ struct RadialShell
     const ModuleBase::Lebedev_laikov_grid* rule;
 };
 
+// Finite intervals for the Treutler-Ahlrichs M4 and Mura-Knowles maps.
+// Both use t = t_max sin^2(theta/2), with t_max fixed by the orbital
+// cutoff. The quadrature excludes both endpoints. Scales are in bohr.
+class RadialMap
+{
+    double scale = 0.;
+    double upper = 1.;
+    int mapping;
+    double extent;
+
+    double mapped(double t, double& derivative) const
+    {
+        if (mapping == GridPlan::mk)
+        {
+            const double cube = t * t * t;
+            derivative = 3 * scale * t * t / (1 - cube);
+            return -scale * std::log1p(-cube);
+        }
+        const double log = -std::log1p(-t);
+        const double x = 2 * t;
+        const double prefactor = scale * std::pow(x, 0.6);
+        derivative = prefactor * (0.6 * log / t + 1 / (1 - t));
+        return prefactor * log;
+    }
+
+  public:
+    RadialMap(int map, double radius, double bragg) : mapping(map), extent(radius)
+    {
+        if (map == GridPlan::cosine || map == GridPlan::quadratic) return;
+        if (!(bragg > 0.)) throw std::invalid_argument("missing radial scale");
+        if (map == GridPlan::mk)
+        {
+            // alpha = 5.20 bohr at the Si Bragg radius.
+            scale = 2.5 * bragg;
+            const double cube = -std::expm1(-extent / scale);
+            upper = std::cbrt(cube);
+            return;
+        }
+        scale = bragg / std::log(2.);
+        double lower = 0.;
+        for (int i = 0; i < 54; ++i)
+        {
+            const double mid = (lower + upper) * .5;
+            double derivative;
+            if (mapped(mid, derivative) < extent) lower = mid;
+            else upper = mid;
+        }
+    }
+
+    void shell(int j, int nr, double& r, double& dr) const
+    {
+        if (mapping == GridPlan::quadratic)
+        {
+            const double v = (j + .5) / nr;
+            r = extent * v * v;
+            dr = 2 * extent * v / nr;
+            return;
+        }
+        const double u = M_PI * (j + .5) / nr;
+        if (mapping == GridPlan::cosine)
+        {
+            r = 0.5 * extent * (1 - std::cos(u));
+            dr = 0.5 * extent * M_PI * std::sin(u) / nr;
+            return;
+        }
+        const double half = u * .5;
+        const double sine = std::sin(half);
+        const double t = upper * sine * sine;
+        double derivative;
+        r = mapped(t, derivative);
+        dr = derivative * .5 * upper * M_PI * std::sin(u) / nr;
+    }
+};
+
 // The same ordered list drives direct samples and every translated site.
 // Lebedev_laikov_grid owns raw arrays, so never copy a rule.
 class RadialShells
@@ -69,19 +144,20 @@ class RadialShells
 
   public:
     RadialShells(int nr, int peak, int mapping, double extent, double bragg)
+        : RadialShells(nr, peak, mapping, extent, bragg, bragg > 0.)
     {
+    }
+
+    RadialShells(int nr, int peak, int mapping, double extent, double bragg, bool pruned)
+    {
+        const RadialMap radial(mapping, extent, bragg);
         for (int j = 0; j < nr; ++j)
         {
-            const double u = M_PI * (j + .5) / nr;
-            double r = 0.5 * extent * (1 - std::cos(u));
-            double dr = 0.5 * extent * M_PI * std::sin(u) / nr;
-            if (mapping == 1)
-            {
-                const double v = (j + .5) / nr;
-                r = extent * v * v;
-                dr = 2 * extent * v / nr;
-            }
-            const int count = bragg > 0 ? angular_size(r / bragg, peak) : peak;
+            double r;
+            double dr;
+            radial.shell(j, nr, r, dr);
+            const double rho = pruned ? r / bragg : 0.;
+            const int count = pruned ? angular_size(rho, peak) : peak;
             std::unique_ptr<Rule>& rule = rules[count];
             if (!rule)
             {

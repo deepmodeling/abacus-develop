@@ -82,3 +82,40 @@ TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndTranslatedOffsets)
             EXPECT_EQ(count, shells.size());
         }
 }
+
+TEST(RadialShells, FiniteMapsIntegrateSmoothDensityIndependentlyOfPruning)
+{
+    for (const int mapping : {rirs::GridPlan::m4, rirs::GridPlan::mk})
+    {
+        double previous = 0.;
+        for (const std::string element : {"O", "Si", "Ba"})
+        {
+            const double bragg = rirs::bragg_bohr(element);
+            const rirs::RadialShells full(60, 1202, mapping, 10., bragg, false);
+            const rirs::RadialShells pruned(60, 1202, mapping, 10., bragg, true);
+            EXPECT_EQ(full.size(), 60 * 1202);
+            EXPECT_LT(pruned.size(), full.size());
+            EXPECT_GT(full[25].radius, previous);
+            previous = full[25].radius;
+            double integral = 0.;
+            double last = 0.;
+            for (int j = 0; j < 60; ++j)
+            {
+                const double r = full[j].radius;
+                const double dr = full[j].dr;
+                EXPECT_GT(r, last);
+                EXPECT_LT(r, 10.);
+                EXPECT_GT(dr, 0.);
+                EXPECT_DOUBLE_EQ(pruned[j].radius, r);
+                EXPECT_DOUBLE_EQ(pruned[j].dr, dr);
+                const double rho = r / bragg;
+                EXPECT_EQ(pruned[j].count, rirs::angular_size(rho, 1202));
+                const double exponent = -r * r;
+                integral += r * r * std::exp(exponent) * dr;
+                last = r;
+            }
+            EXPECT_GT(last, 9.5);
+            EXPECT_NEAR(integral, std::sqrt(M_PI) / 4., 1.e-10);
+        }
+    }
+}

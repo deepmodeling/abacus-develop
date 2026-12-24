@@ -20,3 +20,28 @@ TEST(GridPlan, PruningIsOptIn)
     EXPECT_THROW(rirs::GridPlan("60x974:0:0:other"), std::invalid_argument);
     EXPECT_THROW(rirs::GridPlan("60x974:2"), std::invalid_argument);
 }
+
+TEST(GridPlan, IndependentRadialAndPartitionOptions)
+{
+    using rirs::GridPlan;
+    using rirs::Partition;
+    const GridPlan defaults(nullptr);
+    EXPECT_EQ(defaults.map, GridPlan::cosine);
+    EXPECT_EQ(defaults.partition, Partition::legacy);
+    const GridPlan radial("60x974:0:1e-12:m4");
+    EXPECT_EQ(radial.map, GridPlan::m4);
+    EXPECT_FALSE(radial.pruned);
+    EXPECT_EQ(radial.partition, Partition::legacy);
+    const GridPlan both("60x1202:0:1e-12:pruned:ssf:mk");
+    EXPECT_EQ(both.map, GridPlan::mk);
+    EXPECT_DOUBLE_EQ(both.cut, radial.cut);
+    EXPECT_TRUE(both.pruned);
+    EXPECT_EQ(both.partition, Partition::ssf);
+    const GridPlan partition("60x974:becke3");
+    EXPECT_EQ(partition.map, 0);
+    EXPECT_EQ(partition.partition, Partition::becke3);
+    EXPECT_EQ(GridPlan("60x974:1:becke2").partition, Partition::becke2);
+    EXPECT_THROW(GridPlan("60x974:mk:m4"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:1:0:m4"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:ssf:becke3"), std::invalid_argument);
+}

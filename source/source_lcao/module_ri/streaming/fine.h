@@ -234,8 +234,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     std::vector<RadialShells> quadrature;
     for (const std::string& element : g.species)
     {
-        const double bragg=plan.pruned ? bragg_bohr(element) : 0.;
-        quadrature.emplace_back(nr,na,plan.map,g.grid_radius,bragg);
+        const bool scaled=plan.pruned || plan.map>=GridPlan::m4;
+        const double bragg=scaled ? bragg_bohr(element) : 0.;
+        quadrature.emplace_back(nr,na,plan.map,g.grid_radius,bragg,plan.pruned);
         if (translate) folded.offsets.push_back(quadrature.back().offsets());
     }
     size_t generated=0;
