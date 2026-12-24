@@ -25,8 +25,8 @@ from the typed solver query.
 Build `rirs_quadrature` with the executable and set `RIRS_LIB` to its
 `fine.so`. The `fine_batch_v2` entry point takes explicit reverse and ionic
 flags. Rebuild the module when upgrading the executable. No fit-selection
-environment setting is needed. The general-k path retains its complex
-transfer-space metric and shares the local dense solver.
+environment setting is needed. For multi-k calculations the library
+also supplies cuSPARSE sampling and the transfer projection kernels.
 
 With `BUILD_TESTING=ON`, `rirs_matrix_extent` and `rirs_process_grid` test
 large counts and grid ownership without device allocations. The
@@ -36,6 +36,46 @@ process. On an allocated GPU node, set `OMP_NUM_THREADS=1`, export
 `RIRS_LIB` and launch the same executable with the site's MPI launcher
 to test rectangular grids and empty tiles. A one-process Mp-enabled build
 also exercises the 1x1 Mp backend.
+
+## Bloch transfers
+
+Use a complete, uniformly weighted rectangular mesh with collinear spin.
+Time-reversal stars can replace pairs of k points if their weights count
+each member exactly once. The real-space density can be real on a mesh
+closed under time reversal. A mesh without that closure requires
+`exx_real_number 0` and retains all transfers. A shifted origin requires
+complex samples even when the physical density blocks are real.
+
+The fit works on a single q at a time. The real squared overlaps and real
+auxiliary orbitals give conjugate transfer blocks. On a paired mesh, a
+non-self-inverse q contributes twice the real part **after** application
+of the inverse Fourier phase. Self-inverse transfers have real matrices
+and unit multiplicity. A 3x3x3 mesh uses one real and thirteen complex
+solves. A 2x2x2 mesh uses eight real solves.
+
+Each rank owns sample rows of XD and its response for every translation.
+The orbital images are CSR matrices with real or complex values. One
+owner stores each spin-density block for recomputation of the analytic
+derivatives. The Hamiltonian is reduced for an opposite pair of translations
+at a time and stored in the local atom-pair distribution. For rectangular
+repeating geometries, the short-range projection reuses auxiliary columns
+at translated sites with their wrapping phase. Displaced columns and
+partition weights keep their physical positions. Ionic derivatives use
+explicit images so that separations enter the virial before folding.
+
+The sample rows of G and B are redistributed to the block-cyclic grid.
+Cholesky whitening uses V = L L^H and T = L^-H. The complex path uses
+`CUDA_C_64F` throughout the dense fit. Both the metric and the regularized
+Gram must be positive definite. A failed factorization stops the run.
+Energy, sample adjoints and the shifted metric response are accumulated
+before releasing each q block. The derivative pass recomputes the fits
+from the last density, including the q=0 Coulomb strain correction.
+
+Rank zero prints `RIRS_Q` for each transfer. Phase times in seconds include
+the final barrier of each phase. `solve` includes redistribution, whitening,
+both solves and dense adjoints. `response` includes the metric derivative
+on ionic passes. `total` excludes initial density contraction and final
+Hamiltonian assembly. Use `RIRS_IO,exchange,0` for the entire exchange update.
 
 ## Fine quadrature
 
