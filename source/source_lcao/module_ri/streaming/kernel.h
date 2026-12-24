@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_KERNEL_H
 #define ABACUS_RIRS_KERNEL_H
 #include "fine.h"
+#include "exchange_confirmation.h"
 #include "fourier.h"
 #include "distributed_linalg.h"
 #include "support.h"
@@ -74,8 +75,7 @@ struct Kernel
     PotentialData field;
     std::shared_ptr<BlochExchange> bloch;
     std::shared_ptr<ExchangeHistory> exchange_history;
-    bool extrapolated=false;
-    bool confirm=false;
+    ExchangeConfirmation confirmation;
     // Recreate the same immutable distribution after releasing GPU workspaces.
     distributed::ProcessGrid grid() const
     {

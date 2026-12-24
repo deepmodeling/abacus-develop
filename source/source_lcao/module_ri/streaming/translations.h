@@ -41,6 +41,20 @@ inline void translation_modes(TranslationGrid& grid)
         }
 }
 
+inline double anchored_origin(double position, double spacing)
+{
+    const double remainder = std::fmod(position, spacing);
+    const double positive = remainder < 0. ? remainder + spacing : remainder;
+    return positive < spacing ? positive : 0.;
+}
+
+inline int wrapped_site(long index, int cells)
+{
+    const long count = 2L * cells;
+    const long remainder = index % count;
+    return remainder < 0 ? remainder + count : remainder;
+}
+
 // Infer the repeat count from a one-site species, then verify all channels
 // and the complete rectangular translation group before folding any site.
 // Off-site centers and columns are integrated at their actual coordinates.
@@ -81,9 +95,9 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid,bool ancho
     Point origin;
     if (anchored)
     {
-        origin.x=std::fmod(centers.front().x,hx);
-        origin.y=std::fmod(centers.front().y,hy);
-        origin.z=std::fmod(centers.front().z,hz);
+        origin.x=anchored_origin(centers.front().x,hx);
+        origin.y=anchored_origin(centers.front().y,hy);
+        origin.z=anchored_origin(centers.front().z,hz);
     }
     // Subtracting two wrapped positions can expose one ulp of the 10000
     // used by check_dtau in each coordinate.
@@ -100,17 +114,19 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid,bool ancho
         const double ix=relative.x/hx;
         const double iy=relative.y/hy;
         const double iz=relative.z/hz;
-        const int x=std::lround(ix);
-        const int y=std::lround(iy);
-        const int z=std::lround(iz);
-        const Point site(x*hx,y*hy,z*hz);
+        const long ax=std::lround(ix);
+        const long ay=std::lround(iy);
+        const long az=std::lround(iz);
+        const Point site(ax*hx,ay*hy,az*hz);
+        const int x=wrapped_site(ax,nx);
+        const int y=wrapped_site(ay,ny);
+        const int z=wrapped_site(az,nz);
         // read_stru.cpp::check_dtau wraps direct coordinates after adding
         // 10000. Recognize that exact representation of a half-cell too.
         const Point wrapped(periods.x*std::fmod(10000.+x/(2.*nx),1.),
                             periods.y*std::fmod(10000.+y/(2.*ny),1.),
                             periods.z*std::fmod(10000.+z/(2.*nz),1.));
-        if(((site-relative).norm()>roundoff && (wrapped-relative).norm()>roundoff) || x<0 || y<0 || z<0 ||
-           x>=2L*nx || y>=2L*ny || z>=2L*nz)
+        if((site-relative).norm()>roundoff && (wrapped-relative).norm()>roundoff)
         {
             for(int j=g.aux[a];j<g.aux[a+1];++j) grid.aux.defects.push_back(j);
             for(int j=g.ao[a];j<g.ao[a+1];++j) grid.ao.defects.push_back(j);
@@ -263,23 +279,16 @@ inline void translation_site(TranslationGrid& grid,int a,const Row& points)
 {
     Sublattice& group=grid.sublattices[grid.family[a]];
     SiteSamples& site=group.sites[grid.cell[a]];
-    const Row& offsets=grid.offsets[group.type];
-    const Point c(site.center[0],site.center[1],site.center[2]);
-    const int n=offsets.size()/3;
+    const size_t n=grid.offsets[group.type].size()/3;
     site.weights.assign(n,0.);
-    size_t cursor=0;
-    for(int i=0;i<n && cursor<points.size();++i)
+    if (points.size()%2) throw std::invalid_argument("incomplete cached quadrature");
+    for(size_t i=0;i<points.size();i+=2)
     {
-        const double* q=offsets.data()+size_t(3)*i;
-        const Point delta(q[0],q[1],q[2]);
-        const Point p=delta+c;
-        if(p.x==points[cursor] && p.y==points[cursor+1] && p.z==points[cursor+2])
-        {
-            site.weights[i]=points[cursor+3];
-            cursor+=4;
-        }
+        const double index=points[i];
+        if (!(index>=0 && index<n && std::floor(index)==index))
+            throw std::invalid_argument("invalid cached quadrature index");
+        site.weights[size_t(index)]=points[i+1];
     }
-    if(cursor!=points.size()) throw std::invalid_argument("inconsistent cached quadrature");
 }
 }
 #endif

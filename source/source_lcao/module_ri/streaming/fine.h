@@ -2,6 +2,7 @@
 #define ABACUS_RIRS_FINE_H
 #include <dlfcn.h>
 #include "contract.h"
+#include "quadrature_library.h"
 #include "sample.h"
 #include "raw_kernel.h"
 #include <map>
@@ -16,12 +17,10 @@
 namespace rirs {
 
 // Share allocations across translations of one grid, not across geometries.
-struct GridWorkspace
+struct GridWorkspace : QuadratureLibrary
 {
     using Batch=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,
                         double*,double*,int,double*,bool,bool);
-    std::unique_ptr<void,decltype(&dlclose)> lib{nullptr,&dlclose};
-    cublasHandle_t handle=nullptr;
     Batch batch=nullptr;
     Buffer dt;
     Buffer di;
@@ -36,16 +35,11 @@ struct GridWorkspace
 
     void prepare()
     {
-        if (handle) return;
-        const char* path=std::getenv("RIRS_LIB");
-        if (!path || !*path) throw std::invalid_argument("Missing fine_batch_v2 CUDA library path in RIRS_LIB");
-        lib.reset(dlopen(path,RTLD_NOW));
-        if (!lib) throw std::runtime_error(dlerror());
+        if (batch) return;
+        open(std::getenv("RIRS_LIB"));
         batch=reinterpret_cast<Batch>(dlsym(lib.get(),"fine_batch_v2"));
         if (!batch) throw std::runtime_error("Missing fine_batch_v2 in RIRS_LIB");
-        if (cublasCreate(&handle)!=CUBLAS_STATUS_SUCCESS) throw std::runtime_error("cuBLAS init");
     }
-    ~GridWorkspace() { if (handle) cublasDestroy(handle); }
 };
 
 struct Samples
@@ -261,13 +255,15 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     const Point q=center+r*shell.rule->get_grid_coor()[k];
                     const double part=sample.weight<iterations>(*sites,q,nat,0.,nullptr);
                     const double w=part*shell.dr*r*r*shell.rule->get_weight()[k];
-                    if(std::abs(w)>plan.cut) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
+                    if(!(std::abs(w)>plan.cut)) continue;
+                    if(periodic) rings[j].insert(rings[j].end(),{double(shell.first+k),w});
+                    else rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
                 }
             }
             for(const Row& ring:rings) pts.insert(pts.end(),ring.begin(),ring.end());
         }
         generated+=shells.size();
-        retained+=pts.size()/4;
+        retained+=pts.size()/(periodic?2:4);
         if(periodic)
         {
             translation_site(folded,a,pts);

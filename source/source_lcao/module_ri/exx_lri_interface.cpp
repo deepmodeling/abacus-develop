@@ -1,4 +1,5 @@
 #include "exx_lri_interface.h"
+#include "streaming/exchange_confirmation.h"
 #ifdef __CUDA
 #include "streaming/derivative.h"
 #include "streaming/bloch_exchange.h"
@@ -561,15 +562,15 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     else
     { // has separate_loop case
         const double ediff = std::abs(etot - etot_last_outer_loop) * ModuleBase::Ry_to_eV;
+        const bool converged = rirs::exchange_converged(iter, ediff, scf_ene_thr);
         if (two_level_step)
             { std::cout << FmtCore::format(" deltaE (eV) from outer loop: %.8e \n", ediff); }
 #ifdef __CUDA
-        const bool extrapolated = polaron && rirs::confirm_exchange(*polaron,iter,two_level_step,hybrid_step_);
+        const bool extrapolated = polaron && polaron->confirmation.confirm_exchange(converged, two_level_step, hybrid_step_);
 #else
         const bool extrapolated = false;
 #endif
-        if (this->two_level_step == this->hybrid_step_
-            || (this->two_level_step != 0 && !extrapolated && (iter == 1 || ediff < scf_ene_thr)))
+        if (two_level_step == hybrid_step_ || (two_level_step != 0 && !extrapolated && converged))
         {
             this->restart_exx_ = true;
             return true;
@@ -577,7 +578,6 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
         else
         {
             this->etot_last_outer_loop = etot;
-            // update exx and redo scf
             if (this->two_level_step == 0)
                 { XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func); }
 

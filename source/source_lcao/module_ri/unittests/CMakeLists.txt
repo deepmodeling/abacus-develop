@@ -9,6 +9,9 @@ if(ENABLE_LCAO)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
   addtest(TARGET rirs_gamma_kernel SOURCES test_gamma_kernel.cpp)
+  addtest(TARGET rirs_contract SOURCES test_contract.cpp)
+  addtest(TARGET rirs_exchange_confirmation
+          SOURCES test_exchange_confirmation.cpp)
   foreach(
     component IN
     ITEMS reciprocal

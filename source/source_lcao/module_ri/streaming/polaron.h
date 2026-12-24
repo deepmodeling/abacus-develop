@@ -14,13 +14,6 @@ void check_operator_mixing(const Info& info)
         throw std::invalid_argument("operator mixing requires unmixed separate-loop densities");
 }
 
-// Confirm a successful extrapolated step with the physical exchange operator.
-inline bool confirm_exchange(Kernel& k,int iter,int step,int limit)
-{
-    if ((k.extrapolated && iter==1) || step+1==limit) k.confirm=true;
-    return k.extrapolated;
-}
-
 // Mix full spin operators together. The quadrature and adjoint always see
 // occupied, positive semidefinite densities from the preceding diagonalization.
 struct ExchangeHistory
@@ -53,10 +46,9 @@ struct ExchangeHistory
 template<class Ex>
 void mix_exchange(Kernel& k,Ex& ex,int rank)
 {
-    if(k.confirm)
+    if(k.confirmation.consume())
     {
         k.exchange_history.reset();
-        k.extrapolated=false;
         if(!rank) std::printf("EXCHANGE_OPERATOR physical\n");
         return;
     }
@@ -92,7 +84,7 @@ void mix_exchange(Kernel& k,Ex& ex,int rank)
         std::printf("EXCHANGE_OPERATOR %s\n",extrapolated?"mixed":"physical");
     }
     Parallel_Common::bcast_data(&extrapolated,1,k.comm,0);
-    k.extrapolated=extrapolated;
+    k.confirmation.extrapolated=extrapolated;
     if(extrapolated)
     {
         broadcast_matrix(op.data(),op.size(),k.comm);

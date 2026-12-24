@@ -50,8 +50,9 @@ inline void product(Matrix& c, const Matrix& a, const Matrix& b,
     {
         throw std::invalid_argument("RI-RS distributed GEMM shape");
     }
-    if (c.grid.blas)
+    if (!c.grid.use_mp)
     {
+        if (c.grid.rank) return;
         check(cublasDgemm(c.grid.blas, ta, tb, m, n, k, &alpha, a.ptr(), a.m,
                           b.ptr(), b.m, &beta, c.ptr(), m), "local GEMM");
         return;
@@ -110,8 +111,9 @@ inline void product(Matrix& c, const Matrix& a, const Matrix& b,
 inline void factor(Matrix& a, const char* operation)
 {
     Workspace w;
-    if (a.grid.solver)
+    if (!a.grid.use_mp)
     {
+        if (a.grid.rank) return;
         a.grid.solver->factor(CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), operation);
         return;
     }
@@ -164,10 +166,15 @@ inline void load_whitening(Matrix& t, const Row& packed)
 // All panels start at process-column cycle boundaries, including the tail.
 inline void whiten(Matrix& v, Row& local)
 {
+    if (!v.grid.use_mp && v.grid.rank)
+    {
+        local.clear();
+        return;
+    }
     factor(v, "V is not positive definite");
     const double alpha = 1.;
     const int block = v.grid.block;
-    const int stripe = mp_available ? v.grid.stripe(v.n) : std::min(2048, v.n);
+    const int stripe = v.grid.use_mp ? v.grid.stripe(v.n) : std::min(2048, v.n);
     Workspace w;
     size_t available;
     size_t total;
@@ -186,13 +193,13 @@ inline void whiten(Matrix& v, Row& local)
     for (;;)
     {
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-        if (!v.grid.blas) query(v, width);
+        if (v.grid.use_mp) query(v, width);
 #endif
         const int columns = local_count(width, v.grid.ic, v.grid.nc, block);
         const size_t elements = size_t(std::max(1, v.rows)) * std::max(1, columns);
         const size_t budget = available > reserve ? available - reserve : 0;
         int fits = w.wd <= budget && elements <= (budget - w.wd) / sizeof(double);
-        if (v.grid.size > 1) Parallel_Reduce::reduce_min(fits);
+        if (v.grid.use_mp && v.grid.size > 1) Parallel_Reduce::reduce_min(fits);
         if (fits) break;
         if (width <= stripe) throw std::runtime_error("RI-RS metric TRSM panel exceeds available GPU memory");
         width = std::max(stripe, width / 2 / stripe * stripe);
@@ -224,7 +231,7 @@ inline void whiten(Matrix& v, Row& local)
             upload(t.ptr() + size_t(offset) * t.rows, buffer.data(), size_t(length) * t.rows);
             offset += length;
         }
-        if (v.grid.blas)
+        if (!v.grid.use_mp)
         {
             check(cublasDtrsm(v.grid.blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
                               CUBLAS_DIAG_NON_UNIT, v.m, count, &alpha, v.ptr(), v.m, t.ptr(), t.m), "local TRSM");
@@ -274,9 +281,10 @@ inline void rescale(Matrix& b, const Row& scale)
 
 inline void solve(const Matrix& a, Matrix& b, const Row& scale)
 {
+    if (!a.grid.use_mp && a.grid.rank) return;
     rescale(b, scale);
     Workspace w;
-    if (a.grid.solver)
+    if (!a.grid.use_mp)
     {
         a.grid.solver->solve(CUBLAS_FILL_MODE_LOWER, a.m, b.n, a.ptr(), b.ptr());
         rescale(b, scale);

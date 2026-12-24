@@ -18,6 +18,16 @@ struct OneOrbitalCell
 };
 }
 
+TEST(FourierBlocks, RejectMissingLibraryBeforeCreatingHandle)
+{
+    rirs::QuadratureLibrary workspace;
+    EXPECT_THROW(workspace.open(nullptr), std::invalid_argument);
+    EXPECT_THROW(workspace.open(""), std::invalid_argument);
+    EXPECT_THROW(workspace.open("/nonexistent/rirs-quadrature.so"), std::runtime_error);
+    EXPECT_FALSE(workspace.lib);
+    EXPECT_EQ(workspace.handle, nullptr);
+}
+
 TEST(FourierBlocks, DirectProjectionWithEmptyOwners)
 {
     int rank;

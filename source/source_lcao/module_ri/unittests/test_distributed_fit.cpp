@@ -82,9 +82,11 @@ void check_whitening(Grid& grid, int n)
 
 void verify(int rank, int size, int m, int p, bool mp)
 {
-    const ProcessGrid shape = fit_layout(rank, size, m, p);
+    ProcessGrid shape = fit_layout(rank, size, m, p);
+    if (!mp && size > 1) shape.block = std::max(m, p);
     Grid grid(shape, mp);
-    if (!mp_available && size > 1)
+    EXPECT_EQ(grid.use_mp, mp);
+    if (!mp && size > 1)
     {
         EXPECT_EQ(grid.blas != nullptr, rank == 0);
         EXPECT_EQ(grid.solver != nullptr, rank == 0);
@@ -229,5 +231,6 @@ TEST(DistributedFit, WhiteningAndAdjointWithPartialPanels)
     verify(rank, size, 2059, 2051, mp);
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
     if (size == 1) verify(rank, size, 67, 53, true);
+    else verify(rank, size, 67, 53, false);
 #endif
 }

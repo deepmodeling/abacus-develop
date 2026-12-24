@@ -50,4 +50,27 @@ TEST(Translations, RigidShiftPreservesFamiliesAndDistinguishesDefects)
     ASSERT_EQ(distorted.ao.defects.size(), 1u);
     EXPECT_EQ(distorted.ao.defects[0], 4);
 }
+
+TEST(Translations, NegativeAnchorAndPeriodicImagesKeepOriginalSampleIndices)
+{
+    CubicCell cell;
+    cell.latvec.Identity();
+    rirs::Geometry geometry(cell, cell);
+    for (int i = 0; i < 8; ++i)
+    {
+        const rirs::Point center(7.55*(i%2)-.09, 7.55*(i/2%2)+15.1, 7.55*(i/4)-15.1);
+        geometry.centers.push_back(center);
+        geometry.images.push_back({i, {0, 0, 0}});
+    }
+    rirs::TranslationGrid grid;
+    ASSERT_TRUE(rirs::translation_sites(geometry, grid, true));
+    for (int i = 0; i < 8; ++i) EXPECT_EQ(grid.cell[i], i^1);
+    EXPECT_NEAR(grid.sublattices.front().origin[0], 7.55-.09, 1e-14);
+    grid.offsets.emplace_back(12, .1);
+    rirs::translation_site(grid, 0, {0., .5, 3., -.3});
+    const rirs::Row expected{.5, 0., 0., -.3};
+    EXPECT_EQ(grid.sublattices.front().sites[1].weights, expected);
+    EXPECT_THROW(rirs::translation_site(grid, 0, {4., .1}), std::invalid_argument);
+    EXPECT_THROW(rirs::translation_site(grid, 0, {0.}), std::invalid_argument);
+}
 }

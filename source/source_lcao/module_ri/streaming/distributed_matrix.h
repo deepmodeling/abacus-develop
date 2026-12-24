@@ -8,6 +8,7 @@
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/parallel_global.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
 #include "source_hsolver/kernels/cublasmp_context.h"
@@ -46,7 +47,8 @@ inline void check(int code, const char* operation)
     {
         std::fprintf(stderr, "RI-RS %s failed with status %d\n", operation, code);
         std::fflush(stderr);
-        std::exit(EXIT_FAILURE);
+        Parallel_Global::abort_mpi(EXIT_FAILURE);
+        std::abort();
     }
 }
 
@@ -67,6 +69,7 @@ inline void download(double* host, const double* device, size_t elements)
 // Own either local handles or the ABACUS Mp context for one matrix grid.
 struct Grid : ProcessGrid
 {
+    const bool use_mp;
     int cyclic = -1;
     int slabs = -1;
     cublasHandle_t blas = nullptr;
@@ -77,8 +80,10 @@ struct Grid : ProcessGrid
 
     explicit Grid(const ProcessGrid& shape) : Grid(shape, mp_available && shape.size > 1) {}
 
-    Grid(const ProcessGrid& shape, bool use_mp) : ProcessGrid(shape)
+    Grid(const ProcessGrid& shape, bool distributed) : ProcessGrid(shape), use_mp(distributed)
     {
+        if (!mp_available && use_mp)
+            throw std::invalid_argument("RI-RS Mp backend was explicitly requested but is unavailable");
         if (!use_mp && !rank)
         {
             check(cublasCreate(&blas), "local cuBLAS");
@@ -102,8 +107,6 @@ struct Grid : ProcessGrid
         int desc[9] = {1, cyclic, block, block, block, block, 0, 0, block};
         std::ostringstream log;
         init_cublasmp_resources(handles, device, desc, log);
-#else
-        throw std::invalid_argument("RI-RS Mp backend was explicitly requested but is unavailable");
 #endif
     }
     Grid(const Grid&) = delete;
@@ -112,7 +115,7 @@ struct Grid : ProcessGrid
     {
         if (blas) cublasDestroy(blas);
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-        finalize_cublasmp_resources(handles);
+        if (use_mp) finalize_cublasmp_resources(handles);
 #endif
         if (slabs >= 0) Cblacs_gridexit(slabs);
         if (cyclic >= 0) Cblacs_gridexit(cyclic);
@@ -121,7 +124,7 @@ struct Grid : ProcessGrid
     void sync() const
     {
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-        if (!blas) check(cudaStreamSynchronize(handles.stream), "distributed CUDA stream");
+        if (use_mp) check(cudaStreamSynchronize(handles.stream), "distributed CUDA stream");
 #endif
     }
 };
@@ -152,7 +155,7 @@ struct Matrix
         const size_t capacity = size_t(ld) * std::max(1, cols);
         storage.reserve(capacity);
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
-        if (g.blas) return;
+        if (!g.use_mp) return;
         check(cublasMpMatrixDescriptorCreate(m, n, block, block, 0, 0, ld, CUDA_R_64F,
                                              g.handles.cublasmp_grid, &blas), "BLAS descriptor");
         check(cusolverMpCreateMatrixDesc(&solver, g.handles.cusolvermp_grid, CUDA_R_64F,

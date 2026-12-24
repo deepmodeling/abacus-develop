@@ -5,6 +5,7 @@
 #include "gamma_waves.h"
 #include "fourier_modes.h"
 #include "grid_plan.h"
+#include "quadrature_library.h"
 #include <dlfcn.h>
 #include <functional>
 
@@ -40,17 +41,14 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
         descriptors.insert(descriptors.end(), {c.x, c.y, c.z, M_PI * pack.harmonics[h].l / 2,
                                                double(h), double(a)});
     };
-    void* library = dlopen(std::getenv("RIRS_LIB"), RTLD_NOW);
-    if (!library) throw std::runtime_error(dlerror());
-    cublasHandle_t h;
-    check(cublasCreate(&h), "Fourier cuBLAS");
+    QuadratureLibrary workspace;
+    workspace.open(std::getenv("RIRS_LIB"));
+    void* library = workspace.lib.get();
+    cublasHandle_t h = workspace.handle;
     if (translated)
     {
         FourierModes modes(g, centers, grid, pack.waves.indices, rank, size, describe);
-        Row result = project_modes(g, grid, modes, library, h, shape, stride, adjoint, pack);
-        check(cublasDestroy(h), "Fourier handle");
-        dlclose(library);
-        return result;
+        return project_modes(g, grid, modes, library, h, shape, stride, adjoint, pack);
     }
     Buffer rowmap;
     Buffer colmap;
@@ -114,8 +112,6 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
         result.resize(size_t(rows) * cols);
         download(result.data(), metric.data, result.size());
     }
-    check(cublasDestroy(h), "Fourier handle");
-    dlclose(library);
     return result;
 }
 }

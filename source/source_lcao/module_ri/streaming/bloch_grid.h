@@ -142,28 +142,27 @@ struct ImageGrid
         Points positions;
         // The twist belongs to the AO only. For the potential, copies at
         // the same BvK translation with different twists share one column.
-        for (size_t j=0;j<shifts.size()+mesh.cells.size();++j)
+        for (const CellIndex& r : shifts) seen[mesh.index(r)]=true;
+        for (const CellIndex& r : mesh.cells)
         {
-            const bool extra=j>=shifts.size();
-            const CellIndex& r=extra ? mesh.cells[j-shifts.size()] : shifts[j];
             const int id=mesh.index(r);
-            if (extra && seen[id]) continue;
-            if (extra)
+            if (seen[id]) continue;
+            seen[id]=true;
+            shifts.push_back(r);
+            twist.push_back(Mesh::phase(mesh.origin,r));
+            for (size_t a=0;a<nat;++a)
             {
-                shifts.push_back(r);
-                twist.push_back(Mesh::phase(mesh.origin,r));
-                for (size_t a=0;a<nat;++a)
-                {
-                    orbitals.type.push_back(g.type[a]);
-                    const int ao=dimension(size_t(orbitals.ao.back())+g.width(a));
-                    const int aux=dimension(size_t(orbitals.aux.back())+g.naux(a));
-                    orbitals.ao.push_back(ao);
-                    orbitals.aux.push_back(aux);
-                }
+                orbitals.type.push_back(g.type[a]);
+                const int ao=dimension(size_t(orbitals.ao.back())+g.width(a));
+                const int aux=dimension(size_t(orbitals.aux.back())+g.naux(a));
+                orbitals.ao.push_back(ao);
+                orbitals.aux.push_back(aux);
             }
+        }
+        for (const CellIndex& r : shifts)
+        {
             const Point offset=Point(r[0],r[1],r[2])*g.lattice;
             for (const Point& c:centers) positions.push_back(c+offset);
-            seen[id]=true;
         }
         const CellIndex& dims=mesh.period;
         const ModuleBase::Matrix3 repeat(dims[0],0,0,0,dims[1],0,0,0,dims[2]);
