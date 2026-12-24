@@ -137,7 +137,7 @@ extern "C" void transfer_batch(const TransferBatch& grid,cublasHandle_t h,int n,
     double* back = projection + ns*grid.parts;
     double* dphi = back + ns;
     const size_t blocks = (sp+255)/256;
-    fold_transfer<false><<<blocks,256>>>(grid,sp,psi,y);
+    if (psi) fold_transfer<false><<<blocks,256>>>(grid,sp,psi,y);
     if (reverse) project_pairs(h,n,s,p,grid.parts,projection,y,grid.integral,true,false,grid.weight);
     if (!reverse || ionic) sampling_clear(pair,ns*grid.parts);
     if (ionic)

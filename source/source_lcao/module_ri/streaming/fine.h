@@ -14,6 +14,7 @@
 #include "radial_shells.h"
 #include "sample_rows.h"
 #include "translations.h"
+#include "transfer_sites.h"
 #include "potential.h"
 namespace rirs {
 
@@ -54,6 +55,7 @@ struct Samples
 
     std::vector<std::shared_ptr<Batch>> blocks;
     size_t cached=0;
+    std::vector<Row> vertices;
 
     Batch* lookup(size_t index,size_t elements)
     {
@@ -79,6 +81,8 @@ struct GridPass
     Samples& cache;
     TransferBatch& transfer;
     IntegrateTransfer integrate;
+    const Geometry& primitive;
+    const Point& q;
 };
 
 template<bool bloch_samples,class Basis,class Aux>
@@ -185,7 +189,14 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid_v2"));
         if (!split) throw std::runtime_error("RIRS_GAMMA requires a matching rirs_quadrature build");
     }
-    const bool translate=!bloch_samples && local && translation_sites(g,folded,plan.anchored);
+    const Geometry& primitive=pass ? pass->primitive : g;
+    const bool projected=bloch_samples && !split && !forces;
+    const bool translate=(projected || !bloch_samples) && local && translation_sites(primitive,folded,plan.anchored);
+    if (bloch_samples && translate)
+    {
+        samples_gpu->vertices.resize(cache->size());
+        cache=&samples_gpu->vertices;
+    }
     if (split && translate) folded.potential=&field;
     std::vector<RadialShells> quadrature;
     for (const std::string& element : g.species)
@@ -216,7 +227,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         std::printf("TRANSLATION_SHAPE,%d,%d,%d,%d,%d\n", rank, folded.nx, folded.ny, folded.nz, n);
         std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.aux.defects.size(),int(reverse));
         std::fflush(stdout);
-        translation_grid(g,basis,aux,offsets,counts,tables,folded);
+        translation_grid(primitive,basis,aux,offsets,counts,tables,folded);
     }
     dt.load(tables);
     if(forces && !bloch_samples && (!translate || !folded.aux.defects.empty()))
@@ -330,7 +341,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 total_columns+=size_t(s)*m;
             }
             const size_t elements=size_t(s)*(size_t(m)+p);
-            Samples::Batch* saved=bloch_samples?samples_gpu->lookup(block,elements):nullptr;
+            Samples::Batch* saved=bloch_samples && !translate?samples_gpu->lookup(block,elements):nullptr;
             ++block;
             const bool sampled=saved && saved->phi.data;
             Buffer& orbitals=saved && !forces?saved->phi:phi;
@@ -431,7 +442,10 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     }
             translated+=group.kept.size()*folded.cells;
         }
-        if(forces)
+        if (bloch_samples)
+            transfer_sites(work.lib.get(),work.handle,pass->transfer,n,g,folded,pass->q,
+                           offsets,counts,tables,dt.data,reverse);
+        else if(forces)
         {
             using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*,double*);
             Grad gradient=reinterpret_cast<Grad>(dlsym(work.lib.get(),"periodic_response"));

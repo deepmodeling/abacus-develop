@@ -11,6 +11,8 @@ if(USE_CUDA
     potential_sites.cuh
     transfer_batch.cuh
     transfer_batch.h
+    translated_transfer.cuh
+    translated_transfer.h
     bloch_sparse.h
     bloch_sparse.cuh)
   target_link_libraries(rirs_quadrature PRIVATE CUDA::cublas CUDA::cusparse)

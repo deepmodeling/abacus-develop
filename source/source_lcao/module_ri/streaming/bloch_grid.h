@@ -185,7 +185,7 @@ struct ImageGrid
         double* adjoint=back ? back->data : nullptr;
         TransferBatch transfer={mesh.count,images,m,p,components,parts,weight,
                                 phases.data,density.data,projection.data,adjoint,nullptr};
-        const GridPass pass={samples,transfer,run};
+        const GridPass pass={samples,transfer,run,g,mesh.transfers[q]};
         Row unused;
         // Each owner integrates the full primitive cell for its disjoint
         // sample rows. Only the final force needs a reduction across owners.
