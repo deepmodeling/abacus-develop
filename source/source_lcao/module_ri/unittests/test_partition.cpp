@@ -25,7 +25,7 @@ double displaced(PartitionSites sites, int component, double step)
 }
 
 template<int iterations>
-void check_response(Partition kind, bool equal, double radius)
+void check_response(Partition kind, bool equal, double radius, double fraction)
 {
     const Points centers{{.34,-.17,.42}, {3.1,.43,-.55}, {1.91,2.64,.27}, {-1.37,2.31,.86}};
     const std::vector<int> owners{0, 1, 2, 0};
@@ -35,7 +35,7 @@ void check_response(Partition kind, bool equal, double radius)
         radii[1] = bragg_bohr("Mg");
         radii[2] = bragg_bohr("O");
     }
-    const PartitionSites sites(centers, owners, radii, radius, kind);
+    const PartitionSites sites(centers, owners, radii, radius, kind, fraction);
     const Point q = centers[0] + offset;
     double sum = 0.;
     PartitionPoint sample;
@@ -51,7 +51,7 @@ void check_response(Partition kind, bool equal, double radius)
     const double w = sample.weight<iterations>(sites, q, 3, 0., nullptr);
     ASSERT_GT(w, .01);
     ASSERT_LT(w, .99);
-    if (!equal && radius == 10.)
+    if (!equal && radius == 10. && fraction == 1.)
     {
         if (kind == Partition::ssf) EXPECT_NEAR(w, .30661388512408966, 1.e-14);
         if (kind == Partition::becke2) EXPECT_NEAR(w, .35554257040751464, 1.e-14);
@@ -81,8 +81,8 @@ void check_response(Partition kind, bool equal, double radius)
     }
     const int rule = static_cast<int>(kind);
     const double residual = std::abs(sum - 1.);
-    std::printf("PARTITION,%d,%d,%d,%.2f,%.2e,%.17g,%.17g,%.17g,%.17g\n",
-                iterations, rule, equal, radius, h, w, residual, errors[0], errors[1]);
+    std::printf("PARTITION,%d,%d,%d,%.2f,%.2e,%.17g,%.17g,%.17g,%.17g,%.1f\n",
+                iterations, rule, equal, radius, h, w, residual, errors[0], errors[1], fraction);
     EXPECT_LE(errors[0], 1.e-10);
     EXPECT_LE(errors[1], 1.e-10);
 }
@@ -93,8 +93,12 @@ TEST(Partition, NormalizationAndMovingImageDerivatives)
         for (const bool equal : {false, true})
             for (const double radius : {10., 3.8})
             {
-                check_response<2>(kind, equal, radius);
-                check_response<3>(kind, equal, radius);
+                for (const double fraction : {1., .5, 0.})
+                {
+                    if (kind == Partition::legacy && fraction != 1.) continue;
+                    check_response<2>(kind, equal, radius, fraction);
+                    check_response<3>(kind, equal, radius, fraction);
+                }
             }
 }
 
@@ -105,11 +109,14 @@ TEST(Partition, VanishingProductsAndBraggDirection)
     const Row radii{bragg_bohr("Mg"), bragg_bohr("O")};
     for (const Partition kind : {Partition::ssf, Partition::becke2, Partition::becke3})
     {
-        const PartitionSites sites(centers, owners, radii, 10., kind);
+        const PartitionSites sites(centers, owners, radii, 10., kind, 1.);
         PartitionPoint sample;
         Row forces(15);
         const Point midpoint(2.,0.,0.);
         EXPECT_GT(sample.weight<3>(sites, midpoint, 2, 0., nullptr), .5);
+        const Row empty;
+        const PartitionSites equal(centers, owners, empty, 10., kind, 0.);
+        EXPECT_DOUBLE_EQ(sample.weight<3>(equal, midpoint, 2, 0., nullptr), .5);
         EXPECT_EQ(sample.weight<3>(sites, centers[1], 2, 1., &forces), 0.);
         EXPECT_EQ(sample.weight<3>(sites, centers[0], 2, 1., &forces), 1.);
         EXPECT_EQ(forces, Row(15));

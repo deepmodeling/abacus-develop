@@ -14,15 +14,16 @@ struct PartitionSites
     Row bragg;
     double radius;
     Partition kind;
+    double bragg_fraction;
 
     PartitionSites(const Points& sites, const std::vector<int>& atoms, const Row& radii,
-                   double cutoff, Partition rule)
-        : centers(sites), owners(atoms), bragg(radii), radius(cutoff), kind(rule)
+                   double cutoff, Partition rule, double fraction)
+        : centers(sites), owners(atoms), bragg(radii), radius(cutoff), kind(rule), bragg_fraction(fraction)
     {
     }
 
-    PartitionSites(const Geometry& g, int a, const Point& center, Partition rule)
-        : radius(g.grid_radius), kind(rule)
+    PartitionSites(const Geometry& g, int a, const Point& center, const GridPlan& grid)
+        : radius(g.grid_radius), kind(grid.partition), bragg_fraction(grid.bragg_fraction)
     {
         centers.push_back(center);
         owners.push_back(a);
@@ -34,7 +35,7 @@ struct PartitionSites
             centers.push_back(g.centers[j]);
             owners.push_back(g.images[j].first);
         }
-        if (kind != Partition::legacy)
+        if (kind != Partition::legacy && bragg_fraction)
             for (const int b : owners)
             {
                 const std::string& element = g.species[g.type[b]];
@@ -69,7 +70,9 @@ class PartitionPoint
         const size_t b = selected[j];
         const double inv = 1. / (sites.centers[b] - sites.centers[a]).norm();
         const double mu = (distances[i] - distances[j]) * inv;
-        const double adjustment = bragg_adjustment(sites.bragg[a], sites.bragg[b]);
+        double adjustment = 0.;
+        if (sites.bragg_fraction)
+            adjustment = sites.bragg_fraction * bragg_adjustment(sites.bragg[a], sites.bragg[b]);
         const Switch factor = pair_switch(mu, adjustment, sites.kind);
         return {inv, mu, factor};
     }

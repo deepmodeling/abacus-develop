@@ -11,7 +11,10 @@ Append at most one radial suffix (`:m4` or `:mk`) to mapping 0 and at most
 one partition suffix (`:ssf`, `:becke2` or `:becke3`). The independent
 `:pruned` suffix retains the existing bands in r/B for peaks 974 and 1202.
 For example, `60x1202:0:1e-12:pruned:m4:ssf` requests all three changes.
-The shifted maps and new partitions require element labels from H to Lr.
+For any normalized partition, append `:equal` to disable the Bragg shift
+or `:half` to halve its clipped value. Both keep the full distance
+denominator and its response. Radius lookup for radial scaling, angular
+pruning or nonzero pair adjustment requires labels from H to Lr.
 
 For a rigid displacement of a rectangular supercell, append `:anchored`
 to infer the half-cell grid origin from the first atom. Choose a repeating

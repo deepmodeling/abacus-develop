@@ -30,6 +30,11 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     EXPECT_EQ(defaults.partition, Partition::legacy);
     EXPECT_FALSE(defaults.anchored);
     EXPECT_TRUE(GridPlan("60x974:anchored:becke2").anchored);
+    EXPECT_DOUBLE_EQ(defaults.bragg_fraction, 1.);
+    EXPECT_DOUBLE_EQ(GridPlan("60x974:mk:becke2:equal").bragg_fraction, 0.);
+    EXPECT_DOUBLE_EQ(GridPlan("60x1202:pruned:half:ssf").bragg_fraction, .5);
+    EXPECT_THROW(GridPlan("60x974:equal"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:ssf:half:equal"), std::invalid_argument);
     const GridPlan radial("60x974:0:1e-12:m4");
     EXPECT_EQ(radial.map, GridPlan::m4);
     EXPECT_FALSE(radial.pruned);

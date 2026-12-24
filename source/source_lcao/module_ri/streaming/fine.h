@@ -221,7 +221,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
-        const PartitionSites sites(g,a,center,plan.partition);
+        const PartitionSites sites(g,a,center,plan);
         std::vector<int> atoms;
         Row images;
         for(size_t j=0;j<g.images.size();++j)
@@ -406,7 +406,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 for(const SiteSamples& site:group.sites) if(site.atom>=0)
                 {
                     const Point center(site.center[0],site.center[1],site.center[2]);
-                    const PartitionSites sites(g,site.atom,center,plan.partition);
+                    const PartitionSites sites(g,site.atom,center,plan);
                     Row pts;
                     pts.reserve(4*group.kept.size());
                     for(int i:group.kept) if(site.weights[i])

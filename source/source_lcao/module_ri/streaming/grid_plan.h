@@ -23,6 +23,7 @@ struct GridPlan
     double cut=0.;
     bool pruned=false;
     bool anchored=false;
+    double bragg_fraction=1.;
     Partition partition=Partition::legacy;
     explicit GridPlan(const char* spec)
     {
@@ -40,6 +41,8 @@ struct GridPlan
             const std::string option=input.substr(start,length);
             if (option==":pruned" && !pruned) pruned=true;
             else if (option==":anchored" && !anchored) anchored=true;
+            else if (option==":equal" && bragg_fraction==1.) bragg_fraction=0.;
+            else if (option==":half" && bragg_fraction==1.) bragg_fraction=.5;
             else if (option==":m4" && map==cosine) map=m4;
             else if (option==":mk" && map==cosine) map=mk;
             else if (option==":ssf" && partition==Partition::legacy) partition=Partition::ssf;
@@ -48,6 +51,8 @@ struct GridPlan
             else throw std::invalid_argument("unknown or conflicting RI-RS grid option " + option);
             start=next;
         }
+        if (bragg_fraction!=1. && partition==Partition::legacy)
+            throw std::invalid_argument("radius adjustment requires ssf, becke2 or becke3");
         if (pruned && na!=974 && na!=1202)
             throw std::invalid_argument("pruned RI-RS requires 974 or 1202 angular points");
     }
