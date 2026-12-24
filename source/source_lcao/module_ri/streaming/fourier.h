@@ -48,14 +48,14 @@ Row distributed_fourier(CV& cv,const Cell& cell,const distributed::ProcessGrid& 
     return distributed::fourier_blocks(g,g.centers,pack,shape,adjoint);
 }
 
-template<bool shifted, class CV,class Cell>
-Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain,
+template<class CV,class Cell>
+Row transfer_fourier(CV& cv,const Cell& cell,const Row* adjoint,bool strain,
                   const Point& transfer, RadialTable& table)
 {
     GPU gpu;
     const Geometry g(cell,cv);
     const int width=g.aux.back();
-    const int p=shifted?dimension(size_t(2)*width):width;
+    const int p=dimension(size_t(2)*width);
     const size_t nf=size_t(3)*cell.nat;
     Row gradient(nf+(strain?9:0));
     typedef typename std::decay<decltype(cv.raw_basis(false))>::type AuxBasis;
@@ -68,14 +68,14 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
         Point c=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
         centers.push_back(c);
     }
-    const bool half=!shifted;
+    const bool half=false;
     const GammaWaves waves=table.sample(basis,g.lattice,transfer,half);
     const Points& dirs=waves.vectors;
     const GammaProjector pack(waves,table.radial,cell.omega,table.omega,strain,half,basis);
     const int channels=pack.harmonics.size();
     bool first=true;
     if(adjoint) gpu.load_left(*adjoint);
-    for(size_t start=size_t(2048)*rank;start<dirs.size();start+=size_t(2048)*size)
+    for(size_t start=0;start<dirs.size();start+=2048)
     {
         const int n=std::min<size_t>(2048,dirs.size()-start);
         Row chi(size_t(p)*2*n);
@@ -111,14 +111,14 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                         const double value=packet[3+f];
                         chi[pos]=value*c;
                         chi[pos+p]=value*sn;
-                        if (shifted) conjugate_column(&chi[pos],width);
+                        conjugate_column(&chi[pos],width);
                         if (strain)
                         {
                             const Point derivative(packet[3+f+channels],packet[3+f+2*channels],
                                                    packet[3+f+3*channels]);
                             dq[pos]=derivative*c;
                             dq[pos+p]=derivative*sn;
-                            if (shifted) conjugate_column(&dq[pos],width);
+                            conjugate_column(&dq[pos],width);
                         }
                     }
                 }
@@ -138,11 +138,8 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                     {
                         size_t j=i+size_t(2)*p*k;
                         phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
-                        if(shifted)
-                        {
-                            j+=width;
-                            phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
-                        }
+                        j+=width;
+                        phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
                     }
                     change+=2*phase*dirs[start+k];
                 }

@@ -308,7 +308,7 @@ struct BlochExchange
         sum_matrix(forces.data(),forces.size(),fit.comm);
         const double factor=states.size()==1?-2.:-1.;
         ex.force_exx.create(nat,3);
-        for (int i=0; i<nf; ++i) ex.force_exx.c[i]=factor*forces[i];
+        for (size_t i=0; i<nf; ++i) ex.force_exx.c[i]=factor*forces[i];
         if (strain)
         {
             double* raw=forces.data()+nf;

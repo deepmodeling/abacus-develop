@@ -3,7 +3,8 @@
 
 #include "gpu.h"
 #include "process_grid.h"
-#include <cusolverDn.h>
+#include "local_solver.h"
+#include <memory>
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
@@ -53,7 +54,7 @@ struct Grid : ProcessGrid
     int cyclic = -1;
     int slabs = -1;
     cublasHandle_t blas = nullptr;
-    cusolverDnHandle_t solver = nullptr;
+    std::unique_ptr<LocalSolver> solver;
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
     CublasMpResources handles;
 #endif
@@ -65,7 +66,7 @@ struct Grid : ProcessGrid
         if (!use_mp && size == 1)
         {
             check(cublasCreate(&blas), "local cuBLAS");
-            check(cusolverDnCreate(&solver), "local cuSOLVER");
+            solver.reset(new LocalSolver);
             return;
         }
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
@@ -94,7 +95,6 @@ struct Grid : ProcessGrid
     {
         if (blas)
         {
-            cusolverDnDestroy(solver);
             cublasDestroy(blas);
             return;
         }

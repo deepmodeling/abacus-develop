@@ -28,7 +28,7 @@ struct TransferFit
         inverse.resize(mesh.count);
         for (int q=rank; q<mesh.count; q+=size)
         {
-            Row v=fourier_block<true>(cv,cell,0,1,nullptr,false,mesh.transfers[q],radial);
+            Row v=transfer_fourier(cv,cell,nullptr,false,mesh.transfers[q],radial);
             Row ev;
             Row& root=inverse[q];
             root=metric_eigenvectors(std::move(v),p,ev);
@@ -106,7 +106,7 @@ struct TransferFit
                 Row bar=gpu.multiply(p,p,n,zv,tmp,false,true);
                 for (double& v:bar) v*=-weight;
                 const bool strain=forces->size()>size_t(3)*cell.nat;
-                const Row grad=fourier_block<true>(cv,cell,0,1,&bar,strain,mesh.transfers[q],radial);
+                const Row grad=transfer_fourier(cv,cell,&bar,strain,mesh.transfers[q],radial);
                 for (size_t i=0; i<forces->size(); ++i) (*forces)[i]-=grad[i];
             }
         }

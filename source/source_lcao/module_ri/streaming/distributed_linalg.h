@@ -112,14 +112,7 @@ inline void factor(Matrix& a, const char* operation)
     Workspace w;
     if (a.grid.solver)
     {
-        int length = 0;
-        check(cusolverDnDpotrf_bufferSize(a.grid.solver, CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), a.m,
-                                         &length), "local POTRF size");
-        if (length < 0) throw std::overflow_error("RI-RS invalid cuSOLVER workspace");
-        w.device.reserve(length);
-        check(cusolverDnDpotrf(a.grid.solver, CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), a.m,
-                               w.device.data, length, w.status()), "local POTRF");
-        w.verify(a.grid, operation);
+        a.grid.solver->factor(CUBLAS_FILL_MODE_LOWER, a.m, a.ptr(), operation);
         return;
     }
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
@@ -284,9 +277,7 @@ inline void solve(const Matrix& a, Matrix& b, const Row& scale)
     Workspace w;
     if (a.grid.solver)
     {
-        check(cusolverDnDpotrs(a.grid.solver, CUBLAS_FILL_MODE_LOWER, a.m, b.n, a.ptr(), a.m,
-                               b.ptr(), b.m, w.status()), "local POTRS");
-        w.verify(a.grid, "RI-RS triangular solve");
+        a.grid.solver->solve(CUBLAS_FILL_MODE_LOWER, a.m, b.n, a.ptr(), b.ptr());
         rescale(b, scale);
         return;
     }
