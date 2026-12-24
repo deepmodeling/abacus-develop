@@ -77,7 +77,10 @@ extern "C" void sparse_multiply(SparseWorkspace& workspace,const SparseOrbitals&
     const cusparseOperation_t tb=CUSPARSE_OPERATION_NON_TRANSPOSE;
     const double one[2]={1.,0.};
     size_t bytes=0;
-    const cusparseSpMMAlg_t algorithm=CUSPARSE_SPMM_ALG_DEFAULT;
+    // The forward products feed the regularized Gram solve. Even one ulp
+    // of scheduling noise here can change the density response. CSR_ALG3
+    // has a fixed reduction order and requires a non-transposed sparse A.
+    const cusparseSpMMAlg_t algorithm=transpose ? CUSPARSE_SPMM_ALG_DEFAULT : CUSPARSE_SPMM_CSR_ALG3;
     sparse_check(cusparseSpMM_bufferSize(cache.handle,ta,tb,one,op.a,op.b,one,op.c,type,algorithm,&bytes));
     cache.reserve(bytes);
     sparse_check(cusparseSpMM(cache.handle,ta,tb,one,op.a,op.b,one,op.c,type,algorithm,cache.scratch));
