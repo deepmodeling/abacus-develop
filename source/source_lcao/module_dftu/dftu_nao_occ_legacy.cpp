@@ -1,5 +1,5 @@
 #include "dftu_nao_occ_legacy.h"
-#include "dftu_nao_occ_legacy_mix.h"
+#include "dftu_occ_mix_legacy.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "dftu_nao_folding.h"
 #include "source_base/timer.h"

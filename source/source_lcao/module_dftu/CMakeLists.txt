@@ -11,7 +11,7 @@ if(ENABLE_LCAO)
     dftu_nao_pots.cpp
     dftu_full_dc.cpp
     dftu_nao_occ_legacy.cpp
-    dftu_nao_occ_legacy_mix.cpp
+    dftu_occ_mix_legacy.cpp
     dftu_nao_energy.cpp
     dftu_nao_op.cpp
     dftu_nao_op_occ.cpp

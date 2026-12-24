@@ -1,5 +1,5 @@
-#ifndef ABACUS_DFTU_NAO_OCC_LEGACY_MIX_H
-#define ABACUS_DFTU_NAO_OCC_LEGACY_MIX_H
+#ifndef ABACUS_DFTU_OCC_MIX_LEGACY_H
+#define ABACUS_DFTU_OCC_MIX_LEGACY_H
 
 #include "source_base/matrix.h"
 #include "source_cell/unitcell.h"
@@ -21,4 +21,4 @@ void mix_plain(
 } // namespace detail
 } // namespace DFTU_LCAO
 
-#endif // ABACUS_DFTU_NAO_OCC_LEGACY_MIX_H
+#endif // ABACUS_DFTU_OCC_MIX_LEGACY_H

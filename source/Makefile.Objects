@@ -1241,7 +1241,7 @@ OBJS_DFTU=dftu_nao_fs_k.o\
       dftu_nao_op_legacy.o\
       dftu_nao_adj.o\
       dftu_nao_occ_legacy.o\
-      dftu_nao_occ_legacy_mix.o
+      dftu_occ_mix_legacy.o
 
 OBJS_DELTASPIN=basic_funcs.o\
       cal_mw_from_lambda.o\

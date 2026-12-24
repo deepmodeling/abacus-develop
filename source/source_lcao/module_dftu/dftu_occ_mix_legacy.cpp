@@ -1,4 +1,4 @@
-#include "dftu_nao_occ_legacy_mix.h"
+#include "dftu_occ_mix_legacy.h"
 
 namespace DFTU_LCAO
 {
