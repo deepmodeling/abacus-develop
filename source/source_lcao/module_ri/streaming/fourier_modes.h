@@ -25,7 +25,7 @@ struct FourierModes
     std::vector<int> offset;
     std::vector<int> cell;
     std::vector<int> modes;
-    std::vector<std::vector<int>> waves;
+    std::vector<std::vector<size_t>> waves;
     Row orbitals;
     Row phase;
     int channels = 0;
@@ -59,7 +59,7 @@ struct FourierModes
         }
         for (int q = rank; q < grid.cells; q += size) modes.push_back(q);
         waves.resize(modes.size());
-        for (int i = 0; i < int(indices.size()); ++i)
+        for (size_t i = 0; i < indices.size(); ++i)
         {
             const ReciprocalSphere::Index& d = indices[i];
             const int q = periodic_index(d[0],d[1],d[2],grid);
@@ -103,6 +103,40 @@ inline std::vector<std::vector<OrbitalRange>> orbital_ranges(const Geometry& g, 
     return result;
 }
 
+// Transform the orbital-pair axis without narrowing the leading dimensions.
+inline void project_pairs(cublasHandle_t handle, cublasOperation_t op, size_t pairs, int cols, int inner,
+                          const double* source, const double* phase, int stride, double beta, double* target)
+{
+    const double one = 1.;
+    if (pairs <= INT_MAX)
+    {
+        const int rows = static_cast<int>(pairs);
+        check(cublasDgemm(handle, CUBLAS_OP_N, op, rows, cols, inner, &one, source, rows,
+                          phase, stride, &beta, target, rows), "Fourier translation");
+        return;
+    }
+#if CUDART_VERSION >= 12000
+    check(cublasDgemm_64(handle, CUBLAS_OP_N, op, pairs, cols, inner, &one, source, pairs,
+                         phase, stride, &beta, target, pairs), "wide Fourier translation");
+#else
+    // CUDA 11 has 64-bit pointer offsets but only LP64 GEMM dimensions.
+    matrix_chunks(pairs, 1, [&](size_t start, int rows) {
+        for (int k = 0; k < inner; ++k)
+        {
+            const double scale = k ? 1. : beta;
+            const double* left = source + size_t(k)*pairs + start;
+            for (int j = 0; j < cols; ++j)
+            {
+                const size_t index = op == CUBLAS_OP_N ? k + size_t(j)*stride : j + size_t(k)*stride;
+                double* out = target + size_t(j)*pairs + start;
+                check(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, rows, 1, 1, &one, left, rows,
+                                  phase + index, 1, &scale, out, rows), "Fourier translation column");
+            }
+        }
+    });
+#endif
+}
+
 // Keep the derivatives in the compressed translation basis. Contract each
 // local metric block immediately, before accepting another shift panel.
 inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
@@ -113,8 +147,8 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
     const int cols = local_count(g.aux.back(), shape.ic, shape.nc, shape.block);
     const int nat = g.type.size();
     const int channels = modes.channels;
-    const int pairs = channels * channels;
-    const int width = 2 * modes.modes.size();
+    const size_t pairs = size_t(channels) * channels;
+    const int width = dimension(2 * modes.modes.size());
     const int plane = grid.nx * grid.ny;
     const std::vector<std::vector<OrbitalRange>> left = orbital_ranges(g, modes, shape.ir, shape.nr, shape);
     const std::vector<std::vector<OrbitalRange>> right = orbital_ranges(g, modes, shape.ic, shape.nc, shape);
@@ -138,8 +172,6 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
     constexpr int tile = 4;
     panel.reserve(size_t(tile) * pairs);
     Row host(size_t(tile) * pairs);
-    const double one = 1.;
-    const double zero = 0.;
     for (int axis = 0; axis < (adjoint ? 3+int(strain) : 1); ++axis)
     {
         for (int first = 0; first < grid.cells; first += tile)
@@ -170,14 +202,13 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                 sum_blocks(host.data(),count*pairs);
                 upload(panel.data,host.data(),size_t(count)*pairs);
                 const double beta = first ? 1. : 0.;
-                check(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,pairs,width,count,&one,panel.data,
-                                  pairs,phase.data + size_t(first)*width,width,&beta,coefficients.data,pairs),
-                      "Fourier shift adjoint");
+                const double* phases = phase.data + size_t(first)*width;
+                project_pairs(handle,CUBLAS_OP_T,pairs,width,count,panel.data,phases,width,beta,coefficients.data);
                 continue;
             }
-            check(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, pairs, count, width, &one,
-                              coefficients.data + size_t(axis) * width * pairs, pairs, phase.data + size_t(first)*width,
-                              width, &zero, panel.data, pairs), "Fourier translation");
+            const double* source = coefficients.data + size_t(axis)*width*pairs;
+            const double* phases = phase.data + size_t(first)*width;
+            project_pairs(handle,CUBLAS_OP_N,pairs,count,width,source,phases,width,0.,panel.data);
             download(host.data(), panel.data, size_t(count) * pairs);
             sum_blocks(host.data(), count * pairs);
             #pragma omp parallel for schedule(dynamic)
@@ -242,7 +273,7 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
     const double start = grid_seconds();
     for (size_t q = 0; q < modes.modes.size(); ++q)
     {
-        const std::vector<int>& indices = modes.waves[q];
+        const std::vector<size_t>& indices = modes.waves[q];
         if (indices.empty()) throw std::invalid_argument("unoccupied Fourier mode");
         for (size_t first = 0; first < indices.size(); first += chunk)
         {
@@ -268,7 +299,7 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
         stress.load(Row(9));
         for (size_t q=0; q<modes.modes.size(); ++q)
         {
-            const std::vector<int>& indices = modes.waves[q];
+            const std::vector<size_t>& indices = modes.waves[q];
             for (size_t first=0; first<indices.size(); first+=chunk)
             {
                 const int count = std::min<size_t>(chunk,indices.size()-first);

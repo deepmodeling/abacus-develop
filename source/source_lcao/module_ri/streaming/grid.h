@@ -32,9 +32,9 @@ inline Points candidates(Point center, int nao, int alpha, int la, int lp, doubl
     const size_t needed = (nao * per_orbital + n - 1) / n;
     const int shells = std::max(8, dimension(needed));
     Points points;
-    for (int i = 1; i <= shells; ++i)
+    for (size_t i = 1; i <= size_t(shells); ++i)
     {
-        double r = -cutoff * std::log1p(-double(i)/(shells+1)) / std::log(shells+1.);
+        double r = -cutoff * std::log1p(-double(i)/(shells+1.)) / std::log(shells+1.);
         for (int j = 0; j < n; ++j)
             points.push_back(center + r * sphere.get_grid_coor()[j]);
     }

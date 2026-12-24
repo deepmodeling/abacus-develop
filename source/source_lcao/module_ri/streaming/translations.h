@@ -62,16 +62,17 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
     const int nx=std::lround(periods.x/unit);
     const int ny=std::lround(periods.y/unit);
     const int nz=std::lround(periods.z/unit);
-    if(nx*ny*nz!=count) return false;
+    if(nx<=0 || ny<=0 || nz<=0 || size_t(nx)*ny>size_t(count) || size_t(nx)*ny*nz!=size_t(count))
+        return false;
     grid.nx=nx;
     grid.ny=ny;
     grid.nz=nz;
     grid.lx=periods.x;
     grid.ly=periods.y;
     grid.lz=periods.z;
-    const double hx=periods.x/(2*nx);
-    const double hy=periods.y/(2*ny);
-    const double hz=periods.z/(2*nz);
+    const double hx=periods.x/(2.*nx);
+    const double hy=periods.y/(2.*ny);
+    const double hz=periods.z/(2.*nz);
     const double roundoff=16*std::numeric_limits<double>::epsilon()*std::max({periods.x,periods.y,periods.z});
     grid.cells=count;
     grid.family.assign(nat,-1);
@@ -90,7 +91,7 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
                             periods.y*std::fmod(10000.+y/(2.*ny),1.),
                             periods.z*std::fmod(10000.+z/(2.*nz),1.));
         if(((site-c).norm()>roundoff && (wrapped-c).norm()>roundoff) || x<0 || y<0 || z<0 ||
-           x>=2*nx || y>=2*ny || z>=2*nz)
+           x>=2L*nx || y>=2L*ny || z>=2L*nz)
         {
             for(int j=g.aux[a];j<g.aux[a+1];++j) grid.aux.defects.push_back(j);
             for(int j=g.ao[a];j<g.ao[a+1];++j) grid.ao.defects.push_back(j);

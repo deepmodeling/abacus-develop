@@ -34,7 +34,7 @@ inline CellIndex explicit_period(const Points& points,int nk,int total)
         for (size_t i=1; i<fractions.size(); ++i)
             if (fractions[i]-fractions[i-1]>1.e-9) ++period[axis];
     }
-    const long long count=1LL*period[0]*period[1]*period[2];
+    const size_t count=checked_product(size_t(period[0])*period[1],period[2]);
     if (count!=total) throw std::invalid_argument("RI-RS requires a complete rectangular k mesh");
     return period;
 }
@@ -92,8 +92,10 @@ struct Mesh
             origin[j]=std::remainder(first[j]*period[j],1.)/period[j];
             if (std::abs(origin[j])<1.e-12) origin[j]=0;
         }
+        const size_t plane=size_t(period[0])*period[1];
+        const size_t total=checked_product(plane,period[2]);
+        count=dimension(total);
         cells=RI_Util::get_Born_von_Karmen_cells(period);
-        count=cells.size();
         for (const CellIndex& c:cells)
         {
             Point q;
@@ -186,7 +188,7 @@ struct Mesh
     {
         for (int j=0; j<3; ++j)
         {
-            const double shift=2*period[j]*origin[j];
+            const double shift=2.*period[j]*origin[j];
             if (std::abs(shift-std::round(shift))>1.e-10) return false;
         }
         return true;

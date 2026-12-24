@@ -67,7 +67,7 @@ struct Samples
             throw std::runtime_error("cannot query RI-RS sampling memory");
         const size_t bytes=checked_product(elements,sizeof(double));
         blocks.emplace_back();
-        if (cached+bytes<=total/2 && available>bytes+total/3)
+        if (bytes<=total/2 && cached<=total/2-bytes && available>bytes+total/3)
         {
             blocks.back()=std::make_shared<Batch>();
             cached+=bytes;
@@ -269,9 +269,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     const int centers=bloch_samples?int(cache->size()):nat;
     size_t block=0;
-    const int first=0;
-    const int step=1;
-    for(int a=first;a<centers;a+=step)
+    for(int a=0;a<centers;++a)
     {
         Point center;
         for(size_t j=0;j<g.images.size();++j)
@@ -334,7 +332,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             if(local)
             {
                 double radius=0;
-                for(int j=start;j<start+s;++j)
+                for(size_t j=start;j<start+s;++j)
                     radius=std::max(radius,(center-Point(pts[4*j],pts[4*j+1],pts[4*j+2])).norm());
                 std::vector<bool> used(nat);
                 std::vector<bool> used_aux(nat);
@@ -369,7 +367,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 selected_columns+=size_t(s)*active;
                 total_columns+=size_t(s)*m;
             }
-            const size_t elements=size_t(s)*(m+p);
+            const size_t elements=size_t(s)*(size_t(m)+p);
             Samples::Batch* saved=bloch_samples?samples_gpu->lookup(block,elements):nullptr;
             ++block;
             const bool sampled=saved && saved->phi.data;
