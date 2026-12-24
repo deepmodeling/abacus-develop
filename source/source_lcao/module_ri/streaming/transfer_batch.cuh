@@ -256,7 +256,8 @@ extern "C" void transfer_batch_v3(const TransferBatch* grids,int nq,cublasHandle
     if (ionic && count)
     {
         const dim3 atoms = sampling_grid((size_t(s)+127)/128,count);
-        ionic_sample<false><<<atoms,128>>>(points,s,images,tables,dphi,psi,bars+s,mapping,1,s,count);
+        double* image_gradients = bars + s;
+        ionic_sample<false,false><<<atoms,128>>>(points,s,images,tables,dphi,psi,image_gradients,mapping,1,s,count);
         if (profile) measure(profile->derivative,stamp);
     }
     sampling_check("RI-RS transfer quadrature");
