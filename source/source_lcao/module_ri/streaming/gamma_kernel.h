@@ -3,10 +3,31 @@
 
 #include "source_hamilt/module_xc/exx_info_ri.h"
 #include <cmath>
+#include <cstdlib>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 
 namespace rirs
 {
+inline double split_parameter(const char* text, double omega)
+{
+    if (!text) return 0.;
+    size_t end=0;
+    const double gamma=std::stod(text,&end);
+    if (end!=std::string(text).size() || !std::isfinite(gamma) || !(gamma>omega))
+        throw std::invalid_argument("RI-RS needs finite RIRS_GAMMA > omega in inverse bohr");
+    return gamma;
+}
+
+inline CoulombParam short_range_terms(double gamma)
+{
+    using Type = Conv_Coulomb_Pot_K::Coulomb_Type;
+    std::ostringstream value;
+    value<<std::setprecision(17)<<gamma;
+    return {{Type::Erfc,{{{"omega",value.str()},{"alpha","1"},{"singularity_correction","limits"}}}}};
+}
+
 inline double gamma_omega(const decltype(Exx_Info_RI::coulomb_param)& settings)
 {
     using Type = Conv_Coulomb_Pot_K::Coulomb_Type;

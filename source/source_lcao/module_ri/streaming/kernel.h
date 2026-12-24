@@ -71,6 +71,7 @@ struct Kernel
 
     ReferenceGrid reference;
     RadialTable radial;
+    PotentialData field;
     std::shared_ptr<BlochExchange> bloch;
     std::shared_ptr<ExchangeHistory> exchange_history;
     bool extrapolated=false;
@@ -131,10 +132,10 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         throw std::runtime_error("RI-RS cannot query available device memory");
     k.points=k.reference.sample(g,basis,alpha,lp,cutoff,rank,size,comm);
     k.radial.sphere.reference=k.reference.lattice;
-    k.radial.sphere.radius=reciprocal_cutoff(cv.raw_basis(false),k.radial.omega);
+    k.radial.sphere.radius=reciprocal_cutoff(cv.raw_basis(false),k.radial.split.omega);
     if (!rank)
         std::printf("RIRS_GAMMA,n=%d,p=%d,grid=%dx%d,block=%d,free=%zu,omega=%.12g,Gmax=%.12g\n",
-                    n,p,shape.nr,shape.nc,shape.block,available,k.radial.omega,k.radial.sphere.radius);
+                    n,p,shape.nr,shape.nc,shape.block,available,k.radial.split.omega,k.radial.sphere.radius);
     k.comm=comm;
     k.rank=rank;
     k.ranks=size;
@@ -163,6 +164,14 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         std::printf("BLOCK_GRID,%d,%d,%d,%d,%d,%zu\n",rank,n,m,k.metric_width,local,metric.elements);
     }
     std::vector<Row> points(nat);
+    if (k.radial.split.gamma)
+    {
+        Points centers(nat);
+        for (int a=0;a<nat;++a) centers[a]=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
+        const ModuleBase::Matrix3 identity(1,0,0,0,1,0,0,0,1);
+        const Orbitals& bare=cv.raw_basis(false);
+        build_potential(k.field,k.radial.split,g,identity,k.reference.lattice,centers,bare,k.radial.radial,k.strain);
+    }
     k.integrate=[&auxiliary,&basis,&k,g,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
         size_t available=0;
         size_t total=0;
@@ -171,7 +180,7 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         const int batches=sample_batch_count(k.rows.size(),g.ao.back(),g.aux.back(),available);
         sample_in_batches(a,k.rows,b,batches,[&](const Row& input,const std::vector<int>& rows,Row& output) {
             const int local=rows.size();
-            fine_rhs<false>(basis,auxiliary,g,input,local,rank,size,output,&points,back,forces,nullptr);
+            fine_rhs<false>(basis,auxiliary,g,input,local,rank,size,output,&points,back,forces,nullptr,k.field);
         });
     };
     const double elapsed=barrier(comm)-start;

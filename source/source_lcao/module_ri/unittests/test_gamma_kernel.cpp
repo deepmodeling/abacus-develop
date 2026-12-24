@@ -1,6 +1,16 @@
 #include "source_lcao/module_ri/streaming/gamma_kernel.h"
 #include <gtest/gtest.h>
 
+TEST(GammaKernel, OptInRangeSplit)
+{
+    EXPECT_DOUBLE_EQ(0.,rirs::split_parameter(nullptr,.11));
+    for (const char* value : {"", "nan", "inf", "0", "-1", ".1", ".11", ".45x"})
+        EXPECT_THROW(rirs::split_parameter(value,.11),std::invalid_argument);
+    EXPECT_DOUBLE_EQ(.45,rirs::split_parameter(".45",0.));
+    const CoulombParam terms=rirs::short_range_terms(.35123456789123);
+    EXPECT_DOUBLE_EQ(.35123456789123,rirs::gamma_omega(terms));
+}
+
 TEST(GammaKernel, OnlyAcceptsOneFiniteUntruncatedErfcTerm)
 {
     using Type = Conv_Coulomb_Pot_K::Coulomb_Type;

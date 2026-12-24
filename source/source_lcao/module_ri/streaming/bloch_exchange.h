@@ -19,6 +19,12 @@ bool enabled(const Input& input,size_t kernels)
     if (input.nspin>2 || input.symmetry=="1" || kernels!=1)
         throw std::invalid_argument("RI-RS requires collinear EXX without space-group reduction");
     // Repeated input terms may have coalesced in the EXX settings map.
+    if (input.exx_fock_alpha.size()==1 && input.exx_erfc_alpha.empty() && std::getenv("RIRS_GAMMA"))
+    {
+        if (input.exx_singularity_correction!="massidda")
+            throw std::invalid_argument("RI-RS Fock requires exx_singularity_correction massidda");
+        return true;
+    }
     if (!input.exx_fock_alpha.empty() || input.exx_erfc_alpha.size()!=1 || input.exx_erfc_omega.size()!=1)
         throw std::invalid_argument("RI-RS requires exactly one Erfc input term");
     return true;
@@ -79,7 +85,7 @@ struct BlochExchange
 
     template<class CV,class Basis,class Input>
     BlochExchange(CV& cv,const UnitCell& lattice,const Basis& basis,int lp,double radius,
-                  MPI_Comm comm,const Mesh& mesh_in,double omega,bool real_density,const Input& input,
+                  MPI_Comm comm,const Mesh& mesh_in,const RangeSplit& split,bool real_density,const Input& input,
                   ReferenceGrid& reference,const Basis& auxiliary,double tail_width)
         : screened(auxiliary), mesh(mesh_in), g(lattice,cv,basis,auxiliary,tail_width), fine(g,mesh,real_density), fit(comm),
           cutoff(radius), cell(&lattice)
@@ -87,7 +93,8 @@ struct BlochExchange
         keep_integrals=input.cal_force || input.cal_stress;
         const long long before=writes();
         const double tic=barrier(comm);
-        fit.radial.omega=omega;
+        fit.radial.split=split;
+        const double omega=split.omega;
         const char* density=std::getenv("RIRS_ALPHA");
         if (!density || std::stoi(density)<1) throw std::invalid_argument("set a positive RIRS_ALPHA");
         alpha=std::stoi(density);
@@ -106,6 +113,7 @@ struct BlochExchange
         GPU gpu;
         xk=gpu.transform(mesh,x,false);
         fit.prepare(cv,lattice,mesh,p);
+        fine.prepare_potential(mesh,g,aux,reference.lattice,fit.radial.radial,split,input.cal_stress);
         const double elapsed=barrier(comm)-tic;
         if (!fit.rank)
             std::printf("RIRS_BLOCH,N=%d,k0=%.12g %.12g %.12g,m=%d,n=%d,p=%d,images=%zu,components=%d\n",
@@ -350,14 +358,33 @@ std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& 
     std::shared_ptr<Kernel> kernel=std::make_shared<Kernel>(input.cal_stress,cell);
     if (previous && previous->cell==&cell) kernel->reference=std::move(previous->reference);
     previous.reset();
-    const double omega=screening(settings);
-    kernel->radial.omega=omega;
-    const double lengths=grid_plan().tail;
-    if (lengths>0.)
+    RangeSplit& split=kernel->radial.split;
+    const CoulombParam& terms=settings.begin()->second.second;
+    split.omega=terms.count(Conv_Coulomb_Pot_K::Coulomb_Type::Fock) ? 0. : screening(settings);
+    const char* request=std::getenv("RIRS_GAMMA");
+    split.gamma=split_parameter(request,split.omega);
+    const GridPlan& plan=grid_plan();
+    if (split.gamma)
+    {
+        if (plan.smooth_aux) throw std::invalid_argument("RIRS_GAMMA uses :tail and cannot use :smooth");
+        const double lengths=plan.tail ? plan.tail : 4.4;
+        const CoulombParam short_terms=short_range_terms(split.gamma);
+        const Basis& bare=cv.raw_basis(false);
+        kernel->extend(bare,short_terms,split.gamma,lengths);
+        if (!split.omega)
+        {
+            const CellIndex period=exchange_period(kv);
+            const ModuleBase::Matrix3 repeat(period[0],0,0,0,period[1],0,0,0,period[2]);
+            const ModuleBase::Matrix3 supercell=cell.lat0*repeat*cell.latvec;
+            split.zero.evaluate(supercell);
+            if (!(split.zero.value>0.))
+                throw std::invalid_argument("BvK cell has nonpositive Madelung mode for RI-RS whitening");
+        }
+    }
+    else if (plan.tail>0.)
     {
         const Basis& bare=cv.raw_basis(false);
-        const CoulombParam& terms=settings.begin()->second.second;
-        kernel->extend(bare,terms,omega,lengths);
+        kernel->extend(bare,terms,split.omega,plan.tail);
     }
     if (use_gamma(kv,real))
         prepare(cv,cell,basis,lp,cutoff,comm,*kernel);
@@ -365,7 +392,7 @@ std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& 
     {
         const Mesh mesh=exchange_mesh(kv,input,real);
         const Basis& auxiliary=kernel->screened(cv);
-        kernel->bloch=std::make_shared<BlochExchange>(cv,cell,basis,lp,cutoff,comm,mesh,omega,
+        kernel->bloch=std::make_shared<BlochExchange>(cv,cell,basis,lp,cutoff,comm,mesh,split,
                                                        real,input,kernel->reference,auxiliary,kernel->tail_width);
     }
     return kernel;

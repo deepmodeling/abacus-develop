@@ -12,6 +12,7 @@
 #include "radial_shells.h"
 #include "sample_rows.h"
 #include "translations.h"
+#include "potential.h"
 namespace rirs {
 
 // Share allocations across translations of one grid, not across geometries.
@@ -85,7 +86,8 @@ struct GridPass
 
 template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
-              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,const GridPass* pass)
+              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,const GridPass* pass,
+              const PotentialData& field)
 {
     Samples* samples_gpu=pass?&pass->cache:nullptr;
     const size_t resident=pass?pass->resident_bytes:0;
@@ -129,10 +131,10 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                         {
                             double value=f.getPsiuniform()[i];
                             double slope=f.getDpsiuniform()[i];
-                            if (auxiliary && (plan.smooth_aux || plan.tail))
+                            if (auxiliary && (plan.smooth_aux || g.tail_width))
                             {
                                 const double gap=f.getRcut()-i*f.getDruniform();
-                                if (plan.tail) taper_auxiliary(gap,g.tail_width,value,slope);
+                                if (g.tail_width) taper_auxiliary(gap,g.tail_width,value,slope);
                                 else smooth_auxiliary(gap,value,slope);
                             }
                             tables.insert(tables.end(),{value,slope});
@@ -181,7 +183,15 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     // The force kernel needs one writable copy of both sample arrays.
     int limit=bloch_samples?std::min(ordinary_limit,std::max(1,int(33554432/(size_t(m)+p)))):ordinary_limit;
     TranslationGrid folded;
-    const bool translate=!bloch_samples && local && translation_sites(g,folded,plan.anchored);
+    using SplitGrid=void(*)(cublasHandle_t,const PotentialData&,int,int,int,double*,double*,double*,double*,
+                            double*,double*,int,int,const double*,Row*,int);
+    SplitGrid split=nullptr;
+    if (field.stride)
+    {
+        split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid"));
+        if (!split) throw std::runtime_error("RIRS_GAMMA requires a matching rirs_quadrature build");
+    }
+    const bool translate=!split && !bloch_samples && local && translation_sites(g,folded,plan.anchored);
     std::vector<RadialShells> quadrature;
     for (const std::string& element : g.species)
     {
@@ -345,7 +355,11 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             const int image_count=dimension(image_atoms.size());
             if(forces) dr.reserve(s+3*image_atoms.size());
             const bool ionic=forces!=nullptr;
-            const int count=sampled?-image_count:image_count;
+            const double origin[3]={center.x,center.y,center.z};
+            if (split && !sampled)
+                split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,
+                      map.data,m,a,origin,nullptr,nat);
+            const int count=sampled || split ? -image_count : image_count;
             if (profile)
             {
                 const size_t fields=sizeof(double)*(phi.capacity+psi.capacity);
@@ -368,6 +382,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                        o.data,dr.data,map.data,active,packed.data,reverse,ionic);
             if(forces)
             {
+                if (split)
+                    split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,phi.data,psi.data,
+                          map.data,m,a,origin,forces,nat);
                 Row bars(s+3*image_atoms.size());
                 if(cudaMemcpy(bars.data(),dr.data,bars.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
                     throw std::runtime_error("ionic adjoint");

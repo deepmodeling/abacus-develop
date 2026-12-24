@@ -391,6 +391,22 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
 }
 
 #include "ionic.cuh"
+#include "potential.cuh"
+
+extern "C" void split_grid(cublasHandle_t h,const rirs::PotentialData& field,int s,int p,int count,
+                           double* points,double* images,double* tables,double* phi,double* psi,double* mapping,
+                           int m,int owner,const double* center,std::vector<double>* forces,int nat)
+{
+    if (!forces)
+    {
+        cudaMemset(phi,0,sizeof(double)*s*m);
+        cudaMemset(psi,0,sizeof(double)*s*p);
+        sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count);
+    }
+    rirs::Potential potential;
+    const double3 origin=make_double3(center[0],center[1],center[2]);
+    potential.project(h,field,s,points,p,psi,owner,origin,forces,nat);
+}
 
 extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs,

@@ -9,7 +9,7 @@ namespace rirs
 {
 struct RadialTable
 {
-    double omega=0.;
+    RangeSplit split;
     ReciprocalSphere sphere;
     GammaRadials radial;
 
@@ -38,14 +38,45 @@ Row distributed_fourier(CV& cv,const Cell& cell,const distributed::ProcessGrid& 
     const AuxBasis& basis=cv.raw_basis(false);
     const Point origin;
     const GammaWaves waves=table.sample(basis,g.lattice,origin,true);
-    const GammaProjector pack(waves,table.radial,cell.omega,table.omega,strain,true,basis);
+    const GammaProjector pack(waves,table.radial,cell.omega,table.split,strain,true,basis);
     for (int a=0;a<cell.nat;++a)
     {
         g.images.push_back({a,{0,0,0}});
         const Point center=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
         g.centers.push_back(center);
     }
-    return distributed::fourier_blocks(g,g.centers,pack,shape,adjoint);
+    Row projection=distributed::fourier_blocks(g,g.centers,pack,shape,adjoint);
+    if (strain && adjoint && !table.split.omega)
+    {
+        // The projection already differentiated 1/volume. Only the
+        // derivative of the Madelung coefficient remains at G=0.
+        const int p=g.aux.back();
+        const int rows=distributed::local_count(p,shape.ir,shape.nr,shape.block);
+        const int cols=distributed::local_count(p,shape.ic,shape.nc,shape.block);
+        Row monopoles(p);
+        Row packet(pack.stride());
+        pack(packet.data(),0);
+        for (int a=0;a<cell.nat;++a)
+        {
+            const double* first=packet.data()+3+pack.initial[g.type[a]];
+            std::copy_n(first,g.naux(a),monopoles.data()+g.aux[a]);
+        }
+        double weight=0.;
+        for (int j=0;j<cols;++j)
+        {
+            const int col=shape.global(j,shape.ic,shape.nc);
+            if (!monopoles[col]) continue;
+            for (int i=0;i<rows;++i)
+            {
+                const int row=shape.global(i,shape.ir,shape.nr);
+                weight+=(*adjoint)[i+size_t(rows)*j]*monopoles[row]*monopoles[col];
+            }
+        }
+        const size_t nf=size_t(3)*cell.nat;
+        for (int i=0;i<9;++i)
+            projection[nf+i]+=weight*table.split.zero.strain[i]/table.split.zero.value;
+    }
+    return projection;
 }
 
 template<class CV,class Cell>
@@ -71,7 +102,7 @@ Row transfer_fourier(CV& cv,const Cell& cell,const Row* adjoint,bool strain,
     const bool half=false;
     const GammaWaves waves=table.sample(basis,g.lattice,transfer,half);
     const Points& dirs=waves.vectors;
-    const GammaProjector pack(waves,table.radial,cell.omega,table.omega,strain,half,basis);
+    const GammaProjector pack(waves,table.radial,cell.omega,table.split,strain,half,basis);
     const int channels=pack.harmonics.size();
     bool first=true;
     if(adjoint) gpu.load_left(*adjoint);
@@ -163,6 +194,9 @@ Row transfer_fourier(CV& cv,const Cell& cell,const Row* adjoint,bool strain,
                             volume+=back[j]*chi[j];
                         }
                         add_reciprocal_strain(response,dirs[start+k],change,volume);
+                        if (!table.split.omega && !dirs[start+k].norm2())
+                            for (int i=0;i<9;++i)
+                                response[i]+=volume*table.split.zero.strain[i]/table.split.zero.value;
                     }
                     #pragma omp critical
                     for(int i=0;i<9;++i) gradient[nf+i]+=response[i];

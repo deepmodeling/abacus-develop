@@ -78,6 +78,7 @@ struct ImageGrid
     Matrix twist;
     std::vector<Row> points;
     Samples samples;
+    PotentialData field;
     int components;
 
     ImageGrid(const Geometry& g,const Mesh& mesh,bool real_density) : orbitals(g)
@@ -124,6 +125,57 @@ struct ImageGrid
             const int atom=dimension(block*nat+g.images[j].first);
             orbitals.images.push_back({atom,t});
             orbitals.centers.push_back(g.centers[j]);
+        }
+    }
+
+    template<class Basis>
+    void prepare_potential(const Mesh& mesh,const Geometry& g,const Basis& bare,
+                           const ModuleBase::Matrix3& reference,GammaRadials& radial,
+                           const RangeSplit& split,bool strain)
+    {
+        if (!split.gamma) return;
+        const size_t nat=g.type.size();
+        Points centers(nat);
+        for (size_t i=0;i<g.images.size();++i)
+            if (g.images[i].second==shifts.front()) centers[g.images[i].first]=g.centers[i];
+        std::vector<bool> seen(mesh.count);
+        Points positions;
+        // The twist belongs to the AO only. For the potential, copies at
+        // the same BvK translation with different twists share one column.
+        for (size_t j=0;j<shifts.size()+mesh.cells.size();++j)
+        {
+            const bool extra=j>=shifts.size();
+            const CellIndex& r=extra ? mesh.cells[j-shifts.size()] : shifts[j];
+            const int id=mesh.index(r);
+            if (extra && seen[id]) continue;
+            if (extra)
+            {
+                shifts.push_back(r);
+                twist.push_back(Mesh::phase(mesh.origin,r));
+                for (size_t a=0;a<nat;++a)
+                {
+                    orbitals.type.push_back(g.type[a]);
+                    const int ao=dimension(size_t(orbitals.ao.back())+g.width(a));
+                    const int aux=dimension(size_t(orbitals.aux.back())+g.naux(a));
+                    orbitals.ao.push_back(ao);
+                    orbitals.aux.push_back(aux);
+                }
+            }
+            const Point offset=Point(r[0],r[1],r[2])*g.lattice;
+            for (const Point& c:centers) positions.push_back(c+offset);
+            seen[id]=true;
+        }
+        const CellIndex& dims=mesh.period;
+        const ModuleBase::Matrix3 repeat(dims[0],0,0,0,dims[1],0,0,0,dims[2]);
+        build_potential(field,split,orbitals,repeat,reference,positions,bare,radial,strain);
+        std::fill(seen.begin(),seen.end(),false);
+        for (size_t j=0;j<shifts.size();++j)
+        {
+            const int id=mesh.index(shifts[j]);
+            if (seen[id])
+                for (int col=orbitals.aux[j*nat];col<orbitals.aux[(j+1)*nat];++col)
+                    field.columns[size_t(6)*col+4]=-1;
+            seen[id]=true;
         }
     }
 
@@ -199,7 +251,7 @@ struct ImageGrid
                 }
                 if (!device.bytes && magnitude==0) continue;
                 const bool reverse=bar!=nullptr;
-                fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&pass);
+                fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&pass,field);
                 if (forces) continue;
                 for (size_t j=0; j<shifts.size(); ++j)
                 {

@@ -12,14 +12,15 @@ namespace rirs
 // The normalization of the radial Fourier transform cancels in the ratio.
 inline double radial_cutoff(const Row& psif, double dk, double omega, double tolerance)
 {
-    if (psif.size()<2 || !(dk>0 && omega>0 && tolerance>0 && tolerance<1))
+    if (psif.size()<2 || !(dk>0 && omega>=0 && tolerance>0 && tolerance<1))
         throw std::invalid_argument("invalid RI-RS radial Fourier mesh or tail tolerance");
     Row weight(psif.size());
     double norm=0.;
     for (size_t j=1; j<psif.size(); ++j)
     {
         const double k=j*dk;
-        weight[j]=-std::expm1(-k*k/(4*omega*omega))*psif[j]*psif[j];
+        const double screening=omega ? -std::expm1(-k*k/(4*omega*omega)) : 1.;
+        weight[j]=screening*psif[j]*psif[j];
         norm+=weight[j];
     }
     if (!(norm>0) || !std::isfinite(norm))

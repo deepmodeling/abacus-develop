@@ -2,7 +2,7 @@
 #define RIRS_GAMMA_WAVES_H
 
 #include "matrix_extent.h"
-#include "reciprocal.h"
+#include "range_split.h"
 #include "source_base/math_sphbes.h"
 #include "source_base/ylm.h"
 #include <array>
@@ -65,7 +65,7 @@ struct GammaProjector
     const GammaWaves& waves;
     const GammaRadials& radials;
     const double volume;
-    const double omega;
+    const RangeSplit split;
     const bool strain;
     const bool half;
     int lmax = 0;
@@ -75,9 +75,23 @@ struct GammaProjector
     template<class Basis>
     GammaProjector(const GammaWaves& q, const GammaRadials& radial, double v, double screen,
                    bool differentiate, bool half_sphere, const Basis& basis)
-        : waves(q), radials(radial), volume(v), omega(screen), strain(differentiate), half(half_sphere)
+        : GammaProjector(q,radial,v,screened_metric(screen),differentiate,half_sphere,basis)
+    {
+    }
+
+    static RangeSplit screened_metric(double omega)
     {
         if (!(omega>0.)) throw std::invalid_argument("expected positive screened exchange omega");
+        RangeSplit kernel;
+        kernel.omega=omega;
+        return kernel;
+    }
+
+    template<class Basis>
+    GammaProjector(const GammaWaves& q, const GammaRadials& radial, double v, const RangeSplit& kernel,
+                   bool differentiate, bool half_sphere, const Basis& basis)
+        : waves(q), radials(radial), volume(v), split(kernel), strain(differentiate), half(half_sphere)
+    {
         ModuleBase::Ylm::set_coefficients();
         int shell = 0;
         for (const typename Basis::value_type& type:basis)
@@ -99,6 +113,28 @@ struct GammaProjector
     // derivatives. G.R stays invariant at fixed fractional coordinates.
     void operator()(double* out, size_t k) const
     {
+        const double q2 = waves.vectors[k].norm2();
+        const double multiplicity = half && q2 ? 2. : 1.;
+        double kernel = split.zero.value;
+        double logk = 0.;
+        if (split.omega>0.)
+        {
+            const CoulombWave screened = short_range(q2,split.omega);
+            kernel = screened.value;
+            logk = screened.slope/kernel;
+        }
+        else if (q2)
+        {
+            kernel = 4*M_PI/q2;
+            logk = -1./q2;
+        }
+        const double scale = std::sqrt(multiplicity*kernel/volume);
+        const double slope = scale*logk;
+        amplitudes(out,k,scale,slope);
+    }
+
+    void amplitudes(double* out, size_t k, double scale, double slope) const
+    {
         const Point& q = waves.vectors[k];
         const double norm = q.norm();
         const Point unit = norm ? q*(1./norm) : Point(0,0,1);
@@ -108,11 +144,6 @@ struct GammaProjector
         double* y=scratch.data();
         double* dy=y+channels;
         ModuleBase::Ylm::grad_rl_sph_harm(lmax,unit.x,unit.y,unit.z,y,dy);
-        const double range = 1./(4*omega*omega);
-        const double q2 = q.norm2();
-        const double kernel = q2 ? -std::expm1(-q2*range)/q2 : range;
-        const double scale = std::sqrt((half && norm ? 2. : 1.)*4*M_PI*kernel/volume);
-        const double logk = q2 ? (range*std::exp(-range*q2)/kernel-1.)/q2 : 0.;
         const double h = GammaRadials::spacing;
         const int bin = int(norm/h);
         const double v = norm/h-bin;
@@ -128,19 +159,20 @@ struct GammaProjector
             if (f.lm==f.l*f.l)
             {
                 const size_t j = size_t(2)*f.radial;
-                u = scale*((1-v)*(1-v)*((1+2*v)*lo[j]+h*v*lo[j+1])
-                           +v*v*((3-2*v)*hi[j]+h*(v-1)*hi[j+1]));
+                u = (1-v)*(1-v)*((1+2*v)*lo[j]+h*v*lo[j+1])
+                    +v*v*((3-2*v)*hi[j]+h*(v-1)*hi[j+1]);
                 if (strain)
                     du = scale*(6*v*(1-v)*(hi[j]-lo[j])/h
                                 +(1-v)*(1-3*v)*lo[j+1]+v*(3*v-2)*hi[j+1]);
             }
             const double value = u*y[f.lm];
-            out[3+i] = value;
+            out[3+i] = scale*value;
             if (!strain) continue;
             for (int axis=0; axis<3; ++axis)
             {
                 const double angular = dy[3*f.lm+axis]-f.l*y[f.lm]*unit[axis];
-                out[3+i+size_t(axis+1)*width] = norm ? du*y[f.lm]*unit[axis]+u*angular/norm+value*logk*q[axis] : 0.;
+                out[3+i+size_t(axis+1)*width] = norm ? du*y[f.lm]*unit[axis]
+                    +scale*u*angular/norm+value*slope*q[axis] : 0.;
             }
         }
     }
