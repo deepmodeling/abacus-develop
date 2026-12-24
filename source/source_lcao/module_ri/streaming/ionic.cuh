@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_IONIC_CUH
 #define ABACUS_RIRS_IONIC_CUH
 #include <cub/block/block_reduce.cuh>
+#include "becke_grid.cuh"
 // Differentiate the real harmonics as polynomials of x/r,y/r,z/r.
 template<bool sample>
 __global__ void ionic_sample(const double* points,int s,const double* images,
@@ -360,8 +361,8 @@ inline void reconstruct_forces(const TranslationGrid& grid,double* moments,doubl
         }
 }
 
-extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,double* tables,
-                                  TranslationGrid& grid,double* forces,double* strain)
+extern "C" void periodic_response_v2(cublasHandle_t h,int n,int m,int p,double* xd,double* tables,
+                                     TranslationGrid& grid,double* forces,double* strain,const BeckeGrid* becke)
 {
     const int cells=grid.cells;
     const int real=grid.self_conjugate;
@@ -371,12 +372,16 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     const size_t images=grid.aux.image_atoms.size()+grid.ao.image_atoms.size();
     const size_t max_columns=std::max({size_t(channels),grid.aux.defects.size()*cells,grid.ao.defects.size()*cells});
     const ImageWorkspace workspace(grid, strain != nullptr);
+    size_t partition_size=0;
+    if (becke) for (const std::vector<double>& family:becke->families)
+        partition_size=std::max(partition_size,family.size());
+    const size_t components=becke ? 3*becke->atoms+(strain?9:0) : 0;
     PeriodicProjection op;
     op.field.init(grid,strain!=nullptr,true);
     const int transformed=std::max(channels,op.field.offsite.cols);
     const size_t fixed=sampling_sum({checked_product(n,defects),size_t(2)*width*channels,
         grid.transform.size(),grid.inverse.size(),grid.ao.index.size(),grid.aux.index.size(),
-        defects,workspace.descriptors,workspace.gradients,checked_product(size_t(3)*cells,images),
+        partition_size,components,defects,workspace.descriptors,workspace.gradients,checked_product(size_t(3)*cells,images),
         checked_product(size_t(3)*cells*cells,grid.sublattices.size()),size_t(cells)});
     const size_t per_point=sampling_sum({checked_product(size_t(3)*n,cells),max_columns,size_t(5)*channels,
         size_t(transformed),size_t(5)*cells+4,op.field.scratch()});
@@ -405,7 +410,14 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     op.modes.reserve(samples);
     op.psi.reserve(size_t(limit)*max_columns);
     op.transformed.reserve(size_t(limit)*transformed);
-    op.packed.reserve(size_t(2)*limit*channels);
+    // Only conjugate pairs use packed storage. Keep one family's neighbor
+    // list and the running force after the last complex column.
+    const size_t paired=size_t(2)*limit*(channels/cells)*(cells-real);
+    const size_t packed_size=sampling_sum({paired,partition_size,components});
+    op.packed.reserve(packed_size);
+    double* neighbors=becke ? op.packed.ptr+paired : nullptr;
+    double* derivative=becke ? neighbors+partition_size : nullptr;
+    if (becke) sampling_clear(derivative,components);
     PackedBasis density;
     PackedBasis potential;
     double* v=xd+size_t(n)*m;
@@ -414,6 +426,13 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     for(int k=0;k<int(grid.sublattices.size());++k)
     {
         Sublattice& group=grid.sublattices[k];
+        if (becke)
+        {
+            const std::vector<double>& family=becke->families[k];
+            const size_t bytes=family.size()*sizeof(double);
+            if (cudaMemcpy(neighbors,family.data(),bytes,cudaMemcpyHostToDevice)!=cudaSuccess)
+                throw std::runtime_error("RI-RS partition image upload");
+        }
         if (grid.potential && potential.d)
         {
             std::vector<double> owners;
@@ -444,6 +463,13 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
                              moments.ptr,image_gradients.ptr);
             ionic_projection(h,n,s,k,limit,grid,grid.aux,potential,tables,op,aux.ptr,gradient.ptr,displaced,
                              moments.ptr,auxiliary);
+            if (becke)
+            {
+                const int stress=strain ? 3*becke->atoms : 0;
+                becke_points<true><<<all,128>>>(becke->radius,s,stress,neighbors,op.translated.ptr,weights.ptr,derivative);
+                sampling_check("RI-RS periodic partition");
+                continue;
+            }
             std::vector<double> dw(all);
             if(cudaMemcpy(dw.data(),weights.ptr,all*sizeof(double),cudaMemcpyDeviceToHost)!=cudaSuccess)
                 throw std::runtime_error("quadrature weight adjoint");
@@ -460,6 +486,7 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
         }
     }
     reconstruct_forces(grid,moments.ptr,forces);
+    if (becke) finish_becke(*becke,derivative,forces,strain);
     op.field.finish(forces,strain,op.field.offsite.b!=0);
     sampling_check("RI-RS periodic response");
 }

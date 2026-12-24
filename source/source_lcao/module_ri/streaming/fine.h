@@ -10,6 +10,7 @@
 #include <type_traits>
 #include "grid_plan.h"
 #include "partition.h"
+#include "becke_sampling.h"
 #include "radial_shells.h"
 #include "sample_rows.h"
 #include "translations.h"
@@ -228,6 +229,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         std::printf("IONIC_DIRECT,%d,%d,%d\n", rank, n, limit);
     }
     const int centers=bloch_samples?int(cache->size()):nat;
+    BeckeSampling becke(work.lib.get(),plan,bloch_samples);
     size_t block=0;
     for(int a=0;a<centers;++a)
     {
@@ -240,7 +242,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         const bool periodic=translate && folded.family[a]>=0;
         std::unique_ptr<PartitionSites> sites;
         if(pts.empty() || (forces && !periodic)) sites.reset(new PartitionSites(g,a,center,plan));
-        if(pts.empty())
+        const bool device_partition=sites && becke.prepare(*sites);
+        if(pts.empty() && device_partition) becke.weights(plan,shells,center,periodic,pts);
+        else if(pts.empty())
         {
             std::vector<Row> rings(nr);
             #pragma omp parallel for schedule(dynamic)
@@ -384,19 +388,24 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 if (split)
                     split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,phi.data,psi.data,
                           map.data,m,a,origin,forces,nat,folded,site_projection);
-                Row bars(s+3*image_atoms.size());
-                if(cudaMemcpy(bars.data(),dr.data,bars.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
+                const int skip=device_partition?s:0;
+                if(device_partition) becke.accumulate(s,nat,dq.data,dr.data,*forces);
+                Row bars(s+3*image_atoms.size()-skip);
+                const size_t bytes=bars.size()*sizeof(double);
+                const double* grad_start=dr.data+skip;
+                if(cudaMemcpy(bars.data(),grad_start,bytes,cudaMemcpyDeviceToHost)!=cudaSuccess)
                     throw std::runtime_error("ionic adjoint");
                 const Row& selected_images_data=local?batch_images:images;
                 for(size_t i=0;i<image_atoms.size();++i)
                 {
                     const double* c=selected_images_data.data()+7*i;
                     const Point separation=Point(c[0],c[1],c[2])-center;
-                    const Point grad(bars[s+3*i],bars[s+3*i+1],bars[s+3*i+2]);
+                    const size_t base=s-skip+3*i;
+                    const Point grad(bars[base],bars[base+1],bars[base+2]);
                     add_image_force(*forces,nat,a,image_atoms[i],separation,grad);
                 }
                 const double* batch_points=pts.data()+4*start;
-                partition_force<iterations>(nat,*sites,s,batch_points,bars.data(),*forces);
+                if(!device_partition) partition_force<iterations>(nat,*sites,s,batch_points,bars.data(),*forces);
             }
         }
     }
@@ -422,12 +431,16 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         }
         if(forces)
         {
-            using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*,double*);
-            Grad gradient=reinterpret_cast<Grad>(dlsym(work.lib.get(),"periodic_response"));
+            using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*,double*,const BeckeGrid*);
+            Grad gradient=reinterpret_cast<Grad>(dlsym(work.lib.get(),"periodic_response_v2"));
             if(!gradient) throw std::runtime_error(dlerror());
             double* strain=forces->size()>size_t(3)*nat ? forces->data()+size_t(3)*nat : nullptr;
-            gradient(work.handle,n,m,p,dx.data,dt.data,folded,forces->data(),strain);
-            for(const Sublattice& group:folded.sublattices)
+            BeckeGrid families;
+            const bool stress=strain!=nullptr;
+            const bool device=becke.enabled() && becke_families(g,plan,folded,stress,families);
+            const BeckeGrid* response=device?&families:nullptr;
+            gradient(work.handle,n,m,p,dx.data,dt.data,folded,forces->data(),strain,response);
+            if(!device) for(const Sublattice& group:folded.sublattices)
                 for(const SiteSamples& site:group.sites) if(site.atom>=0)
                 {
                     const Point center(site.center[0],site.center[1],site.center[2]);

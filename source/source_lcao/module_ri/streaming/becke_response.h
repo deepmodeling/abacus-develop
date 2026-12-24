@@ -65,6 +65,9 @@ struct Switch
 
 // Evaluate the small tail directly to keep both the value and slope
 // continuous near saturation. The SSF switch is also used for the taper.
+#ifdef __CUDACC__
+__host__ __device__
+#endif
 inline Switch smooth_switch(double u, Partition kind)
 {
     const double x = std::abs(u);
@@ -90,6 +93,9 @@ inline Switch smooth_switch(double u, Partition kind)
     return {u < 0. ? 1. - tail : tail, slope};
 }
 
+#ifdef __CUDACC__
+__host__ __device__
+#endif
 inline Switch pair_switch(double mu, double adjustment, Partition kind)
 {
     const double width = kind == Partition::ssf ? .64 : 1.;
