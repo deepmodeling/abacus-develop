@@ -112,3 +112,55 @@ TEST(FourierBlocks, TranslatedAndDirectAdjointsAgree)
     if (!rank) std::printf("Fourier metric and adjoint max error %.16g\n", error);
     EXPECT_LT(error, 1.e-10);
 }
+
+TEST(FourierBlocks, ShiftedTranslationAndDefectMatchDirectComplexProjection)
+{
+    int rank;
+    int ranks;
+    BlacsConnector::pinfo(rank, ranks);
+    int devices = 0;
+    ASSERT_EQ(cudaGetDeviceCount(&devices), cudaSuccess);
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    ASSERT_EQ(cudaSetDevice(device), cudaSuccess);
+    OneOrbitalCell cell;
+    cell.nat = 16;
+    cell.latvec = ModuleBase::Matrix3(16.,0.,0.,0.,1.,0.,0.,0.,1.);
+    rirs::Geometry g(cell, cell);
+    rirs::GammaWaves waves;
+    const rirs::Point shift(1./3.,0.,0.);
+    for (int i = 0; i < cell.nat; ++i)
+    {
+        const double center = i == 7 ? 7.15 : i;
+        const double k = 2*M_PI*(i+shift.x)/cell.nat;
+        g.centers.emplace_back(center, 0., 0.);
+        g.images.push_back({i, {0,0,0}});
+        waves.indices.push_back({i,0,0});
+        waves.vectors.emplace_back(k, 0., 0.);
+    }
+    const std::vector<std::vector<std::vector<int>>> basis = {{{0}}};
+    rirs::GammaRadials radial;
+    radial.table.assign(2200, {1.,0.});
+    const rirs::GammaProjector pack(waves, radial, 16., .2, true, false, basis);
+    rirs::distributed::ProcessGrid shape(rank, ranks, cell.nat, cell.nat);
+    shape.block = 3;
+    rirs::Matrix metric;
+    rirs::Matrix direct;
+    const rirs::Matrix* empty = nullptr;
+    rirs::distributed::transfer_blocks(g, g.centers, pack, shape, empty, shift, metric);
+    rirs::distributed::project_blocks(g, g.centers, pack, shape, empty, direct);
+    ASSERT_EQ(metric.size(), direct.size());
+    rirs::Matrix adjoint(direct);
+    for (rirs::Complex& entry : adjoint) entry *= .31;
+    rirs::Row response = rirs::distributed::transfer_blocks(g, g.centers, pack, shape, &adjoint, shift, metric);
+    rirs::Row reference = rirs::distributed::project_blocks(g, g.centers, pack, shape, &adjoint, direct);
+    ASSERT_EQ(response.size(), reference.size());
+    rirs::sum_blocks(response.data(), response.size());
+    rirs::sum_blocks(reference.data(), reference.size());
+    double error = 0.;
+    for (size_t i = 0; i < direct.size(); ++i) error = std::max(error, std::abs(metric[i] - direct[i]));
+    for (size_t i = 0; i < response.size(); ++i) error = std::max(error, std::abs(response[i] - reference[i]));
+    Parallel_Reduce::reduce_max(error);
+    if (!rank) std::printf("Shifted metric and adjoint max error %.16g\n", error);
+    EXPECT_LT(error, 1.e-10);
+}

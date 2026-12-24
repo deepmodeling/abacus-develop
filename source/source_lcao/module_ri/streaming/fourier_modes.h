@@ -28,11 +28,13 @@ struct FourierModes
     std::vector<std::vector<size_t>> waves;
     Row orbitals;
     Row phase;
+    Row quadrature;
+    std::vector<Complex> twist;
     int channels = 0;
 
     template<class Describe>
     FourierModes(const Geometry& g, const Points& centers, const TranslationGrid& grid,
-                 const std::vector<ReciprocalSphere::Index>& indices, int rank, int size, Describe describe)
+                 const std::vector<ReciprocalSphere::Index>& indices, int rank, int size, Describe describe, const Point& transfer)
     {
         offset.resize(centers.size());
         cell = grid.cell;
@@ -65,8 +67,17 @@ struct FourierModes
             const int q = periodic_index(d[0],d[1],d[2],grid);
             if (q % size == rank) waves[q / size].push_back(i);
         }
+        if (transfer.norm2()) twist.resize(grid.cells);
         for (int r = 0; r < grid.cells; ++r)
         {
+            if (!twist.empty())
+            {
+                const double turns = transfer.x * (r % grid.nx) / grid.nx
+                                   + transfer.y * (r / grid.nx % grid.ny) / grid.ny
+                                   + transfer.z * (r / (grid.nx * grid.ny)) / grid.nz;
+                const double angle = 2 * M_PI * turns;
+                twist[r] = std::polar(1., angle);
+            }
             for (int q : modes)
             {
                 const double dot = double(q % grid.nx) * (r % grid.nx) / grid.nx
@@ -74,6 +85,11 @@ struct FourierModes
                                    + double(q / (grid.nx * grid.ny)) * (r / (grid.nx * grid.ny)) / grid.nz;
                 phase.push_back(std::cos(2 * M_PI * dot));
                 phase.push_back(std::sin(2 * M_PI * dot));
+                if (!twist.empty())
+                {
+                    quadrature.push_back(phase.back());
+                    quadrature.push_back(-phase[phase.size()-2]);
+                }
             }
         }
     }
@@ -139,9 +155,13 @@ inline void project_pairs(cublasHandle_t handle, cublasOperation_t op, size_t pa
 
 // Keep the derivatives in the compressed translation basis. Contract each
 // local metric block immediately, before accepting another shift panel.
-inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
-                          cublasHandle_t handle, Buffer& coefficients, const ProcessGrid& shape, const Row* adjoint,
-                          bool strain)
+inline void mode_value(double& element, const Complex& value) { element = value.real(); }
+inline void mode_value(Complex& element, const Complex& value) { element = value; }
+
+template<class T>
+Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
+                          cublasHandle_t handle, Buffer& coefficients, const ProcessGrid& shape, const std::vector<T>* adjoint,
+                          bool strain, std::vector<T>& metric)
 {
     const int rows = local_count(g.aux.back(), shape.ir, shape.nr, shape.block);
     const int cols = local_count(g.aux.back(), shape.ic, shape.nc, shape.block);
@@ -165,13 +185,24 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
     }
     if (adjoint && adjoint->size() != size_t(rows) * cols)
         throw std::invalid_argument("compressed Fourier adjoint shape");
-    Row result(adjoint ? size_t(3) * nat : size_t(rows) * cols);
+    Row result;
+    if (adjoint) result.resize(size_t(3) * nat);
+    else metric.resize(size_t(rows) * cols);
+    const bool shifted = !modes.twist.empty();
+    std::vector<Complex> twist(size_t(nat) * nat, 1.);
+    if (shifted)
+        for (int a=0; a<nat; ++a)
+            for (int b=0; b<nat; ++b)
+                twist[size_t(a)*nat+b]=modes.twist[modes.cell[a]]*std::conj(modes.twist[modes.cell[b]]);
     Buffer phase;
     Buffer panel;
     phase.load(modes.phase);
+    Buffer quadrature;
+    if (shifted) quadrature.load(modes.quadrature);
     constexpr int tile = 4;
     panel.reserve(size_t(tile) * pairs);
     Row host(size_t(tile) * pairs);
+    Row imag(shifted ? host.size() : 0);
     for (int axis = 0; axis < (adjoint ? 3+int(strain) : 1); ++axis)
     {
         for (size_t offset = 0; offset < size_t(grid.cells); offset += tile)
@@ -184,6 +215,7 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
             if (axis==3)
             {
                 std::fill_n(host.data(),size_t(count)*pairs,0.);
+                if (shifted) std::fill_n(imag.data(),size_t(count)*pairs,0.);
                 #pragma omp parallel for schedule(dynamic)
                 for (int shift=0; shift<count; ++shift)
                     for (int a=0; a<nat; ++a)
@@ -197,7 +229,13 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                                         const size_t pos = u.begin+size_t(v.begin+j)*rows;
                                         double* out = host.data()+size_t(shift)*pairs
                                                       +u.channel+size_t(v.channel+j)*channels;
-                                        for (int i=0; i<u.count; ++i) out[i] += (*adjoint)[pos+i];
+                                        const Complex factor=std::conj(twist[size_t(a)*nat+b]);
+                                        for (int i=0; i<u.count; ++i)
+                                        {
+                                            const Complex entry=(*adjoint)[pos+i]*factor;
+                                            out[i]+=entry.real();
+                                            if (shifted) imag[out-host.data()+i]+=entry.imag();
+                                        }
                                     }
                         }
                 sum_blocks(host.data(),count*pairs);
@@ -205,6 +243,13 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                 const double beta = first ? 1. : 0.;
                 const double* phases = phase.data + size_t(first)*width;
                 project_pairs(handle,CUBLAS_OP_T,pairs,width,count,panel.data,phases,width,beta,coefficients.data);
+                if (shifted)
+                {
+                    sum_blocks(imag.data(),count*pairs);
+                    upload(panel.data,imag.data(),size_t(count)*pairs);
+                    const double* rotations = quadrature.data + size_t(first)*width;
+                    project_pairs(handle,CUBLAS_OP_T,pairs,width,count,panel.data,rotations,width,1.,coefficients.data);
+                }
                 continue;
             }
             const double* source = coefficients.data + size_t(axis)*width*pairs;
@@ -212,6 +257,13 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
             project_pairs(handle,CUBLAS_OP_N,pairs,count,width,source,phases,width,0.,panel.data);
             download(host.data(), panel.data, size_t(count) * pairs);
             sum_blocks(host.data(), count * pairs);
+            if (shifted)
+            {
+                const double* rotations = quadrature.data + size_t(first)*width;
+                project_pairs(handle,CUBLAS_OP_N,pairs,count,width,source,rotations,width,0.,panel.data);
+                download(imag.data(),panel.data,size_t(count)*pairs);
+                sum_blocks(imag.data(),count*pairs);
+            }
             #pragma omp parallel for schedule(dynamic)
             for (int a = 0; a < nat; ++a)
             {
@@ -230,11 +282,14 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
                                 const size_t position = u.begin + size_t(v.begin + j) * rows;
                                 const double* values = host.data() + size_t(shift) * pairs
                                                        + u.channel + size_t(v.channel+j)*channels;
-                                if (adjoint)
+                                const Complex factor=twist[size_t(a)*nat+b];
+                                for (int i = 0; i < u.count; ++i)
                                 {
-                                    for (int i = 0; i < u.count; ++i) sum += (*adjoint)[position + i] * values[i];
+                                    const double im=shifted ? imag[values-host.data()+i] : 0.;
+                                    const Complex value=factor*Complex(values[i],im);
+                                    if (adjoint) sum+=std::real(std::conj((*adjoint)[position+i])*value);
+                                    else mode_value(metric[position+i],value);
                                 }
-                                else std::copy_n(values, u.count, result.data() + position);
                             }
                         }
                     }
@@ -246,9 +301,10 @@ inline Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const 
     return result;
 }
 
-inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
+template<class T>
+Row project_modes(const Geometry& g, const TranslationGrid& grid, const FourierModes& modes,
                   void* library, cublasHandle_t handle, const ProcessGrid& shape, int stride,
-                  const Row* adjoint, const GammaProjector& pack)
+                  const std::vector<T>* adjoint, const GammaProjector& pack, std::vector<T>& metric)
 {
     using Mode = void(*)(cublasHandle_t, int, int, int, const double*, const double*, double*, double*,
                          double*, double*, size_t, bool);
@@ -289,7 +345,7 @@ inline Row project_modes(const Geometry& g, const TranslationGrid& grid, const F
     }
     check(cudaDeviceSynchronize(), "Fourier projection");
     const double projected = grid_seconds();
-    Row result = assemble_modes(g,grid,modes,handle,coefficients,shape,adjoint,pack.strain);
+    Row result = assemble_modes(g,grid,modes,handle,coefficients,shape,adjoint,pack.strain,metric);
     if (adjoint && pack.strain)
     {
         using Strain = void(*)(cublasHandle_t,int,int,int,const double*,const double*,double*,double*,

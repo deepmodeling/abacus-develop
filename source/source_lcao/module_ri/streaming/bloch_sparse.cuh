@@ -11,31 +11,53 @@ inline void sparse_check(cusparseStatus_t code)
     if (code != CUSPARSE_STATUS_SUCCESS) throw std::runtime_error(cusparseGetErrorString(code));
 }
 
-struct SparseProduct
+struct SparseWorkspaceOwner
 {
     cusparseHandle_t handle = nullptr;
+    void* scratch = nullptr;
+    size_t capacity = 0;
+
+    SparseWorkspaceOwner() { sparse_check(cusparseCreate(&handle)); }
+    ~SparseWorkspaceOwner()
+    {
+        if (scratch) cudaFree(scratch);
+        if (handle) cusparseDestroy(handle);
+    }
+
+    void reserve(size_t bytes)
+    {
+        if (bytes <= capacity) return;
+        if (scratch) cudaFree(scratch);
+        scratch = nullptr;
+        capacity = 0;
+        if (cudaMalloc(&scratch,bytes)!=cudaSuccess)
+            throw std::runtime_error("Bloch SpMM workspace allocation failed");
+        capacity = bytes;
+    }
+};
+
+struct SparseProduct
+{
     cusparseSpMatDescr_t a = nullptr;
     cusparseDnMatDescr_t b = nullptr;
     cusparseDnMatDescr_t c = nullptr;
-    void* scratch = nullptr;
     ~SparseProduct()
     {
-        if (scratch) cudaFree(scratch);
         if (b) cusparseDestroyDnMat(b);
         if (c) cusparseDestroyDnMat(c);
         if (a) cusparseDestroySpMat(a);
-        if (handle) cusparseDestroy(handle);
     }
 };
 
 // With row-major dense descriptors the same sparse left product implements
 // Y X^H and W X on transposed column-major sample rows.
-extern "C" void sparse_multiply(const SparseOrbitals& x,int columns,bool transpose,bool right,
+extern "C" void sparse_multiply(SparseWorkspace& workspace,const SparseOrbitals& x,int columns,bool transpose,bool right,
                                 const double* source,double* target)
 {
     if (!x.entries || !columns) return;
+    if (!workspace) workspace=std::make_shared<SparseWorkspaceOwner>();
+    SparseWorkspaceOwner& cache=*static_cast<SparseWorkspaceOwner*>(workspace.get());
     SparseProduct op;
-    sparse_check(cusparseCreate(&op.handle));
     const cudaDataType type=x.complex ? CUDA_C_64F : CUDA_R_64F;
     const cusparseIndexType_t index=CUSPARSE_INDEX_32I;
     int* offsets=const_cast<int*>(x.offsets);
@@ -56,10 +78,9 @@ extern "C" void sparse_multiply(const SparseOrbitals& x,int columns,bool transpo
     const double one[2]={1.,0.};
     size_t bytes=0;
     const cusparseSpMMAlg_t algorithm=CUSPARSE_SPMM_ALG_DEFAULT;
-    sparse_check(cusparseSpMM_bufferSize(op.handle,ta,tb,one,op.a,op.b,one,op.c,type,algorithm,&bytes));
-    if (bytes && cudaMalloc(&op.scratch,bytes)!=cudaSuccess)
-        throw std::runtime_error("Bloch SpMM workspace allocation failed");
-    sparse_check(cusparseSpMM(op.handle,ta,tb,one,op.a,op.b,one,op.c,type,algorithm,op.scratch));
+    sparse_check(cusparseSpMM_bufferSize(cache.handle,ta,tb,one,op.a,op.b,one,op.c,type,algorithm,&bytes));
+    cache.reserve(bytes);
+    sparse_check(cusparseSpMM(cache.handle,ta,tb,one,op.a,op.b,one,op.c,type,algorithm,cache.scratch));
 }
 
 __global__ void overlap_entries(int rows,int n,int r,int first,const double* ids,double* a,double* gram,

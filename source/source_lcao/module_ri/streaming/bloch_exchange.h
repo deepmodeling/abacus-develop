@@ -200,7 +200,7 @@ struct BlochExchange
     }
 
     template<class T,class D>
-    void assemble(const D& ds,D& hex) const
+    void assemble(const D& ds,D& hex)
     {
         const int m=g.ao.back();
         for (int r=0; r<mesh.count; ++r)

@@ -1,7 +1,7 @@
 #ifndef ABACUS_RIRS_BLOCH_SPARSE_H
 #define ABACUS_RIRS_BLOCH_SPARSE_H
 
-#include <cstddef>
+#include <memory>
 
 namespace rirs
 {
@@ -16,7 +16,8 @@ struct SparseOrbitals
     bool complex;
 };
 
-using SparseMultiply = void (*)(const SparseOrbitals&, int, bool, bool, const double*, double*);
+using SparseWorkspace = std::shared_ptr<void>;
+using SparseMultiply = void (*)(SparseWorkspace&, const SparseOrbitals&, int, bool, bool, const double*, double*);
 using ProjectOverlap = void (*)(int, int, int, const double*, double*, double*, const double*,
                                 double*, double, double, bool, bool, bool);
 }

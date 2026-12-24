@@ -84,16 +84,19 @@ template<class T,class CV,class Cell>
 Row shifted_metric(CV& cv,const Cell& cell,const distributed::ProcessGrid& grid,const Point& transfer,
                    RadialTable& table,const std::vector<T>* adjoint,bool strain,std::vector<T>& metric)
 {
-    const Geometry g(cell,cv);
+    Geometry g(cell,cv);
     typedef typename std::decay<decltype(cv.raw_basis(false))>::type AuxBasis;
     const AuxBasis& basis=cv.raw_basis(false);
     const GammaWaves waves=table.sample(basis,g.lattice,transfer,false);
     if (waves.vectors.empty()) throw std::invalid_argument("empty Bloch reciprocal sphere");
     const GammaProjector pack(waves,table.radial,cell.omega,table.split,strain,false,basis);
-    Points centers(cell.nat);
     for (int a=0; a<cell.nat; ++a)
-        centers[a]=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
-    return distributed::project_blocks(g,centers,pack,grid,adjoint,metric);
+    {
+        g.images.push_back({a,{0,0,0}});
+        const Point center=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
+        g.centers.push_back(center);
+    }
+    return distributed::transfer_blocks(g,g.centers,pack,grid,adjoint,transfer,metric);
 }
 
 template<class CV,class Cell>

@@ -107,6 +107,7 @@ struct BlochSamples
     std::vector<DeviceImage> slab;
     Buffer ids;
     QuadratureLibrary library;
+    SparseWorkspace workspace;
     SparseMultiply multiply;
     ProjectOverlap project;
     Buffer density;
@@ -201,7 +202,7 @@ struct BlochSamples
             {
                 const int out=add(r,t);
                 double* y=density.data+stride*out;
-                multiply(slab[t].direct,m,false,false,dm.data,y);
+                multiply(workspace,slab[t].direct,m,false,false,dm.data,y);
             }
         }
     }
@@ -236,7 +237,7 @@ struct BlochSamples
             {
                 const int source=add(r,t);
                 const double* y=density.data+stride*source;
-                multiply(all[t].adjoint,rows,false,true,y,a.data);
+                multiply(workspace,all[t].adjoint,rows,false,true,y,a.data);
             }
             const Complex phase=reverse ? mesh.inverse_weight(q,r,paired) : mesh.phases[size_t(q)*mesh.count+r];
             const double re=phase.real();
@@ -247,7 +248,7 @@ struct BlochSamples
             {
                 const int target=add(r,t);
                 double* u=adjoint.data+stride*target;
-                multiply(all[t].direct,rows,true,true,a.data,u);
+                multiply(workspace,all[t].direct,rows,true,true,a.data,u);
             }
         }
         if (!reverse)
@@ -261,7 +262,7 @@ struct BlochSamples
     }
 
     template<class T>
-    void hamiltonian(int r,std::vector<T>& h) const
+    void hamiltonian(int r,std::vector<T>& h)
     {
         const size_t elements=size_t(m)*m;
         const size_t words=elements*parts;
@@ -271,7 +272,7 @@ struct BlochSamples
         {
             const int source=add(r,t);
             const double* u=adjoint.data+stride*source;
-            multiply(slab[t].adjoint,m,true,false,u,out.data);
+            multiply(workspace,slab[t].adjoint,m,true,false,u,out.data);
         }
         const T* values=reinterpret_cast<const T*>(out.data);
         h.resize(elements);
