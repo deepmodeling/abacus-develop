@@ -4,11 +4,9 @@
 #include "source_base/memory_recorder.h"
 #include "source_base/parallel_common.h"
 #include "source_base/ylm.h"
-#include "source_basis/module_nao/numerical_radial.h"
 #include "source_basis/module_nao/real_gaunt_table.h"
 
 #include <algorithm>
-#include <cassert>
 #include <memory>
 #include <vector>
 
@@ -257,37 +255,7 @@ void TwoCenterBundle::to_LCAO_Orbitals(LCAO_Orbitals& ORB,
         ORB.Alpha = new Numerical_Orbital[alpha_->ntype()];
         for (int itype = 0; itype < alpha_->ntype(); ++itype)
         {
-            Numerical_Orbital &legacy = ORB.Alpha[itype];
-            legacy.chi().resize(alpha_->nchi(itype));
-            const int nl = alpha_->lmax(itype) + 1;
-            std::vector<int> nzeta(nl);
-            int ichi = 0;
-            // Keep zero-padded projectors on one common cutoff. Trimming each
-            // radial separately violates Numerical_Orbital's shared-grid contract.
-            const double cutoff = alpha_->rcut_max(itype);
-            for (int l = 0; l <= alpha_->lmax(itype); ++l)
-            {
-                nzeta[l] = alpha_->nzeta(itype, l);
-                for (int izeta = 0; izeta < nzeta[l]; ++izeta)
-                {
-                    const NumericalRadial &radial = (*alpha_)(itype, l, izeta);
-                    const double *grid = radial.rgrid();
-                    const int ngrid = radial.nr();
-                    const double *grid_end = grid + ngrid;
-                    const int cutoff_nr = static_cast<int>(std::lower_bound(grid, grid_end, cutoff) - grid) + 1;
-                    const int nr = std::min(ngrid, cutoff_nr);
-                    assert(radial.pr() == 0);
-                    assert(grid[nr - 1] == cutoff);
-                    const double dr = grid[1] - grid[0];
-                    std::vector<double> rab(nr, dr);
-                    legacy.chi()[ichi++].set_orbital_info(
-                        radial.symbol(), radial.itype(), l, izeta, nr, rab.data(), grid,
-                        Numerical_Orbital_Lm::Psi_Type::Psi, radial.rvalue(), ORB.kmesh, ORB.dk, 0.001,
-                        out_element_info, true, cal_force);
-                }
-            }
-            legacy.set_orbital_info(
-                itype, alpha_->symbol(itype), alpha_->lmax(itype), nzeta.data(), alpha_->nchi(itype));
+            (*alpha_)(itype).to_numerical_orbital(ORB.Alpha[itype], ORB.kmesh, ORB.dk, out_element_info, cal_force);
         }
     }
 }
