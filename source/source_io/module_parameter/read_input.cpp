@@ -225,7 +225,7 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
     }
 
-    errors = resolve_staged_defaults(param);
+    errors = resolve_staged_defaults(param, supplied_values);
     if (!errors.empty()) { return errors; }
     // basis_type remains legacy: retain the compatibility check on its parsed
     // request/default, after staged choices but before legacy normalization.
