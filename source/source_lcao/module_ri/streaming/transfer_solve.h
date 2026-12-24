@@ -100,7 +100,7 @@ double solve_transfer(Grid& grid, int n, int p, const Row& scale, TransferRows<T
     }
     Row empty;
     double energy = contraction(z, l, empty);
-    Parallel_Reduce::reduce_all(energy);
+    Parallel::reduce_all(energy, grid.domain);
     std::unique_ptr<Tile<T>> dz;
     if (response)
     {
@@ -111,7 +111,7 @@ double solve_transfer(Grid& grid, int n, int p, const Row& scale, TransferRows<T
     a.release();
     rows.diagonal.assign(n, 0.);
     contraction(z, l, rows.diagonal);
-    Parallel_Reduce::reduce_all(rows.diagonal.data(), n);
+    Parallel::reduce_all(rows.diagonal.data(), n, grid.domain);
     {
         Tile<T> w(grid, n, n);
         product(w, z, z, CUBLAS_OP_N, adjoint, 1., 0.);

@@ -210,7 +210,8 @@ struct BlochSamples
     // A_R = sum_S (XD)_{R+S} X_S^H. Both A_R and its adjoint are
     // discarded after the projection of this translation.
     template<class T>
-    void overlap(int q,bool paired,std::vector<T>& gram,Row& scale,const Row* diagonal)
+    void overlap(int q,bool paired,std::vector<T>& gram,Row& scale,const Row* diagonal,
+                 const Parallel::ParaWorld& group)
     {
         const bool reverse=diagonal!=nullptr;
         const size_t elements=size_t(rows)*n;
@@ -255,7 +256,7 @@ struct BlochSamples
         {
             scale.resize(n);
             distributed::download(scale.data(),norm.data,n);
-            Parallel_Reduce::reduce_all(scale.data(),n);
+            Parallel::reduce_all(scale.data(),n,group);
             gram.resize(elements);
             distributed::download(gram.data(),projected,elements);
         }

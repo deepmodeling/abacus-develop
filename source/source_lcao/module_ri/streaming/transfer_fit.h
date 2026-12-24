@@ -44,7 +44,7 @@ struct TransferFit
         }
         distributed::TransferRows<T> rows;
         Row scale;
-        samples.overlap(q,paired,rows.gram,scale,nullptr);
+        samples.overlap(q,paired,rows.gram,scale,nullptr,grid.domain);
         const double coarse=barrier(comm);
         fine.integrate(basis,aux,mesh,g,q,samples.rows,weight,samples.density,nullptr,rows.rhs,nullptr,field);
         fine.release_workspace();
@@ -64,7 +64,7 @@ struct TransferFit
             std::vector<T>().swap(adjoint);
         }
         for (double& entry:rows.diagonal) entry*=weight;
-        samples.overlap(q,paired,rows.gram,scale,&rows.diagonal);
+        samples.overlap(q,paired,rows.gram,scale,&rows.diagonal,grid.domain);
         std::vector<T>().swap(rows.gram);
         const double backward=barrier(comm);
         const double factor=forces ? weight : 2.*weight;

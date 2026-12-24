@@ -238,14 +238,14 @@ Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const Fourier
                                         }
                                     }
                         }
-                sum_blocks(host.data(),count*pairs);
+                sum_matrix(host.data(),count*pairs,shape.comm);
                 upload(panel.data,host.data(),size_t(count)*pairs);
                 const double beta = first ? 1. : 0.;
                 const double* phases = phase.data + size_t(first)*width;
                 project_pairs(handle,CUBLAS_OP_T,pairs,width,count,panel.data,phases,width,beta,coefficients.data);
                 if (shifted)
                 {
-                    sum_blocks(imag.data(),count*pairs);
+                    sum_matrix(imag.data(),count*pairs,shape.comm);
                     upload(panel.data,imag.data(),size_t(count)*pairs);
                     const double* rotations = quadrature.data + size_t(first)*width;
                     project_pairs(handle,CUBLAS_OP_T,pairs,width,count,panel.data,rotations,width,1.,coefficients.data);
@@ -256,13 +256,13 @@ Row assemble_modes(const Geometry& g, const TranslationGrid& grid, const Fourier
             const double* phases = phase.data + size_t(first)*width;
             project_pairs(handle,CUBLAS_OP_N,pairs,count,width,source,phases,width,0.,panel.data);
             download(host.data(), panel.data, size_t(count) * pairs);
-            sum_blocks(host.data(), count * pairs);
+            sum_matrix(host.data(), count * pairs,shape.comm);
             if (shifted)
             {
                 const double* rotations = quadrature.data + size_t(first)*width;
                 project_pairs(handle,CUBLAS_OP_N,pairs,count,width,source,rotations,width,0.,panel.data);
                 download(imag.data(),panel.data,size_t(count)*pairs);
-                sum_blocks(imag.data(),count*pairs);
+                sum_matrix(imag.data(),count*pairs,shape.comm);
             }
             #pragma omp parallel for schedule(dynamic)
             for (int a = 0; a < nat; ++a)

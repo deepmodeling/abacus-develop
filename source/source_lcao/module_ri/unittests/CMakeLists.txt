@@ -66,6 +66,7 @@ if(ENABLE_LCAO)
         test_potential.cpp
         test_transfer_fit.cpp
         test_transfer_sites.cpp
+        test_transfer_solve.cpp
         ../../../source_base/test/mpi_test_main.cpp)
       add_dependencies(rirs_fit_check rirs_quadrature)
       target_link_libraries(

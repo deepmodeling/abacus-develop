@@ -15,6 +15,8 @@
 #endif
 #include <sstream>
 
+extern "C" void Cfree_blacs_system_handle(int context);
+
 namespace rirs
 {
 namespace distributed
@@ -72,6 +74,7 @@ inline void download(T* host, const T* device, size_t elements)
 struct Grid : ProcessGrid
 {
     const bool use_mp;
+    const Parallel::ParaWorld domain;
     int cyclic = -1;
     int slabs = -1;
     cublasHandle_t blas = nullptr;
@@ -82,8 +85,14 @@ struct Grid : ProcessGrid
 
     explicit Grid(const ProcessGrid& shape) : Grid(shape, mp_available && shape.size > 1) {}
 
-    Grid(const ProcessGrid& shape, bool distributed) : ProcessGrid(shape), use_mp(distributed)
+    Grid(const ProcessGrid& shape, bool distributed)
+        : Grid(shape, distributed, Parallel::ParaWorld::make_mpi("rirs", shape.comm)) {}
+
+    Grid(const ProcessGrid& shape, bool distributed, const Parallel::ParaWorld& group)
+        : ProcessGrid(shape), use_mp(distributed), domain(group)
     {
+        if (rank != domain.rank() || size != domain.size())
+            throw std::invalid_argument("RI-RS grid does not match its communicator");
         if (!mp_available && use_mp)
             throw std::invalid_argument("RI-RS Mp backend was explicitly requested but is unavailable");
         if (!use_mp && size > 1) block = local_block;
@@ -93,23 +102,23 @@ struct Grid : ProcessGrid
             solver.reset(new LocalSolver);
             if (size == 1) return;
         }
-        int world_rank;
-        int world_size;
-        BlacsConnector::pinfo(world_rank, world_size);
-        if (rank != world_rank || size != world_size)
-            throw std::invalid_argument("RI-RS redistribution requires the ABACUS world communicator");
-        char order[] = "R";
-        BlacsConnector::get(-1, 0, cyclic);
-        BlacsConnector::get(-1, 0, slabs);
-        Cblacs_gridinit(&cyclic, order, nr, nc);
-        Cblacs_gridinit(&slabs, order, size, 1);
+        // Gridmap takes a column-major map of ranks in its system communicator.
+        const int system = Csys2blacs_handle(comm);
+        cyclic = system;
+        slabs = system;
+        std::vector<int> ranks(size);
+        for (int i = 0; i < size; ++i) ranks[i % nc * nr + i / nc] = i;
+        BlacsConnector::gridmap(cyclic, ranks.data(), nr, nr, nc);
+        for (int i = 0; i < size; ++i) ranks[i] = i;
+        BlacsConnector::gridmap(slabs, ranks.data(), size, size, 1);
+        if (comm != MPI_COMM_WORLD) Cfree_blacs_system_handle(system);
         if (!use_mp) return;
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
         int device;
         check(cudaGetDevice(&device), "current CUDA device");
         int desc[9] = {1, cyclic, block, block, block, block, 0, 0, block};
         std::ostringstream log;
-        init_cublasmp_resources(handles, device, desc, log);
+        init_cublasmp_resources(handles, device, desc, log, domain);
 #endif
     }
     Grid(const Grid&) = delete;
@@ -247,9 +256,7 @@ struct Tile
             first += count;
         }
         // An empty owner can leave GEMR2D while peers still need MPI progress.
-        // Finish the world-grid transfer before any rank enters an Mp collective.
-        const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("rirs", MPI_COMM_WORLD);
-        Parallel::barrier(world);
+        Parallel::barrier(grid.domain);
     }
 
     // Keep host staging bounded when scaling or contracting distributed panels.

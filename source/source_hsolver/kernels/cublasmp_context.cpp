@@ -2,8 +2,7 @@
 
 #ifdef __CUBLASMP
 #include "source_base/module_device/device_check.h"
-#include "source_base/parallel_cell.h"
-#include "source_base/parallel_common.h"
+#include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/parallel_reduce.h"
 #include <algorithm>
 #include <cstdio>
@@ -33,6 +32,16 @@ void init_cublasmp_resources(CublasMpResources& resources,
                             const int* desc,
                             std::ostream& log)
 {
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("mp", MPI_COMM_WORLD);
+    init_cublasmp_resources(resources, device, desc, log, world);
+}
+
+void init_cublasmp_resources(CublasMpResources& resources,
+                            const int device,
+                            const int* desc,
+                            std::ostream& log,
+                            const Parallel::ParaWorld& comm)
+{
     if (resources.is_initialized)
     {
         return;
@@ -49,7 +58,6 @@ void init_cublasmp_resources(CublasMpResources& resources,
     log << "mypcol = " << mypcol << std::endl;
     log << "device = " << device << std::endl;
 
-    const ModuleBase::CommunicationDomain comm = ModuleBase::world_comm_domain();
     const int rank = comm.rank();
     const int size = comm.size();
     CHECK_CUDA(cudaSetDevice(device));
@@ -62,7 +70,7 @@ void init_cublasmp_resources(CublasMpResources& resources,
     }
     char* id_bytes = reinterpret_cast<char*>(&id);
     const int id_size = sizeof(id);
-    Parallel_Common::bcast_char(id_bytes, id_size);
+    Parallel::bcast_char(id_bytes, id_size, comm);
     CHECK_NCCL(ncclCommInitRank(&resources.nccl_comm, size, id, rank));
 
     const cublasMpStatus_t handle_status = cublasMpCreate(&resources.cublasmp_handle, resources.stream);

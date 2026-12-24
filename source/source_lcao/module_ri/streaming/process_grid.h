@@ -4,6 +4,9 @@
 #include "matrix_extent.h"
 #include <cmath>
 #include <vector>
+#ifdef __MPI
+#include <mpi.h>
+#endif
 
 namespace rirs
 {
@@ -12,6 +15,9 @@ namespace distributed
 // Row-major BLACS geometry shared by the fit and both reciprocal projections.
 struct ProcessGrid
 {
+#ifdef __MPI
+    MPI_Comm comm = MPI_COMM_WORLD;
+#endif
     int rank;
     int size;
     int nr;

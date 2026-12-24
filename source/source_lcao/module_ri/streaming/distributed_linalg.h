@@ -90,7 +90,7 @@ inline void product(Tile<T>& c, const Tile<T>& a, const Tile<T>& b,
             width = std::max(stripe, width / 2 / stripe * stripe);
             query(0, width);
         }
-        Parallel_Reduce::reduce_min(width);
+        Parallel::reduce_min(width, c.grid.domain);
     }
     for (int first = 0; first < outer;)
     {
@@ -222,7 +222,7 @@ inline void whiten(Tile<T>& v, std::vector<T>& local)
         const size_t elements = size_t(std::max(1, v.rows)) * std::max(1, columns);
         const size_t budget = available > reserve ? available - reserve : 0;
         int fits = w.wd <= budget && elements <= (budget - w.wd) / sizeof(T);
-        if (v.grid.use_mp && v.grid.size > 1) Parallel_Reduce::reduce_min(fits);
+        if (v.grid.use_mp && v.grid.size > 1) Parallel::reduce_min(fits, v.grid.domain);
         if (fits) break;
         if (width <= stripe) throw std::runtime_error("RI-RS metric TRSM panel exceeds available GPU memory");
         width = std::max(stripe, width / 2 / stripe * stripe);
@@ -321,7 +321,7 @@ inline void solve(const Tile<T>& a, Tile<T>& b, const Row& scale)
     const size_t full_bytes = w.wd;
     const bool full = full_bytes <= (size_t(1) << 30);
     int width = full ? b.n : b.grid.stripe(b.n);
-    Parallel_Reduce::reduce_min(width);
+    Parallel::reduce_min(width, a.grid.domain);
     const double start = grid_seconds();
     for (int j = 0; j < b.n;)
     {
