@@ -59,8 +59,8 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
     GPU gpu;
     const Geometry g(cell,cv);
     const int width=g.aux.back();
-    const int p=shifted?2*width:width;
-    const int nf=3*cell.nat;
+    const int p=shifted?dimension(size_t(2)*width):width;
+    const size_t nf=size_t(3)*cell.nat;
     Row gradient(nf+(strain?9:0));
     typedef typename std::decay<decltype(cv.raw_basis(false))>::type AuxBasis;
     const AuxBasis& basis=cv.raw_basis(false);
@@ -79,10 +79,10 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
     const int channels=pack.harmonics.size();
     bool first=true;
     if(adjoint) gpu.load_left(*adjoint);
-    for(int start=2048*rank;start<int(dirs.size());start+=2048*size)
+    for(size_t start=size_t(2048)*rank;start<dirs.size();start+=size_t(2048)*size)
     {
-        int n=std::min(2048,int(dirs.size())-start);
-        Row chi(p*2*n);
+        const int n=std::min<size_t>(2048,dirs.size()-start);
+        Row chi(size_t(p)*2*n);
         Points dq(strain?chi.size():0);
         #pragma omp parallel
         {
@@ -90,7 +90,7 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
             #pragma omp for
             for(int k=0;k<n;++k)
             {
-                const int index=start+k;
+                const size_t index=start+k;
                 pack(packet.data(),index);
                 const Point& d=dirs[index];
                 for (int a=0;a<cell.nat;++a)
@@ -111,7 +111,7 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                             sn=std::sin(angle);
                             last_l=l;
                         }
-                        const int pos=b+2*p*k;
+                        const size_t pos=b+size_t(2)*p*k;
                         const double value=packet[3+f];
                         chi[pos]=value*c;
                         chi[pos+p]=value*sn;
@@ -140,7 +140,7 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                     double phase=0;
                     for(int i=g.aux[a];i<g.aux[a+1];++i)
                     {
-                        int j=i+2*p*k;
+                        size_t j=i+size_t(2)*p*k;
                         phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
                         if(shifted)
                         {
@@ -150,9 +150,9 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                     }
                     change+=2*phase*dirs[start+k];
                 }
-                gradient[3*a]+=change.x;
-                gradient[3*a+1]+=change.y;
-                gradient[3*a+2]+=change.z;
+                gradient[size_t(3)*a]+=change.x;
+                gradient[size_t(3)*a+1]+=change.y;
+                gradient[size_t(3)*a+2]+=change.z;
             }
             if(strain)
             {
@@ -164,7 +164,7 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                     {
                         Point change;
                         double volume=0;
-                        for(int j=2*p*k;j<2*p*(k+1);++j)
+                        for(size_t j=size_t(2)*p*k;j<size_t(2)*p*(k+1);++j)
                         {
                             change+=back[j]*dq[j];
                             volume+=back[j]*chi[j];

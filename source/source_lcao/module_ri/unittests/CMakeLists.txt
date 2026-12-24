@@ -4,6 +4,7 @@ abacus_disable_feature_definitions(__ROCM)
 addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)
+  addtest(TARGET rirs_matrix_extent SOURCES test_matrix_extent.cpp)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
   addtest(TARGET rirs_fit_policy SOURCES test_fit_policy.cpp)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)

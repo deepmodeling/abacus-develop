@@ -1,5 +1,6 @@
 #ifndef ABACUS_RIRS_TRANSFER_FIT_H
 #define ABACUS_RIRS_TRANSFER_FIT_H
+#include "matrix_collective.h"
 #include "kernel.h"
 #include "bloch_grid.h"
 
@@ -23,7 +24,7 @@ struct TransferFit
     template<class CV,class Cell>
     void prepare(CV& cv,const Cell& cell,const Mesh& mesh,int width)
     {
-        const int p=2*width;
+        const int p=dimension(size_t(2)*width);
         inverse.resize(mesh.count);
         for (int q=rank; q<mesh.count; q+=size)
         {
@@ -49,14 +50,14 @@ struct TransferFit
                  Matrix& a,Matrix& rhs,Row* forces)
     {
         constexpr double lambda=1.e-8;
-        const int n=2*rows;
-        const int p=2*cols;
+        const int n=dimension(size_t(2)*rows);
+        const int p=dimension(size_t(2)*cols);
         const size_t nn=size_t(rows)*rows;
         const size_t np=size_t(rows)*cols;
         Row scale(n);
         for (int i=0; i<rows; ++i)
         {
-            const double d=std::abs(a[i*(rows+1)]);
+            const double d=std::abs(a[size_t(i)*(rows+1)]);
             const double safe=std::max(1.e-15,d);
             scale[i]=1/safe;
             scale[i+rows]=scale[i];
@@ -90,8 +91,8 @@ struct TransferFit
             const Row lz=gpu.multiply(n,n,p,l,z,true);
             for (int j=0; j<n; ++j)
             {
-                for (int i=0; i<n; ++i) zz[i+n*j]-=lz[i+n*j]+lz[j+n*i];
-                diagonal[j%rows]-=2*weight*lambda*lz[j*(n+1)];
+                for (int i=0; i<n; ++i) zz[i+size_t(n)*j]-=lz[i+size_t(n)*j]+lz[j+size_t(n)*i];
+                diagonal[j%rows]-=2*weight*lambda*lz[size_t(j)*(size_t(n)+1)];
             }
             Complex* wq=w.data()+nn*q;
             Complex* back=b.data()+np*q;
@@ -104,17 +105,17 @@ struct TransferFit
                 const Row tmp=gpu.multiply(n,p,n,g,zv);
                 Row bar=gpu.multiply(p,p,n,zv,tmp,false,true);
                 for (double& v:bar) v*=-weight;
-                const bool strain=forces->size()>size_t(3*cell.nat);
+                const bool strain=forces->size()>size_t(3)*cell.nat;
                 const Row grad=fourier_block<true>(cv,cell,0,1,&bar,strain,mesh.transfers[q],radial);
                 for (size_t i=0; i<forces->size(); ++i) (*forces)[i]-=grad[i];
             }
         }
         Parallel_Common::reduce_data(&energy,1,comm);
         Parallel_Common::reduce_data(diagonal.data(),rows,comm);
-        Parallel_Common::reduce_data(w.data(),w.size(),comm);
-        Parallel_Common::reduce_data(b.data(),b.size(),comm);
+        sum_matrix(w.data(),w.size(),comm);
+        sum_matrix(b.data(),b.size(),comm);
         w=gpu.transform(mesh,w,true);
-        for (int i=0; i<rows; ++i) w[i*(rows+1)]+=diagonal[i];
+        for (int i=0; i<rows; ++i) w[size_t(i)*(rows+1)]+=diagonal[i];
         for (size_t i=0; i<a.size(); ++i) a[i]*=w[i].real();
         rhs=gpu.transform(mesh,b,true);
         return energy;

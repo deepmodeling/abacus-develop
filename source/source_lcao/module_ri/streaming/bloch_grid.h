@@ -24,7 +24,7 @@ struct RealTranslations
     void prepare(const Matrix& xd,const Matrix* bar,size_t output)
     {
         const size_t inputs=xd.size()+(bar?bar->size():0);
-        const size_t need=(inputs+output)*sizeof(double);
+        const size_t need=checked_product(inputs+output,sizeof(double));
         size_t available=0;
         size_t total=0;
         if (cudaMemGetInfo(&available,&total)!=cudaSuccess) throw std::runtime_error("Bloch memory query failed");
@@ -49,11 +49,15 @@ struct RealTranslations
             throw std::runtime_error("Bloch auxiliary gather failed");
     }
 
-    void scatter(GridWorkspace& work,int width,size_t j,size_t r)
+    void scatter(GridWorkspace& work,size_t width,size_t j,size_t r)
     {
         const double one=1;
-        if (cublasDaxpy(work.handle,width,&one,work.dr.data+width*j,1,accumulated.data+width*r,1)
-            !=CUBLAS_STATUS_SUCCESS) throw std::runtime_error("Bloch grid scatter failed");
+        matrix_chunks(width,1,[&](size_t start,int count) {
+            const double* from=work.dr.data+width*j+start;
+            double* to=accumulated.data+width*r+start;
+            if (cublasDaxpy(work.handle,count,&one,from,1,to,1)!=CUBLAS_STATUS_SUCCESS)
+                throw std::runtime_error("Bloch grid scatter failed");
+        });
     }
 
     void download(Matrix& out) const
@@ -111,13 +115,13 @@ struct ImageGrid
                 for (int a=0; a<nat; ++a)
                 {
                     orbitals.type.push_back(g.type[a]);
-                    const int end=orbitals.ao.back()+g.width(a);
-                    const int aux_end=orbitals.aux.back()+g.naux(a);
+                    const int end=dimension(size_t(orbitals.ao.back())+g.width(a));
+                    const int aux_end=dimension(size_t(orbitals.aux.back())+g.naux(a));
                     orbitals.ao.push_back(end);
                     orbitals.aux.push_back(aux_end);
                 }
             }
-            const int atom=block*nat+g.images[j].first;
+            const int atom=dimension(block*nat+g.images[j].first);
             orbitals.images.push_back({atom,t});
             orbitals.centers.push_back(g.centers[j]);
         }
@@ -132,14 +136,14 @@ struct ImageGrid
     {
         const int m=g.ao.back();
         const int p=g.aux.back();
-        const int n=xd.size()/(m*mesh.count);
+        const int n=dimension(xd.size()/(size_t(m)*mesh.count));
         const int nat=g.type.size();
         const int mw=orbitals.ao.back();
         const int pw=orbitals.aux.back();
         const int width=bar?m:p;
         const int cols=bar?mw:pw;
         const GridPlan& plan=grid_plan();
-        const double bytes=double(plan.nr)*plan.na*nat*(mw+pw)*sizeof(double);
+        const double bytes=double(plan.nr)*plan.na*nat*(size_t(mw)+pw)*sizeof(double);
         int groups=std::min(size,mesh.count);
         // Distribute radial shells before duplicating large orbital tables.
         // Account for all grid points, including those dropped by the partition.
@@ -148,13 +152,14 @@ struct ImageGrid
         const int group=rank%groups;
         const int local_rank=rank/groups;
         const int local_size=1+(size-1-group)/groups;
-        Matrix out(forces?0:size_t(n)*width*mesh.count);
+        const size_t elements=forces?0:checked_product(size_t(n)*width,mesh.count);
+        Matrix out(elements);
         const size_t image_dofs=3*orbitals.type.size();
-        const size_t strain_dofs=forces?forces->size()-3*nat:0;
+        const size_t strain_dofs=forces?forces->size()-size_t(3)*nat:0;
         const size_t entries=image_dofs+strain_dofs;
         Row response(entries);
         Row* gradient=forces?&response:nullptr;
-        const size_t input_width=bar?mw+pw:mw;
+        const size_t input_width=bar?size_t(mw)+pw:mw;
         RealTranslations device;
         if (components==1 && mesh.count>groups) device.prepare(xd,bar,out.size());
         const GridPass pass={samples,device.bytes};
@@ -180,7 +185,7 @@ struct ImageGrid
                         continue;
                     }
                     const Complex phase=std::conj(twist[j]);
-                    for (int i=0; i<n*m; ++i)
+                    for (size_t i=0; i<size_t(n)*m; ++i)
                     {
                         const Complex value=xd[i+size_t(n)*m*r]*phase;
                         const double component=part?value.imag():value.real();
@@ -189,7 +194,7 @@ struct ImageGrid
                         magnitude=std::max(magnitude,amplitude);
                     }
                     if (bar && !part)
-                        for (int i=0; i<n*p; ++i)
+                        for (size_t i=0; i<size_t(n)*p; ++i)
                             x[i+size_t(n)*(mw+p*j)]=(*bar)[i+size_t(n)*p*r].real();
                 }
                 if (!device.bytes && magnitude==0) continue;
@@ -201,13 +206,13 @@ struct ImageGrid
                     const int r=mesh.difference(shifts[j],mesh.cells[l]);
                     if (device.bytes)
                     {
-                        const int block_size=n*width;
+                        const size_t block_size=size_t(n)*width;
                         device.scatter(samples.workspace,block_size,j,r);
                         continue;
                     }
                     const Complex axis=part?Complex(0,1):Complex(1,0);
                     const Complex factor=bar?twist[j]*axis:Complex(1,0);
-                    for (int i=0; i<n*width; ++i)
+                    for (size_t i=0; i<size_t(n)*width; ++i)
                         out[i+size_t(n)*width*r]+=factor*rhs[i+size_t(n)*width*j];
                 }
             }

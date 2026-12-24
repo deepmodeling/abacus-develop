@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_DERIVATIVE_H
 #define ABACUS_RIRS_DERIVATIVE_H
 
+#include "matrix_collective.h"
 #include "adaptive.h"
 #include "fine.h"
 #include "fourier.h"
@@ -19,7 +20,7 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     GPU gpu;
     const int n = k.points.size();
     const int alpha = n / g.ao.back();
-    const int nf = 3 * cell.nat;
+    const size_t nf = size_t(3) * cell.nat;
     const double spin_factor = k.densities.size() == 1 ? -2. : -1.;
     Row sum(nf + (k.strain ? 9 : 0));
     const bool blocked=k.blocked;
@@ -86,7 +87,7 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
         for (size_t i = 0; i < sum.size(); ++i)
             sum[i] += spin_factor * (forces[i] - dv[i]);
     }
-    Parallel_Common::reduce_data(sum.data(),sum.size(),k.comm);
+    sum_matrix(sum.data(),sum.size(),k.comm);
     ex.force_exx.create(cell.nat,3);
     std::copy_n(sum.begin(),nf,ex.force_exx.c);
     if (k.strain)

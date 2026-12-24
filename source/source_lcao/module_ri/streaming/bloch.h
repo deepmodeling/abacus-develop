@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_BLOCH_H
 #define ABACUS_RIRS_BLOCH_H
 
+#include "matrix_extent.h"
 #include "grid.h"
 #include "source_lcao/module_ri/ri_util_bvk.h"
 #include <algorithm>
@@ -152,7 +153,7 @@ struct Mesh
     // Verify coverage separately for every spin before any conversion to real.
     void check_stars(const Points& k,const Row& weights,const std::vector<int>& spins,int nk,int nspin) const
     {
-        std::vector<int> seen(nspin*count);
+        std::vector<int> seen(size_t(nspin)*count);
         const double factor=nspin==1?0.5:1.;
         for (int i=0; i<nk; ++i)
         {
@@ -162,12 +163,12 @@ struct Mesh
             if (s<0 || s>=nspin || star<1 || star>2 || std::abs(multiplicity-star)>1.e-7)
                 throw std::invalid_argument("RI-RS requires uniform mesh weights or time-reversal pairs");
             const int q=momentum(k.at(i));
-            ++seen[s*count+q];
+            ++seen[size_t(s)*count+q];
             if (star==2)
             {
                 const Point minus=-1.*k[i];
                 const int neg=momentum(minus);
-                ++seen[s*count+neg];
+                ++seen[size_t(s)*count+neg];
             }
         }
         for (int entries:seen)
@@ -196,7 +197,7 @@ struct Mesh
 // nine cell derivatives with individual image separations before folding.
 inline void fold_image_response(const Row& response,size_t image_dofs,int nat,Row& forces)
 {
-    const int nf=3*nat;
+    const size_t nf=size_t(3)*nat;
     for (size_t i=0; i<image_dofs; ++i) forces[i%nf]+=response[i];
     for (size_t j=nf; j<forces.size(); ++j) forces[j]+=response[image_dofs+j-nf];
 }
@@ -209,7 +210,7 @@ inline Row real_map(const Complex* a, int rows, int cols)
     for (int j=0; j<cols; ++j)
         for (int i=0; i<rows; ++i)
         {
-            const Complex z=a[i+rows*j];
+            const Complex z=a[i+size_t(rows)*j];
             const size_t k=i+size_t(2)*rows*j;
             const size_t offset=size_t(2)*rows*cols;
             b[k]=z.real();
@@ -229,7 +230,7 @@ inline void complex_map(const Row& a, int rows, int cols, Complex* b)
             const size_t offset=size_t(2)*rows*cols;
             const double re=(a[k]+a[k+rows+offset])*0.5;
             const double im=(a[k+rows]-a[k+offset])*0.5;
-            b[i+rows*j]=Complex(re,im);
+            b[i+size_t(rows)*j]=Complex(re,im);
         }
 }
 }

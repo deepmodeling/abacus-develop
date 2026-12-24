@@ -1,5 +1,6 @@
 #ifndef ABACUS_RIRS_BLOCH_EXCHANGE_H
 #define ABACUS_RIRS_BLOCH_EXCHANGE_H
+#include "matrix_collective.h"
 #include "transfer_fit.h"
 #include "gamma_kernel.h"
 #include "source_lcao/module_ri/ri_2d_comm.h"
@@ -92,16 +93,17 @@ struct BlochExchange
         if (!density || std::stoi(density)<1) throw std::invalid_argument("set a positive RIRS_ALPHA");
         alpha=std::stoi(density);
         const int m=g.ao.back();
-        const int n=m*alpha;
+        const int n=dimension(size_t(m)*alpha);
         const int p=g.aux.back();
         points=reference.sample(g,basis,alpha,lp,cutoff,fit.rank,fit.size,comm);
         fit.radial.sphere.reference=reference.lattice;
         const typename std::decay<decltype(cv.raw_basis(false))>::type& aux=cv.raw_basis(false);
         fit.radial.sphere.radius=reciprocal_cutoff(aux,omega);
         if (!fit.rank) std::printf("RIRS_BLOCH,omega=%.12g,Gmax=%.12g\n",omega,fit.radial.sphere.radius);
-        Matrix x(size_t(n)*m*mesh.count);
+        const size_t entries=checked_product(size_t(n)*m,mesh.count);
+        Matrix x(entries);
         sample(basis,x,nullptr);
-        Parallel_Common::reduce_data(x.data(),x.size(),comm);
+        sum_matrix(x.data(),x.size(),comm);
         GPU gpu;
         xk=gpu.transform(mesh,x,false);
         fit.prepare(cv,lattice,mesh,p);
@@ -140,17 +142,17 @@ struct BlochExchange
                 {
                     const Point delta=points[i]-g.centers[j];
                     if (delta.norm()>=cutoff) continue;
-                    Complex* row=x.data()+i+size_t(n)*(g.ao[b]+m*r);
+                    Complex* row=x.data()+i+size_t(n)*(g.ao[b]+size_t(m)*r);
                     if (forces)
                     {
-                        for (int l=0; l<width; ++l) values[l]=(row[l*n]*std::conj(phase)).real();
+                        for (int l=0; l<width; ++l) values[l]=(row[size_t(l)*n]*std::conj(phase)).real();
                         evaluate(basis[g.type[b]],delta,values.data(),1,&grad);
                     }
                     else
                     {
                         std::fill(values.begin(),values.end(),0.);
                         evaluate(basis[g.type[b]],delta,values.data(),1);
-                        for (int l=0; l<width; ++l) row[l*n]+=phase*values[l];
+                        for (int l=0; l<width; ++l) row[size_t(l)*n]+=phase*values[l];
                     }
                 }
                 if (forces)
@@ -184,7 +186,7 @@ struct BlochExchange
         else
         {
             rhs=fine.integrate(basis,aux,mesh,g,y,nullptr,nullptr,fit.rank,fit.size);
-            Parallel_Common::reduce_data(rhs.data(),rhs.size(),fit.comm);
+            sum_matrix(rhs.data(),rhs.size(),fit.comm);
             if (keep_integrals && !forces)
             {
                 // The forward integrand is |O|^2 times real auxiliary samples.
@@ -198,7 +200,7 @@ struct BlochExchange
         if (!reuse)
         {
             back=fine.integrate(basis,aux,mesh,g,y,&rhs,nullptr,fit.rank,fit.size);
-            Parallel_Common::reduce_data(back.data(),back.size(),fit.comm);
+            sum_matrix(back.data(),back.size(),fit.comm);
         }
         const Matrix wk=gpu.transform(mesh,a,false);
         Matrix u=gpu.product(n,m,n,count,wk,xk,false,false,1.);
@@ -244,7 +246,8 @@ struct BlochExchange
         ex.Eexx=0;
         for (size_t s=0; s<ds.size(); ++s)
         {
-            Matrix d(size_t(m)*m*mesh.count);
+            const size_t entries=checked_product(size_t(m)*m,mesh.count);
+            Matrix d(entries);
             for (const typename D::value_type::value_type& left:ds[s])
                 for (const typename D::value_type::mapped_type::value_type& right:left.second)
                 {
@@ -255,9 +258,9 @@ struct BlochExchange
                     const Complex phase=Mesh::phase(mesh.origin,t);
                     for (int i=0; i<g.width(a); ++i)
                         for (int j=0; j<g.width(b); ++j)
-                            d[g.ao[a]+i+m*(g.ao[b]+j+m*r)]+=phase*right.second(i,j);
+                            d[g.ao[a]+i+m*(g.ao[b]+j+size_t(m)*r)]+=phase*right.second(i,j);
                 }
-            Parallel_Common::reduce_data(d.data(),d.size(),fit.comm);
+            sum_matrix(d.data(),d.size(),fit.comm);
             states[s].density=gpu.transform(mesh,d,false);
             Matrix h;
             const double value=exchange(gpu,cv,basis,states[s],h,nullptr);
@@ -279,7 +282,7 @@ struct BlochExchange
                             {
                                 const size_t u=g.ao[a]+i;
                                 const size_t v=g.ao[b]+j;
-                                const Complex element=-phase*(h[u+m*(v+m*r)]+std::conj(h[v+m*(u+m*neg)]));
+                                const Complex element=-phase*(h[u+m*(v+size_t(m)*r)]+std::conj(h[v+m*(u+size_t(m)*neg)]));
                                 if (!std::isfinite(std::abs(element))) throw std::runtime_error("nonfinite Bloch Hexx");
                                 assign(block(i,j),element);
                             }
@@ -298,13 +301,13 @@ struct BlochExchange
         const double tic=barrier(fit.comm);
         const long long before=writes();
         const int nat=g.type.size();
-        const int nf=3*nat;
-        const int entries=nf+(strain?9:0);
+        const size_t nf=size_t(3)*nat;
+        const size_t entries=nf+(strain?9:0);
         Row forces(entries);
         GPU gpu;
         Matrix unused;
         for (SpinState& state:states) exchange(gpu,cv,basis,state,unused,&forces);
-        Parallel_Common::reduce_data(forces.data(),forces.size(),fit.comm);
+        sum_matrix(forces.data(),forces.size(),fit.comm);
         const double factor=states.size()==1?-2.:-1.;
         ex.force_exx.create(nat,3);
         for (int i=0; i<nf; ++i) ex.force_exx.c[i]=factor*forces[i];

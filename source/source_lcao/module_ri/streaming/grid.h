@@ -1,5 +1,6 @@
 #ifndef ABACUS_RIRS_GRID_H
 #define ABACUS_RIRS_GRID_H
+#include "matrix_extent.h"
 #include "source_base/math_lebedev_laikov.h"
 #include <algorithm>
 #include <array>
@@ -27,7 +28,9 @@ inline Points candidates(Point center, int nao, int alpha, int la, int lp, doubl
     int n = sizes[std::max(0, (degree - 2) / 2)];
     ModuleBase::Lebedev_laikov_grid sphere(n);
     sphere.generate_grid_points();
-    int shells = std::max(8, (nao * std::max(30, 2 * alpha) + n - 1) / n);
+    const size_t per_orbital = std::max<size_t>(30, size_t(2) * alpha);
+    const size_t needed = (nao * per_orbital + n - 1) / n;
+    const int shells = std::max(8, dimension(needed));
     Points points;
     for (int i = 1; i <= shells; ++i)
     {
