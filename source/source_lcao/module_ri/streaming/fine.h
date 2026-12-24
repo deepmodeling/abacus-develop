@@ -2,7 +2,7 @@
 #define ABACUS_RIRS_FINE_H
 #include <dlfcn.h>
 #include "contract.h"
-#include "transfer_batch.h"
+#include "transfer_tile.h"
 #include "quadrature_library.h"
 #include "sample.h"
 #include "gpu.h"
@@ -80,7 +80,7 @@ struct GridPass
 {
     Samples& cache;
     TransferBatch& transfer;
-    IntegrateTransfer integrate;
+    TransferTile& tile;
     const Geometry& primitive;
     const Point& q;
 };
@@ -240,6 +240,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     size_t block=0;
     for(int a=0;a<centers;++a)
     {
+        const double start_weights=pass && pass->tile.profile ? grid_seconds() : 0.;
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
@@ -271,6 +272,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             }
             for(const Row& ring:rings) pts.insert(pts.end(),ring.begin(),ring.end());
         }
+        if (start_weights) pass->tile.counters.becke+=grid_seconds()-start_weights;
         generated+=shells.size();
         retained+=pts.size()/(periodic?2:4);
         if(periodic)
@@ -360,8 +362,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             size_t scratch=size_t(s)*n*(reverse?2:1);
             if (bloch_samples)
             {
-                const TransferBatch& transfer=pass->transfer;
-                const size_t fields=size_t(n)*(2+2*transfer.parts)+size_t(transfer.aux)*transfer.parts;
+                const size_t fields=pass->tile.stride(n);
                 scratch=size_t(s)*(fields+(forces?active:0));
             }
             o.reserve(scratch);
@@ -394,11 +395,11 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             }
             if (bloch_samples)
             {
-                pass->transfer.scratch=o.data;
-                const TransferPotential potential={field,site_projection,a,origin,forces,nat};
-                const TransferPotential* long_range=field.stride ? &potential : nullptr;
-                pass->integrate(pass->transfer,work.handle,n,s,count,m,dq.data,di.data,dt.data,
-                                orbitals.data,auxiliary.data,dr.data,map.data,active,packed.data,reverse,ionic,long_range);
+                ++pass->tile.counters.blocks;
+                if (sampled) ++pass->tile.counters.cached;
+                pass->tile.prepare(o.data,n,s,active,ionic);
+                pass->tile.run(work.handle,n,s,count,m,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,
+                               dr.data,map.data,active,packed.data,reverse,forces,a,origin,nat);
             }
             else
                 work.batch(work.handle,n,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,
@@ -420,7 +421,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     add_image_force(*forces,nat,a,image_atoms[i],separation,grad);
                 }
                 const double* batch_points=pts.data()+4*start;
+                const double start_partition=pass && pass->tile.profile ? grid_seconds() : 0.;
                 partition_force<iterations>(nat,*sites,s,batch_points,bars.data(),*forces);
+                if (start_partition) pass->tile.counters.becke+=grid_seconds()-start_partition;
             }
         }
     }

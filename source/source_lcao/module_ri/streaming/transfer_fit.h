@@ -57,67 +57,133 @@ struct TransferFit
         return shape;
     }
 
-    template<class T,class CV,class Basis>
-    double transfer(distributed::Grid& grid,CV& cv,const UnitCell& cell,const Basis& basis,const Basis& aux,
-                    BlochSamples& samples,ImageGrid& fine,int q,bool paired,Row* forces)
+    template<class T,class CV>
+    void fit_panel(distributed::Grid& grid,CV& cv,const UnitCell& cell,BlochSamples& samples,
+                   TransferPanel& panel,Row* forces)
     {
-        const MPI_Comm local=grid.comm;
-        const double start=barrier(local);
+        const double start=barrier(grid.comm);
         const Mesh& mesh=samples.mesh;
-        const Geometry& g=samples.g;
         const int n=samples.n;
-        const int p=g.aux.back();
-        const int multiplicity=mesh.multiplicity(q,paired);
-        const double weight=double(multiplicity)/mesh.count;
+        const int p=samples.g.aux.back();
+        const int q=panel.q;
+        const bool paired=mesh.real_boundary();
         const Point& shift=mesh.transfers[q];
         const bool strain=forces && forces->size()>size_t(3)*cell.nat;
-        PotentialData field;
-        if (radial.split.gamma)
-        {
-            const Basis& bare=cv.raw_basis(false);
-            const bool complex_transfer=sizeof(T)==sizeof(Complex);
-            build_potential(field,radial.split,g,shift,complex_transfer,radial.sphere.reference,
-                            fine.centers,bare,radial.radial,strain);
-        }
         distributed::TransferRows<T> rows;
         Row scale;
+        rows.rhs.resize(size_t(samples.rows)*p);
+        ImageGrid::unpack(panel.integral,rows.rhs);
         samples.overlap(q,paired,rows.gram,scale,nullptr,grid.domain);
-        const double coarse=barrier(local);
-        fine.integrate(basis,aux,mesh,g,q,samples.rows,weight,samples.density,nullptr,rows.rhs,nullptr,field);
-        fine.release_workspace();
-        const double forward=barrier(local);
+        const double coarse=barrier(grid.comm);
         std::vector<T> metric;
         std::vector<T> adjoint;
         const std::vector<T>* empty=nullptr;
         shifted_metric(cv,cell,grid,shift,radial,empty,false,metric);
-        const double projected=barrier(local);
+        const double projected=barrier(grid.comm);
         std::vector<T>* response=forces ? &adjoint : nullptr;
         const double value=distributed::solve_transfer(grid,n,p,scale,rows,metric,response);
-        const double solved=barrier(local);
+        const double solved=barrier(grid.comm);
         if (forces)
         {
             const Row grad=shifted_metric(cv,cell,grid,shift,radial,&adjoint,strain,metric);
-            for (size_t i=0; i<grad.size(); ++i) (*forces)[i]-=weight*grad[i];
+            for (size_t i=0; i<grad.size(); ++i) (*forces)[i]-=panel.weight*grad[i];
             std::vector<T>().swap(adjoint);
         }
-        for (double& entry:rows.diagonal) entry*=weight;
+        for (double& entry:rows.diagonal) entry*=panel.weight;
         samples.overlap(q,paired,rows.gram,scale,&rows.diagonal,grid.domain);
-        std::vector<T>().swap(rows.gram);
-        const double backward=barrier(local);
-        const double factor=forces ? weight : 2.*weight;
-        fine.integrate(basis,aux,mesh,g,q,samples.rows,factor,samples.density,&samples.adjoint,rows.rhs,forces,field);
-        fine.release_workspace();
-        const double end=barrier(local);
+        ImageGrid::pack(rows.rhs,panel.integral);
+        panel.coarse=coarse-start;
+        panel.metric=projected-coarse;
+        panel.solve=solved-projected;
+        panel.response=barrier(grid.comm)-solved;
+        panel.energy=panel.weight*value;
+    }
+
+    // The translated, unsplit path already folds primitive sites. Keep
+    // that single-q algorithm when no Fourier complement was requested.
+    int batch_size(const distributed::Grid& grid,const BlochSamples& samples,const ImageGrid& fine,
+                   bool ionic) const
+    {
+        const char* reuse=std::getenv("RIRS_Q_REUSE");
+        if (reuse && std::string(reuse)!="1" && std::string(reuse)!="0")
+            throw std::invalid_argument("RIRS_Q_REUSE must be 0 or 1");
+        if (!radial.split.gamma || transfers.size()<2 || (reuse && *reuse=='0')) return 1;
+        size_t free=0;
+        size_t total=0;
+        distributed::check(cudaMemGetInfo(&free,&total),"Bloch batch budget");
+        const double p=samples.g.aux.back();
+        const double columns=(p+samples.m)*fine.shifts.size();
+        const double points=std::min(16384.,std::max(1.,std::floor(67108864./columns)));
+        const double n=samples.rows;
+        const double common=(points*columns+n*samples.m*fine.shifts.size())*sizeof(double);
+        const double rhs=n*p*2;
+        const double scratch=points*(6*n+2*p);
+        const double potential=2048*(points+2*p+ionic*std::max(points,2*p));
+        const double extra=(rhs+scratch+potential)*sizeof(double)+(size_t(256)<<20);
+        const double available=free-common-(size_t(2)<<30);
+        int count=1;
+        const int limit=std::min<int>(4,transfers.size());
+        while (count<limit && (count+1)*extra<available) ++count;
+        Parallel::reduce_min(count,grid.domain);
+        return count;
+    }
+
+    template<class CV,class Basis>
+    double batch(distributed::Grid& grid,CV& cv,const UnitCell& cell,const Basis& basis,const Basis& aux,
+                 BlochSamples& samples,ImageGrid& fine,Row* forces,size_t first,size_t length)
+    {
+        const Mesh& mesh=samples.mesh;
+        const bool paired=mesh.real_boundary();
+        const bool strain=forces && forces->size()>size_t(3)*cell.nat;
+        const double start=barrier(grid.comm);
+        std::vector<TransferPanel> panels(length);
+        for (size_t k=0;k<length;++k)
+        {
+            TransferPanel& panel=panels[k];
+            const int q=transfers[first+k];
+            panel.q=q;
+            panel.parts=mesh.opposite(q)==q ? 1 : 2;
+            panel.weight=double(mesh.multiplicity(q,paired))/mesh.count;
+            if (radial.split.gamma)
+            {
+                const Basis& bare=cv.raw_basis(false);
+                const bool complex_transfer=panel.parts==2;
+                build_potential(panel.field,radial.split,samples.g,mesh.transfers[q],complex_transfer,
+                                radial.sphere.reference,fine.centers,bare,radial.radial,strain);
+            }
+        }
+        const double prepared=barrier(grid.comm);
+        fine.integrate(basis,aux,mesh,samples.g,panels,samples.rows,samples.density,nullptr,nullptr,
+                       group.my_group,grid.rank);
+        const double forward=barrier(grid.comm)-prepared;
+        double energy=0.;
+        for (TransferPanel& panel:panels)
+        {
+            if (panel.parts==1) fit_panel<double>(grid,cv,cell,samples,panel,forces);
+            else fit_panel<Complex>(grid,cv,cell,samples,panel,forces);
+            energy+=panel.energy;
+        }
+        const double backward=barrier(grid.comm);
+        fine.integrate(basis,aux,mesh,samples.g,panels,samples.rows,samples.density,&samples.adjoint,forces,
+                       group.my_group,grid.rank);
+        const double reverse=barrier(grid.comm)-backward;
         if (!grid.rank)
         {
-            std::printf("RIRS_Q,q=%d,mult=%d,parts=%zu,ionic=%d,coarse=%.9g,forward=%.9g,metric=%.9g,"
-                        "solve=%.9g,response=%.9g,grid_back=%.9g,total=%.9g,energy=%.15g,group=%d\n",
-                        q,multiplicity,sizeof(T)/sizeof(double),int(forces!=nullptr),coarse-start,
-                        forward-coarse,projected-forward,solved-projected,backward-solved,end-backward,
-                        end-start,weight*value,group.my_group);
+            // Divide shared phase times across the batch so that summing
+            // per-q lines recovers the group wall time without double counting.
+            for (const TransferPanel& panel:panels)
+            {
+                const int copies=mesh.multiplicity(panel.q,paired);
+                const double coarse=panel.coarse+(prepared-start)/length;
+                const double elapsed=coarse+(forward+reverse)/length+panel.metric+panel.solve+panel.response;
+                std::printf("RIRS_Q,q=%d,mult=%d,parts=%d,ionic=%d,coarse=%.9g,forward=%.9g,metric=%.9g,"
+                            "solve=%.9g,response=%.9g,grid_back=%.9g,total=%.9g,energy=%.15g,group=%d,nq=%zu\n",
+                            panel.q,copies,panel.parts,int(forces!=nullptr),coarse,forward/length,panel.metric,
+                            panel.solve,panel.response,reverse/length,elapsed,panel.energy,group.my_group,length);
+            }
             std::fflush(stdout);
         }
-        return weight*value;
+        return energy;
     }
 
     template<class CV,class Basis>
@@ -126,24 +192,19 @@ struct TransferFit
     {
         release_ks_solver();
         if (transfers.empty()) return 0.;
-        const Mesh& mesh=samples.mesh;
         const int p=samples.g.aux.back();
         const distributed::ProcessGrid shape=layout(samples.n,p);
         distributed::Grid grid(shape);
         samples.contract_density(density,grid.rank,grid.size,grid.comm);
-        // Uniform stars and real auxiliary functions imply conjugate G, B
-        // and V. Keep the full loop for twists without a time-reversed k.
-        const bool paired=mesh.real_boundary();
+        const bool ionic=forces!=nullptr;
+        const size_t limit=batch_size(grid,samples,fine,ionic);
         double energy=0.;
-        for (int q:transfers)
+        for (size_t first=0;first<transfers.size();first+=limit)
         {
-            if (mesh.opposite(q)==q)
-                energy+=transfer<double>(grid,cv,cell,basis,aux,samples,fine,q,paired,forces);
-            else
-                energy+=transfer<Complex>(grid,cv,cell,basis,aux,samples,fine,q,paired,forces);
+            const size_t length=std::min(limit,transfers.size()-first);
+            energy+=batch(grid,cv,cell,basis,aux,samples,fine,forces,first,length);
         }
         if (!std::isfinite(energy)) throw std::runtime_error("nonfinite Bloch exchange energy");
-        // Each transfer's energy was already reduced inside its matrix grid.
         return grid.rank ? 0. : energy;
     }
 };

@@ -2,6 +2,7 @@
 #define ABACUS_RIRS_TRANSFER_BATCH_CUH
 
 #include "transfer_batch.h"
+#include <chrono>
 
 namespace rirs
 {
@@ -39,7 +40,7 @@ __global__ void gather_translation(TransferBatch grid, int n, int active, int l,
 }
 
 template<bool scatter>
-__global__ void fold_transfer(TransferBatch grid, size_t width, double* images, double* projected)
+__global__ void fold_transfer(TransferBatch grid, size_t width, double* images, double* projected, bool add)
 {
     const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= width) return;
@@ -54,7 +55,11 @@ __global__ void fold_transfer(TransferBatch grid, size_t width, double* images, 
     {
         const double* phase = grid.translations + size_t(j) * (grid.cells + 4);
         double& value = images[i + size_t(j) * width];
-        if (scatter) value = re * phase[0] + im * phase[1];
+        if (scatter)
+        {
+            const double component = re * phase[0] + im * phase[1];
+            value = add ? value + component : component;
+        }
         else
         {
             re += value * phase[0];
@@ -69,7 +74,7 @@ __global__ void fold_transfer(TransferBatch grid, size_t width, double* images, 
 }
 
 __global__ void pair_transfer(TransferBatch grid, int n, int s, int l, const double* points,
-                              double* o, double* pair, const double* projection, double* back)
+                              const double* o, double* pair, const double* projection, double* back, bool add)
 {
     const int row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= n) return;
@@ -86,8 +91,8 @@ __global__ void pair_transfer(TransferBatch grid, int n, int s, int l, const dou
     {
         double v = phase[0] * projection[i];
         if (grid.parts == 2) v -= phase[1] * projection[i+width];
-        if (back) back[i] = grid.weight * v;
-        else o[i] *= grid.weight * v * points[4*blockIdx.y+3];
+        const double weighted = grid.weight * v;
+        back[i] = add ? back[i] + weighted : weighted;
     }
 }
 
@@ -129,30 +134,63 @@ inline void transfer_potential(const TransferPotential& split, cublasHandle_t h,
     split.workspace->direct.project(h,split.field,s,points,cols,y,split.owner,center,forces,split.atoms);
 }
 
-extern "C" void transfer_batch_v2(const TransferBatch& grid,cublasHandle_t h,int n,int s,int count,int m,
+// Device synchronization is confined to opt-in profiling runs.
+inline double transfer_time()
+{
+    if (cudaDeviceSynchronize()) throw std::runtime_error("RI-RS profiling synchronization");
+    const std::chrono::steady_clock::duration now=std::chrono::steady_clock::now().time_since_epoch();
+    return std::chrono::duration<double>(now).count();
+}
+
+inline void measure(double& total,double& previous)
+{
+    const double end=transfer_time();
+    total+=end-previous;
+    previous=end;
+}
+
+extern "C" void transfer_batch_v3(const TransferBatch* grids,int nq,cublasHandle_t h,int n,int s,int count,int m,
                                   double* points,double* images,double* tables,double* phi,double* psi,
                                   double* bars,double* mapping,int active,double* packed,bool reverse,bool ionic,
-                                  const TransferPotential* split)
+                                  const TransferPotential* split,TransferProfile* profile)
 {
     if (!n || !s) return;
+    const TransferBatch& grid=grids[0];
+    double stamp=profile ? transfer_time() : 0.;
     const int p = grid.aux;
     const int columns = grid.shifts * p;
-    if (count > 0) sample_batch(s,m,columns,count,points,images,tables,phi,psi,mapping);
+    if (count > 0 && profile)
+    {
+        const dim3 atoms=sampling_grid((size_t(s)+127)/128,count);
+        sampling_clear(phi,size_t(s)*m);
+        sample_grid<<<atoms,128>>>(points,s,images,tables,phi,nullptr,mapping,count,nullptr,0);
+        measure(profile->phi,stamp);
+        sampling_clear(psi,size_t(s)*columns);
+        sample_grid<<<atoms,128>>>(points,s,images,tables,nullptr,psi,mapping,count,nullptr,0);
+        measure(profile->psi,stamp);
+    }
+    else if (count > 0) sample_batch(s,m,columns,count,points,images,tables,phi,psi,mapping);
     else count = -count;
     const size_t ns = size_t(n)*s;
     const size_t sp = size_t(s)*p;
-    double* y = grid.scratch;
-    double* o = y + sp*grid.parts;
-    double* pair = o + ns;
-    double* projection = pair + ns*grid.parts;
-    double* back = projection + ns*grid.parts;
+    double* o = grid.scratch + sp*grid.parts;
+    double* back = o + ns*(1+2*grid.parts);
     double* dphi = back + ns;
     const size_t blocks = (sp+255)/256;
-    if (psi) fold_transfer<false><<<blocks,256>>>(grid,sp,psi,y);
-    const int field_columns=dimension(size_t(p)*grid.parts);
-    if (split) transfer_potential(*split,h,s,field_columns,points,y,nullptr);
-    if (reverse) project_pairs(h,n,s,p,grid.parts,projection,y,grid.integral,true,false,grid.weight);
-    if (!reverse || ionic) sampling_clear(pair,ns*grid.parts);
+    for (int k=0;k<nq;++k)
+    {
+        const TransferBatch& q=grids[k];
+        double* y=q.scratch;
+        double* pair=y+sp*q.parts+ns;
+        double* projection=pair+ns*q.parts;
+        if (psi) fold_transfer<false><<<blocks,256>>>(q,sp,psi,y,false);
+        const int field_columns=dimension(size_t(p)*q.parts);
+        if (split && split[k].field.stride) transfer_potential(split[k],h,s,field_columns,points,y,nullptr);
+        if (profile) measure(profile->fourier,stamp);
+        if (reverse) project_pairs(h,n,s,p,q.parts,projection,y,q.integral,true,false,q.weight);
+        if (!reverse || ionic) sampling_clear(pair,ns*q.parts);
+        if (profile) measure(profile->projection,stamp);
+    }
     if (ionic)
     {
         sampling_clear(bars,s+size_t(3)*count);
@@ -166,16 +204,23 @@ extern "C" void transfer_batch_v2(const TransferBatch& grid,cublasHandle_t h,int
     // ionic_pairs scales d(phi) by four. Recover the XD multiplier
     // before the shared sample derivative applies that factor itself.
     const double density_factor = ionic ? .25 : 1.;
-    double* squares = !reverse || ionic ? pair : nullptr;
-    double* response = reverse ? projection : nullptr;
-    double* local = ionic ? back : nullptr;
+    // The sampled density for a translation carries only the mesh twist.
+    // Distribute its square to each q, then contract the sum of adjoints.
     for (int l = 0; l < grid.cells; ++l)
         for (int part = 0; part < grid.components; ++part)
         {
             gather_translation<false><<<cols,256>>>(grid,n,active,l,part,indices,packed);
             if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,n,s,active,&one,packed,n,phi,s,&zero,o,n))
                 throw std::runtime_error("RI-RS transfer AO sampling");
-            pair_transfer<<<rows,256>>>(grid,n,s,l,points,o,squares,response,local);
+            for (int k=0;k<nq;++k)
+            {
+                const TransferBatch& q=grids[k];
+                double* pair=q.scratch+sp*q.parts+ns;
+                double* squares=!reverse || ionic ? pair : nullptr;
+                double* projection=reverse ? pair+ns*q.parts : nullptr;
+                const bool add=k>0;
+                pair_transfer<<<rows,256>>>(q,n,s,l,points,o,squares,projection,back,add);
+            }
             if (!reverse) continue;
             if (ionic)
             {
@@ -183,6 +228,7 @@ extern "C" void transfer_batch_v2(const TransferBatch& grid,cublasHandle_t h,int
                 if (cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,packed,n,&one,dphi,s))
                     throw std::runtime_error("RI-RS transfer AO derivative");
             }
+            else response<<<rows,256>>>(o,back,points,n);
             if (grid.response)
             {
                 if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,active,s,&density_factor,o,n,phi,s,&zero,packed,n))
@@ -190,19 +236,39 @@ extern "C" void transfer_batch_v2(const TransferBatch& grid,cublasHandle_t h,int
                 gather_translation<true><<<cols,256>>>(grid,n,active,l,part,indices,packed);
             }
         }
-    if (!reverse) project_pairs(h,n,s,p,grid.parts,pair,y,grid.integral,false,false,grid.weight);
-    if (ionic)
+    if (profile) measure(profile->contraction,stamp);
+    for (int k=0;k<nq;++k)
     {
-        project_pairs(h,n,s,p,grid.parts,pair,y,grid.integral,true,true,grid.weight);
-        if (split) transfer_potential(*split,h,s,field_columns,points,y,split->forces);
-        fold_transfer<true><<<blocks,256>>>(grid,sp,psi,y);
-        if (count)
+        const TransferBatch& q=grids[k];
+        double* y=q.scratch;
+        double* pair=y+sp*q.parts+ns;
+        if (!reverse || ionic) project_pairs(h,n,s,p,q.parts,pair,y,q.integral,reverse,ionic,q.weight);
+        if (profile) measure(profile->projection,stamp);
+        if (ionic)
         {
-            const dim3 atoms = sampling_grid((size_t(s)+127)/128,count);
-            ionic_sample<false><<<atoms,128>>>(points,s,images,tables,dphi,psi,bars+s,mapping,1,s,count);
+            const int field_columns=dimension(size_t(p)*q.parts);
+            if (split && split[k].field.stride) transfer_potential(split[k],h,s,field_columns,points,y,split[k].forces);
+            const bool add=k>0;
+            fold_transfer<true><<<blocks,256>>>(q,sp,psi,y,add);
+            if (profile) measure(profile->fourier,stamp);
         }
     }
+    if (ionic && count)
+    {
+        const dim3 atoms = sampling_grid((size_t(s)+127)/128,count);
+        ionic_sample<false><<<atoms,128>>>(points,s,images,tables,dphi,psi,bars+s,mapping,1,s,count);
+        if (profile) measure(profile->derivative,stamp);
+    }
     sampling_check("RI-RS transfer quadrature");
+}
+
+extern "C" void transfer_batch_v2(const TransferBatch& grid,cublasHandle_t h,int n,int s,int count,int m,
+                                  double* points,double* images,double* tables,double* phi,double* psi,
+                                  double* bars,double* mapping,int active,double* packed,bool reverse,bool ionic,
+                                  const TransferPotential* split)
+{
+    transfer_batch_v3(&grid,1,h,n,s,count,m,points,images,tables,phi,psi,bars,mapping,active,packed,
+                      reverse,ionic,split,nullptr);
 }
 }
 #endif

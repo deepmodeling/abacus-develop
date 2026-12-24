@@ -55,7 +55,7 @@ __global__ void sample_grid(const double* points,int s,const double* images,
     const double* tab=tables+size_t(image[3]);
     for(int i=0;i<int(image[4]);++i,tab+=5)
     {
-        if(r>=tab[0]) continue;
+        if(r>=tab[0] || (tab[4]<0 ? !psi : !phi)) continue;
         double h=tab[1];
         int j=int(r/h),l=int(tab[2]);
         double t=r/h-j;

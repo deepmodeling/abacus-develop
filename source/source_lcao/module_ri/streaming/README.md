@@ -26,7 +26,8 @@ Build `rirs_quadrature` with the executable and set `RIRS_LIB` to its
 `fine.so`. The `fine_batch_v2` entry point takes explicit reverse and ionic
 flags. Rebuild the module when upgrading the executable. No fit-selection
 environment setting is needed. For multi-k calculations the library
-also supplies cuSPARSE sampling and the `transfer_batch_v2` projection kernel.
+also supplies cuSPARSE sampling and the `transfer_batch_v3` projection kernel.
+The v2 entry point remains available for a single panel.
 
 With `BUILD_TESTING=ON`, `rirs_matrix_extent` and `rirs_process_grid` test
 large counts and grid ownership without device allocations. The
@@ -46,16 +47,31 @@ closed under time reversal. A mesh without that closure requires
 `exx_real_number 0` and retains all transfers. A shifted origin requires
 complex samples even when the physical density blocks are real.
 
-The fit works on a single q at a time. The real squared overlaps and real
+Each group factors one q at a time. The real squared overlaps and real
 auxiliary orbitals give conjugate transfer blocks. On a paired mesh, a
 non-self-inverse q contributes twice the real part **after** application
 of the inverse Fourier phase. Self-inverse transfers have real matrices
 and unit multiplicity. A 3x3x3 mesh uses one real and thirteen complex
 solves. A 2x2x2 mesh uses eight real solves.
 
+Set `RIRS_Q_GROUP_SIZE` to `auto` (default), `all`, or a positive divisor of
+the MPI rank count. Use one rank per GPU. The automatic choice uses the
+minimum free device memory at setup, the maximum scalar width on the mesh,
+the sample and auxiliary tile extents, resident XD and adjoints, the
+quadrature cache, and a workspace reserve. It is an estimate. Vendor
+workspaces and device memory held by other libraries can vary. Use a larger
+group if the reported estimate is close to the available memory.
+
+Representatives are assigned round-robin after symmetry reduction. Each
+group uses an independent communicator. A single rank uses local cuBLAS
+and cuSOLVER without a BLACS grid. Larger groups use two BLACS grids and
+their own Mp context when available, otherwise the first rank owns the
+dense fit. Idle groups contribute zero. Only group leaders contribute
+the already reduced group energy to the global sum.
+
 Each rank owns sample rows of XD and its response for every translation.
 The orbital images are CSR matrices with real or complex values. One
-owner stores each spin-density block for recomputation of the analytic
+owner per working group stores each spin-density block for recomputation of the analytic
 derivatives. The Hamiltonian is reduced for an opposite pair of translations
 at a time and stored in the local atom-pair distribution. For rectangular
 repeating geometries, the short-range projection reuses auxiliary columns
@@ -71,11 +87,26 @@ Energy, sample adjoints and the shifted metric response are accumulated
 before releasing each q block. The derivative pass recomputes the fits
 from the last density, including the q=0 Coulomb strain correction.
 
-Rank zero prints `RIRS_Q` for each transfer. Phase times in seconds include
+With a range split, up to four transfers share a pass through the real-space
+grid. The group chooses the batch size from the available memory after
+contracting XD. `RIRS_Q_REUSE=0` selects one transfer per pass and preserves
+the original point cache and bounded sample cache. A group with only one
+transfer and the unsplit translated algorithm already use single passes.
+Changing geometry creates a fresh image grid and clears the caches. The
+ion response copies cached samples before writing adjoints. Neither the
+mesh phases nor the shifted Fourier complement are reused across q.
+
+Each group leader prints `RIRS_Q` for each transfer. Phase times in seconds include
 the final barrier of each phase. `solve` includes redistribution, whitening,
 both solves and dense adjoints. `response` includes the metric derivative
 on ionic passes. `total` excludes initial density contraction and final
-Hamiltonian assembly. Use `RIRS_IO,exchange,0` for the entire exchange update.
+Hamiltonian assembly. Shared times are divided by the number of transfers
+in the batch. Sum within one group, then take the maximum over groups.
+Use `RIRS_IO,exchange,0` and `RIRS_IO,force,0` for end-to-end times.
+`RIRS_BATCH` counts quadrature blocks, previous cache hits and additional
+q evaluations sharing each block on the leader. `RIRS_Q_PROFILE=1` separates
+the normally fused AO and short-range auxiliary sampling and synchronizes
+CUDA for phase timing. Use separate runs without profiling for speedups.
 
 ## Fine quadrature
 

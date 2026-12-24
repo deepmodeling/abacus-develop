@@ -104,54 +104,65 @@ struct ImageGrid
         }
     }
 
-    template<class Basis,class T>
+    template<class Basis>
     void integrate(const Basis& basis,const Basis& aux,const Mesh& mesh,const Geometry& g,
-                   int q,int n,double weight,const Buffer& density,Buffer* back,
-                   std::vector<T>& integral,Row* forces,const PotentialData& field)
+                   std::vector<TransferPanel>& panels,int n,const Buffer& density,Buffer* back,
+                   Row* forces,int group,int rank)
     {
         if (!n) return;
-        const bool reverse=back || forces;
+        const bool reverse=back!=nullptr;
         const int p=g.aux.back();
         const int m=g.ao.back();
-        const int parts=sizeof(T)/sizeof(double);
         const int images=dimension(shifts.size());
         const int nat=g.type.size();
-        const Row table=translation_table(mesh,q);
-        Buffer phases;
-        phases.load(table);
-        Buffer projection;
-        Row values(size_t(n)*p*parts);
-        if (reverse) pack(integral,values);
-        projection.load(values);
-        Row().swap(values);
         const size_t image_dofs=3*orbitals.type.size();
         const size_t strain=forces ? forces->size()-size_t(3)*nat : 0;
         Row response(image_dofs+strain);
         Row* gradient=forces ? &response : nullptr;
         GridWorkspace& work=samples.workspace;
         work.prepare();
-        IntegrateTransfer run=reinterpret_cast<IntegrateTransfer>(dlsym(work.lib.get(),"transfer_batch_v2"));
-        if (!run) throw std::runtime_error("Bloch exchange requires a matching RI-RS quadrature library");
+        TransferTile tile(panels);
+        tile.integrate=reinterpret_cast<IntegrateTransfers>(dlsym(work.lib.get(),"transfer_batch_v3"));
+        if (!tile.integrate) throw std::runtime_error("Bloch exchange requires transfer_batch_v3 in RIRS_LIB");
         double* adjoint=back ? back->data : nullptr;
-        TransferBatch transfer={mesh.count,images,m,p,components,parts,weight,
-                                phases.data,density.data,projection.data,adjoint,nullptr};
-        const GridPass pass={samples,transfer,run,g,mesh.transfers[q]};
-        Row unused;
-        // Each owner integrates the full primitive cell for its disjoint
-        // sample rows. Only the final force needs a reduction across owners.
-        fine_rhs<true>(basis,aux,orbitals,unused,n,0,1,unused,&points,reverse,gradient,&pass,field);
-        if (!reverse)
+        std::vector<Buffer> phases(panels.size());
+        std::vector<Buffer> projection(panels.size());
+        for (size_t k=0;k<panels.size();++k)
         {
-            values.resize(size_t(n)*p*parts);
+            TransferPanel& panel=panels[k];
+            const Row table=translation_table(mesh,panel.q);
+            phases[k].load(table);
+            if (!reverse) panel.integral.resize(size_t(n)*p*panel.parts);
+            projection[k].load(panel.integral);
+            const double factor=reverse && !forces ? 2.*panel.weight : panel.weight;
+            tile.transfers.push_back({mesh.count,images,m,p,components,panel.parts,factor,phases[k].data,
+                                      density.data,projection[k].data,adjoint,nullptr});
+        }
+        const TransferPanel& first=panels.front();
+        const GridPass pass={samples,tile.transfers.front(),tile,g,mesh.transfers[first.q]};
+        Row unused;
+        fine_rhs<true>(basis,aux,orbitals,unused,n,0,1,unused,&points,reverse,gradient,&pass,first.field);
+        for (size_t k=0;!reverse && k<panels.size();++k)
+        {
+            Row& values=panels[k].integral;
             const size_t bytes=sizeof(double)*values.size();
-            if (cudaMemcpy(values.data(),projection.data,bytes,cudaMemcpyDeviceToHost)!=cudaSuccess)
+            if (cudaMemcpy(values.data(),projection[k].data,bytes,cudaMemcpyDeviceToHost)!=cudaSuccess)
                 throw std::runtime_error("Bloch transfer download failed");
-            integral.resize(size_t(n)*p);
-            unpack(values,integral);
         }
         if (forces) fold_image_response(response,image_dofs,nat,*forces);
+        if (!rank)
+        {
+            const TransferProfile& t=tile.counters;
+            const size_t shared=t.blocks*(panels.size()-1);
+            std::printf("RIRS_BATCH,group=%d,q=%d,nq=%zu,reverse=%d,ionic=%d,blocks=%zu,cached=%zu,"
+                        "shared=%zu,profile=%d,becke=%.9g,phi=%.9g,psi_sr=%.9g,fourier=%.9g,"
+                        "ao_gemm=%.9g,projection=%.9g,ionic_sample=%.9g\n",
+                        group,first.q,panels.size(),int(reverse),int(forces!=nullptr),t.blocks,t.cached,
+                        shared,int(tile.profile!=nullptr),t.becke,t.phi,t.psi,t.fourier,t.contraction,
+                        t.projection,t.derivative);
+        }
+        release_workspace();
     }
-
     void release_workspace()
     {
         GridWorkspace& work=samples.workspace;
