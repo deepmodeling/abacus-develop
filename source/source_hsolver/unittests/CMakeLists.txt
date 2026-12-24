@@ -196,6 +196,15 @@ if(ENABLE_MPI)
                 ${_dsp_cpack_fallback_src})
     endif()
 
+    addtest(
+      TARGET MODULE_HSOLVER_diago_scalapack
+      LIBS parameter base psi device
+      SOURCES test_diago_scalapack.cpp ../diago_scalapack.cpp)
+    addtest(
+      TARGET MODULE_HSOLVER_diago_pxxxgvx
+      LIBS parameter base psi device
+      SOURCES test_diago_pxxxgvx.cpp ../diago_pxxxgvx.cpp)
+
     set(lcao_sk_cut_test_sources
         test_diag_sk_cut.cpp
         ../diag_sk_cut.cpp
@@ -370,6 +379,18 @@ if(ENABLE_MPI)
         "$<TARGET_FILE:MODULE_HSOLVER_dav_real>"
         "$<TARGET_FILE:MODULE_HSOLVER_cg_real>"
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    # 4 processes form a 2 x 2 grid, where the eigenvalue cluster of these tests
+    # outgrows the workspace from the p?sygvx query.
+    foreach(cluster_test diago_scalapack diago_pxxxgvx)
+      add_test(
+        NAME MODULE_HSOLVER_${cluster_test}_parallel
+        COMMAND
+          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:MODULE_HSOLVER_${cluster_test}> ${MPIEXEC_POSTFLAGS})
+      set_tests_properties(
+        MODULE_HSOLVER_${cluster_test}_parallel
+        PROPERTIES PROCESSORS 4 ENVIRONMENT "OMP_NUM_THREADS=1")
+    endforeach()
     if(ENABLE_PEXSI)
       add_test(
         NAME MODULE_HSOLVER_LCAO_PEXSI_parallel
