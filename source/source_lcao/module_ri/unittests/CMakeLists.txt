@@ -61,7 +61,7 @@ if(ENABLE_LCAO)
       add_executable(
         rirs_fit_check
         test_distributed_fit.cpp test_fourier_blocks.cpp test_potential.cpp
-        ../../../source_base/test/mpi_test_main.cpp)
+        test_transfer_fit.cpp ../../../source_base/test/mpi_test_main.cpp)
       add_dependencies(rirs_fit_check rirs_quadrature)
       target_link_libraries(
         rirs_fit_check

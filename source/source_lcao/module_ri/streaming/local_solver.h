@@ -103,6 +103,27 @@ class LocalSolver
 #endif
     }
 
+    void factor(cublasFillMode_t triangle, int n, Complex* a, const char* diagnostic)
+    {
+        int* status = reinterpret_cast<int*>(info.data);
+        cuDoubleComplex* matrix = reinterpret_cast<cuDoubleComplex*>(a);
+        int length = 0;
+        check(cusolverDnZpotrf_bufferSize(handle, triangle, n, matrix, n, &length), "RI-RS ZPOTRF workspace");
+        if (length < 0) throw std::overflow_error("RI-RS ZPOTRF workspace overflow");
+        const size_t words = size_t(length) * 2;
+        work.reserve(words);
+        cuDoubleComplex* scratch = reinterpret_cast<cuDoubleComplex*>(work.data);
+        verify(cusolverDnZpotrf(handle, triangle, n, matrix, n, scratch, length, status), diagnostic);
+    }
+
+    void solve(cublasFillMode_t triangle, int n, int columns, Complex* a, Complex* rhs)
+    {
+        int* status = reinterpret_cast<int*>(info.data);
+        cuDoubleComplex* matrix = reinterpret_cast<cuDoubleComplex*>(a);
+        cuDoubleComplex* b = reinterpret_cast<cuDoubleComplex*>(rhs);
+        verify(cusolverDnZpotrs(handle, triangle, n, columns, matrix, n, b, n, status), "RI-RS ZPOTRS");
+    }
+
     // Diagonalize the doubled real representation of a Bloch metric.
     void diagonalize(int n, double* a, double* eigenvalues)
     {
