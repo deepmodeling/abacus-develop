@@ -1,0 +1,1 @@
+Si on a full 1x2x1 mesh with symmetry -1. Compare Gamma, L and Gamma against separate single-q calculations to check restoration of the ground state. The L reference uses the full symmetry 0 list. The coarse cutoff is for regression testing only.
