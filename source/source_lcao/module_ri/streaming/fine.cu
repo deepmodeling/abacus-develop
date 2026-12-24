@@ -275,8 +275,14 @@ struct PackedBasis
     }
 };
 
+}
+#include "potential_modes.cuh"
+namespace rirs
+{
 struct PeriodicProjection
 {
+    FoldedPotential field;
+    const TranslationBasis* aux=nullptr;
     DeviceTile forward;
     DeviceTile inverse;
     DeviceTile modes;
@@ -296,6 +302,8 @@ struct PeriodicProjection
         const int pairs=(cells-real)/2;
         if(!transpose) transform(h,n*s,cells,projection,forward.ptr,modes.ptr,false);
         sample_potential(basis.images[family],y.p,s,points.ptr,tables,images,psi);
+        if (&basis==aux)
+            field.project(h,field.ideal,s,points.ptr,-1,forward.ptr,psi.ptr,1.);
         transform(h,b*s,cells,psi.ptr,forward.ptr,transformed.ptr,false);
         contract_modes(h,n,s,b,real,modes.ptr,transformed.ptr,y.matrix,transpose);
         if(pairs)
@@ -309,6 +317,13 @@ struct PeriodicProjection
         const int all=s*cells;
         const double one=1;
         sample_potential(basis.defect_images,y.d,all,translated.ptr,tables,images,psi);
+        if (&basis==aux)
+        {
+            const int cols=field.offsite.cols;
+            transformed.reserve(size_t(s)*cols);
+            field.project(h,field.offsite,s,points.ptr,-1,forward.ptr,transformed.ptr,0.);
+            offsite_columns<false><<<sampling_grid((s+127)/128,cols),128>>>(s,cells,y.d,psi.ptr,transformed.ptr);
+        }
         if(transpose)
         {
             if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,n,all,y.d,&one,y.defects.ptr,n,
@@ -344,6 +359,8 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
     std::printf("POINT_TILE,%d,%d,%d,%d,%d,%d,%d\n", n, cells, aux_count, width, limit, int(reverse), ao_count);
     const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*channels);
     PeriodicProjection op;
+    op.field.init(grid,false);
+    if (grid.potential) op.aux=&grid.aux;
     DeviceTile projection;
     DeviceTile adjoint;
     projection.reserve(samples);

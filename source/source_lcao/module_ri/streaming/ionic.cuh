@@ -224,6 +224,10 @@ inline void ionic_projection(cublasHandle_t h,int n,int s,int k,int limit,const 
     const int b=basis.channels;
     const size_t stride=size_t(cells)*cells*grid.sublattices.size();
     const size_t block_size=size_t(b)*cells*s;
+    const bool split=&basis==op.aux;
+    const Sublattice& group=grid.sublattices[k];
+    const double3 center=make_double3(group.origin[0],group.origin[1],group.origin[2]);
+    FoldedPotential& field=op.field;
     if(y.d)
     {
         // The off-lattice centers still have independent images. A block of
@@ -236,22 +240,52 @@ inline void ionic_projection(cublasHandle_t h,int n,int s,int k,int limit,const 
         const int count=dimension(basis.image_atoms.size());
         if (count) ionic_sample<false><<<sampling_grid((size_t(all)+127)/128,count),128>>>(op.translated.ptr,all,op.images.ptr,
                                                                tables,nullptr,op.psi.ptr,displaced,nullptr,cells,s,count);
+        if (split)
+        {
+            const int cols=field.offsite.cols;
+            op.transformed.reserve(size_t(s)*cols);
+            for (int axis=0;axis<3;++axis)
+            {
+                field.project(h,field.offsite,s,op.points.ptr,axis,op.forward.ptr,op.transformed.ptr,0.);
+                fold_gradient<<<sampling_grid(1,cols),128>>>(s,y.d,cells,op.transformed.ptr,op.psi.ptr,
+                    op.points.ptr,center,field.offsite.columns.ptr,field.owners.ptr,axis,field.force.ptr,field.stress.ptr);
+            }
+            if (images)
+            {
+                offsite_columns<true><<<sampling_grid((s+127)/128,cols),128>>>(s,cells,y.d,op.psi.ptr,op.transformed.ptr);
+                field.accumulate(h,field.offsite,s,op.points.ptr,op.forward.ptr,op.transformed.ptr);
+            }
+        }
     }
     transform(h,n*s,cells,values,op.forward.ptr,op.modes.ptr,false);
     op.images.upload(basis.images[k]);
     const int count=dimension(basis.images[k].size()/7);
-    if (!count) return;
+    if (!count && !split) return;
     if (images)
     {
         strain_projection(h,n,s,cells,grid.self_conjugate,b,y.matrix,op);
-        ionic_sample<false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,
+        if (count) ionic_sample<false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,
             tables,nullptr,op.psi.ptr,images,nullptr,1,s,count);
+        if (split) field.accumulate(h,field.ideal,s,op.points.ptr,op.forward.ptr,op.psi.ptr);
     }
     cudaMemset(gradients,0,3*block_size*sizeof(double));
-    ionic_sample<true><<<sampling_grid((size_t(s)+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,tables,
+    if (count) ionic_sample<true><<<sampling_grid((size_t(s)+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,tables,
                                                         nullptr,nullptr,gradients,nullptr,1,block_size,count);
     for(int axis=0;axis<3;++axis)
     {
+        if (split)
+        {
+            const int cols=field.ideal.cols;
+            field.project(h,field.ideal,s,op.points.ptr,axis,op.forward.ptr,op.transformed.ptr,0.);
+            if (images)
+                mode_offset<<<sampling_grid(1,cols),128>>>(s,cols,op.transformed.ptr,op.psi.ptr,
+                    op.points.ptr,center,axis,field.stress.ptr);
+            const double one=1.;
+            const int elements=dimension(block_size);
+            double* out=gradients+axis*block_size;
+            if (cublasDaxpy(h,elements,&one,op.transformed.ptr,1,out,1))
+                throw std::runtime_error("RI-RS periodic gradient");
+        }
         transform(h,b*s,cells,gradients+axis*block_size,op.forward.ptr,op.transformed.ptr,false);
         gradient_modes(h,n,s,b,cells,grid.self_conjugate,limit,basis,y,k,op.modes.ptr,
                        op.transformed.ptr,op.packed.ptr,values,moments+axis*stride);
@@ -347,6 +381,8 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     std::printf("IONIC_IMAGES,%zu,%zu\n", workspace.descriptors, workspace.gradients);
     const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*channels);
     PeriodicProjection op;
+    op.field.init(grid,strain!=nullptr);
+    if (grid.potential) op.aux=&grid.aux;
     DeviceTile ao;
     DeviceTile aux;
     DeviceTile gradient;
@@ -374,6 +410,12 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     for(int k=0;k<int(grid.sublattices.size());++k)
     {
         Sublattice& group=grid.sublattices[k];
+        if (grid.potential && potential.d)
+        {
+            std::vector<double> owners;
+            for (const SiteSamples& site:group.sites) owners.push_back(site.atom);
+            op.field.owners.upload(owners);
+        }
         offsite.clear(size_t(3)*cells*images);
         const size_t offset = 3*(grid.ao.images[k].size()/7);
         if (strain) image_gradients.clear(offset+3*(grid.aux.images[k].size()/7));
@@ -413,6 +455,7 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
         }
     }
     reconstruct_forces(grid,moments.ptr,forces);
+    op.field.finish(forces,strain);
 }
 }
 #endif

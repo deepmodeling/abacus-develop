@@ -26,6 +26,8 @@ inline void translation_modes(TranslationGrid& grid)
             if(minus<k || (minus!=k)!=bool(pass)) continue;
             if(!pass) ++grid.self_conjugate;
             for(int imaginary=0;imaginary<=pass;++imaginary)
+            {
+                grid.residues.push_back(k);
                 for(int r=0;r<count;++r)
                 {
                     const size_t dot=size_t(i)*(r%nx)*ny*nz+size_t(j)*(r/nx%ny)*nx*nz
@@ -35,6 +37,7 @@ inline void translation_modes(TranslationGrid& grid)
                     grid.transform.push_back(value);
                     grid.inverse.push_back((1+pass)*value/count);
                 }
+            }
         }
 }
 

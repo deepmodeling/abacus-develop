@@ -2,7 +2,7 @@ if(USE_CUDA
    AND TARGET CUDA::cublas
    AND TARGET CUDA::cusolver)
   add_library(rirs_quadrature MODULE fine.cu fourier_blocks.cuh ionic.cuh
-                                     potential.cuh)
+                                     potential.cuh potential_modes.cuh)
   target_link_libraries(rirs_quadrature PRIVATE CUDA::cublas)
   set_target_properties(
     rirs_quadrature

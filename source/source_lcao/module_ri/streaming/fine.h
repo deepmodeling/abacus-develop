@@ -191,7 +191,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid"));
         if (!split) throw std::runtime_error("RIRS_GAMMA requires a matching rirs_quadrature build");
     }
-    const bool translate=!split && !bloch_samples && local && translation_sites(g,folded,plan.anchored);
+    const bool translate=!bloch_samples && local && translation_sites(g,folded,plan.anchored);
+    if (split && translate) folded.potential=&field;
     std::vector<RadialShells> quadrature;
     for (const std::string& element : g.species)
     {

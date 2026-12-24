@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <cuda_runtime.h>
+#include "potential_data.h"
 
 namespace rirs
 {
@@ -70,6 +71,8 @@ struct TranslationGrid
     std::vector<Sublattice> sublattices;
     std::vector<int> family;
     std::vector<int> cell;
+    std::vector<int> residues;
+    const PotentialData* potential=nullptr;
 };
 
 // The descriptor tile is reused for each basis. Its two image adjoints
