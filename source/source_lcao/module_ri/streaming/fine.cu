@@ -10,13 +10,7 @@
 #include <algorithm>
 #include <thrust/device_vector.h>
 
-// Flatten a tall launch into the two 65535-wide CUDA grid axes.
-inline dim3 sampling_grid(size_t blocks, int count)
-{
-    const unsigned int y = std::min(count, 65535);
-    const unsigned int z = 1 + (count - 1) / y;
-    return dim3(blocks, y, z);
-}
+#include "sampling_grid.h"
 
 // The last z slice may contain inactive columns.
 __device__ inline unsigned int sample_column()
@@ -145,8 +139,7 @@ struct DeviceTile
     void clear(size_t count)
     {
         reserve(count);
-        if(count && cudaMemset(ptr,0,count*sizeof(double))!=cudaSuccess)
-            throw std::runtime_error("periodic sampling initialization");
+        sampling_clear(ptr,count);
     }
 };
 
@@ -185,6 +178,7 @@ inline void sample_potential(const std::vector<double>& images,int width,int s,d
     const int count=dimension(images.size()/7);
     if (!count) return;
     sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,image_tile.ptr,tables,nullptr,psi.ptr,nullptr,count);
+    sampling_check("RI-RS periodic samples");
 }
 
 inline void site_points(const TranslationGrid& grid,const Sublattice& group,size_t first,int s,
@@ -336,11 +330,18 @@ struct PeriodicProjection
     }
 };
 
-inline int points_per_tile(int n,int p,int cells,size_t defects,size_t max_columns,int width,bool reverse)
+inline int points_per_tile(int n,int p,const TranslationGrid& grid,size_t defects,size_t max_columns,
+                           int width,bool reverse,const FoldedPotential& field)
 {
-    const size_t fixed=size_t(n)*defects+size_t(2)*width*p;
-    const size_t per_point=size_t(reverse ? 3 : 2)*n*cells+max_columns+size_t(3)*p+4*(size_t(cells)+1);
-    const int cap=std::min(1024,INT_MAX/std::max({n,p,cells}));
+    const int cells=grid.cells;
+    const ImageWorkspace images(grid,false);
+    const size_t fixed=sampling_sum({checked_product(n,defects),size_t(2)*width*p,images.descriptors,
+        grid.transform.size(),grid.inverse.size(),grid.ao.index.size(),grid.aux.index.size(),defects});
+    const size_t per_point=sampling_sum({checked_product(size_t(reverse ? 3 : 2)*n,cells),max_columns,
+        std::max<size_t>(p,field.offsite.cols),size_t(2)*p,4*(size_t(cells)+1),field.scratch()});
+    // Bound the aggregate point workspace to 2.5 GiB even on an idle device.
+    const size_t capacity=field.field ? (size_t(2560)<<20)/sizeof(double)/per_point : 1024;
+    const int cap=std::min<size_t>({1024,size_t(INT_MAX/std::max({n,p,cells})),std::max<size_t>(capacity,1)});
     return sampling_tile_points(fixed,per_point,cap);
 }
 
@@ -355,11 +356,12 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
     const size_t defects=aux_count+size_t(reverse ? 2 : 1)*ao_count;
     const int channels=std::max(m,p);
     const size_t max_columns=std::max<size_t>({size_t(channels),size_t(aux_count)*cells,size_t(ao_count)*cells});
-    const int limit=points_per_tile(n,channels,cells,defects,max_columns,width,reverse);
+    PeriodicProjection op;
+    op.field.init(grid,false,true);
+    const int limit=points_per_tile(n,channels,grid,defects,max_columns,width,reverse,op.field);
     std::printf("POINT_TILE,%d,%d,%d,%d,%d,%d,%d\n", n, cells, aux_count, width, limit, int(reverse), ao_count);
     const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*channels);
-    PeriodicProjection op;
-    op.field.init(grid,false);
+    op.field.reserve(limit);
     if (grid.potential) op.aux=&grid.aux;
     DeviceTile projection;
     DeviceTile adjoint;
@@ -369,7 +371,7 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
     op.inverse.upload(grid.inverse);
     op.modes.reserve(samples);
     op.psi.reserve(size_t(limit)*max_columns);
-    op.transformed.reserve(size_t(limit)*channels);
+    op.transformed.reserve(size_t(limit)*std::max(channels,op.field.offsite.cols));
     op.packed.reserve(size_t(2)*limit*channels);
     PackedBasis density;
     PackedBasis potential;
@@ -411,17 +413,24 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
 #include "potential.cuh"
 #include "potential_sites.cuh"
 
+inline void sample_batch(int s,int m,int p,int count,double* points,double* images,double* tables,
+                         double* phi,double* psi,double* mapping)
+{
+    sampling_clear(phi,size_t(s)*m);
+    sampling_clear(psi,size_t(s)*p);
+    if (!count) return;
+    sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count);
+    sampling_check("RI-RS basis samples");
+}
+
 extern "C" void split_grid_v2(cublasHandle_t h,const rirs::PotentialData& field,int s,int p,int count,
                            double* points,double* images,double* tables,double* phi,double* psi,double* mapping,
                            int m,int owner,const double* center,std::vector<double>* forces,int nat,
                            const rirs::TranslationGrid& grid,std::shared_ptr<rirs::SitePotential>& sites)
 {
-    if (!forces)
-    {
-        cudaMemset(phi,0,sizeof(double)*s*m);
-        cudaMemset(psi,0,sizeof(double)*s*p);
-        sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count);
-    }
+    if (!s) return;
+    if (count<0) throw std::invalid_argument("RI-RS negative image count");
+    if (!forces) sample_batch(s,m,p,count,points,images,tables,phi,psi,mapping);
     const double3 origin=make_double3(center[0],center[1],center[2]);
     if (grid.potential)
     {
@@ -434,20 +443,17 @@ extern "C" void split_grid_v2(cublasHandle_t h,const rirs::PotentialData& field,
         sites->project(h,s,points,psi,owner,origin,forces);
         return;
     }
-    rirs::Potential potential;
-    potential.project(h,field,s,points,p,psi,owner,origin,forces,nat);
+    if (!sites) sites=std::make_shared<rirs::SitePotential>();
+    sites->direct.project(h,field,s,points,p,psi,owner,origin,forces,nat);
 }
 
 extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs,
     double* mapping,int active,double* packed,bool reverse,bool ionic)
 {
-    if(count>0)
-    {
-        cudaMemset(phi,0,sizeof(double)*s*m);
-        cudaMemset(psi,0,sizeof(double)*s*p);
-        sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count);
-    }
+    if (!s || !n) return;
+    if (count==INT_MIN) throw std::invalid_argument("RI-RS invalid cached image count");
+    if(count>0) sample_batch(s,m,p,count,points,images,tables,phi,psi,mapping);
     else count=-count; // The caller has already sampled this batch.
     double* xd=x;
     double* v=reverse?x+size_t(n)*m:nullptr;
@@ -466,19 +472,23 @@ extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int 
             throw std::runtime_error("RHS response");
         if(ionic)
         {
-            cudaMemset(rhs,0,(s+size_t(3)*count)*sizeof(double));
+            sampling_clear(rhs,s+size_t(3)*count);
             ionic_pairs<<<dim3((size_t(n)+255)/256,s),256>>>(o,o+size_t(n)*s,points,n,rhs);
+            sampling_check("RI-RS ionic pairs");
             if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,xd,n,&zero,phi,s) ||
                cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+size_t(n)*s,n,v,n,&zero,psi,s))
                 throw std::runtime_error("sample adjoint");
-            ionic_sample<false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,1,s,count);
+            if (count) ionic_sample<false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,1,s,count);
+            sampling_check("RI-RS ionic samples");
             return;
         }
         response<<<dim3((size_t(n)+255)/256,s),256>>>(o,o+size_t(n)*s,points,n);
+        sampling_check("RI-RS response");
         if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,active,s,&one,o,n,phi,s,
                        mapping?&zero:&one,mapping?packed:rhs,n))
             throw std::runtime_error("AO response");
         if(mapping) active_columns<true><<<sampling_grid((size_t(n)+255)/256,active),256>>>(packed,rhs,mapping+m,n,active);
+        sampling_check("RI-RS active columns");
         return;
     }
     square<<<dim3((size_t(n)+255)/256,s),256>>>(o,points,n);

@@ -46,6 +46,11 @@ if(ENABLE_LCAO)
       SOURCES test_translation_data.cpp
       KEEP_FEATURE_DEFINITIONS __CUDA)
     addtest(
+      TARGET rirs_sampling_grid
+      LIBS CUDA::cudart
+      SOURCES test_sampling_grid.cpp
+      KEEP_FEATURE_DEFINITIONS __CUDA)
+    addtest(
       TARGET rirs_gpu
       LIBS CUDA::cudart CUDA::cublas CUDA::cusolver
       SOURCES test_gpu.cpp
@@ -54,8 +59,9 @@ if(ENABLE_LCAO)
 
     if(ENABLE_MPI)
       add_executable(
-        rirs_fit_check test_distributed_fit.cpp test_fourier_blocks.cpp
-                       ../../../source_base/test/mpi_test_main.cpp)
+        rirs_fit_check
+        test_distributed_fit.cpp test_fourier_blocks.cpp test_potential.cpp
+        ../../../source_base/test/mpi_test_main.cpp)
       add_dependencies(rirs_fit_check rirs_quadrature)
       target_link_libraries(
         rirs_fit_check

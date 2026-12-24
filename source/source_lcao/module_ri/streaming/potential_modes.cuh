@@ -209,12 +209,13 @@ struct FoldedPotential
         const size_t size=checked_product(2*size_t(width),total);
         p.coefficients.reserve(size);
         if (strain) p.adjoint.clear(size);
-        const dim3 shape=sampling_grid((width+127)/128,p.cols);
+        const dim3 shape=sampling_grid((size_t(width)+127)/128,p.cols);
         mode_coefficients<<<shape,128>>>(width,p.b,p.cols,field->stride,waves.ptr,p.modes.ptr,
                                          p.columns.ptr,p.coefficients.ptr);
+        sampling_check("RI-RS mode coefficients");
     }
 
-    void init(const TranslationGrid& grid,bool differentiate)
+    void init(const TranslationGrid& grid,bool differentiate,bool translate_defects)
     {
         field=grid.potential;
         if (!field) return;
@@ -275,7 +276,7 @@ struct FoldedPotential
             }
         }
         prepare_panel(ideal,columns,modes);
-        if (basis.defects.empty()) return;
+        if (!translate_defects || basis.defects.empty()) return;
         columns.clear();
         for (double id:basis.defects)
         {
@@ -287,6 +288,19 @@ struct FoldedPotential
         prepare_panel(offsite,columns,modes);
     }
 
+    // Query free memory after init: coefficients, adjoints and waves are resident.
+    // Both panels reuse the same phase and amplitude buffers.
+    size_t scratch() const
+    {
+        return size_t(2)*cells*width+std::max(ideal.cols,offsite.cols);
+    }
+
+    void reserve(int limit)
+    {
+        phase.reserve(checked_product(size_t(2)*cells*width,limit));
+        amplitudes.reserve(size_t(limit)*std::max(ideal.cols,offsite.cols));
+    }
+
     void project(cublasHandle_t h,const Panel& p,int s,double* points,int axis,
                  double* transform_matrix,double* out,double beta)
     {
@@ -296,6 +310,7 @@ struct FoldedPotential
         amplitudes.reserve(size_t(s)*p.cols);
         const dim3 shape=sampling_grid((s+127)/128,count);
         mode_phases<<<shape,128>>>(s,count,field->stride,waves.ptr,p.modes.ptr,points,axis,phase.ptr);
+        sampling_check("RI-RS folded phases");
         const double one=1.;
         const double zero=0.;
         if (cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,s,p.b,w,&one,phase.ptr,s,size_t(s)*w,
@@ -314,6 +329,7 @@ struct FoldedPotential
         const int w=2*width;
         const dim3 shape=sampling_grid((s+127)/128,count);
         mode_phases<<<shape,128>>>(s,count,field->stride,waves.ptr,p.modes.ptr,points,-1,phase.ptr);
+        sampling_check("RI-RS folded response phases");
         transform(h,s*p.b,cells,bar,forward,amplitudes.ptr,false);
         const double one=1.;
         if (cublasDgemmStridedBatched(h,CUBLAS_OP_T,CUBLAS_OP_N,w,p.b,s,&one,phase.ptr,s,size_t(s)*w,
@@ -321,10 +337,10 @@ struct FoldedPotential
             throw std::runtime_error("RI-RS wave response");
     }
 
-    void finish(double* forces,double* virial)
+    void finish(double* forces,double* virial,bool copy_forces)
     {
         if (!field) return;
-        if (offsite.b)
+        if (copy_forces)
         {
             std::vector<double> host(size_t(3)*nat);
             if (cudaMemcpy(host.data(),force.ptr,host.size()*sizeof(double),cudaMemcpyDeviceToHost))
@@ -337,6 +353,7 @@ struct FoldedPotential
             if (!p->b) continue;
             mode_stress<<<sampling_grid(1,p->cols),128>>>(width,p->b,p->cols,field->stride,field->channels,
                   waves.ptr,p->modes.ptr,p->columns.ptr,correction.ptr,p->adjoint.ptr,stress.ptr);
+            sampling_check("RI-RS folded stress");
         }
         double host[9];
         if (cudaMemcpy(host,stress.ptr,sizeof(host),cudaMemcpyDeviceToHost))

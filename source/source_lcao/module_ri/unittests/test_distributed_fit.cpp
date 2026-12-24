@@ -1,6 +1,7 @@
 #include "source_lcao/module_ri/streaming/distributed_fit.h"
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <gtest/gtest.h>
 
 namespace
@@ -82,8 +83,7 @@ void check_whitening(Grid& grid, int n)
 
 void verify(int rank, int size, int m, int p, bool mp)
 {
-    ProcessGrid shape = fit_layout(rank, size, m, p);
-    if (!mp && size > 1) shape.block = std::max(m, p);
+    const ProcessGrid shape(rank, size, m, p);
     Grid grid(shape, mp);
     EXPECT_EQ(grid.use_mp, mp);
     if (!mp && size > 1)
@@ -214,6 +214,19 @@ void verify(int rank, int size, int m, int p, bool mp)
     if (!rank) std::printf("fit and metric response seconds %.9g\n", elapsed);
     check(!(error < 1e-10), "analytic distributed adjoint");
 }
+}
+
+// In the explicit failure run, peers enter a collective while rank 1 fails.
+TEST(DistributedFit, PropagateRankFailure)
+{
+    int rank;
+    int size;
+    BlacsConnector::pinfo(rank, size);
+    const bool inject = rank == 1 && std::getenv("RIRS_TEST_RANK_FAILURE");
+    check(inject, "injected rank failure");
+    int participants = 1;
+    Parallel_Reduce::reduce_all(participants);
+    EXPECT_EQ(participants, size);
 }
 
 TEST(DistributedFit, WhiteningAndAdjointWithPartialPanels)

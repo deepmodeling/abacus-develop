@@ -268,9 +268,10 @@ inline void ionic_projection(cublasHandle_t h,int n,int s,int k,int limit,const 
             tables,nullptr,op.psi.ptr,images,nullptr,1,s,count);
         if (split) field.accumulate(h,field.ideal,s,op.points.ptr,op.forward.ptr,op.psi.ptr);
     }
-    cudaMemset(gradients,0,3*block_size*sizeof(double));
+    sampling_clear(gradients,checked_product(3,block_size));
     if (count) ionic_sample<true><<<sampling_grid((size_t(s)+127)/128,count),128>>>(op.points.ptr,s,op.images.ptr,tables,
                                                         nullptr,nullptr,gradients,nullptr,1,block_size,count);
+    sampling_check("RI-RS periodic ionic samples");
     for(int axis=0;axis<3;++axis)
     {
         if (split)
@@ -370,18 +371,21 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     const size_t images=grid.aux.image_atoms.size()+grid.ao.image_atoms.size();
     const size_t max_columns=std::max({size_t(channels),grid.aux.defects.size()*cells,grid.ao.defects.size()*cells});
     const ImageWorkspace workspace(grid, strain != nullptr);
-    const size_t fixed=size_t(n)*defects+size_t(2)*width*channels+
-                       grid.transform.size()+grid.inverse.size()+grid.ao.index.size()+grid.aux.index.size()+
-                       defects+workspace.descriptors+workspace.gradients+
-                       size_t(3)*cells*images+3*grid.sublattices.size()*cells*cells;
-    const size_t per_point=size_t(3)*n*cells+max_columns+size_t(6)*channels+size_t(5)*cells+4;
+    PeriodicProjection op;
+    op.field.init(grid,strain!=nullptr,true);
+    const int transformed=std::max(channels,op.field.offsite.cols);
+    const size_t fixed=sampling_sum({checked_product(n,defects),size_t(2)*width*channels,
+        grid.transform.size(),grid.inverse.size(),grid.ao.index.size(),grid.aux.index.size(),
+        defects,workspace.descriptors,workspace.gradients,checked_product(size_t(3)*cells,images),
+        checked_product(size_t(3)*cells*cells,grid.sublattices.size()),size_t(cells)});
+    const size_t per_point=sampling_sum({checked_product(size_t(3)*n,cells),max_columns,size_t(5)*channels,
+        size_t(transformed),size_t(5)*cells+4,op.field.scratch()});
     const int cap=std::min({128,INT_MAX/n,INT_MAX/channels,INT_MAX/cells});
     const int limit=sampling_tile_points(fixed,per_point,cap);
     std::printf("IONIC_TILE,%d,%d,%zu,%d,%d\n", n, cells, defects, width, limit);
     std::printf("IONIC_IMAGES,%zu,%zu\n", workspace.descriptors, workspace.gradients);
     const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*channels);
-    PeriodicProjection op;
-    op.field.init(grid,strain!=nullptr);
+    op.field.reserve(limit);
     if (grid.potential) op.aux=&grid.aux;
     DeviceTile ao;
     DeviceTile aux;
@@ -400,7 +404,7 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
     op.inverse.upload(grid.inverse);
     op.modes.reserve(samples);
     op.psi.reserve(size_t(limit)*max_columns);
-    op.transformed.reserve(size_t(limit)*channels);
+    op.transformed.reserve(size_t(limit)*transformed);
     op.packed.reserve(size_t(2)*limit*channels);
     PackedBasis density;
     PackedBasis potential;
@@ -434,6 +438,7 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
                 const int count=std::min<size_t>(65535,all-row);
                 const dim3 tile((size_t(n)+255)/256,count);
                 ionic_pairs<<<tile,256>>>(ao.ptr+row*n,aux.ptr+row*n,op.translated.ptr+4*row,n,weights.ptr+row);
+                sampling_check("RI-RS periodic ionic pairs");
             }
             ionic_projection(h,n,s,k,limit,grid,grid.ao,density,tables,op,ao.ptr,gradient.ptr,offsite.ptr,
                              moments.ptr,image_gradients.ptr);
@@ -455,7 +460,8 @@ extern "C" void periodic_response(cublasHandle_t h,int n,int m,int p,double* xd,
         }
     }
     reconstruct_forces(grid,moments.ptr,forces);
-    op.field.finish(forces,strain);
+    op.field.finish(forces,strain,op.field.offsite.b!=0);
+    sampling_check("RI-RS periodic response");
 }
 }
 #endif

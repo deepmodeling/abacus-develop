@@ -11,7 +11,7 @@ namespace rirs
 {
 struct QuadratureLibrary
 {
-    std::unique_ptr<void,decltype(&dlclose)> lib{nullptr,&dlclose};
+    std::unique_ptr<void,int (*)(void*)> lib{nullptr,&dlclose};
     cublasHandle_t handle=nullptr;
 
     void open(const char* path)

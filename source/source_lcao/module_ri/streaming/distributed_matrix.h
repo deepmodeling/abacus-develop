@@ -30,7 +30,7 @@ constexpr bool mp_available = false;
 inline ProcessGrid fit_layout(int rank, int size, int samples, int auxiliary)
 {
     ProcessGrid shape(rank, size, samples, auxiliary);
-    if (!mp_available && size > 1) shape.block = std::max(samples, auxiliary);
+    if (!mp_available && size > 1) shape.block = shape.local_block;
     return shape;
 }
 
@@ -84,6 +84,7 @@ struct Grid : ProcessGrid
     {
         if (!mp_available && use_mp)
             throw std::invalid_argument("RI-RS Mp backend was explicitly requested but is unavailable");
+        if (!use_mp && size > 1) block = local_block;
         if (!use_mp && !rank)
         {
             check(cublasCreate(&blas), "local cuBLAS");

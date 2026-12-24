@@ -132,23 +132,39 @@ struct Potential
             columns.upload(field.columns);
             correction.upload(field.correction);
         }
+        const size_t nf=size_t(3)*nat;
+        if (forces) gradient.clear(forces->size());
+        double* stress=forces && forces->size()>nf ? gradient.ptr+nf : nullptr;
+        double* force=forces ? gradient.ptr : nullptr;
+        apply(h,field,waves.ptr,correction.ptr,s,points,p,psi,owner,center,force,stress);
+        if (forces)
+        {
+            std::vector<double> host(forces->size());
+            if (cudaMemcpy(host.data(),gradient.ptr,host.size()*sizeof(double),cudaMemcpyDeviceToHost))
+                throw std::runtime_error("RI-RS Fourier forces");
+            for (size_t i=0;i<host.size();++i) (*forces)[i]+=host[i];
+        }
+    }
+
+    // A displaced site shares the folded field's waves and accumulators.
+    void apply(cublasHandle_t h,const PotentialData& field,const double* data,const double* corrections,
+               int s,const double* points,int p,double* psi,int owner,double3 center,double* force,double* stress)
+    {
         const double one=1.;
         const double zero=0.;
         const int stride=field.stride;
         const size_t length=field.waves.size()/stride;
-        const size_t nf=size_t(3)*nat;
-        if (forces) gradient.clear(forces->size());
-        double* stress=forces && forces->size()>nf ? gradient.ptr+nf : nullptr;
         for (size_t start=0;start<length;start+=1024)
         {
             const int count=std::min<size_t>(1024,length-start);
             const int width=2*count;
-            const double* q=waves.ptr+start*stride;
+            const double* q=data+start*stride;
             phases.reserve(size_t(s)*width);
             coefficients.reserve(size_t(p)*width);
             potential_phases<<<sampling_grid((s+127)/128,count),128>>>(s,count,stride,q,points,phases.ptr);
             potential_columns<<<sampling_grid((count+127)/128,p),128>>>(count,stride,p,q,columns.ptr,coefficients.ptr);
-            if (!forces)
+            sampling_check("RI-RS potential samples");
+            if (!force)
             {
                 if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,s,p,width,&one,phases.ptr,s,
                                 coefficients.ptr,width,&one,psi,s))
@@ -159,20 +175,14 @@ struct Potential
             if (cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,width,p,s,&one,phases.ptr,s,psi,s,&zero,adjoint.ptr,width))
                 throw std::runtime_error("RI-RS potential adjoint");
             potential_response<<<sampling_grid(1,p),128>>>(count,stride,p,field.channels,q,columns.ptr,
-                adjoint.ptr,correction.ptr,gradient.ptr,stress,owner);
+                adjoint.ptr,corrections,force,stress,owner);
             if (stress)
             {
                 if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,s,width,p,&one,psi,s,coefficients.ptr,width,&zero,adjoint.ptr,s))
                     throw std::runtime_error("RI-RS potential strain");
                 offset_response<<<sampling_grid(1,count),128>>>(s,count,stride,q,phases.ptr,adjoint.ptr,points,center,stress);
             }
-        }
-        if (forces)
-        {
-            std::vector<double> host(forces->size());
-            if (cudaMemcpy(host.data(),gradient.ptr,host.size()*sizeof(double),cudaMemcpyDeviceToHost))
-                throw std::runtime_error("RI-RS Fourier forces");
-            for (size_t i=0;i<host.size();++i) (*forces)[i]+=host[i];
+            sampling_check("RI-RS potential response");
         }
     }
 };

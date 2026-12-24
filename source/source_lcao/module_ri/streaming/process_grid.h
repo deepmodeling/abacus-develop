@@ -19,6 +19,7 @@ struct ProcessGrid
     int ir;
     int ic;
     int block;
+    int local_block;
     int sample_block;
 
     ProcessGrid(int process, int ranks, int samples, int auxiliary) : rank(process), size(ranks)
@@ -32,6 +33,7 @@ struct ProcessGrid
         ir = rank / nc;
         ic = rank % nc;
         // Use square tiles for POTRF. Avoid tiny BLAS tiles on short axes.
+        local_block = std::max(samples, auxiliary);
         block = 512;
         const int extent = std::min(samples, auxiliary) / nc;
         while (block > 64 && block > extent) block /= 2;
