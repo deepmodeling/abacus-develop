@@ -715,16 +715,14 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).gint_precision = "invalid";
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
-        output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
+        EXPECT_THAT(testing::internal::GetCapturedStdout(), testing::HasSubstr("NOTICE"));
 
         TestParameters::input(param).gint_precision = "mix";
         TestParameters::input(param).basis_type = "pw";
         TestParameters::input(param).device = "cpu";
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
-        output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
+        EXPECT_THAT(testing::internal::GetCapturedStdout(), testing::HasSubstr("NOTICE"));
     }
     // diago_proc is resolved through the real reader in ValidateDiagoProc and
     // ReadInputStageTest; it no longer has a legacy reset callback to invoke.
@@ -744,8 +742,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).ecutrho = 1;
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
-        output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
+        EXPECT_THAT(testing::internal::GetCapturedStdout(), testing::HasSubstr("NOTICE"));
     }
     { // pw_diag_thr
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("pw_diag_thr", readinput.input_lists);
@@ -760,8 +757,11 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).nb2d = -1;
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
-        output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
+        EXPECT_THAT(testing::internal::GetCapturedStdout(), testing::HasSubstr("NOTICE"));
+        TestParameters::input(param).nspin = 4;
+        TestParameters::input(param).nb2d = 3;
+        it->second.reset_value(it->second, param);
+        EXPECT_EQ(TestParameters::input(param).nb2d, 4);
     }
     { // scf_thr
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("scf_thr", readinput.input_lists);

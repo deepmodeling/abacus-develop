@@ -86,7 +86,7 @@ void validate_pair_density(
         }
         const torch::Tensor density = torch::from_blob(d.data(), {n, n}, torch::kComplexDouble);
         const torch::Tensor overlap = torch::from_blob(s.data(), {n, n}, torch::kComplexDouble);
-        const torch::Tensor adjoint = density.transpose(-2, -1).conj();
+        const torch::Tensor adjoint = density.conj().transpose(0, 1);
         if (!torch::isfinite(density).all().item<bool>() || !torch::allclose(density, adjoint, 1e-9, 1e-10))
         {
             ModuleBase::WARNING_QUIT("validate_pair_density", "DM(k) must be finite and Hermitian");
@@ -95,7 +95,7 @@ void validate_pair_density(
         try
         {
             const torch::Tensor lower = torch::linalg_cholesky(overlap);
-            const torch::Tensor orthogonal = lower.transpose(-2, -1).conj().mm(density).mm(lower);
+            const torch::Tensor orthogonal = lower.conj().transpose(0, 1).mm(density).mm(lower);
             const torch::Tensor occ = torch::linalg_eigvalsh(orthogonal);
             electrons += occ.sum().item<double>();
             const double scale = weight / kv.wk[ik];

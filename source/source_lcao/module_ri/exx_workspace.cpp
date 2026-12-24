@@ -1,4 +1,5 @@
 #include "exx_workspace.h"
+#include "exx_distribution.h"
 #include "exx_lri.h"
 
 namespace
@@ -81,6 +82,8 @@ std::shared_ptr<Exx_LRI<Tdata>> Exx_LRI<Tdata>::make_lr_workspace(const UnitCell
                                             RI_Util::Vector3_to_array3(ucell.a2),
                                             RI_Util::Vector3_to_array3(ucell.a3)};
     const std::array<Tcell, Ndim> period = {kv.nmp[0], kv.nmp[1], kv.nmp[2]};
+    // Shared geometry packs require the same rank ownership as the KS contractions.
+    const ExxDistribution distribution(ucell, this->abfs, workspace->exx_lri);
     workspace->exx_lri.set_parallel(this->mpi_comm, atoms_pos, lattice, period);
     share_exx_geometry(this->exx_lri, workspace->exx_lri);
     return workspace;

@@ -16,7 +16,7 @@ if(ENABLE_MPI)
   addtest(
     TARGET MODULE_BASE_integral
     LIBS parameter base device
-    SOURCES test_math_integral.cpp)
+    SOURCES test_math_integral.cpp test_math_integral_quadrature.cpp)
 
   addtest(
     TARGET MODULE_BASE_net_force
@@ -126,6 +126,11 @@ addtest(
   TARGET MODULE_BASE_mymath
   LIBS parameter
   SOURCES test_mymath.cpp ../mymath.cpp ../timer.cpp)
+
+addtest(
+  TARGET MODULE_BASE_math_ylmreal
+  LIBS parameter base device
+  SOURCES test_math_ylmreal.cpp)
 
 if(ENABLE_GOOGLEBENCH)
   addtest(
