@@ -29,6 +29,9 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     EXPECT_EQ(defaults.map, GridPlan::cosine);
     EXPECT_EQ(defaults.partition, Partition::legacy);
     EXPECT_FALSE(defaults.anchored);
+    EXPECT_FALSE(defaults.smooth_aux);
+    EXPECT_TRUE(GridPlan("60x974:mk:becke2:smooth").smooth_aux);
+    EXPECT_THROW(GridPlan("60x974:smooth:smooth"), std::invalid_argument);
     EXPECT_TRUE(GridPlan("60x974:anchored:becke2").anchored);
     EXPECT_DOUBLE_EQ(defaults.bragg_fraction, 1.);
     EXPECT_DOUBLE_EQ(GridPlan("60x974:mk:becke2:equal").bragg_fraction, 0.);

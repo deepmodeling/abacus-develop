@@ -23,6 +23,7 @@ struct GridPlan
     double cut=0.;
     bool pruned=false;
     bool anchored=false;
+    bool smooth_aux=false;
     double bragg_fraction=1.;
     Partition partition=Partition::legacy;
     explicit GridPlan(const char* spec)
@@ -41,6 +42,7 @@ struct GridPlan
             const std::string option=input.substr(start,length);
             if (option==":pruned" && !pruned) pruned=true;
             else if (option==":anchored" && !anchored) anchored=true;
+            else if (option==":smooth" && !smooth_aux) smooth_aux=true;
             else if (option==":equal" && bragg_fraction==1.) bragg_fraction=0.;
             else if (option==":half" && bragg_fraction==1.) bragg_fraction=.5;
             else if (option==":m4" && map==cosine) map=m4;

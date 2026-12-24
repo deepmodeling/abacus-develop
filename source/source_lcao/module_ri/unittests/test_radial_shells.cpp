@@ -1,6 +1,40 @@
 #include "source_lcao/module_ri/streaming/radial_shells.h"
 #include <gtest/gtest.h>
 
+TEST(RadialShells, ScreenedPotentialHasConsistentValueAndSlopeAtTheLastKnot)
+{
+    const double cutoff = 33.64;
+    const double last = -1.094022003795037e-5;
+    const double slope = 2.6963546095753777e-6;
+    const double h = 1.e-4;
+    for (const double gap : {.6, .5, .4, .25, .03, .001, 0., -.001})
+    {
+        const double r = cutoff - gap;
+        double samples[5] = {};
+        double analytic = 0.;
+        for (int i = -2; i <= 2; ++i)
+        {
+            const double dr = r + i * h - cutoff;
+            double f = last + (dr + .001) * slope;
+            double df = slope;
+            const double distance = -dr;
+            rirs::smooth_auxiliary(distance, f, df);
+            samples[i + 2] = f;
+            if (i == 0) analytic = df;
+        }
+        const double numeric = (8 * (samples[3] - samples[1]) + samples[0] - samples[4]) / (12 * h);
+        EXPECT_NEAR(analytic, numeric, 1.e-10);
+        if (gap >= .5) EXPECT_DOUBLE_EQ(analytic, slope);
+        if (gap == .25) EXPECT_DOUBLE_EQ(samples[2], .5 * (last - .249 * slope));
+        if (gap == .001) EXPECT_LT(std::abs(samples[2]), 1.e-13);
+        if (gap <= 0.)
+        {
+            EXPECT_EQ(samples[2], 0.);
+            EXPECT_EQ(analytic, 0.);
+        }
+    }
+}
+
 TEST(RadialShells, BraggRadiiUseBohrFromHydrogenThroughLawrencium)
 {
     for (int z = 1; z <= 103; ++z)

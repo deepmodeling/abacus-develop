@@ -1,6 +1,7 @@
 #ifndef RIRS_RADIAL_SHELLS_H
 #define RIRS_RADIAL_SHELLS_H
 
+#include "becke_response.h"
 #include "grid_plan.h"
 #include "source_base/constants.h"
 #include "source_base/element_name.h"
@@ -15,6 +16,18 @@
 
 namespace rirs
 {
+// Screened potentials can be nonzero one sample before their zero padding.
+// Taper the Hermite values and slopes together over the last 0.5 bohr.
+inline void smooth_auxiliary(double gap, double& value, double& slope)
+{
+    constexpr double width = .5;
+    if (gap >= width) return;
+    const double x = 1. - 2. * gap / width;
+    const Switch window = smooth_switch(x, Partition::ssf);
+    slope = window.value * slope + (2. / width) * window.slope * value;
+    value *= window.value;
+}
+
 // PySCF pyscf/data/radii.py BRAGG (JCP 41, 3199), H through Lr in angstrom.
 // element_name starts at H, so omit PySCF's ghost-atom entry.
 inline double bragg_bohr(const std::string& element)

@@ -101,6 +101,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const int m=columns.back();
     const int p=right.back();
     const int nat=g.type.size();
+    const GridPlan& plan=grid_plan();
     for (const int t:g.type)
         if (basis[t].size()>11 || aux[t].size()>11)
             throw std::invalid_argument("RI-RS CUDA quadrature supports angular momentum l <= 10");
@@ -126,7 +127,16 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     {
                         radial.push_back(tables.size());
                         for(int i=0;i<f.getNruniform();++i)
-                            tables.insert(tables.end(),{f.getPsiuniform()[i],f.getDpsiuniform()[i]});
+                        {
+                            double value=f.getPsiuniform()[i];
+                            double slope=f.getDpsiuniform()[i];
+                            if (auxiliary && plan.smooth_aux)
+                            {
+                                const double gap=f.getRcut()-i*f.getDruniform();
+                                smooth_auxiliary(gap,value,slope);
+                            }
+                            tables.insert(tables.end(),{value,slope});
+                        }
                     }
                     desc.insert(desc.end(),{f.getRcut(),f.getDruniform(),double(l),
                         double(radial[shell++]),double(auxiliary?-1-start:start)});
@@ -166,7 +176,6 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             throw std::runtime_error("cannot clear the Bloch grid accumulator");
     }
     else if (!forces) dr.load(rhs);
-    const GridPlan& plan=grid_plan();
     const int nr=plan.nr;
     const int na=plan.na;
     const int ordinary_limit=n>10000 || (row_shard && p>10000)?4096:16384;

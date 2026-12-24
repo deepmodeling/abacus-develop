@@ -16,6 +16,13 @@ or `:half` to halve its clipped value. Both keep the full distance
 denominator and its response. Radius lookup for radial scaling, angular
 pruning or nonzero pair adjustment requires labels from H to Lr.
 
+Append `:smooth` to taper the screened auxiliary potential over the last
+0.5 bohr of its radial table. A C3 switch multiplies both the value and
+its Hermite slope, including the switch derivative. This removes a steep
+drop to zero in the last interpolation interval when the potential tail
+is finite. It changes the sampled exchange energy. The default preserves
+the original tables. For example, use `60x974:0:1e-12:mk:becke2:smooth`.
+
 For a rigid displacement of a rectangular supercell, append `:anchored`
 to infer the half-cell grid origin from the first atom. Choose a repeating
 site as the first atom. This affects only recognition of translational
