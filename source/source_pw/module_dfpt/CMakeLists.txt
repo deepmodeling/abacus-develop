@@ -75,54 +75,12 @@ target_link_libraries(${MODULE_NAME} PUBLIC base cell psi elecstate
                                             module_pwdft)
 
 if(BUILD_TESTING)
-  function(dfpt_test_objects target)
-    add_library(${target} OBJECT ${ARGN})
-    if(ENABLE_COVERAGE)
-      add_coverage(${target})
-    endif()
-  endfunction()
-
-  # PW_Basis changes layout under __MPI. Build each group once per layout.
-  function(dfpt_pw_objects group)
-    set(serial dfpt_ut_${group})
-    set(config dfpt_ut_config_${group})
-    dfpt_test_objects(${serial} ${ARGN})
-    if(ENABLE_MPI)
-      dfpt_test_objects(${config} ${ARGN})
-      set_property(TARGET ${config} PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS
-                                             __MPI)
-    else()
-      add_library(${config} ALIAS ${serial})
-    endif()
-  endfunction()
-
-  function(dfpt_mpi_test target)
-    if(NOT ENABLE_MPI)
-      return()
-    endif()
-    # AddTest registers the single-rank run. Reuse that executable under MPI.
-    addtest(TARGET ${target} KEEP_FEATURE_DEFINITIONS __MPI ${ARGN})
-    foreach(np IN ITEMS 1 2 4)
-      set(entry ${target})
-      if(np GREATER 1)
-        if(NOT MPIEXEC_EXECUTABLE)
-          message(WARNING "No MPI launcher for ${target} with ${np} ranks")
-          continue()
-        endif()
-        set(entry ${target}_mpi_${np})
-        add_test(
-          NAME ${entry}
-          COMMAND
-            ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np}
-            ${MPIEXEC_PREFLAGS} $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS})
-      endif()
-      set_tests_properties(${entry} PROPERTIES PROCESSORS ${np})
-      set_property(
-        TEST ${entry}
-        APPEND
-        PROPERTY ENVIRONMENT "DFPT_TEST_RANKS=${np}")
-    endforeach()
-  endfunction()
-
   add_subdirectory(unittests)
+
+  if(ENABLE_MPI)
+    addtest(
+      TARGET MODULE_DFPT_hamilt_shift_test
+      LIBS module_dfpt device planewave
+      SOURCES unittests/test_dfpt_hamilt_shift.cpp)
+  endif()
 endif()

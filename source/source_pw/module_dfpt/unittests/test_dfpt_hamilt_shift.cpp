@@ -287,7 +287,6 @@ void check_pw_slabs(int nz, int nk, int block_z)
     UnitCell empty;
     empty.tpiba2 = 1.0;
     ModuleDFPT::DFPT_HamiltShift op(empty, &rho, &wfc, potential, nullptr);
-    int remote = 0;
     for (int ik = 0; ik < nk; ++ik)
     {
         SCOPED_TRACE(ik);
@@ -302,6 +301,7 @@ void check_pw_slabs(int nz, int nk, int block_z)
         }
         const std::vector<ModuleBase::Vector3<double>> &wave_g = basis.get_gcar_all();
         check_sphere(pool, wfc, wave_g, kpoints[ik], wave_cutoff);
+        int remote_g = 0;
         for (int ig = 0; ig < npw; ++ig)
         {
             const ModuleBase::Vector3<double> g = basis.get_gcar(ig);
@@ -311,23 +311,36 @@ void check_pw_slabs(int nz, int nk, int block_z)
             const double kinetic = basis.get_gk2(ig);
             const double expected = gk.norm2();
             EXPECT_DOUBLE_EQ(kinetic, expected);
+            const int ix = (static_cast<int>(g.x) + rho.nx) % rho.nx;
+            const int iy = (static_cast<int>(g.y) + rho.ny) % rho.ny;
+            const int rho_owner = rho.fftixy2ip[ix * rho.fftny + iy];
+            EXPECT_GE(rho_owner, 0);
+            EXPECT_LT(rho_owner, ranks);
             const int irho = basis.get_ig_rho(ig);
-            const bool local = irho >= 0 && irho < rho.npw;
-            if (local)
+            if (rho_owner != rank)
             {
-                EXPECT_EQ(g, rho.gcar[irho]);
+                EXPECT_EQ(irho, -1);
+                ++remote_g;
             }
             else
             {
-                EXPECT_EQ(irho, -1);
-                const int ix = (static_cast<int>(g.x) + rho.nx) % rho.nx;
-                const int iy = (static_cast<int>(g.y) + rho.ny) % rho.ny;
-                const int owner = rho.fftixy2ip[ix * rho.fftny + iy];
-                EXPECT_GE(owner, 0);
-                EXPECT_LT(owner, ranks);
-                EXPECT_NE(owner, rank);
-                ++remote;
+                const bool local_g = irho >= 0 && irho < rho.npw;
+                EXPECT_TRUE(local_g);
+                if (local_g)
+                {
+                    EXPECT_EQ(g, rho.gcar[irho]);
+                }
             }
+        }
+        // Each k point must exercise the change of G ownership on these distributed grids.
+        const int n_remote_g = pool.sum(remote_g);
+        if (ranks == single_rank)
+        {
+            EXPECT_EQ(n_remote_g, 0);
+        }
+        else
+        {
+            EXPECT_GT(n_remote_g, 0);
         }
         if (failed_in_pool(pool))
         {
@@ -337,16 +350,6 @@ void check_pw_slabs(int nz, int nk, int block_z)
         check_pw_fft(pool, rho, wfc, op, ik, density_g, wave_g, phase, zero);
         const std::complex<double> offset(0.75, -0.5);
         check_pw_fft(pool, rho, wfc, op, ik, density_g, wave_g, phase, offset);
-    }
-    // The scheduled multi-rank meshes must exercise cross-rank G ownership.
-    const int n_remote_g = pool.sum(remote);
-    if (ranks == single_rank)
-    {
-        EXPECT_EQ(n_remote_g, 0);
-    }
-    else if (requested != nullptr)
-    {
-        EXPECT_GT(n_remote_g, 0);
     }
 }
 
