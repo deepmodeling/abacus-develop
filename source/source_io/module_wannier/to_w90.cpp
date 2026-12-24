@@ -1,4 +1,5 @@
 #include "to_w90.h"
+#include "wannier_spinor.h"
 
 #include "source_base/parallel_common.h"
 #include "source_io/module_parameter/parameter.h"
@@ -286,6 +287,10 @@ bool toW90::try_read_nnkp(const UnitCell& ucell, const K_Vectors& kv)
                     ModuleBase::GlobalFunc::READ_VALUE(nnkp_read, alfa[count]);
                     nnkp_read >> spin_eig[count] >> spin_qaxis[count].x >> spin_qaxis[count].y;
                     ModuleBase::GlobalFunc::READ_VALUE(nnkp_read, spin_qaxis[count].z);
+                    if (!nnkp_read)
+                    {
+                        ModuleBase::WARNING_QUIT("toW90::read_nnkp", "Cannot read spinor projector in *.nnkp");
+                    }
                 }
             }
             else
@@ -330,56 +335,14 @@ bool toW90::try_read_nnkp(const UnitCell& ucell, const K_Vectors& kv)
             up_con.resize(num_wannier);
             dn_con.resize(num_wannier);
 
-            bool spin_z_pos = false;
-            bool spin_z_neg = false;
             for (int i = 0; i < num_wannier; i++)
             {
-                if (std::abs(spin_qaxis[i].x) < 1e-6 && std::abs(spin_qaxis[i].y) < 1e-6
-                    && std::abs(spin_qaxis[i].z - 1.0) < 1e-6)
+                if (!ModuleIO::make_wannier_spinor(spin_qaxis[i], spin_eig[i], up_con[i], dn_con[i]))
                 {
-                    spin_z_pos = true;
-                    if (spin_eig[i] == 1)
-                    {
-                        up_con[i] = 1.0;
-                        dn_con[i] = 0.0;
-                    }
-                    else
-                    {
-                        up_con[i] = 0.0;
-                        dn_con[i] = 1.0;
-                    }
-                }
-
-                if (std::abs(spin_qaxis[i].x) < 1e-6 && std::abs(spin_qaxis[i].y) < 1e-6
-                    && std::abs(spin_qaxis[i].z + 1.0) < 1e-6)
-                {
-                    spin_z_neg = true;
-                    if (spin_eig[i] == 1)
-                    {
-                        up_con[i] = 0.0;
-                        dn_con[i] = 1.0;
-                    }
-                    else
-                    {
-                        up_con[i] = 1.0;
-                        dn_con[i] = 0.0;
-                    }
-                }
-
-                if (!spin_z_pos && !spin_z_neg)
-                {
-                    if (spin_eig[i] == 1)
-                    {
-                        up_con[i] = (1.0 / std::sqrt(1.0 + spin_qaxis[i].z)) * (spin_qaxis[i].z + 1.0);
-                        dn_con[i] = (1.0 / std::sqrt(1.0 + spin_qaxis[i].z))
-                                    * (spin_qaxis[i].x + ModuleBase::IMAG_UNIT * spin_qaxis[i].y);
-                    }
-                    else
-                    {
-                        up_con[i] = (1.0 / std::sqrt(1.0 - spin_qaxis[i].z)) * (spin_qaxis[i].z - 1.0);
-                        dn_con[i] = (1.0 / std::sqrt(1.0 - spin_qaxis[i].z))
-                                    * (spin_qaxis[i].x + ModuleBase::IMAG_UNIT * spin_qaxis[i].y);
-                    }
+                    const int index = i + 1;
+                    const std::string message = "Invalid spinor projector " + std::to_string(index)
+                                                + " in *.nnkp. Expected spin +/-1 and a finite nonzero axis.";
+                    ModuleBase::WARNING_QUIT("toW90::read_nnkp", message);
                 }
             }
         }
