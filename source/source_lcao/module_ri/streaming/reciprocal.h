@@ -91,7 +91,7 @@ struct ReciprocalSphere
                     const Point index=Point(i,j,k)+shift;
                     if ((index*reference_dual).norm2()>radius*radius) continue;
                     const Point wavevector=index*dual;
-                    if (half) waves.indices.push_back({{i,j,k}});
+                    waves.indices.push_back({{i,j,k}});
                     waves.vectors.push_back(wavevector);
                 }
         return waves;

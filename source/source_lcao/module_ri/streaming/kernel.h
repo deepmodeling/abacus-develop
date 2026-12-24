@@ -168,9 +168,9 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     {
         Points centers(nat);
         for (int a=0;a<nat;++a) centers[a]=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
-        const ModuleBase::Matrix3 identity(1,0,0,0,1,0,0,0,1);
+        const Point gamma;
         const Orbitals& bare=cv.raw_basis(false);
-        build_potential(k.field,k.radial.split,g,identity,k.reference.lattice,centers,bare,k.radial.radial,k.strain);
+        build_potential(k.field,k.radial.split,g,gamma,false,k.reference.lattice,centers,bare,k.radial.radial,k.strain);
     }
     k.integrate=[&auxiliary,&basis,&k,g,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
         size_t available=0;

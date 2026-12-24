@@ -5,6 +5,7 @@ addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)
   addtest(TARGET rirs_process_grid SOURCES test_process_grid.cpp)
+  addtest(TARGET rirs_q_group SOURCES test_q_group.cpp)
   addtest(TARGET rirs_matrix_extent SOURCES test_matrix_extent.cpp)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
@@ -60,8 +61,16 @@ if(ENABLE_LCAO)
     if(ENABLE_MPI)
       add_executable(
         rirs_fit_check
-        test_distributed_fit.cpp test_fourier_blocks.cpp test_potential.cpp
-        test_becke_grid.cpp ../../../source_base/test/mpi_test_main.cpp)
+        test_becke_grid.cpp
+        test_bloch_sparse.cpp
+        test_distributed_fit.cpp
+        test_fourier_blocks.cpp
+        test_potential.cpp
+        test_transfer_fit.cpp
+        test_transfer_sites.cpp
+        test_transfer_solve.cpp
+        test_transfer_tile.cpp
+        ../../../source_base/test/mpi_test_main.cpp)
       add_dependencies(rirs_fit_check rirs_quadrature)
       target_link_libraries(
         rirs_fit_check

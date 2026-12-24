@@ -174,25 +174,37 @@ TEST(BlochGrid, RealGammaNeedsAnUnshiftedSinglePoint)
     EXPECT_FALSE(rirs::gamma_real(many,origin,true));
 }
 
-TEST(BlochGrid, ComplexLinearMapPreservesBothQuadratures)
+TEST(BlochGrid, TimeReversalWithNonzeroImaginaryPart)
 {
-    const rirs::Matrix a={{1,2},{3,4},{-2,1},{4,-5},{1,6},{2,3}};
-    const rirs::Row real=rirs::real_map(a.data(),2,3);
-    rirs::Matrix b(6);
-    rirs::complex_map(real,2,3,b.data());
-    EXPECT_EQ(a,b);
-    const rirs::Matrix v={{-1,2},{5,4},{-1,0}};
-    for (int i=0; i<2; ++i)
+    for (int side : {2, 3})
     {
-        rirs::Complex expected;
-        rirs::Complex actual;
-        for (int j=0; j<3; ++j)
+        const rirs::CellIndex period = {side, side, side};
+        const rirs::Point origin;
+        const rirs::Mesh mesh(period, origin);
+        rirs::Row real(mesh.count);
+        rirs::Matrix spectrum(mesh.count);
+        for (int r = 0; r < mesh.count; ++r) real[r] = std::sin(0.375 * r) + 0.1 * r;
+        int representatives = 0;
+        int total = 0;
+        for (int q = 0; q < mesh.count; ++q)
         {
-            expected+=a[i+2*j]*v[j];
-            const double re=real[i+4*j]*v[j].real()+real[i+4*(j+3)]*v[j].imag();
-            const double im=real[i+2+4*j]*v[j].real()+real[i+2+4*(j+3)]*v[j].imag();
-            actual+=rirs::Complex(re,im);
+            const int weight = mesh.multiplicity(q, true);
+            if (weight) ++representatives;
+            total += weight;
+            if (mesh.opposite(q) == q) EXPECT_EQ(weight, 1);
+            for (int r = 0; r < mesh.count; ++r)
+                spectrum[q] += real[r] * mesh.phases[q * mesh.count + r];
         }
-        EXPECT_EQ(expected,actual);
+        EXPECT_EQ(total, mesh.count);
+        const int expected = side == 2 ? 8 : 14;
+        EXPECT_EQ(representatives, expected);
+        for (bool paired : {true, false})
+            for (int r = 0; r < mesh.count; ++r)
+            {
+                double reconstructed = 0.;
+                for (int q = 0; q < mesh.count; ++q)
+                    reconstructed += std::real(mesh.inverse_weight(q, r, paired) * spectrum[q]);
+                EXPECT_NEAR(reconstructed, real[r], 2.e-14);
+            }
     }
 }

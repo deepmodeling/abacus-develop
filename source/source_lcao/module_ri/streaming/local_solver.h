@@ -103,36 +103,26 @@ class LocalSolver
 #endif
     }
 
-    // Diagonalize the doubled real representation of a Bloch metric.
-    void diagonalize(int n, double* a, double* eigenvalues)
+    void factor(cublasFillMode_t triangle, int n, Complex* a, const char* diagnostic)
     {
         int* status = reinterpret_cast<int*>(info.data);
-        const cublasFillMode_t upper = CUBLAS_FILL_MODE_UPPER;
-        const cusolverEigMode_t vectors = CUSOLVER_EIG_MODE_VECTOR;
-#if CUDART_VERSION >= 11010
-        size_t device_bytes = 0;
-        size_t host_bytes = 0;
-        check(cusolverDnXsyevd_bufferSize(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F,
-                                         eigenvalues, CUDA_R_64F, &device_bytes, &host_bytes), "RI-RS SYEVD workspace");
-        allocate(device_bytes, host_bytes);
-        verify(cusolverDnXsyevd(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F, eigenvalues,
-                                CUDA_R_64F, work.data, device_bytes, host.data(), host_bytes, status), "RI-RS SYEVD");
-#elif CUDART_VERSION >= 11000
-        size_t bytes = 0;
-        check(cusolverDnSyevd_bufferSize(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F,
-                                        eigenvalues, CUDA_R_64F, &bytes), "RI-RS SYEVD workspace");
-        allocate(bytes, 0);
-        verify(cusolverDnSyevd(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F, eigenvalues,
-                               CUDA_R_64F, work.data, bytes, status), "RI-RS SYEVD");
-#else
-        // Only the queried workspace count is LP64. It is not the matrix area.
+        cuDoubleComplex* matrix = reinterpret_cast<cuDoubleComplex*>(a);
         int length = 0;
-        check(cusolverDnDsyevd_bufferSize(handle, vectors, upper, n, a, n, eigenvalues, &length), "RI-RS SYEVD workspace");
-        if (length < 0) throw std::overflow_error("RI-RS SYEVD invalid workspace");
-        work.reserve(length);
-        verify(cusolverDnDsyevd(handle, vectors, upper, n, a, n, eigenvalues, work.data, length, status), "RI-RS SYEVD");
-#endif
+        check(cusolverDnZpotrf_bufferSize(handle, triangle, n, matrix, n, &length), "RI-RS ZPOTRF workspace");
+        if (length < 0) throw std::overflow_error("RI-RS ZPOTRF workspace overflow");
+        const size_t words = size_t(length) * 2;
+        work.reserve(words);
+        cuDoubleComplex* scratch = reinterpret_cast<cuDoubleComplex*>(work.data);
+        verify(cusolverDnZpotrf(handle, triangle, n, matrix, n, scratch, length, status), diagnostic);
+    }
+
+    void solve(cublasFillMode_t triangle, int n, int columns, Complex* a, Complex* rhs)
+    {
+        int* status = reinterpret_cast<int*>(info.data);
+        cuDoubleComplex* matrix = reinterpret_cast<cuDoubleComplex*>(a);
+        cuDoubleComplex* b = reinterpret_cast<cuDoubleComplex*>(rhs);
+        verify(cusolverDnZpotrs(handle, triangle, n, columns, matrix, n, b, n, status), "RI-RS ZPOTRS");
     }
 };
-} // namespace rirs
+}
 #endif

@@ -19,7 +19,8 @@ __device__ inline unsigned int sample_column()
 }
 
 __global__ void sample_grid(const double* points,int s,const double* images,
-                            const double* tables,double* phi,double* psi,const double* mapping,int count)
+                            const double* tables,double* phi,double* psi,const double* mapping,int count,
+                            const double* phases,size_t panel)
 {
     int k=blockIdx.x*blockDim.x+threadIdx.x;
     const unsigned int column=sample_column();
@@ -54,7 +55,7 @@ __global__ void sample_grid(const double* points,int s,const double* images,
     const double* tab=tables+size_t(image[3]);
     for(int i=0;i<int(image[4]);++i,tab+=5)
     {
-        if(r>=tab[0]) continue;
+        if(r>=tab[0] || (tab[4]<0 ? !psi : !phi)) continue;
         double h=tab[1];
         int j=int(r/h),l=int(tab[2]);
         double t=r/h-j;
@@ -67,7 +68,13 @@ __global__ void sample_grid(const double* points,int s,const double* images,
             if(offset<0) continue;
         }
         double* out=offset<0?psi+size_t(-offset-1)*s:phi+size_t(offset)*s;
-        for(int m=0;m<=2*l;++m) atomicAdd(out+k+size_t(m)*s,f*yl[l*l+m]);
+        for(int m=0;m<=2*l;++m)
+        {
+            const double value=f*yl[l*l+m];
+            double* dst=out+k+size_t(m)*s;
+            atomicAdd(dst,phases ? phases[2*column]*value : value);
+            if(panel) atomicAdd(dst+panel,phases[2*column+1]*value);
+        }
     }
 }
 __global__ void square(double* o,const double* q,int n)
@@ -115,7 +122,6 @@ __global__ void pack_modes(const double* modes,double* products,int s,int b,int 
     products[i+2*plane]=im;
     products[i+2*plane+s]=re;
 }
-
 struct DeviceTile
 {
     thrust::device_vector<double> storage;
@@ -142,7 +148,6 @@ struct DeviceTile
         sampling_clear(ptr,count);
     }
 };
-
 inline void transform(cublasHandle_t h,int rows,int cells,double* x,double* matrix,double* out,bool inverse)
 {
     const double one=1;
@@ -151,7 +156,6 @@ inline void transform(cublasHandle_t h,int rows,int cells,double* x,double* matr
     if(cublasDgemm(h,CUBLAS_OP_N,op,rows,cells,cells,&one,x,rows,matrix,cells,&zero,out,rows))
         throw std::runtime_error("periodic basis transform");
 }
-
 inline void contract_modes(cublasHandle_t h,int n,int s,int p,int count,double* projection,
                            double* potential,double* integral,bool reverse)
 {
@@ -169,7 +173,6 @@ inline void contract_modes(cublasHandle_t h,int n,int s,int p,int count,double* 
         throw std::runtime_error("periodic quadrature contraction");
 }
 
-
 inline void sample_potential(const std::vector<double>& images,int width,int s,double* points,
                              double* tables,DeviceTile& image_tile,DeviceTile& psi)
 {
@@ -177,10 +180,9 @@ inline void sample_potential(const std::vector<double>& images,int width,int s,d
     psi.clear(size_t(width)*s);
     const int count=dimension(images.size()/7);
     if (!count) return;
-    sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,image_tile.ptr,tables,nullptr,psi.ptr,nullptr,count);
+    sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,image_tile.ptr,tables,nullptr,psi.ptr,nullptr,count,nullptr,0);
     sampling_check("RI-RS periodic samples");
 }
-
 inline void site_points(const TranslationGrid& grid,const Sublattice& group,size_t first,int s,
                         DeviceTile& sample_points,DeviceTile& translated)
 {
@@ -203,7 +205,6 @@ inline void site_points(const TranslationGrid& grid,const Sublattice& group,size
     sample_points.upload(origin);
     translated.upload(all);
 }
-
 // Move a row stripe between arbitrary physical columns and translation order.
 // Each stripe touches all columns before overwriting any of them in place.
 template<bool restore>
@@ -220,7 +221,6 @@ __global__ void stripe(double* physical,double* ordered,const double* columns,in
     }
     else ordered[i+size_t(rows)*j]=k<0 ? 0 : physical[i+size_t(n)*k];
 }
-
 inline void transform_columns(cublasHandle_t h,int n,int p,int cells,int width,double* y,double* columns,
                               double* fourier,double* source,double* target,bool inverse)
 {
@@ -412,17 +412,15 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
 #include "ionic.cuh"
 #include "potential.cuh"
 #include "potential_sites.cuh"
-
 inline void sample_batch(int s,int m,int p,int count,double* points,double* images,double* tables,
                          double* phi,double* psi,double* mapping)
 {
     sampling_clear(phi,size_t(s)*m);
     sampling_clear(psi,size_t(s)*p);
     if (!count) return;
-    sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count);
+    sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count,nullptr,0);
     sampling_check("RI-RS basis samples");
 }
-
 extern "C" void split_grid_v2(cublasHandle_t h,const rirs::PotentialData& field,int s,int p,int count,
                            double* points,double* images,double* tables,double* phi,double* psi,double* mapping,
                            int m,int owner,const double* center,std::vector<double>* forces,int nat,
@@ -446,7 +444,6 @@ extern "C" void split_grid_v2(cublasHandle_t h,const rirs::PotentialData& field,
     if (!sites) sites=std::make_shared<rirs::SitePotential>();
     sites->direct.project(h,field,s,points,p,psi,owner,origin,forces,nat);
 }
-
 extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs,
     double* mapping,int active,double* packed,bool reverse,bool ionic)
@@ -496,3 +493,6 @@ extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int 
        cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,p,s,&one,o,n,psi,s,&one,rhs,n))
         throw std::runtime_error("fine RHS contraction");
 }
+#include "transfer_batch.cuh"
+#include "translated_transfer.cuh"
+#include "bloch_sparse.cuh"

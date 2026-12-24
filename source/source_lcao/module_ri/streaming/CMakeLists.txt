@@ -11,8 +11,14 @@ if(USE_CUDA
     becke_grid.h
     potential.cuh
     potential_modes.cuh
-    potential_sites.cuh)
-  target_link_libraries(rirs_quadrature PRIVATE CUDA::cublas)
+    potential_sites.cuh
+    transfer_batch.cuh
+    transfer_batch.h
+    translated_transfer.cuh
+    translated_transfer.h
+    bloch_sparse.h
+    bloch_sparse.cuh)
+  target_link_libraries(rirs_quadrature PRIVATE CUDA::cublas CUDA::cusparse)
   set_target_properties(
     rirs_quadrature
     PROPERTIES PREFIX ""

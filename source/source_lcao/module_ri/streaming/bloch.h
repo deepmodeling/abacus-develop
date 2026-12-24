@@ -151,6 +151,21 @@ struct Mesh
         return index(id);
     }
 
+    // A pair contributes Re(exp(-i q.R) F_q) twice. A self-inverse
+    // transfer contributes once, including Nyquist planes and corners.
+    int multiplicity(int q, bool paired) const
+    {
+        const int partner = opposite(q);
+        if (!paired || q == partner) return 1;
+        return q < partner ? 2 : 0;
+    }
+
+    Complex inverse_weight(int q, int r, bool paired) const
+    {
+        const double weight = double(multiplicity(q, paired)) / count;
+        return weight * std::conj(phases[size_t(q) * count + r]);
+    }
+
     // Native split_m2D_ktoR expands a double-weight star as (P + P*)/2.
     // Verify coverage separately for every spin before any conversion to real.
     void check_stars(const Points& k,const Row& weights,const std::vector<int>& spins,int nk,int nspin) const
@@ -204,36 +219,5 @@ inline void fold_image_response(const Row& response,size_t image_dofs,int nat,Ro
     for (size_t j=nf; j<forces.size(); ++j) forces[j]+=response[image_dofs+j-nf];
 }
 
-// Real representation of a complex linear map, sharing the Gamma GPU
-// Cholesky, eigensolver and contractions. Each trace counts twice.
-inline Row real_map(const Complex* a, int rows, int cols)
-{
-    Row b(size_t(4)*rows*cols);
-    for (int j=0; j<cols; ++j)
-        for (int i=0; i<rows; ++i)
-        {
-            const Complex z=a[i+size_t(rows)*j];
-            const size_t k=i+size_t(2)*rows*j;
-            const size_t offset=size_t(2)*rows*cols;
-            b[k]=z.real();
-            b[k+rows]=z.imag();
-            b[k+offset]=-z.imag();
-            b[k+offset+rows]=z.real();
-        }
-    return b;
-}
-
-inline void complex_map(const Row& a, int rows, int cols, Complex* b)
-{
-    for (int j=0; j<cols; ++j)
-        for (int i=0; i<rows; ++i)
-        {
-            const size_t k=i+size_t(2)*rows*j;
-            const size_t offset=size_t(2)*rows*cols;
-            const double re=(a[k]+a[k+rows+offset])*0.5;
-            const double im=(a[k+rows]-a[k+offset])*0.5;
-            b[i+size_t(rows)*j]=Complex(re,im);
-        }
-}
 }
 #endif

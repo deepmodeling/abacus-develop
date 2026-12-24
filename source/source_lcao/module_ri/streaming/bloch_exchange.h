@@ -69,14 +69,8 @@ struct BlochExchange
     ImageGrid fine;
     TransferFit fit;
     Points points;
-    Matrix xk;
-    struct SpinState
-    {
-        Matrix density;
-        Row forward;
-        Matrix back;
-    };
-    std::vector<SpinState> states;
+    BlochSamples samples;
+    std::vector<SpinDensity> states;
     bool keep_integrals;
     int alpha;
     double cutoff;
@@ -88,7 +82,7 @@ struct BlochExchange
                   MPI_Comm comm,const Mesh& mesh_in,const RangeSplit& split,bool real_density,const Input& input,
                   ReferenceGrid& reference,const Basis& auxiliary,double tail_width)
         : screened(auxiliary), mesh(mesh_in), g(lattice,cv,basis,auxiliary,tail_width), fine(g,mesh,real_density), fit(comm),
-          cutoff(radius), cell(&lattice)
+          samples(mesh,g,fine.components), cutoff(radius), cell(&lattice)
     {
         keep_integrals=input.cal_force || input.cal_stress;
         const long long before=writes();
@@ -106,14 +100,9 @@ struct BlochExchange
         const typename std::decay<decltype(cv.raw_basis(false))>::type& aux=cv.raw_basis(false);
         fit.radial.sphere.radius=reciprocal_cutoff(aux,omega);
         if (!fit.rank) std::printf("RIRS_BLOCH,omega=%.12g,Gmax=%.12g\n",omega,fit.radial.sphere.radius);
-        const size_t entries=checked_product(size_t(n)*m,mesh.count);
-        Matrix x(entries);
-        sample(basis,x,nullptr);
-        sum_matrix(x.data(),x.size(),comm);
-        GPU gpu;
-        xk=gpu.transform(mesh,x,false);
-        fit.prepare(cv,lattice,mesh,p);
-        fine.prepare_potential(mesh,g,aux,reference.lattice,fit.radial.radial,split,input.cal_stress);
+        fit.divide(mesh,g,fine,n,keep_integrals);
+        const distributed::ProcessGrid shape=fit.layout(n,p);
+        if (!fit.transfers.empty()) samples.sample(shape,points,basis,cutoff);
         const double elapsed=barrier(comm)-tic;
         if (!fit.rank)
             std::printf("RIRS_BLOCH,N=%d,k0=%.12g %.12g %.12g,m=%d,n=%d,p=%d,images=%zu,components=%d\n",
@@ -127,106 +116,81 @@ struct BlochExchange
         std::printf("RIRS_IO,%s,%d,%.9g,%lld\n",name,fit.rank,elapsed,bytes);
     }
 
-    template<class Basis>
-    void sample(const Basis& basis,Matrix& x,Row* forces) const
+    template<class T,class Basis>
+    void sample_derivative(const Basis& basis,Row& forces) const
     {
-        const int n=points.size();
-        const int m=g.ao.back();
+        if (!samples.rows) return;
         const int nat=g.type.size();
-        for (size_t a=fit.rank; a<size_t(nat); a+=fit.size)
+        const size_t elements=size_t(samples.rows)*samples.m;
+        std::vector<T> dx(elements);
+        for (int r=0; r<mesh.count; ++r)
         {
-            const Point center=cell->lat0*cell->atoms[g.type[a]].tau[cell->iat2ia[a]];
+            const double* first=samples.density.data+samples.stride*r;
+            const T* source=reinterpret_cast<const T*>(first);
+            distributed::download(dx.data(),source,elements);
             for (size_t j=0; j<g.images.size(); ++j)
             {
                 const int b=g.images[j].first;
                 const CellIndex& t=g.images[j].second;
-                const int r=mesh.index(t);
-                const Complex phase=Mesh::phase(mesh.origin,t);
+                if (mesh.index(t)!=r) continue;
+                const Complex phase=std::conj(Mesh::phase(mesh.origin,t));
                 const int width=g.width(b);
                 Row values(width);
-                Point grad;
-                for (int i=alpha*g.ao[a]; i<alpha*g.ao[a+1]; ++i)
+                for (int a=0; a<nat; ++a)
                 {
-                    const Point delta=points[i]-g.centers[j];
-                    if (delta.norm()>=cutoff) continue;
-                    Complex* row=x.data()+i+size_t(n)*(g.ao[b]+size_t(m)*r);
-                    if (forces)
+                    Point grad;
+                    for (int i=alpha*g.ao[a]; i<alpha*g.ao[a+1]; ++i)
                     {
-                        for (int l=0; l<width; ++l) values[l]=(row[size_t(l)*n]*std::conj(phase)).real();
+                        const int row=samples.local[i];
+                        if (row<0) continue;
+                        const Point delta=points[i]-g.centers[j];
+                        if (delta.norm()>=cutoff) continue;
+                        for (int l=0; l<width; ++l)
+                        {
+                            const size_t pos=row+size_t(samples.rows)*(g.ao[b]+l);
+                            values[l]=std::real(dx[pos]*phase);
+                        }
                         evaluate(basis[g.type[b]],delta,values.data(),1,&grad);
                     }
-                    else
-                    {
-                        std::fill(values.begin(),values.end(),0.);
-                        evaluate(basis[g.type[b]],delta,values.data(),1);
-                        for (int l=0; l<width; ++l) row[size_t(l)*n]+=phase*values[l];
-                    }
-                }
-                if (forces)
-                {
-                    // The Cartesian offset follows a. Even b == a can have a nonzero translation.
+                    const Point center=cell->lat0*cell->atoms[g.type[a]].tau[cell->iat2ia[a]];
                     const Point separation=g.centers[j]-center;
-                    add_image_force(*forces,nat,a,b,separation,grad);
+                    add_image_force(forces,nat,a,b,separation,grad);
                 }
             }
         }
     }
 
-    template<class CV,class Basis>
-    double exchange(GPU& gpu,CV& cv,const Basis& basis,SpinState& state,Matrix& h,Row* forces)
+    template<class D>
+    void collect_density(const D& ds,SpinDensity& state) const
     {
-        const Matrix& density=state.density;
-        const int n=points.size();
         const int m=g.ao.back();
-        const int p=g.aux.back();
-        const int count=mesh.count;
-        const Basis& aux=screened;
-        const Matrix yk=gpu.product(n,m,m,count,xk,density,false,false,1.);
-        const Matrix ak=gpu.product(n,n,m,count,yk,xk,false,true,1.);
-        Matrix a=gpu.transform(mesh,ak,true);
-        const Matrix y=gpu.transform(mesh,yk,true);
-        // Each spin's last SCF update owns both reduced grid contractions.
-        // Forces still need the metric response and the ionic grid adjoint.
-        const bool reuse=forces && !state.forward.empty();
-        Matrix rhs;
-        if (reuse) rhs.assign(state.forward.begin(),state.forward.end());
-        else
+        const size_t count=size_t(m)*m;
+        state.blocks.resize(mesh.count);
+        state.words=count*fine.components;
+        for (int r=0; r<mesh.count; ++r)
         {
-            rhs=fine.integrate(basis,aux,mesh,g,y,nullptr,nullptr,fit.rank,fit.size);
-            sum_matrix(rhs.data(),rhs.size(),fit.comm);
-            if (keep_integrals && !forces)
-            {
-                // The forward integrand is |O|^2 times real auxiliary samples.
-                state.forward.resize(rhs.size());
-                for (size_t i=0; i<rhs.size(); ++i) state.forward[i]=rhs[i].real();
-            }
+            Row block(state.words);
+            for (const typename D::value_type& left:ds)
+                for (const typename D::mapped_type::value_type& right:left.second)
+                {
+                    const CellIndex& t=right.first.second;
+                    if (mesh.index(t)!=r) continue;
+                    const int a=left.first;
+                    const int b=right.first.first;
+                    const Complex phase=Mesh::phase(mesh.origin,t);
+                    for (int i=0; i<g.width(a); ++i)
+                        for (int j=0; j<g.width(b); ++j)
+                        {
+                            const size_t pos=g.ao[a]+i+size_t(m)*(g.ao[b]+j);
+                            const Complex entry=phase*right.second(i,j);
+                            block[pos*fine.components]+=entry.real();
+                            if (fine.components==2) block[2*pos+1]+=entry.imag();
+                        }
+                }
+            sum_matrix(block.data(),block.size(),fit.comm);
+            if (!fit.transfers.empty() && r%fit.group.nprocs_in_group==fit.group.rank_in_group)
+                state.blocks[r].swap(block);
         }
-        const double value=fit.solve(gpu,mesh,cv,*cell,n,p,a,rhs,forces);
-        Matrix temporary;
-        Matrix& back=keep_integrals?state.back:temporary;
-        if (!reuse)
-        {
-            back=fine.integrate(basis,aux,mesh,g,y,&rhs,nullptr,fit.rank,fit.size);
-            sum_matrix(back.data(),back.size(),fit.comm);
-        }
-        const Matrix wk=gpu.transform(mesh,a,false);
-        Matrix u=gpu.product(n,m,n,count,wk,xk,false,false,1.);
-        const Matrix bk=gpu.transform(mesh,back,false);
-        if (forces)
-        {
-            fine.integrate(basis,aux,mesh,g,y,&rhs,forces,fit.rank,fit.size);
-            for (size_t i=0; i<u.size(); ++i) u[i]+=bk[i];
-            const Matrix dxk=gpu.product(n,m,m,count,u,density,false,false,4.);
-            Matrix dx=gpu.transform(mesh,dxk,true);
-            sample(basis,dx,forces);
-        }
-        else
-        {
-            for (size_t i=0; i<u.size(); ++i) u[i]+=2.*bk[i];
-            const Matrix hk=gpu.product(m,m,n,count,xk,u,true,false,1.);
-            h=gpu.transform(mesh,hk,true);
-        }
-        return value;
     }
 
     static void assign(Complex& target,const Complex& value) { target=value; }
@@ -236,15 +200,59 @@ struct BlochExchange
         target=value.real();
     }
 
+    template<class T,class D>
+    void assemble(const D& ds,D& hex)
+    {
+        const int m=g.ao.back();
+        const std::function<void(int,std::vector<T>&)> collect=[&](int r,std::vector<T>& h) {
+            if (fit.transfers.empty()) h.resize(size_t(m)*m);
+            else samples.hamiltonian(r,h);
+            sum_matrix(h.data(),h.size(),fit.comm);
+        };
+        for (int r=0; r<mesh.count; ++r)
+        {
+            const int neg=mesh.opposite(r);
+            if (neg<r) continue;
+            std::vector<T> positive;
+            std::vector<T> negative;
+            collect(r,positive);
+            if (r!=neg) collect(neg,negative);
+            // split_m2D_ktoR supplies all locally owned atom pairs, including
+            // zeros. Keep just these blocks for add_Hexx and add_HexxR.
+            for (const typename D::value_type& left:ds)
+                for (const typename D::mapped_type::value_type& right:left.second)
+                {
+                    const int k=mesh.index(right.first.second);
+                    if (k!=r && k!=neg) continue;
+                    const int a=left.first;
+                    const int b=right.first.first;
+                    const size_t na=g.width(a);
+                    const size_t nb=g.width(b);
+                    const Complex phase=std::conj(Mesh::phase(mesh.origin,mesh.cells[k]));
+                    const std::vector<T>& h=k==r ? positive : negative;
+                    const std::vector<T>& opposite=k==neg ? positive : negative;
+                    using Tensor=typename D::mapped_type::mapped_type;
+                    Tensor block({na,nb});
+                    for (size_t i=0; i<na; ++i)
+                        for (size_t j=0; j<nb; ++j)
+                        {
+                            const size_t u=g.ao[a]+i;
+                            const size_t v=g.ao[b]+j;
+                            const Complex element=-phase*(h[u+m*v]+std::conj(opposite[v+m*u]));
+                            if (!std::isfinite(std::abs(element))) throw std::runtime_error("nonfinite Bloch Hexx");
+                            assign(block(i,j),element);
+                        }
+                    hex[a][{b,mesh.cells[k]}]=std::move(block);
+                }
+        }
+    }
+
     template<class CV,class Basis,class D,class Ex>
     void update(CV& cv,const Basis& basis,const D& ds,Ex& ex)
     {
         const double tic=barrier(fit.comm);
         const long long before=writes();
-        const int m=g.ao.back();
-        const int nat=g.type.size();
         const double spin=ds.size()==1?2.:1.;
-        GPU gpu;
         states.clear();
         states.resize(ds.size());
         differentiated=false;
@@ -253,50 +261,16 @@ struct BlochExchange
         ex.Eexx=0;
         for (size_t s=0; s<ds.size(); ++s)
         {
-            const size_t entries=checked_product(size_t(m)*m,mesh.count);
-            Matrix d(entries);
-            for (const typename D::value_type::value_type& left:ds[s])
-                for (const typename D::value_type::mapped_type::value_type& right:left.second)
-                {
-                    const int a=left.first;
-                    const int b=right.first.first;
-                    const CellIndex& t=right.first.second;
-                    const int r=mesh.index(t);
-                    const Complex phase=Mesh::phase(mesh.origin,t);
-                    for (int i=0; i<g.width(a); ++i)
-                        for (int j=0; j<g.width(b); ++j)
-                            d[g.ao[a]+i+m*(g.ao[b]+j+size_t(m)*r)]+=phase*right.second(i,j);
-                }
-            sum_matrix(d.data(),d.size(),fit.comm);
-            states[s].density=gpu.transform(mesh,d,false);
-            Matrix h;
-            const double value=exchange(gpu,cv,basis,states[s],h,nullptr);
-            if (!std::isfinite(value)) throw std::runtime_error("nonfinite Bloch exchange energy");
+            collect_density(ds[s],states[s]);
+            const double value=fit.solve(cv,*cell,basis,screened,samples,fine,states[s],nullptr);
             ex.Eexx-=spin*value;
-            for (int r=0; r<mesh.count; ++r)
-            {
-                const int neg=mesh.opposite(r);
-                const Complex phase=std::conj(Mesh::phase(mesh.origin,mesh.cells[r]));
-                for (int a=0; a<nat; ++a)
-                    for (int b=0; b<nat; ++b)
-                    {
-                        const size_t na=g.width(a);
-                        const size_t nb=g.width(b);
-                        using Tensor=typename D::value_type::mapped_type::mapped_type;
-                        Tensor block({na,nb});
-                        for (size_t i=0; i<na; ++i)
-                            for (size_t j=0; j<nb; ++j)
-                            {
-                                const size_t u=g.ao[a]+i;
-                                const size_t v=g.ao[b]+j;
-                                const Complex element=-phase*(h[u+m*(v+size_t(m)*r)]+std::conj(h[v+m*(u+size_t(m)*neg)]));
-                                if (!std::isfinite(std::abs(element))) throw std::runtime_error("nonfinite Bloch Hexx");
-                                assign(block(i,j),element);
-                            }
-                        ex.Hexxs[s][a][{b,mesh.cells[r]}]=std::move(block);
-                    }
-            }
+            if (!keep_integrals) states[s].blocks.clear();
+            samples.density.clear();
+            if (fine.components==1) assemble<double>(ds[s],ex.Hexxs[s]);
+            else assemble<Complex>(ds[s],ex.Hexxs[s]);
+            samples.adjoint.clear();
         }
+        sum_matrix(&ex.Eexx,1,fit.comm);
         const double elapsed=barrier(fit.comm)-tic;
         report("exchange",elapsed,before);
     }
@@ -311,9 +285,24 @@ struct BlochExchange
         const size_t nf=size_t(3)*nat;
         const size_t entries=nf+(strain?9:0);
         Row forces(entries);
-        GPU gpu;
-        Matrix unused;
-        for (SpinState& state:states) exchange(gpu,cv,basis,state,unused,&forces);
+        for (const SpinDensity& state:states)
+        {
+            fit.solve(cv,*cell,basis,screened,samples,fine,state,&forces);
+            if (fit.transfers.empty()) continue;
+            const MPICommGroup& group=fit.group;
+            if (fine.components==1)
+            {
+                samples.differentiate<double>(state,group.rank_in_group,group.nprocs_in_group,group.group_comm);
+                sample_derivative<double>(basis,forces);
+            }
+            else
+            {
+                samples.differentiate<Complex>(state,group.rank_in_group,group.nprocs_in_group,group.group_comm);
+                sample_derivative<Complex>(basis,forces);
+            }
+            samples.density.clear();
+            samples.adjoint.clear();
+        }
         sum_matrix(forces.data(),forces.size(),fit.comm);
         const double factor=states.size()==1?-2.:-1.;
         ex.force_exx.create(nat,3);
