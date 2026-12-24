@@ -285,8 +285,6 @@ void check_pw_slabs(int nz, int nk, int block_z)
         potential[i] = v_mean + v_cos * phase[i].real() + v_sin * phase[i].imag();
     }
     UnitCell empty;
-    empty.nat = 0;
-    empty.ntype = 0;
     empty.tpiba2 = 1.0;
     ModuleDFPT::DFPT_HamiltShift op(empty, &rho, &wfc, potential, nullptr);
     int remote = 0;
