@@ -136,7 +136,7 @@ struct Potential
         if (forces) gradient.clear(forces->size());
         double* stress=forces && forces->size()>nf ? gradient.ptr+nf : nullptr;
         double* force=forces ? gradient.ptr : nullptr;
-        apply(h,field,waves.ptr,correction.ptr,s,points,p,psi,owner,center,force,stress);
+        apply(h,field,waves.ptr,correction.ptr,s,points,p,psi,owner,center,force,stress,0);
         if (forces)
         {
             std::vector<double> host(forces->size());
@@ -148,26 +148,31 @@ struct Potential
 
     // A displaced site shares the folded field's waves and accumulators.
     void apply(cublasHandle_t h,const PotentialData& field,const double* data,const double* corrections,
-               int s,const double* points,int p,double* psi,int owner,double3 center,double* force,double* stress)
+               int s,const double* points,int p,double* psi,int owner,double3 center,double* force,double* stress,
+               size_t cached_elements)
     {
         const double one=1.;
         const double zero=0.;
         const int stride=field.stride;
         const size_t length=field.waves.size()/stride;
+        const bool build=!cached_elements || !coefficients.ptr;
+        if (cached_elements) coefficients.reserve(cached_elements);
         for (size_t start=0;start<length;start+=1024)
         {
             const int count=std::min<size_t>(1024,length-start);
             const int width=2*count;
             const double* q=data+start*stride;
             phases.reserve(size_t(s)*width);
-            coefficients.reserve(size_t(p)*width);
+            if (!cached_elements) coefficients.reserve(size_t(p)*width);
+            const size_t offset=cached_elements ? size_t(2)*p*start : 0;
+            double* block=coefficients.ptr+offset;
             potential_phases<<<sampling_grid((s+127)/128,count),128>>>(s,count,stride,q,points,phases.ptr);
-            potential_columns<<<sampling_grid((count+127)/128,p),128>>>(count,stride,p,q,columns.ptr,coefficients.ptr);
+            if (build) potential_columns<<<sampling_grid((count+127)/128,p),128>>>(count,stride,p,q,columns.ptr,block);
             sampling_check("RI-RS potential samples");
             if (!force)
             {
                 if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,s,p,width,&one,phases.ptr,s,
-                                coefficients.ptr,width,&one,psi,s))
+                                block,width,&one,psi,s))
                     throw std::runtime_error("RI-RS Fourier potential");
                 continue;
             }
@@ -178,7 +183,7 @@ struct Potential
                 adjoint.ptr,corrections,force,stress,owner);
             if (stress)
             {
-                if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,s,width,p,&one,psi,s,coefficients.ptr,width,&zero,adjoint.ptr,s))
+                if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,s,width,p,&one,psi,s,block,width,&zero,adjoint.ptr,s))
                     throw std::runtime_error("RI-RS potential strain");
                 offset_response<<<sampling_grid(1,count),128>>>(s,count,stride,q,phases.ptr,adjoint.ptr,points,center,stress);
             }

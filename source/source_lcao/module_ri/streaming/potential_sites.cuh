@@ -63,6 +63,7 @@ struct SitePotential
     Potential direct;
     int defects=0;
     int limit=0;
+    size_t cached_elements=0;
     DeviceTile regular;
     DeviceTile displaced;
     DeviceTile forward;
@@ -97,10 +98,15 @@ struct SitePotential
         }
         const int columns=std::max(field.ideal.cols,defects);
         if (columns<=0) throw std::invalid_argument("RI-RS empty translated potential");
-        const int cap=std::min(256,INT_MAX/columns);
-        const size_t waves=std::min<size_t>(1024,field.field->waves.size()/field.field->stride);
-        const size_t fixed=4*waves*defects;
+        const size_t length=field.field->waves.size()/field.field->stride;
+        const size_t waves=std::min<size_t>(1024,length);
+        // Only retain small displaced-column panels, in their original wave-block order.
+        const size_t entries=checked_product(size_t(2)*defects,length);
+        if (entries<=(size_t(32)<<20)/sizeof(double)) cached_elements=entries;
+        const size_t fixed=2*waves*defects+std::max(cached_elements,2*waves*defects);
         const size_t per_point=sampling_sum({field.scratch(),size_t(2)*columns,4*waves});
+        const size_t capacity=(size_t(176)<<20)/sizeof(double)/per_point;
+        const int cap=std::min<size_t>({1024,size_t(INT_MAX/columns),std::max<size_t>(capacity,1)});
         limit=sampling_tile_points(fixed,per_point,cap);
     }
 
@@ -140,7 +146,7 @@ struct SitePotential
                 else sampled.clear(size_t(s)*defects);
                 double* force=forces ? field.force.ptr : nullptr;
                 direct.apply(h,*field.field,field.waves.ptr,field.correction.ptr,s,tile,defects,sampled.ptr,
-                             owner,center,force,field.stress.ptr);
+                             owner,center,force,field.stress.ptr,cached_elements);
                 if (!forces) site_columns<false><<<block,128>>>(s,ld,defects,displaced.ptr,sampled.ptr,psi+start);
             }
             sampling_check("RI-RS site projection");

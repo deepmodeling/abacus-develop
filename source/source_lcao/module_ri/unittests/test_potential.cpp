@@ -35,7 +35,7 @@ struct Probe
         const int columns = displaced ? 4 : 3;
         const int owner = columns;
         const int atoms = owner + 1;
-        const int points = 257;
+        const int points = 1025;
         const double center[3] = {1.4 * scale + movement, .2, 0.};
         PotentialData data;
         data.channels = 1;
