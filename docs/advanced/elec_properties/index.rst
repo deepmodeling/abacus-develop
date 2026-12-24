@@ -6,6 +6,7 @@ Electronic Properties and Outputs
    band
    hybrid_nscf
    dos
+   pw_pdos
    Mulliken
    potential
    wfc

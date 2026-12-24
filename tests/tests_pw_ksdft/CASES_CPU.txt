@@ -29,6 +29,7 @@ scf_kspacing3_fd
 scf_init_chg_mismatch
 scf_out_band_dos_mem_saver
 scf_out_band_dos_wf
+pw_pdos_lowdin
 scf_init_wfc_binary
 scf_in_wf_spin4
 relax_bfgs

@@ -15,6 +15,7 @@ list(
   module_dos/cal_ldos.cpp
   module_ml/cal_mlkedf_desc.cpp
   module_dos/write_dos_pw.cpp
+  module_dos/write_pdos_pw.cpp
   module_energy/write_bands.cpp
   module_energy/write_eig_occ.cpp
   module_energy/td_eij_io.cpp

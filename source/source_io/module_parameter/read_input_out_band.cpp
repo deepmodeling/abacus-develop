@@ -14,7 +14,7 @@ void ReadInput::item_output_band()
         item.type = R"(Integer \[Integer\](optional))";
         item.description = R"(Whether to output the density of states (DOS) and projected density of states (PDOS). For more information, refer to the dos.md.
 * 0: no output
-* 1: output the density of states (DOS) and projected density of states (PDOS, LCAO only)
+* 1: output the density of states (DOS) and LCAO PDOS. For experimental PW PDOS also set out_pdos true.
  * With out_app_flag = 0: fixed-name files (`doss{s}.txt`, `pdoss{s}.txt`) are truncated and overwritten at every write.
  * With out_app_flag = 1: the same fixed-name files are reused; the first written step truncates them and later steps append one record per step (prefixed with a `# Ionic_Step N` header, one-based).
  * With out_app_flag = 2: per-step files are named `doss{s}g{geom}.txt` and `pdoss{s}g{geom}.txt` where `{geom}` is the one-based geometry index (e.g. `doss1g3.txt` for the third ionic step).
@@ -67,6 +67,38 @@ The optional second integer controls the number of decimal places of the DOS and
                 ModuleBase::WARNING_QUIT("ReadInput",
                                          "out_dos = 3 (Fermi surface output) has been removed. "
                                          "Please use out_dos = 1 for DOS output.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_pdos");
+        item.annotation = "experimental NAO Lowdin projected DOS for plane waves";
+        item.category = "Output information";
+        item.type = "Bool";
+        item.default_value = "false";
+        item.description = R"(Enable experimental PW PDOS using all numerical atomic orbitals in STRU's NUMERICAL_ORBITAL section and orbital_dir.
+Requires out_dos 1, basis_type pw, esolver_type ksdft, calculation scf or nscf, nspin 1 or 2, symmetry -1, mem_saver 0 and bndpar 1.
+Only norm-conserving pseudopotentials and full complex PW storage are supported. PAW/ultrasoft augmentation and SOC are not implemented.
+Weights use normalized finite-PW atomic orbitals and a symmetric Lowdin pseudoinverse with relative eigenvalue cutoff 1e-10.
+Output in the configured DOS directory: pw_pdos_s{spin}.txt (atom/l/zeta/m), pw_pdos_totals{spin}.txt (TDOS, projected DOS, residual), and pw_pdos_projection.txt (rank/spilling).
+The DOS is Gaussian broadened with dos_sigma in eV and includes unoccupied states without occupation weighting. The atomic subspace need not exhaust TDOS.)";
+        read_sync_bool(input.out_pdos);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const Input_para& in = para.inp;
+            if (!in.out_pdos) { return; }
+            if (in.basis_type != "pw" || in.esolver_type != "ksdft" || in.out_dos[0] != 1
+                || (in.calculation != "scf" && in.calculation != "nscf")
+                || (in.nspin != 1 && in.nspin != 2) || in.symmetry != "-1"
+                || in.mem_saver != 0 || in.bndpar != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                    "out_pdos requires PW KSDFT SCF/NSCF, out_dos 1, nspin 1/2, symmetry -1, mem_saver 0, bndpar 1.");
+            }
+            if (!(in.dos_sigma > 0.0) || !std::isfinite(in.dos_sigma)
+                || !(in.dos_edelta_ev > 0.0) || !std::isfinite(in.dos_edelta_ev))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "PW PDOS requires finite positive dos_sigma and dos_edelta_ev.");
             }
         };
         this->add_item(item);

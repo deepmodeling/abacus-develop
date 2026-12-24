@@ -1,0 +1,25 @@
+INPUT_PARAMETERS
+suffix autotest
+calculation scf
+basis_type pw
+ks_solver cg
+pseudo_dir ../../PP_ORB/
+orbital_dir ../../PP_ORB/
+nbands 8
+nspin 1
+symmetry -1
+ecutwfc 20
+scf_thr 1e-10
+scf_nmax 100
+pw_diag_thr 1e-11
+pw_seed 1
+smearing_method gaussian
+smearing_sigma 0.002
+mixing_type broyden
+mixing_beta 0.5
+out_dos 1 10
+out_pdos true
+dos_emin_ev -10
+dos_emax_ev 15
+dos_edelta_ev 0.5
+dos_sigma 0.3

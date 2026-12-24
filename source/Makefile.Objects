@@ -449,6 +449,8 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_vel.o\
     op_pw_proj.o\
     radial_proj.o\
+    lowdin_pdos.o\
+    nao_pdos.o\
     exx_helper.o\
     vec_mul_cx_op.o\
     exx_cal_energy_op.o\
@@ -797,6 +799,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_bessel/bessel_basis.o\
     module_output/cal_test.o\
     module_dos/write_dos_pw.o\
+    module_dos/write_pdos_pw.o\
     module_energy/write_bands.o\
     module_energy/td_eij_io.o\
     module_energy/td_eij_pw.o\

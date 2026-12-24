@@ -87,6 +87,11 @@ The `dos` column is a raw per-bin histogram, while `dos_smear` is the physically
 
 ## PDOS
 
+The experimental PW implementation is described in
+[Plane-wave PDOS with numerical atomic orbitals](pw_pdos.md).
+It requires the additional `out_pdos true` option. The format and Mulliken
+partition described below apply to the existing LCAO implementation.
+
 Along with the DOS files, we also produce the projected density of states (PDOS) in files named pdoss{spin}.txt; with `out_app_flag = 2` a one-based `g{geom}` index is inserted, e.g., pdoss1g1.txt.
 
 The PDOS file uses a plain-text format. Each row corresponds to one energy point and one atom. Columns: energy(eV), atom (1-based), species, then pdos values ordered as s(1), p(3), d(5), f(7), etc. Zeta components are summed, and values below 1e-6 are zeroed out.

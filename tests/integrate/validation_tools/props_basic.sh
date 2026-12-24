@@ -225,6 +225,14 @@ run_basic_props() {
     python3 "$PROPS_TOOLS_DIR/check_dos_npy.py" "$dos_dir" "${nspin:-1}" dos.ref >> "$props_result_file" || return 1
   fi
 
+  # Optional PW PDOS spectra use the same generic numeric file comparator.
+  if [ -f pw_pdos_totals1.txt.ref ]; then
+    local pw_pdos_dir=OUT.autotest
+    if [ "$out_app_flag" = 2 ]; then pw_pdos_dir+=/DOS; fi
+    record_compare_result "$props_result_file" "ComparePwPdos_pass" \
+      pw_pdos_totals1.txt.ref "$pw_pdos_dir/pw_pdos_totals1.txt" 5
+  fi
+
   #-------------------------------
   # Onsager coefficiency
   #-------------------------------

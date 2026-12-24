@@ -4,6 +4,7 @@
 #include "../module_bessel/numerical_descriptor.h"
 #include "../module_dos/cal_ldos.h"
 #include "../module_dos/write_dos_pw.h" // use write_dos_pw
+#include "../module_dos/write_pdos_pw.h"
 #include "../module_unk/berryphase.h"
 #include "../module_wannier/to_w90_pw.h" // wannier90 interface
 #include "../module_wf/write_wfc_pw.h"   // use write_wfc_pw
@@ -138,13 +139,19 @@ void ModuleIO::ctrl_scf_pw(
     const bool write_dos = inp.out_dos[0] != 0 && selected_step && inp.esolver_type != "sdft";
     if (write_dos)
     {
-        const std::string global_dos_dir = PARAM.globalv.global_dos_dir;
+        const System_para& output = PARAM.globalv;
+        const std::string global_dos_dir = output.global_dos_dir;
         // Mode-2 DOS/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_dos_dir);
         ModuleIO::write_dos_pw(
             ucell, ekb, wg, kv, inp.nbands, istep, eferm, inp.dos_edelta_ev, inp.dos_scale, inp.dos_sigma, inp.nspin,
-            inp.out_dos[0], PARAM.globalv.dos_setemax, inp.dos_emax_ev, PARAM.globalv.dos_setemin, inp.dos_emin_ev,
-            PARAM.globalv.two_fermi, inp.out_app_flag, inp.out_dos[1], inp.bndpar, global_dos_dir, ofs_running);
+            inp.out_dos[0], output.dos_setemax, inp.dos_emax_ev, output.dos_setemin, inp.dos_emin_ev,
+            output.two_fermi, inp.out_app_flag, inp.out_dos[1], inp.bndpar, global_dos_dir, ofs_running);
+        if (inp.out_pdos)
+        {
+            stp.sync_cpu();
+            ModuleIO::write_pdos_pw(ucell, *stp.psi_cpu, *pw_wfc, kv, ekb, wg, eferm, inp, output, ofs_running);
+        }
     }
 
     //------------------------------------------------------------------

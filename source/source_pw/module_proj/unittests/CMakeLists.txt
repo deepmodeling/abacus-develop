@@ -10,3 +10,8 @@ addtest(
 
 addtest(TARGET MODULE_PW_onsite_proj_channels
         SOURCES test_onsite_proj_channels.cpp)
+
+addtest(
+  TARGET MODULE_PW_lowdin_pdos
+  LIBS parameter base device
+  SOURCES test_lowdin_pdos.cpp ../lowdin_pdos.cpp)
