@@ -81,6 +81,25 @@ TEST(RadialShells, BraggRadiiUseBohrFromHydrogenThroughLawrencium)
     EXPECT_THROW(rirs::bragg_bohr("X"), std::invalid_argument);
 }
 
+TEST(RadialShells, RadialScaleAndAngularBandsAreIndependent)
+{
+    const double bragg = rirs::bragg_bohr("Mg");
+    const rirs::GridPlan base("75x1202:pruned:mk:scale=1.25");
+    const rirs::GridPlan changed("75x1202:pruned:mk:scale=1.25:bands=.8:becke2:equal:tail");
+    const rirs::RadialShells standard(base, 8., bragg);
+    const rirs::RadialShells shifted(changed, 8., bragg);
+    const double scaled = 1.25 * bragg;
+    const rirs::RadialShells full(75, 1202, base.map, 8., scaled, false);
+    EXPECT_NE(standard.size(), shifted.size());
+    for (int j = 0; j < base.nr; ++j)
+    {
+        EXPECT_DOUBLE_EQ(full[j].radius, standard[j].radius);
+        EXPECT_DOUBLE_EQ(full[j].dr, shifted[j].dr);
+        const double reduced = full[j].radius / (.8 * bragg);
+        EXPECT_EQ(shifted[j].count, rirs::angular_size(reduced, 1202));
+    }
+}
+
 TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
 {
     const int nr = 60;

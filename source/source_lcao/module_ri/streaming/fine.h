@@ -178,7 +178,6 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     else if (!forces) dr.load(rhs);
     const int nr=plan.nr;
-    const int na=plan.na;
     const int ordinary_limit=n>10000 || (row_shard && p>10000)?4096:16384;
     // The force kernel needs one writable copy of both sample arrays.
     int limit=bloch_samples?std::min(ordinary_limit,std::max(1,33554432/(m+p))):ordinary_limit;
@@ -189,7 +188,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     {
         const bool scaled=plan.pruned || plan.map>=GridPlan::m4;
         const double bragg=scaled ? bragg_bohr(element) : 0.;
-        quadrature.emplace_back(nr,na,plan.map,g.grid_radius,bragg,plan.pruned);
+        quadrature.emplace_back(plan,g.grid_radius,bragg);
         if (translate) folded.offsets.push_back(quadrature.back().offsets());
     }
     size_t generated=0;

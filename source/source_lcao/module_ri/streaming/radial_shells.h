@@ -176,14 +176,29 @@ class RadialShells
     }
 
     RadialShells(int nr, int peak, int mapping, double extent, double bragg, bool pruned)
+        : RadialShells(nr, peak, mapping, extent, bragg, pruned, 1., 1.)
     {
-        const RadialMap radial(mapping, extent, bragg);
+    }
+
+    RadialShells(const GridPlan& plan, double extent, double bragg)
+        : RadialShells(plan.nr, plan.na, plan.map, extent, bragg, plan.pruned, plan.radial_scale, plan.band_scale)
+    {
+    }
+
+  private:
+    RadialShells(int nr, int peak, int mapping, double extent, double bragg, bool pruned,
+                 double radial_scale, double band_scale)
+    {
+        const double scale = bragg * radial_scale;
+        const RadialMap radial(mapping, extent, scale);
         for (int j = 0; j < nr; ++j)
         {
             double r;
             double dr;
             radial.shell(j, nr, r, dr);
-            const double rho = pruned ? r / bragg : 0.;
+            if (!std::isfinite(r) || !std::isfinite(dr) || dr <= 0. || r > extent)
+                throw std::invalid_argument("unrepresentable RI-RS radial scale");
+            const double rho = pruned ? r / (bragg * band_scale) : 0.;
             const int count = pruned ? angular_size(rho, peak) : peak;
             std::unique_ptr<Rule>& rule = rules[count];
             if (!rule)
@@ -196,6 +211,7 @@ class RadialShells
         }
     }
 
+  public:
     int size() const { return total; }
     const RadialShell& operator[](int j) const { return shells[j]; }
 

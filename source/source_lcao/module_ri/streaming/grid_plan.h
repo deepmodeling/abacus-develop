@@ -25,6 +25,8 @@ struct GridPlan
     bool anchored=false;
     bool smooth_aux=false;
     bool tail=false;
+    double radial_scale=1.;
+    double band_scale=1.;
     double bragg_fraction=1.;
     Partition partition=Partition::legacy;
     explicit GridPlan(const char* spec)
@@ -36,6 +38,8 @@ struct GridPlan
             || cut<0)
             throw std::invalid_argument("expected radial x angular [:mapping:cut][:pruned]");
         const std::string input(spec);
+        bool radial_set=false;
+        bool bands_set=false;
         for (size_t start=pos; start<input.size();)
         {
             const size_t next=input.find(':',start+1);
@@ -45,6 +49,16 @@ struct GridPlan
             else if (option==":anchored" && !anchored) anchored=true;
             else if (option==":smooth" && !smooth_aux && !tail) smooth_aux=true;
             else if (option==":tail" && !tail && !smooth_aux) tail=true;
+            else if (option.find(":scale=")==0 && !radial_set)
+            {
+                radial_scale=factor(option);
+                radial_set=true;
+            }
+            else if (option.find(":bands=")==0 && !bands_set)
+            {
+                band_scale=factor(option);
+                bands_set=true;
+            }
             else if (option==":equal" && bragg_fraction==1.) bragg_fraction=0.;
             else if (option==":half" && bragg_fraction==1.) bragg_fraction=.5;
             else if (option==":m4" && map==cosine) map=m4;
@@ -57,8 +71,22 @@ struct GridPlan
         }
         if (bragg_fraction!=1. && partition==Partition::legacy)
             throw std::invalid_argument("radius adjustment requires ssf, becke2 or becke3");
+        if (radial_set && map<m4)
+            throw std::invalid_argument("scale requires m4 or mk");
+        if (bands_set && !pruned)
+            throw std::invalid_argument("bands requires pruned");
         if (pruned && na!=974 && na!=1202)
             throw std::invalid_argument("pruned RI-RS requires 974 or 1202 angular points");
+    }
+  private:
+    static double factor(const std::string& option)
+    {
+        const std::string value=option.substr(7);
+        size_t count=0;
+        const double number=std::stod(value,&count);
+        if (count!=value.size() || !std::isfinite(number) || number<=0.)
+            throw std::invalid_argument("expected a positive finite grid scale");
+        return number;
     }
 };
 inline const GridPlan& grid_plan()

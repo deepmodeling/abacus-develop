@@ -34,6 +34,12 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     EXPECT_TRUE(GridPlan("60x974:becke2:equal:tail").tail);
     EXPECT_THROW(GridPlan("60x974:tail:smooth"), std::invalid_argument);
     EXPECT_THROW(GridPlan("60x974:smooth:tail"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:scale=1"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:mk:bands=1"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:mk:scale=0"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:mk:scale=1:scale=2"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:pruned:bands=nan"), std::invalid_argument);
+    EXPECT_THROW(GridPlan("60x974:m4:scale=2x"), std::invalid_argument);
     EXPECT_TRUE(GridPlan("60x974:mk:becke2:smooth").smooth_aux);
     EXPECT_THROW(GridPlan("60x974:smooth:smooth"), std::invalid_argument);
     EXPECT_TRUE(GridPlan("60x974:anchored:becke2").anchored);

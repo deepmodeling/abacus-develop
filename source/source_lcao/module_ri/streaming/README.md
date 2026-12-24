@@ -16,6 +16,11 @@ or `:half` to halve its clipped value. Both keep the full distance
 denominator and its response. Radius lookup for radial scaling, angular
 pruning or nonzero pair adjustment requires labels from H to Lr.
 
+Use `:scale=1.25` with `:m4` or `:mk` to multiply the radial map's Bragg
+length by 1.25. Use `:bands=0.8` with `:pruned` to multiply each angular
+band boundary by 0.8. Both factors must be finite and positive. Each
+defaults to 1 and leaves the partition radii unchanged.
+
 Use `:tail` for screened RI-RS quadrature, for example
 `60x974:0:1e-12:becke2:equal:tail`. Build each screened table from its
 original auxiliary function out to at least R_aux + 4.4 / omega (bohr),
