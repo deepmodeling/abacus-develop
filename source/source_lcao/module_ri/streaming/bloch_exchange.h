@@ -100,8 +100,9 @@ struct BlochExchange
         const typename std::decay<decltype(cv.raw_basis(false))>::type& aux=cv.raw_basis(false);
         fit.radial.sphere.radius=reciprocal_cutoff(aux,omega);
         if (!fit.rank) std::printf("RIRS_BLOCH,omega=%.12g,Gmax=%.12g\n",omega,fit.radial.sphere.radius);
-        const distributed::ProcessGrid shape=distributed::fit_layout(fit.rank,fit.size,n,p);
-        samples.sample(shape,points,basis,cutoff);
+        fit.divide(mesh,g,fine,n,keep_integrals);
+        const distributed::ProcessGrid shape=fit.layout(n,p);
+        if (!fit.transfers.empty()) samples.sample(shape,points,basis,cutoff);
         const double elapsed=barrier(comm)-tic;
         if (!fit.rank)
             std::printf("RIRS_BLOCH,N=%d,k0=%.12g %.12g %.12g,m=%d,n=%d,p=%d,images=%zu,components=%d\n",
@@ -187,7 +188,8 @@ struct BlochExchange
                         }
                 }
             sum_matrix(block.data(),block.size(),fit.comm);
-            if (r%fit.size==fit.rank) state.blocks[r].swap(block);
+            if (!fit.transfers.empty() && r%fit.group.nprocs_in_group==fit.group.rank_in_group)
+                state.blocks[r].swap(block);
         }
     }
 
@@ -202,19 +204,19 @@ struct BlochExchange
     void assemble(const D& ds,D& hex)
     {
         const int m=g.ao.back();
+        const std::function<void(int,std::vector<T>&)> collect=[&](int r,std::vector<T>& h) {
+            if (fit.transfers.empty()) h.resize(size_t(m)*m);
+            else samples.hamiltonian(r,h);
+            sum_matrix(h.data(),h.size(),fit.comm);
+        };
         for (int r=0; r<mesh.count; ++r)
         {
             const int neg=mesh.opposite(r);
             if (neg<r) continue;
             std::vector<T> positive;
             std::vector<T> negative;
-            samples.hamiltonian(r,positive);
-            sum_matrix(positive.data(),positive.size(),fit.comm);
-            if (r!=neg)
-            {
-                samples.hamiltonian(neg,negative);
-                sum_matrix(negative.data(),negative.size(),fit.comm);
-            }
+            collect(r,positive);
+            if (r!=neg) collect(neg,negative);
             // split_m2D_ktoR supplies all locally owned atom pairs, including
             // zeros. Keep just these blocks for add_Hexx and add_HexxR.
             for (const typename D::value_type& left:ds)
@@ -268,6 +270,7 @@ struct BlochExchange
             else assemble<Complex>(ds[s],ex.Hexxs[s]);
             samples.adjoint.clear();
         }
+        sum_matrix(&ex.Eexx,1,fit.comm);
         const double elapsed=barrier(fit.comm)-tic;
         report("exchange",elapsed,before);
     }
@@ -285,14 +288,16 @@ struct BlochExchange
         for (const SpinDensity& state:states)
         {
             fit.solve(cv,*cell,basis,screened,samples,fine,state,&forces);
+            if (fit.transfers.empty()) continue;
+            const MPICommGroup& group=fit.group;
             if (fine.components==1)
             {
-                samples.differentiate<double>(state,fit.rank,fit.size,fit.comm);
+                samples.differentiate<double>(state,group.rank_in_group,group.nprocs_in_group,group.group_comm);
                 sample_derivative<double>(basis,forces);
             }
             else
             {
-                samples.differentiate<Complex>(state,fit.rank,fit.size,fit.comm);
+                samples.differentiate<Complex>(state,group.rank_in_group,group.nprocs_in_group,group.group_comm);
                 sample_derivative<Complex>(basis,forces);
             }
             samples.density.clear();

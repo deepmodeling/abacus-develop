@@ -73,7 +73,7 @@ struct DeviceImage
     }
 };
 
-// D(R) is kept by a single rank across the SCF/derivative boundary.
+// One owner per working q group retains D(R) for the derivative pass.
 struct SpinDensity
 {
     std::vector<Row> blocks;
@@ -84,7 +84,7 @@ struct SpinDensity
         Row temporary;
         if (rank!=owner) temporary.resize(words);
         double* data=rank==owner ? const_cast<double*>(blocks[r].data()) : temporary.data();
-        matrix_chunks(words,1,[&](size_t first,int length) {
+        if (size>1) matrix_chunks(words,1,[&](size_t first,int length) {
             Parallel_Common::bcast_data(data+first,length,comm,owner);
         });
         device.reserve(words);
