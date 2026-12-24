@@ -32,7 +32,10 @@ struct ExchangeHistory
     explicit ExchangeHistory(const Row& initial):input(initial)
     {
         mix.mixing_beta=1.;
-        mix.init_mixing_data(data,input.size(),sizeof(double));
+        const size_t bytes=checked_product(input.size(),sizeof(double));
+        checked_product(bytes,mix.data_ndim);
+        data.resize(mix.data_ndim,input.size(),sizeof(double));
+        if (!data.data && bytes) throw std::bad_alloc();
     }
 
     void advance(Row& output)

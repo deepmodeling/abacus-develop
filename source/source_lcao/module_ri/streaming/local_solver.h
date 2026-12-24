@@ -13,7 +13,7 @@ class LocalSolver
     cusolverDnHandle_t handle = nullptr;
     Buffer info;
     Buffer work;
-#if CUDART_VERSION >= 11050
+#if CUDART_VERSION >= 11000
     cusolverDnParams_t params = nullptr;
     std::vector<char> host;
 
@@ -43,7 +43,7 @@ class LocalSolver
     {
         info.reserve(1);
         check(cusolverDnCreate(&handle), "RI-RS cuSOLVER initialization");
-#if CUDART_VERSION >= 11050
+#if CUDART_VERSION >= 11000
         const cusolverStatus_t status = cusolverDnCreateParams(&params);
         if (status != CUSOLVER_STATUS_SUCCESS) cusolverDnDestroy(handle);
         check(status, "RI-RS cuSOLVER parameters");
@@ -54,7 +54,7 @@ class LocalSolver
     LocalSolver& operator=(const LocalSolver&) = delete;
     ~LocalSolver()
     {
-#if CUDART_VERSION >= 11050
+#if CUDART_VERSION >= 11000
         cusolverDnDestroyParams(params);
 #endif
         cusolverDnDestroy(handle);
@@ -64,7 +64,7 @@ class LocalSolver
     void factor(cublasFillMode_t triangle, int n, double* a, const char* diagnostic)
     {
         int* status = reinterpret_cast<int*>(info.data);
-#if CUDART_VERSION >= 11050
+#if CUDART_VERSION >= 11010
         size_t device_bytes = 0;
         size_t host_bytes = 0;
         check(cusolverDnXpotrf_bufferSize(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F,
@@ -72,6 +72,13 @@ class LocalSolver
         allocate(device_bytes, host_bytes);
         verify(cusolverDnXpotrf(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F,
                                 work.data, device_bytes, host.data(), host_bytes, status), diagnostic);
+#elif CUDART_VERSION >= 11000
+        size_t bytes = 0;
+        check(cusolverDnPotrf_bufferSize(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F, &bytes),
+              "RI-RS POTRF workspace");
+        allocate(bytes, 0);
+        verify(cusolverDnPotrf(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F,
+                               work.data, bytes, status), diagnostic);
 #else
         int length = 0;
         check(cusolverDnDpotrf_bufferSize(handle, triangle, n, a, n, &length), "RI-RS POTRF workspace");
@@ -85,9 +92,12 @@ class LocalSolver
     void solve(cublasFillMode_t triangle, int n, int columns, double* a, double* rhs)
     {
         int* status = reinterpret_cast<int*>(info.data);
-#if CUDART_VERSION >= 11050
+#if CUDART_VERSION >= 11010
         verify(cusolverDnXpotrs(handle, params, triangle, n, columns, CUDA_R_64F, a, n,
                                 CUDA_R_64F, rhs, n, status), "RI-RS POTRS");
+#elif CUDART_VERSION >= 11000
+        verify(cusolverDnPotrs(handle, params, triangle, n, columns, CUDA_R_64F, a, n,
+                               CUDA_R_64F, rhs, n, status), "RI-RS POTRS");
 #else
         verify(cusolverDnDpotrs(handle, triangle, n, columns, a, n, rhs, n, status), "RI-RS POTRS");
 #endif
@@ -99,7 +109,7 @@ class LocalSolver
         int* status = reinterpret_cast<int*>(info.data);
         const cublasFillMode_t upper = CUBLAS_FILL_MODE_UPPER;
         const cusolverEigMode_t vectors = CUSOLVER_EIG_MODE_VECTOR;
-#if CUDART_VERSION >= 11050
+#if CUDART_VERSION >= 11010
         size_t device_bytes = 0;
         size_t host_bytes = 0;
         check(cusolverDnXsyevd_bufferSize(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F,
@@ -107,8 +117,15 @@ class LocalSolver
         allocate(device_bytes, host_bytes);
         verify(cusolverDnXsyevd(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F, eigenvalues,
                                 CUDA_R_64F, work.data, device_bytes, host.data(), host_bytes, status), "RI-RS SYEVD");
+#elif CUDART_VERSION >= 11000
+        size_t bytes = 0;
+        check(cusolverDnSyevd_bufferSize(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F,
+                                        eigenvalues, CUDA_R_64F, &bytes), "RI-RS SYEVD workspace");
+        allocate(bytes, 0);
+        verify(cusolverDnSyevd(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F, eigenvalues,
+                               CUDA_R_64F, work.data, bytes, status), "RI-RS SYEVD");
 #else
-        if (size_t(n) * n > INT_MAX / 2) throw std::overflow_error("RI-RS SYEVD requires a newer CUDA toolkit");
+        // Only the queried workspace count is LP64. It is not the matrix area.
         int length = 0;
         check(cusolverDnDsyevd_bufferSize(handle, vectors, upper, n, a, n, eigenvalues, &length), "RI-RS SYEVD workspace");
         if (length < 0) throw std::overflow_error("RI-RS SYEVD invalid workspace");
