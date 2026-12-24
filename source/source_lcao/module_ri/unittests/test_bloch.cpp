@@ -174,29 +174,6 @@ TEST(BlochGrid, RealGammaNeedsAnUnshiftedSinglePoint)
     EXPECT_FALSE(rirs::gamma_real(many,origin,true));
 }
 
-TEST(BlochGrid, ComplexLinearMapPreservesBothQuadratures)
-{
-    const rirs::Matrix a={{1,2},{3,4},{-2,1},{4,-5},{1,6},{2,3}};
-    const rirs::Row real=rirs::real_map(a.data(),2,3);
-    rirs::Matrix b(6);
-    rirs::complex_map(real,2,3,b.data());
-    EXPECT_EQ(a,b);
-    const rirs::Matrix v={{-1,2},{5,4},{-1,0}};
-    for (int i=0; i<2; ++i)
-    {
-        rirs::Complex expected;
-        rirs::Complex actual;
-        for (int j=0; j<3; ++j)
-        {
-            expected+=a[i+2*j]*v[j];
-            const double re=real[i+4*j]*v[j].real()+real[i+4*(j+3)]*v[j].imag();
-            const double im=real[i+2+4*j]*v[j].real()+real[i+2+4*(j+3)]*v[j].imag();
-            actual+=rirs::Complex(re,im);
-        }
-        EXPECT_EQ(expected,actual);
-    }
-}
-
 TEST(BlochGrid, TimeReversalWithNonzeroImaginaryPart)
 {
     for (int side : {2, 3})

@@ -135,3 +135,103 @@ TEST(TransferSites, ComplexProjectionAndAdjointWithDisplacement)
     }
     for (int j=0; j<18; ++j) EXPECT_NEAR(gradient[j],derivative[j],1.e-13);
 }
+
+namespace
+{
+// Independent scalar contraction with one sample row, one grid point
+// and three translations. The first three entries are XD, then phi, psi, w.
+double quadrature_energy(const rirs::Mesh& mesh, rirs::Row input, int index, double displacement)
+{
+    input[index] += displacement;
+    rirs::Complex pair;
+    rirs::Complex auxiliary;
+    for (int l = 0; l < mesh.count; ++l)
+    {
+        double overlap = 0.;
+        for (int j = 0; j < mesh.count; ++j)
+        {
+            const int r = mesh.difference(mesh.cells[j], mesh.cells[l]);
+            overlap += input[r] * input[3 + j];
+        }
+        const rirs::Complex phase = mesh.phases[mesh.count + l];
+        pair += std::conj(phase) * overlap * overlap;
+        auxiliary += phase * input[6 + l];
+    }
+    const rirs::Complex adjoint(.71, -.16);
+    return 2. * (2. / 3.) * input[9] * std::real(std::conj(adjoint) * pair * auxiliary);
+}
+}
+
+TEST(TransferSites, CombinedIonicAndDensityResponse)
+{
+    int rank;
+    int ranks;
+    BlacsConnector::pinfo(rank, ranks);
+    int devices = 0;
+    ASSERT_EQ(cudaGetDeviceCount(&devices), cudaSuccess);
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    ASSERT_EQ(cudaSetDevice(device), cudaSuccess);
+    rirs::QuadratureLibrary lib;
+    lib.open(std::getenv("RIRS_LIB"));
+    rirs::IntegrateTransfer integrate =
+        reinterpret_cast<rirs::IntegrateTransfer>(dlsym(lib.lib.get(), "transfer_batch"));
+    ASSERT_NE(integrate, nullptr);
+    const rirs::Point origin;
+    const rirs::Mesh mesh({3, 1, 1}, origin);
+    rirs::Row table;
+    for (int j = 0; j < 3; ++j)
+    {
+        const rirs::Complex phase = mesh.phases[3 + j];
+        table.insert(table.end(), {phase.real(), phase.imag(), 1., 0.});
+        for (const rirs::CellIndex& l : mesh.cells) table.push_back(mesh.difference(mesh.cells[j], l));
+    }
+    for (int j = 0; j < 3; ++j)
+    {
+        const rirs::Complex phase = mesh.phases[3 + j];
+        table.insert(table.end(), {phase.real(), phase.imag()});
+    }
+    const rirs::Row input = {.42, -.73, .31, .68, -.27, -.19, .35, .26, -.17, .61};
+    rirs::Buffer translations;
+    rirs::Buffer density;
+    rirs::Buffer phi;
+    rirs::Buffer psi;
+    rirs::Buffer points;
+    rirs::Buffer dual;
+    rirs::Buffer response;
+    rirs::Buffer bars;
+    rirs::Buffer scratch;
+    rirs::Buffer packed;
+    translations.load(table);
+    density.load({input[0], input[1], input[2]});
+    phi.load({input[3], input[4], input[5]});
+    psi.load({input[6], input[7], input[8]});
+    points.load({0., 0., 0., input[9]});
+    dual.load({.71, -.16});
+    response.load({0., 0., 0.});
+    bars.reserve(1);
+    scratch.reserve(11);
+    packed.reserve(3);
+    const rirs::TransferBatch batch = {3, 3, 1, 1, 1, 2, 2. / 3., translations.data,
+                                       density.data, dual.data, response.data, scratch.data};
+    integrate(batch, lib.handle, 1, 1, 0, 3, points.data, nullptr, nullptr, phi.data, psi.data,
+              bars.data, nullptr, 3, packed.data, true, true);
+    rirs::Row gradient(10);
+    rirs::distributed::download(gradient.data(), response.data, 3);
+    rirs::distributed::download(gradient.data() + 3, scratch.data + 8, 3);
+    rirs::distributed::download(gradient.data() + 6, psi.data, 3);
+    rirs::distributed::download(gradient.data() + 9, bars.data, 1);
+    for (int j = 0; j < 3; ++j) gradient[j] *= 4.;
+    const double h = .001;
+    const double half = -h;
+    const double lower = -2. * h;
+    const double upper = 2. * h;
+    for (int j = 0; j < 10; ++j)
+    {
+        const double derivative = (quadrature_energy(mesh, input, j, lower)
+                                   - 8. * quadrature_energy(mesh, input, j, half)
+                                   + 8. * quadrature_energy(mesh, input, j, h)
+                                   - quadrature_energy(mesh, input, j, upper)) / (12. * h);
+        EXPECT_NEAR(gradient[j], derivative, 1.e-11) << j;
+    }
+}

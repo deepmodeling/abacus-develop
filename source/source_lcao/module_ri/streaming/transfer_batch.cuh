@@ -150,6 +150,9 @@ extern "C" void transfer_batch(const TransferBatch& grid,cublasHandle_t h,int n,
     const double* indices = mapping ? mapping+m : nullptr;
     const double one = 1.;
     const double zero = 0.;
+    // ionic_pairs scales d(phi) by four. Recover the XD multiplier
+    // before the shared sample derivative applies that factor itself.
+    const double density_factor = ionic ? .25 : 1.;
     double* squares = !reverse || ionic ? pair : nullptr;
     double* response = reverse ? projection : nullptr;
     double* local = ionic ? back : nullptr;
@@ -167,9 +170,9 @@ extern "C" void transfer_batch(const TransferBatch& grid,cublasHandle_t h,int n,
                 if (cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,packed,n,&one,dphi,s))
                     throw std::runtime_error("RI-RS transfer AO derivative");
             }
-            else
+            if (grid.response)
             {
-                if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,active,s,&one,o,n,phi,s,&zero,packed,n))
+                if (cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,active,s,&density_factor,o,n,phi,s,&zero,packed,n))
                     throw std::runtime_error("RI-RS transfer AO response");
                 gather_translation<true><<<cols,256>>>(grid,n,active,l,part,indices,packed);
             }

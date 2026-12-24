@@ -60,9 +60,7 @@ struct TransferFit
         std::vector<T>().swap(rows.gram);
         const double backward=barrier(comm);
         const double factor=forces ? weight : 2.*weight;
-        fine.integrate(basis,aux,mesh,g,q,samples.rows,factor,samples.density,&samples.adjoint,rows.rhs,nullptr);
-        if (forces)
-            fine.integrate(basis,aux,mesh,g,q,samples.rows,weight,samples.density,nullptr,rows.rhs,forces);
+        fine.integrate(basis,aux,mesh,g,q,samples.rows,factor,samples.density,&samples.adjoint,rows.rhs,forces);
         fine.release_workspace();
         const double end=barrier(comm);
         if (!rank)
