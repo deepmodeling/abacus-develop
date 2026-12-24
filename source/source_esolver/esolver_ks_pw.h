@@ -37,6 +37,8 @@ class ESolver_KS_PW : public ESolver_KS
 
     virtual void iter_init(UnitCell &ucell, const int istep, const int iter) override;
 
+    mixing_driver::MixingStatus prepare_mixing(UnitCell &ucell, int istep, int iter) override;
+
     virtual void iter_finish(
         UnitCell &ucell,
         const int istep,

@@ -1,51 +1,18 @@
+#include "read_input_test_helpers.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_parameter/read_input.h"
 
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-#include <algorithm>
 #include <cmath>
+#include <exception>
 #include <iomanip>
 #include <limits>
 #include <sstream>
-#include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
 
-// Match the existing serial INPUT target's friend helper definition.
-class TestParameters
-{
-  public:
-    static Input_para &input(Parameter &param) { return param.input; }
-    static System_para &sys(Parameter &param) { return param.sys; }
-};
-
-namespace
-{
-ModuleIO::Input_Item item_named(const ModuleIO::ReadInput& reader, const std::string& name)
-{
-    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& items = reader.get_input_lists();
-    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::const_iterator found = std::find_if(items.begin(), items.end(),
-                                  [&name](const std::pair<std::string, ModuleIO::Input_Item>& entry) {
-                                      return entry.first == name;
-                                  });
-    if (found == items.end())
-    {
-        throw std::runtime_error("Missing INPUT registration: " + name);
-    }
-    return found->second;
-}
-
-void read_value(const ModuleIO::ReadInput& reader, Parameter& parameter,
-                const std::string& name, const std::string& value)
-{
-    ModuleIO::Input_Item item = item_named(reader, name);
-    item.str_values = {value};
-    item.read_value(item, parameter);
-}
-} // namespace
+using ReadInputTest::item_named;
+using ReadInputTest::read_value;
 
 TEST(ReadInputDftu, RegisteredDefaultsAndScalarReader)
 {
@@ -131,4 +98,29 @@ TEST(ReadInputDftu, AlphaWriterPreservesDoubleAfterCopyAndRepeatedUse)
             }
         }
     }
+}
+
+TEST(ReadInputDftu, URampingRestrictions)
+{
+    ModuleIO::ReadInput readinput(0);
+    const ModuleIO::Input_Item ramp = item_named(readinput, "uramping");
+    using ReadInputTest::check_item;
+    Parameter param;
+    Input_para &inp = TestParameters::input(param);
+    inp.basis_type = "lcao";
+    inp.dft_plus_u = 1;
+    inp.scf_thr = 1e-8;
+    inp.mixing_restart = 0.01;
+    inp.mixing_dmr = false;
+    inp.uramping_eV = 0.002;
+    TestParameters::sys(param).uramping = 0.002;
+    check_item(ramp, param);
+    inp.mixing_restart = inp.scf_thr;
+    EXPECT_EXIT(check_item(ramp, param), testing::ExitedWithCode(1), "");
+    inp.mixing_restart = 0.01;
+    inp.yukawa_potential = true;
+    EXPECT_EXIT(check_item(ramp, param), testing::ExitedWithCode(1), "");
+    inp.yukawa_potential = false;
+    inp.dft_plus_u = 2;
+    EXPECT_EXIT(check_item(ramp, param), testing::ExitedWithCode(1), "");
 }

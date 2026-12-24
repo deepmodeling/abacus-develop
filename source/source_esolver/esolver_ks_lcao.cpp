@@ -9,8 +9,8 @@
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/elecstate_tools.h"
-#include "source_estate/module_charge/chg_dmr.h"
 #include "source_estate/module_charge/chg_symm.h"
+#include "source_estate/mixing_driver.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
@@ -381,16 +381,21 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
 }
 
 template <typename TK, typename TR>
+mixing_driver::MixingStatus ESolver_KS_LCAO<TK, TR>::prepare_mixing(
+    UnitCell &ucell, const int istep, const int iter)
+{
+    const int iter_limit = this->scf_iter_limit(istep);
+    return mixing_driver::prepare_mixing_lcao(
+        iter, iter_limit, this->chr, *this->p_chgmix, *this->dmat.dm, *this->inp_);
+}
+
+template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const int iter)
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "iter_init");
 
     // call iter_init() of ESolver_KS
     ESolver_KS::iter_init(ucell, istep, iter);
-
-    const int iter_limit = this->scf_iter_limit(istep);
-    const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
-    module_charge::chgmixing_ks_lcao(iter, iter_limit, this->p_chgmix, *this->dftu_, nnr, *this->inp_);
 
     if (iter == 1)
     {
@@ -473,12 +478,6 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     {
         // Mark the real-space Hamiltonian for recalculation.
         this->p_hamilt->refresh();
-    }
-
-    // save density matrix DMR for mixing
-    if (this->inp_->mixing_restart > 0 && this->inp_->mixing_dmr && this->p_chgmix->mixing_restart_count > 0)
-    {
-        this->dmat.dm->save_dmr();
     }
 }
 
@@ -606,7 +605,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     finish_dftu_lcao<TK>(
         conv_esolver, this->inp_->dft_plus_u, this->dftu_.get(), ucell, dm_vec, this->kv,
-        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, gamma_only_local);
+        this->p_chgmix->get_mixing_beta(), this->inp_->mixing_dftu, hamilt_lcao, this->inp_->nspin, gamma_only_local);
 
     // mohan add 2025-11: push DFT+U energy from Plus_U_Base to ElecState.
     // Covers both dft_plus_u==1 (new method, energy accumulated by DFTU_onsite::contributeHR
@@ -657,28 +656,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         std::cout << " >> NOTICE: Gint grid-integration precision switched from fp32 to fp64" << std::endl;
     }
 
-    // Mix the density matrix after a mixing restart when mixing_dmr is enabled,
-    // except at convergence or the maximum iteration count.
-    if (iter != iter_limit && !conv_esolver)
-    {
-        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
-        {
-            // Extract the contiguous per-spin DMR buffers expected by the
-            // stateless mixing kernel.
-            const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
-            const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
-            std::vector<double *> dmr_out;
-            std::vector<const double *> dmr_in;
-            for (std::size_t is = 0; is < dmr_containers.size(); ++is)
-            {
-                dmr_out.push_back(dmr_containers[is]->get_wrapper());
-                dmr_in.push_back(dmr_save[is].data());
-            }
-            module_charge::mix_dmr(
-                dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
-                this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
-        }
-    }
+    mixing_driver::finish_mixing_lcao(
+        iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
     // control the output related to the finished iteration
     ModuleIO::ctrl_iter_lcao<TK, TR>(

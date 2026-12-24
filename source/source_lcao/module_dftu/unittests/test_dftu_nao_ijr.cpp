@@ -142,6 +142,34 @@ class AccumulateHrIat0Test : public ::testing::Test
     std::unique_ptr<hamilt::HContainer<double>> HR;
 };
 
+// Pure projection overwrites an earlier result without modifying its source DMR.
+TEST_F(AccumulateHrIat0Test, ComputeOccupationOverwritesBufferAndPreservesDmr)
+{
+    const AdjacentAtomInfo adjs = make_adjs();
+    const DFTU_LCAO::NlmTot nlm_tot = make_nlm_tot();
+    double *const begin = HR->get_wrapper();
+    double *const end = begin + HR->get_nnr();
+    std::fill(begin, end, 1.0);
+    std::vector<double> occupation(25, 123.0);
+    for (int repeat = 0; repeat < 2; ++repeat)
+    {
+        DFTU_LCAO::compute_occ_from_dmr(ucell, 0, 2, adjs, *paraV, nlm_tot, *HR, occupation);
+        for (const double value : occupation)
+        {
+            EXPECT_DOUBLE_EQ(value, 16.0);
+        }
+    }
+    DFTU_LCAO::compute_occ_from_dmr(ucell, 0, 1, adjs, *paraV, nlm_tot, *HR, occupation);
+    for (const double value : occupation)
+    {
+        EXPECT_DOUBLE_EQ(value, 8.0);
+    }
+    for (int i = 0; i < HR->get_nnr(); ++i)
+    {
+        EXPECT_DOUBLE_EQ(HR->get_wrapper()[i], 1.0);
+    }
+}
+
 TEST_F(AccumulateHrIat0Test, AccumulatesAllPairs)
 {
     AdjacentAtomInfo adjs = make_adjs();

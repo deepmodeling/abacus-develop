@@ -33,6 +33,23 @@ run_basic_props() {
     echo "etotperatomref $etotperatom" >> $props_result_file
   fi
 
+  # Opt-in solver checks use native output; no iteration count is prescribed.
+  if [ -f scf_converged.ref ]; then
+    awk '/SCF IS / {converged = ($0 ~ /#SCF IS CONVERGED#/)}
+         END {print converged + 0}' "$running_path" > scf_converged.out
+    record_compare_result "$props_result_file" "CompareScfConvergence_pass" scf_converged.ref scf_converged.out 8
+  fi
+  if [ -f uramping.ref ]; then
+    # U-ramping notices are written to stdout (log.txt in Autotest), not
+    # running_scf.log. Keep every stage and every species, as emitted.
+    awk '/U-Ramping! Current U =/ {
+             sub(/^.*Current U = */, "")
+             sub(/ *eV *$/, "")
+             print
+         }' log.txt > uramping.out
+    record_compare_result "$props_result_file" "CompareURamping_pass" uramping.ref uramping.out 6
+  fi
+
   # Opt-in collinear DFT+U check. Use spin sums so a global spin flip
   # does not change the reference. Each row is atom index, l, trace.
   if [ -f onsite_occupations.ref ]; then

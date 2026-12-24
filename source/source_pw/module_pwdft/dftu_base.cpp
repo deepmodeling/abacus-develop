@@ -52,7 +52,7 @@ void Plus_U_Base::init_base(
     this->init_occ_mat = init_occ_mat;
     this->u_target = hubbard_u;
     this->u_current = hubbard_u;
-    if (uramping > 0.01)
+    if (uramping > 0.0)
     {
         std::fill(this->u_current.begin(), this->u_current.end(), 0.0);
     }
@@ -118,7 +118,7 @@ void Plus_U_Base::init_base(
     if (mixing_dftu != 0)
     {
         this->occ_mixer_.reset(new OccMatMixer());
-        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, nspin, pot_index);
+        this->occ_mixer_->init(&cell, &this->l_channel, &this->uterm_mat_index, pot_index);
     }
 
     if (yukawa_potential)
@@ -161,49 +161,6 @@ void Plus_U_Base::init_base(
     }
 
     ModuleBase::Memory::record("Plus_U_Base::occ_mat", sizeof(double) * num_locale);
-}
-
-void Plus_U_Base::uramping_update()
-{
-    // Yukawa calculates U directly every iteration, no need for ramping
-    if (this->yukawa_ != nullptr)
-    {
-        return;
-    }
-    // if uramping < 0.1, use the original U
-    if (this->uramping < 0.01)
-    {
-        return;
-    }
-    // loop to change U
-    for (int i = 0; i < static_cast<int>(this->u_target.size()); i++)
-    {
-        if (this->u_current[i] + this->uramping < this->u_target[i])
-        {
-            this->u_current[i] += this->uramping;
-        }
-        else
-        {
-            this->u_current[i] = this->u_target[i];
-        }
-    }
-}
-
-bool Plus_U_Base::u_converged()
-{
-    // Yukawa calculates U directly every iteration, always considered converged
-    if (this->yukawa_ != nullptr)
-    {
-        return true;
-    }
-    for (int i = 0; i < static_cast<int>(this->u_target.size()); i++)
-    {
-        if (this->u_current[i] != this->u_target[i])
-        {
-            return false;
-        }
-    }
-    return true;
 }
 
 // cal_occ_pw() is implemented as free function DFTU_BASE::cal_occ_pw

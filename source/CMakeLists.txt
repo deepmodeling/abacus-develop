@@ -883,6 +883,19 @@ abacus_apply_build_options(${ABACUS_BIN_NAME})
 # Register integration tests only after the final executable and its path are
 # available. Unit tests are added by source subdirectories through AddTest().
 if(BUILD_TESTING)
+  # Distributed DFT+U regressions use block-cyclic matrices owned by four ranks.
+  if(TARGET MODULE_DFTU_op)
+    add_test(
+      NAME MODULE_DFTU_op_mpi4
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_DFTU_op> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=DFTUTest.FullDcConjugateKDensityAndHamiltonian:DFTUTest.LinearOccupationFeedsHamiltonianAcrossReconstruction
+      WORKING_DIRECTORY $<TARGET_FILE_DIR:MODULE_DFTU_op>)
+    set_tests_properties(
+      MODULE_DFTU_op_mpi4 PROPERTIES PROCESSORS 4 ENVIRONMENT
+                                     "OMP_NUM_THREADS=1")
+  endif()
   add_subdirectory("${ABACUS_TEST_DIR}" "${PROJECT_BINARY_DIR}/tests")
   add_subdirectory("${PROJECT_SOURCE_DIR}/interfaces/Wannier90_interface"
                    "${PROJECT_BINARY_DIR}/interfaces/Wannier90_interface")
