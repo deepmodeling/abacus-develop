@@ -2,6 +2,7 @@
 // assembling its force constants, Born charges and phonon spectrum.
 #include "dfpt_pw_impl.h"
 #include "dfpt_symm.h"
+#include "dfpt_validation.h"
 
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -75,8 +76,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
     // projection INSIDE the SCF map. Wavefunctions keep their GS gauge;
     // their bilinear observables are star-completed before ASR below.
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
-    const double gamma_tol2 = 1.0e-20;
-    const bool gamma = kq_orbits == nullptr && q_frac.norm2() < gamma_tol2;
+    const bool gamma = kq_orbits == nullptr && is_gamma_q(q_frac);
     const bool gamma_symm = gamma && ModuleSymmetry::Symmetry::symm_flag == 1;
     const bool gamma_orbit = gamma_symm && ucell_->symm.nrotk > 1;
     const bool orbit_mode = kq_orbits != nullptr || gamma_orbit;
@@ -341,15 +341,18 @@ void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
         data_.set_dynmat_raw(q_idx, matrix);
     }
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
-    const bool spatial_completion = wired() && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1;
-    if (wired() && q_frac.norm2() < 1.0e-20 && (spatial_completion || gs_time_reversal_reduced_))
+    const bool wired_gamma = wired() && is_gamma_q(q_frac);
+    const bool gamma_symm = wired_gamma && ModuleSymmetry::Symmetry::symm_flag == 1;
+    const bool complete_star = gamma_symm && ucell_->symm.nrotk > 1;
+    const bool complete_tr = wired_gamma && gs_time_reversal_reduced_;
+    if (complete_star || complete_tr)
     {
         // Complete the IBZ bilinears with the same mode action used by
         // the SCF projector, before ASR or LO-TO changes the physical
         // matrix. No arbitrary phases or degenerate-band rotations of
         // different k-point wavefunctions enter this contraction.
         std::vector<ModeOpImage> completion_ops = orbit_ops_;
-        if (!spatial_completion)
+        if (!complete_star)
         {
             // C1/TR-only sampling omits -k even though no spatial
             // projection is needed. The Gamma density and E-field
@@ -431,10 +434,8 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        const double gamma_tol2 = 1.0e-20; // squared fractional q
         const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
-        const bool has_pw_bases = pimpl_->wired();
-        const bool use_finite_q = has_pw_bases && q_frac.norm2() >= gamma_tol2;
+        const bool use_finite_q = pimpl_->wired() && !is_gamma_q(q_frac);
         ResponseResult q_status = ResponseResult::success();
         if (use_finite_q)
         {
@@ -445,8 +446,7 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
             q_status = pimpl_->run_q0_pre(q_idx);
             if (q_status.ok)
             {
-                const QResponsePlan *const no_kq_orbits = nullptr;
-                q_status = pimpl_->run_prepared_q(q_idx, no_kq_orbits);
+                q_status = pimpl_->run_prepared_q(q_idx, nullptr);
             }
         }
         if (!q_status.ok)

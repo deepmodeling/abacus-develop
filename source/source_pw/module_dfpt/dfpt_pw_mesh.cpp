@@ -154,8 +154,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
     const bool k_first = true;
     psi::Psi<std::complex<double>> psi_k_g(nk, nbands, npwk, npw_by_k, k_first);
     psi_k_g.zero_out();
-    const bool zero_init = true;
-    ModuleBase::matrix eig_k_ry(nk, nbands, zero_init);
+    ModuleBase::matrix eig_k_ry(nk, nbands);
     std::vector<std::vector<double>> response_spectra;
     occ_kq_.assign(nk, std::vector<std::vector<std::complex<double>>>());
     eig_kq_.assign(nk, std::vector<double>());
@@ -214,7 +213,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
     gs_psi_ = psi_k_g;
     if (kq_orbits != nullptr)
     {
-        wg_.create(nk, nbands, zero_init);
+        wg_.create(nk, nbands);
         for (int ik = 0; ik < nk; ++ik)
         {
             const double spin_factor = 2.0;
