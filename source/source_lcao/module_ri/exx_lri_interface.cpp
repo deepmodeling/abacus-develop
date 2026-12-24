@@ -108,10 +108,9 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
         Exx_LRI<Tdata>& ex=*this->exx_ptr;
         rirs::check_operator_mixing(this->info_global);
         const bool real=std::is_same<Tdata,double>::value;
-        const double omega=rirs::screening(ex.coulomb_settings);
         const double cutoff=*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end());
         polaron=rirs::prepare_kernel(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,cutoff,
-                                     ex.mpi_comm,*ex.p_kv,omega,input,real,polaron);
+                                     ex.mpi_comm,*ex.p_kv,ex.coulomb_settings,input,real,polaron);
     }
     else polaron.reset();
     if (!polaron)

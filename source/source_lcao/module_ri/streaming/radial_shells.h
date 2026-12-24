@@ -16,16 +16,30 @@
 
 namespace rirs
 {
-// Screened potentials can be nonzero one sample before their zero padding.
-// Taper the Hermite values and slopes together over the last 0.5 bohr.
-inline void smooth_auxiliary(double gap, double& value, double& slope)
+// The shortest separation from an extended source is r - R_source.
+// Keep at least four screening lengths intact, then remove the residual
+// high-k ripple over 0.4/omega. Match the odd Simpson grid of cal_orbs_ccp.
+inline double screened_mesh_ratio(int nr, double dr, double omega)
 {
-    constexpr double width = .5;
+    const double intervals = std::ceil(4.4 / (omega * dr));
+    if (!(intervals > 0.) || intervals > 2147483645. - nr)
+        throw std::invalid_argument("unrepresentable RI-RS screened radial extent");
+    const int total = (nr + static_cast<int>(intervals)) | 1;
+    return (total + .25) / nr;
+}
+
+inline void taper_auxiliary(double gap, double width, double& value, double& slope)
+{
     if (gap >= width) return;
     const double x = 1. - 2. * gap / width;
     const Switch window = smooth_switch(x, Partition::ssf);
     slope = window.value * slope + (2. / width) * window.slope * value;
     value *= window.value;
+}
+
+inline void smooth_auxiliary(double gap, double& value, double& slope)
+{
+    taper_auxiliary(gap, .5, value, slope);
 }
 
 // PySCF pyscf/data/radii.py BRAGG (JCP 41, 3199), H through Lr in angstrom.

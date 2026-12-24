@@ -16,6 +16,15 @@ or `:half` to halve its clipped value. Both keep the full distance
 denominator and its response. Radius lookup for radial scaling, angular
 pruning or nonzero pair adjustment requires labels from H to Lr.
 
+Use `:tail` for screened RI-RS quadrature, for example
+`60x974:0:1e-12:becke2:equal:tail`. Build each screened table from its
+original auxiliary function out to at least R_aux + 4.4 / omega (bohr),
+rounded up to the odd Simpson mesh. Over the final 0.4 / omega apply a
+C3 taper to the value and the corresponding product rule to the slope.
+The image lists and CUDA tables use this same support for Gamma and
+general k. The auxiliary fit, global LRI cutoff and grid defaults are
+unchanged. Do not combine this option with `:smooth`.
+
 Append `:smooth` to taper the screened auxiliary potential over the last
 0.5 bohr of its radial table. A C3 switch multiplies both the value and
 its Hermite slope, including the switch derivative. This removes a steep

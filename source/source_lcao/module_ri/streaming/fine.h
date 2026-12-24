@@ -130,10 +130,11 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                         {
                             double value=f.getPsiuniform()[i];
                             double slope=f.getDpsiuniform()[i];
-                            if (auxiliary && plan.smooth_aux)
+                            if (auxiliary && (plan.smooth_aux || plan.tail))
                             {
                                 const double gap=f.getRcut()-i*f.getDruniform();
-                                smooth_auxiliary(gap,value,slope);
+                                if (plan.tail) taper_auxiliary(gap,g.tail_width,value,slope);
+                                else smooth_auxiliary(gap,value,slope);
                             }
                             tables.insert(tables.end(),{value,slope});
                         }

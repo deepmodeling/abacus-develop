@@ -126,6 +126,7 @@ struct Geometry
     Row ao_radius;
     Row aux_radius;
     double grid_radius=0.;
+    double tail_width=0.;
     double partition_radius=0.;
     int extent[3]={};
     bool rectangular=false;
@@ -151,11 +152,12 @@ struct Geometry
     }
 
     template<class Cell,class CV,class Basis>
-    Geometry(const Cell& cell,CV& cv,const Basis& basis) : Geometry(cell,cv)
+    Geometry(const Cell& cell,CV& cv,const Basis& basis,const Basis& auxiliary,double width)
+        : Geometry(cell,cv)
     {
+        tail_width=width;
         ao_radius=radial_extent(basis);
         for (int t=0; t<cell.ntype; ++t) species.push_back(cell.atoms[t].label);
-        const Basis& auxiliary=cv.raw_basis(true);
         aux_radius=radial_extent(auxiliary);
         grid_radius=*std::max_element(ao_radius.begin(),ao_radius.end());
         const double longest=*std::max_element(aux_radius.begin(),aux_radius.end());

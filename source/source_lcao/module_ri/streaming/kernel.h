@@ -7,6 +7,9 @@
 #endif
 #include "support.h"
 #include "fit_policy.h"
+#include "source_basis/module_ao/orb_atomic_lm.h"
+#include "source_base/sph_bessel_recursive.h"
+#include "source_lcao/module_ri/conv_coulomb_pot_k.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/parallel_device.h"
 #include <functional>
@@ -37,6 +40,38 @@ struct ExchangeHistory;
 struct BlochExchange;
 struct Kernel
 {
+    using Basis = std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>;
+    Basis extended;
+    double tail_width=0.;
+
+    template<class CV>
+    const Basis& screened(const CV& cv) const
+    {
+        return extended.empty() ? cv.raw_basis(true) : extended;
+    }
+
+    // Own the extended tables for both integration passes and the ionic
+    // adjoint. The LRI metric, image bounds and global input stay unchanged.
+    void extend(const Basis& bare, const CoulombParam& settings, double omega)
+    {
+        tail_width=.4/omega;
+        extended.resize(bare.size());
+        for (size_t t=0;t<bare.size();++t)
+        {
+            extended[t].resize(bare[t].size());
+            for (size_t l=0;l<bare[t].size();++l)
+                for (const Numerical_Orbital_Lm& f:bare[t][l])
+                {
+                    const int nr=f.getNr();
+                    const double dr=f.get_rab().back();
+                    const double ratio=screened_mesh_ratio(nr,dr,omega);
+                    extended[t][l].push_back(Conv_Coulomb_Pot_K::cal_orbs_ccp(f,settings,ratio));
+                }
+        }
+        for (ModuleBase::Sph_Bessel_Recursive::D2& table:ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool)
+            table.release_workspace();
+    }
+
     ReferenceGrid reference;
     RadialTable radial;
     std::shared_ptr<BlochExchange> bloch;
@@ -84,7 +119,8 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     if (alpha<=0) throw std::invalid_argument("Invalid RI-RS interpolation density");
     const long long before=writes();
     const double start=barrier(comm);
-    const Geometry g(cell,cv,basis);
+    const Orbitals& auxiliary=k.screened(cv);
+    const Geometry g(cell,cv,basis,auxiliary,k.tail_width);
     const int m=g.ao.back();
     const int n=alpha*m;
     const int p=g.aux.back();
@@ -179,10 +215,10 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         }
     }
     std::vector<Row> points(nat);
-    k.integrate=[&cv,&basis,&k,g,n,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
+    k.integrate=[&auxiliary,&basis,&k,g,n,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
         if (!k.blocked)
         {
-            fine_rhs<false>(basis,cv.raw_basis(true),g,a,n,rank,size,b,&points,back,forces,nullptr,false);
+            fine_rhs<false>(basis,auxiliary,g,a,n,rank,size,b,&points,back,forces,nullptr,false);
             return;
         }
         size_t available=0;
@@ -192,7 +228,7 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         const int batches=sample_batch_count(k.rows.size(),g.ao.back(),g.aux.back(),available);
         sample_in_batches(a,k.rows,b,batches,[&](const Row& input,const std::vector<int>& rows,Row& output) {
             const int local=rows.size();
-            fine_rhs<false>(basis,cv.raw_basis(true),g,input,local,rank,size,output,&points,back,forces,nullptr,true);
+            fine_rhs<false>(basis,auxiliary,g,input,local,rank,size,output,&points,back,forces,nullptr,true);
         });
     };
     const double elapsed=barrier(comm)-start;

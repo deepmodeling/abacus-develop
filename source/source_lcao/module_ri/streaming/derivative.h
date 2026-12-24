@@ -15,7 +15,8 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     const long long before = writes();
     const double tic = barrier(k.comm);
     release_ks_solver();
-    const Geometry g(cell,cv,basis);
+    const Basis& auxiliary=k.screened(cv);
+    const Geometry g(cell,cv,basis,auxiliary,k.tail_width);
     GPU gpu;
     const int n = k.points.size();
     const int alpha = n / g.ao.back();

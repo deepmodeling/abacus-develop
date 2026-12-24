@@ -58,6 +58,7 @@ double screening(const Settings& settings)
 
 struct BlochExchange
 {
+    const Kernel::Basis& screened;
     Mesh mesh;
     Geometry g;
     ImageGrid fine;
@@ -80,8 +81,8 @@ struct BlochExchange
     template<class CV,class Basis,class Input>
     BlochExchange(CV& cv,const UnitCell& lattice,const Basis& basis,int lp,double radius,
                   MPI_Comm comm,const Mesh& mesh_in,double omega,bool real_density,const Input& input,
-                  ReferenceGrid& reference)
-        : mesh(mesh_in), g(lattice,cv,basis), fine(g,mesh,real_density), fit(comm),
+                  ReferenceGrid& reference,const Basis& auxiliary,double tail_width)
+        : screened(auxiliary), mesh(mesh_in), g(lattice,cv,basis,auxiliary,tail_width), fine(g,mesh,real_density), fit(comm),
           cutoff(radius), cell(&lattice)
     {
         keep_integrals=input.cal_force || input.cal_stress;
@@ -171,7 +172,7 @@ struct BlochExchange
         const int m=g.ao.back();
         const int p=g.aux.back();
         const int count=mesh.count;
-        const Basis& aux=cv.raw_basis(true);
+        const Basis& aux=screened;
         const Matrix yk=gpu.product(n,m,m,count,xk,density,false,false,1.);
         const Matrix ak=gpu.product(n,n,m,count,yk,xk,false,true,1.);
         Matrix a=gpu.transform(mesh,ak,true);
@@ -340,22 +341,30 @@ occupied_density(const BlochExchange& ex,const UnitCell& cell,const K_Vectors& k
     for (int j=0; j<3; ++j) full.nmp[j]=ex.mesh.period[j];
     return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,full,matrices,distribution,nspin,false);
 }
-template<class CV,class Basis,class Input>
+template<class CV,class Basis,class Input,class Settings>
 std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& basis,int lp,double cutoff,
-                                      MPI_Comm comm,const K_Vectors& kv,double omega,const Input& input,
+                                      MPI_Comm comm,const K_Vectors& kv,const Settings& settings,const Input& input,
                                       bool real,std::shared_ptr<Kernel>& previous)
 {
     std::shared_ptr<Kernel> kernel=std::make_shared<Kernel>(input.cal_stress,cell);
     if (previous && previous->cell==&cell) kernel->reference=std::move(previous->reference);
     previous.reset();
+    const double omega=screening(settings);
     kernel->radial.omega=omega;
+    if (grid_plan().tail)
+    {
+        const Basis& bare=cv.raw_basis(false);
+        const CoulombParam& terms=settings.begin()->second.second;
+        kernel->extend(bare,terms,omega);
+    }
     if (use_gamma(kv,real))
         prepare(cv,cell,basis,lp,cutoff,comm,*kernel);
     else
     {
         const Mesh mesh=exchange_mesh(kv,input,real);
+        const Basis& auxiliary=kernel->screened(cv);
         kernel->bloch=std::make_shared<BlochExchange>(cv,cell,basis,lp,cutoff,comm,mesh,omega,
-                                                       real,input,kernel->reference);
+                                                       real,input,kernel->reference,auxiliary,kernel->tail_width);
     }
     return kernel;
 }

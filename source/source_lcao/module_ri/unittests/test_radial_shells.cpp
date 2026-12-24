@@ -1,6 +1,40 @@
 #include "source_lcao/module_ri/streaming/radial_shells.h"
 #include <gtest/gtest.h>
 
+TEST(RadialShells, PhysicalErfcTailSurvivesOldMgBoundary)
+{
+    const double omega = .11;
+    const double width = .4 / omega;
+    const double ratio = rirs::screened_mesh_ratio(801, .01, omega);
+    const int nr = static_cast<int>(801 * ratio) | 1;
+    const double end = .01 * (nr - 1);
+    EXPECT_NEAR(end, 48., 1.e-12);
+    const double gap = end - 33.639;
+    double value = -1.094022003795037e-5;
+    double slope = 2.6963546095753777e-6;
+    rirs::taper_auxiliary(gap, width, value, slope);
+    EXPECT_DOUBLE_EQ(value, -1.094022003795037e-5);
+    EXPECT_DOUBLE_EQ(slope, 2.6963546095753777e-6);
+    const double h = 1.e-4;
+    for (const double offset : {width, 2.5, .8, .001, 0., -.01})
+    {
+        double values[3] = {};
+        double analytic = 0.;
+        for (int i = -1; i <= 1; ++i)
+        {
+            const double distance = offset - i * h;
+            double y = 3.e-9 * std::cos(40.2 * distance);
+            double dy = 3.e-9 * 40.2 * std::sin(40.2 * distance);
+            rirs::taper_auxiliary(distance, width, y, dy);
+            values[i + 1] = y;
+            if (!i) analytic = dy;
+        }
+        const double fd = (values[2] - values[0]) / (2 * h);
+        EXPECT_NEAR(fd, analytic, 1.e-10);
+        if (offset <= 0.) EXPECT_EQ(values[1], 0.);
+    }
+}
+
 TEST(RadialShells, ScreenedPotentialHasConsistentValueAndSlopeAtTheLastKnot)
 {
     const double cutoff = 33.64;
