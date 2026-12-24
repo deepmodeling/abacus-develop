@@ -1,0 +1,53 @@
+# RI-RS fine quadrature
+
+Set `RIRS_QUAD` before starting ABACUS. The default is `256x3470:0:0`.
+The first two fields specify radial shells and peak Lebedev order.
+Mapping 0 uses the original cosine mesh, 1 the quadratic mesh. The last
+number is the absolute quadrature-weight threshold. Without a partition
+suffix the original 2.5 bohr difference switch uses three Becke iterations
+at Gamma and two for Bloch samples.
+
+Append at most one radial suffix (`:m4` or `:mk`) to mapping 0 and at most
+one partition suffix (`:ssf`, `:becke2` or `:becke3`). The independent
+`:pruned` suffix retains the existing bands in r/B for peaks 974 and 1202.
+For example, `60x1202:0:1e-12:pruned:m4:ssf` requests all three changes.
+The shifted maps and new partitions require element labels from H to Lr.
+
+## Radial rule
+
+B is the Bragg radius in bohr from the existing PySCF table. These are
+finite-interval variants with element-dependent scales. For shell j from
+0 through n-1, use theta = pi (j + 1/2) / n, t = t_max sin²(theta/2),
+with r(t_max) equal to the maximum orbital cutoff. The differential is
+dr/dt times t_max sin(theta) pi/(2n). The volume element adds r² and the
+Lebedev weights sum to 4 pi.
+
+* [Treutler and Ahlrichs M4](https://doi.org/10.1063/1.469408) uses
+  r = -B (2t)^0.6 log(1-t)/log(2).
+* [Mura and Knowles](https://doi.org/10.1063/1.471749) uses
+  r = -2.5 B log(1-t³).
+
+## Periodic partitions
+
+For image centres i,j separated by D, let mu = (r_i-r_j)/D and
+a = clamp((B_j/B_i - B_i/B_j)/4, -0.5, 0.5). A larger i gets more
+weight at the midpoint. Use nu = mu + a(1-mu²) in the [Becke
+switch](https://doi.org/10.1063/1.454033) or the
+[Stratmann-Scuseria-Frisch switch](https://doi.org/10.1016/0009-2614(96)00600-5)
+of half-width 0.64. The latter also includes the Bragg correction here.
+
+Every owner at the same Cartesian point must see the same competitors.
+Let h_i be one up to 3/4 of the maximum orbital cutoff, tapering with
+the SSF polynomial to zero at the cutoff. Form
+P_i = h_i product_{j != i} (1 - h_j + h_j s_ij) and normalize by the
+sum of P. This removes both the image and its effect on other products
+smoothly as it leaves the sphere.
+
+Direct, translated and Bloch samples use the same host-side partition.
+The GPU contracts with these weights and returns their adjoints.
+The response includes both tapers, normalization and
+d mu = (dr_i - dr_j - mu dD)/D. Integration offsets stay Cartesian.
+Image separations enter the strain derivative before atom indices are
+folded. A periodic image of the same atom can contribute to stress even
+when its force cancels. The weight threshold is a discrete filter, so
+finite differences that cross the threshold can include a small jump.
