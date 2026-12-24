@@ -28,6 +28,8 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     const GridPlan defaults(nullptr);
     EXPECT_EQ(defaults.map, GridPlan::cosine);
     EXPECT_EQ(defaults.partition, Partition::legacy);
+    EXPECT_FALSE(defaults.anchored);
+    EXPECT_TRUE(GridPlan("60x974:anchored:becke2").anchored);
     const GridPlan radial("60x974:0:1e-12:m4");
     EXPECT_EQ(radial.map, GridPlan::m4);
     EXPECT_FALSE(radial.pruned);

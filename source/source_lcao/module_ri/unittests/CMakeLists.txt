@@ -25,6 +25,11 @@ if(ENABLE_LCAO)
 
   if(TARGET rirs_quadrature)
     addtest(
+      TARGET rirs_translations
+      LIBS base parameter device CUDA::cudart
+      SOURCES test_translations.cpp
+      KEEP_FEATURE_DEFINITIONS __CUDA)
+    addtest(
       TARGET rirs_translation_data
       LIBS CUDA::cudart
       SOURCES test_translation_data.cpp

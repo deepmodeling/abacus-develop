@@ -13,6 +13,12 @@ one partition suffix (`:ssf`, `:becke2` or `:becke3`). The independent
 For example, `60x1202:0:1e-12:pruned:m4:ssf` requests all three changes.
 The shifted maps and new partitions require element labels from H to Lr.
 
+For a rigid displacement of a rectangular supercell, append `:anchored`
+to infer the half-cell grid origin from the first atom. Choose a repeating
+site as the first atom. This affects only recognition of translational
+families and their common origin. It preserves the Cartesian positions
+and explicit off-site columns. The default assumes a zero origin.
+
 ## Radial rule
 
 B is the Bragg radius in bohr from the existing PySCF table. These are

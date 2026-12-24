@@ -40,7 +40,7 @@ inline void translation_modes(TranslationGrid& grid)
 // Infer the repeat count from a one-site species, then verify all channels
 // and the complete rectangular translation group before folding any site.
 // Off-site centers and columns are integrated at their actual coordinates.
-inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
+inline bool translation_sites(const Geometry& g,TranslationGrid& grid,bool anchored)
 {
     if (!g.rectangular) return false;
     const int nat=g.type.size();
@@ -71,7 +71,19 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
     const double hx=periods.x/(2*nx);
     const double hy=periods.y/(2*ny);
     const double hz=periods.z/(2*nz);
-    const double roundoff=16*std::numeric_limits<double>::epsilon()*std::max({periods.x,periods.y,periods.z});
+    // A rigid shift moves the origin of every sublattice, including the
+    // Fourier descriptors. Only subtract it for identifying lattice sites.
+    Point origin;
+    if (anchored)
+    {
+        origin.x=std::fmod(centers.front().x,hx);
+        origin.y=std::fmod(centers.front().y,hy);
+        origin.z=std::fmod(centers.front().z,hz);
+    }
+    // Subtracting two wrapped positions can expose one ulp of the 10000
+    // used by check_dtau in each coordinate.
+    const double ulps=anchored ? 20000. : 16.;
+    const double roundoff=ulps*std::numeric_limits<double>::epsilon()*std::max({periods.x,periods.y,periods.z});
     grid.cells=count;
     grid.family.assign(nat,-1);
     grid.cell.assign(nat,-1);
@@ -79,16 +91,20 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
     for(int a=0;a<nat;++a)
     {
         const Point c=centers[a];
-        const int x=std::lround(c.x/hx);
-        const int y=std::lround(c.y/hy);
-        const int z=std::lround(c.z/hz);
+        const Point relative=c-origin;
+        const double ix=relative.x/hx;
+        const double iy=relative.y/hy;
+        const double iz=relative.z/hz;
+        const int x=std::lround(ix);
+        const int y=std::lround(iy);
+        const int z=std::lround(iz);
         const Point site(x*hx,y*hy,z*hz);
         // read_stru.cpp::check_dtau wraps direct coordinates after adding
         // 10000. Recognize that exact representation of a half-cell too.
         const Point wrapped(periods.x*std::fmod(10000.+x/(2.*nx),1.),
                             periods.y*std::fmod(10000.+y/(2.*ny),1.),
                             periods.z*std::fmod(10000.+z/(2.*nz),1.));
-        if(((site-c).norm()>roundoff && (wrapped-c).norm()>roundoff) || x<0 || y<0 || z<0 ||
+        if(((site-relative).norm()>roundoff && (wrapped-relative).norm()>roundoff) || x<0 || y<0 || z<0 ||
            x>=2*nx || y>=2*ny || z>=2*nz)
         {
             for(int j=g.aux[a];j<g.aux[a+1];++j) grid.aux.defects.push_back(j);
@@ -104,7 +120,7 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
             grid.sublattices.emplace_back();
             Sublattice& family=grid.sublattices.back();
             family.type=g.type[a];
-            family.origin={hx*(x%2),hy*(y%2),hz*(z%2)};
+            family.origin={origin.x+hx*(x%2),origin.y+hy*(y%2),origin.z+hz*(z%2)};
             family.sites.resize(count);
             grid.aux.channels+=g.naux(a);
             grid.ao.channels+=g.width(a);

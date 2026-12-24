@@ -22,6 +22,7 @@ struct GridPlan
     int map=0;
     double cut=0.;
     bool pruned=false;
+    bool anchored=false;
     Partition partition=Partition::legacy;
     explicit GridPlan(const char* spec)
     {
@@ -38,6 +39,7 @@ struct GridPlan
             const size_t length=next-start;
             const std::string option=input.substr(start,length);
             if (option==":pruned" && !pruned) pruned=true;
+            else if (option==":anchored" && !anchored) anchored=true;
             else if (option==":m4" && map==cosine) map=m4;
             else if (option==":mk" && map==cosine) map=mk;
             else if (option==":ssf" && partition==Partition::legacy) partition=Partition::ssf;

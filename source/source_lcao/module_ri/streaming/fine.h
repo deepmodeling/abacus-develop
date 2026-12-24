@@ -173,7 +173,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     // The force kernel needs one writable copy of both sample arrays.
     int limit=bloch_samples?std::min(ordinary_limit,std::max(1,33554432/(m+p))):ordinary_limit;
     TranslationGrid folded;
-    const bool translate=row_shard && local && translation_sites(g,folded);
+    const bool translate=row_shard && local && translation_sites(g,folded,plan.anchored);
     std::vector<RadialShells> quadrature;
     for (const std::string& element : g.species)
     {
