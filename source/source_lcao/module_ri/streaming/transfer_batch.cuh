@@ -119,9 +119,20 @@ inline void project_pairs(cublasHandle_t h, int n, int s, int p, int parts, doub
         }
 }
 
-extern "C" void transfer_batch(const TransferBatch& grid,cublasHandle_t h,int n,int s,int count,int m,
-                               double* points,double* images,double* tables,double* phi,double* psi,
-                               double* bars,double* mapping,int active,double* packed,bool reverse,bool ionic)
+// The complementary field and its adjoint use the reduced q panel.
+// Short-range samples still carry image separations for the virial.
+inline void transfer_potential(const TransferPotential& split, cublasHandle_t h, int s, int cols,
+                               const double* points, double* y, std::vector<double>* forces)
+{
+    if (!split.workspace) split.workspace=std::make_shared<SitePotential>();
+    const double3 center=make_double3(split.center[0],split.center[1],split.center[2]);
+    split.workspace->direct.project(h,split.field,s,points,cols,y,split.owner,center,forces,split.atoms);
+}
+
+extern "C" void transfer_batch_v2(const TransferBatch& grid,cublasHandle_t h,int n,int s,int count,int m,
+                                  double* points,double* images,double* tables,double* phi,double* psi,
+                                  double* bars,double* mapping,int active,double* packed,bool reverse,bool ionic,
+                                  const TransferPotential* split)
 {
     if (!n || !s) return;
     const int p = grid.aux;
@@ -138,6 +149,8 @@ extern "C" void transfer_batch(const TransferBatch& grid,cublasHandle_t h,int n,
     double* dphi = back + ns;
     const size_t blocks = (sp+255)/256;
     if (psi) fold_transfer<false><<<blocks,256>>>(grid,sp,psi,y);
+    const int field_columns=dimension(size_t(p)*grid.parts);
+    if (split) transfer_potential(*split,h,s,field_columns,points,y,nullptr);
     if (reverse) project_pairs(h,n,s,p,grid.parts,projection,y,grid.integral,true,false,grid.weight);
     if (!reverse || ionic) sampling_clear(pair,ns*grid.parts);
     if (ionic)
@@ -181,6 +194,7 @@ extern "C" void transfer_batch(const TransferBatch& grid,cublasHandle_t h,int n,
     if (ionic)
     {
         project_pairs(h,n,s,p,grid.parts,pair,y,grid.integral,true,true,grid.weight);
+        if (split) transfer_potential(*split,h,s,field_columns,points,y,split->forces);
         fold_transfer<true><<<blocks,256>>>(grid,sp,psi,y);
         if (count)
         {

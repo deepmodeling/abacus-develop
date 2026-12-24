@@ -175,7 +175,7 @@ TEST(TransferSites, CombinedIonicAndDensityResponse)
     rirs::QuadratureLibrary lib;
     lib.open(std::getenv("RIRS_LIB"));
     rirs::IntegrateTransfer integrate =
-        reinterpret_cast<rirs::IntegrateTransfer>(dlsym(lib.lib.get(), "transfer_batch"));
+        reinterpret_cast<rirs::IntegrateTransfer>(dlsym(lib.lib.get(), "transfer_batch_v2"));
     ASSERT_NE(integrate, nullptr);
     const rirs::Point origin;
     const rirs::Mesh mesh({3, 1, 1}, origin);
@@ -215,7 +215,7 @@ TEST(TransferSites, CombinedIonicAndDensityResponse)
     const rirs::TransferBatch batch = {3, 3, 1, 1, 1, 2, 2. / 3., translations.data,
                                        density.data, dual.data, response.data, scratch.data};
     integrate(batch, lib.handle, 1, 1, 0, 3, points.data, nullptr, nullptr, phi.data, psi.data,
-              bars.data, nullptr, 3, packed.data, true, true);
+              bars.data, nullptr, 3, packed.data, true, true, nullptr);
     rirs::Row gradient(10);
     rirs::distributed::download(gradient.data(), response.data, 3);
     rirs::distributed::download(gradient.data() + 3, scratch.data + 8, 3);
@@ -234,4 +234,90 @@ TEST(TransferSites, CombinedIonicAndDensityResponse)
                                    - quadrature_energy(mesh, input, j, upper)) / (12. * h);
         EXPECT_NEAR(gradient[j], derivative, 1.e-11) << j;
     }
+}
+
+namespace
+{
+// Back-transform a single conjugate wave pair in a three-cell lattice.
+// The integration offset stays Cartesian when stretching the cell.
+double split_energy(double shift, double strain)
+{
+    const double q = 2. * M_PI / 3.;
+    const double scale = 1. + strain;
+    const double wave = q / scale;
+    const double angle = M_PI / 2.;
+    rirs::Complex field;
+    for (int r = 0; r < 3; ++r)
+    {
+        const double x = .28 - shift - scale * (.53 + r);
+        const double sample = 2. * std::cos(wave * x - angle) / (3. * scale);
+        field += std::polar(1., q * r) * sample;
+    }
+    const rirs::Complex dual(.71, -.16);
+    return 4. / 3. * std::real(std::conj(dual) * field);
+}
+}
+
+TEST(TransferSites, ShiftedComplementAndVirial)
+{
+    int rank;
+    int ranks;
+    BlacsConnector::pinfo(rank, ranks);
+    int devices = 0;
+    ASSERT_EQ(cudaGetDeviceCount(&devices), cudaSuccess);
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    ASSERT_EQ(cudaSetDevice(device), cudaSuccess);
+    rirs::QuadratureLibrary lib;
+    lib.open(std::getenv("RIRS_LIB"));
+    rirs::IntegrateTransfer integrate =
+        reinterpret_cast<rirs::IntegrateTransfer>(dlsym(lib.lib.get(), "transfer_batch_v2"));
+    ASSERT_NE(integrate, nullptr);
+    const double q = 2. * M_PI / 3.;
+    const double u = std::sqrt(.75);
+    rirs::PotentialData field;
+    field.channels = 1;
+    field.stride = 7;
+    field.waves = {q, 0., 0., 1., 0., 0., 0.};
+    field.columns = {.53, 0., 0., M_PI / 2., 0., 1., .53, 0., 0., M_PI, 0., 1.};
+    std::shared_ptr<rirs::SitePotential> workspace;
+    const double center[3] = {};
+    rirs::Row forces(15);
+    const rirs::TransferPotential split = {field, workspace, 0, center, &forces, 2};
+    rirs::Buffer translations;
+    rirs::Buffer density;
+    rirs::Buffer phi;
+    rirs::Buffer psi;
+    rirs::Buffer points;
+    rirs::Buffer dual;
+    rirs::Buffer bars;
+    rirs::Buffer scratch;
+    rirs::Buffer packed;
+    translations.load({1., 0., 1., 0., 0., 2., 1., 1., 0., -.5, u, -.5, -u});
+    density.load({1., 0., 0.});
+    phi.load({1.});
+    psi.load({0.});
+    points.load({.28, 0., 0., 1.});
+    dual.load({.71, -.16});
+    bars.reserve(1);
+    scratch.reserve(9);
+    packed.reserve(1);
+    const rirs::TransferBatch batch = {3, 1, 1, 1, 1, 2, 2. / 3., translations.data,
+                                       density.data, dual.data, nullptr, scratch.data};
+    integrate(batch, lib.handle, 1, 1, 0, 1, points.data, nullptr, nullptr, phi.data, psi.data,
+              bars.data, nullptr, 1, packed.data, true, true, &split);
+    double energy;
+    rirs::distributed::download(&energy, bars.data, 1);
+    EXPECT_NEAR(energy, split_energy(0., 0.), 1.e-13);
+    const double h = .0001;
+    const double half = -h;
+    const double lower = -2. * h;
+    const double upper = 2. * h;
+    const double f = (split_energy(upper, 0.) - split_energy(lower, 0.)
+                      - 8. * (split_energy(h, 0.) - split_energy(half, 0.))) / (12. * h);
+    const double virial = (split_energy(0., upper) - split_energy(0., lower)
+                           - 8. * (split_energy(0., h) - split_energy(0., half))) / (12. * h);
+    EXPECT_NEAR(forces[3], f, 1.e-10);
+    EXPECT_NEAR(forces[0], -f, 1.e-10);
+    EXPECT_NEAR(forces[6], virial, 1.e-10);
 }

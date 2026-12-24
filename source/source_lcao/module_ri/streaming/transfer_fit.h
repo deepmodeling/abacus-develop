@@ -32,17 +32,26 @@ struct TransferFit
         const int p=g.aux.back();
         const int multiplicity=mesh.multiplicity(q,paired);
         const double weight=double(multiplicity)/mesh.count;
+        const Point& shift=mesh.transfers[q];
+        const bool strain=forces && forces->size()>size_t(3)*cell.nat;
+        PotentialData field;
+        if (radial.split.gamma)
+        {
+            const Basis& bare=cv.raw_basis(false);
+            const bool complex_transfer=sizeof(T)==sizeof(Complex);
+            build_potential(field,radial.split,g,shift,complex_transfer,radial.sphere.reference,
+                            fine.centers,bare,radial.radial,strain);
+        }
         distributed::TransferRows<T> rows;
         Row scale;
         samples.overlap(q,paired,rows.gram,scale,nullptr);
         const double coarse=barrier(comm);
-        fine.integrate(basis,aux,mesh,g,q,samples.rows,weight,samples.density,nullptr,rows.rhs,nullptr);
+        fine.integrate(basis,aux,mesh,g,q,samples.rows,weight,samples.density,nullptr,rows.rhs,nullptr,field);
         fine.release_workspace();
         const double forward=barrier(comm);
         std::vector<T> metric;
         std::vector<T> adjoint;
         const std::vector<T>* empty=nullptr;
-        const Point& shift=mesh.transfers[q];
         shifted_metric(cv,cell,grid,shift,radial,empty,false,metric);
         const double projected=barrier(comm);
         std::vector<T>* response=forces ? &adjoint : nullptr;
@@ -50,7 +59,6 @@ struct TransferFit
         const double solved=barrier(comm);
         if (forces)
         {
-            const bool strain=forces->size()>size_t(3)*cell.nat;
             const Row grad=shifted_metric(cv,cell,grid,shift,radial,&adjoint,strain,metric);
             for (size_t i=0; i<grad.size(); ++i) (*forces)[i]-=weight*grad[i];
             std::vector<T>().swap(adjoint);
@@ -60,7 +68,7 @@ struct TransferFit
         std::vector<T>().swap(rows.gram);
         const double backward=barrier(comm);
         const double factor=forces ? weight : 2.*weight;
-        fine.integrate(basis,aux,mesh,g,q,samples.rows,factor,samples.density,&samples.adjoint,rows.rhs,forces);
+        fine.integrate(basis,aux,mesh,g,q,samples.rows,factor,samples.density,&samples.adjoint,rows.rhs,forces,field);
         fine.release_workspace();
         const double end=barrier(comm);
         if (!rank)

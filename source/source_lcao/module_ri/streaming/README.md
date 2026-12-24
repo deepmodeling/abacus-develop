@@ -26,7 +26,7 @@ Build `rirs_quadrature` with the executable and set `RIRS_LIB` to its
 `fine.so`. The `fine_batch_v2` entry point takes explicit reverse and ionic
 flags. Rebuild the module when upgrading the executable. No fit-selection
 environment setting is needed. For multi-k calculations the library
-also supplies cuSPARSE sampling and the transfer projection kernels.
+also supplies cuSPARSE sampling and the `transfer_batch_v2` projection kernel.
 
 With `BUILD_TESTING=ON`, `rirs_matrix_extent` and `rirs_process_grid` test
 large counts and grid ownership without device allocations. The
@@ -127,6 +127,14 @@ The reciprocal complement defaults to `Gmax = 10 * gamma` and can be
 overridden with `RIRS_SPLIT_GMAX`. Periodic translation families and
 displaced integration sites reuse folded primitive-cell Fourier panels for
 both energies and analytic forces/stress.
+
+For Bloch transfers the sum over real-space images selects only the
+`G + q` waves in the primitive-cell volume. The long-range contribution
+is added to the folded short-range panel before projecting orbital pairs.
+The reverse pass differentiates the same panel before distributing its
+adjoint to the short-range images. Only q = 0 uses a half sphere and the
+zero-mode strain correction. For complex q, a second set of columns with
+angles shifted by pi/2 supplies the sine samples and their derivatives.
 
 For untruncated bare Coulomb exchange (PBE0 or HF, `omega = 0`), set
 `RIRS_GAMMA > 0` with `exx_singularity_correction massidda`. The Born-von

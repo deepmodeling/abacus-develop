@@ -184,13 +184,13 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                             std::shared_ptr<SitePotential>&);
     std::shared_ptr<SitePotential> site_projection;
     SplitGrid split=nullptr;
-    if (field.stride)
+    if (!bloch_samples && field.stride)
     {
         split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid_v2"));
         if (!split) throw std::runtime_error("RIRS_GAMMA requires a matching rirs_quadrature build");
     }
     const Geometry& primitive=pass ? pass->primitive : g;
-    const bool projected=bloch_samples && !split && !forces;
+    const bool projected=bloch_samples && !field.stride && !forces;
     const bool translate=(projected || !bloch_samples) && local && translation_sites(primitive,folded,plan.anchored);
     if (bloch_samples && translate)
     {
@@ -395,8 +395,10 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             if (bloch_samples)
             {
                 pass->transfer.scratch=o.data;
+                const TransferPotential potential={field,site_projection,a,origin,forces,nat};
+                const TransferPotential* long_range=field.stride ? &potential : nullptr;
                 pass->integrate(pass->transfer,work.handle,n,s,count,m,dq.data,di.data,dt.data,
-                                orbitals.data,auxiliary.data,dr.data,map.data,active,packed.data,reverse,ionic);
+                                orbitals.data,auxiliary.data,dr.data,map.data,active,packed.data,reverse,ionic,long_range);
             }
             else
                 work.batch(work.handle,n,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,

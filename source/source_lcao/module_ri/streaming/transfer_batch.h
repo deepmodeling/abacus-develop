@@ -2,6 +2,8 @@
 #define ABACUS_RIRS_TRANSFER_BATCH_H
 
 #include <cublas_v2.h>
+#include "potential_data.h"
+#include <memory>
 namespace rirs
 {
 // One real-space slab of XD per sample owner. The two real components of
@@ -22,7 +24,18 @@ struct TransferBatch
     double* scratch;
 };
 
+struct TransferPotential
+{
+    const PotentialData& field;
+    std::shared_ptr<SitePotential>& workspace;
+    int owner;
+    const double* center;
+    std::vector<double>* forces;
+    int atoms;
+};
+
 using IntegrateTransfer = void (*)(const TransferBatch&, cublasHandle_t, int, int, int, int, double*,
-                                    double*, double*, double*, double*, double*, double*, int, double*, bool, bool);
+                                    double*, double*, double*, double*, double*, double*, int, double*, bool, bool,
+                                    const TransferPotential*);
 }
 #endif

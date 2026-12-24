@@ -102,7 +102,6 @@ struct BlochExchange
         if (!fit.rank) std::printf("RIRS_BLOCH,omega=%.12g,Gmax=%.12g\n",omega,fit.radial.sphere.radius);
         const distributed::ProcessGrid shape=distributed::fit_layout(fit.rank,fit.size,n,p);
         samples.sample(shape,points,basis,cutoff);
-        fine.prepare_potential(mesh,g,aux,reference.lattice,fit.radial.radial,split,input.cal_stress);
         const double elapsed=barrier(comm)-tic;
         if (!fit.rank)
             std::printf("RIRS_BLOCH,N=%d,k0=%.12g %.12g %.12g,m=%d,n=%d,p=%d,images=%zu,components=%d\n",

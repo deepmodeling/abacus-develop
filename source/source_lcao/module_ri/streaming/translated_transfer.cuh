@@ -142,8 +142,8 @@ extern "C" void translated_transfer(TransferBatch batch,cublasHandle_t h,int n,c
                 const dim3 shape=sampling_grid((size_t(s)+255)/256,p);
                 site_auxiliary<<<shape,256>>>(s,p,parts,defects,op.columns.ptr,op.ideal.ptr,op.displaced.ptr,batch.scratch);
                 op.packed.reserve(size_t(n)*ao);
-                transfer_batch(batch,h,n,s,0,sites.ao,op.points.ptr,nullptr,tables,op.phi.ptr,nullptr,
-                               nullptr,op.map.ptr,ao,op.packed.ptr,reverse,false);
+                transfer_batch_v2(batch,h,n,s,0,sites.ao,op.points.ptr,nullptr,tables,op.phi.ptr,nullptr,
+                                  nullptr,op.map.ptr,ao,op.packed.ptr,reverse,false,nullptr);
             }
         }
     }
