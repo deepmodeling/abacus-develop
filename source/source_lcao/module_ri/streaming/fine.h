@@ -2,9 +2,10 @@
 #define ABACUS_RIRS_FINE_H
 #include <dlfcn.h>
 #include "contract.h"
+#include "transfer_batch.h"
 #include "quadrature_library.h"
 #include "sample.h"
-#include "raw_kernel.h"
+#include "gpu.h"
 #include <map>
 #include <memory>
 #include <type_traits>
@@ -63,7 +64,8 @@ struct Samples
             throw std::runtime_error("cannot query RI-RS sampling memory");
         const size_t bytes=checked_product(elements,sizeof(double));
         blocks.emplace_back();
-        if (bytes<=total/2 && cached<=total/2-bytes && available>bytes+total/3)
+        const size_t cap = std::min(total/4, size_t(1)<<30);
+        if (bytes<=cap && cached<=cap-bytes && available>bytes+total/3)
         {
             blocks.back()=std::make_shared<Batch>();
             cached+=bytes;
@@ -75,7 +77,8 @@ struct Samples
 struct GridPass
 {
     Samples& cache;
-    size_t resident_bytes;
+    TransferBatch& transfer;
+    IntegrateTransfer integrate;
 };
 
 template<bool bloch_samples,class Basis,class Aux>
@@ -84,7 +87,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
               const PotentialData& field)
 {
     Samples* samples_gpu=pass?&pass->cache:nullptr;
-    const size_t resident=pass?pass->resident_bytes:0;
+    const size_t resident=pass ? sizeof(double)*n*pass->transfer.ao*pass->transfer.cells*pass->transfer.components : 0;
     constexpr int iterations=bloch_samples?2:3;
     const long long io_before=writes();
     const double tic=grid_seconds();
@@ -153,7 +156,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     Buffer& o=work.o;
     Buffer& map=work.map;
     Buffer& packed=work.packed;
-    const bool local=std::getenv("RIRS_COMPACT");
+    const bool local=bloch_samples || std::getenv("RIRS_COMPACT");
     const bool profile=bloch_samples && std::getenv("RIRS_PROFILE");
     size_t peak=0;
     long long selected_columns=0;
@@ -162,20 +165,15 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     long long total_aux=0;
     long long selected_images=0;
     long long total_images=0;
-    if (!resident) dx.load(x);
-    if (bloch_samples && !forces)
+    if (!bloch_samples)
     {
-        // Each translation starts at zero and overwrites the host result.
-        const size_t entries=size_t(n)*(reverse?m:p);
-        dr.reserve(entries);
-        if (cudaMemset(dr.data,0,entries*sizeof(double))!=cudaSuccess)
-            throw std::runtime_error("cannot clear the Bloch grid accumulator");
+        dx.load(x);
+        if (!forces) dr.load(rhs);
     }
-    else if (!forces) dr.load(rhs);
     const int nr=plan.nr;
     const int ordinary_limit=n>10000 || (!bloch_samples && p>10000)?4096:16384;
     // The force kernel needs one writable copy of both sample arrays.
-    int limit=bloch_samples?std::min(ordinary_limit,std::max(1,int(33554432/(size_t(m)+p)))):ordinary_limit;
+    int limit=bloch_samples?std::min(ordinary_limit,std::max(1,int(67108864/(size_t(m)+p)))):ordinary_limit;
     TranslationGrid folded;
     using SplitGrid=void(*)(cublasHandle_t,const PotentialData&,int,int,int,double*,double*,double*,double*,
                             double*,double*,int,int,const double*,Row*,int,const TranslationGrid&,
@@ -348,7 +346,13 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     cudaMemcpy(psi.data,saved->psi.data,aux_bytes,cudaMemcpyDeviceToDevice)!=cudaSuccess)
                     throw std::runtime_error("cannot copy cached orbital samples");
             }
-            const size_t scratch=size_t(s)*n*(reverse?2:1);
+            size_t scratch=size_t(s)*n*(reverse?2:1);
+            if (bloch_samples)
+            {
+                const TransferBatch& transfer=pass->transfer;
+                const size_t fields=size_t(n)*(2+2*transfer.parts)+size_t(transfer.aux)*transfer.parts;
+                scratch=size_t(s)*(fields+(forces?active:0));
+            }
             o.reserve(scratch);
             const std::vector<int>& image_atoms=local?batch_atoms:atoms;
             const int image_count=dimension(image_atoms.size());
@@ -377,8 +381,15 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     std::printf("RIRS_MEMORY,%s,%d,%zu,%zu,%zu,%zu\n",phase,rank,samples_gpu->cached,fields,other,used);
                 }
             }
-            work.batch(work.handle,n,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,
-                       o.data,dr.data,map.data,active,packed.data,reverse,ionic);
+            if (bloch_samples)
+            {
+                pass->transfer.scratch=o.data;
+                pass->integrate(pass->transfer,work.handle,n,s,count,m,dq.data,di.data,dt.data,
+                                orbitals.data,auxiliary.data,dr.data,map.data,active,packed.data,reverse,ionic);
+            }
+            else
+                work.batch(work.handle,n,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,
+                           o.data,dr.data,map.data,active,packed.data,reverse,ionic);
             if(forces)
             {
                 if (split)
@@ -451,7 +462,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             integrate(work.handle,n,m,p,dx.data,dr.data,dt.data,folded,reverse);
         }
     }
-    if(!resident && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
+    if(!bloch_samples && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
     if (std::getenv("RIRS_PROFILE"))
         std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,direct,translated);

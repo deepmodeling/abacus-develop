@@ -1,4 +1,4 @@
-#include "source_lcao/module_ri/streaming/distributed_fit.h"
+#include "source_lcao/module_ri/streaming/transfer_solve.h"
 #include <gtest/gtest.h>
 
 namespace
@@ -72,5 +72,89 @@ TEST(TransferFit, ComplexWhiteningAndSolve)
         }
     Parallel_Reduce::reduce_max(maximum);
     EXPECT_LT(maximum, 1.e-12);
+}
+
+double loss(Grid& grid, double t, double* derivative)
+{
+    const int n = 5;
+    const int p = 3;
+    const std::vector<int> owner = grid.sampling_rows(n);
+    const size_t ld = owner.size();
+    TransferRows<Complex> rows;
+    rows.gram.resize(ld * n);
+    rows.rhs.resize(ld * p);
+    rirs::Matrix dg(ld * n);
+    rirs::Matrix db(ld * p);
+    rirs::Row scale(n);
+    for (int k = 0; k < n; ++k) scale[k] = 1. / std::sqrt(2. + k + t);
+    for (size_t i = 0; i < ld; ++i)
+    {
+        const int k = owner[i];
+        for (int j = 0; j < n; ++j)
+        {
+            const size_t pos = i + ld * j;
+            dg[pos] = Complex(.1, .03 * (j - k));
+            rows.gram[pos] = Complex(0., .04 * (j - k)) + t * dg[pos];
+            if (k == j) rows.gram[pos] += 2. + k;
+        }
+        for (int j = 0; j < p; ++j)
+        {
+            const size_t pos = i + ld * j;
+            db[pos] = Complex(.2 * j, .1 * k);
+            rows.rhs[pos] = Complex(1. + .07 * k, .05 * j) + t * db[pos];
+        }
+    }
+    const int nr = local_count(p, grid.ir, grid.nr, grid.block);
+    const int nc = local_count(p, grid.ic, grid.nc, grid.block);
+    rirs::Matrix v(size_t(nr) * nc);
+    rirs::Matrix dv(v.size());
+    for (int j = 0; j < nc; ++j)
+        for (int i = 0; i < nr; ++i)
+        {
+            const int row = grid.global(i, grid.ir, grid.nr);
+            const int col = grid.global(j, grid.ic, grid.nc);
+            const size_t pos = i + size_t(j) * nr;
+            dv[pos] = Complex(.13, .1 * (row - col));
+            v[pos] = t * dv[pos] + Complex(0., .15 * (row - col));
+            if (row == col) v[pos] += 1.5 + col;
+        }
+    rirs::Matrix bar;
+    rirs::Matrix* response = derivative ? &bar : nullptr;
+    const double energy = solve_transfer(grid, n, p, scale, rows, v, response);
+    if (!derivative) return energy;
+    double sum = 0.;
+    for (size_t i = 0; i < dg.size(); ++i) sum += std::real(std::conj(rows.gram[i]) * dg[i]);
+    for (size_t i = 0; i < db.size(); ++i) sum += 2. * std::real(std::conj(rows.rhs[i]) * db[i]);
+    for (size_t i = 0; i < dv.size(); ++i) sum += std::real(std::conj(bar[i]) * dv[i]);
+    for (int row : owner) sum += rows.diagonal[row];
+    Parallel_Reduce::reduce_all(sum);
+    *derivative = sum;
+    return energy;
+}
+
+TEST(TransferFit, ShiftedMetricAndRegularizerResponse)
+{
+    int rank;
+    int size;
+    BlacsConnector::pinfo(rank, size);
+    int devices = 0;
+    check(cudaGetDeviceCount(&devices), "GPU count");
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    check(cudaSetDevice(device), "GPU assignment");
+    const ProcessGrid shape(rank, size, 5, 3);
+    Grid grid(shape);
+    const double h = 1.e-3;
+    const double two = 2. * h;
+    const double minus = -h;
+    const double negative = -two;
+    const double l2 = loss(grid, negative, nullptr);
+    const double l1 = loss(grid, minus, nullptr);
+    const double r1 = loss(grid, h, nullptr);
+    const double r2 = loss(grid, two, nullptr);
+    double analytic;
+    loss(grid, 0., &analytic);
+    const double numerical = (l2 - 8. * l1 + 8. * r1 - r2) / (12. * h);
+    EXPECT_NEAR(numerical, analytic, 2.e-10);
 }
 }

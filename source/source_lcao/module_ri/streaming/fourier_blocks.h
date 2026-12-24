@@ -13,24 +13,21 @@ namespace rirs
 {
 namespace distributed
 {
-inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                          const ProcessGrid& shape, const Row* adjoint)
+template<class T>
+Row project_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
+                          const ProcessGrid& shape, const std::vector<T>* adjoint, std::vector<T>& projected)
 {
     const int p = g.aux.back();
     const int rank = shape.rank;
-    const int size = shape.size;
     const int rows = local_count(p, shape.ir, shape.nr, shape.block);
     const int cols = local_count(p, shape.ic, shape.nc, shape.block);
     const Points& dirs = pack.waves.vectors;
     const int nf = dimension(3*centers.size());
     const int stride = pack.stride();
-    TranslationGrid grid;
-    const bool anchored = grid_plan().anchored;
-    const bool translated = !std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid, anchored) && grid.cells >= size;
     if (adjoint && adjoint->size() != size_t(rows) * cols) throw std::invalid_argument("Fourier adjoint shape");
     // Translated modes reduce across all ranks. Only a direct projection
     // can skip empty tiles without dropping a collective.
-    if (!translated && (!rows || !cols))
+    if (!rows || !cols)
     {
         const size_t entries = adjoint ? size_t(nf) + (pack.strain ? 9 : 0) : 0;
         return Row(entries);
@@ -45,11 +42,6 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     workspace.open(std::getenv("RIRS_LIB"));
     void* library = workspace.lib.get();
     cublasHandle_t h = workspace.handle;
-    if (translated)
-    {
-        FourierModes modes(g, centers, grid, pack.waves.indices, rank, size, describe);
-        return project_modes(g, grid, modes, library, h, shape, stride, adjoint, pack);
-    }
     Buffer rowmap;
     Buffer colmap;
     for (int axis = 0; axis < 2; ++axis)
@@ -68,7 +60,8 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     }
     typedef void (*Block)(cublasHandle_t, int, int, int, int, const double*, const double*,
                           const double*, double*, double*, double*, double*, double*, bool, int);
-    Block run = reinterpret_cast<Block>(dlsym(library, "gamma_block"));
+    const char* symbol = std::is_same<T, double>::value ? "gamma_block" : "transfer_block";
+    Block run = reinterpret_cast<Block>(dlsym(library, symbol));
     if (!run) throw std::runtime_error(dlerror());
     const int chunk = 1024;
     Buffer left;
@@ -80,14 +73,17 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     left.reserve(size_t(2) * chunk * rows);
     right.reserve(size_t(2) * chunk * cols);
     Row result;
+    const size_t elements = size_t(rows) * cols;
+    const size_t words = elements * (sizeof(T) / sizeof(double));
+    metric.reserve(words);
+    T* values = reinterpret_cast<T*>(metric.data);
     if (adjoint)
     {
         back.reserve(size_t(2) * chunk * rows);
-        metric.load(*adjoint);
+        upload(values, adjoint->data(), elements);
         result.resize(size_t(nf) + (pack.strain ? 9 : 0));
         gradient.load(result);
     }
-    else metric.reserve(size_t(rows) * cols);
     Row packet;
     for (size_t first = 0; first < dirs.size(); first += chunk)
     {
@@ -109,10 +105,43 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     if (adjoint) download(result.data(), gradient.data, result.size());
     else
     {
-        result.resize(size_t(rows) * cols);
-        download(result.data(), metric.data, result.size());
+        projected.resize(elements);
+        download(projected.data(), values, elements);
     }
     return result;
+}
+
+inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
+                          const ProcessGrid& shape, const Row* adjoint)
+{
+    const int p = g.aux.back();
+    const int rank = shape.rank;
+    const int size = shape.size;
+    const int rows = local_count(p, shape.ir, shape.nr, shape.block);
+    const int cols = local_count(p, shape.ic, shape.nc, shape.block);
+    const int stride = pack.stride();
+    TranslationGrid grid;
+    const bool anchored = grid_plan().anchored;
+    const bool translated = !std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid, anchored) && grid.cells >= size;
+    if (adjoint && adjoint->size() != size_t(rows) * cols) throw std::invalid_argument("Fourier adjoint shape");
+    if (!translated)
+    {
+        Row metric;
+        Row response = project_blocks(g, centers, pack, shape, adjoint, metric);
+        if (adjoint) return response;
+        return metric;
+    }
+    const std::function<void(Row&,const Point&,int,int)> describe = [&](Row& descriptors, const Point& c, int a, int l) {
+        const int h = pack.initial[g.type[a]] + l;
+        descriptors.insert(descriptors.end(), {c.x, c.y, c.z, M_PI * pack.harmonics[h].l / 2,
+                                               double(h), double(a)});
+    };
+    QuadratureLibrary workspace;
+    workspace.open(std::getenv("RIRS_LIB"));
+    void* library = workspace.lib.get();
+    cublasHandle_t h = workspace.handle;
+    FourierModes modes(g, centers, grid, pack.waves.indices, rank, size, describe);
+    return project_modes(g, grid, modes, library, h, shape, stride, adjoint, pack);
 }
 }
 }

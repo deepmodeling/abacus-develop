@@ -151,6 +151,21 @@ struct Mesh
         return index(id);
     }
 
+    // A pair contributes Re(exp(-i q.R) F_q) twice. A self-inverse
+    // transfer contributes once, including Nyquist planes and corners.
+    int multiplicity(int q, bool paired) const
+    {
+        const int partner = opposite(q);
+        if (!paired || q == partner) return 1;
+        return q < partner ? 2 : 0;
+    }
+
+    Complex inverse_weight(int q, int r, bool paired) const
+    {
+        const double weight = double(multiplicity(q, paired)) / count;
+        return weight * std::conj(phases[size_t(q) * count + r]);
+    }
+
     // Native split_m2D_ktoR expands a double-weight star as (P + P*)/2.
     // Verify coverage separately for every spin before any conversion to real.
     void check_stars(const Points& k,const Row& weights,const std::vector<int>& spins,int nk,int nspin) const

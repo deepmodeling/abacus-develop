@@ -2,9 +2,18 @@ if(USE_CUDA
    AND TARGET CUDA::cublas
    AND TARGET CUDA::cusolver)
   add_library(
-    rirs_quadrature MODULE fine.cu fourier_blocks.cuh ionic.cuh potential.cuh
-                           potential_modes.cuh potential_sites.cuh)
-  target_link_libraries(rirs_quadrature PRIVATE CUDA::cublas)
+    rirs_quadrature MODULE
+    fine.cu
+    fourier_blocks.cuh
+    ionic.cuh
+    potential.cuh
+    potential_modes.cuh
+    potential_sites.cuh
+    transfer_batch.cuh
+    transfer_batch.h
+    bloch_sparse.h
+    bloch_sparse.cuh)
+  target_link_libraries(rirs_quadrature PRIVATE CUDA::cublas CUDA::cusparse)
   set_target_properties(
     rirs_quadrature
     PROPERTIES PREFIX ""

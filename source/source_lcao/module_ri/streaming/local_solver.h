@@ -123,37 +123,6 @@ class LocalSolver
         cuDoubleComplex* b = reinterpret_cast<cuDoubleComplex*>(rhs);
         verify(cusolverDnZpotrs(handle, triangle, n, columns, matrix, n, b, n, status), "RI-RS ZPOTRS");
     }
-
-    // Diagonalize the doubled real representation of a Bloch metric.
-    void diagonalize(int n, double* a, double* eigenvalues)
-    {
-        int* status = reinterpret_cast<int*>(info.data);
-        const cublasFillMode_t upper = CUBLAS_FILL_MODE_UPPER;
-        const cusolverEigMode_t vectors = CUSOLVER_EIG_MODE_VECTOR;
-#if CUDART_VERSION >= 11010
-        size_t device_bytes = 0;
-        size_t host_bytes = 0;
-        check(cusolverDnXsyevd_bufferSize(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F,
-                                         eigenvalues, CUDA_R_64F, &device_bytes, &host_bytes), "RI-RS SYEVD workspace");
-        allocate(device_bytes, host_bytes);
-        verify(cusolverDnXsyevd(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F, eigenvalues,
-                                CUDA_R_64F, work.data, device_bytes, host.data(), host_bytes, status), "RI-RS SYEVD");
-#elif CUDART_VERSION >= 11000
-        size_t bytes = 0;
-        check(cusolverDnSyevd_bufferSize(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F,
-                                        eigenvalues, CUDA_R_64F, &bytes), "RI-RS SYEVD workspace");
-        allocate(bytes, 0);
-        verify(cusolverDnSyevd(handle, params, vectors, upper, n, CUDA_R_64F, a, n, CUDA_R_64F, eigenvalues,
-                               CUDA_R_64F, work.data, bytes, status), "RI-RS SYEVD");
-#else
-        // Only the queried workspace count is LP64. It is not the matrix area.
-        int length = 0;
-        check(cusolverDnDsyevd_bufferSize(handle, vectors, upper, n, a, n, eigenvalues, &length), "RI-RS SYEVD workspace");
-        if (length < 0) throw std::overflow_error("RI-RS SYEVD invalid workspace");
-        work.reserve(length);
-        verify(cusolverDnDsyevd(handle, vectors, upper, n, a, n, eigenvalues, work.data, length, status), "RI-RS SYEVD");
-#endif
-    }
 };
-} // namespace rirs
+}
 #endif

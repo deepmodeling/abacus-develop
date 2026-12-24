@@ -196,3 +196,38 @@ TEST(BlochGrid, ComplexLinearMapPreservesBothQuadratures)
         EXPECT_EQ(expected,actual);
     }
 }
+
+TEST(BlochGrid, TimeReversalWithNonzeroImaginaryPart)
+{
+    for (int side : {2, 3})
+    {
+        const rirs::CellIndex period = {side, side, side};
+        const rirs::Point origin;
+        const rirs::Mesh mesh(period, origin);
+        rirs::Row real(mesh.count);
+        rirs::Matrix spectrum(mesh.count);
+        for (int r = 0; r < mesh.count; ++r) real[r] = std::sin(0.375 * r) + 0.1 * r;
+        int representatives = 0;
+        int total = 0;
+        for (int q = 0; q < mesh.count; ++q)
+        {
+            const int weight = mesh.multiplicity(q, true);
+            if (weight) ++representatives;
+            total += weight;
+            if (mesh.opposite(q) == q) EXPECT_EQ(weight, 1);
+            for (int r = 0; r < mesh.count; ++r)
+                spectrum[q] += real[r] * mesh.phases[q * mesh.count + r];
+        }
+        EXPECT_EQ(total, mesh.count);
+        const int expected = side == 2 ? 8 : 14;
+        EXPECT_EQ(representatives, expected);
+        for (bool paired : {true, false})
+            for (int r = 0; r < mesh.count; ++r)
+            {
+                double reconstructed = 0.;
+                for (int q = 0; q < mesh.count; ++q)
+                    reconstructed += std::real(mesh.inverse_weight(q, r, paired) * spectrum[q]);
+                EXPECT_NEAR(reconstructed, real[r], 2.e-14);
+            }
+    }
+}

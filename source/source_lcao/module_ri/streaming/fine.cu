@@ -496,3 +496,5 @@ extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int 
        cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,p,s,&one,o,n,psi,s,&one,rhs,n))
         throw std::runtime_error("fine RHS contraction");
 }
+#include "transfer_batch.cuh"
+#include "bloch_sparse.cuh"
