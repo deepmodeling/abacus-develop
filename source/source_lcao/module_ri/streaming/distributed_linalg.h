@@ -140,7 +140,7 @@ inline void load_whitening(Matrix& t, const Row& packed)
 {
     if (packed.size() != upper_elements(t)) throw std::invalid_argument("whitening shape");
     if (!t.elements) return;
-    const int block = std::min(t.grid.block, t.cols);
+    const int block = t.grid.panel_width(t.cols);
     Row buffer(size_t(t.rows) * block);
     size_t pos = 0;
     for (int first = 0; first < t.cols;)
@@ -167,7 +167,7 @@ inline void whiten(Matrix& v, Row& local)
     factor(v, "V is not positive definite");
     const double alpha = 1.;
     const int block = v.grid.block;
-    const int stripe = v.grid.stripe(v.n);
+    const int stripe = mp_available ? v.grid.stripe(v.n) : std::min(2048, v.n);
     Workspace w;
     size_t available;
     size_t total;
@@ -200,7 +200,8 @@ inline void whiten(Matrix& v, Row& local)
     Matrix t(v.grid, v.m, width);
     local.resize(upper_elements(v));
     size_t pos = 0;
-    Row buffer(size_t(v.rows) * block);
+    const int panel = v.grid.panel_width(width);
+    Row buffer(size_t(v.rows) * panel);
     std::printf("V_CHOLESKY,%d,%zu,%zu,%zu,%d,%d,%zu\n",
                 v.m, v.elements, w.wd, w.wh, v.grid.rank, width, available);
     for (int first = 0; first < v.n;)
@@ -209,7 +210,7 @@ inline void whiten(Matrix& v, Row& local)
         const int cols = local_count(count, v.grid.ic, v.grid.nc, block);
         for (int offset = 0; t.rows && offset < cols;)
         {
-            const int length = std::min(block, cols - offset);
+            const int length = std::min(panel, cols - offset);
             std::fill_n(buffer.data(), size_t(length) * t.rows, 0.);
             for (int j = 0; j < length; ++j)
             {
@@ -242,7 +243,7 @@ inline void whiten(Matrix& v, Row& local)
 #endif
         for (int offset = 0; t.rows && offset < cols;)
         {
-            const int length = std::min(block, cols - offset);
+            const int length = std::min(panel, cols - offset);
             download(buffer.data(), t.ptr() + size_t(offset) * t.rows, size_t(length) * t.rows);
             for (int j = 0; j < length; ++j)
             {

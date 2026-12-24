@@ -38,6 +38,12 @@ struct ProcessGrid
         sample_block = std::min(128, 1 + (samples - 1) / size);
     }
 
+    // Staging must stay bounded even when a local solver owns one dense tile.
+    int panel_width(int columns) const
+    {
+        return std::min({512, block, columns});
+    }
+
     // A panel that restarts column ownership must span complete process-column cycles.
     int stripe(int columns) const
     {
@@ -49,7 +55,7 @@ struct ProcessGrid
     // Bound the LP64 redistributor by global area, even within an individual tile.
     int transfer_width(int rows, int columns, int first) const
     {
-        const int limit = std::min(stripe(columns), INT_MAX / rows);
+        const int limit = std::min({2048, stripe(columns), INT_MAX / rows});
         const int aligned = limit / block * block;
         const int width = aligned ? aligned : std::min(limit, block - first % block);
         return std::min(width, columns - first);

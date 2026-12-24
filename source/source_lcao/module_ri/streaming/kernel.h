@@ -44,7 +44,7 @@ struct Kernel
     distributed::ProcessGrid grid() const
     {
         const int n=dimension(points.size());
-        return distributed::ProcessGrid(rank,ranks,n,metric_width);
+        return distributed::fit_layout(rank,ranks,n,metric_width);
     }
     std::vector<int> rows;
     Kernel(bool strain_in,const UnitCell& lattice) : strain(strain_in), cell(&lattice) {}
@@ -88,7 +88,7 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     const int m=g.ao.back();
     const int n=dimension(size_t(alpha)*m);
     const int p=g.aux.back();
-    const distributed::ProcessGrid shape(rank,size,n,p);
+    const distributed::ProcessGrid shape=distributed::fit_layout(rank,size,n,p);
     size_t available=0;
     size_t total=0;
     if (cudaMemGetInfo(&available,&total)!=cudaSuccess)

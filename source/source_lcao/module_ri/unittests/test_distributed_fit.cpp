@@ -82,8 +82,15 @@ void check_whitening(Grid& grid, int n)
 
 void verify(int rank, int size, int m, int p, bool mp)
 {
-    const ProcessGrid shape(rank, size, m, p);
+    const ProcessGrid shape = fit_layout(rank, size, m, p);
     Grid grid(shape, mp);
+    if (!mp_available && size > 1)
+    {
+        EXPECT_EQ(grid.blas != nullptr, rank == 0);
+        EXPECT_EQ(grid.solver != nullptr, rank == 0);
+        EXPECT_GE(grid.block, m);
+        EXPECT_GE(grid.block, p);
+    }
     const int repeats = 1;
     const int n = repeats * m;
     check_whitening(grid, p);
@@ -217,7 +224,7 @@ TEST(DistributedFit, WhiteningAndAdjointWithPartialPanels)
     ASSERT_GT(devices, 0);
     const int device = rank % devices;
     check(cudaSetDevice(device), "GPU assignment");
-    const bool mp = size > 1;
+    const bool mp = mp_available && size > 1;
     verify(rank, size, 67, 53, mp);
     verify(rank, size, 2059, 2051, mp);
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)

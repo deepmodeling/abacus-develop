@@ -18,6 +18,21 @@ namespace rirs
 {
 namespace distributed
 {
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
+constexpr bool mp_available = true;
+#else
+constexpr bool mp_available = false;
+#endif
+
+// Keep all sample owners. Without Mp, one BLACS tile places the dense
+// operators on rank zero and GEMR2D redistributes their inputs and outputs.
+inline ProcessGrid fit_layout(int rank, int size, int samples, int auxiliary)
+{
+    ProcessGrid shape(rank, size, samples, auxiliary);
+    if (!mp_available && size > 1) shape.block = std::max(samples, auxiliary);
+    return shape;
+}
+
 // Use ScaLAPACK's exact local shape, including the last partial tile.
 inline int local_count(int n, int rank, int ranks, int block)
 {
@@ -60,50 +75,47 @@ struct Grid : ProcessGrid
     CublasMpResources handles;
 #endif
 
-    explicit Grid(const ProcessGrid& shape) : Grid(shape, shape.size > 1) {}
+    explicit Grid(const ProcessGrid& shape) : Grid(shape, mp_available && shape.size > 1) {}
 
     Grid(const ProcessGrid& shape, bool use_mp) : ProcessGrid(shape)
     {
-        if (!use_mp && size == 1)
+        if (!use_mp && !rank)
         {
             check(cublasCreate(&blas), "local cuBLAS");
             solver.reset(new LocalSolver);
-            return;
+            if (size == 1) return;
         }
-#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
         int world_rank;
         int world_size;
         BlacsConnector::pinfo(world_rank, world_size);
         if (rank != world_rank || size != world_size)
-            throw std::invalid_argument("RI-RS Mp requires the ABACUS world communicator");
+            throw std::invalid_argument("RI-RS redistribution requires the ABACUS world communicator");
         char order[] = "R";
         BlacsConnector::get(-1, 0, cyclic);
         BlacsConnector::get(-1, 0, slabs);
         Cblacs_gridinit(&cyclic, order, nr, nc);
         Cblacs_gridinit(&slabs, order, size, 1);
+        if (!use_mp) return;
+#if defined(__CUBLASMP) && defined(__CUSOLVERMP)
         int device;
         check(cudaGetDevice(&device), "current CUDA device");
         int desc[9] = {1, cyclic, block, block, block, block, 0, 0, block};
         std::ostringstream log;
         init_cublasmp_resources(handles, device, desc, log);
 #else
-        throw std::invalid_argument("Multi-rank Gamma RI-RS requires ENABLE_CUBLASMP and ENABLE_CUSOLVERMP");
+        throw std::invalid_argument("RI-RS Mp backend was explicitly requested but is unavailable");
 #endif
     }
     Grid(const Grid&) = delete;
     Grid& operator=(const Grid&) = delete;
     ~Grid()
     {
-        if (blas)
-        {
-            cublasDestroy(blas);
-            return;
-        }
+        if (blas) cublasDestroy(blas);
 #if defined(__CUBLASMP) && defined(__CUSOLVERMP)
         finalize_cublasmp_resources(handles);
-        Cblacs_gridexit(slabs);
-        Cblacs_gridexit(cyclic);
 #endif
+        if (slabs >= 0) Cblacs_gridexit(slabs);
+        if (cyclic >= 0) Cblacs_gridexit(cyclic);
     }
 
     void sync() const
@@ -235,7 +247,7 @@ struct Matrix
     void transform(F operation) const
     {
         if (!elements) return;
-        const int block = std::min(grid.block, cols);
+        const int block = grid.panel_width(cols);
         Row panel(size_t(rows) * block);
         for (int j = 0; j < cols;)
         {

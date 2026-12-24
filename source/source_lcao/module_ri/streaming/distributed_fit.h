@@ -32,7 +32,7 @@ inline Row diagonals(const Matrix& layout, const Row& gram)
 inline void square_gram(Matrix& a, const Row& gram, const Row* scale)
 {
     if (!a.elements) return;
-    const int block = std::min(a.grid.block, a.cols);
+    const int block = a.grid.panel_width(a.cols);
     Row panel(size_t(a.rows) * block);
     for (int first = 0; first < a.cols;)
     {
@@ -118,7 +118,7 @@ inline void metric_response(const Row& kernel, Matrix& zth, Buffer& response)
 }
 
 // On entry Y and XD have unique grid-row owners. On exit XD is followed
-// by the matching rows of B T^T. No process ever owns a full G, Y or V.
+// by the matching rows of B T^T. BLACS determines ownership of G, Y and V.
 inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
                   Row& xd, Row& y, Row* u, Buffer* dv)
 {
