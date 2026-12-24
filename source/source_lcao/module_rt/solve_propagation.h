@@ -9,32 +9,17 @@ namespace module_rt
 {
 #ifdef __MPI
 /**
-*  @brief solve propagation equation A@c(t+dt) = B@c(t)
-*
-* @param[in] matrix_layout block-cyclic layout of the H/S matrices
-* @param[in] wfc_layout block-cyclic layout of the wavefunction
-* @param[in] nband number of bands
-* @param[in] nlocal number of orbitals
-* @param[in] dt time interval
-* @param[in] Stmp overlap matrix S(t+dt/2)
-* @param[in] Htmp H(t+dt/2)
-* @param[in] psi_k_laststep psi of last step
-* @param[out] psi_k psi of this step
-*/
-void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
-                        const Parallel_Blkcyclic& wfc_layout,
-                        const int nband,
-                        const int nlocal,
-                        const double dt,
-                        const std::complex<double>* Stmp,
-                        const std::complex<double>* Htmp,
-                        const std::complex<double>* psi_k_laststep,
-                        std::complex<double>* psi_k);
-
-/**
- * @brief solve propagation equation A@c(t+dt) = B@c(t) with moving spatial gauge P_k
- *
- * @param[in] P_k moving spatial gauge matrix
+ * @brief Advance the wave functions by a direct Crank-Nicolson solve.
+ * @param[in] matrix_layout Block-cyclic layout of the Hamiltonian and overlap.
+ * @param[in] wfc_layout Block-cyclic layout of the wave functions.
+ * @param[in] nband Number of bands.
+ * @param[in] nlocal Number of orbitals.
+ * @param[in] dt Time step in fs.
+ * @param[in] Stmp Midpoint overlap.
+ * @param[in] Htmp Midpoint Hamiltonian in Ry.
+ * @param[in] P_k Moving-basis correction in Ry, or nullptr to use Htmp alone.
+ * @param[in] psi_k_laststep Previous wave functions.
+ * @param[out] psi_k Updated wave functions.
  */
 void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                        const Parallel_Blkcyclic& wfc_layout,
@@ -49,4 +34,4 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
 #endif
 } // namespace module_rt
 
-#endif // TD_SOLVE_H
+#endif // TD_SOLVE_PROPAGATION_H

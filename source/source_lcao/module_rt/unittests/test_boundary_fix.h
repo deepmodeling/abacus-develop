@@ -1,5 +1,5 @@
-#ifndef ABACUS_RT_BOUNDARY_TEST_H
-#define ABACUS_RT_BOUNDARY_TEST_H
+#ifndef ABACUS_RT_TEST_BOUNDARY_FIX_H
+#define ABACUS_RT_TEST_BOUNDARY_FIX_H
 
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/constants.h"
@@ -147,7 +147,21 @@ class BoundaryTest : public testing::TestWithParam<bool>
 
     void expect_correction(const Vector &saved_A)
     {
-        const int matrix_size = matrix_layout().para_2d().size();
+        const Vector zero_field;
+        const Vector saved_E(0.023, -0.04, 0.012);
+        const int count = 4 * matrix_layout().para_2d().size();
+        const Complex *initial = h.data<Complex>();
+        const std::vector<Complex> original(initial, initial + count);
+        ASSERT_NO_FATAL_FAILURE(expect_correction(saved_A, zero_field));
+        std::copy(original.begin(), original.end(), h.data<Complex>());
+        // Includes Gamma with saved_A=0, where the phase is unity but its derivative is not.
+        ASSERT_NO_FATAL_FAILURE(expect_correction(saved_A, saved_E));
+    }
+
+    void expect_correction(const Vector &saved_A, const Vector &saved_E)
+    {
+        const Parallel_Blkcyclic &layout = matrix_layout().para_2d();
+        const int matrix_size = layout.size();
         const int rows = orbitals.para_2d().nrloc();
         const int psi_size = rows * orbitals.ncol_bands;
         const Complex *initial_h = h.data<Complex>();
@@ -171,6 +185,7 @@ class BoundaryTest : public testing::TestWithParam<bool>
             cell,
             points,
             saved_A,
+            saved_E,
             basis,
             orbitals.para_2d(),
             h,
@@ -184,8 +199,15 @@ class BoundaryTest : public testing::TestWithParam<bool>
                 const int offset = k * matrix_size + element;
                 const bool corrected = !GetParam() || domain.rank() == 0;
                 const Complex target = corrected ? expected[offset] : before[offset];
-                const double h_error = std::abs(h.data<Complex>()[offset] - target);
-                const double s_error = std::abs(s.data<Complex>()[offset] - 0.1 * target);
+                const int column = layout.icglb(element / layout.nrloc());
+                const ModuleBase::Vector3<int> &shift = types[0].boundary_shift[column];
+                const Vector direct(shift.x, shift.y, shift.z);
+                const Vector translation = direct * cell.latvec * cell.lat0;
+                const double energy_shift = corrected ? 2.0 * (saved_E * translation) : 0.0;
+                const Complex target_s = 0.1 * target;
+                const Complex target_h = target + energy_shift * target_s;
+                const double h_error = std::abs(h.data<Complex>()[offset] - target_h);
+                const double s_error = std::abs(s.data<Complex>()[offset] - target_s);
                 EXPECT_LT(h_error, 1.0e-12);
                 EXPECT_LT(s_error, 1.0e-12);
             }

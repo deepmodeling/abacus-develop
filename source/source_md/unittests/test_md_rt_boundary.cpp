@@ -1,6 +1,6 @@
 #include "source_cell/dom_decomp.h"
 #include "source_lcao/module_rt/td_folding.h"
-#include "source_lcao/module_rt/test/boundary_test.h"
+#include "source_lcao/module_rt/unittests/test_boundary_fix.h"
 #include "source_md/md_base.h"
 
 namespace
@@ -42,7 +42,7 @@ class MdRtBoundaryTest : public rt_test::BoundaryTest
             }
         }
         real_space.allocate(nullptr, true);
-        std::map<ModuleBase::Vector3<int>, Complex> phases;
+        module_rt::HybridPhaseMap phases;
         for (int index = 0; index < real_space.size_atom_pairs(); ++index)
         {
             hamilt::AtomPair<Complex> &pair = real_space.get_atom_pair(index);
@@ -58,7 +58,7 @@ class MdRtBoundaryTest : public rt_test::BoundaryTest
         }
         std::vector<Complex> folded(orbitals.para_2d().size(), Complex(0.0, 0.0));
         const int rows = orbitals.para_2d().nrloc();
-        module_rt::folding_HR_td(real_space, folded.data(), kpoint, vector_potential, phases, rows, 1);
+        module_rt::folding_HR_td(real_space, folded.data(), kpoint, phases, rows, 1);
         return folded;
     }
 
@@ -199,9 +199,9 @@ TEST(TdFoldingTest, BlochAndHybridPhases)
     {
         const double field_angle = field * direct;
         const Complex field_exponent(0.0, field_angle);
-        const std::map<ModuleBase::Vector3<int>, Complex> phases = {{r, std::exp(field_exponent)}};
+        const module_rt::HybridPhaseMap phases = {{r, std::exp(field_exponent)}};
         Complex folded(0.0, 0.0);
-        module_rt::folding_HR_td(hr, &folded, k, field, phases, 1, 1);
+        module_rt::folding_HR_td(hr, &folded, k, phases, 1, 1);
         const double angle = ModuleBase::TWO_PI * (k * direct) + field_angle;
         const Complex exponent(0.0, angle);
         const Complex expected = value * std::exp(exponent);

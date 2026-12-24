@@ -1,6 +1,7 @@
 #include "evolve_elec.h"
 
 #include "evolve_psi.h"
+#include "td_moving_gauge.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/timer.h"
 #ifdef __CUBLASMP
@@ -38,10 +39,9 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                                     const int propagator,
                                     const bool use_tensor,
                                     const bool use_lapack,
-                                    module_rt::TD_MovingGauge* td_mg,
+                                    const TD_info& td_info,
                                     const UnitCell* ucell,
-                                    const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                    const bool use_td_moving_gauge)
+                                    const std::vector<ModuleBase::Vector3<double>>& kvec_d)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -87,11 +87,15 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
 
         if (!use_tensor)
         {
-            // Construct the local P_k matrix for moving spatial gauge, CPU only for now
-            std::vector<std::complex<double>> P_k_local(matrix_layout.size(), {0.0, 0.0});
-            if (use_td_moving_gauge && td_mg != nullptr)
+            std::vector<std::complex<double>> P_k_local;
+            const std::complex<double>* P_k = nullptr;
+            const TD_MovingGauge* td_mg = td_info.moving_gauge();
+            if (td_mg != nullptr)
             {
-                td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), matrix_layout.size(), matrix_layout.nrloc());
+                P_k_local.resize(matrix_layout.size());
+                const HybridPhaseMap* hybrid = td_info.hybrid_phase_ptr();
+                td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), matrix_layout.size(), matrix_layout.nrloc(), hybrid);
+                P_k = P_k_local.data();
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : matrix_layout.size();
@@ -105,8 +109,7 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                        psi_laststep[0].get_pointer(),
                        Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
                        Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       P_k_local.data(),
-                       use_td_moving_gauge,
+                       P_k,
                        &(ekb(ik, 0)),
                        propagator,
                        ofs_running,

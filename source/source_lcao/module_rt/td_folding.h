@@ -1,15 +1,23 @@
 #ifndef TD_FOLDING_H
 #define TD_FOLDING_H
+#include "source_base/vector3.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
-namespace module_rt{
+#include <complex>
+#include <map>
+
+namespace module_rt
+{
+
+/// Hybrid-gauge phase for each lattice translation at the current field endpoint.
+using HybridPhaseMap = std::map<ModuleBase::Vector3<int>, std::complex<double>>;
+
 // folding HR to hk, for hybrid gauge
 template<typename TR>
 void folding_HR_td(const hamilt::HContainer<TR>& hR,
                 std::complex<double>* hk,
                 const ModuleBase::Vector3<double>& kvec_d_in,
-                const ModuleBase::Vector3<double>& At,
-                const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+                const HybridPhaseMap& phase_hybrid,
                 const int ncol,
                 const int hk_type);
 template<typename TR>
@@ -26,7 +34,7 @@ void folding_partial_HR_td(const UnitCell& ucell,
             std::complex<double>* hk,
             const ModuleBase::Vector3<double>& kvec_d_in,
             const ModuleBase::Vector3<double>& cart_At,
-            const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+            const HybridPhaseMap& phase_hybrid,
             const int ix,
             const int ncol,
             const int hk_type);
@@ -36,7 +44,7 @@ void folding_partial_dot(const hamilt::HContainer<double>& dR,
             const int ncol,
             const int hk_type,
             const UnitCell* ucell,
-            const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+            const HybridPhaseMap& phase_hybrid,
             const ModuleBase::Vector3<double>& At,
             const ModuleBase::Vector3<double>& Et);
 }// namespace module_rt

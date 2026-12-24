@@ -1,6 +1,7 @@
 #include "esolver_ks_lcao_tddft.h"
 
 #include "source_base/constants.h"
+#include "source_base/tool_quit.h"
 #include "source_lcao/module_rt/boundary_fix.h"
 
 //----------------IO-----------------
@@ -42,20 +43,13 @@ ESolver_KS_LCAO_TDDFT<TR, Device>::ESolver_KS_LCAO_TDDFT()
 template <typename TR, typename Device>
 ESolver_KS_LCAO_TDDFT<TR, Device>::~ESolver_KS_LCAO_TDDFT()
 {
-    if (psi_laststep != nullptr)
-    {
-        delete psi_laststep;
-        psi_laststep = nullptr;
-    }
+    delete psi_laststep;
 
     // Destroy operators before the TD context they reference.
     delete this->p_hamilt;
     this->p_hamilt = nullptr;
 
-    if (td_p != nullptr)
-    {
-        delete td_p;
-    }
+    delete td_p;
 }
 
 template <typename TR, typename Device>
@@ -76,9 +70,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
         }
     }
 
-    // Build the shared field state before the base ESolver registers potential
-    // components. Both propagation gauges and the length-gauge potential must
-    // observe the same electronic-step counter.
+    td_mg_ = module_rt::TD_MovingGauge::create(inp, dsr_, use_tensor);
+
+    // Build the shared field state before the base ESolver registers potential components.
+    // All gauges must observe the same electronic-step counter.
     td_field_manager_ = elecstate::create_td_field_manager(inp);
     if (inp.init_vecpot)
     {
@@ -110,7 +105,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
-    td_p = new TD_info(&ucell, *(this->basis_index_), this->pv.para_2d(), this->orb_, *td_field_manager_);
+    td_p = new TD_info(&ucell, *this->basis_index_, this->pv.para_2d(), this->orb_,
+                       *td_field_manager_, dsr_, td_mg_.get());
     totstep += restart_step_;
 
     if (this->inp_->init_wfc == "file")
@@ -141,14 +137,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     ModuleBase::TITLE("ESolver_KS_LCAO_TDDFT", "runner");
     ModuleBase::timer::start(this->classname, "runner");
 
-    //----------------------------------------------------------------
-    // 1) before_scf (preparation before the electronic-step loop)
-    //----------------------------------------------------------------
     // Preserve the field endpoint used by the saved H/S/psi before advancing the field.
+    const bool hybrid = this->inp_->td_stype == 2;
     ModuleBase::Vector3<double> boundary_A;
-    if (this->inp_->td_stype == 2)
+    ModuleBase::Vector3<double> boundary_E;
+    if (hybrid)
     {
         boundary_A = td_p->endpoint_A();
+        boundary_E = td_p->field().efield_ha();
     }
     // Prepare the endpoint field before before_scf initializes the potential and constructs TD operators.
     const int first_estep = this->totstep + 1;
@@ -163,18 +159,29 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     }
     td_p->update_field();
     this->before_scf(ucell, istep, first_estep); // From ESolver_KS_LCAO
-    td_p->initialize_phase_hybrid(
-        ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt)->getHR());
-    // Refresh existing entries too: phase initialization updates geometry but only creates missing keys.
-    td_p->update_field();
-    td_p->calculate_grad_overlap(ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
-    // Create the moving spatial gauge; hamilt2rho_single rebuilds its derivatives before use.
-    if (use_td_moving_gauge && this->td_mg_ == nullptr)
+    hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
+        dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
+    if (hybrid)
     {
-        this->td_mg_.reset(new module_rt::TD_MovingGauge());
+        // TD_pot_hybrid already includes all overlap translations in HR.
+        td_p->initialize_phase_hybrid(ucell, hamilt_lcao->getHR());
+        td_p->update_field();
     }
 
-    if (this->inp_->td_stype == 2)
+    // Geometry and half-step velocities are fixed throughout the electronic iterations.
+    if (td_mg_ || hybrid)
+    {
+        const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
+        module_rt::TD_OverlapGrad::Components *contracted_hessian = nullptr;
+        if (td_mg_)
+        {
+            contracted_hessian = td_mg_->prepare(*this->basis_index_, this->pv.para_2d());
+        }
+        dsr_.build(*sr, ucell, *this->basis_index_, this->pv.para_2d(),
+                   *this->two_center_bundle_.overlap_orb, contracted_hessian);
+    }
+
+    if (hybrid)
     {
         this->dmat.dm->cal_dmr_td(td_p->get_phase_hybrid(), td_p->endpoint_A(), -1);
     }
@@ -202,10 +209,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         estep_max = this->inp_->estep_per_md + 1;
     }
 
-    // Update the last-step matrices and wave functions if any atom crosses the boundary
-    // Apply a phase correction to H, S, and psi to keep consistency when atoms cross periodic boundaries
+    // Transform the saved H, S and coefficients with their own field endpoint after wrapping.
     module_rt::reset_matrix_boundary(
-        ucell, this->kv.kvec_d, boundary_A, *(this->basis_index_), this->pv.para_2d(), this->Hk_laststep,
+        ucell, this->kv.kvec_d, boundary_A, boundary_E, *(this->basis_index_), this->pv.para_2d(), this->Hk_laststep,
         this->Sk_laststep, this->psi_laststep);
 
     for (int estep = 0; estep < estep_max; estep++)
@@ -371,27 +377,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
         }
     }
 
-    // Rebuild the moving spatial gauge derivatives for the current overlap topology.
-    if (use_td_moving_gauge)
+    // A loaded endpoint only needs its density rebuilt before propagation resumes.
+    if (this->inp_->init_wfc == "file" && istep <= restart_step_)
     {
-        hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
-            dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
-        const hamilt::HContainer<TR> *sR_template = hamilt_lcao->getSR();
-        this->td_mg_->init_DR(
-            sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
-    }
-
-    if (this->inp_->init_wfc == "file")
-    {
-        if (istep >= restart_step_ + 1)
-        {
-            module_rt::Evolve_elec<Device>::solve_psi(
-                eij_output, this->inp_->nbands, PARAM.globalv.nlocal, this->kv.get_nks(),
-                static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
-                this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
-                this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor,
-                use_lapack, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
-        }
         this->weight_dm_rho(ucell);
     }
     else if (istep >= 1)
@@ -401,7 +389,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
             this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
             this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor, use_lapack,
-            this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
+            *td_p, &ucell, this->kv.kvec_d);
         this->weight_dm_rho(ucell);
     }
     else

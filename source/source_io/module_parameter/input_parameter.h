@@ -343,13 +343,13 @@ struct Input_para
     bool td_vext = false;                        ///< add extern potential or not
     int td_vg_nl = 2;                            ///< Nonlocal electromagnetic coupling in PW velocity gauge.
     bool td_nl_motion = true;                    ///< Include atomic velocity phases in PW nonlocal projectors.
-    // std::string td_vext_dire = "1";   ///< vext direction
     std::vector<int> td_vext_dire = {1}; ///< vector of vext direction
 
     bool init_vecpot = false;              ///< initialize the vector potential, though file or integral
     double td_print_eij = -1.0;            ///< threshold to output Eij elements
     int td_edm = 0;                        ///< 0: new edm method   1: old edm method
     int propagator = 0;                    ///< method of propagator
+    int td_moving_gauge = 0;               ///< 0 off, 1 propagation, 2 propagation and BB/C forces
     std::string td_exp_method = "lanczos"; ///< PW ETRS exponential backend.
     int td_exp_order = 4; ///< Fixed Taylor polynomial order.
     double td_exp_thr = 0.0; ///< Zero selects the precision-dependent exponential tolerance.

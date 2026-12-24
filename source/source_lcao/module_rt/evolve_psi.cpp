@@ -18,6 +18,7 @@
 #include "source_base/parallel_blkcyc.h"
 
 #include <complex>
+#include <vector>
 
 namespace module_rt
 {
@@ -31,8 +32,7 @@ void evolve_psi(const int nband,
                 std::complex<double>* psi_k_laststep,
                 std::complex<double>* H_laststep,
                 std::complex<double>* S_laststep,
-                std::complex<double>* P_k,
-                const bool use_td_moving_gauge,
+                const std::complex<double>* P_k,
                 double* ekb,
                 int propagator,
                 std::ofstream& ofs_running,
@@ -60,75 +60,23 @@ void evolve_psi(const int nband,
     ModuleBase::GlobalFunc::ZEROS(Hold, matrix_layout.size());
     BlasConnector::copy(matrix_layout.size(), h_mat.p, 1, Hold, 1);
 
-    std::complex<double>* U_operator = new std::complex<double>[matrix_layout.size()];
-    ModuleBase::GlobalFunc::ZEROS(U_operator, matrix_layout.size());
-
-    // (1)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-
-    /// @brief compute H(t+dt/2)
-    /// @input H_laststep, Htmp, print_matrix
-    /// @output Htmp
     if (propagator != 2)
     {
         half_Hmatrix(matrix_layout, nband, nlocal, Htmp, Stmp, H_laststep, S_laststep, ofs_running, print_matrix);
     }
 
-    // (2)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    if (propagator != 3)
+    if (propagator == 3)
     {
-        /// @brief compute U_operator
-        /// @input Stmp, Htmp, print_matrix
-        /// @output U_operator
-        Propagator prop(propagator, matrix_layout, PARAM.inp.td_dt);
-        prop.compute_propagator(nlocal, Stmp, Htmp, H_laststep, U_operator, ofs_running, print_matrix);
-    }
-
-    // (3)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    if (propagator != 3)
-    {
-        /// @brief apply U_operator to the wave function of the previous step for new wave function
-        /// @input U_operator, psi_k_laststep, print_matrix
-        /// @output psi_k
-        upsi(matrix_layout,
-             wfc_layout,
-             nband,
-             nlocal,
-             U_operator,
-             psi_k_laststep,
-             psi_k,
-             ofs_running,
-             print_matrix);
+        solve_propagation(matrix_layout, wfc_layout, nband, nlocal, PARAM.inp.td_dt,
+                          Stmp, Htmp, P_k, psi_k_laststep, psi_k);
     }
     else
     {
-        /// @brief solve the propagation equation
-        /// @input Stmp, Htmp, psi_k_laststep
-        /// @output psi_k
-        if (use_td_moving_gauge)
-        {
-            solve_propagation(matrix_layout,
-                              wfc_layout,
-                              nband,
-                              nlocal,
-                              PARAM.inp.td_dt,
-                              Stmp,
-                              Htmp,
-                              P_k,
-                              psi_k_laststep,
-                              psi_k);
-        }
-        else
-        {
-            solve_propagation(matrix_layout,
-                              wfc_layout,
-                              nband,
-                              nlocal,
-                              PARAM.inp.td_dt,
-                              Stmp,
-                              Htmp,
-                              psi_k_laststep,
-                              psi_k);
-        }
+        std::vector<std::complex<double>> U_operator(matrix_layout.size());
+        Propagator prop(propagator, matrix_layout, PARAM.inp.td_dt);
+        prop.compute_propagator(nlocal, Stmp, Htmp, H_laststep, U_operator.data(), ofs_running, print_matrix);
+        upsi(matrix_layout, wfc_layout, nband, nlocal, U_operator.data(),
+             psi_k_laststep, psi_k, ofs_running, print_matrix);
     }
 
     // (4)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -165,7 +113,6 @@ void evolve_psi(const int nband,
     delete[] Stmp;
     delete[] Htmp;
     delete[] Hold;
-    delete[] U_operator;
 
 #endif // __MPI
 

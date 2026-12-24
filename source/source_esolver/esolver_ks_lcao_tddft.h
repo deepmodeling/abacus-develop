@@ -5,6 +5,7 @@
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
+#include "source_lcao/module_rt/td_overlap_grad.h"
 #include "source_lcao/module_op/velocity_op.h"
 
 #include <memory>
@@ -94,9 +95,10 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     //! Solver-owned TD context for field-dependent LCAO operators and observables.
     TD_info *td_p = nullptr;
 
-    //! Moving spatial gauge for Ehrenfest dynamics, to calculate the correction term arising from the movement of basis
-    bool use_td_moving_gauge = false;
-    //! Moving-basis correction matrices, allocated when the moving spatial gauge is enabled.
+    //! Both TD_info and the optional moving gauge borrow these per-geometry gradients.
+    module_rt::TD_OverlapGrad dsr_;
+
+    //! Present only when propagation includes the moving-basis connection.
     std::unique_ptr<module_rt::TD_MovingGauge> td_mg_;
 
     //! Whether the saved restart endpoint has been replayed to rebuild the electronic state.

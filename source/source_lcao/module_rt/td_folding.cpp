@@ -5,8 +5,7 @@ template<typename TR>
 void folding_HR_td(const hamilt::HContainer<TR>& hR,
                 std::complex<double>* hk,
                 const ModuleBase::Vector3<double>& kvec_d_in,
-                const ModuleBase::Vector3<double>& cart_At,
-                const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+                const HybridPhaseMap& phase_hybrid,
                 const int ncol,
                 const int hk_type)
 {
@@ -69,7 +68,7 @@ void folding_partial_HR_td(const UnitCell& ucell,
                         std::complex<double>* hk,
                         const ModuleBase::Vector3<double>& kvec_d_in,
                         const ModuleBase::Vector3<double>& cart_At,
-                        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+                        const HybridPhaseMap& phase_hybrid,
                         const int ix,
                         const int ncol,
                         const int hk_type)
@@ -105,7 +104,7 @@ void folding_partial_dot(const hamilt::HContainer<double>& dR,
             const int ncol,
             const int hk_type,
             const UnitCell* ucell,
-            const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+            const HybridPhaseMap& phase_hybrid,
             const ModuleBase::Vector3<double>& At,
             const ModuleBase::Vector3<double>& Et)
 {
@@ -138,16 +137,14 @@ template
 void folding_HR_td<double>(const hamilt::HContainer<double>& hR,
                         std::complex<double>* hk,
                         const ModuleBase::Vector3<double>& kvec_d_in,
-                        const ModuleBase::Vector3<double>& At,
-                        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+                        const HybridPhaseMap& phase_hybrid,
                         const int ncol,
                         const int hk_type);
 template
 void folding_HR_td<std::complex<double>>(const hamilt::HContainer<std::complex<double>>& hR,
                                         std::complex<double>* hk,
                                         const ModuleBase::Vector3<double>& kvec_d_in,
-                                        const ModuleBase::Vector3<double>& At,
-                                        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+                                        const HybridPhaseMap& phase_hybrid,
                                         const int ncol,
                                         const int hk_type);
 template
@@ -172,7 +169,7 @@ void folding_partial_HR_td<std::complex<double>>(const UnitCell& ucell,
                 std::complex<double>* hk,
                 const ModuleBase::Vector3<double>& kvec_d_in,
                 const ModuleBase::Vector3<double>& cart_At,
-                const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+                const HybridPhaseMap& phase_hybrid,
                 const int ix,
                 const int ncol,
                 const int hk_type);
@@ -182,7 +179,7 @@ void folding_partial_HR_td<double>(const UnitCell& ucell,
                 std::complex<double>* hk,
                 const ModuleBase::Vector3<double>& kvec_d_in,
                 const ModuleBase::Vector3<double>& cart_At,
-                const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
+                const HybridPhaseMap& phase_hybrid,
                 const int ix,
                 const int ncol,
                 const int hk_type);

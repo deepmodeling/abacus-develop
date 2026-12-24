@@ -11,7 +11,6 @@
 #include "source_io/module_parameter/parameter.h"
 // new
 #include "source_base/timer.h"
-#include "source_base/tool_quit.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/module_pot/h_tddft_pw.h"       // Taoni add 2025-02-20
@@ -32,8 +31,8 @@
 #include "source_lcao/module_operator_lcao/overlap.h"
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/pulay_fs.h"
+#include "source_lcao/module_rt/force_rt_moving.h"
 #include "source_lcao/module_rt/force_rt_overlap.h"
-
 
 // mohan add 2025-11-04
 template <>
@@ -321,6 +320,11 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             tmp_hybrid.cal_force_stress(isforce, dmR, parts.fpothybrid);
 
             cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, basis, pv.para_2d(), ucell, *td_info);
+        }
+
+        if (isforce && td_info != nullptr && td_info->moving_gauge() != nullptr)
+        {
+            module_rt::cal_foverlap_moving(parts.foverlap, *dmat.dm, *p_hamilt, kv, ucell, *td_info);
         }
 
         // Switch back to spin channel 0

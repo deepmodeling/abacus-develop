@@ -10,7 +10,7 @@
 #include "source_lcao/module_rt/band_energy.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
 #include "source_hsolver/kernels/cublasmp_context.h"
-#include "source_lcao/module_rt/td_moving_gauge.h"
+#include "source_lcao/module_rt/td_info.h"
 #include "source_psi/psi.h"
 
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
@@ -169,10 +169,9 @@ class Evolve_elec
                           const int propagator,
                           const bool use_tensor,
                           const bool use_lapack,
-                          module_rt::TD_MovingGauge* td_mg,
+                          const TD_info& td_info,
                           const UnitCell* ucell,
-                          const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                          const bool use_td_moving_gauge);
+                          const std::vector<ModuleBase::Vector3<double>>& kvec_d);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

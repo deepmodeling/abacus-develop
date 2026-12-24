@@ -2,16 +2,21 @@
 #define TD_INFO_H
 #include "source_base/atom_basis_view.h"
 #include "source_base/timer.h"
-#include "source_basis/module_nao/two_center_integrator.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_lcao/module_op/pos_op_mat.h"
 #include "source_lcao/module_ri/abfs_vector3_order.h"
+#include "td_folding.h"
+#include "td_overlap_grad.h"
 
 #include <map>
 
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
+namespace module_rt
+{
+class TD_MovingGauge;
+}
 
 // Class to store TDDFT infos, mainly for periodic system.
 class TD_info
@@ -21,7 +26,9 @@ class TD_info
             const BasisFlattenedIndexing& basis,
             const Parallel_Blkcyclic& layout,
             const LCAO_Orbitals& orb,
-            const elecstate::TDFieldManager& field_manager);
+            const elecstate::TDFieldManager& field_manager,
+            const module_rt::TD_OverlapGrad& dsr,
+            const module_rt::TD_MovingGauge* moving_gauge);
     ~TD_info();
 
     /// @brief switch to control the output of HR
@@ -38,6 +45,8 @@ class TD_info
 
     /** @brief Read the solver-owned field state without copying or publishing it. */
     const elecstate::TDFieldManager& field() const { return field_manager_; }
+    /// Null when moving-basis propagation is disabled, including hybrid-only runs.
+    const module_rt::TD_MovingGauge* moving_gauge() const { return moving_gauge_; }
 
     const BasisFlattenedIndexing& basis() const { return basis_; }
     const Parallel_Blkcyclic& layout() const { return layout_; }
@@ -62,18 +71,21 @@ class TD_info
     template <typename TR>
     void initialize_phase_hybrid(const UnitCell& ucell, const hamilt::HContainer<TR>* hR);
 
-    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& get_phase_hybrid() const
+    const module_rt::HybridPhaseMap& get_phase_hybrid() const
     {
         return this->phase_hybrid;
     }
 
-    void calculate_grad_overlap(const UnitCell& ucell,
-                                const Grid_Driver& GridD,
-                                const std::vector<double>& orb_cutoff,
-                                const TwoCenterIntegrator* intor);
-    std::vector<hamilt::HContainer<double>*> get_grad_overlap() const
+    /// Optional phase table for kernels supporting both ordinary and hybrid folding.
+    const module_rt::HybridPhaseMap* hybrid_phase_ptr() const
     {
-        return this->grad_overlap;
+        return field_manager_.gauge() == 2 ? &phase_hybrid : nullptr;
+    }
+
+    /// Read the same ket gradients as the propagator and the BB force.
+    const hamilt::HContainer<double>& get_grad_overlap(int dir) const
+    {
+        return dsr_.gradient(dir);
     }
     // set velocity HR.
     void set_velocity_HR(hamilt::HContainer<std::complex<double>>* HR)
@@ -95,15 +107,14 @@ class TD_info
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& layout_;
     const elecstate::TDFieldManager& field_manager_;
+    const module_rt::TD_OverlapGrad& dsr_;
+    const module_rt::TD_MovingGauge* const moving_gauge_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge
     ModuleBase::Vector3<double> a1, a2, a3;
     double lat0;
 
     /// @brief store time-dependent phase for hybrid gauge
-    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase_hybrid;
-
-    /// @brief store the dS/dD matrix
-    std::vector<hamilt::HContainer<double>*> grad_overlap = {nullptr, nullptr, nullptr};
+    module_rt::HybridPhaseMap phase_hybrid;
 
     /// @brief destory HSR data stored
     void destroy_HS_R_td_sparse();
