@@ -9,7 +9,7 @@ if(ENABLE_LCAO)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
   addtest(TARGET rirs_gamma_kernel SOURCES test_gamma_kernel.cpp)
-  foreach(component IN ITEMS reciprocal support gamma_waves sample
+  foreach(component IN ITEMS reciprocal support gamma_waves sample partition
                              radial_shells)
     addtest(
       TARGET rirs_${component}
@@ -25,6 +25,11 @@ if(ENABLE_LCAO)
   endforeach()
 
   if(TARGET rirs_quadrature)
+    addtest(
+      TARGET rirs_translations
+      LIBS base parameter device CUDA::cudart
+      SOURCES test_translations.cpp
+      KEEP_FEATURE_DEFINITIONS __CUDA)
     addtest(
       TARGET rirs_translation_data
       LIBS CUDA::cudart

@@ -2,6 +2,8 @@
 #define RIRS_RADIAL_SHELLS_H
 
 #include "matrix_extent.h"
+#include "becke_response.h"
+#include "grid_plan.h"
 #include "source_base/constants.h"
 #include "source_base/element_name.h"
 #include "source_base/math_lebedev_laikov.h"
@@ -15,6 +17,32 @@
 
 namespace rirs
 {
+// The shortest separation from an extended source is r - R_source.
+// Include the taper within the requested number of screening lengths.
+// Match the odd Simpson grid of cal_orbs_ccp.
+inline double screened_mesh_ratio(int nr, double dr, double omega, double lengths)
+{
+    const double intervals = std::ceil(lengths / (omega * dr));
+    if (!(intervals > 0.) || intervals > 2147483645. - nr)
+        throw std::invalid_argument("unrepresentable RI-RS screened radial extent");
+    const int total = (nr + static_cast<int>(intervals)) | 1;
+    return (total + .25) / nr;
+}
+
+inline void taper_auxiliary(double gap, double width, double& value, double& slope)
+{
+    if (gap >= width) return;
+    const double x = 1. - 2. * gap / width;
+    const Switch window = smooth_switch(x, Partition::ssf);
+    slope = window.value * slope + (2. / width) * window.slope * value;
+    value *= window.value;
+}
+
+inline void smooth_auxiliary(double gap, double& value, double& slope)
+{
+    taper_auxiliary(gap, .5, value, slope);
+}
+
 // PySCF pyscf/data/radii.py BRAGG (JCP 41, 3199), H through Lr in angstrom.
 // element_name starts at H, so omit PySCF's ghost-atom entry.
 inline double bragg_bohr(const std::string& element)
@@ -59,6 +87,80 @@ struct RadialShell
     const ModuleBase::Lebedev_laikov_grid* rule;
 };
 
+// Finite intervals for the Treutler-Ahlrichs M4 and Mura-Knowles maps.
+// Both use t = t_max sin^2(theta/2), with t_max fixed by the orbital
+// cutoff. The quadrature excludes both endpoints. Scales are in bohr.
+class RadialMap
+{
+    double scale = 0.;
+    double upper = 1.;
+    int mapping;
+    double extent;
+
+    double mapped(double t, double& derivative) const
+    {
+        if (mapping == GridPlan::mk)
+        {
+            const double cube = t * t * t;
+            derivative = 3 * scale * t * t / (1 - cube);
+            return -scale * std::log1p(-cube);
+        }
+        const double log = -std::log1p(-t);
+        const double x = 2 * t;
+        const double prefactor = scale * std::pow(x, 0.6);
+        derivative = prefactor * (0.6 * log / t + 1 / (1 - t));
+        return prefactor * log;
+    }
+
+  public:
+    RadialMap(int map, double radius, double bragg) : mapping(map), extent(radius)
+    {
+        if (map == GridPlan::cosine || map == GridPlan::quadratic) return;
+        if (!(bragg > 0.)) throw std::invalid_argument("missing radial scale");
+        if (map == GridPlan::mk)
+        {
+            // alpha = 5.20 bohr at the Si Bragg radius.
+            scale = 2.5 * bragg;
+            const double cube = -std::expm1(-extent / scale);
+            upper = std::cbrt(cube);
+            return;
+        }
+        scale = bragg / std::log(2.);
+        double lower = 0.;
+        for (int i = 0; i < 54; ++i)
+        {
+            const double mid = (lower + upper) * .5;
+            double derivative;
+            if (mapped(mid, derivative) < extent) lower = mid;
+            else upper = mid;
+        }
+    }
+
+    void shell(int j, int nr, double& r, double& dr) const
+    {
+        if (mapping == GridPlan::quadratic)
+        {
+            const double v = (j + .5) / nr;
+            r = extent * v * v;
+            dr = 2 * extent * v / nr;
+            return;
+        }
+        const double u = M_PI * (j + .5) / nr;
+        if (mapping == GridPlan::cosine)
+        {
+            r = 0.5 * extent * (1 - std::cos(u));
+            dr = 0.5 * extent * M_PI * std::sin(u) / nr;
+            return;
+        }
+        const double half = u * .5;
+        const double sine = std::sin(half);
+        const double t = upper * sine * sine;
+        double derivative;
+        r = mapped(t, derivative);
+        dr = derivative * .5 * upper * M_PI * std::sin(u) / nr;
+    }
+};
+
 // The same ordered list drives direct samples and every translated site.
 // Lebedev_laikov_grid owns raw arrays, so never copy a rule.
 class RadialShells
@@ -70,19 +172,35 @@ class RadialShells
 
   public:
     RadialShells(int nr, int peak, int mapping, double extent, double bragg)
+        : RadialShells(nr, peak, mapping, extent, bragg, bragg > 0.)
     {
+    }
+
+    RadialShells(int nr, int peak, int mapping, double extent, double bragg, bool pruned)
+        : RadialShells(nr, peak, mapping, extent, bragg, pruned, 1., 1.)
+    {
+    }
+
+    RadialShells(const GridPlan& plan, double extent, double bragg)
+        : RadialShells(plan.nr, plan.na, plan.map, extent, bragg, plan.pruned, plan.radial_scale, plan.band_scale)
+    {
+    }
+
+  private:
+    RadialShells(int nr, int peak, int mapping, double extent, double bragg, bool pruned,
+                 double radial_scale, double band_scale)
+    {
+        const double scale = bragg * radial_scale;
+        const RadialMap radial(mapping, extent, scale);
         for (int j = 0; j < nr; ++j)
         {
-            const double u = M_PI * (j + .5) / nr;
-            double r = 0.5 * extent * (1 - std::cos(u));
-            double dr = 0.5 * extent * M_PI * std::sin(u) / nr;
-            if (mapping == 1)
-            {
-                const double v = (j + .5) / nr;
-                r = extent * v * v;
-                dr = 2 * extent * v / nr;
-            }
-            const int count = bragg > 0 ? angular_size(r / bragg, peak) : peak;
+            double r;
+            double dr;
+            radial.shell(j, nr, r, dr);
+            if (!std::isfinite(r) || !std::isfinite(dr) || dr <= 0. || r > extent)
+                throw std::invalid_argument("unrepresentable RI-RS radial scale");
+            const double rho = pruned ? r / (bragg * band_scale) : 0.;
+            const int count = pruned ? angular_size(rho, peak) : peak;
             std::unique_ptr<Rule>& rule = rules[count];
             if (!rule)
             {
@@ -94,6 +212,7 @@ class RadialShells
         }
     }
 
+  public:
     int size() const { return total; }
     const RadialShell& operator[](int j) const { return shells[j]; }
 

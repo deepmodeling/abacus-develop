@@ -4,6 +4,7 @@
 #include "distributed_matrix.h"
 #include "gamma_waves.h"
 #include "fourier_modes.h"
+#include "grid_plan.h"
 #include <dlfcn.h>
 #include <functional>
 
@@ -23,7 +24,8 @@ inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaP
     const int nf = dimension(3*centers.size());
     const int stride = pack.stride();
     TranslationGrid grid;
-    const bool translated = !std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid) && grid.cells >= size;
+    const bool anchored = grid_plan().anchored;
+    const bool translated = !std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid, anchored) && grid.cells >= size;
     if (adjoint && adjoint->size() != size_t(rows) * cols) throw std::invalid_argument("Fourier adjoint shape");
     // Translated modes reduce across all ranks. Only a direct projection
     // can skip empty tiles without dropping a collective.
