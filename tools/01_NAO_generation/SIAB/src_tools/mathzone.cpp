@@ -161,6 +161,12 @@ void Mathzone::Spherical_Bessel_Roots(
     for (int i = 0; i < msh - 1 && root_idx < num; ++i)
     {
         const std::size_t idx = static_cast<std::size_t>(i);
+        if (i > 0 && jl[idx] == 0.0)
+        {
+            eigenvalue[root_idx] = r[idx] / rcut;
+            ++root_idx;
+            continue;
+        }
         if (jl[idx] * jl[idx + 1] < 0.0)
         {
             double x_left = r[idx];
@@ -171,27 +177,57 @@ void Mathzone::Spherical_Bessel_Roots(
 
             while (acc > epsilon)
             {
-                const double sub_delta = (x_right - x_left) / static_cast<double>(sub_grid - 1);
+                const double prev_span = x_right - x_left;
+                if (prev_span <= 0.0)
+                {
+                    break;
+                }
+                const double sub_delta = prev_span / static_cast<double>(sub_grid - 1);
                 for (int j = 0; j < sub_grid; ++j)
                 {
                     rad[static_cast<std::size_t>(j)] = x_left + static_cast<double>(j) * sub_delta;
                 }
                 Mathzone::Spherical_Bessel(sub_grid, rad.data(), 1.0, l, jl_sub.data());
 
-                int bracket = 0;
-                for (; bracket < sub_grid - 1; ++bracket)
+                bool exact_zero = false;
+                int bracket = -1;
+                for (int k = 0; k < sub_grid - 1; ++k)
                 {
-                    const std::size_t b_idx = static_cast<std::size_t>(bracket);
+                    const std::size_t b_idx = static_cast<std::size_t>(k);
+                    if (jl_sub[b_idx] == 0.0)
+                    {
+                        x_left = rad[b_idx];
+                        x_right = rad[b_idx];
+                        exact_zero = true;
+                        break;
+                    }
                     if (jl_sub[b_idx] * jl_sub[b_idx + 1] < 0.0)
                     {
+                        bracket = k;
                         break;
                     }
                 }
+                const std::size_t last_idx = static_cast<std::size_t>(sub_grid - 1);
+                if (!exact_zero && jl_sub[last_idx] == 0.0)
+                {
+                    x_left = rad[last_idx];
+                    x_right = rad[last_idx];
+                    exact_zero = true;
+                }
+                if (exact_zero || bracket < 0)
+                {
+                    break;
+                }
+
                 const std::size_t b_idx = static_cast<std::size_t>(bracket);
                 x_left = rad[b_idx];
                 x_right = rad[b_idx + 1];
                 y_left = jl_sub[b_idx];
                 y_right = jl_sub[b_idx + 1];
+                if (x_right - x_left >= prev_span)
+                {
+                    break;
+                }
                 acc = std::abs(y_right - y_left);
             }
             eigenvalue[root_idx] = 0.5 * (x_left + x_right) / rcut;

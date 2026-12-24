@@ -2,7 +2,6 @@
 #define YLM_REAL_H
 
 #include "../src_tools/matrix.h"
-#include "../src_tools/realarray.h"
 #include "../src_tools/vector3.h"
 using namespace std;
 

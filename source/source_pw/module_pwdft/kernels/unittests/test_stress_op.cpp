@@ -1,7 +1,6 @@
 #include "source_pw/module_pwdft/kernels/stress_op.h"
 
 #include "source_base/constants.h"
-#include "source_base/truncated_func.h"
 
 #include <cmath>
 #include <cstddef>
@@ -101,13 +100,18 @@ TEST(StressOpRadialIntegralTest, DrhocAuxMatchesAnalyticIntegralsDoubleAndFloat)
 
 TEST(StressOpRadialIntegralTest, SinglePointMeshReturnsZeroIntegral)
 {
-    const double r = 0.0;
+    const double r = 1.25;
     const double rhoc = 2.0;
     const double rab = 0.1;
     const double gx[2] = {1.5, 0.0};
-    double drhocg = -1.0;
 
     hamilt::cal_stress_drhoc_aux_op<double, base_device::DEVICE_CPU> op_d;
-    op_d(&r, &rhoc, gx, &rab, &drhocg, 1, 0, 1, 10.0, 1);
-    EXPECT_DOUBLE_EQ(drhocg, 0.0);
+
+    double drhocg_type1 = -1.0;
+    op_d(&r, &rhoc, gx, &rab, &drhocg_type1, 1, 0, 1, 10.0, 1);
+    EXPECT_DOUBLE_EQ(drhocg_type1, 0.0);
+
+    double drhocg_type2 = -1.0;
+    op_d(&r, &rhoc, gx, &rab, &drhocg_type2, 1, 0, 1, 10.0, 2);
+    EXPECT_DOUBLE_EQ(drhocg_type2, 0.0);
 }
