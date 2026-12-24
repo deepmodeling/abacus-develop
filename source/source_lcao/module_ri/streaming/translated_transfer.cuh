@@ -29,7 +29,6 @@ struct SiteTransfer
     DeviceTile images;
     DeviceTile phases;
     DeviceTile points;
-    DeviceTile ideal;
     DeviceTile displaced;
     DeviceTile columns;
     DeviceTile map;
@@ -85,17 +84,26 @@ struct SiteTransfer
 
 // Sample the periodic auxiliary columns at a single origin per sublattice.
 // All sites keep their own AO samples, partition weights and displaced columns.
-extern "C" void translated_transfer(TransferBatch batch,cublasHandle_t h,int n,const TranslationGrid& grid,
-                                     const TransferSites& sites,double* tables,bool reverse)
+extern "C" void translated_transfers(TransferBatch* batches,int nq,cublasHandle_t h,int n,const TranslationGrid& grid,
+                                     const TransferSites& sites,double* tables,bool reverse,
+                                     TransferProfile& counters,bool profile)
 {
     using Values=TransferSites::Values;
-    const int p=batch.aux;
-    const int parts=batch.parts;
+    const int p=batches[0].aux;
     const int defects=dimension(grid.aux.defects.size());
-    const size_t scratch=size_t(p)*parts+size_t(n)*(2+2*parts);
-    const size_t fields=scratch+size_t(p+defects)*parts;
+    std::vector<DeviceTile> ideal(nq);
+    size_t scratch=0;
+    size_t fields=0;
+    for (int k=0; k<nq; ++k)
+    {
+        const int parts=batches[k].parts;
+        scratch+=size_t(p)*parts+size_t(n)*(2+2*parts);
+        fields+=size_t(p+defects)*parts;
+    }
+    fields+=scratch;
     const int limit=std::min<size_t>(2048,std::max<size_t>(1,134217728/fields));
     SiteTransfer op;
+    TransferProfile* timing=profile ? &counters : nullptr;
     for (size_t f=0; f<grid.sublattices.size(); ++f)
     {
         const Sublattice& group=grid.sublattices[f];
@@ -118,9 +126,17 @@ extern "C" void translated_transfer(TransferBatch batch,cublasHandle_t h,int n,c
                 radius=std::max(radius,std::sqrt(norm));
             }
             op.points.upload(samples);
-            op.sample(s,p,parts,tables,grid.aux.images[f],sites.phases[f],op.ideal);
+            double stamp=profile ? transfer_time() : 0.;
             op.scratch.reserve(scratch*s);
-            batch.scratch=op.scratch.ptr;
+            double* work=op.scratch.ptr;
+            for (int k=0; k<nq; ++k)
+            {
+                const int parts=batches[k].parts;
+                op.sample(s,p,parts,tables,grid.aux.images[f],sites.projections[k].phases[f],ideal[k]);
+                batches[k].scratch=work;
+                work+=size_t(s)*(size_t(p)*parts+size_t(n)*(2+2*parts));
+            }
+            if (profile) measure(counters.psi,stamp);
             for (int r=0; r<grid.cells; ++r)
             {
                 const SiteSamples& site=group.sites[r];
@@ -135,15 +151,25 @@ extern "C" void translated_transfer(TransferBatch batch,cublasHandle_t h,int n,c
                 }
                 if (!kept) continue;
                 op.points.upload(samples);
-                op.sample(s,defects,parts,tables,grid.aux.defect_images,sites.defect_phases,op.displaced);
+                if (profile) stamp=transfer_time();
                 const int ao=op.orbitals(s,sites.ao,radius,tables,sites.orbitals[site.atom]);
                 if (!ao) continue;
-                op.columns.upload(sites.columns[r]);
+                if (profile) measure(counters.phi,stamp);
                 const dim3 shape=sampling_grid((size_t(s)+255)/256,p);
-                site_auxiliary<<<shape,256>>>(s,p,parts,defects,op.columns.ptr,op.ideal.ptr,op.displaced.ptr,batch.scratch);
+                for (int k=0; k<nq; ++k)
+                {
+                    const int parts=batches[k].parts;
+                    const TransferSites::Projection& projection=sites.projections[k];
+                    op.sample(s,defects,parts,tables,grid.aux.defect_images,projection.defect_phases,op.displaced);
+                    op.columns.upload(projection.columns[r]);
+                    site_auxiliary<<<shape,256>>>(s,p,parts,defects,op.columns.ptr,ideal[k].ptr,
+                                                  op.displaced.ptr,batches[k].scratch);
+                }
+                if (profile) measure(counters.psi,stamp);
+                ++counters.blocks;
                 op.packed.reserve(size_t(n)*ao);
-                transfer_batch_v2(batch,h,n,s,0,sites.ao,op.points.ptr,nullptr,tables,op.phi.ptr,nullptr,
-                                  nullptr,op.map.ptr,ao,op.packed.ptr,reverse,false,nullptr);
+                transfer_batch_v3(batches,nq,h,n,s,0,sites.ao,op.points.ptr,nullptr,tables,op.phi.ptr,nullptr,
+                                  nullptr,op.map.ptr,ao,op.packed.ptr,reverse,false,nullptr,timing);
             }
         }
     }

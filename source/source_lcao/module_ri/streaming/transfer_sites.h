@@ -2,6 +2,7 @@
 #define ABACUS_RIRS_TRANSFER_SITES_H
 
 #include "bloch.h"
+#include "transfer_tile.h"
 #include "translated_transfer.h"
 #include "translations.h"
 #include <dlfcn.h>
@@ -58,17 +59,23 @@ inline Row site_columns(const TranslationGrid& grid,int t,const Point& q)
     return result;
 }
 
-inline void transfer_sites(void* library,cublasHandle_t handle,const TransferBatch& batch,int rows,
-                           const Geometry& g,const TranslationGrid& grid,const Point& q,
+inline void transfer_sites(void* library,cublasHandle_t handle,TransferTile& tile,int rows,
+                           const Geometry& g,const TranslationGrid& grid,const Points& shifts,
                            const std::vector<size_t>& offsets,const std::vector<int>& counts,
                            const Row& tables,double* descriptors,bool reverse)
 {
-    IntegrateSites integrate=reinterpret_cast<IntegrateSites>(dlsym(library,"translated_transfer"));
-    if (!integrate) throw std::runtime_error("RI-RS needs translated_transfer in RIRS_LIB");
+    IntegrateSites integrate=reinterpret_cast<IntegrateSites>(dlsym(library,"translated_transfers"));
+    if (!integrate) throw std::runtime_error("RI-RS needs translated_transfers in RIRS_LIB");
     TransferSites sites;
-    for (const Row& images:grid.aux.images) sites.phases.push_back(image_phases(grid,images,q));
-    sites.defect_phases=image_phases(grid,grid.aux.defect_images,q);
-    for (int r=0; r<grid.cells; ++r) sites.columns.push_back(site_columns(grid,r,q));
+    sites.projections.resize(tile.panels.size());
+    for (size_t k=0; k<tile.panels.size(); ++k)
+    {
+        const Point& q=shifts[tile.panels[k].q];
+        TransferSites::Projection& projection=sites.projections[k];
+        for (const Row& images:grid.aux.images) projection.phases.push_back(image_phases(grid,images,q));
+        projection.defect_phases=image_phases(grid,grid.aux.defect_images,q);
+        for (int r=0; r<grid.cells; ++r) projection.columns.push_back(site_columns(grid,r,q));
+    }
     sites.ao=g.ao.back();
     sites.orbitals.resize(grid.family.size());
     std::vector<int> shells(counts.size());
@@ -97,7 +104,9 @@ inline void transfer_sites(void* library,cublasHandle_t handle,const TransferBat
                     double(shells[a]),double(order[a]),radius,lower,double(g.ao[a]),double(g.width(a))});
             }
         }
-    integrate(batch,handle,rows,grid,sites,descriptors,reverse);
+    const int nq=dimension(tile.transfers.size());
+    const bool profile=tile.profile!=nullptr;
+    integrate(tile.transfers.data(),nq,handle,rows,grid,sites,descriptors,reverse,tile.counters,profile);
 }
 }
 #endif

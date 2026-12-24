@@ -8,12 +8,17 @@ namespace rirs
 struct TransferSites
 {
     using Values=std::vector<double>;
-    std::vector<Values> phases;
-    Values defect_phases;
-    std::vector<Values> columns;
+    struct Projection
+    {
+        std::vector<Values> phases;
+        Values defect_phases;
+        std::vector<Values> columns;
+    };
+    std::vector<Projection> projections;
     std::vector<Values> orbitals;
     int ao=0;
 };
-using IntegrateSites=void(*)(TransferBatch,cublasHandle_t,int,const TranslationGrid&,const TransferSites&,double*,bool);
+using IntegrateSites=void(*)(TransferBatch*,int,cublasHandle_t,int,const TranslationGrid&,const TransferSites&,
+                             double*,bool,TransferProfile&,bool);
 }
 #endif

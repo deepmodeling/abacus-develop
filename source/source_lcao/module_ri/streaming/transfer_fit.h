@@ -99,15 +99,13 @@ struct TransferFit
         panel.energy=panel.weight*value;
     }
 
-    // The translated, unsplit path already folds primitive sites. Keep
-    // that single-q algorithm when no Fourier complement was requested.
     int batch_size(const distributed::Grid& grid,const BlochSamples& samples,const ImageGrid& fine,
                    bool ionic) const
     {
         const char* reuse=std::getenv("RIRS_Q_REUSE");
         if (reuse && std::string(reuse)!="1" && std::string(reuse)!="0")
             throw std::invalid_argument("RIRS_Q_REUSE must be 0 or 1");
-        if (!radial.split.gamma || transfers.size()<2 || (reuse && *reuse=='0')) return 1;
+        if (transfers.size()<2 || (reuse && *reuse=='0')) return 1;
         size_t free=0;
         size_t total=0;
         distributed::check(cudaMemGetInfo(&free,&total),"Bloch batch budget");

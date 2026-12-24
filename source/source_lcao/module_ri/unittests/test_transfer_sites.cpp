@@ -87,23 +87,38 @@ TEST(TransferSites, ComplexProjectionAndAdjointWithDisplacement)
     integral.load(actual);
     back.load(gradient);
     const int images = grid.shifts.size();
-    rirs::TransferBatch batch = {3,images,6,6,1,2,1.,translations.data,source.data,integral.data,back.data,nullptr};
-    rirs::transfer_sites(lib.lib.get(),lib.handle,batch,1,expanded,folded,q,offsets,counts,tables,dt.data,false);
+    rirs::Buffer zero_phases;
+    const rirs::Row zero_table = grid.translation_table(mesh,0);
+    zero_phases.load(zero_table);
+    rirs::Buffer real;
+    rirs::Row zero_q(6);
+    real.load(zero_q);
+    std::vector<rirs::TransferPanel> panels(2);
+    panels[0].q = 0;
+    panels[1].q = 1;
+    rirs::TransferTile tile(panels);
+    tile.transfers.push_back({3,images,6,6,1,1,.5,zero_phases.data,source.data,real.data,back.data,nullptr});
+    tile.transfers.push_back({3,images,6,6,1,2,1.,translations.data,source.data,integral.data,back.data,nullptr});
+    rirs::transfer_sites(lib.lib.get(),lib.handle,tile,1,expanded,folded,mesh.transfers,offsets,counts,tables,dt.data,false);
+    rirs::distributed::download(zero_q.data(),real.data,zero_q.size());
     rirs::distributed::download(actual.data(),integral.data,actual.size());
-    rirs::transfer_sites(lib.lib.get(),lib.handle,batch,1,expanded,folded,q,offsets,counts,tables,dt.data,true);
+    rirs::transfer_sites(lib.lib.get(),lib.handle,tile,1,expanded,folded,mesh.transfers,offsets,counts,tables,dt.data,true);
     rirs::distributed::download(gradient.data(),back.data,gradient.size());
 
     rirs::Matrix expected(6);
+    rirs::Row real_expected(6);
     rirs::Row derivative(18);
     for (const rirs::SiteSamples& site:family.sites) if (site.atom>=0)
     {
         rirs::Matrix aux(6);
+        rirs::Row unphased(6);
         const double x = site.center[0]+.25;
         for (size_t j=0; j<g.images.size(); ++j)
         {
             const int atom = g.images[j].first;
             const double distance = std::abs(x-g.centers[j].x);
             aux[atom] += orbital(distance)*rirs::Mesh::phase(q,g.images[j].second);
+            unphased[atom] += orbital(distance);
         }
         for (const rirs::CellIndex& l:mesh.cells)
         {
@@ -123,6 +138,9 @@ TEST(TransferSites, ComplexProjectionAndAdjointWithDisplacement)
             {
                 const rirs::Complex coefficient = site.weights[0]*phase*aux[k];
                 expected[k] += projection*projection*coefficient;
+                const double scalar = site.weights[0]*unphased[k];
+                real_expected[k] += projection*projection*scalar;
+                multiplier += .5*zero_q[k]*scalar;
                 multiplier += actual[k]*coefficient.real()+actual[6+k]*coefficient.imag();
             }
             for (int k=0; k<18; ++k) derivative[k] += projection*multiplier*phi[k];
@@ -131,6 +149,7 @@ TEST(TransferSites, ComplexProjectionAndAdjointWithDisplacement)
     for (int j=0; j<6; ++j)
     {
         EXPECT_NEAR(actual[j],expected[j].real(),1.e-13);
+        EXPECT_NEAR(zero_q[j],real_expected[j],1.e-13);
         EXPECT_NEAR(actual[j+6],expected[j].imag(),1.e-13);
     }
     for (int j=0; j<18; ++j) EXPECT_NEAR(gradient[j],derivative[j],1.e-13);

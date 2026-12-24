@@ -87,11 +87,14 @@ Energy, sample adjoints and the shifted metric response are accumulated
 before releasing each q block. The derivative pass recomputes the fits
 from the last density, including the q=0 Coulomb strain correction.
 
-With a range split, up to four transfers share a pass through the real-space
+Up to four transfers share a pass through the real-space
 grid. The group chooses the batch size from the available memory after
 contracting XD. `RIRS_Q_REUSE=0` selects one transfer per pass and preserves
 the original point cache and bounded sample cache. A group with only one
-transfer and the unsplit translated algorithm already use single passes.
+transfer always uses a single pass. On translated sites the group shares AO
+sampling and the density contraction. Periodic and displaced auxiliary
+columns keep their individual image phases. The combined projection scratch
+and ideal and displaced auxiliary tiles are limited to 1 GiB.
 Changing geometry creates a fresh image grid and clears the caches. The
 ion response copies cached samples before writing adjoints. Neither the
 mesh phases nor the shifted Fourier complement are reused across q.

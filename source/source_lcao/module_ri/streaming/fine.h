@@ -82,7 +82,7 @@ struct GridPass
     TransferBatch& transfer;
     TransferTile& tile;
     const Geometry& primitive;
-    const Point& q;
+    const Points& shifts;
 };
 
 template<bool bloch_samples,class Basis,class Aux>
@@ -448,7 +448,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             translated+=group.kept.size()*folded.cells;
         }
         if (bloch_samples)
-            transfer_sites(work.lib.get(),work.handle,pass->transfer,n,g,folded,pass->q,
+            transfer_sites(work.lib.get(),work.handle,pass->tile,n,g,folded,pass->shifts,
                            offsets,counts,tables,dt.data,reverse);
         else if(forces)
         {
