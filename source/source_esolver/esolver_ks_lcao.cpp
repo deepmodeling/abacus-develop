@@ -25,6 +25,7 @@
 #include "source_pw/module_pwdft/dftu_base_io.h" // append_ion_step_snapshot
 #ifdef __EXX
 #include "../source_lcao/module_ri/exx_opt_orb.h"
+#include "source_lcao/module_ri/virtual_bands.h"
 #endif
 #include "source_estate/module_charge/chg_routine.h" // use charge mixing, mohan add 20251006
 #include "source_estate/module_dm/dm_routine.h"      // init dm from electronic wave functions
@@ -374,6 +375,12 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
         this->locpp.vloc, this->exx_nao, this->exx_info_, this->solvent, GlobalV::ofs_running);
 
 #ifdef __EXX
+#ifdef __CUDA
+    if (this->conv_esolver && this->inp_->calculation == "scf" && this->inp_->out_band[0])
+    {
+        rirs::write_virtual_bands(this->exx_nao, this->exx_info_, this->kv, this->pv, *this->pelec, this->psi);
+    }
+#endif
     if (this->exx_nao.exd) this->exx_nao.exd->exx_ptr->finish_cuda_pool();
     if (this->exx_nao.exc) this->exx_nao.exc->exx_ptr->finish_cuda_pool();
 #endif
@@ -628,11 +635,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         this->pelec->set_spin_constrain_energy(escon);
     }
 
-    // call iter_finish() of ESolver_KS, where the band gap is calculated,
-    // eig and occ are printed, magnetization is calculated,
-    // charge mixing is performed, potential is updated,
-    // Harris-Foulkes and Kohn-Sham energies are computed, and meta-GGA terms,
-    // JSON output and density restart files are handled
+    // Complete KS energy, mixing, potential and iteration output before writing DFT+U.
     ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
 
     // overwrite occ_mat.txt with the latest occupation matrix and the
@@ -709,12 +712,7 @@ void ESolver_KS_LCAO<TK, TR>::after_scf(UnitCell &ucell, const int istep, const 
     //! 1) call after_scf() of ESolver_KS
     ESolver_KS::after_scf(ucell, istep, conv_esolver);
 
-    //! 2) write LCAO output using the applicable ionic or RT-TDDFT electronic step
-    //! The outer ionic driver marks the final ionic step on the cell so the
-    //! output gate can always persist the final snapshot. In RT-TDDFT one ionic
-    //! step spans several electronic substeps, so the override is limited to the
-    //! substep the solver flagged as the final one; otherwise every substep of
-    //! the final ionic step would bypass out_freq_ion.
+    //! 2) Only the last electronic substep of the last ionic step may override out_freq_ion.
     const bool is_final_step = ucell.last_ion_step && this->final_electronic_step_;
     ModuleIO::ctrl_scf_lcao<TK, TR>(
         ucell, *this->inp_, this->kv, this->pelec, this->dmat.dm, this->pv, this->gd, this->psi, hamilt_lcao,

@@ -12,6 +12,7 @@ if(ENABLE_LCAO)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
   addtest(TARGET rirs_gamma_kernel SOURCES test_gamma_kernel.cpp)
   addtest(TARGET rirs_contract SOURCES test_contract.cpp)
+  addtest(TARGET rirs_virtual_spectrum SOURCES test_virtual_spectrum.cpp)
   addtest(TARGET rirs_exchange_confirmation
           SOURCES test_exchange_confirmation.cpp)
   foreach(
@@ -77,6 +78,8 @@ if(ENABLE_LCAO)
         test_transfer_sites.cpp
         test_transfer_solve.cpp
         test_transfer_tile.cpp
+        test_virtual_pairs.cpp
+        test_virtual_residual.cpp
         ../../../source_base/test/mpi_test_main.cpp)
       add_dependencies(rirs_fit_check rirs_quadrature)
       target_link_libraries(

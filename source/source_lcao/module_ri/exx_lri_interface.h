@@ -75,6 +75,10 @@ public:
 
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& get_Hexxs() const { return this->exx_ptr->Hexxs; }
     double &get_Eexx() const { return this->exx_ptr->Eexx; }
+#ifdef __CUDA
+    void virtual_bands(const K_Vectors& kv, const Parallel_Orbitals& pv, const elecstate::ElecState& state,
+                       const psi::Psi<T>& orbitals, const std::string& request) const;
+#endif
     ModuleBase::matrix &get_force() const { return this->exx_ptr->force_exx; }
     ModuleBase::matrix &get_stress() const { return this->exx_ptr->stress_exx; }
     int get_two_level_step() const

@@ -1,5 +1,51 @@
 # Streaming RI-RS
 
+## Virtual bands after SCF
+
+Set `RIRS_VIRTUAL_BANDS="10 16"` and `out_band 1 8` to print two virtual
+spectra using one post-SCF RI-V projection on the larger window. Unset or
+`0` disables the projection. Each upper boundary includes adjacent bands
+within 10 meV if available. Supply enough unoccupied bands and check window
+convergence. The last computed band cannot reveal a missing partner.
+Only converged, separate-loop, closed-shell adaptive CUDA runs with a single
+rank and a complete Gamma-centered mesh are supported. The Gamma split is
+required for Bloch meshes. The calculation uses the original AO exchange
+and the generalized eigenvectors, then diagonalizes only the empty block.
+The SCF spectrum, density, wavefunctions, energy, forces and stress are kept.
+
+An optional `RIRS_VIRTUAL_FIT="0.01 8 1 16"` adds two fits to that same
+projection. Each pair specifies a nonnegative weight and a training window.
+The training pairs augment the occupied products and their right-hand side.
+The robust exchange subtracts the error norm from the RI-V Coulomb product.
+Small training windows can give poor extrapolations for higher empty bands.
+The implementation computes explicit pair integrals, so this diagnostic
+costs more than direct RI-V projection alone.
+For real Gamma exchange, `RIRS_VIRTUAL_ALPHA=10` rebuilds the local atomic
+sampling grid for these fits without changing `RIRS_ALPHA` during SCF.
+
+For real Gamma orbitals with a screened kernel, `RIRS_VIRTUAL_RESIDUAL="56 8 16"`
+also prints `B+`. This samples the first 16 empty bands (including partners)
+and occupied orbitals on a 56-cubed FFT grid. It adds the Coulomb norm of
+the pair density left outside the auxiliary projection through 8 inverse
+bohr. Test convergence in grid size, reciprocal cutoff, residual window
+and projected virtual space separately. The grid must resolve the chosen
+sphere. The cost includes a CPU FFT per selected pair and grid samples
+of all AOs. In a large vacuum cell this can be much larger than the cost
+of the original atom-centered projection.
+
+The separate stdout records have these comma-delimited columns
+
+    RIRS_VIRTUAL,method,eta,training,requested,used,k,band,SCF_eV,output_eV
+
+`B` denotes RI-V and `A` the augmented fit. Both indices are one-based.
+Use the occupied entries in the original `eig_occ.txt` for either spectrum.
+`RIRS_VIRTUAL_BEGIN` and `RIRS_VIRTUAL_END` record total and exchange energies
+in Ry with a monotonic start time and elapsed seconds, respectively.
+`RIRS_VIRTUAL_COST` gives occupied, projected, AO, sample, auxiliary and k
+counts followed by the additional seconds for all requested fits.
+`RIRS_VIRTUAL_STATE` reports the maximum absolute changes of occupied
+eigenvalues in Ry, occupation weights and all projected coefficients.
+
 Real Gamma calculations use a single block-cyclic fit. One MPI process uses
 local cuBLAS and cuSOLVER. Assign one GPU per world rank. With both
 `ENABLE_CUBLASMP` and `ENABLE_CUSOLVERMP`, multiple processes use the ABACUS
