@@ -28,20 +28,33 @@ void combine_history(const Mixing_Data& mdata, const T* history, const T* weight
         return;
     }
 
+    detail::sum_history_rows(length, mdata.ndim_use, history, weights, data_mix);
+}
+} // namespace
+
+template <typename T>
+void detail::sum_history_rows(size_t length, int columns, const T* history, const T* weights, T* data_mix)
+{
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
     for (size_t i = 0; i < length; ++i)
     {
         T sum = T();
-        for (int j = 0; j < mdata.ndim_use; ++j)
+        for (int j = 0; j < columns; ++j)
         {
             sum += history[j * length + i] * weights[j];
         }
         data_mix[i] = sum;
     }
 }
-} // namespace
+
+template void detail::sum_history_rows(size_t, int, const double*, const double*, double*);
+template void detail::sum_history_rows(size_t,
+                                       int,
+                                       const std::complex<double>*,
+                                       const std::complex<double>*,
+                                       std::complex<double>*);
 
 void Mixing::push_data(Mixing_Data& mdata,
                        const double* data_in,
