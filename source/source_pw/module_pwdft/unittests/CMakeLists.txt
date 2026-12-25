@@ -149,6 +149,7 @@ addtest(
        container
   SOURCES test_op_pw_exx.cpp
           test_op_pw_exx_ace.cpp
+          test_op_pw_exx_symm.cpp
           test_exx_fft_grid_policy.cpp
           test_exx_rotate_op.cpp
           ../op_pw_exx.cpp
