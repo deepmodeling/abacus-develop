@@ -12,16 +12,14 @@
 #include "source_io/module_parameter/input_parameter.h"
 
 #include <ostream>
+#include <string>
 #include <vector>
 
 namespace elecstate
 {
 
-/** Report the number of k points whose highest-band occupation exceeds 1e-4. */
-int analyze_band_window(const std::vector<double>& occupations,
-                        const int nkstot,
-                        const int nspin,
-                        std::ostream& warning_details);
+/** Return a formatted warning, or an empty string if all top bands are nearly empty. */
+std::string analyze_band_window(const std::vector<double>& occupations, const int nspin);
 
 /** Collect distributed occupations and write diagnostics from the global root. */
 void report_band_window(const ElecState* pelec,

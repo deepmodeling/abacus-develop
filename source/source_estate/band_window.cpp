@@ -48,17 +48,15 @@ std::vector<double> gather_top_occupations(const ModuleBase::matrix& wg,
 
 } // namespace
 
-int analyze_band_window(const std::vector<double>& occupations,
-                        const int nkstot,
-                        const int nspin,
-                        std::ostream& warning_details)
+std::string analyze_band_window(const std::vector<double>& occupations, const int nspin)
 {
-    if (nkstot <= 0 || occupations.size() != static_cast<std::size_t>(nkstot))
-    {
-        ModuleBase::WARNING_QUIT("analyze_band_window", "inconsistent band-window occupation data");
-    }
-
+    const int nkstot = static_cast<int>(occupations.size());
     const double empty_occ_thr = 1.0e-4;
+    std::ostringstream warning_details;
+    warning_details << "[BAND-WINDOW WARNING]\n"
+                    << "The highest computed band has non-negligible occupation.\n"
+                    << "The current band window may truncate occupied states.\n"
+                    << std::fixed << std::setprecision(6);
     int warning_count = 0;
     for (int global_k = 0; global_k < nkstot; ++global_k)
     {
@@ -69,13 +67,6 @@ int analyze_band_window(const std::vector<double>& occupations,
         }
 
         ++warning_count;
-        if (warning_count == 1)
-        {
-            warning_details << "[BAND-WINDOW WARNING]\n"
-                            << "The highest computed band has non-negligible occupation.\n"
-                            << "The current band window may truncate occupied states.\n"
-                            << std::fixed << std::setprecision(6);
-        }
         if (warning_count <= max_reported_kpoints)
         {
             int kpoint = global_k + 1;
@@ -91,16 +82,17 @@ int analyze_band_window(const std::vector<double>& occupations,
         }
     }
 
+    if (warning_count == 0)
+    {
+        return std::string();
+    }
     if (warning_count > max_reported_kpoints)
     {
         warning_details << warning_count - max_reported_kpoints << " additional affected k-point(s) omitted.\n";
     }
-    if (warning_count > 0)
-    {
-        warning_details << "Increase NBANDS and repeat the calculation.\n"
-                        << "Compare the occupations of the existing and newly included states.\n";
-    }
-    return warning_count;
+    warning_details << "Increase NBANDS and repeat the calculation.\n"
+                    << "Compare the occupations of the existing and newly included states.\n";
+    return warning_details.str();
 }
 
 void report_band_window(const ElecState* pelec,
@@ -126,22 +118,13 @@ void report_band_window(const ElecState* pelec,
 
     bool is_root = false;
     const std::vector<double> occupations = gather_top_occupations(pelec->wg, pelec->klist, input.nbands, is_root);
-    std::ostringstream warning_details;
-    const int warning_count =
-        analyze_band_window(occupations, pelec->klist->get_nkstot(), input.nspin, warning_details);
-    if (!is_root)
+    const std::string warning = analyze_band_window(occupations, input.nspin);
+    if (!is_root || warning.empty())
     {
         return;
     }
-    if (warning_count > 0)
-    {
-        screen_log << "[BAND-WINDOW WARNING] The highest computed band is occupied at " << warning_count
-                   << " k-point(s). See the running log and warning log for details.\n"
-                   << "Increase NBANDS and compare the occupations of existing and newly included states.\n"
-                   << std::flush;
-        warning_log << warning_details.str() << std::flush;
-        running_log << warning_details.str();
-    }
-    running_log << std::flush;
+    screen_log << warning << std::flush;
+    warning_log << warning << std::flush;
+    running_log << warning << std::flush;
 }
 } // namespace elecstate
