@@ -9,7 +9,6 @@
 
 #define THREADS_PER_BLOCK 256
 #define FULL_MASK 0xffffffff
-#define WARP_SIZE 64
 
 namespace hamilt
 {
@@ -17,7 +16,7 @@ namespace hamilt
 template <typename FPTYPE>
 __forceinline__ __device__ void warp_reduce(FPTYPE &val)
 {
-    for (int offset = 32; offset > 0; offset >>= 1)
+    for (int offset = warpSize / 2; offset > 0; offset >>= 1)
     {
         val += __shfl_down(val, offset); // ########????
     }
@@ -173,7 +172,7 @@ __global__ void cal_stress_nl(
         sum += nproj;
     } // ia
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress + ipol * 3 + jpol, stress_var);
     }
@@ -318,7 +317,7 @@ __global__ void cal_stress_nl(
         sum += nproj;
     } // ia
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress + ipol * 3 + jpol, stress_var);
     }
@@ -954,7 +953,7 @@ __global__ void cal_stress_onsite(
         pot_onsite += npol * npol * tlp1_2;
     } // ia
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress, stress_var);
     }
@@ -1025,7 +1024,7 @@ __global__ void cal_stress_onsite(
         sum += nprojs;
     } // ia
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress, stress_var);
     }
