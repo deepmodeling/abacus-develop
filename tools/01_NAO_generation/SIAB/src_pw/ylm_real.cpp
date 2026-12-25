@@ -1,5 +1,6 @@
 #include "ylm_real.h"
 
+#include "../../../../source/source_base/constants.h"
 #include "../src_spillage/common.h"
 
 #include <cmath>
@@ -8,10 +9,6 @@
 
 namespace
 {
-
-const double kFourPi = 4.0 * 3.14159265358979323846;
-const double kTwoPi = 2.0 * 3.14159265358979323846;
-const double kSqrtInvFourPi = 1.0 / std::sqrt(kFourPi);
 
 struct SolidHarmonicYlmTables
 {
@@ -49,8 +46,8 @@ SolidHarmonicYlmTables build_ylm_tables(const int lmax)
     {
         const std::size_t idx = static_cast<std::size_t>(l);
         const double two_l_plus_1 = static_cast<double>(2 * l + 1);
-        const double ratio0 = two_l_plus_1 / kFourPi;
-        const double ratiom = two_l_plus_1 / kTwoPi;
+        const double ratio0 = two_l_plus_1 / ModuleBase::FOUR_PI;
+        const double ratiom = two_l_plus_1 / ModuleBase::TWO_PI;
         tables.norm0[idx] = std::sqrt(ratio0);
         tables.normm[idx] = std::sqrt(ratiom);
         tables.sub_coeff[idx] = std::sqrt(two_l_plus_1);
@@ -201,7 +198,7 @@ void Ylm_Real(
     {
         for (int ig = 0; ig < ng; ++ig)
         {
-            ylm(0, ig) = kSqrtInvFourPi;
+            ylm(0, ig) = ModuleBase::SQRT_INVERSE_FOUR_PI;
         }
         return;
     }

@@ -1,8 +1,10 @@
 #include "mathzone.h"
 
+#include "../../../../source/source_base/constants.h"
+
 #include <vector>
 
-double Mathzone::PI = 3.14159265358979323846;
+double Mathzone::PI = ModuleBase::PI;
 
 namespace
 {
