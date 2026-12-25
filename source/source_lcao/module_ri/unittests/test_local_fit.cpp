@@ -15,6 +15,40 @@ namespace
 using rirs::Row;
 using rirs::linear::SparseBlocks;
 
+TEST(LocalPreconditioner, StrongCouplingInBothEigenmodes)
+{
+    // Unit diagonal, near-coincident blocks. The two eigenvalues are
+    // 1 +/- coupling. A single block-Jacobi step leaves 99% residual.
+    struct Pair
+    {
+        double coupling = .99;
+        void action(const Row& z, Row& az, MPI_Comm) const
+        {
+            az[0] = z[0] + coupling * z[1];
+            az[1] = z[1] + coupling * z[0];
+        }
+        void precondition(const Row& r, Row& z) const { z = r; }
+    };
+    Pair pair;
+    rirs::linear::CoupledPreconditioner polynomial;
+    const double beta = pair.coupling * pair.coupling;
+    const double alpha = 1. / (1. - beta);
+    polynomial.observe(1., 0.);
+    polynomial.observe(alpha, beta);
+    for (double sign : {-1., 1.})
+    {
+        const Row r = {1., sign};
+        Row z = r;
+        Row az(2);
+        polynomial.refine(pair, r, z, az, MPI_COMM_WORLD);
+        pair.action(z, az, MPI_COMM_WORLD);
+        EXPECT_GT(z[0], 0.);
+        EXPECT_NEAR(z[1], sign * z[0], 1.e-12);
+        EXPECT_NEAR(az[0], r[0], .27);
+        EXPECT_NEAR(az[1], r[1], .27);
+    }
+}
+
 struct PairCell
 {
     struct Site

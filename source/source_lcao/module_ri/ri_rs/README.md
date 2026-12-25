@@ -91,6 +91,15 @@ electronic updates and `ftol` for derivatives. Nonpositive curvature or
 failure to converge stops the calculation. A local fit requires positive
 physical screening and excludes a range split or a Bloch mesh.
 
+The example uses tighter tolerances than the defaults (`tol=1e-5`,
+`ftol=1e-6`, `it=128`). A solve starts with block Jacobi. If 32 PCG
+steps are insufficient, it checks the true residual and restarts with
+a fixed Chebyshev preconditioner based on the observed spectrum. Each
+subsequent PCG step includes 16 extra applications of the coupled block
+operator. This increases work per step and keeps the same local coefficient
+space, regularization and stopping criteria. Check the fit against a dense
+calculation when selecting a partition and cutoffs for a new system.
+
 ## Distributed quadrature
 
 Each real Gamma integration centre belongs to one MPI rank. Bounded row

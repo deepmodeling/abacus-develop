@@ -10,6 +10,8 @@
 #include "distribution.h"
 #include "distributed_matrix.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <vector>
 #include "quadrature.h"
@@ -61,6 +63,65 @@ struct FitStatus
     double energy = std::numeric_limits<double>::quiet_NaN();
 
     void require_convergence(double tolerance) const;
+};
+
+// Use a short block-Jacobi PCG sweep to estimate the spectral scale of
+// M^-1/2 A M^-1/2. Freeze a Chebyshev polynomial after the restart, so
+// subsequent PCG directions see a single symmetric preconditioner.
+class CoupledPreconditioner
+{
+    double previous_inverse = 0.;
+    double previous_radius = 0.;
+    double upper = 0.;
+    Row direction;
+    Row correction;
+
+  public:
+    static constexpr int sweep = 32;
+    static constexpr int degree = 17;
+
+    void observe(double alpha, double beta)
+    {
+        // Row sums of the Lanczos tridiagonal from the PCG recurrence.
+        const double coupling = std::sqrt(beta) * previous_inverse;
+        const double inverse = 1. / alpha;
+        const double diagonal = inverse + beta * previous_inverse;
+        const double bound = previous_radius + coupling;
+        previous_radius = diagonal + coupling;
+        upper = std::max({upper, bound, previous_radius});
+        previous_inverse = inverse;
+    }
+
+    template<class Operator>
+    void refine(Operator& op, const Row& r, Row& z, Row& residual, MPI_Comm comm)
+    {
+        // The residual polynomial is T_d((center-x)/half)/T_d(center/half).
+        // Odd degree keeps the inverse polynomial positive even above the
+        // estimated interval. The inner recurrence needs no dot products.
+        const double high = 1.2 * upper;
+        const double low = high / (degree * degree);
+        const double center = .5 * (high + low);
+        const double half = .5 * (high - low);
+        double rho = half / center;
+        for (double& value : z) value /= center;
+        direction = z;
+        correction.resize(z.size());
+        for (int k = 1; k < degree; ++k)
+        {
+            op.action(z, residual, comm);
+            for (size_t i = 0; i < r.size(); ++i) residual[i] = r[i] - residual[i];
+            op.precondition(residual, correction);
+            const double next = 1. / (2. * center / half - rho);
+            const double weight = 2. * next / half;
+            const double momentum = next * rho;
+            for (size_t i = 0; i < z.size(); ++i)
+            {
+                direction[i] = weight * correction[i] + momentum * direction[i];
+                z[i] += direction[i];
+            }
+            rho = next;
+        }
+    }
 };
 
 struct BlockPCGSolver

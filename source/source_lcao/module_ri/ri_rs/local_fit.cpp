@@ -342,6 +342,7 @@ struct FitOperator
         Row p(count);
         Row ap(count);
         double rz = 0.0;
+        CoupledPreconditioner coupled;
         bool verify = true;
         while (true)
         {
@@ -368,6 +369,7 @@ struct FitOperator
             }
 
             precondition(r, z);
+            if (fit.iterations >= coupled.sweep) coupled.refine(*this, r, z, ap, comm);
             const double next = dot(r, z, comm);
             if (!std::isfinite(next)) return fit;
             if (next <= 0.0)
@@ -391,6 +393,7 @@ struct FitOperator
             }
             const double alpha = rz / curvature;
             if (!std::isfinite(alpha)) return fit;
+            if (fit.iterations < coupled.sweep) coupled.observe(alpha, beta);
             #pragma omp parallel for
             for (size_t i = 0; i < count; ++i)
             {
@@ -400,7 +403,8 @@ struct FitOperator
             ++fit.iterations;
             fit.relative_residual = std::sqrt(dot(r, r, comm)) / norm;
             if (!std::isfinite(fit.relative_residual)) return fit;
-            verify = fit.relative_residual <= tolerance || fit.iterations >= cfg.max_iter;
+            verify = fit.relative_residual <= tolerance || fit.iterations >= cfg.max_iter
+                     || fit.iterations == coupled.sweep;
         }
     }
 };
