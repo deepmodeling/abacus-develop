@@ -27,60 +27,14 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
                            const int nkstot, 
                            const LCAO_Orbitals& orb)
 {
-    const int ntype = orb.get_ntype();
-    int lmax_orb = -1;
-    for (int it = 0; it < ntype; it++)
-    {
-        lmax_orb = std::max(lmax_orb, orb.Phi[it].getLmax());
-    }
-    const double dr = orb.get_dR();
-    const double dk = orb.get_dk();
-    const int kmesh = orb.get_kmesh() * 4 + 1;
-    int Rmesh = static_cast<int>(orb.get_Rmax() / dr) + 4;
-    Rmesh += 1 - Rmesh % 2;
-
-    const int Lmax = lmax_orb + 1;
-    const int Lmax_used = 2 * lmax_orb + 1;
-    Center2_Orb::init_Table_Spherical_Bessel(Lmax_used,
-                                             dr,
-                                             dk,
-                                             kmesh,
-                                             Rmesh,
-                                             psb_);
-
-    ModuleBase::Ylm::set_coefficients();
-
-    MGT.init_Gaunt_CH(Lmax);
-    MGT.init_Gaunt(Lmax);
-
-    const int T = 0;                                           // any selected element type
-    orb_r.set_orbital_info(orb.Phi[T].PhiLN(0, 0).getLabel(),  // atom label
-                           T,                                  // atom type
-                           1,                                  // angular momentum L
-                           1,                                  // number of orbitals of this L , just N
-                           orb.Phi[T].PhiLN(0, 0).getNr(),     // number of radial mesh
-                           orb.Phi[T].PhiLN(0, 0).getRab(),    // the mesh interval in radial mesh
-                           orb.Phi[T].PhiLN(0, 0).getRadial(), // radial mesh value(a.u.)
-                           Numerical_Orbital_Lm::Psi_Type::Psi,
-                           orb.Phi[T].PhiLN(0, 0).getRadial(), // radial wave function
-                           orb.Phi[T].PhiLN(0, 0).getNk(),
-                           orb.Phi[T].PhiLN(0, 0).getDk(),
-                           orb.Phi[T].PhiLN(0, 0).getDruniform(),
-                           false,
-                           true,
-                           PARAM.inp.cal_force);
-
-    // array initialization
+    init_orbitals(orb, PARAM.inp.cal_force);
     allocate_flag = true;
     this->kpoints_number = nkstot;
-    if (allocate_flag)
+    const int nlocal = PARAM.globalv.nlocal;
+    cal_tag = new int*[nlocal];
+    for (int iw = 0; iw < nlocal; ++iw)
     {
-        cal_tag = new int*[PARAM.globalv.nlocal];
-        for (int iw = 0; iw < PARAM.globalv.nlocal; iw++)
-        {
-            cal_tag[iw] = new int[PARAM.globalv.nlocal];
-            ModuleBase::GlobalFunc::ZEROS(cal_tag[iw], PARAM.globalv.nlocal);
-        }
+        cal_tag[iw] = new int[nlocal]();
     }
 
 #ifdef __MPI
@@ -96,21 +50,7 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
     {
         local_term++;
     }
-    int start = 0;
-    for (int rank = 0; rank < nproc; rank++)
-    {
-        if (rank == myrank)
-        {
-            if (myrank < remain)
-            {
-                start = myrank * local_term;
-            }
-            else
-            {
-                start = myrank * local_term + remain;
-            }
-        }
-    }
+    const int start = myrank * local_term + (myrank < remain ? 0 : remain);
 #else
     int start = 0;
     int local_term = PARAM.globalv.nlocal * PARAM.globalv.nlocal;
@@ -127,105 +67,6 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
             }
         }
     }
-
-    for (int TA = 0; TA < ucell.ntype; TA++)
-    {
-        for (int TB = 0; TB < ucell.ntype; TB++)
-        {
-            for (int LA = 0; LA <= orb.Phi[TA].getLmax(); LA++)
-            {
-                for (int NA = 0; NA < orb.Phi[TA].getNchi(LA); ++NA)
-                {
-                    for (int LB = 0; LB <= orb.Phi[TB].getLmax(); ++LB)
-                    {
-                        for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
-                        {
-                            center2_orb11[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB,
-                                               Center2_Orb::Orb11(orb.Phi[TA].PhiLN(LA, NA),
-                                                                  orb.Phi[TB].PhiLN(LB, NB),
-                                                                  psb_,
-                                                                  MGT)));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (int TA = 0; TA < ucell.ntype; TA++)
-    {
-        for (int TB = 0; TB < ucell.ntype; TB++)
-        {
-            for (int LA = 0; LA <= orb.Phi[TA].getLmax(); LA++)
-            {
-                for (int NA = 0; NA < orb.Phi[TA].getNchi(LA); ++NA)
-                {
-                    for (int LB = 0; LB <= orb.Phi[TB].getLmax(); ++LB)
-                    {
-                        for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
-                        {
-                            center2_orb21_r[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB,
-                                               Center2_Orb::Orb21(orb.Phi[TA].PhiLN(LA, NA),
-                                                                  orb_r,
-                                                                  orb.Phi[TB].PhiLN(LB, NB),
-                                                                  psb_,
-                                                                  MGT)));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (auto& co1: center2_orb11) 
-    {
-        for (auto& co2: co1.second) 
-        {
-            for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>>>& co3: co2.second)
-            {
-                for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>>& co4: co3.second)
-                {
-                    for (std::pair<const std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>& co5: co4.second)
-                    {
-                        for (std::pair<const std::size_t, Center2_Orb::Orb11>& co6: co5.second)
-                        {
-                            co6.second.init_radial_table();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (auto& co1: center2_orb21_r) 
-    {
-        for (auto& co2: co1.second) 
-        {
-            for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>>>& co3: co2.second)
-            {
-                for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>>& co4: co3.second)
-                {
-                    for (std::pair<const std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>& co5: co4.second)
-                    {
-                        for (std::pair<const std::size_t, Center2_Orb::Orb21>& co6: co5.second)
-                        {
-                            co6.second.init_radial_table();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    rcut_orb_.resize(orb.get_ntype());
-    for (int it = 0; it < orb.get_ntype(); ++it) 
-    {
-        rcut_orb_[it] = orb.Phi[it].getRcut();
-    }
-
-    return;
 }
 
 int unkOverlap_lcao::iw2it(const UnitCell& ucell, int iw)

@@ -9,6 +9,7 @@
 #include <vector>
 #include<cstddef>
 #include <array>
+#include <deque>
 #include <memory>
 #include <mutex>
 
@@ -91,7 +92,8 @@ public:
     class D2
     {
         public:
-        static std::vector<Sph_Bessel_Recursive::D2> sb_pool;
+        // Orbitals retain table pointers while new dr * dk grids are added.
+        static std::deque<Sph_Bessel_Recursive::D2> sb_pool;
     };
 };
 

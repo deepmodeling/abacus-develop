@@ -20,6 +20,16 @@
 class Center2_Orb::Orb21
 {
   public:
+    /// Product orbitals inherit the distance grid of the three-center integral.
+    Orb21(const Numerical_Orbital_Lm& nA1_in,
+          const Numerical_Orbital_Lm& nA2_in,
+          const Numerical_Orbital_Lm& nB_in,
+          const RadialGrid& grid,
+          const ORB_gaunt_table& MGT_in)
+        : nA1(nA1_in), nA2(nA2_in), nB(nB_in), grid_(grid), MGT(MGT_in)
+    {
+    }
+
     Orb21(const Numerical_Orbital_Lm& nA1_in,
           const Numerical_Orbital_Lm& nA2_in,
           const Numerical_Orbital_Lm& nB_in,
@@ -76,7 +86,7 @@ class Center2_Orb::Orb21
     const Numerical_Orbital_Lm& nA2;
     const Numerical_Orbital_Lm& nB;
 
-    const ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
+    RadialGrid grid_;
     const ORB_gaunt_table& MGT;
 
     using ProductOrbitals = std::map<int, Numerical_Orbital_Lm>;

@@ -36,15 +36,16 @@ int Center2_Orb::get_bessel_table_length(const double& rmax, const double& dr)
 }
 
 // Peize Lin update 2016-01-26
-void Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
-                                              const double dr,
-                                              const double dk,
-                                              const int kmesh,
-                                              const int Rmesh,
-                                              ModuleBase::Sph_Bessel_Recursive::D2*& psb)
+Center2_Orb::RadialGrid Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
+                                                                const double dr,
+                                                                const double dk,
+                                                                const int kmesh,
+                                                                const double rmax)
 {
     ModuleBase::TITLE("Center2_Orb", "init_Table_Spherical_Bessel");
 
+    const int Rmesh = get_bessel_table_length(rmax, dr);
+    ModuleBase::Sph_Bessel_Recursive::D2* psb = nullptr;
     for (ModuleBase::Sph_Bessel_Recursive::D2& sb: ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool)
     {
         if (dr * dk == sb.get_dx())
@@ -62,6 +63,7 @@ void Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
 
     psb->set_dx(dr * dk);
     psb->cal_jlx(Lmax_used+1, Rmesh, kmesh);                // +1 for drs needs psb.jlx[l+1]. Peize Lin update 2025-12-27
+    return {psb, dr};
 }
 
 namespace

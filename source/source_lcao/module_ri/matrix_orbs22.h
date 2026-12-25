@@ -94,8 +94,7 @@ class Matrix_Orbs22
     std::shared_ptr<ORB_gaunt_table> MGT;
 
   private:
-    ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
-    const double lcao_dr_ = 0.01;
+    Center2_Orb::RadialGrid radial_grid_{};
     double* lat0 = nullptr;                                                                      // restore ucell.lat0
     std::map<
         size_t,                                                                                  // TA

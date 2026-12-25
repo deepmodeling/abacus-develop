@@ -22,6 +22,7 @@ void Matrix_Orbs22::init(
     ModuleBase::timer::start("Matrix_Orbs22", "init");
 
     this->lat0 = &ucell.lat0;
+    center2_orb22_s.clear();
 
     const int Lmax = std::max({
         Exx_Abfs::Construct_Orbs::get_Lmax(orb_A1) + Exx_Abfs::Construct_Orbs::get_Lmax(orb_A2),
@@ -44,15 +45,7 @@ void Matrix_Orbs22::init(
     const double rmax
         = std::min({Exx_Abfs::Construct_Orbs::get_Rmax(orb_A1), Exx_Abfs::Construct_Orbs::get_Rmax(orb_A2)})
         + std::min({Exx_Abfs::Construct_Orbs::get_Rmax(orb_B1), Exx_Abfs::Construct_Orbs::get_Rmax(orb_B2)});
-     // The radial tables of the orbital pairs are read up to
-     // Center2_Orb::get_rmesh, so the Bessel table must have that length.
-     const int Rmesh = Center2_Orb::get_bessel_table_length(rmax, dr);
-    Center2_Orb::init_Table_Spherical_Bessel(Lmax_used,
-                                             dr,
-                                             dk,
-                                             kmesh,
-                                             Rmesh,
-                                             psb_);
+    radial_grid_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
 
     assert(orb_A1.size() == orb_A2.size());
     assert(orb_B1.size() == orb_B2.size());
@@ -74,43 +67,11 @@ void Matrix_Orbs22::init(
                                                         orb_A2[TA][LA2][NA2],
                                                         orb_B1[TB][LB1][NB1],
                                                         orb_B2[TB][LB2][NB2],
-                                                        psb_,
+                                                        radial_grid_,
                                                         *this->MGT)));
     }}}}}}}}}}
     ModuleBase::timer::end("Matrix_Orbs22", "init");
 }
-
-/*
-void Matrix_Orbs22::init_radial(const LCAO_Orbitals& orb_A1,
-                                const LCAO_Orbitals& orb_A2,
-                                const LCAO_Orbitals& orb_B1,
-                                const LCAO_Orbitals& orb_B2)
-{
-    ModuleBase::TITLE("Matrix_Orbs22", "init_radial");
-    ModuleBase::timer::start("Matrix_Orbs22", "init_radial");
-    assert(orb_A1.get_ntype() == orb_A2.get_ntype());
-    assert(orb_B1.get_ntype() == orb_B2.get_ntype());
-    for (size_t TA = 0; TA != orb_A1.get_ntype(); ++TA)
-        for (size_t TB = 0; TB != orb_B1.get_ntype(); ++TB)
-            for (int LA1 = 0; LA1 != orb_A1.Phi[TA].getLmax(); ++LA1)
-                for (size_t NA1 = 0; NA1 != orb_A1.Phi[TA].getNchi(LA1); ++NA1)
-                    for (int LA2 = 0; LA2 <= orb_A2.Phi[TA].getLmax(); ++LA2)
-                        for (size_t NA2 = 0; NA2 != orb_A2.Phi[TA].getNchi(LA2); ++NA2)
-                            for (int LB1 = 0; LB1 <= orb_B1.Phi[TB].getLmax(); ++LB1)
-                                for (size_t NB1 = 0; NB1 != orb_B1.Phi[TB].getNchi(LB1); ++NB1)
-                                    for (int LB2 = 0; LB2 <= orb_B2.Phi[TB].getLmax(); ++LB2)
-                                        for (size_t NB2 = 0; NB2 != orb_B2.Phi[TB].getNchi(LB2); ++NB2)
-                                            center2_orb22_s[TA][TB][LA1][NA1][LA2][NA2][LB1][NB1][LB2].insert(
-                                                std::make_pair(NB2,
-                                                               Center2_Orb::Orb22(orb_A1.Phi[TA].PhiLN(LA1, NA1),
-                                                                                  orb_A2.Phi[TA].PhiLN(LA2, NA2),
-                                                                                  orb_B1.Phi[TB].PhiLN(LB1, NB1),
-                                                                                  orb_B2.Phi[TB].PhiLN(LB2, NB2),
-                                                                                  psb_,
-                                                                                  *this->MGT)));
-    ModuleBase::timer::end("Matrix_Orbs22", "init_radial");
-}
-*/
 
 void Matrix_Orbs22::init_radial_table()
 {
@@ -154,7 +115,7 @@ void Matrix_Orbs22::init_radial_table(const std::map<size_t, std::map<size_t, st
                 std::set<size_t> radials;
                 for (const double& R: RsB.second)
                 {
-                    const double position = R * lat0 / lcao_dr_;
+                    const double position = R * lat0 / radial_grid_.dr;
                     const size_t iq = static_cast<size_t>(position);
                     for (size_t i = 0; i != 4; ++i)
                         radials.insert(iq + i);

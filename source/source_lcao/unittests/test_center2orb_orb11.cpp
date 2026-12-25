@@ -198,6 +198,49 @@ TEST_F(SharedRadialTablesTest, BesselTableLengthCoversTheRadialTables)
     }
 }
 
+TEST_F(SharedRadialTablesTest, NonDefaultDistanceStep)
+{
+    ORB_gaunt_table gaunt;
+    gaunt.init_Gaunt_CH(2);
+    gaunt.init_Gaunt(2);
+    const Numerical_Orbital_Lm s = make_orbital(0, 0, 81);
+    const Numerical_Orbital_Lm p = make_orbital(1, 1, 101);
+    const double cutoff = s.getRcut() + p.getRcut();
+    const int nk = s.getNk();
+    const double dk = s.getDk();
+    const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
+    // A common grid point for all three steps, independent of the AO mesh.
+    const ModuleBase::Vector3<double> point(0.0, 0.0, 1.0);
+    const Center2_Orb::RadialGrid ref_grid = Center2_Orb::init_Table_Spherical_Bessel(1, 0.01, dk, nk, cutoff);
+    Center2_Orb::Orb11 reference(s, p, ref_grid, gaunt);
+    reference.init_radial_table();
+    const double overlap = reference.cal_overlap(origin, point, 0, 0);
+    const ModuleBase::Vector3<double> gradient = reference.cal_grad_overlap(origin, point, 0, 0);
+    ASSERT_GT(std::abs(overlap), 1e-6);
+    ASSERT_GT(gradient.norm(), 1e-6);
+
+    for (const double dr : {0.02, 0.005})
+    {
+        SCOPED_TRACE(dr);
+        const Center2_Orb::RadialGrid grid = Center2_Orb::init_Table_Spherical_Bessel(1, dr, dk, nk, cutoff);
+        Center2_Orb::Orb11 full(s, p, grid, gaunt);
+        std::vector<Center2_Orb::Orb11*> batch{&full};
+        Center2_Orb::Orb11::init_radial_table(batch, false);
+        compare(full.cal_overlap(origin, point, 0, 0), overlap);
+        compare(full.cal_grad_overlap(origin, point, 0, 0), gradient);
+
+        const std::size_t index = static_cast<std::size_t>(point.z / dr);
+        const std::set<std::size_t> stencil{index, index + 1, index + 2, index + 3};
+        Center2_Orb::Orb11 selective(s, p, grid, gaunt);
+        selective.init_radial_table(stencil);
+        compare(selective.cal_overlap(origin, point, 0, 0), overlap);
+        compare(selective.cal_grad_overlap(origin, point, 0, 0), gradient);
+        // Another grid must not invalidate a previously retained table.
+        reference.init_radial_table();
+        compare(reference.cal_overlap(origin, point, 0, 0), overlap);
+    }
+}
+
 TEST_F(SharedRadialTablesTest, PrivateOrb11) { compare_orb11(false, false); }
 
 #ifdef __MPI

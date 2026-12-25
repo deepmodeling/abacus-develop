@@ -23,7 +23,7 @@ class Center2_Orb::Orb22
           const Numerical_Orbital_Lm& nA2_in,
           const Numerical_Orbital_Lm& nB1_in,
           const Numerical_Orbital_Lm& nB2_in,
-          const ModuleBase::Sph_Bessel_Recursive::D2* psb,
+          const RadialGrid& grid,
           const ORB_gaunt_table& MGT_in);
 
     void init_radial_table();
@@ -49,7 +49,7 @@ class Center2_Orb::Orb22
     const Numerical_Orbital_Lm& nB1;
     const Numerical_Orbital_Lm& nB2;
 
-    const ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
+    const RadialGrid grid_;
     const ORB_gaunt_table& MGT;
 
     std::map<int, Numerical_Orbital_Lm> nB;

@@ -10,9 +10,9 @@ Center2_Orb::Orb22::Orb22(const Numerical_Orbital_Lm& nA1_in,
                           const Numerical_Orbital_Lm& nA2_in,
                           const Numerical_Orbital_Lm& nB1_in,
                           const Numerical_Orbital_Lm& nB2_in,
-                          const ModuleBase::Sph_Bessel_Recursive::D2* psb,
+                          const RadialGrid& grid,
                           const ORB_gaunt_table& MGT_in)
-    : nA1(nA1_in), nA2(nA2_in), nB1(nB1_in), nB2(nB2_in), psb_(psb), MGT(MGT_in)
+    : nA1(nA1_in), nA2(nA2_in), nB1(nB1_in), nB2(nB2_in), grid_(grid), MGT(MGT_in)
 {
 }
 
@@ -49,7 +49,7 @@ void Center2_Orb::Orb22::init_radial_table()
                                       true,
                                       PARAM.inp.cal_force); // mohan add 2021-05-07
 
-        this->orb21s.insert(std::make_pair(LB, Center2_Orb::Orb21(nA1, nA2, this->nB[LB], psb_, this->MGT)));
+        this->orb21s.insert(std::make_pair(LB, Center2_Orb::Orb21(nA1, nA2, this->nB[LB], grid_, this->MGT)));
 
         this->orb21s.at(LB).init_radial_table();
     }
@@ -88,7 +88,7 @@ void Center2_Orb::Orb22::init_radial_table(const std::set<size_t>& radials)
                                       true,
                                       PARAM.inp.cal_force);
 
-        this->orb21s.insert(std::make_pair(LB, Center2_Orb::Orb21(nA1, nA2, this->nB[LB], psb_, this->MGT)));
+        this->orb21s.insert(std::make_pair(LB, Center2_Orb::Orb21(nA1, nA2, this->nB[LB], grid_, this->MGT)));
 
         this->orb21s.at(LB).init_radial_table(radials);
     }
