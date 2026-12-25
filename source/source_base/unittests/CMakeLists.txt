@@ -123,9 +123,9 @@ addtest(
   SOURCES test_math_sphbes.cpp ../math_sphbes.cpp)
 
 addtest(
-  TARGET MODULE_BASE_mymath
+  TARGET MODULE_BASE_math_sort
   LIBS parameter
-  SOURCES test_mymath.cpp ../mymath.cpp ../timer.cpp)
+  SOURCES test_math_sort.cpp ../math_sort.cpp ../timer.cpp)
 
 addtest(
   TARGET MODULE_BASE_math_ylmreal

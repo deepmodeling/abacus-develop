@@ -24,6 +24,7 @@ add_library(
   math_integral.cpp
   math_lebedev_laikov.cpp
   math_polyint.cpp
+  math_sort.cpp
   math_sphbes.cpp
   math_erf_complex.cpp
   math_ylmreal.cpp
@@ -34,7 +35,6 @@ add_library(
   matrix3.cpp
   memory_budget.cpp
   memory_recorder.cpp
-  mymath.cpp
   opt_cg.cpp
   opt_dcsrch.cpp
   opt_tn.cpp

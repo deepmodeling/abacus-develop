@@ -1,5 +1,5 @@
 #include "symmetry.h"
-#include "source_base/mymath.h"
+#include "source_base/math_sort.h"
 
 namespace ModuleSymmetry
 {

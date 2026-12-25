@@ -173,6 +173,7 @@ OBJS_BASE=assoc_laguerre.o\
     math_lebedev_laikov.o\
     math_polyint.o\
     math_sphbes.o\
+    math_sort.o\
     math_erf_complex.o\
     math_ylmreal.o\
     math_bspline.o\
@@ -185,7 +186,6 @@ OBJS_BASE=assoc_laguerre.o\
     matrix3.o\
     memory_budget.o\
     memory_recorder.o\
-    mymath.o\
     para_gemm.o\
     realarray.o\
     sph_bessel_rec_d1.o\

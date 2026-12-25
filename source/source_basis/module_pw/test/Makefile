@@ -113,7 +113,7 @@ VPATH=../../../source_main\
 MATH_OBJS0=matrix.o\
 matrix3.o\
 tool_quit.o\
-mymath.o\
+math_sort.o\
 timer.o\
 pw_basis.o\
 pw_distributer.o\

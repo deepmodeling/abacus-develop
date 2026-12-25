@@ -1,4 +1,4 @@
-#include "mymath.h"
+#include "math_sort.h"
 
 #include "timer.h"
 
@@ -12,7 +12,7 @@ namespace ModuleBase
 namespace
 {
 
-void heapAjust(double *r, int *ind, int s, int m)
+void heap_adjust(double *r, int *ind, int s, int m)
 {
     double rc = r[s];
     int ic = ind[s];
@@ -42,10 +42,10 @@ void heapAjust(double *r, int *ind, int s, int m)
 
 void heapsort(const int n, double *r, int *ind)
 {
-    ModuleBase::timer::start("mymath", "heapsort");
+    ModuleBase::timer::start("math_sort", "heapsort");
     if (n <= 0)
     {
-        ModuleBase::timer::end("mymath", "heapsort");
+        ModuleBase::timer::end("math_sort", "heapsort");
         return;
     }
 
@@ -57,9 +57,10 @@ void heapsort(const int n, double *r, int *ind)
         }
     }
 
+    const int last = n - 1;
     for (int i = n / 2; i >= 0; --i)
     {
-        heapAjust(r, ind, i, n - 1);
+        heap_adjust(r, ind, i, last);
     }
 
     for (int i = n - 1; i > 0; --i)
@@ -70,9 +71,10 @@ void heapsort(const int n, double *r, int *ind)
         const int ic = ind[0];
         ind[0] = ind[i];
         ind[i] = ic;
-        heapAjust(r, ind, 0, i - 1);
+        const int prev = i - 1;
+        heap_adjust(r, ind, 0, prev);
     }
-    ModuleBase::timer::end("mymath", "heapsort");
+    ModuleBase::timer::end("math_sort", "heapsort");
 }
 
 // Sort ra[0..n-1] in ascending order while carrying ind[0..n-1] along.

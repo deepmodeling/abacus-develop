@@ -10,7 +10,7 @@
 namespace
 {
 
-void heapAjust(double *r, int *ind, int s, int m)
+void heap_adjust(double *r, int *ind, int s, int m)
 {
     double rc = r[s];
     int ic = ind[s];
@@ -40,10 +40,10 @@ void heapAjust(double *r, int *ind, int s, int m)
 
 void heapsort(const int n, double *r, int *ind)
 {
-    timer::tick("mymath", "heapsort");
+    timer::tick("heapsort", "heapsort");
     if (n <= 0)
     {
-        timer::tick("mymath", "heapsort");
+        timer::tick("heapsort", "heapsort");
         return;
     }
 
@@ -55,9 +55,10 @@ void heapsort(const int n, double *r, int *ind)
         }
     }
 
+    const int last = n - 1;
     for (int i = n / 2; i >= 0; --i)
     {
-        heapAjust(r, ind, i, n - 1);
+        heap_adjust(r, ind, i, last);
     }
 
     for (int i = n - 1; i > 0; --i)
@@ -68,9 +69,10 @@ void heapsort(const int n, double *r, int *ind)
         const int ic = ind[0];
         ind[0] = ind[i];
         ind[i] = ic;
-        heapAjust(r, ind, 0, i - 1);
+        const int prev = i - 1;
+        heap_adjust(r, ind, 0, prev);
     }
-    timer::tick("mymath", "heapsort");
+    timer::tick("heapsort", "heapsort");
 }
 
 // Sort 1-based arrays ra[1..n] in ascending order while carrying ind[1..n] along.

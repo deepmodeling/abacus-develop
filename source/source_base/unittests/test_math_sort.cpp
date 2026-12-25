@@ -1,11 +1,12 @@
-#include "../mymath.h"
+#include "source_base/math_sort.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <utility>
 #include <vector>
 
-TEST(MymathTest, Heapsort)
+TEST(MathSortTest, Heapsort)
 {
     const int number = 5;
     const std::size_t count = static_cast<std::size_t>(number);
@@ -22,7 +23,7 @@ TEST(MymathTest, Heapsort)
     EXPECT_EQ(index[4], 0);
 }
 
-TEST(MymathTest, HeapsortPreservesCallerIndicesAndHandlesDuplicates)
+TEST(MathSortTest, HeapsortPreservesCallerIndicesAndHandlesDuplicates)
 {
     const std::vector<double> orig_rr = {3.0, 1.0, 3.0, 2.0, 1.0, 3.0};
     const std::vector<int> orig_id = {40, 20, 10, 50, 30, 5};
@@ -35,14 +36,21 @@ TEST(MymathTest, HeapsortPreservesCallerIndicesAndHandlesDuplicates)
     const std::vector<double> expected_rr = {1.0, 1.0, 2.0, 3.0, 3.0, 3.0};
     EXPECT_EQ(rr, expected_rr);
 
-    // Every output entry (rr[k], id[k]) must match its original input pair.
-    std::vector<int> sorted_ids = id;
-    std::sort(sorted_ids.begin(), sorted_ids.end());
-    const std::vector<int> expected_sorted_ids = {5, 10, 20, 30, 40, 50};
-    EXPECT_EQ(sorted_ids, expected_sorted_ids);
+    // Verify each (rr[k], id[k]) pair matches an original (orig_rr[j], orig_id[j]) pair.
+    const std::size_t pair_count = orig_rr.size();
+    std::vector<std::pair<double, int>> actual_pairs(pair_count);
+    std::vector<std::pair<double, int>> expected_pairs(pair_count);
+    for (std::size_t k = 0; k < pair_count; ++k)
+    {
+        actual_pairs[k] = std::make_pair(rr[k], id[k]);
+        expected_pairs[k] = std::make_pair(orig_rr[k], orig_id[k]);
+    }
+    std::sort(actual_pairs.begin(), actual_pairs.end());
+    std::sort(expected_pairs.begin(), expected_pairs.end());
+    EXPECT_EQ(actual_pairs, expected_pairs);
 }
 
-TEST(MymathTest, HeapsortEdgeCases)
+TEST(MathSortTest, HeapsortEdgeCases)
 {
     ModuleBase::heapsort(0, nullptr, nullptr);
     ModuleBase::heapsort(-2, nullptr, nullptr);
@@ -60,7 +68,7 @@ TEST(MymathTest, HeapsortEdgeCases)
     EXPECT_EQ(empty_index[0], 9);
 }
 
-TEST(MymathTest, HpsortAutoInitIndices)
+TEST(MathSortTest, HpsortAutoInitIndices)
 {
     const int number = 5;
     const std::size_t count = static_cast<std::size_t>(number);
@@ -75,7 +83,7 @@ TEST(MymathTest, HpsortAutoInitIndices)
     EXPECT_EQ(index, expected_index);
 }
 
-TEST(MymathTest, HpsortPreservesCallerIndicesAndBreaksTiesByIndex)
+TEST(MathSortTest, HpsortPreservesCallerIndicesAndBreaksTiesByIndex)
 {
     const int number = 6;
     std::vector<double> rr = {3.0, 1.0, 3.0, 2.0, 1.0, 3.0};
@@ -89,7 +97,7 @@ TEST(MymathTest, HpsortPreservesCallerIndicesAndBreaksTiesByIndex)
     EXPECT_EQ(index, expected_index);
 }
 
-TEST(MymathTest, HpsortEdgeCases)
+TEST(MathSortTest, HpsortEdgeCases)
 {
     std::vector<double> single_rr = {42.0};
     std::vector<int> single_index = {0};
