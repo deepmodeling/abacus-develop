@@ -23,26 +23,37 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     const size_t nf = size_t(3) * cell.nat;
     const double spin_factor = k.densities.size() == 1 ? -2. : -1.;
     Row sum(nf + (k.strain ? 9 : 0));
-    for (const Row& d : k.densities)
+    if (k.linear)
     {
-        IonicBars bars;
-        adaptive(k,gpu,d,nullptr,&bars);
-        gpu.clear();
+        for (size_t s = 0; s < k.densities.size(); ++s)
+        {
+            k.linear->differentiate_spin(s, cv, cell, k.points, k.densities[s],
+                                         k.strain, k.radial, k.comm, spin_factor, sum);
+        }
+    }
+    else
+    {
+        for (const Row& d : k.densities)
+        {
+            IonicBars bars;
+            adaptive(k,gpu,d,nullptr,&bars);
+            gpu.clear();
 
-        Row forces(sum.size());
-        Row rhs;
-        k.integrate(bars.xd,rhs,true,&forces);
-        Row().swap(bars.xd);
-        sampling_gradient(k,cell,g,basis,cutoff,bars.x,forces);
-        Row().swap(bars.x);
-        // Reciprocal derivatives enter with the opposite sign to the real-space forces.
-        Row metric(bars.metric.capacity);
-        distributed::download(metric.data(),bars.metric.data,metric.size());
-        bars.metric.clear();
-        const distributed::ProcessGrid shape=k.grid();
-        const Row dv=distributed_fourier(cv,cell,shape,&metric,k.strain,k.radial);
-        for (size_t i = 0; i < sum.size(); ++i)
-            sum[i] += spin_factor * (forces[i] - dv[i]);
+            Row forces(sum.size());
+            Row rhs;
+            k.integrate(bars.xd,rhs,true,&forces);
+            Row().swap(bars.xd);
+            sampling_gradient(k,cell,g,basis,cutoff,bars.x,forces);
+            Row().swap(bars.x);
+            // Reciprocal derivatives enter with the opposite sign to the real-space forces.
+            Row metric(bars.metric.capacity);
+            distributed::download(metric.data(),bars.metric.data,metric.size());
+            bars.metric.clear();
+            const distributed::ProcessGrid shape=k.grid();
+            const Row dv=distributed_fourier(cv,cell,shape,&metric,k.strain,k.radial);
+            for (size_t i = 0; i < sum.size(); ++i)
+                sum[i] += spin_factor * (forces[i] - dv[i]);
+        }
     }
     sum_matrix(sum.data(),sum.size(),k.comm);
     ex.force_exx.create(cell.nat,3);

@@ -496,3 +496,4 @@ extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int 
 #include "transfer_batch.cuh"
 #include "translated_transfer.cuh"
 #include "bloch_sparse.cuh"
+#include "linear_quad.cuh"

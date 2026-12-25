@@ -6,6 +6,7 @@ addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
 if(ENABLE_LCAO)
   addtest(TARGET rirs_process_grid SOURCES test_process_grid.cpp)
   addtest(TARGET rirs_q_group SOURCES test_q_group.cpp)
+  addtest(TARGET rirs_image_cells SOURCES test_image_cells.cpp)
   addtest(TARGET rirs_matrix_extent SOURCES test_matrix_extent.cpp)
   addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
   addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
@@ -42,6 +43,11 @@ if(ENABLE_LCAO)
       SOURCES test_translations.cpp
       KEEP_FEATURE_DEFINITIONS __CUDA)
     addtest(
+      TARGET rirs_linear_plan
+      LIBS base parameter device CUDA::cudart
+      SOURCES test_linear_plan.cpp
+      KEEP_FEATURE_DEFINITIONS __CUDA)
+    addtest(
       TARGET rirs_translation_data
       LIBS CUDA::cudart
       SOURCES test_translation_data.cpp
@@ -65,6 +71,7 @@ if(ENABLE_LCAO)
         test_bloch_sparse.cpp
         test_distributed_fit.cpp
         test_fourier_blocks.cpp
+        test_linear_solver.cpp
         test_potential.cpp
         test_transfer_fit.cpp
         test_transfer_sites.cpp

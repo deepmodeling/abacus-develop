@@ -9,6 +9,7 @@ if(USE_CUDA
     orbital_gradient.cuh
     becke_grid.cuh
     becke_grid.h
+    linear_quad.cuh
     potential.cuh
     potential_modes.cuh
     potential_sites.cuh

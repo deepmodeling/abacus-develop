@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_SAMPLE_H
 #define ABACUS_RIRS_SAMPLE_H
 #include "grid.h"
+#include "image_cells.h"
 #include "becke_response.h"
 #include "source_base/matrix3.h"
 #include "source_base/math_ylmreal.h"
@@ -190,20 +191,21 @@ struct Geometry
     int naux(int a) const { return aux[a+1]-aux[a]; }
 
     template<class Orbitals>
-    Points grid(int a, int alpha, int la, int lp, double radius, const Orbitals& orbitals) const
+    Points grid(int a, int alpha, int la, int lp, double radius, const Orbitals& orbitals,
+                const ImageCells& cells, size_t origin) const
     {
-        const size_t origin = std::find(images.begin(),images.end(),Image{a,{0,0,0}})-images.begin();
         const Point center = centers[origin];
         Points local;
         std::vector<int> atoms;
         size_t index = 0;
-        for (size_t i=0; i<images.size(); ++i)
-            if ((centers[i]-center).norm() <= 2*radius)
-            {
-                if (i == size_t(origin)) index = local.size();
-                local.push_back(centers[i]);
-                atoms.push_back(images[i].first);
-            }
+        const double reach=2*radius;
+        const std::vector<size_t> neighborhood=cells.within(centers,center,reach);
+        for (size_t i:neighborhood)
+        {
+            if (i==origin) index=local.size();
+            local.push_back(centers[i]);
+            atoms.push_back(images[i].first);
+        }
         Points pool = candidates(center,width(a),alpha,la,lp,radius);
         const int target=dimension(size_t(alpha)*width(a));
         for(size_t density=size_t(2)*alpha;;density*=2)

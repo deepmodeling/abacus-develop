@@ -4,6 +4,7 @@
 #include "exchange_confirmation.h"
 #include "fourier.h"
 #include "distributed_linalg.h"
+#include "linear_exchange.h"
 #include "support.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include "source_base/sph_bessel_recursive.h"
@@ -75,6 +76,7 @@ struct Kernel
     PotentialData field;
     std::shared_ptr<BlochExchange> bloch;
     std::shared_ptr<ExchangeHistory> exchange_history;
+    std::shared_ptr<linear::LinearState> linear;
     ExchangeConfirmation confirmation;
     // Recreate the same immutable distribution after releasing GPU workspaces.
     distributed::ProcessGrid grid() const
@@ -86,6 +88,7 @@ struct Kernel
     Kernel(bool strain_in,const UnitCell& lattice) : strain(strain_in), cell(&lattice) {}
 
     const bool strain;
+    bool keep_density = true;
     std::function<void(const Row&,Row&,bool,Row*)> integrate;
     const UnitCell* cell=nullptr;
     Row x;
@@ -141,6 +144,16 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     k.ranks=size;
     k.ao=g.ao;
     k.metric_width=p;
+    const LinearConfig lin_cfg = linear_config();
+    if (lin_cfg.enabled)
+    {
+        k.linear = std::make_shared<linear::LinearState>(lin_cfg);
+        k.linear->initialize(cv, cell, basis, k.points, alpha, cutoff,
+                             k.radial.split.omega, k.tail_width, auxiliary, k.radial, rank, size);
+        const double elapsed = barrier(comm) - start;
+        std::printf("RIRS_IO,prepare,%d,%.9g,%lld\n", rank, elapsed, writes() - before);
+        return;
+    }
     k.rows=shape.sampling_rows(n);
     {
         const int local=k.rows.size();

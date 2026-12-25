@@ -71,10 +71,15 @@ struct ReferenceGrid
     {
         const int nat=g.type.size();
         Points centers(nat);
+        std::vector<size_t> origins(nat);
         for (size_t j=0;j<g.images.size();++j)
         {
             const Image& image=g.images[j];
-            if (image.second==std::array<int,3>{0,0,0}) centers[image.first]=g.centers[j];
+            if (image.second==std::array<int,3>{0,0,0})
+            {
+                centers[image.first]=g.centers[j];
+                origins[image.first]=j;
+            }
         }
         std::vector<int> boundaries=g.ao;
         for (int& i:boundaries) i=dimension(size_t(i)*alpha);
@@ -109,9 +114,10 @@ struct ReferenceGrid
                 const int l=int(orbitals.size())-1;
                 la=std::max(la,l);
             }
+            const ImageCells cells(g.centers,cutoff);
             for (size_t a=rank;a<size_t(nat);a+=size)
             {
-                const Points samples=g.grid(a,alpha,la,lp,cutoff,basis);
+                const Points samples=g.grid(a,alpha,la,lp,cutoff,basis,cells,origins[a]);
                 for (size_t i=0;i<samples.size();++i)
                     offsets[first[a]+i]=samples[i]-centers[a];
             }

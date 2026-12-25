@@ -227,3 +227,21 @@ Image separations enter the strain derivative before atom indices are
 folded. A periodic image of the same atom can contribute to stress even
 when its force cancels. The weight threshold is a discrete filter, so
 finite differences that cross the threshold can include a small jump.
+
+## Linear-scaling O(N) mode
+
+Set `RIRS_LINEAR` (for example `RIRS_LINEAR=1`, `RIRS_LINEAR=atom`, or
+`RIRS_LINEAR=cell:rq=18:ro=18:it=128:tol=1e-5:ftol=1e-6:tail=3.8`) on real
+Gamma screened-exchange calculations (`omega > 0`) to enable the opt-in
+block-sparse linear-scaling RI-RS path. Leaving `RIRS_LINEAR` unset or `0`
+preserves the global dense path unchanged.
+
+The linear-scaling path restricts the fitting coefficient tensor `C` to a
+disjoint block-diagonal subspace (`atom` for single-atom blocks or `cell` for
+primitive-cell clusters) and solves the variational Galerkin equation
+`P_S(Q C V) = P_S(Y)` with GPU block-Jacobi / Additive Schwarz PCG using
+strictly positive-definite principal submatrices `Q_g` and `V_g`, warm-started
+across SCF outer iterations. Both the local-neighborhood real-space grid
+contraction and the sparse periodic Fourier metric avoid allocating global
+dense `n x n`, `n x p`, or `p x p` matrices, while differentiating the exact
+variational functional `2<Y, C> - <Q C V, C>` for analytic forces and stress.

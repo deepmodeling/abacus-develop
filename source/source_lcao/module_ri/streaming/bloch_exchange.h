@@ -345,6 +345,7 @@ std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& 
                                       bool real,std::shared_ptr<Kernel>& previous)
 {
     std::shared_ptr<Kernel> kernel=std::make_shared<Kernel>(input.cal_stress,cell);
+    kernel->keep_density = input.cal_force || input.cal_stress;
     if (previous && previous->cell==&cell) kernel->reference=std::move(previous->reference);
     previous.reset();
     RangeSplit& split=kernel->radial.split;
