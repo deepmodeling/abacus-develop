@@ -31,7 +31,7 @@ void Plain_Mixing::tem_push_data(Mixing_Data& mdata,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-    for (int i = 0; i < length; ++i)
+    for (size_t i = 0; i < length; ++i)
     {
         F_tmp[i] = data_out[i] - data_in[i];
     }
@@ -50,18 +50,18 @@ void Plain_Mixing::tem_push_data(Mixing_Data& mdata,
 template void Plain_Mixing::simple_mix(double* data_new,
                                        const double* data_in,
                                        const double* data_out,
-                                       const int& length,
+                                       const size_t& length,
                                        std::function<void(double*)> screen);
 template void Plain_Mixing::simple_mix(std::complex<double>* data_new,
                                        const std::complex<double>* data_in,
                                        const std::complex<double>* data_out,
-                                       const int& length,
+                                       const size_t& length,
                                        std::function<void(std::complex<double>*)> screen);
 template <class FPTYPE>
 void Plain_Mixing::simple_mix(FPTYPE* data_new,
                               const FPTYPE* data_in,
                               const FPTYPE* data_out,
-                              const int& length,
+                              const size_t& length,
                               std::function<void(FPTYPE*)> screen)
 {
     if (screen == nullptr)
@@ -69,7 +69,7 @@ void Plain_Mixing::simple_mix(FPTYPE* data_new,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (int ig = 0; ig < length; ig++)
+        for (size_t ig = 0; ig < length; ++ig)
         {
             data_new[ig] = data_in[ig] + this->mixing_beta * (data_out[ig] - data_in[ig]);
         }
@@ -80,7 +80,7 @@ void Plain_Mixing::simple_mix(FPTYPE* data_new,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (int i = 0; i < length; ++i)
+        for (size_t i = 0; i < length; ++i)
         {
             F_tmp[i] = data_out[i] - data_in[i];
         }
@@ -88,7 +88,7 @@ void Plain_Mixing::simple_mix(FPTYPE* data_new,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (int i = 0; i < length; ++i)
+        for (size_t i = 0; i < length; ++i)
         {
             data_new[i] = data_in[i] + this->mixing_beta * F_tmp[i];
         }
