@@ -316,7 +316,7 @@ const T *OperatorEXXPW<T, Device>::pair_potential(
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::add_source(const int nbands, const Real weight) const
+void OperatorEXXPW<T, Device>::add_source(const int nbands, const Real weight, const T *source_real) const
 {
     const int grid = exx_grid_size();
     const int chunk = exx_band_chunk(nbands);
@@ -324,9 +324,9 @@ void OperatorEXXPW<T, Device>::add_source(const int nbands, const Real weight) c
     for (int start = 0; start < nbands; start += chunk)
     {
         const int count = std::min(chunk, nbands - start);
-        const T *potential = pair_potential(start, count, spin_stride, psi_mq_real, grid);
+        const T *potential = pair_potential(start, count, spin_stride, source_real, grid);
         T *out = fock_real_.data<T>() + static_cast<std::size_t>(start) * grid;
-        exx_accum_op<T, Device>()(count, grid, spin_stride, potential, psi_mq_real, weight, out);
+        exx_accum_op<T, Device>()(count, grid, spin_stride, potential, source_real, weight, out);
     }
 }
 
@@ -431,8 +431,8 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     int shape[3] = {0, 0, 0};
     const bool shared = source_points_->para_k.kpar > 1;
     exx_grid::grid_shape(*wfcpw, *source_basis_, *rhopw_dev_, shared, shape);
-    // The small grid must be strictly smaller than the wavefunction box:
-    // psi_mq_real holds wfcpw->nrxx entries. Compare the box volumes.
+    if (select_symmetry_grid(shape)) { return; }
+    // The small grid must be strictly smaller than the wavefunction box.
     const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];
     if (sg_volume >= wfcpw->nrxx)
     {

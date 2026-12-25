@@ -431,6 +431,7 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_exx_ace.o\
     op_pw_exx_fft.o\
     op_pw_exx_pot.o\
+    op_pw_exx_symm.o\
     exx_fft_grid_policy.o\
     exx_slab.o\
     hpsi_norm_op.o\

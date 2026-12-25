@@ -156,19 +156,20 @@ double OperatorEXXPW<T, Device>::gygi_sum(const int ik, double *sum) const
 {
     const ModulePW::PW_Basis &rho = *rhopw_dev_;
     const K_Vectors &kv = *source_points_;
-    const bool distributed = kv.para_k.kpar > 1;
+    const bool use_global_q = has_reduced_q_ || kv.para_k.kpar > 1;
     const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
-    const std::vector<Vector> &qc = distributed ? qvec_c_ : kv.kvec_c;
-    const std::vector<Vector> &qd = distributed ? qvec_d_ : kv.kvec_d;
+    const std::vector<Vector> &qc = use_global_q ? qvec_c_ : kv.kvec_c;
+    const std::vector<Vector> &qd = use_global_q ? qvec_d_ : kv.kvec_d;
+    const int nq = use_global_q ? static_cast<int>(qc.size()) : (kv.get_nkstot() / kv.get_spin_mult());
     const double beta = 10.0 / (source_basis_->gk_ecut * rho.tpiba2);
     constexpr int count = Stress ? 6 : 1;
     constexpr int width = count + 1;
     double sums[width] = {};
-    for (int iq = 0; iq < kv.get_nkstot_nospin(); ++iq)
+    for (int iq = 0; iq < nq; ++iq)
     {
         const Vector dk = wfcpw->kvec_c[ik] - qc[iq];
         const Vector dd = wfcpw->kvec_d[ik] - qd[iq];
-        const double weight = distributed ? q_weights_[iq] : kv.wk[iq] / spin_deg;
+        const double weight = use_global_q ? q_weights_[iq] : kv.wk[iq] / spin_deg;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(+ : sums[ : width])
 #endif

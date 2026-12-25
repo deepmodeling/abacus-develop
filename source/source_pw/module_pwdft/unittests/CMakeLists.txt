@@ -155,6 +155,7 @@ addtest(
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../op_pw_exx_symm.cpp
           ../exx_fft_grid_policy.cpp
           ../exx_slab.cpp
           ../op_pw.cpp
@@ -192,6 +193,7 @@ addtest(
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../op_pw_exx_symm.cpp
           ../exx_fft_grid_policy.cpp
           ../exx_slab.cpp
           ../op_pw.cpp
