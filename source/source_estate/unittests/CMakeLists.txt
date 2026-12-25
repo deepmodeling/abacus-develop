@@ -15,7 +15,7 @@ addtest(
 addtest(
   TARGET MODULE_ESTATE_band_window
   LIBS base device
-  SOURCES test_band_window.cpp ../band_window.cpp ../fp_energy.cpp)
+  SOURCES test_band_window.cpp ../band_window.cpp)
 
 addtest(
   TARGET MODULE_ESTATE_pcc_0d
