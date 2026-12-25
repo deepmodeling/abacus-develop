@@ -500,9 +500,6 @@ void Nonlocal_maths<FPTYPE, Device>::prepare_vkb_ptr(
     FPTYPE *vq_in,
     FPTYPE **vq_ptrs)
 {
-    // std::complex<FPTYPE>** vkb_ptrs[nh];
-    // const FPTYPE** ylm_ptrs[nh];
-    // const FPTYPE** vq_ptrs[nh];
     int ih = 0;
     for (int nb = 0; nb < nbeta; nb++)
     {
@@ -536,7 +533,6 @@ void Nonlocal_maths<FPTYPE, Device>::cal_dvkb_index(
         int l = nhtol[it * nhtol_nc + ih];
         for (int m = 0; m < 2 * l + 1; m++)
         {
-            // std::cout << "in function cal_dvkb_index, nhtol(" << it << ", " << ih << ") = " << l << std::endl;
             int lm = l * l + m;
             indexes[ih * 4] = lm;     // the index of ylm matrix, for given l and m, together with ig to get value
             indexes[ih * 4 + 1] = nb; // the iproj of present atom type
@@ -569,8 +565,10 @@ void Nonlocal_maths<FPTYPE, Device>::dylmr2(
     // via regular solid harmonics R_lm(g) = |g|^l Y_lm(g / |g|):
     //   dY_lm / dg_a = (1 / |g|) * (dR_lm / du_a|_{u = g/|g|} - l * u_a * Y_lm(u))
     // Evaluating the scaled solid Legendre recurrence and harmonic (x + i y)^m
-    // polynomials directly in Cartesian coordinates avoids spherical-coordinate
-    // pole singularities along the z-axis and finite-difference truncation error.
+    // polynomials directly in Cartesian coordinates avoids z-axis pole singularities.
+    // Note: ModuleBase::YlmReal::grad_Ylm_Real is not reused here because it is
+    // double-only, writes all three components into ModuleBase::matrix alongside ylm,
+    // and relies on global ModuleBase::Ylm::set_coefficients() state.
     const int lmax = resolve_lmax_from_nylm(nylm);
     const SolidHarmonicTables tables = build_solid_harmonic_tables(lmax);
 

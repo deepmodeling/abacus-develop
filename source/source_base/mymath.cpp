@@ -9,66 +9,70 @@
 
 namespace ModuleBase
 {
+namespace
+{
 
 void heapAjust(double *r, int *ind, int s, int m)
 {
-    int j = 0, ic = 0;
-    double rc = 0.0;
-    rc = r[s];
-    ic = ind[s];
+    double rc = r[s];
+    int ic = ind[s];
 
-    for (j = 2 * s; j <= m; j *= 2)
+    for (int j = 2 * s; j <= m; j *= 2)
     {
         if (j < m && (r[j] < r[j + 1]))
-            j++;
+        {
+            ++j;
+        }
 
         if (!(rc < r[j]))
+        {
             break;
+        }
 
         r[s] = r[j];
-
         ind[s] = ind[j];
-
         s = j;
     }
 
     r[s] = rc;
-
     ind[s] = ic;
-    return;
 }
+
+} // namespace
 
 void heapsort(const int n, double *r, int *ind)
 {
     ModuleBase::timer::start("mymath", "heapsort");
-    int i = 0, ic = 0;
-    double rc = 0.0;
+    if (n <= 0)
+    {
+        ModuleBase::timer::end("mymath", "heapsort");
+        return;
+    }
 
     if (ind[0] == 0)
     {
-        for (i = 0; i < n; i++)
+        for (int i = 0; i < n; ++i)
         {
             ind[i] = i;
         }
     }
 
-    for (i = n / 2; i >= 0; i--)
+    for (int i = n / 2; i >= 0; --i)
     {
         heapAjust(r, ind, i, n - 1);
     }
 
-    for (i = n - 1; i > 0; i--)
+    for (int i = n - 1; i > 0; --i)
     {
-        rc = r[0];
+        const double rc = r[0];
         r[0] = r[i];
         r[i] = rc;
-        ic = ind[0];
+        const int ic = ind[0];
         ind[0] = ind[i];
         ind[i] = ic;
         heapAjust(r, ind, 0, i - 1);
     }
     ModuleBase::timer::end("mymath", "heapsort");
-    return;
 }
 
 // Sort ra[0..n-1] in ascending order while carrying ind[0..n-1] along.
