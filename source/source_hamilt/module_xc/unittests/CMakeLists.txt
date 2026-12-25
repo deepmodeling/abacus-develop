@@ -1,2 +1,18 @@
 addtest(TARGET MODULE_HAMILT_XCTest_NCGGA_RADIAL
         SOURCES test_xc_ncgga_radial.cpp ../xc_ncgga_radial.cpp)
+
+addtest(
+  TARGET MODULE_HAMILT_XCTest_LDA_EXCH
+  LIBS parameter MPI::MPI_CXX Libxc::xc
+  SOURCES test_xc_lda_exch.cpp ../xc_lda_exch.cpp)
+
+addtest(
+  TARGET MODULE_HAMILT_XCTest_LDA_CORR
+  LIBS parameter MPI::MPI_CXX Libxc::xc base device
+  SOURCES test_xc_lda_corr.cpp ../xc_functional.cpp ../xc_lda_corr.cpp
+          ../xc_lda_exch.cpp ../xc_lda_wrap.cpp ../libxc_setup.cpp)
+
+addtest(
+  TARGET MODULE_HAMILT_XCTest_HCTH
+  LIBS parameter MPI::MPI_CXX Libxc::xc
+  SOURCES test_xc_hcth.cpp ../xc_hcth.cpp)
